@@ -111,7 +111,8 @@ fn write_private_with_nonce(
     result
 }
 
-/// When another program has path open, that rename is refused (access denied).
+/// The rename (`MoveFileExW` with `MOVEFILE_WRITE_THROUGH`): when another program has path open,
+/// that rename is refused (access denied).
 #[cfg(windows)]
 fn replace(tmp: &Path, path: &Path) -> io::Result<()> {
     use windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED;
