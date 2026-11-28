@@ -1,23 +1,3 @@
-//! The native test's themes checks. `native/privacy.ts` starts the app once per stage, with
-//! `PLUXY_APP_TEST_THEMES=<stage>`, after the privacy stages and in their session (its HOME, X
-//! server and bus), in managed mode against the bundled test packages:
-//!
-//! - `add`: on the Themes page, the T3 Code theme file `ui/tests/fixtures/t3-docs-nightfall.json`,
-//!   unchanged, is pasted into "Or paste a theme file" and added: the window paints in its
-//!   canvas colour (`--px-color-bg` and `--app-theme-canvas` on the root element), the root has
-//!   class `dark`, and the picker lists Nightfall, chosen; `GET /themes` through the app's host
-//!   (the `core_call` command) has `t3/nightfall` as `current`. Then Save theme file is pressed: the page
-//!   says where the file was saved (in privacy mode only its folder and name), that is
-//!   `nightfall.json` in the session's Downloads folder, and the file there, read from disk,
-//!   holds the theme file's JSON. The app saves it
-//!   itself (the `file_save` command), with no dialog to drive.
-//! - `restart`: the next launch paints in that theme before anything is clicked, and its Themes
-//!   page has Nightfall chosen; the stage stays on that page long enough for the session's last
-//!   screenshot to show it.
-//!
-//! Every check prints `native-test: themes_check {"ok":...,"what":...}`; a stage ends with
-//! `native-test: themes_report {"stage":...,"failed":...}` and quits.
-
 use super::{eval, log};
 use crate::MAIN;
 use serde_json::{json, Value};
@@ -27,7 +7,6 @@ use tauri::{AppHandle, Manager};
 const THEME: &str = include_str!("../../../ui/tests/fixtures/t3-docs-nightfall.json");
 const ID: &str = "t3/nightfall";
 const NAME: &str = "Nightfall";
-/// The file's `canvas`, #1a1b26, as red, green and blue.
 const CANVAS: [i64; 3] = [0x1a, 0x1b, 0x26];
 const PASTE: &str = "Or paste a theme file";
 
@@ -71,7 +50,6 @@ fn until(app: &AppHandle, secs: u64, expr: &str) -> bool {
     .is_some()
 }
 
-/// The root's two variables as given, and each as the colour a canvas paints for it.
 const PAINT: &str = r#"(() => {
   const style = getComputedStyle(document.documentElement);
   const ctx = document.createElement('canvas').getContext('2d');
@@ -86,7 +64,6 @@ const PAINT: &str = r#"(() => {
   return { bg: paint('--px-color-bg'), canvas: paint('--app-theme-canvas'), dark: document.documentElement.classList.contains('dark') };
 })()"#;
 
-/// Whether a painted colour is the file's canvas, to the rounding of a colour space conversion.
 fn is_canvas(v: &Value) -> bool {
     let Some(rgb) = v["rgb"].as_array() else {
         return false;
@@ -98,7 +75,6 @@ fn is_canvas(v: &Value) -> bool {
             .all(|(got, want)| got.as_i64().is_some_and(|g| (g - want).abs() <= 1))
 }
 
-/// Waits for the window to paint in the theme, then checks it, saying what it saw.
 fn painted(c: &mut Checks, app: &AppHandle, when: &str) {
     let seen = within(30, || {
         let v = main_eval(app, PAINT)?;
@@ -128,7 +104,6 @@ fn painted(c: &mut Checks, app: &AppHandle, when: &str) {
     );
 }
 
-/// Opens the Themes page and waits for its picker.
 fn themes_page(c: &mut Checks, app: &AppHandle) -> bool {
     let _ = main_eval(app, "(location.hash = '#/themes', true)");
     c.check(
@@ -141,7 +116,6 @@ fn themes_page(c: &mut Checks, app: &AppHandle) -> bool {
     )
 }
 
-/// Whether the picker lists Nightfall, chosen.
 fn chosen(c: &mut Checks, app: &AppHandle, when: &str) {
     let expr = format!(
         "[...document.querySelectorAll('[role=radiogroup] [data-part=card]')].some((e) => e.querySelector('.theme-name')?.textContent === {} && e.querySelector('input[type=radio]')?.checked === true)",
@@ -164,7 +138,6 @@ fn shell(c: &mut Checks, app: &AppHandle) -> bool {
     )
 }
 
-/// Pastes the theme file into the Themes page's box and presses Add.
 fn paste(c: &mut Checks, app: &AppHandle) -> bool {
     let fill = format!(
         r#"(() => {{
@@ -200,7 +173,6 @@ fn paste(c: &mut Checks, app: &AppHandle) -> bool {
     )
 }
 
-/// `GET /themes` through the app's host, as the window's pages call core.
 fn stored(app: &AppHandle) -> Option<Value> {
     let _ = main_eval(
         app,
@@ -223,7 +195,6 @@ fn add(c: &mut Checks, app: &AppHandle) {
             json!(format!("Added and turned on {NAME}."))
         ),
     );
-    // What the page said instead, if anything.
     let notices = main_eval(
         app,
         "[...document.querySelectorAll('[role=alert], [role=status]')].map((e) => e.textContent).join(' | ')",
@@ -246,7 +217,6 @@ fn add(c: &mut Checks, app: &AppHandle) {
     export(c, app);
 }
 
-/// Presses Save theme file and checks the file the page says it saved.
 fn export(c: &mut Checks, app: &AppHandle) {
     let press = "(() => { const b = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Save theme file'); if (!b) return false; b.click(); return true; })()";
     if !c.check(
@@ -275,15 +245,12 @@ fn export(c: &mut Checks, app: &AppHandle) {
         return;
     }
     let shown = said.unwrap_or_default()[SAVED.len()..].to_string();
-    // A session with no Downloads folder set up gets the one at home.
     let downloads = app
         .path()
         .download_dir()
         .or_else(|_| app.path().home_dir().map(|home| home.join("Downloads")))
         .ok();
     let expected = downloads.as_ref().map(|d| d.join("nightfall.json"));
-    // In privacy mode the page names the file and its folder only ("…/Downloads/nightfall.json"):
-    // the folders above hold the user name. Otherwise it shows the whole path.
     let path = match shown.strip_prefix('…') {
         Some(short) => {
             let folder = downloads
@@ -328,7 +295,6 @@ fn restart(c: &mut Checks, app: &AppHandle) {
     }
     chosen(c, app, "after a restart");
     painted(c, app, "after a restart, on the Themes page");
-    // The session's screenshot is taken every few seconds: let one show the page in the theme.
     std::thread::sleep(Duration::from_secs(10));
 }
 
@@ -339,7 +305,6 @@ pub fn run(app: &AppHandle, stage: &str) -> Result<(), String> {
         "restart" => restart(&mut c, app),
         _ => return Err(format!("no themes stage {stage}")),
     }
-    // Also after a stage stopped early, so privacy.ts says which checks failed.
     log("themes_report", json!({"stage": stage, "failed": c.failed}));
     crate::quit(app);
     Ok(())
