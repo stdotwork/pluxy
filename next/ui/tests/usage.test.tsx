@@ -41,8 +41,6 @@ const event = (fields: Partial<UsageEvent> = {}): UsageEvent => ({
 const name = (id: string) => ({ a: "aurora", b: "borealis", c: "cirrus" })[id] ?? id;
 const story = (e: UsageEvent) => whyOf(e, name, Date.parse("2026-01-01T12:00:00Z"));
 
-// ---- the story --------------------------------------------------------------------------------
-
 test("a request that succeeded on its one attempt has no story", () => {
   const s = story(
     event({ account: "a", attempts: 1, tried: [{ account: "a", provider: "pluxy/claude", result: "ok" }] }),
@@ -78,14 +76,11 @@ test("a request that succeeded says why pluxy chose its account, linking the ord
   expect(why("soonest-reset")?.text).toBe(
     "aurora's limit resets soonest in the first group, so pluxy spends it first.",
   );
-  // A fallback step's only account serves the fallback's model.
   expect(
     why("only", { chain_step: 2, tried: [{ account: "a", provider: "p", model: "m2", result: "ok" }] })?.text,
   ).toBe("aurora is the only account that serves m2.");
-  // A reason this does not know, and a failed request, say none.
   expect(why("something-new")).toBeUndefined();
   expect(why("only", { failed: true, error_code: "upstream" })).toBeUndefined();
-  // A backup that answered first time is marked on its row.
   expect(story(event({ account: "a", why: "backup" })).note).toBe("backup");
   expect(story(event({ account: "a", why: "first" })).note).toBeUndefined();
 });
@@ -102,7 +97,6 @@ test("a request that succeeded after others failed says how many, and the row sa
   expect(two.lines).toEqual(["aurora succeeded after 2 other accounts failed."]);
   expect(two.note).toBe("after 2 others");
   expect(two.next).toBeUndefined();
-  // Why the account that answered was chosen, after the others failed.
   const backup = story(
     event({
       account: "a",
@@ -134,7 +128,6 @@ test("a request that went to a fallback says so before the line about the accoun
     "aurora succeeded after 1 other account failed.",
   ]);
   expect(s.note).toBe("after 1 other, fallback (step 2)");
-  // One attempt, on the fallback: only the fallback line.
   expect(
     story(event({ chain_step: 3, tried: [{ account: "a", provider: "p", model: "m2", result: "ok" }] }))
       .lines,
@@ -300,8 +293,6 @@ test("a request with no attempt and nothing left out says what went wrong, by it
   ]);
 });
 
-// ---- the trace rule ---------------------------------------------------------------------------
-
 test("a failed request's trace links to its log; one that succeeded links only while every request is logged", () => {
   expect(traceMode({ failed: true }, false)).toBe("link");
   expect(traceMode({ failed: true }, undefined)).toBe("link");
@@ -310,8 +301,6 @@ test("a failed request's trace links to its log; one that succeeded links only w
   expect(traceMode({ failed: false }, undefined)).toBe("text");
 });
 
-// ---- keys -------------------------------------------------------------------------------------
-
 test("a key is shown by its label, else as Key sk…48", () => {
   const keys: ClientKey[] = [
     { id: "k1", masked: "sk******48", label: "Claude Code" },
@@ -319,12 +308,9 @@ test("a key is shown by its label, else as Key sk…48", () => {
   ];
   expect(keyName("k1", keys)).toBe("Claude Code");
   expect(keyName("k2", keys)).toBe("Key sk…77");
-  // The event's own copy of the name wins when the key is gone from the list.
   expect(keyName("k3", keys, "Old tool")).toBe("Old tool");
   expect(keyName(undefined, keys)).toBeUndefined();
 });
-
-// ---- the address ------------------------------------------------------------------------------
 
 test("filters go into the address and come back out of it", () => {
   const f = {
@@ -393,9 +379,6 @@ test("the shell opens the page an address names, ignoring its query, and a desti
   }
 });
 
-// ---- opening one request ----------------------------------------------------------------------
-
-/** A record of n requests, seq n down to 1, read the way core reads it: newest first, by before. */
 function record(n: number, calls: { before: number; limit: number }[] = []) {
   return async (before: number, limit: number): Promise<Reply<UsageEventsReply>> => {
     calls.push({ before, limit });
@@ -429,15 +412,12 @@ test("a request that is not kept is not found, and the list shows its first 50",
   expect(missing.found).toBe(false);
   expect(missing.rows).toHaveLength(50);
   expect(missing.more).toBe(true);
-  // At most ten reads of 1,000.
   expect(calls).toHaveLength(FIND_PAGES);
   const small = await readDownTo("nope", 50, record(20));
   if (!("rows" in small)) throw new Error("not read");
   expect(small).toMatchObject({ found: false, more: false });
   expect(small.rows).toHaveLength(20);
 });
-
-// ---- the spreadsheet --------------------------------------------------------------------------
 
 test("a save reads the newest requests first and stops at 10,000", async () => {
   const calls: { before: number; limit: number }[] = [];
@@ -485,8 +465,6 @@ test("the file keeps its columns, newest first, and is named by the local date",
   expect(csvName(new Date(2026, 10, 5))).toBe("pluxy-requests-2026-11-05.csv");
 });
 
-// ---- Usage ------------------------------------------------------------------------------------
-
 const hourly = (start: string, requests: number, failure_count: number): UsageBucket => ({
   start,
   requests,
@@ -502,16 +480,11 @@ afterEach(() => {
 
 test("30 days in Sydney add hourly steps into local days, not UTC days", () => {
   process.env.TZ = "Australia/Sydney";
-  // 2026-11-26 10:00 in Sydney (UTC+11).
   const now = new Date("2026-11-25T23:00:00Z");
   const series = [
-    // 2026-11-25 00:00 in Sydney, still 24 November in UTC.
     hourly("2026-11-24T13:00:00Z", 4, 1),
-    // 23:00 on the 25th in Sydney, and in UTC.
     hourly("2026-11-25T12:00:00Z", 3, 0),
-    // 00:00 on the 26th in Sydney, still 25 November in UTC.
     hourly("2026-11-25T13:00:00Z", 5, 2),
-    // The first hour of the 30 days: 29 days before the 26th, 00:00 local.
     hourly("2026-10-27T13:00:00Z", 7, 0),
   ];
   const days = localDays(series, 30, now);
@@ -525,7 +498,6 @@ test("30 days in Sydney add hourly steps into local days, not UTC days", () => {
   expect(day(0)?.start.getDate()).toBe(28);
   expect(day(0)?.requests).toBe(7);
   expect(days.reduce((n, d) => n + d.requests, 0)).toBe(19);
-  // 30 days start at local midnight 29 days back, as an instant.
   expect(usageSince("30d", now)).toBe("2026-10-27T13:00:00.000Z");
   expect(usageSince("7d", now)).toBe("2026-11-19T13:00:00.000Z");
   expect(usageSince("24h", now)).toBe("24h");
@@ -562,7 +534,6 @@ test("the figures say requests, share that succeeded, tokens, cache and average 
   expect(figuresOf(summary({ tokens: undefined, average_latency_ms: undefined }), timeTaken)).toBe(
     "1,234 requests · 93% succeeded",
   );
-  // Only all of them is 100%.
   expect(
     figuresOf(summary({ total_requests: 1000, success_count: 999, failure_count: 1 }), timeTaken),
   ).toContain("99.9% succeeded");

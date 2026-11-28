@@ -1,5 +1,3 @@
-// usePoll's behaviour: ticks while active and visible, never overlaps a pending call, stops when
-// inactive, hidden or unmounted, and catches up once when becoming visible after longer than ms.
 import { afterEach, expect, jest, test } from "bun:test";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
@@ -94,23 +92,19 @@ test("stops ticking when inactive, hidden or unmounted", async () => {
   await advance(1_000);
   expect(calls).toBe(1);
 
-  // Inactive stops polling.
   await act(async () => setActive(false));
   await advance(3_000);
   expect(calls).toBe(1);
 
-  // Active again resumes polling.
   await act(async () => setActive(true));
   await advance(1_000);
   expect(calls).toBe(2);
 
-  // Hidden stops polling.
   mounted.document.visibilityState = "hidden";
   mounted.document.dispatch("visibilitychange");
   await advance(3_000);
   expect(calls).toBe(2);
 
-  // Unmount stops polling and removes its listener.
   await mounted.unmount();
   mounted.document.visibilityState = "visible";
   mounted.document.dispatch("visibilitychange");
@@ -130,7 +124,6 @@ test("catches up once on becoming visible after longer than the interval, not so
   }
   const mounted = await mountIn(<Probe />);
 
-  // Hidden for less than the interval: no immediate catch-up.
   mounted.document.visibilityState = "hidden";
   mounted.document.dispatch("visibilitychange");
   await advance(2_000);
@@ -138,11 +131,9 @@ test("catches up once on becoming visible after longer than the interval, not so
   mounted.document.dispatch("visibilitychange");
   expect(calls).toBe(0);
 
-  // Still ticks at the interval mark.
   await advance(3_000);
   expect(calls).toBe(1);
 
-  // Hidden for longer than the interval: catches up once straight away on becoming visible.
   mounted.document.visibilityState = "hidden";
   mounted.document.dispatch("visibilitychange");
   await advance(12_000);
@@ -153,7 +144,6 @@ test("catches up once on becoming visible after longer than the interval, not so
   await settle();
   expect(calls).toBe(2);
 
-  // Next tick is a full interval after the catch-up, not immediately.
   await advance(4_999);
   expect(calls).toBe(2);
   await advance(1);

@@ -1,5 +1,3 @@
-// The System page: which pluxy this is, the models its tools can ask for, and the addresses for
-// other programs, against a fake core.
 import { afterEach, expect, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { api, type ServedModel, type Status } from "../kit/api";
@@ -143,7 +141,6 @@ test("which pluxy this is: its version, its commit's first 12 characters, when i
   expect(about.textContent).toContain("http://127.0.0.1:8317");
   expect(about.textContent).toContain("pluxy is using it as it is saved.");
   expect(about.textContent).not.toContain("In use");
-  // Connection status, config revision and safe mode are no longer rows.
   for (const gone of ["Connection status", "Config revision", "Safe mode", "Core version"])
     expect(m.text()).not.toContain(gone);
 });
@@ -197,7 +194,6 @@ test("the five addresses for other programs, for http://127.0.0.1:8317", async (
   );
   const tools = all(addresses, "a").find((a) => a.textContent === "Tools");
   expect(attribute(tools as FakeNode, "href")).toBe("#/tools");
-  // A base URL is cut with an ellipsis when narrow, and its title holds the whole.
   const url = descend(addresses).find((n) => attribute(n, "class")?.includes("system-url"));
   expect(attribute(url as FakeNode, "title")).toBe("http://127.0.0.1:8317/v1");
   expect(m.text()).not.toContain("chatgpt_base_url");

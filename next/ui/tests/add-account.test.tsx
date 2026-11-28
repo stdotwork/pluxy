@@ -1,7 +1,3 @@
-// Add an account and its sign-in (LoginFlow) through Preact's DOM renderer against a fake core:
-// no ID asked for or sent, Cancel back to the methods, optional inputs under More options, the
-// sentence for a different account, naming the account after it is added, and the embedded,
-// onSuccess and providers props the guided setup builds on.
 import { afterEach, expect, jest, test } from "bun:test";
 import type { ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
@@ -75,10 +71,6 @@ interface Call {
   body?: unknown;
 }
 
-/**
- * A fake core: the sign-in methods, the accounts, and what the sign-in calls answer. reply gives
- * an answer to any call first (undefined leaves it to the defaults).
- */
 function world(
   init: {
     methods?: Reply<unknown>[];
@@ -147,7 +139,6 @@ async function submit(form: FakeNode) {
   await settle();
 }
 
-/** A promise settled by hand, for a call a test wants to hold in flight. */
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((r) => {
@@ -170,7 +161,6 @@ const start = (root: FakeNode, method: string, recommended = false) =>
     ),
     `Start button for ${method}`,
   );
-/** Every node below root that has the attribute with the value. */
 const withAttr = (root: FakeNode, name: string, value: string): FakeNode[] => {
   const found: FakeNode[] = [];
   const walk = (node: FakeNode) => {
@@ -180,7 +170,6 @@ const withAttr = (root: FakeNode, name: string, value: string): FakeNode[] => {
   walk(root);
   return found;
 };
-/** The tile of a provider, when the page shows its providers as tiles. */
 const tile = (root: FakeNode, title: string) =>
   buttons(root).find((b) => attr(b, "data-part") === "provider-tile" && b.textContent.includes(title));
 const PROVIDER_OF: Record<string, string> = {
@@ -188,13 +177,11 @@ const PROVIDER_OF: Record<string, string> = {
   "API key": "Claude",
   "ChatGPT sign-in": "ChatGPT (Codex)",
 };
-/** Starts a way as a person does: picks the provider of the way when the tiles show, then presses Start. */
 async function begin(root: FakeNode, method: string, provider = PROVIDER_OF[method] ?? "Claude") {
   const picked = tile(root, provider);
   if (picked) await click(picked);
   await click(start(root, method, method === "Claude subscription"));
 }
-/** The input a label names. */
 const field = (root: FakeNode, label: string) =>
   must(
     all(root, "label")
@@ -208,8 +195,6 @@ const advance = async (ms: number) => {
   });
   await settle();
 };
-
-// ---- the page -----------------------------------------------------------------------------------
 
 test("a provider is named as AccountRow names it, never by its package ID, and given providers show alone, in order", () => {
   const all3 = groupMethods(EXTENSIONS);
@@ -261,7 +246,6 @@ test("Add an account asks for no ID: the providers are tiles, and a provider's w
   const page = await w.mount(<AddAccountPage />);
   const text = page.text();
   expect(text).toContain("Add an account");
-  // Step 1: a tile for each provider that has a way to sign in, with what it takes, and no ways yet.
   expect(text).toContain("Which account do you want to add?");
   expect(text).not.toContain("Choose how to add it.");
   for (const word of [
@@ -274,7 +258,6 @@ test("Add an account asks for no ID: the providers are tiles, and a provider's w
     expect(text).toContain(word);
   expect(withAttr(page.root, "data-part", "provider-tile")).toHaveLength(3);
   expect(buttons(page.root).filter((b) => b.textContent === "Start")).toHaveLength(0);
-  // Step 2: the ways of the picked provider only, each with a sentence, and the browser one recommended.
   await click(must(tile(page.root, "Claude"), "Claude tile"));
   const ways = page.text();
   expect(ways).toContain("Choose how to add it.");
@@ -296,10 +279,8 @@ test("Add an account asks for no ID: the providers are tiles, and a provider's w
   expect(text).not.toContain("pluxy/");
   expect(ways).not.toContain("pluxy/");
   expect(ways).not.toMatch(/Account ID|acc_/);
-  // Only the Import files… line has a file input; there is no text input.
   expect(all(page.root, "input").filter((i) => attr(i, "type") !== "file")).toEqual([]);
   expect(buttons(page.root).filter((b) => b.textContent === "Start")).toHaveLength(2);
-  // Back goes to the providers, and the tile just left has the focus.
   await click(must(labelled(page.root, "All providers"), "All providers"));
   expect(page.text()).toContain("Which account do you want to add?");
   expect(withAttr(page.root, "data-part", "provider-tile")).toHaveLength(3);
@@ -359,7 +340,6 @@ test("one provider with ways has no tile step, and a provider with none is not o
   expect(page.text()).toContain("Choose how to add it.");
   expect(page.text()).not.toContain("Which account do you want to add?");
   expect(labelled(page.root, "All providers")).toBeUndefined();
-  // With one way and no other to suggest, Start is the page's filled button and there is no badge.
   expect(page.text()).not.toContain("Recommended");
   expect(attr(start(page.root, "Claude subscription"), "data-variant")).toBe("primary");
 });
@@ -367,7 +347,6 @@ test("one provider with ways has no tile step, and a provider with none is not o
 test("sign-in methods: loading, failed with Try again, and no provider with Open Extensions", async () => {
   const slow = world({ methods: [ok()] });
   slow.calls.length = 0;
-  // Never answers: the loading pane, not an empty one.
   const host = world({
     reply: (c) => (c.path === "/login-methods" ? (new Promise(() => {}) as never) : undefined),
   });
@@ -403,7 +382,6 @@ test("an API-key account is added with no id sent, and its sign-in form keeps th
   await begin(page.root, "API key");
   const key = field(page.root, "API key");
   expect(attr(key, "type")).toBe("password");
-  // The fake DOM has no autoComplete property, so Preact writes the attribute under the name it was given.
   expect(attr(key, "autoComplete") ?? attr(key, "autocomplete")).toBe("new-password");
   expect(labelled(page.root, "Load from file")).toBeDefined();
   await type(key, "sk-test-1");
@@ -427,7 +405,6 @@ test("optional inputs sit under More options; required ones do not", async () =>
   expect(inside).toEqual(["text"]);
   expect(more.textContent).toContain("Base URL");
   expect(more.textContent).not.toContain("API key");
-  // The secret key is asked first, outside the disclosure.
   expect(all(more, "input").includes(field(page.root, "API key"))).toBe(false);
   expect(attr(field(page.root, "Base URL"), "required")).toBeUndefined();
 });
@@ -448,10 +425,8 @@ test("Cancel stops a browser sign-in and goes back to the methods at once", asyn
   expect(labelled(page.root, "Continue")).toBeDefined();
   await click(must(labelled(page.root, "Cancel"), "Cancel"));
   expect(w.changes()).toContain("DELETE /logins/login-1");
-  // The methods are back, with no dead end between.
   expect(page.text()).toContain("Choose how to add it.");
   expect(page.text()).not.toContain("Sign-in cancelled");
-  // Still on Claude's ways: Start for each of its two ways, none for another provider's.
   expect(buttons(page.root).filter((b) => b.textContent === "Start")).toHaveLength(2);
   expect(w.posts()).toHaveLength(1);
 });
@@ -543,7 +518,6 @@ test("an API-key account has no name yet: the field is empty with an example, an
   expect(attr(name, "placeholder")).toBe("For example: Work OpenRouter");
   expect(page.text()).toContain("Added your Claude account.");
   expect(page.text()).not.toContain("acc_");
-  // Nothing was typed, so nothing is saved, and the person may go on.
   expect(labelled(page.root, "Save name")?.disabled).toBe(true);
   expect(w.changes()).toEqual(["POST /accounts"]);
 });
@@ -622,7 +596,6 @@ test("with privacy on the Name field starts empty, shows the name only masked as
   expect(page.text()).not.toContain("alice");
   expect(name.value).toBe("");
   expect(attr(name, "placeholder")).toBe("al***@e***.com");
-  // Nothing typed: nothing to save, also after typing and clearing again.
   expect(labelled(page.root, "Save name")?.disabled).toBe(true);
   await type(name, "x");
   expect(labelled(page.root, "Save name")?.disabled).toBe(false);
@@ -659,11 +632,9 @@ test("Cancel is there while the sign-in starts, leaves at once, and cancels the 
   const page = await w.mount(<AddAccountPage />);
   await begin(page.root, "Claude subscription");
   expect(page.text()).toContain("Generating sign-in link…");
-  // The first request is still out, and Cancel is already there.
   await click(must(labelled(page.root, "Cancel"), "Cancel while starting"));
   expect(page.text()).toContain("Choose how to add it.");
   expect(w.changes()).toEqual(["POST /accounts"]);
-  // The login it began is cancelled when core answers.
   start1.resolve(ok({ login: login("pending", { prompt: BROWSER_PROMPT }) }));
   await settle();
   expect(w.changes()).toEqual(["POST /accounts", "DELETE /logins/login-1"]);
@@ -740,17 +711,13 @@ test("Load from file puts text in the field and refuses a file that is not text,
   };
   await choose([...new TextEncoder().encode("sk-from-file\n")]);
   expect(field(page.root, "API key").value).toBe("sk-from-file\n");
-  // A PNG header: bytes that are not UTF-8.
   await choose([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0xfe]);
   expect(page.text()).toContain("That file is not text.");
   expect(field(page.root, "API key").value).toBe("sk-from-file\n");
-  // Bytes that decode but hold a NUL are binary too.
   await choose([0x50, 0x4b, 0x00, 0x00, 0x01]);
   expect(page.text()).toContain("That file is not text.");
   expect(field(page.root, "API key").value).toBe("sk-from-file\n");
 });
-
-// ---- LoginFlow ----------------------------------------------------------------------------------
 
 function flow(w: ReturnType<typeof world>, props: Partial<Parameters<typeof LoginFlow>[0]> = {}) {
   const seen = { reset: 0, success: [] as string[] };
@@ -790,7 +757,6 @@ test("signing in to an account again sends to that account, and its different-ac
     "That was a different Claude account, so this one keeps its old sign-in. To use the other one, add it as a new account.",
   );
   expect(page.text()).not.toContain("Sign-in did not finish");
-  // Core's own words are under Details.
   const details = must(all(page.root, "details")[0], "Details");
   expect(must(all(details, "summary")[0], "summary").textContent).toBe("Details");
   expect(details.textContent).toContain("the login signed in to a different account");
@@ -890,8 +856,6 @@ test("with privacy on, another failure's reason hides the ID of the account that
   expect(page.text()).not.toContain("acc_1a2b3c4d");
 });
 
-// ---- what a new account came to: the check, the name, the sentence ---------------------------------
-
 const loginDone = (c: Call) =>
   c.method === "POST" && c.path === "/accounts" ? ok({ login: login("done") }) : undefined;
 
@@ -939,7 +903,6 @@ test("a new account whose check failed says why, and one still being checked say
   await begin(later.root, "Claude subscription");
   expect(later.text()).toContain("Checking it with the service…");
   expect(later.text()).not.toContain("and it works");
-  // Each second the page asks again, until the check answers.
   await advance(1000);
   await advance(1000);
   await advance(1000);
@@ -959,7 +922,6 @@ test("an account with an address and no name is offered the address as its name,
   const name = field(page.root, "Name");
   expect(name.value).toBe("127.0.0.1:18500");
   expect(labelled(page.root, "Save name")?.disabled).toBe(false);
-  // Offered, not saved: nothing was sent until Save name.
   expect(w.changes()).toEqual(["POST /accounts"]);
   await submit(must(all(page.root, "form")[0], "form"));
   expect(w.calls.find((c) => c.method === "PATCH")?.body).toEqual({ label: "127.0.0.1:18500" });
@@ -993,7 +955,6 @@ test("the sentence for an unnamed account in a long-named kind reads as English:
 });
 
 test("the end card names the plan in a plan pill when the account carries one or the quota read returns it", async () => {
-  // Plan already carried on the account from GET /accounts.
   const carried = world({
     accounts: [
       account({
@@ -1015,7 +976,6 @@ test("the end card names the plan in a plan pill when the account carries one or
   forgetWindows();
   restoreDom();
 
-  // Plan returned by GET /accounts/{id}/quota after the sign-in finishes.
   jest.useFakeTimers();
   const fetched = world({
     accounts: [account({ label: "work-pro" })],

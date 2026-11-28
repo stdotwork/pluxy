@@ -1,6 +1,3 @@
-// Home's pool of one provider's accounts (parts/pool.ts) and the parts drawn beside it: the
-// provider's mark, the compact request row's "2nd", and limits a provider does not report.
-
 import { expect, test } from "bun:test";
 import { renderToString } from "preact-render-to-string";
 import type { Account } from "../kit/api/accounts";
@@ -45,7 +42,6 @@ test("the pool is the mean left of the accounts that serve, with one segment per
   const pool = poolOf("pluxy/claude", list, windows, undefined, NOW);
   expect(pool.provider).toBe("Claude");
   expect(pool.window).toBe("5-hour limit");
-  // (80 + 40) / 2
   expect(pool.left).toBe(60);
   expect(pool.serving).toBe(2);
   expect(pool.total).toBe(4);
@@ -55,10 +51,8 @@ test("the pool is the mean left of the accounts that serve, with one segment per
     { id: "c", kind: "out" },
     { id: "d", kind: "out" },
   ]);
-  // b starts again first, in an hour: its 60 used come back, over the two counted.
   expect(pool.back).toEqual({ gain: 30, in: HOUR * 1000 });
 
-  // A provider whose accounts are all turned off still has a pool with its out segments.
   const allOff = poolOf("pluxy/claude", [account("off", { disabled: true })], new Map(), undefined, NOW);
   expect(allOff.total).toBe(1);
   expect(allOff.serving).toBe(0);
@@ -162,7 +156,6 @@ test("a known provider has its mark, any other its initial in a colour that stay
   expect(other).toContain(">A</span>");
   expect(other).toContain(`data-series="${seriesOf("aurora")}"`);
   expect(seriesOf("aurora")).toBe(seriesOf("aurora"));
-  // Named, for a row whose words do not say the provider.
   expect(renderToString(<ProviderMark extension="pluxy/codex" named />)).toContain(
     'role="img" aria-label="Codex"',
   );

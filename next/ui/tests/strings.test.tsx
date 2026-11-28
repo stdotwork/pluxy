@@ -70,7 +70,7 @@ describe("locales", () => {
 
   test("the Accounts page shows the locale's heading, and English where the locale has no text", () => {
     const host: Host = {
-      call: () => new Promise(() => {}), // never answers: the page renders as it does while loading
+      call: () => new Promise(() => {}),
       signedIn: () => true,
       signIn: async () => undefined,
       signOut: () => {},

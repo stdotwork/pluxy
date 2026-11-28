@@ -17,12 +17,10 @@ test("the old tabs' addresses open the Settings tab where their settings now are
   expect(parseConfigAddress("#/config/advanced")).toEqual({ tab: "settings", section: "keys" });
   expect(parseConfigAddress("#/config/source")).toEqual({ tab: "source" });
   expect(parseConfigAddress("#/config/nope")).toEqual({ tab: "settings" });
-  // Another page's address is none of Config's.
   expect(parseConfigAddress("#/configuration")).toBeUndefined();
   expect(parseConfigAddress("#/routing")).toBeUndefined();
 });
 
-// Unchanged by the Settings and Settings file tabs: the account part of the Settings file address.
 test("parseConfigAddress still reads the account the settings file opens at", () => {
   expect(parseConfigAddress("#/config/source?account=alpha-1")).toEqual({
     tab: "source",
@@ -107,18 +105,17 @@ test("findAccount skips a commented-out entry", () => {
   const both = "accounts:\n  # - id: old\n  - id: old # was: id: old\n";
   const start = both.indexOf("- id: old #") + "- id: ".length;
   expect(findAccount(both, "old")).toEqual({ start, end: start + 3 });
-  // A # inside a quoted string is not a comment.
   const quoted = '{"note":"a #b","id":"x"}';
   expect(at(quoted, "x")).toBe("x");
 });
 
 test("findAccount takes the whole id, the id key and exactly one place", () => {
   const content = '{"accounts":[{"id":"alpha-10"},{"id":"alpha-1x"},{"name":"alpha-1"},{"id":"axb"}]}';
-  expect(findAccount(content, "alpha-1")).toBeUndefined(); // a prefix of one id, the value of another key
+  expect(findAccount(content, "alpha-1")).toBeUndefined();
   expect(at(content, "alpha-10")).toBe("alpha-10");
-  expect(findAccount(content, "a.b")).toBeUndefined(); // a dot is a dot, not any character
+  expect(findAccount(content, "a.b")).toBeUndefined();
   expect(findAccount(content, "missing")).toBeUndefined();
-  expect(findAccount('{"a":[{"id":"x"}],"b":[{"id":"x"}]}', "x")).toBeUndefined(); // two places: unsure
+  expect(findAccount('{"a":[{"id":"x"}],"b":[{"id":"x"}]}', "x")).toBeUndefined();
 });
 
 test("findAccount finds nothing for an account of a provider section, whose id the file does not hold", () => {

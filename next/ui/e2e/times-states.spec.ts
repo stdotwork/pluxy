@@ -1,5 +1,3 @@
-// Times and states as a person reads them: relative times that keep themselves current, plain
-// words for core's states, and the next step for an account that gets no requests.
 import { expect, test } from "@playwright/test";
 import { accountRow, goTo, openPanel, signIn, useCore } from "./support";
 
@@ -52,7 +50,6 @@ test("a time reads by its distance, keeps the exact time as its title and stays 
   const added = page.getByRole("region", { name: "About" }).locator('time[datetime="2026-11-24T15:24:30Z"]');
   await expect(added).toHaveText("5m ago");
   await expect(added).toHaveAttribute("title", /\d{4}.*\d:24:30/);
-  // An hour on, the same element says so: nothing was drawn again from scratch.
   await added.evaluate((el) => {
     (el as HTMLElement).dataset.same = "yes";
   });

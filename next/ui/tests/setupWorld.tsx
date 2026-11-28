@@ -1,6 +1,3 @@
-// A fake core for the Setup page's tests: what GET /setup found and offers, the packages, the
-// accounts and their sign-in, the import, the test request and finishing, each answer changeable
-// by the test. The page is driven through Preact's DOM renderer and a small fake DOM (fakeDom.ts).
 import type { ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import {
@@ -69,7 +66,6 @@ export const IMPORT: SetupImport = {
 
 export interface WorldInit {
   firstRun?: boolean;
-  /** No scan kept yet (scanned_at absent). */
   unscanned?: boolean;
   scanning?: boolean;
   picks?: SetupPick[];
@@ -80,13 +76,10 @@ export interface WorldInit {
   reachable?: boolean;
   accounts?: Account[];
   packages?: Package[];
-  /** Extensions core runs, for GET /status; by default every installed pick's. */
   running?: string[];
-  /** Login methods by extension; by default one browser method for each provider pick. */
   methods?: { extension: string; methods: { method: string; kind: string; label: string }[] }[];
   address?: string;
   prefs?: Record<string, string>;
-  /** An answer to any call first; undefined leaves it to the defaults. */
   reply?: (call: Call) => Reply<unknown> | Promise<Reply<unknown>> | undefined;
 }
 
@@ -249,8 +242,6 @@ export function world(init: WorldInit = {}) {
   return { calls, state, signedOut, changed, firstRun, prefs, host, mount, sent };
 }
 
-// ---- reading the page ---------------------------------------------------------------------------
-
 export const attribute = (node: FakeNode, name: string) =>
   node.attributes.find((a) => a.name === name)?.value;
 export const descend = (node: FakeNode): FakeNode[] => [node, ...node.childNodes.flatMap(descend)];
@@ -284,7 +275,6 @@ export function step(root: FakeNode, n: number): FakeNode {
   return found;
 }
 
-/** The number of the open step, or undefined. */
 export const openStep = (root: FakeNode) => {
   const at = steps(root).findIndex((s) => attribute(s, "data-state") === "open");
   return at < 0 ? undefined : at + 1;
@@ -321,13 +311,11 @@ export function linkIn(root: FakeNode, label: string): FakeNode {
   return found;
 }
 
-/** value, or a thrown error naming what was missing. */
 export function must<T>(value: T | undefined | null, what = "value"): T {
   if (value === undefined || value === null) throw new Error(`no ${what}`);
   return value;
 }
 
-/** Settles the fake core's answers and the reads they lead to, a few rounds deep. */
 export async function flush() {
   for (let i = 0; i < 4; i++) await settle();
 }
@@ -355,7 +343,6 @@ export async function tick(input: FakeNode, checked: boolean) {
   await flush();
 }
 
-/** The kind rows of step 1, by their shown names. */
 export const kindRows = (root: FakeNode) => withPart(root, "setup-pick");
 export const kindName = (row: FakeNode) => all(row, "strong")[0]?.textContent;
 export function kindRow(root: FakeNode, name: string): FakeNode {

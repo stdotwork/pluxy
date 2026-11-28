@@ -1,5 +1,3 @@
-// useLoad's states, driven through Preact's DOM renderer with a fake host: never loaded, loaded,
-// loaded and empty, and a reload that failed after data was already there.
 import { afterEach, expect, test } from "bun:test";
 import { act } from "preact/test-utils";
 import type { Reply } from "../kit/host";
@@ -10,7 +8,6 @@ afterEach(restoreDom);
 
 type Items = { items: string[] };
 
-/** Replies a test hands out one by one; a reply of "pending" never arrives. */
 function mountHook(replies: (Reply<Items> | "pending")[]) {
   const seen: Loaded<Items>[] = [];
   const signedOut = { times: 0 };

@@ -4,7 +4,6 @@ import { goTo, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 
-// Format the rendered time predictably and make the offset case resolve to a different UTC date.
 test.use({ locale: "en-US", timezoneId: "UTC" });
 
 const events = [
@@ -81,10 +80,8 @@ test("requests keep object-like model names and nanosecond timestamps", async ({
   await expect(toStringRow.locator("time")).toHaveAttribute("datetime", at(1));
   await expect(toStringRow.locator("time")).toHaveText("10:05:38");
   await expect(protoRow.locator("time")).toHaveAttribute("datetime", at(2));
-  // The exact local time, with its year, is the title.
   await expect(constructorRow.locator("time")).toHaveAttribute("title", /4\/15\/2026,\s10:05:38\sAM/);
   await expect(protoRow.locator("time")).toHaveText("00:00:00");
-  // Each day has its heading, newest first.
   await expect(page.getByRole("heading", { level: 2 })).toHaveText([
     "Thursday, April 16",
     "Wednesday, April 15",

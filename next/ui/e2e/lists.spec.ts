@@ -1,6 +1,3 @@
-// The kit's lists and buttons: a long table keeps its header in view, numbers line up, a button
-// shows that it is working without changing size, an empty list says how to fill it, and a trace
-// ID has a copy button.
 import { expect, type Page, test } from "@playwright/test";
 import { goTo, openAccount, openPanel, signIn, useCore } from "./support";
 
@@ -16,7 +13,6 @@ const account = (n: number) => ({
   active_requests: n,
 });
 
-/** Answers GET /request-error-logs with this many files, in place of core's. */
 const errorLogsAre = (page: Page, count: number) =>
   page.route("**/v0/management/request-error-logs", (route) =>
     route.fulfill({
@@ -30,7 +26,6 @@ const errorLogsAre = (page: Page, count: number) =>
     }),
   );
 
-/** Answers GET /accounts with these accounts, in place of core's. */
 const accountsAre = (page: Page, accounts: unknown[]) =>
   page.route("**/v0/management/accounts", async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
@@ -58,7 +53,6 @@ for (const navLayout of ["sidebar", "rail", "top"]) {
     await errorLogsAre(page, 25);
     await openPanel(page, core);
     await signIn(page, core);
-    // The navigation layout, chosen as a person does on the Themes page.
     await goTo(page, "Themes");
     await page
       .getByRole("radiogroup", { name: "Navigation" })
@@ -71,18 +65,15 @@ for (const navLayout of ["sidebar", "rail", "top"]) {
     await expect(rows).toHaveCount(25);
     const header = page.locator('[data-part="list"] thead th').first();
 
-    // Scrolled down as far as it takes to see the last row.
     await rows.last().evaluate((row) => row.scrollIntoView({ block: "end" }));
     await expect(rows.last()).toBeInViewport();
     await expect(header).toBeInViewport({ ratio: 1 });
-    // In view and not under the navigation or a row: the header is what a click there would hit.
     const onTop = await header.evaluate((th) => {
       const box = th.getBoundingClientRect();
       const at = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
       return th.contains(at);
     });
     expect(onTop).toBe(true);
-    // The header sits at the top of the table's own frame, with the last row below it.
     const frame = await page.locator(".table-wrap").boundingBox();
     const head = await header.boundingBox();
     const last = await rows.last().boundingBox();
@@ -100,7 +91,6 @@ test("numbers line up: digits of one width, and a numeric column set against the
   await goTo(page, "Logs");
   await page.getByRole("tab", { name: "Failed requests", exact: true }).click();
   const table = page.locator('[data-part="list"]');
-  // The files are read after the page opens: wait for their table before reading its columns.
   await expect(table.getByRole("columnheader", { name: "Size", exact: true })).toBeVisible();
   const column = await table.locator("thead th").allTextContents();
   const requests = column.indexOf("Size");
@@ -113,9 +103,7 @@ test("numbers line up: digits of one width, and a numeric column set against the
   const cell = table.locator("tbody tr").first().locator("th, td").nth(requests);
   await expect(cell).toContainText("7");
   expect(await cell.evaluate(style)).toEqual(["end", "tabular-nums"]);
-  // A column of words stays at the start edge.
   expect((await table.locator("thead th").nth(0).evaluate(style))[0]).toBe("start");
-  // Counters and labels outside tables have digits of one width too.
   expect((await page.locator('[data-part="page-title"]').evaluate(style))[1]).toBe("tabular-nums");
 });
 
@@ -139,7 +127,6 @@ async function openOwnAccount(page: Page, id: string) {
   return page.getByRole("main");
 }
 
-/** Records every time a button in the page gets the busy mark. */
 const watchBusyMarks = (page: Page) =>
   page.evaluate(() => {
     const w = window as unknown as { busyMarks: number };
@@ -170,13 +157,10 @@ test("a working button keeps its label and width, shows a mark after a moment an
   const before = await button.boundingBox();
   await button.click();
   await expect(button).toHaveAttribute("aria-busy", "true");
-  // The mark comes after a moment, and the button is otherwise as it was: same label, same
-  // size, not dimmed.
   await expect(button).toHaveAttribute("data-busy", "");
   await expect(button).toHaveText("Turn off");
   expect(await button.evaluate((b) => getComputedStyle(b).opacity)).toBe("1");
   const working = await button.boundingBox();
-  // Within a hundredth of a pixel: the same box can differ in the last digits between two reads.
   expect(working?.width).toBeCloseTo(before?.width ?? -1, 2);
   expect(working?.height).toBeCloseTo(before?.height ?? -1, 2);
   const mark = await button.evaluate((b) => {
@@ -184,7 +168,6 @@ test("a working button keeps its label and width, shows a mark after a moment an
     return { content: s.content, position: s.position, animation: s.animationName };
   });
   expect(mark).toEqual({ content: '""', position: "absolute", animation: "px-spin" });
-  // The other buttons of the action wait; a second press of this one sends nothing.
   await expect(detail.getByRole("button", { name: "Remove…", exact: true })).toBeDisabled();
   await button.dispatchEvent("click");
   expect(changes).toBe(1);
@@ -203,7 +186,6 @@ test("a button whose action answers at once never shows the mark", async ({ page
   const detail = await openOwnAccount(page, "busy-2");
   await page.route("**/v0/management/accounts/busy-2", async (route) => {
     if (route.request().method() !== "PATCH") return route.fallback();
-    // Answered here, without core: at once.
     await route.fulfill({
       json: { account: { id: "busy-2", source: "login", state: "active", refreshable: false } },
     });
@@ -216,7 +198,6 @@ test("a button whose action answers at once never shows the mark", async ({ page
     "aria-busy",
     "true",
   );
-  // Longer than the mark's wait: it would have shown by now.
   await page.waitForTimeout(400);
   expect(await busyMarks(page)).toBe(0);
 });
@@ -326,7 +307,6 @@ test("Requests: no request leads to a tool, filters with no match can be cleared
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("trace-2");
   await expect(row.getByRole("button", { expanded: true })).toBeVisible();
 
-  // A filter with no match says so, and can be cleared.
   await page.goto(`${core.base}/panel/#/usage?model=no-such-model`);
   const empty = page.getByRole("main").locator('[data-part="empty"]');
   await expect(empty).toHaveAttribute("data-variant", "filter");
@@ -335,7 +315,6 @@ test("Requests: no request leads to a tool, filters with no match can be cleared
   await expect(rows).toHaveCount(2);
   expect(new URL(page.url()).hash).toBe("#/usage");
 
-  // Nothing kept leads to connecting a tool.
   await page.unroute("**/v0/management/usage/events?*");
   await page.route("**/v0/management/usage/events?*", (route) =>
     route.fulfill({ json: { events: [], next: 0, more: false, lost: false } }),

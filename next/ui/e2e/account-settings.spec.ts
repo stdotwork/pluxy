@@ -38,7 +38,6 @@ async function listed(id: string): Promise<Listed | undefined> {
   return r.body.accounts.find((a) => a.id === id);
 }
 
-/** The account's own page; its settings sit under "Settings, models and a test request". */
 async function openAccount(page: Page, id: string) {
   await open(page, id);
   const main = page.getByRole("main");
@@ -54,7 +53,6 @@ test("Edit settings sets priority and an excluded model, and asks before discard
   const edit = detail.getByRole("button", { name: "Edit settings", exact: true });
   await edit.click();
   const form = page.getByRole("dialog");
-  // Escape closes the form and gives focus back to the button that opened it.
   await expect(form).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(form).toHaveCount(0);
@@ -63,7 +61,6 @@ test("Edit settings sets priority and an excluded model, and asks before discard
   await form.getByLabel("Priority (priority)").fill("5");
   await form.getByLabel("Excluded models (excluded_models)").fill("rate-*");
 
-  // Cancel with unsaved changes asks first; keeping them keeps the form as it was.
   await form.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(form.getByText("Discard unsaved changes?")).toBeVisible();
   await form.getByRole("button", { name: "Keep editing", exact: true }).click();
@@ -71,7 +68,6 @@ test("Edit settings sets priority and an excluded model, and asks before discard
   const shots = process.env.ACCOUNT_SETTINGS_SHOTS;
   if (shots) {
     mkdirSync(shots, { recursive: true });
-    // Tall enough for the whole form, so the shot shows every field.
     await page.setViewportSize({ width: 1280, height: 2000 });
     await form.screenshot({ path: join(shots, "edit-form.png"), animations: "disabled" });
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -84,12 +80,10 @@ test("Edit settings sets priority and an excluded model, and asks before discard
   expect(a?.excluded_models).toEqual(["rate-*"]);
   const settings = detail.locator('[data-part="account-settings"]');
   await expect(settings).toContainText("rate-*");
-  // The models it serves leave the excluded one out.
   const models = detail.locator('[data-part="account-models"]');
   await expect(models).toContainText("fake-model");
   await expect(models).not.toContainText("rate-limited");
 
-  // Discarding drops the edit.
   await detail.getByRole("button", { name: "Edit settings", exact: true }).click();
   await form.getByLabel("Priority (priority)").fill("9");
   await form.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -118,7 +112,6 @@ test("the unsaved-changes question stays on while a save runs, and a failed save
   const form = page.getByRole("dialog");
   await form.getByLabel("Priority (priority)").fill("7");
   await form.getByRole("button", { name: "Save", exact: true }).click();
-  // Leaving while the save runs asks first, and stays put.
   await page.evaluate(() => {
     location.hash = "#/status";
   });
@@ -153,7 +146,6 @@ test("settings show a placeholder for a secret, and saving keeps the secret", as
 
   const after = await listed("settings-secret");
   expect(after?.settings).toEqual({ base_url: "https://two.example/v1", api_key: placeholder });
-  // The extension gets the new base_url with the secret the placeholder kept.
   const r = await fetch(`${core.base}/v1/chat/completions`, {
     method: "POST",
     headers: { Authorization: `Bearer ${core.clientKey}`, "Content-Type": "application/json" },
@@ -181,11 +173,8 @@ test("Proxy URL shows without its password, and saving another field keeps the p
 }) => {
   const password = "proxy-pass-7731";
   const full = `socks5://proxy-user:${password}@proxy.example:1080`;
-  // The extension says the SHA-256 of the proxy URL it got: core removes the password from any
-  // text an extension sends back.
   const digest = (url: string) => createHash("sha256").update(url).digest("hex");
   await addAccount("settings-proxy", "api_key", { api_key: "account-settings-test-input" });
-  // Only this account serves the model that makes the extension say which proxy it was given.
   expect(
     (await core.mgmt("PATCH", "/accounts/settings-proxy", { models: [{ name: "account-proxy" }] })).status,
   ).toBe(200);
@@ -197,7 +186,6 @@ test("Proxy URL shows without its password, and saving another field keeps the p
   const proxy = form.getByLabel("Proxy URL (proxy_url)");
   await expect(proxy).toHaveValue("");
 
-  // A bad URL is core's 400, shown in the form like any other field's error; nothing is saved.
   await proxy.fill("ftp://proxy.example:21");
   await form.getByRole("button", { name: "Save", exact: true }).click();
   await expect(form.getByRole("alert")).toContainText("proxy_url: value");
@@ -215,7 +203,6 @@ test("Proxy URL shows without its password, and saving another field keeps the p
     return r.body.accounts.find((a) => a.id === "settings-proxy")?.proxy_url;
   };
   expect(await shown()).toBe("socks5://redacted@proxy.example:1080");
-  // The page shows it as core sends it.
   await expect(detail.locator('[data-part="account-settings"]')).toContainText(
     "socks5://redacted@proxy.example:1080",
   );
@@ -229,11 +216,8 @@ test("Proxy URL shows without its password, and saving another field keeps the p
     const reply = (await r.json()) as { choices: { message: { content: string } }[] };
     return (reply.choices[0]?.message.content ?? "").replace(/ done$/, "");
   };
-  // The extension got the whole URL, password included.
   expect(await asked()).toBe(digest(full));
 
-  // Reopened, the field shows the redacted URL; saving another field sends no proxy_url, and the
-  // password stays.
   await detail.getByRole("button", { name: "Edit settings", exact: true }).click();
   await expect(proxy).toHaveValue("socks5://redacted@proxy.example:1080");
   const shots = process.env.ACCOUNT_SETTINGS_SHOTS;
@@ -253,7 +237,6 @@ test("Proxy URL shows without its password, and saving another field keeps the p
   expect(await shown()).toBe("socks5://redacted@proxy.example:1080");
   expect(await asked()).toBe(digest(full));
 
-  // Clearing the field sets the default: no proxy.
   await detail.getByRole("button", { name: "Edit settings", exact: true }).click();
   await proxy.fill("");
   await form.getByRole("button", { name: "Save", exact: true }).click();
@@ -269,8 +252,6 @@ test("Custom Headers show secrets as placeholders, and saving another header kee
   const authorization = `Bearer ${token}`;
   const digest = (v: string) => createHash("sha256").update(v).digest("hex");
   await addAccount("settings-headers", "api_key", { api_key: "account-settings-test-input" });
-  // This account serves the model that makes the extension say which headers it was given, and
-  // its priority puts it ahead of the other accounts of this core, which serve any model.
   expect(
     (
       await core.mgmt("PATCH", "/accounts/settings-headers", {
@@ -288,7 +269,6 @@ test("Custom Headers show secrets as placeholders, and saving another header kee
   const headers = form.getByLabel("Custom headers (headers)");
   await expect(headers).toHaveValue("");
 
-  // Text that is not a JSON object of text values is refused in the form, and nothing is sent.
   let sent = 0;
   page.on("request", (r) => {
     if (r.method() === "PATCH" && r.url().endsWith("/accounts/settings-headers")) sent++;
@@ -301,14 +281,12 @@ test("Custom Headers show secrets as placeholders, and saving another header kee
   await expect(form.getByRole("alert")).toHaveText("Each custom header value must be a string.");
   expect(sent).toBe(0);
 
-  // A name core refuses is its 400, shown in the form like any other field's error; nothing is saved.
   await headers.fill('{"Bad Name": "x"}');
   await save.click();
   await expect(form.getByRole("alert")).toContainText(
     'headers: value: "Bad Name" is not a valid header name',
   );
   await expect(form).toBeVisible();
-  // A placeholder that stands for no value the account has is a 400 too.
   await headers.fill('{"Authorization": "pluxy-redacted-000000000000000000000000"}');
   await save.click();
   await expect(form.getByRole("alert")).toContainText("stands for none of the account's header values now");
@@ -329,7 +307,6 @@ test("Custom Headers show secrets as placeholders, and saving another header kee
     const reply = (await r.json()) as { choices: { message: { content: string } }[] };
     return (reply.choices[0]?.message.content ?? "").replace(/ done$/, "");
   };
-  // Core shows a placeholder for the secret value and the other as it is.
   const first = await shown();
   const placeholder = first?.Authorization ?? "";
   expect(placeholder).toMatch(/^pluxy-redacted-[0-9a-f]{24}$/);
@@ -338,12 +315,8 @@ test("Custom Headers show secrets as placeholders, and saving another header kee
     `Authorization: ${placeholder}`,
   );
   expect(JSON.stringify((await core.mgmt("GET", "/accounts")).body)).not.toContain(token);
-  // The extension got the real values: a digest is all that shows it, since core removes a secret
-  // value from any text an extension sends back.
   expect(await asked()).toBe(`Authorization=${digest(authorization)},X-Title=${digest("pluxy one")}`);
 
-  // Reopened, the form shows the placeholder, never the value. Changing only the plain header
-  // sends the whole map, the secret as its placeholder, and core keeps the secret.
   await detail.getByRole("button", { name: "Edit settings", exact: true }).click();
   await expect(headers).toHaveValue(new RegExp(placeholder));
   expect(await page.content()).not.toContain(token);
@@ -370,7 +343,6 @@ test("Custom Headers show secrets as placeholders, and saving another header kee
   expect(await shown()).toEqual({ Authorization: placeholder, "X-Title": "pluxy two" });
   expect(await asked()).toBe(`Authorization=${digest(authorization)},X-Title=${digest("pluxy two")}`);
 
-  // Saving another field sends no headers, and the secret stays.
   await detail.getByRole("button", { name: "Edit settings", exact: true }).click();
   await form.getByLabel("Priority (priority)").fill("3");
   const other = page.waitForRequest(
@@ -381,7 +353,6 @@ test("Custom Headers show secrets as placeholders, and saving another header kee
   await expect(form).toHaveCount(0);
   expect(await asked()).toBe(`Authorization=${digest(authorization)},X-Title=${digest("pluxy two")}`);
 
-  // A secret typed anew replaces the old one.
   await detail.getByRole("button", { name: "Edit settings", exact: true }).click();
   await headers.fill(JSON.stringify({ Authorization: "Bearer headers-secret-e2e-new" }, null, 2));
   await save.click();
@@ -389,7 +360,6 @@ test("Custom Headers show secrets as placeholders, and saving another header kee
   expect(Object.keys((await shown()) ?? {})).toEqual(["Authorization"]);
   expect(await asked()).toBe(`Authorization=${digest("Bearer headers-secret-e2e-new")}`);
 
-  // Removing every header sets the default: none.
   await detail.getByRole("button", { name: "Edit settings", exact: true }).click();
   await headers.fill("");
   await save.click();

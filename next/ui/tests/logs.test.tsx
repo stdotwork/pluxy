@@ -1,5 +1,3 @@
-// The Logs page: pluxy's log read as it is written, and the full logs of failed requests, against a
-// fake core. The page is driven through Preact's DOM renderer and a small fake DOM.
 import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { api } from "../kit/api";
@@ -33,7 +31,6 @@ const OFF: Reply<unknown> = {
 };
 
 const pad = (n: number) => String(n).padStart(2, "0");
-/** A line of pluxy's log, written today so its time shows alone. */
 function line(n: number, level: "info" | "warn" | "error" = "info", text = "something happened") {
   const d = new Date();
   const day = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -50,7 +47,6 @@ interface Call {
   body?: unknown;
 }
 
-/** A core that answers the calls the Logs page makes; answer overrides any of them. */
 function world(answer: (call: Call) => Reply<unknown> | undefined = () => undefined, privacy = false) {
   const calls: Call[] = [];
   const saved: { name: string; text: string }[] = [];
@@ -159,8 +155,6 @@ const tabs = (root: FakeNode) =>
     .filter((b) => attribute(b, "role") === "tab")
     .map((b) => b.textContent);
 
-// ---- pluxy's log -------------------------------------------------------------------------------
-
 test("the log has two tabs, and following and wrapping are on", async () => {
   const w = world((c) => (c.path.startsWith("/logs") ? logs([line(1)]) : undefined));
   const m = await w.mount();
@@ -173,7 +167,6 @@ test("the log has two tabs, and following and wrapping are on", async () => {
   expect(attribute(log, "data-wrap")).toBe("");
   expect(attribute(log, "aria-label")).toBe("pluxy's log");
   expect(attribute(log, "tabIndex")).toBe("0");
-  // The lines of today show their time alone, as HH:MM:SS.
   const time = descend(log).find((n) => n.localName === "time");
   expect(time?.textContent).toMatch(/^\d\d:\d\d:\d\d\.\d+$/);
   expect(attribute(time as FakeNode, "title")).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+$/);
@@ -215,13 +208,11 @@ test("a run of failed reads leaves one notice, and a read that works removes it"
   expect(notices(m.root)).toEqual([]);
   for (const n of [2, 3, 4]) {
     await advance(2000);
-    // One notice, with the latest failure in it: they do not pile up.
     expect(notices(m.root)).toEqual([`Could not read new lines: boom ${n}. Trying again every 2 seconds.`]);
   }
   await advance(2000);
   expect(notices(m.root)).toEqual([]);
   expect(withPart(m.root, "log-line")).toHaveLength(2);
-  // New lines are asked for after the newest one read.
   expect(w.calls.filter((c) => c.path.startsWith("/logs")).map((c) => c.path)).toEqual([
     "/logs",
     "/logs?after=100",
@@ -263,7 +254,6 @@ test("a log that is not written to a file says so, and one press turns that on",
   const patches = calledWith(w.calls, "PATCH", "/settings");
   expect(patches).toHaveLength(1);
   expect(patches[0]?.body).toEqual({ observability: { logs: { "logging-to-file": true } } });
-  // The log is read again: now it is empty, and says so.
   expect(m.text()).toContain("Nothing logged yet.");
   expect(m.text()).not.toContain("not writing its log");
 });
@@ -307,14 +297,12 @@ test("with Log every request on, Failed requests says why its list is empty and 
 });
 
 test("every link to the logging settings is #/config/logging", async () => {
-  // The off pane.
   const off = world((c) => (c.path.startsWith("/logs") ? OFF : undefined));
   const a = await off.mount();
   expect(links(a.root, "Logging settings").map((l) => attribute(l, "href"))).toEqual(["#/config/logging"]);
   await a.unmount();
   unmounts.pop();
   restoreDom();
-  // A trace that has no log.
   (globalThis as { location: { hash: string } }).location.hash = `#/logs/${TRACE}`;
   const missing = world((c) =>
     c.path.startsWith("/request-log-by-id")
@@ -352,7 +340,6 @@ test("with names hidden the screen is masked and a download keeps the real text"
   await m.unmount();
   unmounts.pop();
   restoreDom();
-  // Names shown: no notice about hiding them, and the screen has the text.
   const open = world((c) => (c.path.startsWith("/logs") ? logs(real) : undefined));
   const n = await open.mount();
   expect(n.text()).toContain("alice@example.com");
@@ -417,8 +404,6 @@ test("a log that cannot be read at first says why, and Try again reads it", asyn
   expect(withPart(m.root, "log-line")).toHaveLength(1);
 });
 
-// ---- failed requests ---------------------------------------------------------------------------
-
 const failedList = {
   status: 200,
   body: { files: [{ name: FAILED, size: 2048, modified: MODIFIED }] },
@@ -436,7 +421,6 @@ test("a failed request shows the request its file name gives, its time and its t
   expect(cells).toEqual(["v1-chat-completions", expect.any(String), TRACE, "2 KB"]);
   const time = descend(row).find((n) => n.localName === "time");
   expect(attribute(time as FakeNode, "dateTime")).toBe(new Date(MODIFIED * 1000).toISOString());
-  // The path cannot be rebuilt from the name, so the name's own words are shown, not the file's.
   expect(row.textContent).not.toContain("error-");
   expect(row.textContent).not.toContain(".log");
   expect(
@@ -505,7 +489,6 @@ test("a malformed trace is refused before any call", async () => {
   await submit(form);
   expect(notices(m.root)).toEqual(["That is not a trace ID. It looks like 20261125220609-f1787f10d870f9e7."]);
   expect(calledWith(w.calls, "GET", "/request-log-by-id")).toHaveLength(0);
-  // An address with a malformed trace is refused the same way.
   await m.unmount();
   unmounts.pop();
   restoreDom();
@@ -523,7 +506,6 @@ test("a trace opens its log, from the address or from the field", async () => {
   );
   (globalThis as { location: { hash: string } }).location.hash = `#/logs/${TRACE}`;
   const m = await w.mount();
-  // The address opens the second tab with that request open.
   expect(
     attribute(
       all(m.root, "button").find((b) => b.textContent === "Failed requests") as FakeNode,
@@ -536,7 +518,6 @@ test("a trace opens its log, from the address or from the field", async () => {
   );
   expect(control(m.root, "Trace ID", "input").value).toBe(TRACE);
   expect(box(m.root).textContent).toBe("the log");
-  // The field opens one too.
   const other = "20261125220610-0123456789abcdef";
   const field = control(m.root, "Trace ID", "input");
   await type(field, other);

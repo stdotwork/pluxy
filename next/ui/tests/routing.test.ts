@@ -81,7 +81,6 @@ const two = [
   account("c1", 5),
   account("c2", 0),
   account("c3", 0),
-  // The other provider's priorities never show in the Claude moves below.
   account("g1", 3, "pluxy/gemini"),
   account("g2", -3, "pluxy/gemini"),
   account("solo", 7, "pluxy/devin"),
@@ -98,7 +97,6 @@ test("the order is per provider: a provider's groups come from its own accounts 
 });
 
 test("an arrow sets the priority within the account's provider and ignores another provider's", () => {
-  // c2 goes up into c1's group (5), not into Gemini's group at 3; c1 is alone in Claude's first group.
   expect(moveOf(two, "c2", "up")).toBe(5);
   expect(moveOf(two, "c1", "up")).toBeUndefined();
   expect(moveOf(two, "c1", "down")).toBe(0);
@@ -120,7 +118,6 @@ test("a drop joins a group, or starts a new first or last group", () => {
   expect(to("c2", { group: 5 })).toBe(5);
   expect(to("c1", { group: 0 })).toBe(0);
   expect(to("c2", { group: 0 })).toBeUndefined();
-  // Gemini's group is not a group of Claude.
   expect(to("c2", { group: 3 })).toBeUndefined();
   expect(to("c2", { edge: "first" })).toBe(6);
   expect(to("c1", { edge: "first" })).toBeUndefined();
@@ -135,11 +132,9 @@ test("a new fallback starts with its own model as step 1 and an empty step 2", (
     ["claude-opus-4-7", ""],
     ["", ""],
   ]);
-  // Step 1 follows the name until it is changed itself.
   expect(withName(d, "claude-opus-4-8").steps[0]?.model).toBe("claude-opus-4-8");
   const edited = changeStep(d, 0, { model: "gpt-5.5" });
   expect(withName(edited, "claude-sonnet-4-6").steps[0]?.model).toBe("gpt-5.5");
-  // An existing fallback's name cannot change, and its first step is its own.
   const existing = draftOf("m", [{ model: "x" }]);
   expect(withName(existing, "n").steps[0]?.model).toBe("x");
 });
@@ -162,13 +157,11 @@ test("a draft is checked for the mistakes core would refuse, in order", () => {
   expect(draftProblem(ok, ["claude-opus-4-7"])).toBe(
     "There is already a fallback for claude-opus-4-7. Edit it instead.",
   );
-  // Editing an existing one is not a clash with itself.
   expect(draftProblem({ ...ok, existing: true }, ["claude-opus-4-7"])).toBeUndefined();
   expect(draftProblem(removeStep(removeStep(ok, 0), 1), [])).toBe("Add at least one step.");
   expect(draftProblem(withName(newDraft(), "m"), [])).toBe("Each step needs a model.");
   const repeated = changeStep(ok, 1, { model: "claude-opus-4-7", provider: "" });
   expect(draftProblem(repeated, [])).toBe("Step 2 repeats step 1.");
-  // The same model on another provider or with other accounts is not a repeat.
   expect(draftProblem(changeStep(repeated, 1, { provider: "pluxy/claude" }), [])).toBeUndefined();
   expect(draftProblem(changeStep(repeated, 1, { accounts: ["a"] }), [])).toBeUndefined();
 });

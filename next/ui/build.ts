@@ -1,6 +1,3 @@
-// Builds the panel into next/internal/panel/dist, which core embeds (go generate ./internal/panel
-// runs this). Asset names carry a hash of their content, so core can let browsers cache them.
-
 import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 

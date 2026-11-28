@@ -1,6 +1,3 @@
-// The Themes page (kit/pages/themes.tsx) over a real theme state and a fake core: its notices say
-// one thing at a time, a load that failed has its own Try again, a file over the limit is refused
-// before it is read, and turning custom CSS off keeps what the person wrote.
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
@@ -66,7 +63,6 @@ const input = (root: FakeNode, type: string) => {
   if (!found) throw new Error(`no input of type ${type}`);
   return found;
 };
-/** The state's calls to core run one after another, out of sight: wait until check holds. */
 async function until(check: () => boolean) {
   for (let i = 0; i < 500 && !check(); i++) await new Promise((r) => setTimeout(r, 1));
   expect(check()).toBe(true);
@@ -87,7 +83,6 @@ test("a themes load that failed says so with its own Try again, which reads once
 
   const before = w.core.count("GET /themes");
   w.core.instead = () => undefined;
-  // Two presses before the read ends: the button is busy after the first, so core is read once.
   const again = buttonIn(m.root, "Try again");
   await act(async () => {
     again.dispatchEvent(new Event("click"));
@@ -108,7 +103,6 @@ test("the page says one thing at a time, the newest first", async () => {
   const m = await w.mount(<ThemesPage />);
   expect(notices(m.root)).toEqual([]);
 
-  // A re-read that fails: the load notice.
   w.core.instead = refuse("GET", "/themes");
   await act(async () => void w.themes.refresh());
   await until(() => w.themes.problem !== undefined);
@@ -116,7 +110,6 @@ test("the page says one thing at a time, the newest first", async () => {
   expect(notices(m.root)).toHaveLength(1);
   expect(notices(m.root)[0]).toContain("Could not load pluxy's themes");
 
-  // Then a theme that core will not turn on: that is newer, and the only notice.
   w.core.instead = (method, path) =>
     method === "PUT" && path === "/theme" ? refuse("PUT", "/theme")(method, path) : undefined;
   const radio = all(m.root, "input").find(
@@ -170,7 +163,6 @@ test("Custom CSS off turns every custom CSS off and keeps what the person wrote"
   on.checked = false;
   await fire(on, "change");
   expect(w.themes.choices.safe).toBe(true);
-  // What the person wrote stays, in the state and in the box.
   expect(w.themes.choices.css).toBe("h1 { color: red; }");
   expect(css.value).toBe("h1 { color: red; }");
   expect(m.text()).toContain("Dawn and Dusk adds its own CSS, turned off with custom CSS.");

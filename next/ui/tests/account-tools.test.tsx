@@ -1,6 +1,3 @@
-// One account's page (kit/pages/account.tsx) through Preact's DOM renderer against a fake host:
-// one Sign in again, a test request to the chosen model, what an account from the settings file
-// cannot change, and Rename's limit.
 import { afterEach, expect, jest, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { type Account, api, type QuotaLimit } from "../kit/api";
@@ -43,7 +40,6 @@ interface Call {
 
 const hiccup: Reply<unknown> = { status: 502, error: { code: "bad_gateway", message: "core hiccup" } };
 
-/** Replies taken in turn, the last one kept; none: undefined, for the default. */
 const turn = (list?: Reply<unknown>[]) => (list && list.length > 1 ? list.shift() : list?.[0]);
 
 async function open(
@@ -55,7 +51,6 @@ async function open(
     events?: Reply<unknown>[];
     models?: string[];
     privacy?: boolean;
-    /** An answer to any call, ahead of the defaults. */
     reply?: (call: Call) => Reply<unknown> | Promise<Reply<unknown>> | undefined;
   } = {},
 ) {
@@ -127,7 +122,6 @@ async function painted() {
   await settle();
 }
 
-/** The buttons and links that read exactly label. */
 const controls = (root: FakeNode, label: string) =>
   [...all(root, "button"), ...all(root, "a")].filter((n) => n.textContent === label);
 
@@ -150,11 +144,9 @@ test("an account that needs signing in again offers Sign in again once, in its o
   const signIn = controls(page.root, "Sign in again");
   expect(signIn).toHaveLength(1);
   expect(signIn[0]?.attributes.find((a) => a.name === "href")?.value).toBe("#/accounts/acc-1/sign-in");
-  // The tools under the disclosure renew; they do not sign in a second way.
   expect(controls(page.root, "Renew sign-in now")).toHaveLength(1);
 });
 
-/** Core's answer to starting a sign-in again on acc-1: pending, with a prompt. */
 const pendingSignIn = (c: { method: string; path: string }) =>
   c.method === "POST" && c.path === "/accounts/acc-1/login"
     ? {
@@ -178,8 +170,6 @@ test("on its sign-in address the page shows the sign-in in place of the opening'
   const page = await open(account({ state: "reauth_required" }), "#/accounts/acc-1/sign-in", {
     reply: pendingSignIn,
   });
-  // The link that led here is gone and the sign-in has no second `Sign in again` button: its
-  // heading is all that is left of the words, and its one way to sign in has started and waits.
   await painted();
   expect(controls(page.root, "Sign in again")).toHaveLength(0);
   expect(all(page.root, "h2").filter((h) => h.textContent === "Sign in again")).toHaveLength(1);
@@ -229,7 +219,6 @@ test("Cancel on a sign-in with one way to sign in stops it and leaves the sign-i
   await click(button(page.root, "Cancel"));
   expect(page.changes().map((c) => `${c.method} ${c.path}`)).toContain("DELETE /logins/login-1");
   expect((globalThis as unknown as { location: { hash: string } }).location.hash).toBe("#/accounts/acc-1");
-  // It does not start again behind the person's back.
   expect(page.calls.filter((c) => c.method === "POST" && c.path === "/accounts/acc-1/login")).toHaveLength(1);
 });
 
@@ -299,8 +288,6 @@ test("an account not in pluxy says so and leads back to the list", async () => {
   expect(controls(page.root, "Back to accounts")).toHaveLength(1);
 });
 
-// ---- reads that did not work --------------------------------------------------------------------
-
 test("when the status cannot be read, the opening does not say Serving and the page says why", async () => {
   const page = await open(account(), undefined, { status: [hiccup] });
   expect(page.text()).not.toContain("Serving");
@@ -360,7 +347,6 @@ test("privacy mode masks the owner's address in model names: the week's bars, th
   const shown = `${page.text()}\n${titles.map((x) => x.value).join("\n")}`;
   expect(shown).not.toContain("alice.smith");
   expect(shown).toContain("ft:al***@e***.com:custom");
-  // The choice sent is the real model.
   const select = all(page.root, "select")[0];
   expect(all(select as FakeNode, "option").map((o) => o.value)).toContain(model);
 });

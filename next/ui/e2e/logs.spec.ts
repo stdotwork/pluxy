@@ -1,8 +1,3 @@
-// Logs: pluxy's log read as it is written, the full logs of failed requests, and a request's log
-// opened by its trace ID. Against a real core with fake extensions.
-//
-// With PANEL_SHOTS_DIR set to a folder, the spec also saves a screenshot of each screen and state
-// there (Default, Terminal and Paper, light and dark, wide and small), for a person to look at.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
@@ -10,7 +5,7 @@ import { goTo, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 
-const THEMES = ["", "pluxy/terminal", "pluxy/paper"] as const; // "" is the default theme
+const THEMES = ["", "pluxy/terminal", "pluxy/paper"] as const;
 const APPEARANCES = ["light", "dark"] as const;
 const SIZES = [
   { width: 1100, height: 760 },
@@ -66,7 +61,6 @@ test("pluxy's log follows new lines, filters, downloads and clears", async ({ pa
   await expect(tab(page, "pluxy's log")).toHaveAttribute("aria-selected", "true");
   const log = pluxyLog(page);
   await expect(log.locator('[data-part="log-line"]').first()).toBeVisible();
-  // The box takes the keyboard, and following and wrapping are on.
   await expect(log).toHaveAttribute("tabindex", "0");
   await log.focus();
   await expect(log).toBeFocused();
@@ -74,13 +68,11 @@ test("pluxy's log follows new lines, filters, downloads and clears", async ({ pa
   await expect(page.getByRole("switch", { name: "Wrap lines", exact: true })).toBeChecked();
   await expect(log).toHaveAttribute("data-wrap", "");
 
-  // New lines arrive without a press.
   const before = await log.textContent();
   expect((await core.mgmt("POST", "/reload")).status).toBe(200);
   await expect.poll(() => log.textContent()).not.toBe(before);
   await expect(log).toContainText("config revision");
 
-  // Reading waits while the tab is hidden, and goes on when it shows.
   await page.clock.install();
   await page.evaluate(() =>
     Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" }),
@@ -96,13 +88,11 @@ test("pluxy's log follows new lines, filters, downloads and clears", async ({ pa
   );
   await page.clock.fastForward(2000);
   await expect.poll(() => reads.length).toBeGreaterThan(0);
-  // Pausing stops the reading.
   await page.getByRole("switch", { name: "Follow new lines", exact: true }).uncheck();
   const paused = reads.length;
   await page.clock.fastForward(6000);
   expect(reads.length).toBe(paused);
 
-  // Show and Find filter the lines that are loaded.
   await expect(page.getByLabel("Show", { exact: true }).locator("option")).toHaveText([
     "All lines",
     "Warnings",
@@ -114,8 +104,6 @@ test("pluxy's log follows new lines, filters, downloads and clears", async ({ pa
   await expect(log.locator('[data-part="log-line"]')).toHaveCount(0);
   await expect(log).toContainText("No lines match.");
   await page.getByLabel("Show", { exact: true }).selectOption("");
-  // A line of today shows its time alone and keeps the full date and time as the title: the
-  // download has every line in full.
   const expected = (
     await log.locator('[data-part="log-line"]').evaluateAll((lines) =>
       lines.map((line) => {
@@ -136,7 +124,6 @@ test("pluxy's log follows new lines, filters, downloads and clears", async ({ pa
   expect(Buffer.concat(chunks).toString()).toBe(expected);
   await page.getByLabel("Find in log").fill("");
 
-  // Clear log asks first, and says what it deletes.
   await page.getByRole("button", { name: "Clear log", exact: true }).click();
   await expect(page.getByText("Deletes pluxy's log. Failed requests stay.", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -159,13 +146,11 @@ test("a log that is not written to a file leads to the setting, or turns it on",
     "href",
     "#/config/logging",
   );
-  // The link opens Config at its Logging section.
   await page.getByRole("link", { name: "Logging settings", exact: true }).click();
   await expect(page.locator("#logging h2")).toBeInViewport();
   await expect(
     page.getByRole("switch", { name: "Write pluxy's log to a file", exact: true }),
   ).not.toBeChecked();
-  // One press on the page itself turns it on.
   await goTo(page, "Logs");
   await page.getByRole("button", { name: "Turn on file logging", exact: true }).click();
   await expect(
@@ -191,7 +176,6 @@ test("failed requests: the list, a request's log, and the log of a trace ID", as
   await expect(detail).toContainText("log test <b>plain text</b>");
   expect(await detail.locator("b").count()).toBe(0);
   await expect(detail.getByRole("region", { name: `Log of ${trace}` })).toHaveAttribute("tabindex", "0");
-  // Download saves the log as it is.
   const text = await detail.locator('[data-part="log"]').textContent();
   const downloaded = page.waitForEvent("download");
   await detail.getByRole("button", { name: "Download", exact: true }).click();
@@ -199,13 +183,11 @@ test("failed requests: the list, a request's log, and the log of a trace ID", as
   const chunks: Buffer[] = [];
   for await (const chunk of stream) chunks.push(chunk);
   expect(Buffer.concat(chunks).toString()).toBe(text);
-  // Escape closes the details and gives focus back to the request.
   await detail.focus();
   await page.keyboard.press("Escape");
   await expect(detail).toHaveCount(0);
   await expect(row.getByRole("button", { name: "v1-chat-completions" })).toBeFocused();
 
-  // The field opens a trace ID, and refuses what is not one before asking core.
   await page.getByLabel("Trace ID", { exact: true }).fill("nonsense");
   await page.getByRole("button", { name: "Open", exact: true }).click();
   await expect(page.getByText("That is not a trace ID.", { exact: false })).toBeVisible();
@@ -225,7 +207,6 @@ test("a trace ID in the address opens that request's log, with file logging off"
   await expect(page.getByRole("complementary", { name: `Details: ${trace}` })).toContainText(
     "=== REQUEST INFO ===",
   );
-  // From another page of the panel too.
   await goTo(page, "Home");
   await page.evaluate((id) => {
     location.hash = `#/logs/${id}`;
@@ -293,7 +274,6 @@ for (const theme of THEMES) {
           animations: "disabled",
         });
       };
-      /** Nothing is wider than the window, and every button is as high as the theme's controls. */
       const fits = async (page: Page) => {
         expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
         const wrong = await page.evaluate(() => {
@@ -345,7 +325,6 @@ for (const theme of THEMES) {
         await expect(page.getByText("No log is kept for this request.", { exact: false })).toBeVisible();
         await fits(page);
         await shot(page, "logs-no-log");
-        // With names hidden the page says so, on both tabs.
         await goTo(page, "General");
         await page.getByRole("switch", { name: "Hide names" }).check();
         await goTo(page, "Logs");

@@ -11,7 +11,6 @@ import {
   when,
 } from "../kit/time";
 
-// A fixed clock in a fixed zone and locale: Tuesday 24 November 2026, 15:30:00 UTC.
 process.env.TZ = "UTC";
 const NOW = Date.UTC(2026, 10, 24, 15, 30, 0);
 const ago = (seconds: number) => relativeTime(new Date(NOW - seconds * 1000), NOW, "en-GB");
@@ -31,7 +30,6 @@ test("a past time reads by its distance: just now, minutes, hours, yesterday, th
   expect(ago(3599)).toBe("59m ago");
   expect(ago(3600)).toBe("1h ago");
   expect(ago(3 * 3600 + 1800)).toBe("3h ago");
-  // Midnight today is still hours ago; the second before it is yesterday.
   expect(at("2026-11-24T00:00:00Z")).toBe("15h ago");
   expect(at("2026-11-23T23:59:59Z")).toBe("yesterday 23:59");
   expect(at("2026-11-23T14:02:00Z")).toBe("yesterday 14:02");
@@ -57,7 +55,6 @@ test("a coming time counts down in short units, and shows its date when too far 
   expect(ago(-LONGEST_COUNTDOWN_DAYS * 86400)).toBe("in 99d");
   expect(ago(-(LONGEST_COUNTDOWN_DAYS * 86400 + 1))).toBe("3 Mar 2027");
   expect(at("2033-05-18T03:33:20Z")).toBe("18 May 2033");
-  // A clock a moment ahead of this one is not a countdown.
   expect(ago(-0.5)).toBe("just now");
 });
 
