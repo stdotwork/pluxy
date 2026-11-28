@@ -1,6 +1,3 @@
-//! The UI driver on macOS: the dialogs are read on the main thread (`dialog_macos::inspect`);
-//! keys and clicks are events made in the app and given to AppKit's own dispatch. macOS has no
-//! access keys, so `Key::Access` clicks the button (or check box) whose GTK label has that key.
 use super::{went, Key};
 use crate::dialog::{After, Spec};
 use crate::dialog_macos::{self as dm, inspect};
@@ -8,7 +5,6 @@ use crate::native_test::{on_main, wait_for};
 use objc2::MainThreadMarker;
 use tauri::AppHandle;
 
-/// Virtual key codes (Carbon `kVK_*`).
 const ESCAPE: u16 = 53;
 const TAB: u16 = 48;
 const ANSI_A: u16 = 0;
@@ -18,7 +14,6 @@ pub(crate) fn count(app: &AppHandle, title: &str) -> usize {
     on_main(app, move || inspect::all(&title).len()).unwrap_or(0)
 }
 
-/// The one open dialog titled title, once there is exactly one.
 fn one(app: &AppHandle, title: &str) -> Result<u64, String> {
     wait_for(title, || {
         let t = title.to_string();
@@ -59,7 +54,6 @@ pub(crate) fn press(app: &AppHandle, title: &str, key: Key) -> Result<(), String
     })
     .ok_or("the main thread did not answer")??;
     went(way);
-    // The click's mouse up was posted to the queue: let the main thread take it.
     let _ = on_main(app, || ());
     Ok(())
 }
@@ -87,7 +81,6 @@ pub(crate) fn type_text(app: &AppHandle, title: &str, text: &str) -> Result<(), 
     .map(|_| ())
 }
 
-/// Closes the dialog titled title with its close box, as a click on it does (`performClose:`).
 pub(crate) fn close_box(app: &AppHandle, title: &str) -> Result<(), String> {
     let d = one(app, title)?;
     on_main(app, move || inspect::perform_close(d))
@@ -115,7 +108,6 @@ pub(crate) fn secret_hidden(app: &AppHandle, title: &str) -> Result<bool, String
     .ok_or_else(|| "could not inspect the native entry".into())
 }
 
-/// The pasteboard's text, and whether it is marked concealed.
 pub(crate) fn clipboard(app: &AppHandle) -> (Option<String>, Option<bool>) {
     on_main(app, inspect::clipboard)
         .map(|(text, concealed)| (text, Some(concealed)))
@@ -132,8 +124,6 @@ pub(crate) fn cancel_focused(app: &AppHandle, title: &str) -> Result<bool, Strin
     .ok_or_else(|| "could not inspect the native dialog".into())
 }
 
-/// Shows a native panel titled title with one button, Start, and clicks it: its press handler,
-/// on the main thread, calls f, as a trusted native launcher's would.
 pub(crate) fn fixture_button(
     app: &AppHandle,
     title: &str,

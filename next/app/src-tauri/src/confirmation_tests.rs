@@ -2,8 +2,6 @@ use super::*;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
-/// The fixture's program: a shell script, or on Windows a file named `.exe` that starts `MZ`, which
-/// makes it a program for review (it never runs).
 const TOOL: &str = if cfg!(windows) { "tool.exe" } else { "tool" };
 #[cfg(unix)]
 const EXIT_0: &[u8] = b"#!/bin/sh\nexit 0\n";
@@ -14,16 +12,11 @@ const EXIT_0: &[u8] = b"MZ fixture 0";
 #[cfg(windows)]
 const EXIT_1: &[u8] = b"MZ fixture 1";
 
-/// Writes a program at path: executable by its owner (on Windows its `.exe` or `.com` name and its
-/// first bytes, `MZ`, make it one).
 fn program(path: &Path, bytes: &[u8]) {
     fs::write(path, bytes).unwrap();
     #[cfg(unix)]
     fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
 }
-/// Makes a settings file the app writes private: mode 0600 on Unix; on Windows the protected,
-/// owner-only access list the app gives it (a file made in the fixture's folder takes up that
-/// folder's list, which is not private).
 fn owner_only(path: &Path) {
     #[cfg(unix)]
     fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
@@ -31,7 +24,6 @@ fn owner_only(path: &Path) {
     crate::private_windows::make_private(&crate::private_windows::tests::open(path), false)
         .unwrap();
 }
-/// Changes path's metadata, not its bytes: its mode, or on Windows its read-only attribute.
 fn change_metadata(path: &Path) {
     #[cfg(unix)]
     fs::set_permissions(path, fs::Permissions::from_mode(0o500)).unwrap();
@@ -42,7 +34,6 @@ fn change_metadata(path: &Path) {
         fs::set_permissions(path, p).unwrap();
     }
 }
-/// Removes a fixture's folder; on Windows first clears the read-only attribute removal refuses.
 fn remove(dir: &Path) {
     #[cfg(windows)]
     for e in fs::read_dir(dir).unwrap().flatten() {
@@ -55,7 +46,6 @@ fn remove(dir: &Path) {
     }
     fs::remove_dir_all(dir).unwrap();
 }
-/// Whether folder or file path is private as the settings need (Windows).
 #[cfg(windows)]
 fn private_path(path: &Path) -> bool {
     windows_files::private(&windows_files::open_any(path).unwrap(), "fixture").is_ok()
@@ -140,10 +130,6 @@ fn tokens_are_exact_single_use_cancelled_expired_and_revocable() {
     assert!(c.consume(&id, &t).is_err());
     remove(&dir);
 }
-/// A confirmation says first, in plain words, what will happen: the headline native code wrote, or
-/// else its description and that the add-on has full access; where it runs comes before even
-/// that. The exact action, the same text it showed before, follows as its details: nothing of it
-/// is left out, and the plain words bind nothing.
 #[test]
 fn a_confirmation_says_what_happens_first_and_keeps_the_details_below() {
     let (dir, mut c, a) = fixture();
@@ -169,8 +155,6 @@ fn a_confirmation_says_what_happens_first_and_keeps_the_details_below() {
     );
     assert_eq!(details.unwrap(), review_text(&p.exact).unwrap());
     assert!(!words.contains('{') && !words.contains("native tool") && !words.contains("core"));
-    // The headline binds nothing: what is confirmed and remembered is the exact action, which
-    // the same action prepared without a headline matches.
     let id = c.queue(p).unwrap();
     let t = c.finish(&id, true, true).unwrap().unwrap();
     c.consume(&id, &t).unwrap();
@@ -186,7 +170,6 @@ fn a_confirmation_says_what_happens_first_and_keeps_the_details_below() {
         .is_ok());
     remove(&dir);
 }
-/// The moment d before now.
 fn ago(d: Duration) -> Instant {
     Instant::now()
         .checked_sub(d)
@@ -195,8 +178,6 @@ fn ago(d: Duration) -> Instant {
 #[test]
 fn a_shown_confirmation_waits_for_the_person_and_an_unshown_one_lapses() {
     let (dir, mut c, a) = fixture();
-    // Queued 61 seconds ago and shown a second later: the person has read it for a minute, and
-    // their Confirm counts.
     let p = c.prepare(a.clone(), Origin::NativeUi).unwrap();
     let id = c.queue(p).unwrap();
     c.shown(&id);
@@ -205,14 +186,12 @@ fn a_shown_confirmation_waits_for_the_person_and_an_unshown_one_lapses() {
     p.shown = Some(ago(Duration::from_secs(60)));
     let t = c.finish(&id, true, false).unwrap().unwrap();
     c.consume(&id, &t).unwrap();
-    // Shown nine and a half minutes ago: still open.
     let p = c.prepare(a.clone(), Origin::NativeUi).unwrap();
     let id = c.queue(p).unwrap();
     c.shown(&id);
     c.pending.get_mut(&id).unwrap().shown = Some(ago(Duration::from_secs(570)));
     let t = c.finish(&id, true, false).unwrap().unwrap();
     c.consume(&id, &t).unwrap();
-    // Open for `SHOWN_LIFETIME`: closed, as cancelled.
     let p = c.prepare(a.clone(), Origin::NativeUi).unwrap();
     let id = c.queue(p).unwrap();
     c.shown(&id);
@@ -221,20 +200,17 @@ fn a_shown_confirmation_waits_for_the_person_and_an_unshown_one_lapses() {
         c.finish(&id, true, false).err().as_deref(),
         Some("confirmation expired or revoked")
     );
-    // Never shown in a minute: gone, with its pending place.
     let p = c.prepare(a.clone(), Origin::NativeUi).unwrap();
     let id = c.queue(p).unwrap();
     c.pending.get_mut(&id).unwrap().created = ago(LIFETIME);
     assert!(c.finish(&id, true, false).is_err());
     assert!(c.pending.is_empty());
-    // Shown twice (a second dialog asked for it): the first showing counts.
     let p = c.prepare(a.clone(), Origin::NativeUi).unwrap();
     let id = c.queue(p).unwrap();
     c.shown(&id);
     let first = c.pending[&id].shown;
     c.shown(&id);
     assert_eq!(c.pending[&id].shown, first);
-    // A native caller waits out the whole of it.
     assert!(WAIT > LIFETIME + SHOWN_LIFETIME);
     remove(&dir);
 }
@@ -334,8 +310,6 @@ fn remembered_identity_binds_every_field_and_caches_only_unchanged_metadata() {
             }
         )
         .is_err());
-    // Persistence is real settings, with a private file; unchanged metadata still hashes once
-    // in a new process before using persisted approval.
     let (id, t) = approve(&mut c, a.clone(), true);
     c.consume(&id, &t).unwrap();
     let mut loaded = Confirmations::open(dir.join("settings.json")).unwrap();
@@ -408,7 +382,6 @@ fn corrupt_settings_start_empty_and_preserve_the_bad_file() {
 #[test]
 fn non_utf8_paths_are_rejected_before_review() {
     let (dir, mut c, mut a) = fixture();
-    // Bytes that are not UTF-8, or on Windows a lone surrogate.
     #[cfg(unix)]
     let name = {
         use std::os::unix::ffi::OsStringExt;
@@ -420,7 +393,6 @@ fn non_utf8_paths_are_rejected_before_review() {
         std::ffi::OsString::from_wide(&[u16::from(b'f'), 0xd800])
     };
     let file = dir.join(name);
-    // macOS file systems refuse the name itself; the path is refused before it is looked up.
     #[cfg(not(target_os = "macos"))]
     fs::write(&file, b"fixture").unwrap();
     a.files.push(file);
@@ -440,7 +412,6 @@ fn settings_version_permissions_and_symlinks_fail_closed() {
     approve(&mut c, a.clone(), true);
     let json: serde_json::Value = serde_json::from_slice(&fs::read(&c.settings).unwrap()).unwrap();
     assert_eq!(json["version"], 1);
-    // Old unversioned data and unsupported new versions require new review; preserve originals.
     for bytes in [b"[]".as_slice(), b"{\"version\":2,\"approvals\":[]}"] {
         fs::write(&c.settings, bytes).unwrap();
         owner_only(&c.settings);
@@ -469,7 +440,6 @@ fn settings_version_permissions_and_symlinks_fail_closed() {
     assert!(loaded.persistence_blocked);
     assert_eq!(fs::read(target).unwrap(), b"private bytes");
     assert!(fs::symlink_metadata(&c.settings).unwrap().is_symlink());
-    // Ownership check uses fstat, not a path check; a foreign uid is refused too.
     let file = File::open(dir.join(TOOL)).unwrap();
     assert!(private_file(&file).is_ok());
     if unsafe { libc::geteuid() } == 0 {
@@ -480,8 +450,6 @@ fn settings_version_permissions_and_symlinks_fail_closed() {
     remove(&dir);
 }
 
-/// Windows: the same refusals, with an access list letting Everyone write in place of a mode,
-/// and a symbolic link (a reparse point) in place of a Unix one.
 #[cfg(windows)]
 #[test]
 fn settings_version_access_lists_and_reparse_points_fail_closed() {
@@ -498,7 +466,6 @@ fn settings_version_access_lists_and_reparse_points_fail_closed() {
         assert!(!c.settings.exists());
     }
     fs::write(&c.settings, b"{}").unwrap();
-    // What the folder passes down is not protected, so a file made there is not private yet.
     assert!(!private_path(&c.settings));
     crate::private_windows::make_private(&crate::private_windows::tests::open(&c.settings), false)
         .unwrap();
@@ -528,10 +495,8 @@ fn settings_version_access_lists_and_reparse_points_fail_closed() {
             assert_eq!(fs::read(&target).unwrap(), b"private bytes");
             assert!(fs::symlink_metadata(&c.settings).unwrap().is_symlink());
         }
-        // Creating a symbolic link needs a privilege (or developer mode) this account may lack.
         Err(e) => eprintln!("SKIP symbolic-link settings: {e}"),
     }
-    // The privacy check reads the open handle: a private file passes through it.
     owner_only(&dir.join(TOOL));
     let file = File::open(dir.join(TOOL)).unwrap();
     assert!(private_file(&file).is_ok());
@@ -549,7 +514,6 @@ fn settings_create_private_parent() {
     #[cfg(windows)]
     {
         assert!(private_path(&parent));
-        // Made private as the temporary file it was, before it replaced the settings.
         assert!(private_path(&parent.join("settings.json")));
     }
     remove(&dir);
@@ -597,7 +561,6 @@ fn review_escapes_unicode_format_characters_and_rejects_non_utf8_resolutions() {
         assert!(review.contains(escaped), "missing {escaped}");
     }
     assert!(!p.notice().contains('\u{202e}'));
-    // A link that resolves to a name that is not UTF-8; macOS file systems refuse such names.
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         use std::os::unix::{ffi::OsStringExt, fs::symlink};
@@ -704,8 +667,6 @@ fn opened_script_fexecve_requires_clearing_cloexec_and_uses_dev_fd_path() {
         .or_else(|| std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from))
         .unwrap_or_else(|| std::env::current_exe().unwrap().parent().unwrap().into());
     fs::create_dir_all(&target).unwrap();
-    // The folder of this test binary allows exec when the binary was started in the usual way,
-    // so a mount that forbids exec on the other two cannot make the test skip its check.
     let binary_dir: PathBuf = std::env::current_exe().unwrap().parent().unwrap().into();
     let mut executable_root = None;
     for root in [target, binary_dir, std::env::temp_dir()] {
@@ -720,7 +681,6 @@ fn opened_script_fexecve_requires_clearing_cloexec_and_uses_dev_fd_path() {
             break;
         }
     }
-    // No skip: a test that returns here without launching proves nothing, in CI or anywhere.
     let root = executable_root.expect(
         "no folder allows exec: the target folder, the folder of this test binary and the system \
          temporary folder are all mounted noexec, so the fexecve launch check cannot run",
@@ -744,7 +704,6 @@ fn opened_script_fexecve_requires_clearing_cloexec_and_uses_dev_fd_path() {
         let pid = unsafe { libc::fork() };
         assert!(pid >= 0);
         if pid == 0 {
-            // Only async-signal-safe calls between fork and exec/_exit.
             unsafe {
                 if clear && libc::fcntl(fd, libc::F_SETFD, flags & !libc::FD_CLOEXEC) == -1 {
                     libc::_exit(99);
@@ -780,7 +739,6 @@ fn failed_remembering_preserves_one_time_confirmation() {
     c.consume(&id, &token).unwrap();
     assert!(c.approvals.is_empty());
     c.persistence_blocked = false;
-    // Reproduce a real save failure after the native review was prepared.
     let p = c.prepare(a, Origin::NativeUi).unwrap();
     let id = c.queue(p).unwrap();
     fs::create_dir(&c.settings).unwrap();
@@ -867,9 +825,6 @@ fn writable_settings_parent_is_tightened_on_open_and_save() {
     remove(&dir);
 }
 
-/// macOS: a 0600 settings file an extended access list lets others change is not trusted, as a
-/// group- or world-writable one is not; the folder is emptied of entries on open, so a new
-/// settings file inherits none.
 #[cfg(target_os = "macos")]
 #[test]
 fn settings_with_an_access_list_are_not_trusted_and_the_folder_is_emptied() {
@@ -886,8 +841,6 @@ fn settings_with_an_access_list_are_not_trusted_and_the_folder_is_emptied() {
     let loaded = Confirmations::open(c.settings.clone()).unwrap();
     assert!(!loaded.persistence_blocked);
     assert!(!has(&dir));
-    // Saving empties the folder too: an entry added after the open is not passed on to the
-    // settings file the save makes.
     crate::private_macos::add_entry(&dir, "everyone allow add_file,file_inherit");
     assert!(has(&dir));
     approve(&mut c, a, true);
@@ -910,14 +863,11 @@ fn an_app_action_is_reviewed_by_its_description_alone() {
     assert!(!c.review(&id).unwrap().1, "an app action offered Remember");
     let t = c.finish(&id, true, false).unwrap().unwrap();
     assert!(c.consume(&id, &t).is_ok());
-    // A launch is still reviewed in full.
     let review = c.prepare(a, Origin::NativeUi).unwrap().shown_text();
     assert!(review.contains("\"digest\"") && review.contains("\"argv\""));
     remove(&dir);
 }
 
-/// Adopting a pluxy program is reviewed in plain words alone: what the app does, the program, its
-/// size and digest, and that it is not signed; no raw action and no "native tool".
 #[test]
 fn the_adopt_review_says_in_plain_words_what_runs() {
     let (dir, mut c, _) = fixture();
@@ -959,7 +909,6 @@ fn the_adopt_review_says_in_plain_words_what_runs() {
     for word in ["native tool", "core", "{", "\\u"] {
         assert!(!review.contains(word), "{word}: {review}");
     }
-    // Its notice keeps the lines too.
     let notice = c.prepare_plain(action.clone()).unwrap().notice();
     assert!(
         notice.starts_with(
@@ -967,12 +916,10 @@ fn the_adopt_review_says_in_plain_words_what_runs() {
         ),
         "{notice}"
     );
-    // A path cannot add lines of its own to the review.
     let odd = dir.join("pluxy\nIt is signed by pluxy.");
     let what = crate::core_updates::adopt_what(&odd, 2_500_000, &sha256);
     assert_eq!(what.lines().count(), 3, "{what}");
     assert!(what.contains("pluxy\\u000aIt is signed"), "{what}");
-    // The file is still bound: replaced, the review is refused.
     let p = c.prepare_plain(action).unwrap();
     fs::remove_file(&program_path).unwrap();
     program(&program_path, b"other");
@@ -980,8 +927,6 @@ fn the_adopt_review_says_in_plain_words_what_runs() {
     remove(&dir);
 }
 
-/// The launch notice puts who asked and what on lines of their own, never `\u000a`, while
-/// what a requester wrote still cannot add lines of its own.
 #[test]
 fn the_launch_notice_holds_real_lines() {
     let (dir, mut c, a) = fixture();
@@ -997,8 +942,6 @@ fn the_launch_notice_holds_real_lines() {
         "Asked by: fixture/tool\nWhat: Start fixture\\u000aOutcome: confirmed"
     );
     assert_eq!(notice.lines().count(), 2, "{notice}");
-    // With plain words, the exact action (its effect, input and secrets) stays below them: the
-    // plain words name no input.
     let exact = Action {
         what: "pluxy/tool apply: Point it at pluxy (write). Input: {\"path\":\"/home/a/.other\"}"
             .into(),
@@ -1022,7 +965,6 @@ fn an_app_confirmation_that_never_finishes_is_withdrawn() {
     let id = c.queue(p).unwrap();
     assert!(c.pending.contains_key(&id));
     let c = std::sync::Mutex::new(c);
-    // No result by the deadline: it fails, and does not keep one of the pending places.
     let deadline = Instant::now();
     std::thread::sleep(Duration::from_millis(5));
     let e = super::wait_app(&c, &id, deadline).unwrap_err();
@@ -1031,7 +973,6 @@ fn an_app_confirmation_that_never_finishes_is_withdrawn() {
         !c.lock().unwrap().pending.contains_key(&id),
         "the timed-out confirmation is still pending"
     );
-    // The control: a confirmed one is waited for and spent.
     let mut g = c.lock().unwrap();
     let p = g
         .prepare_app("Rotate the management key.".into(), 7)
@@ -1072,7 +1013,6 @@ fn the_remember_text_names_the_secrets_a_launch_uses() {
     let _ = fs::remove_dir_all(dir);
 }
 
-/// Action a opening file f, which its argv names, inside folder w, with opener in f's folder.
 #[cfg(target_os = "linux")]
 fn opening(a: &Action, opener: &Path, f: &Path, w: &Path) -> Action {
     let mut a = a.clone();
@@ -1084,15 +1024,12 @@ fn opening(a: &Action, opener: &Path, f: &Path, w: &Path) -> Action {
     a
 }
 
-/// A private file at p holding bytes.
 #[cfg(target_os = "linux")]
 fn private(p: &Path, bytes: &[u8]) {
     fs::write(p, bytes).unwrap();
     fs::set_permissions(p, fs::Permissions::from_mode(0o600)).unwrap();
 }
 
-/// The fixture's folder with an opener `xdg-open` the confirmations accept, a folder `codex`
-/// holding `sessions/rollout.jsonl` and a private file outside it.
 #[cfg(target_os = "linux")]
 fn open_fixture() -> (PathBuf, Confirmations, Action, PathBuf, PathBuf, PathBuf) {
     let (dir, mut c, a) = fixture();
@@ -1144,7 +1081,6 @@ fn a_launch_opens_only_a_plain_file_inside_its_folder() {
     private(&shared.join("a.jsonl"), b"{}\n");
     std::os::unix::fs::symlink(&within, dir.join("codex-link")).unwrap();
 
-    // Inside: its headline names the resolved file, its type, the folder and the opener.
     let p = c
         .prepare(opening(&a, &opener, &file, &within), Origin::Import)
         .unwrap();
@@ -1156,7 +1092,6 @@ fn a_launch_opens_only_a_plain_file_inside_its_folder() {
         opener.display()
     );
     assert!(review.contains(&headline), "{review}");
-    // Text whose name says nothing: still plain text.
     assert!(c
         .prepare(
             opening(&a, &opener, &sessions.join("notes.txt"), &within),
@@ -1214,8 +1149,6 @@ fn a_launch_opens_only_a_plain_file_inside_its_folder() {
     let _ = fs::remove_dir_all(dir);
 }
 
-/// The home-folder rule takes the resolved home folder, so these tests need no `HOME` change (the
-/// real lookup falls back to the passwd entry, which a test cannot remove).
 #[cfg(target_os = "linux")]
 #[test]
 fn a_within_folder_is_refused_when_the_home_folder_cannot_be_found() {
@@ -1261,7 +1194,6 @@ fn a_launch_that_opens_a_file_has_the_openers_shape() {
     x.launch.as_mut().unwrap().cwd = within.clone();
     changes.push((x, "folder of the file"));
     let mut x = ok.clone();
-    // The fixture's own program, not an opener.
     x.launch.as_mut().unwrap().executable = dir.join("tool");
     changes.push((x, "runs xdg-open or gio"));
     let mut x = ok.clone();
@@ -1271,7 +1203,6 @@ fn a_launch_that_opens_a_file_has_the_openers_shape() {
         let e = c.prepare(x, Origin::Import).err().unwrap();
         assert!(e.contains(says), "{says}: {e}");
     }
-    // gio takes `open` before the file.
     let gio = opener.with_file_name("gio");
     fs::copy(&opener, &gio).unwrap();
     let mut g = opening(&a, &gio, &file, &within);
@@ -1284,7 +1215,6 @@ fn a_launch_that_opens_a_file_has_the_openers_shape() {
 #[test]
 fn every_folder_between_an_opened_file_and_its_folder_must_be_the_persons_own() {
     let (dir, mut c, a, opener, within, _) = open_fixture();
-    // A clean nested path passes.
     let deep = within.join("sessions/2026/11");
     fs::create_dir_all(&deep).unwrap();
     for d in [within.join("sessions/2026"), deep.clone()] {
@@ -1295,8 +1225,6 @@ fn every_folder_between_an_opened_file_and_its_folder_must_be_the_persons_own() 
     assert!(c
         .prepare(opening(&a, &opener, &nested, &within), Origin::Import)
         .is_ok());
-    // A folder between them that others may write is refused, whichever it is and however they
-    // may write it: the file and the folder itself are the person's own.
     for (folder, mode) in [
         (within.join("sessions"), 0o770),
         (within.join("sessions/2026"), 0o707),
@@ -1328,13 +1256,11 @@ fn a_confirmed_open_is_refused_once_a_folder_between_its_file_and_folder_turns_w
     let ok = opening(&a, &opener, &file, &within);
     let (id, t) = approve(&mut c, ok.clone(), false);
     assert!(c.consume(&id, &t).is_ok());
-    // Made writable by the group after the confirmation: the file's own metadata did not change.
     let (id, t) = approve(&mut c, ok.clone(), false);
     fs::set_permissions(&sessions, fs::Permissions::from_mode(0o770)).unwrap();
     let e = c.consume(&id, &t).err().unwrap();
     assert!(e.contains("writable by no one else"), "{e}");
     fs::set_permissions(&sessions, fs::Permissions::from_mode(0o700)).unwrap();
-    // Replaced by a link to another folder of its own.
     let (id, t) = approve(&mut c, ok, false);
     fs::rename(&sessions, within.join("moved")).unwrap();
     std::os::unix::fs::symlink(within.join("moved"), &sessions).unwrap();
@@ -1349,7 +1275,6 @@ fn a_confirmed_open_is_refused_once_its_file_or_folder_changed() {
     let ok = opening(&a, &opener, &file, &within);
     let (id, t) = approve(&mut c, ok.clone(), false);
     c.consume(&id, &t).unwrap();
-    // Written in place.
     let (id, t) = approve(&mut c, ok.clone(), false);
     fs::OpenOptions::new()
         .append(true)
@@ -1358,17 +1283,14 @@ fn a_confirmed_open_is_refused_once_its_file_or_folder_changed() {
         .write_all(b"{\"more\":1}\n")
         .unwrap();
     assert!(c.consume(&id, &t).is_err());
-    // Its mode changed.
     let (id, t) = approve(&mut c, ok.clone(), false);
     fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
     assert!(c.consume(&id, &t).is_err());
     fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
-    // Another file at its name.
     let (id, t) = approve(&mut c, ok.clone(), false);
     fs::remove_file(&file).unwrap();
     private(&file, b"{}\n");
     assert!(c.consume(&id, &t).is_err());
-    // Its folder replaced by a link to another.
     let (id, t) = approve(&mut c, ok, false);
     fs::rename(&within, dir.join("moved")).unwrap();
     std::os::unix::fs::symlink(dir.join("moved"), &within).unwrap();
@@ -1398,7 +1320,6 @@ fn where_an_action_runs_is_shown_first_and_bound_into_a_remembered_approval() {
         created: Instant::now(),
         origin: Origin::NativeUi,
     };
-    // The approval remembered for bob stands for bob only: not for alice, not for this computer.
     let alice = Action {
         environment: Some("Runs in WSL: distribution Ubuntu, user alice (/home/alice).".into()),
         ..a.clone()
@@ -1412,8 +1333,6 @@ fn where_an_action_runs_is_shown_first_and_bound_into_a_remembered_approval() {
     remove(&dir);
 }
 
-/// Windows starts only program images: a file named `.exe` or `.com` that starts `MZ`. A batch
-/// file, or a file named `.exe` that is not an image, is no program for review.
 #[cfg(windows)]
 #[test]
 fn only_program_images_are_programs() {
@@ -1435,16 +1354,12 @@ fn only_program_images_are_programs() {
     remove(&dir);
 }
 
-/// Makes action's launch open file inside within, as the execution program prepares it here: on
-/// Windows its own program (the fixture's, as `pluxy/execution`'s) in its `open` mode, on macOS
-/// `/usr/bin/open`.
 #[cfg(not(target_os = "linux"))]
 fn opening(action: &mut Action, file: &Path, within: &Path) {
     let shown = |p: &Path| PathBuf::from(open_os::plain(&fs::canonicalize(p).unwrap()).unwrap());
     opening_named(action, &shown(file), &shown(within));
 }
 
-/// `opening`, with file and within named exactly as given, not as a person reads them resolved.
 #[cfg(not(target_os = "linux"))]
 fn opening_named(action: &mut Action, file: &Path, within: &Path) {
     let (f, w) = (file.to_path_buf(), within.to_path_buf());
@@ -1464,16 +1379,12 @@ fn opening_named(action: &mut Action, file: &Path, within: &Path) {
     l.opens = Some((f, w));
 }
 
-/// Windows and macOS: a launch opens a file by its extension's type, with the system's opener,
-/// and says so; another extension, another opener, other arguments and a root as the within
-/// folder are refused.
 #[cfg(not(target_os = "linux"))]
 #[test]
 fn opens_a_file_by_its_extension() {
     let (dir, mut c, action) = fixture();
     let within = dir.join("sessions");
     fs::create_dir(&within).unwrap();
-    // Its content does not decide its type: the extension does.
     let file = within.join("rollout.jsonl");
     fs::write(&file, "<html><script></script></html>").unwrap();
     let mut a = action.clone();
@@ -1526,9 +1437,6 @@ fn opens_a_file_by_its_extension() {
     remove(&dir);
 }
 
-/// The open launch of a file `rollout.jsonl` in a folder `2026` inside the within folder
-/// `sessions` of a fixture: the fixture, its confirmations, the launch, the within folder, the
-/// folder between and the file.
 #[cfg(not(target_os = "linux"))]
 fn nested_open() -> (PathBuf, Confirmations, Action, PathBuf, PathBuf, PathBuf) {
     let (dir, c, mut a) = fixture();
@@ -1541,9 +1449,6 @@ fn nested_open() -> (PathBuf, Confirmations, Action, PathBuf, PathBuf, PathBuf) 
     (dir, c, a, within, between, file)
 }
 
-/// Lets others write path (on: a folder, file or the within folder), or takes that back: on
-/// Windows an Everyone write entry; on macOS group write on a folder between, otherwise an access
-/// list entry. What the refusal then says.
 #[cfg(not(target_os = "linux"))]
 fn others_write(path: &Path, kind: &str, on: bool) -> &'static str {
     #[cfg(windows)]
@@ -1583,8 +1488,6 @@ fn others_write(path: &Path, kind: &str, on: bool) -> &'static str {
     }
 }
 
-/// Windows and macOS: the file a launch opens, the folder it must be inside and every folder
-/// between them must be the person's own and writable by no one else.
 #[cfg(not(target_os = "linux"))]
 #[test]
 fn every_folder_of_an_opened_file_must_be_writable_by_no_one_else() {
@@ -1616,9 +1519,6 @@ fn every_folder_of_an_opened_file_must_be_writable_by_no_one_else() {
     remove(&dir);
 }
 
-/// Windows and macOS: a confirmed open is refused at its use once a folder between its file and
-/// the folder it must be inside turned writable by others after the confirmation: by the folder
-/// rule, which names that folder, the file itself untouched.
 #[cfg(not(target_os = "linux"))]
 #[test]
 fn a_confirmed_open_is_refused_once_a_folder_between_turns_writable() {
@@ -1653,8 +1553,6 @@ fn a_confirmed_open_is_refused_once_a_folder_between_turns_writable() {
     remove(&dir);
 }
 
-/// Windows: file's access list (`icacls`, without its path) and its change and last-write times,
-/// as `Metadata` compares them.
 #[cfg(windows)]
 fn file_state(file: &Path) -> (String, i64, i64) {
     let out = std::process::Command::new("icacls")
@@ -1672,10 +1570,8 @@ fn file_state(file: &Path) -> (String, i64, i64) {
     (acl.join("; "), i.ctime, i.mtime)
 }
 
-/// Windows: adds to folder's access list an entry letting Everyone write it (`FILE_WRITE_DATA`,
-/// adding files), inherited by nothing, with `SetFileSecurityW`, which sets only the folder's own
-/// list (unlike `SetNamedSecurityInfo`, it does not go through what is inside). Returns what puts
-/// the folder's list back.
+/// `SetFileSecurityW` sets only the folder's own list (unlike `SetNamedSecurityInfo`, it does
+/// not go through what is inside).
 #[cfg(windows)]
 fn everyone_writes_only(folder: &Path) -> impl FnOnce() {
     use std::os::windows::ffi::OsStrExt;
@@ -1689,9 +1585,7 @@ fn everyone_writes_only(folder: &Path) -> impl FnOnce() {
         ACL, DACL_SECURITY_INFORMATION, NO_INHERITANCE, SECURITY_DESCRIPTOR, SECURITY_MAX_SID_SIZE,
     };
     let name: Vec<u16> = folder.as_os_str().encode_wide().chain([0]).collect();
-    // The folder's descriptor (its list only) as it is, to put back.
     let mut n = 0u32;
-    // SAFETY: asks for the size only.
     unsafe {
         GetFileSecurityW(
             name.as_ptr(),
@@ -1702,7 +1596,6 @@ fn everyone_writes_only(folder: &Path) -> impl FnOnce() {
         )
     };
     let mut old = vec![0u64; (n as usize).div_ceil(8)];
-    // SAFETY: old holds n bytes, aligned for a descriptor.
     let got = unsafe {
         GetFileSecurityW(
             name.as_ptr(),
@@ -1714,7 +1607,6 @@ fn everyone_writes_only(folder: &Path) -> impl FnOnce() {
     };
     assert_ne!(got, 0, "{}", std::io::Error::last_os_error());
     let (mut present, mut defaulted, mut list) = (0, 0, std::ptr::null_mut::<ACL>());
-    // SAFETY: old is a self-relative descriptor; list points into it.
     let got = unsafe {
         GetSecurityDescriptorDacl(
             old.as_mut_ptr().cast(),
@@ -1726,7 +1618,6 @@ fn everyone_writes_only(folder: &Path) -> impl FnOnce() {
     assert!(got != 0 && present != 0, "the folder has no access list");
     let mut sid = [0u8; SECURITY_MAX_SID_SIZE as usize];
     let mut size = sid.len() as u32;
-    // SAFETY: sid holds size bytes.
     let got = unsafe {
         CreateWellKnownSid(
             WinWorldSid,
@@ -1737,7 +1628,7 @@ fn everyone_writes_only(folder: &Path) -> impl FnOnce() {
     };
     assert_ne!(got, 0, "{}", std::io::Error::last_os_error());
     let entry = EXPLICIT_ACCESS_W {
-        grfAccessPermissions: 0x0002, // FILE_WRITE_DATA, FILE_ADD_FILE
+        grfAccessPermissions: 0x0002,
         grfAccessMode: GRANT_ACCESS,
         grfInheritance: NO_INHERITANCE,
         Trustee: TRUSTEE_W {
@@ -1749,23 +1640,19 @@ fn everyone_writes_only(folder: &Path) -> impl FnOnce() {
         },
     };
     let mut new: *mut ACL = std::ptr::null_mut();
-    // SAFETY: one valid entry and the folder's list; the new list is LocalAlloc'd into new.
     let r = unsafe { SetEntriesInAclW(1, &entry, list, &mut new) };
     assert_eq!(r, 0, "SetEntriesInAclW: {r}");
     let mut sd = SECURITY_DESCRIPTOR::default();
     let psd: *mut core::ffi::c_void = (&mut sd as *mut SECURITY_DESCRIPTOR).cast();
-    // SAFETY: psd points at sd, which lives past the call that uses it; new too.
     let got = unsafe {
         InitializeSecurityDescriptor(psd, 1) != 0
             && SetSecurityDescriptorDacl(psd, 1, new, 0) != 0
             && SetFileSecurityW(name.as_ptr(), DACL_SECURITY_INFORMATION, psd) != 0
     };
     let e = std::io::Error::last_os_error();
-    // SAFETY: new came from SetEntriesInAclW and is not used after this.
     unsafe { windows_sys::Win32::Foundation::LocalFree(new.cast()) };
     assert!(got, "setting the folder's access list: {e}");
     move || {
-        // SAFETY: old is the folder's descriptor as it was, self-relative.
         let got = unsafe {
             SetFileSecurityW(
                 name.as_ptr(),
@@ -1777,9 +1664,6 @@ fn everyone_writes_only(folder: &Path) -> impl FnOnce() {
     }
 }
 
-/// Windows: the file a launch opens is on a local drive, named by its plain path (`C:\…`, which
-/// Windows reads as the same file), names no alternate data stream and has a path shorter than
-/// 260 characters.
 #[cfg(windows)]
 #[test]
 fn an_opened_file_is_named_by_a_plain_short_local_path() {
@@ -1793,7 +1677,6 @@ fn an_opened_file_is_named_by_a_plain_short_local_path() {
     assert!(c.prepare(a, Origin::NativeUi).is_ok());
     let resolved = fs::canonicalize(&within).unwrap();
     let plain = PathBuf::from(open_os::plain(&resolved).unwrap());
-    // A stream of notes.txt named as a .txt file.
     let stream = PathBuf::from(format!("{}:x.txt", plain.join("notes.txt").display()));
     fs::write(&stream, "y").unwrap();
     let mut long = plain.clone();
@@ -1802,7 +1685,6 @@ fn an_opened_file_is_named_by_a_plain_short_local_path() {
     }
     fs::create_dir_all(&long).unwrap();
     fs::write(long.join("notes.txt"), "z").unwrap();
-    // A folder name ending in a dot, which only `\\?\` names: without it, Windows drops the dot.
     let dotted = resolved.join("odd.");
     fs::create_dir(&dotted).unwrap();
     fs::write(dotted.join("notes.txt"), "w").unwrap();
@@ -1826,8 +1708,6 @@ fn an_opened_file_is_named_by_a_plain_short_local_path() {
     remove(&dir);
 }
 
-/// macOS: the file a launch opens has no execute bit and none of the attributes that can choose
-/// another app for it; another attribute is no matter.
 #[cfg(target_os = "macos")]
 #[test]
 fn an_opened_file_has_no_execute_bit_or_app_choosing_attribute() {
@@ -1837,7 +1717,6 @@ fn an_opened_file_has_no_execute_bit_or_app_choosing_attribute() {
     let path = std::ffi::CString::new(file.as_os_str().as_bytes()).unwrap();
     let set = |name: &str, value: &[u8]| {
         let n = std::ffi::CString::new(name).unwrap();
-        // SAFETY: path and n are NUL-terminated; value holds value.len() bytes.
         let r = unsafe {
             libc::setxattr(
                 path.as_ptr(),
@@ -1852,7 +1731,6 @@ fn an_opened_file_has_no_execute_bit_or_app_choosing_attribute() {
     };
     let unset = |name: &str| {
         let n = std::ffi::CString::new(name).unwrap();
-        // SAFETY: path and n are NUL-terminated.
         let r = unsafe { libc::removexattr(path.as_ptr(), n.as_ptr(), 0) };
         assert_eq!(
             r,
@@ -1861,7 +1739,6 @@ fn an_opened_file_has_no_execute_bit_or_app_choosing_attribute() {
             std::io::Error::last_os_error()
         );
     };
-    // Finder's information is 32 bytes, and all zeros reads as none: a type and a creator.
     let mut finder = [0u8; 32];
     finder[..8].copy_from_slice(b"TEXTttxt");
     for (name, value) in [
@@ -1895,8 +1772,6 @@ fn an_opened_file_has_no_execute_bit_or_app_choosing_attribute() {
     remove(&dir);
 }
 
-/// Windows: only `pluxy/execution`'s own program opens a file, and only it starts with no
-/// console in its `open` or `app` mode; another package's own program does neither.
 #[cfg(windows)]
 #[test]
 fn only_the_execution_programs_own_program_opens_files_or_starts_windowless() {
@@ -1910,7 +1785,6 @@ fn only_the_execution_programs_own_program_opens_files_or_starts_windowless() {
             && e.contains("example/other"),
         "{e}"
     );
-    // Its `app` mode, which opens no file.
     let mut app = a.clone();
     let l = app.launch.as_mut().unwrap();
     l.argv = vec!["app".into(), "--".into(), "example".into()];
@@ -1923,8 +1797,6 @@ fn only_the_execution_programs_own_program_opens_files_or_starts_windowless() {
     remove(&dir);
 }
 
-/// Windows and macOS: the within folder may not be a root, the home folder or a folder above it,
-/// and is refused when the home folder cannot be resolved to check that.
 #[cfg(not(target_os = "linux"))]
 #[test]
 fn the_within_folder_is_refused_when_the_home_folder_cannot_be_resolved() {
@@ -1936,8 +1808,6 @@ fn the_within_folder_is_refused_when_the_home_folder_cannot_be_resolved() {
         let e = open_os::root_or_home(within, Some(home)).unwrap_err();
         assert!(e.contains("a folder above it"), "{}: {e}", within.display());
     }
-    // A root, against a stand-in home on no root at all, so that only the root rule can refuse
-    // it (every real home is below a root, which the home rule refuses too).
     let root = w.ancestors().last().unwrap();
     assert!(open_os::root_or_home(&w, Some(Path::new("stand-in-home"))).is_ok());
     let e = open_os::root_or_home(root, Some(Path::new("stand-in-home"))).unwrap_err();

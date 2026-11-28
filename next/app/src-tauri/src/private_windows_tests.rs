@@ -8,7 +8,6 @@ use windows_sys::Win32::Storage::FileSystem::{
     WRITE_DAC,
 };
 
-/// A folder of its own under the temporary folder, removed when dropped.
 pub(crate) struct Temp(pub(crate) PathBuf);
 
 impl Drop for Temp {
@@ -23,7 +22,6 @@ pub(crate) fn temp() -> Temp {
     Temp(d)
 }
 
-/// The file or folder at p itself (a link is opened, not followed), to read and change its list.
 pub(crate) fn open(p: &Path) -> File {
     fs::OpenOptions::new()
         .access_mode(FILE_READ_ATTRIBUTES | READ_CONTROL | WRITE_DAC)
@@ -36,7 +34,6 @@ pub(crate) fn private(p: &Path) -> bool {
     is_private(&open(p)).unwrap()
 }
 
-/// Changes p's list with icacls (as a person would).
 pub(crate) fn icacls(p: &Path, args: &[&str]) -> bool {
     let out = Command::new("icacls").arg(p).args(args).output().unwrap();
     if !out.status.success() {
@@ -50,12 +47,10 @@ pub(crate) fn icacls(p: &Path, args: &[&str]) -> bool {
     out.status.success()
 }
 
-/// Lets everyone read p, by an entry of its own.
 pub(crate) fn readable_by_everyone(p: &Path) {
     assert!(icacls(p, &["/grant", "*S-1-1-0:(R)"]));
 }
 
-/// Makes link a junction to the folder target (which needs no privilege, unlike a symlink).
 pub(crate) fn junction(target: &Path, link: &Path) {
     let out = Command::new("cmd")
         .args(["/C", "mklink", "/J"])
@@ -76,11 +71,9 @@ fn a_folder_and_a_file_made_private_follow_the_rule() {
     let t = temp();
     let dir = t.0.join("dir");
     fs::create_dir(&dir).unwrap();
-    // A new folder takes its list from its parent's: not protected, so not private.
     assert!(!private(&dir));
     make_private_dir(&dir).unwrap();
     assert!(private(&dir));
-    // A file made in it takes the folder's entries, but is not protected until made private.
     let file = dir.join("f");
     fs::write(&file, b"x").unwrap();
     assert!(!private(&file));
@@ -104,7 +97,6 @@ fn what_is_made_with_the_private_descriptor_is_private_from_the_start() {
     let name: Vec<u16> = std::os::windows::ffi::OsStrExt::encode_wide(dir.as_os_str())
         .chain([0])
         .collect();
-    // SAFETY: name is NUL-terminated; sa and its descriptor outlive the call.
     assert_ne!(unsafe { CreateDirectoryW(name.as_ptr(), &sa) }, 0);
     assert!(private(&dir));
 }
@@ -123,7 +115,6 @@ fn an_allow_entry_for_anyone_else_is_not_private_inherit_only_included() {
         assert!(private(&dir), "{name}");
         assert!(icacls(&dir, &["/grant", grant]), "{name}");
         assert!(!private(&dir), "{name}");
-        // Making it private again takes the entry away.
         make_private_dir(&dir).unwrap();
         assert!(private(&dir), "{name}");
     }
@@ -159,7 +150,6 @@ fn a_link_is_refused_and_what_it_names_left_alone() {
     let e = make_private_dir(&link).unwrap_err();
     assert_eq!(e.kind(), io::ErrorKind::InvalidInput, "{e}");
     assert!(!private(&target));
-    // A file is not a folder.
     let file = t.0.join("file");
     fs::write(&file, b"x").unwrap();
     assert!(make_private_dir(&file).is_err());
@@ -171,8 +161,6 @@ fn another_owner_is_refused_never_taken_over() {
     let dir = t.0.join("dir");
     fs::create_dir(&dir).unwrap();
     make_private_dir(&dir).unwrap();
-    // LocalService: an account that is not this one, the default owner or SYSTEM. Naming
-    // another owner takes the restore privilege, which an administrator has.
     if !icacls(&dir, &["/setowner", "*S-1-5-19"]) {
         eprintln!("SKIPPED: this account cannot give a folder to another owner");
         return;
@@ -182,14 +170,9 @@ fn another_owner_is_refused_never_taken_over() {
     let e = make_private(&open(&dir), true).unwrap_err();
     assert_eq!(e.kind(), io::ErrorKind::PermissionDenied, "{e}");
     assert!(make_private_dir(&dir).is_err());
-    // Still LocalService's: refused, not taken over.
     assert!(!owned(&open(&dir)).unwrap());
 }
 
-/// A folder whose inherited entries deny OWNER RIGHTS (S-1-3-4) the right to change an access list
-/// forbids whoever makes something in it to set its list: Windows refuses any creation that brings
-/// its own descriptor, so nothing private can be made there, and nothing is left behind. The same
-/// call in a folder without that entry makes private ones.
 #[test]
 fn a_folder_that_forbids_setting_access_lists_refuses_private_folders() {
     let t = temp();
@@ -202,9 +185,6 @@ fn a_folder_that_forbids_setting_access_lists_refuses_private_folders() {
     assert!(private(&open.0.join("x")) && private(&open.0.join("x").join("y")));
 }
 
-/// A folder someone else makes between the walk and the making is checked before anything is
-/// made in it: a link there is refused and nothing is made through it; a folder of ours that is
-/// not private is made private, and the rest made in it.
 #[test]
 fn a_folder_made_by_someone_else_meanwhile_is_checked_before_use() {
     let t = temp();
@@ -223,7 +203,6 @@ fn a_folder_made_by_someone_else_meanwhile_is_checked_before_use() {
     assert!(fs::read_dir(&elsewhere).unwrap().next().is_none());
     assert!(!private(&elsewhere));
     fs::remove_dir(&raced).unwrap();
-    // A plain folder of ours, open to what its parent passes down.
     let r = raced.clone();
     set(Box::new(move |dir| {
         if dir == r {
@@ -238,7 +217,6 @@ fn a_folder_made_by_someone_else_meanwhile_is_checked_before_use() {
 #[test]
 fn a_new_private_file_is_private_as_made_at_any_path_length() {
     let t = temp();
-    // The control: what the temporary folder passes down is not private.
     let plain = t.0.join("plain");
     fs::write(&plain, b"").unwrap();
     assert!(!private(&plain));
@@ -249,7 +227,6 @@ fn a_new_private_file_is_private_as_made_at_any_path_length() {
         create_new_private(&file).unwrap_err().kind(),
         io::ErrorKind::AlreadyExists
     );
-    // Longer than MAX_PATH (260), as std's own opens take it.
     let deep = t.0.join("d".repeat(200));
     let long = deep.join("e".repeat(60));
     create_private_dir_all(&long).unwrap();

@@ -10,28 +10,17 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 const VERSION: u32 = 1;
-/// Secrets the vault keeps.
 const MAX_SECRETS: usize = 64;
 const MAX_LABEL: usize = 64;
-/// A secret's value, in bytes. At least 8, so redacting it does not blank ordinary words.
 const MIN_VALUE: usize = 8;
 const MAX_VALUE: usize = 4096;
-/// One backup image, in bytes (it travels base64-encoded in a frame of at most 1 MiB).
 const MAX_IMAGE: usize = 512 << 10;
-/// Backups a package keeps: a backstop; a full vault refuses new backups until some are removed.
-/// Retention is the tool's, which alone knows what its records name: the app tools' transaction
-/// library keeps 10 manual backups of a set and removes the backups nothing names.
 const MAX_BACKUPS: usize = 256;
-/// A journal's intent, as JSON.
 const MAX_INTENT: usize = 16 << 10;
-/// Ended journals a package keeps, for its status.
 const KEEP_ENDED: usize = 32;
-/// Ended references kept so a later use of one is refused saying why; the rest are forgotten.
 const KEEP_REFS: usize = 256;
-/// What replaces a secret's value or a reference wherever a tool's output carries one.
 pub const REDACTED: &str = "[redacted]";
 
-/// A vault operation's failure: a protocol error code and a message.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Refused {
     pub code: &'static str,
@@ -45,7 +34,6 @@ fn refused(code: &'static str, message: impl Into<String>) -> Refused {
     }
 }
 
-/// A tool's release, as references are bound to it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Holder {
     pub id: String,
@@ -53,16 +41,12 @@ pub struct Holder {
     pub generation: u64,
 }
 
-/// The core a client key belongs to: the connection's mode and origin, as `conn.rs` pins them.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CoreTarget {
     pub mode: crate::conn::Mode,
     pub origin: String,
 }
 
-/// What binds a client key: the core it belongs to, core's ID of it when it was kept (core's IDs
-/// change when core restarts; none when no single key of core's matched), its masked form, as
-/// core lists it, and the native tool it is for.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ClientKey {
     pub core: CoreTarget,
@@ -82,7 +66,6 @@ struct Secret {
     client_key: Option<ClientKey>,
 }
 
-/// A secret as the window sees it: never its value.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct SecretView {
     pub id: String,
@@ -116,19 +99,15 @@ struct Backup {
 #[derive(Clone, Serialize, Deserialize)]
 struct Journal {
     id: String,
-    /// The operation of the host call it was begun in, and that release's generation.
     op: String,
     generation: u64,
     began: u64,
     intent: Value,
-    /// `committed` or `rolled_back`, once ended.
     outcome: Option<String>,
     ended: Option<u64>,
-    /// Ended while the tool answered describe: after a crash.
     reconciled: bool,
 }
 
-/// A journal as the window's status shows it: never its intent.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct JournalView {
     pub id: String,
@@ -153,16 +132,13 @@ struct State {
     secrets: Vec<Secret>,
     refs: HashMap<String, Reference>,
     ended: VecDeque<String>,
-    /// Values of secrets removed since the app started: still redacted, until it restarts.
     removed: Vec<String>,
     calls: u64,
 }
 
-/// The vault. One per app.
 pub struct Vault {
     dir: PathBuf,
     state: Mutex<State>,
-    /// Why its secrets could not be read: it then keeps none, and changes nothing on disk.
     broken: Option<String>,
 }
 
@@ -187,8 +163,6 @@ fn printable(s: &str) -> bool {
     !s.chars().any(char::is_control)
 }
 
-/// The vault's folder: on Windows in the app's local data folder, so it stays on this machine
-/// when the profile roams; elsewhere in its data folder.
 #[cfg_attr(not(native_stack), allow(dead_code))]
 pub fn folder<R: tauri::Runtime>(app: &impl tauri::Manager<R>) -> tauri::Result<PathBuf> {
     #[cfg(windows)]
@@ -198,10 +172,6 @@ pub fn folder<R: tauri::Runtime>(app: &impl tauri::Manager<R>) -> tauri::Result<
     Ok(dir.join("vault"))
 }
 
-/// Refuses a name that is not one plain name inside a vault folder. On Windows also one its
-/// paths cannot name plainly: one holding a character names there may not (`\`, `:` for a
-/// stream, `<>"|?*`, control characters), ending in a dot or space, or a device's name (`CON`,
-/// `NUL`, `COM1` and the like, with or without an extension).
 fn check_name(name: &str) -> Result<(), String> {
     let refused = name.is_empty()
         || name.contains(['/', '\0'])
@@ -214,9 +184,6 @@ fn check_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether name is one Windows paths cannot name plainly (see `check_name`); the app's update
-/// refuses such names in a Windows program set too (`updater/set.rs`), and the core store's
-/// unpacking refuses them too (`cores.rs`).
 pub(crate) fn windows_refuses(name: &str) -> bool {
     windows_device(name)
         || name.ends_with(['.', ' '])
@@ -225,12 +192,10 @@ pub(crate) fn windows_refuses(name: &str) -> bool {
             .any(|c| c < ' ' || matches!(c, '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*'))
 }
 
-/// Whether name is a device's name on Windows, where a path naming it opens the device, in any
-/// folder: `CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9` and `LPT1` to `LPT9` (the digit also `¹`,
-/// `²` or `³`), in any case, alone or followed by an extension (`NUL.txt` is `NUL`). A name whose
-/// part before the extension ends in spaces is taken as the name without them (`NUL .txt`):
-/// Windows drops trailing spaces as it reads a path. Vault file names and the device store's paths
-/// (`device::store_path`) are checked with it.
+/// A device's name on Windows, where a path naming it opens the device, in any folder: `CON`,
+/// `PRN`, `AUX`, `NUL`, `COM1` to `COM9` and `LPT1` to `LPT9` (the digit also `¹`, `²` or `³`),
+/// in any case, alone or followed by an extension (`NUL.txt` is `NUL`). Windows drops trailing
+/// spaces as it reads a path.
 pub(crate) fn windows_device(name: &str) -> bool {
     let stem = name
         .split('.')
@@ -262,8 +227,6 @@ use folder_windows::Folder;
 #[cfg(windows)]
 pub(crate) use folder_windows::{at, delete, entries};
 
-/// A vault folder, opened without following a link and used only relative to its handle: a
-/// folder replaced by a link (to somewhere else) is refused, not followed.
 #[cfg(unix)]
 struct Folder(fs::File);
 
@@ -278,16 +241,14 @@ fn c_name(name: &str) -> Result<std::ffi::CString, String> {
     std::ffi::CString::new(name).map_err(|e| e.to_string())
 }
 
-/// Flushes the folder open as f to disk, so a file renamed into it stays after a power loss.
 /// macOS's full flush (`F_FULLFSYNC`, what `sync_all` asks for there) fails on a file system
-/// without it; there it falls back to `fsync`, as SQLite does. `device.rs`'s `sync_dir` uses it too.
+/// without it; there it falls back to `fsync`, as SQLite does.
 #[cfg(unix)]
 pub(crate) fn sync_folder(f: &fs::File) -> std::io::Result<()> {
     let done = f.sync_all();
     #[cfg(target_os = "macos")]
     if done.is_err() {
         use std::os::fd::AsRawFd;
-        // SAFETY: f is an open descriptor.
         if unsafe { libc::fsync(f.as_raw_fd()) } == 0 {
             return Ok(());
         }
@@ -295,26 +256,18 @@ pub(crate) fn sync_folder(f: &fs::File) -> std::io::Result<()> {
     done
 }
 
-/// Sets errno to 0, to tell the end of a listing from a failure (`readdir`).
 #[cfg(unix)]
 fn clear_errno() {
-    // SAFETY: the calling thread's errno.
     #[cfg(target_os = "linux")]
     unsafe {
         *libc::__errno_location() = 0
     };
-    // SAFETY: as above.
     #[cfg(target_os = "macos")]
     unsafe {
         *libc::__error() = 0
     };
 }
 
-/// The data folder of native tool id (`publisher/name`, the host-verified package ID) under root
-/// (`<app data>/tools`, beside the vault, never in it): root, then the publisher, then the name,
-/// each opened without following a link (from its parent's descriptor below root), made (0700)
-/// when missing, and checked to be this user's folder that no one else may use. Its path, which
-/// the tool gets as `PLUXY_TOOL_DATA_DIR`; it stays across releases and when the tool is removed.
 #[cfg_attr(not(native_stack), allow(dead_code))]
 pub(crate) fn tool_data_dir(root: &Path, id: &str) -> Result<PathBuf, String> {
     let part = |s: &str| {
@@ -336,7 +289,6 @@ pub(crate) fn tool_data_dir(root: &Path, id: &str) -> Result<PathBuf, String> {
 
 #[cfg(unix)]
 impl Folder {
-    /// A folder of this user's that no one else may use (made so), from its open handle.
     fn checked(f: fs::File, what: &str) -> Result<Folder, String> {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
         let m = f.metadata().map_err(|e| format!("{what}: {e}"))?;
@@ -347,15 +299,11 @@ impl Folder {
             f.set_permissions(fs::Permissions::from_mode(0o700))
                 .map_err(|e| format!("{what}: {e}"))?;
         }
-        // macOS: an extended access list is the mode's twin, so it is emptied too, and nothing
-        // made in the folder inherits an entry (`private_macos.rs`).
         #[cfg(target_os = "macos")]
         crate::private_macos::clear_entries(&f).map_err(|e| format!("{what}: {e}"))?;
         Ok(Folder(f))
     }
 
-    /// The vault's own folder at path, made (0700) when create is set; None when it is missing.
-    /// Its parent is the app's data folder; the folder itself is never a link.
     fn root(path: &Path, create: bool) -> Result<Option<Folder>, String> {
         use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
         let what = path.display().to_string();
@@ -386,7 +334,6 @@ impl Folder {
         self.0.as_raw_fd()
     }
 
-    /// The folder name inside it, made (0700) when create is set; None when it is missing.
     fn folder(&self, name: &str, create: bool) -> Result<Option<Folder>, String> {
         use std::os::fd::FromRawFd;
         let c = c_name(name)?;
@@ -413,8 +360,6 @@ impl Folder {
         Folder::checked(unsafe { fs::File::from_raw_fd(fd) }, name).map(Some)
     }
 
-    /// The file name inside it, which must be a regular file of this user's that no one else
-    /// may read; None when it is missing.
     fn read(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
         use std::io::Read;
         use std::os::fd::FromRawFd;
@@ -440,8 +385,6 @@ impl Folder {
         }
         let mut f = unsafe { fs::File::from_raw_fd(fd) };
         let m = f.metadata().map_err(|e| e.to_string())?;
-        // macOS: a file with any extended access list entry is refused as one too open by its
-        // mode is (`private_macos.rs`).
         #[cfg(target_os = "macos")]
         let listed = crate::private_macos::has_entries(&f).map_err(|e| format!("{name}: {e}"))?;
         #[cfg(not(target_os = "macos"))]
@@ -457,7 +400,6 @@ impl Folder {
         Ok(Some(b))
     }
 
-    /// Writes name (0600), replacing it in one step, and flushes it and the folder to disk.
     fn write(&self, name: &str, b: &[u8]) -> Result<(), String> {
         use std::io::Write;
         use std::os::fd::FromRawFd;
@@ -494,7 +436,6 @@ impl Folder {
         done
     }
 
-    /// Removes the file name inside it; one already gone is not an error.
     fn remove(&self, name: &str) -> Result<(), String> {
         let c = c_name(name)?;
         if unsafe { libc::unlinkat(self.fd(), c.as_ptr(), 0) } != 0 {
@@ -506,28 +447,22 @@ impl Folder {
         Ok(())
     }
 
-    /// The names inside it, read through a copy of its descriptor.
     fn names(&self) -> Result<Vec<String>, String> {
-        // SAFETY: a copy of an open descriptor, closed with the listing that takes it.
         let fd = unsafe { libc::fcntl(self.fd(), libc::F_DUPFD_CLOEXEC, 0) };
         if fd < 0 {
             return Err(os_err("the vault folder"));
         }
-        // SAFETY: fd is open and ours; the listing owns it from here.
         let dir = unsafe { libc::fdopendir(fd) };
         if dir.is_null() {
             let e = os_err("the vault folder");
-            // SAFETY: fdopendir failed, so fd is still ours to close.
             unsafe { libc::close(fd) };
             return Err(e);
         }
         // The copy shares the folder's read position: list from the start.
-        // SAFETY: dir is the open listing.
         unsafe { libc::rewinddir(dir) };
         let mut out = Vec::new();
         let done = loop {
             clear_errno();
-            // SAFETY: dir is the open listing; an entry stays valid until the next call.
             let e = unsafe { libc::readdir(dir) };
             if e.is_null() {
                 let err = std::io::Error::last_os_error();
@@ -536,7 +471,6 @@ impl Folder {
                     _ => Err(format!("the vault folder: {err}")),
                 };
             }
-            // SAFETY: d_name is the entry's NUL-terminated name.
             let name = unsafe { std::ffi::CStr::from_ptr((*e).d_name.as_ptr()) };
             if let Ok(n) = name.to_str() {
                 if n != "." && n != ".." {
@@ -544,16 +478,12 @@ impl Folder {
                 }
             }
         };
-        // SAFETY: dir is the open listing, closed once (with its descriptor).
         unsafe { libc::closedir(dir) };
         done
     }
 }
 
 impl Vault {
-    /// The vault in folder dir (created, 0700, on first use), with its secrets read now. One
-    /// whose secrets cannot be read keeps none and refuses every change (`broken`), so the file
-    /// stays as it is for the person to look at.
     pub fn open(dir: PathBuf) -> Vault {
         let read = || -> Result<Vec<Secret>, String> {
             let Some(root) = Folder::root(&dir, false)? else {
@@ -585,7 +515,6 @@ impl Vault {
         }
     }
 
-    /// Why the vault refuses changes, if it does.
     pub fn broken(&self) -> Option<&str> {
         self.broken.as_deref()
     }
@@ -604,7 +533,6 @@ impl Vault {
         root.write("secrets.json", &b)
     }
 
-    /// Whether label may name a secret.
     pub fn check_label(label: &str) -> Result<(), String> {
         if label.trim().is_empty() || label.chars().count() > MAX_LABEL || !printable(label) {
             return Err(format!(
@@ -614,7 +542,6 @@ impl Vault {
         Ok(())
     }
 
-    /// Whether the vault can keep one more secret now: not broken, and not full.
     pub fn can_add(&self) -> Result<(), String> {
         if let Some(why) = &self.broken {
             return Err(why.clone());
@@ -625,12 +552,10 @@ impl Vault {
         Ok(())
     }
 
-    /// Keeps a secret the person entered natively, as label; gives its ID.
     pub fn add_secret(&self, label: &str, value: &str) -> Result<String, String> {
         self.add(label, value, None)
     }
 
-    /// Keeps client key value, bound as client_key says, as label; gives its ID.
     pub fn add_client_key(
         &self,
         label: &str,
@@ -670,7 +595,6 @@ impl Vault {
         Ok(id)
     }
 
-    /// Removes secret id; references to it are refused from now on.
     pub fn remove_secret(&self, id: &str) -> Result<(), String> {
         let mut st = self.lock();
         let secrets: Vec<Secret> = st.secrets.iter().filter(|s| s.id != id).cloned().collect();
@@ -705,7 +629,6 @@ impl Vault {
         self.secrets().into_iter().find(|s| s.id == id)
     }
 
-    /// Secret id's value, for the host to deliver on a tool's pipe.
     pub fn value(&self, id: &str) -> Option<String> {
         self.lock()
             .secrets
@@ -714,14 +637,12 @@ impl Vault {
             .map(|s| s.value.clone())
     }
 
-    /// A new call's token, which references given in it are bound to.
     pub fn begin_call(&self) -> u64 {
         let mut st = self.lock();
         st.calls += 1;
         st.calls
     }
 
-    /// The call with token call has ended: its references end with it.
     pub fn end_call(&self, call: u64) {
         let mut st = self.lock();
         let ended: Vec<String> = st
@@ -743,7 +664,6 @@ impl Vault {
         }
     }
 
-    /// A reference to secret for holder, in call; None once the secret is gone.
     pub fn mint(&self, secret: &str, holder: &Holder, call: u64) -> Option<String> {
         let mut st = self.lock();
         if !st.secrets.iter().any(|s| s.id == secret) {
@@ -762,8 +682,6 @@ impl Vault {
         Some(id)
     }
 
-    /// The secret reference names, when tool caller, running that release, passes it on in a
-    /// call it makes for the call with token call: the one it was given in.
     pub fn present(&self, reference: &str, caller: &Holder, call: u64) -> Result<String, String> {
         let st = self.lock();
         let r = st
@@ -794,8 +712,6 @@ impl Vault {
         Ok(r.secret.clone())
     }
 
-    /// Every value the host must never show: secrets' values (those removed since the app
-    /// started too) and, when text may hold one, the references it gave.
     fn needles<'a>(st: &'a State, text: &str) -> Vec<&'a str> {
         let mut n: Vec<&str> = st
             .secrets
@@ -809,7 +725,6 @@ impl Vault {
         n
     }
 
-    /// Whether text holds a secret's value or a reference the host gave.
     pub fn carries(&self, text: &str) -> bool {
         Vault::carries_in(&self.lock(), text)
     }
@@ -818,8 +733,6 @@ impl Vault {
         Vault::needles(st, text).iter().any(|n| text.contains(n))
     }
 
-    /// Whether any key, string or number at any depth of v holds a secret's value or a reference,
-    /// each looked at as it is, as a call's input is checked.
     fn holds_secret(st: &State, v: &Value) -> bool {
         match v {
             Value::String(s) => Vault::carries_in(st, s),
@@ -832,9 +745,6 @@ impl Vault {
         }
     }
 
-    /// Text with every secret's value and every reference replaced by `REDACTED`. Every place
-    /// any of them occurs is found in the text as given, and overlapping or adjoining places are
-    /// replaced as one, so no part of an overlapping value is left.
     pub fn redact(&self, text: &str) -> String {
         let st = self.lock();
         let mut spans: Vec<(usize, usize)> = Vec::new();
@@ -863,9 +773,6 @@ impl Vault {
         out
     }
 
-    /// The folder name, under `packages`, of package id in the environment whose suffix is
-    /// `environments::Instance::vault_suffix` (empty on this computer): the ID's SHA-256 in hex,
-    /// then the suffix. Each instance of a package has its own records.
     fn package_name(id: &str, suffix: &str) -> String {
         let hex: String = Sha256::digest(id.as_bytes())
             .iter()
@@ -874,8 +781,6 @@ impl Vault {
         format!("{hex}{suffix}")
     }
 
-    /// The folder of package id in the environment with suffix, made when create is set; None
-    /// when it is missing.
     fn package(&self, id: &str, suffix: &str, create: bool) -> Result<Option<Folder>, String> {
         let Some(root) = Folder::root(&self.dir, create)? else {
             return Ok(None);
@@ -886,10 +791,6 @@ impl Vault {
         packages.folder(&Vault::package_name(id, suffix), create)
     }
 
-    /// The records of package id in the environment with suffix, and its folder, if it has one.
-    /// Files there its records do not name (a backup whose record was never saved or whose
-    /// removal failed, a write cut short) are removed: nothing in the vault is out of every API's
-    /// reach.
     fn load(&self, id: &str, suffix: &str) -> Result<(Option<Folder>, PackageFile), String> {
         let empty = || PackageFile {
             version: VERSION,
@@ -925,8 +826,6 @@ impl Vault {
         )
     }
 
-    /// Instance's open journals, as describe names them; an error when its records cannot be
-    /// read, so the start fails rather than miss one.
     pub fn open_journals(&self, instance: &Instance) -> Result<Vec<Value>, String> {
         let _st = self.lock();
         let (_, f) = self.load(&instance.package, &instance.vault_suffix())?;
@@ -940,12 +839,10 @@ impl Vault {
             .collect())
     }
 
-    /// Package id's journals on this computer, open and recently ended, for its status.
     pub fn journals(&self, id: &str) -> Result<Vec<JournalView>, String> {
         self.journals_in(&Instance::local(id))
     }
 
-    /// `journals`, of instance.
     pub fn journals_in(&self, instance: &Instance) -> Result<Vec<JournalView>, String> {
         let _st = self.lock();
         let (_, f) = self.load(&instance.package, &instance.vault_suffix())?;
@@ -963,10 +860,6 @@ impl Vault {
             .collect())
     }
 
-    /// A `vault` frame of tool (a release of its package), sent for a host call of op it serves,
-    /// or, with describing, for the describe it is answering on its package's turn, naming the
-    /// open journals it was told of. In describe it may only read backups and end those journals;
-    /// in a call, it ends only journals its own release began. Gives the answer's output.
     pub fn request(
         &self,
         tool: &Holder,
@@ -977,8 +870,6 @@ impl Vault {
         self.request_in(tool, "", op, describing, req)
     }
 
-    /// `request`, of tool running in the environment whose vault suffix is suffix
-    /// (`environments::Instance::vault_suffix`): its records are that instance's.
     pub fn request_in(
         &self,
         tool: &Holder,
@@ -999,10 +890,7 @@ impl Vault {
         if let Some(why) = &self.broken {
             return Err(unavailable(why.clone()));
         }
-        // One vault operation at a time: each reads and writes the package's records whole.
         let st = self.lock();
-        // Text a tool keeps in the vault never holds a secret or a reference: a later release,
-        // never given it, would be told of the text in describe.
         let holds_secret = |v: &Value| Vault::holds_secret(&st, v);
         let (dir, mut f) = self.load(&tool.id, suffix).map_err(unavailable)?;
         let kind = req["op"].as_str().unwrap_or_default();
@@ -1017,7 +905,6 @@ impl Vault {
                 "in describe a tool reads its backups and ends the journals it was told of, nothing else",
             ));
         }
-        // Its folder, made for a write; a read of a package with none finds nothing.
         let made = || -> Result<Folder, Refused> {
             self.package(&tool.id, suffix, true)
                 .map_err(unavailable)?
@@ -1091,7 +978,6 @@ impl Vault {
                 f.backups.retain(|b| b.id != id);
                 let dir = made()?;
                 self.save(&dir, &f).map_err(unavailable)?;
-                // A failed removal is retried at the next load: its record is gone already.
                 let _ = dir.remove(&id);
                 json!({})
             }
@@ -1138,8 +1024,6 @@ impl Vault {
                         _ => return Err(bad("outcome is committed or rolled_back")),
                     }
                 };
-                // In describe, a journal it was told of, whichever release began it; in a call,
-                // one its own release began.
                 let j = f
                     .journals
                     .iter_mut()
@@ -1191,7 +1075,6 @@ impl Vault {
     }
 }
 
-/// The vault as the program host reaches it.
 #[cfg(native_stack)]
 impl crate::program::Private for Vault {
     fn journals(&self, instance: &Instance) -> Result<Vec<Value>, String> {

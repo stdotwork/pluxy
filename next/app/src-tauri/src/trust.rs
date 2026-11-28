@@ -1,5 +1,3 @@
-//! Production roots are compiled, never imported from HOME. Test roots load from a profile in HOME
-//! only in a build that may use one (`PROFILE_TRUST`), and only when the profile and its marker hold.
 use crate::artifact::decode_hex;
 #[cfg(feature = "artifact-test-trust")]
 use crate::artifact::valid_publisher;
@@ -10,15 +8,10 @@ use std::{fs, path::Path};
 pub const MARKER_FILE: &str = ".pluxy-test-trust-profile.json";
 pub const PROFILE_FILE: &str = ".pluxy-test-trust-roots.json";
 pub const COMPILED_TEST_TRUST: bool = cfg!(feature = "artifact-test-trust");
-/// Whether this build loads a test trust profile from HOME: `artifact-test-trust` together with the
-/// local build's identity (`local-build`, package.ts local) or the native test's (`native-test`).
-/// The feature alone, in any other build (a debug build, say), compiles the profile's checks but
-/// refuses every profile, so no root in HOME is trusted.
 pub const PROFILE_TRUST: bool = cfg!(all(
     feature = "artifact-test-trust",
     any(feature = "local-build", feature = "native-test")
 ));
-/// What `TrustStore::load` answers for a profile in a build that loads none.
 pub const NO_PROFILE: &str =
     "this build loads no test trust profile: only a local build or a native-test build does";
 pub const PRODUCTION_TRUST: &str = include_str!("../trust/production.json");
@@ -49,14 +42,10 @@ pub struct TrustStore {
     config: TrustConfig,
 }
 impl TrustStore {
-    /// home is the process HOME selected by the native runner, never a page-supplied path.
-    /// Production builds ignore it completely. A missing marker leaves trust unconfigured.
     pub fn load(home: &Path) -> Result<Self, String> {
         #[allow(unused_mut)]
         let mut config: TrustConfig =
             serde_json::from_str(PRODUCTION_TRUST).map_err(|e| e.to_string())?;
-        // Production keys are intentionally not configured yet. Reject accidental additions
-        // until their release policy and validation are implemented together.
         if !config.roots.is_empty() || config.updater.is_some() {
             return Err("production trust is not configured".into());
         }
@@ -92,9 +81,6 @@ impl TrustStore {
         let _ = home;
         Ok(Self { config })
     }
-    /// This process's trust: the compiled production roots or, in a test-trust build, the test
-    /// profile in the process HOME. A profile that cannot be used leaves native-tier trust
-    /// unconfigured, never another set of roots.
     pub fn current() -> Self {
         let home = std::env::var_os("HOME")
             .map(std::path::PathBuf::from)
@@ -109,11 +95,9 @@ impl TrustStore {
             }
         })
     }
-    /// Whether a root names source as its curated source.
     pub fn curated_source(&self, source: &str) -> bool {
         self.config.roots.iter().any(|r| r.source == source)
     }
-    /// Whether a root names publisher.
     pub fn root_publisher(&self, publisher: &str) -> bool {
         self.config.roots.iter().any(|r| r.publisher == publisher)
     }
@@ -124,7 +108,6 @@ impl TrustStore {
             Ok(())
         }
     }
-    /// Only the public key. Tauri must verify updater artifacts with its own signature scheme.
     pub fn updater_key(&self) -> Result<&str, String> {
         self.config
             .updater
@@ -139,12 +122,6 @@ const TEST_IDENTIFIER: &str = "dev.pluxy.desktop.test";
 #[cfg(feature = "artifact-test-trust")]
 const TEST_PRODUCT: &str = "pluxy Test";
 
-/// The updater gate: the only way an updater gets its key, called before any updater plugin call.
-/// home is the process HOME, as for `TrustStore::load`. A build without the
-/// `artifact-test-trust` feature (which also compiles the test marker) gets production updater
-/// trust only, which is not configured, so it refuses. A test build passes only as the test
-/// package: the compiled identifier and product name are the test ones, the runner's isolated
-/// trust profile loads, and its updater key equals the compiled `plugins.updater.pubkey`.
 pub fn updater_gate(config: &tauri::Config, home: &Path) -> Result<String, String> {
     #[cfg(feature = "artifact-test-trust")]
     {
@@ -216,8 +193,6 @@ struct Marker {
     nonce: String,
 }
 
-/// Runner utility: writes only a marker, never roots or private keys. Available in normal test
-/// builds so the normal-build refusal control can present an otherwise valid marker.
 #[cfg(debug_assertions)]
 pub fn write_test_marker(home: &Path) -> Result<String, String> {
     use std::io::Write;
@@ -268,8 +243,6 @@ fn check_profile(home: &Path) -> Result<(), String> {
     }
     Ok(())
 }
-/// The test HOME is a folder of this user's that no one else can use, and the profile's files in
-/// it are this user's plain files no one else can change.
 #[cfg(all(feature = "artifact-test-trust", unix))]
 fn private_profile(home: &Path) -> Result<(), String> {
     use std::os::unix::fs::MetadataExt;
@@ -287,7 +260,6 @@ fn private_profile(home: &Path) -> Result<(), String> {
     }
     Ok(())
 }
-/// The same rule on Windows, read from owners and access lists (`win_acl`).
 #[cfg(all(feature = "artifact-test-trust", windows))]
 fn private_profile(home: &Path) -> Result<(), String> {
     use crate::win_acl::{check, Others};
@@ -300,8 +272,6 @@ fn private_profile(home: &Path) -> Result<(), String> {
     }
     Ok(())
 }
-/// A canonical path as the marker records it: on Windows, a drive path without the `\\?\`
-/// prefix canonicalize adds (`\\?\C:\..` is shown as `C:\..`), as the runner writes it.
 #[cfg(any(debug_assertions, feature = "artifact-test-trust"))]
 fn shown(real: &Path) -> String {
     let text = real.to_string_lossy();

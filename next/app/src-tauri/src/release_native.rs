@@ -1,10 +1,3 @@
-//! The native test's release feed check, in native-test builds only. On Linux it drives the
-//! Updates page as the person would (real DOM clicks, real GTK dialogs through X input) against
-//! the runner's fake https feed (`native/run.ts`), and reads what the window, the notes webview,
-//! the files the app keeps and the runner's stand-in browser show. Expected versions come from
-//! the feed fixture (`native/release-feed.json`), not from the app's parser. Its helpers (clicks,
-//! data attributes, the feed change through its native confirmation) run on every platform, for
-//! the update check (`update_native.rs`).
 #[cfg(target_os = "linux")]
 use crate::confirmation::native::{key, window};
 #[cfg(target_os = "linux")]
@@ -32,9 +25,6 @@ fn env(name: &str) -> Result<String, String> {
     std::env::var(name).map_err(|_| format!("{name} is not set"))
 }
 
-/// Clicks the element selector names: a button, input or link itself, otherwise the button
-/// inside it (the kit's buttons sit in a marked wrapper), once it is there and enabled. Fails
-/// when there is still nothing to click.
 pub(crate) fn click(main: &Webview, selector: &str) -> Result<(), String> {
     let js = format!(
         "(e => {{ const t = e?.matches('button, input, a') ? e : e?.querySelector('button'); \
@@ -47,7 +37,6 @@ pub(crate) fn click(main: &Webview, selector: &str) -> Result<(), String> {
     .map(|_| ())
 }
 
-/// A data attribute of the first element matching selector, once it equals want.
 pub(crate) fn wait_attr(
     main: &Webview,
     what: &str,
@@ -76,12 +65,10 @@ pub(crate) fn attr(main: &Webview, selector: &str, attr: &str) -> Value {
     .unwrap_or(Value::Null)
 }
 
-/// The text the native confirmation shows, read from its native controls (`ui_driver.rs`).
 pub(crate) fn dialog_text(app: &AppHandle) -> Result<String, String> {
     Ok(ui::texts(app, DIALOG)?.join("\n"))
 }
 
-/// Asks for a feed change in the window and waits for its native dialog.
 fn ask_source(app: &AppHandle, main: &Webview, url: &str) -> Result<String, String> {
     main.eval(format!(
         "{{ const i = document.querySelector('[data-part=release-source-input]'); i.value = {}; \
@@ -100,7 +87,6 @@ fn ask_source(app: &AppHandle, main: &Webview, url: &str) -> Result<String, Stri
             "the native confirmation does not show {url}: {text}"
         ));
     }
-    // Until it is settled, the window shows the change waiting and the feed unchanged.
     wait_attr(
         main,
         "the change shown waiting",
@@ -111,7 +97,6 @@ fn ask_source(app: &AppHandle, main: &Webview, url: &str) -> Result<String, Stri
     Ok(text)
 }
 
-/// Sets the feed to url through its native confirmation, confirmed.
 pub(crate) fn set_source(app: &AppHandle, main: &Webview, url: &str) -> Result<(), String> {
     wait_for("the Updates page", || {
         eval(
@@ -141,7 +126,6 @@ fn browser_log(path: &str) -> Vec<String> {
 }
 
 #[cfg(target_os = "linux")]
-/// A notes webview's document, as its own DOM has it.
 const NOTES_DOM: &str = "({href: location.href, scripts: document.scripts.length, \
     images: document.images.length, embedded: document.querySelectorAll('iframe, object, embed, frame, form, input').length, \
     handlers: [...document.querySelectorAll('*')].filter(e => [...e.attributes].some(a => a.name.startsWith('on'))).length, \
@@ -209,7 +193,6 @@ pub(crate) fn run(
         )
         .filter(|v| v == true)
     })?;
-    // No built-in feed: nothing set, nothing kept.
     wait_attr(
         main,
         "no feed at first",
@@ -219,7 +202,6 @@ pub(crate) fn run(
     )?;
     evidence["no_default"] = json!(!settings.exists());
 
-    // A feed change opens the native confirmation; confirming applies it.
     ask_source(app, main, &feed)?;
     key(DIALOG, "alt+o")?;
     wait_attr(
@@ -233,7 +215,6 @@ pub(crate) fn run(
         .map_err(|e| e.to_string())?;
     evidence["confirmed"] = json!(kept["source"] == feed);
 
-    // Check for updates: the stable channel's releases.
     click(main, "[data-part=release-check]")?;
     let app_card = "[data-part=release-product][data-product=app]";
     let core_card = "[data-part=release-product][data-product=core]";
@@ -249,9 +230,6 @@ pub(crate) fn run(
         "app": attr(main, app_card, "latest"), "core": attr(main, core_card, "latest"),
         "installed_app": attr(main, app_card, "installed"),
     });
-    // The feed offers 0.2.0 but the updater refuses it, on the page and to Update Now's own
-    // command: a build without updater trust is not configured, and the fixture's 0.2.0 has no
-    // signed update for the test package (the runner checks which).
     let reason = wait_for("the updater's reason", || {
         Some(attr(main, "[data-part=app-update]", "reason"))
             .filter(|r| r.as_str().is_some_and(|s| !s.is_empty()))
@@ -271,7 +249,6 @@ pub(crate) fn run(
         return Err("no check time shown".into());
     }
 
-    // Cancelling another change keeps the old feed, its file and its last good copy.
     let before = fs::read(&settings).map_err(|e| e.to_string())?;
     ask_source(app, main, &other)?;
     key(DIALOG, "alt+c")?;
@@ -288,8 +265,6 @@ pub(crate) fn run(
             && attr(main, app_card, "latest") == "0.2.0"
     );
 
-    // While a change waits, Channel is disabled. A confirmed change that the settings outran
-    // (here the channel, set by a direct call) is not applied, and the page says so.
     ask_source(app, main, &other)?;
     let channel_disabled = eval(
         main,
@@ -317,7 +292,6 @@ pub(crate) fn run(
             && attr(main, "[data-part=release-source]", "changing") == "false",
     });
 
-    // Preview (latest): the newest release on either channel, from the same copy.
     click(main, "[data-part=release-channel] input[value=preview]")?;
     wait_attr(
         main,
@@ -336,7 +310,6 @@ pub(crate) fn run(
     evidence["preview"] =
         json!({"app": attr(main, app_card, "latest"), "core": attr(main, core_card, "latest")});
 
-    // The notes webview: hostile notes without their HTML, no grants, no way out but a rendered link.
     let notes_sel = "[data-part=release-notes][data-product=app]";
     wait_for("the app's notes webview", || {
         attr(main, notes_sel, "label")
@@ -361,7 +334,6 @@ pub(crate) fn run(
         "html_left_out": dom["text"].as_str().is_some_and(|t| t.contains("Bold")
             && !t.contains("__hostileRan") && !t.contains("<script") && !t.contains("<iframe")),
     });
-    // The same command from the window (control) and from the notes webview (refused).
     main.eval("window.__releaseControl = null; window.__TAURI_INTERNALS__.invoke('release_get').then(v => window.__releaseControl = {ok: true, source: v.source}, e => window.__releaseControl = {ok: false, error: String(e)})")
         .map_err(|e| e.to_string())?;
     evidence["control"] = wait_for("the window's control call", || {
@@ -369,8 +341,6 @@ pub(crate) fn run(
     })?;
     evidence["notes_probe"] = probe(&notes)?;
 
-    // Navigation: an address the notes do not link to opens nothing; the rendered link opens
-    // in the browser, and the notes webview stays on its document.
     notes
         .eval(format!(
             "location.href = {}",
@@ -392,8 +362,6 @@ pub(crate) fn run(
         let l = browser_log(&browser);
         (l.len() >= 2).then_some(l)
     })?;
-    // A link with characters the renderer escapes (`[`, `]`, `|`): WebKit navigates to the
-    // address as the document writes it, and that has to open in the browser too.
     std::thread::sleep(Duration::from_millis(1100));
     notes
         .eval("[...document.querySelectorAll('main a')].find(a => a.href.includes('/escaped/')).click()")
@@ -412,8 +380,6 @@ pub(crate) fn run(
         "stayed": eval(&notes, "location.href").unwrap_or(Value::Null),
     });
 
-    // Nothing the notes link to is saved: WebKit's download of a link the notes webview can
-    // load (its own style sheet) is refused, and right-clicking shows no menu to start one.
     let st = app.state::<crate::App>();
     let css = format!("{}notes.css", dom["href"].as_str().unwrap_or_default());
     notes
@@ -491,8 +457,6 @@ pub(crate) fn run(
         "refused": downloads, "saved": saved, "right_clicks": menus, "menu_shown": menu_shown,
     });
 
-    // What the page shows of the notes area, from the page's own numbers: the notes webview covers
-    // only that part, which is all of the area only while the area is wholly in the window.
     let geometry = "(() => { const r = document.querySelector('[data-part=release-notes][data-product=app]').getBoundingClientRect(); \
         const m = document.querySelector('[data-part=main]'); const p = m.getBoundingClientRect(); const v = document.documentElement; \
         return {left: r.left, top: r.top, right: r.right, bottom: r.bottom, nav: p.top, pane_left: p.left, \
@@ -512,9 +476,6 @@ pub(crate) fn run(
         }
     };
 
-    // Shown at first, the notes webview over the notes area; Hide closes their webview, Show opens
-    // a new one, over what shows of the area again: Hide shortens the page, so the pane's scroll
-    // position can change, and the area can then come back partly below the window's edge.
     let toggle = "[data-part=release-notes-toggle][data-product=app]";
     let first = area(main, "app");
     let first_follows = near(&first, &placed(app, &label)?);
@@ -539,13 +500,8 @@ pub(crate) fn run(
         "area": first,
     });
 
-    // Scrolled: the notes webview covers only the part of its area that shows, inside the pane
-    // (the one part of the window that scrolls) and so below the header strip, and hides once
-    // none of it does. The pane gets room to scroll; unscrolled, the webview sits over its area
-    // (control). "nav" is the pane's top edge: the strip and anything else above it end there.
     main.eval("{ const m = document.querySelector('[data-part=main]'); m.style.paddingBottom = '3000px'; m.scrollTo(0, 0); }")
         .map_err(|e| e.to_string())?;
-    // Scrolls the pane to y, then waits until the webview is where the area shows (or hidden).
     let scrolled = |y: f64| -> Result<Value, String> {
         main.eval(format!(
             "document.querySelector('[data-part=main]').scrollTo(0, {y})"
@@ -570,7 +526,6 @@ pub(crate) fn run(
     let unscrolled = scrolled(0.0)?;
     let top = unscrolled["geometry"]["top"].as_f64().unwrap_or(0.0);
     let nav = unscrolled["geometry"]["nav"].as_f64().unwrap_or(0.0);
-    // Partly above the pane's top edge, then wholly out of sight, then back.
     let partly = scrolled((top - nav + 100.0).max(0.0))?;
     let hidden = scrolled(top + 1000.0)?;
     let back = scrolled(0.0)?;
@@ -580,15 +535,12 @@ pub(crate) fn run(
         "unscrolled": unscrolled, "partly": partly, "hidden": hidden, "back": back,
     });
 
-    // Offline: the runner stops the feed; the last good copy stays, with its time and an error.
     fs::write(&offline, b"").map_err(|e| e.to_string())?;
     wait_for("the feed to go offline", || {
         std::path::Path::new(&format!("{offline}-done"))
             .exists()
             .then_some(())
     })?;
-    // The error notice appears above the notes area: no scroll, no resize of the window or of
-    // the area, yet the area moves down, and the notes webview has to follow it.
     let shown = "(() => { const r = document.querySelector('[data-part=release-notes][data-product=app]').getBoundingClientRect(); \
         const p = document.querySelector('[data-part=main]').getBoundingClientRect(); \
         const v = document.documentElement; const x = Math.max(r.left, p.left, 0), y = Math.max(r.top, p.top, 0); \
@@ -620,7 +572,6 @@ pub(crate) fn run(
         "area_before": area_before, "area_after": area_after, "webview": under_notice,
     });
 
-    // Leaving the page closes its notes webviews.
     main.eval("location.hash = '#/status'")
         .map_err(|e| e.to_string())?;
     wait_for("the notes webviews to close", || {

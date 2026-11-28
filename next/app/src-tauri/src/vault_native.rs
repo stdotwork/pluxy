@@ -1,44 +1,3 @@
-//! The native test's check of the vault, secret delivery, secret references and journal recovery
-//! (native-test builds with `artifact-test-trust` only). It drives the real app through the
-//! window's own commands, the real native key entry and confirmations and a real page webview,
-//! with the signed fixture tools `native/vault.ts` built: pluxy/writer (a config writer),
-//! pluxy/exec (an execution program, which may hold only references) and pluxy/consumer (the
-//! final consumer of a key, as a credential bridge is). The key and the backup canary come from
-//! `keys.json`, made there; the app never chose them. Each refusal has a positive control on the
-//! same route:
-//!
-//! - secret: a key typed into native key entry is kept in the vault; the window's list names its
-//!   ID and label, never its value;
-//! - deliver: the window's write call of the writer with that key asks a native confirmation
-//!   naming the key; the writer gets the key on its pipe and writes it, keeps the file's old bytes
-//!   as a vault backup and forwards a reference to exec, which passes it on to the consumer; that
-//!   call asks again (naming the whole chain and the key), and the consumer gets the key. Exec's
-//!   own record of what it received, and of the answer it got back, holds a reference and neither
-//!   the key nor the backup canary; the window's answer and the writer's log lines have the key
-//!   redacted;
-//! - recipient: exec passing on a reference given to the writer is refused, before any
-//!   confirmation, and the consumer gets nothing;
-//! - call: the writer passing on a reference from one of its earlier calls is refused;
-//! - undeclared: the writer passing its reference to an operation its import does not allow
-//!   secret references for, or passing the key's value itself, is refused;
-//! - page: the writer's own page reads its report with the key redacted, and its passing a secret
-//!   is refused as such, before any confirmation;
-//! - generation: after the writer's update (a swap), its new release passing on a reference its
-//!   old release was given is refused;
-//! - recovery: a write that crashes before it commits its journal has an unknown outcome; the next
-//!   start's describe names the open journal, the writer reconciles it as committed without
-//!   writing again (its file was written once), and the window's status reports it;
-//! - rolled back: a write that crashes before it writes its file is reconciled as rolled back,
-//!   and the file keeps its old bytes;
-//! - left open: a writer that does not end a journal it is told of is refused its start, and the
-//!   journal stays open;
-//! - remove: the window removes the secret; the list no longer names it, and the window's call
-//!   naming it is refused before any confirmation, the writer writing nothing;
-//! - audit: neither canary reached the window's or the page's webview (DOM, storage, callbacks,
-//!   messages); the runner checks the app's stdout and stderr for them too.
-//!
-//! One line on stderr: `native-test: vault <JSON>`.
-
 #[cfg(target_os = "linux")]
 use super::admission::x;
 use super::admission::{dialog_text, ok, press, require, settle, start};
@@ -56,8 +15,6 @@ const CONSUMER: &str = "pluxy/consumer";
 const LABEL: &str = "fixture client key";
 const REDACTED: &str = "[redacted]";
 
-/// Types key into the native key entry titled title, and accepts it. The bytes go to xdotool on
-/// its stdin, never in argv.
 #[cfg(target_os = "linux")]
 pub(super) fn type_key(title: &str, key: &str) -> Result<(), String> {
     let id = wait_for("the native secret entry", || {
@@ -87,8 +44,6 @@ pub(super) fn type_key(title: &str, key: &str) -> Result<(), String> {
     x(&["key", "--clearmodifiers", "alt+o"]).map(|_| ())
 }
 
-/// Types key into the native key entry titled title, and accepts it, through the UI driver
-/// (`ui_driver.rs`), as the dialogs session types the management key.
 #[cfg(not(target_os = "linux"))]
 pub(super) fn type_key(title: &str, key: &str) -> Result<(), String> {
     use crate::key_entry::text;
@@ -98,7 +53,6 @@ pub(super) fn type_key(title: &str, key: &str) -> Result<(), String> {
     super::ui::press(app, title, super::key_entry_test::access(text::OK))
 }
 
-/// The text of the native confirmation showing now that contains every one of needles.
 pub(super) fn dialog_with(app: &AppHandle, needles: &[&str]) -> Result<String, String> {
     let deadline = Instant::now() + Duration::from_secs(60);
     let mut last = String::new();
@@ -116,7 +70,6 @@ pub(super) fn dialog_with(app: &AppHandle, needles: &[&str]) -> Result<String, S
     ))
 }
 
-/// Waits for the answer of the call in slot, failing if a native confirmation shows meanwhile.
 pub(super) fn settle_unasked(main: &Webview, slot: &str) -> Result<Value, String> {
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
@@ -141,8 +94,6 @@ fn read(p: &Path) -> String {
     std::fs::read_to_string(p).unwrap_or_default()
 }
 
-/// The writer's apply call from the window, with its confirmation accepted; then waits for its
-/// answer, with no further confirmation.
 fn apply(app: &AppHandle, main: &Webview, input: Value) -> Result<Value, String> {
     let slot = start(
         main,
@@ -155,7 +106,6 @@ fn apply(app: &AppHandle, main: &Webview, input: Value) -> Result<Value, String>
     settle_unasked(main, &slot)
 }
 
-/// f's result, and whether a native confirmation showed while it ran (each one is cancelled).
 fn unasked<T>(f: impl FnOnce() -> T) -> (T, bool) {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
@@ -181,7 +131,6 @@ fn unasked<T>(f: impl FnOnce() -> T) -> (T, bool) {
     (r, seen.load(Ordering::SeqCst))
 }
 
-/// Waits out the writer's crash backoff, once its status says it crashed.
 fn after_backoff(main: &Webview) -> Result<(), String> {
     let wait = wait_for("the writer's crash in its status", || {
         let status = ok(main, "program_status", json!({"package": WRITER})).ok()?;
@@ -191,7 +140,6 @@ fn after_backoff(main: &Webview) -> Result<(), String> {
     Ok(())
 }
 
-/// The writer's open journals in the window's status.
 fn open_journals(main: &Webview) -> Result<Vec<Value>, String> {
     let status = ok(main, "program_status", json!({"package": WRITER}))?;
     Ok(status["journals"]
@@ -205,7 +153,6 @@ fn open_journals(main: &Webview) -> Result<Vec<Value>, String> {
         .unwrap_or_default())
 }
 
-/// What the writer's forwarded call answered, inside the window's answer r.
 fn forwarded(r: &Value) -> &Value {
     &r["value"]["answer"]
 }
@@ -242,7 +189,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let mut out = json!({});
     let step = |name: &str, r: Result<(), String>| r.map_err(|e| format!("{name}: {e}"));
 
-    // ---- secret
     let mut secret = String::new();
     step(
         "secret",
@@ -269,7 +215,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- enable the three tools (each import's target first)
     step(
         "enable",
         (|| {
@@ -283,7 +228,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- deliver: the positive control of every route below
     step(
         "deliver",
         (|| {
@@ -301,7 +245,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             let first = dialog_with(app, &["pluxy/writer apply", LABEL])?;
             press("alt+o")?;
             let second = dialog_with(app, &["pluxy/consumer deliver", EXEC, LABEL])?;
-            // An import chain's dialog takes its Confirm only a second after it shows.
             std::thread::sleep(Duration::from_millis(1300));
             press("alt+o")?;
             let r = settle(main, &slot)?;
@@ -355,7 +298,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- recipient: exec passes on the writer's own reference
     let leaked = at("leaked-reference");
     step(
         "recipient",
@@ -384,7 +326,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- call: a reference from one of the writer's earlier calls
     step(
         "call",
         (|| {
@@ -404,7 +345,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- undeclared: an import with no secret use, and the value itself
     step(
         "undeclared",
         (|| {
@@ -439,7 +379,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- page
     step(
         "page",
         (|| {
@@ -472,7 +411,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- generation: the writer's update, then its old release's reference
     step(
         "generation",
         (|| {
@@ -503,7 +441,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- recovery
     step(
         "recovery",
         (|| {
@@ -536,7 +473,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 format!("the open journal after the crash: {status}"),
             )?;
             let journal = open[0]["id"].clone();
-            // After the crash's backoff.
             std::thread::sleep(Duration::from_millis(1500));
             let r = call(main, WRITER, "report", json!({}))?;
             require(
@@ -565,7 +501,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- rolled back: a crash before the write
     step(
         "rolled back",
         (|| {
@@ -600,7 +535,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- left open: a start whose describe leaves its journal open is refused
     step(
         "left open",
         (|| {
@@ -627,8 +561,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- remove: the window removes the secret; it leaves the list, and a call naming it is
-    // refused before any confirmation, and the writer gets nothing
     step(
         "remove",
         (|| {
@@ -666,7 +598,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- audit
     step("audit", clean_webview(main, &canaries))?;
 
     out["passed"] = json!(true);

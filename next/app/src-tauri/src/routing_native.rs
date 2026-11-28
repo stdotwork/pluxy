@@ -1,39 +1,3 @@
-//! The native test's check of cross-package routing and import authorization (native-test builds
-//! with `artifact-test-trust` only). It drives the real app through the window's own commands,
-//! real page webviews and the real native confirmations, with the signed tools and web
-//! packages `native/routing.ts` built (their digests and the expected answers are in
-//! `expect.json`, worked out there, not by the app). Each refusal has a positive control on the
-//! same route, and the target's call count shows a refused call never reached it:
-//!
-//! - deps: a tool whose required import is not enabled, or needs an export contract no release
-//!   has, is refused before any confirmation; once its target is enabled, its confirmation lists
-//!   its imports and it is enabled;
-//! - native-route: the window calls pluxy/relay, which calls pluxy/target through the host; the
-//!   target sees the chain the host set (the window, then relay at its digest and generation);
-//! - undeclared: relay calling an operation it does not import, or a package it does not
-//!   import, is refused;
-//! - forged: relay naming a caller chain or caller itself, or a host call that is not the one it
-//!   serves, is refused;
-//! - cyclic: a tool whose imports lead back to it is refused before any confirmation;
-//! - web: a curated web package (like Easy mode) installs as curated; its page's call is refused
-//!   until the person confirms its imports natively, then answered, with the page as the chain;
-//!   its write-class call asks again (cancelled: never ran; confirmed: ran once); an Unverified
-//!   package cannot get import consent and its page's call is refused; a window call cancelled
-//!   while its write's confirmation is open closes the dialog and never runs; a native tool's own
-//!   page calls its own operation;
-//! - stale: once the target is updated (a swap, confirmed), the consent naming it is gone and the
-//!   call is refused until consent is given again; native routes reach the new release;
-//! - revoke: revoking the consent while a page's call runs delivers no result to it, and the
-//!   next call is refused;
-//! - launch: a launch-class call started by a native click asks, and with "remember" ticked, the
-//!   next identical one from a native click runs without asking; the same launch through relay
-//!   (a call with a tool hop is an import) asks each time and offers no "remember", as does one
-//!   from the window without a native click; through a web package's import it asks each time and
-//!   offers no "remember" either.
-//!
-//! One line on stderr: `native-test: routing <JSON>`.
-
-/// The label of a launch confirmation's "remember" checkbox, as the dialog shows it.
 const REMEMBER: &str = "Remember this exact executable, argv and cwd";
 
 use super::admission::{dialog, dialog_text, ok, press, require, settle, start};
@@ -50,13 +14,11 @@ const RELAY: &str = "pluxy/relay";
 const GUIDE: &str = "pluxy/guide";
 const VIEWER: &str = "example/hub-viewer";
 
-/// Whether a native confirmation is showing now.
 #[cfg(not(target_os = "linux"))]
 pub(super) fn showing() -> bool {
     super::admission::shown()
 }
 
-/// Whether a native confirmation is showing now.
 #[cfg(target_os = "linux")]
 pub(super) fn showing() -> bool {
     super::admission::x(&[
@@ -68,8 +30,6 @@ pub(super) fn showing() -> bool {
     .is_ok_and(|s| !s.is_empty())
 }
 
-/// Starts cmd and requires it refused, saying says, before any native confirmation shows. A
-/// confirmation that shows is cancelled and fails the check.
 fn refused_unasked(main: &Webview, cmd: &str, args: Value, says: &str) -> Result<String, String> {
     let slot = start(main, cmd, args.clone())?;
     let deadline = Instant::now() + Duration::from_secs(20);
@@ -101,7 +61,6 @@ fn refused_unasked(main: &Webview, cmd: &str, args: Value, says: &str) -> Result
     }
 }
 
-/// Starts cmd, waits for its native confirmation and returns its text and the call's slot.
 fn asked(
     app: &AppHandle,
     main: &Webview,
@@ -113,7 +72,6 @@ fn asked(
     Ok((text, slot))
 }
 
-/// Enables native tool id through its confirmation, confirmed; returns the confirmation's text.
 pub(super) fn enable(app: &AppHandle, main: &Webview, id: &str) -> Result<String, String> {
     let (text, slot) = asked(
         app,
@@ -141,7 +99,6 @@ pub(super) fn install(
     .map(|_| ())
 }
 
-/// The window's call of op of package with input: `{ok, value}` or `{ok: false, error}`.
 pub(super) fn call(main: &Webview, package: &str, op: &str, input: Value) -> Result<Value, String> {
     let slot = start(
         main,
@@ -151,7 +108,6 @@ pub(super) fn call(main: &Webview, package: &str, op: &str, input: Value) -> Res
     settle(main, &slot)
 }
 
-/// Relay's answer for its call of op of package with input, the frame's extra fields and for.
 fn relay(
     main: &Webview,
     package: &str,
@@ -178,8 +134,6 @@ fn package_view(main: &Webview, id: &str) -> Result<Value, String> {
         .ok_or_else(|| format!("{id} is not listed: {list}"))
 }
 
-/// A page of package id, opened in the window, with its channel up. The window opens its webview
-/// and answers its hello, as it does for the person; it shows one page at a time.
 pub(super) struct Page {
     app: AppHandle,
     label: String,
@@ -223,7 +177,6 @@ impl Page {
         })
     }
 
-    /// Sends a native.call of op of package with input from the page, through its channel.
     pub(super) fn send(&mut self, package: &str, op: &str, input: Value) -> Result<String, String> {
         self.next += 1;
         let id = format!("r{}", self.next);
@@ -241,7 +194,6 @@ impl Page {
         wait_for(&format!("the page's reply {id}"), || self.replied(id))
     }
 
-    /// The page's reply id, if it has come.
     pub(super) fn replied(&self, id: &str) -> Option<Value> {
         eval(
             &self.wv,
@@ -255,12 +207,10 @@ impl Page {
         self.reply(&id)
     }
 
-    /// The page's webview (for the vault, sessions and usage checks).
     pub(super) fn webview(&self) -> &Webview {
         &self.wv
     }
 
-    /// Leaves the page in the window, which closes its webview.
     pub(super) fn close(self, main: &Webview) -> Result<(), String> {
         main.eval("location.hash = '#/device'")
             .map_err(|e| e.to_string())?;
@@ -270,8 +220,6 @@ impl Page {
     }
 }
 
-/// Starts the window's call of op of package with input from a native button's click, which
-/// makes a native gesture; the answer comes on the receiver.
 pub(super) fn clicked(
     app: &AppHandle,
     package: &str,
@@ -321,7 +269,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let mut out = json!({});
     let step = |name: &str, r: Result<(), String>| r.map_err(|e| format!("{name}: {e}"));
 
-    // ---- deps
     step(
         "deps",
         (|| {
@@ -355,7 +302,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- native-route
     let mut calls = 0u64;
     step(
         "native-route",
@@ -391,7 +337,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- undeclared and forged: refused, and the target never saw them
     let refused = |a: &Value, what: &str| {
         require(
             a["answer"]["error"]["code"] == "permission" && a["answer"].get("output").is_none(),
@@ -434,8 +379,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 json!({"for": "c-1"}),
             )?;
             refused(&a, "relay naming a host call it does not serve")?;
-            // The control: the same call as relay serves it reaches the target, which saw none of
-            // the refused ones.
             let a = relay(
                 main,
                 TARGET,
@@ -450,7 +393,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- cyclic
     step(
         "cyclic",
         (|| {
@@ -465,7 +407,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- web
     let mut guide: Option<Page> = None;
     step(
         "web",
@@ -510,8 +451,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 format!("the target saw chain {}", r["result"]["chain"]),
             )?;
             let before = r["result"]["calls"].as_u64().unwrap_or_default();
-            // A write-class call asks, each time, in a page-started confirmation; cancelled, it
-            // never runs.
             let id = page.send(TARGET, "store", json!({"value": "from the guide"}))?;
             let text = dialog_text(app)?;
             require(
@@ -526,7 +465,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 r["result"]["calls"] == before + 1,
                 format!("the summary after the cancelled store: {r} (had {before})"),
             )?;
-            // The control on the same route: confirmed, the write runs, once.
             std::thread::sleep(Duration::from_millis(1100));
             let id = page.send(TARGET, "store", json!({"value": "confirmed"}))?;
             let text = dialog_text(app)?;
@@ -541,8 +479,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 r["result"]["stored"] == "confirmed" && r["result"]["calls"] == before + 2,
                 format!("the confirmed store: {r} (had {before})"),
             )?;
-            // Unverified: no consent, and its page's call refused; the guide's on the same route is
-            // the control.
             refused_unasked(
                 main,
                 "device_imports",
@@ -555,15 +491,12 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 "the Unverified viewer's call",
             )?;
             viewer.close(main)?;
-            // The window shows one page at a time: the guide's again.
             let mut page = Page::open(app, main, GUIDE)?;
             let r = page.call(TARGET, "summary", json!({"items": items}))?;
             require(
                 summary_ok(&r["result"]),
                 format!("the control after the viewer: {r}"),
             )?;
-            // A window call cancelled while its write's confirmation is open: the dialog closes
-            // and the write never runs.
             let calls = r["result"]["calls"].as_u64().unwrap_or_default();
             let slot = start(
                 main,
@@ -596,7 +529,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 r["result"]["calls"] == calls + 1,
                 format!("the target after the withdrawn write: {r} (had {calls})"),
             )?;
-            // A native tool's own page calls its own operation.
             let mut own = Page::open(app, main, TARGET)?;
             let r = own.call(TARGET, "summary", json!({"items": items}))?;
             require(
@@ -610,12 +542,9 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     let mut page = guide.ok_or("no guide page")?;
 
-    // ---- stale
     step(
         "stale",
         (|| {
-            // The target is enabled, so its update is a swap with its own native confirmation;
-            // confirmed, 2.0.0 serves, enabled and admitted.
             let (text, slot) = asked(
                 app,
                 main,
@@ -668,7 +597,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- revoke
     step(
         "revoke",
         (|| {
@@ -706,16 +634,12 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- launch
     step(
         "launch",
         (|| {
             let launch = expect["launch"].clone();
             let argv = launch["argv"].clone();
-            // The review text is JSON, so the executable shows JSON-encoded (doubled backslashes
-            // on Windows) as `launch.executable.selected`.
             let executable = launch["executable"].to_string();
-            // Started by a native click: asks the first time; remembered, the next runs unasked.
             let rx = clicked(app, TARGET, "launch", launch.clone())?;
             let text = dialog_text(app)?;
             require(
@@ -734,9 +658,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 r["launched"] == argv && !showing(),
                 format!("the remembered launch ran without asking: {r}"),
             )?;
-            // The same launch through relay is an import: it asks, offers no "remember", and the
-            // next one asks again though the first was confirmed (the dialog's Confirm waits a
-            // second, and one import a second is taken).
             for round in ["first", "second"] {
                 let rx = clicked(
                     app,
@@ -757,7 +678,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     format!("the {round} relayed launch, confirmed: {r}"),
                 )?;
             }
-            // The window's call without a native gesture asks.
             let slot = start(
                 main,
                 "program_call",
@@ -771,8 +691,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             press("alt+c")?;
             let r = settle(main, &slot)?;
             require(r["ok"] == false, format!("the cancelled launch: {r}"))?;
-            // Through the guide's import: asks each time, and offers no "remember", which a page
-            // chain could never use.
             let id = page.send(TARGET, "launch", launch.clone())?;
             let text = dialog_text(app)?;
             require(

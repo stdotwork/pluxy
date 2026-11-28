@@ -1,13 +1,3 @@
-//! The native test's report on the core that came with the app (native-test builds only), for
-//! the test package the runner starts with `PLUXY_APP_TEST_BUNDLED` (`native/bundled-session.ts`
-//! on Linux, `native/platform.ts` on Windows and macOS). Once the window is up it prints
-//! `native-test: bundled <JSON>`: the connection and the core versions as the window reads them,
-//! whether the running core's program is in the app's own cores, the files of the bundled
-//! version there, the packages the running core has installed, and the store's selection record.
-//! With `PLUXY_APP_TEST_BUNDLED=rollback:<version>` it then rolls the core back to that version
-//! through the window's command and the real native confirmation, confirmed, and prints
-//! `native-test: bundled_rollback <JSON>` the same way. Then it quits.
-
 use super::core_updates::{act, call, in_store, CONFIRM};
 use super::{log, wait_for};
 use crate::{App, MAIN};
@@ -15,7 +5,6 @@ use serde_json::{json, Value};
 use std::path::Path;
 use tauri::{AppHandle, Manager, Webview};
 
-/// Every file under dir, as relative paths with `/`, sorted.
 fn files(dir: &Path) -> Vec<String> {
     fn walk(base: &Path, dir: &Path, out: &mut Vec<String>) {
         for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
@@ -33,9 +22,6 @@ fn files(dir: &Path) -> Vec<String> {
     out
 }
 
-/// The IDs of the packages the running core's bundled registry offers (`GET /registries`: core
-/// reads it from `bundled/index.json` beside its program, and a first start installs none of
-/// them), once it offers at least want of them; none without a running core.
 fn packages(app: &AppHandle, want: usize) -> Vec<String> {
     let ids = || -> Option<Vec<String>> {
         let caller = app.state::<App>().conn.lock().unwrap().caller();
@@ -64,7 +50,6 @@ fn packages(app: &AppHandle, want: usize) -> Vec<String> {
 }
 
 fn report(app: &AppHandle, main: &Webview, step: &str) -> Result<(), String> {
-    // Where the app keeps them (lib.rs): on Windows in the local application data.
     #[cfg(windows)]
     let data = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
     #[cfg(not(windows))]
@@ -103,7 +88,6 @@ fn report(app: &AppHandle, main: &Webview, step: &str) -> Result<(), String> {
 
 pub fn run(app: &AppHandle, what: &str) -> Result<(), String> {
     let main = wait_for("the window", || app.get_webview(MAIN))?;
-    // The window's commands answer once its page has loaded.
     wait_for("the window's page", || {
         super::eval(&main, "document.readyState === 'complete'").filter(|v| v == true)
     })?;

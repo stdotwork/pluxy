@@ -1,10 +1,6 @@
-//! Native dialogs on macOS (`dialog.rs` says what they show): AppKit panels made here, never an
-//! `NSAlert` run modally. A modal run loop inside a Tauri main-thread task would hold every later
-//! task (tao's `app_state.rs` returns early while its handler runs) until the dialog closed.
-//!
-//! A dialog with an owner is a sheet on it, AppKit's way to be modal to one window. Others are
-//! panels of their own: a sheet needs a visible window, and sheets on one window queue, so a
-//! second confirmation's lifetime would run while it cannot be seen.
+//! A modal run loop inside a Tauri main-thread task would hold every later task (tao's
+//! `app_state.rs` returns early while its handler runs) until the dialog closed. A sheet needs a
+//! visible window, and sheets on one window queue.
 use crate::dialog::{After, Controls, Id, Spec};
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -24,20 +20,17 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use zeroize::Zeroizing;
 
-/// The ivars of a dialog panel: its number in `OPEN`.
 pub(crate) struct Ivars {
     serial: Cell<u64>,
 }
 
 define_class!(
-    // SAFETY: NSPanel has no subclassing requirements; DialogPanel does not implement Drop.
     #[unsafe(super(NSPanel, NSWindow, NSResponder, objc2_foundation::NSObject))]
     #[thread_kind = MainThreadOnly]
     #[ivars = Ivars]
     pub(crate) struct DialogPanel;
 
     impl DialogPanel {
-        /// Every button's action: its tag is the button's id.
         #[unsafe(method(pluxyPress:))]
         fn pluxy_press(&self, sender: &NSButton) {
             let serial = self.ivars().serial.get();
@@ -46,14 +39,11 @@ define_class!(
             press(serial, sender.tag() as Id);
         }
 
-        /// Escape, when it reaches the window through the responder chain.
         #[unsafe(method(cancelOperation:))]
         fn cancel_operation(&self, _sender: Option<&AnyObject>) {
             cancel(self.ivars().serial.get());
         }
 
-        /// Escape as a key equivalent, before an entry or text view takes it: the cancel answer,
-        /// as a Cancel button's Escape equivalent gives in an alert.
         #[unsafe(method(performKeyEquivalent:))]
         fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
             let plain = !event.modifierFlags().intersects(
@@ -83,17 +73,13 @@ define_class!(
 
     unsafe impl NSObjectProtocol for DialogPanel {}
 
-    // The panel is its own delegate (`show`).
     unsafe impl NSWindowDelegate for DialogPanel {
-        /// The close box: the cancel answer, never a plain close.
         #[unsafe(method(windowShouldClose:))]
         fn window_should_close(&self, _sender: &NSWindow) -> bool {
             cancel(self.ivars().serial.get());
             false
         }
 
-        /// The panel closes by some other way than `finish` (the system closing it, say): the
-        /// cancel answer, so whoever waits on the dialog hears it.
         #[unsafe(method(windowWillClose:))]
         fn window_will_close(&self, _notification: &AnyObject) {
             ended(self.ivars().serial.get());
@@ -102,7 +88,6 @@ define_class!(
 );
 
 define_class!(
-    // SAFETY: NSView has no subclassing requirements; FlippedView does not implement Drop.
     #[unsafe(super(NSView, NSResponder, objc2_foundation::NSObject))]
     #[thread_kind = MainThreadOnly]
     struct FlippedView;
@@ -142,13 +127,10 @@ struct State {
     buttons: Vec<(Id, Retained<NSButton>)>,
     check: Option<Retained<NSButton>>,
     secret: Option<Retained<NSSecureTextField>>,
-    /// Every text shown, check box and button titles included, for the native test (only there:
-    /// one is the rotated key).
     #[cfg(feature = "native-test")]
     texts: Vec<String>,
     timers: Vec<Retained<NSTimer>>,
     done: bool,
-    /// The panel is closing, or its sheet has ended, already: `finish` leaves it be.
     ended: bool,
 }
 
@@ -157,7 +139,6 @@ thread_local! {
     static SERIAL: Cell<u64> = const { Cell::new(0) };
 }
 
-/// An open dialog: its number.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Handle(u64);
 
@@ -172,10 +153,8 @@ fn ns(s: &str) -> Retained<NSString> {
 const MARGIN: f64 = 20.0;
 const LINE: f64 = 17.0;
 const GAP: f64 = 10.0;
-/// The tallest the top text gets, in points, before it scrolls.
 const MAX_TEXT: f64 = 260.0;
 
-/// The height text takes at width points (a character is about 7 points wide), at least a line.
 fn height(text: &str, width: f64) -> f64 {
     let per = ((width / 7.0) as usize).max(1);
     let lines: usize = text
@@ -192,7 +171,6 @@ fn label(mtm: MainThreadMarker, text: &str, frame: NSRect) -> Retained<NSTextFie
     l
 }
 
-/// A read-only, selectable, scrolled text of height h at y in a view of width w.
 fn scrolled(mtm: MainThreadMarker, text: &str, frame: NSRect) -> Retained<NSScrollView> {
     let scroll = NSScrollView::initWithFrame(NSScrollView::alloc(mtm), frame);
     scroll.setHasVerticalScroller(true);
@@ -231,7 +209,6 @@ fn button(
     b
 }
 
-/// Shows spec, as a sheet on owner when one is given; on the main thread.
 pub(crate) fn show(
     mtm: MainThreadMarker,
     mut spec: Spec,
@@ -242,7 +219,6 @@ pub(crate) fn show(
         s.get()
     });
     let wide = spec.review.is_some() || !spec.rows.is_empty();
-    // The bottom buttons, each as wide as its label needs, and the dialog wide enough for them.
     let widths: Vec<f64> = spec
         .buttons
         .iter()
@@ -251,7 +227,6 @@ pub(crate) fn show(
     let row = widths.iter().sum::<f64>() + 8.0 * widths.len().saturating_sub(1) as f64;
     let width = (if wide { spec.area.0.max(640.0) } else { 420.0 }).max(row + 2.0 * MARGIN);
     let inner = width - 2.0 * MARGIN;
-    // Laid out top down in a flipped view.
     let mut y = MARGIN;
     let mut parts: Vec<(Retained<NSView>, bool)> = Vec::new();
     #[cfg(feature = "native-test")]
@@ -262,8 +237,6 @@ pub(crate) fn show(
     let panel = DialogPanel::new(mtm, serial, NSSize::new(width, 100.0), owner.is_none());
     if let Some(t) = &spec.text {
         let h = height(t, inner);
-        // Text taller than `MAX_TEXT` (a long confirmation or notice) scrolls in an area that
-        // tall, so the buttons below it stay on the screen.
         if h > MAX_TEXT {
             let s = scrolled(
                 mtm,
@@ -342,7 +315,6 @@ pub(crate) fn show(
         y += h + GAP;
     }
     if !spec.rows.is_empty() {
-        // The rows scroll inside an area of their own, as in the GTK settings.
         let row_h = 120.0;
         let doc_h = spec.rows.len() as f64 * (row_h + 32.0 + 2.0 * GAP);
         let area_h = spec.area.1.max(300.0).min(doc_h.max(row_h));
@@ -382,7 +354,6 @@ pub(crate) fn show(
         parts.push((Retained::into_super(outer), false));
         y += area_h + GAP;
     }
-    // The buttons, right-aligned, in their given order.
     let mut x = width - MARGIN - row;
     for ((id, title), bw) in spec.buttons.iter().zip(&widths) {
         let b = button(
@@ -451,13 +422,11 @@ pub(crate) fn show(
     OPEN.with(|o| o.borrow_mut().insert(serial, state.clone()));
     panel.setDelegate(Some(ProtocolObject::from_ref(&*panel)));
     match &owner {
-        // A sheet ends through `finish`, or when its window goes: then the cancel answer.
         Some(o) => {
             let done = RcBlock::new(move |_: NSModalResponse| ended(serial));
             o.beginSheet_completionHandler(&panel, Some(&done));
         }
         None => {
-            // Above the app's ordinary windows, as a modal panel would be.
             panel.setLevel(8); // kCGModalPanelWindowLevel
             panel.center();
             panel.makeKeyAndOrderFront(None);
@@ -529,7 +498,6 @@ pub(crate) fn show(
     Ok(Handle(serial))
 }
 
-/// Closes dialog h without an answer, if it is still open.
 pub(crate) fn close(h: Handle) {
     finish(h.0);
 }
@@ -589,8 +557,6 @@ fn cancel(serial: u64) {
     }
 }
 
-/// The panel closed, or its sheet ended, other than through `finish`: the cancel answer, so
-/// whoever waits on the dialog hears it, and the dialog's state goes.
 fn ended(serial: u64) {
     let Some(st) = get(serial) else {
         return;
@@ -603,7 +569,6 @@ fn ended(serial: u64) {
         s.ended = true;
     }
     cancel(serial);
-    // The cancel answer may keep a dialog open; this one is gone all the same.
     finish(serial);
 }
 
@@ -637,8 +602,6 @@ fn finish(serial: u64) {
     panel.close();
 }
 
-/// Puts text on the general pasteboard, with the type clipboard managers take to mean it is
-/// concealed (a password) and keep out of their history.
 pub(crate) fn copy_concealed(text: &str) {
     let pb = NSPasteboard::generalPasteboard();
     pb.clearContents();
@@ -648,18 +611,15 @@ pub(crate) fn copy_concealed(text: &str) {
     }
 }
 
-/// What the native test reads and does in open dialogs, on the main thread.
 #[cfg(feature = "native-test")]
 pub(crate) mod inspect {
     use super::*;
     use objc2_app_kit::NSEventMask;
 
     thread_local! {
-        /// How many times a dialog button's action has run.
         pub(super) static PRESSED: Cell<u64> = const { Cell::new(0) };
     }
 
-    /// The open, shown dialogs titled title.
     pub(crate) fn all(title: &str) -> Vec<u64> {
         OPEN.with(|o| {
             o.borrow()
@@ -673,7 +633,6 @@ pub(crate) mod inspect {
         })
     }
 
-    /// Clicks dialog d's close box (`performClose:`); whether d was open.
     pub(crate) fn perform_close(d: u64) -> bool {
         let Some(panel) = get(d).map(|s| s.borrow().panel.clone()) else {
             return false;
@@ -682,16 +641,13 @@ pub(crate) mod inspect {
         true
     }
 
-    /// How many characters dialog d's hidden entry holds.
     pub(crate) fn secret_len(d: u64) -> Option<usize> {
         let f = get(d)?.borrow().secret.clone()?;
         Some(f.stringValue().length())
     }
 
-    /// Whether the button of dialog d's cancel answer has the keyboard focus. Without full
-    /// keyboard access (the default) a button cannot take the focus on macOS; Return then goes to
-    /// the default button, so the cancel answer being the default with no other button focused
-    /// counts.
+    /// Without full keyboard access (the default) a button cannot take the focus on macOS; Return
+    /// then goes to the default button.
     pub(crate) fn cancel_focused(d: u64) -> bool {
         let Some(st) = get(d) else {
             return false;
@@ -716,7 +672,6 @@ pub(crate) mod inspect {
         get(d).map(|s| s.borrow().texts.clone()).unwrap_or_default()
     }
 
-    /// Whether the dialog's entry is an `NSSecureTextField` (it is made as one).
     pub(crate) fn secret_hidden(d: u64) -> bool {
         get(d).is_some_and(|s| {
             s.borrow()
@@ -726,7 +681,6 @@ pub(crate) mod inspect {
         })
     }
 
-    /// The clipboard's text, and whether it is marked concealed.
     pub(crate) fn clipboard() -> (Option<String>, bool) {
         let pb = NSPasteboard::generalPasteboard();
         let text = unsafe { pb.stringForType(NSPasteboardTypeString) }.map(|s| s.to_string());
@@ -736,7 +690,6 @@ pub(crate) mod inspect {
         (text, concealed)
     }
 
-    /// Makes dialog d the key window; whether it is.
     fn key(mtm: MainThreadMarker, d: &DialogPanel) -> bool {
         #[allow(deprecated)]
         NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
@@ -744,9 +697,6 @@ pub(crate) mod inspect {
         d.isKeyWindow()
     }
 
-    /// Delivers event e as AppKit delivers input: through the application when d is the key
-    /// window; otherwise to d directly, a key down offered as a key equivalent first, as the
-    /// application would. Returns which.
     fn deliver(mtm: MainThreadMarker, d: &DialogPanel, e: &NSEvent) -> &'static str {
         if key(mtm, d) {
             NSApplication::sharedApplication(mtm).sendEvent(e);
@@ -759,7 +709,6 @@ pub(crate) mod inspect {
         }
     }
 
-    /// Presses key code with characters (and modifiers) in dialog d: a key down, then a key up.
     pub(crate) fn key_press(
         mtm: MainThreadMarker,
         serial: u64,
@@ -786,8 +735,6 @@ pub(crate) mod inspect {
         Some(how)
     }
 
-    /// Clicks button id (or the check box when id is None) of dialog d with a mouse down and up at
-    /// its centre.
     pub(crate) fn click(
         mtm: MainThreadMarker,
         serial: u64,
@@ -833,25 +780,17 @@ pub(crate) mod inspect {
             1.0,
         )?;
         let before = (PRESSED.with(Cell::get), view.state());
-        // The button's tracking loop takes the mouse up from the queue.
         let app = NSApplication::sharedApplication(mtm);
         app.postEvent_atStart(&up, true);
         let way = deliver(mtm, &d, &down);
         if (PRESSED.with(Cell::get), view.state()) != before {
             return Some(way);
         }
-        // The window took the mouse down without passing it to the control (as a window that is
-        // not active does with a first click): the mouse up left waiting goes, and the control is
-        // clicked through AppKit's own `performClick:`, which runs the same action. Counted apart.
         app.discardEventsMatchingMask_beforeEvent(NSEventMask::LeftMouseUp, None);
-        // SAFETY: `performClick:` sends the control's action with the control itself as the
-        // sender, which `pluxyPress:` takes as the `NSButton` it is; the check box has no action.
         unsafe { view.performClick(None) };
         Some("performClick")
     }
 
-    /// Whether the control of dialog d with access key c (GTK form) is enabled; None when no
-    /// control has that key.
     pub(crate) fn access_enabled(serial: u64, c: char) -> Option<bool> {
         let (_, id) = access_keys(serial)
             .into_iter()
@@ -868,8 +807,6 @@ pub(crate) mod inspect {
         }
     }
 
-    /// The access keys (GTK form) of dialog d's buttons and check box: (key, button id or None
-    /// for the check box).
     pub(crate) fn access_keys(serial: u64) -> Vec<(char, Option<Id>)> {
         let Some(st) = get(serial) else {
             return Vec::new();
@@ -891,7 +828,6 @@ pub(crate) mod inspect {
         pub(super) static KEYS: RefCell<HashMap<(u64, Id), char>> = RefCell::new(HashMap::new());
     }
 
-    /// Remembers the GTK access keys of spec's buttons and check box for dialog serial.
     pub(crate) fn remember_keys(serial: u64, spec: &Spec) {
         KEYS.with(|k| {
             let mut k = k.borrow_mut();

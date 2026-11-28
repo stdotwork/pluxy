@@ -1,9 +1,7 @@
 use super::*;
 
-/// Kinds a package may produce, and consume.
 const MAX_KINDS: usize = 8;
 
-/// A kind a manifest says it produces.
 #[derive(Deserialize, Default, Clone)]
 #[serde(default)]
 pub(super) struct ProduceSpec {
@@ -12,7 +10,6 @@ pub(super) struct ProduceSpec {
     operation: String,
 }
 
-/// A kind a manifest says it consumes.
 #[derive(Deserialize, Default, Clone)]
 #[serde(default)]
 pub(super) struct ConsumeSpec {
@@ -21,40 +18,27 @@ pub(super) struct ConsumeSpec {
     deliver: String,
 }
 
-/// A kind a native tool produces, as the catalog keeps it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProduceDecl {
-    /// `<package ID>/<stream>`: the consuming package's namespace.
     pub kind: String,
-    /// The schema version of what it produces.
     pub schema: i64,
-    /// The operation a job of it runs.
     pub operation: String,
 }
 
-/// A kind a native tool consumes, as the catalog keeps it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConsumeDecl {
-    /// `<its own ID>/<stream>`.
     pub kind: String,
-    /// The schema versions it accepts.
     pub schema: Vec<i64>,
-    /// The operation the host delivers each batch and the end of a job to.
     pub deliver: String,
 }
 
-/// A registration as the host gives it to a consumer: what the catalog admitted the producer
-/// as, never what it says of itself.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Registration {
     pub package: String,
     pub version: String,
     pub sha256: String,
-    /// The release's install time.
     pub generation: u64,
-    /// The schema version it produces the kind at.
     pub schema: i64,
-    /// The registry index it was installed from: the trust domain of its signature.
     pub source: String,
     pub signer: RegistrationSigner,
 }
@@ -82,8 +66,6 @@ impl Registration {
     }
 }
 
-/// A job the catalog allows now: the producer's operation (a call's grant), the consumer and
-/// its deliver operation, and the registration the job is of.
 #[derive(Clone, Debug)]
 pub struct JobGrant {
     pub producer: Grant,
@@ -106,13 +88,11 @@ fn unavailable(message: String) -> Refused {
     }
 }
 
-/// Whether kind is `<package ID>/<stream>`, giving the package ID.
 fn namespace(kind: &str) -> Option<&str> {
     let (ns, stream) = kind.rsplit_once('/')?;
     (valid_id(ns) && valid_page_id(stream)).then_some(ns)
 }
 
-/// Checks a native app's `produces` and `consumes` against its operations and exports.
 pub(super) fn validate(
     produces: Option<&[ProduceSpec]>,
     consumes: Option<&[ConsumeSpec]>,
@@ -120,7 +100,6 @@ pub(super) fn validate(
     exports: Option<&imports::ExportSpec>,
 ) -> Result<(), String> {
     let declared = |id: &str| ops.iter().any(|o| o.id == id);
-    // A job is started by a tool and delivered by the host: neither fills secret fields.
     let keyless = |what: &str, id: &str| {
         match ops.iter().find(|o| o.id == id) {
         Some(o) if o.secrets.as_ref().is_some_and(|s| !s.is_empty()) => Err(format!(
@@ -167,9 +146,6 @@ pub(super) fn validate(
             return Err(format!("app.consumes names kind {} more than once", c.kind));
         }
         keyless("app.consumes", &c.deliver)?;
-        // A delivery is the host's call, made with no native confirmation: a deliver operation
-        // that declares it shows content or launches would promise a confirmation the host never
-        // asks. Read and write (the default) stay allowed.
         if let Some(e @ ("disclose" | "launch")) = ops
             .iter()
             .find(|o| o.id == c.deliver)
@@ -196,8 +172,6 @@ pub(super) fn validate(
     Ok(())
 }
 
-/// The kinds package id's app contribution produces and consumes, as the catalog keeps them: a
-/// kind it consumes must be in its own namespace.
 pub(super) fn decls(id: &str, app: &App) -> Result<(Vec<ProduceDecl>, Vec<ConsumeDecl>), String> {
     let produces = app
         .produces
@@ -228,7 +202,6 @@ pub(super) fn decls(id: &str, app: &App) -> Result<(Vec<ProduceDecl>, Vec<Consum
     Ok((produces, consumes))
 }
 
-/// The kinds, for a native confirmation: empty when there are none.
 #[cfg_attr(not(native_stack), allow(dead_code))]
 pub(super) fn listing(produces: &[ProduceDecl], consumes: &[ConsumeDecl]) -> String {
     let mut out = String::new();
@@ -249,7 +222,6 @@ pub(super) fn listing(produces: &[ProduceDecl], consumes: &[ConsumeDecl]) -> Str
     out
 }
 
-/// Whether op of tool a takes only the host's deliveries.
 pub(super) fn host_only(a: &Admitted, op: &str) -> Result<(), Refused> {
     if a.consumes.iter().any(|c| c.deliver == op) {
         return Err(forbidden(format!(
@@ -261,8 +233,6 @@ pub(super) fn host_only(a: &Admitted, op: &str) -> Result<(), Refused> {
 }
 
 impl Catalog {
-    /// Native tool caller, running its release sha256 of generation, as a consumer of kind:
-    /// its record and what it declares for kind.
     pub fn consumer(
         &self,
         (caller, sha256, generation): (&str, &str, u64),
@@ -284,7 +254,6 @@ impl Catalog {
         Ok((c, d))
     }
 
-    /// Whether package from reaches package to through the enabled packages' imports.
     fn reaches(&self, from: &str, to: &str) -> bool {
         let mut seen = BTreeSet::new();
         let mut stack = vec![from.to_string()];
@@ -304,8 +273,6 @@ impl Catalog {
         false
     }
 
-    /// The registrations of kind that consumer caller accepts: each enabled, admitted native
-    /// tool, other than caller, whose active release produces kind at a schema caller accepts.
     pub fn registrations(
         &self,
         caller: (&str, &str, u64),
@@ -333,10 +300,6 @@ impl Catalog {
         Ok(out)
     }
 
-    /// A job of kind that consumer caller starts, of the registration it names: producer at
-    /// exactly release sha256 of generation, still admitted, producing kind at a schema caller
-    /// accepts. Refused when caller reaches the producer through imports: a job of it could then
-    /// wait on its own consumer.
     pub fn job_grant(
         &self,
         caller: (&str, &str, u64),
@@ -377,7 +340,6 @@ impl Catalog {
                 caller.0
             )));
         }
-        // A deliver operation is the host's alone, even named as a job's.
         host_only(&a, &p.operation)?;
         let op = a
             .operations
@@ -389,7 +351,6 @@ impl Catalog {
             })?;
         Ok(JobGrant {
             registration: Registration::of(&a, &p),
-            // A job's start passes no secret references: its operation has no secret fields.
             producer: Grant {
                 target: a,
                 op,

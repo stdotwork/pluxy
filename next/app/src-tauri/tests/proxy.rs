@@ -1,12 +1,8 @@
-//! A core on this computer is reached directly, never through a proxy from the environment: a
-//! proxy would see the management key. Its own test program, since it sets the proxy variables.
-
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::mpsc;
 use std::time::Duration;
 
-/// A listener that answers each request with 200 and sends what it got.
 fn listen(tx: mpsc::Sender<String>) -> String {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = l.local_addr().unwrap().to_string();

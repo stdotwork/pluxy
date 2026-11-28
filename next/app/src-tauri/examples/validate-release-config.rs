@@ -1,4 +1,3 @@
-//! Run on the final merged Tauri config and staged package inputs before packaging/publishing.
 #[cfg(debug_assertions)]
 use pluxy_app::release_config::{validate, ReleaseInputs};
 #[cfg(debug_assertions)]
@@ -32,15 +31,10 @@ fn main() {
     }
 }
 
-/// The snapshot must also match the config files as they are now (build.rs's merge, with
-/// TAURI_CONFIG from this environment): Cargo reruns the build script only when a config file it
-/// read changes, so a build that predates a new platform file still has the old snapshot.
 #[cfg(debug_assertions)]
 fn current(snapshot: &std::path::Path) -> Result<(), String> {
     let snapshot = std::fs::read(snapshot).map_err(|e| format!("{}: {e}", snapshot.display()))?;
     let snapshot = serde_json::from_slice(&snapshot).map_err(|e| format!("Tauri config: {e}"))?;
-    // The merge reads only the system from a target triple; the release build is a host build,
-    // like this one.
     let target = if cfg!(target_os = "macos") {
         "apple-darwin"
     } else if cfg!(target_os = "windows") {

@@ -6,56 +6,37 @@ mod broker;
 #[cfg(unix)]
 pub use broker::*;
 
-/// The operations this app can grant, by resource kind.
 pub fn supported(kind: &str, op: &str) -> bool {
     matches!((kind, op), ("file", "read") | ("subtree", "list" | "read"))
 }
 
-/// A resource a release declares.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Declared {
     pub id: String,
-    /// `file` or `subtree`.
     pub kind: String,
     pub operations: Vec<String>,
 }
 
-/// A release's publisher signature, as the catalog keeps it (`device.rs`): the one shape for a
-/// curated root's signature of a native tool (`device_admission.rs`) and for a signature no
-/// root vouches for, which Access uses once the person approved its signer. Which of the two it
-/// is comes from the current roots, never from this record.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Signed {
     pub publisher: String,
-    /// The key's ID: in its root, for a curated signature.
     pub key_id: String,
-    /// The Ed25519 public key the index named, in lower-case hex: the root's, for a curated
-    /// signature.
     pub public_key: String,
-    /// The registry's index: the trust domain.
     pub source: String,
-    /// The exact signed descriptor bytes, UTF-8 JSON as the index gave them.
     pub descriptor: String,
-    /// The detached signature, in lower-case hex.
     pub signature: String,
 }
 
-/// What the broker needs to know about a package, from this device's catalog.
 #[derive(Clone, Debug)]
 pub struct Facts {
     pub id: String,
     pub enabled: bool,
-    /// The registry index it came from; None for a local file.
     pub source: Option<String>,
-    /// The active release's archive digest.
     pub sha256: String,
     pub signed: Option<Signed>,
     pub declared: Vec<Declared>,
 }
 
-/// The native confirmation of an Access action on package f: what it does and the files it
-/// names. The person asked in the app's main window, as for a native tool
-/// (`device_admission.rs`); the package is what the action is for.
 #[cfg(target_os = "linux")]
 pub fn confirmation(
     f: &Facts,

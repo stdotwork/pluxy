@@ -1,6 +1,3 @@
-//! Windows: whether a file or folder is this user's own and no one else's, from its owner and
-//! access list, the way unix code reads an owner uid and mode bits. SYSTEM and the
-//! Administrators group may be in the list: they can take any file on the machine anyway.
 use std::fs::OpenOptions;
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::io::AsRawHandle;
@@ -21,62 +18,44 @@ use windows_sys::Win32::Storage::FileSystem::{
 use windows_sys::Win32::System::SystemServices::{ACCESS_ALLOWED_ACE_TYPE, ACCESS_DENIED_ACE_TYPE};
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
-/// Who else the access list may let in.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Others {
-    /// No one: as a unix mode with no group or other bits (`& 0o077 == 0`).
     None,
-    /// Readers only: as a unix mode no one else can write (`& 0o022 == 0`).
     Read,
 }
 
-/// Rights that change a file or folder, its contents, its attributes, its access list or its
-/// owner, or remove it: the ones `Others::Read` keeps from everyone but this user.
-const CHANGE: u32 = 0x0002 // FILE_WRITE_DATA, FILE_ADD_FILE
-    | 0x0004 // FILE_APPEND_DATA, FILE_ADD_SUBDIRECTORY
-    | 0x0010 // FILE_WRITE_EA
-    | 0x0040 // FILE_DELETE_CHILD
-    | 0x0100 // FILE_WRITE_ATTRIBUTES
-    | 0x0001_0000 // DELETE
-    | 0x0004_0000 // WRITE_DAC
-    | 0x0008_0000 // WRITE_OWNER
-    | 0x1000_0000 // GENERIC_ALL
-    | 0x4000_0000; // GENERIC_WRITE
+const CHANGE: u32 = 0x0002
+    | 0x0004
+    | 0x0010
+    | 0x0040
+    | 0x0100
+    | 0x0001_0000
+    | 0x0004_0000
+    | 0x0008_0000
+    | 0x1000_0000
+    | 0x4000_0000;
 
-/// An open handle, closed when dropped.
 struct Token(HANDLE);
 impl Drop for Token {
     fn drop(&mut self) {
-        // SAFETY: the handle is open and owned by this value.
         unsafe { CloseHandle(self.0) };
     }
 }
 
-/// A token information class's data, in memory aligned for it.
 fn token_info(token: &Token, class: i32) -> Result<Vec<u64>, String> {
     let mut len = 0u32;
-    // SAFETY: asks for the size only; the call fails with the size in len.
     unsafe { GetTokenInformation(token.0, class, null_mut(), 0, &mut len) };
     if len == 0 {
         return Err(format!("token: {}", std::io::Error::last_os_error()));
     }
     let mut buf = vec![0u64; (len as usize).div_ceil(8)];
-    // SAFETY: buf holds at least len bytes.
     if unsafe { GetTokenInformation(token.0, class, buf.as_mut_ptr().cast(), len, &mut len) } == 0 {
         return Err(format!("token: {}", std::io::Error::last_os_error()));
     }
     Ok(buf)
 }
 
-/// Checks that path is a folder (folder set) or a plain file, not a link or another reparse
-/// point; owned by this user, or by the token's default owner (the owner this user's new files
-/// get: the Administrators group for an elevated administrator, as on a hosted CI runner); with
-/// an access list that lets no one else in beyond others allows. Allow entries for SYSTEM and the
-/// Administrators group are accepted: they are the Windows form of root, which a unix mode check
-/// cannot exclude either, and folders such as a runner's temporary folder carry them by
-/// inheritance. Entries present on the object are judged whether inherited or not; inherit-only
-/// entries, which apply only to what is made inside, are not counted. As on unix, this is the
-/// object's state now: its parents are not checked.
+/// The token's default owner (the Administrators group for an elevated administrator).
 pub fn check(path: &Path, folder: bool, others: Others) -> Result<(), String> {
     let what = path.display();
     let file = OpenOptions::new()
@@ -95,14 +74,12 @@ pub fn check(path: &Path, folder: bool, others: Others) -> Result<(), String> {
         ));
     }
     let mut token: HANDLE = null_mut();
-    // SAFETY: the pseudo handle of this process needs no closing; token is written on success.
     if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
         return Err(format!("token: {}", std::io::Error::last_os_error()));
     }
     let token = Token(token);
     let user = token_info(&token, TokenUser)?;
     let default_owner = token_info(&token, TokenOwner)?;
-    // SAFETY: filled in by GetTokenInformation for these classes, and aligned for them.
     let (me, my_owner) = unsafe {
         (
             (*user.as_ptr().cast::<TOKEN_USER>()).User.Sid,
@@ -112,7 +89,6 @@ pub fn check(path: &Path, folder: bool, others: Others) -> Result<(), String> {
     let mut owner: PSID = null_mut();
     let mut dacl: *mut ACL = null_mut();
     let mut sd: PSECURITY_DESCRIPTOR = null_mut();
-    // SAFETY: the handle is open with READ_CONTROL; the outputs point into sd, freed below.
     let status = unsafe {
         GetSecurityInfo(
             file.as_raw_handle() as HANDLE,
@@ -131,16 +107,11 @@ pub fn check(path: &Path, folder: bool, others: Others) -> Result<(), String> {
             std::io::Error::from_raw_os_error(status as i32)
         ));
     }
-    // SAFETY: owner and dacl point into sd, which lives until the LocalFree after this.
     let result = unsafe { judge(owner, dacl, me, my_owner, others) };
-    // SAFETY: sd was allocated by GetSecurityInfo.
     unsafe { LocalFree(sd) };
     result.map_err(|why| format!("{what}: {why}"))
 }
 
-/// Judges an owner and access list by `check`'s rule: me is this user's SID, my_owner the token's
-/// default owner; both count as this user, and SYSTEM and Administrators allow entries are
-/// accepted (see `check`). SAFETY: every pointer must be valid (dacl may be null).
 unsafe fn judge(
     owner: PSID,
     dacl: *mut ACL,
@@ -208,7 +179,6 @@ mod tests {
     };
     use windows_sys::Win32::Security::{GetSecurityDescriptorDacl, GetSecurityDescriptorOwner};
 
-    /// This user, in the descriptors below; another user; both made up.
     const ME: &str = "S-1-5-21-1000-2000-3000-1001";
     const OTHER: &str = "S-1-5-21-1000-2000-3000-1002";
 
@@ -219,18 +189,15 @@ mod tests {
             .collect()
     }
 
-    /// Memory LocalAlloc'd by the conversions, freed when dropped.
     struct Local(*mut core::ffi::c_void);
     impl Drop for Local {
         fn drop(&mut self) {
-            // SAFETY: allocated by the conversion that made it.
             unsafe { LocalFree(self.0) };
         }
     }
 
     fn sid(text: &str) -> Local {
         let mut sid: PSID = null_mut();
-        // SAFETY: text is NUL-terminated; sid is written on success.
         assert_ne!(
             unsafe { ConvertStringSidToSidW(wide(text).as_ptr(), &mut sid) },
             0
@@ -238,12 +205,9 @@ mod tests {
         Local(sid)
     }
 
-    /// judge on the owner and access list of the descriptor sddl (`ME` and `OTHER` in it are
-    /// replaced), for this user ME and the default owner my_owner.
     fn judged(sddl: &str, my_owner: Option<&str>, others: Others) -> Result<(), String> {
         let sddl = sddl.replace("ME", ME).replace("OTHER", OTHER);
         let mut sd: PSECURITY_DESCRIPTOR = null_mut();
-        // SAFETY: the string is NUL-terminated; sd is written on success.
         let made = unsafe {
             ConvertStringSecurityDescriptorToSecurityDescriptorW(
                 wide(&sddl).as_ptr(),
@@ -256,7 +220,6 @@ mod tests {
         let sd = Local(sd);
         let (mut owner, mut dacl): (PSID, *mut ACL) = (null_mut(), null_mut());
         let (mut defaulted, mut present) = (0, 0);
-        // SAFETY: sd is a valid descriptor; the outputs point into it.
         unsafe {
             assert_ne!(
                 GetSecurityDescriptorOwner(sd.0, &mut owner, &mut defaulted),
@@ -269,7 +232,6 @@ mod tests {
         }
         let me = sid(ME);
         let default_owner = my_owner.map(sid);
-        // SAFETY: every pointer is valid while sd, me and default_owner live.
         unsafe {
             judge(
                 owner,
@@ -281,7 +243,6 @@ mod tests {
         }
     }
 
-    // A token whose default owner cannot be read as a SID is judged on its user alone.
     #[test]
     fn a_missing_default_owner_counts_as_no_one() {
         assert!(judged("O:MED:P(A;;FA;;;ME)", None, Others::None).is_ok());
@@ -289,7 +250,6 @@ mod tests {
         assert!(e.contains("not owned"), "{e}");
     }
 
-    // Each of judge's branches, with a passing descriptor beside each refusal.
     #[test]
     fn judge_takes_only_this_users_own() {
         let mut wrong = Vec::new();
@@ -370,8 +330,6 @@ mod tests {
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
-    /// A new folder under the temporary folder whose access list is only this user's, SYSTEM's
-    /// and Administrators', inherited by what is made in it.
     fn private_folder(name: &str) -> std::path::PathBuf {
         let mut random = [0; 8];
         getrandom::fill(&mut random).unwrap();
@@ -397,8 +355,6 @@ mod tests {
         dir
     }
 
-    // check on real files: the folder and a file in it pass; the wrong kind, a junction and an
-    // entry letting Everyone change them are refused.
     #[test]
     fn check_reads_real_files() {
         let dir = private_folder("check");

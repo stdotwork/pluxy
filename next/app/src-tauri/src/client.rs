@@ -1,7 +1,3 @@
-//! Calls to core's management API, version 0. Only this module sends the management key, and only
-//! to `<base>/v0/management/...` of the core the app is connected to: no redirects are followed,
-//! and the key is never put anywhere else.
-
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -11,19 +7,15 @@ use ureq::tls::{Certificate, RootCerts, TlsConfig};
 
 pub const MANAGEMENT: &str = "/v0/management";
 
-/// The most of a reply the app reads. Core's largest replies (settings, lists) are far smaller.
 const MAX_REPLY: u64 = 16 << 20;
-/// The most the app sends in one call.
 pub const MAX_BODY: usize = 4 << 20;
 
-/// A management API error, as core sends it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ApiError {
     pub code: String,
     pub message: String,
 }
 
-/// A management API reply, as the kit's `Reply` has it. Status 0: core could not be reached.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Reply {
     pub status: u16,
@@ -46,39 +38,22 @@ impl Reply {
     }
 }
 
-/// A client for one core. Cheap to clone: clones share their connections.
 #[derive(Clone)]
 pub struct Client {
     base: String,
     agent: ureq::Agent,
-    /// Nothing is sent unless Tailscale carries the connection (`Route::tailscale_only`).
     tailscale_only: bool,
-    /// The address every connection is pinned to (`Route::pin`), when there is one.
     pin: Option<std::net::SocketAddr>,
-    /// With `tailscale_only` and no pin: the address the name last resolved to, which the next
-    /// check of the interfaces says whether Tailscale carries (`Client::peer`).
     seen: Arc<Mutex<Option<std::net::IpAddr>>>,
-    /// How many TLS handshakes this client's connections have completed (`TlsDone`): a call that
-    /// ends in a reset or an early close says it was the handshake that failed only if this did
-    /// not move meanwhile (`Client::kind`).
     tls_done: Arc<AtomicUsize>,
 }
 
-/// Where a client's connections go (`Client::routed`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Route {
-    /// Every connection goes to this address, whatever the core's name resolves to later; the
-    /// request still names the core's host, and https still checks its certificate for that name.
-    /// Ignored when a proxy from the environment carries the calls.
     pub pin: Option<std::net::SocketAddr>,
-    /// Each new connection is made only to an address Tailscale carries from this computer
-    /// (`tailnet::carries_with`, with the interfaces as they are then); otherwise nothing is
-    /// sent, and the call fails as `tailscale`.
     pub tailscale_only: bool,
 }
 
-/// Why nothing was sent: Tailscale does not carry the connection to the core's address from this
-/// computer (`Route::tailscale_only`).
 #[derive(Debug)]
 pub struct NotOverTailscale;
 
@@ -90,8 +65,6 @@ impl std::fmt::Display for NotOverTailscale {
 
 impl std::error::Error for NotOverTailscale {}
 
-/// The resolver of a routed client: the pinned address, or what the name resolves to, and with
-/// `tailscale_only` only the addresses Tailscale carries now.
 #[derive(Debug)]
 struct Routed(Route, Arc<Mutex<Option<std::net::IpAddr>>>);
 
@@ -121,8 +94,6 @@ impl ureq::unversioned::resolver::Resolver for Routed {
                 carried.push(*addr);
             }
         }
-        // What the status line is told about this link: the address Tailscale carries, or else
-        // the first one found, which the interfaces then say it does not.
         if let Ok(mut seen) = self.1.lock() {
             *seen = carried.iter().chain(found.iter()).next().map(|a| a.ip());
         }
@@ -133,17 +104,12 @@ impl ureq::unversioned::resolver::Resolver for Routed {
     }
 }
 
-/// Whether calls to base go through a proxy from the environment: never to a core on this
-/// computer or over plain http, where a proxy would see the key; over https, as the environment
-/// says, since a proxy sees no key there.
 pub fn proxied(base: &str) -> bool {
     let direct =
         url::Url::parse(base).is_ok_and(|u| crate::conn::is_loopback(&u) || u.scheme() == "http");
     !direct && ureq::Proxy::try_from_env().is_some()
 }
 
-/// The calls core takes as PUT: the config, the theme that is on, and one stored theme, whose
-/// ID parts are 1 to 64 of a-z, 0-9 and "-".
 fn put_allowed(path: &str) -> bool {
     fn part(s: &str) -> bool {
         (1..=64).contains(&s.len())
@@ -160,15 +126,11 @@ fn put_allowed(path: &str) -> bool {
     )
 }
 
-/// Why path may not be sent: it must be an absolute path under the management API, with no `..`
-/// segment, no fragment and no characters a URL cannot hold as they are.
 pub fn path_problem(path: &str) -> Option<String> {
     let bad = || Some(format!("bad management path {path}"));
     if !path.starts_with('/') || path.starts_with("//") {
         return bad();
     }
-    // No dot segments, also percent-encoded: a server or proxy that decodes and normalises the
-    // path would take the call outside the management API.
     let bare = path.split('?').next().unwrap_or("");
     if bare
         .split('/')
@@ -186,12 +148,8 @@ pub fn path_problem(path: &str) -> Option<String> {
     None
 }
 
-/// Core's route that replaces the management key and returns the new one.
 pub const ROTATE: &str = "/management-key/rotate";
 
-/// Whether path is under the management key's own routes, whose replies hold the key: only
-/// native code calls them, never a webview through core_call. Compared as a server might route
-/// it: percent-decoded, case-folded and without empty or `.` segments.
 pub fn native_only(path: &str) -> bool {
     let bare = path.split(['?', '#']).next().unwrap_or("");
     let bytes = bare.as_bytes();
@@ -220,7 +178,6 @@ pub fn native_only(path: &str) -> bool {
         .is_some_and(|s| s.eq_ignore_ascii_case(b"management-key"))
 }
 
-/// The certificates in a PEM file, to trust for one core.
 pub fn certificates(pem: &[u8]) -> Result<Vec<Certificate<'static>>, String> {
     let mut certs = Vec::new();
     for item in ureq::tls::parse_pem(pem) {
@@ -236,9 +193,6 @@ pub fn certificates(pem: &[u8]) -> Result<Vec<Certificate<'static>>, String> {
     Ok(certs)
 }
 
-/// What a failed call's reply says: the reason when the app refused a connection the core's
-/// process did not accept (addresses and process IDs only), otherwise a fixed text, since a
-/// library error may include request data.
 fn transport_message(error: &ureq::Error) -> String {
     #[cfg(windows)]
     if let ureq::Error::Io(e) = error {
@@ -255,13 +209,10 @@ fn transport_message(error: &ureq::Error) -> String {
     "core transport failed".into()
 }
 
-/// Whether error is a routed client's refusal to send outside Tailscale (`Route::tailscale_only`).
 fn not_over_tailscale(error: &ureq::Error) -> bool {
     matches!(error, ureq::Error::Io(e) if e.get_ref().is_some_and(|e| e.is::<NotOverTailscale>()))
 }
 
-/// Counts the TLS handshakes a client's connections complete: a connector placed after ureq's own
-/// TLS one, which sees a transport only once its handshake is done.
 #[derive(Debug)]
 struct TlsDone(Arc<AtomicUsize>);
 
@@ -282,12 +233,10 @@ impl ureq::unversioned::transport::Connector<Box<dyn ureq::unversioned::transpor
     }
 }
 
-/// Whether error is the end of a connection that a peer gave no answer on: reset (Unix and
-/// Windows alike) or aborted (what Windows reports for a reset it saw while sending), or closed
-/// before it said anything. On Windows that is how a server that speaks plain http ends a TLS
-/// handshake it cannot read (it closes with the ClientHello unread, which resets the connection
-/// before the client reads the 400 it sent: Windows drops the received bytes of a reset
-/// connection, Linux hands them over, and rustls then fails on them as `InvalidData`).
+/// On Windows that is how a server that speaks plain http ends a TLS handshake it cannot read
+/// (it closes with the ClientHello unread, which resets the connection before the client reads
+/// the 400 it sent: Windows drops the received bytes of a reset connection, Linux hands them
+/// over, and rustls then fails on them as `InvalidData`).
 fn connection_cut(e: &std::io::Error) -> bool {
     use std::io::ErrorKind::{ConnectionAborted, ConnectionReset, UnexpectedEof};
     matches!(
@@ -296,10 +245,6 @@ fn connection_cut(e: &std::io::Error) -> bool {
     )
 }
 
-// Classify transport failures without formatting library errors: those may include request data.
-// handshaking: the call was over https and no TLS handshake had completed when it failed, so a
-// cut connection (`connection_cut`) ended the handshake itself; after one, the same error is the
-// connection failing, `io`.
 fn transport_kind(error: &ureq::Error, handshaking: bool) -> &'static str {
     if not_over_tailscale(error) {
         return "tailscale";
@@ -309,7 +254,6 @@ fn transport_kind(error: &ureq::Error, handshaking: bool) -> &'static str {
         ureq::Error::Timeout(_) => "timeout",
         ureq::Error::HostNotFound => "dns",
         ureq::Error::Io(e) => {
-            // Rustls can surface through an I/O wrapper; inspect its type, never its text.
             if let Some(inner) = e.get_ref().and_then(|e| e.downcast_ref::<ureq::Error>()) {
                 return transport_kind(inner, handshaking);
             }
@@ -324,10 +268,8 @@ fn transport_kind(error: &ureq::Error, handshaking: bool) -> &'static str {
     }
 }
 
-/// The Windows client for the app's own core: its own plain TCP connector and transport, since
 /// ureq's TCP transport keeps its socket private and the check needs the socket's two ends.
-/// Written against ureq's unversioned transport API, which changes in minor releases (ureq is
-/// pinned to 3.5 in Cargo.toml for this).
+/// Written against ureq's unversioned transport API, which changes in minor releases.
 #[cfg(windows)]
 mod core_tcp {
     use std::io::{self, Read, Write};
@@ -337,10 +279,6 @@ mod core_tcp {
         Buffers, ConnectionDetails, Connector, LazyBuffers, NextTimeout, ShutdownHandle, Transport,
     };
 
-    /// Connects to the app's core and passes the connection on only once
-    /// `managed::accepted_by` says the core's own process accepted that very connection (its
-    /// own local and remote address and port). The pin keeps the core's process ID from passing
-    /// to another process for as long as this client lives.
     #[derive(Debug)]
     pub(super) struct CoreConnector(pub(super) Arc<crate::owned::Pin>);
 
@@ -348,8 +286,6 @@ mod core_tcp {
         ureq::Error::Io(io::Error::new(io::ErrorKind::PermissionDenied, why))
     }
 
-    /// Why a connection was refused because the core's process did not accept it: addresses and
-    /// process IDs only, so the reply may carry it (`refusal`).
     #[derive(Debug)]
     pub(super) struct NotTheCore(pub(super) String);
 
@@ -409,7 +345,6 @@ mod core_tcp {
             }
             let (local, peer) = (stream.local_addr()?, stream.peer_addr()?);
             if let Err(why) = crate::managed::accepted_by(self.0.id(), local, peer) {
-                // Addresses and process IDs only.
                 eprintln!("pluxy-app: nothing sent to the app's core: {why}");
                 return Err(ureq::Error::Io(io::Error::new(
                     io::ErrorKind::PermissionDenied,
@@ -428,7 +363,6 @@ mod core_tcp {
         }
     }
 
-    /// A plain TCP connection to the core, as ureq's own TCP transport is.
     struct CoreStream {
         stream: Arc<TcpStream>,
         buffers: LazyBuffers,
@@ -442,7 +376,6 @@ mod core_tcp {
         }
     }
 
-    /// The time left, or a timeout once none is.
     fn left(t: NextTimeout) -> Result<Option<std::time::Duration>, ureq::Error> {
         if t.after.is_zero() {
             return Err(ureq::Error::Timeout(t.reason));
@@ -484,7 +417,6 @@ mod core_tcp {
         }
 
         fn is_open(&mut self) -> bool {
-            // Open while nothing waits to be read and the connection is not closed.
             let mut s = &*self.stream;
             if s.set_nonblocking(true).is_err() {
                 return false;
@@ -497,22 +429,10 @@ mod core_tcp {
 }
 
 impl Client {
-    /// A client for the core at base (an origin, such as `http://127.0.0.1:8400`). With certs,
-    /// https replies are checked against those certificates only; otherwise against the usual
-    /// public roots.
     pub fn new(base: &str, certs: Option<Vec<Certificate<'static>>>) -> Client {
         Client::build(base, certs)
     }
 
-    /// A client for the core the app started, at base on this computer. On Windows, where the
-    /// app holds no copy of the core's listening socket, each new connection is checked to be
-    /// the core's own before anything is sent on it (`managed::accepted_by`): another program
-    /// on the core's port (one listening there since the core ended, or one on a wildcard
-    /// address over it all along) gets no request, management key and all, the call fails as
-    /// `io`, and the app's log says why. The client holds a handle on the core's process for
-    /// as long as it lives (`ManagedCore::pin`), so the process ID it checks against is never
-    /// another process's. Elsewhere the app holds the core's socket while it calls
-    /// (`managed::ManagedCore::hold`).
     pub fn for_core(base: &str, core: &crate::managed::ManagedCore) -> Result<Client, String> {
         #[cfg(windows)]
         {
@@ -525,7 +445,6 @@ impl Client {
         }
     }
 
-    /// A client that sends only on connections the pinned process accepted (`for_core`).
     #[cfg(windows)]
     pub(crate) fn with_pin(base: &str, pin: crate::owned::Pin) -> Client {
         use ureq::unversioned::resolver::DefaultResolver;
@@ -543,7 +462,6 @@ impl Client {
         }
     }
 
-    /// A client for the core at base whose connections go where route says (`Route`).
     pub fn routed(
         base: &str,
         certs: Option<Vec<Certificate<'static>>>,
@@ -553,7 +471,6 @@ impl Client {
             return Client::build(base, certs);
         }
         if proxied(base) {
-            // The proxy's address is resolved, not the core's.
             route.pin = None;
         }
         let seen = Arc::new(Mutex::new(None));
@@ -588,13 +505,11 @@ impl Client {
         }
     }
 
-    /// ureq's own connectors, then `TlsDone`.
     fn connector(tls_done: &Arc<AtomicUsize>) -> impl ureq::unversioned::transport::Connector {
         use ureq::unversioned::transport::{Connector, DefaultConnector};
         DefaultConnector::default().chain(TlsDone(tls_done.clone()))
     }
 
-    /// Why a call that began when `tls_done` read before failed with error, as a code (`transport_kind`).
     fn kind(&self, error: &ureq::Error, before: usize) -> &'static str {
         let handshaking =
             self.base.starts_with("https:") && self.tls_done.load(Ordering::SeqCst) == before;
@@ -616,7 +531,6 @@ impl Client {
             .http_status_as_error(false)
             .max_redirects(0)
             .timeout_connect(Some(Duration::from_secs(5)))
-            // Installing a package can take a while; a call that hangs longer has failed.
             .timeout_global(Some(Duration::from_secs(300)))
             .user_agent("pluxy-app")
             .tls_config(TlsConfig::builder().root_certs(roots).build())
@@ -627,28 +541,20 @@ impl Client {
         &self.base
     }
 
-    /// Whether this client sends only where Tailscale carries the connection (`Route`).
     pub fn tailscale_only(&self) -> bool {
         self.tailscale_only
     }
 
-    /// The address the client's connections go to: its pin, or else the address its name last
-    /// resolved to when a connection was last made (none before that).
     pub fn peer(&self) -> Option<std::net::IpAddr> {
         self.pin
             .map(|p| p.ip())
             .or_else(|| self.seen.lock().ok().and_then(|s| *s))
     }
 
-    /// Calls `method` on path (under `/v0/management`) with key; with an empty key, with no
-    /// Authorization header at all.
     pub fn call(&self, key: &str, method: &str, path: &str, body: Option<&Value>) -> Reply {
         self.send(key, method, path, body, None)
     }
 
-    /// Whether core takes client key key: the status of its client API's `GET /v1/models` with it
-    /// as bearer token (200 when it does, 401 once it is no longer one of core's client keys), or
-    /// the transport's failure. Nothing of the reply is read but its status.
     pub fn client_key_status(&self, key: &str) -> Result<u16, &'static str> {
         let before = self.tls_done.load(Ordering::SeqCst);
         self.agent
@@ -662,7 +568,6 @@ impl Client {
             .map_err(|e| self.kind(&e, before))
     }
 
-    /// Calls as call does, giving up after limit instead of the client's 300 seconds.
     pub fn call_within(
         &self,
         key: &str,
@@ -682,8 +587,6 @@ impl Client {
         body: Option<&Value>,
         limit: Option<Duration>,
     ) -> Reply {
-        /// The request with the client's limit replaced by limit, and the key as its bearer
-        /// token; an empty key sends no Authorization header.
         fn within<B>(
             r: ureq::RequestBuilder<B>,
             limit: Option<Duration>,
@@ -835,18 +738,11 @@ mod tests {
 
     #[test]
     fn a_core_that_cannot_be_reached_is_status_0() {
-        // Port 1 on loopback: no test listens there and nothing hands it out, unlike a port
-        // taken from `:0` and freed, which a test running at the same time can be given.
         let r = Client::new("http://127.0.0.1:1", None).call("k", "GET", "/status", None);
         assert_eq!(r.status, 0);
         assert_eq!(r.error.unwrap().code, "io");
     }
 
-    /// How a connection cut during the TLS handshake reads, and how the same errors read
-    /// otherwise. Windows ends the handshake with a server that speaks plain http as a reset (or
-    /// an abort, when it saw the reset while sending), not as the bytes of its 400 reply that
-    /// Linux hands rustls: so those errors, fed here as they come, are the handshake failing
-    /// while no handshake has completed, and the connection failing after one, or over http.
     #[test]
     fn a_cut_connection_is_a_handshake_failure_only_before_the_handshake_completed() {
         use std::io::{Error, ErrorKind};
@@ -859,8 +755,6 @@ mod tests {
             assert_eq!(transport_kind(&io(kind), true), "tls", "{kind:?}");
             assert_eq!(transport_kind(&io(kind), false), "io", "{kind:?}");
         }
-        // Not a cut connection: nothing listening, no route, no permission stay I/O whatever the
-        // scheme; garbage where a TLS record should be (Linux's shape) is the handshake either way.
         for kind in [
             ErrorKind::ConnectionRefused,
             ErrorKind::BrokenPipe,
@@ -872,14 +766,8 @@ mod tests {
         assert_eq!(transport_kind(&io(ErrorKind::InvalidData), false), "tls");
     }
 
-    /// The same, on a real connection: an https address whose server closes with the ClientHello
-    /// unread, which resets the connection (on Windows, with no bytes of a reply for the client
-    /// to read; here too, the reset arriving before any is read). A person who typed https for a
-    /// plain-http pluxy is told the handshake failed, not "failed (I/O)", and a plain http
-    /// address that resets the same way stays I/O.
     #[test]
     fn https_to_a_server_that_resets_the_handshake_is_a_tls_failure() {
-        /// Resets the first connection once its first bytes have arrived, unread.
         fn resetter() -> String {
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             let addr = listener.local_addr().unwrap();
@@ -895,18 +783,12 @@ mod tests {
             Client::new(&format!("https://{}", resetter()), None).call("", "GET", "/status", None);
         assert_eq!(r.status, 0);
         assert_eq!(r.error.unwrap().code, "tls");
-        // Over http the same reset is the connection failing.
         let r =
             Client::new(&format!("http://{}", resetter()), None).call("", "GET", "/status", None);
         assert_eq!(r.status, 0);
         assert_eq!(r.error.unwrap().code, "io");
     }
 
-    /// On Windows a client for the app's core sends nothing on a connection another process
-    /// accepted, on IPv4 and IPv6 loopback, and sends as usual on one the core accepted. The
-    /// listener is this test's own: the client's pin holds this process, said to be process 4
-    /// (Windows' System process) for "another process" and this one's own ID for the core.
-    /// `managed.rs` checks the same with real processes, against the real core.
     #[cfg(windows)]
     #[test]
     fn a_core_client_sends_only_on_connections_the_core_accepted() {
@@ -914,7 +796,6 @@ mod tests {
         for bind in ["127.0.0.1:0", "[::1]:0"] {
             let listener = std::net::TcpListener::bind(bind).unwrap();
             let addr = listener.local_addr().unwrap();
-            // The bytes each of two connections brought; a whole request is answered.
             let server = std::thread::spawn(move || {
                 let mut got = Vec::new();
                 for _ in 0..2 {
@@ -943,7 +824,6 @@ mod tests {
             assert_eq!(refused.status, 0, "{bind}: {refused:?}");
             let error = refused.error.unwrap();
             assert_eq!(error.code, "io", "{bind}");
-            // The reply says which process accepted it instead (a release build has no stderr).
             assert!(
                 error
                     .message
@@ -966,7 +846,6 @@ mod tests {
 
     #[test]
     fn bad_methods_and_pem_are_refused() {
-        // Refused before anything is sent.
         let c = Client::new("http://127.0.0.1:1", None);
         assert_eq!(c.call("k", "PUT", "/status", None).status, 400);
         for path in [
@@ -994,7 +873,6 @@ mod tests {
         assert!(!put_allowed(&format!("/themes/{long}/night")));
         assert!(!put_allowed(&format!("/themes/t3/{long}")));
         assert!(put_allowed(&format!("/themes/t3/{}", "a".repeat(64))));
-        // The theme calls are sent: nothing listens there, so the reply is status 0, not a refusal.
         assert_eq!(c.call("k", "PUT", "/theme", None).status, 0);
         assert_eq!(c.call("k", "PUT", "/themes/t3/nightfall", None).status, 0);
         for path in [

@@ -16,10 +16,7 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 
-/// The publisher and ID of core releases.
 pub const CORE_ID: &str = "pluxy/core";
-/// The core's program in a version's folder: on Windows, which runs programs named `.exe` or
-/// `.com`, `pluxy.exe`, as Go names it there.
 pub const PROGRAM: &str = if cfg!(windows) { "pluxy.exe" } else { "pluxy" };
 const FORMAT: u32 = 1;
 const MAX_INDEX: u64 = 1024 * 1024;
@@ -27,14 +24,10 @@ const MAX_ARCHIVE: u64 = 512 * 1024 * 1024;
 const MAX_UNPACKED: u64 = 512 * 1024 * 1024;
 const MAX_ENTRIES: usize = 10_000;
 
-/// This computer's platform, as descriptors name it, with Go's names: `linux/amd64`,
-/// `darwin/arm64` (Rust says `macos`), `windows/amd64`.
 pub fn platform() -> String {
     crate::device::platform()
 }
 
-/// The core source's index: the release feed's format, of which this reads only core releases'
-/// version and artifacts; other fields and other products are left to their readers.
 #[derive(Deserialize)]
 struct Index {
     format: u32,
@@ -52,16 +45,12 @@ struct IndexRelease {
 #[derive(Deserialize)]
 struct IndexArtifact {
     platform: String,
-    /// The archive's file name, beside the index.
     url: String,
-    /// The exact signed descriptor bytes, as a JSON string.
     descriptor: String,
-    /// The detached Ed25519 signature, 128 lower-case hex digits.
     signature: String,
     key_id: String,
 }
 
-/// A release the source offers for this platform.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Available {
     pub version: String,
@@ -88,9 +77,6 @@ fn read_index(source: &str) -> Result<Index, String> {
     Ok(index)
 }
 
-/// The core source as a path: for now a local index file, given by its full path.
-// shortcut: local index files only; an https source comes with the release feed (P8b), which
-// will carry the same `artifacts` in its core releases.
 pub fn source_path(source: &str) -> Result<PathBuf, String> {
     if source.starts_with("https://") || source.starts_with("http://") {
         return Err("the core source must be an index file on this computer for now".into());
@@ -102,7 +88,6 @@ pub fn source_path(source: &str) -> Result<PathBuf, String> {
     Ok(p)
 }
 
-/// The versions the source offers for this platform, newest first as the index lists them.
 pub fn available(source: &str) -> Result<Vec<Available>, String> {
     let platform = platform();
     Ok(read_index(source)?
@@ -113,7 +98,6 @@ pub fn available(source: &str) -> Result<Vec<Available>, String> {
         .collect())
 }
 
-/// One installed file, as unpacked.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct FileRecord {
     pub path: String,
@@ -125,15 +109,11 @@ pub struct FileRecord {
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
-    /// From a signed release.
     Signed,
-    /// Copied in from a core program the person chose.
     Adopted,
-    /// Copied in from the core that came with the app (`bundled_core.rs`).
     Bundled,
 }
 
-/// What the app keeps about an installed version, `versions/<id>.json`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Record {
     format: u32,
@@ -154,27 +134,22 @@ struct Record {
     files: Vec<FileRecord>,
 }
 
-/// An installed version, as the window sees it.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Installed {
     pub id: String,
     pub kind: Kind,
-    /// The release's version; none for an adopted program.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub adopted_from: Option<String>,
 }
 
-/// A version that did not start, and why.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct Failed {
     pub version: String,
     pub reason: String,
 }
 
-/// Who made the selection: the app (its bundled core) or the person (an install, a rollback, an
-/// adoption). A selection with none recorded counts as the person's.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Chooser {
@@ -182,15 +157,12 @@ pub enum Chooser {
     Person,
 }
 
-/// Which version runs, `state.json`. selected is the last version that started and answered;
-/// a candidate is being started in its place, and a crash then leaves it recorded here.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct State {
     #[serde(default)]
     pub format: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected: Option<String>,
-    /// Who chose selected.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chosen_by: Option<Chooser>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -199,19 +171,15 @@ pub struct State {
     pub candidate: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed: Option<Failed>,
-    /// The app version that last applied its bundled core: set when it tries to, so a bundled
-    /// core that fails to start is not tried again until the app's version changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bundled_for: Option<String>,
 }
 
-/// The app's core versions, `<data>/cores`.
 #[derive(Clone, Debug)]
 pub struct Store {
     dir: PathBuf,
 }
 
-/// Makes the folder at path, and any missing above it, this user's alone.
 #[cfg(unix)]
 fn private_dir(path: &Path) -> io::Result<()> {
     fs::create_dir_all(path)?;
@@ -219,8 +187,6 @@ fn private_dir(path: &Path) -> io::Result<()> {
     no_entries(path)
 }
 
-/// macOS: the folder at path has no extended access list entry, the 0700 mode's twin, so what
-/// is made in it inherits none (`private_macos.rs`). Nothing elsewhere.
 #[cfg(unix)]
 fn no_entries(path: &Path) -> io::Result<()> {
     #[cfg(target_os = "macos")]
@@ -234,7 +200,6 @@ fn private_dir(path: &Path) -> io::Result<()> {
     crate::private_windows::create_private_dir_all(path)
 }
 
-/// Makes a new private folder at path, failing if anything is already there.
 #[cfg(unix)]
 fn exclusive_dir(path: &Path) -> io::Result<()> {
     fs::DirBuilder::new().mode(0o700).create(path)
@@ -249,12 +214,6 @@ fn exclusive_dir(path: &Path) -> io::Result<()> {
     Dir::open(parent)?.make_new(name)
 }
 
-/// Refused unless path is on a fixed local drive of this computer: the drive of the folder's real
-/// path, every link and junction resolved (of its nearest folder that exists, as the store may not
-/// yet), as `GetVolumePathNameW` and `GetDriveTypeW` find it. A network share, a drive letter
-/// mapped to one, a link to one, and a removable drive are refused; a `subst` drive or a mounted
-/// virtual disk on this computer counts as the local drive it is. A share path (`\\server\share`)
-/// is refused without being opened.
 #[cfg(windows)]
 fn local_fixed(path: &Path) -> Result<(), String> {
     use std::os::windows::ffi::OsStrExt;
@@ -264,7 +223,6 @@ fn local_fixed(path: &Path) -> Result<(), String> {
         GetDriveTypeW, GetVolumePathNameW, FILE_FLAG_BACKUP_SEMANTICS, FILE_READ_ATTRIBUTES,
         FILE_SHARE_DELETE,
     };
-    /// `GetDriveTypeW`'s answer for a fixed local drive.
     const DRIVE_FIXED: u32 = 3;
     let refused = || {
         format!(
@@ -297,11 +255,9 @@ fn local_fixed(path: &Path) -> Result<(), String> {
     // The volume's root can be one character longer than the path it holds (a trailing
     // backslash, as for `C:` itself); wide's NUL and the `+ 1` leave room for it.
     let mut root = vec![0u16; wide.len() + 1];
-    // SAFETY: wide is NUL-terminated; root holds the length given.
     if unsafe { GetVolumePathNameW(wide.as_ptr(), root.as_mut_ptr(), root.len() as u32) } == 0 {
         return Err(refused());
     }
-    // SAFETY: GetVolumePathNameW wrote a NUL-terminated path into root.
     if unsafe { GetDriveTypeW(root.as_ptr()) } != DRIVE_FIXED {
         return Err(refused());
     }
@@ -322,9 +278,6 @@ fn owned(fd: libc::c_int) -> io::Result<OwnedFd> {
     }
 }
 
-/// A folder of the store, held open, opened without following a link (see the module's notes):
-/// on Unix its descriptor; on Windows its handle, held without `FILE_SHARE_DELETE`, so no one can
-/// rename or remove the folder while it is held.
 #[cfg(unix)]
 struct Dir(OwnedFd);
 
@@ -333,7 +286,6 @@ struct Dir(File);
 
 #[cfg(unix)]
 impl Dir {
-    /// The folder at path; a link there is refused.
     fn open(path: &Path) -> io::Result<Dir> {
         let c = c_string(path.as_os_str().as_bytes())?;
         owned(unsafe {
@@ -349,17 +301,14 @@ impl Dir {
         self.0.try_clone().map(Dir)
     }
 
-    /// The folder at path, only to read from; a link there is refused.
     fn open_read(path: &Path) -> io::Result<Dir> {
         Dir::open(path)
     }
 
-    /// The folder name in this one, only to read from.
     fn sub_read(&self, name: &str) -> io::Result<Dir> {
         self.sub(name)
     }
 
-    /// Opens name in this folder, following no link.
     fn at(&self, name: &str, flags: libc::c_int, mode: u32) -> io::Result<OwnedFd> {
         let c = c_string(name.as_bytes())?;
         owned(unsafe {
@@ -372,13 +321,11 @@ impl Dir {
         })
     }
 
-    /// The folder name in this one.
     fn sub(&self, name: &str) -> io::Result<Dir> {
         self.at(name, libc::O_RDONLY | libc::O_DIRECTORY, 0)
             .map(Dir)
     }
 
-    /// Makes the private folder name in this one, unless it is there already.
     fn make(&self, name: &str) -> io::Result<()> {
         let c = c_string(name.as_bytes())?;
         if unsafe { libc::mkdirat(self.0.as_raw_fd(), c.as_ptr(), 0o700) } != 0 {
@@ -390,7 +337,6 @@ impl Dir {
         Ok(())
     }
 
-    /// Creates the new file name in this one, private, for writing.
     fn create(&self, name: &str, executable: bool) -> io::Result<File> {
         self.at(
             name,
@@ -400,7 +346,6 @@ impl Dir {
         .map(File::from)
     }
 
-    /// Opens the file name in this one for reading, without blocking (on a FIFO).
     fn read(&self, name: &str) -> io::Result<File> {
         self.at(name, libc::O_RDONLY | libc::O_NONBLOCK, 0)
             .map(File::from)
@@ -415,22 +360,17 @@ mod win {
         FILE_GENERIC_WRITE, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_READ,
         FILE_SHARE_WRITE, FILE_TRAVERSE,
     };
-    /// What a held folder is used for: list it, and open and make names in it.
     pub const FOLDER: u32 = FILE_LIST_DIRECTORY
         | FILE_TRAVERSE
         | FILE_ADD_FILE
         | FILE_ADD_SUBDIRECTORY
         | FILE_READ_ATTRIBUTES;
-    /// What a folder only read from is used for: list it and open names in it.
     pub const READ_FOLDER: u32 = FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_READ_ATTRIBUTES;
-    /// Others may read a held folder or file, and add to a held folder, but not rename or remove
-    /// it.
     pub const SHARE: u32 = FILE_SHARE_READ | FILE_SHARE_WRITE;
 }
 
 #[cfg(windows)]
 impl Dir {
-    /// The folder at path; a link or other reparse point there is refused.
     fn open(path: &Path) -> io::Result<Dir> {
         use std::os::windows::fs::OpenOptionsExt;
         OpenOptions::new()
@@ -441,8 +381,6 @@ impl Dir {
             .and_then(Dir::checked)
     }
 
-    /// The folder at path, only to list it and open names in it (a folder of the app's install
-    /// the person may not change); a link or other reparse point there is refused.
     fn open_read(path: &Path) -> io::Result<Dir> {
         use std::os::windows::fs::OpenOptionsExt;
         OpenOptions::new()
@@ -453,13 +391,11 @@ impl Dir {
             .and_then(Dir::checked)
     }
 
-    /// The folder name in this one, only to read from.
     fn sub_read(&self, name: &str) -> io::Result<Dir> {
         crate::vault::at(&self.0, name, win::READ_FOLDER, win::SHARE, true, None)
             .and_then(Dir::checked)
     }
 
-    /// f, a folder opened without following a link, unless it is a link or not a folder.
     fn checked(f: File) -> io::Result<Dir> {
         let m = f.metadata()?;
         if is_link(&m) || !m.is_dir() {
@@ -475,12 +411,10 @@ impl Dir {
         self.0.try_clone().map(Dir)
     }
 
-    /// The folder name in this one.
     fn sub(&self, name: &str) -> io::Result<Dir> {
         crate::vault::at(&self.0, name, win::FOLDER, win::SHARE, true, None).and_then(Dir::checked)
     }
 
-    /// Makes the new private folder name in this one; anything already there is an error.
     fn make_new(&self, name: &str) -> io::Result<()> {
         let private = crate::private_windows::Private::new(true)?;
         crate::vault::at(
@@ -494,8 +428,6 @@ impl Dir {
         .map(drop)
     }
 
-    /// Makes the private folder name in this one, unless something is there already (`sub` then
-    /// checks it is a folder).
     fn make(&self, name: &str) -> io::Result<()> {
         match self.make_new(name) {
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
@@ -503,8 +435,6 @@ impl Dir {
         }
     }
 
-    /// Creates the new file name in this one, private, for writing: an existing name, a link
-    /// too, is an error. Windows has no execute bit.
     fn create(&self, name: &str, _executable: bool) -> io::Result<File> {
         let private = crate::private_windows::Private::new(false)?;
         crate::vault::at(
@@ -517,8 +447,6 @@ impl Dir {
         )
     }
 
-    /// Opens the file name in this one for reading, refusing a link or other reparse point. No one
-    /// may write to it, or delete or rename it, while it is open.
     fn read(&self, name: &str) -> io::Result<File> {
         let f = crate::vault::at(
             &self.0,
@@ -538,15 +466,12 @@ impl Dir {
     }
 }
 
-/// Whether m is of a link or another reparse point.
 #[cfg(windows)]
 fn is_link(m: &fs::Metadata) -> bool {
     use std::os::windows::fs::MetadataExt;
     m.file_attributes() & win::FILE_ATTRIBUTE_REPARSE_POINT != 0
 }
 
-/// The folder holding rel's last part, beneath root, and that part's name: each folder on the
-/// way is opened from the one before it, following no link; with create, missing ones are made.
 fn parent_beneath(root: &Dir, rel: &str, create: bool) -> io::Result<(Dir, String)> {
     let parts: Vec<&str> = rel.split('/').collect();
     let (last, folders) = parts.split_last().expect("split gives one part");
@@ -560,13 +485,10 @@ fn parent_beneath(root: &Dir, rel: &str, create: bool) -> io::Result<(Dir, Strin
     Ok((cur, last.to_string()))
 }
 
-/// Whether path is a plain relative path, as unpacking writes them: `a/b`, no `.`, `..`, empty
-/// parts or leading `/`.
 fn plain_relative(path: &str) -> bool {
     entry_path(Path::new(path)).ok().flatten().as_deref() == Some(path)
 }
 
-/// Adopted programs' IDs, `custom-<SHA-256>`; no release version may start with it.
 const ADOPTED: &str = "custom-";
 
 fn valid_id(id: &str) -> bool {
@@ -583,9 +505,6 @@ pub(crate) fn remove_tree(path: &Path) {
     let _ = fs::remove_dir_all(path);
 }
 
-/// Windows: should removing fail (a read-only file, `lock`, whose access list allows no delete,
-/// where its folder's rights do not make up for it), every file under path is made private again,
-/// as its owner may, and the removal tried once more.
 #[cfg(windows)]
 pub(crate) fn remove_tree(path: &Path) {
     if fs::remove_dir_all(path).is_ok() {
@@ -595,7 +514,6 @@ pub(crate) fn remove_tree(path: &Path) {
     let _ = fs::remove_dir_all(path);
 }
 
-/// Makes every file under path private again (writable by this user), following no link.
 #[cfg(windows)]
 fn unlock(path: &Path) {
     let Ok(m) = fs::symlink_metadata(path) else {
@@ -612,9 +530,6 @@ fn unlock(path: &Path) {
     }
 }
 
-/// Makes the files under path read-only: this user may read them, and run the executable ones.
-/// Folders stay writable by this user only (0700), so the store, or the person, can still
-/// remove them; the digests checked before each start are what keep a version unchanged.
 #[cfg(unix)]
 fn lock(path: &Path) -> io::Result<()> {
     let m = fs::symlink_metadata(path)?;
@@ -633,8 +548,6 @@ fn lock(path: &Path) -> io::Result<()> {
     }
 }
 
-/// Windows: each file's access list lets only this user and SYSTEM read and run it
-/// (`private_windows::make_read_only`); folders stay private, as on Unix. A link is refused.
 #[cfg(windows)]
 fn lock(path: &Path) -> io::Result<()> {
     let m = fs::symlink_metadata(path)?;
@@ -649,10 +562,6 @@ fn lock(path: &Path) -> io::Result<()> {
     }
 }
 
-/// Whether an installed file, open as f with metadata m, is still as `lock` left it: on Unix
-/// writable by no one, with the execute bit it was installed with; on macOS also with no
-/// extended access list entry, which could let another user change it whatever the mode
-/// (`private_macos.rs`; a list that cannot be read counts as one).
 #[cfg(unix)]
 fn locked(f: &File, m: &fs::Metadata, executable: bool) -> bool {
     #[cfg(target_os = "macos")]
@@ -664,7 +573,6 @@ fn locked(f: &File, m: &fs::Metadata, executable: bool) -> bool {
     (mode & 0o100 != 0) == executable && mode & 0o222 == 0
 }
 
-/// Windows: its access list still lets no one write to it (it has no execute bit).
 #[cfg(windows)]
 fn locked(f: &File, _m: &fs::Metadata, _executable: bool) -> bool {
     crate::private_windows::is_read_only(f).unwrap_or(false)
@@ -685,13 +593,10 @@ fn sha256_of(mut r: impl Read) -> io::Result<(String, u64)> {
     Ok((artifact::hex(&h.finalize()), n))
 }
 
-/// A core release's artifact for this computer in a core source's index, its descriptor read and
-/// checked to name that version of the core; nothing of its archive is read yet.
 struct Offered {
     a: IndexArtifact,
     signature: [u8; 64],
     d: artifact::Descriptor,
-    /// The archive, beside the index.
     archive: PathBuf,
 }
 
@@ -745,10 +650,6 @@ fn offered(source: &str, version: &str) -> Result<Offered, String> {
     })
 }
 
-/// Package time (`bundled_core::prepare`): checks core version's archive for this computer in the
-/// core source's index against its signed descriptor with keys, as `Store::stage` does, and
-/// unpacks it into dir, which must not exist yet, as `Store::install` does. Returns the SHA-256 of
-/// the signed descriptor and the files unpacked.
 pub fn unpack_release(
     keys: &impl PublisherKeys,
     source: &str,
@@ -786,7 +687,6 @@ pub fn unpack_release(
 }
 
 impl Store {
-    /// The store in dir, made if missing.
     pub fn open(dir: &Path) -> Result<Store, String> {
         #[cfg(windows)]
         local_fixed(dir)?;
@@ -804,8 +704,6 @@ impl Store {
         Ok(s)
     }
 
-    /// Removes what an interrupted install left. Only when no change can be waiting: at the
-    /// app's start.
     pub fn clear_staging(&self) {
         remove_tree(&self.staging());
         let _ = private_dir(&self.staging());
@@ -819,7 +717,6 @@ impl Store {
         self.dir.join("staging")
     }
 
-    /// Records live apart from the version folders, so no version's name can be another's record.
     fn records(&self) -> PathBuf {
         self.dir.join("records")
     }
@@ -828,7 +725,6 @@ impl Store {
         self.records().join(format!("{id}.json"))
     }
 
-    /// A version's folder.
     pub fn folder(&self, id: &str) -> PathBuf {
         self.versions().join(id)
     }
@@ -881,7 +777,6 @@ impl Store {
         Ok(r)
     }
 
-    /// The installed versions, by ID.
     pub fn list(&self) -> Vec<Installed> {
         let mut ids: Vec<String> = fs::read_dir(self.records())
             .into_iter()
@@ -908,13 +803,10 @@ impl Store {
         self.record(id).is_ok()
     }
 
-    /// The release version an installed version must report when it runs; none for an adopted one.
     pub fn version(&self, id: &str) -> Result<Option<String>, String> {
         Ok(self.record(id)?.version)
     }
 
-    /// Checks every file of version id against the digests kept when it was installed, and opens
-    /// its program: the core is started from this open file, not from its path again.
     pub fn program(&self, id: &str) -> Result<File, String> {
         let r = self.record(id)?;
         let again = match r.kind {
@@ -935,7 +827,6 @@ impl Store {
             };
             let (dir, name) = parent_beneath(&root, &f.path, false).map_err(|_| changed())?;
             let file = dir.read(&name).map_err(|_| changed())?;
-            // Type and size first: never read a device or a FIFO, nor more than was installed.
             let m = file.metadata().map_err(|e| e.to_string())?;
             if !m.is_file() || m.len() != f.size || !locked(&file, &m, f.executable) {
                 return Err(changed());
@@ -962,7 +853,6 @@ impl Store {
         Ok(program)
     }
 
-    /// Removes version id.
     pub fn remove(&self, id: &str) {
         if !valid_id(id) {
             return;
@@ -971,7 +861,6 @@ impl Store {
         let _ = fs::remove_file(self.record_path(id));
     }
 
-    /// Removes every version but keep's.
     pub fn prune(&self, keep: &[&str]) {
         for v in self.list() {
             if !keep.contains(&v.id.as_str()) {
@@ -980,8 +869,6 @@ impl Store {
         }
     }
 
-    /// Finds version in source's index, copies its archive into the store and checks it against
-    /// its signed descriptor, with a key keys trusts for that source. Nothing is unpacked yet.
     pub fn stage(
         &self,
         keys: &impl PublisherKeys,
@@ -995,7 +882,6 @@ impl Store {
             archive: from,
         } = offered(source, version)?;
         let platform = platform();
-        // Trust first: an unknown key or source is refused before the archive is read.
         keys.publisher_key(source, &a.key_id, "pluxy")?;
         let staged = self.staging().join(format!("{}.tar.gz", random_key()));
         let copied = (|| -> Result<File, String> {
@@ -1016,8 +902,6 @@ impl Store {
                 return Err("archive size differs from signed descriptor".into());
             }
             dst.sync_all().map_err(|e| e.to_string())?;
-            // Windows: the private file is made for writing only; it is read from here on, and
-            // no one may write to it while the store holds it.
             #[cfg(windows)]
             let dst = {
                 use std::os::windows::fs::OpenOptionsExt;
@@ -1059,7 +943,6 @@ impl Store {
         }
     }
 
-    /// Unpacks a checked archive into a new version's folder, named after its version.
     pub fn install(&self, mut staged: Staged) -> Result<String, String> {
         let verified = staged.verified.take().ok_or("already installed")?;
         let d = verified.descriptor().clone();
@@ -1078,8 +961,6 @@ impl Store {
                 .iter()
                 .find(|f| f.path == PROGRAM)
                 .ok_or_else(|| format!("the core archive has no {PROGRAM} program at its top"))?;
-            // Windows has no execute bit: there the program is checked to be one as it starts
-            // (`owned::windows::pin_file`).
             if cfg!(unix) && !program.executable {
                 return Err(format!("{PROGRAM} in the core archive is not executable"));
             }
@@ -1105,10 +986,6 @@ impl Store {
         result.map(|()| id)
     }
 
-    /// Moves a new version's unpacked folder into place, locks its files, and writes its record
-    /// last, so a version without a record is never used. A version installed again replaces
-    /// its folder; until the new record is written, the old one no longer matches and the
-    /// version does not start.
     fn finish(&self, tmp: &Path, r: Record) -> Result<(), String> {
         let fail = |e: String| format!("installing core {}: {e}", r.id);
         lock(tmp).map_err(|e| fail(e.to_string()))?;
@@ -1146,7 +1023,6 @@ impl Store {
         }
     }
 
-    /// The core program at path, to adopt: its SHA-256 and size, for the person to confirm.
     pub fn inspect(path: &Path) -> Result<(String, u64), String> {
         if !path.is_absolute() {
             return Err("the core program must be given as a full path".into());
@@ -1160,15 +1036,10 @@ impl Store {
         Ok((sha, size))
     }
 
-    /// The ID an adopted program with this SHA-256 gets.
     pub fn adopted_id(sha256: &str) -> String {
         format!("{ADOPTED}{sha256}")
     }
 
-    /// Copies the program at path into a version of its own, `custom-<its SHA-256>`, if it still
-    /// is the regular file of the size and SHA-256 the person confirmed. An adopted version that
-    /// is still intact is kept; a damaged one is copied in again. Returns the version, and
-    /// whether the program was copied in (false: the intact version was kept).
     pub fn adopt(&self, path: &Path, sha256: &str, size: u64) -> Result<(String, bool), String> {
         artifact::decode_hex::<32>(sha256).map_err(|_| "not a SHA-256")?;
         let id = Self::adopted_id(sha256);
@@ -1207,8 +1078,8 @@ impl Store {
             io::copy(&mut src, &mut h).map_err(|e| e.to_string())?;
             let (got, copied) = (artifact::hex(&h.hash.finalize()), h.size);
             dst.sync_all().map_err(|e| e.to_string())?;
-            // Closed before the copy is moved into place and run: a file open for writing
-            // cannot be run (ETXTBSY).
+            // Closed before the copy is moved into place and run: a file open for writing cannot
+            // be run (ETXTBSY).
             drop(dst);
             if got != sha256 || copied != size {
                 return Err(changed());
@@ -1241,14 +1112,10 @@ impl Store {
     }
 }
 
-/// Why the core that came with the app was not installed (`Store::install_bundled`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BundledRefusal {
-    /// Its files beside the app differ from the manifest.
     Damaged(String),
-    /// The store holds its version with other files.
     Conflict(String),
-    /// The store could not take it.
     Store(String),
 }
 
@@ -1263,17 +1130,6 @@ impl BundledRefusal {
 }
 
 impl Store {
-    /// Installs the core that came with the app (`bundled_core.rs`): manifest lists its files,
-    /// which place says where to find beside the app. Only those files are read, each opened
-    /// without following a link from the folder held open before it, a regular file of the
-    /// listed size, its SHA-256 computed while it is copied into staging; anything else beside
-    /// them is never read. The version is installed under its release version, recorded as
-    /// bundled with app_version.
-    ///
-    /// Nothing is done when the store already holds that version with the same files and they
-    /// still pass their checks; a copy that no longer does is copied in again. When the store
-    /// holds the version with other files (a release of that number installed from somewhere
-    /// else), nothing is installed: a conflict. Returns whether it was copied in now.
     pub fn install_bundled(
         &self,
         manifest: &crate::bundled_manifest::Manifest,
@@ -1344,7 +1200,6 @@ impl Store {
                 let missing = |e: io::Error| damaged(format!("{}: {e}", f.path));
                 let (parent, name) = parent_beneath_read(from, rel).map_err(missing)?;
                 let src = parent.read(&name).map_err(missing)?;
-                // Type and size first: never read a device or a FIFO, nor more than listed.
                 let m = src.metadata().map_err(missing)?;
                 if !m.is_file() {
                     return Err(damaged(format!("{} is not a regular file", f.path)));
@@ -1378,7 +1233,6 @@ impl Store {
                 out.sync_all()
                     .map_err(|e| BundledRefusal::Store(format!("{}: {e}", f.path)))?;
             }
-            // Closed before the copy is moved into place.
             drop((programs, bundled, root));
             self.finish(
                 &tmp,
@@ -1404,8 +1258,6 @@ impl Store {
     }
 }
 
-/// The folder holding rel's last part beneath root, for reading, and that part's name: each folder
-/// on the way opened from the one before it, following no link.
 fn parent_beneath_read(root: &Dir, rel: &str) -> io::Result<(Dir, String)> {
     let parts: Vec<&str> = rel.split('/').collect();
     let (last, folders) = parts.split_last().expect("split gives one part");
@@ -1416,8 +1268,6 @@ fn parent_beneath_read(root: &Dir, rel: &str) -> io::Result<(Dir, String)> {
     Ok((cur, last.to_string()))
 }
 
-/// Opens the program at path (the person's choice, so a link there is followed) without
-/// blocking, and checks it is a regular, executable file of at most 512 MiB.
 #[cfg(unix)]
 fn open_program(path: &Path) -> Result<File, String> {
     let f = OpenOptions::new()
@@ -1438,8 +1288,6 @@ fn open_program(path: &Path) -> Result<File, String> {
     Ok(f)
 }
 
-/// Windows: a regular file of at most 512 MiB that is a program image, named `.exe` or `.com` and
-/// starting `MZ` (`owned::windows::image`), the only kind the app starts there.
 #[cfg(windows)]
 fn open_program(path: &Path) -> Result<File, String> {
     let f = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -1500,7 +1348,6 @@ fn count_files(dir: &Path) -> usize {
     n
 }
 
-/// A checked archive in the store, not yet unpacked; dropping it removes the copy.
 pub struct Staged {
     verified: Option<VerifiedArchive<File>>,
     path: PathBuf,
@@ -1525,7 +1372,6 @@ impl Staged {
     pub fn source(&self) -> &str {
         &self.source
     }
-    /// The copy in the store, which the native confirmation binds.
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -1539,7 +1385,6 @@ impl Drop for Staged {
     }
 }
 
-/// An entry's path inside the archive, without `./`; None for the archive's top folder itself.
 fn entry_path(raw: &Path) -> Result<Option<String>, String> {
     let mut parts = Vec::new();
     for c in raw.components() {
@@ -1547,7 +1392,6 @@ fn entry_path(raw: &Path) -> Result<Option<String>, String> {
             Component::CurDir => {}
             Component::Normal(p) => {
                 let p = p.to_str().ok_or("an archive entry's name is not UTF-8")?;
-                // A name Windows cannot hold as it is (a device name, a stream, a trailing dot).
                 #[cfg(windows)]
                 if crate::vault::windows_refuses(p) {
                     return Err(format!(
@@ -1563,7 +1407,6 @@ fn entry_path(raw: &Path) -> Result<Option<String>, String> {
     Ok((!parts.is_empty()).then(|| parts.join("/")))
 }
 
-/// Counts every byte the archive decompresses to, and fails past the limit.
 struct Bounded<R> {
     inner: R,
     count: u64,
@@ -1583,10 +1426,6 @@ impl<R: Read> Read for Bounded<R> {
     }
 }
 
-/// Unpacks a gzip tar archive into the new, empty folder dir: regular files and folders only,
-/// no links, devices or names that leave the folder, at most 10,000 entries, and at most limit
-/// bytes decompressed in all (headers and skipped data too), as provider releases are. Every
-/// file is made from the folder before it, following no links.
 fn unpack(archive: impl Read, dir: &Path, limit: u64) -> Result<Vec<FileRecord>, String> {
     let over = Rc::new(Cell::new(false));
     let bounded = Bounded {
@@ -1606,7 +1445,6 @@ fn unpack(archive: impl Read, dir: &Path, limit: u64) -> Result<Vec<FileRecord>,
     let root = Dir::open(dir).map_err(|e| e.to_string())?;
     let mut tar = tar::Archive::new(bounded);
     let mut files = Vec::new();
-    // Windows: each path unpacked so far and each folder on its way, by `windows_name_key`.
     let mut spelled: std::collections::HashMap<String, String> = Default::default();
     let entries = tar.entries().map_err(read_err)?;
     for (n, entry) in entries.enumerate() {
@@ -1618,8 +1456,6 @@ fn unpack(archive: impl Read, dir: &Path, limit: u64) -> Result<Vec<FileRecord>,
         let Some(path) = entry_path(&raw)? else {
             continue;
         };
-        // On Windows names that differ only in case are one name: a second spelling would
-        // merge with the first, so it is refused.
         let mut end = 0;
         for part in path.split('/').filter(|_| cfg!(windows)) {
             end += part.len();
@@ -1683,7 +1519,6 @@ fn unpack(archive: impl Read, dir: &Path, limit: u64) -> Result<Vec<FileRecord>,
     Ok(files)
 }
 
-/// What the person had in the core's config before a candidate started, to put back if it fails.
 pub struct ConfigSnapshot {
     path: PathBuf,
     bytes: Option<Vec<u8>>,
@@ -1694,21 +1529,14 @@ impl ConfigSnapshot {
         store.dir.join("config-last-good.json")
     }
 
-    /// Says the config did not exist; never both this and the kept copy.
     fn absent_path(store: &Store) -> PathBuf {
         store.dir.join("config-last-good.absent")
     }
 
-    /// Says the kept record was put back already, so a later start leaves the config (and the
-    /// person's edits since) alone. Beside the config, whose folder putting it back just wrote.
     fn restored_path(path: &Path) -> PathBuf {
         path.with_extension("restored")
     }
 
-    /// Takes the config at path, and keeps a record of it beside the store's state (a copy, or
-    /// a mark that there was none), so a crash while the candidate starts can still put it back.
-    /// The record that no longer holds is removed first: a crash in between leaves neither, and
-    /// nothing is put back then without the person.
     pub fn take(store: &Store, path: &Path) -> Result<ConfigSnapshot, String> {
         let bytes = match fs::read(path) {
             Ok(b) => Some(b),
@@ -1735,8 +1563,6 @@ impl ConfigSnapshot {
         })
     }
 
-    /// The record a crashed switch left, for path; none when it was put back already. Any error
-    /// reading it is an error, never a config to delete.
     pub fn kept(store: &Store, path: &Path) -> Result<Option<ConfigSnapshot>, String> {
         if fs::symlink_metadata(Self::restored_path(path)).is_ok() {
             return Ok(None);
@@ -1766,7 +1592,6 @@ impl ConfigSnapshot {
         }))
     }
 
-    /// Where this snapshot's record is kept: the copy, or the mark that there was no config.
     pub fn kept_at(&self, store: &Store) -> PathBuf {
         match self.bytes {
             Some(_) => Self::kept_path(store),
@@ -1774,8 +1599,6 @@ impl ConfigSnapshot {
         }
     }
 
-    /// Puts the config back as it was, and marks it put back: when the switch's end cannot be
-    /// recorded, the next start must not put it back again over the person's later edits.
     pub fn restore(&self) -> Result<(), String> {
         match &self.bytes {
             Some(b) => write_private(&self.path, b),
@@ -1785,7 +1608,6 @@ impl ConfigSnapshot {
             },
         }
         .map_err(|e| format!("restoring {}: {e}", self.path.display()))?;
-        // The config is back either way; without the mark, only a later start's restore repeats.
         let _ = write_private(&Self::restored_path(&self.path), b"");
         Ok(())
     }
@@ -1797,12 +1619,9 @@ mod tests {
 
     #[test]
     fn a_local_builds_version_is_a_core_id() {
-        // package.ts local: <core version>+local.<12 hex digits>.
         assert!(valid_id("0.1.0+local.0123456789ab"));
     }
 
-    /// macOS: the store's folders keep no extended access list entry, as they keep no group or
-    /// other mode bits, so nothing made in them inherits one.
     #[cfg(target_os = "macos")]
     #[test]
     fn the_store_passes_no_access_list_on() {
@@ -1829,8 +1648,6 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
-    /// macOS: a version whose program an extended access list entry lets others change is not
-    /// run, as one with a write mode bit is not.
     #[cfg(target_os = "macos")]
     #[test]
     fn a_program_with_an_access_list_entry_is_not_run() {
@@ -1842,7 +1659,6 @@ mod tests {
         let (sha, size) = sha256_of(File::open(&src).unwrap()).unwrap();
         let store = Store::open(&dir.join("cores")).unwrap();
         let (id, _) = store.adopt(&src, &sha, size).unwrap();
-        // The positive control: the version as installed is run.
         store.program(&id).unwrap();
         crate::private_macos::add_entry(&store.folder(&id).join(PROGRAM), "everyone allow write");
         let e = store.program(&id).unwrap_err();
@@ -1854,8 +1670,6 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
-    /// N5: a config that did not exist is recorded by the absent mark, and that is what a
-    /// failed restore names.
     #[test]
     fn the_kept_record_named_is_the_one_kept() {
         let dir = std::env::temp_dir().join(format!("pluxy-kept-{}", random_key()));
@@ -1892,8 +1706,6 @@ mod tests {
         b.into_inner().unwrap().finish().unwrap()
     }
 
-    /// A5: what an archive decompresses counts toward the limit, also the data of entries that
-    /// are not unpacked as files (the top folder, folders).
     #[test]
     fn every_decompressed_byte_counts_toward_the_limit() {
         let limit = 1 << 20;
@@ -1911,7 +1723,6 @@ mod tests {
             fs::remove_dir_all(&dir).unwrap();
             assert!(r.unwrap_err().contains("more than 1 MiB"), "{name}");
         }
-        // Within the limit, the same layout unpacks.
         let dir = std::env::temp_dir().join(format!("pluxy-unpack-{}", random_key()));
         fs::create_dir_all(&dir).unwrap();
         let archive = gz_tar(&[
@@ -1927,7 +1738,6 @@ mod tests {
         std::env::temp_dir().join(format!("pluxy-cores-{name}-{}", random_key()))
     }
 
-    /// The layout of a core version: its program, and its bundled packages beside it.
     fn layout() -> Vec<(&'static str, tar::EntryType, Vec<u8>)> {
         vec![
             (PROGRAM, tar::EntryType::Regular, b"MZ program".to_vec()),
@@ -1940,8 +1750,6 @@ mod tests {
         ]
     }
 
-    /// Installs version id from an archive of entries as a confirmed install does once the
-    /// release's signature is checked: unpacked into the staging folder, then moved into place.
     fn install(store: &Store, id: &str, entries: &[(&str, tar::EntryType, Vec<u8>)]) {
         let tmp = store.staging().join(random_key());
         exclusive_dir(&tmp).unwrap();
@@ -1965,7 +1773,6 @@ mod tests {
             .unwrap();
     }
 
-    /// Makes an installed file writable again, as its owner may (its execute bit as it was).
     fn writable(path: &Path) {
         #[cfg(unix)]
         {
@@ -1979,7 +1786,6 @@ mod tests {
         }
     }
 
-    /// Puts a link at link to the folder target.
     fn link_folder(target: &Path, link: &Path) {
         #[cfg(unix)]
         std::os::unix::fs::symlink(target, link).unwrap();
@@ -1987,9 +1793,6 @@ mod tests {
         crate::private_windows::tests::junction(target, link);
     }
 
-    /// A version starts only as it was installed: its program is checked and opened, and one
-    /// whose file was left writable, changed, added to, or swapped for a link is refused before
-    /// it starts. Removing a version removes its read-only files.
     #[test]
     fn an_installed_version_starts_only_as_installed() {
         let dir = temp("check");
@@ -1997,7 +1800,6 @@ mod tests {
         for v in ["1.0.0", "2.0.0", "3.0.0", "4.0.0"] {
             install(&store, v, &layout());
         }
-        // The positive control: an unchanged version opens its program, at its start.
         let mut program = store.program("1.0.0").unwrap();
         let mut bytes = Vec::new();
         program.read_to_end(&mut bytes).unwrap();
@@ -2016,19 +1818,14 @@ mod tests {
             assert!(e.contains("changed since it was installed"), "{v}: {e}");
         };
 
-        // Made writable, its bytes the same.
         writable(&index("1.0.0"));
         changed("1.0.0");
-        // Changed, and made read-only again.
         writable(&index("2.0.0"));
         fs::write(index("2.0.0"), b"{ }").unwrap();
         lock(&index("2.0.0")).unwrap();
         changed("2.0.0");
-        // A file added.
         fs::write(store.folder("3.0.0").join("extra"), b"x").unwrap();
         changed("3.0.0");
-        // Its folder swapped for a link to a copy with the same files, locked as installed ones
-        // are (the test archive's files are 0755), so only the link can make it fail.
         let copy = dir.join("copy");
         fs::create_dir(&copy).unwrap();
         fs::write(copy.join("index.json"), b"{}").unwrap();
@@ -2047,8 +1844,6 @@ mod tests {
         remove_tree(&dir);
     }
 
-    /// An adopted program is copied into a version of its own, which then starts; the program
-    /// itself never runs from where it is.
     #[test]
     fn an_adopted_program_is_copied_in_and_checked() {
         let dir = temp("adopt");
@@ -2069,29 +1864,22 @@ mod tests {
         let mut bytes = Vec::new();
         store.program(&id).unwrap().read_to_end(&mut bytes).unwrap();
         assert_eq!(bytes, b"MZ custom program");
-        // Changed after the person confirmed it: not copied in.
         fs::write(&program, b"MZ other program!").unwrap();
         store.remove(&id);
         assert!(store
             .adopt(&program, &sha, size)
             .unwrap_err()
             .contains("changed after you confirmed it"));
-        // A file that is no program (on Unix not executable, on Windows no program image) is
-        // refused before anything is copied.
         let text = dir.join(if cfg!(windows) { "text.exe" } else { "text" });
         fs::write(&text, b"just some text").unwrap();
         assert!(Store::inspect(&text).is_err());
         remove_tree(&dir);
     }
 
-    /// Windows: the store and each version's folders are private by their access lists, and an
-    /// installed file is read-only by its own.
     #[cfg(windows)]
     #[test]
     fn the_store_is_private_and_its_files_read_only_on_windows() {
         use crate::private_windows::{is_private, is_read_only, open_for_access_list};
-        // The store's folder made beforehand, as any folder in the temporary folder is: not
-        // private (the control that the check below can fail), until the store opens it.
         let dir = temp("private");
         fs::create_dir_all(&dir).unwrap();
         let f = open_for_access_list(&dir, true).unwrap();
@@ -2125,7 +1913,6 @@ mod tests {
                 file.display()
             );
         }
-        // The positive control: a private file that can be written is not read-only.
         let record = store.record_path("1.0.0");
         let f = open_for_access_list(&record, false).unwrap();
         assert!(is_private(&f).unwrap() && !is_read_only(&f).unwrap());
@@ -2133,13 +1920,9 @@ mod tests {
         remove_tree(&dir);
     }
 
-    /// Windows: an archive entry whose name Windows cannot hold plainly (a stream, a device, a
-    /// trailing dot) is refused, not unpacked as another name.
     #[cfg(windows)]
     #[test]
     fn names_windows_cannot_hold_are_refused() {
-        // Not `a:stream`: a one-letter name before `:` is a drive on Windows, refused as leaving
-        // the folder before this rule is reached.
         for name in [
             "ab:stream",
             "CON",
@@ -2161,9 +1944,6 @@ mod tests {
         }
     }
 
-    /// Two names that differ only in case, of files or of folders on the way to them, are one
-    /// name on Windows: there the second spelling is refused, never merged with the first.
-    /// Elsewhere the store does not check them, as before. Names that differ otherwise unpack.
     #[test]
     fn names_differing_only_in_case_are_refused() {
         let twins: [&[(&str, tar::EntryType, Vec<u8>)]; 3] = [
@@ -2188,17 +1968,12 @@ mod tests {
                 let e = r.unwrap_err();
                 assert!(e.contains("differs only in case"), "{e}");
             } else if cfg!(target_os = "linux") {
-                // Two names there, as before.
                 assert_eq!(r.unwrap().len(), 2);
             } else if let Err(e) = r {
-                // macOS: its file system decides, as before (by default one name, so the second
-                // file's exclusive create fails); the case check itself does not run.
                 assert!(!e.contains("differs only in case"), "{e}");
             }
             remove_tree(&dir);
         }
-        // The key Windows compares by, on every system: final and medial sigma, long s, dotless i
-        // and the micro sign match their twins; `ß` is not `ss`.
         for (a, b) in [
             ("\u{3c3}", "\u{3c2}"),
             ("s", "\u{17f}"),
@@ -2208,7 +1983,6 @@ mod tests {
             assert_eq!(windows_name_key(a), windows_name_key(b), "{a} {b}");
         }
         assert_ne!(windows_name_key("\u{df}"), windows_name_key("ss"));
-        // The control: other names, also in the same folder, unpack.
         let dir = temp("case");
         fs::create_dir_all(&dir).unwrap();
         let entries = [
@@ -2224,19 +1998,13 @@ mod tests {
         remove_tree(&dir);
     }
 
-    /// Windows: a store that is not on a fixed local drive (here a network share) is refused
-    /// before anything is made there.
     #[cfg(windows)]
     #[test]
     fn a_store_off_a_fixed_local_drive_is_refused() {
         let e = Store::open(Path::new(r"\\pluxy-test-host\share\cores")).unwrap_err();
         assert!(e.contains("not on a local drive"), "{e}");
-        // The control: the test's own temporary folder is on one.
         let dir = temp("fixed");
         Store::open(&dir).unwrap();
-        // A link on that drive to the same folder through a share of this computer (the
-        // runner's administrative share `\\localhost\<drive>$`): its path starts with a fixed
-        // drive's letter, but its real path is the share.
         let text = dir.to_string_lossy().into_owned();
         let (drive, rest) = text.split_once(":\\").expect("a drive path");
         let share = PathBuf::from(format!(r"\\localhost\{drive}$\{rest}"));

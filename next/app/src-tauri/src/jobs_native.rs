@@ -1,36 +1,3 @@
-//! The native test's check of declared jobs and source registration (native-test builds with
-//! `artifact-test-trust` only), run after the routing check in its session, with the signed tools
-//! `native/routing.ts` built (their digests are in `expect.json`, worked out there, not by the
-//! app). It drives the real app through the window's own commands and the real native
-//! confirmations: the window calls the consumer pluxy/jobs-hub, whose `jobs` operation asks the
-//! host's job service, and reads back what the host delivered to its `take` operation (`report`).
-//! Each refusal has a positive control on the same route:
-//!
-//! - register: the consumer lists the registrations of its kind: exactly pluxy/jobs-source, at the
-//!   package, version, digest, generation, schema and source the catalog admitted it with;
-//!   pluxy/jobs-other, at a schema the consumer does not accept, is not listed; a tool that does
-//!   not consume the kind, or a kind the consumer does not consume, is refused; a package naming a
-//!   kind twice, or consuming another package's kind, is refused at install;
-//! - one job: a job of three batches is delivered in order, each with the host's source and the
-//!   chain the host set, then its completion, once the producer saw every batch acknowledged;
-//! - forged: a batch naming a source fails its job before anything is delivered; the window
-//!   calling the deliver operation itself is refused; a start naming another digest, a producer
-//!   at a schema the consumer does not accept, or made by a tool that does not consume the kind,
-//!   is refused;
-//! - backpressure: twelve batches behind a slow consumer arrive in order, the producer never more
-//!   than the window ahead; a producer sending past the window, or a batch past the size limit,
-//!   fails its job with at most the window delivered; a fifth job at once is refused, and the four
-//!   end cancelled;
-//! - cancel/restart: another tool cannot cancel the consumer's job, the consumer can, and a new
-//!   job then completes under a new ID;
-//! - stale: once the producer is updated (a swap, confirmed), its running job is cancelled with
-//!   nothing more delivered, a start naming the old release is refused, and the new one's
-//!   registration works;
-//! - disable: disabling the producer cancels its running job, its registration is gone and a
-//!   start is refused; enabled again, it is listed again.
-//!
-//! One line on stderr: `native-test: jobs <JSON>`.
-
 use super::admission::{dialog_text, ok, press, refused, require, settle, start};
 use super::routing::{call, enable, install};
 use super::{log, wait_for};
@@ -43,11 +10,8 @@ const SOURCE: &str = "pluxy/jobs-source";
 const OTHER: &str = "pluxy/jobs-other";
 const THIEF: &str = "pluxy/jobs-thief";
 const KIND: &str = "pluxy/jobs-hub/items";
-/// Unacknowledged batches a producer may have, as the host sets it.
 const WINDOW: u64 = 4;
 
-/// The answer to package's `jobs` call asking the host's job service for op with input:
-/// `{"output": ...}` or `{"error": ...}`.
 fn ask(main: &Webview, package: &str, op: &str, input: Value) -> Result<Value, String> {
     let r = call(main, package, "jobs", json!({"op": op, "input": input}))?;
     require(
@@ -72,7 +36,6 @@ fn denied(a: &Value, code: &str, what: &str) -> Result<(), String> {
     )
 }
 
-/// What the host delivered to the hub for job, in order.
 fn delivered(main: &Webview, job: &str) -> Result<Vec<Value>, String> {
     let r = call(main, HUB, "report", json!({}))?;
     require(r["ok"] == true, format!("the hub's report: {r}"))?;
@@ -85,7 +48,6 @@ fn delivered(main: &Webview, job: &str) -> Result<Vec<Value>, String> {
         .collect())
 }
 
-/// Job's batches and its one terminal delivery, once it came; nothing after it.
 fn finished(main: &Webview, job: &str) -> Result<(Vec<Value>, Value), String> {
     let all = wait_for(&format!("job {job}'s end"), || {
         let d = delivered(main, job).ok()?;
@@ -114,14 +76,12 @@ fn finished(main: &Webview, job: &str) -> Result<(Vec<Value>, Value), String> {
     Ok((batches, end))
 }
 
-/// Waits until job has had n batches delivered.
 fn batches_seen(main: &Webview, job: &str, n: usize) -> Result<(), String> {
     wait_for(&format!("{n} batches of job {job}"), || {
         (delivered(main, job).ok()?.len() >= n).then_some(())
     })
 }
 
-/// Batches are items 1..=n, in order, numbered 1..=n, each from source.
 fn items(batches: &[Value], n: u64, source: &Value) -> Result<(), String> {
     require(
         batches.len() as u64 == n,
@@ -158,7 +118,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             .admitted(id, &crate::trust::TrustStore::current())
             .map(|a| a.installed_at())
     };
-    // The registration the catalog admitted the source as, at version.
     let registration = |version: &str| -> Result<Value, String> {
         Ok(json!({
             "package": SOURCE,
@@ -169,8 +128,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             "source": curated,
         }))
     };
-    // The hub's registrations, as the host gave them, and without their signer (the curated
-    // key's: only its publisher, checked here, is known to the check).
     let listed = || -> Result<(Vec<Value>, Vec<Value>), String> {
         let out = output(
             &ask(main, HUB, "registrations", json!({"kind": KIND}))?,
@@ -208,7 +165,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let mut out = json!({});
     let step = |name: &str, r: Result<(), String>| r.map_err(|e| format!("jobs {name}: {e}"));
 
-    // ---- register
     let mut reg = Value::Null;
     step(
         "register",
@@ -234,7 +190,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 bare == vec![want.clone()],
                 format!("the hub's registrations should be only {want}: {regs:?}"),
             )?;
-            // With its signer: what a batch's source must be.
             reg = regs[0].clone();
             denied(
                 &ask(main, THIEF, "registrations", json!({"kind": KIND}))?,
@@ -268,7 +223,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     out["registration"] = reg.clone();
 
-    // ---- one job
     step(
         "one job",
         (|| {
@@ -299,7 +253,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- forged
     step(
         "forged",
         (|| {
@@ -355,7 +308,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- backpressure
     step(
         "backpressure",
         (|| {
@@ -418,7 +370,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- cancel/restart
     step(
         "cancel/restart",
         (|| {
@@ -443,13 +394,11 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- stale
     step(
         "stale",
         (|| {
             let job = start_job(&reg, json!({"mode": "wait"}))?;
             batches_seen(main, &job, 1)?;
-            // The source is enabled, so its update is a swap with its own native confirmation.
             let slot = start(
                 main,
                 "device_install",
@@ -495,7 +444,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- disable
     step(
         "disable",
         (|| {

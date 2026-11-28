@@ -1,30 +1,3 @@
-//! The native test's check of opening a file in the person's own app (native-test builds with
-//! `artifact-test-trust` only). It drives the real app, the real execution program and the real
-//! native confirmations with the signed packages `native/open.ts` built: pluxy/execution (the
-//! real execution program, built with its native-test feature so it takes the stand-in opener
-//! from a search path) and pluxy/open-relay, a stand-in for a tool such as the Codex session
-//! reader: a fixture tool whose `relay` calls execution's `prepare` and `launch`. The opener is
-//! the fixture program as `xdg-open` in `bin/` (the one folder besides the system's the app takes
-//! an opener from, in a native-test build), which appends what it was started with to
-//! `bin/opened.jsonl` and exits. The tool may open files in `codex/`; `outside/` is not its.
-//! Each refusal has a positive control on the same route:
-//!
-//! - enable: both tools installed and enabled;
-//! - prepare: the tool asks the execution program to prepare opening a session file: the opener,
-//!   the file as its only argument, its folder as the cwd, the file and the folder it may open
-//!   files in named;
-//! - cancel: the tool's launch of it asks a native confirmation whose headline names the file,
-//!   its content type, the folder and the opener, with no Remember; cancelled, nothing runs;
-//! - open: confirmed, the opener runs once with exactly that file, in its folder;
-//! - outside: a file outside the folder (named directly, through `..`, or through a link inside
-//!   the folder), an executable file inside it, a file that is not the launch's argument, a launch
-//!   naming a file but no folder, and the whole file system as the folder are each refused
-//!   before any confirmation shows; the execution program refuses to prepare the file outside;
-//! - type: an HTML file named `.jsonl` and a `.desktop` file are refused;
-//! - shape: an extra argument and an environment variable are refused; the opener ran once in all.
-//!
-//! One line on stderr: `native-test: open <JSON>`.
-
 use super::admission::{press, require};
 use super::routing::{answer, clicked, enable, install, showing};
 use super::vault::dialog_with;
@@ -36,12 +9,8 @@ use tauri::{AppHandle, Webview};
 
 const EXECUTION: &str = "pluxy/execution";
 const RELAY: &str = "pluxy/open-relay";
-/// What the host and the execution program say of a file outside the folder a tool may open.
 const INSIDE: &str = "must be inside its within folder";
 
-/// The tool's relayed call of op of the execution program with input, from a native click in the
-/// window: the answer the tool got, `{"output": ...}` or `{"error": ...}`. A native confirmation
-/// that shows meanwhile fails it (and is cancelled).
 fn unasked(app: &AppHandle, op: &str, input: Value) -> Result<Value, String> {
     let rx = clicked(
         app,
@@ -70,10 +39,7 @@ fn unasked(app: &AppHandle, op: &str, input: Value) -> Result<Value, String> {
     }
 }
 
-/// Requires the tool's relayed call of op with input refused before any confirmation, with an
-/// error whose message contains says.
 fn refused(app: &AppHandle, op: &str, input: Value, says: &str) -> Result<(), String> {
-    // Confirmations from a tool's chain: one attempt per second.
     std::thread::sleep(Duration::from_millis(1100));
     let a = unasked(app, op, input.clone())?;
     let message = a["error"]["message"].as_str().unwrap_or_default();
@@ -96,7 +62,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let file = folder.join("rollout-2026-11-15T03-00-00-session.jsonl");
     let outside = canonical(fixtures.join("outside"))?;
     let private = outside.join("private.txt");
-    // What the stand-in opener ran with, a line each time it ran.
     let opened = || -> Vec<Value> {
         std::fs::read_to_string(bin.join("opened.jsonl"))
             .unwrap_or_default()
@@ -118,7 +83,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- prepare: the opener, the file, its folder and the folder it may open files in
     let mut prepared = Value::Null;
     step(
         "prepare",
@@ -141,7 +105,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- cancel: the confirmation's headline names the file, its type, the folder and the opener
     step(
         "cancel",
         (|| {
@@ -158,7 +121,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 !text.contains("Remember"),
                 "a tool's open confirmation offers Remember",
             )?;
-            // The content type the app found for a JSON Lines session file, as the dialog says.
             out["type"] = json!(text
                 .split(&head)
                 .nth(1)
@@ -178,7 +140,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- open: confirmed, the opener runs once with exactly that file, in its folder
     step(
         "open",
         (|| {
@@ -190,7 +151,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 json!({"package": EXECUTION, "op": "launch", "input": prepared}),
             )?;
             dialog_with(app, &[RELAY, &s(&opener), &s(&file), "Opens the file"])?;
-            // A tool chain's dialog takes its Confirm only a second after it shows.
             std::thread::sleep(Duration::from_millis(1300));
             press("alt+o")?;
             let v = answer(&rx)?.map_err(|e| format!("the relay call failed: {e:?}"))?;
@@ -208,13 +168,11 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // The launch of file inside within, as the opener would run it.
     let opens = |f: &Path, within: &Path| {
         json!({"executable": s(&opener), "argv": [s(f)], "cwd": s(&folder),
                "file": s(f), "within": s(within)})
     };
 
-    // ---- outside: files the tool may not name, refused before any confirmation
     step(
         "outside",
         (|| {
@@ -254,7 +212,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- type: files a desktop would open in an app that runs them
     step(
         "type",
         (|| {
@@ -273,7 +230,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- shape: an open launch runs the opener with the file alone, in the launch environment
     step(
         "shape",
         (|| {

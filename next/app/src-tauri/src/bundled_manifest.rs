@@ -1,17 +1,7 @@
-//! The manifest of the core that comes with the app (`bundled_core.rs`): the core version, the
-//! SHA-256 of its release's signed descriptor, and each file of the release as it unpacked, by
-//! path, size, SHA-256 and execute bit. The packaging step writes it from the release it checked
-//! (`bundled_core::prepare`), and build.rs compiles it into the app's program, checked with this
-//! same code: build.rs includes this file, so it uses nothing but serde_json.
-//!
-//! The paths are those of a core version's folder: the program (`pluxy`, on Windows `pluxy.exe`)
-//! at the top and everything else under `bundled/`.
-
 use serde_json::{json, Value};
 
 pub const FORMAT: u64 = 1;
 
-/// One file of the core that comes with the app.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub path: String,
@@ -33,8 +23,6 @@ fn sha256_hex(s: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// A release version the store can hold as a version of its own (`cores::valid_id`), and not in
-/// the adopted programs' names.
 fn version_ok(v: &str) -> bool {
     !v.is_empty()
         && v.len() <= 64
@@ -44,8 +32,6 @@ fn version_ok(v: &str) -> bool {
         && !v.starts_with("custom-")
 }
 
-/// A plain relative path with `/` between its parts: no empty, `.` or `..` part, no `\` or `:`,
-/// no control character.
 fn plain(path: &str) -> bool {
     !path.is_empty()
         && path.split('/').all(|p| {
@@ -57,7 +43,6 @@ fn plain(path: &str) -> bool {
 }
 
 impl Manifest {
-    /// Reads and checks a manifest for a system whose core program is named program.
     pub fn parse(bytes: &[u8], program: &str) -> Result<Manifest, String> {
         let v: Value = serde_json::from_slice(bytes)
             .map_err(|e| format!("the bundled core's manifest is not JSON: {e}"))?;
@@ -128,8 +113,6 @@ impl Manifest {
         Ok(m)
     }
 
-    /// The program at the top and every other file under `bundled/`, each path plain and named
-    /// once (on Windows, where names differ only in case are one name, once in any case).
     pub fn check(&self, program: &str) -> Result<(), String> {
         let bad = |what: String| format!("the bundled core's manifest is not valid: {what}");
         let mut seen = std::collections::HashSet::new();
@@ -180,7 +163,6 @@ mod tests {
 
     #[test]
     fn a_local_builds_version_is_a_manifest_version() {
-        // package.ts local: <core version>+local.<12 hex digits>.
         assert!(version_ok("0.1.0+local.0123456789ab"));
     }
 }

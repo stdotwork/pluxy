@@ -1,27 +1,18 @@
-//! Linux: the AppImage this user keeps. It is one file, pinned by its SHA-256, replaced in one
-//! rename. A .deb, an .rpm or an unknown format is refused, with how to update instead.
 use super::{check_owned, sha256, Pinned};
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
-/// The updater's name for this system's artifact: Linux, x86_64, AppImage.
 pub(super) const TARGET: &str = "linux-x86_64-appimage";
-/// What a kept copy's name ends in.
 pub(super) const SUFFIX: &str = ".AppImage";
-/// What the installed copy is called in messages.
 pub(super) const WHAT: &str = "AppImage";
-/// What a pin's digest is, in messages.
 pub(super) const DIGEST: &str = "SHA-256";
 
-/// Whether bytes start as a type-2 AppImage: an ELF file with `AI\x02` at offset 8.
 pub fn is_appimage(bytes: &[u8]) -> bool {
     bytes.len() >= 11 && bytes[..4] == *b"\x7fELF" && bytes[8..11] == *b"AI\x02"
 }
 
-/// How this copy of the app was installed, as far as updating it goes: the AppImage this user
-/// keeps, or why it cannot be updated from here.
 pub(super) fn provenance(app: &AppHandle) -> Result<PathBuf, String> {
     use tauri::utils::config::BundleType;
     match tauri::utils::platform::bundle_type() {
@@ -50,10 +41,6 @@ pub(super) fn provenance(app: &AppHandle) -> Result<PathBuf, String> {
         .ok_or("This AppImage does not say where it is (APPIMAGE is not set). Install the new version by hand.")?;
     check_owned(&appimage, false)?;
     let parent = appimage.parent().ok_or("The AppImage has no folder.")?;
-    // shortcut: only the AppImage and its folder are checked, and `replace` renames by path; a
-    // group- or world-writable, non-sticky folder further up could be swapped by another user of
-    // a shared machine. Upgrade by checking the ancestors and renaming through an open folder
-    // handle, if updating on shared machines is wanted.
     check_owned(parent, true)?;
     let mut head = [0u8; 16];
     {
@@ -68,7 +55,6 @@ pub(super) fn provenance(app: &AppHandle) -> Result<PathBuf, String> {
             appimage.display()
         ));
     }
-    // The program that runs is the one inside that AppImage.
     let inside = env_appdir(app)
         .map(PathBuf::from)
         .and_then(|d| d.canonicalize().ok())
@@ -87,29 +73,24 @@ pub(super) fn provenance(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(appimage)
 }
 
-/// The AppImage this process runs from, if it does, as Tauri's `Env` knows it.
 fn env_appimage(app: &AppHandle) -> Option<OsString> {
     app.env().appimage
 }
 
-/// The folder the AppImage is mounted at.
 fn env_appdir(app: &AppHandle) -> Option<OsString> {
     app.env().appdir
 }
 
-/// The installed copy this process says it runs from: the AppImage, or None.
 pub(super) fn here(app: &AppHandle) -> Option<PathBuf> {
     env_appimage(app).map(PathBuf::from)
 }
 
-/// The SHA-256 of the AppImage at path.
 pub(super) fn digest(path: &Path) -> Result<String, String> {
     fs::read(path)
         .map(|b| sha256(&b))
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Copies the AppImage from to the new private file to.
 pub(super) fn copy_new(from: &Path, to: &Path) -> Result<(), String> {
     let bytes = fs::read(from).map_err(|e| format!("{}: {e}", from.display()))?;
     crate::managed::write_private(to, &bytes).map_err(|e| format!("{}: {e}", to.display()))
@@ -119,7 +100,6 @@ pub(super) fn remove(path: &Path) {
     let _ = fs::remove_file(path);
 }
 
-/// A checked AppImage, ready to replace the installed one.
 pub(super) struct Staged {
     digest: String,
     bytes: Vec<u8>,
@@ -131,7 +111,6 @@ impl Staged {
     }
 }
 
-/// The update's verified bytes, if they are an AppImage.
 pub(super) fn stage(
     _installed: &Path,
     bytes: Vec<u8>,
@@ -147,7 +126,6 @@ pub(super) fn stage(
     })
 }
 
-/// The kept copy at kept, if it still has its pinned digest and is an AppImage.
 pub(super) fn stage_kept(
     _installed: &Path,
     kept: &Path,
@@ -164,20 +142,16 @@ pub(super) fn stage_kept(
     })
 }
 
-/// Puts staged in place of the installed AppImage (`replace`).
 pub(super) fn swap_in(installed: &Path, staged: Staged, _dir: &Path) -> Result<(), String> {
     replace(installed, &staged.bytes)
 }
 
-/// What starts the installed copy: the AppImage itself.
 pub(super) fn program(installed: &Path) -> PathBuf {
     installed.to_path_buf()
 }
 
-/// The process the version put back after a failed update starts after: this one. The earlier
-/// version's AppImage has the same contents as this one's: run without FUSE
-/// (APPIMAGE_EXTRACT_AND_RUN) it would unpack into the folder this one's runtime, its parent,
-/// deletes once this process ends. So then it starts once that runtime has ended.
+/// Run without FUSE (APPIMAGE_EXTRACT_AND_RUN) it would unpack into the folder this one's
+/// runtime, its parent, deletes once this process ends.
 pub(super) fn restart_after() -> i32 {
     let extracted = std::env::var_os("APPDIR")
         .map(PathBuf::from)
@@ -187,15 +161,12 @@ pub(super) fn restart_after() -> i32 {
         })
         .unwrap_or(false);
     if extracted {
-        // SAFETY: getppid has no preconditions.
         unsafe { libc::getppid() }
     } else {
         std::process::id() as i32
     }
 }
 
-/// Replaces the AppImage with bytes in one step: a new file in the same folder, written and
-/// synced, with the AppImage's permissions, renamed over it, then the folder synced.
 fn replace(appimage: &Path, bytes: &[u8]) -> Result<(), String> {
     use std::io::Write;
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -219,9 +190,6 @@ fn replace(appimage: &Path, bytes: &[u8]) -> Result<(), String> {
         let _ = fs::remove_file(&tmp);
         return Err(format!("{}: {e}", appimage.display()));
     }
-    // Best effort once renamed: the new AppImage is in place, so a failed folder sync must not
-    // report the install as failed (the caller would drop its pending record and the new version
-    // would run untracked).
     let _ = fs::File::open(parent).and_then(|d| d.sync_all());
     Ok(())
 }
@@ -230,7 +198,6 @@ fn replace(appimage: &Path, bytes: &[u8]) -> Result<(), String> {
 pub(super) mod tests {
     use super::*;
 
-    /// An installed AppImage at `<tmp>/app.AppImage` whose contents say v.
     pub(crate) fn fixture(tmp: &Path, v: &str) -> PathBuf {
         let image = tmp.join("app.AppImage");
         let mut b = b"\x7fELF\x02\x01\x01\x00AI\x02\x00\x00\x00\x00\x00".to_vec();
@@ -239,7 +206,6 @@ pub(super) mod tests {
         image
     }
 
-    /// Changes a kept copy.
     pub(crate) fn tamper(path: &Path) {
         let mut b = fs::read(path).unwrap();
         b.push(0);
@@ -260,7 +226,6 @@ pub(super) mod tests {
         assert!(!is_appimage(b"\x1f\x8b\x08\x00"));
     }
 
-    // The replace keeps the AppImage's permissions and leaves no temporary file.
     #[test]
     fn replace_is_one_rename_with_the_old_permissions() {
         use std::os::unix::fs::PermissionsExt;
