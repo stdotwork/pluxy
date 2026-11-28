@@ -2,13 +2,6 @@ package tokenest
 
 import "testing"
 
-// The estimates are pinned next to the count of o200k_base for the same text. Those counts were
-// measured once with github.com/tiktoken-go/tokenizer v0.8.1 (today's core's tokenizer); this
-// module does not depend on it. The constants were tuned on larger samples: over about 47,000
-// o200k_base tokens of English prose (this repository's docs) the estimate is within 1%, over
-// 14,500 of Go and TypeScript within 1%, over 2,400 of JSON within 2%, over 340 of Chinese,
-// Japanese and Korean within 3%, over 130 of Russian within 4%; per 2 KB chunk it is within about
-// 3% on average, and within 7% on a few hundred tokens of chat text.
 func TestEstimate(t *testing.T) {
 	for _, c := range []struct {
 		name, text string
