@@ -1,7 +1,3 @@
-// docs/terms.md is the glossary for UI wording. Its English tables have a "Do not use" column; this
-// test reads it and fails when a UI text (a value in a `strings(...)` table in next/ui/kit or
-// next/app/src) contains a banned term as a whole word or phrase, ignoring case.
-
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -9,9 +5,6 @@ import { join, relative } from "node:path";
 const next = join(import.meta.dir, "..", "..");
 const SCANNED = ["ui/kit", "app/src"];
 
-/** Banned terms that texts already use, per file and key: the strings were written before the
- * glossary was checked. This list may only shrink: reword the text with the term to use, then delete
- * its entry. The key is `namespace.key`, plus `.one` or `.other` for a count-dependent text. */
 const BASELINE: { file: string; key: string; banned: string }[] = [
   { file: "ui/kit/extensions/settings.tsx", key: "settingsForm.couldNotLoad", banned: "Load" },
   {
@@ -27,24 +20,16 @@ const BASELINE: { file: string; key: string; banned: string }[] = [
   { file: "ui/kit/pages/themes.tsx", key: "themes.notRead", banned: "Load" },
 ];
 
-/** Banned terms that are wrong only as a standalone label: a text holds one when the whole text, trimmed
- * and compared without regard to case, is the term. `Active` is banned as the condition of an account
- * (docs/terms.md, "Credentials and status": `Serving` and the other condition words instead), but
- * "Active revision", "Least active" and "No active cooldowns" are correct English and are not that status.
- * `Ready` is banned the same way: "Version 0.2.0 is ready to install." says nothing about an account. */
 const WHOLE_TEXT_ONLY = ["Active", "Ready"];
 
 export interface Rule {
-  /** The banned text as written in the glossary, without its backticks. */
   banned: string;
   match: RegExp;
-  /** The term to use instead: the row's "Term" cell. */
   use: string;
   concept: string;
   confirm: boolean;
 }
 
-/** A term to use, kept to blank it before its own banned words are looked for. */
 export interface Preferred {
   text: string;
   re: RegExp;
@@ -59,7 +44,6 @@ export interface UiText {
 
 const spans = (cell: string) => [...cell.matchAll(/`([^`]+)`/g)].map((m) => m[1] as string);
 
-/** A glossary term as a pattern: `{n}` and other placeholders stand for a number or a `{name}`. */
 function termPattern(term: string): string {
   return term
     .split(/\{\w+\}/)
@@ -67,7 +51,6 @@ function termPattern(term: string): string {
     .join("(?:\\{\\w+\\}|[\\w.%$]+)");
 }
 
-/** The English tables' rows whose "Do not use" cell lists terms, and the terms they list. */
 export function parseTerms(markdown: string): { rules: Rule[]; preferred: Preferred[]; skipped: string[] } {
   const start = markdown.indexOf("\n## English");
   const end = markdown.indexOf("\n## ", start + 1);
@@ -90,12 +73,10 @@ export function parseTerms(markdown: string): { rules: Rule[]; preferred: Prefer
     if (columns.length !== 3 || cells.length !== 3) continue;
     for (const s of spans(term)) preferred.push({ text: s, re: new RegExp(termPattern(s), "gi") });
     if (!banned) continue;
-    // A cell that is prose around a code span ("a bare `{n}%` on a full card") is not a list of terms.
     if (banned.replace(/`[^`]+`/g, "").replace(/[,\s]/g, "") !== "") {
       skipped.push(`${concept}: ${banned}`);
       continue;
     }
-    // "not yet applied": the glossary itself says the UI does not follow the row yet.
     if (/not yet applied/i.test(term)) {
       skipped.push(`${concept}: ${term}`);
       continue;
@@ -116,8 +97,6 @@ export function parseTerms(markdown: string): { rules: Rule[]; preferred: Prefer
   return { rules, preferred, skipped };
 }
 
-// A small reader for the object literal of a strings("namespace", { ... }) call: keys, nested
-// objects (plural texts), and the string literals of each value. Everything else is skipped.
 class Reader {
   pos: number;
   constructor(
@@ -140,7 +119,6 @@ class Reader {
       } else return;
     }
   }
-  /** A quoted string or template at the position, as its text; undefined when there is none. */
   string(): string | undefined {
     const q = this.src[this.pos];
     if (q !== '"' && q !== "'" && q !== "`") return undefined;
@@ -169,16 +147,14 @@ class Reader {
     this.pos = i + 1;
     return out;
   }
-  /** An unquoted key at the position. */
   word(): string | undefined {
     const w = /^[\w$]+/.exec(this.src.slice(this.pos))?.[0];
     if (w) this.pos += w.length;
     return w;
   }
-  /** Reads the object at `{` and returns [key path, text, line] for each text in it. */
   object(path: string[]): [string, string, number][] {
     const out: [string, string, number][] = [];
-    this.pos++; // {
+    this.pos++;
     for (;;) {
       this.skipSpace();
       if (this.pos >= this.src.length) return out;
@@ -191,7 +167,7 @@ class Reader {
         continue;
       }
       const key = this.string() ?? this.word();
-      if (key === undefined) return out; // not a plain table: stop rather than guess
+      if (key === undefined) return out;
       this.skipSpace();
       if (this.src[this.pos] !== ":") return out;
       this.pos++;
@@ -203,7 +179,6 @@ class Reader {
       out.push(...this.value([...path, key]));
     }
   }
-  /** One value: the string literals in it, joined where `+` joins them, up to the next `,` or `}`. */
   value(path: string[]): [string, string, number][] {
     const out: [string, string, number][] = [];
     let depth = 0;
@@ -231,11 +206,9 @@ class Reader {
   }
 }
 
-/** The texts in every `strings("namespace", { ... })` table of one file. */
 export function uiTexts(file: string, source: string): UiText[] {
   const out: UiText[] = [];
   for (const m of source.matchAll(/\bstrings\(\s*(["'])([\w.-]+)\1\s*,\s*\{/g)) {
-    // The usage example in a comment is not a table.
     const lineStart = source.lastIndexOf("\n", m.index) + 1;
     if (/\/\/|^\s*\*/.test(source.slice(lineStart, m.index))) continue;
     const reader = new Reader(source, m.index + m[0].length - 1);
@@ -250,8 +223,6 @@ export interface Violation extends UiText {
   confirm: boolean;
 }
 
-/** The banned terms a text contains. A term to use that holds the banned word is blanked first:
- * `cooling down` is the term to use even though `cooling` alone is banned. */
 export function violations(texts: UiText[], rules: Rule[], preferred: Preferred[]): Violation[] {
   const out: Violation[] = [];
   for (const t of texts) {
@@ -261,7 +232,6 @@ export function violations(texts: UiText[], rules: Rule[], preferred: Preferred[
         if (r.match.test(p.text)) text = text.replace(p.re, (m) => " ".repeat(m.length));
       }
       if (!r.match.test(text)) continue;
-      // Two rows can ban the same word (`cooling`, as a noun and as a state): say both.
       const same = out.find((v) => v.key === t.key && v.file === t.file && v.banned === r.banned);
       if (same) same.use = `${same.use}, or ${r.use}`;
       else out.push({ ...t, banned: r.banned, use: r.use, confirm: r.confirm });
@@ -292,12 +262,12 @@ test("the glossary's English tables give banned terms to match", () => {
   expect(one("5h limit", "Your 5-hour limit is used")).toBe(0);
   expect(one("{n}h limit", "Resets after 12h limit")).toBe(1);
   expect(one("cooling", "The account is cooling")).toBe(1);
-  expect(one("cooling", "The account is cooling down")).toBe(0); // `cooling down` is the term to use
+  expect(one("cooling", "The account is cooling down")).toBe(0);
   expect(one("Credentials", "Stored credentials")).toBe(1);
-  expect(one("Credentials", "Stored credential")).toBe(0); // whole words only
+  expect(one("Credentials", "Stored credential")).toBe(0);
   expect(one("Active", "Active")).toBe(1);
-  expect(one("Active", " active ")).toBe(1); // the whole text, trimmed, any case
-  expect(one("Active", "Active revision")).toBe(0); // a phrase, not the status label
+  expect(one("Active", " active ")).toBe(1);
+  expect(one("Active", "Active revision")).toBe(0);
   expect(one("Active", "Least active")).toBe(0);
   expect(one("Active", "No active cooldowns.")).toBe(0);
 });
@@ -327,7 +297,7 @@ test("the table reader finds keys, plurals and joined strings", () => {
 test("UI texts use the glossary's terms, apart from the ones on the baseline", () => {
   const files = SCANNED.flatMap(sourceFiles);
   const texts = files.flatMap((f) => uiTexts(f, readFileSync(join(next, f), "utf8")));
-  expect(texts.length).toBeGreaterThan(500); // the scan reads the tables, not nothing
+  expect(texts.length).toBeGreaterThan(500);
   const found = violations(texts, glossary.rules, glossary.preferred);
   const known = (v: Violation) =>
     BASELINE.some((b) => b.file === v.file && b.key === v.key && b.banned === v.banned);

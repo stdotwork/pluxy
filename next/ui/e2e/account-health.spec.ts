@@ -1,5 +1,3 @@
-// Accounts that core leaves out of routing, on All accounts and on their own pages, and All
-// accounts in a narrow window.
 import { expect, test } from "@playwright/test";
 import type { Account } from "../kit/api/accounts";
 import { accountRow, goTo, openAccount, openPanel, signIn, useCore } from "./support";
@@ -32,7 +30,6 @@ test("an account its provider closed waits in Needs you with its reason, and Tur
   page,
 }) => {
   await addAccount("shut-out-1");
-  // The test provider closes the account on this model; core then leaves it out of every request.
   const refused = await fetch(`${core.base}/v1/chat/completions`, {
     method: "POST",
     headers: {
@@ -54,7 +51,6 @@ test("an account its provider closed waits in Needs you with its reason, and Tur
   await expect(condition(row)).toHaveAccessibleName("Closed by provider");
   await expect(row).toContainText("Local closed this account. Check it with Local, then turn it back on.");
   await expect(page.getByText(/· 1 needs you ·/)).toBeVisible();
-  // Turning it on is a choice, not a repair: the quiet button.
   const turnOn = row.getByRole("button", { name: "Turn on: shut-out-1", exact: true });
   await expect(turnOn).toHaveAttribute("data-variant", "quiet");
   await turnOn.click();
@@ -63,7 +59,6 @@ test("an account its provider closed waits in Needs you with its reason, and Tur
   ).toHaveAccessibleName("Serving");
   expect(await health("shut-out-1")).toBe("ok");
 
-  // Home puts it among the accounts that need the person while it is out.
   const again = await fetch(`${core.base}/v1/chat/completions`, {
     method: "POST",
     headers: {
@@ -83,9 +78,6 @@ test("an account its provider closed waits in Needs you with its reason, and Tur
 test("a closed account set in the settings file can be turned on from its row, its page and Select", async ({
   page,
 }) => {
-  // The test provider closes only signed-in accounts, so the list is made to say the config
-  // account local-1 is closed until the panel has asked core to turn it on. Core's own answer to
-  // that request is the real one.
   const enabled: unknown[] = [];
   page.on("request", (r) => {
     if (r.method() === "PATCH" && r.url().endsWith("/v0/management/accounts/local-1"))
@@ -136,8 +128,6 @@ test("a closed account set in the settings file can be turned on from its row, i
 test("an account whose saved sign-in cannot be read says what to do and offers only its removal", async ({
   page,
 }) => {
-  // What core lists for such a file (docs/management-api.md, "Account fields"): the file's name as the ID, no
-  // extension, kind or state, and the file and the error in the health's why.
   const why = "/home/a/pluxy/state/accounts/lost-1.json: unexpected end of JSON input";
   await page.route("**/v0/management/accounts", async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
@@ -168,7 +158,6 @@ test("an account whose saved sign-in cannot be read says what to do and offers o
   await expect(main.getByRole("button", { name: /^(Turn on|Turn off|Rename|Edit settings)$/ })).toHaveCount(
     0,
   );
-  // Its limits and week are not shown: there is nothing to read.
   await expect(main.getByRole("region", { name: "Limits" })).toHaveCount(0);
 });
 

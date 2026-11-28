@@ -1,6 +1,3 @@
-// The Config page against a fake core: the Settings tab's rows that save on change, the Settings
-// file tab, a settings file that does not parse, and Replace key. The page is driven through
-// Preact's DOM renderer and a small fake DOM.
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { api } from "../kit/api";
@@ -85,12 +82,10 @@ interface Call {
   body?: unknown;
 }
 
-/** A core that answers the calls the Config page makes; answer overrides any of them. */
 function world(
   answer: (call: Call) => Reply<unknown> | Promise<Reply<unknown>> | undefined = () => undefined,
   features: Feature[] = ["rotateManagementKey"],
   privacy = false,
-  /** How the page reaches pluxy: other settings core holds, and the address the page was opened at. */
   reach: { settings?: Partial<CoreSettings>; address?: string } = {},
 ) {
   const calls: Call[] = [];
@@ -186,7 +181,6 @@ const enter = async (input: FakeNode) => {
   });
   await settle();
 };
-/** A reply the test answers when it wants. */
 function held() {
   let answer: (r: Reply<unknown>) => void = () => {};
   const reply = new Promise<Reply<unknown>>((resolve) => {
@@ -250,7 +244,6 @@ test("a row change sends one PATCH with only that field, says Saving… and then
   expect(row(root, "Log every request").textContent).not.toContain("Saving…");
   expect(row(root, "Log every request").textContent).toContain("Saved");
   expect((all(row(root, "Log every request"), "input")[0] as FakeNode).checked).toBe(true);
-  // A saved row reads the file again, as the file has no edits.
   expect(w.calls.slice(before).filter((c) => c.path === "/config")).toHaveLength(1);
 });
 
@@ -310,7 +303,6 @@ test("a saved proxy shows its address and a saved password apart; a new address 
   expect(row(root, "Outbound proxy").textContent).not.toContain(
     "A saved password stays unless you type a new one.",
   );
-  // Only the host changed: sent as it is, core would keep no password at all.
   await type(input, "socks5://new.example:1080");
   await enter(input);
   expect(patchesIn(w.calls)).toEqual([]);
@@ -318,11 +310,9 @@ test("a saved proxy shows its address and a saved password apart; a new address 
     "The saved password belongs to the old address. Type the new address with its user name and password",
   );
   expect(input.value).toBe("socks5://new.example:1080");
-  // The visible "redacted" kept with another host is no password either.
   await type(input, "socks5://redacted@new.example:1080");
   await enter(input);
   expect(patchesIn(w.calls)).toEqual([]);
-  // With its own user name and password, the new address is sent.
   await type(input, "socks5://bob:pw@new.example:1080");
   await enter(input);
   expect(patchesIn(w.calls)).toEqual([{ "proxy-url": "socks5://bob:pw@new.example:1080" }]);
@@ -370,7 +360,6 @@ test("a row's save with no answer keeps the text and says it may or may not be s
   expect(row(root, "Outbound proxy").textContent).toContain(
     "pluxy did not answer, so this may or may not be saved.",
   );
-  // Sent again, it goes again.
   await enter(input);
   expect(patchesIn(w.calls)).toHaveLength(2);
 });
@@ -389,7 +378,6 @@ test("replies from two rows that come back in reverse order leave both rows as s
   await toggle(all(row(root, "Write pluxy's log to a file"), "input")[0] as FakeNode, true);
   await settle();
   expect(patchesIn(w.calls)).toHaveLength(2);
-  // Core took the first change, then the second; the second's reply comes first.
   const both = structuredClone(SETTINGS);
   both.observability.logs["request-log"] = true;
   both.observability.logs["logging-to-file"] = true;
@@ -449,8 +437,6 @@ test("a settings file that does not parse turns every setting off and says so on
   const message =
     "pluxy's settings file has a mistake, so it cannot be shown or changed here: line 3: unexpected }. pluxy keeps working with the settings it read before.";
   expect(root.textContent).toContain(message);
-  // The two rows that open another page stay usable on purpose: those pages say for themselves
-  // what they can do while the file does not parse.
   const linkRows = ["Account order, retries and cooldowns", "Keys for coding tools"];
   for (const name of linkRows) {
     const r = row(root, name);
@@ -572,7 +558,6 @@ test("the review hides a newly typed key or password, also in privacy mode, and 
       '+   "proxy_url": "http://••••••••@proxy.example:3128",\n',
       '+   "client_keys": ["••••••••"],\n',
     ]);
-    // The removed line holds core's placeholder, not a secret, and shows as it was.
     expect(diff.textContent).toContain('"management_key": "<hidden>"');
     for (const unmount of unmounts.splice(0)) await unmount();
   }
@@ -608,7 +593,6 @@ test("Replace key calls nothing until Yes, replace key, then shows the new key o
   expect(notice.textContent).toContain("New management key");
   expect(notice.textContent).toContain("This browser already uses it. Copy it now: it is not shown again.");
   expect(withPart(notice, "key-value")[0]?.textContent).toBe("new-key-123");
-  // Leaving the tab takes the key away; it is not shown again.
   await press(buttonIn(root, "Settings file"));
   await press(buttonIn(root, "Settings"));
   expect(root.textContent).not.toContain("new-key-123");
@@ -621,7 +605,6 @@ test("in the app, Replace key asks nothing on the page, says the app showed the 
   );
   const { root } = await w.mount();
   await press(buttonIn(root, "Replace key"));
-  // The app asks in its own native confirmation: the page asks nothing more.
   expect(hasButton(root, "Yes, replace key")).toBe(false);
   expect(w.calls.filter((c) => c.path === "/management-key/rotate")).toHaveLength(1);
   expect(root.textContent).toContain(
@@ -647,7 +630,6 @@ test("a Replace key reply that comes after leaving Config is shown on coming bac
   const first = await w.mount();
   await press(buttonIn(first.root, "Replace key"));
   await press(buttonIn(first.root, "Yes, replace key"));
-  // Another page opens: Config goes away before core answers.
   unmounts.splice(unmounts.indexOf(first.unmount), 1);
   await first.unmount();
   rotate.answer({ status: 200, body: { value: "late-key-456" } });
@@ -655,7 +637,6 @@ test("a Replace key reply that comes after leaving Config is shown on coming bac
   const again = await w.mount();
   const notice = withPart(again.root, "key-notice")[0] as FakeNode;
   expect(withPart(notice, "key-value")[0]?.textContent).toBe("late-key-456");
-  // Seen once, it goes when Config is left again.
   unmounts.splice(unmounts.indexOf(again.unmount), 1);
   await again.unmount();
   const third = await w.mount();
@@ -698,8 +679,6 @@ test("changeSetting is no longer exported from configSettings", () => {
   expect("changeSetting" in configSettings).toBe(false);
   expect("settingsChange" in configSettings).toBe(false);
 });
-
-// Reaching pluxy from another computer: the two settings that were only in the settings file.
 
 const FROM_ELSEWHERE = { from_this_computer: false, management_allow_remote: true };
 const dialog = (root: FakeNode) => withPart(root, "dialog")[0];
@@ -796,8 +775,6 @@ test("text typed just after a save's reply is kept: the reply does not put the f
   await type(listenField(root), "192.0.2.77:8317");
   await enter(listenField(root));
   expect(patchesIn(w.calls)).toEqual([{ listen: "192.0.2.77:8317" }]);
-  // The reply comes in and the page draws it; the next text is typed before the page has run what
-  // follows a reply (in a browser, the rest of that frame).
   refusal.answer({ status: 400, error: { code: "invalid_request", message: "cannot serve on the address" } });
   for (let i = 0; i < 20; i++) await Promise.resolve();
   await type(listenField(root), "127.0.0.1:9000");

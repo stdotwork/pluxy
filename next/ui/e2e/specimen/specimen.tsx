@@ -1,7 +1,3 @@
-// A test-only specimen of the shared parts (kit/parts) in each of their states, for parts.spec.ts.
-// The spec builds this file and runs it inside the real panel, signed in, so the parts are drawn
-// with the panel's own styles and its current theme. It renders into the element #specimen.
-
 import { render } from "preact";
 import type { Account, QuotaLimit, SetupClient, UsageEvent } from "../../kit/api";
 import {
@@ -174,7 +170,6 @@ const tool = (fields: Partial<SetupClient>): SetupClient => ({
   ...fields,
 });
 
-/** A row whose save never answers, so it keeps saying Saving…. */
 function SavingSetting() {
   const s = useSetting("info", () => new Promise<undefined>(() => {}));
   return (
@@ -192,10 +187,8 @@ function SavingSetting() {
   );
 }
 
-/** A section's heading, with room above it. */
 const RUNNING = new Set(["pluxy/claude", "pluxy/codex", "pluxy/gemini", "pluxy/kimi"]);
 
-/** Pools over the specimen's accounts: Claude's and Codex's from the rows above, and three made up. */
 const windowsOf = new Map(ACCOUNTS.filter((x) => x.w).map((x) => [x.a.id, x.w as Windows]));
 const POOLS = [
   poolOf(

@@ -1,7 +1,3 @@
-// The frame fits what it holds at the window sizes the app is checked at, in the default theme
-// and in Paper (the navigation on top, larger type): the status menu shows pluxy's whole address,
-// port included; on top it opens below the bar; and every control in the header strip lies inside
-// the strip, above its border and the current tab's line.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
@@ -9,13 +5,8 @@ import { goTo, signIn, useCore } from "./support";
 
 const core = useCore();
 
-/** The address the panel is opened at: a five-digit port, as pluxy's usually is. */
 const ADDRESS = "http://127.0.0.1:39703";
 
-/**
- * Opens the panel as if pluxy answered at ADDRESS, so its status menu names that address: each
- * request to ADDRESS is answered by the spec's core.
- */
 async function openAt(page: Page) {
   await page.route(`${ADDRESS}/**`, async (route) => {
     const url = new URL(route.request().url());
@@ -28,7 +19,6 @@ async function openAt(page: Page) {
 
 type Box = { x: number; y: number; width: number; height: number };
 
-/** The header strip's box, its bottom border's width, and the boxes of the controls in it. */
 function strip(page: Page) {
   return page.locator('[data-part="header"]').evaluate((header) => {
     const box = (el: Element): Box => {
@@ -52,7 +42,6 @@ function strip(page: Page) {
   });
 }
 
-/** Every control lies inside the strip, above its border; the current tab's line is below them. */
 async function expectStripHolds(page: Page, where: string) {
   const s = await strip(page);
   const bottom = s.strip.y + s.strip.height - s.border;
@@ -68,7 +57,6 @@ async function expectStripHolds(page: Page, where: string) {
     expect.soft(tab.x, at).toBeGreaterThanOrEqual(s.strip.x);
     expect.soft(tab.x + tab.width, at).toBeLessThanOrEqual(s.strip.x + s.strip.width + 0.5);
     expect.soft(tab.y, at).toBeGreaterThanOrEqual(s.strip.y);
-    // The tab's line (its 2 pixel bottom border) sits on the strip's border, under every control.
     const line = tab.y + tab.height - 2;
     for (const c of s.controls)
       expect.soft(line, `${at}, under ${c.name}`).toBeGreaterThanOrEqual(c.y + c.height - 0.5);
@@ -96,7 +84,6 @@ for (const [theme, appearance] of [
       const dir = process.env.PANEL_SHOTS_DIR;
       if (dir) mkdirSync(dir, { recursive: true });
 
-      // The status menu: the whole address beside Copy, inside the window.
       const shell = page.locator('[data-part="shell"]');
       const frame = await shell.getAttribute("data-frame");
       await page.locator('[data-part="status"] button.status-block').click();
@@ -109,7 +96,6 @@ for (const [theme, appearance] of [
         .toBeLessThanOrEqual(fit.client);
       await expect.soft(menu.getByRole("button", { name: "Copy" })).toBeInViewport({ ratio: 1 });
       await expect.soft(menu).toBeInViewport({ ratio: 1 });
-      // On top, the menu opens below the bar and its border, over the page.
       if (frame === "top" || frame === "bar") {
         const bar = await page.locator('[data-part="nav"]').boundingBox();
         const box = await menu.boundingBox();
@@ -122,7 +108,6 @@ for (const [theme, appearance] of [
       await page.keyboard.press("Escape");
       await expect(menu).toHaveCount(0);
 
-      // The header strip, on a page with tabs and actions, and on Home.
       await expectStripHolds(page, "Home");
       await goTo(page, "Accounts");
       await expect(

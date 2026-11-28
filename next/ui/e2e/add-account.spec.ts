@@ -1,6 +1,3 @@
-// Add an account: choosing a provider's way to sign in, signing in (a browser address, a device code
-// or an API key), cancelling back to the ways, and naming the account once it is added. No account
-// ID is asked for or sent: core makes it.
 import { expect, type Page, test } from "@playwright/test";
 import type { LoginMethodsExtension } from "../kit/api/logins";
 import { accountRow, goTo, openPanel, signIn, useCore } from "./support";
@@ -13,18 +10,15 @@ async function openAddAccount(page: Page) {
   await goTo(page, "Add an account");
 }
 
-/** A provider's tile, as a person picks it before its ways show. */
 const tile = (page: Page, extension: string) =>
   page.locator(`[data-part="provider-tile"][data-extension="${extension}"]`);
 
-/** Add an account with the test provider picked, so its ways show. */
 async function openAlpha(page: Page) {
   await openAddAccount(page);
   await tile(page, "test/alpha").click();
   await expect(page.getByText("Choose how to add it.")).toBeVisible();
 }
 
-/** One of the test provider's ways to sign in, by its own label. */
 const way = (page: Page, label: string) =>
   page.locator('[data-extension="test/alpha"] [data-part="method"]').filter({ hasText: label });
 
@@ -55,7 +49,6 @@ test("Add an account asks for no ID: the providers are tiles, then a provider's 
   await expect(page.getByText("Choose how to add it.")).toHaveCount(0);
   await expect(page.getByLabel("Account ID")).toHaveCount(0);
   await expect(page.getByRole("main").locator("input:not([type=file])")).toHaveCount(0);
-  // The test providers are not main kinds, so the first four core lists are the tiles and the rest sit under More.
   const listed = (
     await core.mgmt<{ extensions: { methods: unknown[] }[] }>("GET", "/login-methods")
   ).body.extensions.filter((extension) => extension.methods.length > 0).length;
@@ -76,7 +69,6 @@ test("Add an account asks for no ID: the providers are tiles, then a provider's 
   await expect(page.getByText("Have auth files from CLIProxyAPI?")).toBeVisible();
   await expect(page.getByText("Or bring them from CLIProxyAPI")).toBeVisible();
 
-  // The ways of the picked provider only; picking from the keyboard moves focus to the new step.
   await tile(page, "test/alpha").focus();
   await page.keyboard.press("Enter");
   await expect(page.getByText("Choose how to add it.")).toBeVisible();
@@ -95,7 +87,6 @@ test("Add an account asks for no ID: the providers are tiles, then a provider's 
   await expect(start(page, "Test device")).toHaveAccessibleName("Start: Test device");
   await expect(page.getByText("Have auth files from CLIProxyAPI?")).toBeVisible();
 
-  // Back to the providers, with the tile just left in focus.
   await page.getByRole("button", { name: "All providers" }).click();
   await expect(page.getByText("Which account do you want to add?")).toBeVisible();
   await expect(tile(page, "test/alpha")).toBeFocused();
@@ -126,7 +117,6 @@ test("an API-key account is added with no ID, named with Save name, and the name
   expect(body).toEqual({ extension: "test/alpha", method: "api_key", input: { api_key: "test-good-key" } });
   expect(body).not.toHaveProperty("id");
 
-  // Added, under the name and plan the provider gave it, ready to be renamed.
   const addedStatus = page.getByRole("status").filter({ hasText: "Added Test account (Alpha, Test plan)" });
   await expect(addedStatus).toBeVisible();
   await expect(addedStatus.locator('[data-part="plan-pill"]')).toHaveText("Test plan");
@@ -137,7 +127,6 @@ test("an API-key account is added with no ID, named with Save name, and the name
   await page.getByRole("button", { name: "Save name" }).click();
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
 
-  // Core made the account's ID, and holds the name.
   const listed = await core.mgmt<{ accounts: { id: string; label?: string; kind?: string }[] }>(
     "GET",
     "/accounts",
@@ -150,7 +139,6 @@ test("an API-key account is added with no ID, named with Save name, and the name
   );
   expect(storage).not.toContain("test-good-key");
 
-  // The list shows the name, not the ID, and Open account leads to its page.
   await page.getByRole("link", { name: "Open account" }).click();
   await expect(page).toHaveURL(new RegExp(`#/accounts/${added?.id}$`));
   await expect(page.getByRole("heading", { level: 1, name: "My work key" })).toBeVisible();
@@ -202,7 +190,6 @@ test("Cancel stops a browser sign-in and goes back to the ways to sign in", asyn
   await start(page, "Test browser").click();
   await expect(page.getByLabel("Address the browser ended on")).toBeVisible();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
-  // Back on the ways, with the one just left ready to start again: no dead end between.
   await expect(page.getByText("Choose how to add it.")).toBeVisible();
   await expect(start(page, "Test browser")).toBeFocused();
   await expect(page.getByText("Sign-in cancelled.")).toHaveCount(0);
@@ -262,7 +249,6 @@ test("the paste field takes its words from the provider's prompt and names no ad
   await expect(field).toHaveAttribute("type", "text");
   expect((await field.getAttribute("placeholder")) ?? "").not.toMatch(/localhost|1455|auth\/callback/);
   await expect(page.getByText("Callback URL")).toHaveCount(0);
-  // The provider's sign-in address is not printed or linked: it is only opened or copied.
   await expect(page.getByText("login.example.test")).toHaveCount(0);
   await expect(page.locator('a[href*="login.example.test"]')).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeVisible();
@@ -415,7 +401,6 @@ test("a secret file clears the file control and a file over one MiB is refused",
   await expect(page.getByRole("alert")).toHaveText("Could not read the file. Choose it again.");
   await expect(secret).toHaveValue("file-key");
   await expect(file).toHaveValue("");
-  // A file that is not text (here a PNG header) is refused before it reaches the field.
   await file.setInputFiles({
     name: "picture.png",
     mimeType: "image/png",

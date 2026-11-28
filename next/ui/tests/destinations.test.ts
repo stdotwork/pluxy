@@ -1,5 +1,3 @@
-// Where a page sits in the frame (kit/destinations.ts), on the pages core offers and a few a host
-// adds. The expected tabs, topics and ways back are written out by hand.
 import { describe, expect, test } from "bun:test";
 import { h } from "preact";
 import { DESTINATIONS, destinationHome, type PageDef, place } from "../kit/destinations";
@@ -29,7 +27,6 @@ test("a destination opens its first page that sits under no other; one with no p
   expect(destinationHome(pages, "accounts")?.id).toBe("accounts");
   expect(destinationHome(pages, "settings")?.id).toBe("settings");
   expect(destinationHome(pages, "tools")?.id).toBe("tools");
-  // A destination with no page has none, so its navigation entry is not shown.
   expect(
     destinationHome(
       pages.filter((p) => p.dest !== "tools"),
@@ -62,7 +59,6 @@ test("a page under another shows the way back and no tabs", () => {
   const placed = place(corePages(), "add-account");
   expect(ids(placed?.above ?? [])).toEqual(["accounts"]);
   expect(placed?.tabs).toEqual([]);
-  // The tab it sits under stays the current one, for a list drawn beside the page.
   expect(placed?.current).toBe("accounts");
 });
 
@@ -87,7 +83,6 @@ test("Settings lists its topics by section, the extensions' pages last", () => {
   ]);
   expect(placed?.current).toBe("themes");
   expect(placed?.tabs).toEqual([]);
-  // The panel alone: this device's two topics, then pluxy's own.
   expect(place(corePages(), "themes")?.topics.map((g) => g.section)).toEqual(["device", "core"]);
 });
 
@@ -112,7 +107,6 @@ test("Settings opens on General, with This device listed first, in the panel and
     expect(sections.map((g) => g.section)).toEqual(["device", "core"]);
     expect(place(pages, "settings")?.current).toBe("settings");
   }
-  // This device's topics are General and Themes, then the app's own; every topic has a tip.
   expect(ids(place(app, "settings")?.topics[0]?.pages ?? [])).toEqual([
     "settings",
     "themes",
@@ -163,12 +157,10 @@ describe("the address that opens a page", () => {
   });
 
   test("an address that names a destination with no page of that ID opens the destination's first page", () => {
-    // Requests (the page `usage`) is the first page of Activity, and Usage its other tab.
     expect(currentId(pages, "#/activity")).toBe("usage");
     expect(currentId(pages, "#/activity?account=x")).toBe("usage");
     expect(currentId(pages, "#/activity/usage")).toBe("activity/usage");
     expect(currentId(pages, "#/activity?trace=t1")).toBe("usage");
-    // The first of Activity's pages changes when pages are added; the rule does not.
     const later: PageDef[] = [{ id: "requests", title: "Requests", dest: "activity", render }, ...pages];
     expect(currentId(later, "#/activity?failed=1")).toBe("requests");
   });
@@ -177,7 +169,6 @@ describe("the address that opens a page", () => {
     expect(currentId(pages, "")).toBe("status");
     expect(currentId(pages, "#/nowhere")).toBe("status");
     expect(currentId(pages, "#/nowhere?x=1")).toBe("status");
-    // A destination with no page in the list opens the first page.
     expect(
       currentId(
         pages.filter((p) => p.dest !== "tools"),
@@ -205,10 +196,8 @@ test("an address opens the page whose ID or address matches it longest", () => {
   expect(currentId(pages, "#/accounts/acc_1a2b3c4d")).toBe("account");
   expect(currentId(pages, "#/accounts/acc_1a2b3c4d/sign-in")).toBe("account");
   expect(currentId(pages, "#/accounts/a%2Fb?x=1")).toBe("account");
-  // The Quota page is gone: its address lands on All accounts.
   expect(currentId(pages, "#/quota")).toBe("accounts");
   expect(currentId(pages, "#/add-account")).toBe("add-account");
-  // An exact address answers itself and what is under it; a prefix only what follows it.
   const a: PageDef = { id: "a", title: "A", dest: "tools", addresses: ["old"], render };
   const b: PageDef = { id: "b", title: "B", dest: "tools", addresses: ["a/"], render };
   expect(currentId([a, b], "#/old/x")).toBe("a");

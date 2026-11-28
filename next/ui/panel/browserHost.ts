@@ -1,19 +1,9 @@
-// The kit's host in a browser, for the panel core serves. The panel only ever talks to the core
-// that served it: every call goes to this origin's /v0/management, and only those calls carry
-// the management key.
-
 import type { Feature, Host, Method, Reply } from "../kit/host";
 
 const API = "/v0/management";
 const KEY = "pluxy.key";
 const PREFS = "pluxy.";
 
-/**
- * What a person reads when pluxy refused `GET /status` at sign-in with a status other than the ones
- * the sign-in names itself. Core's reason (its error message) goes with the status; a core with
- * remote management off gets what to change on its machine. The desktop app says the same in
- * `check_key` (next/app/src-tauri/src/conn.rs).
- */
 export function refusal(status: number, error?: { code: string; message: string }): string {
   if (status === 403 && error?.code === "remote_disabled") {
     return 'This pluxy answers only the computer it runs on. On that computer, set "management_allow_remote": true in pluxy\'s config.json (run pluxy help there to see where the file is) and save it. It picks the change up by itself, so then just sign in again.';
@@ -23,7 +13,6 @@ export function refusal(status: number, error?: { code: string; message: string 
     : `The reply from pluxy was ${status}.`;
 }
 
-/** Storage that may be missing or refuse (private windows, blocked site data). */
 function store(kind: "localStorage" | "sessionStorage"): Storage | undefined {
   try {
     return window[kind];
@@ -44,22 +33,15 @@ function write(s: Storage | undefined, name: string, value: string | null) {
   try {
     if (value === null) s?.removeItem(name);
     else s?.setItem(name, value);
-  } catch {
-    // Nothing to keep it in: it lasts until the page closes.
-  }
+  } catch {}
 }
 
-/** Calls fn with a pref's new value when another tab of this panel changes it. */
 export function watchPref(name: string, fn: (value: string | null) => void) {
   window.addEventListener("storage", (event) => {
     if (event.storageArea === store("localStorage") && event.key === PREFS + name) fn(event.newValue);
   });
 }
 
-/**
- * heard is called after each request to core with whether any reply came back, so the panel can
- * say whether pluxy answers.
- */
 export function browserHost(options?: { heard?: (answered: boolean) => void }): Host {
   const local = store("localStorage");
   const session = store("sessionStorage");

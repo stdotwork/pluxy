@@ -1,5 +1,3 @@
-// What the panel's status block says (panel/status.ts): the address the panel was served from,
-// and whether pluxy answered its last call.
 import { expect, test } from "bun:test";
 import { panelStatus, type Reach, ReachWatch } from "../panel/status";
 
@@ -25,7 +23,7 @@ test("watchers hear the last known answer at once, then each change, and nothing
   watch.heard(true);
   const heard: Reach[] = [];
   const stop = watch.watch(host as never, (r) => heard.push(r));
-  watch.heard(true); // no change: nothing is said twice
+  watch.heard(true);
   watch.heard(false);
   watch.heard(true);
   stop();

@@ -1,6 +1,3 @@
-// Order & fallback through Preact's DOM renderer against a fake host: its loads (nothing read, nothing
-// readable, one section failed), the rules and the values they send, and the fallbacks' list, its
-// settings-file notice and what its editor checks before it asks core.
 import { afterEach, expect, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { type Account, api } from "../kit/api";
@@ -114,7 +111,6 @@ const byLabel = (root: FakeNode, tag: string, label: string) => {
 };
 const text = (root: FakeNode, tag: string) => all(root, tag).map((n) => n.textContent);
 
-/** The switch of a rule, found by the row's name. */
 const toggle = (root: FakeNode, name: string) => {
   const label = all(root, "label").find((l) => l.textContent.startsWith(name));
   const box = label && all(label, "input")[0];
@@ -163,7 +159,6 @@ test("one section that cannot be read says so beside the others that work", asyn
   const page = await mount({ "GET /chains": hiccup, "GET /settings": hiccup });
   expect(page.text()).toContain("Could not read the fallbacks.");
   expect(page.text()).toContain("Could not read the rules.");
-  // The order still shows: Claude has two accounts.
   expect(text(page.root, "h3")).toContain("Claude");
   expect(page.text()).not.toContain("No fallbacks yet");
 });
@@ -220,7 +215,6 @@ test("a core on Soonest reset first shows that choice and its sentence", async (
 test("Rest an account after it fails sends the inverse of disable-cooling", async () => {
   const page = await mount();
   const box = toggle(page.root, "Rest an account after it fails");
-  // Cooling is not disabled, so resting reads on; turning it off disables cooling.
   expect(box.checked).toBe(true);
   await flip(box);
   expect(page.changes()[0]).toEqual({

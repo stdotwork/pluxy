@@ -1,16 +1,12 @@
-// A theme state against a fake core: core keeps the themes and which one is on, prefs keep the
-// device's choices. The theme state's tests and the pages that show it share it.
 import type { Feature, Host, Method, Reply } from "../kit/host";
 import { ThemeState } from "../kit/theme/state";
 import defaultTheme from "../themes/default.json";
 import terminal from "../themes/terminal.json";
 
-/** Core's themes, as its management API serves them, with the calls it got. */
 export class FakeCore {
   current = "";
   files = new Map<string, unknown>();
   calls: string[] = [];
-  /** A reply to give instead, for a call this returns one for. */
   instead: (method: Method, path: string) => Reply<unknown> | undefined = () => undefined;
 
   call(method: Method, path: string, body?: unknown): Reply<unknown> {
@@ -51,7 +47,6 @@ export class FakeCore {
 }
 
 export function setup(prefs: Record<string, string> = {}, features: Feature[] = []) {
-  /** How many times the host was told to sign out. */
   const signedOut = { times: 0 };
   const core = new FakeCore();
   const kept = new Map(Object.entries(prefs));
@@ -85,7 +80,6 @@ export function setup(prefs: Record<string, string> = {}, features: Feature[] = 
   return { core, kept, doc, win, host, signedOut, state };
 }
 
-/** A stand-in for the browser's constructed stylesheets, which the theme state writes to. */
 export function stubStyleSheets(): () => void {
   const g = globalThis as { CSSStyleSheet?: unknown };
   const had = g.CSSStyleSheet;

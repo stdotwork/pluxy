@@ -1,5 +1,3 @@
-// What an open request that no account served says: the accounts that serve models, the two ways to
-// fix it, and where the alias link leads; against a fake pluxy.
 import { afterEach, expect, test } from "bun:test";
 import { api } from "../kit/api";
 import type { Host, Method, Reply } from "../kit/host";

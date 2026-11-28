@@ -1,8 +1,3 @@
-// System: which pluxy this is, the models its tools can ask for and the address each kind of
-// program needs. Against a real core with fake extensions.
-//
-// With PANEL_SHOTS_DIR set to a folder, the spec also saves a screenshot of each screen and state
-// there (Default, Terminal and Paper, light and dark, wide and small), for a person to look at.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
@@ -11,7 +6,7 @@ import { goToId, openPanel, signIn, useCore } from "./support";
 test.setTimeout(300_000);
 const core = useCore();
 
-const THEMES = ["", "pluxy/terminal", "pluxy/paper"] as const; // "" is the default theme
+const THEMES = ["", "pluxy/terminal", "pluxy/paper"] as const;
 const APPEARANCES = ["light", "dark"] as const;
 const SIZES = [
   { width: 1100, height: 760 },
@@ -45,13 +40,11 @@ test("System shows the build, the served models and the addresses for other prog
   await expect(local.getByText("fake-model", { exact: true })).toBeVisible();
   await expect(local).toContainText("local-1");
 
-  // Refresh in the header asks core for the status and the models again.
   const again = page.waitForRequest((r) => r.url().endsWith("/v0/management/models"));
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await again;
   await expect(alpha.getByText("alpha-model", { exact: true })).toBeVisible();
 
-  // Each kind of program has the base URL for the API it speaks.
   const rows = addresses(page).locator('[data-part="item"]');
   await expect(rows).toHaveText([
     new RegExp(`^OpenAI API${core.base}/v1`),
@@ -120,7 +113,6 @@ for (const theme of THEMES) {
           animations: "disabled",
         });
       };
-      /** Nothing is wider than the window, every button is as high as the theme's controls, and no base URL is broken inside. */
       const fits = async (page: Page) => {
         expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
         const wrong = await page.evaluate(() => {
@@ -132,7 +124,6 @@ for (const theme of THEMES) {
             .filter((b) => b.getBoundingClientRect().height > 0)
             .filter((b) => b.getBoundingClientRect().height < control - 0.5)
             .map((b) => `${b.textContent}: ${b.getBoundingClientRect().height} < ${control}`);
-          // A base URL stays on one line: a line's height is the font's, so two lines are taller.
           const broken = [...document.querySelectorAll<HTMLElement>(".system-url")]
             .filter(
               (u) =>
@@ -155,7 +146,6 @@ for (const theme of THEMES) {
         await expect(addresses(page).locator('[data-part="item"]')).toHaveCount(5);
         await fits(page);
         await shot(page, "system");
-        // A Copy that worked says so.
         await page.getByRole("button", { name: "Copy alpha-model", exact: true }).click();
         await shot(page, "system-copied");
       });

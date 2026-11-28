@@ -1,5 +1,3 @@
-// The theme state against a fake host: core keeps the themes and which one is on, prefs keep the
-// device's choices and a copy of the theme last applied.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -19,7 +17,6 @@ beforeAll(() => {
 });
 afterAll(() => restoreSheets());
 
-/** Waits until check holds: the state's calls to core run one after another, out of sight. */
 async function until(check: () => boolean) {
   for (let i = 0; i < 500 && !check(); i++) await new Promise((r) => setTimeout(r, 1));
   expect(check()).toBe(true);
@@ -32,7 +29,6 @@ test("starts in the theme last applied, then follows core's", async () => {
   const s = setup({ "applied-theme": JSON.stringify({ id: "t3/nightfall", file: nightfall }) });
   s.core.current = "pluxy/terminal";
   const themes = s.state();
-  // Before core has answered: the cached theme, from its cached file.
   expect(themes.current.theme.id).toBe("t3/nightfall");
   expect(themes.resolved.variables[CANVAS]).toBeString();
   expect(s.core.calls).toEqual([]);
@@ -41,7 +37,6 @@ test("starts in the theme last applied, then follows core's", async () => {
   await until(() => themes.current.theme.id === "pluxy/terminal");
   expect(themes.resolved.variables[CANVAS]).toBeUndefined();
   expect(applied(s.kept).id).toBe("pluxy/terminal");
-  // Core's choice was read, not written.
   expect(s.core.count("PUT /theme")).toBe(0);
 });
 
@@ -56,7 +51,6 @@ test("follows core to a stored theme by reading its file, and to the default whe
   expect(s.core.count("GET /themes/t3/dawn-and-dusk")).toBe(1);
   expect(themes.listed.map((l) => l.id)).toEqual(["pluxy/default", "pluxy/terminal", "t3/dawn-and-dusk"]);
 
-  // A theme core names but does not hold: the default shows, and core's choice is left alone.
   s.core.current = "t3/gone";
   await themes.refresh();
   expect(themes.current.theme.id).toBe("pluxy/default");
@@ -72,7 +66,6 @@ test("a file the reader refuses never reaches core", async () => {
   expect(await themes.addTheme(JSON.stringify({ name: "No colours", appearance: "dark" }))).toEqual({
     error: expect.any(String),
   });
-  // A built-in theme's exported file: the reason names the field to change.
   expect(await themes.addTheme(JSON.stringify({ ...defaultTheme }))).toEqual({
     error:
       '"id" is pluxy/default, a built-in theme\'s ID. Change "id" in the file to your own, such as my/default, and add it again',
@@ -111,13 +104,10 @@ test("adding a different file under a stored theme's ID says it replaced that th
   const s = setup();
   const themes = s.state();
   themes.connect();
-  // The first file under this name: there is no stored theme for it to take the place of.
   expect(await themes.addTheme(nightfallText)).toEqual({ replaced: false });
-  // A second, different file with the same name gets the same ID, and replaces the first.
   const other = { ...nightfall, description: "a different file" };
   expect(await themes.addTheme(JSON.stringify(other))).toEqual({ replaced: true });
   expect(s.core.files.get("t3/nightfall")).toEqual(other);
-  // The very same file again takes no theme's place.
   expect(await themes.addTheme(JSON.stringify(other))).toEqual({ replaced: false });
   expect(themes.listed.map((l) => l.id)).toEqual(["pluxy/default", "pluxy/terminal", "t3/nightfall"]);
 });
@@ -164,7 +154,6 @@ test("themes kept in prefs by an earlier version go to core once", async () => {
     choices: JSON.stringify({ appearance: "dark" }),
   });
   const themes = s.state();
-  // Before sign-in the old choice still paints.
   expect(themes.current.theme.id).toBe("t3/nightfall");
 
   themes.connect();
@@ -175,11 +164,9 @@ test("themes kept in prefs by an earlier version go to core once", async () => {
   expect(s.kept.has("theme")).toBe(false);
   expect(themes.current.theme.id).toBe("t3/nightfall");
   expect(themes.problem).toBeUndefined();
-  // The device's own choices stay in prefs.
   expect(themes.choices.appearance).toBe("dark");
   expect(s.kept.has("choices")).toBe(true);
 
-  // The next start sends nothing again.
   const puts = s.core.calls.filter((c) => c.startsWith("PUT")).length;
   s.state().connect();
   await until(() => s.core.count("GET /themes") >= 3);
@@ -198,19 +185,16 @@ test("old themes core refuses stay in prefs, and the next start stores them", as
   themes.connect();
   await until(() => s.core.count("GET /themes") === 2);
 
-  // Core took the theme it could; the refused one is only in prefs, so both prefs stay.
   expect([...s.core.files.keys()]).toEqual(["t3/nightfall"]);
   expect(s.core.count("PUT /themes/t3/refused-by-core")).toBe(1);
   expect(s.kept.get("themes")).toBe(imported);
   expect(s.kept.get("theme")).toBe("t3/refused-by-core");
   expect(themes.problem).toBeUndefined();
 
-  // The next start: core answers this time, so the theme goes to core and the prefs go.
   s.core.instead = () => undefined;
   s.state().connect();
   await until(() => !s.kept.has("themes"));
   expect([...s.core.files.keys()].sort()).toEqual(["t3/nightfall", "t3/refused-by-core"]);
-  // The theme core already held was not sent again.
   expect(s.core.count("PUT /themes/t3/nightfall")).toBe(1);
   expect(s.kept.has("theme")).toBe(false);
   expect(s.core.current).toBe("t3/refused-by-core");
@@ -236,14 +220,12 @@ test("re-reads core's themes when the window gets focus or shows again, and stop
   await until(() => s.core.count("GET /themes") === 1);
   expect(themes.current.theme.id).toBe("pluxy/default");
 
-  // Another window, or `pluxy theme add` and `pluxy theme set`, changed core's themes.
   s.core.files.set("t3/nightfall", nightfall);
   s.core.current = "t3/nightfall";
   s.win.dispatchEvent(new Event("focus"));
   await until(() => themes.current.theme.id === "t3/nightfall");
   expect(themes.listed.map((l) => l.id)).toContain("t3/nightfall");
 
-  // The list alone changed: the theme that is on stays, the list follows.
   s.core.files.set("t3/dawn-and-dusk", dawn);
   s.doc.dispatchEvent(new Event("visibilitychange"));
   await until(() => themes.listed.length === 4);
@@ -251,7 +233,6 @@ test("re-reads core's themes when the window gets focus or shows again, and stop
   await themes.loadFiles();
   expect(themes.listed.find((l) => l.id === "t3/dawn-and-dusk")?.offered?.theme.appearance).toBe("both");
 
-  // A hidden window does not ask.
   const reads = s.core.count("GET /themes");
   s.doc.visibilityState = "hidden";
   s.doc.dispatchEvent(new Event("visibilitychange"));
@@ -275,7 +256,6 @@ test("follows the theme that is on when its file is replaced by one of the same 
   const before = themes.resolved.variables[CANVAS];
   expect(before).toBeString();
 
-  // `pluxy theme add` replaced the file with one of the same byte length (#1a1b26 to #1a1b27).
   const swapped = { ...nightfall, canvas: "#1a1b27" };
   expect(JSON.stringify(swapped).length).toBe(JSON.stringify(nightfall).length);
   s.core.files.set("t3/nightfall", swapped);
@@ -325,7 +305,6 @@ test("a stored file the reader refuses that core has on is named apart from a fa
   const themes = s.state();
   themes.connect();
   await until(() => themes.unusable !== undefined);
-  // Core answered: what is wrong is the file.
   expect(themes.problem).toBeUndefined();
   expect(themes.unusable).toEqual({
     id: "me/broken",
@@ -334,7 +313,6 @@ test("a stored file the reader refuses that core has on is named apart from a fa
   expect(themes.unusable?.problem).toStartWith("the file is not a theme file.");
   expect(themes.current.theme.id).toBe("pluxy/default");
 
-  // It stays named after another read, and goes when the theme is removed.
   await themes.refresh();
   expect(themes.unusable?.id).toBe("me/broken");
   expect(await themes.removeTheme("me/broken")).toBeUndefined();
@@ -343,7 +321,6 @@ test("a stored file the reader refuses that core has on is named apart from a fa
   expect(s.core.current).toBe("");
   expect(themes.listed.map((l) => l.id)).not.toContain("me/broken");
 
-  // A read that fails is still core's fault, in `problem`.
   s.core.current = "pluxy/terminal-copy";
   s.core.instead = (method, path) =>
     method === "GET" && path === "/themes/pluxy/terminal-copy" ? { status: 0 } : undefined;
@@ -360,14 +337,12 @@ test("a theme core no longer stores says so when picked, leaves the list, and co
   themes.connect();
   await until(() => themes.listed.length === 4);
 
-  // Removed somewhere else since this window read the list.
   s.core.files.clear();
   expect(await themes.select("t3/nightfall")).toBe("core does not store this theme any more");
   expect(themes.listed.map((l) => l.id)).toEqual(["pluxy/default", "pluxy/terminal", "t3/dawn"]);
   expect(themes.current.theme.id).toBe("pluxy/default");
   expect(s.core.count("PUT /theme")).toBe(0);
 
-  // Removing one that is already gone is what the person asked for.
   expect(await themes.removeTheme("t3/dawn")).toBeUndefined();
   expect(themes.listed.map((l) => l.id)).toEqual(["pluxy/default", "pluxy/terminal"]);
 });
@@ -380,7 +355,6 @@ test("a key core refuses signs the person out when they act, not when the state 
   themes.connect(() => signedOut++);
   await until(() => themes.listed.length === 3);
 
-  // The window gets focus while core refuses the key (a sign-in may be under way): no sign-out.
   s.core.instead = () => ({ status: 401 });
   s.win.dispatchEvent(new Event("focus"));
   await until(() => themes.problem !== undefined);
@@ -388,7 +362,6 @@ test("a key core refuses signs the person out when they act, not when the state 
   expect(signedOut).toBe(0);
   expect(themes.current.theme.id).toBe("pluxy/default");
 
-  // The person picks a theme and core refuses the key: back to signing in.
   expect(await themes.select("pluxy/terminal")).toBeDefined();
   expect(signedOut).toBe(1);
 });

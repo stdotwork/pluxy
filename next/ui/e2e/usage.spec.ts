@@ -4,7 +4,6 @@ import { goTo, headerTabs, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 
-/** Core's own answer to a request, with the trace ID it sent back. */
 async function ask(model: string, key = core.clientKey) {
   const response = await fetch(`${core.base}/v1/chat/completions`, {
     method: "POST",
@@ -52,7 +51,6 @@ test.beforeAll(async () => {
   const failed = await ask("server-error");
   expect(failed.status).toBe(500);
   trace.failed = failed.trace;
-  // A second account that comes first, and a named key that asks through it.
   await addAccount("usage-second", 5);
   const made = await core.mgmt<{ value: string }>("POST", "/client-keys", { label: "Claude Code" });
   expect(made.status).toBe(201);
@@ -69,7 +67,6 @@ test("Requests opens newest first; Failed, an account and a key filter it, and t
     page.getByRole("heading", { level: 1, name: "Activity: Requests", exact: true }),
   ).toBeVisible();
   await expect(rows(page)).toHaveCount(3);
-  // Newest first, with its account and its key's name.
   await expect(rows(page).first()).toContainText("usage-second");
   await expect(rows(page).first()).toContainText("Claude Code");
   await expect(page.getByRole("heading", { level: 2, name: "Today" })).toBeVisible();
@@ -83,7 +80,6 @@ test("Requests opens newest first; Failed, an account and a key filter it, and t
   await expect(rows(page).first()).toContainText("server-error");
   expect(new URL(page.url()).hash).toBe("#/activity?failed=1");
 
-  // A failed request through the second account does not exist: nothing matches.
   await openFilter(page);
   await page.getByLabel("Every account", { exact: true }).selectOption({ label: "usage-second" });
   await expect(page.getByRole("button", { name: /^Account: usage-second/ })).toBeVisible();
@@ -136,7 +132,6 @@ test("a row opens in the side pane to why it went where it did, and its trace li
     "href",
     `#/logs/${trace.failed}`,
   );
-  // The account first in the order says so, and links to the order.
   const named = row(page, trace.named ?? "");
   await named.getByRole("button", { expanded: false }).click();
   await expect(pane(page)).toContainText("usage-second comes first in its provider's account order.");
@@ -148,9 +143,7 @@ test("a row opens in the side pane to why it went where it did, and its trace li
   await ok.getByRole("button", { expanded: false }).click();
   await expect(failed.getByRole("button", { expanded: true })).toHaveCount(0);
   await expect(pane(page)).toHaveCount(1);
-  // A request that succeeded says why its account answered: it was the only one then.
   await expect(pane(page)).toContainText("usage-account is the only account that serves fake-model.");
-  // A request that succeeded has a log only while core logs every request.
   await expect(pane(page).getByRole("link", { name: trace.ok })).toHaveCount(0);
   await expect(pane(page).getByText(trace.ok ?? "", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -191,7 +184,6 @@ test("Requests opens one request from an address, and says when it is no longer 
   await page.goto(`${core.base}/panel/#/activity?trace=no-such-request`);
   await expect(page.getByText("That request is no longer kept.")).toBeVisible();
   await expect(rows(page)).toHaveCount(3);
-  // The old address still works.
   await page.goto(`${core.base}/panel/#/usage`);
   await expect(
     page.getByRole("heading", { level: 1, name: "Activity: Requests", exact: true }),
@@ -202,7 +194,6 @@ test("Requests opens one request from an address, and says when it is no longer 
 test("a request that fell back says how many accounts failed, and its row what each attempt came to", async ({
   page,
 }) => {
-  // Two new accounts for one model, the first already out of its usage window.
   await addAccount("tries-first", 90, { exhausted_until: Math.floor(Date.now() / 1000) + 3600 });
   await addAccount("tries-second", 80);
   const answered = await ask("fake-model");
@@ -241,7 +232,6 @@ test("Usage adds the requests up, by range and by name; a name filters, and its 
   await expect.poll(async () => bars.count()).toBeGreaterThanOrEqual(24);
   await page.getByRole("radio", { name: "7 days", exact: true }).check();
   await expect(bars).toHaveCount(7);
-  // The bar for today says its figures.
   await expect(bars.last()).toHaveAttribute(
     "aria-label",
     /^\w{3},? (\w{3} \d+|\d+ \w{3}): \d+ requests?, \d+ failed$/,
@@ -265,7 +255,6 @@ test("Usage adds the requests up, by range and by name; a name filters, and its 
   ).toBeVisible();
   await expect(rows(page)).toHaveCount(1);
   await expect(page.getByRole("button", { name: /^Account: usage-second/ })).toBeVisible();
-  // The chip comes off.
   await page.goto(`${core.base}/panel/#/activity/usage?account=nobody`);
   await expect(page.getByText("No requests in the last 7 days.")).toBeVisible();
   await page.getByRole("button", { name: /^Account: nobody/ }).click();
@@ -356,11 +345,9 @@ test("a load that failed says so, and a save that could not read says that, not 
   await expect(page.getByText("Not saved")).toHaveCount(0);
   await expect(page.getByText("Could not read the requests to save.")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Try again", exact: true })).toBeVisible();
-  // Reading again works once core does.
   await page.unroute("**/v0/management/usage/events?*");
   await page.getByRole("button", { name: "Try again", exact: true }).click();
   await expect(rows(page).first()).toBeVisible();
-  // Now only the save's read fails: the list stays, and the save has its own words.
   await page.route("**/v0/management/usage/events?*", fail);
   await page.getByRole("button", { name: "Save as spreadsheet", exact: true }).click();
   await expect(page.getByText("Could not read the requests to save. Try again.")).toBeVisible();

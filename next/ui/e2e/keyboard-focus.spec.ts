@@ -1,5 +1,3 @@
-// Keyboard use of the panel: where focus starts, where it goes when a page, a dialog or a confirm
-// closes, and what a keyboard can scroll. Each test drives the keys a person would press.
 import { expect, type Page, test } from "@playwright/test";
 import { goTo, openAccount as openAccountPage, openPanel, signIn, useCore } from "./support";
 
@@ -24,7 +22,6 @@ async function addAccount(id: string) {
 test.beforeAll(async () => {
   await addAccount("kb-one");
   await addAccount("kb-two");
-  // One request, so Home has a day with a request.
   const r = await fetch(`${core.base}/v1/chat/completions`, {
     method: "POST",
     headers: { Authorization: `Bearer ${core.clientKey}`, "Content-Type": "application/json" },
@@ -47,7 +44,6 @@ async function openAccount(page: Page, id: string) {
   await openAccountPage(page, id);
 }
 
-/** A description of the focused element, for failure messages. */
 const focused = (page: Page) =>
   page.evaluate(() => {
     const el = document.activeElement;
@@ -64,7 +60,6 @@ test("the first Tab stop is a link that skips to the main content", async ({ pag
   await expect(skip, `focus is on ${await focused(page)}`).toBeFocused();
   await expect(skip).toBeInViewport();
   await page.keyboard.press("Enter");
-  // Focus moves into the main area, so the next Tab reaches its first control, not the navigation.
   await expect(page.locator("main")).toBeFocused();
   await page.keyboard.press("Tab");
   expect(await page.evaluate(() => document.activeElement?.closest("nav") !== null)).toBe(false);
@@ -78,7 +73,6 @@ test("Tab goes through the frame in reading order: the navigation, the status bl
   await signIn(page, core);
   await expect(page.getByRole("heading", { level: 1, name: "Order & fallback" })).toBeVisible();
   const host = new URL(core.base).host;
-  // Each stop's name, until focus is inside the page.
   const stops: string[] = [];
   for (let i = 0; i < 20; i++) {
     await page.keyboard.press("Tab");
@@ -130,7 +124,6 @@ test("closing the Edit settings dialog returns focus to Edit settings", async ({
   await expect(dialog).toHaveCount(0);
   await expect(edit, `focus is on ${await focused(page)}`).toBeFocused();
 
-  // Closed with its Close button too.
   await page.keyboard.press("Enter");
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Close", exact: true }).focus();
@@ -172,7 +165,7 @@ test("closing Select's remove question returns focus to Remove…", async ({ pag
 });
 
 // Focus may reach the browser's own controls (the document's body) when it leaves the first or last
-// control, which the platform does for any modal dialog; it must never land on the page behind it.
+// control, which the platform does for any modal dialog.
 test("Tab and Shift+Tab never reach the page behind an open dialog", async ({ page }) => {
   await openAccount(page, "kb-one");
   await page.getByRole("button", { name: "Edit settings", exact: true }).click();
@@ -205,7 +198,6 @@ test("a page change moves focus to the page heading and announces the title", as
   await expect(page.locator('[data-part="page-announcer"]')).toHaveText("Requests · pluxy");
   await expect(page).toHaveTitle(/^Requests · /);
 
-  // A second change announces the new title in the same place.
   await page
     .getByRole("navigation", { name: "Main" })
     .getByRole("link", { name: "Accounts", exact: true })
@@ -218,7 +210,6 @@ test("a page change moves focus to the page heading and announces the title", as
 test("opening the panel is not a page change, so it moves no focus", async ({ page }) => {
   await openPanel(page, core);
   await signIn(page, core);
-  // Opening the panel is not a page change: the skip link is still the first Tab stop.
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Skip to main content", exact: true })).toBeFocused();
 });
@@ -239,7 +230,6 @@ test("Home's day bars take focus and say their day, and the log text scrolls fro
 
   await goTo(page, "Logs");
   const coreLog = page.getByRole("region", { name: "pluxy's log", exact: true });
-  // Its lines load after the page opens: wait for them, so no later render replaces the region.
   await expect(coreLog.locator('[data-part="log-line"]').first()).toBeVisible();
   await expect(coreLog).toHaveAttribute("tabindex", "0");
   await coreLog.focus();

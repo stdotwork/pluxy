@@ -1,6 +1,3 @@
-// The Setup page while core scans: the one scan asked on opening, the re-reads every second while
-// visible, the line that says pluxy is looking, and the accounts read again when the page is
-// looked at again. Against a fake core (setupWorld.tsx), with fake timers.
 import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { SetupPage } from "../kit/pages/setup";
@@ -96,7 +93,6 @@ test("Try again after a refused preview waits for core's background scan, then p
         refused = true;
         return { status: 400, error: { code: "invalid_request", message: "no file" } };
       }
-      // Core answers a scan at once and scans in the background (StartSetupScan).
       if (c.path === "/setup/scan") {
         w.state.setup.scanning = true;
         return { status: 200, body: structuredClone(w.state.setup) };
@@ -116,10 +112,8 @@ test("Try again after a refused preview waits for core's background scan, then p
     buttonIn(line(), "Try again").dispatchEvent(new Event("click"));
   });
   await flush();
-  // Still scanning: no new preview yet.
   await advance(1000);
   expect(sentDirs()).toEqual(["~/.cli-proxy-api/auths"]);
-  // The scan ends with the config naming another auth folder.
   w.state.setup.scanning = false;
   w.state.setup.scanned_at = "2026-11-20T11:00:00Z";
   w.state.setup.found.imports = [{ ...IMPORT, auth_dir: "~/fresh/auths" }];
@@ -140,11 +134,9 @@ test("while the first scan runs the page says it is looking, reads every second,
   expect(m.text()).toContain(LOOKING);
   expect(w.sent("POST", "/setup/scan")).toHaveLength(0);
   expect(reads(w)).toBe(1);
-  // Steps stay usable meanwhile.
   expect(openStep(m.root)).toBe(1);
   await advance(1000);
   expect(reads(w)).toBe(2);
-  // The scan ends: Claude Code is found, and core suggests Claude for it.
   w.state.setup.scanning = false;
   w.state.setup.scanned_at = "2026-11-20T10:00:00Z";
   w.state.setup.found.clients = [CLAUDE_CODE];
