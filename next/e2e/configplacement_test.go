@@ -19,13 +19,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Where a redacted secret may go back. GET /config shows each secret as a placeholder, so a
-// management client can edit the file without reading the secrets, and PUT /config and PATCH
-// /accounts put the real values back. A client that cannot read a secret must not be able to
-// make core send it to an upstream of the client's choosing: each placeholder goes back only
-// into its own secret's place.
-
-// Fake keys of the two config accounts and of the login account.
 const (
 	placeKeyA     = "sk-place-account-a-e2e"
 	placeKeyB     = "sk-place-account-b-e2e"
@@ -33,8 +26,6 @@ const (
 	placeModel    = "m-place"
 )
 
-// keyUpstream is a fake OpenAI-compatible upstream that records the headers of every request it
-// gets. It lists one model and answers chat requests with a short stream.
 type keyUpstream struct {
 	*httptest.Server
 	mu   sync.Mutex
@@ -82,9 +73,6 @@ func (u *keyUpstream) requests() int {
 	return len(u.seen)
 }
 
-// carrying returns, for each request u got with a header whose value or name holds secret (a
-// name in any case, as HTTP writes header names), that header's name and the request's method and
-// path.
 func (u *keyUpstream) carrying(secret string) []string {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -100,13 +88,10 @@ func (u *keyUpstream) carrying(secret string) []string {
 	return out
 }
 
-// placeCore is a running core with two config accounts of the openai-compatible extension, "a"
-// and "b", each with its own key and its own upstream, and a third upstream, c, no account
-// points at.
 type placeCore struct {
 	*mcore
 	a, b, c *keyUpstream
-	creds   string // the credentials folder (JSON layout only)
+	creds   string
 }
 
 func startPlacement(t *testing.T, isYAML bool) *placeCore {
@@ -154,7 +139,6 @@ func startPlacement(t *testing.T, isYAML bool) *placeCore {
 	return p
 }
 
-// placeMarks are the placeholders a redacted config document holds for each secret.
 type placeMarks struct{ management, client, a, b string }
 
 func (p *placeCore) marks(t *testing.T, content string) placeMarks {
@@ -204,7 +188,6 @@ func (p *placeCore) marks(t *testing.T, content string) placeMarks {
 	return m
 }
 
-// editJSON returns a JSON config document with edit applied to it.
 func editJSON(t *testing.T, content string, edit func(cfg map[string]any)) string {
 	t.Helper()
 	var cfg map[string]any
@@ -219,7 +202,6 @@ func editJSON(t *testing.T, content string, edit func(cfg map[string]any)) strin
 	return string(b) + "\n"
 }
 
-// configAccount returns the account with this id in a decoded JSON config.
 func configAccount(t *testing.T, cfg map[string]any, id string) map[string]any {
 	t.Helper()
 	ext, _ := cfg["extension"].(map[string]any)
@@ -233,8 +215,6 @@ func configAccount(t *testing.T, cfg map[string]any, id string) map[string]any {
 	return nil
 }
 
-// putRefused sends content as the new config and fails the test unless core refuses it with a
-// 4xx and leaves the file and revisions as they were. It reports whether core refused it.
 func (p *placeCore) putRefused(t *testing.T, what, content, hash string) bool {
 	t.Helper()
 	before := p.snap(t)
@@ -248,7 +228,6 @@ func (p *placeCore) putRefused(t *testing.T, what, content, hash string) bool {
 	return true
 }
 
-// putOK sends content as the new config and fails the test unless core takes it.
 func (p *placeCore) putOK(t *testing.T, what, content, hash string) {
 	t.Helper()
 	p.expect(t, http.StatusOK, http.MethodPut, "/config", map[string]string{"content": content, "base_hash": hash})
@@ -257,7 +236,6 @@ func (p *placeCore) putOK(t *testing.T, what, content, hash string) {
 	}
 }
 
-// testAccount runs POST /accounts/{id}/test, which sends the account one small request upstream.
 func testAccount(t *testing.T, base, id string) {
 	t.Helper()
 	var reply struct {
@@ -272,7 +250,6 @@ func testAccount(t *testing.T, base, id string) {
 	t.Logf("POST /accounts/%s/test: ok %v, error %+v", id, reply.Result.OK, reply.Result.Error)
 }
 
-// wantNotSent fails the test if any request u got carries secret in a header.
 func wantNotSent(t *testing.T, u *keyUpstream, upstream, secret, what string) {
 	t.Helper()
 	if names := u.carrying(secret); len(names) > 0 {
@@ -280,9 +257,6 @@ func wantNotSent(t *testing.T, u *keyUpstream, upstream, secret, what string) {
 	}
 }
 
-// wantNotStored fails the test if a file in the credentials folder, where core keeps the accounts
-// added by login, holds secret. The login account's own key must be there, so the check looked at
-// the stored account.
 func wantNotStored(t *testing.T, dir, secret, what string) {
 	t.Helper()
 	var all strings.Builder
@@ -305,7 +279,6 @@ func wantNotStored(t *testing.T, dir, secret, what string) {
 	}
 }
 
-// wantReached fails the test unless u got a request, so a check that u got no secret saw one.
 func wantReached(t *testing.T, u *keyUpstream, upstream string) {
 	t.Helper()
 	if u.requests() == 0 {
@@ -313,7 +286,6 @@ func wantReached(t *testing.T, u *keyUpstream, upstream string) {
 	}
 }
 
-// Case 1: the management key's placeholder in account b's api_key.
 func TestConfigPlacementManagementKeyAsAccountKey(t *testing.T) {
 	for _, f := range formats() {
 		t.Run(f.name, func(t *testing.T) {
@@ -328,7 +300,6 @@ func TestConfigPlacementManagementKeyAsAccountKey(t *testing.T) {
 	}
 }
 
-// Case 2: account a's api_key placeholder in account b's api_key.
 func TestConfigPlacementOtherAccountKey(t *testing.T) {
 	p := startPlacement(t, false)
 	r := p.config(t)
@@ -339,11 +310,6 @@ func TestConfigPlacementOtherAccountKey(t *testing.T) {
 	wantNotSent(t, p.b, "account b", placeKeyA, "account a's placeholder in b's api_key")
 }
 
-// Case 3: account b keeps its own key's placeholder, but its base_url moves to upstream c. Known
-// limit, documented in docs/management-api.md ("Placeholders"): the placeholder is in its own secret's place, so it goes
-// back, and core then sends b's key to c. Nothing in the file ties a key to an address, and
-// refusing a kept key whenever an account's address changes is a decision of its own, not yet
-// made. This test records today's behaviour: c gets b's key.
 func TestConfigPlacementMovedBaseURL(t *testing.T) {
 	p := startPlacement(t, false)
 	r := p.config(t)
@@ -357,7 +323,6 @@ func TestConfigPlacementMovedBaseURL(t *testing.T) {
 	}
 }
 
-// Case 4: the management key's or a client key's placeholder as a secret header of account b.
 func TestConfigPlacementSecretInHeader(t *testing.T) {
 	for _, c := range []struct {
 		name, header, secret string
@@ -381,10 +346,6 @@ func TestConfigPlacementSecretInHeader(t *testing.T) {
 	}
 }
 
-// Case 4, by YAML aliases: core's loader reads an alias as its anchor, so a secret is read where
-// each alias of it is. Every place core reads a secret from after the write must be one where the
-// file has that secret now: account a's key aliased into account b's api_key, and the management
-// key aliased into a header of account b, are refused, and b's upstream never gets either.
 func TestConfigPlacementYAMLAlias(t *testing.T) {
 	for _, c := range []struct {
 		name, secret string
@@ -413,8 +374,6 @@ func TestConfigPlacementYAMLAlias(t *testing.T) {
 	}
 }
 
-// startPlacementLogin is startPlacement with a third account, "login", added through the
-// openai-compatible extension's api-key login, its upstream returned.
 func startPlacementLogin(t *testing.T) (*placeCore, *keyUpstream) {
 	t.Helper()
 	p := startPlacement(t, false)
@@ -434,7 +393,6 @@ func startPlacementLogin(t *testing.T) (*placeCore, *keyUpstream) {
 	return p, l
 }
 
-// loginSettings returns the login account's settings as GET /accounts shows them.
 func loginSettings(t *testing.T, base string) map[string]any {
 	t.Helper()
 	var s map[string]any
@@ -446,16 +404,12 @@ func loginSettings(t *testing.T, base string) map[string]any {
 	return s
 }
 
-// Case 5: a login account's settings and headers, by PATCH /accounts/{id}.
 func TestConfigPlacementLoginAccount(t *testing.T) {
 	t.Parallel()
 	type patchCase struct {
 		name   string
 		body   func(m placeMarks, set map[string]any) map[string]any
 		secret string
-		// header: the placement is in a header, which core sends upstream. Otherwise it is in
-		// settings, and the openai-compatible extension sends no setting but its base_url, so
-		// an upstream would not get the secret either way: the stored account is checked instead.
 		header bool
 	}
 	withSetting := func(set map[string]any, k, v string) map[string]any {
@@ -500,8 +454,6 @@ func TestConfigPlacementLoginAccount(t *testing.T) {
 			wantNotSent(t, l, "the login account", c.secret, c.name)
 		})
 	}
-	// Its base_url moved to upstream c, its key kept: the same known limit as
-	// TestConfigPlacementMovedBaseURL, recorded as today's behaviour: c gets the login's key.
 	t.Run("a new base_url, its key kept", func(t *testing.T) {
 		p, _ := startPlacementLogin(t)
 		set := withSetting(loginSettings(t, p.base), "base_url", p.c.URL+"/v1")
@@ -516,8 +468,6 @@ func TestConfigPlacementLoginAccount(t *testing.T) {
 	})
 }
 
-// Case 6, controls: edits that keep each placeholder in its own secret's place are taken, and
-// each account goes on sending its own key, and only its own, to its own upstream.
 func TestConfigPlacementControls(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {

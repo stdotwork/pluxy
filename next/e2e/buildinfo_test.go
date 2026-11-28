@@ -15,12 +15,8 @@ import (
 	"time"
 )
 
-// buildInfoVar is the package path the linker sets build info through (-X).
 const buildInfoVar = "github.com/stdotwork/pluxy/next/internal/buildinfo."
 
-// TestBuildInfoFromLinker builds core with its version, commit and build date set at link time,
-// then checks that -version prints them without reading a config, that core logs them at start,
-// and that management status carries them.
 func TestBuildInfoFromLinker(t *testing.T) {
 	t.Parallel()
 	const (
@@ -37,7 +33,6 @@ func TestBuildInfoFromLinker(t *testing.T) {
 	}
 	want := "pluxy " + version + " (" + commit + ", " + built + ")"
 
-	// The config file named here does not exist: -version must exit 0 before it reads any config.
 	out, err := exec.Command(bin, "-version", "-config", filepath.Join(t.TempDir(), "missing.json")).CombinedOutput()
 	if err != nil || string(out) != want+"\n" {
 		t.Fatalf("-version: %v\n%s\nwant exit 0 and exactly %q", err, out, want)
@@ -64,9 +59,6 @@ func TestBuildInfoFromLinker(t *testing.T) {
 	}
 }
 
-// TestBuildInfoDefaults checks the build made without -ldflags and without the checkout's
-// commit, as TestMain makes it (-buildvcs=false): -version still prints exactly one line, which
-// says in words that the build recorded no commit or date.
 func TestBuildInfoDefaults(t *testing.T) {
 	out, err := exec.Command(filepath.Join(binDir, "pluxy"), "-version").CombinedOutput()
 	if want := "pluxy dev (no commit or build date recorded)\n"; err != nil || string(out) != want {
@@ -74,8 +66,6 @@ func TestBuildInfoDefaults(t *testing.T) {
 	}
 }
 
-// startSafeCore runs the program at bin in safe mode, with no extensions and a management key,
-// and returns its base URL and the lines it logged before it started listening.
 func startSafeCore(t *testing.T, bin string) (string, []string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "config.json")
@@ -106,7 +96,7 @@ func startSafeCore(t *testing.T, bin string) (string, []string) {
 		t.Logf("core: %.4096s", line)
 		logged = append(logged, line)
 		if addr, ok := strings.CutPrefix(line, "pluxy: listening on "); ok {
-			go io.Copy(io.Discard, stderr) // keep draining what core logs later
+			go io.Copy(io.Discard, stderr)
 			return addr, logged
 		}
 	}

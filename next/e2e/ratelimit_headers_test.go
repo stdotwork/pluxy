@@ -10,7 +10,6 @@ import (
 )
 
 func TestRateLimitHeadersForwarding(t *testing.T) {
-	// Fake Anthropic Messages upstream that attaches documented rate-limit headers plus sensitive headers.
 	claudeUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("anthropic-ratelimit-requests-limit", "50")
 		w.Header().Set("anthropic-ratelimit-requests-remaining", "49")
@@ -20,7 +19,6 @@ func TestRateLimitHeadersForwarding(t *testing.T) {
 		w.Header().Set("anthropic-ratelimit-output-tokens-limit", "8000")
 		w.Header().Set("anthropic-priority-input-tokens-limit", "100000")
 		w.Header().Set("anthropic-fast-output-tokens-remaining", "50000")
-		// Sensitive or non-rate-limit headers that must never be forwarded.
 		w.Header().Set("Set-Cookie", "session=secret-cookie")
 		w.Header().Set("Anthropic-Organization-Id", "org_secret_123")
 		w.Header().Set("Anthropic-Workspace-Id", "wrk_secret_456")
@@ -51,7 +49,6 @@ func TestRateLimitHeadersForwarding(t *testing.T) {
 	}))
 	defer claudeUpstream.Close()
 
-	// Fake OpenAI Chat Completions upstream with OpenAI + OpenRouter rate-limit headers plus sensitive headers.
 	chatUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("x-ratelimit-limit-requests", "60")
 		w.Header().Set("x-ratelimit-remaining-requests", "59")
@@ -62,7 +59,6 @@ func TestRateLimitHeadersForwarding(t *testing.T) {
 		w.Header().Set("x-ratelimit-limit-project-tokens", "60000")
 		w.Header().Set("x-ratelimit-remaining-project-tokens", "57000")
 		w.Header().Set("x-ratelimit-reset-project-tokens", "3s")
-		// Sensitive or non-rate-limit headers that must never be forwarded.
 		w.Header().Set("Set-Cookie", "cf_clearance=secret")
 		w.Header().Set("Openai-Organization", "org-secret-789")
 		w.Header().Set("Openai-Project", "proj_secret_abc")
@@ -90,7 +86,6 @@ func TestRateLimitHeadersForwarding(t *testing.T) {
 	}))
 	defer chatUpstream.Close()
 
-	// Fake OpenAI Responses upstream (served via openai-compatible wire_api: responses).
 	responsesUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("x-ratelimit-limit-requests", "100")
 		w.Header().Set("x-ratelimit-remaining-requests", "98")
@@ -267,7 +262,6 @@ func TestRateLimitHeadersForwarding(t *testing.T) {
 	})
 
 	t.Run("cross-format drops foreign rate-limit headers", func(t *testing.T) {
-		// Claude upstream -> OpenAI Chat client: no anthropic-ratelimit-* headers.
 		resp := doPost(t, claudeBase, "/v1/chat/completions", `{"model":"claude-test","messages":[{"role":"user","content":"hi"}]}`)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("claude->chat status=%d", resp.StatusCode)
@@ -277,7 +271,6 @@ func TestRateLimitHeadersForwarding(t *testing.T) {
 		}
 		assertNoSensitive(t, resp.Header)
 
-		// OpenAI Chat upstream -> Anthropic Messages client: no x-ratelimit-* headers.
 		resp = doPost(t, oaiBase, "/v1/messages", `{"model":"chat-test","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("chat->messages status=%d", resp.StatusCode)
@@ -287,7 +280,6 @@ func TestRateLimitHeadersForwarding(t *testing.T) {
 		}
 		assertNoSensitive(t, resp.Header)
 
-		// OpenAI Chat upstream -> Gemini client: Gemini documents no rate-limit headers.
 		resp = doPost(t, oaiBase, "/v1beta/models/chat-test:generateContent", `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("chat->gemini status=%d", resp.StatusCode)
@@ -299,7 +291,6 @@ func TestRateLimitHeadersForwarding(t *testing.T) {
 	})
 
 	t.Run("429 error replies forward rate-limit headers on same format only", func(t *testing.T) {
-		// OpenRouter-style 429 on Chat -> Chat client gets X-RateLimit-Limit/Remaining/Reset.
 		resp := doPost(t, oaiBase, "/v1/chat/completions", `{"model":"chat-429-same","messages":[{"role":"user","content":"trigger-429"}]}`)
 		if resp.StatusCode != http.StatusTooManyRequests {
 			t.Fatalf("chat 429 status=%d", resp.StatusCode)
@@ -315,7 +306,6 @@ func TestRateLimitHeadersForwarding(t *testing.T) {
 		}
 		assertNoSensitive(t, resp.Header)
 
-		// Claude 429 -> Messages client gets anthropic-ratelimit-requests-limit.
 		resp = doPost(t, claudeBase, "/v1/messages", `{"model":"claude-429-same","max_tokens":16,"messages":[{"role":"user","content":"trigger-429"}]}`)
 		if resp.StatusCode != http.StatusTooManyRequests {
 			t.Fatalf("claude 429 status=%d", resp.StatusCode)
@@ -325,7 +315,6 @@ func TestRateLimitHeadersForwarding(t *testing.T) {
 		}
 		assertNoSensitive(t, resp.Header)
 
-		// Claude 429 -> Chat client must NOT get anthropic-ratelimit-requests-limit.
 		resp = doPost(t, claudeBase, "/v1/chat/completions", `{"model":"claude-429-cross","messages":[{"role":"user","content":"trigger-429"}]}`)
 		if resp.StatusCode != http.StatusTooManyRequests {
 			t.Fatalf("claude->chat 429 status=%d", resp.StatusCode)

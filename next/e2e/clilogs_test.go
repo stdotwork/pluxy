@@ -9,14 +9,11 @@ import (
 	"testing"
 )
 
-// The pluxy command reads the error logs and request logs, clears core's log and exports the
-// recorded requests, against a real core.
 func TestCLILogsAndUsageExport(t *testing.T) {
 	c := startManaged(t, false)
 	env := []string{"PLUXY_URL=" + c.base, "PLUXY_MANAGEMENT_KEY=" + managementKey}
 	c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"observability": {"logs": {"logging-to-file": true}}}`)
 
-	// One request that fails (an error log) and one that succeeds with request-log on (a request log).
 	if code, _ := requestWithSecrets(t, c.base, "nobody"); code != http.StatusNotFound {
 		t.Fatalf("pinned to no account: %d", code)
 	}
@@ -49,7 +46,6 @@ func TestCLILogsAndUsageExport(t *testing.T) {
 		t.Fatalf("logs request of an unknown trace: %s", r)
 	}
 
-	// The record has the successful request, in the panel's columns.
 	r = runCLI(t, env, "usage", "export", "--model", "gpt-4o")
 	lines := strings.Split(strings.TrimSuffix(r.stdout, "\r\n"), "\r\n")
 	if r.code != 0 || r.stderr != "" || lines[0] != "Time,Model,Provider,Account,Client key,Failed,Status,Latency,Tokens,Trace ID" ||
@@ -60,7 +56,6 @@ func TestCLILogsAndUsageExport(t *testing.T) {
 		t.Fatalf("usage export --json: %s", r)
 	}
 
-	// Clearing empties main.log and leaves the request and error logs.
 	if r := runCLI(t, env, "logs", "clear"); r.code != 0 || !strings.Contains(r.stdout, "main.log emptied") || !strings.Contains(r.stdout, "request logs and error logs are kept") {
 		t.Fatalf("logs clear: %s", r)
 	}

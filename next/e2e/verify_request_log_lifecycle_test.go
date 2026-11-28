@@ -14,11 +14,6 @@ import (
 	"time"
 )
 
-// Real clients hit the four API families and legacy completions at the same time. Every
-// request log must be a whole file of its own, its body and reply intact, including the failed
-// request and the streamed reply. This covers the real-world classes where logging consumed or
-// corrupted the request body, where streamed chunks went missing, and where concurrent writes
-// left logs absent or incomplete.
 func TestVerifyRequestLogLifecycleAcrossConcurrentPaths(t *testing.T) {
 	u := answeringUpstream(t)
 	reply := u.streamReply
@@ -88,9 +83,6 @@ func TestVerifyRequestLogLifecycleAcrossConcurrentPaths(t *testing.T) {
 			t.Errorf("%s: the reply is missing its content: %s", cases[i].name, r.body)
 		}
 	}
-	// The logging did not corrupt what any request sent upstream. Reading each body as JSON
-	// catches the read-once and shared-body failures; the marker catches a body from another
-	// request in its place.
 	bodies, _ := u.received()
 	for _, tc := range cases {
 		marker := tc.body[strings.Index(tc.body, "verify-path-"):]

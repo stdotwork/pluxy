@@ -18,8 +18,6 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
-// Each newly offered API-key method creates a usable account, refuses a bad key with the
-// upstream's reason, and keeps keys out of management replies and logs.
 func TestProviderAPIKeyLogin(t *testing.T) {
 	for _, provider := range []string{"openai-compatible", "xai", "kimi"} {
 		t.Run(provider, func(t *testing.T) {
@@ -95,11 +93,9 @@ func TestProviderAPIKeyLogin(t *testing.T) {
 			}
 			var raw json.RawMessage
 			code := manage(t, base, "GET", "/login-methods", nil, &raw)
-			// Check discovery independently of account creation: the method was absent before this change.
 			if code != 200 {
 				t.Fatalf("login methods: %d", code)
 			}
-			// The response is keyed as extensions by the management API.
 			if err := json.Unmarshal(raw, &methods); err != nil {
 				t.Fatal(err)
 			}
@@ -184,11 +180,7 @@ func TestProviderAPIKeyLogin(t *testing.T) {
 			if len(accounts.Accounts) != 1 || accounts.Accounts[0].ID != "good" {
 				t.Fatalf("accounts: %s", raw)
 			}
-			// The credential store is outside this config folder. Nothing written beside the
-			// config, including config.json or any config.yaml, may contain the account's key.
 			files := 0
-			// Core's setup makes and removes temporary folders under state while this walks, so a
-			// path that has gone by the time it is read holds nothing to check.
 			err := filepath.WalkDir(filepath.Dir(configPath), func(path string, entry fs.DirEntry, err error) error {
 				if errors.Is(err, fs.ErrNotExist) {
 					return nil

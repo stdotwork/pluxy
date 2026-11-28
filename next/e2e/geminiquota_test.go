@@ -11,9 +11,6 @@ import (
 	"time"
 )
 
-// Gemini offers no quota endpoint, so GET /accounts/{id}/quota answers with what the account's
-// last HTTP 429 reply named (QuotaFailure limit, RetryInfo reset, ErrorInfo reason) and when it
-// was seen, and reports empty limits before any 429 has been seen.
 func TestGeminiQuotaFromLast429(t *testing.T) {
 	const apiKey = "AIza-e2e-gemini-quota-key"
 	upstream := newFakeGemini(t, func(w http.ResponseWriter, r *http.Request) {

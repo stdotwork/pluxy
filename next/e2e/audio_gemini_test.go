@@ -15,9 +15,6 @@ import (
 	"testing"
 )
 
-// TestGeminiAudioRoutesE2E exercises POST /v1/audio/speech and POST /v1/audio/transcriptions
-// through a real core against a fake Gemini upstream, and verifies that unsupported formats
-// (and /v1/audio/translations) fall through to a second account on the same model.
 func TestGeminiAudioRoutesE2E(t *testing.T) {
 	pcm := []byte{0x10, 0x20, 0x30, 0x40, 0x50, 0x60}
 	pcmB64 := base64.StdEncoding.EncodeToString(pcm)

@@ -13,25 +13,19 @@ import (
 	"time"
 )
 
-// An upstream's error that echoes a piece of the account's API key (its first 24 characters, then
-// "...", as many upstreams write a key they refuse) reaches neither the client, core's log, the
-// account's last error nor the request log, for any extension: core removes the pieces itself.
-// The key is fake.
-
 const pieceKey = "sk-a40-Qx7Rv2Lm9Tz4Wp8Ys3Nk6Jd1Hf5Gc0BqX"
 
-// pieceTarget is one extension, the client request that reaches it and the upstream's refusal.
 type pieceTarget struct {
 	name     string
-	dir      string // the extension's folder under binDir ("" for openai-compatible)
+	dir      string
 	model    string
-	path     string // the client's endpoint
+	path     string
 	body     string
-	logPref  string // the request log's name prefix for path
-	marker   string // the upstream's message before the echoed key
+	logPref  string
+	marker   string
 	settings func(upURL string) map[string]any
 	auth     func(r *http.Request)
-	refusal  func(echo string) string // the upstream's 401 body with echo in its message
+	refusal  func(echo string) string
 }
 
 var pieceTargets = []pieceTarget{{
@@ -71,8 +65,6 @@ var pieceTargets = []pieceTarget{{
 	},
 }}
 
-// runPiece sends tg's request through core to tg's extension, whose upstream answers status with
-// body, and returns what that showed. It waits for core to log a line holding wait.
 func runPiece(t *testing.T, tg pieceTarget, status int, body, wait string) leakRun {
 	t.Helper()
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -153,7 +145,6 @@ func TestUpstreamErrorKeyPiece(t *testing.T) {
 				t.Errorf("status %d, want 401: %s", r.status, r.body)
 			}
 			r.wantNoSecret(t, piece, piece[8:16])
-			// The rest of the message is kept in each place.
 			for _, place := range []struct{ name, text string }{{"client", r.body}, {"last error", r.lastError}, {"request log", r.reqLog}} {
 				if !strings.Contains(place.text, tg.marker) {
 					t.Errorf("the %s lost the upstream's message %q: %s", place.name, tg.marker, place.text)
@@ -170,8 +161,6 @@ func TestUpstreamErrorKeyPiece(t *testing.T) {
 	}
 }
 
-// A successful reply is the model's output: words in it that share characters with the account's
-// key come through as the upstream sent them, to the client and in the request log.
 func TestSuccessfulReplyKeepsKeyLikeWords(t *testing.T) {
 	const content = "Qx7Rv2Lm and Hf5Gc0Bq are fine"
 	reply, _ := json.Marshal(map[string]any{

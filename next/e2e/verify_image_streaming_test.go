@@ -15,9 +15,6 @@ import (
 	"testing"
 )
 
-// A streaming image edit must reach the client as SSE even when Codex's native edits
-// endpoint ignores stream=true and answers with one JSON Images API document. Otherwise an
-// SSE client gets no image event, although the upstream generated and charged for the image.
 func TestVerifyStreamingImageEditJSONFromCodexBecomesSSE(t *testing.T) {
 	var (
 		mu      sync.Mutex
@@ -43,7 +40,6 @@ func TestVerifyStreamingImageEditJSONFromCodexBecomesSSE(t *testing.T) {
 		accepts = append(accepts, r.Header.Get("Accept"))
 		mu.Unlock()
 
-		// The native endpoint ignores stream=true and returns one ordinary Images API body.
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		io.WriteString(w, `{"created":1713833628,"data":[{"b64_json":"aW1hZ2U=","revised_prompt":"an edited cat"}],"output_format":"png","size":"1024x1024","quality":"high","usage":{"input_tokens":10,"output_tokens":100,"total_tokens":110}}`)
 	}))
@@ -134,9 +130,6 @@ func TestVerifyStreamingImageEditJSONFromCodexBecomesSSE(t *testing.T) {
 	}
 }
 
-// When Codex's native edits endpoint ignores stream=true and answers with a JSON body larger than
-// its 64 MiB reply limit (maxEndpointReply), the extension must not buffer and convert it into a
-// completed image event; it must report an error event instead.
 func TestVerifyStreamingImageEditJSONOverReplyLimitFails(t *testing.T) {
 	const replyLimit = 64 << 20
 	u := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -146,7 +139,6 @@ func TestVerifyStreamingImageEditJSONOverReplyLimitFails(t *testing.T) {
 		}
 		_, _ = io.Copy(io.Discard, r.Body)
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		// Leading JSON whitespace pushes a valid small reply past maxEndpointReply.
 		pad := bytes.Repeat([]byte{' '}, 1<<20)
 		for written := 0; written < replyLimit; written += len(pad) {
 			if _, err := w.Write(pad); err != nil {

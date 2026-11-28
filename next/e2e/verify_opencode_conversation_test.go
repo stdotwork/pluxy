@@ -35,8 +35,6 @@ func verifyPost(t *testing.T, ctx context.Context, base, path string, headers ma
 	return resp
 }
 
-// verifyReadSSE reads a complete event stream as an Anthropic SDK does. It keeps the event name
-// and the JSON data so a test can talk about both the stream's ordering and its fields.
 func verifyReadSSE(t *testing.T, body io.Reader) []verifySSEEvent {
 	t.Helper()
 	sc := bufio.NewScanner(body)
@@ -102,10 +100,6 @@ func verifyText(events []verifySSEEvent) string {
 	return text.String()
 }
 
-// OpenCode's main turn sends a Messages stream with tools, executes the tool, and sends the
-// result back in the next turn. A reply must end the tool_use block and say stop_reason
-// tool_use so OpenCode runs the tool, and the result must reach a Chat upstream as a tool call
-// and its tool result rather than disappearing or ending the conversation.
 func TestVerifyOpenCodeStreamedToolConversation(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, body []byte) {
@@ -243,10 +237,6 @@ func TestVerifyOpenCodeStreamedToolConversation(t *testing.T) {
 	}
 }
 
-// OpenCode names a session in its headers, then asks for a title with a small streaming Messages
-// request. The title comes from the stream's text; without its terminal events OpenCode leaves
-// the timestamp placeholder. The headers also carry the parent session on subagent turns, so
-// title and subagent requests can share the main turn's cache and account.
 func TestVerifyOpenCodeTitleStream(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
@@ -294,10 +284,6 @@ func TestVerifyOpenCodeTitleStream(t *testing.T) {
 	}
 }
 
-// A child OpenCode session sends its own x-opencode-session-id but names its parent in
-// X-Session-Id, x-session-affinity and x-opencode-parent-session-id. With session affinity on,
-// the child must use the parent's account, as the main turn did, rather than round-robin to the
-// next account and split the conversation's cache.
 func TestVerifyOpenCodeSubagentKeepsParentAffinity(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) { okReply(w) }

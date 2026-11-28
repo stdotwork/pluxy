@@ -99,8 +99,6 @@ func TestCodexCatalogNoEnabledAccounts(t *testing.T) {
 	}
 }
 
-// An API key the provider refuses is not added: the sign-in ends failed and says so, and no account
-// exists. A key it accepts is added.
 func TestCodexAPIKeySignInChecksTheKey(t *testing.T) {
 	srv := codextest.New(t)
 	base := runCore(t, map[string]any{"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKey, "credentials_dir": filepath.Join(t.TempDir(), "credentials"), "extension": map[string]any{"manifest": filepath.Join(binDir, "codex", "pluxy-extension.json"), "accounts": []any{}}})
@@ -142,7 +140,6 @@ func TestCodexAPIKeySignInChecksTheKey(t *testing.T) {
 	if good := add("good", srv.IssueToken("text")); good.Login.State != "done" {
 		t.Fatalf("a good key: login %s %+v, want done", good.Login.State, good.Login.Error)
 	}
-	// The address the key was checked at is the account's own, so its requests go there too.
 	var list struct {
 		Accounts []struct {
 			ID       string         `json:"id"`

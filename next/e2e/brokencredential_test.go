@@ -12,8 +12,6 @@ import (
 	"github.com/stdotwork/pluxy/next/examples/oauth/oauthtest"
 )
 
-// brokenCredentialCore is a core with the example OAuth extension, no configured accounts, and
-// a credentials folder that stays in place when the core is stopped and started again.
 type brokenCredentialCore struct {
 	t          *testing.T
 	srv        *oauthtest.Server
@@ -58,7 +56,6 @@ func (c *brokenCredentialCore) tryStart() (string, *coreLog, func(), error) {
 	return startCoreStoppable(c.t, filepath.Join(binDir, "pluxy"), argv...)
 }
 
-// brokenAccountView is the account fields this test reads back.
 type brokenAccountView struct {
 	ID        string
 	Source    string
@@ -70,8 +67,6 @@ type brokenAccountView struct {
 	}
 }
 
-// One malformed credential file does not stop core: the good account still serves, the bad file
-// is listed as a broken account naming the file and the error, and deleting it removes the file.
 func TestBrokenCredentialFileDoesNotStopCore(t *testing.T) {
 	c := newBrokenCredentialCore(t)
 	base, stop := c.start()
@@ -116,14 +111,12 @@ func TestBrokenCredentialFileDoesNotStopCore(t *testing.T) {
 		t.Errorf("the broken account: %+v, want source login and nothing guessed", a)
 	}
 
-	// The good account still serves.
 	resp := post(t, context.Background(), base, clientKey, plainBody)
 	io.Copy(io.Discard, resp.Body)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("a request with the good account beside a malformed credential file: %d", resp.StatusCode)
 	}
-	// The broken account is never routed to.
 	var plan struct {
 		Order []struct{ ID string }
 	}
@@ -131,12 +124,10 @@ func TestBrokenCredentialFileDoesNotStopCore(t *testing.T) {
 		t.Errorf("route plan %+v (status %d), want work only", plan.Order, code)
 	}
 
-	// pluxy account list shows it.
 	if r := runCLI(t, nil, "account", "list", "--url", base, "--key", managementKey); r.code != 0 ||
 		!strings.Contains(r.stdout, "broken") || !strings.Contains(r.stdout, badPath) {
 		t.Fatalf("pluxy account list: %s\nwant the broken account with its file", r)
 	}
-	// Deleting it removes the file.
 	if code := manage(t, base, "DELETE", "/accounts/broken", nil, nil); code != http.StatusNoContent {
 		t.Fatalf("DELETE /accounts/broken: %d", code)
 	}
@@ -144,7 +135,6 @@ func TestBrokenCredentialFileDoesNotStopCore(t *testing.T) {
 		t.Fatalf("after DELETE, the broken file: %v, want it gone", err)
 	}
 
-	// A file fixed or written again is read normally on a restart.
 	stop()
 	good, err := os.ReadFile(filepath.Join(c.credDir, "work.json"))
 	if err != nil {

@@ -52,14 +52,10 @@ func writeFakeTool(t *testing.T, dir, name, script string) {
 	}
 }
 
-// isolatedSetupEnv is the whole environment of a core whose home is home and whose PATH holds
-// fakeBin and the system's own programs.
 func isolatedSetupEnv(home, fakeBin string) []string {
 	return append(testHomeEnv(home), "PATH="+fakeBin+string(os.PathListSeparator)+"/usr/bin:/bin")
 }
 
-// startSetupCore starts core on a new config in a folder of its own with env, and returns its
-// address, a management client for it, the config's path and a stop that ends core.
 func startSetupCore(t *testing.T, env []string, cfgPath, bundledIndex string) (string, *mgmt.Client, func()) {
 	t.Helper()
 	if _, err := os.Stat(cfgPath); err != nil {
@@ -114,17 +110,14 @@ func TestSetupScanKeepApplyDone(t *testing.T) {
 	home := t.TempDir()
 	fakeBin := t.TempDir()
 	writeFakeTool(t, fakeBin, "claude", `echo "2.4.1 (Claude Code)"`)
-	// A probe that hangs must be cut at 4 s and reported without a version.
 	writeFakeTool(t, fakeBin, "codex", `sleep 30`)
 
-	// Existing Codex sign-in (file existence only; never read tokens).
 	if err := os.MkdirAll(filepath.Join(home, ".codex"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(home, ".codex", "auth.json"), []byte(`{"tokens":"opaque"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Existing CLIProxyAPI setup with 2 auth files.
 	cpaDir := filepath.Join(home, ".cli-proxy-api")
 	if err := os.MkdirAll(cpaDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -148,7 +141,6 @@ func TestSetupScanKeepApplyDone(t *testing.T) {
 		t.Fatalf("GET /status: %d %s; want first_run true", code, statusBody)
 	}
 
-	// The first start scans once core listens; the hanging codex probe is cut at 4 s.
 	sv := waitForSetupScan(t, client)
 	if !sv.FirstRun {
 		t.Errorf("GET /setup first_run = false, want true")
@@ -169,7 +161,6 @@ func TestSetupScanKeepApplyDone(t *testing.T) {
 		t.Errorf("core.reachable_from_network = true, want false for 127.0.0.1")
 	}
 
-	// Picks order: providers in setup's order (codex, claude, openai-compatible).
 	if len(sv.Picks) != 3 || sv.Picks[0].ID != "pluxy/codex" || sv.Picks[1].ID != "pluxy/claude" || sv.Picks[2].ID != "pluxy/openai-compatible" {
 		t.Fatalf("picks = %+v", sv.Picks)
 	}
@@ -206,8 +197,6 @@ func TestSetupRestartApplyAndDone(t *testing.T) {
 	first := waitForSetupScan(t, client1)
 	stop1()
 
-	// After a restart GET /setup returns the kept scan at once, and core does not scan again
-	// on its own.
 	_, client, _ := startSetupCore(t, env, cfgPath, bundledIndex)
 	start := time.Now()
 	kept, err := client.Setup(context.Background())
@@ -225,7 +214,6 @@ func TestSetupRestartApplyAndDone(t *testing.T) {
 		t.Errorf("core scanned again on its own after a restart: %+v (%v)", again, err)
 	}
 
-	// POST /setup/scan returns at once with scanning: true, and scans.
 	scanning, err := client.SetupScan(context.Background())
 	if err != nil || !scanning.Scanning {
 		t.Fatalf("POST /setup/scan = %+v (%v); want scanning: true", scanning, err)
@@ -234,7 +222,6 @@ func TestSetupRestartApplyAndDone(t *testing.T) {
 		t.Errorf("POST /setup/scan: scanned_at %v, not after %v", rescanned.ScannedAt, first.ScannedAt)
 	}
 
-	// POST /setup/apply installs pluxy/claude from the bundled registry even when another pick fails.
 	applied, err := client.SetupApply(context.Background(), []string{"pluxy/claude", "nobody/missing"})
 	if err != nil || len(applied.Results) != 2 {
 		t.Fatalf("POST /setup/apply = %+v (%v)", applied, err)
@@ -250,7 +237,6 @@ func TestSetupRestartApplyAndDone(t *testing.T) {
 		t.Errorf("GET /packages = %+v (%v); want pluxy/claude", pkgs, err)
 	}
 
-	// POST /setup/done makes first_run false in GET /setup and GET /status.
 	if done, err := client.SetupDone(context.Background()); err != nil || done.FirstRun {
 		t.Errorf("POST /setup/done = %+v (%v)", done, err)
 	}
@@ -291,14 +277,12 @@ func TestCLISetupAndClientShow(t *testing.T) {
 		t.Errorf("pluxy setup --json picks = %+v", sv.Picks)
 	}
 
-	// In words, one line on standard error names the next step: here, the suggested pick.
 	r = runCLI(t, cliEnv, "setup")
 	if r.code != 0 || r.stderr != "Next: pluxy setup apply --yes installs what core suggests (pluxy/claude).\n" || strings.Contains(r.stdout, "Next:") {
 		t.Errorf("pluxy setup: %s", r)
 	}
 
 	r = runCLI(t, cliEnv, "client", "show", "claude-code")
-	// This core serves no model, so the text also holds the model placeholder and says so.
 	if r.code != 0 || r.stderr != "Replace <client-key> with a client key: core's config file holds them, and \"pluxy key add\" makes another.\nReplace <model-id> with the name of a model your accounts serve: \"pluxy model list\" lists them.\n" {
 		t.Fatalf("pluxy client show claude-code: %s", r)
 	}
@@ -312,7 +296,6 @@ func TestCLISetupAndClientShow(t *testing.T) {
 		t.Errorf("pluxy client show printed the management key!")
 	}
 
-	// Look up the client key ID via key list --json and pass --key-id.
 	kr := runCLI(t, cliEnv, "key", "list", "--json")
 	var keys struct {
 		Keys []struct {
@@ -331,14 +314,11 @@ func TestCLISetupAndClientShow(t *testing.T) {
 		t.Errorf("client show --key-id stderr: %q, want it to start %q", r.stderr, want)
 	}
 
-	// pluxy setup --yes --json applies the suggested picks and prints the apply reply.
 	r = runCLI(t, cliEnv, "setup", "--yes", "--json")
 	var reply mgmt.SetupApplyReply
 	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &reply) != nil || len(reply.Results) == 0 || reply.Results[0].ID != "pluxy/claude" || reply.Results[0].Status != "done" {
 		t.Errorf("pluxy setup --yes --json: %s", r)
 	}
-	// The provider runs and core has no account: the next step is to add one, after pluxy setup
-	// and after an apply that had nothing left to install.
 	const addAccount = "Next: add an account with pluxy account add pluxy/claude (pluxy account methods lists the ways to sign in).\n"
 	if r = runCLI(t, cliEnv, "setup"); r.code != 0 || r.stderr != addAccount {
 		t.Errorf("pluxy setup after the pick was applied: %s", r)
@@ -346,12 +326,10 @@ func TestCLISetupAndClientShow(t *testing.T) {
 	if r = runCLI(t, cliEnv, "setup", "apply", "--yes"); r.code != 0 || r.stdout != "no suggested picks to apply\n" || r.stderr != addAccount {
 		t.Errorf("pluxy setup apply --yes with nothing suggested: %s", r)
 	}
-	// A pick applied in words is followed by the step for the state it leaves.
 	if r = runCLI(t, cliEnv, "setup", "apply", "--pick", "pluxy/openai-compatible"); r.code != 0 || !strings.Contains(r.stdout, "pluxy/openai-compatible  done") ||
 		r.stderr != "Next: add an account with pluxy account add <provider> (pluxy account methods lists the providers and their ways to sign in).\n" {
 		t.Errorf("pluxy setup apply --pick: %s", r)
 	}
-	// Nothing left to apply: with --json, a usage error as an error object.
 	r = runCLI(t, cliEnv, "setup", "apply", "--yes", "--json")
 	if r.code != 2 || r.stdout != "" || !strings.HasPrefix(r.stderr, `{"error":{"code":"invalid_request"`) {
 		t.Errorf("pluxy setup apply --yes --json with nothing suggested: %s", r)
@@ -360,15 +338,12 @@ func TestCLISetupAndClientShow(t *testing.T) {
 	if r.code != 0 || !strings.Contains(r.stdout, `"first_run":false`) {
 		t.Errorf("pluxy setup done --json: %s", r)
 	}
-	// Setup has ended: no next step is named.
 	if r = runCLI(t, cliEnv, "setup"); r.code != 0 || r.stderr != "" || !strings.HasPrefix(r.stdout, "first_run: false") {
 		t.Errorf("pluxy setup after setup done: %s", r)
 	}
 }
 
-// GET /setup finds Claude Desktop, Grok Build and Hermes Agent where the desktop app looks for
-// them, and reports each as not installed when they are not there. Claude Desktop is never run
-// (it would open its window), so it has no version.
+// Claude Desktop is never run (it would open its window).
 func TestSetupScansDesktopTools(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX shell script fake tools")
@@ -385,14 +360,12 @@ func TestSetupScansDesktopTools(t *testing.T) {
 		fakeBin := t.TempDir()
 		ran := filepath.Join(t.TempDir(), "claude-desktop-ran")
 		if runtime.GOOS == "darwin" {
-			// An application bundle in the home folder's Applications.
 			if err := os.MkdirAll(filepath.Join(home, "Applications", "Claude.app"), 0o755); err != nil {
 				t.Fatal(err)
 			}
 		} else {
 			writeFakeTool(t, fakeBin, "claude-desktop", `echo ran >> `+ran+`; echo "9.9.9"`)
 		}
-		// Grok Build and Hermes Agent are in the folders their installers use, not on the PATH.
 		for rel, script := range map[string]string{
 			filepath.Join(".grok", "bin", "grok"):    `echo "grok 0.4.2"`,
 			filepath.Join(".local", "bin", "hermes"): `echo "Hermes Agent v1.2.3"`,
@@ -428,7 +401,6 @@ func TestSetupScansDesktopTools(t *testing.T) {
 	})
 
 	t.Run("absent", func(t *testing.T) {
-		// A PATH that holds only the fake folder and the system's, and a home with no tool in it.
 		_, client, _ := startSetupCore(t, isolatedSetupEnv(t.TempDir(), t.TempDir()), filepath.Join(t.TempDir(), "config.json"), "")
 		sv := waitForSetupScan(t, client)
 		for _, tool := range tools {

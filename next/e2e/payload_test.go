@@ -18,9 +18,6 @@ import (
 	"time"
 )
 
-// payloadUpstream is a fake provider that records the body of each POST. It answers a count
-// request with a token count, a streaming chat request with a short stream, the first POST with
-// a 429 when throttleFirst is set, and anything else with a 400.
 type payloadUpstream struct {
 	*httptest.Server
 	throttleFirst bool
@@ -75,7 +72,6 @@ func newPayloadUpstream(t *testing.T, throttleFirst bool) *payloadUpstream {
 	return u
 }
 
-// under returns the POSTs whose path starts with prefix.
 func (u *payloadUpstream) under(prefix string) []payloadPost {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -88,7 +84,6 @@ func (u *payloadUpstream) under(prefix string) []payloadPost {
 	return out
 }
 
-// at returns the value at a dotted path of a decoded JSON body, and whether it is there.
 func at(body map[string]any, path string) (any, bool) {
 	var cur any = body
 	for _, k := range strings.Split(path, ".") {
@@ -103,13 +98,11 @@ func at(body map[string]any, path string) (any, bool) {
 	return cur, true
 }
 
-// sameJSON reports whether v, decoded JSON, is the JSON text want.
 func sameJSON(v any, want string) bool {
 	var w any
 	return json.Unmarshal([]byte(want), &w) == nil && reflect.DeepEqual(v, w)
 }
 
-// toolNames returns the names of the tools in a body, in order.
 func toolNames(body map[string]any) []string {
 	var names []string
 	tools, _ := body["tools"].([]any)
@@ -123,7 +116,6 @@ func toolNames(body map[string]any) []string {
 	return names
 }
 
-// clientPost sends a client request with body to path and returns the reply's status and body.
 func clientPost(t *testing.T, base, path, body string, header map[string]string) (int, string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -143,9 +135,6 @@ func clientPost(t *testing.T, base, path, body string, header map[string]string)
 	return resp.StatusCode, string(b)
 }
 
-// payloadChannels are the payload rules' protocol for each provider extension, as docs/routing.md
-// ("Payload rules") lists them, and the member of its upstream body that holds the request ("" for the body).
-// Devin's upstream body is protobuf, which payload rules do not apply to.
 var payloadChannels = map[string]struct{ channel, root string }{
 	"pluxy/openai-compatible": {"openai", ""},
 	"pluxy/claude":            {"claude", ""},
@@ -156,9 +145,6 @@ var payloadChannels = map[string]struct{ channel, root string }{
 	"pluxy/meta":              {"meta", ""},
 }
 
-// The slice's check: every provider extension with a JSON upstream body applies the rules core
-// matched to the call, inside the member that holds the request, and only the rules of its own
-// channel.
 func TestPayloadEveryExtension(t *testing.T) {
 	for _, ext := range proxyExtensions {
 		ch, ok := payloadChannels[ext.id]
@@ -203,7 +189,6 @@ func TestPayloadEveryExtension(t *testing.T) {
 	}
 }
 
-// The payload section of today's core/config.example.yaml, uncommented, as a config.yaml has it.
 const examplePayload = `
 payload:
   default: # Default rules only set parameters when they are missing in the payload.
@@ -270,10 +255,6 @@ payload:
         - 'input.#(type=="additional_tools")#.tools.#(name=="functions")#.tools.#(name=="apply_patch")#'
 `
 
-// Today's example payload blocks work in a config.yaml: Codex gets service_tier priority on
-// gpt-5.4-fast, reasoning effort high, the raw response_format and no apply_patch tool; Claude
-// gets max_tokens 128000 over the client's; Gemini gets the thinking budget and the schema
-// removed (its filter runs after its default-raw). No notice calls payload unsupported.
 func TestPayloadExampleConfigYAML(t *testing.T) {
 	t.Parallel()
 	up := newPayloadUpstream(t, false)
@@ -339,9 +320,6 @@ requests:` + strings.ReplaceAll(examplePayload, "\n", "\n  "))
 		t.Fatalf("POSTs at the upstream: codex %d, claude %d, gemini %d, want 1 each", len(codex), len(claude), len(gemini))
 	}
 	c := codex[0].body
-	// Expected values: the example's rules, as the old engine applies them (sdk/payload testdata
-	// cases "example override codex service_tier on gpt-5.4-fast", "example override-raw
-	// response_format", "example filter codex flat tools, patch is first").
 	if v, _ := at(c, "service_tier"); v != "priority" {
 		t.Errorf("codex service_tier = %v, want priority; body %s", v, codex[0].raw)
 	}
@@ -354,12 +332,9 @@ requests:` + strings.ReplaceAll(examplePayload, "\n", "\n  "))
 	if names := toolNames(c); !reflect.DeepEqual(names, []string{"shell"}) {
 		t.Errorf("codex tool names %q, want only shell; body %s", names, codex[0].raw)
 	}
-	// "example override claude max_tokens".
 	if v, _ := at(claude[0].body, "max_tokens"); v != float64(128000) {
 		t.Errorf("claude max_tokens = %v, want 128000; body %s", v, claude[0].raw)
 	}
-	// "example filter gemini, both present": the default-raw writes the schema, the filter
-	// removes it and the client's thinking budget; the rest of generationConfig stays.
 	g := gemini[0].body
 	if _, ok := at(g, "generationConfig.thinkingConfig.thinkingBudget"); ok {
 		t.Errorf("gemini kept thinkingBudget; body %s", gemini[0].raw)
@@ -372,9 +347,6 @@ requests:` + strings.ReplaceAll(examplePayload, "\n", "\n  "))
 	}
 }
 
-// A default fills in a field the upstream body lacks and keeps the client's own, and a rule's
-// header condition matches the client's request headers ("example default gemini
-// thinkingBudget, every condition holds", "... field already present", "... header missing").
 func TestPayloadDefaultAndClientHeaders(t *testing.T) {
 	up := newPayloadUpstream(t, false)
 	base := runCore(t, map[string]any{
@@ -396,7 +368,7 @@ func TestPayloadDefaultAndClientHeaders(t *testing.T) {
 	for _, c := range []struct {
 		name, path, body string
 		header           map[string]string
-		want             any // nil: no budget
+		want             any
 	}{
 		{"missing", "/v1/chat/completions", chat, tier, float64(32768)},
 		{"the client's", "/v1beta/models/gemini-2.5-pro:generateContent", `{"contents":[{"role":"user","parts":[{"text":"hi"}]}],"generationConfig":{"thinkingConfig":{"thinkingBudget":1024}}}`, tier, float64(1024)},
@@ -417,9 +389,6 @@ func TestPayloadDefaultAndClientHeaders(t *testing.T) {
 	}
 }
 
-// A request that a 429 moves to another account has the rules applied to its body on each
-// account once: of two apply_patch tools the filter removes only the first ("example filter
-// codex flat tools, two patches: first only"), so applying it twice would remove both.
 func TestPayloadRetryAppliedOnce(t *testing.T) {
 	up := newPayloadUpstream(t, true)
 	account := func(id string) map[string]any {
@@ -467,8 +436,6 @@ func TestPayloadRetryAppliedOnce(t *testing.T) {
 	}
 }
 
-// Rules apply to a streaming request's body, which streams back to the client, to a token count
-// and to an endpoint call (Responses compaction).
 func TestPayloadStreamingCountAndEndpoint(t *testing.T) {
 	rules := map[string]any{"override": []any{map[string]any{"models": []any{map[string]any{"name": "m-payload"}}, "params": map[string]any{"pluxy_e2e": "set"}}}}
 	core := func(up *payloadUpstream, manifest string) string {
@@ -530,9 +497,6 @@ func TestPayloadStreamingCountAndEndpoint(t *testing.T) {
 	})
 }
 
-// A rule path outside the supported syntax, or a raw value that is not JSON, is refused when the
-// config loads and in a settings change, with the rule and path named; a valid change comes back
-// from GET /settings as sent, applies to the next request, and null removes it.
 func TestPayloadRefusedAndManaged(t *testing.T) {
 	badPath := map[string]any{"filter": []any{map[string]any{"models": []any{map[string]any{"name": "m-payload"}}, "params": []string{"tools.*.name"}}}}
 	badRaw := map[string]any{"default-raw": []any{map[string]any{"models": []any{map[string]any{"name": "m-payload"}}, "params": map[string]any{"a": "{not json"}}}}
@@ -631,7 +595,6 @@ func TestPayloadRefusedAndManaged(t *testing.T) {
 	if _, ok := file["payload"]; ok {
 		t.Errorf("payload null: the config file still has payload %s", file["payload"])
 	}
-	// The next request goes out without the removed rules.
 	pinned(t, base, "a", "m-payload")
 	posts = up.under("/a")
 	if len(posts) != 2 {

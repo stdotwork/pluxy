@@ -16,7 +16,6 @@ import (
 	"time"
 )
 
-// listedAccount is an account of GET /accounts, as far as the demo test reads it.
 type listedAccount struct {
 	ID             string `json:"id"`
 	Extension      string `json:"extension"`
@@ -27,10 +26,6 @@ type listedAccount struct {
 	} `json:"health"`
 }
 
-// panelcore -demo fills a real core with accounts in every state, usage over a week, three client
-// keys, a chain and request logs, as its package comment says; the test reads it all back through
-// the management API. Without -demo the one line it prints has the same four members. Core runs
-// in a home folder of panelcore's own: a Connect writes there, not in the caller's home.
 func TestPanelcoreDemo(t *testing.T) {
 	t.Parallel()
 	bin := filepath.Join(t.TempDir(), "panelcore")
@@ -38,7 +33,6 @@ func TestPanelcoreDemo(t *testing.T) {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("go build ./panelcore: %v\n%s", err, out)
 	}
-	// -listen picks the port: a free one, found the way the other tests' cores find theirs.
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -68,7 +62,7 @@ func TestPanelcoreDemo(t *testing.T) {
 	stopped := false
 	t.Cleanup(func() {
 		if !stopped {
-			stdin.Close() // panelcore stops core when its stdin ends
+			stdin.Close()
 			_ = cmd.Wait()
 		}
 		cancel()
@@ -118,8 +112,6 @@ func TestPanelcoreDemo(t *testing.T) {
 		}
 	}
 
-	// Accounts: 8 to 12, of at least three providers, in every state the product has but a
-	// broken credential file, with a very long name among them.
 	var accounts struct {
 		Accounts []listedAccount `json:"accounts"`
 	}
@@ -154,7 +146,6 @@ func TestPanelcoreDemo(t *testing.T) {
 		t.Errorf("account sources %v, want config and login", sources)
 	}
 
-	// Quota: windows near their limit on one account, none on another.
 	var quota struct {
 		Quota struct {
 			Limits []struct {
@@ -172,7 +163,6 @@ func TestPanelcoreDemo(t *testing.T) {
 		t.Errorf("borealis-main quota %+v, want no windows", quota.Quota.Limits)
 	}
 
-	// Client keys and the chain with its fallback.
 	var keys struct {
 		Keys []struct{ ID string } `json:"keys"`
 	}
@@ -191,7 +181,6 @@ func TestPanelcoreDemo(t *testing.T) {
 		t.Errorf("chains %+v, want one with a fallback step", chains.Chains)
 	}
 
-	// Usage over the last week: several models with tokens, three keys, failures, and days.
 	var sum usageSummary
 	get("/usage?since=30d&bucket=24h", &sum)
 	if sum.Requests < 300 || sum.Failure == 0 || sum.Tokens.Total == 0 {
@@ -219,14 +208,12 @@ func TestPanelcoreDemo(t *testing.T) {
 	if days < 7 {
 		t.Errorf("requests on %d days, want at least 7", days)
 	}
-	// The accounts of the usage are the accounts listed: no events under a name that is not one.
 	for _, g := range sum.Accounts {
 		if !slices.ContainsFunc(accounts.Accounts, func(a listedAccount) bool { return a.ID == g.Name }) {
 			t.Errorf("usage names the account %q, which is not listed", g.Name)
 		}
 	}
 
-	// Events: requests that fell back to another account, and failed ones with their request logs.
 	var events struct {
 		Events []struct {
 			ID       string `json:"id"`
@@ -253,8 +240,6 @@ func TestPanelcoreDemo(t *testing.T) {
 		t.Errorf("%d requests fell back, %d failed requests have a log; want some of both (of %d events)", fellBack, failedWithLog, len(events.Events))
 	}
 
-	// Running requests: at least two accounts have active_requests > 0 shortly after ready, and
-	// the total stays above zero over a few samples.
 	sampleActive := func() (withActive, total int, counts map[string]int) {
 		var cur struct {
 			Accounts []listedAccount `json:"accounts"`
@@ -291,8 +276,6 @@ func TestPanelcoreDemo(t *testing.T) {
 		}
 	}
 
-	// Core's home folder is panelcore's own, beside its config, not the home of whoever runs it:
-	// Connect writes Claude Code's settings there, and the caller's home stays untouched.
 	if code, raw := managedJSON(t, base, key, http.MethodPost, "/setup/clients/claude-code/connect", nil); code != http.StatusOK {
 		t.Errorf("connect claude-code: %d: %s", code, raw)
 	}
@@ -304,7 +287,6 @@ func TestPanelcoreDemo(t *testing.T) {
 		t.Errorf("Claude Code's settings in panelcore's home folder: %v: %s", err, b)
 	}
 
-	// Stopping panelcore ends promptly even with held requests in flight.
 	stopAt := time.Now()
 	stdin.Close()
 	err = cmd.Wait()

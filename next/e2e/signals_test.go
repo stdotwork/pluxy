@@ -11,10 +11,6 @@ import (
 	"time"
 )
 
-// TestStopRightAfterListening sends SIGTERM the moment core says where it listens, as a program
-// that starts core and may stop it at once does (the desktop app). Core must already handle it
-// then: it drains and exits 0, never killed by the signal. Repeated, since the gap it closes is
-// short: before the fix, about two runs in three were killed.
 func TestStopRightAfterListening(t *testing.T) {
 	for i := range 20 {
 		path := filepath.Join(t.TempDir(), "config.json")

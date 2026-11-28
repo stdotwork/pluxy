@@ -10,7 +10,6 @@ import (
 	"time"
 )
 
-// firstUsageEvent waits for the usage record to hold n events and returns them.
 func (c *mcore) waitUsageEvents(t *testing.T, n int) ([]usageEvent, string) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -26,9 +25,6 @@ func (c *mcore) waitUsageEvents(t *testing.T, n int) ([]usageEvent, string) {
 	}
 }
 
-// A request that fell back says how many attempts it took, what each hit, the last by "ok", and
-// why the account that answered was chosen; a request that went to one account and succeeded
-// carries no tried.
 func TestUsageSaysWhatAFallbackTried(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
@@ -58,12 +54,10 @@ func TestUsageSaysWhatAFallbackTried(t *testing.T) {
 	if e.Attempts != 2 || !slices.Equal(e.Tried, want) || e.Account != "second" || e.Tried[1].Account != resp.Header.Get("X-Pluxy-Account") {
 		t.Fatalf("attempts %d, tried %+v, want 2 and %+v; account %q\n%s", e.Attempts, e.Tried, want, e.Account, raw)
 	}
-	// The second account is a backup: the first, ahead of it in the order, could not take it.
 	if e.Why != "backup" {
 		t.Fatalf("why %q, want backup\n%s", e.Why, raw)
 	}
 
-	// The first account is cooling now: the next request goes to one account and succeeds.
 	resp = post(t, context.Background(), base, clientKey, plainBody)
 	io.Copy(io.Discard, resp.Body)
 	resp.Body.Close()
@@ -86,7 +80,6 @@ func TestUsageSaysWhatAFallbackTried(t *testing.T) {
 	}
 }
 
-// A request that failed on every account has the error body's tried in its event, exactly.
 func TestUsageTriedEqualsTheErrorsTriedWhenEveryAccountFails(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) { rateLimited(w) }
@@ -112,7 +105,6 @@ func TestUsageTriedEqualsTheErrorsTriedWhenEveryAccountFails(t *testing.T) {
 	}
 }
 
-// A single attempt that fails has one entry.
 func TestUsageOneFailedAttemptHasOneEntry(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) { rateLimited(w) }
@@ -129,14 +121,12 @@ func TestUsageOneFailedAttemptHasOneEntry(t *testing.T) {
 	}
 }
 
-// A stream that breaks after it began ends the list with the error's code.
 func TestUsageStreamBrokenAfterItBeganEndsTriedWithTheErrorCode(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		io.WriteString(w, `data: {"id":"c1","object":"chat.completion.chunk","created":1700000000,"model":"gpt-test","choices":[{"index":0,"delta":{"role":"assistant","content":"Hi"},"finish_reason":null}]}`+"\n\n")
 		w.(http.Flusher).Flush()
-		// The reply ends with no finish and no [DONE].
 	}
 	base := startExplainCore(t, u, nil, explainAccount{id: "only", key: "sk-a"})
 	ids, ext := publicIDs(t, base)
