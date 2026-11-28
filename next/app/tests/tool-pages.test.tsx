@@ -744,7 +744,7 @@ describe("models", () => {
         (i) => i.getAttribute("role") === "switch",
       ).length,
     ).toBe(0);
-    expect(fableRow?.textContent).toContain("Uses Sonnet's 1M context.");
+    expect(fableRow?.textContent).toContain("Follows Sonnet's 1M context switch.");
 
     await page.select("Fable", "walk-model-2");
     const fableSwitch = () =>
@@ -752,7 +752,7 @@ describe("models", () => {
         (i) => i.getAttribute("role") === "switch",
       );
     expect(fableSwitch()).toBeDefined();
-    expect(rowOf(page.root, "Fable")?.textContent).not.toContain("Uses Sonnet's 1M context.");
+    expect(rowOf(page.root, "Fable")?.textContent).not.toContain("Follows Sonnet's 1M context switch.");
 
     await toggle(fableSwitch(), true);
     await page.click("Connect Claude Code");
@@ -775,7 +775,7 @@ describe("models", () => {
 
     await page.select("Fable", "Same as Sonnet");
     expect(fableSwitch()).toBeUndefined();
-    expect(rowOf(page.root, "Fable")?.textContent).toContain("Uses Sonnet's 1M context.");
+    expect(rowOf(page.root, "Fable")?.textContent).toContain("Follows Sonnet's 1M context switch.");
     await page.click("Save");
     expect(applies(ch)[1]?.input).toMatchObject({
       fable: "",
