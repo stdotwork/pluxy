@@ -1,5 +1,3 @@
-//! Expected bytes here are written out by hand, never worked out by the package's code.
-
 use crate::omp::{apply_config, apply_models, read_back, Settings};
 use crate::yaml::{leaves, parse, Yamls};
 use crate::{settings, unmigrated, Selection};
@@ -121,7 +119,6 @@ fn a_key_with_yaml_syntax_is_quoted_and_reads_back_as_itself() {
 #[test]
 fn clear_takes_out_pluxys_values_keeping_the_persons_edits_and_entries() {
     let applied = MODELS_APPLIED;
-    // The person adds their own model entry under pluxy's provider.
     let current = MODELS_APPLIED.replace(
         "      type: openai-models-list\n",
         "      type: openai-models-list\n    models:\n      - id: their-model\n        contextWindow: 65536\n",
@@ -141,7 +138,6 @@ fn clear_takes_out_pluxys_values_keeping_the_persons_edits_and_entries() {
             "  pluxy:\n    models:\n      - id: their-model\n        contextWindow: 65536\nfutureSetting"
         )
     );
-    // Their theme and smol edits stay; their own default comes back.
     let cfg_applied = CONFIG.replace(
         "default: anthropic/claude-sonnet-5-5:high",
         "default: pluxy/deepseek-v4",
@@ -174,12 +170,10 @@ fn clear_takes_out_pluxys_values_keeping_the_persons_edits_and_entries() {
 #[test]
 fn clear_of_a_created_file_removes_it_even_after_the_writers_values_were_reordered() {
     let applied = apply_config(None, &s("a")).unwrap();
-    // Untouched: the original (no file) comes back.
     assert_eq!(
         Yamls.merge(None, Some(&applied), Some(&applied)).unwrap(),
         None
     );
-    // The same value written differently: nothing of the person's is left.
     let current = b"modelRoles: {default: pluxy/a}\n";
     assert_eq!(
         Yamls.merge(None, Some(&applied), Some(current)).unwrap(),
@@ -204,7 +198,6 @@ fn files_oh_my_pi_would_not_take_are_refused() {
     refused("", "modelRoles: [a]\n", "modelRoles");
     refused("", "modelRoles:\n  default: 3\n", "default model role");
     refused("", "a:\n\tb: 1\n", "YAML");
-    // The same writes refuse too, before anything is built.
     assert!(apply_models(Some(b"providers: [a]\n"), &s("m")).is_err());
     assert!(apply_config(Some(b"modelRoles: 1\n"), &s("m")).is_err());
 }
@@ -230,7 +223,6 @@ fn read_back_says_what_the_files_hold_never_the_key() {
             "model": "gpt-6.1-sol", "default_role": "pluxy/gpt-6.1-sol", "legacy": true})
     );
     assert!(!v.to_string().contains("k-1"));
-    // Another core's address, or the default role elsewhere: needs an update.
     let other = read_back(
         Some(MODELS_APPLIED.as_bytes()),
         Some(&cfg),
@@ -259,7 +251,6 @@ fn settings_refuse_keys_oh_my_pi_would_run_and_selectors_that_are_not_one_model(
         assert!(settings(&input(bad), "k-1").is_err(), "{bad:?}");
     }
     assert!(settings(&json!({"base_url": "ftp://x", "model": "m"}), "k-1").is_err());
-    // A thinking suffix or a provider-style ID is a model ID Oh My Pi takes.
     assert!(settings(&input("qwen3:8b"), "k-1").is_ok());
 }
 
@@ -317,10 +308,8 @@ fn a_document_that_is_only_null_takes_a_mapping() {
         let out = text(apply_config(Some(null.as_bytes()), &s("m")).unwrap());
         assert_eq!(out, "modelRoles:\n  default: pluxy/m\n", "{null:?}");
     }
-    // The comments of a null document stay.
     let out = text(apply_config(Some(b"# mine\nnull\n"), &s("m")).unwrap());
     assert_eq!(out, "# mine\nmodelRoles:\n  default: pluxy/m\n");
-    // A file of only comments keeps them.
     let out = text(apply_config(Some(b"# only a comment\n"), &s("m")).unwrap());
     assert_eq!(out, "# only a comment\nmodelRoles:\n  default: pluxy/m\n");
 }
@@ -364,7 +353,6 @@ fn a_list_of_default_selectors_is_the_persons_model_and_clear_puts_it_back() {
             json!("not-configured")
         )
     );
-    // Even a list naming pluxy's model first is not pluxy's single default.
     let ours = "modelRoles:\n  default: [pluxy/m, openai/x]\n";
     assert_eq!(
         read_back(None, Some(ours.as_bytes()), None).unwrap()["model"],
@@ -372,7 +360,6 @@ fn a_list_of_default_selectors_is_the_persons_model_and_clear_puts_it_back() {
     );
     let applied = text(apply_config(Some(cfg.as_bytes()), &s("m")).unwrap());
     assert_eq!(applied, "modelRoles:\n  default: pluxy/m\n  smol: a\n");
-    // The person changes smol; Clear puts their list back and keeps their smol.
     let current = applied.replace("smol: a", "smol: b");
     let out = Yamls
         .merge(
@@ -386,6 +373,5 @@ fn a_list_of_default_selectors_is_the_persons_model_and_clear_puts_it_back() {
         parse(Some(&out)).unwrap(),
         json!({"modelRoles": {"default": ["anthropic/claude-opus-5-5", "openai/gpt-6.1-sol"], "smol": "b"}})
     );
-    // A list holding anything but text is refused.
     assert!(read_back(None, Some(b"modelRoles:\n  default: [1]\n"), None).is_err());
 }

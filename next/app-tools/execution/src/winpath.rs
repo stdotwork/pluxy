@@ -1,10 +1,3 @@
-//! Windows paths as a person reads them: the plain form `C:\…` (or `\\server\share\…`) of a
-//! resolved path, which Windows reports as `\\?\C:\…`. The plain form is used only when it names
-//! the same file: Windows rewrites a plain path whose names end in a dot or a blank, or are device
-//! names (`NUL`, `COM1`, …), and the `\\?\` form is the only one for those. Such a path is refused,
-//! so the confirmation never shows one path while another is used.
-
-/// The plain form of a resolved path p (as `std::fs::canonicalize` gives it), or why it has none.
 pub fn plain(p: &str) -> Result<String, String> {
     let s = if let Some(rest) = p.strip_prefix(r"\\?\UNC\") {
         format!(r"\\{rest}")

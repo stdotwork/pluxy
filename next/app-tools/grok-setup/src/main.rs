@@ -6,17 +6,12 @@ use pluxy_transactions::{backup_call, data_dir, sha256_of, Pin, Selection, Targe
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-/// The one set this tool applies: Grok Build's config.toml.
 const SET: &str = "grok";
-/// The most model entries one apply writes.
 pub const MODELS_MAX: usize = 256;
-/// The longest model text the old app took (its pickers' custom values).
 const TEXT_MAX: usize = 240;
 
 struct Grok;
 
-/// Grok Build's config in the app's home folder (the tool's environment has no GROK_HOME: a
-/// person who moved it selects that file or folder).
 fn default_file() -> Result<PathBuf, Error> {
     std::env::var_os("HOME")
         .filter(|h| !h.is_empty())
@@ -24,7 +19,6 @@ fn default_file() -> Result<PathBuf, Error> {
         .ok_or_else(|| Error::unavailable("the app gave no home folder (HOME)"))
 }
 
-/// The input's one target, read with f: the config is written alone.
 fn one<T>(input: &Value, f: fn(&Value) -> Result<T, Error>) -> Result<T, Error> {
     match input["targets"].as_array().map(Vec::as_slice) {
         Some([t]) => f(t),
@@ -32,7 +26,6 @@ fn one<T>(input: &Value, f: fn(&Value) -> Result<T, Error>) -> Result<T, Error> 
     }
 }
 
-/// The selection a preview names: its one target, or Grok Build's user config.
 fn selection(input: &Value) -> Result<Selection, Error> {
     match input.get("targets") {
         None => Ok(Selection::File(default_file()?)),
@@ -40,17 +33,11 @@ fn selection(input: &Value) -> Result<Selection, Error> {
     }
 }
 
-/// What a preview shows of the config in bytes. A config Grok Build would not take, or Apply
-/// could not edit, is pinned all the same, so Restore Backup still reaches it: its `state` is
-/// `refused` and `reason` says why apply and clear refuse it.
 fn settings_of(bytes: Option<&[u8]>, base_url: Option<&str>) -> Value {
     config::read_back(bytes, base_url)
         .unwrap_or_else(|e| json!({"state": "refused", "reason": e.message}))
 }
 
-/// Runs read (a preview and the config's bytes) again once when the bytes it read are not the
-/// ones it pinned (another program wrote the file between the two reads); refuses if they differ
-/// again, so the values shown are always those of the file pinned.
 fn pinned_read(
     mut read: impl FnMut() -> Result<(Value, Option<Vec<u8>>), Error>,
 ) -> Result<(Value, Option<Vec<u8>>), Error> {
@@ -65,8 +52,6 @@ fn pinned_read(
     ))
 }
 
-/// field of v as a short text: 1 to 240 characters with no control characters (none empty when
-/// may_be_empty), and with no white space when bare.
 fn text(v: &Value, field: &str, may_be_empty: bool, bare: bool) -> Result<String, Error> {
     let s = v[field].as_str().unwrap_or_default().trim().to_string();
     let bad = (s.is_empty() && !may_be_empty)
@@ -82,7 +67,6 @@ fn text(v: &Value, field: &str, may_be_empty: bool, bare: bool) -> Result<String
     Ok(s)
 }
 
-/// What an apply's input asks for, with key, the secret its `key` field delivered.
 fn settings(input: &Value, key: &str) -> Result<Settings, Error> {
     let base = input["base_url"].as_str().unwrap_or_default();
     let url_ok = (base.starts_with("http://") || base.starts_with("https://"))
@@ -101,7 +85,6 @@ fn settings(input: &Value, key: &str) -> Result<Settings, Error> {
             "the key is empty or not a usable key",
         ));
     }
-    // Grok Build expands `$NAME` in its config's strings, so such a key would not be the key.
     if key.contains('$') {
         return Err(Error::invalid_request(
             "the key holds a $, which Grok Build would read as a variable: use a key without one",
@@ -148,10 +131,6 @@ fn settings(input: &Value, key: &str) -> Result<Settings, Error> {
     })
 }
 
-/// How the launcher starts Grok Build: in a terminal, with no arguments (its interactive session,
-/// in the launcher's working directory). The program is the copy Grok Build's install script puts
-/// in `~/.grok/bin` (often not on a desktop session's PATH; `grok`, or `grok.exe` from
-/// `install.ps1` on Windows), when home has one there that this system runs, else `grok` from PATH.
 fn recipe(os: &str, home: Option<&Path>) -> Value {
     let name = if os == "windows" { "grok.exe" } else { "grok" };
     let installed = home.map(|h| h.join(".grok").join("bin").join(name));
@@ -165,7 +144,6 @@ fn recipe(os: &str, home: Option<&Path>) -> Value {
 impl Handler for Grok {
     fn call(&self, call: &Call) -> Result<Value, Error> {
         let input = &call.input;
-        // The backup browser: manual backups of the config, diffed by setting name.
         if call.op.starts_with("backup-") {
             let tx = Transactions::new(call, data_dir()?);
             if let Some(r) = backup_call(call, &tx, SET, &config::leaves) {
@@ -208,8 +186,6 @@ impl Handler for Grok {
                 &Checked,
                 &mut |_| {},
             ),
-            // Restore Backup puts the original back whatever the file holds now: the person's
-            // way back always works.
             "restore" => Transactions::new(call, data_dir()?).restore(
                 SET,
                 &[one(input, Pin::from_json)?],

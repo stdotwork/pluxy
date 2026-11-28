@@ -44,7 +44,6 @@ fn users_are_people_with_a_login_shell_and_root_last() {
 
 #[test]
 fn the_default_user_is_who_the_distribution_starts_as() {
-    // Right after `wsl --install --no-launch` the default user is root.
     let v = users(&format!("root\naarch64\n{PASSWD}")).unwrap();
     assert_eq!(v["default"], "root");
     assert_eq!(v["arch"], "arm64");
@@ -79,12 +78,10 @@ fn drives_are_wsls_mounts_of_one_letter_folders() {
         ])
     );
     assert_eq!(root, "/mnt/");
-    // WSL 1 mounts drives as drvfs; a custom automount root.
     let wsl1 = "10 1 0:44 / /win/c rw,noatime - drvfs C:\\134 rw,case=off\n";
     let (d, root) = drives(wsl1);
     assert_eq!(d, json!([{"letter": "c", "path": "/win/c", "exec": true}]));
     assert_eq!(root, "/win/");
-    // No drive mounted (automount off).
     let (d, root) = drives("1 0 8:32 / / rw - ext4 /dev/sdc rw\n");
     assert_eq!(d, json!([]));
     assert!(root.is_null());
@@ -136,7 +133,6 @@ fn failures_say_whether_the_distribution_or_the_user_is_missing() {
     let e = failure(-1, "User not found.", "Ubuntu", Some("zed"));
     assert_eq!(e.code, "not_found");
     assert!(e.message.contains("user zed was not found"), "{e}");
-    // WSL 1 gives a connection error for a missing user.
     let e = failure(-1, "Error: 0xd000020c", "Ubuntu", Some("zed"));
     assert_eq!(e.code, "not_found");
     assert!(e.message.contains("or it could not be started"), "{e}");
@@ -146,7 +142,6 @@ fn failures_say_whether_the_distribution_or_the_user_is_missing() {
 
 #[test]
 fn of_mounts_stacked_on_one_folder_the_last_counts() {
-    // A tmpfs mounted over the drive at /mnt/c: it is no drive now. A noexec mount over /mnt/d.
     let stacked = "\
 1 0 8:32 / / rw - ext4 /dev/sdc rw
 2 1 0:52 / /mnt/c rw - 9p C:\\134 rw,aname=drvfs
@@ -159,10 +154,6 @@ fn of_mounts_stacked_on_one_folder_the_last_counts() {
     assert_eq!(root, "/mnt/");
 }
 
-/// The host makes its record of an environment from `check`'s answer (`Record::from_check` in
-/// `next/app/src-tauri`, whose test reads this same file). This is that answer for the output
-/// below, with the `wsl` version `check` adds on Windows, so a change to either side's fields
-/// breaks one of the two tests.
 #[test]
 fn check_answers_what_the_hosts_record_reads() {
     let out = format!("bob\n1001\n/home/bob\nx86_64\nUbuntu\n{MOUNTINFO}");

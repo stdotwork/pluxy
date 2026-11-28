@@ -9,13 +9,10 @@ use pluxy_transactions::{
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-/// The one set this tool applies: config.toml and the catalog, in that order.
 const SET: &str = "codex";
 
 struct Codex;
 
-/// Codex's folder in the app's home folder (the tool's environment has no CODEX_HOME: a person
-/// who moved it selects that folder).
 fn codex_home() -> Result<PathBuf, Error> {
     std::env::var_os("HOME")
         .filter(|h| !h.is_empty())
@@ -23,7 +20,6 @@ fn codex_home() -> Result<PathBuf, Error> {
         .ok_or_else(|| Error::unavailable("the app gave no home folder (HOME)"))
 }
 
-/// The input's two targets, read with f: config.toml, then the catalog.
 fn two<T>(input: &Value, f: fn(&Value) -> Result<T, Error>) -> Result<[T; 2], Error> {
     match input["targets"].as_array().map(Vec::as_slice) {
         Some([c, m]) => Ok([f(c)?, f(m)?]),
@@ -33,7 +29,6 @@ fn two<T>(input: &Value, f: fn(&Value) -> Result<T, Error>) -> Result<[T; 2], Er
     }
 }
 
-/// The selections a preview names: its two targets, or config.toml and the catalog in ~/.codex.
 fn selections(input: &Value) -> Result<[Selection; 2], Error> {
     match input.get("targets") {
         None => {
@@ -47,7 +42,6 @@ fn selections(input: &Value) -> Result<[Selection; 2], Error> {
     }
 }
 
-/// The path a selection names, as the person gave it (not the link's target).
 fn selected(s: &Selection) -> PathBuf {
     match s {
         Selection::File(f) => f.clone(),
@@ -67,19 +61,15 @@ fn catalog_setting(config: &Selection, catalog: &Selection) -> String {
     m.to_string_lossy().into_owned()
 }
 
-/// Whether bytes are the catalog (JSON) rather than config.toml: TOML never starts with `{`.
+/// TOML never starts with `{`.
 fn is_json(bytes: &[u8]) -> bool {
     bytes.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'{')
 }
 
-/// An image holding nothing but white space is no file: Codex reads it as none.
 fn present(image: Option<&[u8]>) -> Option<&[u8]> {
     image.filter(|b| !b.iter().all(u8::is_ascii_whitespace))
 }
 
-/// The merge for Clear: the catalog's as JSON, config.toml's as TOML (told apart by the image
-/// Apply wrote, which is always the tool's own), each refusing a file Codex would not take as its
-/// own first. An empty original or current image is no file.
 pub(crate) struct Checked;
 
 impl Merge for Checked {
@@ -106,9 +96,6 @@ impl Merge for Checked {
     }
 }
 
-/// What a preview shows of the two files' bytes. Files Codex would not take are pinned all the
-/// same, so Restore Backup and the backups still reach them: `state` is `refused` and `reason`
-/// says why apply and clear refuse them.
 fn settings_of(config: Option<&[u8]>, catalog: Option<&[u8]>, base_url: Option<&str>) -> Value {
     let read = || -> Result<Value, Error> {
         let mut read = config::read_back(config, base_url)?;
@@ -120,12 +107,8 @@ fn settings_of(config: Option<&[u8]>, catalog: Option<&[u8]>, base_url: Option<&
     read().unwrap_or_else(|e| json!({"state": "refused", "reason": e.message}))
 }
 
-/// A preview and the bytes of both files it names.
 type Read = (Value, [Option<Vec<u8>>; 2]);
 
-/// Runs read (a preview and both files' bytes) again once when the bytes it read are not the ones
-/// it pinned (another program wrote a file between the two reads); refuses if they differ again,
-/// so the values shown are always those of the files pinned.
 fn pinned_read(mut read: impl FnMut() -> Result<Read, Error>) -> Result<Read, Error> {
     for _ in 0..2 {
         let (v, bytes) = read()?;
@@ -140,7 +123,6 @@ fn pinned_read(mut read: impl FnMut() -> Result<Read, Error>) -> Result<Read, Er
     ))
 }
 
-/// A file's settings for a backup's diff, whichever of the two it is.
 fn leaves(bytes: &[u8]) -> Option<Vec<(Vec<String>, Value)>> {
     if is_json(bytes) {
         json_leaves(bytes)
@@ -149,7 +131,6 @@ fn leaves(bytes: &[u8]) -> Option<Vec<(Vec<String>, Value)>> {
     }
 }
 
-/// What an apply's input asks for: config.toml's settings, with key, and the catalog's models.
 fn settings(
     input: &Value,
     key: &str,
@@ -260,8 +241,6 @@ fn settings(
     ))
 }
 
-/// The launch of target: Codex CLI in a terminal, Codex App (program, the full path the person
-/// names: Codex has no Linux app), or the Codex CLI background service's restart.
 fn recipe(target: &str, program: Option<&str>) -> Result<Value, Error> {
     let home = codex_home()?;
     let home = home.parent().unwrap_or(Path::new("/"));
@@ -288,7 +267,6 @@ fn recipe(target: &str, program: Option<&str>) -> Result<Value, Error> {
 impl Handler for Codex {
     fn call(&self, call: &Call) -> Result<Value, Error> {
         let input = &call.input;
-        // The backup browser: manual backups of both files, diffed by setting name.
         if call.op.starts_with("backup-") {
             let tx = Transactions::new(call, data_dir()?);
             if let Some(r) = backup_call(call, &tx, SET, &leaves) {
@@ -344,8 +322,6 @@ impl Handler for Codex {
                 &Checked,
                 &mut |_| {},
             ),
-            // Restore Backup puts the originals back whatever the files hold now: the person's
-            // way back always works.
             "restore" => Transactions::new(call, data_dir()?).restore(
                 SET,
                 &two(input, Pin::from_json)?,

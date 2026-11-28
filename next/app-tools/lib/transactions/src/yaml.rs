@@ -1,15 +1,3 @@
-//! YAML config files, read and edited in place (feature `yaml`). A writer tool keeps what it
-//! knows about its own file; this is the machinery all of them need.
-//!
-//! A file is read with saphyr (YAML 1.2) into a JSON value: that value is what the writer reasons
-//! about, merges and diffs. Edits go through yaml-edit's lossless tree, so comments, key order,
-//! quoting and indentation the person chose stay; only the keys whose values change are touched.
-//! Every edited text is read again and must hold exactly the intended value; otherwise nothing is
-//! written.
-//!
-//! `product` in the functions below is the tool's program as the person knows it (such as "Oh My
-//! Pi"); it names the program in the one refusal that is about what that program's settings use.
-
 use crate::{json_leaves, merge_value, Merge};
 use pluxy_program::Error;
 use saphyr::{LoadableYamlNode, Scalar, Yaml};
@@ -17,8 +5,6 @@ use serde_json::{Map, Number, Value};
 use std::str::FromStr;
 use yaml_edit::{Document, Mapping, MappingBuilder, Sequence, SequenceBuilder, YamlFile};
 
-/// The value of a file's bytes (None: no file). No file, an empty one, one holding only comments
-/// and one whose document is `null` are an empty mapping; anything else must be one mapping.
 pub fn parse(bytes: Option<&[u8]>, product: &str) -> Result<Value, Error> {
     let Some(bytes) = bytes else {
         return Ok(Value::Object(Map::new()));
@@ -40,7 +26,6 @@ pub fn parse(bytes: Option<&[u8]>, product: &str) -> Result<Value, Error> {
     }
 }
 
-/// The JSON value of a YAML node: scalars as JSON scalars, mappings with their keys as text.
 fn value(y: &Yaml, product: &str) -> Result<Value, Error> {
     Ok(match y {
         Yaml::Value(s) => match s {
@@ -85,9 +70,6 @@ fn value(y: &Yaml, product: &str) -> Result<Value, Error> {
     })
 }
 
-/// The file's bytes edited from what they hold (current, their value) to want: keys want drops
-/// are removed, keys whose values differ are set, mappings on both sides are edited key by key.
-/// The result is read again and must be want exactly.
 pub fn edit(
     bytes: Option<&[u8]>,
     current: &Value,
@@ -115,8 +97,6 @@ pub fn edit(
             sync(&root, cur, want_map)?;
             finished(file.to_string())
         }
-        // No mapping yet: an empty document (or only comments) takes each key; a document that
-        // is only `null` (or `~`) has its value replaced by a new mapping, its comments kept.
         None => {
             for (k, v) in want_map {
                 set_doc(&doc, k, v)?;
@@ -137,7 +117,6 @@ pub fn edit(
     Ok(out.into_bytes())
 }
 
-/// text ending with one newline (an empty text stays empty).
 fn finished(mut text: String) -> String {
     if !text.is_empty() && !text.ends_with('\n') {
         text.push('\n');
@@ -145,8 +124,6 @@ fn finished(mut text: String) -> String {
     text
 }
 
-/// A new file holding want, after the full-line comments of text (whose document held no
-/// mapping).
 fn fresh(text: &str, want: &Map<String, Value>) -> Result<String, Error> {
     let file = YamlFile::from_str("")
         .map_err(|e| Error::internal(format!("cannot start a YAML file: {e}")))?;
@@ -163,7 +140,6 @@ fn fresh(text: &str, want: &Map<String, Value>) -> Result<String, Error> {
     Ok(out)
 }
 
-/// Edits mapping m (holding cur) to hold want.
 fn sync(m: &Mapping, cur: &Map<String, Value>, want: &Map<String, Value>) -> Result<(), Error> {
     for k in cur.keys().filter(|k| !want.contains_key(*k)) {
         m.remove(k.as_str());
@@ -183,7 +159,6 @@ fn sync(m: &Mapping, cur: &Map<String, Value>, want: &Map<String, Value>) -> Res
     Ok(())
 }
 
-/// What a value is set to: a block mapping or sequence built in v's order, or a scalar.
 enum Built {
     Map(Mapping),
     Seq(Sequence),
@@ -214,7 +189,6 @@ fn built(v: &Value) -> Result<Built, Error> {
     })
 }
 
-/// Sets key k of m to v.
 fn set(m: &Mapping, k: &str, v: &Value) -> Result<(), Error> {
     match built(v)? {
         Built::Map(x) => m.set(k, x),
@@ -228,7 +202,6 @@ fn set(m: &Mapping, k: &str, v: &Value) -> Result<(), Error> {
     Ok(())
 }
 
-/// Sets key k of an empty document d to v.
 fn set_doc(d: &Document, k: &str, v: &Value) -> Result<(), Error> {
     match built(v)? {
         Built::Map(x) => d.set(k, x),
@@ -282,15 +255,11 @@ fn pair(b: MappingBuilder, k: &str, v: &Value) -> Result<MappingBuilder, Error> 
     })
 }
 
-/// A YAML file's settings for a backup's diff (the library's JSON reading of its value).
 pub fn leaves(bytes: &[u8], product: &str) -> Option<Vec<(Vec<String>, Value)>> {
     let v = parse(Some(bytes), product).ok()?;
     json_leaves(&serde_json::to_vec(&v).ok()?)
 }
 
-/// Clear's three-way merge for YAML files: the library's merge of the values, written into the
-/// current file as the smallest edit. A file the writer created that ends up empty is removed.
-/// The tool's program is named as `product` is in [`parse`].
 pub struct Yamls(pub &'static str);
 
 impl Merge for Yamls {

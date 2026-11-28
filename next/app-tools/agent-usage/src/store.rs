@@ -1,28 +1,15 @@
-//! The hub's SQLite store, the only place usage is kept: per source file, its revision (size and
-//! modification time) and its rows per UTC hour and model; per source, its keyed events (schema 2:
-//! one record counted once whichever files hold it) and the files that reference each; the
-//! sources seen, with their labels and custom roots; the settings and the last sync time. Only the
-//! hub writes it.
-
 use pluxy_usage::Tokens;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-/// The store's own format version, in `meta`: 2 adds keyed events and each file's schema (the
-/// producer's, when the file was read). A store of format 1 is moved to 2 in place when opened, its
-/// rows kept and its files at schema 1.
 const FORMAT: &str = "2";
-/// The sync intervals the person may choose, in minutes (0: off), and the default.
 pub const INTERVALS: [u64; 5] = [0, 5, 15, 30, 60];
 pub const DEFAULT_INTERVAL: u64 = 5;
 
-/// A file's rows, summed per (UTC hour, model).
 pub type Rows = BTreeMap<(i64, String), Tokens>;
-/// A file's keyed events: key to (UTC hour, model, tokens).
 pub type Events = BTreeMap<String, (i64, String, Tokens)>;
 
-/// The tables format 2 adds.
 const EVENTS: &str = "CREATE TABLE IF NOT EXISTS events (
        id INTEGER PRIMARY KEY, source TEXT NOT NULL, key TEXT NOT NULL,
        hour INTEGER NOT NULL, model TEXT NOT NULL,
@@ -37,7 +24,6 @@ const EVENTS: &str = "CREATE TABLE IF NOT EXISTS events (
        PRIMARY KEY (file, event)) WITHOUT ROWID;
      CREATE INDEX IF NOT EXISTS refs_event ON refs (event);";
 
-/// Every row the queries count: a file's rows, and each keyed event once.
 const ALL_ROWS: &str = "(SELECT f.source AS source, u.hour AS hour, u.model AS model,
        u.input AS input, u.output AS output, u.cache_read AS cache_read,
        u.cache_write AS cache_write, u.reasoning AS reasoning, u.total AS total,
@@ -51,8 +37,6 @@ fn e(err: rusqlite::Error) -> String {
     err.to_string()
 }
 
-/// A source the store knows: its label, custom roots (none: the parser's defaults), last scan,
-/// and how many files and rows it holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Source {
     pub id: String,
@@ -69,9 +53,7 @@ pub struct Store {
 }
 
 impl Store {
-    /// Opens (making it when missing) the store at path, readable only by this user.
     pub fn open(path: &Path) -> Result<Store, String> {
-        // Made private before the store holds anything (create_new), and kept private after.
         match pluxy_files::create_new_private(path) {
             Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
             made => {
@@ -108,8 +90,6 @@ impl Store {
             .map_err(e)?;
         match format.as_deref() {
             Some(FORMAT) => {}
-            // New, or format 1: add format 2's tables and files' schema, and say so, in one
-            // transaction.
             None | Some("1") => {
                 db.execute_batch(&format!(
                     "BEGIN; {EVENTS}
@@ -131,7 +111,6 @@ impl Store {
         })
     }
 
-    /// Removes the store at path (with its journal) and opens a new, empty one.
     pub fn reset(path: &Path) -> Result<Store, String> {
         for suffix in ["", "-journal", "-wal", "-shm"] {
             let mut p = path.as_os_str().to_owned();
@@ -165,7 +144,6 @@ impl Store {
         .map_err(e)
     }
 
-    /// The sync interval in minutes.
     pub fn interval(&self) -> Result<u64, String> {
         Ok(self
             .meta("interval")?
@@ -178,7 +156,6 @@ impl Store {
         self.set_meta("interval", Some(minutes.to_string()))
     }
 
-    /// When the last sync ended (unix seconds).
     pub fn last_sync(&self) -> Result<Option<i64>, String> {
         Ok(self.meta("last_sync")?.and_then(|v| v.parse().ok()))
     }
@@ -187,7 +164,6 @@ impl Store {
         self.set_meta("last_sync", Some(at.to_string()))
     }
 
-    /// Records source when new.
     pub fn ensure_source(&self, source: &str) -> Result<(), String> {
         self.db
             .execute(
@@ -220,7 +196,6 @@ impl Store {
             .map_err(e)
     }
 
-    /// Source's custom roots (none: the parser's defaults).
     pub fn roots(&self, source: &str) -> Result<Option<Vec<String>>, String> {
         let r: Option<Option<String>> = self
             .db
@@ -247,7 +222,6 @@ impl Store {
             .map_err(e)
     }
 
-    /// Every source the store knows, by ID.
     pub fn sources(&self) -> Result<Vec<Source>, String> {
         let mut st = self
             .db
@@ -275,8 +249,6 @@ impl Store {
         rows.collect::<Result<_, _>>().map_err(e)
     }
 
-    /// Source's files' revisions: file ID to (size, modification time in ns, the schema it was
-    /// read at).
     pub fn revisions(&self, source: &str) -> Result<HashMap<String, (u64, i64, u64)>, String> {
         let mut st = self
             .db
@@ -297,10 +269,6 @@ impl Store {
         rows.collect::<Result<_, _>>().map_err(e)
     }
 
-    /// Replaces file's rows, references and revision with rows, events, size, mtime_ns and the
-    /// schema they were read at, in one transaction: a reader sees the old rows or the new, never part of either. Each event is
-    /// kept once per source by its key, with this read's values, and referenced by the file; an
-    /// event the file referenced before and no file references now is deleted.
     #[allow(clippy::too_many_arguments)]
     pub fn replace_file(
         &mut self,
@@ -396,7 +364,6 @@ impl Store {
         tx.commit().map_err(e)
     }
 
-    /// Marks source's files not in listed as gone (their rows stay), and those in it as present.
     pub fn mark_present(&mut self, source: &str, listed: &HashSet<String>) -> Result<(), String> {
         let tx = self.db.transaction().map_err(e)?;
         {
@@ -419,7 +386,6 @@ impl Store {
         tx.commit().map_err(e)
     }
 
-    /// Rows from hour from to hour to (UTC, inclusive), summed per source, hour and model.
     pub fn rows(&self, from: i64, to: i64) -> Result<Vec<(String, i64, String, Tokens)>, String> {
         let mut st = self
             .db
@@ -443,7 +409,6 @@ impl Store {
         rows.collect::<Result<_, _>>().map_err(e)
     }
 
-    /// Every hour's total per source, from the first row on.
     pub fn hourly_totals(&self) -> Result<Vec<(String, i64, u64)>, String> {
         let mut st = self
             .db
@@ -459,7 +424,6 @@ impl Store {
         rows.collect::<Result<_, _>>().map_err(e)
     }
 
-    /// The first hour any row has.
     pub fn first_hour(&self) -> Result<Option<i64>, String> {
         self.db
             .query_row(
@@ -471,8 +435,6 @@ impl Store {
             .map_err(e)
     }
 
-    /// Deletes every row and file revision and the last sync time; sources keep their labels and
-    /// roots, and the settings stay. The next sync reads every file again.
     pub fn clear(&mut self) -> Result<(), String> {
         let tx = self.db.transaction().map_err(e)?;
         tx.execute_batch(
@@ -485,8 +447,6 @@ impl Store {
         self.db.execute_batch("VACUUM").map_err(e)
     }
 
-    /// The store's size on disk (with its journal), its rows (a file's rows and each keyed event
-    /// once) and files.
     pub fn storage(&self) -> Result<(u64, u64, u64), String> {
         let mut bytes = 0;
         for suffix in ["", "-journal", "-wal", "-shm"] {

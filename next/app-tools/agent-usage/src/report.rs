@@ -1,16 +1,3 @@
-//! `report`: what the page shows, from the stored UTC hours, bucketed in the viewer's zone. The
-//! page sends its UTC offsets over time (`offsets`, `[[from unix seconds, minutes east of UTC]]`,
-//! ascending) and the time it asks at (`now`); days, weeks (from Monday), months and hours are
-//! local to those offsets, as the old app's were to its own zone.
-//!
-//! "Last 24 hours" is the 24 UTC hours to the end of the current one, so it is 24 real hours on a
-//! day the clocks change. The answer stays well within a frame: a range with more than
-//! `MAX_BUCKETS` buckets gets the next coarser granularity (the answer says which), "All" starts no
-//! earlier than 2000, and models past the first `MAX_MODELS` are summed as Other.
-//!
-//! shortcut: a zone whose offset is not a whole hour (such as +05:30) gets each UTC hour in the
-//! local hour it starts in; exact half-hour buckets would need rows finer than an hour.
-
 use crate::store::Store;
 use pluxy_program::Error;
 use pluxy_usage::{Tokens, MAX_HOUR};
@@ -19,25 +6,17 @@ use std::collections::{BTreeSet, HashMap};
 
 const HOUR: i64 = 3600;
 const DAY: i64 = 86_400;
-/// Keys a trend stacks before the rest become Other.
 const TOP: usize = 6;
 pub const OTHER: &str = "__other__";
-/// The calendar shows at least this many days before today.
 const CALENDAR_DAYS: i64 = 364;
-/// The hours grid covers the last this many days, today included.
 const HOURS_DAYS: i64 = 30;
-/// "All" with more days than this defaults to weeks.
 const WEEKS_AFTER: i64 = 92;
-/// Buckets a report has at most before it takes a coarser granularity.
 pub const MAX_BUCKETS: usize = 800;
-/// Models listed at most; the rest are summed as Other.
 pub const MAX_MODELS: usize = 200;
 
-/// UTC offsets over time.
 pub struct Zone(Vec<(i64, i64)>);
 
 impl Zone {
-    /// From `[[unix seconds, minutes]]`: 1 to 1,024 entries, ascending, each offset within ±18 h.
     pub fn from_json(v: &Value) -> Result<Zone, Error> {
         let bad = || Error::invalid_request("offsets is not a list of [unix seconds, minutes]");
         let a = v
@@ -62,7 +41,6 @@ impl Zone {
         self.0[i.saturating_sub(1)].1
     }
 
-    /// Local seconds (unix-like, in the zone) of a UTC instant.
     pub fn local(&self, utc: i64) -> i64 {
         utc + self.offset(utc)
     }
@@ -72,7 +50,6 @@ fn day(local: i64) -> i64 {
     local.div_euclid(DAY)
 }
 
-/// Year, month and day of day number d (days since 1970-01-01).
 fn civil(d: i64) -> (i64, i64, i64) {
     let z = d + 719_468;
     let era = z.div_euclid(146_097);
@@ -90,7 +67,6 @@ pub fn date(d: i64) -> String {
     format!("{y:04}-{m:02}-{dd:02}")
 }
 
-/// Monday 0 to Sunday 6.
 fn weekday(d: i64) -> i64 {
     (d + 3).rem_euclid(7)
 }
@@ -142,16 +118,13 @@ impl Granularity {
     }
 }
 
-/// The buckets of a window: their keys, and the bucket of a local time.
 struct Buckets {
     g: Granularity,
     first: i64,
     keys: Vec<String>,
-    /// Hours counted in UTC ("Last 24 hours"): `of` takes the UTC hour.
     utc: bool,
 }
 
-/// A local hour's key, `YYYY-MM-DDTHH`.
 fn hour_key(local: i64) -> String {
     format!("{}T{:02}", date(day(local)), local.rem_euclid(DAY) / HOUR)
 }
@@ -189,7 +162,6 @@ impl Buckets {
         }
     }
 
-    /// The UTC hours from from to to, each keyed by its local hour in zone.
     fn utc_hours(from: i64, to: i64, zone: &Zone) -> Buckets {
         let first = from.div_euclid(HOUR);
         let keys = (first..=(to - 1).div_euclid(HOUR))
@@ -203,7 +175,6 @@ impl Buckets {
         }
     }
 
-    /// The bucket of a row at UTC hour hour, local time local.
     fn of(&self, hour: i64, local: i64) -> usize {
         (match self.g {
             Granularity::Hour if self.utc => hour.div_euclid(HOUR) - self.first,
@@ -215,7 +186,6 @@ impl Buckets {
     }
 }
 
-/// Totals per key in each bucket, ranked: the top keys, then Other.
 fn stacked(per_bucket: &[HashMap<String, u64>]) -> Value {
     let mut sums: HashMap<&str, u64> = HashMap::new();
     for b in per_bucket {
@@ -252,8 +222,6 @@ fn stacked(per_bucket: &[HashMap<String, u64>]) -> Value {
     json!({"keys": keys, "values": values})
 }
 
-/// The report for input (see the README's `report`), from store, with the sources the host has
-/// registered now (the others are archived) and the sync status.
 pub fn report(
     store: &Store,
     input: &Value,
@@ -288,8 +256,6 @@ pub fn report(
         .map_err(internal)?
         .map_or(today, |h| day(zone.local(h)).min(today))
         .max(day(crate::sync::MIN_HOUR));
-    // The window and the previous period, [from, to): in local seconds, or for "Last 24 hours"
-    // in UTC.
     let utc = range == "24h";
     let utc_end = (now.div_euclid(HOUR) + 1) * HOUR;
     let days = |n: i64| ((today - n + 1) * DAY, (today + 1) * DAY);
@@ -319,7 +285,6 @@ pub fn report(
         (None, "all") if day(to - 1) - day(from) + 1 > WEEKS_AFTER => Granularity::Week,
         (None, _) => Granularity::Day,
     };
-    // The local span the buckets cover.
     let (local_from, local_to) = if utc {
         (zone.local(from), zone.local(to - 1) + 1)
     } else {
@@ -338,7 +303,6 @@ pub fn report(
     };
     let n = buckets.keys.len();
 
-    // Rows a little either side of the window and the previous period (offsets are within ±18 h).
     let earliest = from - shift.unwrap_or(0) - 2 * DAY;
     let rows = store.rows(earliest, to + 2 * DAY).map_err(internal)?;
     let mut totals = Tokens::default();
@@ -386,7 +350,6 @@ pub fn report(
         models.push((OTHER.into(), rest));
     }
 
-    // Every source with rows, and every one registered now.
     let known = store.sources().map_err(internal)?;
     let mut sources: Vec<Value> = known
         .iter()
@@ -426,8 +389,6 @@ pub fn report(
             .then(a["id"].as_str().cmp(&b["id"].as_str()))
     });
 
-    // The calendar (from a Monday at least a year back, or the first row's week) and the hours
-    // of the last 30 days, whatever the range, with the filter.
     let start = monday(first_day.min(today - CALENDAR_DAYS));
     let mut calendar = vec![0u64; (today - start + 1) as usize];
     let mut hours = vec![vec![0u64; 24]; 7];

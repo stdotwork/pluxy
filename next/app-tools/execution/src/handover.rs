@@ -1,10 +1,3 @@
-//! The hand-over of a launch to a terminal's window on macOS: the execution program, started by
-//! the app with the confirmed program, arguments, working folder and environment, and the program
-//! itself as the app opened and checked it (a descriptor), offers them once on a Unix socket in a
-//! private folder, the descriptor attached (`SCM_RIGHTS`); the execution program started inside
-//! the terminal's window takes them and runs that file. Nothing of the launch is written to a
-//! file or read by a shell. Unix-wide, so it is tested on Linux too.
-
 use serde_json::{json, Value};
 use std::fs::File;
 use std::io::{Read, Write};
@@ -13,10 +6,8 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-/// The most a hand-over carries (the program's arguments and environment).
 const MAX: u64 = 1024 * 1024;
 
-/// A launch as handed over: argv (the program first), the working folder and the environment.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Spec {
     pub argv: Vec<String>,
@@ -29,8 +20,6 @@ impl Spec {
         json!({"argv": self.argv, "cwd": self.cwd, "env": self.env})
     }
 
-    /// The hand-over's bytes, refused over `MAX` (what `receive` takes): checked before Terminal
-    /// is asked to open anything, so a launch too large fails here and not in its window.
     pub fn encode(&self) -> Result<Vec<u8>, String> {
         let bytes = serde_json::to_vec(&self.to_json()).map_err(|e| e.to_string())?;
         if bytes.len() as u64 > MAX {
@@ -64,12 +53,10 @@ impl Spec {
     }
 }
 
-/// The user ID of the process at the other end of s.
 fn peer_uid(s: &UnixStream) -> std::io::Result<u32> {
     #[cfg(target_os = "macos")]
     {
         let (mut uid, mut gid) = (0, 0);
-        // SAFETY: the descriptor is s's, open while it lives.
         if unsafe { libc::getpeereid(s.as_raw_fd(), &mut uid, &mut gid) } != 0 {
             return Err(std::io::Error::last_os_error());
         }
@@ -83,7 +70,6 @@ fn peer_uid(s: &UnixStream) -> std::io::Result<u32> {
             gid: 0,
         };
         let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
-        // SAFETY: cred is a ucred of len bytes.
         let r = unsafe {
             libc::getsockopt(
                 s.as_raw_fd(),
@@ -100,13 +86,10 @@ fn peer_uid(s: &UnixStream) -> std::io::Result<u32> {
     }
 }
 
-/// Room for the control message of one descriptor, aligned for its header.
 type Control = [u64; 8];
 
-/// Writes bytes on s with the descriptor fd attached to their first part (`SCM_RIGHTS`).
 fn send_with(s: &mut UnixStream, bytes: &[u8], fd: RawFd) -> std::io::Result<()> {
     let mut control: Control = [0; 8];
-    // SAFETY: CMSG_SPACE and CMSG_LEN only compute sizes.
     let (space, len) = unsafe {
         (
             libc::CMSG_SPACE(std::mem::size_of::<RawFd>() as u32),
@@ -118,13 +101,11 @@ fn send_with(s: &mut UnixStream, bytes: &[u8], fd: RawFd) -> std::io::Result<()>
         iov_base: bytes.as_ptr() as *mut libc::c_void,
         iov_len: bytes.len(),
     };
-    // SAFETY: an all-zero msghdr is a valid empty one.
     let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
     msg.msg_iov = &mut iov;
     msg.msg_iovlen = 1;
     msg.msg_control = control.as_mut_ptr().cast();
     msg.msg_controllen = space as _;
-    // SAFETY: msg's control buffer has room for one header and one descriptor (asserted above).
     unsafe {
         let c = libc::CMSG_FIRSTHDR(&msg);
         (*c).cmsg_level = libc::SOL_SOCKET;
@@ -133,7 +114,6 @@ fn send_with(s: &mut UnixStream, bytes: &[u8], fd: RawFd) -> std::io::Result<()>
         std::ptr::write_unaligned(libc::CMSG_DATA(c).cast::<RawFd>(), fd);
     }
     let sent = loop {
-        // SAFETY: msg points at bytes and control, which outlive the call.
         let n = unsafe { libc::sendmsg(s.as_raw_fd(), &msg, 0) };
         if n >= 0 {
             break n as usize;
@@ -146,15 +126,12 @@ fn send_with(s: &mut UnixStream, bytes: &[u8], fd: RawFd) -> std::io::Result<()>
     s.write_all(&bytes[sent..])
 }
 
-/// Reads the first part of what s carries into buf, and the descriptors attached to it, each
-/// close-on-exec: how many bytes came, and the descriptors as files.
 fn receive_with(s: &UnixStream, buf: &mut [u8]) -> std::io::Result<(usize, Vec<File>)> {
     let mut control: Control = [0; 8];
     let mut iov = libc::iovec {
         iov_base: buf.as_mut_ptr().cast(),
         iov_len: buf.len(),
     };
-    // SAFETY: an all-zero msghdr is a valid empty one.
     let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
     msg.msg_iov = &mut iov;
     msg.msg_iovlen = 1;
@@ -165,7 +142,6 @@ fn receive_with(s: &UnixStream, buf: &mut [u8]) -> std::io::Result<(usize, Vec<F
     #[cfg(not(target_os = "linux"))]
     let flags = 0;
     let n = loop {
-        // SAFETY: msg points at buf and control, which outlive the call.
         let n = unsafe { libc::recvmsg(s.as_raw_fd(), &mut msg, flags) };
         if n >= 0 {
             break n as usize;
@@ -176,8 +152,6 @@ fn receive_with(s: &UnixStream, buf: &mut [u8]) -> std::io::Result<(usize, Vec<F
         }
     };
     let mut files = Vec::new();
-    // SAFETY: the kernel filled control with well-formed messages, up to msg_controllen; each
-    // descriptor in them is new to this process and owned here.
     unsafe {
         let mut c = libc::CMSG_FIRSTHDR(&msg);
         while !c.is_null() {
@@ -204,9 +178,6 @@ fn receive_with(s: &UnixStream, buf: &mut [u8]) -> std::io::Result<(usize, Vec<F
     Ok((n, files))
 }
 
-/// Offers a hand-over's bytes (`Spec::encode`) and the program to run, the file the app checked,
-/// once on listener, within wait: to the first connection from this user (another user's is
-/// dropped and the wait goes on). Fails with "launch expired" when no one takes it.
 pub fn serve(
     listener: &UnixListener,
     bytes: &[u8],
@@ -239,8 +210,6 @@ pub fn serve(
     }
 }
 
-/// Takes the launch offered on the socket at path, and the program to run: the file the app
-/// checked, close-on-exec.
 pub fn receive(path: &Path) -> Result<(Spec, File), String> {
     let s = UnixStream::connect(path)
         .map_err(|e| format!("launch expired or already taken ({e}); start it again from pluxy"))?;
@@ -266,8 +235,6 @@ pub fn receive(path: &Path) -> Result<(Spec, File), String> {
     Ok((spec, files.remove(0)))
 }
 
-/// The `.command` file Terminal runs: it removes itself, then runs the execution program at
-/// helper in its `attach` mode on socket. Both paths are single-quoted for `/bin/sh`.
 pub fn script(script: &Path, helper: &str, socket: &Path) -> String {
     let q = |s: &str| format!("'{}'", s.replace('\'', r"'\''"));
     format!(
@@ -278,9 +245,7 @@ pub fn script(script: &Path, helper: &str, socket: &Path) -> String {
     )
 }
 
-/// The terminal's own environment names a handed-over launch keeps from the window it runs in:
-/// what the terminal tells programs about itself, and PATH (an app on macOS is given launchd's
-/// short PATH; the window's shell has the person's).
+/// an app on macOS is given launchd's short PATH; the window's shell has the person's.
 pub const TERMINAL_NAMES: &[&str] = &[
     "TERM",
     "COLORTERM",
@@ -293,8 +258,6 @@ pub const TERMINAL_NAMES: &[&str] = &[
     "PATH",
 ];
 
-/// The environment a handed-over launch runs with: spec's, with own's values for the
-/// `TERMINAL_NAMES` own has.
 pub fn environment(spec: &Spec, own: &[(String, String)]) -> Vec<(String, String)> {
     let terminal = |k: &str| TERMINAL_NAMES.contains(&k) && own.iter().any(|(o, _)| o == k);
     let mut env: Vec<(String, String)> = spec

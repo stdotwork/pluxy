@@ -1,12 +1,9 @@
-//! Expected values are written out by hand, never worked out by the code under test.
-
 use crate::{pinned_read, settings_of, Checked};
 use pluxy_program::Error;
 use pluxy_transactions::{sha256_of, Merge};
 use serde_json::{json, Value};
 use std::cell::Cell;
 
-/// A preview pinning config and catalog as pinned, and then the bytes read.
 fn read_of(pinned: [&[u8]; 2], read: [&[u8]; 2]) -> (Value, [Option<Vec<u8>>; 2]) {
     (
         json!({"targets": [
@@ -19,7 +16,6 @@ fn read_of(pinned: [&[u8]; 2], read: [&[u8]; 2]) -> (Value, [Option<Vec<u8>>; 2]
 
 #[test]
 fn settings_read_back_are_the_pinned_files_or_the_read_is_refused() {
-    // The catalog changed between the pin and the read once: read again, and the second holds.
     let n = Cell::new(0);
     let (_, [config, catalog]) = pinned_read(|| {
         n.set(n.get() + 1);
@@ -34,10 +30,8 @@ fn settings_read_back_are_the_pinned_files_or_the_read_is_refused() {
         (n.get(), config.unwrap(), catalog.unwrap()),
         (2, b"a = 1".to_vec(), b"{\"x\": 1}".to_vec())
     );
-    // config.toml changed again: refused.
     let e = pinned_read(|| Ok(read_of([b"a = 1", b"{}"], [b"a = 2", b"{}"]))).unwrap_err();
     assert!(e.message.contains("changed while it was read"), "{e}");
-    // No file on either side is the same file.
     let (v, b) = pinned_read(|| {
         Ok((
             json!({"targets": [{"sha256": null}, {"sha256": null}]}),
@@ -88,7 +82,6 @@ fn clear(original: Option<&[u8]>, applied: &[u8], current: &[u8]) -> Option<Vec<
 
 #[test]
 fn clear_of_a_catalog_that_was_empty_keeps_the_persons_keys() {
-    // The catalog was an empty file; the person added a key after Apply.
     let current = br#"{"models": [{"slug": "gpt-6.1-sol"}], "mine": 1}"#;
     let out = clear(Some(b""), APPLIED_CATALOG, current).unwrap();
     assert_eq!(
@@ -99,11 +92,9 @@ fn clear_of_a_catalog_that_was_empty_keeps_the_persons_keys() {
 
 #[test]
 fn clear_of_a_file_the_person_emptied_removes_it() {
-    // The catalog and config.toml, each emptied to white space after Apply.
     assert_eq!(clear(None, APPLIED_CATALOG, b"\n"), None);
     let original = b"model = \"gpt-6.1-sol\"\n";
     let applied = b"model = \"gpt-6.1-sol\"\nmodel_provider = \"pluxy\"\n";
     assert_eq!(clear(Some(original), applied, b"  \n"), None);
-    // Untouched since Apply: the original bytes, white space and all.
     assert_eq!(clear(Some(b" \n"), applied, applied), Some(b" \n".to_vec()));
 }

@@ -1,14 +1,3 @@
-//! What the Pi (`pluxy/usage-pi`) and Oh My Pi (`pluxy/usage-omp`) usage parsers share: their session
-//! files as the usage hub's rows (`rows.rs`) and where those files are. Each parser is a package of its
-//! own; this library holds the one format they both read, so neither copies the other.
-//!
-//! A tool's session files are `*.jsonl` under `~/.<name>/agent/sessions` (where each writes them) and
-//! `~/.<name>/sessions` (where the old desktop app also looked), read-only; the hub's `roots` name
-//! others. A file's ID is its path below the root it is under, with the first folder (the tool names it
-//! after the session's working folder) replaced by a hash of its name, so an ID names no folder of the
-//! person's; a session present under both roots is one file, and the newer copy is the one read.
-//! Each usage entry is an event of schema 2 (`rows.rs`).
-
 mod rows;
 #[cfg(test)]
 mod tests;
@@ -18,8 +7,8 @@ use pluxy_usage::{produce, LineReader, Parser, Sink, MAX_PATH};
 use serde_json::Value;
 use std::path::{Component, Path, PathBuf};
 
-/// FNV-1a, 128 bits, of parts joined by the byte 0xff (never in UTF-8), as 32 hex digits: a hash that
-/// stays the same across Rust versions, as the hub keeps it.
+/// FNV-1a, 128 bits, of parts joined by the byte 0xff (never in UTF-8): a hash that stays the same
+/// across Rust versions.
 pub fn hash(parts: &[&str]) -> String {
     const OFFSET: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
     const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
@@ -34,12 +23,10 @@ pub fn hash(parts: &[&str]) -> String {
     format!("{h:032x}")
 }
 
-/// Whether s is a hash as `hash` writes it.
 fn is_hash(s: &str) -> bool {
     s.len() == 32 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// The parser of one tool's sessions: its display name and the folder it keeps its files in (`.omp`).
 pub struct Sessions {
     label: &'static str,
     folder: &'static str,
@@ -58,7 +45,6 @@ fn default_roots(folder: &str, home: &Path) -> Vec<PathBuf> {
     ]
 }
 
-/// Answers a parser's produces operation for a tool: `files` and `read` jobs of schema 2.
 pub fn scan_call(call: &Call, label: &'static str, folder: &'static str) -> Result<Value, Error> {
     produce(call, &Sessions::new(label, folder))
 }
@@ -77,13 +63,10 @@ impl Parser for Sessions {
             .is_some_and(|e| e.eq_ignore_ascii_case("jsonl"))
     }
 
-    /// Only an ID below a root names a session file (`file_id_under`).
     fn file_id(&self, _path: &Path) -> Option<String> {
         None
     }
 
-    /// The path below root, its first folder replaced by the hash of its name; a file directly in root
-    /// is its name.
     fn file_id_under(&self, root: &Path, path: &Path) -> Option<String> {
         let parts: Vec<&str> = path
             .strip_prefix(root)
@@ -101,8 +84,6 @@ impl Parser for Sessions {
         }
     }
 
-    /// The file whose ID is id: under each root, the folder whose name hashes to the ID's first part,
-    /// then the rest of the path; of several, the newest, as the file listing puts it first.
     fn locate(&self, roots: &[PathBuf], id: &str) -> Option<PathBuf> {
         let parts: Vec<&str> = id.split('/').collect();
         if id.len() > MAX_PATH
@@ -161,7 +142,6 @@ impl Parser for Sessions {
     }
 }
 
-/// The files a job's listing would find under roots, newest first (for the tests).
 #[cfg(test)]
 fn listed(roots: &[PathBuf], parser: &Sessions) -> Vec<PathBuf> {
     let (found, _) = pluxy_usage::scan(roots, &|p| parser.wanted(p), &|| false).unwrap();

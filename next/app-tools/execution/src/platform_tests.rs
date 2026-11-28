@@ -1,13 +1,8 @@
-//! The program served as the app runs it, over pipes: it answers on Linux, Windows and macOS, with
-//! each system's terminals, and on Windows and macOS refuses a terminal launch with standard input
-//! before it asks the host.
-
 use super::Execution;
 use pluxy_program::{read_frame, serve, write_frame, Description, Identity, MAX_INBOUND};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-/// The replies to calls, served as the app runs the program.
 fn served(calls: &[Value]) -> Vec<Value> {
     let (in_r, mut in_w) = std::io::pipe().unwrap();
     let (mut out_r, out_w) = std::io::pipe().unwrap();
@@ -49,7 +44,6 @@ fn the_terminals_are_this_systems() {
     } else if cfg!(target_os = "macos") {
         &["automatic", "terminal"]
     } else {
-        // Linux's are those on the search path: none here.
         &["automatic"]
     };
     assert_eq!(ids, want);

@@ -9,21 +9,17 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use yaml::Yamls;
 
-/// The one set this tool applies: Hermes Agent's config.yaml.
 const SET: &str = "hermes";
-/// The file's name in a Hermes home folder.
 const CONFIG: &str = "config.yaml";
 
 struct Hermes;
 
-/// What the tool reads of its environment: `std::env::var_os`, or a test's values.
 type Var<'a> = &'a dyn Fn(&str) -> Option<OsString>;
 
 fn env(name: &str) -> Option<OsString> {
     std::env::var_os(name)
 }
 
-/// The app's home folder.
 fn home_of(var: Var) -> Result<PathBuf, Error> {
     var("HOME")
         .filter(|h| !h.is_empty())
@@ -31,16 +27,11 @@ fn home_of(var: Var) -> Result<PathBuf, Error> {
         .ok_or_else(|| Error::unavailable("the app gave no home folder (HOME)"))
 }
 
-/// The Hermes home with no HERMES_HOME (the tool's environment has none) on os, as Hermes picks
-/// it (`hermes_constants.py`, `_platform_default_hermes_home`): `~/.hermes` on Linux and macOS;
-/// on Windows `hermes` in `%LOCALAPPDATA%`, or in `AppData\Local` in the home folder when that is
-/// not set, blank or not a full path.
 fn hermes_root(os: &str, var: Var) -> Result<PathBuf, Error> {
     if os != "windows" {
         return Ok(home_of(var)?.join(".hermes"));
     }
-    // Stripped of blanks as Hermes strips it, and only a full path: a relative one would name a
-    // folder under wherever the tool runs.
+    // Stripped of blanks as Hermes strips it.
     let local = var("LOCALAPPDATA")
         .map(|v| match v.to_str() {
             Some(t) => PathBuf::from(t.trim()),
@@ -54,7 +45,6 @@ fn hermes_root(os: &str, var: Var) -> Result<PathBuf, Error> {
     Ok(local.join("hermes"))
 }
 
-/// The input's one target, read with f.
 fn one<T>(input: &Value, f: fn(&Value) -> Result<T, Error>) -> Result<[T; 1], Error> {
     match input["targets"].as_array().map(Vec::as_slice) {
         Some([t]) => Ok([f(t)?]),
@@ -64,7 +54,6 @@ fn one<T>(input: &Value, f: fn(&Value) -> Result<T, Error>) -> Result<[T; 1], Er
     }
 }
 
-/// Whether name is a Hermes profile ID (`^[a-z0-9][a-z0-9_-]{0,63}$`).
 fn profile_id(name: &str) -> bool {
     name.len() <= 64
         && name.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
@@ -73,8 +62,6 @@ fn profile_id(name: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
 }
 
-/// The Hermes home `hermes` uses with no flags and no HERMES_HOME (the tool's environment has
-/// none): its root (`hermes_root`), or the profile its `active_profile` names, as Hermes picks it.
 fn default_home(os: &str, var: Var) -> Result<PathBuf, Error> {
     let root = hermes_root(os, var)?;
     let name = match std::fs::read(root.join("active_profile")) {
@@ -99,8 +86,6 @@ fn default_home(os: &str, var: Var) -> Result<PathBuf, Error> {
     )))
 }
 
-/// The selection a preview names: its target; `config.yaml` in a selected Hermes home folder
-/// (`folder`, which may be a link: the home override); or `config.yaml` in the home Hermes uses.
 fn selection(input: &Value) -> Result<[Selection; 1], Error> {
     if input.get("targets").is_some() {
         return one(input, Selection::from_json);
@@ -120,12 +105,8 @@ fn selection(input: &Value) -> Result<[Selection; 1], Error> {
     )])
 }
 
-/// A preview and the file's bytes, read after it.
 type Read = (Value, Option<Vec<u8>>);
 
-/// Runs read again once when the bytes it read are not the ones it pinned (another program wrote
-/// the file between the two reads); refuses if they differ again, so the values shown are always
-/// those of the file pinned.
 fn pinned_read(mut read: impl FnMut() -> Result<Read, Error>) -> Result<Read, Error> {
     for _ in 0..2 {
         let (v, bytes) = read()?;
@@ -138,23 +119,17 @@ fn pinned_read(mut read: impl FnMut() -> Result<Read, Error>) -> Result<Read, Er
     ))
 }
 
-/// What a preview shows of the file. A file Hermes would not take is pinned all the same, so
-/// Restore Backup still reaches it: its `state` is `refused` and `reason` says why apply and clear
-/// refuse it.
 fn config_of(bytes: Option<&[u8]>, base_url: Option<&str>) -> Value {
     hermes::read_back(bytes, base_url)
         .unwrap_or_else(|e| json!({"state": "refused", "reason": e.message}))
 }
 
-/// A value pluxy writes as plain YAML text: refused when Hermes would read it as something else,
-/// expand it (`${`), or it holds whitespace or control characters.
 fn plain(s: &str) -> bool {
     !yaml11_not_text(s)
         && !s.contains("${")
         && !s.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
-/// What an apply's input asks for, checked, with the key.
 fn settings(input: &Value, key: &str) -> Result<Settings, Error> {
     let base = input["base_url"].as_str().unwrap_or_default();
     let url_ok = (base.starts_with("http://") || base.starts_with("https://"))
@@ -184,11 +159,6 @@ fn settings(input: &Value, key: &str) -> Result<Settings, Error> {
     })
 }
 
-/// How the launcher starts Hermes Agent: `hermes` in a terminal, with no arguments or variables
-/// (the old app's launch; with no arguments Hermes starts a chat). The installer's copy comes
-/// first, often not on a desktop session's PATH: `~/.local/bin/hermes` on Linux and macOS
-/// (`install.sh` and `hermes_cli/_launchers.py`), `bin\hermes.exe` in the Hermes home on Windows
-/// (`install.ps1`); then `hermes` from the PATH.
 fn recipe(os: &str, var: Var) -> Result<Value, Error> {
     let installed = match os {
         "windows" => hermes_root(os, var)?.join("bin").join("hermes.exe"),
@@ -205,7 +175,6 @@ fn recipe(os: &str, var: Var) -> Result<Value, Error> {
 impl Handler for Hermes {
     fn call(&self, call: &Call) -> Result<Value, Error> {
         let input = &call.input;
-        // The backup browser: manual backups of the file, diffed by setting name.
         if call.op.starts_with("backup-") {
             let tx = Transactions::new(call, data_dir()?);
             if let Some(r) = backup_call(call, &tx, SET, &yaml::leaves) {
@@ -244,15 +213,11 @@ impl Handler for Hermes {
             }
             "clear" => {
                 let pins = one(input, Pin::from_json)?;
-                // A file Hermes would not take is refused before anything is written; a file that
-                // no longer resolves as pinned is the library's to refuse.
                 if let Ok((_, b)) = Target::place(&pins[0]).and_then(|t| t.read_now()) {
                     hermes::check(&yaml::parse(b.as_deref())?)?;
                 }
                 Transactions::new(call, data_dir()?).clear(SET, &pins, &Yamls, &mut |_| {})
             }
-            // Restore Backup puts the original back whatever the file holds now: the person's
-            // way back always works.
             "restore" => Transactions::new(call, data_dir()?).restore(
                 SET,
                 &one(input, Pin::from_json)?,

@@ -10,7 +10,6 @@ use std::sync::Mutex;
 use store::{Store, INTERVALS};
 use sync::Sync;
 
-/// The host's job service, for the call being served.
 struct Jobs<'a>(&'a Call);
 
 impl sync::Host for Jobs<'_> {
@@ -36,11 +35,8 @@ impl sync::Host for Jobs<'_> {
     }
 }
 
-/// The largest list of roots kept for a source, as JSON, so a job's input stays well within the
-/// host's 64 KiB.
 const MAX_ROOTS_JSON: usize = 16 << 10;
 
-/// A `roots` call's folders: full paths, at most 16, at most `MAX_ROOTS_JSON` bytes as JSON.
 fn checked_roots(input: &Value) -> Result<Vec<String>, Error> {
     let roots: Vec<String> = input["roots"]
         .as_array()
@@ -62,8 +58,6 @@ fn checked_roots(input: &Value) -> Result<Vec<String>, Error> {
     Ok(roots)
 }
 
-/// Opens the store at path. One that cannot be opened is replaced by an empty one when the call
-/// is `clear` (clearing it is what the person asked); any other call fails, saying so.
 fn open_store(path: &Path, clearing: bool) -> Result<Store, Error> {
     match Store::open(path) {
         Ok(s) => Ok(s),
@@ -91,7 +85,6 @@ fn now() -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
-/// The package IDs registered now.
 fn registered(host: &dyn sync::Host) -> Result<Vec<String>, Error> {
     Ok(host
         .registrations()?
@@ -200,7 +193,6 @@ impl Hub {
 
 impl Handler for Hub {
     fn call(&self, call: &Call) -> Result<Value, Error> {
-        // The host runs one call of a package at a time; the lock keeps that true here too.
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         self.serve(call, &mut state)
     }

@@ -1,29 +1,13 @@
-//! npm-style command shims on Windows: the `.cmd` files npm, pnpm and Yarn put on the PATH for a
-//! package's program. pluxy never runs a batch file (cmd.exe reads the arguments its own way, so
-//! the ones confirmed would not be the ones run); a shim in one of the known layouts is read
-//! instead, and the launch runs what it runs: the native program it names, or Node with the script
-//! it names. Any other batch file is refused.
-//!
-//! The layouts, rendered by each tool's own shim code and checked against its test snapshots:
-//! npm's `cmd-shim` 6 to 9 (npm 9 to 12), and the `@zkochan/cmd-shim` layout of pnpm, Yarn 1 and
-//! Yarn 2+. A shim is read only when every non-empty line is one of its layout's lines.
-
-/// What a shim runs, its target relative to the shim's own folder.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Shim {
-    /// The target itself, a native program.
     Native { target: String },
-    /// Node (the `node.exe` beside the shim, else `node.exe` on the search path) with the
-    /// arguments of the target's `#!` line, then the target script.
     Node { args: Vec<String>, target: String },
 }
 
-/// Why a batch file is not read as a shim.
 pub const NOT_A_SHIM: &str = "is a batch file; pluxy runs a batch file only when it is an npm, \
 pnpm or Yarn command shim it can read (cmd.exe would read the arguments its own way); name the \
 program it runs as the executable override";
 
-/// npm's `cmd-shim` header, the same in 6 to 9.
 const NPM_HEAD: &[&str] = &[
     "@ECHO off",
     "GOTO start",
@@ -57,7 +41,6 @@ const NPM_RUN_6: &str = "endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% 
 
 const PATHEXT: &str = "@SET PATHEXT=%PATHEXT:;.JS;=;%";
 
-/// Reads text, a batch file's content, as a shim.
 pub fn parse(text: &str) -> Option<Shim> {
     // Lines as cmd.exe sees them for these layouts: leading and trailing blanks and the line
     // break do not matter, nor how many blanks separate words; empty lines are skipped.
@@ -86,8 +69,7 @@ fn npm(lines: &[&str]) -> Option<Shim> {
     None
 }
 
-/// pnpm's, Yarn 1's and Yarn 2+'s layout: Node beside the shim, else Node on the PATH, both with
-/// the same arguments and target (Yarn 1 sets up the ELSE's environment inside it).
+/// pnpm's, Yarn 1's and Yarn 2+'s layout (Yarn 1 sets up the ELSE's environment inside it).
 fn zkochan(lines: &[&str]) -> Option<Shim> {
     let lines = match lines {
         ["@SETLOCAL", rest @ ..] => rest,
@@ -112,8 +94,6 @@ fn zkochan(lines: &[&str]) -> Option<Shim> {
     Some(Shim::Node { args, target })
 }
 
-/// The target of `"<dp0>\<target>" %*` (after prefix): a relative path with no quote, `%`, `..`,
-/// drive or root.
 fn run_line(line: &str, dp0: &str, prefix: &str) -> Option<String> {
     let quoted = line.strip_prefix(prefix)?.strip_suffix(" %*")?;
     let target = quoted
@@ -130,8 +110,6 @@ fn run_line(line: &str, dp0: &str, prefix: &str) -> Option<String> {
     plain.then(|| target.to_string())
 }
 
-/// The `#!` arguments and target of `[<args> ]"<dp0>\<target>" %*`: arguments are plain words
-/// (no quote, `%` or cmd metacharacter), as a shebang's would be.
 fn node_line(line: &str, dp0: &str) -> Option<(Vec<String>, String)> {
     let at = line.find(&format!("\"{dp0}\\"))?;
     // The script starts a word of its own: cmd.exe would give Node an argument glued to it as one.

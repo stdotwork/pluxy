@@ -5,15 +5,12 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// The settings file in the tool's data folder.
 const SETTINGS: &str = "settings.json";
 
 struct Sessions {
-    /// The Codex home to read instead of the one the app's environment gives, for tests.
     home: Option<PathBuf>,
 }
 
-/// The tool's data folder, which the host gives it.
 fn data_dir() -> Result<PathBuf, Error> {
     std::env::var_os("PLUXY_TOOL_DATA_DIR")
         .filter(|d| !d.is_empty())
@@ -21,7 +18,6 @@ fn data_dir() -> Result<PathBuf, Error> {
         .ok_or_else(|| Error::unavailable("the app gave no data folder (PLUXY_TOOL_DATA_DIR)"))
 }
 
-/// The custom Codex home set with `settings`, if any.
 fn custom_home(data: &Path) -> Result<Option<PathBuf>, Error> {
     match std::fs::read(data.join(SETTINGS)) {
         Ok(b) => {
@@ -37,7 +33,6 @@ fn custom_home(data: &Path) -> Result<Option<PathBuf>, Error> {
     }
 }
 
-/// The Codex home to read: the custom one, else `$HOME/.codex`; and whether it is custom.
 fn codex_home() -> Result<(PathBuf, bool), Error> {
     if let Some(custom) = data_dir()
         .ok()
@@ -53,7 +48,6 @@ fn codex_home() -> Result<(PathBuf, bool), Error> {
     Ok((Path::new(&home).join(".codex"), false))
 }
 
-/// Sets (or, with "", clears) the custom Codex home: written whole, readable only by this user.
 fn set_home(data: &Path, home: &str) -> Result<(), Error> {
     use std::io::Write;
     if !home.is_empty() && !Path::new(home).is_absolute() {
@@ -76,7 +70,6 @@ fn count(input: &Value, key: &str, default: usize) -> usize {
         .unwrap_or(default)
 }
 
-/// The error a call of `detail`, `export` or `open` ends with.
 fn failure(e: reader::DetailError) -> Error {
     match e {
         reader::DetailError::Invalid(m) => Error::invalid_request(m),
@@ -86,27 +79,18 @@ fn failure(e: reader::DetailError) -> Error {
     }
 }
 
-/// The program that prepares and starts a launch, which this one imports (`prepare` and `launch`).
 const EXECUTION: &str = "pluxy/execution";
 
-/// The path's text: the host confirms UTF-8 paths only.
 fn utf8(p: &Path) -> Result<String, Error> {
     p.to_str()
         .map(String::from)
         .ok_or_else(|| Error::unavailable("the session's rollout path is not UTF-8"))
 }
 
-/// Opens the rollout file inside within in the person's own app, through execution: it prepares
-/// an open launch of exactly these resolved paths, then starts that launch as prepared, detached,
-/// with no environment, standard input or secret. The call that starts it is the one the person
-/// confirms (the confirmation names this program and execution, the file, its type, the folder and
-/// the opener); this program never spawns anything, and a refusal or a cancelled confirmation is
-/// the call's error.
 fn open_in_local_app(call: &Call, file: &Path, within: &Path) -> Result<Value, Error> {
     let (file, within) = (utf8(file)?, utf8(within)?);
     #[allow(unused_mut)]
     let mut request = json!({"kind": "open", "file": file, "within": within});
-    // The native test's stand-in opener, from a folder only the test names (never in a release).
     #[cfg(feature = "native-test")]
     if let Some(folder) = test_opener_folder()? {
         request["search_path"] = json!([folder]);
@@ -122,8 +106,6 @@ fn open_in_local_app(call: &Call, file: &Path, within: &Path) -> Result<Value, E
     Ok(json!({"outcome": "opened"}))
 }
 
-/// The folder the native test's stand-in opener is in, named by the file `opener-folder` in the
-/// tool's data folder, which only the test writes.
 #[cfg(feature = "native-test")]
 fn test_opener_folder() -> Result<Option<String>, Error> {
     let Ok(data) = data_dir() else {
@@ -137,7 +119,6 @@ fn test_opener_folder() -> Result<Option<String>, Error> {
 }
 
 impl Sessions {
-    /// The Codex home to read, and whether it is custom.
     fn home(&self) -> Result<(PathBuf, bool), Error> {
         match &self.home {
             Some(home) => Ok((home.clone(), false)),
@@ -170,8 +151,6 @@ impl Handler for Sessions {
                 )
                 .map_err(failure)
             }
-            // The rollout's bytes go to the host's save dialog and never into the answer, which
-            // says only whether the person saved the file.
             "export" => {
                 let (home, _) = self.home()?;
                 let id = call.input["id"].as_str().unwrap_or_default();
@@ -186,8 +165,6 @@ impl Handler for Sessions {
                     },
                 )
             }
-            // Only the rollout's resolved path and its folder leave this program, for execution to
-            // prepare and the host to confirm; the answer says only that the launch was started.
             "open" => {
                 let (home, _) = self.home()?;
                 let id = call.input["id"].as_str().unwrap_or_default();

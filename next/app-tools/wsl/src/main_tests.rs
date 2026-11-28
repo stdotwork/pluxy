@@ -1,6 +1,3 @@
-//! The manifest, the input checks every operation makes before `wsl.exe` runs, and that no test
-//! here stands in for `wsl.exe` (the real-WSL tests are `tests/real_wsl.rs`).
-
 use super::Wsl;
 use pluxy_program::{read_frame, serve, write_frame, Description, Identity, MAX_INBOUND};
 use serde_json::{json, Value};
@@ -10,7 +7,6 @@ fn manifest() -> Value {
     serde_json::from_str(include_str!("../pluxy-extension.json")).unwrap()
 }
 
-/// The replies to calls, served as the app runs the program.
 fn served(calls: &[Value]) -> Vec<Value> {
     let (in_r, mut in_w) = std::io::pipe().unwrap();
     let (mut out_r, out_w) = std::io::pipe().unwrap();
@@ -49,7 +45,6 @@ fn every_operation_is_a_read_and_the_program_is_windows_only() {
     );
     for o in ops.iter().skip(1) {
         let p = &o["input_schema"]["properties"];
-        // The design's limits: 64 characters for a distribution, 32 bytes for a user.
         assert_eq!(p["distro"]["maxLength"], 64);
         assert_eq!(crate::list::MAX_DISTRO, 64);
         if o["id"] != "users" {
@@ -101,9 +96,6 @@ fn other_systems_refuse_every_operation() {
 
 #[test]
 fn no_test_stands_in_for_wsl_exe() {
-    // A Linux script or Windows folder dressed up as WSL would prove nothing (the real-WSL tests
-    // run Windows' own wsl.exe and a real distribution): no file of this package is named like
-    // wsl.exe, no source writes one, and the program finds wsl.exe only in System32.
     let writes = "write(";
     let exe = "wsl.exe";
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));

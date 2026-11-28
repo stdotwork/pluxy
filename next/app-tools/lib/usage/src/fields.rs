@@ -1,17 +1,10 @@
-//! Readers of the fields usage records share, by the old desktop app's rules (its
-//! `sample_from_map`, model and timestamp readers): token counters under the names the agents use,
-//! a model name, and a record's time. Parsers use them so a field is read the same way in each.
-
 use crate::Tokens;
 use serde_json::{Map, Value};
 
-/// The longest model name kept, in characters.
 pub const MAX_MODEL_NAME: usize = 120;
 
-/// A usage object's counters, under the names the old reader knew, as one sample; None when it has
-/// none. Input is as given, except net of cached input for the formats that count it inside input
-/// (`prompt_tokens`, `promptTokenCount`, `cached`); output includes Gemini's thoughts; the total is
-/// the object's own, else input + output + cache write + cache read.
+/// Input is as given, except net of cached input for the formats that count it inside input
+/// (`prompt_tokens`, `promptTokenCount`, `cached`); output includes Gemini's thoughts.
 pub fn counts(map: &Map<String, Value>) -> Option<Tokens> {
     let input = first(
         map,
@@ -118,7 +111,6 @@ pub fn counts(map: &Map<String, Value>) -> Option<Tokens> {
     })
 }
 
-/// The first of keys that holds a count.
 pub fn first(map: &Map<String, Value>, keys: &[&str]) -> Option<u64> {
     keys.iter().find_map(|key| map.get(*key).and_then(count))
 }
@@ -129,7 +121,6 @@ pub fn nested(map: &Map<String, Value>, object: &str, key: &str) -> Option<u64> 
         .and_then(|o| first(o, &[key]))
 }
 
-/// A whole number from 0 up, as an integer or an integral float.
 pub fn count(value: &Value) -> Option<u64> {
     if let Some(n) = value.as_u64() {
         return Some(n);
@@ -138,7 +129,6 @@ pub fn count(value: &Value) -> Option<u64> {
     (n.is_finite() && n >= 0.0 && n.fract() == 0.0 && n <= u64::MAX as f64).then_some(n as u64)
 }
 
-/// A usage object's own model name (a string, or an object with an `id` or `model`).
 pub fn model_name(map: &Map<String, Value>) -> Option<String> {
     ["model", "modelName"]
         .iter()
@@ -153,7 +143,6 @@ pub fn model_name(map: &Map<String, Value>) -> Option<String> {
         .filter(|name| !name.is_empty())
 }
 
-/// A model name without control characters, cut to `MAX_MODEL_NAME` characters.
 pub fn clean_model(name: &str) -> String {
     name.chars()
         .filter(|c| !c.is_control())
@@ -161,10 +150,6 @@ pub fn clean_model(name: &str) -> String {
         .collect()
 }
 
-/// A line's time in unix seconds: the first of `timestamp`, `time`, `created_at`, `createdAt` and
-/// `date` that reads as one (an RFC 3339 time, a `YYYY-MM-DD` date as that day's start in UTC, or
-/// a number of seconds or, past 10^10, of milliseconds, also as `{"created": …}`), else the same
-/// in `message`, `payload` or `data`.
 pub fn timestamp(value: &Value) -> Option<i64> {
     let object = value.as_object()?;
     for key in ["timestamp", "time", "created_at", "createdAt", "date"] {
@@ -193,7 +178,6 @@ pub fn timestamp(value: &Value) -> Option<i64> {
         .find_map(|key| object.get(*key).and_then(timestamp))
 }
 
-/// `YYYY-MM-DDTHH:MM:SS[.fraction]` then `Z` or `±HH:MM`, as unix seconds.
 pub fn rfc3339(text: &str) -> Option<i64> {
     let b = text.as_bytes();
     let num = |from: usize, len: usize| -> Option<i64> {
@@ -242,7 +226,6 @@ pub fn rfc3339(text: &str) -> Option<i64> {
     Some(days * 86400 + h * 3600 + m * 60 + s - offset)
 }
 
-/// `YYYY-MM-DD` as the start of that day in UTC.
 pub fn date(text: &str) -> Option<i64> {
     let b = text.as_bytes();
     if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
@@ -252,7 +235,6 @@ pub fn date(text: &str) -> Option<i64> {
     Some(days(part(0..4)?, part(5..7)?, part(8..10)?)? * 86400)
 }
 
-/// Days from 1970-01-01 to a date of the civil calendar; None for a date that does not exist.
 pub fn days(year: i64, month: i64, day: i64) -> Option<i64> {
     let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
     let length = match month {
@@ -265,7 +247,6 @@ pub fn days(year: i64, month: i64, day: i64) -> Option<i64> {
     if !(1..=length).contains(&day) {
         return None;
     }
-    // Howard Hinnant's days_from_civil.
     let y = if month <= 2 { year - 1 } else { year };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;
