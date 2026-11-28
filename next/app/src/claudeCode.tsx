@@ -7,7 +7,7 @@
 // Code is set up and started: every call to the add-on and the launch then go to that environment
 // (environmentBlock.tsx).
 
-import { useEffect, useId, useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { SettingRow } from "../../ui/kit/parts/settingRow";
 import { strings } from "../../ui/kit/strings";
 import { PageHead, Switch } from "../../ui/kit/ui";
@@ -26,6 +26,8 @@ import {
   settingsNote,
   WINDOW_1M,
   WINDOW_DEFAULT,
+  withRoleModel,
+  withRoleOneM,
   withServedModels,
 } from "./claudeCodeForm";
 import {
@@ -33,7 +35,6 @@ import {
   FileKeyBackups,
   fileDefault,
   ModelInput,
-  ModelList,
   NumberInput,
   SaveButton,
   Section,
@@ -65,11 +66,21 @@ const t = strings("claudeCode", {
     "Claude Code's own model names are not served by your accounts, so these start with {model}, one your accounts serve.",
   roleNote: "The model Claude Code uses for {role}.",
   fableNote: "Empty: the same as Sonnet.",
+  fableOneM: "Follows Sonnet's 1M context switch.",
+  sameAsSonnet: "Same as Sonnet",
   oneM: "1M context",
+  oneMNoteDefault:
+    "Turning on 1M context writes [1m] after that model's name. While the auto-compact window is at its default, turning any switch on sets it to 1,000,000 tokens and turning every switch off returns it to 200,000; another number you enter below stays. Leave it off unless that model supports a 1M window.",
+  oneMNoteCustom:
+    "Turning on 1M context writes [1m] after that model's name. Your auto-compact window stays at {window} tokens until you change it below. Leave it off unless that model supports a 1M window.",
+  oneMNoteEntered:
+    "Turning on 1M context writes [1m] after that model's name. The auto-compact window you enter below stays as typed. Leave it off unless that model supports a 1M window.",
   startup: "Starts with",
   startupNote: "The model Claude Code starts with: a model, or one of opus, sonnet, haiku and fable.",
+  claudeDefault: "Claude Code's default",
   subagent: "Subagents",
   subagentNote: "The model subagents use. Empty: the same as the main model.",
+  sameAsMain: "Same as the main model",
   context: "Context and auto-compaction",
   window: "Auto-compact window",
   windowNote: "Tokens. 200000, or 1000000 with 1M context on; another number you enter is kept.",
@@ -126,7 +137,6 @@ export function ClaudeCodePage() {
   });
   const start = useStart({ s, client: CLIENT, folder: true });
   const shown = useShown();
-  const listId = useId();
   const served = servedNames(s);
   // A file pluxy has not set up starts with models pluxy serves when Claude Code's own are not.
   const [preselected, setPreselected] = useState<string>();
@@ -144,25 +154,27 @@ export function ClaudeCodePage() {
     s.setDone(false);
     setForm((f) => ({ ...f, ...patch }));
   };
-  const setOneM = (role: Role, on: boolean) =>
-    edit({
-      oneM: { ...form.oneM, [role]: on },
-      // The window follows the 1M switches while it holds one of their defaults.
-      window: ((any) =>
-        form.window === WINDOW_DEFAULT && any
-          ? WINDOW_1M
-          : form.window === WINDOW_1M && !any
-            ? WINDOW_DEFAULT
-            : form.window)(Object.values({ ...form.oneM, [role]: on }).some(Boolean)),
-    });
-  // Claude Code has not run here yet: Connect makes its folder, which the confirmation names.
+  const setRoleModel = (role: Role, value: string) => {
+    s.setDone(false);
+    setForm((f) => withRoleModel(f, role, value));
+  };
+  const setOneM = (role: Role, on: boolean) => {
+    s.setDone(false);
+    setForm((f) => withRoleOneM(f, role, on));
+  };
+  const oneMNote =
+    form.window === WINDOW_DEFAULT || form.window === WINDOW_1M
+      ? t("oneMNoteDefault")
+      : Number.isInteger(form.window) && form.window >= 100000 && form.window <= 1000000
+        ? t("oneMNoteCustom", { window: form.window.toLocaleString("en-US") })
+        : t("oneMNoteEntered");
   const unmade = s.preview?.create_folder;
   const input = () => ({
     ...(unmade ? { create_folder: unmade } : {}),
     ...Object.fromEntries(
       ROLES.flatMap((r) => [
         [r, form.models[r].trim()],
-        [`${r}_1m`, form.oneM[r]],
+        [`${r}_1m`, (r !== "fable" || form.models[r].trim() !== "") && form.oneM[r]],
       ]),
     ),
     startup_model: form.startup.trim(),
@@ -203,14 +215,13 @@ export function ClaudeCodePage() {
           subtitle={t("modelsNote")}
           aside={<SaveButton s={s} dirty={dirty} form={input} held={held} />}
         >
-          <ModelList id={listId} s={s} />
           <SettingRow name={t("startup")} description={t("startupNote")}>
             <ModelInput
               label={t("startup")}
               value={form.startup}
-              list={listId}
               served={served}
               known={ROLES}
+              empty={t("claudeDefault")}
               onInput={(v) => edit({ startup: v })}
             />
           </SettingRow>
@@ -218,34 +229,48 @@ export function ClaudeCodePage() {
             <ModelInput
               label={t("subagent")}
               value={form.subagent}
-              list={listId}
               served={served}
               known={ROLES}
+              empty={t("sameAsMain")}
               onInput={(v) => edit({ subagent: v })}
             />
           </SettingRow>
           <div class="tool-subgroup">{t("modelMappings")}</div>
-          {preselected !== undefined && form.models.opus === preselected && (
-            <p class="muted">{t("preselected", { model: preselected })}</p>
-          )}
-          {(["opus", "sonnet", "haiku", "fable"] as const).map((role) => (
-            <SettingRow
-              key={role}
-              name={LABELS[role]}
-              description={role === "fable" ? t("fableNote") : t("roleNote", { role: LABELS[role] })}
-            >
-              <span class="tool-inline">
-                <ModelInput
-                  label={LABELS[role]}
-                  value={form.models[role]}
-                  list={listId}
-                  served={served}
-                  onInput={(v) => edit({ models: { ...form.models, [role]: v } })}
-                />
-                <Switch label={t("oneM")} checked={form.oneM[role]} onChange={(on) => setOneM(role, on)} />
-              </span>
-            </SettingRow>
-          ))}
+          <div class="tool-say">
+            {preselected !== undefined && form.models.opus === preselected && (
+              <p class="muted">{t("preselected", { model: preselected })}</p>
+            )}
+            <p class="muted">{oneMNote}</p>
+          </div>
+          {(["opus", "sonnet", "haiku", "fable"] as const).map((role) => {
+            const fableEmpty = role === "fable" && form.models.fable.trim() === "";
+            return (
+              <SettingRow
+                key={role}
+                name={LABELS[role]}
+                description={role === "fable" ? t("fableNote") : t("roleNote", { role: LABELS[role] })}
+              >
+                <span class="tool-inline">
+                  <ModelInput
+                    label={LABELS[role]}
+                    value={form.models[role]}
+                    served={served}
+                    empty={role === "fable" ? t("sameAsSonnet") : undefined}
+                    onInput={(v) => setRoleModel(role, v)}
+                  />
+                  {fableEmpty ? (
+                    <small class="tool-held">{t("fableOneM")}</small>
+                  ) : (
+                    <Switch
+                      label={t("oneM")}
+                      checked={form.oneM[role]}
+                      onChange={(on) => setOneM(role, on)}
+                    />
+                  )}
+                </span>
+              </SettingRow>
+            );
+          })}
           <details class="tool-more tool-more-inner">
             <summary>{t("context")}</summary>
             <SettingRow name={t("window")} description={t("windowNote")}>
