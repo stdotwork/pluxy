@@ -1,7 +1,3 @@
-// What the Requests and Usage tabs work out without drawing anything: the filters and the address
-// that carries them, the story of why a request went where it did, whether its trace links to a
-// log, the spreadsheet of requests, and the hourly buckets added into local days.
-
 import { useCallback, useEffect, useState } from "preact/hooks";
 import { type Account, problem } from "../api";
 import type { UsageBucket, UsageGroup, UsageSummary } from "../api/usage";
@@ -80,9 +76,6 @@ const t = strings("activity", {
   csvTrace: "Trace ID",
 });
 
-// ---- filters and the address ------------------------------------------------------------------
-
-/** What a tab filters by, as its address holds it. */
 export interface Filters {
   failed: boolean;
   provider: string;
@@ -93,11 +86,9 @@ export interface Filters {
 
 export const NO_FILTERS: Filters = { failed: false, provider: "", account: "", model: "", key: "" };
 
-/** The filters that choose from a list of names (everything but All | Failed). */
 export const PICKED = ["provider", "account", "model", "key"] as const;
 export type Picked = (typeof PICKED)[number];
 
-/** The filters an address's query holds. */
 export function filtersOf(query: URLSearchParams): Filters {
   const failed = query.get("failed");
   return {
@@ -109,7 +100,6 @@ export function filtersOf(query: URLSearchParams): Filters {
   };
 }
 
-/** The address's query for some filters (and a trace to open), without the leading "?". */
 export function queryOf(f: Filters, trace?: string): string {
   const q = new URLSearchParams();
   if (f.failed) q.set("failed", "1");
@@ -120,16 +110,10 @@ export function queryOf(f: Filters, trace?: string): string {
 
 export const hasFilters = (f: Filters) => f.failed || PICKED.some((k) => f[k] !== "");
 
-/**
- * An account in a filter is its ID, which is what a request records as its account (its tries
- * name accounts by public ID instead). An address may name it by its public ID: that is turned
- * into the ID.
- */
 export function accountValue(value: string, accounts: Account[] | undefined): string {
   return accounts?.find((x) => x.id === value || x.public_id === value)?.id ?? value;
 }
 
-/** The filters as core's calls take them. */
 export function coreFilters(f: Filters, accounts?: Account[], since = ""): UsageFilters {
   return {
     since,
@@ -141,7 +125,6 @@ export function coreFilters(f: Filters, accounts?: Account[], since = ""): Usage
   };
 }
 
-/** The address's query as a page reads it, and a way to change it without making a history step. */
 export function useAddressQuery(): [URLSearchParams, (query: string) => void] {
   const read = () => {
     const at = location.hash.indexOf("?");
@@ -162,29 +145,16 @@ export function useAddressQuery(): [URLSearchParams, (query: string) => void] {
   return [query, write];
 }
 
-// ---- the story --------------------------------------------------------------------------------
-
-/** A request's story: what to say about why it went where it did, and what to do next. */
 export interface Story {
-  /** A few words for the row's line, beside the account: "after 2 others", "fallback (step 2)". */
   note?: string;
-  /** Sentences, in order. */
   lines: string[];
   rest: string[];
-  /** After the lines: each account the request left out, and why. */
   leftOut: { account: string; text: string }[];
-  /**
-   * Why pluxy chose the account that answered, as a sentence; order: the reason is the account
-   * order of Order & fallback, which the story links to.
-   */
   reason?: { text: string; order: boolean };
-  /** The model no account serves: the story links to Accounts. */
   noServe?: boolean;
-  /** The one next step of a failed request: an attempt's account, or its log. */
   next?: { kind: "account"; account: string } | { kind: "log" };
 }
 
-/** Why an account was left out of a request, after its name. */
 export function leftOutText(l: UsageLeftOut, now = Date.now()): string {
   const until = l.until ? Date.parse(l.until) : Number.NaN;
   const back = !Number.isNaN(until) && until > now ? backWhen(until, now) : undefined;
@@ -206,24 +176,18 @@ export function leftOutText(l: UsageLeftOut, now = Date.now()): string {
     case "ok":
       return t("notTried");
     default: {
-      // A state this does not know: core's own word for it, in lower case.
       const word = stateText(l.state, "account");
       return word.charAt(0).toLowerCase() + word.slice(1);
     }
   }
 }
 
-/** The model a fallback step used, when the record says. */
 function fallbackModel(e: UsageEvent): string | undefined {
   const last = e.tried?.[e.tried.length - 1]?.model;
   const used = last || e.served_model || e.upstream_model;
   return used && used !== e.model ? used : undefined;
 }
 
-/**
- * Why routing chose the account that answered, by the record's why; undefined for a record
- * that does not say, or a reason this does not know. order: the reason is the account order.
- */
 function reasonOf(e: UsageEvent, account: string): Story["reason"] {
   const model = (e.chain_step ?? 0) > 1 ? (fallbackModel(e) ?? e.model) : e.model;
   const said = (text: string, order: boolean) => ({ text, order });
@@ -255,10 +219,6 @@ function reasonOf(e: UsageEvent, account: string): Story["reason"] {
   }
 }
 
-/**
- * Why a request went where it did, by what its record holds. name turns an account's ID or
- * public ID into the name shown (masked by the caller's naming).
- */
 export function whyOf(e: UsageEvent, name: (account: string) => string, now = Date.now()): Story {
   const tried = e.tried ?? [];
   const step = e.chain_step ?? 0;
@@ -308,7 +268,6 @@ export function whyOf(e: UsageEvent, name: (account: string) => string, now = Da
   } else {
     say(t("couldNotSend", { word: failureWord(e) }));
   }
-  // The accounts routing left out, after those it tried, if any.
   story.leftOut = (e.left_out ?? []).map((l) => ({ account: name(l.account), text: leftOutText(l, now) }));
   const last = tried[tried.length - 1];
   story.next = last ? { kind: "account", account: last.account } : { kind: "log" };
@@ -346,23 +305,15 @@ export function detourOf(e: UsageEvent): string | undefined {
   return undefined;
 }
 
-/**
- * How a request's trace shows: a failed request's log is always kept, so it links there; a
- * request that succeeded has a log only while core logs every request, else it is text to copy.
- * requestLog is what core's settings say, or undefined while they are not read.
- */
 export function traceMode(e: Pick<UsageEvent, "failed">, requestLog: boolean | undefined): "link" | "text" {
   return e.failed || requestLog === true ? "link" : "text";
 }
-
-// ---- the day headings -------------------------------------------------------------------------
 
 const dayStart = (time: number) => {
   const d = new Date(time);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 };
 
-/** The heading of the day a request came on: Today, Yesterday, Friday 20 November. */
 export function dayHeading(time: string, now = Date.now()): string {
   const at = Date.parse(time);
   if (Number.isNaN(at)) return time;
@@ -372,7 +323,6 @@ export function dayHeading(time: string, now = Date.now()): string {
   return new Date(at).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
 }
 
-/** Requests in order, grouped under the heading of the day each came on. */
 export function byDay(events: UsageEvent[], now = Date.now()): { day: string; events: UsageEvent[] }[] {
   const days: { day: string; events: UsageEvent[] }[] = [];
   for (const e of events) {
@@ -384,18 +334,11 @@ export function byDay(events: UsageEvent[], now = Date.now()): { day: string; ev
   return days;
 }
 
-// ---- the spreadsheet --------------------------------------------------------------------------
-
-/** How many requests a save holds, at most, and how many it reads at a time. */
 export const SAVE_LIMIT = 10_000;
 export const SAVE_PAGE = 1000;
 
 export type Newest = { events: UsageEvent[]; capped: boolean } | { error: string } | { unauthorized: true };
 
-/**
- * The newest requests that match, newest first, up to SAVE_LIMIT, read SAVE_PAGE at a time
- * through read(before, limit). capped: more were kept than the limit holds.
- */
 export async function readNewest(
   read: (before: number, limit: number) => Promise<Reply<UsageEventsReply>>,
   limit = SAVE_LIMIT,
@@ -415,7 +358,6 @@ export async function readNewest(
   }
 }
 
-/** The file: a header row, then each request, as the spreadsheet keeps its columns. */
 export function csvOf(events: UsageEvent[]): string {
   const rows: (string | number)[][] = [
     [
@@ -446,37 +388,29 @@ export function csvOf(events: UsageEvent[]): string {
   return `${rows.map((row) => row.map(csvField).join(",")).join("\r\n")}\r\n`;
 }
 
-/** The file's name: pluxy-requests-2026-11-25.csv, by the local date. */
 export function csvName(now = new Date()): string {
   const p = (n: number) => String(n).padStart(2, "0");
   return `pluxy-requests-${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}.csv`;
 }
 
-// ---- Usage's ranges and local days ------------------------------------------------------------
-
 export type Range = "24h" | "7d" | "30d";
 export const RANGES: readonly Range[] = ["24h", "7d", "30d"];
 
-/** How many local days a range shows; the 24 hours show hours. */
 export const rangeDays = (range: Range) => (range === "7d" ? 7 : range === "30d" ? 30 : 0);
 
-/** The query of GET /usage for a range, in hourly steps: 24 hours back, or local midnight 6 or 29 days ago. */
 export function usageSince(range: Range, now = new Date()): string {
   if (range === "24h") return "24h";
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (rangeDays(range) - 1));
   return start.toISOString();
 }
 
-/** One bar of the chart: an hour or a local day. */
 export interface Bar {
-  /** When it starts. */
   start: Date;
   requests: number;
   failed: number;
   tokens: number;
 }
 
-/** The 24 hours, as core's hourly steps. */
 export function hourBars(series: UsageBucket[]): Bar[] {
   return series.map((b) => ({
     start: new Date(b.start),
@@ -486,10 +420,6 @@ export function hourBars(series: UsageBucket[]): Bar[] {
   }));
 }
 
-/**
- * Hourly steps added into the last days local days, oldest first, today last. A step counts in
- * the local day it starts in; a day with no step has zeros.
- */
 export function localDays(series: UsageBucket[], days: number, now = new Date()): Bar[] {
   const bars: Bar[] = [];
   for (let i = days - 1; i >= 0; i--) {
@@ -512,9 +442,6 @@ export function localDays(series: UsageBucket[], days: number, now = new Date())
   return bars;
 }
 
-// ---- opening one request ----------------------------------------------------------------------
-
-/** How many requests are read at a time while looking for one, and how many reads at most. */
 export const FIND_PAGE = 1000;
 export const FIND_PAGES = 10;
 
@@ -523,11 +450,6 @@ export type Found =
   | { error: string }
   | { unauthorized: true };
 
-/**
- * The newest requests down to the one with this trace ID, read FIND_PAGE at a time (at most
- * FIND_PAGES reads) through read(before, limit). found: the request was among them, and rows end
- * with it. Not found: rows are the first show of them, and the request is no longer kept.
- */
 export async function readDownTo(
   trace: string,
   show: number,
@@ -551,22 +473,13 @@ export async function readDownTo(
   return { rows: all.slice(0, show), more: more || all.length > show, found: false };
 }
 
-// ---- Usage's figures --------------------------------------------------------------------------
-
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
-/** A big count as a person says it: 1.2M, 34K, 980. */
 export const shortCount = (n: number) => compact.format(n);
 
-/** The share that succeeded, to one decimal and rounded down, so only all of them reads 100%. */
 export function succeededPercent(success: number, total: number): string {
   return `${Math.floor((success * 1000) / total) / 10}%`;
 }
 
-/**
- * The summary's figures as one line: requests, the share that succeeded, tokens (and those from
- * the cache) and the average time. A part core does not report is left out. time says a length
- * of time in milliseconds as a person reads it.
- */
 export function figuresOf(s: UsageSummary, time: (ms: number) => string): string {
   if (s.total_requests === 0) return "";
   const parts = [
@@ -588,7 +501,6 @@ export function figuresOf(s: UsageSummary, time: (ms: number) => string): string
   return parts.join(" · ");
 }
 
-/** The model most failures asked for, when it is plain: at least 3 failed and one model has half or more. */
 export function hotspotOf(
   s: Pick<UsageSummary, "failure_count" | "models">,
 ): { model: string; text: string } | undefined {

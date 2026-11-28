@@ -7,7 +7,6 @@ export interface Tab {
   label: string;
 }
 
-/** Manual activation: arrows move focus, Enter or Space opens the focused tab. */
 export function Tabs(props: {
   label: string;
   tabs: Tab[];

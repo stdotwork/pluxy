@@ -1,6 +1,3 @@
-// Logs: pluxy's own log, read as it is written, and the full logs of its latest failed requests.
-// Both are topics under Settings; #/logs/<trace ID> opens one request's log on the second tab.
-
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem } from "../api";
 import { StatePane, tryAgainWord } from "../parts";
@@ -13,10 +10,6 @@ import { FailedRequests, type OpenTrace } from "./failedRequests";
 import { LOG_CAP, logDay, logLevel } from "./logs.helpers";
 import { t } from "./logsStrings";
 
-/**
- * A line of pluxy's log. Each starts with its full date and time; a line of today shows the time
- * alone, so the times line up and read at a glance, and keeps the full one as its title.
- */
 export function LogLine({ text, today }: { text: string; today: string }) {
   const stamp = text.match(/^\[(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d(?:\.\d+)?)\]/);
   if (!stamp || stamp[1] !== today) return <>{text}</>;
@@ -31,11 +24,9 @@ export function LogLine({ text, today }: { text: string; today: string }) {
   );
 }
 
-/** Core's answer to a read of the log while it is not written to a file. */
 const isOff = (r: { status: number; error?: { message: string } }) =>
   r.status === 400 && r.error?.message === "logging to file is off";
 
-/** How close to the end the box must be scrolled for new lines to keep it there. */
 const AT_END_PX = 32;
 
 function PluxyLog(props: { save: (name: string, content: string) => void }) {
@@ -44,7 +35,6 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
   const [lines, setLines] = useState<string[]>([]);
   const labels = useAccountLabels(lines);
   const mask = useMemo(() => privacy.masker(labels), [privacy, labels]);
-  // loading: no read has worked yet. off: core says it writes no log file.
   const [phase, setPhase] = useState<"loading" | "ready" | "off">("loading");
   const [readError, setReadError] = useState<string>();
   const [follow, setFollow] = useState(true);
@@ -57,7 +47,6 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
   const mounted = useRef(true);
   const inFlight = useRef(false);
   const latest = useRef<number | undefined>(undefined);
-  // Counts clears: a read that began before one must not put the lines it read back.
   const epoch = useRef(0);
   const box = useRef<HTMLElement>(null);
   const atEnd = useRef(true);
@@ -78,7 +67,6 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
       return;
     }
     const failure = problem(r);
-    // One notice for any run of failed reads: each failure replaces it, a read that works removes it.
     if (failure !== undefined) return setReadError(failure);
     if (!r.body) return;
     setReadError(undefined);
@@ -86,7 +74,6 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
     latest.current = r.body["latest-timestamp"];
     const incoming = r.body.lines;
     setLines((old) => {
-      // Nothing new: the same lines, so nothing is masked again.
       if (append && incoming.length === 0) return old;
       const next = append ? [...old, ...incoming] : incoming;
       if (next.length > LOG_CAP) setCapped(true);
@@ -127,15 +114,12 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
   };
 
   const today = logDay(new Date());
-  // Masked once per change of the lines or the labels, not on each render (a read every 2 seconds
-  // while following, each keystroke in Find).
   const masked = useMemo(() => lines.map(mask), [lines, mask]);
   const query = find.toLocaleLowerCase();
   const shownAt = lines.flatMap((line, i) =>
     (!level || logLevel(line) === level) && line.toLocaleLowerCase().includes(query) ? [i] : [],
   );
   const shown = shownAt.map((i) => lines[i] as string);
-  // Following keeps the newest line in view, unless the person scrolled up to read.
   useLayoutEffect(() => {
     const el = box.current;
     if (el && follow && atEnd.current) el.scrollTop = el.scrollHeight;
@@ -254,14 +238,12 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
   );
 }
 
-/** The trace ID in #/logs/<trace ID>, when the address has one. */
 function traceInAddress(): string | undefined {
   const raw = location.hash.startsWith("#/logs/") ? location.hash.slice("#/logs/".length) : "";
   if (!raw) return undefined;
   try {
     return decodeURIComponent(raw);
   } catch {
-    // Kept as typed: the field says it is not a trace ID.
     return raw;
   }
 }
@@ -275,7 +257,6 @@ export function LogsPage() {
     return trace === undefined ? undefined : { trace, n: 0 };
   });
   const [tab, setTab] = useState<"log" | "failed">(open ? "failed" : "log");
-  // An address with a trace opens the second tab on that request, also while the page is shown.
   useEffect(() => {
     const fromAddress = () => {
       const trace = traceInAddress();

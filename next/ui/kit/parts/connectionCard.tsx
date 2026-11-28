@@ -1,8 +1,3 @@
-// ConnectionCard: "Point a tool at pluxy", as EasyCLI's Home has it. The API the tool speaks
-// (OpenAI, Claude or Gemini), the base URL for that API with Copy, a client key's name and masked
-// value (pluxy shows a key's value once, when it is made: Tools makes and lists them), and the
-// coding tools on this computer already set up, each a chip that leads to Tools.
-
 import { useId, useState } from "preact/hooks";
 import type { ClientKey } from "../api/config";
 import type { SetupClient } from "../api/setup";
@@ -36,7 +31,6 @@ const t = strings("parts.connectionCard", {
   toolsHere: "Coding tools here",
 });
 
-/** The API a tool speaks, and the base URL each takes from pluxy's address (origin). */
 export type Speaks = "openai" | "claude" | "gemini";
 
 export function baseUrlFor(origin: string, speaks: Speaks): string {
@@ -56,11 +50,6 @@ const SPEAKS: { value: Speaks; mark: string }[] = [
   { value: "gemini", mark: "pluxy/gemini" },
 ];
 
-/**
- * The card. address is pluxy's address for tools (host.address), absent when the page cannot
- * tell it. keys are the client keys once read; clients the coding tools core found (GET /setup),
- * once read. Either missing leaves its line out.
- */
 export function ConnectionCard(props: { address?: string; keys?: ClientKey[]; clients?: SetupClient[] }) {
   const p = usePrivacy();
   const id = useId();

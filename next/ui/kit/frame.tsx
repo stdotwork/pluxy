@@ -1,9 +1,3 @@
-// The application frame: the navigation with its destinations and the status block, a header
-// strip over the page (its name, its tabs, its actions), an optional list of topics beside the
-// page, and the pane, which is the only part that scrolls. The shell (shell.tsx) shows its pages
-// in it; a host can show it by itself, with the destinations visible but not choosable and one
-// pane of its own, where it has no session to show pages for.
-
 import type { ComponentChildren, Ref } from "preact";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { DESTINATIONS, type Destination, type TopicSection } from "./destinations";
@@ -42,34 +36,23 @@ export const DEST_ICONS: Record<Destination, IconName> = {
   settings: "settings",
 };
 
-/** A destination's name, as the navigation shows it. */
 export function destinationLabel(dest: Destination): string {
   return t(`dest.${dest}`);
 }
 
-/** One item of the status block's menu. */
 export type StatusItem =
-  /** An address shown in full, with a Copy button. */
   | { kind: "address"; value: string }
-  /** Something to do, such as restarting pluxy: it shows that it runs, and why it failed. */
   | { kind: "action"; label: string; run(): Promise<void> }
   | { kind: "link"; label: string; href: string };
 
-/** What the status block at the navigation's foot says. The host fills it. */
 export interface FrameStatus {
-  /** running: pluxy answers. down: it runs, or should, and does not answer. */
   state: "running" | "down" | "stopped" | "unknown";
-  /** The state in a word or two: "Running", "Not answering". */
   word: string;
-  /** Where pluxy runs: "this computer :8317", or the other machine's address. */
   where: string;
-  /** With items, the block is a button that opens them as a menu. */
   menu?: StatusItem[];
-  /** With no items, where a click on the block leads; without either it is not a control. */
   href?: string;
 }
 
-/** A link in the frame: an entry of the tabs, the topics or the way back. */
 export interface FrameLink {
   label: string;
   href: string;
@@ -77,12 +60,9 @@ export interface FrameLink {
   tip?: string;
 }
 
-/** How the navigation is drawn: the theme's `nav` option, until the window is too narrow for it. */
 type Shown = "sidebar" | "rail" | "top" | "bar";
 
-/** Below this width the navigation is a rail whatever the theme says, and topics are a select. */
 const NARROW = "(max-width: 819.98px)";
-/** Below this width the navigation is a bar of icons across the top. */
 const TINY = "(max-width: 559.98px)";
 
 function useMedia(query: string): boolean {
@@ -101,29 +81,18 @@ function useMedia(query: string): boolean {
 export function Frame(props: {
   themes: ThemeState;
   brand: string;
-  /** Where the product name leads; left out, it is not a link. */
   home?: string;
-  /** The destinations to show, with where each leads. One with no href is shown but cannot be chosen. */
   destinations: { id: Destination; href?: string }[];
-  /** The destination the page belongs to. */
   current?: Destination;
   status?: FrameStatus;
-  /** The page's name: the header strip's heading, unless the page's PageHead gives another. */
   title: string;
-  /** The pages above this one, outermost first: the header strip shows them as the way back. */
   above?: FrameLink[];
-  /** The destination's tabs, drawn in the header strip (beside the page with `tabs: side`). */
   tabs?: FrameLink[];
-  /** The destination's topics, drawn beside the page; in a narrow window, as a select above it. */
   topics?: { section: TopicSection; links: FrameLink[] }[];
   search?: { open(by: "keyboard" | "pointer"): void; keys: string[]; shortcut: string };
-  /** Controls at the header strip's right end, after the page's own actions. */
   headerEnd?: ComponentChildren;
-  /** When this changes the pane goes back to its top, as a new page starts at its top. */
   page?: string;
-  /** The whole frame, for the shell to find the heading in. */
   rootRef?: Ref<HTMLDivElement>;
-  /** Said to assistive technology when it changes: the page that opened. */
   announced?: string;
   children: ComponentChildren;
 }) {
@@ -136,19 +105,14 @@ export function Frame(props: {
   const shown: Shown = tiny ? "bar" : narrow ? "rail" : layout.nav;
   const icons = shown === "rail" || shown === "bar";
 
-  // The pane is the only part that scrolls: a change of page opens the new page at its top. A
-  // change inside a page (a filter in the address) keeps the position.
   const pane = useRef<HTMLElement>(null);
   const shownPage = useRef(props.page);
-  // A layout effect: the scroll is reset on commit, before paint and before anything on the new
-  // page can be reached.
   useLayoutEffect(() => {
     if (shownPage.current === props.page) return;
     shownPage.current = props.page;
     pane.current?.scrollTo(0, 0);
   }, [props.page]);
 
-  // What the page's PageHead gives the strip: its title and its actions.
   const [headTitle, setHeadTitle] = useState<string>();
   const [actions] = useState(actionsOutlet);
   const head = useMemo(() => ({ setTitle: setHeadTitle, setActions: actions.set }), [actions]);
@@ -157,11 +121,8 @@ export function Frame(props: {
   const currentLabel = props.current ? destinationLabel(props.current) : name;
   const tabs = props.tabs ?? [];
   const topics = props.topics ?? [];
-  // With `tabs: side` a destination's tabs sit beside the page, where topics do.
   const tabsBeside = tabs.length > 0 && layout.tabs === "side" && !narrow;
   const tabsInStrip = tabs.length > 0 && !tabsBeside;
-  // A page that is one of its destination's tabs is headed by the destination: the tabs say
-  // which page it is.
   const heading = tabs.length > 0 ? currentLabel : name;
 
   const entry = (d: { id: Destination; href?: string }) => {
@@ -288,7 +249,6 @@ export function Frame(props: {
         class="skip-link"
         href={`#/${props.page ?? ""}`}
         onClick={(e) => {
-          // Not a jump to an element ID: the address's hash names the page.
           e.preventDefault();
           pane.current?.focus();
         }}
@@ -300,8 +260,6 @@ export function Frame(props: {
           {navigation}
         </nav>
       ) : (
-        // Nothing here can be chosen, so it is not a navigation landmark, and not the part
-        // "nav": that one means a window whose pages can be opened.
         <div class="nav" data-part="nav-idle" data-slot="sidebar">
           {navigation}
         </div>
@@ -367,11 +325,6 @@ export function Frame(props: {
   );
 }
 
-/**
- * The page's actions are given by its PageHead, deep in the pane, and drawn in the strip: set
- * hands them over, and Out draws the latest. Only Out draws again when they change, not the frame
- * and not the page.
- */
 function actionsOutlet() {
   let given: ComponentChildren;
   let changed = () => {};
@@ -386,7 +339,6 @@ function actionsOutlet() {
       drawn.current = given;
       useLayoutEffect(() => {
         changed = () => bump((n) => n + 1);
-        // Given before this listened (the page's effects ran first): draw it now.
         if (drawn.current !== given) changed();
         return () => {
           changed = () => {};
@@ -428,7 +380,6 @@ function TopicGroup(props: { section?: TopicSection; links: FrameLink[] }) {
   );
 }
 
-/** The status block. With menu items it is a button; Escape and a click outside close the menu. */
 function Status(props: { status: FrameStatus; compact: boolean }) {
   const { status } = props;
   const items = status.menu ?? [];
@@ -491,7 +442,6 @@ function Status(props: { status: FrameStatus; compact: boolean }) {
       data-state={status.state}
       ref={wrap}
       onFocusOut={(e) => {
-        // Tabbing out of the menu closes it; focus that only left the window keeps it.
         const next = e.relatedTarget as Node | null;
         if (next && !wrap.current?.contains(next)) setOpen(false);
       }}
@@ -577,7 +527,6 @@ function StatusAction(props: { label: string; run(): Promise<void> }) {
           } catch (e) {
             why = e instanceof Error ? e.message : String(e);
           }
-          // The menu may have closed, or the frame gone, while it ran.
           if (!live.current) return;
           setRunning(false);
           setFailed(why);

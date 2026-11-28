@@ -117,7 +117,6 @@ function StrategyRule(props: { def: RuleDef; settings: CoreSettings; reload: () 
   );
 }
 
-/** A number or a duration: typed freely, checked and saved when Enter is pressed or the field is left. */
 function FieldRule(props: { def: RuleDef; settings: CoreSettings; reload: () => void }) {
   const { def } = props;
   const words = ruleWords(def.key);

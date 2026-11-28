@@ -43,11 +43,9 @@ const dayName = (d: Date) =>
 const clock = (d: Date) =>
   d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
-/** A bar's name: Wed 25 Nov for a day, Wed 25 Nov, 14:00 for an hour. */
 export const barName = (bar: Bar, unit: "hour" | "day") =>
   unit === "hour" ? `${dayName(bar.start)}, ${clock(bar.start)}` : dayName(bar.start);
 
-/** What hovering or focusing a bar says: Wed 25 Nov: 138 requests, 9 failed. */
 export const barFigures = (bar: Bar, unit: "hour" | "day", metric: Metric = "requests") => {
   const day = barName(bar, unit);
   if (metric === "tokens") return t("figuresTokens", { day, tokens: bar.tokens.toLocaleString() });
@@ -63,7 +61,6 @@ export const barFigures = (bar: Bar, unit: "hour" | "day", metric: Metric = "req
     : t("figures", { day, requests: bar.requests, failed: bar.failed });
 };
 
-/** The label under a bar, or nothing when the bar goes without one. */
 export function barLabel(bar: Bar, index: number, count: number, unit: "hour" | "day"): string | undefined {
   const fromEnd = count - 1 - index;
   if (unit === "hour") return bar.start.getHours() % 6 === 0 ? clock(bar.start) : undefined;

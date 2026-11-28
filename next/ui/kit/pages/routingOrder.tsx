@@ -54,10 +54,8 @@ const t = strings("routing.order", {
 
 const ADD = "#/add-account";
 
-/** Where the keyboard goes again after the rows are drawn anew: a control by its focus key. */
 function useRestoreFocus(root: { current: HTMLElement | null }, busy: boolean) {
   const key = useRef("");
-  // After every draw, once nothing is being saved: the control's element may be a new one.
   useEffect(() => {
     if (!key.current || busy) return;
     const wanted = key.current;
@@ -80,12 +78,9 @@ export interface OrderProps {
   accounts: Account[];
   windows: Map<string, Windows>;
   running?: ReadonlySet<string>;
-  /** Accounts share requests by weight. */
   weighted: boolean;
-  /** A move or a weight is being saved. */
   busy: boolean;
   quietAllFixes?: boolean;
-  /** Saves an account's priority or weight. */
   change: (id: string, change: { priority?: number; weight?: number | null }) => Promise<unknown>;
   onTurnOn: (id: string) => Promise<Outcome> | Outcome;
   onClearCooldown: (id: string) => Promise<Outcome> | Outcome;
@@ -247,10 +242,7 @@ export function AccountOrder(props: OrderProps) {
   const root = useRef<HTMLElement>(null);
   const naming = useNaming(props.accounts);
   const setFocus = useRestoreFocus(root, props.busy);
-  // The weight being typed: an account and its text. Kept here, not in a row, so a row drawn anew
-  // keeps what was typed.
   const [weight, setWeightState] = useState<{ id: string; text: string }>();
-  // The same, readable at once: an Enter or an Escape that removes the field is followed by its blur.
   const typing = useRef<{ id: string; text: string } | undefined>(undefined);
   const setWeight = (next?: { id: string; text: string }) => {
     typing.current = next;

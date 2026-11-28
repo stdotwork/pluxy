@@ -1,7 +1,3 @@
-// An account's routing fields and settings on its page (account.tsx): shown read-only, and for an
-// account added by login changed in the Edit settings form. Core shows a secret in the
-// settings only as a placeholder, and keeps the secret when the placeholder is sent back.
-
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Account } from "../api";
 import { accountIdentities, usePrivacy } from "../privacy";
@@ -97,10 +93,8 @@ const t = strings("accountSettings", {
 const pairs = (rows: { name: string; alias?: string }[] | undefined) =>
   rows?.length ? rows.map((r) => (r.alias ? `${r.name} → ${r.alias}` : r.name)).join(", ") : undefined;
 
-/** A model entry as text: its name, or its name and the alias clients use. */
 const modelText = (entries: Account["models"]) => pairs(entries?.map(modelRow));
 
-/** The account's routing fields and settings, read-only. */
 export function AccountSettings(props: { account: Account }) {
   const a = props.account;
   const p = usePrivacy();
@@ -112,8 +106,6 @@ export function AccountSettings(props: { account: Account }) {
       <Facts
         rows={[
           [t("prefix"), p.text(a.prefix, ids)],
-          // Core sends both with every secret already replaced; privacy mode also hides a user
-          // name in the proxy's address and an address or the account's name in a header.
           [t("proxyUrl"), a.proxy_url && <span class="mono">{p.text(a.proxy_url, ids)}</span>],
           [
             t("headers"),
@@ -148,11 +140,6 @@ export function AccountSettings(props: { account: Account }) {
   );
 }
 
-/**
- * Asks before the page is left while dirty.current is set: the browser's own question on unload,
- * and ask(go) before the shell follows a hash change (go makes the change after all). The modal
- * form blocks every other way out.
- */
 function useLeaveGuard(dirty: { current: boolean }, ask: (go: () => void) => void) {
   const state = useRef({ dirty, ask });
   state.current = { dirty, ask };
@@ -175,15 +162,12 @@ function useLeaveGuard(dirty: { current: boolean }, ask: (go: () => void) => voi
   }, []);
 }
 
-/** The Edit settings button and its form, for an account added by login. name is the account's name as the page shows it. */
 export function AccountEdit(props: {
   account: Account;
   name: string;
   onChanged: () => void;
   disabled?: boolean;
 }) {
-  // An address with ?alias=<name> (from a request no account served) opens the form with that
-  // name already in a new alias row, once.
   const [alias] = useState(aliasInAddress);
   const [open, setOpen] = useState(alias !== undefined);
   const close = () => {
@@ -211,14 +195,12 @@ export function AccountEdit(props: {
   );
 }
 
-/** The alias an address asks the account form to start with: #/accounts/<id>?alias=<name>. */
 function aliasInAddress(): string | undefined {
   const at = location.hash.indexOf("?");
   const alias = at < 0 ? null : new URLSearchParams(location.hash.slice(at + 1)).get("alias");
   return alias || undefined;
 }
 
-/** Takes ?alias out of the address, so the form does not open again on a reload. */
 function forgetAlias() {
   const at = location.hash.indexOf("?");
   if (at < 0) return;
@@ -231,7 +213,6 @@ function forgetAlias() {
 function EditForm(props: {
   account: Account;
   name: string;
-  /** A name a tool asks for: the form starts with a new alias row holding it. */
   startAlias?: string;
   close: () => void;
   saved: () => void;
@@ -252,7 +233,6 @@ function EditForm(props: {
   const save = useAction(props.saved);
   const dirty = draftChanged(a, draft);
   const guard = useRef(false);
-  // On until the save succeeds, which closes the form: leaving during a save asks too.
   guard.current = dirty;
   const ask = (go: () => void) => (dirty ? setLeave({ go }) : go());
   useLeaveGuard(guard, (go) => setLeave({ go }));
@@ -266,9 +246,6 @@ function EditForm(props: {
     if (Object.keys(r.change).length === 0) return props.close();
     void save.run(() => api.setAccount(a.id, r.change));
   };
-  // The form comes from a request no account served: the new alias row's Model name is the one box
-  // left to fill, and the form is long, so it takes the focus when the dialog opens (which scrolls
-  // to it).
   const startRow = props.startAlias
     ? draft.aliases.findIndex((r) => r.alias === props.startAlias && !r.name)
     : -1;

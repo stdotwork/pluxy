@@ -1,7 +1,3 @@
-// The Themes page: which theme is on (kept by pluxy, so every window shows the same one), then
-// what is for this device alone: the layout, a theme file to add, and the person's own CSS. Every
-// change applies and saves at once.
-
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Icon } from "../icons";
@@ -142,7 +138,6 @@ const layoutChoices = (): LayoutRow => ({
   },
 });
 
-/** The layout rows in the order the page lists them; Density sits after Width. */
 const LAYOUT_ORDER: LayoutOption[] = ["frame", "nav", "width", "tabs", "detail", "list"];
 
 const density = (): Choice<string>[] => [
@@ -151,14 +146,11 @@ const density = (): Choice<string>[] => [
   { value: "1.25", label: t("roomy") },
 ];
 
-/** Marks the value the theme itself sets, so the person sees what a reset brings back. */
 function noted<V extends string>(choices: Choice<V>[], themeValue: string | undefined): Choice<V>[] {
   return choices.map((c) => (c.value === themeValue ? { ...c, note: t("themeNote") } : c));
 }
 
-/** What the person did last on the page that failed, and the calls that tell the page about it. */
 interface Acts {
-  /** The person does something new: what the page said about the last thing goes. */
   onAct: () => void;
   onProblem: (problem: string) => void;
 }
@@ -183,7 +175,6 @@ function ThemePicker(props: Acts) {
   const themes = useThemeState();
   const id = useId();
   const listed = themes.listed;
-  // The stored themes' previews need their files: read when the page opens, and when one is new.
   const unread = listed
     .filter((l) => !l.offered && !l.problem)
     .map((l) => l.id)
@@ -203,7 +194,6 @@ function ThemePicker(props: Acts) {
       </span>
       {listed.map((l) =>
         l.problem ? (
-          // A stored file the page cannot use: nothing to pick, and the one thing to do is remove it.
           <div key={l.id} class="theme-card" data-part="card" data-unusable="">
             <span class="mini-pair" data-empty="" aria-hidden="true" />
             <span class="theme-meta">
@@ -253,7 +243,6 @@ function ThemePicker(props: Acts) {
   );
 }
 
-/** Save theme file, and Remove for a theme someone added, for the theme that is on. */
 function CurrentTheme(props: Acts & { onSave: (name: string, text: string) => void }) {
   const themes = useThemeState();
   const { theme, builtIn } = themes.current;
@@ -286,7 +275,6 @@ function CurrentTheme(props: Acts & { onSave: (name: string, text: string) => vo
   );
 }
 
-/** What the last add came to: why not, or the theme it added and whether it took another's place. */
 type AddResult = { error: string; whole?: true } | { added: string; id: string; replaced: boolean };
 
 function AddTheme(props: {
@@ -300,14 +288,11 @@ function AddTheme(props: {
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
   const { result } = props;
-  // What an add came to shows under the Add button, which often sits at the window's lower edge:
-  // it is scrolled into view, so an add never looks as if nothing happened.
   const said = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (result) said.current?.scrollIntoView?.({ block: "nearest" });
   }, [result]);
 
-  /** A chosen file and pasted JSON go the same way. Returns whether the theme was added. */
   const add = async (source: string) => {
     setBusy(true);
     props.onAct();
@@ -333,7 +318,6 @@ function AddTheme(props: {
     ("error" in result ? (
       <Notice tone="danger">{result.whole ? result.error : t("notAdded", { error: result.error })}</Notice>
     ) : (
-      // True only while the theme it added is the one that is on.
       result.id === themes.current.theme.id && (
         <Notice tone="ok">{t(result.replaced ? "replaced" : "added", { name: result.added })}</Notice>
       )
@@ -391,7 +375,6 @@ function AddTheme(props: {
           }
           value={text}
           onInput={(e) => {
-            // What the page said about the last add was about other text.
             props.onAct();
             setText(e.currentTarget.value);
           }}
@@ -412,10 +395,8 @@ function AddTheme(props: {
 }
 
 type NoticeKind = "warnings" | "unusable" | "load" | "action";
-/** Least first: when two arrive together, the later one shows. */
 const NOTICE_KINDS: NoticeKind[] = ["warnings", "unusable", "load", "action"];
 
-/** The notice that came up last among those that are up: the page says one thing at a time. */
 function useNewest(active: Record<NoticeKind, boolean>): NoticeKind | undefined {
   const order = useRef<NoticeKind[]>([]);
   order.current = order.current.filter((k) => active[k]);

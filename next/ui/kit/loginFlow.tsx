@@ -38,7 +38,6 @@ const t = strings("loginFlow", {
   cancelling: "Cancelling…",
 });
 
-/** A file's bytes as text, or nothing when they are not UTF-8 text (binary data, or a NUL in it). */
 export function textOfFile(bytes: ArrayBuffer): string | undefined {
   try {
     const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -48,7 +47,6 @@ export function textOfFile(bytes: ArrayBuffer): string | undefined {
   }
 }
 
-/** Values stay in this form's memory and go only into a management request body. */
 function LoginField(props: {
   field: LoginInput;
   value: string;
@@ -122,7 +120,6 @@ function LoginField(props: {
   );
 }
 
-/** The inputs a method asks for: the required ones, then the optional ones under More options. */
 function LoginFields(props: {
   fields: LoginInput[];
   values: Record<string, string>;
@@ -159,9 +156,7 @@ function safeLink(raw?: string): string | undefined {
   try {
     const url = new URL(raw);
     if (url.protocol === "https:" || url.protocol === "http:") return raw;
-  } catch {
-    // A provider's malformed URL cannot be opened as a browser action.
-  }
+  } catch {}
 }
 
 function CopyButton(props: { value: string; children: string }) {
@@ -177,39 +172,25 @@ function CopyButton(props: { value: string; children: string }) {
 export interface LoginFlowProps {
   extension: string;
   method: LoginMethod;
-  /** Replaces this account's credential instead of adding an account. */
   existingAccountId?: string;
-  /** What names the account this flow acts on (its label, project): masked, with its ID, in any text shown while privacy mode is on. */
   identities?: readonly string[];
-  /** Names of the inputs the account keeps in its settings; a sign-in again may leave them empty. */
   keptInputs?: string[];
-  /** Called with the account once the sign-in is done: the caller shows what comes next. */
   onSuccess(accountId: string): void;
-  /** Called to leave this flow (Cancel, Try again): the caller shows its methods again. */
   onReset(): void;
 }
 
-/** An input may be left empty when the method says so, or when a sign-in again keeps its value
- * in the account's settings (a secret is never kept there, so it is always asked for). */
 export function optionalInput(field: LoginInput, kept: string[]): boolean {
   return field.optional === true || (!field.secret && kept.includes(field.name));
 }
 
-/** Whether core refused a start because a sign-in for that account is already running. Core's
- * reply carries no field for it beyond the code `conflict`, so the sentence is matched too. */
 export function signInRunning(r: Reply<unknown>): boolean {
   return r.status === 409 && r.error?.code === "conflict" && /already running/.test(r.error.message);
 }
 
-/** Whether a sign-in again ended because it signed in to another account than the one named: core's
- * message for it (cred.ErrIdentity) says so, and carries no field of its own. */
 export function differentAccount(message?: string): boolean {
   return /signed in to a different account/.test(message ?? "");
 }
 
-/** Shared by adding an account and signing in to an existing account again. Adding sends no ID:
- * core makes the account's. A sign-in still waiting when the flow unmounts or the page is hidden
- * for good is cancelled, as Cancel does. */
 export function LoginFlow(props: LoginFlowProps) {
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
@@ -222,7 +203,6 @@ export function LoginFlow(props: LoginFlowProps) {
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string>();
   const [pollError, setPollError] = useState<string>();
-  // The poll gave up: core's reason, and whether it failed three times in a row (else the login is gone).
   const [pollStopped, setPollStopped] = useState<{ reason: string; repeated: boolean }>();
   const [startError, setStartError] = useState<string>();
   const [deadline, setDeadline] = useState<number>();
@@ -239,7 +219,6 @@ export function LoginFlow(props: LoginFlowProps) {
   cancelApi.current = api;
   const root = useRef<HTMLElement>(null);
   success.current = props.onSuccess;
-  // Core's words can name the account by its ID or label; privacy mode hides both in everything shown.
   const identities = [...(props.identities ?? []), props.existingAccountId, login?.account];
   const mask = (text: string | undefined) => p.text(text, identities);
   const kept = props.keptInputs ?? [];
@@ -252,7 +231,6 @@ export function LoginFlow(props: LoginFlowProps) {
 
   useEffect(() => {
     live.current = true;
-    // Best effort and not awaited: the page may be going away. A login that finished is not touched.
     const leave = () => {
       const running = waiting.current;
       if (!running) return;
@@ -306,7 +284,6 @@ export function LoginFlow(props: LoginFlowProps) {
             input: values,
           });
       if (!live.current) {
-        // Left while the start was in flight: the login it began is cancelled like any other.
         if (r.body?.login?.state === "pending") void api.cancelLogin(r.body.login.id);
         return;
       }
@@ -409,13 +386,6 @@ export function LoginFlow(props: LoginFlowProps) {
       }
     }
   };
-  /**
-   * Cancel while the sign-in is starting leaves at once; the login core was starting is cancelled
-   * when core answers (the unmount does it). Cancel once it is pending says Cancelling… while core
-   * is asked, then goes back to the methods; core's refusal stays on screen. Core cancels without
-   * saying whether the sign-in had just finished, so the login is read once after a cancel that
-   * worked: one that is done went through, its account exists, and the done screen follows.
-   */
   const cancel = async () => {
     if (!login || locked.current) return;
     locked.current = true;
@@ -453,7 +423,6 @@ export function LoginFlow(props: LoginFlowProps) {
   const remaining = Math.max(0, Math.ceil(((deadline ?? now) - now) / 1000));
   const ended = login?.state === "failed" || login?.state === "cancelled";
   const terminalFailure = ended || startError || pollStopped;
-  // Core's own words for why it ended, masked when shown (with the account's identities).
   const reason =
     pollStopped?.reason ??
     startError ??
@@ -520,7 +489,6 @@ export function LoginFlow(props: LoginFlowProps) {
       )}
       {prompt && (
         <>
-          {/* The provider's own words, when it gives some; else ours. */}
           {prompt.message ? (
             <p>{mask(prompt.message)}</p>
           ) : (

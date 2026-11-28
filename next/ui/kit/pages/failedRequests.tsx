@@ -1,6 +1,3 @@
-// The Failed requests tab: the full logs pluxy keeps of its latest failed requests, and a field to
-// open the log of a trace ID copied from a tool's error.
-
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type ErrorLogFile, type LogContent, problem } from "../api";
 import { Phases } from "../parts";
@@ -10,15 +7,12 @@ import { CopyButton } from "./copyButton";
 import { failedRequest, fileSize, TRACE_EXAMPLE, TRACE_SHAPE } from "./logs.helpers";
 import { t } from "./logsStrings";
 
-/** A trace ID the address or the field asks to open. n tells the same ID asked again from the first. */
 export interface OpenTrace {
   trace: string;
   n: number;
 }
 
-/** What the detail shows of the log it was asked for. */
 interface View {
-  /** The trace ID, or the file's name when it names none. */
   title: string;
   trace?: string;
   state: "loading" | "ready" | "missing" | "tooBig" | "failed";
@@ -26,7 +20,6 @@ interface View {
   error?: string;
 }
 
-/** A log's text. It scrolls, so the keyboard reaches it and it has a name. */
 function LogText(props: { content: string; label: string }) {
   return (
     <section
@@ -46,7 +39,6 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
   const { api, unauthorized } = useKit();
   const privacy = usePrivacy();
   const files = useLoad(api.errorLogs);
-  // With every request logged, pluxy names no log as a failed one, so the list stays empty.
   const settings = useLoad(api.coreSettings);
   const everyRequest = settings.data?.observability.logs["request-log"] === true;
   const [field, setField] = useState(props.open?.trace ?? "");
@@ -63,7 +55,6 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
     };
   }, []);
 
-  /** Shows what a read of one log said. A newer ask drops the answer of an older one. */
   const show = async (start: View, read: () => ReturnType<typeof api.requestLog>) => {
     const ask = ++asked.current;
     setView(start);
@@ -80,7 +71,6 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
   };
   const openTrace = (raw: string) => {
     const trace = raw.trim();
-    // Checked before any call, as core checks it: a typo never reaches core.
     if (!TRACE_SHAPE.test(trace)) {
       asked.current++;
       setView(undefined);
@@ -94,7 +84,6 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
     setRefused(false);
     return show({ title: trace ?? file.name, trace, state: "loading" }, () => api.errorLog(file.name));
   };
-  // The address names a trace: the field shows it and its log opens.
   useEffect(() => {
     if (!props.open) return;
     setField(props.open.trace);

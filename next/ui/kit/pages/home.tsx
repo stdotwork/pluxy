@@ -1,9 +1,3 @@
-// Home: whether the person's coding tools can be served. The verdict first, naming the problem;
-// the accounts that need the person in a band with their fixes; one pool per provider; every
-// other account by provider; and beside them how to point a tool at pluxy, the last seven days and
-// the latest requests. On a new install it shows the way to add the first account instead. Its
-// page ID stays `status`: that is its address and the theme hook `data-page`.
-
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { type Account, type ClientKey, problem, runningExtensions, type Status } from "../api";
@@ -105,9 +99,7 @@ const t = strings("home", {
   states: "Accounts by condition",
 });
 
-/** How often the page reads again while it is shown. */
 export const HOME_POLL_MS = 60_000;
-/** The latest requests Home lists. */
 export const LATEST_SHOWN = 10;
 
 interface Round {
@@ -124,7 +116,6 @@ const LOADING: Round = {
   latest: { phase: "loading" },
 };
 
-/** What a read comes to: the data when it worked, else the failure over the data read before. */
 function settle<T, B>(prev: Read<T>, r: Reply<B>, pick: (body?: B) => T, at: number): Read<T> {
   const error = problem(r);
   if (error === undefined) return { phase: "ready", data: pick(r.body), at };
@@ -133,11 +124,6 @@ function settle<T, B>(prev: Read<T>, r: Reply<B>, pick: (body?: B) => T, at: num
 
 const unreachable = (): Reply<never> => ({ status: 0, error: { code: "unreachable", message: "" } });
 
-/**
- * The page's reads: accounts, status, the seven days and the latest requests, taken together in
- * rounds, one round at a time, every minute while the page is shown. run reads one round now (or
- * joins the one under way); again reads one more after it, for a fix that changed something.
- */
 function useRound() {
   const { api, unauthorized } = useKit();
   const [round, setRound] = useState<Round>(LOADING);
@@ -184,11 +170,6 @@ function useRound() {
   return { round, run, again };
 }
 
-/**
- * What the connection card and the line about coding tools need, read once when the page opens
- * and never polled: the coding tools core found (GET /setup) and the client keys. A read that
- * fails leaves its part out.
- */
 function useOnce() {
   const { api } = useKit();
   const [setup, setSetup] = useState<Setup>();
@@ -208,7 +189,6 @@ function useOnce() {
   return { setup, keys };
 }
 
-/** A clock that moves every interval, for "Updated 2m ago". */
 function useNow(every = 15_000) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -218,7 +198,6 @@ function useNow(every = 15_000) {
   return now;
 }
 
-/** When the page last read pluxy, as the location bar says it. */
 function Freshness(props: { at?: number }) {
   const now = useNow();
   if (props.at === undefined) return null;
@@ -229,7 +208,6 @@ function Freshness(props: { at?: number }) {
   );
 }
 
-/** A side section that could not be read: one line, and the way to read again. */
 function SideFailed(props: { text: string; error?: string; onRetry: () => unknown }) {
   const p = usePrivacy();
   return (
@@ -239,7 +217,6 @@ function SideFailed(props: { text: string; error?: string; onRetry: () => unknow
   );
 }
 
-/** A card of the side column: its heading, a link to the page with more, and what it holds. */
 function Section(props: {
   title: string;
   link?: { label: string; href: string };
@@ -269,7 +246,6 @@ function Waiting() {
   );
 }
 
-/** The page in its final shape with nothing in it yet, shown a moment after a load starts. */
 function Skeleton() {
   const shown = useShownAfter(BUSY_SHOWS_AFTER_MS);
   if (!shown) return null;
@@ -291,7 +267,6 @@ function Skeleton() {
   );
 }
 
-/** The thin bar beside the verdict: how many serve, wait, need the person, are unchecked and are turned off. */
 function StateBar(props: {
   counts: { needs: number; waiting: number; serving: number; unchecked?: number; off: number };
 }) {
@@ -306,7 +281,6 @@ function StateBar(props: {
   );
 }
 
-/** Day one: the four kinds of account and More, each leading to Add an account. */
 function KindTiles() {
   return (
     <ul class="home-kinds">
@@ -330,7 +304,6 @@ function KindTiles() {
   );
 }
 
-/** A compact number for a figure tile: 8,412; 21.4M. */
 const compact = (n: number) =>
   n >= 100_000
     ? n.toLocaleString(undefined, { notation: "compact", maximumFractionDigits: 1 })
@@ -349,7 +322,6 @@ export function HomePage() {
   const naming = useNaming(list);
   const now = new Date();
   const grouped = list && groupAccounts(list, running, now.getTime(), statusFailed);
-  // The limits are read for the accounts that serve or wait, the waiting ones first.
   const windows = useWindows(
     grouped && [...grouped.groups.waiting, ...grouped.groups.serving, ...grouped.unchecked],
     running,
@@ -369,7 +341,6 @@ export function HomePage() {
   const turnOn = (id: string) => fixed(api.setDisabled(id, false));
   const clearCooldown = (id: string) => fixed(api.resetCooldown(id));
 
-  // The view's one filled button: the first repair in the band, else Refresh when nothing needs repair.
   const firstRepair = grouped
     ? grouped.groups.needs.findIndex(
         (a) => accountFix(a, accountCondition(a, running, now.getTime()))?.variant === "primary",

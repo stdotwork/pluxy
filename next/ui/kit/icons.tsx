@@ -1,7 +1,3 @@
-// The kit's icons: line drawings on a 16 unit grid, one line weight, no fill, in the text's
-// colour. An icon marks a destination or a small action beside its word; it never stands alone
-// without an accessible name on the control that holds it.
-
 const ICONS = {
   home: "M2.5 7.5 8 2.5l5.5 5v6H10v-4H6v4H2.5z",
   accounts:
@@ -16,9 +12,6 @@ const ICONS = {
   eyeOff:
     "M6.4 3.7A6 6 0 0 1 8 3.5c4.1 0 6.5 4.5 6.5 4.5a11 11 0 0 1-1.6 2.1M11 11.6a5.9 5.9 0 0 1-3 .9C3.9 12.5 1.5 8 1.5 8a10.6 10.6 0 0 1 2.9-3.3M2.5 2.5l11 11",
   arrow: "M3 8h10M9 4l4 4-4 4",
-  // An account's group, one shape each, so the groups differ without their colour: a triangle
-  // with a mark (needs you), an hourglass (waiting), a ticked circle (serving), a circle with a
-  // bar (turned off).
   needsYou: "M8 2 14.5 13.5h-13zM8 6.5v3M8 11.5v.01",
   waiting: "M4.5 2h7M4.5 14h7M5 2c0 3.5 6 4 6 6s-6 2.5-6 6M11 2c0 3.5-6 4-6 6s6 2.5 6 6",
   serving: "M14.5 8a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0zM5.25 8.25l2 2 3.5-4",
@@ -37,10 +30,6 @@ const ICONS = {
 
 export type IconName = keyof typeof ICONS;
 
-/**
- * An icon, 16px unless size is given. Decoration: the control around it carries the name. With
- * label, it is a picture with that name (role img), for a mark that says a state by itself.
- */
 export function Icon(props: { name: IconName; size?: number; label?: string }) {
   const size = props.size ?? 16;
   return (

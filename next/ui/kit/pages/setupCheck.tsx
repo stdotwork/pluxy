@@ -1,6 +1,3 @@
-// Setup's step 3, Check it works: one test request through an account, and its result, before
-// setup ends. Core tests the account directly, so routing is never changed.
-
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import type { Account, AccountModel } from "../api";
@@ -41,13 +38,11 @@ const t = strings("setupCheck", {
   back: "Back",
 });
 
-/** What the last test on this page came to; kept by the page, so it outlives the step folding. */
 export type TestOutcome =
   | { kind: "passed"; account: string; model: string; ms: number }
   | { kind: "failed"; account: string; code?: string; word: string; message: string }
   | { kind: "no-models"; account: string };
 
-/** The step's folded summary. */
 export function checkSummary(outcome?: TestOutcome): string {
   if (outcome?.kind === "passed")
     return t("summaryPassed", { model: outcome.model, time: timeTaken(outcome.ms) });
@@ -55,7 +50,6 @@ export function checkSummary(outcome?: TestOutcome): string {
   return t("summaryNone");
 }
 
-/** The models an account offers, read when the person opens Choose a model. */
 function useModels(id: string | undefined, open: boolean) {
   const { api, unauthorized } = useKit();
   const [models, setModels] = useState<{ id: string; list?: AccountModel[]; error?: string }>();
@@ -79,17 +73,13 @@ function useModels(id: string | undefined, open: boolean) {
   return models?.id === id ? models : undefined;
 }
 
-/** Step 3's open content: the test and what it came to, with the ways to finish. */
 export function CheckStep(props: {
   accounts: Account[];
   running?: ReadonlySet<string>;
-  /** The account added in step 1 on this visit. */
   added?: string;
   outcome?: TestOutcome;
   onOutcome: (outcome: TestOutcome | undefined) => void;
-  /** Opens step 1. */
   onAddAccount: () => void;
-  /** Reads the accounts again (the tested one was gone). */
   onAccountsChanged: () => void;
   finishing: boolean;
   onFinish: () => void;
@@ -136,7 +126,6 @@ export function CheckStep(props: {
     );
   }
   const name = p.id(accountName(account));
-  // Provider messages can name the account: they are masked with its identities.
   const identities = accountIdentities(account);
   const outcome = props.outcome?.account === account.id ? props.outcome : undefined;
   const send = async () => {
@@ -148,7 +137,6 @@ export function CheckStep(props: {
     setSending(false);
     if (r.status === 401) return unauthorized();
     if (r.status === 404) {
-      // The account is gone: read them again, and test the default one next.
       setChosen(undefined);
       setModel("");
       return props.onAccountsChanged();

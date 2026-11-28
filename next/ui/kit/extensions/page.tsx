@@ -15,10 +15,6 @@ const t = strings("extensionPage", {
   loadAgain: "Reload",
 });
 
-/**
- * The theme as a page gets it: tokens and layout, never custom CSS, and whether privacy mode is
- * on, so the page can hide the account identities it shows itself.
- */
 export function themeSnapshot(r: Resolved, privacy: boolean) {
   return {
     theme_version: THEME_VERSION,
@@ -29,7 +25,6 @@ export function themeSnapshot(r: Resolved, privacy: boolean) {
   };
 }
 
-/** Calls fn when what themeSnapshot holds changes: the theme, its choices or privacy mode. */
 export function subscribePresentation(themes: ThemeState, privacy: PrivacyState, fn: () => void): () => void {
   const offTheme = themes.subscribe(fn);
   const offPrivacy = privacy.subscribe(fn);
@@ -39,7 +34,6 @@ export function subscribePresentation(themes: ThemeState, privacy: PrivacyState,
   };
 }
 
-/** Turns a management reply into a channel outcome, never passing on more than the view. */
 export async function settingsOutcome(
   call: ReturnType<Api["settings"]>,
   unauthorized: () => void,
@@ -58,7 +52,6 @@ export async function settingsOutcome(
 
 type Phase = "loading" | "connected" | "closed";
 
-/** One extension page, as core lists it. */
 export interface ExtensionPageProps {
   ext: UIExtension;
   page: UIPage;
@@ -70,12 +63,11 @@ export function ExtensionPage(props: ExtensionPageProps) {
   const { api, themes, privacy, unauthorized } = useKit();
   const { ext, page } = props;
   const frame = useRef<HTMLIFrameElement>(null);
-  const [mount, setMount] = useState(0); // a new frame, and a new channel, each time it changes
+  const [mount, setMount] = useState(0);
   const [phase, setPhase] = useState<Phase>("loading");
   const problem = props.pagesError ?? pageProblem(page.url, props.pagesOrigin, location.hostname);
 
   const permissions = ext.permissions.join(" ");
-  // A layout effect: the listener is there before the frame's document can say hello.
   useLayoutEffect(() => {
     if (problem) return;
     let channel: Channel | undefined;
@@ -89,8 +81,6 @@ export function ExtensionPage(props: ExtensionPageProps) {
     };
     const onMessage = (e: MessageEvent) => {
       const win = frame.current?.contentWindow;
-      // Only a hello, only from the frame made for this page, and only once: a second document
-      // in the frame gets nothing.
       if (!win || e.source !== win || e.origin !== "null" || !isHello(e.data)) return;
       if (hello || loads > 1) return;
       hello = true;
@@ -108,7 +98,7 @@ export function ExtensionPage(props: ExtensionPageProps) {
           configSet: (values) => settingsOutcome(api.changeSettings(ext.id, values), unauthorized),
         },
       );
-      // The page's origin is opaque, so the target is "*"; this holds no key and no address.
+      // The page's origin is opaque, so the target is "*".
       win.postMessage(
         {
           pluxy: "host",
