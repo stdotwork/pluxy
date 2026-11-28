@@ -19,7 +19,7 @@ import {
 } from "./setup.helpers";
 import { AccountsStep, accountsSummary } from "./setupAccounts";
 import { CheckStep, checkSummary, type TestOutcome } from "./setupCheck";
-import { ImportLine } from "./setupImport";
+import { useImportLine } from "./setupImport";
 import { forgetLater, markLaterTested, rememberLater } from "./setupLater";
 import { ToolListView, type ToolsOptions, useMadeKeys, useToolsState } from "./tools";
 import { toolName } from "./tools.helpers";
@@ -315,6 +315,8 @@ export function SetupPage(props: { options?: SetupOptions }) {
     packages.reload();
   };
 
+  const importLine = useImportLine({ setup, onImported: imported, onRescan: tools.rescan });
+
   const finish = async (later = false) => {
     if (finishing) return;
     setFinishing(true);
@@ -389,7 +391,6 @@ export function SetupPage(props: { options?: SetupOptions }) {
       )}
     </>
   );
-  const importLine = <ImportLine setup={setup} onImported={imported} onRescan={tools.rescan} />;
   const heading = (n: StepNo) => (node: HTMLHeadingElement | null) => {
     headings.current[n] = node;
   };
