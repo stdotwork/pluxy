@@ -2,9 +2,6 @@ package corpus
 
 import "testing"
 
-// A case turns the management API on for the core when its client request, or any request after
-// it, sends the management key. What the old core was sent (old_client) is only a record of the
-// recording and does not count.
 func TestUsesManagement(t *testing.T) {
 	for name, tc := range map[string]struct {
 		c    *Case

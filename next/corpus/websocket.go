@@ -15,25 +15,15 @@ import (
 	"github.com/coder/websocket"
 )
 
-// stepTimeout bounds one step that waits for the other side: a client read or an upstream
-// receive. A core that never sends what the step waits for shows up as a timeout in the
-// observation rather than hanging the case.
 const stepTimeout = 10 * time.Second
 
-// closeWait is how long the runner waits, after the client's script, for the fake upstream's
-// sockets to close; a socket still open then is recorded as open.
 const closeWait = 5 * time.Second
 
-// readLimit is the largest message either corpus side reads.
 const readLimit = 64 << 20
 
-// turnEnds are the message types a "turn" read stops at.
 var turnEnds = map[string]bool{"response.completed": true, "response.done": true, "response.incomplete": true,
 	"response.failed": true, "error": true}
 
-// runClientWebSocket runs the case's WebSocket script against a core at base and returns the
-// client's side of the observation: the handshake reply's status and headers, every message
-// read, and the close the core sent, if it closed the socket.
 func runClientWebSocket(ctx context.Context, c *Case, base string, up *FakeUpstream) (map[string]any, error) {
 	h := http.Header{}
 	h.Set("User-Agent", ClientUserAgent)
@@ -60,8 +50,7 @@ func runClientWebSocket(ctx context.Context, c *Case, base string, up *FakeUpstr
 		if resp == nil {
 			return nil, fmt.Errorf("websocket handshake: %w", err)
 		}
-		// A refused handshake: the reply is an ordinary HTTP response, of which the library
-		// keeps the first 1024 bytes of the body.
+		// A refused handshake: the library keeps the first 1024 bytes of the body.
 		if resp.Body != nil {
 			var buf [1024]byte
 			n, _ := resp.Body.Read(buf[:])
@@ -135,8 +124,6 @@ steps:
 	return out, nil
 }
 
-// closeOf describes how a socket ended from the error a read returned: the close code and
-// reason the peer sent, or 1006 when the connection ended without a close message.
 func closeOf(err error) map[string]any {
 	var ce websocket.CloseError
 	if errors.As(err, &ce) {
@@ -166,15 +153,13 @@ func compactJSON(raw json.RawMessage) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-// wsRecord is what the fake upstream saw on one WebSocket: every message the core sent, and
-// how the core closed the socket.
 type wsRecord struct {
 	mu       sync.Mutex
 	messages []any
-	close    map[string]any // set when the core closed the socket or the connection ended
+	close    map[string]any
 	timeout  string
 	done     chan struct{}
-	dropped  chan struct{} // closed once the script has dropped the connection and the core has closed its side
+	dropped  chan struct{}
 }
 
 func (r *wsRecord) observation() map[string]any {
@@ -195,7 +180,6 @@ func (r *wsRecord) observation() map[string]any {
 	return out
 }
 
-// serveWebSocket accepts a handshake and plays the upstream's side of the script.
 func (u *FakeUpstream) serveWebSocket(w http.ResponseWriter, r *http.Request, steps []UpstreamStep, rec *wsRecord) {
 	tcp, _ := r.Context().Value(connKey{}).(net.Conn)
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
@@ -231,8 +215,6 @@ func (u *FakeUpstream) serveWebSocket(w http.ResponseWriter, r *http.Request, st
 			incoming <- struct{}{}
 		}
 	}()
-	// Each Receive step takes one message; messages the script does not wait for are still
-	// recorded.
 steps:
 	for i, s := range steps {
 		switch {
@@ -265,8 +247,6 @@ steps:
 			scriptMu.Lock()
 			closedByScript = true
 			scriptMu.Unlock()
-			// End our side of the connection without a close message, then wait for the core to
-			// end its own, which it does once it has seen ours end: the drop is then known to it.
 			if t, ok := tcp.(interface{ CloseWrite() error }); ok && t.CloseWrite() == nil {
 				select {
 				case <-readerDone:
@@ -285,9 +265,6 @@ steps:
 	close(rec.done)
 }
 
-// awaitDrop waits until the n-th request to the fake upstream (counting from 0), a WebSocket
-// whose script drops the connection, has dropped it and the core has closed its side. It returns
-// what went wrong, or "" once that has happened.
 func (u *FakeUpstream) awaitDrop(ctx context.Context, n int) string {
 	reqs := u.Requests()
 	if n < 0 || n >= len(reqs) || reqs[n].ws == nil {
@@ -311,8 +288,6 @@ func (u *FakeUpstream) awaitDrop(ctx context.Context, n int) string {
 	}
 }
 
-// waitWebSockets waits until every WebSocket the fake upstream accepted has closed, or until
-// the wait ends.
 func (u *FakeUpstream) waitWebSockets(wait time.Duration) {
 	deadline := time.After(wait)
 	for _, r := range u.Requests() {

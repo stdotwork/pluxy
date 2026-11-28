@@ -24,45 +24,24 @@ import (
 	"time"
 )
 
-// Core is a running core under test.
 type Core struct {
-	// URL is the base URL clients use, for example http://127.0.0.1:43121.
 	URL  string
 	stop func()
 	logs *logBuffer
 }
 
-// Stop ends the core and waits for it to exit.
 func (c *Core) Stop() { c.stop() }
 
-// Logs returns what the core wrote to stdout and stderr.
 func (c *Core) Logs() string { return c.logs.String() }
 
-// Provider tells the runner how to point the new core at the fake upstream for one provider
-// directory under cases/<format>/.
 type Provider struct {
-	// NewCore returns the new core's extension name (a key of NewCoreExtensions) and its
-	// accounts for the provider, one per key. models is empty when the accounts serve any
-	// model.
-	NewCore func(upstreamURL string, models, keys []string) (extension string, accounts []any)
-	// CatalogModels makes the new core's accounts list no models unless a case sets
-	// account_models: the extension serves its own catalog. Without it the accounts list the
-	// request's model (see newCoreModels). Set for the providers the old core took from auth
-	// files rather than from its api-keys block.
-	CatalogModels bool
-	// Aside, when set, answers the requests the new core makes on its own, outside the case (such
-	// as a model list it fetches when it loads an account), so they are not recorded and use up
-	// no scripted reply.
-	Aside func(r *http.Request) (Reply, bool)
-	// Proto, when set, decodes the provider's protobuf requests over Connect into JSON for
-	// comparison (see connect.go).
-	Proto *ProtoSchema
-	// TestLoginHosts starts the new core with PLUXY_TEST_LOGIN_HOSTS=1 in every case, for a
-	// provider whose accounts name a login or token endpoint on the fake upstream.
+	NewCore        func(upstreamURL string, models, keys []string) (extension string, accounts []any)
+	CatalogModels  bool
+	Aside          func(r *http.Request) (Reply, bool)
+	Proto          *ProtoSchema
 	TestLoginHosts bool
 }
 
-// Providers maps a provider directory name to its setup. Later slices add theirs here.
 var Providers = map[string]Provider{
 	"openai-compatible": {
 		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
@@ -85,10 +64,6 @@ var Providers = map[string]Provider{
 			return "openai-compatible", accounts
 		},
 	},
-	// An upstream that speaks OpenAI Responses with an API key. The new core uses the
-	// OpenAI-compatible extension with wire_api "responses". Today's core has no generic
-	// Responses upstream; the closest is a Codex API key with a custom base URL, with the
-	// Codex client identity (cloaking) turned off.
 	"openai-responses": {
 		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
 			var accounts []any
@@ -110,9 +85,6 @@ var Providers = map[string]Provider{
 			return "openai-compatible", accounts
 		},
 	},
-	// A Codex API key: the Codex provider extension in the new core, a codex-api-key entry with
-	// the Codex client identity on (the default) in today's core. Both send requests to
-	// {base_url}/responses.
 	"codex": {
 		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
 			var accounts []any
@@ -134,10 +106,6 @@ var Providers = map[string]Provider{
 			return "codex", accounts
 		},
 	},
-	// A Codex API key with the upstream WebSocket on: in the new core the Codex provider
-	// extension with "websockets": true in the account's settings, in today's core a
-	// codex-api-key entry whose key has "websockets": true. Turns of a WebSocket client go to
-	// {base_url}/responses over a WebSocket; other requests over HTTP as for "codex".
 	"codex-ws": {
 		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
 			var accounts []any
@@ -159,11 +127,6 @@ var Providers = map[string]Provider{
 			return "codex", accounts
 		},
 	},
-	// A ChatGPT subscription signed in to Codex: the Codex provider extension with an OAuth
-	// credential in the new core, a Codex auth file in today's core. Today's core always calls
-	// https://chatgpt.com/backend-api/codex, so it runs through the intercepting proxy; the new
-	// core's account points base_url at the same path on the fake upstream. The tokens are fake
-	// JWTs that expire in 2100, so neither core tries to renew them.
 	"codex-oauth": {
 		CatalogModels: true,
 		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
@@ -188,14 +151,6 @@ var Providers = map[string]Provider{
 			return "codex", accounts
 		},
 	},
-	// A ChatGPT subscription signed in to Codex that also holds a Sign in with ChatGPT (SIWC)
-	// login: in today's core the Codex auth file carries a second token set in a nested "siwc"
-	// object and "use_siwc": true, and a request from a client that is not a Codex client goes
-	// with that token to https://api.openai.com/v1, a host no setting moves, so the old core
-	// runs through the intercepting proxy. In the new core the Codex extension's account holds
-	// the SIWC login's credential (the shape the SIWC login produces) and points base_url at
-	// the fake upstream's /v1. The SIWC access token differs from the outer one, so an
-	// observation shows which of them went upstream.
 	"codex-siwc": {
 		CatalogModels: true,
 		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
@@ -221,9 +176,6 @@ var Providers = map[string]Provider{
 			return "codex", accounts
 		},
 	},
-	// An upstream that speaks Anthropic Messages with an API key. The new core uses the
-	// OpenAI-compatible extension with wire_api "messages"; today's core uses a Claude API key
-	// with a custom base URL.
 	"anthropic": {
 		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
 			var accounts []any
@@ -245,10 +197,6 @@ var Providers = map[string]Provider{
 			return "openai-compatible", accounts
 		},
 	},
-	// Anthropic's Claude with an API key: the new core's Claude extension against today's Claude
-	// API-key provider, both with a custom base URL. Today's core cannot point a Claude
-	// subscription login at a fake upstream (its OAuth accounts always call api.anthropic.com),
-	// so subscription behaviour is checked by the e2e tests instead.
 	"claude": {
 		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
 			var accounts []any
@@ -270,11 +218,6 @@ var Providers = map[string]Provider{
 			return "claude", accounts
 		},
 	},
-	// A Claude subscription login: the Claude extension with an OAuth credential against a Claude
-	// auth file in today's core. Today's core always sends a subscription's requests to
-	// api.anthropic.com, so only calls that name their URL, such as the management quota cases'
-	// api-call relay and the new core's quota call (base_url), reach the fake upstream.
-	// The tokens are fake and expire in 2100, so neither core renews them.
 	"claude-oauth": {
 		CatalogModels: true,
 		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
@@ -298,10 +241,6 @@ var Providers = map[string]Provider{
 			return "claude", accounts
 		},
 	},
-	// An upstream that speaks Gemini GenerateContent with an API key. The new core uses the
-	// OpenAI-compatible extension with wire_api "gemini" (the Gemini provider extension comes
-	// later); today's core uses a Gemini API key with a custom base URL. Both send requests to
-	// {upstream}/v1beta/models/{model}:{method}.
 	"gemini": {
 		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
 			var accounts []any
@@ -323,9 +262,6 @@ var Providers = map[string]Provider{
 			return "openai-compatible", accounts
 		},
 	},
-	// Gemini with an API key: the new core's Gemini extension against today's Gemini API-key
-	// provider, both with a custom base URL. Both send requests to
-	// {upstream}/v1beta/models/{model}:{method} with the key in x-goog-api-key.
 	"gemini-api-key": {
 		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
 			var accounts []any
@@ -347,9 +283,6 @@ var Providers = map[string]Provider{
 			return "gemini", accounts
 		},
 	},
-	// Gemini's Interactions API with an API key: the Gemini extension with "interactions": true
-	// against today's interactions api-keys group, both with a custom base URL. Both send
-	// Interactions requests to {upstream}/v1beta/interactions with the key in x-goog-api-key.
 	"interactions": {
 		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
 			var accounts []any
@@ -371,9 +304,6 @@ var Providers = map[string]Provider{
 			return "gemini", accounts
 		},
 	},
-	// Vertex AI with an express mode API key: the Gemini extension with vertex settings against
-	// today's vertex-api-key entry, both with a custom base URL. Both send requests to
-	// {upstream}/v1/publishers/google/models/{model}:{method} with the key in x-goog-api-key.
 	"vertex-api-key": {
 		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
 			var accounts []any
@@ -395,16 +325,9 @@ var Providers = map[string]Provider{
 			return "gemini", accounts
 		},
 	},
-	// Vertex AI with a service account: the Gemini extension against a Vertex auth file in
-	// today's core. Today's core always calls https://aiplatform.googleapis.com (location global)
-	// and trades the service account's JWT at https://oauth2.googleapis.com/token, so it runs
-	// through the intercepting proxy; the new core's account points base_url and the key's
-	// token_uri at the same paths on the fake upstream, and holds only the key's secret part
-	// (the project is in its settings). The upstream's first reply in each case
-	// is therefore the token endpoint's. The key is an RSA key made for the run.
 	"vertex": {
 		CatalogModels:  true,
-		TestLoginHosts: true, // the key's token_uri is the fake upstream's
+		TestLoginHosts: true,
 		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
 			var accounts []any
 			for i := range keys {
@@ -426,10 +349,6 @@ var Providers = map[string]Provider{
 			return "gemini", accounts
 		},
 	},
-	// A Kimi Code subscription: the Kimi extension with an OAuth credential against a Kimi auth
-	// file in today's core, both with base_url pointed at the fake upstream (the default is
-	// https://api.kimi.com/coding). The tokens are fake and expire in 2100, so neither core
-	// renews them; today's core serves a subscription only the models in its catalog.
 	"kimi": {
 		CatalogModels: true,
 		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
@@ -453,11 +372,6 @@ var Providers = map[string]Provider{
 			return "kimi", accounts
 		},
 	},
-	// A Muse Code login: the Meta extension with an OAuth credential (the minted API key as its
-	// access token, the device token as its refresh token) against a Meta auth file in today's
-	// core, both with base_url pointed at the fake upstream (the default is
-	// https://api.meta.ai/v1). The key is already minted, so neither core calls Meta's key
-	// endpoint; today's core serves a login only the models in its catalog.
 	"meta": {
 		CatalogModels: true,
 		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
@@ -468,9 +382,7 @@ var Providers = map[string]Provider{
 					id = fmt.Sprintf("corpus-%d", i+1)
 				}
 				acct := map[string]any{
-					"id": id,
-					// mint_url is honoured only in a run with management on (StartNewCore): it
-					// is where the extension's quota call goes.
+					"id":         id,
 					"settings":   map[string]any{"base_url": upstreamURL + "/v1", "mint_url": upstreamURL + "/muse-code/key"},
 					"credential": map[string]any{"kind": "oauth", "access_token": k, "refresh_token": "dca:" + k},
 				}
@@ -482,9 +394,6 @@ var Providers = map[string]Provider{
 			return "meta", accounts
 		},
 	},
-	// A Devin login: the Devin extension with a session token, a devin auth file in today's
-	// core; both send Devin's protobuf chat request over Connect to
-	// {base_url}/exa.api_server_pb.ApiServerService/GetChatMessage.
 	"devin": {
 		CatalogModels: true,
 		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
@@ -511,8 +420,6 @@ var Providers = map[string]Provider{
 			Repeated: []string{"3", "3.6", "3.10", "10"},
 		},
 	},
-	// A Meta API key: the Meta extension with an api_key credential, a meta group in today's
-	// core's api-keys, both sending Responses requests to {base_url}/responses.
 	"meta-api-key": {
 		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
 			var accounts []any
@@ -534,11 +441,6 @@ var Providers = map[string]Provider{
 			return "meta", accounts
 		},
 	},
-	// An xAI API key: the xAI provider extension in the new core, an xai group in today's core.
-	// Both send Responses requests to {base_url}/responses with the key as a bearer token.
-	// A Grok login: the xAI extension with an OAuth credential, an xai auth file with auth_kind
-	// oauth in today's core. Both point base_url at the fake upstream, so neither sends to the
-	// Grok CLI's endpoint; today's core then sends the standard headers, the extension the CLI's.
 	"xai-cli": {
 		CatalogModels: true,
 		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
@@ -584,7 +486,6 @@ var Providers = map[string]Provider{
 	},
 }
 
-// NewCoreExtensions maps an extension name to its package, relative to the next module root.
 var NewCoreExtensions = map[string]string{
 	"openai-compatible": "./extensions/openai-compatible",
 	"codex":             "./extensions/codex",
@@ -596,8 +497,6 @@ var NewCoreExtensions = map[string]string{
 	"xai":               "./extensions/xai",
 }
 
-// BuildNewCore builds the new core and its extensions into dir. moduleRoot is the next/
-// folder.
 func BuildNewCore(moduleRoot, dir string) error {
 	builds := map[string]string{"pluxy": "./cmd/pluxy"}
 	for name, pkg := range NewCoreExtensions {
@@ -627,11 +526,6 @@ func BuildNewCore(moduleRoot, dir string) error {
 	return nil
 }
 
-// StartNewCore starts the new core from binDir with the case's provider pointed at upstreamURL,
-// one account per key, the settings in extra added to its config, and the case's override (over)
-// merged in. With a managementKey the case may call the management API with it, and the
-// extensions honour the login and key endpoints their account settings name (a provider's NewCore points them at upstreamURL
-// where a quota call needs it).
 func StartNewCore(binDir, workDir, provider, upstreamURL string, models, keys []string, extra map[string]json.RawMessage, over *CoreOverride, managementKey string) (*Core, error) {
 	p, ok := Providers[provider]
 	if !ok || p.NewCore == nil {
@@ -656,8 +550,6 @@ func StartNewCore(binDir, workDir, provider, upstreamURL string, models, keys []
 			"accounts": accounts,
 		},
 	}
-	// Core always has a management key: a case that does not call the API gets one it never
-	// sends.
 	cfg["management_key"] = cmp.Or(managementKey, "corpus-unused-management-key")
 	for k, v := range extra {
 		cfg[k] = v
@@ -679,7 +571,6 @@ func StartNewCore(binDir, workDir, provider, upstreamURL string, models, keys []
 	return startProcess(cmd, regexp.MustCompile(`pluxy: listening on (http://\S+)`), "")
 }
 
-// roundTrip returns a deep copy of m, so merging it into several places shares nothing.
 func roundTrip(m map[string]any) map[string]any {
 	if m == nil {
 		return nil
@@ -690,11 +581,6 @@ func roundTrip(m map[string]any) map[string]any {
 	return out
 }
 
-// isolatedEnv is the environment for a core under test: nothing from the caller's
-// environment except PATH, and HOME inside the test's folder. TZ is fixed to UTC, the zone the
-// recordings were made in: the old core formatted times in the host's zone. Outbound proxies
-// point at a closed local port, so a core's background requests cannot reach the internet; the
-// fake upstream is on loopback, which is never proxied.
 func isolatedEnv(dir string) []string {
 	home := filepath.Join(dir, "home")
 	_ = os.MkdirAll(home, 0o700)
@@ -712,8 +598,6 @@ func isolatedEnv(dir string) []string {
 	}
 }
 
-// startProcess starts cmd and waits until a line of its output matches ready. The first
-// submatch is the base URL unless url is given.
 func startProcess(cmd *exec.Cmd, ready *regexp.Regexp, url string) (*Core, error) {
 	logs := &logBuffer{}
 	pr, pw := io.Pipe()
@@ -814,18 +698,12 @@ func (l *logBuffer) String() string {
 	return strings.Join(l.lines, "\n")
 }
 
-// corpusTokenExpiry is when the corpus's fake subscription tokens expire: 2100-01-01.
 const corpusTokenExpiry = 4102444800
 
-// fakeTokens are a fake ChatGPT sign-in for one corpus account: unsigned JWTs with the claims
-// the new core's extensions read, deterministic so they match the recordings. Nothing checks
-// their signatures.
 type fakeTokens struct {
 	access, id, refresh, accountID, email string
 }
 
-// corpusJWT makes an unsigned JWT with the claims. Its signature, like the refresh tokens below,
-// holds no word (see UpstreamKey).
 func corpusJWT(claims map[string]any) string {
 	h := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none","typ":"JWT"}`))
 	b, _ := json.Marshal(claims)
@@ -841,16 +719,12 @@ func corpusTokens(key string) fakeTokens {
 	return t
 }
 
-// The corpus's fake Sign in with ChatGPT (SIWC) login, the second token set of a "codex-siwc"
-// account (see corpusSIWCTokens).
 const (
 	corpusSIWCClientID = "corpus-siwc-client"
 	corpusSIWCDeviceID = "7f0a3c52-5b1e-4c8d-9a64-2d1e8b6f3a90"
 	corpusSIWCScope    = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
 )
 
-// corpusSIWCTokens returns the SIWC login's tokens for one corpus account, made like
-// corpusTokens' but with a different subject, so an upstream request shows which token it carried.
 func corpusSIWCTokens(key string) fakeTokens {
 	t := corpusTokens(key)
 	t.refresh = "rt-Yh6Bn1Ve5-" + key
@@ -860,7 +734,6 @@ func corpusSIWCTokens(key string) fakeTokens {
 	return t
 }
 
-// corpusVertexProject is the Google Cloud project of the corpus's Vertex service accounts.
 const corpusVertexProject = "corpus-project"
 
 var (
@@ -868,8 +741,6 @@ var (
 	corpusRSAKey  string
 )
 
-// corpusRSA returns a PKCS #8 PEM RSA key made for this run, shared by every corpus service
-// account: making one takes a moment, and the accounts differ by email.
 func corpusRSA() string {
 	corpusRSAOnce.Do(func() {
 		k, err := rsa.GenerateKey(crand.Reader, 2048)
@@ -886,5 +757,4 @@ func corpusServiceAccountEmail(i int) string {
 	return fmt.Sprintf("corpus-%d@%s.iam.gserviceaccount.com", i+1, corpusVertexProject)
 }
 
-// corpusKimiDeviceID is the device ID of the corpus's Kimi accounts.
 const corpusKimiDeviceID = "corpus-device-0001"

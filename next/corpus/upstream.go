@@ -12,9 +12,6 @@ import (
 	"sync"
 )
 
-// FakeUpstream is a scripted upstream server. It records every request it receives and
-// answers the n-th one with the n-th scripted reply. A request beyond the script gets a 500
-// reply, so the extra request shows up in the observation.
 type FakeUpstream struct {
 	*httptest.Server
 	script []Reply
@@ -24,21 +21,17 @@ type FakeUpstream struct {
 	requests []RecordedRequest
 }
 
-// RecordedRequest is one request the fake upstream received.
 type RecordedRequest struct {
 	Method string
-	Path   string // path and query
+	Path   string
 	Header http.Header
 	Body   []byte
-	ws     *wsRecord // set for a WebSocket the fake upstream accepted
+	ws     *wsRecord
 }
 
-// NewFakeUpstream starts a fake upstream with the given replies. aside, when not nil, answers the
-// requests it takes (see Provider.Aside) without recording them or using up a reply.
 func NewFakeUpstream(script []Reply, aside func(*http.Request) (Reply, bool)) *FakeUpstream {
 	u := &FakeUpstream{script: script, aside: aside}
 	u.Server = httptest.NewUnstartedServer(http.HandlerFunc(u.serve))
-	// A WebSocket step that drops the connection needs the TCP connection under the handshake.
 	u.Server.Config.ConnContext = func(ctx context.Context, c net.Conn) context.Context {
 		return context.WithValue(ctx, connKey{}, c)
 	}
@@ -46,7 +39,6 @@ func NewFakeUpstream(script []Reply, aside func(*http.Request) (Reply, bool)) *F
 	return u
 }
 
-// connKey is the request context key of the TCP connection a request came in on.
 type connKey struct{}
 
 func (u *FakeUpstream) serve(w http.ResponseWriter, r *http.Request) {
@@ -86,7 +78,6 @@ func (u *FakeUpstream) serve(w http.ResponseWriter, r *http.Request) {
 	writeReply(w, r, u.script[n])
 }
 
-// Requests returns what the fake upstream has received so far.
 func (u *FakeUpstream) Requests() []RecordedRequest {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -129,7 +120,6 @@ func writeReply(w http.ResponseWriter, r *http.Request, rep Reply) {
 	case rep.BodyText != nil:
 		_, _ = io.WriteString(w, *rep.BodyText)
 	case len(rep.Connect) > 0:
-		// The case was checked when it was loaded, so the frames encode.
 		b, _ := encodeConnect(rep.Connect)
 		_, _ = w.Write(b)
 	}
@@ -144,8 +134,6 @@ func writeReply(w http.ResponseWriter, r *http.Request, rep Reply) {
 	}
 	if rep.Abort {
 		flush()
-		// Ends the handler without finishing the response; net/http closes the connection
-		// without the final chunk, so the reader sees a broken body.
 		panic(http.ErrAbortHandler)
 	}
 }
