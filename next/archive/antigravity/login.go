@@ -21,38 +21,22 @@ import (
 	"github.com/stdotwork/pluxy/next/sdk"
 )
 
-// Antigravity signs in with Google's OAuth 2.0 for installed apps, as the Antigravity app does and
-// as today's core speaks it: the browser signs in at Google with Antigravity's OAuth client and
-// comes back to a loopback address, and the authorization code is traded at Google's token
-// endpoint. Google issues no client registration for Antigravity to other programs, so the login
-// uses the app's own client, as pluxy's Codex and Kimi extensions do with OpenAI's and Kimi's.
-// Then the account's Google Cloud project is found, or made, with Cloud Code's loadCodeAssist and
-// onboardUser calls.
-//
-// Google's token endpoint also takes the client's secret. The secret is the Antigravity desktop
-// app's own, the installed-app client secret that ships inside every copy of the app and that
-// today's core and many other programs carry (core/internal/auth/antigravity/constants.go). It is
-// not a user's credential and grants nothing without a user's sign-in, so it is built in, and a
-// login asks for nothing and every account, imported ones included, renews with it.
+// Google issues no client registration for Antigravity to other programs, so the login uses the
+// app's own client. Google's token endpoint also takes the client's secret. The secret is the
+// Antigravity desktop app's own, the installed-app client secret that ships inside every copy of
+// the app. It is not a user's credential and grants nothing without a user's sign-in.
 const (
 	clientID     = "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com"
 	clientSecret = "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"
 	callbackAddr = "127.0.0.1:51121"
 	callbackPath = "/oauth-callback"
-	// redirectURI is the loopback redirect Antigravity's client takes. The browser is sent there
-	// after sign-in; the extension listens on it when it can, and the user can paste the address
-	// otherwise.
-	redirectURI = "http://localhost:51121" + callbackPath
-	// refreshLead is how long before its access token expires an account is renewed, as today's
-	// core renews it. Google's access tokens last an hour.
-	refreshLead = 30 * time.Minute
-	// onboardAttempts and onboardWait bound waiting for onboardUser to make a project, as
-	// today's core waits.
+	// redirectURI is the loopback redirect Antigravity's client takes.
+	redirectURI     = "http://localhost:51121" + callbackPath
+	refreshLead     = 30 * time.Minute
 	onboardAttempts = 5
 	onboardWait     = 2 * time.Second
 )
 
-// Google's login endpoints.
 const (
 	googleAuthURL     = "https://accounts.google.com/o/oauth2/v2/auth"
 	googleTokenURL    = "https://oauth2.googleapis.com/token"
@@ -72,7 +56,6 @@ var loginMethods = []protocol.LoginMethod{
 	{Method: "browser", Kind: protocol.LoginBrowser, Label: "Google account (browser)"},
 }
 
-// endpoints are Google's login endpoints, or a test server's (auth_base_url).
 type endpoints struct{ auth, token, userinfo string }
 
 func (s settings) endpoints() endpoints {
@@ -82,9 +65,8 @@ func (s settings) endpoints() endpoints {
 	return endpoints{googleAuthURL, googleTokenURL, googleUserInfoURL}
 }
 
-// authClient talks to Google's login and Cloud Code's project calls. Its timeout covers only
-// signing in and renewing, never a model request. It follows no redirect, which would send the
-// form (a code or refresh token, and the client secret) wherever the redirect points.
+// It follows no redirect, which would send the form (a code or refresh token, and the client
+// secret) wherever the redirect points.
 var authClient = &http.Client{
 	Transport:     sdk.Upstream(http.DefaultTransport.(*http.Transport).Clone()),
 	Timeout:       30 * time.Second,
@@ -102,9 +84,6 @@ func login(ctx context.Context, call sdk.LoginCall, s *sdk.LoginSession) (*proto
 	return browserLogin(ctx, set, s)
 }
 
-// browserLogin runs the authorization code flow, with PKCE (RFC 7636) on top of what today's core
-// sends. The browser comes back to redirectURI, which the extension serves on this machine when
-// the port is free; otherwise the user pastes the address the browser ended on.
 func browserLogin(ctx context.Context, set settings, s *sdk.LoginSession) (*protocol.Grant, error) {
 	verifier := randomString(64)
 	sum := sha256.Sum256([]byte(verifier))
@@ -152,7 +131,6 @@ func browserLogin(ctx context.Context, set settings, s *sdk.LoginSession) (*prot
 		case params = <-results:
 		case in, ok := <-inputs:
 			if !ok {
-				// The forwarder stopped; its error, or ctx being done, ends the login.
 				inputs = nil
 				continue
 			}
@@ -187,8 +165,6 @@ func browserLogin(ctx context.Context, set settings, s *sdk.LoginSession) (*prot
 	return finishLogin(ctx, set, tr)
 }
 
-// finishLogin reads the signed-in account's e-mail address and project with the new tokens.
-// Core does not know the new tokens yet and cannot redact them, so errors are cleaned here.
 func finishLogin(ctx context.Context, set settings, tr *tokenResponse) (*protocol.Grant, error) {
 	email, err := fetchEmail(ctx, set.endpoints().userinfo, tr.AccessToken, set.UserAgent)
 	if err != nil {
@@ -198,15 +174,10 @@ func finishLogin(ctx context.Context, set settings, tr *tokenResponse) (*protoco
 	if err != nil {
 		return nil, hideSecrets(err, tr.AccessToken, tr.RefreshToken, clientSecret)
 	}
-	// The e-mail address tells two Google accounts apart, so core can refuse a new login to an
-	// account that signs in as someone else.
 	return &protocol.Grant{Credential: tr.credential(credentialData{ProjectID: project}, ""), Label: email,
 		Identity: map[string]string{"email": email}}, nil
 }
 
-// forwardInputs reads the login's inputs on its own goroutine, so the login can wait for an
-// input and the browser's return at once. It stops, closing inputs, when ctx is done or reading
-// fails; a failure is sent on the error channel first.
 func forwardInputs(ctx context.Context, input func(context.Context) (map[string]string, error)) (<-chan map[string]string, <-chan error) {
 	inputs := make(chan map[string]string, 1)
 	inputErr := make(chan error, 1)
@@ -228,9 +199,6 @@ func forwardInputs(ctx context.Context, input func(context.Context) (map[string]
 	return inputs, inputErr
 }
 
-// signInResult reads a browser sign-in result, the query of the address the browser was sent back
-// to. ok is false when the result is not for this login (its state differs), and it is then
-// ignored; a refusal or a result with no code ends the login.
 func signInResult(params url.Values, state string) (code string, ok bool, err error) {
 	if params.Get("state") != state {
 		return "", false, nil
@@ -244,8 +212,6 @@ func signInResult(params url.Values, state string) (code string, ok bool, err er
 	return code, true, nil
 }
 
-// callbackHandler answers the browser's redirect and sends a sign-in result for this login
-// (state) to results. A result for any other login is answered and not passed on.
 func callbackHandler(state string, results chan<- url.Values) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -267,8 +233,6 @@ func callbackHandler(state string, results chan<- url.Values) http.HandlerFunc {
 	}
 }
 
-// listenCallback serves h on the callback path at callbackAddr, on loopback only. It returns nil
-// when the address is taken.
 func listenCallback(h http.HandlerFunc) (stop func()) {
 	l, err := net.Listen("tcp", callbackAddr)
 	if err != nil {
@@ -281,8 +245,6 @@ func listenCallback(h http.HandlerFunc) (stop func()) {
 	return func() { _ = srv.Close() }
 }
 
-// refresh renews an account's access token with its refresh token, and finds the account's
-// project when its credential has none.
 func refresh(ctx context.Context, call sdk.RefreshCall) (*protocol.Credential, error) {
 	set, err := readSettings(call.Account.Settings)
 	if err != nil {
@@ -304,7 +266,6 @@ func refresh(ctx context.Context, call sdk.RefreshCall) (*protocol.Credential, e
 	}
 	if data.ProjectID == "" {
 		if data.ProjectID, err = findProject(ctx, set, tr.AccessToken); err != nil {
-			// Core does not know the new tokens yet and cannot redact them.
 			return nil, hideSecrets(err, tr.AccessToken, tr.RefreshToken, clientSecret)
 		}
 	}
@@ -317,8 +278,7 @@ type tokenResponse struct {
 	ExpiresIn    int64  `json:"expires_in"`
 }
 
-// credential builds a credential from a token reply. A reply without a refresh token keeps
-// oldRefresh: Google sends one only at sign-in.
+// A reply without a refresh token keeps oldRefresh: Google sends one only at sign-in.
 func (tr *tokenResponse) credential(data credentialData, oldRefresh string) *protocol.Credential {
 	c := &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: tr.AccessToken, RefreshToken: tr.RefreshToken}
 	if c.RefreshToken == "" {
@@ -356,7 +316,6 @@ func tokenRequest(ctx context.Context, endpoint string, form url.Values) (*token
 	return &tr, nil
 }
 
-// fetchEmail returns the signed-in account's e-mail address, the account's label.
 func fetchEmail(ctx context.Context, endpoint, token, ua string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
@@ -380,8 +339,6 @@ func fetchEmail(ctx context.Context, endpoint, token, ua string) (string, error)
 	return strings.TrimSpace(info.Email), nil
 }
 
-// findProject returns the Google Cloud project Cloud Code gives the account: the one
-// loadCodeAssist names, or one onboardUser makes on the account's default tier.
 func findProject(ctx context.Context, set settings, token string) (string, error) {
 	var load struct {
 		Project      json.RawMessage `json:"cloudaicompanionProject"`
@@ -463,7 +420,6 @@ func findProject(ctx context.Context, set settings, token string) (string, error
 	}
 }
 
-// projectOf reads a project from Cloud Code: its ID as a string, or an object with an id.
 func projectOf(raw json.RawMessage) string {
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
@@ -502,8 +458,6 @@ func projectFailure(call string, status int, body []byte) error {
 	return e
 }
 
-// sentError is the error of a request that was written to the connection, in whole or in part,
-// before it failed.
 type sentError struct{ error }
 
 func (e sentError) Unwrap() error { return e.error }
@@ -525,8 +479,6 @@ func do(req *http.Request) (int, []byte, error) {
 	return resp.StatusCode, body, nil
 }
 
-// requestError is the error for a login request that got no whole reply. Only a request that never
-// reached Google is retryable: one that did may have run.
 func requestError(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -538,9 +490,6 @@ func requestError(ctx context.Context, err error) error {
 	return &llm.Error{Code: llm.CodeUnavailable, Message: "could not reach Google: " + err.Error(), Retryable: !errors.As(err, &sent), Scope: llm.ScopeEndpoint}
 }
 
-// loginFailure turns a refusal from Google into an error. Its body is an OAuth error
-// ({"error": "invalid_grant", "error_description": ...}) or a Google API one ({"error": {...}}). A
-// 429 is retryable; a 5xx is not, because the request reached Google and may have run.
 func loginFailure(status int, body []byte) *llm.Error {
 	var b struct {
 		Error       json.RawMessage `json:"error"`
@@ -556,8 +505,6 @@ func loginFailure(status int, body []byte) *llm.Error {
 		_ = json.Unmarshal(b.Error, &o)
 		code, b.Description = o.Status, o.Message
 	}
-	// The code and the description are the provider's text, shown to the client before any
-	// credential exists for core to redact: both are bounded and cleaned.
 	code = sdk.LoginCode(code)
 	msg := fmt.Sprintf("Google answered %d", status)
 	if code != "" {
@@ -579,8 +526,6 @@ func loginFailure(status int, body []byte) *llm.Error {
 	return &llm.Error{Code: llm.CodeUpstream, Message: msg, Status: status, ProviderCode: code, Scope: llm.ScopeEndpoint}
 }
 
-// hideSecrets returns err with each secret in its message replaced, for errors whose message
-// carries text from Google that may echo a token or the client secret.
 func hideSecrets(err error, secrets ...string) error {
 	var e *llm.Error
 	if !errors.As(err, &e) {
@@ -599,7 +544,6 @@ func refused(msg string) *llm.Error {
 	return &llm.Error{Code: llm.CodeAuth, Message: msg, Scope: llm.ScopeCredential}
 }
 
-// randomString returns n random bytes, base64url encoded without padding.
 func randomString(n int) string {
 	b := make([]byte, n)
 	_, _ = rand.Read(b)

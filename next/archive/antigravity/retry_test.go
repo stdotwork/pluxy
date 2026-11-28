@@ -26,8 +26,6 @@ func wantError(t *testing.T, err error, code string, retryable bool) {
 	}
 }
 
-// closedURL returns the address of a port nothing listens on: port 1 on loopback, which no test
-// server can be given, unlike a just-closed ephemeral port that the next httptest server may reuse.
 func closedURL(t *testing.T) string {
 	t.Helper()
 	const addr = "127.0.0.1:1"
@@ -38,7 +36,6 @@ func closedURL(t *testing.T) string {
 	return "http://" + addr
 }
 
-// hangUp closes the connection of the request being answered without a reply.
 func hangUp(w http.ResponseWriter) {
 	c, _, err := w.(http.Hijacker).Hijack()
 	if err == nil {
@@ -46,7 +43,6 @@ func hangUp(w http.ResponseWriter) {
 	}
 }
 
-// loginServer is a server whose every reply is answer.
 func loginServer(t *testing.T, answer func(w http.ResponseWriter)) string {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { answer(w) }))
@@ -65,9 +61,6 @@ func brokenReply(w http.ResponseWriter) {
 	hangUp(w)
 }
 
-// retryCases are the ways a login call to Google can fail, and what each means for a retry: only
-// a request that never reached Google is retryable, apart from a 429, where Google refused to run
-// it.
 func retryCases(t *testing.T) []struct {
 	name      string
 	url       string
@@ -115,7 +108,6 @@ func TestFindProjectRetryOnlyWhenNotSent(t *testing.T) {
 	}
 }
 
-// Onboarding that does not finish is not retryable: the onboardUser calls reached Google.
 func TestOnboardingNeverFinishingIsNotRetryable(t *testing.T) {
 	srv := agtest.New(t)
 	srv.NoProject, srv.OnboardPolls = true, 1000

@@ -10,9 +10,6 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
-// The provider's error text reaches the client before an account has a credential, when core
-// cannot redact what a hostile or careless login server echoes: it must be bounded and free of
-// token-like strings, and the OAuth error code kept.
 const (
 	hostileJWT  = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJlLWJ5dGVz"
 	hostileCode = "invalid_request"
@@ -52,8 +49,6 @@ func TestLoginErrorTextIsBounded(t *testing.T) {
 	checkLoginError(t, "long code", loginFailure(400, long), false)
 }
 
-// The error a browser callback carries reaches the client before any credential exists: it is
-// bounded and cleaned too.
 func TestCallbackErrorTextIsBounded(t *testing.T) {
 	_, _, err := signInResult(url.Values{"state": {"s"}, "error": {hostileCode + ": " + hostileText()}}, "s")
 	checkLoginError(t, "callback error", err, true)
