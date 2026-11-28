@@ -58,8 +58,11 @@ function world(
     make?: (call: Call) => Reply<unknown> | undefined;
     rename?: (call: Call) => Reply<unknown> | undefined;
     remove?: (call: Call) => Reply<unknown> | undefined;
+    connect?: (call: Call) => Reply<unknown> | undefined;
     used?: Record<string, number>;
     scanned?: boolean;
+    /** The models pluxy serves, as the text's paste reply lists them (none by default). */
+    models?: string[];
   } = {},
 ) {
   const calls: Call[] = [];
@@ -83,11 +86,16 @@ function world(
     if (method === "GET" && path === "/setup")
       return init.setup?.(call) ?? { status: 200, body: setup(false) };
     if (method === "POST" && path === "/setup/scan") return { status: 200, body: setup(false) };
+    if (method === "POST" && /^\/setup\/clients\/[^/]+\/(connect|disconnect)$/.test(path)) {
+      return init.connect?.(call) ?? { status: 404, error: { code: "not_found", message: "no such call" } };
+    }
     if (method === "GET" && path.startsWith("/setup/clients/")) {
       const id = path.split("/")[3] ?? "";
       if (!["claude-code", "codex", "opencode", "pi", "omp"].includes(id)) {
         return { status: 404, error: { code: "not_found", message: "no settings to paste" } };
       }
+      const models = init.models ?? [];
+      const asked = new URLSearchParams(path.split("?")[1] ?? "").get("model") || models[0];
       return {
         status: 200,
         body: {
@@ -98,10 +106,12 @@ function world(
           files: [
             {
               path: `~/.${id}/settings.json`,
-              content: `{"url": "http://127.0.0.1:8317", "key": "<client-key>", "model": "<model-id>"}`,
+              content: `{"url": "http://127.0.0.1:8317", "key": "<client-key>", "model": "${asked ?? "<model-id>"}"}`,
             },
           ],
           note: id === "codex" ? "Codex reads this at start." : undefined,
+          model: asked,
+          models,
         },
       };
     }
@@ -183,6 +193,14 @@ const rowOf = (root: FakeNode, tool: string) => {
   return row;
 };
 const keyRows = (root: FakeNode) => withPart(root, "tool-key");
+const keyMenuButton = (row: FakeNode) => {
+  const found = all(row, "button").find((b) => attribute(b, "aria-haspopup") === "menu");
+  if (!found) throw new Error(`no menu button in ${row.textContent.slice(0, 200)}`);
+  return found;
+};
+const openKeyMenu = async (row: FakeNode) => {
+  await press(keyMenuButton(row));
+};
 const buttonIn = (root: FakeNode, label: string) => {
   const found = all(root, "button").find((b) => b.textContent === label);
   if (!found) throw new Error(`no button ${label} in ${root.textContent.slice(0, 200)}`);
@@ -253,7 +271,7 @@ test("a pluxy that has no scan shows one line, and the address and keys still sh
   expect(m.text()).toContain(
     "This pluxy cannot look for coding tools. Use the address and a key below in your tool's settings.",
   );
-  expect(m.text()).toContain("Address for tools");
+  expect(m.text()).toContain("Point a tool at pluxy");
   expect(m.text()).toContain("Keys (1)");
   expect(withPart(m.root, "tool-row")).toHaveLength(0);
   expect(hasButton(m.root, "Try again")).toBe(false);
@@ -478,6 +496,176 @@ test("a host's notes get the tools the page lists and show above and under the l
   expect((await w.mount(<ToolsPage />)).text()).not.toContain("the list.");
 });
 
+// ---- Connect and Disconnect ---------------------------------------------------------------------
+
+const CAN = client("claude-code", "Claude Code", { can_connect: true, config: "~/.claude/settings.json" });
+
+test("a tool pluxy can connect offers Connect and Set up by hand, and says what Connect does", async () => {
+  const w = world({
+    clients: [
+      CAN,
+      client("codex", "Codex CLI", { can_connect: true, state: "configured", connected_by_pluxy: true }),
+      client("opencode", "OpenCode", { can_connect: true, state: "configured" }),
+    ],
+  });
+  const m = await w.mount(<ToolsPage />);
+  const claude = rowOf(m.root, "Claude Code");
+  expect(all(claude, "button").map((b) => b.textContent)).toEqual(["Connect", "Set up by hand"]);
+  expect(claude.textContent).toContain(
+    "Connect makes a key for Claude Code and writes it into ~/.claude/settings.json on this computer. pluxy keeps a copy of the file as it was, and Disconnect puts it back.",
+  );
+  // Connected by pluxy: Disconnect alone.
+  expect(all(rowOf(m.root, "Codex"), "button").map((b) => b.textContent)).toEqual(["Disconnect"]);
+  // Connected by hand: its Set up, and no Connect or hint.
+  const byHand = rowOf(m.root, "OpenCode");
+  expect(all(byHand, "button").map((b) => b.textContent)).toEqual(["Set up"]);
+  expect(byHand.textContent).not.toContain("Connect makes a key");
+  // A host's own button wins.
+  const app = await w.mount(<ToolsPage options={{ toolAction: () => <a href="#/claude-code">Open</a> }} />);
+  expect(hasButton(rowOf(app.root, "Claude Code"), "Connect")).toBe(false);
+});
+
+test("Connect sends the row's name for the key, reads the tools and keys again, and says what to do next", async () => {
+  let connected = false;
+  const w = world({
+    clients: [CAN],
+    connect: () => {
+      connected = true;
+      return {
+        status: 200,
+        body: {
+          client: { ...CAN, state: "configured" },
+          files: [{ path: "~/.claude/settings.json", change: "changed" }],
+        },
+      };
+    },
+    setup: () =>
+      connected
+        ? {
+            status: 200,
+            body: {
+              first_run: false,
+              scanning: false,
+              scanned_at: SCANNED,
+              found: {
+                clients: [{ ...CAN, state: "configured", connected_by_pluxy: true }],
+                sign_ins: [],
+                imports: [],
+                core: { listen: "127.0.0.1:8317", reachable_from_network: false },
+              },
+              picks: [],
+            },
+          }
+        : undefined,
+  });
+  const m = await w.mount(<ToolsPage />);
+  const before = w.calls.length;
+  await press(buttonIn(rowOf(m.root, "Claude Code"), "Connect"));
+  const sent = w.calls.slice(before);
+  expect(sent[0]).toEqual({
+    method: "POST",
+    path: "/setup/clients/claude-code/connect",
+    body: { label: "Claude Code" },
+  });
+  expect(sent.some((c) => c.method === "GET" && c.path === "/setup")).toBe(true);
+  expect(sent.some((c) => c.method === "GET" && c.path === "/client-keys")).toBe(true);
+  const row = rowOf(m.root, "Claude Code");
+  expect(row.textContent).toContain("Connected. Start Claude Code again so it reads the new settings.");
+  expect(all(row, "button").map((b) => b.textContent)).toEqual(["Disconnect"]);
+});
+
+test("picking a model in Set up by hand sends that model when Connect is pressed", async () => {
+  const w = world({
+    clients: [CAN],
+    models: ["fake-gpt-1", "fake-gpt-mini"],
+    connect: () => ({
+      status: 200,
+      body: {
+        client: { ...CAN, state: "configured", connected_by_pluxy: true },
+        files: [{ path: "~/.claude/settings.json", change: "changed" }],
+        model: "fake-gpt-mini",
+      },
+    }),
+  });
+  const m = await w.mount(<ToolsPage />);
+  await press(buttonIn(rowOf(m.root, "Claude Code"), "Set up by hand"));
+  const pick = all(rowOf(m.root, "Claude Code"), "select")[0];
+  if (!pick) throw new Error("no model picker in Set up by hand");
+  pick.value = "fake-gpt-mini";
+  await act(async () => {
+    pick.dispatchEvent(new Event("change"));
+  });
+  await settle();
+  const before = w.calls.length;
+  await press(buttonIn(rowOf(m.root, "Claude Code"), "Connect"));
+  expect(w.calls[before]).toEqual({
+    method: "POST",
+    path: "/setup/clients/claude-code/connect",
+    body: { label: "Claude Code", model: "fake-gpt-mini" },
+  });
+});
+
+test("a refused Connect says why under the row, and Disconnect says what it did to the file", async () => {
+  const byPluxy = { ...CAN, state: "configured" as const, connected_by_pluxy: true };
+  const refused = world({
+    clients: [CAN],
+    connect: () => ({ status: 422, error: { code: "refused", message: "~/.claude is a link." } }),
+  });
+  const m = await refused.mount(<ToolsPage />);
+  await press(buttonIn(rowOf(m.root, "Claude Code"), "Connect"));
+  expect(rowOf(m.root, "Claude Code").textContent).toContain(
+    "Could not connect Claude Code. ~/.claude is a link.",
+  );
+  expect(hasButton(rowOf(m.root, "Claude Code"), "Set up by hand")).toBe(true);
+
+  for (const [change, says] of [
+    ["restored", "Disconnected. ~/.claude/settings.json is back as it was."],
+    [
+      "merged",
+      "Disconnected. pluxy took its settings out of ~/.claude/settings.json and kept the changes made since.",
+    ],
+    ["removed", "Disconnected. pluxy removed ~/.claude/settings.json, which it had made."],
+  ] as const) {
+    const w = world({
+      clients: [byPluxy],
+      connect: (call) => ({
+        status: 200,
+        body: {
+          client: CAN,
+          files: [{ path: "~/.claude/settings.json", change }],
+          key_removed: call.path.endsWith("/disconnect"),
+        },
+      }),
+    });
+    const d = await w.mount(<ToolsPage />);
+    await press(buttonIn(rowOf(d.root, "Claude Code"), "Disconnect"));
+    expect(
+      w.calls.some((c) => c.method === "POST" && c.path === "/setup/clients/claude-code/disconnect"),
+    ).toBe(true);
+    expect(rowOf(d.root, "Claude Code").textContent).toContain(says);
+  }
+});
+
+test("a tool that needs an update and can be connected has the view's one filled button on Connect", async () => {
+  const filled = (root: FakeNode) =>
+    all(root, "button")
+      .filter((b) => attribute(b, "data-variant") === "primary")
+      .map((b) => b.textContent);
+  const stale = { ...CAN, state: "needs-update" as const };
+  const m = await world({ clients: [stale] }).mount(<ToolsPage />);
+  expect(filled(m.root)).toEqual(["Connect"]);
+  expect(all(rowOf(m.root, "Claude Code"), "button").map((b) => b.textContent)).toEqual([
+    "Connect",
+    "Set up by hand",
+  ]);
+  expect(attribute(buttonIn(rowOf(m.root, "Claude Code"), "Set up by hand"), "data-variant")).toBe("ghost");
+  const again = await world({ clients: [{ ...stale, connected_by_pluxy: true }] }).mount(<ToolsPage />);
+  expect(filled(again.root)).toEqual(["Connect again"]);
+  expect(attribute(buttonIn(rowOf(again.root, "Claude Code"), "Disconnect"), "data-variant")).toBe("quiet");
+  await press(buttonIn(rowOf(m.root, "Claude Code"), "Set up by hand"));
+  expect(filled(m.root)).toEqual(["Connect"]);
+});
+
 // ---- the steps and the key made for a tool -----------------------------------------------------
 
 test("Set up opens the steps under one row at a time", async () => {
@@ -501,6 +689,47 @@ test("Set up opens the steps under one row at a time", async () => {
   expect(rowOf(m.root, "Codex").textContent).toContain("Codex reads this at start.");
   await press(buttonIn(rowOf(m.root, "Codex"), "Hide"));
   expect(withPart(m.root, "tool-steps")).toHaveLength(0);
+});
+
+test("the steps offer the models pluxy serves with the best match chosen, and picking one asks for the text with it", async () => {
+  const w = world({ models: ["fake-gpt-1", "fake-gpt-mini"] });
+  const m = await w.mount(<ToolsPage />);
+  await press(buttonIn(rowOf(m.root, "Claude Code"), "Set up"));
+  const row = rowOf(m.root, "Claude Code");
+  const pick = all(row, "select")[0];
+  if (!pick) throw new Error("no model picker in the steps");
+  expect(all(pick, "option").map((o) => o.textContent)).toEqual(["fake-gpt-1", "fake-gpt-mini"]);
+  expect(pick.value).toBe("fake-gpt-1");
+  expect(row.textContent).toContain("Model Claude Code starts with");
+  expect(preText(row)).toContain('"model": "fake-gpt-1"');
+  // The text names a model, so it does not ask for one to be put in.
+  expect(m.text()).not.toContain("Replace <model-id>");
+  const pastes = () =>
+    w.calls.filter((c) => c.path.startsWith("/setup/clients/claude-code/paste")).map((c) => c.path);
+  expect(pastes()).toEqual(["/setup/clients/claude-code/paste"]);
+  pick.value = "fake-gpt-mini";
+  await act(async () => {
+    pick.dispatchEvent(new Event("change"));
+  });
+  await settle();
+  expect(pastes()).toEqual([
+    "/setup/clients/claude-code/paste",
+    "/setup/clients/claude-code/paste?model=fake-gpt-mini",
+  ]);
+  expect(preText(rowOf(m.root, "Claude Code"))).toContain('"model": "fake-gpt-mini"');
+  expect(all(rowOf(m.root, "Claude Code"), "select")[0]?.value).toBe("fake-gpt-mini");
+});
+
+test("with no model served the steps say so and the text keeps the placeholder", async () => {
+  const w = world({ models: [] });
+  const m = await w.mount(<ToolsPage />);
+  await press(buttonIn(rowOf(m.root, "Claude Code"), "Set up"));
+  const row = rowOf(m.root, "Claude Code");
+  expect(all(row, "select")).toHaveLength(0);
+  expect(row.textContent).toContain(
+    "pluxy serves no models yet, so the text below has <model-id> where a model goes.",
+  );
+  expect(preText(row)).toContain('"model": "<model-id>"');
 });
 
 test("Make key sends the tool's name, puts the key in that row's text only, and names it in Keys", async () => {
@@ -571,6 +800,7 @@ test("deleting the key a row's text holds takes it out of the text", async () =>
   await press(buttonIn(rowOf(m.root, "Claude Code"), "Make key"));
   expect(preText(m.root)).toContain("sk-secret-1");
   const made = keyRows(m.root).find((r) => r.textContent.includes("Claude Code")) as FakeNode;
+  await openKeyMenu(made);
   await press(buttonIn(made, "Delete"));
   await press(buttonIn(made, "Yes, delete"));
   expect(w.calls.some((c) => c.method === "DELETE" && c.path === "/client-keys/key-1")).toBe(true);
@@ -689,10 +919,12 @@ test("Delete asks first, naming the key when it has a name", async () => {
   });
   const m = await w.mount(<ToolsPage />);
   const [named, unnamed] = keyRows(m.root) as [FakeNode, FakeNode];
+  await openKeyMenu(named);
   await press(buttonIn(named, "Delete"));
   expect(named.textContent).toContain("Script stops working until it gets a new key.");
   expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
   await press(buttonIn(named, "Cancel"));
+  await openKeyMenu(unnamed);
   await press(buttonIn(unnamed, "Delete"));
   expect(unnamed.textContent).toContain("Any tool using this key stops working.");
   await press(buttonIn(unnamed, "Yes, delete"));
@@ -704,8 +936,13 @@ test("with one key Delete is disabled and says to add another first", async () =
   const w = world({ keys: [{ id: "k1", masked: "sk-***11" }] });
   const m = await w.mount(<ToolsPage />);
   const only = keyRows(m.root)[0] as FakeNode;
-  expect(buttonIn(only, "Delete").disabled).toBe(true);
+  await openKeyMenu(only);
+  const del = buttonIn(only, "Delete");
+  expect(del.disabled).toBe(true);
   expect(only.textContent).toContain("Add another key before deleting this one.");
+  const note = descend(only).find((n) => n.textContent === "Add another key before deleting this one.");
+  expect(note && attribute(note, "id")).toBeTruthy();
+  expect(attribute(del, "aria-describedby")).toBe(note && attribute(note, "id"));
 });
 
 test("a refused delete of the last key (another tab) shows the same line, and 404 reads the list again", async () => {
@@ -722,12 +959,14 @@ test("a refused delete of the last key (another tab) shows the same line, and 40
   const m = await w.mount(<ToolsPage />);
   const [first, second] = keyRows(m.root) as [FakeNode, FakeNode];
   expect(first.textContent).not.toContain("Add another key before deleting this one.");
+  await openKeyMenu(first);
   await press(buttonIn(first, "Delete"));
   await press(buttonIn(first, "Yes, delete"));
   expect(first.textContent).toContain("Add another key before deleting this one.");
   expect(first.textContent).not.toContain("this is the last client key");
   const reads = () => w.calls.filter((c) => c.method === "GET" && c.path === "/client-keys").length;
   const before = reads();
+  await openKeyMenu(second);
   await press(buttonIn(second, "Delete"));
   await press(buttonIn(second, "Yes, delete"));
   expect(reads()).toBe(before + 1);
@@ -743,6 +982,7 @@ test("a failed delete says why", async () => {
   });
   const m = await w.mount(<ToolsPage />);
   const first = keyRows(m.root)[0] as FakeNode;
+  await openKeyMenu(first);
   await press(buttonIn(first, "Delete"));
   await press(buttonIn(first, "Yes, delete"));
   expect(first.textContent).toContain("Could not delete the key. the settings file is read-only");
@@ -757,6 +997,7 @@ test("Rename saves the name on Save, and an empty name clears it", async () => {
   });
   const m = await w.mount(<ToolsPage />);
   const first = keyRows(m.root)[0] as FakeNode;
+  await openKeyMenu(first);
   await press(buttonIn(first, "Rename"));
   const input = all(first, "input")[0] as FakeNode;
   expect(input.value).toBe("Script");
@@ -768,6 +1009,7 @@ test("Rename saves the name on Save, and an empty name clears it", async () => {
     body: { label: "Nightly job" },
   });
   expect(keyRows(m.root)[0]?.textContent).toContain("Nightly job");
+  await openKeyMenu(keyRows(m.root)[0] as FakeNode);
   await press(buttonIn(keyRows(m.root)[0] as FakeNode, "Rename"));
   await type(all(keyRows(m.root)[0] as FakeNode, "input")[0] as FakeNode, "  ");
   await submit(all(keyRows(m.root)[0] as FakeNode, "form")[0] as FakeNode);
@@ -781,6 +1023,7 @@ test("a failed rename says why and keeps the field", async () => {
   });
   const m = await w.mount(<ToolsPage />);
   const first = keyRows(m.root)[0] as FakeNode;
+  await openKeyMenu(first);
   await press(buttonIn(first, "Rename"));
   await type(all(first, "input")[0] as FakeNode, "x");
   await submit(all(first, "form")[0] as FakeNode);
@@ -797,12 +1040,18 @@ test("a pluxy that cannot rename (405) loses Rename on every key and says so onc
     rename: () => ({ status: 405, error: { code: "method_not_allowed", message: "method not allowed" } }),
   });
   const m = await w.mount(<ToolsPage />);
-  expect(keyRows(m.root).every((r) => hasButton(r, "Rename"))).toBe(true);
+  for (const r of keyRows(m.root).reverse()) {
+    await openKeyMenu(r);
+    expect(hasButton(r, "Rename")).toBe(true);
+  }
   const first = keyRows(m.root)[0] as FakeNode;
   await press(buttonIn(first, "Rename"));
   await type(all(first, "input")[0] as FakeNode, "x");
   await submit(all(first, "form")[0] as FakeNode);
-  expect(keyRows(m.root).some((r) => hasButton(r, "Rename"))).toBe(false);
+  for (const r of keyRows(m.root)) {
+    await openKeyMenu(r);
+    expect(hasButton(r, "Rename")).toBe(false);
+  }
   expect(m.text().split("This pluxy cannot rename keys.")).toHaveLength(2);
   expect(all(m.root, "form")).toHaveLength(0);
 });
@@ -830,13 +1079,13 @@ test("while the keys are read, and when they cannot be, the section says so and 
   expect(m.text()).toContain("No keys.");
 });
 
-test("the address is the host's, with Copy, and says who can reach it", async () => {
+test("the address uses ConnectionCard with Copy, reachability and the link to System", async () => {
   const w = world();
   const m = await w.mount(<ToolsPage />);
-  const section = descend(m.root).find(
-    (n) => attribute(n, "aria-labelledby") === "tools-address",
-  ) as FakeNode;
-  expect(section.textContent).toContain("http://127.0.0.1:8317");
+  const section = descend(m.root).find((n) => attribute(n, "aria-label") === "Address for tools") as FakeNode;
+  expect(withPart(section, "connection-card")).toHaveLength(1);
+  expect(section.textContent).toContain("Point a tool at pluxy");
+  expect(section.textContent).toContain("http://127.0.0.1:8317/v1");
   expect(section.textContent).toContain("Only programs on this computer can reach it.");
   expect(section.textContent).toContain(
     "Another program can use pluxy too: System lists the exact address each kind needs.",
@@ -844,6 +1093,85 @@ test("the address is the host's, with Copy, and says who can reach it", async ()
   expect(hasButton(section, "Copy")).toBe(true);
   const system = all(section, "a").find((a) => a.textContent === "Addresses for other programs");
   expect(system && attribute(system, "href")).toBe("#/system");
+});
+
+test("with no address known yet, the card says so without pointing back to Tools, and keeps the System link", async () => {
+  const w = world({
+    setup: () => ({ status: 404, error: { code: "not_found", message: "no such call" } }),
+  });
+  w.host.address = undefined;
+  const m = await w.mount(<ToolsPage />);
+  const section = descend(m.root).find((n) => attribute(n, "aria-label") === "Address for tools") as FakeNode;
+  expect(section.textContent).toContain("pluxy's address is not known yet.");
+  expect(section.textContent).not.toContain("Tools shows");
+  const system = all(section, "a").find((a) => a.textContent === "Addresses for other programs");
+  expect(system && attribute(system, "href")).toBe("#/system");
+});
+
+test("every tool row renders a mark beside its name, and the key row menu toggles cleanly", async () => {
+  const w = world({
+    clients: [CLAUDE, CODEX, GONE, client("pi", "Pi"), client("hermes", "Hermes Agent")],
+    keys: [
+      { id: "k1", masked: "sk-***11", label: "Script" },
+      { id: "k2", masked: "sk-***22" },
+    ],
+  });
+  const m = await w.mount(<ToolsPage />);
+  for (const name of ["Claude Code", "Codex", "Pi", "Hermes Agent"]) {
+    const r = rowOf(m.root, name);
+    expect(descend(r).some((n) => attribute(n, "data-tool-mark") !== undefined)).toBe(true);
+  }
+  const first = keyRows(m.root)[0] as FakeNode;
+  expect(descend(first).filter((n) => attribute(n, "role") === "menu")).toHaveLength(0);
+  await openKeyMenu(first);
+  expect(descend(first).filter((n) => attribute(n, "role") === "menu")).toHaveLength(1);
+  expect(hasButton(first, "Rename")).toBe(true);
+  expect(hasButton(first, "Delete")).toBe(true);
+  await openKeyMenu(first);
+  expect(descend(first).filter((n) => attribute(n, "role") === "menu")).toHaveLength(0);
+});
+
+test("opening the key menu focuses the first item, Arrow keys move in it, and Cancel returns focus to the menu button", async () => {
+  const w = world({
+    keys: [
+      { id: "k1", masked: "sk-***11", label: "Script" },
+      { id: "k2", masked: "sk-***22" },
+    ],
+  });
+  const m = await w.mount(<ToolsPage />);
+  const first = keyRows(m.root)[0] as FakeNode;
+  const keyDown = async (node: FakeNode, key: string) => {
+    await act(async () => {
+      node.dispatchEvent(Object.assign(new Event("keydown"), { key }));
+    });
+    await settle();
+  };
+
+  await openKeyMenu(first);
+  expect(m.document.activeElement).toBe(buttonIn(first, "Rename"));
+  const menu = descend(first).find((n) => attribute(n, "role") === "menu") as FakeNode;
+  await keyDown(menu, "ArrowDown");
+  expect(m.document.activeElement).toBe(buttonIn(first, "Delete"));
+  await keyDown(menu, "ArrowUp");
+  expect(m.document.activeElement).toBe(buttonIn(first, "Rename"));
+  await keyDown(menu, "Escape");
+  expect(descend(first).filter((n) => attribute(n, "role") === "menu")).toHaveLength(0);
+  expect(m.document.activeElement).toBe(keyMenuButton(first));
+
+  await keyDown(keyMenuButton(first), "ArrowUp");
+  expect(m.document.activeElement).toBe(buttonIn(first, "Delete"));
+
+  await press(buttonIn(first, "Delete"));
+  expect(m.document.activeElement).toBe(buttonIn(first, "Cancel"));
+  await press(buttonIn(first, "Cancel"));
+  expect(m.document.activeElement).toBe(keyMenuButton(first));
+
+  await keyDown(keyMenuButton(first), "ArrowDown");
+  expect(m.document.activeElement).toBe(buttonIn(first, "Rename"));
+  await press(buttonIn(first, "Rename"));
+  expect(m.document.activeElement).toBe(all(first, "input")[0] as FakeNode);
+  await press(buttonIn(first, "Cancel"));
+  expect(m.document.activeElement).toBe(keyMenuButton(first));
 });
 
 test("a 401 anywhere signs the person out", async () => {
@@ -870,6 +1198,7 @@ test("no word on the page is one of the words it must not use", async () => {
   );
   await press(buttonIn(rowOf(m.root, "Claude Code"), "Set up"));
   await press(buttonIn(rowOf(m.root, "Claude Code"), "Make key"));
+  await openKeyMenu(keyRows(m.root)[0] as FakeNode);
   await press(buttonIn(keyRows(m.root)[0] as FakeNode, "Delete"));
   await press(buttonIn(buttonScope(m.root), "New key"));
   // Text nodes apart, so words in neighbouring elements stay apart.

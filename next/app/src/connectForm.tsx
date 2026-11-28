@@ -5,7 +5,7 @@ import type { ComponentChildren } from "preact";
 import { useId, useState } from "preact/hooks";
 import { Button, Notice } from "../../ui/kit/ui";
 import { addressKind, FIRST, FORM, plainError, plainReason } from "./connectionCopy";
-import { type Connection, keyEntry } from "./host";
+import { type Connection, canChooseFiles, certificateChoose, keyEntry } from "./host";
 
 function Field(props: {
   label: string;
@@ -52,14 +52,18 @@ export interface Connect {
   busy: boolean;
   /** Why the last try failed, in plain words. */
   problem?: string;
+  current: boolean;
 }
 
-/**
- * The address of a pluxy that is already running, wherever it is: the address decides whether
- * the app holds it as one on this computer or on another (addressKind), and the native key window
- * asks for the management key, so no key is ever typed here. A failure keeps what was typed.
- * onChange gets the connection once the key is accepted.
- */
+/** The origin of an address, as the native side keeps it, or undefined when it is none. */
+function originOf(address?: string): string | undefined {
+  try {
+    return address ? new URL(address.trim()).origin : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function useConnect(c: Connection, onChange: (c: Connection) => void): Connect {
   const [address, setAddress] = useState(c.mode === "managed" ? "" : (c.url ?? ""));
   const [certificate, setCertificate] = useState(c.mode === "remote" ? (c.ca_file ?? "") : "");
@@ -69,8 +73,25 @@ export function useConnect(c: Connection, onChange: (c: Connection) => void): Co
   // A certificate file belongs to an https address only; with another address it is not sent.
   const file = secure ? certificate.trim() : "";
   const kind = addressKind(address, file);
+  // The form holds what the app is connected to now: there is nothing to connect.
+  const current =
+    c.signed_in &&
+    !!c.target &&
+    c.mode === kind.mode &&
+    originOf(address) !== undefined &&
+    originOf(address) === originOf(c.url) &&
+    (file || undefined) === (c.mode === "remote" ? c.ca_file || undefined : undefined);
+  async function choose() {
+    setProblem(undefined);
+    try {
+      const path = await certificateChoose();
+      if (path) setCertificate(path);
+    } catch (e) {
+      setProblem(plainError(String(e)));
+    }
+  }
   async function submit() {
-    if (!kind.ok || !kind.mode || busy) return;
+    if (!kind.ok || !kind.mode || busy || current) return;
     setBusy(true);
     setProblem(undefined);
     try {
@@ -113,11 +134,16 @@ export function useConnect(c: Connection, onChange: (c: Connection) => void): Co
             hint={FORM.certificateHint}
             onInput={setCertificate}
           />
+          {canChooseFiles() && (
+            <Button onClick={choose} disabled={busy}>
+              {FORM.choose}
+            </Button>
+          )}
         </details>
       )}
     </>
   );
-  return { fields, submit, ready: kind.ok, busy, problem };
+  return { fields, submit, ready: kind.ok, busy, problem, current };
 }
 
 /**
@@ -142,11 +168,15 @@ export function ConnectForm(props: {
       {form.fields}
       {form.problem && <Notice tone="danger">{form.problem}</Notice>}
       <div class="connect-actions">
-        <Button type="submit" variant="primary" disabled={form.busy || !form.ready}>
-          {form.busy ? FORM.waiting : props.submit}
+        <Button
+          type="submit"
+          variant={form.current ? "quiet" : "primary"}
+          disabled={form.busy || !form.ready || form.current}
+        >
+          {form.busy ? FORM.waiting : form.current ? FORM.connected : props.submit}
         </Button>
       </div>
-      <p class="connect-note">{FORM.note}</p>
+      {!form.current && <p class="connect-note">{FORM.note}</p>}
     </form>
   );
 }

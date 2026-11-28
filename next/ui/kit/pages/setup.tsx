@@ -232,7 +232,7 @@ export function SetupPage(props: { options?: SetupOptions }) {
   const { api, host, unauthorized, extensionsChanged } = kit;
   const focused = useContext(FocusedContext);
   const options = props.options;
-  const tools = useToolsState();
+  const tools = useToolsState({ lookAgain: true });
   const { setup: loaded, accounts } = tools;
   const packages = useLoad(api.packages);
   const status = useLoad(api.status);

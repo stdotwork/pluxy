@@ -248,6 +248,7 @@ test("a row change sends one PATCH with only that field, says Saving… and then
   patch.answer({ status: 200, body: saved });
   await settle();
   expect(row(root, "Log every request").textContent).not.toContain("Saving…");
+  expect(row(root, "Log every request").textContent).toContain("Saved");
   expect((all(row(root, "Log every request"), "input")[0] as FakeNode).checked).toBe(true);
   // A saved row reads the file again, as the file has no edits.
   expect(w.calls.slice(before).filter((c) => c.path === "/config")).toHaveLength(1);
@@ -784,6 +785,26 @@ test("text that is not an address and a port is not sent, and says what to type"
     expect(patchesIn(w.calls)).toEqual([]);
     expect(row(root, "Address pluxy listens on").textContent).toContain("That is not an address and a port");
   }
+});
+
+test("text typed just after a save's reply is kept: the reply does not put the field back to what pluxy holds", async () => {
+  const refusal = held();
+  const w = world((c) => (c.method === "PATCH" ? refusal.reply : undefined), undefined, false, {
+    address: "http://127.0.0.1:8317",
+  });
+  const { root } = await w.mount();
+  await type(listenField(root), "192.0.2.77:8317");
+  await enter(listenField(root));
+  expect(patchesIn(w.calls)).toEqual([{ listen: "192.0.2.77:8317" }]);
+  // The reply comes in and the page draws it; the next text is typed before the page has run what
+  // follows a reply (in a browser, the rest of that frame).
+  refusal.answer({ status: 400, error: { code: "invalid_request", message: "cannot serve on the address" } });
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+  await type(listenField(root), "127.0.0.1:9000");
+  await settle();
+  expect(listenField(root).value).toBe("127.0.0.1:9000");
+  await enter(listenField(root));
+  expect(dialog(root)?.textContent).toContain("This page is open at 127.0.0.1:8317");
 });
 
 test("an address only this computer can use, saved from another computer, asks first", async () => {
