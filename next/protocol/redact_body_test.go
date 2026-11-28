@@ -1442,7 +1442,7 @@ func TestBodyRedactorLongJSONNumberSecretPastEnd(t *testing.T) {
 		{"escaped_newline_in_string", rLine, `{"s":"31415926\nxyz"}`, "xyz", 0, 21, true},
 		{"escaped_newline_after_long_digits_in_string", rLine, `{"s":":` + strings.Repeat("7", 70) + `31415926\nxyz"}`, "xyz", 1, 91, false},
 		{"long_whitespace_comma_tail", rComma, `{"a":` + strings.Repeat(" ", 80) + `31415926,xyzw}`, ",xyzw", 69, 97, false},
-		{"escaped_comma_tail", rEscCross, `{"a":12345678` + strings.Repeat("7", 70) + `31415926,xyzw}`, "yzw", 69, 95, false},
+		{"escaped_comma_tail", rEscCross, `{"a":12345678` + strings.Repeat("7", 70) + `31415926,\u0078yzw}`, "yzw", 69, 95, false},
 		{"valid_json_object_crossing", rValidObj, `{"a":` + strings.Repeat("7", 70) + `31415926,"b":2}`, `"b":2`, 69, 89, false},
 		{"valid_json_array_crossing", rValidArr, `[` + strings.Repeat("7", 70) + `31415926,1234,5]`, ",1234", 65, 84, false},
 		{"early_numeric_and_late_crossing", rLateCross, `{"a":31415926` + strings.Repeat("7", 70) + `,xyzw}`, ",xyzw", 77, 87, false},
@@ -1453,6 +1453,7 @@ func TestBodyRedactorLongJSONNumberSecretPastEnd(t *testing.T) {
 			if f := revealed(c.r, redactPieces(t, c.r, []string{c.whole})); f != "" {
 				t.Fatalf("unsplit body holds form %q", f)
 			}
+			validIn := json.Valid([]byte(c.whole))
 			cuts := make([]int, len(c.whole)+1)
 			for i := range cuts {
 				cuts[i] = i
@@ -1462,8 +1463,12 @@ func TestBodyRedactorLongJSONNumberSecretPastEnd(t *testing.T) {
 				if f := revealed(c.r, got); f != "" {
 					t.Fatalf("cut at %d: got %q, which holds form %q", i, got, f)
 				}
-				if i >= c.lo && i <= c.hi && strings.Contains(got, c.tail) {
-					t.Fatalf("cut at %d: got %q, which holds tail %q", i, got, c.tail)
+				inRange := i >= c.lo && i <= c.hi
+				if inRange && strings.Contains(got, c.tail[1:]) {
+					t.Fatalf("cut at %d: got %q, which holds tail %q", i, got, c.tail[1:])
+				}
+				if validIn && !inRange && !json.Valid([]byte(got)) {
+					t.Fatalf("cut at %d: invalid JSON %q", i, got)
 				}
 				step := 5
 				if c.every3 {
