@@ -289,42 +289,78 @@ Settings opens on **General** and groups its topics into **This device** (**Gene
 ## Order & fallback
 
 - **Address:** `#/routing` (`data-page="routing"`), tab **Order & fallback**.
-- **Header action:** **Refresh** reloads accounts, routing rules, fallback chains, served models,
-  config format and status.
-- **Account order:** shows one section per provider that has two or more accounts, grouped by
-  priority (**First**, **Backup 1**, **Backup 2**, …; providers with one account appear in a summary
-  line below).
-  - Move sign-in accounts up or down a group with **↑** / **↓**, or drag a row onto a group or the
-    top/bottom drop edges; each move saves immediately.
-  - Config-file accounts cannot be moved here and link to **In the settings file**
-    (`#/config/source?account=<id>`).
-  - When **How a group shares requests** is set to **Split by weight**, each sign-in account shows
-    **Weight {n}**; pressing it opens an inline integer weight input (`0` excludes it, empty resets
-    to `1`, saves on Enter or blur).
-- **Fallbacks:** lists model fallback chains (`routing.chains`). Unavailable when core runs on
-  `config.yaml` (displays a notice pointing to `pluxy import cpa`).
-  - **+ Add a fallback** and **Edit** open the fallback editor: **When a tool asks for** (read-only
-    when editing), up to 8 ordered steps with **Model**, **Provider** (**Any provider** or a running
-    provider), **Only some accounts** checkboxes, **↑** / **↓**, **Remove step**, **+ Add a step**,
-    **Save**, and **Cancel**. Warns if no step names the requested model itself.
-  - **Remove…** asks for confirmation (**Remove**) before deleting the fallback chain.
-- **Rules:** each switch or select saves immediately; number and text fields save on Enter or blur.
+- **Header action and refresh:** shows `Updated {when}` and **Refresh**, which marks the kept limit
+  reads out of date and reloads accounts, routing rules, fallback chains, served models, config
+  format and status. Only limit reads refresh on their own: each is read again once it is 5 minutes
+  old (checked every 30 seconds). If a refresh fails over loaded data, a warning
+  notice names when the shown data was read and offers **Try again** to reload everything.
+- **Account order:**
+  - **Empty states:** when core has no accounts, shows **No accounts yet.** and **+ Add an
+    account** (`#/add-account`). When every provider has only one account, explains there is nothing
+    to order yet and offers **+ Add an account** (`#/add-account`).
+  - **Provider cards:** shows one card per provider with two or more accounts (sorted by provider
+    name; unreadable accounts are omitted). Each header shows the provider mark, name and account
+    count (`{count} accounts · {serving} serving`, excluding unchecked accounts). Providers with one
+    account each appear in a summary line below
+    (`One account each, so nothing to order: {providers}.`).
+  - **Priority groups:** groups each provider's accounts by priority, highest first (unset priority
+    is `0`), under **First**, **Backup 1**, **Backup 2**, and so on, each showing
+    `Priority {priority}` beside its heading.
+  - **Account rows:** each row shows the provider mark with condition dot, account name (linking to
+    `#/accounts/<id>`), condition word and reason (or `base_url` host when simply serving), plan
+    pill, two shortest request limits (read for up to 24 serving or waiting accounts, cached 5
+    minutes), and inline fix (**Sign in again**, **See what to do**, **Open Extensions**, **Turn
+    on**, or **Clear cooldown**). At most one filled primary repair button appears on the page, and
+    all repair buttons draw outlined while the fallback editor is open.
+  - **Changing order and weight:**
+    - Move a sign-in account up or down a group with **↑** or **↓** (disabled as **Already first**
+      or **Already last** when it is alone in the first or last group), or drag its handle onto
+      another group or the top or bottom drop edge (**Drop here to make a new first group** / **Drop
+      here to make a new last group**). Each move saves immediately.
+    - Config-file accounts cannot be moved here. In a provider card with both kinds, each
+      config-file row links to **In the settings file** (`#/config/source?account=<id>`). When every
+      account in a provider card comes from the settings file, handles and per-row controls are
+      omitted and one **In the settings file** link (`#/config/source`) sits in the card header.
+    - When **How a group shares requests** is set to **Split by weight**, each sign-in account shows
+      **Weight {n}** (default `1`). Pressing it opens an inline **Weight** integer input (`0` takes
+      no requests; empty resets to `1`; saves on Enter or blur; cancels on Escape).
+- **Fallbacks:** lists model fallback chains (`routing.chains`). When none exist, shows a note that
+  requests wait or fail until one of the model's accounts returns. When core runs on `config.yaml`,
+  **+ Add a fallback** is hidden and a warning notice points to `pluxy import cpa`.
+  - Each chain shows the requested model, **Edit**, **Remove…**, and its steps in order (each with
+    its provider mark when set, model name, and optional provider and `only {accounts}` limit).
+  - **+ Add a fallback** (opens below the list) and **Edit** (opens inline inside that chain's row)
+    open the editor: **When a tool asks for** (read-only when editing; on a new fallback, step 1
+    follows this name until changed), **Try, in order:** with up to 8 steps — each having **Model**
+    (picking a served model fills **Provider**), **Provider** (**Any provider** or a running
+    provider with accounts), **Only some accounts** checkboxes (shown once a provider is picked,
+    including config-file accounts), **↑** / **↓**, and **Remove step** — plus **+ Add a step**
+    (disabled at 8 steps), **Save**, and **Cancel**. Warns if no step names the requested model
+    itself.
+  - **Remove…** asks for confirmation (**Remove** / **Cancel**) before deleting the chain.
+- **Rules:** shown in a side pane. Each switch or select saves immediately, and number or text
+  fields save on Enter or blur; a brief **Saved** tick confirms each save. **Release a quiet
+  conversation after** is disabled while **Keep a conversation on one account** is off.
 
-| Rule label | Where shown | Config key ([config.md](config.md#routing)) |
-| --- | --- | --- |
-| **How a group shares requests** (**Take turns**, **Split by weight**, **Fill one first**, **Least busy first**, **Soonest reset first**) | Always | `routing.strategy` |
-| **Keep a conversation on one account** | Always | `routing.session_affinity.enabled` |
-| **Release a quiet conversation after** | **More rules** | `routing.session_affinity.ttl_ms` |
-| **Extra rounds when every account fails** | **More rules** | `routing.request_retry` |
-| **Accounts to try per round** | **More rules** | `routing.max_accounts` |
-| **Longest wait for a free account (seconds)** | **More rules** | `routing.max_wait_ms` |
-| **Rest an account after it fails** | **More rules** | `routing.disable_cooling` (inverted) |
-| **Rest after a provider error (seconds)** | **More rules** | `routing.transient_error_cooldown_ms` |
-| **Show tools when a limit resets** | **More rules** | `routing.quota_response_mode` (`usage-limit` / `retryable`) |
-| **Prefixed accounts answer only prefixed names** | **More rules** | `routing.force_model_prefix` |
+| Rule label | Where shown | Config key ([config.md](config.md#routing)) | Notes |
+| --- | --- | --- | --- |
+| **How a group shares requests** (**Take turns**, **Split by weight**, **Fill one first**, **Least busy first**, **Soonest reset first**) | Always | `routing.strategy` | Controls weight inputs in **Account order** when set to **Split by weight** |
+| **Keep a conversation on one account** | Always | `routing.session_affinity.enabled` | Keeps a conversation on the account it started on |
+| **Release a quiet conversation after** | **More rules** | `routing.session_affinity.ttl_ms` | Duration such as `1h` or `30m`; disabled while **Keep a conversation on one account** is off |
+| **Extra rounds when every account fails** | **More rules** | `routing.request_retry` | Blank (**Automatic**) lets core decide |
+| **Accounts to try per round** | **More rules** | `routing.max_accounts` | `0` tries every account |
+| **Longest wait for a free account (seconds)** | **More rules** | `routing.max_wait_ms` | `0` never waits |
+| **Rest an account after it fails** | **More rules** | `routing.disable_cooling` | Inverted: off sets `disable_cooling` to `true` |
+| **Rest after a provider error (seconds)** | **More rules** | `routing.transient_error_cooldown_ms` | `0` uses pluxy's own wait, from 1 second up to a minute; `-1` never rests |
+| **Show tools when a limit resets** | **More rules** | `routing.quota_response_mode` | On sets `usage-limit`; off sets `retryable` |
+| **Prefixed accounts answer only prefixed names** | **More rules** | `routing.force_model_prefix` | Prefixed accounts answer only names carrying their prefix |
 
-- **Spends or deletes:** **Remove…** deletes the chosen fallback chain after confirmation; nothing
-  spends from an account.
+- **Spends or deletes:** **Remove…** deletes the chosen fallback chain after confirmation
+  (**Remove** / **Cancel**). Priority moves, weight edits, rule changes, **Turn on**, and **Clear
+  cooldown** save immediately without asking first. Nothing spends from an account.
+- **Settings keys:** account `priority` and `weight` under `extensions.<id>.accounts[]`
+  ([config.md](config.md#accounts)), `routing.chains`, and the `routing.*` keys in the table
+  ([config.md](config.md#routing)).
 
 ## Activity
 
