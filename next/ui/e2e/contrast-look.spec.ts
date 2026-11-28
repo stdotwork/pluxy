@@ -299,6 +299,11 @@ for (const theme of THEMES) {
     test(`the first-launch starting bar clears 3:1 with reduced motion: ${name}`, async ({ page }) => {
       await open(page, theme, appearance);
       await page.emulateMedia({ colorScheme: appearance, reducedMotion: "reduce" });
+      await page.waitForFunction(
+        () =>
+          getComputedStyle(document.documentElement).getPropertyValue("--px-motion-duration-slow").trim() ===
+          "0ms",
+      );
       await page.evaluate((css) => {
         const sheet = new CSSStyleSheet();
         sheet.replaceSync(css);
