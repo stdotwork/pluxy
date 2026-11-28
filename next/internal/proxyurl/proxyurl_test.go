@@ -21,8 +21,6 @@ func TestCheck(t *testing.T) {
 	}
 }
 
-// A value protocol.ParseProxyURL refuses never has any part of its user info in the message, or
-// in what Redact shows; a value it accepts shows its scheme and host.
 func TestRedactAndCheckNeverQuoteUserinfo(t *testing.T) {
 	for _, c := range []struct {
 		in      string
@@ -87,15 +85,12 @@ func TestResolve(t *testing.T) {
 	}
 }
 
-// Password returns the whole user info as written and decoded and the Basic login's text always,
-// and the password and user name alone only from 8 bytes. A user name shorter than 8 bytes with no
-// password is not removed as text, only the Basic login's base64 is.
 func TestPassword(t *testing.T) {
 	basic := func(user string) string { return base64.StdEncoding.EncodeToString([]byte(user + ":")) }
 	for _, c := range []struct {
 		in      string
-		want    []string // forms that must be returned
-		absent  []string // forms that must not be returned
+		want    []string
+		absent  []string
 		nothing bool
 	}{
 		{in: "http://proxy:3128", nothing: true},
