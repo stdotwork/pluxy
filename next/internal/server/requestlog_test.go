@@ -14,6 +14,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/stdotwork/pluxy/next/internal/upheader"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -535,5 +536,88 @@ func TestRequestLogAppearsWhole(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
 		t.Errorf("the folder holds %d entries after the write, want only the log", len(entries))
+	}
+}
+
+func TestSensitiveNameUnicodeFolding(t *testing.T) {
+	for _, name := range []string{
+		"pa\u017f\u017fword",
+		"pa\u017fsword",
+		"\u017fecret",
+		"X-\u017fecret",
+		"\u212aey",
+		"api-\u212aey",
+		"api_\u212aey",
+		"api\u212aey",
+		"to\u212aen",
+		"coo\u212aie",
+		"Author\u0130zation",
+	} {
+		if !sensitiveName(name) {
+			t.Errorf("sensitiveName(%q) = false, want true", name)
+		}
+	}
+	for _, name := range []string{
+		"model", "content-type", "user-agent", "ba\u017fe", "\u212aelvin", "monkey", "key_id",
+	} {
+		if sensitiveName(name) {
+			t.Errorf("sensitiveName(%q) = true, want false", name)
+		}
+	}
+	existing := []string{
+		"authorization", "api-key", "apikey", "api_key", "token", "secret", "cookie", "password", "key",
+	}
+	byLower := map[byte][]rune{}
+	for r := rune(0); r <= unicode.MaxRune; r++ {
+		if r >= 0xD800 && r <= 0xDFFF {
+			continue
+		}
+		low := strings.ToLower(string(r))
+		if len(low) == 1 && low[0] >= 'a' && low[0] <= 'z' {
+			byLower[low[0]] = append(byLower[low[0]], r)
+		}
+	}
+	for _, name := range existing {
+		for _, variant := range []string{name, strings.ToUpper(name)} {
+			if !sensitiveName(variant) {
+				t.Errorf("sensitiveName(%q) = false, want true", variant)
+			}
+		}
+		for i := 0; i < len(name); i++ {
+			for _, r := range byLower[name[i]] {
+				variant := name[:i] + string(r) + name[i+1:]
+				if !sensitiveName(variant) {
+					t.Errorf("sensitiveName(%q) (U+%04X) = false, want true", variant, r)
+				}
+			}
+		}
+	}
+	u, err := url.Parse("/v1/chat/completions?pa\u017f\u017fword=fake-log-pw-1&\u017fecret=fake-log-sec-1&model=gpt-fake")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := &RequestLog{All: true, Redact: protocol.NewRedactor()}
+	got := string(l.format(&requestEntry{
+		method:     "POST",
+		url:        u,
+		headers:    http.Header{"X-\u017fecret": {"fake-log-hdr-1"}, "X-Model": {"gpt-fake"}},
+		replyTitle: "RESPONSE",
+	}))
+	for _, secret := range []string{"fake-log-pw-1", "fake-log-sec-1", "fake-log-hdr-1"} {
+		if strings.Contains(got, secret) {
+			t.Errorf("request log leaked %q:\n%s", secret, got)
+		}
+	}
+	if !strings.Contains(got, "model=gpt-fake") || !strings.Contains(got, "X-Model: gpt-fake") {
+		t.Errorf("request log dropped non-secret fields:\n%s", got)
+	}
+	up := upstreamURL("https://api.example.test/v1?pa\u017f\u017fword=fake-up-pw-1&model=gpt-fake")
+	if strings.Contains(up, "fake-up-pw-1") || !strings.Contains(up, "model=gpt-fake") {
+		t.Errorf("upstreamURL = %q, want folded secret redacted and model kept", up)
+	}
+	var hb bytes.Buffer
+	writeUpstreamHeaders(&hb, map[string][]string{"X-Se\u017f\u017fion": {"fake-up-sess-1"}, "X-Model": {"gpt-fake"}}, 0)
+	if strings.Contains(hb.String(), "fake-up-sess-1") || !strings.Contains(hb.String(), "X-Model: gpt-fake") {
+		t.Errorf("writeUpstreamHeaders = %q, want folded header redacted and X-Model kept", hb.String())
 	}
 }

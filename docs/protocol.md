@@ -729,7 +729,7 @@ In Go, `protocol.RemovePieces(s, secrets...)` applies the rule. `protocol.Accoun
 returns an account's secrets with the settings secrets given, as core passes them;
 `protocol.AccountSecrets(account)` finds those in `settings` itself, by rules close to core's (a
 key named like a secret by `protocol.SecretName`, which also takes names core's rules do not,
-such as `monkey`, and parameter names without core's letter folding), for an extension:
+such as `monkey`), for an extension:
 `sdk.UpstreamText` applies the rule with the other cleaning an extension's error text needs.
 `protocol.SecretURLValues(u, secret)` is the one reading of a URL's secret parameters, which both
 sets of rules use.

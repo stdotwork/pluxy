@@ -10,6 +10,8 @@ import (
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"github.com/stdotwork/pluxy/next/internal/casefold"
 )
 
 const minSideSecret = 8
@@ -266,7 +268,7 @@ func secretQueryName(name string) bool {
 	if SecretName(name) {
 		return true
 	}
-	switch strings.ToLower(strings.NewReplacer("_", "", "-", "", ".", "", " ", "").Replace(name)) {
+	switch casefold.String(strings.NewReplacer("_", "", "-", "", ".", "", " ", "").Replace(name)) {
 	case "sig", "sas", "code", "codeverifier", "pwd", "pass", "passwd", "passcode", "jwt", "clientassertion",
 		"credential", "credentials":
 		return true
