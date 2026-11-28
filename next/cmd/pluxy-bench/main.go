@@ -1,5 +1,3 @@
-// Command pluxy-bench measures the latency, streaming fidelity, throughput, CPU, and memory
-// footprint added by pluxy between an LLM client and an in-process mock upstream.
 package main
 
 import (
@@ -31,7 +29,6 @@ const (
 	benchUpstreamKey = "sk-pluxy-bench-upstream"
 )
 
-// BenchReport is the full benchmark output written to stdout (Markdown) and optionally -json.
 type BenchReport struct {
 	TimestampUTC string            `json:"timestamp_utc"`
 	Flags        map[string]any    `json:"flags"`
@@ -42,7 +39,6 @@ type BenchReport struct {
 	WallTimeS    float64           `json:"wall_time_s"`
 }
 
-// BinarySizes records the compiled binary sizes for pluxy and openai-compatible.
 type BinarySizes struct {
 	BenchCoreBytes          int64  `json:"bench_core_bytes"`
 	BenchExtBytes           int64  `json:"bench_extension_bytes"`
@@ -51,14 +47,12 @@ type BinarySizes struct {
 	ReleaseFlagsDescription string `json:"release_flags"`
 }
 
-// StartTimeSummary records cold-start timings of pluxy.
 type StartTimeSummary struct {
 	Measured         bool    `json:"measured"`
 	ExecToListenMS   float64 `json:"exec_to_listen_ms,omitempty"`
 	ExecToFirstReqMS float64 `json:"exec_to_first_req_ms,omitempty"`
 }
 
-// FootprintSummary holds non-scenario-specific footprint numbers.
 type FootprintSummary struct {
 	StartTime   StartTimeSummary `json:"start_time"`
 	BinarySizes *BinarySizes     `json:"binary_sizes,omitempty"`
@@ -66,7 +60,6 @@ type FootprintSummary struct {
 	IdleAfter   IdleSnapshot     `json:"idle_after"`
 }
 
-// RunPair holds one paired run of direct vs proxy for a scenario.
 type RunPair struct {
 	RunIndex     int           `json:"run_index"`
 	FirstSide    string        `json:"first_side"`
@@ -80,7 +73,6 @@ type RunPair struct {
 	AddedTotal99 float64       `json:"added_total_p99_ms"`
 }
 
-// SideSummary holds median/range summaries for one side across runs.
 type SideSummary struct {
 	ReqPathP50MS    MetricSummary `json:"req_path_p50_ms"`
 	ReqPathP99MS    MetricSummary `json:"req_path_p99_ms"`
@@ -96,7 +88,6 @@ type SideSummary struct {
 	TotalFidelity   int           `json:"total_fidelity_failures"`
 }
 
-// AddedSummary holds median/range summaries of proxy minus direct latencies.
 type AddedSummary struct {
 	TTFTP50MS       MetricSummary `json:"ttft_p50_ms,omitempty"`
 	TTFTP99MS       MetricSummary `json:"ttft_p99_ms,omitempty"`
@@ -106,7 +97,6 @@ type AddedSummary struct {
 	TotalP99MS      MetricSummary `json:"total_p99_ms"`
 }
 
-// ProcessFootprintSummary aggregates RSS and CPU per process across runs.
 type ProcessFootprintSummary struct {
 	Name        string        `json:"name"`
 	PeakRSSMB   MetricSummary `json:"peak_rss_mb"`
@@ -114,7 +104,6 @@ type ProcessFootprintSummary struct {
 	CPUMSPerReq MetricSummary `json:"cpu_ms_per_req"`
 }
 
-// ScenarioSummary holds aggregated and raw per-run results for one scenario.
 type ScenarioSummary struct {
 	Name           string                    `json:"name"`
 	Stream         bool                      `json:"stream"`
@@ -163,9 +152,6 @@ func runMain() error {
 	flag.Parse()
 
 	if *tlsFlag {
-		// Checked against next/internal/host/host.go (Extension.start): cmd.Env is reset to
-		// PATH, PLUXY_PROTOCOL_VERSIONS, PLUXY_SOCKET, PLUXY_EXTENSION_ID (and SYSTEMROOT /
-		// PLUXY_TEST_LOGIN_HOSTS), so extensions do not inherit SSL_CERT_FILE.
 		return errors.New("-tls is unsupported without changing product code: next/internal/host/host.go clears cmd.Env when spawning extensions so SSL_CERT_FILE is not inherited")
 	}
 
@@ -269,7 +255,6 @@ func runMain() error {
 			return err
 		}
 
-		// Dedicated cold-start probe for start times so the 10s idle settle stays traffic-free.
 		startTime, err := measureColdStart(ctx, coreBin, cfgPath, mock)
 		if err != nil {
 			return fmt.Errorf("cold start probe: %w", err)
@@ -301,7 +286,6 @@ func runMain() error {
 		}
 	}
 
-	// Execute runs, alternating which side runs first on each run.
 	perScenarioRuns := make([][]RunPair, len(specs))
 	for r := 0; r < runs; r++ {
 		proxyFirst := r%2 == 1
@@ -425,8 +409,6 @@ func runMain() error {
 	return nil
 }
 
-// checkRequestsFlag rejects -requests with -check (it could lower the gate's sample size) and
-// values below 1.
 func checkRequestsFlag(check, set bool, requests int) error {
 	if !set {
 		return nil
@@ -452,10 +434,6 @@ func buildScenarios(
 ) []ScenarioSpec {
 	var specs []ScenarioSpec
 	if check {
-		// Compact request counts keep the full 3-run check under 90s on a 4-vCPU runner while
-		// preserving real TTFT (100ms), interval (10ms) and 8s agents. A stream-pass or
-		// stream-translate run reads 50 chunks (5 requests of 10), so its chunk delay p99 is
-		// close to its slowest chunk; the gate takes the median over the runs.
 		specs = []ScenarioSpec{
 			{
 				Name:        "stream-pass",
@@ -569,8 +547,6 @@ func buildScenarios(
 	}
 
 	for i := range specs {
-		// Only scenarios with a fixed request count take it; agents and throughput run for a
-		// duration and keep theirs.
 		if setFlags["requests"] && specs[i].Requests > 0 {
 			specs[i].Requests = requests
 		}
@@ -936,8 +912,6 @@ func writeExtensionManifest(binDir string) error {
 }
 
 func writeCoreConfig(cfgPath, manifestPath, mockBaseURL string) error {
-	// Core always has a management key; the bench never calls the management API, so a random
-	// one made for this run is enough.
 	mgmt := make([]byte, 16)
 	if _, err := rand.Read(mgmt); err != nil {
 		return err

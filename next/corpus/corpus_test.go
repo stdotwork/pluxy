@@ -14,12 +14,6 @@ import (
 	"time"
 )
 
-// Environment switches:
-//
-//	PLUXY_CORPUS_REPORT=path     also write the report to path
-//	PLUXY_CORPUS_CASE=regexp     run only cases whose format/provider/name matches
-//	PLUXY_CORPUS_DUMP_NEW=dir    write each new-core observation to dir/<format>.<provider>.<name>.json
-//	PLUXY_CORPUS_LOGS=1          with -v, log each core's output
 var binDir string
 
 func TestMain(m *testing.M) {
@@ -43,7 +37,6 @@ func setup() error {
 	return BuildNewCore("..", binDir)
 }
 
-// coreSlots limits how many cores run at once.
 var coreSlots = make(chan struct{}, 4)
 
 func TestCorpus(t *testing.T) {
@@ -95,8 +88,6 @@ func TestCorpus(t *testing.T) {
 			ordered = append(ordered, r)
 		}
 	}
-	// A global exception that covers nothing in any case is stale. Only judged over the
-	// whole corpus.
 	var staleGlobal []*Exception
 	if os.Getenv("PLUXY_CORPUS_CASE") == "" {
 		for i := range global.Exceptions {
@@ -176,7 +167,6 @@ func runCase(t *testing.T, c *Case, global *Global) Result {
 	return res
 }
 
-// observe runs the case once against a core started by start, with a fresh fake upstream.
 func observe(t *testing.T, c *Case, start func(dir, upstreamURL string) (*Core, error)) (Observation, error) {
 	coreSlots <- struct{}{}
 	defer func() { <-coreSlots }()
@@ -204,8 +194,6 @@ func observe(t *testing.T, c *Case, start func(dir, upstreamURL string) (*Core, 
 	return obs, nil
 }
 
-// newCoreModels returns the models the new core's accounts list for the case: AccountModels, or
-// else, unless the provider is a CatalogModels one, the request's model (caseModels).
 func newCoreModels(c *Case) []string {
 	if len(c.AccountModels) > 0 || Providers[c.Provider].CatalogModels {
 		return c.AccountModels
@@ -213,8 +201,6 @@ func newCoreModels(c *Case) []string {
 	return caseModels(c)
 }
 
-// managementKey is the management key a case uses: the corpus's when the case calls its management
-// API, else none. The new core always gets a key, a placeholder when this returns none.
 func managementKey(c *Case) string {
 	if c.UsesManagement() {
 		return ManagementKey
@@ -222,9 +208,6 @@ func managementKey(c *Case) string {
 	return ""
 }
 
-// caseModels returns the models a case's accounts list: AccountModels, or else the
-// request's model without a thinking suffix such as "(high)". A Gemini request names its model in
-// the path (/v1beta/models/{model}:{method}), a WebSocket client in its first message.
 func caseModels(c *Case) []string {
 	if len(c.AccountModels) > 0 {
 		return c.AccountModels
@@ -234,7 +217,6 @@ func caseModels(c *Case) []string {
 	}
 	_ = json.Unmarshal(c.Client.Body, &body)
 	for _, s := range c.Client.WebSocket {
-		// A WebSocket client names its model in its first message that has one.
 		if body.Model == "" && len(s.Send) > 0 {
 			_ = json.Unmarshal(s.Send, &body)
 		}
@@ -252,9 +234,6 @@ func caseModels(c *Case) []string {
 	return []string{m}
 }
 
-// withAccountCheck adds to aside an answer for the new core's account check of an
-// OpenAI-compatible account (GET {base_url}/models, when it starts): 404, no model list, so the
-// account is not checked. Today's core makes no such call, and the check is not part of a case.
 func withAccountCheck(aside func(*http.Request) (Reply, bool)) func(*http.Request) (Reply, bool) {
 	return func(r *http.Request) (Reply, bool) {
 		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/models") {

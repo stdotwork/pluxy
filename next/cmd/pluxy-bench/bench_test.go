@@ -8,21 +8,18 @@ import (
 )
 
 func TestPercentileAndSummarize(t *testing.T) {
-	// Odd count, unsorted input.
 	odd := []float64{50, 10, 40, 20, 30}
 	s := Summarize(odd)
 	if s.Median != 30 || s.Min != 10 || s.Max != 50 {
 		t.Fatalf("Summarize(odd) = %+v, want median=30 min=10 max=50", s)
 	}
 
-	// Even count: median is average of the two middle values.
 	even := []float64{40, 10, 30, 20}
 	s = Summarize(even)
 	if s.Median != 25 || s.Min != 10 || s.Max != 40 {
 		t.Fatalf("Summarize(even) = %+v, want median=25 min=10 max=40", s)
 	}
 
-	// Nearest-rank percentiles over 1..100 (shuffled order).
 	vals := make([]float64, 100)
 	for i := range vals {
 		vals[i] = float64(100 - i)
@@ -45,7 +42,6 @@ func TestPercentileAndSummarize(t *testing.T) {
 }
 
 func TestScanMarkers(t *testing.T) {
-	// Multiple markers in one payload, plus a broken bm: prefix before a valid marker.
 	payload := `{"text":"bm:broken:notnum:123; prefix bm:0000000a:0:1700000000000000001; mid bm:0000000a:1:1700000000000000002;"}`
 	got := ScanMarkers([]byte(payload))
 	want := []Marker{
@@ -62,7 +58,6 @@ func TestScanMarkers(t *testing.T) {
 	}
 }
 
-// chunkedReader delivers fixed-size chunks per Read call so markers are split across reads.
 type chunkedReader struct {
 	data  string
 	chunk int
@@ -89,7 +84,6 @@ func TestReadSSESplitReadsAndMultipleMarkers(t *testing.T) {
 		``,
 	}, "\n") + "\n"
 
-	// 5-byte reads force markers and JSON lines to split across many Read() calls.
 	r := &chunkedReader{data: stream, chunk: 5}
 	var allMarkers []Marker
 	var joined strings.Builder
@@ -236,8 +230,6 @@ func TestCheckRequestsFlag(t *testing.T) {
 	}
 }
 
-// gateReport builds a report in which every scenario passes every gate: a ratio of 1, chunk
-// delays inside the budget, and a measured footprint.
 func gateReport() *BenchReport {
 	pair := RunPair{
 		Direct: SideRunResult{TTFTP50MS: 100, TotalP50MS: 100, TotalP99MS: 100},
@@ -283,7 +275,7 @@ func TestCheckGatesUnsampledFootprint(t *testing.T) {
 		old := hostOS
 		hostOS = tc.os
 		rep := gateReport()
-		rep.Footprint.IdleBefore = IdleSnapshot{} // never sampled
+		rep.Footprint.IdleBefore = IdleSnapshot{}
 		gates := EvaluateCheckGates(rep)
 		hostOS = old
 		for _, name := range names {

@@ -14,8 +14,8 @@ import (
 	"github.com/stdotwork/pluxy/next/sdk"
 )
 
-// closedURL returns the address of a port nothing listens on: port 1 on loopback, which no test
-// server can be given, unlike a just-closed ephemeral port that the next httptest server may reuse.
+// port 1 on loopback, which no test server can be given, unlike a just-closed ephemeral port
+// that the next httptest server may reuse.
 func closedURL(t *testing.T) string {
 	t.Helper()
 	const addr = "127.0.0.1:1"
@@ -26,8 +26,6 @@ func closedURL(t *testing.T) string {
 	return "http://" + addr
 }
 
-// hangUpURL returns the address of a server that reads each request and closes the connection
-// without a reply.
 func hangUpURL(t *testing.T) string {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -109,8 +107,6 @@ func TestAPIKeyLoginRetryOnlyWhenNotSent(t *testing.T) {
 	wantLLMError(t, err, llm.CodeUnavailable, false)
 }
 
-// A generate call that got no reply stays retryable: the model request certainly did not run
-// to the end, and the retry rule for login calls does not apply to it.
 func TestChatErrorStaysRetryable(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

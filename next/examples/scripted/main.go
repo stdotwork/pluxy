@@ -1,12 +1,3 @@
-// Command scripted is the example provider extension from the protocol tutorial. It calls no
-// upstream: it answers with whatever its account settings say, which also makes it a handy
-// stand-in provider for tests.
-//
-// Account settings:
-//
-//	{"reply": ["Hello", " there."], "usage": {"input_tokens": 3, "output_tokens": 2}}
-//	{"error": {"code": "rate_limit", "message": "slow down", "retryable": true}}
-//	{"reply": ["Wait"], "hang": true}
 package main
 
 import (
@@ -23,8 +14,7 @@ type settings struct {
 	Reply []string   `json:"reply"`
 	Usage *llm.Usage `json:"usage"`
 	Error *llm.Error `json:"error"`
-	// Hang keeps the reply open after the text until the call is cancelled.
-	Hang bool `json:"hang"`
+	Hang  bool       `json:"hang"`
 }
 
 func main() {
@@ -45,7 +35,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		return &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad account settings", Scope: llm.ScopeCredential}
 	}
 	if s.Error != nil {
-		return s.Error // sent to core as a structured error
+		return s.Error
 	}
 	if err := out.Start(llm.ResponseInfo{ID: "scripted-1", Model: call.Request.Model}); err != nil {
 		return err

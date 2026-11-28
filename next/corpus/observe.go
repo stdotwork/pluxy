@@ -14,21 +14,12 @@ import (
 	"strings"
 )
 
-// ClientKey is the key the corpus client sends; the core is configured to accept it.
 const ClientKey = "corpus-client-key"
 
-// ManagementKey is the management key the core is configured with in a case that calls its
-// management API. Not a secret.
 const ManagementKey = "corpus-management-key"
 
-// UpstreamKey is the API key the core sends to the fake upstream. Not a secret. Like the corpus's
-// other fake account secrets it holds no word: the new core removes from an error every run of
-// text that shares 4 characters with one (protocol.RemovePieces), so a word such as "upstream" in
-// it would vanish from the errors the cores are compared on.
 const UpstreamKey = "sk-Cq7Vx2Np9Lw4Zr8"
 
-// UpstreamKeys returns the keys of n accounts: UpstreamKey for the first, then
-// UpstreamKey-2, UpstreamKey-3 and so on. Not secrets.
 func UpstreamKeys(n int) []string {
 	keys := []string{UpstreamKey}
 	for i := 2; i <= n; i++ {
@@ -37,32 +28,23 @@ func UpstreamKeys(n int) []string {
 	return keys
 }
 
-// ClientUserAgent is the User-Agent the corpus client sends unless a case sets one.
 const ClientUserAgent = "pluxy-corpus/0"
 
-// Headers left out of observations: they describe the connection, not the behaviour, or
-// they change with the port (Host).
 var skipHeaders = map[string]bool{
-	"Connection":     true,
-	"Content-Length": true,
-	"Date":           true,
-	"Host":           true,
-	"Keep-Alive":     true,
-	// The WebSocket handshake's nonce and its answer change on every run.
+	"Connection":           true,
+	"Content-Length":       true,
+	"Date":                 true,
+	"Host":                 true,
+	"Keep-Alive":           true,
 	"Sec-Websocket-Key":    true,
 	"Sec-Websocket-Accept": true,
 	"Transfer-Encoding":    true,
 }
 
-// client sends requests without asking for compression, so replies are observed as sent.
 var client = &http.Client{Transport: &http.Transport{DisableCompression: true}}
 
-// Observation is what one run of a case shows: the client's reply and every request the fake
-// upstream received. It is plain JSON data so it can be recorded and compared path by path.
 type Observation map[string]any
 
-// Run sends the case's client request, then its Then requests, to a core at base and returns
-// the observation. The fake upstream must be the one the core points at.
 func Run(ctx context.Context, c *Case, base string, up *FakeUpstream) (Observation, error) {
 	var reply map[string]any
 	switch {
@@ -114,7 +96,6 @@ func Run(ctx context.Context, c *Case, base string, up *FakeUpstream) (Observati
 	return normalize(obs)
 }
 
-// send sends one client request and observes its reply.
 func send(ctx context.Context, cr ClientRequest, base string) (map[string]any, error) {
 	req, err := buildRequest(ctx, cr, base)
 	if err != nil {
@@ -128,16 +109,10 @@ func send(ctx context.Context, cr ClientRequest, base string) (map[string]any, e
 	return observeReply(resp), nil
 }
 
-// placeholderUpstream stands, in a request's body_text, for the fake upstream's base URL.
 const placeholderUpstream = "{{upstream}}"
 
-// placeholderPrivateKey stands, in a request's body_text, for the RSA private key the corpus
-// makes for the run (corpusRSA), written as the inside of a JSON string, so a case can send a
-// service account key file without holding a key.
 const placeholderPrivateKey = "{{private_key}}"
 
-// expandBodyText replaces the placeholders in a request's body_text: {{upstream}} with the
-// fake upstream's base URL and {{private_key}} with the run's RSA key.
 func expandBodyText(cr ClientRequest, upstreamURL string) ClientRequest {
 	if cr.BodyText == nil {
 		return cr
@@ -218,10 +193,6 @@ func bodyError(err error) string {
 	return err.Error()
 }
 
-// readSSE parses a server-sent event stream into a list of events. Each event is an object
-// with "data" (parsed as JSON when it is JSON, else the text), and "event", "id" or
-// "comment" when present. Its own parser, not the new core's, so the corpus does not judge the
-// new core with the new core's code.
 func readSSE(r io.Reader) ([]any, error) {
 	events := []any{}
 	br := bufio.NewReader(r)
@@ -265,7 +236,6 @@ func readSSE(r io.Reader) ([]any, error) {
 			}
 		}
 		if err != nil {
-			// An event not ended by a blank line is still shown, marked as unterminated.
 			if len(cur) > 0 || data != nil || comments != nil {
 				cur["unterminated"] = true
 				flush()
@@ -318,8 +288,6 @@ func headerMap(h http.Header) map[string]any {
 	return out
 }
 
-// normalize turns an observation into plain JSON values (maps, slices, strings, json.Number,
-// bools, nil), the same shape a recorded observation has after loading.
 func normalize(o Observation) (Observation, error) {
 	b, err := json.Marshal(o)
 	if err != nil {
