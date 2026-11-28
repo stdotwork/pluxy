@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useId, useState } from "preact/hooks";
 import { Button, Notice } from "../../ui/kit/ui";
-import { addressKind, FIRST, FORM, plainError, plainReason } from "./connectionCopy";
+import { addressKind, FORM, plainError, plainReason, WHERE } from "./connectionCopy";
 import { type Connection, canChooseFiles, certificateChoose, keyEntry } from "./host";
 
 function Field(props: {
@@ -146,7 +146,7 @@ export function ConnectForm(props: {
   return (
     <form
       class="connect-form"
-      aria-label={FIRST.there.title}
+      aria-label={WHERE.thereTitle}
       onSubmit={(e) => {
         e.preventDefault();
         void form.submit();

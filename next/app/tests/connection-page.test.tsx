@@ -823,6 +823,9 @@ test("Where: picking the other choice shows its controls only, and switching say
     .filter((l) => m.attr(l, "class") === "where-choice-head")
     .map((l) => all(l, "b")[0]?.textContent);
   expect(titles).toEqual(["On this computer", "Connect to a pluxy that is already running"]);
+  expect(all(m.root, "form").map((f) => m.attr(f, "aria-label"))).toEqual([
+    "Connect to a pluxy that is already running",
+  ]);
   expect(m.labels()).not.toContain("Switch to this computer");
   expect(m.labels()).toContain("Connected");
   expect(all(m.root, "input").map((i) => i.value)).toContain("https://pluxy.example");
