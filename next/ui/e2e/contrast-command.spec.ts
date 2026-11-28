@@ -44,10 +44,12 @@ for (const theme of THEMES) {
       expect(low).toEqual([]);
 
       await page.keyboard.type("acc");
+      await expect(page.locator(".command mark").first()).toBeVisible();
       const marked = await measureContrast(page.locator(".command mark"));
       expect(marked.length).toBeGreaterThan(0);
       expect(marked.filter((m) => m.ratio < AA).map((m) => m.ratio.toFixed(2))).toEqual([]);
       await page.keyboard.type("zzzq");
+      await expect(page.locator(".command-empty")).toBeVisible();
       const empty = await measureContrast(page.locator(".command-empty b, .command-empty span"));
       expect(empty).toHaveLength(2);
       expect(empty.filter((m) => m.ratio < AA).map((m) => m.ratio.toFixed(2))).toEqual([]);
