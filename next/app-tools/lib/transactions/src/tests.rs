@@ -144,7 +144,8 @@ fn link_of(p: &Path) -> (pluxy_files::Id, PathBuf) {
     )
 }
 
-/// Windows does not take `/` in a link's text as one
+/// The link text, in the platform's own separator (Windows does not take `/` in a link's text as
+/// one).
 #[cfg(unix)]
 const REL: &str = "../../dotfiles/x/settings.json";
 #[cfg(windows)]
