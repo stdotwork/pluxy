@@ -1,5 +1,3 @@
-// A benign test page (test/alpha): reads and writes its own settings and follows the theme,
-// only through the channel. The browser test checks each of these.
 import { connect } from "./pluxy-page.js";
 
 const $ = (id) => document.getElementById(id);

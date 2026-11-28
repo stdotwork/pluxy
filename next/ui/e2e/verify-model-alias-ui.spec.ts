@@ -24,7 +24,6 @@ async function addAccount() {
     .toBe("done");
 }
 
-/** The account's own page, with its settings, models and test request open. */
 async function openAccount(page: Page) {
   await openAccountPage(page, id);
   const main = page.getByRole("main");
@@ -65,15 +64,11 @@ test("an account model alias is saved, followed through GET /models, edited, and
   });
   await expect(form).toHaveCount(0);
 
-  // The saved rule is what core uses to name the account's models, rather than only text the
-  // form kept in the browser.
   expect(await names("fake-model")).toEqual(["panel-alias"]);
   await expect(detail.locator('[data-part="account-settings"]')).toContainText("fake-model → panel-alias");
-  // The models it serves say the name tools now ask for it by.
   const listed = detail.locator('[data-part="account-models"]');
   await expect(listed).toContainText("fake-model → panel-alias");
 
-  // A reload and a reopened Edit show the saved alias; editing it changes the names clients see.
   await page.reload();
   detail = await openAccount(page);
   ({ form, aliases } = await edit(page, detail));
@@ -88,8 +83,6 @@ test("an account model alias is saved, followed through GET /models, edited, and
   await expect(form).toHaveCount(0);
   expect(await names("fake-model")).toEqual(["panel-alias-v2"]);
 
-  // Deleting the alias is kept too: a refresh does not bring it back, and the original model name
-  // is served again.
   ({ form, aliases } = await edit(page, detail));
   await aliases.getByRole("button", { name: "Remove alias", exact: true }).click();
   const removed = page.waitForRequest((r) => r.method() === "PATCH" && r.url().endsWith(`/accounts/${id}`));

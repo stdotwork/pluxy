@@ -1,9 +1,3 @@
-// Config: the Settings tab's rows that save the moment they change, the Settings file tab with its
-// review before saving, the page's addresses, a settings file that does not parse, and Replace key.
-// Against a real core with fake extensions.
-//
-// With PANEL_SHOTS_DIR set to a folder, the spec also saves a screenshot of each screen and state
-// there (Default, Terminal and Paper, light and dark, wide and small), for a person to look at.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, type Route, test } from "@playwright/test";
@@ -11,10 +5,9 @@ import type { CoreSettings } from "../kit/api/settings";
 import { goToId, openPanel, pageTitle, signIn, topics, useCore } from "./support";
 
 const core = useCore();
-// Replace key's replies hold a real management key: never keep traces or failure screenshots.
 test.use({ trace: "off", screenshot: "off", video: "off" });
 
-const THEMES = ["", "pluxy/terminal", "pluxy/paper"] as const; // "" is the default theme
+const THEMES = ["", "pluxy/terminal", "pluxy/paper"] as const;
 const APPEARANCES = ["light", "dark"] as const;
 const SIZES = [
   { width: 1100, height: 760 },
@@ -32,7 +25,6 @@ const row = (page: Page, name: string) =>
 const leaveQuestion = (page: Page) =>
   page.getByRole("dialog", { name: "You have edits that are not saved. Leave and lose them?", exact: true });
 
-/** The bodies of the PATCH /settings the page sends, in order. */
 function patches(page: Page) {
   const sent: unknown[] = [];
   page.on("request", (r) => {
@@ -42,13 +34,11 @@ function patches(page: Page) {
   return sent;
 }
 
-/** The settings file as GET /config shows it: a secret's placeholder is keyed by the value it hides. */
 const storedProxy = async () =>
   (await core.mgmt<{ content: string }>("GET", "/config")).body.content.match(
     /"proxy_url":\s*"([^"]*)"/,
   )?.[1];
 
-/** Writes the settings file back pretty-printed, one setting a line, so a test can edit one line. */
 async function prettyFile() {
   const current = await core.mgmt<{ hash: string; content: string }>("GET", "/config");
   const put = await core.mgmt("PUT", "/config", {
@@ -121,7 +111,6 @@ test("the settings file: edit, check, review and save; a save over a newer file 
   const revision = (await core.mgmt<{ active: { revision: number } }>("GET", "/status")).body.active.revision;
   await review.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
-  // The saved file is the one core runs now, and the Settings tab shows it.
   expect((await core.mgmt<{ active: { revision: number } }>("GET", "/status")).body.active.revision).toBe(
     revision + 1,
   );
@@ -132,7 +121,6 @@ test("the settings file: edit, check, review and save; a save over a newer file 
   await tab(page, "Settings file").click();
   await expect(editor(page)).toHaveValue(edited);
 
-  // Someone else saves the file meanwhile: this save is refused and the edits stay.
   const draft = edited.replace(newLine, newLine.replace("12", "13"));
   await editor(page).fill(draft);
   await page.getByRole("button", { name: "Review and save", exact: true }).click();
@@ -161,7 +149,6 @@ test("leaving with edits in the file asks on a link, Back, a typed address and t
   await openPanel(page, core, "/panel/#/status");
   await signIn(page, core);
   await goToId(page, "config");
-  // Settings rows have no draft: moving between the tabs asks nothing.
   await tab(page, "Settings file").click();
   await tab(page, "Settings").click();
   await tab(page, "Settings file").click();
@@ -235,8 +222,6 @@ test("the outbound proxy saves on Enter, keeps its password while its address st
   await expect(proxy).toHaveValue("");
   await expect(proxy).toHaveAttribute("placeholder", "socks5://user:pass@host:1080");
 
-  // A URL with a user name and password: core holds it and shows it with `redacted` in their place;
-  // the field shows the address alone and says a password is saved.
   await proxy.fill("socks5://alice:s3cretpass@127.0.0.1:1080/");
   await proxy.press("Enter");
   await expect(proxy).toHaveValue("socks5://127.0.0.1:1080");
@@ -245,7 +230,6 @@ test("the outbound proxy saves on Enter, keeps its password while its address st
   const held = await storedProxy();
   expect(held).toMatch(/^pluxy-redacted-/);
 
-  // Sent back as shown, it is not sent at all; another setting saves alone; the password stays.
   await proxy.press("Enter");
   await proxy.blur();
   const usage = page.getByRole("switch", { name: "Keep a record of requests", exact: true });
@@ -264,7 +248,6 @@ test("the outbound proxy saves on Enter, keeps its password while its address st
     .poll(async () => (await settings()).observability.usage["usage-statistics-enabled"])
     .toBe(usageOn);
 
-  // The file saved with the placeholder left as it is keeps the password too.
   await tab(page, "Settings file").click();
   const text = await editor(page).inputValue();
   expect(text).toContain(held);
@@ -275,8 +258,6 @@ test("the outbound proxy saves on Enter, keeps its password while its address st
   expect(await storedProxy()).toBe(held);
   await tab(page, "Settings").click();
 
-  // Only the host changed: core would keep no password for the new address, so it is not sent,
-  // and the field keeps what was typed.
   const sentBefore = sent.length;
   await proxy.fill("socks5://127.0.0.2:1080");
   await proxy.press("Enter");
@@ -289,12 +270,10 @@ test("the outbound proxy saves on Enter, keeps its password while its address st
   expect(sent.length).toBe(sentBefore);
   expect(await storedProxy()).toBe(held);
   expect((await settings())["proxy-url"]).toBe("socks5://redacted@127.0.0.1:1080");
-  // Back to the saved address: nothing to send, the password is still there.
   await proxy.fill("socks5://127.0.0.1:1080");
   await proxy.blur();
   expect(sent.length).toBe(sentBefore);
 
-  // A URL core refuses goes back, with core's reason under the row.
   await proxy.fill("ftp://erin:pw3pw3pw3@proxy.example:21");
   await proxy.press("Enter");
   await expect(row(page, "Outbound proxy").getByRole("alert")).toContainText(
@@ -304,7 +283,6 @@ test("the outbound proxy saves on Enter, keeps its password while its address st
   await expect(proxy).toHaveValue("socks5://127.0.0.1:1080");
   expect(await storedProxy()).toBe(held);
 
-  // A save whose reply is lost keeps what was typed, and says it may or may not be saved.
   await page.route("**/v0/management/settings", (route) =>
     route.request().method() === "PATCH" ? route.abort("failed") : route.continue(),
   );
@@ -317,7 +295,6 @@ test("the outbound proxy saves on Enter, keeps its password while its address st
   await page.unroute("**/v0/management/settings");
   expect(await storedProxy()).toBe(held);
 
-  // Emptied, the proxy goes.
   await proxy.fill("");
   await proxy.blur();
   await expect.poll(async () => (await settings())["proxy-url"]).toBe("");
@@ -384,11 +361,10 @@ test("a typed Settings file address with an account scrolls a long file to the a
       };
     });
   await expect.poll(view).toMatchObject({ text: "alpha-2", shown: true, scrolled: true });
-  expect((await view()).row).toBeGreaterThan(20); // below the first screen, so the scroll was needed
+  expect((await view()).row).toBeGreaterThan(20);
 });
 
 test.describe("Replace key", () => {
-  // Each test replaces core's key: the next test signs in with the new one.
   for (const remember of [false, true]) {
     test(`asks first, then shows the new key once and keeps the panel signed in (${remember ? "remembered" : "this tab"})`, async ({
       page,
@@ -436,7 +412,6 @@ test.describe("Replace key", () => {
       expect(old.status).toBe(401);
       await notice.getByRole("button", { name: "Copy", exact: true }).click();
       expect((await page.evaluate(() => navigator.clipboard.readText())) === newKey).toBe(true);
-      // Leaving the tab takes it away; it is not shown again.
       await tab(page, "Settings file").click();
       await tab(page, "Settings").click();
       await expect(page.locator('[data-part="key-value"]')).toHaveCount(0);
@@ -492,7 +467,6 @@ test.describe("Replace key", () => {
     const fulfilled = new Promise<void>((resolve) => {
       answered = resolve;
     });
-    // Held before core sees it, so the old key keeps working on the page opened meanwhile.
     await page.route("**/management-key/rotate", async (route) => {
       sentToCore();
       await gate;
@@ -514,7 +488,6 @@ test.describe("Replace key", () => {
     const notice = page.locator('[data-part="key-notice"]');
     await expect(notice).toBeVisible();
     expect((await notice.locator('[data-part="key-value"]').textContent()) === core.key).toBe(true);
-    // Seen once, it goes when Config is left again.
     await goToId(page, "status");
     await goToId(page, "config");
     await expect(page.locator('[data-part="key-value"]')).toHaveCount(0);
@@ -538,7 +511,6 @@ test.describe("Replace key", () => {
   });
 });
 
-/** Holds every call to path until the test ends, so the page shows it waiting. */
 const hold = (page: Page, path: string, method = "GET") =>
   page.route(`**/v0/management${path}`, (route) =>
     route.request().method() === method ? new Promise(() => {}) : route.continue(),
@@ -570,7 +542,6 @@ for (const theme of THEMES) {
           animations: "disabled",
         });
       };
-      /** Nothing is wider than the window, and every button is as high as the theme's controls. */
       const fits = async (page: Page) => {
         expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
         const wrong = await page.evaluate(() => {
@@ -600,7 +571,6 @@ for (const theme of THEMES) {
         await shot(page, "config-settings");
         await page.locator("#keys").scrollIntoViewIfNeeded();
         await shot(page, "config-settings-keys");
-        // A save on its way, then refused: Saving…, then the row goes back with the reason.
         let refuse!: () => void;
         const refused = new Promise<void>((resolve) => {
           refuse = resolve;
@@ -625,8 +595,6 @@ for (const theme of THEMES) {
         await expect(logToFile).toBeChecked({ checked: was });
         await fits(page);
         await shot(page, "config-refused");
-        // Replace key: the question, a new key (core's key is replaced: the panel signs in with the
-        // new one by itself), then the app's outcome and no answer, made up so core's key stays.
         const keys = page.getByRole("region", { name: "Keys", exact: true });
         await keys.getByRole("button", { name: "Replace key", exact: true }).click();
         await fits(page);
@@ -690,7 +658,6 @@ for (const theme of THEMES) {
       });
 
       test(`Config's loading and failed states fit: ${where}`, async ({ page }) => {
-        // A file that does not parse, and a newer one pluxy refused.
         await page.route("**/v0/management/config", unparsed);
         await page.route("**/v0/management/status", async (route) => {
           const response = await route.fetch();
@@ -711,7 +678,6 @@ for (const theme of THEMES) {
         await shot(page, "config-broken-file");
         await page.unroute("**/v0/management/config");
         await page.unroute("**/v0/management/status");
-        // pluxy does not answer GET /settings, then answers late.
         await page.route("**/v0/management/settings", (route) =>
           route.request().method() === "GET" ? route.abort("failed") : route.continue(),
         );
@@ -726,7 +692,7 @@ for (const theme of THEMES) {
         await hold(page, "/config");
         await page.reload();
         await expect(page.getByText("Loading settings…")).toBeVisible();
-        await page.waitForTimeout(300); // the placeholder lines show after 150 ms
+        await page.waitForTimeout(300);
         await shot(page, "config-loading");
         await tab(page, "Settings file").click();
         await expect(page.getByText("Loading the settings file…")).toBeVisible();
@@ -737,9 +703,6 @@ for (const theme of THEMES) {
   }
 }
 
-// Reaching pluxy from another computer: remote management and the address pluxy listens on.
-
-/** Shows the page a core that sees it as another computer: its settings say so. */
 async function asAnotherComputer(page: Page) {
   await page.route("**/v0/management/settings", async (route) => {
     if (route.request().method() !== "GET") return route.continue();
@@ -762,28 +725,22 @@ test("remote management and the listen address save from the Settings tab, and a
   await expect(remote).not.toBeChecked();
   await expect(listen).toHaveValue(active);
 
-  // From the computer pluxy runs on, nothing is asked: both switches turn at once.
   await remote.check();
   await expect.poll(async () => (await settings()).management_allow_remote).toBe(true);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(row(page, "Address pluxy listens on")).not.toContainText("cannot sign in");
 
-  // A bad address is not sent and says what to type.
   await listen.fill("everywhere");
   await listen.press("Enter");
   await expect(row(page, "Address pluxy listens on")).toContainText("That is not an address and a port");
 
-  // An address this computer does not have is refused by pluxy, with its reason.
   const [, port] = active.split(":");
   await listen.fill(`192.0.2.77:${port}`);
   await listen.press("Enter");
   await expect(row(page, "Address pluxy listens on")).toContainText("cannot serve on the address");
-  // The box goes back to the address pluxy serves on a moment after the reason shows: wait for
-  // that before typing the next address, or the typing and the box going back cross.
   await expect(listen).toHaveValue(active);
   expect((await settings()).listen_after_restart).toBeUndefined();
 
-  // A new port: the page is open at the old one, so it asks first.
   const next = `127.0.0.1:${Number(port) + 1}`;
   await listen.fill(next);
   await listen.press("Enter");
@@ -801,20 +758,18 @@ test("remote management and the listen address save from the Settings tab, and a
   await expect(row(page, "Address pluxy listens on")).toContainText(
     `pluxy answers at ${active} until it starts again, and at ${next} from then on`,
   );
-  // The settings file holds it, and the page's other saves still work meanwhile.
   expect((await core.mgmt<{ content: string }>("GET", "/config")).body.content).toContain(next);
   await remote.uncheck();
   await expect.poll(async () => (await settings()).management_allow_remote).toBe(false);
   expect((await settings()).listen_after_restart).toBe(next);
 
-  // Back to the address pluxy serves on: nothing waits any more.
   await listen.fill(active);
   await listen.press("Enter");
   await expect.poll(async () => (await settings()).listen_after_restart).toBeUndefined();
   await expect(listen).toHaveValue(active);
   expect(sent).toEqual([
     { management_allow_remote: true },
-    { listen: `192.0.2.77:${port}` }, // refused by pluxy
+    { listen: `192.0.2.77:${port}` },
     { listen: next },
     { management_allow_remote: false },
     { listen: active },

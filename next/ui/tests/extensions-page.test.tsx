@@ -1,5 +1,3 @@
-// The Extensions page (kit/pages/extensions.tsx) and an extension's settings form: what a person
-// sees and what each press sends, against a fake core.
 import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import type { ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
@@ -17,7 +15,6 @@ import { type Kit, KitContext } from "../kit/ui";
 import { all, FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
 
 const unmounts: (() => Promise<void>)[] = [];
-// The fake document has no HTMLElement; Detail asks it where focus is.
 const hadHTMLElement = Object.getOwnPropertyDescriptor(globalThis, "HTMLElement");
 beforeEach(() => {
   unmounts.length = 0;
@@ -30,7 +27,6 @@ afterEach(() => {
   }
 });
 afterEach(async () => {
-  // Unmount while the fake document is still there: Detail looks at it as it closes.
   for (const unmount of unmounts.splice(0)) await unmount();
   restoreDom();
   if (hadHTMLElement) Object.defineProperty(globalThis, "HTMLElement", hadHTMLElement);
@@ -90,7 +86,6 @@ const SETTINGS: Settings = {
   set: ["token"],
 };
 
-/** A core that keeps its packages, and answers the calls the Extensions page makes. */
 function world(
   init: {
     packages?: Package[];
@@ -211,7 +206,6 @@ const type = async (input: FakeNode, value: string) => {
     input.dispatchEvent(new Event("input"));
   });
 };
-/** Opens an extension's row and waits for what its detail reads. */
 const open = async (root: FakeNode, id: string) => {
   await press(rowOf(root, id));
   await settle();
@@ -229,8 +223,6 @@ const labelled = (root: FakeNode, tag: string, label: string) => {
   return found;
 };
 
-// ---- the list ---------------------------------------------------------------------------------
-
 test("the page says what an extension is, and each row shows the provider, its ID, version and state", async () => {
   const w = world();
   const m = await w.mount(<ExtensionsPage />);
@@ -241,7 +233,6 @@ test("the page says what an extension is, and each row shows the provider, its I
   expect(claude.textContent).toContain("Claude");
   expect(claude.textContent).toContain("1.4.0");
   expect(claude.textContent).toContain("Running");
-  // A turned-off extension reads Turned off, as an account does.
   expect(rowOf(m.root, "pluxy/codex").textContent).toContain("Turned off");
   expect(m.text()).toContain("Installed");
   expect(m.text()).toContain("Available to install");
@@ -359,13 +350,10 @@ test("an extension that is starting is read again until it runs, and nothing is 
   await advance(2_000);
   expect(reads(w)).toBeGreaterThan(first);
   expect(rowOf(m.root, "pluxy/claude").textContent).toContain("Running");
-  // Running: no more reads on a timer.
   const settled = reads(w);
   await advance(30_000);
   expect(reads(w)).toBe(settled);
 });
-
-// ---- the detail -------------------------------------------------------------------------------
 
 test("a row opens its facts, with the running copy's requests from active_requests", async () => {
   const w = world();
@@ -415,7 +403,6 @@ test("a copy still finishing requests is labelled, and an error shows why it sto
   expect(m.text()).toContain("Why it stopped");
   expect(m.text()).toContain("exit status 2");
   expect(m.text().split("Finishing requests on the version before")).toHaveLength(2);
-  // The running copy comes first, the old one after its label.
   expect(m.text().indexOf("5151")).toBeLessThan(m.text().indexOf("Finishing requests on the version before"));
   expect(m.text()).toContain("old copy broke");
 });
@@ -431,7 +418,6 @@ test("Turn off says what it does to the accounts, sends one call, and the row th
   expect(calls(w, "POST", "/packages/pluxy/claude/disable")).toHaveLength(1);
   expect(w.changed()).toBeGreaterThan(0);
   expect(rowOf(m.root, "pluxy/claude").textContent).toContain("Turned off");
-  // Turned off, the button is Turn on, the main action, and the sentence about accounts is gone.
   const turnOn = buttonIn(m.root, "Turn on");
   expect(attribute(turnOn, "data-variant")).toBe("primary");
   expect(m.text()).not.toContain("Its accounts stop taking requests");
@@ -482,7 +468,6 @@ test("Remove asks first, says what stays, and removes only on Yes, remove", asyn
       (r) => r.textContent.includes("pluxy/claude") && r.localName === "button",
     ),
   ).toBe(false);
-  // The detail closed with the extension, and it is on offer again.
   expect(m.text()).not.toContain("Checksum");
 });
 
@@ -501,8 +486,6 @@ test("a refused Remove shows its reason under Remove", async () => {
   expect(action.textContent).toContain("still in use");
   expect(hasButton(action, "Remove")).toBe(true);
 });
-
-// ---- what can be installed --------------------------------------------------------------------
 
 test("Install sends the extension and its list, says Installing… meanwhile, and then lists it as installed", async () => {
   let release: () => void = () => {};
@@ -570,8 +553,6 @@ test("another list can still offer extensions when one fails", async () => {
   expect(hasButton(m.root, "Install")).toBe(true);
 });
 
-// ---- an extension's settings ------------------------------------------------------------------
-
 test("settings are rows with their own Save; a secret never prefills, and Clear sends the clear", async () => {
   const w = world();
   const m = await w.mount(<ExtensionsPage />);
@@ -589,14 +570,12 @@ test("settings are rows with their own Save; a secret never prefills, and Clear 
   expect(token.value ?? "").toBe("");
   expect(labelled(form as FakeNode, "input", "Greeting").value).toBe("hi");
 
-  // Saving with nothing typed sends no secret at all.
   await act(async () => {
     (form as FakeNode).dispatchEvent(new Event("submit"));
   });
   await settle();
   expect(calls(w, "PATCH", "/extensions/pluxy/claude/config").at(-1)?.body).toEqual({ values: {} });
 
-  // A typed secret is sent; Clear sends null.
   await type(token, "fresh-token");
   await act(async () => {
     (form as FakeNode).dispatchEvent(new Event("submit"));

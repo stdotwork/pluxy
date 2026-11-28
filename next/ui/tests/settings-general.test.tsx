@@ -1,5 +1,3 @@
-// General (kit/pages/general.tsx): Appearance, Hide names and Sign out; and the header strip's
-// Names hidden button, which is there only while names are hidden.
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
@@ -21,7 +19,6 @@ afterEach(restoreDom);
 
 const nightfall = await Bun.file(new URL("fixtures/t3-docs-nightfall.json", import.meta.url)).text();
 
-/** A kit over a fake core, a theme state and a privacy state that starts as given. */
 function world(features: Feature[] = ["signOut"], hidden = false) {
   const s = setup({}, features);
   const themes = s.state();
@@ -105,7 +102,6 @@ test("Appearance offers three choices, and a theme with one appearance says so i
   expect(m.text()).toContain("Follow the system");
   expect(m.text()).not.toContain("dark only");
 
-  // Nightfall is a dark theme with no light form.
   expect(await w.themes.addTheme(nightfall)).toEqual({ replaced: false });
   await settle();
   expect(radios()).toHaveLength(0);

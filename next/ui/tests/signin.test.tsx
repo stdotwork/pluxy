@@ -1,4 +1,3 @@
-// The sign-in screen: it says where the management key is and how to get it.
 import { afterEach, expect, test } from "bun:test";
 import type { Host } from "../kit/host";
 import { SignIn } from "../kit/shell";

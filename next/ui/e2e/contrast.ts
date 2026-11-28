@@ -1,5 +1,3 @@
-// Measures the contrast of text as the browser draws it, for the colour specs: the colour of the
-// text, its opacity, and the background colour layers behind it.
 import type { Locator } from "@playwright/test";
 
 export interface Measured {
@@ -8,11 +6,6 @@ export interface Measured {
   bg: string;
 }
 
-/**
- * The contrast ratio (WCAG 2) of the text of each element the locator matches: the element's
- * computed colour, taking the opacity of it and its ancestors into account, against the
- * background layers behind it. Layers with transparency are composited over the ones below.
- */
 export async function measureContrast(locator: Locator): Promise<Measured[]> {
   return locator.evaluateAll((elements) => {
     type Rgba = [number, number, number, number];
@@ -51,7 +44,6 @@ export async function measureContrast(locator: Locator): Promise<Measured[]> {
     };
     const css = (c: Rgba) => `rgb(${Math.round(c[0])} ${Math.round(c[1])} ${Math.round(c[2])})`;
     return elements.map((element) => {
-      // Background layers, from the element up to the root, then the page's white canvas.
       const layers: Rgba[] = [];
       let opacity = 1;
       for (let el: Element | null = element; el; el = el.parentElement) {
@@ -63,8 +55,6 @@ export async function measureContrast(locator: Locator): Promise<Measured[]> {
       let bg: Rgba = [255, 255, 255, 1];
       for (const layer of layers.reverse()) bg = over(layer, bg);
       const text = parse(getComputedStyle(element).color);
-      // The element's own opacity applies to its text and to its own background alike; the layers
-      // above already hold the backgrounds, so composite the text with the opacity of its chain.
       const fg = over([text[0], text[1], text[2], text[3] * opacity], bg);
       const [hi, lo] = [lum(fg), lum(bg)].sort((a, b) => b - a) as [number, number];
       return { ratio: (hi + 0.05) / (lo + 0.05), fg: css(fg), bg: css(bg) };

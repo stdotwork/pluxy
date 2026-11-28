@@ -1,6 +1,3 @@
-// The All accounts page through Preact's DOM renderer against a fake host: its loads (before the
-// first reply, a failed first read, a failed reload, no accounts), its groups and counts, Find an
-// account, Select's bar, and its 10-second refresh.
 import { afterEach, expect, jest, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { type Account, api } from "../kit/api";
@@ -38,10 +35,6 @@ interface Call {
   body?: unknown;
 }
 
-/**
- * Each GET /accounts takes the next reply (the last one is kept); "pending" never arrives. more
- * gives GET /status and GET /usage their replies in turn the same way (else a reply that works).
- */
 async function mount(
   replies: (Reply<unknown> | "pending")[],
   more: {
@@ -143,7 +136,6 @@ const box = (root: FakeNode, name: string) => {
   if (!found) throw new Error(`no checkbox for ${name}`);
   return found;
 };
-/** The names on the rows, in the order the page shows them. */
 const rowNames = (root: FakeNode) =>
   all(root, "a")
     .filter((n) => n.attributes.some((a) => a.name === "class" && a.value === "account-name"))
@@ -202,7 +194,6 @@ test("the groups come in order with their rows, and the counts leave out zeros",
   expect(rowNames(page.root)).toEqual(["signed-out", "cooling", "alpha", "zeta"]);
   expect(page.text()).toContain("4 accounts at 1 provider · 1 needs you · 2 serving · 1 waiting");
   expect(page.text()).not.toContain("turned off");
-  // Two or more accounts offer Select; six or fewer have no search.
   expect(button(page.root, "Select")).toBeDefined();
   expect(search(page.root)).toBeUndefined();
 });
@@ -248,12 +239,10 @@ test("Select's Turn off and Remove… skip accounts set in the settings file and
   await click(button(page.root, "Remove…"));
   expect(page.text()).toContain("Remove 2 accounts?");
   expect(page.text()).toContain("pluxy deletes its saved sign-in. To use it again, add it again.");
-  // Nothing is removed before the answer.
   expect(page.changes()).toEqual(["PATCH /accounts/mine"]);
   await click(button(page.root, "Remove"));
   expect(page.changes()).toEqual(["PATCH /accounts/mine", "DELETE /accounts/mine"]);
 
-  // Turn on reaches an account set in the settings file; the removed one is no longer selected.
   await click(button(page.root, "Turn on"));
   expect(page.changes().slice(2)).toEqual(["PATCH /accounts/from-file"]);
 });
@@ -275,12 +264,9 @@ test("the list is read every 10 seconds, but not while Select is on", async () =
 test("once the test's document is gone, nothing the page started still runs", async () => {
   jest.useFakeTimers();
   await mount([reply(account("a"), account("b"))]);
-  // The page's timers tick against the document; a page left mounted throws here.
   restoreDom();
   expect(() => jest.advanceTimersByTime(120_000)).not.toThrow();
 });
-
-// ---- a round that did not all work ------------------------------------------------------------
 
 test("when the status cannot be read, no account reads Serving: they are Not checked, and the page says why", async () => {
   const page = await mount([reply(account("a"), account("b", { disabled: true }))], { status: [hiccup] });
@@ -289,7 +275,6 @@ test("when the status cannot be read, no account reads Serving: they are Not che
   expect(page.text()).toContain("1 not checked");
   expect(page.text()).toContain("Could not check which providers are running.");
   expect(all(page.root, "button").filter((b) => b.textContent === "Try again")).toHaveLength(1);
-  // The row's mark is named for what is known.
   const marks = all(page.root, "span").filter((n) =>
     n.attributes.some((x) => x.name === "data-group" && x.value === "unchecked"),
   );
@@ -328,7 +313,6 @@ test("an account pluxy cannot read names no provider on its row", async () => {
 });
 
 test("selected accounts the search hides are counted in the bar and the question, and Remove removes what they say", async () => {
-  // Find an account shows above 6 accounts.
   const others = ["c1", "c2", "c3", "c4", "c5"].map((id) => account(id));
   const page = await mount([reply(account("alpha"), account("beta"), ...others)]);
   await click(button(page.root, "Select"));
@@ -536,10 +520,7 @@ test("a failed reload marks the page stale while keeping the rows", async () => 
   expect(rowNames(page.root)).toEqual(["work-01"]);
 });
 
-// ---- Import files… (the end of Add an account) -------------------------------------------------
-
 test("privacy mode masks Import files…' lines: the file's name, core's reasons and a caught error", async () => {
-  // Core makes an account's ID from its file's name, and says it back in a reason.
   const replies: (Reply<unknown> | Error)[] = [
     { status: 409, error: { code: "conflict", message: "account claude-alice-smith-example-com exists" } },
     { status: 200, body: { imported: [], skipped: ["claude-alice-smith-example-com: no token"] } },

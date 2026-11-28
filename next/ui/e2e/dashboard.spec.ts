@@ -1,6 +1,3 @@
-// Home (page ID `status`, file name kept): a new install says what to do next; a core with
-// accounts and requests shows the verdict, the accounts by group with their limits, the last
-// seven days and the latest requests; and each way it can fail says so once.
 import { expect, type Page, test } from "@playwright/test";
 import { goTo, nav, openPanel, signIn, useCore } from "./support";
 
@@ -11,7 +8,6 @@ test.describe("a new install", () => {
   const core = useCore({ firstRun: true });
 
   test("says there are no accounts and offers the next step, with no chart", async ({ page }) => {
-    // A first run opens Setup by itself unless the address names a page.
     await openPanel(page, core, "/panel/#/status");
     await signIn(page, core);
     await expect(page.getByRole("heading", { level: 1, name: "Home", exact: true })).toBeVisible();
@@ -66,7 +62,6 @@ test.describe("a new install", () => {
 test.describe("a core with accounts and requests", () => {
   const core = useCore();
 
-  /** One chat request to the client API with the client key; the model picks what the fake does. */
   async function chat(model: string): Promise<number> {
     const r = await fetch(`${core.base}/v1/chat/completions`, {
       method: "POST",
@@ -78,7 +73,6 @@ test.describe("a core with accounts and requests", () => {
   }
 
   test.beforeAll(async () => {
-    // A sign-in account serves the fake's models fake-model and server-error.
     const started = await core.mgmt<{ login: { id: string } }>("POST", "/accounts", {
       id: "dash-a",
       extension: "test/alpha",
@@ -97,7 +91,6 @@ test.describe("a core with accounts and requests", () => {
     for (let i = 0; i < 3; i++) expect(await chat("server-error")).toBeGreaterThanOrEqual(500);
   });
 
-  /** The limits core would carry on each account, so the rows show 5-hour and weekly limits. */
   async function withLimits(page: Page) {
     await page.route("**/v0/management/accounts", async (route) => {
       if (route.request().method() !== "GET") return route.fallback();
@@ -145,7 +138,6 @@ test.describe("a core with accounts and requests", () => {
       /^\d+ serving · 14 requests in 7 days, 78\.5% succeeded$/,
     );
 
-    // The accounts by provider: Test account is test/alpha's, as is its pool.
     const alpha = page.locator(".home-group").and(page.getByRole("region", { name: "Alpha", exact: true }));
     await expect(alpha.getByRole("link", { name: "Test account", exact: true })).toBeVisible();
     const pool = page.locator('[data-part="pool-card"][data-provider="alpha"]');
@@ -324,7 +316,6 @@ test.describe("a core with accounts and requests", () => {
     const card = page.locator('[data-part="connection-card"]');
     await expect(card.getByRole("heading", { name: "Point a tool at pluxy" })).toBeVisible();
     await expect(card.getByText("Base URL", { exact: true })).toBeVisible();
-    // OpenAI first: its base URL ends in /v1. Claude's is the address itself.
     await expect(card.locator(".home-address code")).toHaveText(`${core.base}/v1`);
     await card.getByRole("radio", { name: "Claude", exact: true }).check();
     await expect(card.locator(".home-address code")).toHaveText(core.base);
@@ -394,7 +385,6 @@ test.describe("a core with accounts and requests", () => {
     await page.clock.fastForward(180_000);
     expect(reads.length).toBe(2);
 
-    // Coming back after more than a minute reads again at once.
     await setVisibility("visible");
     await expect.poll(() => reads.length).toBe(3);
   });

@@ -1,6 +1,3 @@
-// Home (kit/pages/home.tsx): what its rules decide, apart from the page, and the page itself driven
-// through Preact's DOM renderer against a fake host. The file keeps its old name; the page's ID is
-// still `status`.
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { type Account, api, type UsageBucket, type UsageGroup } from "../kit/api";
@@ -46,14 +43,12 @@ describe("the verdict", () => {
   test("accounts that serve are not called everything when most of the week's requests failed", () => {
     const normal = { safe_mode: false };
     const now = Date.now();
-    // Two of three failed: the walk's own numbers.
     for (const c of [counts({ serving: 1 }), counts({ serving: 1, waiting: 1 })]) {
       const v = verdictOf(normal, c, undefined, now, { total: 3, failed: 2 });
       expect(v.kind).toBe("most-failed");
       expect(v.headline).toBe("Accounts are serving, but most requests failed.");
       expect(v.note).toBe("Activity lists the failed requests, with the reason for each.");
     }
-    // Half is not most; a week with no requests says nothing of failure; an old core's missing week too.
     expect(verdictOf(normal, counts({ serving: 1 }), undefined, now, { total: 4, failed: 2 }).headline).toBe(
       "Everything is serving.",
     );
@@ -61,7 +56,6 @@ describe("the verdict", () => {
       "serving",
     );
     expect(verdictOf(normal, counts({ serving: 1 })).kind).toBe("serving");
-    // What needs the person, or serves nothing, still comes first; so does safe mode.
     expect(
       verdictOf(normal, counts({ needs: 1, serving: 1 }), undefined, now, { total: 3, failed: 3 }).kind,
     ).toBe("needs-you");
@@ -76,7 +70,6 @@ describe("the verdict", () => {
   test("safe mode comes before every other, also with accounts that need the person or no accounts", () => {
     expect(verdictOf({ safe_mode: true }, counts({ needs: 2, serving: 1 })).kind).toBe("safe-mode");
     expect(verdictOf({ safe_mode: true }, counts({})).kind).toBe("safe-mode");
-    // Without GET /status the verdict is worked out without safe mode.
     expect(verdictOf(undefined, counts({ needs: 2 })).kind).toBe("needs-you");
   });
 
@@ -194,7 +187,6 @@ describe("the accounts", () => {
 });
 
 describe("the last seven days", () => {
-  // Sydney is 11 hours ahead of UTC in November. A UTC day is not the person's day there.
   const zone = process.env.TZ;
   beforeAll(() => {
     process.env.TZ = "Australia/Sydney";
@@ -204,7 +196,6 @@ describe("the last seven days", () => {
     else process.env.TZ = zone;
   });
 
-  // Wednesday 25 November 2026, 14:30 in Sydney.
   const now = () => new Date("2026-11-25T03:30:00Z");
   const bucket = (start: string, requests: number, failed: number): UsageBucket => ({
     start,
@@ -213,11 +204,11 @@ describe("the last seven days", () => {
     total_tokens: 0,
   });
   const series = [
-    bucket("2026-11-18T13:00:00Z", 4, 1), // 00:00 Thu 19, the first hour of the window
-    bucket("2026-11-24T12:00:00Z", 6, 0), // 23:00 Tue 24
-    bucket("2026-11-24T13:00:00Z", 5, 2), // 00:00 Wed 25
-    bucket("2026-11-25T02:00:00Z", 9, 3), // 13:00 Wed 25
-    bucket("2026-11-23T20:00:00Z", 7, 0), // 07:00 Tue 24
+    bucket("2026-11-18T13:00:00Z", 4, 1),
+    bucket("2026-11-24T12:00:00Z", 6, 0),
+    bucket("2026-11-24T13:00:00Z", 5, 2),
+    bucket("2026-11-25T02:00:00Z", 9, 3),
+    bucket("2026-11-23T20:00:00Z", 7, 0),
   ];
 
   test("the query starts at local midnight six days ago, in hourly steps", () => {
@@ -240,7 +231,6 @@ describe("the last seven days", () => {
     ]);
     expect(days.map((d) => d.total)).toEqual([4, 0, 0, 0, 0, 6 + 7, 5 + 9]);
     expect(days.map((d) => d.failed)).toEqual([1, 0, 0, 0, 0, 0, 5]);
-    // In UTC the 13:00 step would count in the day before; Wednesday here holds 14 requests.
     expect(dayText(days[6] as (typeof days)[number])).toBe("Wed 25 Nov: 14 requests, 5 failed");
   });
 
@@ -306,8 +296,6 @@ describe("the line about coding tools", () => {
   });
 });
 
-// ---- the page ------------------------------------------------------------------------------------
-
 afterEach(() => {
   restoreDom();
   forgetWindows();
@@ -336,7 +324,6 @@ const usageBody = (requests: number) => ({
     requests === 0 ? [] : [{ start: new Date().toISOString(), requests, failure_count: 0, total_tokens: 0 }],
 });
 
-/** One reply for each of the page's four reads in a round; the next round's replace them. */
 async function mount(
   rounds: Record<"accounts" | "status" | "usage" | "events", Reply<unknown>>[],
   once: { keys?: unknown[]; clients?: unknown[] } = {},
@@ -396,7 +383,6 @@ const good = {
 };
 const count = (text: string, part: string) => text.split(part).length - 1;
 const attr = (n: FakeNode, name: string) => n.attributes.find((a) => a.name === name)?.value;
-/** The elements under root whose data-part (or, with by "class", one of whose classes) is name. */
 function parts(root: FakeNode, name: string, by: "data-part" | "class" = "data-part"): FakeNode[] {
   const own =
     by === "class" ? (attr(root, "class") ?? "").split(" ").includes(name) : attr(root, by) === name;
@@ -457,7 +443,6 @@ describe("the page", () => {
     expect(text).toContain("Add an account");
     expect(text).toContain("Guided setup");
     expect(text).toContain("Next: connect a coding tool.");
-    // The four kinds and More, each leading to Add an account.
     const kinds = parts(page.root, "home-kind", "class");
     expect(kinds.map((k) => all(k, "span").at(-1)?.textContent)).toEqual([
       "Claude",
@@ -482,7 +467,6 @@ describe("the page", () => {
     expect(text).toContain("Base URL");
     expect(text).toContain("http://127.0.0.1:8317/v1");
     expect(text).toContain("Serving");
-    // Nothing needs repair, so Refresh is the view's one filled button.
     expect(attr(button(page.root, "Refresh"), "data-variant")).toBe("primary");
   });
 
@@ -521,7 +505,6 @@ describe("the page", () => {
     const card = parts(page.root, "connection-card")[0];
     if (!card) throw new Error("no connection card");
     expect(all(card, "code")[0]?.textContent).toBe("http://127.0.0.1:8317/v1");
-    // OpenAI, Claude, Gemini, in that order.
     const claude = all(card, "input")[1];
     await act(async () => {
       claude?.dispatchEvent(new Event("change"));
@@ -533,7 +516,6 @@ describe("the page", () => {
     const keysLink = all(card, "a").find((a) => a.textContent === "Keys");
     expect(keysLink && attr(keysLink, "href")).toBe("#/tools");
     expect(keysLink && all(keysLink, "svg")).toHaveLength(1);
-    // Set up, and installed but not set up; a tool not installed or unchecked has no chip.
     const chips = parts(card, "tool-chip", "class");
     expect(chips.map((c) => [c.textContent, attr(c, "data-state"), attr(c, "href")])).toEqual([
       ["Claude Code", "configured", "#/tools"],
@@ -584,7 +566,6 @@ describe("the page", () => {
     expect(groups.map(ids)).toEqual([["c-ok"], ["x-ok", "x-off"]]);
     const pools = parts(page.root, "pool-card");
     expect(pools.map((p) => attr(p, "data-provider"))).toEqual(["claude", "codex"]);
-    // Every account of the provider counts in its pool, including turned-off and needs-you ones.
     expect(pools.map((p) => p.textContent?.match(/\d of \d serving/)?.[0])).toEqual([
       "1 of 2 serving",
       "1 of 3 serving",
@@ -703,7 +684,6 @@ describe("the page", () => {
   test("Refresh reads the limits of the accounts it shows from core again, though GET /accounts carries a fresh copy", async () => {
     const copy = {
       quota: { limits: [{ id: "five", window_seconds: 18000, used_percent: 10 }] },
-      // Read by core a minute ago: fresh, so nothing is read from the provider at first.
       fetched_at: new Date(Date.now() - 60_000).toISOString(),
     };
     const fresh = ok({

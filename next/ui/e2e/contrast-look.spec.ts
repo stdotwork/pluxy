@@ -1,7 +1,3 @@
-// The colours the look adds stay readable in every built-in theme, light and dark: text at 4.5:1
-// (WCAG AA) and dots and bars at 3:1 against what they sit on (WCAG 1.4.11). The pairs: the
-// navigation on the window's ground, plan pills in their four finishes, tinted notices, table
-// headings, and a limit's gauge against its track.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
@@ -11,7 +7,7 @@ import { goTo, openPanel, signIn, useCore } from "./support";
 const core = useCore();
 const appCss = readFileSync(join(import.meta.dirname, "..", "..", "app", "src", "app.css"), "utf8");
 
-const THEMES = ["", "pluxy/terminal", "pluxy/paper"] as const; // "" is the default theme
+const THEMES = ["", "pluxy/terminal", "pluxy/paper"] as const;
 const APPEARANCES = ["light", "dark"] as const;
 const AA = 4.5;
 const GRAPHIC = 3;
@@ -24,7 +20,6 @@ async function open(page: Page, theme: string, appearance: (typeof APPEARANCES)[
   await goTo(page, "Home");
 }
 
-/** Puts samples of the look's parts at the top of the page, in the page's own styles. */
 async function addSamples(page: Page) {
   await page.evaluate(() => {
     const host = document.createElement("div");
@@ -82,7 +77,6 @@ async function addSamples(page: Page) {
   });
 }
 
-/** A CSS colour (any syntax the browser knows) as sRGB bytes, read back from a canvas. */
 function rgbScript() {
   return `
     const ctx = document.createElement("canvas").getContext("2d");
@@ -160,7 +154,6 @@ for (const theme of THEMES) {
       );
       const measured = await measureContrast(parts);
       const texts = await parts.allTextContents();
-      // Five destinations, the status block's two lines, the title, six notices, a heading, two pills.
       expect(measured.length).toBeGreaterThanOrEqual(16);
       const low = measured
         .map((m, i) => ({ text: texts[i]?.trim().slice(0, 30), ...m }))
@@ -190,7 +183,6 @@ for (const theme of THEMES) {
         return out;
       })()`);
       const list = results as { tier: string; stop: string; ratio: number }[];
-      // Per tier: the "stops read" row and at least two stops.
       expect(list.length).toBeGreaterThanOrEqual(6);
       const low = list
         .filter((r) => r.ratio < AA)
@@ -376,7 +368,6 @@ for (const theme of THEMES) {
         for (const n of [1, 2, 3, 4, 5, 6]) {
           const bar = document.createElement("span");
           bar.dataset.series = String(n);
-          // Only these probes are measured: the samples also hold marks that carry a series.
           bar.dataset.probe = "series";
           bar.style.display = "inline-block";
           bar.style.width = "12px";
@@ -420,8 +411,6 @@ for (const theme of THEMES) {
       })()`);
       const list = results as { what: string; ratio: number; min: number; inputs?: boolean }[];
       expect(list).toHaveLength(17);
-      // Paper and Terminal keep their own faint input borders, as before: the 3:1 floor is the
-      // default theme's.
       const low = list
         .filter((r) => !(r.inputs && theme !== ""))
         .filter((r) => r.ratio < r.min)

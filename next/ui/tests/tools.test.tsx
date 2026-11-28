@@ -1,5 +1,3 @@
-// The Tools page and its list of coding tools: what a person sees and what each press sends, against
-// a fake core. The page is driven through Preact's DOM renderer and a small fake DOM.
 import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import type { ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
@@ -48,7 +46,6 @@ interface Call {
   body?: unknown;
 }
 
-/** A core that keeps its client keys, and answers the calls the Tools page makes. */
 function world(
   init: {
     clients?: SetupClient[];
@@ -61,7 +58,6 @@ function world(
     connect?: (call: Call) => Reply<unknown> | undefined;
     used?: Record<string, number>;
     scanned?: boolean;
-    /** The models pluxy serves, as the text's paste reply lists them (none by default). */
     models?: string[];
   } = {},
 ) {
@@ -232,8 +228,6 @@ const preText = (root: FakeNode) =>
     .map((n) => n.textContent)
     .join("\n");
 
-// ---- the list ----------------------------------------------------------------------------------
-
 test("the rows are connected tools first, then installed ones; the others wait under Other tools", async () => {
   const w = world({ clients: [GONE, CLAUDE, client("pi", "Pi", { state: "configured" }), CODEX] });
   const m = await w.mount(<ToolsPage />);
@@ -284,7 +278,6 @@ test("the first scan runs once when pluxy never scanned, and a running scan is r
     scanned: false,
     setup: () => {
       reads++;
-      // The first two reads find a scan running; the third finds it over.
       const done = reads > 2;
       return {
         status: 200,
@@ -304,7 +297,6 @@ test("the first scan runs once when pluxy never scanned, and a running scan is r
     },
   });
   const m = await w.mount(<ToolsPage />);
-  // Scanning when first read: no scan is asked for, and the pane says it is looking.
   expect(m.text()).toContain("Looking for coding tools…");
   expect(w.calls.filter((c) => c.path === "/setup/scan")).toHaveLength(0);
   const tick = async (ms: number) => {
@@ -395,12 +387,9 @@ test("ToolList links to Add an account, and with onAddAccount calls it instead",
   expect(all(own.root, "a").some((a) => a.textContent === "Add an account")).toBe(false);
   await press(buttonIn(own.root, "Add an account"));
   expect(asked).toBe(1);
-  // The list stands without the address and the keys.
   expect(own.text()).not.toContain("Address for tools");
   expect(own.text()).not.toContain("Keys (");
 });
-
-// ---- the row's action --------------------------------------------------------------------------
 
 test("a host's toolAction replaces Set up on its row; the other rows keep Set up", async () => {
   const w = world();
@@ -438,7 +427,6 @@ test("a row marked unchecked reads Not checked, sits under Other tools and is no
   expect(other?.textContent).toContain("Hermes Agent");
   expect(other?.textContent).toContain("Not checked");
   expect(m.text()).toContain("1 installed");
-  // A tool core scans and cannot read is the same.
   const scanned = await world({ clients: [CLAUDE, DESKTOP] }).mount(<ToolsPage />);
   expect(scanned.text()).toContain("1 installed");
   expect(rowOf(scanned.root, "Claude Desktop").textContent).toContain("Not checked");
@@ -463,7 +451,6 @@ test("without extraTools one line says three tools are set up from the app; loca
   expect(links.text()).toContain("Set up a tool on this computer:");
   expect(links.text()).not.toContain("are set up from the desktop app.");
   expect(all(links.root, "a").filter((a) => attribute(a, "href") === "#/codex")).toHaveLength(1);
-  // When the scan already lists the three, the line would say it twice.
   const listed = await world({
     clients: [
       CLAUDE,
@@ -492,11 +479,8 @@ test("a host's notes get the tools the page lists and show above and under the l
   const text = m.text();
   expect(text.indexOf("Above the list.")).toBeLessThan(text.indexOf("Claude Code"));
   expect(text.indexOf("Under the list.")).toBeGreaterThan(text.indexOf("Other tools"));
-  // Without a host, nothing is added.
   expect((await w.mount(<ToolsPage />)).text()).not.toContain("the list.");
 });
-
-// ---- Connect and Disconnect ---------------------------------------------------------------------
 
 const CAN = client("claude-code", "Claude Code", { can_connect: true, config: "~/.claude/settings.json" });
 
@@ -514,13 +498,10 @@ test("a tool pluxy can connect offers Connect and Set up by hand, and says what 
   expect(claude.textContent).toContain(
     "Connect makes a key for Claude Code and writes it into ~/.claude/settings.json on this computer. pluxy keeps a copy of the file as it was, and Disconnect puts it back.",
   );
-  // Connected by pluxy: Disconnect alone.
   expect(all(rowOf(m.root, "Codex"), "button").map((b) => b.textContent)).toEqual(["Disconnect"]);
-  // Connected by hand: its Set up, and no Connect or hint.
   const byHand = rowOf(m.root, "OpenCode");
   expect(all(byHand, "button").map((b) => b.textContent)).toEqual(["Set up"]);
   expect(byHand.textContent).not.toContain("Connect makes a key");
-  // A host's own button wins.
   const app = await w.mount(<ToolsPage options={{ toolAction: () => <a href="#/claude-code">Open</a> }} />);
   expect(hasButton(rowOf(app.root, "Claude Code"), "Connect")).toBe(false);
 });
@@ -666,8 +647,6 @@ test("a tool that needs an update and can be connected has the view's one filled
   expect(filled(m.root)).toEqual(["Connect"]);
 });
 
-// ---- the steps and the key made for a tool -----------------------------------------------------
-
 test("Set up opens the steps under one row at a time", async () => {
   const w = world();
   const m = await w.mount(<ToolsPage />);
@@ -702,7 +681,6 @@ test("the steps offer the models pluxy serves with the best match chosen, and pi
   expect(pick.value).toBe("fake-gpt-1");
   expect(row.textContent).toContain("Model Claude Code starts with");
   expect(preText(row)).toContain('"model": "fake-gpt-1"');
-  // The text names a model, so it does not ask for one to be put in.
   expect(m.text()).not.toContain("Replace <model-id>");
   const pastes = () =>
     w.calls.filter((c) => c.path.startsWith("/setup/clients/claude-code/paste")).map((c) => c.path);
@@ -743,7 +721,6 @@ test("Make key sends the tool's name, puts the key in that row's text only, and 
   expect(preText(steps)).not.toContain("<client-key>");
   expect(steps.textContent).toContain("Done. The key is in the text below.");
   expect(hasButton(steps, "Make key")).toBe(false);
-  // Keys lists it by its name, and shows the one-time notice with the value.
   expect(
     keyRows(m.root)
       .map((r) => r.textContent)
@@ -751,7 +728,6 @@ test("Make key sends the tool's name, puts the key in that row's text only, and 
   ).toBe(true);
   expect(m.text()).toContain("Copy this key now. pluxy shows it only this once.");
   expect(withPart(m.root, "key-value").map((n) => n.textContent)).toEqual(["sk-secret-1"]);
-  // Another tool's text does not get it, and its own key is named for it.
   await press(buttonIn(rowOf(m.root, "Codex"), "Set up"));
   expect(preText(rowOf(m.root, "Codex"))).toContain("<client-key>");
   expect(preText(rowOf(m.root, "Codex"))).not.toContain("sk-secret-1");
@@ -759,7 +735,6 @@ test("Make key sends the tool's name, puts the key in that row's text only, and 
   expect(posts(w.calls).map((c) => c.body)).toEqual([{ label: "Claude Code" }, { label: "Codex" }]);
   expect(preText(rowOf(m.root, "Codex"))).toContain("sk-secret-2");
   expect(preText(rowOf(m.root, "Codex"))).not.toContain("sk-secret-1");
-  // The first row still holds its own key when it opens again.
   await press(buttonIn(rowOf(m.root, "Claude Code"), "Set up"));
   expect(preText(rowOf(m.root, "Claude Code"))).toContain("sk-secret-1");
   expect(preText(rowOf(m.root, "Claude Code"))).not.toContain("sk-secret-2");
@@ -788,7 +763,6 @@ test("closing the key's notice takes it out of the text and offers a new key, sa
   expect(preText(m.root)).not.toContain("sk-secret-1");
   expect(preText(m.root)).toContain("<client-key>");
   expect(m.text()).not.toContain("sk-secret-1");
-  // The key is made and its value gone: Make key would add a second one, and says so.
   expect(hasButton(rowOf(m.root, "Claude Code"), "Make another key")).toBe(true);
   expect(rowOf(m.root, "Claude Code").textContent).toContain("pluxy already has a key named Claude Code");
 });
@@ -822,14 +796,11 @@ test("the key's value is never given to the host's prefs", async () => {
   expect(w.prefs).toEqual([]);
 });
 
-/** The Keys section, to press its own buttons: the rows have Make key and Set up of their own. */
 const buttonScope = (root: FakeNode) => {
   const section = descend(root).find((n) => attribute(n, "aria-labelledby") === "tools-keys");
   if (!section) throw new Error("no Keys section");
   return section;
 };
-
-// ---- the keys ----------------------------------------------------------------------------------
 
 test("New key asks for a name, sends it, and fills no row's text", async () => {
   const w = world();
@@ -849,7 +820,6 @@ test("New key asks for a name, sends it, and fills no row's text", async () => {
   ).toBe(true);
   expect(preText(m.root)).toContain("<client-key>");
   expect(preText(m.root)).not.toContain("sk-secret-1");
-  // The form is closed, and the row still offers its own Make key.
   expect(all(m.root, "form")).toHaveLength(0);
   expect(hasButton(rowOf(m.root, "Claude Code"), "Make key")).toBe(true);
 });
@@ -1183,8 +1153,6 @@ test("a 401 anywhere signs the person out", async () => {
   expect(m.text()).not.toContain("Could not make the key.");
 });
 
-// ---- words -------------------------------------------------------------------------------------
-
 test("no word on the page is one of the words it must not use", async () => {
   const w = world({
     keys: [
@@ -1201,11 +1169,9 @@ test("no word on the page is one of the words it must not use", async () => {
   await openKeyMenu(keyRows(m.root)[0] as FakeNode);
   await press(buttonIn(keyRows(m.root)[0] as FakeNode, "Delete"));
   await press(buttonIn(buttonScope(m.root), "New key"));
-  // Text nodes apart, so words in neighbouring elements stay apart.
   const leaves = (node: FakeNode): string[] =>
     node.nodeType === 3 ? [node.textContent] : node.childNodes.flatMap(leaves);
   const text = leaves(m.root).join(" ");
-  // What core and the tools name themselves (a settings path, the text for the file) is not the page's own words.
   const own = text
     .replaceAll(/~\/[\w./-]+/g, "")
     .replaceAll(leaves(descend(m.root).find((n) => n.localName === "pre") as FakeNode).join(" "), "");
@@ -1236,7 +1202,6 @@ test("Make key says what it does when pluxy already has a key named for the tool
     "The old one keeps working until you delete it in Keys on the Tools page.",
   );
   expect(hasButton(row, "Make key")).toBe(false);
-  // Nothing was made by opening the steps; the button makes one more key.
   expect(posts(w.calls)).toHaveLength(0);
   await press(buttonIn(row, "Make another key"));
   expect(posts(w.calls).map((c) => c.body)).toEqual([{ label: "Claude Code" }]);

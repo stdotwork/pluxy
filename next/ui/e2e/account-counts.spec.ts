@@ -3,8 +3,6 @@ import { accountRow, goTo, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 
-// One list for both pages. test/alpha runs in this core; ghost/gone is a provider that is not
-// installed (an account imported before its provider was installed).
 const later = new Date(Date.now() + 3_600_000).toISOString();
 const base = { source: "login", state: "active", refreshable: false, extension: "test/alpha" };
 const accounts = [
@@ -27,8 +25,6 @@ test("Accounts and Home give the same accounts the same numbers", async ({ page 
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Accounts");
-  // Serving: ok-1 and err-1. Waiting: cool-1 (it comes back by itself). Needs you: banned-1, and
-  // ghost-1, whose provider is not running. Turned off: off-1.
   await expect(
     page.getByText("6 accounts at 2 providers · 2 need you · 2 serving · 1 waiting · 1 turned off"),
   ).toBeVisible();
@@ -39,9 +35,6 @@ test("Accounts and Home give the same accounts the same numbers", async ({ page 
   await expect(page.getByRole("main")).toContainText("Gone is not running, so nothing reaches this account.");
 
   await goTo(page, "Home");
-  // Home sorts the same six: banned-1 and ghost-1 need the person and are in the band with their
-  // fixes; the others are under their provider, Alpha: cool-1 first (it waits: its cooldown is on
-  // the whole account), then ok-1 and err-1, which serve, then off-1, turned off.
   await expect(page.getByRole("heading", { level: 2, name: "2 accounts need you." })).toBeVisible();
   await expect(page.locator(".home-counts")).toHaveText("1 waiting · 2 serving · 1 turned off");
   const band = page.locator('[data-part="needs-band"]');
@@ -65,8 +58,6 @@ test("Accounts and Home give the same accounts the same numbers", async ({ page 
     await expect(rows.nth(i).getByRole("link", { name: id, exact: true })).toBeVisible();
     await expect(rows.nth(i)).toHaveAttribute("data-group", group);
   }
-  // Each provider's pool counts all of its accounts (including turned-off as unable to serve):
-  // two of Alpha's five serve, and Gone's one cannot.
   await expect(page.locator('[data-part="pool-card"][data-provider="alpha"]')).toContainText(
     "2 of 5 serving",
   );

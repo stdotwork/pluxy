@@ -9,7 +9,6 @@ interface Accounts {
   accounts: { id: string; extension: string }[];
 }
 
-// The refusals come first: once the setup is imported, the line says so.
 test("a setup core refuses or can no longer read says why, and changes nothing", async ({ page }) => {
   await openPanel(page, core);
   await signIn(page, core);
@@ -19,14 +18,12 @@ test("a setup core refuses or can no longer read says why, and changes nothing",
   const before = (await core.mgmt<Accounts>("GET", "/accounts")).body.accounts;
   const text = readFileSync(file, "utf8");
 
-  // A file core refuses.
   writeFileSync(file, "port: [8317\n");
   await line.getByRole("button", { name: "Preview import", exact: true }).click();
   await expect(line.getByRole("alert")).toContainText("This setup cannot be imported:");
   await expect(line.getByRole("alert")).toContainText("Nothing changed.");
   await expect(line.locator('[data-part="setup-report"]')).toBeHidden();
 
-  // A file that is gone: the path core tried, and Try again.
   rmSync(file);
   await line.getByRole("button", { name: "Preview import", exact: true }).click();
   await expect(line.getByRole("alert")).toContainText("Could not read the CLIProxyAPI setup:");
@@ -41,9 +38,6 @@ test("a found CLIProxyAPI setup is previewed, imported, and the kind its account
   page,
 }) => {
   await openPanel(page, core);
-  // Setup starts a background scan on open (POST /setup/scan, or polls one already running) and
-  // reloads GET /setup until scanning is false; a later scan clears an open preview, so wait for
-  // that opening scan to settle before Preview import.
   let scanStarted = false;
   const openingScanDone = page.waitForResponse(async (r) => {
     const url = r.url();
@@ -66,11 +60,9 @@ test("a found CLIProxyAPI setup is previewed, imported, and the kind its account
   const line = page.locator('[data-part="setup-import"]');
   await expect(line).toContainText("Found a CLIProxyAPI setup with 3 account files.");
   await expect(line).toContainText("~/.cli-proxy-api/config.yaml");
-  // Claude is ticked because Claude Code was found; unticked, only the import can tick it again.
   const kind = page.locator('[data-part="setup-pick"]').filter({ hasText: "Claude" });
   await kind.getByRole("checkbox").uncheck();
 
-  // The preview: core's report in its three lists, and nothing written.
   await line.getByRole("button", { name: "Preview import", exact: true }).click();
   const report = line.locator('[data-part="setup-report"]');
   await expect(report).toHaveAttribute("data-state", "preview");
@@ -83,12 +75,10 @@ test("a found CLIProxyAPI setup is previewed, imported, and the kind its account
   await expect(report).toContainText("listen cannot change while core runs");
   await report.getByText("Left out (2)").click();
   await expect(report).toContainText("qwen-a.json");
-  // No key or token of the setup is on the page.
   await expect(page.locator("body")).not.toContainText("fake-c");
   await expect(kind.getByRole("checkbox")).not.toBeChecked();
   expect((await core.mgmt<Accounts>("GET", "/accounts")).body.accounts).toEqual([]);
 
-  // Cancel drops the preview; the import then runs from a new one.
   await line.getByRole("button", { name: "Cancel" }).click();
   await expect(report).toBeHidden();
   await line.getByRole("button", { name: "Preview import", exact: true }).click();
@@ -103,7 +93,6 @@ test("a found CLIProxyAPI setup is previewed, imported, and the kind its account
     "pluxy/claude claude-work",
   ]);
 
-  // The kind the accounts need is ticked again, and Add adds it; the accounts show.
   await expect(kind.getByRole("checkbox")).toBeChecked();
   await page.getByRole("button", { name: "Add Claude", exact: true }).click();
   const one = page.getByRole("region", { name: "Your AI accounts" });

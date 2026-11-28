@@ -38,7 +38,6 @@ function ok(raw: unknown) {
   return r;
 }
 
-/** Rows of the README tables whose first cell is a code span. */
 function rows(section: string): string[][] {
   const start = readme.indexOf(section);
   const end = readme.indexOf("\n## ", start + 1);
@@ -114,7 +113,6 @@ describe("the README and the code agree", () => {
     for (const f of (readdirSync(kit, { recursive: true }) as string[]).filter((f) => f.endsWith(".tsx"))) {
       const text = readFileSync(join(kit, f), "utf8");
       for (const start of text.matchAll(/<button\b/g)) {
-        // The tag ends at the first ">" outside braces (an arrow function in a prop holds one).
         let depth = 0;
         let end = start.index;
         for (; end < text.length; end++) {
@@ -132,9 +130,6 @@ describe("the README and the code agree", () => {
     }
     expect(buttons).toBeGreaterThanOrEqual(2);
     expect(missing).toEqual([]);
-    // The two links in logs.tsx are `<a data-part="button">`: plain links to the Config page, which the
-    // README's "A button" row also covers but T3 Code's button slot (a <button> look) does not, so they
-    // carry no slot and this test, which reads <button> elements only, leaves them out.
   });
 
   test("a token's default is a value a theme could set, and follows only tokens that exist", () => {
@@ -225,8 +220,6 @@ describe("reading a theme", () => {
     const needs = "a T3 Code theme file needs a colors object, or both canvas and accent";
     expect(why({ name: "No colours", appearance: "dark" })).toBe(needs);
     expect(why({ name: "No colours", appearance: "light", canvas: "#ffffff" })).toBe(needs);
-    // Anything else is not a theme file: the reason names what either kind of file has, and does
-    // not blame a field the person never heard of.
     for (const raw of [
       { foo: 1 },
       { name: "No colours" },
@@ -291,7 +284,6 @@ describe("resolving", () => {
     const resolved = resolve(custom, DEFAULT_CHOICES, env);
     expect(resolved.tokens["color.meter-track"]).toBe("#123456");
     expect(resolved.tokens["color.meter-fill"]).toBe("#abcdef");
-    // A full gauge is the success colour; a theme without meter tokens gets its own meanings.
     const plain = resolve(ok(base).theme, DEFAULT_CHOICES, env).tokens;
     expect(plain["color.meter-fill"]).toBe("var(--px-color-success)");
     expect(plain["color.meter-mid"]).toBe("var(--px-color-warning)");
@@ -373,7 +365,6 @@ describe("resolving", () => {
     expect(r.warnings).toContain(
       "tokens: meter.low-below (40) is above meter.mid-below (10); both keep their defaults",
     );
-    // One cut alone is checked against the other's default (mid 70).
     const alone = parseTheme({ ...base, dark: { "meter.low-below": "80" } });
     if (!alone.ok) throw new Error(alone.error);
     expect(alone.theme.dark?.["meter.low-below"]).toBeUndefined();
@@ -385,15 +376,12 @@ describe("resolving", () => {
 
   test("the newer colour tokens follow the older ones until a theme sets them", () => {
     const plain = resolve(ok(base).theme, DEFAULT_CHOICES, env).tokens;
-    // The navigation sits on the window's ground, a shade darker than the page.
     expect(plain["color.nav"]).toBe("var(--px-color-chrome)");
     expect(plain["color.chrome"]).toBe("color-mix(in srgb, var(--px-color-bg) 96.5%, black)");
     expect(plain["color.code-bg"]).toBe("var(--px-color-surface-raised)");
-    // The filled button follows the accent, and secondary text the muted text, until set.
     expect(plain["color.message-action"]).toBe("var(--px-color-accent)");
     expect(plain["color.message-action-foreground"]).toBe("var(--px-color-accent-text)");
     expect(plain["color.secondary-label"]).toBe("var(--px-color-text-muted)");
-    // A notice is tinted from its state's solid colour.
     expect(plain["color.danger-surface"]).toBe(
       "color-mix(in srgb, var(--px-color-error) 8%, var(--px-color-bg))",
     );
@@ -441,9 +429,6 @@ const fixturePath = (name: string) => join(import.meta.dir, "fixtures", name);
 const readFixture = <T = unknown>(name: string): T =>
   JSON.parse(readFileSync(fixturePath(name), "utf8")) as T;
 
-// tests/fixtures/t3-vivid-oracle.json was recorded by running T3 Code's createVividThemeColors
-// and helpers unchanged from pingdotgg/t3code apps/web/src/themePalette.ts at commit
-// 2a411317d9b7341547e5acb3e9bceb7e6195c5a2 with culori (getDefaultThemeColors stubbed to {}).
 interface OracleEntry {
   appearance: T3Appearance;
   canvas: string;
@@ -567,10 +552,8 @@ describe("T3 Code themes", () => {
     expect(resolved.tokens["color.accent"]).toBe(expected.accent);
     expect(resolved.tokens["color.nav"]).toBe(expected.sidebar);
     expect(resolved.tokens["color.danger"]).toBe(expected.errorForeground);
-    // Unmapped roles keep pluxy defaults.
     expect(resolved.tokens["color.ok"]).toBe(TOKENS["color.ok"].dark);
     expect(resolved.tokens["color.diff-add"]).toBe(TOKENS["color.diff-add"].light);
-    // Explicit overrides win in --app-theme-* and generated roles keep generated values.
     expect(resolved.variables["--app-theme-terminal-selection-background"]).toBe("#292e42");
     expect(resolved.variables["--app-theme-error"]).toBe("#f7768e");
     expect(resolved.variables["--app-theme-error-foreground"]).toBe(expected.errorForeground);
@@ -624,7 +607,6 @@ describe("T3 Code themes", () => {
     expect(light.variables["--app-theme-surface"]).toBe(lightGen.surface);
     expect(light.css).toEqual([raw.css]);
 
-    // The dark variant sets only what variants.dark declares; other roles keep pluxy dark defaults.
     const dark = resolve(r.theme, choose({ appearance: "dark" }), env);
     expect(dark.appearance).toBe("dark");
     expect(dark.tokens["color.bg"]).toBe("#1c1814");
@@ -644,7 +626,6 @@ describe("T3 Code themes", () => {
     expect(cssOut).toContain("--px-color-bg:#1c1814;");
     expect(cssOut).toContain("--app-theme-canvas:#1c1814;");
 
-    // Switching back to a non-T3 theme removes all --app-theme-* declarations.
     const plain = resolve(ok(base).theme, choose({}), env);
     expect(plain.variables).toEqual({});
     expect(tokensCss(plain.tokens, plain.variables)).not.toContain("--app-theme-");
@@ -790,7 +771,6 @@ describe("T3 Code themes", () => {
       },
     });
     expect(r.theme.appearance).toBe("both");
-    // Unsupported seed -> 1 warning, no generated palette; bad role & unknown role & repeating/unknown variant -> 1 each.
     expect(r.warnings).toHaveLength(5);
 
     const lightResolved = resolve(r.theme, choose({ appearance: "light" }), env);
@@ -798,7 +778,6 @@ describe("T3 Code themes", () => {
 
     const darkResolved = resolve(r.theme, choose({ appearance: "dark" }), env);
     expect(darkResolved.tokens["color.bg"]).toBe("#101010");
-    // No generated palette + rejected text role -> keeps pluxy dark defaults.
     expect(darkResolved.tokens["color.text"]).toBe(TOKENS["color.text"].dark);
     expect(darkResolved.tokens["color.accent"]).toBe(TOKENS["color.accent"].dark);
   });
@@ -811,7 +790,6 @@ describe("T3 Code themes", () => {
     expect(nightDark.tokens["color.bg"]).toBe("#101010");
     expect(nightDark.tokens["color.text"]).toBe("#eeeeee");
     expect(nightDark.variables["--app-theme-canvas"]).toBe("#101010");
-    // Light keeps pluxy's own light colours instead of a dark canvas.
     const nightLight = resolve(night.theme, choose({ appearance: "light" }), env);
     expect(nightLight.tokens["color.bg"]).toBe(TOKENS["color.bg"].light);
     expect(nightLight.tokens["color.text"]).toBe(TOKENS["color.text"].light);
@@ -823,7 +801,6 @@ describe("T3 Code themes", () => {
       TOKENS["color.bg"].dark as string,
     );
 
-    // The canvas seed still decides when the file has one.
     const seeded = ok({ ...base, canvas: "#fafafa", accent: "#3355ff", colors: { canvas: "#101010" } });
     expect(seeded.theme.t3?.appearance).toBe("light");
   });
@@ -834,11 +811,9 @@ describe("T3 Code themes", () => {
     expect(empty.warnings).toEqual([warning]);
     expect(empty.theme.id).toBe("t3/x");
     expect(ok({ ...base, colors: {} }).warnings).toEqual([warning]);
-    // A file that also has seeds still gets its generated palette.
     const seeded = ok({ name: "X", appearance: "dark", canvas: "#1a1b26", accent: "#7aa2f7", colors: {} });
     expect(seeded.warnings).toEqual([warning]);
     expect(resolve(seeded.theme, choose({}), env).variables["--app-theme-canvas"]).toBeDefined();
-    // A role is enough, and a bad role already has its own warning.
     expect(ok({ name: "X", appearance: "dark", colors: { canvas: "#101010" } }).warnings).toEqual([]);
     expect(ok({ name: "X", appearance: "dark", colors: { nope: "#101010" } }).warnings).toEqual([
       "colors: unknown role nope; ignored",
