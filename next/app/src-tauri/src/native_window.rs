@@ -122,8 +122,6 @@ fn click_button(app: &AppHandle, selector: &str, text: &str) -> bool {
     ) == Some(json!(true))
 }
 
-/// The window's signed-in shell: its navigation, or on a core's first run Setup in the focused
-/// window, which has none.
 fn shell_ready(app: &AppHandle, secs: u64) -> bool {
     within(secs, || {
         (main_eval(

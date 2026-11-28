@@ -38,8 +38,6 @@ test("a first run opens Setup and its three steps lead to Finish setup and Home"
   await openPanel(page, core);
   await signIn(page, core);
 
-  // Setup opens by itself, in place of Home, on step 1: the focused window, no navigation, one
-  // step on screen under the row of three.
   await expect(page.getByRole("heading", { level: 1, name: "Set up pluxy" })).toBeVisible();
   await expect(page).toHaveURL(/#\/setup$/);
   await expect(page.locator("html")).toHaveAttribute("data-page", "setup");

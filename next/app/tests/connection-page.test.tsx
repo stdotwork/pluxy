@@ -108,13 +108,11 @@ const never = () => new Promise<never>(() => {});
 
 // ---- first launch ------------------------------------------------------------------------------------------
 
-/** The first launch's two answers: their radio inputs, and the words of the row each is in. */
 const answers = (m: Awaited<ReturnType<typeof mount>>) =>
   all(m.root, "input")
     .filter((i) => m.attr(i, "type") === "radio")
     .map((input) => ({ input, words: input.parentNode?.textContent ?? "" }));
 
-/** Picks the answer whose row starts with title, as a click on it does. */
 async function pickAnswer(m: Awaited<ReturnType<typeof mount>>, title: string) {
   const answer = answers(m).find((a) => a.words.startsWith(title));
   if (!answer) throw new Error(`no answer ${title}`);
@@ -164,7 +162,6 @@ test("On this computer asks for nothing else: Continue shows the starting card u
   expect(m.commands("connection_set")).toEqual([{ change: { mode: "managed" } }]);
   expect(m.text()).toContain("Starting pluxy on this computer…");
   expect(m.text()).toContain("This takes a few seconds the first time.");
-  // Nothing can be pressed or picked while it starts.
   expect(m.labels()).toEqual([]);
   expect(answers(m)).toEqual([]);
   expect(changed).toEqual([]);

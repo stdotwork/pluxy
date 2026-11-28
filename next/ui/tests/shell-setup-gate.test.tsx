@@ -1,5 +1,3 @@
-// The shell's Setup gate (kit/shell.tsx): what GET /setup decides, and what happens when it answers
-// after SETUP_GATE_WAIT_MS has already let Home appear.
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { act } from "preact/test-utils";
 import type { Host, Reply } from "../kit/host";
@@ -88,8 +86,6 @@ test("a Setup answer that arrives after SETUP_GATE_WAIT_MS leaves Home on screen
   ];
 
   const m = await mountIn(<Shell host={host} themes={themes} privacy={privacy} pages={pages} />);
-  // While GET /setup is pending and within the wait, only the focused bare ground is shown,
-  // with a visually hidden live status so screen readers are told what the window is waiting for.
   expect(withPart(m.root, "focus")).toHaveLength(1);
   const status = all(m.root, "p").find((p) => attribute(p, "role") === "status");
   expect(status?.textContent).toBe("Checking setup…");
@@ -98,7 +94,6 @@ test("a Setup answer that arrives after SETUP_GATE_WAIT_MS leaves Home on screen
   expect(m.text()).not.toContain("Home body");
   expect(gateTimers).toHaveLength(1);
 
-  // Once SETUP_GATE_WAIT_MS elapses, Home appears in the frame.
   await act(async () => {
     gateTimers[0]?.();
   });
@@ -106,7 +101,6 @@ test("a Setup answer that arrives after SETUP_GATE_WAIT_MS leaves Home on screen
   expect(m.text()).toContain("Home body");
   expect(withPart(m.root, "nav")).toHaveLength(1);
 
-  // A late first_run: true answer does not replace Home or rewrite the address, and Setup stays offered.
   await act(async () => {
     resolveSetup({ status: 200, body: { first_run: true } });
   });

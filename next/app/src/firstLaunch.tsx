@@ -1,12 +1,3 @@
-// What the window shows until it is connected to a pluxy.
-// - First launch (no place chosen yet): the focused window, no frame: one card with the question
-//   and its two answers stacked, the picked one grown, and one Continue. "On this computer" starts
-//   the pluxy the app runs, with nothing to type, and the card shows it starting; "On another
-//   computer" asks for its address, then the native key window asks for its management key.
-// - Every later case (stopped, failed, not installed, not signed in, not answering): the app's
-//   frame with its destinations shown but not choosable, and the case in the pane (NotRunning).
-// The words and the choice of case are in connectionCopy.ts.
-
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useState } from "preact/hooks";
 import { DESTINATIONS } from "../../ui/kit/destinations";
@@ -33,7 +24,6 @@ import {
 import { connectionStatus } from "./frameStatus";
 import { type Connection, connectionSet, coreAdopt, coreRestart, coreStart, keyEntry } from "./host";
 
-/** One of the first launch's two answers: a row to pick, which grows what it needs once picked. */
 function Choice(props: {
   name: string;
   picked: boolean;
@@ -71,12 +61,6 @@ function Choice(props: {
   );
 }
 
-/**
- * The first launch screen: one question, two answers stacked, and one Continue. The picked answer
- * grows what it needs: nothing to type on this computer, the address of another. On this computer,
- * Continue starts the app's own pluxy and the card says so until it answers; on another, the native
- * key window asks for the management key.
- */
 export function FirstLaunch(props: { connection: Connection; onChange: (c: Connection) => void }) {
   const [pick, setPick] = useState<"here" | "there">("here");
   const [starting, setStarting] = useState(false);

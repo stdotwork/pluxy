@@ -757,7 +757,6 @@
     padding: calc(var(--s) * 4) calc(var(--s) * 4) calc(var(--s) * 10);
   }
 
-  /* Signing in: the focused window's card (focus.css) holds the form. */
   .signin-form {
     display: grid;
     gap: calc(var(--s) * 4);

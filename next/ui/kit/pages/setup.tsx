@@ -1,14 +1,3 @@
-// Setup: one short guided setup in three steps: the person's AI accounts (which kinds, then signing
-// in), their coding tool, and one test request that proves an account answers. What pluxy found on
-// this computer shows in the step that uses it; a CLIProxyAPI setup to import is offered with the
-// accounts (setupImport.tsx). Every step can be skipped, and every way to end setup is the one
-// finish. The panel and the desktop app show this page; the app adds its own tool buttons through
-// SetupOptions.
-//
-// On a first run it is a focused window (focus.tsx), one step per screen with Back and Continue and
-// "Finish later" at the top, which leaves a card on Home (SetupLaterCard). Afterwards it is a
-// checklist among the Settings topics: each step one row, opened in place.
-
 import type { ComponentChildren } from "preact";
 import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type ImportReport, problem, runningExtensions, type SetupClient } from "../api";
@@ -91,7 +80,6 @@ const STEPS: StepNo[] = [1, 2, 3];
 const TITLES: Record<StepNo, "step1" | "step2" | "step3"> = { 1: "step1", 2: "step2", 3: "step3" };
 const LEADS: Record<StepNo, "lead1" | "lead2" | "lead3"> = { 1: "lead1", 2: "lead2", 3: "lead3" };
 
-/** One of the checklist's rows: the step's mark, title and what it came to, opened in place. */
 function Step(props: {
   n: StepNo;
   title: string;
@@ -133,7 +121,6 @@ function Step(props: {
   );
 }
 
-/** The first run's steps above the card: where the person is, and a way to any step. */
 function Stepper(props: { open: StepNo; done: Record<StepNo, boolean>; onGo: (n: StepNo) => void }) {
   return (
     <ol class="setup-stepper" data-part="setup-stepper" aria-label={t("steps")}>
@@ -161,7 +148,6 @@ function Stepper(props: { open: StepNo; done: Record<StepNo, boolean>; onGo: (n:
   );
 }
 
-/** The first run's one step on screen: what it is, its content, and the way back and on. */
 function Screen(props: {
   n: StepNo;
   heading: (node: HTMLHeadingElement | null) => void;
@@ -199,10 +185,6 @@ function ToolsStep(props: Omit<Parameters<typeof ToolListView>[0], "made">) {
   return <ToolListView {...props} made={made} />;
 }
 
-/**
- * Continue opens the next step: quiet until the step is done, filled after. On the first run it is
- * the card's foot, with Back at its start.
- */
 function Next(props: {
   done: boolean;
   onNext: () => void;
@@ -274,7 +256,6 @@ export function SetupPage(props: { options?: SetupOptions }) {
     };
   }, [accounts.reload, status.reload, tools.scan]);
 
-  // The shell shows Setup in the focused window only on a first run: it is told what core says.
   const firstRun = setup?.first_run;
   useEffect(() => {
     if (firstRun !== undefined) kit.setupFirstRun?.(firstRun);
@@ -334,7 +315,6 @@ export function SetupPage(props: { options?: SetupOptions }) {
     packages.reload();
   };
 
-  /** Ends setup; later: the person chose Finish later, so Home keeps a card for it. */
   const finish = async (later = false) => {
     if (finishing) return;
     setFinishing(true);
@@ -417,7 +397,6 @@ export function SetupPage(props: { options?: SetupOptions }) {
     <Notice tone="danger">{t("finishFailed", { error: finishError })}</Notice>
   );
 
-  // Each step's content; on the first run back is the way to the step before.
   const content = (n: StepNo, back?: () => void): ComponentChildren => {
     if (n === 1)
       return (

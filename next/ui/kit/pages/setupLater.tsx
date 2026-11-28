@@ -1,8 +1,3 @@
-// What "Finish later" leaves behind: a note in the host's prefs, kept per pluxy (its address), and
-// while it is there a card at the top of Home that says what setup still has to do and leads back
-// to it. Finishing setup any other way, or Hide, takes the note away. Core keeps only whether the
-// first run ended, so the note is this device's.
-
 import { useEffect, useState } from "preact/hooks";
 import { runningExtensions } from "../api";
 import type { Host } from "../host";
@@ -26,7 +21,6 @@ const t = strings("setupLater", {
 const PREF = "setup-later";
 const TESTED = " tested";
 
-/** The note's value: the pluxy it is about, so another pluxy's Home does not show it. */
 const about = (host: Host) => host.address ?? "this";
 
 export function rememberLater(host: Host, tested = false) {
@@ -37,12 +31,10 @@ export function forgetLater(host: Host) {
   host.prefs.set(PREF, null);
 }
 
-/** Records a passed test on an existing Finish later note for this pluxy. */
 export function markLaterTested(host: Host) {
   if (laterPending(host)) rememberLater(host, true);
 }
 
-/** Whether the person left setup with Finish later on this pluxy, and whether a test passed. */
 export function laterState(host: Host): { pending: boolean; tested: boolean } {
   const raw = host.prefs.get(PREF);
   const target = about(host);
@@ -51,15 +43,10 @@ export function laterState(host: Host): { pending: boolean; tested: boolean } {
   return { pending: false, tested: false };
 }
 
-/** Whether the person left setup with Finish later on this pluxy, and has not hidden the card since. */
 export function laterPending(host: Host): boolean {
   return laterState(host).pending;
 }
 
-/**
- * Which of setup's steps are done, as Home can tell: an account that can take requests, a tool
- * that uses pluxy, and whether a test request passed (remembered in the same Finish later pref).
- */
 export function stepsDone(input: {
   accounts: Parameters<typeof canServe>[0][];
   running?: ReadonlySet<string>;
@@ -73,7 +60,6 @@ export function stepsDone(input: {
   ];
 }
 
-/** Home's card while setup was left for later: the three steps, what is left, and the way back. */
 export function SetupLaterCard() {
   const { host, api } = useKit();
   const [pending, setPending] = useState(() => laterPending(host));
@@ -84,7 +70,6 @@ export function SetupLaterCard() {
     const tested = laterState(host).tested;
     Promise.all([api.setup(), api.accounts(), api.status()]).then(([setup, accounts, status]) => {
       if (!live) return;
-      // A pluxy that cannot say (an older one, or none answering) gets no card.
       if (!setup.body || !accounts.body) return;
       setDone(
         stepsDone({

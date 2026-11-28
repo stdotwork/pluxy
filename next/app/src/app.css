@@ -1,7 +1,3 @@
-/* The desktop app's own screens: the first launch card, the not-running pane and Where pluxy runs.
-   Like the kit's styles it sits in the layer "kit", reads only theme tokens (--px-*) and leaves a
-   theme's custom CSS, which is unlayered, free to win. */
-
 @layer kit {
   @keyframes app-spin {
     to {
@@ -14,8 +10,6 @@
       animation: none;
     }
   }
-
-  /* ---- first launch: one card in the focused window (the kit's focus.css) ------------------- */
 
   .first-form,
   .first-progress {
@@ -31,7 +25,6 @@
     font-size: var(--px-font-size-small);
   }
 
-  /* The two answers, stacked in one rounded box; the picked one is marked and grows. */
   .first-choices {
     display: grid;
     border: var(--px-shape-border) solid var(--px-color-border);
@@ -117,7 +110,6 @@
     line-height: 18px;
   }
 
-  /* What the picked answer grows, under its words. */
   .first-choice-more {
     display: grid;
     gap: calc(var(--s) * 3);
@@ -138,7 +130,6 @@
     min-width: 7rem;
   }
 
-  /* Starting: a bar that runs while the app waits for its pluxy. */
   .first-progress-bar {
     position: relative;
     height: 4px;
@@ -727,7 +718,6 @@
     box-shadow: none;
   }
 
-  /* A narrow window: the grown fields start under the answer's icon. */
   @media (max-width: 560px) {
     .first-choice-more {
       padding-inline-start: calc(var(--s) * 4);

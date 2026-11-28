@@ -788,7 +788,6 @@ fn run(app: &AppHandle) -> Result<(), String> {
         crate::quit(app);
         return Ok(());
     }
-    // The window's shell: its navigation, or on a core's first run Setup in the focused window.
     wait_for("the window's shell", || {
         eval(
             &main,
@@ -1332,10 +1331,6 @@ fn startup(app: &AppHandle, stage: &str) -> Result<(), String> {
         }
     }
     if let Some(main) = app.get_webview(MAIN) {
-        // The shell, or on a core's first run Setup in the focused window, which has no
-        // navigation. Where the app runs no managed core (Windows and macOS for now), the window
-        // shows the first-launch question while no place is chosen, and the not-running pane
-        // until a core answers: all there is to see there.
         let ready = if cfg!(target_os = "linux") {
             "document.querySelector('[data-part=nav]') !== null || document.querySelector('[data-part=setup-focus]') !== null"
         } else {

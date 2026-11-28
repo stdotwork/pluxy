@@ -232,13 +232,6 @@ fn sign_in(app: &AppHandle, main: &Webview, key: &str, keep: bool) -> Result<(),
         r["status"] == "signed_in" && view.signed_in && view.remembered == keep,
         "native sign-in with the rotated key failed",
     )?;
-    // The window learns of a sign-in from its own key-entry call, which this one bypasses, and
-    // may have shown the signed-out state meanwhile: tell it the connection changed, as the app
-    // does, and wait for its signed-in shell. The window takes the change by making its shell
-    // anew (`main.tsx`, `key={generation}`), closing the pages the old one had open, so the wait
-    // is for a new shell: the old one may still be signed in (`sign_out` above is the window's
-    // own call, which does not change what it shows), and a page opened in it is closed again.
-    // The shell is its navigation, or on a core's first run Setup in the focused window.
     let old_shell = eval(
         main,
         "(window.__rotationNav = document.querySelector('[data-part=nav], [data-part=setup-focus]')) !== null",

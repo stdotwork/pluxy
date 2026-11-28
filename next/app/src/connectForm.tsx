@@ -1,6 +1,3 @@
-// The address of a pluxy that is already running, wherever it is: the fields the first launch
-// screen and Where pluxy runs share, and Where pluxy runs' form around them.
-
 import type { ComponentChildren } from "preact";
 import { useId, useState } from "preact/hooks";
 import { Button, Notice } from "../../ui/kit/ui";
@@ -40,17 +37,11 @@ function Field(props: {
   );
 }
 
-/** What the address form holds: its fields, and sending them on. */
 export interface Connect {
-  /** The address field, and for an https address the certificate file under a disclosure. */
   fields: ComponentChildren;
-  /** Sends the address to the native key window; does nothing until the address is usable. */
   submit: () => Promise<void>;
-  /** The address is usable. */
   ready: boolean;
-  /** The key window is open. */
   busy: boolean;
-  /** Why the last try failed, in plain words. */
   problem?: string;
   current: boolean;
 }
@@ -146,10 +137,6 @@ export function useConnect(c: Connection, onChange: (c: Connection) => void): Co
   return { fields, submit, ready: kind.ok, busy, problem, current };
 }
 
-/**
- * The address form with its own buttons, as Where pluxy runs shows it: a failure shows one plain
- * line above the buttons.
- */
 export function ConnectForm(props: {
   connection: Connection;
   onChange: (c: Connection) => void;

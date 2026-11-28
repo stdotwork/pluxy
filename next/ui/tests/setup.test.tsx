@@ -69,7 +69,6 @@ test("three steps in order, and nothing a scan found is a step of its own", asyn
   const m = await w.mount(<SetupPage />);
   const three = ["Your AI accounts", "Your coding tool", "Check it works"];
   expect(stepTitles(m.root)).toEqual(three);
-  // A first run shows one step at a time: the row of steps, and step 1 under it.
   expect(withPart(m.root, "setup-step")).toHaveLength(1);
   expect(all(step(m.root, 1), "h2")[0]?.textContent).toBe("Your AI accounts");
   expect(step(m.root, 1).textContent).toContain("Step 1 of 3");
@@ -128,7 +127,6 @@ test("after the first run every step is folded, with what each came to, and Back
   expect(attribute(linkIn(m.root, "Back to Home"), "href")).toBe("#/");
   expect(hasButton(m.root, "Finish later")).toBe(false);
   expect(m.text()).not.toContain("Set up pluxy");
-  // The checklist has no row of steps and no Back.
   expect(withPart(m.root, "setup-stepper")).toHaveLength(0);
   await goTo(m.root, 2);
   expect(hasButton(step(m.root, 2), "Back")).toBe(false);
@@ -182,7 +180,6 @@ test("a scan ending or an account appearing does not move the open step", async 
   await tickTimers();
   expect(step(m.root, 1).textContent).toContain("1 account connected.");
   expect(openStep(m.root)).toBe(1);
-  // The row of steps marks step 2 done: a tool uses pluxy now.
   expect(steps(m.root).map((s) => attribute(s, "data-state"))).toEqual(["open", "done", "todo"]);
 });
 
@@ -427,7 +424,6 @@ test("a key made in step 2 is gone once the person leaves the step: back on it, 
   await press(buttonIn(must(withPart(step(m.root, 2), "tool-row")[0]), "Set up"));
   await press(buttonIn(must(withPart(step(m.root, 2), "tool-row")[0]), "Make key"));
   expect(m.text()).toContain("sk-secret-1");
-  // Leave step 2 for step 1, then open step 2 again.
   await goTo(m.root, 1);
   expect(m.text()).not.toContain("sk-secret-1");
   await goTo(m.root, 2);
@@ -569,12 +565,10 @@ test("the test sends no model by default, says what passed, and offers Finish se
   expect(passed?.textContent).toContain("It works: Work replied in 420 ms using model-a.");
   expect(descend(must(passed)).some((n) => attribute(n, "aria-label") === "Succeeded")).toBe(true);
   expect(attribute(buttonIn(step(m.root, 3), "Finish setup"), "data-variant")).toBe("primary");
-  // Left for another step, the row of steps marks it done.
   await goTo(m.root, 1);
   expect(attribute(must(steps(m.root)[2]), "data-state")).toBe("done");
   restoreDom();
   Object.defineProperty(globalThis, "location", { configurable: true, value: place });
-  // Afterwards, folded in the checklist, the step says what passed.
   const later = await world({ accounts: [ACC], clients: [CONNECTED], firstRun: false }).mount(<SetupPage />);
   await goTo(later.root, 3);
   await press(buttonIn(step(later.root, 3), "Send a test request"));
@@ -807,13 +801,11 @@ test("every finish button sends POST /setup/done, tells the host, and goes Home"
   for (const [label, init, before] of cases) {
     place.hash = "#/setup";
     let finished = 0;
-    // A note from an earlier Finish later: only Finish later keeps one.
     const w = world({ ...init, prefs: { "setup-later": "http://127.0.0.1:8317" } });
     const m = await w.mount(<SetupPage options={{ onFinish: () => finished++ }} />);
     await before(m);
     await press(buttonIn(m.root, label));
     expect([label, w.sent("POST", "/setup/done").length, finished, place.hash]).toEqual([label, 1, 1, "#/"]);
-    // The shell is told the first run is over, and Home's card is left only by Finish later.
     expect([label, w.firstRun.at(-1), w.prefs.get("setup-later")]).toEqual([
       label,
       false,
@@ -1042,7 +1034,6 @@ test("after a lost reply to Import now, Refresh shows core's record when the imp
 });
 
 test("a preview is dropped when the auth folder changes under it: Import now cannot send the old one", async () => {
-  // The checklist keeps the import line above the steps while step 2 is open.
   const w = importing(undefined, { firstRun: false });
   const m = await w.mount(<SetupPage />);
   await press(buttonIn(line(m.root), "Preview import"));

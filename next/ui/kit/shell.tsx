@@ -50,11 +50,6 @@ export function guardLeave(guard: LeaveGuard): () => void {
 /** The Setup page's ID: the one page the shell opens by itself, and hides when core lacks its calls. */
 export const SETUP_PAGE = "setup";
 
-/**
- * How long the shell waits for core's answer about Setup before it shows the first page anyway,
- * when the address names no page: until then the window shows the focused window's bare ground,
- * so a first run goes straight to Setup without showing Home for an instant.
- */
 export const SETUP_GATE_WAIT_MS = 3000;
 
 /**
@@ -278,17 +273,12 @@ export function Shell(props: {
     setSignedIn(false);
   }, [host]);
   const extensionsChanged = useCallback(() => setUiVersion((n) => n + 1), []);
-  // What core said about Setup: answered (or the wait ran out), and whether this is its first run.
-  // The Setup page tells the shell again when it reads it, and when the first run ends.
   const [gate, setGate] = useState<{ answered: boolean; first?: boolean }>({ answered: false });
   const [gateLate, setGateLate] = useState(false);
   const pagesRef = useRef<PageDef[]>([]);
-  // The page the address names; at first the build's own pages are all there are.
   const [page, setPage] = useState(() => currentId(props.pages));
   const setupFirstRun = useCallback((first: boolean) => {
     setGate((g) => (g.answered && g.first === first ? g : { answered: true, first }));
-    // The page that ended the first run has moved the address on already: follow it now, so the
-    // window does not show Setup in the frame for an instant before the address change arrives.
     setPage(currentId(pagesRef.current));
   }, []);
   // Core keeps the themes: the theme state follows it while signed in.
@@ -303,9 +293,6 @@ export function Shell(props: {
     uiVersion,
     props.extensionPage ?? ExtensionPage,
   );
-  // On an address that names no page, the shell waits up to SETUP_GATE_WAIT_MS for core's answer
-  // about Setup before showing Home anyway. Once that wait has run out, a late answer still offers
-  // Setup in the navigation but does not replace the page already shown.
   const hasSetup = props.pages.some((p) => p.id === SETUP_PAGE);
   const [setupOffered, setSetupOffered] = useState(true);
   useEffect(() => {
@@ -410,8 +397,6 @@ export function Shell(props: {
     );
   }
 
-  // Waiting for core's answer about Setup on an address that names no page: a first run opens
-  // Setup, so nothing else shows until the answer (or the wait) is over.
   const unnamed = location.hash.replace(/^#\/?/, "") === "";
   if (hasSetup && setupOffered && !gate.answered && !gateLate && unnamed) {
     return (
@@ -421,7 +406,6 @@ export function Shell(props: {
     );
   }
 
-  // Setup on a first run: the focused window, no frame.
   if (page === SETUP_PAGE && gate.first === true && active) {
     return (
       <KitContext.Provider value={kit}>
