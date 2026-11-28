@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/stdotwork/pluxy/next/internal/casefold"
 	"github.com/stdotwork/pluxy/next/internal/jsonscan"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/sdk/payload"
@@ -197,7 +198,7 @@ func ParseProxyURL(s string) (*url.URL, error) {
 // SecretName reports whether a header or query parameter name is about authentication
 // (Authorization, X-Api-Key, Cookie, key, ...).
 func SecretName(name string) bool {
-	n := strings.ToLower(name)
+	n := casefold.String(name)
 	for _, part := range []string{"auth", "key", "token", "secret", "cookie", "session", "password", "passphrase", "signature"} {
 		if strings.Contains(n, part) {
 			return true

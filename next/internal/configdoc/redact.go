@@ -24,6 +24,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/stdotwork/pluxy/next/internal/casefold"
 	"github.com/stdotwork/pluxy/next/internal/legacy"
 	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/proxyurl"
@@ -267,7 +268,7 @@ func words(key string) []string {
 	for i, c := range r {
 		if c == '_' || c == '-' || c == '.' || c == ' ' {
 			if from >= 0 {
-				out = append(out, fold(r[from:i]))
+				out = append(out, casefold.Runes(r[from:i]))
 			}
 			from = -1
 			continue
@@ -277,7 +278,7 @@ func words(key string) []string {
 			upper := unicode.IsUpper(c) && (unicode.IsLower(prev) || unicode.IsDigit(prev) ||
 				unicode.IsUpper(prev) && i+1 < len(r) && unicode.IsLower(r[i+1]))
 			if upper {
-				out = append(out, fold(r[from:i]))
+				out = append(out, casefold.Runes(r[from:i]))
 				from = i
 			}
 		}
@@ -286,27 +287,9 @@ func words(key string) []string {
 		}
 	}
 	if from >= 0 {
-		out = append(out, fold(r[from:]))
+		out = append(out, casefold.Runes(r[from:]))
 	}
 	return out
-}
-
-// folded as encoding/json does when it matches a key to a field: to the smallest letter it is a
-// case of (unicode.SimpleFold), so ſ (U+017F) is s and the Kelvin sign is k.
-func fold(word []rune) string {
-	out := make([]rune, len(word))
-	for i, c := range word {
-		for {
-			f := unicode.SimpleFold(c)
-			if f <= c {
-				c = f
-				break
-			}
-			c = f
-		}
-		out[i] = unicode.ToLower(c)
-	}
-	return string(out)
 }
 
 func secretHeader(name string) bool { return upheader.Secret(name) }
@@ -1294,7 +1277,7 @@ func itemName(n *yaml.Node, follow bool) (k [2]string, ok bool, dup *yaml.Node) 
 	var count [2]int
 	pairsRead(n, follow, func(key string, val, _ *yaml.Node) {
 		for i, name := range []string{"id", "name"} {
-			if fold([]rune(key)) == name {
+			if casefold.String(key) == name {
 				if count[i]++; count[i] == 2 && dup == nil {
 					dup = val
 				}
