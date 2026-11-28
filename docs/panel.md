@@ -19,8 +19,8 @@ them.
 ## Navigation
 
 The frame has five destinations in its navigation (**Home**, **Accounts**, **Activity**, **Tools**,
-and **Settings** at the foot), a header strip for the page title, destination tabs and main actions,
-and a status block at the foot of the navigation.
+and **Settings** at the foot), a **Search** field under the product name, a header strip for the
+page title, destination tabs and main actions, and a status block at the foot of the navigation.
 
 - **Status block:** shows whether pluxy answers (**Checking**, **Running**, or **Not answering**)
   and its host. While the tab is visible and signed in, it checks pluxy every 15 seconds. Selecting
@@ -52,6 +52,35 @@ and a status block at the foot of the navigation.
 
 Settings opens on **General** and groups its topics into **This device** (**General**, **Themes**),
 **pluxy** (**Config**, **Extensions**, **Logs**, **System**, **Setup**) and **From extensions**.
+
+### Command menu
+
+**Search** in the navigation, or Ctrl+K (⌘K on a Mac, iPhone or iPad), opens the command menu,
+**Search pages, accounts and settings**. The field shows the keys for this computer; in the rail
+and the narrow bar it is an icon named **Search**. The same menu opens in the desktop app.
+
+- **What it lists:**
+  - **Pages:** the five destinations, and each tab and topic, with its destination as a hint.
+  - **Settings:** the Settings topics, extension pages among them.
+  - **Accounts:** every account by the name pages show (masked under **Hide names**), with its
+    provider and condition.
+  - **Actions:** **Copy address for tools** (it shows **Copied**, or why it could not copy),
+    **Add an account**, **Refresh this page** (on pages that refresh), and **Switch to dark
+    appearance** or **Switch to light appearance** (when the theme has both).
+- **With nothing typed:** **Recent** (the last five things opened from the menu, kept on this
+  device), then the destinations and the actions.
+- **Matching:** every word typed must match, ignoring case and accents. A match at the start of a
+  name comes before one at the start of a word, then one inside a word, then one only in the hint
+  or the account's real name. The group with the best match comes first, so **Enter** opens the
+  likeliest one. A group shows eight rows and then `{count} more. Keep typing to narrow it.`
+- **Other states:** `Nothing matches “{typed}”.` with **Try a page, an account's name or a
+  setting.**; placeholder rows while accounts load; and **Couldn't read accounts.** with **Try
+  again**.
+- **Keys:** **↑** and **↓** move and go round at the ends, **Enter** opens the row, **Esc** or the
+  shortcut again closes the menu, and **Tab** stays in the field. Closing puts focus back where it
+  was. A press outside the menu closes it too.
+- **Where the shortcut does nothing:** before you sign in, in Setup's first-run window, while a
+  dialog waits for an answer, and while focus is inside an extension page (its own frame).
 
 ## Home
 
