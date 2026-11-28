@@ -19,7 +19,6 @@ import (
 	"testing"
 )
 
-// packManifest is the part of an extension's manifest the pack test reads.
 type packManifest struct {
 	ID       string `json:"id"`
 	Version  string `json:"version"`
@@ -28,7 +27,6 @@ type packManifest struct {
 	Protocol []int  `json:"protocol"`
 }
 
-// packIndex is a registry index as the pack tool writes it.
 type packIndex struct {
 	RegistryVersion int `json:"registry_version"`
 	Packages        map[string]struct {
@@ -48,7 +46,6 @@ type packIndex struct {
 	} `json:"packages"`
 }
 
-// extensionManifests returns the manifests of every extension folder, by package ID.
 func extensionManifests(t *testing.T) map[string]packManifest {
 	t.Helper()
 	dir := filepath.Join("..", "extensions")
@@ -83,7 +80,6 @@ func extensionManifests(t *testing.T) map[string]packManifest {
 	return manifests
 }
 
-// buildPackTool builds the pack tool from this module and returns its path.
 func buildPackTool(t *testing.T) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "pluxy-pack")
@@ -95,7 +91,6 @@ func buildPackTool(t *testing.T) string {
 	return bin
 }
 
-// runPack packs the extensions with the pack tool into out and returns its output.
 func runPack(t *testing.T, bin, out string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command(bin, append([]string{"-out", out}, args...)...)
@@ -107,7 +102,6 @@ func runPack(t *testing.T, bin, out string, args ...string) string {
 	return string(b)
 }
 
-// readPackIndex reads the bundled index of a packed folder.
 func readPackIndex(t *testing.T, out string) packIndex {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(out, "bundled", "index.json"))
@@ -121,8 +115,6 @@ func readPackIndex(t *testing.T, out string) packIndex {
 	return ix
 }
 
-// packCore starts core with an empty packages folder and the bundled index at index, and
-// returns core's base URL.
 func packCore(t *testing.T, index string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -137,13 +129,9 @@ func packCore(t *testing.T, index string) string {
 	return base
 }
 
-// The pack tool writes an archive for every extension and platform it is asked for, and a
-// bundled index that pins each archive and describes each package from its manifest; a fresh
-// core installs none, offers every one, and installs each when asked.
 func TestPackToolBundlesEveryExtension(t *testing.T) {
 	t.Parallel()
 	manifests := extensionManifests(t)
-	// The providers of the setup picks; pluxy's other extensions are verified.
 	picked := map[string]string{}
 	for id := range manifests {
 		picked[id] = "verified"
@@ -244,7 +232,6 @@ func TestPackToolBundlesEveryExtension(t *testing.T) {
 	}
 }
 
-// Packing the same extensions twice gives byte-identical archives and index.
 func TestPackToolIsReproducible(t *testing.T) {
 	t.Parallel()
 	bin := buildPackTool(t)
@@ -274,7 +261,6 @@ func TestPackToolIsReproducible(t *testing.T) {
 	}
 }
 
-// packTree reads every file under dir, by its slash-separated relative name.
 func packTree(t *testing.T, dir string) map[string][]byte {
 	t.Helper()
 	files := map[string][]byte{}
@@ -298,8 +284,6 @@ func packTree(t *testing.T, dir string) map[string][]byte {
 	return files
 }
 
-// appToolManifest is the part of an app tool's manifest the pack test reads. An app tool's pages
-// are under app.ui, as the app reads them.
 type appToolManifest struct {
 	ID      string `json:"id"`
 	Version string `json:"version"`
@@ -314,8 +298,6 @@ type appToolManifest struct {
 	} `json:"app"`
 }
 
-// appToolManifests returns the manifests of every app-tools folder but the test fixture, by
-// package ID.
 func appToolManifests(t *testing.T) map[string]appToolManifest {
 	t.Helper()
 	dir := filepath.Join("..", "app-tools")
@@ -356,13 +338,11 @@ func appToolManifests(t *testing.T) map[string]appToolManifest {
 	return manifests
 }
 
-// packedFile is one file of a release archive: its mode and bytes.
 type packedFile struct {
 	mode int64
 	body []byte
 }
 
-// archiveFiles reads a release archive: each regular file's mode and bytes, by name.
 func archiveFiles(t *testing.T, b []byte) map[string]packedFile {
 	t.Helper()
 	gz, err := gzip.NewReader(bytes.NewReader(b))
@@ -387,11 +367,6 @@ func archiveFiles(t *testing.T, b []byte) map[string]packedFile {
 	}
 }
 
-// The pack tool packs every app tool (but the test fixture) for each platform its manifest
-// names among those asked, from the programs built beforehand: each archive holds the manifest's
-// own bytes, the program at the path the manifest names and the files of its app.ui folder, and
-// an index of the app's registry form pins each archive. A platform a manifest does not name is
-// left out, a missing program fails, and packing twice gives the same bytes.
 func TestPackToolPacksAppTools(t *testing.T) {
 	t.Parallel()
 	manifests := appToolManifests(t)
@@ -443,7 +418,6 @@ func TestPackToolPacksAppTools(t *testing.T) {
 	if len(archives) != want {
 		t.Errorf("%d archives, want %d (each tool's named platforms)", len(archives), want)
 	}
-	// The clients of the setup picks; pluxy's other app tools are verified.
 	appTier := map[string]string{}
 	for id := range manifests {
 		appTier[id] = "verified"
@@ -453,7 +427,6 @@ func TestPackToolPacksAppTools(t *testing.T) {
 	}
 	clients := 0
 	defer func() {
-		// Every writer of a client's settings is described as a client.
 		if clients != 8 {
 			t.Errorf("%d app tools are described as clients, want the 8 client writers", clients)
 		}
@@ -504,9 +477,6 @@ func TestPackToolPacksAppTools(t *testing.T) {
 			if !bytes.Equal(files["pluxy-extension.json"].body, raw) {
 				t.Errorf("%s %s: the archive's manifest is not the tool's", id, platform)
 			}
-			// Beside the manifest and the program, the archive holds exactly the files of the
-			// tool's app.ui folder, each with its bytes and its mode (0755 when any execute bit is
-			// set, else 0644).
 			want := map[string]packedFile{"pluxy-extension.json": {0o644, raw}, program: {0o755, files[program].body}}
 			if m.App.UI != nil {
 				maps.Copy(want, uiTree(t, filepath.Join("..", "app-tools", manifestFolder(t, id)), m.App.UI.Dir))
@@ -528,7 +498,6 @@ func TestPackToolPacksAppTools(t *testing.T) {
 		}
 	}
 
-	// A program missing for a platform a manifest names: the pack fails and says which.
 	if err := os.Remove(filepath.Join(programs, "windows-amd64", "claude-code.exe")); err != nil {
 		t.Fatal(err)
 	}
@@ -540,8 +509,6 @@ func TestPackToolPacksAppTools(t *testing.T) {
 	}
 }
 
-// uiTree returns every file under dir/ui as the pack tool must pack it: by its slash-separated
-// path inside the package (ui/...), with 0755 when any execute bit is set, else 0644.
 func uiTree(t *testing.T, dir, ui string) map[string]packedFile {
 	t.Helper()
 	files := map[string]packedFile{}
@@ -578,7 +545,6 @@ func uiTree(t *testing.T, dir, ui string) map[string]packedFile {
 	return files
 }
 
-// manifestFolder returns the app-tools folder whose manifest has package ID id.
 func manifestFolder(t *testing.T, id string) string {
 	t.Helper()
 	entries, err := os.ReadDir(filepath.Join("..", "app-tools"))

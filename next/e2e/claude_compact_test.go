@@ -11,10 +11,6 @@ import (
 	"github.com/stdotwork/pluxy/next/extensions/claude/claudetest"
 )
 
-// The Codex CLI's compaction on a Claude account: POST /v1/responses/compact, sent as the Codex
-// CLI sends it, reaches Anthropic as one on-demand compaction request (the compaction parameter,
-// its beta in anthropic-beta, not streamed), and the client gets OpenAI's compaction reply with
-// Claude's summary in its output.
 func TestClaudeResponsesCompact(t *testing.T) {
 	srv := claudetest.New(t)
 	srv.Messages = func(w http.ResponseWriter, r *http.Request, req claudetest.Request) {

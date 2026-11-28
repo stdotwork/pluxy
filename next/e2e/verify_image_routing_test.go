@@ -122,8 +122,6 @@ func verifyAddImagePart(t *testing.T, w *multipart.Writer, field, filename strin
 	}
 }
 
-// A long JSON generations request keeps every field, and a multi-megabyte image reply keeps its
-// data intact instead of being cut by a fixed request or reply limit.
 func TestVerifyImagesLongGenerationRoundTrip(t *testing.T) {
 	prompt := strings.Repeat("a detailed night city, rain, reflections, ", 50000)
 	image := bytes.Repeat([]byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a}, 512*1024)
@@ -201,8 +199,6 @@ func TestVerifyImagesLongGenerationRoundTrip(t *testing.T) {
 	}
 }
 
-// A long multipart edit keeps its image bytes, mask, prompt and options when core converts the form
-// to the JSON body the Codex Images API takes, and the image reply comes back whole.
 func TestVerifyImagesMultipartEditRoundTrip(t *testing.T) {
 	prompt := strings.TrimSpace(strings.Repeat("make the product label readable, keep the shadows, ", 25000))
 	image := bytes.Repeat([]byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a}, 256*1024)

@@ -12,10 +12,6 @@ import (
 	mgmt "github.com/stdotwork/pluxy/next/management"
 )
 
-// With window ignition on, an account whose five-hour window resets a few seconds after core
-// starts gets exactly one request right after the reset, which starts its next window; core then
-// waits for that window's reset. An account ignition is not on for gets none. The request is in
-// the usage record under the ignition endpoint.
 func TestIgnitionStartsTheWindowAfterItsReset(t *testing.T) {
 	pkg := testPackageID(t, "test/ignition", "1.0.0")
 	dir := t.TempDir()
@@ -29,7 +25,6 @@ func TestIgnitionStartsTheWindowAfterItsReset(t *testing.T) {
 		"client_keys":    []string{clientKey},
 		"management_key": managementKey,
 		"routing": map[string]any{"ignition": map[string]any{
-			// All day, so the test runs at any hour; the shortest hold.
 			"enabled": true, "start_hour": 0, "end_hour": 0, "end_grace_ms": 0, "grace_ms": 500, "hold_ms": 15000,
 			"extensions": map[string]any{"test/ignition": map[string]any{"model": "plain"}},
 			"accounts":   map[string]any{"off": map[string]any{"enabled": false}},
@@ -86,7 +81,6 @@ func TestIgnitionStartsTheWindowAfterItsReset(t *testing.T) {
 		return ig
 	}
 
-	// Before the reset: the window runs, and core starts it next at the reset plus the grace.
 	wait("the first reading", 10*time.Second, func() bool { return window("on") != nil })
 	if time.Now().Before(reset) {
 		w := window("on").Windows[0]
@@ -101,7 +95,6 @@ func TestIgnitionStartsTheWindowAfterItsReset(t *testing.T) {
 		t.Fatalf("ignition runs for an account it is off for: %+v", ig)
 	}
 
-	// Right after the reset, one request.
 	wait("the ignition request", 15*time.Second, func() bool { return len(lines(logOn)) > 0 })
 	if fi, err := os.Stat(logOn); err != nil || fi.ModTime().Before(reset) {
 		t.Fatalf("the request came before the reset (%v, %v)", fi.ModTime(), err)
@@ -110,8 +103,6 @@ func TestIgnitionStartsTheWindowAfterItsReset(t *testing.T) {
 		t.Fatalf("after the request: %+v", w)
 	}
 
-	// A hold later core reads the window: it runs, to reset five hours after the request; no
-	// second request was sent.
 	wait("the window seen started", 25*time.Second, func() bool { return window("on").Windows[0].State == "running" })
 	w := window("on").Windows[0]
 	if w.Next == nil || w.Next.Before(reset.Add(5*time.Hour)) || w.Failures != 0 || w.Error != "" {
@@ -124,7 +115,6 @@ func TestIgnitionStartsTheWindowAfterItsReset(t *testing.T) {
 		t.Fatalf("requests on the account ignition is off for: %v", got)
 	}
 
-	// The usage record has it, under the ignition endpoint, with no client key.
 	code, b := mcall(t, base, managementKey, http.MethodGet, "/usage/events", nil)
 	if code != http.StatusOK {
 		t.Fatalf("GET /usage/events: %d %s", code, b)

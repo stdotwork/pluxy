@@ -25,8 +25,6 @@ import (
 	"github.com/stdotwork/pluxy/next/extensions/kimi/kimitest"
 )
 
-// installBundled installs and enables the packages ids from the bundled registry of the core at
-// base: a first start installs nothing.
 func installBundled(t *testing.T, base string, ids ...string) {
 	t.Helper()
 	for _, id := range ids {
@@ -36,8 +34,6 @@ func installBundled(t *testing.T, base string, ids ...string) {
 	}
 }
 
-// bundledRegistry writes a local registry offering each extension built in binDir (ID to the
-// program's path under binDir) as version 0.1.0, and returns its index's path.
 func bundledRegistry(t *testing.T, programs map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -52,8 +48,6 @@ func bundledRegistry(t *testing.T, programs map[string]string) string {
 			"programs": map[string]string{platform: "bin/program"},
 		})
 		var buf bytes.Buffer
-		// Stored, not compressed: compressing a built extension in this race-instrumented test
-		// process took about 2.5 s per archive, and core reads either.
 		gz, _ := gzip.NewWriterLevel(&buf, gzip.NoCompression)
 		tw := tar.NewWriter(gz)
 		for _, f := range []struct {
@@ -93,8 +87,6 @@ func bundledRegistry(t *testing.T, programs map[string]string) string {
 	return path
 }
 
-// freePort returns a TCP port on 127.0.0.1 that was free a moment ago. A config.yaml cannot
-// ask for port 0: there, as in today's core, 0 means 8317.
 func freePort(t *testing.T) int {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -105,7 +97,6 @@ func freePort(t *testing.T) int {
 	return ln.Addr().(*net.TCPAddr).Port
 }
 
-// fakeIDToken is an unsigned JWT with the claims of a ChatGPT sign-in.
 func fakeIDToken(accountID, email string) string {
 	enc := base64.RawURLEncoding.EncodeToString
 	claims, _ := json.Marshal(map[string]any{
@@ -115,7 +106,6 @@ func fakeIDToken(accountID, email string) string {
 	return enc([]byte(`{"alg":"none"}`)) + "." + enc(claims) + ".sig"
 }
 
-// folderDigest is a digest of every file name and content in dir.
 func folderDigest(t *testing.T, dir string) string {
 	t.Helper()
 	h := sha256.New()
@@ -134,7 +124,6 @@ func folderDigest(t *testing.T, dir string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// replaceOnce replaces the one occurrence of old in s.
 func replaceOnce(t *testing.T, s, old, new string) string {
 	t.Helper()
 	if n := strings.Count(s, old); n != 1 {
@@ -143,8 +132,6 @@ func replaceOnce(t *testing.T, s, old, new string) string {
 	return strings.Replace(s, old, new, 1)
 }
 
-// startJSONCore starts core on a JSON config at path, as pluxy init writes one, on a free port,
-// with args, and returns its address.
 func startJSONCore(t *testing.T, path string, args ...string) (string, *coreLog) {
 	t.Helper()
 	base, _, logs := startOnFreePort(t, filepath.Join(binDir, "pluxy"), path, func(port int) []byte {
@@ -153,14 +140,11 @@ func startJSONCore(t *testing.T, path string, args ...string) (string, *coreLog)
 	return base, logs
 }
 
-// importCPA runs pluxy import cpa against the core whose config is at cfgPath.
 func importCPA(t *testing.T, cfgPath string, args ...string) cliResult {
 	t.Helper()
 	return runCLI(t, nil, append([]string{"import", "cpa", "--config", cfgPath}, args...)...)
 }
 
-// fileKeys returns every key of the YAML file b as the import report names it: the path of
-// each value that is not a mapping, and of each entry of a provider section.
 func fileKeys(t *testing.T, b []byte) []string {
 	t.Helper()
 	var doc yaml.Node
@@ -197,8 +181,6 @@ func fileKeys(t *testing.T, b []byte) []string {
 	return out
 }
 
-// listed returns the WHAT and NAME columns of each row of the three lists pluxy import cpa
-// prints.
 func listed(out string) map[string]bool {
 	got := map[string]bool{}
 	in := false
@@ -220,19 +202,12 @@ func listed(out string) map[string]bool {
 	return got
 }
 
-// Today's example config, with its management key and auth folder set and one
-// openai-compatibility provider added, and today's auth folder, come across to a running core
-// with pluxy import cpa. A dry run prints the three lists, which together name every key of the
-// file and every file of the folder, and writes nothing; the import then serves a request
-// through the provider section's fake upstream and one through an imported Kimi subscription on
-// a fake Kimi, and lists the imported accounts.
 func TestImportCPA(t *testing.T) {
 	u := answeringUpstream(t)
 	kimi := kimitest.New(t)
 	kimiAccess, kimiRefresh := kimi.Grant()
 	work := t.TempDir()
 
-	// Today's auth folder, with fake credentials.
 	authDir := filepath.Join(work, "old-auths")
 	if err := os.Mkdir(authDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -262,8 +237,6 @@ func TestImportCPA(t *testing.T) {
 	}
 	before := folderDigest(t, authDir)
 
-	// Today's example config, changed only where a test must. Its host stays "": every
-	// interface, which today's core listened on; the import keeps core's own listen and says so.
 	example, err := os.ReadFile("../internal/legacy/testdata/config.example.yaml")
 	if err != nil {
 		t.Fatal(err)
@@ -304,8 +277,6 @@ openai-compatibility:
 	}
 	credsBefore := credsDigest()
 
-	// The dry run: three lists that together name every key of the file and every file of the
-	// folder; nothing is written.
 	r := importCPA(t, core, "--dry-run", yamlPath)
 	t.Logf("dry run:\n%s", r)
 	if r.code != 0 || !strings.Contains(r.stdout, "Dry run: nothing was written.") {
@@ -330,7 +301,6 @@ openai-compatibility:
 		t.Error("the dry run changed core's config or credential store")
 	}
 
-	// The import.
 	r = importCPA(t, core, "--json", yamlPath)
 	if r.code != 0 {
 		t.Fatalf("import: %s", r)
@@ -353,12 +323,9 @@ openai-compatibility:
 		}
 		return nil
 	}
-	// core listens on 127.0.0.1 with a free port, and the row says it keeps that address.
 	if h := find(rep.Changed, "server.host", ""); h == nil || !strings.HasPrefix(h.To, "127.0.0.1:") || !strings.Contains(h.Why, "core keeps listening on "+h.To) || !strings.Contains(h.KeepWith, "0.0.0.0:8317") {
 		t.Errorf("server.host row %+v", h)
 	}
-	// The archived Antigravity extension is not installed here: the account comes across, and the
-	// import says it is not shipped.
 	if a := find(rep.Brought, "auth file", "antigravity-user@example.com.json"); a == nil || a.As != "pluxy/antigravity account antigravity-user-example.com" {
 		t.Errorf("antigravity row %+v", a)
 	}
@@ -376,8 +343,6 @@ openai-compatibility:
 			t.Errorf("%s is not under brought", name)
 		}
 	}
-	// Everything the example sets is brought, or asks for nothing here. The management key is
-	// not brought: core keeps its own, so the file's key is named with that reason.
 	for _, n := range rep.NotBrought {
 		if n.What == "management.secret-key" {
 			if !strings.Contains(n.Why, "pluxy keeps its own management key") || !strings.Contains(n.Why, "POST /v0/management/management-key/rotate") {
@@ -405,7 +370,6 @@ openai-compatibility:
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	// A request through the provider section's account.
 	resp := post(t, ctx, base, clientKey, `{"model":"gpt-4o","messages":[{"role":"user","content":"hi"}]}`)
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
@@ -416,7 +380,6 @@ openai-compatibility:
 		t.Errorf("upstream saw authorization %v", auth)
 	}
 
-	// A request through the imported Kimi subscription.
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/chat/completions",
 		strings.NewReader(`{"model":"kimi-k2.8","messages":[{"role":"user","content":"hi"}]}`))
 	req.Header.Set("Authorization", "Bearer "+clientKey)
@@ -436,8 +399,6 @@ openai-compatibility:
 		t.Errorf("fake Kimi saw %d requests: %+v", len(reqs), reqs)
 	}
 
-	// The imported accounts are listed: the provider section's from the config, the auth
-	// folder's as added by login.
 	var accounts struct {
 		Accounts []struct {
 			ID       string `json:"id"`
@@ -479,9 +440,6 @@ type row struct {
 	KeepWith string `json:"keep_with"`
 }
 
-// A config whose management key today's core hashed comes across without it: core keeps its own
-// key, which the report names as not brought with the way to change it; a dropped setting is
-// named too, and nothing prints the hash.
 func TestImportCPABcryptKey(t *testing.T) {
 	work := t.TempDir()
 	const hash = "$2a$10$abcdefghijklmnopqrstuuAbCdEfGhIjKlMnOpQrStUvWxYz01234"
@@ -514,13 +472,11 @@ func TestImportCPABcryptKey(t *testing.T) {
 	if err := json.Unmarshal(b, &c); err != nil || c.ManagementKey != managementKey {
 		t.Fatalf("core's management key became %q, want the one it had: %v\n%s", c.ManagementKey, err, r)
 	}
-	// The pluxy command still manages core with its own key.
 	if s := runCLI(t, nil, "status", "--config", core); s.code != 0 {
 		t.Errorf("pluxy status with core's own key: %s", s)
 	}
 }
 
-// An import of a file core refuses prints the reason without the file's secrets.
 func TestImportCPARefusalShowsNoSecret(t *testing.T) {
 	work := t.TempDir()
 	yamlPath := filepath.Join(work, "config.yaml")
@@ -536,10 +492,6 @@ func TestImportCPARefusalShowsNoSecret(t *testing.T) {
 	}
 }
 
-// An import of a file or an auth folder that is not there says so in plain words naming the
-// path, with no error code after them; with --json the error is still the API's object with
-// its code, and the exit code is 2 either way: core refused the request as invalid, which the
-// command line reports like any other wrong argument.
 func TestImportCPAMissingFile(t *testing.T) {
 	work := t.TempDir()
 	core := filepath.Join(t.TempDir(), "config.json")
@@ -569,9 +521,6 @@ func TestImportCPAMissingFile(t *testing.T) {
 	}
 }
 
-// Core also runs on today's example config itself: everything the example sets is supported,
-// off or at today's default, and the example's own client keys, which are public, start core
-// but refuse every client request (today's core's example API-key safe mode).
 func TestTodaysExampleConfigServes(t *testing.T) {
 	example, err := os.ReadFile("../internal/legacy/testdata/config.example.yaml")
 	if err != nil {

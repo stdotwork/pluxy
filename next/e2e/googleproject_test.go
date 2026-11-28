@@ -13,11 +13,6 @@ import (
 	"time"
 )
 
-// These tests drive core and the Gemini extension against a fake Google API whose errors name the
-// owner's Google project. A client holding a pluxy key keeps Google's error details, which it reads
-// (RetryInfo, QuotaFailure), but learns nothing that names the project; the owner's own account
-// check and quota reading still show it.
-
 const (
 	ownerProjectNumber = "738291456021"
 	ownerProjectID     = "acme-prod-4821"
@@ -25,13 +20,10 @@ const (
 	ownerFolderNumber  = "666000391824"
 )
 
-// suspendedReply is Google's documented CONSUMER_SUSPENDED reply.
 const suspendedReply = `{"error":{"code":403,"message":"The consumer 'projects/` + ownerProjectNumber + `' is suspended.","status":"PERMISSION_DENIED",` +
 	`"details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"CONSUMER_SUSPENDED","domain":"googleapis.com",` +
 	`"metadata":{"consumer":"projects/` + ownerProjectNumber + `","service":"generativelanguage.googleapis.com"}}]}}`
 
-// disabledReply is a SERVICE_DISABLED reply: the project number in the message, in the metadata
-// (containerInfo, consumer, activationUrl) and in the console links.
 const disabledReply = `{"error":{"code":403,"message":"Generative Language API has not been used in project ` + ownerProjectNumber +
 	` before or it is disabled. Enable it by visiting https://console.developers.google.com/apis/api/generativelanguage.googleapis.com/overview?project=` + ownerProjectNumber + ` then retry.",` +
 	`"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"SERVICE_DISABLED","domain":"googleapis.com",` +
@@ -40,33 +32,27 @@ const disabledReply = `{"error":{"code":403,"message":"Generative Language API h
 	`{"@type":"type.googleapis.com/google.rpc.LocalizedMessage","locale":"en-US","message":"Generative Language API has not been used in project ` + ownerProjectNumber + ` before or it is disabled."},` +
 	`{"@type":"type.googleapis.com/google.rpc.Help","links":[{"description":"Google developers console API activation","url":"https://console.developers.google.com/apis/api/generativelanguage.googleapis.com/overview?project=` + ownerProjectNumber + `"}]}]}}`
 
-// quotaReply is a 429 whose QuotaFailure names the project as its subject.
 const quotaReply = `{"error":{"code":429,"message":"You exceeded your current quota, please check your plan and billing details.","status":"RESOURCE_EXHAUSTED","details":[` +
 	`{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaMetric":"generativelanguage.googleapis.com/generate_content_free_tier_requests",` +
 	`"quotaId":"GenerateRequestsPerMinutePerProjectPerModel-FreeTier","quotaDimensions":{"location":"global","model":"gemini-2.5-flash"},"quotaValue":"15","subject":"project:` + ownerProjectID + `"}]},` +
 	`{"@type":"type.googleapis.com/google.rpc.Help","links":[{"description":"Learn more about Gemini API quotas","url":"https://ai.google.dev/gemini-api/docs/rate-limits"}]},` +
 	`{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"34s"}]}}`
 
-// otherNamesReply names the owner in the forms the other replies do not: a project in plain prose,
-// the client's address, an organization, a folder, a group, a billing account and a service account.
 const otherNamesReply = `{"error":{"code":403,"message":"Permission denied on resource project my-proj-1. Caller foo@my-proj-2.iam.gserviceaccount.com lacks permission.","status":"PERMISSION_DENIED","details":[` +
 	`{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"IAM_PERMISSION_DENIED","domain":"googleapis.com"},` +
 	`{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"subject":"clientip:203.0.113.7","quotaId":"Q"},{"subject":"organization:` + ownerOrgNumber + `"},{"subject":"folder:` + ownerFolderNumber + `"}]},` +
 	`{"@type":"type.googleapis.com/google.rpc.ResourceInfo","resource_name":"organizations/` + ownerOrgNumber + `/x","owner":"group:team@example.com"},` +
 	`{"@type":"type.googleapis.com/google.rpc.ResourceInfo","owner":"billingAccounts/0123-ABCD"}]}}`
 
-// ownerNames are the names the replies above carry for the owner.
 var ownerNames = []string{ownerProjectNumber, ownerProjectID, "my-proj-1", "my-proj-2", "203.0.113.7", ownerOrgNumber, ownerFolderNumber, "team@example.com", "0123-ABCD", "foo@"}
 
 const goodChunk = `{"candidates":[{"content":{"role":"model","parts":[{"text":"Hi"}]},"index":0}]}`
 
-// googleProjectCore runs core with one Gemini account on the fake.
 func googleProjectCore(t *testing.T, up *fakeGemini) string {
 	t.Helper()
 	return startInteractionsCore(t, interactionsAccount{id: "g1", key: interactionsKey, baseURL: up.URL, enabled: true})
 }
 
-// clientCall is one request from a client of one API, as the whole exchange.
 type clientCall struct {
 	name, path, body string
 	stream           bool
@@ -81,7 +67,6 @@ var googleProjectClients = []clientCall{
 	{"messages stream", "/v1/messages", `{"model":"gemini-2.5-flash","max_tokens":16,"stream":true,"messages":[{"role":"user","content":"Hi"}]}`, true},
 }
 
-// exchange sends c and returns the status and the whole reply, headers and body as one text.
 func (c clientCall) exchange(t *testing.T, base string) (int, string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -114,8 +99,6 @@ func noProject(t *testing.T, what, reply string) {
 	}
 }
 
-// A cooldown reply carries an RFC3339Nano timestamp whose nanoseconds can hold any 6-digit run;
-// no entry in ownerNames may match a timestamp's digits.
 func TestGoogleProjectNoProjectIgnoresTimestamp(t *testing.T) {
 	for _, ts := range []string{
 		"2026-11-22T10:58:05.455500043Z",
@@ -131,8 +114,6 @@ func TestGoogleProjectNoProjectIgnoresTimestamp(t *testing.T) {
 	}
 }
 
-// Every client of every API gets a Google upstream's error without the project, whether the
-// upstream answered with an error status or put the error in a reply that was already streaming.
 func TestGoogleProjectNotInClientErrors(t *testing.T) {
 	for _, r := range []struct{ name, body string }{{"consumer suspended", suspendedReply}, {"service disabled", disabledReply}, {"other names", otherNamesReply}} {
 		for _, c := range googleProjectClients {
@@ -169,7 +150,6 @@ func TestGoogleProjectNotInClientErrors(t *testing.T) {
 					if !strings.Contains(strings.ToLower(reply), "suspended") && !strings.Contains(strings.ToLower(reply), "disabled") && !strings.Contains(strings.ToLower(reply), "permission denied") {
 						t.Errorf("the reply lost what the upstream said:\n%s", reply)
 					}
-					// The account is now blocked; what the next request says must not name the project either.
 					_, again := c.exchange(t, base)
 					noProject(t, c.name+" reply to the next request", again)
 				})
@@ -178,7 +158,6 @@ func TestGoogleProjectNotInClientErrors(t *testing.T) {
 	}
 }
 
-// A Gemini client keeps the details: the reason and the service stay, only the project goes.
 func TestGoogleProjectKeepsDetailsForGeminiClient(t *testing.T) {
 	up := newFakeGemini(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -197,8 +176,6 @@ func TestGoogleProjectKeepsDetailsForGeminiClient(t *testing.T) {
 	}
 }
 
-// A 429 keeps RetryInfo and QuotaFailure; only the subject's project is masked. Retry-After is
-// still set from the upstream's retry delay.
 func TestGoogleProjectQuotaFailureKeepsRetryInfo(t *testing.T) {
 	up := newFakeGemini(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -243,8 +220,6 @@ func TestGoogleProjectQuotaFailureKeepsRetryInfo(t *testing.T) {
 	}
 }
 
-// An Interactions client gets the upstream's error masked too: an error status, an error event in
-// the stream, and an error object in a reply that was a 200.
 func TestGoogleProjectNotInInteractionsErrors(t *testing.T) {
 	const body = `{"model":"gemini-2.5-flash","input":"Hi"}`
 	streamBody := `{"model":"gemini-2.5-flash","input":"Hi","stream":true}`
@@ -297,8 +272,6 @@ func TestGoogleProjectNotInInteractionsErrors(t *testing.T) {
 	}
 }
 
-// The owner keeps the project where they look for it: the account check (listed with the
-// account) and the quota reading, which a client key cannot read.
 func TestGoogleProjectOwnerStillSeesIt(t *testing.T) {
 	up := newFakeGemini(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -341,14 +314,12 @@ func TestGoogleProjectOwnerStillSeesIt(t *testing.T) {
 		t.Errorf("the owner's account check lost the project: %q", msg)
 	}
 
-	// A client key is not the management key.
 	for _, path := range []string{"/accounts", "/accounts/g1/quota"} {
 		if code, raw := mcall(t, base, clientKey, http.MethodGet, path, nil); code != http.StatusUnauthorized && code != http.StatusForbidden {
 			t.Errorf("a client key on %s: %d %s, want it refused", path, code, raw)
 		}
 	}
 
-	// A 429 a client got is what the quota reading remembers, with the subject as sent.
 	if _, reply := googleProjectClients[0].exchange(t, base); strings.Contains(reply, ownerProjectID) {
 		t.Errorf("the client reply names the project:\n%s", reply)
 	}
@@ -358,12 +329,6 @@ func TestGoogleProjectOwnerStillSeesIt(t *testing.T) {
 	}
 }
 
-// An OpenAI-compatible account that points at Google's own host answers with Google's errors: a
-// client of any API gets them without the project. For the array form Google's OpenAI-compatible
-// API wraps an error in, upstreamError does not unwrap the array, so the client gets a generic
-// status message rather than the upstream body; masking of the array shape itself is covered by
-// the unit tests (geminigenerate.TestMaskArrayForm and openai-compatible's
-// TestMaskGoogleMasksGoogleShapedErrors/array).
 func TestGoogleProjectNotInOpenAICompatibleErrors(t *testing.T) {
 	for name, body := range map[string]string{"object": disabledReply, "array": "[" + disabledReply + "]"} {
 		for _, c := range []clientCall{
@@ -398,8 +363,6 @@ func TestGoogleProjectNotInOpenAICompatibleErrors(t *testing.T) {
 	}
 }
 
-// An OpenAI-compatible account that points at Google's host can fail inside a reply that was
-// already streaming; a client gets that error without the project too.
 func TestGoogleProjectNotInOpenAICompatibleStreamErrors(t *testing.T) {
 	for _, c := range []clientCall{
 		{"chat stream", "/v1/chat/completions", `{"model":"gpt-test","stream":true,"messages":[{"role":"user","content":"Hi"}]}`, true},
@@ -422,8 +385,6 @@ func TestGoogleProjectNotInOpenAICompatibleStreamErrors(t *testing.T) {
 	}
 }
 
-// Errors returned through CountTokens on both extensions and through the OpenAI-compatible
-// Endpoint handler are masked too.
 func TestGoogleProjectNotInCountTokensAndEndpointErrors(t *testing.T) {
 	t.Run("gemini/countTokens", func(t *testing.T) {
 		t.Parallel()

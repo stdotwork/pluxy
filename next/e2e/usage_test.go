@@ -15,9 +15,6 @@ import (
 	"time"
 )
 
-// The usage record: requests through the real core and a fake upstream, read back with the
-// management API's usage calls.
-
 type usageTokens struct {
 	Input      *int64 `json:"input_tokens"`
 	Output     *int64 `json:"output_tokens"`
@@ -128,8 +125,6 @@ func (c *mcore) usageSummary(t *testing.T, query string) (usageSummary, string) 
 	return s, string(b)
 }
 
-// chatReply sends a chat request and returns the status, the trace header and the body; with
-// stream, the body is the whole event stream.
 func chatReply(t *testing.T, base, key string, stream bool, header ...string) (int, string, string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -154,9 +149,6 @@ func chatReply(t *testing.T, base, key string, stream bool, header ...string) (i
 
 func i64Is(p *int64, want int64) bool { return p != nil && *p == want }
 
-// Every request that reaches routing is recorded with its account, model, client key ID,
-// status, latency and tokens; reading the record changes nothing; the filters, the cursor and
-// the totals agree with the requests sent; no key or credential is in any reply.
 func TestUsageRecordsRequests(t *testing.T) {
 	c := startManaged(t, false)
 	start := time.Now().Add(-time.Second)
@@ -165,15 +157,12 @@ func TestUsageRecordsRequests(t *testing.T) {
 	if code != http.StatusOK || trace == "" {
 		t.Fatalf("plain request: status %d, trace %q", code, trace)
 	}
-	// No trusted proxies: a forwarding header is not believed.
 	if code, _, _ = chatReply(t, c.base, secondClientKey, true, "X-Forwarded-For", "198.51.100.7"); code != http.StatusOK {
 		t.Fatalf("streamed request: status %d", code)
 	}
-	// Pinned to an account that does not exist: routing refuses it before any account.
 	if code, _, _ = chatReply(t, c.base, clientKey, false, "X-Pluxy-Account", "nobody"); code != http.StatusNotFound {
 		t.Fatalf("pinned to no account: status %d", code)
 	}
-	// Refused before routing (wrong client key): not a request core served.
 	if code, _, _ = chatReply(t, c.base, "wrong-key", false); code != http.StatusUnauthorized {
 		t.Fatalf("wrong key: status %d", code)
 	}
@@ -211,7 +200,6 @@ func TestUsageRecordsRequests(t *testing.T) {
 		t.Errorf("refused request's event: %+v", refused)
 	}
 
-	// Reading removed nothing.
 	if again, _ := c.usageEvents(t, ""); len(again.Events) != 3 {
 		t.Fatalf("second read: %d events", len(again.Events))
 	}
@@ -270,15 +258,11 @@ func TestUsageRecordsRequests(t *testing.T) {
 			t.Errorf("%s: status %d: %s", bad, code, b)
 		}
 	}
-	// The usage calls need the management key, as every management call does.
 	if code, _ := mcall(t, c.base, clientKey, http.MethodGet, "/usage", nil); code != http.StatusUnauthorized {
 		t.Errorf("usage with a client key: status %d", code)
 	}
 }
 
-// A request no account could take is recorded with the accounts routing left out, by public ID,
-// with their state and until when, and with no account, also when routing.explain keeps the
-// list from the client.
 func TestUsageRecordsLeftOut(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
@@ -321,8 +305,6 @@ func TestUsageRecordsLeftOut(t *testing.T) {
 	}
 }
 
-// usage-statistics-enabled turns the record off and on through the settings call, in both
-// config formats; while it is off, requests are not recorded and what was recorded stays.
 func TestUsageStatisticsSwitch(t *testing.T) {
 	t.Parallel()
 	for _, f := range formats() {
@@ -374,8 +356,6 @@ func (c *mcore) usageOn(t *testing.T) bool {
 	return *s.Observability.Usage.Enabled
 }
 
-// The record keeps the account's own name for an aliased model, and a client that gives up on
-// a stream is recorded as cancelled with the 200 it had received.
 func TestUsageUpstreamModelAndCancel(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = u.streamReply
@@ -401,7 +381,7 @@ func TestUsageUpstreamModelAndCancel(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d", resp.StatusCode)
 	}
-	readData(t, bufio.NewReader(resp.Body)) // the first chunk: the reply has begun
+	readData(t, bufio.NewReader(resp.Body))
 	cancel()
 	resp.Body.Close()
 	select {
@@ -428,8 +408,6 @@ func TestUsageUpstreamModelAndCancel(t *testing.T) {
 		t.Fatalf("cancelled stream's event: %+v", e)
 	}
 
-	// From a trusted proxy, the client is the rightmost address in X-Forwarded-For that is not
-	// a trusted proxy.
 	if code, _, _ := chatReply(t, base, clientKey, false, "X-Pluxy-Account", "nobody",
 		"X-Forwarded-For", "203.0.113.50, 198.51.100.7, 127.0.0.1"); code != http.StatusNotFound {
 		t.Fatalf("pinned to no account: status %d", code)
@@ -439,7 +417,6 @@ func TestUsageUpstreamModelAndCancel(t *testing.T) {
 	}
 }
 
-// A Responses WebSocket turn is recorded like a request (the fake upstream reports no usage).
 func TestUsageRecordsWebSocketTurns(t *testing.T) {
 	u := newWSUpstream(t)
 	base := runCore(t, map[string]any{
@@ -473,8 +450,6 @@ func TestUsageRecordsWebSocketTurns(t *testing.T) {
 	}
 }
 
-// Cache-write tokens reported by an openai-compatible upstream in prompt_tokens_details are
-// recorded on the usage event as cache_creation_tokens without double-counting input_tokens.
 func TestUsageRecordsCacheWriteTokens(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, body []byte) {
@@ -533,9 +508,6 @@ func TestUsageRecordsCacheWriteTokens(t *testing.T) {
 	}
 }
 
-// Usage events and client key IDs survive a core restart: the events are written to
-// usage/<UTC day>.jsonl with "v": 1 and mode 0600, the key-ID key lives in state/key-id.key,
-// and GET /usage counts the earlier requests with the same key IDs after restarting.
 func TestUsageSurvivesRestart(t *testing.T) {
 	u := answeringUpstream(t)
 	dir := t.TempDir()
@@ -554,7 +526,6 @@ func TestUsageSurvivesRestart(t *testing.T) {
 		},
 	})
 
-	// Next is the Seq to pass as after for the next page; before returns newest first.
 	var id1, id2, dayFile string
 	var lastSeqBeforeRestart uint64
 	t.Run("before restart", func(t *testing.T) {
@@ -652,12 +623,10 @@ func TestUsageSurvivesRestart(t *testing.T) {
 		if code, _, _ := chatReply(t, base, clientKey, false); code != http.StatusOK {
 			t.Fatalf("request after restart: status %d", code)
 		}
-		// Seq continues across restart; after=<lastSeqBeforeRestart> returns only the new request.
 		afterRestart, rawAfter := c.usageEvents(t, fmt.Sprintf("?after=%d", lastSeqBeforeRestart))
 		if len(afterRestart.Events) != 1 || afterRestart.Events[0].Seq <= lastSeqBeforeRestart {
 			t.Fatalf("after restart with after=%d: %s", lastSeqBeforeRestart, rawAfter)
 		}
-		// Paging newest first with before.
 		latest, rawBefore := c.usageEvents(t, "?before=0&limit=2")
 		if len(latest.Events) != 2 || !latest.More || latest.Events[0].Seq != afterRestart.Events[0].Seq ||
 			latest.Events[1].Seq != lastSeqBeforeRestart {
@@ -679,9 +648,6 @@ func TestUsageSurvivesRestart(t *testing.T) {
 	}
 }
 
-// Multi-day kept ranges summarize closed days into usage/summary/YYYY-MM-DD.json, expose by &
-// breakdown, choose hourly vs daily buckets, and work end-to-end through pluxy usage and pluxy
-// usage events --before.
 func TestUsageMultiDayRangeAndCLI(t *testing.T) {
 	u := answeringUpstream(t)
 	dir := t.TempDir()
@@ -700,7 +666,6 @@ func TestUsageMultiDayRangeAndCLI(t *testing.T) {
 		},
 	})
 
-	// Seed a closed-day usage file 10 days ago before starting core.
 	closedDay := time.Now().UTC().AddDate(0, 0, -10)
 	closedDayStr := closedDay.Format("2006-01-02")
 	usageDir := filepath.Join(dir, "usage")
@@ -720,13 +685,11 @@ func TestUsageMultiDayRangeAndCLI(t *testing.T) {
 
 	env := []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}
 
-	// pluxy usage --since 30d --by account (plain table)
 	r := runCLI(t, env, "usage", "--since", "30d", "--by", "account")
 	if r.code != 0 || !strings.Contains(r.stdout, "upstream-1") || !strings.Contains(r.stdout, "upstream-older") || !strings.Contains(r.stdout, "ACCOUNT") {
 		t.Fatalf("pluxy usage --since 30d --by account: %s", r)
 	}
 
-	// pluxy usage --since 30d --by account --json
 	rj := runCLI(t, env, "usage", "--since", "30d", "--by", "account", "--json")
 	if rj.code != 0 {
 		t.Fatalf("pluxy usage --json: %s", rj)
@@ -743,7 +706,6 @@ func TestUsageMultiDayRangeAndCLI(t *testing.T) {
 		t.Fatalf("unexpected --since 30d --by account JSON: %+v\nraw=%s", got, rj.stdout)
 	}
 
-	// Verify closed-day summary file exists with mode 0600.
 	sumPath := filepath.Join(usageDir, "summary", closedDayStr+".json")
 	info, err := os.Stat(sumPath)
 	if err != nil {
@@ -753,7 +715,6 @@ func TestUsageMultiDayRangeAndCLI(t *testing.T) {
 		t.Errorf("summary mode = %o, want 0600", mode)
 	}
 
-	// pluxy usage events --before
 	re := runCLI(t, env, "usage", "events", "--before", "--limit", "1")
 	if re.code != 0 || !strings.Contains(re.stdout, "upstream-1") || !strings.Contains(re.stdout, "gpt-4o") {
 		t.Fatalf("pluxy usage events --before: %s", re)

@@ -9,13 +9,10 @@ import (
 	"testing"
 )
 
-// TestRateLimitHeaderValues checks that a client sees the numbers, times and durations an
-// upstream sends in its rate-limit headers, and no other text: an ID, or a piece of the account's
-// key, under an allowed header name is dropped, on a 200, a streamed 200 and a 429, through each extension.
 func TestRateLimitHeaderValues(t *testing.T) {
 	const (
 		accountKey = "sk-sweepSecretKey0123456789abcdefXYZ"
-		keyPiece   = "sk-sweepSecret" // its first 14 characters
+		keyPiece   = "sk-sweepSecret"
 		orgID      = "org_sweep_ID_123"
 	)
 	reply := func(w http.ResponseWriter, r *http.Request, set func(h http.Header), ok, sse string) {

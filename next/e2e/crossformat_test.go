@@ -17,19 +17,19 @@ import (
 
 type crossFormatSSE struct {
 	Event string
-	Data  string // JSON string or "[DONE]"
+	Data  string
 }
 
 type crossFormatCase struct {
-	extension      string // "openai-compatible", "claude", "gemini"
-	wireAPI        string // optional, for openai-compatible: "", "responses", "messages", "gemini"
+	extension      string
+	wireAPI        string
 	model          string
 	clientPath     string
 	clientHeaders  map[string]string
-	clientNoBearer bool // when true, do not set Authorization: Bearer <clientKey>
+	clientNoBearer bool
 	clientBody     string
 
-	upstreamStatus int // default 200
+	upstreamStatus int
 	upstreamBody   string
 	upstreamSSE    []crossFormatSSE
 
@@ -37,7 +37,7 @@ type crossFormatCase struct {
 	wantUpstreamHeader map[string]string
 	wantUpstreamBody   string
 
-	wantClientStatus int // default 200
+	wantClientStatus int
 	wantClientBody   string
 	wantClientSSE    []crossFormatSSE
 	normalizeClient  func(v any)
@@ -276,9 +276,6 @@ func parseSSEStream(t *testing.T, raw []byte) []crossFormatSSE {
 	return out
 }
 
-// A Messages history with tool_use and a tool_result holding an image beside its text reaches
-// Gemini as functionCall and functionResponse turns, with the image in functionResponse.parts as
-// inlineData, and the Gemini stream comes back as Messages SSE events.
 func TestCrossFormatMessagesToGeminiToolResultImage(t *testing.T) {
 	const pngB64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 	runCrossFormatCase(t, crossFormatCase{
@@ -406,8 +403,6 @@ func normalizeVolatileFields(keys ...string) func(any) {
 	}
 }
 
-// A Messages request with output_config.format json_schema translates to Chat response_format
-// json_schema for an OpenAI-compatible upstream, and the Chat reply comes back as a Messages body.
 func TestCrossFormatMessagesToChatOutputConfigFormat(t *testing.T) {
 	runCrossFormatCase(t, crossFormatCase{
 		extension:      "openai-compatible",
@@ -483,9 +478,6 @@ func TestCrossFormatMessagesToChatOutputConfigFormat(t *testing.T) {
 	})
 }
 
-// A Messages follow-up turn with out-of-order tool results where one tool_result holds an image
-// beside its text reaches a Chat upstream with one tool message per result in client order,
-// followed by a user message carrying the tool image and the user's text.
 func TestCrossFormatMessagesToChatToolResultImage(t *testing.T) {
 	const pngB64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 	runCrossFormatCase(t, crossFormatCase{
@@ -581,9 +573,6 @@ func TestCrossFormatMessagesToChatToolResultImage(t *testing.T) {
 	})
 }
 
-// A Messages follow-up turn whose tool_result holds an image beside its text reaches a Responses
-// upstream as a function_call_output item whose output list carries both input_text and
-// input_image, and the Responses stream comes back as Messages SSE events.
 func TestCrossFormatMessagesToResponsesToolResultImage(t *testing.T) {
 	const pngB64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 	runCrossFormatCase(t, crossFormatCase{
@@ -670,9 +659,6 @@ func TestCrossFormatMessagesToResponsesToolResultImage(t *testing.T) {
 	})
 }
 
-// A Gemini request whose functionCallingConfig is ANY with two allowedFunctionNames reaches a Chat
-// upstream as Chat's allowed_tools list with mode required and both functions declared, and the
-// Chat tool-call stream comes back as a Gemini SSE chunk.
 func TestCrossFormatGeminiToChatAllowedTools(t *testing.T) {
 	runCrossFormatCase(t, crossFormatCase{
 		extension:  "openai-compatible",
@@ -761,8 +747,6 @@ func TestCrossFormatGeminiToChatAllowedTools(t *testing.T) {
 	})
 }
 
-// A non-streamed Chat request with response_format json_schema reaches a Claude upstream with
-// output_config.format carrying the schema, and the reply comes back as a Chat completion.
 func TestCrossFormatChatToClaudeResponseFormatJSONSchema(t *testing.T) {
 	runCrossFormatCase(t, crossFormatCase{
 		extension:  "claude",
@@ -838,9 +822,6 @@ func TestCrossFormatChatToClaudeResponseFormatJSONSchema(t *testing.T) {
 	})
 }
 
-// A streamed Chat turn whose tool message holds an image beside its text reaches a Claude upstream
-// as a Messages user tool_result block carrying both text and image blocks, and Claude's text
-// stream comes back as Chat SSE chunks.
 func TestCrossFormatChatToClaudeToolResultImage(t *testing.T) {
 	const pngB64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 	runCrossFormatCase(t, crossFormatCase{
@@ -931,9 +912,6 @@ func TestCrossFormatChatToClaudeToolResultImage(t *testing.T) {
 	})
 }
 
-// A streamed Chat request whose tool_choice is an allowed_tools list reaches Gemini as function
-// calling mode ANY with both allowedFunctionNames and both tools declared, and Gemini's function
-// call stream comes back as Chat SSE chunks.
 func TestCrossFormatChatToGeminiAllowedTools(t *testing.T) {
 	runCrossFormatCase(t, crossFormatCase{
 		extension:  "gemini",
@@ -1039,9 +1017,6 @@ func TestCrossFormatChatToGeminiAllowedTools(t *testing.T) {
 	})
 }
 
-// A Chat request with an input_audio part reaches a Gemini GenerateContent upstream (via the
-// OpenAI-compatible extension's gemini wire) as inlineData with the audio MIME type its format
-// names, and the Gemini reply comes back as a Chat completion.
 func TestCrossFormatChatToGeminiWireInputAudio(t *testing.T) {
 	runCrossFormatCase(t, crossFormatCase{
 		extension:  "openai-compatible",
@@ -1125,9 +1100,6 @@ func TestCrossFormatChatToGeminiWireInputAudio(t *testing.T) {
 	})
 }
 
-// A streamed Responses request whose tool_choice is an allowed_tools list reaches a generic
-// Messages upstream (openai-compatible wire_api messages) with only the allowed tool defined and
-// tool_choice.type any, and the Responses stream echoes both tools and the allowed_tools choice.
 func TestCrossFormatResponsesToMessagesWireAllowedTools(t *testing.T) {
 	runCrossFormatCase(t, crossFormatCase{
 		extension:  "openai-compatible",
@@ -1210,8 +1182,6 @@ func TestCrossFormatResponsesToMessagesWireAllowedTools(t *testing.T) {
 	})
 }
 
-// A non-streamed Responses request with text.format json_schema reaches a Claude upstream with
-// output_config.format carrying the schema, and the Responses reply echoes text.format.
 func TestCrossFormatResponsesToClaudeResponseFormatJSONSchema(t *testing.T) {
 	runCrossFormatCase(t, crossFormatCase{
 		extension:  "claude",
@@ -1313,9 +1283,6 @@ func TestCrossFormatResponsesToClaudeResponseFormatJSONSchema(t *testing.T) {
 	})
 }
 
-// A Responses request with an input_audio part beside an input_image reaches a Chat Completions
-// upstream as Chat's input_audio part with data and format kept, and the Chat reply comes back
-// as a Responses object.
 func TestCrossFormatResponsesToChatInputAudio(t *testing.T) {
 	runCrossFormatCase(t, crossFormatCase{
 		extension:  "openai-compatible",

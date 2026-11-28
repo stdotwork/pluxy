@@ -10,8 +10,6 @@ import (
 	"time"
 )
 
-// Grant settings supply defaults on creation; explicit caller properties win. A later login
-// cannot change the owner's settings. Inspect the next call as the extension receives it.
 func TestLoginGrantSettings(t *testing.T) {
 	pkg := testPackage(t, "0.1.0")
 	base := runCore(t, map[string]any{
@@ -68,8 +66,6 @@ func TestLoginGrantSettings(t *testing.T) {
 	check()
 }
 
-// The "settings" way of the test extension asks for nothing, so it is started with no input (the
-// panel and the command both do this), and adds an account with no settings of its own.
 func TestLoginGrantWithoutSettingsInput(t *testing.T) {
 	pkg := testPackage(t, "0.1.0")
 	base := runCore(t, map[string]any{

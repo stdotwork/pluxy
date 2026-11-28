@@ -18,23 +18,20 @@ import (
 	"github.com/coder/websocket"
 )
 
-// wsUpstream is a fake Codex upstream at /v1/responses: it answers a WebSocket upgrade by
-// answering each response.create on the socket, and a POST with a streamed reply. Each reply
-// says the text "reply <n>", n counting every reply it gave.
 type wsUpstream struct {
 	*httptest.Server
 	mu    sync.Mutex
 	n     int
 	conns []*wsUpstreamConn
 	posts []map[string]any
-	hold  chan struct{} // when set, the first WebSocket reply stops after response.created and the socket ends
+	hold  chan struct{}
 }
 
 type wsUpstreamConn struct {
 	key      string
-	header   http.Header // the handshake's headers
+	header   http.Header
 	messages []map[string]any
-	closed   chan struct{} // closed when the core's side of the socket ended
+	closed   chan struct{}
 }
 
 func newWSUpstream(t *testing.T) *wsUpstream {
@@ -63,7 +60,6 @@ func newWSUpstream(t *testing.T) *wsUpstream {
 	return u
 }
 
-// reply returns the events of the next reply.
 func (u *wsUpstream) reply() [][]byte {
 	u.mu.Lock()
 	u.n++
@@ -115,8 +111,7 @@ func (u *wsUpstream) serveWebSocket(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if i == 0 && hold != nil {
-				// Held: wait for the release or for the core to close the socket (a hijacked
-				// request's context does not end with its connection).
+				// A hijacked request's context does not end with its connection.
 				ended := make(chan struct{})
 				go func() {
 					_, _, _ = c.Read(context.Background())
@@ -132,7 +127,6 @@ func (u *wsUpstream) serveWebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// connections returns a copy of what each upstream WebSocket received so far.
 func (u *wsUpstream) connections() []wsUpstreamConn {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -143,13 +137,10 @@ func (u *wsUpstream) connections() []wsUpstreamConn {
 	return out
 }
 
-// startWSCore runs core with a Codex account for each key; websockets turns the upstream
-// WebSocket on for all of them.
 func startWSCore(t *testing.T, u *wsUpstream, websockets bool, keys ...string) string {
 	return startWSCoreAccounts(t, u, websockets, nil, keys...)
 }
 
-// startWSCoreAccounts is startWSCore with configure changing each account before core starts.
 func startWSCoreAccounts(t *testing.T, u *wsUpstream, websockets bool, configure func(i int, acct map[string]any), keys ...string) string {
 	t.Helper()
 	var accounts []any
@@ -177,7 +168,6 @@ func startWSCoreAccounts(t *testing.T, u *wsUpstream, websockets bool, configure
 	})
 }
 
-// dialResponses opens a Responses WebSocket on core.
 func dialResponses(t *testing.T, base string, headers ...string) *websocket.Conn {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -203,7 +193,6 @@ func wsCreate(text, previous string) map[string]any {
 	return m
 }
 
-// wsTurn sends msg and reads messages until the turn's terminal one, which it returns.
 func wsTurn(t *testing.T, c *websocket.Conn, msg map[string]any) map[string]any {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -234,9 +223,6 @@ func responseID(m map[string]any) string {
 	return id
 }
 
-// A client socket stays on one account for all its turns, over one upstream WebSocket, though
-// routing would rotate: a turn continues the previous response with previous_response_id on the
-// same upstream socket. Another client socket is routed afresh and takes the other account.
 func TestResponsesWebSocketStaysOnOneAccount(t *testing.T) {
 	u := newWSUpstream(t)
 	base := startWSCore(t, u, true, "sk-a", "sk-b")
@@ -289,9 +275,6 @@ func keysOf(conns []wsUpstreamConn) []string {
 	return ks
 }
 
-// On an account without the upstream WebSocket every turn is an HTTP request carrying the
-// whole conversation: a continuation gets the previous request's input and the previous
-// response's output ahead of its own input, and no previous_response_id.
 func TestResponsesWebSocketOverHTTPCarriesTheConversation(t *testing.T) {
 	u := newWSUpstream(t)
 	base := startWSCore(t, u, false, "sk-a")
@@ -329,8 +312,6 @@ func TestResponsesWebSocketOverHTTPCarriesTheConversation(t *testing.T) {
 	}
 }
 
-// A client that goes away during a turn ends its session: core closes the session, and the
-// Codex extension closes the upstream WebSocket.
 func TestResponsesWebSocketDisconnectClosesUpstream(t *testing.T) {
 	u := newWSUpstream(t)
 	u.hold = make(chan struct{})
@@ -359,7 +340,6 @@ func TestResponsesWebSocketDisconnectClosesUpstream(t *testing.T) {
 	}
 }
 
-// copyDir copies the files of dir (not its subfolders) into a new temporary folder.
 func copyDir(t *testing.T, dir string) string {
 	t.Helper()
 	out := t.TempDir()
@@ -382,10 +362,6 @@ func copyDir(t *testing.T, dir string) string {
 	return out
 }
 
-// A reload that replaces the extension closes a socket's session once its turn has ended, since
-// the session lives in the old extension process: a turn that continues it is refused with
-// previous_response_not_found and the socket stays open; a turn with the whole conversation
-// opens a session on the new extension.
 func TestResponsesWebSocketSessionAcrossReload(t *testing.T) {
 	u := newWSUpstream(t)
 	config := func(dir string) map[string]any {
@@ -430,9 +406,6 @@ func TestResponsesWebSocketSessionAcrossReload(t *testing.T) {
 	}
 }
 
-// Once a turn has run on a session, the socket's later turns stay on that account even when it
-// is busy: a full create waits for it or fails, and never moves to another account, as in
-// today's core.
 func TestResponsesWebSocketKeepsItsAccountWhenBusy(t *testing.T) {
 	u := newWSUpstream(t)
 	base := startWSCoreAccounts(t, u, true, func(i int, acct map[string]any) {
@@ -448,7 +421,6 @@ func TestResponsesWebSocketKeepsItsAccountWhenBusy(t *testing.T) {
 	if conns := u.connections(); len(conns) != 1 || conns[0].key != "sk-a" {
 		t.Fatalf("first turn's upstream sockets use keys %v, want sk-a", keysOf(conns))
 	}
-	// Another client takes sk-a's only slot and holds it for a while.
 	hold := make(chan struct{})
 	u.mu.Lock()
 	u.hold = hold
@@ -463,15 +435,12 @@ func TestResponsesWebSocketKeepsItsAccountWhenBusy(t *testing.T) {
 	if _, data, err := busy.Read(ctx); err != nil || !strings.Contains(string(data), "response.created") {
 		t.Fatalf("busy socket's first message %q, %v", data, err)
 	}
-	// The slot stays taken until "two" has ended, so "two" is routed while sk-a is busy.
 	defer close(hold)
 
 	b, _ = json.Marshal(wsCreate("two", ""))
 	if err := c.Write(ctx, websocket.MessageText, b); err != nil {
 		t.Fatal(err)
 	}
-	// Read the turn to its end, or to the socket's end (core refuses it and ends the socket).
-	// With sk-a's slot held, a turn that completes ran on another account.
 	for {
 		_, data, err := c.Read(ctx)
 		if err != nil || strings.Contains(string(data), `"response.completed"`) || strings.Contains(string(data), `"type":"error"`) {
@@ -486,9 +455,6 @@ func TestResponsesWebSocketKeepsItsAccountWhenBusy(t *testing.T) {
 	}
 }
 
-// A message the client sent while a turn ran whose upstream socket was then lost is refused
-// with previous_response_not_found, not run, as in today's core: it was written before the
-// client knew of the loss.
 func TestResponsesWebSocketLossFencesQueuedInput(t *testing.T) {
 	u := newWSUpstream(t)
 	u.hold = make(chan struct{})
@@ -517,8 +483,8 @@ func TestResponsesWebSocketLossFencesQueuedInput(t *testing.T) {
 		t.Fatalf("first message %v, want response.created", m)
 	}
 	send(wsCreate("two", ""))
-	time.Sleep(200 * time.Millisecond) // the second create is read and queued
-	close(u.hold)                      // the upstream drops its socket mid-turn
+	time.Sleep(200 * time.Millisecond)
+	close(u.hold)
 	code := func(m map[string]any) any {
 		e, _ := m["error"].(map[string]any)
 		return e["code"]
@@ -534,8 +500,7 @@ func TestResponsesWebSocketLossFencesQueuedInput(t *testing.T) {
 	}
 }
 
-// A client that sends its client key may upgrade from any origin, as in today's core (a web
-// page cannot set the key's header on a WebSocket, so the check guards nothing there).
+// A web page cannot set the key's header on a WebSocket.
 func TestResponsesWebSocketAnyOriginWithClientKey(t *testing.T) {
 	u := newWSUpstream(t)
 	base := startWSCore(t, u, true, "sk-a")
@@ -545,9 +510,6 @@ func TestResponsesWebSocketAnyOriginWithClientKey(t *testing.T) {
 	}
 }
 
-// The Codex CLI's direct routes, which it uses when its chatgpt_base_url points at core, are
-// aliases of /v1/responses: a POST and a WebSocket on them get what /v1/responses gets, and a
-// request without the client key is refused on each.
 func TestCodexDirectRoutesAliasResponses(t *testing.T) {
 	u := newWSUpstream(t)
 	base := startWSCore(t, u, true, "sk-a")

@@ -11,8 +11,6 @@ import (
 	mgmt "github.com/stdotwork/pluxy/next/management"
 )
 
-// A login account's ban is removed with the account: after DELETE and a core stop,
-// routing.json holds no ban for it.
 func TestRemovedLoginAccountBanEnds(t *testing.T) {
 	pkg := testPackageID(t, "test/ban", "1.0.0")
 	dir := t.TempDir()
@@ -62,8 +60,6 @@ func TestRemovedLoginAccountBanEnds(t *testing.T) {
 	assertNoBan(t, routingPath, "login-a")
 }
 
-// A config account's ban is removed when the account leaves the config: after the reload and
-// a core stop, routing.json holds no ban for it.
 func TestRemovedConfigAccountBanEnds(t *testing.T) {
 	pkg := testPackageID(t, "test/ban", "1.0.0")
 	dir := t.TempDir()

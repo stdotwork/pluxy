@@ -30,7 +30,6 @@ var (
 	geminiErr            error
 )
 
-// geminiExtension builds the Gemini extension once and returns its manifest's path.
 func geminiExtension(t *testing.T) string {
 	t.Helper()
 	geminiBuild.Do(func() {
@@ -56,17 +55,12 @@ func geminiExtension(t *testing.T) string {
 	return vertexImportManifest
 }
 
-// importKey is a service account key pair made for a test.
 type importKey struct {
 	priv  *rsa.PrivateKey
 	pem   string
 	email string
 }
 
-// newImportKey makes a service account key pair for a test. Core removes pieces of a PEM private
-// key only at 8 consecutive bytes of its lines or unwrapped body (protocol.RemovePieces), so a
-// random key has a negligible chance of redacting the error words these tests assert on (0 of
-// 2000 keys matched).
 func newImportKey(t *testing.T, email string) importKey {
 	t.Helper()
 	k, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -78,7 +72,6 @@ func newImportKey(t *testing.T, email string) importKey {
 	return importKey{priv: k, email: email, pem: pemText}
 }
 
-// json returns the key file Google would give for project, its token_uri the fake's.
 func (k importKey) json(project, tokenURI string) []byte {
 	m := map[string]string{"type": "service_account", "private_key_id": "e2e", "private_key": k.pem, "client_email": k.email, "token_uri": tokenURI}
 	if project != "" {
@@ -88,13 +81,10 @@ func (k importKey) json(project, tokenURI string) []byte {
 	return b
 }
 
-// fakeTokenEndpoint answers Google's JWT bearer grant for the service accounts it knows. It
-// checks the signed assertion against the public key it holds for the account and keeps every
-// assertion it was sent.
 type fakeTokenEndpoint struct {
 	*httptest.Server
 	mu         sync.Mutex
-	known      map[string]*rsa.PublicKey // by client_email
+	known      map[string]*rsa.PublicKey
 	assertions []string
 	down       bool
 }
@@ -118,7 +108,6 @@ func (f *fakeTokenEndpoint) setDown(down bool) {
 	f.down = down
 }
 
-// sent returns the assertions the endpoint received.
 func (f *fakeTokenEndpoint) sent() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -169,8 +158,6 @@ func (f *fakeTokenEndpoint) serve(w http.ResponseWriter, r *http.Request) {
 	io.WriteString(w, `{"access_token":"e2e-access-token","expires_in":3599,"token_type":"Bearer"}`)
 }
 
-// startVertexImportCore runs core with the Gemini extension, the management API and the given
-// configured accounts, and returns its base URL and credentials folder.
 func startVertexImportCore(t *testing.T, accounts ...any) (base, credDir string) {
 	t.Helper()
 	t.Setenv("PLUXY_TEST_LOGIN_HOSTS", "1")
@@ -188,11 +175,8 @@ func startVertexImportCore(t *testing.T, accounts ...any) (base, credDir string)
 	return base, credDir
 }
 
-// importPart is one part of an import request's multipart body.
 type importPart struct{ name, filename, content string }
 
-// importRaw sends POST /vertex/import with the given parts (and path, which may carry a query)
-// and returns the status and the decoded body.
 func importRaw(t *testing.T, base, path, auth string, parts ...importPart) (int, map[string]any) {
 	t.Helper()
 	var body bytes.Buffer
@@ -237,7 +221,6 @@ func importBody(t *testing.T, base, path, auth, contentType string, body io.Read
 	return resp.StatusCode, out
 }
 
-// importKeyFile imports a key file with optional extra form fields.
 func importKeyFile(t *testing.T, base, path string, key []byte, fields ...importPart) (int, map[string]any) {
 	t.Helper()
 	return importRaw(t, base, path, managementKey, append([]importPart{{"file", "key.json", string(key)}}, fields...)...)
@@ -254,7 +237,6 @@ func errorOf(t *testing.T, body map[string]any) (code, message string) {
 	return code, message
 }
 
-// storedAccount reads account id's record from the credentials folder.
 type storedAccount struct {
 	Version uint64
 	Label   string
@@ -299,10 +281,6 @@ func listedIDs(t *testing.T, base string) []string {
 	return ids
 }
 
-// An imported service account key becomes the account vertex-<project> through the Gemini
-// extension's service_account login: the fake token endpoint receives the signed assertion, the
-// account is listed with its credential kind and label, and its settings name the project and the
-// location (us-central1 unless one is sent, as a form field or a query parameter).
 func TestVertexImport(t *testing.T) {
 	tok := newFakeTokenEndpoint(t)
 	base, credDir := startVertexImportCore(t)
@@ -341,7 +319,6 @@ func TestVertexImport(t *testing.T) {
 		k := newImportKey(t, "import@proj-b.iam.gserviceaccount.example")
 		tok.accept(k)
 		key := k.json("proj-b", tok.URL+"/token")
-		// The form field wins over the query, as in today's core.
 		code, body := importKeyFile(t, base, "/vertex/import?location=asia-east1", key, importPart{name: "location", content: " europe-west4 "})
 		if code != http.StatusOK || body["location"] != "europe-west4" || body["account"] != "vertex-proj-b" {
 			t.Fatalf("import with a form field = %d %v", code, body)
@@ -374,8 +351,6 @@ func TestVertexImport(t *testing.T) {
 	})
 }
 
-// Every way an import fails answers 400 for a request or key that cannot be accepted and 5xx when
-// Google's token endpoint cannot say, and adds no account.
 func TestVertexImportErrors(t *testing.T) {
 	tok := newFakeTokenEndpoint(t)
 	base, _ := startVertexImportCore(t)
@@ -396,7 +371,7 @@ func TestVertexImportErrors(t *testing.T) {
 		b, _ := json.Marshal(m)
 		return b
 	}
-	stranger := newImportKey(t, "stranger@errs.iam.gserviceaccount.example") // the endpoint does not know it
+	stranger := newImportKey(t, "stranger@errs.iam.gserviceaccount.example")
 	badPEM := withField(good, "private_key", "-----BEGIN PRIVATE KEY-----\nbm90IGEga2V5\n-----END PRIVATE KEY-----\n")
 
 	for _, tc := range []struct {
@@ -487,9 +462,6 @@ func TestVertexImportErrors(t *testing.T) {
 	})
 }
 
-// Importing again an account a login added signs in to it again: the same service account's new
-// key replaces the old one; another service account under the same project ID is refused and
-// leaves the stored key as it was; a location the account does not have is refused.
 func TestVertexImportAgain(t *testing.T) {
 	tok := newFakeTokenEndpoint(t)
 	base, credDir := startVertexImportCore(t)
@@ -501,8 +473,6 @@ func TestVertexImportAgain(t *testing.T) {
 	}
 	before := readStored(t, credDir, "vertex-again")
 
-	// The same service account with a new key: the new key replaces the old one, the location
-	// stays (the import names none) and the reply says so.
 	second := newImportKey(t, email)
 	tok.accept(second)
 	code, body := importKeyFile(t, base, "/vertex/import", second.json("again", tok.URL+"/token"))
@@ -514,7 +484,6 @@ func TestVertexImportAgain(t *testing.T) {
 		after.Account.Settings.Vertex.Location != "us-east1" {
 		t.Fatalf("stored account after the new key = %+v (before %+v)", after, before)
 	}
-	// The key that signed in last is the new one.
 	if sent := tok.sent(); len(sent) != 2 || sent[1] == sent[0] {
 		t.Fatalf("assertions = %d", len(sent))
 	}
@@ -522,7 +491,6 @@ func TestVertexImportAgain(t *testing.T) {
 		t.Fatalf("accounts = %v, want the one", ids)
 	}
 
-	// Another service account of the same project does not take the account over.
 	other := newImportKey(t, "other@again.iam.gserviceaccount.example")
 	tok.accept(other)
 	code, body = importKeyFile(t, base, "/vertex/import", other.json("again", tok.URL+"/token"))
@@ -534,7 +502,6 @@ func TestVertexImportAgain(t *testing.T) {
 		t.Fatalf("a refused import changed the account: %+v", now)
 	}
 
-	// A location other than the account's is refused; the account's own is fine.
 	code, body = importKeyFile(t, base, "/vertex/import", second.json("again", tok.URL+"/token"), importPart{name: "location", content: "europe-west1"})
 	if c, msg := errorOf(t, body); code != http.StatusConflict || c != "conflict" || !strings.Contains(msg, "us-east1") {
 		t.Fatalf("import with another location = %d %s %q, want 409", code, c, msg)
@@ -544,7 +511,6 @@ func TestVertexImportAgain(t *testing.T) {
 	}
 }
 
-// An account of the same ID in core's config is refused without a token fetch or any change.
 func TestVertexImportConfigAccountIsRefused(t *testing.T) {
 	tok := newFakeTokenEndpoint(t)
 	base, _ := startVertexImportCore(t, map[string]any{
@@ -570,7 +536,6 @@ func TestVertexImportConfigAccountIsRefused(t *testing.T) {
 	}
 }
 
-// The import needs the management key like every management call.
 func TestVertexImportNeedsManagementKey(t *testing.T) {
 	tok := newFakeTokenEndpoint(t)
 	base, _ := startVertexImportCore(t)
@@ -591,16 +556,12 @@ func TestVertexImportNeedsManagementKey(t *testing.T) {
 	}
 }
 
-// An account a login added under the import's ID that is not the same project's Vertex service
-// account is never signed in to with the key: a Gemini API key account, and an account for
-// another project whose ID sanitises to the same account ID, are refused before any token fetch.
 func TestVertexImportOtherAccountWithTheIDIsRefused(t *testing.T) {
 	tok := newFakeTokenEndpoint(t)
 	base, credDir := startVertexImportCore(t)
 	k := newImportKey(t, "import@demo.iam.gserviceaccount.example")
 	tok.accept(k)
 
-	// A Vertex express key account named vertex-demo, added by login.
 	var started map[string]any
 	if code := manage(t, base, "POST", "/accounts", map[string]any{"id": "vertex-demo", "extension": "pluxy/gemini", "method": "api_key",
 		"input": map[string]string{"api_key": "express-key-e2e"}, "settings": map[string]any{"vertex": map[string]any{}}}, &started); code != http.StatusAccepted {
@@ -623,7 +584,6 @@ func TestVertexImportOtherAccountWithTheIDIsRefused(t *testing.T) {
 		t.Fatalf("a refused import changed the account: %+v", now)
 	}
 
-	// Two projects whose IDs give the same account ID: the second does not take the first's account.
 	if code, body := importKeyFile(t, base, "/vertex/import", k.json("dom.example:proj", tok.URL+"/token")); code != http.StatusOK || body["account"] != "vertex-dom.example_proj" {
 		t.Fatalf("import of dom.example:proj = %d %v", code, body)
 	}
@@ -640,7 +600,6 @@ func TestVertexImportOtherAccountWithTheIDIsRefused(t *testing.T) {
 	}
 }
 
-// A request with several key files is refused rather than importing one of them.
 func TestVertexImportSeveralFilesAreRefused(t *testing.T) {
 	tok := newFakeTokenEndpoint(t)
 	base, _ := startVertexImportCore(t)

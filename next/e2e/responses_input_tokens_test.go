@@ -9,9 +9,6 @@ import (
 	"testing"
 )
 
-// Responses input token counting: OpenAI-compatible Responses accounts and Codex API-key
-// accounts pass the request to {base_url}/responses/input_tokens; an account whose upstream
-// cannot count answers from core's estimate in OpenAI's reply shape.
 func TestResponsesInputTokens(t *testing.T) {
 	const (
 		requestBody  = `{"model":"gpt-test","instructions":"Be brief.","input":[{"role":"user","content":[{"type":"input_text","text":"Say hello"}]}],"tools":[{"type":"function","name":"get_weather","description":"Weather","parameters":{"type":"object","properties":{"city":{"type":"string"}}}}]}`

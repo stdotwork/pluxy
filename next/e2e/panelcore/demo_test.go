@@ -11,22 +11,16 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/usage"
 )
 
-// TestPanelcoreDemoUsageDays checks the day files the demo writes for the clock it starts at, with
-// the start time given in zones ahead of and behind UTC. The files are UTC days, as core reads
-// them, so the demo must name them by the UTC date whatever the host's zone is.
 func TestPanelcoreDemoUsageDays(t *testing.T) {
 	sydney := time.FixedZone("AEDT", 11*60*60)
 	losAngeles := time.FixedZone("PST", -8*60*60)
 	cases := []struct {
 		name  string
 		now   time.Time
-		today string // the UTC day of now
+		today string
 	}{
 		{"UTC evening", time.Date(2026, 11, 26, 21, 0, 0, 0, time.UTC), "2026-11-26"},
-		// 21:00 UTC on the 26th is 08:00 on the 27th in Sydney: the local date is ahead.
 		{"Sydney morning, local date ahead", time.Date(2026, 11, 26, 21, 0, 0, 0, time.UTC).In(sydney), "2026-11-26"},
-		// 02:30 UTC on the 27th is 13:30 on the 27th in Sydney, and 18:30 on the 26th in Los Angeles,
-		// where the local date is behind.
 		{"Los Angeles evening, local date behind", time.Date(2026, 11, 27, 2, 30, 0, 0, time.UTC).In(losAngeles), "2026-11-27"},
 		{"UTC after midnight", time.Date(2026, 11, 27, 2, 30, 0, 0, time.UTC), "2026-11-27"},
 	}
@@ -41,7 +35,6 @@ func TestPanelcoreDemoUsageDays(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// Eight UTC days: today and the seven before it, each in its own file.
 			entries, err := os.ReadDir(filepath.Join(dir, "usage"))
 			if err != nil {
 				t.Fatal(err)
@@ -59,8 +52,6 @@ func TestPanelcoreDemoUsageDays(t *testing.T) {
 				}
 				text := strings.TrimSpace(string(raw))
 				if text == "" {
-					// Today's events are the ones before the demo's start less five minutes, so an
-					// early hour can leave none; a past day always has its events.
 					if back > 0 {
 						t.Errorf("%s has no events", name)
 					}
