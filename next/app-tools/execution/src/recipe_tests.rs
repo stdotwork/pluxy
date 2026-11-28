@@ -1,7 +1,6 @@
 use super::*;
 use std::os::unix::fs::PermissionsExt;
 
-/// A folder with executables named names (and a non-executable `plain`).
 fn bin(names: &[&str]) -> PathBuf {
     let d = std::env::temp_dir().join(crate::test_folder_name("pluxy-execution"));
     std::fs::create_dir_all(&d).unwrap();
@@ -35,7 +34,6 @@ fn a_terminal_launch_runs_the_program_found_by_name_after_the_terminals_flags() 
     let d = bin(&["xterm", "gnome-terminal", "agent"]);
     let cwd = d.to_string_lossy().into_owned();
     let base = json!({"kind": "terminal", "program": "agent", "args": ["--x", "a b"], "cwd": cwd, "search_path": [d]});
-    // Automatic: gnome-terminal comes before xterm.
     let r = prepare(&base).unwrap();
     let agent = d.join("agent").to_string_lossy().into_owned();
     assert_eq!(r["executable"], json!(d.join("gnome-terminal")));
@@ -96,21 +94,17 @@ fn programs_and_folders_that_do_not_fit_are_refused() {
         i[k] = v;
         assert!(prepare(&i).is_err(), "{k} accepted");
     }
-    // No search path: a name is found nowhere.
     let mut i = ok.clone();
     i["search_path"] = json!([]);
     assert_eq!(prepare(&i).unwrap_err().code, "not_found");
     std::fs::remove_dir_all(d).unwrap();
 }
 
-/// A folder to open files in, with a session file, an executable file and a link to a file
-/// outside it; and that file outside.
 fn files() -> (PathBuf, PathBuf, PathBuf) {
     let root = std::fs::canonicalize(bin(&[])).unwrap();
     let within = root.join("codex");
     let sessions = within.join("sessions");
     std::fs::create_dir_all(&sessions).unwrap();
-    // Whatever the umask: an open launch wants its folders the user's alone.
     for d in [&within, &sessions] {
         std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o700)).unwrap();
     }
@@ -129,7 +123,6 @@ fn files() -> (PathBuf, PathBuf, PathBuf) {
     (root, within, file)
 }
 
-/// The fields an open launch takes in a release build.
 const OPEN: &[&str] = &["kind", "file", "within"];
 
 #[test]
@@ -137,7 +130,6 @@ fn an_open_launch_runs_the_opener_with_the_resolved_file_in_its_folder() {
     let (root, within, file) = files();
     let openers = bin(&["xdg-open", "gio"]);
     let s = |p: &Path| p.to_string_lossy().into_owned();
-    // Named through `..`: the resolved file is the argument.
     let named = within.join("sessions/../sessions/rollout-a.jsonl");
     let i = json!({"kind": "open", "file": s(&named), "within": s(&within)});
     assert_eq!(
@@ -147,12 +139,10 @@ fn an_open_launch_runs_the_opener_with_the_resolved_file_in_its_folder() {
             "cwd": s(&within.join("sessions")), "file": s(&file), "within": s(&within),
         })
     );
-    // With no xdg-open, gio's `open`.
     let gio = bin(&["gio"]);
     let r = open_from(&i, OPEN, std::slice::from_ref(&gio)).unwrap();
     assert_eq!(r["executable"], json!(s(&gio.join("gio"))));
     assert_eq!(r["argv"], json!(["open", s(&file)]));
-    // Neither: not found.
     assert_eq!(
         open_from(&i, OPEN, std::slice::from_ref(&root))
             .unwrap_err()
@@ -172,7 +162,6 @@ fn an_open_launch_takes_no_search_path_in_a_release_build() {
         json!({"kind": "open", "file": s(&file), "within": s(&within), "search_path": [s(&root)]});
     let e = prepare(&i).unwrap_err();
     if cfg!(feature = "native-test") {
-        // The stand-in's way: the search path names no opener here.
         assert_eq!(e.code, "not_found", "{}", e.message);
     } else {
         assert!(e.message.contains("not search_path"), "{}", e.message);
@@ -200,7 +189,6 @@ fn an_open_launch_names_only_a_plain_file_inside_its_folder() {
         ("within", json!(s(&file)), "not a folder"),
         ("program", json!("agent"), "not program"),
     ];
-    // The home folder and every folder above it.
     if let Some(home) = std::env::var_os("HOME").and_then(|h| std::fs::canonicalize(h).ok()) {
         for d in home.ancestors() {
             cases.push(("within", json!(s(d)), "a folder above it"));
@@ -235,10 +223,7 @@ fn an_open_launch_wants_every_folder_up_to_its_folder_to_be_the_users_own() {
         let i = json!({"kind": "open", "file": s(&nested), "within": s(&within)});
         open_from(&i, OPEN, from)
     };
-    // A clean nested path passes.
     assert!(open().is_ok());
-    // A folder between the file and its folder, or the folder itself, that group or others may
-    // write is refused.
     for (folder, mode) in [
         (sessions.clone(), 0o770),
         (sessions.join("2026"), 0o707),

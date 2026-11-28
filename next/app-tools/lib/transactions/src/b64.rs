@@ -1,5 +1,3 @@
-//! Standard base64 with padding, as the vault's backups carry their bytes.
-
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 pub fn encode(bytes: &[u8]) -> String {
@@ -22,7 +20,6 @@ pub fn encode(bytes: &[u8]) -> String {
     out
 }
 
-/// The bytes of s, or None when it is not padded standard base64.
 pub fn decode(s: &str) -> Option<Vec<u8>> {
     let s = s.as_bytes();
     if !s.len().is_multiple_of(4) {

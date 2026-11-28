@@ -1,5 +1,3 @@
-//! Expected bytes are written out by hand, never worked out by the code under test.
-
 use crate::config::{apply, base_url_of, leaves, parse, read_back, Checked, Model, Settings};
 use pluxy_transactions::Merge;
 use serde_json::json;
@@ -37,8 +35,6 @@ fn settings() -> Settings {
     }
 }
 
-/// ORIGINAL after an apply of settings(): the default model replaced (its comment kept), pluxy's
-/// entries after the person's own, the unknown table left where it was.
 const APPLIED: &str = r#"# Grok Build config, kept by hand
 [models]
 default = "pluxy/gpt-6.1-sol" # my default
@@ -89,7 +85,6 @@ fn apply_into_no_file_makes_one() {
 fn apply_again_is_unchanged_and_drops_entries_no_longer_listed_but_keeps_own_keys() {
     let once = apply(Some(ORIGINAL.as_bytes()), &settings()).unwrap();
     assert_eq!(apply(Some(&once), &settings()).unwrap(), once);
-    // The person added a key of their own to a pluxy entry; a model leaves the list.
     let edited = String::from_utf8(once).unwrap().replace(
         "context_window = 400000\n",
         "context_window = 400000\nreasoning = \"high\"\n",
@@ -137,7 +132,6 @@ fn read_back_shows_the_state_and_never_the_key() {
             "legacy": 0})
     );
     assert!(!r.to_string().contains("the-key"));
-    // Another core's address, or a default the person moved away from pluxy's: needs update.
     let other = read_back(Some(APPLIED.as_bytes()), Some("http://127.0.0.1:5000")).unwrap();
     assert_eq!(other["state"], "needs-update");
     let moved = APPLIED.replace("default = \"pluxy/gpt-6.1-sol\"", "default = \"grok-4.6\"");
@@ -150,12 +144,10 @@ fn read_back_shows_the_state_and_never_the_key() {
 
 #[test]
 fn entries_missing_a_model_or_on_another_api_need_repair_and_show_their_name() {
-    // The second entry has no `model`: its row shows the model its name says.
     let no_model = APPLIED.replace("model = \"claude-opus-5-5\"\n", "");
     let r = read_back(Some(no_model.as_bytes()), None).unwrap();
     assert_eq!(r["state"], "needs-update");
     assert_eq!(r["models"][1]["model"], "claude-opus-5-5");
-    // Another API on one entry.
     let other = APPLIED.replacen(
         "api_backend = \"chat_completions\"\ncontext_window = 200000",
         "api_backend = \"responses\"\ncontext_window = 200000",
@@ -166,7 +158,6 @@ fn entries_missing_a_model_or_on_another_api_need_repair_and_show_their_name() {
         read_back(Some(other.as_bytes()), None).unwrap()["state"],
         "needs-update"
     );
-    // No key on the second entry (the default keeps its own).
     let i = APPLIED.rfind("api_key = \"the-key\"\n").unwrap();
     let keyless = format!(
         "{}{}",
@@ -177,7 +168,6 @@ fn entries_missing_a_model_or_on_another_api_need_repair_and_show_their_name() {
         read_back(Some(keyless.as_bytes()), None).unwrap()["state"],
         "needs-update"
     );
-    // The default entry with no `model`: the read-back model is its name's.
     let default_bare = APPLIED.replacen("model = \"gpt-6.1-sol\"\n", "", 1);
     let r = read_back(Some(default_bare.as_bytes()), None).unwrap();
     assert_eq!(
@@ -200,7 +190,6 @@ fn files_grok_build_would_not_take_are_refused() {
         assert!(apply(Some(bytes.as_bytes()), &settings()).is_err());
     }
     assert!(parse(Some(&[0xff, 0xfe])).is_err());
-    // Positive controls: an empty file and the person's own config.
     assert!(parse(Some(b"  \n")).unwrap().as_table().is_empty());
     assert!(parse(Some(ORIGINAL.as_bytes())).is_ok());
 }
@@ -208,7 +197,6 @@ fn files_grok_build_would_not_take_are_refused() {
 #[test]
 fn clear_takes_out_only_untouched_values() {
     let applied = apply(Some(ORIGINAL.as_bytes()), &settings()).unwrap();
-    // Untouched since apply: the original comes back exactly.
     assert_eq!(
         Checked
             .merge(Some(ORIGINAL.as_bytes()), Some(&applied), Some(&applied))
@@ -216,7 +204,6 @@ fn clear_takes_out_only_untouched_values() {
             .unwrap(),
         ORIGINAL.as_bytes()
     );
-    // The person changed a written model's window and their own entry: both stay, the rest goes.
     let current = String::from_utf8(applied.clone())
         .unwrap()
         .replace("context_window = 400000", "context_window = 300000")
@@ -247,10 +234,8 @@ context_window = 300000
 future_flag = true
 "#
     );
-    // A file Apply made goes again.
     let made = apply(None, &settings()).unwrap();
     assert_eq!(Checked.merge(None, Some(&made), Some(&made)).unwrap(), None);
-    // A current file Grok Build would not take is refused.
     assert!(Checked
         .merge(Some(ORIGINAL.as_bytes()), Some(&applied), Some(b"[models"))
         .is_err());
@@ -303,7 +288,6 @@ fn the_input_is_checked() {
         assert!(crate::settings(&i, "k").is_err(), "{field} {bad}");
     }
     assert!(crate::settings(&ok, "").is_err());
-    // Grok Build would expand a `$NAME` in the key.
     let e = crate::settings(&ok, "pluxy-$HOME-key").unwrap_err();
     assert!(e.message.contains("$"), "{e}");
     assert!(crate::settings(&ok, "a key").is_err());

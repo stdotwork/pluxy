@@ -1,7 +1,3 @@
-//! The native test's hooks are off in a normal build: the console window waits for Enter and the
-//! shells after the program are interactive, with no command. CI's tests build without the
-//! `native-test` feature, so this runs there; with the feature it checks the hooks instead.
-
 use super::{shell_flags, waits};
 
 #[cfg(not(feature = "native-test"))]

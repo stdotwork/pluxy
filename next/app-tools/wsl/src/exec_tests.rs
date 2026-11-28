@@ -1,6 +1,3 @@
-//! The runner of wsl.exe, on Windows' own programs in System32 (no stand-in for wsl.exe: these
-//! check the runner's own rules, whatever program it runs).
-
 use super::*;
 
 fn system(name: &str) -> PathBuf {
@@ -39,7 +36,6 @@ fn a_program_runs_in_system32_with_only_the_windows_variables() {
     assert!(!names.contains(&"userprofile"), "{text}");
 }
 
-/// ping, which writes a line a second for about 30 seconds.
 fn ping() -> (PathBuf, Vec<String>) {
     let a = ["-n", "30", "127.0.0.1"]
         .iter()

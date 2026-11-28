@@ -1,44 +1,17 @@
-//! Manual backups: a writer's backup browser ([`Transactions::backup_create`],
-//! [`Transactions::backup_list`], [`Transactions::backup_diff`], [`Transactions::backup_restore`],
-//! [`Transactions::backup_delete`] and [`backup_call`], which serves them as the standard
-//! operations every writer exports).
-//!
-//! A manual backup is one version of a set's files: for each pinned target, its bytes then (an
-//! empty image when the file did not exist) as a vault backup labelled `bk <set>`, and a record in
-//! the state file with the selection, the target, whether the file existed, its size and its
-//! permission bits; never its bytes or a hash of them. The version's ID is its first file's
-//! vault ID. A set keeps at most [`KEEP_BACKUPS`] versions: saving another deletes the oldest.
-//! Retention never touches the library's own backups (`tx `), which `sweep` keeps while a set's
-//! record, a kept original or an open journal names them.
-//!
-//! A diff compares a version with the files now, inside the tool: the writer reads both images
-//! into settings ([`Leaves`]), and the diff gives only each changed setting's path and what a
-//! restore would do to it, never a value. Restoring a version writes its files back through a
-//! journal like any write (a file it did not have is removed), makes no automatic backup, leaves
-//! the set's record as it is and keeps the originals kept for restore.
-
 use crate::{b64, Mode, Pin, Selection, Target};
 use crate::{check_set, fields, remember_all, Change, Transactions, MAX_TARGETS};
 use pluxy_program::{Call, Error};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
-/// The manual backups a set keeps.
 pub const KEEP_BACKUPS: usize = 10;
 
-/// Manual backups are labelled with this prefix in the vault.
 pub(crate) const MANUAL: &str = "bk ";
 
-/// The changed settings a diff lists for one file; the rest are counted in `more`.
 const DIFF_MAX: usize = 200;
 
-/// A writer's reading of one of its files for a diff: each setting's path and value, in the
-/// file's order; None when the bytes are not a file it reads. Values never leave the tool.
 pub type Leaves<'a> = dyn Fn(&[u8]) -> Option<Vec<(Vec<String>, Value)>> + 'a;
 
-/// A JSON file's settings: each object's members by key, down to values that are not objects (an
-/// array is one setting), and an empty object inside as one setting. An empty file and an empty
-/// root object have none.
 pub fn json_leaves(bytes: &[u8]) -> Option<Vec<(Vec<String>, Value)>> {
     if bytes.iter().all(u8::is_ascii_whitespace) {
         return Some(Vec::new());
@@ -46,7 +19,6 @@ pub fn json_leaves(bytes: &[u8]) -> Option<Vec<(Vec<String>, Value)>> {
     let v: Value = serde_json::from_slice(bytes).ok()?;
     let mut out = Vec::new();
     match &v {
-        // The root object is always walked: an empty one is no setting with an empty path.
         Value::Object(m) => {
             for (k, x) in m {
                 walk(&mut vec![k.clone()], x, &mut out);
@@ -70,9 +42,6 @@ fn walk(path: &mut Vec<String>, v: &Value, out: &mut Vec<(Vec<String>, Value)>) 
     }
 }
 
-/// What a restore of before (the backup) over now does to each setting: adds what only the backup
-/// has, changes what both have with other values, removes what only the file now has, in the
-/// backup's order and then the file's. At most DIFF_MAX, and how many more.
 fn changes(before: &[(Vec<String>, Value)], now: &[(Vec<String>, Value)]) -> (Vec<Value>, usize) {
     let mut all = Vec::new();
     for (p, v) in before {
@@ -92,7 +61,6 @@ fn changes(before: &[(Vec<String>, Value)], now: &[(Vec<String>, Value)]) -> (Ve
     (all, more)
 }
 
-/// The selection a record of a target names (`selected` and, in a root, `path`).
 pub(crate) fn selection_of(t: &Value) -> Option<Selection> {
     let selected = PathBuf::from(t["selected"].as_str()?);
     Some(match t["path"].as_str() {
@@ -116,7 +84,6 @@ fn no_backup(set: &str, id: &str) -> Error {
 }
 
 impl Transactions<'_> {
-    /// The version id of set, from state.
     fn version(&self, state: &Value, set: &str, id: &str) -> Result<Value, Error> {
         state["backups"]
             .as_array()
@@ -127,8 +94,6 @@ impl Transactions<'_> {
             .ok_or_else(|| no_backup(set, id))
     }
 
-    /// Keeps the pinned targets' files as they are now as a new manual backup of set, then
-    /// deletes the oldest versions over [`KEEP_BACKUPS`]: `{"backup", "deleted": [<id>]}`.
     pub fn backup_create(&self, set: &str, pins: &[Pin]) -> Result<Value, Error> {
         check_set(set)?;
         if pins.is_empty() || pins.len() > MAX_TARGETS {
@@ -179,7 +144,6 @@ impl Transactions<'_> {
             "backups",
             json!({"id": id, "set": set, "created": now_ms(), "files": files}),
         );
-        // The oldest versions of set over the limit, by the order they were saved in.
         let mine: Vec<Value> = state["backups"]
             .as_array()
             .into_iter()
@@ -192,7 +156,6 @@ impl Transactions<'_> {
             a.retain(|b| !over.iter().any(|o| o["id"] == b["id"] && b["set"] == set));
         }
         if let Err(e) = self.save(&state) {
-            // Nothing names the backups just put: they go again.
             for id in put {
                 let _ = self
                     .vault
@@ -200,7 +163,6 @@ impl Transactions<'_> {
             }
             return Err(e);
         }
-        // A vault backup whose removal fails here is unnamed now: the next sweep removes it.
         for o in &over {
             for f in o["files"].as_array().into_iter().flatten() {
                 let _ = self
@@ -212,8 +174,6 @@ impl Transactions<'_> {
         Ok(json!({"backup": id, "deleted": deleted}))
     }
 
-    /// Set's manual backups, newest first: each version's ID, when it was saved and, for each of
-    /// its files, the selection, the target, whether it existed and its size. Never their bytes.
     pub fn backup_list(&self, set: &str) -> Result<Value, Error> {
         check_set(set)?;
         let state = self.load()?;
@@ -239,10 +199,6 @@ impl Transactions<'_> {
         Ok(json!({"backups": list, "keep": KEEP_BACKUPS}))
     }
 
-    /// What restoring set's backup id would change in each of its files, as they are now at its
-    /// selection: whether the file existed then and exists now, whether it is the same, and, when
-    /// leaves reads both, each changed setting's path and what the restore does to it. Never a
-    /// value. A selection that resolves to another file now is refused.
     pub fn backup_diff(&self, set: &str, id: &str, leaves: &Leaves<'_>) -> Result<Value, Error> {
         check_set(set)?;
         let state = self.load()?;
@@ -285,11 +241,6 @@ impl Transactions<'_> {
         Ok(json!({"backup": id, "same": all_same, "files": out}))
     }
 
-    /// Puts set's backup id back in its files, pinned by pins (one for each of its files, in its
-    /// order): each gets the bytes it had then, keeping its permission bits (a file made again
-    /// gets the bits it had then), and one that did not exist is removed. Journalled
-    /// like every write; no automatic backup is made; set's record and the originals kept for
-    /// restore stay as they are.
     pub fn backup_restore(
         &self,
         set: &str,
@@ -313,22 +264,18 @@ impl Transactions<'_> {
         let mut changes: Vec<Change> = self.open(set, pins)?;
         for (c, f) in changes.iter_mut().zip(&files) {
             c.after = if f["exists"] == true {
-                // A file that existed has its bytes in the vault: a record naming none is
-                // broken, never an empty file to write.
                 Some(self.get(&f["backup"])?.ok_or_else(|| {
                     Error::internal(format!("{id}'s record names no backup of a file"))
                 })?)
             } else {
                 None
             };
-            // Used only for a file that must be made again: a file there keeps its own bits.
             c.after_mode = Mode::from_json(&f["mode"]);
         }
         self.run(crate::RESTORE_BACKUP, set, changes, None, written)
             .map(|changed| json!({"outcome": "restored", "changed": changed}))
     }
 
-    /// Deletes set's backup id, from the state file and the vault: `{"deleted": <id>}`.
     pub fn backup_delete(&self, set: &str, id: &str) -> Result<Value, Error> {
         check_set(set)?;
         let mut state = self.load()?;
@@ -337,7 +284,6 @@ impl Transactions<'_> {
             a.retain(|x| !(x["set"] == set && x["id"] == id));
         }
         self.save(&state)?;
-        // A vault backup whose removal fails here is unnamed now: the next sweep removes it.
         for f in b["files"].as_array().into_iter().flatten() {
             let _ = self
                 .vault
@@ -347,9 +293,6 @@ impl Transactions<'_> {
     }
 }
 
-/// The standard backup operations of a writer for set, which every writer exports with the
-/// schemas of [`backup_operations`]: `backup-list`, `backup-diff`, `backup-create`,
-/// `backup-restore` and `backup-delete`. Some(answer) for one of them, None for any other op.
 pub fn backup_call(
     call: &Call,
     t: &Transactions<'_>,
@@ -382,9 +325,6 @@ pub fn backup_call(
     })
 }
 
-/// The manifest entries of the standard backup operations of a writer whose writes take
-/// files targets (1 to [`MAX_TARGETS`]), each pinned by [`crate::pin_schema`]. Writers list
-/// exactly these in their manifest (a test of theirs compares).
 pub fn backup_operations(files: usize) -> Vec<Value> {
     let files = files.clamp(1, MAX_TARGETS);
     let targets = json!({"type": "array", "minItems": files, "maxItems": files,

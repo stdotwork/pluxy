@@ -1,11 +1,9 @@
-//! The execution program's launch modes on Windows, run as the app runs them.
 #![cfg(windows)]
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-/// The execution program run with args, its input Enter.
 fn run(args: &[&str]) -> Output {
     let mut c = Command::new(env!("CARGO_BIN_EXE_execution"))
         .args(args)
@@ -20,9 +18,6 @@ fn run(args: &[&str]) -> Output {
 
 #[test]
 fn a_console_launch_runs_the_program_with_its_arguments_then_says_how_it_ended() {
-    // The program is the execution program again, asked for a terminal kind there is none of:
-    // it says so with its arguments as it got them, and ends with code 2. It is a copy in a folder
-    // only this user may change, as the terminal requires (the build folder may not be).
     let a = agent("console");
     let hostile = r#"nope "x" & calc ^| %PATH% \"#;
     let out = run(&[
@@ -57,9 +52,6 @@ fn a_console_launch_runs_the_program_with_its_arguments_then_says_how_it_ended()
 
 #[test]
 fn the_shell_a_window_stays_at_is_system32s_whatever_the_launchs_system_root() {
-    // A launch environment whose SystemRoot names a folder with a System32\cmd.exe of its own
-    // (the execution program again, which would say "not a launch this program makes"). The
-    // program is a copy in a folder only this user may change, as the terminal requires.
     let me = env!("CARGO_BIN_EXE_execution");
     let a = agent("cmd");
     let root = std::env::temp_dir().join(format!("pluxy-system-root-{}", std::process::id()));
@@ -130,8 +122,6 @@ fn the_open_and_app_modes_refuse_what_they_do_not_open() {
     }
 }
 
-/// Opens a text file in the app Windows opens text with (Notepad on a new system), as an open
-/// launch does. On GitHub's runners only: elsewhere it would open a window on the person's desktop.
 #[test]
 fn an_open_launch_opens_a_text_file() {
     if std::env::var_os("GITHUB_ACTIONS").is_none() {
@@ -150,8 +140,6 @@ fn an_open_launch_opens_a_text_file() {
     );
 }
 
-/// A new folder for one test, by its plain resolved path, in the user's temporary folder (which
-/// no other account may change).
 fn folder(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("pluxy-launch-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
@@ -161,7 +149,6 @@ fn folder(name: &str) -> PathBuf {
     PathBuf::from(r.strip_prefix(r"\\?\").unwrap_or(r))
 }
 
-/// Runs icacls on p with args: whether it succeeded.
 fn icacls(p: &Path, args: &[&str]) -> bool {
     let icacls =
         PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join(r"System32\icacls.exe");
@@ -169,8 +156,6 @@ fn icacls(p: &Path, args: &[&str]) -> bool {
     out.status.success()
 }
 
-/// `<root>\apps\bin\agent.exe`, the execution program again, run in a console launch: as a program
-/// it says "no terminal nope" and ends with 2.
 struct Agent {
     root: PathBuf,
     above: PathBuf,
@@ -193,7 +178,6 @@ fn agent(name: &str) -> Agent {
     }
 }
 
-/// The console launch of program: its output, and whether program ran.
 fn launch(program: &Path) -> (Output, bool) {
     let out = run(&[
         "terminal",
@@ -211,10 +195,6 @@ fn launch(program: &Path) -> (Output, bool) {
     (out, ran)
 }
 
-/// The terminal runs a program only when no account but this user, SYSTEM, Administrators and
-/// TrustedInstaller may change it or its folder, or remove or rename what a folder above it holds:
-/// otherwise it says which path another account may change and how, and the program never runs.
-/// Adding to a folder above is allowed, as every account may in `C:\`.
 #[test]
 fn a_program_another_account_may_change_never_runs() {
     enum At {
@@ -297,7 +277,6 @@ fn a_program_another_account_may_change_never_runs() {
         }
         std::fs::remove_dir_all(&a.root).unwrap();
     }
-    // A program another account owns, when this account may hand it to the Users group.
     let a = agent("users-own");
     if icacls(&a.exe, &["/setowner", "*S-1-5-32-545"]) {
         let (out, ran) = launch(&a.exe);
@@ -317,8 +296,6 @@ fn a_program_another_account_may_change_never_runs() {
     std::fs::remove_dir_all(&a.root).unwrap();
 }
 
-/// A program named by a path through a junction is refused, naming the junction: what runs is
-/// named by its own path, the one the app checked.
 #[test]
 fn a_program_reached_through_a_junction_never_runs() {
     let a = agent("junction");
@@ -345,7 +322,6 @@ fn a_program_reached_through_a_junction_never_runs() {
         )),
         "{stdout}"
     );
-    // By its own path it runs.
     assert!(launch(&a.exe).1);
     std::fs::remove_dir_all(&a.root).unwrap();
 }

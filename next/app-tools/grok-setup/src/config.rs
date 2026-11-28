@@ -3,53 +3,38 @@ use pluxy_transactions::toml::toml_edit::{DocumentMut, Item, Table};
 use pluxy_transactions::toml::{self, set, table_mut};
 use serde_json::{json, Value as Json};
 
-/// The prefix of the model entries Apply writes: `[model."pluxy/<model>"]`.
 pub const PREFIX: &str = "pluxy/";
-/// The prefix an older app's entries carry; they are left as they are and reported.
 pub const LEGACY: &str = "cpa-gui/";
-/// The API pluxy's entries use: OpenAI Chat Completions, as the older app wrote.
 const BACKEND: &str = "chat_completions";
-/// One model entry Apply writes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Model {
-    /// The model's name at the core.
     pub model: String,
-    /// The name Grok Build's model list shows.
     pub name: String,
     pub context_window: u64,
 }
 
-/// What Apply writes into config.toml.
 #[derive(Debug)]
 pub struct Settings {
-    /// The core's address with `/v1`.
     pub base_url: String,
     pub key: String,
-    /// The model Grok Build starts with: one of models.
     pub default: String,
     pub models: Vec<Model>,
 }
 
-/// What every refusal of a file starts with.
 const REFUSAL: &str = "this is not a Grok Build config: ";
 
 fn refuse(why: impl std::fmt::Display) -> Error {
     toml::refuse(REFUSAL, why)
 }
 
-/// The entry name Apply writes for model.
 pub fn alias(model: &str) -> String {
     format!("{PREFIX}{model}")
 }
 
-/// A table at key of t, if there is one: refused when key holds anything but a table.
 fn table_at<'a>(t: &'a Table, key: &str, name: &str) -> Result<Option<&'a Table>, Error> {
     toml::table_at(t, key, name, REFUSAL)
 }
 
-/// The config in bytes (none, or only white space: an empty file), refused unless Grok Build
-/// would take it as its own and Apply can edit it: TOML, with `models` and `model` tables where
-/// present, `models.default` a string, and every `model."pluxy/…"` entry a table.
 pub fn parse(bytes: Option<&[u8]>) -> Result<DocumentMut, Error> {
     let doc = toml::read(bytes, REFUSAL)?;
     let root = doc.as_table();
@@ -70,9 +55,6 @@ pub fn parse(bytes: Option<&[u8]>) -> Result<DocumentMut, Error> {
     Ok(doc)
 }
 
-/// The config file as Apply leaves it: before (the file now, None if there is none) with Grok
-/// Build's default model one of the core's, through s. pluxy's entries for models no longer
-/// listed go; everything else in it stays, the person's own keys in pluxy's entries too.
 pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
     let mut doc = parse(before)?;
     let root = doc.as_table_mut();
@@ -103,11 +85,6 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
     Ok(doc.to_string().into_bytes())
 }
 
-/// What a preview shows of the config in bytes, never the key: whether it points Grok Build at
-/// the core (at base_url, when given), the default model, pluxy's model entries (each one's model
-/// as the entry names it when it has no `model` of its own) and how many entries an older app left.
-/// It is configured only when every pluxy entry is whole: a model, the Chat Completions API, the
-/// default's base URL and a key; an entry missing any of them needs repair.
 pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Json, Error> {
     let doc = parse(bytes)?;
     let root = doc.as_table();
@@ -133,7 +110,6 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Json, E
         .flat_map(|t| t.iter())
         .filter(|(k, _)| k.starts_with(LEGACY))
         .count();
-    // An entry's model: its own `model`, else the one its name says.
     let model_of =
         |k: &str, t: &Table| s(t, "model").unwrap_or_else(|| k[PREFIX.len()..].to_string());
     let chosen = default
@@ -173,7 +149,6 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Json, E
     }))
 }
 
-/// The base URL of pluxy's entries for the core at address: the address with `/v1` once.
 pub fn base_url_of(address: &str) -> String {
     let a = address.trim_end_matches('/');
     if a.ends_with("/v1") {
@@ -183,8 +158,6 @@ pub fn base_url_of(address: &str) -> String {
     }
 }
 
-/// The config as current would be without what applied changed from original
-/// ([`toml::merge`]), each file read through [`parse`].
 pub fn merge(
     original: Option<&[u8]>,
     applied: Option<&[u8]>,
@@ -193,7 +166,6 @@ pub fn merge(
     toml::merge(parse, original, applied, current)
 }
 
-/// The merge for Clear: refuses a config Grok Build would not take as its own first.
 pub struct Checked;
 
 impl pluxy_transactions::Merge for Checked {
@@ -213,7 +185,6 @@ impl pluxy_transactions::Merge for Checked {
     }
 }
 
-/// A config file's settings for a backup's diff ([`toml::leaves`]). None when it is not TOML.
 pub fn leaves(bytes: &[u8]) -> Option<Vec<(Vec<String>, Json)>> {
     toml::leaves(parse, bytes)
 }

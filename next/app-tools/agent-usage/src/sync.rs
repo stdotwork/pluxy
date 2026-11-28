@@ -1,46 +1,24 @@
-//! Syncs, as the page drives them: each `sync` call starts what is due and says how far the sync
-//! is; the host delivers the jobs' batches and ends to `ingest` between calls. A sync lists each
-//! registered parser's files (a `files` job), then reads the files whose revision changed (`read`
-//! jobs naming them, in chunks), and commits each file's rows when its last part arrives. Parts of
-//! a file not finished when its job ends are dropped, and the file counts as failed. A job the
-//! hub has heard nothing of for `STALE_SECS` (its end may never come: the host delivers an end
-//! once, best-effort) is cancelled and counted as ended, so a run always ends. The run lives in
-//! memory: if the hub stops, the next sync starts over and skips every file already committed.
-
 use crate::store::{Events, Rows, Store};
 use pluxy_program::Error;
 use pluxy_usage::{Row, KIND, MAX_FILES, MAX_PATH, SCHEMA_KEYED};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 
-/// Jobs the hub runs at once (the host allows a consumer four).
 pub const MAX_JOBS: usize = 4;
-/// File IDs a `read` job names at most.
 const CHUNK_FILES: usize = 64;
-/// A job input's JSON size at most: the host takes at most 64 KiB.
 const INPUT_BUDGET: usize = 60 << 10;
-/// The longest label kept.
 const MAX_LABEL: usize = 64;
-/// Seconds with no delivery after which a job is cancelled and counted as ended: above the
-/// host's ten-second bound on a delivery's wait.
 pub const STALE_SECS: i64 = 60;
-/// Distinct (hour, model) rows and keyed events one file may stage; a file past it fails.
 pub const MAX_STAGED_ROWS: usize = 100_000;
-/// The earliest hour a row may name (2000-01-01 UTC), and how far past now (a day).
 pub const MIN_HOUR: i64 = 946_684_800;
 const MAX_AHEAD: i64 = 86_400;
 
-/// What the hub asks the host's job service.
 pub trait Host {
-    /// The registrations of the hub's kind: each enabled parser, as the host admitted it.
     fn registrations(&self) -> Result<Vec<Value>, Error>;
-    /// Starts a job of registration with input: the job's ID.
     fn start(&self, registration: &Value, input: Value) -> Result<String, Error>;
-    /// Cancels one of the hub's jobs.
     fn cancel(&self, job: &str) -> Result<(), Error>;
 }
 
-/// A model name as the hub keeps it: trimmed, lower case, without a path before its last `/`.
 pub fn model_name(model: &str) -> String {
     let m = model.trim();
     m.rsplit('/').next().unwrap_or(m).trim().to_lowercase()
@@ -48,7 +26,6 @@ pub fn model_name(model: &str) -> String {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
-    /// Its files job is not started yet.
     Waiting,
     Listing,
     Reading,
@@ -68,7 +45,6 @@ impl Phase {
     }
 }
 
-/// One source's part of a run.
 struct SourceRun {
     registration: Value,
     id: String,
@@ -84,13 +60,11 @@ struct SourceRun {
     error: Option<String>,
 }
 
-/// A file's parts so far.
 #[derive(Default)]
 struct Staged {
     next: u64,
     rows: Rows,
     events: Events,
-    /// Refused (and counted failed) before its last part: its later parts are taken and dropped.
     refused: bool,
 }
 
@@ -106,7 +80,6 @@ enum Kind {
 struct JobRun {
     source: usize,
     kind: Kind,
-    /// When it started, or its last delivery came.
     heard: i64,
 }
 
@@ -116,10 +89,8 @@ struct Run {
     jobs: HashMap<String, JobRun>,
 }
 
-/// The hub's sync state over its store.
 pub struct Sync {
     run: Option<Run>,
-    /// The last run's per-source status, shown once it ended.
     last: Vec<Value>,
 }
 
@@ -155,7 +126,6 @@ impl Sync {
         self.run.is_some()
     }
 
-    /// Where the sync is: `{running, started, last_sync, interval_minutes, sources}`.
     pub fn status(&self, store: &Store) -> Result<Value, String> {
         let (started, sources) = match &self.run {
             Some(r) => (
@@ -173,8 +143,6 @@ impl Sync {
             "sources": sources}))
     }
 
-    /// A `sync` call at time now: starts a run when asked (`start`) or due (never synced, or the
-    /// interval passed), starts the jobs due, and ends the run once every source is done.
     pub fn step(
         &mut self,
         store: &mut Store,
@@ -235,7 +203,6 @@ impl Sync {
                 .map(|(id, _)| id.clone())
                 .collect();
             for id in stale {
-                // Its end may still come; it is refused then, as no job of this sync.
                 let _ = host.cancel(&id);
                 if let Some(job) = run.jobs.remove(&id) {
                     let s = &mut run.sources[job.source];
@@ -277,7 +244,6 @@ impl Sync {
         self.status(store).map_err(internal)
     }
 
-    /// A delivery from the host: a batch or the end of one of this run's jobs.
     pub fn ingest(&mut self, store: &mut Store, now: i64, d: &Value) -> Result<Value, Error> {
         if d["kind"] != KIND {
             return Err(Error::invalid_request("not a delivery of the hub's kind"));
@@ -293,7 +259,6 @@ impl Sync {
             .map(|j| j.source)
             .ok_or_else(|| Error::invalid_request("not a job of this sync"))?;
         let source = &mut run.sources[index];
-        // The host names the source; it must be the registration the job was started for.
         if d["source"]["package"] != source.registration["package"]
             || d["source"]["sha256"] != source.registration["sha256"]
         {
@@ -303,7 +268,6 @@ impl Sync {
             ));
         }
         let value = &d["value"];
-        // Keyed rows are schema 2's: a producer at schema 1 may send none.
         let schema = d["source"]["schema"].as_u64().unwrap_or(1);
         match d["event"].as_str() {
             Some("batch") => {
@@ -327,7 +291,6 @@ impl Sync {
                         .unwrap_or_else(|| end.to_string())
                 };
                 match job.kind {
-                    // A store that fails here fails the source, so the run can still end.
                     Kind::Files if end == "done" => {
                         if let Err(e) = listed(store, source, &d["output"]) {
                             source.phase = Phase::Failed;
@@ -338,9 +301,6 @@ impl Sync {
                         source.phase = Phase::Failed;
                         source.error = Some(why());
                     }
-                    // Files of the job it did not finish keep their old rows and revision, so the
-                    // next sync reads them again; their staged parts go with the job, and they
-                    // count as failed.
                     Kind::Read {
                         files,
                         done,
@@ -349,7 +309,6 @@ impl Sync {
                         source.failed += unread(&files, &done, &staged);
                         source.error = Some(why());
                     }
-                    // A job that says done without some of its files: they count as failed too.
                     Kind::Read {
                         files,
                         done,
@@ -371,7 +330,6 @@ impl Sync {
     }
 }
 
-/// Starts source i's next jobs, while the run has room.
 fn advance(run: &mut Run, i: usize, host: &dyn Host, now: i64) {
     let room = |run: &Run| run.jobs.len() < MAX_JOBS;
     match run.sources[i].phase {
@@ -393,7 +351,6 @@ fn advance(run: &mut Run, i: usize, host: &dyn Host, now: i64) {
                         },
                     );
                 }
-                // The host's limit: tried again at the next call.
                 Err(e) if e.code == "unavailable" => {}
                 Err(e) => {
                     s.phase = Phase::Failed;
@@ -404,7 +361,6 @@ fn advance(run: &mut Run, i: usize, host: &dyn Host, now: i64) {
         Phase::Reading => {
             while room(run) && !run.sources[i].todo.is_empty() {
                 let s = &mut run.sources[i];
-                // The input's JSON stays within the budget: its roots, then file IDs as JSON.
                 let mut bytes = json!({"mode": "read", "roots": s.roots, "files": []})
                     .to_string()
                     .len();
@@ -458,8 +414,6 @@ fn advance(run: &mut Run, i: usize, host: &dyn Host, now: i64) {
     }
 }
 
-/// The files of a `read` job that ended before they were done, and not yet counted failed: those
-/// refused part way were counted when they were.
 fn unread(
     files: &HashSet<String>,
     done: &HashSet<String>,
@@ -471,7 +425,6 @@ fn unread(
         .count() as u64
 }
 
-/// A `files` batch: `{files: [{file, size, mtime_ns}]}`.
 fn files_batch(source: &mut SourceRun, value: &Value) -> Result<Value, Error> {
     let files = value["files"]
         .as_array()
@@ -497,11 +450,6 @@ fn files_batch(source: &mut SourceRun, value: &Value) -> Result<Value, Error> {
     Ok(json!({}))
 }
 
-/// The end of a source's `files` job: its label, and the files to read, those whose revision is
-/// not the one stored or that were read at another schema than the parser's now (so a parser
-/// moving to keyed rows, or back, reads every file again and none is counted both ways); a file
-/// no longer listed is marked gone (its rows stay), unless the listing
-/// was cut short.
 fn listed(store: &mut Store, source: &mut SourceRun, output: &Value) -> Result<(), Error> {
     let internal = |e: String| Error::internal(e);
     if let Some(label) = output["label"].as_str() {
@@ -528,12 +476,6 @@ fn listed(store: &mut Store, source: &mut SourceRun, output: &Value) -> Result<(
     Ok(())
 }
 
-/// A `read` batch: a part of a file's rows, committed with the file's last part, or the file's
-/// error (its old rows stay; the parser's reason is the source's error). A file with a row before
-/// 2000 or more than a day after now, or with more than `MAX_STAGED_ROWS` rows, fails (its old rows
-/// stay) and the job goes on: its later parts are dropped. A keyed row (from a producer at schema
-/// 2) is an event of the file; a key seen again in the file replaces the event. The file is stored
-/// as read at the producer's schema.
 #[allow(clippy::too_many_arguments)]
 fn read_batch(
     store: &mut Store,
@@ -551,7 +493,6 @@ fn read_batch(
         .ok_or_else(|| Error::invalid_request("a batch names a file the job does not read"))?
         .to_string();
     if let Some(e) = value.get("error") {
-        // A file already refused was counted, with its reason, when it was.
         let counted = staged.remove(&file).is_some_and(|s| s.refused);
         if !counted {
             let why: String = e.as_str().unwrap_or_default().chars().take(512).collect();
@@ -614,8 +555,6 @@ fn read_batch(
             staged.remove(&file);
             done.insert(file);
         } else {
-            // Its later parts are taken and dropped until the last: refusing them would end the
-            // whole job.
             *entry = Staged {
                 refused: true,
                 ..Staged::default()

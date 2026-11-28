@@ -1,5 +1,3 @@
-//! Expected bytes here are written out by hand, never worked out by the package's code.
-
 use crate::hermes::{apply, read_back, yaml11_not_text, Settings};
 use crate::yaml::{leaves, Yamls};
 use crate::{default_home, recipe, settings};
@@ -8,8 +6,6 @@ use serde_json::json;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-/// A person's config.yaml: their own endpoint selected with a key variable, the old app's legacy
-/// provider, other settings and comments.
 const CONFIG: &str = "# The person's Hermes Agent settings.
 model:
   provider: ollama-local # their own endpoint
@@ -107,7 +103,6 @@ fn apply_turns_a_plain_text_model_into_the_mapping_and_creates_absent_files() {
 
 #[test]
 fn clear_takes_out_pluxys_values_keeping_the_persons_edits() {
-    // The person changes their terminal backend and adds per-model metadata under pluxy.
     let current = APPLIED
         .replace("backend: local", "backend: docker")
         .replace(
@@ -129,7 +124,6 @@ fn clear_takes_out_pluxys_values_keeping_the_persons_edits() {
             "  pluxy:\n    models:\n      gpt-6.1-sol:\n        context_length: 400000\ncustom_providers:"
         )
     );
-    // Untouched since the apply: the original bytes come back.
     assert_eq!(
         Yamls
             .merge(
@@ -186,7 +180,6 @@ fn read_back_says_what_the_file_holds_never_the_key() {
             "provider": "custom:pluxy", "model": "gpt-6.1-sol", "legacy": true})
     );
     assert!(!v.to_string().contains("k-1"));
-    // Another core's address, another provider selected, or a key command: needs an update.
     let other = read_back(Some(APPLIED.as_bytes()), Some("http://h:1")).unwrap();
     assert_eq!(other["state"], "needs-update");
     let elsewhere = APPLIED.replace("provider: custom:pluxy", "provider: openrouter");
@@ -199,7 +192,6 @@ fn read_back_says_what_the_file_holds_never_the_key() {
         read_back(Some(cmd.as_bytes()), None).unwrap()["state"],
         "needs-update"
     );
-    // An address, model or camelCase key that Hermes reads before (or for) pluxy's: an update.
     for extra in [
         "base_url: http://x/v1",
         "url: http://x/v1",
@@ -221,7 +213,6 @@ fn read_back_says_what_the_file_holds_never_the_key() {
             "{extra}"
         );
     }
-    // Hermes's other spelling for the key is pluxy's too.
     let bare = APPLIED.replace("provider: custom:pluxy", "provider: Pluxy");
     assert_eq!(
         read_back(Some(bare.as_bytes()), None).unwrap()["state"],
@@ -276,7 +267,6 @@ fn a_key_with_yaml_syntax_is_quoted_and_reads_back_as_itself() {
     assert_eq!(v["providers"]["pluxy"]["api_key"], "k:#1");
 }
 
-/// An environment holding only vars.
 fn env(vars: &[(&str, &Path)]) -> impl Fn(&str) -> Option<OsString> {
     let vars: Vec<(String, OsString)> = vars
         .iter()
@@ -297,14 +287,12 @@ fn the_default_file_follows_hermess_active_profile_on_each_system() {
     let home = temp("profile-home");
     let local = temp("profile-local");
     let vars = env(&[("HOME", &home), ("LOCALAPPDATA", &local)]);
-    // hermes_constants.py: ~/.hermes, and %LOCALAPPDATA%\hermes on Windows.
     for (os, root) in [
         ("linux", home.join(".hermes")),
         ("macos", home.join(".hermes")),
         ("windows", local.join("hermes")),
     ] {
         std::fs::create_dir_all(root.join("profiles").join("work")).unwrap();
-        // Linux and macOS share ~/.hermes: each starts with no active profile.
         let _ = std::fs::remove_file(root.join("active_profile"));
         assert_eq!(default_home(os, &vars).unwrap(), root, "{os}");
         std::fs::write(root.join("active_profile"), "default\n").unwrap();
@@ -323,8 +311,6 @@ fn the_default_file_follows_hermess_active_profile_on_each_system() {
         std::fs::write(root.join("active_profile"), "../x\n").unwrap();
         assert!(default_home(os, &vars).is_err());
     }
-    // Windows with no LOCALAPPDATA, a blank one (Hermes strips it) or one that is not a full path:
-    // AppData\Local in the home folder, as Hermes falls back.
     let fallback = home.join("AppData").join("Local").join("hermes");
     assert_eq!(
         default_home("windows", &env(&[("HOME", &home)])).unwrap(),
@@ -348,8 +334,6 @@ fn the_recipe_starts_the_installers_hermes_or_the_one_on_path() {
     for os in ["linux", "macos", "windows"] {
         assert_eq!(program(os), "hermes", "{os}");
     }
-    // The installers' copies: install.sh's ~/.local/bin/hermes, install.ps1's
-    // %LOCALAPPDATA%\hermes\bin\hermes.exe. Each is taken where this system would run it.
     let unix = home.join(".local").join("bin").join("hermes");
     let windows = local.join("hermes").join("bin").join("hermes.exe");
     for p in [&unix, &windows] {
@@ -363,7 +347,6 @@ fn the_recipe_starts_the_installers_hermes_or_the_one_on_path() {
         std::fs::set_permissions(&unix, std::fs::Permissions::from_mode(0o755)).unwrap();
         std::fs::set_permissions(&windows, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
-    // A file without an extension is no program on Windows.
     let unix_program = if cfg!(unix) {
         json!(unix)
     } else {
@@ -398,7 +381,6 @@ fn a_backup_diff_reads_settings_by_name() {
 
 #[test]
 fn apply_keeps_the_persons_model_metadata_under_pluxys_provider() {
-    // The native check's stow file holds the same bytes (next/app/native/hermes.ts).
     let before =
         "providers:\n  pluxy:\n    models:\n      my-model:\n        context_length: 32768\n";
     let out = text(apply(Some(before.as_bytes()), &s("gpt-6.1-sol")).unwrap());
@@ -410,7 +392,6 @@ fn apply_keeps_the_persons_model_metadata_under_pluxys_provider() {
 
 #[test]
 fn apply_after_clear_keeps_the_persons_edits() {
-    // The native check's clear step applies again over the cleared file (next/app/native/hermes.ts).
     let edited = |s: &str| {
         s.replace("backend: local", "backend: docker")
             .replace("custom_providers:", "  pluxy:\n    models:\n      gpt-6.1-sol:\n        context_length: 400000\ncustom_providers:")
@@ -430,7 +411,6 @@ fn apply_after_clear_keeps_the_persons_edits() {
 
 #[test]
 fn the_yaml_1_1_check_refuses_only_what_yaml_1_1_reads_as_something_else() {
-    // Text in YAML 1.1: hex keys, UUIDs, model IDs with digits.
     for text in [
         "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
         "deadbeef0123",
@@ -447,7 +427,6 @@ fn the_yaml_1_1_check_refuses_only_what_yaml_1_1_reads_as_something_else() {
     ] {
         assert!(!yaml11_not_text(text), "{text:?} is text");
     }
-    // Not text in YAML 1.1.
     for other in [
         "",
         "y",
@@ -494,7 +473,6 @@ fn apply_replaces_a_document_that_is_only_null_with_a_mapping() {
         assert_eq!(v["model"]["provider"], "custom:pluxy", "{doc:?}: {out}");
         assert_eq!(v["providers"]["pluxy"]["api_key"], "k-1", "{doc:?}: {out}");
     }
-    // A null pluxy entry is an absent one.
     let out = text(apply(Some(b"providers:\n  pluxy: ~\n"), &s("m")).unwrap());
     assert!(out.contains("    api_key: k-1\n"), "{out}");
 }

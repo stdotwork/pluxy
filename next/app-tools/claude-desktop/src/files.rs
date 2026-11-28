@@ -2,20 +2,14 @@ use pluxy_program::Error;
 use pluxy_transactions::{merge_value, Json, Merge};
 use serde_json::{json, Map, Value};
 
-/// pluxy's configuration in Claude Desktop's library: the old desktop app's ID, so a person moving
-/// from it updates the same entry.
 pub const PROFILE_ID: &str = "00000000-0000-4000-8000-000000831700";
-/// Its name in Claude Desktop's configuration list.
 const PROFILE_NAME: &str = "pluxy";
-/// The most model rows one apply takes.
 pub const MODELS_MAX: usize = 16;
-/// The longest model text the old app took.
 const MODEL_MAX: usize = 240;
 
 /// The key slot Claude Desktop seals in place (with the device's keystore) at its next launch.
 const KEY: &str = "inferenceGatewayApiKey";
 
-/// The keys apply sets in the gateway profile, in the order it writes them.
 const PROFILE_KEYS: [&str; 9] = [
     "inferenceProvider",
     "inferenceGatewayBaseUrl",
@@ -84,7 +78,6 @@ const OTHER_FAMILIES: &[&str] = &[
     "kat-coder",
     "dpsk",
 ];
-/// Its whole-word patterns: `ling`, `unic`, `k2.`, `m2.`, `ds-` after a word boundary.
 const OTHER_WORDS: &[&str] = &["ling", "unic"];
 const OTHER_WORD_PREFIXES: &[&str] = &["k2.", "m2.", "ds-"];
 
@@ -92,13 +85,11 @@ fn word_char(c: u8) -> bool {
     c.is_ascii_alphanumeric() || c == b'_'
 }
 
-/// Whether name, in lower case, names another model family the way Claude Desktop's pattern does.
 fn other_family(name: &str) -> bool {
     if OTHER_FAMILIES.iter().any(|f| name.contains(f)) {
         return true;
     }
     let b = name.as_bytes();
-    // `phi` followed by a digit.
     if name
         .match_indices("phi")
         .any(|(i, _)| b.get(i + 3).is_some_and(u8::is_ascii_digit))
@@ -115,8 +106,6 @@ fn other_family(name: &str) -> bool {
         .any(|w| name.match_indices(w).any(|(i, _)| starts_word(i)))
 }
 
-/// Whether Claude Desktop keeps name as a gateway model: it looks like an Anthropic model (a
-/// family name, `claude` or `anthropic` in it) and names no other family.
 pub fn anthropic_name(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     if other_family(&n) {
@@ -137,7 +126,6 @@ pub fn anthropic_name(name: &str) -> bool {
             .any(|f| n.contains(f))
 }
 
-/// The family tier Claude Desktop groups a model under, from its name (the old app's rule).
 fn family_tier(name: &str) -> Option<&'static str> {
     let n = name.to_ascii_lowercase();
     FAMILIES.into_iter().find(|f| {
@@ -147,8 +135,6 @@ fn family_tier(name: &str) -> Option<&'static str> {
     })
 }
 
-/// One model row: the model the core serves, the name Claude Desktop uses for it (empty: the
-/// model's own) and whether its 1M-context variant is offered.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
     pub model: String,
@@ -157,7 +143,6 @@ pub struct Row {
 }
 
 impl Row {
-    /// The name Claude Desktop sends to the gateway.
     fn name(&self) -> &str {
         if self.alias.is_empty() {
             &self.model
@@ -167,7 +152,6 @@ impl Row {
     }
 }
 
-/// What Apply writes: the core's address, the client key and the model rows.
 #[derive(Debug)]
 pub struct Settings {
     pub base_url: String,
@@ -192,7 +176,6 @@ fn model_text(v: &Value, what: &str, may_be_empty: bool) -> Result<String, Error
 }
 
 impl Settings {
-    /// The settings an apply's input names, with key, the secret its `key` field delivered.
     pub fn from_input(input: &Value, key: &str) -> Result<Settings, Error> {
         let base_url = input["base_url"].as_str().unwrap_or_default();
         let url_ok = (base_url.starts_with("http://") || base_url.starts_with("https://"))
@@ -256,8 +239,6 @@ impl Settings {
         })
     }
 
-    /// The rows as Claude Desktop's `inferenceModels`: the first is its default model, the first
-    /// of each tier that tier's default.
     fn models(&self) -> Value {
         let mut tiers: Vec<&str> = Vec::new();
         let list = self.rows.iter().map(|r| {
@@ -281,7 +262,6 @@ impl Settings {
     }
 }
 
-/// Which of the three files: their order in the set.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum File {
     Deployment,
@@ -301,9 +281,6 @@ impl File {
     }
 }
 
-/// The file in bytes (none, or only white space: an empty one), refused unless Claude Desktop
-/// would take it as its own: strict JSON, an object, and for the profile and the index the
-/// shapes Claude Desktop reads.
 pub fn parse(file: File, bytes: Option<&[u8]>) -> Result<Map<String, Value>, Error> {
     let Some(bytes) = bytes.filter(|b| !b.iter().all(u8::is_ascii_whitespace)) else {
         return Ok(Map::new());
@@ -339,12 +316,9 @@ pub fn parse(file: File, bytes: Option<&[u8]>) -> Result<Map<String, Value>, Err
     Ok(root)
 }
 
-/// The file as Apply leaves it: before (the file now, None if there is none) with Claude Desktop
-/// pointed at the core through s. Everything else in it stays.
 pub fn apply(file: File, before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
     let mut root = parse(file, before)?;
     match file {
-        // The person's sign-in choice, as Claude Desktop's own chooser writes it.
         File::Deployment => {
             root.insert("deploymentMode".into(), json!("3p"));
         }
@@ -354,9 +328,7 @@ pub fn apply(file: File, before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>,
                 ("inferenceGatewayBaseUrl", json!(s.base_url)),
                 (KEY, json!(s.key)),
                 ("inferenceGatewayAuthScheme", json!("bearer")),
-                // Only the key above, no helper or sign-in that would win over it.
                 ("inferenceCredentialKind", json!("static")),
-                // The model IDs below are full ones: no discovery, no bootstrap overlay.
                 ("modelDiscoveryEnabled", json!(false)),
                 ("bootstrapEnabled", json!(false)),
                 ("disableDeploymentModeChooser", json!(true)),
@@ -368,8 +340,8 @@ pub fn apply(file: File, before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>,
             root.shift_remove("selfHostedUrl");
         }
         File::Meta => {
-            // The hybrid pointer wins over appliedId; Claude Desktop's own "apply locally" drops
-            // it too, and Clear and Restore Backup bring it back.
+            // The hybrid pointer wins over appliedId; Claude Desktop's own "apply locally" drops it
+            // too.
             root.shift_remove("hybridPointer");
             root.insert("appliedId".into(), json!(PROFILE_ID));
             let entries = root
@@ -386,8 +358,6 @@ pub fn apply(file: File, before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>,
     Json::render(&Value::Object(root))
 }
 
-/// What a preview shows of the three files, never the key: whether they point Claude Desktop at
-/// a core (at base_url, when given), and the rows the form shows.
 pub fn read_back(
     deployment: Option<&[u8]>,
     profile: Option<&[u8]>,
@@ -405,7 +375,6 @@ pub fn read_back(
         .into_iter()
         .flatten()
         .filter_map(|e| {
-            // An entry may be a bare model ID.
             let (name, label) = match e {
                 Value::String(n) => (n.as_str(), None),
                 Value::Object(o) => (
@@ -452,10 +421,6 @@ pub fn read_back(
     }))
 }
 
-/// The JSON merge for Clear (and for keeping the person's edits in the original on a new apply),
-/// refusing a file Claude Desktop would not take first, with Claude Desktop's own rewrites left
-/// out of the person's edits: the key slot, which it seals in place, stays pluxy's while applied,
-/// and pluxy's entry leaves the library's index unless the original had it.
 pub struct Checked;
 
 impl Merge for Checked {
@@ -499,8 +464,6 @@ impl Merge for Checked {
     }
 }
 
-/// The JSON value of a file's bytes (None: no file); only white space is an empty object, as
-/// [`parse`] reads it.
 fn value(bytes: Option<&[u8]>) -> Result<Option<Value>, Error> {
     match bytes {
         None => Ok(None),
@@ -509,9 +472,6 @@ fn value(bytes: Option<&[u8]>) -> Result<Option<Value>, Error> {
     }
 }
 
-/// Which of the three files pluxy applied, from the whole set of values apply writes into it:
-/// every profile key, pluxy's `appliedId` with its entry, or the third-party deployment mode.
-/// Anything else is merged as a plain JSON object, the deployment file's rule.
 fn which(applied: Option<&Value>) -> File {
     let Some(a) = applied.and_then(Value::as_object) else {
         return File::Deployment;
