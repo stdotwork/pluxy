@@ -289,9 +289,10 @@ Settings opens on **General** and groups its topics into **This device** (**Gene
 ## Order & fallback
 
 - **Address:** `#/routing` (`data-page="routing"`), tab **Order & fallback**.
-- **Header action and refresh:** shows `Updated {when}` and **Refresh**, which clears cached limit
-  reads and reloads accounts, routing rules, fallback chains, served models, config format and
-  status. The page does not auto-refresh on a timer. If a refresh fails over loaded data, a warning
+- **Header action and refresh:** shows `Updated {when}` and **Refresh**, which marks the kept limit
+  reads out of date and reloads accounts, routing rules, fallback chains, served models, config
+  format and status. Only limit reads refresh on their own: each is read again once it is 5 minutes
+  old (checked every 30 seconds). If a refresh fails over loaded data, a warning
   notice names when the shown data was read and offers **Try again** to reload everything.
 - **Account order:**
   - **Empty states:** when core has no accounts, shows **No accounts yet.** and **+ Add an
@@ -350,7 +351,7 @@ Settings opens on **General** and groups its topics into **This device** (**Gene
 | **Accounts to try per round** | **More rules** | `routing.max_accounts` | `0` tries every account |
 | **Longest wait for a free account (seconds)** | **More rules** | `routing.max_wait_ms` | `0` never waits |
 | **Rest an account after it fails** | **More rules** | `routing.disable_cooling` | Inverted: off sets `disable_cooling` to `true` |
-| **Rest after a provider error (seconds)** | **More rules** | `routing.transient_error_cooldown_ms` | `0` uses core's backoff (1 second to 1 minute); `-1` never rests |
+| **Rest after a provider error (seconds)** | **More rules** | `routing.transient_error_cooldown_ms` | `0` uses pluxy's own wait, from 1 second up to a minute; `-1` never rests |
 | **Show tools when a limit resets** | **More rules** | `routing.quota_response_mode` | On sets `usage-limit`; off sets `retryable` |
 | **Prefixed accounts answer only prefixed names** | **More rules** | `routing.force_model_prefix` | Prefixed accounts answer only names carrying their prefix |
 
