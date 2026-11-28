@@ -821,6 +821,58 @@ func TestManageSettings(t *testing.T) {
 	}
 }
 
+func TestManageTransientErrorCooldownRoundTrip(t *testing.T) {
+	t.Parallel()
+	patchBody := func(v float64) string {
+		t.Helper()
+		b, err := json.Marshal(map[string]any{
+			"routing": map[string]any{
+				"cooldown": map[string]any{
+					"transient-error-cooldown-seconds": v,
+				},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	for _, f := range formats() {
+		t.Run(f.name, func(t *testing.T) {
+			c := startManaged(t, f.yaml)
+			for _, tc := range []struct {
+				name string
+				want float64
+			}{
+				{"disabled", -1},
+				{"core backoff", 0},
+				{"seconds", 20},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					var reply settingsReply
+					if err := json.Unmarshal(c.expect(t, http.StatusOK, http.MethodPatch, "/settings", patchBody(tc.want)), &reply); err != nil {
+						t.Fatal(err)
+					}
+					if got := reply.Routing.Cooldown.TransientErrorCooldownSeconds; got != tc.want {
+						t.Errorf("PATCH reply = %v, want %v", got, tc.want)
+					}
+					first := c.settings(t).Routing.Cooldown.TransientErrorCooldownSeconds
+					if first != tc.want {
+						t.Errorf("GET /settings = %v, want %v", first, tc.want)
+					}
+					code, b := c.call(t, http.MethodPatch, "/settings", patchBody(first))
+					if code != http.StatusOK {
+						t.Fatalf("write-back PATCH (%v) = %d: %s", first, code, b)
+					}
+					if second := c.settings(t).Routing.Cooldown.TransientErrorCooldownSeconds; second != tc.want {
+						t.Errorf("GET /settings after write-back = %v, want %v", second, tc.want)
+					}
+				})
+			}
+		})
+	}
+}
+
 func TestManageSettingsRefusals(t *testing.T) {
 	for _, f := range formats() {
 		t.Run(f.name, func(t *testing.T) {
