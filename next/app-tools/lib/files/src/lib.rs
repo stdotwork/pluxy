@@ -53,6 +53,8 @@ pub fn create_private_dir_all(path: &Path) -> io::Result<()> {
     imp::create_private_dir_all(path)
 }
 
+/// On Windows, in a folder whose inherited entries deny OWNER RIGHTS the right to change an access
+/// list, this (and `create_private_dir`) is refused with `PermissionDenied`
 pub fn create_new_private(path: &Path) -> io::Result<File> {
     imp::create_new_private(path)
 }
@@ -69,11 +71,14 @@ pub fn make_private_open(file: &File) -> io::Result<()> {
     imp::make_private_open(file)
 }
 
+/// in the system's text form (SDDL), with whether it is protected (`D:P(…)`) or takes up its
+/// folder's (`D:AI(…)`, inherited entries marked `ID`).
 #[cfg(windows)]
 pub fn access_list(file: &File) -> io::Result<String> {
     imp::access_list(file)
 }
 
+/// protected if it says so; else it takes up its folder's inheritable entries besides its own.
 #[cfg(windows)]
 pub fn set_access_list(file: &File, sddl: &str) -> io::Result<()> {
     imp::set_access_list(file, sddl)
@@ -134,6 +139,8 @@ pub fn others_may_write(path: &Path) -> io::Result<bool> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Change {
     Any,
+    /// Adding to it does not count, which Windows lets every account do in `C:\` and
+    /// `C:\ProgramData`.
     Entries,
 }
 
@@ -466,8 +473,7 @@ mod imp {
                 file: u128::from_le_bytes(info.FileId.Identifier),
             });
         }
-        // A file system with no 128-bit IDs (FAT32, exFAT): its 64-bit index, the same for every
-        // file on that volume.
+        // A file system with no 128-bit IDs (FAT32, exFAT): its 64-bit index
         let mut info = BY_HANDLE_FILE_INFORMATION::default();
         ok(unsafe { GetFileInformationByHandle(handle(file), &mut info) })?;
         Ok(Id {
@@ -494,6 +500,7 @@ mod imp {
         })
     }
 
+    /// On Windows a new folder inherits its parent's access list
     pub fn create_private_dir_all(path: &Path) -> io::Result<()> {
         fs::create_dir_all(path)
     }

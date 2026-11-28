@@ -97,7 +97,7 @@ fn terminal(app: &str, program: &str, args: &[&str]) -> Result<(), String> {
         .ok_or("the execution program's path is not UTF-8")?;
 
     let dir = temporary()?.join(format!("pluxy-launch-{}", random()?));
-    // Terminal types the file's path into its shell: keep it to letters, digits and `/._-`.
+    // Terminal types the file's path into its shell
     let plain = dir.to_str().is_some_and(|d| {
         d.chars()
             .all(|c| c.is_ascii_alphanumeric() || "/._-".contains(c))

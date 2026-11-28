@@ -69,8 +69,7 @@ const NOT_INSTALLED: [&str; 2] = [
 ];
 
 /// the `wsl.exe` on GitHub's windows-latest exits 0 with no name when there is no distribution.
-/// The output of a listing that failed is never read as names: its text may be a translated
-/// sentence.
+/// its text may be a translated sentence.
 pub fn listing(
     code: i32,
     stdout: &[u8],

@@ -5,8 +5,7 @@ use std::collections::BTreeMap;
 use store::{Events, Rows};
 use sync::Host;
 
-/// A test declares it before the stores in it, so they are dropped (closed) first: Windows does not
-/// remove a file that is still open.
+/// Windows does not remove a file that is still open.
 struct Dir(PathBuf);
 
 impl Dir {

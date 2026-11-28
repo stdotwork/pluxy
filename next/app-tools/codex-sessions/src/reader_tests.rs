@@ -559,7 +559,7 @@ fn a_database_that_cannot_be_opened_is_a_warning_that_names_it_once_and_not_sqli
     #[cfg(windows)]
     deny_reading(&db, true);
     if fs::File::open(&db).is_ok() {
-        return;
+        return; // running as root: nothing is unreadable
     }
     let page = list(&root, 0, 50);
     #[cfg(unix)]

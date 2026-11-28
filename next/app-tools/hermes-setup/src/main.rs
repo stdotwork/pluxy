@@ -124,6 +124,7 @@ fn config_of(bytes: Option<&[u8]>, base_url: Option<&str>) -> Value {
         .unwrap_or_else(|e| json!({"state": "refused", "reason": e.message}))
 }
 
+/// Hermes would expand it (`${`)
 fn plain(s: &str) -> bool {
     !yaml11_not_text(s)
         && !s.contains("${")

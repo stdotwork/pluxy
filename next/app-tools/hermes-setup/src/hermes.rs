@@ -269,7 +269,7 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
     if p.get("enabled").is_some_and(|e| e != &json!(true)) {
         p.shift_remove("enabled");
     }
-    // A plain-text model is the default model: it becomes a mapping, as Hermes itself does.
+    // A plain-text model is the default model: as Hermes itself does.
     if root.get("model").is_some_and(Value::is_string) {
         root.insert("model".into(), json!({}));
     }

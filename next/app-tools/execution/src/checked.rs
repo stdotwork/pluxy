@@ -1,5 +1,5 @@
 //! libc has no bindings for the access list calls: they are libSystem's (acl(3), filesec(3),
-//! `lstatx_np`, membership(3)), declared here.
+//! `lstatx_np`, membership(3))
 
 use std::ffi::c_void;
 use std::fs::File;
@@ -37,10 +37,11 @@ extern "C" {
     fn filesec_free(fsec: *mut c_void);
 }
 
+/// macOS cannot execute a descriptor, so the path f has now (`F_GETPATH`, links resolved).
+/// f runs by its own path, wherever it was renamed to
 pub fn exec_target(f: &File) -> Result<PathBuf, String> {
     use std::os::unix::ffi::OsStrExt;
     let mut buf = vec![0u8; libc::MAXPATHLEN as usize];
-    // SAFETY: buf has MAXPATHLEN bytes, as F_GETPATH needs.
     if unsafe { libc::fcntl(f.as_raw_fd(), libc::F_GETPATH, buf.as_mut_ptr()) } != 0 {
         return Err(format!(
             "finding the program's path: {}",
@@ -133,7 +134,7 @@ pub fn secure(path: &Path) -> Result<(), String> {
 /// There macOS shows each file as owned by the volume's owner, or, when it has none, by user 99
 /// (`_unknown`), which it reports to whoever asks as their own number, and lets them change the
 /// file as its owner (xnu's `vnode_attr_handle_uid_and_gid`): no owner, mode or access list read
-/// there says who can change it.
+/// there says who can change it. A link in path is followed (`statfs`)
 fn ownership_ignored(path: &Path) -> io::Result<Option<PathBuf>> {
     use std::os::unix::ffi::{OsStrExt, OsStringExt};
     let c = std::ffi::CString::new(path.as_os_str().as_bytes())
@@ -171,6 +172,10 @@ fn acl_refusal(
 ) -> Option<String> {
     let names = if folder { FOLDER_CHANGES } else { FILE_CHANGES };
     entries.iter().find_map(|e| {
+        // A deny entry never does (a home folder carries `group:everyone deny delete`)
+        // a folder's `delete` lets that user, below a sticky folder anyone may add to, move the
+        // folder aside and put their own in its place; and an `OWNER@` entry (from a network
+        // volume) fails too: its UUID reads as a group (number 10), not as the file's owner.
         if !e.allow || e.only_inherit {
             return None;
         }
@@ -316,7 +321,7 @@ fn status(path: &Path) -> io::Result<(libc::stat, Vec<Entry>)> {
     if fsec.is_null() {
         return Err(io::Error::last_os_error());
     }
-    // a list given back by filesec_get_property is a copy, freed below.
+    // a list given back by filesec_get_property is a copy
     let read = unsafe {
         let mut sb: libc::stat = std::mem::zeroed();
         if lstatx_np(p.as_ptr(), &mut sb, fsec) != 0 {

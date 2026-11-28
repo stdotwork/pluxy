@@ -51,6 +51,7 @@ pub fn parse(lines: &mut LineReader, out: &mut dyn Out) -> Result<(), Error> {
             sample = since(&current, &total);
             total = current;
         }
+        // Codex stamps every line.
         let Some(time) = timestamp(&value) else {
             continue;
         };

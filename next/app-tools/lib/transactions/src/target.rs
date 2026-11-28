@@ -591,6 +591,7 @@ impl Target {
                         .iter()
                         .any(|p| p.is_empty() || *p == "." || *p == "..")
                     || path.contains('\0')
+                    // A backslash is a separator on Windows
                     || path.contains('\\')
                 {
                     return Err(Error::invalid_request(format!(
@@ -634,7 +635,7 @@ impl Target {
                 }
                 let last = parts[parts.len() - 1];
                 let last = on_disk_name(&dir, Path::new(last), &at.join(last))?;
-                // Part by part: a long-form Windows path (`\\?\…`) takes `/` as a letter.
+                // a long-form Windows path (`\\?\…`) takes `/` as a letter.
                 let mut target = croot.clone();
                 target.extend(&parts[..parts.len() - 1]);
                 target.push(&last);

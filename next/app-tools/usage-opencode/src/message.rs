@@ -1,6 +1,6 @@
 //! OpenCode's `tokens` are `{input, output, reasoning, cache: {read, write}}`, input without cache
 //! reads and writes, output the visible output without reasoning (OpenCode's
-//! `packages/core/src/session/usage.ts`); a provider total some older messages carry is not used.
+//! `packages/core/src/session/usage.ts`)
 
 use crate::hash;
 use pluxy_program::Error;

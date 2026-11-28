@@ -183,6 +183,8 @@ pub fn own_parser(program: &Path, args: &[String]) -> Result<(), Error> {
     Ok(())
 }
 
+/// Windows' System32 folder, as Windows reports it (`GetSystemDirectoryW`): never from the
+/// environment (its `SystemRoot` could name any folder).
 fn system32() -> Option<PathBuf> {
     use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
     let mut buf = [0u16; 261];
