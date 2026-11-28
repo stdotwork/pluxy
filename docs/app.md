@@ -84,7 +84,8 @@ pluxy run?**, two choices stacked, and one **Continue**:
 
 Once connected and signed in to a new pluxy with no installed providers and no accounts, the window
 opens **Set up pluxy** in the same focused window, one step at a time under a row of the three
-steps, with **Back** and **Continue** (quiet until the step is done, filled after):
+steps, with **Back** (from step 2) and, on steps 1 and 2, **Continue** (quiet until the step is done,
+filled after):
 
 1. Add your AI providers and accounts. Providers whose coding tool is installed or signed in on this
    computer are ticked for you (for example Claude when Claude Code is installed, and Codex when
