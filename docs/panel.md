@@ -417,9 +417,10 @@ single notice linking to **Turn it on in Config** (`#/config/logging`).
     (**Connected**, **Installed · not connected**, **Settings need update**, **Cannot change
     settings**, **Not installed**, or **Not checked**), settings file path (shortened when **Hide
     names** is on), and action.
-  - At most one filled primary button appears on the page: the first installed tool with **Settings
-    need update** (its **Connect** / **Connect again** or **Set up** button, unless **New key** is
-    open), or **New key** in **Keys** when no tool needs an update.
+  - Outside an open form, at most one filled primary button appears on the page: the first
+    installed tool with **Settings need update** that has settings to paste and no host action
+    (its **Connect** / **Connect again** or **Set up** button, unless **New key** is open), or
+    **New key** in **Keys** when no tool needs an update.
   - Tools without paste snippets (**Claude Desktop**, **Grok Build**, **Hermes Agent**) read **Set
     up from the desktop app** (and a footer note says the same unless all three appear as rows).
   - Warns with an **Add an account** link (`#/add-account`) when pluxy has no accounts. On cores
@@ -440,7 +441,8 @@ single notice linking to **Turn it on in Config** (`#/config/logging`).
     any (otherwise the best-matching served chat model, or leaves model settings alone when core
     serves no chat model yet), and merges pluxy's settings into the tool's file in the home folder
     of the user core runs as. Other settings stay, except that for Claude Code it removes
-    `env.ANTHROPIC_API_KEY`, which **Disconnect** puts back. It tightens the file to owner-only:
+    `env.ANTHROPIC_API_KEY`, which **Disconnect** puts back, and for Codex it removes `env_key` and
+    `requires_openai_auth` under `[model_providers.pluxy]`. It tightens the file to owner-only:
     `0600` for a new file, or group and other access removed from an existing one:
     - What each tool's file gets is in [clients.md](clients.md#what-each-tool-gets).
     - Core refuses symlinks, non-regular files, files larger than 2 MiB, files or folders owned by
@@ -468,7 +470,7 @@ single notice linking to **Turn it on in Config** (`#/config/logging`).
      sets the model **Connect** writes for that tool; when none are served, keeps `<model-id>` and
      links to **Models your tools can ask for** on **System**) and config file snippet(s) with
      **Copy**.
-  3. Restart the tool to load the new settings.
+  3. Start the tool again so it reads the new settings.
 - **Point a tool at pluxy** (side pane, accessible region **Address for tools**): switches between
   **OpenAI** (`/v1`), **Claude** (origin) and **Gemini** (origin) to display the matching **Base
   URL** with **Copy** (or notes when pluxy's address is not known yet), and shows the first client
@@ -476,18 +478,18 @@ single notice linking to **Turn it on in Config** (`#/config/logging`).
   viewing a local core, states **Only programs on this computer can reach it.** or **Other computers
   on your network can reach it too.**, and links to **Addresses for other programs** on **System**
   (`#/system`).
-- **Keys:** titled **Keys ({count})** once loaded, lists every client key with its name (and masked
-  value, or masked key if unnamed), 7-day request count (`{count} request this week`,
-  `{count} requests this week`, or `Not used this week`), and an actions menu button
-  (`Actions for {name}`). When no keys exist, shows **No keys. Until there is one, any program that
-  reaches pluxy can use it.** and **New key**. A footer note reminds you that a key is shown only
-  once, when it is made.
+- **Keys:** titled **Keys ({count})** once loaded, lists every client key with its name and masked
+  value (an unnamed key shows as `Key {masked}`, with no second line), 7-day request count
+  (`{count} request this week`, `{count} requests this week`, or `Not used this week`), and an
+  actions menu button (`Actions for {name}`). When no keys exist, shows **No keys. Until there is
+  one, any program that reaches pluxy can use it.** and **New key**. While keys are listed, a footer
+  note says a key is shown only once, when it is made.
   - **New key:** opens an inline form with an optional **Name** (up to 64 characters), **Make key**,
     and **Cancel**. Creating a key displays its full value once with **Copy** and **Close** (held
     only in page memory until closed, deleted, or you leave the page).
   - **Rename** (in the row's actions menu): opens an inline input (up to 64 characters) with
-    **Save** and **Cancel** to edit the key's label (`client_key_labels`). Hidden with a notice if
-    core does not support renaming keys.
+    **Save** and **Cancel** to edit the key's label (`client_key_labels`). If core answers that it
+    cannot rename keys, **Rename** is hidden and a notice says so.
   - **Delete** (in the row's actions menu): disabled when only one key remains (with a row note to
     add another key first). Otherwise opens an inline confirmation (**Yes, delete** / **Cancel**)
     before deleting the key.
