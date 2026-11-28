@@ -33,6 +33,7 @@ export interface Kit {
   unauthorized(): void;
   /** Called after an extension changed (installed, enabled, removed): its pages may differ. */
   extensionsChanged(): void;
+  setupFirstRun?(first: boolean): void;
 }
 
 export const KitContext = createContext<Kit | null>(null);

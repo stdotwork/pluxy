@@ -11,7 +11,7 @@ const AA = 4.5;
 async function open(page: Page, theme: string, appearance: (typeof APPEARANCES)[number]) {
   await core.mgmt("PUT", "/theme", { id: theme });
   await page.emulateMedia({ colorScheme: appearance });
-  await openPanel(page, core);
+  await openPanel(page, core, "/panel/#/tools");
   await signIn(page, core);
   await goTo(page, "Tools");
   await expect(page.locator('[data-part="tool-row"]').filter({ hasText: "Claude Code" })).toBeVisible();

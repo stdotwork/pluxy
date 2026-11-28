@@ -64,6 +64,8 @@ Settings opens on **General** and groups its topics into **This device** (**Gene
   (`#/add-account`), **Guided setup** (`#/setup`), provider quick links (**Claude**, **ChatGPT
   (Codex)**, **Gemini**, **Another service with an API key**, and **More**), a line listing detected
   coding tools (or `Next: connect a coding tool.`), and the **Point a tool at pluxy** card.
+- **Finish setting up pluxy:** after **Finish later** in Setup, a card at the top of Home lists the
+  three steps, which are done, **Continue setup** (`#/setup`) and **Hide**.
 - **Verdict strip and notices:** shows the current verdict headline and note — in priority order:
   safe mode, accounts needing you, provider status unread, nothing serving (with when the first
   waiting account returns), most 7-day requests failed, accounts waiting, or everything serving —
@@ -728,9 +730,13 @@ row if saving fails.
 - **Address:** `#/setup` (`data-page="setup"`), group **pluxy**. Titled **Set up pluxy** on a first
   run and **Setup** afterwards.
 - **First-run behavior:** on a first run, signing in with no page in the URL hash opens Setup
-  automatically in place of Home. If core does not serve `GET /setup` (404), Setup is omitted from
-  Settings.
-- **CLIProxyAPI import line** (shown above the steps when core detects a CLIProxyAPI setup):
+  automatically in place of Home, in a focused window with no navigation: one step on screen
+  (**Step {n} of 3**) under a row of the three steps, each a button that opens it, with **Back**
+  and **Continue** at the card's foot and **Finish later** at the top. After the first run Setup is
+  a checklist among the Settings topics, in the frame. If core does not serve `GET /setup` (404),
+  Setup is omitted from Settings.
+- **CLIProxyAPI import line** (shown when core detects a CLIProxyAPI setup: in step 1, under the
+  kinds, on a first run; above the steps afterwards):
   - **Preview import** runs a dry run and shows three folded lists (**Will import**, **Set
     differently in pluxy**, **Left out**).
   - **Import now** (available only from a current preview; a newer scan clears the preview) runs
@@ -744,18 +750,20 @@ row if saving fails.
   folded afterwards):
   1. **Your AI accounts:** tick provider kinds (detected kinds are pre-ticked with core's reason;
      additional kinds sit under **More ({count})**), press **Add {names}** to install them, then
-     sign in with the embedded **Add an account** form. Press **Continue** (once at least one
-     account can take requests) or **Skip**.
+     sign in with the embedded **Add an account** form. Press **Continue**, quiet until at least
+     one account can take requests and filled after.
   2. **Your coding tool:** shows the same coding-tool list, **Connect** / **Disconnect** actions
      (for Claude Code and Codex), and three-step **Set up** / **Set up by hand** snippets as
      **Tools** (keys made in **Set up** / **Set up by hand** stay in memory only while step 2 is
-     open). Press **Continue** / **Skip**, or **Refresh** to re-scan.
+     open). Press **Continue** (filled once a tool uses pluxy), or **Refresh** to re-scan.
   3. **Check it works:** choose an account (when 2 or more can be tested) and optionally **Choose a
      model**, then press **Send a test request**. The test is not listed in Activity or Usage. Press
      **Finish setup** (after passing), **Test again**, **Finish anyway**, or **Finish without
      testing**.
-- **Leaving setup:** on first run, **Leave setup for now** marks setup done and opens **Home**
-  (Setup stays under Settings). Afterwards, **Back to Home** returns to **Home**.
+- **Leaving setup:** on first run, **Finish later** marks setup done and opens **Home** with a
+  **Finish setting up pluxy** card (the three steps, what is left, **Continue setup** and **Hide**),
+  kept in this browser for this pluxy until setup is finished or the card hidden. Setup stays under
+  Settings. Afterwards, **Back to Home** returns to **Home**.
 - **Spends or deletes:** **Send a test request** spends one request against the chosen account
   (stated above the button). **Import now** writes imported accounts and settings only after you
   preview and confirm. In step 2, **Connect** and **Disconnect** write or revert the tool's
