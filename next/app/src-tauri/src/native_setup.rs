@@ -1,15 +1,3 @@
-//! The native test's Setup checks. `native/setup.ts` starts the app once per stage, with
-//! `PLUXY_APP_TEST_SETUP=<stage>`, in one session (its HOME, X server and bus), in managed mode on
-//! a first run: the session's core has nothing installed and no accounts, its bundled registry
-//! offers `pluxy/claude` as a pick, and a stand-in `claude` that prints `2.4.1 (Claude Code)`
-//! comes first on the PATH core inherits from the app. A curated device registry offers
-//! `pluxy/claude-code`, the Claude Code page's package, so the app offers to install it.
-//! The bundled test packages are not installed (`native_test.rs`).
-//!
-//! Every check prints `native-test: setup_check {"ok":...,"what":...}`; after holding a screen for
-//! a screenshot it prints `native-test: setup_shot {"name":...}`; a stage ends with
-//! `native-test: setup_report {"stage":...,"failed":...}` and quits.
-
 use super::{eval, log};
 use crate::MAIN;
 use serde_json::{json, Value};
@@ -17,7 +5,6 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 
 const PICK: &str = "pluxy/claude";
-/// session.ts captures the screen every 8 seconds: a screen held this long is in a capture.
 const HOLD: Duration = Duration::from_secs(12);
 
 #[derive(Default)]
@@ -60,13 +47,11 @@ fn until(app: &AppHandle, secs: u64, expr: &str) -> bool {
     .is_some()
 }
 
-/// Holds the screen so the session's next capture shows it, then says so.
 fn shot(name: &str) {
     std::thread::sleep(HOLD);
     log("setup_shot", json!({ "name": name }));
 }
 
-/// A call to core through the app's host, as the window's pages make it (`core_call`).
 fn core(app: &AppHandle, method: &str, path: &str) -> Value {
     let _ = main_eval(
         app,
@@ -82,7 +67,6 @@ fn core(app: &AppHandle, method: &str, path: &str) -> Value {
     .unwrap_or(Value::Null)
 }
 
-/// The page's title, its address and its text, for a check that says what it saw instead.
 fn page(app: &AppHandle) -> Value {
     main_eval(
         app,
@@ -91,15 +75,11 @@ fn page(app: &AppHandle) -> Value {
     .unwrap_or(Value::Null)
 }
 
-/// An expression for Claude Code's row in step 2.
 const TOOL_ROW: &str = "[...document.querySelectorAll('[data-part=tool-row]')].find((e) => e.textContent.includes('Claude Code'))";
-/// An expression for the Claude kind's row in step 1.
 const PICK_ROW: &str = "[...document.querySelectorAll('[data-part=setup-pick]')].find((e) => e.querySelector('strong')?.textContent === 'Claude')";
-/// An expression for the open step's title, or null.
 const OPEN_STEP: &str =
     "document.querySelector('[data-part=setup-step][data-state=open] h2')?.textContent ?? null";
 
-/// Claude Code's row in step 2: each link's text and address, and each button's text.
 fn tool_row(app: &AppHandle) -> Value {
     main_eval(
         app,
@@ -108,7 +88,6 @@ fn tool_row(app: &AppHandle) -> Value {
     .unwrap_or(Value::Null)
 }
 
-/// Presses the button whose text is label inside the step whose title starts with step.
 fn press(app: &AppHandle, step: &str, label: &str) -> bool {
     until(
         app,
@@ -134,7 +113,6 @@ fn go_step(app: &AppHandle, step: &str) -> bool {
 
 const FOCUSED: &str = "location.hash === '#/setup' && document.querySelector('[data-part=setup-focus] [data-part=page-title]')?.textContent === 'Set up pluxy' && document.querySelector('[data-part=nav]') === null";
 
-/// Presses the page's button whose text is label, wherever it is.
 fn press_any(app: &AppHandle, label: &str) -> bool {
     until(
         app,
@@ -240,10 +218,6 @@ fn first(c: &mut Checks, app: &AppHandle) {
     ) {
         return;
     }
-    // The add-on is offered by the curated registry and not installed: the row's one button
-    // installs it (asking nothing for that), turns it on (the native confirmation), and then opens
-    // the tool's page. The button comes once the device's catalog and the registries' offers have
-    // loaded.
     let (ok, row) = {
         let want = json!({ "links": [], "buttons": ["Install add-on"] });
         let row = within(20, || {
@@ -282,7 +256,6 @@ fn first(c: &mut Checks, app: &AppHandle) {
         format!("Install add-on goes on to the turn-on confirmation, which says first \"Turn on the\", names pluxy/claude-code and is answered ({confirmed:?})"),
     );
 
-    // Once on, the app's own page for the tool opens, with the way back to setup above it.
     let tool_page = until(
         app,
         30,
@@ -319,7 +292,6 @@ fn first(c: &mut Checks, app: &AppHandle) {
             page(app)
         ),
     );
-    // The way back is forgotten once the page is left: the page opened by its address has none.
     let _ = main_eval(app, "(location.hash = '#/claude-code', true)");
     c.check(
         until(
@@ -376,7 +348,6 @@ fn second(c: &mut Checks, app: &AppHandle) {
             r["body"]["first_run"]
         ),
     );
-    // The shell asks core about Setup once signed in; give it time to have opened Setup.
     let dashboard = until(
         app,
         30,
@@ -435,8 +406,6 @@ fn second(c: &mut Checks, app: &AppHandle) {
         "step 1, opened, says \"pluxy can now connect to Claude.\"",
     );
 
-    // The same page in GTK's dark variant, which WebKitGTK reports as prefers-color-scheme: dark
-    // and the window's theme state follows.
     let _ = app.run_on_main_thread(|| {
         use gtk::prelude::GtkSettingsExt;
         if let Some(s) = gtk::Settings::default() {
@@ -462,7 +431,6 @@ pub fn run(app: &AppHandle, stage: &str) -> Result<(), String> {
         "second" => second(&mut c, app),
         _ => return Err(format!("no setup stage {stage}")),
     }
-    // Also after a stage stopped early, so setup.ts says which checks failed.
     log("setup_report", json!({"stage": stage, "failed": c.failed}));
     crate::quit(app);
     Ok(())
