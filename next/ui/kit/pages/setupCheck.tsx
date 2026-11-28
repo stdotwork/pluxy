@@ -93,7 +93,6 @@ export function CheckStep(props: {
   onAccountsChanged: () => void;
   finishing: boolean;
   onFinish: () => void;
-  /** On the first run: the way to step 2, at the start of the card's foot. */
   back?: () => void;
 }) {
   const { api, unauthorized } = useKit();
@@ -106,8 +105,6 @@ export function CheckStep(props: {
   const account =
     usable.find((a) => a.id === chosen) ?? defaultTestAccount(props.accounts, props.running, props.added);
   const models = useModels(account?.id, choosing);
-  // On the first run the actions are the card's foot, with Back at its start and the main action
-  // at its end; elsewhere the main action comes first.
   const foot = (...items: ComponentChildren[]) => (
     <div class={props.back ? "focus-foot setup-next" : "actions"}>
       {props.back && (
@@ -252,7 +249,6 @@ export function CheckStep(props: {
         : outcome?.kind === "no-models"
           ? foot(finishButton(t("finishAnyway")))
           : foot(
-              // A refused sign-in is fixed by signing in again, so that is the filled button then.
               signInFix && (
                 <a key="fix" class="btn" data-part="button" data-variant="primary" href={signInFix.href}>
                   {signInFix.label}

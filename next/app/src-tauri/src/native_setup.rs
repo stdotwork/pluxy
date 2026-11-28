@@ -121,7 +121,6 @@ fn press(app: &AppHandle, step: &str, label: &str) -> bool {
     )
 }
 
-/// Opens the step whose title starts with step from the row of steps above a first run's card.
 fn go_step(app: &AppHandle, step: &str) -> bool {
     until(
         app,
@@ -133,7 +132,6 @@ fn go_step(app: &AppHandle, step: &str) -> bool {
     )
 }
 
-/// Setup in the focused window on a first run: "Set up pluxy", and no navigation.
 const FOCUSED: &str = "location.hash === '#/setup' && document.querySelector('[data-part=setup-focus] [data-part=page-title]')?.textContent === 'Set up pluxy' && document.querySelector('[data-part=nav]') === null";
 
 /// Presses the page's button whose text is label, wherever it is.
@@ -159,7 +157,6 @@ fn shell(c: &mut Checks, app: &AppHandle) -> bool {
     )
 }
 
-/// Home's card after Finish later, with its way back to Setup.
 const LATER_CARD: &str = "(() => { const card = document.querySelector('[data-part=setup-later]'); return card?.textContent.includes('Finish setting up pluxy') === true && card.querySelector('a[href=\"#/setup\"]')?.textContent === 'Continue setup'; })()";
 
 fn first(c: &mut Checks, app: &AppHandle) {

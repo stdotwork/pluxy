@@ -1,5 +1,3 @@
-// Home's card after Finish later (kit/pages/setupLater.tsx): shown only while this pluxy's note is
-// in the host's prefs, with the steps done and left, the way back to Setup, and Hide.
 import { afterEach, expect, test } from "bun:test";
 import { HomePage } from "../kit/pages/home";
 import { SetupLaterCard } from "../kit/pages/setupLater";

@@ -1,5 +1,3 @@
-/* The focused window (focus.tsx): pluxy's name in a bar on the window's ground, and one card
-   centred under it. Signing in, the app's first launch and Setup's first run. Tokens only. */
 @layer kit {
   .focus {
     box-sizing: border-box;
@@ -33,7 +31,6 @@
     font-weight: var(--px-font-weight-strong);
   }
 
-  /* pluxy's mark: a small tile in the action colour with a prompt drawn in its text colour. */
   .focus-mark {
     position: relative;
     flex: none;
@@ -51,7 +48,6 @@
     border-radius: 1px;
   }
 
-  /* The chevron's two strokes are one rotated square's corner; the line after it is a bar. */
   .focus-mark::before {
     top: 6.5px;
     width: 5px;
@@ -80,10 +76,6 @@
     min-width: 0;
   }
 
-  /* One question sits in the middle of the window (the bottom padding matches the bar above, and
-     the lines under the card live in the lower flexible track so they stay in flow on a short
-     window without shifting the card off centre on a tall one); a step with a list starts near the
-     top. */
   .focus-stage[data-width="narrow"] {
     padding: calc(var(--s) * 4) calc(var(--s) * 4) calc(var(--px-size-header) + var(--s) * 4);
   }
@@ -153,7 +145,6 @@
     outline-offset: 2px;
   }
 
-  /* A card's head: the question, and the sentence that says what it is for. */
   .focus-head {
     display: grid;
     gap: calc(var(--s) * 1.5);
@@ -171,7 +162,6 @@
     color: var(--px-color-text-muted);
   }
 
-  /* The card's foot: the way back at the start, the way on at the end. */
   .focus-foot {
     display: flex;
     align-items: center;
@@ -201,7 +191,6 @@
     margin: 0;
   }
 
-  /* A narrow window: the card fills it, and its padding shrinks. */
   @media (max-width: 560px) {
     .focus-bar {
       padding: 0 calc(var(--s) * 4);

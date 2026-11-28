@@ -566,8 +566,6 @@ test("the sign-in page fills the window, says how to open the panel without cust
   page,
 }) => {
   await open(page);
-  // The card is in the middle of the window at its own width, not in the navigation's column; the
-  // way to open the panel without custom CSS is under it.
   const card = page.locator('[data-part="focus-card"]');
   const box = await card.boundingBox();
   if (!box) throw new Error("no sign-in card");
@@ -594,7 +592,6 @@ test("the sign-in page fills the window, says how to open the panel without cust
   expect(Math.abs(again.x + again.width / 2 - 640)).toBeLessThan(2);
   expect(Math.abs(again.y + again.height / 2 - 400)).toBeLessThan(2);
 
-  // On a short window the hints under the card stay in the layout and can be scrolled into view.
   await page.setViewportSize({ width: 1280, height: 420 });
   const safeHint = page.getByText("add ?safe to the URL to disable it.");
   await safeHint.scrollIntoViewIfNeeded();

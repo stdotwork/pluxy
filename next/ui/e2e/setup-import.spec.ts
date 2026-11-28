@@ -1,6 +1,3 @@
-// The CLIProxyAPI import line above Setup's steps, against a real first-run core whose home folder
-// holds one (panelcore -first-run -cpa): a config.yaml and an auth folder of three made-up
-// accounts, two of them Claude's. Then Finish later, Home's card, and Setup reopened from it.
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -114,8 +111,6 @@ test("a found CLIProxyAPI setup is previewed, imported, and the kind its account
   await line.getByRole("button", { name: "Close" }).click();
   await expect(report).toBeHidden();
 
-  // Closed, the line says the setup was imported, also after a reload: core keeps the record.
-  // The reload opens the first step not done (the tool), so the person goes back to step 1.
   for (const reload of [false, true]) {
     if (reload) {
       await page.reload();
@@ -143,7 +138,6 @@ test("Finish later ends the first run and leaves a card on Home; Setup reopened 
   await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
   await expect(nav(page)).toBeVisible();
   expect((await core.mgmt<{ first_run: boolean }>("GET", "/setup")).body.first_run).toBe(false);
-  // Home's card says what is left and leads back to Setup, now among the Settings topics.
   const card = page.locator('[data-part="setup-later"]');
   await expect(card).toContainText("Finish setting up pluxy");
   await expect(card).toContainText("Your coding tool");
