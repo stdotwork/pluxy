@@ -1,43 +1,25 @@
-// What the command menu offers and how it finds it, worked out without drawing anything: the
-// commands (pages, accounts, actions, settings topics), the match of a typed query against them,
-// the groups they are shown in, and the recents kept on this device. command.tsx draws them.
-
 import type { Account } from "./api/accounts";
 import { DESTINATIONS, type Destination, destinationHome, type PageDef } from "./destinations";
 import type { IconName } from "./icons";
 import { accountCondition, accountHref, accountName, conditionWord, providerName } from "./parts/account";
 
-/** What a command is: a page to open, an account to open, something to do, or a settings topic. */
 export type CommandKind = "page" | "account" | "action" | "setting";
 
-/**
- * What an action says when it ran. done: a note to show on its row for a moment ("Copied"), then
- * the menu closes. failed: why it did not work, shown in the menu, which stays open. stay: the
- * menu stays open and nothing is said. Nothing: the menu closes at once.
- */
 export type Outcome = { done: string } | { failed: string } | { stay: true } | undefined;
 
 export interface Command {
-  /** Stable across openings, so a recent can find it again: "page:<id>", "account:<id>", "action:<name>". */
   id: string;
   kind: CommandKind;
   label: string;
-  /** Where it is or what it is, in a few words under or beside the name: "Activity", "Claude · Serving". */
   hint?: string;
-  /** Words that find it besides its label and hint. */
   keywords?: string[];
   icon: IconName;
-  /** Shown while nothing is typed, after the recents: the destinations and the actions. */
   suggested?: boolean;
-  /** The keys that do it without the menu, shown at the row's right where there are any. */
   shortcut?: string[];
-  /** A page or an account opens here. */
   href?: string;
-  /** An action does this. */
   run?: () => Promise<Outcome> | Outcome;
 }
 
-/** The groups the menu shows, in the order they take when two are equally good a match. */
 export type GroupId = "recent" | "actions" | "pages" | "accounts" | "settings";
 const GROUP_OF: Record<CommandKind, GroupId> = {
   page: "pages",
@@ -50,23 +32,12 @@ const TIE_ORDER: GroupId[] = ["pages", "accounts", "actions", "settings"];
 export interface Group {
   id: GroupId;
   items: Command[];
-  /** Matches left out because the group shows at most MAX_PER_GROUP of them. */
   more: number;
 }
 
-/** A typed query shows at most this many matches of one group, the rest as a count. */
 export const MAX_PER_GROUP = 8;
-/** How many recents are kept and shown. */
 export const MAX_RECENTS = 5;
 
-// ---- the commands -----------------------------------------------------------------------------
-
-/**
- * The pages the menu opens: every destination (its first page), and every tab and topic a
- * destination lists. A topic of Settings is a settings command; every other is a page. A page
- * reached from another page (one account, Add an account) is not listed: Add an account is an
- * action and accounts are listed by name.
- */
 export function pageCommands(
   pages: PageDef[],
   icons: Record<Destination, IconName>,
@@ -101,10 +72,6 @@ export function pageCommands(
   return out;
 }
 
-/**
- * The accounts as commands, by the name pages show (name, masked in privacy mode as the caller
- * passes it), with the provider's name and the account's condition under it.
- */
 export function accountCommands(
   accounts: Account[],
   show: (a: Account) => string,
@@ -115,27 +82,18 @@ export function accountCommands(
     kind: "account" as const,
     label: show(a),
     hint: `${providerName(a.extension)} · ${conditionWord(accountCondition(a, undefined, now))}`,
-    // The real name finds it too, as search does on every page, though only the shown one is drawn.
     keywords: [accountName(a)],
     icon: "accounts" as const,
     href: accountHref(a.id),
   }));
 }
 
-// ---- matching ---------------------------------------------------------------------------------
-
-/** Lower case without accents, so "cafe" finds "Café". */
 export function fold(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }
 
 const words = (text: string) => fold(text).split(/\s+/).filter(Boolean);
 
-/**
- * How well a query finds a command, lower is better, or undefined when it does not. Every word
- * of the query must be found: at the start of the label (0), at the start of a word of the label
- * (1), inside the label (2), or only in its hint or keywords (3). A command ranks as its worst word.
- */
 export function rank(query: string, c: Command): number | undefined {
   const label = fold(c.label);
   const labelWords = label.split(/[\s\-_/.·]+/).filter(Boolean);
@@ -153,10 +111,6 @@ export function rank(query: string, c: Command): number | undefined {
   return worst;
 }
 
-/**
- * Where the query is found in text, as [start, end) ranges to mark; none when text is not the
- * same length once folded (an accent that folds to more or fewer letters) or the query is empty.
- */
 export function marks(text: string, query: string): [number, number][] {
   const folded = fold(text);
   if (folded.length !== text.length) return [];
@@ -175,14 +129,6 @@ export function marks(text: string, query: string): [number, number][] {
   return merged;
 }
 
-// ---- the groups -------------------------------------------------------------------------------
-
-/**
- * What the menu shows for a query. With none: the recents (the commands still there), then the
- * destinations and the actions; the tabs, the settings and the accounts appear once something is
- * typed, as there may be hundreds of them. With a query: each group's matches, best first, the groups with the best match
- * first, so Enter opens what was most likely meant.
- */
 export function arrange(query: string, commands: Command[], recents: string[]): Group[] {
   if (fold(query).trim() === "") {
     const byId = new Map(commands.map((c) => [c.id, c]));
@@ -221,17 +167,13 @@ export function arrange(query: string, commands: Command[], recents: string[]): 
     });
 }
 
-/** The row after or before index in a list of count rows, going round at the ends. */
 export function step(index: number, by: 1 | -1, count: number): number {
   if (count <= 0) return 0;
   return (index + by + count) % count;
 }
 
-// ---- recents ----------------------------------------------------------------------------------
-
 export const RECENTS_PREF = "command.recents";
 
-/** The recents kept on this device: IDs, newest first. A value that is not a list of texts is none. */
 export function readRecents(stored: string | null): string[] {
   if (!stored) return [];
   try {
@@ -243,24 +185,18 @@ export function readRecents(stored: string | null): string[] {
   }
 }
 
-/** The recents after opening id: it goes first, once. */
 export function pushRecent(recents: string[], id: string): string[] {
   return [id, ...recents.filter((r) => r !== id)].slice(0, MAX_RECENTS);
 }
 
-// ---- the shortcut -----------------------------------------------------------------------------
-
-/** Whether this is an Apple computer, where the menu's key is Command K and not Control K. */
 export function isApple(nav: { platform?: string; userAgent?: string } = navigator): boolean {
   return /Mac|iPhone|iPad/i.test(nav.platform || nav.userAgent || "");
 }
 
-/** The keys that open the menu, as the Search field shows them. */
 export function openKeys(apple = isApple()): string[] {
   return apple ? ["⌘", "K"] : ["Ctrl", "K"];
 }
 
-/** Whether a key press opens the menu: Command K on an Apple computer, Control K elsewhere. */
 export function opensMenu(
   e: { key: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean },
   apple = isApple(),

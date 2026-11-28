@@ -116,11 +116,6 @@ export function Frame(props: {
   tabs?: FrameLink[];
   /** The destination's topics, drawn beside the page; in a narrow window, as a select above it. */
   topics?: { section: TopicSection; links: FrameLink[] }[];
-  /**
-   * The Search field under the product name, which opens the command menu. Left out where there
-   * is nothing to search (a window that is not connected). by says how it was opened: a click
-   * from the keyboard (Enter or Space on the focused field) has no pointer.
-   */
   search?: { open(by: "keyboard" | "pointer"): void; keys: string[]; shortcut: string };
   /** Controls at the header strip's right end, after the page's own actions. */
   headerEnd?: ComponentChildren;

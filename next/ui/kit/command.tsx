@@ -1,8 +1,3 @@
-// The command menu: a search over the pages, the accounts, a few actions and the settings topics,
-// opened from the navigation's Search field or by Command K (Control K off Apple computers). Arrow
-// keys move, Enter does, Escape closes and puts focus back where it was. It opens at once: only an
-// opening by the pointer fades in. The same menu serves the panel and the desktop app.
-
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import {
@@ -56,7 +51,6 @@ const t = strings("command", {
   toLight: "Switch to light appearance",
 });
 
-/** Pages that only show what core holds, so a refresh (reading it all again) loses nothing. */
 const REFRESHABLE = new Set([
   "status",
   "accounts",
@@ -69,29 +63,18 @@ const REFRESHABLE = new Set([
   "tools",
 ]);
 
-/**
- * Whether the menu offers Refresh on this page. An account's "Sign in again" (its address ends in
- * /sign-in) holds a sign-in under way in the page itself, which no leave guard asks about: a
- * refresh would drop it.
- */
 export const canRefresh = (page: string, hash = location.hash) =>
   REFRESHABLE.has(page) && !(page === "account" && /\/sign-in\/?(\?|$)/.test(hash));
 
-/** How long a row says "Copied" before the menu closes. */
 const NOTE_MS = 700;
 const RETRY = "action:accounts-again";
-/** How long accounts take to load before the menu shows that it waits: a fast reply shows nothing. */
 const LOADING_SHOWS_AFTER_MS = 150;
 
 export interface CommandMenuProps {
-  /** How it was opened: only an opening by the pointer fades in. */
   by: "keyboard" | "pointer";
   pages: PageDef[];
-  /** The page that shows now. */
   page: string;
-  /** The address coding tools reach pluxy at, when it is known. */
   address?: string;
-  /** Reads the page again; left out where the menu does not offer Refresh. */
   onRefresh?: () => void;
   onClose: () => void;
 }
@@ -109,7 +92,6 @@ export function CommandMenu(props: CommandMenuProps) {
   const busy = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const live = useRef(true);
-  // The element that had focus when the menu opened: focus goes back to it on close.
   const from = useRef<Element | null>(document.activeElement);
   const byKeyboard = useRef(false);
 
@@ -122,7 +104,6 @@ export function CommandMenu(props: CommandMenuProps) {
     return () => clearTimeout(wait);
   }, [accounts.phase]);
 
-  // Focus is in the field as soon as the menu is on screen: what is typed next goes into it.
   useLayoutEffect(() => {
     input.current?.focus();
   }, []);
@@ -209,7 +190,6 @@ export function CommandMenu(props: CommandMenuProps) {
   })();
 
   const groups = arrange(query, commands, recents);
-  // A reading that failed offers to be made again, whatever is typed.
   const retry: Command | undefined =
     accounts.phase === "failed" && query.trim() !== ""
       ? {
@@ -226,7 +206,6 @@ export function CommandMenu(props: CommandMenuProps) {
   const flat = [...groups.flatMap((g) => g.items), ...(retry ? [retry] : [])];
   const at = Math.min(active, Math.max(0, flat.length - 1));
 
-  // The row the keys moved to scrolls into view; a row the pointer is over does not move the list.
   useEffect(() => {
     if (!byKeyboard.current) return;
     byKeyboard.current = false;
@@ -265,19 +244,14 @@ export function CommandMenu(props: CommandMenuProps) {
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.repeat && opensMenu(e)) {
-      // The shortcut held down repeats: only its first press counts.
       e.preventDefault();
     } else if (e.key === "Escape" || opensMenu(e)) {
-      // The key that opens the menu closes it.
       e.preventDefault();
       e.stopPropagation();
       close();
     } else if (e.key === "Tab") {
-      // The options are reached by the arrow keys: focus stays in the field. Control Tab and the
-      // like belong to the browser.
       if (!e.ctrlKey && !e.metaKey && !e.altKey) e.preventDefault();
     } else if (e.isComposing) {
-      // A letter being composed (an input method) is not a command yet.
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       byKeyboard.current = true;
@@ -289,7 +263,6 @@ export function CommandMenu(props: CommandMenuProps) {
     }
   };
 
-  // The row number of each group's first command, in the order the keys move through them.
   const first = new Map<GroupId, number>();
   let rows = 0;
   for (const g of groups) {
@@ -346,8 +319,6 @@ export function CommandMenu(props: CommandMenuProps) {
         aria-modal="true"
         aria-label={t("title")}
         onKeyDown={onKeyDown}
-        // A press on a heading, the footer or the padding would move focus out of the field, and
-        // Escape, the arrows and Tab would then miss this element: focus stays in the field.
         onMouseDown={(e) => {
           if (e.target !== input.current) e.preventDefault();
         }}
@@ -442,7 +413,6 @@ export function CommandMenu(props: CommandMenuProps) {
   );
 }
 
-/** A command's name, with what the query found in it marked. */
 function Marked(props: { text: string; query: string }) {
   const found = marks(props.text, props.query);
   if (found.length === 0) return <>{props.text}</>;
@@ -463,7 +433,6 @@ function Row(props: {
   rowId: string;
   index: number;
   selected: boolean;
-  /** Whether to say where it is: a settings topic under the Settings heading need not. */
   hint?: boolean;
   note?: string;
   onPoint: (index: number) => void;

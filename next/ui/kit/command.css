@@ -1,9 +1,4 @@
-/* The command menu (command.tsx) and the navigation's Search field that opens it (frame.tsx). It
-   reads only theme tokens. Only a menu opened by the pointer fades in, over motion.duration-menu;
-   one opened by the keyboard is there at once. */
 @layer kit {
-  /* The Search field in the navigation, under the product name. */
-
   .nav-search {
     flex: none;
     display: flex;
@@ -55,7 +50,6 @@
     border-radius: var(--r-chip);
   }
 
-  /* The rail and the bar show the icon alone: the label is for assistive technology. */
   .shell:is([data-frame="rail"], [data-frame="bar"], [data-frame="top"]) .nav-search {
     justify-content: center;
     gap: 0;
@@ -82,8 +76,6 @@
     border: 0;
     padding: 0;
   }
-
-  /* The menu. */
 
   .command-backdrop {
     position: fixed;
@@ -142,7 +134,6 @@
     color: var(--px-color-text-muted);
   }
 
-  /* Focus is always in the field while the menu is open: the line under it says so. */
   .command-field:focus-within {
     border-bottom-color: var(--px-color-focus);
   }
@@ -222,7 +213,6 @@
     white-space: nowrap;
   }
 
-  /* The hint gives way first: a long name keeps its room, and the hint shrinks to nothing. */
   .command-hint {
     flex: 0 100 auto;
     min-width: 0;
@@ -274,7 +264,6 @@
     overflow-wrap: anywhere;
   }
 
-  /* Accounts still loading: two rows in the shape the accounts take, once the wait is noticed. */
   .command-skeleton {
     display: grid;
     gap: calc(var(--s) * 1);
