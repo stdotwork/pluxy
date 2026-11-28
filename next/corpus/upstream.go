@@ -134,6 +134,7 @@ func writeReply(w http.ResponseWriter, r *http.Request, rep Reply) {
 	}
 	if rep.Abort {
 		flush()
+		// net/http closes the connection without the final chunk, so the reader sees a broken body.
 		panic(http.ErrAbortHandler)
 	}
 }

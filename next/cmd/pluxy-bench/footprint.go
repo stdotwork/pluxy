@@ -271,6 +271,7 @@ func readProcStat(pid int) (int, uint64, bool) {
 		return 0, 0, false
 	}
 	fields := strings.Fields(string(b[idx+2:]))
+	// fields[0]=state, fields[1]=ppid, ..., fields[11]=utime, fields[12]=stime.
 	if len(fields) <= 12 {
 		return 0, 0, false
 	}

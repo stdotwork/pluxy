@@ -99,12 +99,16 @@ func (x *invocation) logFile(path string) error {
 	return err
 }
 
+// a logged escape sequence cannot move the cursor, retitle the window or rewrite what is shown;
+// the C1 controls, which some terminals act on
 type escapeWriter struct {
 	w                io.Writer
 	hold             []byte
 	escapeWhitespace bool
 }
 
+// With the vertical tab and form feed escapeWriter always escapes, that covers every byte
+// text/tabwriter acts on.
 func escapeTableCell(s string) string {
 	var b bytes.Buffer
 	w := &escapeWriter{w: &b, escapeWhitespace: true}

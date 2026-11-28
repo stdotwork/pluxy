@@ -39,11 +39,14 @@ type waitingError struct{ msg string }
 
 func (e waitingError) Error() string { return e.msg }
 
+// the flag package puts the value it was given into its own error, and a value given here may
+// turn out to be secret.
 type inputFlag struct {
 	values map[string]string
 	bad    error
 }
 
+// The flag package prints them in help and quotes them in its errors.
 func (f *inputFlag) String() string { return "" }
 
 func (f *inputFlag) Set(v string) error {
