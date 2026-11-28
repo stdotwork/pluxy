@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { nav, openPanel, signIn, useCore } from "./support";
+import { nav, openPanel, setupFocus, signIn, useCore } from "./support";
 
 const core = useCore({ firstRun: true });
 
@@ -19,17 +19,34 @@ test("with no account, Accounts names the page that adds one", async ({ page }) 
   await expect(page.getByRole("heading", { level: 1, name: "Add an account" })).toBeVisible();
 });
 
+test("with names hidden, Setup's focused window says so and shows them again, as the header strip does", async ({
+  page,
+}) => {
+  await openPanel(page, core);
+  await page.evaluate(() => localStorage.setItem("pluxy.privacy", "on"));
+  await page.reload();
+  await signIn(page, core);
+  const hidden = setupFocus(page).locator('[data-part="privacy-toggle"]');
+  await expect(hidden).toHaveText("Names hidden");
+  await expect(hidden).toHaveAttribute("aria-pressed", "true");
+  await hidden.click();
+  await expect(hidden).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem("pluxy.privacy"))).toBeNull();
+});
+
 test("a first run opens Setup and its three steps lead to Finish setup and Home", async ({ page }) => {
   await openPanel(page, core);
   await signIn(page, core);
 
-  // Setup opens by itself, in place of Home, on step 1.
   await expect(page.getByRole("heading", { level: 1, name: "Set up pluxy" })).toBeVisible();
   await expect(page).toHaveURL(/#\/setup$/);
   await expect(page.locator("html")).toHaveAttribute("data-page", "setup");
-  const steps = page.locator('[data-part="setup-step"]');
+  await expect(setupFocus(page)).toBeVisible();
+  await expect(nav(page)).toHaveCount(0);
+  const steps = page.locator('[data-part="setup-stepper"] li');
   await expect(steps).toHaveCount(3);
   await expect(steps.nth(0)).toHaveAttribute("data-state", "open");
+  await expect(page.locator('[data-part="setup-step"]')).toHaveCount(1);
 
   // Step 1: the kind core suggests for Claude Code is ticked, with why; Add adds it.
   const one = page.getByRole("region", { name: "Your AI accounts" });
@@ -54,6 +71,7 @@ test("a first run opens Setup and its three steps lead to Finish setup and Home"
   const accounts = await core.mgmt<{ accounts: { extension: string }[] }>("GET", "/accounts");
   expect(accounts.body.accounts.map((a) => a.extension)).toEqual(["pluxy/claude"]);
   await one.locator(".setup-next").getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(steps.nth(0)).toHaveAttribute("data-state", "done");
 
   // Step 2: Connect sets Claude Code up on pluxy's computer, with a key made for it, and the step
   // is done.
@@ -76,7 +94,9 @@ test("a first run opens Setup and its three steps lead to Finish setup and Home"
   expect(written.env?.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe(written.model);
   expect(written.env?.ANTHROPIC_DEFAULT_SONNET_MODEL).toBe(written.model);
   expect(written.env?.ANTHROPIC_DEFAULT_HAIKU_MODEL).toBe(written.model);
-  await two.locator(".setup-next").getByRole("button", { name: "Continue", exact: true }).click();
+  const next2 = two.locator(".setup-next").getByRole("button", { name: "Continue", exact: true });
+  await expect(next2).toHaveAttribute("data-variant", "primary");
+  await next2.click();
 
   // Step 3: one test request through the account passes.
   const three = page.getByRole("region", { name: "Check it works" });

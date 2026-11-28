@@ -12,8 +12,8 @@ test("a tool connected on another page shows as connected when Setup is opened a
   await openPanel(page, core);
   await signIn(page, core);
   await expect(page.getByRole("heading", { level: 1, name: "Set up pluxy" })).toBeVisible();
-  const two = page.locator('[data-part="setup-step"]').nth(1);
-  await expect(two).toContainText("No tool connected yet.");
+  const two = page.locator('[data-part="setup-stepper"] li').nth(1);
+  await expect(two).toHaveAttribute("data-state", "todo");
 
   // The person leaves for Tools, and Claude Code's settings are put in place there.
   await page.evaluate(() => {
@@ -39,6 +39,11 @@ test("a tool connected on another page shows as connected when Setup is opened a
     location.hash = "#/setup";
   });
   await expect(page.getByRole("heading", { level: 1, name: "Set up pluxy" })).toBeVisible();
-  await expect(two).toContainText("Claude Code");
-  await expect(two).not.toContainText("No tool connected yet.");
+  await expect(two).toHaveAttribute("data-state", "done");
+  await two.getByRole("button").click();
+  const row = page
+    .getByRole("region", { name: "Your coding tool" })
+    .locator('[data-part="tool-row"]')
+    .filter({ hasText: "Claude Code" });
+  await expect(row).toHaveAttribute("data-state", "configured");
 });

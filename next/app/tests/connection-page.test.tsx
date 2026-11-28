@@ -108,56 +108,76 @@ const never = () => new Promise<never>(() => {});
 
 // ---- first launch ------------------------------------------------------------------------------------------
 
-test("the first launch screen is two buttons and nothing else, and no control is there to type in", async () => {
+const answers = (m: Awaited<ReturnType<typeof mount>>) =>
+  all(m.root, "input")
+    .filter((i) => m.attr(i, "type") === "radio")
+    .map((input) => ({ input, words: input.parentNode?.textContent ?? "" }));
+
+async function pickAnswer(m: Awaited<ReturnType<typeof mount>>, title: string) {
+  const answer = answers(m).find((a) => a.words.startsWith(title));
+  if (!answer) throw new Error(`no answer ${title}`);
+  answer.input.checked = true;
+  await m.fire(answer.input, "change");
+}
+
+test("the first launch screen is one question, two answers with the recommended one picked, and one Continue; nothing to type", async () => {
   const m = await mount(<FirstLaunch connection={view()} onChange={noop} />);
-  expect(m.labels().length).toBe(2);
-  expect(m.labels()[0]).toContain("On this computer");
-  expect(m.labels()[1]).toContain("Connect to a pluxy that is already running");
-  for (const tag of ["input", "select", "textarea", "details", "summary", "form", "a"])
+  const two = answers(m);
+  expect(two.map((a) => a.words)).toEqual([
+    "On this computerRecommendedpluxy runs here while this app is open. Nothing to type.",
+    "On another computerConnect to a pluxy that already runs: on a server, or on its own on this computer.",
+  ]);
+  expect(two.map((a) => a.input.checked)).toEqual([true, false]);
+  expect(m.labels()).toEqual(["Continue"]);
+  expect((m.button("Continue") as FakeNode).disabled).toBe(false);
+  expect(all(m.root, "input").every((i) => m.attr(i, "type") === "radio")).toBe(true);
+  for (const tag of ["select", "textarea", "details", "summary", "a"])
     expect(all(m.root, tag).length).toBe(0);
   expect(m.text()).toContain("Where should pluxy run?");
   expect(m.text()).toContain(
     "pluxy connects your coding tools to your AI accounts. It needs to run somewhere first.",
   );
   expect(m.text()).toContain("Most people pick this.");
+  expect(m.text()).toContain("You can change this later in Settings, under Where pluxy runs.");
   expect(m.text()).not.toContain("The app could not read its saved settings");
 });
 
-test("a damaged settings file shows as one quiet line above the two choices", async () => {
+test("a damaged settings file shows as one quiet line above the two answers", async () => {
   const m = await mount(
     <FirstLaunch connection={view({ error: "expected value at line 1" })} onChange={noop} />,
   );
   expect(m.text()).toContain("The app could not read its saved settings, so it is starting fresh.");
   expect(m.text()).not.toContain("expected value at line 1");
-  expect(m.labels().length).toBe(2);
+  expect(answers(m)).toHaveLength(2);
 });
 
-test("On this computer asks for nothing else, shows the starting line until pluxy answers, and hands over the reply", async () => {
+test("On this computer asks for nothing else: Continue shows the starting card until pluxy answers, and hands over the reply", async () => {
   let answer: (v: Connection) => void = noop;
   const reply = view({ mode: "managed", target: "http://127.0.0.1:41000", signed_in: true });
   const changed: Connection[] = [];
   const m = await mount(<FirstLaunch connection={view()} onChange={(c) => changed.push(c)} />, {
     connection_set: () => new Promise<Connection>((resolve) => (answer = resolve)),
   });
-  await m.click("On this computer");
+  await m.submit();
   expect(m.commands("connection_set")).toEqual([{ change: { mode: "managed" } }]);
   expect(m.text()).toContain("Starting pluxy on this computer…");
   expect(m.text()).toContain("This takes a few seconds the first time.");
-  // Nothing can be pressed while it starts.
   expect(m.labels()).toEqual([]);
+  expect(answers(m)).toEqual([]);
   expect(changed).toEqual([]);
   await act(async () => answer(reply));
   await settle();
   expect(changed).toEqual([reply]);
 });
 
-test("a start the native side refuses goes back to the two choices with the reason in plain words", async () => {
+test("a start the native side refuses goes back to the two answers with the reason in plain words", async () => {
   const m = await mount(<FirstLaunch connection={view()} onChange={noop} />, {
     connection_set: () => Promise.reject("the app is quitting"),
   });
-  await m.click("On this computer");
+  await m.submit();
   expect(m.text()).toContain("The app is quitting.");
-  expect(m.labels().length).toBe(2);
+  expect(answers(m)).toHaveLength(2);
+  expect(m.labels()).toEqual(["Continue"]);
 });
 
 // ---- the address of a pluxy that already runs --------------------------------------------------------------
@@ -201,11 +221,11 @@ test("the address decides the mode the native side holds it to, and anything it 
 async function connectStep(handlers: Handlers = {}) {
   const changed: Connection[] = [];
   const m = await mount(<FirstLaunch connection={view()} onChange={(c) => changed.push(c)} />, handlers);
-  await m.click("Connect to a pluxy that is already running");
+  await pickAnswer(m, "On another computer");
   return { m, changed };
 }
 
-test("Connect shows the form under its title, with the hint following what is typed, and Back returns", async () => {
+test("On another computer grows the address under it, with the hint following what is typed; On this computer folds it again", async () => {
   const { m } = await connectStep();
   expect(m.text()).toContain(
     "Such as https://pluxy.example, a Tailscale address, or http://127.0.0.1:8317 on this computer.",
@@ -222,9 +242,11 @@ test("Connect shows the form under its title, with the hint following what is ty
   expect(m.text()).toContain("Next, a small window asks for its management key.");
   await m.input("Address", "http://pluxy.example");
   expect(m.text()).toContain("On another computer, over plain http.");
-  await m.click("Back");
-  expect(m.text()).toContain("Where should pluxy run?");
-  expect(m.labels().length).toBe(2);
+  expect((m.button("Continue") as FakeNode).disabled).toBe(false);
+  await pickAnswer(m, "On this computer");
+  expect(all(m.root, "input").filter((i) => m.attr(i, "type") === "text")).toEqual([]);
+  expect(m.text()).not.toContain("Next, a small window asks for its management key.");
+  expect((m.button("Continue") as FakeNode).disabled).toBe(false);
 });
 
 test("an address the native side would refuse is refused before any call is made", async () => {
@@ -247,7 +269,7 @@ test("Continue sends only the mode, the address and the certificate file; no key
     { change: { mode: "remote", url: "https://pluxy.example", ca_file: "/etc/pluxy/ca.pem" } },
   ]);
   expect(all(m.root, "input").some((i) => m.attr(i, "type") === "password")).toBe(false);
-  expect(all(m.root, "input").map((i) => m.attr(i, "type"))).toEqual(["text", "text"]);
+  expect(all(m.root, "input").map((i) => m.attr(i, "type"))).toEqual(["radio", "radio", "text", "text"]);
   await m.input("Address", "http://127.0.0.1:8317");
   await m.submit();
   expect(m.commands("key_entry")[1]).toEqual({
@@ -278,7 +300,11 @@ test("a refused key or an unreachable address says why above the buttons and kee
   result = { status: "cancelled", connection: view() };
   await m.submit();
   expect(m.text()).not.toContain("could not be read");
-  expect(all(m.root, "input").map((i) => i.value)).toEqual(["https://pluxy.example", "/etc/pluxy/ca.pem"]);
+  expect(
+    all(m.root, "input")
+      .filter((i) => m.attr(i, "type") === "text")
+      .map((i) => i.value),
+  ).toEqual(["https://pluxy.example", "/etc/pluxy/ca.pem"]);
   expect(changed).toEqual([]);
 });
 
@@ -337,15 +363,16 @@ test("the certificate box asks for the certificate authority's file, says which 
     );
     await m.click("Choose…");
     expect(m.commands("certificate_choose")).toEqual([{}]);
-    expect(all(m.root, "input").map((i) => i.value)).toEqual([
-      "https://10.0.0.2:37575",
-      "/home/me/pluxy/ca.pem",
-    ]);
+    const typed = () =>
+      all(m.root, "input")
+        .filter((i) => m.attr(i, "type") === "text")
+        .map((i) => i.value);
+    expect(typed()).toEqual(["https://10.0.0.2:37575", "/home/me/pluxy/ca.pem"]);
     expect(m.text()).toContain("Over https, trusting that certificate authority file.");
     // Cancelled: what was there stays.
     chosen = null;
     await m.click("Choose…");
-    expect(all(m.root, "input").map((i) => i.value)[1]).toBe("/home/me/pluxy/ca.pem");
+    expect(typed()[1]).toBe("/home/me/pluxy/ca.pem");
   } finally {
     Reflect.deleteProperty(globalThis, "navigator");
   }
@@ -792,8 +819,13 @@ test("a failed action's message sits beside it and the page keeps its fields", a
 
 test("Where: picking the other choice shows its controls only, and switching says what it stops", async () => {
   const m = await mount(page(remote), settings({ connection_set: () => remote }));
-  // The choice in use shows its controls: the form, with the address as it is now, which it is
-  // already connected to.
+  const titles = all(m.root, "label")
+    .filter((l) => m.attr(l, "class") === "where-choice-head")
+    .map((l) => all(l, "b")[0]?.textContent);
+  expect(titles).toEqual(["On this computer", "Connect to a pluxy that is already running"]);
+  expect(all(m.root, "form").map((f) => m.attr(f, "aria-label"))).toEqual([
+    "Connect to a pluxy that is already running",
+  ]);
   expect(m.labels()).not.toContain("Switch to this computer");
   expect(m.labels()).toContain("Connected");
   expect(all(m.root, "input").map((i) => i.value)).toContain("https://pluxy.example");

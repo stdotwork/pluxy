@@ -57,6 +57,7 @@ import {
 } from "./home.helpers";
 import { Days } from "./homeDays";
 import { MAIN_KINDS } from "./setup.helpers";
+import { SetupLaterCard } from "./setupLater";
 
 const t = strings("home", {
   title: "Home",
@@ -427,6 +428,7 @@ export function HomePage() {
     return (
       <>
         {head}
+        <SetupLaterCard />
         <div class="home-body" data-empty="">
           <div class="home-cols">
             <div class="home-main">
@@ -614,6 +616,7 @@ export function HomePage() {
   return (
     <>
       {head}
+      <SetupLaterCard />
       <div class="home-body" data-stale={stale ? "" : undefined}>
         <div class="home-cols">
           <div class="home-main">
