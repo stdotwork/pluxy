@@ -10,6 +10,7 @@
 @import "./shell.css";
 @import "./focus.css";
 @import "./parts/parts.css";
+@import "./pages/settings.css";
 @import "./pages/themes.css";
 @import "./extensions/page.css";
 @import "./pages/extensions.css";

@@ -20,8 +20,6 @@ import (
 	"github.com/stdotwork/pluxy/next/management"
 )
 
-// homeEnv is the environment that gives a program home as its home, config, data, state and
-// cache folder.
 func homeEnv(home string) map[string]string {
 	xdg := filepath.Join(home, ".xdg")
 	return map[string]string{
@@ -44,7 +42,6 @@ func setTestHome(t *testing.T) string {
 	return home
 }
 
-// writeTestFile writes content to path, making its folders.
 func writeTestFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -55,7 +52,6 @@ func writeTestFile(t *testing.T, path, content string) {
 	}
 }
 
-// treeOf lists every file and folder below root, with each file's contents.
 func treeOf(t *testing.T, root string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
@@ -77,12 +73,11 @@ func treeOf(t *testing.T, root string) map[string]string {
 	return out
 }
 
-// Each client tool's file reads with the state the desktop app's writer for it gives it.
 func TestInspectClientStates(t *testing.T) {
 	const coreURL = "http://127.0.0.1:8317"
 	type step struct {
 		name  string
-		files map[string]string // path below home: contents ("" removes it)
+		files map[string]string
 		want  string
 	}
 	run := func(t *testing.T, inspect func(home, coreURL string) (string, string), steps []step) {
@@ -228,13 +223,12 @@ experimental_bearer_token = "sk-client"
 	})
 }
 
-// What pluxy client show prints for each tool reads as configured by that tool's own reader.
 func TestClientSnippetsReadAsConfigured(t *testing.T) {
 	const coreURL = "http://127.0.0.1:8317"
 	for _, tool := range ClientSnippetTools {
 		t.Run(tool, func(t *testing.T) {
 			home := setTestHome(t)
-			snip, ok := ClientSnippetFor(tool, coreURL, "<client-key>")
+			snip, ok := ClientSnippetFor(tool, coreURL, "<client-key>", "")
 			if !ok || len(snip.Files) == 0 {
 				t.Fatalf("no snippet for %s", tool)
 			}
@@ -246,7 +240,6 @@ func TestClientSnippetsReadAsConfigured(t *testing.T) {
 				writeTestFile(t, filepath.Join(home, rest), f.Content)
 			}
 			if tool == "pi" {
-				// What the snippet's note says Pi needs besides: the adapter the app installs.
 				writeTestFile(t, filepath.Join(home, ".pi", "agent", piAdapterFolder, piAdapterMarker), `{"package": "pluxy/pi-setup"}`)
 			}
 			spec, ok := clientSpecByID(tool)
@@ -258,14 +251,162 @@ func TestClientSnippetsReadAsConfigured(t *testing.T) {
 			}
 		})
 	}
-	if _, ok := ClientSnippetFor("pluxy/omp-setup", coreURL, "k"); !ok {
+	if _, ok := ClientSnippetFor("pluxy/omp-setup", coreURL, "k", ""); !ok {
 		t.Error("the setup package's ID names no tool")
 	}
-	if snip, ok := ClientSnippetFor("claude", coreURL, "k"); !ok || snip.Tool != "claude-code" {
+	if snip, ok := ClientSnippetFor("claude", coreURL, "k", ""); !ok || snip.Tool != "claude-code" {
 		t.Errorf("claude is not taken as claude-code: %+v", snip)
 	}
-	if _, ok := ClientSnippetFor("cursor", coreURL, "k"); ok {
+	if _, ok := ClientSnippetFor("cursor", coreURL, "k", ""); ok {
 		t.Error("an unknown tool has a snippet")
+	}
+}
+
+func TestClientSnippetsNameTheModel(t *testing.T) {
+	const coreURL = "http://127.0.0.1:8317"
+	const model = "fake-gpt-1"
+	for _, tool := range ClientSnippetTools {
+		t.Run(tool, func(t *testing.T) {
+			home := setTestHome(t)
+			snip, _ := ClientSnippetFor(tool, coreURL, "<client-key>", model)
+			var all strings.Builder
+			for _, f := range snip.Files {
+				all.WriteString(f.Content + "\n")
+				writeTestFile(t, filepath.Join(home, strings.TrimPrefix(f.Path, "~/")), f.Content)
+			}
+			if strings.Contains(all.String(), ModelPlaceholder) || !strings.Contains(all.String(), model) {
+				t.Errorf("the text does not name %s:\n%s", model, all.String())
+			}
+			bare, _ := ClientSnippetFor(tool, coreURL, "<client-key>", "")
+			if !strings.Contains(bare.Files[0].Content+bare.Files[len(bare.Files)-1].Content, ModelPlaceholder) {
+				t.Errorf("the text with no model holds no placeholder:\n%+v", bare.Files)
+			}
+		})
+	}
+	snip, _ := ClientSnippetFor("claude-code", coreURL, "k", model)
+	var got struct {
+		Model string
+		Env   map[string]string
+	}
+	if err := json.Unmarshal([]byte(snip.Files[0].Content), &got); err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range map[string]string{"model": got.Model, "opus": got.Env["ANTHROPIC_DEFAULT_OPUS_MODEL"],
+		"sonnet": got.Env["ANTHROPIC_DEFAULT_SONNET_MODEL"], "haiku": got.Env["ANTHROPIC_DEFAULT_HAIKU_MODEL"]} {
+		if v != model {
+			t.Errorf("Claude Code's %s is %q, want %q", k, v, model)
+		}
+	}
+}
+
+func TestCodexSnippetPutsTopLevelKeysBeforeTables(t *testing.T) {
+	const coreURL = "http://127.0.0.1:8317"
+	snip, _ := ClientSnippetFor("codex", coreURL, "k", "fake-gpt-1")
+	text := snip.Files[0].Content
+	head, _, found := strings.Cut(text, "\n[")
+	if !found || !strings.Contains(head, "model_provider = ") || !strings.Contains(head, "model = ") {
+		t.Errorf("the top-level keys do not come before the first table:\n%s", text)
+	}
+	if !strings.Contains(snip.Note, "above the first table") || !strings.Contains(snip.Note, "belongs to that table") {
+		t.Errorf("the note does not say where the keys go in a file with tables: %q", snip.Note)
+	}
+
+	const existing = "[projects.\"/work\"]\ntrust_level = \"trusted\"\n"
+	inspect := func(config string) string {
+		home := setTestHome(t)
+		writeTestFile(t, filepath.Join(home, ".codex", "config.toml"), config)
+		_, state := inspectCodex(home, coreURL)
+		return state
+	}
+	keys, table, _ := strings.Cut(text, "\n\n")
+	if got := inspect(keys + "\n\n" + existing + "\n" + table + "\n"); got != management.ClientStateConfigured {
+		t.Errorf("a config that follows the note reads %q, want configured", got)
+	}
+	if got := inspect(existing + "\n" + text + "\n"); got == management.ClientStateConfigured {
+		t.Errorf("the text appended after a table reads as configured, but its keys are in that table")
+	}
+}
+
+func TestSuggestClientModel(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		tool  string
+		names []string
+		want  string
+	}{
+		{"nothing served", "claude-code", nil, ""},
+		{"another service's models", "claude-code", []string{"fake-gpt-1", "fake-gpt-mini"}, "fake-gpt-1"},
+		{"Claude Code takes a Claude model, Opus first", "claude-code", []string{"claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "gpt-6.1-sol"}, "claude-opus-5-5"},
+		{"Claude Code with only Sonnet and Haiku", "claude-code", []string{"claude-haiku-5-5", "gpt-6.1-sol", "claude-sonnet-5-5"}, "claude-sonnet-5-5"},
+		{"Codex takes a Codex model", "codex", []string{"claude-opus-5-5", "gpt-6.1-sol", "gpt-6.1-codex"}, "gpt-6.1-codex"},
+		{"Codex takes a GPT model", "codex", []string{"claude-opus-5-5", "gpt-6.1-sol"}, "gpt-6.1-sol"},
+		{"claude alias takes a Claude model", "claude", []string{"alpha-chat", "claude-sonnet-5-5", "gpt-6.1-codex"}, "claude-sonnet-5-5"},
+		{"Claude-Code mixed case takes a Claude model", "Claude-Code", []string{"alpha-chat", "claude-sonnet-5-5", "gpt-6.1-codex"}, "claude-sonnet-5-5"},
+		{"pluxy/claude-code package ID takes a Claude model", "pluxy/claude-code", []string{"alpha-chat", "claude-sonnet-5-5", "gpt-6.1-codex"}, "claude-sonnet-5-5"},
+		{"codex-cli alias takes a Codex model", "codex-cli", []string{"alpha-chat", "claude-sonnet-5-5", "gpt-6.1-codex"}, "gpt-6.1-codex"},
+		{"pluxy/codex-setup package ID takes a Codex model", "pluxy/codex-setup", []string{"alpha-chat", "claude-sonnet-5-5", "gpt-6.1-codex"}, "gpt-6.1-codex"},
+		{"models that are no chat model are passed over", "opencode", []string{"text-embedding-3", "gpt-image-2", "fake-gpt-1"}, "fake-gpt-1"},
+		{"only models that are no chat model", "codex", []string{"text-embedding-3"}, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := SuggestClientModel(c.tool, c.names); got != c.want {
+				t.Errorf("SuggestClientModel(%q, %q) = %q, want %q", c.tool, c.names, got, c.want)
+			}
+		})
+	}
+}
+
+func TestClientPasteAliasesPickToolModel(t *testing.T) {
+	setTestHome(t)
+	h, _ := startManagementCore(t, `{"listen":"127.0.0.1:8317","client_keys":["fake-client-key-1"],"management_key":"mgmt-key","extensions":{"pluxy/fake":{"accounts":[{"id":"acc-1","models":["alpha-chat","claude-sonnet-5-5","gpt-6.1-codex"],"credential":{"kind":"api_key","api_key":"fake-0"}}]}}}`)
+	for _, tc := range []struct {
+		segment   string
+		wantTool  string
+		wantModel string
+	}{
+		{"claude-code", "claude-code", "claude-sonnet-5-5"},
+		{"claude", "claude-code", "claude-sonnet-5-5"},
+		{"Claude-Code", "claude-code", "claude-sonnet-5-5"},
+		{"CLAUDE", "claude-code", "claude-sonnet-5-5"},
+		{"pluxy%2Fclaude-code", "claude-code", "claude-sonnet-5-5"},
+		{"%20claude%20", "claude-code", "claude-sonnet-5-5"},
+		{"%20pluxy%2Fclaude-code%20", "claude-code", "claude-sonnet-5-5"},
+		{"codex", "codex", "gpt-6.1-codex"},
+		{"codex-cli", "codex", "gpt-6.1-codex"},
+		{"Codex-CLI", "codex", "gpt-6.1-codex"},
+		{"pluxy%2Fcodex-setup", "codex", "gpt-6.1-codex"},
+		{"%20codex-cli%20", "codex", "gpt-6.1-codex"},
+		{"opencode", "opencode", "alpha-chat"},
+		{"pluxy%2Fopencode", "opencode", "alpha-chat"},
+	} {
+		t.Run(tc.segment, func(t *testing.T) {
+			rec := manageCall(t, h, http.MethodGet, "/setup/clients/"+tc.segment+"/paste", "")
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET %s = %d %s", tc.segment, rec.Code, rec.Body)
+			}
+			var p management.ClientPaste
+			if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
+				t.Fatal(err)
+			}
+			if p.Tool != tc.wantTool || p.Model != tc.wantModel {
+				t.Errorf("paste %s: tool=%q model=%q, want tool=%q model=%q", tc.segment, p.Tool, p.Model, tc.wantTool, tc.wantModel)
+			}
+			if len(p.Files) == 0 || !strings.Contains(p.Files[0].Content, tc.wantModel) {
+				t.Errorf("paste %s: file lacks %q:\n%+v", tc.segment, tc.wantModel, p.Files)
+			}
+		})
+	}
+	if rec := manageCall(t, h, http.MethodGet, "/setup/clients/pluxy/claude-code/paste", ""); rec.Code != http.StatusNotFound {
+		t.Errorf("unescaped slash status = %d, want 404", rec.Code)
+	}
+}
+
+func TestCheckClientModel(t *testing.T) {
+	for in, ok := range map[string]bool{"fake-gpt-1": true, " spaced ": true, "gpt-6.1-sol[1m]": true, "a\nb": false, "a\x00b": false,
+		strings.Repeat("m", maxClientModel): true, strings.Repeat("m", maxClientModel+1): false} {
+		if _, err := checkClientModel(in); (err == nil) != ok {
+			t.Errorf("checkClientModel(%q): err = %v, want ok = %v", in, err, ok)
+		}
 	}
 }
 
@@ -273,7 +414,6 @@ func TestScanSignInsAndImports(t *testing.T) {
 	home := setTestHome(t)
 	os.MkdirAll(filepath.Join(home, ".codex"), 0o700)
 	os.MkdirAll(filepath.Join(home, ".claude"), 0o700)
-	// Empty file must not count as signed in.
 	os.WriteFile(filepath.Join(home, ".codex", "auth.json"), []byte(""), 0o600)
 	os.WriteFile(filepath.Join(home, ".claude", ".credentials.json"), []byte("not-even-read"), 0o600)
 
@@ -297,8 +437,6 @@ func TestScanSignInsAndImports(t *testing.T) {
 	}
 }
 
-// The words of a suggestion and of a sign-in found on the computer are the ones every page uses:
-// "on this computer", never "machine".
 func TestSetupSuggestionAndSignInWordsSayComputer(t *testing.T) {
 	for _, s := range setupSuggestions {
 		if !strings.HasSuffix(s.because, " on this computer") || strings.Contains(s.because, "machine") {
@@ -353,7 +491,6 @@ func TestBuildSetupPicksOrderAndNothingFound(t *testing.T) {
 	}}
 	installed := packages.State{"pluxy/claude": {ID: "pluxy/claude", Version: "0.1.0"}}
 
-	// Nothing found -> ordered list, nothing suggested.
 	picks := buildSetupPicks(regs, installed, management.SetupFound{})
 	wantIDs := []string{"pluxy/codex", "pluxy/claude", "pluxy/kimi", "pluxy/claude-code", "pluxy/omp-setup"}
 	if len(picks) != len(wantIDs) {
@@ -371,7 +508,6 @@ func TestBuildSetupPicksOrderAndNothingFound(t *testing.T) {
 		}
 	}
 
-	// Claude Code installed -> pluxy/claude and pluxy/claude-code suggested.
 	picks = buildSetupPicks(regs, installed, management.SetupFound{
 		Clients: []management.SetupClient{{ID: "claude-code", Installed: true}},
 	})
@@ -379,8 +515,6 @@ func TestBuildSetupPicksOrderAndNothingFound(t *testing.T) {
 		t.Errorf("picks suggestions = %+v", picks)
 	}
 
-	// A Claude Code settings file its writer refuses: the provider is still suggested, the
-	// pick that would write that file is not.
 	picks = buildSetupPicks(regs, installed, management.SetupFound{
 		Clients: []management.SetupClient{{ID: "claude-code", Installed: true, State: management.ClientStateRefused}},
 	})
@@ -397,7 +531,6 @@ func TestProbeVersionKnownPathsAndFailures(t *testing.T) {
 	t.Setenv("PATH", "/usr/bin:/bin")
 	scratch := t.TempDir()
 
-	// Known install path for claude (~/.local/bin/claude) without being on PATH.
 	localBin := filepath.Join(home, ".local", "bin")
 	claudePath := filepath.Join(localBin, "claude")
 	writeTestFile(t, claudePath, "#!/bin/sh\necho \"v2.5.0\"\n")
@@ -409,7 +542,6 @@ func TestProbeVersionKnownPathsAndFailures(t *testing.T) {
 		t.Errorf("probeVersion = %q, want 2.5.0", ver)
 	}
 
-	// Non-zero exit code returns no version (e.g. a mise shim error).
 	badPath := filepath.Join(localBin, "bad")
 	writeTestFile(t, badPath, "#!/bin/sh\necho \"1.2.3\"\nexit 1\n")
 	os.Chmod(badPath, 0o755)
@@ -418,8 +550,6 @@ func TestProbeVersionKnownPathsAndFailures(t *testing.T) {
 	}
 }
 
-// A probe that writes into its home, config, data, state, cache and temporary folders leaves the
-// person's own folders as they were, and the scan leaves nothing in core's state folder.
 func TestScanWritesNothingOutsideItsOwnFolder(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX shell scripts")
@@ -481,13 +611,11 @@ func TestSetupPersistenceAndApplyValidation(t *testing.T) {
 		t.Fatalf("FirstRun after DoneSetup = true")
 	}
 
-	// Reload setupManager from state/setup.json and verify first_run: false persists.
 	m2 := newSetupManager(filepath.Join(StateDir(cfgPath), setupFileName), c.setupCoreTarget, false)
 	if m2.isFirstRun() {
 		t.Errorf("reloaded firstRun = true, want false")
 	}
 
-	// POST /setup/apply rejects unknown fields and empty picks with 400.
 	mgmt := c.Management()
 	for _, body := range []string{`{"picks":[]}`, `{"picks":["pluxy/claude"],"extra":1}`, `{bad`} {
 		req := httptest.NewRequest(http.MethodPost, "/v0/management/setup/apply", bytes.NewBufferString(body))
@@ -501,9 +629,6 @@ func TestSetupPersistenceAndApplyValidation(t *testing.T) {
 	}
 }
 
-// Core scans on its own only at the first start of a first run: once it listens, and never
-// again once a scan is kept. A later start reads the kept scan's client states again against
-// the address it listens on.
 func TestSetupScansOnlyAtFirstStart(t *testing.T) {
 	home := setTestHome(t)
 	t.Setenv("PATH", t.TempDir())
@@ -561,8 +686,6 @@ func TestSetupScansOnlyAtFirstStart(t *testing.T) {
 	}
 }
 
-// A kept scan's client states name core's address, scheme included: a start whose scheme is
-// not the one they were read with reads them again, even though the address is the same.
 func TestSetupRefreshesClientStatesForTLS(t *testing.T) {
 	home := setTestHome(t)
 	writeTestFile(t, filepath.Join(home, ".claude", "settings.json"),
@@ -585,8 +708,6 @@ func TestSetupRefreshesClientStatesForTLS(t *testing.T) {
 	}
 }
 
-// With no state/setup.json, a core that already has packages or accounts is not on its first
-// run; once setup.json exists, it says.
 func TestFirstRunOfAnUpgrade(t *testing.T) {
 	setTestHome(t)
 	start := func(dir string) *Core {
@@ -633,7 +754,6 @@ func TestFirstRunOfAnUpgrade(t *testing.T) {
 	}
 }
 
-// No scan starts once stop has begun, so stop's wait never races a new scan's start.
 func TestSetupScanAfterStop(t *testing.T) {
 	setTestHome(t)
 	t.Setenv("PATH", t.TempDir())
@@ -683,7 +803,6 @@ func TestSetupReportsRegistryCount(t *testing.T) {
 		return body
 	}
 
-	// No bundled registry and none in config: registries is 0.
 	dir0 := t.TempDir()
 	cfg0 := filepath.Join(dir0, "config.json")
 	writeTestFile(t, cfg0, cfg)
@@ -696,7 +815,6 @@ func TestSetupReportsRegistryCount(t *testing.T) {
 		t.Errorf("registries with none = %v, want 0", raw0)
 	}
 
-	// With a bundled registry: registries is 1.
 	dir1 := t.TempDir()
 	cfg1 := filepath.Join(dir1, "config.json")
 	writeTestFile(t, cfg1, cfg)
@@ -708,8 +826,6 @@ func TestSetupReportsRegistryCount(t *testing.T) {
 	}
 }
 
-// A registry that accepts the connection and never answers is reported as that registry's
-// error, and GET /setup and the registry list return while the others still answer.
 func TestSetupStalledRegistry(t *testing.T) {
 	setTestHome(t)
 	t.Setenv("PATH", t.TempDir())
@@ -769,8 +885,6 @@ func TestSetupStalledRegistry(t *testing.T) {
 	}
 }
 
-// Claude Desktop, Grok Build and Hermes Agent are looked for where the desktop app's tools for
-// them look, on each system.
 func TestDesktopToolLocations(t *testing.T) {
 	const home = "/home/p"
 	local := t.TempDir()
@@ -803,8 +917,6 @@ func TestDesktopToolLocations(t *testing.T) {
 	}
 }
 
-// A macOS application bundle in the home folder counts as Claude Desktop being installed, and the
-// scan does not run it for a version.
 func TestScanFindsClaudeDesktopBundle(t *testing.T) {
 	home := setTestHome(t)
 	t.Setenv("PATH", t.TempDir())
@@ -826,8 +938,6 @@ func TestScanFindsClaudeDesktopBundle(t *testing.T) {
 	}
 }
 
-// Core reads no settings of Claude Desktop, Grok Build or Hermes Agent, so each reports unchecked,
-// with or without a settings file, and a scan kept with another state is corrected on refresh.
 func TestUnreadToolsAreUnchecked(t *testing.T) {
 	home := setTestHome(t)
 	writeTestFile(t, filepath.Join(home, ".grok", "config.toml"), "[models]\ndefault = \"x\"\n")
