@@ -505,7 +505,7 @@ pub mod ipc {
         }
     }
 
-    // A read in flight names each one's buffer.
+    // The connections are boxed: a read in flight names each one's buffer.
     #[allow(clippy::vec_box)]
     fn listening(
         spare: &mut Option<Handle>,
