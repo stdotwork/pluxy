@@ -1,30 +1,3 @@
-//! The native test's window checks. `native/window.ts` starts the app once per stage, with
-//! `PLUXY_APP_TEST_WINDOW=<stage>`, in one session (its HOME, X server, bus and tray watcher):
-//!
-//! - `first`: the default size; resizing and moving; a pending login polls while the window
-//!   shows, not while it is minimized (unmapped, as a window manager iconifies it), and again
-//!   once it is restored, and its "Open sign-in page" opens the sign-in page in the browser, no window
-//!   of the app's own; the default, Keep in the tray, closes the window without asking; with
-//!   Ask saved, closing asks, Cancel keeps the window, Keep in the tray closes it and
-//!   leaves no webview or web process; the real tray item reopens it at the size and place it
-//!   had; Remember this choice keeps Keep in the tray, which then closes without asking; Quit,
-//!   chosen in the settings, quits.
-//! - `second`: the next launch opens at the size and place the window last had and shows the
-//!   remembered choice; Ask, saved, asks again; Quit with Remember quits.
-//! - `third`: the remembered Quit quits without asking.
-//! - `no-tray-ask`: in a session with no tray watcher, with the default preferences, closing
-//!   asks first (`__pluxyClosePrompt("no-tray")`), since quitting stops the app's own pluxy; a
-//!   page that does not answer leaves the window open and pluxy running; the window's own prompt
-//!   says "Close and stop pluxy?", and its Keep open keeps the window with pluxy running; Close
-//!   and stop pluxy with "Don't ask again" quits.
-//! - `no-tray`: in a session with no tray watcher and "Don't ask again" saved, closing quits
-//!   without asking, whatever the saved choice.
-//!
-//! Every check prints `native-test: window_check {"ok":...,"what":...}`. Before its last close,
-//! a stage prints `native-test: window_report {...}`; window.ts checks what the app leaves.
-//! Each request the app makes to the window to ask what closing does prints
-//! `native-test: window_prompt {}` (production code calls `prompted`).
-
 use super::{eval, log};
 use crate::{App, MAIN, WINDOW};
 use gtk::prelude::GtkWindowExt;
@@ -38,7 +11,6 @@ use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition};
 static LOGIN_READS: AtomicUsize = AtomicUsize::new(0);
 static PROMPTS: AtomicUsize = AtomicUsize::new(0);
 
-/// Counts the kit's reads of a pending login (`GET /logins/<id>`): its poller.
 pub fn core_call(method: &str, path: &str) {
     if method == "GET"
         && path
@@ -49,13 +21,11 @@ pub fn core_call(method: &str, path: &str) {
     }
 }
 
-/// The app asks the window what closing should do.
 pub fn prompted() {
     PROMPTS.fetch_add(1, SeqCst);
     log("window_prompt", json!({}));
 }
 
-/// The size (logical) and place (physical) the checks give the window.
 type Geometry = (f64, f64, i32, i32);
 const DEFAULT_SIZE: (f64, f64) = (1100.0, 760.0);
 const MOVED: Geometry = (900.0, 640.0, 130, 90);
@@ -94,12 +64,10 @@ fn sleep(ms: u64) {
     std::thread::sleep(Duration::from_millis(ms));
 }
 
-/// The value of expr in the window's webview, when there is one.
 fn main_eval(app: &AppHandle, expr: &str) -> Option<Value> {
     eval(&app.get_webview(MAIN)?, expr)
 }
 
-/// Clicks the element selector names in the window's webview; whether there was one.
 fn click(app: &AppHandle, selector: &str) -> bool {
     main_eval(
         app,
@@ -110,7 +78,6 @@ fn click(app: &AppHandle, selector: &str) -> bool {
     ) == Some(json!(true))
 }
 
-/// Clicks the button whose text is text, inside the element selector names.
 fn click_button(app: &AppHandle, selector: &str, text: &str) -> bool {
     main_eval(
         app,
@@ -167,7 +134,6 @@ fn near(a: Option<Geometry>, b: Geometry) -> bool {
     })
 }
 
-/// Resizes and moves the window as a person (through the window manager) would.
 fn place(app: &AppHandle, g: Geometry) -> bool {
     let Some(w) = app.get_window(WINDOW) else {
         return false;
@@ -177,7 +143,6 @@ fn place(app: &AppHandle, g: Geometry) -> bool {
     within(5, || near(geometry(app), g).then_some(())).is_some()
 }
 
-/// The web processes below this app.
 fn web_processes() -> usize {
     let me = std::process::id();
     let mut parent = std::collections::HashMap::new();
@@ -235,7 +200,6 @@ fn tool(cmd: &str, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().into())
 }
 
-/// The real tray item, through the session's tray watcher and the item's menu (session_probe).
 fn tray(action: &str) -> Result<String, String> {
     let probe = std::env::var("PLUXY_APP_TEST_PROBE").map_err(|_| "no PLUXY_APP_TEST_PROBE")?;
     tool(&probe, &["tray", &std::process::id().to_string(), action])
@@ -251,7 +215,6 @@ fn visibility(app: &AppHandle) -> Option<String> {
     main_eval(app, "document.visibilityState").and_then(|v| v.as_str().map(String::from))
 }
 
-/// Asks the window to close as its window manager's close button does (a GTK delete event).
 fn request_close(app: &AppHandle) -> bool {
     let Some(w) = app.get_window(WINDOW) else {
         return false;
@@ -274,14 +237,12 @@ fn closed(app: &AppHandle) -> bool {
     within(5, || app.get_window(WINDOW).is_none().then_some(())).is_some()
 }
 
-/// The saved close choice.
 fn saved_choice(app: &AppHandle) -> Option<String> {
     let file = app.path().app_config_dir().ok()?.join("window.json");
     let v: Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
     v["close_behavior"].as_str().map(String::from)
 }
 
-/// The choice the settings show.
 fn shown_choice(app: &AppHandle) -> Option<String> {
     main_eval(
         app,
@@ -290,7 +251,6 @@ fn shown_choice(app: &AppHandle) -> Option<String> {
     .and_then(|v| v.as_str().map(String::from))
 }
 
-/// Picks choice in the settings, which save when changed; whether the app then keeps it.
 fn save_choice(app: &AppHandle, choice: &str) -> bool {
     goto(app, "connection", "[data-part=window-preferences]")
         && click(
@@ -303,7 +263,6 @@ fn save_choice(app: &AppHandle, choice: &str) -> bool {
         .is_some()
 }
 
-/// Closes the window and answers the prompt: whether it was asked.
 fn answer(app: &AppHandle, choice: &str, remember: bool) -> bool {
     request_close(app);
     if within(5, || prompt_open(app).then_some(())).is_none() {
@@ -328,15 +287,12 @@ fn reopen(c: &mut Checks, app: &AppHandle) -> bool {
     c.check(ok, "Open pluxy in the tray opens the window again")
 }
 
-/// The window must be open for the next steps; a check that failed may have closed it.
 fn ensure_open(c: &mut Checks, app: &AppHandle) {
     if app.get_window(WINDOW).is_none() {
         reopen(c, app);
     }
 }
 
-/// The stand-in browser's log (`native/feed.ts`, `PLUXY_APP_TEST_BROWSER_LOG`): one address a
-/// line, each what the app handed the session's https handler. Empty without one.
 fn browser_log() -> Vec<String> {
     std::env::var("PLUXY_APP_TEST_BROWSER_LOG")
         .ok()
@@ -347,15 +303,8 @@ fn browser_log() -> Vec<String> {
         .collect()
 }
 
-/// A pending login polls while the window shows, not while it is minimized, and its "Open sign-in
-/// page" goes to the person's browser, never to a window of the app's own.
 fn polling(c: &mut Checks, app: &AppHandle) {
-    // The page draws every provider from one reply, so once its tiles show, test/alpha's shows too (under
-    // More when core lists more than four providers), if core runs test/alpha. A failure names the step
-    // that did not happen.
-    // The address test/alpha's browser sign-in gives the person (next/e2e/testext/main.go).
     const SIGN_IN_URL: &str = "https://login.example.test/authorize";
-    // Picks test/alpha's tile, opening More first when the tile is not among the first four.
     let pick = "(() => { const t = document.querySelector('[data-part=provider-tile][data-extension=\"test/alpha\"]'); if (t) { t.click(); return true; } const more = document.querySelector('.provider-more'); if (more && more.getAttribute('aria-expanded') === 'false') more.click(); return false; })()";
     let tile = "[...document.querySelectorAll('[data-part=method]')].find((t) => t.closest('[data-extension]')?.dataset.extension === 'test/alpha' && t.textContent.includes('Test browser'))";
     let start = format!("(() => {{ const b = [...({tile})?.querySelectorAll('button') ?? []].find((b) => b.textContent.trim() === 'Start'); if (!b || b.disabled) return false; b.click(); return true; }})()");
@@ -385,8 +334,6 @@ fn polling(c: &mut Checks, app: &AppHandle) {
     ) {
         return;
     }
-    // Open sign-in page: the sign-in page's own address reaches the browser, and the window opens
-    // nothing of its own.
     let link = Some(SIGN_IN_URL.to_string());
     let opened_before = browser_log().len();
     let webviews = app.webviews().len();
@@ -464,7 +411,6 @@ fn polling(c: &mut Checks, app: &AppHandle) {
     click_button(app, "body", "Cancel");
 }
 
-/// Prints the stage's report, closes the window as the last step and expects the app to quit.
 fn last_close(c: &mut Checks, app: &AppHandle, stage: &str, close: impl FnOnce() -> bool) {
     let core = app.state::<App>().conn.lock().unwrap().core_pid();
     log(
@@ -472,7 +418,6 @@ fn last_close(c: &mut Checks, app: &AppHandle, stage: &str, close: impl FnOnce()
         json!({"stage": stage, "failed": c.failed, "core_pid": core}),
     );
     let asked = close();
-    // The app should be gone by now.
     sleep(10_000);
     c.check(
         false,
@@ -506,7 +451,6 @@ fn first(c: &mut Checks, app: &AppHandle) {
     );
     polling(c, app);
 
-    // The default keeps the app in the tray without asking.
     ensure_open(c, app);
     let prompts = PROMPTS.load(SeqCst);
     request_close(app);
@@ -521,7 +465,6 @@ fn first(c: &mut Checks, app: &AppHandle) {
     no_web_processes(c, "the default Keep in the tray");
     reopen(c, app);
 
-    // Ask, saved in the settings: Cancel keeps the window.
     ensure_open(c, app);
     c.check(
         save_choice(app, "ask"),
@@ -541,7 +484,6 @@ fn first(c: &mut Checks, app: &AppHandle) {
         );
     }
 
-    // Keep in the tray, not remembered.
     ensure_open(c, app);
     let asked = answer(app, "minimize-to-tray", false);
     c.check(asked, "closing asks again, and Keep in the tray is chosen");
@@ -564,7 +506,6 @@ fn first(c: &mut Checks, app: &AppHandle) {
         format!("the app's own tray item offers Open pluxy: {item:?}"),
     );
 
-    // The tray reopens the window where it was.
     if reopen(c, app) {
         c.check(
             near(geometry(app), MOVED),
@@ -579,7 +520,6 @@ fn first(c: &mut Checks, app: &AppHandle) {
         );
     }
 
-    // Keep in the tray, remembered: the next close does not ask.
     ensure_open(c, app);
     c.check(
         answer(app, "minimize-to-tray", true),
@@ -616,7 +556,6 @@ fn first(c: &mut Checks, app: &AppHandle) {
     );
     no_web_processes(c, "the remembered Keep in the tray");
 
-    // Quit, chosen in the settings, quits; the window's size and place are kept.
     ensure_open(c, app);
     c.check(
         save_choice(app, "exit"),
@@ -658,7 +597,6 @@ fn third(c: &mut Checks, app: &AppHandle) {
     last_close(c, app, "third", || request_close(app));
 }
 
-/// What the open close prompt shows: its kind, title, buttons and switch; None when none is open.
 fn prompt_shown(app: &AppHandle) -> Option<Value> {
     main_eval(
         app,
@@ -667,8 +605,6 @@ fn prompt_shown(app: &AppHandle) -> Option<Value> {
     .filter(|v| !v.is_null())
 }
 
-/// Clicks the open close prompt's button whose text is text, only when a person could: it is laid
-/// out on the page and enabled.
 fn click_shown(app: &AppHandle, text: &str) -> bool {
     main_eval(
         app,
@@ -683,8 +619,6 @@ fn no_tray_ask(c: &mut Checks, app: &AppHandle) {
     c.check(shell_ready(app, 60), "the window shows the app's shell");
     let core = || app.state::<App>().conn.lock().unwrap().core_pid();
     let pid = core();
-    // A page that does not take the question (its prompt not in place, as while it loads): the
-    // window stays open, and pluxy keeps running.
     let held = main_eval(
         app,
         "(() => { if (typeof window.__pluxyClosePrompt !== 'function') return false; window.__pluxyHeldPrompt = window.__pluxyClosePrompt; delete window.__pluxyClosePrompt; return true; })()",
@@ -712,7 +646,6 @@ fn no_tray_ask(c: &mut Checks, app: &AppHandle) {
     ) == Some(json!(true));
     c.check(restored, "the window's own close prompt is back in place");
 
-    // The window's own prompt: its words, and Keep open keeps the window with pluxy running.
     let prompts = PROMPTS.load(SeqCst);
     request_close(app);
     let shown = within(5, || prompt_shown(app));
@@ -730,7 +663,6 @@ fn no_tray_ask(c: &mut Checks, app: &AppHandle) {
         click_shown(app, "Keep open"),
         "the prompt's Keep open is shown and clicked",
     );
-    // Longer than the three seconds an unanswered prompt is waited for.
     sleep(4000);
     c.check(
         prompt_shown(app).is_none()
@@ -743,7 +675,6 @@ fn no_tray_ask(c: &mut Checks, app: &AppHandle) {
             core()
         ),
     );
-    // Close and stop pluxy, with Don't ask again: it quits, and window.ts checks what it kept.
     last_close(c, app, "no-tray-ask", || {
         request_close(app);
         within(5, || prompt_shown(app)).is_some_and(|p| p == want)

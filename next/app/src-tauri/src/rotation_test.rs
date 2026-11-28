@@ -1,7 +1,3 @@
-//! Native management-key rotation through the real window, the native confirmation and the
-//! native key window, worked through the UI driver (`ui_driver.rs`). Each new key comes
-//! independently from core's config file; keys are compared natively, and each one is recorded
-//! for the runner's log audit, never sent to a webview.
 use super::key_entry_test::{access, clean_webview, enter, watch};
 use super::ui::{self, Key};
 use super::*;
@@ -14,7 +10,6 @@ const CONFIRM: &str = crate::confirmation::text::CONFIRM_TITLE;
 const REVEAL: &str = text::REVEAL_TITLE;
 const LAUNCH_NOTICE: &str = crate::confirmation::text::NOTICE_TITLE;
 
-/// How each rotation's confirmation must end, by how the key is kept.
 const SAYS_CORE: &str = "The app's core saves the new key in its config file. The app shows the new key once in a window of its own.";
 const SAYS_DEVICE: &str = "The app keeps the new key on this device, as it kept the old one. The app shows the new key once in a window of its own.";
 const SAYS_SESSION: &str = "The app uses the new key until it quits; like the old one, it is not kept on this device. The app shows the new key once in a window of its own.";
@@ -27,20 +22,15 @@ fn require(ok: bool, what: &str) -> Result<(), String> {
     }
 }
 
-/// Presses key in the window titled title once exactly one is shown, so that a key never answers
-/// another window with the same title.
 fn press(app: &AppHandle, title: &str, key: Key) -> Result<(), String> {
     wait_for(title, || (ui::count(app, title) == 1).then_some(()))?;
     ui::press(app, title, key)
 }
 
-/// The texts of the one shown native window titled title (empty when none is).
 fn labels(app: &AppHandle, title: &str) -> Result<String, String> {
     Ok(ui::texts(app, title)?.join("\n"))
 }
 
-/// The confirmation's Cancel and Replace key keys. Replace key's access key works only on a button
-/// labelled Replace key, so pressing it also checks the button's words.
 fn cancel_key() -> Key {
     access(crate::confirmation::text::CANCEL)
 }
@@ -49,7 +39,6 @@ fn confirm_key() -> Key {
     access(crate::confirmation::text::REPLACE_KEY)
 }
 
-/// The connected core, reached directly with a given key, and its config file.
 struct Core {
     client: Client,
     config: PathBuf,
@@ -66,7 +55,6 @@ impl Core {
             None => None,
         };
         let config = if view.mode == Some(Mode::Managed) {
-            // Where lib.rs puts the app's own core's folder.
             #[cfg(windows)]
             let data = app.path().app_local_data_dir();
             #[cfg(not(windows))]
@@ -86,7 +74,6 @@ impl Core {
         })
     }
 
-    /// The key in core's config file: core saves a rotated key there before it replies.
     fn key(&self) -> Result<String, String> {
         crate::managed::management_key(&self.config)
     }
@@ -96,7 +83,6 @@ impl Core {
     }
 }
 
-/// Keeps a key for the runner, which checks that no log line holds it.
 fn record(key: &str) -> Result<(), String> {
     use std::io::Write;
     let path = std::env::var("PLUXY_APP_TEST_ROTATED_FILE").map_err(|_| "no rotated-key file")?;
@@ -133,8 +119,6 @@ fn rotation_outcome(main: &Webview) -> Result<Value, String> {
     })
 }
 
-/// Answers the native confirmation with keys, after checking it names the rotation and core,
-/// ends with says, and shows no launch fields.
 fn answer(app: &AppHandle, target: &str, says: &str, key: Key) -> Result<(), String> {
     ui::wait_shown(app, CONFIRM)?;
     let text = labels(app, CONFIRM)?;
@@ -155,7 +139,6 @@ fn answer(app: &AppHandle, target: &str, says: &str, key: Key) -> Result<(), Str
     press(app, CONFIRM, key)
 }
 
-/// No launch notice tells of a rotation: one is the app's own action, not a launch.
 fn no_launch_notice(app: &AppHandle) -> Result<(), String> {
     require(
         !labels(app, LAUNCH_NOTICE)?.contains("management key"),
@@ -163,8 +146,6 @@ fn no_launch_notice(app: &AppHandle) -> Result<(), String> {
     )
 }
 
-/// Waits for the key window of the rotation that replaced before: core's new key, from its config
-/// file, in the only key window open (an earlier rotation's window must be gone), saying says.
 fn new_key_window(
     app: &AppHandle,
     core: &Core,
@@ -189,8 +170,7 @@ fn new_key_window(
     Ok(key)
 }
 
-/// Copies the key with the key window's Copy button. Where the platform has a marker for a
-/// concealed copy (Windows, macOS), the copy carries it.
+/// Where the platform has a marker for a concealed copy (Windows, macOS), the copy carries it.
 fn copy(app: &AppHandle, key: &str) -> Result<(), String> {
     press(app, REVEAL, access(text::COPY))?;
     let concealed = wait_for("the copied key", || {
@@ -203,8 +183,6 @@ fn copy(app: &AppHandle, key: &str) -> Result<(), String> {
     )
 }
 
-/// The key the native key window shows for the rotation that replaced before, checked against
-/// core's config file, copied with its Copy button and closed; says must be in its text.
 fn revealed(app: &AppHandle, core: &Core, before: &str, says: &str) -> Result<String, String> {
     let key = new_key_window(app, core, before, says)?;
     copy(app, &key)?;
@@ -250,7 +228,6 @@ fn sign_in(app: &AppHandle, main: &Webview, key: &str, keep: bool) -> Result<(),
     Ok(())
 }
 
-/// Makes the folder of connection.json read-only until dropped, so saving the settings fails.
 struct ReadOnly(PathBuf);
 
 #[cfg(unix)]
@@ -271,8 +248,7 @@ impl Drop for ReadOnly {
     }
 }
 
-/// On Windows a folder's read-only attribute does not stop new files: an entry denying this user
-/// the adding of files and the writing of data (`icacls`, Windows' own tool) does, until dropped.
+/// On Windows a folder's read-only attribute does not stop new files.
 #[cfg(windows)]
 impl ReadOnly {
     fn icacls(dir: &Path, args: &[&str]) -> Result<(), String> {
@@ -316,7 +292,6 @@ const REFUSALS: &str = r#"(async () => {
   window.__rotationRefusals = out;
 })()"#;
 
-/// The window's webview, ready, and watched for keys.
 fn window_ready(app: &AppHandle) -> Result<Webview, String> {
     let main = wait_for("the window", || app.get_webview(MAIN))?;
     wait_for("the window's shell", || {
@@ -330,8 +305,6 @@ fn window_ready(app: &AppHandle) -> Result<Webview, String> {
     Ok(main)
 }
 
-/// Opens the Config page at its Keys section and presses Replace key. The page asks nothing of its
-/// own: the native confirmation, which `answer` waits for, is the one question.
 fn press_rotate(main: &Webview) -> Result<(), String> {
     main.eval("location.hash = '#/config/connectivity'")
         .map_err(|_| "could not open Config")?;
@@ -342,8 +315,6 @@ fn press_rotate(main: &Webview) -> Result<(), String> {
     .map(|_| ())
 }
 
-/// Returns the window's webview: a new one in local and remote mode, where the window closes to
-/// the tray while a key window is open, and opens again.
 pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> {
     let core = Core::of(app)?;
     let view = app.state::<App>().conn.lock().unwrap().view();
@@ -357,8 +328,6 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
         "the app is not signed in with core's key",
     )?;
 
-    // core_call never reaches the rotation, however the path is spelled; a status call through
-    // the same command is the positive control.
     main.eval(REFUSALS)
         .map_err(|_| "could not try rotating through core_call")?;
     let refusals = wait_for("core_call's rotation refusals", || {
@@ -394,7 +363,6 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
         }
     }
 
-    // Cancel: nothing changes, and no launch notice follows.
     require(
         managed || view.remembered,
         "the rotation check expects a kept key",
@@ -418,7 +386,6 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
         "a cancelled rotation changed saved settings",
     )?;
 
-    // Rotate from the Config page's Replace key button, keeping the key as the old one was kept.
     press_rotate(main)?;
     answer(app, &target, says, confirm_key())?;
     let first = revealed(
@@ -462,8 +429,6 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
     let mut audited = 0;
 
     if !managed {
-        // Not kept: it lasts for this session, and the person gets it to sign in again. An
-        // extension page is open meanwhile, so its webview is audited too.
         sign_in(app, &main, &first, false)?;
         let page = std::env::var("PLUXY_APP_TEST_PAGE").map_err(|_| "no extension page")?;
         main.eval(format!("location.hash = {}", json!(format!("#/{page}"))))
@@ -477,8 +442,6 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
                 .first()
                 .cloned()
         })?;
-        // Which pages are bound, and which webviews there are: to tell, on a failure here, the
-        // page waited for from the one the window shows.
         let pages_now = || {
             let mut bound = app.state::<App>().pages.lock().unwrap().labels();
             bound.sort();
@@ -516,8 +479,6 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
             audited += 2;
         }
 
-        // The window closes to the tray with the key window open: the key window, the only
-        // place the session-only key is shown, stays, and its Copy still works.
         app.get_window(WINDOW)
             .ok_or("no window")?
             .close()
@@ -538,9 +499,6 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
         .map_err(|_| "could not open the window again")?;
         main = window_ready(app)?;
 
-        // A failed save, rotated from the Config page while the last key window is still open:
-        // that window goes, and the app keeps working on the new key and says what to do, on
-        // the Config page and on the Connection page.
         sign_in(app, &main, &second, true)?;
         let dir = settings.parent().ok_or("no settings folder")?;
         let third = {
@@ -549,7 +507,6 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
             answer(app, &target, SAYS_DEVICE, confirm_key())?;
             revealed(app, &core, &second, "could not be kept on this device")?
         };
-        // The reply the Config page got, from the audit's record of the window's callbacks.
         let outcome = wait_for("the Config page's rotation reply", || {
             eval(&main, "(window.__keyAudit ?? []).filter((s) => s.startsWith('{\"status\"')).map((s) => JSON.parse(s)).find((v) => v.body?.kept !== undefined) ?? null")
                 .filter(|v| !v.is_null())
@@ -597,7 +554,6 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
             core.status(&second) == 401 && core.status(&third) == 200 && app_status(app) == 200,
             "the app did not keep working on the unsaved key",
         )?;
-        // The recovery the app gives: enter the shown key again, kept, without signing out.
         let recovered = enter(app, &main, &third, true, false)?;
         require(
             recovered["status"] == "signed_in" && kept(&settings)? == Some(third.clone()),
@@ -637,8 +593,6 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
     Ok(main)
 }
 
-/// After a restart on the folders of a run that rotated and kept the key: signed in on core's
-/// current key, and every key rotated away refused.
 pub(super) fn after_restart(app: &AppHandle) -> Result<(), String> {
     wait_for("the window", || app.get_webview(MAIN))?;
     let core = Core::of(app)?;
