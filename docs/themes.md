@@ -421,7 +421,7 @@ When these hooks can change is in [Changes to this contract](#changes-to-this-co
 | `data-part="setup-stepper"` | The row of three step buttons above Setup's card on a first run; each item's `data-state` is `open`, `done` or `todo`. |
 | `data-part="setup-later"` | Home's "Finish setting up pluxy" card after Finish later. |
 | `data-part="setup-step"` | One of the Setup page's three steps; `data-state` is `open`, `done` or `todo`. |
-| `data-part="setup-import"` | The line above the Setup steps when a CLIProxyAPI setup was found; `data-state` is `found`, `preview`, `done` or `imported`. |
+| `data-part="setup-import"` | The line shown when a CLIProxyAPI setup was found: in step 1 on a first run, above the Setup steps afterwards; `data-state` is `found`, `preview`, `done` or `imported`. |
 | `data-part="setup-report"` | What importing that setup would do, or did, in three folded lists; `data-state` is `preview` or `done`. |
 | `data-part="setup-pick"` | One kind of account in Setup's step 1; `data-state` is `offered`, `ticked`, `added`, `stopped` or `failed`. |
 | `data-part="setup-test"` | The passed test request in Setup's step 3; `data-state` is `passed`. |
