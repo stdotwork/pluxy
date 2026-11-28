@@ -1,8 +1,3 @@
-//! The Unicode format characters (general category Cf), which native reviews show escaped: on
-//! Windows and macOS, where GLib's character data is not there. A Linux test checks every code
-//! point against GLib's, so the three platforms escape the same characters.
-
-/// Each range of Cf code points, first and last, in order (Unicode 16).
 const CF: &[(u32, u32)] = &[
     (0x00AD, 0x00AD),
     (0x0600, 0x0605),
@@ -27,7 +22,6 @@ const CF: &[(u32, u32)] = &[
     (0xE0020, 0xE007F),
 ];
 
-/// Whether ch is a format character.
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 pub(crate) fn is_format(ch: char) -> bool {
     let c = ch as u32;

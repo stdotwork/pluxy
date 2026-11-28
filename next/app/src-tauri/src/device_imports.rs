@@ -1,13 +1,8 @@
 use super::*;
 
-/// Imports a package may declare.
 const MAX_IMPORTS: usize = 16;
-/// An operation's effect classes: read needs no confirmation per call; write, launch and
-/// disclose (it shows content, such as a session's messages) do.
 const EFFECTS: &[&str] = &["read", "write", "launch", "disclose"];
 
-/// What an effect is called in native confirmations and on the Device page: `disclose` shows
-/// content; the others by their names.
 pub fn effect_label(effect: &str) -> &str {
     match effect {
         "disclose" => "shows content",
@@ -15,27 +10,20 @@ pub fn effect_label(effect: &str) -> &str {
     }
 }
 
-/// Whether each call of an operation with this effect asks a native confirmation: every effect
-/// but an exact `read`, an unknown one too.
 pub fn asks_each_call(effect: &str) -> bool {
     effect != "read"
 }
 
-/// Whether a native confirmation of a call with this effect may be remembered: only a launch's.
 pub fn may_remember(effect: &str) -> bool {
     effect == "launch"
 }
-/// The input fields a launch-class operation names its launch with.
 pub const LAUNCH_FIELDS: &[&str] = &["executable", "argv", "cwd"];
-/// Secret fields an operation may declare.
 const MAX_SECRET_FIELDS: usize = 4;
 
-/// An operation's effect when its manifest names none: it asks before each call.
 pub(super) fn write_effect() -> String {
     "write".into()
 }
 
-/// An import, as a manifest declares it.
 #[derive(Deserialize, Default, Clone)]
 #[serde(default)]
 pub(super) struct ImportSpec {
@@ -46,7 +34,6 @@ pub(super) struct ImportSpec {
     secrets: Vec<String>,
 }
 
-/// A native tool's exports, as its manifest declares them.
 #[derive(Deserialize, Default, Clone)]
 #[serde(default)]
 pub(super) struct ExportSpec {
@@ -54,32 +41,22 @@ pub(super) struct ExportSpec {
     pub operations: Vec<String>,
 }
 
-/// An import, as the catalog keeps it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImportDecl {
-    /// The target package's ID.
     pub package: String,
-    /// The target's export contracts this package works with.
     pub contract: Vec<i64>,
-    /// The target's operations it calls.
     pub operations: Vec<String>,
-    /// Required: the package is enabled only with the target enabled. Optional: a call while
-    /// the target is missing fails as unavailable.
     pub required: bool,
-    /// The operations it may pass secret references to (a native tool's imports only).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub secrets: Vec<String>,
 }
 
-/// A native tool's exports, as the catalog keeps them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExportDecl {
     pub contract: i64,
     pub operations: Vec<String>,
 }
 
-/// A curated web package's confirmed imports: what the person confirmed natively, for this
-/// release of it, from this source and signer, and each target at its release then.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Consent {
     pub sha256: String,
@@ -101,7 +78,6 @@ pub struct ConsentTarget {
 }
 
 impl Consent {
-    /// Whether it is the consent for this package's active release, source and signer.
     fn names(&self, p: &Package, s: &Signed) -> bool {
         self.sha256 == p.active.sha256
             && self.installed_at == p.active.installed_at
@@ -111,27 +87,14 @@ impl Consent {
     }
 }
 
-/// A call the catalog allows now: the target's admitted record (its files are checked when the
-/// program host starts it) and the operation.
 #[derive(Clone, Debug)]
 pub struct Grant {
     pub target: Admitted,
     pub op: OperationDecl,
-    /// The caller may pass secret references in the operation's secret fields: a native tool
-    /// whose import allows it.
     pub passes_secrets: bool,
 }
 
 impl Grant {
-    /// What the native confirmation of a call of its operation says first, in plain words. The
-    /// first sentence is the app's own, from checked fields only: the add-on by its name and what
-    /// the call does by its effect (for a launch, the program the confirmation opened, program;
-    /// as `launch.program` and `launch.executable`). Then each secret it gets from the vault, by
-    /// its label (label, whether the tool gets the value itself); who asked, when that is not the
-    /// main window (chain, the requester first); that the add-on has full access to the user
-    /// account; and last, the operation's description, quoted as the add-on's own words, since its
-    /// manifest wrote it and nothing checks it against the effect. The exact call (its input,
-    /// chain, executor and launch) follows below it.
     #[cfg(native_stack)]
     pub fn headline(
         &self,
@@ -154,7 +117,6 @@ impl Grant {
             ("launch", None) => "start a program on this computer".into(),
             ("disclose", _) => "read content on this computer and show it".into(),
             ("read", _) => "read from this computer".into(),
-            // write, and any other effect (every effect but an exact read asks, as a write does).
             _ => "make changes on this computer".into(),
         };
         let mut s = format!("The {name} add-on will {what}.");
@@ -177,8 +139,6 @@ impl Grant {
             let ids: Vec<String> = chain.iter().map(|p| one_line(&p.id)).collect();
             s.push_str(&format!("\nAsked by: {}.", ids.join(" → ")));
         }
-        // The app's own words all come before the add-on's, so a long description can push only
-        // its own end out of view, never the full-access line.
         s.push_str(&format!("\n{}", crate::confirmation::text::FULL_ACCESS));
         s.push_str(&format!(
             "\n\nThe add-on says: \u{201c}{}\u{201d}",
@@ -188,8 +148,6 @@ impl Grant {
     }
 }
 
-/// Why a call is not allowed: `permission` (the caller may not make it) or
-/// `extension_unavailable` (the target cannot take it now), and a message.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Refused {
     pub code: &'static str,
@@ -252,8 +210,6 @@ pub(super) fn validate_imports(imports: Option<&[ImportSpec]>, web: bool) -> Res
     Ok(())
 }
 
-/// An operation's secret fields: at most `MAX_SECRET_FIELDS` string properties of its input,
-/// each `value` or `reference`.
 pub(super) fn validate_secrets(op: &Operation) -> Result<(), String> {
     let Some(secrets) = &op.secrets else {
         return Ok(());
@@ -271,8 +227,6 @@ pub(super) fn validate_secrets(op: &Operation) -> Result<(), String> {
                 op.id
             ));
         }
-        // A launch's secrets are resolved by the host for the process it starts: its program
-        // gets references only, never a value (and a launch may be remembered).
         if how == "value" && op.effect.as_deref() == Some("launch") {
             return Err(format!(
                 "app.operations {}: a launch's secret field {field} is a reference, not a value",
@@ -334,7 +288,6 @@ pub(super) fn validate_exports(e: Option<&ExportSpec>, ops: &[Operation]) -> Res
     Ok(())
 }
 
-/// The imports of package id's app contribution, as the catalog keeps them.
 pub(super) fn import_decls(id: &str, app: &App) -> Result<Vec<ImportDecl>, String> {
     let imports: Vec<ImportDecl> = app
         .imports
@@ -354,7 +307,6 @@ pub(super) fn import_decls(id: &str, app: &App) -> Result<Vec<ImportDecl>, Strin
     Ok(imports)
 }
 
-/// The imports, for a native confirmation: empty when there are none.
 #[cfg_attr(not(native_stack), allow(dead_code))]
 pub(super) fn listing(imports: &[ImportDecl]) -> String {
     if imports.is_empty() {
@@ -381,8 +333,6 @@ pub(super) fn listing(imports: &[ImportDecl]) -> String {
 }
 
 impl Catalog {
-    /// The admitted record of import i's target, when it exports every operation i names under
-    /// a contract i accepts.
     fn importable(&self, i: &ImportDecl, roots: &dyn Roots) -> Result<Admitted, Refused> {
         let (a, _) = self
             .admitted_record(&i.package, roots)
@@ -403,8 +353,6 @@ impl Catalog {
         Ok(a)
     }
 
-    /// A path from package id through the enabled packages' imports (required or optional)
-    /// back to id, when its imports make one.
     fn cycle(&self, id: &str, imports: &[ImportDecl]) -> Option<Vec<String>> {
         let mut seen = BTreeSet::new();
         let mut stack: Vec<Vec<String>> = imports
@@ -430,8 +378,6 @@ impl Catalog {
         None
     }
 
-    /// Package id's imports against the tools enabled now: each one's target when it can be
-    /// called. A required import that cannot be, or imports leading back to id, refuse it.
     pub(super) fn dependencies(
         &self,
         id: &str,
@@ -462,8 +408,6 @@ impl Catalog {
         Ok(out)
     }
 
-    /// What enabling curated web package id's imports would record: refused for a package that
-    /// is not curated, for one with no imports, and while a required import cannot be called.
     pub fn consent_candidate(&self, id: &str, roots: &dyn Roots) -> Result<Consent, String> {
         if self.safe_mode {
             return Err("the app runs in safe mode: no native import is allowed".into());
@@ -513,8 +457,6 @@ impl Catalog {
         })
     }
 
-    /// The native confirmation for consent c to web package id's imports: the package (source,
-    /// digest, signer) and each target operation with its description and effect class.
     #[cfg(native_stack)]
     pub fn consent_confirmation(
         &self,
@@ -565,8 +507,6 @@ impl Catalog {
         })
     }
 
-    /// Records consent c, which the person confirmed, when it is still what
-    /// `consent_candidate` gives.
     pub fn allow_imports(
         &mut self,
         id: &str,
@@ -592,7 +532,6 @@ impl Catalog {
         Ok(())
     }
 
-    /// Ends web package id's import consent.
     pub fn revoke_imports(&mut self, id: &str) -> Result<(), String> {
         let p = self
             .packages
@@ -608,11 +547,6 @@ impl Catalog {
         Ok(())
     }
 
-    /// Whether web package id has import consent for its active release.
-    /// Drops every consent that names target: its admission was cleared or replaced (disabled,
-    /// updated, rolled back, removed or swapped), and enabling it again is a new native decision.
-    /// Called before saving; a save that fails leaves them dropped, so the person allows them
-    /// again (it fails closed).
     pub(super) fn drop_consents_naming(&mut self, target: &str) {
         for p in self.packages.values_mut() {
             if p.consent
@@ -632,7 +566,6 @@ impl Catalog {
         })
     }
 
-    /// A call from the window of tool target's operation op: any operation it declares.
     pub fn main_grant(&self, target: &str, op: &str, roots: &dyn Roots) -> Result<Grant, Refused> {
         let (a, _) = self.admitted_record(target, roots).map_err(unavailable)?;
         jobs::host_only(&a, op)?;
@@ -649,9 +582,6 @@ impl Catalog {
         })
     }
 
-    /// A call by native tool caller, running its release sha256 of generation, of target's op:
-    /// one it imports and target exports, while caller is still that release. Gives the caller's
-    /// record too.
     pub fn native_grant(
         &self,
         (caller, sha256, generation): (&str, &str, u64),
@@ -689,9 +619,6 @@ impl Catalog {
         ))
     }
 
-    /// Refused unless caller's run (its release digest and generation) is still its package's
-    /// enabled, admitted release: a tool's spawn and runtime requests are refused then, as its
-    /// own calls are (`native_grant`).
     pub fn current_run(
         &self,
         (caller, sha256, generation): (&str, &str, u64),
@@ -706,8 +633,6 @@ impl Catalog {
         Ok(())
     }
 
-    /// Package id as native confirmations name a page's requester: a native tool by its admitted
-    /// record, a web package by its source, digest and signer (or as Unverified).
     #[cfg(native_stack)]
     pub fn requester(&self, id: &str, roots: &dyn Roots) -> Option<crate::confirmation::Package> {
         let p = self.packages.get(id)?;
@@ -734,9 +659,6 @@ impl Catalog {
         })
     }
 
-    /// A call from a page of package caller, opened on its release sha256, of target's op. A
-    /// native tool's page may call its own operations. A web package's page may call what it
-    /// imports, only when it is curated and its consent covers caller's release and target's.
     pub fn page_grant(
         &self,
         (caller, sha256): (&str, &str),

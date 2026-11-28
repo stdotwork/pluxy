@@ -1,50 +1,3 @@
-//! The native test's check of the Grok Build setup and launcher, pluxy/grok-setup, through the
-//! shared acceptance flow of an integration (native-test builds with `artifact-test-trust` only).
-//! It drives the real app through the window's own commands, the real native key entry and
-//! confirmations, with the packages and the files `native/grok.ts` made in this run's HOME (Grok
-//! Build's config.toml as a person keeps it, a login canary file, a stow link, a chezmoi-style
-//! root, files Grok Build would not take) and its stand-in terminal and `grok`. Each refusal has a
-//! positive control on the same route:
-//!
-//! - install: pluxy/grok-setup and pluxy/execution install from the curated registry and are
-//!   enabled through their native confirmations, which say "full access to your user account";
-//! - key: the key is typed into native key entry; the window gets only its ID;
-//! - unknown: a preview of each file Grok Build would not take (`expect.json`'s `refused`) pins it
-//!   unasked, reports it refused with the reason and changes nothing; a preview of the person's
-//!   file (a read, asked nothing) pins it and reads its values back, with no key;
-//! - apply: asks a native confirmation naming the file, the key's label and the same-instant
-//!   sentence, never the key; then config.toml holds exactly the bytes `expect.json` says
-//!   (comments, the person's own models and unknown settings kept), owner only (0600, from 0644),
-//!   and the preview reads it back as configured; the login canary file is untouched;
-//! - restore: after the person's edit and a mode of their own (0640), Restore Backup puts the
-//!   original bytes back and keeps that mode;
-//! - clear: applied again (0600 again) and edited twice by the person, who sets 0644, Clear takes
-//!   out only the untouched values: their default model comes back, their edit of a written model
-//!   and their own setting stay, and so does their mode;
-//! - corrupt: applied again, then made into a file Grok Build would not take, the preview reports
-//!   it refused, a confirmed Clear is refused and changes nothing, and Restore Backup puts back
-//!   the file as it was before that apply;
-//! - stow: an apply through the selected link changes only its target (0640 becomes 0600), the
-//!   link keeps its inode
-//!   and text; once the target is replaced, a confirmed write fails as changed and writes
-//!   nothing; a new preview's restore puts the original back through the link;
-//! - root: an apply to a file inside the selected root creates it, the root link kept; clear
-//!   removes it again;
-//! - backups: a cancelled Create backup keeps nothing; a confirmed one keeps the file; the diff
-//!   names the person's changed settings, never a value; restore puts the backed-up bytes back;
-//!   delete removes it;
-//! - launch: the package's recipe is the terminal running `grok`; through the launcher, a
-//!   cancelled confirmation starts nothing; a confirmed one runs the stand-in terminal with
-//!   exactly `-e <grok>` in the chosen folder, and `grok` with no arguments and no key in its
-//!   environment; an executable override runs the override instead; with Grok Build's installed
-//!   copy in `~/.grok/bin`, the recipe names it and the terminal runs it;
-//! - uninstall: disabled and removed, no pluxy/grok-setup process is left and the file is as
-//!   the last step left it;
-//! - audit: the key and the login canary are in no window answer and no confirmation, no
-//!   temporary file is left, and files no step names keep their bytes.
-//!
-//! One line on stderr: `native-test: grok <JSON>`.
-
 use super::admission::{ok, press, require, settle, start};
 use super::claude_code::{edit, mode};
 use super::program::processes;
@@ -64,12 +17,9 @@ const EXECUTION: &str = "pluxy/execution";
 const LABEL: &str = "fixture Grok Build key";
 const CLIENT: &str = "Grok Build";
 const SAME_INSTANT: &str = "an edit made in the same instant by another program may be lost";
-/// Confirm stays disabled for a second in a dialog another package asked for.
 const ARMED: Duration = Duration::from_millis(1300);
-/// The host asks at most one confirmation a second for the same origin.
 const SPACED: Duration = Duration::from_millis(1100);
 
-/// The answers and confirmations the check saw, for the audit.
 #[derive(Default)]
 struct Seen(RefCell<Vec<String>>);
 
@@ -79,7 +29,6 @@ impl Seen {
     }
 }
 
-/// A read operation of the package: its value, failing on an error or a native confirmation.
 fn read_op(main: &Webview, seen: &Seen, op: &str, input: Value) -> Result<Value, String> {
     let (r, asked) = unasked(|| call(main, PACKAGE, op, input.clone()));
     let r = r?;
@@ -89,8 +38,6 @@ fn read_op(main: &Webview, seen: &Seen, op: &str, input: Value) -> Result<Value,
     Ok(r["value"].clone())
 }
 
-/// A write operation of the package from the window, its confirmation (naming every one of
-/// needles and none of hidden) accepted, or cancelled when cancel: the window's answer.
 #[allow(clippy::too_many_arguments)]
 fn answered(
     app: &AppHandle,
@@ -130,7 +77,6 @@ fn answered(
     Ok(r)
 }
 
-/// A confirmed write that must succeed: its output.
 fn written(
     app: &AppHandle,
     main: &Webview,
@@ -145,8 +91,6 @@ fn written(
     Ok(r["value"].clone())
 }
 
-/// A stand-in's record: its arguments, its folder and its environment, once it is done; the
-/// record is removed, so the next run of the same stand-in writes a new one.
 fn stand_in(records: &Path, name: &str) -> Result<(Vec<String>, String, String), String> {
     wait_for(&format!("the {name} stand-in's record"), || {
         records.join(format!("{name}.done")).exists().then_some(())
@@ -194,7 +138,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         s(&x["root"]["text"]),
         p(&x["root"]["file"]),
     );
-    // Files Grok Build would not take: each one's path, bytes key and what its refusal says.
     let refused: Vec<(PathBuf, String, String)> = x["refused"]
         .as_array()
         .into_iter()
@@ -236,7 +179,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         Ok(())
     };
 
-    // ---- install and enable, each through its full-access confirmation
     step(
         "install",
         (|| {
@@ -274,7 +216,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })
         .ok_or("pluxy/grok-setup is not in the store")?;
 
-    // ---- key: native key entry, the window gets only the ID
     step(
         "key",
         (|| {
@@ -289,7 +230,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("key");
 
-    // ---- unknown: files Grok Build would not take are refused, the person's is read
     step(
         "unknown",
         (|| {
@@ -307,7 +247,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 )?;
             }
             refused_unchanged()?;
-            // The positive control on the same route: the person's file, the default one.
             let v = read_op(main, &seen, "preview", json!({}))?;
             require(
                 v["targets"][0]["selected"] == json!(txt(&config)) && v["applied"] == false,
@@ -326,7 +265,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("unknown");
 
-    // The input of an apply: the window's values, the pins of a preview and the key's ID.
     let apply_input = |preview: &Value| {
         let mut i = x["settings_input"].clone();
         i["targets"] = preview["targets"].clone();
@@ -334,7 +272,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         i
     };
 
-    // ---- apply: the file holds exactly the expected bytes
     step(
         "apply",
         (|| {
@@ -367,7 +304,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("apply");
 
-    // ---- restore: the person's edit, then Restore Backup puts the original back
     step(
         "restore",
         (|| {
@@ -403,7 +339,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("restore");
 
-    // ---- clear: applied again, edited twice, only the untouched values go
     step(
         "clear",
         (|| {
@@ -452,8 +387,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("clear");
 
-    // ---- corrupt: an applied file Grok Build would not take; Clear is refused, Restore Backup
-    // still puts it back
     step(
         "corrupt",
         (|| {
@@ -517,7 +450,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("corrupt");
 
-    // ---- stow: only the link's target changes; a replaced target refuses writes
     step(
         "stow",
         (|| {
@@ -549,7 +481,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 read(&stow_folder.join("keep.toml")) == Some(bytes("keep")),
                 "a file beside the stow target changed",
             )?;
-            // The target replaced (as an editor saves, by rename) after a preview.
             let v = read_op(main, &seen, "preview", file(&stow_link))?;
             let replaced = read(&stow_target).unwrap_or_default();
             let tmp = stow_folder.join("config.toml.new");
@@ -574,7 +505,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 snapshot(&home.join("dotfiles"))? == before,
                 "the refused write changed a file",
             )?;
-            // A new preview's restore puts the original back through the link.
             let v = read_op(main, &seen, "preview", file(&stow_link))?;
             written(
                 app,
@@ -597,7 +527,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("stow");
 
-    // ---- root: a file inside the selected root is created, then cleared away
     step(
         "root",
         (|| {
@@ -636,7 +565,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("root");
 
-    // ---- backups: a manual backup of the file, a names-only diff, restore, delete
     step(
         "backups",
         (|| {
@@ -724,7 +652,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("backups");
 
-    // ---- launch: the recipe through the launcher; cancel starts nothing
     step(
         "launch",
         (|| {
@@ -762,7 +689,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 &txt(&grok),
                 &txt(&work),
             ];
-            // Cancelled: nothing starts.
             let r = launch(json!({}), &needles, true)?;
             require(
                 r["ok"] == false,
@@ -770,7 +696,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             )?;
             std::thread::sleep(Duration::from_secs(1));
             require(empty(&records)?, "a cancelled launch started something")?;
-            // Confirmed: the terminal runs grok in the folder, with no key.
             let r = launch(json!({}), &needles, false)?;
             require(r["ok"] == true, format!("the confirmed launch: {r}"))?;
             let (argv, cwd, _) = stand_in(&records, "terminal")?;
@@ -787,7 +712,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 !env.contains(&key) && !env.contains(&login),
                 "grok's environment holds the key or the login canary",
             )?;
-            // The executable override runs instead of grok.
             let r = launch(
                 json!({"override": override_grok}),
                 &[EXECUTION, "launch", &txt(&override_grok)],
@@ -800,7 +724,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 argv.is_empty() && cwd == txt(&work),
                 format!("the override ran with {argv:?} in {cwd}"),
             )?;
-            // Grok Build's installed copy, where its install script puts it, comes first.
             let installed = p(&x["installed"]["to"]);
             std::fs::create_dir_all(installed.parent().unwrap()).map_err(|e| e.to_string())?;
             std::fs::copy(p(&x["installed"]["from"]), &installed).map_err(|e| e.to_string())?;
@@ -836,7 +759,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("launch");
 
-    // ---- uninstall: no tool process is left, the file stays as it is
     step(
         "uninstall",
         (|| {
@@ -854,7 +776,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("uninstall");
 
-    // ---- audit
     step(
         "audit",
         (|| {

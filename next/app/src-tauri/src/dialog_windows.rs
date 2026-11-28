@@ -1,14 +1,8 @@
-//! Native dialogs on Windows (`dialog.rs` says what they show): modeless Win32 dialogs from an
-//! in-memory template, their controls made in `WM_INITDIALOG`, laid out in dialog units.
-//!
 //! Modeless, because a modal dialog runs a message loop of its own: inside a Tauri main-thread
 //! task, tao would hold every later task (`event_loop/runner.rs`, events buffered while its
 //! handler runs) until the dialog closed. A modeless dialog gets no keyboard handling (Tab,
 //! Return, Escape, Alt+letter) from tao's loop, which never calls `IsDialogMessageW`, so a
 //! `WH_GETMESSAGE` hook on this thread calls it for keys meant for an open dialog.
-//!
-//! A dialog with an owner is modal to it the way `DialogBox` makes it: the owner is disabled
-//! while the dialog is open and enabled again before it is destroyed.
 use crate::dialog::{After, Controls, Id, Spec};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -28,15 +22,12 @@ use zeroize::Zeroizing;
 const TIMER_LIFETIME: usize = 1;
 const TIMER_WATCH: usize = 2;
 const TIMER_DELAY: usize = 3;
-/// Control IDs: bottom buttons from here, row buttons from `ROW`.
 const BUTTON: i32 = 1000;
 const ROW: i32 = 2000;
 const CHECK: i32 = 3000;
 const SECRET: i32 = 3001;
-/// The tallest a dialog's client area gets, in dialog units, before it scrolls.
 const MAX_HEIGHT: i32 = 330;
 
-/// One open dialog's state, kept on the main thread only.
 struct State {
     hwnd: HWND,
     serial: u64,
@@ -47,31 +38,25 @@ struct State {
     cancel: Option<Id>,
     delay: Option<Id>,
     focus: Option<Id>,
-    /// (control ID, button id, window).
     buttons: Vec<(i32, Id, HWND)>,
     check: Option<HWND>,
     secret: Option<HWND>,
     layout: Layout,
     mono: Option<HFONT>,
     done: bool,
-    /// Windows is destroying the dialog (its owner went, say): `finish` does not destroy it again.
     destroying: bool,
     shown: bool,
     scroll: i32,
-    /// The layout and texts, until `WM_INITDIALOG` makes the controls.
     spec: Option<Spec>,
 }
 
 thread_local! {
     static OPEN: RefCell<HashMap<isize, Rc<RefCell<State>>>> = RefCell::new(HashMap::new());
-    /// The state `WM_INITDIALOG` adopts (set just before the dialog is created).
     static CREATING: RefCell<Option<Rc<RefCell<State>>>> = const { RefCell::new(None) };
     static HOOK: RefCell<Option<HHOOK>> = const { RefCell::new(None) };
     static SERIAL: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// An open dialog: its window, and the number that tells it from a later window given the same
-/// handle once this one is gone.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Handle {
     pub hwnd: HWND,
@@ -90,11 +75,8 @@ fn open_dialogs() -> Vec<HWND> {
     OPEN.with(|o| o.borrow().values().map(|s| s.borrow().hwnd).collect())
 }
 
-/// text as a NUL-terminated UTF-16 string, lines ending in CR LF as edit controls need. Cleared
-/// from memory when dropped (one of these texts is the rotated key), and made at its largest size
-/// at once, so no smaller copy is left behind by growing it.
+/// Lines ending in CR LF as edit controls need.
 fn wide(text: &str) -> Zeroizing<Vec<u16>> {
-    // At most two units for each byte (an LF becomes CR LF), and the NUL.
     let mut v: Zeroizing<Vec<u16>> = Zeroizing::new(Vec::with_capacity(2 * text.len() + 1));
     let mut prev_cr = false;
     for u in text.encode_utf16() {
@@ -108,7 +90,6 @@ fn wide(text: &str) -> Zeroizing<Vec<u16>> {
     v
 }
 
-/// Where each part goes, in dialog units.
 #[derive(Default, Clone)]
 struct Layout {
     width: i32,
@@ -125,7 +106,6 @@ struct Layout {
 const MARGIN: i32 = 7;
 const LINE: i32 = 9;
 
-/// Lines text takes at width dialog units (a character is about 4 units wide), at least one.
 fn lines(text: &str, width: i32) -> i32 {
     let per = (width / 4).max(1) as usize;
     text.split('\n')
@@ -173,17 +153,14 @@ fn layout(spec: &Spec) -> Layout {
     l.buttons = y;
     y += 14 + MARGIN;
     l.height = y;
-    // A dialog is wide enough for its bottom buttons, each as wide as its label needs.
     let w = button_widths(spec);
     let row = w.iter().sum::<i32>() + BUTTON_GAP * w.len().saturating_sub(1) as i32;
     l.width = l.width.max(row + 2 * MARGIN);
     l
 }
 
-/// The gap between the bottom buttons, in dialog units.
 const BUTTON_GAP: i32 = 4;
 
-/// The bottom buttons' widths, in dialog units.
 fn button_widths(spec: &Spec) -> Vec<i32> {
     spec.buttons
         .iter()
@@ -191,7 +168,6 @@ fn button_widths(spec: &Spec) -> Vec<i32> {
         .collect()
 }
 
-/// The in-memory dialog template: no controls, a caption, the message font (Segoe UI, 9 pt).
 fn template(title: &str, cx: i32, cy: i32, scroll: bool) -> Vec<u32> {
     let mut style =
         (DS_SETFONT | DS_MODALFRAME | DS_CENTER) as u32 | WS_POPUP.0 | WS_CAPTION.0 | WS_SYSMENU.0;
@@ -202,14 +178,14 @@ fn template(title: &str, cx: i32, cy: i32, scroll: bool) -> Vec<u32> {
         (style & 0xFFFF) as u16,
         (style >> 16) as u16,
         0,
-        0, // extended style
-        0, // no controls
         0,
-        0, // x, y
+        0,
+        0,
+        0,
         cx as u16,
         cy as u16,
-        0, // no menu
-        0, // the standard dialog class
+        0,
+        0,
     ];
     w.extend(title.encode_utf16());
     w.push(0);
@@ -224,7 +200,6 @@ fn template(title: &str, cx: i32, cy: i32, scroll: bool) -> Vec<u32> {
         .collect()
 }
 
-/// Shows spec, modal to owner when one is given; returns the dialog's window. On the main thread.
 pub(crate) fn show(spec: Spec, owner: Option<HWND>) -> Result<Handle, String> {
     let serial = SERIAL.with(|s| {
         s.set(s.get() + 1);
@@ -291,16 +266,12 @@ pub(crate) fn show(spec: Spec, owner: Option<HWND>) -> Result<Handle, String> {
     Ok(Handle { hwnd, serial })
 }
 
-/// Closes dialog h without an answer (a later rotated key's window replacing an earlier one), if
-/// it is still open.
 pub(crate) fn close(h: Handle) {
     if get(h.hwnd).is_some_and(|s| s.borrow().serial == h.serial) {
         finish(h.hwnd);
     }
 }
 
-/// Puts text on the clipboard, marked to stay out of clipboard history, cloud clipboard sync and
-/// clipboard monitors (the formats Windows documents for that), as a copied password should.
 pub(crate) fn copy_concealed(text: &str) -> Result<(), String> {
     use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
     use windows::Win32::System::DataExchange::{
@@ -374,8 +345,6 @@ fn unhook() {
     });
 }
 
-/// Gives each key message meant for an open dialog (or one of its controls) to
-/// `IsDialogMessageW`, as a modal dialog's own loop would; a handled one becomes `WM_NULL`.
 unsafe extern "system" fn keys(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 && wparam.0 == PM_REMOVE.0 as usize && lparam.0 != 0 {
         let msg = unsafe { &mut *(lparam.0 as *mut MSG) };
@@ -395,7 +364,6 @@ unsafe extern "system" fn keys(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
-/// Dialog units to pixels for this dialog.
 fn px(hwnd: HWND, x: i32, y: i32, w: i32, h: i32) -> RECT {
     let mut r = RECT {
         left: x,
@@ -446,7 +414,6 @@ fn child(
     h
 }
 
-/// Makes spec's controls in dialog hwnd.
 fn build(hwnd: HWND, s: &mut State) {
     let Some(mut spec) = s.spec.take() else {
         return;
@@ -482,7 +449,6 @@ fn build(hwnd: HWND, s: &mut State) {
         );
     }
     if let (Some(v), Some(y)) = (&spec.value, l.value) {
-        // The rotated key, in the dialog font's size and a fixed-width face.
         let mut lf = LOGFONTW::default();
         if let Some(f) = font {
             unsafe {
@@ -628,14 +594,14 @@ fn build(hwnd: HWND, s: &mut State) {
     ));
 }
 
-/// The press handler's view of a dialog.
 struct Ctl(Rc<RefCell<State>>);
 
 impl Controls for Ctl {
     fn checked(&self) -> bool {
-        self.0.borrow().check.is_some_and(|c| unsafe {
-            SendMessageW(c, BM_GETCHECK, None, None).0 == 1 // BST_CHECKED
-        })
+        self.0
+            .borrow()
+            .check
+            .is_some_and(|c| unsafe { SendMessageW(c, BM_GETCHECK, None, None).0 == 1 })
     }
     fn take_secret(&mut self) -> Zeroizing<String> {
         let Some(e) = self.0.borrow().secret else {
@@ -645,7 +611,6 @@ impl Controls for Ctl {
         let mut b = Zeroizing::new(vec![0u16; n + 1]);
         let got = unsafe { GetWindowTextW(e, &mut b) }.max(0) as usize;
         let text = Zeroizing::new(String::from_utf16_lossy(&b[..got.min(n)]));
-        // Over the edit's own copy first, then empty: as far as this side can clear it.
         let filler = wide(&"*".repeat(got));
         unsafe {
             let _ = SetWindowTextW(e, PCWSTR(filler.as_ptr()));
@@ -671,7 +636,6 @@ impl Controls for Ctl {
     }
 }
 
-/// Presses button id of dialog hwnd: its handler runs, and the dialog closes if it says so.
 fn press(hwnd: HWND, id: Id) {
     let Some(st) = get(hwnd) else {
         return;
@@ -693,7 +657,6 @@ fn press(hwnd: HWND, id: Id) {
     }
 }
 
-/// The cancel answer, or closing when the dialog has none.
 fn cancel(hwnd: HWND) {
     let id = get(hwnd).and_then(|s| s.borrow().cancel);
     match id {
@@ -702,9 +665,6 @@ fn cancel(hwnd: HWND) {
     }
 }
 
-/// Windows destroys the dialog other than through `finish` (its owner window was destroyed, which
-/// takes the windows it owns with it): the cancel answer, so whoever waits on the dialog hears
-/// it, and the dialog's state, timers, font and hook go as `finish` makes them go.
 fn destroyed(hwnd: HWND) {
     let Some(st) = get(hwnd) else {
         return;
@@ -717,7 +677,6 @@ fn destroyed(hwnd: HWND) {
         s.destroying = true;
     }
     cancel(hwnd);
-    // The cancel answer may keep a dialog open; this one is going all the same.
     finish(hwnd);
 }
 
@@ -737,7 +696,6 @@ fn finish(hwnd: HWND) {
         let _ = KillTimer(Some(hwnd), TIMER_LIFETIME);
         let _ = KillTimer(Some(hwnd), TIMER_WATCH);
         let _ = KillTimer(Some(hwnd), TIMER_DELAY);
-        // Whatever the entry still holds, before the control goes.
         if let Some(e) = secret {
             let _ = SetWindowTextW(e, w!(""));
         }
@@ -809,7 +767,6 @@ unsafe extern "system" fn dialog_proc(
                 OPEN.with(|o| o.borrow_mut().insert(key(hwnd), st.clone()));
                 build(hwnd, &mut st.borrow_mut());
             }
-            // The focus is set once the dialog shows.
             0
         }
         WM_SHOWWINDOW if wparam.0 != 0 => {
@@ -884,8 +841,6 @@ unsafe extern "system" fn dialog_proc(
                 let s = s.borrow();
                 s.buttons.iter().find(|b| b.0 == ctl).map(|b| (b.1, b.2))
             });
-            // A disabled button (Confirm during its delay) answers nothing, even to a click
-            // message posted to the dialog rather than made on the button.
             if let Some((id, b)) = button {
                 if unsafe { IsWindowEnabled(b) }.as_bool() {
                     press(hwnd, id);
@@ -929,12 +884,10 @@ unsafe extern "system" fn dialog_proc(
     }
 }
 
-/// What the native test reads and does in open dialogs, on the main thread.
 #[cfg(feature = "native-test")]
 pub(crate) mod inspect {
     use super::*;
 
-    /// The open, shown dialogs titled title.
     pub(crate) fn all(title: &str) -> Vec<HWND> {
         open_dialogs()
             .into_iter()
@@ -947,7 +900,6 @@ pub(crate) mod inspect {
             .collect()
     }
 
-    /// Whether the button of dialog d's cancel answer has the keyboard focus.
     pub(crate) fn cancel_focused(d: HWND) -> bool {
         let Some(id) = get(d).and_then(|s| s.borrow().cancel) else {
             return false;
@@ -955,7 +907,6 @@ pub(crate) mod inspect {
         button(d, id).is_some_and(|b| focus() == Some(b))
     }
 
-    /// Every text the dialog's static and edit controls show (not the hidden entry's).
     pub(crate) fn texts(d: HWND) -> Vec<String> {
         let secret = get(d).and_then(|s| s.borrow().secret);
         let mut out = Vec::new();
@@ -972,30 +923,25 @@ pub(crate) mod inspect {
         out
     }
 
-    /// Whether the dialog's entry hides what is typed (`ES_PASSWORD`).
     pub(crate) fn secret_hidden(d: HWND) -> bool {
         get(d)
             .and_then(|s| s.borrow().secret)
             .is_some_and(|e| unsafe { GetWindowLongW(e, GWL_STYLE) } & ES_PASSWORD != 0)
     }
 
-    /// The window that has the keyboard focus on this thread.
     pub(crate) fn focus() -> Option<HWND> {
         let f = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetFocus() };
         (!f.is_invalid()).then_some(f)
     }
 
-    /// Button id's window.
     pub(crate) fn button(d: HWND, id: Id) -> Option<HWND> {
         get(d).and_then(|s| s.borrow().buttons.iter().find(|b| b.1 == id).map(|b| b.2))
     }
 
-    /// The hidden entry's window.
     pub(crate) fn secret(d: HWND) -> Option<HWND> {
         get(d).and_then(|s| s.borrow().secret)
     }
 
-    /// The clipboard's text, and whether it is marked to stay out of clipboard history.
     pub(crate) fn clipboard() -> (Option<String>, bool) {
         use windows::Win32::Foundation::HGLOBAL;
         use windows::Win32::System::DataExchange::{

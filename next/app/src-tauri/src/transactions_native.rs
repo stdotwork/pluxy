@@ -1,41 +1,3 @@
-//! The native test's check of the transaction library (next/app-tools/lib/transactions) through
-//! its fixture writer, pluxy/fixture-writer (native-test builds with `artifact-test-trust` only).
-//! It drives the real app through the window's own commands and the real native confirmations,
-//! with the writer program `native/transactions.ts` packed and the stow and chezmoi layouts it made
-//! in this run's HOME:
-//!
-//! - install and enable: the writer installs from the curated registry and is enabled through its
-//!   native confirmation;
-//! - file link: a preview of the selected stow link (a read, asked nothing) names the link's text
-//!   and the file it resolves to; an apply asks a native confirmation naming both (and saying an
-//!   edit made in the same instant may be lost), then changes only that file, to the bytes
-//!   `expect.json` says, owner-only (0640 becomes 0600), and the link keeps its identity and text;
-//! - root link: the same for two files in the selected chezmoi root (one missing, so created),
-//!   the root link kept; a file inside the root that is a link, or a path leaving it, is refused,
-//!   and the link's target is untouched;
-//! - retarget: after a preview, the link pointed elsewhere, or the file it resolves to replaced,
-//!   makes the confirmed apply fail as changed, writing nothing anywhere;
-//! - competing edit: an edit between preview and apply makes it fail as modified, the edit kept;
-//!   clear after the person's later edits removes only the writer's untouched value and keeps
-//!   theirs, and the file's mode (0640, not the 0600 apply gave);
-//! - restore: puts the original bytes back (and removes the file the writer created), through
-//!   the same link, keeping the mode the person gave the file after the apply (0640);
-//! - partial rollback: an apply to two files whose second cannot be written puts the first back,
-//!   bytes and mode (0640, though the apply wrote it 0600), and fails saying so; its journal ends
-//!   rolled back;
-//! - crash recovery: a writer that exits after writing one of two files has an unknown outcome;
-//!   its next start rolls the written file back, mode included (journal reconciled as rolled
-//!   back), keeps a
-//!   competing edit made after the crash instead of rolling over it, and commits a write that
-//!   finished before the crash (which clear then undoes); it also removes a temporary file a
-//!   write cut short left beside a target;
-//! - restore after a conflict: the original a.json kept when recovery left the competing edit
-//!   survives the operations since, and restore (after a new preview) puts it back;
-//! - audit: no temporary file is left, the files no step names keep their bytes, and once
-//!   disabled no writer process is left.
-//!
-//! One line on stderr: `native-test: transactions <JSON>`.
-
 use super::admission::{dialog_text, ok, press, require, settle, start};
 use super::program::processes;
 use super::routing::{call, enable, install, showing};
@@ -48,15 +10,12 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, Webview};
 
-/// The permission bits of the file at p (0 when it cannot be read).
 fn mode_of(p: &Path) -> u32 {
     std::fs::metadata(p)
         .map(|m| m.permissions().mode() & 0o7777)
         .unwrap_or(0)
 }
 
-/// Every entry under root, by its path: a file's mode and SHA-256, a link's inode and text, or a
-/// folder (folder times change as files are written in them, so they are not compared).
 pub(super) fn snapshot(root: &Path) -> Result<BTreeMap<String, String>, String> {
     fn walk(dir: &Path, out: &mut BTreeMap<String, String>) -> Result<(), String> {
         for e in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
@@ -85,7 +44,6 @@ pub(super) fn snapshot(root: &Path) -> Result<BTreeMap<String, String>, String> 
     Ok(out)
 }
 
-/// The paths whose entries differ between two snapshots.
 fn changed(a: &BTreeMap<String, String>, b: &BTreeMap<String, String>) -> Vec<String> {
     let mut keys: Vec<&String> = a.keys().chain(b.keys()).collect();
     keys.sort();
@@ -100,7 +58,6 @@ pub(super) fn read(p: &Path) -> Option<String> {
     std::fs::read_to_string(p).ok()
 }
 
-/// A link's inode and text.
 pub(super) fn link(p: &Path) -> Result<(u64, PathBuf), String> {
     let m = std::fs::symlink_metadata(p).map_err(|e| format!("{}: {e}", p.display()))?;
     require(
@@ -110,14 +67,12 @@ pub(super) fn link(p: &Path) -> Result<(u64, PathBuf), String> {
     Ok((m.ino(), std::fs::read_link(p).map_err(|e| e.to_string())?))
 }
 
-/// Points the link at to, as a config manager would: a new link renamed over it.
 fn relink(at: &Path, to: &Path) -> Result<(), String> {
     let tmp = at.with_extension("relink");
     std::os::unix::fs::symlink(to, &tmp).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, at).map_err(|e| e.to_string())
 }
 
-/// The writer's read operation op, failing on an error or on a native confirmation.
 pub(super) fn read_op(main: &Webview, w: &str, op: &str, input: Value) -> Result<Value, String> {
     let (r, asked) = unasked(|| call(main, w, op, input.clone()));
     let r = r?;
@@ -126,7 +81,6 @@ pub(super) fn read_op(main: &Webview, w: &str, op: &str, input: Value) -> Result
     Ok(r["value"].clone())
 }
 
-/// A read operation that must fail saying says.
 pub(super) fn read_refused(
     main: &Webview,
     w: &str,
@@ -143,7 +97,6 @@ pub(super) fn read_refused(
     )
 }
 
-/// f's result, and whether a native confirmation showed while it ran (each one is cancelled).
 pub(super) fn unasked<T>(f: impl FnOnce() -> T) -> (T, bool) {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
@@ -169,7 +122,6 @@ pub(super) fn unasked<T>(f: impl FnOnce() -> T) -> (T, bool) {
     (r, seen.load(Ordering::SeqCst))
 }
 
-/// The text of the native confirmation showing now that contains every one of needles.
 fn dialog_with(app: &AppHandle, needles: &[&str]) -> Result<String, String> {
     let deadline = Instant::now() + Duration::from_secs(60);
     let mut last = String::new();
@@ -187,8 +139,6 @@ fn dialog_with(app: &AppHandle, needles: &[&str]) -> Result<String, String> {
     ))
 }
 
-/// The writer's write operation op from the window, its confirmation (which must name needles)
-/// accepted: the window's answer, `{"ok", "value" | "error"}`.
 fn confirmed(
     app: &AppHandle,
     main: &Webview,
@@ -213,7 +163,6 @@ fn confirmed(
     r
 }
 
-/// A confirmed write that must succeed: its output.
 fn written(
     app: &AppHandle,
     main: &Webview,
@@ -227,7 +176,6 @@ fn written(
     Ok(r["value"].clone())
 }
 
-/// A confirmed write that must fail saying says.
 fn write_refused(
     app: &AppHandle,
     main: &Webview,
@@ -245,13 +193,11 @@ fn write_refused(
     Ok(error)
 }
 
-/// The writer's journals in the window's status.
 fn journals(main: &Webview, w: &str) -> Result<Vec<Value>, String> {
     let status = ok(main, "program_status", json!({"package": w}))?;
     Ok(status["journals"].as_array().cloned().unwrap_or_default())
 }
 
-/// Waits out the writer's crash backoff, once its status says it crashed.
 fn after_backoff(main: &Webview, w: &str) -> Result<(), String> {
     let wait = wait_for("the writer's crash in its status", || {
         let status = ok(main, "program_status", json!({"package": w})).ok()?;
@@ -261,7 +207,6 @@ fn after_backoff(main: &Webview, w: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Temporary files left anywhere under root.
 pub(super) fn leftovers(root: &Path) -> Result<Vec<String>, String> {
     Ok(snapshot(root)?
         .into_keys()
@@ -318,7 +263,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     };
     let step = |name: &str, r: Result<(), String>| r.map_err(|e| format!("{name}: {e}"));
 
-    // ---- install and enable
     step(
         "install",
         (|| {
@@ -341,7 +285,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         format!("{} is not installed", program.display()),
     )?;
 
-    // ---- file link: the selected stow link
     step(
         "file link",
         (|| {
@@ -374,7 +317,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 read(&stow_target) == Some(bytes("settingsApplied")),
                 format!("the stow target after apply: {:?}", read(&stow_target)),
             )?;
-            // An apply writes a writer's values: owner-only, though the file was 0640.
             let mode = mode_of(&stow_target);
             require(mode == 0o600, format!("the stow target's mode is {mode:o}"))?;
             require(
@@ -390,7 +332,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("file link");
 
-    // ---- root link: two files in the selected chezmoi root
     step(
         "root link",
         (|| {
@@ -443,7 +384,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             let mut want = vec![a.display().to_string(), b.display().to_string()];
             want.sort();
             require(diff == want, format!("the apply changed {diff:?}"))?;
-            // Links inside the root and paths leaving it are refused, before any write.
             read_refused(
                 main,
                 w,
@@ -466,7 +406,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("root link");
 
-    // ---- retarget: the link pointed elsewhere, or its target replaced, after the preview
     step(
         "retarget",
         (|| {
@@ -497,7 +436,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 "a retargeted apply wrote a file",
             )?;
             relink(&stow_link, Path::new(&stow_text))?;
-            // The target replaced as editors save, by rename, with the same bytes.
             let p = read_op(
                 main,
                 w,
@@ -527,7 +465,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("retarget");
 
-    // ---- competing edit: between preview and apply, and before clear
     step(
         "competing edit",
         (|| {
@@ -552,7 +489,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             )?;
             std::fs::write(&stow_target, bytes("settingsEditedAgain"))
                 .map_err(|e| e.to_string())?;
-            // The person gives the applied file another mode than apply's 0600: clear keeps it.
             std::fs::set_permissions(&stow_target, std::fs::Permissions::from_mode(0o640))
                 .map_err(|e| e.to_string())?;
             let p = read_op(
@@ -598,12 +534,10 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("competing edit");
 
-    // ---- restore: the original bytes back through the same root link
     step(
         "restore",
         (|| {
             std::fs::write(&a, bytes("aEdited")).map_err(|e| e.to_string())?;
-            // Apply made a.json 0600; the person gives it another mode, which restore keeps.
             std::fs::set_permissions(&a, std::fs::Permissions::from_mode(0o640))
                 .map_err(|e| e.to_string())?;
             let p = read_op(
@@ -647,7 +581,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("restore");
 
-    // ---- partial rollback: the second file cannot be written
     step(
         "partial rollback",
         (|| {
@@ -657,8 +590,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 "preview",
                 json!({"set": "pair", "targets": [in_root("a.json"), file(&stow_link)]}),
             )?;
-            // a.json is 0640 (the restore step's mode), not the 0600 an apply writes, so the
-            // rollback must put its mode back too.
             require(
                 mode_of(&a) == 0o640,
                 format!("a.json's mode before the rollback is {:o}", mode_of(&a)),
@@ -700,7 +631,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("partial rollback");
 
-    // ---- crash recovery
     step(
         "crash rolled back",
         (|| {
@@ -741,8 +671,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 format!("open journals after the crash: {open:?}"),
             )?;
             let journal = open[0]["id"].clone();
-            // A temporary file as a write cut short between writing and renaming leaves one
-            // (the new bytes), which recovery must remove.
             let temp = a.with_file_name(".a.json.pluxy-0123456789abcdef.tmp");
             std::fs::write(&temp, bytes("aApplied")).map_err(|e| e.to_string())?;
             after_backoff(main, w)?;
@@ -800,7 +728,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 &[],
             )?;
             require(r["ok"] == false, format!("the crashed apply: {r}"))?;
-            // Another program writes the file the writer wrote, before the writer starts again.
             std::fs::write(&a, bytes("competing")).map_err(|e| e.to_string())?;
             after_backoff(main, w)?;
             let st = read_op(main, w, "status", json!({}))?;
@@ -857,7 +784,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 read(&b) == Some(bytes("bCrash")),
                 "the finished write was lost",
             )?;
-            // The recovered state undoes it: clear removes the file the apply created.
             let p = read_op(
                 main,
                 w,
@@ -880,8 +806,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("crash committed");
 
-    // ---- restore after a conflict: the original a.json kept when recovery left the competing
-    // edit survives the operations since, and restore puts it back
     step(
         "restore after conflict",
         (|| {
@@ -915,7 +839,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("restore after conflict");
 
-    // ---- audit
     step(
         "audit",
         (|| {

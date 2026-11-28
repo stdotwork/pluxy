@@ -1,25 +1,10 @@
-//! Files the window's own pages save for the person: a theme file, a log, a usage table. The
-//! window cannot download them as a browser would (it opens no address but the app's own, and a
-//! download link's address is a `blob:` one), so its pages hand the text to the `file_save` command.
-//!
-//! A file goes into the person's Downloads folder, as a browser's download does, under the name
-//! the page gives, and the page shows the path. It never replaces a file: a name already there
-//! gets ` (1)`, ` (2)` and so on before its extension. The name is a file name, never a path:
-//! separators and what a file system or a shell reads specially become `_`.
-
 use std::fs::OpenOptions;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-/// The most bytes one file holds.
 pub const MAX_BYTES: usize = 64 << 20;
-/// How many names are tried for one file before giving up.
 const MAX_TRIES: u32 = 1000;
 
-/// The file name to save under for the name a page gives: path separators, the characters Windows
-/// refuses in a name, and control and format characters become `_`; leading dots and white space
-/// and trailing dots and white space go (no hidden file, no `..`); a Windows device name such as
-/// `nul.json` gets `_` in front; it is cut to 200 bytes; an empty name is `file`.
 pub fn file_name(name: &str) -> String {
     let replaced: String = name
         .chars()
@@ -56,7 +41,6 @@ pub fn file_name(name: &str) -> String {
     out
 }
 
-/// The nth name to try for name: name itself, then ` (n)` before its last extension.
 fn numbered(name: &str, n: u32) -> String {
     if n == 0 {
         return name.into();
@@ -67,8 +51,6 @@ fn numbered(name: &str, n: u32) -> String {
     }
 }
 
-/// Saves bytes in folder (made if it is not there) as a new file named after name, and returns its
-/// path. Nothing is left behind when it fails.
 pub fn save(folder: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
     if bytes.len() > MAX_BYTES {
         return Err(format!(
@@ -136,13 +118,11 @@ mod tests {
         assert_eq!(third, folder.join("nightfall (2).json"));
         assert_eq!(std::fs::read(&first).unwrap(), b"{\"a\":1}\n");
         assert_eq!(std::fs::read(&second).unwrap(), b"second");
-        // No extension, and a name that is only an extension.
         assert_eq!(save(&folder, "notes", b"").unwrap(), folder.join("notes"));
         assert_eq!(
             save(&folder, "notes", b"").unwrap(),
             folder.join("notes (1)")
         );
-        // A path stays inside the folder.
         let inside = save(&folder, "../outside.json", b"x").unwrap();
         assert_eq!(inside.parent(), Some(folder.as_path()));
         assert!(!folder.parent().unwrap().join("outside.json").exists());
@@ -153,7 +133,6 @@ mod tests {
     fn a_save_that_cannot_be_made_says_where() {
         let root = temp();
         std::fs::create_dir_all(&root).unwrap();
-        // A file where the folder should be.
         let blocked = root.join("Downloads");
         std::fs::write(&blocked, b"").unwrap();
         let e = save(&blocked, "a.json", b"x").unwrap_err();

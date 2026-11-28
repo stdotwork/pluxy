@@ -1,7 +1,3 @@
-//! The UI driver on Windows: the dialogs are read on the main thread (`dialog_windows::inspect`);
-//! keys go in with `SendInput` when the dialog has the foreground, otherwise as the same key
-//! messages posted to its focused control. Both reach the app's message loop, the dialog hook,
-//! `IsDialogMessageW` and the controls, as typed keys do.
 use super::{went, Key};
 use crate::dialog::{After, Spec};
 use crate::dialog_windows::{self as dw, inspect};
@@ -19,7 +15,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_SYSCOMMAND,
 };
 
-/// A window handle as it crosses threads (`HWND` is not `Send`).
 type Raw = isize;
 
 fn raw(h: HWND) -> Raw {
@@ -35,7 +30,6 @@ pub(crate) fn count(app: &AppHandle, title: &str) -> usize {
     on_main(app, move || inspect::all(&title).len()).unwrap_or(0)
 }
 
-/// The one open dialog titled title, once there is exactly one.
 fn one(app: &AppHandle, title: &str) -> Result<Raw, String> {
     wait_for(title, || {
         let t = title.to_string();
@@ -67,7 +61,6 @@ fn send(inputs: &[INPUT]) -> bool {
     sent as usize == inputs.len()
 }
 
-/// Gives dialog d the foreground, as a person's click would; whether it has it.
 fn foreground(d: HWND) -> bool {
     unsafe {
         let _ = SetForegroundWindow(d);
@@ -75,7 +68,6 @@ fn foreground(d: HWND) -> bool {
     }
 }
 
-/// Where a posted key goes: the focused control when it is in d, otherwise d.
 fn target(d: HWND) -> HWND {
     let f = unsafe { GetFocus() };
     if !f.is_invalid() && (f == d || unsafe { IsChild(d, f) }.as_bool()) {
@@ -89,9 +81,8 @@ fn post(to: HWND, msg: u32, w: usize, l: isize) -> Result<(), String> {
     unsafe { PostMessageW(Some(to), msg, WPARAM(w), LPARAM(l)) }.map_err(|e| e.to_string())
 }
 
-/// Lets the main thread take every key it was sent, then one more round trip: keys sent with
-/// `SendInput` come after posted messages (and the main-thread tasks that are posted too), so
-/// the next input, whichever way it goes, comes after them.
+/// Keys sent with `SendInput` come after posted messages (and the main-thread tasks that are
+/// posted too).
 fn settle(app: &AppHandle, sent: bool) {
     if sent {
         let deadline = Instant::now() + Duration::from_secs(3);
@@ -107,7 +98,6 @@ fn settle(app: &AppHandle, sent: bool) {
     let _ = on_main(app, || ());
 }
 
-/// The access key of a Win32 control's text: the character after its single `&`.
 fn mnemonic(text: &str) -> Option<char> {
     let mut chars = text.chars();
     while let Some(ch) = chars.next() {
@@ -121,8 +111,6 @@ fn mnemonic(text: &str) -> Option<char> {
     None
 }
 
-/// Whether the control of dialog d with access key c is enabled; None when no control has that
-/// key.
 fn access_enabled(app: &AppHandle, d: Raw, c: char) -> Result<Option<bool>, String> {
     use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -194,7 +182,6 @@ pub(crate) fn press(app: &AppHandle, title: &str, key: Key) -> Result<(), String
     Ok(())
 }
 
-/// Closes the dialog titled title with its close box, as a click on it does: `SC_CLOSE`.
 pub(crate) fn close_box(app: &AppHandle, title: &str) -> Result<(), String> {
     let d = one(app, title)?;
     on_main(app, move || {
@@ -205,9 +192,6 @@ pub(crate) fn close_box(app: &AppHandle, title: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Posts to the dialog titled title the click message of its button labelled label (GTK mnemonic
-/// form), as a click on it sends, without asking the button: whether the button was enabled
-/// when the message went.
 pub(crate) fn post_click(app: &AppHandle, title: &str, label: &str) -> Result<bool, String> {
     use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -241,7 +225,6 @@ pub(crate) fn post_click(app: &AppHandle, title: &str, label: &str) -> Result<bo
     Ok(enabled)
 }
 
-/// The hidden entry of dialog d and how many UTF-16 units it holds, on the main thread.
 fn entry(d: HWND) -> Option<(HWND, i32)> {
     let e = inspect::secret(d)?;
     Some((e, unsafe { GetWindowTextLengthW(e) }))
@@ -256,7 +239,6 @@ pub(crate) fn type_text(app: &AppHandle, title: &str, text: &str) -> Result<(), 
         let (e, before) = entry(d).ok_or("the dialog has no hidden entry")?;
         if foreground(d) {
             if unsafe { GetFocus() } != e {
-                // Where a person would click first.
                 unsafe {
                     let _ = SetFocus(Some(e));
                 }
@@ -282,7 +264,6 @@ pub(crate) fn type_text(app: &AppHandle, title: &str, text: &str) -> Result<(), 
     .ok_or("the main thread did not answer")??;
     went(way);
     settle(app, way == "sendinput");
-    // Every unit reached the entry before anything else is pressed.
     wait_for("the typed key in the native entry", || {
         on_main(app, move || entry(hwnd(d)).map(|(_, len)| len))
             .flatten()
@@ -310,7 +291,6 @@ pub(crate) fn secret_hidden(app: &AppHandle, title: &str) -> Result<bool, String
     .ok_or_else(|| "could not inspect the native entry".into())
 }
 
-/// The clipboard's text, and whether it is marked to stay out of clipboard history.
 pub(crate) fn clipboard(app: &AppHandle) -> (Option<String>, Option<bool>) {
     on_main(app, inspect::clipboard)
         .map(|(text, concealed)| (text, Some(concealed)))
@@ -327,8 +307,6 @@ pub(crate) fn cancel_focused(app: &AppHandle, title: &str) -> Result<bool, Strin
     .ok_or_else(|| "could not inspect the native dialog".into())
 }
 
-/// Shows a native dialog titled title with one button, `_Start`, and presses it with Alt+S: its
-/// press handler, on the main thread, calls f, as a trusted native launcher's would.
 pub(crate) fn fixture_button(
     app: &AppHandle,
     title: &str,
@@ -355,13 +333,6 @@ pub(crate) fn fixture_button(
     press(app, title, Key::Access('s'))
 }
 
-/// Reads the key entry titled title as another process can, through UI Automation's native
-/// client (Windows PowerShell): its entry must be an edit control that says it is a password field
-/// and must not give out canary, which was typed into it. The client opens the entry by its window
-/// handle and reports the path from the desktop down to it (each element's control type, name and
-/// window class, never its value) and the description of the provider that answered. The canary
-/// goes to PowerShell on stdin; only booleans, that path, the provider and what Active
-/// Accessibility says of the entry (role and state) come back.
 pub(crate) fn uia_canary(
     app: &AppHandle,
     title: &str,
@@ -502,7 +473,6 @@ $out | ConvertTo-Json -Compress -Depth 3"#
                 .collect::<String>()
         )
     })?;
-    // What the control itself says, beside what UI Automation reports of it.
     v["style_password"] = style_password.into();
     v["ms"] = (started.elapsed().as_millis() as u64).into();
     Ok(v)

@@ -1,9 +1,3 @@
-//! The core that comes with the app (`bundled_core.rs`), with real cores built by Go and releases
-//! signed at run time: the packaging step's check of the named release, the first start's copy
-//! into the app's cores, the damaged and conflict refusals, and which selection the app moves
-//! when its version changes. The native test (`native/bundled-session.ts`) runs the same on the
-//! real test package.
-// Every core here starts from `/proc/self/fd`, which only Linux has.
 #![cfg(target_os = "linux")]
 
 #[path = "support/releases.rs"]
@@ -39,9 +33,6 @@ fn temp(name: &str) -> Temp {
     Temp(d)
 }
 
-/// Core releases 1.0.0 and 2.0.0 as folders (the program and a file under `bundled/`), and a
-/// 3.0.0 that counts its starts in `../starts` (beside the core's own folder, its working folder)
-/// and exits; built once.
 fn built() -> &'static Path {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     DIR.get_or_init(|| {
@@ -62,8 +53,6 @@ fn built() -> &'static Path {
     })
 }
 
-/// A core source offering the built releases, signed by keys made for it, with 2.1.0 badly
-/// signed.
 struct Source {
     _dir: Temp,
     index: String,
@@ -89,8 +78,6 @@ fn source() -> Source {
     }
 }
 
-/// An installed app of version app_version that came with core version, packaged as the AppImage
-/// holds it (`bundled_core::place`): its manifest made at package time from the signed release.
 fn app(root: &Path, src: &Source, version: &str, app_version: &str) -> Bundled {
     std::fs::create_dir_all(root).unwrap();
     let unpacked = root.join(format!("unpacked-{app_version}"));
@@ -126,7 +113,6 @@ fn dirs(root: &Path) -> Dirs {
     }
 }
 
-/// The app's connection in managed mode at its start, with the core that came with it.
 fn start(root: &Path, bundled: &Bundled) -> Connection {
     let d = dirs(root);
     std::fs::create_dir_all(&d.config).unwrap();
@@ -175,8 +161,6 @@ fn packaging_checks_the_named_release_against_its_signed_descriptor() {
     );
     assert_eq!(Manifest::parse(m.to_json().as_bytes(), "pluxy").unwrap(), m);
 
-    // A signature that does not verify, a version the source does not offer, and a key not
-    // trusted for this source are refused, and nothing is unpacked.
     for (version, keys, why) in [
         ("2.1.0", &src.keys, "signature"),
         ("9.9.9", &src.keys, "offers no core 9.9.9"),
@@ -201,7 +185,6 @@ fn a_fresh_profile_runs_the_bundled_core_from_the_store_and_copies_only_its_file
     let root = temp("fresh");
     let src = source();
     let b = app(&root, &src, "1.0.0", "0.1.0");
-    // Beside the listed files: a file the manifest does not list (an older install's leftover).
     std::fs::write(b.place.bundled.join("extra.txt"), "not listed").unwrap();
     let profile = root.join("profile");
     let mut conn = start(&profile, &b);
@@ -233,7 +216,6 @@ fn a_fresh_profile_runs_the_bundled_core_from_the_store_and_copies_only_its_file
     assert_eq!(st.bundled_for.as_deref(), Some("0.1.0"));
     conn.stop_core();
 
-    // A store copy changed since is copied in again at the next start.
     let notes = store.folder("1.0.0").join("bundled/notes.txt");
     let mut perms = std::fs::metadata(&notes).unwrap().permissions();
     std::os::unix::fs::PermissionsExt::set_mode(&mut perms, 0o600);
@@ -301,7 +283,6 @@ fn a_damaged_bundled_core_is_refused_and_nothing_is_installed() {
 fn a_store_version_with_other_files_is_a_conflict_and_stays() {
     let root = temp("conflict");
     let src = source();
-    // Core 1.0.0 from another source, whose archive has no bundled/ folder.
     let other = temp("conflict-source");
     let index = other.join("index.json");
     let keys = Keys::new(&index);
@@ -327,7 +308,6 @@ fn a_store_version_with_other_files_is_a_conflict_and_stays() {
 
     let b = app(&root, &src, "1.0.0", "0.1.0");
     let mut conn = Connection::open_with_bundled(dirs(&profile), None, true, Some(b));
-    // The version installed before still runs; the app says why it did not install its own.
     assert_eq!(running(&mut conn).as_deref(), Some("1.0.0"));
     let v = conn.versions();
     let problem = v.bundled.unwrap().problem.unwrap();
@@ -353,12 +333,10 @@ fn the_app_moves_only_its_own_selection_once_per_change_of_its_version() {
         ..State::default()
     };
     let app = Some(Chooser::App);
-    // A fresh profile gets the bundled core.
     assert_eq!(
         bundled_move(&s(None, None, None), "1.0.0", "0.1.0"),
         BundledMove::Switch
     );
-    // Once applied for this app version, nothing moves, also after it failed to start.
     assert_eq!(
         bundled_move(&s(Some("1.0.0"), app, Some("0.2.0")), "2.0.0", "0.2.0"),
         BundledMove::Stay
@@ -367,7 +345,6 @@ fn the_app_moves_only_its_own_selection_once_per_change_of_its_version() {
         bundled_move(&s(None, None, Some("0.2.0")), "2.0.0", "0.2.0"),
         BundledMove::Stay
     );
-    // A new app version, up or down, moves a selection the app made.
     assert_eq!(
         bundled_move(&s(Some("1.0.0"), app, Some("0.1.0")), "2.0.0", "0.2.0"),
         BundledMove::Switch
@@ -376,20 +353,16 @@ fn the_app_moves_only_its_own_selection_once_per_change_of_its_version() {
         bundled_move(&s(Some("2.0.0"), app, Some("0.2.0")), "1.0.0", "0.1.0"),
         BundledMove::Switch
     );
-    // ...or only records the new app version when it already is its bundled core.
     assert_eq!(
         bundled_move(&s(Some("2.0.0"), app, Some("0.1.0")), "2.0.0", "0.2.0"),
         BundledMove::Record
     );
-    // A selection the person made, or one with no chooser recorded, stays.
     for by in [Some(Chooser::Person), None] {
         assert_eq!(
             bundled_move(&s(Some("1.0.0"), by, Some("0.1.0")), "2.0.0", "0.2.0"),
             BundledMove::Record
         );
     }
-    // Each local build (package.ts local) is a new app version, the same as its core's: the
-    // rebuilt app moves its own selection to its core.
     let (a, b) = ("0.1.0+local.0123456789ab", "0.1.0+local.ba9876543210");
     assert_eq!(
         bundled_move(&s(Some(a), app, Some(a)), b, b),
@@ -409,11 +382,8 @@ fn app_updates_move_an_app_selection_and_keep_a_rollback_the_person_chose() {
     assert_eq!(running(&mut conn).as_deref(), Some("1.0.0"));
     conn.stop_core();
     drop(conn);
-    // A newer app moves its own selection to the core it came with.
     let mut conn = start(&profile, &v2);
     assert_eq!(running(&mut conn).as_deref(), Some("2.0.0"));
-    // The person rolls back to the earlier app's bundled core: that stays, with this app and
-    // after app version changes either way.
     conn.apply(CoreChange::Rollback("1.0.0".into())).unwrap();
     assert_eq!(state(&profile).chosen_by, Some(Chooser::Person));
     conn.stop_core();
@@ -426,7 +396,6 @@ fn app_updates_move_an_app_selection_and_keep_a_rollback_the_person_chose() {
             "app {}",
             b.app_version
         );
-        // The bundled core of the app that runs stays installed, to switch back to.
         assert!(conn
             .versions()
             .installed
@@ -435,7 +404,6 @@ fn app_updates_move_an_app_selection_and_keep_a_rollback_the_person_chose() {
         conn.stop_core();
     }
 
-    // In another profile the app made each selection: an older app moves it back.
     let profile = root.join("profile-down");
     let mut conn = start(&profile, &v2);
     assert_eq!(running(&mut conn).as_deref(), Some("2.0.0"));
@@ -459,7 +427,6 @@ fn a_bundled_core_that_does_not_start_is_not_tried_again_for_the_same_app_versio
     conn.stop_core();
     drop(conn);
 
-    // 3.0.0 runs from its folder in the store and counts its starts beside it.
     let starts = profile.join("starts");
     for n in 1..=2 {
         let mut conn = start(&profile, &v2);

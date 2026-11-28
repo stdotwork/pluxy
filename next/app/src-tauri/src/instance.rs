@@ -1,60 +1,4 @@
-//! One app per profile. The profile is the app's data folder (`app_data_dir`, which holds the
-//! managed core's folder too), not the program's place on disk: two copies or versions of the app
-//! on one profile would run two cores on one core folder, and the same program on two profiles
-//! (other `HOME` or `XDG_*` folders) is two separate apps.
-//!
-//! The first app takes an exclusive lock on `<data folder>/instance/lock` (`flock`, which the
-//! kernel drops when the holder ends, however it ends, so a killed app leaves nothing to clean
-//! up). The folder must be its user's own and not a link, and the lock is opened inside it,
-//! not through a link, and used only if it is a plain file of this user's that only they can read
-//! and write: a lock reached through a link planted while the folder was open to others could be
-//! swapped for another file, and two apps would both hold "the" lock.
-//!
-//! The first app then listens on a socket in a short folder of its user's: `pluxy-app` in
-//! `XDG_RUNTIME_DIR`, else `pluxy-app-<uid>` in the temporary folder. A data folder can be too
-//! long for a socket path (about 100 bytes); the socket's name is a digest of the data folder, so
-//! each profile has its own. No folder above the socket's may be a link or one another user could
-//! rename things in (of a user other than this one or root, or open to others' writes and not
-//! sticky, as `/tmp` is): one could swap the socket's folder for theirs after it was checked. The
-//! socket's folder is used through a handle on it, except to bind, which takes a path.
-//!
-//! The first app writes the socket's path to `instance/address`, and a later launch that cannot
-//! take the lock reads it there (so both need not agree on where the runtime folder is), opening
-//! it without waiting (a FIFO there would otherwise wait for a writer), connects, checks the
-//! socket is its own user's, and sends the one message `pluxy-activate 1`; the first app shows
-//! its window (a new one if it was closed to the tray) and answers `ok`, and the later launch
-//! exits, all within one deadline. If the first app could not listen, it leaves the address
-//! empty, and a later launch says so at once.
-//!
-//! The socket accepts only connections from the same user, reads at most [`MAX_MESSAGE`] bytes
-//! from each for at most [`READ_BOUND`], serves up to [`MAX_CONNECTIONS`] at once (one that says
-//! nothing does not hold up the others), and ignores anything but that message. A later launch
-//! connects without blocking and keeps to its deadline, also when the socket's queue is full; the
-//! first app stops listening through a pipe of its own, not a connection. A socket left by a
-//! killed app is removed only by the app that holds the lock.
-//!
-//! This runs first in the app's setup, before the managed core, the tray or any webview.
-//!
-//! On macOS this is the Unix path above: the runtime folder is the temporary folder of the user,
-//! whose path can be too long for a socket, so the last candidate is `pluxy-app-<uid>` in `/tmp`.
-//!
-//! On Windows (`instance/win.rs`) the lock is the same file lock (`LockFileEx`, which the system
-//! drops when the holder ends), and the socket is a named pipe, `\\.\pipe\pluxy-app-<digest>`,
-//! that only this user can open: the pipe is made as the first of its name, refuses remote
-//! clients, and grants access to this user's SID alone. A later launch checks that the pipe's
-//! server is a process of its own user before it sends the message.
-//!
-//! An update hands the profile to the version it starts (`updater/`) without it ever being free.
-//! On Linux and macOS the updating app hands that version the lock's descriptor
-//! ([`LOCK_FD_ENV`]). A Windows lock cannot be handed on (a child given the handle is not given
-//! the lock), so there the updating app stops listening, writes a successor record
-//! (`instance/successor.json`: a nonce, the program and the digest of its program set, as the
-//! updater pins it) and starts the new version with that nonce ([`SUCCESSOR_ENV`]). A launch that
-//! finds the lock held, its nonce in the record, and itself the program the record names, its
-//! program set having that digest, takes the record (it is used
-//! once) and is the app at once: it listens, so a later launch raises it, while a thread of its
-//! own waits for the lock, which the updating app holds until it ends. Without the lock within
-//! [`SUCCESSOR_WAIT`] it exits. Any other launch is an ordinary later launch.
+//! A Windows lock cannot be handed on (a child given the handle is not given the lock).
 
 use std::fs::File;
 use std::io;
@@ -64,69 +8,42 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 const LOCK: &str = "lock";
-/// Names the file descriptor of the profile lock an updating app hands the version it starts on
-/// Linux and macOS (`updater`), which adopts it instead of taking the lock: the lock is never free
-/// between the two, so no other launch becomes the app meanwhile.
 pub const LOCK_FD_ENV: &str = "PLUXY_APP_INSTANCE_LOCK_FD";
-/// Names the nonce of the successor record a version started by an update finds (Windows; see
-/// the module).
 #[cfg(windows)]
 pub const SUCCESSOR_ENV: &str = "PLUXY_APP_SUCCESSOR";
-/// The successor record, in the instance folder.
 #[cfg(windows)]
 const SUCCESSOR: &str = "successor.json";
-/// How old a successor record may be: the updating app writes it just before it starts the new
-/// version.
 #[cfg(windows)]
 const SUCCESSOR_FRESH: Duration = Duration::from_secs(300);
-/// How long a successor waits for the updating app to end and free the lock.
 #[cfg(windows)]
 pub const SUCCESSOR_WAIT: Duration = Duration::from_secs(120);
-/// Where the first app says its socket is.
 const ADDRESS: &str = "address";
-/// What a launch sends to raise the first app, and nothing else is acted on.
 const MESSAGE: &[u8] = b"pluxy-activate 1\n";
 const OK: &[u8] = b"ok\n";
-/// Most bytes the first app reads from one connection.
 const MAX_MESSAGE: usize = 64;
-/// Longest the first app reads from one connection, in all.
 const READ_BOUND: Duration = Duration::from_secs(2);
-/// Connections the first app serves at once; more wait in the socket's queue.
 const MAX_CONNECTIONS: usize = 32;
 /// A socket path longer than this does not fit `sockaddr_un` everywhere.
 const MAX_SOCKET_PATH: usize = 100;
-/// How long a later launch waits for the first app to take the activation: the first may still be
-/// starting its core, and answers once its window is shown.
 pub const WAIT: Duration = Duration::from_secs(20);
 
 pub enum Start {
-    /// This app is the first for the profile and holds its lock.
     First(Instance),
-    /// Another app holds the profile; it showed its window and this launch is done.
     Raised,
 }
 
-/// The first app's hold on its profile, until it is dropped or the process ends.
 pub struct Instance {
-    /// Held until this value is dropped or the process ends. A successor (Windows) has it once
-    /// the app it took over from has ended.
     lock: std::sync::Arc<std::sync::Mutex<Option<File>>>,
-    /// A successor (Windows): listening may have to wait for the app it took over from to have
-    /// stopped.
     #[cfg(windows)]
     successor: bool,
     dir: fsx::Dir,
-    /// Names this profile's socket: a digest of its instance folder.
     key: String,
     listening: OnceLock<ipc::Listening>,
     released: AtomicBool,
 }
 
-/// The folders, in order, where the first app may put its socket: `pluxy-app` in
-/// `XDG_RUNTIME_DIR` (when set), then `pluxy-app-<uid>` in the temporary folder. Links in those
-/// are resolved here: [`Instance::listen`] refuses a folder with a link above it. On macOS the
-/// temporary folder is too deep for a socket (`/private/var/folders/..`), so `/tmp` follows it.
-/// On Windows the one "folder" is the named pipes' own: `\\.\pipe`.
+/// On macOS the temporary folder is too deep for a socket (`/private/var/folders/..`), so `/tmp`
+/// follows it.
 #[cfg(unix)]
 pub fn socket_dirs() -> Vec<PathBuf> {
     let resolved = |p: PathBuf| std::fs::canonicalize(&p).unwrap_or(p);
@@ -147,7 +64,6 @@ pub fn socket_dirs() -> Vec<PathBuf> {
     vec![PathBuf::from(r"\\.\pipe")]
 }
 
-/// The name of this profile's socket (a file) or pipe, in one of [`socket_dirs`].
 #[cfg(unix)]
 fn socket_name(key: &str) -> String {
     format!("{key}.sock")
@@ -157,21 +73,15 @@ fn socket_name(key: &str) -> String {
     format!("pluxy-app-{key}")
 }
 
-/// Takes the profile's lock, or has the app that holds it raise its window. `dir` is a folder of
-/// this profile's own (made, readable by its user only). When the lock is held but the holder
-/// does not answer within `wait` (it may be starting, or closing), this is an error.
 pub fn start(dir: &Path, wait: Duration) -> Result<Start, String> {
     start_by(dir, Instant::now() + wait)
 }
 
-/// [`start`], where the holder of a held lock must have answered by `deadline`. After it, the
-/// lock is still tried, but the holder is not asked again.
 fn start_by(dir: &Path, deadline: Instant) -> Result<Start, String> {
     let inherited = std::env::var(LOCK_FD_ENV).ok().and_then(|s| s.parse().ok());
     start_with(dir, deadline, inherited)
 }
 
-/// [`start_by`], adopting the inherited descriptor of this profile's lock when it is one.
 fn start_with(dir: &Path, deadline: Instant, inherited: Option<i32>) -> Result<Start, String> {
     let d = fsx::open_dir(dir)
         .map_err(|e| format!("cannot use the instance folder {}: {e}", dir.display()))?;
@@ -183,7 +93,6 @@ fn start_with(dir: &Path, deadline: Instant, inherited: Option<i32>) -> Result<S
         .unwrap_or(lock);
     #[cfg(not(unix))]
     let _ = inherited;
-    // A successor's nonce, used once whatever happens to it.
     #[cfg(windows)]
     let nonce = std::env::var(SUCCESSOR_ENV).ok().filter(|n| !n.is_empty());
     let key = {
@@ -195,7 +104,6 @@ fn start_with(dir: &Path, deadline: Instant, inherited: Option<i32>) -> Result<S
     loop {
         match lock.try_lock() {
             Ok(()) => {
-                // Holding the lock: an address still here is a dead app's.
                 fsx::remove(&d, ADDRESS)
                     .map_err(|e| format!("cannot remove the stale address: {e}"))?;
                 #[cfg(windows)]
@@ -226,8 +134,6 @@ fn start_with(dir: &Path, deadline: Instant, inherited: Option<i32>) -> Result<S
                         }));
                     }
                 }
-                // One deadline for the whole launch: `activate` checks it after the address is
-                // read and before each step, and it is checked again before another try.
                 let tried = fsx::read_address(&d).and_then(|socket| match socket {
                     Some(socket) => ipc::activate(&socket, deadline),
                     None => Err(io::ErrorKind::Unsupported.into()),
@@ -237,7 +143,6 @@ fn start_with(dir: &Path, deadline: Instant, inherited: Option<i32>) -> Result<S
                     Err(e) if e.kind() == io::ErrorKind::Unsupported => {
                         return Err("pluxy is already running for this profile, and its window cannot be raised from here".into());
                     }
-                    // It answered, and could not show its window: asking again would not help.
                     Err(e) if e.kind() == io::ErrorKind::InvalidData => {
                         return Err(format!("pluxy is already running for this profile: {e}"));
                     }
@@ -248,8 +153,6 @@ fn start_with(dir: &Path, deadline: Instant, inherited: Option<i32>) -> Result<S
                                 "pluxy is already running for this profile but did not answer: {e}"
                             ));
                         }
-                        // The holder may not be listening yet, its queue may be full, or it may
-                        // be closing (its lock goes after its socket): try the lock again too.
                         std::thread::sleep(Duration::from_millis(100).min(left));
                     }
                 }
@@ -261,10 +164,6 @@ fn start_with(dir: &Path, deadline: Instant, inherited: Option<i32>) -> Result<S
     }
 }
 
-/// Whether this launch is the successor the record in the instance folder names (Windows; see
-/// the module): the record holds nonce, is fresh, and names this program, whose installed copy
-/// (its program set) has the record's digest. The record is removed when it holds nonce, so it
-/// names one launch at most.
 #[cfg(windows)]
 fn take_successor(d: &fsx::Dir, nonce: &str) -> bool {
     let Ok(Some(bytes)) = fsx::read_file(d, SUCCESSOR) else {
@@ -286,8 +185,6 @@ fn take_successor(d: &fsx::Dir, nonce: &str) -> bool {
     let me = std::env::current_exe().and_then(std::fs::canonicalize);
     let named = r["program"].as_str().map(std::fs::canonicalize);
     let same_program = matches!((&me, &named), (Ok(a), Some(Ok(b))) if a == b);
-    // The digest the update pinned the installed copy by: on Windows the program set's, over
-    // this program's folder (`updater/set.rs`), so the whole set is the one it named.
     let same_set = || {
         me.as_ref()
             .ok()
@@ -298,9 +195,6 @@ fn take_successor(d: &fsx::Dir, nonce: &str) -> bool {
     fresh && same_program && same_set()
 }
 
-/// A successor's wait for the profile lock (Windows): a thread that takes it into slot once the
-/// app it took over from has ended, or ends this app if that has not happened within
-/// [`SUCCESSOR_WAIT`]: two apps on one profile must not run on.
 #[cfg(windows)]
 fn wait_for_lock(lock: File, slot: std::sync::Arc<std::sync::Mutex<Option<File>>>) {
     std::thread::spawn(move || {
@@ -326,9 +220,6 @@ fn wait_for_lock(lock: File, slot: std::sync::Arc<std::sync::Mutex<Option<File>>
 }
 
 impl Instance {
-    /// Listens for later launches on a socket in the first of `dirs` that works (see
-    /// [`socket_dirs`]); `on_activate` shows the window and says whether it did. If none works,
-    /// later launches are told at once that the window cannot be raised.
     pub fn listen(
         &self,
         dirs: &[PathBuf],
@@ -345,8 +236,6 @@ impl Instance {
                     io::Error::other(format!("the socket path {} is too long", socket.display()));
                 continue;
             }
-            // A successor (Windows): the app it took over from stopped listening just before it
-            // started it, and its pipe may take a moment to close.
             #[cfg(windows)]
             let listened = {
                 let until = Instant::now() + Duration::from_secs(5);
@@ -375,13 +264,10 @@ impl Instance {
         Err(last)
     }
 
-    /// The socket's path, once listening.
     pub fn socket(&self) -> Option<&Path> {
         self.listening.get().map(|l| l.socket.as_path())
     }
 
-    /// Stops listening and removes the address and socket (the lock goes when the app ends).
-    /// Safe to repeat.
     pub fn release(&self) {
         if self.released.swap(true, Ordering::SeqCst) {
             return;
@@ -394,8 +280,6 @@ impl Instance {
 }
 
 impl Instance {
-    /// Whether this app holds the profile lock: always, except a successor (Windows) until the
-    /// app it took over from has ended.
     #[cfg_attr(unix, allow(dead_code))]
     pub fn holds_lock(&self) -> bool {
         self.lock
@@ -404,9 +288,6 @@ impl Instance {
             .is_some()
     }
 
-    /// Names the version an update starts next as this app's successor (Windows; see the
-    /// module): its nonce, its program and the digest its installed copy is pinned by (the
-    /// program set's).
     #[cfg(windows)]
     pub fn name_successor(&self, nonce: &str, program: &Path, sha256: &str) -> io::Result<()> {
         let written = std::time::SystemTime::now()
@@ -421,7 +302,6 @@ impl Instance {
         fsx::write_file(&self.dir, SUCCESSOR, record.to_string().as_bytes())
     }
 
-    /// The profile lock's file descriptor, to hand to the version an update starts.
     #[cfg(unix)]
     pub fn lock_fd(&self) -> Option<std::os::fd::RawFd> {
         use std::os::fd::AsRawFd;
@@ -441,7 +321,6 @@ impl Drop for Instance {
 
 #[cfg(unix)]
 mod fsx {
-    //! The instance folder, through a handle on it: nothing in it is reached through a link.
     use std::ffi::CString;
     use std::fs::File;
     use std::io::{self, Read, Write};
@@ -449,7 +328,6 @@ mod fsx {
     use std::os::unix::ffi::OsStrExt;
     use std::path::{Path, PathBuf};
 
-    /// A handle on the instance folder.
     pub type Dir = OwnedFd;
 
     fn cstr(s: &[u8]) -> io::Result<CString> {
@@ -468,8 +346,6 @@ mod fsx {
         unsafe { libc::geteuid() }
     }
 
-    /// Makes `dir` (and any missing parent) for this user only, and opens it: not through a link,
-    /// and only if it is this user's. Closes it to others if it was open.
     pub fn open_dir(dir: &Path) -> io::Result<Dir> {
         use std::os::unix::fs::DirBuilderExt;
         std::fs::DirBuilder::new()
@@ -501,15 +377,11 @@ mod fsx {
         if st.st_mode & 0o077 != 0 && unsafe { libc::fchmod(fd.as_raw_fd(), 0o700) } != 0 {
             return Err(io::Error::last_os_error());
         }
-        // macOS: no extended access list entry either, the 0700 mode's twin
-        // (`private_macos.rs`).
         #[cfg(target_os = "macos")]
         crate::private_macos::clear_entries(&fd)?;
         Ok(fd)
     }
 
-    /// Opens `name` in `dir`, not through a link, and checks it is a plain file of this user's
-    /// that only they can read and write.
     fn open_in(dir: &OwnedFd, name: &str, flags: i32) -> io::Result<File> {
         let n = cstr(name.as_bytes())?;
         // Without O_NONBLOCK, opening a FIFO waits for a writer, before its type can be checked;
@@ -543,8 +415,6 @@ mod fsx {
                 st.st_mode & 0o777
             )));
         }
-        // macOS: an extended access list entry could let another user in whatever the mode
-        // (`private_macos.rs`).
         #[cfg(target_os = "macos")]
         if crate::private_macos::has_entries(&file)? {
             return Err(io::Error::other(format!(
@@ -560,7 +430,6 @@ mod fsx {
         Ok(file)
     }
 
-    /// What `name` in `dir` is, not following a link.
     pub fn stat_in(dir: &OwnedFd, name: &str) -> io::Result<libc::stat> {
         let n = cstr(name.as_bytes())?;
         let mut st: libc::stat = unsafe { std::mem::zeroed() };
@@ -578,7 +447,6 @@ mod fsx {
         Ok(st)
     }
 
-    /// Sets the mode of `name` in `dir`.
     pub fn chmod_in(dir: &OwnedFd, name: &str, mode: libc::mode_t) -> io::Result<()> {
         let n = cstr(name.as_bytes())?;
         if unsafe { libc::fchmodat(dir.as_raw_fd(), n.as_ptr(), mode, 0) } != 0 {
@@ -591,9 +459,6 @@ mod fsx {
         open_in(dir, super::LOCK, libc::O_RDWR | libc::O_CREAT)
     }
 
-    /// The inherited descriptor fd, owned from now on and closed on exec, when it is open on the
-    /// same file as lock (this profile's lock, opened and checked by name); otherwise None, and
-    /// fd is left alone.
     pub fn adopt(lock: &File, fd: i32) -> Option<File> {
         use std::os::fd::FromRawFd;
         if fd < 3 || fd == lock.as_raw_fd() {
@@ -603,7 +468,6 @@ mod fsx {
             std::mem::MaybeUninit::<libc::stat>::uninit(),
             std::mem::MaybeUninit::<libc::stat>::uninit(),
         );
-        // SAFETY: fstat writes a stat into the buffer it is given, or fails.
         let same = unsafe {
             libc::fstat(fd, a.as_mut_ptr()) == 0
                 && libc::fstat(lock.as_raw_fd(), b.as_mut_ptr()) == 0
@@ -617,15 +481,12 @@ mod fsx {
         if !same {
             return None;
         }
-        // SAFETY: fd is open on this profile's lock file, and only this takes it.
         unsafe {
             libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
             Some(File::from_raw_fd(fd))
         }
     }
 
-    /// The socket the first app wrote down: None if it said it has none, an error if it has not
-    /// written one (yet).
     pub fn read_address(dir: &OwnedFd) -> io::Result<Option<PathBuf>> {
         let mut f = open_in(dir, super::ADDRESS, libc::O_RDONLY)?;
         let mut b = Vec::new();
@@ -636,7 +497,6 @@ mod fsx {
         Ok(Some(PathBuf::from(std::ffi::OsStr::from_bytes(&b))))
     }
 
-    /// Writes the address in one step: a later launch reads all of it or none.
     pub fn write_address(dir: &OwnedFd, socket: &[u8]) -> io::Result<()> {
         const NEW: &str = "address.new";
         remove(dir, NEW)?;
@@ -651,7 +511,6 @@ mod fsx {
         Ok(())
     }
 
-    /// Removes `name` from `dir` (a link itself, not what it points to). Gone already is fine.
     pub fn remove(dir: &OwnedFd, name: &str) -> io::Result<()> {
         let n = cstr(name.as_bytes())?;
         if unsafe { libc::unlinkat(dir.as_raw_fd(), n.as_ptr(), 0) } != 0 {
@@ -679,7 +538,6 @@ mod ipc {
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
 
-    /// Connections waiting to be accepted, beyond those being served.
     const BACKLOG: i32 = 16;
 
     fn euid() -> libc::uid_t {
@@ -694,7 +552,6 @@ mod ipc {
         }
     }
 
-    /// The user at the other end of a connection, as the kernel says.
     #[cfg(any(target_os = "linux", target_os = "android"))]
     fn peer_uid(fd: RawFd) -> io::Result<u32> {
         let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
@@ -735,7 +592,6 @@ mod ipc {
         Ok((a, len as libc::socklen_t))
     }
 
-    /// A Unix stream socket, closed on exec and nonblocking.
     fn new_socket() -> io::Result<OwnedFd> {
         let fd = unsafe {
             OwnedFd::from_raw_fd(cvt(libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0))?)
@@ -751,7 +607,6 @@ mod ipc {
         Ok(())
     }
 
-    /// Waits until `fd` has `events`, or `deadline` passes.
     fn wait(fd: RawFd, events: i16, deadline: Instant) -> io::Result<()> {
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
@@ -776,9 +631,6 @@ mod ipc {
         d.as_millis().saturating_add(1).min(i32::MAX as u128) as i32
     }
 
-    /// Refuses `dir` if another user could replace it or any folder above it after it is
-    /// checked: each must be a folder (not a link) of this user's or root's and, if others may
-    /// write in it, sticky.
     fn check_parents(dir: &Path) -> io::Result<()> {
         use std::os::unix::fs::MetadataExt;
         for p in dir
@@ -801,8 +653,6 @@ mod ipc {
         Ok(())
     }
 
-    /// Makes `dir` for this user only (not through a link, and only if it is this user's) and
-    /// binds `socket`, a name in it, removing a socket a dead app left there.
     pub fn listen(dir: &Path, socket: &Path) -> io::Result<Listener> {
         check_parents(dir)?;
         let d = super::fsx::open_dir(dir)?;
@@ -811,8 +661,6 @@ mod ipc {
             .and_then(|n| n.to_str())
             .ok_or(io::ErrorKind::InvalidInput)?
             .to_owned();
-        // The name is this profile's, and the caller holds its lock: a socket of this user's
-        // there is a dead app's. Anything else is not ours to remove; binding then says so.
         if let Ok(st) = super::fsx::stat_in(&d, &name) {
             if st.st_mode & libc::S_IFMT == libc::S_IFSOCK && st.st_uid == euid() {
                 super::fsx::remove(&d, &name)?;
@@ -842,7 +690,6 @@ mod ipc {
         name: String,
     }
 
-    /// A socket being served, and the way to stop serving it.
     pub struct Listening {
         pub socket: PathBuf,
         dir: OwnedFd,
@@ -851,8 +698,6 @@ mod ipc {
     }
 
     impl Listening {
-        /// Stops the serving thread (through its pipe: nothing to wait on) and removes the
-        /// socket from its folder.
         pub fn stop(&self) {
             let _ = super::fsx::remove(&self.dir, &self.name);
             unsafe {
@@ -879,7 +724,6 @@ mod ipc {
     }
 
     impl Conn {
-        /// Reads what has come; whether to wait for more, drop it, or act on the message.
         fn read(&mut self) -> Got {
             loop {
                 match self.s.read(&mut self.buf[self.n..]) {
@@ -902,7 +746,6 @@ mod ipc {
     }
 
     impl Listener {
-        /// Serves the socket on a thread of its own until [`Listening::stop`].
         pub fn serve(
             self,
             socket: PathBuf,
@@ -986,7 +829,6 @@ mod ipc {
                     while conns.len() < MAX_CONNECTIONS {
                         match l.accept() {
                             Ok((s, _)) => {
-                                // Only this user's connections are read at all.
                                 if peer_uid(s.as_raw_fd()).ok() == Some(euid())
                                     && s.set_nonblocking(true).is_ok()
                                 {
@@ -1013,7 +855,6 @@ mod ipc {
         s.write_all(what)
     }
 
-    /// Connects without blocking, within `deadline`. A full queue is `WouldBlock` (a refusal on macOS), at once.
     fn connect(socket: &Path, deadline: Instant) -> io::Result<UnixStream> {
         let (addr, len) = address(socket)?;
         let fd = new_socket()?;
@@ -1048,7 +889,6 @@ mod ipc {
         Ok(UnixStream::from(fd))
     }
 
-    /// TimedOut once `deadline` has passed.
     fn before(deadline: Instant) -> io::Result<()> {
         if Instant::now() >= deadline {
             return Err(io::ErrorKind::TimedOut.into());
@@ -1056,13 +896,9 @@ mod ipc {
         Ok(())
     }
 
-    /// Asks the app on the socket to raise its window; Ok once it has answered `ok`, all by
-    /// `deadline`: nothing is started after it (connecting, each write and read), and an answer
-    /// read after it is not taken.
     pub fn activate(socket: &Path, deadline: Instant) -> io::Result<()> {
         before(deadline)?;
         let mut s = connect(socket, deadline)?;
-        // Only an app of this user's is told anything.
         if peer_uid(s.as_raw_fd())? != euid() {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
@@ -1122,8 +958,6 @@ mod tests {
             let _ = fs::remove_dir_all(&self.0);
         }
     }
-    /// Where the tests' folders go. A socket path must fit in about 100 bytes, which macOS's
-    /// temporary folder (`/var/folders/..`, a link into `/private`) is too long for.
     fn temp_base() -> PathBuf {
         #[cfg(target_os = "macos")]
         return PathBuf::from("/private/tmp");
@@ -1131,8 +965,6 @@ mod tests {
         std::env::temp_dir()
     }
 
-    /// macOS: the instance folder keeps no extended access list entry, as it keeps no group or
-    /// other mode bits.
     #[cfg(target_os = "macos")]
     #[test]
     fn the_instance_folder_keeps_no_access_list() {
@@ -1144,8 +976,6 @@ mod tests {
         assert!(!crate::private_macos::has_entries(&open).unwrap());
     }
 
-    /// macOS: a 0600 lock an extended access list entry lets others write is refused, as a 0644
-    /// one is.
     #[cfg(target_os = "macos")]
     #[test]
     fn a_lock_with_an_access_list_entry_is_refused() {
@@ -1166,13 +996,11 @@ mod tests {
             &crate::managed::random_key()[..12]
         ));
         fs::create_dir_all(&d).unwrap();
-        // The tests' socket folders are made in here: it is no one else's to change.
         fs::set_permissions(&d, fs::Permissions::from_mode(0o700)).unwrap();
         Temp(d)
     }
 
     impl Temp {
-        /// The folder the tests' sockets go in, in place of the runtime folder.
         fn run(&self) -> Vec<PathBuf> {
             vec![self.0.join("run")]
         }
@@ -1185,7 +1013,6 @@ mod tests {
         }
     }
 
-    /// An instance that counts the activations it gets.
     fn counting(t: &Temp, dir: &Path) -> (Instance, Arc<AtomicUsize>) {
         let i = first(dir);
         let n = Arc::new(AtomicUsize::new(0));
@@ -1222,7 +1049,6 @@ mod tests {
     #[test]
     fn another_profile_is_its_own_instance() {
         let t = temp();
-        // Both put their sockets in one runtime folder, as two profiles of one user do.
         let (a, na) = counting(&t, &t.0.join("a"));
         let (b, nb) = counting(&t, &t.0.join("b"));
         assert_ne!(socket_of(&a), socket_of(&b));
@@ -1240,7 +1066,7 @@ mod tests {
     fn a_holder_that_does_not_answer_is_an_error_not_a_second_instance() {
         let t = temp();
         let dir = t.0.join("instance");
-        let _held = first(&dir); // holds the lock, never listens
+        let _held = first(&dir);
         let e = start(&dir, Duration::from_millis(400)).err().unwrap();
         assert!(e.contains("did not answer"), "{e}");
     }
@@ -1261,8 +1087,6 @@ mod tests {
         let _again = first(&dir);
     }
 
-    // An update hands the version it starts the lock's descriptor: adopted, the lock is never
-    // free in between. Any other descriptor is left alone and the lock stays the holder's.
     #[test]
     fn a_handed_over_lock_is_adopted_and_nothing_else_is() {
         use std::os::fd::AsRawFd;
@@ -1278,7 +1102,6 @@ mod tests {
             ),
             "an unrelated descriptor took the profile"
         );
-        // SAFETY: dup of an open descriptor of this test's.
         let handed = unsafe { libc::dup(i.lock_fd().unwrap()) };
         let Ok(Start::First(j)) = start_with(&dir, soon(), Some(handed)) else {
             panic!("the handed-over lock was not adopted");
@@ -1299,7 +1122,6 @@ mod tests {
         let (i, _) = counting(&t, &dir);
         let sock = socket_of(&i);
         drop(i);
-        // A socket nobody listens on and its address, as a killed app leaves them.
         drop(std::os::unix::net::UnixListener::bind(&sock).unwrap());
         fs::write(dir.join(ADDRESS), sock.as_os_str().as_encoded_bytes()).unwrap();
         fs::set_permissions(dir.join(ADDRESS), fs::Permissions::from_mode(0o600)).unwrap();
@@ -1309,8 +1131,6 @@ mod tests {
             Start::Raised
         ));
         assert_eq!(n.load(Ordering::SeqCst), 1);
-        // A regular file where another profile's socket goes is not ours to remove: that
-        // profile's socket goes in the next folder.
         let p = t.0.join("probe");
         let name = {
             let i = first(&p);
@@ -1334,7 +1154,6 @@ mod tests {
     fn the_folders_lock_address_and_socket_are_for_the_user_only() {
         let t = temp();
         let dir = t.0.join("instance");
-        // A folder that exists and is open to others is closed.
         fs::create_dir_all(&dir).unwrap();
         fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
         let (i, _) = counting(&t, &dir);
@@ -1357,8 +1176,6 @@ mod tests {
         assert!(e.contains("not a folder"), "{e}");
     }
 
-    /// What the first app does with bytes that are not the message: nothing, and it goes on
-    /// serving.
     #[test]
     fn anything_but_the_message_is_ignored_and_bounded() {
         let t = temp();
@@ -1376,12 +1193,11 @@ mod tests {
         ignored(b"pluxy-activate 2\n");
         ignored(b"pluxy-activate 1\nextra\n");
         ignored(b"\n");
-        ignored(&[b'x'; 500]); // more than it reads, with no newline
+        ignored(&[b'x'; 500]);
         let mut long = MESSAGE.to_vec();
         long.extend_from_slice(&[b'y'; 200]);
         ignored(&long);
         assert_eq!(n.load(Ordering::SeqCst), 0);
-        // Half a message, never finished: dropped after the read bound, not waited on for ever.
         let t0 = Instant::now();
         let mut s = UnixStream::connect(&sock).unwrap();
         s.write_all(&MESSAGE[..8]).unwrap();
@@ -1390,7 +1206,6 @@ mod tests {
         assert!(out.is_empty());
         assert!(t0.elapsed() < READ_BOUND + Duration::from_secs(2));
         assert_eq!(n.load(Ordering::SeqCst), 0);
-        // And the real message still works.
         assert!(matches!(
             start(&dir, Duration::from_secs(5)).unwrap(),
             Start::Raised
@@ -1421,9 +1236,6 @@ mod tests {
         assert_eq!(n.load(Ordering::SeqCst), 1);
     }
 
-    /// The folders the app really uses (`socket_dirs`, from the real temporary folder) hold a
-    /// socket whatever the profile's path: on macOS the temporary folder is too deep for one, and
-    /// the last folder, `/tmp`'s, is the one that takes it.
     #[test]
     fn the_real_socket_folders_take_a_socket_for_a_long_profile_path() {
         let t = temp();
@@ -1462,8 +1274,6 @@ mod tests {
         assert!(!sock.exists());
     }
 
-    /// When the first app has nowhere to listen, a later launch says so at once instead of
-    /// waiting out its bound.
     #[test]
     fn a_first_app_that_cannot_listen_is_reported_at_once() {
         let t = temp();
@@ -1480,8 +1290,6 @@ mod tests {
         assert!(t0.elapsed() < Duration::from_secs(2), "{:?}", t0.elapsed());
     }
 
-    /// A `lock` that is a link (planted while the folder was open to others) is not followed:
-    /// through it, two launches could lock two different files and both run.
     #[test]
     fn a_lock_that_is_a_link_or_open_to_others_is_refused() {
         let t = temp();
@@ -1493,7 +1301,6 @@ mod tests {
         std::os::unix::fs::symlink(&target, dir.join(LOCK)).unwrap();
         let e = start(&dir, Duration::from_millis(100)).err();
         assert!(e.is_some(), "a launch ran through a planted lock link");
-        // Swapped for another file, the link would have let a second launch run too.
         fs::remove_file(&target).unwrap();
         fs::write(&target, b"").unwrap();
         assert!(start(&dir, Duration::from_millis(100)).is_err());
@@ -1504,13 +1311,10 @@ mod tests {
         fs::write(other.join(LOCK), b"").unwrap();
         fs::set_permissions(other.join(LOCK), fs::Permissions::from_mode(0o644)).unwrap();
         assert!(start(&other, Duration::from_millis(100)).is_err());
-        // The positive control on the same route: a lock of this user's, 0600, is used.
         fs::set_permissions(other.join(LOCK), fs::Permissions::from_mode(0o600)).unwrap();
         let _i = first(&other);
     }
 
-    /// Connections that never send anything, as many as the listen queue holds: each is held
-    /// open and silent.
     fn fill_queue(sock: &Path) -> Vec<std::os::fd::OwnedFd> {
         use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
         use std::os::unix::ffi::OsStrExt;
@@ -1534,8 +1338,6 @@ mod tests {
             };
             if r != 0 {
                 let e = io::Error::last_os_error();
-                // A full queue refuses a connection: with WouldBlock on Linux, ConnectionRefused
-                // on macOS.
                 #[cfg(target_os = "macos")]
                 let full = io::ErrorKind::ConnectionRefused;
                 #[cfg(not(target_os = "macos"))]
@@ -1548,7 +1350,6 @@ mod tests {
         panic!("the queue never filled");
     }
 
-    /// A listener that accepts nothing, with the smallest queue.
     fn deaf_listener(sock: &Path) -> std::os::unix::net::UnixListener {
         use std::os::fd::AsRawFd;
         let l = std::os::unix::net::UnixListener::bind(sock).unwrap();
@@ -1556,7 +1357,6 @@ mod tests {
         l
     }
 
-    /// Runs `f` on a thread of its own; its result, or None if it did not end within `bound`.
     fn within<T: Send + 'static>(
         bound: Duration,
         f: impl FnOnce() -> T + Send + 'static,
@@ -1595,7 +1395,6 @@ mod tests {
         assert!(r.is_some(), "release blocked on a full queue");
     }
 
-    /// Clients that connect and say nothing do not keep a real launch waiting on them.
     #[test]
     fn silent_clients_do_not_hold_up_a_launch() {
         let t = temp();
@@ -1610,14 +1409,12 @@ mod tests {
         assert_eq!(n.load(Ordering::SeqCst), 1);
     }
 
-    /// A FIFO where the address goes (left there, or planted while the folder was open to
-    /// others) does not hold up a later launch: opening it does not wait for a writer.
     #[test]
     fn a_fifo_in_place_of_the_address_does_not_hang_a_launch() {
         use std::os::unix::ffi::OsStrExt;
         let t = temp();
         let dir = t.0.join("instance");
-        let held = first(&dir); // holds the lock, not listening yet
+        let held = first(&dir);
         let fifo = std::ffi::CString::new(dir.join(ADDRESS).as_os_str().as_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
         let d = dir.clone();
@@ -1630,8 +1427,6 @@ mod tests {
             e.contains("did not answer") && e.contains("not a plain file"),
             "{e}"
         );
-        // The positive control on the same route: once the holder listens, its address replaces
-        // the FIFO and a launch raises it.
         held.listen(&t.run(), || true).unwrap();
         assert!(matches!(
             start(&dir, Duration::from_secs(5)).unwrap(),
@@ -1639,8 +1434,6 @@ mod tests {
         ));
     }
 
-    /// A profile held by an app whose socket takes connections and never answers (its address
-    /// names a listener that never accepts), and that listener.
     fn mute_holder(t: &Temp, dir: &Path) -> (Instance, std::os::unix::net::UnixListener) {
         let held = first(dir);
         let sock = t.0.join("mute.sock");
@@ -1650,7 +1443,6 @@ mod tests {
         (held, mute)
     }
 
-    /// The connections made to `l` so far: they wait in its queue, also once closed.
     fn connections(l: &std::os::unix::net::UnixListener) -> usize {
         l.set_nonblocking(true).unwrap();
         let mut n = 0;
@@ -1660,8 +1452,6 @@ mod tests {
         n
     }
 
-    /// Once its deadline has passed, a launch does not ask the holder again: it reads the
-    /// address, but connects to nothing.
     #[test]
     fn a_launch_past_its_deadline_asks_nothing() {
         let t = temp();
@@ -1674,16 +1464,11 @@ mod tests {
             0,
             "a launch connected after its deadline"
         );
-        // The positive control on the same route: with time left, the launch does connect.
         let e = start(&dir, Duration::from_millis(500)).err().unwrap();
         assert!(e.contains("did not answer"), "{e}");
         assert_eq!(connections(&mute), 1);
     }
 
-    /// A launch whose holder never answers ends, not before its deadline and not long after it:
-    /// the upper bound is loose (2 s past a 300 ms deadline) so a loaded machine cannot fail it,
-    /// and catches a wait that runs many times too long. That nothing starts after the deadline
-    /// is the test above's.
     #[test]
     fn a_launch_that_gets_no_answer_ends() {
         let t = temp();
@@ -1703,13 +1488,9 @@ mod tests {
             took < wait + Duration::from_secs(2),
             "it took {took:?} for a {wait:?} deadline"
         );
-        // Its one try waits for the answer until the deadline; there is no try after it.
         assert!(connections(&mute) <= 1);
     }
 
-    /// A socket folder another user could swap for theirs is not used: one in a folder open to
-    /// others' writes and not sticky, one below such a folder, one below a link. The sticky
-    /// folder after them, as `/tmp` is, is used.
     #[test]
     fn a_socket_folder_others_could_replace_is_not_used() {
         let t = temp();
@@ -1746,8 +1527,6 @@ mod tests {
         ));
     }
 
-    /// Quitting removes the socket from the folder it was made in, also when that folder's path
-    /// now leads somewhere else: what is there is not this app's.
     #[test]
     fn quitting_removes_the_socket_from_its_own_folder() {
         let t = temp();

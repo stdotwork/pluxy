@@ -1,7 +1,4 @@
-//! Signed test core releases, made at run time: real cores built with Go (with the version they
-#![allow(dead_code)] // each test program uses part of this
-//! report set at link time), packed as the app installs them, described and signed with a key
-//! generated for the test. The private key stays in memory.
+#![allow(dead_code)]
 
 use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 use pluxy_app::artifact::{hex, PublisherKeys};
@@ -14,8 +11,6 @@ pub fn next_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// The test's publisher key, trusted for one source, as the app's trust store would trust a
-/// root bound to that source; nothing else is trusted.
 pub struct Keys {
     pub key: SigningKey,
     pub key_id: String,
@@ -49,7 +44,6 @@ impl PublisherKeys for Keys {
     }
 }
 
-/// Builds core into dir/pluxy, reporting version.
 pub fn build_core(dir: &Path, version: &str) {
     std::fs::create_dir_all(dir).unwrap();
     let ok = Command::new("go")
@@ -68,7 +62,6 @@ pub fn build_core(dir: &Path, version: &str) {
     assert!(ok, "building core {version}");
 }
 
-/// A shell script standing in for a core that breaks its config (`-config <path>`) and exits.
 #[cfg(unix)]
 pub fn bad_core(dir: &Path) {
     use std::os::unix::fs::PermissionsExt;
@@ -82,7 +75,6 @@ pub fn bad_core(dir: &Path) {
     std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-/// A shell script standing in for a core, with body after `#!/bin/sh`.
 #[cfg(unix)]
 pub fn script_core(dir: &Path, body: &str) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
@@ -93,7 +85,6 @@ pub fn script_core(dir: &Path, body: &str) -> PathBuf {
     p
 }
 
-/// folder as a gzip tar archive, entries named `./...` as `tar -czf a.tar.gz -C folder .` does.
 pub fn pack(folder: &Path) -> Vec<u8> {
     let gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     let mut b = tar::Builder::new(gz);
@@ -105,8 +96,6 @@ pub fn platform() -> String {
     pluxy_app::cores::platform()
 }
 
-/// Writes archive beside the index in dir and returns its release entry, signed by keys
-/// (or with a broken signature).
 pub fn release(dir: &Path, keys: &Keys, version: &str, archive: &[u8], good: bool) -> Value {
     let name = format!("pluxy-core-{version}.tar.gz");
     std::fs::write(dir.join(&name), archive).unwrap();

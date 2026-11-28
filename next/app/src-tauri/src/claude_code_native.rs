@@ -1,53 +1,3 @@
-//! The native test's check of the Claude Code setup and launcher, pluxy/claude-code, through the
-//! shared acceptance flow of an integration (native-test builds with `artifact-test-trust` only).
-//! It drives the real app through the window's own commands, the real native key entry and
-//! confirmations, with the packages and the files `native/claude-code.ts` made in this run's HOME
-//! (Claude Code's settings as a person keeps them, its login files, a stow link, a chezmoi-style
-//! root, settings Claude Code would not take) and its stand-in terminal and `claude`. Each refusal
-//! has a positive control on the same route:
-//!
-//! - install: pluxy/claude-code and pluxy/execution install from the curated registry and are
-//!   enabled through their native confirmations, which say "full access to your user account";
-//! - key: the key is typed into native key entry; the window gets only its ID;
-//! - unknown: a preview of settings naming another schema, and of settings that are not strict
-//!   JSON, pins them unasked, reports them refused with the reason and changes nothing; a preview
-//!   of the person's settings (a read, asked nothing) pins them and reads their values back, with
-//!   no key;
-//! - apply: asks a native confirmation naming the file, the key's label and the same-instant
-//!   sentence, never the key; then the settings hold exactly the bytes `expect.json` says, owner
-//!   only (0600, from 0644), and the preview reads them back as configured; the login files are
-//!   untouched;
-//! - restore: after the person's edit and a mode of their own (0640), Restore Backup puts the
-//!   original bytes back and keeps that mode;
-//! - clear: applied again (0600 again) and edited twice by the person, who sets 0644, Clear takes
-//!   out only the untouched values: their API key comes back, their timeout and model stay, and
-//!   so does their mode;
-//! - corrupt: applied again, then made into a file Claude Code would not take, the preview reports
-//!   it refused, a confirmed Clear is refused and changes nothing, and Restore Backup puts back
-//!   the file as it was before that apply;
-//! - stow: an apply through the selected link changes only its target (0640 becomes 0600), the
-//!   link keeps its inode and text; once the target is replaced, a confirmed apply fails as changed and writes
-//!   nothing; a new preview's restore puts the original back through the link;
-//! - root: an apply to a file inside the selected root creates it, the root link kept; clear
-//!   removes it again;
-//! - backups: the backup browser (`backups_native.rs`): manual backups listed by ID, a diff that
-//!   names settings and never values, restore over the person's edits and of an absent file,
-//!   cancels and foreign IDs refused, retention, delete, nothing of the files in the tool's data;
-//! - launch: the package's recipe is the terminal running `claude`; through the launcher, a
-//!   cancelled confirmation starts nothing; a confirmed one runs the stand-in terminal with
-//!   exactly `-e <claude>` in the chosen folder, and `claude` with no arguments, no key and no
-//!   Anthropic variable in its environment; an executable override runs the override instead;
-//! - uninstall: disabled and removed, no pluxy/claude-code process is left and the files are as
-//!   the last step left them;
-//! - tools: Claude Code's row on the Tools page (`tools_native.rs`): its add-on installed and
-//!   turned on from one press, which opens Claude Code's page once it is on, then Claude Code
-//!   applied and started from that page, with cancels that change nothing and a confirmation the
-//!   row cannot answer;
-//! - audit: the key and the login canary are in no window answer and no confirmation, no
-//!   temporary file is left, and files no step names keep their bytes.
-//!
-//! One line on stderr: `native-test: claude-code <JSON>`.
-
 use super::admission::{ok, press, require, settle, start};
 use super::program::processes;
 use super::routing::{call, enable, install};
@@ -67,7 +17,6 @@ const LABEL: &str = "fixture Claude Code key";
 const CLIENT: &str = "Claude Code";
 const SAME_INSTANT: &str = "an edit made in the same instant by another program may be lost";
 
-/// The answers and confirmations the check saw, for the audit.
 #[derive(Default)]
 pub(super) struct Seen(RefCell<Vec<String>>);
 
@@ -77,7 +26,6 @@ impl Seen {
     }
 }
 
-/// A read operation of the package: its value, failing on an error or a native confirmation.
 pub(super) fn read_op(
     main: &Webview,
     seen: &Seen,
@@ -92,7 +40,6 @@ pub(super) fn read_op(
     Ok(r["value"].clone())
 }
 
-/// A read operation that must be refused, unasked, saying says.
 pub(super) fn read_refused(
     main: &Webview,
     seen: &Seen,
@@ -110,8 +57,6 @@ pub(super) fn read_refused(
     )
 }
 
-/// A write operation of the package from the window, its confirmation (naming every one of
-/// needles and none of hidden) accepted: the window's answer.
 pub(super) fn confirmed(
     app: &AppHandle,
     main: &Webview,
@@ -144,7 +89,6 @@ pub(super) fn confirmed(
     Ok(r)
 }
 
-/// A confirmed write that must succeed: its output.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn written(
     app: &AppHandle,
@@ -160,7 +104,6 @@ pub(super) fn written(
     Ok(r["value"].clone())
 }
 
-/// A stand-in's record: its arguments, its folder and its environment, once it is done.
 fn stand_in(records: &Path, name: &str) -> Result<(Vec<String>, String, String), String> {
     wait_for(&format!("the {name} stand-in's record"), || {
         records.join(format!("{name}.done")).exists().then_some(())
@@ -176,7 +119,6 @@ pub(super) fn mode(p: &Path) -> u32 {
         .unwrap_or(0)
 }
 
-/// Replaces line from with to in the file at p, as a person's editor would (in place).
 pub(super) fn edit(p: &Path, from: &str, to: &str) -> Result<(), String> {
     let now = read(p).ok_or_else(|| format!("{} cannot be read", p.display()))?;
     require(now.contains(from), format!("{} has no {from}", p.display()))?;
@@ -228,7 +170,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let mut out = json!({"steps": []});
     let mut passed = |name: &str| out["steps"].as_array_mut().unwrap().push(json!(name));
     let step = |name: &str, r: Result<(), String>| r.map_err(|e| format!("{name}: {e}"));
-    // The input of an apply: the window's values, the pins of a preview and the key's ID.
     let apply_input = |preview: &Value, secret: &str| {
         let mut i = x["settings_input"].clone();
         i["targets"] = preview["targets"].clone();
@@ -244,7 +185,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         )
     };
 
-    // ---- install and enable, each through its full-access confirmation
     step(
         "install",
         (|| {
@@ -279,7 +219,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     };
     let tool_program = tool_program().ok_or("pluxy/claude-code is not in the store")?;
 
-    // ---- key: native key entry, the window gets only the ID
     step(
         "key",
         (|| {
@@ -294,8 +233,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("key");
 
-    // ---- unknown: settings Claude Code would not take are pinned and reported refused, the
-    // person's are read
     step(
         "unknown",
         (|| {
@@ -313,7 +250,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 read(&unknown) == Some(bytes("unknown")) && read(&broken) == Some(bytes("broken")),
                 "a refused file changed",
             )?;
-            // The positive control on the same route: the person's settings, the default file.
             let v = read_op(main, &seen, "preview", json!({}))?;
             require(
                 v["targets"][0]["selected"] == json!(txt(&settings)) && v["applied"] == false,
@@ -334,7 +270,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("unknown");
 
-    // ---- apply: the file holds exactly the expected bytes
     step(
         "apply",
         (|| {
@@ -381,7 +316,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("apply");
 
-    // ---- restore: the person's edit, then Restore Backup puts the original back
     step(
         "restore",
         (|| {
@@ -413,7 +347,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("restore");
 
-    // ---- clear: applied again, edited twice, only the untouched values go
     step(
         "clear",
         (|| {
@@ -465,8 +398,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("clear");
 
-    // ---- corrupt: an applied file Claude Code would not take; Clear is refused, Restore Backup
-    // still puts it back
     step(
         "corrupt",
         (|| {
@@ -527,7 +458,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("corrupt");
 
-    // ---- stow: only the link's target changes; a replaced target refuses writes
     step(
         "stow",
         (|| {
@@ -559,7 +489,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 read(&stow_folder.join("keep.json")) == Some(bytes("keep")),
                 "a file beside the stow target changed",
             )?;
-            // The target replaced (as an editor saves, by rename) after a preview.
             let v = read_op(main, &seen, "preview", file(&stow_link))?;
             let replaced = read(&stow_target).unwrap_or_default();
             let tmp = stow_folder.join("settings.json.new");
@@ -583,7 +512,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 snapshot(&home.join("dotfiles"))? == before,
                 "the refused write changed a file",
             )?;
-            // A new preview's restore puts the original back through the link.
             let v = read_op(main, &seen, "preview", file(&stow_link))?;
             written(
                 app,
@@ -606,7 +534,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("stow");
 
-    // ---- root: a file inside the selected root is created, then cleared away
     step(
         "root",
         (|| {
@@ -645,7 +572,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("root");
 
-    // ---- backups: the backup browser (backups_native.rs)
     step(
         "backups",
         super::backups::run(&super::backups::Ctx {
@@ -660,7 +586,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("backups");
 
-    // ---- launch: the recipe through the launcher; cancel starts nothing
     step(
         "launch",
         (|| {
@@ -688,7 +613,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 &txt(&claude),
                 &txt(&work),
             ];
-            // Cancelled: nothing starts.
             let slot = start(main, "launcher_launch", launch(json!({})))?;
             let text = dialog_with(app, &needles)?;
             seen.add(text);
@@ -707,7 +631,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     .is_none(),
                 "a cancelled launch started something",
             )?;
-            // Confirmed: the terminal runs claude in the folder, with no key.
             let slot = start(main, "launcher_launch", launch(json!({})))?;
             let text = dialog_with(app, &needles)?;
             seen.add(text);
@@ -733,7 +656,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 !env.lines().any(|l| l.starts_with("ANTHROPIC_")),
                 "claude's environment holds an Anthropic variable",
             )?;
-            // The executable override runs instead of claude.
             let slot = start(
                 main,
                 "launcher_launch",
@@ -754,7 +676,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("launch");
 
-    // ---- uninstall: no tool process is left, the files stay as they are
     step(
         "uninstall",
         (|| {
@@ -772,8 +693,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("uninstall");
 
-    // ---- tools: the Tools page's row installs and turns on the add-on, then Claude Code is
-    // applied and started again from its page (tools_native.rs)
     step(
         "tools",
         super::tools::run(&super::tools::Ctx {
@@ -788,7 +707,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("tools");
 
-    // ---- audit
     step(
         "audit",
         (|| {

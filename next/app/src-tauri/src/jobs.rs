@@ -5,17 +5,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-/// Batches a producer may have sent and not had acknowledged.
 pub const WINDOW: u64 = 4;
-/// The largest batch value, and the largest producer output, as JSON: its delivery, with the
-/// host's envelope, stays within a call's input limit.
 pub const MAX_BATCH: usize = 48 << 10;
-/// Jobs one consumer may have at once.
 pub const MAX_PER_CONSUMER: usize = 4;
-/// Jobs the host runs at once.
 pub const MAX_JOBS: usize = 16;
-/// The fields a batch frame has. Any other, such as a source, is refused: the host names a
-/// batch's source.
 const BATCH_FIELDS: &[&str] = &["type", "id", "value"];
 
 fn fail(code: &str, message: impl Into<String>) -> CallError {
@@ -30,39 +23,28 @@ static IDS: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Default)]
 struct State {
-    /// Batches waiting for the pump, by their number.
     queue: VecDeque<(u64, Value)>,
-    /// Batches received, and the last acknowledged.
     received: u64,
     acked: u64,
-    /// Why the host or the consumer ended it, the first reason only.
     why: Option<CallError>,
-    /// How the producer's call ended.
     done: Option<Result<Value, CallError>>,
 }
 
 type Ack = Box<dyn Fn(u64) + Send + Sync>;
 
-/// A job under way.
 pub struct Job {
-    /// Host-issued: `j-<n>`.
     pub id: String,
     pub consumer: String,
     pub producer: String,
     pub kind: String,
-    /// Set once it is ended: its producer's call and the delivery under way are cancelled.
     pub cancel: Arc<AtomicBool>,
     state: Mutex<State>,
     changed: Condvar,
     ack: Mutex<Option<Ack>>,
 }
 
-/// What the pump does next.
 pub enum Next {
-    /// Delivers batch number n with value.
     Batch(u64, Value),
-    /// Delivers the end: `{"event": "done", "output"}` or `{"event": "failed" | "cancelled",
-    /// "error"}`.
     End(Value),
 }
 
@@ -80,8 +62,6 @@ impl Job {
         }
     }
 
-    /// Ends it for why, unless it has a reason already: its producer's call is cancelled, and
-    /// what it has not delivered is dropped.
     pub fn end(&self, why: CallError) {
         let mut s = self.state.lock().unwrap();
         if s.why.is_none() {
@@ -92,13 +72,11 @@ impl Job {
         self.changed.notify_all();
     }
 
-    /// Its producer's call ended with r.
     pub fn finished(&self, r: Result<Value, CallError>) {
         self.state.lock().unwrap().done = Some(r);
         self.changed.notify_all();
     }
 
-    /// The pump's next step, once there is one.
     pub fn next(&self) -> Next {
         let mut s = self.state.lock().unwrap();
         loop {
@@ -106,7 +84,6 @@ impl Job {
                 return Next::End(ending(e));
             }
             match &s.done {
-                // Failed or cancelled: what it had not delivered is dropped.
                 Some(Err(e)) => return Next::End(ending(e)),
                 Some(Ok(out)) if s.queue.is_empty() => {
                     return Next::End(json!({"event": "done", "output": out}))
@@ -124,7 +101,6 @@ impl Job {
         }
     }
 
-    /// Batch n was taken by the consumer: the producer may send one more.
     pub fn acknowledged(&self, n: u64) {
         self.state.lock().unwrap().acked = n;
         if let Some(ack) = self.ack.lock().unwrap().as_ref() {
@@ -133,7 +109,6 @@ impl Job {
     }
 }
 
-/// The end for e: cancelled when it was, failed otherwise.
 fn ending(e: &CallError) -> Value {
     let event = if e.code == "cancelled" {
         "cancelled"
@@ -196,10 +171,6 @@ impl Feed for Job {
     }
 }
 
-/// Delivers job's batches in order, each with source, through deliver (the envelope, and whether
-/// it is the end), each only while valid (both sides as granted) holds; acknowledges each one
-/// deliver took; then delivers its one end, while consumer_valid holds. A batch deliver did not
-/// take, or a change valid sees, ends the job.
 pub fn pump(
     job: &Job,
     source: &Value,
@@ -233,7 +204,6 @@ pub fn pump(
             }
             Next::End(mut end) => {
                 if end["event"] == "done" {
-                    // Done only while both sides are as granted, and with an output that fits.
                     if let Err(e) = valid() {
                         end = ending(&fail(
                             "cancelled",
@@ -264,14 +234,12 @@ pub fn pump(
     }
 }
 
-/// The jobs under way.
 #[derive(Default)]
 pub struct Jobs {
     all: Mutex<Vec<Arc<Job>>>,
 }
 
 impl Jobs {
-    /// A new job of kind, by consumer of producer, within the bounds.
     pub fn add(&self, consumer: &str, producer: &str, kind: &str) -> Result<Arc<Job>, CallError> {
         let mut all = self.all.lock().unwrap();
         if all.len() >= MAX_JOBS {
@@ -291,9 +259,6 @@ impl Jobs {
         Ok(job)
     }
 
-    /// A new job, as `add`, kept only if grant allows it: the job counts, and a revocation
-    /// reaches it, from before grant decides. Grant is given the job's cancel flag, set by that
-    /// revocation, for whatever it waits on (a confirmation) to stop waiting.
     pub fn start<G>(
         &self,
         consumer: &str,
@@ -303,7 +268,6 @@ impl Jobs {
     ) -> Result<(Arc<Job>, G), CallError> {
         let job = self.add(consumer, producer, kind)?;
         let r = grant(&job.cancel).and_then(|g| match job.state.lock().unwrap().why.clone() {
-            // Revoked (or cancelled) while it was granted or confirmed.
             Some(why) => Err(fail(
                 "cancelled",
                 format!("it ended while it started: {}", why.message),
@@ -319,12 +283,10 @@ impl Jobs {
         }
     }
 
-    /// Job ended: it no longer counts.
     pub fn remove(&self, job: &Arc<Job>) {
         self.all.lock().unwrap().retain(|j| !Arc::ptr_eq(j, job));
     }
 
-    /// Consumer cancels its job id.
     pub fn cancel(&self, consumer: &str, id: &str) -> Result<(), CallError> {
         let job = self
             .all
@@ -343,8 +305,6 @@ impl Jobs {
         Ok(())
     }
 
-    /// Package changed (disabled, updated, rolled back, swapped or removed): every job it
-    /// consumes or produces is cancelled, and nothing more of it is delivered.
     pub fn revoke(&self, package: &str) {
         let all: Vec<Arc<Job>> = self.all.lock().unwrap().clone();
         for j in all {
@@ -366,7 +326,6 @@ mod tests {
         json!({"type": "progress", "id": "c-1", "value": v})
     }
 
-    /// Runs the pump of job with deliver recording each envelope; gives them.
     fn delivered(job: &Job, valid: bool) -> Vec<Value> {
         let got = Mutex::new(Vec::new());
         pump(
@@ -412,13 +371,11 @@ mod tests {
 
     #[test]
     fn a_batch_past_the_window_fails_the_job_and_nothing_more_is_delivered() {
-        // The control: the window's worth is taken.
         let job = Job::new("c", "p", "c/items");
         for n in 1..=WINDOW {
             job.batch(&batch(json!({"n": n})));
         }
         assert!(!job.cancel.load(Ordering::SeqCst));
-        // One more, none acknowledged: the job fails, its batches dropped.
         job.batch(&batch(json!({"n": 5})));
         assert!(job.cancel.load(Ordering::SeqCst));
         let got = delivered(&job, true);
@@ -470,13 +427,11 @@ mod tests {
 
     #[test]
     fn a_done_end_needs_both_sides_and_an_output_that_fits() {
-        // The producer changed after its last batch: the end is cancelled, not done.
         let job = Job::new("c", "p", "c/items");
         job.finished(Ok(json!({"sent": 0})));
         let got = delivered(&job, false);
         assert_eq!(got.len(), 1, "{got:?}");
         assert_eq!(got[0]["event"], "cancelled", "{got:?}");
-        // An output too large to deliver fails the job, saying so.
         let job = Job::new("c", "p", "c/items");
         job.finished(Ok(json!({"pad": "x".repeat(MAX_BATCH)})));
         let got = delivered(&job, true);
@@ -486,7 +441,6 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("larger"));
-        // The control: a small output, both sides as granted, is delivered as done.
         let job = Job::new("c", "p", "c/items");
         job.finished(Ok(json!({"sent": 0})));
         assert_eq!(delivered(&job, true)[0]["event"], "done");
@@ -495,11 +449,9 @@ mod tests {
     #[test]
     fn a_revocation_while_a_job_starts_refuses_it() {
         let jobs = Jobs::default();
-        // The control: granted, it starts and counts.
         let (job, ()) = jobs.start("c", "p", "c/items", |_| Ok(())).unwrap();
         assert!(!job.cancel.load(Ordering::SeqCst));
         jobs.remove(&job);
-        // Revoked while it was being granted (or confirmed): refused, and it no longer counts.
         let e = jobs
             .start("c", "p", "c/items", |_| {
                 jobs.revoke("p");
@@ -508,7 +460,6 @@ mod tests {
             .err()
             .unwrap();
         assert_eq!(e.code, "cancelled", "{e:?}");
-        // A grant that refuses: refused with its error, and it no longer counts.
         let e = jobs
             .start("c", "p", "c/items", |_| -> Result<(), CallError> {
                 Err(fail("permission", "no"))
@@ -527,7 +478,6 @@ mod tests {
         let e = jobs
             .start("c", "p", "c/items", |cancel| {
                 assert!(!cancel.load(Ordering::SeqCst));
-                // A change to the producer while the confirmation is open.
                 jobs.revoke("p");
                 assert!(
                     cancel.load(Ordering::SeqCst),
@@ -548,7 +498,6 @@ mod tests {
             .collect();
         let e = jobs.add("c", "p", "c/items").err().unwrap();
         assert_eq!(e.code, "unavailable");
-        // Another consumer still may.
         let other = jobs.add("d", "p", "d/items").unwrap();
         assert_ne!(mine[0].id, mine[1].id);
         assert_eq!(
@@ -558,7 +507,6 @@ mod tests {
         assert!(!mine[0].cancel.load(Ordering::SeqCst));
         jobs.cancel("c", &mine[0].id).unwrap();
         assert!(mine[0].cancel.load(Ordering::SeqCst));
-        // A change to the producer cancels every job of it.
         jobs.revoke("p");
         assert!(mine.iter().all(|j| j.cancel.load(Ordering::SeqCst)));
         assert!(other.cancel.load(Ordering::SeqCst));

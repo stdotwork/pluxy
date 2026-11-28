@@ -14,7 +14,6 @@ impl Fixture {
     fn new() -> Self {
         let mut random = [0; 12];
         getrandom::fill(&mut random).unwrap();
-        // Parent directory names are deliberately private/test-like: only basenames are policy.
         let dir = std::env::temp_dir()
             .join(format!("ci-test-{}", pluxy_app::artifact::hex(&random)))
             .join(".private");
@@ -128,7 +127,6 @@ fn release_config_clean_and_contamination_controls() {
     }
     fs::write(&f.inputs.features, br#"["custom-protocol"]"#).unwrap();
     f.refused("feature snapshot mismatch");
-    // Schema-valid bundle.resources references: the validator follows the actual referenced file.
     for (bytes, reason) in [
         (serde_json::to_vec(&root).unwrap(), "test root"),
         (
@@ -226,7 +224,6 @@ fn merged_tauri_config_matches_build_order() {
 
 #[test]
 fn merged_lists_only_config_files_that_exist() {
-    // A listed file that does not exist would make Cargo rerun build.rs on every build.
     for target in [
         "x86_64-unknown-linux-gnu",
         "aarch64-apple-darwin",
@@ -245,8 +242,6 @@ fn merged_lists_only_config_files_that_exist() {
 
 #[test]
 fn the_app_keeps_a_platform_config_file_for_each_desktop_system() {
-    // build.rs watches only the files the config was read from, and Cargo cannot watch for a file
-    // being added: each platform's file must exist so that a change to it reruns build.rs.
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     for (target, file) in [
         ("x86_64-unknown-linux-gnu", "tauri.linux.conf.json"),
@@ -264,7 +259,6 @@ fn the_app_keeps_a_platform_config_file_for_each_desktop_system() {
 
 #[test]
 fn source_config_that_differs_from_the_snapshot_is_refused() {
-    // This build's own snapshot matches the app's config files.
     let snapshot: Value = serde_json::from_str(include_str!(concat!(
         env!("OUT_DIR"),
         "/app-tauri-config.json"
@@ -294,7 +288,6 @@ fn source_config_that_differs_from_the_snapshot_is_refused() {
     .unwrap();
     let (snapshot, _) = build_config::merged(&f.dir, target, None).unwrap();
     build_config::check_current(&snapshot, &f.dir, target, None).unwrap();
-    // A platform file added after the build, or an overlay the build did not have.
     let overlay = r#"{"identifier":"dev.pluxy.other"}"#;
     let error = build_config::check_current(&snapshot, &f.dir, target, Some(overlay)).unwrap_err();
     assert!(error.contains("the build is stale"), "{error}");
@@ -303,39 +296,32 @@ fn source_config_that_differs_from_the_snapshot_is_refused() {
     assert!(error.contains("the build is stale"), "{error}");
 }
 
-/// What goes into a fixture AppImage's image.
 #[derive(Clone, Copy)]
 #[cfg(target_os = "linux")]
 enum Entry<'a> {
     File(&'a [u8]),
     Link(&'a str),
-    /// A file of this many bytes that takes no space (all holes).
     Sparse(u64),
-    /// A folder with mode 0555, set after everything inside it is written.
     Locked,
 }
 
-/// A minimal well-formed ELF64 little-endian shared object for x86-64: its 64-byte header, one
-/// program header right after it, then body. What the validator takes for an app executable.
 fn elf(body: &[u8]) -> Vec<u8> {
     let mut bytes = vec![0u8; 64 + 56];
     bytes[..4].copy_from_slice(b"\x7fELF");
-    bytes[4] = 2; // ELF64
-    bytes[5] = 1; // little-endian
+    bytes[4] = 2;
+    bytes[5] = 1;
     bytes[6] = 1;
-    bytes[0x10] = 3; // e_type: shared object
-    bytes[0x12] = 62; // e_machine: x86-64
-    bytes[0x14] = 1; // e_version
-    bytes[0x20] = 64; // e_phoff
-    bytes[0x34] = 64; // e_ehsize
-    bytes[0x36] = 56; // e_phentsize
-    bytes[0x38] = 1; // e_phnum
+    bytes[0x10] = 3;
+    bytes[0x12] = 62;
+    bytes[0x14] = 1;
+    bytes[0x20] = 64;
+    bytes[0x34] = 64;
+    bytes[0x36] = 56;
+    bytes[0x38] = 1;
     bytes.extend_from_slice(body);
     bytes
 }
 
-/// Just an ELF header's first 20 bytes (magic, ELF64, little-endian, e_type 3), then body: no
-/// machine and no program headers, so not a real executable.
 #[cfg(target_os = "linux")]
 fn fabricated_elf(body: &[u8]) -> Vec<u8> {
     let mut bytes = vec![0u8; 20];
@@ -348,8 +334,6 @@ fn fabricated_elf(body: &[u8]) -> Vec<u8> {
     bytes
 }
 
-/// bytes in a zlib stream (RFC 1950): the raw deflate data from gzip, between a zlib header and
-/// its Adler-32.
 #[cfg(target_os = "linux")]
 fn zlib(bytes: &[u8]) -> Vec<u8> {
     let gz = gzip(bytes);
@@ -364,7 +348,6 @@ fn zlib(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
-/// bytes compressed by the gzip program.
 #[cfg(target_os = "linux")]
 fn gzip(bytes: &[u8]) -> Vec<u8> {
     use std::io::Write;
@@ -380,10 +363,6 @@ fn gzip(bytes: &[u8]) -> Vec<u8> {
     out.stdout
 }
 
-/// A fixture AppImage at path: a 64-byte ELF64 header with the AppImage magic and type at offset
-/// 8 and its section header table ending at runtime.len() (no sections), then the runtime bytes
-/// after the header, then a squashfs image of files made by mksquashfs (squashfs-tools). It is
-/// never run: the validator must find the image from the header alone.
 #[cfg(target_os = "linux")]
 fn appimage(path: &std::path::Path, kind: u8, runtime: &[u8], files: &[(&str, Entry)]) {
     use std::os::unix::fs::PermissionsExt;
@@ -422,12 +401,12 @@ fn appimage(path: &std::path::Path, kind: u8, runtime: &[u8], files: &[(&str, En
     assert!(made.success());
     let mut header = vec![0u8; 64];
     header[..4].copy_from_slice(b"\x7fELF");
-    header[4] = 2; // ELF64
-    header[5] = 1; // little-endian
+    header[4] = 2;
+    header[5] = 1;
     header[6] = 1;
     header[8..11].copy_from_slice(&[b'A', b'I', kind]);
     let end = (64 + runtime.len()) as u64;
-    header[0x28..0x30].copy_from_slice(&end.to_le_bytes()); // e_shoff; e_shnum stays 0
+    header[0x28..0x30].copy_from_slice(&end.to_le_bytes());
     let mut bytes = header;
     bytes.extend_from_slice(runtime);
     bytes.extend_from_slice(&fs::read(&image).unwrap());
@@ -439,7 +418,6 @@ fn appimage(path: &std::path::Path, kind: u8, runtime: &[u8], files: &[(&str, En
     fs::remove_file(&image).unwrap();
 }
 
-/// Records a case whose result is not the expected one, so that one run shows every case.
 #[cfg(target_os = "linux")]
 fn expect(wrong: &mut Vec<String>, case: &str, result: Result<(), String>, reason: Option<&str>) {
     match (result, reason) {
@@ -449,18 +427,14 @@ fn expect(wrong: &mut Vec<String>, case: &str, result: Result<(), String>, reaso
     }
 }
 
-/// Fixture AppImages built around a clean set of files that passes.
 #[cfg(target_os = "linux")]
 struct Images {
     f: Fixture,
     image: PathBuf,
-    /// An app executable carrying this build's receipt.
     app: Vec<u8>,
 }
 #[cfg(target_os = "linux")]
 impl Images {
-    /// None when the validator was built with a test feature: it then refuses before any
-    /// artifact (release_config_clean_and_contamination_controls).
     fn new() -> Option<Self> {
         let f = Fixture::new();
         if cfg!(feature = "artifact-test-trust") || cfg!(feature = "native-test") {
@@ -476,7 +450,6 @@ impl Images {
         vec![
             ("AppRun", Entry::File(b"#!/bin/sh\n")),
             ("usr/bin/pluxy-app", Entry::File(&self.app)),
-            // Bundled system libraries may have names a release input may not.
             ("usr/lib/libsecret-1.so.0", Entry::File(b"library")),
             ("usr/lib/libsecret-1.so", Entry::Link("libsecret-1.so.0")),
             (
@@ -497,7 +470,6 @@ impl Images {
             ),
         ]
     }
-    /// Builds the AppImage from the clean files and extra, and validates it alone.
     fn check(&self, extra: &[(&str, Entry)], runtime: &[u8], kind: u8) -> Result<(), String> {
         let mut files = self.clean();
         files.extend_from_slice(extra);
@@ -511,8 +483,6 @@ impl Images {
     }
 }
 
-// An AppImage is unpacked and every file in it checked; each refusal has the clean AppImage on
-// the same route as its positive control.
 #[test]
 #[cfg(target_os = "linux")]
 fn release_config_checks_inside_appimages() {
@@ -578,7 +548,6 @@ fn release_config_checks_inside_appimages() {
         2,
         Some("test root"),
     );
-    // The runtime part is checked as bytes too.
     case(
         "a marker in the runtime",
         &[],
@@ -593,7 +562,6 @@ fn release_config_checks_inside_appimages() {
         1,
         Some("AppImage type 1 cannot be checked"),
     );
-    // A header that does not end where the image starts is refused, not guessed.
     t.check(&[], b"runtime", 2).unwrap();
     let mut bytes = fs::read(&t.image).unwrap();
     bytes[0x28] += 1;
@@ -604,7 +572,6 @@ fn release_config_checks_inside_appimages() {
         t.validate(&[&t.image]),
         Some("no squashfs image where its runtime ends"),
     );
-    // Without the receipt anywhere inside, the AppImage does not describe this build.
     appimage(
         &t.image,
         2,
@@ -620,8 +587,6 @@ fn release_config_checks_inside_appimages() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-// Review finding 2: an artifact must be the app executable or a type-2 AppImage; anything else
-// cannot be looked inside, so it is refused rather than byte-scanned.
 #[test]
 #[cfg(target_os = "linux")]
 fn release_config_refuses_unsupported_artifact_formats() {
@@ -652,7 +617,6 @@ fn release_config_refuses_unsupported_artifact_formats() {
         t.validate(&[&exe]),
         None,
     );
-    // Round 2: an ELF header alone is not an executable.
     let fabricated = t.f.dir.join("pluxy-app-fabricated");
     fs::write(
         &fabricated,
@@ -674,7 +638,6 @@ fn release_config_refuses_unsupported_artifact_formats() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-// Review finding 3: a compressed or archive file inside an AppImage cannot be looked inside.
 #[test]
 #[cfg(target_os = "linux")]
 fn release_config_refuses_containers_inside_appimages() {
@@ -702,7 +665,6 @@ fn release_config_refuses_containers_inside_appimages() {
             None,
         );
     }
-    // Round 2: zlib streams are refused too.
     let deflated = zlib(&elf(b"PLUXY_TEST_BUILD_DO_NOT_RELEASE"));
     expect(
         &mut wrong,
@@ -723,8 +685,6 @@ fn release_config_refuses_containers_inside_appimages() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-// Review finding 4: JSON inside an AppImage is decoded before it is checked, trust-shaped JSON
-// must be empty trust whatever its name, and JSON that cannot be checked is refused.
 #[test]
 #[cfg(target_os = "linux")]
 fn release_config_checks_json_inside_appimages() {
@@ -769,8 +729,6 @@ fn release_config_checks_json_inside_appimages() {
             None,
         );
     }
-    // Round 2: leading whitespace past the first 512 bytes does not hide JSON, and JSON that does
-    // not parse but names trust fields is refused.
     let mut spaced = vec![b' '; 600];
     spaced.extend_from_slice(&root);
     let truncated = &root[..root.len() - 3];
@@ -791,8 +749,6 @@ fn release_config_checks_json_inside_appimages() {
             None,
         );
     }
-    // Round 3: any unnamed file that starts like a JSON object and does not parse is refused,
-    // since an escaped key can hide a trust field from a byte search.
     for (name, file) in [
         ("usr/share/notes.dat", &b"{ not json"[..]),
         (
@@ -816,7 +772,6 @@ fn release_config_checks_json_inside_appimages() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-// Review finding 5: nothing may follow the squashfs image but its zero padding.
 #[test]
 #[cfg(target_os = "linux")]
 fn release_config_refuses_data_after_the_squashfs_image() {
@@ -846,7 +801,6 @@ fn release_config_refuses_data_after_the_squashfs_image() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-// Review finding 6: a link inside an AppImage must stay inside it and lead to a file there.
 #[test]
 #[cfg(target_os = "linux")]
 fn release_config_refuses_escaping_or_missing_links() {
@@ -880,8 +834,6 @@ fn release_config_refuses_escaping_or_missing_links() {
         ),
         None,
     );
-    // Round 2: links inside a target are followed as the system would, so a link to "." and a
-    // ".." after it lead out of the package even though the text alone would stay inside.
     expect(
         &mut wrong,
         "a/../errors through a link to .",
@@ -902,7 +854,6 @@ fn release_config_refuses_escaping_or_missing_links() {
         t.check(&[], b"runtime", 2),
         None,
     );
-    // Round 3: a name followed by more of the path must be a folder, as the system requires.
     expect(
         &mut wrong,
         "AppRun/../pluxy.desktop through a regular file",
@@ -913,7 +864,6 @@ fn release_config_refuses_escaping_or_missing_links() {
         ),
         Some("through a file"),
     );
-    // Third re-check: a trailing "/" or "/." asks for a folder too, also through another link.
     for (what, links) in [
         ("AppRun/", &[("slash", "AppRun/")][..]),
         ("AppRun/.", &[("dot", "AppRun/.")][..]),
@@ -947,8 +897,6 @@ fn release_config_refuses_escaping_or_missing_links() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-// Review finding 7: unpacking is bounded: depth, entries and unpacked size are checked, the
-// size before anything is unpacked.
 #[test]
 #[cfg(target_os = "linux")]
 fn release_config_bounds_unpacking() {
@@ -982,8 +930,6 @@ fn release_config_bounds_unpacking() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-// Review finding 8: every artifact needs this build's receipt itself, an AppImage in an app
-// executable inside it.
 #[test]
 #[cfg(target_os = "linux")]
 fn release_config_needs_the_receipt_in_every_artifact() {
@@ -1029,7 +975,6 @@ fn release_config_needs_the_receipt_in_every_artifact() {
         t.validate(&[&exe, &t.image]),
         None,
     );
-    // Round 2: the receipt counts only in the package's app executable, usr/bin/pluxy-app.
     appimage(
         &t.image,
         2,
@@ -1051,7 +996,6 @@ fn release_config_needs_the_receipt_in_every_artifact() {
         t.check(&[], b"runtime", 2),
         None,
     );
-    // Round 3: the app executable must itself be a well-formed ELF file for its receipt to count.
     let fabricated = fabricated_elf(env!("PLUXY_BUILD_RECEIPT").as_bytes());
     appimage(
         &t.image,
@@ -1074,8 +1018,6 @@ fn release_config_needs_the_receipt_in_every_artifact() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-// Review finding 10: the unpacked folder is removed, read-only folders inside it too. Run in a
-// child with its own TMPDIR, so whatever it leaves there is seen.
 #[test]
 #[cfg(target_os = "linux")]
 fn release_config_removes_its_unpacked_folder() {
@@ -1123,52 +1065,45 @@ fn release_config_removes_its_unpacked_folder() {
     .unwrap();
 }
 
-/// A minimal well-formed PE32+ executable for x86-64: an MZ header pointing at the PE header at
-/// 0x80, the file header (one section, an optional header of 0xF0 bytes, executable image), the
-/// optional header's PE32+ magic, then body.
 fn pe(body: &[u8]) -> Vec<u8> {
     let mut bytes = vec![0u8; 0x80 + 24 + 0xF0];
     bytes[..2].copy_from_slice(b"MZ");
-    bytes[0x3c] = 0x80; // e_lfanew
+    bytes[0x3c] = 0x80;
     bytes[0x80..0x84].copy_from_slice(b"PE\0\0");
-    bytes[0x84..0x86].copy_from_slice(&0x8664u16.to_le_bytes()); // Machine: AMD64
-    bytes[0x86] = 1; // NumberOfSections
-    bytes[0x94..0x96].copy_from_slice(&0xF0u16.to_le_bytes()); // SizeOfOptionalHeader
-    bytes[0x96..0x98].copy_from_slice(&0x0022u16.to_le_bytes()); // executable, large address aware
-    bytes[0x98..0x9a].copy_from_slice(&0x20bu16.to_le_bytes()); // PE32+
+    bytes[0x84..0x86].copy_from_slice(&0x8664u16.to_le_bytes());
+    bytes[0x86] = 1;
+    bytes[0x94..0x96].copy_from_slice(&0xF0u16.to_le_bytes());
+    bytes[0x96..0x98].copy_from_slice(&0x0022u16.to_le_bytes());
+    bytes[0x98..0x9a].copy_from_slice(&0x20bu16.to_le_bytes());
     bytes.extend_from_slice(body);
     bytes
 }
 
-/// A minimal well-formed 64-bit Mach-O executable for arm64: its 32-byte header, one 16-byte load
-/// command, then body.
 fn macho(body: &[u8]) -> Vec<u8> {
     let mut bytes = vec![0u8; 32 + 16];
     bytes[..4].copy_from_slice(&0xfeed_facfu32.to_le_bytes());
-    bytes[4..8].copy_from_slice(&0x0100_000cu32.to_le_bytes()); // CPU_TYPE_ARM64
-    bytes[12..16].copy_from_slice(&2u32.to_le_bytes()); // MH_EXECUTE
-    bytes[16..20].copy_from_slice(&1u32.to_le_bytes()); // ncmds
-    bytes[20..24].copy_from_slice(&16u32.to_le_bytes()); // sizeofcmds
-    bytes[32..36].copy_from_slice(&0x19u32.to_le_bytes()); // LC_SEGMENT_64
-    bytes[36..40].copy_from_slice(&16u32.to_le_bytes()); // cmdsize
+    bytes[4..8].copy_from_slice(&0x0100_000cu32.to_le_bytes());
+    bytes[12..16].copy_from_slice(&2u32.to_le_bytes());
+    bytes[16..20].copy_from_slice(&1u32.to_le_bytes());
+    bytes[20..24].copy_from_slice(&16u32.to_le_bytes());
+    bytes[32..36].copy_from_slice(&0x19u32.to_le_bytes());
+    bytes[36..40].copy_from_slice(&16u32.to_le_bytes());
     bytes.extend_from_slice(body);
     bytes
 }
 
-/// A universal (fat) Mach-O file holding thin, as macOS's universal builds are.
 fn fat(thin: &[u8]) -> Vec<u8> {
     let mut bytes = vec![0u8; 0x1000];
     bytes[..4].copy_from_slice(&0xcafe_babeu32.to_be_bytes());
-    bytes[4..8].copy_from_slice(&1u32.to_be_bytes()); // nfat_arch
-    bytes[8..12].copy_from_slice(&0x0100_000cu32.to_be_bytes()); // cputype
-    bytes[16..20].copy_from_slice(&0x1000u32.to_be_bytes()); // offset
-    bytes[20..24].copy_from_slice(&(thin.len() as u32).to_be_bytes()); // size
-    bytes[24..28].copy_from_slice(&12u32.to_be_bytes()); // align
+    bytes[4..8].copy_from_slice(&1u32.to_be_bytes());
+    bytes[8..12].copy_from_slice(&0x0100_000cu32.to_be_bytes());
+    bytes[16..20].copy_from_slice(&0x1000u32.to_be_bytes());
+    bytes[20..24].copy_from_slice(&(thin.len() as u32).to_be_bytes());
+    bytes[24..28].copy_from_slice(&12u32.to_be_bytes());
     bytes.extend_from_slice(thin);
     bytes
 }
 
-/// A clean macOS app bundle's Info.plist, as Tauri's bundler writes one.
 const PLIST: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>pluxy-app</string>
@@ -1177,7 +1112,6 @@ const PLIST: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 </dict></plist>
 "#;
 
-/// Writes files (relative path, bytes) under root, replacing what was there.
 fn tree(root: &std::path::Path, files: &[(&str, &[u8])]) {
     let _ = fs::remove_dir_all(root);
     for (name, bytes) in files {
@@ -1206,9 +1140,6 @@ fn expect_on(
     }
 }
 
-// The Windows and macOS forms of the app: its executable alone (PE, Mach-O thin or universal), a
-// Windows folder bundle holding pluxy-app.exe, a macOS app bundle holding Contents/MacOS/pluxy-app.
-// Each refusal has a clean artifact of the same form on the same route as its positive control.
 #[test]
 fn release_config_checks_windows_and_macos_forms() {
     let f = Fixture::new();
@@ -1264,7 +1195,6 @@ fn release_config_checks_windows_and_macos_forms() {
         Some("cannot be checked"),
     );
 
-    // A Windows folder bundle: the folder holding the app's exe.
     let folder = f.dir.join("pluxy");
     let clean_exe = pe(receipt);
     tree(&folder, &[("pluxy-app.exe", &clean_exe)]);
@@ -1311,10 +1241,6 @@ fn release_config_checks_windows_and_macos_forms() {
         validate_alone(&f, &[&folder]),
         Some("test file name in package"),
     );
-    // The test package renamed: its program's test name refuses it, not the bundled core's
-    // archives in bundled\ beside it, wherever the folder lists them. The archives are made
-    // first and named before the program, so a folder listed in the order its entries were
-    // made (btrfs) or by name (NTFS) shows them first.
     tree(
         &folder,
         &[
@@ -1340,7 +1266,6 @@ fn release_config_checks_windows_and_macos_forms() {
         None,
     );
 
-    // A macOS app bundle.
     let bundle = f.dir.join("pluxy.app");
     let clean_bin = macho(receipt);
     let clean = |bundle: &std::path::Path| {
@@ -1424,7 +1349,6 @@ fn release_config_checks_windows_and_macos_forms() {
         validate_alone(&f, &[&bundle, &folder]),
         None,
     );
-    // A folder that is neither form, and an archive of the bundle, cannot be checked.
     let other = f.dir.join("other");
     tree(&other, &[("pluxy-app", &clean_bin)]);
     expect_on(
@@ -1444,12 +1368,10 @@ fn release_config_checks_windows_and_macos_forms() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-/// The first bytes of a gzip file: enough for the validator to know it for one.
 fn gzip_bytes() -> Vec<u8> {
     b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03".to_vec()
 }
 
-/// A universal Mach-O file whose entries are (cputype, offset, size), followed by data at 0x1000.
 fn fat_with(entries: &[(u32, u32, u32)], data: &[u8]) -> Vec<u8> {
     let mut bytes = vec![0u8; 0x1000];
     bytes[..4].copy_from_slice(&0xcafe_babeu32.to_be_bytes());
@@ -1465,9 +1387,6 @@ fn fat_with(entries: &[(u32, u32, u32)], data: &[u8]) -> Vec<u8> {
     bytes
 }
 
-// Review of #338, finding 2: an executable's headers must be what their fields say, or the file
-// cannot be checked. Each refusal carries the receipt, so only its headers refuse it; the
-// well-formed file of the same kind passes beside each.
 #[test]
 fn release_config_checks_executable_headers() {
     let f = Fixture::new();
@@ -1526,23 +1445,20 @@ fn release_config_checks_executable_headers() {
     );
     case("a thin file", thin.clone(), true);
     let mut short = thin.clone();
-    short[16..20].copy_from_slice(&4u32.to_le_bytes()); // four load commands in 16 bytes
+    short[16..20].copy_from_slice(&4u32.to_le_bytes());
     case("load commands shorter than 8 bytes each", short, false);
     case("a PE image", pe(receipt), true);
-    // The PE header placed inside the MZ header (e_lfanew 8), its fields otherwise valid.
     let mut inside = pe(receipt);
     let header: Vec<u8> = inside[0x80..0x80 + 26].to_vec();
     inside[0x08..0x08 + 26].copy_from_slice(&header);
     inside[0x3c..0x40].copy_from_slice(&8u32.to_le_bytes());
     case("a PE header inside the MZ header", inside, false);
     let mut small = pe(receipt);
-    small[0x94..0x96].copy_from_slice(&2u16.to_le_bytes()); // SizeOfOptionalHeader
+    small[0x94..0x96].copy_from_slice(&2u16.to_le_bytes());
     case("an optional header too short for its fields", small, false);
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-// Review of #338, finding 3: an app bundle's Info.plist is decoded and must name the release, and
-// test material in it is found however it is encoded. The clean bundle passes beside each.
 #[test]
 fn release_config_checks_app_bundle_info_plist() {
     let f = Fixture::new();
@@ -1588,8 +1504,6 @@ fn release_config_checks_app_bundle_info_plist() {
         Some(exe.as_bytes()),
         Some("CFBundleExecutable is not pluxy-app"),
     );
-    // A binary property list, its name stored as UTF-16 (it has a character past ASCII), so no
-    // byte scan for the ASCII marker sees it.
     let mut dict = plist::Dictionary::new();
     dict.insert("CFBundleExecutable".into(), "pluxy-app".into());
     dict.insert("CFBundleIdentifier".into(), "dev.pluxy.desktop".into());

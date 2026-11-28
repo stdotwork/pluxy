@@ -1,5 +1,3 @@
-//! The broker's store and reads (Unix): see `access.rs`.
-
 use super::{supported, Declared, Facts, Signed};
 use base64::Engine;
 use cap_std::fs::{Dir, OpenOptions, OpenOptionsExt};
@@ -14,15 +12,12 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const VERSION: u32 = 0;
-/// The most a read returns at once; a page asks again from `offset` for more.
 pub const MAX_READ: u64 = 1 << 20;
-/// The most entries a listing returns.
 pub const MAX_ENTRIES: usize = 1000;
 const MAX_PATH: usize = 4096;
 const FILE: &str = "access.json";
 const ASIDE: &str = "access.json.corrupt-";
 
-/// A signer the person approved in a native confirmation, for one source.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Signer {
     pub publisher: String,
@@ -32,7 +27,6 @@ pub struct Signer {
     pub approved_at: u64,
 }
 
-/// The chosen path's own identity, when it is a link.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Link {
     pub dev: u64,
@@ -52,21 +46,16 @@ pub struct Grant {
     pub publisher: String,
     pub key_id: String,
     pub public_key: String,
-    /// What the person chose.
     pub selected: PathBuf,
-    /// What it resolved to at review.
     pub target: PathBuf,
     pub dev: u64,
     pub ino: u64,
-    /// The target's mount (Linux `statx` mount ID): reads never cross onto another mount.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mount: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<Link>,
-    /// A document portal file: never saved, so it ends with this run of the app.
     #[serde(default)]
     pub session_only: bool,
-    /// The link or target changed since review: refused until granted again.
     #[serde(default)]
     pub changed: bool,
     pub revision: u64,
@@ -81,20 +70,13 @@ struct Saved {
     grants: Vec<Grant>,
 }
 
-/// Why a page's call was refused: its channel error code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Denial {
-    /// Malformed parameters, an undeclared resource or operation, a path with a file grant.
     BadRequest,
-    /// No grant for this package, release, source and signer.
     NotGranted,
-    /// A path that leaves the folder, an absolute path, a link out, not a regular file.
     Refused,
-    /// The chosen link or its target changed since review.
     Changed,
-    /// The file is gone, or the document portal no longer offers it.
     Unavailable,
-    /// The grant was revoked while the call was in flight.
     Revoked,
 }
 
@@ -121,7 +103,6 @@ impl Denial {
     }
 }
 
-/// A chosen path, resolved for review.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Resolved {
     pub selected: PathBuf,
@@ -133,65 +114,42 @@ pub struct Resolved {
     pub portal: bool,
 }
 
-/// The document portal's mount for this session.
 fn portal_mount() -> PathBuf {
     match std::env::var_os("XDG_RUNTIME_DIR") {
         Some(d) if !d.is_empty() => PathBuf::from(d).join("doc"),
-        // SAFETY: getuid has no preconditions.
         _ => PathBuf::from(format!("/run/user/{}/doc", unsafe { libc::getuid() })),
     }
 }
 
-/// Whether target is a file the document portal offers.
 pub fn is_portal(target: &Path) -> bool {
     let mount = portal_mount();
     target.starts_with(&mount) || fs::canonicalize(&mount).is_ok_and(|m| target.starts_with(m))
 }
 
-/// A file's or folder's identity: its device and inode.
 type Ident = (u64, u64);
 
 fn ident(p: &Path) -> Option<Ident> {
     fs::metadata(p).ok().map(|m| (m.dev(), m.ino()))
 }
 
-/// The identities of path (resolved) and of every folder above it, nearest first; empty when
-/// path cannot be resolved.
 fn lineage(path: &Path) -> Vec<Ident> {
     fs::canonicalize(path)
         .map(|p| p.ancestors().filter_map(ident).collect())
         .unwrap_or_default()
 }
 
-/// This user's home folder, resolved.
 fn home() -> Option<PathBuf> {
     std::env::var_os("HOME").and_then(|h| fs::canonicalize(h).ok())
 }
 
-/// What no grant may reach, each folder known by its identity, so another path to the same
-/// folder (a bind mount, a link) is refused as the folder itself is.
-///
-/// shortcut: a folder or file inside one of the app's folders, reached through a bind mount of
-/// that inner folder alone, is not recognised (only the app's folders and the folders above them
-/// are known by identity); finding it would mean walking the app's folders on every check.
 pub(crate) struct Fence {
-    /// The root folder, and this user's home folder and each folder above it: a folder grant
-    /// that is one of them holds all of home.
     whole: Vec<Ident>,
-    /// The app's own folders (settings, data, vault, packages, caches): each one, its identity
-    /// when it exists, and the identities of the nearest existing folder at or above it and of
-    /// every folder above that. No grant may be, hold or lie in one; one not made yet still
-    /// fences the folders that would hold it. Built anew for each check, so a folder made later
-    /// in the run counts from then on.
     own: Vec<(PathBuf, Option<Ident>, Vec<Ident>)>,
 }
 
-/// What the fence says of a target.
 enum Fenced {
     Clear,
-    /// It is, holds or lies inside one of the app's own folders: why.
     Own(String),
-    /// Its identity cannot be read now: why.
     Unreadable(String),
 }
 
@@ -220,12 +178,10 @@ impl Fence {
         Fence { whole, own }
     }
 
-    /// Whether folder is the root folder or holds all of home.
     fn whole(&self, folder: &Path) -> bool {
         ident(folder).is_some_and(|i| self.whole.contains(&i))
     }
 
-    /// Whether target is, holds or lies inside one of the app's own folders, or cannot be told.
     fn own(&self, target: &Path) -> Fenced {
         let line = lineage(target);
         let Some(me) = line.first() else {
@@ -251,8 +207,6 @@ impl Fence {
 #[cfg(target_os = "linux")]
 fn mount_of(fd: &impl std::os::fd::AsRawFd) -> Option<u64> {
     let mut stx = std::mem::MaybeUninit::<libc::statx>::zeroed();
-    // SAFETY: fd is open for the call, the path is an empty C string with AT_EMPTY_PATH, and
-    // stx is a valid buffer for statx to fill.
     let rc = unsafe {
         libc::statx(
             fd.as_raw_fd(),
@@ -265,13 +219,10 @@ fn mount_of(fd: &impl std::os::fd::AsRawFd) -> Option<u64> {
     if rc != 0 {
         return None;
     }
-    // SAFETY: statx succeeded, so it filled stx.
     let stx = unsafe { stx.assume_init() };
     (stx.stx_mask & libc::STATX_MNT_ID != 0).then_some(stx.stx_mnt_id)
 }
 
-/// Whether fd is on the mount g was granted on: never another mount, such as one mounted
-/// inside a granted folder. Grants made where the mount cannot be told (outside Linux) skip it.
 fn same_mount(g: &Grant, fd: &impl std::os::fd::AsRawFd) -> bool {
     #[cfg(target_os = "linux")]
     {
@@ -301,10 +252,6 @@ fn link_of(selected: &Path) -> Result<Option<Link>, String> {
     }))
 }
 
-/// Resolves what the person chose for a resource of kind: an absolute UTF-8 path to a regular
-/// file (`file`) or a folder (`subtree`), following a link once. A folder that is or holds the
-/// root folder, this user's home folder or the document portal's store is refused, and so is
-/// anything that is, holds or lies inside one of own, the app's own folders (`Fence`).
 pub fn resolve(selected: &Path, kind: &str, own: &[PathBuf]) -> Result<Resolved, String> {
     resolve_with(
         selected,
@@ -314,7 +261,6 @@ pub fn resolve(selected: &Path, kind: &str, own: &[PathBuf]) -> Result<Resolved,
     )
 }
 
-/// `resolve`, with what no grant may reach and the document portal's mount given.
 fn resolve_with(
     selected: &Path,
     kind: &str,
@@ -374,11 +320,6 @@ fn resolve_with(
     })
 }
 
-/// Whether what g names is still what was reviewed: the chosen path's link, where it resolves
-/// and the target's identity.
-/// Only a change of the link, of where it resolves or of the target's identity is `Changed`
-/// (and ends the grant); an error that may pass (permissions, I/O, too many open files, a
-/// gone file) is `Unavailable` and ends nothing.
 fn current(g: &Grant) -> Result<(), Denial> {
     let m = fs::symlink_metadata(&g.selected).map_err(|_| Denial::Unavailable)?;
     let link = if m.file_type().is_symlink() {
@@ -405,14 +346,11 @@ fn current(g: &Grant) -> Result<(), Denial> {
     Ok(())
 }
 
-/// An open handle on a granted target, kept while the app runs.
 pub enum Handle {
     File(fs::File),
     Dir(Dir),
 }
 
-/// For the native test: the real path of what the broker opened, read from the open file
-/// itself (`/proc/self/fd`), not the path it asked for.
 fn log_open(f: &impl std::os::fd::AsRawFd) {
     #[cfg(feature = "native-test")]
     {
@@ -426,11 +364,6 @@ fn log_open(f: &impl std::os::fd::AsRawFd) {
 
 const NO_BLOCK: i32 = libc::O_NONBLOCK | libc::O_NOCTTY;
 
-/// Whether g's target is still none of what no grant may reach, checked before every call, also
-/// one a handle opened earlier serves: one of own, the app's own folders, may have been made or
-/// moved in since. Refused when it is, holds or lies inside one, or (a folder) is the root folder
-/// or holds all of home; unavailable when its identity cannot be read now, an error that may
-/// pass.
 fn fenced(g: &Grant, own: &[PathBuf]) -> Result<(), Denial> {
     let fence = Fence::new(home().as_deref(), own);
     if g.kind == "subtree" && fence.whole(&g.target) {
@@ -443,7 +376,6 @@ fn fenced(g: &Grant, own: &[PathBuf]) -> Result<(), Denial> {
     }
 }
 
-/// Opens g's target and checks it is the one reviewed.
 fn open(g: &Grant) -> Result<Handle, Denial> {
     let map = |_| Denial::Unavailable;
     if g.kind == "subtree" {
@@ -473,8 +405,6 @@ fn open(g: &Grant) -> Result<Handle, Denial> {
     }
 }
 
-/// A path inside a granted folder, as a page names it: slash-separated parts, none empty, `.`
-/// or `..`, not absolute. Empty means the folder itself, where allowed.
 fn relative(p: &str, folder_itself: bool) -> Result<PathBuf, Denial> {
     if p.len() > MAX_PATH {
         return Err(Denial::BadRequest);
@@ -524,24 +454,19 @@ fn open_error(e: std::io::Error) -> Denial {
     }
 }
 
-/// What a page asked for, checked.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Op {
     Read { path: Option<String>, offset: u64 },
     List { path: String },
 }
 
-/// A call admitted against a grant, its I/O not yet done.
 pub struct Begun {
     pub grant: Grant,
     pub op: Op,
     pub handle: Option<Arc<Handle>>,
-    /// The app's own folders, which its target is checked against before the call's I/O.
     pub own: Arc<Vec<PathBuf>>,
 }
 
-/// Does the I/O of a begun call, outside the store's lock. Returns the result and the handle
-/// it opened, if it had none.
 pub fn run(b: &Begun) -> (Result<Value, Denial>, Option<Arc<Handle>>) {
     if let Err(d) = current(&b.grant).and_then(|_| fenced(&b.grant, &b.own)) {
         return (Err(d), None);
@@ -584,9 +509,6 @@ fn read_in(g: &Grant, d: &Dir, p: &str, offset: u64) -> Result<Value, Denial> {
     read_chunk(&f, offset)
 }
 
-/// Lists a folder in the grant: at most `MAX_ENTRIES` entries, and the scan stops there, so a
-/// listing of a bigger folder holds the first entries the folder gives, sorted, with
-/// `truncated` set.
 fn list_in(g: &Grant, d: &Dir, p: &str) -> Result<Value, Denial> {
     let rel = relative(p, true)?;
     let sub;
@@ -629,8 +551,6 @@ fn list_in(g: &Grant, d: &Dir, p: &str) -> Result<Value, Denial> {
     Ok(json!({"entries": entries, "truncated": truncated}))
 }
 
-/// Checks a page's `resources.read` or `resources.list` parameters, as the native ingress
-/// admitted them (an object): `resource`, and `path` and `offset` where they apply.
 pub fn parse(method: &str, params: &Value) -> Result<(String, Option<String>, u64), Denial> {
     let o = params.as_object().ok_or(Denial::BadRequest)?;
     let allowed: &[&str] = match method {
@@ -672,24 +592,18 @@ fn random_id() -> Result<String, String> {
     Ok(b.iter().map(|x| format!("{x:02x}")).collect())
 }
 
-/// Approved signers and grants, saved in `access.json` (session-only grants are not).
 pub struct Store {
     path: PathBuf,
     saved: Saved,
-    /// Grants for this run of the app only.
     session: Vec<Grant>,
     handles: HashMap<String, Arc<Handle>>,
     inflight: HashMap<String, usize>,
-    /// Why the saved file could not be used at start, if it could not.
     pub warning: Option<String>,
-    /// Why nothing can be saved: a damaged file that could not be moved aside.
     locked: Option<String>,
-    /// The app's own folders: no grant may be, hold or lie inside one (`Fence`).
     own: Arc<Vec<PathBuf>>,
 }
 
 impl Store {
-    /// Opens the store in folder dir (the app's config folder), with own, the app's own folders.
     pub fn open(dir: &Path, own: Vec<PathBuf>) -> Store {
         let path = dir.join(FILE);
         let mut s = Store {
@@ -764,8 +678,6 @@ impl Store {
             fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
                 .map_err(|e| e.to_string())?;
         }
-        // macOS: no extended access list entry on the folder either, so the new file inherits
-        // none (`private_macos.rs`).
         #[cfg(target_os = "macos")]
         fs::File::open(dir)
             .and_then(|d| crate::private_macos::clear_entries(&d))
@@ -797,7 +709,6 @@ impl Store {
         }
     }
 
-    /// The app's own folders, for `resolve`.
     pub fn own(&self) -> Arc<Vec<PathBuf>> {
         self.own.clone()
     }
@@ -806,7 +717,6 @@ impl Store {
         &self.saved.signers
     }
 
-    /// Every grant, saved and session-only.
     pub fn grants(&self) -> impl Iterator<Item = &Grant> {
         self.saved.grants.iter().chain(self.session.iter())
     }
@@ -820,7 +730,6 @@ impl Store {
         })
     }
 
-    /// Records the signer of s as approved for its source, after native confirmation.
     pub fn approve(&mut self, s: &Signed) -> Result<(), String> {
         self.usable()?;
         if self.approved(s) {
@@ -840,7 +749,6 @@ impl Store {
         Ok(())
     }
 
-    /// The declaration of resource, if package f may be granted it; otherwise why not.
     pub fn may_grant(&self, f: &Facts, resource: &str) -> Result<Declared, String> {
         self.usable()?;
         let d = f
@@ -873,7 +781,6 @@ impl Store {
         Ok(d)
     }
 
-    /// Records a grant the person confirmed, replacing any earlier grant of the same resource.
     pub fn add(&mut self, f: &Facts, d: &Declared, r: &Resolved) -> Result<Grant, String> {
         self.may_grant(f, &d.id)?;
         let s = f.signed.as_ref().ok_or("not signed")?;
@@ -939,8 +846,6 @@ impl Store {
         n
     }
 
-    /// Revokes grant id. Returns how many of its calls are still in flight: they answer
-    /// `revoked`, and `in_flight` reaches zero when they have.
     pub fn revoke(&mut self, id: &str) -> Result<usize, String> {
         self.usable()?;
         if !self.grants().any(|g| g.id == id) {
@@ -960,7 +865,6 @@ impl Store {
         Ok(self.in_flight(id))
     }
 
-    /// After a begun call's answer went to the page: a revocation waits until then.
     pub fn delivered(&mut self, b: &Begun) {
         let id = &b.grant.id;
         if let Some(n) = self.inflight.get_mut(id) {
@@ -975,7 +879,6 @@ impl Store {
         self.inflight.get(id).copied().unwrap_or(0)
     }
 
-    /// Forgets every grant of a package removed from this device.
     pub fn remove_package(&mut self, id: &str) -> Result<(), String> {
         if self.drop_where(|g| g.package == id) > 0 {
             self.saved.revision += 1;
@@ -984,7 +887,6 @@ impl Store {
         Ok(())
     }
 
-    /// The grant of resource that applies to package f as it is now.
     fn active(&self, f: &Facts, resource: &str) -> Option<&Grant> {
         let s = f.signed.as_ref()?;
         if !self.approved(s) || f.source.as_deref() != Some(s.source.as_str()) {
@@ -1001,7 +903,6 @@ impl Store {
         })
     }
 
-    /// `resources.status`: the resources the page's release declares, and which are granted.
     pub fn status(&self, f: &Facts, page_digest: &str) -> Value {
         let resources: Vec<Value> = f
             .declared
@@ -1022,7 +923,6 @@ impl Store {
         json!({ "resources": resources })
     }
 
-    /// Admits a page's read or list against its package's grants, before any I/O.
     pub fn begin(
         &mut self,
         f: &Facts,
@@ -1076,9 +976,6 @@ impl Store {
         Ok(b)
     }
 
-    /// Ends a begun call: the result stands only if its grant is still there at the revision it
-    /// began with. A changed link or target ends the grant until it is granted again. The call
-    /// stays in flight until `delivered`.
     pub fn finish(
         &mut self,
         b: &Begun,

@@ -1,33 +1,3 @@
-//! The native test's check that a launch's client key is checked as a delivery is: before the
-//! confirmation, and again at the spawn and at each restart, where the host turns the launch's
-//! reference into a value (native-test builds with `artifact-test-trust` only). It runs in the
-//! spawn check's session, after it (`spawn_native.rs`), with its signed tools (`native/spawn.ts`)
-//! and the app's own core, through the window's own commands, the real native confirmations and
-//! native client-key capture. The keys core makes are read from that core's config file, the
-//! independent record, and noted for the runner's audit (`client-keys`). Each refusal has a
-//! positive control on the same route:
-//!
-//! - capture: three client keys for pluxy/launcher and one for pluxy/other;
-//! - launch: the launcher's managed launch with its first key in the environment runs with it;
-//! - launch stdin: its detached launch with that key on its stdin reads it there, and only there;
-//! - restart deleted: once that key is deleted on core, the runtime's restart is refused and it
-//!   does not start again;
-//! - launch deleted: a launch with the deleted key, in its environment or on its stdin, is
-//!   refused before any confirmation;
-//! - spawn deleted: a detached launch confirmed with a key core still takes, held before its
-//!   spawn frame while that key is deleted on core, starts nothing;
-//! - other core: a managed runtime with the second key restarts with it; with the app connected
-//!   to another core (a listener of this check's), its restart is refused, and a managed launch
-//!   confirmed before the switch and held before its spawn frame starts nothing, and nothing
-//!   reaches that core (each of these is checked, and every failure reported); connected to the
-//!   app's own core again, the restart starts it with the key;
-//! - recipient: pluxy/other passes its reference to a plain vault secret on to the launcher's start
-//!   and, once the import is confirmed, the runtime gets it; its reference to its own client key
-//!   is refused before the import's confirmation, and nothing starts;
-//! - audit: no key reached the window's webview.
-//!
-//! One line on stderr: `native-test: spawn_keys <JSON>`.
-
 use super::admission::{ok, press, require, settle, start};
 use super::client_key::{core_keys, new_key, note, refused_unasked, Listener};
 use super::key_entry_test::{clean_webview, watch};
@@ -41,7 +11,6 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tauri::{AppHandle, Manager, Webview};
 
-/// A client key the check captured: its vault secret's ID and label, core's ID of it, its value.
 struct Key {
     secret: String,
     label: String,
@@ -49,8 +18,6 @@ struct Key {
     value: String,
 }
 
-/// Captures a client key for client as label (no confirmation of its own: its use asks), and
-/// reads its value from core's config.
 fn capture(
     main: &Webview,
     (_base, config, audit): (&str, &Path, &Path),
@@ -87,7 +54,6 @@ fn capture(
     })
 }
 
-/// Deletes key on core, through the app's management connection.
 fn delete(main: &Webview, config: &Path, key: &Key) -> Result<(), String> {
     let d = ok(
         main,
@@ -101,8 +67,6 @@ fn delete(main: &Webview, config: &Path, key: &Key) -> Result<(), String> {
     )
 }
 
-/// The launcher's start input: the agent, writing its record to rec, with secret in `key` given
-/// to it as FIXTURE_KEY.
 fn input(agent: &str, work: &Path, rec: &Path, lifetime: &str, secret: &str) -> Value {
     json!({
         "executable": agent, "argv": [AGENT, rec], "cwd": work, "lifetime": lifetime,
@@ -110,8 +74,6 @@ fn input(agent: &str, work: &Path, rec: &Path, lifetime: &str, secret: &str) -> 
     })
 }
 
-/// input with its secret given on the agent's stdin, which it reads, instead of in its
-/// environment.
 fn on_stdin(mut input: Value) -> Value {
     if let Some(o) = input.as_object_mut() {
         o.insert(
@@ -123,7 +85,6 @@ fn on_stdin(mut input: Value) -> Value {
     input
 }
 
-/// Ends the agent whose record (r, at rec) says it started, while it still runs as that agent.
 fn end(r: &Value, rec: &Path) {
     let marker = rec.to_string_lossy().into_owned();
     for k in ["pid", "child"] {
@@ -134,7 +95,6 @@ fn end(r: &Value, rec: &Path) {
     }
 }
 
-/// Ends what an agent that should not have started left, and says so.
 fn started_anyway(rec: &Path, what: &str) -> Result<(), String> {
     let Some(r) = std::fs::read(rec)
         .ok()
@@ -150,8 +110,6 @@ fn started_anyway(rec: &Path, what: &str) -> Result<(), String> {
     ))
 }
 
-/// The launcher's start from the window with input, its confirmation (naming needles) accepted,
-/// held before its spawn frame (`hold`): the call's slot and the file that lets the spawn go.
 fn held(
     app: &AppHandle,
     main: &Webview,
@@ -174,7 +132,6 @@ fn held(
     Ok((slot, hold.to_path_buf()))
 }
 
-/// The host's answer to the launcher's spawn of the call in slot, once the spawn is let go.
 fn released(main: &Webview, slot: &str, hold: &Path) -> Result<Value, String> {
     std::fs::write(hold, "").map_err(|e| e.to_string())?;
     let r = settle(main, slot)?;
@@ -182,8 +139,6 @@ fn released(main: &Webview, slot: &str, hold: &Path) -> Result<Value, String> {
     Ok(r["value"]["answer"].clone())
 }
 
-/// The restart of runtime id is refused, saying says; its old process (rec's, before) ended and
-/// nothing started again.
 fn restart_refused(
     main: &Webview,
     id: &str,
@@ -252,7 +207,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let core = (base.as_str(), config.as_path(), audit.as_path());
     let mut out = json!({});
     let step = |name: &str, r: Result<(), String>| r.map_err(|e| format!("spawn keys {name}: {e}"));
-    // The refusals are independent of each other: each is checked, and every failure reported.
     let mut failed: Vec<String> = Vec::new();
     let mut each = |name: &str, r: Result<(), String>| {
         if let Err(e) = step(name, r) {
@@ -260,7 +214,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         }
     };
 
-    // ---- capture
     let mut keys: Vec<Key> = Vec::new();
     step(
         "capture",
@@ -279,7 +232,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let (one, two, three, other_key) = (&keys[0], &keys[1], &keys[2], &keys[3]);
     let values: Vec<&str> = keys.iter().map(|k| k.value.as_str()).collect();
 
-    // ---- launch: the positive control of the refusals below
     let rec_one = at("one");
     let mut first = (String::new(), Value::Null);
     step(
@@ -309,7 +261,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- launch stdin: the positive control of the stdin refusal below
     each(
         "launch stdin",
         (|| {
@@ -330,7 +281,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     );
 
-    // ---- restart deleted: a restart checks the key again
     each(
         "restart deleted",
         (|| {
@@ -339,7 +289,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     );
 
-    // ---- launch deleted: refused before the confirmation
     each(
         "launch deleted",
         (|| {
@@ -353,7 +302,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             )?;
             std::thread::sleep(Duration::from_millis(500));
             started_anyway(&rec, "the launch with a deleted client key")?;
-            // The same key given on its stdin instead.
             let rec = at("launch-deleted-stdin");
             refused_unasked(
                 main,
@@ -367,7 +315,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     );
 
-    // ---- spawn deleted: the spawn checks the key again
     each(
         "spawn deleted",
         (|| {
@@ -393,7 +340,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     );
 
-    // ---- other core: the restart and the spawn check the key's core again
     let rec_two = at("two");
     each(
         "other core",
@@ -410,7 +356,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 .unwrap_or_default()
                 .to_string();
             let a = record(&rec_two, 0)?;
-            // A restart with a key core takes: the positive control.
             let r = runtime(main, LAUNCHER, "restart", &id)?;
             require(r["output"]["state"] == "running", format!("restart: {r}"))?;
             let b = record(&rec_two, a["pid"].as_u64().unwrap_or(0))?;
@@ -418,7 +363,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 b["env"]["FIXTURE_KEY"] == two.value.as_str(),
                 "the restarted runtime did not get its client key",
             )?;
-            // A managed launch confirmed now, its spawn held across the switch.
             let rec_held = at("spawn-switched");
             let (slot, hold) = held(
                 app,
@@ -441,8 +385,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 v["target"] == other.base.as_str(),
                 format!("the switch: {v}"),
             )?;
-            // Each check below runs, and every failure is reported: none hides another, and the
-            // app is connected to its own core again whatever failed.
             let refused = restart_refused(main, &id, &rec_two, &b, "another core");
             let answer = released(main, &slot, &hold).and_then(|answer| {
                 require(
@@ -480,7 +422,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             if !failures.is_empty() {
                 return Err(failures.join("; "));
             }
-            // The app's own core again: the restart starts it with the key.
             let r = runtime(main, LAUNCHER, "restart", &id)?;
             require(
                 r["output"]["state"] == "running",
@@ -494,7 +435,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     );
 
-    // ---- recipient: another tool's client key, passed on to the launcher's launch
     each(
         "recipient",
         (|| {
@@ -514,13 +454,11 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     "package": LAUNCHER, "op": "start", "input": launch_input,
                     "key": secret, "key_as": "key"}})
             };
-            // A plain secret's reference, passed on: asked, then started with it.
             let rec_plain = at("relayed-plain");
             let slot = start(main, "program_call", relay(&plain, &rec_plain))?;
             dialog_with(app, &["pluxy/other relay", LABEL])?;
             press("alt+o")?;
             dialog_with(app, &["pluxy/launcher start", "managed", LABEL])?;
-            // An import's Confirm is enabled a second after its dialog shows.
             std::thread::sleep(Duration::from_millis(1100));
             press("alt+o")?;
             let r = settle(main, &slot)?;
@@ -537,7 +475,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 p["env"]["FIXTURE_KEY"].is_string(),
                 "the relayed launch did not get its secret",
             )?;
-            // Its own client key's reference, passed on: refused before the import's confirmation.
             let rec_key = at("relayed-key");
             let slot = start(main, "program_call", relay(&other_key.secret, &rec_key))?;
             dialog_with(app, &["pluxy/other relay", &other_key.label])?;
@@ -559,7 +496,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     );
 
-    // ---- audit
     each("audit", clean_webview(main, &values));
     if !failed.is_empty() {
         return Err(failed.join("; "));

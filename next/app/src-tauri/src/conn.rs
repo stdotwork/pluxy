@@ -1,16 +1,3 @@
-//! How the app reaches core, in one of three modes:
-//!
-//! - **managed**: the app runs a core of its own (`managed.rs`), one of the versions it installed
-//!   (`cores.rs`), and stops it when it quits;
-//! - **local**: a core already running on this computer, such as a system service; the app only
-//!   connects, never starts or stops it;
-//! - **remote**: a core on another computer, shown with its address: over https; or over plain
-//!   http that Tailscale carries from this computer (`tailnet.rs`), or that the person said, in
-//!   the native key window, goes over a network they trust (`Link`).
-//!
-//! The management key stays here: the window gets a view of the connection without it.
-//! Nothing in this module needs Tauri, so the tests drive it against a real core.
-
 use crate::artifact::PublisherKeys;
 use crate::bundled_core::Bundled;
 use crate::client::{certificates, Client, Reply, Route, ROTATE};
@@ -27,7 +14,6 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use url::{Host, Url};
 
-/// How long a started core has to answer its management API, once it says where it listens.
 const READY_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,38 +24,25 @@ pub enum Mode {
     Remote,
 }
 
-/// What the app keeps in `connection.json`, readable only by this user: in its config folder, on
-/// Windows in its local application data folder (lib.rs).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<Mode>,
-    /// The core's origin, in local and remote mode.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
-    /// The management key, in local and remote mode, when the person chose to keep it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
-    /// A PEM file of certificates to trust for a remote core, instead of the public roots.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ca_file: Option<String>,
-    /// A core program the person chose, in managed mode, which the app runs only once it is
-    /// adopted (copied into the app's own versions); unset: `pluxy` beside the app.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub core_path: Option<String>,
-    /// Where the app's own core versions come from, in managed mode: an index file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub core_source: Option<String>,
-    /// In remote mode over plain http: the person said, in the native key window, that they trust
-    /// the network between here and the core at `url`, so the app sends there even when Tailscale
-    /// does not carry it (`Link::Plain`). Kept only with the address it was given for.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub trust_network: bool,
 }
 
 impl Settings {
-    /// The settings at path; none when the file is missing. A file the app cannot read is an
-    /// error, so a broken file is never overwritten unseen.
     pub fn load(path: &Path) -> Result<Settings, String> {
         match fs::read(path) {
             Ok(b) => serde_json::from_slice(&b).map_err(|e| format!("{}: {e}", path.display())),
@@ -78,11 +51,6 @@ impl Settings {
         }
     }
 
-    /// Removes what a crash during a save of path left beside it: a regular file named as
-    /// `write_private` names its temporary files, `<file>.<64 lowercase hex digits>.tmp`. Nothing
-    /// else goes: not another name, a folder or a link (a link is never followed or removed).
-    /// Best effort, and only for the app's start, before anything saves: a save in progress
-    /// must not lose its file.
     pub fn remove_stale_temps(path: &Path) {
         let (Some(dir), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str()))
         else {
@@ -121,7 +89,6 @@ impl Settings {
     }
 }
 
-/// What the person asks for on the Connection page.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Change {
@@ -132,7 +99,6 @@ pub struct Change {
     pub core_source: Option<String>,
 }
 
-/// The connection as the window sees it: never the key.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct View {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -153,16 +119,12 @@ pub struct View {
     pub core: Option<CoreView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-    /// How what the app sends reaches the core it is connected to, in local and remote mode.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<Link>,
-    /// Taken under the connection lock: a later view has a higher version, so the tray can
-    /// drop a view that reaches it after a newer one.
     #[serde(skip)]
     pub version: u64,
 }
 
-/// Two views are equal when they show the same connection: `version` only orders them.
 impl PartialEq for View {
     fn eq(&self, other: &Self) -> bool {
         let View {
@@ -209,34 +171,24 @@ impl PartialEq for View {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CoreView {
-    /// `running`, `stopped`, `recovering` or `paused` (`recovery.rs`), or `missing` while no
-    /// version is installed.
     pub state: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pid: Option<u32>,
-    /// The installed version that runs (or would run): a release's version, or `custom-…`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
-    /// A core program waiting to be adopted.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub adopt: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
-    /// Why a core that is `stopped` with no detail is not running: `stopped_by_user` (the tray's
-    /// Stop, or `core_stop`) or `not_started` (Start core on launch is off, so nothing started
-    /// it yet).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stop_reason: Option<&'static str>,
 }
 
-/// The app's own core versions, as the window sees them.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Versions {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
-    /// What the source offers for this computer.
     pub available: Vec<cores::Available>,
-    /// Why the source could not be read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_error: Option<String>,
     pub installed: Vec<cores::Installed>,
@@ -246,44 +198,32 @@ pub struct Versions {
     pub previous: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failed: Option<cores::Failed>,
-    /// How the last install, rollback or adoption ended.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outcome: Option<Outcome>,
-    /// The core that came with the app, if it came with one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bundled: Option<BundledView>,
 }
 
-/// The core that came with the app, as the window sees it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct BundledView {
     pub version: String,
-    /// Why it was not installed: it is damaged, or the store holds its version with other files.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
 }
 
-/// How a core change the person asked for ended.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Outcome {
-    /// Counts up with each change.
     pub seq: u64,
-    /// `install`, `rollback` or `adopt`.
     pub action: &'static str,
     pub version: String,
-    /// `done`, `cancelled` or `failed`.
     pub result: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
 }
 
-/// A core change the person confirmed, ready to apply.
 pub enum CoreChange {
-    /// A checked release, not yet unpacked.
     Install(cores::Staged),
-    /// An installed version.
     Rollback(String),
-    /// A core program to copy in, with the SHA-256 the person confirmed.
     Adopt {
         path: PathBuf,
         sha256: String,
@@ -317,8 +257,6 @@ fn origin_of(u: &Url) -> String {
     u.origin().ascii_serialization()
 }
 
-/// Whether u's host is on this computer. A name is compared without its trailing dots:
-/// `localhost.` is this computer too.
 pub fn is_loopback(u: &Url) -> bool {
     match u.host() {
         Some(Host::Ipv4(ip)) => IpAddr::V4(ip).is_loopback(),
@@ -328,7 +266,6 @@ pub fn is_loopback(u: &Url) -> bool {
     }
 }
 
-/// The origin of a core on this computer: http or https on a loopback address.
 pub fn local_origin(s: &str) -> Result<String, String> {
     let u = parse_origin(s)?;
     if !is_loopback(&u) {
@@ -340,9 +277,6 @@ pub fn local_origin(s: &str) -> Result<String, String> {
     Ok(origin_of(&u))
 }
 
-/// The origin of a core on another computer, over https or plain http. Plain http to this
-/// computer is local mode's. How plain http to another computer may go is the client's route
-/// (`Link`): only over Tailscale, unless the person trusted the network for that address.
 pub fn remote_origin(s: &str) -> Result<String, String> {
     let u = parse_origin(s)?;
     if u.scheme() == "http" && is_loopback(&u) {
@@ -354,14 +288,10 @@ pub fn remote_origin(s: &str) -> Result<String, String> {
     Ok(origin_of(&u))
 }
 
-/// Whether u is plain http to another computer, where what is sent can be read on the networks
-/// in between unless Tailscale carries it.
 fn plain_elsewhere(u: &Url) -> bool {
     u.scheme() == "http" && !is_loopback(u)
 }
 
-/// The route of a client for the core at base before any name is resolved: plain http to another
-/// computer goes only where Tailscale carries it, unless the person trusted the network for it.
 fn unresolved_route(base: &str, trusted: bool) -> Route {
     Route {
         pin: None,
@@ -369,28 +299,17 @@ fn unresolved_route(base: &str, trusted: bool) -> Route {
     }
 }
 
-/// How what the app sends reaches a core.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Link {
-    /// Over https.
     Https,
-    /// To this computer.
     Here,
-    /// Over plain http that Tailscale carries from this computer, which encrypts it; nothing is
-    /// sent at a moment it does not (`client::Route::tailscale_only`).
     Tailscale,
-    /// Plain http to another computer that goes only over Tailscale, and the interfaces of this
-    /// computer do not say Tailscale carries it now (or the address has not been looked up yet):
-    /// nothing is sent until it does.
     TailscaleOff,
-    /// Over plain http that can be read on the networks in between: only once the person said
-    /// they trust the network.
     Plain,
 }
 
 impl Link {
-    /// How a client's calls go, with this computer's interfaces as they are now.
     fn of(client: &Client) -> Option<Link> {
         let locals = if client.tailscale_only() {
             crate::tailnet::local_addresses().unwrap_or_default()
@@ -400,10 +319,6 @@ impl Link {
         Link::of_with(client, &locals)
     }
 
-    /// How a client's calls go, with locals as this computer's interfaces that are up. A client
-    /// that sends only over Tailscale is over Tailscale only when the address its calls go to
-    /// (`Client::peer`) is one that the interfaces say Tailscale carries (`tailnet::carries_with`,
-    /// the check its connections make); a saved connection, before its first call, has none.
     fn of_with(client: &Client, locals: &[IpAddr]) -> Option<Link> {
         let u = Url::parse(client.base()).ok()?;
         Some(if is_loopback(&u) {
@@ -425,9 +340,6 @@ impl Link {
     }
 }
 
-/// The address to send to for the core at base: its name resolved once, and of the addresses it
-/// resolves to the first that takes a connection (the first, when none does, so the call says
-/// why); None when it resolves to nothing.
 fn peer_of(base: &str) -> Option<SocketAddr> {
     use std::net::ToSocketAddrs;
     let u = Url::parse(base).ok()?;
@@ -447,14 +359,10 @@ fn peer_of(base: &str) -> Option<SocketAddr> {
         .copied()
 }
 
-/// Where the app keeps its files.
 #[derive(Clone, Debug)]
 pub struct Dirs {
-    /// `connection.json`.
     pub config: PathBuf,
-    /// The managed core's folder: its config, credentials and packages.
     pub core: PathBuf,
-    /// The app's own core versions (`cores.rs`).
     pub cores: PathBuf,
 }
 
@@ -464,7 +372,6 @@ impl Dirs {
     }
 }
 
-/// The app's connection to core.
 pub struct Connection {
     dirs: Dirs,
     revision: u64,
@@ -472,41 +379,29 @@ pub struct Connection {
     client: Option<Client>,
     key: Option<String>,
     managed: Option<ManagedCore>,
-    /// The installed version the managed core runs.
     running: Option<String>,
-    /// Set once that core is being stopped or has exited: calls stop going to its address then.
-    /// It stays set when the core is stopped, until the app connects to something else.
     gone: Option<Gone>,
     on_core_exit: Option<OnExit>,
     recovery: Recovery,
     error: Option<String>,
     outcome: Option<Outcome>,
     views: u64,
-    /// The core that came with the app, and why it was not installed at the last start.
     bundled: Option<Bundled>,
     bundled_refusal: Option<cores::BundledRefusal>,
-    /// The person stopped the app's own core (`stop_by_user`); cleared by any start or stop.
     stopped_by_user: bool,
 }
 
-/// Validated native destination, frozen before asking for a secret.
 pub(crate) struct KeyTarget {
     settings: Settings,
     client: Client,
     revision: u64,
     certs: Option<Vec<ureq::tls::Certificate<'static>>>,
-    /// What the key window says the app switches from; None: it is not connected.
     previous: Option<String>,
-    /// How the key would travel: as the client goes before `route_at`, then as it found.
     link: Option<Link>,
-    /// Plain http to an address in Tailscale's ranges that Tailscale does not carry from here.
     tailscale_shaped: bool,
 }
 
 impl KeyTarget {
-    /// Resolves the core's address once and sends every call of this target there
-    /// (`route_at`), so the call with no key and the call with the key reach the same computer.
-    /// Through a proxy from the environment (https only) the proxy's address is resolved instead.
     pub(crate) fn route(self) -> Result<KeyTarget, String> {
         let base = self.base().to_owned();
         if crate::client::proxied(&base) {
@@ -517,9 +412,6 @@ impl KeyTarget {
         Ok(self.route_at(Some(peer), &locals))
     }
 
-    /// The target with its calls sent to peer, and over plain http to another computer known as
-    /// over Tailscale only when Tailscale carries it from a computer with locals as its interface
-    /// addresses (`tailnet::carries_with`); then each new connection checks that again.
     fn route_at(mut self, peer: Option<SocketAddr>, locals: &[IpAddr]) -> KeyTarget {
         let base = self.base().to_owned();
         let plain = Url::parse(&base).is_ok_and(|u| plain_elsewhere(&u));
@@ -542,14 +434,10 @@ impl KeyTarget {
         self.client.base()
     }
 
-    /// Whether the key window must ask whether the person trusts the network: plain http that
-    /// Tailscale does not carry, to an address they have not trusted it for.
     pub(crate) fn asks_trust(&self) -> bool {
         self.link == Some(Link::Plain) && !self.settings.trust_network
     }
 
-    /// What the key window says: the core, its certificate authority, how the key travels when
-    /// not over https, and what it switches from.
     pub(crate) fn summary(&self) -> String {
         let base = self.base();
         let mut summary = format!("Key for {base}");
@@ -581,10 +469,8 @@ impl KeyTarget {
     }
 }
 
-/// A rotation the person is asked to confirm, frozen to the connection it was prepared on.
 pub(crate) struct RotationTarget {
     revision: u64,
-    /// What the native confirmation says: the core, and how the new key will be kept.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub summary: String,
 }
@@ -596,21 +482,15 @@ impl RotationTarget {
     }
 }
 
-/// How the app keeps a rotated key: as the old one was kept.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Kept {
-    /// In `connection.json`, as the person chose for the old key.
     Device,
-    /// Not kept: it lasts until the app quits.
     Session,
-    /// In the config file of the app's own core, which core saved before replying.
     Core,
-    /// It should have been saved in `connection.json` and was not: why, and what to do.
     NotSaved(String),
 }
 
 impl Kept {
-    /// The name the window gets for it.
     pub fn name(&self) -> &'static str {
         match self {
             Kept::Device => "device",
@@ -620,7 +500,6 @@ impl Kept {
         }
     }
 
-    /// What the native window showing the new key says about it.
     pub fn notice(&self) -> String {
         let shown = "It is shown only here, once.";
         match self {
@@ -632,32 +511,22 @@ impl Kept {
     }
 }
 
-/// A rotated management key, for the native window that shows it once, and how it is kept.
 pub struct Rotation {
     pub key: String,
     pub kept: Kept,
 }
 
-/// How long the app waits for core's reply to a rotation. The connection's lock is held while it
-/// waits, which keeps tray Quit and every other call waiting too, so it is far below the 300
-/// seconds other calls get; core only writes its config file before it replies, which 30 seconds
-/// covers also behind another config change or over a slow link. A rotation that times out is
-/// reported as a lost reply, with how to find the current key.
 const ROTATION_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Whether a key core sent can be used: what a bearer token can carry, of a sane length.
 fn usable_key(k: &str) -> bool {
     !k.is_empty() && k.len() <= 1024 && k.bytes().all(|b| b.is_ascii_graphic())
 }
 
-/// What a call needs, taken out of the connection so no lock is held while it runs.
 #[derive(Clone)]
 pub struct Caller {
     client: Option<Client>,
     key: Option<String>,
     gone: Option<Gone>,
-    /// The app's copy of its own core's listening socket, kept open (never read) while this
-    /// caller may send there.
     _hold: Option<Hold>,
 }
 
@@ -673,18 +542,6 @@ impl Caller {
         body: Option<&Value>,
         limit: Option<Duration>,
     ) -> Reply {
-        // The app's own core is stopping or has exited: nothing more goes to its address. A
-        // call that passed this check just before a stop or an exit, or one made while the core
-        // drains after a SIGTERM from outside the app (it closes its listener at once, with the
-        // flag still unset), still goes out. On Linux and macOS it goes only to the core or into
-        // the app's own copy of its listening socket (_hold): no other program can listen there
-        // while this caller holds it. On Windows the app holds no copy (_hold is None); there
-        // the client checks each new connection was accepted by the core's own process before
-        // sending on it (`Client::for_core`). So in the time before the app sees a crashed
-        // core's exit (up to 100 ms), another program gets nothing: one that started listening
-        // there, or one already listening on a wildcard address over it, which connections
-        // reach at once when the core's socket closes. Once the core has exited, the app
-        // refuses such waiting calls.
         if self
             .gone
             .as_ref()
@@ -700,8 +557,6 @@ impl Caller {
         }
     }
 
-    /// Whether the core this caller reaches takes client key key: the status of core's client API
-    /// with it (`Client::client_key_status`), refused as call refuses once the app's core stopped.
     pub fn client_key_status(&self, key: &str) -> Result<u16, String> {
         if self
             .gone
@@ -718,8 +573,6 @@ impl Caller {
             .map_err(|kind| format!("core could not be asked ({kind})"))
     }
 
-    /// A caller of the core at base with key, for unit tests against a local listener
-    /// (`core_aliases_tests.rs`, and `client_keys.rs`'s tests through it).
     #[cfg(all(test, native_stack))]
     pub(crate) fn for_test(base: &str, key: &str) -> Caller {
         Caller {
@@ -730,11 +583,6 @@ impl Caller {
         }
     }
 
-    /// Calls as call does. A call core refused because a rotation replaced the key while it was
-    /// on its way goes once more with the current key, to the same core: core refuses a key
-    /// before acting, so nothing runs twice. The socket hold is let go before current runs:
-    /// current waits for the connection lock, which a restart holds while it binds that very
-    /// address.
     pub fn call_or_retry(
         mut self,
         method: &str,
@@ -758,14 +606,10 @@ impl Caller {
 }
 
 impl Connection {
-    /// The connection the saved settings describe; in managed mode this starts the app's core.
-    /// on_core_exit runs whenever a core the app started exits.
     pub fn open(dirs: Dirs, on_core_exit: Option<OnExit>) -> Connection {
         Self::open_at_startup(dirs, on_core_exit, true)
     }
 
-    /// Startup alone may leave a saved managed core stopped. Explicit connection changes and
-    /// Start/Restart retain their existing behaviour; foreign cores are always only connected.
     pub fn open_at_startup(
         dirs: Dirs,
         on_core_exit: Option<OnExit>,
@@ -774,9 +618,6 @@ impl Connection {
         Self::open_with_bundled(dirs, on_core_exit, start_core, None)
     }
 
-    /// As `open_at_startup`, for an app that came with a core of its own (`bundled_core.rs`): in
-    /// managed mode it is installed into the app's cores and, by the rules of `bundled_move`,
-    /// selected.
     pub fn open_with_bundled(
         dirs: Dirs,
         on_core_exit: Option<OnExit>,
@@ -815,7 +656,6 @@ impl Connection {
         c
     }
 
-    /// Connects as the settings say, recording why not when it cannot.
     fn connect(&mut self) {
         self.stop_core();
         self.gone = None;
@@ -864,21 +704,10 @@ impl Connection {
         self.dirs.core.join("config.json")
     }
 
-    /// The app's own core versions.
     pub fn store(&self) -> Result<Store, String> {
         Store::open(&self.dirs.cores)
     }
 
-    /// Starts the selected version. A switch the app did not finish (it stopped while a
-    /// candidate was starting) is undone first: the config is put back, the candidate is
-    /// recorded as failed, and the version that worked before runs, as after a failed switch
-    /// (when that switch repaired the selected version itself, the one before it, selected once
-    /// it runs). With no version installed, the app runs no core.
-    ///
-    /// An app that came with a core installs it first (`Store::install_bundled`) and, when
-    /// `bundled_move` says so, switches to it as a switch the person asks for would, without a
-    /// confirmation: installing the app was the consent. A switch undone here moves nothing; the
-    /// next start does.
     fn start_core(&mut self) -> Result<(), String> {
         self.stopped_by_user = false;
         let store = self.store()?;
@@ -909,7 +738,6 @@ impl Connection {
             });
             let Some(last) = last_good(&store, &st, &c, true) else {
                 store.save_state(&ended(&store, &st, failed, None))?;
-                // Nothing else worked before it: no core runs.
                 return match st.selected {
                     Some(_) => Err(reason),
                     None => Ok(()),
@@ -938,14 +766,10 @@ impl Connection {
                 if switch {
                     marked.chosen_by = Some(Chooser::App);
                 }
-                // Recorded before the switch, so a bundled core that does not start (or a crash
-                // while it starts) is not tried again for this app version.
                 match store.save_state(&marked) {
                     Ok(()) if switch => {
                         return match self.switch(&store, b.version(), false, copied, Chooser::App) {
                             Ok(()) => Ok(()),
-                            // The version that ran before runs again, and the failure is shown
-                            // with the versions.
                             Err(_) if self.managed.is_some() => Ok(()),
                             Err(e) => Err(e),
                         };
@@ -964,8 +788,6 @@ impl Connection {
         self.run_version(&store, &id)
     }
 
-    /// Starts installed version id and waits until it answers with the management key (and, for
-    /// a release, its own version), then connects to it.
     fn run_version(&mut self, store: &Store, id: &str) -> Result<(), String> {
         let program = store.program(id)?;
         let expected = store.version(id)?;
@@ -982,9 +804,6 @@ impl Connection {
         Ok(())
     }
 
-    /// Stops the app's own core, if it runs one. A local or remote core is never stopped.
-    /// Calls taken before refuse from the moment it begins (its flag stays set); calls taken
-    /// after have no address or key, at quit too.
     pub fn stop_core(&mut self) {
         self.stopped_by_user = false;
         self.recovery.cancel();
@@ -1001,9 +820,6 @@ impl Connection {
         self.running = None;
     }
 
-    /// Stops the app's own core because the person asked (the tray's Stop, the window's
-    /// `core_stop`): it stays stopped, and the view says so, until something starts it. A local
-    /// or remote pluxy is not the app's to stop: the call is refused and nothing changes.
     pub fn stop_by_user(&mut self) -> Result<(), String> {
         if self.settings.mode != Some(Mode::Managed) {
             return Err(
@@ -1022,7 +838,6 @@ impl Connection {
         Ok(())
     }
 
-    /// The core source the person set.
     pub fn core_source(&self) -> Result<String, String> {
         self.require_managed()?;
         self.settings
@@ -1031,8 +846,6 @@ impl Connection {
             .ok_or_else(|| "set a core source first".into())
     }
 
-    /// Finds version in the core source and checks its signed archive with keys, before the
-    /// person confirms installing it.
     pub fn prepare_install(
         &self,
         keys: &impl PublisherKeys,
@@ -1042,8 +855,6 @@ impl Connection {
         self.store()?.stage(keys, &source, version)
     }
 
-    /// Checks that version is installed, not running, and unchanged, before the person confirms
-    /// switching to it.
     pub fn prepare_rollback(&self, id: &str) -> Result<(), String> {
         self.require_managed()?;
         let store = self.store()?;
@@ -1060,8 +871,6 @@ impl Connection {
         store.program(id).map(|_| ())
     }
 
-    /// The core program to adopt (the one the person chose, or `pluxy` beside the app), with its
-    /// SHA-256 and size, before the person confirms copying it in.
     pub fn prepare_adopt(&self) -> Result<(PathBuf, String, u64), String> {
         self.require_managed()?;
         let path = core_program(self.settings.core_path.as_deref())?;
@@ -1070,9 +879,6 @@ impl Connection {
         Ok((path, sha, size))
     }
 
-    /// The program beside the app (path, when the person named none) is the core that came with
-    /// it, when it matches: the app installs that itself, so it is not adopted. A program the
-    /// person names still goes through Adopt.
     fn refuse_bundled(&self, path: &Path) -> Result<(), String> {
         if self.settings.core_path.as_deref().is_none_or(str::is_empty) {
             if let Some(b) = self.bundled.as_ref().filter(|b| b.is_program(path)) {
@@ -1086,9 +892,6 @@ impl Connection {
         Ok(())
     }
 
-    /// Applies a core change the person confirmed: installs or copies in the version and runs
-    /// it in place of the current one. If it does not start and answer, the config is put back
-    /// as it was and the last version that worked runs again.
     pub fn apply(&mut self, change: CoreChange) -> Result<(), String> {
         self.require_managed()?;
         let store = self.store()?;
@@ -1112,8 +915,6 @@ impl Connection {
                 let fresh = !store.installed(&adopted);
                 let (id, copied) =
                     self.replacing(&store, &adopted, || store.adopt(&path, &sha256, size))?;
-                // The program is adopted before anything runs from it; a failed switch keeps
-                // it waiting for adoption again.
                 let pending = self.settings.core_path.take();
                 if let Err(e) = self.settings.save(&self.dirs.settings()) {
                     self.settings.core_path = pending;
@@ -1132,11 +933,6 @@ impl Connection {
         }
     }
 
-    /// Installs or copies in version id with put. Writing a version again moves its folder
-    /// aside, which Windows refuses while a program in it runs or is held open, so there the
-    /// core is stopped first when it runs id. If put fails, id runs again; if it does not start,
-    /// the app falls back as a failed switch does (`back`): to the version before it, its failure
-    /// recorded with that selection.
     pub(crate) fn replacing<T>(
         &mut self,
         store: &Store,
@@ -1175,11 +971,6 @@ impl Connection {
         })
     }
 
-    /// After a switch to id, or a restart of it, ended without it: runs the version that worked
-    /// before (`last_good`; tried: id ran, or its files were replaced, so it is not that one)
-    /// and saves failed (why id failed) together with that selection, in one save; until then
-    /// a recorded candidate stays, so the next start undoes the switch again. Returns msg with
-    /// what ran; when nothing runs, msg is also the connection's error.
     fn back(
         &mut self,
         store: &Store,
@@ -1211,15 +1002,6 @@ impl Connection {
         msg
     }
 
-    /// Runs version id in place of the current core. fresh: id was installed for this switch, so
-    /// a failure removes it again. replaced: id's files were written for this switch (an install,
-    /// or an adoption that copied the program in), so they never ran.
-    ///
-    /// The running core is stopped first, then the config is kept and the candidate recorded;
-    /// the switch counts only once the candidate answers and the new selection is saved. When
-    /// the candidate fails, the config is put back, and only then does the last good core start
-    /// again, its failure saved with that core's selection in one save; if the config cannot be
-    /// put back, no core runs and the candidate stays recorded, so the next start tries again.
     fn switch(
         &mut self,
         store: &Store,
@@ -1234,8 +1016,6 @@ impl Connection {
         self.client = None;
         self.key = None;
         self.error = None;
-        // A failed switch runs the version that worked before (`back`); the config is put back
-        // again only if the mark that it was put back was not saved either.
         let snapshot = match ConfigSnapshot::take(store, &self.config_path()) {
             Ok(s) => s,
             Err(e) => {
@@ -1277,7 +1057,6 @@ impl Connection {
         });
         let why = match started {
             Ok(done) => {
-                // The core that came with the app stays too, to switch back to.
                 let bundled = self.bundled.as_ref().map(|b| b.version());
                 let keep: Vec<&str> = [done.selected.as_deref(), done.previous.as_deref(), bundled]
                     .into_iter()
@@ -1291,7 +1070,6 @@ impl Connection {
         self.stop_core();
         let mut msg = format!("core {id} did not start: {why}");
         if let Err(e) = snapshot.restore() {
-            // The candidate stays recorded, with the kept copy, for the next start.
             msg.push_str(&format!(
                 "; the app could not put the config back ({e}), so no core runs. What to put back is kept in {}; the app tries again at its next start",
                 snapshot.kept_at(store).display()
@@ -1310,7 +1088,6 @@ impl Connection {
         Err(self.back(store, &st, id, msg, true, Some(failed)))
     }
 
-    /// Records how a core change ended, for the window.
     pub fn record_outcome(
         &mut self,
         action: &'static str,
@@ -1328,7 +1105,6 @@ impl Connection {
         });
     }
 
-    /// The app's own core versions, and what the core source offers.
     pub fn versions(&self) -> Versions {
         let mut v = Versions {
             source: self.settings.core_source.clone(),
@@ -1362,7 +1138,6 @@ impl Connection {
         v
     }
 
-    /// Starts only an owned core; a live process is never replaced by Start.
     pub fn resume_core(&mut self) -> Result<(), String> {
         if self.settings.mode != Some(Mode::Managed) {
             return Err("the app runs no core of its own in this mode".into());
@@ -1376,14 +1151,12 @@ impl Connection {
             self.error = Some(e.clone());
         }
         result?;
-        // As Restart says: with no version installed, nothing runs.
         if self.managed.is_none() {
             return Err(MISSING.into());
         }
         Ok(())
     }
 
-    /// Observe only the child we own. Exit callbacks from an older child cannot affect it.
     pub fn core_exited(&mut self) -> Option<(u64, Instant)> {
         if self.settings.mode != Some(Mode::Managed) || !self.recovery.armed() {
             return None;
@@ -1405,7 +1178,6 @@ impl Connection {
         }
         #[cfg(feature = "native-test")]
         eprintln!("native-test: recovery-attempt {{\"generation\":{generation}}}");
-        // The supervisor has already reaped this child. Never signal a PID found by address.
         self.managed.take();
         self.running = None;
         if let Err(e) = self.start_core() {
@@ -1413,11 +1185,9 @@ impl Connection {
             self.recovery.schedule(Instant::now(), e);
             return self.recovery.plan();
         }
-        // A child can die during startup, before the connection lock is released.
         self.core_exited()
     }
 
-    /// Starts the app's own core again, in managed mode.
     pub fn restart_core(&mut self) -> Result<(), String> {
         self.revision += 1;
         self.require_managed()?;
@@ -1428,11 +1198,6 @@ impl Connection {
         self.error.clone().map_or(Ok(()), Err)
     }
 
-    /// The destination of a key entry, checked without the network: the address for its mode,
-    /// and the certificate authority file. Its client sends plain http to another computer only
-    /// where Tailscale carries it, unless the person trusted the network for that address before;
-    /// `KeyTarget::route` then resolves the address. Trust comes only from the saved settings or
-    /// the native key window, never from the page.
     pub(crate) fn prepare_key(&self, change: Option<Change>) -> Result<KeyTarget, String> {
         let ch = change.unwrap_or_else(|| Change {
             mode: self.settings.mode,
@@ -1456,8 +1221,6 @@ impl Connection {
             )?),
             None => None,
         };
-        // The target last confirmed and saved, not the client in memory: a connection that failed,
-        // or a managed core that stopped, has no client, and the saved target is still the source.
         let previous = match self.settings.mode {
             Some(Mode::Local | Mode::Remote) => self.settings.url.clone(),
             Some(Mode::Managed) => Some("the pluxy this app runs".into()),
@@ -1465,7 +1228,6 @@ impl Connection {
         };
         let client = Client::routed(&base, certs.clone(), unresolved_route(&base, trust_network));
         Ok(KeyTarget {
-            // Not checked yet: never said to be over Tailscale before `route_at` checked it.
             link: Link::of(&client).filter(|l| *l != Link::TailscaleOff),
             client,
             revision: self.revision,
@@ -1482,8 +1244,6 @@ impl Connection {
         })
     }
 
-    /// Whether the person trusted the network for plain http to the core at base in mode: only
-    /// as saved with that same address.
     fn trusts(&self, mode: Mode, base: &str) -> bool {
         mode == Mode::Remote
             && self.settings.mode == Some(Mode::Remote)
@@ -1492,7 +1252,6 @@ impl Connection {
             && Url::parse(base).is_ok_and(|u| plain_elsewhere(&u))
     }
 
-    /// Whether the connection is still the one target was prepared on.
     fn ensure_current(&self, target: &KeyTarget) -> Result<(), String> {
         if self.revision != target.revision {
             return Err("The connection changed. Open key entry again.".into());
@@ -1500,8 +1259,6 @@ impl Connection {
         Ok(())
     }
 
-    /// Checks key and keeps it, all under one borrow: the tests' way. The native dialog uses
-    /// `finish_key_unlocked`, which does not hold the connection while core answers.
     pub(crate) fn finish_key(
         &mut self,
         target: KeyTarget,
@@ -1513,8 +1270,6 @@ impl Connection {
         self.commit_key(target, key, remember)
     }
 
-    /// Saves a key core accepted and switches to its target; refuses when the connection has
-    /// changed since the target was prepared. The key is saved only after its check passed.
     fn commit_key(
         &mut self,
         mut target: KeyTarget,
@@ -1545,8 +1300,6 @@ impl Connection {
         self.finish_key(target, key, remember)
     }
 
-    /// Applies what the person set, after checking it; saves it once it is accepted. On a refused
-    /// change, the connection stays as it was.
     pub fn change(&mut self, ch: Change) -> Result<(), String> {
         let mode = ch.mode.ok_or("choose a mode")?;
         let mut next = Settings {
@@ -1575,7 +1328,6 @@ impl Connection {
                 } else {
                     remote_origin(url)?
                 };
-                // Trust given in the native key window stays with its address only.
                 next.trust_network = self.trusts(mode, &base);
                 next.ca_file = ch.ca_file.filter(|f| !f.is_empty() && mode == Mode::Remote);
                 let certs = match &next.ca_file {
@@ -1590,9 +1342,6 @@ impl Connection {
                     && self.settings.ca_file == next.ca_file;
                 let client =
                     Client::routed(&base, certs, unresolved_route(&base, next.trust_network));
-                // A metadata-only change preserves an existing key only for this same target. A
-                // kept key is replaced by the one in use, which differs after a rotated key could
-                // not be saved; signed out, the kept key stays as it is.
                 let session = if same { self.key.clone() } else { None };
                 next.key = if same {
                     self.settings
@@ -1620,14 +1369,11 @@ impl Connection {
         self.error.clone().map_or(Ok(()), Err)
     }
 
-    /// Checks key against the connected core and keeps it when core accepts it; remember keeps
-    /// it in the settings too. Managed mode needs no key from the person.
     pub fn sign_in(&mut self, key: &str, remember: bool) -> Result<(), String> {
         let target = self.prepare_key(None)?;
         self.finish_key(target, key, remember)
     }
 
-    /// What a rotation would do, for the native confirmation; changes nothing.
     pub(crate) fn prepare_rotation(&self) -> Result<RotationTarget, Reply> {
         let base = self
             .client
@@ -1652,11 +1398,6 @@ impl Connection {
         })
     }
 
-    /// Rotates the management key on the core target was prepared for and adopts the new one,
-    /// kept as the old one was. Its caller holds the connection's lock throughout (waiting at
-    /// most ROTATION_TIMEOUT for core), so nothing else changes the connection between core's
-    /// reply and the new key taking effect. On an error the connection is unchanged; the reply
-    /// never holds a key.
     pub(crate) fn finish_rotation(&mut self, target: RotationTarget) -> Result<Rotation, Reply> {
         if self.revision != target.revision {
             return Err(Reply::failed(
@@ -1711,7 +1452,6 @@ impl Connection {
                     self.settings = next;
                     Kept::Device
                 }
-                // The old key stays on disk, so a later sign-out still removes it.
                 Err(e) => Kept::NotSaved(format!(
                     "The management key was rotated, but the new key could not be kept on this device ({e}). The app uses it until it quits; the kept key no longer works. Copy the new key now, fix the problem, then enter the new key again with \"Keep the key on this device\"."
                 )),
@@ -1726,13 +1466,11 @@ impl Connection {
         Ok(Rotation { key, kept })
     }
 
-    /// Rotates the management key without asking: native confirmation is the caller's.
     pub fn rotate_key(&mut self) -> Result<Rotation, Reply> {
         let target = self.prepare_rotation()?;
         self.finish_rotation(target)
     }
 
-    /// Forgets the key, also the kept one. Managed mode keeps its own.
     pub fn sign_out(&mut self) -> Result<(), String> {
         self.revision += 1;
         if self.settings.mode == Some(Mode::Managed) {
@@ -1741,7 +1479,6 @@ impl Connection {
         self.key = None;
         if let Some(kept) = self.settings.key.take() {
             if let Err(e) = self.settings.save(&self.dirs.settings()) {
-                // Still on disk: say so, and try again on the next sign-out.
                 self.settings.key = Some(kept);
                 return Err(format!("the kept key could not be removed: {e}"));
             }
@@ -1749,7 +1486,6 @@ impl Connection {
         Ok(())
     }
 
-    /// Changes each time the connection does (another core, mode or key).
     #[cfg_attr(not(native_stack), allow(dead_code))]
     pub(crate) fn revision(&self) -> u64 {
         self.revision
@@ -1759,7 +1495,6 @@ impl Connection {
         self.key.is_some()
     }
 
-    /// The core the connection reaches, as client keys are bound to it: its mode and origin.
     #[cfg(native_stack)]
     pub fn target(&self) -> Option<crate::vault::CoreTarget> {
         Some(crate::vault::CoreTarget {
@@ -1787,7 +1522,6 @@ impl Connection {
         self.settings.mode
     }
 
-    /// The app's own core, if it runs one: its process ID.
     pub fn core_pid(&self) -> Option<u32> {
         self.managed
             .as_ref()
@@ -1877,10 +1611,6 @@ impl Connection {
     }
 }
 
-/// Checks key against the target core without holding the connection's lock, which other
-/// commands (and tray Quit) wait for; then, under the lock, refuses if the connection changed
-/// meanwhile, and otherwise keeps the key. Returns the outcome with the view taken under the
-/// same lock.
 pub(crate) fn finish_key_unlocked(
     conn: &Mutex<Connection>,
     target: KeyTarget,
@@ -1896,41 +1626,28 @@ pub(crate) fn finish_key_unlocked(
     (result, c.view())
 }
 
-/// What `check_key` says when core answered and refused the key itself.
 pub(crate) const KEY_REFUSED: &str = "This management key was not accepted.";
 
-/// How long a typed key is held for the next try at the same address.
 const HOLD_FOR: Duration = Duration::from_secs(10 * 60);
 
-/// A key the person typed, in memory only; its bytes are overwritten with zeros when it is
-/// dropped.
 pub(crate) struct Secret(String);
 
 impl Drop for Secret {
     fn drop(&mut self) {
-        // SAFETY: zero bytes are valid UTF-8, so the string stays a string until it is freed.
         unsafe { self.0.as_bytes_mut() }.fill(0);
     }
 }
 
-/// A key the person typed that the pluxy it was typed for has not refused, held while they fix
-/// what failed, for the next try at the same address with the same certificate authority file.
 struct HeldKey {
-    /// Which hold this is, so the timer of an earlier one leaves a later one alone.
     id: u64,
     origin: String,
     ca_file: Option<String>,
     key: Secret,
     remember: bool,
-    /// The person trusted the network for it (`KeyTarget::asks_trust`).
     trusted: bool,
-    /// Typed at, plus `HOLD_FOR`: the key is dropped then, by a timer.
     until: Instant,
 }
 
-/// The held key, if any (`HeldKey`). It is dropped when its time ends, when a try is made at
-/// another address or with another certificate authority file, when the connection is changed or
-/// signed out of, and when the window closes to the tray (lib.rs).
 pub(crate) struct Held {
     slot: Arc<Mutex<Option<HeldKey>>>,
     hold_for: Duration,
@@ -1952,12 +1669,10 @@ impl Held {
         }
     }
 
-    /// Drops the held key, if any.
     pub(crate) fn drop_key(&self) {
         self.slot.lock().unwrap().take();
     }
 
-    /// Drops the held key unless it was typed for origin with ca_file.
     fn keep_only(&self, origin: &str, ca_file: Option<&str>) {
         let mut slot = self.slot.lock().unwrap();
         if slot
@@ -1968,8 +1683,6 @@ impl Held {
         }
     }
 
-    /// The key held for origin with ca_file, taken out, when its time has not ended and, where the
-    /// window would ask whether the person trusts the network (asks_trust), they trusted it.
     fn take(&self, origin: &str, ca_file: Option<&str>, asks_trust: bool) -> Option<HeldKey> {
         let mut slot = self.slot.lock().unwrap();
         let usable = slot.as_ref().is_some_and(|k| {
@@ -1985,7 +1698,6 @@ impl Held {
         }
     }
 
-    /// Holds k until its time ends, then drops it unless another key was held since.
     fn hold(&self, mut k: HeldKey) {
         let id = self.holds.fetch_add(1, Ordering::SeqCst) + 1;
         k.id = id;
@@ -2011,27 +1723,14 @@ impl Held {
     }
 }
 
-/// How a key entry ended.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Entry {
     SignedIn,
-    /// The pluxy refused the key: why.
     WrongKey(String),
-    /// The person closed the key window.
     Cancelled,
-    /// Why nothing was signed in to: the address, its certificate, its answer, or the window.
     Failed(String),
 }
 
-/// One key entry, in the order a person can act on: the destination is checked (`prepare_key`)
-/// and its address resolved once (route: `KeyTarget::route`; every call of this entry goes to
-/// the address it found), then whether a pluxy there would take a key from this computer
-/// (`reach`), and only then is the key asked for, with ask: it gets what the key window says,
-/// and whether the window must ask if the person trusts the network
-/// (`KeyTarget::asks_trust`), which its confirm button then answers; None: the person cancelled.
-/// A key typed for an address that the pluxy there has not refused is held (`Held`), and the
-/// next entry for that address and certificate authority file uses it instead of asking. No lock
-/// is held while anything goes over the network or the window is open.
 pub(crate) fn enter_key<K: AsRef<str>>(
     conn: &Mutex<Connection>,
     held: &Held,
@@ -2074,8 +1773,6 @@ pub(crate) fn enter_key<K: AsRef<str>>(
             Err(why) => return (Entry::Failed(why), conn.lock().unwrap().view()),
         },
     };
-    // The person trusted the network before, for this address, or now in the key window (or in
-    // the window of the held key's entry).
     target.settings.trust_network |= asks_trust;
     let trusted = target.settings.trust_network;
     let (result, view) = finish_key_unlocked(conn, target, &key.0, remember);
@@ -2104,9 +1801,6 @@ pub(crate) fn enter_key<K: AsRef<str>>(
     (entry, view)
 }
 
-/// The version to run when a switch to id did not finish: the version that worked before, which
-/// is the selected one unless that is id and id was tried (it ran, or its files were replaced),
-/// then the one before it; only one that is installed.
 fn last_good(store: &Store, st: &cores::State, id: &str, tried: bool) -> Option<String> {
     [
         st.selected.as_deref().filter(|s| !(tried && *s == id)),
@@ -2118,9 +1812,6 @@ fn last_good(store: &Store, st: &cores::State, id: &str, tried: bool) -> Option<
     .map(String::from)
 }
 
-/// st once a switch ended without its candidate: no candidate, failed recorded when given, and
-/// ran (a version that runs now) selected, with the one selected before it, while installed, as
-/// the one before.
 fn ended(
     store: &Store,
     st: &cores::State,
@@ -2136,32 +1827,19 @@ fn ended(
         if s.selected.as_deref() != Some(ran) {
             s.previous = s.selected.take().filter(|v| store.installed(v));
             s.selected = Some(ran.to_string());
-            // Who chose the one before is not recorded: it counts as the person's, which the
-            // app never moves.
             s.chosen_by = None;
         }
     }
     s
 }
 
-/// What the app does at a start with the core that came with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BundledMove {
-    /// Nothing: this app version has applied it already.
     Stay,
-    /// Only record that this app version applied it: the selection stays.
     Record,
-    /// Record that, and switch to it.
     Switch,
 }
 
-/// What the app does with the core that came with it (version bundled) at a start of app version
-/// app_version, given the store's state st.
-///
-/// The app moves only a selection it made (or none), and only once per change of its version,
-/// up or down: so a bundled core that did not start is not tried again for the same app version,
-/// an older app moves its own selection back to the core it came with, and a version the person
-/// chose (an install, an adoption, a rollback, to an earlier app's bundled core too) stays.
 pub fn bundled_move(st: &cores::State, bundled: &str, app_version: &str) -> BundledMove {
     if st.bundled_for.as_deref() == Some(app_version) {
         return BundledMove::Stay;
@@ -2173,13 +1851,9 @@ pub fn bundled_move(st: &cores::State, bundled: &str, app_version: &str) -> Bund
     }
 }
 
-/// Whether a core the app just started is the one it asked for: it says it listens on this
-/// computer, answers `GET /status` with the app's management key, and (for a release) reports the
-/// version the app installed.
 fn ready(core: &ManagedCore, expected: Option<&str>) -> Result<(), String> {
     let base = local_origin(core.base())
         .map_err(|e| format!("core said it listens on {}: {e}", core.base()))?;
-    // The key goes only to a listener that is the started process's own.
     crate::managed::owns_listener(core, &base)?;
     let client = Client::for_core(&base, core)?;
     let deadline = Instant::now() + READY_TIMEOUT;
@@ -2207,16 +1881,10 @@ fn ready(core: &ManagedCore, expected: Option<&str>) -> Result<(), String> {
     }
 }
 
-/// Whether core accepts key, as the panel checks it: `GET /status`.
 fn check_key(client: &Client, key: &str) -> Result<(), String> {
     answered(client.call(key, "GET", "/status", None))
 }
 
-/// Whether a pluxy at client's address would take a key from this computer, asked before the
-/// person types one: `GET /status` with no key. Core refuses another computer while remote
-/// management is off before it looks for a key, and does not count a call with no key toward
-/// its lockout (internal/server/manage.go), so this says whether the address, its certificate
-/// and remote management are right, and costs nothing. Its 401 is the answer wanted.
 fn reach(client: &Client) -> Result<(), String> {
     let r = client.call("", "GET", "/status", None);
     if r.status == 401 {
@@ -2225,7 +1893,6 @@ fn reach(client: &Client) -> Result<(), String> {
     answered(r)
 }
 
-/// What core's answer to `GET /status` says: Ok for 200, else why not, in the person's words.
 fn answered(r: Reply) -> Result<(), String> {
     match r.status {
         200 => Ok(()),
@@ -2255,20 +1922,14 @@ fn answered(r: Reply) -> Result<(), String> {
     }
 }
 
-/// What the person reads when nothing was sent because Tailscale does not carry the connection to
-/// the address from this computer (`client::Route::tailscale_only`).
 const TAILSCALE_OFF: &str = "Tailscale does not carry the connection to this address from this computer, so nothing was sent. Turn Tailscale on here, or connect again to say you trust the network.";
 
-/// What the person reads when core refuses a call from this computer because remote management
-/// is off (403 `remote_disabled`). The panel says the same in `refusal`
-/// (next/ui/panel/browserHost.ts).
 const REMOTE_MANAGEMENT_OFF: &str = "This pluxy answers only the computer it runs on. On that computer, set \"management_allow_remote\": true in pluxy's config.json (run pluxy help there to see where the file is) and save it. It picks the change up by itself, so then just sign in again.";
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Serves one reply to the first connection and returns the address it listens on.
     fn answer_once(reply: &'static str) -> String {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -2286,9 +1947,6 @@ mod tests {
         base
     }
 
-    /// What `check_key` tells a person for each way core can refuse `GET /status`: remote
-    /// management off says what to change, any other refusal carries core's own reason, and the
-    /// cases it already named keep their words.
     #[test]
     fn check_key_says_why_core_refused() {
         let json = |status: &str, body: &str| -> &'static str {
@@ -2303,7 +1961,6 @@ mod tests {
         let asked = |reply: &'static str| {
             check_key(&Client::new(&answer_once(reply), None), "a-key").unwrap_err()
         };
-        // The words core's real gate gives, from internal/server/manage.go.
         let off = asked(json(
             "403 Forbidden",
             r#"{"error":{"code":"remote_disabled","message":"remote management is off: the management API answers only this machine (management_allow_remote turns on other machines)"}}"#,
@@ -2324,7 +1981,6 @@ mod tests {
             )),
             "The reply from pluxy was 500: could not finish"
         );
-        // No reason from core (a proxy in front of it, say): the status alone, as before.
         assert_eq!(
             asked("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
             "The reply from pluxy was 502."
@@ -2345,10 +2001,6 @@ mod tests {
         );
     }
 
-    /// A stand-in pluxy for key entry: it answers `GET /v0/management/status` as core's gate
-    /// does (internal/server/manage.go) — 403 `remote_disabled` before it looks for a key while
-    /// remote is off, 401 with no key — and otherwise with what keyed says for the key sent. It
-    /// records the Authorization header of every call, and answers until the test ends.
     fn status_pluxy(
         remote: std::sync::Arc<std::sync::atomic::AtomicBool>,
         keyed: impl Fn(&str) -> &'static str + Send + 'static,
@@ -2364,7 +2016,6 @@ mod tests {
                 let Ok(mut stream) = stream else { return };
                 let mut head = Vec::new();
                 let mut byte = [0];
-                // A TLS handshake (its first byte 0x16): this server speaks plain http only.
                 if stream.peek(&mut byte).is_ok() && byte[0] == 0x16 {
                     let _ = stream.write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n");
                     continue;
@@ -2418,7 +2069,6 @@ mod tests {
         (base, seen)
     }
 
-    /// A connection that has chosen nothing yet, in folders of its own.
     fn unchosen() -> (PathBuf, Mutex<Connection>) {
         let dir =
             std::env::temp_dir().join(format!("pluxy-entry-{}", crate::managed::random_key()));
@@ -2430,7 +2080,6 @@ mod tests {
         (dir, Mutex::new(Connection::open(dirs, None)))
     }
 
-    /// The interfaces of a computer on a home network with no Tailscale, and of one with it.
     fn lan() -> Vec<IpAddr> {
         ["127.0.0.1", "192.168.1.5", "::1"]
             .map(|a| a.parse().unwrap())
@@ -2442,8 +2091,6 @@ mod tests {
             .to_vec()
     }
 
-    /// The route of a stand-in pluxy: every call goes to its address (addr, from status_pluxy's
-    /// base), whatever the target's name, with locals as this computer's interfaces.
     fn to_stand_in(
         base: &str,
         locals: Vec<IpAddr>,
@@ -2452,10 +2099,6 @@ mod tests {
         move |t: KeyTarget| Ok(t.route_at(Some(addr), &locals))
     }
 
-    /// Key entry asks for the key only once the address answers as a pluxy that takes a key from
-    /// this computer: an address nothing answers at, a certificate that does not check out and
-    /// remote management being off are all said before any key window, and nothing is sent with
-    /// a key until the person typed one.
     #[test]
     fn the_key_is_asked_for_only_once_the_address_answers() {
         use std::sync::atomic::AtomicBool;
@@ -2484,13 +2127,11 @@ mod tests {
                 ..Change::default()
             })
         };
-        // Nothing listens there.
         let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let nowhere = format!("http://{}", closed.local_addr().unwrap());
         drop(closed);
         let (entry, _) = enter_key(&conn, &held, to(&nowhere), KeyTarget::route, ask(&key));
         assert!(matches!(entry, Entry::Failed(_)), "{entry:?}");
-        // https to a server that speaks plain http: its certificate cannot be checked.
         let (entry, _) = enter_key(
             &conn,
             &held,
@@ -2504,7 +2145,6 @@ mod tests {
                 "TLS verification or handshake failed; check the certificate authority".into()
             )
         );
-        // Remote management off: said with what to change, before a key is asked for.
         let (entry, view) = enter_key(&conn, &held, to(&base), KeyTarget::route, ask(&key));
         assert_eq!(entry, Entry::Failed(REMOTE_MANAGEMENT_OFF.into()));
         assert!(!view.signed_in);
@@ -2518,7 +2158,6 @@ mod tests {
             "a key was sent: {seen:?}",
             seen = seen.lock().unwrap()
         );
-        // Turned on: asked once, and signed in.
         remote.store(true, Ordering::SeqCst);
         let (entry, view) = enter_key(&conn, &held, to(&base), KeyTarget::route, ask(&key));
         assert_eq!(entry, Entry::SignedIn);
@@ -2531,16 +2170,12 @@ mod tests {
         fs::remove_dir_all(dir).ok();
     }
 
-    /// A key typed once is not asked for again while what failed after it is fixed: the next try
-    /// at the same address sends it again. A key the pluxy refused is not kept, nor is a key
-    /// sent to another address than it was typed for: a try at another address drops it.
     #[test]
     fn a_typed_key_is_used_again_at_its_address_until_that_pluxy_refuses_it() {
         use std::sync::atomic::{AtomicBool, AtomicUsize};
         let remote = std::sync::Arc::new(AtomicBool::new(true));
         let key = crate::managed::random_key();
         let right = key.clone();
-        // The first keyed answer fails on core's side; later ones judge the key.
         let calls = std::sync::Arc::new(AtomicUsize::new(0));
         let n = calls.clone();
         let (base, seen) = status_pluxy(remote.clone(), move |k| {
@@ -2577,22 +2212,18 @@ mod tests {
             entry,
             Entry::Failed("The reply from pluxy was 500: could not finish".into())
         );
-        // The same address again: the key typed is sent, with no window.
         let (entry, view) = enter_key(&conn, &held, to(&base), route, typing("never typed"));
         assert_eq!(entry, Entry::SignedIn);
         assert!(view.signed_in);
         assert_eq!(asked.borrow().len(), 1, "the key was asked for again");
         let keyed: Vec<String> = seen.lock().unwrap().iter().flatten().cloned().collect();
         assert_eq!(keyed, [format!("Bearer {key}"), format!("Bearer {key}")]);
-        // Signed in, nothing is held: a later entry asks.
         let (entry, _) = enter_key(&conn, &held, to(&base), route, typing("a wrong key"));
         assert_eq!(entry, Entry::WrongKey(KEY_REFUSED.into()));
         assert_eq!(asked.borrow().len(), 2);
-        // A refused key is not held either.
         let (entry, _) = enter_key(&conn, &held, to(&base), route, typing(&key));
         assert_eq!(entry, Entry::SignedIn);
         assert_eq!(asked.borrow().len(), 3);
-        // Held for one address, never sent to another.
         let (entry, _) = enter_key(&conn, &held, to(&other), route, typing("typed for other"));
         assert!(matches!(entry, Entry::Failed(_)), "{entry:?}");
         assert!(held.holds_for(&other));
@@ -2608,7 +2239,6 @@ mod tests {
             !seen.lock().unwrap()[before..].contains(&Some("Bearer typed for other".into())),
             "a key went to an address it was not typed for"
         );
-        // A cancelled window holds nothing and changes nothing.
         let (entry, _) = enter_key(&conn, &held, to(&other), route, |_, _| {
             Ok(None::<(String, bool)>)
         });
@@ -2616,9 +2246,6 @@ mod tests {
         fs::remove_dir_all(dir).ok();
     }
 
-    /// A held key goes when the address changes, even when nothing answers at the new one, and
-    /// when the address is not one at all; it is tied to the certificate authority file as well
-    /// as the address; and it goes by itself when its time ends, not only at the next try.
     #[test]
     fn a_held_key_goes_when_its_time_ends_or_the_address_changes() {
         use std::sync::atomic::AtomicBool;
@@ -2637,20 +2264,17 @@ mod tests {
         let (entry, _) = enter_key(&conn, &held, to(&base), KeyTarget::route, typed);
         assert!(matches!(entry, Entry::Failed(_)), "{entry:?}");
         assert!(held.holds_for(&base));
-        // Another address, where nothing answers: the key is dropped before anything is tried.
         let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let nowhere = format!("http://{}", closed.local_addr().unwrap());
         drop(closed);
         let (entry, _) = enter_key(&conn, &held, to(&nowhere), KeyTarget::route, typed);
         assert!(matches!(entry, Entry::Failed(_)), "{entry:?}");
         assert!(!held.holds_for(&base), "kept after the address changed");
-        // Held again, then an address that is not one.
         enter_key(&conn, &held, to(&base), KeyTarget::route, typed);
         assert!(held.holds_for(&base));
         let (entry, _) = enter_key(&conn, &held, to("not an address"), KeyTarget::route, typed);
         assert!(matches!(entry, Entry::Failed(_)), "{entry:?}");
         assert!(!held.holds_for(&base), "kept after a bad address");
-        // The certificate authority file is part of what it was typed for.
         let key = |ca: Option<&str>| HeldKey {
             id: 0,
             origin: "https://pluxy.example".into(),
@@ -2667,7 +2291,6 @@ mod tests {
         assert!(held.take("https://pluxy.example", None, false).is_none());
         held.keep_only("https://pluxy.example", Some("/home/me/other.pem"));
         assert!(!held.holds_for("https://pluxy.example"));
-        // Its time ends: it is gone without another try.
         let brief = Held::lasting(Duration::from_millis(50));
         brief.hold(HeldKey {
             until: Instant::now() + brief.hold_for,
@@ -2682,10 +2305,6 @@ mod tests {
         fs::remove_dir_all(dir).ok();
     }
 
-    /// A Tailscale-shaped address (100.64.0.0/10, also ISP shared address space) is over
-    /// Tailscale only when Tailscale carries it from this computer; otherwise it is plain http,
-    /// which the key window says and asks the person to trust. A name that does not resolve, such
-    /// as `.ts.net`, is never taken as Tailscale.
     #[test]
     fn a_tailscale_address_is_over_tailscale_only_when_tailscale_carries_it() {
         let (dir, conn) = unchosen();
@@ -2717,22 +2336,16 @@ mod tests {
             with.summary(),
             "Key for http://100.92.228.112:8317\nOver Tailscale, which encrypts the connection.\nConnects this app to http://100.92.228.112:8317"
         );
-        // This computer's own Tailscale address is not carried by Tailscale.
         let own: SocketAddr = "100.101.1.2:8317".parse().unwrap();
         let mine = target("http://100.101.1.2:8317").route_at(Some(own), &tailnet());
         assert_eq!(mine.link, Some(Link::Plain));
-        // Before it is checked, it is never said to be over Tailscale.
         let unchecked = target(ts);
         assert_eq!(unchecked.link, None);
         assert!(!unchecked.summary().contains("Tailscale"));
-        // A name that resolves to nothing is not routed at all.
         assert!(target("http://.ts.net:8317").route().is_err());
         fs::remove_dir_all(dir).ok();
     }
 
-    /// The status line says "over Tailscale" only when the interfaces of this computer say
-    /// Tailscale carries the address the client goes to: a saved connection after a restart, and
-    /// a new address, have no address checked yet, and Tailscale being off is read as it is.
     #[test]
     fn the_status_line_says_over_tailscale_only_when_the_interfaces_say_it_is() {
         let peer: SocketAddr = "100.92.228.112:8317".parse().unwrap();
@@ -2747,7 +2360,6 @@ mod tests {
         assert_eq!(Link::of_with(&client, &tailnet()), Some(Link::Tailscale));
         assert_eq!(Link::of_with(&client, &lan()), Some(Link::TailscaleOff));
         assert_eq!(Link::of_with(&client, &[]), Some(Link::TailscaleOff));
-        // After a restart: a saved connection with no trust has looked up no address yet.
         let (dir, conn) = unchosen();
         let dirs = conn.lock().unwrap().dirs.clone();
         Settings {
@@ -2764,8 +2376,6 @@ mod tests {
         fs::remove_dir_all(dir).ok();
     }
 
-    /// A client that goes by a name, with no pin, keeps the address a connection resolved it to,
-    /// which the status line checks against the interfaces (`Client::peer`).
     #[test]
     fn a_client_keeps_the_address_its_name_resolved_to() {
         use std::sync::atomic::AtomicBool;
@@ -2788,8 +2398,6 @@ mod tests {
         );
     }
 
-    /// A client that sends only over Tailscale sends nothing when Tailscale does not carry the
-    /// address, checked at each connection: the call fails, and says so.
     #[test]
     fn a_tailscale_only_client_sends_nothing_off_tailscale() {
         use std::sync::atomic::AtomicBool;
@@ -2811,8 +2419,6 @@ mod tests {
         assert!(seen.lock().unwrap().is_empty(), "something was sent");
     }
 
-    /// The call with no key and the call with the key go to the one address the name resolved to
-    /// when the person confirmed it, not to wherever the name points by the time the key is sent.
     #[test]
     fn the_check_and_the_key_go_to_the_address_resolved_once() {
         use std::sync::atomic::AtomicBool;
@@ -2824,7 +2430,6 @@ mod tests {
                 remote.clone(),
                 move |k| if k == right { "ok" } else { "wrong" },
             );
-        // Where the name points: a pluxy that must get nothing.
         let (elsewhere, at_elsewhere) = status_pluxy(remote, |_| "ok");
         let port = elsewhere.rsplit(':').next().unwrap();
         let (dir, conn) = unchosen();
@@ -2849,8 +2454,6 @@ mod tests {
         );
         assert!(at_elsewhere.lock().unwrap().is_empty());
         fs::remove_dir_all(dir).ok();
-        // The route the app takes (`KeyTarget::route`) resolves the name itself and pins what it
-        // found: here `localhost`, which a stand-in that listens on 127.0.0.1 answers at.
         let key = crate::managed::random_key();
         let right = key.clone();
         let remote = std::sync::Arc::new(AtomicBool::new(true));
@@ -2881,7 +2484,6 @@ mod tests {
             Some(addr.ip()),
             "the route did not pin the address its name resolved to"
         );
-        // The first is `peer_of` finding which address takes a connection: it sends nothing.
         assert_eq!(
             *at_stand_in.lock().unwrap(),
             [None, None, Some(format!("Bearer {key}"))]
@@ -2889,9 +2491,6 @@ mod tests {
         fs::remove_dir_all(dir).ok();
     }
 
-    /// Trust in a network comes only from the native key window, for plain http that Tailscale
-    /// does not carry: the page cannot send it, it is asked again for every new address (so it
-    /// never carries over to another), and it is kept with the address it was given for only.
     #[test]
     fn trust_in_a_network_comes_from_the_key_window_and_stays_with_its_address() {
         use std::sync::atomic::AtomicBool;
@@ -2922,7 +2521,6 @@ mod tests {
             }
         };
         let home = "http://pluxy-home.test:8317";
-        // Cancelled at the trust question: nothing with a key was sent, nothing kept.
         let (entry, _) = enter_key(
             &conn,
             &held,
@@ -2932,7 +2530,6 @@ mod tests {
         );
         assert_eq!(entry, Entry::Cancelled);
         assert!(seen.lock().unwrap().iter().all(Option::is_none));
-        // Answered: the trust is kept with that address.
         let (entry, view) = enter_key(
             &conn,
             &held,
@@ -2945,7 +2542,6 @@ mod tests {
         assert_eq!(*asked.borrow(), [true, true]);
         let path = conn.lock().unwrap().dirs.settings();
         assert!(Settings::load(&path).unwrap().trust_network);
-        // The same address again: not asked again.
         let (entry, _) = enter_key(
             &conn,
             &held,
@@ -2955,7 +2551,6 @@ mod tests {
         );
         assert_eq!(entry, Entry::SignedIn);
         assert_eq!(asked.borrow().last(), Some(&false));
-        // Another address: asked again, the trust does not carry over.
         let (entry, _) = enter_key(
             &conn,
             &held,
@@ -2965,7 +2560,6 @@ mod tests {
         );
         assert_eq!(entry, Entry::SignedIn);
         assert_eq!(asked.borrow().last(), Some(&true));
-        // A change of address by the page carries no trust: its calls go only over Tailscale.
         let mut c = conn.lock().unwrap();
         c.change(Change {
             mode: Some(Mode::Remote),
@@ -2974,10 +2568,8 @@ mod tests {
         })
         .unwrap();
         assert!(!Settings::load(&path).unwrap().trust_network);
-        // Not looked up yet: not said to be over Tailscale.
         assert_eq!(c.view().link, Some(Link::TailscaleOff));
         drop(c);
-        // Kept across a restart only with its own address.
         enter_key(
             &conn,
             &held,
@@ -2990,8 +2582,6 @@ mod tests {
         fs::remove_dir_all(dir).ok();
     }
 
-    /// The key window says how the key travels when that is not https, and names the pluxy the
-    /// app runs as pluxy, never core.
     #[test]
     fn the_key_window_says_how_the_key_travels() {
         let (dir, conn) = unchosen();
@@ -3013,7 +2603,6 @@ mod tests {
             trust_network: true,
             ..Settings::default()
         };
-        // Trusted before for this address: said, not asked.
         assert_eq!(
             summary("http://10.0.0.2:37575", "10.0.0.2:37575"),
             "Key for http://10.0.0.2:37575\nOver plain http: anyone on this network can read the key and what the app sends."
@@ -3032,9 +2621,6 @@ mod tests {
         fs::remove_dir_all(dir).ok();
     }
 
-    /// N1: a call taken before the app's core is stopped refuses from the moment the stop
-    /// begins, while the core drains; and no other program can listen on the core's address
-    /// while that call holds the app's copy of its socket.
     #[cfg(target_os = "linux")]
     #[test]
     fn a_caller_refuses_once_its_core_is_being_stopped() {
@@ -3043,8 +2629,6 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let addr =
             crate::managed::listen_addr(&crate::managed::ensure_config(&dir).unwrap()).unwrap();
-        // A core that says it listens on the socket the app gives it, and drains for two
-        // seconds after SIGTERM.
         let program = dir.join("core.sh");
         fs::write(
             &program,
@@ -3080,8 +2664,6 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
-    /// A refused call lets go of the app's copy of the core's socket before it asks for the
-    /// current connection, which waits for the lock a restart holds while it binds that address.
     #[test]
     fn a_retrying_call_lets_go_of_the_socket_before_it_asks_for_the_connection() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -3089,7 +2671,6 @@ mod tests {
         let probe = std::sync::Arc::downgrade(&hold);
         let caller = Caller {
             client: Some(Client::new("http://127.0.0.1:1", None)),
-            // Not signed in: refused with 401 before anything is sent.
             key: None,
             gone: None,
             _hold: Some(hold),
@@ -3243,8 +2824,6 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// A reply without a key the app can use, or a connection changed since the confirmation,
-    /// changes nothing and says the key may have changed (core may have rotated it).
     #[test]
     fn a_rotation_reply_without_a_usable_key_changes_nothing() {
         use std::io::{Read, Write};
@@ -3309,9 +2888,6 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
-    /// A fake core on a free port that reads one rotation request, then answers with body, or,
-    /// with None, holds the connection without answering until the sender is dropped (two
-    /// minutes at most). Returns its address.
     fn one_rotation(
         body: Option<String>,
     ) -> (
@@ -3345,7 +2921,6 @@ mod tests {
         (base, done, server)
     }
 
-    /// A connection in local mode on base whose key old is kept in connection.json.
     fn kept_local(base: &str, old: &str) -> (PathBuf, Dirs, Connection) {
         let dir =
             std::env::temp_dir().join(format!("pluxy-rotate-{}", crate::managed::random_key()));
@@ -3366,8 +2941,6 @@ mod tests {
         (dir, dirs, c)
     }
 
-    /// Core took the rotation and never answered: the app gives up long before the 300 seconds
-    /// other calls may take, since the connection's lock is held meanwhile, and changes nothing.
     #[test]
     fn a_rotation_core_never_answers_gives_up_early_and_changes_nothing() {
         let (base, done, server) = one_rotation(None);
@@ -3393,17 +2966,14 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
-    /// After a rotated key could not be kept, saving the same connection again keeps the key
-    /// the app uses, not the old one core no longer accepts.
     #[test]
-    #[cfg(unix)] // it makes the settings folder read-only with Unix permission bits
+    #[cfg(unix)]
     fn saving_the_connection_after_a_failed_save_keeps_the_rotated_key() {
         use std::os::unix::fs::PermissionsExt;
         let new = crate::managed::random_key();
         let (base, _done, server) = one_rotation(Some(format!(r#"{{"value":"{new}"}}"#)));
         let old = crate::managed::random_key();
         let (dir, dirs, mut c) = kept_local(&base, &old);
-        // Saving fails while the settings folder is read-only.
         let folder = dirs.settings().parent().unwrap().to_path_buf();
         fs::set_permissions(&folder, fs::Permissions::from_mode(0o500)).unwrap();
         let kept = c.rotate_key().map(|r| r.kept);
@@ -3482,7 +3052,6 @@ mod tests {
                 }))
                 .is_err());
         }
-        // Plain http to another computer, never trusted: it sends only over Tailscale.
         let plain = c
             .prepare_key(Some(Change {
                 mode: Some(Mode::Remote),
@@ -3501,8 +3070,6 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
-    /// A connection in local mode on an address nothing listens on, the one the person last
-    /// confirmed, and its folders.
     fn confirmed_local(url: &str, mode: Mode) -> (PathBuf, Dirs, Connection) {
         let dir =
             std::env::temp_dir().join(format!("pluxy-confirmed-{}", crate::managed::random_key()));
@@ -3522,8 +3089,6 @@ mod tests {
         (dir, dirs, c)
     }
 
-    /// The confirmation names the target last confirmed and saved, not the client in memory: a
-    /// connection that failed to come up has no client, but the saved target is still the source.
     #[test]
     fn the_confirmation_names_the_last_confirmed_target_not_the_client() {
         let (dir, _dirs, c) = confirmed_local("http://example.com", Mode::Local);
@@ -3556,11 +3121,6 @@ mod tests {
         fs::remove_dir_all(dir2).unwrap();
     }
 
-    /// Writing the version that runs again (`replacing`): on Windows, which cannot move its
-    /// folder aside while it runs, the core is stopped first. When the write fails, the version
-    /// runs again; when it then does not start either, the version before it runs, with the
-    /// failure recorded. Elsewhere the write happens beside the running core, which keeps
-    /// running.
     #[test]
     fn writing_the_running_version_again_restarts_or_falls_back() {
         let dir =
@@ -3570,8 +3130,6 @@ mod tests {
             core: dir.join("core"),
             cores: dir.join("cores"),
         };
-        // Two programs of the app's own: the real core, and the same with a byte added after it
-        // (a program runs with data after its image).
         let real = crate::managed::real_core();
         let name = real.file_name().unwrap().to_owned();
         let (a, b) = (dir.join("a").join(&name), dir.join("b").join(&name));
@@ -3606,7 +3164,6 @@ mod tests {
         let store = c.store().unwrap();
         let pid = c.core_pid().unwrap();
 
-        // The write fails: id_b runs again (on Windows in a new process, elsewhere the same).
         let err = c
             .replacing(&store, &id_b, || {
                 Err::<(), _>("the write failed".to_string())
@@ -3622,8 +3179,6 @@ mod tests {
             assert_eq!(again, pid, "the core was stopped");
         }
 
-        // The write fails and leaves id_b changed, so it does not start again: on Windows id_a,
-        // the version before it, runs, and id_b's failure is recorded with that selection.
         let program = store.folder(&id_b).join(cores::PROGRAM);
         let err = c
             .replacing(&store, &id_b, || {
@@ -3655,7 +3210,6 @@ mod tests {
         cores::remove_tree(&dir);
     }
 
-    /// Changes the installed file at path as its owner could: writable again, a byte added.
     #[cfg(windows)]
     fn change_installed(path: &Path) {
         use std::io::Write;
@@ -3673,8 +3227,6 @@ mod tests {
     #[cfg(not(windows))]
     fn change_installed(_: &Path) {}
 
-    /// With no saved connection, or the app's own pluxy saved, the confirmation says so, in the
-    /// words a person reads elsewhere: pluxy, never core.
     #[test]
     fn the_confirmation_names_an_unset_or_managed_source() {
         let dir =
@@ -3703,8 +3255,6 @@ mod tests {
             .ends_with("Switches from the pluxy this app runs to http://127.0.0.1:1234"));
     }
 
-    /// A crash during a settings write leaves a temporary file of the writer's own name; the next
-    /// start removes it, and only it: other names, folders and links stay.
     #[cfg(unix)]
     #[test]
     fn a_stale_settings_temporary_file_is_removed_at_startup() {
@@ -3755,7 +3305,6 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
-    /// A fake core that holds a status check until released: signals when the check arrived.
     fn held_status_core(
         key: String,
     ) -> (
@@ -3792,7 +3341,6 @@ mod tests {
         (base, reached, release, server)
     }
 
-    /// Waits for the connection's lock for up to two seconds: false when something keeps it.
     fn lock_is_free(conn: &std::sync::Mutex<Connection>) -> bool {
         let until = Instant::now() + Duration::from_secs(2);
         while Instant::now() < until {
@@ -3805,8 +3353,6 @@ mod tests {
         false
     }
 
-    /// The new key's check is a network call: other commands go on meanwhile, and the key is
-    /// kept only once the check has passed.
     #[test]
     fn the_key_check_does_not_hold_the_connection_lock() {
         let key = crate::managed::random_key();
@@ -3846,8 +3392,6 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
-    /// A connection that changes while the check runs is not overwritten by the key's target:
-    /// nothing is saved and the person is asked to open key entry again.
     #[test]
     fn a_connection_changed_during_the_key_check_refuses_the_key() {
         let key = crate::managed::random_key();
@@ -3957,8 +3501,6 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// A core the person stopped and one that was never started both show `stopped` with no
-    /// detail; `stop_reason` tells them apart. Any start clears it.
     #[test]
     fn the_stop_reason_tells_a_stop_by_the_person_from_one_never_started() {
         let dir = std::env::temp_dir().join(format!(
@@ -4002,17 +3544,14 @@ mod tests {
         );
         let _ = pid;
 
-        // Start clears it.
         c.resume_core().unwrap();
         assert_eq!(reason(&mut c), ("running", None, None));
         c.stop_core();
         drop(c);
 
-        // The next launch, with Start core on launch off: never started.
         let mut c = Connection::open_at_startup(dirs.clone(), None, false);
         assert_eq!(c.core_pid(), None);
         assert_eq!(reason(&mut c), ("stopped", None, Some("not_started")));
-        // A stop by the person while nothing runs says they stopped it; a start clears it again.
         c.stop_by_user().unwrap();
         assert_eq!(reason(&mut c), ("stopped", None, Some("stopped_by_user")));
         c.restart_core().unwrap();
@@ -4022,8 +3561,6 @@ mod tests {
         cores::remove_tree(&dir);
     }
 
-    /// The window's Stop stops only the app's own pluxy: in local and remote mode it is refused
-    /// and the connection stays as it was, signed in to the pluxy it reaches.
     #[test]
     fn stopping_is_refused_for_a_pluxy_the_app_does_not_run() {
         for (mode, url) in [
@@ -4058,9 +3595,6 @@ mod tests {
         }
     }
 
-    /// A remote pluxy is reached over https, or over plain http to another computer (how that may
-    /// go is its route's: `Link`); never over plain http to this computer, `localhost.` included,
-    /// which is local mode's.
     #[test]
     fn remote_means_another_computer() {
         assert_eq!(
@@ -4095,7 +3629,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(unix)] // it makes the settings folder read-only with Unix permission bits
+    #[cfg(unix)]
     fn a_failed_sign_out_keeps_the_kept_key() {
         use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!(
@@ -4150,7 +3684,6 @@ mod tests {
         let mut c = Connection::open(dirs, None);
         let v = c.view();
         assert!(v.signed_in && v.remembered);
-        // Each view is newer than the last, so the tray can drop one that arrives late.
         assert!(c.view().version > v.version);
         assert!(!serde_json::to_string(&v)
             .unwrap()
@@ -4158,9 +3691,6 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
-    /// Adopt refuses the program beside the app when it is the core that came with the app (the
-    /// app installs that itself, with no confirmation), by its size and SHA-256; another program
-    /// there, or a program the person names, is still adopted.
     #[test]
     fn adopt_refuses_the_bundled_core_beside_the_app_only() {
         use crate::bundled_core::Place;
@@ -4170,8 +3700,6 @@ mod tests {
             crate::managed::random_key()
         ));
         fs::create_dir_all(&dir).unwrap();
-        // Programs the store reads on every system (on Windows a PE file): the real core, and
-        // the same with a byte added after it (a program runs with data after its image).
         let program = dir.join(cores::PROGRAM);
         fs::copy(crate::managed::real_core(), &program).unwrap();
         let (sha256, size) = Store::inspect(&program).unwrap();
@@ -4203,7 +3731,6 @@ mod tests {
             e.contains("is the core that came with the app") && e.contains("core 1.2.3"),
             "{e}"
         );
-        // Another program beside the app: adopted as before.
         let other = dir.join("other").join(cores::PROGRAM);
         fs::create_dir_all(other.parent().unwrap()).unwrap();
         fs::copy(&program, &other).unwrap();
@@ -4217,10 +3744,8 @@ mod tests {
                 .unwrap();
         }
         c.refuse_bundled(&other).unwrap();
-        // The person named the program: adopted, even when it is the bundled core's.
         c.settings.core_path = Some(program.display().to_string());
         c.refuse_bundled(&program).unwrap();
-        // An app without a bundled core adopts it.
         c.settings.core_path = None;
         c.bundled = None;
         c.refuse_bundled(&program).unwrap();
@@ -4228,8 +3753,6 @@ mod tests {
     }
 }
 
-/// A path as the key dialog shows it: control characters escaped, so a file name cannot add
-/// lines to the dialog.
 pub(crate) fn shown_path(path: &str) -> String {
     path.chars()
         .map(|c| {

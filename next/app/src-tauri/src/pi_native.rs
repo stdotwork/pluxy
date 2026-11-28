@@ -1,56 +1,3 @@
-//! The native test's check of the Pi setup and launcher, pluxy/pi-setup, through the shared
-//! acceptance flow of an integration (native-test builds with `artifact-test-trust` only). It
-//! drives the real app through the window's own commands, the real native key entry and
-//! confirmations, with the packages and the files `native/pi.ts` made in this run's HOME (Pi's
-//! agent folder as a person keeps it, a stow link, a chezmoi-style root, and folders Pi would not
-//! take) and its stand-in terminal, `pi` and installed copies. Each refusal has a positive control
-//! on the same route:
-//!
-//! - install: pluxy/pi-setup and pluxy/execution install from the curated registry and are enabled
-//!   through their native confirmations, which say "full access to your user account";
-//! - key: the key is typed into native key entry; the window gets only its ID;
-//! - unknown: a preview of a folder whose packages is an object, or whose settings are not JSON,
-//!   pins its files unasked, reports them refused with the reason and changes nothing; a preview of a folder whose adapter is not pluxy's
-//!   succeeds, and a confirmed apply to it is refused and changes nothing; a preview of the
-//!   person's files (a read, asked nothing) reads the state back, with no key;
-//! - apply: asks a native confirmation naming the three files, the key's label and the same-instant
-//!   sentence, never the key; then the files hold exactly the bytes `expect.json` says, owner only
-//!   (0600: settings.json was 0644),
-//!   the adapter folder holds exactly the bundle, and the preview reads the config back as
-//!   configured;
-//! - plugin_update: an installed adapter of an older version, with a file the bundle does not have,
-//!   is updated by a confirmed update of the copy the preview pinned; the folder is exact again
-//!   and no temporary entry is left beside it;
-//! - plugin_uninstall: a confirmed uninstall removes pluxy's entry and the adapter folder, and
-//!   leaves the cliproxyapi file as it was;
-//! - restore: after the person's edit, Restore Backup puts the three originals back, the cache too;
-//! - clear: applied again and edited by the person, Clear takes out only pluxy's values; their own
-//!   entries and settings stay, as the expected bytes say;
-//! - corrupt: applied again, then settings.json made into a file that is not JSON, then one of a
-//!   shape Pi would not take, then cliproxyapi.json of a shape the plugin would not take: each
-//!   preview reports it refused, a confirmed Clear and a confirmed Uninstall are refused and change
-//!   nothing, and Restore Backup puts back the files as they were before that apply and removes the
-//!   adapter folder;
-//! - backups: a Manual Backup, a diff naming the setting the person changed and never its value,
-//!   restore over that edit, delete;
-//! - stow: an apply through the selected links changes only their targets (0640 becomes 0600), the
-//!   links keep their inodes and text, and the adapter folder goes beside the links; once a target is replaced, a confirmed write fails as changed and writes
-//!   nothing; a new preview's restore puts the originals back through the links;
-//! - root: an apply to the selected root creates the files and the adapter folder, the root link
-//!   kept; clear removes them;
-//! - launch: the CLI recipe is the terminal running `pi`, and once `~/.local/bin/pi` and then
-//!   `~/.pi/agent/bin/pi` (which comes first) hold a program, that one. Through the launcher, a
-//!   cancelled confirmation starts nothing; confirmed ones run the stand-in terminal with exactly
-//!   `-e <pi>` in the chosen folder, then `pi` with no arguments, then the installed one in each
-//!   place; none has
-//!   the key or the login canary in its environment;
-//! - uninstall: disabled and removed, no pluxy/pi-setup process is left, and the files are as the
-//!   last step left them;
-//! - audit: the key and the login canary are in no window answer and no confirmation, no temporary
-//!   file is left, and files no step names keep their bytes.
-//!
-//! The auth file is checked after every step. One line on stderr: `native-test: pi <JSON>`.
-
 use super::admission::{ok, press, require, settle, start};
 use super::claude_code::{edit, mode};
 use super::program::processes;
@@ -70,13 +17,10 @@ const EXECUTION: &str = "pluxy/execution";
 const LABEL: &str = "fixture Pi key";
 const CLIENT: &str = "Pi";
 const SAME_INSTANT: &str = "an edit made in the same instant by another program may be lost";
-/// Pi's adapter folder in the agent folder, and the marker pluxy writes in that folder.
 const ADAPTER: &str = "pluxy-cliproxyapi-provider";
 const MARKER: &str = ".pluxy-adapter.json";
-/// A confirmation keeps its Confirm button disabled for a second after it shows.
 const ARMED: Duration = Duration::from_millis(1300);
 
-/// The answers and confirmations the check saw, for the audit.
 #[derive(Default)]
 struct Seen(RefCell<Vec<String>>);
 
@@ -86,7 +30,6 @@ impl Seen {
     }
 }
 
-/// A read operation of the package: its value, failing on an error or a native confirmation.
 fn read_op(main: &Webview, seen: &Seen, op: &str, input: Value) -> Result<Value, String> {
     let (r, asked) = unasked(|| call(main, PACKAGE, op, input.clone()));
     let r = r?;
@@ -96,8 +39,6 @@ fn read_op(main: &Webview, seen: &Seen, op: &str, input: Value) -> Result<Value,
     Ok(r["value"].clone())
 }
 
-/// A write operation of the package from the window, its confirmation (naming every one of
-/// needles and none of hidden) accepted: the window's answer.
 fn confirmed(
     app: &AppHandle,
     main: &Webview,
@@ -131,7 +72,6 @@ fn confirmed(
     Ok(r)
 }
 
-/// A confirmed write that must succeed: its output.
 fn written(
     app: &AppHandle,
     main: &Webview,
@@ -146,7 +86,6 @@ fn written(
     Ok(r["value"].clone())
 }
 
-/// A stand-in's record: its arguments, its folder and its environment, once it is done.
 fn stand_in(records: &Path, name: &str) -> Result<(Vec<String>, String, String), String> {
     wait_for(&format!("the {name} stand-in's record"), || {
         records.join(format!("{name}.done")).exists().then_some(())
@@ -156,7 +95,6 @@ fn stand_in(records: &Path, name: &str) -> Result<(Vec<String>, String, String),
     Ok((argv, r("cwd").trim_end().to_string(), r("env")))
 }
 
-/// Empties records, so the next launch's stand-ins write fresh ones.
 fn clear_records(records: &Path) -> Result<(), String> {
     for e in std::fs::read_dir(records).map_err(|e| e.to_string())? {
         std::fs::remove_file(e.map_err(|e| e.to_string())?.path()).map_err(|e| e.to_string())?;
@@ -164,7 +102,6 @@ fn clear_records(records: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Copies the stand-in to a place, its folders made first (std::fs::copy keeps the exec bit).
 fn place(from: &Path, to: &Path) -> Result<(), String> {
     std::fs::create_dir_all(to.parent().ok_or("no folder")?).map_err(|e| e.to_string())?;
     std::fs::copy(from, to)
@@ -172,7 +109,6 @@ fn place(from: &Path, to: &Path) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// The files under dir, by their path relative to it, with their text (none if dir is not there).
 fn tree(dir: &Path) -> Result<BTreeMap<String, String>, String> {
     fn walk(base: &Path, dir: &Path, out: &mut BTreeMap<String, String>) -> Result<(), String> {
         for e in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
@@ -196,8 +132,6 @@ fn tree(dir: &Path) -> Result<BTreeMap<String, String>, String> {
     Ok(out)
 }
 
-/// The files the bundle installs in the adapter folder: the bundle's files, then pluxy's marker
-/// at the given text.
 fn bundled(x: &Value, marker: &str) -> Result<BTreeMap<String, String>, String> {
     let mut files: BTreeMap<String, String> =
         serde_json::from_value(x["adapter_files"].clone()).map_err(|e| e.to_string())?;
@@ -205,7 +139,6 @@ fn bundled(x: &Value, marker: &str) -> Result<BTreeMap<String, String>, String> 
     Ok(files)
 }
 
-/// The adapter folder holds exactly the files expect names, each with mode 0644.
 fn adapter_is(dir: &Path, expect: &BTreeMap<String, String>) -> Result<(), String> {
     let got = tree(dir)?;
     require(
@@ -292,7 +225,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let mut secret = String::new();
     let mut out = json!({"steps": []});
     let mut passed = |name: &str| out["steps"].as_array_mut().unwrap().push(json!(name));
-    // The auth file is never changed, after every step.
     let untouched = || -> Result<(), String> {
         require(read(&auth) == Some(bytes("auth")), "auth.json changed")
     };
@@ -300,7 +232,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         r.and_then(|()| untouched())
             .map_err(|e| format!("{name}: {e}"))
     };
-    // The input of an apply: the window's values, the pins of a preview and the key's ID.
     let apply_input = |preview: &Value, secret: &str| {
         let mut i = x["settings_input"].clone();
         i["targets"] = preview["targets"].clone();
@@ -308,7 +239,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         i
     };
 
-    // ---- install and enable, each through its full-access confirmation
     step(
         "install",
         (|| {
@@ -343,7 +273,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     };
     let tool_program = tool_program().ok_or("pluxy/pi-setup is not in the store")?;
 
-    // ---- key: native key entry, the window gets only the ID
     step(
         "key",
         (|| {
@@ -358,11 +287,9 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("key");
 
-    // ---- unknown: folders Pi would not take are refused, a foreign adapter is refused on apply
     step(
         "unknown",
         (|| {
-            // Files Pi would not take are pinned all the same and reported refused, with why.
             for (q, says) in [(&unknown, "packages"), (&broken, "JSON")] {
                 let v = read_op(main, &seen, "preview", json!({"folder": txt(q)}))?;
                 let c = &v["pi"];
@@ -373,7 +300,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     format!("the preview of {} should report it refused: {v}", txt(q)),
                 )?;
             }
-            // A folder whose adapter is not pluxy's previews, and a confirmed apply to it is refused.
             let fv = read_op(main, &seen, "preview", json!({"folder": txt(&foreign)}))?;
             require(
                 fv["pi"]["adapter"]["foreign"] == true,
@@ -405,7 +331,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     && read(&foreign_package) == Some(bytes("foreign_package")),
                 "a foreign folder's file changed",
             )?;
-            // The positive control on the same route: the person's files, the default state.
             let v = read_op(main, &seen, "preview", json!({}))?;
             let c = &v["pi"];
             require(
@@ -442,7 +367,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("unknown");
 
-    // ---- apply: the three files hold exactly the expected bytes, and the adapter folder
     step(
         "apply",
         (|| {
@@ -503,7 +427,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("apply");
 
-    // ---- plugin_update: an older adapter, with a file the bundle does not have, is updated
     step(
         "plugin_update",
         (|| {
@@ -517,7 +440,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     && v["pi"]["adapter"]["update"] == true,
                 format!("the stale adapter's preview: {v}"),
             )?;
-            // The preview's pins: its three files and pluxy's copy of the plugin.
             written(
                 app,
                 main,
@@ -551,7 +473,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("plugin_update");
 
-    // ---- plugin_uninstall: pluxy's entry and the adapter folder go, the cliproxyapi file stays
     step(
         "plugin_uninstall",
         (|| {
@@ -587,7 +508,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("plugin_uninstall");
 
-    // ---- restore: the person's edit, then Restore Backup puts the three originals back
     step(
         "restore",
         (|| {
@@ -644,7 +564,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("restore");
 
-    // ---- clear: applied, edited, cleared; only pluxy's values go
     step(
         "clear",
         (|| {
@@ -697,9 +616,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("clear");
 
-    // ---- corrupt: applied files Pi or the plugin would not take (settings.json not JSON, of the
-    // wrong shape, or cliproxyapi.json of the wrong shape); Clear and Uninstall are refused and
-    // change nothing, Restore Backup still puts the files back
     step(
         "corrupt",
         (|| {
@@ -774,7 +690,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("corrupt");
 
-    // ---- backups: a manual backup, diff by name, restore, delete
     step(
         "backups",
         (|| {
@@ -850,11 +765,9 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("backups");
 
-    // ---- stow: only the links' targets change; a replaced target refuses writes
     step(
         "stow",
         (|| {
-            // The links themselves are selected (a link inside a selected folder is refused).
             let stow_sel = json!({"targets": [
                 {"file": txt(&stow_cliproxy)},
                 {"file": txt(&stow_settings)},
@@ -898,13 +811,11 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 read(&dotfiles.join("keep.json")) == Some(bytes("keep")),
                 "a file beside the stow targets changed",
             )?;
-            // The adapter folder is in the stow folder, not among the targets.
             adapter_is(&stow.join(ADAPTER), &bundled(&x, &marker)?)?;
             require(
                 !dotfiles.join(ADAPTER).exists(),
                 "the stow apply put an adapter folder among the targets",
             )?;
-            // The target replaced (as an editor saves, by rename) after a preview.
             let v = read_op(main, &seen, "preview", stow_sel.clone())?;
             let replaced = read(&stow_target_settings).unwrap_or_default();
             let tmp = dotfiles.join("settings.json.new");
@@ -928,7 +839,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 snapshot(&home.join("dotfiles"))? == before,
                 "the refused write changed a file",
             )?;
-            // A new preview's restore puts the originals back through the links.
             let v = read_op(main, &seen, "preview", stow_sel.clone())?;
             written(
                 app,
@@ -959,7 +869,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("stow");
 
-    // ---- root: files inside the selected root are created, then cleared away
     step(
         "root",
         (|| {
@@ -1012,7 +921,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("root");
 
-    // ---- launch: the recipes through the launcher; cancel starts nothing
     step(
         "launch",
         (|| {
@@ -1041,7 +949,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 )
             };
             let in_work = json!({"cwd": work, "terminal": "automatic"});
-            // The CLI: the terminal running pi found on the PATH.
             let recipe = read_op(main, &seen, "recipe", json!({}))?;
             require(
                 recipe
@@ -1056,7 +963,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 &txt(&pi_bin),
                 &txt(&work),
             ];
-            // Cancelled: nothing starts.
             let r = launch(&recipe, in_work.clone(), &needles, true)?;
             require(
                 r["ok"] == false,
@@ -1070,7 +976,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     .is_none(),
                 "a cancelled launch started something",
             )?;
-            // Confirmed: the terminal runs pi in the folder, with no key.
             let r = launch(&recipe, in_work.clone(), &needles, false)?;
             require(r["ok"] == true, format!("the confirmed launch: {r}"))?;
             let (argv, cwd, _) = stand_in(&records, "terminal")?;
@@ -1084,7 +989,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 format!("pi ran with {argv:?} in {cwd}"),
             )?;
             clean(&env, "pi")?;
-            // The place of the install script holds a program: the recipe names it instead.
             clear_records(&records)?;
             place(&installed, &local_bin)?;
             let recipe = read_op(main, &seen, "recipe", json!({}))?;
@@ -1105,7 +1009,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 format!("the installed pi ran with {argv:?} in {cwd}"),
             )?;
             clean(&env, "the installed pi")?;
-            // Pi's own bin folder comes first once it holds a program.
             place(&installed, &agent_bin)?;
             let recipe = read_op(main, &seen, "recipe", json!({}))?;
             require(
@@ -1134,7 +1037,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("launch");
 
-    // ---- uninstall: no tool process is left, the files stay as they are
     step(
         "uninstall",
         (|| {
@@ -1153,7 +1055,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("uninstall");
 
-    // ---- audit
     step(
         "audit",
         (|| {
@@ -1163,7 +1064,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 !seen.iter().any(|t| hidden.iter().any(|h| t.contains(h))),
                 "the key or the login canary reached the window or a confirmation",
             )?;
-            // The adapter's marker is pluxy's own file, not a temporary one.
             let mut left = leftovers(&agent)?;
             left.extend(leftovers(&home.join("dotfiles"))?);
             left.extend(leftovers(&home.join(".local/share/chezmoi"))?);

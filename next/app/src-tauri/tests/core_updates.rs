@@ -1,8 +1,3 @@
-//! The app's own core versions in managed mode (`cores.rs`, through the connection the window's
-//! commands use), with real cores built by Go and releases signed at run time. The native test
-//! (`native/run.ts`) runs the same changes through the real confirmation dialog; these cover the
-//! paths it does not, such as a crash while a candidate starts and hostile archives.
-// Every core here starts from `/proc/self/fd`, which only Linux has.
 #![cfg(target_os = "linux")]
 
 #[path = "support/releases.rs"]
@@ -38,7 +33,6 @@ fn temp(name: &str) -> Temp {
     Temp(d)
 }
 
-/// Cores 1.0.0 and 2.0.0 and the bad candidate, built once for this test program.
 fn built() -> &'static Path {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     DIR.get_or_init(|| {
@@ -47,18 +41,14 @@ fn built() -> &'static Path {
         build_core(&d.join("1.0.0"), "1.0.0");
         build_core(&d.join("2.0.0"), "2.0.0");
         bad_core(&d.join("3.0.0"));
-        // Exits after making its config folder (its working folder) unwritable, so putting the
-        // config back fails.
         script_core(
             &d.join("3.1.0"),
             "chmod 500 .\necho 'pluxy: candidate locked its config folder' >&2\nexit 3",
         );
-        // Exits after making the app's core store unwritable, so recording the failure fails.
         script_core(
             &d.join("3.2.0"),
             "chmod 500 ../cores\necho 'pluxy: candidate locked the store' >&2\nexit 3",
         );
-        // 1.0.0, which first makes the app's core store unwritable while ../lock-now exists.
         script_core(
             &d.join("1.0.0-locking"),
             &format!(
@@ -70,8 +60,6 @@ fn built() -> &'static Path {
     })
 }
 
-/// A source with releases 1.0.0, 2.0.0, a bad-start 3.0.0 and a badly signed 2.1.0, and a
-/// connection in managed mode reading it.
 struct Fixture {
     root: Temp,
     index: PathBuf,
@@ -99,11 +87,9 @@ fn fixture(name: &str) -> Fixture {
         release(&src, &keys, "2.0.0", &pack(&b.join("2.0.0")), true),
         release(&src, &keys, "3.0.0", &pack(&b.join("3.0.0")), true),
         release(&src, &keys, "2.1.0", &pack(&b.join("2.0.0")), false),
-        // Signed as 2.5.0, but the program in it is 2.0.0.
         release(&src, &keys, "2.5.0", &pack(&b.join("2.0.0")), true),
         release(&src, &keys, "3.1.0", &pack(&b.join("3.1.0")), true),
         release(&src, &keys, "3.2.0", &pack(&b.join("3.2.0")), true),
-        // Release versions in the adopted programs' namespace, and one ending in .json.
         release(
             &src,
             &keys,
@@ -166,7 +152,6 @@ fn exe(pid: u32) -> PathBuf {
     std::fs::read_link(format!("/proc/{pid}/exe")).unwrap_or_default()
 }
 
-/// The processes whose program is path.
 fn running(path: &Path) -> usize {
     let want = std::fs::canonicalize(path).unwrap();
     std::fs::read_dir("/proc")
@@ -187,11 +172,8 @@ fn a_missing_core_is_installed_before_connecting_then_updated() {
         "connected with no core: {v:?}"
     );
 
-    // While the person confirms, the window keeps reading the connection and the versions; the
-    // checked copy stays until it is applied.
     let staged = f.conn.prepare_install(&f.keys, "1.0.0").unwrap();
     let _ = (f.conn.view(), f.conn.versions());
-    // The confirmation binds this file by its path.
     assert!(
         staged.path().exists(),
         "reading the versions removed the checked copy"
@@ -210,14 +192,12 @@ fn a_missing_core_is_installed_before_connecting_then_updated() {
     assert_eq!(f.config(), config, "the update changed the config");
     assert_eq!(f.installed(), ["1.0.0", "2.0.0"]);
 
-    // The selection lasts: the next start runs 2.0.0 again.
     f.conn.stop_core();
     let c = Connection::open(dirs(&f.root), None);
     let r = c.caller().call("GET", "/status", None);
     assert_eq!(r.body.unwrap()["version"], "2.0.0");
 }
 
-/// A core the app did not start, on this computer: the sentinel.
 struct Sentinel {
     child: Child,
     dir: Temp,
@@ -277,13 +257,11 @@ fn a_bad_start_restores_the_config_and_runs_the_last_good_core() {
     assert_eq!(v.selected.as_deref(), Some("1.0.0"));
     assert_eq!(f.installed(), ["1.0.0"], "the failed candidate was kept");
 
-    // A core that answers, but is not the version it was signed as, is a bad start too.
     let err = f.install("2.5.0").unwrap_err();
     assert!(err.contains("reports version 2.0.0, not 2.5.0"), "{err}");
     assert_eq!(f.reported(), (200, Some("1.0.0".into())));
     assert_eq!(f.config(), config);
 
-    // Through all of it, and after the app's core stops, the sentinel runs on, untouched.
     f.conn.stop_core();
     assert!(alive(s.child.id()), "the sentinel core was stopped");
     assert_eq!(std::fs::read(s.dir.join("config.json")).unwrap(), before);
@@ -295,8 +273,6 @@ fn a_crash_while_a_candidate_starts_is_undone_at_the_next_start() {
     f.install("1.0.0").unwrap();
     let config = f.config();
     f.conn.stop_core();
-    // What the app leaves when it dies after it marked 2.0.0 the candidate and 2.0.0 broke the
-    // config: the kept config copy, the candidate in the state, a broken config.
     let store = Store::open(&f.root.join("cores")).unwrap();
     ConfigSnapshot::take(&store, &f.root.join("core/config.json")).unwrap();
     let mut st = store.state().unwrap();
@@ -316,8 +292,6 @@ fn a_crash_while_a_candidate_starts_is_undone_at_the_next_start() {
     assert!(store.state().unwrap().candidate.is_none());
 }
 
-/// What the app leaves when it dies while version, the selected one, starts again after a
-/// repair: the kept config copy, version the candidate, a broken config.
 fn crash_while_repairing(f: &Fixture, version: &str) -> Store {
     let store = Store::open(&f.root.join("cores")).unwrap();
     ConfigSnapshot::take(&store, &f.root.join("core/config.json")).unwrap();
@@ -329,8 +303,6 @@ fn crash_while_repairing(f: &Fixture, version: &str) -> Store {
     store
 }
 
-/// N4 at the next start: a repair of the selected version that the app did not finish falls back
-/// to the version before it, which then stays selected; with none before it, no core runs.
 #[test]
 fn a_crash_while_the_selected_version_is_repaired_runs_the_one_before() {
     let mut f = fixture("crash-repair");
@@ -372,8 +344,6 @@ fn a_crash_while_the_selected_version_is_repaired_runs_the_one_before() {
     );
 }
 
-/// Points the connection at a new source, name, holding releases (version, folder to pack),
-/// and returns its key.
 fn use_source(f: &mut Fixture, name: &str, releases: &[(&str, PathBuf)]) -> Keys {
     let src = f.root.join(name);
     std::fs::create_dir_all(&src).unwrap();
@@ -394,8 +364,6 @@ fn use_source(f: &mut Fixture, name: &str, releases: &[(&str, PathBuf)]) -> Keys
     keys
 }
 
-/// A fallback selects a version only once it has run, and never one that is not installed: at
-/// the next start, and after a failed switch.
 #[test]
 fn a_fallback_selects_only_an_installed_version_that_ran() {
     use std::os::unix::fs::PermissionsExt;
@@ -403,7 +371,6 @@ fn a_fallback_selects_only_an_installed_version_that_ran() {
     f.install("1.0.0").unwrap();
     f.install("2.0.0").unwrap();
     f.conn.stop_core();
-    // 1.0.0 changed since it was installed, so it cannot start.
     let program = f.root.join("cores/versions/1.0.0/pluxy");
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
     let mut bytes = std::fs::read(&program).unwrap();
@@ -426,7 +393,6 @@ fn a_fallback_selects_only_an_installed_version_that_ran() {
     assert!(err.contains("core 1.0.0 did not start either"), "{err}");
     drop(c);
 
-    // The version before it is no longer installed: it is not selected at the next start.
     let mut f = fixture("fallback-removed");
     f.install("1.0.0").unwrap();
     f.install("2.0.0").unwrap();
@@ -438,8 +404,6 @@ fn a_fallback_selects_only_an_installed_version_that_ran() {
     assert_eq!(store.state().unwrap().selected.as_deref(), Some("2.0.0"));
     drop(c);
 
-    // After a failed switch: 2.0.0, selected, has lost its folder, so installing it again is a
-    // fresh install, removed when it fails; it is not kept as the version before 1.0.0.
     let mut f = fixture("fallback-fresh");
     f.install("1.0.0").unwrap();
     f.install("2.0.0").unwrap();
@@ -460,12 +424,10 @@ fn a_fallback_selects_only_an_installed_version_that_ran() {
 #[test]
 fn refusals_change_nothing_and_the_same_routes_work() {
     let mut f = fixture("refuse");
-    // No trust roots (a normal build's trust store): refused before the archive is read.
     let home = temp("home");
     let none = pluxy_app::trust::TrustStore::load(&home).unwrap();
     let err = f.conn.prepare_install(&none, "1.0.0").err().unwrap();
     assert!(err.contains("trust not configured"), "{err}");
-    // A bad signature, another key, a changed source, a version not offered.
     let err = f.conn.prepare_install(&f.keys, "2.1.0").err().unwrap();
     assert!(err.contains("signature"), "{err}");
     let other = Keys::new(&f.index);
@@ -492,10 +454,8 @@ fn refusals_change_nothing_and_the_same_routes_work() {
     assert!(f.installed().is_empty());
     assert!(f.conn.view().target.is_none());
 
-    // The same route, with the trusted key and source and a good signature.
     f.install("1.0.0").unwrap();
     f.install("2.0.0").unwrap();
-    // An unknown rollback target is refused; a previously installed one runs.
     let err = f.conn.prepare_rollback("9.9.9").unwrap_err();
     assert!(err.contains("not installed"), "{err}");
     let err = f.conn.prepare_rollback("../x").unwrap_err();
@@ -517,7 +477,6 @@ fn a_changed_installed_core_does_not_start() {
     let mut f = fixture("tamper");
     f.install("1.0.0").unwrap();
     f.conn.stop_core();
-    // The same start, unchanged, runs it.
     let c = Connection::open(dirs(&f.root), None);
     assert_eq!(c.caller().call("GET", "/status", None).status, 200);
     drop(c);
@@ -537,7 +496,6 @@ fn a_changed_installed_core_does_not_start() {
         "{v:?}"
     );
     assert!(c.core_pid().is_none());
-    // A9: the same release installs again over it, through the same checks, and runs.
     let staged = c.prepare_install(&f.keys, "1.0.0").unwrap();
     c.apply(CoreChange::Install(staged)).unwrap();
     assert_eq!(
@@ -546,7 +504,6 @@ fn a_changed_installed_core_does_not_start() {
     );
 }
 
-/// An archive holding entry (a raw tar header) after a good program.
 fn hostile(name: &[u8], kind: u8, data: &[u8]) -> Vec<u8> {
     let gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     let mut b = tar::Builder::new(gz);
@@ -585,7 +542,6 @@ fn archives_with_links_or_escaping_names_are_refused() {
         .iter()
         .map(|(v, name, kind)| release(&root, &keys, v, &hostile(name, *kind, b"x"), true))
         .collect();
-    // The positive control: the same archive with a plain extra file.
     rel.push(release(
         &root,
         &keys,
@@ -640,7 +596,6 @@ fn a_custom_program_runs_only_once_adopted() {
         "the custom program runs without adoption"
     );
 
-    // Changed after the person confirmed it: refused, nothing installed.
     let (path, sha, size) = f.conn.prepare_adopt().unwrap();
     std::fs::copy(built().join("1.0.0/pluxy"), &custom).unwrap();
     let err = f
@@ -674,7 +629,6 @@ fn a_custom_program_runs_only_once_adopted() {
     assert_eq!(running(&custom), 0);
     assert_eq!(f.reported(), (200, Some("1.0.0".into())));
 
-    // N3: a damaged adopted copy does not start, and adopting the program again repairs it.
     use std::os::unix::fs::PermissionsExt;
     f.conn.stop_core();
     let copy = f.root.join(format!("cores/versions/{id}/pluxy"));
@@ -687,7 +641,6 @@ fn a_custom_program_runs_only_once_adopted() {
     let err = c.view().error.unwrap_or_default();
     assert!(err.contains("adopt it again"), "{err}");
     assert!(c.core_pid().is_none());
-    // Choosing the program again saves it, and still runs no damaged copy.
     let err = c
         .change(Change {
             mode: Some(Mode::Managed),
@@ -710,9 +663,6 @@ fn a_custom_program_runs_only_once_adopted() {
     );
 }
 
-/// Adopting the program of the selected adopted version again, when the switch then fails before
-/// it runs: an intact copy, kept as it was, runs again; a damaged one, copied in again, never
-/// ran, so the version before it runs.
 #[test]
 fn adopting_the_selected_program_again_falls_back_only_when_it_was_copied_in() {
     use std::os::unix::fs::PermissionsExt;
@@ -743,11 +693,9 @@ fn adopting_the_selected_program_again_falls_back_only_when_it_was_copied_in() {
     let (r, id) = adopt(&mut f.conn);
     r.unwrap();
     assert_eq!(f.reported(), (200, Some("1.0.0".into())));
-    // From here keeping a copy of the config fails, before the candidate runs.
     std::fs::create_dir(f.root.join("cores/config-last-good.absent")).unwrap();
     let store = Store::open(&f.root.join("cores")).unwrap();
 
-    // The adopted copy is intact: adopting the program again keeps it, and it runs again.
     f.conn
         .change(Change {
             mode: Some(Mode::Managed),
@@ -764,7 +712,6 @@ fn adopting_the_selected_program_again_falls_back_only_when_it_was_copied_in() {
         Some(id.as_str())
     );
 
-    // The adopted copy is damaged: adopting the program again copies it in, so 2.0.0 runs.
     f.conn.stop_core();
     let copy = f.root.join(format!("cores/versions/{id}/pluxy"));
     std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -780,15 +727,12 @@ fn adopting_the_selected_program_again_falls_back_only_when_it_was_copied_in() {
     assert_eq!(st.previous.as_deref(), Some(id.as_str()));
 }
 
-/// The management key in the managed core's config.
 fn management_key(root: &Path) -> String {
     let cfg: Value =
         serde_json::from_slice(&std::fs::read(root.join("core/config.json")).unwrap()).unwrap();
     cfg["management_key"].as_str().unwrap().to_string()
 }
 
-/// A listener on this computer that is not the app's core: it answers every request 200 with a
-/// version, and keeps what it was sent.
 fn impostor(listener: std::net::TcpListener) -> std::sync::Arc<std::sync::Mutex<Vec<u8>>> {
     use std::io::{Read, Write};
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -812,8 +756,6 @@ fn impostor(listener: std::net::TcpListener) -> std::sync::Arc<std::sync::Mutex<
     seen
 }
 
-/// B1-1: a program that says it listens where something else does is not ready, and the key
-/// never goes there.
 #[test]
 fn readiness_never_sends_the_key_to_a_listener_the_core_does_not_own() {
     let mut f = fixture("impostor");
@@ -852,7 +794,6 @@ fn readiness_never_sends_the_key_to_a_listener_the_core_does_not_own() {
     assert_eq!(f.reported(), (200, Some("1.0.0".into())));
 }
 
-/// B1-1: once the app's core has exited, calls do not go to whatever listens on its port next.
 #[test]
 fn calls_stop_when_the_core_is_gone() {
     let mut f = fixture("gone");
@@ -870,7 +811,6 @@ fn calls_stop_when_the_core_is_gone() {
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     assert_eq!(f.conn.view().core.unwrap().state, "stopped");
-    // The app keeps the stopped core's socket, so another listener cannot take its address.
     let seen = std::net::TcpListener::bind(&listen).ok().map(impostor);
     let r = f.conn.caller().call("GET", "/status", None);
     assert_ne!(r.status, 200, "a call reached the new listener");
@@ -881,8 +821,6 @@ fn calls_stop_when_the_core_is_gone() {
     );
 }
 
-/// N1: once the app's core is stopped (as at quit), no call goes to its port: not one taken
-/// before, nor one taken after.
 #[test]
 fn calls_after_a_stop_go_nowhere() {
     let mut f = fixture("stopped");
@@ -892,7 +830,6 @@ fn calls_after_a_stop_go_nowhere() {
         serde_json::from_slice(&std::fs::read(f.root.join("core/config.json")).unwrap()).unwrap();
     let listen = cfg["listen"].as_str().unwrap().to_string();
     f.conn.stop_core();
-    // A caller taken before holds the app's copy of the core's socket.
     assert!(
         std::net::TcpListener::bind(&listen).is_err(),
         "another listener took the address while a caller could still send there"
@@ -900,7 +837,6 @@ fn calls_after_a_stop_go_nowhere() {
     for c in [before, f.conn.caller()] {
         assert_ne!(c.call("GET", "/status", None).status, 200);
     }
-    // Once nothing can send there, the app lets the address go; calls taken now have no address.
     let seen = impostor(
         take_port(&listen, std::time::Duration::from_secs(2))
             .expect("the app kept the stopped core's address"),
@@ -913,15 +849,12 @@ fn calls_after_a_stop_go_nowhere() {
     );
 }
 
-/// The core's listen address, from its config.
 fn listen(root: &Path) -> String {
     let cfg: Value =
         serde_json::from_slice(&std::fs::read(root.join("core/config.json")).unwrap()).unwrap();
     cfg["listen"].as_str().unwrap().to_string()
 }
 
-/// Tries to bind addr for up to t, as another program on this computer would once the core's
-/// port is free.
 fn take_port(addr: &str, t: std::time::Duration) -> Option<std::net::TcpListener> {
     let deadline = std::time::Instant::now() + t;
     loop {
@@ -935,8 +868,6 @@ fn take_port(addr: &str, t: std::time::Duration) -> Option<std::net::TcpListener
     }
 }
 
-/// P8d-f1: after the app's core crashes, no other program can take its port while the app could
-/// still send a call there, so the management key never reaches one.
 #[test]
 fn after_a_crash_the_key_never_reaches_a_program_on_the_cores_port() {
     let mut f = fixture("crash-port");
@@ -965,8 +896,6 @@ fn after_a_crash_the_key_never_reaches_a_program_on_the_cores_port() {
     );
 }
 
-/// P8d-f2: a SIGTERM from outside the app makes the core close its listener and drain; no other
-/// program can take the port then, and no call carries the key to one.
 #[test]
 fn after_an_outside_stop_the_key_never_reaches_a_program_on_the_cores_port() {
     use std::io::Write;
@@ -974,7 +903,6 @@ fn after_an_outside_stop_the_key_never_reaches_a_program_on_the_cores_port() {
     f.install("1.0.0").unwrap();
     let key = management_key(&f.root);
     let addr = listen(&f.root);
-    // A connection with a request still arriving keeps the core draining after the SIGTERM.
     let mut busy = std::net::TcpStream::connect(&addr).unwrap();
     busy.write_all(b"GET /v0/management/status HTTP/1.1\r\n")
         .unwrap();
@@ -990,7 +918,6 @@ fn after_an_outside_stop_the_key_never_reaches_a_program_on_the_cores_port() {
         let _ = tx.send(caller.call("GET", "/status", None).status);
     });
     std::thread::sleep(std::time::Duration::from_millis(500));
-    // The core finishes draining and exits.
     drop(busy);
     let status = rx
         .recv_timeout(std::time::Duration::from_secs(20))
@@ -1010,14 +937,11 @@ fn after_an_outside_stop_the_key_never_reaches_a_program_on_the_cores_port() {
     );
 }
 
-/// N4: a failed repair of the running version runs the version before it, also at the next
-/// start.
 #[test]
 fn a_failed_repair_of_the_selected_version_runs_the_one_before() {
     let mut f = fixture("repair-fails");
     f.install("1.0.0").unwrap();
     f.install("2.0.0").unwrap();
-    // A source whose 2.0.0 breaks its config and exits.
     let src = f.root.join("bad-source");
     std::fs::create_dir_all(&src).unwrap();
     let index = src.join("index.json");
@@ -1054,19 +978,14 @@ fn a_failed_repair_of_the_selected_version_runs_the_one_before() {
     );
 }
 
-/// N4 only for a candidate that was tried: a switch that fails before the candidate runs (here,
-/// keeping a copy of the config fails) runs the selected version again, unless an install
-/// replaced that version's files.
 #[test]
 fn a_switch_that_fails_before_the_candidate_runs_keeps_an_untried_selection() {
     let mut f = fixture("untried");
     f.install("1.0.0").unwrap();
     f.install("2.0.0").unwrap();
     f.conn.stop_core();
-    // A folder where the stale mark of a missing config would be: it cannot be removed.
     std::fs::create_dir(f.root.join("cores/config-last-good.absent")).unwrap();
     let store = Store::open(&f.root.join("cores")).unwrap();
-    // 2.0.0 is selected but stopped; rolling back to it fails before it runs.
     let err = f
         .conn
         .apply(CoreChange::Rollback("2.0.0".into()))
@@ -1075,22 +994,18 @@ fn a_switch_that_fails_before_the_candidate_runs_keeps_an_untried_selection() {
     assert!(err.contains("core 2.0.0 runs again"), "{err}");
     assert_eq!(f.reported(), (200, Some("2.0.0".into())));
     assert_eq!(store.state().unwrap().selected.as_deref(), Some("2.0.0"));
-    // Installing 2.0.0 again replaces its files before keeping the copy fails: 1.0.0 runs.
     let err = f.install("2.0.0").unwrap_err();
     assert!(err.contains("core 1.0.0 runs again"), "{err}");
     assert_eq!(f.reported(), (200, Some("1.0.0".into())));
     assert_eq!(store.state().unwrap().selected.as_deref(), Some("1.0.0"));
 }
 
-/// A fallback whose selection cannot be saved says so, as an unrecorded failure does; the next
-/// start then falls back the same way.
 #[test]
 fn a_fallback_that_cannot_be_recorded_says_so() {
     use std::os::unix::fs::PermissionsExt;
     let mut f = fixture("unrecorded-fallback");
     f.install("1.0.0").unwrap();
     f.install("2.0.0").unwrap();
-    // A source whose 2.0.0 makes the store unwritable and exits.
     let src = f.root.join("locking-source");
     std::fs::create_dir_all(&src).unwrap();
     let index = src.join("index.json");
@@ -1128,10 +1043,6 @@ fn a_fallback_that_cannot_be_recorded_says_so() {
     );
 }
 
-/// A failed repair's end is saved once, with the fallback's selection: when the store turns
-/// unwritable as the version before starts (as if the app died then), nothing of it was
-/// saved, so the next start still sees the candidate and falls back again, rather than running
-/// the failed version.
 #[test]
 fn a_failed_repair_is_recorded_with_its_fallback_in_one_save() {
     use std::os::unix::fs::PermissionsExt;
@@ -1169,7 +1080,6 @@ fn a_failed_repair_is_recorded_with_its_fallback_in_one_save() {
     );
 }
 
-/// B1-3: when the config cannot be put back, no core runs and the next start tries again.
 #[test]
 fn a_failed_config_restore_keeps_the_core_stopped_and_retries_at_start() {
     use std::os::unix::fs::PermissionsExt;
@@ -1187,7 +1097,6 @@ fn a_failed_config_restore_keeps_the_core_stopped_and_retries_at_start() {
     let store = Store::open(&f.root.join("cores")).unwrap();
     assert_eq!(store.state().unwrap().candidate.as_deref(), Some("3.1.0"));
     std::fs::write(core.join("config.json"), b"half written").unwrap();
-    // The next start puts the config back and runs 1.0.0.
     let c = Connection::open(dirs(&f.root), None);
     assert_eq!(std::fs::read(core.join("config.json")).unwrap(), config);
     assert_eq!(
@@ -1196,7 +1105,6 @@ fn a_failed_config_restore_keeps_the_core_stopped_and_retries_at_start() {
     );
 }
 
-/// B1-4: when the failure cannot be recorded, the last good core still runs again.
 #[test]
 fn an_unrecordable_failure_still_runs_the_last_good_core() {
     use std::os::unix::fs::PermissionsExt;
@@ -1206,8 +1114,6 @@ fn an_unrecordable_failure_still_runs_the_last_good_core() {
     std::fs::set_permissions(f.root.join("cores"), std::fs::Permissions::from_mode(0o700)).unwrap();
     assert!(err.contains("candidate locked the store"), "{err}");
     assert_eq!(f.reported(), (200, Some("1.0.0".into())), "{err}");
-    // N2: the candidate is still recorded, but its config was put back already: the next start
-    // keeps the person's edits since.
     let store = Store::open(&f.root.join("cores")).unwrap();
     assert_eq!(store.state().unwrap().candidate.as_deref(), Some("3.2.0"));
     let cfg: Value = serde_json::from_slice(&f.config()).unwrap();
@@ -1226,7 +1132,6 @@ fn an_unrecordable_failure_still_runs_the_last_good_core() {
     assert_eq!(st.failed.unwrap().version, "3.2.0");
 }
 
-/// A8: an unreadable kept config is an error, not a reason to delete the config.
 #[test]
 fn an_unreadable_kept_config_never_deletes_the_config() {
     use std::os::unix::fs::PermissionsExt;
@@ -1248,8 +1153,6 @@ fn an_unreadable_kept_config_never_deletes_the_config() {
     assert!(c.view().error.is_some());
 }
 
-/// A6: release versions cannot take an adopted program's name; adopted names use the whole
-/// SHA-256.
 #[test]
 fn adopted_and_released_names_stay_apart() {
     let mut f = fixture("names");
@@ -1281,7 +1184,6 @@ fn adopted_and_released_names_stay_apart() {
     assert_eq!(f.installed(), [format!("custom-{sha}")]);
 }
 
-/// A7: a FIFO named as the core program is refused without blocking.
 #[test]
 fn a_fifo_is_not_a_core_program() {
     let root = temp("fifo");
@@ -1298,7 +1200,6 @@ fn a_fifo_is_not_a_core_program() {
     assert!(r.unwrap_err().contains("not a regular"));
 }
 
-/// A10: a version named like another version's record is its own version.
 #[test]
 fn a_version_named_like_a_record_installs_beside_it() {
     let f = fixture("json-name");
@@ -1313,7 +1214,6 @@ fn a_version_named_like_a_record_installs_beside_it() {
     assert_eq!(store.list().len(), 2);
 }
 
-/// A4: an installed version's recorded file paths must be plain paths beneath its folder.
 #[test]
 fn recorded_paths_that_leave_the_plain_layout_are_refused() {
     let root = temp("record-paths");
@@ -1335,7 +1235,6 @@ fn recorded_paths_that_leave_the_plain_layout_are_refused() {
     store.program("1.0.0").unwrap();
     let record = root.join("cores/records/1.0.0.json");
     let text = std::fs::read_to_string(&record).unwrap();
-    // The same file, reached another way.
     std::fs::write(
         &record,
         text.replace("\"bundled/x\"", "\"bundled/../bundled/x\""),
