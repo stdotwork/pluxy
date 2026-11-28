@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
 )
 
 func TestRemovePieces(t *testing.T) {
@@ -421,6 +422,131 @@ func TestAccountSecretsCredentialPairUnchanged(t *testing.T) {
 		slices.Sort(got)
 		if !slices.Equal(got, []string{"aaaaaaaa=bbbbbbbb", "bbbbbbbb"}) {
 			t.Errorf("%s: AccountSecrets = %q, want the pair and its value", name, got)
+		}
+	}
+}
+
+func TestSecretNameUnicodeFolding(t *testing.T) {
+	for _, name := range []string{
+		"pa\u017f\u017fword",
+		"pa\u017fsword",
+		"pas\u017fword",
+		"\u017fecret",
+		"client_\u017fecret",
+		"X-Se\u017f\u017fion-Id",
+		"pa\u017f\u017fphra\u017fe",
+		"\u017fignature",
+		"\u212aey",
+		"X-Api-\u212aey",
+		"to\u212aen",
+		"Coo\u212aie",
+		"PA\u017f\u017fWORD",
+	} {
+		if !SecretName(name) {
+			t.Errorf("SecretName(%q) = false, want true", name)
+		}
+	}
+	for _, name := range []string{
+		"model", "content-type", "user-agent", "accept", "request-id", "temperature", "stream",
+		"ba\u017fe_url", "\u212aelvin",
+	} {
+		if SecretName(name) {
+			t.Errorf("SecretName(%q) = true, want false", name)
+		}
+	}
+	for _, name := range []string{
+		"\u017fig",
+		"\u017fas",
+		"sa\u017f",
+		"\u017fa\u017f",
+		"pa\u017f\u017f",
+		"pa\u017f\u017fwd",
+		"pa\u017f\u017fcode",
+		"client_a\u017f\u017fertion",
+		"client-a\u017f\u017fertion",
+		"client.a\u017f\u017fertion",
+		"credential\u017f",
+		"pa\u017f\u017fword",
+		"\u212aey",
+	} {
+		if !secretQueryName(name) {
+			t.Errorf("secretQueryName(%q) = false, want true", name)
+		}
+	}
+	for _, name := range []string{
+		"model", "page", "limit", "format", "alt", "ba\u017fe", "\u212a", "a\u017f\u017fertion",
+	} {
+		if secretQueryName(name) {
+			t.Errorf("secretQueryName(%q) = true, want false", name)
+		}
+	}
+
+	settings := []byte("{\"pa\u017f\u017fword\":\"fake-folded-pw-1\",\"api_\u212aey\":\"fake-folded-key-1\",\"base_url\":\"https://gw.example/v1?pa\u017f\u017f=fake-folded-q-1&\u017fig=fake-folded-sig-1&model=gpt-fake\"}")
+	got := AccountSecrets(Account{Settings: settings})
+	for _, want := range []string{"fake-folded-pw-1", "fake-folded-key-1", "fake-folded-q-1", "fake-folded-sig-1"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("AccountSecrets = %q, missing %q", got, want)
+		}
+	}
+	if slices.Contains(got, "gpt-fake") {
+		t.Errorf("AccountSecrets = %q, unexpectedly includes non-secret query value", got)
+	}
+}
+
+func TestSecretNamesStaySecretUnderFolding(t *testing.T) {
+	secretParts := []string{
+		"auth", "key", "token", "secret", "cookie", "session", "password", "passphrase", "signature",
+	}
+	queryNames := []string{
+		"sig", "sas", "code", "codeverifier", "pwd", "pass", "passwd", "passcode", "jwt",
+		"clientassertion", "credential", "credentials",
+	}
+	byLower := map[byte][]rune{}
+	for r := rune(0); r <= unicode.MaxRune; r++ {
+		if r >= 0xD800 && r <= 0xDFFF {
+			continue
+		}
+		low := strings.ToLower(string(r))
+		if len(low) == 1 && low[0] >= 'a' && low[0] <= 'z' {
+			byLower[low[0]] = append(byLower[low[0]], r)
+		}
+	}
+	for _, part := range secretParts {
+		for _, variant := range []string{part, strings.ToUpper(part), "X-" + part + "-Id", "my_" + part + "_1"} {
+			if !SecretName(variant) {
+				t.Errorf("SecretName(%q) = false, want true", variant)
+			}
+			if !secretQueryName(variant) {
+				t.Errorf("secretQueryName(%q) = false, want true", variant)
+			}
+		}
+		for i := 0; i < len(part); i++ {
+			for _, r := range byLower[part[i]] {
+				variant := part[:i] + string(r) + part[i+1:]
+				if !SecretName(variant) {
+					t.Errorf("SecretName(%q) (U+%04X) = false, want true", variant, r)
+				}
+			}
+		}
+	}
+	for _, name := range queryNames {
+		for _, variant := range []string{name, strings.ToUpper(name), strings.ToUpper(name[:1]) + name[1:]} {
+			if !secretQueryName(variant) {
+				t.Errorf("secretQueryName(%q) = false, want true", variant)
+			}
+		}
+		for i := 0; i < len(name); i++ {
+			for _, r := range byLower[name[i]] {
+				variant := name[:i] + string(r) + name[i+1:]
+				if !secretQueryName(variant) {
+					t.Errorf("secretQueryName(%q) (U+%04X) = false, want true", variant, r)
+				}
+			}
+		}
+	}
+	for _, sep := range []string{"code_verifier", "code-verifier", "code.verifier", "code verifier", "client_assertion", "client-assertion"} {
+		if !secretQueryName(sep) {
+			t.Errorf("secretQueryName(%q) = false, want true", sep)
 		}
 	}
 }

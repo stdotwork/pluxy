@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/casefold"
 	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -271,7 +272,7 @@ func FindRequestLog(dir, id string) string {
 var traceID = regexp.MustCompile(`^[0-9]{14}-[0-9a-f]{16}$`)
 
 func sensitiveName(name string) bool {
-	n := strings.ToLower(name)
+	n := casefold.String(name)
 	for _, s := range []string{"authorization", "api-key", "apikey", "api_key", "token", "secret", "cookie", "password"} {
 		if strings.Contains(n, s) {
 			return true
