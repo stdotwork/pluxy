@@ -12,8 +12,6 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
-// TestConformance runs the extension conformance kit against this extension, with the fake Google
-// login and Cloud Code acting out each scenario on an Antigravity login.
 func TestConformance(t *testing.T) {
 	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
 	conformance.Run(t, conformance.Target{
@@ -74,7 +72,6 @@ func prepareLogin(t *testing.T, s conformance.LoginScenario, method string) conf
 	account := protocol.Account{ID: "conformance", Settings: srv.Settings()}
 	switch s {
 	case conformance.LoginApproved:
-		// The token exchange sends the app's own client ID and secret, and the login asked for none.
 		t.Cleanup(func() {
 			forms := srv.TokenForms()
 			if len(forms) != 1 || forms[0].Get("grant_type") != "authorization_code" ||
@@ -100,8 +97,6 @@ func prepareLogin(t *testing.T, s conformance.LoginScenario, method string) conf
 	return conformance.LoginSetup{}
 }
 
-// browserUser plays the user of the browser login: it opens the sign-in URL without following the
-// redirect and pastes back the address the browser was sent to.
 func browserUser(t *testing.T, p protocol.Prompt) map[string]string {
 	t.Helper()
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}

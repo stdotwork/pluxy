@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// TestMain gives the tests a home folder of their own: a core they start scans the machine's
-// home, config and cache folders for client tools.
 func TestMain(m *testing.M) {
 	home, err := os.MkdirTemp("", "pluxy-cli-test-home-")
 	if err != nil {
@@ -28,7 +26,7 @@ func TestMain(m *testing.M) {
 	} {
 		os.Setenv(k, v)
 	}
-	os.Unsetenv("PLUXY_HOME") // pluxy's home is found from the folders above
+	os.Unsetenv("PLUXY_HOME")
 	code := m.Run()
 	os.RemoveAll(home)
 	os.Exit(code)

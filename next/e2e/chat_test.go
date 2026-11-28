@@ -1,5 +1,3 @@
-// Package e2e drives the built pluxy binary over HTTP the way a client does, with the
-// openai-compatible provider extension in front of a fake upstream server.
 package e2e
 
 import (
@@ -49,9 +47,6 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// ownHome gives the tests, and every core they start, a home folder of their own under dir, so
-// no test reads or writes the real one (a first start scans the machine's client tools). Go's own
-// caches stay where they are, so a test that builds or runs Go code finds them.
 func ownHome(dir string) error {
 	out, err := exec.Command("go", "env", "GOCACHE", "GOMODCACHE", "GOPATH").Output()
 	if err != nil {
@@ -69,14 +64,13 @@ func ownHome(dir string) error {
 	}
 	os.Setenv("HOME", home)
 	os.Setenv("USERPROFILE", home)
-	os.Unsetenv("PLUXY_HOME") // pluxy's home is found from HOME and XDG_DATA_HOME, below
+	os.Unsetenv("PLUXY_HOME")
 	for _, k := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"} {
 		os.Setenv(k, filepath.Join(home, strings.ToLower(strings.TrimPrefix(k, "XDG_"))))
 	}
 	return nil
 }
 
-// build compiles core and the extensions and writes each extension's manifest next to it.
 func build(dir string) error {
 	for _, b := range []struct{ out, pkg string }{
 		{"pluxy", "../cmd/pluxy"},
@@ -121,14 +115,13 @@ func build(dir string) error {
 	return nil
 }
 
-// upstream is a fake OpenAI-compatible server that records what it receives.
 type upstream struct {
 	*httptest.Server
 	mu        sync.Mutex
 	bodies    [][]byte
 	auth      []string
-	release   chan struct{} // the streamed reply pauses after its first text chunk until closed
-	cancelled chan struct{} // closed when a streamed request's context ends early
+	release   chan struct{}
+	cancelled chan struct{}
 	respond   func(w http.ResponseWriter, r *http.Request, body []byte)
 }
 
@@ -156,7 +149,6 @@ func (u *upstream) received() ([][]byte, []string) {
 	return append([][]byte(nil), u.bodies...), append([]string(nil), u.auth...)
 }
 
-// streamReply answers like OpenAI's streaming Chat Completions with usage included.
 func (u *upstream) streamReply(w http.ResponseWriter, r *http.Request, _ []byte) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	f := w.(http.Flusher)
@@ -182,16 +174,13 @@ func (u *upstream) streamReply(w http.ResponseWriter, r *http.Request, _ []byte)
 	chunk(`[DONE]`)
 }
 
-// startCore runs the pluxy binary against u and returns its base URL. Each option may change
-// the config before core starts.
 func startCore(t *testing.T, u *upstream, options ...func(cfg map[string]any)) string {
 	t.Helper()
 	base, _ := startCoreLogged(t, u, options...)
 	return base
 }
 
-// lineWriter is an io.Writer that passes each complete line written to it to fn, without its line
-// ending. exec calls Write from one goroutine, and flush is called after Wait returns.
+// exec calls Write from one goroutine, and flush is called after Wait returns.
 type lineWriter struct {
 	buf []byte
 	fn  func(line string)
@@ -209,7 +198,6 @@ func (w *lineWriter) Write(p []byte) (int, error) {
 	}
 }
 
-// flush passes on a last line that has no line ending.
 func (w *lineWriter) flush() {
 	if len(w.buf) > 0 {
 		w.fn(string(w.buf))
@@ -217,7 +205,6 @@ func (w *lineWriter) flush() {
 	}
 }
 
-// coreLog collects the lines core writes to stderr.
 type coreLog struct {
 	mu    sync.Mutex
 	lines []string
@@ -229,7 +216,6 @@ func (l *coreLog) add(line string) {
 	l.lines = append(l.lines, line)
 }
 
-// contains reports whether a line of core's log so far contains s.
 func (l *coreLog) contains(s string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -241,7 +227,6 @@ func (l *coreLog) contains(s string) bool {
 	return false
 }
 
-// waitFor returns core's log once a line contains s, failing the test if none does in time.
 func (l *coreLog) waitFor(t *testing.T, s string) string {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -259,7 +244,6 @@ func (l *coreLog) waitFor(t *testing.T, s string) string {
 	}
 }
 
-// startCoreLogged is startCore that also returns core's log.
 func startCoreLogged(t *testing.T, u *upstream, options ...func(cfg map[string]any)) (string, *coreLog) {
 	t.Helper()
 	cfg := map[string]any{
@@ -281,22 +265,18 @@ func startCoreLogged(t *testing.T, u *upstream, options ...func(cfg map[string]a
 	return runCoreLogged(t, cfg)
 }
 
-// runCore runs the pluxy binary with config cfg and returns its base URL.
 func runCore(t *testing.T, cfg map[string]any) string {
 	t.Helper()
 	base, _ := runCoreLogged(t, cfg)
 	return base
 }
 
-// runCoreLogged is runCore that also returns core's log.
 func runCoreLogged(t *testing.T, cfg map[string]any) (string, *coreLog) {
 	t.Helper()
 	base, _, logs := runCoreArgs(t, cfg)
 	return base, logs
 }
 
-// runCoreArgs runs the pluxy binary with config cfg and extra command-line arguments, and
-// returns its base URL, the path of its config file and its log.
 func runCoreArgs(t *testing.T, cfg map[string]any, args ...string) (string, string, *coreLog) {
 	t.Helper()
 	dir := t.TempDir()
@@ -309,14 +289,11 @@ func runCoreArgs(t *testing.T, cfg map[string]any, args ...string) (string, stri
 	return base, path, logs
 }
 
-// runCoreFile runs the pluxy binary with the config file at path and extra command-line
-// arguments, and returns its base URL and its log.
 func runCoreFile(t *testing.T, path string, args ...string) (string, *coreLog) {
 	t.Helper()
 	return runCoreBin(t, filepath.Join(binDir, "pluxy"), path, args...)
 }
 
-// runCoreBin is runCoreFile for the program at bin, which may be built with other tags.
 func runCoreBin(t *testing.T, bin, path string, args ...string) (string, *coreLog) {
 	t.Helper()
 	base, logs, err := startCoreBin(t, bin, path, args...)
@@ -326,22 +303,17 @@ func runCoreBin(t *testing.T, bin, path string, args ...string) (string, *coreLo
 	return base, logs
 }
 
-// startCoreBin is runCoreBin that returns why core did not start instead of failing the test. The
-// log is returned in every case.
 func startCoreBin(t *testing.T, bin, path string, args ...string) (string, *coreLog, error) {
 	t.Helper()
 	return startCoreArgv(t, bin, append([]string{"-config", path}, args...)...)
 }
 
-// startCoreArgv is startCoreBin with the program's whole command line after its name.
 func startCoreArgv(t *testing.T, bin string, argv ...string) (string, *coreLog, error) {
 	t.Helper()
 	base, logs, _, err := startCoreEnv(t, nil, bin, argv...)
 	return base, logs, err
 }
 
-// testHomeEnv is the environment that gives a program home as its home, config, data, state and
-// cache folder: core scans those for client tools.
 func testHomeEnv(home string) []string {
 	xdg := filepath.Join(home, ".xdg")
 	return []string{
@@ -355,14 +327,11 @@ func testHomeEnv(home string) []string {
 	}
 }
 
-// startCoreEnv is startCoreArgv with the whole environment env (nil: this process's with a home
-// folder of the test's own) that also returns a stop, which ends core before the test does.
 func startCoreEnv(t *testing.T, env []string, bin string, argv ...string) (string, *coreLog, func(), error) {
 	t.Helper()
 	return startCoreDir(t, env, "", bin, argv...)
 }
 
-// startCoreDir is startCoreEnv run in the folder dir ("": this process's).
 func startCoreDir(t *testing.T, env []string, dir, bin string, argv ...string) (string, *coreLog, func(), error) {
 	t.Helper()
 	if env == nil {
@@ -377,8 +346,7 @@ func startCoreDir(t *testing.T, env []string, dir, bin string, argv ...string) (
 	cmd.WaitDelay = 10 * time.Second
 	addr := make(chan string, 1)
 	// Core's stderr goes through a writer, so os/exec copies it on a goroutine of its own and
-	// Wait does not return before it has copied every line. Each line is logged before the
-	// test's cleanup is done, never after the test has ended.
+	// Wait does not return before it has copied every line.
 	w := &lineWriter{fn: func(line string) {
 		t.Logf("core: %.4096s", line)
 		logs.add(line)
@@ -397,13 +365,12 @@ func startCoreDir(t *testing.T, env []string, dir, bin string, argv ...string) (
 	go func() {
 		_ = cmd.Wait()
 		w.flush()
-		close(addr) // core exited
+		close(addr)
 		close(exited)
 	}()
 	stop := sync.OnceFunc(func() {
 		// A connection the client dialled but never sent a request on counts as busy to
-		// core's http.Server.Shutdown until it is 5 s old; closing the idle ones lets core
-		// stop at once.
+		// core's http.Server.Shutdown until it is 5 s old.
 		http.DefaultClient.CloseIdleConnections()
 		cancel()
 		<-exited
@@ -420,18 +387,11 @@ func startCoreDir(t *testing.T, env []string, dir, bin string, argv ...string) (
 	}
 }
 
-// startCoreStoppable is startCoreArgv that also returns a function that stops core and waits for
-// it to exit, as the test's cleanup does when it was not called.
 func startCoreStoppable(t *testing.T, bin string, argv ...string) (string, *coreLog, func(), error) {
 	t.Helper()
 	return startCoreEnv(t, nil, bin, argv...)
 }
 
-// startOnFreePort starts core at bin on the config file at path, which content makes with a port
-// that freePort picked. A port can be taken after freePort returns and before core binds it; core
-// then exits with "address already in use". The file is then written again with another port and
-// core started again, up to five times: the retry TestPprofReloadStartsMovesAndStops makes for a
-// reload. It returns the address core reports, the port content was made with and core's log.
 func startOnFreePort(t *testing.T, bin, path string, content func(port int) []byte, args ...string) (string, int, *coreLog) {
 	t.Helper()
 	for attempt := 1; ; attempt++ {
@@ -491,7 +451,6 @@ type chunk struct {
 	} `json:"usage"`
 }
 
-// readData returns the payload of the next SSE data line.
 func readData(t *testing.T, r *bufio.Reader) string {
 	t.Helper()
 	for {
@@ -505,8 +464,6 @@ func readData(t *testing.T, r *bufio.Reader) string {
 	}
 }
 
-// The slice's main check: a streamed reply through core from a fake upstream, arriving
-// incrementally, with the request passed through untouched and the account's key used upstream.
 func TestStreamingChatThroughExtension(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = u.streamReply
@@ -529,7 +486,6 @@ func TestStreamingChatThroughExtension(t *testing.T) {
 	var sawRole bool
 	var finish string
 	var usage *chunk
-	// Read until "Hello" arrives; the upstream is still holding the rest of the reply.
 	for !strings.Contains(text.String(), "Hello") {
 		var c chunk
 		if err := json.Unmarshal([]byte(readData(t, r)), &c); err != nil {
@@ -639,11 +595,6 @@ func TestNonStreamingChat(t *testing.T) {
 	}
 }
 
-// A non-streamed request whose upstream streams a reply with two choices gets the second
-// choice whole, as a message put together from its fragments the way OpenAI's SDK does: text
-// joined, a tool call's arguments joined by tool index, its finish reason and logprobs kept.
-// The reviewer's case came back with three choices, the extra two being index 1 fragments; an
-// upstream may also finish a choice in a fragment without a delta.
 func TestNonStreamingChatPutsOtherChoicesTogether(t *testing.T) {
 	for _, last := range []string{
 		`{"index":1,"delta":{},"finish_reason":"tool_calls"}`,
@@ -740,7 +691,6 @@ func TestClientKeyRequired(t *testing.T) {
 	}
 }
 
-// A client that goes away mid-stream cancels the upstream request.
 func TestClientDisconnectCancelsUpstream(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = u.streamReply
@@ -761,10 +711,6 @@ func TestClientDisconnectCancelsUpstream(t *testing.T) {
 	}
 }
 
-// What a Chat reply keeps of the upstream's reply besides its content counts toward core's 64 MiB
-// limit on a non-streamed reply: reply-level fields such as system_fingerprint, and the usage
-// object with fields the model has no place for. The reviewer's case: an 8 MiB fingerprint and
-// 60 MiB of text came back as a 200 of 71,303,351 bytes.
 func TestNonStreamingChatCountsKeptFields(t *testing.T) {
 	t.Parallel()
 	big := strings.Repeat("f", 8<<20)
@@ -802,8 +748,6 @@ func TestNonStreamingChatCountsKeptFields(t *testing.T) {
 	}
 }
 
-// The upstream's response id and model, which Messages and Gemini replies carry, count toward
-// core's 64 MiB limit on a non-streamed reply.
 func TestNonStreamingReplyCountsIDAndModel(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ path, body string }{
@@ -838,8 +782,6 @@ func TestNonStreamingReplyCountsIDAndModel(t *testing.T) {
 	}
 }
 
-// The upstream's usage object, which Responses, Messages and Gemini aggregators keep with fields
-// they have no place for, counts toward core's 64 MiB limit on a non-streamed reply.
 func TestNonStreamingReplyCountsUsage(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ path, body string }{
@@ -874,10 +816,6 @@ func TestNonStreamingReplyCountsUsage(t *testing.T) {
 	}
 }
 
-// A non-streamed request whose upstream answers with a stream larger than core will collect
-// gets a clear error, and core cancels the upstream request instead of reading it all. Chat,
-// Responses, Messages and Gemini clients collect the reply in different aggregators; all are
-// bounded.
 func TestNonStreamingReplyIsBounded(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ path, body string }{
@@ -889,7 +827,7 @@ func TestNonStreamingReplyIsBounded(t *testing.T) {
 		path, body := c.path, c.body
 		t.Run(path, func(t *testing.T) {
 			t.Parallel()
-			const total = 128 << 20 // twice core's 64 MiB limit
+			const total = 128 << 20
 			u := newUpstream(t)
 			u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 				w.Header().Set("Content-Type", "text/event-stream")

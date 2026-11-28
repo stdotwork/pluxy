@@ -11,8 +11,6 @@ import (
 	"testing"
 )
 
-// A chat model answers an embedding call with a 404 that names it. That must not block the
-// model's generation on any account, and the embedding moves on to another account that may serve it.
 func TestEmbedding404DoesNotBlockGeneration(t *testing.T) {
 	const model = "gemini-2.5-flash"
 	const notEmbeddable = `{"error":{"code":404,"message":"models/gemini-2.5-flash is not found for API version v1beta, or is not supported for embedContent.","status":"NOT_FOUND"}}`

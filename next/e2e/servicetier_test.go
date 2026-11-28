@@ -18,13 +18,6 @@ import (
 	"github.com/stdotwork/pluxy/next/extensions/gemini/geminitest"
 )
 
-// An account's base_url decides what Claude takes. At a host that is not Anthropic's own (the fake
-// here, as a third-party host would be) a request in another format carries no service tier: a
-// host may refuse a field it does not list. Only a Responses client's priority tier still goes as
-// fast mode, with the beta Anthropic requires, as it did before other formats' did. At Anthropic's
-// own API every format's tier is carried (TestServiceTierToFastMode in the extension's tests, with
-// no network). The old core records no such translations, so this is checked at the HTTP seam: core
-// serves the client, the Claude extension sends the request, and the fake Anthropic API records it.
 func TestServiceTierToClaude(t *testing.T) {
 	srv := claudetest.New(t)
 	base := startClaudeCore(t)
@@ -32,7 +25,7 @@ func TestServiceTierToClaude(t *testing.T) {
 
 	for _, c := range []struct {
 		name, path, body string
-		speed, tier      string // the upstream body's speed and service_tier; "" for none
+		speed, tier      string
 		fastBeta         bool
 	}{
 		{"chat priority", "/v1/chat/completions", `{"model":"claude-opus-4-6","service_tier":"priority","messages":[{"role":"user","content":"Hi"}]}`, "", "", false},
@@ -76,13 +69,6 @@ func TestServiceTierToClaude(t *testing.T) {
 	}
 }
 
-// What Codex takes depends on the account's base_url. At a host that is not one of the two defaults
-// (OpenAI's API and the ChatGPT backend; the fake here, as a third-party host would be) a request in
-// another format carries neither a service tier nor a verbosity, since a host may refuse a field it
-// does not list, and the subscription's routing hint names no tier. A Responses client's own body
-// goes as it came, through Codex's filter (priority and ultrafast stay). The same translations at
-// the default hosts are checked without the network in the extension's tests
-// (TestServiceTierTranslated, TestVerbosityTranslated).
 func TestServiceTierToCodex(t *testing.T) {
 	srv := codextest.New(t)
 	base := runCore(t, map[string]any{
@@ -116,7 +102,7 @@ func TestServiceTierToCodex(t *testing.T) {
 
 	for _, c := range []struct {
 		name, path, body string
-		tier             string // service_tier of the upstream body; "" for none
+		tier             string
 	}{
 		{"chat priority", "/v1/chat/completions", `{"model":"gpt-6.1-sol","service_tier":"priority","messages":[{"role":"user","content":"Hi"}]}`, ""},
 		{"chat fast", "/v1/chat/completions", `{"model":"gpt-6.1-sol","service_tier":"fast","messages":[{"role":"user","content":"Hi"}]}`, ""},
@@ -127,7 +113,6 @@ func TestServiceTierToCodex(t *testing.T) {
 		{"messages standard_only", "/v1/messages", `{"model":"gpt-6.1-sol","max_tokens":50,"service_tier":"standard_only","messages":[{"role":"user","content":"Hi"}]}`, ""},
 		{"gemini priority", "/v1beta/models/gpt-6.1-sol:generateContent", `{"serviceTier":"priority","contents":[{"role":"user","parts":[{"text":"Hi"}]}]}`, ""},
 		{"chat none", "/v1/chat/completions", `{"model":"gpt-6.1-sol","messages":[{"role":"user","content":"Hi"}]}`, ""},
-		// A Responses client's own body goes as it came.
 		{"responses priority", "/v1/responses", `{"model":"gpt-6.1-sol","service_tier":"priority","input":"Hi"}`, "priority"},
 		{"responses ultrafast", "/v1/responses", `{"model":"gpt-6.1-sol","service_tier":"ultrafast","input":"Hi"}`, "ultrafast"},
 		{"responses flex", "/v1/responses", `{"model":"gpt-6.1-sol","service_tier":"flex","input":"Hi"}`, ""},
@@ -174,7 +159,6 @@ func TestServiceTierToCodex(t *testing.T) {
 	}
 }
 
-// wireReplies are the smallest replies each upstream wire accepts.
 var wireReplies = map[string]string{
 	"chat":      `{"id":"c1","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"Done."},"finish_reason":"stop"}]}`,
 	"responses": `{"id":"r1","object":"response","created_at":1,"status":"completed","model":"m","output":[{"type":"message","id":"m1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Done."}]}]}`,
@@ -182,14 +166,6 @@ var wireReplies = map[string]string{
 	"gemini":    `{"candidates":[{"content":{"role":"model","parts":[{"text":"Done."}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":1,"totalTokenCount":2}}`,
 }
 
-// A client's own service tier and verbosity reach an OpenAI-compatible upstream as it sent them,
-// and a request in another format goes to a third-party host (any base URL not listed in the
-// extension's tierHosts) with neither: nothing says that host's API takes them, and it may refuse a
-// field it does not list. The request still succeeds. The same requests to the vendors whose
-// documentation names the fields (api.openai.com, api.anthropic.com and
-// generativelanguage.googleapis.com) are checked without the network in the extension's own tests
-// (TestServiceTierToDocumentedHosts), since a core test cannot reach those hosts. The old core
-// records no such translations, so this is checked at the HTTP seam, with a fake upstream per wire.
 func TestServiceTierAcrossWires(t *testing.T) {
 	const prompt = `[{"role":"user","content":"Hi"}]`
 	clients := map[string]struct{ path, body string }{
@@ -203,9 +179,6 @@ func TestServiceTierAcrossWires(t *testing.T) {
 		"gemini-priority":    {"/v1beta/models/m:generateContent", `{"serviceTier":"priority","contents":[{"role":"user","parts":[{"text":"Hi"}]}]}`},
 		"gemini-standard":    {"/v1beta/models/m:generateContent", `{"serviceTier":"standard","contents":[{"role":"user","parts":[{"text":"Hi"}]}]}`},
 	}
-	// want is, per client and wire, the fields of the upstream body that say a tier or a
-	// verbosity: "service_tier", "verbosity", "text.verbosity", "speed" or "serviceTier" with the
-	// value; none for an upstream that is sent neither.
 	want := map[string]map[string]map[string]string{
 		"chat-priority":      {"chat": {"service_tier": "priority", "verbosity": "low"}, "responses": {"service_tier": "priority", "text.verbosity": "low"}, "messages": {}, "gemini": {"serviceTier": "priority"}},
 		"chat-fast":          {"chat": {"service_tier": "fast"}, "responses": {"service_tier": "fast"}, "messages": {}, "gemini": {"serviceTier": "priority"}},
@@ -223,21 +196,16 @@ func TestServiceTierAcrossWires(t *testing.T) {
 				t.Fatalf("no expectation for %s on %s", name, wire)
 			}
 			t.Run(name+" to "+wire, func(t *testing.T) {
-				// The wants above are the fields at a vendor that documents them; a third-party host
-				// gets them only from a client of its own wire, whose body goes as it came.
 				wantHere := want[name][wire]
 				if client, _, _ := strings.Cut(name, "-"); client != wire {
 					wantHere = map[string]string{}
 				}
-				// A request to a Messages wire needs an Anthropic-Version header only from its own
-				// clients, so none is sent for the others.
 				var mu sync.Mutex
 				var bodies [][]byte
 				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					b, _ := io.ReadAll(r.Body)
 					w.Header().Set("Content-Type", "application/json")
 					if r.Method != http.MethodPost {
-						// The account check and the model list.
 						io.WriteString(w, `{"data":[]}`)
 						return
 					}
@@ -306,23 +274,18 @@ func TestServiceTierAcrossWires(t *testing.T) {
 	}
 }
 
-// Under the reject drop policy a tier the upstream's wire cannot say refuses the request before it
-// reaches the upstream, naming the field the client wrote it in; one it can say goes.
 func TestServiceTierRejectPolicy(t *testing.T) {
 	for _, c := range []struct {
 		name, path, body, wire string
-		dropped                string // the field the refusal names; "" when the request goes
+		dropped                string
 	}{
 		{"chat priority to messages", "/v1/chat/completions", `{"model":"m","service_tier":"priority","messages":[{"role":"user","content":"Hi"}]}`, "messages", "service_tier"},
 		{"chat flex to messages", "/v1/chat/completions", `{"model":"m","service_tier":"flex","messages":[{"role":"user","content":"Hi"}]}`, "messages", "service_tier"},
 		{"chat verbosity to gemini", "/v1/chat/completions", `{"model":"m","verbosity":"low","messages":[{"role":"user","content":"Hi"}]}`, "gemini", "verbosity"},
 		{"chat auto to gemini", "/v1/chat/completions", `{"model":"m","service_tier":"auto","messages":[{"role":"user","content":"Hi"}]}`, "gemini", "service_tier"},
-		// A third-party host's API is not known to take a tier, so these are refused too; at the
-		// vendors that document them they go (extensions/openai-compatible TestServiceTierRejectPolicy).
 		{"messages fast to chat", "/v1/messages", `{"model":"m","max_tokens":9,"speed":"fast","messages":[{"role":"user","content":"Hi"}]}`, "chat", "speed"},
 		{"gemini flex to responses", "/v1beta/models/m:generateContent", `{"serviceTier":"flex","contents":[{"role":"user","parts":[{"text":"Hi"}]}]}`, "responses", "serviceTier"},
 		{"chat auto to messages", "/v1/chat/completions", `{"model":"m","service_tier":"auto","messages":[{"role":"user","content":"Hi"}]}`, "messages", "service_tier"},
-		// A client's own request goes whatever the host.
 		{"chat flex to chat", "/v1/chat/completions", `{"model":"m","service_tier":"flex","messages":[{"role":"user","content":"Hi"}]}`, "chat", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -332,7 +295,6 @@ func TestServiceTierRejectPolicy(t *testing.T) {
 				io.Copy(io.Discard, r.Body)
 				w.Header().Set("Content-Type", "application/json")
 				if r.Method != http.MethodPost {
-					// The account check and the model list.
 					io.WriteString(w, `{"data":[]}`)
 					return
 				}
@@ -382,9 +344,6 @@ func TestServiceTierRejectPolicy(t *testing.T) {
 	}
 }
 
-// serviceTierCore runs core with one OpenAI-compatible account on a wire, at a local fake upstream:
-// a third-party host, as far as the extension can tell. It returns core's address and the number
-// of generation requests and the last generation body the upstream got.
 func serviceTierCore(t *testing.T, wire, policy string) (base string, got func() (int, []byte)) {
 	t.Helper()
 	var mu sync.Mutex
@@ -425,10 +384,8 @@ func serviceTierCore(t *testing.T, wire, policy string) (base string, got func()
 	}
 }
 
-// A Responses client's service tier and verbosity do not go to a third-party host: nothing says its
-// API takes them (Mistral's Chat request, for one, refuses a field it does not list), so a request
-// translated to its wire goes without them and still succeeds, as it did before they were carried
-// across formats. The Codex CLI sends a verbosity on its own.
+// Mistral's Chat request, for one, refuses a field it does not list. The Codex CLI sends a
+// verbosity on its own.
 func TestServiceTierThirdPartyHost(t *testing.T) {
 	const body = `{"model":"m","service_tier":"priority","text":{"verbosity":"low"},"input":"Hi"}`
 	for _, wire := range []string{"chat", "messages", "gemini"} {
@@ -457,9 +414,6 @@ func TestServiceTierThirdPartyHost(t *testing.T) {
 	}
 }
 
-// Under the reject drop policy the same request is refused before it reaches the upstream, as it was
-// before a tier and a verbosity were carried across formats: the service tier and the verbosity are
-// among what the Chat wire cannot carry.
 func TestServiceTierThirdPartyHostReject(t *testing.T) {
 	base, got := serviceTierCore(t, "chat", "reject")
 	resp := postPath(t, context.Background(), base, "/v1/responses", clientKey,
@@ -472,10 +426,6 @@ func TestServiceTierThirdPartyHostReject(t *testing.T) {
 	}
 }
 
-// A Gemini account whose base_url is not the Gemini API's (the fake here, as a third-party host
-// would be, and as Vertex AI is) gets no service tier from a request in another format, and the
-// request still succeeds. A Gemini client's own body goes as it came. At the Gemini API's own host
-// the tier is carried (the extension's tests, with no network).
 func TestServiceTierToGemini(t *testing.T) {
 	srv := geminitest.New(t)
 	base := runCore(t, map[string]any{
@@ -492,7 +442,7 @@ func TestServiceTierToGemini(t *testing.T) {
 	})
 	for _, c := range []struct {
 		name, path, body string
-		tier             string // serviceTier of the upstream body; "" for none
+		tier             string
 	}{
 		{"chat priority", "/v1/chat/completions", `{"model":"gemini-2.5-pro","service_tier":"priority","verbosity":"low","messages":[{"role":"user","content":"Hi"}]}`, ""},
 		{"responses flex", "/v1/responses", `{"model":"gemini-2.5-pro","service_tier":"flex","input":"Hi"}`, ""},

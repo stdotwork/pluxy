@@ -13,9 +13,6 @@ import (
 	"testing"
 )
 
-// OpenAI POST /v1/embeddings on a Gemini account goes through core to the Gemini extension as
-// :embedContent (for a single input) or :batchEmbedContents (for multiple inputs), and returns an
-// OpenAI list response with order, index and usage preserved.
 func TestGeminiEmbeddings(t *testing.T) {
 	up := newFakeGemini(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -122,9 +119,6 @@ func TestGeminiEmbeddings(t *testing.T) {
 	}
 }
 
-// Gemini client routes POST /v1beta/models/{model}:embedContent and :batchEmbedContents work
-// end-to-end through a real core for both Gemini accounts (passthrough) and OpenAI-compatible
-// accounts (translated to POST {base_url}/embeddings and back).
 func TestGeminiClientEmbedRoutesE2E(t *testing.T) {
 	const geminiSingleReply = `{"embedding":{"values":[0.25,0.5]},"usageMetadata":{"promptTokenCount":3}}`
 	const geminiBatchReply = `{"embeddings":[{"values":[1.0,2.0]},{"values":[3.0,4.0]}],"usageMetadata":{"promptTokenCount":6}}`
@@ -280,10 +274,6 @@ func TestGeminiClientEmbedRoutesE2E(t *testing.T) {
 	})
 }
 
-// When the first account on a model cannot carry an account-specific embedding field (such as
-// taskType on an OpenAI-compatible Chat account, or a non-text part on a Vertex :predict account),
-// it answers retryable credential-scoped unsupported so core routes the request to the second
-// account on the same model.
 func TestGeminiClientEmbedFallbackOnUnsupportedField(t *testing.T) {
 	postGoogle := func(base, path, body string) *http.Response {
 		req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, base+path, strings.NewReader(body))

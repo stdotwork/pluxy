@@ -20,24 +20,15 @@ import (
 	"github.com/stdotwork/pluxy/next/extensions/devin/devintest"
 )
 
-// Upstream capture: with request-log on, a request's log also holds what the extension sent
-// upstream and what came back, one pair per attempt, without secrets; with it off nothing is
-// captured or sent over the extension socket.
-
-// Fake upstream keys for the capture test, one per account.
 const (
 	captureKeyA = "sk-capture-a-e2e-51c9d0"
 	captureKeyB = "sk-capture-b-e2e-8e27aa"
 )
 
-// captureUpstream is a fake provider that records the bodies it gets. Refusing, it answers 429
-// with a body and a header that repeat the Authorization and X-Gateway-Key values it got, as a
-// gateway's error might; otherwise it answers captureOK, or a long stream when asked to stream,
-// whose first chunk repeats the key it got across the end of what a log keeps of a body's start.
 type captureUpstream struct {
 	*httptest.Server
 	refuse bool
-	gate   chan struct{} // closed by a test to let a "gate-stream" reply go on after its first event
+	gate   chan struct{}
 	mu     sync.Mutex
 	bodies []string
 }
@@ -45,8 +36,6 @@ type captureUpstream struct {
 const captureOK = `{"id":"chatcmpl-cap","object":"chat.completion","created":1700000003,"model":"gpt-cap",` +
 	`"choices":[{"index":0,"message":{"role":"assistant","content":"captured reply"},"finish_reason":"stop"}]}`
 
-// captureChunks is how many chunks a streamed reply has: about 3 MiB in all, more than a request
-// log keeps of a reply on either side.
 const captureChunks = 20000
 
 func captureChunk(i int) string {
@@ -73,7 +62,6 @@ func newCaptureUpstream(t *testing.T, refuse bool) *captureUpstream {
 			w.WriteHeader(http.StatusTooManyRequests)
 			io.WriteString(w, `{"error":{"message":`+string(msg)+`,"type":"rate_limit","code":"rate_limit_exceeded"}}`)
 		case strings.Contains(string(b), "gate-stream"):
-			// The first event, then nothing until the test has read it at the client.
 			w.Header().Set("Content-Type", "text/event-stream")
 			key := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 			event := func(content, finish string) string {
@@ -82,10 +70,6 @@ func newCaptureUpstream(t *testing.T, refuse bool) *captureUpstream {
 			}
 			io.WriteString(w, event("first-event "+key+" visible", "null"))
 			w.(http.Flusher).Flush()
-			// The rest goes only once the test has read the first event, or after 30 seconds, well
-			// past the test's own limit, so a reply held back until it ends fails the test. The
-			// request's context is not watched: a stream ended early on it would break the reply
-			// for a reason the test is not about.
 			select {
 			case <-u.gate:
 			case <-time.After(30 * time.Second):
@@ -95,7 +79,6 @@ func newCaptureUpstream(t *testing.T, refuse bool) *captureUpstream {
 			w.Header().Set("Content-Type", "text/event-stream")
 			key := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 			first := `data: {"id":"chatcmpl-big","object":"chat.completion.chunk","created":1,"model":"gpt-cap","choices":[{"index":0,"delta":{"content":"`
-			// The key starts 8 bytes before the protocol's bound on a body's start, 32 KiB.
 			first += strings.Repeat("x", 32<<10-8-len(first)) + key + `"},"finish_reason":null}]}` + "\n\n"
 			io.WriteString(w, first)
 			for i := range captureChunks {
@@ -117,9 +100,6 @@ func (u *captureUpstream) received() []string {
 	return append([]string(nil), u.bodies...)
 }
 
-// tapPackage writes a package folder whose program is frametap running the extension program
-// inner (a path under binDir) as id, and returns its manifest's path and a reader of the frames
-// that crossed its socket so far, as frametap writes them: "<connection> core|ext <what>".
 func tapPackage(t *testing.T, id, inner string) (string, func() []string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -147,8 +127,6 @@ func tapPackage(t *testing.T, id, inner string) (string, func() []string) {
 	}
 }
 
-// sections returns the text of each section of a request log with the given title, up to the
-// next section.
 func sections(text, title string) []string {
 	parts := strings.Split(text, "=== "+title+" ===\n")
 	var out []string
@@ -179,7 +157,6 @@ func TestUpstreamCapture(t *testing.T) {
 			"accounts": []any{
 				map[string]any{"id": "cap-a", "headers": headers, "settings": map[string]any{"base_url": refusing.URL + "/v1"},
 					"credential": map[string]any{"kind": "api_key", "api_key": captureKeyA}},
-				// The serving account is reached through a proxy with a password.
 				map[string]any{"id": "cap-b", "headers": headers, "proxy_url": proxy.URL("http"),
 					"settings":   map[string]any{"base_url": "http://" + net.JoinHostPort(proxiedHost, port(t, serving.URL)) + "/v1"},
 					"credential": map[string]any{"kind": "api_key", "api_key": captureKeyB}},
@@ -205,12 +182,10 @@ func TestUpstreamCapture(t *testing.T) {
 		reply, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, resp.Header.Get("X-CPA-TRACE-ID"), string(reply)
 	}
-	// A refusal holds its model back on the account for a while, so each step asks for another.
 	plain := func(model string) string {
 		return `{"model":"` + model + `","messages":[{"role":"user","content":"capture me"}]}`
 	}
 	since := func(n int) []string { return frames()[n:] }
-	// byCall groups frame lines by connection, without the connection number, in order.
 	byCall := func(lines []string) [][]string {
 		var order []string
 		calls := map[string][]string{}
@@ -228,8 +203,6 @@ func TestUpstreamCapture(t *testing.T) {
 		return out
 	}
 
-	// With request-log off, a failed request's error log has no upstream sections, and no call
-	// asks for capture or gets a diagnostic frame back.
 	start := len(frames())
 	if code, _, reply := send("cap-a", plain("gpt-cap-1")); code != http.StatusTooManyRequests {
 		t.Fatalf("pinned to the refusing account: %d %s", code, reply)
@@ -261,7 +234,6 @@ func TestUpstreamCapture(t *testing.T) {
 		t.Errorf("with request-log off: %d generate calls, want 3; frames %q", generates, off)
 	}
 
-	// With it on, the log holds one pair per attempt: the refused one, then the retry.
 	c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"observability": {"logs": {"request-log": true}}}`)
 	start = len(frames())
 	bodiesA, bodiesB := len(refusing.received()), len(serving.received())
@@ -279,7 +251,6 @@ func TestUpstreamCapture(t *testing.T) {
 	if len(sentA) != 1 || len(sentB) != 1 {
 		t.Fatalf("the upstreams got %d and %d requests, want 1 and 1", len(sentA), len(sentB))
 	}
-	// What the upstreams got is the client's request, whatever the log holds of it.
 	for _, got := range []string{sentA[0], sentB[0]} {
 		var req struct {
 			Model    string `json:"model"`
@@ -317,7 +288,6 @@ func TestUpstreamCapture(t *testing.T) {
 	if i := strings.Index(text, "=== UPSTREAM REQUEST ==="); i < strings.Index(text, "=== REQUEST BODY ===") || i > strings.Index(text, "=== RESPONSE ===") {
 		t.Errorf("upstream sections are not between the client's request and its reply:\n%s", text)
 	}
-	// Each call asked for capture and sent its diagnostic frame just before its terminal event.
 	on := since(start)
 	calls, diagnostics := 0, 0
 	for _, call := range byCall(on) {
@@ -339,7 +309,6 @@ func TestUpstreamCapture(t *testing.T) {
 		t.Errorf("with request-log on: %d captured calls and %d diagnostic frames, want 2 and 2; frames %q", calls, diagnostics, on)
 	}
 
-	// A streamed reply longer than the bounds keeps its start and its end only.
 	code, trace, reply = send("cap-b", `{"model":"gpt-cap","stream":true,"messages":[{"role":"user","content":"stream it"}]}`)
 	if code != http.StatusOK || !strings.Contains(reply, fmt.Sprintf("m-%05d", captureChunks-1)) {
 		t.Fatalf("streamed request: %d %q", code, trace)
@@ -362,20 +331,14 @@ func TestUpstreamCapture(t *testing.T) {
 	if len(r) > 200<<10 {
 		t.Errorf("the streamed upstream response's section is %d bytes", len(r))
 	}
-	// The key cut in two by the left-out middle is not kept in part either.
 	wantNoSecrets(t, "the streamed request's log", text, append(secrets, captureKeyB[:12])...)
 
-	// With capture on, a streamed reply still reaches the client as the upstream sends it, in
-	// order and to a clean end: the upstream sends its first event and holds the rest until the
-	// client has read that one, so a reply held back for recording could not get through.
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/chat/completions",
 		strings.NewReader(`{"model":"gpt-cap","stream":true,"messages":[{"role":"user","content":"gate-stream"}]}`))
 	req.Header.Set("Authorization", "Bearer "+clientKey)
 	req.Header.Set("X-Pluxy-Account", "cap-b")
-	// The reply's headers and its first event must both arrive while the upstream holds the
-	// rest back: the wait for them starts before the request is sent.
 	var (
 		resp *http.Response
 		br   *bufio.Reader
@@ -428,7 +391,6 @@ func TestUpstreamCapture(t *testing.T) {
 	text = c.download(t, "/request-log-by-id/"+trace)
 	wantNoSecrets(t, "the gated stream's log", text, secrets...)
 	resps = sections(text, "UPSTREAM RESPONSE")
-	// The reply was short: all of it is logged, with the key replaced and what follows it kept.
 	if len(resps) != 1 || !strings.Contains(resps[0], "first-event [redacted] visible") ||
 		strings.Index(resps[0], "first-event") > strings.Index(resps[0], "second-event") ||
 		!strings.Contains(resps[0], "data: [DONE]") || strings.Contains(resps[0], "not logged") {
@@ -436,19 +398,10 @@ func TestUpstreamCapture(t *testing.T) {
 	}
 }
 
-// cutSecret is a config secret (the management key) made mostly of characters a key is not
-// spelled with, so that only the config's own secrets, handed to the request log's upstream
-// sections, can tell a part of it beside a cut: no other text in a log holds 4 of its bytes in a
-// row.
 const cutSecret = "(q) [z] {x} !v? @j; #k: *9^ ~7|"
 
-// cutMessage is a client message of copies of cutSecret back to back, long enough that the
-// upstream request body is cut, so that each cut falls inside a copy, wherever the extension puts
-// the message in the body.
 var cutMessage = strings.Repeat(cutSecret, (300<<10)/len(cutSecret))
 
-// readLog returns the request log in dir/logs whose name matches pattern and that holds a cut
-// upstream body.
 func readLog(t *testing.T, dir, pattern string) string {
 	t.Helper()
 	matches, _ := filepath.Glob(filepath.Join(dir, "logs", pattern))
@@ -462,8 +415,6 @@ func readLog(t *testing.T, dir, pattern string) string {
 	return ""
 }
 
-// wantNoCutSecretPart fails t where the request log text keeps 4 or more bytes of cutSecret in a
-// row in an upstream request section, which also has to show that its body was cut.
 func wantNoCutSecretPart(t *testing.T, text string) {
 	t.Helper()
 	reqs := sections(text, "UPSTREAM REQUEST")
@@ -484,10 +435,6 @@ func wantNoCutSecretPart(t *testing.T, text string) {
 	}
 }
 
-// A config secret that the cut of an upstream body splits in two is not kept in part beside the
-// cut, for a client request and for a Responses WebSocket turn: core hands its config's secrets
-// to the upstream sections of the request log, which leave out the bytes beside a cut that could
-// be part of one, whatever its characters.
 func TestUpstreamCaptureCutKeepsNoConfigSecretPart(t *testing.T) {
 	t.Parallel()
 	t.Run("request", func(t *testing.T) {
@@ -511,7 +458,7 @@ func TestUpstreamCaptureCutKeepsNoConfigSecretPart(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		resp := post(t, ctx, base, clientKey, string(body))
-		reply, _ := io.ReadAll(resp.Body) // to its end: the log is written before the reply ends
+		reply, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusOK || !strings.Contains(string(reply), "captured reply") {
 			t.Fatalf("request: %d %s", resp.StatusCode, reply)
@@ -532,7 +479,6 @@ func TestUpstreamCaptureCutKeepsNoConfigSecretPart(t *testing.T) {
 			"logs":           map[string]any{"request_log": true},
 			"extension": map[string]any{
 				"manifest": filepath.Join(binDir, "codex", "pluxy-extension.json"),
-				// Without websockets the turn goes upstream as an HTTP request, whose body is cut.
 				"accounts": []any{map[string]any{"id": "cut-ws", "models": []string{"gpt-test"},
 					"settings":   map[string]any{"base_url": u.URL + "/v1", "websockets": false},
 					"credential": map[string]any{"kind": "api_key", "api_key": "sk-ws-secret"}}},
@@ -544,8 +490,6 @@ func TestUpstreamCaptureCutKeepsNoConfigSecretPart(t *testing.T) {
 		if m := wsTurn(t, conn, wsCreate(cutMessage, "")); m["type"] != "response.completed" {
 			t.Fatalf("turn: %v", m)
 		}
-		// A socket runs its turns one after another, each writing its log before the next starts:
-		// once a second turn ends, the first one's log is written.
 		if m := wsTurn(t, conn, wsCreate("after", "")); m["type"] != "response.completed" {
 			t.Fatalf("second turn: %v", m)
 		}
@@ -553,16 +497,11 @@ func TestUpstreamCaptureCutKeepsNoConfigSecretPart(t *testing.T) {
 	})
 }
 
-// A secret that an extension's read of an upstream body stopped inside leaves no start of it at
-// the end of the request log's upstream response: here the provider reads the first MiB of an
-// error body, and the MiB ends inside the account's API key, or inside the management key, which
-// the upstream repeats as a gateway's error might, as it is or with JSON's \u escapes for each
-// character that is not ASCII, which are not among the forms the log removes.
 func TestUpstreamCaptureStoppedReadKeepsNoSecretStart(t *testing.T) {
-	const umlautKey = `p\u00e4sswort!Geheim-2024-xyz` // the key as JSON with \u escapes spells it
+	const umlautKey = `p\u00e4sswort!Geheim-2024-xyz`
 	for _, tc := range []struct {
 		name, managementKey, secret, spelled string
-		in                                   int // how far into spelled the first MiB ends
+		in                                   int
 	}{
 		{"credential", cutSecret, captureKeyB, captureKeyB, 10},
 		{"config secret", cutSecret, cutSecret, cutSecret, 10},
@@ -570,9 +509,7 @@ func TestUpstreamCaptureStoppedReadKeepsNoSecretStart(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const mark = "MARK repeated "
-			// The first MiB, which the provider reads of an error, ends tc.in bytes into the secret.
 			prefix := `{"error":{"type":"rate_limit","message":"`
-			// Words, not one run of a key's characters, which the log leaves out beside a cut.
 			fill := func(n int) string { return strings.Repeat("x ", n/2+1)[:n] }
 			reply := prefix + fill(1<<20-len(prefix)-len(mark)-tc.in) + mark + tc.spelled + fill(1<<20) + `"}}`
 			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -599,7 +536,7 @@ func TestUpstreamCaptureStoppedReadKeepsNoSecretStart(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			resp := post(t, ctx, base, clientKey, `{"model":"gpt-cap","messages":[{"role":"user","content":"hi"}]}`)
-			io.Copy(io.Discard, resp.Body) // to its end: the log is written before the reply ends
+			io.Copy(io.Discard, resp.Body)
 			resp.Body.Close()
 			if resp.StatusCode != http.StatusTooManyRequests {
 				t.Fatalf("status %d, want the upstream's 429", resp.StatusCode)
@@ -628,11 +565,6 @@ func TestUpstreamCaptureStoppedReadKeepsNoSecretStart(t *testing.T) {
 	}
 }
 
-// A Devin reply that its upstream sends frame by frame, holding the stream open a moment after
-// its end frame, is logged whole: the extension reads on past the end frame to the body's end,
-// so the body is not taken for one whose read stopped, and the log does not leave out its end as
-// it would for a config secret's start, which here, with a character a key does not have, would
-// take all of a short reply.
 func TestUpstreamCaptureDevinReplyLoggedWhole(t *testing.T) {
 	srv := devintest.New(t)
 	srv.Chat = func(w http.ResponseWriter, r *http.Request, _ devintest.Request) {
@@ -657,7 +589,7 @@ func TestUpstreamCaptureDevinReplyLoggedWhole(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	resp := post(t, ctx, base, clientKey, `{"model":"swe-2","messages":[{"role":"user","content":"hi"}]}`)
-	reply, _ := io.ReadAll(resp.Body) // to its end: the log is written before the reply ends
+	reply, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK || !strings.Contains(string(reply), "devin-whole-") {
 		t.Fatalf("request: %d %s", resp.StatusCode, reply)

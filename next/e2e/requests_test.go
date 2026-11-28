@@ -14,7 +14,6 @@ import (
 	"time"
 )
 
-// runningRequest is a request as GET /requests lists it.
 type runningRequest struct {
 	ID            string    `json:"id"`
 	StartedAt     time.Time `json:"started_at"`
@@ -68,7 +67,6 @@ func (w *watchedGate) waitArrived(t *testing.T, n int64) {
 	}
 }
 
-// requestsCore is a core with testext, whose "gated" model holds a stream open.
 type requestsCore struct {
 	mcore
 	gate *watchedGate
@@ -94,7 +92,6 @@ func (c *requestsCore) list(t *testing.T) []runningRequest {
 	return reply.Requests
 }
 
-// waitListed returns the list once it holds n requests.
 func (c *requestsCore) waitListed(t *testing.T, n int) []runningRequest {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -110,8 +107,6 @@ func (c *requestsCore) waitListed(t *testing.T, n int) []runningRequest {
 	}
 }
 
-// heldStream is a streamed request for testext's "gated" model, read up to its first text: the
-// extension then waits at the gate.
 type heldStream struct {
 	trace string
 	body  *bufio.Reader
@@ -153,9 +148,6 @@ func (c *requestsCore) lastUsageEvent(t *testing.T, trace string) usageEvent {
 	}
 }
 
-// The management API lists the requests core is serving and cancels one: a stream the test
-// extension holds open is listed with what the other calls show of it, a cancel ends it for the
-// client and for the extension, and requests that end leave the list.
 func TestRunningRequests(t *testing.T) {
 	c := startRequestsCore(t)
 
@@ -195,7 +187,6 @@ func TestRunningRequests(t *testing.T) {
 		}
 		got.StartedAt = time.Time{}
 
-		// The client key and the account are named as GET /client-keys and GET /accounts name them.
 		var keys struct {
 			Keys []struct{ ID, Masked string } `json:"keys"`
 		}
@@ -231,12 +222,10 @@ func TestRunningRequests(t *testing.T) {
 			t.Errorf("the cancel answered %s, want the request it cancelled", b)
 		}
 
-		// The client's stream ends with the cancelled error, without the rest of the reply.
 		end := rest(s.body)
 		if !strings.Contains(end, "the request was cancelled") || strings.Contains(end, " done") || strings.Contains(end, "[DONE]") {
 			t.Errorf("after the cancel the client's stream held %q, want the cancelled error and nothing of the reply", end)
 		}
-		// The extension's call stopped: it gave up its request to the gate, which never opened.
 		deadline := time.Now().Add(10 * time.Second)
 		for c.gate.abandoned.Load() != 1 || status(t, c.base).current().ActiveRequests != 0 {
 			if time.Now().After(deadline) {
@@ -250,7 +239,6 @@ func TestRunningRequests(t *testing.T) {
 			t.Errorf("usage has %+v, want the request failed as cancelled with status 200", e)
 		}
 		c.log.waitFor(t, "request "+s.trace+" cancelled by an operator")
-		// It has ended: a second cancel finds nothing to cancel.
 		c.expect(t, http.StatusNotFound, http.MethodPost, "/requests/"+s.trace+"/cancel", nil)
 	})
 
@@ -281,7 +269,6 @@ func TestRunningRequests(t *testing.T) {
 			t.Errorf("after pluxy request cancel the client's stream held %q", end)
 		}
 		c.waitListed(t, 0)
-		// Not found is exit code 5.
 		r = runCLI(t, nil, append([]string{"request", "cancel", s.trace}, target...)...)
 		if r.code != 5 || r.stdout != "" || !strings.Contains(r.stderr, "not_found") {
 			t.Errorf("pluxy request cancel of an ended request: exit %d, stdout %q, stderr %q; want exit 5", r.code, r.stdout, r.stderr)
@@ -309,8 +296,6 @@ func TestRunningRequests(t *testing.T) {
 	})
 }
 
-// Many requests start, end and are cancelled at once while the list is read: each client gets an
-// answer, and afterwards core lists none and counts none on the account or the extension.
 func TestRunningRequestsUnderLoad(t *testing.T) {
 	c := startRequestsCore(t)
 	const n = 48
@@ -318,7 +303,7 @@ func TestRunningRequestsUnderLoad(t *testing.T) {
 	var cancels atomic.Int64
 	var canceller sync.WaitGroup
 	canceller.Add(1)
-	go func() { // cancels whatever is listed with an account, until told to stop
+	go func() {
 		defer canceller.Done()
 		for {
 			select {
@@ -336,12 +321,12 @@ func TestRunningRequestsUnderLoad(t *testing.T) {
 			}
 			for _, r := range reply.Requests {
 				if r.Model != "silent" && r.Model != "gated" {
-					continue // the quick ones end by themselves
+					continue
 				}
 				switch code, b := mcall(t, c.base, managementKey, http.MethodPost, "/requests/"+r.ID+"/cancel", nil); code {
 				case http.StatusOK:
 					cancels.Add(1)
-				case http.StatusNotFound: // it ended first
+				case http.StatusNotFound:
 				default:
 					t.Errorf("cancel of %s: %d %s", r.ID, code, b)
 				}
@@ -355,7 +340,6 @@ func TestRunningRequestsUnderLoad(t *testing.T) {
 		clients.Add(1)
 		go func() {
 			defer clients.Done()
-			// A third answer at once, a third wait before their reply starts, a third after it started.
 			model := []string{"quick", "silent", "gated"}[i%3]
 			stream := "true"
 			if model == "quick" && i%2 == 0 {

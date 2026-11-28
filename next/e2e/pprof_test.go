@@ -18,8 +18,6 @@ import (
 	"time"
 )
 
-// pprofBinary returns the pluxy binary built with the pprof build tag. It is built once per run,
-// in the test binaries' folder.
 var (
 	pprofOnce sync.Once
 	pprofPath string
@@ -46,7 +44,6 @@ func pprofBinary(t *testing.T) string {
 	return pprofPath
 }
 
-// pprofCfg is a config with one test extension and, when pprof is not nil, the pprof section.
 func pprofCfg(t *testing.T, pprof map[string]any) map[string]any {
 	t.Helper()
 	cfg := lifecycleConfig(testPackage(t, "0.1.0"), newGate(t), nil)
@@ -56,7 +53,6 @@ func pprofCfg(t *testing.T, pprof map[string]any) map[string]any {
 	return cfg
 }
 
-// runPprof runs the program at bin with cfg, and returns its base URL, its config path and its log.
 func runPprof(t *testing.T, bin string, cfg map[string]any) (string, string, *coreLog) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "config.json")
@@ -65,8 +61,6 @@ func runPprof(t *testing.T, bin string, cfg map[string]any) (string, string, *co
 	return base, path, logs
 }
 
-// runPprofFreePort is runPprof for a config whose pprof section listens on a free port. It returns
-// that port too. The start is retried on another port when the one picked is taken first.
 func runPprofFreePort(t *testing.T, bin string, cfg map[string]any) (string, string, int, *coreLog) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "config.json")
@@ -80,7 +74,6 @@ func runPprofFreePort(t *testing.T, bin string, cfg map[string]any) (string, str
 
 var pprofClient = &http.Client{Timeout: 10 * time.Second}
 
-// pprofGet GETs url and returns the status and the body.
 func pprofGet(t *testing.T, url string) (int, []byte) {
 	t.Helper()
 	resp, err := pprofClient.Get(url)
@@ -92,10 +85,8 @@ func pprofGet(t *testing.T, url string) (int, []byte) {
 	return resp.StatusCode, b
 }
 
-// unclaimedAddr returns a free loopback address that core could bind but that no listener started
-// in the run can be given. Its port is below the system's ephemeral range (from 32768 on Linux,
-// from 49152 on macOS and Windows), where every core and test server here gets its port. A port
-// from freePort could be the one core's own listener or extension pages take next.
+// Its port is below the system's ephemeral range (from 32768 on Linux, from 49152 on macOS and
+// Windows).
 func unclaimedAddr(t *testing.T) string {
 	t.Helper()
 	for range 1000 {
@@ -111,7 +102,6 @@ func unclaimedAddr(t *testing.T) string {
 	return ""
 }
 
-// listening reports whether something accepts connections at addr.
 func listening(addr string) bool {
 	c, err := net.DialTimeout("tcp", addr, time.Second)
 	if err != nil {
@@ -121,8 +111,6 @@ func listening(addr string) bool {
 	return true
 }
 
-// Off by default: core opens no profiling listener, on the default address or any other, and
-// answers no profiling page on its client and management listener.
 func TestPprofOffByDefault(t *testing.T) {
 	base, _, logs := runCoreArgs(t, pprofCfg(t, nil), noWatch...)
 	all := logs.waitFor(t, "extension pages on")
@@ -137,8 +125,6 @@ func TestPprofOffByDefault(t *testing.T) {
 	}
 }
 
-// The default build has no profiling pages. With the setting on it says so once, listens on
-// nothing and answers no profiling page.
 func TestPprofDefaultBuildSaysItHasNoProfiling(t *testing.T) {
 	addr := unclaimedAddr(t)
 	base, _, logs := runCoreArgs(t, pprofCfg(t, map[string]any{"enable": true, "addr": addr}), noWatch...)
@@ -154,7 +140,6 @@ func TestPprofDefaultBuildSaysItHasNoProfiling(t *testing.T) {
 	}
 }
 
-// With the setting on, the profiling pages answer on their own loopback listener, and only there.
 func TestPprofServesOnItsOwnLoopbackListener(t *testing.T) {
 	base, _, port, logs := runPprofFreePort(t, pprofBinary(t), pprofCfg(t, nil))
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
@@ -173,7 +158,6 @@ func TestPprofServesOnItsOwnLoopbackListener(t *testing.T) {
 	}
 }
 
-// An address that is not loopback fails the config load, and core does not start.
 func TestPprofRefusesNonLoopbackAddressAtLoad(t *testing.T) {
 	for _, addr := range []string{"0.0.0.0:8316", "192.0.2.1:8316"} {
 		path := filepath.Join(t.TempDir(), "config.json")
@@ -188,8 +172,6 @@ func TestPprofRefusesNonLoopbackAddressAtLoad(t *testing.T) {
 	}
 }
 
-// A reload that sets a non-loopback address, or an address another program holds, is refused: the
-// old listener keeps serving and the active revision stays.
 func TestPprofReloadRefusedKeepsListener(t *testing.T) {
 	cfg := pprofCfg(t, nil)
 	base, path, port, logs := runPprofFreePort(t, pprofBinary(t), cfg)
@@ -222,18 +204,10 @@ func TestPprofReloadRefusedKeepsListener(t *testing.T) {
 	check("address another program holds", "pprof.addr")
 }
 
-// A reload starts the listener when the setting turns on, moves it when the address changes, and
-// closes it when the setting turns off.
 func TestPprofReloadStartsMovesAndStops(t *testing.T) {
 	cfg := pprofCfg(t, nil)
 	base, path, _ := runPprof(t, pprofBinary(t), cfg)
 
-	// apply writes a pprof section that is on, reloads and wants the new revision. It picks the
-	// address itself and returns it: a port that was free when picked can be taken before the
-	// reload binds it (core's pages listener asks the system for a free port, as do its
-	// connections), and then the reload is refused with "address already in use". That refusal
-	// leaves the active revision as it was but still uses up a revision number, so apply picks
-	// another port, reloads again and wants the number after that.
 	active := 1
 	apply := func(what string) string {
 		t.Helper()
@@ -269,7 +243,6 @@ func TestPprofReloadStartsMovesAndStops(t *testing.T) {
 		t.Errorf("after the move: pprof on %s answers %d; want 200", b, code)
 	}
 
-	// The off reload keeps the address b in its section, as the old test did; it must not bind.
 	cfg["pprof"] = map[string]any{"enable": false, "addr": b}
 	writeConfig(t, path, cfg)
 	if code, s := reload(t, base); code != http.StatusOK || s.Active.Revision != active+1 || s.Desired.Error != "" {

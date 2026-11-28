@@ -6,8 +6,6 @@ import (
 	"testing"
 )
 
-// A request's body_text may name the fake upstream and the run's RSA key: the key comes out as the
-// inside of a JSON string, so a key file written around it is valid JSON that holds the key.
 func TestExpandBodyText(t *testing.T) {
 	text := `{"private_key":"{{private_key}}","token_uri":"{{upstream}}/token"}`
 	out := expandBodyText(ClientRequest{Path: "/x", BodyText: &text}, "http://127.0.0.1:1")

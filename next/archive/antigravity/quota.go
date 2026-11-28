@@ -16,11 +16,6 @@ import (
 	"github.com/stdotwork/pluxy/next/sdk"
 )
 
-// quota reads the account's usage from Cloud Code's retrieveUserQuotaSummary, and its plan from
-// loadCodeAssist (the call the login makes to find the account's project), with the bearer token
-// and the Antigravity User-Agent the account's requests carry, on the account's Cloud Code host
-// (protocol minor version 5). Neither call spends from the plan. The plan is optional: a failed
-// loadCodeAssist leaves it empty.
 func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	s, err := readSettings(call.Account.Settings)
 	if err != nil {
@@ -53,7 +48,6 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	q := &protocol.Quota{Limits: summary.limits()}
 	raw := map[string]json.RawMessage{"usage": body}
 
-	// The plan is the account's tier, as the Antigravity page shows it.
 	switch status, profile, err := cloudCode(ctx, s.BaseURL+"/v1internal:loadCodeAssist", c.AccessToken, h, map[string]any{"metadata": map[string]any{"ideType": "ANTIGRAVITY"}}); {
 	case err != nil && ctx.Err() != nil:
 		return nil, ctx.Err()
@@ -67,8 +61,6 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	return q, nil
 }
 
-// quotaFailure turns a refusal of a quota read into an error as generate's failures are, except
-// that what a rate limit or a missing page holds back is the account, not a model.
 func quotaFailure(status int, body []byte) *llm.Error {
 	var g googleError
 	_ = json.Unmarshal(body, &g)
@@ -85,7 +77,6 @@ func quotaFailure(status int, body []byte) *llm.Error {
 	return e
 }
 
-// planNames are the names of Cloud Code's tiers, as the Antigravity page shows them.
 var planNames = map[string]string{
 	"free-tier":          "Free",
 	"g1-pro-tier":        "Pro",
@@ -93,8 +84,6 @@ var planNames = map[string]string{
 	"g1-ultra-lite-tier": "Ultra Lite",
 }
 
-// planOf reads the account's plan from a loadCodeAssist reply: the paid tier when it names one,
-// else the current tier, by its known name, else the name or ID Cloud Code gives it.
 func planOf(body []byte) (string, bool) {
 	var r struct {
 		PaidTier    *struct{ ID, Name string } `json:"paidTier"`
@@ -120,8 +109,6 @@ func planOf(body []byte) (string, bool) {
 	return id, id != ""
 }
 
-// flexFraction is a share Cloud Code sends as a number, a numeric string or a percent string
-// ("40%"). Anything else is not set.
 type flexFraction struct {
 	v  float64
 	ok bool
@@ -144,9 +131,6 @@ func (f *flexFraction) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// quotaSummary is retrieveUserQuotaSummary's reply: groups of models that share quota, each with
-// buckets, which are the usage windows. Cloud Code spells fields in camel case; snake case is
-// taken too.
 type quotaSummary struct {
 	Groups []struct {
 		DisplayName  string `json:"displayName"`
@@ -175,9 +159,6 @@ var (
 	weekly   = bucketKind{"weekly", "Weekly limit"}
 	monthly  = bucketKind{"monthly", "Monthly limit"}
 
-	// bucketByName and bucketByWindow name a bucket by the label Cloud Code gives it, or else by
-	// its window, as the old panel does. Cloud Code's labels change between versions (for example
-	// "Five Hour Limit Remaining"), so the label is tried first, then the structured window.
 	bucketByName = map[string]bucketKind{
 		"weekly limit": weekly, "daily limit": daily, "monthly limit": monthly,
 		"5 hour limit": fiveHour, "5-hour limit": fiveHour, "five hour limit": fiveHour, "five-hour limit": fiveHour,
@@ -190,8 +171,7 @@ var (
 
 	groupByName = map[string]string{"gemini models": "Gemini models", "claude and gpt models": "Claude and GPT models"}
 
-	groupModels = regexp.MustCompile(`(?i)^models within this group:\s*(.+)$`)
-	// remainingSuffix is the "remaining" Cloud Code adds to a label ("Weekly Limit Remaining").
+	groupModels     = regexp.MustCompile(`(?i)^models within this group:\s*(.+)$`)
 	remainingSuffix = regexp.MustCompile(`\s*[-:]?\s*remaining$`)
 	nonAlnum        = regexp.MustCompile(`[^a-z0-9]+`)
 	spaces          = regexp.MustCompile(`\s+`)
@@ -205,8 +185,6 @@ func slug(s string) string {
 	return strings.Trim(nonAlnum.ReplaceAllString(strings.ToLower(s), "_"), "_")
 }
 
-// limits maps each bucket of each group to a limit. The share used is 100 times what is not
-// remaining. A bucket that gives no remaining share is skipped.
 func (qs *quotaSummary) limits() []protocol.QuotaLimit {
 	var out []protocol.QuotaLimit
 	seen := map[string]int{}
@@ -284,7 +262,6 @@ func (qs *quotaSummary) limits() []protocol.QuotaLimit {
 			}
 			items = append(items, item{l, order, label})
 		}
-		// The shortest window first, as the old panel lists them, then by label.
 		sort.SliceStable(items, func(i, j int) bool {
 			if items[i].order != items[j].order {
 				return items[i].order < items[j].order

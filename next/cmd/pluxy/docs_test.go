@@ -15,12 +15,6 @@ import (
 	"testing"
 )
 
-// The docs are read by this file's tests, which check that what they name exists: a pluxy
-// command and the flags written after it, a PLUXY_ variable, a file or folder of the repository,
-// and the README's quick start. A test here fails with the doc, the line and what to change.
-
-// TestDocs checks that the docs name only what exists. When a subtest fails, it says the doc and
-// the line: change the doc (or the code, if the doc is right).
 func TestDocs(t *testing.T) {
 	t.Run("commands", docsCommands)
 	t.Run("env vars", docsEnvVars)
@@ -28,24 +22,19 @@ func TestDocs(t *testing.T) {
 	t.Run("quick start", docsQuickStart)
 }
 
-// docFiles are the docs the tests read, from the repository's root.
 var docFiles = []string{
 	"README.md", "AGENTS.md", "next/README.md", "next/management/README.md", "next/ui/README.md",
 	"next/app/README.md", "next/protocol/README.md", "next/corpus/README.md", "next/app-tools/README.md",
-	// docs/*.md and docs/design/*.md are added by readDocs.
 }
 
-// docLine is one line of a doc, with whether it is inside a fenced block and that block's
-// language (the word after the three backticks, empty when there is none).
 type docLine struct {
-	doc   string // slash-separated path from the repository root
-	n     int    // 1-based
+	doc   string
+	n     int
 	text  string
 	fence bool
 	lang  string
 }
 
-// repoRoot is the repository's root: go test runs in the package's folder, next/cmd/pluxy.
 func repoRoot(t *testing.T) string {
 	t.Helper()
 	wd, err := os.Getwd()
@@ -61,7 +50,6 @@ func repoRoot(t *testing.T) string {
 	return root
 }
 
-// readDocs returns every line of the docs, fenced or not.
 func readDocs(t *testing.T, root string) []docLine {
 	t.Helper()
 	docs := slices.Clone(docFiles)
@@ -117,8 +105,6 @@ func readDocs(t *testing.T, root string) []docLine {
 
 var codeSpan = regexp.MustCompile("`+([^`]+)`+")
 
-// codeTexts returns the pieces of a line a reader would type or look up as written: every
-// inline code span of a prose line, or the whole line of a fenced block in a shell language.
 func codeTexts(l docLine) []string {
 	if l.fence {
 		if slices.Contains([]string{"bash", "sh", "shell", "console", "zsh"}, l.lang) {
@@ -133,8 +119,6 @@ func codeTexts(l docLine) []string {
 	return out
 }
 
-// pluxyCommandPos matches pluxy as a program name: the word itself, or ./pluxy, ./pluxy.exe,
-// bin/pluxy, followed by a space. pluxy/claude (a provider's ID) and pluxy-pack are not matched.
 var pluxyCommandPos = regexp.MustCompile(`(?:^|[\s(;&|])(?:\.{1,2}[/\\]|\./cmd/)?pluxy(?:\.exe)?[ \t]+(\S.*)$`)
 
 var (
@@ -142,14 +126,10 @@ var (
 	flagToken = regexp.MustCompile(`^--?[A-Za-z][A-Za-z0-9-]*(=.*)?$`)
 )
 
-// pluxyUse is one `pluxy ...` written in a doc: the words that follow it, up to the first thing
-// that is not a plain lower-case word, and the flags that follow those.
 type pluxyUse struct {
 	words, flags []string
 }
 
-// parsePluxyUse reads the command a text types, if it types one. A text that reaches the
-// program only through a pipe, a redirect or a second command stops there.
 func parsePluxyUse(text string) (pluxyUse, bool) {
 	m := pluxyCommandPos.FindStringSubmatch(text)
 	if m == nil {
@@ -158,7 +138,7 @@ func parsePluxyUse(text string) (pluxyUse, bool) {
 	var u pluxyUse
 	for _, tok := range strings.Fields(m[1]) {
 		if strings.HasPrefix(tok, "(") || strings.HasSuffix(tok, ",") {
-			return pluxyUse{}, false // pluxy's own output quoted in a sentence (pluxy dev (no commit ...)), not a command
+			return pluxyUse{}, false
 		}
 		if slices.Contains([]string{"|", "||", "&&", ";", ">", ">>", "<", "&", "#"}, tok) || strings.HasPrefix(tok, "#") || strings.HasPrefix(tok, "2>") {
 			break
@@ -174,11 +154,8 @@ func parsePluxyUse(text string) (pluxyUse, bool) {
 	return u, len(u.words) > 0
 }
 
-// cliFlags are the flags of every client command, which runCLIWithInput defines for all of them.
-// help (-h, -help) is the flag package's own.
 var cliFlags = []string{"json", "verbose", "config", "url", "key", "h", "help"}
 
-// commandFlags returns the names of the flags a client command takes.
 func commandFlags(cmd *command) []string {
 	fs := flag.NewFlagSet(cmd.words, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -191,16 +168,8 @@ func commandFlags(cmd *command) []string {
 	return names
 }
 
-// plannedCommands are commands the management API docs (docs/management-api.md) name before they exist
-// (laterCommands in cli_test.go lists the calls behind them). The list only shrinks: a command
-// added to the CLI comes out of it.
 var plannedCommands = []string{"config validate", "config apply", "ext config"}
 
-// checkPluxyUse returns what is wrong with a `pluxy ...` a doc writes, or "".
-//
-// pluxy serve and pluxy init define their flags inside their functions (serve, initConfig), where
-// a test cannot read them: their flags are not checked. A client command's flags are, and so is a
-// word after a command that takes no arguments (pluxy status now).
 func checkPluxyUse(u pluxyUse) string {
 	switch u.words[0] {
 	case "serve", "init", "help":
@@ -230,7 +199,6 @@ func checkPluxyUse(u pluxyUse) string {
 	return ""
 }
 
-// commandHint lists what the doc could have meant: the commands of a group, or all the first words.
 func commandHint(group string) string {
 	var out []string
 	for _, c := range commands {
@@ -276,31 +244,23 @@ func docsCommands(t *testing.T) {
 
 var envName = regexp.MustCompile(`PLUXY_[A-Z0-9_]*[A-Z0-9]`)
 
-// undocumentedEnv are the PLUXY_ variables shipped Go code reads and no doc names. The list may
-// only shrink: a variable added to the code is named in a doc, or in the doc that is its home.
 var undocumentedEnv = map[string]string{
-	// next/cmd/pluxy-bench, the benchmark program docs/design/perf.md's numbers come from.
 	"PLUXY_BENCH_PROFILE": "", "PLUXY_BENCH_PROFILE_SECONDS": "", "PLUXY_BENCH_PROFILE_STOP": "",
-	// next/internal/catalogue/gen.go, the model catalogue's generator.
-	"PLUXY_MODELS_DEV_URL": "",
-	// next/internal/core/routingstate.go, how often the block check runs, in a test.
+	"PLUXY_MODELS_DEV_URL":         "",
 	"PLUXY_TEST_CHECK_INTERVAL_MS": "",
 }
 
-// envScanSkip and envScanExt say what the scan for where a variable is read goes through:
-// archived code (next/archive), dependencies and build output are not scanned.
 var envScanSkip = []string{".git", "node_modules", "target", "dist", ".private", "archive"}
 var envScanExt = []string{".go", ".rs", ".ts", ".tsx", ".js", ".mjs", ".cjs", ".yml", ".yaml"}
 
-// shippedEnvDirs are where code that ships (not tests, e2e, the corpus or the conformance kit) is.
 var shippedEnvDirs = []string{"next/cmd", "next/internal", "next/sdk", "next/extensions"}
 
 var quotedEnv = regexp.MustCompile(`"(PLUXY_[A-Z0-9_]*[A-Z0-9])"`)
 
 func docsEnvVars(t *testing.T) {
 	root := repoRoot(t)
-	inCode := map[string]bool{}  // variables that appear in any code file, as written
-	shipped := map[string]bool{} // variables a shipped Go file reads, as a string
+	inCode := map[string]bool{}
+	shipped := map[string]bool{}
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -370,16 +330,10 @@ var (
 	hasFileExt = regexp.MustCompile(`\.[A-Za-z0-9]{1,6}$`)
 )
 
-// pathSkips are paths that start in a folder of the repository and still name something else, such
-// as a file of another project's repository that a doc describes. Each has the reason.
 var pathSkips = map[string]string{
 	"extensions/panel/src/features/quota/": "the old repository's, at a recorded commit (next/corpus/README.md)",
 }
 
-// docsPaths checks Markdown links, and backticked paths that start in a folder of the
-// repository (so next/internal/route/pick.go, docs/ci.md, or ui/src/x.ts from next/README.md).
-// A path whose first folder is none of the repository's (state/routing.json, which a running
-// pluxy makes; codex-rs/..., another project's) is skipped, and so are addresses.
 func docsPaths(t *testing.T) {
 	root := repoRoot(t)
 	checked, skipped := 0, 0
@@ -398,7 +352,6 @@ func docsPaths(t *testing.T) {
 				continue
 			}
 			checked++
-			// A link is relative to the doc that holds it.
 			if _, err := os.Stat(filepath.Join(docDir, filepath.FromSlash(target))); err != nil {
 				t.Errorf("%s:%d: the link (%s) points at nothing: the file or folder was moved or removed; point it at where it is now, or take the link out", l.doc, l.n, m[1])
 			}
@@ -413,7 +366,6 @@ func docsPaths(t *testing.T) {
 			}
 			rel := filepath.FromSlash(strings.TrimSuffix(p, "/"))
 			first, _, _ := strings.Cut(p, "/")
-			// The bases a doc writes a path from: the repository's root, its own folder, next/.
 			anchored, found := false, false
 			for _, base := range []string{root, docDir, filepath.Join(root, "next")} {
 				if st, err := os.Stat(filepath.Join(base, first)); err != nil || !st.IsDir() {
@@ -424,8 +376,6 @@ func docsPaths(t *testing.T) {
 					found = true
 				}
 			}
-			// A doc also writes a path from the folder it is about, deeper than its own (tests/modes.rs
-			// for next/app/src-tauri/tests/modes.rs): look below its folder for a path that ends so.
 			if anchored && !found {
 				found = endsPath(docDir, rel)
 			}
@@ -452,9 +402,6 @@ var (
 	quickHead = "## Quick start"
 )
 
-// docsQuickStart reads the quick start's shell commands without running them: the
-// folders it moves to and the Go packages it runs or builds exist, the programs it starts are ones
-// an earlier line built, and the pluxy commands are real (docsCommands).
 func docsQuickStart(t *testing.T) {
 	root := repoRoot(t)
 	var qs []docLine
@@ -473,7 +420,6 @@ func docsQuickStart(t *testing.T) {
 	if len(qs) < 5 {
 		t.Fatalf("found %d shell lines in README.md's %q section: the section was renamed or its commands are no longer fenced as bash; update quickHead in next/cmd/pluxy/docs_test.go", len(qs), quickHead)
 	}
-	// Join continued lines (a trailing backslash) into one command.
 	type cmdLine struct {
 		n    int
 		text string
@@ -488,9 +434,9 @@ func docsQuickStart(t *testing.T) {
 		}
 		cmds = append(cmds, cmdLine{n, text})
 	}
-	cwd := ""                   // slash path from the repository's root; "?" outside the repository
-	cloned := map[string]bool{} // folders git clone made, standing for the root
-	built := map[string]bool{}  // programs a go build -o made
+	cwd := ""
+	cloned := map[string]bool{}
+	built := map[string]bool{}
 	for _, c := range cmds {
 		bad := func(format string, a ...any) {
 			t.Errorf("README.md:%d: %s\n\tin: %s", c.n, fmt.Sprintf(format, a...), c.text)
@@ -523,7 +469,7 @@ func docsQuickStart(t *testing.T) {
 					bad("cd %s: %s is not a folder of the repository: change the cd", dir, cwd)
 				}
 			default:
-				cwd = "?" // a folder pluxy's user made, outside the repository
+				cwd = "?"
 			}
 		case fields[0] == "go" && len(fields) >= 3 && slices.Contains([]string{"run", "build", "generate"}, fields[1]):
 			out, pkg := "", ""
@@ -586,7 +532,6 @@ func docsQuickStart(t *testing.T) {
 	}
 }
 
-// pluxyUses reads every pluxy command a command line types, one per && or ; part.
 func pluxyUses(text string) []pluxyUse {
 	var out []pluxyUse
 	for _, part := range strings.FieldsFunc(strings.NewReplacer("&&", ";", "|", ";").Replace(text), func(r rune) bool { return r == ';' }) {
@@ -597,7 +542,6 @@ func pluxyUses(text string) []pluxyUse {
 	return out
 }
 
-// endsPath reports whether a file or folder below dir has a path that ends in rel.
 func endsPath(dir, rel string) bool {
 	found := false
 	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {

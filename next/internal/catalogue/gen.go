@@ -1,8 +1,5 @@
 //go:build ignore
 
-// Command gen fetches https://models.dev/api.json, keeps only the providers' own models that
-// pluxy serves and only the fields core uses for limits and capabilities, and writes
-// snapshot.json. It never copies a model from another provider's section or invents an entry.
 package main
 
 import (
@@ -128,7 +125,6 @@ func main() {
 		fatal(fmt.Errorf("parse models.dev json: %w", err))
 	}
 
-	// Primary provider buckets in snapshot.json.
 	buckets := map[string]map[string]rawModel{
 		"anthropic":     {},
 		"openai":        {},

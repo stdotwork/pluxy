@@ -91,7 +91,6 @@ func TestQuotaPlanFromCurrentTier(t *testing.T) {
 	}
 }
 
-// The account's configured User-Agent and Cloud Code host are the ones the quota read uses.
 func TestQuotaUsesAccountSettings(t *testing.T) {
 	srv := agtest.New(t)
 	access, _ := srv.Grant()
@@ -207,7 +206,6 @@ func TestQuotaSummaryLimits(t *testing.T) {
 		rows = append(rows, row{l.ID, l.Label, *l.UsedPercent, l.WindowSeconds})
 	}
 	want := []row{
-		// Unnamed groups are numbered; the 5-hour and weekly windows come first, the rest by label.
 		{"quota_group_1_b2", "Quota Group 1 Credits", 100, 0},
 		{"quota_group_1_daily", "Quota Group 1 daily limit", 10, 86400},
 		{"quota_group_1_hourly", "Quota Group 1 Described", 50, 0},
@@ -225,7 +223,6 @@ func TestQuotaSummaryLimits(t *testing.T) {
 	}
 }
 
-// A login reports the Google account's e-mail address as the identity, besides the label.
 func TestLoginGrantCarriesIdentity(t *testing.T) {
 	srv := agtest.New(t)
 	access, rt := srv.Grant()

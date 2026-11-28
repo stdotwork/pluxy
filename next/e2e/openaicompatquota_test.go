@@ -10,9 +10,6 @@ import (
 	"time"
 )
 
-// TestOpenAICompatibleQuota checks GET /v0/management/accounts/{id}/quota for OpenAI-compatible
-// accounts configured for OpenRouter (GET /api/v1/key), DeepSeek (GET /user/balance), and a vendor
-// with no quota endpoint.
 func TestOpenAICompatibleQuota(t *testing.T) {
 	const (
 		orKey   = "made-up-or-quota-key"

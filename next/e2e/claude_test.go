@@ -15,8 +15,6 @@ import (
 	"github.com/stdotwork/pluxy/next/extensions/claude/claudetest"
 )
 
-// startClaudeCore runs core with the Claude extension, no configured accounts and the management
-// API on.
 func startClaudeCore(t *testing.T) string {
 	t.Helper()
 	return runCore(t, map[string]any{
@@ -31,8 +29,6 @@ func startClaudeCore(t *testing.T) string {
 	})
 }
 
-// subscriptionLogin adds account id by signing in to the fake Claude in a browser and pasting
-// the address the browser was sent to.
 func subscriptionLogin(t *testing.T, base string, srv *claudetest.Server, id string) {
 	t.Helper()
 	var l struct {
@@ -70,8 +66,6 @@ func subscriptionLogin(t *testing.T, base string, srv *claudetest.Server, id str
 	}
 }
 
-// claudeCodeBody is a Messages request as Claude Code sends one: a thinking block with its
-// signature replayed in a tool loop and a cache_control marker.
 const claudeCodeBody = `{"model":"claude-opus-4-6","max_tokens":1024,` +
 	`"system":[{"type":"text","text":"You are Claude Code, Anthropic's official CLI for Claude.","cache_control":{"type":"ephemeral"}}],` +
 	`"messages":[{"role":"user","content":"List the files."},` +
@@ -79,7 +73,6 @@ const claudeCodeBody = `{"model":"claude-opus-4-6","max_tokens":1024,` +
 	`{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"ls"}}]},` +
 	`{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"a.txt"}]}]}`
 
-// postClaudeCode sends claudeCodeBody to /v1/messages with Claude Code's headers.
 func postClaudeCode(t *testing.T, base string) (int, string) {
 	t.Helper()
 	req, _ := http.NewRequest(http.MethodPost, base+"/v1/messages", strings.NewReader(claudeCodeBody))
@@ -99,11 +92,6 @@ func postClaudeCode(t *testing.T, base string) (int, string) {
 	return resp.StatusCode, string(b)
 }
 
-// The slice's check for subscriptions: an account added by Claude subscription login serves a
-// Claude Code request unchanged (body, thinking signature, cache marker and the client's own
-// headers) with its OAuth token; a Chat Completions client on the same account is translated,
-// with its reasoning effort as thinking and nothing presenting it as Claude Code; and when the
-// access token stops working, concurrent requests share one renewal and all succeed.
 func TestClaudeSubscription(t *testing.T) {
 	srv := claudetest.New(t)
 	base := startClaudeCore(t)
@@ -162,8 +150,6 @@ func TestClaudeSubscription(t *testing.T) {
 		t.Errorf("translated request Anthropic-Beta = %q, want only the OAuth beta", v)
 	}
 
-	// The access token stops working: every request is refused once, core renews the
-	// credential once (refresh tokens rotate, so a second renewal would fail) and retries.
 	srv.Revoke(access)
 	const n = 20
 	var wg sync.WaitGroup
@@ -186,9 +172,6 @@ func TestClaudeSubscription(t *testing.T) {
 	}
 }
 
-// A setup token added by the setup_token login serves a Claude Code request as an OAuth token: a
-// bearer token with the OAuth beta after the client's betas, the body and the client's headers
-// unchanged.
 func TestClaudeSetupToken(t *testing.T) {
 	srv := claudetest.New(t)
 	base := startClaudeCore(t)
@@ -237,7 +220,6 @@ func TestClaudeSetupToken(t *testing.T) {
 	}
 }
 
-// An API key account sends the key in x-api-key, never as a bearer token, and adds no OAuth beta.
 func TestClaudeAPIKey(t *testing.T) {
 	srv := claudetest.New(t)
 	key := srv.IssueKey()

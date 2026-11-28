@@ -1,5 +1,3 @@
-// Package tracked checks the files git tracks under next/: built programs stay out of git, and
-// scripts that are run directly keep their run bit.
 package tracked
 
 import (
@@ -14,13 +12,8 @@ import (
 	"testing"
 )
 
-// A program built in place (go build in an extension's folder names it after the folder) is easy to
-// commit by mistake, and it can carry what it was built with, such as an OAuth client secret. A
-// script committed without its run bit fails only when CI runs it.
 func TestTrackedFiles(t *testing.T) {
 	root := filepath.Join("..", "..")
-	// Outside a git checkout of pluxy (a source archive, or next/ copied into another repository)
-	// there is nothing to check; in CI there must be.
 	if prefix, err := git(root, "rev-parse", "--show-prefix"); err != nil || strings.TrimSpace(string(prefix)) != "next/" {
 		why := "not a git checkout of pluxy's next/"
 		if err != nil {
@@ -37,19 +30,19 @@ func TestTrackedFiles(t *testing.T) {
 	}
 	checked := 0
 	for _, entry := range bytes.Split(out, []byte{0}) {
-		// <mode> <object> <stage>\t<path>
 		meta, path, ok := bytes.Cut(entry, []byte{'\t'})
 		if !ok {
 			continue
 		}
 		mode := string(bytes.Fields(meta)[0])
-		if mode == "120000" || mode == "160000" { // symbolic links and submodules have no content here
+		// symbolic links and submodules have no content here
+		if mode == "120000" || mode == "160000" {
 			continue
 		}
 		name := "next/" + string(path)
 		head, err := readHead(filepath.Join(root, string(path)))
 		if errors.Is(err, os.ErrNotExist) {
-			continue // outside a sparse checkout, or deleted and not yet staged
+			continue
 		}
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
@@ -71,8 +64,6 @@ func TestTrackedFiles(t *testing.T) {
 	t.Logf("checked %d tracked files", checked)
 }
 
-// git runs git in dir, ignoring a GIT_DIR or GIT_WORK_TREE the test inherited, which would point it
-// at another repository or root.
 func git(dir string, args ...string) ([]byte, error) {
 	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
 	for _, kv := range os.Environ() {
@@ -91,7 +82,6 @@ func git(dir string, args ...string) ([]byte, error) {
 	return out, nil
 }
 
-// readHead returns up to the first 4 KiB of the file at path.
 func readHead(path string) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -106,14 +96,11 @@ func readHead(path string) ([]byte, error) {
 	return head[:n], nil
 }
 
-// isScript reports whether head starts with an interpreter line: #!, optional blanks, then a path.
-// "#![" (a Rust inner attribute) is not one.
 func isScript(head []byte) bool {
 	rest, ok := bytes.CutPrefix(head, []byte("#!"))
 	return ok && bytes.HasPrefix(bytes.TrimLeft(rest, " \t"), []byte("/"))
 }
 
-// builtProgram names the executable format head starts with, or returns "".
 func builtProgram(head []byte) string {
 	if len(head) < 8 {
 		return ""

@@ -15,11 +15,6 @@ import (
 	mgmt "github.com/stdotwork/pluxy/next/management"
 )
 
-// POST /setup/clients/{id}/connect and .../disconnect against a real core whose user's home folder
-// is a temporary one: Claude Code through the management client, Codex through pluxy client
-// connect and disconnect. Each tool's file points it at core with a key core takes, made for the
-// tool; disconnect gives back the file as it was (or takes away the file and folder connect made)
-// and the key goes. No reply, command output or log line holds a key's value.
 func TestClientConnect(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
@@ -70,7 +65,6 @@ func TestClientConnect(t *testing.T) {
 		}
 	}
 
-	// Claude Code, through the client.
 	conn, err := client.ConnectClient(ctx, "claude-code", "", "")
 	if err != nil {
 		t.Fatalf("connect claude-code: %v", err)
@@ -107,7 +101,6 @@ func TestClientConnect(t *testing.T) {
 	raw, _ := json.Marshal(conn)
 	secretFree("the connect reply", string(raw))
 
-	// GET /setup says so too.
 	s, err := client.Setup(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -117,7 +110,6 @@ func TestClientConnect(t *testing.T) {
 		t.Errorf("GET /setup's claude-code after connect: %+v", s.Found.Clients)
 	}
 
-	// Codex, through the command: no ~/.codex yet.
 	cliEnv := append(slices.Clone(env), "PLUXY_URL="+base, "PLUXY_MANAGEMENT_KEY="+managementKey)
 	r := runCLI(t, cliEnv, "client", "connect", "codex")
 	if r.code != 0 || !strings.Contains(r.stdout, "~/.codex/config.toml: created\n") || !strings.Contains(r.stdout, "Connected Codex CLI.") ||
@@ -147,13 +139,11 @@ func TestClientConnect(t *testing.T) {
 		t.Errorf("client keys after two connects: %+v %v", keys, err)
 	}
 
-	// A tool core does not connect, and a disconnect of one it did not connect.
 	var apiErr *mgmt.APIError
 	if _, err := client.ConnectClient(ctx, "opencode", "", ""); !errors.As(err, &apiErr) || apiErr.Status != http.StatusNotFound {
 		t.Errorf("connect opencode: %v", err)
 	}
 
-	// Disconnect: Codex through the command, Claude Code through the client.
 	r = runCLI(t, cliEnv, "client", "disconnect", "codex")
 	if r.code != 0 || !strings.Contains(r.stdout, "~/.codex/config.toml: removed\n") || !strings.Contains(r.stdout, "The client key pluxy made for it is removed.") {
 		t.Errorf("pluxy client disconnect codex: %s", r)
@@ -191,9 +181,6 @@ func TestClientConnect(t *testing.T) {
 	}
 }
 
-// Connect against a real core serving models writes the best-matching model into each tool's file
-// (and an explicit --model when asked), and Disconnect puts back the person's own model after an
-// edit elsewhere.
 func TestClientConnectWritesServedModel(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
@@ -224,7 +211,6 @@ func TestClientConnectWritesServedModel(t *testing.T) {
 	client := &mgmt.Client{URL: base, Key: managementKey}
 	ctx := context.Background()
 
-	// Claude Code: Connect writes claude-sonnet-5-5; edited Disconnect gives back opus.
 	settings := filepath.Join(home, ".claude", "settings.json")
 	if err := os.MkdirAll(filepath.Dir(settings), 0o700); err != nil {
 		t.Fatal(err)
@@ -254,7 +240,6 @@ func TestClientConnectWritesServedModel(t *testing.T) {
 		t.Errorf("claude settings after disconnect:\n%s", after)
 	}
 
-	// Codex: Connect writes gpt-6.1-codex; edited Disconnect restores user's model; --model overrides it.
 	codexPath := filepath.Join(home, ".codex", "config.toml")
 	if err := os.MkdirAll(filepath.Dir(codexPath), 0o700); err != nil {
 		t.Fatal(err)

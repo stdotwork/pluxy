@@ -13,10 +13,6 @@ import (
 	"time"
 )
 
-// A Gemini request whose model turn holds a thought, which Chat Completions has no place for, is
-// translated with the thought dropped under the default drop policy, and refused with Google's
-// error envelope before any upstream call under drop_policy "reject". The thought signature on the
-// call is carried over to the Chat upstream.
 func TestGeminiDropPolicy(t *testing.T) {
 	const body = `{"contents":[
 		{"role":"user","parts":[{"text":"Hi"}]},
@@ -67,10 +63,6 @@ func TestGeminiDropPolicy(t *testing.T) {
 	})
 }
 
-// A Gemini countTokens that the reject drop policy refuses gets the refusal, not core's estimate
-// (token_count_estimate is on by default): a Messages account has no place for JSON output, and
-// the extension's refusal names it in its dropped paths, so core does not take it for an account
-// that cannot count. Nothing reaches the upstream.
 func TestGeminiCountTokensDropPolicy(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) { t.Errorf("the upstream got %s", r.URL) }
@@ -93,8 +85,7 @@ func TestGeminiCountTokensDropPolicy(t *testing.T) {
 	}
 }
 
-// An upstream that redirects to another host does not get the account's key sent there: Go drops
-// Authorization on such a redirect but not x-goog-api-key or x-api-key. The client gets a 502.
+// Go drops Authorization on such a redirect but not x-goog-api-key or x-api-key.
 func TestUpstreamRedirectToAnotherHostIsNotFollowed(t *testing.T) {
 	var leaked atomic.Int32
 	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -127,9 +118,6 @@ func TestUpstreamRedirectToAnotherHostIsNotFollowed(t *testing.T) {
 	}
 }
 
-// Errors a Gemini upstream sends reach a Gemini client as the upstream sent them, so they must
-// lose the account's credential on the way like every other extension error. The upstream echoes
-// its key in an error chunk mid-stream and in an unstreamed error body.
 func TestGeminiUpstreamErrorDoesNotLeakCredential(t *testing.T) {
 	u := newUpstream(t)
 	u.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -149,7 +137,6 @@ func TestGeminiUpstreamErrorDoesNotLeakCredential(t *testing.T) {
 		http.NotFound(w, r)
 	})
 
-	// Each case gets its own core: an upstream error blocks the only account for later requests.
 	for _, c := range []struct{ model, path string }{
 		{"error-chunk", "/v1beta/models/error-chunk:streamGenerateContent?alt=sse"},
 		{"error-body", "/v1beta/models/error-body:generateContent"},
@@ -177,11 +164,6 @@ func TestGeminiUpstreamErrorDoesNotLeakCredential(t *testing.T) {
 	}
 }
 
-// A Gemini client's non-streamed reply keeps every function call's thought signature, so the
-// signatures count toward core's 64 MiB limit on a non-streamed reply like any other content,
-// whether a Chat upstream (Gemini's OpenAI-compatible API) sends a call's signature when the call
-// opens or replaces it later. This is the reviewer's case: 65 calls with 1 MiB signatures came
-// back as a 200 of 68,162,298 bytes.
 func TestGeminiNonStreamingReplyCountsThoughtSignatures(t *testing.T) {
 	t.Parallel()
 	sig := strings.Repeat("A", 1<<20)
@@ -218,7 +200,6 @@ func TestGeminiNonStreamingReplyCountsThoughtSignatures(t *testing.T) {
 					close(u.cancelled)
 					return
 				}
-				// Hold the stream open: core must cancel it, not read it to the end.
 				select {
 				case <-r.Context().Done():
 					close(u.cancelled)
@@ -244,10 +225,6 @@ func TestGeminiNonStreamingReplyCountsThoughtSignatures(t *testing.T) {
 	}
 }
 
-// What a reply records as lost (here the type of each Messages content block a Gemini reply
-// has no place for) counts toward core's 64 MiB limit on a non-streamed reply like its content.
-// This is the reviewer's case: 65 block types of 1 MiB each were kept, 68,162,435 bytes, while
-// the reply's size stayed 0.
 func TestGeminiNonStreamingReplyCountsLosses(t *testing.T) {
 	t.Parallel()
 	u := newUpstream(t)
@@ -285,10 +262,6 @@ func TestGeminiNonStreamingReplyCountsLosses(t *testing.T) {
 	}
 }
 
-// What a reply reports as lost while it is rendered counts toward core's 64 MiB limit on a
-// non-streamed reply too. This is the reviewer's case: 60 calls with 1 MiB ids and arguments that
-// are not a JSON object; each loss names its call, which doubled what the reply held, after the
-// last size check.
 func TestGeminiNonStreamingReplyCountsLossesWhileRendering(t *testing.T) {
 	t.Parallel()
 	u := newUpstream(t)
@@ -312,8 +285,6 @@ func TestGeminiNonStreamingReplyCountsLossesWhileRendering(t *testing.T) {
 	}
 }
 
-// A Gemini client may name a model with a slash in it ("publisher/model"); today's core serves
-// it, and the model reaches the upstream whole.
 func TestGeminiModelWithSlash(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {

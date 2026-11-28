@@ -13,9 +13,6 @@ import (
 	"time"
 )
 
-// Request logs: every request with request-log on, failed ones as error logs with it off, with
-// every secret left out, read back with the management calls.
-
 type errorLogList struct {
 	Files []struct {
 		Name     string `json:"name"`
@@ -33,7 +30,6 @@ func (c *mcore) errorLogs(t *testing.T) errorLogList {
 	return l
 }
 
-// download fetches a log file and checks it is sent as an attachment.
 func (c *mcore) download(t *testing.T, path string) string {
 	t.Helper()
 	req, _ := http.NewRequest(http.MethodGet, c.base+"/v0/management"+path, nil)
@@ -50,9 +46,6 @@ func (c *mcore) download(t *testing.T, path string) string {
 	return string(b)
 }
 
-// requestWithSecrets sends a chat request that carries secrets where a log could pick them up:
-// the client key in its header and its body, another client key and the upstream key in
-// headers and the body.
 func requestWithSecrets(t *testing.T, base, pin string) (int, string) {
 	t.Helper()
 	body := fmt.Sprintf(`{"model":"gpt-4o","messages":[{"role":"user","content":"my keys are %s and %s"}]}`, secondClientKey, upstreamKey)
@@ -77,8 +70,6 @@ func TestRequestLogs(t *testing.T) {
 	dir := c.logsDir()
 	secrets := []string{clientKey, secondClientKey, upstreamKey, managementKey}
 
-	// With request-log off (the default), a request that succeeds leaves no file; one that
-	// fails leaves an error log.
 	if code, _ := requestWithSecrets(t, c.base, ""); code != http.StatusOK {
 		t.Fatalf("plain request: %d", code)
 	}
@@ -104,12 +95,10 @@ func TestRequestLogs(t *testing.T) {
 			t.Errorf("the error log lacks %q:\n%s", want, text)
 		}
 	}
-	// The file on disk is what the call sent.
 	if raw, err := os.ReadFile(filepath.Join(dir, l.Files[0].Name)); err != nil || string(raw) != text {
 		t.Fatalf("file on disk: %v", err)
 	}
 
-	// With request-log on, every request is written; its trace ID finds it.
 	c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"observability": {"logs": {"request-log": true}}}`)
 	code, trace := requestWithSecrets(t, c.base, "")
 	if code != http.StatusOK || trace == "" {
@@ -133,15 +122,13 @@ func TestRequestLogs(t *testing.T) {
 			t.Fatalf("%s: %d %s", bad, code, b)
 		}
 	}
-	// A request log is not an error log, so it is not listed.
 	if l := c.errorLogs(t); len(l.Files) != 1 {
 		t.Fatalf("error logs after a request log: %+v", l)
 	}
 
-	// error-logs-max-files keeps the newest.
 	c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"observability": {"logs": {"request-log": false, "error-logs-max-files": 2}}}`)
 	for i := range 3 {
-		time.Sleep(10 * time.Millisecond) // distinct modification times
+		time.Sleep(10 * time.Millisecond)
 		requestWithSecrets(t, c.base, fmt.Sprint("nobody-", i))
 	}
 	l = c.errorLogs(t)
@@ -156,8 +143,6 @@ func TestRequestLogs(t *testing.T) {
 		t.Fatalf("negative count: %d %s", code, b)
 	}
 
-	// A link planted in the folder is neither listed nor served, under an error log's name or
-	// a trace ID's.
 	secret := filepath.Join(t.TempDir(), "secret.txt")
 	os.WriteFile(secret, []byte("not a log"), 0o600)
 	if err := os.Symlink(secret, filepath.Join(dir, "error-v1-x-2026-11-09T120000-20261109120000-00000000000000aa.log")); err != nil {
@@ -174,15 +159,12 @@ func TestRequestLogs(t *testing.T) {
 	}
 }
 
-// A streamed reply that fails after it began is a failure: its error log holds the reply up to
-// the failure.
 func TestErrorLogForStreamFailingMidway(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		fmt.Fprint(w, `data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"content":"partial"},"finish_reason":null}]}`+"\n\n")
 		w.(http.Flusher).Flush()
-		// The stream ends with no finish and no [DONE].
 	}
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
@@ -209,7 +191,7 @@ func TestErrorLogForStreamFailingMidway(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.Header.Set("Authorization", "Bearer "+clientKey)
-	req.Header.Set("X-Forwarded-For", "198.51.100.7") // from a trusted proxy: the client
+	req.Header.Set("X-Forwarded-For", "198.51.100.7")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -231,7 +213,6 @@ func TestErrorLogForStreamFailingMidway(t *testing.T) {
 	wantNoSecrets(t, "the error log", text, clientKey, upstreamKey, managementKey)
 }
 
-// A Responses WebSocket turn is logged with the client's message and the messages sent back.
 func TestRequestLogWebSocketTurn(t *testing.T) {
 	u := newWSUpstream(t)
 	dir := t.TempDir()
@@ -274,7 +255,6 @@ func TestRequestLogWebSocketTurn(t *testing.T) {
 			t.Errorf("turn log lacks %q:\n%s", want, text)
 		}
 	}
-	// The turn opened the upstream socket: its handshake is logged, its messages are not.
 	reqs, resps := sections(text, "UPSTREAM REQUEST"), sections(text, "UPSTREAM RESPONSE")
 	if len(reqs) != 1 || len(resps) != 1 {
 		t.Fatalf("%d upstream requests and %d responses in the turn log, want 1 and 1:\n%s", len(reqs), len(resps), text)
@@ -290,7 +270,6 @@ func TestRequestLogWebSocketTurn(t *testing.T) {
 	wantNoSecrets(t, "the turn log", text, clientKey, "sk-ws-secret", managementKey)
 }
 
-// Both JSON-only UI hosts can read the same content as a plain download, with a bounded read.
 func TestRequestLogJSON(t *testing.T) {
 	c := startManaged(t, false)
 	code, trace := requestWithSecrets(t, c.base, "nobody")
@@ -318,7 +297,6 @@ func TestRequestLogJSON(t *testing.T) {
 			t.Fatalf("GET %s: %+v", path, got)
 		}
 	}
-	// Exactly 2 MiB is accepted. One byte more is refused without a partial reply.
 	path := filepath.Join(c.logsDir(), name)
 	big := strings.Repeat("x", 2<<20)
 	if err := os.WriteFile(path, []byte(big), 0o600); err != nil {
@@ -350,7 +328,6 @@ func TestRequestLogJSON(t *testing.T) {
 	if got := c.download(t, "/request-error-logs/"+name); got != big+"x" {
 		t.Fatal("plain download was truncated")
 	}
-	// JSON keeps the download's protection against links out of the log folder.
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
@@ -360,9 +337,6 @@ func TestRequestLogJSON(t *testing.T) {
 	c.expect(t, http.StatusNotFound, http.MethodGet, "/request-error-logs/"+name+"?format=json", nil)
 }
 
-// A request log leaves out the secrets in a config account's settings wherever it would show
-// them, as it leaves out the account's credential: here in the client's message and in the reply,
-// whose text the test extension makes from the account's settings.
 func TestRequestLogHoldsNoSettingsSecret(t *testing.T) {
 	const key, token, credential = "sk-log-settings-key", "sk-log-settings-token", "sk-log-credential"
 	pkg := testPackage(t, "0.1.0")
@@ -405,10 +379,6 @@ func TestRequestLogHoldsNoSettingsSecret(t *testing.T) {
 	}
 }
 
-// A request log leaves out the passwords of the config's proxy_url (the global one and an
-// account's) wherever it would show them, as it leaves out the credential: here in the client's
-// message. The extension removes its own proxy's password from what it sends back; the client's
-// request is core's to redact.
 func TestRequestLogHoldsNoProxyPassword(t *testing.T) {
 	const accountPass, globalPass = "acct-proxy-pass-0123", "glob-proxy-pass-4567"
 	pkg := testPackage(t, "0.1.0")

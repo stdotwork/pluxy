@@ -10,11 +10,6 @@ import (
 	"github.com/stdotwork/pluxy/next/extensions/gemini/geminitest"
 )
 
-// Responses compaction on Gemini accounts (POST /v1/responses/compact and
-// /backend-api/codex/responses/compact): a plain Gemini API key account and a Vertex AI service
-// account both translate the Responses conversation to non-streamed GenerateContent with the
-// Codex CLI's compaction instruction, force text output via toolConfig, strip thought parts, and
-// return OpenAI's response.compaction JSON object.
 func TestGeminiResponsesCompact(t *testing.T) {
 	codexHeaders := map[string]string{
 		"User-Agent": "codex_cli_rs/0.150.0 (Linux; x86_64)",
