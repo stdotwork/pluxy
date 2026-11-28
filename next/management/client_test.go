@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -64,13 +65,13 @@ func (r *repeatReader) Read(p []byte) (int, error) {
 }
 
 func TestStreamCopiesAReplyAboveTheCallLimit(t *testing.T) {
-	const size = maxReply + 5<<20
+	size := maxReply + 5<<20
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != Prefix+"/big" || r.URL.Query().Get("x") != "1" || r.Header.Get("Authorization") != "Bearer k" {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		w.Header().Set("Content-Length", strconv.Itoa(size))
+		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 		io.Copy(w, &repeatReader{n: size, b: 'a'})
 	}))
 	defer srv.Close()
@@ -139,3 +140,135 @@ func TestStreamWriterError(t *testing.T) {
 type failWriter struct{ err error }
 
 func (w failWriter) Write([]byte) (int, error) { return 0, w.err }
+
+func TestReplyOverLimitFails(t *testing.T) {
+	const limit = 64
+	if maxReply != 64<<20 {
+		t.Fatalf("default maxReply = %d; want %d", maxReply, int64(64<<20))
+	}
+	prev := maxReply
+	t.Cleanup(func() { maxReply = prev })
+
+	okJSON := `{"version":"1.2.3"}`
+	exactOK := okJSON + strings.Repeat(" ", limit-len(okJSON))
+	overOK := exactOK + " "
+
+	errJSON := `{"error":{"code":"bad","message":"failed"}}`
+	exactErr := errJSON + strings.Repeat(" ", limit-len(errJSON))
+	overErr := exactErr + " "
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case Prefix + "/ok-exact":
+			w.Write([]byte(exactOK))
+		case Prefix + "/ok-over":
+			w.Write([]byte(overOK))
+		case Prefix + "/err-exact":
+			w.WriteHeader(http.StatusBadGateway)
+			w.Write([]byte(exactErr))
+		case Prefix + "/err-over":
+			w.WriteHeader(http.StatusBadGateway)
+			w.Write([]byte(overErr))
+		case Prefix + "/mib-over":
+			io.Copy(w, &repeatReader{n: (1 << 20) + 1, b: ' '})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	c := &Client{URL: srv.URL}
+	ctx := context.Background()
+
+	checkOverLimit := func(t *testing.T, body []byte, err error, wantLimit string) {
+		t.Helper()
+		if err == nil {
+			t.Fatalf("got nil error (body len %d); want over-limit error", len(body))
+		}
+		if body != nil {
+			t.Errorf("returned %d bytes on over-limit error; want nil body", len(body))
+		}
+		var ae *APIError
+		if errors.As(err, &ae) {
+			t.Errorf("got *APIError (%v); want a plain error", err)
+		}
+		if IsUnreachable(err) {
+			t.Errorf("got *UnreachableError (%v); want a plain error", err)
+		}
+		if !strings.Contains(err.Error(), wantLimit) {
+			t.Errorf("error %q does not name the %s limit", err.Error(), wantLimit)
+		}
+	}
+
+	maxReply = limit
+
+	t.Run("Call exact limit", func(t *testing.T) {
+		var st Status
+		b, err := c.Call(ctx, http.MethodGet, "/ok-exact", nil, nil, &st)
+		if err != nil || st.Version != "1.2.3" || len(b) != limit {
+			t.Fatalf("Call exact limit = len %d, %+v, %v; want decoded status", len(b), st, err)
+		}
+	})
+
+	t.Run("Call 2xx over limit", func(t *testing.T) {
+		var st Status
+		b, err := c.Call(ctx, http.MethodGet, "/ok-over", nil, nil, &st)
+		checkOverLimit(t, b, err, "64 bytes")
+	})
+
+	t.Run("Call non-2xx over limit", func(t *testing.T) {
+		b, err := c.Call(ctx, http.MethodGet, "/err-over", nil, nil, nil)
+		checkOverLimit(t, b, err, "64 bytes")
+	})
+
+	t.Run("CallBytes exact limit", func(t *testing.T) {
+		var st Status
+		b, err := c.CallBytes(ctx, http.MethodPost, "/ok-exact", nil, []byte(`{}`), &st)
+		if err != nil || st.Version != "1.2.3" || len(b) != limit {
+			t.Fatalf("CallBytes exact limit = len %d, %+v, %v; want decoded status", len(b), st, err)
+		}
+	})
+
+	t.Run("CallBytes 2xx over limit", func(t *testing.T) {
+		var st Status
+		b, err := c.CallBytes(ctx, http.MethodPost, "/ok-over", nil, []byte(`{}`), &st)
+		checkOverLimit(t, b, err, "64 bytes")
+	})
+
+	t.Run("CallBytes non-2xx over limit", func(t *testing.T) {
+		b, err := c.CallBytes(ctx, http.MethodPost, "/err-over", nil, []byte(`{}`), nil)
+		checkOverLimit(t, b, err, "64 bytes")
+	})
+
+	t.Run("CallForm 2xx over limit", func(t *testing.T) {
+		form, err := NewMultipartBody("file", "a.json", []byte(`{}`), nil)
+		if err != nil {
+			t.Fatalf("NewMultipartBody: %v", err)
+		}
+		b, err := c.CallForm(ctx, http.MethodPost, "/ok-over", nil, form, nil)
+		checkOverLimit(t, b, err, "64 bytes")
+	})
+
+	t.Run("Stream exact non-2xx", func(t *testing.T) {
+		var out bytes.Buffer
+		err := c.Stream(ctx, http.MethodGet, "/err-exact", nil, &out)
+		var ae *APIError
+		if !errors.As(err, &ae) || ae.Status != http.StatusBadGateway || ae.Code != "bad" || out.Len() != 0 {
+			t.Fatalf("Stream exact non-2xx = %v, wrote %d bytes; want decoded APIError", err, out.Len())
+		}
+	})
+
+	t.Run("Stream non-2xx over limit", func(t *testing.T) {
+		var out bytes.Buffer
+		err := c.Stream(ctx, http.MethodGet, "/err-over", nil, &out)
+		checkOverLimit(t, nil, err, "64 bytes")
+		if out.Len() != 0 {
+			t.Errorf("Stream non-2xx wrote %d bytes; want 0", out.Len())
+		}
+	})
+
+	t.Run("MiB limit wording", func(t *testing.T) {
+		maxReply = 1 << 20
+		b, err := c.Call(ctx, http.MethodGet, "/mib-over", nil, nil, nil)
+		checkOverLimit(t, b, err, "1 MiB")
+	})
+}

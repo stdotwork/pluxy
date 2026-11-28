@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const maxReply = 64 << 20
+var maxReply int64 = 64 << 20
 
 type Client struct {
 	URL  string
@@ -84,9 +84,9 @@ func (c *Client) Call(ctx context.Context, method, path string, query url.Values
 		return nil, &UnreachableError{URL: c.URL, Err: err}
 	}
 	defer resp.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(resp.Body, maxReply))
+	b, err := c.readReply(resp.Body, method, path)
 	if err != nil {
-		return nil, &UnreachableError{URL: c.URL, Err: err}
+		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return b, apiError(resp, b)
@@ -97,6 +97,25 @@ func (c *Client) Call(ctx context.Context, method, path string, query url.Values
 		}
 	}
 	return b, nil
+}
+
+func (c *Client) readReply(r io.Reader, method, path string) ([]byte, error) {
+	limit := maxReply
+	b, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, &UnreachableError{URL: c.URL, Err: err}
+	}
+	if int64(len(b)) > limit {
+		return nil, fmt.Errorf("reply of %s %s is over the %s limit", method, path, formatLimit(limit))
+	}
+	return b, nil
+}
+
+func formatLimit(n int64) string {
+	if n > 0 && n%(1<<20) == 0 {
+		return fmt.Sprintf("%d MiB", n>>20)
+	}
+	return fmt.Sprintf("%d bytes", n)
 }
 
 func apiError(resp *http.Response, b []byte) *APIError {
@@ -148,9 +167,9 @@ func (c *Client) Stream(ctx context.Context, method, path string, query url.Valu
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		b, err := io.ReadAll(io.LimitReader(resp.Body, maxReply))
+		b, err := c.readReply(resp.Body, method, path)
 		if err != nil {
-			return &UnreachableError{URL: c.URL, Err: err}
+			return err
 		}
 		return apiError(resp, b)
 	}
@@ -359,9 +378,9 @@ func (c *Client) callRaw(ctx context.Context, method, path string, query url.Val
 		return nil, &UnreachableError{URL: c.URL, Err: err}
 	}
 	defer resp.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(resp.Body, maxReply))
+	b, err := c.readReply(resp.Body, method, path)
 	if err != nil {
-		return nil, &UnreachableError{URL: c.URL, Err: err}
+		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		e := &APIError{Status: resp.StatusCode, Body: b}
