@@ -958,10 +958,13 @@ func hasAlias(n *yaml.Node) bool {
 	return n.Kind == yaml.AliasNode || slices.ContainsFunc(n.Content, hasAlias)
 }
 
+// isMerge reports whether a mapping's key is a merge key, as yaml.v3 reads one.
 func isMerge(k *yaml.Node) bool {
 	return k.Kind == yaml.ScalarNode && k.Value == "<<" && (k.Tag == "" || k.Tag == "!" || k.ShortTag() == "!!merge")
 }
 
+// as yaml.v3 merges them: each merged mapping's own pairs before those merged into it, and
+// before the next merged mapping's; a name already read is not read again.
 func pairsRead(m *yaml.Node, follow bool, each func(name string, val, merge *yaml.Node)) {
 	var seen map[string]bool
 	var read func(m, merge *yaml.Node)

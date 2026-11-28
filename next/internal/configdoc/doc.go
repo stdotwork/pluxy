@@ -77,6 +77,7 @@ func jsonErrorAt(b []byte, err error) error {
 	return fmt.Errorf("not valid JSON at line %d, column %d: %s", line, col, syn)
 }
 
+// Duplicate keys are kept; Get finds the last, as encoding/json reads it.
 func parseJSON(b []byte) (*yaml.Node, map[*yaml.Node]span, error) {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.UseNumber()

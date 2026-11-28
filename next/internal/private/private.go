@@ -133,8 +133,7 @@ func Owner(f *os.File) (ok bool, owner string, err error) { return fileOwner(f) 
 
 // Making the folder private does not reach a file with a list of its own, such as one made before
 // the folder was private, or one moved in from another folder on the same volume, and Windows
-// lets every user reach a file in a folder they cannot open, so a caller rewrites such a file
-// (WriteFile).
+// lets every user reach a file in a folder they cannot open.
 func FilePrivate(f *os.File) (bool, error) { return filePrivate(f) }
 
 func CopyAccess(src, dst string) error { return copyAccess(src, dst) }

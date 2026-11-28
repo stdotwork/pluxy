@@ -33,6 +33,8 @@ func (f FileBackend) open(create bool) (*os.Root, error) {
 		return nil, err
 	}
 	defer checked.Close()
+	// On unix a save also sets the folder's mode, which mkdir left to the umask or which an
+	// existing folder had.
 	if create && runtime.GOOS != "windows" {
 		if err := checked.Chmod(private.DirMode); err != nil {
 			return nil, err
@@ -227,6 +229,7 @@ func CreatePrivateIn(root *os.Root, dir, name string, b []byte) error {
 	if err != nil {
 		return err
 	}
+	// A link, unlike a rename, never replaces what is at path.
 	if err := root.Link(tmpName, name); err != nil {
 		return err
 	}

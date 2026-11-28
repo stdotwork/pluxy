@@ -359,6 +359,8 @@ func (d *node) UnmarshalYAML(n *yaml.Node) error {
 	return nil
 }
 
+// stringMap reports whether yaml.v3 decodes the mapping n into a map with text keys
+// (yaml.v3's isStringMap).
 func stringMap(n *yaml.Node) bool {
 	for i := 0; i < len(n.Content); i += 2 {
 		if t := n.Content[i].ShortTag(); t != "!!str" && t != "!!merge" {
@@ -637,8 +639,8 @@ func ImportConfig(b []byte, dir string) (*Result, error) {
 }
 
 func translateFile(b []byte, dir string, importing bool) (*Result, error) {
-	// The first decode refuses what yaml.v3 refuses (repeated keys, an alias that contains
-	// itself, excessive aliasing) with its own errors, before the second, which decodes each
+	// The first decode refuses what yaml.v3 refuses (an alias that contains itself,
+	// excessive aliasing) with its own errors, before the second, which decodes each
 	// mapping and list on its own and so does not see those limits.
 	var check any
 	if err := yaml.Unmarshal(b, &check); err != nil {
@@ -2365,6 +2367,8 @@ func stringList(v any, path string) ([]string, error) {
 	return out, nil
 }
 
+// a scalar is its text as written, whatever YAML reads it as (api-key: 0123 is "0123", true is
+// "true")
 func scalar(v any, path string) (string, error) {
 	switch v := v.(type) {
 	case nil:
@@ -2409,6 +2413,8 @@ func HeaderText(n *yaml.Node) (text string, ok bool) {
 	return upheader.ImportValue(s), err == nil
 }
 
+// As gopkg.in/yaml.v3 reads a setting it decodes into a true-or-false field, the YAML 1.1 words
+// y, yes, on, n, no and off (in lower, title or upper case) are true or false too.
 func boolean_(v any, path string) (bool, error) {
 	switch v := value(v).(type) {
 	case nil:

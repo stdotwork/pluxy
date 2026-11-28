@@ -97,6 +97,8 @@ func build(t reflect.Type, building map[reflect.Type]bool) decodeFunc {
 			return decoded
 		}
 	}
+	// json.Number is a string that json.Unmarshal fills from numbers, and from strings only
+	// when they hold one.
 	if t == numberType || building[t] || reflect.PointerTo(t).Implements(unmarshalerType) || reflect.PointerTo(t).Implements(textUnmarshalerType) {
 		return nil
 	}
