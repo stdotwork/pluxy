@@ -1,7 +1,3 @@
-// Package agtest is a fake Google for tests of the Antigravity extension: Google's OAuth sign-in
-// (/o/oauth2/v2/auth), token endpoint (/token) and user info (/oauth2/v2/userinfo), and Cloud
-// Code's loadCodeAssist, onboardUser, fetchAvailableModels and generateContent methods (/v1internal:*). It issues
-// made-up tokens and never talks to Google.
 package agtest
 
 import (
@@ -20,49 +16,34 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
-// Email is the e-mail address of the fake's signed-in user.
 const Email = "user@example.com"
 
-// Project is the Google Cloud project the fake gives every account.
 const Project = "agtest-project"
 
-// Request is a Cloud Code request the server answered with a valid token.
 type Request struct {
-	Path   string // path and query
+	Path   string
 	Header http.Header
 	Body   []byte
 }
 
-// Server is the fake. Set its fields before requests arrive.
 type Server struct {
 	*httptest.Server
 
-	// Generate, if set, answers generate requests whose token is valid. The default replies
-	// "Hello" (streamed when asked) with usage 11 in, 7 out.
-	Generate func(w http.ResponseWriter, r *http.Request, req Request)
-	// DenyBrowser makes the sign-in page send the browser back with access_denied.
-	DenyBrowser bool
-	// TokenDown makes the token endpoint answer 503.
-	TokenDown bool
-	// NoProject makes loadCodeAssist name no project, so the account must be onboarded;
-	// onboarding takes OnboardPolls polls before it is done.
-	NoProject    bool
-	OnboardPolls int
-	// QuotaSummary, if set, is the body of retrieveUserQuotaSummary; the default is DefaultQuota.
-	// QuotaStatus, if not 0, makes it answer that status and an error body instead.
-	QuotaSummary string
-	QuotaStatus  int
-	// PaidTier, if set, is the ID of the paid tier loadCodeAssist names besides the free current
-	// tier. ProfileStatus, if not 0, makes loadCodeAssist answer that status.
+	Generate      func(w http.ResponseWriter, r *http.Request, req Request)
+	DenyBrowser   bool
+	TokenDown     bool
+	NoProject     bool
+	OnboardPolls  int
+	QuotaSummary  string
+	QuotaStatus   int
 	PaidTier      string
 	ProfileStatus int
-	// Answer, if set, sees every request first; it answers one by returning true.
-	Answer func(w http.ResponseWriter, r *http.Request) bool
+	Answer        func(w http.ResponseWriter, r *http.Request) bool
 
 	mu       sync.Mutex
 	n        int
-	codes    map[string]code // authorization code to what it was issued for
-	forms    []url.Values    // the token endpoint's accepted requests, in order
+	codes    map[string]code
+	forms    []url.Values
 	access   map[string]bool
 	refresh  map[string]bool
 	requests []Request
@@ -71,9 +52,7 @@ type Server struct {
 
 type code struct{ redirect, challenge string }
 
-// New starts a fake that is closed when the test ends.
 func New(t testing.TB) *Server {
-	// The extension honours the fake's address in account settings only under this variable.
 	t.Setenv(protocol.EnvTestLoginHosts, "1")
 	s := &Server{codes: map[string]code{}, access: map[string]bool{}, refresh: map[string]bool{}}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
@@ -81,14 +60,11 @@ func New(t testing.TB) *Server {
 	return s
 }
 
-// Settings returns account settings that point the extension at the server. The login does not
-// listen for the browser's return, so tests never bind its fixed port.
 func (s *Server) Settings() json.RawMessage {
 	b, _ := json.Marshal(map[string]any{"base_url": s.URL, "auth_base_url": s.URL, "callback_listen": false})
 	return b
 }
 
-// Grant returns a new access and refresh token the server accepts.
 func (s *Server) Grant() (access, refresh string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -102,7 +78,6 @@ func (s *Server) grant() (string, string) {
 	return a, r
 }
 
-// Revoke makes the server refuse a token it issued.
 func (s *Server) Revoke(token string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -110,15 +85,12 @@ func (s *Server) Revoke(token string) {
 	delete(s.refresh, token)
 }
 
-// TokenForms returns the forms of the requests the token endpoint accepted (it refuses one
-// without a client ID and a client secret), in order.
 func (s *Server) TokenForms() []url.Values {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]url.Values(nil), s.forms...)
 }
 
-// Requests returns the Cloud Code requests the server answered, in order.
 func (s *Server) Requests() []Request {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -147,8 +119,6 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// authorize plays Google's sign-in page: it sends the browser back to the redirect URI with a
-// code (or access_denied) and the state.
 func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	back, err := url.Parse(q.Get("redirect_uri"))
@@ -201,7 +171,6 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_grant", "error_description": "Token has been expired or revoked."})
 			return
 		}
-		// Google keeps the refresh token and sends none back.
 		a, _ := s.grant()
 		writeJSON(w, http.StatusOK, map[string]any{"access_token": a, "expires_in": 3599, "token_type": "Bearer"})
 	default:
@@ -264,7 +233,6 @@ func (s *Server) cloudCode(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"name": "operations/onboard", "done": true,
 			"response": map[string]any{"cloudaicompanionProject": map[string]string{"id": Project}}})
 	case "/v1internal:fetchAvailableModels":
-		// The reply the corpus's Cloud Code gives (next/corpus/cores.go).
 		writeJSON(w, http.StatusOK, map[string]any{"models": map[string]any{"gemini-3.8-flash-high": map[string]any{}, "claude-sonnet-5-5-high": map[string]any{}}})
 	case "/v1internal:generateContent", "/v1internal:streamGenerateContent":
 		if s.Generate != nil {
@@ -281,8 +249,6 @@ func (s *Server) cloudCode(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// DefaultQuota is the default body of retrieveUserQuotaSummary: groups of models that share
-// quota, each with usage windows.
 const DefaultQuota = `{"groups":[
 {"displayName":"Gemini models","description":"Models within this group: Gemini 3 Pro, Gemini 3 Flash","buckets":[
  {"bucketId":"gemini-weekly","displayName":"Weekly Limit","window":"weekly","remainingFraction":0.75,"resetTime":"2026-11-14T00:00:00Z"},
@@ -300,11 +266,8 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// Usage is the usage the default replies report.
 const Usage = `{"promptTokenCount":11,"candidatesTokenCount":7,"totalTokenCount":18}`
 
-// StreamText writes a streamed GenerateContent reply in Cloud Code's envelope: one event per
-// piece, the last with the finish reason and usage.
 func StreamText(w http.ResponseWriter, pieces ...string) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	for i, p := range pieces {
@@ -321,7 +284,6 @@ func StreamText(w http.ResponseWriter, pieces ...string) {
 	}
 }
 
-// JSONText writes a GenerateContent reply holding text, in Cloud Code's envelope.
 func JSONText(w http.ResponseWriter, text string) {
 	t, _ := json.Marshal(text)
 	w.Header().Set("Content-Type", "application/json")

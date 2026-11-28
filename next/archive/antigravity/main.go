@@ -1,20 +1,3 @@
-// Command antigravity is pluxy's provider extension for Google Antigravity: Gemini and Claude
-// models served through a Google account signed in to Antigravity (login.go), on Google's Cloud
-// Code API.
-//
-// Account settings (all optional):
-//
-//	{"base_url": "https://daily-cloudcode-pa.googleapis.com", "user_agent": "..."}
-//
-// base_url is the Cloud Code host; requests go to {base_url}/v1internal:generateContent, or
-// :streamGenerateContent?alt=sse for a stream, as Antigravity sends them. user_agent replaces the
-// Antigravity app's User-Agent. Tests move Google's login to a fake with auth_base_url
-// (sdk.TestLoginHost); in a normal run it is ignored. callback_listen false keeps the login from listening for the browser's return.
-//
-// A request is built as a Gemini GenerateContent body (a Gemini client's own body, or a
-// translation of any other format) and sent inside Cloud Code's envelope with the account's
-// Google Cloud project (body.go). The reply's GenerateContent response is taken out of the
-// envelope's response field.
 package main
 
 import (
@@ -44,19 +27,13 @@ const (
 	version = "0.1.0"
 )
 
-// defaultBaseURL is the Cloud Code host Antigravity uses (today's core sends every request there,
-// with no fallback to the other hosts).
 const defaultBaseURL = "https://daily-cloudcode-pa.googleapis.com"
 
-// appVersion is the Antigravity app version the requests name, with its changelist, as today's
-// core sends them when it has not looked up a newer version. shortcut: fixed, where today's core
-// also polls the app's update feed every few hours; update it with the app.
 const (
 	appVersion    = "2.29.0"
 	appChangelist = "1013060670"
 )
 
-// userAgent is the Antigravity app's User-Agent on Cloud Code.
 var userAgent = "antigravity/hub/" + appVersion + " (aidev_client; os_type=darwin; arch=arm64; cl=" + appChangelist + ")"
 
 func main() {
@@ -101,10 +78,7 @@ func readSettings(raw json.RawMessage) (settings, error) {
 	return s, nil
 }
 
-// credentialData is what an account's credential keeps besides its tokens.
 type credentialData struct {
-	// ProjectID is the Google Cloud project Cloud Code bills the account's requests to, found
-	// or made at login.
 	ProjectID string `json:"project_id"`
 }
 
@@ -116,9 +90,6 @@ func readData(c *protocol.Credential) credentialData {
 	return d
 }
 
-// client has no timeouts after the connection is made: a long generation is not a failure, and
-// cancellation comes from the call's context. It follows a redirect only to the same scheme and
-// host, since Go keeps the bearer token on a redirect to another host.
 var client = &http.Client{
 	Transport: sdk.Upstream(&http.Transport{
 		DialContext:         (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
@@ -138,9 +109,7 @@ var client = &http.Client{
 	},
 }
 
-// streamOnly reports whether Cloud Code answers model only on its stream method, as today's core
-// treats Claude models, Gemini 3 Pro and the image model: a request that wants one reply is
-// streamed and gathered.
+// streamOnly reports whether Cloud Code answers model only on its stream method.
 func streamOnly(model string) bool {
 	m := strings.ToLower(model)
 	return strings.Contains(m, "claude") || strings.Contains(m, "gemini-3-pro") || strings.Contains(m, "gemini-3.1-flash-image")
@@ -150,7 +119,6 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	return generateTo(ctx, call, out)
 }
 
-// generateTo is generate writing to any sender of events, which a test can stand in for.
 func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Event) error }) error {
 	s, err := readSettings(call.Account.Settings)
 	if err != nil {
@@ -177,8 +145,6 @@ func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Even
 	if stream {
 		endpoint = s.BaseURL + "/v1internal:streamGenerateContent?alt=sse"
 	}
-	// The envelope carries the Gemini request in "request": payload rule paths are relative to
-	// it, as in today's core.
 	req, err := http.NewRequestWithContext(sdk.WithPayloadRoot(ctx, "request"), http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
@@ -221,8 +187,6 @@ func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Even
 	return nil
 }
 
-// unwrap returns the GenerateContent response inside a Cloud Code reply ({"response": {...},
-// "traceId": ...}), or the reply itself when it has no envelope.
 func unwrap(raw []byte) []byte {
 	var env struct {
 		Response json.RawMessage `json:"response"`
@@ -233,7 +197,6 @@ func unwrap(raw []byte) []byte {
 	return raw
 }
 
-// reporting adds the translation report to the reply's response.start event.
 type reporting struct {
 	out interface{ Send(llm.Event) error }
 	tr  *llm.Translation
@@ -248,10 +211,6 @@ func (r *reporting) Send(ev llm.Event) error {
 	return r.out.Send(ev)
 }
 
-// relayStream decodes the upstream stream and sends each event as soon as it is decoded. A
-// blocked send blocks the next upstream read. An error event after the first sent event is not
-// retry-safe, as the model already ran. The placeholders added to the request's functions are
-// removed from the calls first, so no client sees one.
 func relayStream(ctx context.Context, body io.Reader, out interface{ Send(llm.Event) error }, added placeholders) error {
 	r := sse.NewReader(body)
 	dec := geminigenerate.NewStreamDecoder()
@@ -299,7 +258,6 @@ func relayStream(ctx context.Context, body io.Reader, out interface{ Send(llm.Ev
 	}
 }
 
-// streamError returns the error an event of the stream carries ({"error": {...}}), or nil.
 func streamError(data []byte) *llm.Error {
 	var g googleError
 	if json.Unmarshal(data, &g) != nil || g.Error.Message == "" && g.Error.Code == 0 {
@@ -313,7 +271,6 @@ func streamError(data []byte) *llm.Error {
 	return e
 }
 
-// googleError is the error body Google's APIs answer with.
 type googleError struct {
 	Error struct {
 		Code    int    `json:"code"`
@@ -328,7 +285,6 @@ type googleError struct {
 	} `json:"error"`
 }
 
-// reason returns the ErrorInfo reason in the error's details, such as QUOTA_EXHAUSTED.
 func (g *googleError) reason() string {
 	for _, d := range g.Error.Details {
 		if d.Reason != "" {
@@ -340,9 +296,6 @@ func (g *googleError) reason() string {
 
 var afterSeconds = regexp.MustCompile(`after\s+((?:\d+h)?(?:\d+m)?(?:\d+(?:\.\d+)?s))`)
 
-// retryDelay returns how long the error asks to wait, in milliseconds, or 0: RetryInfo's delay,
-// then ErrorInfo's quotaResetDelay, then a delay the message names ("... after 30s."), as
-// today's core reads them.
 func (g *googleError) retryDelay() int64 {
 	for _, d := range g.Error.Details {
 		if dur, err := time.ParseDuration(d.RetryDelay); d.RetryDelay != "" && err == nil && dur > 0 {
@@ -364,12 +317,8 @@ func (g *googleError) retryDelay() int64 {
 	return 0
 }
 
-// longWait is the delay from which a rate limit is taken as a used-up quota, as today's core
-// decides.
 const longWait = 5 * time.Minute
 
-// upstreamError turns a non-2xx Cloud Code reply into a structured error. model is the model the
-// request asked for.
 func upstreamError(resp *http.Response, model string) *llm.Error {
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	var parsed googleError
@@ -397,8 +346,8 @@ func classify(status int, parsed *googleError, raw []byte, model string, h http.
 		e.Code, e.Scope = llm.CodeNotFound, llm.ScopeModel
 		e.Retryable = model != "" && strings.Contains(e.Message, model)
 	case status == http.StatusTooManyRequests:
-		// Cloud Code limits each model on its own, so a 429 holds back only the model, as today's
-		// core cools only the model that answered; a used-up credit balance is the account's.
+		// Cloud Code limits each model on its own, so a 429 holds back only the model; a used-up
+		// credit balance is the account's.
 		e.Code, e.Scope, e.Retryable = llm.CodeRateLimit, llm.ScopeModel, true
 		if parsed.reason() == "INSUFFICIENT_G1_CREDITS_BALANCE" {
 			e.Scope = llm.ScopeCredential
@@ -426,10 +375,6 @@ func classify(status int, parsed *googleError, raw []byte, model string, h http.
 	return e
 }
 
-// quotaUsedUp reports whether a 429 says the account's quota is used up rather than that it is
-// sending too fast, as today's core decides: Google's QUOTA_EXHAUSTED (or a used-up credit
-// balance), a rate limit that asks for a long wait, or a RESOURCE_EXHAUSTED reply with no reason
-// that says the quota is exhausted.
 func quotaUsedUp(g *googleError, raw []byte, waitMS int64) bool {
 	if !strings.EqualFold(g.Error.Status, "RESOURCE_EXHAUSTED") {
 		return false
@@ -446,7 +391,6 @@ func quotaUsedUp(g *googleError, raw []byte, waitMS int64) bool {
 	return false
 }
 
-// retryAfter reads a Retry-After header: delay seconds or an HTTP date.
 func retryAfter(v string, now time.Time) int64 {
 	if v == "" {
 		return 0
