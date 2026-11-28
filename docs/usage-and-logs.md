@@ -321,7 +321,8 @@ return and line feed. Avoid configuring a secret that has such short lines. An e
 this way whenever it closes the body before its end, also for a reply that was complete when the
 extension stopped at the last event of the stream.
 
-**Secrets.** Core removes these from every request log, replacing them with a placeholder:
+**Secrets.** Core removes these from every request log, replacing them with a placeholder. Names
+are matched in lower case, with letters folded as core folds JSON keys (`ſ` is `s`):
 
 - the values of headers and query parameters whose names contain `authorization`, `api-key`,
   `apikey`, `api_key`, `token`, `secret`, `cookie` or `password`, or are exactly `key` (an
