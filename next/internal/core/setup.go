@@ -550,6 +550,8 @@ func suggestPick(id string, clients map[string]string, signIns map[string]bool) 
 	return false, ""
 }
 
+// On Windows that is USERPROFILE, even where a shell such as Git Bash sets HOME to another
+// folder.
 func userHomeDir() string {
 	h, _ := os.UserHomeDir()
 	return h
