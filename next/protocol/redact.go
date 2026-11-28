@@ -1094,7 +1094,7 @@ func (b *BodyRedactor) emit(s string, final bool) string {
 		lead = Redacted
 	}
 	if longNum && delim >= skip && hold > delim && inside > delim && !b.crossesEscape(s, skip, delim) {
-		prefix := b.redact(s[skip : delim+1])
+		prefix := b.r.String(s[skip : delim+1])
 		b.held, b.sent, b.numTail = "", 0, false
 		if strings.HasSuffix(prefix, s[delim:delim+1]) {
 			b.num = numReady
@@ -1123,24 +1123,19 @@ func (b *BodyRedactor) emit(s string, final bool) string {
 		b.held, b.sent = strings.Clone(s[b.sent:]), skip-b.sent
 		return lead
 	}
-	out := b.redact(s[skip:cut])
+	out := b.r.String(s[skip:cut])
 	b.held, b.sent = strings.Clone(s[cut:]), 0
 	if cut < len(s) {
-		if whole := b.redact(s[skip:]); whole != out+b.redact(s[cut:]) {
+		if whole := b.r.String(s[skip:]); whole != out+b.r.String(s[cut:]) {
 			j := 0
 			for j < len(b.held) && !(utf8.RuneStart(b.held[j]) && strings.HasSuffix(whole, b.held[j:])) {
 				j++
 			}
-			if j < len(b.held) && whole[:len(whole)-(len(b.held)-j)] != b.redact(s[skip:cut+j]) {
+			if j < len(b.held) && whole[:len(whole)-(len(b.held)-j)] != b.r.String(s[skip:cut+j]) {
 				j = len(b.held)
 			}
 			b.sent = j
-			emitted := whole[:len(whole)-(len(b.held)-j)]
-			if b.r.numeric && j > 0 && j < len(b.held) && strings.IndexByte(numberChars, b.held[j-1]) >= 0 &&
-				strings.IndexByte(",]} \t\r\n", b.held[j]) >= 0 && strings.HasSuffix(emitted, "0") {
-				b.numTail = true
-			}
-			return lead + emitted
+			return lead + whole[:len(whole)-(len(b.held)-j)]
 		}
 	}
 	return lead + out
@@ -1149,7 +1144,7 @@ func (b *BodyRedactor) emit(s string, final bool) string {
 func (b *BodyRedactor) replaceSpelling(s string, skip, at int, lead string) string {
 	out := lead
 	if at > skip {
-		out += b.redact(s[skip:at])
+		out += b.r.String(s[skip:at])
 	}
 	b.cont, b.next, b.sent = true, nil, len(s)-at
 	return out + Redacted + b.follow(s[at:], false)
@@ -1664,9 +1659,6 @@ func (b *BodyRedactor) longNumberDelim(s string, skip, cut int) (int, bool) {
 		}
 		for i := range len(rest) {
 			if strings.IndexByte(numberChars, rest[i]) < 0 {
-				if strings.IndexByte(",]} \t\r\n", rest[i]) >= 0 {
-					break
-				}
 				return 0, false
 			}
 		}
@@ -1833,148 +1825,6 @@ func (b *BodyRedactor) emitAfterNum(s string, end int, numTail, final bool) stri
 	k := max(0, end-keep)
 	b.sent, b.numTail = end-k, numTail
 	return b.emit(s[k:], final)
-}
-
-func (b *BodyRedactor) redact(s string) string {
-	if !b.r.numeric || len(s) < b.r.min || !b.r.mayHold(s) {
-		return b.r.String(s)
-	}
-	return b.redactText(s, 0)
-}
-
-func (b *BodyRedactor) redactText(s string, depth int) string {
-	if len(s) < b.r.min || !b.r.mayHold(s) {
-		return s
-	}
-	if depth < maxDepth {
-		if t := strings.TrimSpace(s); t != "" && strings.IndexByte(`{["`, t[0]) >= 0 && json.Valid([]byte(t)) {
-			if out, ok := b.redactJSON([]byte(s), depth+1); ok {
-				return string(out)
-			}
-		}
-	}
-	s = b.jsonNumbers(s)
-	out := b.r.r.Replace(s)
-	if b.r.liveEscape(out) {
-		out = b.r.escaped(out)
-	}
-	return out
-}
-
-func (b *BodyRedactor) redactJSON(data []byte, depth int) ([]byte, bool) {
-	var out []byte
-	last := 0
-	for i := 0; i < len(data); i++ {
-		if c := data[i]; c == '-' || c >= '0' && c <= '9' {
-			end := i
-			for end < len(data) && strings.IndexByte(numberChars, data[end]) >= 0 {
-				end++
-			}
-			if tok := data[i:end]; len(tok) >= b.r.min && b.r.holds(view(tok)) {
-				if end < len(data) && b.crossingEnd(view(data), i, end) > end {
-					return nil, false
-				}
-				out = append(append(out, data[last:i]...), '0')
-				last = end
-			}
-			i = end - 1
-			continue
-		}
-		if data[i] != '"' {
-			continue
-		}
-		end := i + 1
-		for end < len(data) && data[end] != '"' {
-			if data[end] == '\\' {
-				end++
-			}
-			end++
-		}
-		if content := data[i+1 : end]; (len(content) >= b.r.min || b.r.fffd) && b.r.mayHold(view(content)) {
-			s, spans := string(content), []span(nil)
-			if bytes.IndexByte(content, '\\') >= 0 || b.r.fffd && !utf8.Valid(content) {
-				s, spans, _ = unescapeLayer(view(content), nil, true, jsonEscapes|fixUTF8)
-			}
-			if red := b.redactText(s, depth); red != s {
-				out = append(append(out, data[last:i]...), keepBytes(content, s, spans, red)...)
-				last = end + 1
-			}
-		}
-		i = end
-	}
-	if out == nil {
-		return data, true
-	}
-	return append(out, data[last:]...), true
-}
-
-func (b *BodyRedactor) jsonNumbers(s string) string {
-	var out strings.Builder
-	last := 0
-	for i := 0; i < len(s); i++ {
-		if c := s[i]; c != '-' && (c < '0' || c > '9') {
-			continue
-		}
-		end := i
-		for end < len(s) && strings.IndexByte(numberChars, s[end]) >= 0 {
-			end++
-		}
-		before := strings.TrimRight(s[:i], " \t\r\n")
-		if before != "" && strings.IndexByte(":[,", before[len(before)-1]) >= 0 &&
-			(end == len(s) || strings.IndexByte(",]} \t\r\n", s[end]) >= 0) && b.r.holds(s[i:end]) {
-			if end < len(s) {
-				end = b.crossingEnd(s, i, end)
-			}
-			out.WriteString(s[last:i])
-			out.WriteByte('0')
-			last = end
-		}
-		i = end - 1
-	}
-	if last == 0 {
-		return s
-	}
-	out.WriteString(s[last:])
-	return out.String()
-}
-
-func (b *BodyRedactor) crossingEnd(s string, start, end int) int {
-	keep := len(b.r.forms[0]) - 1
-	lo := max(start, end-keep)
-	res := end
-	for p := lo; p < end; p++ {
-		for _, f := range b.byFirst[s[p]] {
-			if p+len(f) > res && len(f) <= len(s)-p && strings.HasPrefix(s[p:], f) {
-				res = p + len(f)
-				break
-			}
-		}
-	}
-	stop := b.spellsFrom(s, end)
-	if stop > end && b.r.liveEscape(s[end:min(stop, end+b.escapeWindow())]) {
-		sub := s[lo:stop]
-		rel := end - lo
-		_, over := b.r.decodings(sub, true, func(d string, spans []span) bool {
-			for _, f := range b.r.forms {
-				for off := 0; ; {
-					k := strings.Index(d[off:], f)
-					if k < 0 {
-						break
-					}
-					k += off
-					if spans[k].lo() < rel && spans[k+len(f)-1].hi() > rel {
-						res = max(res, lo+spans[k+len(f)-1].hi())
-					}
-					off = k + 1
-				}
-			}
-			return false
-		})
-		if over {
-			res = max(res, stop)
-		}
-	}
-	return res
 }
 
 func (b *BodyRedactor) cleanPrefix(s string, pos int) bool {
