@@ -355,3 +355,82 @@ func TestConfigDocumentWithANewListenAddressSavesAndWaits(t *testing.T) {
 		t.Errorf("settings = %+v", s)
 	}
 }
+
+func TestTransientErrorCooldownRoundTrip(t *testing.T) {
+	patchBody := func(v float64) string {
+		t.Helper()
+		b, err := json.Marshal(map[string]any{
+			"routing": map[string]any{
+				"cooldown": map[string]any{
+					"transient-error-cooldown-seconds": v,
+				},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	readCooldown := func(t *testing.T, h http.Handler) float64 {
+		t.Helper()
+		rec := manageCall(t, h, http.MethodGet, "/settings", "")
+		var s management.Settings
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &s) != nil {
+			t.Fatalf("GET /settings = %d %s", rec.Code, rec.Body)
+		}
+		return s.Routing.Cooldown.TransientErrorCooldownSeconds
+	}
+
+	t.Run("patch and read round trip", func(t *testing.T) {
+		h, _ := startManagementCore(t, `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"mgmt-key"}`)
+		for _, tc := range []struct {
+			name string
+			want float64
+		}{
+			{"disabled", -1},
+			{"core backoff", 0},
+			{"seconds", 20},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				rec := manageCall(t, h, http.MethodPatch, "/settings", patchBody(tc.want))
+				var reply management.Settings
+				if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &reply) != nil {
+					t.Fatalf("PATCH /settings = %d %s", rec.Code, rec.Body)
+				}
+				if got := reply.Routing.Cooldown.TransientErrorCooldownSeconds; got != tc.want {
+					t.Errorf("PATCH reply transient-error-cooldown-seconds = %v, want %v", got, tc.want)
+				}
+				first := readCooldown(t, h)
+				if first != tc.want {
+					t.Errorf("GET /settings transient-error-cooldown-seconds = %v, want %v", first, tc.want)
+				}
+				rec = manageCall(t, h, http.MethodPatch, "/settings", patchBody(first))
+				if rec.Code != http.StatusOK {
+					t.Fatalf("write-back PATCH /settings (%v) = %d %s", first, rec.Code, rec.Body)
+				}
+				if second := readCooldown(t, h); second != tc.want {
+					t.Errorf("GET /settings after write-back = %v, want %v", second, tc.want)
+				}
+			})
+		}
+	})
+
+	t.Run("any negative ms reads as -1 and round trips", func(t *testing.T) {
+		for _, raw := range []string{"-1", "-500", "-5000"} {
+			t.Run(raw+"ms", func(t *testing.T) {
+				h, _ := startManagementCore(t, `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"mgmt-key","routing":{"transient_error_cooldown_ms":`+raw+`}}`)
+				got := readCooldown(t, h)
+				if got != -1 {
+					t.Errorf("GET /settings for %sms = %v, want -1", raw, got)
+				}
+				rec := manageCall(t, h, http.MethodPatch, "/settings", patchBody(got))
+				if rec.Code != http.StatusOK {
+					t.Fatalf("write-back PATCH /settings (%v) = %d %s", got, rec.Code, rec.Body)
+				}
+				if after := readCooldown(t, h); after != -1 {
+					t.Errorf("GET /settings after write-back = %v, want -1", after)
+				}
+			})
+		}
+	})
+}
