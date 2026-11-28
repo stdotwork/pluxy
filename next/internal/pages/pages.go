@@ -19,6 +19,7 @@ import (
 	"time"
 )
 
+// it goes into the policy, so nothing that could end a source expression.
 var hostHeader = regexp.MustCompile(`^[A-Za-z0-9.:\[\]-]{1,255}$`)
 
 type Folder struct {

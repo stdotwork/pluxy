@@ -181,6 +181,7 @@ func (c *Config) span(t time.Time) (start, end time.Time, all bool) {
 func clock(y int, m time.Month, d, hour int, loc *time.Location) time.Time {
 	t := time.Date(y, m, d, hour, 0, 0, 0, loc)
 	if t.Hour() != hour {
+		// The hour does not exist: time.Date gave a time an hour off it; the jump is at hour+1.
 		return time.Date(y, m, d, hour+1, 0, 0, 0, loc)
 	}
 	if u := t.Add(-time.Hour); u.Hour() == hour && u.Minute() == 0 {

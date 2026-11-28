@@ -7,6 +7,7 @@ import (
 	"strings"
 )
 
+// Only dir itself is checked, never the folders above it (some systems make /home a link).
 func OpenDir(dir string) (*os.Root, error) { return openDir(dir) }
 
 type Refusal struct {

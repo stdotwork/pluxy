@@ -35,6 +35,7 @@ func TestTrackedFiles(t *testing.T) {
 			continue
 		}
 		mode := string(bytes.Fields(meta)[0])
+		// symbolic links and submodules have no content here
 		if mode == "120000" || mode == "160000" {
 			continue
 		}
@@ -118,6 +119,7 @@ func builtProgram(head []byte) string {
 			return "universal Mach-O"
 		}
 	case len(head) >= 0x40 && bytes.HasPrefix(head, []byte("MZ")):
+		// A PE file has "PE\0\0" at the offset its DOS header gives.
 		off := uint64(binary.LittleEndian.Uint32(head[0x3c:]))
 		if off+4 <= uint64(len(head)) && bytes.Equal(head[off:off+4], []byte("PE\x00\x00")) {
 			return "Windows (PE)"

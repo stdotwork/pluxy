@@ -1,3 +1,5 @@
+// Package jsonscan accepts exactly the text encoding/json accepts (invalid UTF-8 in strings
+// included, as encoding/json replaces it when decoding).
 package jsonscan
 
 import (
@@ -9,7 +11,7 @@ import (
 	"unicode/utf8"
 )
 
-const maxDepth = 10000
+const maxDepth = 10000 // as encoding/json allows
 
 func Valid(data []byte) bool {
 	i := skipSpace(data, 0)
@@ -229,6 +231,8 @@ func Trim(data []byte) []byte {
 	return data[i:j:j]
 }
 
+// ok is false, and the text is left to encoding/json, when s holds invalid UTF-8 or a \u escape
+// of a UTF-16 surrogate that is not half of a pair, which encoding/json replaces.
 func Unquote(s []byte) (text string, ok bool) {
 	if len(s) < 2 {
 		return "", false
