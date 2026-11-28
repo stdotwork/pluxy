@@ -1354,6 +1354,85 @@ test("an earlier import reads as done, and Import again starts a preview", async
   expect(imports(w)).toEqual([true]);
 });
 
+test("on a first run, a lost reply to Import now and its Refresh stay when changing step", async () => {
+  const w = importing((dry) => (dry ? { status: 200, body: REPORT } : { status: 0 }));
+  const m = await w.mount(<SetupPage />);
+  await press(buttonIn(line(m.root), "Preview import"));
+  await press(buttonIn(line(m.root), "Import now"));
+  expect(line(m.root).textContent).toContain(
+    "pluxy did not answer, so it is not known whether the import ran. Press Refresh to see.",
+  );
+  expect(hasButton(line(m.root), "Refresh")).toBe(true);
+  await goTo(m.root, 2);
+  expect(withPart(m.root, "setup-import")).toHaveLength(0);
+  await goTo(m.root, 1);
+  expect(line(m.root).textContent).toContain(
+    "pluxy did not answer, so it is not known whether the import ran. Press Refresh to see.",
+  );
+  expect(hasButton(line(m.root), "Refresh")).toBe(true);
+});
+
+test("on a first run, the import report and unoffered kind notice stay when changing step", async () => {
+  const report = {
+    ...REPORT,
+    needs: [
+      { pick: "pluxy/claude", why: "2 accounts need it" },
+      { pick: "pluxy/antigravity", why: "1 account needs it, and pluxy does not ship it" },
+    ],
+  };
+  const w = importing((dry) => ({ status: 200, body: { ...report, dry_run: dry } }));
+  const m = await w.mount(<SetupPage />);
+  await press(buttonIn(line(m.root), "Preview import"));
+  await press(buttonIn(line(m.root), "Import now"));
+  await goTo(m.root, 2);
+  expect(withPart(m.root, "setup-import")).toHaveLength(0);
+  await goTo(m.root, 1);
+  const l = line(m.root);
+  expect(l.textContent).toContain("Imported.");
+  expect(l.textContent).toContain("The imported accounts need Claude. They are ticked in step 1.");
+  expect(l.textContent).toContain(
+    "This pluxy does not offer Antigravity, so the accounts that need it cannot be used yet.",
+  );
+  expect(attribute(linkIn(l, "Open Extensions"), "href")).toBe("#/extensions");
+});
+
+test("on a first run, an import reply that lands while step 2 is open shows when returning to step 1", async () => {
+  let finishImport: ((reply: { status: number; body: ImportReport }) => void) | undefined;
+  const report = {
+    ...REPORT,
+    needs: [
+      { pick: "pluxy/claude", why: "2 accounts need it" },
+      { pick: "pluxy/antigravity", why: "1 account needs it, and pluxy does not ship it" },
+    ],
+  };
+  const w = world({
+    imports: [IMPORT],
+    reply: (c) => {
+      if (c.path !== "/setup/import") return undefined;
+      const dry = (c.body as { dry_run: boolean }).dry_run;
+      if (dry) return { status: 200, body: { ...report, dry_run: true } };
+      return new Promise((resolve) => {
+        finishImport = resolve;
+      });
+    },
+  });
+  const m = await w.mount(<SetupPage />);
+  await press(buttonIn(line(m.root), "Preview import"));
+  await press(buttonIn(line(m.root), "Import now"));
+  await goTo(m.root, 2);
+  expect(withPart(m.root, "setup-import")).toHaveLength(0);
+  finishImport?.({ status: 200, body: { ...report, dry_run: false } });
+  await flush();
+  await goTo(m.root, 1);
+  const l = line(m.root);
+  expect(l.textContent).toContain("Imported.");
+  expect(l.textContent).toContain("The imported accounts need Claude. They are ticked in step 1.");
+  expect(l.textContent).toContain(
+    "This pluxy does not offer Antigravity, so the accounts that need it cannot be used yet.",
+  );
+  expect(box(kindRow(m.root, "Claude"))?.checked).toBe(true);
+});
+
 // ---- helpers -------------------------------------------------------------------------------------
 
 test("kinds are grouped found, main, more; an import's needs count as found", () => {
