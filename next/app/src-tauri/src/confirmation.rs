@@ -653,8 +653,8 @@ pub struct Authorized {
     pub approval: Option<String>,
 }
 impl Authorized {
-    /// Opened with O_CLOEXEC. In the child, clear FD_CLOEXEC before fexecve for #! scripts
-    /// (otherwise Linux returns ENOENT). The interpreter sees /dev/fd/N as the script path.
+    /// In the child, clear FD_CLOEXEC before fexecve for #! scripts (otherwise Linux returns
+    /// ENOENT). The interpreter sees /dev/fd/N as the script path.
     pub fn executable(&self) -> Option<&File> {
         self.prepared.executable.as_ref().map(|e| &e.file)
     }

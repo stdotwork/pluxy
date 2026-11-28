@@ -111,8 +111,7 @@ fn write_private_with_nonce(
     result
 }
 
-/// When another program has path open, that rename is refused (access denied); then the standard
-/// library's rename replaces it (its POSIX-semantics replace), which is not written through.
+/// When another program has path open, that rename is refused (access denied).
 #[cfg(windows)]
 fn replace(tmp: &Path, path: &Path) -> io::Result<()> {
     use windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED;
@@ -202,8 +201,8 @@ fn core_command(program: &File, name: &Path) -> Result<Command, String> {
         crate::owned::Writers::Nobody,
     )?);
     cmd.arg0(name);
-    // On Linux the child keeps the open program across exec, which a #! script's interpreter
-    // then reads (as /dev/fd/N); the app's own copy closes on exec as usual.
+    // On Linux the child keeps the open program across exec, which a #! script's interpreter then
+    // reads (as /dev/fd/N).
     #[cfg(target_os = "linux")]
     unsafe {
         use std::os::fd::AsRawFd;
@@ -840,8 +839,7 @@ pub(crate) fn accepted_by(
         a.ip().to_canonical() == b.ip().to_canonical() && a.port() == b.port()
     };
     // A connection the system has just made can be missing its other end in the table for a
-    // moment, or show it before the core's process is set as its owner: look again, for at
-    // least a second, before refusing.
+    // moment, or show it before the core's process is set as its owner.
     let mut why = format!("the other end of {local} -> {peer} is not in this computer's table");
     for _ in 0..100 {
         let rows = tcp_table(TCP_TABLE_OWNER_PID_CONNECTIONS)

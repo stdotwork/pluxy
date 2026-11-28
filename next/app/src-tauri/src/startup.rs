@@ -332,6 +332,7 @@ fn validate_executable(path: &Path) -> Result<(), String> {
                 .into(),
         );
     }
+    // Backslash is the separator on Windows; `%` would be expanded by the shell there too.
     if text.contains('%') || (cfg!(not(windows)) && text.contains(char::from(92))) {
         return Err(if cfg!(windows) {
             "autostart executable paths cannot contain %".into()

@@ -29,8 +29,7 @@ const MACHINE: u16 = 0xaa64;
 pub(super) const SUFFIX: &str = "";
 pub(super) const WHAT: &str = "program set";
 pub(super) const DIGEST: &str = "set SHA-256";
-/// How long a rename or a removal waits out a file another program (a virus scanner, or the
-/// earlier version not yet unmapped) has open.
+/// A file another program (a virus scanner, or the earlier version not yet unmapped) has open.
 const BUSY_FOR: Duration = Duration::from_secs(5);
 const DRIVE_FIXED: u32 = 3;
 const DEEPEST: usize = 64;

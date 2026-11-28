@@ -1589,6 +1589,7 @@ fn command(spec: &Spec, f: &std::fs::File) -> Result<Command, String> {
         return Err(format!("{}: WSL runs on Windows only", spec.name()));
     }
     let mut cmd = Command::new(crate::owned::exec_target(f, crate::owned::Writers::Nobody)?);
+    // On Linux its short name (`comm`) stays the descriptor's number.
     cmd.arg0(&spec.program)
         .env_clear()
         .env("PLUXY_APP_CONTRACT_VERSIONS", CONTRACT.to_string())
@@ -1635,8 +1636,7 @@ fn command(spec: &Spec, f: &std::fs::File) -> Result<crate::owned::windows::Comm
     Ok(cmd)
 }
 
-/// `wsl.exe` does not run the program image itself: the distribution reads it by its path, so f
-/// stays pinned for as long as the tool is held.
+/// `wsl.exe` does not run the program image itself: the distribution reads it by its path.
 #[cfg(windows)]
 fn wsl_command(
     spec: &Spec,

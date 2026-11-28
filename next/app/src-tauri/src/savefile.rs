@@ -236,7 +236,6 @@ fn link_at(dir: &OwnedFd, from: &CString, to: &CString) -> io::Result<()> {
 
 type Place = dyn Fn(&OwnedFd, &CString, &CString) -> io::Result<()>;
 
-/// noreplace, or where the file system lacks it (EINVAL), link.
 fn place_new(
     dir: &OwnedFd,
     tmp: &CString,

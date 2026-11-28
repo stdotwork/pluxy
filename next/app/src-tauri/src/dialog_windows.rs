@@ -178,14 +178,14 @@ fn template(title: &str, cx: i32, cy: i32, scroll: bool) -> Vec<u32> {
         (style & 0xFFFF) as u16,
         (style >> 16) as u16,
         0,
+        0, // extended style
+        0, // no controls
         0,
-        0,
-        0,
-        0,
+        0, // x, y
         cx as u16,
         cy as u16,
-        0,
-        0,
+        0, // no menu
+        0, // the standard dialog class
     ];
     w.extend(title.encode_utf16());
     w.push(0);
@@ -598,10 +598,9 @@ struct Ctl(Rc<RefCell<State>>);
 
 impl Controls for Ctl {
     fn checked(&self) -> bool {
-        self.0
-            .borrow()
-            .check
-            .is_some_and(|c| unsafe { SendMessageW(c, BM_GETCHECK, None, None).0 == 1 })
+        self.0.borrow().check.is_some_and(|c| unsafe {
+            SendMessageW(c, BM_GETCHECK, None, None).0 == 1 // BST_CHECKED
+        })
     }
     fn take_secret(&mut self) -> Zeroizing<String> {
         let Some(e) = self.0.borrow().secret else {

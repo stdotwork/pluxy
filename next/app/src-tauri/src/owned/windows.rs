@@ -707,6 +707,7 @@ fn wide(s: &OsStr) -> io::Result<Vec<u16>> {
     Ok(v)
 }
 
+/// The command line `CommandLineToArgvW` (and the C runtimes) read back as name, then args.
 pub(crate) fn command_line(name: &OsStr, args: &[OsString]) -> io::Result<Vec<u16>> {
     let mut out: Vec<u16> = Vec::new();
     let n: Vec<u16> = name.encode_wide().collect();
@@ -926,6 +927,7 @@ pub(crate) fn term_group(child: &Child) -> bool {
     if unsafe { AttachConsole(child.pid) } == 0 {
         return false;
     }
+    // The group is the one CREATE_NEW_PROCESS_GROUP made, on the console only it uses.
     let sent = unsafe { GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, child.pid) } != 0;
     unsafe { FreeConsole() };
     sent

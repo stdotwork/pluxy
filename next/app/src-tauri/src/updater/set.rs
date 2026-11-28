@@ -32,7 +32,7 @@ fn plain(path: &Path) -> Result<fs::Metadata, String> {
     #[cfg(windows)]
     let reparse = {
         use std::os::windows::fs::MetadataExt;
-        m.file_attributes() & 0x400 != 0
+        m.file_attributes() & 0x400 != 0 // FILE_ATTRIBUTE_REPARSE_POINT
     };
     #[cfg(not(windows))]
     let reparse = false;
@@ -627,6 +627,8 @@ pub(super) mod tests {
         let tmp = temp("set-reparse");
         set(&tmp, "0.1.0");
         let file = tmp.join("bundled/index.json");
+        // A REPARSE_GUID_DATA_BUFFER without data: tag 0x1234 (not Microsoft's, not a name
+        // surrogate), its length, a reserved field, then a GUID.
         let mut buf = [0u8; 24];
         buf[..4].copy_from_slice(&0x1234u32.to_le_bytes());
         buf[8..].copy_from_slice(b"pluxy-reparse-te");

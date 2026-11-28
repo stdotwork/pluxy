@@ -563,7 +563,7 @@ pub(crate) mod tests {
         assert!(macho_for(&fat, ARM64) && macho_for(&fat, 0x0100_0007));
         assert!(!macho_for(&fat, 0x0000_0007));
         let mut library = program("x");
-        library[12] = 6;
+        library[12] = 6; // MH_DYLIB
         assert!(!macho_for(&library, ARM64));
         assert!(!macho_for(b"MZ\x90\x00", ARM64));
     }

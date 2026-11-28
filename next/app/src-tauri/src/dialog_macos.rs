@@ -56,7 +56,6 @@ define_class!(
                 && event
                     .charactersIgnoringModifiers()
                     .is_some_and(|c| c.to_string() == "\u{1b}");
-            // No early return: the macro's method returns its last expression.
             if escape {
                 cancel(self.ivars().serial.get());
                 true

@@ -308,9 +308,8 @@ impl Record {
         .collect()
     }
 
-    /// `SystemRoot` (WSL 2 refuses a block without it), each passed on into the distribution
-    /// unchanged by `WSLENV` (`/u`, Windows to Linux only). No `PATH`, so WSL adds no Windows
-    /// folders to the tool's Linux `PATH`.
+    /// `SystemRoot` (WSL 2 refuses a block without it), `WSLENV` (`/u`, Windows to Linux only). No
+    /// `PATH`, so WSL adds no Windows folders to the tool's Linux `PATH`.
     pub fn tool_env(
         &self,
         package: &str,

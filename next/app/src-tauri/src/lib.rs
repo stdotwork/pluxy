@@ -1116,9 +1116,7 @@ impl Rect {
     }
 }
 
-/// Off Linux it runs as an async command, off the main thread: a command on the main thread that
-/// makes a WebView2 never returns on Windows. On Linux it stays on the main thread, where the
-/// page's GTK overlay is made (`place::adopt`).
+/// A command on the main thread that makes a WebView2 never returns on Windows.
 #[cfg_attr(target_os = "linux", tauri::command)]
 #[cfg_attr(not(target_os = "linux"), tauri::command(async))]
 #[allow(clippy::too_many_arguments)]
@@ -3135,9 +3133,6 @@ pub fn run() {
             }
             #[cfg(not(windows))]
             let data = app.path().app_data_dir()?;
-            // On Windows they go in the local application data, which stays on this machine: the
-            // config and data folders are in the roaming one, which a roaming profile copies to
-            // its server and the person's other machines.
             #[cfg(windows)]
             let secrets = app.path().app_local_data_dir()?;
             #[cfg(not(windows))]

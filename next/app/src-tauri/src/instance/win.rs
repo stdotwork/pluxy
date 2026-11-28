@@ -1,7 +1,3 @@
-//! Locked with `LockFileEx` (what `File::try_lock` does): the system drops it when the holder
-//! ends, however it ends, and it holds across logon sessions of one user, which a named mutex in
-//! the session's namespace would not.
-
 pub mod fsx {
     use crate::instance::{ADDRESS, LOCK};
     use std::fs::{File, OpenOptions};
@@ -509,7 +505,7 @@ pub mod ipc {
         }
     }
 
-    // The connections are boxed on purpose: a read in flight names each one's buffer.
+    // A read in flight names each one's buffer.
     #[allow(clippy::vec_box)]
     fn listening(
         spare: &mut Option<Handle>,

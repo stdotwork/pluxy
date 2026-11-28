@@ -929,7 +929,7 @@ fn check_link(root: &Path, link: &Path, what: &str) -> Result<(), String> {
     enum Part {
         Name(OsString),
         Parent,
-        /// A trailing `/` or `/.`, which components() drops: what comes before must be a folder.
+        /// A trailing `/` or `/.`, which components() drops.
         Folder,
     }
     fn parts(target: &Path, what: &str) -> Result<Vec<Part>, String> {

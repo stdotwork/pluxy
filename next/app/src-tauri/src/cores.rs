@@ -252,8 +252,8 @@ fn local_fixed(path: &Path) -> Result<(), String> {
     };
     let real = crate::owned::windows::final_path(&f)?;
     let wide: Vec<u16> = real.as_os_str().encode_wide().chain([0]).collect();
-    // The volume's root can be one character longer than the path it holds (a trailing
-    // backslash, as for `C:` itself); wide's NUL and the `+ 1` leave room for it.
+    // The volume's root can be one character longer than the path it holds (a trailing backslash,
+    // as for `C:` itself).
     let mut root = vec![0u16; wide.len() + 1];
     if unsafe { GetVolumePathNameW(wide.as_ptr(), root.as_mut_ptr(), root.len() as u32) } == 0 {
         return Err(refused());
@@ -1923,6 +1923,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn names_windows_cannot_hold_are_refused() {
+        // Not `a:stream`: a one-letter name before `:` is a drive on Windows.
         for name in [
             "ab:stream",
             "CON",

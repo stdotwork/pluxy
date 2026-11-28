@@ -24,16 +24,16 @@ pub enum Others {
     Read,
 }
 
-const CHANGE: u32 = 0x0002
-    | 0x0004
-    | 0x0010
-    | 0x0040
-    | 0x0100
-    | 0x0001_0000
-    | 0x0004_0000
-    | 0x0008_0000
-    | 0x1000_0000
-    | 0x4000_0000;
+const CHANGE: u32 = 0x0002 // FILE_WRITE_DATA, FILE_ADD_FILE
+    | 0x0004 // FILE_APPEND_DATA, FILE_ADD_SUBDIRECTORY
+    | 0x0010 // FILE_WRITE_EA
+    | 0x0040 // FILE_DELETE_CHILD
+    | 0x0100 // FILE_WRITE_ATTRIBUTES
+    | 0x0001_0000 // DELETE
+    | 0x0004_0000 // WRITE_DAC
+    | 0x0008_0000 // WRITE_OWNER
+    | 0x1000_0000 // GENERIC_ALL
+    | 0x4000_0000; // GENERIC_WRITE
 
 struct Token(HANDLE);
 impl Drop for Token {
