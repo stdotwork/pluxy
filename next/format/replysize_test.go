@@ -423,3 +423,118 @@ func TestSameFormatGeminiStreamKeepsLongCitedText(t *testing.T) {
 		t.Errorf("losses = %+v, want none", a.Losses())
 	}
 }
+
+func TestNativeGeminiReplySizeCountedOnce(t *testing.T) {
+	halfPlus := llm.MaxNonStreamedReplyBytes/2 + 4<<20
+	overLimit := llm.MaxNonStreamedReplyBytes + 1<<20
+
+	t.Run("single response under limit", func(t *testing.T) {
+		body := `{"responseId":"g","modelVersion":"gemini","candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"` +
+			strings.Repeat("a", halfPlus) + `"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":1,"totalTokenCount":2}}`
+		evs, err := geminigenerate.DecodeResponse([]byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := geminigenerate.NewAggregator()
+		for _, ev := range evs {
+			a.Add(ev)
+			if got := a.Size(); got > llm.MaxNonStreamedReplyBytes {
+				t.Fatalf("after %s: Size = %d, exceeds limit %d for a %d-byte reply", ev.Type, got, llm.MaxNonStreamedReplyBytes, len(body))
+			}
+		}
+		out, err := a.Response()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := a.Size(); got > llm.MaxNonStreamedReplyBytes {
+			t.Fatalf("after Response: Size = %d, exceeds limit %d", got, llm.MaxNonStreamedReplyBytes)
+		}
+		if string(out) != body {
+			t.Errorf("Response length = %d, want exact raw body length %d", len(out), len(body))
+		}
+	})
+
+	t.Run("streamed chunks under limit", func(t *testing.T) {
+		part := strings.Repeat("b", halfPlus/2)
+		d := geminigenerate.NewStreamDecoder()
+		chunks := []string{
+			`{"responseId":"g","modelVersion":"gemini","candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"` + part + `"}]}}]}`,
+			`{"responseId":"g","modelVersion":"gemini","candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"` + part + `"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":1,"totalTokenCount":2}}`,
+		}
+		evs := decodeStreamChunks(t, d, chunks)
+		end, err := d.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := geminigenerate.NewAggregator()
+		for _, ev := range append(evs, end...) {
+			a.Add(ev)
+			if got := a.Size(); got > llm.MaxNonStreamedReplyBytes {
+				t.Fatalf("after %s: Size = %d, exceeds limit %d for a %d-byte streamed reply", ev.Type, got, llm.MaxNonStreamedReplyBytes, len(part)*2)
+			}
+		}
+		out, err := a.Response()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := a.Size(); got > llm.MaxNonStreamedReplyBytes {
+			t.Fatalf("after Response: Size = %d, exceeds limit %d", got, llm.MaxNonStreamedReplyBytes)
+		}
+		if len(out) < len(part)*2 {
+			t.Errorf("Response length = %d, want at least %d", len(out), len(part)*2)
+		}
+	})
+
+	t.Run("single response over limit", func(t *testing.T) {
+		body := `{"responseId":"g","modelVersion":"gemini","candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"` +
+			strings.Repeat("a", overLimit) + `"}]},"finishReason":"STOP"}]}`
+		evs, err := geminigenerate.DecodeResponse([]byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := geminigenerate.NewAggregator()
+		for _, ev := range evs {
+			a.Add(ev)
+		}
+		if got := a.Size(); got <= llm.MaxNonStreamedReplyBytes {
+			t.Errorf("Size = %d, want > %d for a %d-byte reply", got, llm.MaxNonStreamedReplyBytes, len(body))
+		}
+	})
+
+	t.Run("streamed chunks over limit", func(t *testing.T) {
+		part := strings.Repeat("b", llm.MaxNonStreamedReplyBytes/2+1<<20)
+		d := geminigenerate.NewStreamDecoder()
+		chunks := []string{
+			`{"responseId":"g","modelVersion":"gemini","candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"` + part + `"}]}}]}`,
+			`{"responseId":"g","modelVersion":"gemini","candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"` + part + `"}]},"finishReason":"STOP"}]}`,
+		}
+		evs := decodeStreamChunks(t, d, chunks)
+		end, err := d.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := geminigenerate.NewAggregator()
+		for _, ev := range append(evs, end...) {
+			a.Add(ev)
+		}
+		if got := a.Size(); got <= llm.MaxNonStreamedReplyBytes {
+			t.Errorf("Size = %d, want > %d for a %d-byte streamed reply", got, llm.MaxNonStreamedReplyBytes, len(part)*2)
+		}
+	})
+
+	t.Run("native events without raw over limit", func(t *testing.T) {
+		a := geminigenerate.NewAggregator()
+		for _, ev := range []llm.Event{
+			{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "g", Model: "gemini", Format: llm.FormatGeminiGenerate}},
+			{Type: llm.EventItemStart, Index: 0, Item: &llm.ItemStart{Kind: llm.ItemMessage}},
+			{Type: llm.EventTextDelta, Index: 0, Delta: strings.Repeat("c", overLimit)},
+			{Type: llm.EventItemEnd, Index: 0},
+			{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}},
+		} {
+			a.Add(ev)
+		}
+		if got := a.Size(); got <= llm.MaxNonStreamedReplyBytes {
+			t.Errorf("Size = %d, want > %d for rawless native text over the limit", got, llm.MaxNonStreamedReplyBytes)
+		}
+	})
+}
