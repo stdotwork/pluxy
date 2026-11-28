@@ -383,6 +383,28 @@ test("More rules is closed at first; a rule saves at once, and a refused one goe
   expect((await settings()).routing["session-affinity"]).toBe(false);
 });
 
+test("a rule's switch shows the rule's name once, so its sentence keeps the row's width", async ({
+  page,
+}) => {
+  await open(page);
+  await page.locator("details.routing-more summary").click();
+  const rules = page.locator('.routing-rule-item[data-kind="switch"]');
+  await expect(rules).not.toHaveCount(0);
+  const sizes = await rules.evaluateAll((items) =>
+    items.map((item) => ({
+      name: item.querySelector(".setting-name")?.textContent ?? "",
+      row: item.getBoundingClientRect().width,
+      about: item.querySelector(".setting-about")?.getBoundingClientRect().width ?? 0,
+      label: item.querySelector(".switch .label")?.getBoundingClientRect().width ?? 0,
+    })),
+  );
+  for (const s of sizes) {
+    expect(s.label, s.name).toBeLessThanOrEqual(1);
+    expect(s.about, s.name).toBeGreaterThan(s.row / 2);
+  }
+  for (const s of sizes) await expect(page.getByRole("switch", { name: s.name, exact: true })).toBeVisible();
+});
+
 test("a number rule checks itself and saves on Enter", async ({ page }) => {
   await open(page);
   await page.locator("details.routing-more summary").click();

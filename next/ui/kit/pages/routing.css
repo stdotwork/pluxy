@@ -732,6 +732,23 @@
     max-width: 100%;
   }
 
+  .routing-control-wrap > .switch {
+    gap: 0;
+  }
+
+  .routing-control-wrap > .switch .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .routing-control-wrap > .switch .track {
+    pointer-events: none;
+  }
+
   .routing-rule-item[data-kind="strategy"] .setting-control fieldset,
   .routing-rule-item[data-kind="strategy"] .routing-control-wrap {
     width: 100%;
