@@ -27,6 +27,8 @@ import (
 	"github.com/stdotwork/pluxy/next/sdk/payload"
 )
 
+// waitDelay bounds how long collecting an exited program waits for a child process of it that
+// holds its stdout or stderr open.
 const waitDelay = time.Second
 
 const maxHandshakeLine = 4096
@@ -329,6 +331,7 @@ func (e *Extension) start(prog string) (time.Time, error) {
 				handshake = "not readable, stdout closed"
 			}
 		default:
+			// The reader may hold part of a line it has read; only what is still in the pipe shows.
 			if f, ok := stdout.(*os.File); ok {
 				if n, ok := unreadBytes(f); ok && n > 0 {
 					handshake = fmt.Sprintf("not read, %d bytes waiting in its stdout", n)
@@ -355,6 +358,7 @@ func processState(pid int) []string {
 	var out []string
 	proc := "/proc/" + strconv.Itoa(pid) + "/"
 	if b, err := os.ReadFile(proc + "stat"); err == nil {
+		// The command name in parentheses may hold spaces; the state is the first field after it.
 		if i := bytes.LastIndexByte(b, ')'); i >= 0 {
 			if f := strings.Fields(string(b[i+1:])); len(f) > 0 {
 				out = append(out, "process state "+f[0])

@@ -876,9 +876,9 @@ func clientSnippet(tool, baseURL, key, model string) (ClientSnippet, bool) {
 	switch id {
 	case "claude-code":
 		// Claude Code asks for its own model names (claude-opus-5-5 and the like) unless told
-		// otherwise, and an account of another service serves none of them: `model` is the one it
-		// starts with, and the three ANTHROPIC_DEFAULT_*_MODEL are what its opus, sonnet and
-		// haiku choices, and the small model it uses in the background, resolve to.
+		// otherwise: `model` is the one it starts with, and the three ANTHROPIC_DEFAULT_*_MODEL are
+		// what its opus, sonnet and haiku choices, and the small model it uses in the background,
+		// resolve to.
 		env := map[string]string{
 			"ANTHROPIC_BASE_URL":                         base,
 			"ANTHROPIC_AUTH_TOKEN":                       key,
