@@ -1,21 +1,15 @@
-//! Real native entry input through the UI driver (`ui_driver.rs`); test keys never enter
-//! JavaScript.
 use super::ui::{self, Key};
 use super::*;
 use crate::key_entry::text;
 use std::sync::Mutex;
 
-/// When the test last saw a key dialog on screen, and last pressed Escape in one. Escape is
-/// sent before the app handles it, so the gap between them is never longer than the app's wait.
 static DIALOG_SHOWN: Mutex<Option<Instant>> = Mutex::new(None);
 static CANCEL_SENT: Mutex<Option<Instant>> = Mutex::new(None);
 
-/// The key that presses the button or check box labelled label (GTK mnemonic form).
 pub(super) fn access(label: &str) -> Key {
     Key::Access(crate::confirmation::text::access_key(label).expect("a label with an access key"))
 }
 
-/// How long the native input of one key entry may take, the UI Automation check included.
 const INPUT_WAIT: Duration = Duration::from_secs(300);
 
 fn answer(
@@ -27,8 +21,6 @@ fn answer(
     std::thread::spawn(move || {
         ui::wait_shown(&app, text::MANAGEMENT_TITLE)?;
         *DIALOG_SHOWN.lock().unwrap() = Some(Instant::now());
-        // Read the real native texts and entry; expected origin comes from the running
-        // connection, independently of the dialog's preparation code.
         let view = app.state::<App>().conn.lock().unwrap().view();
         let expected = format!("Key for {}", view.target.ok_or("no expected core")?);
         let ca = view.ca_file;
@@ -42,9 +34,7 @@ fn answer(
                 "native dialog did not identify the expected core/CA with hidden entry".into(),
             );
         }
-        // The entry gets the initial focus.
         ui::type_text(&app, text::MANAGEMENT_TITLE, &key)?;
-        // Once, what another process sees of the entry through UI Automation.
         #[cfg(windows)]
         {
             static ONCE: std::sync::Once = std::sync::Once::new();
@@ -73,8 +63,6 @@ fn answer(
     })
 }
 
-// Capture native callbacks (including events), DOM/input values and storage without teaching
-// any webview the canaries. Comparison stays native; output is booleans only.
 pub(super) fn watch(w: &Webview) -> Result<(), String> {
     w.eval(r#"(() => {
       window.__keyAudit = [];
@@ -137,7 +125,6 @@ pub(super) fn enter(
     let input = answer(app.clone(), key.to_string(), keep, cancel);
     // The input first, with a limit of its own: on Windows it includes the UI Automation check, a
     // PowerShell that compiles C#, which a loaded runner can take most of `wait_for`'s limit on.
-    // The result's wait then counts only the app's answer.
     let until = Instant::now() + INPUT_WAIT;
     while !input.is_finished() {
         if Instant::now() > until {
@@ -166,10 +153,6 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<(), String> {
     for w in app.webviews().values() {
         watch(w)?;
     }
-    // Invalid destinations must return their specific error without asking for a secret. Plain
-    // http to another computer is not one (the key window asks whether the person trusts the
-    // network, and `conn.rs`'s tests cover that); plain http to this computer is: remote mode
-    // reaches it over https only.
     main.eval("window.__invalidTarget = null; window.__TAURI_INTERNALS__.invoke('key_entry', {change: {mode: 'remote', url: 'http://127.0.0.1:9'}}).then(v => window.__invalidTarget = v)")
         .map_err(|_| "could not request invalid target")?;
     let invalid = wait_for("pre-dialog target validation", || {
@@ -205,8 +188,6 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<(), String> {
         return Err("cancel changed saved settings".into());
     }
     let cancelled_at = CANCEL_SENT.lock().unwrap().ok_or("no cancel sent")?;
-    // Remove the preloaded key through the real IPC command before the positive control.
-    // Success must establish authentication, not merely retain the initial key.
     main.eval("window.__keySignedOut = false; window.__TAURI_INTERNALS__.invoke('sign_out').then(v => window.__keySignedOut = !v.signed_in)")
         .map_err(|_| "could not sign out before native entry")?;
     wait_for("native sign-out", || {
@@ -216,7 +197,6 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<(), String> {
         return Err("positive control did not start signed out".into());
     }
     let good = enter(app, main, key, false, false)?;
-    // Measured to when the next dialog appeared, not to the end of typing into it.
     let shown = DIALOG_SHOWN.lock().unwrap().ok_or("no key dialog seen")?;
     if shown.saturating_duration_since(cancelled_at) < Duration::from_millis(900) {
         return Err("native key entry reopened without cancellation backoff".into());
@@ -249,7 +229,6 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<(), String> {
             return Err("kept key file is not private".into());
         }
     }
-    // On Windows a kept key lives in the local, not the roaming, application data.
     #[cfg(windows)]
     {
         let local = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
@@ -272,8 +251,6 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<(), String> {
     clean(app, &[key, wrong])?;
     main.eval("location.hash = '#/connection'")
         .map_err(|_| "could not open Where pluxy runs")?;
-    // Signed in, the page offers the key again under "Versions and advanced"; it opens the same
-    // native window as the button the signed-out page shows.
     wait_for("the key entry button of Where pluxy runs", || {
         eval(main, "[...document.querySelectorAll('button')].some(b => b.textContent === 'Enter it again')")
             .filter(|v| v == true)
@@ -286,9 +263,6 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<(), String> {
         return Err("Where pluxy runs still has a webview password field".into());
     }
     fn button(app: &AppHandle, main: &Webview, key: &str, cancel: bool) -> Result<Value, String> {
-        // The button the window shows: "Enter management key" once it knows it is signed out, and
-        // "Enter it again" under "Versions and advanced" while it still shows a session (this test
-        // signs out natively, so the window has not heard).
         main.eval("window.__keyOutcome = null; [...document.querySelectorAll('button')].find(b => b.textContent === 'Enter management key' || b.textContent === 'Enter it again').click()")
             .map_err(|_| "could not press the entry button")?;
         answer(app.clone(), key.to_string(), true, cancel)
@@ -318,7 +292,6 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<(), String> {
         return Err("Connection button did not establish sign-in".into());
     }
 
-    // Sign-out must immediately return to native entry, never the kit's browser key form.
     main.eval(
         r#"window.__passwordSeen = false;
       new MutationObserver(() => {
@@ -327,7 +300,6 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<(), String> {
       location.hash = '#/connection';"#,
     )
     .map_err(|_| "could not open Where pluxy runs")?;
-    // The app's Sign out is on Where pluxy runs, beside the connection it ends.
     wait_for("Where pluxy runs' Sign out, pressed", || {
         eval(
             main,
@@ -349,14 +321,12 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<(), String> {
     {
         return Err("sign-out exposed a webview key field".into());
     }
-    // Later checks (page ingress) need the signed-in window: sign in again natively.
     let again = button(app, main, key, false)?;
     if again["status"] != "signed_in" || !app.state::<App>().conn.lock().unwrap().view().signed_in {
         return Err("native sign-in after window sign-out failed".into());
     }
 
     clean_webview(main, &[key, wrong])?;
-    // Nothing typed into the entry reached the clipboard.
     if ui::clipboard(app)
         .0
         .is_some_and(|c| c.contains(key) || c.contains(wrong))
@@ -372,9 +342,6 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<(), String> {
     Ok(())
 }
 
-/// Off Linux: the window that key entry is shown on goes while the entry is open (closed to the
-/// tray). The entry gives the cancel answer and closes with it, key entry can be asked for again,
-/// and the connection is as it was. Returns the window's webview once it is open again.
 #[cfg(not(target_os = "linux"))]
 pub(super) fn owner_gone(app: &AppHandle, main: &Webview) -> Result<Webview, String> {
     if app.state::<App>().conn.lock().unwrap().mode() == Some(crate::conn::Mode::Managed) {
@@ -391,7 +358,6 @@ pub(super) fn owner_gone(app: &AppHandle, main: &Webview) -> Result<Webview, Str
     wait_for("the window to close to the tray", || {
         app.get_window(WINDOW).is_none().then_some(())
     })?;
-    // The cancel answer ends the request: key entry is free again, and its window has gone.
     wait_for("key entry to end with its window", || {
         let open = app.state::<App>().key_entry_open.load(Ordering::SeqCst);
         (!open && ui::count(app, text::MANAGEMENT_TITLE) == 0).then_some(())

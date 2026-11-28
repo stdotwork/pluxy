@@ -1,25 +1,3 @@
-//! The native test's privacy mode checks. `native/privacy.ts` starts the app once per stage, with
-//! `PLUXY_APP_TEST_PRIVACY=<stage>`, in one session (its HOME, X server and bus), in managed mode
-//! against the bundled test packages:
-//!
-//! - `first`: adds accounts whose labels are hostile identities (`$&…`, `@x`, an e-mail address
-//!   that the account ID holds in a file-name form); with privacy mode off each account's row on
-//!   the Accounts page shows its label as it is (a row names an account by its label, so a
-//!   labelled account's ID shows nowhere); the Hide names switch in General (`#/settings`) masks
-//!   them in text, tooltips and accessible names, and the header strip then shows a Names hidden
-//!   button; an extension page's webview gets `privacy: true` in its welcome, then a theme event
-//!   with `false` (the Names hidden button) and one with `true` again (the switch) as the choice
-//!   changes; the app quits with it on.
-//! - `second`: the next launch starts masked, before anything is clicked; the Names hidden button
-//!   shows everything again (the person's explicit reveal); the app quits with it off.
-//! - `damaged`: native/privacy.ts damaged the saved preference: the app starts masked.
-//!
-//! The label's account key is a canary: it must never be in the window's document. Every check
-//! prints `native-test: privacy_check {"ok":...,"what":...}`; a stage ends with
-//! `native-test: privacy_report {"stage":...,"failed":...}` and quits. The page webview's
-//! deliveries are recorded by `delivered` (called from the app's delivery to a page webview,
-//! only in this build).
-
 use super::{eval, log};
 use crate::{App, MAIN};
 use serde_json::{json, Value};
@@ -31,10 +9,8 @@ pub const AMP: &str = "$&abcdefghijk-project-77";
 pub const AT: &str = "@x";
 pub const EMAIL: &str = "alice.smith@example.com";
 pub const EMAIL_ID: &str = "alice_smith_example_com";
-// Worked out by hand from the old app's mask rules, as in next/ui/e2e/privacy.spec.ts.
 const AMP_MASKED: &str = "$&***77";
 const EMAIL_MASKED: &str = "al***@e***.com";
-/// What must never be shown, or be in a tooltip or an accessible name, while masking.
 const RAW: &[&str] = &[
     "abcdefghijk",
     "alice.smith",
@@ -42,16 +18,12 @@ const RAW: &[&str] = &[
     "example.com",
     AT,
 ];
-/// The header strip's button, drawn only while names are hidden.
 const TOGGLE: &str = "[data-part=privacy-toggle]";
-/// The Hide names row's switch in General.
 const SWITCH: &str = "[...document.querySelectorAll('[data-part=setting-row]')].find((r) => r.querySelector('.setting-name')?.textContent === 'Hide names')?.querySelector('input[role=switch]')";
 const PAGE: &str = "ext/test/probe/probe";
 
-/// The privacy value of each welcome and theme event a page webview took, in order.
 static DELIVERED: Mutex<Vec<Option<bool>>> = Mutex::new(Vec::new());
 
-/// A message the window sent a page webview reached it (its wrapper took it).
 pub fn delivered(msg: &Value) {
     let privacy = if msg["type"] == "welcome" {
         &msg["data"]["theme"]["privacy"]
@@ -103,7 +75,6 @@ fn until(app: &AppHandle, secs: u64, expr: &str) -> bool {
     .is_some()
 }
 
-/// The window's text with every tooltip and accessible name.
 fn shown(app: &AppHandle) -> String {
     main_eval(
         app,
@@ -113,7 +84,6 @@ fn shown(app: &AppHandle) -> String {
     .unwrap_or_default()
 }
 
-/// Whether the header strip shows its Names hidden button: names are hidden.
 fn hidden(app: &AppHandle) -> bool {
     main_eval(
         app,
@@ -124,7 +94,6 @@ fn hidden(app: &AppHandle) -> bool {
     ) == Some(json!(true))
 }
 
-/// Turns hiding on with General's Hide names switch, and waits for the header strip to say so.
 fn turn_on(c: &mut Checks, app: &AppHandle) {
     let _ = main_eval(app, "(location.hash = '#/settings', true)");
     c.check(
@@ -142,7 +111,6 @@ fn turn_on(c: &mut Checks, app: &AppHandle) {
     );
 }
 
-/// Turns hiding off with the header strip's Names hidden button, and waits for it to go.
 fn turn_off(c: &mut Checks, app: &AppHandle) {
     let clicked = main_eval(
         app,
@@ -158,11 +126,8 @@ fn turn_off(c: &mut Checks, app: &AppHandle) {
     );
 }
 
-/// The hostile accounts: each one's ID and label.
 const HOSTILE: [(&str, &str); 3] = [("privacy-amp", AMP), ("privacy-at", AT), (EMAIL_ID, EMAIL)];
 
-/// The text of an account's row on the Accounts page, found by its name's link to the account's
-/// own page (`#/accounts/<id>`), as next/ui/e2e/support.ts's accountRow finds it.
 fn row(app: &AppHandle, id: &str) -> Option<String> {
     main_eval(
         app,
@@ -174,7 +139,6 @@ fn row(app: &AppHandle, id: &str) -> Option<String> {
     .and_then(|v| v.as_str().map(String::from))
 }
 
-/// Opens the Accounts page and waits for the hostile accounts' rows.
 fn accounts(c: &mut Checks, app: &AppHandle) {
     let _ = main_eval(app, "(location.hash = '#/accounts', true)");
     c.check(
@@ -189,7 +153,6 @@ fn accounts(c: &mut Checks, app: &AppHandle) {
     );
 }
 
-/// Each hostile account's row shows its label as it is.
 fn labels_shown(c: &mut Checks, app: &AppHandle, when: &str) {
     for (id, label) in HOSTILE {
         c.check(
@@ -209,7 +172,6 @@ fn raw_shown(c: &mut Checks, app: &AppHandle, key: &str) {
 }
 
 fn masked(c: &mut Checks, app: &AppHandle, key: Option<&str>, when: &str) {
-    // The page draws again after the toggle: wait for the masked form first.
     c.check(
         within(10, || shown(app).contains(AMP_MASKED).then_some(())).is_some(),
         format!("{when}: the $& label shows as {AMP_MASKED}"),
@@ -254,7 +216,6 @@ fn shell(c: &mut Checks, app: &AppHandle) -> bool {
     )
 }
 
-/// Waits for the page webview to have taken n welcome or theme messages; their privacy values.
 fn deliveries(n: usize) -> Vec<Option<bool>> {
     within(20, || {
         let d = DELIVERED.lock().unwrap();
@@ -295,7 +256,6 @@ fn first(c: &mut Checks, app: &AppHandle) {
     accounts(c, app);
     masked(c, app, Some(&key), "privacy mode on");
 
-    // An extension page in its own webview: told in its welcome, then by theme events.
     let _ = main_eval(
         app,
         &format!("(location.hash = {}, true)", json!(format!("#/{PAGE}"))),
@@ -324,8 +284,6 @@ fn first(c: &mut Checks, app: &AppHandle) {
         d.last() == Some(&Some(false)),
         format!("a theme event tells the page it is off ({d:?})"),
     );
-    // The switch is in General: the page's webview may close meanwhile, and then opens again with
-    // a welcome that says on. Either way the third delivery says on.
     turn_on(c, app);
     let _ = main_eval(
         app,
@@ -348,7 +306,6 @@ fn second(c: &mut Checks, app: &AppHandle) {
     );
     accounts(c, app);
     masked(c, app, None, "after a restart");
-    // The person's explicit reveal: the Names hidden button in the app's own window.
     turn_off(c, app);
     c.check(
         within(10, || shown(app).contains(AMP).then_some(())).is_some(),
@@ -381,7 +338,6 @@ pub fn run(app: &AppHandle, stage: &str) -> Result<(), String> {
         "damaged" => damaged(&mut c, app),
         _ => return Err(format!("no privacy stage {stage}")),
     }
-    // Also after a stage stopped early, so privacy.ts says which checks failed.
     log(
         "privacy_report",
         json!({"stage": stage, "failed": c.failed}),

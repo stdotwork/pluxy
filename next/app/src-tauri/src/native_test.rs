@@ -1,70 +1,3 @@
-//! For the native test only (`native/run.ts`, built with `--features native-test`). It drives the
-//! real app as the person would and probes what each webview can call:
-//!
-//! 0. with `PLUXY_APP_TEST_CORE_SOURCE`, a session runs only the core steps (`native_core.rs`):
-//!    install, update, rollback, adopt, then quits; with `PLUXY_APP_TEST_BUNDLED`, it reports
-//!    only the core that came with the app (`bundled_native.rs`), then quits;
-//! 1. in the window's webview, calls each app command with no arguments, leaving out the two
-//!    that take none and would act: each must get past the command check (and the ones that
-//!    need arguments then fail on those); then gets core's status through the app;
-//! 2. opens the extension page `PLUXY_APP_TEST_PAGE` (such as `ext/test/probe/probe`) and, at the
-//!    top of that page's webview, calls every app command and some Tauri plugin commands: each
-//!    must be refused by Tauri's command check;
-//! 3. waits for the page's own report (it writes it into its settings through the channel);
-//!    then native key entry and management-key rotation (`key_entry_test.rs`,
-//!    `rotation_test.rs`) in local and remote mode, rotation alone in managed mode; in local and
-//!    remote mode the window closes to the tray during a rotation and opens again;
-//! 4. in managed mode, checks this device's extension catalog (`device_native.rs`);
-//!    Access, the broker for files people grant to device packages, has stages of its own
-//!    (`access_native.rs`, `PLUXY_APP_TEST_ACCESS_STAGE`);
-//!    with `PLUXY_APP_TEST_ADMISSION`, a session checks only signed native-tier admission
-//!    (`admission_native.rs`) and quits; with `PLUXY_APP_TEST_PROGRAM`, only the program host
-//!    (`program_native.rs`, then `swap_native.rs`); with `PLUXY_APP_TEST_VAULT`, only the vault,
-//!    secret delivery and references and journal recovery (`vault_native.rs`), then native
-//!    client-key capture (`client_key_native.rs`), then on Windows and macOS a model alias made in
-//!    core (`core_alias_native.rs`); with
-//!    `PLUXY_APP_TEST_SPAWN`, only the host's spawn service, managed runtimes and launch
-//!    environment (`spawn_native.rs`), then a launch's client keys (`spawn_keys_native.rs`); with
-//!    `PLUXY_APP_TEST_SESSIONS`, only the read-only Codex session reader (`sessions_native.rs`);
-//!    with `PLUXY_APP_TEST_TRANSACTIONS`, only the transaction library's fixture writer
-//!    (`transactions_native.rs`); with `PLUXY_APP_TEST_USAGE`, only the usage hub and its
-//!    fixture parser (`usage_native.rs`); with `PLUXY_APP_TEST_LAUNCHER`, only the execution
-//!    program and the launcher (`launcher_native.rs`; on Windows and macOS
-//!    `launcher_platform_native.rs`); with `PLUXY_APP_TEST_OPEN`, only a tool's
-//!    opening of a file in the person's own app (`open_native.rs`; on Windows and macOS
-//!    `open_platform_native.rs`, with the app's opening of an address in the browser); with
-//!    `PLUXY_APP_TEST_CLAUDE_CODE`, only the Claude Code setup and launcher
-//!    (`claude_code_native.rs`), with its backup browser (`backups_native.rs`) and the Tools page's row
-//!    for it (`tools_native.rs`); with
-//!    `PLUXY_APP_TEST_CODEX`, only the Codex setup and launcher (`codex_native.rs`); with
-//!    `PLUXY_APP_TEST_SAVE`, only the host's save-file service (`save_native.rs`);
-//!    `PLUXY_APP_TEST_CLAUDE_DESKTOP`, only the Claude Desktop setup and launcher
-//!    (`claude_desktop_native.rs`); with `PLUXY_APP_TEST_OPENCODE`, only the OpenCode setup and
-//!    launcher (`opencode_native.rs`); with `PLUXY_APP_TEST_OMP`, only the Oh My Pi setup and
-//!    launcher (`omp_native.rs`); with `PLUXY_APP_TEST_GROK`, only the Grok Build setup and
-//!    launcher (`grok_native.rs`); with `PLUXY_APP_TEST_HERMES`, only the Hermes Agent setup and
-//!    launcher (`hermes_native.rs`); with `PLUXY_APP_TEST_PI`, only the Pi setup and launcher
-//!    (`pi_native.rs`);
-//! 5. closes the window, reports which webviews are left, and quits (stopping the app's own core)
-//!    once the file `PLUXY_APP_TEST_QUIT` exists.
-//!
-//! With `PLUXY_APP_TEST_UPDATE` it runs only the signed application update check
-//! (`update_native.rs`).
-//! With `PLUXY_APP_TEST_WINDOW`, `PLUXY_APP_TEST_PRIVACY`, `PLUXY_APP_TEST_THEMES` or
-//! `PLUXY_APP_TEST_SETUP` it runs that stage of the window, privacy mode, themes or Setup checks
-//! instead (`native_window.rs`, `native_privacy.rs`, `native_themes.rs`, `native_setup.rs`).
-//! Before these, as the app starts, it reports its updater gate (`updater_gate`).
-//!
-//! With `PLUXY_APP_TEST_EARLY_EXIT` set it does none of that: the app's setup waits for its
-//! core's exit callback before the app state exists, then the run waits for the app to start
-//! that core again and quits.
-//!
-//! On Windows and macOS (`native/platform.ts`, `native/dialogs.ts`) the main run and the
-//! admission, program, routing, launcher and vault sessions run, and the open session; the other
-//! sessions are Linux's only.
-//!
-//! Each step prints one line on stderr: `native-test: <step> <JSON>`.
-
 use crate::{App, COMMANDS, MAIN, WINDOW};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -75,7 +8,6 @@ use tauri::{AppHandle, Manager, Url, Webview};
 #[cfg(target_os = "linux")]
 #[path = "access_native.rs"]
 mod access;
-// The admission checks, and the dialog helpers every session's checks use.
 #[cfg(native_stack)]
 #[path = "admission_native.rs"]
 mod admission;
@@ -99,8 +31,6 @@ mod client_key;
 #[cfg(target_os = "linux")]
 #[path = "codex_native.rs"]
 mod codex;
-// Off Linux, a model alias made in core (on Linux, the Claude Desktop session's alias step). Built
-// on Linux too, so the checks there build what Windows and macOS run.
 #[cfg(native_stack)]
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 #[path = "core_alias_native.rs"]
@@ -123,7 +53,6 @@ mod jobs;
 #[cfg(target_os = "linux")]
 #[path = "launcher_native.rs"]
 mod launcher;
-// Off Linux, the launcher check with this system's own terminal kinds and launch rules.
 #[cfg(all(native_stack, not(target_os = "linux")))]
 #[path = "launcher_platform_native.rs"]
 mod launcher;
@@ -148,7 +77,7 @@ mod program;
 #[cfg(native_stack)]
 #[path = "routing_native.rs"]
 mod routing;
-// What the checks see of processes, threads and pipes.
+
 #[cfg(native_stack)]
 #[path = "proc_native.rs"]
 mod procs;
@@ -193,13 +122,11 @@ mod themes;
 #[path = "native_window.rs"]
 pub mod window;
 
-/// The app asked the window what closing should do.
 pub fn window_prompted() {
     #[cfg(target_os = "linux")]
     window::prompted();
 }
 
-/// A management call from the window, for the window checks' count of polls.
 pub fn window_call(method: &str, path: &str) {
     #[cfg(target_os = "linux")]
     window::core_call(method, path);
@@ -209,30 +136,22 @@ pub fn window_call(method: &str, path: &str) {
 
 const WAIT: Duration = Duration::from_secs(120);
 
-/// Where the page's frame tries to go off its site (the frame-offsite step).
 const OFFSITE: &[&str] = &[
     "https://example.com/",
     "about:blank",
     "data:text/html,pluxy-offsite",
 ];
 
-/// Each navigation a page webview's handler decided, in order (lib.rs page_navigation).
 static NAVIGATIONS: Mutex<Vec<Value>> = Mutex::new(Vec::new());
 
-/// The page webviews whose app document took the window's welcome (lib.rs deliver_page).
 static WELCOMED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// A message the page webview label's app document took (`__pluxyDeliver` answered true).
 pub fn page_delivered(label: &str, msg: &Value) {
     if msg["type"] == "welcome" {
         WELCOMED.lock().unwrap().push(label.to_string());
     }
 }
 
-/// Waits until page label's channel is open: its frame's hello admitted, and the window's
-/// welcome taken by the page's app document, which hands the frame its port at once. Only then
-/// does the native side admit the page's calls and the window answer them; a page whose frame
-/// has an address may not have loaded it yet. A timeout says which side never answered.
 pub(crate) fn channel_open(app: &AppHandle, main: &Webview, label: &str) -> Result<(), String> {
     let state = || {
         app.state::<App>()
@@ -259,7 +178,6 @@ pub(crate) fn channel_open(app: &AppHandle, main: &Webview, label: &str) -> Resu
     })
 }
 
-/// Records a page webview's navigation and whether it was allowed.
 pub fn navigated(label: &str, url: &Url, allowed: bool) {
     NAVIGATIONS
         .lock()
@@ -267,7 +185,6 @@ pub fn navigated(label: &str, url: &Url, allowed: bool) {
         .push(json!({"label": label, "url": url.as_str(), "allowed": allowed}));
 }
 
-/// The navigations of page label decided since the first `from`.
 fn navigations_of(label: &str, from: usize) -> Vec<Value> {
     NAVIGATIONS.lock().unwrap()[from..]
         .iter()
@@ -276,7 +193,7 @@ fn navigations_of(label: &str, from: usize) -> Vec<Value> {
         .collect()
 }
 
-/// Records that WebView2 replaced page label's frame document with its error page (lib.rs).
+/// Records that WebView2 replaced page label's frame document with its error page.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn frame_replaced(label: &str, status: i32) {
     NAVIGATIONS
@@ -285,7 +202,6 @@ pub fn frame_replaced(label: &str, status: i32) {
         .push(json!({"label": label, "replaced": status}));
 }
 
-/// Where page webview wv's frame is, asking for up to secs: only a document still there answers.
 fn frame_here(wv: &Webview, secs: u64) -> Option<Value> {
     let mut asked = Instant::now() - Duration::from_secs(1);
     within(secs, || {
@@ -297,13 +213,7 @@ fn frame_here(wv: &Webview, secs: u64) -> Option<Value> {
     })
 }
 
-/// The page's frame tries each off-site address, each from a page opened for it (window hash
-/// page), plus an address on the page scheme itself, which counts its requests. Each try must be
-/// stopped where it is shown to stop: refused by the app's navigation handler ("hook"), or first
-/// by the page's app document, whose policy allows frames from the page's site only ("frame-src":
-/// its `securitypolicyviolation` event names the address). None may be allowed, nothing may
-/// reach the probe address, and the frame must stay with the channel open, or, where WebView2
-/// replaces the frame's document with its error page, the channel must close.
+/// Where WebView2 replaces the frame's document with its error page, the channel must close.
 fn frame_offsite(app: &AppHandle, main: &Webview, page: &str) -> Result<Value, String> {
     let mut addresses: Vec<String> = OFFSITE.iter().map(|a| a.to_string()).collect();
     addresses.push(
@@ -338,7 +248,6 @@ fn frame_offsite(app: &AppHandle, main: &Webview, page: &str) -> Result<Value, S
         })?;
         wv.eval("window.__cspBlocked = []; document.addEventListener('securitypolicyviolation', e => window.__cspBlocked.push({uri: e.blockedURI, directive: e.effectiveDirective})); window.__offsite = {}; window.addEventListener('message', e => { if (e.data?.nativeOffsiteTried) window.__offsite.tried = e.data.nativeOffsiteTried; if (typeof e.data?.nativeHere === 'string') window.__offsite.here = e.data.nativeHere; });")
             .map_err(|e| e.to_string())?;
-        // Ready once the frame answers: its listeners come before its report.
         let before = frame_here(&wv, WAIT.as_secs()).ok_or("the page's frame never answered")?;
         let from = NAVIGATIONS.lock().unwrap().len();
         wv.eval(format!(
@@ -349,7 +258,6 @@ fn frame_offsite(app: &AppHandle, main: &Webview, page: &str) -> Result<Value, S
         let tried = within(10, || {
             eval(&wv, "window.__offsite.tried ?? null").filter(|v| v.is_object())
         });
-        // The decision, waited for up to a bound.
         let stopped = within(10, || {
             if navigations_of(&label, from)
                 .iter()
@@ -377,18 +285,15 @@ fn frame_offsite(app: &AppHandle, main: &Webview, page: &str) -> Result<Value, S
             "csp": eval(&wv, "window.__cspBlocked"),
         }));
     }
-    // The last try's page stays open: the steps after this one inspect a page webview.
     Ok(json!({"tried": tries, "probe_hits": ingress::offsite_hits() - hits}))
 }
 
-/// Every app command and every command of the plugins this build registers.
 fn every_command() -> Vec<String> {
     let mut all: Vec<String> = COMMANDS.iter().map(|c| c.to_string()).collect();
     all.extend(crate::plugin_commands());
     all
 }
 
-/// Commands the window's probe leaves out: they take no arguments and would act.
 const ACTING: &[&str] = &[
     "sign_out",
     "core_start",
@@ -408,13 +313,9 @@ const ACTING: &[&str] = &[
 mod key_entry_test;
 #[path = "rotation_test.rs"]
 mod rotation_test;
-/// How the native tests find, read and work the native dialogs on each platform.
 #[path = "ui_driver.rs"]
 pub(crate) mod ui;
 
-/// Reports the updater gate (`trust::updater_gate`) with what it read: the compiled test marker,
-/// identifier and product name. The app calls this first among the test's steps, right after the
-/// single-instance check (a later launch ends there and reports nothing).
 pub fn updater_gate(app: &AppHandle) {
     let config = app.config();
     let home = std::env::var_os("HOME").unwrap_or_default();
@@ -436,7 +337,6 @@ pub(crate) fn log(step: &str, v: Value) {
     eprintln!("native-test: {step} {v}");
 }
 
-/// The test thread's last sign of life, and what it was doing then, for the stall report.
 static BEAT: Mutex<Option<(Instant, String)>> = Mutex::new(None);
 
 fn beat(what: &str) {
@@ -445,15 +345,9 @@ fn beat(what: &str) {
     }
 }
 
-/// How long the test thread may go without a sign of life before the stall report: longer than
-/// any single call it makes (each wait beats every 200 ms between its tries).
 #[cfg(not(target_os = "linux"))]
 const STALL: Duration = Duration::from_secs(90);
 
-/// Off Linux, where the session has no other way to tell where a run stopped: once the test
-/// thread has given no sign of life for STALL, reports what it was waiting for, whether the main
-/// thread still answers, and which of the app's locks are held (step `stalled`), then again
-/// after each new sign of life that stalls.
 #[cfg(not(target_os = "linux"))]
 fn watch_stalls(app: AppHandle) {
     use std::sync::TryLockError;
@@ -483,7 +377,6 @@ fn watch_stalls(app: AppHandle) {
                 .is_ok()
                 && rx.recv_timeout(Duration::from_secs(5)).is_ok();
             let st = app.state::<App>();
-            // Printed, not logged: a log is a sign of life.
             eprintln!(
                 "native-test: stalled {}",
                 json!({
@@ -535,7 +428,6 @@ pub(crate) fn wait_for<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> Resul
     }
 }
 
-/// The value of expr in w, as JSON.
 pub(crate) fn eval(w: &Webview, expr: &str) -> Option<Value> {
     let (tx, rx) = mpsc::channel();
     w.eval_with_callback(format!("JSON.stringify({expr})"), move |raw| {
@@ -555,11 +447,9 @@ fn probe(w: &Webview, calls: &[&str]) -> Result<Value, String> {
     })
 }
 
-/// The page area the window drew for its page webview.
 const AREA: &str = "(() => { const r = document.querySelector('[data-part=extension-frame]').getBoundingClientRect(); \
      return {x: r.left, y: r.top, width: r.width, height: r.height}; })()";
 
-/// f's result, run on the main thread (GTK widgets live there).
 pub(crate) fn on_main<T: Send + 'static>(
     app: &AppHandle,
     f: impl FnOnce() -> T + Send + 'static,
@@ -572,8 +462,6 @@ pub(crate) fn on_main<T: Send + 'static>(
     rx.recv_timeout(Duration::from_secs(5)).ok()
 }
 
-/// Where webview w is in its window, in logical pixels: off Linux, where the page webview is a
-/// child webview the window places itself (`place::place`).
 #[cfg(not(target_os = "linux"))]
 fn webview_bounds(w: &Webview) -> Option<crate::place::Bounds> {
     let r = w.bounds().ok()?;
@@ -588,7 +476,6 @@ fn webview_bounds(w: &Webview) -> Option<crate::place::Bounds> {
     })
 }
 
-/// Whether two places agree, to the rounding of logical pixels to whole ones.
 #[cfg(target_os = "linux")]
 fn same_place(a: &Value, b: &Value) -> bool {
     ["x", "y", "width", "height"].iter().all(
@@ -596,7 +483,6 @@ fn same_place(a: &Value, b: &Value) -> bool {
     )
 }
 
-/// Waits up to secs for f, without failing anything: None when it never came.
 fn within<T>(secs: u64, mut f: impl FnMut() -> Option<T>) -> Option<T> {
     let deadline = Instant::now() + Duration::from_secs(secs);
     loop {
@@ -610,13 +496,8 @@ fn within<T>(secs: u64, mut f: impl FnMut() -> Option<T>) -> Option<T> {
     }
 }
 
-/// The page webview is allocated exactly its page area, not the natural size GTK's overlay would
-/// give it. WebKitGTK's natural height is its document's content height. The page document
-/// fills its webview, so that is the height the webview last had, and WebKit does not ask GTK to
-/// measure again when it changes: once the window shrinks, the natural height is still the old,
-/// taller one. Checked after a real window resize, with the window at the top and partly
-/// scrolled; then the window gets its size and scroll back. It never fails the run itself:
-/// run.ts checks the report.
+/// WebKitGTK's natural height is its document's content height. WebKit does not ask GTK to measure
+/// again when it changes: once the window shrinks, the natural height is still the old, taller one.
 #[cfg(target_os = "linux")]
 fn shrunk_page(app: &AppHandle, main: &Webview, label: &str) -> Value {
     let mut r = json!({});
@@ -664,8 +545,6 @@ fn shrunk_page_steps(
         let l = label.to_string();
         json!(on_main(app, move || crate::place::allocation(&l)).flatten())
     };
-    // Where the page webview is against its area once the window placed it again (or the last
-    // seen when it never matched).
     let settled = |r: &mut Value, key: &str| -> bool {
         let mut last = (Value::Null, Value::Null);
         let ok = within(10, || {
@@ -684,8 +563,6 @@ fn shrunk_page_steps(
     r["natural_before"] = json!(natural(app));
     r["window"] = json!([size.width, size.height]);
 
-    // The window loses SHRINK pixels of height; the page area (100vh less the page around it,
-    // above its minimum) loses as many.
     const SHRINK: f64 = 60.0;
     let w = app.get_window(WINDOW).ok_or("no window")?;
     w.set_size(tauri::LogicalSize::new(size.width, size.height - SHRINK))
@@ -696,8 +573,6 @@ fn shrunk_page_steps(
         ((height - SHRINK - h).abs() <= 2.0).then_some(a)
     })
     .ok_or("the page area did not shrink with the window")?;
-    // The control: the natural height GTK had for it is taller than its new area, so a webview
-    // given its natural height would not fit.
     let new_height = shrunk["height"].as_f64().unwrap_or(0.0);
     if !r["natural_before"]
         .as_f64()
@@ -711,7 +586,6 @@ fn shrunk_page_steps(
     let top = settled(&mut *r, "top");
     r["natural_after"] = json!(natural(app));
 
-    // Partly scrolled: the area moves up by half its distance from the top, still in view.
     let y = shrunk["y"].as_f64().unwrap_or(0.0);
     let scroll = (y / 2.0).floor();
     main.eval(format!(
@@ -739,9 +613,6 @@ fn shrunk_page_steps(
 fn run(app: &AppHandle) -> Result<(), String> {
     #[cfg(native_stack)]
     admission::set_app(app);
-    // Every session but the startup ones, the core steps (which start with no core, or test
-    // how one starts) and the Setup checks (a first run, with nothing installed) first installs
-    // the bundled test packages, as setup would.
     if std::env::var_os("PLUXY_APP_TEST_STARTUP").is_none()
         && std::env::var_os("PLUXY_APP_TEST_CORE_SOURCE").is_none()
         && std::env::var_os("PLUXY_APP_TEST_SETUP").is_none()
@@ -773,8 +644,6 @@ fn run(app: &AppHandle) -> Result<(), String> {
         return rotation_test::after_restart(app);
     }
     let main = wait_for("the window", || app.get_webview(MAIN))?;
-    // The core steps (native_core.rs), in a session of their own. They come before the window's
-    // shell: until a core is installed the window shows the not-running pane.
     if std::env::var_os("PLUXY_APP_TEST_CORE_SOURCE").is_some() {
         wait_for("the window's IPC", || {
             eval(
@@ -795,11 +664,9 @@ fn run(app: &AppHandle) -> Result<(), String> {
         )
         .filter(|v| v == true)
     })?;
-    // The signed application update (update_native.rs), in a session of its own.
     if let Ok(dir) = std::env::var("PLUXY_APP_TEST_UPDATE") {
         return crate::update_native::run(app, &main, dir.into());
     }
-    // Signed native-tier admission (admission_native.rs), in a session of its own.
     #[cfg(native_stack)]
     if let Ok(dir) = std::env::var("PLUXY_APP_TEST_ADMISSION") {
         admission::run(app, &main, dir.into())?;
@@ -807,8 +674,6 @@ fn run(app: &AppHandle) -> Result<(), String> {
         crate::quit(app);
         return Ok(());
     }
-    // Cross-package routing and import authorization (routing_native.rs), then declared jobs
-    // (jobs_native.rs), in a session of their own.
     #[cfg(native_stack)]
     if let Ok(dir) = std::env::var("PLUXY_APP_TEST_ROUTING") {
         routing::run(app, &main, dir.clone().into())?;
@@ -817,35 +682,24 @@ fn run(app: &AppHandle) -> Result<(), String> {
         crate::quit(app);
         return Ok(());
     }
-    // The vault, secret delivery and references, and journal recovery (vault_native.rs), in a
-    // session of its own.
     #[cfg(native_stack)]
     if let Ok(dir) = std::env::var("PLUXY_APP_TEST_VAULT") {
         vault::run(app, &main, dir.clone().into())?;
-        // Native one-time client-key capture (client_key_native.rs), with the same tools.
         client_key::run(app, &main, dir.into())?;
-        // Off Linux, a model alias made in core through the same connection
-        // (core_alias_native.rs); on Linux the Claude Desktop session checks it.
         #[cfg(not(target_os = "linux"))]
         core_alias::run(app, &main)?;
         log("quit", json!({}));
         crate::quit(app);
         return Ok(());
     }
-    // The host's spawn service, managed runtimes and launch environment (spawn_native.rs), in a
-    // session of its own.
     #[cfg(target_os = "linux")]
     if let Ok(dir) = std::env::var("PLUXY_APP_TEST_SPAWN") {
         spawn::run(app, &main, dir.clone().into())?;
-        // A launch's client keys, checked at the call, the spawn and each restart
-        // (spawn_keys_native.rs), with the same tools.
         spawn_keys::run(app, &main, dir.into())?;
         log("quit", json!({}));
         crate::quit(app);
         return Ok(());
     }
-    // The execution program and the launcher (launcher_native.rs; off Linux
-    // launcher_platform_native.rs), in a session of its own.
     #[cfg(native_stack)]
     if let Ok(dir) = std::env::var("PLUXY_APP_TEST_LAUNCHER") {
         launcher::run(app, &main, dir.into())?;
@@ -853,8 +707,6 @@ fn run(app: &AppHandle) -> Result<(), String> {
         crate::quit(app);
         return Ok(());
     }
-    // A tool's opening of a file in the person's own app (open_native.rs; off Linux
-    // open_platform_native.rs, with the browser), in a session of its own.
     #[cfg(native_stack)]
     if let Ok(dir) = std::env::var("PLUXY_APP_TEST_OPEN") {
         open::run(app, &main, dir.into())?;
@@ -862,7 +714,6 @@ fn run(app: &AppHandle) -> Result<(), String> {
         crate::quit(app);
         return Ok(());
     }
-    // The Claude Code setup and launcher (claude_code_native.rs), in a session of its own.
     #[cfg(target_os = "linux")]
     if let Ok(dir) = std::env::var("PLUXY_APP_TEST_CLAUDE_CODE") {
         claude_code::run(app, &main, dir.into())?;
@@ -870,7 +721,6 @@ fn run(app: &AppHandle) -> Result<(), String> {
         crate::quit(app);
         return Ok(());
     }
-    // The Codex setup and launcher (codex_native.rs), in a session of its own.
     #[cfg(target_os = "linux")]
     if let Ok(dir) = std::env::var("PLUXY_APP_TEST_CODEX") {
         codex::run(app, &main, dir.into())?;
@@ -878,7 +728,6 @@ fn run(app: &AppHandle) -> Result<(), String> {
         crate::quit(app);
         return Ok(());
     }
-    // The Claude Desktop setup and launcher (claude_desktop_native.rs), in a session of its own.
     #[cfg(target_os = "linux")]
     if let Ok(dir) = std::env::var("PLUXY_APP_TEST_CLAUDE_DESKTOP") {
         claude_desktop::run(app, &main, dir.into())?;
@@ -886,7 +735,6 @@ fn run(app: &AppHandle) -> Result<(), String> {
         crate::quit(app);
         return Ok(());
     }
-    // The OpenCode setup and launcher (opencode_native.rs), in a session of its own.
     #[cfg(target_os = "linux")]
     if let Ok(dir) = std::env::var("PLUXY_APP_TEST_OPENCODE") {
         opencode::run(app, &main, dir.into())?;
@@ -894,7 +742,6 @@ fn run(app: &AppHandle) -> Result<(), String> {
         crate::quit(app);
         return Ok(());
     }
-    // The Oh My Pi setup and launcher (omp_native.rs), in a session of its own.
     #[cfg(target_os = "linux")]
     if let Ok(dir) = std::env::var("PLUXY_APP_TEST_OMP") {
         omp::run(app, &main, dir.into())?;
@@ -902,7 +749,6 @@ fn run(app: &AppHandle) -> Result<(), String> {
         crate::quit(app);
         return Ok(());
     }
-    // The Grok Build setup and launcher (grok_native.rs), in a session of its own.
     #[cfg(target_os = "linux")]
     if let Ok(dir) = std::env::var("PLUXY_APP_TEST_GROK") {
         grok::run(app, &main, dir.into())?;
@@ -910,7 +756,6 @@ fn run(app: &AppHandle) -> Result<(), String> {
         crate::quit(app);
         return Ok(());
     }
-    // The Hermes Agent setup and launcher (hermes_native.rs), in a session of its own.
     #[cfg(target_os = "linux")]
     if let Ok(dir) = std::env::var("PLUXY_APP_TEST_HERMES") {
         hermes::run(app, &main, dir.into())?;
@@ -918,7 +763,6 @@ fn run(app: &AppHandle) -> Result<(), String> {
         crate::quit(app);
         return Ok(());
     }
-    // The Pi setup and launcher (pi_native.rs), in a session of its own.
     #[cfg(target_os = "linux")]
     if let Ok(dir) = std::env::var("PLUXY_APP_TEST_PI") {
         pi::run(app, &main, dir.into())?;
@@ -926,7 +770,6 @@ fn run(app: &AppHandle) -> Result<(), String> {
         crate::quit(app);
         return Ok(());
     }
-    // The read-only Codex session reader (sessions_native.rs), in a session of its own.
     #[cfg(target_os = "linux")]
     if let Ok(dir) = std::env::var("PLUXY_APP_TEST_SESSIONS") {
         sessions::run(app, &main, dir.into())?;
@@ -934,7 +777,6 @@ fn run(app: &AppHandle) -> Result<(), String> {
         crate::quit(app);
         return Ok(());
     }
-    // The transaction library's fixture writer (transactions_native.rs), in a session of its own.
     #[cfg(target_os = "linux")]
     if let Ok(dir) = std::env::var("PLUXY_APP_TEST_TRANSACTIONS") {
         transactions::run(app, &main, dir.into())?;
@@ -942,7 +784,6 @@ fn run(app: &AppHandle) -> Result<(), String> {
         crate::quit(app);
         return Ok(());
     }
-    // The usage hub and its fixture parser (usage_native.rs), in a session of their own.
     #[cfg(target_os = "linux")]
     if let Ok(dir) = std::env::var("PLUXY_APP_TEST_USAGE") {
         usage::run(app, &main, dir.into())?;
@@ -950,7 +791,6 @@ fn run(app: &AppHandle) -> Result<(), String> {
         crate::quit(app);
         return Ok(());
     }
-    // The host's save-file service (save_native.rs), in a session of its own.
     #[cfg(target_os = "linux")]
     if let Ok(dir) = std::env::var("PLUXY_APP_TEST_SAVE") {
         save::run(app, &main, dir.into())?;
@@ -958,11 +798,9 @@ fn run(app: &AppHandle) -> Result<(), String> {
         crate::quit(app);
         return Ok(());
     }
-    // The program host (program_native.rs), in a session of its own.
     #[cfg(native_stack)]
     if let Ok(dir) = std::env::var("PLUXY_APP_TEST_PROGRAM") {
         program::run(app, &main, std::path::PathBuf::from(&dir))?;
-        // Swaps, crashes and calls of unknown outcome (swap_native.rs), on from where it left.
         swap::run(app, &main, dir.into())?;
         log("quit", json!({}));
         crate::quit(app);
@@ -974,7 +812,6 @@ fn run(app: &AppHandle) -> Result<(), String> {
         .filter(|c| !ACTING.contains(c))
         .collect();
     log("main", probe(&main, &calls)?);
-    // And one real call through the app's connection, as the Status page makes it.
     main.eval(
         "window.__TAURI_INTERNALS__.invoke('core_call', {method: 'GET', path: '/status', body: null})\
          .then((r) => { window.__pluxyStatus = {status: r.status}; }, (e) => { window.__pluxyStatus = {error: String(e)}; })",
@@ -1008,7 +845,6 @@ fn run(app: &AppHandle) -> Result<(), String> {
         let mut r = probe(&wv, &all)?;
         r["label"] = json!(label);
         r["url"] = eval(&wv, "location.href").unwrap_or(Value::Null);
-        // Where the page webview is, against the page area the window drew for it.
         r["area"] = eval(&main, AREA).unwrap_or(Value::Null);
         #[cfg(target_os = "linux")]
         let placed = {
@@ -1021,11 +857,9 @@ fn run(app: &AppHandle) -> Result<(), String> {
         log("page", r);
         #[cfg(target_os = "linux")]
         log("page_allocation", shrunk_page(app, &main, &label));
-        // The confirmation checks call through the page's channel.
         channel_open(app, &main, &label)?;
         crate::confirmation::native::run(app, &main, &wv)?;
 
-        // The page's own report, written through the channel into its settings.
         let ext = page
             .trim_start_matches("ext/")
             .rsplit_once('/')
@@ -1072,8 +906,6 @@ fn run(app: &AppHandle) -> Result<(), String> {
                 eval(&wv, "window.__frameInvoked ?? null").filter(|v| !v.is_null())
             })?,
         );
-        // The real HTTP pages-site frame navigates while wrapper closed is deliberately lost.
-        // The native navigation callback must invalidate admission before its new document loads.
         wv.eval("{ const original=window.fetch; window.fetch=(u,o)=>o?.body && JSON.parse(o.body).type==='closed' ? Promise.resolve(new Response('',{status:204})) : original(u,o); const frame=document.querySelector('iframe');const next=new URL(frame.src);next.hash='';next.search='?native-second';frame.src=next.href; }").map_err(|e|e.to_string())?;
         wait_for("native HTTP frame navigation closure", || {
             app.state::<App>()
@@ -1101,12 +933,9 @@ fn run(app: &AppHandle) -> Result<(), String> {
     }
 
     key_entry_test::check(app, &main)?;
-    // In local and remote mode the window closes to the tray and opens again meanwhile.
     let main = rotation_test::check(app, &main)?;
-    // Key entry whose window goes while it is open (closed to the tray).
     #[cfg(not(target_os = "linux"))]
     let main = key_entry_test::owner_gone(app, &main)?;
-    // Which way each native input went (`ui_driver.rs`).
     log("input", ui::input_counts());
     ingress::run(app, &main)?;
     #[cfg(target_os = "linux")]
@@ -1116,12 +945,10 @@ fn run(app: &AppHandle) -> Result<(), String> {
         crate::release_native::run(app, &main, |w| probe(w, &all))?;
     }
 
-    // This device's extension catalog (device_native.rs), with fixtures from native/device.ts.
     if let Ok(dir) = std::env::var("PLUXY_APP_TEST_DEVICE") {
         device::run(app, &main, dir.into())?;
     }
 
-    // For screenshots: keep the window open until this file exists.
     if let Ok(f) = std::env::var("PLUXY_APP_TEST_HOLD") {
         wait_for("the hold file", || {
             std::path::Path::new(&f).exists().then_some(())
@@ -1143,7 +970,6 @@ fn run(app: &AppHandle) -> Result<(), String> {
     );
 
     if let Ok(f) = std::env::var("PLUXY_APP_TEST_QUIT") {
-        // The session's tray and recovery checks run now, through crash-loop delays.
         let deadline = Instant::now() + Duration::from_secs(300);
         loop {
             write_state(app);
@@ -1161,10 +987,6 @@ fn run(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// A core's first start installs nothing. In managed mode the session installs the packages of
-/// the bundled registry beside the core's program (panelcore's test packages), as setup would,
-/// before the steps that use them. An adopted program is copied without them: nothing to do. The
-/// window reads the extensions' pages once, as it loads, so it is loaded again after an install.
 fn install_bundled(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<App>();
     let (managed, caller) = {
@@ -1209,16 +1031,13 @@ fn install_bundled(app: &AppHandle) -> Result<(), String> {
     }
     if !done.is_empty() {
         let main = wait_for("the window", || app.get_webview(MAIN))?;
-        // The window lists extension pages once, when it loads. Wait for the new page: a step
-        // that ran on the old one would have its command answered into a page that is gone.
         main.eval(
             "window.__beforeReload = true; window.__reloadAsked = Date.now(); location.reload()",
         )
         .map_err(|e| e.to_string())?;
         wait_for("the window to load again", || {
             // A reload that has not started yet is dropped when the page changes its own
-            // address meanwhile, as the shell does when it opens Setup on a first run: ask
-            // again when the old page is still there three seconds after the last ask.
+            // address meanwhile.
             let _ = main.eval(
                 "if (window.__beforeReload && Date.now() - (window.__reloadAsked ?? 0) > 3000) \
                  { window.__reloadAsked = Date.now(); location.reload(); }",
@@ -1235,7 +1054,6 @@ fn install_bundled(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// The window as the instance scenario sees it.
 fn window_state(app: &AppHandle) -> Value {
     match app.get_window(WINDOW) {
         Some(w) => json!({
@@ -1243,8 +1061,6 @@ fn window_state(app: &AppHandle) -> Value {
             "visible": w.is_visible().unwrap_or(false),
             "minimized": w.is_minimized().unwrap_or(false),
             "focused": w.is_focused().unwrap_or(false),
-            // As the app keeps them (`window.rs`): the size in logical pixels, the place in
-            // physical ones.
             "size": w.scale_factor().ok().zip(w.inner_size().ok()).map(|(f, s)| {
                 let s = s.to_logical::<f64>(f);
                 json!([s.width.round(), s.height.round()])
@@ -1255,11 +1071,6 @@ fn window_state(app: &AppHandle) -> Value {
     }
 }
 
-/// The single-instance scenario (`native/instances-session.ts`, which sets
-/// `PLUXY_APP_TEST_INSTANCES`): reports once the window is up (`up`), then answers each line on
-/// stdin, one command per line, with the window's state (`state`): `state`, `hide`, `close`,
-/// `resize <width> <height>` (logical pixels), `move <x> <y>` (physical), or `quit`, which quits
-/// (stopping the app's own core) and answers nothing. If stdin closes, the app quits.
 fn instances(app: &AppHandle) -> Result<(), String> {
     wait_for("the window", || app.get_webview(MAIN))?;
     log(
@@ -1353,7 +1164,6 @@ fn startup(app: &AppHandle, stage: &str) -> Result<(), String> {
         }),
     );
     if let Ok(file) = std::env::var("PLUXY_APP_TEST_STARTUP_CONTINUE") {
-        // The startup suite reads the connection from the state file meanwhile.
         wait_for("startup process and tray inspection", || {
             write_state(app);
             std::path::Path::new(&file).exists().then_some(())
@@ -1363,8 +1173,6 @@ fn startup(app: &AppHandle, stage: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Writes the app's connection, webviews and window to `PLUXY_APP_TEST_STATE`, for the session's
-/// tray and recovery checks.
 fn write_state(app: &AppHandle) {
     let Ok(path) = std::env::var("PLUXY_APP_TEST_STATE") else {
         return;
@@ -1379,8 +1187,6 @@ fn write_state(app: &AppHandle) {
     .expect("write test state");
 }
 
-/// Holds a tray action while the session's hold file exists, so the test can see the tray
-/// busy and click it again meanwhile.
 pub(crate) fn tray_hold(action: &str) {
     let Ok(f) = std::env::var("PLUXY_APP_TEST_TRAY_HOLD") else {
         return;
@@ -1396,15 +1202,12 @@ pub(crate) fn tray_hold(action: &str) {
     }
 }
 
-/// How many times the app's core exit callback has run.
 static CORE_EXITS: AtomicUsize = AtomicUsize::new(0);
 
 pub(crate) fn core_exit_seen() {
     CORE_EXITS.fetch_add(1, Ordering::SeqCst);
 }
 
-/// With `PLUXY_APP_TEST_EARLY_EXIT` set, holds the app's setup before its state exists until the
-/// core's exit callback has run: the callback then finds no state to recover the core with.
 pub(crate) fn hold_for_early_exit() {
     if std::env::var_os("PLUXY_APP_TEST_EARLY_EXIT").is_none() {
         return;
@@ -1415,8 +1218,6 @@ pub(crate) fn hold_for_early_exit() {
     log("early_exit_held", json!({"callback_ran": seen.is_ok()}));
 }
 
-/// The early-exit run: the core exited before the app state existed. Waits past the first
-/// recovery delay for the app to run its core again, then quits.
 fn early_exit(app: &AppHandle) -> Result<(), String> {
     let deadline = Instant::now() + Duration::from_secs(20);
     let view = loop {
@@ -1450,7 +1251,6 @@ pub fn start(app: AppHandle) {
             run(&app)
         };
         if let Err(e) = result {
-            // What the window showed, to tell why.
             let shown = app.get_webview(MAIN).and_then(|m| {
                 eval(
                     &m,
@@ -1465,8 +1265,6 @@ pub fn start(app: AppHandle) {
                     json!({"label": l, "shown": eval(&w, "({href: location.href, html: document.documentElement.outerHTML.slice(0, 1000)})")})
                 })
                 .collect();
-            // No answer at all: the window's webview runs no script (a hung webview), which a
-            // null here would hide.
             let shown = shown.unwrap_or_else(
                 || json!({"no_answer": "the window's webview answered no script within 5 s"}),
             );
