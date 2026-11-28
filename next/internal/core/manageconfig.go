@@ -284,11 +284,18 @@ type retryView = management.RetrySettings
 
 type cooldownView = management.CooldownSettings
 
+func transientCooldownSeconds(ms int64) float64 {
+	if ms < 0 {
+		return -1
+	}
+	return float64(ms) / 1000
+}
+
 func settings(cfg *server.Config) settingsView {
 	r := cfg.Routing
 	v := routingView{Strategy: r.Strategy, ForceModelPrefix: r.ForceModelPrefix,
 		Retry: retryView{RequestRetry: r.RequestRetry, MaxRetryCredentials: r.MaxAccounts, MaxRetryInterval: float64(r.MaxWaitMS) / 1000},
-		Cooldown: cooldownView{DisableCooling: r.DisableCooling, TransientErrorCooldownSeconds: float64(max(r.TransientErrorCooldownMS, -1000)) / 1000,
+		Cooldown: cooldownView{DisableCooling: r.DisableCooling, TransientErrorCooldownSeconds: transientCooldownSeconds(r.TransientErrorCooldownMS),
 			QuotaResponseMode: cmp.Or(r.QuotaResponseMode, route.QuotaRetryable)},
 		Timeouts: r.Timeouts, Ignition: r.Ignition}
 	switch r.Strategy {
