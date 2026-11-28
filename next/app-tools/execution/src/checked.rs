@@ -37,8 +37,8 @@ extern "C" {
     fn filesec_free(fsec: *mut c_void);
 }
 
-/// macOS cannot execute a descriptor, so the path f has now (`F_GETPATH`, links resolved).
-/// f runs by its own path, wherever it was renamed to
+/// What runs the opened file f: macOS cannot execute a descriptor, so the path f has now
+/// (`F_GETPATH`, links resolved). f runs by its own path, wherever it was renamed to
 pub fn exec_target(f: &File) -> Result<PathBuf, String> {
     use std::os::unix::ffi::OsStrExt;
     let mut buf = vec![0u8; libc::MAXPATHLEN as usize];
@@ -172,15 +172,15 @@ fn acl_refusal(
 ) -> Option<String> {
     let names = if folder { FOLDER_CHANGES } else { FILE_CHANGES };
     entries.iter().find_map(|e| {
-        // A deny entry never does (a home folder carries `group:everyone deny delete`)
-        // a folder's `delete` lets that user, below a sticky folder anyone may add to, move the
-        // folder aside and put their own in its place; and an `OWNER@` entry (from a network
-        // volume) fails too: its UUID reads as a group (number 10), not as the file's owner.
+        // An entry that lets a user other than root and me change it: only an allow entry can. A
+        // deny entry never does (a home folder carries `group:everyone deny delete`)
         if !e.allow || e.only_inherit {
             return None;
         }
         let trusted = match e.subject {
             Subject::User(uid) => uid == 0 || uid == me,
+            // an `OWNER@` entry (from a network volume) fails too: its UUID reads as a group
+            // (number 10), not as the file's owner.
             Subject::Group(gid) => admin == Some(gid),
             Subject::Unknown(_) => false,
         };
@@ -306,6 +306,8 @@ const FOLDER_CHANGES: &[(u64, &str)] = &[
     (1 << 6, "delete_child"),
     (1 << 12, "writesecurity"),
     (1 << 13, "chown"),
+    // a folder's `delete` lets that user, below a sticky folder anyone may add to, move the
+    // folder aside and put their own in its place
     (1 << 4, "delete"),
     (1 << 8, "writeattr"),
     (1 << 10, "writeextattr"),
