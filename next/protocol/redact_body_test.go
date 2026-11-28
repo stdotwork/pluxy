@@ -2,7 +2,9 @@ package protocol
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"runtime"
 	"runtime/debug"
@@ -1144,4 +1146,261 @@ func TestBodyRedactorLargePieceCutsAtACharacter(t *testing.T) {
 			}
 		}
 	}
+}
+
+func checkLongNumberJSON(t *testing.T, r *Redactor, got, wantNum, wantKey string, expectUnchanged bool) {
+	t.Helper()
+	if expectUnchanged {
+		want := `{"a":` + wantNum + `}`
+		if wantKey != "" {
+			want = `{"a":` + wantNum + `,"k":"` + wantKey + `"}`
+		}
+		if got == want {
+			return
+		}
+		if !json.Valid([]byte(got)) {
+			t.Fatalf("invalid JSON (len %d): %.120q ... %.60q", len(got), got, got[max(0, len(got)-60):])
+		}
+		t.Fatalf("number changed: got len %d (%.40q...), want len %d (%.40q...)", len(got), got, len(want), want)
+	}
+	if !json.Valid([]byte(got)) {
+		t.Fatalf("invalid JSON (len %d): %.120q ... %.60q", len(got), got, got[max(0, len(got)-60):])
+	}
+	if f := formsIn(r, got); len(f) > 0 {
+		t.Fatalf("redacted output still holds secret form %q", f[0])
+	}
+	suffix := `}`
+	if wantKey != "" {
+		suffix = `,"k":"` + wantKey + `"}`
+	}
+	if !strings.HasPrefix(got, `{"a":`) || !strings.HasSuffix(got, suffix) {
+		t.Fatalf("unexpected JSON structure: %.60q ... %.60q", got, got[max(0, len(got)-60):])
+	}
+	mid := strings.TrimSpace(got[len(`{"a":`) : len(got)-len(suffix)])
+	if len(mid) == 0 || (mid[0] != '-' && (mid[0] < '0' || mid[0] > '9')) {
+		t.Fatalf("field a is not a JSON number: %.40q", mid)
+	}
+}
+
+func TestBodyRedactorLongJSONNumber(t *testing.T) {
+	t.Parallel()
+	r := NewRedactor(
+		&Credential{Kind: CredentialAPIKey, APIKey: "12345678"},
+		&Credential{Kind: CredentialAPIKey, APIKey: "sk-body-key-0123456789"},
+	)
+	type numCase struct {
+		name      string
+		num       string
+		unchanged bool
+		every3    bool
+	}
+	cases := []numCase{
+		{"65_clean", strings.Repeat("9", 65), true, true},
+		{"100_clean", strings.Repeat("9", 100), true, true},
+		{"65_signed_frac_exp_clean", "-" + strings.Repeat("9", 35) + "." + strings.Repeat("8", 25) + "e+12345", true, true},
+		{"100_signed_frac_exp_clean", "-" + strings.Repeat("9", 50) + "." + strings.Repeat("8", 45) + "E-12345", true, true},
+		{"65_secret_start", "12345678" + strings.Repeat("9", 57), false, true},
+		{"65_secret_end", strings.Repeat("9", 57) + "12345678", false, true},
+		{"100_secret_start", "12345678" + strings.Repeat("9", 92), false, true},
+		{"100_secret_across_hold", strings.Repeat("9", 60) + "12345678" + strings.Repeat("9", 32), false, true},
+		{"100_secret_end", strings.Repeat("9", 92) + "12345678", false, true},
+		{"signed_frac_exp_secret_start", "-12345678." + strings.Repeat("9", 65) + "e-10", false, true},
+		{"signed_frac_exp_secret_frac", "-" + strings.Repeat("9", 65) + ".12345678e+10", false, true},
+		{"signed_frac_exp_secret_exp", "-" + strings.Repeat("9", 65) + ".5e+12345678", false, true},
+		{"10000_clean", strings.Repeat("9", 10000), true, false},
+		{"10000_signed_frac_exp_clean", "-" + strings.Repeat("9", 5000) + "." + strings.Repeat("8", 4990) + "e+7777777777", true, false},
+		{"10000_secret_start", "12345678" + strings.Repeat("9", 9992), false, false},
+		{"10000_secret_mid", strings.Repeat("9", 5000) + "12345678" + strings.Repeat("9", 4992), false, false},
+		{"10000_secret_end", strings.Repeat("9", 9992) + "12345678", false, false},
+		{"10000_signed_frac_exp_secret_exp", "-" + strings.Repeat("9", 5000) + "." + strings.Repeat("8", 4990) + "e+12345678", false, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			whole := `{"a":` + c.num + `,"k":"sk-body-key-0123456789"}`
+			if !json.Valid([]byte(whole)) {
+				t.Fatalf("test fixture is not valid JSON")
+			}
+			checkLongNumberJSON(t, r, redactPieces(t, r, []string{whole}), c.num, Redacted, c.unchanged)
+			cuts := make([]int, len(whole)+1)
+			for i := range cuts {
+				cuts[i] = i
+			}
+			spread(t, cuts, func(t *testing.T, i int) {
+				got := redactPieces(t, r, []string{whole[:i], whole[i:]})
+				checkLongNumberJSON(t, r, got, c.num, Redacted, c.unchanged)
+				if c.every3 {
+					for j := i; j <= len(whole); j++ {
+						got3 := redactPieces(t, r, []string{whole[:i], whole[i:j], whole[j:]})
+						checkLongNumberJSON(t, r, got3, c.num, Redacted, c.unchanged)
+					}
+				}
+			})
+			if !c.every3 {
+				points := boundaryPoints(whole, "12345678")
+				spread(t, points, func(t *testing.T, i int) {
+					for _, j := range points {
+						if j < i {
+							continue
+						}
+						got3 := redactPieces(t, r, []string{whole[:i], whole[i:j], whole[j:]})
+						checkLongNumberJSON(t, r, got3, c.num, Redacted, c.unchanged)
+					}
+				})
+			}
+		})
+	}
+}
+
+func boundaryPoints(whole, secret string) []int {
+	seen := map[int]bool{0: true, len(whole): true}
+	addRange := func(lo, hi int) {
+		for i := max(0, lo); i <= min(len(whole), hi); i++ {
+			seen[i] = true
+		}
+	}
+	addRange(0, 10)
+	addRange(62, 74)
+	addRange(len(whole)-34, len(whole)-24)
+	for _, tok := range []string{secret, ".", "e", "E"} {
+		if k := strings.Index(whole, tok); k >= 0 {
+			addRange(k-2, k+len(tok)+2)
+		}
+	}
+	for i := 0; i <= len(whole); i += 2500 {
+		seen[i] = true
+	}
+	return slices.Sorted(maps.Keys(seen))
+}
+
+func TestBodyRedactorLongJSONNumberEdgeCases(t *testing.T) {
+	t.Parallel()
+	t.Run("long_whitespace_before_number", func(t *testing.T) {
+		r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: "12345678"})
+		for _, num := range []string{"12345678", strings.Repeat("9", 70), "12345678" + strings.Repeat("9", 70), strings.Repeat("9", 70) + "12345678"} {
+			ws := strings.Repeat(" ", 80)
+			whole := `{"a":` + ws + num + `}`
+			unchanged := !strings.Contains(num, "12345678")
+			for i := 0; i <= len(whole); i++ {
+				got := redactPieces(t, r, []string{whole[:i], whole[i:]})
+				checkLongNumberJSON(t, r, got, ws+num, "", unchanged)
+			}
+		}
+	})
+	t.Run("syntax_prefix_secrets", func(t *testing.T) {
+		for _, secret := range []string{"+1234567", "-1234567", ".1234567", "e+123456"} {
+			r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: secret})
+			whole := `{"a":-` + strings.Repeat("9", 70) + `.1234567e+1234567}`
+			if secret == "-1234567" {
+				whole = `{"a":-1234567` + strings.Repeat("9", 70) + `.5e+10}`
+			}
+			for i := 0; i <= len(whole); i++ {
+				got := redactPieces(t, r, []string{whole[:i], whole[i:]})
+				checkLongNumberJSON(t, r, got, "", "", false)
+				for j := i; j <= len(whole); j += 5 {
+					got3 := redactPieces(t, r, []string{whole[:i], whole[i:j], whole[j:]})
+					checkLongNumberJSON(t, r, got3, "", "", false)
+				}
+			}
+		}
+	})
+	t.Run("secret_longer_than_hold", func(t *testing.T) {
+		secret := strings.Repeat("1234567890", 8)
+		r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: secret})
+		for _, num := range []string{
+			secret,
+			"-" + secret,
+			"0." + secret,
+			"1e+" + secret,
+			strings.Repeat("9", 70) + secret,
+			secret + strings.Repeat("9", 70),
+		} {
+			whole := `{"a":` + num + `}`
+			for i := 0; i <= len(whole); i++ {
+				got := redactPieces(t, r, []string{whole[:i], whole[i:]})
+				checkLongNumberJSON(t, r, got, "", "", false)
+			}
+		}
+	})
+	t.Run("array_and_multiple_numbers", func(t *testing.T) {
+		r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: "12345678"})
+		whole := `[` + strings.Repeat("9", 70) + `,12345678` + strings.Repeat("9", 70) + `,` + strings.Repeat("8", 70) + `12345678]`
+		for i := 0; i <= len(whole); i++ {
+			got := redactPieces(t, r, []string{whole[:i], whole[i:]})
+			if !json.Valid([]byte(got)) {
+				t.Fatalf("cut at %d: invalid JSON %q", i, got)
+			}
+			if f := formsIn(r, got); len(f) > 0 {
+				t.Fatalf("cut at %d: holds secret %q", i, f[0])
+			}
+		}
+	})
+	t.Run("string_and_adjacent_non_numeric_secret", func(t *testing.T) {
+		r := NewRedactor(
+			&Credential{Kind: CredentialAPIKey, APIKey: "12345678"},
+			&Credential{Kind: CredentialAPIKey, APIKey: "5678hello"},
+			&Credential{Kind: CredentialAPIKey, APIKey: "9999"},
+		)
+		for _, whole := range []string{
+			`{"s":":` + strings.Repeat("8", 70) + `12345678hello"}`,
+			`{"s":":` + strings.Repeat("8", 70) + `99\u00399"}`,
+			`{"s":":` + strings.Repeat("8", 70) + `...12345678"}`,
+		} {
+			for i := 0; i <= len(whole); i++ {
+				got := redactPieces(t, r, []string{whole[:i], whole[i:]})
+				if !json.Valid([]byte(got)) {
+					t.Fatalf("%q cut at %d: invalid JSON %q", whole, i, got)
+				}
+				if f := revealed(r, got); f != "" {
+					t.Fatalf("%q cut at %d: holds secret %q in %q", whole, i, f, got)
+				}
+			}
+		}
+	})
+	t.Run("escaped_secret_across_delim", func(t *testing.T) {
+		r := NewRedactor(
+			&Credential{Kind: CredentialAPIKey, APIKey: "12345678"},
+			&Credential{Kind: CredentialAPIKey, APIKey: "a:8888888"},
+		)
+		whole := `{"s":"\u0061:` + strings.Repeat("8", 70) + `"}`
+		for i := 0; i <= len(whole); i++ {
+			got := redactPieces(t, r, []string{whole[:i], whole[i:]})
+			if !json.Valid([]byte(got)) {
+				t.Fatalf("cut at %d: invalid JSON %q", i, got)
+			}
+			if f := revealed(r, got); f != "" {
+				t.Fatalf("cut at %d: holds secret %q in %q", i, f, got)
+			}
+		}
+	})
+	t.Run("non_numeric_redactor", func(t *testing.T) {
+		r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: "sk-body-key-0123456789"})
+		for _, num := range []string{
+			strings.Repeat("9", 65),
+			"-" + strings.Repeat("9", 50) + "." + strings.Repeat("8", 45) + "e+12345",
+			strings.Repeat("9", 10000),
+		} {
+			whole := `{"a":` + num + `,"k":"sk-body-key-0123456789"}`
+			for _, i := range boundaryPoints(whole, "sk-body-key-0123456789") {
+				got := redactPieces(t, r, []string{whole[:i], whole[i:]})
+				checkLongNumberJSON(t, r, got, num, Redacted, true)
+			}
+		}
+	})
+	t.Run("single_piece_past_maxChunk", func(t *testing.T) {
+		r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: "12345678"})
+		for _, c := range []struct {
+			num       string
+			unchanged bool
+		}{
+			{strings.Repeat("9", 20000), true},
+			{"12345678" + strings.Repeat("9", 20000), false},
+			{strings.Repeat("9", maxChunk-10) + "12345678" + strings.Repeat("9", 5000), false},
+			{strings.Repeat("9", 20000) + "12345678", false},
+		} {
+			whole := `{"a":` + c.num + `}`
+			got := redactPieces(t, r, []string{whole})
+			checkLongNumberJSON(t, r, got, c.num, "", c.unchanged)
+		}
+	})
 }
