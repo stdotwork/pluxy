@@ -406,6 +406,7 @@ fn second(c: &mut Checks, app: &AppHandle) {
         "step 1, opened, says \"pluxy can now connect to Claude.\"",
     );
 
+    // The same page in GTK's dark variant, which WebKitGTK reports as prefers-color-scheme: dark.
     let _ = app.run_on_main_thread(|| {
         use gtk::prelude::GtkSettingsExt;
         if let Some(s) = gtk::Settings::default() {
