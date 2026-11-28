@@ -923,6 +923,15 @@ func (r *Redactor) Body() *BodyRedactor {
 	return b
 }
 
+type numState uint8
+
+const (
+	numNone numState = iota
+	numReady
+	numDigits
+	numRedacted
+)
+
 // BodyRedactor removes the credential from a body that arrives in pieces, where a form of it may
 // be cut between two pieces or more. Write takes each piece in turn and returns what may be sent
 // on now; Flush returns the rest once the body ends (a body that breaks off can drop it instead).
@@ -937,6 +946,8 @@ type BodyRedactor struct {
 	next    []string
 	drop    bool
 	stretch int
+	num     numState
+	numTail bool
 }
 
 const maxNumberHold = 64
@@ -991,6 +1002,9 @@ func (b *BodyRedactor) write(piece string) string {
 	if b.cont {
 		return b.follow(b.held+piece, false)
 	}
+	if b.num != numNone {
+		return b.writeNum(b.held+piece, len(b.held), false)
+	}
 	return b.emit(b.held+piece, false)
 }
 
@@ -1009,6 +1023,9 @@ func (b *BodyRedactor) Flush() string {
 	}
 	if b.cont {
 		return b.follow(b.held+rest, true)
+	}
+	if b.num != numNone {
+		return b.writeNum(b.held+rest, len(b.held), true)
 	}
 	return b.emit(b.held+rest, true)
 }
@@ -1059,8 +1076,11 @@ func (b *BodyRedactor) dropRun(t string) int {
 
 func (b *BodyRedactor) emit(s string, final bool) string {
 	skip, cut := b.parse(s, b.sent, final)
+	delim, longNum := 0, false
 	if !final {
-		cut = b.numberStart(s, cut)
+		if delim, longNum = b.longNumberDelim(s, skip, cut); !longNum {
+			cut = b.numberStart(s, cut)
+		}
 	}
 	hold, end, inside := b.escapes(s, b.sent, cut, final)
 	if inside < hold && len(s)-inside <= b.escapeHold() {
@@ -1070,11 +1090,21 @@ func (b *BodyRedactor) emit(s string, final bool) string {
 		hold = max(hold, skip)
 	}
 	var lead string
-	if skip > b.sent {
+	if skip > b.sent && !b.numTail {
 		lead = Redacted
+	}
+	if longNum && delim >= skip && hold > delim && inside > delim && !b.crossesEscape(s, skip, delim) {
+		prefix := b.r.String(s[skip : delim+1])
+		b.held, b.sent, b.numTail = "", 0, false
+		if strings.HasSuffix(prefix, s[delim:delim+1]) {
+			b.num = numReady
+			return lead + prefix + b.writeNum(s[delim+1:], 0, false)
+		}
+		return lead + prefix + b.emit(s[delim+1:], false)
 	}
 	if hold < cut {
 		if len(s)-hold > b.escapeHold() {
+			b.numTail = false
 			return b.replaceSpelling(s, skip, hold, lead)
 		}
 		if cut = b.numberStart(s, hold); cut > b.sent {
@@ -1083,8 +1113,12 @@ func (b *BodyRedactor) emit(s string, final bool) string {
 	}
 	if cut <= b.sent {
 		b.held, b.sent = strings.Clone(s[cut:]), b.sent-cut
+		if b.sent == 0 {
+			b.numTail = false
+		}
 		return ""
 	}
+	b.numTail = false
 	if cut < skip {
 		b.held, b.sent = strings.Clone(s[b.sent:]), skip-b.sent
 		return lead
@@ -1238,7 +1272,7 @@ func (b *BodyRedactor) escapes(s string, sent, cut int, final bool) (hold, end, 
 		openEscape(t, percentEscapes) == len(t)) {
 		return hold, 0, inside
 	}
-	root, ls, over := b.walk(t, true, final)
+	root, ls, over := b.walk(t, !b.numTail, final)
 	if over {
 		if final {
 			return len(s), b.spellsFrom(s, sent), inside
@@ -1602,6 +1636,259 @@ func (b *BodyRedactor) numberStart(s string, cut int) int {
 		i += max(n, 1)
 	}
 	return last
+}
+
+func (b *BodyRedactor) longNumberDelim(s string, skip, cut int) (int, bool) {
+	if !b.r.numeric {
+		return 0, false
+	}
+	c := cut
+	for c > 0 && strings.IndexByte(numberChars, s[c-1]) >= 0 {
+		c--
+	}
+	if c < cut && s[c] != '-' && (s[c] < '0' || s[c] > '9') {
+		return 0, false
+	}
+	if cut < len(s) {
+		rest := s[cut:]
+		if c == cut {
+			rest = strings.TrimLeft(rest, " \t\r\n")
+			if rest != "" && rest[0] != '-' && (rest[0] < '0' || rest[0] > '9') {
+				return 0, false
+			}
+		}
+		for i := range len(rest) {
+			if strings.IndexByte(numberChars, rest[i]) < 0 {
+				return 0, false
+			}
+		}
+	}
+	t := strings.TrimRight(s[:c], " \t\r\n")
+	if t == "" || strings.IndexByte(":[,", t[len(t)-1]) < 0 {
+		return 0, false
+	}
+	delim := len(t) - 1
+	if cut-delim <= maxNumberHold || delim < skip {
+		return 0, false
+	}
+	for i := 0; i <= delim; {
+		n := 0
+		for _, f := range b.byFirst[s[i]] {
+			if len(f) <= len(s)-i && strings.HasPrefix(s[i:], f) {
+				n = len(f)
+				break
+			}
+		}
+		if i == delim {
+			if n > 0 {
+				return 0, false
+			}
+			return delim, true
+		}
+		i += max(n, 1)
+		if i > delim {
+			return 0, false
+		}
+	}
+	return 0, false
+}
+
+func (b *BodyRedactor) writeNum(s string, from int, final bool) string {
+	switch b.num {
+	case numRedacted:
+		keep := len(b.r.forms[0]) - 1
+		q := from
+		for q < len(s) && strings.IndexByte(numberChars, s[q]) >= 0 {
+			q++
+		}
+		if q == len(s) && !final {
+			b.held, b.sent = strings.Clone(s[max(0, q-keep):]), 0
+			return ""
+		}
+		if q == len(s) {
+			b.num, b.held, b.sent = numNone, "", 0
+			return ""
+		}
+		return b.emitAfterNum(s, q, strings.IndexByte(",]} \t\r\n", s[q]) >= 0, final)
+
+	case numReady:
+		ws := 0
+		for ws < len(s) && strings.IndexByte(" \t\r\n", s[ws]) >= 0 {
+			ws++
+		}
+		if ws == len(s) {
+			if final {
+				b.num, b.held, b.sent = numNone, "", 0
+				return b.emit(s, true)
+			}
+			if len(s) <= maxNumberHold {
+				b.held, b.sent = strings.Clone(s), 0
+				return ""
+			}
+			_, cut := b.parse(s, 0, false)
+			if b.r.holds(s[:cut]) {
+				b.num, b.held, b.sent = numNone, "", 0
+				return b.emit(s, false)
+			}
+			b.held, b.sent = strings.Clone(s[cut:]), 0
+			return s[:cut]
+		}
+		if s[ws] != '-' && (s[ws] < '0' || s[ws] > '9') || ws > 0 && !b.cleanPrefix(s, ws) {
+			b.num, b.held, b.sent = numNone, "", 0
+			return b.emit(s, final)
+		}
+		numEnd := ws
+		for numEnd < len(s) && strings.IndexByte(numberChars, s[numEnd]) >= 0 {
+			numEnd++
+		}
+		if numEnd < len(s) || final {
+			if numEnd < len(s) && strings.IndexByte(",]} \t\r\n", s[numEnd]) < 0 {
+				b.num, b.held, b.sent = numNone, "", 0
+				return b.emit(s, final)
+			}
+			if b.r.holds(s[ws:numEnd]) {
+				return s[:ws] + "0" + b.emitAfterNum(s, numEnd, true, final)
+			}
+			b.num, b.held, b.sent = numNone, "", 0
+			return b.emit(s, final)
+		}
+		if len(s) <= maxNumberHold {
+			b.held, b.sent = strings.Clone(s), 0
+			return ""
+		}
+		lead, num := s[:ws], s[ws:]
+		if len(num) <= maxNumberHold {
+			b.held, b.sent = strings.Clone(num), 0
+			return lead
+		}
+		if b.r.holds(num) {
+			keep := len(b.r.forms[0]) - 1
+			b.num = numRedacted
+			b.held, b.sent = strings.Clone(num[max(0, len(num)-keep):]), 0
+			return lead + "0"
+		}
+		_, cut := b.parse(num, 0, false)
+		cut, ok := numberCut(num, cut, true)
+		if !ok {
+			b.num, b.held, b.sent = numNone, "", 0
+			return lead + b.emit(num, false)
+		}
+		if cut == 0 {
+			b.held, b.sent = strings.Clone(num), 0
+			return lead
+		}
+		b.num = numDigits
+		b.held, b.sent = strings.Clone(num[cut:]), 0
+		return lead + num[:cut]
+
+	case numDigits:
+		numEnd := 0
+		for numEnd < len(s) && strings.IndexByte(numberChars, s[numEnd]) >= 0 {
+			numEnd++
+		}
+		if numEnd < len(s) || final {
+			if b.r.holds(s[:numEnd]) {
+				if numEnd < len(s) && strings.IndexByte(",]} \t\r\n", s[numEnd]) < 0 {
+					b.num, b.held, b.sent = numNone, "", 0
+					return b.emit(s, final)
+				}
+				return b.emitAfterNum(s, numEnd, true, final)
+			}
+			b.num, b.held, b.sent = numNone, "", 0
+			return b.emit(s, final)
+		}
+		if b.r.holds(s) {
+			keep := len(b.r.forms[0]) - 1
+			b.num = numRedacted
+			b.held, b.sent = strings.Clone(s[max(0, len(s)-keep):]), 0
+			return ""
+		}
+		_, cut := b.parse(s, 0, false)
+		cut, ok := numberCut(s, cut, false)
+		if !ok {
+			b.num, b.held, b.sent = numNone, "", 0
+			return b.emit(s, false)
+		}
+		b.held, b.sent = strings.Clone(s[cut:]), 0
+		return s[:cut]
+	}
+	b.num = numNone
+	return b.emit(s, final)
+}
+
+func (b *BodyRedactor) emitAfterNum(s string, end int, numTail, final bool) string {
+	b.num, b.held, b.sent = numNone, "", 0
+	if end == len(s) {
+		return ""
+	}
+	keep := len(b.r.forms[0]) - 1
+	k := max(0, end-keep)
+	b.sent, b.numTail = end-k, numTail
+	return b.emit(s[k:], final)
+}
+
+func (b *BodyRedactor) cleanPrefix(s string, pos int) bool {
+	for i := range pos {
+		for _, f := range b.byFirst[s[i]] {
+			if len(f) <= len(s)-i && strings.HasPrefix(s[i:], f) || len(f) > len(s)-i && strings.HasPrefix(f, s[i:]) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (b *BodyRedactor) crossesEscape(s string, skip, delim int) bool {
+	if !b.spells(s[delim]) {
+		return false
+	}
+	start := skip + b.spelling(s[skip:delim+1])
+	pos := delim + 1 - start
+	if pos > b.escapeHold() {
+		return true
+	}
+	seg := s[start:min(len(s), delim+len(b.r.forms[0]))]
+	if !b.r.liveEscape(seg[:pos]) {
+		return false
+	}
+	hit, over := b.r.decodings(seg, true, func(d string, spans []span) bool {
+		for _, f := range b.r.forms {
+			for off := 0; ; {
+				k := strings.Index(d[off:], f)
+				if k < 0 {
+					break
+				}
+				k += off
+				if spans[k].lo() < pos && spans[k+len(f)-1].hi() > pos {
+					return true
+				}
+				off = k + 1
+			}
+		}
+		return false
+	})
+	return hit || over
+}
+
+func numberCut(s string, cut int, allowSign bool) (int, bool) {
+	i := cut
+	for i > 0 && (s[i-1] < '0' || s[i-1] > '9') {
+		i--
+	}
+	tail := s[i:cut]
+	switch len(tail) {
+	case 0:
+		return cut, true
+	case 1:
+		if tail[0] == '.' || tail[0] == 'e' || tail[0] == 'E' || allowSign && i == 0 && tail[0] == '-' {
+			return i, true
+		}
+	case 2:
+		if (tail[0] == 'e' || tail[0] == 'E') && (tail[1] == '+' || tail[1] == '-') {
+			return i, true
+		}
+	}
+	return cut, false
 }
 
 func (r *Redactor) usage(u *llm.Usage) *llm.Usage {
