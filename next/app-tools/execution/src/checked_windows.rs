@@ -110,6 +110,7 @@ pub fn hold(program: &str) -> Result<Held, String> {
     })
 }
 
+/// what `CreateProcessW` runs itself, never a script it would hand to `cmd.exe`
 fn image(f: &File, path: &Path) -> Result<(), String> {
     let named = path
         .extension()

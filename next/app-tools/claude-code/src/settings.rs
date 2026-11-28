@@ -199,8 +199,7 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
             .or_insert_with(|| json!({}))
             .as_object_mut()
             .expect("parse checked env");
-        // An API key would win over the bearer token; the startup model goes in `model`, so
-        // `/model` can still change it.
+        // An API key would win over the bearer token; `/model` can still change it.
         env.shift_remove("ANTHROPIC_API_KEY");
         env.shift_remove("ANTHROPIC_MODEL");
         let mut set = |k: &str, v: String| {

@@ -284,8 +284,7 @@ fn uri_path(path: &Path) -> Result<Vec<u8>, Error> {
     };
     let long = match prefix.kind() {
         Prefix::Verbatim(_) | Prefix::VerbatimUNC(..) | Prefix::VerbatimDisk(_) => path.to_owned(),
-        // Made full first (`.` and `..` resolved, `/` turned to `\\`), which the long form leaves
-        // as they are.
+        // the long form leaves `.` and `..` `/` as they are.
         Prefix::Disk(_) | Prefix::UNC(..) => {
             let full = std::path::absolute(path).map_err(|_| not_full())?;
             let s = full.as_os_str().to_str().ok_or_else(not_unicode)?;
@@ -339,7 +338,7 @@ fn connect(path: &Path, immutable: bool) -> Result<Connection, Error> {
     Ok(connection)
 }
 
-/// SQLite's error code, described. Its messages can name the file, so they are dropped.
+/// Its messages can name the file.
 fn describe(e: &rusqlite::Error) -> String {
     match e {
         rusqlite::Error::SqliteFailure(failure, _) => failure.to_string(),

@@ -174,7 +174,7 @@ pub fn remove_in(tx: &Transactions, root: &Path, id: Id) -> Result<bool, Error> 
     {
         return Ok(false);
     }
-    // The handle on the plugin's folder closed first: Windows does not rename a folder held open.
+    // Windows does not rename a folder held open.
     let pin = t.pin.clone();
     drop(t);
     tx.remove_folder(crate::SET, &Folder::pinned(&pin)?)?;

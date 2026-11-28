@@ -161,7 +161,7 @@ fn receive_with(s: &UnixStream, buf: &mut [u8]) -> std::io::Result<(usize, Vec<F
                     / std::mem::size_of::<RawFd>();
                 for i in 0..count {
                     let fd = std::ptr::read_unaligned(data.add(i));
-                    // macOS has no MSG_CMSG_CLOEXEC; this program starts nothing in between.
+                    // macOS has no MSG_CMSG_CLOEXEC
                     #[cfg(not(target_os = "linux"))]
                     libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
                     files.push(File::from_raw_fd(fd));

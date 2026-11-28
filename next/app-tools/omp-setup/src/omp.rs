@@ -48,8 +48,8 @@ fn provider(models: &Value) -> Result<Option<&Map<String, Value>>, Error> {
     Ok(Some(p))
 }
 
-/// Oh My Pi also takes a list of selectors (fallbacks in order), whose entries are joined by
-/// commas here, as Oh My Pi's text form writes them.
+/// Oh My Pi also takes a list of selectors (fallbacks in order), as Oh My Pi's text form writes
+/// them.
 fn default_role(config: &Value) -> Result<Option<(String, bool)>, Error> {
     let Some(roles) = mapping(config, "modelRoles", "the settings file's modelRoles")? else {
         return Ok(None);

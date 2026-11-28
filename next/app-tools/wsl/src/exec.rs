@@ -106,8 +106,7 @@ fn once(
         .ok_or_else(|| Error::unavailable("Windows' folder is unknown"))?;
     let mut child = Command::new(exe)
         .args(args)
-        // System32, not wherever the app started this tool: `--exec` without `--cd` starts the
-        // Linux side there.
+        // System32: `--exec` without `--cd` starts the Linux side there.
         .current_dir(exe.parent().unwrap_or(windows))
         .env_clear()
         .env("SystemRoot", windows)
@@ -150,8 +149,7 @@ fn once(
         }
         std::thread::sleep(Duration::from_millis(20));
     };
-    // The pipes close when wsl.exe and whatever it handed them to have ended; a reader still
-    // waiting a moment later is left to end with them.
+    // The pipes close when wsl.exe and whatever it handed them to have ended
     let until = Instant::now() + Duration::from_secs(2);
     while !(out_h.is_finished() && err_h.is_finished()) && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(10));

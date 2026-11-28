@@ -32,8 +32,8 @@ fn home() -> Result<PathBuf, Error> {
 /// here, under `%LOCALAPPDATA%` (Anthropic's data-storage page).
 const MSIX_LOCAL: [&str; 4] = ["Packages", "Claude_pzs8sxrjxfjjc", "LocalCache", "Local"];
 
-/// On Windows 10 the MSIX package keeps it in its own folder instead, which is taken when only
-/// that one exists (after an upgrade to Windows 11 the old one can stay behind).
+/// On Windows 10 the MSIX package keeps it in its own folder instead (after an upgrade to Windows
+/// 11 the old one can stay behind).
 fn threep_in(os: &str, var: Var) -> Result<PathBuf, Error> {
     match os {
         "windows" => {
@@ -145,8 +145,7 @@ fn make_library(library: &Path) -> std::io::Result<()> {
     }
 }
 
-/// On Windows Anthropic names no program or packaged-app ID for its installer, so there is none to
-/// start.
+/// On Windows Anthropic names no program or packaged-app ID for its installer
 fn recipe(os: &str, home: &Path, apps: &Path) -> Result<Value, Error> {
     let program = match os {
         "windows" => {

@@ -95,7 +95,7 @@ pub fn check_files(config: Option<&[u8]>, settings: Option<&[u8]>) -> Result<(),
     settings_object(settings).map(|_| ())
 }
 
-/// A `CLIPROXYAPI_PROVIDER_ID` in Pi's environment would win; the tool cannot see it.
+/// A `CLIPROXYAPI_PROVIDER_ID` in Pi's environment would win
 pub fn provider_of(config: Option<&[u8]>) -> Result<String, Error> {
     let m = config_object(config)?;
     Ok(m.get("providerId")
@@ -106,7 +106,6 @@ pub fn provider_of(config: Option<&[u8]>) -> Result<String, Error> {
         .to_string())
 }
 
-/// the adapter adds `/v1/models` and `/backend-api` itself.
 pub fn base_url_of(base: &str) -> String {
     let b = base.trim_end_matches('/');
     b.strip_suffix("/v1").unwrap_or(b).to_string()

@@ -8,8 +8,7 @@ use pluxy_usage::{produce, Entry, Found, Listing, Parser, Sink};
 use serde_json::Value;
 use std::path::{Component, Path, PathBuf};
 
-/// FNV-1a, 128 bits, of parts joined by the byte 0xff (never in UTF-8): a hash that stays the same
-/// across Rust versions.
+/// parts joined by the byte 0xff (never in UTF-8)
 pub fn hash(parts: &[&str]) -> String {
     const OFFSET: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
     const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;

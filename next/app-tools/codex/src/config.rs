@@ -102,7 +102,7 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
         let g = &s.agents;
         set(a, "enabled", g.enabled);
         set(a, "interrupt_message", g.interrupt);
-        // Codex also reads `max_threads` as this setting; one is written, so the other goes.
+        // Codex also reads `max_threads` as this setting
         a.remove("max_threads");
         match g.max_threads {
             Some(n) => set(a, "max_concurrent_threads_per_session", n as i64),

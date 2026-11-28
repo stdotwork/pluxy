@@ -414,7 +414,7 @@ fn a_private_file_is_made_in_a_folders_handle() {
     f.write_all(b"secret").unwrap();
     assert!(is_private(&dir.join("tmp")).unwrap());
     let shared = File::open(dir.join("tmp")).unwrap_err();
-    assert_eq!(shared.raw_os_error(), Some(32), "{shared}");
+    assert_eq!(shared.raw_os_error(), Some(32), "{shared}"); // ERROR_SHARING_VIOLATION
     assert_eq!(
         create_private_in(&folder, "tmp".as_ref())
             .unwrap_err()

@@ -342,8 +342,7 @@ fn after_make(folder: &Path) {
 #[cfg(not(test))]
 fn after_make(_: &Path) {}
 
-/// On Windows `pi.dev/install.ps1` makes `pi.cmd` launchers, which are not npm's shims, so none is
-/// named: `pi` is found on the PATH.
+/// On Windows `pi.dev/install.ps1` makes `pi.cmd` launchers, which are not npm's shims
 fn installed(os: &str, home: &Path) -> Vec<PathBuf> {
     match os {
         "windows" => Vec::new(),

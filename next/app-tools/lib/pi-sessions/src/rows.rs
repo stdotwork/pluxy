@@ -63,8 +63,7 @@ pub fn parse(lines: &mut LineReader, out: &mut dyn Out) -> Result<(), Error> {
     Ok(())
 }
 
-/// The `id` alone is 8 random hex digits, unique within one session only, so the time to the
-/// millisecond is part of it.
+/// The `id` alone is 8 random hex digits, unique within one session only
 fn key(entry: &Value) -> Option<String> {
     let field = |name: &str| {
         entry
