@@ -237,6 +237,8 @@ func TestVerifyOpenCodeStreamedToolConversation(t *testing.T) {
 	}
 }
 
+// The title comes from the stream's text; without its terminal events OpenCode leaves the
+// timestamp placeholder.
 func TestVerifyOpenCodeTitleStream(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {

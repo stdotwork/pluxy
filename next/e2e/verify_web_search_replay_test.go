@@ -186,6 +186,8 @@ func TestVerifyWebSearchReplayForeignCitationsDoNotFailCredentialFailover(t *tes
 	}
 }
 
+// A web_search_call's encrypted result from credential A: when the next turn is routed to
+// credential B, Claude refuses that result and the conversation cannot continue.
 func TestVerifyWebSearchReplayForeignSearchResultsDoNotFailCredentialFailover(t *testing.T) {
 	const encryptedA = "encrypted-content-minted-for-a"
 	srv := claudetest.New(t)

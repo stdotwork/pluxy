@@ -33,6 +33,7 @@ const (
 	stopTimeout  = 10 * time.Second
 )
 
+// Windows runs only files named .exe.
 var exe = func() string {
 	if runtime.GOOS == "windows" {
 		return ".exe"

@@ -150,6 +150,9 @@ func newHTTPProxy(t *testing.T, auth bool) *fakeProxy {
 				http.Error(w, "fake proxy: not a proxy request", http.StatusBadRequest)
 				return
 			}
+			// The forwarder still reads the request body (to check it ended) after the upstream
+			// has all of it. By default the server reads and closes that body when the reply's
+			// headers go out, and the forwarder's late read then fails.
 			if err := http.NewResponseController(w).EnableFullDuplex(); err != nil {
 				http.Error(w, "fake proxy: "+err.Error(), http.StatusInternalServerError)
 				return

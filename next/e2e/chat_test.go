@@ -180,6 +180,7 @@ func startCore(t *testing.T, u *upstream, options ...func(cfg map[string]any)) s
 	return base
 }
 
+// exec calls Write from one goroutine, and flush is called after Wait returns.
 type lineWriter struct {
 	buf []byte
 	fn  func(line string)
@@ -344,6 +345,8 @@ func startCoreDir(t *testing.T, env []string, dir, bin string, argv ...string) (
 	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
 	cmd.WaitDelay = 10 * time.Second
 	addr := make(chan string, 1)
+	// Core's stderr goes through a writer, so os/exec copies it on a goroutine of its own and
+	// Wait does not return before it has copied every line.
 	w := &lineWriter{fn: func(line string) {
 		t.Logf("core: %.4096s", line)
 		logs.add(line)
@@ -366,6 +369,8 @@ func startCoreDir(t *testing.T, env []string, dir, bin string, argv ...string) (
 		close(exited)
 	}()
 	stop := sync.OnceFunc(func() {
+		// A connection the client dialled but never sent a request on counts as busy to
+		// core's http.Server.Shutdown until it is 5 s old.
 		http.DefaultClient.CloseIdleConnections()
 		cancel()
 		<-exited
