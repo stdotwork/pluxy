@@ -1,20 +1,3 @@
-//! Where a native tool runs: on this computer (`Environment::Local`, what every package has), or,
-//! on Windows, inside a WSL distribution as one of its users (`Environment::Wsl`). A package whose
-//! manifest says `"app": {"environments": ["wsl"]}` may run its Linux program there: the host
-//! starts it through Windows' own `wsl.exe` (`wsl.exe -d <distro> -u <user> --cd <folder> --exec
-//! <program>`), from the release's Linux archive installed for WSL, on the same contract pipes.
-//!
-//! The environment is chosen by the app's own window only and carried by the host (the router's
-//! record of a call), never as an operation's input: a page or another package cannot choose it.
-//! The host knows an environment only from its own record of it, made when the person added it in
-//! the window and the `pluxy/wsl` tool checked it (`check`): the distribution, the user, their
-//! home, the processor and the Windows drives mounted there. `environments.json` (owner-only,
-//! beside `launcher.json`) keeps those records.
-//!
-//! What runs per instance, a package in one environment (`Instance`), is separate from every other
-//! instance of the same package: its process, its data folder, its backups and journals in the
-//! vault (`Instance::vault_suffix`), and its calls of unknown outcome.
-
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -23,33 +6,26 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub const FILE: &str = "environments.json";
-/// The tool that lists, checks and prepares launches in WSL distributions.
 pub const WSL_PACKAGE: &str = "pluxy/wsl";
-/// What a package's manifest names in `app.environments` to run in WSL.
 pub const WSL: &str = "wsl";
-/// How long a tool in WSL may take to say hello and describe itself: a stopped WSL 2 distribution
-/// starts its virtual machine first.
 pub const WSL_STARTUP: Duration = Duration::from_secs(60);
 const VERSION: u32 = 1;
-/// Environments kept.
 const MAX_RECORDS: usize = 64;
 const MAX_DISTRO: usize = 64;
 const MAX_USER: usize = 32;
 
-/// Where a tool runs.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Environment {
-    /// This computer.
     #[default]
     Local,
-    /// A WSL distribution, as one of its users.
-    Wsl { distro: String, user: String },
+    Wsl {
+        distro: String,
+        user: String,
+    },
 }
 
 impl Environment {
-    /// The environment the window names: none (or null) for this computer, or exactly
-    /// `{"wsl": {"distro", "user"}}` with names `pluxy/wsl` accepts.
     pub fn from_window(v: Option<&Value>) -> Result<Environment, String> {
         let bad = || "an environment is {\"wsl\": {\"distro\", \"user\"}}".to_string();
         let Some(v) = v.filter(|v| !v.is_null()) else {
@@ -70,7 +46,6 @@ impl Environment {
         Environment::wsl(distro, user)
     }
 
-    /// The WSL environment of distro and user, when both are names pluxy uses.
     pub fn wsl(distro: &str, user: &str) -> Result<Environment, String> {
         if !distro_ok(distro) {
             return Err(format!(
@@ -90,7 +65,6 @@ impl Environment {
         matches!(self, Environment::Local)
     }
 
-    /// `PLUXY_ENVIRONMENT`'s value: `wsl:<distro>:<user>`; None for this computer.
     pub fn label(&self) -> Option<String> {
         match self {
             Environment::Local => None,
@@ -98,7 +72,6 @@ impl Environment {
         }
     }
 
-    /// The window's form of it: null, or `{"wsl": {"distro", "user"}}`.
     pub fn to_window(&self) -> Value {
         match self {
             Environment::Local => Value::Null,
@@ -109,9 +82,6 @@ impl Environment {
     }
 }
 
-/// A distribution name pluxy passes to `wsl.exe -d`, as `pluxy/wsl` checks it: not empty, `.` or
-/// `..`; no `\ / : * ? " < > |`, control character or trailing dot or space; at most 64
-/// characters; not starting with `-`.
 pub fn distro_ok(name: &str) -> bool {
     !name.is_empty()
         && name != "."
@@ -123,7 +93,6 @@ pub fn distro_ok(name: &str) -> bool {
         && name.chars().count() <= MAX_DISTRO
 }
 
-/// A POSIX portable user name: `[a-z_][a-z0-9_-]*[$]?`, at most 32 bytes.
 pub fn user_ok(name: &str) -> bool {
     let b = name.as_bytes();
     let body = b.strip_suffix(b"$").unwrap_or(b);
@@ -135,7 +104,6 @@ pub fn user_ok(name: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_' || *c == b'-')
 }
 
-/// A package in an environment: what the program host runs and keys its state by.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Instance {
     pub package: String,
@@ -143,7 +111,6 @@ pub struct Instance {
 }
 
 impl Instance {
-    /// Package on this computer.
     pub fn local(package: &str) -> Instance {
         Instance {
             package: package.into(),
@@ -151,9 +118,6 @@ impl Instance {
         }
     }
 
-    /// What its vault folder's name adds to its package's: nothing on this computer; in WSL, `@`
-    /// and the first 32 hex digits of SHA-256 of `wsl\0<distro>\0<user>` (names never appear in a
-    /// file name, and the name's length stays bounded).
     pub fn vault_suffix(&self) -> String {
         match &self.environment {
             Environment::Local => String::new(),
@@ -165,13 +129,10 @@ impl Instance {
         }
     }
 
-    /// The program host's key for it: the package ID on this computer (as before environments),
-    /// the package ID and its vault suffix in WSL.
     pub fn key(&self) -> String {
         format!("{}{}", self.package, self.vault_suffix())
     }
 
-    /// How messages name it: the package, and `in WSL <distro>/<user>` there.
     pub fn name(&self) -> String {
         match &self.environment {
             Environment::Local => self.package.clone(),
@@ -182,44 +143,30 @@ impl Instance {
     }
 }
 
-/// A Windows drive mounted in a distribution, as `pluxy/wsl`'s `check` saw it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Drive {
-    /// Its letter, lower case.
     pub letter: String,
-    /// Where it is mounted, such as `/mnt/c`.
     pub path: String,
-    /// Whether programs on it may run (not `noexec`).
     pub exec: bool,
 }
 
-/// The host's record of a WSL environment: what `pluxy/wsl`'s `check` gave when the person added
-/// it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Record {
     pub distro: String,
     pub user: String,
     pub uid: u64,
-    /// The user's home in the distribution.
     pub home: String,
-    /// `amd64` or `arm64`: which Linux archive runs there.
     pub arch: String,
-    /// 1 or 2, when known: shown only.
     #[serde(default)]
     pub wsl: Option<u8>,
-    /// The folder WSL mounts Windows drives in, with a trailing `/`; None when none is mounted.
     #[serde(default)]
     pub automount: Option<String>,
     #[serde(default)]
     pub drives: Vec<Drive>,
-    /// When it was checked (Unix seconds).
     pub checked_at: u64,
 }
 
 impl Record {
-    /// The record `check`'s output gives for distro and user, checked at `now`: it must name that
-    /// distribution and user, an absolute home, `amd64` or `arm64`, and drives with one-letter
-    /// names mounted at absolute paths.
     pub fn from_check(distro: &str, user: &str, v: &Value, now: u64) -> Result<Record, String> {
         let bad = |what: &str| format!("pluxy/wsl's check of {distro}/{user} gave {what}");
         let env = Environment::wsl(distro, user)?;
@@ -288,14 +235,10 @@ impl Record {
         }
     }
 
-    /// The platform of the Linux archive that runs here: `linux/<arch>`.
     pub fn platform(&self) -> String {
         format!("linux/{}", self.arch)
     }
 
-    /// The line native confirmations show above the review of an operation in it. The names are
-    /// quoted (neither holds a `"`), so a distribution named like the rest of a line reads as one
-    /// name.
     pub fn confirmation_line(&self) -> String {
         format!(
             "Runs in WSL: distribution \"{}\", user \"{}\" ({}).",
@@ -303,9 +246,6 @@ impl Record {
         )
     }
 
-    /// Package's data folder in the distribution, `<home>/.local/state/pluxy/tools/<publisher>/
-    /// <name>`. The tool makes it at its first write (owner-only); the host never writes in a
-    /// distribution.
     pub fn data_dir(&self, package: &str) -> Result<String, String> {
         let (publisher, name) = package
             .split_once('/')
@@ -317,9 +257,6 @@ impl Record {
         ))
     }
 
-    /// The path in the distribution of a Windows file or folder on a drive it mounts: `C:\a\b`
-    /// (or `\\?\C:\a\b`) is `<mount of c>/a/b`. Refused for any other kind of path, a drive not
-    /// mounted there, or one mounted `noexec` (the file is a program to run).
     pub fn linux_path(&self, windows: &Path) -> Result<String, String> {
         let text = windows
             .to_str()
@@ -355,8 +292,6 @@ impl Record {
         Ok(out)
     }
 
-    /// `wsl.exe`'s arguments (after its own name) for a tool: its Linux program, run in its
-    /// folder, in this distribution as this user, with no shell.
     pub fn tool_args(&self, program: &str, dir: &str) -> Vec<String> {
         [
             "-d",
@@ -373,13 +308,8 @@ impl Record {
         .collect()
     }
 
-    /// The Windows environment of `wsl.exe` for package's tool, at its Linux archive's digest:
-    /// `SystemRoot` (WSL 2 refuses a block without it), the contract's values, `PLUXY_ENVIRONMENT`,
-    /// `PLUXY_ENVIRONMENT_ACCOUNT` (the record's user ID and home, `<uid>:<home>`, which the tool
-    /// checks too) and the data folder, each passed on into the distribution unchanged by
-    /// `WSLENV` (`/u`, Windows to Linux only). Nothing else: no `PATH`, so WSL adds no Windows
-    /// folders to the tool's Linux `PATH`; WSL itself sets `HOME`, `USER`, `PATH` and its own
-    /// variables there.
+    /// `SystemRoot` (WSL 2 refuses a block without it), `WSLENV` (`/u`, Windows to Linux only). No
+    /// `PATH`, so WSL adds no Windows folders to the tool's Linux `PATH`.
     pub fn tool_env(
         &self,
         package: &str,
@@ -423,15 +353,12 @@ struct Store {
     records: Vec<Record>,
 }
 
-/// The host's WSL environments, kept in `environments.json`.
 pub struct Environments {
     file: PathBuf,
     store: Store,
 }
 
 impl Environments {
-    /// The records in file; none when it is missing. A file that cannot be read is moved aside
-    /// and the records start empty: the person adds them again.
     pub fn open(file: PathBuf) -> Environments {
         let store = match fs::read(&file) {
             Ok(b) => match serde_json::from_slice::<Store>(&b) {
@@ -455,12 +382,10 @@ impl Environments {
         Environments { file, store }
     }
 
-    /// Every record, in the order they were added.
     pub fn all(&self) -> &[Record] {
         &self.store.records
     }
 
-    /// The record of environment; None for this computer or one the host does not know.
     pub fn get(&self, environment: &Environment) -> Option<&Record> {
         let Environment::Wsl { distro, user } = environment else {
             return None;
@@ -471,7 +396,6 @@ impl Environments {
             .find(|r| &r.distro == distro && &r.user == user)
     }
 
-    /// Keeps r, replacing the record of its distribution and user, and saves.
     pub fn put(&mut self, r: Record) -> Result<(), String> {
         let mut records = self.store.records.clone();
         let full = records.len() >= MAX_RECORDS;
@@ -490,7 +414,6 @@ impl Environments {
         self.save(records)
     }
 
-    /// Forgets environment's record, and saves; whether there was one.
     pub fn remove(&mut self, environment: &Environment) -> Result<bool, String> {
         let Environment::Wsl { distro, user } = environment else {
             return Ok(false);
@@ -531,19 +454,15 @@ impl Environments {
     }
 }
 
-/// Starts of a tool in WSL tried again after WSL itself refused them, and the pause before each.
 pub const WSL_RETRIES: u32 = 2;
 pub const WSL_RETRY_PAUSE: Duration = Duration::from_secs(2);
 
-/// Whether a start's error is WSL 1's own refusal to start the program (`0xd0000225`: nothing
-/// ran), which a second try usually gets past, as `pluxy/wsl` retries it.
+/// WSL 1's own refusal to start the program (`0xd0000225`: nothing ran).
 pub fn wsl_refused_start(error: &str) -> bool {
     error.contains("0xd0000225")
 }
 
-/// What `wsl.exe` printed, on the tool's stdout instead of a frame or on its stderr before hello,
-/// as text: UTF-16 (its usual form) when the bytes hold a NUL, else UTF-8; white space trimmed,
-/// at most 512 characters.
+/// `wsl.exe` printed UTF-16 (its usual form) when the bytes hold a NUL, else UTF-8.
 pub fn wsl_said(bytes: &[u8]) -> String {
     let text = if bytes.contains(&0) {
         let units: Vec<u16> = bytes

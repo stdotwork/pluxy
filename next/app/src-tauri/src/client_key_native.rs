@@ -1,38 +1,3 @@
-//! The native test's check of native one-time client-key capture (native-test builds with
-//! `artifact-test-trust` only), in the vault check's session, after it (`vault_native.rs`), with
-//! its signed fixture tools (`native/vault.ts`): pluxy/agent (a disposable agent: its `serve`
-//! asks core with the client key it is given) and pluxy/consumer (another tool). It drives the
-//! real app through the window's own commands, the real native confirmations and key entry, and
-//! the app's own core on Linux. On Windows and macOS, where the app's own core does not run yet, it
-//! uses the session's test core in local mode instead (`native/platform-tools.ts` names its config
-//! file in `core.json`). The keys core makes are read from that core's config file, the
-//! independent record; the app never shows them. Each refusal has a positive control on the same
-//! route:
-//!
-//! - label: a capture whose label core would refuse is refused before core is asked;
-//! - capture: a capture, which asks no confirmation of its own, adds one key to core's config and
-//!   keeps it in the vault bound to the core, core's key ID and the agent; sent with spaces around
-//!   its label, it is named by the trimmed label in core's list and in the vault alike; the window
-//!   gets the secret's ID, that label and the binding only;
-//! - cancel: the agent's `serve` with the key asks a native confirmation naming the key; cancelled,
-//!   the agent gets nothing;
-//! - serve: the agent, given the key for its `serve` after a native confirmation, is served by
-//!   core with it (200); the key is in neither the agent's argv nor its environment nor its log
-//!   (argv and environment as the system has them, `proc_native.rs`; on Windows the command line
-//!   as Windows has it, and the environment as the agent reports its own, since Windows gives no
-//!   supported way to read another process's);
-//! - recipient: the key given to another tool is refused before any confirmation;
-//! - deleted: a second captured key, deleted on core, is refused before any confirmation;
-//! - changed core: with the app connected to another core (a listener of this check's), the key
-//!   is refused before any confirmation and nothing reaches that core; connected to the first core
-//!   again (signed in again through native key entry, in local mode), it serves the agent again;
-//! - enter: an existing client key typed into native key entry is kept bound the same way and
-//!   serves the agent; a key core does not accept is refused and not kept;
-//! - audit: no key reached the window's webview; the runner checks the app's stdout and stderr
-//!   for them too (`client-keys`, written here as each key is learned).
-//!
-//! One line on stderr: `native-test: client_keys <JSON>`.
-
 use super::admission::{ok, press, require, settle, start};
 use super::key_entry_test::{clean_webview, watch};
 use super::log;
@@ -51,19 +16,14 @@ use tauri::{AppHandle, Manager, Webview};
 const AGENT: &str = "pluxy/agent";
 const OTHER: &str = "pluxy/consumer";
 const LABEL: &str = "fixture agent key";
-/// The label the window sends with each capture: LABEL with spaces around it, which core trims
-/// (`CheckLabel`), so core and the vault must both keep LABEL.
 const SENT: &str = "  fixture agent key  ";
 const ENTRY: &str = "pluxy client key";
-/// The mode of the core the check uses: the app's own on Linux, a test core elsewhere.
 const MODE: &str = if cfg!(target_os = "linux") {
     "managed"
 } else {
     "local"
 };
 
-/// The client keys in the core config at path, its `client_keys` (the app writes that config as
-/// JSON, and core keeps a JSON config when it changes it).
 pub(super) fn core_keys(path: &Path) -> Result<BTreeSet<String>, String> {
     let text = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let cfg: Value = serde_json::from_slice(&text)
@@ -78,7 +38,6 @@ pub(super) fn core_keys(path: &Path) -> Result<BTreeSet<String>, String> {
         .collect())
 }
 
-/// Adds key to the file the runner audits the app's output for.
 pub(super) fn note(file: &Path, key: &str) -> Result<(), String> {
     use std::io::Write;
     std::fs::OpenOptions::new()
@@ -89,7 +48,6 @@ pub(super) fn note(file: &Path, key: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// Starts cmd with args and requires it refused saying says, before any native confirmation.
 pub(super) fn refused_unasked(
     main: &Webview,
     cmd: &str,
@@ -104,7 +62,6 @@ pub(super) fn refused_unasked(
     )
 }
 
-/// The agent's serve of secret, confirmed: its answer.
 fn serve(
     app: &AppHandle,
     main: &Webview,
@@ -124,8 +81,6 @@ fn serve(
     settle_unasked(main, &slot)
 }
 
-/// A capture of a client key for the agent: the window's answer. It asks no confirmation of its
-/// own (the key's use does): one that shows fails the check.
 fn capture(main: &Webview) -> Result<Value, String> {
     let slot = start(
         main,
@@ -135,7 +90,6 @@ fn capture(main: &Webview) -> Result<Value, String> {
     settle_unasked(main, &slot)
 }
 
-/// The one key in after that is not in before.
 pub(super) fn new_key(
     before: &BTreeSet<String>,
     after: &BTreeSet<String>,
@@ -150,8 +104,6 @@ pub(super) fn new_key(
     }
 }
 
-/// Requires the capture answer r to name a client key of core origin base for the agent, masked
-/// as key is, and not to hold key; gives the secret's ID and core's key ID.
 fn captured(r: &Value, base: &str, key: &str) -> Result<(String, String), String> {
     let v = &r["value"];
     let ck = &v["client_key"];
@@ -173,7 +125,6 @@ fn captured(r: &Value, base: &str, key: &str) -> Result<(String, String), String
     ))
 }
 
-/// A loopback listener standing in for another core: it keeps every byte sent to it.
 pub(super) struct Listener {
     pub(super) base: String,
     got: Arc<Mutex<Vec<u8>>>,
@@ -230,26 +181,17 @@ impl Drop for Listener {
     }
 }
 
-/// The agent's program in its package, as its manifest names it (`native/admission.ts` `TOOL`).
-/// The host starts it by its package folder joined with that, so on Windows its argv says
-/// `<store>\<digest>\bin/tool.exe`, a mix of separators; `whole` compares with each `\` read as `/`.
 const PROGRAM: &str = if cfg!(windows) {
     "bin/tool.exe"
 } else {
     "bin/tool"
 };
 
-/// The agent's argv and environment, as the system has them for process pid; empty when they
-/// cannot be read.
 #[cfg(unix)]
 fn argv_env(pid: u64, _out: &Path) -> (String, String) {
     super::procs::argv_env(pid).unwrap_or_default()
 }
 
-/// The agent's command line as Windows has it for process pid (`Win32_Process.CommandLine`, read
-/// through PowerShell), and its environment as it reports it itself, beside out (the fixture
-/// tool writes it there): Windows gives no supported way to read another process's environment.
-/// Each empty when it cannot be read.
 #[cfg(windows)]
 fn argv_env(pid: u64, out: &Path) -> (String, String) {
     let shell = std::env::var_os("SystemRoot")
@@ -277,15 +219,10 @@ fn argv_env(pid: u64, out: &Path) -> (String, String) {
     (argv, std::fs::read_to_string(seen).unwrap_or_default())
 }
 
-/// Whether argv and env, the agent's as read, are whole: its argv names its program, and its
-/// environment holds the extension ID the host gives every tool (it clears a tool's environment,
-/// then sets that: program.rs). A read that failed, or a reply without the environment, is not.
 fn whole(argv: &str, env: &str) -> bool {
     argv.replace('\\', "/").contains(PROGRAM) && env.contains("PLUXY_EXTENSION_ID=pluxy/agent")
 }
 
-/// The agent's argv and environment as read (`argv_env`), only when whole (`whole`): a read that
-/// failed or came back partial fails, rather than leaving the key checks nothing to search.
 fn agent_seen(pid: u64, out: &Path) -> Result<(String, String), String> {
     let (argv, env) = argv_env(pid, out);
     if whole(&argv, &env) {
@@ -342,7 +279,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- label: one core would refuse (a line separator in it) is refused before any confirmation
     step(
         "label",
         refused_unasked(
@@ -353,7 +289,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         ),
     )?;
 
-    // ---- capture
     let mut first = (String::new(), String::new());
     step(
         "capture",
@@ -363,8 +298,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             let key = new_key(&before, &core_keys(&config)?)?;
             note(&audit, &key)?;
             keys.push(key.clone());
-            // One name for the key: the confirmation, core's list and the vault's entry all say
-            // LABEL, though the capture sent SENT.
             let listed = ok(
                 main,
                 "core_call",
@@ -410,7 +343,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- cancel: the key's use asks, naming it; cancelled, the agent gets nothing
     step(
         "cancel",
         (|| {
@@ -422,8 +354,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     "input": {"key": first.0, "base": base, "out": file}}),
             )?;
             let t = dialog_with(app, &["pluxy/agent serve", &format!("\"{LABEL}\"")])?;
-            // The app's own words first, from the operation's effect (a read): the add-on's
-            // description only after them, quoted as its own.
             let first = t.lines().next().unwrap_or_default();
             let quoted = t.find("The add-on says: \u{201c}Ask core with a client key\u{201d}");
             require(
@@ -442,7 +372,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- serve: the positive control of every refusal below
     step(
         "serve",
         (|| {
@@ -472,7 +401,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- recipient: another tool
     step(
         "recipient",
         (|| {
@@ -487,7 +415,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- deleted: a second key, deleted on core
     step(
         "deleted",
         (|| {
@@ -521,8 +448,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- changed core: another core, then the first again (the app's own on Linux, the session's
-    // test core elsewhere)
     step(
         "changed core",
         (|| {
@@ -563,7 +488,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     json!({"change": {"mode": "managed", "core_source": saved["core_source"]}}),
                 )?
             } else {
-                // Another target forgets the key: the person signs in again with the kept one.
                 ok(
                     main,
                     "connection_set",
@@ -588,7 +512,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- enter: an existing key typed in natively, and one core does not accept
     step(
         "enter",
         (|| {
@@ -629,7 +552,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- audit
     let mut canaries: Vec<&str> = keys.iter().map(String::as_str).collect();
     if let Some(k) = mgmt_key.as_deref() {
         canaries.push(k);
@@ -648,7 +570,6 @@ mod tests {
     #[test]
     fn a_read_without_the_agents_environment_is_refused() {
         let argv = format!("/s/{PROGRAM}\0serve\0");
-        // Argv only, as macOS gives a reply without the environment.
         assert!(!whole(&argv, ""));
         assert!(!whole("", "PLUXY_EXTENSION_ID=pluxy/agent\0"));
         assert!(whole(&argv, "HOME=/h\0PLUXY_EXTENSION_ID=pluxy/agent\0"));
@@ -657,8 +578,6 @@ mod tests {
     #[test]
     fn a_windows_command_line_names_the_program_with_either_separator() {
         let env = "PLUXY_EXTENSION_ID=pluxy/agent\0";
-        // As the host starts it on Windows (its folder joined with the manifest's `bin/...`), and
-        // with every separator `\`.
         let mixed = format!(r#""C:\store\abc\{PROGRAM}" serve"#);
         let back = mixed.replace('/', r"\");
         assert!(whole(&mixed, env), "{mixed}");
@@ -669,17 +588,13 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_process_linux_cannot_read_is_refused() {
-        // No such process.
         let (argv, env) = super::super::procs::argv_env(u64::from(u32::MAX)).unwrap_or_default();
         assert!(!whole(&argv, &env));
-        // This process: both read.
         let (argv, env) = super::super::procs::argv_env(u64::from(std::process::id()))
             .expect("this process's argv and environment");
         assert!(!argv.is_empty() && !env.is_empty());
     }
 
-    /// The serve step's read (`agent_seen`) of real processes: one it cannot read, one read whole
-    /// but not the agent, one with the agent's environment but another program, and the agent.
     #[cfg(target_os = "linux")]
     #[test]
     fn the_serve_step_takes_only_the_agents_whole_read() {
@@ -689,11 +604,9 @@ mod tests {
         std::fs::create_dir_all(dir.join("bin")).unwrap();
         let out = dir.join("out");
         assert!(agent_seen(u64::from(u32::MAX), &out).is_err());
-        // This process: argv and environment both read, neither the agent's.
         assert!(agent_seen(u64::from(std::process::id()), &out).is_err());
         let tool = dir.join(PROGRAM);
         std::os::unix::fs::symlink("/bin/sh", &tool).unwrap();
-        // A shell that waits on its input; as `bin/tool` it keeps the argv it was started with.
         let start = |program: &std::path::Path, id: &str| {
             Command::new(program)
                 .args(["-c", "read x; :"])
@@ -706,7 +619,6 @@ mod tests {
         let mut other = start(&tool, "pluxy/other");
         let mut shell = start(std::path::Path::new("/bin/sh"), "pluxy/agent");
         let mut agent = start(&tool, "pluxy/agent");
-        // Each has started once its argv is its own, not the test's that forked it.
         let read = |c: &std::process::Child| {
             for _ in 0..100 {
                 if let Some((argv, _)) = super::super::procs::argv_env(u64::from(c.id())) {

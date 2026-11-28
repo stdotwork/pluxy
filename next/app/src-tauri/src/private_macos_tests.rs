@@ -12,7 +12,6 @@ fn temp(name: &str) -> PathBuf {
     d
 }
 
-/// What macOS's own `ls -le` lists of path's access list (its lines after the first).
 fn listed(path: &std::path::Path) -> String {
     let out = std::process::Command::new("/bin/ls")
         .arg("-led")
@@ -35,7 +34,6 @@ fn a_file_with_an_entry_has_one_and_a_plain_file_has_none() {
     add_entry(&p, "everyone allow read");
     assert!(listed(&p).contains("everyone allow read"), "{}", listed(&p));
     assert!(has_entries(&fs::File::open(&p).unwrap()).unwrap());
-    // A deny entry counts too: the rule is no entries at all.
     let q = d.join("g");
     fs::write(&q, b"x").unwrap();
     add_entry(&q, "everyone deny write");
@@ -49,7 +47,6 @@ fn clearing_a_folder_leaves_no_entry_and_nothing_for_new_files_to_inherit() {
     let inner = d.join("inner");
     fs::create_dir(&inner).unwrap();
     add_entry(&inner, "everyone allow list,file_inherit,directory_inherit");
-    // Before: a file made in it inherits the entry, whatever its mode.
     let before = inner.join("before");
     fs::write(&before, b"x").unwrap();
     assert!(has_entries(&fs::File::open(&before).unwrap()).unwrap());
@@ -58,12 +55,9 @@ fn clearing_a_folder_leaves_no_entry_and_nothing_for_new_files_to_inherit() {
     clear_entries(&folder).unwrap();
     assert!(!has_entries(&folder).unwrap());
     assert_eq!(listed(&inner), "");
-    // After: a new file inherits none.
     let after = inner.join("after");
     fs::write(&after, b"x").unwrap();
     assert!(!has_entries(&fs::File::open(&after).unwrap()).unwrap());
-    // Clearing again changes nothing: the empty list counts as none, so it is not set again,
-    // which would change the folder's status-change time.
     let changed = |f: &fs::File| {
         use std::os::unix::fs::MetadataExt;
         let m = f.metadata().unwrap();
@@ -74,7 +68,6 @@ fn clearing_a_folder_leaves_no_entry_and_nothing_for_new_files_to_inherit() {
     clear_entries(&folder).unwrap();
     assert_eq!(changed(&folder), before_again);
     assert_eq!(listed(&inner), "");
-    // A file is cleared through its own descriptor too.
     clear_entries(&fs::File::open(&before).unwrap()).unwrap();
     assert!(!has_entries(&fs::File::open(&before).unwrap()).unwrap());
     fs::remove_dir_all(d).unwrap();
@@ -85,17 +78,14 @@ fn a_new_file_takes_no_entry_from_its_folder_at_any_moment() {
     use std::os::unix::fs::PermissionsExt;
     let d = temp("create");
     add_entry(&d, "everyone allow read,write,file_inherit");
-    // The control: a file made the plain way inherits the entry.
     let plain = d.join("plain");
     fs::write(&plain, b"x").unwrap();
     assert!(has_entries(&fs::File::open(&plain).unwrap()).unwrap());
-    // Checked on the descriptor it is made with, before anything else is done to it.
     let p = d.join("new");
     let f = create_new(&p, 0o600).unwrap();
     assert!(!has_entries(&f).unwrap(), "{}", listed(&p));
     assert_eq!(listed(&p), "");
     assert_eq!(f.metadata().unwrap().permissions().mode() & 0o777, 0o600);
-    // Never over what is there, nor through a link.
     assert_eq!(
         create_new(&p, 0o600).unwrap_err().kind(),
         std::io::ErrorKind::AlreadyExists
@@ -107,9 +97,6 @@ fn a_new_file_takes_no_entry_from_its_folder_at_any_moment() {
     fs::remove_dir_all(d).unwrap();
 }
 
-/// A volume that keeps no access lists (FAT, as on a USB stick), in a disk image this test makes
-/// and detaches: the kernel refuses a file made with a list there, so `create_new_in` makes the
-/// file plainly.
 #[test]
 fn a_volume_without_access_lists_gets_a_plain_new_file() {
     use std::os::fd::AsRawFd;
@@ -143,10 +130,8 @@ fn a_volume_without_access_lists_gets_a_plain_new_file() {
     ]);
     let checked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let folder = fs::File::open(&mnt).unwrap();
-        // SAFETY: folder is an open descriptor.
         let lists = unsafe { libc::fpathconf(folder.as_raw_fd(), libc::_PC_EXTENDED_SECURITY_NP) };
         assert_eq!(lists, 0);
-        // What the plain route is for: a file made with a list is refused on this volume.
         assert!(create_new(&mnt.join("listed.json"), 0o600).is_err());
         let f = create_new_in(&folder, &mnt.join("plain.json"), 0o600).unwrap();
         assert!(!has_entries(&f).unwrap());

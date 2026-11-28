@@ -1,36 +1,3 @@
-//! The native test's check of the host's spawn service, managed runtime registry and launch
-//! environment (native-test builds with `artifact-test-trust` only). It drives the real app through
-//! the window's own commands and the real native key entry and confirmations, with the signed
-//! fixture tools `native/spawn.ts` built: pluxy/launcher (a launch tool, which holds only
-//! references) and pluxy/other. The agent every launch starts is the fixture program (`agent`),
-//! which writes what it sees of itself to its record. The key and the environment canaries come
-//! from `keys.json`, made there; the app never chose them.
-//!
-//! - detached: the window's launch of an agent with a key, an environment variable set, one
-//!   inherited by name and one removed asks a native confirmation naming the lifetime, the
-//!   variables and the key's label, never the key; the launcher asks the host to spawn it with a
-//!   frame naming nothing but the call. The agent runs with exactly the confirmed argv and cwd, in
-//!   a session and process group of its own that is not the app's child, with only /dev/null open
-//!   on 0-2, core limits of 1 (no core file, no core dump handler), and an environment of the selected session values, the variables asked
-//!   for and the key, and none of the app's other variables (the canaries). The launcher's record of
-//!   what it received holds a reference and never the key; its second spawn for the same call is
-//!   refused;
-//! - crash: the launcher's crash leaves the agent running;
-//! - managed: two managed runtimes, each in a process group of its own (not the launcher's), the
-//!   app's child, with the app's core hard limit and no key or inherited variable;
-//! - restart: after the launcher crashes and starts again, it lists both runtimes and finds the
-//!   first running as it was; a spawn for a call that confirmed no launch is refused; pluxy/other
-//!   cannot stop it (`not_found`); the launcher's restart replaces only that
-//!   runtime's group (leader and member), and its stop ends only that group: the other runtime, the
-//!   agent and the launcher itself run on;
-//! - idle: once the launcher stopped when idle, the agent and the other runtime run on.
-//!
-//! Then it writes `known.json` (the agent's and the runtime's processes, for the runner, which
-//! checks after the app quit that the agent runs on and the runtime does not, then ends them) and
-//! the app quits.
-//!
-//! One line on stderr: `native-test: spawn <JSON>`.
-
 use super::admission::{ok, press, require, settle, start};
 use super::routing::{call, enable, install};
 use super::vault::{dialog_with, type_key};
@@ -45,7 +12,6 @@ pub(super) const OTHER: &str = "pluxy/other";
 pub(super) const LABEL: &str = "fixture agent key";
 pub(super) const AGENT: &str = "pluxy-fixture-agent";
 
-/// The session values a spawned process may get from the app's environment, with `LC_*`.
 const BASE: &[&str] = &[
     "HOME",
     "USER",
@@ -85,14 +51,12 @@ fn alive(pid: u64) -> bool {
     pid > 0 && unsafe { libc::kill(pid as libc::pid_t, 0) } == 0
 }
 
-/// Whether pid runs as the process whose command line holds marker.
 pub(super) fn owned(pid: u64, marker: &str) -> bool {
     alive(pid)
         && std::fs::read(format!("/proc/{pid}/cmdline"))
             .is_ok_and(|c| String::from_utf8_lossy(&c).contains(marker))
 }
 
-/// Waits until pid no longer runs as marker's process, at most within.
 pub(super) fn ended(pid: u64, marker: &str, within: Duration) -> bool {
     let deadline = Instant::now() + within;
     while Instant::now() < deadline {
@@ -104,7 +68,6 @@ pub(super) fn ended(pid: u64, marker: &str, within: Duration) -> bool {
     false
 }
 
-/// The record the agent writes at path, once it is there and names a process other than not.
 pub(super) fn record(path: &Path, not: u64) -> Result<Value, String> {
     wait_for(&format!("the agent's record {}", path.display()), || {
         std::fs::read(path)
@@ -114,7 +77,6 @@ pub(super) fn record(path: &Path, not: u64) -> Result<Value, String> {
     })
 }
 
-/// The app's own core file size limits, as the agent writes its own.
 fn own_core() -> Value {
     let mut l = libc::rlimit {
         rlim_cur: 0,
@@ -131,8 +93,6 @@ fn own_core() -> Value {
     json!([v(l.rlim_cur), v(l.rlim_max)])
 }
 
-/// The launcher's start call from the window, with input, its native confirmation (which must name
-/// every one of needles and none of hidden) accepted; the call's answer.
 pub(super) fn launch(
     app: &AppHandle,
     main: &Webview,
@@ -164,8 +124,6 @@ pub(super) fn launch(
     Ok((r["value"].clone(), text))
 }
 
-/// Waits out the launcher's crash backoff (doubling with each crash in a row), once its status
-/// says it crashed.
 fn after_backoff(main: &Webview) -> Result<(), String> {
     let wait = wait_for("the launcher's crash in its status", || {
         let status = ok(main, "program_status", json!({"package": LAUNCHER})).ok()?;
@@ -175,7 +133,6 @@ fn after_backoff(main: &Webview) -> Result<(), String> {
     Ok(())
 }
 
-/// The launcher's runtime call: the host's answer to its runtime frame.
 pub(super) fn runtime(main: &Webview, package: &str, op: &str, id: &str) -> Result<Value, String> {
     let r = call(main, package, "runtime", json!({"op": op, "runtime": id}))?;
     require(r["ok"] == true, format!("{package}'s runtime {op}: {r}"))?;
@@ -188,8 +145,6 @@ fn names(env: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The agent's environment holds exactly the selected session values the app has (but removed),
-/// with the app's values, and asked: no other variable of the app's.
 pub(super) fn check_environment(
     env: &Value,
     asked: &[(&str, &str)],
@@ -240,8 +195,6 @@ pub(super) fn check_environment(
     )
 }
 
-/// The agent's process: in a session and group of its own, not the app's child, with only
-/// /dev/null on 0-2 and core limits of 1 (no core file, no core dump handler).
 fn check_detached(r: &Value) -> Result<(), String> {
     let pid = r["pid"].as_u64().unwrap_or(0);
     require(
@@ -302,7 +255,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let mut out = json!({});
     let step = |name: &str, r: Result<(), String>| r.map_err(|e| format!("{name}: {e}"));
 
-    // ---- secret: the key the detached launch hands to its agent
     let mut secret = String::new();
     step(
         "secret",
@@ -327,7 +279,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- detached
     let rec_d = at("detached");
     let mut detached = Value::Null;
     step(
@@ -388,7 +339,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 &["LANG"],
                 &canaries,
             )?;
-            // The launcher got a reference, never the key, and named nothing of the launch.
             let got = std::fs::read_to_string(at("launcher-record")).unwrap_or_default();
             let frame: Value = got
                 .lines()
@@ -407,7 +357,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 !v.to_string().contains(&key),
                 "the launch's answer holds the key",
             )?;
-            // A second spawn for the same call is refused: a confirmation spawns once.
             require(
                 v["again"]["error"]["code"] == "permission",
                 format!("the second spawn for the same call: {}", v["again"]),
@@ -419,7 +368,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let d_pid = detached["pid"].as_u64().unwrap_or(0);
     let d_marker = rec_d.to_string_lossy().into_owned();
 
-    // ---- crash: the launcher's crash leaves the agent
     step(
         "crash",
         (|| {
@@ -435,10 +383,8 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             )
         })(),
     )?;
-    // The launcher's next call waits out the crash backoff.
     after_backoff(main)?;
 
-    // ---- managed: two runtimes
     let (rec_a, rec_b) = (at("managed-a"), at("managed-b"));
     let mut ids = Vec::new();
     let mut runs = Vec::new();
@@ -505,11 +451,9 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let marker = |p: &Path| p.to_string_lossy().into_owned();
     let pid_of = |r: &Value, k: &str| r[k].as_u64().unwrap_or(0);
     let (a, b) = (runs[0].clone(), runs[1].clone());
-    // The second runtime is the one the app's quit must stop.
     note(&mut known, "managed", &b, &rec_b);
     save(&known)?;
 
-    // ---- restart: control across the launcher's restart, of only the registered group
     step(
         "restart",
         (|| {
@@ -518,9 +462,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 r["ok"] == false,
                 format!("the launcher's crash answered: {r}"),
             )?;
-            // Its second crash in a row: the backoff has doubled.
             after_backoff(main)?;
-            // A spawn for a call that confirmed no launch (a read) is refused.
             let r = call(main, LAUNCHER, "runtime", json!({"op": "spawn"}))?;
             require(
                 r["ok"] == true && r["value"]["answer"]["error"]["code"] == "permission",
@@ -537,7 +479,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 st["output"]["state"] == "running" && st["output"]["pid"] == a["pid"],
                 format!("the first runtime's status after the launcher restarted: {st}"),
             )?;
-            // Another package cannot stop it.
             let r = call(
                 main,
                 OTHER,
@@ -554,7 +495,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 "pluxy/other stopped the launcher's runtime",
             )?;
             let tool = ok(main, "program_status", json!({"package": LAUNCHER}))?["pid"].clone();
-            // Restart replaces the group's leader and member.
             let r = runtime(main, LAUNCHER, "restart", &ids[0])?;
             require(r["output"]["state"] == "running", format!("restart: {r}"))?;
             let fresh = record(&rec_a, pid_of(&a, "pid"))?;
@@ -568,7 +508,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     format!("the first runtime's old {k} runs on after its restart"),
                 )?;
             }
-            // Stop ends the new group, and nothing else.
             let r = runtime(main, LAUNCHER, "stop", &ids[0])?;
             require(r["output"]["state"] != "running", format!("stop: {r}"))?;
             for k in ["pid", "child"] {
@@ -595,7 +534,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- idle: the launcher stops when idle; the agent and the second runtime run on
     step(
         "idle",
         (|| {

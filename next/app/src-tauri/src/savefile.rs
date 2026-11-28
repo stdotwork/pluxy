@@ -1,49 +1,12 @@
-//! The host's save-file service: a file is saved only where the person chooses, in a native save
-//! dialog, never at a path a page or a tool names. Linux only: the dialog is GTK's.
-//!
-//! The dialog is GTK's `FileChooserNative` in save mode, as the Access chooser (the desktop portal's
-//! with `GTK_USE_PORTAL=1` or inside a sandbox, else GTK's own), titled with the package that asks
-//! and suggesting the caller's file name (`file_name`: a name, never a path, with control and format
-//! characters replaced). One shows at a time. GTK's own overwrite question guards an existing file:
-//! the dialog answers with an existing file only once the person chose to replace it. Cancelling, or
-//! the call it serves ending, writes nothing.
-//!
-//! What the dialog answered is looked at as it answers (`chosen`): its folder is opened once, and
-//! that opened folder is the one written to. The folder must be one only this user (or root)
-//! controls: owned by this user or root, and not writable by group or others unless sticky (as
-//! `/tmp`). Otherwise another user could put a file at the chosen name after GTK's question, and the
-//! host cannot tell which question GTK asked. The name must hold nothing or a regular file of this
-//! user's (which one: device, inode, size and times). A link, a folder or anything else at the name
-//! is refused: the dialog showed a name, and writing through a link would write a file it did not
-//! show.
-//!
-//! `write` then saves atomically beside it: a new file `.pluxy-save-<random>` in that folder, opened
-//! relative to it (no link followed), mode 0600, the bytes, fsync; then, if the folder is still the
-//! one at the chosen path and the name is still what the dialog answered, the replaced file's
-//! permission bits, and a rename over the name, and an fsync of the folder. A new file replaces
-//! nothing: `RENAME_NOREPLACE`, or where a file system lacks it a hard link that fails on an
-//! existing name; with neither, it is refused. Anything else (the name became a link, another or a
-//! changed file or a folder, a file appeared where there was none) is refused and the temporary file
-//! removed. For an overwrite, the check and the rename are two steps: a change between them is not
-//! caught, as with any writer that does not lock.
-//!
-//! Nothing here logs: not the bytes, not the chosen path.
-
 use std::ffi::{CString, OsStr, OsString};
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-/// The most bytes one save holds.
 pub const MAX_BYTES: usize = 64 << 20;
-/// The longest suggested name, in bytes: a file name's limit on Linux file systems.
 const MAX_NAME: usize = 255;
 
-/// The name a dialog suggests for caller's name: refused when it names a path (a `/` or `\`, or a
-/// NUL); otherwise control and format characters (such as U+202E) become `_`, leading dots and
-/// white space and trailing white space are dropped (no hidden file, no `..`), and it is cut to 255
-/// bytes (and its end trimmed again). An empty name is `file`.
 pub fn file_name(name: &str) -> Result<String, String> {
     if name.contains(['/', '\\', '\0']) {
         return Err("name is a file name, not a path: it may not hold '/' or '\\'".into());
@@ -73,8 +36,6 @@ fn forbidden(c: char) -> bool {
         || c.unicode_type() == gtk::glib::UnicodeType::Format
 }
 
-/// Why a folder (its mode and owner) may not take a save by user euid, if it may not: only a folder
-/// no other user can change, owned by euid or root, not writable by group or others unless sticky.
 fn folder_refusal(mode: u32, uid: u32, euid: u32) -> Option<&'static str> {
     if uid != euid && uid != 0 {
         return Some("the chosen folder belongs to another user: choose a folder of your own");
@@ -87,25 +48,18 @@ fn folder_refusal(mode: u32, uid: u32, euid: u32) -> Option<&'static str> {
     None
 }
 
-/// Why a file of user uid at the chosen name may not be replaced by user euid, if it may not.
 fn file_refusal(uid: u32, euid: u32) -> Option<&'static str> {
     (uid != euid).then_some("the chosen file belongs to another user: choose another name")
 }
 
-/// The file a save dialog answered with, as it was when it answered: its folder, opened.
 #[derive(Debug)]
 pub struct Chosen {
-    /// The chosen path's folder, as it was opened, and its path, to see it is still there.
     dir: OwnedFd,
     dir_path: PathBuf,
     name: OsString,
-    /// The regular file at the name (`Stamp`, and its permission bits), or None for no file.
     existing: Option<(Stamp, u32)>,
 }
 
-/// A file's device, inode, size, modification and change times (seconds and nanoseconds): which
-/// file it is, and that it is unchanged. The inode alone is not enough: a file removed and made
-/// again may get the same inode number.
 type Stamp = (u64, u64, u64, i64, i64, i64, i64);
 
 fn euid() -> u32 {
@@ -135,8 +89,6 @@ fn fstat(fd: &OwnedFd) -> io::Result<libc::stat> {
     Ok(st)
 }
 
-/// Looks at path, which a save dialog just answered with: refused unless it is a name in a folder
-/// only this user controls, with a regular file of this user's or nothing at it.
 pub fn chosen(path: &Path) -> Result<Chosen, String> {
     let (Some(dir_path), Some(name)) = (path.parent(), path.file_name()) else {
         return Err("the dialog answered with no file name".into());
@@ -174,26 +126,18 @@ pub fn chosen(path: &Path) -> Result<Chosen, String> {
     })
 }
 
-/// Why `write` saved nothing.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refusal {
-    /// The folder or the name is no longer what the dialog answered, or the caller may no longer
-    /// save.
     Changed(String),
-    /// Writing failed.
     Failed(String),
 }
 
-/// What a save came to.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
     Saved,
     Cancelled,
 }
 
-/// After the dialog: nothing when the person cancelled (chosen None) or cancelled() says the call
-/// ended; refused when current() says the caller may no longer save (its release was disabled,
-/// removed or replaced meanwhile); otherwise bytes are written as chosen says.
 pub fn finish(
     chosen: Option<Chosen>,
     bytes: &[u8],
@@ -235,13 +179,11 @@ fn stat_at(dir: &OwnedFd, name: &CString) -> io::Result<libc::stat> {
     }
 }
 
-/// A stat's device and inode (their types differ between targets).
 #[allow(clippy::unnecessary_cast)]
 fn identity(st: &libc::stat) -> (u64, u64) {
     (st.st_dev as u64, st.st_ino as u64)
 }
 
-/// A stat's `Stamp`.
 #[allow(clippy::unnecessary_cast)]
 fn stamp(st: &libc::stat) -> Stamp {
     let (dev, ino) = identity(st);
@@ -264,7 +206,6 @@ fn result(r: libc::c_int) -> io::Result<()> {
     }
 }
 
-/// renameat2 from to to in dir with flags.
 fn rename_at(dir: &OwnedFd, from: &CString, to: &CString, flags: libc::c_uint) -> io::Result<()> {
     result(unsafe {
         libc::renameat2(
@@ -281,7 +222,6 @@ fn rename_noreplace(dir: &OwnedFd, from: &CString, to: &CString) -> io::Result<(
     rename_at(dir, from, to, libc::RENAME_NOREPLACE)
 }
 
-/// A hard link to from at to in dir: fails on an existing to.
 fn link_at(dir: &OwnedFd, from: &CString, to: &CString) -> io::Result<()> {
     result(unsafe {
         libc::linkat(
@@ -296,9 +236,6 @@ fn link_at(dir: &OwnedFd, from: &CString, to: &CString) -> io::Result<()> {
 
 type Place = dyn Fn(&OwnedFd, &CString, &CString) -> io::Result<()>;
 
-/// Puts the new file tmp at name in dir without ever replacing what is there: noreplace (a rename
-/// that refuses an existing name), or where the file system lacks it (EINVAL), link (a hard link,
-/// which fails on an existing name) and then removing tmp. With neither, refused.
 fn place_new(
     dir: &OwnedFd,
     tmp: &CString,
@@ -331,14 +268,12 @@ fn place_new(
     }
 }
 
-/// Saves bytes as chosen says, atomically (see the module's notes).
 pub fn write(c: &Chosen, bytes: &[u8]) -> Result<(), Refusal> {
     write_with(c, bytes, &rename_noreplace, &link_at)
 }
 
 fn write_with(c: &Chosen, bytes: &[u8], noreplace: &Place, link: &Place) -> Result<(), Refusal> {
     let dir = &c.dir;
-    // The folder opened is still the one at the chosen path, and still only this user's.
     let opened = fstat(dir).map_err(|e| Refusal::Failed(format!("the chosen folder: {e}")))?;
     let at_path = open_dir(&c.dir_path)
         .and_then(|d| fstat(&d))
@@ -376,7 +311,6 @@ fn write_with(c: &Chosen, bytes: &[u8], noreplace: &Place, link: &Place) -> Resu
     let file = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(f) });
     let written = (|| {
         use std::io::Write;
-        // The umask may have narrowed 0600; it is set exactly.
         if unsafe { libc::fchmod(file.as_raw_fd(), 0o600) } != 0 {
             return Err(last("setting the file's mode"));
         }
@@ -386,7 +320,6 @@ fn write_with(c: &Chosen, bytes: &[u8], noreplace: &Place, link: &Place) -> Resu
         file.sync_all()
             .map_err(|e| Refusal::Failed(format!("writing the file: {e}")))?;
         hold(dir, &tmp);
-        // The name as the dialog answered: nothing, or the same regular file.
         let changed = || {
             Refusal::Changed(
                 "the chosen file changed after you chose it (it is now a link, another file or gone): nothing was saved".into(),
@@ -402,10 +335,8 @@ fn write_with(c: &Chosen, bytes: &[u8], noreplace: &Place, link: &Place) -> Resu
             _ => return Err(changed()),
         }
         match c.existing {
-            // A new file replaces nothing, even what appeared since the check.
             None => place_new(dir, &tmp, &name, noreplace, link),
             Some((_, mode)) => {
-                // Only now, once the name checked out, the replaced file's permission bits.
                 if unsafe { libc::fchmod(file.as_raw_fd(), mode as libc::mode_t) } != 0 {
                     return Err(last("setting the file's mode"));
                 }
@@ -418,13 +349,10 @@ fn write_with(c: &Chosen, bytes: &[u8], noreplace: &Place, link: &Place) -> Resu
         unsafe { libc::unlinkat(dir.as_raw_fd(), tmp.as_ptr(), 0) };
         return written;
     }
-    // Saved; the folder's entry is made durable as far as the file system allows.
     unsafe { libc::fsync(dir.as_raw_fd()) };
     Ok(())
 }
 
-/// For the native test: holds the save before its last check while `<PLUXY_APP_TEST_SAVE>/hold`
-/// exists, saying so with `hold.held` beside it.
 #[cfg(all(feature = "native-test", not(test)))]
 fn hold(_dir: &OwnedFd, _tmp: &CString) {
     let Ok(dir) = std::env::var("PLUXY_APP_TEST_SAVE") else {
@@ -444,7 +372,6 @@ fn hold(_dir: &OwnedFd, _tmp: &CString) {
 #[cfg(all(not(feature = "native-test"), not(test)))]
 fn hold(_dir: &OwnedFd, _tmp: &CString) {}
 
-/// The unit tests' look at the temporary file (its folder and name) before the last check.
 #[cfg(test)]
 type Hook = Box<dyn FnMut(&OwnedFd, &CString)>;
 
@@ -463,18 +390,13 @@ fn hold(dir: &OwnedFd, tmp: &CString) {
     });
 }
 
-/// Whether a save dialog is showing: one at a time.
 static SHOWING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 thread_local! {
-    /// The save dialog showing, on GTK's thread: kept until it answers, or closed from there.
     static DIALOG: std::cell::RefCell<Option<gtk::FileChooserNative>> =
         const { std::cell::RefCell::new(None) };
 }
 
-/// Shows the native save dialog titled title, suggesting name (already `file_name`'s), and waits
-/// for the person's answer, as `Chosen`; None when they cancelled, or once cancelled() says so (the
-/// dialog then closes). Refused while another save dialog shows.
 pub fn ask(
     app: &tauri::AppHandle,
     title: String,
@@ -511,7 +433,6 @@ pub fn ask(
             if DIALOG.with(|k| k.borrow_mut().take()).is_none() {
                 return;
             }
-            // Looked at now, as the dialog answers (after its overwrite question).
             let answer = (r == gtk::ResponseType::Accept)
                 .then(|| d.filename())
                 .flatten()
@@ -589,7 +510,6 @@ mod tests {
         assert_eq!(file_name("").unwrap(), "file");
         assert_eq!(file_name("  ..hidden ").unwrap(), "hidden");
         assert_eq!(file_name("usage-é.csv").unwrap(), "usage-é.csv");
-        // Unicode white space at both ends, and the end trimmed again after the cut.
         assert_eq!(
             file_name("\u{3000}\u{a0}name.csv\u{3000}").unwrap(),
             "name.csv"
@@ -678,12 +598,10 @@ mod tests {
         std::os::unix::fs::symlink(&victim, &path).unwrap();
         assert!(matches!(write(&c, b"bytes"), Err(Refusal::Changed(_))));
         assert_eq!(std::fs::read(&victim).unwrap(), b"victim");
-        // Another file at the name.
         std::fs::remove_file(&path).unwrap();
         std::fs::write(&path, b"other").unwrap();
         assert!(matches!(write(&c, b"bytes"), Err(Refusal::Changed(_))));
         assert_eq!(std::fs::read(&path).unwrap(), b"other");
-        // The same file, written to in place since.
         let c = chosen(&path).unwrap();
         std::fs::OpenOptions::new()
             .append(true)
@@ -692,7 +610,6 @@ mod tests {
             .unwrap();
         assert!(matches!(write(&c, b"bytes"), Err(Refusal::Changed(_))));
         assert_eq!(std::fs::read(&path).unwrap(), b"other and more");
-        // Gone.
         std::fs::remove_file(&path).unwrap();
         assert!(matches!(write(&c, b"bytes"), Err(Refusal::Changed(_))));
         assert_eq!(names(&t.0), ["victim"]);
@@ -712,7 +629,6 @@ mod tests {
 
     #[test]
     fn only_a_folder_no_other_user_can_change_takes_a_save() {
-        // Owned by this user or root; not writable by group or others unless sticky.
         assert_eq!(folder_refusal(0o40755, 1000, 1000), None);
         assert_eq!(folder_refusal(0o40700, 0, 1000), None);
         assert_eq!(folder_refusal(0o41777, 0, 1000), None);
@@ -721,11 +637,9 @@ mod tests {
         assert!(folder_refusal(0o40757, 1000, 1000).is_some());
         assert!(folder_refusal(0o40777, 0, 1000).is_some());
         assert!(folder_refusal(0o41775, 1001, 1000).is_some());
-        // A file of another user's is never replaced.
         assert_eq!(file_refusal(1000, 1000), None);
         assert!(file_refusal(0, 1000).is_some());
         assert!(file_refusal(1001, 1000).is_some());
-        // On disk: a group-writable folder is refused, a sticky one is not.
         let t = tmp();
         let open = t.0.join("open");
         std::fs::create_dir(&open).unwrap();
@@ -735,7 +649,6 @@ mod tests {
             .contains("other users"));
         std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o1775)).unwrap();
         let c = chosen(&open.join("new")).unwrap();
-        // And a folder opened to other users after the choice is refused at the write.
         std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).unwrap();
         assert!(matches!(write(&c, b"bytes"), Err(Refusal::Changed(_))));
         assert!(names(&open).is_empty());
@@ -753,13 +666,11 @@ mod tests {
     fn without_rename_noreplace_a_new_file_is_linked_in_and_never_replaces_one() {
         let t = tmp();
         let path = t.0.join("new");
-        // Saved through the hard link, with nothing else left.
         let c = chosen(&path).unwrap();
         write_with(&c, b"bytes", &einval, &link_at).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"bytes");
         assert_eq!(mode(&path), 0o600);
         assert_eq!(names(&t.0), ["new"]);
-        // No hard links either: refused, nothing left.
         let third = t.0.join("third");
         let c = chosen(&third).unwrap();
         assert!(matches!(

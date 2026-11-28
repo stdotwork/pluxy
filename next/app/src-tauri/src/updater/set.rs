@@ -1,18 +1,3 @@
-//! The program set of a Windows folder bundle (`exe.rs`), as plain file work: built on Windows
-//! and, for its tests, on every system. The set is the folder's own files: the app's program,
-//! the core beside it (`pluxy.exe`) and the core's packages (`bundled\`); anything else in the
-//! folder (an installer's `uninstall.exe`, what an install leaves) is not part of it.
-//!
-//! - It is pinned by its digest (`digest`), computed from the files themselves.
-//! - An update is a `.tar.gz` of the set, unpacked under strict rules (`unpack`).
-//! - It is replaced part by part, core parts first and the program last (`apply`): each part is
-//!   renamed aside (`.pluxy-old-<hex>-<part>`) and the new one renamed in from the staging folder
-//!   (`.pluxy-update-<hex>`), as `pending.json`'s move list (`Moves`) says. A replace that stops
-//!   part way is undone at the next start of the version it came from (`undo`), and a put-back of
-//!   the kept set that stops part way is finished (`complete`), each part checked against the kept
-//!   set first (`recover`).
-//!
-//! The renames go through `Ops`, so the tests can stop them at any point, as a crash would.
 #![cfg_attr(not(windows), allow(dead_code))]
 use super::{sha256, Pending, MAX_BYTES, MAX_ENTRIES};
 use serde::{Deserialize, Serialize};
@@ -21,22 +6,15 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Component, Path};
 
-/// The core program beside the app's.
 pub(super) const CORE: &str = "pluxy.exe";
-/// The core's packages.
 pub(super) const BUNDLED: &str = "bundled";
-/// What a staging folder's name starts with; 16 hex digits follow.
 const STAGING: &str = ".pluxy-update-";
-/// What an aside's name starts with: `<hex>-<part>` follows.
 const ASIDE: &str = ".pluxy-old-";
 
-/// The set's parts for the app program named exe, in the order a replace moves them.
 pub(super) fn parts(exe: &str) -> [&str; 3] {
     [BUNDLED, CORE, exe]
 }
 
-/// The lines part (at path, named name in the set) adds to a digest: its own and, for a folder,
-/// everything below it. A part has its fixed kind: `bundled` a folder, the others plain files.
 fn part_lines(path: &Path, name: &str, out: &mut Vec<(Vec<u8>, String)>) -> Result<(), String> {
     let m = plain(path)?;
     if (name == BUNDLED) != m.is_dir() {
@@ -49,8 +27,6 @@ fn part_lines(path: &Path, name: &str, out: &mut Vec<(Vec<u8>, String)>) -> Resu
     lines(path, name, out)
 }
 
-/// What path is, without following a link; refused unless a plain folder or file (on Windows
-/// not a reparse point of any kind either).
 fn plain(path: &Path) -> Result<fs::Metadata, String> {
     let m = fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
     #[cfg(windows)]
@@ -114,11 +90,6 @@ fn hashed(head: &str, mut lines: Vec<(Vec<u8>, String)>) -> String {
     sha256(text.as_bytes())
 }
 
-/// The `pluxy-set-v1` digest of the set in folder whose program is exe: the SHA-256 (hex) of
-/// `pluxy-set-v1\n` and a line per entry of the set, sorted by its path (`/`-separated, from the
-/// folder, compared as bytes): a folder `d <path>\n`, a file `f <size> <SHA-256> <path>\n`. Only
-/// the set's parts count, and each must be there with its kind; a link or any other kind of file
-/// in them has no digest.
 pub(super) fn digest(folder: &Path, exe: &str) -> Result<String, String> {
     let mut out = Vec::new();
     for part in parts(exe) {
@@ -127,16 +98,12 @@ pub(super) fn digest(folder: &Path, exe: &str) -> Result<String, String> {
     Ok(hashed("pluxy-set-v1\n", out))
 }
 
-/// The `pluxy-part-v1` digest of the part at path as the set's part name: the same lines as the
-/// set digest's for that part, after `pluxy-part-v1\n`.
 pub(super) fn part_digest(path: &Path, name: &str) -> Result<String, String> {
     let mut out = Vec::new();
     part_lines(path, name, &mut out)?;
     Ok(hashed("pluxy-part-v1\n", out))
 }
 
-/// Copies the set whose program is exe from the folder from into the folder to, which exists
-/// and holds none of its parts: plain folders and files only, made new.
 pub(super) fn copy(from: &Path, to: &Path, exe: &str) -> Result<(), String> {
     fn tree(from: &Path, to: &Path) -> Result<(), String> {
         let m = plain(from)?;
@@ -170,9 +137,6 @@ pub(super) fn copy(from: &Path, to: &Path, exe: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The key Windows compares names by, ignoring case: each character as its one-character upper
-/// case, if it has one. Two names with the same key are one name there. As the core store
-/// compares them (`cores.rs` on the A1 branch; one copy goes once both are on main).
 fn windows_name_key(name: &str) -> String {
     name.chars()
         .map(|c| {
@@ -185,9 +149,7 @@ fn windows_name_key(name: &str) -> String {
         .collect()
 }
 
-/// Whether name has the form of a short (8.3) name Windows makes for a longer one: a stem of at
-/// most 8 characters ending in `~` and digits, and an extension of at most 3. On a volume that
-/// makes such names, it may be another entry's second name.
+/// On a volume that makes such names, it may be another entry's second name.
 fn short_alias(name: &str) -> bool {
     let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
     stem.chars().count() <= 8
@@ -197,14 +159,6 @@ fn short_alias(name: &str) -> bool {
         })
 }
 
-/// Unpacks the update's `.tar.gz` gz into the empty folder into, refusing (with into left to its
-/// caller to remove) anything but the set of the program exe: at its top the program and `pluxy.exe`
-/// as plain files and `bundled` as a folder, each there, and below `bundled` folders and plain files
-/// only, each once; relative paths without `..`; names Windows holds as they are (no device name, no
-/// stream, no trailing dot or space, none of `\:<>"|?*` or control characters, none in the form
-/// of a short name such as `PACKAG~1`) and no two that differ only in case; no setuid, setgid or
-/// sticky bit; at most `MAX_ENTRIES` entries and
-/// `MAX_BYTES` bytes.
 pub(super) fn unpack(gz: &[u8], into: &Path, exe: &str) -> Result<(), String> {
     let refuse = |what: String| Err(format!("The update's archive is refused: {what}."));
     let unreadable = |e: io::Error| format!("The update's archive cannot be read: {e}");
@@ -213,7 +167,6 @@ pub(super) fn unpack(gz: &[u8], into: &Path, exe: &str) -> Result<(), String> {
         .entries()
         .map_err(|e| format!("The update is not a .tar.gz archive: {e}"))?;
     let (mut count, mut total) = (0usize, 0u64);
-    // Each path and every path on the way to it, by its Windows key: the first spelling seen.
     let mut spelled: HashMap<String, String> = HashMap::new();
     for entry in entries {
         let mut entry = entry.map_err(unreadable)?;
@@ -221,8 +174,6 @@ pub(super) fn unpack(gz: &[u8], into: &Path, exe: &str) -> Result<(), String> {
         if count > MAX_ENTRIES {
             return refuse(format!("it holds more than {MAX_ENTRIES} entries"));
         }
-        // A backslash is a separator on Windows and a name's character elsewhere: refused, so the
-        // archive means the same everywhere.
         if entry.path_bytes().contains(&b'\\') {
             return refuse(format!(
                 "{} has a backslash in it",
@@ -332,10 +283,6 @@ pub(super) fn unpack(gz: &[u8], into: &Path, exe: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The move list of one replace of the set, in `pending.json`: the staging folder in the
-/// program's folder that the new parts come from, and the parts, in the order they are moved.
-/// A part's old copy is renamed aside to `.pluxy-old-<hex>-<part>`, hex being the staging
-/// folder's.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Moves {
     pub(super) staging: String,
@@ -343,8 +290,6 @@ pub struct Moves {
 }
 
 impl Moves {
-    /// The move list for the staging folder named staging (`.pluxy-update-<hex>`) and the
-    /// program exe.
     pub(super) fn new(staging: &str, exe: &str) -> Moves {
         Moves {
             staging: staging.into(),
@@ -352,9 +297,6 @@ impl Moves {
         }
     }
 
-    /// Refused unless the staging folder is named `.pluxy-update-<16 hex digits>` and the parts
-    /// are exactly the set's of the program exe, in their order: a list naming anything else is
-    /// never acted on.
     pub(super) fn check(&self, exe: &str) -> Result<(), String> {
         let hex = self.staging.strip_prefix(STAGING).unwrap_or_default();
         let staging_ok = hex.len() == 16
@@ -376,7 +318,6 @@ impl Moves {
         Ok(())
     }
 
-    /// The name part is renamed aside to.
     pub(super) fn aside(&self, part: &str) -> String {
         format!(
             "{ASIDE}{}-{part}",
@@ -385,14 +326,9 @@ impl Moves {
     }
 }
 
-/// The file operations a replace makes, so a test can stop them where a crash would.
 pub(super) trait Ops {
-    /// Renames from to to, which must not exist.
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
-    /// Records, in the updates folder, that what is at part now will be at aside: before it is
-    /// renamed there, so whatever is left aside is recorded (`leftovers.rs`).
     fn record(&self, part: &Path, aside: &Path) -> Result<(), String>;
-    /// Called once each part but the last is in place.
     fn between(&self, _part: &str) {}
 }
 
@@ -405,8 +341,6 @@ fn renamed(ops: &dyn Ops, from: &Path, to: &Path) -> Result<(), String> {
         .map_err(|e| format!("renaming {} to {}: {e}", from.display(), to.display()))
 }
 
-/// Moves part's new copy in from the staging folder: the old one, if it is there, recorded and
-/// renamed aside first.
 fn move_in(ops: &dyn Ops, folder: &Path, m: &Moves, part: &str) -> Result<(), String> {
     let (at, aside) = (folder.join(part), folder.join(m.aside(part)));
     if there(&at) {
@@ -423,10 +357,6 @@ fn move_in(ops: &dyn Ops, folder: &Path, m: &Moves, part: &str) -> Result<(), St
     renamed(ops, &folder.join(&m.staging).join(part), &at)
 }
 
-/// Replaces the set in folder with the one in the staging folder, part by part in the move
-/// list's order (the program last). If a part cannot be moved, with undo_from (the kept set of
-/// the version replaced) the parts already moved are put back (`undo`); without it they are left
-/// for the next start (a put-back, which that start finishes).
 pub(super) fn apply(
     ops: &dyn Ops,
     folder: &Path,
@@ -450,9 +380,6 @@ pub(super) fn apply(
     Ok(())
 }
 
-/// Puts each part that was renamed aside back, in the reverse order, once its aside copy is
-/// checked against the same part of the kept set at kept: the new copy at its name, if any, goes
-/// back into the staging folder first. Stops at the first part it cannot put back.
 pub(super) fn undo(ops: &dyn Ops, folder: &Path, m: &Moves, kept: &Path) -> Result<(), String> {
     for part in m.parts.iter().rev() {
         let (at, aside) = (folder.join(part), folder.join(m.aside(part)));
@@ -473,9 +400,6 @@ pub(super) fn undo(ops: &dyn Ops, folder: &Path, m: &Moves, kept: &Path) -> Resu
     Ok(())
 }
 
-/// Finishes moving the kept set at kept in, from the staging folder, part by part in the move
-/// list's order: a part still in the staging folder is checked against the kept set's and moved in;
-/// one already moved is checked where it is.
 pub(super) fn complete(ops: &dyn Ops, folder: &Path, m: &Moves, kept: &Path) -> Result<(), String> {
     for part in &m.parts {
         let want = part_digest(&kept.join(part), part)?;
@@ -495,37 +419,18 @@ pub(super) fn complete(ops: &dyn Ops, folder: &Path, m: &Moves, kept: &Path) -> 
     Ok(())
 }
 
-/// Whether any part of the move list is still aside in folder: until it is gone, the record of
-/// that replace is needed.
 pub(super) fn unresolved(folder: &Path, m: &Moves) -> bool {
     m.parts.iter().any(|p| there(&folder.join(m.aside(p))))
 }
 
-/// What a start found in `pending.json`.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Recovery {
-    /// Nothing for this start: another install's record (left alone), or the new version's to
-    /// accept.
     Nothing,
-    /// A replace that stopped part way was undone, or a put-back finished; the record is gone.
     Undone,
     PutBack,
-    /// A record of this install's that this start cannot finish: left as it is, with why.
     Left(String),
 }
 
-/// At the start of the program exe in folder here, running version running from the program
-/// file at program, before its start digest is taken and before any cleanup: finishes what the
-/// pending install p (in the updates folder dir) left part way, by its move list.
-///
-/// - Another install's record is left alone.
-/// - An update or a rollback is undone when the version running is the one it came from, and the
-///   running program is that version's (its kept set's program): the new version was never put
-///   in place, so the earlier one undoes what was moved.
-/// - A put-back is finished toward the kept set by either of its versions.
-///
-/// Every part put in place is checked against the kept set first; one that does not match stops
-/// it, and the record stays.
 pub(super) fn recover(
     ops: &dyn Ops,
     dir: &Path,
@@ -592,8 +497,6 @@ pub(super) fn recover(
     }
 }
 
-/// The paths cleanup must leave while the pending install p is not resolved: its staging folder
-/// (the undo puts new parts back in it; a put-back moves parts in from it) and its asides.
 pub(super) fn in_use(p: &Pending) -> Vec<std::path::PathBuf> {
     let Some(m) = &p.moves else {
         return vec![];
@@ -612,8 +515,6 @@ pub(super) mod tests {
 
     pub(crate) const EXE: &str = "pluxy-app-test.exe";
 
-    /// Writes the set of version v into folder (which may already hold one): the program and
-    /// the core with contents that say v, and `bundled` with a file and a folder in it.
     pub(crate) fn write_set(folder: &Path, v: &str, program: &[u8]) {
         for part in parts(EXE) {
             let p = folder.join(part);
@@ -634,7 +535,6 @@ pub(super) mod tests {
         write_set(folder, v, format!("program {v}").as_bytes());
     }
 
-    /// An archive entry: path bytes, kind byte, mode, contents, link target.
     type Entry<'a> = (&'a [u8], u8, u32, &'a [u8], &'a str);
 
     pub(crate) fn targz(entries: &[Entry]) -> Vec<u8> {
@@ -659,7 +559,6 @@ pub(super) mod tests {
         out
     }
 
-    /// The archive of a good set whose program is program.
     pub(crate) fn payload(program: &[u8]) -> Vec<u8> {
         targz(&[
             (EXE.as_bytes(), b'0', 0o755, program, ""),
@@ -669,8 +568,6 @@ pub(super) mod tests {
         ])
     }
 
-    // The digest is the one the definition gives (the native test computes it the same way): the
-    // set's parts only, nothing else in the folder.
     #[test]
     fn the_set_digest_is_its_definition() {
         let tmp = temp("set-digest");
@@ -688,17 +585,14 @@ pub(super) mod tests {
         );
         let d = digest(&tmp, EXE).unwrap();
         assert_eq!(d, sha256(text.as_bytes()));
-        // Something else in the folder is not part of it.
         fs::write(tmp.join("uninstall.exe"), b"x").unwrap();
         fs::create_dir(tmp.join(".pluxy-update-0123456789abcdef")).unwrap();
         assert_eq!(digest(&tmp, EXE).unwrap(), d);
-        // A part's digest has its own lines only.
         let part = format!("pluxy-part-v1\n{}", file(CORE));
         assert_eq!(
             part_digest(&tmp.join(CORE), CORE).unwrap(),
             sha256(part.as_bytes())
         );
-        // A change of any part, a missing part, or a part of the other kind changes it or has none.
         fs::write(tmp.join("bundled/new"), b"").unwrap();
         assert_ne!(digest(&tmp, EXE).unwrap(), d);
         fs::remove_file(tmp.join(CORE)).unwrap();
@@ -721,8 +615,6 @@ pub(super) mod tests {
         fs::remove_dir_all(&tmp).unwrap();
     }
 
-    // On Windows any reparse point is refused for what it is, also one that is not a link (a
-    // tag of a program's own, here with no program to handle it): its attribute, not its kind.
     #[cfg(windows)]
     #[test]
     fn a_reparse_point_in_a_set_has_no_digest() {
@@ -747,8 +639,6 @@ pub(super) mod tests {
                 .open(&file)
                 .unwrap();
             let mut returned = 0u32;
-            // SAFETY: f is an open handle; buf is the input buffer of the length given; no
-            // output buffer.
             let ok = unsafe {
                 DeviceIoControl(
                     f.as_raw_handle(),
@@ -992,9 +882,6 @@ pub(super) mod tests {
         assert!(ok.check("other.exe").is_err(), "another program's set");
     }
 
-    /// File operations that stop after `left` renames, as a crash would: from then on every
-    /// operation fails and nothing more changes on disk. fail_at makes that one rename fail
-    /// (a file in use) without stopping the rest.
     pub(crate) struct Stop {
         left: Cell<Option<usize>>,
         fail_at: Option<usize>,
@@ -1049,7 +936,6 @@ pub(super) mod tests {
         }
     }
 
-    /// The system's own rename where it may not replace: on Windows the updater's.
     fn real_rename(from: &Path, to: &Path) -> io::Result<()> {
         #[cfg(windows)]
         return super::super::exe::rename(from, to);
@@ -1062,9 +948,6 @@ pub(super) mod tests {
         }
     }
 
-    /// An install of the set of version "old" in `<tmp>/app`, kept in `<tmp>/updates`, with the set
-    /// of "new" staged and a pending record of kind for it; returns the folder, the updates folder
-    /// and the record.
     fn staged(tmp: &Path, kind: &str) -> (PathBuf, PathBuf, Pending) {
         let (folder, dir) = (tmp.join("app"), tmp.join("updates"));
         set(&folder, "old");
@@ -1094,10 +977,6 @@ pub(super) mod tests {
         (folder, dir, p)
     }
 
-    /// The new version in place after an update (its asides beside it) and the kept set of the
-    /// earlier one staged again in the staging folder `.pluxy-update-<hex>` for a put-back, whose
-    /// record is written; returns the folder, the updates folder, the update's record and the
-    /// put-back's.
     fn putting_back(tmp: &Path, hex: &str) -> (PathBuf, PathBuf, Pending, Pending) {
         let (folder, dir, update) = staged(tmp, "update");
         apply(
@@ -1131,8 +1010,6 @@ pub(super) mod tests {
         v
     }
 
-    // The five renames of steps 4 and 5 move every part, core parts first and the program last,
-    // each old copy recorded before it is renamed aside.
     #[test]
     fn a_replace_moves_each_part_aside_and_the_new_one_in() {
         let tmp = temp("set-apply");
@@ -1148,9 +1025,6 @@ pub(super) mod tests {
         fs::remove_dir_all(&tmp).unwrap();
     }
 
-    // A crash at any point of step 4 (and before the program's first rename) leaves the earlier
-    // version's program in place; its next start undoes what was moved, checking each aside copy
-    // against the kept set, and drops the record: the earlier set is whole again.
     #[test]
     fn a_crash_part_way_is_undone_at_the_next_start() {
         for n in 0..=4 {
@@ -1177,7 +1051,6 @@ pub(super) mod tests {
             assert_eq!(digest(&folder, EXE).unwrap(), p.from.sha256, "{n}");
             assert!(!dir.join("pending.json").exists(), "{n}");
             assert!(!unresolved(&folder, m), "{n}");
-            // What was moved in went back into the staging folder, for cleanup to remove.
             assert_eq!(
                 digest(&folder.join(&m.staging), EXE).unwrap(),
                 p.to.sha256,
@@ -1187,7 +1060,6 @@ pub(super) mod tests {
         }
     }
 
-    // A crash between undoing two parts at a start is undone at the start after.
     #[test]
     fn a_crash_while_undoing_is_undone_at_the_start_after() {
         for n in 0..=3 {
@@ -1221,8 +1093,6 @@ pub(super) mod tests {
         }
     }
 
-    // A part that cannot be moved (in use past the wait) undoes the parts already moved, there
-    // and then; the record is then not needed.
     #[test]
     fn a_part_that_cannot_be_moved_undoes_the_others() {
         for n in 0..=5 {
@@ -1240,9 +1110,6 @@ pub(super) mod tests {
         }
     }
 
-    // The undo runs only for the version the install came from, started from that version's own
-    // program: not for the new version (its acceptance is #372's), and not for another program
-    // of the same version number.
     #[test]
     fn only_the_earlier_versions_own_program_undoes() {
         let tmp = temp("set-crash-who");
@@ -1269,8 +1136,6 @@ pub(super) mod tests {
         fs::remove_dir_all(&tmp).unwrap();
     }
 
-    // An aside copy that is no longer the kept set's part is not put back: the undo stops there
-    // and the record stays.
     #[test]
     fn a_changed_aside_is_not_put_back() {
         let tmp = temp("set-crash-changed");
@@ -1298,8 +1163,6 @@ pub(super) mod tests {
         fs::remove_dir_all(&tmp).unwrap();
     }
 
-    // Another install's record (two installs of one identifier share the updates folder) is left
-    // alone, its parts aside too; so is one naming a part outside the set.
     #[test]
     fn another_installs_record_or_a_bad_one_is_left_alone() {
         let tmp = temp("set-other");
@@ -1366,14 +1229,10 @@ pub(super) mod tests {
         fs::remove_dir_all(&tmp).unwrap();
     }
 
-    // A put-back of the kept set after a new version did not start that stops part way is
-    // finished at the next start, by whichever version's program is in place, each part checked
-    // against the kept set.
     #[test]
     fn a_put_back_that_stops_part_way_is_finished() {
         for n in 0..=6 {
             let tmp = temp(&format!("set-putback-{n}"));
-            // The new version is in place, the earlier one kept; the kept set is staged again.
             let (folder, dir, update, p) = putting_back(&tmp, "44556677eeff0011");
             let m = p.moves.clone().unwrap();
             let r = apply(&Stop::after(n), &folder, &m, None);
@@ -1400,8 +1259,6 @@ pub(super) mod tests {
         }
     }
 
-    // A put-back finishes only with the kept set's parts: one in the staging folder that is not
-    // the kept set's is not moved in, and the record stays.
     #[test]
     fn a_put_back_part_that_is_not_the_kept_ones_is_not_moved_in() {
         let tmp = temp("set-putback-changed");
@@ -1426,7 +1283,6 @@ pub(super) mod tests {
         fs::remove_dir_all(&tmp).unwrap();
     }
 
-    // What cleanup leaves while a record is unresolved: its staging folder and asides.
     #[test]
     fn an_unresolved_record_keeps_its_staging_and_asides() {
         let tmp = temp("set-in-use");
@@ -1439,7 +1295,6 @@ pub(super) mod tests {
         }
         fs::remove_dir_all(&tmp).unwrap();
     }
-    // The form of a short name Windows may give a longer one, and names that only look near it.
     #[test]
     fn only_a_name_in_the_form_of_a_short_name_is_one() {
         for name in ["PACKAG~1", "packa~12.tar", "A~1", "AB~123.GZ", "x~0"] {
@@ -1460,14 +1315,11 @@ pub(super) mod tests {
         }
     }
 
-    // A put-back finishes only over parts that are the kept set's: one already moved in that has
-    // changed since stops it there, and the parts after it are not moved.
     #[test]
     fn a_put_back_part_already_in_place_that_changed_stops_it() {
         let tmp = temp("set-putback-in-place");
         let (folder, dir, _, p) = putting_back(&tmp, "0011223344556677");
         let m = p.moves.clone().unwrap();
-        // bundled\ is moved in, then the put-back stops; then a file in it changes.
         assert!(apply(&Stop::after(2), &folder, &m, None).is_err());
         fs::write(folder.join("bundled/index.json"), b"changed").unwrap();
         let r = recover(
@@ -1488,7 +1340,6 @@ pub(super) mod tests {
         fs::remove_dir_all(&tmp).unwrap();
     }
 
-    // A put-back is finished only by one of its two versions: another one leaves it.
     #[test]
     fn a_put_back_is_left_to_its_own_versions() {
         let tmp = temp("set-putback-other");
@@ -1511,8 +1362,6 @@ pub(super) mod tests {
         fs::remove_dir_all(&tmp).unwrap();
     }
 
-    // The kept set an undo puts back from must still have its pin: one changed since (here a part
-    // the undo would not compare) leaves the record as it is.
     #[test]
     fn a_kept_set_that_changed_undoes_nothing() {
         let tmp = temp("set-kept-changed");
@@ -1540,16 +1389,12 @@ pub(super) mod tests {
         fs::remove_dir_all(&tmp).unwrap();
     }
 
-    // A new update or rollback is refused while the record names another install, or this one
-    // with parts aside (or with no move list to put them back by); a resolved one of this
-    // install's, or none, lets it go on.
     #[test]
     fn an_unfinished_record_refuses_a_new_one() {
         let tmp = temp("set-open-record");
         let (folder, dir, p) = staged(&tmp, "update");
         let m = p.moves.clone().unwrap();
         let open = || super::super::open_record(&dir, &folder);
-        // The record `staged` wrote: this install's, nothing aside.
         open().unwrap();
         let elsewhere = Pending {
             installed: tmp.join("elsewhere"),
@@ -1571,7 +1416,6 @@ pub(super) mod tests {
         fs::remove_dir_all(&tmp).unwrap();
     }
 
-    // After a replace that failed, the record stays only while parts it moved are aside.
     #[test]
     fn a_failed_replace_keeps_its_record_only_while_parts_are_aside() {
         let tmp = temp("set-failed");
@@ -1593,7 +1437,6 @@ pub(super) mod tests {
         fs::remove_dir_all(&tmp).unwrap();
     }
 
-    // What a start records after its recovery, and when it installs nothing until a restart.
     #[test]
     fn a_start_says_what_its_recovery_left() {
         let tmp = temp("set-recovered");
@@ -1616,8 +1459,6 @@ pub(super) mod tests {
             to: update.from.clone(),
             ..update.clone()
         };
-        // Finished by the version put back: it runs on; by the one that did not start: that one
-        // installs nothing until the app restarts into the version put back.
         let (last, held) = say(&Recovery::PutBack, &put_back, "0.1.0");
         assert!(last.unwrap().contains("0.1.0 was put back"));
         assert_eq!(held, None);

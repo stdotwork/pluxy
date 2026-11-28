@@ -10,7 +10,6 @@ impl Drop for Tmp {
 fn tmp() -> Tmp {
     let d = std::env::temp_dir().join(format!("pluxy-access-{}", random_id().unwrap()));
     fs::create_dir_all(&d).unwrap();
-    // Canonical, so targets compare as the broker resolves them.
     Tmp(fs::canonicalize(d).unwrap())
 }
 
@@ -49,7 +48,6 @@ fn facts() -> Facts {
     }
 }
 
-/// A store in dir/app with the fixture signer approved.
 fn store(dir: &Path) -> Store {
     let mut s = Store::open(&dir.join("app"), vec![dir.join("app")]);
     s.approve(&signed()).unwrap();
@@ -62,7 +60,6 @@ fn grant(s: &mut Store, f: &Facts, resource: &str, path: &Path) -> Grant {
     s.add(f, &d, &r).unwrap()
 }
 
-/// One page call, as the broker makes it: begin, I/O, finish.
 fn call(s: &mut Store, f: &Facts, method: &str, params: Value) -> Result<Value, Denial> {
     let b = s.begin(f, &f.sha256, method, &params)?;
     let (r, opened) = run(&b);
@@ -95,7 +92,6 @@ fn file_grant_follows_a_chosen_link_and_reads_only_its_target() {
     assert_eq!(text(&r), "config bytes");
     assert_eq!(r["eof"], true);
     assert_eq!(r["size"], 12);
-    // Reading from an offset, and past the end.
     let r = call(
         &mut s,
         &f,
@@ -112,7 +108,6 @@ fn file_grant_follows_a_chosen_link_and_reads_only_its_target() {
     )
     .unwrap();
     assert_eq!((text(&r).as_str(), r["eof"].as_bool()), ("", Some(true)));
-    // A path with a file grant, an undeclared resource, unknown parameters: bad requests.
     for p in [
         json!({"resource": "config", "path": "../sibling"}),
         json!({"resource": "undeclared"}),
@@ -152,25 +147,21 @@ fn a_retargeted_link_or_replaced_target_ends_the_grant() {
     };
     relink("stow/sibling");
     assert_eq!(read(&mut s).unwrap_err(), Denial::Changed);
-    // Put back: still changed, until granted again.
     relink("stow/config");
     assert_eq!(read(&mut s).unwrap_err(), Denial::Changed);
     assert!(s.grants().next().unwrap().changed);
     grant(&mut s, &f, "config", &t.0.join("config"));
     assert_eq!(s.grants().count(), 1);
     assert!(read(&mut s).is_ok());
-    // The target replaced by rename, as editors save: changed.
     fs::write(t.0.join("stow/new"), "replaced").unwrap();
     fs::rename(t.0.join("stow/new"), t.0.join("stow/config")).unwrap();
     assert_eq!(read(&mut s).unwrap_err(), Denial::Changed);
-    // A plain file swapped for a link is a change too.
     fs::write(t.0.join("plain"), "plain").unwrap();
     grant(&mut s, &f, "config", &t.0.join("plain"));
     assert!(read(&mut s).is_ok());
     fs::remove_file(t.0.join("plain")).unwrap();
     symlink("stow/sibling", t.0.join("plain")).unwrap();
     assert_eq!(read(&mut s).unwrap_err(), Denial::Changed);
-    // Gone: unavailable.
     fs::write(t.0.join("gone"), "gone").unwrap();
     grant(&mut s, &f, "config", &t.0.join("gone"));
     fs::remove_file(t.0.join("gone")).unwrap();
@@ -191,7 +182,6 @@ fn a_folder_grant_stays_inside_its_folder() {
     symlink("..", tree.join("up")).unwrap();
     let (mut s, f) = (store(&t.0), facts());
     let g = grant(&mut s, &f, "tree", &tree);
-    // Only the operations this app can grant.
     assert_eq!(g.operations, ["list", "read"]);
     let read = |s: &mut Store, p: &str| {
         call(
@@ -266,7 +256,6 @@ fn a_folder_grant_stays_inside_its_folder() {
         )
         .is_err());
     }
-    // The folder itself replaced: changed.
     fs::rename(&tree, t.0.join("tree.old")).unwrap();
     fs::create_dir(&tree).unwrap();
     assert_eq!(read(&mut s, "top.txt").unwrap_err(), Denial::Changed);
@@ -281,15 +270,12 @@ fn grants_bind_package_release_source_and_signer() {
     let read =
         |s: &mut Store, f: &Facts| call(s, f, "resources.read", json!({"resource": "config"}));
     assert!(read(&mut s, &f).is_ok());
-    // Another package with the same resource ID.
     let mut other = facts();
     other.id = "example/other".into();
     assert_eq!(read(&mut s, &other).unwrap_err(), Denial::NotGranted);
-    // A newer release of the same package.
     let mut newer = facts();
     newer.sha256 = "22".repeat(32);
     assert_eq!(read(&mut s, &newer).unwrap_err(), Denial::NotGranted);
-    // A page of a release other than the active one.
     let b = s.begin(
         &f,
         &"22".repeat(32),
@@ -297,11 +283,9 @@ fn grants_bind_package_release_source_and_signer() {
         &json!({"resource": "config"}),
     );
     assert_eq!(b.err(), Some(Denial::NotGranted));
-    // Disabled.
     let mut off = facts();
     off.enabled = false;
     assert_eq!(read(&mut s, &off).unwrap_err(), Denial::NotGranted);
-    // The same release from another source: its signer is not approved there.
     let mut mirror = facts();
     mirror.source = Some("/registries/mirror.json".into());
     mirror.signed.as_mut().unwrap().source = "/registries/mirror.json".into();
@@ -310,11 +294,9 @@ fn grants_bind_package_release_source_and_signer() {
         .may_grant(&mirror, "config")
         .unwrap_err()
         .contains("signer"));
-    // Another key from the same publisher and source.
     let mut rekeyed = facts();
     rekeyed.signed.as_mut().unwrap().public_key = "cd".repeat(32);
     assert_eq!(read(&mut s, &rekeyed).unwrap_err(), Denial::NotGranted);
-    // Unsigned, or a signature naming another source than the package's.
     let mut unsigned = facts();
     unsigned.signed = None;
     assert!(s
@@ -326,7 +308,6 @@ fn grants_bind_package_release_source_and_signer() {
     assert!(s.may_grant(&elsewhere, "config").is_err());
     assert_eq!(read(&mut s, &elsewhere).unwrap_err(), Denial::NotGranted);
     assert!(read(&mut s, &f).is_ok());
-    // Removing the package removes its grants.
     s.remove_package("example/files").unwrap();
     assert_eq!(s.grants().count(), 0);
     assert_eq!(read(&mut s, &f).unwrap_err(), Denial::NotGranted);
@@ -358,7 +339,6 @@ fn revoking_answers_calls_in_flight_revoked() {
         call(&mut s, &f, "resources.read", json!({"resource": "config"})).unwrap_err(),
         Denial::NotGranted
     );
-    // A grant replaced while a call was in flight: that call is revoked too.
     let g = grant(&mut s, &f, "config", &t.0.join("file"));
     let b = s
         .begin(
@@ -382,7 +362,6 @@ fn saved_grants_survive_a_restart_and_session_only_ones_do_not() {
     let f = facts();
     let mut s = store(&t.0);
     grant(&mut s, &f, "config", &t.0.join("file"));
-    // A document portal file, as resolve marks it.
     let d = s.may_grant(&f, "tree").unwrap();
     fs::create_dir(t.0.join("dir")).unwrap();
     let mut r = resolve(&t.0.join("dir"), "subtree", &[]).unwrap();
@@ -413,7 +392,6 @@ fn saved_grants_survive_a_restart_and_session_only_ones_do_not() {
     let status = again.status(&f, &f.sha256);
     assert_eq!(status["resources"][0]["granted"], true);
     assert_eq!(status["resources"][1]["granted"], false);
-    // A file replaced while the app was not running is refused when it starts again.
     fs::write(t.0.join("new"), "new").unwrap();
     fs::rename(t.0.join("new"), t.0.join("file")).unwrap();
     let mut third = Store::open(&t.0.join("app"), vec![t.0.join("app")]);
@@ -453,7 +431,6 @@ fn a_damaged_file_is_moved_aside() {
         .warning
         .unwrap()
         .contains("version 9 is not supported"));
-    // A link in its place is not followed.
     fs::write(
         t.0.join("elsewhere"),
         r#"{"version":0,"revision":0,"signers":[],"grants":[]}"#,
@@ -476,7 +453,6 @@ fn what_can_be_chosen() {
     assert!(resolve(&t.0.join("missing"), "file", &[]).is_err());
     let r = resolve(&t.0.join("file"), "file", &[]).unwrap();
     assert!(!r.portal && r.link.is_none());
-    // A path under this session's document portal mount.
     let mount = portal_mount();
     assert!(is_portal(&mount.join("abc").join("file")));
     assert!(!is_portal(&t.0.join("file")));
@@ -494,7 +470,6 @@ fn s_without_ops() -> String {
 
 #[test]
 fn a_folder_holding_the_home_folder_or_the_portal_store_is_refused() {
-    // The process's own HOME: its parent holds it, so granting the parent grants all of it.
     let home = fs::canonicalize(std::env::var_os("HOME").expect("HOME")).unwrap();
     let parent = home.parent().unwrap();
     assert!(resolve(parent, "subtree", &[])
@@ -503,7 +478,6 @@ fn a_folder_holding_the_home_folder_or_the_portal_store_is_refused() {
     assert!(resolve(&home, "subtree", &[])
         .unwrap_err()
         .contains("whole home"));
-    // The document portal's store, and every folder holding it.
     let t = tmp();
     let runtime = t.0.join("runtime");
     let doc = runtime.join("doc");
@@ -519,8 +493,6 @@ fn a_folder_holding_the_home_folder_or_the_portal_store_is_refused() {
         let r = resolve_with(target, "subtree", &Fence::new(Some(&home), &[]), &doc);
         assert_eq!(r.is_err(), refused, "{}: {r:?}", target.display());
     }
-    // With home inside the temporary folder: it and its parents are refused, a folder in it is
-    // not.
     let fake_home = t.0.join("work").join("me");
     fs::create_dir_all(fake_home.join("projects")).unwrap();
     for (target, refused) in [
@@ -549,7 +521,6 @@ fn revoking_waits_until_a_read_is_delivered() {
         .unwrap();
     let (r, opened) = run(&b);
     assert!(s.finish(&b, r, opened).is_ok());
-    // Read, not yet delivered to the page: a revocation still waits for it.
     assert_eq!(s.in_flight(&g.id), 1);
     s.delivered(&b);
     assert_eq!(s.in_flight(&g.id), 0);
@@ -558,7 +529,6 @@ fn revoking_waits_until_a_read_is_delivered() {
 #[test]
 fn a_passing_error_does_not_end_a_grant() {
     if unsafe { libc::geteuid() } == 0 {
-        // Permissions do not stop root.
         return;
     }
     let t = tmp();
@@ -571,7 +541,6 @@ fn a_passing_error_does_not_end_a_grant() {
     fs::create_dir_all(outer.join("tree")).unwrap();
     fs::write(outer.join("tree").join("in"), "in").unwrap();
     grant(&mut s, &f, "tree", &outer.join("tree"));
-    // The folder holding the file cannot be searched for now (EACCES): unavailable, not changed.
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o000)).unwrap();
     let e = call(&mut s, &f, "resources.read", json!({"resource": "config"})).unwrap_err();
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
@@ -579,7 +548,6 @@ fn a_passing_error_does_not_end_a_grant() {
     let r = call(&mut s, &f, "resources.read", json!({"resource": "config"})).unwrap();
     assert_eq!(text(&r), "bytes");
     assert!(s.grants().all(|x| !x.changed), "{:?}", g.id);
-    // The same for a granted folder whose own folder cannot be searched for now.
     fs::set_permissions(&outer, fs::Permissions::from_mode(0o000)).unwrap();
     let e = call(
         &mut s,
@@ -604,8 +572,7 @@ fn a_passing_error_does_not_end_a_grant() {
         .contains("\"changed\": true"));
 }
 
-/// Records mount for every grant of the store, as if the targets were granted on that mount.
-#[cfg(target_os = "linux")] // its callers check mount ids, which only Linux reports
+#[cfg(target_os = "linux")]
 fn granted_on(s: &mut Store, mount: Option<u64>) {
     for g in s.saved.grants.iter_mut() {
         g.mount = mount;
@@ -624,18 +591,15 @@ fn reads_never_cross_onto_another_mount() {
     let mount = g.mount.expect("a Linux grant records its mount");
     let read_in = json!({"resource": "tree", "path": "in"});
     grant(&mut s, &f, "tree", &t.0.join("tree"));
-    // The positive control: on the mount they were granted on, both read.
     assert_eq!(
         text(&call(&mut s, &f, "resources.read", read_in.clone()).unwrap()),
         "in"
     );
-    // The folder is open now; a file in it on another mount than the grant's is refused.
     granted_on(&mut s, Some(mount + 1));
     assert_eq!(
         call(&mut s, &f, "resources.read", read_in.clone()).unwrap_err(),
         Denial::Refused
     );
-    // Opening a target on another mount than the one granted: changed.
     assert_eq!(
         call(&mut s, &f, "resources.read", json!({"resource": "config"})).unwrap_err(),
         Denial::Changed
@@ -692,8 +656,6 @@ fn a_listing_stops_at_its_limit_and_says_so() {
 fn the_person_asks_in_the_main_window() {
     let f = facts();
     let a = super::super::confirmation(&f, "Grant".into(), vec![PathBuf::from("/x")]);
-    // The request comes from the app's main window, never from the package itself; the package
-    // is what the action is for.
     assert_eq!(a.chain.len(), 1);
     assert_eq!(a.chain[0].id, "main window");
     assert_eq!(a.chain[0].digest, "");
@@ -721,14 +683,10 @@ fn the_apps_own_folders_are_refused() {
     )
     .unwrap();
     let own = [config.clone(), t.0.join("data")];
-    // No document portal store anywhere near (one inside t would refuse t for that reason).
     let doc = Path::new("/nonexistent/doc");
     for (target, kind, refused) in [
-        // Positive controls: a folder and a file beside the app's folders.
         (t.0.join("work"), "subtree", false),
         (t.0.join("work").join("notes"), "file", false),
-        // An own folder, a folder inside one, a folder holding them, files inside them, and a
-        // link that resolves inside one.
         (config.clone(), "subtree", true),
         (vault.clone(), "subtree", true),
         (t.0.clone(), "subtree", true),
@@ -742,8 +700,6 @@ fn the_apps_own_folders_are_refused() {
             assert!(r.unwrap_err().contains("the app's own folder"));
         }
     }
-    // Through the store: a folder granted before the app's own folder came to lie inside it is
-    // refused from then on, while the same grant reads with no own folder in it.
     let mut s = store(&t.0);
     let f = facts();
     grant(&mut s, &f, "tree", &t.0.join("work"));
@@ -760,10 +716,6 @@ fn the_apps_own_folders_are_refused() {
     );
 }
 
-/// Another path to home's folder or one above it (as a bind mount gives) and another path to an
-/// own folder are refused by identity, where a path comparison would let them through. The
-/// identities are forged as `granted_on` forges a mount; `a_bind_mount_is_refused` makes a real
-/// bind mount where the system lets an unprivileged user.
 #[test]
 fn home_and_own_folders_are_known_by_identity() {
     let t = tmp();
@@ -778,13 +730,11 @@ fn home_and_own_folders_are_known_by_identity() {
     assert!(resolve_with(&t.0.join("home"), "subtree", &fence, &doc)
         .unwrap_err()
         .contains("whole home"));
-    // view, as if it were a bind mount of home's parent.
     fence.whole.extend(ident(&view));
     assert!(resolve_with(&view, "subtree", &fence, &doc)
         .unwrap_err()
         .contains("whole home"));
     assert!(resolve_with(&view.join("inner"), "subtree", &fence, &doc).is_ok());
-    // view/inner, as if it were a bind mount of an own folder.
     let inner = ident(&view.join("inner")).unwrap();
     fence.own.push((t.0.join("own"), Some(inner), vec![inner]));
     assert!(
@@ -794,13 +744,6 @@ fn home_and_own_folders_are_known_by_identity() {
     );
 }
 
-/// A real bind mount, in a user and mount namespace of its own (`unshare`): the test binary runs
-/// itself there, mounts real onto view and checks that view, which holds home, and a file of an
-/// own folder seen through view are refused. The child marks that it started inside the
-/// namespace before anything else, so a failure after that (the mount, a check) fails this test;
-/// only `unshare` itself failing (the system does not let an unprivileged user make the
-/// namespace) skips it, with a `SKIPPED` line written straight to stderr, which the test harness
-/// does not capture. With `PLUXY_REQUIRE_BIND_MOUNT=1`, a skip fails instead.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_bind_mount_is_refused() {
@@ -810,7 +753,6 @@ fn a_bind_mount_is_refused() {
         fs::write(dir.join("entered"), "").unwrap();
         let (real, view) = (dir.join("real"), dir.join("view"));
         let c = |p: &Path| std::ffi::CString::new(p.to_str().unwrap()).unwrap();
-        // SAFETY: both paths are valid C strings for the call; no fstype or data.
         let rc = unsafe {
             libc::mount(
                 c(&real).as_ptr(),
@@ -881,7 +823,6 @@ fn a_bind_mount_is_refused() {
     );
 }
 
-/// A store in dir/app with the fixture signer approved and own as the app's folders.
 fn store_owning(dir: &Path, own: Vec<PathBuf>) -> Store {
     let mut s = Store::open(&dir.join("app"), own);
     s.approve(&signed()).unwrap();
@@ -893,7 +834,6 @@ fn an_app_folder_not_made_yet_still_fences_the_folders_that_would_hold_it() {
     let t = tmp();
     fs::create_dir_all(t.0.join("c").join("sibling")).unwrap();
     fs::create_dir_all(t.0.join("other")).unwrap();
-    // t/cache does not exist either: t is the nearest folder that does.
     let own = [t.0.join("cache").join("app"), t.0.join("c").join("app")];
     let doc = Path::new("/nonexistent/doc");
     for (target, refused) in [
@@ -905,7 +845,6 @@ fn an_app_folder_not_made_yet_still_fences_the_folders_that_would_hold_it() {
         let r = resolve_with(&target, "subtree", &Fence::new(None, &own), doc);
         assert_eq!(r.is_err(), refused, "{}: {r:?}", target.display());
     }
-    // Made later in the run: a file inside it is refused at the next check.
     fs::create_dir_all(&own[0]).unwrap();
     fs::write(own[0].join("feed"), "x").unwrap();
     assert!(
@@ -920,7 +859,6 @@ fn a_cached_folder_handle_stops_serving_once_an_app_folder_comes_inside_its_gran
     let t = tmp();
     fs::create_dir_all(t.0.join("work")).unwrap();
     fs::write(t.0.join("work").join("notes"), "x").unwrap();
-    // The app's data folder is t/data/app, not made yet.
     let mut s = store_owning(&t.0, vec![t.0.join("app"), t.0.join("data").join("app")]);
     let f = facts();
     grant(&mut s, &f, "tree", &t.0.join("work"));
@@ -932,7 +870,6 @@ fn a_cached_folder_handle_stops_serving_once_an_app_folder_comes_inside_its_gran
         );
     }
     assert_eq!(s.handles.len(), 1, "the folder's handle is kept");
-    // Now t/data is a link to the granted folder, and the app's data folder is inside it.
     fs::create_dir_all(t.0.join("work").join("app")).unwrap();
     symlink(t.0.join("work"), t.0.join("data")).unwrap();
     assert_eq!(
@@ -945,8 +882,6 @@ fn a_cached_folder_handle_stops_serving_once_an_app_folder_comes_inside_its_gran
     );
 }
 
-/// A grant of home or of the root folder (made before the identity check, or by hand) is refused
-/// when it is used.
 #[test]
 fn a_saved_grant_of_home_or_the_root_folder_is_refused_when_used() {
     let t = tmp();
@@ -975,8 +910,6 @@ fn a_saved_grant_of_home_or_the_root_folder_is_refused_when_used() {
     }
 }
 
-/// A target whose identity cannot be read when the fence is checked answers `unavailable`, an
-/// error that may pass, not `refused`.
 #[test]
 fn a_target_that_cannot_be_read_is_unavailable_not_refused() {
     let t = tmp();
@@ -988,8 +921,6 @@ fn a_target_that_cannot_be_read_is_unavailable_not_refused() {
     assert_eq!(fenced(&g, &[t.0.join("app")]), Err(Denial::Unavailable));
 }
 
-/// macOS: the store's folder keeps no extended access list entry, as it keeps no group or other
-/// mode bits, so access.json inherits none however the folder was set up.
 #[cfg(target_os = "macos")]
 #[test]
 fn the_store_folder_passes_no_access_list_on() {
@@ -999,7 +930,6 @@ fn the_store_folder_passes_no_access_list_on() {
     crate::private_macos::add_entry(&app, "everyone allow list,file_inherit,directory_inherit");
     let has = |p: &Path| crate::private_macos::has_entries(&fs::File::open(p).unwrap()).unwrap();
     assert!(has(&app));
-    // Approving a signer saves the store.
     let _s = store(&t.0);
     assert!(!has(&app));
     assert!(!has(&app.join("access.json")));

@@ -1,45 +1,3 @@
-//! The native test's check of the execution program and the launcher (native-test builds with
-//! `artifact-test-trust` only). It drives the real app through the window's own commands, the
-//! real native key entry and confirmations, a real page webview and the real tray menu (clicked
-//! through the session's StatusNotifier watcher and dbusmenu by the session probe), with the
-//! signed packages `native/launcher.ts` built: pluxy/execution (the real execution program),
-//! pluxy/launch-relay (a fixture tool that calls execution's `launch`) and pluxy/launch-page (a
-//! curated web page importing it). The terminal is the fixture program as `x-terminal-emulator`
-//! and the agent the fixture program as `pluxy-agent`, both first on the app's PATH; each writes
-//! what it sees of itself to its record. The key comes from `keys.json`, made there. Each refusal
-//! has a positive control on the same route:
-//!
-//! - state: before the execution program is enabled the launcher says it is unavailable;
-//! - terminals: Automatic first, then the stand-in terminal found on PATH;
-//! - terminal: the window's launcher prepares a terminal launch (Automatic, the agent found by
-//!   name) through the execution program; the native confirmation names the terminal, the agent,
-//!   the cwd and the lifetime; remembered, the terminal runs with exactly `-e <agent> <args>` in
-//!   the cwd, and the agent in a session of its own; the launcher lists it with its source;
-//! - one-click: the launcher's Start of it runs it again with no confirmation and shows the
-//!   host's launch notice; a second Start at once is refused;
-//! - tray: the tray's Start… item runs it again with no confirmation;
-//! - key consumers: an agent given its key in its environment (as Antigravity's), a final process
-//!   given key, base URL and model (as Copilot CLI's, through an executable override) and a
-//!   credential bridge given its key on its stdin (as the VS Code setup bridge, a managed runtime)
-//!   each get the key; the frames the execution program received carried the key's reference and
-//!   never the key;
-//! - crash: the execution program killed leaves the agents; restarted, it lists the bridge's
-//!   runtime, restarts it (a new process) and stops it;
-//! - chain: the same launch through pluxy/launch-relay, started with a native gesture, asks;
-//! - page: the page's Start of it asks every time with a launch notice; a flood gets one
-//!   confirmation; with its consent revoked it is refused unasked;
-//! - changed: the agent replaced (a self-update) asks again, and remembered again it runs in one
-//!   click; the terminal's metadata changed asks again;
-//! - idle: once the execution program stopped when idle, the agents run on;
-//! - forget: a forgotten launch leaves the launcher and the tray's Start… menu;
-//! - disable: disabling the execution program with a managed runtime running asks; cancelled,
-//!   both stay; confirmed, the runtime is stopped and the package disabled.
-//!
-//! Then it writes `known.json` (the agents, for the runner, which checks after the app quit that
-//! they run on, then ends them) and the app quits.
-//!
-//! One line on stderr: `native-test: launcher <JSON>`.
-
 use super::admission::{ok, press, require, settle, start};
 use super::routing::{answer, call, clicked, enable, install, showing, Page};
 use super::spawn::{check_environment, ended, owned, record};
@@ -58,7 +16,6 @@ const AGENT: &str = "pluxy-fixture-agent";
 const CLIENT: &str = "Fixture agent";
 const NOTICE: &str = crate::confirmation::text::NOTICE_TITLE;
 
-/// Waits for the answer of the call in slot, failing if a native confirmation shows meanwhile.
 fn unasked(main: &Webview, slot: &str) -> Result<Value, String> {
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
@@ -79,11 +36,9 @@ fn unasked(main: &Webview, slot: &str) -> Result<Value, String> {
     }
 }
 
-/// The text of the host's launch notice once it contains every one of needles.
 fn notice(app: &AppHandle, needles: &[&str]) -> Result<String, String> {
     let mut last = String::new();
     let found = wait_for(&format!("a launch notice naming {needles:?}"), || {
-        // Every label of the visible notice, wherever its layout puts it.
         let t = crate::native_test::ui::texts(app, NOTICE).ok()?.join("\n");
         last.clone_from(&t);
         needles.iter().all(|n| t.contains(n)).then_some(t)
@@ -91,7 +46,6 @@ fn notice(app: &AppHandle, needles: &[&str]) -> Result<String, String> {
     found.map_err(|e| format!("{e}; the notice said: {last}"))
 }
 
-/// The session probe's click of the tray item labelled label (or "inspect"): its output.
 fn tray(label: &str) -> Result<String, String> {
     let probe = std::env::var("PLUXY_APP_TEST_PROBE").map_err(|_| "no probe")?;
     let out = std::process::Command::new(probe)
@@ -108,8 +62,6 @@ fn tray(label: &str) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// The launcher's new launch with input, its native confirmation (naming every one of needles and
-/// none of hidden) confirmed, remembered if remember; the command's answer.
 fn launch_new(
     app: &AppHandle,
     main: &Webview,
@@ -136,8 +88,6 @@ fn launch_new(
     Ok(r["value"].clone())
 }
 
-/// Starts cmd with args, requires a native confirmation naming every one of needles, cancels it
-/// and requires the command refused.
 fn asks(
     app: &AppHandle,
     main: &Webview,
@@ -155,8 +105,6 @@ fn asks(
     )
 }
 
-/// The execution program's control op (stop or restart) of runtime from the window: its native
-/// confirmation, never remembered, confirmed; the command's answer.
 fn control(app: &AppHandle, main: &Webview, op: &str, runtime: &str) -> Result<Value, String> {
     let slot = start(
         main,
@@ -183,7 +131,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )
     .map_err(|e| e.to_string())?;
     let key = keys["key"].as_str().ok_or("no key")?.to_string();
-    // The execution program's release, from its manifest (none before it exists).
     let execution_version =
         std::fs::read_to_string(fixtures.join("execution-version")).unwrap_or_default();
     let bin = std::fs::canonicalize(fixtures.join("bin")).map_err(|e| e.to_string())?;
@@ -211,7 +158,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let mut out = json!({});
     let step = |name: &str, r: Result<(), String>| r.map_err(|e| format!("{name}: {e}"));
 
-    // ---- state: no execution program yet
     step(
         "state",
         (|| {
@@ -223,7 +169,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- secret: the key the consumers get
     let mut secret = String::new();
     step(
         "secret",
@@ -276,7 +221,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- terminal: a remembered terminal launch, Automatic, the agent found by name
     let (rec1, trec) = (at("terminal-agent"), at("terminal"));
     let mut entry = String::new();
     let mut first = Value::Null;
@@ -367,7 +311,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     let pid1 = first["pid"].as_u64().unwrap_or(0);
 
-    // ---- one-click from the window's launcher
     step(
         "one-click",
         (|| {
@@ -378,7 +321,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             note(&mut known, &again, &rec1);
             save(&known)?;
             notice(app, &[CLIENT, "Started"])?;
-            // At once again: one start per launch per second.
             let r = unasked(main, &start(main, "launcher_start", json!({"id": entry}))?)?;
             require(
                 r["ok"] == false && r["error"].as_str().is_some_and(|e| e.contains("second")),
@@ -387,7 +329,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- tray: the Start… menu
     step(
         "tray",
         (|| {
@@ -402,13 +343,11 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- key consumers
     let (rec2, rec3, rec4) = (at("antigravity"), at("copilot"), at("bridge"));
     let mut bridge = String::new();
     step(
         "key consumers",
         (|| {
-            // The agent's own environment, through a terminal.
             launch_new(
                 app,
                 main,
@@ -434,7 +373,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 r["core"] == json!([1, 1]),
                 format!("the agent holding a key: core {}", r["core"]),
             )?;
-            // The final process's key, base URL and model, through an executable override.
             launch_new(
                 app,
                 main,
@@ -469,7 +407,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     r["argv"]
                 ),
             )?;
-            // The credential bridge's key on its stdin, a managed runtime.
             let v = launch_new(
                 app,
                 main,
@@ -499,8 +436,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 r["env"].get("FIXTURE_KEY").is_none() && !r["env"].to_string().contains(&key),
                 "the bridge got its key in its environment too",
             )?;
-            // The execution program's frames carried the key's reference, never the key.
-            // The host counts them as it writes them (native-test builds only).
             let st = ok(main, "program_status", json!({"package": EXECUTION}))?;
             let references = st["test_frames"]["references"].as_u64().unwrap_or(0);
             let values = st["test_frames"]["values"].as_u64().unwrap_or(u64::MAX);
@@ -514,7 +449,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     let bridge_pid = record(&rec4, 0)?["pid"].as_u64().unwrap_or(0);
 
-    // ---- crash: the execution program killed; restarted, it controls the bridge's runtime
     step(
         "crash",
         (|| {
@@ -537,7 +471,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 r["ok"] == true && r["value"].to_string().contains(&bridge),
                 format!("the restarted execution program's runtimes: {r}"),
             )?;
-            // A read call never stops a runtime, whatever its input says.
             let r = call(
                 main,
                 EXECUTION,
@@ -576,16 +509,13 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // The launch the launcher remembered, as its input names it.
     let same = json!({
         "executable": s(&terminal), "argv": argv1, "cwd": work, "program": s(&agent),
         "lifetime": "detached", "environment": {"set": {"FIXTURE_TERMINAL_RECORD": trec}},
     });
 
-    // A direct launch of the agent, recording to rec: never remembered.
     let direct = |rec: &Path| json!({"executable": s(&agent), "argv": [AGENT, rec], "cwd": work, "lifetime": "detached"});
 
-    // ---- chain: the same launch through another package asks, even after a native gesture
     step(
         "chain",
         (|| {
@@ -607,8 +537,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     format!("the relayed launch went ahead though cancelled: {v}"),
                 )?;
             }
-            // Confirmed, the relayed launch runs, once, with nothing remembered (after the
-            // one-attempt-per-second limit on confirmations from another chain).
             std::thread::sleep(Duration::from_millis(1100));
             let rec = at("chain-agent");
             let rx = clicked(
@@ -622,7 +550,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 !text.contains("Remember"),
                 "another chain's confirmation offers Remember",
             )?;
-            // An import chain's dialog takes its Confirm only a second after it shows.
             std::thread::sleep(Duration::from_millis(1300));
             press("alt+o")?;
             let v = answer(&rx)?.map_err(|e| format!("the confirmed relayed launch: {e:?}"))?;
@@ -640,7 +567,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- page: Start from a page always asks, rate-limited, with a launch notice
     step(
         "page",
         (|| {
@@ -654,7 +580,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 page.reply(&id)?["error"]["code"] == "forbidden",
                 "the cancelled page Start",
             )?;
-            // Confirmed, the page's launch runs, with nothing remembered.
             std::thread::sleep(Duration::from_millis(1100));
             let rec = at("page-agent");
             let id = page.send(EXECUTION, "launch", direct(&rec))?;
@@ -663,7 +588,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 !text.contains("Remember"),
                 "a page's launch confirmation offers Remember",
             )?;
-            // A page's dialog takes its Confirm only a second after it shows.
             std::thread::sleep(Duration::from_millis(1300));
             press("alt+o")?;
             let r = page.reply(&id)?;
@@ -678,8 +602,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 r["argv"] == json!([s(&agent), AGENT, rec]),
                 format!("the page's launch's argv: {}", r["argv"]),
             )?;
-            // A flood: one confirmation, the rest refused at once. Each Start runs on a thread
-            // of its own, so any of the four may be the one that waits for the confirmation.
             std::thread::sleep(Duration::from_millis(1100));
             let ids: Vec<String> = (0..4)
                 .map(|_| page.send(EXECUTION, "launch", same.clone()))
@@ -712,7 +634,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 page.reply(waiting[0])?["error"]["code"] == "forbidden",
                 "the flood's Start",
             )?;
-            // Revoked: refused before any confirmation.
             ok(
                 main,
                 "device_imports",
@@ -729,7 +650,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- changed: a replaced agent and a changed terminal ask again
     step(
         "changed",
         (|| {
@@ -750,7 +670,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             let again = record(&rec1, before)?;
             note(&mut known, &again, &rec1);
             save(&known)?;
-            // Remembered again: one click.
             std::thread::sleep(Duration::from_millis(1100));
             let before = again["pid"].as_u64().unwrap_or(0);
             let r = unasked(main, &start(main, "launcher_start", json!({"id": entry}))?)?;
@@ -758,7 +677,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             let again = record(&rec1, before)?;
             note(&mut known, &again, &rec1);
             save(&known)?;
-            // The terminal's metadata changed.
             std::thread::sleep(Duration::from_millis(1100));
             let f = std::fs::File::options()
                 .write(true)
@@ -776,7 +694,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- idle: the execution program stops when idle; the agents run on
     step(
         "idle",
         (|| {
@@ -799,7 +716,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- forget
     step(
         "forget",
         (|| {
@@ -818,7 +734,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- disable: with a managed runtime running, disabling asks
     let rec5 = at("managed");
     step(
         "disable",

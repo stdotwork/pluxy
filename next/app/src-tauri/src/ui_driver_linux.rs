@@ -1,5 +1,3 @@
-//! The UI driver on Linux: XTEST input through `xdotool`, and the GTK widgets read on the GTK
-//! thread (what the native tests did before the driver).
 use super::{went, Key};
 use crate::native_test::{on_main, wait_for};
 use gtk::prelude::*;
@@ -20,7 +18,6 @@ fn xdotool(args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
-/// The X windows titled title that are shown.
 fn found(title: &str) -> Vec<String> {
     xdotool(&["search", "--onlyvisible", "--name", &format!("^{title}$")])
         .map(|s| {
@@ -36,14 +33,12 @@ pub(crate) fn count(_app: &AppHandle, title: &str) -> usize {
     found(title).len()
 }
 
-/// Focuses the last shown window titled title that xdotool lists, once there is one (as the
-/// native tests did before the driver: GTK may leave a window it closed listed for a moment).
+/// GTK may leave a window it closed listed for a moment.
 fn focus(title: &str) -> Result<(), String> {
     let id = wait_for(title, || found(title).pop())?;
     xdotool(&["windowfocus", "--sync", &id]).map(|_| ())
 }
 
-/// The access key (mnemonic) of a GTK label: the character after its single `_`.
 fn mnemonic(label: &str) -> Option<char> {
     let mut chars = label.chars();
     while let Some(ch) = chars.next() {
@@ -57,8 +52,6 @@ fn mnemonic(label: &str) -> Option<char> {
     None
 }
 
-/// Whether the button or check box of the dialog titled title with access key c is sensitive;
-/// None when no control has that key.
 fn access_enabled(app: &AppHandle, title: &str, c: char) -> Result<Option<bool>, String> {
     let title = title.to_string();
     on_main(app, move || {
@@ -96,7 +89,6 @@ pub(crate) fn press(app: &AppHandle, title: &str, key: Key) -> Result<(), String
     Ok(())
 }
 
-/// Types text into the focused entry. The bytes go to xdotool on stdin, never in its arguments.
 pub(crate) fn type_text(_app: &AppHandle, title: &str, text: &str) -> Result<(), String> {
     use std::io::Write;
     focus(title)?;
@@ -120,7 +112,6 @@ pub(crate) fn type_text(_app: &AppHandle, title: &str, text: &str) -> Result<(),
     Ok(())
 }
 
-/// The shown GTK windows titled title.
 fn windows(title: &str) -> Vec<gtk::Window> {
     gtk::Window::list_toplevels()
         .into_iter()
@@ -173,7 +164,6 @@ pub(crate) fn secret_hidden(app: &AppHandle, title: &str) -> Result<bool, String
     .ok_or_else(|| "could not inspect the native entry".into())
 }
 
-/// The clipboard's text; Linux has no concealed marker to read (None).
 pub(crate) fn clipboard(app: &AppHandle) -> (Option<String>, Option<bool>) {
     let text = on_main(app, || {
         gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD)
@@ -184,7 +174,6 @@ pub(crate) fn clipboard(app: &AppHandle) -> (Option<String>, Option<bool>) {
     (text, None)
 }
 
-/// Whether the Cancel answer's button of the dialog titled title has the focus.
 pub(crate) fn cancel_focused(app: &AppHandle, title: &str) -> Result<bool, String> {
     let title = title.to_string();
     on_main(app, move || {
@@ -197,8 +186,6 @@ pub(crate) fn cancel_focused(app: &AppHandle, title: &str) -> Result<bool, Strin
     .ok_or_else(|| "could not inspect the native dialog".into())
 }
 
-/// Shows a native window titled title with one button, `_Start`, and presses it with Alt+S: its
-/// click handler, on the main thread, calls f, as a trusted native launcher's would.
 pub(crate) fn fixture_button(
     app: &AppHandle,
     title: &str,

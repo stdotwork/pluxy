@@ -1,5 +1,3 @@
-//! Publisher authentication before extraction. Consumers must use the checked archive handle,
-//! check the extracted manifest, and enforce their own admission/consent and tree integrity rules.
 use ed25519_dalek::Signature;
 use ed25519_dalek::VerifyingKey;
 use serde::Deserialize;
@@ -24,7 +22,6 @@ pub struct Descriptor {
     pub sha256: String,
 }
 
-/// Constructed by verify_descriptor. Retains the exact signed descriptor and signature bytes.
 #[derive(Debug)]
 pub struct VerifiedDescriptor {
     descriptor: Descriptor,
@@ -41,7 +38,6 @@ impl VerifiedDescriptor {
     pub fn signature_bytes(&self) -> &[u8] {
         &self.signature
     }
-    /// Compare identity after safe extraction; this is not full manifest schema validation.
     pub fn check_manifest(&self, bytes: &[u8]) -> Result<(), String> {
         #[derive(Deserialize)]
         struct Manifest {
@@ -66,8 +62,6 @@ impl VerifiedDescriptor {
     }
 }
 
-/// Resolve an approved signer separately from cryptographic verification. Implementations bind
-/// publisher, key ID and source to native settings or the curated index, never page claims.
 pub trait PublisherKeys {
     fn publisher_key(
         &self,
@@ -77,8 +71,6 @@ pub trait PublisherKeys {
     ) -> Result<VerifyingKey, String>;
 }
 
-/// Verify exact descriptor bytes with an already approved key. Web resource signers from native
-/// settings and curated native packages use this same implementation.
 pub fn verify_descriptor(
     key: &VerifyingKey,
     bytes: &[u8],
@@ -108,15 +100,12 @@ pub fn verify_descriptor(
     })
 }
 
-/// Strict detached Ed25519 byte verification, also exercised by RFC 8032 public vectors.
 pub fn verify_signature(key: &VerifyingKey, bytes: &[u8], signature: &[u8]) -> Result<(), String> {
     let sig = Signature::from_slice(signature).map_err(|_| "signature must be 64 raw bytes")?;
     key.verify_strict(bytes, &sig)
         .map_err(|_| "invalid descriptor signature".into())
 }
 
-/// Owns the checked archive handle, rewound for extraction. Prevent concurrent writes, use
-/// into_archive instead of reopening a path, and check the manifest before admission.
 #[derive(Debug)]
 pub struct VerifiedArchive<R> {
     signed: VerifiedDescriptor,
@@ -132,14 +121,11 @@ impl<R> VerifiedArchive<R> {
     pub fn into_archive(self) -> R {
         self.archive
     }
-    /// The verified descriptor and the checked, rewound archive handle, for a consumer that
-    /// keeps both (native admission stores the exact descriptor bytes and signature).
     pub fn into_parts(self) -> (VerifiedDescriptor, R) {
         (self.signed, self.archive)
     }
 }
 
-/// Authenticate before reading archive bytes, stream size/hash checks, and retain the handle.
 pub fn verify_archive<R: Read + Seek>(
     key: &VerifyingKey,
     bytes: &[u8],
@@ -178,7 +164,6 @@ pub fn verify_archive<R: Read + Seek>(
     Ok(VerifiedArchive { signed, archive })
 }
 
-/// Curated/source-bound lookup followed by the same feature-free verifier.
 pub fn verify_trusted_archive<R: Read + Seek>(
     store: &impl PublisherKeys,
     source: &str,

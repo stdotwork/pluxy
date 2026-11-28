@@ -1,34 +1,3 @@
-//! The native test's check of the program host (native-test builds with `artifact-test-trust`
-//! only). It drives the real app through the window's own commands and the real native
-//! confirmation, with the signed summary tool `native/program.ts` built (its digest and the
-//! summary's expected answer are in `expect.json`, worked out there, not by the app), and looks at
-//! the real processes, threads and pipes (`proc_native.rs`: `/proc` on Linux, libproc on macOS,
-//! a Tool Help snapshot on Windows):
-//!
-//! - installed, and enabled in the native confirmation, the tool runs no process; a call while it
-//!   is disabled is refused and starts none;
-//! - three calls from the window at once start it once: each answers the expected summary from
-//!   the same process, which leads its own process group (on Windows: its immediate job holds
-//!   only it, its child and the `conhost.exe` of its hidden console, and ends them when closed)
-//!   with the child it started, has only the contract's environment (not the app's canary; the
-//!   app's HOME and its own data folder, 0700 on Linux and macOS; on Windows also the app's
-//!   `SystemRoot`, `APPDATA` and `LOCALAPPDATA`, `ToolEnv::system`) and only stdin, stdout and
-//!   stderr open (on Windows: its three standard handles are pipes, and a file the app holds
-//!   through an inheritable handle meanwhile is not open in it at that handle's value, though a
-//!   process std starts has it there), and runs in its package folder;
-//! - the command thread that started it has ended while it runs on, with its supervisor thread;
-//! - its stdin and stdout pipes are held by the app and the tool only, no web process (Linux and
-//!   macOS: Windows lists no process's handles to an unprivileged one);
-//! - a call is cancelled from the window, then the next call is answered by the same process;
-//! - from the tool's own page webview, every program command is refused by Tauri's command check,
-//!   and none reached the tool (its call count);
-//! - left alone, it stops after the 30-second idle delay: no process, child or host thread left;
-//! - the next call starts it again; disabling it stops it at once;
-//! - enabled again and called, its process and child are named for the runner, which checks they
-//!   are gone once the app has quit.
-//!
-//! One line on stderr: `native-test: program <JSON>`.
-
 use super::admission::{dialog_text, ok, press, refused, require, settle, start};
 use super::{eval, log, wait_for};
 use serde_json::{json, Value};
@@ -38,14 +7,9 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, Webview};
 
 pub(super) const ID: &str = "pluxy/summary";
-/// The fixture's first argument that makes it print the file a handle value names
-/// (`examples/program_fixture/fixture.rs`, `HANDLE`).
 #[cfg(windows)]
 const HANDLE: &str = "pluxy-fixture-handle";
-/// The program commands a page webview must be refused.
 const PROGRAM_COMMANDS: &[&str] = &["program_call", "program_cancel", "program_status"];
-/// The environment app program contract v0 gives a tool, and nothing else: its three values,
-/// the app's HOME and the tool's own data folder; on Windows also `SYSTEM_ENV`, those the app has.
 const CONTRACT_ENV: &[&str] = &[
     "HOME",
     "PLUXY_APP_ARTIFACT_SHA256",
@@ -54,13 +18,11 @@ const CONTRACT_ENV: &[&str] = &[
     "PLUXY_TOOL_DATA_DIR",
 ];
 
-/// The app's own system folders a tool gets on Windows (`program::ToolEnv::system`).
 #[cfg(windows)]
 const SYSTEM_ENV: &[&str] = &["APPDATA", "LOCALAPPDATA", "SystemRoot"];
 
 pub(super) use super::procs::{alive, processes, threads};
 
-/// The tool's program file in its package folder dir.
 pub(super) fn program_file(dir: &Path) -> PathBuf {
     dir.join("bin").join(if cfg!(windows) {
         "summary.exe"
@@ -69,15 +31,10 @@ pub(super) fn program_file(dir: &Path) -> PathBuf {
     })
 }
 
-/// Windows: a file the app holds open through an inheritable handle while it starts the tool. The
-/// host passes a tool its three standard handles only (`owned::windows`), so the tool must not
-/// have this one.
 #[cfg(windows)]
 struct Canary {
     file: std::fs::File,
     path: PathBuf,
-    /// Its final path (`std::fs::canonicalize`, which asks `GetFinalPathNameByHandleW`), in
-    /// lower case.
     real: String,
 }
 
@@ -88,7 +45,6 @@ impl Canary {
         use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
         let path = dir.join("pluxy-inherit-canary");
         let file = std::fs::File::create(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        // SAFETY: the handle is the open file's own.
         if unsafe {
             SetHandleInformation(
                 file.as_raw_handle() as _,
@@ -114,7 +70,6 @@ impl Canary {
         self.file.as_raw_handle() as usize as u64
     }
 
-    /// Whether path, as `GetFinalPathNameByHandleW` gives it, is this file.
     fn named(&self, path: &Value) -> bool {
         path.as_str().is_some_and(|p| p.to_lowercase() == self.real)
     }
@@ -132,7 +87,6 @@ pub(super) fn status(main: &Webview) -> Result<Value, String> {
     ok(main, "program_status", json!({"package": ID}))
 }
 
-/// Enables the tool through its native confirmation, confirmed.
 pub(super) fn enable(app: &AppHandle, main: &Webview) -> Result<(), String> {
     let slot = start(main, "device_enable", json!({"id": ID, "enabled": true}))?;
     dialog_text(app)?;
@@ -158,7 +112,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let program = program_file(&dir);
     let mut out = json!({"program": program});
 
-    // Installed: no process, and a call while disabled is refused and starts none.
     ok(
         main,
         "device_install",
@@ -188,8 +141,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let s = status(main)?;
     require(s["state"] == "idle", format!("status once enabled: {s}"))?;
 
-    // Three calls at once: one start, the expected summary, from the same process. On Windows the
-    // app holds a file open through an inheritable handle meanwhile, which the tool must not get.
     #[cfg(windows)]
     let canary = Canary::open(&fixtures)?;
     #[allow(unused_mut)]
@@ -235,7 +186,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         .unwrap_or_default();
     #[cfg(not(windows))]
     let want: Vec<&str> = CONTRACT_ENV.to_vec();
-    // The app's own system folders join them, those it has as full paths, as the tool sorts.
     #[cfg(windows)]
     let want: Vec<&str> = {
         let mut w = CONTRACT_ENV.to_vec();
@@ -246,11 +196,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         w
     };
     require(env == want, format!("the tool's environment: {env:?}"))?;
-    // On Windows each system folder the tool has is the app's own, and it has each the app has as
-    // a full path (none the app has as a relative one).
-    // shortcut: a runner's system folders are all full paths, so no run checks the relative case
-    // (left out of the tool's environment, `ToolEnv::system`), nor does a unit test; upgrade when
-    // a session can start the app with a relative APPDATA, LOCALAPPDATA or SystemRoot.
     #[cfg(windows)]
     for k in SYSTEM_ENV {
         let app_value = std::env::var_os(k)
@@ -264,10 +209,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             ),
         )?;
     }
-    // HOME is the app's own (on Windows its profile folder, `USERPROFILE`); the data folder is the
-    // tool's, made private beside the vault (on Windows in the local data folder, which does not
-    // roam).
-    // Windows: read from the app's environment here, not as the host finds it (`home_dir`).
     #[cfg(windows)]
     let (home, data) = (
         std::env::var_os("USERPROFILE")
@@ -288,7 +229,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             .join("tools")
             .join(ID),
     );
-    // As paths: on Windows the package ID's `/` and the folder's `\` are both separators.
     let same = |v: &Value, p: &Path| v.as_str().is_some_and(|v| Path::new(v) == p);
     require(
         same(&first["home"], &home) && same(&first["data_dir"], &data),
@@ -345,8 +285,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 canary.path.display()
             ),
         )?;
-        // The control: a process started by std's spawn, which passes on every inheritable
-        // handle, has it at that value.
         let mut control = std::process::Command::new(&program);
         control
             .args([HANDLE, &canary.value().to_string()])
@@ -369,11 +307,8 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         drop(canary);
     }
     let real = std::fs::canonicalize(&dir).map_err(|e| e.to_string())?;
-    // On Linux and macOS it leads its own process group. On Windows its immediate job is the
-    // host's, and ends what it holds when it closes: the tool, its child, and one process more,
     // `%SystemRoot%\System32\conhost.exe`, which Windows starts for the hidden console the host
-    // gives the tool (`CREATE_NO_WINDOW`) and puts in the tool's job. Every member the job counts
-    // is listed with the program it runs; nothing else may be in it.
+    // gives the tool (`CREATE_NO_WINDOW`) and puts in the tool's job.
     #[cfg(unix)]
     let grouped = first["pgid"] == pid;
     #[cfg(windows)]
@@ -402,7 +337,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 .iter()
                 .all(|(_, image)| image.eq_ignore_ascii_case(&conhost))
     };
-    // Its folder as it reports it, resolved as the package folder is.
     let cwd = first["cwd"]
         .as_str()
         .and_then(|c| std::fs::canonicalize(c).ok());
@@ -419,7 +353,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     out["started"] = json!({"pid": pid, "child": child, "env": env, "fds": first["fds"]});
 
-    // The command thread that started it has ended; it runs on, supervised.
     std::thread::sleep(Duration::from_secs(1));
     let names = threads();
     require(
@@ -432,7 +365,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         ),
     )?;
 
-    // Its pipes: the app's and the tool's only.
     #[cfg(unix)]
     for fd in [0, 1] {
         let me = std::process::id() as u64;
@@ -443,7 +375,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         )?;
     }
 
-    // Cancel a call, then the same process answers the next one.
     let slot = start(
         main,
         "program_call",
@@ -465,7 +396,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         format!("the call after the cancel: {after}"),
     )?;
 
-    // The tool's own page has no program command; nothing reaches the tool from it.
     let label = ok(
         main,
         "device_page_open",
@@ -499,7 +429,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         format!("the call after the page: {after}"),
     )?;
 
-    // Idle: stopped after the idle delay, with its child and the host's threads.
     let idle = Instant::now();
     wait_for("the tool to stop when idle", || {
         processes(&program).is_empty().then_some(())
@@ -522,7 +451,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     out["idle_stop_secs"] = json!(stopped.as_secs_f64());
 
-    // The next call starts it again; disabling it stops it at once.
     let again = summary(main, &items)?;
     let pid2 = again["pid"].as_u64().unwrap_or_default();
     require(
@@ -540,7 +468,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     out["disable_stop_secs"] = json!(t.elapsed().as_secs_f64());
 
-    // Enabled again and running when the app quits: the runner checks these are gone.
     enable(app, main)?;
     let last = summary(main, &items)?;
     let (pid3, child3) = (

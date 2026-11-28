@@ -8,14 +8,11 @@ use serde_json::json;
 
 use std::{fs, io::Cursor, path::PathBuf};
 
-/// Whether this build loads a test trust profile (`trust::PROFILE_TRUST`): artifact-test-trust with
-/// local-build or native-test. Written out here so the tests hold the app to it.
 const PROFILE: bool = cfg!(all(
     feature = "artifact-test-trust",
     any(feature = "local-build", feature = "native-test")
 ));
 
-// Isolate HOME in a child instead of mutating the parallel test runner environment.
 fn isolated(test: &str) -> bool {
     if std::env::var("PLUXY_TRUST_TEST_CHILD").as_deref() == Ok(test) {
         return false;
@@ -51,8 +48,6 @@ impl Fixture {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
         }
-        // The same on Windows: an access list of this user, SYSTEM and Administrators only,
-        // inherited by the files made in it.
         #[cfg(windows)]
         {
             let user = std::process::Command::new("whoami").output().unwrap();
@@ -148,9 +143,6 @@ impl Drop for Fixture {
     }
 }
 
-/// artifact-test-trust in a build that is neither the local build nor the native test's (a debug
-/// build with the feature, say) refuses a valid profile in HOME: nothing it names is trusted, for
-/// add-ons or for updates.
 #[cfg(all(
     feature = "artifact-test-trust",
     not(any(feature = "local-build", feature = "native-test"))
@@ -213,7 +205,6 @@ fn artifact_trust_feature_and_marker_are_both_required() {
         .contains("native-tier trust not configured"));
     f.profile();
     if !PROFILE && cfg!(feature = "artifact-test-trust") {
-        // The feature without the local build's or the native test's: the profile is refused.
         let error = TrustStore::load(&f.dir).err().unwrap();
         assert!(error.contains("loads no test trust profile"), "{error}");
     }
@@ -279,7 +270,6 @@ fn artifact_trust_signed_package_and_denial_controls() {
     let valid = positive();
     assert_eq!(valid.descriptor_bytes(), f.descriptor);
     assert_eq!(valid.signature_bytes(), signature);
-    // Read the manifest from the verified fixture archive only after verification succeeded.
     let extracted = std::process::Command::new("tar")
         .arg("-xOf")
         .arg(f.dir.join("package.tar.gz"))
@@ -288,7 +278,6 @@ fn artifact_trust_signed_package_and_denial_controls() {
         .unwrap();
     assert!(extracted.status.success());
     let manifest = extracted.stdout;
-    // Consume the retained, rewound handle; no pathname reopen is needed for extraction.
     let retained = positive().into_archive();
     assert_eq!(retained.position(), 0);
     assert_eq!(retained.into_inner(), f.archive.as_slice());
@@ -529,8 +518,6 @@ fn artifact_trust_marker_mismatch_and_weak_key_refuse() {
     TrustStore::load(&f.dir).unwrap().require_native().unwrap();
 }
 
-// Native settings/curated lookup is separate from signature verification. This implementation
-// holds only a runtime-generated approved public key; it performs the real source/ID checks.
 struct Approved(ed25519_dalek::VerifyingKey);
 impl artifact::PublisherKeys for Approved {
     fn publisher_key(
@@ -554,7 +541,6 @@ fn independent_archive_digest() {
     let mut seed = [0; 32];
     getrandom::fill(&mut seed).unwrap();
     let key = SigningKey::from_bytes(&seed);
-    // NIST/FIPS SHA-256 'abc' known answer: size 3, hash fixed independently of sha2.
     let bytes = br#"{"id":"example/notes","version":"1","tier":"web","platform":"linux/amd64","size":3,"sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}"#;
     let signature = key.sign(bytes).to_bytes();
     let valid = artifact::verify_archive(
@@ -691,9 +677,6 @@ fn real_trust_store_lookup_controls() {
     positive(&TrustStore::load(&f.dir).unwrap());
 }
 
-// The updater gate (trust::updater_gate) with a real isolated profile: a test build passes only
-// as the test package (test identifier, product name and the profile's key compiled in); a
-// normal build refuses whatever its config says.
 #[test]
 fn updater_gate_passes_only_the_test_package() {
     if isolated("updater_gate_passes_only_the_test_package") {
@@ -710,7 +693,6 @@ fn updater_gate_passes_only_the_test_package() {
     };
     let test_id = "dev.pluxy.desktop.test";
     let test_product = "pluxy Test";
-    // Without a profile, nothing passes.
     let error = trust::updater_gate(&config(test_id, test_product, "k"), &f.dir).unwrap_err();
     assert!(error.contains("updater trust not configured"), "{error}");
     f.profile();
@@ -722,7 +704,6 @@ fn updater_gate_passes_only_the_test_package() {
         .to_string();
     let package = config(test_id, test_product, &key);
     if !PROFILE {
-        // Without the test trust, or with it in a build that loads no profile, nothing passes.
         let test_trust = cfg!(feature = "artifact-test-trust");
         for (c, reason) in [
             (
@@ -761,7 +742,6 @@ fn updater_gate_passes_only_the_test_package() {
     ] {
         let error = trust::updater_gate(&c, &f.dir).unwrap_err();
         assert!(error.contains(reason), "expected {reason}, got {error}");
-        // The positive control, on the same profile.
         assert_eq!(trust::updater_gate(&package, &f.dir).unwrap(), key);
     }
     fs::remove_file(f.dir.join(trust::MARKER_FILE)).unwrap();
@@ -769,11 +749,6 @@ fn updater_gate_passes_only_the_test_package() {
     assert!(error.contains("updater trust not configured"), "{error}");
 }
 
-/// The local build's add-ons as `start` (local-start.sh) sets the app up to trust them: the trust
-/// profile and add-on source it writes let the app install an add-on signed the way package.ts
-/// signs them (signAppTools), and one flipped byte in that add-on's archive is refused. With
-/// PLUXY_LOCAL_BUILD naming a built local build's folder, the same runs with that build's own
-/// `start`, signed index and every one of its archives (copies of them: the build is not changed).
 #[cfg(all(
     feature = "artifact-test-trust",
     any(feature = "local-build", feature = "native-test"),
@@ -794,7 +769,6 @@ fn local_build_start_trusts_its_add_ons_and_refuses_a_flipped_byte() {
     let executable = |p: &std::path::Path| {
         fs::set_permissions(p, fs::Permissions::from_mode(0o755)).unwrap();
     };
-    // A stand-in for the app: it writes down the HOME and nonce start gave it.
     let app = build.join("bin").join("pluxy-app-local");
     fs::write(
         &app,
@@ -846,7 +820,6 @@ fn local_build_start_trusts_its_add_ons_and_refuses_a_flipped_byte() {
         PathBuf::from(home),
         build.join("home").canonicalize().unwrap()
     );
-    // What the app does at its start: the trust of its process HOME, and its add-on sources.
     std::env::set_var("HOME", home);
     std::env::set_var("PLUXY_TEST_TRUST_NONCE", nonce);
     let store = TrustStore::load(std::path::Path::new(home)).unwrap();
@@ -882,9 +855,6 @@ fn local_build_start_trusts_its_add_ons_and_refuses_a_flipped_byte() {
     }
 }
 
-/// A coding-tool add-on, pluxy/notes, packed and signed into tools as package.ts's signAppTools
-/// writes them: the archive, index.json listing it with its descriptor (the same bytes, in the
-/// same field order) and signature, and publisher.json with the key's ID and public key.
 #[cfg(all(
     feature = "artifact-test-trust",
     any(feature = "local-build", feature = "native-test"),

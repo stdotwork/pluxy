@@ -9,25 +9,16 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use url::Url;
 
-/// The feed format this app reads.
 pub const FORMAT: u64 = 1;
-/// The most of a feed the app reads.
 pub const MAX_FEED: u64 = 1 << 20;
 pub const MAX_RELEASES: usize = 256;
-/// The most Markdown one release's notes may hold.
 pub const MAX_NOTES: usize = 64 << 10;
 pub const MAX_URL: usize = 2048;
 const MAX_VERSION: usize = 64;
-/// The largest update artifact the app downloads.
 pub const MAX_UPDATE: u64 = 1 << 30;
-/// The longest updater signature (base64 of minisign's signature file) a feed may give.
 const MAX_SIGNATURE: usize = 4096;
-/// The longest artifact target name, such as `linux-x86_64-appimage`.
 const MAX_TARGET: usize = 64;
-/// The most of release.json the app reads; it holds an address and a channel.
 const MAX_SETTINGS: u64 = 64 << 10;
-/// The most of the kept feed the app reads: a feed it accepted, written again. Normalising can
-/// grow each notes address to at most MAX_URL bytes, about 350 KB over a 1 MiB feed in all.
 const MAX_CACHE: u64 = 2 * MAX_FEED;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -40,14 +31,11 @@ pub enum Product {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Channel {
-    /// The newest release on the stable channel.
     #[default]
     Stable,
-    /// The newest release on either channel ("Preview (latest)").
     Preview,
 }
 
-/// One release, after validation. Fields a later format adds are not kept.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Release {
     pub product: Product,
@@ -58,15 +46,10 @@ pub struct Release {
     pub notes: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notes_url: Option<String>,
-    /// An app release's signed update artifacts, by the updater's target name
-    /// (`linux-x86_64-appimage`, `windows-x86_64-set`, `darwin-aarch64-app`: one per system and
-    /// format). Only the app's own updater reads them (`updater`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub update: BTreeMap<String, UpdateArtifact>,
 }
 
-/// One update artifact: where it is, its updater signature and its exact size in bytes. Fields
-/// a later format adds are not kept.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct UpdateArtifact {
     pub url: String,
@@ -80,14 +63,11 @@ struct RawFeed {
     releases: Vec<Release>,
 }
 
-/// A feed that passed every check: a feed with any bad release is refused as a whole.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Feed {
     releases: Vec<(Version, Release)>,
 }
 
-/// An https address with a host and no user name or password, at most MAX_URL bytes both as given
-/// and as the URL parser writes it, as a feed or notes address must be. Returns the latter.
 pub fn https_url(s: &str) -> Result<String, String> {
     if s.len() > MAX_URL {
         return Err(format!("the address is longer than {MAX_URL} characters"));
@@ -102,7 +82,6 @@ pub fn https_url(s: &str) -> Result<String, String> {
     if !u.username().is_empty() || u.password().is_some() {
         return Err("the address may not hold a user name or password".into());
     }
-    // Normalising can percent-encode characters: what is kept must also fit.
     let u = u.to_string();
     if u.len() > MAX_URL {
         return Err(format!("the address is longer than {MAX_URL} characters"));
@@ -110,8 +89,6 @@ pub fn https_url(s: &str) -> Result<String, String> {
     Ok(u)
 }
 
-/// RFC 3339 in UTC, such as `2026-11-01T12:00:00Z` (fractions of a second allowed), on a day
-/// its month has. Leap seconds (second 60) are refused.
 fn utc_time(s: &str) -> bool {
     let b = s.as_bytes();
     let digits =
@@ -149,7 +126,6 @@ fn utc_time(s: &str) -> bool {
     (1..=days).contains(&n(8..10)) && n(11..13) < 24 && n(14..16) < 60 && n(17..19) < 60
 }
 
-/// A feed as the network sent it: at most MAX_FEED bytes, then every other check.
 pub fn parse_feed(bytes: &[u8]) -> Result<Feed, String> {
     if bytes.len() as u64 > MAX_FEED {
         return Err("the feed is larger than 1 MiB".into());
@@ -157,8 +133,6 @@ pub fn parse_feed(bytes: &[u8]) -> Result<Feed, String> {
     check_feed(bytes)
 }
 
-/// Every check but the network size limit. The kept copy goes through this alone: written again
-/// with normalised addresses it can be larger than the feed was, within MAX_CACHE.
 fn check_feed(bytes: &[u8]) -> Result<Feed, String> {
     let raw: RawFeed =
         serde_json::from_slice(bytes).map_err(|e| format!("the feed is not valid: {e}"))?;
@@ -236,7 +210,6 @@ fn check_feed(bytes: &[u8]) -> Result<Feed, String> {
 }
 
 impl Feed {
-    /// The release a channel offers for product: the highest version on it.
     pub fn latest(&self, product: Product, channel: Channel) -> Option<&Release> {
         self.releases
             .iter()
@@ -256,22 +229,18 @@ impl Feed {
     }
 }
 
-/// What the app keeps in its config folder, `release.json`, readable only by this user.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
-    /// The feed's address. Unset: no feed, and the app checks nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
     #[serde(default)]
     pub channel: Channel,
 }
 
-/// The last feed read from source, in the app's cache folder (`release-feed.json`).
 #[derive(Serialize, Deserialize)]
 struct CacheFile {
     source: String,
-    /// When it was read, in seconds since 1970.
     checked_at: u64,
     feed: serde_json::Value,
 }
@@ -282,10 +251,8 @@ struct Cached {
     feed: Feed,
 }
 
-/// Where a check's feed comes from: its trusted certificates (the public roots unless set).
 pub type Roots = Option<Arc<Vec<ureq::tls::Certificate<'static>>>>;
 
-/// The feed at source, read over https with no redirects.
 pub fn fetch(source: &str, roots: &Roots) -> Result<Vec<u8>, Problem> {
     use ureq::tls::{RootCerts, TlsConfig};
     let roots = match roots {
@@ -323,12 +290,8 @@ pub fn fetch(source: &str, roots: &Roots) -> Result<Vec<u8>, Problem> {
         .map_err(body_problem)
 }
 
-/// How long a download may wait for the server: to send the request, for the answer's head,
-/// and for each read of its body. Cancelling reaches a read that waits within this.
 pub const UPDATE_WAIT: Duration = Duration::from_secs(30);
 
-/// An update artifact at url, read as the feed is (https only, no redirects, the same roots), of
-/// exactly size bytes. progress hears the bytes read so far; once cancel is set the read stops.
 pub fn download(
     url: &str,
     roots: &Roots,
@@ -398,7 +361,6 @@ fn download_with(
         ));
     }
     let mut reader = resp.body_mut().with_config().limit(size + 1).reader();
-    // Grows as bytes arrive: an announced size reserves nothing.
     let mut bytes = Vec::new();
     let mut chunk = vec![0; 64 << 10];
     loop {
@@ -435,7 +397,6 @@ fn download_with(
     Ok(bytes)
 }
 
-/// What a failed read of the feed's body means: too large, or the connection failed.
 fn body_problem(e: ureq::Error) -> Problem {
     match e {
         ureq::Error::BodyExceedsLimit(_) => Problem {
@@ -451,12 +412,10 @@ fn body_problem(e: ureq::Error) -> Problem {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Problem {
-    /// The feed could not be reached at all, as when the computer is offline.
     pub offline: bool,
     pub message: String,
 }
 
-/// What the window may show about one product. No notes text and no addresses.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ProductView {
     pub installed: Option<String>,
@@ -470,7 +429,6 @@ pub struct LatestView {
     pub published: String,
     pub has_notes: bool,
     pub has_notes_url: bool,
-    /// Whether it is newer than the installed version; unset when that cannot be told.
     pub newer: Option<bool>,
 }
 
@@ -480,19 +438,14 @@ pub struct View {
     pub channel: Channel,
     pub app: ProductView,
     pub core: ProductView,
-    /// When the feed shown was read, in seconds since 1970.
     pub checked_at: Option<u64>,
-    /// Why the last check failed; the feed shown, if any, is the last good one.
     pub problem: Option<Problem>,
-    /// A feed change waits for its native confirmation.
     pub changing_source: bool,
 }
 
-/// A feed change the person asked for, waiting for its native confirmation.
 pub struct SourceChange {
     pub action: String,
     pub source: Option<String>,
-    /// The settings revision it was asked against: a change in between makes it stale.
     pub revision: u64,
 }
 
@@ -500,27 +453,21 @@ pub struct Releases {
     settings_path: PathBuf,
     cache_path: PathBuf,
     settings: Settings,
-    /// Why release.json could not be read: changes are refused until it is fixed.
     broken: Option<String>,
     cached: Option<Cached>,
     problem: Option<Problem>,
     pub change: Option<SourceChange>,
     revision: u64,
-    /// Bumped by each applied feed change, so a check of an earlier feed is never taken, even
-    /// when the address is the same again.
     source_revision: u64,
-    /// The latest check started: only its result is taken.
     checks: u64,
 }
 
-/// A check started by begin_check; its result counts only if it is still the latest one.
 pub struct Check {
     pub source: String,
     source_revision: u64,
     check: u64,
 }
 
-/// The file at path when it holds at most limit bytes; never reads more than limit + 1.
 fn read_limited(path: &Path, limit: u64) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
     let mut b = Vec::new();
@@ -542,7 +489,6 @@ fn now() -> u64 {
 
 impl Releases {
     pub fn open(settings_path: PathBuf, cache_path: PathBuf) -> Releases {
-        // A saved address passes the same checks as a new one, or the file counts as broken.
         let loaded = match read_limited(&settings_path, MAX_SETTINGS) {
             Ok(b) => serde_json::from_slice::<Settings>(&b)
                 .map_err(|e| e.to_string())
@@ -578,7 +524,6 @@ impl Releases {
         r
     }
 
-    /// The cache, when it is for the current source and still passes every check.
     fn load_cache(&self) -> Option<Cached> {
         let source = self.settings.source.as_ref()?;
         let bytes = read_limited(&self.cache_path, MAX_CACHE).ok()?;
@@ -627,7 +572,6 @@ impl Releases {
         self.save(s)
     }
 
-    /// Checks a requested feed address before it is offered for confirmation.
     pub fn check_source(&self, source: Option<&str>) -> Result<Option<String>, String> {
         if let Some(b) = &self.broken {
             return Err(format!("the release settings could not be read: {b}"));
@@ -642,7 +586,6 @@ impl Releases {
         Ok(source)
     }
 
-    /// Applies a confirmed feed change. The old feed's copy and problem go with the old source.
     pub fn apply_source(&mut self, source: Option<String>, revision: u64) -> Result<(), String> {
         if revision != self.revision {
             return Err("the release settings changed while the feed change waited".into());
@@ -659,7 +602,6 @@ impl Releases {
         Ok(())
     }
 
-    /// Starts a check of the current feed, if there is one.
     pub fn begin_check(&mut self) -> Option<Check> {
         let source = self.settings.source.clone()?;
         self.checks += 1;
@@ -670,12 +612,8 @@ impl Releases {
         })
     }
 
-    /// Takes the feed a check read, or the reason it could not be read, if that check is still
-    /// the latest of the current feed. A bad feed, or a problem, leaves the last good copy.
     pub fn checked(&mut self, check: &Check, read: Result<Vec<u8>, Problem>) {
         let source = check.source.as_str();
-        // A later check was started, or the feed changed (even back to this address) while this
-        // check ran: its result is stale.
         if check.check != self.checks
             || check.source_revision != self.source_revision
             || self.settings.source.as_deref() != Some(source)
@@ -716,7 +654,6 @@ impl Releases {
         }
     }
 
-    /// The release the current channel offers for product, from the last good feed.
     pub fn latest(&self, product: Product) -> Option<&Release> {
         let c = self.cached.as_ref()?;
         if Some(&c.source) != self.settings.source.as_ref() {
@@ -764,7 +701,6 @@ impl Releases {
     }
 }
 
-/// The version core reports in its status, if it is a short printable text.
 pub fn core_version(status: Option<&serde_json::Value>) -> Option<String> {
     let v = status?.get("version")?.as_str()?;
     (!v.is_empty() && v.len() <= MAX_VERSION && v.bytes().all(|b| b.is_ascii_graphic()))
@@ -799,7 +735,6 @@ mod tests {
             rel("core", "1.2.3", "stable"),
         ]))
         .unwrap();
-        // Versions compare as versions, not text: 0.10.0 is above 0.9.0, preview.10 above .2.
         assert_eq!(
             f.latest(Product::App, Channel::Stable).unwrap().version,
             "0.10.0"
@@ -808,7 +743,6 @@ mod tests {
             f.latest(Product::App, Channel::Preview).unwrap().version,
             "0.11.0-preview.10"
         );
-        // Preview (latest) includes stable releases: core has no preview, so its stable shows.
         assert_eq!(
             f.latest(Product::Core, Channel::Preview).unwrap().version,
             "1.2.3"
@@ -817,8 +751,6 @@ mod tests {
         assert!(only_preview.latest(Product::App, Channel::Stable).is_none());
     }
 
-    /// A server on a free port that answers one request with head, then body, then waits
-    /// stall before closing. Returns its address.
     fn serve(head: &'static str, body: &'static [u8], stall: Duration) -> String {
         use std::io::{Read, Write};
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -854,7 +786,6 @@ mod tests {
             Duration::ZERO,
         );
         assert_eq!(get(&ok, 5, s, &no).unwrap(), b"hello");
-        // The answer says another size than the feed.
         let other = serve(
             "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n",
             b"hello",
@@ -863,7 +794,6 @@ mod tests {
         assert!(get(&other, 10, s, &no)
             .unwrap_err()
             .contains("5 bytes, not the 10"));
-        // No length said: short and long bodies.
         let short = serve(
             "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n",
             b"hello",
@@ -882,8 +812,6 @@ mod tests {
             .contains("larger than the feed says"));
     }
 
-    // A server that stops sending: the download ends with the read timeout, and cancelling
-    // reaches the read that waits, within that timeout.
     #[test]
     fn a_stalled_update_download_times_out_and_can_be_cancelled() {
         use std::sync::atomic::{AtomicBool, Ordering};
@@ -924,7 +852,6 @@ mod tests {
             "waited {:?}",
             started.elapsed()
         );
-        // A server that never answers at all: the answer's head times out too.
         let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/update", silent.local_addr().unwrap());
         let started = Instant::now();
@@ -1029,7 +956,6 @@ mod tests {
         assert!(parse_feed(&vec![b' '; MAX_FEED as usize + 1])
             .unwrap_err()
             .contains("1 MiB"));
-        // Fields a later format adds are ignored, so later slices can add theirs.
         let mut extra = rel("app", "1.0.0", "stable");
         extra["artifacts"] = serde_json::json!({"linux-x86_64": {}});
         assert!(feed(serde_json::json!([extra])).is_ok());
@@ -1037,18 +963,14 @@ mod tests {
 
     #[test]
     fn addresses_keep_the_length_limit_after_normalising() {
-        // 2,020 bytes as given; each é becomes %C3%A9, so 6,020 once normalised.
         let long = format!("https://example.com/{}", "é".repeat(1000));
         assert!(long.len() <= MAX_URL);
         assert!(https_url(&long).unwrap_err().contains("longer"));
-        // What https_url returns, it accepts again: a kept feed reloads after a restart.
         let ok = format!("https://example.com/{}", "é".repeat(300));
         let normal = https_url(&ok).unwrap();
         assert_eq!(https_url(&normal).unwrap(), normal);
     }
 
-    /// What the browser may be given (`updates::open_external` checks it before any system call):
-    /// an https address with a host and no user, nothing else.
     #[test]
     fn only_https_addresses_reach_the_browser() {
         assert_eq!(
@@ -1093,12 +1015,10 @@ mod tests {
             assert!(utc_time(ok), "{ok}");
         }
         for bad in [
-            // Days a month does not have: February outside leap years (1900 is not one).
             "2026-02-29T00:00:00Z",
             "1900-02-29T00:00:00Z",
             "2026-04-31T00:00:00Z",
             "2026-02-31T00:00:00Z",
-            // Leap seconds are refused.
             "2026-12-31T23:59:60Z",
             "2026-11-01T12:00:00+01:00",
             "2026-13-01T12:00:00Z",
@@ -1160,14 +1080,12 @@ mod tests {
         r.checked(&src, Ok(b"{\"format\":1,\"releases\":[{}]}".to_vec()));
         assert_eq!(r.view("0.1.0", None).app.latest.unwrap().version, "0.2.0");
         r.set_channel(Channel::Preview).unwrap();
-        // After a restart: the same copy, the channel kept.
         let r2 = open();
         let v = r2.view("0.3.0", None);
         assert_eq!(v.channel, Channel::Preview);
         assert_eq!(v.checked_at, Some(at));
         assert_eq!(v.app.latest.as_ref().unwrap().version, "0.3.0-preview.1");
         assert_eq!(v.app.latest.unwrap().newer, Some(false));
-        // A different feed drops the copy.
         let mut r3 = open();
         let other = r3
             .check_source(Some("https://other.example/f.json"))
@@ -1180,8 +1098,6 @@ mod tests {
 
     #[test]
     fn a_kept_feed_reloads_when_normalising_made_it_larger_than_a_network_feed() {
-        // 256 notes addresses of 696 bytes that become 2,048 once normalised (é is %C3%A9), and
-        // notes that bring the feed just under 1 MiB as sent.
         let url = format!("https://example.com/{}", "é".repeat(338));
         let release = |i: usize, notes: &str| {
             serde_json::json!({"product": "app", "version": format!("1.0.{i}"), "channel": "stable",
@@ -1219,8 +1135,6 @@ mod tests {
         let mut r = Releases::open(d.join("release.json"), d.join("release-feed.json"));
         let a = r.check_source(Some("https://a.example/feed.json")).unwrap();
         r.apply_source(a.clone(), r.revision()).unwrap();
-        // Two checks overlap; the later one finishes first. The earlier one's failure does not
-        // replace its result.
         let earlier = r.begin_check().unwrap();
         let later = r.begin_check().unwrap();
         r.checked(&later, Ok(FEED.as_bytes().to_vec()));
@@ -1234,7 +1148,6 @@ mod tests {
         let v = r.view("0.1.0", None);
         assert_eq!(v.problem, None);
         assert_eq!(v.app.latest.unwrap().version, "0.2.0");
-        // A, then B, then A again: a check started under the first A is not taken.
         let stale = r.begin_check().unwrap();
         let b = r.check_source(Some("https://b.example/feed.json")).unwrap();
         r.apply_source(b, r.revision()).unwrap();
@@ -1243,7 +1156,6 @@ mod tests {
         let v = r.view("0.1.0", None);
         assert_eq!(v.checked_at, None);
         assert_eq!(v.app.latest, None);
-        // A check started now counts.
         let now = r.begin_check().unwrap();
         r.checked(&now, Ok(FEED.as_bytes().to_vec()));
         assert_eq!(r.view("0.1.0", None).app.latest.unwrap().version, "0.2.0");
@@ -1272,8 +1184,6 @@ mod tests {
     fn settings_that_cannot_be_used_are_kept_and_shown() {
         let d = dir();
         let path = d.join("release.json");
-        // Each loads as broken: the file stays as it is, changes are refused, and the window is
-        // told what to do.
         let padded = format!(
             "{{\"channel\": \"stable\"{}}}",
             " ".repeat(MAX_SETTINGS as usize)
@@ -1298,7 +1208,6 @@ mod tests {
             assert!(p.message.contains(why), "{}", p.message);
             assert!(p.message.contains("Fix or delete"), "{}", p.message);
         }
-        // A kept feed larger than the cache limit is not read.
         fs::write(&path, br#"{"source": "https://feed.example/feed.json"}"#).unwrap();
         let cache = d.join("release-feed.json");
         fs::write(&cache, vec![b' '; MAX_CACHE as usize + 1]).unwrap();

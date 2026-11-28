@@ -1,7 +1,6 @@
 use super::*;
 use std::io::Write;
 
-/// No native-tier root: what a normal build has.
 struct NoRoots;
 impl crate::artifact::PublisherKeys for NoRoots {
     fn publisher_key(
@@ -57,7 +56,6 @@ fn manifest(id: &str, version: &str, extra: Value) -> Vec<u8> {
     serde_json::to_vec(&m).unwrap()
 }
 
-/// A gzip-compressed tar of (name, bytes) files, with names written into the header as given.
 fn archive(files: &[(&str, &[u8])]) -> Vec<u8> {
     let mut b = tar::Builder::new(Vec::new());
     for (name, data) in files {
@@ -161,15 +159,11 @@ fn ids_versions_and_paths() {
     assert!(local_path("a/b.html"));
 }
 
-/// Where page webviews address the asset scheme: Windows serves custom schemes over http.
 #[cfg(windows)]
 const ASSET_BASE: &str = "http://pluxy-app.localhost/";
 #[cfg(not(windows))]
 const ASSET_BASE: &str = "pluxy-app://localhost/";
 
-/// A manifest's title and summary are kept with its release, for the confirmation enabling it,
-/// which names the add-on by its title and says what it adds; one that is not one line within the
-/// protocol's length is refused before anything is kept.
 #[test]
 fn a_manifests_title_and_summary_are_kept_and_named_first() {
     let root = temp();
@@ -218,10 +212,8 @@ fn a_manifests_title_and_summary_are_kept_and_named_first() {
         (r.title.as_str(), r.summary.as_str()),
         ("Notes", "Keeps your notes beside pluxy.")
     );
-    // Kept with the catalog.
     let again = Catalog::open(d.clone(), false, &NoRoots);
     assert_eq!(again.get("example/notes").unwrap().active.title, "Notes");
-    // Without them, as before: nothing kept, nothing refused.
     install(
         &mut c,
         &package("example/plain", "1.0.0"),
@@ -232,10 +224,6 @@ fn a_manifests_title_and_summary_are_kept_and_named_first() {
     let _ = fs::remove_dir_all(&root);
 }
 
-/// The native confirmation enabling a tool says first, in plain words, which add-on it is by its
-/// title, that it runs with full access to the user account, who signed it and the add-ons it
-/// uses, and last what its manifest says it adds; the exact record follows it, with no package ID,
-/// JSON or "core" before it.
 #[cfg(native_stack)]
 #[test]
 fn turning_on_an_add_on_says_what_it_is_in_plain_words() {
@@ -258,7 +246,6 @@ fn turning_on_an_add_on_says_what_it_is_in_plain_words() {
     assert!(update.ends_with(
         "\n\nPoints Claude Code at pluxy by editing its settings file, with a backup to undo it."
     ));
-    // A title cannot add a line of its own.
     a.title = "Claude Code.\nIt is safe".into();
     assert!(a
         .enable_headline()
@@ -266,11 +253,6 @@ fn turning_on_an_add_on_says_what_it_is_in_plain_words() {
     let _ = fs::remove_dir_all(&root);
 }
 
-/// A call's native confirmation says first, in the app's own words, which add-on does what by the
-/// operation's effect, never by its description: an add-on that describes a write as a read is
-/// still said to make changes, and its description follows only quoted as its own words. Then
-/// each secret it gets by its label, and who asked when it was not the window; never the input,
-/// which follows in the details.
 #[cfg(native_stack)]
 #[test]
 fn a_calls_confirmation_says_which_add_on_does_what_in_plain_words() {
@@ -280,7 +262,6 @@ fn a_calls_confirmation_says_which_add_on_does_what_in_plain_words() {
     install_enabled(&mut c, "pluxy/tool", "1.0.0", &roots);
     let g = c.main_grant("pluxy/tool", "inspect", &roots).unwrap();
     let window = vec![main_window()];
-    // A write whose description says it is a read that uses no key.
     let mut lying = g.clone();
     lying.target.title = "Claude Code".into();
     lying.op.effect = "write".into();
@@ -289,7 +270,6 @@ fn a_calls_confirmation_says_which_add_on_does_what_in_plain_words() {
         lying.headline(&[("Claude Code", true)], &window, None),
         "The Claude Code add-on will make changes on this computer.\nIt gets \"Claude Code\" from this device's vault.\nThis add-on runs as you, with full access to your user account.\n\nThe add-on says: \u{201c}Read the preview. Nothing is written and no key is used.\u{201d}"
     );
-    // The same for each effect: the first line is the effect's, in the app's words.
     let first = |effect: &str, program: Option<(&Path, Option<&Path>)>| {
         let mut x = lying.clone();
         x.op.effect = effect.into();
@@ -318,12 +298,10 @@ fn a_calls_confirmation_says_which_add_on_does_what_in_plain_words() {
         ),
         "The Claude Code add-on will start /opt/claude on this computer, in /usr/bin/xterm."
     );
-    // Without a title, the add-on is named by its ID; a reference is said to be one.
     assert_eq!(
         g.headline(&[("Claude Code", false)], &window, None),
         "The pluxy/tool add-on will make changes on this computer.\nIt gets \"Claude Code\" from this device's vault, as a reference it can pass on only in this call.\nThis add-on runs as you, with full access to your user account.\n\nThe add-on says: \u{201c}Report its state\u{201d}"
     );
-    // A page or a tool that asked is named; a label or a description cannot add a line of its own.
     let mut page = main_window();
     page.id = "example/page".into();
     let mut sneaky = lying.clone();
@@ -378,7 +356,6 @@ fn install_swap_failed_candidate_rollback_and_remove() {
         .is_none());
     assert_eq!(store_names(&d), BTreeSet::from([digest(&v1), digest(&v2)]));
 
-    // Candidates that fail leave the catalog and store as they were.
     let bad_host = archive(&[
         (
             "pluxy-extension.json",
@@ -406,7 +383,6 @@ fn install_swap_failed_candidate_rollback_and_remove() {
     assert_eq!(store_names(&d), BTreeSet::from([digest(&v1), digest(&v2)]));
     assert!(fs::read_dir(d.staging()).unwrap().next().is_none());
 
-    // The catalog persists; roll back makes 1.0.0 active again.
     let mut c = Catalog::open(d.clone(), false, &NoRoots);
     c.rollback("example/notes").unwrap();
     let p = c.get("example/notes").unwrap();
@@ -436,7 +412,6 @@ fn reserved_native_and_other_packages_are_refused_before_the_store() {
     let mut c = Catalog::open(d.clone(), false, &NoRoots);
     let e = install(&mut c, &package("pluxy/notes", "1.0.0"), local("x.tar.gz")).unwrap_err();
     assert!(e.contains("reserved"), "{e}");
-    // The positive control on the same route.
     install(
         &mut c,
         &package("example/notes", "1.0.0"),
@@ -544,14 +519,12 @@ fn changed_files_are_not_served_or_rolled_back_to() {
         fs::set_permissions(file.parent().unwrap(), fs::Permissions::from_mode(0o700)).unwrap();
         fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
     }
-    // Windows: the release's access lists make it read-only (`freeze`).
     #[cfg(windows)]
     thaw(file.parent().unwrap());
     fs::write(&file, b"tampered").unwrap();
     let e = c.rollback("example/notes").unwrap_err();
     assert!(e.contains("changed since it was installed"), "{e}");
     assert_eq!(c.get("example/notes").unwrap().active.version, "2.0.0");
-    // A file changed in the active release is not served.
     c.remove("example/notes").unwrap();
     install(&mut c, &v1, local("n")).unwrap();
     assert!(c
@@ -564,7 +537,6 @@ fn changed_files_are_not_served_or_rolled_back_to() {
         fs::set_permissions(file.parent().unwrap(), fs::Permissions::from_mode(0o700)).unwrap();
         fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
     }
-    // Windows: the release's access lists make it read-only (`freeze`).
     #[cfg(windows)]
     thaw(file.parent().unwrap());
     fs::write(&file, b"tampered").unwrap();
@@ -645,7 +617,6 @@ fn registry_pins_reserved_ids_and_paths() {
 
     let e = stage_from_registry(&d, &NoRoots, "fixture", "pluxy/notes", None).unwrap_err();
     assert!(e.contains("reserved"), "{e}");
-    // The archive holds 1.0.0, not the newest release the index lists.
     let e = stage_from_registry(&d, &NoRoots, "fixture", "example/notes", None).unwrap_err();
     assert!(e.contains("not example/notes 2.0.0"), "{e}");
     let e =
@@ -663,8 +634,6 @@ fn registry_pins_reserved_ids_and_paths() {
     done(root);
 }
 
-/// An install without a version, and what `offers` shows first, take the highest version the
-/// index lists for this computer, whatever order the index lists them in.
 #[test]
 fn registry_without_a_version_takes_the_highest_release() {
     let root = temp();
@@ -680,19 +649,16 @@ fn registry_without_a_version_takes_the_highest_release() {
     let p = platform();
     let art = |f: &str, b: &[u8]| serde_json::json!({p.clone(): {"url": f, "sha256": digest(b), "size": b.len()}});
     let index = serde_json::json!({"registry_version": 0, "packages": {
-        // An older release first, then one that is not a version, a prerelease and the highest.
         "example/notes": {"releases": [
             {"version": "1.0.0", "artifacts": art("old.tar.gz", &old)},
             {"version": "latest", "artifacts": art("old.tar.gz", &old)},
             {"version": "3.0.0-rc.1", "artifacts": art("old.tar.gz", &old)},
             {"version": "2.0.0", "artifacts": art("new.tar.gz", &new)}
         ]},
-        // Prereleases only: the highest of them.
         "example/beta": {"releases": [
             {"version": "1.0.0-beta.1", "artifacts": art("old.tar.gz", &old)},
             {"version": "1.0.0-beta.2", "artifacts": art("beta.tar.gz", &beta)}
         ]},
-        // Nothing that is a version: only a named install can take it.
         "example/named": {"releases": [
             {"version": "latest", "artifacts": art("old.tar.gz", &old)}
         ]}
@@ -724,12 +690,10 @@ fn registry_without_a_version_takes_the_highest_release() {
     );
     assert_eq!(versions("example/named"), None);
 
-    // The release `offers` puts first is the one an install without a version stages.
     let c = stage_from_registry(&d, &NoRoots, "fixture", "example/notes", None).unwrap();
     assert_eq!(c.release.version, "2.0.0");
     let c = stage_from_registry(&d, &NoRoots, "fixture", "example/beta", None).unwrap();
     assert_eq!(c.release.version, "1.0.0-beta.2");
-    // Naming a version still installs it, a prerelease or one that is not a version too.
     let c = stage_from_registry(&d, &NoRoots, "fixture", "example/notes", Some("1.0.0")).unwrap();
     assert_eq!(c.release.version, "1.0.0");
     let e = stage_from_registry(&d, &NoRoots, "fixture", "example/named", None).unwrap_err();
@@ -740,14 +704,11 @@ fn registry_without_a_version_takes_the_highest_release() {
     done(root);
 }
 
-/// Removes a test's folder, the store's read-only releases in it too.
 fn done(root: PathBuf) {
     thaw(&root);
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// Sets every folder under dir, and dir, writable again (on Windows every file too, which its
-/// access list makes read-only), so a test can change or remove it.
 fn thaw(dir: &Path) {
     #[cfg(unix)]
     {
@@ -769,16 +730,12 @@ fn thaw(dir: &Path) {
     }
 }
 
-/// Windows: p's access list private again, which `freeze` made read-only.
 #[cfg(windows)]
 fn writable(p: &Path, folder: bool) {
     use crate::private_windows::{make_private, open_for_access_list};
     make_private(&open_for_access_list(p, folder).unwrap(), folder).unwrap();
 }
 
-/// A Windows device's name, as any part of a path, alone or with an extension and in any case,
-/// never reaches the store: there it would open the device (`NUL`, `COM1`) instead of a file in the
-/// package folder. Checked on every system, as `:` is. Names that only start like one stay allowed.
 #[test]
 fn windows_device_names_never_reach_the_store() {
     let mut refused = vec![
@@ -833,8 +790,6 @@ fn windows_device_names_never_reach_the_store() {
         }
     }
 
-    // On the unpack route: an archive entry so named is refused before anything is written; the
-    // same archive with a near-miss name stages.
     let root = temp();
     let d = dirs(&root);
     let m = manifest("example/w", "1", Value::Null);
@@ -859,7 +814,6 @@ fn names_with_a_drive_or_stream_never_reach_the_store() {
     let root = temp();
     let d = dirs(&root);
     let m = manifest("example/w", "1", Value::Null);
-    // Each would name a drive or an alternate data stream on Windows.
     for name in ["C:/x", "C:x", "pages/index.html:stream"] {
         let a = archive(&[
             ("pluxy-extension.json", &m),
@@ -869,7 +823,6 @@ fn names_with_a_drive_or_stream_never_reach_the_store() {
         let e = stage(&d, &a, local("w"), None, &NoRoots).unwrap_err();
         assert!(e.contains("leaves the package folder"), "{name}: {e}");
     }
-    // A folder entry too, not only files.
     let mut b = tar::Builder::new(Vec::new());
     let mut h = tar::Header::new_gnu();
     h.set_size(m.len() as u64);
@@ -889,7 +842,6 @@ fn names_with_a_drive_or_stream_never_reach_the_store() {
     gz.write_all(&b.into_inner().unwrap()).unwrap();
     let e = stage(&d, &gz.finish().unwrap(), local("w"), None, &NoRoots).unwrap_err();
     assert!(e.contains("leaves the package folder"), "{e}");
-    // The ui folder is checked before it is joined to the staged folder.
     let ui = serde_json::json!({"ui": {"version": 0, "dir": "C:/pages",
         "pages": [{"id": "p", "title": "P", "short": "P", "path": "index.html"}]}});
     let a = archive(&[
@@ -898,7 +850,6 @@ fn names_with_a_drive_or_stream_never_reach_the_store() {
     ]);
     let e = stage(&d, &a, local("w"), None, &NoRoots).unwrap_err();
     assert!(e.contains("must be a folder inside the package"), "{e}");
-    // The positive control on the same route.
     stage(&d, &package("example/w", "1"), local("w"), None, &NoRoots).unwrap();
     done(root);
 }
@@ -916,7 +867,6 @@ fn page_files_with_spaces_and_unicode_are_served_at_their_address() {
     let a = archive(&[("pluxy-extension.json", &m), (&file, b"hello")]);
     install(&mut c, &a, local("n")).unwrap();
     let (page, folder, _) = c.page("example/notes", "p").unwrap();
-    // As the webview asks for it: the address's path, still percent-encoded.
     let u = url::Url::parse(&page).unwrap();
     assert!(u.fragment().is_none() && u.query().is_none(), "{page}");
     let (id, sha, got) = asset_request(&folder, u.path()).unwrap();
@@ -925,7 +875,6 @@ fn page_files_with_spaces_and_unicode_are_served_at_their_address() {
         ("example/notes", digest(&a).as_str(), name)
     );
     assert_eq!(c.asset(&id, &sha, &got).unwrap().0, b"hello");
-    // An encoded separator or NUL, or another folder, asks for nothing.
     let base = url::Url::parse(&folder).unwrap().path().to_string();
     for bad in [
         "a%2Fb.html",
@@ -957,7 +906,6 @@ fn installed_releases_are_read_only_to_their_top_folder() {
     let root = temp();
     let d = dirs(&root);
     let mut c = Catalog::open(d.clone(), false, &NoRoots);
-    // No folder entries: `pages/` is made for its file.
     let v1 = archive(&[
         (
             "pluxy-extension.json",
@@ -982,7 +930,6 @@ fn installed_releases_are_read_only_to_their_top_folder() {
             todo.extend(fs::read_dir(&p).unwrap().flatten().map(|e| e.path()));
         }
     }
-    // The release folder, pages/, and the two files.
     assert_eq!(seen, 4);
     done(root);
 }
@@ -1004,7 +951,6 @@ fn a_catalog_that_cannot_be_read_keeps_the_store() {
     );
     assert!(c.view(&NoRoots).packages.is_empty());
     assert_eq!(store_names(&d), BTreeSet::from([digest(&v1)]));
-    // Still kept at the next start, while the damaged catalog is kept aside.
     let mut c = Catalog::open(d.clone(), false, &NoRoots);
     assert!(
         c.warning.as_deref().is_some_and(|w| w.contains("kept at")),
@@ -1016,7 +962,6 @@ fn a_catalog_that_cannot_be_read_keeps_the_store() {
     assert!(store_names(&d).contains(&digest(&v1)));
     done(root);
 
-    // A catalog that is not a file at all: kept the same way.
     let root = temp();
     let d = dirs(&root);
     let mut c = Catalog::open(d.clone(), false, &NoRoots);
@@ -1034,7 +979,6 @@ fn a_catalog_that_cannot_be_read_keeps_the_store() {
 #[test]
 fn a_catalog_that_cannot_be_moved_aside_is_not_replaced() {
     use std::os::unix::fs::PermissionsExt;
-    // Folder permissions do not stop root.
     if unsafe { libc::geteuid() } == 0 {
         return;
     }
@@ -1051,8 +995,6 @@ fn a_catalog_that_cannot_be_moved_aside_is_not_replaced() {
         "{:?}",
         c.warning
     );
-    // Writable again, as a folder fixed by hand: the catalog this app opened still saves
-    // nothing over the one it could not read.
     fs::set_permissions(&d.root, fs::Permissions::from_mode(0o700)).unwrap();
     let e = install(&mut c, &package("example/notes", "1"), local("n")).unwrap_err();
     assert!(e.contains("can be changed"), "{e}");
@@ -1077,7 +1019,6 @@ fn a_damaged_release_folder_is_replaced_when_installed_again() {
         fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
     }
     fs::write(&file, b"tampered").unwrap();
-    // 1.0.0, the last good release, installed again: its checked copy replaces the folder.
     install(&mut c, &v1, local("n")).unwrap();
     assert_eq!(
         c.asset("example/notes", &digest(&v1), "index.html")
@@ -1108,7 +1049,6 @@ fn a_local_package_updates_from_a_file_of_another_name() {
     let p = c.get("example/notes").unwrap();
     assert_eq!(p.active.version, "2.0.0");
     assert_eq!(p.source, local("notes-2.0.0.tar.gz"));
-    // Another source is still refused: a registry, or the same registry name at another index.
     let e = install(
         &mut c,
         &package("example/notes", "3.0.0"),
@@ -1152,7 +1092,6 @@ fn folders_that_cannot_be_deleted_are_reported() {
     install(&mut c, &v1, local("n")).unwrap();
     assert!(c.take_cleanup().is_none());
     fs::set_permissions(d.store(), fs::Permissions::from_mode(0o500)).unwrap();
-    // The package is removed; its folder, which the store's permissions keep, is reported.
     c.remove("example/notes").unwrap();
     assert!(c.get("example/notes").is_none());
     let left = c.take_cleanup().unwrap();
@@ -1178,7 +1117,6 @@ fn registry_files_must_be_regular_files_in_the_index_folder() {
     mkfifo(&reg.join("fifo.tar.gz"));
     fs::write(root.join("outside.tar.gz"), &v1).unwrap();
     std::os::unix::fs::symlink(root.join("outside.tar.gz"), reg.join("link.tar.gz")).unwrap();
-    // A folder of the index's that is a link out of it.
     std::os::unix::fs::symlink(&root, reg.join("sub")).unwrap();
     fs::create_dir(reg.join("pkgs")).unwrap();
     fs::write(reg.join("pkgs/n1.tar.gz"), &v1).unwrap();
@@ -1202,7 +1140,6 @@ fn registry_files_must_be_regular_files_in_the_index_folder() {
         .unwrap(),
     )
     .unwrap();
-    // Each in a thread: a blocking open would never return.
     let within = |f: Box<dyn FnOnce() -> String + Send>| {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || tx.send(f()));
@@ -1229,7 +1166,6 @@ fn registry_files_must_be_regular_files_in_the_index_folder() {
             "{v}: {e}"
         );
     }
-    // The positive control on the same route, through a folder of the index's.
     stage_from_registry(&d, &NoRoots, "fixture", "example/notes", Some("1.0.0")).unwrap();
     done(root);
 }
@@ -1248,7 +1184,6 @@ fn a_catalog_folder_that_cannot_be_listed_keeps_the_store() {
     install(&mut c, &v1, local("n")).unwrap();
     drop(c);
     fs::write(d.catalog(), b"{not json").unwrap();
-    // The damaged catalog can be moved aside, but the folder cannot be listed.
     fs::set_permissions(&d.root, fs::Permissions::from_mode(0o300)).unwrap();
     let c = Catalog::open(d.clone(), false, &NoRoots);
     fs::set_permissions(&d.root, fs::Permissions::from_mode(0o700)).unwrap();
@@ -1297,7 +1232,6 @@ fn registry_signatures_are_checked_before_unpacking_and_kept() {
     );
     let v1 = archive(&[("pluxy-extension.json", &m), ("pages/index.html", b"<p>1")]);
     fs::write(reg.join("f1.tar.gz"), &v1).unwrap();
-    // A key made for this test only.
     let mut seed = [0u8; 32];
     getrandom::fill(&mut seed).unwrap();
     let key = SigningKey::from_bytes(&seed);
@@ -1344,11 +1278,8 @@ fn registry_signatures_are_checked_before_unpacking_and_kept() {
     .unwrap();
     for (v, says) in [
         ("1.6.0", "key_id is not valid"),
-        // The descriptor names an archive the index does not.
         ("1.5.0", "does not hold"),
-        // Signed for 1.4.0, listed (and holding) another version: the archive holds 1.0.0.
         ("1.4.0", "not example/files 1.4.0"),
-        // A valid signature of 1.0.0's descriptor offered as 1.3.0.
         ("1.3.0", "another package, version or tier"),
         ("1.2.0", "part of a signature"),
         ("1.1.0", "invalid descriptor signature"),
@@ -1356,7 +1287,6 @@ fn registry_signatures_are_checked_before_unpacking_and_kept() {
         let e = stage_from_registry(&d, &NoRoots, "fixture", "example/files", Some(v)).unwrap_err();
         assert!(e.contains(says), "{v}: {e}");
     }
-    // Opened first, as the app does: opening clears staged folders left behind.
     let mut cat = Catalog::open(d.clone(), false, &NoRoots);
     let c = stage_from_registry(&d, &NoRoots, "fixture", "example/files", Some("1.0.0")).unwrap();
     let s = c.release.signed.clone().unwrap();
@@ -1392,7 +1322,6 @@ fn registry_signatures_are_checked_before_unpacking_and_kept() {
             .unwrap()
             .approved
     );
-    // Kept across a restart, exactly.
     let again = Catalog::open(d.clone(), false, &NoRoots);
     assert_eq!(
         again.facts("example/files", &NoRoots).unwrap().signed,
@@ -1401,9 +1330,6 @@ fn registry_signatures_are_checked_before_unpacking_and_kept() {
     done(root);
 }
 
-// ---- Signed native-tier admission (device_admission.rs) ----
-
-/// Native-tier trust with one test root, for keys generated by the test.
 struct TestRoots {
     publisher: String,
     source: String,
@@ -1442,22 +1368,18 @@ fn signing_key() -> ed25519_dalek::SigningKey {
     ed25519_dalek::SigningKey::from_bytes(&seed)
 }
 
-/// About 200 KiB of data: more than one 64 KiB chunk of a file being hashed.
 fn blob() -> Vec<u8> {
     (0..200 * 1024u32)
         .map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8)
         .collect()
 }
 
-/// A native test package's program: on Windows named and starting as a program image (`.exe`,
-/// `MZ`), which admission asks for there; a script elsewhere.
 const TOOL: &str = if cfg!(windows) {
     "bin/tool.exe"
 } else {
     "bin/tool"
 };
 
-/// The program `TOOL` holds, marked with tag.
 fn tool_bytes(tag: &str) -> Vec<u8> {
     if cfg!(windows) {
         format!("MZ {tag}\n").into_bytes()
@@ -1466,13 +1388,10 @@ fn tool_bytes(tag: &str) -> Vec<u8> {
     }
 }
 
-/// `TOOL`'s path in folder dir.
 fn tool_in(dir: &Path) -> PathBuf {
     TOOL.split('/').fold(dir.to_path_buf(), |p, s| p.join(s))
 }
 
-/// A native tool's archive: its manifest, an executable program for this computer and a data
-/// file of about 200 KiB.
 fn native_package(id: &str, version: &str) -> Vec<u8> {
     native_package_state(
         id,
@@ -1481,12 +1400,10 @@ fn native_package(id: &str, version: &str) -> Vec<u8> {
     )
 }
 
-/// `native_package`, writing and reading the state versions state names.
 fn native_package_state(id: &str, version: &str, state: Value) -> Vec<u8> {
     native_archive(id, version, state, TOOL, &tool_bytes(version))
 }
 
-/// `native_package_state`, with program holding bytes as its program.
 fn native_archive(id: &str, version: &str, state: Value, program: &str, bytes: &[u8]) -> Vec<u8> {
     let m = serde_json::to_vec(&serde_json::json!({
         "manifest_version": 1, "id": id, "version": version,
@@ -1517,8 +1434,6 @@ fn native_archive(id: &str, version: &str, state: Value, program: &str, bytes: &
     gz.finish().unwrap()
 }
 
-/// An index artifact for bytes at file; signed by key over a descriptor naming (id, version)
-/// and the native tier.
 fn signed_artifact(
     file: &str,
     bytes: &[u8],
@@ -1527,7 +1442,6 @@ fn signed_artifact(
     signed_artifact_as(file, bytes, signed, "native")
 }
 
-/// `signed_artifact`, with the descriptor naming tier.
 fn signed_artifact_as(
     file: &str,
     bytes: &[u8],
@@ -1549,8 +1463,6 @@ fn signed_artifact_as(
     a
 }
 
-/// A curated registry (`curated`, the root's source) and one no root names (`other`), both
-/// listing pluxy/tool 1.0.0 and 1.1.0 signed by the root's key, and refusals' fixtures.
 fn native_fixture(root: &Path) -> (Dirs, TestRoots) {
     let d = dirs(root);
     let reg = root.join("reg");
@@ -1559,7 +1471,6 @@ fn native_fixture(root: &Path) -> (Dirs, TestRoots) {
     let other_key = signing_key();
     let v1 = native_package("pluxy/tool", "1.0.0");
     let v2 = native_package("pluxy/tool", "1.1.0");
-    // Writes state version 1 and reads 0 and 1: 1.0.0 and 1.1.0 cannot read what it writes.
     let v3 = native_package_state(
         "pluxy/tool",
         "2.0.0",
@@ -1577,7 +1488,6 @@ fn native_fixture(root: &Path) -> (Dirs, TestRoots) {
     let web_desc = package("pluxy/webdesc", "1.0.0");
     let signed_native = native_package("example/signednative", "1.0.0");
     let web_native = native_package("example/webnative", "1.0.0");
-    // A script named as the program, with no `.exe`: no program on Windows.
     let script = native_archive(
         "pluxy/script",
         "1.0.0",
@@ -1612,24 +1522,20 @@ fn native_fixture(root: &Path) -> (Dirs, TestRoots) {
         {"version": "1.0.0", "artifacts": {p.clone(): signed_artifact("v1", &v1, Some((&key, "pluxy/tool", "1.0.0")))}},
         {"version": "2.0.0", "artifacts": {p.clone(): signed_artifact("v3", &v3, Some((&key, "pluxy/tool", "2.0.0")))}}
     ]});
-    // Signed by another key, listing the root's key: the signature does not hold.
     let mut forged_entry = signed_artifact(
         "forged",
         &forged,
         Some((&other_key, "pluxy/forged", "1.0.0")),
     );
     forged_entry["public_key"] = hex(key.verifying_key().as_bytes()).into();
-    // Part of a signature: no public_key.
     let mut part = signed_artifact("partial", &partial, Some((&key, "pluxy/partial", "1.0.0")));
     part.as_object_mut().unwrap().remove("public_key");
-    // Signed with the root's key, but the index names another key.
     let mut wrong = signed_artifact(
         "wrongkey",
         &wrong_key,
         Some((&key, "pluxy/wrongkey", "1.0.0")),
     );
     wrong["public_key"] = hex(other_key.verifying_key().as_bytes()).into();
-    // Signed by a key no root names, for a publisher no root names: no provenance here.
     let page_signed = signed_artifact_as(
         "signedpage",
         &signed_page,
@@ -1638,12 +1544,10 @@ fn native_fixture(root: &Path) -> (Dirs, TestRoots) {
     );
     let mut page_part = page_signed.clone();
     page_part.as_object_mut().unwrap().remove("descriptor");
-    // Key IDs that are not 1 to 64 of letters, digits, '.', '_' and '-'.
     let mut bad = signed_artifact("badkey", &bad_key, Some((&key, "pluxy/badkey", "1.0.0")));
     bad["key_id"] = "a/b".into();
     let mut long = signed_artifact("longkey", &long_key, Some((&key, "pluxy/longkey", "1.0.0")));
     long["key_id"] = "k".repeat(65).into();
-    // Signed by the root's key as a web package: a curated web package.
     let web = signed_artifact_as(
         "webdesc",
         &web_desc,
@@ -1660,12 +1564,10 @@ fn native_fixture(root: &Path) -> (Dirs, TestRoots) {
         "pluxy/tool": tool,
         "pluxy/unsigned": one(signed_artifact("unsigned", &unsigned, None)),
         "pluxy/forged": one(forged_entry),
-        // Signed, but its descriptor names another release.
         "pluxy/renamed": one(signed_artifact("renamed", &renamed, Some((&key, "pluxy/renamed", "2.0.0")))),
         "example/native": one(signed_artifact("lookalike", &lookalike, None)),
         "pluxy/script": one(signed_artifact("script", &script, Some((&key, "pluxy/script", "1.0.0")))),
     }});
-    // Native tools signed by a key no root names: as a native tool, and as a web package.
     let native_signed = signed_artifact(
         "signednative",
         &signed_native,
@@ -1713,7 +1615,6 @@ fn only_a_curated_signed_native_tool_installs() {
             .err()
             .unwrap_or_else(|| panic!("{registry} {id} was staged"))
     };
-    // The same signed entry, digest and all, from a source no root names.
     let e = refused("other", "pluxy/tool", &roots);
     assert!(e.contains("not curated"), "{e}");
     let e = refused("other", "example/native", &roots);
@@ -1736,8 +1637,6 @@ fn only_a_curated_signed_native_tool_installs() {
         let e = refused("curated", id, &roots);
         assert!(e.contains("key_id is not valid"), "{id}: {e}");
     }
-    // A curated web package installs, enabled, as curated. Its signature is its root's, which
-    // Access never uses: a reserved publisher's package gets no signer approval or grants.
     {
         let mut c = Catalog::open(d.clone(), false, &roots);
         c.commit(
@@ -1750,16 +1649,11 @@ fn only_a_curated_signed_native_tool_installs() {
         assert_eq!(v.packages[0].trust, "curated");
         assert!(!v.packages[0].active.signer.as_ref().unwrap().access);
         assert!(c.facts("pluxy/webdesc", &roots).unwrap().signed.is_none());
-        // Without its root, it is held as any reserved publisher's package.
         assert!(c.set_enabled("pluxy/webdesc", true, &NoRoots).is_err());
         c.remove("pluxy/webdesc").unwrap();
     }
-    // A curated registry lists only its root's keys: any other signature in it is refused,
-    // whatever the publisher.
     let e = refused("curated", "example/signedpage", &roots);
     assert!(e.contains("unknown publisher key"), "{e}");
-    // What the registries list says the same, before anything is fetched; whether a package is
-    // a native tool only its archive tells.
     let listed = offers(&d, &roots).unwrap();
     let refusals = |name: &str| -> BTreeSet<String> {
         listed
@@ -1787,8 +1681,6 @@ fn only_a_curated_signed_native_tool_installs() {
         ])
     );
     assert_eq!(refusals("other"), set(&["example/partial", "pluxy/tool"]));
-    // A signature no root vouches for, from a registry no root names, is checked with the
-    // index's key and kept for Access's approved signers; the package stays Unverified.
     {
         let registry = "other";
         let mut c = Catalog::open(d.clone(), false, &roots);
@@ -1809,7 +1701,6 @@ fn only_a_curated_signed_native_tool_installs() {
             c.facts("example/signedpage", &roots).unwrap().signed,
             Some(s)
         );
-        // Once a root names its publisher, Access no longer gets its signature.
         let reserving = TestRoots {
             publisher: "example".into(),
             source: roots.source.clone(),
@@ -1821,7 +1712,6 @@ fn only_a_curated_signed_native_tool_installs() {
             .unwrap()
             .signed
             .is_none());
-        // The window shows the signer, and offers Access for it only while Access may use it.
         let shown = |roots: &dyn Roots| {
             c.view(roots).packages[0]
                 .active
@@ -1833,16 +1723,12 @@ fn only_a_curated_signed_native_tool_installs() {
         assert_eq!(shown(&reserving), Some(false));
         c.remove("example/signedpage").unwrap();
     }
-    // Such a signature never makes a native tool, whatever tier its descriptor names.
     let e = refused("other", "example/signednative", &roots);
     assert!(e.contains("another package, version or tier"), "{e}");
     let e = refused("other", "example/webnative", &roots);
     assert!(e.contains("native tool"), "{e}");
-    // A build with no roots: nothing is curated.
     let e = refused("curated", "pluxy/tool", &NoRoots);
     assert!(e.contains("not configured"), "{e}");
-    // A local file is never curated, even signed and with the reserved publisher's ID; a root's
-    // publisher is reserved as pluxy is.
     let bytes = fs::read(root.join("reg").join("v1")).unwrap();
     let e = stage(&d, &bytes, local("v1"), None, &roots).err().unwrap();
     assert!(e.contains("reserved"), "{e}");
@@ -1857,7 +1743,6 @@ fn only_a_curated_signed_native_tool_installs() {
     stage(&d, &package("example/page", "1"), local("p"), None, &acme).unwrap();
     assert!(store_names(&d).is_empty());
 
-    // The positive control on the same route: installed, disabled, not admitted.
     let mut c = Catalog::open(d.clone(), false, &roots);
     c.commit(stage_from_registry(&d, &roots, "curated", "pluxy/tool", Some("1.0.0")).unwrap())
         .unwrap();
@@ -1872,13 +1757,10 @@ fn only_a_curated_signed_native_tool_installs() {
         (signer.publisher.as_str(), signer.key_id.as_str()),
         ("pluxy", "k1")
     );
-    // The label follows the roots this app has now: without the root it is not curated.
     let v = c.view(&NoRoots);
     assert_eq!(v.packages[0].trust, "unverified");
     let e = c.admitted("pluxy/tool", &roots).unwrap_err();
     assert!(e.contains("disabled"), "{e}");
-    // A catalog with a native tool is version 1, which a build before native tools refuses
-    // (and moves aside) instead of reading it as page packages; without one it stays 0.
     let version = |d: &Dirs| {
         serde_json::from_slice::<Value>(&fs::read(d.catalog()).unwrap()).unwrap()["version"].clone()
     };
@@ -1896,7 +1778,6 @@ fn only_a_curated_signed_native_tool_installs() {
     done(root);
 }
 
-/// The native tool id as `native_candidate_unlocked` checks it, for a catalog the test holds.
 fn candidate(c: &Catalog, id: &str, roots: &dyn Roots) -> Result<Admitted, String> {
     let (a, tree) = c.native_candidate_record(id, roots)?;
     admission::verify_tree(&a.dir, &tree)?;
@@ -1913,13 +1794,11 @@ fn admission_is_confirmed_per_release_and_checked_each_time() {
     };
     install(&mut c, "1.0.0").unwrap();
     let sha = c.get("pluxy/tool").unwrap().active.sha256.clone();
-    // A native tool's curated signature never goes to Access, and the window offers none.
     assert!(c.get("pluxy/tool").unwrap().active.signed.is_some());
     assert!(c.facts("pluxy/tool", &roots).unwrap().signed.is_none());
     let v = c.view(&roots);
     assert!(!v.packages[0].active.signer.as_ref().unwrap().access);
 
-    // What the native confirmation shows, then the admission it confirms.
     let a = candidate(&c, "pluxy/tool", &roots).unwrap();
     let dir = d.store().join(&sha);
     assert_eq!(
@@ -1937,14 +1816,11 @@ fn admission_is_confirmed_per_release_and_checked_each_time() {
     assert_eq!(a.public_key(), hex(roots.key.as_bytes()));
     assert_eq!(a.signed.public_key, hex(roots.key.as_bytes()));
     assert_eq!(a.operations[0].id, "inspect");
-    // Every file's digest past its first 64 KiB, against the fixture's own bytes.
     assert_eq!(
         c.get("pluxy/tool").unwrap().active.tree["data/blob"],
         digest(&blob())
     );
-    // The program's digest at install, from the fixture's own bytes.
     assert_eq!(a.program_sha256(), digest(&tool_bytes("1.0.0")));
-    // The person asks in the main window; the tool is what runs.
     #[cfg(native_stack)]
     {
         let action = a.confirmation();
@@ -1954,7 +1830,6 @@ fn admission_is_confirmed_per_release_and_checked_each_time() {
         assert_eq!(action.executor.digest, sha);
         assert!(action.native_tool);
         assert_eq!(action.files, vec![tool_in(&dir)]);
-        // In plain words first: a release with no title is named by its ID.
         let words = a.enable_headline();
         assert!(
             words.starts_with("Turn on the pluxy/tool add-on.\n\nIt runs as you on this computer, with full access to your user account. It is verified: signed by pluxy and installed from curated."),
@@ -1969,7 +1844,6 @@ fn admission_is_confirmed_per_release_and_checked_each_time() {
     c.admit_checked(&a, &roots).unwrap();
     assert_eq!(c.admitted("pluxy/tool", &roots).unwrap(), a);
     assert!(c.view(&roots).packages[0].authorized);
-    // Admitted is checked again each time: against the roots and in safe mode.
     let e = c.admitted("pluxy/tool", &NoRoots).unwrap_err();
     assert!(e.contains("not configured"), "{e}");
     let mut safe = Catalog::open(d.clone(), true, &roots);
@@ -1977,7 +1851,6 @@ fn admission_is_confirmed_per_release_and_checked_each_time() {
     assert!(e.contains("safe mode"), "{e}");
     let e = safe.admit_checked(&a, &roots).unwrap_err();
     assert!(e.contains("safe mode"), "{e}");
-    // The admission is kept with the catalog.
     assert_eq!(
         Catalog::open(d.clone(), false, &roots)
             .admitted("pluxy/tool", &roots)
@@ -1985,7 +1858,6 @@ fn admission_is_confirmed_per_release_and_checked_each_time() {
         a
     );
 
-    // A confirmation for another host contract, or for another key, is not this one.
     let saved = c.packages["pluxy/tool"].admission.clone().unwrap();
     for change in [
         (|a: &mut Admission| a.host_contract += 1) as fn(&mut Admission),
@@ -2000,7 +1872,6 @@ fn admission_is_confirmed_per_release_and_checked_each_time() {
     c.packages.get_mut("pluxy/tool").unwrap().admission = Some(saved);
     assert_eq!(c.admitted("pluxy/tool", &roots).unwrap(), a);
 
-    // Disabling ends it.
     c.set_enabled("pluxy/tool", false, &roots).unwrap();
     assert!(c.get("pluxy/tool").unwrap().admission.is_none());
     assert!(c.admitted("pluxy/tool", &roots).is_err());
@@ -2009,7 +1880,6 @@ fn admission_is_confirmed_per_release_and_checked_each_time() {
     let e = candidate(&c, "pluxy/tool", &roots).unwrap_err();
     assert!(e.contains("enabled already"), "{e}");
 
-    // A new release, and rolling back, each wait disabled for a fresh confirmation.
     install(&mut c, "1.1.0").unwrap();
     let p = c.get("pluxy/tool").unwrap();
     assert!(!p.enabled && p.admission.is_none(), "{p:?}");
@@ -2025,8 +1895,6 @@ fn admission_is_confirmed_per_release_and_checked_each_time() {
     c.admit_checked(&a, &roots).unwrap();
     c.admitted("pluxy/tool", &roots).unwrap();
 
-    // Hashing the files without the catalog's lock gives the same records, and admit_checked
-    // enables only the record that was checked.
     let m = std::sync::Mutex::new(c);
     assert_eq!(admitted_unlocked(&m, "pluxy/tool", &roots).unwrap(), a);
     m.lock()
@@ -2047,7 +1915,6 @@ fn admission_is_confirmed_per_release_and_checked_each_time() {
     assert!(e.contains("changed while it was being confirmed"), "{e}");
     m.lock().unwrap().admit_checked(&a, &roots).unwrap();
     assert_eq!(admitted_unlocked(&m, "pluxy/tool", &roots).unwrap(), a);
-    // A record that changes while the files are hashed is refused.
     let reads = std::cell::Cell::new(0);
     let e = admission::checked_unlocked(&m, |c| {
         reads.set(reads.get() + 1);
@@ -2062,7 +1929,6 @@ fn admission_is_confirmed_per_release_and_checked_each_time() {
     #[cfg(unix)]
     let c = m.into_inner().unwrap();
 
-    // A changed file in the store: no longer admitted.
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -2086,7 +1952,6 @@ fn a_package_whose_publisher_a_root_now_reserves_is_disabled() {
     install(&mut c, &package("acme/page", "1"), local("a")).unwrap();
     install(&mut c, &package("example/page", "1"), local("e")).unwrap();
     c.page("acme/page", "p").unwrap();
-    // A later build's root names acme: its lookalike is no longer served or enabled.
     let acme = TestRoots {
         publisher: "acme".into(),
         ..native_fixture(&root.join("roots")).1
@@ -2101,18 +1966,14 @@ fn a_package_whose_publisher_a_root_now_reserves_is_disabled() {
     assert!(w.contains("acme/page") && w.contains("reserved"), "{w}");
     let e = c.set_enabled("acme/page", true, &acme).unwrap_err();
     assert!(e.contains("reserved"), "{e}");
-    // The positive control: a publisher no root names stays as it was.
     assert!(c.get("example/page").unwrap().enabled);
     c.page("example/page", "p").unwrap();
     c.set_enabled("example/page", false, &acme).unwrap();
     c.set_enabled("example/page", true, &acme).unwrap();
-    // Removing it still works.
     c.remove("acme/page").unwrap();
     done(root);
 }
 
-/// A native package whose app contribution also has extra's fields (imports, exports,
-/// operations).
 fn native_with(id: &str, version: &str, extra: Value) -> Vec<u8> {
     let mut m = serde_json::json!({
         "manifest_version": 1, "id": id, "version": version,
@@ -2159,9 +2020,6 @@ fn import(package: &str, contract: &[i64], ops: &[&str], required: bool) -> Valu
     serde_json::json!({"package": package, "contract": contract, "operations": ops, "required": required})
 }
 
-/// An operation's description, which its call's confirmation shows, is one line of at most 800
-/// characters, so it cannot push Confirm and Cancel off the screen; every add-on this repository
-/// ships fits.
 #[test]
 fn an_operations_description_is_one_short_paragraph() {
     let check = |description: &str| {
@@ -2312,8 +2170,6 @@ fn imports_exports_and_effects_are_validated() {
         let e = check(tier, bad.clone()).unwrap_err();
         assert!(e.contains(says), "{bad}: {e}");
     }
-    // Secret fields: string properties of the input, value or reference; imports may pass
-    // secret references only to operations they list, and a web package's never.
     let secret = |secrets: Value, schema: Value| {
         serde_json::json!({"operations": [{"id": "op", "description": "d", "effect": "read",
             "secrets": secrets, "input_schema": schema, "output_schema": {"type": "object"}}]})
@@ -2325,7 +2181,6 @@ fn imports_exports_and_effects_are_validated() {
     )
     .unwrap();
     assert!(ok.is_empty());
-    // A launch's references are allowed (the control for its value's refusal below).
     assert!(check(
         "native",
         serde_json::json!({"operations": [{"id": "op", "description": "d", "effect": "launch",
@@ -2388,14 +2243,11 @@ fn imports_exports_and_effects_are_validated() {
     assert!(check("web", serde_json::json!({"imports": many}))
         .unwrap_err()
         .contains("more than 16"));
-    // An operation with no effect is valid, and asks before each call (`routing_catalog`'s
-    // write).
     assert!(check("native", Value::Null).is_ok());
 }
 
 #[test]
 fn a_disclose_operation_is_accepted_asks_each_call_and_is_never_remembered() {
-    // Accepted in a manifest, as its own effect.
     let manifest = serde_json::json!({"manifest_version": 1, "id": "pluxy/reader", "version": "1.0.0",
         "app": {"version": 0, "tier": "native", "host_versions": [0],
             "programs": {"linux/amd64": "bin/r"},
@@ -2404,7 +2256,6 @@ fn a_disclose_operation_is_accepted_asks_each_call_and_is_never_remembered() {
             "state": {"version": 0, "readable_versions": [0]}}});
     let m: Manifest = serde_json::from_value(manifest).unwrap();
     assert!(validate(&m).unwrap().is_some());
-    // Every effect but an exact read asks each call; only a launch may be remembered.
     for effect in ["disclose", "write", "launch", "Read", "read ", "", "delete"] {
         assert!(asks_each_call(effect), "{effect:?}");
     }
@@ -2413,7 +2264,6 @@ fn a_disclose_operation_is_accepted_asks_each_call_and_is_never_remembered() {
         assert!(!may_remember(effect), "{effect:?}");
     }
     assert!(may_remember("launch"));
-    // Its dialogs and the Device page call it what it does.
     assert_eq!(effect_label("disclose"), "shows content");
     assert_eq!(effect_label("write"), "write");
 }
@@ -2439,8 +2289,6 @@ fn produced_and_consumed_kinds_are_validated() {
     };
     let produce = serde_json::json!({"kind": "pluxy/hub/items", "schema": 1, "operation": "op"});
     let consume = serde_json::json!({"kind": "pluxy/a/items", "schema": [1], "deliver": "op"});
-    // The controls: a kind produced for another package, and one consumed in its own namespace,
-    // each by its own operation.
     let two_ops = |extra: Value| {
         let mut e = serde_json::json!({"operations": [
             {"id": "op", "description": "d",
@@ -2460,8 +2308,6 @@ fn produced_and_consumed_kinds_are_validated() {
     )
     .unwrap();
     assert_eq!((p.len(), c.len(), c[0].deliver.as_str()), (1, 1, "op"));
-    // A job's operation and a deliver operation take no secrets; the control: a package with a
-    // secret field on another operation produces and consumes.
     let with_secret = |extra: Value| {
         let mut e = two_ops(extra);
         e["operations"].as_array_mut().unwrap().push(serde_json::json!({"id": "keyed",
@@ -2477,8 +2323,6 @@ fn produced_and_consumed_kinds_are_validated() {
     )
     .is_ok());
     assert!(check("native", serde_json::json!({"produces": [produce]})).is_ok());
-    // A deliver operation may be read or write (the default), never disclose or launch: a
-    // delivery asks no confirmation. A produce operation keeps its effect: a job start asks.
     let effect_ops = |deliver: &str, scan: &str| {
         serde_json::json!({"operations": [
             {"id": "op", "description": "d", "effect": deliver,
@@ -2570,8 +2414,6 @@ fn produced_and_consumed_kinds_are_validated() {
     }
 }
 
-/// A curated registry with tools that import and export, and web packages that import them;
-/// staged and committed into a catalog.
 fn routing_catalog(root: &Path) -> (Catalog, TestRoots) {
     let d = dirs(root);
     let reg = root.join("reg");
@@ -2621,8 +2463,6 @@ fn routing_catalog(root: &Path) -> (Catalog, TestRoots) {
             serde_json::json!({"exports": {"contract": 1, "operations": ["read"]},
             "imports": [import("pluxy/ca", &[1], &["read"], false)]}),
         ),
-        // Swaps: sa's 2.0.0 imports sb, which imports sa; sd's 1.0.0 and se's 2.0.0 require the
-        // target, their other releases import nothing.
         (
             "pluxy/sa",
             "1.0.0",
@@ -2647,8 +2487,6 @@ fn routing_catalog(root: &Path) -> (Catalog, TestRoots) {
         ),
         ("pluxy/sd", "2.0.0", serde_json::json!({})),
         ("pluxy/se", "1.0.0", serde_json::json!({})),
-        // Jobs: jhub consumes its items into hidden; jsrc produces them (and jimp's) by read, at
-        // schema 1 (2.0.0 too), jsrc2 at schema 2; jimp consumes its items and imports jsrc.
         (
             "pluxy/jhub",
             "1.0.0",
@@ -2766,7 +2604,6 @@ fn routing_catalog(root: &Path) -> (Catalog, TestRoots) {
         c.commit(stage_from_registry(&d, &roots, "curated", id, Some("1.0.0")).unwrap())
             .unwrap();
     }
-    // An Unverified web package with the same imports, from a local file.
     let viewer = manifest(
         "example/viewer",
         "1.0.0",
@@ -2791,8 +2628,6 @@ fn a_swap_checks_dependencies_and_cycles_when_staged_and_when_committed() {
     let d = dirs(&root);
     let stage =
         |id: &str, v: &str| stage_from_registry(&d, &roots, "curated", id, Some(v)).unwrap();
-    // An update that would close a cycle (sa 2.0.0 imports sb, which imports sa) is refused when
-    // staged, and nothing is held for it.
     enable(&mut c, "pluxy/sa", &roots).unwrap();
     enable(&mut c, "pluxy/sb", &roots).unwrap();
     let e = c
@@ -2800,13 +2635,11 @@ fn a_swap_checks_dependencies_and_cycles_when_staged_and_when_committed() {
         .unwrap_err();
     assert!(e.contains("cycle") && e.contains("pluxy/sb"), "{e}");
     assert_eq!(c.get("pluxy/sa").unwrap().active.version, "1.0.0");
-    // With sb disabled the same update commits: the control on the same route.
     c.set_enabled("pluxy/sb", false, &roots).unwrap();
     let s = c.swap_update(stage("pluxy/sa", "2.0.0"), &roots).unwrap();
     c.commit_swap(s, &roots).unwrap();
     assert_eq!(c.get("pluxy/sa").unwrap().active.version, "2.0.0");
 
-    // A rollback to a release whose required import is not enabled is refused when staged.
     enable(&mut c, "pluxy/target", &roots).unwrap();
     enable(&mut c, "pluxy/sd", &roots).unwrap();
     let s = c.swap_update(stage("pluxy/sd", "2.0.0"), &roots).unwrap();
@@ -2819,7 +2652,6 @@ fn a_swap_checks_dependencies_and_cycles_when_staged_and_when_committed() {
     c.commit_swap(s, &roots).unwrap();
     assert_eq!(c.get("pluxy/sd").unwrap().active.version, "1.0.0");
 
-    // Staged while its required import was enabled, refused at commit once that is disabled.
     enable(&mut c, "pluxy/se", &roots).unwrap();
     let s = c.swap_update(stage("pluxy/se", "2.0.0"), &roots).unwrap();
     c.swap_current(&s, &roots).unwrap();
@@ -2828,7 +2660,6 @@ fn a_swap_checks_dependencies_and_cycles_when_staged_and_when_committed() {
     let e = c.commit_swap(s, &roots).unwrap_err();
     assert!(e.contains("requires pluxy/target"), "{e}");
     assert_eq!(c.get("pluxy/se").unwrap().active.version, "1.0.0");
-    // The refused update held nothing: another may be staged.
     enable(&mut c, "pluxy/target", &roots).unwrap();
     let s = c.swap_update(stage("pluxy/se", "2.0.0"), &roots).unwrap();
     c.commit_swap(s, &roots).unwrap();
@@ -2845,7 +2676,6 @@ fn enable(c: &mut Catalog, id: &str, roots: &TestRoots) -> Result<(), String> {
 fn dependencies_cycles_consent_and_grants() {
     let root = temp();
     let (mut c, roots) = routing_catalog(&root);
-    // A required import must be an enabled tool exporting it under an accepted contract.
     let e = enable(&mut c, "pluxy/relay", &roots).unwrap_err();
     assert!(
         e.contains("requires pluxy/target") && e.contains("disabled"),
@@ -2856,7 +2686,6 @@ fn dependencies_cycles_consent_and_grants() {
     assert!(e.contains("exports contract 1"), "{e}");
     let e = enable(&mut c, "pluxy/hidden", &roots).unwrap_err();
     assert!(e.contains("does not export hidden"), "{e}");
-    // An optional import may be missing.
     enable(&mut c, "pluxy/opt", &roots).unwrap();
     let a = candidate(&c, "pluxy/relay", &roots).unwrap();
     #[cfg(native_stack)]
@@ -2868,13 +2697,10 @@ fn dependencies_cycles_consent_and_grants() {
         );
     }
     c.admit_checked(&a, &roots).unwrap();
-    // Cycles through enabled packages, however long, refuse the package closing them.
     enable(&mut c, "pluxy/ca", &roots).unwrap();
     enable(&mut c, "pluxy/cb", &roots).unwrap();
     let e = enable(&mut c, "pluxy/cc", &roots).unwrap_err();
     assert!(e.contains("cycle") && e.contains("pluxy/ca"), "{e}");
-    // Grants: the window may call any declared operation; relay only what it imports and
-    // target exports, while relay is the release it runs.
     assert_eq!(
         c.main_grant("pluxy/target", "hidden", &roots)
             .unwrap()
@@ -2910,7 +2736,6 @@ fn dependencies_cycles_consent_and_grants() {
         .native_grant(stale, "pluxy/target", "read", &roots)
         .unwrap_err();
     assert!(e.message.contains("changed since this run"), "{e:?}");
-    // A web package: curated, consent bound to both releases, revocable.
     let guide = c.get("pluxy/guide").unwrap().active.sha256.clone();
     let e = c
         .page_grant(("pluxy/guide", &guide), "pluxy/target", "read", &roots)
@@ -2954,11 +2779,8 @@ fn dependencies_cycles_consent_and_grants() {
             "{target} {op}"
         );
     }
-    // The catalog keeps the consent across reopening.
     let reopened = Catalog::open(c.dirs.clone(), false, &roots);
     assert!(reopened.imports_allowed("pluxy/guide", &roots));
-    // A target updated (and enabled again) is not what was allowed: its consent went with its
-    // admission, and calls are refused until allowed again.
     c.commit(
         stage_from_registry(
             &c.dirs.clone(),
@@ -2975,22 +2797,18 @@ fn dependencies_cycles_consent_and_grants() {
         .page_grant(("pluxy/guide", &guide), "pluxy/target", "read", &roots)
         .unwrap_err();
     assert!(e.message.contains("not allowed"), "{e:?}");
-    // Native routes take the new release, without consent.
     assert!(c.native_grant(me, "pluxy/target", "read", &roots).is_ok());
     let consent = c.consent_candidate("pluxy/guide", &roots).unwrap();
     c.allow_imports("pluxy/guide", &consent, &roots).unwrap();
     assert!(c
         .page_grant(("pluxy/guide", &guide), "pluxy/target", "read", &roots)
         .is_ok());
-    // A stale consent (the target changed between candidate and confirmation) is refused.
     let mut old = consent.clone();
     old.targets[0].installed_at += 1;
     assert!(c
         .allow_imports("pluxy/guide", &old, &roots)
         .unwrap_err()
         .contains("changed"));
-    // A consent names the caller's release: kept on another one (every change clears it; this
-    // is the check behind that), it covers nothing.
     c.packages
         .get_mut("pluxy/guide")
         .unwrap()
@@ -3012,7 +2830,6 @@ fn dependencies_cycles_consent_and_grants() {
     assert!(c
         .page_grant(("pluxy/guide", &guide), "pluxy/target", "read", &roots)
         .is_err());
-    // A target disabled and enabled again is a new native decision: the consents naming it go.
     c.allow_imports("pluxy/guide", &consent, &roots).unwrap();
     assert!(c
         .page_grant(("pluxy/guide", &guide), "pluxy/target", "read", &roots)
@@ -3023,7 +2840,6 @@ fn dependencies_cycles_consent_and_grants() {
     assert!(c
         .page_grant(("pluxy/guide", &guide), "pluxy/target", "read", &roots)
         .is_err());
-    // Disabling clears consent too.
     let consent = c.consent_candidate("pluxy/guide", &roots).unwrap();
     c.allow_imports("pluxy/guide", &consent, &roots).unwrap();
     c.set_enabled("pluxy/guide", false, &roots).unwrap();
@@ -3052,7 +2868,6 @@ fn registrations_and_job_grants_are_the_catalogs() {
             "{what}"
         );
     }
-    // Only jsrc: jsrc2's schema is not accepted. Its record is the catalog's.
     let regs = c.registrations(me, KIND, &roots).unwrap();
     assert_eq!(regs.len(), 1, "{regs:?}");
     let r = &regs[0];
@@ -3066,7 +2881,6 @@ fn registrations_and_job_grants_are_the_catalogs() {
         ("pluxy/jsrc", src.sha256(), src.installed_at(), 1)
     );
     assert_eq!(r.source, roots.source);
-    // A kind it does not consume, or a caller that is not the release it runs: refused.
     assert_eq!(
         c.registrations(me, "pluxy/jimp/items", &roots)
             .unwrap_err()
@@ -3078,7 +2892,6 @@ fn registrations_and_job_grants_are_the_catalogs() {
         c.registrations(stale, KIND, &roots).unwrap_err().code,
         "permission"
     );
-    // The grant: the producer's operation and the consumer's deliver operation.
     let g = c.job_grant(me, KIND, named, &roots).unwrap();
     assert_eq!(
         (g.producer.op.id.as_str(), g.deliver.id.as_str()),
@@ -3097,7 +2910,6 @@ fn registrations_and_job_grants_are_the_catalogs() {
         )
         .unwrap_err();
     assert!(e.message.contains("schema 2"), "{e:?}");
-    // A consumer that imports its producer is refused a job of it.
     let imp = c.admitted("pluxy/jimp", &roots).unwrap();
     let e = c
         .job_grant(
@@ -3108,11 +2920,9 @@ fn registrations_and_job_grants_are_the_catalogs() {
         )
         .unwrap_err();
     assert!(e.message.contains("imports pluxy/jsrc"), "{e:?}");
-    // The deliver operation takes only the host's deliveries; the window may call the others.
     assert!(c.main_grant("pluxy/jhub", "read", &roots).is_ok());
     let e = c.main_grant("pluxy/jhub", "hidden", &roots).unwrap_err();
     assert!(e.message.contains("host's job deliveries"), "{e:?}");
-    // Disabled, the producer is not registered and its job is refused.
     c.set_enabled("pluxy/jsrc", false, &roots).unwrap();
     assert!(c.registrations(me, KIND, &roots).unwrap().is_empty());
     assert!(c.job_grant(me, KIND, named, &roots).is_err());
@@ -3128,12 +2938,10 @@ fn an_enabled_native_tool_is_swapped_only_once_the_swap_commits() {
         |v: &str| stage_from_registry(&d, &roots, "curated", "pluxy/tool", Some(v)).unwrap();
     c.commit(stage("1.0.0")).unwrap();
     let a = candidate(&c, "pluxy/tool", &roots).unwrap();
-    // Not enabled: an update is no swap, and it is installed as before.
     assert!(!c.swaps("pluxy/tool", &stage("1.1.0").release));
     c.admit_checked(&a, &roots).unwrap();
     let v1 = c.admitted("pluxy/tool", &roots).unwrap();
 
-    // Staged into the store and held there, while 1.0.0 stays active, enabled and admitted.
     let u = stage("1.1.0");
     assert!(c.swaps("pluxy/tool", &u.release));
     let sha2 = u.release.sha256.clone();
@@ -3145,16 +2953,13 @@ fn an_enabled_native_tool_is_swapped_only_once_the_swap_commits() {
     assert_eq!(s.admitted().dir(), d.store().join(&sha2));
     s.verify().unwrap();
     assert_eq!(c.admitted("pluxy/tool", &roots).unwrap(), v1);
-    // Another change collects the store, but not the folder being swapped in.
     install(&mut c, &package("acme/page", "1"), local("a")).unwrap();
     assert!(store_names(&d).contains(&sha2));
-    // Ended without a commit: nothing changed, and the folder goes.
     c.end_swap(s);
     assert!(!store_names(&d).contains(&sha2));
     assert_eq!(c.admitted("pluxy/tool", &roots).unwrap(), v1);
     assert_eq!(c.get("pluxy/tool").unwrap().last_good, None);
 
-    // Committed: 1.1.0 is active, enabled and admitted as its swap's record; 1.0.0 is last good.
     let s = c.swap_update(stage("1.1.0"), &roots).unwrap();
     let v2 = s.admitted().clone();
     c.commit_swap(s, &roots).unwrap();
@@ -3169,20 +2974,17 @@ fn an_enabled_native_tool_is_swapped_only_once_the_swap_commits() {
         v2
     );
 
-    // A rollback is a swap to the last good release, with its own record.
     let r = c.swap_rollback("pluxy/tool", &roots).unwrap();
     assert_eq!(
         (r.admitted().version(), r.from_version()),
         ("1.0.0", "1.1.0")
     );
-    // Changed meanwhile (here: disabled), it does not commit.
     c.set_enabled("pluxy/tool", false, &roots).unwrap();
     let e = c.commit_swap(r, &roots).unwrap_err();
     assert!(e.contains("not an enabled native tool"), "{e}");
     assert_eq!(c.get("pluxy/tool").unwrap().active.version, "1.1.0");
     let b = candidate(&c, "pluxy/tool", &roots).unwrap();
     c.admit_checked(&b, &roots).unwrap();
-    // A swap that another swap overtook does not commit either.
     let stale = c.swap_rollback("pluxy/tool", &roots).unwrap();
     let r = c.swap_rollback("pluxy/tool", &roots).unwrap();
     c.commit_swap(r, &roots).unwrap();
@@ -3197,7 +2999,6 @@ fn an_enabled_native_tool_is_swapped_only_once_the_swap_commits() {
         ("1.0.0", "1.1.0")
     );
     assert_eq!(c.admitted("pluxy/tool", &roots).unwrap(), v1);
-    // The same release is no update.
     let e = c.swap_update(stage("1.0.0"), &roots).unwrap_err();
     assert!(e.contains("already installed"), "{e}");
     done(root);
@@ -3210,7 +3011,6 @@ fn a_release_that_cannot_read_the_state_is_refused() {
     let mut c = Catalog::open(d.clone(), false, &roots);
     let stage =
         |v: &str| stage_from_registry(&d, &roots, "curated", "pluxy/tool", Some(v)).unwrap();
-    // 2.0.0 writes state version 1 and reads 0 and 1: it may follow 1.0.0, not go back to it.
     c.commit(stage("2.0.0")).unwrap();
     let before = store_names(&d);
     let e = c.commit(stage("1.0.0")).unwrap_err();
@@ -3222,10 +3022,8 @@ fn a_release_that_cannot_read_the_state_is_refused() {
     c.remove("pluxy/tool").unwrap();
     c.commit(stage("1.0.0")).unwrap();
     c.commit(stage("2.0.0")).unwrap();
-    // Disabled: refused as a rollback.
     let e = c.rollback("pluxy/tool").unwrap_err();
     assert!(e.contains("cannot read the state"), "{e}");
-    // Enabled: refused as a swap, and it stays admitted.
     let a = candidate(&c, "pluxy/tool", &roots).unwrap();
     c.admit_checked(&a, &roots).unwrap();
     let e = c.swap_rollback("pluxy/tool", &roots).unwrap_err();
@@ -3248,20 +3046,17 @@ fn a_swap_is_checked_again_after_its_confirmation_and_one_update_at_a_time_is_he
     let a = candidate(&c, "pluxy/tool", &roots).unwrap();
     c.admit_checked(&a, &roots).unwrap();
 
-    // A second update of the package while the first is held is refused, and keeps its files.
     let s = c.swap_update(stage("1.1.0"), &roots).unwrap();
     let dir = s.admitted().dir().to_path_buf();
     let e = c.swap_update(stage("1.1.0"), &roots).unwrap_err();
     assert!(e.contains("under way"), "{e}");
     assert!(dir.exists());
     c.swap_current(&s, &roots).unwrap();
-    // Disabled while its confirmation was open: the check after it fails.
     c.set_enabled("pluxy/tool", false, &roots).unwrap();
     let e = c.swap_current(&s, &roots).unwrap_err();
     assert!(e.contains("not an enabled native tool"), "{e}");
     c.end_swap(s);
     assert!(!dir.exists());
-    // Removed while it was open: the same.
     let a = candidate(&c, "pluxy/tool", &roots).unwrap();
     c.admit_checked(&a, &roots).unwrap();
     let r = c.swap_update(stage("1.1.0"), &roots).unwrap();
@@ -3271,8 +3066,6 @@ fn a_swap_is_checked_again_after_its_confirmation_and_one_update_at_a_time_is_he
     done(root);
 }
 
-/// Windows: the device's folders are private as 0700 makes them on Unix, and a link in a
-/// folder's place is refused, not made private.
 #[cfg(windows)]
 #[test]
 fn private_folders_are_private_on_windows() {
@@ -3281,10 +3074,8 @@ fn private_folders_are_private_on_windows() {
     let dir = t.0.join("a").join("b");
     private_dir(&dir).unwrap();
     assert!(private(&dir));
-    // The folder it made above it too; the one that was there already is left as it was.
     assert!(private(&t.0.join("a")));
     assert!(!private(&t.0));
-    // Again on a folder that is no longer private.
     crate::private_windows::tests::readable_by_everyone(&dir);
     assert!(!private(&dir));
     private_dir(&dir).unwrap();
@@ -3297,9 +3088,6 @@ fn private_folders_are_private_on_windows() {
     assert!(!private(&target));
 }
 
-/// Windows: an installed release is read-only as 0444/0500 make it on Unix: no file in it can be
-/// written or deleted, and nothing added to its folders, by an account without the backup and
-/// restore privileges (`as_unprivileged`), yet removing the package removes it.
 #[cfg(windows)]
 #[test]
 fn installed_releases_are_read_only_on_windows() {
@@ -3333,11 +3121,8 @@ fn installed_releases_are_read_only_on_windows() {
     done(root);
 }
 
-/// Runs f on this thread with a copy of the process's token without the backup, restore and
-/// take-ownership privileges (the same user and groups, Administrators included). Windows' own
-/// `DeleteFileW` and `CreateDirectoryW` open with backup intent, which those privileges, where a
-/// process has them enabled (as an administrator's may), let past any access list, as root passes
-/// a Unix mode.
+/// Windows' own `DeleteFileW` and `CreateDirectoryW` open with backup intent, which those
+/// privileges, where a process has them enabled, let past any access list.
 #[cfg(windows)]
 fn as_unprivileged(f: impl FnOnce()) {
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, LUID};
@@ -3347,7 +3132,6 @@ fn as_unprivileged(f: impl FnOnce()) {
         TOKEN_PRIVILEGES, TOKEN_QUERY,
     };
     use windows_sys::Win32::System::Threading::{GetCurrentThread, OpenThreadToken};
-    // SAFETY: each call gets valid pointers to locals; the token is this thread's own copy.
     unsafe {
         assert_ne!(ImpersonateSelf(SecurityImpersonation), 0);
         let mut token: HANDLE = std::ptr::null_mut();
@@ -3380,7 +3164,6 @@ fn as_unprivileged(f: impl FnOnce()) {
                     Attributes: SE_PRIVILEGE_REMOVED,
                 }],
             };
-            // A privilege the token does not hold is not there to remove: nothing changes.
             AdjustTokenPrivileges(
                 token,
                 0,
@@ -3393,12 +3176,9 @@ fn as_unprivileged(f: impl FnOnce()) {
         CloseHandle(token);
     }
     f();
-    // SAFETY: this thread impersonates the copy made above.
     assert_ne!(unsafe { RevertToSelf() }, 0);
 }
 
-/// Windows: a registry's local artifact is opened beneath the index's folder, never through a
-/// junction in it; and a release whose program is a script, not a `.exe`, is refused.
 #[cfg(windows)]
 #[test]
 fn junctions_and_scripts_are_refused_on_windows() {
@@ -3432,7 +3212,6 @@ fn junctions_and_scripts_are_refused_on_windows() {
     let e =
         stage_from_registry(&d, &NoRoots, "fixture", "example/notes", Some("2.0.0")).unwrap_err();
     assert!(e.contains("not a file inside the index's folder"), "{e}");
-    // The positive control on the same route.
     stage_from_registry(&d, &NoRoots, "fixture", "example/notes", Some("1.0.0")).unwrap();
     done(root);
 
@@ -3444,13 +3223,8 @@ fn junctions_and_scripts_are_refused_on_windows() {
     done(root);
 }
 
-// ---- A native tool's Linux build for WSL (device_admission.rs) ----
-
-/// The Linux build's program in the WSL fixtures' packages.
 const LINUX_TOOL: &str = "bin/tool-linux";
 
-/// A Linux platform that is not this computer's, so the platform a Linux build is staged,
-/// verified and admitted for is never this computer's by accident.
 fn wsl_platform() -> &'static str {
     if platform() == "linux/arm64" {
         "linux/amd64"
@@ -3459,8 +3233,6 @@ fn wsl_platform() -> &'static str {
     }
 }
 
-/// A native tool's archive: its manifest, whose `app` is the fixtures' with app's fields over
-/// it, and files, each (path, bytes, mode).
 fn native_archive_with(
     id: &str,
     version: &str,
@@ -3503,17 +3275,14 @@ fn native_archive_with(
     gz.finish().unwrap()
 }
 
-/// The bytes of a Linux build's program, marked with tag.
 fn linux_tool_bytes(tag: &str) -> Vec<u8> {
     format!("\x7fELF {tag}\n").into_bytes()
 }
 
-/// This computer's archive of id's release version, running in WSL, with app's fields.
 fn host_build(id: &str, version: &str, app: Value) -> Vec<u8> {
     native_archive_with(id, version, app, &[(TOOL, &tool_bytes(version), 0o755)])
 }
 
-/// The Linux archive of id's release version, with app's fields.
 fn linux_build(id: &str, version: &str, app: Value) -> Vec<u8> {
     native_archive_with(
         id,
@@ -3523,7 +3292,6 @@ fn linux_build(id: &str, version: &str, app: Value) -> Vec<u8> {
     )
 }
 
-/// Native-tier trust with one curated source and publisher and a key per key ID.
 struct KeyRoots {
     publisher: String,
     source: String,
@@ -3554,7 +3322,6 @@ impl Roots for KeyRoots {
     }
 }
 
-/// A curated registry the WSL tests write, signed by the root's keys `k1` and `k2`.
 struct WslIndex {
     d: Dirs,
     reg: PathBuf,
@@ -3590,8 +3357,6 @@ impl WslIndex {
         }
     }
 
-    /// Lists bytes as id's release version for platform, signed with key_id over a descriptor
-    /// naming the native tier and the platform signed_for.
     fn list(
         &mut self,
         id: &str,
@@ -3630,8 +3395,6 @@ impl WslIndex {
         }
     }
 
-    /// Lists id's release version for this computer, and its Linux build for `wsl_platform()`
-    /// as linux gives it, both signed with k1 for their own platforms.
     fn both(&mut self, id: &str, version: &str, linux: Option<Vec<u8>>) {
         self.list(
             id,
@@ -3663,8 +3426,6 @@ impl WslIndex {
     }
 }
 
-/// Installs id's release version from the curated registry and enables it, as its native
-/// confirmation would.
 fn install_enabled(c: &mut Catalog, id: &str, version: &str, roots: &dyn Roots) {
     let d = c.dirs.clone();
     let staged = stage_from_registry(&d, roots, "curated", id, Some(version)).unwrap();
@@ -3678,7 +3439,6 @@ fn install_enabled(c: &mut Catalog, id: &str, version: &str, roots: &dyn Roots) 
     c.admit_checked(&a, roots).unwrap();
 }
 
-/// Stages id's Linux build for platform, as `device_install_wsl` does before its confirmation.
 fn stage_wsl(
     c: &Catalog,
     id: &str,
@@ -3689,7 +3449,6 @@ fn stage_wsl(
     stage_linux(&c.dirs, roots, &t)
 }
 
-/// Stages and records id's Linux build for `wsl_platform()`, as a confirmed install does.
 fn install_wsl(c: &mut Catalog, id: &str, roots: &dyn Roots) -> Release {
     let l = stage_wsl(c, id, wsl_platform(), roots).unwrap();
     c.commit_linux(l, roots).unwrap();
@@ -3738,7 +3497,6 @@ fn environments_in_a_manifest_are_checked() {
         "environments": ["wsl"]});
     let e = parse(web).unwrap_err();
     assert!(e.contains("web app cannot declare environments"), "{e}");
-    // The release keeps them, and the catalog says whether a tool runs in WSL.
     let root = temp();
     let mut x = WslIndex::new(&root);
     x.both("pluxy/tool", "1.0.0", None);
@@ -3806,7 +3564,6 @@ fn a_linux_build_is_recorded_only_once_confirmed() {
     let mut c = Catalog::open(d.clone(), false, &roots);
     c.commit(stage_from_registry(&d, &roots, "curated", "pluxy/tool", Some("1.0.0")).unwrap())
         .unwrap();
-    // Installed but not enabled: nothing to run in WSL yet.
     let e = stage_wsl(&c, "pluxy/tool", wsl_platform(), &roots).unwrap_err();
     assert!(e.contains("disabled"), "{e}");
     let a = candidate(&c, "pluxy/tool", &roots).unwrap();
@@ -3834,7 +3591,6 @@ fn a_linux_build_is_recorded_only_once_confirmed() {
     let mut c = m.into_inner().unwrap();
     let before = store_names(&d);
 
-    // Staged and checked: what its confirmation names. Cancelled (dropped): nothing is kept.
     let l = stage_wsl(&c, "pluxy/tool", wsl_platform(), &roots).unwrap();
     assert_eq!(
         (l.id(), l.version(), l.platform(), l.sha256()),
@@ -3870,7 +3626,6 @@ fn a_linux_build_is_recorded_only_once_confirmed() {
         .linux
         .is_empty());
 
-    // The package changed while it was being confirmed: nothing is recorded.
     let l = stage_wsl(&c, "pluxy/tool", wsl_platform(), &roots).unwrap();
     c.set_enabled("pluxy/tool", false, &roots).unwrap();
     let e = c.commit_linux(l, &roots).unwrap_err();
@@ -3880,7 +3635,6 @@ fn a_linux_build_is_recorded_only_once_confirmed() {
     assert_eq!(store_names(&d), before);
     let a = candidate(&c, "pluxy/tool", &roots).unwrap();
     c.admit_checked(&a, &roots).unwrap();
-    // A staged file changed while it was being confirmed: nothing is recorded.
     #[cfg(unix)]
     {
         let l = stage_wsl(&c, "pluxy/tool", wsl_platform(), &roots).unwrap();
@@ -3895,7 +3649,6 @@ fn a_linux_build_is_recorded_only_once_confirmed() {
         assert_eq!(store_names(&d), before);
     }
 
-    // Confirmed: recorded on the package, in the store by its digest, kept with the catalog.
     let r = install_wsl(&mut c, "pluxy/tool", &roots);
     assert_eq!(
         (
@@ -3926,10 +3679,8 @@ fn a_linux_build_is_recorded_only_once_confirmed() {
     );
     assert_eq!(a.program_sha256(), digest(&linux_tool_bytes("1.0.0")));
     assert_eq!(a.operations()[0].id, "inspect");
-    // The device's own record is unchanged.
     let own = admitted_unlocked(&m, "pluxy/tool", &roots).unwrap();
     assert_eq!(own.program(), tool_in(&d.store().join(&own.sha256)));
-    // Only the platform installed.
     let other = if wsl_platform() == "linux/arm64" {
         "linux/amd64"
     } else {
@@ -3940,7 +3691,6 @@ fn a_linux_build_is_recorded_only_once_confirmed() {
         e.contains("Linux build") && e.contains("is not installed"),
         "{e}"
     );
-    // Disabled, or in safe mode: not admitted.
     let mut safe = Catalog::open(d.clone(), true, &roots);
     let e = safe
         .admitted_linux_record("pluxy/tool", wsl_platform(), &roots)
@@ -3964,9 +3714,7 @@ fn a_linux_build_that_does_not_match_is_refused_and_leaves_nothing() {
     let root = temp();
     let mut x = WslIndex::new(&root);
     let p = wsl_platform();
-    // Each (ID, what its registry lists for p, the refusal).
     let mut cases: Vec<(&str, String)> = vec![];
-    // Only for another version.
     x.both("pluxy/version", "1.0.0", None);
     x.list(
         "pluxy/version",
@@ -3980,13 +3728,11 @@ fn a_linux_build_that_does_not_match_is_refused_and_leaves_nothing() {
         "pluxy/version",
         format!("registry curated lists no pluxy/version 1.0.0 for {p}"),
     ));
-    // None at all.
     x.both("pluxy/missing", "1.0.0", None);
     cases.push((
         "pluxy/missing",
         format!("registry curated lists no pluxy/missing 1.0.0 for {p}"),
     ));
-    // Signed by the root's other key: another signer.
     x.both("pluxy/signer", "1.0.0", None);
     x.list(
         "pluxy/signer",
@@ -4000,7 +3746,6 @@ fn a_linux_build_that_does_not_match_is_refused_and_leaves_nothing() {
         "pluxy/signer",
         "signed by pluxy key k2, not by the signer of the installed release".into(),
     ));
-    // Its manifest does not say it runs in WSL.
     x.both(
         "pluxy/nowsl",
         "1.0.0",
@@ -4014,7 +3759,6 @@ fn a_linux_build_that_does_not_match_is_refused_and_leaves_nothing() {
         "pluxy/nowsl",
         format!("pluxy/nowsl 1.0.0 for {p} does not run in WSL"),
     ));
-    // No program for p.
     x.both(
         "pluxy/noprog",
         "1.0.0",
@@ -4025,7 +3769,6 @@ fn a_linux_build_that_does_not_match_is_refused_and_leaves_nothing() {
         )),
     );
     cases.push(("pluxy/noprog", format!("1.0.0 has no program for {p}")));
-    // Its program's mode does not let it run.
     x.both("pluxy/mode", "1.0.0", None);
     x.list(
         "pluxy/mode",
@@ -4044,12 +3787,10 @@ fn a_linux_build_that_does_not_match_is_refused_and_leaves_nothing() {
         "pluxy/mode",
         format!("program {LINUX_TOOL} is not an executable file"),
     ));
-    // It declares more than the release the person enabled.
     x.both("pluxy/more", "1.0.0", Some(linux_build("pluxy/more", "1.0.0", serde_json::json!({"operations": [
         {"id": "inspect", "description": "Report its state", "input_schema": {"type": "object"}, "output_schema": {"type": "object"}},
         {"id": "wipe", "description": "Remove everything", "input_schema": {"type": "object"}, "output_schema": {"type": "object"}}]}))));
     cases.push(("pluxy/more", "declares other operations".into()));
-    // Signed for another platform (this computer's) though listed for p.
     x.both("pluxy/platform", "1.0.0", None);
     x.list(
         "pluxy/platform",
@@ -4063,7 +3804,6 @@ fn a_linux_build_that_does_not_match_is_refused_and_leaves_nothing() {
         "pluxy/platform",
         "descriptor platform does not match".into(),
     ));
-    // Not the archive its signature names.
     x.both(
         "pluxy/tampered",
         "1.0.0",
@@ -4071,7 +3811,6 @@ fn a_linux_build_that_does_not_match_is_refused_and_leaves_nothing() {
     );
     cases.push(("pluxy/tampered", "pluxy/tampered 1.0.0".into()));
     x.write();
-    // One byte changed after it was listed and signed: the same size, another digest.
     let tampered = x
         .reg
         .join(format!("pluxy_tampered-1.0.0-{}", p.replace('/', "_")));
@@ -4093,7 +3832,6 @@ fn a_linux_build_that_does_not_match_is_refused_and_leaves_nothing() {
         assert!(staging_names(&d).is_empty(), "{id}");
         assert_eq!(store_names(&d), before, "{id}");
     }
-    // The positive control on the same route.
     x.both(
         "pluxy/tool",
         "1.0.0",
@@ -4131,7 +3869,6 @@ fn a_linux_build_is_dropped_whenever_the_active_release_changes() {
         );
     };
     install_enabled(&mut c, "pluxy/tool", "1.0.0", &roots);
-    // An update of the enabled tool (a swap).
     let r = install_wsl(&mut c, "pluxy/tool", &roots);
     install_enabled(&mut c, "pluxy/tool", "1.1.0", &roots);
     gone(&c, &r);
@@ -4143,27 +3880,22 @@ fn a_linux_build_is_dropped_whenever_the_active_release_changes() {
     )
     .unwrap_err();
     assert!(e.contains("is not installed: install it for WSL"), "{e}");
-    // A rollback as a swap.
     let r = install_wsl(&mut c, "pluxy/tool", &roots);
     assert_eq!(r.version, "1.1.0");
     let s = c.swap_rollback("pluxy/tool", &roots).unwrap();
     c.commit_swap(s, &roots).unwrap();
     gone(&c, &r);
-    // A rollback of the catalog.
     let r = install_wsl(&mut c, "pluxy/tool", &roots);
     c.rollback("pluxy/tool").unwrap();
     gone(&c, &r);
-    // An update committed while disabled.
     let a = candidate(&c, "pluxy/tool", &roots).unwrap();
     c.admit_checked(&a, &roots).unwrap();
     let r = install_wsl(&mut c, "pluxy/tool", &roots);
     c.set_enabled("pluxy/tool", false, &roots).unwrap();
-    // Disabling keeps it: the release is the same.
     assert_eq!(c.get("pluxy/tool").unwrap().linux[wsl_platform()], r);
     c.commit(stage_from_registry(&d, &roots, "curated", "pluxy/tool", Some("1.0.0")).unwrap())
         .unwrap();
     gone(&c, &r);
-    // Removed.
     let a = candidate(&c, "pluxy/tool", &roots).unwrap();
     c.admit_checked(&a, &roots).unwrap();
     let r = install_wsl(&mut c, "pluxy/tool", &roots);
@@ -4189,7 +3921,6 @@ fn a_linux_build_is_checked_again_each_time_it_is_admitted() {
     let r = install_wsl(&mut c, "pluxy/tool", &roots);
     let p = wsl_platform();
     c.admitted_linux_record("pluxy/tool", p, &roots).unwrap();
-    // Its signature holds for its own platform only.
     let other = if p == "linux/arm64" {
         "linux/amd64"
     } else {
@@ -4204,7 +3935,6 @@ fn a_linux_build_is_checked_again_each_time_it_is_admitted() {
         .admitted_linux_record("pluxy/tool", other, &roots)
         .unwrap_err();
     assert!(e.contains("descriptor platform does not match"), "{e}");
-    // Of another version than the active release: not installed.
     let mut old = r.clone();
     old.version = "0.9.0".into();
     c.packages
@@ -4216,7 +3946,6 @@ fn a_linux_build_is_checked_again_each_time_it_is_admitted() {
         .admitted_linux_record("pluxy/tool", p, &roots)
         .unwrap_err();
     assert!(e.contains("is not installed: install it for WSL"), "{e}");
-    // Signed by the root's other key, which verifies, but is not the active release's signer.
     {
         use ed25519_dalek::Signer;
         let mut other_signer = r.clone();
@@ -4243,12 +3972,10 @@ fn a_linux_build_is_checked_again_each_time_it_is_admitted() {
         .unwrap()
         .linux
         .insert(p.into(), r.clone());
-    // Without the root that signed it: refused.
     let e = c
         .admitted_linux_record("pluxy/tool", p, &NoRoots)
         .unwrap_err();
     assert!(e.contains("not configured"), "{e}");
-    // A changed file in its store folder: refused.
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -4261,14 +3988,11 @@ fn a_linux_build_is_checked_again_each_time_it_is_admitted() {
         fs::write(&tool, "\x7fELF changed\n").unwrap();
         let e = admitted_linux_unlocked(&m, "pluxy/tool", p, &roots).unwrap_err();
         assert!(e.contains("changed since they were installed"), "{e}");
-        // The device's own program is not the Linux build's: it is still admitted.
         admitted_unlocked(&m, "pluxy/tool", &roots).unwrap();
     }
     done(root);
 }
 
-/// macOS: the store's folders keep no extended access list entry, as they keep no group or other
-/// mode bits, so a release put in the store inherits none.
 #[cfg(target_os = "macos")]
 #[test]
 fn the_store_passes_no_access_list_on() {

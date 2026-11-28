@@ -1,7 +1,3 @@
-//! The app's own core, in managed mode: a core program the app starts with a config it keeps in
-//! its data folder, supervises (only that process) and stops when it quits or the person picks
-//! another mode.
-
 use crate::owned::Child;
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -19,15 +15,11 @@ use std::time::{Duration, Instant};
 
 const START_TIMEOUT: Duration = Duration::from_secs(30);
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
-/// How many of core's last log lines the app keeps, to say why it stopped.
 const TAIL: usize = 20;
 
-/// How often a start is tried while the program's file is busy, and the pause after the nth
-/// try (n times this): about 0.9 s in all.
 const BUSY_TRIES: u32 = 10;
 pub(crate) const BUSY_PAUSE: Duration = Duration::from_millis(20);
 
-/// Whether e says the program's file is open for writing (ETXTBSY).
 fn is_busy(e: &io::Error) -> bool {
     #[cfg(unix)]
     return e.raw_os_error() == Some(libc::ETXTBSY);
@@ -38,11 +30,8 @@ fn is_busy(e: &io::Error) -> bool {
     }
 }
 
-/// Runs `start`, again after a pause (growing by `pause` each time) up to `BUSY_TRIES` tries
-/// while it fails because the program's file is busy, and returns the last result. A program the
-/// app has just written can be busy for a moment although the app closed it: a process forked
-/// by another thread meanwhile holds a copy of the write handle until it execs. Any other
-/// error is returned at once.
+/// A program the app has just written can be busy for a moment although the app closed it: a
+/// process forked by another thread meanwhile holds a copy of the write handle until it execs.
 pub(crate) fn start_when_free<T>(
     pause: Duration,
     mut start: impl FnMut() -> io::Result<T>,
@@ -59,16 +48,12 @@ pub(crate) fn start_when_free<T>(
     }
 }
 
-/// 32 random bytes, hex-encoded.
 pub fn random_key() -> String {
     let mut b = [0u8; 32];
     getrandom::fill(&mut b).expect("the system's random source");
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-/// Writes `path` readable only by this user, replacing it in one step: on Windows with a protected
-/// access list allowing only this user and SYSTEM, and the replace written through to disk before
-/// this returns (see `replace`).
 pub fn write_private(path: &Path, data: &[u8]) -> io::Result<()> {
     write_private_with_nonce(path, data, random_key)
 }
@@ -114,8 +99,8 @@ fn write_private_with_nonce(
         fs::rename(&tmp, path)?;
         #[cfg(windows)]
         replace(&tmp, path)?;
-        // The file is in place once renamed; syncing the folder only makes the rename durable
-        // sooner, and some filesystems refuse it, so a failure here does not fail the write.
+        // Syncing the folder only makes the rename durable sooner, and some filesystems refuse
+        // it.
         #[cfg(unix)]
         let _ = folder.sync_all();
         Ok(())
@@ -126,22 +111,16 @@ fn write_private_with_nonce(
     result
 }
 
-/// Windows: tmp replaces path, the rename written through to disk before this returns
-/// (`MoveFileExW` with `MOVEFILE_WRITE_THROUGH`). A record written this way is on disk before
-/// what follows it: the app's update writes `pending.json` and its record of leftovers so before
-/// it moves any part of the program set (`updater/set.rs`), whatever the volumes. When another
-/// program has path open, that rename is refused (access denied); then the standard library's
-/// rename replaces it (its POSIX-semantics replace), as before, which is not written through.
+/// The rename (`MoveFileExW` with `MOVEFILE_WRITE_THROUGH`): when another program has path open,
+/// that rename is refused (access denied).
 #[cfg(windows)]
 fn replace(tmp: &Path, path: &Path) -> io::Result<()> {
     use windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED;
     use windows_sys::Win32::Storage::FileSystem::{
         MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
     };
-    // In their `\\?\` form, so a path longer than MAX_PATH works as with std's rename.
     let from = crate::private_windows::verbatim(tmp)?;
     let to = crate::private_windows::verbatim(path)?;
-    // SAFETY: both are NUL-terminated wide strings that outlive the call.
     let moved = unsafe {
         MoveFileExW(
             from.as_ptr(),
@@ -159,10 +138,6 @@ fn replace(tmp: &Path, path: &Path) -> io::Result<()> {
     Err(e)
 }
 
-/// Makes tmp, in the folder open as folder, new and for writing, readable only by this user
-/// (`write_private`'s temporary file), never through a link. macOS: where the volume keeps access
-/// lists, with an empty one that takes nothing from the folder's, so no entry is on it at any
-/// moment (`private_macos.rs`).
 #[cfg(target_os = "macos")]
 fn create_temp(folder: &fs::File, tmp: &Path) -> io::Result<fs::File> {
     crate::private_macos::create_new_in(folder, tmp, 0o600)
@@ -177,19 +152,11 @@ fn create_temp(_folder: &fs::File, tmp: &Path) -> io::Result<fs::File> {
         .custom_flags(libc::O_NOFOLLOW)
         .open(tmp)
 }
-/// Windows: with a protected access list allowing only this user and SYSTEM, given as it is made
-/// (`private_windows.rs`).
 #[cfg(windows)]
 fn create_temp(tmp: &Path) -> io::Result<fs::File> {
     crate::private_windows::create_new_private(tmp)
 }
 
-/// The core config the app keeps, `<dir>/config.json`. The core writes it, the first time, with
-/// its `init` (`init(path)` runs it, `init_config`): listening on this computer, on a free port
-/// that then stays the core's, with fresh keys; its folders are beside it. After that it is the person's to edit (core
-/// reloads it), and the app only reads the management key. On macOS dir is first emptied of
-/// extended access list entries (`clear_core_folder`). Before `init`, dir is made private on
-/// Unix (`core_folder`), since `init` refuses a folder group or others can write in.
 fn prepare_config(
     dir: &Path,
     init: impl FnOnce(&Path) -> Result<(), String>,
@@ -210,8 +177,6 @@ fn prepare_config(
     Ok(path)
 }
 
-/// For tests whose core is a script that writes no config: `prepare_config` with a config like
-/// the one the core's `init` writes, on a free port.
 #[cfg(test)]
 pub fn ensure_config(dir: &Path) -> Result<PathBuf, String> {
     prepare_config(dir, |path| {
@@ -229,10 +194,6 @@ pub fn ensure_config(dir: &Path) -> Result<PathBuf, String> {
     })
 }
 
-/// The core program, opened as `program` and named name in messages, ready to run, before its
-/// arguments: on Unix from that open file (on Linux it keeps the file open across exec, so a #!
-/// script's interpreter can read it); on Windows pinned, in a job of its own, with the app's
-/// environment.
 #[cfg(unix)]
 fn core_command(program: &File, name: &Path) -> Result<Command, String> {
     use std::os::unix::process::CommandExt;
@@ -241,8 +202,8 @@ fn core_command(program: &File, name: &Path) -> Result<Command, String> {
         crate::owned::Writers::Nobody,
     )?);
     cmd.arg0(name);
-    // On Linux the child keeps the open program across exec, which a #! script's interpreter
-    // then reads (as /dev/fd/N); the app's own copy closes on exec as usual.
+    // On Linux the child keeps the open program across exec, which a #! script's interpreter then
+    // reads (as /dev/fd/N).
     #[cfg(target_os = "linux")]
     unsafe {
         use std::os::fd::AsRawFd;
@@ -260,7 +221,6 @@ fn core_command(program: &File, name: &Path) -> Result<Command, String> {
 fn core_command(program: &File, name: &Path) -> Result<crate::owned::windows::Command, String> {
     use crate::owned::windows::{self as w, Io, Kind};
     let mut c = w::Command::new(w::pin_file(program)?, Kind::Managed);
-    // Its environment is the app's, as on Unix, where it inherits it.
     c.arg0(name)
         .envs(std::env::vars_os())
         .stdin(Io::Null)
@@ -269,10 +229,6 @@ fn core_command(program: &File, name: &Path) -> Result<crate::owned::windows::Co
     Ok(c)
 }
 
-/// Runs the core program `init -port 0 -config <path>`, which writes a first config at path and
-/// never replaces one, and waits for it. Its message is the error when it fails. Port 0 is a free
-/// port, as the app's own core has always had: it never takes 8317 from a core the person runs
-/// themselves.
 fn init_config(program: &File, name: &Path, path: &Path) -> Result<(), String> {
     let mut cmd = core_command(program, name)?;
     cmd.args(["init", "-port", "0", "-config"].map(std::ffi::OsStr::new))
@@ -309,14 +265,6 @@ fn init_config(program: &File, name: &Path, path: &Path) -> Result<(), String> {
     })
 }
 
-/// macOS: the app's core folder holds the core's keys (config.json) and its credentials, so it
-/// keeps no extended access list entry, the rule of the app's other private folders
-/// (`private_macos.rs`): the folder, its config and the credentials and packages folders the
-/// config names by default are given an empty list, and so is each credential file with an
-/// entry (cleared, not refused: the core owns them, and refusing would stop it). The folder is
-/// opened by its path and `credentials` is listed by its path; what is inside the folder is
-/// opened beneath it, never through a link, so a linked credential file is skipped. The core
-/// writes into folders that pass nothing on.
 #[cfg(target_os = "macos")]
 fn clear_core_folder(dir: &Path) -> io::Result<()> {
     use crate::private_macos::{clear_entries, open_beneath};
@@ -339,11 +287,6 @@ fn clear_core_folder(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// The core folder at dir, made when it is missing: on Unix 0700 whatever the umask (the folders
-/// above it as the umask makes them), as the vault's folder is made. With private set, an
-/// existing folder of this user's that group or others may use, such as one an earlier version
-/// of the app made under umask 002, is made 0700 too. It is opened, never through a link; a link
-/// or another user's folder is left as it is, for the core's `init` to refuse.
 #[cfg(unix)]
 fn core_folder(dir: &Path, private: bool) -> io::Result<()> {
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -377,8 +320,6 @@ fn core_folder(dir: &Path, _private: bool) -> io::Result<()> {
     fs::create_dir_all(dir)
 }
 
-/// The address core is to listen on, from `listen` in the core config at path: an IP address and
-/// port, or `localhost` and a port (`127.0.0.1`, which is where core listens for it).
 pub fn listen_addr(path: &Path) -> Result<SocketAddr, String> {
     let text = fs::read(path).map_err(|e| format!("reading {}: {e}", path.display()))?;
     let cfg: Value = serde_json::from_slice(&text)
@@ -396,8 +337,6 @@ pub fn listen_addr(path: &Path) -> Result<SocketAddr, String> {
     }
 }
 
-/// Binds addr for the app's core, waiting up to two seconds while it is in use: the previous
-/// core's socket stays open until the last call that could reach it has ended.
 #[cfg(unix)]
 fn bind(addr: SocketAddr) -> Result<TcpListener, String> {
     let deadline = Instant::now() + Duration::from_secs(2);
@@ -412,7 +351,6 @@ fn bind(addr: SocketAddr) -> Result<TcpListener, String> {
     }
 }
 
-/// The management key in the core config at path.
 pub fn management_key(path: &Path) -> Result<String, String> {
     let text = fs::read(path).map_err(|e| format!("reading {}: {e}", path.display()))?;
     let cfg: Value = serde_json::from_slice(&text)
@@ -426,8 +364,6 @@ pub fn management_key(path: &Path) -> Result<String, String> {
     }
 }
 
-/// The core program to run: the one the person chose, or `pluxy` beside the app's own program.
-/// The app never looks it up on PATH, which could hold some other core.
 pub fn core_program(chosen: Option<&str>) -> Result<PathBuf, String> {
     if let Some(p) = chosen.filter(|p| !p.is_empty()) {
         let p = PathBuf::from(p);
@@ -449,21 +385,14 @@ pub fn core_program(chosen: Option<&str>) -> Result<PathBuf, String> {
     }
 }
 
-/// Called when the app's core exits, whatever the reason.
 pub type OnExit = Arc<dyn Fn() + Send + Sync>;
 
-/// Set once the app's core is being stopped or has exited: from then on nothing is sent to its
-/// address.
 pub type Gone = Arc<AtomicBool>;
 
-/// The app's copy of its core's listening socket. While any copy is held no other program can
-/// listen on that address, so a call with the management key reaches the core or waits in this
-/// socket, never another program, also while the core drains after a stop or once it has crashed.
 pub type Hold = Arc<TcpListener>;
 
-/// A running core of the app's own. A supervisor thread starts it and stays until it exits:
-/// on Linux the parent-death signal follows the thread that started the process, and the
-/// threads the app's commands run on end when idle.
+/// On Linux the parent-death signal follows the thread that started the process, and the threads
+/// the app's commands run on end when idle.
 pub struct ManagedCore {
     child: Arc<Mutex<Child>>,
     pid: u32,
@@ -476,13 +405,6 @@ pub struct ManagedCore {
 }
 
 impl ManagedCore {
-    /// Starts the open program (named name in messages) with the config in dir (made if missing)
-    /// and waits until core says where it listens. The program runs from that open file, the one
-    /// its caller checked (on macOS and Windows by the path it has now, checked again: see
-    /// `owned`). On Unix the app binds core's `listen` address itself and hands core the socket
-    /// (`-listen-fd`), keeping its own copy; core must say it listens there. On Windows it runs
-    /// in a job of its own, which ends it if the app ends without stopping it. Core's log goes to
-    /// the app's stderr, each line prefixed `core: `. on_exit runs once core has exited.
     pub fn start(
         program: File,
         name: &Path,
@@ -503,7 +425,6 @@ impl ManagedCore {
             use std::os::unix::process::CommandExt;
             let lfd = l.as_raw_fd();
             cmd.arg("-listen-fd").arg(lfd.to_string());
-            // Only the core inherits the socket: the app's copy closes on exec as usual.
             unsafe {
                 cmd.pre_exec(move || {
                     if libc::fcntl(lfd, libc::F_SETFD, 0) != 0 {
@@ -521,7 +442,6 @@ impl ManagedCore {
         #[cfg(target_os = "linux")]
         {
             use std::os::unix::process::CommandExt;
-            // If the app dies without stopping it, core gets SIGTERM rather than living on.
             unsafe {
                 cmd.pre_exec(|| {
                     if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
@@ -548,15 +468,11 @@ impl ManagedCore {
                     return;
                 }
             };
-            // Opened before anything can reap the child, so it is this process's.
             #[cfg(target_os = "linux")]
             let mut exit_fd = pidfd(child.id());
             let stderr = child.stderr.take().expect("piped stderr");
             let child = Arc::new(Mutex::new(child));
             let _ = started_tx.send(Ok((Arc::clone(&child), stderr)));
-            // Reaped only here, under the lock stop() kills under, so a signal never reaches a
-            // process that has already gone. The exit is seen as it happens (a pidfd), and calls
-            // stop before the process is reaped; without a pidfd, within 100 ms.
             loop {
                 #[cfg(target_os = "linux")]
                 if let Some(fd) = &exit_fd {
@@ -640,7 +556,6 @@ impl ManagedCore {
                     return Ok(core);
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() < deadline => {
-                    // Exited: give its last log lines a moment to arrive, to say why.
                     if core.exited().is_some() {
                         let since = *gone.get_or_insert_with(Instant::now);
                         if since.elapsed() > Duration::from_secs(1) {
@@ -650,7 +565,6 @@ impl ManagedCore {
                 }
                 Err(_) => {
                     let timed_out = Instant::now() >= deadline;
-                    // Its log ended: it is exiting, or has.
                     if !timed_out {
                         core.wait(Duration::from_secs(2));
                     }
@@ -669,7 +583,6 @@ impl ManagedCore {
         }
     }
 
-    /// Where core listens, such as `http://127.0.0.1:8400`.
     pub fn base(&self) -> &str {
         &self.base
     }
@@ -682,9 +595,6 @@ impl ManagedCore {
         self.pid
     }
 
-    /// On Windows, a handle on the core's process that keeps its process ID from passing to
-    /// another process for as long as it is held, past this `ManagedCore` too; it cannot end the
-    /// core (`owned::Child::pin`).
     #[cfg(windows)]
     pub(crate) fn pin(&self) -> Result<crate::owned::Pin, String> {
         self.child
@@ -694,17 +604,14 @@ impl ManagedCore {
             .map_err(|e| format!("holding the core's process: {e}"))
     }
 
-    /// Set once this core is being stopped or has exited.
     pub fn gone(&self) -> Gone {
         Arc::clone(&self.gone)
     }
 
-    /// The app's copy of this core's listening socket, for a call to hold while it may send.
     pub fn hold(&self) -> Option<Hold> {
         self.hold.clone()
     }
 
-    /// None while core runs; why it stopped once it has.
     pub fn exited(&self) -> Option<String> {
         let status = (*self.status.lock().unwrap())?;
         let last = self
@@ -717,7 +624,6 @@ impl ManagedCore {
         Some(format!("core exited ({status}): {last}"))
     }
 
-    /// Waits up to t for core to have exited.
     fn wait(&self, t: Duration) -> bool {
         let deadline = Instant::now() + t;
         while Instant::now() < deadline {
@@ -741,8 +647,6 @@ impl ManagedCore {
         self.wait(STOP_TIMEOUT);
     }
 
-    /// Asks core to stop (SIGTERM, so it drains), and kills it if it has not within 10 seconds.
-    /// Calls stop first: core closes its listener as it starts draining.
     pub fn stop(&mut self) {
         self.gone.store(true, Ordering::SeqCst);
         {
@@ -752,8 +656,6 @@ impl ManagedCore {
                 self.wait(Duration::from_secs(1));
                 return;
             }
-            // SIGTERM to it (on Windows CTRL_BREAK to its group), while it is unreaped; one that
-            // cannot be asked (on Windows: no console it can get one on) is ended at once.
             if !crate::owned::term_process(&c) {
                 let _ = c.kill();
             }
@@ -764,9 +666,6 @@ impl ManagedCore {
     }
 }
 
-/// Once the app's core has exited, fails the calls that still reach the app's copy of its
-/// listening socket (accepted and closed at once) instead of leaving them waiting, until nothing
-/// else holds that socket and it closes.
 fn refuse_waiting(socket: Weak<TcpListener>) {
     while let Some(l) = socket.upgrade() {
         let _ = l.set_nonblocking(true);
@@ -788,7 +687,6 @@ fn refuse_waiting(socket: Weak<TcpListener>) {
     }
 }
 
-/// A pidfd for process pid, readable once it has exited; none on kernels without them.
 #[cfg(target_os = "linux")]
 fn pidfd(pid: u32) -> Option<std::os::fd::OwnedFd> {
     use std::os::fd::FromRawFd;
@@ -796,7 +694,6 @@ fn pidfd(pid: u32) -> Option<std::os::fd::OwnedFd> {
     (fd >= 0).then(|| unsafe { std::os::fd::OwnedFd::from_raw_fd(fd as libc::c_int) })
 }
 
-/// Waits until the process behind pidfd fd has exited: true then, false if it cannot wait.
 #[cfg(target_os = "linux")]
 fn exited_fd(fd: &std::os::fd::OwnedFd) -> bool {
     use std::os::fd::AsRawFd;
@@ -814,9 +711,6 @@ fn exited_fd(fd: &std::os::fd::OwnedFd) -> bool {
     }
 }
 
-/// Checks that every socket listening on base's port is the started core's own, before anything
-/// is sent there: another program on this computer (another user's too) could listen on that
-/// port, and the app sends the management key there.
 #[cfg(target_os = "linux")]
 pub fn owns_listener(core: &ManagedCore, base: &str) -> Result<(), String> {
     let not = || format!("the started core is not listening on {base} itself");
@@ -826,7 +720,6 @@ pub fn owns_listener(core: &ManagedCore, base: &str) -> Result<(), String> {
         .ok_or_else(not)?;
     let listening =
         listening_inodes(port).map_err(|e| format!("reading this computer's sockets: {e}"))?;
-    // The core stays unreaped until it exits, so its process ID is not reused meanwhile.
     let own =
         socket_inodes(core.pid()).map_err(|e| format!("reading the core's open files: {e}"))?;
     if core.exited().is_some() || listening.is_empty() || !listening.iter().all(|i| own.contains(i))
@@ -836,9 +729,6 @@ pub fn owns_listener(core: &ManagedCore, base: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// On Windows: every listener on base's port, on any address, is the core's process (the
-/// system's table of listeners and the process that owns each, which lists every user's). The
-/// app holds the core's process handle, so its process ID is not another process's meanwhile.
 #[cfg(windows)]
 pub fn owns_listener(core: &ManagedCore, base: &str) -> Result<(), String> {
     let not = || format!("the started core is not listening on {base} itself");
@@ -854,7 +744,6 @@ pub fn owns_listener(core: &ManagedCore, base: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The process IDs owning each TCP socket listening on port, IPv4 and IPv6, on any address.
 #[cfg(windows)]
 fn listener_owners(port: u16) -> io::Result<Vec<u32>> {
     use windows_sys::Win32::NetworkManagement::IpHelper::TCP_TABLE_OWNER_PID_LISTENER;
@@ -865,7 +754,6 @@ fn listener_owners(port: u16) -> io::Result<Vec<u32>> {
         .collect())
 }
 
-/// One row of the system's TCP table: its two ends, its state and the process that owns it.
 #[cfg(windows)]
 struct TcpRow {
     local: std::net::SocketAddr,
@@ -874,7 +762,6 @@ struct TcpRow {
     pid: u32,
 }
 
-/// The system's TCP table of class (`TCP_TABLE_OWNER_PID_*`), IPv4 and IPv6, every user's.
 #[cfg(windows)]
 fn tcp_table(class: i32) -> io::Result<Vec<TcpRow>> {
     use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6};
@@ -890,7 +777,6 @@ fn tcp_table(class: i32) -> io::Result<Vec<TcpRow>> {
         |a: [u8; 16], p: u32| SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::from(a), port(p), 0, 0));
     let mut rows = Vec::new();
     for family in [AF_INET, AF_INET6] {
-        // u64s, so the table is aligned as its rows need.
         let mut buf: Vec<u64> = Vec::new();
         let mut size = 0u32;
         loop {
@@ -906,7 +792,6 @@ fn tcp_table(class: i32) -> io::Result<Vec<TcpRow>> {
             };
             match r {
                 NO_ERROR => break,
-                // The table grew since its size was asked: ask again.
                 ERROR_INSUFFICIENT_BUFFER => buf = vec![0; (size as usize).div_ceil(8) + 1],
                 e => return Err(io::Error::from_raw_os_error(e as i32)),
             }
@@ -914,7 +799,6 @@ fn tcp_table(class: i32) -> io::Result<Vec<TcpRow>> {
         if buf.is_empty() {
             continue;
         }
-        // SAFETY: GetExtendedTcpTable wrote a table of this family's rows into buf.
         unsafe {
             if family == AF_INET {
                 let t = &*(buf.as_ptr() as *const MIB_TCPTABLE_OWNER_PID);
@@ -940,16 +824,7 @@ fn tcp_table(class: i32) -> io::Result<Vec<TcpRow>> {
     Ok(rows)
 }
 
-/// On Windows, where the app holds no copy of its core's listening socket: checks that the
-/// connection this process just made from local to peer was accepted by process pid, its core,
-/// before anything is sent on it (`client::Client::for_core`). The system's table of
-/// connections lists both ends of each, with the process that owns each end, every user's; the
-/// connection's other end is the row from peer to local. Another program on the core's port
-/// gets nothing, not even the request line: one listening on the core's address since the core
-/// ended, or one that was listening on a wildcard address over it all along (Windows lets
-/// another account bind `0.0.0.0` beside a loopback listener), which gets the core's
-/// connections as soon as the core's socket closes. The caller holds a handle on the core's
-/// process (`owned::Pin`), so pid is not another process's meanwhile.
+/// Windows lets another account bind `0.0.0.0` beside a loopback listener.
 #[cfg(windows)]
 pub(crate) fn accepted_by(
     pid: u32,
@@ -965,8 +840,7 @@ pub(crate) fn accepted_by(
         a.ip().to_canonical() == b.ip().to_canonical() && a.port() == b.port()
     };
     // A connection the system has just made can be missing its other end in the table for a
-    // moment, or show it before the core's process is set as its owner: look again, for at
-    // least a second, before refusing.
+    // moment, or show it before the core's process is set as its owner.
     let mut why = format!("the other end of {local} -> {peer} is not in this computer's table");
     for _ in 0..100 {
         let rows = tcp_table(TCP_TABLE_OWNER_PID_CONNECTIONS)
@@ -990,15 +864,9 @@ pub(crate) fn accepted_by(
     Err(why)
 }
 
-/// On macOS: core still runs and base is the address of the socket the app bound and gave it,
-/// which the app still holds; base is a loopback address (`conn::local_origin`). No other user
-/// can listen where that address's connections would go meanwhile: the system refuses another
-/// user's bind of that address, or of a wildcard over it, on a port a socket of this user's
-/// holds, unless both set `SO_REUSEPORT`, which the app's socket does not (checked on the CI
-/// runner with a second user, `next-app-platforms.yml`). A wildcard the app held would not be
-/// kept so (another user's dual-stack `[::]` binds over `0.0.0.0` there), but the app never
-/// sends its key to one. Other processes of this user are not looked at: they can read the
-/// core's config, management key and all, anyway.
+/// The system refuses another user's bind of that address, or of a wildcard over it, on a port a
+/// socket of this user's holds, unless both set `SO_REUSEPORT` (another user's dual-stack `[::]`
+/// binds over `0.0.0.0` there).
 #[cfg(target_os = "macos")]
 pub fn owns_listener(core: &ManagedCore, base: &str) -> Result<(), String> {
     let not = || format!("the started core is not listening on {base} itself");
@@ -1016,7 +884,6 @@ pub fn owns_listener(core: &ManagedCore, base: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The inodes of the sockets listening on port, on any address.
 #[cfg(target_os = "linux")]
 fn listening_inodes(port: u16) -> io::Result<Vec<u64>> {
     let mut found = Vec::new();
@@ -1045,7 +912,6 @@ fn listening_inodes(port: u16) -> io::Result<Vec<u64>> {
     Ok(found)
 }
 
-/// The inodes of the sockets process pid has open.
 #[cfg(target_os = "linux")]
 fn socket_inodes(pid: u32) -> io::Result<std::collections::HashSet<u64>> {
     let mut own = std::collections::HashSet::new();
@@ -1071,7 +937,6 @@ impl Drop for ManagedCore {
     }
 }
 
-/// The real core, built for the tests (`tests::real_core`).
 #[cfg(test)]
 pub(crate) use tests::real_core;
 
@@ -1117,7 +982,6 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("pluxy-private-{}", super::random_key()));
         std::fs::create_dir(&dir).unwrap();
         let path = dir.join("connection.json");
-        // The control: what the temporary folder passes down is not private.
         std::fs::write(&path, b"{}").unwrap();
         assert!(!private(&path));
         let key = super::random_key();
@@ -1125,7 +989,6 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), key.as_bytes());
         assert!(private(&path));
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
-        // A path longer than MAX_PATH (260), as the vault's records can be, and as std takes it.
         let deep = dir.join("d".repeat(200));
         std::fs::create_dir(&deep).unwrap();
         let long = deep.join("index.json");
@@ -1133,8 +996,6 @@ mod tests {
         super::write_private(&long, key.as_bytes()).unwrap();
         assert_eq!(std::fs::read(&long).unwrap(), key.as_bytes());
         assert!(private(&long));
-        // A file another handle has open (letting it be deleted, as std's opens do): the
-        // write-through replace is refused, and std's rename replaces it as before.
         let held = std::fs::File::open(&path).unwrap();
         let again = super::random_key();
         super::write_private(&path, again.as_bytes()).unwrap();
@@ -1146,8 +1007,6 @@ mod tests {
 
     use super::*;
 
-    /// macOS: a file written privately takes nothing from its folder's inheritable access list
-    /// entries, also while it is being written, so it is as private as its 0600 mode says.
     #[cfg(target_os = "macos")]
     #[test]
     fn private_write_has_no_access_list_on_macos() {
@@ -1155,12 +1014,9 @@ mod tests {
         crate::private_macos::add_entry(&dir, "everyone allow list,file_inherit");
         let has =
             |p: &Path| crate::private_macos::has_entries(&fs::File::open(p).unwrap()).unwrap();
-        // The control: a file made the plain way inherits the entry.
         let plain = dir.join("plain.json");
         fs::write(&plain, b"{}").unwrap();
         assert!(has(&plain));
-        // The temporary file write_private makes, checked on the descriptor it is made with,
-        // before anything else is done to it.
         let folder = fs::File::open(&dir).unwrap();
         let made = create_temp(&folder, &dir.join("connection.json.tmp")).unwrap();
         assert!(!crate::private_macos::has_entries(&made).unwrap());
@@ -1170,10 +1026,6 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
-    /// macOS: the core folder from an install whose folders others may use is emptied of
-    /// extended access list entries before the core starts: the folder, its config, the
-    /// credentials and packages folders and each credential file. The folder is opened by its
-    /// path; a link inside it is not followed.
     #[cfg(target_os = "macos")]
     #[test]
     fn the_core_folder_keeps_no_access_list() {
@@ -1187,7 +1039,6 @@ mod tests {
         fs::create_dir_all(&packages).unwrap();
         let cred = creds.join("account.json");
         fs::write(&cred, b"{}").unwrap();
-        // A link to a file outside, whose entry is not the app's to change.
         let outside = base.join("outside.json");
         fs::write(&outside, b"{}").unwrap();
         add_entry(&outside, "everyone allow read");
@@ -1212,9 +1063,6 @@ mod tests {
         fs::remove_dir_all(base).unwrap();
     }
 
-    /// Unix: the core's `init` refuses a folder group or others can write in, so before it runs
-    /// the core folder is 0700 whatever the umask: one made here, and one an earlier start made
-    /// 0775 under umask 002.
     #[cfg(unix)]
     #[test]
     fn init_finds_the_core_folder_private() {
@@ -1243,8 +1091,6 @@ mod tests {
         d
     }
 
-    /// The core writes the first config (`init -port 0 -config <path>`); the app runs it only
-    /// when there is none, and a failed init says why.
     #[cfg(unix)]
     #[test]
     fn the_core_writes_the_first_config_once() {
@@ -1265,7 +1111,6 @@ mod tests {
             fs::read_to_string(&args).unwrap(),
             format!("init -port 0 -config {}\n", path.display())
         );
-        // A second start keeps the person's config, edits and all, and runs no init.
         fs::write(
             &path,
             br#"{"listen":"127.0.0.1:1","management_key":"mine"}"#,
@@ -1278,7 +1123,6 @@ mod tests {
         assert!(management_key(&path)
             .unwrap_err()
             .contains("no management_key"));
-        // An init that fails: its message is the error.
         let other = temp("config-fails");
         let failing = script(&other, "echo 'pluxy: cannot write there' >&2\nexit 1");
         let program = File::open(&failing).unwrap();
@@ -1296,17 +1140,14 @@ mod tests {
         assert!(core_program(Some("pluxy"))
             .unwrap_err()
             .contains("full path"));
-        // A full path starts at the root, or at a drive on Windows.
         #[cfg(windows)]
         let full = r"C:\opt\pluxy\pluxy";
         #[cfg(not(windows))]
         let full = "/opt/pluxy/pluxy";
         assert_eq!(core_program(Some(full)).unwrap(), PathBuf::from(full));
-        // Beside the test program there is no pluxy.
         assert!(core_program(None).unwrap_err().contains("no core program"));
     }
 
-    /// A script line saying the core listens on the socket the app will give it.
     #[cfg(unix)]
     fn listening(dir: &Path) -> String {
         let addr = listen_addr(&ensure_config(dir).unwrap()).unwrap();
@@ -1325,10 +1166,8 @@ mod tests {
         script
     }
 
-    /// Commands start the core from worker threads that end when idle; the core must outlive
-    /// the thread that started it (on Linux the parent-death signal follows that thread).
     #[test]
-    #[cfg(unix)] // a #! script stands in for the core; Windows runs programs only
+    #[cfg(unix)]
     fn the_core_outlives_the_thread_that_started_it() {
         let dir = temp("thread");
         let program = script(&dir, &format!("{}\nexec sleep 30", listening(&dir)));
@@ -1349,8 +1188,6 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
-    /// The exit is seen as it happens, from the pidfd, not by the 100 ms reaping poll: with the
-    /// child's lock held, nothing can reap it, so only the pidfd can set gone.
     #[cfg(target_os = "linux")]
     #[test]
     fn a_core_exit_is_seen_before_it_is_reaped() {
@@ -1358,7 +1195,6 @@ mod tests {
         let program = script(&dir, &format!("{}\nexec sleep 30", listening(&dir)));
         let core = ManagedCore::start(File::open(&program).unwrap(), &program, &dir, None).unwrap();
         let gone = core.gone();
-        // Checked after the lock is let go, so a failure does not poison it for stop().
         let (killed, seen, reaped) = {
             let _held = core.child.lock().unwrap();
             let killed = unsafe { libc::kill(core.pid() as libc::pid_t, libc::SIGKILL) } == 0;
@@ -1379,7 +1215,6 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
-    /// The real core (`next/cmd/pluxy`), built once by `go build` into a folder of its own.
     pub(crate) fn real_core() -> PathBuf {
         static BUILT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
         BUILT
@@ -1404,10 +1239,6 @@ mod tests {
             .clone()
     }
 
-    /// The real core starts from the file the app opened, listens where its config says, is the
-    /// only thing listening on that port before the key goes there, and stops when asked: on
-    /// Unix it drains and exits cleanly. (On Windows it would get CTRL_BREAK only from an app
-    /// with no console of its own; this test program has one, so it is ended at once there.)
     #[test]
     fn the_real_core_starts_owns_its_port_and_stops() {
         let program = real_core();
@@ -1417,8 +1248,6 @@ mod tests {
         let base = core.base().to_string();
         owns_listener(&core, &base).unwrap();
         let port = url::Url::parse(&base).unwrap().port().unwrap();
-        // Another program listening on the same port, on another loopback address: the key must
-        // not be sent there.
         #[cfg(not(target_os = "macos"))]
         {
             let other = TcpListener::bind(("127.0.0.2", port)).unwrap();
@@ -1427,16 +1256,12 @@ mod tests {
             drop(other);
             owns_listener(&core, &base).unwrap();
         }
-        // macOS checks that base is the socket the app gave the core.
         #[cfg(target_os = "macos")]
         {
             let elsewhere = format!("http://127.0.0.1:{}", if port == 1 { 2 } else { port - 1 });
             assert!(owns_listener(&core, &elsewhere).is_err());
             assert!(owns_listener(&core, &format!("http://[::1]:{port}")).is_err());
         }
-        // On Windows, where the app holds no copy of the core's socket, a client for the core
-        // checks the core's own process accepted each connection: it reaches the core, and is
-        // refused when another process (this test) is named as the core.
         #[cfg(windows)]
         {
             use crate::client::Client;
@@ -1459,10 +1284,6 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
-    /// On Windows, where the app holds no copy of the core's socket: another program (this
-    /// test) listening all along on the wildcard address over the core's port, as Windows lets
-    /// another account do, gets the core's connections once the core has ended. A client for
-    /// the core, made while it ran and kept past its `ManagedCore`, sends that program nothing.
     #[cfg(windows)]
     #[test]
     fn a_core_client_sends_nothing_to_a_listener_beside_the_core_once_it_ends() {
@@ -1484,7 +1305,6 @@ mod tests {
             r.status, 200,
             "with the wildcard listening beside the core: {r:?}"
         );
-        // A new client, so a new connection: the running core still takes it.
         let fresh = crate::client::Client::for_core(&base, &core).unwrap();
         let r = fresh.call(&key, "GET", "/status", None);
         assert_eq!(
@@ -1494,7 +1314,6 @@ mod tests {
         drop(fresh);
         core.stop();
         assert!(core.exited().is_some(), "the core stopped");
-        // The client's own handle on the core's process keeps its process ID from now on.
         drop(core);
         other.set_nonblocking(true).unwrap();
         let server = std::thread::spawn(move || {
@@ -1534,7 +1353,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(unix)] // a #! script stands in for the core; Windows runs programs only
+    #[cfg(unix)]
     fn a_core_that_exits_at_start_says_why() {
         let dir = temp("exit");
         let script = dir.join("core.sh");
@@ -1555,9 +1374,6 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
-    /// On macOS the app's own core never runs below a folder the `admin` group may write
-    /// (`owned::Writers::Nobody`): refused before it starts. The core here would otherwise run
-    /// and exit saying why.
     #[test]
     #[cfg(target_os = "macos")]
     fn on_macos_a_core_below_a_folder_the_admin_group_may_write_is_refused() {
@@ -1635,10 +1451,8 @@ mod tests {
         assert_eq!(calls, BUSY_TRIES);
     }
 
-    /// The real start: a program some other handle still has open for writing cannot be run
-    /// yet, and runs once that handle is closed.
     #[test]
-    #[cfg(target_os = "linux")] // the core starts from /proc/self/fd, which only Linux has
+    #[cfg(target_os = "linux")]
     fn a_core_still_open_for_writing_starts_once_it_is_closed() {
         let dir = temp("busy");
         let program = script(&dir, &format!("{}\nexec sleep 30", listening(&dir)));

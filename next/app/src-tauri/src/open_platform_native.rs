@@ -1,55 +1,6 @@
-//! The native test's check of opening a file in the person's own app, and an address in their
-//! browser, on Windows and macOS (native-test builds with `artifact-test-trust` only; Linux runs
-//! `open_native.rs`). It drives the real app, the real execution program and the real native
-//! confirmations with the signed packages `native/open.ts` built: pluxy/execution (the real
-//! execution program) and pluxy/open-relay, a stand-in for a tool such as the Codex session
-//! reader: a fixture tool whose `relay` calls execution's `prepare` and `launch`, as on Linux.
-//! The files are the session's own, in `open-files` in its home folder, which no one else may
-//! write. The opener is the system's: on Windows the execution program in its `open` mode
-//! (`ShellExecuteExW`), on macOS `/usr/bin/open`. Each refusal has a positive control on the same
-//! route, a launch that differs from it only in what the rule judges, which is asked:
-//!
-//! - enable: both tools installed and enabled;
-//! - prepare: the tool asks the execution program to prepare opening `notes.txt`: on Windows the
-//!   execution program itself (the bytes the session built) with `open -- <file>`, on macOS
-//!   `/usr/bin/open <file>`; the file's folder as the cwd; the file and the folder it may open
-//!   files in named;
-//! - cancel: the tool's launch of it asks a native confirmation whose first line names the file,
-//!   its type by its extension, the folder, the system and the opener, with no Remember;
-//!   cancelled, nothing opens. It is the control of the type, within and outside steps;
-//! - type: the same text named `.html` is refused;
-//! - own: a file in the folder is asked; once others may write it (Windows: an Everyone write
-//!   entry; macOS: group write, then an access list entry) it is refused; put back, asked again;
-//! - within: the home folder and the files' root as the folder are refused;
-//! - outside: a file outside the folder, named directly or through a link (macOS) or junction
-//!   (Windows) inside it, is refused; the execution program refuses to prepare it too; none of
-//!   these opened anything;
-//! - browser (on a GitHub-hosted runner only, failing loudly elsewhere): `updates::open_external`
-//!   with the session's own local https address (`native/browser.ts`) reaches the default
-//!   browser: on Windows a process started with the address on its command line, on macOS the
-//!   session's server logs the browser's request for it. Then the step closes only the browser it
-//!   started: on Windows `WM_CLOSE` to the windows of the processes with that address on their
-//!   command line; on macOS it quits the default browser, which was not running before;
-//! - open: confirmed, the system's app for `.txt` files opens exactly that file: on Windows
-//!   Notepad, whose command line names it, closed with `WM_CLOSE`; on macOS TextEdit, one of
-//!   whose windows shows it, closed, and TextEdit quit when the step started it. Its windows are
-//!   read, closed and quit through System Events (`osascript`): a GitHub-hosted runner's image
-//!   lets `osascript` send Apple events to System Events and use accessibility, but send none to
-//!   TextEdit, so asking TextEdit itself waits for a consent no one gives;
-//! - jsonl: on Windows (on a GitHub-hosted runner only, failing loudly elsewhere), with no app for
-//!   `.jsonl` files the execution program refuses to prepare a session file; with a per-user
-//!   `HKCU\Software\Classes` file type of the check's own whose `open` command runs the fixture
-//!   program, the launch prepared and confirmed reaches it with exactly that file, in its folder;
-//!   with the type removed it is refused again. On macOS, as the runner has it: refused when no app
-//!   opens `.jsonl` files (as on GitHub's image), else opened in TextEdit as above.
-//!
-//! On Windows a confirmed open is a detached launch, which the app refuses while it runs in a job
-//! that does not let what it starts leave (`owned::windows::NO_BREAKAWAY`). Every step of a
-//! GitHub-hosted runner runs in such a job, so the session starts the app outside it
-//! (`native/platform-tools.ts`, as for the launcher session); started inside one, the open and
-//! jsonl steps fail, saying so.
-//!
-//! One line on stderr: `native-test: open <JSON>`.
+//! A GitHub-hosted runner's image lets `osascript` send Apple events to System Events and use
+//! accessibility, but send none to TextEdit, so asking TextEdit itself waits for a consent no
+//! one gives.
 
 use super::admission::{dialog_text, press, require};
 use super::routing::{answer, clicked, enable, install, showing};
@@ -62,25 +13,17 @@ use tauri::{AppHandle, Webview};
 
 const EXECUTION: &str = "pluxy/execution";
 const RELAY: &str = "pluxy/open-relay";
-/// What the host and the execution program say of a file outside the folder a tool may open.
 const INSIDE: &str = "must be inside its within folder";
-/// What the host says of a file others may write.
 const NOT_OWN: &str = "must be your own, writable by no one else";
-/// What the host says of a within folder that is a root, the home folder or a folder above it.
 const WITHIN: &str = "cannot be a root, the home folder or a folder above it";
-/// What the host says of a file whose extension is not one it opens.
 const TYPES: &str = "must be .txt, .json, .jsonl, .ndjson, .md or .log";
-/// The system, as the confirmation names it.
 const SYSTEM: &str = if cfg!(windows) { "Windows" } else { "macOS" };
-/// What the execution program says when no app opens a type.
 const NO_APP: &str = if cfg!(windows) {
     "no app opens .jsonl files on this computer"
 } else {
     "no app opens .jsonl files on this Mac"
 };
 
-/// path without Windows' `\\?\` prefix on a drive path, as a person would type it (what
-/// `canonicalize` gives there); unchanged elsewhere.
 fn plain(path: PathBuf) -> PathBuf {
     #[cfg(windows)]
     if let Some(rest) = path.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
@@ -101,9 +44,6 @@ fn s(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
 
-/// Refused, loudly, unless this is a GitHub-hosted runner, whose machine is thrown away after the
-/// job: what changes the system outside the app's own folders (a file type, the browser) runs only
-/// there, never on a person's computer.
 fn hosted(what: &str) -> Result<(), String> {
     let actions = std::env::var("GITHUB_ACTIONS").unwrap_or_default();
     let runner = std::env::var("RUNNER_ENVIRONMENT").unwrap_or_default();
@@ -115,9 +55,6 @@ fn hosted(what: &str) -> Result<(), String> {
     )
 }
 
-/// The tool's relayed call of op of the execution program with input, from a native click in the
-/// window: the answer the tool got, `{"output": ...}` or `{"error": ...}`. A native confirmation
-/// that shows meanwhile fails it (and is cancelled).
 fn unasked(app: &AppHandle, op: &str, input: Value) -> Result<Value, String> {
     let rx = clicked(
         app,
@@ -146,10 +83,7 @@ fn unasked(app: &AppHandle, op: &str, input: Value) -> Result<Value, String> {
     }
 }
 
-/// Requires the tool's relayed call of op with input refused before any confirmation, with an
-/// error whose message contains says.
 fn refused(app: &AppHandle, op: &str, input: Value, says: &str) -> Result<(), String> {
-    // Confirmations from a tool's chain: one attempt per second.
     std::thread::sleep(Duration::from_millis(1100));
     let a = unasked(app, op, input.clone())?;
     let message = a["error"]["message"].as_str().unwrap_or_default();
@@ -159,8 +93,6 @@ fn refused(app: &AppHandle, op: &str, input: Value, says: &str) -> Result<(), St
     )
 }
 
-/// Requires the tool's launch of input asked: a native confirmation naming every one of needles
-/// shows, is cancelled, and the launch then fails. The confirmation's text.
 fn asked(app: &AppHandle, input: Value, needles: &[&str]) -> Result<String, String> {
     std::thread::sleep(Duration::from_millis(1100));
     let rx = clicked(
@@ -200,8 +132,6 @@ fn asked(app: &AppHandle, input: Value, needles: &[&str]) -> Result<String, Stri
     Ok(text)
 }
 
-/// The tool's launch of input, confirmed in its native confirmation, which names every one of
-/// needles: required to start (detached, as every open is).
 fn confirmed(app: &AppHandle, input: Value, needles: &[&str]) -> Result<(), String> {
     std::thread::sleep(Duration::from_millis(1100));
     let rx = clicked(
@@ -211,7 +141,6 @@ fn confirmed(app: &AppHandle, input: Value, needles: &[&str]) -> Result<(), Stri
         json!({"package": EXECUTION, "op": "launch", "input": input}),
     )?;
     dialog_with(app, needles)?;
-    // A tool chain's dialog takes its Confirm only a second after it shows.
     std::thread::sleep(Duration::from_millis(1300));
     press("alt+o")?;
     let v = answer(&rx)?.map_err(|e| format!("the relay call failed: {e:?}"))?;
@@ -240,7 +169,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         .and_then(|b| serde_json::from_slice(&b).ok())
         .ok_or("the session wrote no open.json")?;
     let files = canonical(Path::new(setup["files"].as_str().unwrap_or_default()))?;
-    // The execution program as the session built it, before it was packed.
     let built = PathBuf::from(setup["execution"].as_str().unwrap_or_default());
     let codex = files.join("codex");
     let folder = codex.join("sessions").join("2026").join("11").join("18");
@@ -249,7 +177,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let shared = folder.join("shared.txt");
     let rollout = folder.join("rollout-2026-11-18T03-00-00-session.jsonl");
     let private = files.join("outside").join("private.txt");
-    // The file outside, named through a link (macOS) or a junction (Windows) inside the folder.
     let linked = if cfg!(windows) {
         folder.join("linked").join("private.txt")
     } else {
@@ -269,7 +196,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // The opener's argv for file, as the design has it.
     let argv = |f: &Path| {
         if cfg!(windows) {
             json!(["open", "--", s(f)])
@@ -278,7 +204,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         }
     };
 
-    // ---- prepare: the system's opener, the file, its folder and the folder it may open files in
     let mut exe = String::new();
     step(
         "prepare",
@@ -297,7 +222,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 format!("prepared opening notes.txt: {a}"),
             )?;
             exe = o["executable"].as_str().unwrap_or_default().to_string();
-            // Windows: the execution program itself, installed; macOS: the system's opener.
             #[cfg(windows)]
             require(
                 std::fs::read(&exe)
@@ -320,12 +244,10 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // The tool's launch of file inside within, as the system opens it.
     let launch = |f: &Path, within: &Path| {
         json!({"executable": exe, "argv": argv(f), "cwd": s(&folder),
                "file": s(f), "within": s(within)})
     };
-    // The confirmation's line for file of type kind (by its extension ext) inside the folder.
     let review = |f: &Path, kind: &str, ext: &str| {
         format!(
             "Opens the file {} ({kind}, inside {}) with the app {SYSTEM} opens .{ext} files with, through {exe}.",
@@ -334,7 +256,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         )
     };
 
-    // ---- cancel: the confirmation names the file, its type, the folder and the opener
     step(
         "cancel",
         (|| {
@@ -349,10 +270,8 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- type: an extension that is not on the list
     step("type", refused(app, "launch", launch(&page, &codex), TYPES))?;
 
-    // ---- own: a file others may write
     step(
         "own",
         (|| {
@@ -391,7 +310,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- within: the home folder or a root as the folder the tool may open files in
     step(
         "within",
         (|| {
@@ -405,7 +323,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- outside: files the tool may not name, refused before any confirmation
     step(
         "outside",
         (|| {
@@ -421,9 +338,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // The browser, open and jsonl steps each reach the system's own apps: each runs whether or not
-    // the one before it failed (a confirmation it left showing is cancelled), and the check then
-    // fails naming every one that did.
     let mut failed: Vec<String> = Vec::new();
     let mut each = |r: Result<(), String>| {
         if let Err(e) = r {
@@ -434,7 +348,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         }
     };
 
-    // ---- browser: the app's own route to the person's browser, with the session's address
     each(step(
         "browser",
         (|| {
@@ -444,7 +357,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 .and_then(|b| serde_json::from_slice(&b).ok())
                 .ok_or("the session wrote no browser.json")?;
             let url = b["url"].as_str().unwrap_or_default().to_string();
-            // The session's own address, never an outside site.
             let path = url
                 .strip_prefix("https://127.0.0.1:")
                 .and_then(|r| r.find('/').map(|i| r[i..].to_string()))
@@ -460,7 +372,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     ));
 
-    // ---- open: confirmed, the system's app for .txt files opens exactly that file
     each(step(
         "open",
         (|| {
@@ -470,7 +381,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     ));
 
-    // ---- jsonl: a session file, as Codex's are
     each(step(
         "jsonl",
         (|| {
@@ -535,15 +445,9 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     Ok(())
 }
 
-/// The fixture program's first argument as the stand-in app for `.jsonl` files
-/// (`examples/program_fixture`, `OPENED`).
 #[cfg(windows)]
 const OPENED: &str = "pluxy-fixture-opened";
 
-/// Requires that no app has any of the session's files open: on Windows no process names one on
-/// its command line; on macOS TextEdit, if it runs, has none of them. On macOS it looks only when
-/// TextEdit runs, so it proves little there; the refusals it backs are made before anything is
-/// started, and the steps check those refusals themselves.
 fn nothing_opened(files: &Path) -> Result<(), String> {
     #[cfg(windows)]
     let open: Vec<String> = win::naming(&s(files))?
@@ -566,12 +470,9 @@ fn nothing_opened(files: &Path) -> Result<(), String> {
     )
 }
 
-/// Confirms the tool's launch of input, which opens file, and requires the system's app for it
-/// to have exactly that file open; then closes it. What opened it.
 #[cfg(windows)]
 fn opens(app: &AppHandle, input: Value, line: &str, file: &Path) -> Result<Value, String> {
     confirmed(app, input, &[RELAY, line])?;
-    // The execution program's own `open -- <file>` names it too while it runs.
     let mut seen = Vec::new();
     let p = wait_for("Notepad started with the file", || {
         let now = win::naming(&s(file)).ok()?;
@@ -589,7 +490,6 @@ fn opens(app: &AppHandle, input: Value, line: &str, file: &Path) -> Result<Value
         }
     })
     .map_err(|e| format!("{e}; the processes naming the file: {seen:?}"))?;
-    // Notepad, started for the file: its windows only, once it has one.
     wait_for("Notepad's window, to close it", || {
         (win::close_windows(p.pid) > 0).then_some(())
     })?;
@@ -599,15 +499,10 @@ fn opens(app: &AppHandle, input: Value, line: &str, file: &Path) -> Result<Value
     Ok(json!({"program": p.path, "command_line": p.command}))
 }
 
-/// Confirms the tool's launch of input, which opens file, and requires TextEdit (macOS' app for
-/// text) to have exactly that file open; then closes it, and quits TextEdit when it was not
-/// running before. What opened it.
 #[cfg(target_os = "macos")]
 fn opens(app: &AppHandle, input: Value, line: &str, file: &Path) -> Result<Value, String> {
     let was = mac::running(mac::TEXTEDIT)?;
     confirmed(app, input, &[RELAY, line])?;
-    // What the last look found, for the timeout: whether TextEdit ran, and its windows' documents
-    // or why they could not be read.
     let mut last = String::from("nothing yet");
     let docs = wait_for("TextEdit to have the file open", || {
         let d = match mac::running(mac::TEXTEDIT) {
@@ -620,9 +515,6 @@ fn opens(app: &AppHandle, input: Value, line: &str, file: &Path) -> Result<Value
         d.iter().any(|(_, p)| p == file).then_some(d)
     })
     .map_err(|e| format!("{e}; the last look found {last}"))?;
-    // Each look at the windows' documents decides: none shows the file (the proof that it closed),
-    // or the windows that still do get a close click, and the look is repeated. A click can miss
-    // (a window's index shifts as windows close or reorder), so one click is not the proof.
     let mut tried = String::from("no close click yet");
     wait_for("TextEdit to close the file", || {
         let d = match mac::textedit_documents() {
@@ -652,11 +544,8 @@ fn opens(app: &AppHandle, input: Value, line: &str, file: &Path) -> Result<Value
     })
     .map_err(|e| format!("{e}; the last close: {tried}"))?;
     if !was {
-        // The read-back decides: the step passes only once TextEdit does not run. The menu click
-        // can fail while TextEdit is up (System Events answers -1719 when the process or its menu
-        // bar is not there at that moment, e.g. TextEdit just lost its last window or is already
-        // quitting), so it is repeated until one succeeds, and a failure is kept for the timeout
-        // instead of ending the step.
+        // System Events answers -1719 when the process or its menu bar is not there at that
+        // moment.
         let mut clicked = false;
         let mut tried = String::from("no quit click yet");
         wait_for("TextEdit to quit", || {
@@ -685,9 +574,6 @@ fn opens(app: &AppHandle, input: Value, line: &str, file: &Path) -> Result<Value
     Ok(json!({"app": "TextEdit", "documents": docs, "quit": !was}))
 }
 
-/// Windows: hands url to the app's browser route and requires a process started with it on its
-/// command line (the path is the address's own, never given to anything else); then posts
-/// `WM_CLOSE` to the windows of those processes, and reports whether they ended.
 #[cfg(windows)]
 fn browser(app: &AppHandle, url: &str, path: &str, _log: &Path) -> Result<Value, String> {
     require(
@@ -703,8 +589,6 @@ fn browser(app: &AppHandle, url: &str, path: &str, _log: &Path) -> Result<Value,
     .map_err(|e| {
         format!("{e} (is there a default browser, or did one already running take it?)")
     })?;
-    // Only the processes started with this address: the step started them. Their windows, once
-    // there are any.
     let closed = within(30, || {
         let n: usize = got.iter().map(|p| win::close_windows(p.pid)).sum();
         (n > 0).then_some(n)
@@ -719,9 +603,6 @@ fn browser(app: &AppHandle, url: &str, path: &str, _log: &Path) -> Result<Value,
     }))
 }
 
-/// macOS: hands url to the app's browser route and requires the session's server to log the
-/// default browser's request for its path; then quits the default browser, which the step
-/// started (it was not running before).
 #[cfg(target_os = "macos")]
 fn browser(app: &AppHandle, url: &str, path: &str, log: &Path) -> Result<Value, String> {
     let bundle = mac::default_app(app, url).ok_or("no app opens https addresses on this Mac")?;
@@ -760,7 +641,6 @@ mod win {
     use std::path::{Path, PathBuf};
     use std::process::{Command, Stdio};
 
-    /// A process, as Windows lists it.
     #[derive(Debug)]
     pub(super) struct Proc {
         pub pid: u32,
@@ -776,7 +656,6 @@ mod win {
             .join(name)
     }
 
-    /// c's output, once it exited 0.
     fn output(mut c: Command) -> Result<String, String> {
         c.stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -794,8 +673,6 @@ mod win {
         Ok(String::from_utf8_lossy(&o.stdout).into_owned())
     }
 
-    /// The processes whose command line holds needle (`Win32_Process`), which the query gets
-    /// from its environment, not its own command line.
     pub(super) fn naming(needle: &str) -> Result<Vec<Proc>, String> {
         let mut c = Command::new(system32(r"WindowsPowerShell\v1.0\powershell.exe"));
         c.args([
@@ -818,8 +695,6 @@ mod win {
             .collect())
     }
 
-    /// Posts `WM_CLOSE` to each visible top-level window of process pid, as its close box does;
-    /// how many.
     pub(super) fn close_windows(pid: u32) -> usize {
         use windows_sys::core::BOOL;
         use windows_sys::Win32::Foundation::{HWND, LPARAM};
@@ -832,10 +707,8 @@ mod win {
             found: Vec<HWND>,
         }
         unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL {
-            // SAFETY: l is the Find EnumWindows was given, alive for its call.
             let f = unsafe { &mut *(l as *mut Find) };
             let mut owner = 0u32;
-            // SAFETY: h is a window EnumWindows gave; owner is a u32 to fill.
             unsafe { GetWindowThreadProcessId(h, &mut owner) };
             if owner == f.pid
                 && unsafe { IsWindowVisible(h) } != 0
@@ -849,16 +722,13 @@ mod win {
             pid,
             found: Vec::new(),
         };
-        // SAFETY: each only reads its window and writes f, which outlives the call.
         unsafe { EnumWindows(Some(each), &mut f as *mut Find as LPARAM) };
         f.found
             .into_iter()
-            // SAFETY: posting a message to a window handle that has gone fails harmlessly.
             .filter(|h| unsafe { PostMessageW(*h, WM_CLOSE, 0, 0) } != 0)
             .count()
     }
 
-    /// Changes path's access list with `icacls`.
     pub(super) fn icacls(path: &Path, args: &[&str]) -> Result<(), String> {
         let mut c = Command::new(system32("icacls.exe"));
         c.arg(path).args(args);
@@ -872,26 +742,21 @@ mod win {
     const JSONL: &str = r"Software\Classes\.jsonl";
     const CLASS: &str = r"Software\Classes\PluxyTest.jsonl";
 
-    /// Whether the current user's registry has key.
     fn exists(key: &str) -> bool {
         use windows_sys::Win32::System::Registry::{
             RegCloseKey, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
         };
         let mut h: HKEY = std::ptr::null_mut();
-        // SAFETY: the key name is NUL-terminated; h receives a key closed below.
         let r =
             unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, wide(key).as_ptr(), 0, KEY_READ, &mut h) };
         if r == 0 {
-            // SAFETY: h was opened above.
             unsafe { RegCloseKey(h) };
         }
         r == 0
     }
 
-    /// Tells the shell the file types changed, as an installer does.
     fn changed() {
         use windows_sys::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
-        // SAFETY: SHCNE_ASSOCCHANGED takes no items.
         unsafe {
             SHChangeNotify(
                 SHCNE_ASSOCCHANGED as i32,
@@ -902,13 +767,9 @@ mod win {
         };
     }
 
-    /// A per-user file type for `.jsonl` while it lives: `HKCU\Software\Classes\.jsonl` naming a
-    /// type of the check's own, whose `open` command is the command given. Both keys are removed
-    /// when it is dropped (the session removes them too if the app ends first).
     pub(super) struct JsonlClass;
 
     impl JsonlClass {
-        /// Refused when either key exists already: those would be the person's own file types.
         pub(super) fn register(command: &str) -> Result<JsonlClass, String> {
             use windows_sys::Win32::System::Registry::{
                 RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ,
@@ -920,11 +781,9 @@ mod win {
                     ));
                 }
             }
-            // From here on, dropping it removes what it set.
             let class = JsonlClass;
             let set = |key: &str, value: &str| {
                 let (k, v) = (wide(key), wide(value));
-                // SAFETY: both strings are NUL-terminated; v's size is in bytes with its NUL.
                 let r = unsafe {
                     RegSetKeyValueW(
                         HKEY_CURRENT_USER,
@@ -952,7 +811,6 @@ mod win {
         fn drop(&mut self) {
             use windows_sys::Win32::System::Registry::{RegDeleteTreeW, HKEY_CURRENT_USER};
             for key in [JSONL, CLASS] {
-                // SAFETY: the key name is NUL-terminated.
                 unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, wide(key).as_ptr()) };
             }
             changed();
@@ -969,8 +827,6 @@ mod mac {
 
     pub(super) const TEXTEDIT: &str = "com.apple.TextEdit";
 
-    /// `osascript` with script's lines and args (its `argv`): its output, once it exited 0. At
-    /// most 30 s: an Apple event held for a person's consent would never return.
     fn osascript(script: &[&str], args: &[&str]) -> Result<String, String> {
         let mut c = Command::new("/usr/bin/osascript");
         for l in script {
@@ -984,7 +840,6 @@ mod mac {
         let deadline = Instant::now() + Duration::from_secs(30);
         while child.try_wait().map_err(|e| e.to_string())?.is_none() {
             if Instant::now() > deadline {
-                // The osascript this check started and holds.
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(format!(
@@ -1004,7 +859,6 @@ mod mac {
         Ok(String::from_utf8_lossy(&o.stdout).trim_end().to_string())
     }
 
-    /// Whether the app with bundle ID id runs (which sends it nothing).
     pub(super) fn running(id: &str) -> Result<bool, String> {
         let r = osascript(
             &[
@@ -1017,7 +871,6 @@ mod mac {
         Ok(r == "true")
     }
 
-    /// Asks the app with bundle ID id to quit, as its Quit command does.
     pub(super) fn quit(id: &str) -> Result<(), String> {
         osascript(
             &[
@@ -1030,9 +883,6 @@ mod mac {
         .map(|_| ())
     }
 
-    /// The documents TextEdit's windows show, as their `file://` addresses and the files those
-    /// name (resolved, as the session's own paths are), read through System Events' accessibility
-    /// (each window's `AXDocument`): never an Apple event to TextEdit, which a runner refuses.
     pub(super) fn textedit_documents() -> Result<Vec<(String, PathBuf)>, String> {
         let out = osascript(
             &[
@@ -1061,7 +911,6 @@ mod mac {
             .collect())
     }
 
-    /// The file a `file://` address names (its percent escapes decoded); else the address as is.
     fn file_path(url: &str) -> PathBuf {
         let Some(rest) = url.strip_prefix("file://") else {
             return PathBuf::from(url);
@@ -1089,16 +938,8 @@ mod mac {
         PathBuf::from(String::from_utf8_lossy(&out).into_owned())
     }
 
-    /// Clicks the close button of each of TextEdit's windows that shows the document at url
-    /// (unchanged, so none asks to save), through System Events' accessibility; returns what the
-    /// script skipped. It does not prove a window closed: the caller looks at the windows' documents.
-    ///
     /// A window's index in System Events' list shifts when windows close or come forward, so a
-    /// `repeat with w in (windows of p)` reference (`item N of every window`) fails with -1719
-    /// when its window went. The script instead walks the indexes from last to first (a close
-    /// leaves the lower ones in place), reads and clicks each window inside a `try`, and
-    /// returns the errors it skipped; a window it missed still shows the document, so the caller's
-    /// next look finds it and clicks again.
+    /// `repeat with w in (windows of p)` reference (`item N of every window`) fails with -1719.
     pub(super) fn textedit_close(url: &str) -> Result<String, String> {
         osascript(
             &[
@@ -1130,8 +971,6 @@ mod mac {
         )
     }
 
-    /// Quits TextEdit with its own Quit command (its application menu's "Quit TextEdit", as an
-    /// English system names it), through System Events' accessibility.
     pub(super) fn textedit_quit() -> Result<(), String> {
         osascript(
             &[
@@ -1146,7 +985,6 @@ mod mac {
         .map(|_| ())
     }
 
-    /// Changes path's mode or access list with `chmod`.
     pub(super) fn chmod(args: &[&str], path: &Path) -> Result<(), String> {
         let o = Command::new("/bin/chmod")
             .args(args)
@@ -1163,7 +1001,6 @@ mod mac {
         Ok(())
     }
 
-    /// The app LaunchServices opens url with (its bundle's path).
     pub(super) fn default_app(app: &AppHandle, url: &str) -> Option<String> {
         let url = url.to_string();
         crate::native_test::on_main(app, move || {
@@ -1176,7 +1013,6 @@ mod mac {
         .flatten()
     }
 
-    /// The bundle ID of the app bundle at path, from its Info.plist.
     pub(super) fn bundle_id(path: &str) -> Result<String, String> {
         let info = Path::new(path).join("Contents").join("Info.plist");
         plist::Value::from_file(&info)

@@ -1,12 +1,6 @@
-//! The owner module's own tests: that nothing outside `owned/` signals or ends a process (every
-//! platform), and the primitives each platform's spawns and stops rest on, on real files, folders
-//! and processes.
-
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// Words by which code signals or ends a process: system calls, programs and their arguments.
-/// Matched as whole words, outside lines that are only a comment.
 const SIGNALS: &[&str] = &[
     "killpg",
     "libc::kill",
@@ -35,16 +29,12 @@ const SIGNALS: &[&str] = &[
     "WM_QUIT",
 ];
 
-/// Where in a file a site is: in its inline `#[cfg(test)] mod tests { ... }`, or anywhere else.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Part {
     Code,
     Tests,
 }
 
-/// The only places outside `src/owned/` that may use a word of `SIGNALS`: (file under `src/`,
-/// part, word, exactly how many times, why). A new site, or one gone, fails the test until this
-/// list says so.
 const ALLOWED: &[(&str, Part, &str, usize, &str)] = &[
     (
         "dialog_windows.rs",
@@ -132,7 +122,6 @@ const ALLOWED: &[(&str, Part, &str, usize, &str)] = &[
     ),
 ];
 
-/// How often word appears in line as a whole word.
 fn count(line: &str, word: &str) -> usize {
     let ident = |c: char| c.is_alphanumeric() || c == '_';
     let starts = word.starts_with(ident);
@@ -146,7 +135,6 @@ fn count(line: &str, word: &str) -> usize {
         .count()
 }
 
-/// Each use of a word of `SIGNALS` in text, a Rust source: (part, word, line number).
 fn sites_in(text: &str) -> Vec<(Part, &'static str, usize)> {
     let mut out = Vec::new();
     let mut tests = false;
@@ -180,8 +168,6 @@ fn sites_in(text: &str) -> Vec<(Part, &'static str, usize)> {
 
 type Sites = BTreeMap<(String, Part, &'static str), Vec<usize>>;
 
-/// Every Rust source under dir but the owner module's own (`owned/` and this file), named by
-/// its path under src with `/`; and each site in them.
 fn scan(src: &Path, dir: &Path, files: &mut Vec<String>, sites: &mut Sites) {
     let mut entries: Vec<_> = std::fs::read_dir(dir)
         .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
@@ -217,8 +203,6 @@ fn scan(src: &Path, dir: &Path, files: &mut Vec<String>, sites: &mut Sites) {
     }
 }
 
-/// The owner module is the only code that signals or ends a process (`owned/mod.rs`): anything
-/// else that does is in `ALLOWED`, with its reason.
 #[test]
 fn only_the_owner_module_signals_or_ends_a_process() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -260,8 +244,6 @@ fn only_the_owner_module_signals_or_ends_a_process() {
     );
 }
 
-/// The scan sees each form as a whole word, in code and in a file's inline test module, and
-/// passes over comments.
 #[test]
 fn the_scan_finds_each_use_and_where_it_is() {
     assert_eq!(count("libc::kill(p, 0); libc::kill(q, 9)", "libc::kill"), 2);
@@ -293,8 +275,6 @@ fn c() { TerminateJobObject(j, 1); }
     );
 }
 
-/// A fresh folder under the system's temporary folder (private to this user on unix), removed
-/// when dropped.
 struct Temp(std::path::PathBuf);
 
 impl Temp {
@@ -331,14 +311,9 @@ mod unix {
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
-    /// A leader and one more process in its group, each running until its input ends.
     const RUNNING: &str = "exec 3<&0; { echo member; exec cat <&3; } & echo leader; exec cat";
-    /// A leader that exits at once, and one more process in its group, running until its input
-    /// ends.
     const LEADER_EXITS: &str = "exec 3<&0; { echo member; exec cat <&3; } & echo leader";
 
-    /// A child leading a process group of its own, and its input; ended reports when no process
-    /// holds its output any more (each of its group has ended).
     struct Group {
         child: Child,
         stdin: Option<ChildStdin>,
@@ -346,8 +321,6 @@ mod unix {
     }
 
     impl Group {
-        /// Starts script with `sh` in a process group of its own, and waits until both its
-        /// processes said they run.
         fn start(script: &str) -> Group {
             let mut child = Command::new("/bin/sh")
                 .arg("-c")
@@ -377,7 +350,6 @@ mod unix {
             }
         }
 
-        /// Whether every process of the group has ended within.
         fn ended(&self, within: Duration) -> bool {
             self.ended.recv_timeout(within).is_ok()
         }
@@ -396,8 +368,6 @@ mod unix {
 
     const LONG: Duration = Duration::from_secs(10);
 
-    /// The leader's state is read without reaping it: running, then exited for as long as it is
-    /// not reaped, then gone.
     #[test]
     fn leader_is_running_then_exited_until_reaped_then_gone() {
         let mut g = Group::start(RUNNING);
@@ -417,7 +387,6 @@ mod unix {
         assert!(g.ended(LONG));
     }
 
-    /// SIGTERM reaches every process of the child's group, and no other group.
     #[test]
     fn term_group_ends_the_childs_group_and_no_other() {
         let mut g = Group::start(RUNNING);
@@ -435,7 +404,6 @@ mod unix {
         assert!(other.ended(LONG));
     }
 
-    /// SIGKILL reaches every process of the child's group, and no other group.
     #[test]
     fn kill_group_ends_the_childs_group_and_no_other() {
         let mut g = Group::start(RUNNING);
@@ -453,8 +421,6 @@ mod unix {
         assert!(other.ended(LONG));
     }
 
-    /// Once the leader has exited, the rest of its group is still ended while the leader is
-    /// unreaped (the group's number is still its own); once reaped, nothing is signalled.
     #[test]
     fn kill_group_ends_the_rest_of_the_group_until_the_leader_is_reaped() {
         let mut g = Group::start(LEADER_EXITS);
@@ -479,12 +445,9 @@ mod unix {
         assert!(r.ended(LONG));
     }
 
-    /// Whether a child the test starts, which makes a descriptor of the test's inheritable just
-    /// before it executes, still holds it after, with close was `close_on_exec_from_3`.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn keeps_descriptor(close: bool) -> bool {
         use std::os::fd::AsRawFd;
-        // std's pipe is close-on-exec in the test, so no other test's child gets it.
         let (mut r, w) = std::io::pipe().unwrap();
         let fd = w.as_raw_fd();
         let mut cmd = Command::new("/bin/sh");
@@ -493,8 +456,6 @@ mod unix {
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        // SAFETY: fcntl is async-signal-safe and allocates nothing; so does
-        // close_on_exec_from_3, which is for this place only.
         unsafe {
             cmd.pre_exec(move || {
                 if libc::fcntl(fd, libc::F_SETFD, 0) != 0 {
@@ -513,8 +474,6 @@ mod unix {
             let _ = r.read_to_end(&mut Vec::new());
             let _ = tx.send(());
         });
-        // The pipe's end comes once no process holds its write end: at once unless the child
-        // does, and then once the child ends.
         let kept = rx
             .recv_timeout(if close { LONG } else { Duration::from_secs(1) })
             .is_err();
@@ -526,7 +485,6 @@ mod unix {
         kept
     }
 
-    /// Every descriptor of the app's but 0-2 closes as a child executes.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn close_on_exec_from_3_lets_no_descriptor_through() {
@@ -541,8 +499,6 @@ mod unix {
     }
 }
 
-/// The program a terminal runs on Linux, checked by the path the terminal follows
-/// (`path_target`).
 #[cfg(target_os = "linux")]
 mod linux {
     use super::Temp;
@@ -551,7 +507,6 @@ mod linux {
     use std::os::unix::fs::{symlink, PermissionsExt};
     use std::path::{Path, PathBuf};
 
-    /// t's folder by its real path.
     fn real(t: &Temp) -> PathBuf {
         fs::canonicalize(&t.0).unwrap()
     }
@@ -566,11 +521,9 @@ mod linux {
         fs::write(p, "#!/bin/sh\n").unwrap();
         chmod(p, mode);
     }
-    /// path_target of the file at p, opened now, with private saying which group is private.
     fn by(p: &Path, private: &dyn Fn(u32) -> bool) -> Result<(), String> {
         path_target_by(&File::open(p).unwrap(), p, private)
     }
-    /// A refusal for part, saying why.
     fn refused(r: Result<(), String>, part: &Path, why: &str) {
         let e = r.expect_err(&part.display().to_string());
         assert!(
@@ -580,16 +533,13 @@ mod linux {
         );
     }
     fn gid() -> u32 {
-        // SAFETY: getegid has no preconditions.
         unsafe { libc::getegid() }
     }
-    /// What `id` says, in words.
     fn id(arg: &str) -> String {
         let out = std::process::Command::new("id").arg(arg).output().unwrap();
         assert!(out.status.success(), "id {arg}");
         String::from_utf8(out.stdout).unwrap().trim().to_string()
     }
-    /// The name and members of group g, as `getent` gives them.
     fn group(g: u32) -> Option<(String, Vec<String>)> {
         let out = std::process::Command::new("getent")
             .args(["group", &g.to_string()])
@@ -600,10 +550,8 @@ mod linux {
         let members = fields.get(3)?.split(',').filter(|m| !m.is_empty());
         Some((fields[0].to_string(), members.map(String::from).collect()))
     }
-    /// Gives p the group g, which its owner may do as a member of g.
     fn set_group(p: &Path, g: u32) {
         let c = std::ffi::CString::new(p.as_os_str().as_encoded_bytes()).unwrap();
-        // SAFETY: c is NUL-terminated.
         assert_eq!(
             unsafe { libc::chown(c.as_ptr(), u32::MAX, g) },
             0,
@@ -612,9 +560,6 @@ mod linux {
         );
     }
 
-    /// Group write, by the person's own private group only (Homebrew on Linux, a umask of 002):
-    /// a folder and a program 0775 in that group pass; the same in any other group, or writable
-    /// by others, are refused, with the command that fixes it.
     #[test]
     fn group_write_is_taken_from_the_persons_private_group_only() {
         let t = Temp::new("group");
@@ -634,19 +579,15 @@ mod linux {
             e.contains(&format!("`chmod g-w,o-w '{}'`", p.display())),
             "{e}"
         );
-        // Others may write: refused whatever the group.
         chmod(&p, 0o757);
         refused(by(&p, &mine), &p, "may be written by other users");
         chmod(&p, 0o755);
         chmod(&bin, 0o777);
         refused(by(&p, &mine), &bin, "may be changed by other users");
-        // A sticky folder anyone may write, with the person's own entry (as /tmp).
         chmod(&bin, 0o1777);
         assert_eq!(by(&p, &other), Ok(()));
     }
 
-    /// A group is private only when it is this user's alone, by each of five conditions: each
-    /// one broken alone says no.
     #[test]
     fn a_group_is_private_only_when_each_condition_holds() {
         let me = vec!["me".to_string()];
@@ -705,7 +646,6 @@ mod linux {
         );
     }
 
-    /// The hint quotes the path for a shell, a `'` in it too, and says when root must run it.
     #[test]
     fn the_chmod_hint_quotes_the_path_for_a_shell() {
         let p = Path::new("/home/me/it's here");
@@ -717,7 +657,6 @@ mod linux {
             chmod_hint(p, true),
             r"as root, `chmod g-w,o-w '/home/me/it'\''s here'` makes it root's alone"
         );
-        // What a shell makes of the quoted path is the path.
         let quoted = chmod_hint(p, false);
         let arg = quoted
             .strip_prefix("`chmod g-w,o-w ")
@@ -731,9 +670,6 @@ mod linux {
         assert_eq!(String::from_utf8(out.stdout).unwrap(), p.to_str().unwrap());
     }
 
-    /// The person's private group as `id` and `getent` tell: their primary group, named as they
-    /// are, with no other member, no other user's primary group and no other group with its
-    /// number; and the real check takes group write from it alone.
     #[test]
     fn the_private_group_is_the_persons_own_and_no_other() {
         let user = id("-un");
@@ -742,7 +678,6 @@ mod linux {
             .split_whitespace()
             .map(|g| g.parse().unwrap())
             .collect();
-        // Every user's (name, primary group) and every group's (name, number), from getent.
         let table = |db: &str, at: usize| -> Vec<(String, u32)> {
             let out = std::process::Command::new("getent")
                 .arg(db)
@@ -800,7 +735,6 @@ mod linux {
         }
     }
 
-    /// The file the path leads to must be the one opened: another renamed over it is refused.
     #[test]
     fn a_file_renamed_over_the_path_after_it_was_opened_is_refused() {
         let t = Temp::new("same");
@@ -814,9 +748,6 @@ mod linux {
         assert!(e.contains("no longer the file"), "{e}");
     }
 
-    /// `..` after an absolute link resolves from the link's target, as the kernel does; a link
-    /// loop ends in a refusal; relative and missing paths are refused; a name that is not UTF-8
-    /// is fine.
     #[test]
     fn links_and_dot_dot_resolve_as_the_kernel_resolves_them() {
         use std::os::unix::ffi::OsStrExt;
@@ -851,8 +782,6 @@ mod linux {
         assert_eq!(path_target(&File::open(&p).unwrap(), &p), Ok(()));
     }
 
-    /// A path through the process file system leads elsewhere for the terminal than for the app
-    /// (`/proc/self` is each process's own): refused, and `/dev/fd` and `/dev/stdin` with it.
     #[test]
     fn a_path_through_the_process_file_system_is_refused() {
         let t = Temp::new("proc");
@@ -873,7 +802,6 @@ mod linux {
     }
 }
 
-/// The paths in `secure`'s suggested commands are one shell word each, whatever they hold.
 #[cfg(unix)]
 #[test]
 fn a_path_is_quoted_as_one_shell_word() {
@@ -898,7 +826,6 @@ mod macos {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     use std::path::{Path, PathBuf};
 
-    /// t's folder by its real path (the system's temporary folder is under the link `/var`).
     fn real(t: &Temp) -> PathBuf {
         fs::canonicalize(&t.0).unwrap()
     }
@@ -908,7 +835,6 @@ mod macos {
         fs::set_permissions(p, fs::Permissions::from_mode(mode)).unwrap();
     }
 
-    /// A refusal that names part.
     fn refused(path: &Path, part: &Path, writers: Writers) {
         let e = secure(path, writers).expect_err(&path.display().to_string());
         assert!(
@@ -927,8 +853,6 @@ mod macos {
         file(&p, 0o700);
         assert_eq!(secure(&p, Writers::Nobody), Ok(()));
 
-        // In a folder anyone can write to with the sticky bit set (as /tmp), only the owner of
-        // an entry can rename or remove it.
         let sticky = dir.join("sticky");
         fs::create_dir(&sticky).unwrap();
         fs::set_permissions(&sticky, fs::Permissions::from_mode(0o1777)).unwrap();
@@ -946,7 +870,6 @@ mod macos {
         file(&others, 0o702);
         refused(&others, &others, Writers::Nobody);
 
-        // A group writable file, in any group: the user's own, and admin's.
         let group = dir.join("group");
         file(&group, 0o720);
         set_group(&group, unsafe { libc::getegid() });
@@ -976,10 +899,6 @@ mod macos {
         refused(Path::new("prog"), Path::new("prog"), Writers::Nobody);
     }
 
-    /// The `admin` group's number, looked up here with `getgrnam_r` (the thread-safe `getgrnam`),
-    /// not with the product's own lookup (`owned::admin_gid`), so the tests do not check the product
-    /// against itself. No subprocess: parsing `dscl`'s output, as this did before, now and then
-    /// found a last word that was not a number on cloud macOS runners, for a cause not found.
     fn admin_gid() -> u32 {
         let mut g: libc::group = unsafe { std::mem::zeroed() };
         let mut buf = vec![0 as libc::c_char; 1 << 20];
@@ -1002,7 +921,6 @@ mod macos {
         g.gr_gid
     }
 
-    /// Gives p the group gid, which its owner may do only as a member of that group.
     fn set_group(p: &Path, gid: u32) {
         let c = std::ffi::CString::new(p.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(
@@ -1025,24 +943,19 @@ mod macos {
         let dir = real(&t);
         let admin = admin_gid();
 
-        // As /Applications (root:admin 0775) or a Homebrew folder (the user's, admin, 0775).
         let shared = dir.join("shared");
         folder(&shared, 0o775);
         set_group(&shared, admin);
         let p = shared.join("prog");
         file(&p, 0o700);
-        // The app's own core and native tools: refused, as for any other group.
         refused(&p, &shared, Writers::Nobody);
-        // A launch's program.
         assert_eq!(secure(&p, Writers::Admins), Ok(()));
 
-        // Never the file itself.
         let own = dir.join("admin-file");
         file(&own, 0o770);
         set_group(&own, admin);
         refused(&own, &own, Writers::Admins);
 
-        // Nor a folder that another group may write, or everyone.
         let staff = dir.join("staff");
         folder(&staff, 0o775);
         let gid = unsafe { libc::getegid() };
@@ -1059,7 +972,6 @@ mod macos {
 
     #[test]
     fn secure_refuses_a_folder_the_wheel_group_may_write() {
-        // A folder made in /private/tmp (root:wheel) gets its group: wheel (0).
         let t = Temp(PathBuf::from(format!(
             "/private/tmp/pluxy-owned-wheel-{}",
             std::process::id()
@@ -1082,8 +994,6 @@ mod macos {
         file(&p, 0o700);
         let f = fs::File::open(&p).unwrap();
         assert_eq!(exec_target(&f, Writers::Nobody).unwrap(), p);
-        // Written in place it is still the file that was opened, as on Linux, where the kernel
-        // runs what it holds then: what it holds is checked by the callers (`recheck`).
         fs::write(&p, b"#!/bin/sh\necho changed\n").unwrap();
         assert_eq!(exec_target(&f, Writers::Nobody).unwrap(), p);
 
@@ -1099,7 +1009,6 @@ mod macos {
             "a file replaced after it was opened"
         );
 
-        // Below a folder the admin group may write, it runs only under the rule that allows it.
         let shared = dir.join("shared");
         folder(&shared, 0o775);
         set_group(&shared, admin_gid());
@@ -1111,8 +1020,6 @@ mod macos {
         assert!(e.contains("may be changed by other users"), "{e}");
     }
 
-    /// The place of the entry that holds text in path's access list, as macOS's own `ls -le`
-    /// numbers it.
     fn entry_index(path: &Path, text: &str) -> usize {
         let out = std::process::Command::new("/bin/ls")
             .arg("-led")
@@ -1147,7 +1054,6 @@ mod macos {
         let t = Temp::new("acl-file");
         let dir = real(&t);
 
-        // Rights that change nothing pass.
         let reads = dir.join("reads");
         file(&reads, 0o700);
         add_entry(
@@ -1156,7 +1062,6 @@ mod macos {
         );
         assert_eq!(secure(&reads, Writers::Nobody), Ok(()));
 
-        // write, with a deny entry beside it, so the allow entry need not come first.
         let p = dir.join("prog");
         file(&p, 0o700);
         add_entry(&p, "everyone deny delete");
@@ -1170,17 +1075,14 @@ mod macos {
         assert!(e.contains("(write)"), "{e}");
         let remove = format!("`chmod -a# {i} {}`", crate::owned::shell_quoted(&p));
         assert!(e.contains(&remove), "{e} does not say {remove}");
-        // Doing what it says passes.
         chmod(&["-a#", &i.to_string()], &p);
         assert_eq!(secure(&p, Writers::Nobody), Ok(()));
 
-        // An entry for the admin group on the file itself, even for a launch.
         let q = dir.join("admin-entry");
         file(&q, 0o700);
         add_entry(&q, "group:admin allow append");
         refused(&q, &q, Writers::Admins);
 
-        // An entry for everyone.
         let r = dir.join("everyone");
         file(&r, 0o700);
         add_entry(&r, "everyone allow write");
@@ -1189,8 +1091,6 @@ mod macos {
         assert!(e.contains("group:everyone change it (write)"), "{e}");
     }
 
-    /// Gives a new program, or a new folder above one, an entry for user:daemon holding exactly
-    /// rights, and what `secure` makes of it under each rule.
     fn with_raw_entry(
         dir: &Path,
         name: &str,
@@ -1236,14 +1136,10 @@ mod macos {
                     );
                 }
             }
-            // Every read-only right at once passes: read, execute, readattr, readextattr,
-            // readsecurity, synchronize, generic_execute and generic_read (`sys/acl.h`), written
-            // out so that a bit added to `READ_ONLY` by mistake fails here.
             let reads = 1 << 1 | 1 << 3 | 1 << 7 | 1 << 9 | 1 << 11 | 1 << 20 | 1 << 22 | 1 << 24;
             assert_eq!(READ_ONLY, reads);
             let got = with_raw_entry(&dir, &format!("{on_folder}-reads"), on_folder, reads as u32);
             assert_eq!(got, [Ok(()), Ok(())], "on a folder: {on_folder}");
-            // A right no one names is refused, named by its number.
             let got = with_raw_entry(&dir, &format!("{on_folder}-unknown"), on_folder, 1 << 14);
             for r in got {
                 let e = r.expect_err("bit 14");
@@ -1293,9 +1189,6 @@ mod macos {
             assert_eq!(secure(&p, Writers::Nobody), Ok(()), "{right} cleared");
         }
 
-        // A folder is judged before what is below it: with an entry on both, the refusal names
-        // the folder. Walked from the program up, another user could swap the program and then
-        // remove their entry on the folder before it was read.
         let both = dir.join("both");
         folder(&both, 0o700);
         let p = both.join("prog");
@@ -1305,7 +1198,6 @@ mod macos {
         refused(&p, &both, Writers::Nobody);
         refused(&p, &both, Writers::Admins);
 
-        // A deny entry, as a home folder carries.
         let home = dir.join("home");
         folder(&home, 0o700);
         let p = home.join("prog");
@@ -1332,7 +1224,6 @@ mod macos {
         refused(&p, &shared, Writers::Nobody);
         assert_eq!(secure(&p, Writers::Admins), Ok(()));
 
-        // Another group's is refused for a launch too.
         let staff = dir.join("staff");
         folder(&staff, 0o755);
         file(&staff.join("prog"), 0o700);
@@ -1346,19 +1237,16 @@ mod macos {
         let t = Temp::new("acl-inherit");
         let dir = real(&t);
 
-        // Entries that reach only what is made later: the folder itself passes.
         let outer = dir.join("outer");
         folder(&outer, 0o700);
         add_entry(
             &outer,
             "user:daemon allow add_file,directory_inherit,only_inherit",
         );
-        // A file made in it takes nothing: the entry reaches folders only.
         let plain = outer.join("plain");
         file(&plain, 0o700);
         assert_eq!(secure(&plain, Writers::Nobody), Ok(()));
 
-        // A folder made in it inherits the entry, and is refused for it.
         let inner = outer.join("inner");
         folder(&inner, 0o700);
         entry_index(&inner, "inherited");
@@ -1366,7 +1254,6 @@ mod macos {
         file(&p, 0o700);
         refused(&p, &inner, Writers::Nobody);
 
-        // A program made in a folder with a file entry inherits it, and is refused for it.
         let files = dir.join("files");
         folder(&files, 0o700);
         add_entry(&files, "user:daemon allow write,file_inherit,only_inherit");
@@ -1378,15 +1265,12 @@ mod macos {
         assert!(e.contains("user:daemon change it (write)"), "{e}");
     }
 
-    /// An entry for a UUID no account has, which macOS cannot turn into a user or group number
-    /// (`mbr_uuid_to_id` fails), is refused, shown by that UUID.
     #[test]
     fn secure_refuses_an_entry_for_an_unknown_account_naming_its_uuid() {
         let t = Temp::new("acl-unknown");
         let dir = real(&t);
         let p = dir.join("prog");
         file(&p, 0o700);
-        // A random UUID, of no account.
         let uuid = [
             0x5b, 0x2e, 0x91, 0x0c, 0x7d, 0x43, 0x4a, 0x6f, 0x9e, 0x18, 0x32, 0xc4, 0xa7, 0x55,
             0xe0, 0x1d,
@@ -1400,8 +1284,7 @@ mod macos {
         );
     }
 
-    /// Runs `hdiutil` with args, up to three times (it now and then fails to take a new image's
-    /// device at once), and panics with its output if it never succeeds.
+    /// `hdiutil` now and then fails to take a new image's device at once.
     fn hdiutil(args: &[&std::ffi::OsStr]) {
         let mut last = None;
         for _ in 0..3 {
@@ -1418,9 +1301,6 @@ mod macos {
         panic!("hdiutil {args:?}: {last:?}");
     }
 
-    /// A new disk image of its own, in image_dir, attached at mnt for this user (`hdiutil` needs
-    /// no root) with ownership kept or ignored (`-owners on` or `off`), its top folder made 0755;
-    /// detached when dropped, before the folder that holds it is removed.
     struct Volume {
         mnt: PathBuf,
     }
@@ -1463,7 +1343,6 @@ mod macos {
                 .lines()
                 .find(|l| l.contains(&format!(" on {} (", mnt.display())))
                 .unwrap_or_else(|| panic!("{} is not mounted: {listed}", mnt.display()));
-            // Only the options in the brackets: the mount point may hold the word too.
             let options = &line[line.rfind(" (").unwrap() + 2..];
             let noowners = options
                 .trim_end_matches(')')
@@ -1490,10 +1369,6 @@ mod macos {
         }
     }
 
-    /// On a volume that ignores ownership, where macOS shows every file as this user's, a program
-    /// is refused for the volume's top folder, the first part of its path there, and so is a
-    /// program on a volume that keeps ownership mounted below it. The same kind of image with
-    /// ownership kept passes.
     #[test]
     fn secure_refuses_a_program_on_a_volume_that_ignores_ownership() {
         let t = Temp::new("noowners");
@@ -1550,7 +1425,6 @@ mod windows {
     use windows_sys::Win32::System::JobObjects::IsProcessInJob;
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, CREATE_BREAKAWAY_FROM_JOB};
 
-    /// std's full path of p (`GetFinalPathNameByHandleW` too), in plain drive or UNC form.
     fn plain(p: &Path) -> PathBuf {
         let s = fs::canonicalize(p)
             .unwrap()
@@ -1564,7 +1438,6 @@ mod windows {
         })
     }
 
-    /// p, as a path Windows' path rules leave as it is (a name may end in a dot or a space).
     fn verbatim(p: &Path) -> PathBuf {
         PathBuf::from(format!(r"\\?\{}", plain(p).display()))
     }
@@ -1587,7 +1460,6 @@ mod windows {
         assert_eq!(final_path(&File::open(&p).unwrap()).unwrap(), plain(&p));
         assert_eq!(final_path(&open_dir(&dir)).unwrap(), plain(&dir));
 
-        // Opened through a junction: the path of the file itself.
         let junction = t.0.join("junction");
         let made = std_spawn(
             std::process::Command::new("cmd")
@@ -1607,8 +1479,6 @@ mod windows {
         );
     }
 
-    /// Windows' path rules read a name ending in a dot or a space, and a long path, otherwise
-    /// than the file system has it: refused.
     #[test]
     fn final_path_refuses_a_path_windows_would_read_otherwise() {
         let t = Temp::new("final-refused");
@@ -1652,8 +1522,6 @@ mod windows {
         }
     }
 
-    /// While pinned, no process can write, move, replace or remove the program; once let go, it
-    /// can.
     #[test]
     fn a_pinned_program_stays_until_let_go() {
         let t = Temp::new("pin");
@@ -1682,8 +1550,6 @@ mod windows {
         fs::remove_file(t.0.join("moved.exe")).unwrap();
     }
 
-    /// The folders above a pinned program cannot be renamed while it is pinned either (NTFS), so
-    /// the path it starts by stays its path.
     #[test]
     fn the_folders_above_a_pinned_program_stay_until_let_go() {
         let t = Temp::new("pin-folders");
@@ -1719,7 +1585,6 @@ mod windows {
         }
     }
 
-    /// While pinned, the folder cannot be moved or removed; what is in it can change.
     #[test]
     fn a_pinned_folder_stays_until_let_go() {
         let t = Temp::new("pin-dir");
@@ -1739,7 +1604,6 @@ mod windows {
         fs::rename(&d, t.0.join("moved")).unwrap();
     }
 
-    /// A copy of `cmd.exe` in t, and the run of it that waits for a line on its input.
     fn waiting_cmd(t: &Temp) -> (PathBuf, crate::owned::windows::Command) {
         use crate::owned::windows::{Command, Io, Kind};
         let root = std::env::var_os("SystemRoot").expect("SystemRoot");
@@ -1750,15 +1614,11 @@ mod windows {
         (exe, c)
     }
 
-    /// A pin kept with a run (`keep`, `keep_program`) holds for as long as the child is held,
-    /// not only until it starts: a running program can be renamed on Windows otherwise, and a
-    /// file it only reads (a Linux program `wsl.exe` runs) written.
     #[test]
     fn kept_pins_last_as_long_as_the_child() {
         use crate::owned::windows::pin_other;
         let t = Temp::new("keep");
 
-        // Without keep_program, the running copy can be renamed: what keep_program changes.
         let (exe, mut c) = waiting_cmd(&t);
         let mut child = c.spawn().unwrap();
         drop(c);
@@ -1789,7 +1649,6 @@ mod windows {
         fs::remove_file(&data).unwrap();
     }
 
-    /// A detached launch is not held, so it cannot keep pins: refused before anything starts.
     #[test]
     fn a_detached_launch_keeps_no_pins() {
         use crate::owned::windows::{Command, Kind};
@@ -1811,7 +1670,6 @@ mod windows {
         fn CommandLineToArgvW(line: *const u16, n: *mut i32) -> *mut *mut u16;
     }
 
-    /// What Windows' own parser (`CommandLineToArgvW`) reads line, ending in a NUL, as.
     fn parsed(line: &[u16]) -> Vec<OsString> {
         let mut n = 0;
         let v = unsafe { CommandLineToArgvW(line.as_ptr(), &mut n) };
@@ -1832,8 +1690,6 @@ mod windows {
         command_line(name.as_ref(), &args)
     }
 
-    /// Quoted by the rules the C runtimes and `CommandLineToArgvW` read arguments by: each
-    /// comes back as it was.
     #[test]
     fn command_line_quotes_each_argument_back_to_itself() {
         let cases: &[(&str, &[&str], &str)] = &[
@@ -1907,7 +1763,6 @@ mod windows {
         environment_block(&vars)
     }
 
-    /// The block CreateProcessW takes: each `NAME=value` and a NUL, then a NUL.
     fn block(entries: &[&str]) -> Vec<u16> {
         let mut out = Vec::new();
         for e in entries {
@@ -1921,8 +1776,6 @@ mod windows {
         out
     }
 
-    /// Sorted by name ignoring case, as Windows compares them (in upper case: `A` before `_`),
-    /// each name once, the last value given winning.
     #[test]
     fn environment_block_is_sorted_with_each_name_once() {
         assert_eq!(env(&[]).unwrap(), block(&[]));
@@ -1939,7 +1792,6 @@ mod windows {
         let entries: Vec<&str> = text.split('\0').filter(|e| !e.is_empty()).collect();
         assert_eq!(entries.len(), 1, "{entries:?}");
         assert!(entries[0].eq_ignore_ascii_case("PATH=2"), "{entries:?}");
-        // A drive's current folder (`=C:=C:\x`), as Windows keeps them.
         assert_eq!(env(&[("=C:", r"C:\x")]).unwrap(), block(&[r"=C:=C:\x"]));
     }
 
@@ -1950,7 +1802,6 @@ mod windows {
         }
     }
 
-    /// Whether a detached launch can leave the job the tests run in, as the app would see it.
     #[test]
     fn breakaway_says_whether_a_detached_launch_can_leave_the_apps_job() {
         let mut in_job = 0;
@@ -1969,8 +1820,6 @@ mod windows {
         }
     }
 
-    /// Run from a process outside every job that refuses breakaway (a hosted runner's steps run
-    /// in one that does).
     #[test]
     #[ignore = "needs a process outside every job that refuses breakaway; CI starts it so"]
     fn outside_job_breakaway() {

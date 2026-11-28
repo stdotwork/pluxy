@@ -1,13 +1,3 @@
-//! The packaging step's check of the core the app comes with (`bundled_core::prepare`), which
-//! package.ts runs before it builds the app:
-//!
-//!   bundle-core <core source index> <version> <key ID> <publisher key, 64 hex digits> <out>
-//!
-//! It finds the release of core version for this computer in the core source's index (a full
-//! path), checks its archive against its descriptor signed with the publisher key, trusted for
-//! that source and key ID only, unpacks it into `<out>/core` (which must not exist) and writes its
-//! manifest to `<out>/bundled-core.json`, which build.rs compiles into the app
-//! (`PLUXY_BUNDLED_CORE`). The unpacked files are made readable by everyone, as a package's are.
 use ed25519_dalek::VerifyingKey;
 use pluxy_app::artifact::{decode_hex, PublisherKeys};
 use std::path::Path;
@@ -35,7 +25,6 @@ impl PublisherKeys for Key {
     }
 }
 
-/// Unix: folders and executable files 0755, other files 0644.
 fn readable(path: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {

@@ -1,26 +1,4 @@
-//! The Windows side of `instance.rs`: the profile's lock file and the named pipe on which the
-//! first app hears later launches.
-//!
-//! The lock is a plain file in the instance folder, locked with `LockFileEx` (what `File::try_lock`
-//! does): the system drops it when the holder ends, however it ends, and it holds across logon
-//! sessions of one user, which a named mutex in the session's namespace would not. The folder and
-//! the file are opened without following a link (a junction or symbolic link is refused).
-//!
-//! The pipe is `\\.\pipe\pluxy-app-<digest of the instance folder>`. Its first instance is made
-//! with `FILE_FLAG_FIRST_PIPE_INSTANCE`, so a pipe someone else made under the name is refused
-//! and not served. Remote clients are refused, and the pipe's access list is protected (it takes
-//! none from its parent) and grants access to this user's SID alone: no other user, not even an
-//! administrator without that right, can open it. A later launch opens it with
-//! `SECURITY_IDENTIFICATION` (the server learns who it is, and cannot act as it) and checks, before
-//! it sends anything, that the process serving the pipe runs as its own user.
-//!
-//! The server is one thread with overlapped operations, as the Unix one is with `poll`: at most
-//! [`MAX_CONNECTIONS`] connections at once, each read for at most [`READ_BOUND`] and at most
-//! [`MAX_MESSAGE`] bytes, so one that says nothing does not hold up the others; stopping sets an
-//! event and waits for nothing.
-
 pub mod fsx {
-    //! The instance folder, opened without following a link.
     use crate::instance::{ADDRESS, LOCK};
     use std::fs::{File, OpenOptions};
     use std::io::{self, Read, Write};
@@ -30,15 +8,12 @@ pub mod fsx {
         FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT,
     };
 
-    /// The instance folder.
     pub struct Dir(PathBuf);
 
     fn is_link(m: &std::fs::Metadata) -> bool {
         m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
     }
 
-    /// Makes `dir` (and any missing parent), and checks it is a folder and not a link. The folder
-    /// is inside the user's profile, whose access list already keeps other users out.
     pub fn open_dir(dir: &Path) -> io::Result<Dir> {
         std::fs::create_dir_all(dir)?;
         let m = std::fs::symlink_metadata(dir)?;
@@ -48,8 +23,6 @@ pub mod fsx {
         Ok(Dir(dir.to_path_buf()))
     }
 
-    /// Opens `name` in `dir` as itself, not as what a link there points to, and checks it is a
-    /// plain file.
     fn open_in(dir: &Dir, name: &str, write: bool, create: bool) -> io::Result<File> {
         let mut o = OpenOptions::new();
         o.read(true)
@@ -70,8 +43,6 @@ pub mod fsx {
         open_in(dir, LOCK, true, true)
     }
 
-    /// The pipe the first app wrote down: None if it said it has none, an error if it has not
-    /// written one (yet).
     pub fn read_address(dir: &Dir) -> io::Result<Option<PathBuf>> {
         let mut f = open_in(dir, ADDRESS, false, false)?;
         let mut b = Vec::new();
@@ -84,12 +55,10 @@ pub mod fsx {
         Ok(Some(PathBuf::from(s)))
     }
 
-    /// Writes the address in one step: a later launch reads all of it or none.
     pub fn write_address(dir: &Dir, pipe: &[u8]) -> io::Result<()> {
         write_file(dir, ADDRESS, pipe)
     }
 
-    /// Writes name in dir in one step: a reader reads all of it or none.
     pub fn write_file(dir: &Dir, name: &str, bytes: &[u8]) -> io::Result<()> {
         let tmp = format!("{name}.new");
         remove(dir, &tmp)?;
@@ -100,7 +69,6 @@ pub mod fsx {
         std::fs::rename(&new, dir.0.join(name))
     }
 
-    /// Up to 64 KiB of name in dir, opened as itself (not through a link); None if it is not there.
     pub fn read_file(dir: &Dir, name: &str) -> io::Result<Option<Vec<u8>>> {
         let mut f = match open_in(dir, name, false, false) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -111,7 +79,6 @@ pub mod fsx {
         Ok(Some(b))
     }
 
-    /// Removes `name` from `dir`. Gone already is fine.
     pub fn remove(dir: &Dir, name: &str) -> io::Result<()> {
         match std::fs::remove_file(dir.0.join(name)) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -157,18 +124,14 @@ pub mod ipc {
     };
     use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 
-    /// What a pipe's name starts with: nothing else is connected to.
     const PIPE_PREFIX: &str = r"\\.\pipe\pluxy-app-";
 
-    /// An open handle, closed when dropped.
     struct Handle(HANDLE);
-    // SAFETY: a kernel handle may be used and closed from any thread.
     unsafe impl Send for Handle {}
     unsafe impl Sync for Handle {}
     impl Drop for Handle {
         fn drop(&mut self) {
             if !self.0.is_null() && self.0 != INVALID_HANDLE_VALUE {
-                // SAFETY: the handle is open, and owned by this value.
                 unsafe { CloseHandle(self.0) };
             }
         }
@@ -182,14 +145,12 @@ pub mod ipc {
         io::Error::from_raw_os_error(code as i32)
     }
 
-    /// Whole milliseconds, rounded up, for a wait.
     fn millis(d: Duration) -> u32 {
         d.as_millis()
             .saturating_add(1)
             .min(u128::from(u32::MAX - 1)) as u32
     }
 
-    /// TimedOut once `deadline` has passed.
     fn before(deadline: Instant) -> io::Result<()> {
         if Instant::now() >= deadline {
             return Err(io::ErrorKind::TimedOut.into());
@@ -198,7 +159,6 @@ pub mod ipc {
     }
 
     fn event() -> io::Result<Handle> {
-        // SAFETY: no pointers are passed; a manual-reset event, not signalled.
         let h = unsafe { CreateEventW(null(), 1, 0, null()) };
         if h.is_null() {
             return Err(io::Error::last_os_error());
@@ -206,27 +166,21 @@ pub mod ipc {
         Ok(Handle(h))
     }
 
-    // ---- who is who ----------------------------------------------------------------------
-
     fn open_token(process: HANDLE) -> io::Result<Handle> {
         let mut token: HANDLE = null_mut();
-        // SAFETY: token is written when this succeeds.
         if unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut token) } == 0 {
             return Err(io::Error::last_os_error());
         }
         Ok(Handle(token))
     }
 
-    /// The `TOKEN_USER` of a token, in memory aligned for it.
     fn token_user(token: &Handle) -> io::Result<Vec<u64>> {
         let mut len = 0u32;
-        // SAFETY: asks for the size only; the call fails with the size in len.
         unsafe { GetTokenInformation(token.0, TokenUser, null_mut(), 0, &mut len) };
         if len == 0 {
             return Err(io::Error::last_os_error());
         }
         let mut buf = vec![0u64; (len as usize).div_ceil(8)];
-        // SAFETY: buf holds at least len bytes.
         if unsafe {
             GetTokenInformation(token.0, TokenUser, buf.as_mut_ptr().cast(), len, &mut len)
         } == 0
@@ -237,22 +191,17 @@ pub mod ipc {
     }
 
     fn sid_of(user: &[u64]) -> PSID {
-        // SAFETY: user was filled in by GetTokenInformation(TokenUser), and is aligned for it.
         unsafe { (*user.as_ptr().cast::<TOKEN_USER>()).User.Sid }
     }
 
-    /// This user's SID, as text (`S-1-5-21-..`).
     pub(super) fn own_sid() -> io::Result<String> {
-        // SAFETY: the pseudo handle of this process needs no closing.
         let token = open_token(unsafe { GetCurrentProcess() })?;
         let user = token_user(&token)?;
         let mut text: *mut u16 = null_mut();
-        // SAFETY: the SID is valid while user lives; text is written when this succeeds.
         if unsafe { ConvertSidToStringSidW(sid_of(&user), &mut text) } == 0 {
             return Err(io::Error::last_os_error());
         }
         let mut n = 0;
-        // SAFETY: text is a NUL-terminated string the call allocated, freed below.
         let s = unsafe {
             while *text.add(n) != 0 {
                 n += 1;
@@ -264,14 +213,10 @@ pub mod ipc {
         Ok(s)
     }
 
-    /// The access list the pipe is made with: this user alone, nothing inherited, and a Medium
-    /// integrity label that bars lower ones (a sandboxed program of the same user) from reading
-    /// or writing it.
     struct Security {
         sd: PSECURITY_DESCRIPTOR,
         attrs: SECURITY_ATTRIBUTES,
     }
-    // SAFETY: the descriptor is plain memory, read only once made.
     unsafe impl Send for Security {}
     impl Security {
         fn this_user() -> io::Result<Security> {
@@ -280,7 +225,6 @@ pub mod ipc {
                 own_sid()?
             )));
             let mut sd: PSECURITY_DESCRIPTOR = null_mut();
-            // SAFETY: sd is written, and freed by Drop, when this succeeds.
             if unsafe {
                 ConvertStringSecurityDescriptorToSecurityDescriptorW(
                     sddl.as_ptr(),
@@ -304,19 +248,15 @@ pub mod ipc {
     }
     impl Drop for Security {
         fn drop(&mut self) {
-            // SAFETY: sd was allocated by the conversion, and nothing uses it after this.
             unsafe { LocalFree(self.sd) };
         }
     }
 
-    /// A pipe instance of this name: the first of the name when `first`, which fails if the name
-    /// is taken.
     fn create_instance(name: &[u16], sec: &Security, first: bool) -> io::Result<Handle> {
         let mut open = PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED;
         if first {
             open |= FILE_FLAG_FIRST_PIPE_INSTANCE;
         }
-        // SAFETY: name is NUL-terminated; sec's descriptor lives as long as sec.
         let h = unsafe {
             CreateNamedPipeW(
                 name.as_ptr(),
@@ -335,24 +275,17 @@ pub mod ipc {
         Ok(Handle(h))
     }
 
-    // ---- one overlapped operation --------------------------------------------------------
-
     enum Step {
-        /// It ended at once, having moved this many bytes.
         Done(usize),
-        /// It runs; its event is signalled when it ends.
         Pending,
     }
 
-    /// An overlapped operation on a pipe: the event that says it ended and the structure it names.
-    /// Dropping it cancels the operation and waits for the cancel, so what it names is free again.
     struct Op {
         pipe: HANDLE,
         ev: Handle,
         ov: Box<OVERLAPPED>,
         pending: bool,
     }
-    // SAFETY: the raw handle is used by the thread that owns the Op.
     unsafe impl Send for Op {}
 
     impl Op {
@@ -360,16 +293,13 @@ pub mod ipc {
             Ok(Op {
                 pipe,
                 ev: event()?,
-                // SAFETY: an all-zero OVERLAPPED is how one starts.
                 ov: Box::new(unsafe { std::mem::zeroed() }),
                 pending: false,
             })
         }
 
         fn arm(&mut self) {
-            // SAFETY: the event is open; the previous operation ended (or was cancelled).
             unsafe { ResetEvent(self.ev.0) };
-            // SAFETY: as above.
             *self.ov = unsafe { std::mem::zeroed() };
             self.ov.hEvent = self.ev.0;
         }
@@ -378,7 +308,6 @@ pub mod ipc {
             if ok != 0 {
                 return Ok(Step::Done(moved as usize));
             }
-            // SAFETY: reads the thread's last error.
             let e = unsafe { GetLastError() };
             if e == ERROR_IO_PENDING {
                 self.pending = true;
@@ -393,8 +322,6 @@ pub mod ipc {
         fn read(&mut self, buf: &mut [u8]) -> io::Result<Step> {
             self.arm();
             let mut moved = 0;
-            // SAFETY: buf and self.ov stay where they are until the operation ends: the Op waits
-            // for it in cancel (called on drop) and the callers keep buf alive until then.
             let ok = unsafe {
                 ReadFile(
                     self.pipe,
@@ -410,7 +337,6 @@ pub mod ipc {
         fn write(&mut self, buf: &[u8]) -> io::Result<Step> {
             self.arm();
             let mut moved = 0;
-            // SAFETY: as in read.
             let ok = unsafe {
                 WriteFile(
                     self.pipe,
@@ -423,24 +349,18 @@ pub mod ipc {
             self.started(ok, moved, None)
         }
 
-        /// Waits for a client; Done at once if one is connected already.
         fn connect(&mut self) -> io::Result<Step> {
             self.arm();
-            // SAFETY: as in read.
             let ok = unsafe { ConnectNamedPipe(self.pipe, &mut *self.ov) };
             self.started(ok, 0, Some(ERROR_PIPE_CONNECTED))
         }
 
-        /// Whether the operation has ended.
         fn ended(&self) -> bool {
-            // SAFETY: the event is open.
             unsafe { WaitForSingleObject(self.ev.0, 0) == WAIT_OBJECT_0 }
         }
 
-        /// The result of an operation that has ended.
         fn finish(&mut self) -> io::Result<usize> {
             let mut moved = 0;
-            // SAFETY: the operation was started on this pipe with this structure.
             let ok = unsafe { GetOverlappedResult(self.pipe, &*self.ov, &mut moved, 0) };
             self.pending = false;
             if ok == 0 {
@@ -449,11 +369,8 @@ pub mod ipc {
             Ok(moved as usize)
         }
 
-        /// Waits for the operation until `deadline`; cancels it, and says TimedOut, if it has
-        /// not ended by then.
         fn wait(&mut self, deadline: Instant) -> io::Result<usize> {
             let left = deadline.saturating_duration_since(Instant::now());
-            // SAFETY: the event is open.
             match unsafe { WaitForSingleObject(self.ev.0, millis(left)) } {
                 WAIT_OBJECT_0 => self.finish(),
                 WAIT_TIMEOUT => {
@@ -471,8 +388,6 @@ pub mod ipc {
         fn cancel(&mut self) {
             if self.pending {
                 let mut moved = 0;
-                // SAFETY: the operation is running on this pipe with this structure; after the
-                // cancel, waiting for its result is waiting for it to be over.
                 unsafe {
                     CancelIoEx(self.pipe, &*self.ov);
                     GetOverlappedResult(self.pipe, &*self.ov, &mut moved, 1);
@@ -487,31 +402,23 @@ pub mod ipc {
         }
     }
 
-    // ---- the first app: serving the pipe --------------------------------------------------
-
-    /// A pipe made and waiting to be served: its first instance, which holds the name.
     pub struct Listener {
         first: Handle,
         name: Vec<u16>,
         sec: Security,
     }
 
-    /// A pipe being served, and the way to stop serving it.
     pub struct Listening {
         pub socket: PathBuf,
         stop: Arc<Handle>,
     }
 
     impl Listening {
-        /// Stops the serving thread (an event: nothing to wait on).
         pub fn stop(&self) {
-            // SAFETY: the event is open while this value or the thread holds it.
             unsafe { SetEvent(self.stop.0) };
         }
     }
 
-    /// Makes `pipe` (a name in `\\.\pipe`), as the first instance of it, for this user only.
-    /// `dir` is the pipes' folder, which nothing is made in.
     pub fn listen(_dir: &Path, pipe: &Path) -> io::Result<Listener> {
         let sec = Security::this_user()?;
         let name = wide(pipe.as_os_str());
@@ -519,7 +426,6 @@ pub mod ipc {
         Ok(Listener { first, name, sec })
     }
 
-    /// A connection being read: one message of at most [`MAX_MESSAGE`] bytes within [`READ_BOUND`].
     struct Conn {
         /// Before `pipe`: dropped first, cancelling its read while the pipe is open.
         op: Op,
@@ -548,8 +454,6 @@ pub mod ipc {
             })
         }
 
-        /// Takes what the last read got (if one ended) and reads on: whether to wait for more,
-        /// drop the connection, or act on the message.
         fn pump(&mut self) -> Got {
             let mut ended = self.started && self.op.ended();
             self.started = true;
@@ -582,7 +486,6 @@ pub mod ipc {
         }
     }
 
-    /// A pipe instance waiting for a client.
     struct Connecting {
         /// Before `pipe`, as in [`Conn`].
         op: Op,
@@ -602,10 +505,7 @@ pub mod ipc {
         }
     }
 
-    /// Makes pipe instances until one waits for a client (a client that is connected already is
-    /// taken into `conns` on the way), so that one is always listening while the others are
-    /// served. False if one could not be made.
-    // The connections are boxed on purpose: a read in flight names each one's buffer.
+    // The connections are boxed: a read in flight names each one's buffer.
     #[allow(clippy::vec_box)]
     fn listening(
         spare: &mut Option<Handle>,
@@ -632,7 +532,6 @@ pub mod ipc {
     }
 
     impl Listener {
-        /// Serves the pipe on a thread of its own until [`Listening::stop`].
         pub fn serve(
             self,
             pipe: PathBuf,
@@ -649,24 +548,16 @@ pub mod ipc {
         fn run(self, stop: &Handle, on_activate: impl Fn() -> bool) {
             let Listener { first, name, sec } = self;
             let mut spare = Some(first);
-            // Boxed: a read in flight names the connection's buffer, which must stay where it is
-            // while the vector grows, shifts and swaps its entries.
             let mut conns: Vec<Box<Conn>> = Vec::new();
             let mut connecting: Option<Connecting> = None;
             loop {
                 let now = Instant::now();
                 conns.retain(|c| c.deadline > now);
-                // A pipe instance waits for a client before anything else, and again as soon as
-                // it has taken one, before that one is read and the window is raised: with none,
-                // a launch finds every instance busy, or no pipe, or another program could make
-                // the name.
                 let mut failed = !listening(&mut spare, &name, &sec, &mut conns, &mut connecting);
                 if connecting.as_ref().is_some_and(|c| c.op.ended()) {
                     let c = connecting.take().expect("checked above");
                     let Connecting { mut op, pipe } = c;
                     if op.finish().is_ok() {
-                        // Only this user's connections are read at all: the pipe's access list
-                        // keeps every other one out.
                         match Conn::new(pipe) {
                             Ok(c) => conns.push(Box::new(c)),
                             Err(_) => failed = true,
@@ -691,9 +582,7 @@ pub mod ipc {
                         }
                     }
                 }
-                // Served some, and room for more: a pipe instance is made again at the top.
                 if !failed && connecting.is_none() && conns.len() < MAX_CONNECTIONS {
-                    // SAFETY: the event is open while the thread runs.
                     if unsafe { WaitForSingleObject(stop.0, 0) } == WAIT_OBJECT_0 {
                         return;
                     }
@@ -709,9 +598,7 @@ pub mod ipc {
                     .map(|c| millis(c.deadline.saturating_duration_since(now)))
                     .min()
                     .unwrap_or(u32::MAX);
-                // A pipe that could not be made is tried again soon, not in a spin.
                 let timeout = if failed { timeout.min(100) } else { timeout };
-                // SAFETY: handles are open events, at most 34 of them.
                 let r = unsafe {
                     WaitForMultipleObjects(handles.len() as u32, handles.as_ptr(), 0, timeout)
                 };
@@ -725,7 +612,6 @@ pub mod ipc {
         }
     }
 
-    /// Writes the answer to a client within [`READ_BOUND`].
     fn reply(pipe: &Handle, what: &[u8]) -> io::Result<()> {
         let mut op = Op::new(pipe.0)?;
         match op.write(what)? {
@@ -734,15 +620,10 @@ pub mod ipc {
         }
     }
 
-    // ---- a later launch ------------------------------------------------------------------
-
-    /// Opens the pipe within `deadline`. A pipe with no instance listening is waited for; one that
-    /// does not exist is an error at once (NotFound), for the caller to try again.
     fn open(pipe: &Path, deadline: Instant) -> io::Result<Handle> {
         let name = wide(pipe.as_os_str());
         loop {
             before(deadline)?;
-            // SAFETY: name is NUL-terminated.
             let h = unsafe {
                 CreateFileW(
                     name.as_ptr(),
@@ -757,16 +638,13 @@ pub mod ipc {
             if h != INVALID_HANDLE_VALUE {
                 return Ok(Handle(h));
             }
-            // SAFETY: reads the thread's last error.
             let e = unsafe { GetLastError() };
             if e != ERROR_PIPE_BUSY {
                 return Err(os_error(e));
             }
             let left = deadline.saturating_duration_since(Instant::now());
             let wait = millis(left.min(Duration::from_millis(500)));
-            // SAFETY: name is NUL-terminated.
             if unsafe { WaitNamedPipeW(name.as_ptr(), wait) } == 0 {
-                // SAFETY: reads the thread's last error.
                 let e = unsafe { GetLastError() };
                 if e != ERROR_SEM_TIMEOUT {
                     return Err(os_error(e));
@@ -775,23 +653,18 @@ pub mod ipc {
         }
     }
 
-    /// Refuses a pipe whose server is not a process of this user's.
     fn check_server(pipe: &Handle) -> io::Result<()> {
         let mut pid = 0u32;
-        // SAFETY: pid is written when this succeeds.
         if unsafe { GetNamedPipeServerProcessId(pipe.0, &mut pid) } == 0 {
             return Err(io::Error::last_os_error());
         }
-        // SAFETY: no pointers.
         let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
         if process.is_null() {
             return Err(io::Error::last_os_error());
         }
         let process = Handle(process);
         let theirs = token_user(&open_token(process.0)?)?;
-        // SAFETY: the pseudo handle of this process needs no closing.
         let mine = token_user(&open_token(unsafe { GetCurrentProcess() })?)?;
-        // SAFETY: both SIDs are valid while theirs and mine live.
         if unsafe { EqualSid(sid_of(&theirs), sid_of(&mine)) } == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
@@ -801,16 +674,12 @@ pub mod ipc {
         Ok(())
     }
 
-    /// Whether `pipe` is a name this app makes: nothing else is connected to.
     fn ours(pipe: &Path) -> bool {
         pipe.to_str()
             .and_then(|s| s.strip_prefix(PIPE_PREFIX))
             .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_hexdigit()))
     }
 
-    /// Asks the app on the pipe to raise its window; Ok once it has answered `ok`, all by
-    /// `deadline`: nothing is started after it (connecting, each write and read), and an answer
-    /// read after it is not taken.
     pub fn activate(pipe: &Path, deadline: Instant) -> io::Result<()> {
         before(deadline)?;
         if !ours(pipe) {
@@ -820,7 +689,6 @@ pub mod ipc {
             ));
         }
         let h = open(pipe, deadline)?;
-        // Only an app of this user's is told anything.
         check_server(&h)?;
         let mut op = Op::new(h.0)?;
         let mut sent = 0;
@@ -899,7 +767,6 @@ pub mod ipc {
             }
         }
 
-        /// An instance that counts the activations it gets.
         fn counting(dir: &Path) -> (Instance, Arc<AtomicUsize>) {
             let i = first(dir);
             let n = Arc::new(AtomicUsize::new(0));
@@ -916,7 +783,6 @@ pub mod ipc {
             i.socket().unwrap().to_path_buf()
         }
 
-        /// Runs `f` on a thread of its own; its result, or None if it did not end within `bound`.
         fn within<T: Send + 'static>(
             bound: Duration,
             f: impl FnOnce() -> T + Send + 'static,
@@ -928,10 +794,8 @@ pub mod ipc {
             rx.recv_timeout(bound).ok()
         }
 
-        /// A security descriptor's access list as SDDL text.
         fn sddl_of(sd: PSECURITY_DESCRIPTOR, info: u32) -> String {
             let mut text: *mut u16 = null_mut();
-            // SAFETY: sd is a valid descriptor; text is written, and freed below, on success.
             let ok = unsafe {
                 ConvertSecurityDescriptorToStringSecurityDescriptorW(
                     sd,
@@ -942,7 +806,6 @@ pub mod ipc {
                 )
             };
             assert_ne!(ok, 0, "{}", io::Error::last_os_error());
-            // SAFETY: text is a NUL-terminated string the call allocated.
             unsafe {
                 let mut n = 0;
                 while *text.add(n) != 0 {
@@ -954,10 +817,8 @@ pub mod ipc {
             }
         }
 
-        /// What the system holds of an open pipe's security (`info`), as SDDL text.
         fn security_of(pipe: HANDLE, info: u32) -> String {
             let mut sd: PSECURITY_DESCRIPTOR = null_mut();
-            // SAFETY: sd is written, and freed below, when this succeeds.
             let r = unsafe {
                 GetSecurityInfo(
                     pipe,
@@ -972,16 +833,12 @@ pub mod ipc {
             };
             assert_eq!(r, 0, "GetSecurityInfo failed with {r}");
             let s = sddl_of(sd, info);
-            // SAFETY: sd was allocated by GetSecurityInfo.
             unsafe { LocalFree(sd) };
             s
         }
 
-        /// The integrity label an open pipe carries, read through the API: its entry count, then
-        /// the first entry's type, mask, SID authority and sub-authorities.
         fn label_of(pipe: HANDLE) -> (u16, u8, u32, [u8; 6], Vec<u32>) {
             let mut sd: PSECURITY_DESCRIPTOR = null_mut();
-            // SAFETY: sd is written, and freed below, when this succeeds.
             let r = unsafe {
                 GetSecurityInfo(
                     pipe,
@@ -997,15 +854,12 @@ pub mod ipc {
             assert_eq!(r, 0, "GetSecurityInfo failed with {r}");
             let (mut present, mut defaulted) = (0, 0);
             let mut acl: *mut ACL = null_mut();
-            // SAFETY: sd is a valid descriptor; the outputs are written.
             let ok =
                 unsafe { GetSecurityDescriptorSacl(sd, &mut present, &mut acl, &mut defaulted) };
             assert!(
                 ok != 0 && present != 0 && !acl.is_null(),
                 "the pipe has no label"
             );
-            // SAFETY: acl points into sd, which lives until the LocalFree below; an entry's
-            // pointer and its SID stay inside the list.
             let found = unsafe {
                 let count = (*acl).AceCount;
                 let mut ace: *mut core::ffi::c_void = null_mut();
@@ -1024,14 +878,10 @@ pub mod ipc {
                     .collect();
                 (count, (*ace).Header.AceType, (*ace).Mask, authority, subs)
             };
-            // SAFETY: sd was allocated by GetSecurityInfo.
             unsafe { LocalFree(sd) };
             found
         }
 
-        /// A connection to the pipe as any program could make it, with no message sent. Like a
-        /// real client, it waits when every instance is busy: the server makes the next one
-        /// just after it takes a client, so a burst of connections can arrive in between.
         fn raw(pipe: &Path) -> fs::File {
             let deadline = Instant::now() + Duration::from_secs(10);
             loop {
@@ -1082,7 +932,7 @@ pub mod ipc {
         fn a_holder_that_does_not_answer_is_an_error_not_a_second_instance() {
             let t = temp();
             let dir = t.0.join("instance");
-            let _held = first(&dir); // holds the lock, never listens
+            let _held = first(&dir);
             let e = start(&dir, Duration::from_millis(400)).err().unwrap();
             assert!(e.contains("did not answer"), "{e}");
         }
@@ -1099,8 +949,6 @@ pub mod ipc {
                 !dir.join(ADDRESS).exists(),
                 "the address goes with its owner"
             );
-            // The same name is made again as the first of its name: nothing of the old pipe is
-            // left, once the serving thread has seen the stop.
             let again = first(&dir);
             let mut made = false;
             for _ in 0..50 {
@@ -1113,13 +961,11 @@ pub mod ipc {
             assert!(made, "the pipe {} stayed after its owner", pipe.display());
         }
 
-        /// The pipe's access list is this user's alone, and nothing is inherited.
         #[test]
         fn the_pipe_is_for_this_user_only() {
             let t = temp();
             let (i, _) = counting(&t.0.join("instance"));
             let name = wide(pipe_of(&i).as_os_str());
-            // SAFETY: name is NUL-terminated.
             let h = unsafe {
                 CreateFileW(
                     name.as_ptr(),
@@ -1134,8 +980,6 @@ pub mod ipc {
             assert_ne!(h, INVALID_HANDLE_VALUE, "{}", io::Error::last_os_error());
             let h = Handle(h);
             let sddl = security_of(h.0, DACL_SECURITY_INFORMATION);
-            // The user's own SID, as SDDL writes it (the built-in Administrator is "LA"): the
-            // same text as an access list made for this user by the app's own code.
             let reference = sddl_of(Security::this_user().unwrap().sd, DACL_SECURITY_INFORMATION);
             let trustee = |s: &str| {
                 s.trim_end_matches(')')
@@ -1152,9 +996,8 @@ pub mod ipc {
                 trustee(&reference),
                 "{sddl} is not this user's alone ({reference})"
             );
-            // The pipe carries its integrity label: one entry, a mandatory label that bars lower
-            // levels from reading and writing, at the Medium level. Read through the API, not
-            // from the SDDL text, which the system writes with flags and an order of its own.
+            // Read through the API, not from the SDDL text, which the system writes with flags
+            // and an order of its own.
             let (count, kind, mask, authority, subs) = label_of(h.0);
             assert_eq!(count, 1, "more than one entry in the label list");
             assert_eq!(
@@ -1173,7 +1016,6 @@ pub mod ipc {
                 [SECURITY_MANDATORY_MEDIUM_RID as u32],
                 "not the Medium level"
             );
-            // The positive control on the same route: the user's own launch gets through.
             drop(h);
             assert!(matches!(
                 start(&t.0.join("instance"), Duration::from_secs(5)).unwrap(),
@@ -1181,8 +1023,6 @@ pub mod ipc {
             ));
         }
 
-        /// Someone else's pipe under the name is not served, and not connected to: the first app
-        /// makes its pipe as the first instance of its name, and fails if it is not.
         #[test]
         fn a_pipe_that_was_there_first_is_not_taken() {
             let t = temp();
@@ -1196,15 +1036,12 @@ pub mod ipc {
                 i.socket().is_none(),
                 "served a pipe it did not make first: {e}"
             );
-            // A later launch is told at once that the window cannot be raised.
             let t0 = Instant::now();
             let e = start(&dir, Duration::from_secs(10)).err().unwrap();
             assert!(e.contains("cannot be raised"), "{e}");
             assert!(t0.elapsed() < Duration::from_secs(2), "{:?}", t0.elapsed());
         }
 
-        /// What the first app does with bytes that are not the message: nothing, and it goes on
-        /// serving.
         #[test]
         fn anything_but_the_message_is_ignored_and_bounded() {
             let t = temp();
@@ -1226,12 +1063,11 @@ pub mod ipc {
             ignored(b"pluxy-activate 2\n".to_vec());
             ignored(b"pluxy-activate 1\nextra\n".to_vec());
             ignored(b"\n".to_vec());
-            ignored(vec![b'x'; 500]); // more than it reads, with no newline
+            ignored(vec![b'x'; 500]);
             let mut long = MESSAGE.to_vec();
             long.extend_from_slice(&[b'y'; 200]);
             ignored(long);
             assert_eq!(n.load(Ordering::SeqCst), 0);
-            // Half a message, never finished: dropped after the read bound, not waited on for ever.
             let t0 = Instant::now();
             let p = pipe.clone();
             within(Duration::from_secs(10), move || {
@@ -1244,7 +1080,6 @@ pub mod ipc {
             .expect("a half message was waited on for ever");
             assert!(t0.elapsed() < READ_BOUND + Duration::from_secs(2));
             assert_eq!(n.load(Ordering::SeqCst), 0);
-            // And the real message still works.
             assert!(matches!(
                 start(&dir, Duration::from_secs(5)).unwrap(),
                 Start::Raised
@@ -1252,7 +1087,6 @@ pub mod ipc {
             assert_eq!(n.load(Ordering::SeqCst), 1);
         }
 
-        /// Clients that connect and say nothing do not keep a real launch waiting on them.
         #[test]
         fn silent_clients_do_not_hold_up_a_launch() {
             let t = temp();
@@ -1265,18 +1099,12 @@ pub mod ipc {
             assert_eq!(n.load(Ordering::SeqCst), 1);
         }
 
-        /// Reads in flight name each connection's buffer: many connections, some part way through
-        /// the message, come and go (the list of them grows past its capacity, entries are
-        /// swapped out, and expired ones are removed) while the others finish, and each message
-        /// that is finished is answered and nothing else activates.
         #[test]
         fn connections_that_come_and_go_keep_their_reads() {
             let t = temp();
             let dir = t.0.join("instance");
             let (i, n) = counting(&dir);
             let pipe = pipe_of(&i);
-            // Three have said part of the message, three part of something else; fourteen say
-            // nothing, which takes the list past its capacity of 16 on the way.
             let begun: Vec<fs::File> = (0..3)
                 .map(|_| {
                     let mut f = raw(&pipe);
@@ -1292,7 +1120,6 @@ pub mod ipc {
                 })
                 .collect();
             let silent: Vec<fs::File> = (0..14).map(|_| raw(&pipe)).collect();
-            // Some of the silent ones leave, so entries are swapped out under the others.
             let (leaving, _staying): (Vec<_>, Vec<_>) = silent
                 .into_iter()
                 .enumerate()
@@ -1316,8 +1143,6 @@ pub mod ipc {
                 assert_eq!(&answer, OK);
             }
             assert_eq!(n.load(Ordering::SeqCst), 3);
-            // The ones that said nothing are dropped after the read bound, and a launch still
-            // raises the first app.
             std::thread::sleep(READ_BOUND + Duration::from_millis(500));
             assert!(matches!(
                 start(&dir, Duration::from_secs(5)).unwrap(),
@@ -1326,9 +1151,6 @@ pub mod ipc {
             assert_eq!(n.load(Ordering::SeqCst), 4);
         }
 
-        /// While the window is being raised for one launch (which can take long), a pipe
-        /// instance is listening: another launch is connected at once, not found a pipe with
-        /// every instance busy, and is answered when the first is done.
         #[test]
         fn a_pipe_instance_listens_while_a_window_is_being_raised() {
             let t = temp();
@@ -1356,7 +1178,6 @@ pub mod ipc {
                 );
                 std::thread::sleep(Duration::from_millis(10));
             }
-            // One try, no waiting: an instance is listening.
             let mut b = fs::OpenOptions::new()
                 .read(true)
                 .write(true)
@@ -1381,8 +1202,6 @@ pub mod ipc {
             assert!(e.contains("window could not be shown"), "{e}");
         }
 
-        /// When the first app has nowhere to listen, a later launch says so at once instead of
-        /// waiting out its bound.
         #[test]
         fn a_first_app_that_cannot_listen_is_reported_at_once() {
             let t = temp();
@@ -1397,8 +1216,6 @@ pub mod ipc {
             assert!(t0.elapsed() < Duration::from_secs(2), "{:?}", t0.elapsed());
         }
 
-        /// A server that takes the message and never answers is waited on until the deadline, and
-        /// not after it.
         #[test]
         fn a_launch_that_gets_no_answer_ends() {
             let t = temp();
@@ -1422,12 +1239,10 @@ pub mod ipc {
                 took < wait + Duration::from_secs(2),
                 "it took {took:?} for a {wait:?} deadline"
             );
-            // Past its deadline a launch asks nothing.
             let e = start_by(&dir, Instant::now()).err().unwrap();
             assert!(e.contains("did not answer"), "{e}");
         }
 
-        /// An address that is not one of this app's pipes is not connected to.
         #[test]
         fn an_address_that_is_not_a_pluxy_pipe_is_refused() {
             let t = temp();
@@ -1440,7 +1255,6 @@ pub mod ipc {
             }
         }
 
-        /// A junction in place of the folder is not followed.
         #[test]
         fn a_link_in_place_of_the_folder_is_refused() {
             let t = temp();
@@ -1456,12 +1270,9 @@ pub mod ipc {
             assert!(made.status.success(), "mklink: {made:?}");
             let e = start(&link, Duration::from_millis(100)).err().unwrap();
             assert!(e.contains("not a folder"), "{e}");
-            // The positive control on the same route: the real folder is used.
             let _i = first(&real);
         }
 
-        /// A lock that is a link is not followed: through it, two launches could lock two
-        /// different files and both run.
         #[test]
         fn a_lock_that_is_a_link_is_refused() {
             let t = temp();
@@ -1471,7 +1282,6 @@ pub mod ipc {
             fs::write(&target, b"").unwrap();
             if std::os::windows::fs::symlink_file(&target, dir.join(crate::instance::LOCK)).is_err()
             {
-                // Making a symbolic link needs a privilege some accounts lack (a runner has it).
                 assert!(
                     std::env::var_os("GITHUB_ACTIONS").is_none(),
                     "a runner could not make a symbolic link"
@@ -1479,7 +1289,6 @@ pub mod ipc {
                 return;
             }
             assert!(start(&dir, Duration::from_millis(100)).is_err());
-            // The positive control on the same route: a plain lock file is used.
             let other = t.0.join("other");
             fs::create_dir_all(&other).unwrap();
             fs::write(other.join(crate::instance::LOCK), b"").unwrap();

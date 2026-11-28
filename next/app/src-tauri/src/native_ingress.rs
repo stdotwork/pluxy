@@ -1,4 +1,3 @@
-//! Count-only native-test instrumentation. No request or reply payload is logged.
 use super::{eval, log, wait_for};
 use crate::App;
 use serde_json::{json, Value};
@@ -13,7 +12,6 @@ static OPERATIONS: AtomicUsize = AtomicUsize::new(0);
 static REAL_SITE: AtomicUsize = AtomicUsize::new(0);
 static ENABLED: AtomicBool = AtomicBool::new(false);
 
-/// Requests for the page scheme's off-site probe address (native_test.rs frame_offsite).
 static OFFSITE: AtomicUsize = AtomicUsize::new(0);
 pub fn offsite_hits() -> usize {
     OFFSITE.load(SeqCst)
@@ -94,7 +92,6 @@ pub fn run(app: &AppHandle, main: &Webview) -> Result<(), String> {
             .cloned()
     })?;
     let w = wait_for("ingress webview", || app.get_webview(&label))?;
-    // The fixture's calls need the channel open, not only the window's connected phase.
     super::channel_open(app, main, &label)?;
     w.eval("window.addEventListener('message', e => { if(e.data?.ingress) window.__ingressReport = e.data.ingress; });").map_err(|e| e.to_string())?;
     let d = command(&w, "denials", "denials")?;
@@ -127,7 +124,6 @@ pub fn run(app: &AppHandle, main: &Webview) -> Result<(), String> {
         "denial control failed",
     )?;
     std::thread::sleep(Duration::from_millis(1100));
-    // Busy the actual window while the other webview sends directly to the scheme.
     main.eval("{ const until=performance.now()+1500; while(performance.now()<until) {} }")
         .map_err(|e| e.to_string())?;
     let f = command(&w, "flight", "flight")?;
@@ -137,11 +133,7 @@ pub fn run(app: &AppHandle, main: &Webview) -> Result<(), String> {
             && flight.iter().filter(|r| r["status"] == 429).count() == 4,
         "in-flight flood did not admit exactly eight",
     )?;
-    // The limit is per second, so a flood shows it only when all 40 requests fit in one. One that
-    // did not (a loaded runner) says nothing about the limit: it is sent again from the same
-    // counts, at most three times in all.
     std::thread::sleep(Duration::from_millis(1800));
-    // Read after that wait, once what the flood before this one started has finished.
     let counters = [&ARRIVED, &ADMITTED, &FORWARDED, &OPERATIONS];
     let before = counters.map(|c| c.load(SeqCst));
     let mut tries = 0;
@@ -198,7 +190,6 @@ pub fn run(app: &AppHandle, main: &Webview) -> Result<(), String> {
         json!({"arrivals":ARRIVED.load(SeqCst),"admitted":ADMITTED.load(SeqCst),"forwarded":FORWARDED.load(SeqCst),"operations":OPERATIONS.load(SeqCst),"flight_admitted":8,"rate_admitted":30,"control":true}),
     );
     ENABLED.store(false, SeqCst);
-    // Force exactly one real MessagePort delivery failure, then let the native error through.
     w.eval("{ const original=MessagePort.prototype.postMessage; let once=true; MessagePort.prototype.postMessage=function(m,...rest){if(once && m.id==='recover'){once=false;throw new Error('native test delivery failure');}return original.call(this,m,...rest);}; }").map_err(|e|e.to_string())?;
     let recovery = command(&w, "recovery", "recovery")?;
     require(
@@ -214,7 +205,6 @@ pub fn run(app: &AppHandle, main: &Webview) -> Result<(), String> {
         "ingress_recovery",
         json!({"error":"unavailable","control":true}),
     );
-    // Suppress the wrapper's closed notification: native navigation alone must invalidate it.
     w.eval("{ const original=window.fetch; window.fetch=(url, options) => options?.body && JSON.parse(options.body).type === 'closed' ? Promise.resolve(new Response('',{status:204})) : original(url,options); }").map_err(|e| e.to_string())?;
     let nav = command(&w, "navigate", "navigated")?;
     require(
@@ -251,7 +241,6 @@ pub fn run(app: &AppHandle, main: &Webview) -> Result<(), String> {
             .cloned()
     })?;
     let w = wait_for("closed control webview", || app.get_webview(&next))?;
-    // The fixture's calls need the channel open, not only the window's connected phase.
     super::channel_open(app, main, &next)?;
     w.eval("window.addEventListener('message',e=>{if(e.data?.ingress)window.__ingressReport=e.data.ingress;});").map_err(|e|e.to_string())?;
     let closed = command(&w, "closed", "closed")?;
@@ -263,8 +252,6 @@ pub fn run(app: &AppHandle, main: &Webview) -> Result<(), String> {
         "ingress_closed",
         json!({"closed":204,"subsequent_call":409}),
     );
-    // Close the fixture page and turn the fixture off, so pages opened by later steps load
-    // their own documents.
     main.eval("location.hash='#/extensions'")
         .map_err(|e| e.to_string())?;
     wait_for("ingress fixture page closed", || {

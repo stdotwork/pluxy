@@ -18,41 +18,27 @@ use windows_sys::Win32::Storage::FileSystem::{
     MOVEFILE_WRITE_THROUGH,
 };
 
-/// The updater's name for this system's artifact: Windows, this architecture, a program set.
 #[cfg(target_arch = "x86_64")]
 pub(super) const TARGET: &str = "windows-x86_64-set";
 #[cfg(target_arch = "aarch64")]
 pub(super) const TARGET: &str = "windows-aarch64-set";
-/// The PE machine type of this architecture.
 #[cfg(target_arch = "x86_64")]
 const MACHINE: u16 = 0x8664;
 #[cfg(target_arch = "aarch64")]
 const MACHINE: u16 = 0xaa64;
-/// What a kept copy's name ends in: nothing, it is a folder holding the set.
 pub(super) const SUFFIX: &str = "";
-/// What the installed copy is called in messages.
 pub(super) const WHAT: &str = "program set";
-/// What a pin's digest is, in messages.
 pub(super) const DIGEST: &str = "set SHA-256";
 /// How long a rename or a removal waits out a file another program (a virus scanner, or the
 /// earlier version not yet unmapped) has open.
 const BUSY_FOR: Duration = Duration::from_secs(5);
-/// `GetDriveTypeW`'s answer for a fixed local drive.
 const DRIVE_FIXED: u32 = 3;
-/// How deep a recorded folder's removal goes: a set's `bundled\` is far shallower.
 const DEEPEST: usize = 64;
-/// What every open here shares: nothing it opens is kept from anyone else.
 const SHARE_ALL: u32 = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
 
-/// How this copy of the app was installed, as far as updating it goes: the program set of a
-/// folder bundle, or of a copy the setup program installed, that this user keeps on a local drive
-/// (its folder), or why it cannot be updated from here.
 pub(super) fn provenance(app: &AppHandle) -> Result<PathBuf, String> {
     use tauri::utils::config::BundleType;
     match tauri::utils::platform::bundle_type() {
-        // A folder bundle, or a copy the setup program installed. The update's program is the
-        // one built, with no bundle type, so a copy the setup installed reads as a folder bundle
-        // once updated; nothing here treats the two differently.
         None | Some(BundleType::Nsis) => {}
         Some(BundleType::Msi) => {
             return Err(
@@ -74,9 +60,6 @@ pub(super) fn provenance(app: &AppHandle) -> Result<PathBuf, String> {
         .ok_or("This program cannot tell where it is on disk; install the new version by hand.")?;
     let exe = program(&folder);
     local_fixed(&exe)?;
-    // shortcut: as on Linux, only the program and its folder are checked, and the replace
-    // renames by path; a folder further up that others could change could be swapped. Upgrade by
-    // checking the ancestors, if updating on shared machines is wanted.
     for (path, is_folder) in [(exe.as_path(), false), (folder.as_path(), true)] {
         crate::win_acl::check(path, is_folder, crate::win_acl::Others::Read).map_err(|e| {
             format!(
@@ -91,15 +74,12 @@ pub(super) fn provenance(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(folder)
 }
 
-/// Refused unless path is on a fixed local drive (`C:\...`): not a network share or a mapped,
-/// removable or virtual drive, where renames are not the local file system's.
 pub(super) fn local_fixed(path: &Path) -> Result<(), String> {
     let s = path.as_os_str().to_string_lossy();
     let b = s.as_bytes();
     let drive = b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\';
     let fixed = drive && {
         let root: Vec<u16> = OsStr::new(&s[..3]).encode_wide().chain([0]).collect();
-        // SAFETY: root is a NUL-terminated wide string.
         unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_FIXED }
     };
     if !fixed {
@@ -111,24 +91,17 @@ pub(super) fn local_fixed(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The folder of the program this process runs from, by the path it has now with every link
-/// resolved: the installed copy, the set.
 pub(super) fn here(_app: &AppHandle) -> Option<PathBuf> {
     own_path()?.parent().map(Path::to_path_buf)
 }
 
-/// This process's program by the path it has now with every link resolved, in the names and case
-/// the disk holds (the launch's spelling may differ: other case, an 8.3 name).
+/// The launch's spelling may differ: other case, an 8.3 name.
 fn own_path() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let f = fs::File::open(exe).ok()?;
     crate::owned::windows::final_path(&f).ok()
 }
 
-/// The app program's name, the set's program part: this process's own, as the disk holds it (in
-/// tests, the fixture's), or "" if it cannot be read. Kept from the first call that reads it (as
-/// the app starts, and at the latest as an update stages, before any part moves), so it holds
-/// while the program is renamed aside.
 pub(super) fn program_name() -> String {
     #[cfg(test)]
     return set::tests::EXE.into();
@@ -145,19 +118,16 @@ pub(super) fn program_name() -> String {
     }
 }
 
-/// The set digest of the set in the folder at path.
 pub(super) fn digest(path: &Path) -> Result<String, String> {
     set::digest(path, &program_name())
 }
 
-/// Copies the set in the folder from to the new private folder to.
 pub(super) fn copy_new(from: &Path, to: &Path) -> Result<(), String> {
     crate::private_windows::create_private_dir_all(to)
         .map_err(|e| format!("{}: {e}", to.display()))?;
     set::copy(from, to, &program_name())
 }
 
-/// Removes a kept set (a folder in the app's own updates folder) or a file there.
 pub(super) fn remove(path: &Path) {
     match fs::symlink_metadata(path) {
         Ok(m) if m.is_dir() => {
@@ -170,8 +140,6 @@ pub(super) fn remove(path: &Path) {
     }
 }
 
-/// A checked set in its staging folder beside the installed one, ready to move in. The folder
-/// is removed if it is not moved in, only while it is still the folder made (`Stage`).
 pub(super) struct Staged {
     digest: String,
     staging: Stage,
@@ -182,14 +150,11 @@ impl Staged {
         &self.digest
     }
 
-    /// The move list that puts it in place.
     pub(super) fn moves(&self) -> set::Moves {
         set::Moves::new(&self.staging.name(), &program_name())
     }
 }
 
-/// Whether bytes are a 64-bit Windows program (not a library) for this architecture, with the
-/// desktop or the console subsystem.
 fn is_program(b: &[u8]) -> bool {
     let u16_at = |i: usize| b.get(i..i + 2).map(|s| u16::from_le_bytes([s[0], s[1]]));
     let u32_at = |i: usize| {
@@ -213,7 +178,6 @@ fn is_program(b: &[u8]) -> bool {
         && matches!(u16_at(optional + 68), Some(2 | 3))
 }
 
-/// Refused unless the set in staging has its program part a program for this system.
 fn check_program(staging: &Path) -> Result<(), String> {
     use std::io::Read;
     let exe = staging.join(program_name());
@@ -230,9 +194,6 @@ fn check_program(staging: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Unpacks the update's verified archive into a new staging folder in the installed set's
-/// folder and checks it: the set of this program (`set::unpack`), its program one for this
-/// system.
 pub(super) fn stage(
     installed: &Path,
     bytes: Vec<u8>,
@@ -248,8 +209,6 @@ pub(super) fn stage(
     })
 }
 
-/// The kept set at kept, copied into a new staging folder in the installed set's folder, if the
-/// copy still has its pinned digest and its program is one for this system.
 pub(super) fn stage_kept(
     installed: &Path,
     kept: &Path,
@@ -270,10 +229,6 @@ pub(super) fn stage_kept(
     })
 }
 
-/// Puts staged in place of the installed set, by the move list of the pending record in the
-/// updates folder dir, which must be this replace's (see the module). An update's or a rollback's
-/// parts already moved are put back if one cannot be moved; a put-back's are left for the next
-/// start to finish. The staging folder stays (recorded) while it is needed.
 pub(super) fn swap_in(installed: &Path, staged: Staged, dir: &Path) -> Result<(), String> {
     let mut staged = staged;
     let p = read_json::<Pending>(&dir.join("pending.json"))
@@ -288,12 +243,10 @@ pub(super) fn swap_in(installed: &Path, staged: Staged, dir: &Path) -> Result<()
     r
 }
 
-/// What starts the installed set: its program, by the name this process has.
 pub(super) fn program(installed: &Path) -> PathBuf {
     installed.join(program_name())
 }
 
-/// The real file operations of a replace (`set::Ops`), recording asides in the updates folder.
 pub(super) struct Moving<'a> {
     dir: &'a Path,
 }
@@ -320,8 +273,6 @@ impl set::Ops for Moving<'_> {
         record(self.dir, aside, &f).map(drop)
     }
 
-    /// The native test's kill between two parts: with `<dir>/hold-parts`, this process says where
-    /// it is and waits there, once, for the session to end it.
     fn between(&self, part: &str) {
         #[cfg(feature = "native-test")]
         if let Some(d) = std::env::var_os("PLUXY_APP_TEST_UPDATE")
@@ -343,8 +294,6 @@ impl set::Ops for Moving<'_> {
     }
 }
 
-/// Opens path itself, a file or a folder, never following a link, with access (and its
-/// attributes): for its identity, or to list a folder.
 fn open_any(path: &Path, access: u32) -> std::io::Result<fs::File> {
     use std::os::windows::fs::OpenOptionsExt;
     fs::OpenOptions::new()
@@ -354,19 +303,12 @@ fn open_any(path: &Path, access: u32) -> std::io::Result<fs::File> {
         .open(path)
 }
 
-/// A staging folder made in the installed set's folder for one install and recorded in the
-/// updates folder. Dropped, as a failed or cancelled install drops it, it is removed as a recorded
-/// entry is (`remove_recorded`): only while it is still the folder made. One kept (`keep`) stays,
-/// recorded for a later start's cleanup.
 struct Stage {
     made: Made,
     kept: bool,
 }
 
 impl Stage {
-    /// Makes `.pluxy-update-<hex>` in the folder installed (it takes the folder's access list),
-    /// reads its identity through one open of it that does not follow a link (it must be an
-    /// empty folder), and records it in dir; if it cannot be recorded it is removed again.
     fn new(dir: &Path, installed: &Path) -> Result<Stage, String> {
         let mut nonce = [0u8; 8];
         getrandom::fill(&mut nonce).map_err(|e| e.to_string())?;
@@ -423,26 +365,19 @@ impl Drop for Stage {
     }
 }
 
-/// The volume serial number and file ID of the open file or folder f, in hex: what a recorded
-/// entry is.
 fn file_id(f: &fs::File) -> std::io::Result<String> {
     crate::owned::windows::file_id(f).map(|id| crate::artifact::hex(&id))
 }
 
-/// Records path, the open file or folder f's name now or once renamed, in the updates folder dir:
-/// its identity as recorded.
 fn record(dir: &Path, path: &Path, f: &fs::File) -> Result<String, String> {
     let id = file_id(f).map_err(|e| format!("{}: {e}", path.display()))?;
     leftovers::record(dir, path, id.clone())?;
     Ok(id)
 }
 
-/// Deletes the file open as f (with delete access) through its handle, never by its name: it
-/// goes when the last handle to it closes.
 fn delete_through(f: &fs::File) -> std::io::Result<()> {
     use std::os::windows::io::AsRawHandle;
     let delete = FILE_DISPOSITION_INFO { DeleteFile: true };
-    // SAFETY: f is open with DELETE; delete is the structure the class names.
     if unsafe {
         SetFileInformationByHandle(
             f.as_raw_handle() as _,
@@ -457,10 +392,6 @@ fn delete_through(f: &fs::File) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Removes what an earlier install recorded that it left in the installed set's folder (a
-/// staging folder, the aside parts of a version that has ended), each only while it is still
-/// what was recorded (`remove_recorded`), except what a pending install that is not finished
-/// still needs (`set::in_use`). The program's folder is not listed.
 pub(super) fn cleanup(dir: &Path) {
     let busy = read_json::<Pending>(&dir.join("pending.json"))
         .map(|p| set::in_use(&p))
@@ -474,17 +405,9 @@ pub(super) fn cleanup(dir: &Path) {
     });
 }
 
-/// Removes the recorded file or folder m: opened without following a link and with delete
-/// access, it must be a plain file or folder with the recorded volume serial and file ID; a file is
-/// then deleted through that handle, never by its name, and a folder emptied through its handle
-/// first (`empty`). Something in use is waited out for `BUSY_FOR` (the earlier version's image can
-/// stay mapped for a moment after this app took the profile); still in use then, it stays recorded
-/// for the next start. A link at its name, or something else, is not it: not there.
 fn remove_recorded(m: &Made) -> Outcome {
     let mut not_there = false;
     let r = while_busy(|| {
-        // List access too, to empty a folder; on a file that is read access, which only a holder
-        // sharing delete but not read refuses (then waited out as a file in use).
         let opened = open_any(&m.path, DELETE | FILE_LIST_DIRECTORY);
         let f = match opened {
             Ok(f) => f,
@@ -492,7 +415,6 @@ fn remove_recorded(m: &Made) -> Outcome {
                 not_there = true;
                 return Ok(());
             }
-            // Another user's folder or link that this user may not open: not what was recorded.
             Err(e) if e.raw_os_error().map(|c| c as u32) == Some(ERROR_ACCESS_DENIED) => {
                 if fs::symlink_metadata(&m.path).is_ok_and(|md| {
                     md.is_dir() || md.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
@@ -516,7 +438,6 @@ fn remove_recorded(m: &Made) -> Outcome {
             empty(&f, 0)?;
             return crate::vault::delete(&f);
         }
-        // The file goes when f closes, at the end of this call.
         delete_through(&f)
     });
     match r {
@@ -526,9 +447,6 @@ fn remove_recorded(m: &Made) -> Outcome {
     }
 }
 
-/// Removes everything in the folder open as dir (listed through it), through it: each entry
-/// opened relative to it without following a link (`vault_windows::at`), folders emptied first, a
-/// link removed as a link.
 fn empty(dir: &fs::File, depth: usize) -> std::io::Result<()> {
     if depth > DEEPEST {
         return Err(std::io::Error::other("too deep"));
@@ -559,12 +477,9 @@ fn wide(p: &Path) -> Vec<u16> {
     p.as_os_str().encode_wide().chain([0]).collect()
 }
 
-/// Renames from to to (which must not exist), written through to the disk; a file another
-/// program has open is waited out for `BUSY_FOR`.
 pub(super) fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
     let (f, t) = (wide(from), wide(to));
     while_busy(|| {
-        // SAFETY: both are NUL-terminated wide strings.
         if unsafe { MoveFileExW(f.as_ptr(), t.as_ptr(), MOVEFILE_WRITE_THROUGH) } != 0 {
             Ok(())
         } else {
@@ -573,8 +488,6 @@ pub(super) fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
     })
 }
 
-/// Runs op again while it fails because another program has the file open (a sharing, access
-/// or lock violation), for at most `BUSY_FOR`.
 fn while_busy(mut op: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()> {
     let until = Instant::now() + BUSY_FOR;
     loop {
@@ -598,15 +511,10 @@ pub(super) mod tests {
     use super::*;
     use std::sync::Mutex;
 
-    /// Run just before a staging folder made in the folder a test set it for is removed (its
-    /// record failed, or it was dropped). Tests run in parallel, so each test's swap is an entry
-    /// of its own (`hook_staging`), which no other test replaces or clears.
     static SWAP: Mutex<Vec<Swap>> = Mutex::new(Vec::new());
 
-    /// The folder a swap is for, and the swap.
     type Swap = (PathBuf, fn(&Path));
 
-    /// The swap one test set (`hook_staging`): dropping it removes that entry only.
     struct Hooked(PathBuf);
 
     impl Drop for Hooked {
@@ -617,7 +525,6 @@ pub(super) mod tests {
         }
     }
 
-    /// Sets f to run for a staging folder in folder, until the value returned is dropped.
     fn hook_staging(folder: &Path, f: fn(&Path)) -> Hooked {
         SWAP.lock().unwrap().push((folder.to_path_buf(), f));
         Hooked(folder.to_path_buf())
@@ -635,10 +542,8 @@ pub(super) mod tests {
         }
     }
 
-    /// Run by `empty` before it empties a folder of the name set here, with the path set here.
     static BEFORE_EMPTYING: Mutex<Option<BeforeEmptying>> = Mutex::new(None);
 
-    /// The folder's name, the path to act on, and what to do to it.
     type BeforeEmptying = (String, PathBuf, fn(&Path));
 
     pub(super) fn before_emptying(name: &str) {
@@ -651,15 +556,12 @@ pub(super) mod tests {
         }
     }
 
-    /// Moves the folder at p aside (to `<p>.ours`) and puts another folder, holding "theirs",
-    /// at its name.
     fn swap_folder(p: &Path) {
         fs::rename(p, p.with_extension("ours")).unwrap();
         fs::create_dir(p).unwrap();
         fs::write(p.join("theirs"), b"z").unwrap();
     }
 
-    /// A minimal program header for this architecture, then v.
     fn program_bytes(v: &str) -> Vec<u8> {
         let mut b = vec![0u8; 0x200];
         b[..2].copy_from_slice(b"MZ");
@@ -673,7 +575,6 @@ pub(super) mod tests {
         b
     }
 
-    /// An installed set at `<tmp>/pluxy Test` whose parts say v.
     pub(crate) fn fixture(tmp: &Path, v: &str) -> PathBuf {
         let folder = tmp.join("pluxy Test");
         fs::create_dir_all(&folder).unwrap();
@@ -681,7 +582,6 @@ pub(super) mod tests {
         folder
     }
 
-    /// Changes a kept set.
     pub(crate) fn tamper(path: &Path) {
         let index = path.join("bundled").join("index.json");
         let mut b = fs::read(&index).unwrap();
@@ -689,7 +589,6 @@ pub(super) mod tests {
         fs::write(index, b).unwrap();
     }
 
-    /// The names in t, sorted.
     fn names(t: &Path) -> Vec<String> {
         let mut v: Vec<String> = fs::read_dir(t)
             .unwrap()
@@ -705,11 +604,8 @@ pub(super) mod tests {
         v
     }
 
-    /// Stages the update of the set in folder to version v and writes its pending record, as an
-    /// install does before it moves anything.
     fn ready(folder: &Path, dir: &Path, v: &str) -> (Staged, Pending) {
         let staged = stage(folder, payload(&program_bytes(v)), v, dir).unwrap();
-        // Kept as an install keeps it: a kept set already there with this digest is used again.
         let from = super::super::keep(dir, folder, "0.1.0", &digest(folder).unwrap()).unwrap();
         let to = Pinned {
             version: "0.2.0".into(),
@@ -748,7 +644,6 @@ pub(super) mod tests {
             let e = stage(&folder, payload(&b), "0.2.0", &dir).err().unwrap();
             assert!(e.contains("not a Windows program"), "{what}: {e}");
         }
-        // A payload without the core is refused too, and no staging folder is left.
         let no_core = set::tests::targz(&[
             (EXE.as_bytes(), b'0', 0o755, &program_bytes("new"), ""),
             (b"bundled/", b'5', 0o755, b"", ""),
@@ -759,9 +654,6 @@ pub(super) mod tests {
         fs::remove_dir_all(&tmp).unwrap();
     }
 
-    // The new set is in place, each old part aside, and nothing else is left once cleaned up;
-    // a running program is renamed aside the same way (the native test shows it on a runner).
-    // Only what the replace recorded goes: a file another user renamed to an aside's name stays.
     #[test]
     fn the_replace_moves_each_part_and_cleanup_removes_what_is_left() {
         let tmp = super::super::tests::temp("exe-replace");
@@ -776,9 +668,7 @@ pub(super) mod tests {
         let (staged, p) = ready(&folder, &dir, "new");
         swap_in(&folder, staged, &dir).unwrap();
         assert_eq!(digest(&folder).unwrap(), p.to.sha256);
-        // Three asides and the empty staging folder, besides the set and the two others.
         assert_eq!(names(&folder).len(), 9, "{:?}", names(&folder));
-        // The next version's cleanup, once this one has ended and the record is resolved.
         fs::remove_file(dir.join("pending.json")).unwrap();
         leftovers::forget_mine(&tmp);
         cleanup(&dir);
@@ -793,7 +683,6 @@ pub(super) mod tests {
         fs::remove_dir_all(&tmp).unwrap();
     }
 
-    // While the pending record is not resolved, cleanup leaves its staging folder and asides.
     #[test]
     fn cleanup_leaves_what_an_unfinished_install_needs() {
         let tmp = super::super::tests::temp("exe-unfinished");
@@ -808,7 +697,6 @@ pub(super) mod tests {
         fs::remove_dir_all(&tmp).unwrap();
     }
 
-    // A recorded aside file replaced by another file of the same name stays.
     #[test]
     fn cleanup_leaves_a_file_put_in_place_of_a_recorded_one() {
         let tmp = super::super::tests::temp("exe-replaced");
@@ -831,8 +719,6 @@ pub(super) mod tests {
         fs::remove_dir_all(&tmp).unwrap();
     }
 
-    // A recorded aside folder goes with everything in it; a junction in it is removed, not
-    // followed; a folder put in place of one being emptied is not entered.
     #[test]
     fn a_recorded_folder_goes_whole_and_a_junction_in_it_is_not_followed() {
         let tmp = super::super::tests::temp("exe-junction");
@@ -861,8 +747,6 @@ pub(super) mod tests {
         fs::remove_dir_all(&tmp).unwrap();
     }
 
-    // A file in `bundled\` held open (not shared for delete) keeps that folder from moving: the
-    // parts already moved are put back after the wait, and the set is the old one.
     #[test]
     fn a_part_held_open_is_waited_out_then_the_others_put_back() {
         use std::os::windows::fs::OpenOptionsExt;
@@ -870,7 +754,6 @@ pub(super) mod tests {
         let dir = tmp.join("updates");
         let folder = fixture(&tmp, "old");
         let old = digest(&folder).unwrap();
-        // Held: bundled\ cannot move at all.
         let (staged, _) = ready(&folder, &dir, "new");
         let held = fs::OpenOptions::new()
             .read(true)
@@ -884,7 +767,6 @@ pub(super) mod tests {
         assert_eq!(digest(&folder).unwrap(), old);
         assert_eq!(names(&folder), set_names(), "nothing left beside the set");
         fs::remove_file(dir.join("pending.json")).unwrap();
-        // Held: the core cannot move once bundled\ has; bundled\ goes back.
         let (staged, p) = ready(&folder, &dir, "new");
         let held = fs::OpenOptions::new()
             .read(true)
@@ -899,9 +781,6 @@ pub(super) mod tests {
         fs::remove_dir_all(&tmp).unwrap();
     }
 
-    // A put-back after a new version did not start that stops part way (the core held past the
-    // wait, once bundled\ is back) keeps a record of its own, kind put-back, which the next start
-    // finishes.
     #[test]
     fn a_put_back_that_cannot_finish_keeps_its_record_for_the_next_start() {
         use std::os::windows::fs::OpenOptionsExt;
@@ -929,7 +808,6 @@ pub(super) mod tests {
             old,
             "bundled\\ back, the rest not"
         );
-        // The next start (here the version that did not start) finishes it.
         let done = set::recover(
             &Moving::new(&dir),
             &dir,
@@ -945,8 +823,6 @@ pub(super) mod tests {
         fs::remove_dir_all(&tmp).unwrap();
     }
 
-    // A staging folder dropped (a failed or cancelled install) goes only while it is still the
-    // folder made: a folder put at its name first stays whole.
     #[test]
     fn a_dropped_stage_removes_only_the_folder_it_made() {
         let tmp = super::super::tests::temp("exe-drop");
@@ -969,13 +845,10 @@ pub(super) mod tests {
         fs::remove_dir_all(&tmp).unwrap();
     }
 
-    // A staging folder whose record cannot be written is removed again, and the install told; it
-    // goes only while it is still the folder made.
     #[test]
     fn a_stage_that_cannot_be_recorded_leaves_nothing() {
         let tmp = super::super::tests::temp("exe-norecord");
         let folder = fixture(&tmp, "old");
-        // The updates folder's name holds a file: the record cannot be written.
         fs::write(tmp.join("updates"), b"not a folder").unwrap();
         assert!(stage(
             &folder,
@@ -1003,7 +876,6 @@ pub(super) mod tests {
         fs::remove_dir_all(&tmp).unwrap();
     }
 
-    // A folder in a recorded folder swapped for a junction after it was listed is not followed.
     #[test]
     fn a_folder_swapped_for_a_junction_while_emptying_is_not_followed() {
         let tmp = super::super::tests::temp("exe-swap-junction");
@@ -1036,8 +908,6 @@ pub(super) mod tests {
         fs::remove_dir_all(&tmp).unwrap();
     }
 
-    // A folder at a recorded file's name is not that file: settled at once as not there, not
-    // waited out as a file in use, and left whole.
     #[test]
     fn a_folder_at_a_recorded_name_is_not_there() {
         let tmp = super::super::tests::temp("exe-folder");
@@ -1058,8 +928,6 @@ pub(super) mod tests {
         fs::remove_dir_all(&tmp).unwrap();
     }
 
-    // A link at a recorded name, even to the recorded file, is not that file: the link is not
-    // followed and the file stays. Not run where this user cannot make a link.
     #[test]
     fn a_link_at_a_recorded_name_is_not_followed() {
         let tmp = super::super::tests::temp("exe-link");
@@ -1080,8 +948,6 @@ pub(super) mod tests {
         fs::remove_dir_all(&tmp).unwrap();
     }
 
-    // A file put in place of a recorded one and held open is waited out like the recorded file,
-    // then checked: it is not the file recorded, and stays.
     #[test]
     fn a_file_put_in_place_and_held_is_checked_once_let_go() {
         use std::os::windows::fs::OpenOptionsExt;
@@ -1110,8 +976,6 @@ pub(super) mod tests {
         fs::remove_dir_all(&tmp).unwrap();
     }
 
-    // An aside copy still held open for a moment after this version took the profile (the earlier
-    // version's image not yet unmapped) is waited out and removed, not left for the next start.
     #[test]
     fn cleanup_waits_out_a_leftover_held_open_for_a_moment() {
         use std::os::windows::fs::OpenOptionsExt;
@@ -1135,7 +999,6 @@ pub(super) mod tests {
         cleanup(&dir);
         let_go.join().unwrap();
         assert!(!aside.exists(), "the aside copy is gone");
-        // The hold did keep the first removal from going through.
         assert!(
             started.elapsed() >= Duration::from_millis(900),
             "it waited for the file"

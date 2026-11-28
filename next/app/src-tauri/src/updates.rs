@@ -1,7 +1,3 @@
-//! The window's commands for the release feed (`release.rs`) and the release notes webviews
-//! (`notes.rs`). Each refuses any caller but the window, as every app command does. Changing the
-//! feed's address opens a native confirmation; only its confirmed, consumed token applies it.
-
 use crate::notes::{Doc, Style};
 use crate::release::{self, Channel, Product, View};
 use crate::{trusted, App, Rect, MAIN};
@@ -13,8 +9,6 @@ use tauri::{
 };
 use tauri::{Emitter, EventTarget};
 
-/// The certificates a feed's https is checked against: the public roots. A native-test build
-/// takes the test feed's own authority from its runner instead; no release build has that code.
 pub(crate) fn roots() -> release::Roots {
     #[cfg(feature = "native-test")]
     if let Ok(p) = std::env::var("PLUXY_APP_TEST_FEED_CA") {
@@ -30,7 +24,6 @@ fn app_version(app: &AppHandle) -> String {
     app.package_info().version.to_string()
 }
 
-/// The view, with the version of the core the app is connected to, if it says one.
 fn view(app: &AppHandle) -> View {
     let caller = app.state::<App>().conn.lock().unwrap().caller();
     let status = caller.call("GET", "/status", None);
@@ -55,7 +48,6 @@ pub async fn release_get(webview: Webview) -> Result<View, String> {
     blocking(move || view(&app)).await
 }
 
-/// "Check for Updates": reads the feed now. A failure keeps the last good copy, shown with it.
 #[tauri::command]
 pub async fn release_check(webview: Webview) -> Result<View, String> {
     trusted(&webview)?;
@@ -65,7 +57,6 @@ pub async fn release_check(webview: Webview) -> Result<View, String> {
         let Some(check) = check else {
             return Err("No release feed is set.".to_string());
         };
-        // Read without the lock; a check started later, or a feed change, wins over this one.
         let read = release::fetch(&check.source, &roots());
         app.state::<App>()
             .releases
@@ -92,9 +83,6 @@ pub async fn release_channel_set(webview: Webview, channel: Channel) -> Result<V
     .await?
 }
 
-/// Asks to change the feed's address (none: no feed). Returns once the native confirmation is
-/// showing; the window hears `pluxy-release` when it is settled, with whether the feed changed
-/// and, when a confirmed change could not be applied, why. Cancelling keeps the old feed.
 #[tauri::command]
 pub fn release_source_set(webview: Webview, source: Option<String>) -> Result<(), String> {
     trusted(&webview)?;
@@ -148,10 +136,8 @@ pub fn release_source_set(webview: Webview, source: Option<String>) -> Result<()
     }
 }
 
-/// Waits for the confirmation's native result; only a confirmed, consumed token applies the change.
 fn settle_source(app: &AppHandle, id: &str) {
     let st = app.state::<App>();
-    // The dialog cancels itself after its lifetime; window close invalidates it sooner.
     let deadline = Instant::now() + crate::confirmation::WAIT;
     let result = loop {
         if let Some(r) = st.confirmations.lock().unwrap().take_result(id) {
@@ -168,8 +154,6 @@ fn settle_source(app: &AppHandle, id: &str) {
     };
     let mut r = st.releases.lock().unwrap();
     let change = r.change.take_if(|c| c.action == id);
-    // Confirmed but not applied (the settings changed meanwhile, or could not be saved) is an
-    // error the window shows; cancelled, or not confirmed in time, keeps the feed quietly.
     let outcome = match change {
         Some(c) if authorized => match r.apply_source(c.source, c.revision) {
             Ok(()) => serde_json::json!({"changed": true, "error": null}),
@@ -189,8 +173,6 @@ fn notes_url() -> Url {
     Url::parse(&s).expect("the notes scheme's URL")
 }
 
-/// Opens an https address in the person's browser; any other address is refused here too,
-/// whatever its caller checked, before anything else.
 pub(crate) fn open_external(app: &AppHandle, url: String) {
     let url = match release::https_url(&url) {
         Ok(u) => u,
@@ -210,8 +192,7 @@ pub(crate) fn open_external(app: &AppHandle, url: String) {
             }
         });
     }
-    // The shell's `open` verb on the address, with the https class's handler (the person's
-    // browser), on the main thread, which the window's event loop has set up for COM.
+    // On the main thread, which the window's event loop has set up for COM.
     #[cfg(windows)]
     {
         let _ = app.run_on_main_thread(move || {
@@ -220,7 +201,6 @@ pub(crate) fn open_external(app: &AppHandle, url: String) {
             }
         });
     }
-    // The person's default browser, through LaunchServices, on the main thread.
     #[cfg(target_os = "macos")]
     {
         let _ = app.run_on_main_thread(move || {
@@ -235,8 +215,6 @@ pub(crate) fn open_external(app: &AppHandle, url: String) {
     }
 }
 
-/// Opens https address url with the `open` verb of the `https` class (the person's browser):
-/// `ShellExecuteExW`, which takes the address as one string, with no dialog of its own.
 #[cfg(windows)]
 fn shell_open(url: &str) -> Result<(), String> {
     use windows_sys::Win32::UI::Shell::{
@@ -246,7 +224,6 @@ fn shell_open(url: &str) -> Result<(), String> {
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let (verb, file, class) = (wide("open"), wide(url), wide("https"));
-    // SAFETY: an all-zero SHELLEXECUTEINFOW is its documented empty value.
     let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
     info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
     info.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI | SEE_MASK_CLASSNAME;
@@ -254,16 +231,12 @@ fn shell_open(url: &str) -> Result<(), String> {
     info.lpFile = file.as_ptr();
     info.lpClass = class.as_ptr();
     info.nShow = SW_SHOWNORMAL;
-    // SAFETY: every pointer in info outlives the call.
     if unsafe { ShellExecuteExW(&mut info) } == 0 {
         return Err(std::io::Error::last_os_error().to_string());
     }
     Ok(())
 }
 
-/// Opens a webview over rect of the window (the part of the notes area that shows; none: hidden),
-/// showing product's release notes on the current channel, and returns its label. On the main
-/// thread on Linux only, as `page_open` is: on Windows, making a webview there deadlocks.
 #[cfg_attr(target_os = "linux", tauri::command)]
 #[cfg_attr(not(target_os = "linux"), tauri::command(async))]
 pub fn release_notes_open(
@@ -309,7 +282,6 @@ pub fn release_notes_open(
             false
         })
         .on_new_window(|_, _| NewWindowResponse::Deny)
-        // Nothing the notes link to is saved: WebKit's "Download Linked File" included.
         .on_download(|_w, _| {
             #[cfg(feature = "native-test")]
             {
@@ -323,7 +295,6 @@ pub fn release_notes_open(
             false
         });
     let window: Window = webview.window();
-    // No rect: none of the notes area shows, so the webview starts hidden.
     let b = rect.map(Rect::bounds);
     let at = b.unwrap_or(crate::place::Bounds {
         x: 0.0,
@@ -350,8 +321,6 @@ pub fn release_notes_open(
     Ok(label)
 }
 
-/// Turns off the notes webview's context menu: its entries (download, copy or open a link
-/// elsewhere) would reach past the one way out, a person following a rendered link.
 fn no_context_menu(app: &AppHandle, label: &str) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
@@ -399,10 +368,6 @@ pub fn release_notes_place(
     )
 }
 
-/// Closes a notes webview. Off Linux it runs as an async command, off the main thread: there a
-/// close while another webview is being made waits for good (`close_webviews` in lib.rs says
-/// why), and from another thread the close is posted until that webview is made. On Linux it
-/// stays on the main thread.
 #[cfg_attr(target_os = "linux", tauri::command)]
 #[cfg_attr(not(target_os = "linux"), tauri::command(async))]
 pub fn release_notes_close(
@@ -417,7 +382,6 @@ pub fn release_notes_close(
     w?.close().map_err(|e| e.to_string())
 }
 
-/// "View full release notes": opens the release's notes address, from the feed, in the browser.
 #[tauri::command]
 pub fn release_notes_full(
     webview: Webview,
@@ -439,7 +403,6 @@ pub fn release_notes_full(
     Ok(())
 }
 
-/// The `pluxy-notes:` scheme: each notes webview's own document and style sheet, nothing else.
 pub fn notes_scheme(
     ctx: tauri::UriSchemeContext<'_, tauri::Wry>,
     request: tauri::http::Request<Vec<u8>>,
@@ -466,26 +429,21 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
     use std::path::Path;
 
-    /// What creates a webview or a window: on Windows each deadlocks on the main thread, where
-    /// Tauri runs a command that is not async (`Window::add_child`'s "Known issues").
+    /// On Windows each deadlocks on the main thread, where Tauri runs a command that is not async
+    /// (`Window::add_child`'s "Known issues").
     const CREATES: &[&str] = &[
         ".add_child(",
         "WebviewWindowBuilder::new(",
         "WindowBuilder::new(",
     ];
 
-    /// What closes a webview: on Windows a close on the main thread while another webview is
-    /// being made there waits for good (`close_webviews` in lib.rs says why).
     const CLOSES: &[&str] = &["w.close()", "w?.close()", "webview.close()"];
 
-    /// The top-level functions of a file: name, the attributes just above it, and its text up to
-    /// the next top-level item.
     fn functions(text: &str) -> Vec<(String, String, String)> {
         let mut out = Vec::new();
         let mut attrs = String::new();
         let mut current: Option<(String, String, String)> = None;
         for line in text.lines() {
-            // An item starts at the left margin; a signature's closing `)` and a body's `}` do not.
             let top = line.starts_with(|c: char| c.is_ascii_alphabetic() || c == '#' || c == '/');
             if top {
                 let name = ["fn ", "pub fn ", "pub(crate) fn ", "pub(super) fn "]
@@ -518,10 +476,6 @@ mod tests {
         out
     }
 
-    // A command that creates a webview or a window, or closes a webview, itself or through the
-    // functions it calls, runs off the main thread on Windows and macOS
-    // (`tauri::command(async)`), as `page_open` and `page_close` do: on Windows a synchronous
-    // one can hang the window (its webview answers nothing more).
     #[test]
     fn a_command_that_creates_or_closes_a_webview_is_async_off_linux() {
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -532,7 +486,6 @@ mod tests {
                 continue;
             }
             let text = std::fs::read_to_string(e.path()).unwrap();
-            // Only the code before the file's inline tests.
             let code = text.split("\n#[cfg(test)]\nmod tests").next().unwrap_or("");
             for (f, attrs, body) in functions(code) {
                 all.insert(f, (attrs, body));
@@ -549,7 +502,6 @@ mod tests {
             .all(|f| all.contains_key(*f)),
             "the scan did not find the functions it checks"
         );
-        // The functions that create one, then every function that calls one of those.
         let mut reach: BTreeSet<String> = all
             .iter()
             .filter(|(_, (_, body))| CREATES.iter().chain(CLOSES).any(|c| body.contains(c)))

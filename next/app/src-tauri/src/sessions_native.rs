@@ -1,44 +1,3 @@
-//! The native test's check of the read-only Codex session reader, pluxy/codex-sessions
-//! (native-test builds with `artifact-test-trust` only). It drives the real app through the
-//! window's own commands, the real native confirmations and real page webviews, with the reader
-//! program and page `native/sessions.ts` packed and the Codex home it made in this run's HOME:
-//!
-//! - install and enable: the reader installs from the curated registry and is enabled through its
-//!   native confirmation, which names `detail` as an operation that shows content;
-//! - list: the reader's own package page (the relay page the test archive adds) lists the sessions
-//!   exactly as `expect.json` says, by hand: the databases, rollouts and index merged, deduplicated
-//!   and ordered, each page of the paging, the total, the page's active and archived counts and the
-//!   broken database's warning; no confirmation shows for a list;
-//! - detail: a detail call from the same page asks a native confirmation naming the session and
-//!   "(shows content)"; cancelled, the page gets `forbidden` and nothing of the session; confirmed,
-//!   the page gets the detail `expect.json` says. The next detail page asks again (never remembered);
-//! - export: the page's export call of a session asks a native confirmation naming it and "(shows
-//!   content)" too; cancelled, the page gets `forbidden` and no save dialog shows; confirmed, the
-//!   real save dialog (GTK's, titled with the package) suggests `session-<id>-<UTC date>.jsonl`;
-//!   cancelled, nothing is written and the page hears `cancelled`; saved at a path typed in the
-//!   dialog, the file holds the rollout `expect.json` says, byte for byte, 0600, alone in its
-//!   folder, and the page hears only `saved` and the size;
-//! - open: the page's open call of a session asks the native confirmation of the launch it makes
-//!   through pluxy/execution (installed and enabled first, the reader's optional import), whose
-//!   text names the reader, execution, the rollout `expect.json` says (resolved), its content type,
-//!   the sessions folder (never the Codex home) and the opener, and offers no Remember; cancelled,
-//!   the page gets `forbidden` and the stand-in opener (the fixture program as `xdg-open`, which the
-//!   test tells the reader's native-test build to use) never runs; confirmed, it runs once with
-//!   exactly that file as its argument, in the file's folder, and the page hears only `opened`; a
-//!   session with no rollout file or a bad ID is refused before any confirmation, and the opener
-//!   ran once in all;
-//! - idle: once the page closes, no reader process is left after the idle stop;
-//! - the reader's own page: opened, it starts the reader with its list call;
-//! - disable: the reader runs (a list from the window) right before it is disabled, and no reader
-//!   process is left once it is;
-//! - sources: every file in the Codex home has the same bytes, kind and modification time as
-//!   before, and no file was added (no `-wal` or `-shm` beside the WAL database);
-//! - audit: no canary (config.toml, auth.json, the rollout's text that only the export carries)
-//!   reached a reply or any webview (DOM, storage, callbacks, messages); the runner checks the
-//!   app's stdout and stderr for them too.
-//!
-//! One line on stderr: `native-test: sessions <JSON>`.
-
 use super::admission::{dialog_text, ok, press, require, x};
 use super::device::wait_for_nav_entry;
 use super::key_entry_test::{clean_webview, watch};
@@ -53,8 +12,6 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, Webview};
 
-/// Every entry under root, by its path inside it: its kind, size, modification time (ns) and
-/// SHA-256 or link target.
 fn snapshot(root: &Path) -> Result<BTreeMap<String, String>, String> {
     fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, String>) -> Result<(), String> {
         for e in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
@@ -90,7 +47,6 @@ fn snapshot(root: &Path) -> Result<BTreeMap<String, String>, String> {
     Ok(out)
 }
 
-/// The page's call's result, failing on an error, with no native confirmation showing meanwhile.
 fn unasked(page: &mut Page, id: &str, op: &str, input: Value) -> Result<Value, String> {
     let call = page.send(id, op, input.clone())?;
     let deadline = Instant::now() + Duration::from_secs(60);
@@ -120,8 +76,6 @@ fn unasked(page: &mut Page, id: &str, op: &str, input: Value) -> Result<Value, S
     }
 }
 
-/// The page's detail call with input: its confirmation's text, after it was answered (accepted
-/// when confirm), and the page's reply.
 fn detail(
     page: &mut Page,
     app: &AppHandle,
@@ -131,17 +85,13 @@ fn detail(
 ) -> Result<(String, Value), String> {
     let call = page.send(id, "detail", input.clone())?;
     let text = dialog_text(app)?;
-    // A page's confirmation takes its answer only a second after it shows.
     std::thread::sleep(Duration::from_millis(1100));
     press(if confirm { "alt+o" } else { "alt+c" })?;
     let r = page.reply(&call)?;
-    // The page's calls are limited to one confirmation a second.
     std::thread::sleep(Duration::from_millis(1100));
     Ok((text, r))
 }
 
-/// The page's call of op with input, answered (a result or an error) with no native confirmation
-/// showing meanwhile.
 fn answered_unasked(page: &mut Page, id: &str, op: &str, input: Value) -> Result<Value, String> {
     let call = page.send(id, op, input.clone())?;
     let deadline = Instant::now() + Duration::from_secs(60);
@@ -167,7 +117,6 @@ fn answered_unasked(page: &mut Page, id: &str, op: &str, input: Value) -> Result
     }
 }
 
-/// What the stand-in opener ran with, a line each time it ran.
 fn opener_ran(record: &Path) -> Vec<Value> {
     std::fs::read_to_string(record)
         .unwrap_or_default()
@@ -176,8 +125,6 @@ fn opener_ran(record: &Path) -> Vec<Value> {
         .collect()
 }
 
-/// The page's open call of session, its confirmation answered (accepted when confirm): the
-/// confirmation's text and the call's ID.
 fn open_asked(
     page: &mut Page,
     app: &AppHandle,
@@ -187,14 +134,11 @@ fn open_asked(
 ) -> Result<(String, String), String> {
     let call = page.send(id, "open", json!({"id": session}))?;
     let text = dialog_text(app)?;
-    // A confirmation of a tool chain takes its answer only a second after it shows.
     std::thread::sleep(Duration::from_millis(1300));
     press(if confirm { "alt+o" } else { "alt+c" })?;
     Ok((text, call))
 }
 
-/// The open of a session in the person's own app: cancelled, confirmed, and the sessions that are
-/// refused before any confirmation. Gives the replies it got, and what to log.
 fn opened(
     page: &mut Page,
     app: &AppHandle,
@@ -221,7 +165,6 @@ fn opened(
     let mut replies = Vec::new();
     let mut out = json!({});
 
-    // A cancelled confirmation names the file, its type, the folder and the opener; nothing runs.
     let (text, call) = open_asked(page, app, id, &session, false)?;
     let head = format!("Opens the file {file} (");
     let tail = format!(", inside {within}) with {opener}.");
@@ -254,7 +197,6 @@ fn opened(
         "the opener ran though the open was cancelled",
     )?;
 
-    // Confirmed: the opener runs once, with exactly that file, in its folder.
     std::thread::sleep(Duration::from_millis(1100));
     let (_, call) = open_asked(page, app, id, &session, true)?;
     let r = page.reply(&call)?;
@@ -272,7 +214,6 @@ fn opened(
     )?;
     out["opened"] = ran["argv"].clone();
 
-    // Refused before any confirmation, the opener not run again.
     for (input, code) in open["refused"].as_array().into_iter().flatten().map(|c| {
         (
             c["id"].clone(),
@@ -296,10 +237,8 @@ fn opened(
     Ok((replies, out))
 }
 
-/// The save dialog's title: it names the package that asks.
 const SAVE_TITLE: &str = "Save a file from pluxy/codex-sessions";
 
-/// The visible save dialog's X window, once it shows.
 fn chooser() -> Result<String, String> {
     wait_for("the save dialog", || {
         x(&[
@@ -323,7 +262,6 @@ fn chooser_showing() -> bool {
     .is_ok_and(|s| !s.is_empty())
 }
 
-/// The name the visible save dialog suggests, read from GTK.
 fn suggested(app: &AppHandle) -> Result<String, String> {
     use gtk::prelude::*;
     chooser()?;
@@ -345,7 +283,6 @@ fn suggested(app: &AppHandle) -> Result<String, String> {
     })
 }
 
-/// Enters path in the save dialog's name field and presses Return (`chooser::enter` pastes it).
 fn choose(app: &AppHandle, path: &Path) -> Result<(), String> {
     let id = chooser()?;
     chooser::enter(app, &id, "ctrl+a", path.to_string_lossy().into_owned())
@@ -358,7 +295,6 @@ fn chooser_key(keys: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Today's date in UTC, from the system's `date`.
 fn utc_date() -> Result<String, String> {
     let out = std::process::Command::new("date")
         .args(["-u", "+%F"])
@@ -367,7 +303,6 @@ fn utc_date() -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().into())
 }
 
-/// The names in dir, sorted.
 fn listing(dir: &Path) -> Result<Vec<String>, String> {
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .map_err(|e| e.to_string())?
@@ -378,8 +313,6 @@ fn listing(dir: &Path) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
-/// The page's export call for session, with its confirmation answered (accepted when confirm):
-/// the confirmation's text and the call's ID.
 fn export_asked(
     page: &mut Page,
     app: &AppHandle,
@@ -389,14 +322,11 @@ fn export_asked(
 ) -> Result<(String, String), String> {
     let call = page.send(id, "export", json!({"id": session}))?;
     let text = dialog_text(app)?;
-    // A page's confirmation takes its answer only a second after it shows.
     std::thread::sleep(Duration::from_millis(1100));
     press(if confirm { "alt+o" } else { "alt+c" })?;
     Ok((text, call))
 }
 
-/// The export of a session through the real save dialog: refused, cancelled and saved, each a
-/// call of the same page. Gives the replies it got, and what to log.
 fn exported(
     page: &mut Page,
     app: &AppHandle,
@@ -417,7 +347,6 @@ fn exported(
     )?;
     let mut replies = Vec::new();
 
-    // A cancelled confirmation: refused, and no save dialog.
     let (text, call) = export_asked(page, app, id, session, false)?;
     require(
         text.contains(&format!("{id} export")) && text.contains("(shows content)"),
@@ -436,7 +365,6 @@ fn exported(
     replies.push(r);
     std::thread::sleep(Duration::from_millis(1100));
 
-    // A cancelled save dialog: nothing is written.
     let before = utc_date()?;
     let (text, call) = export_asked(page, app, id, session, true)?;
     require(
@@ -461,7 +389,6 @@ fn exported(
     replies.push(r);
     std::thread::sleep(Duration::from_millis(1100));
 
-    // Saved where the person types: exactly the rollout's bytes.
     let (_, call) = export_asked(page, app, id, session, true)?;
     let path = folder.join("exported.jsonl");
     suggested(app)?;
@@ -498,7 +425,6 @@ fn exported(
     Ok((replies, json!({"suggested": name, "size": want.len()})))
 }
 
-/// The list output without its warnings, and whether its warnings are the one about broken.
 fn list_checked(got: &Value, want: &Value, broken: &str, what: &str) -> Result<(), String> {
     let mut rest = got.clone();
     let warnings = rest
@@ -519,7 +445,6 @@ fn list_checked(got: &Value, want: &Value, broken: &str, what: &str) -> Result<(
     )
 }
 
-/// The webview showing a page of package id, once one does.
 fn page_webview(app: &AppHandle, id: &str) -> Result<Webview, String> {
     let label = wait_for(&format!("a page webview showing {id}"), || {
         app.webviews().into_iter().find_map(|(label, w)| {
@@ -558,7 +483,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let mut out = json!({"files": before.len()});
     watch(main)?;
 
-    // pluxy/execution first, which the reader imports (optionally): the open check's launch.
     let execution = expect["execution"]["id"]
         .as_str()
         .unwrap_or_default()
@@ -571,7 +495,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     enable(app, main, &execution)?;
 
-    // Installed from the curated registry and enabled.
     install(
         main,
         "curated",
@@ -600,7 +523,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let mut replies = Vec::new();
     let mut page = Page::open(app, main, &id)?;
     watch(page.webview())?;
-    // Each list page, as expected, with no confirmation.
     for (n, case) in expect["list"].as_array().into_iter().flatten().enumerate() {
         let got = unasked(&mut page, &id, "list", case["input"].clone())?;
         list_checked(
@@ -613,8 +535,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     }
     out["lists"] = json!(replies.len());
 
-    // Detail: refused when its confirmation is cancelled, shown once confirmed, asked again for
-    // the next page.
     let details = expect["detail"].as_array().cloned().unwrap_or_default();
     let first = details.first().ok_or("expect.json has no detail")?;
     let (text, r) = detail(&mut page, app, &id, &first["input"], false)?;
@@ -645,12 +565,10 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         replies.push(r);
     }
     out["confirmations"] = json!(texts);
-    // Export: refused, cancelled and saved through the real save dialog.
     let (more, shown) =
         exported(&mut page, app, &id, &expect["export"]).map_err(|e| format!("export: {e}"))?;
     replies.extend(more);
     out["export"] = shown;
-    // The reader's native-test build takes the stand-in opener's folder from its data folder.
     let data = app
         .path()
         .app_data_dir()
@@ -677,14 +595,12 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     clean_webview(page.webview(), &canary_refs)?;
     page.close(main)?;
 
-    // Idle: the reader stops on its own once nothing uses it.
     let t = Instant::now();
     wait_for("the reader to stop when idle", || {
         processes(&program).is_empty().then_some(())
     })?;
     out["idle_stop_secs"] = json!(t.elapsed().as_secs_f64());
 
-    // The reader's own page starts it with its list call.
     let route = format!("device/{id}/sessions");
     wait_for_nav_entry(main, &route)?;
     main.eval(format!("location.hash = {}", json!(format!("#/{route}"))))
@@ -703,7 +619,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         app.get_webview(&label).is_none().then_some(())
     })?;
 
-    // Disabled: no reader process is left. A list from the window first, so it runs right before.
     let r = call(main, &id, "list", json!({}))?;
     require(
         r["ok"] == true,
@@ -720,7 +635,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     })?;
     out["disable_stop_secs"] = json!(t.elapsed().as_secs_f64());
 
-    // The sources are as they were, and nothing was added beside them.
     let after = snapshot(&codex)?;
     if after != before {
         let changed: Vec<&String> = after
