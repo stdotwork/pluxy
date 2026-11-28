@@ -66,7 +66,7 @@ const t = strings("claudeCode", {
     "Claude Code's own model names are not served by your accounts, so these start with {model}, one your accounts serve.",
   roleNote: "The model Claude Code uses for {role}.",
   fableNote: "Empty: the same as Sonnet.",
-  fableOneM: "Uses Sonnet's 1M context.",
+  fableOneM: "Follows Sonnet's 1M context switch.",
   sameAsSonnet: "Same as Sonnet",
   oneM: "1M context",
   oneMNoteDefault:
