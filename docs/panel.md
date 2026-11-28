@@ -503,14 +503,14 @@ row if saving fails.
 - **Address:** `#/settings` (`data-page="settings"`), group **This device**.
 - **Search:** **Search settings** filters the rows on this page.
 - What it sets (kept in this browser, each saved at once with a brief **Saved** tick):
-  - **Look — Appearance:** **Light**, **Dark**, or **Follow the system**. When the active theme
-    supports only one appearance, states that it is dark only or light only and links to **Themes**
-    (`#/themes`).
-  - **Privacy — Hide names:** masks account e-mail addresses, names, IDs and key labels on screen
-    across every page (does not mask copied text or downloaded files) and adds the **Names hidden**
-    button to the header strip.
-  - **This browser — Sign out:** asks for confirmation (**Yes, sign out** / **Cancel**), then
-    removes the management key from browser storage and returns to the sign-in screen.
+  - **Appearance** (under **Look**): **Light**, **Dark**, or **Follow the system**. When the active
+    theme supports only one appearance, states that it is dark only or light only and links to
+    **Themes** (`#/themes`).
+  - **Hide names** (under **Privacy**): masks account e-mail addresses, names, IDs and key labels on
+    screen across every page (does not mask copied text or downloaded files) and adds the **Names
+    hidden** button to the header strip.
+  - **Sign out** (under **This browser**): asks for confirmation (**Yes, sign out** / **Cancel**),
+    then removes the management key from browser storage and returns to the sign-in screen.
 - **Spends or deletes:** **Sign out** clears the stored management key from this browser after
   confirmation (**Yes, sign out** / **Cancel**).
 
@@ -542,7 +542,7 @@ row if saving fails.
   one.**), pick one with **Theme file** (checked against the 256 KiB limit before reading), or paste
   JSON into **Or paste a theme file** and press **Add** (**Adding…** while saving). Accepts pluxy or
   T3 Code `.json` theme files; valid themes are stored in core and turned on immediately (replacing
-  any stored theme of the same name).
+  a stored theme with the same ID).
 - **Custom CSS** (device-local):
   - **Custom CSS** switch: turns both the theme's own CSS (noted when the active theme includes CSS)
     and your own CSS on or off (flashes **Saved**; if custom CSS hides this switch, reload with
@@ -555,9 +555,9 @@ row if saving fails.
 
 - **Address:** `#/config` (**Settings** tab) and `#/config/source` (**Settings file** tab;
   `?account=<id>` highlights and scrolls to that account in the editor), `data-page="config"`, group
-  **pluxy**. `#/config/network`, `#/config/logging`, and `#/config/keys` open the **Settings** tab
-  scrolled to that section (`#/config/common` also opens **Network**; `#/config/connectivity` and
-  `#/config/advanced` open **Keys**).
+  **pluxy**. `#/config/network` and `#/config/logging` open the **Settings** tab scrolled to that
+  section; `#/config/common` also opens **Network**, and `#/config/connectivity` and
+  `#/config/advanced` open **Keys**.
 - **Top notices:** warns if the settings file on disk does not parse (disabling **Settings**
   controls with **Try again**, while keeping links to **Order & fallback** and **Tools** usable) or
   if core rejected the latest reload and is running the previous version. If a settings refresh
