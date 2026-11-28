@@ -441,37 +441,45 @@ single notice linking to **Turn it on in Config** (`#/config/logging`).
 
 - **Address:** `#/tools` (`data-page="tools"`).
 - **Header action:** **Refresh** runs a fresh tool scan and reloads keys and 7-day key usage. If
-  core has never scanned, opening the page starts one scan and polls every second while it runs.
+  core has never scanned, opening the page starts one scan and polls every second while it runs. If
+  a refresh or scan fails over an already-loaded tool list, a warning notice names when the shown
+  data was read and offers **Try again**.
 - **Coding tools:** lists coding tools detected on the computer core runs on, with a summary line
   (`{installed} installed · {connected} connected · checked {when}`, plus **Detected on the
   computer pluxy runs on.** when viewed from another computer). Connected tools appear first, then
-  other installed tools; uninstalled or unchecked tools sit under **Other tools ({count})** (open
-  automatically alongside **No coding tools found.** when no tool is installed).
-  - Each row shows the tool name (**Codex** for `codex`), version (when found), state badge
+  other installed tools; uninstalled or unchecked tools sit under the **Other tools ({count})** fold
+  (open automatically alongside **No coding tools found.** when no tool is installed).
+  - Each row shows the tool's mark, name (**Codex** for `codex`), version (when found), state badge
     (**Connected**, **Installed · not connected**, **Settings need update**, **Cannot change
-    settings**, **Not installed**, or **Not checked**), settings file path, and action.
+    settings**, **Not installed**, or **Not checked**), settings file path (shortened when **Hide
+    names** is on), and action.
+  - Outside an open form, at most one filled primary button appears on the page: the first
+    installed tool with **Settings need update** that has settings to paste and no host action
+    (its **Connect** / **Connect again** or **Set up** button, unless **New key** is open), or
+    **New key** in **Keys** when no tool needs an update.
   - Tools without paste snippets (**Claude Desktop**, **Grok Build**, **Hermes Agent**) read **Set
-    up from the desktop app** (and a note below the list says the same unless all three appear as
-    rows).
+    up from the desktop app** (and a footer note says the same unless all three appear as rows).
   - Warns with an **Add an account** link (`#/add-account`) when pluxy has no accounts. On cores
-    without `GET /setup`, displays a note to use **Address for tools** and **Keys** below.
+    without `GET /setup`, displays a note to use the address and a key below.
 - **Connecting and disconnecting a tool from the panel:**
   - **Which tools:** **Claude Code** (`~/.claude/settings.json`) and **Codex**
     (`~/.codex/config.toml`), when installed on core's computer and their settings file is neither
     refused nor already connected by hand.
   - **Buttons and hint:** an unconnected eligible row shows **Connect** and **Set up by hand**,
     with a line naming the file and noting that **Connect** makes a key, writes it into that file
-    on core's computer, keeps a copy of the file as it was, and **Disconnect** puts it back. Once
-    connected by pluxy, the row shows **Disconnect** (and **Connect again** if the file later stops
-    pointing at pluxy). A tool connected by hand keeps **Set up** alone.
-  - **What Connect writes and where:** runs immediately without asking first. Core makes a client
-    key named after the tool (reusing an existing core key if the file already holds one), uses the
-    model picked in **Set up by hand** if any (otherwise the best-matching served chat model, or
-    leaves model settings alone when core serves no chat model yet), and merges pluxy's settings
-    into the tool's file in the home folder of the user core runs as. Other settings stay, except
-    that for Claude Code it removes `env.ANTHROPIC_API_KEY`, which **Disconnect** puts back. It
-    tightens the file to owner-only: `0600` for a new file, or group and other access removed from
-    an existing one:
+    on this computer (or on the computer pluxy runs on when remote), keeps a copy of the file as it
+    was, and **Disconnect** puts it back. Once connected by pluxy, the row shows **Disconnect** (and
+    **Connect again** if the file later stops pointing at pluxy), and **Set up by hand** is hidden.
+    A tool connected by hand keeps **Set up** alone.
+  - **What Connect writes and where:** runs immediately without asking first and closes any open
+    **Set up by hand** steps on success. Core makes a client key named after the tool (reusing an
+    existing core key if the file already holds one), uses the model picked in **Set up by hand** if
+    any (otherwise the best-matching served chat model, or leaves model settings alone when core
+    serves no chat model yet), and merges pluxy's settings into the tool's file in the home folder
+    of the user core runs as. Other settings stay, except that for Claude Code it removes
+    `env.ANTHROPIC_API_KEY`, which **Disconnect** puts back, and for Codex it removes `env_key` and
+    `requires_openai_auth` under `[model_providers.pluxy]`. It tightens the file to owner-only:
+    `0600` for a new file, or group and other access removed from an existing one:
     - What each tool's file gets is in [clients.md](clients.md#what-each-tool-gets).
     - Core refuses symlinks, non-regular files, files larger than 2 MiB, files or folders owned by
       another user, unexpected formats, or a file modified while being updated.
@@ -489,7 +497,7 @@ single notice linking to **Turn it on in Config** (`#/config/logging`).
     last client key. A note under the row reports whether the file was restored, merged, or
     removed.
 - **Set up by hand** / **Set up** (**Claude Code**, **Codex**, **OpenCode**, **Pi**, **Oh My Pi**;
-  toggled with **Hide**, one row open at a time): opens three inline steps:
+  toggled with **Hide**, one row open at a time): opens three inline numbered steps:
   1. **Make key** (or **Make another key** if a key with that tool's name already exists): creates
      a client key named after the tool and substitutes it directly into step 2's snippet in page
      memory only (closing its one-time notice in **Keys**, deleting the key, or leaving the page
@@ -498,21 +506,29 @@ single notice linking to **Turn it on in Config** (`#/config/logging`).
      sets the model **Connect** writes for that tool; when none are served, keeps `<model-id>` and
      links to **Models your tools can ask for** on **System**) and config file snippet(s) with
      **Copy**.
-  3. Restart the tool to load the new settings.
-- **Address for tools:** displays pluxy's base address with **Copy**, notes whether other computers
-  on your network can reach it (when viewing a local core), and links to **Addresses for other
-  programs** on **System** (`#/system`).
-- **Keys:** titled **Keys ({count})** once loaded, lists every client key with its name (and masked
-  value, or masked key if unnamed) and 7-day request count (`{count} request this week`,
-  `{count} requests this week`, or `Not used this week`). When no keys exist, shows **No keys.
-  Until there is one, any program that reaches pluxy can use it.** and **New key**.
-  - **New key:** opens a form with an optional **Name** (up to 64 characters), **Make key**, and
-    **Cancel**. Creating a key displays its full value once with **Copy** and **Close** (held only
-    in page memory until closed, deleted, or you leave the page).
-  - **Rename:** edits the key's label (`client_key_labels`, up to 64 characters; saves with
-    **Save**, cancels with **Cancel**).
-  - **Delete:** asks for confirmation (**Yes, delete** / **Cancel**) before deleting the key;
-    disabled when only one key remains.
+  3. Start the tool again so it reads the new settings.
+- **Point a tool at pluxy** (side pane, accessible region **Address for tools**): switches between
+  **OpenAI** (`/v1`), **Claude** (origin) and **Gemini** (origin) to display the matching **Base
+  URL** with **Copy** (or notes when pluxy's address is not known yet), and shows the first client
+  key's name (`Key · {name}` or **Key**) and masked value when keys exist. Below the card, when
+  viewing a local core, states **Only programs on this computer can reach it.** or **Other computers
+  on your network can reach it too.**, and links to **Addresses for other programs** on **System**
+  (`#/system`).
+- **Keys:** titled **Keys ({count})** once loaded, lists every client key with its name and masked
+  value (an unnamed key shows as `Key {masked}`, with no second line), 7-day request count
+  (`{count} request this week`, `{count} requests this week`, or `Not used this week`), and an
+  actions menu button (`Actions for {name}`). When no keys exist, shows **No keys. Until there is
+  one, any program that reaches pluxy can use it.** and **New key**. While keys are listed, a footer
+  note says a key is shown only once, when it is made.
+  - **New key:** opens an inline form with an optional **Name** (up to 64 characters), **Make key**,
+    and **Cancel**. Creating a key displays its full value once with **Copy** and **Close** (held
+    only in page memory until closed, deleted, or you leave the page).
+  - **Rename** (in the row's actions menu): opens an inline input (up to 64 characters) with
+    **Save** and **Cancel** to edit the key's label (`client_key_labels`). If core answers that it
+    cannot rename keys, **Rename** is hidden and a notice says so.
+  - **Delete** (in the row's actions menu): disabled when only one key remains (with a row note to
+    add another key first). Otherwise opens an inline confirmation (**Yes, delete** / **Cancel**)
+    before deleting the key.
 - **Spends or deletes:** nothing spends from an account. **Connect** and **Disconnect** write or
   revert the tool's settings file on core's computer immediately without asking first (**Connect**
   creates a client key and backs up the original file; **Disconnect** restores, merges, or removes
