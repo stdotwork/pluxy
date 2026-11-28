@@ -1,0 +1,158 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/stdotwork/pluxy/next/format/geminigenerate"
+	"github.com/stdotwork/pluxy/next/internal/route"
+	"github.com/stdotwork/pluxy/next/llm"
+)
+
+type sliceStream struct {
+	evs []llm.Event
+	i   int
+}
+
+func (s *sliceStream) Next() llm.Event {
+	if s.i >= len(s.evs) {
+		return llm.Event{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}}
+	}
+	ev := s.evs[s.i]
+	s.i++
+	return ev
+}
+
+func (s *sliceStream) Close() {}
+
+func TestGeminiNonStreamedReplySizeLimit(t *testing.T) {
+	const (
+		path = "/v1beta/models/m1:generateContent"
+		req  = `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`
+	)
+	halfPlus := MaxResponseBody/2 + 4<<20
+	overLimit := MaxResponseBody + 1<<20
+
+	serveEvents := func(t *testing.T, evs []llm.Event) (int, []byte) {
+		t.Helper()
+		c := newRequestsCore(t)
+		f := func(_ context.Context, _ llm.Request) route.Stream {
+			return &sliceStream{evs: evs}
+		}
+		c.reply.Store(&f)
+		resp, err := c.post(context.Background(), path, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, body
+	}
+
+	t.Run("single response above half limit succeeds", func(t *testing.T) {
+		raw := `{"responseId":"g","modelVersion":"m1","candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"` +
+			strings.Repeat("a", halfPlus) + `"}]},"finishReason":"STOP"}]}`
+		evs, err := geminigenerate.DecodeResponse([]byte(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		status, body := serveEvents(t, evs)
+		if status != http.StatusOK {
+			t.Fatalf("status = %d, want %d: %s", status, http.StatusOK, body)
+		}
+		if string(body) != raw {
+			t.Errorf("body length = %d, want %d", len(body), len(raw))
+		}
+	})
+
+	t.Run("streamed chunks above half limit succeed", func(t *testing.T) {
+		part := strings.Repeat("b", halfPlus/2)
+		d := geminigenerate.NewStreamDecoder()
+		var evs []llm.Event
+		for _, chunk := range []string{
+			`{"responseId":"g","modelVersion":"m1","candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"` + part + `"}]}}]}`,
+			`{"responseId":"g","modelVersion":"m1","candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"` + part + `"}]},"finishReason":"STOP"}]}`,
+		} {
+			e, err := d.Decode([]byte(chunk))
+			if err != nil {
+				t.Fatal(err)
+			}
+			evs = append(evs, e...)
+		}
+		end, err := d.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		evs = append(evs, end...)
+		status, body := serveEvents(t, evs)
+		if status != http.StatusOK {
+			t.Fatalf("status = %d, want %d: %s", status, http.StatusOK, body)
+		}
+		var got struct {
+			Candidates []struct {
+				Content struct {
+					Parts []struct {
+						Text string `json:"text"`
+					} `json:"parts"`
+				} `json:"content"`
+			} `json:"candidates"`
+		}
+		if err := json.Unmarshal(body, &got); err != nil {
+			t.Fatalf("unmarshal response: %v", err)
+		}
+		if len(got.Candidates) != 1 || len(got.Candidates[0].Content.Parts) != 1 || len(got.Candidates[0].Content.Parts[0].Text) != len(part)*2 {
+			t.Errorf("decoded text length mismatch for streamed reply")
+		}
+	})
+
+	t.Run("single response over limit is refused", func(t *testing.T) {
+		raw := `{"responseId":"g","modelVersion":"m1","candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"` +
+			strings.Repeat("a", overLimit) + `"}]},"finishReason":"STOP"}]}`
+		evs, err := geminigenerate.DecodeResponse([]byte(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		status, body := serveEvents(t, evs)
+		if status != http.StatusBadGateway {
+			t.Fatalf("status = %d, want %d: %s", status, http.StatusBadGateway, body)
+		}
+		if !strings.Contains(string(body), "larger than 64 MiB") {
+			t.Errorf("error body = %s, want size limit message", body)
+		}
+	})
+
+	t.Run("streamed chunks over limit are refused", func(t *testing.T) {
+		part := strings.Repeat("b", MaxResponseBody/2+1<<20)
+		d := geminigenerate.NewStreamDecoder()
+		var evs []llm.Event
+		for _, chunk := range []string{
+			`{"responseId":"g","modelVersion":"m1","candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"` + part + `"}]}}]}`,
+			`{"responseId":"g","modelVersion":"m1","candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"` + part + `"}]},"finishReason":"STOP"}]}`,
+		} {
+			e, err := d.Decode([]byte(chunk))
+			if err != nil {
+				t.Fatal(err)
+			}
+			evs = append(evs, e...)
+		}
+		end, err := d.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		evs = append(evs, end...)
+		status, body := serveEvents(t, evs)
+		if status != http.StatusBadGateway {
+			t.Fatalf("status = %d, want %d: %s", status, http.StatusBadGateway, body)
+		}
+		if !strings.Contains(string(body), "larger than 64 MiB") {
+			t.Errorf("error body = %s, want size limit message", body)
+		}
+	})
+}
