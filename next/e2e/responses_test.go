@@ -9,9 +9,6 @@ import (
 	"testing"
 )
 
-// A Responses request with a part Chat Completions cannot carry (a file by URL) is translated
-// with the part dropped under the default drop policy, and refused before any upstream call
-// under drop_policy "reject".
 func TestResponsesDropPolicy(t *testing.T) {
 	const body = `{"model":"gpt-test","input":[{"role":"user","content":[
 		{"type":"input_text","text":"Summarise this."},
@@ -54,10 +51,6 @@ func TestResponsesDropPolicy(t *testing.T) {
 	})
 }
 
-// Error events a Responses upstream sends reach the client as the upstream sent them, so they
-// must lose the account's credential on the way like every other extension error. The upstream
-// echoes its key in an error event, in a response.failed event and in a failed unstreamed
-// Response.
 func TestResponsesUpstreamErrorDoesNotLeakCredential(t *testing.T) {
 	u := newUpstream(t)
 	u.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -83,7 +76,6 @@ func TestResponsesUpstreamErrorDoesNotLeakCredential(t *testing.T) {
 		}
 	})
 
-	// Each case gets its own core: an upstream error blocks the only account for later requests.
 	for _, model := range []string{"error-event", "failed-event", "failed-unstreamed"} {
 		t.Run(model, func(t *testing.T) {
 			base, logs := startCoreLogged(t, u, func(cfg map[string]any) {
@@ -109,9 +101,6 @@ func TestResponsesUpstreamErrorDoesNotLeakCredential(t *testing.T) {
 	}
 }
 
-// The event that ends a reply counts toward core's 64 MiB limit on a non-streamed reply like
-// every event before it. This is the reviewer's case: 60 MiB of text and then an 8 MiB final
-// Response object, which a Responses client gets as the reply, came back as a 200.
 func TestNonStreamingReplyCountsTheFinalEvent(t *testing.T) {
 	t.Parallel()
 	u := newUpstream(t)
@@ -139,10 +128,6 @@ func TestNonStreamingReplyCountsTheFinalEvent(t *testing.T) {
 	}
 }
 
-// The ids a Responses reply gives its items count toward core's 64 MiB limit on a non-streamed
-// reply: each message and reasoning item's id holds the upstream's response id. This is the
-// reviewer's case: a 1 MiB response id and 65 items of each kind came back as a 200 of
-// 69,213,758 bytes.
 func TestNonStreamingResponsesCountsItemIDs(t *testing.T) {
 	t.Parallel()
 	u := newUpstream(t)

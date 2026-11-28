@@ -13,13 +13,8 @@ import (
 	"github.com/stdotwork/pluxy/next/extensions/codex/codextest"
 )
 
-// A ChatGPT subscription added by device login through the management API serves Codex
-// requests with its access token and ChatGPT account; when the token is about to expire, many
-// concurrent requests share one refresh (the fake login server rotates refresh tokens and refuses
-// any reuse), and all of them are served with the renewed token.
 func TestCodexSubscriptionLoginAndConcurrentRefresh(t *testing.T) {
 	srv := codextest.New(t)
-	// The first token expires in a second, inside core's renewal lead; renewed ones last.
 	srv.AccessTTL = func(n int) time.Duration {
 		if n == 1 {
 			return time.Second
@@ -56,7 +51,7 @@ func TestCodexSubscriptionLoginAndConcurrentRefresh(t *testing.T) {
 	}
 
 	release := srv.BlockRefresh()
-	defer release() // a failed wait must not leave the held requests blocking cleanup
+	defer release()
 	front := frontCore(t, base)
 	const n = 10
 	var wg sync.WaitGroup
@@ -77,7 +72,7 @@ func TestCodexSubscriptionLoginAndConcurrentRefresh(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("no refresh reached the login server")
 	}
-	front.waitFor(t, n) // every request is on its way to core, which waits on the one refresh
+	front.waitFor(t, n)
 	release()
 	wg.Wait()
 	for i := range n {

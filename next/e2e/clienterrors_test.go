@@ -17,21 +17,11 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
-// No error that reaches a client names an account by the ID it is configured under or the ID a
-// person typed when adding it: either can be an email address or a label. The account is named by
-// its public ID in the X-Pluxy-Account header and the pluxy error member only. These tests make
-// the credential store refuse accounts in each way a client can meet (removed or disabled while a
-// request waits on a renewal, a renewal that failed, a grant the provider refused) and read
-// everything core sent back.
-
 const (
-	configEmailID = "someone@example.com" // a config account's ID may be anything
-	loginLabelID  = "jane-example.com"    // an ID typed at login: letters, digits, '.', '_' and '-'
+	configEmailID = "someone@example.com"
+	loginLabelID  = "jane-example.com"
 )
 
-// startLeakCore runs core with the example OAuth provider and a config account named like an email
-// address that the provider answers with a 429, so that the account added by login (tried second)
-// is the one whose refusal the client reads last.
 func startLeakCore(t *testing.T, srv *oauthtest.Server) string {
 	t.Helper()
 	return runCore(t, map[string]any{
@@ -50,11 +40,10 @@ func startLeakCore(t *testing.T, srv *oauthtest.Server) string {
 	})
 }
 
-// leakReply is what one client request got back, flattened for a search.
 type leakReply struct {
 	status  int
-	message string // error.message of an error body
-	all     string // every header and the body
+	message string
+	all     string
 }
 
 func readLeakReply(t *testing.T, resp *http.Response) leakReply {
@@ -82,8 +71,6 @@ func leakChat(t *testing.T, base string) leakReply {
 	return readLeakReply(t, post(t, context.Background(), base, clientKey, plainBody))
 }
 
-// noRealIDs fails the test when the reply holds an account's real ID or an '@', or is not an error
-// that says something.
 func noRealIDs(t *testing.T, what string, r leakReply) {
 	t.Helper()
 	if r.status < 400 || r.message == "" {
@@ -99,9 +86,6 @@ func noRealIDs(t *testing.T, what string, r leakReply) {
 	}
 }
 
-// A model the account's config names has no extension owner to name. Its fallback owner is the
-// extension, never the account: GET /v1/models and its detail would otherwise send a config ID
-// that can be an email address to every client-key holder.
 func TestModelListsDoNotNameAccountsByRealID(t *testing.T) {
 	t.Parallel()
 	base := runCore(t, map[string]any{
@@ -149,7 +133,6 @@ func TestModelListsDoNotNameAccountsByRealID(t *testing.T) {
 	}
 }
 
-// expiring is an AccessTTL whose first token (the login's) is already due for renewal.
 func expiring(n int) time.Duration {
 	if n == 1 {
 		return time.Second
@@ -157,9 +140,6 @@ func expiring(n int) time.Duration {
 	return time.Hour
 }
 
-// A renewal that fails, or that the provider refuses, leaves the account's token expired: the
-// client's error does not name the account, on the request that tried the renewal and on the ones
-// after it, which meet the account's state instead.
 func TestClientErrorsOfRenewalDoNotNameTheAccount(t *testing.T) {
 	t.Parallel()
 	for _, failure := range []string{"unavailable", "invalid_grant"} {
@@ -169,7 +149,7 @@ func TestClientErrorsOfRenewalDoNotNameTheAccount(t *testing.T) {
 			srv.AccessTTL = expiring
 			base := startLeakCore(t, srv)
 			deviceLogin(t, base, srv, loginLabelID)
-			time.Sleep(1200 * time.Millisecond) // the first token has expired
+			time.Sleep(1200 * time.Millisecond)
 			srv.RefreshFailure = failure
 			for i := range 3 {
 				r := leakChat(t, base)
@@ -179,13 +159,11 @@ func TestClientErrorsOfRenewalDoNotNameTheAccount(t *testing.T) {
 	}
 }
 
-// An account removed or disabled while a request waits on its renewal: the request fails, and its
-// error does not name the account.
 func TestClientErrorsOfRemovedAndDisabledDoNotNameTheAccount(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		name string
-		want []string // the message says one of these
+		want []string
 		act  func(t *testing.T, base string)
 	}{
 		{"removed", []string{"was removed", "not in the credential store"}, func(t *testing.T, base string) {
@@ -226,8 +204,6 @@ func TestClientErrorsOfRemovedAndDisabledDoNotNameTheAccount(t *testing.T) {
 	}
 }
 
-// retryHeaders sends a chat request and returns its status, message, X-Should-Retry and
-// Retry-After.
 func retryHeaders(t *testing.T, base string) (status int, message, shouldRetry, retryAfter string) {
 	t.Helper()
 	resp := post(t, context.Background(), base, clientKey, plainBody)
@@ -235,10 +211,6 @@ func retryHeaders(t *testing.T, base string) (status int, message, shouldRetry, 
 	return r.status, r.message, resp.Header.Get("X-Should-Retry"), resp.Header.Get("Retry-After")
 }
 
-// A coding tool is told to stop (X-Should-Retry false, no Retry-After) when no account can serve
-// its model for more than five minutes: on the request the upstream refused and on the next one,
-// which finds the account cooling. A shorter wait keeps today's Retry-After, so the tool retries.
-// The status and message are today's either way.
 func TestLongWaitTellsClientsToStop(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -274,8 +246,6 @@ func TestLongWaitTellsClientsToStop(t *testing.T) {
 	}
 }
 
-// A coding tool is told to stop when every account that serves its model needs a new sign-in:
-// no wait can help until a person signs in again. The status and message are today's.
 func TestEveryAccountNeedingSignInTellsClientsToStop(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "credentials")

@@ -10,22 +10,15 @@ import (
 	"testing"
 )
 
-// panelCSP is the Content Security Policy core serves the panel with: scripts, styles and
-// requests only to core itself, images and fonts also from data: URLs, no forms or embedding,
-// and frames only from the extension pages site, which for a panel at 127.0.0.1 is localhost
-// on the pages port.
 const panelCSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; " +
 	"connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; frame-src http://localhost:"
 
-// isPanelCSP reports whether csp is panelCSP with the pages port filled in.
 func isPanelCSP(csp string) bool {
 	port, ok := strings.CutPrefix(csp, panelCSP)
 	port, slash := strings.CutSuffix(port, "/")
 	return ok && slash && regexp.MustCompile(`^[0-9]+$`).MatchString(port)
 }
 
-// needPanel skips the test when this checkout's panel is not built (go generate
-// ./internal/panel builds it), unless PLUXY_REQUIRE_PANEL is set, as in CI.
 func needPanel(t *testing.T) {
 	t.Helper()
 	if _, err := os.Stat(filepath.Join("..", "internal", "panel", "dist", "index.html")); err == nil {
@@ -53,8 +46,6 @@ func get(t *testing.T, method, url string) (*http.Response, string) {
 	return resp, string(b)
 }
 
-// Core serves the panel at /panel/: the page and its assets, each under the panel's Content
-// Security Policy, with nothing secret in them.
 func TestPanelIsServedWithTheManagementAPI(t *testing.T) {
 	needPanel(t)
 	base := startCore(t, answeringUpstream(t), func(cfg map[string]any) { cfg["management_key"] = managementKey })
@@ -116,7 +107,6 @@ func TestPanelIsServedWithTheManagementAPI(t *testing.T) {
 	if resp, _ := get(t, "GET", base+"/panel/missing.js"); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("GET /panel/missing.js: status %d, want 404", resp.StatusCode)
 	}
-	// The panel takes only its own path; other paths stay with the client API.
 	if resp, _ := get(t, "GET", base+"/panelx"); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("GET /panelx: status %d, want 404", resp.StatusCode)
 	}

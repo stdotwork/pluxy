@@ -18,10 +18,6 @@ import (
 	"time"
 )
 
-// serveTLS puts an https proxy for 127.0.0.1 in front of the core at base, as a reverse proxy
-// in front of a remote core would be. Its certificate comes from a new authority whose
-// certificate it writes to dir/ca.pem. It returns the proxy's base URL, the PEM file and a
-// function that stops the proxy.
 func serveTLS(dir, base string) (string, string, func(), error) {
 	target, err := url.Parse(base)
 	if err != nil {

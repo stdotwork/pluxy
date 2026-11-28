@@ -14,8 +14,6 @@ import (
 	"testing"
 )
 
-// startCoreAccounts runs core with one account per key, all pointed at u, and the given
-// routing section. Account i has ID "acct-<key>".
 func startCoreAccounts(t *testing.T, u *upstream, routing map[string]any, keys ...string) string {
 	t.Helper()
 	var accounts []any
@@ -38,7 +36,6 @@ func startCoreAccounts(t *testing.T, u *upstream, routing map[string]any, keys .
 	})
 }
 
-// keyOf returns the upstream key a request carried.
 func keyOf(r *http.Request) string {
 	return strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 }
@@ -70,7 +67,6 @@ func postOK(t *testing.T, base, body string) {
 
 const plainBody = `{"model":"gpt-test","messages":[{"role":"user","content":"hi"}]}`
 
-// Requests take turns over the accounts in configured order.
 func TestRoundRobinRotatesAccounts(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) { okReply(w) }
@@ -84,8 +80,6 @@ func TestRoundRobinRotatesAccounts(t *testing.T) {
 	}
 }
 
-// An account the upstream rate-limits is skipped: the same request moves on to the next
-// account, and later requests leave the limited account alone until its Retry-After passes.
 func TestRateLimitedAccountRotatesAndCoolsDown(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
@@ -102,16 +96,12 @@ func TestRateLimitedAccountRotatesAndCoolsDown(t *testing.T) {
 	for range 3 {
 		postOK(t, base, plainBody)
 	}
-	// First request: sk-a refuses, sk-b serves. Then sk-a is cooling down for 60s, so even
-	// though it is sk-a's turn the next two requests go straight to sk-b.
 	want := []string{"sk-a", "sk-b", "sk-b", "sk-b"}
 	if got := usedKeys(u); !slices.Equal(got, want) {
 		t.Errorf("upstream keys = %v, want %v", got, want)
 	}
 }
 
-// Once a streamed reply has started, a failure ends it in the client's stream; core does not
-// try another account and splice a second reply in.
 func TestNoRetryAfterFirstByte(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
@@ -123,7 +113,7 @@ func TestNoRetryAfterFirstByte(t *testing.T) {
 		const head = `"id":"chatcmpl-a","object":"chat.completion.chunk","created":1700000000,"model":"gpt-test"`
 		io.WriteString(w, `data: {`+head+`,"choices":[{"index":0,"delta":{"role":"assistant","content":"Hello"},"finish_reason":null}]}`+"\n\n")
 		w.(http.Flusher).Flush()
-		panic(http.ErrAbortHandler) // the upstream connection breaks mid-reply
+		panic(http.ErrAbortHandler)
 	}
 	base := startCoreAccounts(t, u, nil, "sk-a", "sk-b")
 	resp := post(t, context.Background(), base, clientKey, `{"model":"gpt-test","stream":true,"messages":[{"role":"user","content":"hi"}]}`)
@@ -149,9 +139,6 @@ func TestNoRetryAfterFirstByte(t *testing.T) {
 	}
 }
 
-// The newest result wins: a streamed reply that started before a newer request succeeded on
-// the same account, and breaks after that success, leaves the account without a cooldown or a
-// last error, so the account keeps serving.
 func TestStaleFailureLeavesNoCooldown(t *testing.T) {
 	u := newUpstream(t)
 	var streams atomic.Int32
@@ -166,14 +153,13 @@ func TestStaleFailureLeavesNoCooldown(t *testing.T) {
 		io.WriteString(w, `data: {`+head+`,"choices":[{"index":0,"delta":{"role":"assistant","content":"Hello"},"finish_reason":null}]}`+"\n\n")
 		w.(http.Flusher).Flush()
 		<-u.release
-		panic(http.ErrAbortHandler) // the upstream connection breaks mid-reply
+		panic(http.ErrAbortHandler)
 	}
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
 		"management_key": managementKey,
-		// A broken upstream would block the account for 10 minutes.
-		"routing": map[string]any{"transient_error_cooldown_ms": 600_000},
+		"routing":        map[string]any{"transient_error_cooldown_ms": 600_000},
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "pluxy-extension.json"),
 			"accounts": []any{map[string]any{"id": "acct-a", "settings": map[string]any{"base_url": u.URL + "/v1"},
@@ -193,22 +179,20 @@ func TestStaleFailureLeavesNoCooldown(t *testing.T) {
 			break
 		}
 	}
-	postOK(t, base, plainBody) // a newer request on the account succeeds
-	close(u.release)           // then the older reply breaks
+	postOK(t, base, plainBody)
+	close(u.release)
 	if rest, _ := io.ReadAll(rd); !strings.Contains(string(rest), `"error"`) {
 		t.Fatalf("older stream ended with %q, want an error", rest)
 	}
 	if a := getAccount(t, base, "acct-a"); len(a.Cooldowns) != 0 || a.LastError != nil {
 		t.Fatalf("after a stale failure: cooldowns %+v, last error %+v; want none", a.Cooldowns, a.LastError)
 	}
-	postOK(t, base, plainBody) // the only account still serves
+	postOK(t, base, plainBody)
 	if n := streams.Load(); n != 1 {
 		t.Errorf("streamed requests upstream = %d, want 1", n)
 	}
 }
 
-// An account whose upstream speaks another format translates the request instead of rotating it:
-// a Chat request on a Gemini-wire account reaches that account's upstream as generateContent.
 func TestAccountTranslatingTheFormatServesInPlace(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) { okReply(w) }
@@ -258,8 +242,6 @@ func TestAccountTranslatingTheFormatServesInPlace(t *testing.T) {
 	}
 }
 
-// An account whose upstream says it does not have the model passes the request on, within the
-// same request, to an account that serves the model.
 func TestModelNotFoundRotates(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
@@ -278,8 +260,6 @@ func TestModelNotFoundRotates(t *testing.T) {
 	}
 }
 
-// A 404 that is not about the model (here, a path the upstream does not serve) is not taken
-// as the account lacking the model: it goes to the client, and no other account is tried.
 func TestOtherNotFoundDoesNotRotate(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {

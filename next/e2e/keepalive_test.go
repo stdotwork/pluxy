@@ -11,16 +11,13 @@ import (
 	"time"
 )
 
-// A streamed reply that the extension holds quiet for longer than 15 seconds gets ": keep-alive"
-// comments on the Chat, Responses and Messages routes, and then finishes normally once the extension
-// goes on. The Gemini route gets none: Google's API never sends comments, and its Python SDK
-// fails on a line that is not JSON.
+// Google's API never sends comments, and its Python SDK fails on a line that is not JSON.
 func TestKeepAliveOnQuietStreams(t *testing.T) {
 	g := newGate(t)
 	base := runCore(t, lifecycleConfig(testPackage(t, "0.1.0"), g, nil))
 	routes := []struct {
 		name, path, body string
-		quiet            bool // no comment is wanted
+		quiet            bool
 	}{
 		{"chat", "/v1/chat/completions", `{"model":"gated","stream":true,"messages":[{"role":"user","content":"hi"}]}`, false},
 		{"responses", "/v1/responses", `{"model":"gated","stream":true,"input":"hi"}`, false},
@@ -61,7 +58,6 @@ func TestKeepAliveOnQuietStreams(t *testing.T) {
 			}
 			defer once()
 			if rt.quiet {
-				// Read to the end: a comment anywhere in the quiet or after it is a failure.
 				b, _ := io.ReadAll(r)
 				res.keepAlive = strings.Contains(string(b), ": keep-alive")
 				res.after = string(b)
@@ -86,8 +82,6 @@ func TestKeepAliveOnQuietStreams(t *testing.T) {
 	}
 	heard.Wait()
 	quiet := time.Since(start)
-	// The routes without comments have been quiet as long as the others by now; let a comment
-	// that would come late come.
 	time.Sleep(time.Second)
 	g.open()
 	for range routes {
@@ -109,9 +103,6 @@ func TestKeepAliveOnQuietStreams(t *testing.T) {
 	}
 }
 
-// An extension that stops sending anything is ended with extension_timeout within its limits
-// plus a minute: before its reply starts as a failed request, after as a stream that ends with
-// the error. Core logs a line that names it.
 func TestWatchdogEndsSilentExtension(t *testing.T) {
 	g := newGate(t)
 	cfg := lifecycleConfig(testPackage(t, "0.1.0"), g, nil)
@@ -160,8 +151,6 @@ func TestWatchdogEndsSilentExtension(t *testing.T) {
 	logs.waitFor(t, "extension_timeout")
 }
 
-// streamRequest posts body to path with the client key; unlike postPath it may run off the
-// test's goroutine.
 func streamRequest(ctx context.Context, base, path, body string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, strings.NewReader(body))
 	if err != nil {

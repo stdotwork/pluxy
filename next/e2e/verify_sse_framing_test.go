@@ -14,18 +14,6 @@ import (
 	"github.com/stdotwork/pluxy/next/extensions/claude/claudetest"
 )
 
-// These tests read the bytes of core's Chat Completions and Responses streams the way a client
-// that deserializes them strictly does: every frame parsed, every field the format requires
-// present. A client that turns an event into a typed value fails the whole reply on one missing
-// field or one event type it does not know, which is how a proxy's stream breaks a client that
-// works against the provider itself.
-//
-// The fields checked are the ones OpenAI's streaming references mark as required: for a Chat
-// chunk, `id`, `object: "chat.completion.chunk"`, `created`, `model` and `choices`; for a
-// Responses event, `type` and `sequence_number` on every event, and the item and response shapes
-// named in the checks below.
-
-// sseFrame is one event of a stream, as it arrived: its comment lines, event name and data lines.
 type sseFrame struct {
 	comments []string
 	event    string
@@ -45,7 +33,6 @@ func (f sseFrame) json() (map[string]any, error) {
 	return m, nil
 }
 
-// readFrames reads body to its end as server-sent events.
 func readFrames(t *testing.T, body io.Reader) []sseFrame {
 	t.Helper()
 	var (
@@ -89,8 +76,6 @@ func readFrames(t *testing.T, body io.Reader) []sseFrame {
 	return frames
 }
 
-// chatStreamReply answers a Chat Completions request as OpenAI's stream does: a role chunk, text,
-// a finish chunk, a usage chunk under stream_options.include_usage, and data: [DONE] last.
 func chatStreamReply(w http.ResponseWriter, _ *http.Request, _ []byte) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	f := w.(http.Flusher)
@@ -107,7 +92,6 @@ func chatStreamReply(w http.ResponseWriter, _ *http.Request, _ []byte) {
 	f.Flush()
 }
 
-// messagesStreamReply answers a Messages request as Anthropic streams one.
 func messagesStreamReply(w http.ResponseWriter, _ *http.Request, _ claudetest.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	f := w.(http.Flusher)
@@ -123,12 +107,8 @@ func messagesStreamReply(w http.ResponseWriter, _ *http.Request, _ claudetest.Re
 	event("message_stop", `{"type":"message_stop"}`)
 }
 
-// streamUpstreams are the two upstream formats the tests read replies from: a Chat Completions
-// server and an Anthropic Messages server.
 var streamUpstreams = []struct {
-	name string
-	// start runs core in front of the upstream and returns its base URL and the model a client
-	// asks for.
+	name  string
 	start func(t *testing.T) (base, model string)
 }{
 	{"chat", func(t *testing.T) (string, string) {
@@ -156,8 +136,6 @@ var streamUpstreams = []struct {
 	}},
 }
 
-// streamBody runs one streamed request and returns the frames core wrote, failing the test on a
-// status other than 200.
 func streamBody(t *testing.T, base, path, body string) []sseFrame {
 	t.Helper()
 	resp := postPath(t, context.Background(), base, path, clientKey, body)
@@ -172,10 +150,6 @@ func streamBody(t *testing.T, base, path, body string) []sseFrame {
 	return readFrames(t, resp.Body)
 }
 
-// The Chat Completions stream a strict client deserializes: every data frame is one
-// chat.completion.chunk with the required fields, and data: [DONE] comes last, once, with nothing
-// after it — the same contract the upstreams' own replies follow, from a Chat and a Messages
-// upstream.
 func TestVerifyChatStreamChunksForStrictParser(t *testing.T) {
 	for _, up := range streamUpstreams {
 		t.Run(up.name, func(t *testing.T) {
@@ -249,8 +223,6 @@ func TestVerifyChatStreamChunksForStrictParser(t *testing.T) {
 	}
 }
 
-// responsesEventTypes are the event types a Responses stream from core may carry; a client that
-// reads them into an enum fails on any other one.
 var responsesEventTypes = map[string]bool{
 	"response.created":                       true,
 	"response.in_progress":                   true,
@@ -279,10 +251,6 @@ var responsesEventTypes = map[string]bool{
 	"error":                                  true,
 }
 
-// The Responses stream a strict client deserializes: every event names its type in an event: line
-// and in the JSON, carries a sequence_number, uses a type the API defines, keeps the item and
-// response fields the API requires, and ends with one terminal event and no data: [DONE] — from a
-// Chat and a Messages upstream, which core translates.
 func TestVerifyResponsesStreamEventsForStrictParser(t *testing.T) {
 	for _, up := range streamUpstreams {
 		t.Run(up.name, func(t *testing.T) {
@@ -348,7 +316,6 @@ func TestVerifyResponsesStreamEventsForStrictParser(t *testing.T) {
 	}
 }
 
-// checkResponseObject checks the fields of the Response a response.completed event carries.
 func checkResponseObject(t *testing.T, i int, v any) {
 	t.Helper()
 	r, ok := v.(map[string]any)
@@ -395,8 +362,6 @@ func checkResponseObject(t *testing.T, i int, v any) {
 	}
 }
 
-// checkDoneItem checks the item a response.output_item.done event carries: the fields its type
-// requires, and an output_text part with the annotations and logprobs arrays the API gives it.
 func checkDoneItem(t *testing.T, i int, v any) {
 	t.Helper()
 	it, ok := v.(map[string]any)
@@ -455,7 +420,6 @@ func checkDoneItem(t *testing.T, i int, v any) {
 	}
 }
 
-// isInt reports whether n is an integer rather than a fractional number.
 func isInt(n json.Number) bool {
 	return !strings.ContainsAny(n.String(), ".eE")
 }

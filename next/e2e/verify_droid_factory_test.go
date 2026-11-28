@@ -12,7 +12,6 @@ import (
 	"testing"
 )
 
-// droidUpstream records the Requests the Codex extension sends while answering Droid traffic.
 type droidUpstream struct {
 	*httptest.Server
 	mu   sync.Mutex
@@ -46,8 +45,6 @@ func (u *droidUpstream) received() []droidRequest {
 	return append([]droidRequest(nil), u.reqs...)
 }
 
-// codexReply is the streamed Responses shape the Codex endpoint returns to a client that asks
-// for a non-streamed turn.
 func codexReply(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	write := func(event, data string) {
@@ -82,9 +79,6 @@ func startDroidCodexCore(t *testing.T, up *droidUpstream) string {
 	})
 }
 
-// Droid's auto-compress sends a Responses request with a string input. The Codex endpoint takes
-// the turn as one user message, and the client gets a completed Response object rather than an
-// empty or non-object reply (CLIProxyAPI issues #91, #86 and #1403).
 func TestVerifyDroidResponsesStringInput(t *testing.T) {
 	up := newDroidUpstream(t, codexReply)
 	base := startDroidCodexCore(t, up)
@@ -142,10 +136,6 @@ func TestVerifyDroidResponsesStringInput(t *testing.T) {
 	}
 }
 
-// A Droid Responses turn that replays a Gemini function call and a non-JSON tool result must
-// reach GenerateContent as a matching functionCall/functionResponse pair, with the tool output
-// carried as an object and the Droid tool schema's JSON Schema-only fields removed (CLIProxyAPI
-// issues #123, #451 and #583).
 func TestVerifyDroidGeminiToolTurns(t *testing.T) {
 	up := newFakeGemini(t, jsonReply(`{"candidates":[{"content":{"role":"model","parts":[{"text":"Read complete."}]},"finishReason":"STOP","index":0}],"usageMetadata":{"promptTokenCount":12,"candidatesTokenCount":3,"totalTokenCount":15}}`))
 	base := runCore(t, map[string]any{
@@ -256,7 +246,6 @@ func TestVerifyDroidGeminiToolTurns(t *testing.T) {
 }
 
 // Droid's OpenAI provider sends POST /responses after being configured with a /v1 base URL.
-// The bare route must serve the same Responses turn as /v1/responses (CLIProxyAPI issue #1401).
 func TestVerifyDroidBareResponsesAlias(t *testing.T) {
 	up := newDroidUpstream(t, codexReply)
 	base := startDroidCodexCore(t, up)

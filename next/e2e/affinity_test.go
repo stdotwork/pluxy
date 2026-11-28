@@ -12,11 +12,6 @@ import (
 	"time"
 )
 
-// Session affinity: a JSON config has it on without being asked, a config.yaml keeps today's
-// default, off, until it names the setting.
-
-// sessionPost sends a chat request in session (none when empty) and returns the account that
-// served it, as the reply names it.
 func sessionPost(t *testing.T, base, session string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -52,8 +47,6 @@ func okUpstream(t *testing.T) *upstream {
 	return u
 }
 
-// With no routing section at all, requests of one session stay on one account; another session
-// takes the next account in turn.
 func TestSessionAffinityIsOnByDefault(t *testing.T) {
 	u := okUpstream(t)
 	base := startCoreAccounts(t, u, nil, "sk-a", "sk-b", "sk-c")
@@ -73,7 +66,6 @@ func TestSessionAffinityIsOnByDefault(t *testing.T) {
 	}
 }
 
-// "enabled": false takes the default away: the same session takes turns.
 func TestSessionAffinityCanBeTurnedOff(t *testing.T) {
 	u := okUpstream(t)
 	base := startCoreAccounts(t, u, map[string]any{"session_affinity": map[string]any{"enabled": false}}, "sk-a", "sk-b", "sk-c")
@@ -85,8 +77,6 @@ func TestSessionAffinityCanBeTurnedOff(t *testing.T) {
 	}
 }
 
-// A config.yaml that does not name session affinity rotates as today's core does, whatever the
-// client's session; with routing.session-affinity on, the session stays.
 func TestConfigYAMLKeepsAffinityOffUntilAsked(t *testing.T) {
 	for name, c := range map[string]struct {
 		routing string
