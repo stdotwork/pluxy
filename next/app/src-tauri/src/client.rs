@@ -268,8 +268,8 @@ fn transport_kind(error: &ureq::Error, handshaking: bool) -> &'static str {
     }
 }
 
-/// ureq's TCP transport keeps its socket private and the check needs the socket's two ends.
-/// Written against ureq's unversioned transport API, which changes in minor releases.
+/// ureq's TCP transport keeps its socket private. Written against ureq's unversioned transport API,
+/// which changes in minor releases.
 #[cfg(windows)]
 mod core_tcp {
     use std::io::{self, Read, Write};

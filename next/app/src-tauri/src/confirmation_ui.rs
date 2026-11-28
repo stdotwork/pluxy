@@ -34,8 +34,7 @@ const WORDS_WIDTH_CHARS: i32 = 72;
 const WORDS_MAX_HEIGHT: i32 = 240;
 
 /// A wrapped label with no width of its own asks for its height at one word a line, taller than
-/// any screen. A scrolled area does not take its text's height here by itself, so the lines are
-/// counted.
+/// any screen. A scrolled area does not take its text's height here by itself.
 fn wrapped(text: &str, width: i32, max_height: i32) -> gtk::ScrolledWindow {
     let label = gtk::Label::new(Some(text));
     label.set_line_wrap(true);

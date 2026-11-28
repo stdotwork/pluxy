@@ -116,9 +116,8 @@ pub(crate) fn exec_target(f: &File, _: Writers) -> Result<PathBuf, String> {
 }
 
 /// Homebrew on Linux makes its folders the user's, in the user's group, group-writable, and a
-/// umask of 002 (Debian's and Ubuntu's default for a user whose group is named as they are)
-/// makes `~/.local/bin` and what npm or pipx install there 0775. `/proc/self` and its links lead
-/// elsewhere for the terminal than for the app.
+/// umask of 002 (Debian's and Ubuntu's default for a user whose group is named as they are) makes
+/// `~/.local/bin` and what npm or pipx install there 0775.
 #[cfg(target_os = "linux")]
 pub(crate) fn path_target(f: &File, path: &std::path::Path) -> Result<(), String> {
     path_target_by(f, path, &private_group)

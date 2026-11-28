@@ -446,8 +446,7 @@ fn parse_procargs2(buf: &[u8]) -> Option<(String, String)> {
         return None;
     }
     let rest = buf.get(4..)?;
-    // The executable's path, then the NULs padding it (the format gives no padding length, so skip
-    // all consecutive NULs after it, matching `ps`).
+    // The executable's path, then the NULs padding it (the format gives no padding length).
     let path_end = rest.iter().position(|b| *b == 0)?;
     let mut at = path_end;
     while rest.get(at) == Some(&0) {

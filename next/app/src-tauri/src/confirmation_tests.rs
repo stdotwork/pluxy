@@ -1628,7 +1628,7 @@ fn everyone_writes_only(folder: &Path) -> impl FnOnce() {
     };
     assert_ne!(got, 0, "{}", std::io::Error::last_os_error());
     let entry = EXPLICIT_ACCESS_W {
-        grfAccessPermissions: 0x0002,
+        grfAccessPermissions: 0x0002, // FILE_WRITE_DATA, FILE_ADD_FILE
         grfAccessMode: GRANT_ACCESS,
         grfInheritance: NO_INHERITANCE,
         Trustee: TRUSTEE_W {

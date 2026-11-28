@@ -308,16 +308,16 @@ enum Entry<'a> {
 fn elf(body: &[u8]) -> Vec<u8> {
     let mut bytes = vec![0u8; 64 + 56];
     bytes[..4].copy_from_slice(b"\x7fELF");
-    bytes[4] = 2;
-    bytes[5] = 1;
+    bytes[4] = 2; // ELF64
+    bytes[5] = 1; // little-endian
     bytes[6] = 1;
-    bytes[0x10] = 3;
-    bytes[0x12] = 62;
-    bytes[0x14] = 1;
-    bytes[0x20] = 64;
-    bytes[0x34] = 64;
-    bytes[0x36] = 56;
-    bytes[0x38] = 1;
+    bytes[0x10] = 3; // e_type: shared object
+    bytes[0x12] = 62; // e_machine: x86-64
+    bytes[0x14] = 1; // e_version
+    bytes[0x20] = 64; // e_phoff
+    bytes[0x34] = 64; // e_ehsize
+    bytes[0x36] = 56; // e_phentsize
+    bytes[0x38] = 1; // e_phnum
     bytes.extend_from_slice(body);
     bytes
 }
@@ -401,12 +401,12 @@ fn appimage(path: &std::path::Path, kind: u8, runtime: &[u8], files: &[(&str, En
     assert!(made.success());
     let mut header = vec![0u8; 64];
     header[..4].copy_from_slice(b"\x7fELF");
-    header[4] = 2;
-    header[5] = 1;
+    header[4] = 2; // ELF64
+    header[5] = 1; // little-endian
     header[6] = 1;
     header[8..11].copy_from_slice(&[b'A', b'I', kind]);
     let end = (64 + runtime.len()) as u64;
-    header[0x28..0x30].copy_from_slice(&end.to_le_bytes());
+    header[0x28..0x30].copy_from_slice(&end.to_le_bytes()); // e_shoff; e_shnum stays 0
     let mut bytes = header;
     bytes.extend_from_slice(runtime);
     bytes.extend_from_slice(&fs::read(&image).unwrap());
@@ -1068,13 +1068,13 @@ fn release_config_removes_its_unpacked_folder() {
 fn pe(body: &[u8]) -> Vec<u8> {
     let mut bytes = vec![0u8; 0x80 + 24 + 0xF0];
     bytes[..2].copy_from_slice(b"MZ");
-    bytes[0x3c] = 0x80;
+    bytes[0x3c] = 0x80; // e_lfanew
     bytes[0x80..0x84].copy_from_slice(b"PE\0\0");
-    bytes[0x84..0x86].copy_from_slice(&0x8664u16.to_le_bytes());
-    bytes[0x86] = 1;
-    bytes[0x94..0x96].copy_from_slice(&0xF0u16.to_le_bytes());
-    bytes[0x96..0x98].copy_from_slice(&0x0022u16.to_le_bytes());
-    bytes[0x98..0x9a].copy_from_slice(&0x20bu16.to_le_bytes());
+    bytes[0x84..0x86].copy_from_slice(&0x8664u16.to_le_bytes()); // Machine: AMD64
+    bytes[0x86] = 1; // NumberOfSections
+    bytes[0x94..0x96].copy_from_slice(&0xF0u16.to_le_bytes()); // SizeOfOptionalHeader
+    bytes[0x96..0x98].copy_from_slice(&0x0022u16.to_le_bytes()); // executable, large address aware
+    bytes[0x98..0x9a].copy_from_slice(&0x20bu16.to_le_bytes()); // PE32+
     bytes.extend_from_slice(body);
     bytes
 }
@@ -1082,12 +1082,12 @@ fn pe(body: &[u8]) -> Vec<u8> {
 fn macho(body: &[u8]) -> Vec<u8> {
     let mut bytes = vec![0u8; 32 + 16];
     bytes[..4].copy_from_slice(&0xfeed_facfu32.to_le_bytes());
-    bytes[4..8].copy_from_slice(&0x0100_000cu32.to_le_bytes());
-    bytes[12..16].copy_from_slice(&2u32.to_le_bytes());
-    bytes[16..20].copy_from_slice(&1u32.to_le_bytes());
-    bytes[20..24].copy_from_slice(&16u32.to_le_bytes());
-    bytes[32..36].copy_from_slice(&0x19u32.to_le_bytes());
-    bytes[36..40].copy_from_slice(&16u32.to_le_bytes());
+    bytes[4..8].copy_from_slice(&0x0100_000cu32.to_le_bytes()); // CPU_TYPE_ARM64
+    bytes[12..16].copy_from_slice(&2u32.to_le_bytes()); // MH_EXECUTE
+    bytes[16..20].copy_from_slice(&1u32.to_le_bytes()); // ncmds
+    bytes[20..24].copy_from_slice(&16u32.to_le_bytes()); // sizeofcmds
+    bytes[32..36].copy_from_slice(&0x19u32.to_le_bytes()); // LC_SEGMENT_64
+    bytes[36..40].copy_from_slice(&16u32.to_le_bytes()); // cmdsize
     bytes.extend_from_slice(body);
     bytes
 }
@@ -1095,11 +1095,11 @@ fn macho(body: &[u8]) -> Vec<u8> {
 fn fat(thin: &[u8]) -> Vec<u8> {
     let mut bytes = vec![0u8; 0x1000];
     bytes[..4].copy_from_slice(&0xcafe_babeu32.to_be_bytes());
-    bytes[4..8].copy_from_slice(&1u32.to_be_bytes());
-    bytes[8..12].copy_from_slice(&0x0100_000cu32.to_be_bytes());
-    bytes[16..20].copy_from_slice(&0x1000u32.to_be_bytes());
-    bytes[20..24].copy_from_slice(&(thin.len() as u32).to_be_bytes());
-    bytes[24..28].copy_from_slice(&12u32.to_be_bytes());
+    bytes[4..8].copy_from_slice(&1u32.to_be_bytes()); // nfat_arch
+    bytes[8..12].copy_from_slice(&0x0100_000cu32.to_be_bytes()); // cputype
+    bytes[16..20].copy_from_slice(&0x1000u32.to_be_bytes()); // offset
+    bytes[20..24].copy_from_slice(&(thin.len() as u32).to_be_bytes()); // size
+    bytes[24..28].copy_from_slice(&12u32.to_be_bytes()); // align
     bytes.extend_from_slice(thin);
     bytes
 }
@@ -1454,7 +1454,7 @@ fn release_config_checks_executable_headers() {
     inside[0x3c..0x40].copy_from_slice(&8u32.to_le_bytes());
     case("a PE header inside the MZ header", inside, false);
     let mut small = pe(receipt);
-    small[0x94..0x96].copy_from_slice(&2u16.to_le_bytes());
+    small[0x94..0x96].copy_from_slice(&2u16.to_le_bytes()); // SizeOfOptionalHeader
     case("an optional header too short for its fields", small, false);
     assert!(wrong.is_empty(), "{wrong:#?}");
 }

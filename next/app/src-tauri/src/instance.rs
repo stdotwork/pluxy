@@ -42,8 +42,7 @@ pub struct Instance {
     released: AtomicBool,
 }
 
-/// On macOS the temporary folder is too deep for a socket (`/private/var/folders/..`), so `/tmp`
-/// follows it.
+/// On macOS the temporary folder is too deep for a socket (`/private/var/folders/..`).
 #[cfg(unix)]
 pub fn socket_dirs() -> Vec<PathBuf> {
     let resolved = |p: PathBuf| std::fs::canonicalize(&p).unwrap_or(p);
@@ -384,8 +383,7 @@ mod fsx {
 
     fn open_in(dir: &OwnedFd, name: &str, flags: i32) -> io::Result<File> {
         let n = cstr(name.as_bytes())?;
-        // Without O_NONBLOCK, opening a FIFO waits for a writer, before its type can be checked;
-        // it is cleared again once the file is known to be a plain one.
+        // Without O_NONBLOCK, opening a FIFO waits for a writer, before its type can be checked.
         let fd = unsafe {
             libc::openat(
                 dir.as_raw_fd(),

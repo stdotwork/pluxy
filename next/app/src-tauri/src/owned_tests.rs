@@ -1335,6 +1335,8 @@ mod macos {
             let v = Volume {
                 mnt: mnt.to_path_buf(),
             };
+            // Read back by mount(8), not by the check under test: `noowners` is how it names
+            // MNT_IGNORE_OWNERSHIP.
             let out = std::process::Command::new("/sbin/mount").output().unwrap();
             let listed = String::from_utf8_lossy(&out.stdout).into_owned();
             let line = listed
