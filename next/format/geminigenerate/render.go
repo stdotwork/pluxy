@@ -610,7 +610,9 @@ type candAgg struct {
 type Aggregator struct {
 	b              builder
 	native         bool
-	raws           []json.RawMessage
+	firstRaw       json.RawMessage
+	rawCount       int
+	rawSize        int
 	parts          map[int]*aggPart
 	order          []*aggPart
 	cands          map[int]*candAgg
@@ -663,8 +665,15 @@ func (a *Aggregator) add(ev llm.Event) {
 	}
 	a.size += len(ev.Delta)
 	if a.native && len(ev.Raw) > 0 {
-		a.size += len(ev.Raw)
-		a.raws = append(a.raws, ev.Raw)
+		a.rawSize += len(ev.Raw)
+		switch a.rawCount {
+		case 0:
+			a.firstRaw = ev.Raw
+			a.rawCount = 1
+		case 1:
+			a.firstRaw = nil
+			a.rawCount = 2
+		}
 	}
 	switch ev.Type {
 	case llm.EventResponseStart:
@@ -808,11 +817,11 @@ func (a *Aggregator) add(ev llm.Event) {
 
 const partOverhead = len(`{"functionCall":{"id":"","name":"","args":{}}},`)
 
-func (a *Aggregator) Size() int { return a.size + a.b.lossSize }
+func (a *Aggregator) Size() int { return max(a.size, a.rawSize) + a.b.lossSize }
 
 func (a *Aggregator) Response() ([]byte, error) {
-	if a.native && len(a.raws) == 1 {
-		return a.raws[0], nil
+	if a.native && a.rawCount == 1 {
+		return a.firstRaw, nil
 	}
 	b := &a.b
 	runParts := b.codeExecParts(a.codeExecutions)
