@@ -1,10 +1,3 @@
-// Package panel serves the web panel core ships with: the browser build of the UI kit in
-// next/ui, embedded in core's binary. It is built by go generate, not kept in git:
-//
-//	go generate ./internal/panel
-//
-// runs the UI's build (it needs Bun), which writes the files into dist. A core built without
-// them serves an explanation in place of the panel.
 package panel
 
 import (
@@ -24,18 +17,11 @@ import (
 //go:embed all:dist
 var dist embed.FS
 
-// Prefix is where the panel is served.
 const Prefix = "/panel/"
 
-// CSP is the Content Security Policy of every panel response without extension pages. Scripts,
-// styles and requests go only to core itself; images and fonts may also be data: URLs, so a
-// theme's custom CSS can embed them but cannot load anything from elsewhere. No frames, forms or
-// embedding in other sites.
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; " +
 	"connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
-// CSPWithPages is CSP that also lets the panel show frames from the extension pages site at
-// origin, and nothing else: a page that navigates its frame to another address is refused.
 func CSPWithPages(origin string) string {
 	if origin == "" {
 		return CSP
@@ -43,19 +29,16 @@ func CSPWithPages(origin string) string {
 	return CSP + "; frame-src " + origin + "/"
 }
 
-// NotBuilt is the reply of a core built without its panel.
 const NotBuilt = "This core was built without its panel. Build the panel with go generate ./internal/panel, then build core again.\n"
 
-// Assets returns the embedded panel files.
 func Assets() fs.FS {
 	sub, err := fs.Sub(dist, "dist")
 	if err != nil {
-		panic(err) // the embed pattern guarantees the folder
+		panic(err)
 	}
 	return sub
 }
 
-// Built reports whether assets hold a built panel.
 func Built(assets fs.FS) bool {
 	_, err := fs.Stat(assets, "index.html")
 	return err == nil
@@ -77,10 +60,6 @@ type file struct {
 	kind string
 }
 
-// Handler serves the panel files in assets at Prefix. Register it for both "/panel" and Prefix.
-// The page is never cached without asking core; the other files have content-hashed names, so
-// browsers keep them. pagesOrigin returns the extension pages site's origin for a request, or ""
-// for none (nil: none).
 func Handler(assets fs.FS, pagesOrigin func(*http.Request) string) http.Handler {
 	files := map[string]file{}
 	_ = fs.WalkDir(assets, ".", func(name string, d fs.DirEntry, err error) error {

@@ -86,7 +86,6 @@ func TestRefusesWhatItDoesNotServe(t *testing.T) {
 	}
 }
 
-// A core built without the panel says so and how to build it, instead of a blank page.
 func TestNotBuiltExplains(t *testing.T) {
 	h := Handler(fstest.MapFS{".gitkeep": {}}, nil)
 	w := serve(t, h, "GET", "/panel/")
@@ -101,7 +100,6 @@ func TestNotBuiltExplains(t *testing.T) {
 	}
 }
 
-// The embedded folder always exists, built or not, so core builds without the UI toolchain.
 func TestAssetsAlwaysOpen(t *testing.T) {
 	_ = Assets()
 }
