@@ -34,6 +34,21 @@ test("with names hidden, Setup's focused window says so and shows them again, as
   expect(await page.evaluate(() => localStorage.getItem("pluxy.privacy"))).toBeNull();
 });
 
+test("Control K in Setup's focused window opens no menu, there or once the person leaves it", async ({
+  page,
+}) => {
+  await openPanel(page, core);
+  await signIn(page, core);
+  await expect(setupFocus(page)).toBeVisible();
+  await page.keyboard.press("Control+k");
+  await expect(page.locator('[data-part="command"]')).toHaveCount(0);
+  await page.goto(`${core.base}/panel/#/accounts`);
+  await expect(page.getByRole("heading", { level: 1, name: "Accounts" })).toBeVisible();
+  await expect(page.locator('[data-part="command"]')).toHaveCount(0);
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("combobox")).toBeFocused();
+});
+
 test("a first run opens Setup and its three steps lead to Finish setup and Home", async ({ page }) => {
   await openPanel(page, core);
   await signIn(page, core);
