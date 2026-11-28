@@ -13,13 +13,9 @@ import (
 	"strings"
 )
 
-// Observation paths name a value inside an observation: keys joined by ".", array indexes in
-// brackets, for example client.events[2].data.choices[0].delta or upstream[0].headers.Accept.
-// In exceptions and volatile lists a segment may be "*" (any key) or "[*]" (any index).
-
 type segment struct {
 	key   string
-	index int // -1 for a key segment
+	index int
 }
 
 func parsePath(p string) ([]segment, error) {
@@ -38,7 +34,6 @@ func parsePath(p string) ([]segment, error) {
 		if key != "" {
 			out = append(out, segment{key: key, index: -1})
 		}
-		// rest is a run of [n] or [*] groups.
 		for rest != "" {
 			if rest[0] != '[' {
 				return nil, fmt.Errorf("unexpected %q after ]", rest)
@@ -80,7 +75,6 @@ func formatPath(segs []segment) string {
 	return b.String()
 }
 
-// covers reports whether pattern names path or one of its parents.
 func covers(pattern, path []segment) bool {
 	if len(pattern) > len(path) {
 		return false
@@ -109,7 +103,6 @@ func covers(pattern, path []segment) bool {
 	return true
 }
 
-// keyMatch reports whether path[i] is the key k. Header names compare case-insensitively.
 func keyMatch(path []segment, i int, k string) bool {
 	if path[i].key == k {
 		return true
@@ -117,22 +110,19 @@ func keyMatch(path []segment, i int, k string) bool {
 	return i > 0 && path[i-1].index == -1 && path[i-1].key == "headers" && strings.EqualFold(path[i].key, k)
 }
 
-// Difference is one value that differs between two observations.
 type Difference struct {
 	Path string
-	Want any // reference (old core); missing when absent
-	Got  any // new core; missing when absent
+	Want any
+	Got  any
 	segs []segment
 }
 
-// missing marks a value that is absent on one side.
 type missingValue struct{}
 
 func (missingValue) String() string { return "(absent)" }
 
 var missing = missingValue{}
 
-// Diff lists every leaf where got differs from want.
 func Diff(want, got any) []Difference {
 	var out []Difference
 	diffValue(nil, want, got, &out)
@@ -191,11 +181,8 @@ func diffValue(path []segment, want, got any, out *[]Difference) {
 
 func clonePath(p []segment) []segment { return append([]segment(nil), p...) }
 
-// upstreamKeyPattern matches the upstream keys UpstreamKeys hands out.
 var upstreamKeyPattern = regexp.MustCompile(UpstreamKey + `(-[0-9]+)?`)
 
-// LabelAccounts replaces each upstream key in the headers of the upstream requests in o with
-// "account-<n>", n counting the accounts in the order their keys first appear.
 func LabelAccounts(o Observation) {
 	labels := map[string]string{}
 	ups, _ := o["upstream"].([]any)
@@ -217,7 +204,6 @@ func LabelAccounts(o Observation) {
 	}
 }
 
-// Mask replaces the values at the given paths with "(volatile)" in place.
 func Mask(o Observation, patterns []string) {
 	for _, p := range patterns {
 		segs, err := parsePath(p)
@@ -259,8 +245,6 @@ func maskAt(v any, segs []segment) {
 	}
 }
 
-// SortAt sorts each array at the paths in patterns by its elements' JSON, so their order is not
-// compared.
 func SortAt(o Observation, patterns []string) {
 	for _, p := range patterns {
 		segs, err := parsePath(p)
@@ -296,7 +280,6 @@ func sortAt(v any, segs []segment) {
 	}
 }
 
-// Lookup returns the value at path, or missing.
 func Lookup(o Observation, path string) any {
 	segs, err := parsePath(path)
 	if err != nil {
@@ -305,7 +288,6 @@ func Lookup(o Observation, path string) any {
 	return lookupSegs(o, segs)
 }
 
-// lookupSegs returns the value at the concrete path segs (no wildcards), or missing.
 func lookupSegs(o Observation, segs []segment) any {
 	var v any = map[string]any(o)
 	for _, s := range segs {
@@ -333,34 +315,25 @@ func lookupSegs(o Observation, segs []segment) any {
 	return v
 }
 
-// Verdict is the outcome of comparing the new core with the reference for one case.
 type Verdict struct {
-	// Covered differences, by the exception that covers them.
-	Covered map[*Exception][]Difference
-	// Uncovered differences fail the case.
-	Uncovered []Difference
-	// Stale exceptions cover no difference; they fail the case (case exceptions only).
-	Stale []*Exception
-	// WantFailed lists exceptions whose Want the new core does not give.
+	Covered    map[*Exception][]Difference
+	Uncovered  []Difference
+	Stale      []*Exception
 	WantFailed []WantFailure
 }
 
-// WantFailure is an exception whose Want value (or Absent) the new core does not give.
 type WantFailure struct {
 	Exception *Exception
-	Path      string // the concrete path the exception pinned, which a "*" in its Path may widen
+	Path      string
 	Got       any
 }
 
-// OK reports whether the case passes.
 func (v Verdict) OK() bool {
 	return len(v.Uncovered) == 0 && len(v.Stale) == 0 && len(v.WantFailed) == 0
 }
 
-// pinned reports whether the exception fixes the new core's value at its path.
 func (e *Exception) pinned() bool { return len(e.Want) > 0 || e.Absent }
 
-// isContainer reports whether v is a JSON object or array.
 func isContainer(v any) bool {
 	switch v.(type) {
 	case map[string]any, []any:
@@ -369,12 +342,6 @@ func isContainer(v any) bool {
 	return false
 }
 
-// accepts reports whether the exception, whose path is pattern, excuses the difference d.
-//
-// An exception that pins the new core's value (Want or Absent) excuses every difference at or
-// below its path: the new value is fixed in full, and the old one is recorded, so nothing under
-// it can be anything else. Any other exception excuses only the difference at its own path, and
-// only a difference between plain values, so it cannot excuse a replaced subtree.
 func (e *Exception) accepts(pattern []segment, d Difference) bool {
 	if !covers(pattern, d.segs) {
 		return false
@@ -385,8 +352,6 @@ func (e *Exception) accepts(pattern []segment, d Difference) bool {
 	return len(pattern) == len(d.segs) && !isContainer(d.Want) && !isContainer(d.Got)
 }
 
-// ForEachReply returns path, and for a path under client, the same path under each later
-// request's reply (then[*]): a global setting about the client's reply applies to all of them.
 func ForEachReply(path string) []string {
 	if rest, ok := strings.CutPrefix(path, "client."); ok {
 		return []string{path, "then[*]." + rest}
@@ -394,16 +359,13 @@ func ForEachReply(path string) []string {
 	return []string{path}
 }
 
-// Judge compares got (new core) with want (reference) under the case's and the global
-// exceptions. Global exceptions are never stale for a single case.
 func Judge(want, got Observation, caseEx, globalEx []Exception) Verdict {
 	v := Verdict{Covered: map[*Exception][]Difference{}}
 	type compiled struct {
 		ex     *Exception
 		segs   []segment
 		global bool
-		// pins are the concrete paths, by key, where the exception pinned a value.
-		pins map[string][]segment
+		pins   map[string][]segment
 	}
 	var all []*compiled
 	for i := range caseEx {
@@ -437,8 +399,6 @@ func Judge(want, got Observation, caseEx, globalEx []Exception) Verdict {
 		if !c.global && len(v.Covered[c.ex]) == 0 {
 			v.Stale = append(v.Stale, c.ex)
 		}
-		// Pins are checked where the exception excused a difference. A global exception then
-		// pins its value in the cases it applies to, not in the ones it does not touch.
 		keys := make([]string, 0, len(c.pins))
 		for k := range c.pins {
 			keys = append(keys, k)
@@ -468,7 +428,6 @@ func decodeValue(b []byte) (any, error) {
 	return v, err
 }
 
-// Show formats a value for a report line.
 func Show(v any) string {
 	if _, ok := v.(missingValue); ok {
 		return "(absent)"
