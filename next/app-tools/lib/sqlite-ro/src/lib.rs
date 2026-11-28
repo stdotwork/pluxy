@@ -1,34 +1,8 @@
-//! Opens another program's SQLite database strictly read-only, creating no file beside it.
-//!
 //! A WAL database whose `-shm` is missing (no process has it open) cannot be opened in place
-//! without SQLite making that file, so:
-//!
-//! - the database path must be a regular file, not a link, a FIFO or anything else, and a `-wal`,
-//!   `-shm` or `-journal` beside it that exists must be one too (SQLite opens a `-journal` to check
-//!   for a hot one, and a FIFO there would hang it). The database and a `-wal` that is copied are
-//!   opened without following a link or waiting on a FIFO, and checked to be regular files on the
-//!   open handle;
-//! - a database whose `-shm` exists (a process has it open) is opened in place with `mode=ro`;
-//! - one with no `-shm` and a `-wal` is never opened in place, whatever its header says: SQLite
-//!   would delete a `-wal` that holds bytes beside a database of 0 bytes, or create a `-shm` beside
-//!   one whose header is not WAL's. With the `-wal` empty it is opened with `immutable=1`; with the
-//!   `-wal` holding bytes it is copied, with its `-wal`, into a private folder (0700) under
-//!   `$PLUXY_TOOL_DATA_DIR/tmp` (the system's temporary folder when that is not set), read there,
-//!   and the copy is removed when the [`Db`] is dropped;
-//! - one with no `-shm` and no `-wal` is opened with `immutable=1` when its header says WAL, and
-//!   else in place;
-//! - the tool's own `tmp` must be a real folder, not a link; one that is not private is made
-//!   private (0700; on Windows owned by this user with a protected access list for this user and
-//!   SYSTEM only). Before a copy is made there, the copies left by processes that stopped
-//!   (folders named exactly `wal-<pid>-<n>`) are removed. On Linux a copy is left over when `/proc`
-//!   does not list its pid. On macOS and Windows a copy has a lock file beside it,
-//!   `wal-<pid>-<n>.lock`, made already held before the folder and held until the folder is
-//!   removed; a copy is left over when its lock is missing or no process holds it, whatever its
-//!   pid (a pid can be reused), and is removed while the remover holds its lock;
-//! - a copy's name that is taken already (a leftover with a reused pid) is passed over for the
-//!   next.
-//!
-//! An [`Error`] names no path: a tool that shows one to its user adds it itself.
+//! without SQLite making that file; SQLite opens a `-journal` to check for a hot one, and a FIFO
+//! there would hang it; one with no `-shm` and a `-wal` is never opened in place, whatever its
+//! header says: SQLite would delete a `-wal` that holds bytes beside a database of 0 bytes, or
+//! create a `-shm` beside one whose header is not WAL's.
 
 use rusqlite::{Connection, OpenFlags};
 use std::fmt;
@@ -39,19 +13,12 @@ use std::time::Duration;
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Why a database was not opened. None of the messages names a path.
 #[derive(Debug)]
 pub enum Error {
-    /// The database path is not a regular file (a link, a FIFO, a folder, or missing).
     NotRegular,
-    /// The named sidecar (`-wal`, `-shm` or `-journal`) exists and is not a regular file.
     SidecarNotRegular(&'static str),
-    /// The private copy of the database and its `-wal` could not be made.
     Copy(std::io::Error),
-    /// SQLite could not open the database; holds SQLite's error code, described. (SQLite's own
-    /// message for an open names the file, so it is not kept.)
     Open(String),
-    /// SQLite's busy timeout could not be set; holds SQLite's error code, described.
     Timeout(String),
 }
 
@@ -71,7 +38,6 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// An open database, and the private copy it reads (removed once it is closed).
 pub struct Db {
     connection: Connection,
     _copy: Option<Copy>,
@@ -84,8 +50,6 @@ impl std::ops::Deref for Db {
     }
 }
 
-/// A private copy's folder, removed when dropped; and, on macOS and Windows, the lock beside it,
-/// released after the folder is gone (see `prune`).
 struct Copy {
     dir: PathBuf,
     #[cfg(any(windows, target_os = "macos"))]
@@ -98,20 +62,16 @@ impl Drop for Copy {
     }
 }
 
-/// The lock file beside copy folder name, on macOS and Windows.
 #[cfg(any(windows, target_os = "macos"))]
 fn lock_path(root: &Path, name: &str) -> PathBuf {
     root.join(format!("{name}.lock"))
 }
 
-/// Where private copies go: the folder, and whether it is the tool's own (so stale copies in it
-/// are pruned).
 struct CopyRoot {
     dir: PathBuf,
     own: bool,
 }
 
-/// Opens a database read-only, creating nothing beside it (see the crate's notes).
 pub fn open_read_only(path: &Path) -> Result<Db, Error> {
     open(path, &copy_root())
 }
@@ -134,7 +94,6 @@ fn open(path: &Path, root: &CopyRoot) -> Result<Db, Error> {
             _copy: None,
         })
     };
-    // A process has the database open: share its -shm as any reader does.
     if fs::symlink_metadata(&shm).is_ok() {
         return in_place(false);
     }
@@ -165,8 +124,6 @@ fn copy_root() -> CopyRoot {
     }
 }
 
-/// Copies db and its -wal into a new folder of this user's that no one else may use. Both are
-/// read through handles opened without following a link or waiting on a FIFO.
 fn private_copy(db: &Path, wal: &Path, root: &CopyRoot) -> std::io::Result<Copy> {
     let mut db_source = open_regular(db)?;
     let mut wal_source = open_regular(wal)?;
@@ -179,9 +136,6 @@ fn private_copy(db: &Path, wal: &Path, root: &CopyRoot) -> std::io::Result<Copy>
     Ok(copy)
 }
 
-/// A new private copy folder in root, `wal-<pid>-<n>` with the first n whose name is free; on macOS
-/// and Windows with its lock made and held before the folder, so no prune can take it for a
-/// leftover.
 fn new_copy(root: &Path) -> std::io::Result<Copy> {
     use std::io::ErrorKind::AlreadyExists;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -213,9 +167,6 @@ fn new_copy(root: &Path) -> std::io::Result<Copy> {
     }
 }
 
-/// Makes root usable for copies. The tool's own `tmp` must be a real folder (not a link, so nothing
-/// is made or removed elsewhere through it) that only this user can use; the system's temporary
-/// folder is made if missing and left as it is.
 fn prepare_root(root: &CopyRoot) -> std::io::Result<()> {
     use std::io::{Error as IoError, ErrorKind};
     if !root.own {
@@ -251,8 +202,6 @@ fn prepare_root(root: &CopyRoot) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Removes the copies in root that a process that stopped left behind (cut short). Only a folder
-/// named exactly `wal-<pid>-<n>` is a copy.
 #[cfg(not(any(windows, target_os = "macos")))]
 fn prune(root: &Path) {
     let Ok(entries) = fs::read_dir(root) else {
@@ -268,10 +217,6 @@ fn prune(root: &Path) {
     }
 }
 
-/// Removes the copies in root that a process that stopped left behind (cut short), and their
-/// locks: a copy whose lock is missing or held by no process, whatever its pid. Each is removed
-/// while this process holds its lock, so no copy can be made under its name meanwhile. Only a
-/// folder named exactly `wal-<pid>-<n>` is a copy; a lock left with no folder goes too.
 #[cfg(any(windows, target_os = "macos"))]
 fn prune(root: &Path) {
     use std::io::ErrorKind::AlreadyExists;
@@ -309,7 +254,6 @@ fn prune(root: &Path) {
     }
 }
 
-/// The pid in a copy's folder name, `wal-<pid>-<n>` (digits only, the pid above 0).
 fn copy_pid(name: &str) -> Option<u32> {
     let (pid, n) = name.strip_prefix("wal-")?.split_once('-')?;
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
@@ -319,18 +263,15 @@ fn copy_pid(name: &str) -> Option<u32> {
     pid.parse::<u32>().ok().filter(|p| *p > 0)
 }
 
-/// Whether the copy made by process pid is left over: that process is no longer running (as
-/// `/proc` tells; never when it cannot tell, as where there is no `/proc`).
 #[cfg(not(any(windows, target_os = "macos")))]
 fn stale(pid: u32) -> bool {
     let proc = Path::new("/proc");
     proc.join("self").exists() && !proc.join(pid.to_string()).exists()
 }
 
-/// path as what follows `file:` in a URI, before percent-encoding. On Windows the path must be a
-/// full one (SQLite would read any other against its own idea of the current folder); it is
-/// given in its long form (`\\?\C:\…`, `\\?\UNC\server\share\…`), which SQLite passes to Windows
-/// as it is, so a path past Windows' old 260-character limit opens.
+/// On Windows the path must be a full one (SQLite would read any other against its own idea of the
+/// current folder); it is given in its long form (`\\?\C:\…`, `\\?\UNC\server\share\…`), which
+/// SQLite passes to Windows as it is, so a path past Windows' old 260-character limit opens.
 #[cfg(windows)]
 fn uri_path(path: &Path) -> Result<Vec<u8>, Error> {
     use std::path::{Component, Prefix};
@@ -368,7 +309,6 @@ fn uri_path(path: &Path) -> Result<Vec<u8>, Error> {
     Ok(path.as_os_str().as_encoded_bytes().to_vec())
 }
 
-/// A read-only connection to path (immutable when asked).
 fn connect(path: &Path, immutable: bool) -> Result<Connection, Error> {
     let mut uri = String::from("file:");
     for b in &uri_path(path)? {
@@ -383,7 +323,6 @@ fn connect(path: &Path, immutable: bool) -> Result<Connection, Error> {
     if immutable {
         uri.push_str("&immutable=1");
     }
-    // Windows' SQLite VFS that takes paths up to Windows' own limit, not 260 characters.
     if cfg!(windows) {
         uri.push_str("&vfs=win32-longpath");
     }
@@ -408,7 +347,6 @@ fn describe(e: &rusqlite::Error) -> String {
     }
 }
 
-/// Whether path is a regular file, not through a link.
 fn is_regular(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
 }
@@ -421,7 +359,6 @@ fn sidecar(path: &Path, suffix: &str) -> PathBuf {
 
 use pluxy_files::open_regular;
 
-/// Whether path is a SQLite database in WAL mode, by its header.
 fn is_wal(path: &Path) -> bool {
     let mut header = [0u8; 20];
     open_regular(path)

@@ -1,18 +1,3 @@
-//! The execution program's launch modes on macOS, run by the app as a confirmed launch:
-//!
-//! - `terminal --with terminal --app <Terminal.app> -- <program> <args>…`: hands the launch (the
-//!   program and arguments, the working folder and environment it was started with, and the
-//!   program's file as the app opened and checked it, which the app gives it as descriptor 3) to
-//!   a new Terminal window: it makes a private folder in the per-user temporary folder with a
-//!   socket and a `.command` file, has Terminal open the file (`/usr/bin/open -a`), and gives the
-//!   launch to the first connection from this user on the socket, then removes the folder.
-//! - `attach <socket>`: what the `.command` runs inside the window: takes the launch and runs, in
-//!   place of itself, the file the app checked, by the path it has now once no other user but a
-//!   member of `admin` can change it (`checked::exec_target`, the app's rule for a launch's
-//!   program), as `<program>` (its argv[0]), with the launch's environment and the terminal's own
-//!   names (`handover::TERMINAL_NAMES`). A program swapped at its path since the app checked it
-//!   never runs.
-
 use crate::handover::{self, Spec};
 use std::fs::File;
 use std::io::Write;
@@ -24,10 +9,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-/// How long `open` may take to hand the file to Terminal: it does not return while macOS holds a
-/// file back (a quarantined one, or a permission prompt).
+/// `open` does not return while macOS holds a file back (a quarantined one, or a permission
+/// prompt).
 const OPEN_WAIT: Duration = Duration::from_secs(20);
-/// How long Terminal's window may take to take the launch.
 const ATTACH_WAIT: Duration = Duration::from_secs(60);
 
 pub fn main(args: &[String]) -> i32 {
@@ -48,11 +32,9 @@ pub fn main(args: &[String]) -> i32 {
     }
 }
 
-/// The per-user temporary folder, when it is this user's alone.
 fn temporary() -> Result<PathBuf, String> {
     let t = PathBuf::from(std::env::var_os("TMPDIR").ok_or("no TMPDIR")?);
     let m = std::fs::metadata(&t).map_err(|e| format!("TMPDIR {}: {e}", t.display()))?;
-    // SAFETY: geteuid has no preconditions.
     if !t.is_absolute()
         || !m.is_dir()
         || m.uid() != unsafe { libc::geteuid() }
@@ -66,7 +48,6 @@ fn temporary() -> Result<PathBuf, String> {
     Ok(t)
 }
 
-/// 16 random hex digits.
 fn random() -> Result<String, String> {
     use std::io::Read;
     let mut b = [0u8; 8];
@@ -76,16 +57,12 @@ fn random() -> Result<String, String> {
     Ok(b.iter().map(|x| format!("{x:02x}")).collect())
 }
 
-/// The program's file the app opened and checked, which it gives this program as descriptor 3
-/// (`spawn.rs` in the app), held close-on-exec so that neither `open` nor Terminal gets it.
 fn given_program() -> Result<File, String> {
     const NONE: &str = "the app gave no program: a terminal launch runs only the file the app \
                         checked, as descriptor 3";
-    // SAFETY: on a number that is not open, fcntl fails with EBADF.
     if unsafe { libc::fcntl(3, libc::F_SETFD, libc::FD_CLOEXEC) } != 0 {
         return Err(NONE.into());
     }
-    // SAFETY: 3 is open, given by the app, and nothing else here takes it.
     let f = unsafe { File::from_raw_fd(3) };
     if !f.metadata().is_ok_and(|m| m.is_file()) {
         return Err(NONE.into());
@@ -169,7 +146,6 @@ fn hand_over(
         match open.try_wait().map_err(|e| e.to_string())? {
             Some(s) if s.success() => break,
             Some(s) => return Err(format!("Terminal did not open the launch (open: {s})")),
-            // Not waited on further, and not stopped: it ends when macOS lets it.
             None if Instant::now() >= end => {
                 return Err(
                     "launch blocked: macOS did not open Terminal (a quarantine or permission \
@@ -183,12 +159,10 @@ fn hand_over(
     handover::serve(&listener, spec, program, ATTACH_WAIT)
 }
 
-/// Removes a quarantine attribute from file, if it has one: macOS would hold a quarantined
-/// `.command` back. The execution program does not quarantine what it writes; this is a guard.
+/// macOS would hold a quarantined `.command` back.
 fn unquarantine(file: &Path) {
     use std::os::unix::ffi::OsStrExt;
     if let Ok(c) = std::ffi::CString::new(file.as_os_str().as_bytes()) {
-        // SAFETY: both strings are NUL-terminated.
         unsafe {
             libc::removexattr(
                 c.as_ptr(),

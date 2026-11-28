@@ -1,9 +1,3 @@
-//! Windows' launch recipes. The terminal is a console window of the launch's own, which the
-//! execution program runs the program in (`launch.rs`): Windows shows it in the person's default
-//! terminal app (Windows Terminal or the console host). pluxy hands no terminal or shell a command
-//! line: cmd.exe and wt.exe read theirs their own way. Programs are PE images (`.exe`, `.com`);
-//! a batch file runs only as the npm command shim it is (`shim.rs`).
-
 use super::{text, AUTOMATIC};
 use crate::shim::{self, Shim};
 use pluxy_program::Error;
@@ -11,15 +5,12 @@ use serde_json::{json, Value};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-/// A Windows terminal kind: the console window the program runs in, then (after it ends) the
-/// shell the window stays at, if any, from Windows' System32 folder.
 struct Kind {
     id: &'static str,
     label: &'static str,
     shell: Option<&'static str>,
 }
 
-/// In Automatic's order: PowerShell first, as the old desktop app's Automatic.
 const KINDS: &[Kind] = &[
     Kind {
         id: "powershell",
@@ -38,12 +29,8 @@ const KINDS: &[Kind] = &[
     },
 ];
 
-/// The extensions a program is looked up with, in Windows' default PATHEXT order, restricted to
-/// what pluxy runs: PE images, and batch files read as shims.
 const EXTENSIONS: &[&str] = &["com", "exe", "bat", "cmd"];
 
-/// Programs that read their command line their own way (not by the C runtime's rules), so the
-/// arguments confirmed would not be the ones they see: run only with none.
 const OWN_PARSERS: &[&str] = &[
     "cmd.exe",
     "wt.exe",
@@ -56,8 +43,6 @@ const OWN_PARSERS: &[&str] = &[
     "msiexec.exe",
 ];
 
-/// The files an open launch opens, by extension (Windows picks the app by it), with the content
-/// type shown: the plain-text types of Linux's list.
 pub const OPEN_TYPES: &[(&str, &str)] = &[
     ("txt", "text/plain"),
     ("json", "application/json"),
@@ -73,8 +58,6 @@ fn ext(p: &Path) -> Option<String> {
         .map(str::to_ascii_lowercase)
 }
 
-/// Whether p is an executable file: a regular file named `.exe` or `.com` that is a PE image
-/// (starts with `MZ`).
 pub fn executable(p: &Path) -> bool {
     let named = matches!(ext(p).as_deref(), Some("exe" | "com"));
     let mut magic = [0u8; 2];
@@ -84,13 +67,10 @@ pub fn executable(p: &Path) -> bool {
         && magic == *b"MZ"
 }
 
-/// Whether p is a batch file (`.bat`, `.cmd`).
 pub fn batch(p: &Path) -> bool {
     matches!(ext(p).as_deref(), Some("bat" | "cmd")) && p.is_file()
 }
 
-/// The first program named name in folders: name as given when it has an extension, else name
-/// with each of `EXTENSIONS` in turn, in each folder in order.
 pub fn find(name: &str, folders: &[PathBuf]) -> Option<PathBuf> {
     let ok = |p: &PathBuf| executable(p) || batch(p);
     if Path::new(name).extension().is_some() {
@@ -106,9 +86,6 @@ pub fn find(name: &str, folders: &[PathBuf]) -> Option<PathBuf> {
         .find(ok)
 }
 
-/// What a program found or named runs: itself, or for a command shim the program it names (a
-/// native one) or Node with the arguments before its script and the script. Node is the
-/// `node.exe` beside the shim, else the first on folders.
 pub fn resolve(program: &Path, folders: &[PathBuf]) -> Result<(PathBuf, Vec<String>), Error> {
     if !batch(program) {
         return Ok((program.to_path_buf(), Vec::new()));
@@ -125,7 +102,6 @@ pub fn resolve(program: &Path, folders: &[PathBuf]) -> Result<(PathBuf, Vec<Stri
     let text = String::from_utf8(bytes).map_err(|_| refuse())?;
     let dir = std::fs::canonicalize(program.parent().unwrap_or(Path::new(".")))
         .map_err(|e| Error::not_found(format!("{shown}: {e}")))?;
-    // The shim's target, resolved, must be a file inside the shim's folder.
     let inside = |target: &str| -> Result<PathBuf, Error> {
         let t = std::fs::canonicalize(dir.join(target))
             .map_err(|e| Error::not_found(format!("{shown} runs {target}: {e}")))?;
@@ -170,15 +146,12 @@ fn text_of(p: &Path) -> Result<String, Error> {
     text("a path", p)
 }
 
-/// The final path of p (links, junctions and short 8.3 names resolved), in its plain form: what
-/// a launch confirms and runs, and what `own_parser` judges.
 pub fn canonical(what: &str, p: &Path) -> Result<PathBuf, Error> {
     let r = std::fs::canonicalize(p)
         .map_err(|e| Error::not_found(format!("{what} {}: {e}", p.display())))?;
     Ok(PathBuf::from(text(what, &r)?))
 }
 
-/// A launch's working folder: an existing absolute folder, as its final plain path.
 pub fn working_folder(cwd: &str) -> Result<String, Error> {
     let refuse = || {
         Error::invalid_request(format!(
@@ -195,7 +168,6 @@ pub fn working_folder(cwd: &str) -> Result<String, Error> {
     text("the working folder", &d)
 }
 
-/// Refused when program reads its command line its own way and args is not empty.
 pub fn own_parser(program: &Path, args: &[String]) -> Result<(), Error> {
     let name = program
         .file_name()
@@ -211,12 +183,9 @@ pub fn own_parser(program: &Path, args: &[String]) -> Result<(), Error> {
     Ok(())
 }
 
-/// Windows' System32 folder, as Windows reports it (`GetSystemDirectoryW`): never from the
-/// environment, which for a launch is the launch's own (its `SystemRoot` could name any folder).
 fn system32() -> Option<PathBuf> {
     use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
     let mut buf = [0u16; 261];
-    // SAFETY: buf holds buf.len() characters.
     let n = unsafe { GetSystemDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
     if n == 0 || n >= buf.len() {
         return None;
@@ -231,12 +200,10 @@ fn shell(k: &Kind) -> Option<PathBuf> {
         .map(|p| p.filter(|p| p.is_file()))?
 }
 
-/// Whether kind k is there: the console window always; a shell when System32 has it.
 fn present(k: &Kind) -> bool {
     k.shell.is_none() || shell(k).is_some()
 }
 
-/// The terminals there are, after Automatic.
 pub fn terminals() -> Vec<Value> {
     KINDS
         .iter()
@@ -248,7 +215,6 @@ pub fn terminals() -> Vec<Value> {
         .collect()
 }
 
-/// The execution program's own path, plain: the terminal and opener of Windows' launches.
 pub fn this_program() -> Result<String, Error> {
     let p = std::env::current_exe()
         .and_then(std::fs::canonicalize)
@@ -256,8 +222,6 @@ pub fn this_program() -> Result<String, Error> {
     text("the execution program", &p)
 }
 
-/// A terminal launch of program with args in terminal wanted: the execution program in its
-/// `terminal` mode.
 pub fn terminal(
     wanted: &str,
     program: &str,
@@ -282,7 +246,6 @@ pub fn terminal(
     Ok((this_program()?, argv))
 }
 
-/// The shell terminal kind id stays at once its program ends, for `launch.rs`.
 pub fn kind_shell(id: &str) -> Option<Option<PathBuf>> {
     KINDS
         .iter()
@@ -290,9 +253,6 @@ pub fn kind_shell(id: &str) -> Option<Option<PathBuf>> {
         .map(|k| k.shell.and_then(|_| shell(k)))
 }
 
-/// The opener of a resolved file, after Windows' rules for it: a type of `OPEN_TYPES`, an app
-/// that opens that type, no alternate stream, a local path shorter than 260 characters. The
-/// opener is the execution program in its `open` mode.
 pub fn opener(file: &Path) -> Result<(String, Vec<String>), Error> {
     let shown = text("the file to open", file)?;
     let e = ext(file).unwrap_or_default();
@@ -330,9 +290,6 @@ pub fn opener(file: &Path) -> Result<(String, Vec<String>), Error> {
     Ok((this_program()?, vec!["open".into(), "--".into(), shown]))
 }
 
-/// Whether Windows has an app that opens files with extension e (no dot): its file type's `open`
-/// verb has a command or a `DelegateExecute` handler. Unknown types' defaults (the "Open with"
-/// dialog) do not count.
 pub fn opens(e: &str) -> bool {
     use windows_sys::Win32::UI::Shell::{
         AssocQueryStringW, ASSOCF_INIT_IGNOREUNKNOWN, ASSOCF_NOTRUNCATE, ASSOCSTR_COMMAND,
@@ -345,7 +302,6 @@ pub fn opens(e: &str) -> bool {
         .any(|what| {
             let mut buf = vec![0u16; 4096];
             let mut len = buf.len() as u32;
-            // SAFETY: the strings are NUL-terminated and buf holds len characters.
             let hr = unsafe {
                 AssocQueryStringW(
                     ASSOCF_INIT_IGNOREUNKNOWN | ASSOCF_NOTRUNCATE,
@@ -360,14 +316,10 @@ pub fn opens(e: &str) -> bool {
         })
 }
 
-/// s as a NUL-terminated wide string.
 pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
 
-/// An app a direct launch names instead of a program: `shell:AppsFolder\<AUMID>`, a packaged
-/// (Store) app such as the Codex app, started by the execution program's `app` mode. It takes
-/// no arguments; its environment is the system's (the launch's is refused in `launch`).
 pub fn app(input: &Value) -> Result<Option<Value>, Error> {
     let Some(aumid) = input["program"]
         .as_str()
@@ -393,8 +345,6 @@ pub fn app(input: &Value) -> Result<Option<Value>, Error> {
     })))
 }
 
-/// Whether a is an AppUserModelID of a packaged app: `<name>_<publisher hash>!<app>`, the
-/// publisher hash 13 lower-case letters and digits, names of letters, digits, `.` and `-`.
 pub fn aumid_ok(a: &str) -> bool {
     let Some((family, app)) = a.split_once('!') else {
         return false;

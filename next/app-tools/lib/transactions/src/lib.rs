@@ -1,36 +1,3 @@
-//! Link-preserving, journalled config writes for pluxy's app tools (`pluxy-transactions`).
-//!
-//! A writer previews what the person selected ([`Transactions::preview`]): each selected config
-//! file, or file inside a selected root folder, resolved through its link (stow and chezmoi make
-//! them) and pinned: the link's text and identity, the target, its folder's identity and the
-//! file's identity and SHA-256. The pins go back in the write's input, so the operation's native
-//! confirmation shows the selected path and the file it resolves to; the write checks them again
-//! and refuses a link pointed elsewhere, a replaced target or a file modified since the preview.
-//!
-//! [`Transactions::apply`], [`Transactions::clear`] and [`Transactions::restore`] then write each
-//! file through a handle on its folder: a new file renamed over the target, so a link stays the
-//! same link with the same text, and only the target changes. Each write is checked before and
-//! after the rename; the whole operation is checked at its end. The old bytes are kept as vault
-//! backups and the operation as a vault journal; a write that fails puts back the files already
-//! written, except one another program changed meanwhile, which stays as that program left it.
-//! The images apply keeps (the original, with the person's later edits promoted into it, and the
-//! applied one) let clear remove only the writer's untouched values ([`Merge`]) and restore put
-//! the original back.
-//!
-//! After a crash, the next start's describe names the open journal and [`Transactions::reconcile`]
-//! looks at the disk: a write that finished is committed, anything else is rolled back from the
-//! backups, never written again, and never over a competing edit.
-//!
-//! A folder the tool owns inside a selected root, known by a marker file in it (a plugin it
-//! carries), is put in place, replaced and removed the same way ([`Folder`],
-//! [`Transactions::put_folder`], [`Transactions::remove_folder`]): through a handle on the root
-//! opened when the folder was pinned, checked before and after each move and before each removal
-//! (a hidden copy only by the identity the operation recorded), under a journal that
-//! [`Transactions::reconcile`] settles from disk.
-//!
-//! Other programs do not share these checks: a write between the last check and the rename, or
-//! after the final one, is not seen. Several files are journalled, not written atomically.
-
 mod b64;
 mod backups;
 mod folder;
@@ -64,32 +31,21 @@ use serde_json::{json, Map, Value};
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
-/// The `kind` of the journals this library begins.
 pub const KIND: &str = "pluxy-transactions";
 
-/// The most targets one operation writes.
 pub const MAX_TARGETS: usize = 8;
 
-/// The state file in the tool's data folder.
 const STATE: &str = "transactions.json";
 
-/// The backups this library keeps are labelled with this prefix.
 const LABEL: &str = "tx ";
 
-/// The op of a journal that restores a manual backup ([`Transactions::backup_restore`]).
 const RESTORE_BACKUP: &str = "restore-backup";
 
-/// The journal IDs whose writes committed (kept for reconciliation), and the recovery reports
-/// `status` shows: at most this many of each.
 const KEEP: usize = 32;
 
-/// What a writer's apply gives a target, from its index, its pin and its bytes now (None: no
-/// file): its new bytes, or None to remove it.
 pub type Image<'a> = dyn Fn(usize, &Pin, Option<&[u8]>) -> Result<Option<Vec<u8>>, Error> + 'a;
 
-/// The vault the host keeps for the tool: its `backup.*` and `journal.*` frames.
 pub trait Vault {
-    /// Sends one vault frame: its output, or its error.
     fn vault(&self, op: &str, fields: Map<String, Value>) -> Result<Value, Error>;
 }
 
@@ -106,7 +62,6 @@ fn fields(v: Value) -> Map<String, Value> {
     }
 }
 
-/// The tool's data folder, `PLUXY_TOOL_DATA_DIR`, which the host gives it.
 pub fn data_dir() -> Result<PathBuf, Error> {
     std::env::var_os("PLUXY_TOOL_DATA_DIR")
         .filter(|d| !d.is_empty())
@@ -114,7 +69,6 @@ pub fn data_dir() -> Result<PathBuf, Error> {
         .ok_or_else(|| Error::unavailable("the app gave no data folder (PLUXY_TOOL_DATA_DIR)"))
 }
 
-/// A set's name: 1 to 32 lower-case letters, digits and hyphens.
 fn check_set(set: &str) -> Result<(), Error> {
     let ok = (1..=32).contains(&set.len())
         && set
@@ -129,8 +83,6 @@ fn check_set(set: &str) -> Result<(), Error> {
     }
 }
 
-/// One file of an operation: its target, its bytes and permissions now, the bytes it gets, and the
-/// permissions a file it creates gets (else a new file's, see [`Mode`]).
 struct Change {
     target: Target,
     before: Option<Vec<u8>>,
@@ -139,7 +91,6 @@ struct Change {
     after_mode: Option<Mode>,
 }
 
-/// Where a pin is, as records name it: the selection and the target.
 fn place(pin: &Pin) -> Value {
     let (selected, path) = match &pin.selection {
         Selection::File(f) => (f.clone(), None),
@@ -148,8 +99,6 @@ fn place(pin: &Pin) -> Value {
     json!({"selected": selected, "path": path, "target": pin.target})
 }
 
-/// What a set's record keeps for one target: where it is, the backups of its original and
-/// applied images (null: no file) and the original's permission bits.
 fn record(
     pin: &Pin,
     original: Option<String>,
@@ -165,9 +114,6 @@ fn record(
     r
 }
 
-/// Whether a set's record is for exactly these pins' targets, in order. The selection may differ:
-/// a pin of the target file itself reaches a record made through a link that now points
-/// elsewhere.
 fn matches(rec: &Value, pins: &[Pin]) -> bool {
     let targets = rec["targets"]
         .as_array()
@@ -180,8 +126,6 @@ fn matches(rec: &Value, pins: &[Pin]) -> bool {
             .all(|(t, p)| t["target"] == json!(p.target))
 }
 
-/// Whether none of a record's selections resolves to its recorded target any more (a link
-/// pointed elsewhere, a root or file gone).
 fn stale(rec: &Value) -> bool {
     rec["targets"].as_array().into_iter().flatten().all(|t| {
         let Some(selection) = backups::selection_of(t) else {
@@ -191,9 +135,6 @@ fn stale(rec: &Value) -> bool {
     })
 }
 
-/// A kept image: the original of a target an operation could not finish cleanly (another program
-/// changed it meanwhile: `conflict`) or whose record a new apply replaced (`retargeted`), kept so
-/// restore can still put it back.
 fn kept(
     set: &str,
     at: &Value,
@@ -206,7 +147,6 @@ fn kept(
         "original": original, "original_mode": mode, "written": written, "why": why})
 }
 
-/// The library's operations for one call, with the vault of that call and the tool's data folder.
 pub struct Transactions<'a> {
     vault: &'a dyn Vault,
     data: PathBuf,
@@ -219,13 +159,6 @@ impl<'a> Transactions<'a> {
         Transactions { vault, data }
     }
 
-    // ---- state file
-
-    /// The data folder, opened: None when it does not exist yet, unless make is set; then it is
-    /// made (private: 0700 on Unix, with any folders missing above it), as at the first state
-    /// write. Nothing is made before that, so a preview leaves no trace (in WSL the host cannot
-    /// make it at start). A link there, or a folder another user owns, is refused; on Windows also
-    /// one that another user may write.
     fn data_folder(&self, make: bool) -> Result<Option<Dir>, Error> {
         let bad = |e: &dyn std::fmt::Display| Error::unavailable(format!("the data folder: {e}"));
         let m = match std::fs::symlink_metadata(&self.data) {
@@ -292,8 +225,6 @@ impl<'a> Transactions<'a> {
         })
     }
 
-    // ---- vault
-
     fn put(&self, label: &str, bytes: &[u8]) -> Result<String, Error> {
         let v = self.vault.vault(
             "backup.put",
@@ -309,8 +240,6 @@ impl<'a> Transactions<'a> {
         image.map(|b| self.put(label, b)).transpose()
     }
 
-    /// The bytes of a backup (null: no file). A vault answer without them is an error, never an
-    /// empty file.
     fn get(&self, backup: &Value) -> Result<Option<Vec<u8>>, Error> {
         let Some(id) = backup.as_str() else {
             return Ok(None);
@@ -326,8 +255,6 @@ impl<'a> Transactions<'a> {
             .ok_or_else(|| Error::internal("the vault gave a backup that is not base64"))
     }
 
-    /// Deletes this library's backups that nothing names any more: no set's record, no kept
-    /// image, no journal left open after a failed put-back and no manual backup.
     fn sweep(&self, state: &Value) {
         let mut keep = Vec::new();
         for rec in state["sets"].as_object().into_iter().flat_map(Map::values) {
@@ -361,11 +288,6 @@ impl<'a> Transactions<'a> {
         }
     }
 
-    // ---- operations
-
-    /// Resolves and pins each selection of set: `{"set", "targets": [<pin>], "applied", "edited"}`,
-    /// where `applied` says whether set was applied to exactly these targets and `edited`, for
-    /// each, whether its file changed since.
     pub fn preview(&self, set: &str, selections: &[Selection]) -> Result<Value, Error> {
         check_set(set)?;
         if selections.is_empty() || selections.len() > MAX_TARGETS {
@@ -394,12 +316,6 @@ impl<'a> Transactions<'a> {
         }))
     }
 
-    /// Writes each pinned target of set with what image gives for it (from its bytes now), and
-    /// records set as applied to them. Pins come from a preview; a target that resolves otherwise
-    /// now, or changed since, is refused. Applying set again keeps its original, with the
-    /// person's edits since the last apply promoted into it (merge). A record none of whose
-    /// selections still resolves to its target (a link pointed elsewhere) is replaced, its
-    /// originals kept for restore. written is told each file's index once it is written.
     pub fn apply(
         &self,
         set: &str,
@@ -459,8 +375,6 @@ impl<'a> Transactions<'a> {
             let (o, a) = match put {
                 Ok(p) => p,
                 Err(e) => {
-                    // The images already uploaded belong to no record: they would count
-                    // against the vault's limit for nothing.
                     self.sweep(&state);
                     return Err(e);
                 }
@@ -484,10 +398,6 @@ impl<'a> Transactions<'a> {
         .map(|changed| json!({"outcome": "applied", "changed": changed}))
     }
 
-    /// Takes set's values out of its pinned targets: each file becomes what merge makes of its
-    /// original, its applied image and its bytes now, so the person's edits stay; set is no
-    /// longer applied. A pin of the recorded target file itself reaches a record made through a
-    /// link that now points elsewhere.
     pub fn clear(
         &self,
         set: &str,
@@ -499,9 +409,6 @@ impl<'a> Transactions<'a> {
             .map(|changed| json!({"outcome": "cleared", "changed": changed}))
     }
 
-    /// Puts set's original images back in its pinned targets (removing a file that did not
-    /// exist); set is no longer applied. Without a record for these targets, it puts back the
-    /// originals kept for them (after a conflict or a replaced record).
     pub fn restore(
         &self,
         set: &str,
@@ -539,7 +446,6 @@ impl<'a> Transactions<'a> {
             }
             return self.run(op, set, changes, Some(None), written);
         }
-        // Restore of kept originals: the oldest kept for each target in set.
         let all = state["kept"].as_array().cloned().unwrap_or_default();
         let found: Option<Vec<&Value>> = (merge.is_none())
             .then(|| {
@@ -560,11 +466,9 @@ impl<'a> Transactions<'a> {
             c.after = self.get(&k["original"])?;
             c.after_mode = Mode::from_json(&k["original_mode"]);
         }
-        // The set's own record, for other targets, stays as it is.
         self.run(op, set, changes, None, written)
     }
 
-    /// The pinned targets of set, opened and checked against their pins, with their bytes now.
     fn open(&self, set: &str, pins: &[Pin]) -> Result<Vec<Change>, Error> {
         check_set(set)?;
         if pins.is_empty() || pins.len() > MAX_TARGETS {
@@ -589,10 +493,6 @@ impl<'a> Transactions<'a> {
             .collect()
     }
 
-    /// Writes changes under a journal, then records set as rec (Some(None): removed; None: its
-    /// record left as it is) and drops the images kept for the targets written: the targets
-    /// written. On a failure, puts back what it
-    /// wrote, except what another program changed meanwhile, whose original is kept.
     fn run(
         &self,
         op: &str,
@@ -612,8 +512,6 @@ impl<'a> Transactions<'a> {
             if let Some(rec) = rec {
                 set_record(&mut state, set, rec);
             }
-            // A restore that finds a file already at its original is done with the originals
-            // kept for it, as a restore that wrote it would be.
             if op == "restore" {
                 drop_kept(&mut state, set, &covered);
             }
@@ -625,7 +523,6 @@ impl<'a> Transactions<'a> {
         let (intent, journal) = match begun {
             Ok(b) => b,
             Err(e) => {
-                // Backups put for this operation are named by no state or journal.
                 self.sweep(&state);
                 return Err(e);
             }
@@ -639,7 +536,6 @@ impl<'a> Transactions<'a> {
                 &from,
                 c.after.as_deref(),
                 c.after_mode.as_ref(),
-                // An apply writes the writer's values, a key among them: owner-only.
                 if op == "apply" {
                     WriteMode::OwnerOnly
                 } else {
@@ -659,7 +555,6 @@ impl<'a> Transactions<'a> {
                 }
             }
         }
-        // The whole operation, checked once more at its end.
         if failure.is_none() {
             for (i, id) in &done {
                 let c = &changes[*i];
@@ -690,8 +585,6 @@ impl<'a> Transactions<'a> {
         if let Some((at, e)) = failure {
             return Err(self.roll_back(&journal, &intent, &changes, &done, &at, e));
         }
-        // The write took effect even if the vault cannot record it now: the state file names
-        // the journal, so the next start commits it.
         let _ = self
             .vault
             .vault("journal.commit", fields(json!({"journal": journal})));
@@ -699,8 +592,6 @@ impl<'a> Transactions<'a> {
         Ok(changed)
     }
 
-    /// Puts each change's backups in the vault and begins the operation's journal: the intent and
-    /// the journal's ID.
     fn begin(
         &self,
         op: &str,
@@ -735,10 +626,6 @@ impl<'a> Transactions<'a> {
         Ok((intent, journal))
     }
 
-    /// Puts back the files done wrote, newest first, except those another program changed since,
-    /// whose originals are kept; ends the journal as rolled back unless a file could not be put
-    /// back (then the journal stays open, its backups kept, for the next start). The error to end
-    /// the call with.
     fn roll_back(
         &self,
         journal: &Value,
@@ -829,13 +716,6 @@ impl<'a> Transactions<'a> {
         Error::new(&e.code, msg)
     }
 
-    /// Reconciles the open journals the host named in describe, from what is on disk at each
-    /// journalled target (whatever its selection resolves to now): a write that finished is
-    /// committed (its record saved); anything else is rolled back from its backups, except files
-    /// another program changed since (or whose backup is gone), which are left as they are, their
-    /// originals kept for restore. Temporary files a write left beside a target are removed.
-    /// Never writes the intended bytes again. Idempotent: delivery may repeat. The reports, which
-    /// `status` shows too.
     pub fn reconcile(&self, journals: &[Value]) -> Result<Vec<Value>, Error> {
         let mut reports = Vec::new();
         for j in journals {
@@ -848,7 +728,6 @@ impl<'a> Transactions<'a> {
             }
             let set = intent["set"].as_str().unwrap_or_default();
             let mut state = self.load()?;
-            // A folder's journal (`put_folder`, `remove_folder`): reconciled from its root.
             if intent.get("folder").is_some() {
                 let (outcome, restored, conflicts) = self.reconcile_folder(intent)?;
                 let report = json!({"journal": id, "op": intent["op"], "set": set,
@@ -869,8 +748,6 @@ impl<'a> Transactions<'a> {
             for f in files {
                 let pin = Pin::from_json(&f["pin"])?;
                 let t = Target::pinned(&pin).ok();
-                // Also when the target cannot be opened now (a link, too big): a temporary file
-                // may hold the new bytes.
                 let _ = match &t {
                     Some(t) => t.remove_temps(),
                     None => Target::remove_temps_of(&pin),
@@ -943,8 +820,6 @@ impl<'a> Transactions<'a> {
         Ok(reports)
     }
 
-    /// Records a reconciled journal's report in state (which `status` shows), saves it and ends
-    /// the journal with its outcome.
     fn end_reconciled(
         &self,
         state: &mut Value,
@@ -966,8 +841,6 @@ impl<'a> Transactions<'a> {
         Ok(())
     }
 
-    /// The sets applied now (each with its targets), the originals kept for restore and the
-    /// latest recovery reports.
     pub fn status(&self) -> Result<Value, Error> {
         let state = self.load()?;
         let mut sets = Map::new();
@@ -990,9 +863,8 @@ impl<'a> Transactions<'a> {
     }
 }
 
-/// Refuses two pins of one target: the same path, the same existing file (hard links, or one
-/// spelling a case-insensitive file system or a Windows short name takes as another), or, on macOS
-/// and Windows, whose file systems ignore case by default, names in one folder equal but for case.
+/// on macOS and Windows, whose file systems ignore case by default, names in one folder equal but
+/// for case.
 fn distinct(pins: &[Pin]) -> Result<(), Error> {
     let name = |p: &Pin| {
         p.target
@@ -1015,10 +887,6 @@ fn distinct(pins: &[Pin]) -> Result<(), Error> {
     Ok(())
 }
 
-/// A finished operation in state: its set's record saved, removed (`record` null) or left as it
-/// is (no `record`), the images kept for the targets it wrote in that set dropped (not by a
-/// manual backup's restore: they stay restore's way back), and its journal remembered as
-/// committed.
 fn finish(state: &mut Value, intent: &Value, journal: &Value) {
     let set = intent["set"].as_str().unwrap_or_default();
     if let Some(rec) = intent.get("record") {
@@ -1030,22 +898,18 @@ fn finish(state: &mut Value, intent: &Value, journal: &Value) {
         .flatten()
         .map(|f| f["pin"]["target"].clone())
         .collect();
-    // A manual backup's restore keeps them: they stay restore's way back.
     if intent["op"] != RESTORE_BACKUP {
         drop_kept(state, set, &written);
     }
     remember(state, "committed", journal.clone());
 }
 
-/// Forgets the images kept for these targets of set.
 fn drop_kept(state: &mut Value, set: &str, targets: &[Value]) {
     if let Some(a) = state["kept"].as_array_mut() {
         a.retain(|k| !(k["set"] == set && targets.contains(&k["target"])));
     }
 }
 
-/// Appends a kept image unless state already has that very one: a reconcile delivered again
-/// (its journal could not be ended) must not keep an original twice.
 fn remember_kept(state: &mut Value, k: Value) {
     if !state["kept"].as_array().is_some_and(|a| a.contains(&k)) {
         remember_all(state, "kept", k);
@@ -1066,7 +930,6 @@ fn set_record(state: &mut Value, set: &str, rec: Option<Value>) {
     }
 }
 
-/// Appends v to the list key of state, keeping the last KEEP.
 fn remember(state: &mut Value, key: &str, v: Value) {
     remember_all(state, key, v);
     let a = state[key].as_array_mut().expect("an array");
@@ -1074,7 +937,6 @@ fn remember(state: &mut Value, key: &str, v: Value) {
     a.drain(..over);
 }
 
-/// Appends v to the list key of state, keeping all (what restore or reconciliation needs).
 fn remember_all(state: &mut Value, key: &str, v: Value) {
     if !state[key].is_array() {
         state[key] = json!([]);
@@ -1082,7 +944,6 @@ fn remember_all(state: &mut Value, key: &str, v: Value) {
     state[key].as_array_mut().expect("an array").push(v);
 }
 
-/// Makes the data folder, private, with any folders missing above it.
 #[cfg(unix)]
 fn make_data_folder(data: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
@@ -1092,8 +953,6 @@ fn make_data_folder(data: &Path) -> std::io::Result<()> {
         .create(data)
 }
 
-/// Makes the data folder, private (an access list of this user and SYSTEM only), with any
-/// folders missing above it (those as their folder passes down).
 #[cfg(windows)]
 fn make_data_folder(data: &Path) -> std::io::Result<()> {
     if let Some(above) = data.parent() {
@@ -1105,16 +964,12 @@ fn make_data_folder(data: &Path) -> std::io::Result<()> {
     }
 }
 
-/// Whether the data folder (m, its metadata) is this user's: owned by this user.
 #[cfg(unix)]
 fn users_own(_data: &Path, m: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
-    // SAFETY: geteuid has no preconditions.
     m.uid() == unsafe { libc::geteuid() }
 }
 
-/// Whether the data folder is this user's: owned by this user (or SYSTEM or the Administrators)
-/// and writable by no one else.
 #[cfg(windows)]
 fn users_own(data: &Path, _m: &std::fs::Metadata) -> bool {
     pluxy_files::others_may_write(data).is_ok_and(|others| !others)
@@ -1133,7 +988,6 @@ fn opened_id(d: &Dir) -> std::io::Result<(u64, u64)> {
     Ok((m.dev(), m.ino()))
 }
 
-/// The data folder's identity now (not following a link): its metadata holds none on Windows.
 #[cfg(windows)]
 fn data_folder_id(data: &Path, _m: &std::fs::Metadata) -> std::io::Result<pluxy_files::Id> {
     pluxy_files::id_of_path(data)

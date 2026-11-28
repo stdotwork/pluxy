@@ -8,8 +8,8 @@ use pluxy_usage::{produce, Entry, Found, Listing, Parser, Sink};
 use serde_json::Value;
 use std::path::{Component, Path, PathBuf};
 
-/// FNV-1a, 128 bits, of parts joined by the byte 0xff (never in UTF-8), as 32 hex digits: a hash
-/// that stays the same across Rust versions, as the hub keeps it (as usage-claude's).
+/// FNV-1a, 128 bits, of parts joined by the byte 0xff (never in UTF-8): a hash that stays the same
+/// across Rust versions.
 pub fn hash(parts: &[&str]) -> String {
     const OFFSET: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
     const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
@@ -24,13 +24,10 @@ pub fn hash(parts: &[&str]) -> String {
     format!("{h:032x}")
 }
 
-/// Whether s is a hash as `hash` writes it.
 fn is_hash(s: &str) -> bool {
     s.len() == 32 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// Whether name is OpenCode's database: `opencode.db`, or `opencode-<channel>.db` for a build of
-/// another channel (OpenCode's `packages/cli/src/database-path.ts`).
 fn is_database(name: &str) -> bool {
     name == "opencode.db"
         || name
@@ -39,7 +36,6 @@ fn is_database(name: &str) -> bool {
             .is_some_and(|channel| !channel.is_empty())
 }
 
-/// The parts of path below root, each valid UTF-8.
 fn parts_below<'a>(root: &Path, path: &'a Path) -> Option<Vec<&'a str>> {
     path.strip_prefix(root)
         .ok()?
@@ -51,14 +47,10 @@ fn parts_below<'a>(root: &Path, path: &'a Path) -> Option<Vec<&'a str>> {
         .collect()
 }
 
-/// Whether parts (below a root) name a JSON message file: `…/storage/message/<session>/<id>.json`.
 fn is_message_file(parts: &[&str]) -> bool {
     matches!(parts, [.., "storage", "message", _, file] if file.len() > 5 && file.ends_with(".json"))
 }
 
-/// OpenCode's folders under home; on Windows also those in the roaming and local app data folders
-/// (`%APPDATA%`, `%LOCALAPPDATA%`, as var reads them), where OpenCode may keep its store, when they
-/// are set to a full path.
 fn roots_for(
     home: &Path,
     windows: bool,
@@ -79,7 +71,6 @@ fn roots_for(
 }
 
 struct OpenCode {
-    /// The database this call has open, so a job's sessions share one open (and one copy).
     db: db::Cache,
 }
 
@@ -111,13 +102,10 @@ impl Parser for OpenCode {
         }
     }
 
-    /// Only an ID below a root names a file (`file_id_under`).
     fn file_id(&self, _path: &Path) -> Option<String> {
         None
     }
 
-    /// A database: its path below root. A JSON message file: its path below root with the session
-    /// folder and the file's name replaced by their hashes.
     fn file_id_under(&self, root: &Path, path: &Path) -> Option<String> {
         let parts = parts_below(root, path)?;
         match parts.as_slice() {
@@ -136,9 +124,6 @@ impl Parser for OpenCode {
         }
     }
 
-    /// A JSON message file an ID names: under the first root that has it, the session folder and
-    /// file being those whose names hash to the ID's last two parts. A database is never read
-    /// whole: its sessions are (`read_entry`).
     fn locate(&self, roots: &[PathBuf], id: &str) -> Option<PathBuf> {
         let parts: Vec<&str> = id.split('/').collect();
         if parts
@@ -171,8 +156,6 @@ impl Parser for OpenCode {
         })
     }
 
-    /// A database lists each of its sessions; one that cannot be opened now is listed as itself
-    /// (`Listing::Failed`), so a read of it gives the reason. A JSON message file is itself.
     fn entries(&self, root: &Path, found: &Found) -> Listing {
         let name = found.path.file_name().and_then(|n| n.to_str());
         let Some(id) = name
@@ -196,9 +179,6 @@ impl Parser for OpenCode {
         }
     }
 
-    /// A session of a database (`<database ID>#<hash of the session ID>`), from the root whose
-    /// database has it at the newest revision, as the listing keeps it; a database listed as
-    /// itself, which fails with the reason; or a JSON message file.
     fn read_entry(
         &self,
         roots: &[PathBuf],
@@ -222,8 +202,6 @@ impl Parser for OpenCode {
         let databases = roots
             .iter()
             .filter_map(|root| pluxy_usage::locate(roots, root.join(file).to_str()?, &wanted));
-        // The newest revision of the session (the first root's on a tie), or the reason a
-        // database could not be read.
         let mut newest: Option<(PathBuf, db::Session)> = None;
         let mut failed = None;
         for path in databases {
@@ -256,8 +234,6 @@ impl Parser for OpenCode {
 }
 
 impl OpenCode {
-    /// A JSON message file, keyed by its file's name and its folder's, as OpenCode's migration to
-    /// its database took a message's and its session's IDs.
     fn read_message_file(&self, roots: &[PathBuf], id: &str, sink: &mut Sink) -> Result<(), Error> {
         let path = self
             .locate(roots, id)

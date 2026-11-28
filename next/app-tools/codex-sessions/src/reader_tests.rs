@@ -1,11 +1,6 @@
-//! The reader against Codex homes built here, after the old app's tests (in
-//! router-for-me/EasyCLIProxyAPI, https://github.com/router-for-me/EasyCLIProxyAPI:
-//! `src-tauri/src/codex_sessions.rs` and `src-tauri/src/codex_sessions/context.rs`).
-
 use super::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// A new empty folder, removed when dropped.
 struct Root(PathBuf);
 
 impl Root {
@@ -44,7 +39,6 @@ fn never() -> bool {
     false
 }
 
-/// The `-wal` or `-shm` file beside a database.
 fn sidecar(path: &Path, suffix: &str) -> PathBuf {
     let mut s = path.as_os_str().to_os_string();
     s.push(suffix);
@@ -188,7 +182,6 @@ fn list_accepts_optional_thread_columns_and_warns_about_a_broken_database() {
     assert_eq!(page.sessions[0].id, "optional-thread");
     assert_eq!(page.sessions[0].cwd, "");
     assert_eq!(page.sessions[0].updated_ms, None);
-    // One warning for the broken database, naming it.
     assert_eq!(page.warnings.len(), 1, "{:?}", page.warnings);
     assert!(page.warnings[0].contains("broken.db"));
     assert_eq!(list(&root, 0, usize::MAX).limit, MAX_PAGE_SIZE);
@@ -408,7 +401,6 @@ fn detail_takes_the_latest_model_and_pages_capped_messages() {
         json!({"lines": 8, "messages": 3, "user": 1, "assistant": 1, "tool": 2, "reasoning": 1, "size": text.len()})
     );
     let m = d["messages"].as_array().unwrap();
-    // 5,000 two-byte characters, cut at 8 KiB on a character boundary.
     assert_eq!(m[1]["truncated"], true);
     assert_eq!(m[1]["content"].as_str().unwrap().len(), MAX_MESSAGE);
     assert_eq!(m[2]["content"], "[Encrypted reasoning block]");
@@ -454,7 +446,6 @@ fn reading_a_wal_database_leaves_nothing_beside_it() {
         )
         .unwrap();
     }
-    // The database is in WAL mode (byte 18 of its header is 2).
     assert_eq!(fs::read(&db).unwrap()[18], 2);
     assert!(!sidecar(&db, "-wal").exists() && !sidecar(&db, "-shm").exists());
     let before = fs::read(&db).unwrap();
@@ -469,7 +460,6 @@ fn reading_a_wal_database_leaves_nothing_beside_it() {
 
 #[test]
 fn a_path_with_uri_characters_opens() {
-    // `?` cannot be in a Windows file name.
     let root = Root::new(if cfg!(windows) {
         "uri #%&="
     } else {
@@ -502,8 +492,6 @@ fn the_page_never_writes_html() {
     }
 }
 
-/// A WAL database at dest whose row `b` is only in its -wal (committed, not copied into the
-/// database), with no -shm beside it: as Codex leaves one that a crash stopped.
 fn wal_with_uncheckpointed_rows(dest: &Path) {
     let scratch = Root::new("wal-source");
     let db = scratch.join("live.db");
@@ -543,7 +531,6 @@ fn committed_rows_still_in_the_wal_are_read_and_nothing_is_written_beside_it() {
     );
     assert!(!sidecar(&db, "-shm").exists(), "a -shm file appeared");
     assert_eq!((fs::read(&db).unwrap(), fs::read(&wal).unwrap()), before);
-    // The private copies are gone.
     let prefix = format!("wal-{}-", std::process::id());
     assert!(!fs::read_dir(std::env::temp_dir())
         .unwrap()
@@ -551,8 +538,6 @@ fn committed_rows_still_in_the_wal_are_read_and_nothing_is_written_beside_it() {
         .any(|e| e.file_name().to_string_lossy().starts_with(&prefix)));
 }
 
-/// Tests that set `PLUXY_TOOL_DATA_DIR`, or read a -wal that needs a private copy, take this lock:
-/// the variable is the process's, and a copy's folder is under it while it is set.
 static COPY_ROOT: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[test]
@@ -563,7 +548,6 @@ fn a_database_that_cannot_be_opened_is_a_warning_that_names_it_once_and_not_sqli
         &db,
         "CREATE TABLE threads (id TEXT PRIMARY KEY, title TEXT); INSERT INTO threads VALUES ('x', 'Readable');",
     );
-    // The positive control: readable, it is listed with no warning.
     let page = list(&root, 0, 50);
     assert_eq!(page.sessions.len(), 1);
     assert!(page.warnings.is_empty(), "{:?}", page.warnings);
@@ -575,7 +559,7 @@ fn a_database_that_cannot_be_opened_is_a_warning_that_names_it_once_and_not_sqli
     #[cfg(windows)]
     deny_reading(&db, true);
     if fs::File::open(&db).is_ok() {
-        return; // running as root: nothing is unreadable
+        return;
     }
     let page = list(&root, 0, 50);
     #[cfg(unix)]
@@ -590,14 +574,12 @@ fn a_database_that_cannot_be_opened_is_a_warning_that_names_it_once_and_not_sqli
     assert_eq!(page.warnings.len(), 1, "{:?}", page.warnings);
     let w = &page.warnings[0];
     assert!(w.starts_with("Failed to open database "), "{w}");
-    // SQLite's own message repeats the file as a `file:` URI; only the page's name for it is shown.
     assert_eq!(w.matches(&shown).count(), 1, "{w}");
     assert!(!w.contains("file:"), "{w}");
 }
 
 #[test]
 fn a_database_of_no_bytes_with_a_wal_that_holds_bytes_leaves_the_wal_alone() {
-    // SQLite opening such a pair read-only deletes a -wal that holds bytes; a candidate is opened to see its tables.
     let root = Root::new("empty-db-wal");
     let dir = root.join("sqlite");
     fs::create_dir_all(&dir).unwrap();
@@ -631,7 +613,6 @@ fn the_opener_refuses_a_database_that_is_not_a_regular_file() {
     );
     let link = root.join("link.db");
     make_link(&db, &link).unwrap();
-    // The positive control: the file itself opens.
     assert!(open_read_only(&db).is_ok());
     let e = open_read_only(&link)
         .err()
@@ -650,9 +631,6 @@ fn only_private_copies_of_processes_no_longer_running_are_removed() {
     let db = root.join("sqlite/live.db");
     wal_with_uncheckpointed_rows(&db);
     let tmp = data.join("tmp");
-    // A process that is running and one that is not, each with a copy left in the folder. On Linux
-    // a copy's process is told by the pid in its name (pid 1 runs); on macOS and Windows by the
-    // lock beside it, which a running process holds (pluxy-sqlite-ro).
     #[cfg(not(any(windows, target_os = "macos")))]
     let dead = {
         let mut child = std::process::Command::new("true").spawn().unwrap();
@@ -713,7 +691,6 @@ fn every_string_from_a_database_or_rollout_is_capped_and_a_page_fits_a_frame() {
             assert!(t.len() <= MAX_TEXT + 3 && t.ends_with('…'), "{k}");
         }
     }
-    // A detail with a 2 MiB timestamp, role and call ID, and long metadata.
     let id = "019f1234-abcd-7000-8000-0000000000cc";
     let huge = "9".repeat(2 << 20);
     let line = json!({"timestamp": huge, "type": "response_item", "payload": {"type": "function_call_output", "call_id": huge, "output": "x"}});
@@ -779,7 +756,6 @@ fn linked_databases_and_index_are_skipped() {
     assert_eq!(page.sessions[0].title, "");
 }
 
-/// A database with one thread, `x`, at path (its folder made).
 fn one_thread_db(path: &Path) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     sql(
@@ -802,7 +778,6 @@ fn a_linked_sqlite_folder_is_skipped_with_a_warning_and_a_real_one_is_read() {
     assert!(page.sessions.is_empty());
     assert_eq!(page.warnings.len(), 1, "{:?}", page.warnings);
     assert!(page.warnings[0].contains("sqlite"), "{:?}", page.warnings);
-    // The same database in a real folder is read.
     let real = Root::new("real-sqlite");
     one_thread_db(&real.join("sqlite/other.db"));
     let page = list(&real, 0, 50);
@@ -836,7 +811,6 @@ fn linked_session_folders_are_skipped_with_a_warning_each_and_real_ones_are_read
         .iter()
         .any(|w| w.contains("sessions") && !w.contains("archived_sessions")));
     assert!(find_rollout(&root, live).is_none());
-    // The same files in real folders are listed, and found.
     let real = Root::new("real-sessions");
     write(&real.join(format!("sessions/rollout-{live}.jsonl")), "");
     write(
@@ -856,13 +830,11 @@ fn a_database_with_a_linked_wal_or_shm_is_skipped_with_a_warning() {
     }
     let _lock = COPY_ROOT.lock().unwrap_or_else(|e| e.into_inner());
     let outside = Root::new("linked-wal-outside");
-    // A real -wal beside the database is read (the control).
     let real = Root::new("real-wal");
     wal_with_uncheckpointed_rows(&real.join("sqlite/live.db"));
     let page = list(&real, 0, 50);
     assert!(page.warnings.is_empty(), "{:?}", page.warnings);
     assert_eq!(page.sessions.len(), 2);
-    // The same database whose -wal is a link to a copy elsewhere.
     let root = Root::new("linked-wal");
     let db = root.join("sqlite/live.db");
     wal_with_uncheckpointed_rows(&db);
@@ -873,7 +845,6 @@ fn a_database_with_a_linked_wal_or_shm_is_skipped_with_a_warning() {
     assert!(page.sessions.is_empty(), "{:?}", page.sessions);
     assert_eq!(page.warnings.len(), 1, "{:?}", page.warnings);
     assert!(page.warnings[0].contains("live.db") && page.warnings[0].contains("-wal"));
-    // A linked -shm, with a real -wal.
     let root = Root::new("linked-shm");
     let db = root.join("sqlite/live.db");
     wal_with_uncheckpointed_rows(&db);
@@ -884,7 +855,6 @@ fn a_database_with_a_linked_wal_or_shm_is_skipped_with_a_warning() {
     assert!(page.sessions.is_empty(), "{:?}", page.sessions);
     assert_eq!(page.warnings.len(), 1, "{:?}", page.warnings);
     assert!(page.warnings[0].contains("-shm"), "{:?}", page.warnings);
-    // detail reads nothing through them either.
     assert!(matches!(
         detail(&root, "b", 0, 50, &never),
         Err(DetailError::NotFound(_))
@@ -895,7 +865,6 @@ fn a_database_with_a_linked_wal_or_shm_is_skipped_with_a_warning() {
 fn a_thread_stored_as_local_uuid_is_found_by_either_form_of_its_id() {
     let root = Root::new("detail-local");
     let id = "019f1234-abcd-7000-8000-0000000000d1";
-    // The rollout's name does not carry the ID: only the row leads to its metadata.
     sql(
         &root.join("state_5.sqlite"),
         &format!(
@@ -909,7 +878,6 @@ fn a_thread_stored_as_local_uuid_is_found_by_either_form_of_its_id() {
         assert_eq!(d["cwd"], "/work", "{asked}");
         assert!(d["database"].as_str().unwrap().ends_with("state_5.sqlite"));
     }
-    // A row stored without the prefix is still found by both.
     let plain = Root::new("detail-plain");
     sql(
         &plain.join("state_5.sqlite"),
@@ -926,7 +894,6 @@ fn a_thread_stored_as_local_uuid_is_found_by_either_form_of_its_id() {
     }
 }
 
-/// A symbolic link at link to target: on Windows a folder link when target is a folder.
 fn make_link(target: impl AsRef<Path>, link: impl AsRef<Path>) -> std::io::Result<()> {
     #[cfg(unix)]
     return std::os::unix::fs::symlink(target, link);
@@ -938,8 +905,6 @@ fn make_link(target: impl AsRef<Path>, link: impl AsRef<Path>) -> std::io::Resul
     };
 }
 
-/// Windows: an entry in path's access list denying everyone (this user too) its bytes (`deny`), or
-/// that entry taken out again.
 #[cfg(windows)]
 fn deny_reading(path: &Path, deny: bool) {
     let args: &[&str] = if deny {
@@ -955,9 +920,6 @@ fn deny_reading(path: &Path, deny: bool) {
     assert!(out.status.success(), "{out:?}");
 }
 
-/// Whether this account may make symbolic links (on Windows that takes a privilege or Developer
-/// Mode). When it may not, says so on stderr: a test that needs links is then skipped, and the CI
-/// summary counts the skip.
 fn links_allowed() -> bool {
     #[cfg(unix)]
     return true;
@@ -980,7 +942,6 @@ fn links_allowed() -> bool {
 
 const EXPORT_ID: &str = "019f1234-abcd-7000-8000-0000000000e1";
 
-/// A rollout for EXPORT_ID in the usual place, holding bytes; its path.
 fn exported_rollout(root: &Path, bytes: &[u8]) -> PathBuf {
     let path = root.join(format!(
         "sessions/2026/08/04/rollout-2026-08-04T10-00-00-{EXPORT_ID}.jsonl"
@@ -995,7 +956,6 @@ fn export_name_is_the_old_apps_with_the_utc_date() {
     assert_eq!(export_name("abc", 0), "session-abc-1970-01-01.jsonl");
     assert_eq!(export_name("abc", 86_399), "session-abc-1970-01-01.jsonl");
     assert_eq!(export_name("abc", 86_400), "session-abc-1970-01-02.jsonl");
-    // 2000-02-29 and 2024-02-29 (leap days), 2023-11-14 22:13:20, the end of 1999 and 2100-03-01.
     assert_eq!(export_name("x", 951_782_400), "session-x-2000-02-29.jsonl");
     assert_eq!(
         export_name("x", 1_709_164_800),
@@ -1015,8 +975,6 @@ fn export_name_is_the_old_apps_with_the_utc_date() {
 #[test]
 fn export_gives_the_rollouts_bytes_exactly_as_they_are_on_disk() {
     let root = Root::new("export-bytes");
-    // No final newline, a CRLF, a NUL, multi-byte text and a line that is not JSON: nothing is
-    // parsed or normalised.
     let bytes = "{\"a\":\"é€😀\"}\r\n\0not json\n{\"b\":1}"
         .as_bytes()
         .to_vec();
@@ -1025,14 +983,12 @@ fn export_gives_the_rollouts_bytes_exactly_as_they_are_on_disk() {
         export_bytes(&root, EXPORT_ID),
         Ok((EXPORT_ID.to_string(), bytes.clone()))
     );
-    // `local:` is how a database may name it; the ID that comes back is without it.
     assert_eq!(
         export_bytes(&root, &format!("local:{EXPORT_ID}"))
             .unwrap()
             .0,
         EXPORT_ID
     );
-    // An empty rollout is an empty export.
     exported_rollout(&root, b"");
     assert_eq!(
         export_bytes(&root, EXPORT_ID),
@@ -1054,7 +1010,6 @@ fn export_takes_a_rollout_of_exactly_the_limit_and_refuses_one_byte_more_or_not_
     };
     assert!(m.contains("larger than 10 MiB"), "{m}");
     assert!(!m.contains(&*root.to_string_lossy()), "{m}");
-    // Not UTF-8: the old app had no raw JSONL for it either.
     fs::write(&path, b"{\"a\":1}\n\xff\xfe\n").unwrap();
     let Err(DetailError::Unavailable(m)) = export_bytes(&root, EXPORT_ID) else {
         panic!("a rollout that is not UTF-8 is unavailable");
@@ -1068,7 +1023,6 @@ fn export_finds_the_rollout_as_detail_does_and_refuses_what_detail_would_not_rea
     let root = Root::new("export-resolve");
     let outside = Root::new("export-resolve-outside");
     let canary = "canary-outside-file-text";
-    // A database names a rollout whose file name holds no session ID.
     let named = root.join("sessions/chosen.jsonl");
     write(&named, "{\"chosen\":true}\n");
     sql(
@@ -1093,8 +1047,6 @@ fn export_finds_the_rollout_as_detail_does_and_refuses_what_detail_would_not_rea
         Ok(("by-database".to_string(), b"{\"chosen\":true}\n".to_vec()))
     );
 
-    // The database's path leaves the Codex home: not read, as detail does not read it; the
-    // rollout that is in the home by its name is, as for detail.
     write(&outside.join("outside.jsonl"), canary);
     assert_eq!(
         detail(&root, EXPORT_ID, 0, 50, &never).unwrap()["rollout"],
@@ -1110,7 +1062,6 @@ fn export_finds_the_rollout_as_detail_does_and_refuses_what_detail_would_not_rea
         b"{\"inside\":true}\n"
     );
 
-    // A link in the home that points outside is not read, by a database's path or by name.
     if !links_allowed() {
         return;
     }

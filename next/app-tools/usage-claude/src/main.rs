@@ -7,8 +7,8 @@ use pluxy_usage::{produce, LineReader, Parser, Sink};
 use serde_json::Value;
 use std::path::{Component, Path, PathBuf};
 
-/// FNV-1a, 128 bits, of parts joined by the byte 0xff (never in UTF-8), as 32 hex digits: a hash
-/// that stays the same across Rust versions, as the hub keeps it.
+/// FNV-1a, 128 bits, of parts joined by the byte 0xff (never in UTF-8): a hash that stays the same
+/// across Rust versions.
 pub fn hash(parts: &[&str]) -> String {
     const OFFSET: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
     const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
@@ -23,7 +23,6 @@ pub fn hash(parts: &[&str]) -> String {
     format!("{h:032x}")
 }
 
-/// Whether s is a hash as `hash` writes it.
 fn is_hash(s: &str) -> bool {
     s.len() == 32 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
@@ -44,13 +43,10 @@ impl Parser for Claude {
             .is_some_and(|e| e.eq_ignore_ascii_case("jsonl"))
     }
 
-    /// Only an ID below a root names a transcript (`file_id_under`).
     fn file_id(&self, _path: &Path) -> Option<String> {
         None
     }
 
-    /// The path below root, its first folder replaced by the hash of its name; a file directly in
-    /// root is its name.
     fn file_id_under(&self, root: &Path, path: &Path) -> Option<String> {
         let parts: Vec<&str> = path
             .strip_prefix(root)
@@ -68,12 +64,8 @@ impl Parser for Claude {
         }
     }
 
-    /// The transcript id names: under the first root that has it, the project folder being the
-    /// one whose name hashes to the ID's first part.
     fn locate(&self, roots: &[PathBuf], id: &str) -> Option<PathBuf> {
         let parts: Vec<&str> = id.split('/').collect();
-        // Each part must be one plain name: not empty, `.` or `..`, and nothing Windows reads as
-        // more (a `\\` separator, a drive or a full path).
         let plain = |p: &&str| {
             let mut c = Path::new(p).components();
             matches!((c.next(), c.next()), (Some(std::path::Component::Normal(n)), None) if n == *p)

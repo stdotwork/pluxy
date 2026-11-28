@@ -1,7 +1,3 @@
-//! Selected targets: resolving a selected config file or a file in a selected root (either may be
-//! a link, as stow and chezmoi make), pinning what it resolves to, checking it again, and reading
-//! and writing the file through a handle on its folder (cap-std), never by a path again.
-
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
 #[cfg(unix)]
@@ -14,19 +10,11 @@ use sha2::{Digest, Sha256};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Component, Path, PathBuf};
 
-/// The largest file the library reads or writes: its backups must fit the vault's 512 KiB of
-/// base64.
 pub const MAX_FILE: usize = 256 << 10;
 
-/// The mode of a file the library creates on Linux and macOS (config files may hold keys); on
-/// Windows such a file is private (owned by this user, a protected access list allowing only this
-/// user and SYSTEM, as `pluxy-files` makes it).
 #[cfg(unix)]
 const NEW_FILE_MODE: u32 = 0o600;
 
-/// A file's permissions as the library records and gives them back: on Linux and macOS its
-/// permission bits (setuid, setgid and sticky left out), a JSON number; on Windows its access list
-/// in the system's text form (SDDL, protected or not), a JSON string.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mode(#[cfg(unix)] u32, #[cfg(windows)] String);
 
@@ -35,7 +23,6 @@ impl Mode {
         json!(self.0)
     }
 
-    /// The mode a record holds, None for null or one of another system's kind.
     pub fn from_json(v: &Value) -> Option<Mode> {
         #[cfg(unix)]
         return v.as_u64().map(|m| Mode((m & 0o777) as u32));
@@ -44,33 +31,20 @@ impl Mode {
     }
 }
 
-/// The permissions [`Target::replace`] gives the file it writes, from the file's own now, or the
-/// `mode` it is given when there is no file (else a new file's: 0600, private on Windows).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WriteMode {
-    /// The file's own permissions (clear, restore).
     Keep,
-    /// As `Keep`, with the group's and others' bits taken away; on Windows the file is made
-    /// private (apply: it writes a writer's values, a key among them).
     OwnerOnly,
-    /// The `mode` given, whatever the file's permissions now (a rollback: those the file had
-    /// before the write it undoes); as `Keep` when none is given.
     Exact,
 }
 
-/// What the person selected: a config file, or a file inside a selected root folder.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Selection {
-    /// A config file, itself possibly a link (the link is kept; its target is written).
     File(PathBuf),
-    /// A file inside a root folder, which may itself be a link; `path` is slash-separated parts
-    /// inside it, none of them a link.
     Root { root: PathBuf, path: String },
 }
 
 impl Selection {
-    /// The selection an operation's input names: `{"file": <absolute path>}` or
-    /// `{"root": <absolute path>, "path": <parts inside it>}`.
     pub fn from_json(v: &Value) -> Result<Selection, Error> {
         let o = v
             .as_object()
@@ -89,7 +63,6 @@ impl Selection {
     }
 }
 
-/// A file or folder's identity: its device and inode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Id {
     pub dev: u64,
@@ -97,8 +70,6 @@ pub struct Id {
 }
 
 impl Id {
-    /// The identity in m: on Windows the volume serial number and file index, which a metadata
-    /// read through a handle has (an error, never a panic, when one does not).
     pub(crate) fn of(m: &cap_std::fs::Metadata) -> Result<Id, Error> {
         #[cfg(unix)]
         return Ok(Id {
@@ -137,31 +108,20 @@ impl Id {
     }
 }
 
-/// What a selection resolved to when it was previewed: shown to the person in the operation's
-/// native confirmation (as the input of the write that carries it), and checked again before
-/// each write and after it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pin {
     pub selection: Selection,
-    /// The selected path's link text, when it is a link (the file's, or the root's).
     pub link: Option<String>,
-    /// The link's own identity.
     pub link_id: Option<Id>,
-    /// The root folder the selected root resolves to.
     pub root: Option<PathBuf>,
     pub root_id: Option<Id>,
-    /// The file written: what the selection resolves to.
     pub target: PathBuf,
-    /// The identity of the folder holding it.
     pub parent_id: Id,
-    /// The file's identity, None when it does not exist.
     pub file_id: Option<Id>,
-    /// The SHA-256 of its bytes, None when it does not exist.
     pub sha256: Option<String>,
 }
 
 impl Pin {
-    /// The pin as an operation's output shows it and a write's input carries it back.
     pub fn to_json(&self) -> Value {
         let (selected, path) = match &self.selection {
             Selection::File(f) => (f, None),
@@ -186,8 +146,6 @@ impl Pin {
         v
     }
 
-    /// A pin a write's input carries back: exactly the fields [`Pin::to_json`] writes, nothing
-    /// more, so an input cannot carry text the confirmation shows beside the pin.
     pub fn from_json(v: &Value) -> Result<Pin, Error> {
         let bad =
             |what: &str| Error::invalid_request(format!("a target's {what} is missing or wrong"));
@@ -250,8 +208,6 @@ impl Pin {
         })
     }
 
-    /// Whether other names the same resolution (everything but the file's identity and bytes,
-    /// which a write changes).
     fn same_place(&self, other: &Pin) -> bool {
         self.selection == other.selection
             && self.link == other.link
@@ -263,8 +219,6 @@ impl Pin {
     }
 }
 
-/// The JSON Schema of a pin, in the host's schema subset, for a writer's operation inputs
-/// (`"items"` of its `targets`): exactly the fields [`Pin::to_json`] writes.
 pub fn pin_schema() -> Value {
     let path = json!({"type": "string", "minLength": 1, "maxLength": 4096});
     let id = json!({"type": ["string", "null"], "maxLength": 41});
@@ -289,7 +243,6 @@ pub fn pin_schema() -> Value {
     })
 }
 
-/// The SHA-256 of bytes, in lower-case hexadecimal.
 pub fn sha256(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
@@ -297,7 +250,6 @@ pub fn sha256(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// A file's SHA-256, None when it does not exist.
 pub fn sha256_of(image: Option<&[u8]>) -> Option<String> {
     image.map(sha256)
 }
@@ -306,7 +258,6 @@ pub(crate) fn io(what: &str, e: std::io::Error) -> Error {
     Error::unavailable(format!("{what}: {e}"))
 }
 
-/// The error for a selection that resolves differently than when it was previewed.
 pub(crate) fn changed(target: &Path, what: &str) -> Error {
     Error::invalid_request(format!(
         "the target changed since the preview ({what}): {}; preview it again",
@@ -314,8 +265,6 @@ pub(crate) fn changed(target: &Path, what: &str) -> Error {
     ))
 }
 
-/// An absolute path with no `.` or `..` parts, as UTF-8 (on Windows, not in a WSL distribution:
-/// see [`in_wsl`]).
 fn absolute(p: &Path, what: &str) -> Result<(), Error> {
     let ok = p.is_absolute()
         && p.to_str().is_some()
@@ -333,9 +282,6 @@ fn absolute(p: &Path, what: &str) -> Result<(), Error> {
     windows_plain(p)
 }
 
-/// On Windows, refuses a path whose names Windows would read as another file (a stream, a device,
-/// a name it trims: see [`pluxy_files::windows_name_problem`]), or one in a device namespace
-/// (`\\.\…`, `\\?\GLOBALROOT\…`) rather than on a drive or a share.
 fn windows_plain(p: &Path) -> Result<(), Error> {
     #[cfg(windows)]
     for c in p.components() {
@@ -364,8 +310,6 @@ fn windows_plain(p: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// Whether path is inside a WSL distribution as Windows reaches it (`\\wsl.localhost\…` or
-/// `\\wsl$\…`, in any case, either slash, also after `\\?\UNC\`).
 pub(crate) fn in_wsl(path: &str) -> bool {
     let p = path.replace('/', "\\").to_ascii_lowercase();
     let share = p
@@ -383,8 +327,6 @@ pub(crate) fn in_wsl(path: &str) -> bool {
     })
 }
 
-/// On Windows, refuses a path inside a WSL distribution: the package's Linux program serves those,
-/// inside the distribution, never Windows writes over its network share.
 fn not_in_wsl(p: &Path) -> Result<(), Error> {
     if cfg!(windows) && in_wsl(&p.to_string_lossy()) {
         return Err(Error::invalid_request(format!(
@@ -395,12 +337,10 @@ fn not_in_wsl(p: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// The folder holding p, or p itself for a root.
 fn folder_of(p: &Path) -> &Path {
     p.parent().unwrap_or(p)
 }
 
-/// Opens folder by its (resolved) path.
 pub(crate) fn open_dir(folder: &Path) -> Result<Dir, Error> {
     Dir::open_ambient_dir(folder, ambient_authority())
         .map_err(|e| io(&format!("{}", folder.display()), e))
@@ -413,7 +353,6 @@ pub(crate) fn dir_id(d: &Dir, at: &Path) -> Result<Id, Error> {
     Id::of(&m)
 }
 
-/// The link at name in d: its text and identity, or None when name is not a link (or missing).
 fn link_at(d: &Dir, name: &Path, at: &Path) -> Result<Option<(String, Id)>, Error> {
     match d.symlink_metadata(name) {
         Ok(m) if m.file_type().is_symlink() => {
@@ -431,10 +370,9 @@ fn link_at(d: &Dir, name: &Path, at: &Path) -> Result<Option<(String, Id)>, Erro
     }
 }
 
-/// The name the file `name` in d has on disk, so an existing file is written under its own name:
-/// where the file system ignores case (as macOS and Windows do by default), or Windows reads a short
-/// (8.3) name, the selected spelling can name a file whose own name differs, and a rename to the
-/// selected spelling would change it. name itself when nothing is there (and on Linux).
+/// where the file system ignores case (as macOS and Windows do by default), or Windows reads a
+/// short (8.3) name, the selected spelling can name a file whose own name differs, and a rename to
+/// the selected spelling would change it.
 fn on_disk_name(d: &Dir, name: &Path, at: &Path) -> Result<PathBuf, Error> {
     #[cfg(target_os = "linux")]
     {
@@ -457,8 +395,6 @@ fn on_disk_name(d: &Dir, name: &Path, at: &Path) -> Result<PathBuf, Error> {
             }
             names.push(n);
         }
-        // The same file under another spelling: those equal but for case first, then (for a
-        // short name) any.
         let lower = |n: &std::ffi::OsStr| n.to_string_lossy().to_lowercase();
         let wanted = lower(name.as_os_str());
         let (alike, rest): (Vec<_>, Vec<_>) = names.into_iter().partition(|n| lower(n) == wanted);
@@ -473,7 +409,6 @@ fn on_disk_name(d: &Dir, name: &Path, at: &Path) -> Result<PathBuf, Error> {
     }
 }
 
-/// The resolved, canonical path of an existing path.
 fn canonical(p: &Path) -> Result<PathBuf, Error> {
     let c = std::fs::canonicalize(p).map_err(|e| match e.kind() {
         ErrorKind::NotFound => Error::invalid_request(format!(
@@ -493,7 +428,6 @@ fn canonical(p: &Path) -> Result<PathBuf, Error> {
     Ok(c)
 }
 
-/// The mount points and types in `/proc/self/mountinfo` text, mount points unescaped (`\040`).
 #[cfg(target_os = "linux")]
 fn mounts(text: &str) -> Vec<(PathBuf, String)> {
     let unescape = |s: &str| {
@@ -531,16 +465,11 @@ fn mounts(text: &str) -> Vec<(PathBuf, String)> {
         .collect()
 }
 
-/// The types WSL mounts Windows drives with.
 #[cfg(target_os = "linux")]
 fn windows_type(fstype: &str) -> bool {
     matches!(fstype, "drvfs" | "9p" | "virtiofs")
 }
 
-/// Whether path (absolute and resolved) is on a Windows drive, by `/proc/self/mountinfo` text: the
-/// mount holding it (the last of the longest mount points it is inside) is of a type WSL mounts
-/// drives with, or is mounted in the folder WSL mounts the drives in (the automount root: the
-/// folder holding a drive mount, one whose last part is one letter), as `/mnt/wsl` is.
 #[cfg(target_os = "linux")]
 pub(crate) fn on_windows_drive(mountinfo: &str, path: &Path) -> bool {
     let all = mounts(mountinfo);
@@ -571,12 +500,10 @@ pub(crate) fn on_windows_drive(mountinfo: &str, path: &Path) -> bool {
 
 #[cfg(all(test, target_os = "linux"))]
 thread_local! {
-    /// Unit tests only: this thread runs as in WSL, with these mounts (`/proc/self/mountinfo` text).
     pub(crate) static WSL_MOUNTS: std::cell::RefCell<Option<String>> =
         const { std::cell::RefCell::new(None) };
 }
 
-/// In WSL (the host set `PLUXY_ENVIRONMENT`), the mounts now; None elsewhere.
 #[cfg(target_os = "linux")]
 fn wsl_mounts() -> Result<Option<String>, Error> {
     #[cfg(test)]
@@ -591,17 +518,12 @@ fn wsl_mounts() -> Result<Option<String>, Error> {
         .map_err(|e| io("/proc/self/mountinfo", e))
 }
 
-/// Off Linux, nothing is refused: WSL runs Linux programs, and `lib/program` refuses
-/// `PLUXY_ENVIRONMENT` anywhere but Linux.
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn refuse_windows_drive(_paths: &[&Path]) -> Result<(), Error> {
     Ok(())
 }
 
-/// In WSL (the host set `PLUXY_ENVIRONMENT`), refuses paths (resolved folders, and the file itself,
-/// which may be a mount of its own) on a Windows drive:
-/// without its metadata mode, a drive keeps no owner-only permission bits, and Windows' own
-/// writer already sets up its files.
+/// In WSL, without its metadata mode, a drive keeps no owner-only permission bits.
 #[cfg(target_os = "linux")]
 pub(crate) fn refuse_windows_drive(paths: &[&Path]) -> Result<(), Error> {
     let Some(info) = wsl_mounts()? else {
@@ -615,11 +537,8 @@ pub(crate) fn refuse_windows_drive(paths: &[&Path]) -> Result<(), Error> {
     Ok(())
 }
 
-/// A selected root resolved now: its link (text and identity) when it is one, the folder it
-/// resolves to, opened, and that folder's identity.
 pub(crate) type Root = (Option<(String, Id)>, PathBuf, Dir, Id);
 
-/// Resolves a selected root now (see [`Root`]).
 pub(crate) fn open_root(root: &Path) -> Result<Root, Error> {
     absolute(root, "selected root")?;
     let (rparent, rname) = (folder_of(root), root.file_name().unwrap_or_default());
@@ -631,19 +550,14 @@ pub(crate) fn open_root(root: &Path) -> Result<Root, Error> {
     Ok((link, croot, dir, root_id))
 }
 
-/// A selection resolved now: the pin, and a handle on the target's folder with the file's name.
 pub struct Target {
     pub pin: Pin,
     dir: Dir,
     name: PathBuf,
-    /// Opened at the pinned target itself ([`Target::pinned`]), not through the selection.
     pinned: bool,
 }
 
 impl Target {
-    /// Resolves selection now and pins what it resolves to, reading the file's bytes for its
-    /// SHA-256. A file inside a root that is a link, a part that leaves the root and anything
-    /// that is not a regular file are refused.
     pub fn resolve(selection: &Selection) -> Result<Target, Error> {
         match selection {
             Selection::File(f) => {
@@ -677,8 +591,6 @@ impl Target {
                         .iter()
                         .any(|p| p.is_empty() || *p == "." || *p == "..")
                     || path.contains('\0')
-                    // A backslash is a separator on Windows: refused everywhere, so a part never
-                    // holds a `..` or a link the checks below would not see.
                     || path.contains('\\')
                 {
                     return Err(Error::invalid_request(format!(
@@ -726,7 +638,6 @@ impl Target {
                 let mut target = croot.clone();
                 target.extend(&parts[..parts.len() - 1]);
                 target.push(&last);
-                // A folder inside the root, or the file itself, may be a mount of its own.
                 refuse_windows_drive(&[&at, &target])?;
                 let parent_id = dir_id(&dir, &at)?;
                 Target::finish(
@@ -775,8 +686,6 @@ impl Target {
         Ok(t)
     }
 
-    /// Resolves pin's selection again: the target, if it still resolves exactly as pinned, the
-    /// file's identity and bytes included.
     pub fn open(pin: &Pin) -> Result<Target, Error> {
         let t = Target::place(pin)?;
         if t.pin.file_id != pin.file_id {
@@ -791,8 +700,6 @@ impl Target {
         Ok(t)
     }
 
-    /// Resolves pin's selection again: the target, if it still resolves to the same place as
-    /// pinned, whatever its file's identity and bytes are now.
     pub fn place(pin: &Pin) -> Result<Target, Error> {
         let t = Target::resolve(&pin.selection)?;
         if !t.pin.same_place(pin) {
@@ -801,9 +708,6 @@ impl Target {
         Ok(t)
     }
 
-    /// The file pin names, opened at its pinned target path, whatever the selection resolves to
-    /// now: for reconciling what a journal wrote there. The target's folder must still be the
-    /// pinned one.
     pub fn pinned(pin: &Pin) -> Result<Target, Error> {
         let folder = folder_of(&pin.target);
         refuse_windows_drive(&[&canonical(folder)?, &pin.target])?;
@@ -824,9 +728,6 @@ impl Target {
         Ok(t)
     }
 
-    /// Whether the selection still resolves to this target's folder and name, as pinned (the
-    /// file itself is checked by the caller); for a [`Target::pinned`] one, whether the target's
-    /// folder path still opens the pinned folder.
     pub fn check_place(&self) -> Result<(), Error> {
         if self.pinned {
             let folder = folder_of(&self.pin.target);
@@ -845,7 +746,6 @@ impl Target {
         Ok(())
     }
 
-    /// The file's identity and bytes now, through the folder handle; (None, None) when missing.
     pub fn read_now(&self) -> Result<(Option<Id>, Option<Vec<u8>>), Error> {
         let at = &self.pin.target;
         let m = match self.dir.symlink_metadata(&self.name) {
@@ -890,7 +790,6 @@ impl Target {
         Ok((Some(Id::of(&m)?), Some(bytes)))
     }
 
-    /// The file's permissions now (see [`Mode`]), None when missing.
     pub fn mode_now(&self) -> Result<Option<Mode>, Error> {
         let at = &self.pin.target;
         let m = match self.dir.symlink_metadata(&self.name) {
@@ -903,7 +802,6 @@ impl Target {
             use cap_std::fs::PermissionsExt as _;
             Ok(Some(Mode(m.permissions().mode() & 0o777)))
         }
-        // The access list is read on the file itself, checked to be the one just looked at.
         #[cfg(windows)]
         {
             if m.file_type().is_symlink() || !m.is_file() {
@@ -928,16 +826,10 @@ impl Target {
         }
     }
 
-    /// Removes temporary files a write left beside the target (`.<name>.pluxy-<hex>.tmp`, as
-    /// [`Target::replace`] names them) when the program stopped between writing one and renaming
-    /// it; they may hold the new bytes. The names removed.
     pub fn remove_temps(&self) -> Result<Vec<String>, Error> {
         remove_temps_in(&self.dir, &self.name, &self.pin.target)
     }
 
-    /// The same, for a pin whose target cannot be opened as a [`Target`] now (it became a link,
-    /// or grew past the size limit): through the pinned folder, never reading the file. The
-    /// folder must still be the pinned one.
     pub fn remove_temps_of(pin: &Pin) -> Result<Vec<String>, Error> {
         let folder = folder_of(&pin.target);
         let dir = open_dir(folder)?;
@@ -948,20 +840,11 @@ impl Target {
         remove_temps_in(&dir, &name, &pin.target)
     }
 
-    /// Whether the file is now the one expected: its identity (when given) and its SHA-256.
     fn is(&self, id: Option<Option<Id>>, sha: &Option<String>) -> Result<bool, Error> {
         let (now_id, bytes) = self.read_now()?;
         Ok(id.is_none_or(|id| id == now_id) && sha256_of(bytes.as_deref()) == *sha)
     }
 
-    /// Replaces the file, which must still have identity `from_id` (when given) and SHA-256
-    /// `from`, with bytes (or removes it, for None): a new file in the same folder, renamed over
-    /// it, so a link to it stays a link. The selection's resolution is checked again before the
-    /// rename and after it, and the file after the write must be the one written. Returns the
-    /// new file's identity (None once removed). The new file's permission bits (setuid, setgid
-    /// and sticky left out) follow `rule` (see [`WriteMode`]); it is written 0600 and given them
-    /// just before the rename. It is a new file: hard links to the old one keep the old bytes, and
-    /// its owner, ACLs and extended attributes are not copied.
     pub fn replace(
         &self,
         from_id: Option<Option<Id>>,
@@ -1007,7 +890,6 @@ impl Target {
                 MAX_FILE >> 10
             ))));
         }
-        // The permissions now; failing to read them fails the write (never taken as no file).
         let now = self.mode_now().map_err(before)?;
         let give = protection(rule, mode, now);
         let tmp = PathBuf::from(format!(
@@ -1050,9 +932,6 @@ impl Target {
         Ok(Some(new_id))
     }
 
-    /// Writes bytes to a new file tmp beside the target, readable only by this user (0600; on
-    /// Windows private, and open to no other handle) until the caller gives it the target's
-    /// permissions just before renaming it: its identity and handle.
     pub(crate) fn write_temp(
         &self,
         tmp: &Path,
@@ -1065,17 +944,14 @@ impl Target {
         Ok((Id::of(&m)?, f.into_std()))
     }
 
-    /// Flushes the folder, so a rename or removal in it lasts.
     fn sync(&self) -> Result<(), Error> {
         sync_dir(&self.dir).map_err(|e| io(&format!("{}", self.pin.target.display()), e))
     }
 }
 
-/// The permissions a written file gets (see [`WriteMode`]): on Linux and macOS its bits.
 #[cfg(unix)]
 type Give = u32;
 
-/// On Windows an access list in SDDL, or None to keep it private (as the temporary file is made).
 #[cfg(windows)]
 type Give = Option<String>;
 
@@ -1103,7 +979,6 @@ fn protection(rule: WriteMode, given: Option<&Mode>, now: Option<Mode>) -> Give 
     }
 }
 
-/// Gives the written file f its permissions.
 fn protect(f: &std::fs::File, give: &Give) -> std::io::Result<()> {
     #[cfg(unix)]
     {
@@ -1117,10 +992,6 @@ fn protect(f: &std::fs::File, give: &Give) -> std::io::Result<()> {
     }
 }
 
-/// Writes bytes to a new file tmp in dir, private from the moment it is made (on Linux and macOS
-/// created 0600; on Windows created with its protected list in one step, relative to dir's handle,
-/// and shared with no other handle, so nothing else can open it until it is renamed and closed),
-/// and flushes it: its handle, which on Windows the rename goes through ([`rename_temp`]).
 pub(crate) fn write_private_temp(
     dir: &Dir,
     tmp: &Path,
@@ -1149,15 +1020,12 @@ pub(crate) fn write_private_temp(
     Ok(f)
 }
 
-/// Windows: dir's handle as a File, borrowed (the ManuallyDrop never closes it).
 #[cfg(windows)]
 pub(crate) fn borrowed(dir: &Dir) -> std::mem::ManuallyDrop<std::fs::File> {
     use std::os::windows::io::{AsRawHandle, FromRawHandle};
     std::mem::ManuallyDrop::new(unsafe { std::fs::File::from_raw_handle(dir.as_raw_handle()) })
 }
 
-/// Renames the temporary file tmp in dir, open as f, to name, replacing what is there: on Linux
-/// and macOS through dir's handle, on Windows through f's own handle (no other could open it).
 pub(crate) fn rename_temp(
     f: std::fs::File,
     dir: &Dir,
@@ -1178,8 +1046,8 @@ pub(crate) fn rename_temp(
     }
 }
 
-/// Flushes dir, so a rename or removal in it lasts. Windows flushes a folder's entries with the
-/// file system's own log; a folder cannot be flushed through a handle opened to read it.
+/// Windows flushes a folder's entries with the file system's own log; a folder cannot be flushed
+/// through a handle opened to read it.
 pub(crate) fn sync_dir(dir: &Dir) -> std::io::Result<()> {
     #[cfg(unix)]
     return dir.open(".").and_then(|f| f.sync_all());
@@ -1190,22 +1058,18 @@ pub(crate) fn sync_dir(dir: &Dir) -> std::io::Result<()> {
     }
 }
 
-/// A failed [`Target::replace`]: why, and, when the file was already replaced (or removed), the
-/// identity of what is there now, so the caller puts it back.
 #[derive(Debug)]
 pub struct Failed {
     pub error: Error,
     pub written: Option<Option<Id>>,
 }
 
-/// 16 random hexadecimal digits.
 pub(crate) fn random_hex() -> Result<String, Error> {
     let mut b = [0u8; 8];
     getrandom::fill(&mut b).map_err(|e| Error::unavailable(format!("no randomness: {e}")))?;
     Ok(b.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// Removes the temporary files of a write to `name` in `dir` (`.<name>.pluxy-<16 hex>.tmp`).
 fn remove_temps_in(dir: &Dir, name: &Path, at: &Path) -> Result<Vec<String>, Error> {
     let prefix = format!(".{}.pluxy-", name.to_string_lossy());
     let mut removed = Vec::new();

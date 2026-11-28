@@ -33,7 +33,6 @@ fn only_apply_receives_the_key_and_writes_ask_each_time() {
     for id in ["apply", "clear", "restore"] {
         let o = operation(id);
         assert_eq!(o["effect"], "write");
-        // The confirmation shows the description: it says what a same-instant edit risks.
         assert!(o["description"].as_str().unwrap().ends_with(
             "Saving replaces the file; an edit made in the same instant by another program may be lost."
         ));

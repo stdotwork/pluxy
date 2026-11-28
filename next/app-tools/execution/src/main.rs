@@ -26,15 +26,11 @@ impl Handler for Execution {
     fn call(&self, call: &Call) -> Result<Value, Error> {
         match call.op.as_str() {
             "terminals" => Ok(recipe::terminals(&call.input)),
-            // Another package (a tool's import, or a page's) prepares only open launches: a
-            // terminal or direct preparation answers whether programs and folders exist.
             "prepare" if imported(&call.chain) && call.input["kind"] != "open" => Err(Error::new(
                 "permission",
                 "another package prepares only open launches",
             )),
             "prepare" => recipe::prepare(&call.input),
-            // The host spawns exactly the launch it confirmed for this call; nothing of it is
-            // named here.
             "launch" => {
                 launch_fits(&call.input)?;
                 call.spawn()
@@ -46,9 +42,6 @@ impl Handler for Execution {
     }
 }
 
-/// What launch input is on this system: whether it is a terminal launch made by this program, and
-/// whether it is an app launch (Windows' `app` mode, macOS' `/usr/bin/open -a <bundle>`). Linux
-/// has neither: its terminals are the person's own programs.
 #[cfg(not(target_os = "linux"))]
 fn shape(input: &Value) -> (bool, bool) {
     let argv = input["argv"]
@@ -71,9 +64,6 @@ fn shape(_: &Value) -> (bool, bool) {
     (false, false)
 }
 
-/// Refused before the host is asked, on Windows and macOS: a terminal launch with standard input
-/// (the window's input is the keyboard), and an app launch with anything but the app (no
-/// environment, input, secret or managed lifetime: the system starts the app with its own).
 fn launch_fits(input: &Value) -> Result<(), Error> {
     let (terminal, app) = shape(input);
     fits(input, terminal, app)?;
@@ -82,12 +72,6 @@ fn launch_fits(input: &Value) -> Result<(), Error> {
     Ok(())
 }
 
-/// Where a terminal launch's program must be in its argv, the argument its terminal runs, or None
-/// for a launch that is not a terminal's: on Linux right after the exec flag of a terminal of
-/// `recipe::TERMINALS`, when argv starts with that flag (a launch of such a terminal whose argv
-/// does not, and that names no program, runs no command of the launch's: a direct launch of the
-/// terminal); on macOS right after `--`. The host checks the program a launch names as the file
-/// its terminal runs.
 #[cfg(target_os = "linux")]
 fn program_at(input: &Value, _: bool) -> Result<Option<usize>, Error> {
     let executable = std::path::Path::new(input["executable"].as_str().unwrap_or_default());
@@ -131,8 +115,6 @@ fn program_at(input: &Value, terminal: bool) -> Result<Option<usize>, Error> {
     }
 }
 
-/// Refused unless a terminal launch (at: where its program must be) names as its program the
-/// argument at at, and a launch that is not a terminal's (None) names no program.
 #[cfg(not(windows))]
 fn program_fits(input: &Value, at: Option<usize>) -> Result<(), Error> {
     let program = input.get("program");
@@ -159,7 +141,6 @@ fn fits(input: &Value, terminal: bool, app: bool) -> Result<(), Error> {
             "a terminal launch takes no standard input: its input is the keyboard",
         ));
     }
-    // An environment that sets, unsets, inherits and gives nothing.
     let empty = |v: &Value| {
         v.as_object().is_some_and(|o| o.is_empty()) || v.as_array().is_some_and(|a| a.is_empty())
     };
@@ -179,14 +160,10 @@ fn fits(input: &Value, terminal: bool, app: bool) -> Result<(), Error> {
     Ok(())
 }
 
-/// Whether a call with chain came through another package: its chain is not the app's window
-/// alone.
 fn imported(chain: &[Value]) -> bool {
     !(chain.len() == 1 && chain[0]["kind"] == "main")
 }
 
-/// A runtime request of one of ops for the call's input, refused for any other op: a read call
-/// never stops or restarts a runtime, whatever its input says.
 fn runtime(call: &Call, ops: &[&str]) -> Result<Value, Error> {
     let op = call.input["op"].as_str().unwrap_or_default();
     if !ops.contains(&op) {
@@ -211,10 +188,7 @@ mod platform_tests;
 #[path = "fits_tests.rs"]
 mod fits_tests;
 
-/// A name for a test's own folder that no other folder of this test run has: the process, the
-/// time and a count. The time alone is not enough: on macOS it moves in whole microseconds, so two
-/// tests that start at once read the same time and, named by it, share a folder, which the first
-/// to finish removes under the other.
+/// on macOS it moves in whole microseconds, so two tests that start at once read the same time.
 #[cfg(test)]
 pub(crate) fn test_folder_name(prefix: &str) -> String {
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -231,8 +205,6 @@ pub(crate) fn test_folder_name(prefix: &str) -> String {
 }
 
 fn main() -> std::io::Result<()> {
-    // A launch mode: the app runs this program as a confirmed launch with arguments; as a tool it
-    // gets none.
     #[cfg(not(target_os = "linux"))]
     {
         let args: Vec<String> = match std::env::args_os()

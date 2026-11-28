@@ -1,5 +1,3 @@
-//! Expected bytes are written out by hand, never worked out by the code under test.
-
 use crate::settings::{apply, parse, read_back, split_one_m, Checked, Settings};
 use pluxy_transactions::Merge;
 use serde_json::{json, Value};
@@ -43,9 +41,6 @@ fn applied() -> String {
 
 #[test]
 fn apply_writes_claude_codes_variables_and_keeps_everything_else() {
-    // haiku's typed [1m] counts as its 1M switch; an empty fable follows sonnet (its own switch
-    // ignored); an empty subagent model leaves the variable out; the person's API key and
-    // ANTHROPIC_MODEL go; their timeout, their big number and the key order stay.
     let want = r#"{
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "env": {
@@ -92,7 +87,6 @@ fn apply_to_no_file_starts_from_an_empty_object_and_empty_choices_remove_their_k
     let v: Value = serde_json::from_slice(&out).unwrap();
     assert!(v.get("model").is_none());
     assert_eq!(v["env"]["CLAUDE_CODE_SUBAGENT_MODEL"], "worker");
-    // Applying again with an empty subagent model takes it out.
     i["subagent_model"] = json!("");
     let again: Value = serde_json::from_slice(&apply(Some(&out), &settings(&i)).unwrap()).unwrap();
     assert!(again["env"].get("CLAUDE_CODE_SUBAGENT_MODEL").is_none());

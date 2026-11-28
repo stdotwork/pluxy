@@ -15,7 +15,6 @@ fn tmp(name: &str) -> std::path::PathBuf {
     d
 }
 
-/// An environment holding only vars.
 fn env(vars: &[(&str, &Path)]) -> impl Fn(&str) -> Option<OsString> {
     let vars: Vec<(String, OsString)> = vars
         .iter()
@@ -28,7 +27,6 @@ fn env(vars: &[(&str, &Path)]) -> impl Fn(&str) -> Option<OsString> {
 fn a_missing_library_is_named_for_the_folders_operation_whatever_is_missing_above_it() {
     let home = tmp("missing");
     let threep = home.join(".config/Claude-3p");
-    // No ~/.config/Claude-3p at all, then the folder without its library: both name the library.
     for _ in 0..2 {
         let e = default_selections("linux", &env(&[("HOME", &home)])).unwrap_err();
         assert!(e.message.contains(MISSING_LIBRARY), "{e}");
@@ -36,7 +34,6 @@ fn a_missing_library_is_named_for_the_folders_operation_whatever_is_missing_abov
         std::fs::create_dir_all(&threep).unwrap();
     }
     assert!(!threep.join("configLibrary").exists(), "a folder was made");
-    // With the library: the three files.
     std::fs::create_dir(threep.join("configLibrary")).unwrap();
     let s = default_selections("linux", &env(&[("HOME", &home)])).unwrap();
     assert_eq!(
@@ -50,8 +47,6 @@ fn a_missing_library_is_named_for_the_folders_operation_whatever_is_missing_abov
 #[cfg(unix)]
 #[test]
 fn something_else_where_the_library_or_its_folder_should_be_is_not_called_missing() {
-    // A link to nowhere as the library, or as the third-party folder: the preview names what it
-    // finds instead of offering to create a folder over it.
     let home = tmp("dangling");
     let threep = home.join(".config/Claude-3p");
     std::fs::create_dir_all(&threep).unwrap();
@@ -73,7 +68,6 @@ fn files_claude_desktop_would_not_take_are_reported_not_refused() {
     assert_eq!(v["state"], "not-configured");
 }
 
-/// A preview whose pins say sha256 of pinned, and then the bytes read.
 fn read_of(pinned: &[&[u8]; 3], read: &[&[u8]; 3]) -> (Value, [Option<Vec<u8>>; 3]) {
     (
         json!({"targets": pinned.iter().map(|p| json!({"sha256": sha256_of(Some(p))})).collect::<Vec<_>>()}),
@@ -105,8 +99,6 @@ fn settings_read_back_are_the_pinned_files_or_the_read_is_refused() {
 
 #[test]
 fn the_third_party_folder_is_where_claude_desktop_keeps_it_on_each_system() {
-    // Anthropic's data-storage page: ~/.config/Claude-3p, ~/Library/Application Support/Claude-3p
-    // and %LOCALAPPDATA%\Claude-3p.
     let home = tmp("threep-home");
     let local = tmp("threep-local");
     let both = env(&[("HOME", &home), ("LOCALAPPDATA", &local)]);
@@ -124,7 +116,6 @@ fn the_third_party_folder_is_where_claude_desktop_keeps_it_on_each_system() {
         threep_in("windows", &both).unwrap(),
         local.join("Claude-3p")
     );
-    // Windows reads LOCALAPPDATA, never HOME: none, or one that is not a full path, is refused.
     for e in [
         threep_in("windows", &env(&[("HOME", &home)])).unwrap_err(),
         threep_in("windows", &env(&[("LOCALAPPDATA", Path::new("AppData"))])).unwrap_err(),
@@ -146,21 +137,18 @@ fn on_windows_10_the_msix_packages_folder_is_taken_only_when_it_alone_exists() {
         .join("LocalCache")
         .join("Local")
         .join("Claude-3p");
-    // Neither yet: the plain folder, which `folders` creates.
     assert_eq!(
         threep_in("windows", &vars).unwrap(),
         local.join("Claude-3p")
     );
     std::fs::create_dir_all(&packaged).unwrap();
     assert_eq!(threep_in("windows", &vars).unwrap(), packaged);
-    // The selections name the package's library, and say it is missing there.
     let e = default_selections("windows", &vars).unwrap_err();
     assert!(
         e.message
             .contains(&packaged.join("configLibrary").display().to_string()),
         "{e}"
     );
-    // After an upgrade to Windows 11 the plain folder is Claude Desktop's; the old one stays.
     std::fs::create_dir(local.join("Claude-3p")).unwrap();
     assert_eq!(
         threep_in("windows", &vars).unwrap(),
@@ -175,7 +163,6 @@ fn the_recipe_starts_claude_desktop_as_each_system_installs_it() {
     let apps = tmp("recipe-apps");
     let program = |os: &str| recipe(os, &home, &apps).map(|r| r["program"].clone());
     assert_eq!(program("linux").unwrap(), "claude-desktop");
-    // macOS: the bundle in the system's applications folder, else the home folder's.
     let system = apps.join("Claude.app");
     let own = home.join("Applications").join("Claude.app");
     assert_eq!(program("macos").unwrap(), json!(system));
@@ -188,7 +175,6 @@ fn the_recipe_starts_claude_desktop_as_each_system_installs_it() {
         (r["kind"].clone(), r["args"].clone(), r["cwd"].clone()),
         (json!("direct"), json!([]), json!(home))
     );
-    // Windows: nothing documented to start, said so.
     let e = program("windows").unwrap_err();
     assert_eq!(e.code, "unsupported");
     assert!(e.message.contains("Start menu"), "{e}");
@@ -204,7 +190,6 @@ fn the_library_folder_is_made_private_with_the_folders_above_it() {
     assert!(pluxy_files::is_private(&library).unwrap());
     #[cfg(unix)]
     assert!(pluxy_files::is_private(library.parent().unwrap()).unwrap());
-    // Made again meanwhile (by Claude Desktop): taken as it is.
     make_library(&library).unwrap();
     std::fs::remove_dir(&library).unwrap();
     std::fs::write(&library, "").unwrap();

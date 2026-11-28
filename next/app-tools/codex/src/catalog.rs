@@ -3,16 +3,10 @@ use pluxy_transactions::{Json as JsonFile, MAX_FILE};
 use serde_json::{json, Map, Value};
 use std::sync::OnceLock;
 
-/// The catalog's file name, beside config.toml by default.
 pub const FILE: &str = "pluxy-model-catalog.json";
 
-/// pluxy's Codex client templates, embedded: refreshed with the core's (docs/map.md, "Codex client
-/// catalog").
 const TEMPLATES: &str = include_str!("../../../extensions/codex/client_models.json");
 
-/// The fields a new entry takes from its template: those Codex requires and those that shape
-/// how it drives the model. The template's other model messages are left out: a full template
-/// is about 88 KB and the catalog at most 256 KiB.
 const FROM_TEMPLATE: [&str; 24] = [
     "slug",
     "display_name",
@@ -40,8 +34,6 @@ const FROM_TEMPLATE: [&str; 24] = [
     "default_reasoning_summary",
 ];
 
-/// What a model served by another provider than Codex's gets instead of its template's value,
-/// as the core does for the same catalog.
 fn non_codex() -> [(&'static str, Value); 4] {
     [
         ("apply_patch_tool_type", Value::Null),
@@ -51,7 +43,6 @@ fn non_codex() -> [(&'static str, Value); 4] {
     ]
 }
 
-/// The reasoning efforts Codex knows, and the description a level the template lacks gets.
 const EFFORTS: [(&str, &str); 8] = [
     ("none", "No reasoning"),
     ("minimal", "Minimal reasoning effort"),
@@ -63,10 +54,8 @@ const EFFORTS: [(&str, &str); 8] = [
     ("ultra", "Ultra reasoning effort"),
 ];
 const MODALITIES: [&str; 3] = ["text", "image", "audio"];
-/// The longest name or description (the old app's limit) and system prompt.
 const TEXT_MAX: usize = 4000;
 const PROMPT_MAX: usize = 32 << 10;
-/// The most models one catalog lists.
 pub const MODELS_MAX: usize = 64;
 
 fn templates() -> &'static Map<String, Value> {
@@ -86,8 +75,6 @@ fn refuse(why: impl std::fmt::Display) -> Error {
     Error::invalid_request(format!("this is not a Codex model catalog: {why}"))
 }
 
-/// The catalog in bytes (None, or only white space: no catalog yet), refused unless it is one
-/// Codex reads: a JSON object whose `models` is a list of objects, each with a string `slug`.
 pub fn parse(bytes: Option<&[u8]>) -> Result<Option<Map<String, Value>>, Error> {
     let Some(bytes) = bytes.filter(|b| !b.iter().all(u8::is_ascii_whitespace)) else {
         return Ok(None);
@@ -105,12 +92,9 @@ pub fn parse(bytes: Option<&[u8]>) -> Result<Option<Map<String, Value>>, Error> 
     Ok(Some(root))
 }
 
-/// One model as the form edits it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Model {
     pub slug: String,
-    /// For a model the catalog does not hold yet: its upstream name (its template) and whether
-    /// another provider than Codex's serves it.
     pub upstream: Option<String>,
     pub non_codex: bool,
     pub display_name: String,
@@ -124,7 +108,6 @@ pub struct Model {
     pub modalities: Vec<String>,
     pub visible: bool,
     pub tool_search: bool,
-    /// A new system prompt; None keeps the entry's (or its template's).
     pub system_prompt: Option<String>,
 }
 
@@ -174,7 +157,6 @@ fn names(v: &Value, field: &str, allowed: &[&str]) -> Result<Vec<String>, Error>
 }
 
 impl Model {
-    /// One model of an apply's input, checked as the old catalog editor checked it.
     pub fn from_input(v: &Value) -> Result<Model, Error> {
         let slug = text(v, "slug", 240, false)?;
         if slug.chars().any(char::is_control) {
@@ -231,7 +213,6 @@ impl Model {
     }
 }
 
-/// A new entry for slug from the template of upstream, or None when pluxy has no template for it.
 fn from_template(slug: &str, upstream: &str, non_codex_model: bool) -> Option<Map<String, Value>> {
     let t = templates().get(upstream)?;
     let mut m = Map::new();
@@ -258,7 +239,6 @@ fn from_template(slug: &str, upstream: &str, non_codex_model: bool) -> Option<Ma
     Some(m)
 }
 
-/// What the form shows of one entry: its editable settings, never its system prompt's text.
 fn editable(e: &Map<String, Value>) -> Value {
     let prompt = e
         .get("model_messages")
@@ -282,8 +262,6 @@ fn editable(e: &Map<String, Value>) -> Value {
     })
 }
 
-/// What a preview shows of the catalog in bytes: each model's editable settings and the approval
-/// model (the first entry's `auto_review_model_override`; Apply sets every entry's).
 pub fn read_back(bytes: Option<&[u8]>) -> Result<Value, Error> {
     let root = parse(bytes)?.unwrap_or_default();
     let models: Vec<&Map<String, Value>> = root
@@ -302,9 +280,6 @@ pub fn read_back(bytes: Option<&[u8]>) -> Result<Value, Error> {
     }))
 }
 
-/// Explicit core import: for each model the core serves (`slug`, `upstream`, `display_name`,
-/// `non_codex`), the editable settings its new entry would have, and the slugs pluxy has no
-/// Codex template for (not listed, as the core leaves them out of the catalog it serves).
 pub fn import(served: &Value) -> Result<Value, Error> {
     let list = served
         .as_array()
@@ -330,9 +305,6 @@ pub fn import(served: &Value) -> Result<Value, Error> {
     Ok(json!({"models": models, "missing": missing}))
 }
 
-/// The catalog as Apply leaves it: before (the file now, None if there is none) listing exactly
-/// models, in order, each with the form's settings and approval as its approval model ("" for
-/// Codex's default). Fields the form does not edit, and other top-level keys, stay.
 pub fn apply(before: Option<&[u8]>, models: &[Model], approval: &str) -> Result<Vec<u8>, Error> {
     let mut root = parse(before)?.unwrap_or_default();
     let old: Vec<Map<String, Value>> = root

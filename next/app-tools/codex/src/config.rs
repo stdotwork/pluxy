@@ -3,15 +3,11 @@ use pluxy_transactions::toml::toml_edit::{DocumentMut, Item, Table};
 use pluxy_transactions::toml::{self, set, table_mut};
 use serde_json::{json, Value as Json};
 
-/// The provider Apply adds and points Codex at.
 pub const PROVIDER: &str = "pluxy";
-/// The only wire protocol Codex speaks to a provider today.
 const WIRE_API: &str = "responses";
-/// Keys of the provider table that would change how Codex authenticates to it; Apply removes
-/// them so the bearer token is what it sends.
+/// Keys of the provider table that would change how Codex authenticates to it.
 const OTHER_AUTH: [&str; 2] = ["env_key", "requires_openai_auth"];
 
-/// Codex's subagent settings (`[agents]`), as the form holds them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Agents {
     pub enabled: bool,
@@ -22,7 +18,6 @@ pub struct Agents {
 }
 
 impl Agents {
-    /// Codex's own defaults: what a file without `[agents]` means.
     pub fn codex_default() -> Agents {
         Agents {
             enabled: true,
@@ -34,35 +29,26 @@ impl Agents {
     }
 }
 
-/// What Apply writes into config.toml.
 #[derive(Debug)]
 pub struct Settings {
-    /// The provider's base URL: the core's address with `/v1`.
     pub base_url: String,
     pub key: String,
     pub model: String,
-    /// `model_catalog_json`: the catalog's file name, or its absolute path.
     pub catalog: String,
     pub remote_compaction: bool,
     pub agents: Agents,
 }
 
-/// What every refusal of a file starts with.
 const REFUSAL: &str = "these are not Codex settings: ";
 
 fn refuse(why: impl std::fmt::Display) -> Error {
     toml::refuse(REFUSAL, why)
 }
 
-/// A table at key of t, if there is one: refused when key holds anything but a table.
 fn table_at<'a>(t: &'a Table, key: &str, name: &str) -> Result<Option<&'a Table>, Error> {
     toml::table_at(t, key, name, REFUSAL)
 }
 
-/// The config in bytes (none, or only white space: an empty file), refused unless Codex would
-/// take it as its own and Apply can edit it: TOML, with `model_providers`, the pluxy provider,
-/// its `capabilities` and `agents` tables where present, and the provider's `wire_api`, if set,
-/// "responses".
 pub fn parse(bytes: Option<&[u8]>) -> Result<DocumentMut, Error> {
     let doc = toml::read(bytes, REFUSAL)?;
     let root = doc.as_table();
@@ -84,8 +70,6 @@ pub fn parse(bytes: Option<&[u8]>) -> Result<DocumentMut, Error> {
     Ok(doc)
 }
 
-/// The config file as Apply leaves it: before (the file now, None if there is none) with Codex
-/// pointed at the core through s. Everything else in it stays.
 pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
     let mut doc = parse(before)?;
     let had_agents = doc.contains_key("agents");
@@ -113,7 +97,6 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
             p.remove("capabilities");
         }
     }
-    // A file without [agents] gets one only when the settings differ from Codex's defaults.
     if had_agents || s.agents != Agents::codex_default() {
         let a = table_mut(root, "agents", false);
         let g = &s.agents;
@@ -141,8 +124,6 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
     Ok(doc.to_string().into_bytes())
 }
 
-/// What a preview shows of the config in bytes, never the key: whether it points Codex at the
-/// core (at base_url, when given), the provider it uses now, and the values the form shows.
 pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Json, Error> {
     let doc = parse(bytes)?;
     let root = doc.as_table();
@@ -208,7 +189,6 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Json, E
     }))
 }
 
-/// The provider's base URL for the core at address: the address with `/v1` once.
 pub fn base_url_of(address: &str) -> String {
     let a = address.trim_end_matches('/');
     if a.ends_with("/v1") {
@@ -218,8 +198,6 @@ pub fn base_url_of(address: &str) -> String {
     }
 }
 
-/// The config as current would be without what applied changed from original
-/// ([`toml::merge`]), each file read through [`parse`].
 pub fn merge(
     original: Option<&[u8]>,
     applied: Option<&[u8]>,
@@ -228,7 +206,6 @@ pub fn merge(
     toml::merge(parse, original, applied, current)
 }
 
-/// A config file's settings for a backup's diff ([`toml::leaves`]). None when it is not TOML.
 pub fn leaves(bytes: &[u8]) -> Option<Vec<(Vec<String>, Json)>> {
     toml::leaves(parse, bytes)
 }

@@ -1,21 +1,6 @@
-//! `prepare`: the exact `wsl.exe` launch of a program inside a distribution as a user, for the
-//! person to confirm and the host to spawn. It answers `{"launch", "kind"}`: `launch` is exactly
-//! `pluxy/execution`'s `launch` input (`executable`, then `argv` without a program name, a Windows
-//! `cwd`, and the `program` shown), which the host passes on as it is; `kind` (`terminal` or
-//! `direct`) stays beside it, and the host applies it before it calls execution: a terminal launch
-//! gets a console window of its own, no standard input and no managed lifetime.
-//! The program and folder are found inside the distribution, as that user, by one fixed script;
-//! no login shell is started, so a program only an rc file puts on the PATH is reached by its
-//! full path (`override`).
-
 use pluxy_program::Error;
 use serde_json::{json, Value};
 
-/// Run as `sh -c PREPARE sh <program> <override> <cwd>`: with an override, that file if it is an
-/// executable file; else the program found by `command -v` on the PATH `wsl.exe --exec` gives,
-/// which must be an absolute path to an executable file; then the folder (the user's home when
-/// none is given), absolute and enterable. It prints NUL-separated fields: `ok`, the program and
-/// the folder, or one word naming what was not found.
 pub const PREPARE: &str = r#"p=$1 o=$2 c=$3
 if [ -n "$o" ]; then
   if [ -f "$o" ] && [ -x "$o" ]; then p=$o; else printf 'override\0'; exit 0; fi
@@ -28,8 +13,6 @@ fi
 case $c in /*) ;; *) printf 'cwd\0'; exit 0 ;; esac
 if [ -d "$c" ] && (cd "$c") 2>/dev/null; then printf 'ok\0%s\0%s\0' "$p" "$c"; else printf 'cwd\0'; fi"#;
 
-/// What a launch asks for, checked: the program's bare name or an absolute override, its
-/// arguments and the folder (none: the user's home).
 #[derive(Debug, PartialEq, Eq)]
 pub struct Request {
     pub kind: String,
@@ -103,7 +86,6 @@ impl Request {
         })
     }
 
-    /// The `wsl.exe` arguments that run [`PREPARE`] for this request as user in distro.
     pub fn resolve_args(&self, distro: &str, user: &str) -> Vec<String> {
         let mut a: Vec<String> = [
             "-d", distro, "-u", user, "--exec", "/bin/sh", "-c", PREPARE, "sh",
@@ -115,9 +97,6 @@ impl Request {
         a
     }
 
-    /// The launch from what [`PREPARE`] printed: `wsl.exe` (at `executable`) runs the program found
-    /// in the folder found, as user in distro, with the request's arguments; `cwd` is the Windows
-    /// folder `wsl.exe` starts in.
     pub fn launch(
         &self,
         printed: &[u8],
