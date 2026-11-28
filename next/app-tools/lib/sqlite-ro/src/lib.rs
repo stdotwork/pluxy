@@ -284,7 +284,7 @@ fn uri_path(path: &Path) -> Result<Vec<u8>, Error> {
     };
     let long = match prefix.kind() {
         Prefix::Verbatim(_) | Prefix::VerbatimUNC(..) | Prefix::VerbatimDisk(_) => path.to_owned(),
-        // the long form leaves `.` and `..` `/` as they are.
+        // `.` and `..` resolved, `/` turned to `\\`, which the long form leaves as they are.
         Prefix::Disk(_) | Prefix::UNC(..) => {
             let full = std::path::absolute(path).map_err(|_| not_full())?;
             let s = full.as_os_str().to_str().ok_or_else(not_unicode)?;
