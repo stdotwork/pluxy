@@ -17,8 +17,6 @@ import (
 
 const modelsPath = "/v1internal:fetchAvailableModels"
 
-// modelIDs lists the models of an account served by srv, which answers the model list request
-// with status and body (or its default reply when status is 0).
 func modelIDs(t *testing.T, srv *agtest.Server, accountID string, status int, body string) (ids []string, list *protocol.ModelList) {
 	t.Helper()
 	if status != 0 {
@@ -44,11 +42,7 @@ func modelIDs(t *testing.T, srv *agtest.Server, accountID string, status int, bo
 	return ids, list
 }
 
-// TestListModels checks the list against what today's core lists for an Antigravity login whose
-// Cloud Code answers each way (run against today's core with a fake Cloud Code), and the request
-// the extension sends.
 func TestListModels(t *testing.T) {
-	// The reply the corpus's Cloud Code gives.
 	srv := agtest.New(t)
 	ids, list := modelIDs(t, srv, "corpus", 0, "")
 	if want := []string{"claude-sonnet-5-5-high", "gemini-3.8-flash-high"}; !slices.Equal(ids, want) {
@@ -75,7 +69,6 @@ func TestListModels(t *testing.T) {
 		t.Errorf("request %s, headers %v", reqs[0].Body, reqs[0].Header)
 	}
 
-	// A reply naming every catalog model and one more: the unknown one is not listed.
 	all := `{"models":{"some-unknown-model":{},"claude-opus-4-6-thinking":{},"claude-sonnet-4-6":{},"claude-opus-5-5-high":{},` +
 		`"claude-sonnet-5-5-high":{},"gemini-4-argon-high":{},"gemini-3.8-flash-high":{},"gemini-3-flash":{},` +
 		`"gemini-3.1-flash-image":{},"gpt-oss-120b-medium":{},"gemini-3.1-flash-lite":{},"gemini-3.5-flash-lite":{}}}`
@@ -84,13 +77,11 @@ func TestListModels(t *testing.T) {
 		t.Errorf("models %v, want the 11 catalog models", ids)
 	}
 
-	// IDs match without case or surrounding spaces.
 	ids, _ = modelIDs(t, agtest.New(t), "case", 200, `{"models":{"CLAUDE-OPUS-4-6-THINKING":{},"claude-sonnet-4-6":{}," claude-opus-5-5-high ":{}}}`)
 	if want := []string{"claude-opus-4-6-thinking", "claude-opus-5-5-high", "claude-sonnet-4-6"}; !slices.Equal(ids, want) {
 		t.Errorf("models %v, want %v", ids, want)
 	}
 
-	// Without a list from Cloud Code, an account has no models.
 	for name, tc := range map[string]struct {
 		status int
 		body   string
@@ -110,8 +101,6 @@ func TestListModels(t *testing.T) {
 	}
 }
 
-// TestListModelsKeepsLastList checks that a failed request lists what the account's last
-// successful request listed.
 func TestListModelsKeepsLastList(t *testing.T) {
 	srv := agtest.New(t)
 	access, refresh := srv.Grant()
@@ -135,7 +124,6 @@ func TestListModelsKeepsLastList(t *testing.T) {
 	if got := list(); !slices.Equal(got, []string{"claude-sonnet-5-5-high", "gemini-3.8-flash-high"}) {
 		t.Errorf("list after a refused request %v, want the last one", got)
 	}
-	// An empty list is a list too: it replaces the last one.
 	srv.Answer = func(w http.ResponseWriter, r *http.Request) bool {
 		if r.URL.Path != modelsPath {
 			return false
@@ -148,8 +136,6 @@ func TestListModelsKeepsLastList(t *testing.T) {
 	}
 }
 
-// A kept list unused for longer than lastModelsTTL is dropped: a failed request then lists none,
-// and lists of other accounts that went unused are removed too.
 func TestListModelsDropsOldLists(t *testing.T) {
 	clock := time.Now()
 	modelsNow = func() time.Time { return clock }
@@ -172,8 +158,8 @@ func TestListModelsDropsOldLists(t *testing.T) {
 	if len(call("old-a")) != 2 {
 		t.Error("a list used within lastModelsTTL was not kept")
 	}
-	clock = clock.Add(2 * time.Minute) // old-b unused for longer than lastModelsTTL, old-a not
-	call("other")                      // fails, and drops old-b's list
+	clock = clock.Add(2 * time.Minute)
+	call("other")
 	lastMu.Lock()
 	kept := len(lastModels)
 	lastMu.Unlock()

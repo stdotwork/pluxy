@@ -6,14 +6,12 @@ import (
 	"slices"
 )
 
-// MetricSummary holds the median and min..max range of a metric across runs.
 type MetricSummary struct {
 	Median float64 `json:"median"`
 	Min    float64 `json:"min"`
 	Max    float64 `json:"max"`
 }
 
-// Summarize computes median, min, and max over vals. Returns zero values if vals is empty.
 func Summarize(vals []float64) MetricSummary {
 	if len(vals) == 0 {
 		return MetricSummary{}
@@ -34,7 +32,6 @@ func Summarize(vals []float64) MetricSummary {
 	}
 }
 
-// Percentile returns the q-th percentile (q in [0, 1]) from an unsorted slice using nearest-rank.
 func Percentile(vals []float64, q float64) float64 {
 	if len(vals) == 0 {
 		return 0
@@ -44,7 +41,6 @@ func Percentile(vals []float64, q float64) float64 {
 	return PercentileSorted(s, q)
 }
 
-// PercentileSorted returns the q-th percentile (q in [0, 1]) from a sorted ascending slice.
 func PercentileSorted(sorted []float64, q float64) float64 {
 	if len(sorted) == 0 {
 		return 0
@@ -65,7 +61,6 @@ func PercentileSorted(sorted []float64, q float64) float64 {
 	return sorted[idx]
 }
 
-// FormatSummary formats a MetricSummary as "median (min..max)" with the given precision.
 func FormatSummary(m MetricSummary, decimals int) string {
 	format := fmt.Sprintf("%%.%df (%%.%df..%%.%df)", decimals, decimals, decimals)
 	return fmt.Sprintf(format, m.Median, m.Min, m.Max)

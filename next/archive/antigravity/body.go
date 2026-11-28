@@ -15,10 +15,6 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
-// buildBody returns the GenerateContent body for req, as Cloud Code takes it inside its envelope,
-// and how it was built. A Gemini client's body is the starting point as it is; any other is
-// translated, with the client's reasoning effort as thinking settings on Gemini models. Under the
-// reject drop policy a translation that drops anything is refused.
 func buildBody(req llm.Request) (map[string]json.RawMessage, *llm.Translation, placeholders, error) {
 	tr := &llm.Translation{To: llm.FormatGeminiGenerate}
 	var body []byte
@@ -51,15 +47,11 @@ func buildBody(req llm.Request) (map[string]json.RawMessage, *llm.Translation, p
 		return nil, nil, nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "the request body is not a JSON object", Scope: llm.ScopeRequest}
 	}
 	claude := strings.Contains(strings.ToLower(req.Model), "claude")
-	// The model goes in the envelope, and Cloud Code applies no safety settings a client names
-	// (today's core removes them too).
 	delete(inner, "model")
 	delete(inner, "safetySettings")
 	if gen, ok := object(inner["generationConfig"]); ok {
 		changed := cleanResponseSchema(gen)
 		if _, has := gen["maxOutputTokens"]; has && !claude {
-			// Today's core never sends a Gemini model an output limit on Cloud Code; the model's
-			// own limit applies.
 			delete(gen, "maxOutputTokens")
 			changed = true
 			losses = append(losses, llm.Loss{Kind: llm.LossApproximated, Path: "max_output_tokens", Detail: "Cloud Code's Gemini models write up to their own limit"})
@@ -69,8 +61,8 @@ func buildBody(req llm.Request) (map[string]json.RawMessage, *llm.Translation, p
 		}
 	}
 	if claude {
-		// Claude on Cloud Code checks function calls against their declarations only in
-		// VALIDATED mode, which today's core always asks for.
+		// Claude on Cloud Code checks function calls against their declarations only in VALIDATED
+		// mode.
 		setFunctionCallingMode(inner, "VALIDATED")
 	} else {
 		functionResponsesAsModel(inner)
@@ -78,16 +70,12 @@ func buildBody(req llm.Request) (map[string]json.RawMessage, *llm.Translation, p
 	}
 	if si, ok := object(inner["systemInstruction"]); ok && !tr.Passthrough && tr.From != llm.FormatOpenAIResponses {
 		if _, has := si["role"]; !has {
-			// A system instruction translated from Chat or Messages goes as a user turn's
-			// content, as today's core sends it (its Responses translation leaves the role out).
 			si["role"] = json.RawMessage(`"user"`)
 			inner["systemInstruction"], _ = json.Marshal(si)
 		}
 	}
 	var added placeholders
 	if raw, ok := inner["tools"]; ok {
-		// Today's core keeps titles and adds placeholders where it marks schemas for Claude and
-		// Gemini 3 Pro.
 		m := strings.ToLower(req.Model)
 		group := claude || strings.Contains(m, "gemini-3-pro") || strings.Contains(m, "gemini-3.1-pro")
 		inner["tools"], added = cleanTools(raw, claude, group)
@@ -101,8 +89,6 @@ func buildBody(req llm.Request) (map[string]json.RawMessage, *llm.Translation, p
 	return inner, tr, added, nil
 }
 
-// envelope wraps a GenerateContent body in Cloud Code's request: the model, the project, the
-// request type and IDs Antigravity sends, and a session ID for the conversation.
 func envelope(inner map[string]json.RawMessage, model, project string) ([]byte, error) {
 	env := map[string]any{
 		"model":     model,
@@ -123,9 +109,6 @@ func envelope(inner map[string]json.RawMessage, model, project string) ([]byte, 
 	return json.Marshal(env)
 }
 
-// sessionID names a conversation to Cloud Code the way today's core does, so that requests of one
-// conversation share it: a hash of the first user turn's first text, or a random ID when there
-// is none.
 func sessionID(contents json.RawMessage) string {
 	var turns []struct {
 		Role  string `json:"role"`
@@ -145,7 +128,6 @@ func sessionID(contents json.RawMessage) string {
 	return "-" + n.String()
 }
 
-// setFunctionCallingMode sets toolConfig.functionCallingConfig.mode.
 func setFunctionCallingMode(inner map[string]json.RawMessage, mode string) {
 	tc, _ := object(inner["toolConfig"])
 	if tc == nil {
@@ -160,12 +142,8 @@ func setFunctionCallingMode(inner map[string]json.RawMessage, mode string) {
 	inner["toolConfig"], _ = json.Marshal(tc)
 }
 
-// functionResponsesAsModel gives each turn that holds only function responses the model role,
-// the way Cloud Code's Gemini models take tool results from Antigravity (today's core sends them
-// so).
-//
-// shortcut: today's core also repairs a response's missing name from the call it answers and
-// splits turns that mix responses with other parts; add those if a client is seen to need them.
+// functionResponsesAsModel gives each turn that holds only function responses the model role, the
+// way Cloud Code's Gemini models take tool results from Antigravity.
 func functionResponsesAsModel(inner map[string]json.RawMessage) {
 	var turns []map[string]json.RawMessage
 	if json.Unmarshal(inner["contents"], &turns) != nil {
@@ -194,11 +172,8 @@ func functionResponsesAsModel(inner map[string]json.RawMessage) {
 	}
 }
 
-// userBoundaries makes a Gemini model's conversation start and end with a user turn, as today's
-// core sends it: Cloud Code refuses a request that ends with a model turn ("Requests ending with
-// a model turn are not supported"). Trailing model turns of thoughts alone are dropped (keeping
-// one turn), an empty user turn goes before a leading model turn, and one goes after a trailing
-// model turn, except a turn of function responses (which the model answers) without media.
+// Cloud Code refuses a request that ends with a model turn ("Requests ending with a model turn are
+// not supported").
 func userBoundaries(inner map[string]json.RawMessage) {
 	var turns []map[string]json.RawMessage
 	if json.Unmarshal(inner["contents"], &turns) != nil || len(turns) == 0 {
@@ -288,7 +263,6 @@ func dropLoss(losses []llm.Loss, path string) []llm.Loss {
 	return out
 }
 
-// newUUID returns a random UUID (version 4).
 func newUUID() string {
 	var b [16]byte
 	_, _ = rand.Read(b[:])

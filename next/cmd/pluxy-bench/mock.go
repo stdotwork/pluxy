@@ -15,7 +15,6 @@ import (
 	"time"
 )
 
-// MockTiming configures the mock upstream's response timing for a scenario.
 type MockTiming struct {
 	TTFT     time.Duration
 	Chunks   int
@@ -28,8 +27,6 @@ type mockRecord struct {
 	expected  string
 }
 
-// MockServer is an in-process HTTP upstream serving Anthropic Messages, OpenAI Chat Completions,
-// and /v1/models on 127.0.0.1 with deadline-paced SSE chunk delivery.
 type MockServer struct {
 	srv      *http.Server
 	ln       net.Listener
@@ -43,7 +40,6 @@ type MockServer struct {
 	records map[string]*mockRecord
 }
 
-// StartMock starts the mock upstream on addr (default "127.0.0.1:0" when empty).
 func StartMock(addr string) (*MockServer, error) {
 	if addr == "" {
 		addr = "127.0.0.1:0"
@@ -76,17 +72,14 @@ func StartMock(addr string) (*MockServer, error) {
 	return m, nil
 }
 
-// RootURL returns the mock's http://host:port root URL.
 func (m *MockServer) RootURL() string {
 	return "http://" + m.addr
 }
 
-// BaseURL returns the mock's http://host:port/v1 base URL.
 func (m *MockServer) BaseURL() string {
 	return "http://" + m.addr + "/v1"
 }
 
-// SetTiming updates the mock's response timing for the next scenario.
 func (m *MockServer) SetTiming(t MockTiming) {
 	m.timingMu.Lock()
 	m.timing = t
@@ -100,19 +93,16 @@ func (m *MockServer) getTiming() MockTiming {
 	return t
 }
 
-// NewConns returns the number of new TCP connections observed since the start of the mock.
 func (m *MockServer) NewConns() int64 {
 	return m.newConns.Load()
 }
 
-// ResetRecords clears any leftover per-request records between scenarios.
 func (m *MockServer) ResetRecords() {
 	m.recMu.Lock()
 	clear(m.records)
 	m.recMu.Unlock()
 }
 
-// TakeRecord retrieves and removes the mock-side record for reqID.
 func (m *MockServer) TakeRecord(reqID string) (recvNanos int64, expected string, ok bool) {
 	m.recMu.Lock()
 	rec := m.records[reqID]
@@ -146,7 +136,6 @@ func (m *MockServer) setExpected(reqID, expected string) {
 	m.recMu.Unlock()
 }
 
-// Close shuts down the mock server.
 func (m *MockServer) Close() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -210,8 +199,6 @@ func sleepDuration(ctx context.Context, d time.Duration) bool {
 	}
 }
 
-// deltaFiller pads each streamed text delta with 32 bytes of realistic letters and spaces after
-// its marker so SSE frames match model-sized chunks while ScanMarkers still parses every marker.
 const deltaFiller = " the quick brown fox jumps along"
 
 func formatMarker(reqID string, seq int, sendNanos int64) string {

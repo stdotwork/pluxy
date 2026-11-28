@@ -1,15 +1,3 @@
-// Command oauth is an example provider extension that signs in with OAuth. It has three login
-// methods: the device authorization grant (RFC 8628), the authorization code grant with PKCE (RFC
-// 6749 and RFC 7636), and an API key. It renews OAuth credentials with their refresh token, and it
-// calls a model API with the credential's access token or key. It checks an account by asking the
-// provider whether its token works.
-//
-// Account settings:
-//
-//	{"base_url": "https://provider.example"}
-//
-// The provider is any server that speaks the endpoints of the oauthtest package: /oauth/device/code,
-// /oauth/authorize, /oauth/token, /v1/chat and /v1/me.
 package main
 
 import (
@@ -33,19 +21,12 @@ import (
 	"github.com/stdotwork/pluxy/next/sdk"
 )
 
-// upstream sends every request to the provider. sdk.Upstream makes it honour the account's proxy
-// (sdk.Info.ProxyURL); a client that is not wrapped in it sends the call direct, so core's SDK
-// refuses a proxied call to an extension that wraps none.
 var upstream = &http.Client{Transport: sdk.Upstream(http.DefaultTransport.(*http.Transport).Clone())}
 
-// clientID is the OAuth client this extension identifies as.
 const clientID = "example-client"
 
-// redirectURI is where the browser login sends the user after sign-in. Nothing listens there: the
-// user pastes the address they were sent to back into pluxy.
 const redirectURI = "http://localhost:1455/callback"
 
-// deviceGrant is the grant type of the device authorization grant (RFC 8628 section 3.4).
 const deviceGrant = "urn:ietf:params:oauth:grant-type:device_code"
 
 // defaultPollInterval is how often a device login polls when the provider does not say (RFC 8628
@@ -56,7 +37,6 @@ const defaultPollInterval = 5 * time.Second
 // 3.5).
 const slowDownStep = 5 * time.Second
 
-// loginMethods are the ways to sign in.
 var loginMethods = []protocol.LoginMethod{
 	{Method: "device", Kind: protocol.LoginDevice, Label: "Device code"},
 	{Method: "browser", Kind: protocol.LoginBrowser, Label: "Browser"},
@@ -82,7 +62,6 @@ func main() {
 	}
 }
 
-// baseURL reads base_url from the account settings.
 func baseURL(settings json.RawMessage) (string, error) {
 	var s struct {
 		BaseURL string `json:"base_url"`
@@ -93,8 +72,6 @@ func baseURL(settings json.RawMessage) (string, error) {
 	return strings.TrimSuffix(s.BaseURL, "/"), nil
 }
 
-// bearerOf returns the token a generate call sends: the access token of an OAuth credential, or
-// the key of an API key credential.
 func bearerOf(c *protocol.Credential) (string, error) {
 	if c != nil {
 		switch {
@@ -107,7 +84,6 @@ func bearerOf(c *protocol.Credential) (string, error) {
 	return "", &llm.Error{Code: llm.CodeAuth, Message: "the account has no usable credential; log in again", Scope: llm.ScopeCredential}
 }
 
-// generate streams a model reply from the provider's /v1/chat, passing each delta on as it arrives.
 func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	base, err := baseURL(call.Account.Settings)
 	if err != nil {
@@ -156,7 +132,6 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	}
 }
 
-// chatLine is one line of the /v1/chat reply: a text delta, or the end with its usage.
 type chatLine struct {
 	Delta        string `json:"delta"`
 	Done         bool   `json:"done"`
@@ -164,10 +139,6 @@ type chatLine struct {
 	OutputTokens *int64 `json:"output_tokens"`
 }
 
-// chat sends a chat request with the bearer token. A cancelled ctx stops the request. A request
-// that got no reply is a retryable error, except when login is set: a login error is retryable
-// only when the request never reached the provider. Only a login request is tracked: tracking
-// sends it on a new connection, and model requests keep reusing theirs.
 func chat(ctx context.Context, base, token, model string, stream, login bool) (*http.Response, error) {
 	body, err := json.Marshal(map[string]any{"model": model, "stream": stream})
 	if err != nil {
@@ -193,8 +164,6 @@ func chat(ctx context.Context, base, token, model string, stream, login bool) (*
 	return resp, nil
 }
 
-// check asks the provider's /v1/me whether the account's token works: a call that costs the
-// account nothing and generates nothing.
 func check(ctx context.Context, call sdk.CheckCall) (*protocol.CheckResult, error) {
 	base, err := baseURL(call.Account.Settings)
 	if err != nil {
@@ -223,7 +192,6 @@ func check(ctx context.Context, call sdk.CheckCall) (*protocol.CheckResult, erro
 	return &protocol.CheckResult{Detail: "the provider accepted the token"}, nil
 }
 
-// chatError turns a refused /v1/chat request into an error.
 func chatError(resp *http.Response) error {
 	switch resp.StatusCode {
 	case http.StatusUnauthorized:
@@ -235,7 +203,6 @@ func chatError(resp *http.Response) error {
 	}
 }
 
-// retryAfterMS reads a Retry-After header given in seconds, in milliseconds; 0 when absent.
 func retryAfterMS(resp *http.Response) int64 {
 	secs, err := strconv.ParseInt(resp.Header.Get("Retry-After"), 10, 64)
 	if err != nil || secs < 0 {
@@ -244,7 +211,6 @@ func retryAfterMS(resp *http.Response) int64 {
 	return secs * 1000
 }
 
-// login signs in with the method the call names.
 func login(ctx context.Context, call sdk.LoginCall, s *sdk.LoginSession) (*protocol.Grant, error) {
 	base, err := baseURL(call.Account.Settings)
 	if err != nil {
@@ -261,8 +227,6 @@ func login(ctx context.Context, call sdk.LoginCall, s *sdk.LoginSession) (*proto
 	return nil, &llm.Error{Code: llm.CodeUnsupported, Message: fmt.Sprintf("unknown login method %q", call.Method), Scope: llm.ScopeRequest}
 }
 
-// deviceLogin shows the user a code to enter on another device and polls until it is approved,
-// refused or expired (RFC 8628 section 3.4 and 3.5).
 func deviceLogin(ctx context.Context, base string, s *sdk.LoginSession) (*protocol.Grant, error) {
 	var dc struct {
 		DeviceCode              string `json:"device_code"`
@@ -324,8 +288,6 @@ func deviceLogin(ctx context.Context, base string, s *sdk.LoginSession) (*protoc
 	}
 }
 
-// browserLogin sends the user to the provider's sign-in page with PKCE (RFC 7636), then takes the
-// address the browser was sent to, which the user pastes back, and exchanges its code.
 func browserLogin(ctx context.Context, base string, s *sdk.LoginSession) (*protocol.Grant, error) {
 	verifier := randomString(32)
 	sum := sha256.Sum256([]byte(verifier))
@@ -380,7 +342,6 @@ func browserLogin(ctx context.Context, base string, s *sdk.LoginSession) (*proto
 	return grantFrom(&tr), nil
 }
 
-// apiKeyLogin checks a key with one /v1/chat request and keeps it when the provider accepts it.
 func apiKeyLogin(ctx context.Context, base string, input map[string]string) (*protocol.Grant, error) {
 	key := input["api_key"]
 	if key == "" {
@@ -401,7 +362,6 @@ func apiKeyLogin(ctx context.Context, base string, input map[string]string) (*pr
 	}
 }
 
-// refresh renews an OAuth credential with its refresh token (RFC 6749 section 6).
 func refresh(ctx context.Context, call sdk.RefreshCall) (*protocol.Credential, error) {
 	base, err := baseURL(call.Account.Settings)
 	if err != nil {
@@ -419,15 +379,14 @@ func refresh(ctx context.Context, call sdk.RefreshCall) (*protocol.Credential, e
 	}, &tr); f != nil {
 		return nil, requestError(ctx, f)
 	}
-	// The provider may not rotate the refresh token; then the old one still works.
 	g := grantFrom(&tr).Credential
+	// The provider may not rotate the refresh token; then the old one still works.
 	if g.RefreshToken == "" {
 		g.RefreshToken = c.RefreshToken
 	}
 	return g, nil
 }
 
-// tokenResponse is a successful reply of the token endpoint (RFC 6749 section 5.1).
 type tokenResponse struct {
 	AccessToken  string `json:"access_token"`
 	RefreshToken string `json:"refresh_token"`
@@ -436,7 +395,6 @@ type tokenResponse struct {
 	UserID       string `json:"user_id"`
 }
 
-// grantFrom builds the login's grant from a token reply.
 func grantFrom(tr *tokenResponse) *protocol.Grant {
 	return &protocol.Grant{
 		Credential: &protocol.Credential{
@@ -450,8 +408,6 @@ func grantFrom(tr *tokenResponse) *protocol.Grant {
 	}
 }
 
-// identityOf returns who signed in, by the provider's user ID and e-mail address, so that core
-// can refuse a new login to an account that signs in as someone else.
 func identityOf(tr *tokenResponse) map[string]string {
 	id := map[string]string{}
 	if tr.UserID != "" {
@@ -463,7 +419,6 @@ func identityOf(tr *tokenResponse) map[string]string {
 	return id
 }
 
-// quota reads the plan's usage from the provider's /v1/quota (protocol minor version 5).
 func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	base, err := baseURL(call.Account.Settings)
 	if err != nil {
@@ -513,7 +468,6 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	}}}, nil
 }
 
-// expiresAt returns when a token that lasts expiresIn seconds stops working; 0 when unknown.
 func expiresAt(expiresIn int64) int64 {
 	if expiresIn <= 0 {
 		return 0
@@ -521,20 +475,14 @@ func expiresAt(expiresIn int64) int64 {
 	return time.Now().Unix() + expiresIn
 }
 
-// oauthFailure is a reply that is not a success: a refusal (status and an RFC 6749 error code), or
-// a failure to get a reply (status 0 and err set).
 type oauthFailure struct {
 	status       int
 	code         string
 	retryAfterMS int64
 	err          error
-	// sent is whether any of the request was written to the connection. Only a request that was
-	// not sent is safe to try again.
-	sent bool
+	sent         bool
 }
 
-// oauthPost posts form to endpoint and decodes a 200 reply into out. Any other outcome is returned
-// as an oauthFailure.
 func oauthPost(ctx context.Context, endpoint string, form url.Values, out any) *oauthFailure {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
@@ -561,8 +509,6 @@ func oauthPost(ctx context.Context, endpoint string, form url.Values, out any) *
 	return nil
 }
 
-// requestError is the error for a failed token or device request: the context's error when the
-// call was cancelled, otherwise what the failure means.
 func requestError(ctx context.Context, f *oauthFailure) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -570,8 +516,6 @@ func requestError(ctx context.Context, f *oauthFailure) error {
 	return tokenError(f)
 }
 
-// tokenError turns a failed token or device request into an error. Only a request that never
-// reached the token endpoint is retryable, apart from a 429, where the endpoint refused to run it.
 func tokenError(f *oauthFailure) error {
 	switch {
 	case f.status == 0:
@@ -589,12 +533,10 @@ func tokenError(f *oauthFailure) error {
 	}
 }
 
-// refused is the error for a sign-in the user or the provider turned down.
 func refused(msg string) error {
 	return &llm.Error{Code: llm.CodeAuth, Message: msg, Scope: llm.ScopeCredential}
 }
 
-// randomString returns n random bytes, base64url encoded without padding.
 func randomString(n int) string {
 	b := make([]byte, n)
 	_, _ = rand.Read(b)

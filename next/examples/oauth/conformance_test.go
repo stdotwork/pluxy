@@ -19,19 +19,15 @@ func TestConformance(t *testing.T) {
 	})
 }
 
-// account returns the account the extension is tested under: its settings point at base, and cred
-// is the credential, if any.
 func account(base string, cred *protocol.Credential) protocol.Account {
 	settings, _ := json.Marshal(map[string]string{"base_url": base})
 	return protocol.Account{ID: "oauth", Settings: settings, Credential: cred}
 }
 
-// oauthCredential returns an OAuth credential with the given access token.
 func oauthCredential(access string) *protocol.Credential {
 	return &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: access}
 }
 
-// prepare sets up the fake provider so that a generate call acts out scenario s.
 func prepare(t *testing.T, s conformance.Scenario) conformance.Setup {
 	t.Helper()
 	srv := oauthtest.New(t)
@@ -50,8 +46,6 @@ func prepare(t *testing.T, s conformance.Scenario) conformance.Setup {
 	return conformance.Setup{}
 }
 
-// prepareLogin sets up the fake provider so that a login or refresh acts out scenario s with the
-// given method.
 func prepareLogin(t *testing.T, s conformance.LoginScenario, method string) conformance.LoginSetup {
 	t.Helper()
 	srv := oauthtest.New(t)
@@ -98,7 +92,6 @@ func prepareLogin(t *testing.T, s conformance.LoginScenario, method string) conf
 	return conformance.LoginSetup{}
 }
 
-// deviceUser plays the user of a device login: it approves or denies the code the prompt shows.
 func deviceUser(srv *oauthtest.Server, approve bool) func(*testing.T, protocol.Prompt) map[string]string {
 	return func(t *testing.T, p protocol.Prompt) map[string]string {
 		t.Helper()
@@ -111,8 +104,6 @@ func deviceUser(srv *oauthtest.Server, approve bool) func(*testing.T, protocol.P
 	}
 }
 
-// browserUser plays the user of a browser login: it opens the sign-in URL without following the
-// redirect, and sends back the address the browser was sent to.
 func browserUser(t *testing.T, p protocol.Prompt) map[string]string {
 	t.Helper()
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
