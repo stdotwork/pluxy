@@ -1,7 +1,3 @@
-// General: what a person sets for this window or browser, and signing out. Each setting saves the
-// moment it changes. The desktop app has its Sign out on its Where pluxy runs page, beside the
-// connection it ends, so it turns this one off.
-
 import { SettingRow, useSavedTick } from "../parts";
 import { usePrivacyOn } from "../privacy";
 import type { PageDef } from "../shell";
@@ -29,9 +25,7 @@ const t = strings("general", {
   signOutAbout: "This browser forgets the management key. You need it to sign in again.",
 });
 
-/** What a build changes in General. */
 export interface GeneralOptions {
-  /** Whether General offers Sign out where the host can. Default: true. */
   signOut?: boolean;
 }
 
@@ -43,7 +37,6 @@ function Appearance() {
   return (
     <SettingRow name={t("appearance")} description={t("appearanceAbout")} saved={saved.saved}>
       {only ? (
-        // The theme has one appearance, so there is nothing to choose: say why, and where to go.
         <span class="muted">
           {rich(t(only === "dark" ? "darkOnly" : "lightOnly", { name: theme.name, link: "{link}" }), {
             link: <a href="#/themes">{t("themes")}</a>,

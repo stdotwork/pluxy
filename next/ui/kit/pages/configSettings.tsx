@@ -1,7 +1,3 @@
-// The Config page's Settings tab: Network, Logging and Keys, each row saving the moment it changes,
-// as Order & fallback's rules do. A switch saves at once; a number or text saves on Enter or on
-// leaving the field. Each save sends only its own setting, so a change made elsewhere survives.
-
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ConfigDocument } from "../api/config";
@@ -17,7 +13,6 @@ import { parseNumber, settingAt } from "./routing.rules";
 import { SettingGroup } from "./settingGroup";
 import { type Field, fields, managementKeyFile } from "./settingsFields";
 
-/** Saves one setting (only that field) and gives back core's reply; the page keeps what it saved. */
 export type ChangeSetting = (key: string, value: unknown) => Promise<Reply<CoreSettings>>;
 
 interface RowProps {
@@ -26,26 +21,18 @@ interface RowProps {
   format?: ConfigDocument["format"];
   disabled?: string;
   change: ChangeSetting;
-  /** What saving this value would cost the person, when it would shut them out of pluxy. */
   warning: (key: string, value: unknown) => Warning | undefined;
-  /** Shows a warning and says whether the person went ahead. */
   ask: (warning: Warning) => Promise<boolean>;
 }
 
 const PROXY = "proxy-url";
 const LISTEN = "listen";
 
-/**
- * A proxy address as the row shows it. Core shows a saved user name and password as "redacted"
- * (socks5://redacted@host:1080), and keeps them only when that exact text comes back: the row
- * shows the address without it, and says apart that a password is saved.
- */
 function proxyShown(saved: string): { address: string; login: boolean } {
   const m = /^([a-z][a-z0-9+.-]*:\/\/)redacted(?::redacted)?@(.*)$/i.exec(saved);
   return m ? { address: `${m[1]}${m[2]}`, login: true } : { address: saved, login: false };
 }
 
-/** Whether a typed proxy address has a user name or password of its own (not core's "redacted"). */
 function ownLogin(text: string) {
   const m = /^[a-z][a-z0-9+.-]*:\/\/([^/@\s]*)@/i.exec(text);
   return !!m && !/^redacted(?::redacted)?$/i.test(m[1] ?? "");
@@ -81,8 +68,6 @@ function SwitchRow(props: RowProps) {
   const f = props.field;
   const s = useSetting(settingAt(props.settings, f.key) === true, (on: boolean) => props.change(f.key, on));
   const [, redraw] = useState(0);
-  // A change that would shut the person out waits for their answer. When they keep things as
-  // they are, the page draws the switch again as it was.
   const change = async (on: boolean) => {
     const warning = props.warning(f.key, on);
     if (warning && !(await props.ask(warning))) return redraw((n) => n + 1);
@@ -95,23 +80,12 @@ function SwitchRow(props: RowProps) {
   );
 }
 
-/**
- * A number of 0 or more, or a text: typed freely, saved when Enter is pressed or the field is left.
- * What was typed is never lost to a reply: the field shows core's value only while it still holds
- * the text last shown or sent, once every save of the row has its reply. A save with no answer
- * keeps the text, and says it may or may not be saved.
- */
 function FieldRow(props: RowProps) {
   const f = props.field;
-  // What core holds, as the field shows it. A proxy address comes back with its password hidden,
-  // and shows without it.
-  // The listen address shows what the settings file holds: the new address that waits for a
-  // restart, else the one pluxy serves on.
   const waiting = f.key === LISTEN ? props.settings.listen_after_restart : undefined;
   const saved = waiting ?? String(settingAt(props.settings, f.key) ?? "");
   const proxy = f.key === PROXY ? proxyShown(saved) : undefined;
   const shownValue = proxy ? proxy.address : saved;
-  // Whether the newest reply of the row was no answer at all.
   const lostReply = useRef(false);
   const s = useSetting<string>(shownValue, async (text) => {
     let reply: Reply<CoreSettings> | string;
@@ -126,18 +100,10 @@ function FieldRow(props: RowProps) {
   const [draft, setDraft] = useState(shownValue);
   const draftNow = useRef(draft);
   draftNow.current = draft;
-  // The text the field last took from core or sent: while the draft is still that, nothing was
-  // typed since, and core's value may replace it. null after a save with no answer: the draft stays
-  // until the person sends it again.
   const base = useRef<string | null>(shownValue);
-  // Saves sent and not answered yet: their replies wait until the last one is in.
   const pending = useRef(0);
   const [lost, setLost] = useState(false);
   const [refused, setRefused] = useState<string>();
-  // The field shows what core holds when that changes and after each save: core's own form of a
-  // value that was taken, and the value it had for one that was refused.
-  // Not when the row first shows: an effect runs after the first paint, and would undo what was
-  // typed in that moment.
   const [round, setRound] = useState(0);
   const shown = useRef({ value: shownValue, round });
   useEffect(() => {
@@ -151,9 +117,6 @@ function FieldRow(props: RowProps) {
     const text = draft;
     if (text === shownValue && base.current !== null) return;
     setRefused(undefined);
-    // A new address with no user name and password of its own would lose the saved ones: core
-    // keeps them only for the address they were saved with. Text that is no address (empty, or
-    // core's "direct" and "none" for no proxy) is sent: it means no proxy, and no password is lost.
     const typed = text.trim();
     if (proxy?.login && typed !== saved && /^[a-z][a-z0-9+.-]*:\/\//i.test(typed) && !ownLogin(typed)) {
       setRefused(t("proxyNeedsLogin"));
@@ -176,8 +139,6 @@ function FieldRow(props: RowProps) {
         setRound((n) => n + 1);
       });
     };
-    // A change that would shut the person out waits for their answer; when they keep things as
-    // they are, the field goes back to what is saved.
     const warning = props.warning(f.key, typed);
     if (!warning) return send();
     void props.ask(warning).then((go) => {
@@ -192,8 +153,6 @@ function FieldRow(props: RowProps) {
     value: draft,
     onInput: (e: Event) => {
       const typed = (e.currentTarget as HTMLInputElement).value;
-      // Noted now, not at the next draw: the effect after a reply (above) can run before that draw
-      // and would take the field for untouched and put pluxy's value over what was just typed.
       draftNow.current = typed;
       setDraft(typed);
       setRefused(undefined);
@@ -223,10 +182,6 @@ function FieldRow(props: RowProps) {
   );
 }
 
-/**
- * What a saved listen address still needs: a restart, and, when other computers can reach it, the
- * setting that lets them sign in.
- */
 function listenNote(settings: CoreSettings): string | undefined {
   const waiting = settings.listen_after_restart;
   const notes: string[] = [];
@@ -251,10 +206,6 @@ function FieldRows(props: Omit<RowProps, "field"> & { fields: Field[] }) {
   );
 }
 
-/**
- * A row that leads to the page where its settings are. It stays usable while the settings file
- * does not parse: the page it opens says for itself what it can and cannot do then.
- */
 function LinkRow(props: { name: string; about: string; label: string; href: string }) {
   return (
     <SettingRow name={props.name} description={props.about}>
@@ -265,11 +216,6 @@ function LinkRow(props: { name: string; about: string; label: string; href: stri
   );
 }
 
-/**
- * The Settings tab. disabled, a sentence, turns every setting off with that reason (while the
- * settings file does not parse, core can change none); the two rows that open another page stay
- * usable. change saves one setting.
- */
 export function ConfigSettings(props: {
   settings: CoreSettings;
   format?: ConfigDocument["format"];

@@ -1,12 +1,3 @@
-// The themes the UI offers and the person's choices, applied to the document whenever either
-// changes. Core keeps the themes a person adds and which theme is on, so the panel, the desktop
-// app and the `pluxy theme` commands agree. The host's prefs keep what depends on the device
-// (appearance, layout, density, the person's own CSS, safe mode) and a copy of the theme last
-// applied, so the window paints in it before core answers and while signed out.
-//
-// A host passes JSON values, not text, so a theme file reaches core as the JSON the person gave,
-// written out again: its values are kept, its spacing is not.
-
 import { problem } from "../api";
 import { type StoredTheme, themesApi } from "../api/themes";
 import type { Host, Reply } from "../host";
@@ -27,31 +18,25 @@ export interface Offered {
   warnings: string[];
 }
 
-/** A theme the picker lists. A stored theme has `offered` once its file has been read. */
 export interface Listed {
   id: string;
   name: string;
   builtIn: boolean;
   offered?: Offered;
-  /** Why the stored file cannot be used. */
   problem?: string;
 }
 
-/** What the state needs of the window: the system's settings, and when the person comes back. */
 export type ThemeWindow = Pick<Window, "matchMedia" | "addEventListener" | "removeEventListener">;
 
-/** What adding a theme came to: why it was not added, or whether it took a stored theme's place. */
 export type AddOutcome = { error: string } | { replaced: boolean };
 
 const DEFAULT_THEME = "pluxy/default";
 const PREF_APPLIED = "applied-theme";
 const PREF_CHOICES = "choices";
 const PREF_SAFE = "safe";
-/** Where the chosen theme and the imported themes were kept before core kept them. */
 const PREF_OLD_THEME = "theme";
 const PREF_OLD_IMPORTED = "themes";
 
-/** The saved choices, keeping only values the UI can use: prefs may hold anything. */
 function readChoices(raw: unknown): Choices {
   const c: Choices = { ...DEFAULT_CHOICES, layout: {} };
   if (typeof raw !== "object" || raw === null) return c;
@@ -71,12 +56,10 @@ function readChoices(raw: unknown): Choices {
 
 const ok = (r: Reply<unknown>) => r.status >= 200 && r.status < 300;
 
-/** A stored theme's file, read: usable, or why not. */
 type Read = { file: unknown; offered: Offered } | { problem: string };
 
 const BUILT_IN_ID = (id: string) =>
   `"id" is ${id}, a built-in theme's ID. Change "id" in the file to your own, such as my/${id.split("/").pop()}, and add it again`;
-/** Core answered 404 for a theme this state listed: it was removed somewhere else. */
 const GONE = "core does not store this theme any more";
 
 export class ThemeState {
@@ -84,25 +67,18 @@ export class ThemeState {
   private builtInFiles = new Map<string, unknown>();
   private stored: StoredTheme[] = [];
   private files = new Map<string, Read>();
-  /** Core's current theme and its size when this state last followed it. */
   private followed?: string;
   private listeners = new Set<() => void>();
   private applier: ThemeApplier;
   private env: Environment;
   private api: ReturnType<typeof themesApi>;
-  /** Calls to core run one after another, so a re-read never crosses a change. */
   private last: Promise<unknown> = Promise.resolve();
   private rereading = false;
   private unauthorized: () => void = () => {};
   themeId: string;
   choices: Choices;
   resolved!: Resolved;
-  /** Why the themes could not be read from core, when the last read failed. */
   problem?: string;
-  /**
-   * The theme core has on, when its stored file cannot be used, with why. The theme that was
-   * applied before stays applied.
-   */
   unusable?: { id: string; problem: string };
 
   constructor(
@@ -124,7 +100,6 @@ export class ThemeState {
       safe: host.prefs.get(PREF_SAFE) === "1",
     };
 
-    // The theme last applied here, until core says which one is on.
     const applied = this.readJSON<{ id?: unknown; file?: unknown }>(PREF_APPLIED, {});
     if (typeof applied.id === "string") {
       this.themeId = applied.id;
@@ -134,9 +109,7 @@ export class ThemeState {
       for (const text of this.oldImported()) {
         try {
           this.keep(JSON.parse(text));
-        } catch {
-          // Not a theme file: left out.
-        }
+        } catch {}
       }
     }
 
@@ -168,11 +141,6 @@ export class ThemeState {
     return Array.isArray(texts) ? texts.filter((t) => typeof t === "string") : [];
   }
 
-  /**
-   * Reads a stored theme's file and lists it under id (core's ID for it, which a theme added with
-   * `pluxy theme add --id` has apart from its file's), else under the file's own ID. Returns why
-   * the reader refuses it, or undefined.
-   */
   private keep(file: unknown, id?: string): string | undefined {
     const r = parseTheme(file);
     const as = id ?? (r.ok ? r.theme.id : undefined);
@@ -195,7 +163,6 @@ export class ThemeState {
     return read && "offered" in read ? read : undefined;
   }
 
-  /** The themes to pick from: the built-in ones, then the ones core keeps. */
   get listed(): Listed[] {
     return [
       ...this.builtIns.map((o) => ({ id: o.theme.id, name: o.theme.name, builtIn: true, offered: o })),
@@ -214,7 +181,6 @@ export class ThemeState {
     ];
   }
 
-  /** The theme that is applied. */
   get current(): Offered {
     return (
       this.builtIns.find((o) => o.theme.id === this.themeId) ??
@@ -237,7 +203,6 @@ export class ThemeState {
     for (const fn of this.listeners) fn();
   }
 
-  /** Applies a theme this state holds, and keeps a copy for the next first paint. */
   private apply(id: string) {
     this.themeId = id;
     const read = this.usable(id);
@@ -256,23 +221,11 @@ export class ThemeState {
     return run;
   }
 
-  /**
-   * A failed reply as one line. A refused key also sends the person back to signing in, but only
-   * for something they did: a read this state makes by itself (at sign-in, when the window gets
-   * focus, for the picker's previews) says what failed and signs nobody out, since it can cross a
-   * sign-in that is under way.
-   */
   private failure(r: Reply<unknown>, byItself = false): string | undefined {
     if (r.status === 401 && !byItself) this.unauthorized();
     return problem(r);
   }
 
-  /**
-   * Follows core's themes from now on: reads them, moves themes kept in prefs by an earlier
-   * version to core, and reads them again whenever the window gets focus or shows again, which
-   * is how a change made in another window or with `pluxy theme` arrives. Call it once the host
-   * is signed in, with what to do when core refuses the key; the function it returns stops it.
-   */
   connect(unauthorized: () => void = () => {}): () => void {
     this.unauthorized = unauthorized;
     const reread = () => {
@@ -291,7 +244,6 @@ export class ThemeState {
     };
   }
 
-  /** Reads core's themes again and follows a change. One re-read waits at a time. */
   refresh(): Promise<void> {
     if (this.rereading) return this.last.then(() => {});
     this.rereading = true;
@@ -315,7 +267,6 @@ export class ThemeState {
     }
     this.problem = undefined;
     this.unusable = undefined;
-    // A file read before is kept only while core still lists it at the same size.
     const before = new Map(this.stored.map((s) => [s.id, s.bytes]));
     this.stored = r.body.themes ?? [];
     for (const id of [...this.files.keys()]) {
@@ -324,8 +275,6 @@ export class ThemeState {
     }
     const id = r.body.current || DEFAULT_THEME;
     const mark = this.mark(r.body.current);
-    // The size cannot tell a file replaced by one of the same length, so the file of the theme
-    // that is on is read again, and followed only when what it holds changed.
     const reread = first || mark !== this.followed ? undefined : await this.replacedFile(id);
     if (first || mark !== this.followed || reread) {
       if (this.builtInFiles.has(id)) {
@@ -341,17 +290,14 @@ export class ThemeState {
           return;
         }
         if (why === GONE) {
-          // Removed since core listed it: as a theme nobody holds, below.
           this.followed = mark;
           this.apply(DEFAULT_THEME);
           return;
         }
-        // Core answered and the file is what is wrong, or core did not give the file.
         const read = this.files.get(id);
         if (read && "problem" in read) this.unusable = { id, problem: read.problem };
         else this.problem = `${id}: ${why}`;
       } else {
-        // Core names a theme nobody holds: the default shows, and core's choice is left alone.
         this.followed = mark;
         this.apply(DEFAULT_THEME);
         return;
@@ -361,10 +307,6 @@ export class ThemeState {
     else for (const fn of this.listeners) fn();
   }
 
-  /**
-   * Reads the file of the stored theme id when it is the one on and this state holds a usable
-   * copy, and returns core's reply when the file differs from the copy; else undefined.
-   */
   private async replacedFile(id: string): Promise<Reply<unknown> | undefined> {
     const held = this.usable(id);
     if (!held || !this.stored.some((s) => s.id === id)) return undefined;
@@ -372,10 +314,6 @@ export class ThemeState {
     return ok(r) && JSON.stringify(r.body) !== JSON.stringify(held.file) ? r : undefined;
   }
 
-  /**
-   * Reads one stored theme's file from core, or takes the reply of a read just made. Returns why
-   * it cannot be used, or undefined.
-   */
   private async fetchFile(id: string, byItself = false, reply?: Reply<unknown>): Promise<string | undefined> {
     const r = reply ?? (await this.api.themeFile(id));
     if (r.status === 404) {
@@ -386,20 +324,17 @@ export class ThemeState {
     return this.keep(r.body, id);
   }
 
-  /** Takes a theme core no longer stores off the list. */
   private forget(id: string) {
     this.stored = this.stored.filter((s) => s.id !== id);
     this.files.delete(id);
     for (const fn of this.listeners) fn();
   }
 
-  /** Themes an earlier version kept in prefs go to core; one core could not store stays in prefs. */
   private async moveOld() {
     const prefs = this.host.prefs;
     const oldTheme = prefs.get(PREF_OLD_THEME);
     if (oldTheme === null && prefs.get(PREF_OLD_IMPORTED) === null) return;
     const list = await this.api.storedThemes();
-    // Core did not answer: the prefs stay, for the next time.
     if (!ok(list) || !list.body) return;
     const held = new Set((list.body.themes ?? []).map((s) => s.id));
     let moved = true;
@@ -409,7 +344,6 @@ export class ThemeState {
       const put = await this.api.storeTheme(r.theme.id, JSON.parse(text));
       if (put.status === 0 || put.status === 401) return;
       if (!ok(put)) {
-        // The prefs hold the only copy: kept, so the next start tries again.
         moved = false;
         continue;
       }
@@ -425,7 +359,6 @@ export class ThemeState {
     prefs.set(PREF_OLD_THEME, null);
   }
 
-  /** Reads the files of the stored themes not read yet, for the picker's previews. */
   loadFiles(): Promise<void> {
     return this.queue(async () => {
       const missing = this.stored.filter((s) => !this.files.has(s.id) && !this.builtInFiles.has(s.id));
@@ -435,10 +368,6 @@ export class ThemeState {
     });
   }
 
-  /**
-   * Turns a theme on: it applies at once and core is told. Returns what failed, or undefined; after
-   * a failure the theme that was on before is on again.
-   */
   select(id: string): Promise<string | undefined> {
     return this.queue(async () => {
       if (!this.builtInFiles.has(id) && !this.usable(id)) {
@@ -478,7 +407,6 @@ export class ThemeState {
     this.update();
   }
 
-  /** Clears the person's layout and density choices, so the theme's apply again. */
   resetLayout() {
     this.choices = { ...this.choices, layout: {} };
     delete this.choices.density;
@@ -492,11 +420,6 @@ export class ThemeState {
     this.update();
   }
 
-  /**
-   * Adds a theme from a theme file's text: the reader checks it first, so a file it refuses never
-   * reaches core; then core stores it and it is turned on. Returns why it was not added, or
-   * whether it took the place of a stored theme with the same ID whose file was different.
-   */
   async addTheme(text: string): Promise<AddOutcome> {
     const r = parseThemeText(text);
     if (!r.ok) return { error: r.error };
@@ -504,7 +427,6 @@ export class ThemeState {
     if (this.builtInFiles.has(id)) return { error: BUILT_IN_ID(id) };
     return this.queue(async () => {
       const file: unknown = JSON.parse(text);
-      // Compared before the store, which overwrites the file: the same file again replaces nothing.
       const replaced = await this.takesPlaceOf(id, file);
       const put = await this.api.storeTheme(id, file);
       if (!ok(put)) return { error: this.failure(put) ?? `core answered ${put.status}` };
@@ -518,31 +440,21 @@ export class ThemeState {
     });
   }
 
-  /**
-   * Whether adding file under id takes the place of a stored theme: it does when core stores a
-   * different file under that ID. A stored file this state has not read is read first.
-   */
   private async takesPlaceOf(id: string, file: unknown): Promise<boolean> {
     if (!this.stored.some((s) => s.id === id)) return false;
     if (!this.files.has(id)) await this.fetchFile(id, true);
     if (!this.stored.some((s) => s.id === id)) return false;
     const read = this.files.get(id);
-    // A stored file the reader refuses is not the file being added.
     if (!read || !("file" in read)) return true;
     return JSON.stringify(read.file) !== JSON.stringify(file);
   }
 
-  /**
-   * Removes a stored theme from core. Returns what failed, or undefined; a theme core no longer
-   * stores is removed already.
-   */
   removeTheme(id: string): Promise<string | undefined> {
     return this.queue(async () => {
       const r = await this.api.removeStoredTheme(id);
       if (!ok(r) && r.status !== 404) return this.failure(r);
       this.stored = this.stored.filter((s) => s.id !== id);
       this.files.delete(id);
-      // Core goes back to the default when the theme that was on is removed.
       if (this.themeId === id || this.unusable?.id === id) {
         this.unusable = undefined;
         this.followed = this.mark("");
@@ -552,7 +464,6 @@ export class ThemeState {
     });
   }
 
-  /** The current theme's file, to save: its name and its JSON. */
   exportFile(): { name: string; text: string } {
     const id = this.current.theme.id;
     const file = this.builtInFiles.get(id) ?? this.usable(id)?.file ?? {};

@@ -1,7 +1,3 @@
-// RequestRow: one request on one line, the same on Home and Activity. The full row is a button
-// that opens the request in place: the page's routing story, the attempts in order and the facts.
-// The compact row (Home) is a link to that request on Activity.
-
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import type { ClientKey } from "../api/config";
@@ -36,7 +32,6 @@ const t = strings("parts.requestRow", {
   backup: "A backup answered, on the {nth} try",
 });
 
-/** An ordinal as a short word: 2nd, 3rd, 4th. */
 function ordinal(n: number): string {
   if (n === 1) return t("first");
   if (n === 2) return t("second");
@@ -61,7 +56,6 @@ const hhmm = (time: string, seconds: boolean) =>
     hourCycle: "h23",
   });
 
-/** A request's result: a mark named Succeeded, or a danger mark and the failure word, shown. */
 export function RequestResult(props: { event: UsageEvent }) {
   if (!props.event.failed) {
     return (
@@ -78,19 +72,9 @@ export function RequestResult(props: { event: UsageEvent }) {
   );
 }
 
-/** Where a request's trace leads on Activity; a request that reached no account has none. */
 export const requestHref = (id?: string) =>
   id ? `#/activity?trace=${encodeURIComponent(id)}` : "#/activity";
 
-/**
- * One request. name turns an account's ID or public ID into its name, masked (useNaming().byId);
- * without it the ID shows, masked. keys are the client keys (GET /client-keys), for the key's
- * name. note is the page's few words on a detour ("after 2 others"), story the page's routing
- * story, both masked by the page. trace is how the facts show the request's trace: a link to its
- * log (the default), or copyable text only, for a request whose log is not kept. compact (Home)
- * makes the row a link to the request on Activity, with no expanding. open and onToggle make the
- * expanding the page's own.
- */
 export function RequestRow(props: {
   event: UsageEvent;
   name?: (account: string) => string;
@@ -107,12 +91,10 @@ export function RequestRow(props: {
   const e = props.event;
   const name = props.name ?? ((id: string) => p.id(id));
   const account = e.account ? name(e.account) : undefined;
-  // A model's name can hold an address or a person's name (an alias, a custom upstream's model).
   const model = p.text(e.model);
   const when = new Date(e.timestamp);
   const full = Number.isNaN(when.getTime()) ? e.timestamp : when.toLocaleString();
   if (props.compact) {
-    // A request a backup answered says on which try, beside its mark.
     const tries = e.tried?.length ?? 0;
     return (
       <a

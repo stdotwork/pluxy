@@ -1,7 +1,3 @@
-// Usage: what the requests add up to over 24 hours, 7 days or 30 days, split by provider, model,
-// account or key. The figures, the chart and the breakdown come from one read of GET /usage in
-// hourly steps, added into local days, read again every minute while the tab is on screen.
-
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
 import { problem, type UsageSummary } from "../api";
 import { keyName, Phases, providerName, StatePane, timeTaken, useNaming } from "../parts";
@@ -94,7 +90,6 @@ const kindWord = (filter: Picked) =>
         ? t("account")
         : t("key");
 
-/** GET /usage for a query, read again every minute and when the query changes. */
 function useSummary(query: string): Loaded<UsageSummary> {
   const { api, unauthorized } = useKit();
   const [state, setState] = useState<{
@@ -129,7 +124,6 @@ function useSummary(query: string): Loaded<UsageSummary> {
     };
   }, [query]);
   usePoll(load, 60_000);
-  // Figures of another range or filter are not shown while this one is read.
   const mine = state && state.query === query ? state : undefined;
   const reload = useCallback(() => void load(), [load]);
   if (!mine) return { phase: "loading", loading: true, reload };
@@ -199,7 +193,6 @@ export function UsagePage() {
   const accounts = useLoad(api.accounts);
   const keys = useLoad(api.clientKeys);
   const naming = useNaming(accounts.data?.accounts);
-  // The tab holds one filter: the first its address names.
   const picked = PICKED.find((k) => address.get(k));
   const value = picked ? (address.get(picked) ?? "") : "";
   const filterQuery = picked ? `&${picked}=${encodeURIComponent(value)}` : "";

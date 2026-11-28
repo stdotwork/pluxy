@@ -1,6 +1,3 @@
-// The Config page's Settings file tab: the file as text, with passwords and keys as placeholders,
-// a find bar, Check for mistakes, and Review and save, which shows what changes before it saves.
-
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem } from "../api";
 import type { ConfigDocument } from "../api/config";
@@ -15,17 +12,14 @@ export interface ConfigSourceProps {
   busy: boolean;
   setBusy: (busy: boolean) => void;
   base: ConfigDocument;
-  /** An account to select in the text when it is shown, once for each account asked. */
   account?: string;
   text: string;
   setText: (text: string) => void;
   saved: (doc: ConfigDocument) => void;
   reload: () => void;
-  /** A save core refused with 422: the page reads the file again, as it may no longer parse. */
   refused: () => void;
 }
 
-/** Selects the text from start to end and scrolls the editor so that it is in view, centred. */
 function showRange(editor: HTMLTextAreaElement, start: number, end: number) {
   editor.setSelectionRange(start, end);
   const before = editor.value.slice(0, start);
@@ -33,7 +27,6 @@ function showRange(editor: HTMLTextAreaElement, start: number, end: number) {
   const column = start - (before.lastIndexOf("\n") + 1);
   const style = getComputedStyle(editor);
   editor.scrollTop = row * Number.parseFloat(style.lineHeight) - editor.clientHeight / 2;
-  // The text does not wrap: a long line, such as core's config written on one line, scrolls sideways.
   const ctx = document.createElement("canvas").getContext("2d");
   if (ctx) {
     ctx.font = style.font;
@@ -41,12 +34,6 @@ function showRange(editor: HTMLTextAreaElement, start: number, end: number) {
   }
 }
 
-/**
- * The review's lines. An added line shows a key, password or other secret typed into the file
- * hidden, so the review never shows it a second time, also not while sharing the screen; the line
- * still shows as changed. The removed and unchanged lines come from the file as core showed it,
- * with its secrets already placeholders.
- */
 function reviewLines(before: string, after: string, format: ConfigDocument["format"]) {
   const hidden = hideSecrets(after, format);
   let at = 0;
@@ -58,7 +45,6 @@ function reviewLines(before: string, after: string, format: ConfigDocument["form
   });
 }
 
-/** What a check or a save that core refused says: a mistake in the file, or why it failed. */
 function refusal(status: number, why: string) {
   return status === 400 || status === 422
     ? why
@@ -79,7 +65,6 @@ export function ConfigSource(props: ConfigSourceProps) {
   const [match, setMatch] = useState({ query: "", text: "", index: -1 });
   const editor = useRef<HTMLTextAreaElement>(null);
   const diff = useRef<HTMLPreElement>(null);
-  // The review opens at the first line that changed, which may be far down a long file.
   useEffect(() => {
     const first = diff.current?.querySelector<HTMLElement>("[data-change]");
     if (review && first && diff.current)
@@ -110,7 +95,6 @@ export function ConfigSource(props: ConfigSourceProps) {
     setError(undefined);
     setMessage(undefined);
   };
-  // Open at the account asked for, once the editor can take a selection (it is off while busy).
   const shownFor = useRef<string | undefined>(undefined);
   const [missing, setMissing] = useState(false);
   useEffect(() => {
@@ -149,7 +133,6 @@ export function ConfigSource(props: ConfigSourceProps) {
     const why = problem(reply);
     setReview(false);
     if (why !== undefined) {
-      // The edits stay in the editor: nothing is lost.
       setError(reply.status === 409 ? t("conflict") : refusal(reply.status, reply.error?.message ?? ""));
       if (reply.status === 422) props.refused();
     } else if (reply.body) {

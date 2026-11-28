@@ -239,9 +239,7 @@ export function Fallbacks(props: {
   accounts: Account[];
   models?: ServedModel[];
   running?: ReadonlySet<string>;
-  /** The settings file is a config.yaml. */
   yaml: boolean;
-  /** Core refused a fallback because of it. */
   onYaml: () => void;
   onOpenChange?: (open: boolean) => void;
   onRetry?: () => void;
@@ -259,7 +257,6 @@ export function Fallbacks(props: {
   const [removeError, setRemoveError] = useState<string>();
   const names = props.chains.data?.chains.map((c) => c.name) ?? [];
   const identities = props.accounts.flatMap(accountIdentities);
-  // The providers a step can name: those with an account, and running when that is known.
   const providers = [...new Set(props.accounts.map((a) => a.extension).filter((e): e is string => !!e))]
     .filter((id) => !props.running || props.running.has(id))
     .sort((a, b) => providerName(a).localeCompare(providerName(b)));
@@ -292,7 +289,6 @@ export function Fallbacks(props: {
     setRemoveError(undefined);
     const reply = await api.deleteChain(name);
     if (reply.status === 401) return unauthorized();
-    // 404: it is gone already; the list read again shows that.
     const error = reply.status === 404 ? undefined : problem(reply);
     if (error !== undefined) setRemoveError(t("removeFailed", { message: error }));
     props.chains.reload();

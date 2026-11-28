@@ -1,12 +1,3 @@
-// The one line above Setup's steps when core found a CLIProxyAPI setup on its computer: a preview of
-// what importing it would do, then the import, each only when the person asks. Nothing is sent
-// with dry_run false unless a preview is on screen that came from the same config, auth folder,
-// account-file count, import record and scan; Import now sends exactly what that preview sent. A
-// later scan, or any change to what core found, clears an open preview and says so; a background
-// scan of the same config keeps only what imports nothing (in-flight calls, refusals, completed
-// reports, lost-reply warnings and not-run), clearing refusals and warnings once a newer import is
-// recorded.
-
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type ImportReport, type ImportRow, problem, type Setup, type SetupImport } from "../api";
 import type { Reply } from "../host";
@@ -63,28 +54,20 @@ const t = strings("setupImport", {
   copyFailed: "Could not copy. Select the text and copy it yourself.",
 });
 
-/** The command that does what Import now does, for a pluxy too old to import from here. */
 export function importCommand(found: SetupImport): string {
   return `pluxy import cpa ${found.config}${authDir(found) ? ` --auth-dir ${authDir(found)}` : ""}`;
 }
 
-/**
- * The auth folder to name in an import: the one the scan counted accounts in. With none counted
- * the import reads the folder the config names.
- */
 function authDir(found: SetupImport): string | undefined {
   return found.accounts > 0 ? found.auth_dir : undefined;
 }
 
-/** Why core refused an import, as the line shows it. */
 export interface Refusal {
   status: number;
   message: string;
-  /** The refused call was the preview (true) or the import (false). */
   preview: boolean;
 }
 
-/** The words for a refusal. */
 export function refusalWords(r: Refusal): string {
   const message = r.message.replace(/\.$/, "");
   switch (r.status) {
@@ -103,12 +86,6 @@ export function refusalWords(r: Refusal): string {
   }
 }
 
-/**
- * What an open preview is bound to: the config, the auth folder an import of it names, the number
- * of account files the scan counted there, the last recorded import, and when that scan ran. Any
- * change—including a newer scan—drops an open preview so Import now cannot run on files that were
- * never previewed.
- */
 function scanKey(setup: Setup, found: SetupImport): string {
   return JSON.stringify([
     found.config,
@@ -119,22 +96,16 @@ function scanKey(setup: Setup, found: SetupImport): string {
   ]);
 }
 
-/** Where the import stands on this page, for the setup it started from (key). */
 interface ImportState {
   key: string;
-  /** What the preview sent, which Import now sends again. */
   config: string;
   authDir?: string;
   busy?: "preview" | "import";
-  /** The preview's report, or once done the import's. */
   report?: ImportReport;
   done?: boolean;
   refusal?: Refusal;
-  /** Core's last import record before this state started, so a newer record can clear it. */
   lastBefore?: string;
-  /** Refresh after a lost reply found no new record: the import did not run. */
   notRun?: boolean;
-  /** A newer scan or setup change cleared an open or in-flight preview. */
   dropped?: boolean;
 }
 
@@ -142,13 +113,6 @@ function hasNewerImport(lastBefore: string | undefined, found: SetupImport): boo
   return found.last_import !== undefined && found.last_import.at !== lastBefore;
 }
 
-/**
- * Reconciles state with the latest setup from core, clearing (never hiding) anything that no longer
- * matches. An open preview is bound to scanKey and becomes a dropped notice when a later scan or
- * setup change lands; refusals, not-run and dropped notices stay for the same config across
- * background scans and clear once a newer import record arrives; completed reports and in-flight
- * calls stay for the same config.
- */
 function reconcile(state: ImportState | undefined, setup: Setup | undefined): ImportState | undefined {
   if (!state || !setup) return undefined;
   const found = setup.found.imports[0];
@@ -187,7 +151,6 @@ function ReportList(props: { title: string; rows: ImportRow[]; mask: Masker }) {
       <ul class="setup-report-rows">
         {props.rows.map((row) => (
           <li key={`${row.what}/${row.name ?? ""}`}>
-            {/* An auth file's name is an account's identifier (core makes the account's ID from it). */}
             <span class="mono">{[mask(row.what), p.id(row.name)].filter(Boolean).join(" ")}</span>
             {row.why && <span class="muted">{mask(row.why)}</span>}
             {row.keep_with && <span class="muted">{t("keep", { how: mask(row.keep_with) })}</span>}
@@ -198,10 +161,6 @@ function ReportList(props: { title: string; rows: ImportRow[]; mask: Masker }) {
   );
 }
 
-/**
- * The names a report's rows hold, as identities to hide in its text while privacy mode is on: each
- * file's name, and the name without its extension, which core uses for the account's ID.
- */
 function reportIdentities(report: ImportReport): string[] {
   const names = [...report.brought, ...report.changed, ...report.not_brought].flatMap((row) =>
     row.name ? [row.name, row.name.replace(/\.[A-Za-z0-9]+$/, "")] : [],
@@ -209,7 +168,6 @@ function reportIdentities(report: ImportReport): string[] {
   return [...new Set(names)];
 }
 
-/** A report's three folded lists. */
 function Report(props: { report: ImportReport; done?: boolean }) {
   const { report } = props;
   const p = usePrivacy();
@@ -320,21 +278,17 @@ export function useImportLine(props: {
     }
     setState({ ...sent, report: reply.body, done: false, lastBefore });
   };
-  // Try again: look again, then preview what the new scan found.
   const again = async () => {
     setRescanning(true);
     const fresh = await props.onRescan();
     setRescanning(false);
     if (fresh) await run(true, fresh);
   };
-  // Refresh after Import now lost its reply: a new record of an import says it ran; none, that it
-  // did not.
   const refresh = async () => {
     const lastBefore = mine?.lastBefore;
     setRescanning(true);
     const fresh = await props.onRescan();
     setRescanning(false);
-    // A scan that failed says so itself; the line keeps saying the result is not known.
     if (!fresh) return;
     const target = fresh.found.imports[0];
     if (!target || hasNewerImport(lastBefore, target)) {
@@ -357,7 +311,6 @@ export function useImportLine(props: {
     const pick = setup.picks.find((p) => p.id === need.pick && offered.has(p.id));
     return pick ? [kindTitle(pick)] : [];
   });
-  // A kind this pluxy does not offer, by its name: never its package ID.
   const missing = needs.filter((need) => !offered.has(need.pick)).map((need) => providerName(need.pick));
   return (
     <section

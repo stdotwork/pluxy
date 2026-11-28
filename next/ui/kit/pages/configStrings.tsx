@@ -1,6 +1,5 @@
 import { strings } from "../strings";
 
-/** The Config page's words, shared by its two tabs. */
 export const configText = strings("config", {
   title: "Config",
   tip: "Network, logging, keys and pluxy's settings file",
@@ -9,7 +8,6 @@ export const configText = strings("config", {
   tryAgain: "Try again",
   cancel: "Cancel",
 
-  // Settings
   network: "Network",
   logging: "Logging",
   keys: "Keys",
@@ -58,13 +56,11 @@ export const configText = strings("config", {
   loadingSettings: "Loading settings…",
   settingsFailed: "Could not read pluxy's settings",
 
-  // Both tabs
   fileBroken:
     "pluxy's settings file has a mistake, so it cannot be shown or changed here: {error}. pluxy keeps working with the settings it read before. Fix the file by hand on the computer pluxy runs on, then press Try again.",
   notInUse:
     "pluxy is not using the latest version of its settings file: {error}. It keeps working with the version before.",
 
-  // Settings file
   loadingFile: "Loading the settings file…",
   fileFailed: "Could not read the settings file",
   hint: "Passwords and keys show as placeholders. Leave a placeholder as it is to keep what it stands for.",
@@ -96,12 +92,9 @@ export const configText = strings("config", {
   noNewline: "No line break at the end of the file",
 });
 
-/** Core's 422 for a settings file that does not parse starts with this; the page says it in its own words. */
 const UNPARSED = /^the config file does not parse, so it cannot be shown with its secrets hidden: /;
 
-/** Core's error for a file that does not parse, without core's own lead-in, and without a closing full stop. */
 export const fileError = (error: string) =>
   error.replace(UNPARSED, "").replace(LEAD, "").trim().replace(/\.$/, "");
 
-/** Core's name for a file it cannot read, which says nothing a person needs before the reason. */
 const LEAD = /^invalid config document: /;

@@ -1,7 +1,3 @@
-// AccountRow: one account, the same on every page. Its provider's mark with a dot for its condition
-// on the corner, its name, and under the name its condition word and why (or, when it simply
-// serves, its provider); then its plan, its limits and its one fix.
-
 import { useEffect, useState } from "preact/hooks";
 import type { Account } from "../api/accounts";
 import type { QuotaLimit } from "../api/quota";
@@ -59,7 +55,6 @@ const MARK: Record<Group, IconName> = {
   off: "off",
 };
 
-/** A dot in a state's colour, named by its word for assistive technology. */
 function Dot(props: { label: string }) {
   return (
     <svg class="state-dot" viewBox="0 0 10 10" role="img" aria-label={props.label} focusable="false">
@@ -68,12 +63,7 @@ function Dot(props: { label: string }) {
   );
 }
 
-/**
- * A group's mark: its shape, in its state colour, with the condition word as its name. dot draws
- * it as a dot instead, for the corner of a provider's mark (AccountRow), where the word is beside it.
- */
 export function GroupMark(props: { c: Condition; unchecked?: boolean; dot?: boolean }) {
-  // A condition that waits on a status pluxy could not read: a muted mark, named Not checked.
   if (props.unchecked) {
     return (
       <span class="group-mark" data-group="unchecked" data-dot={props.dot ? "" : undefined}>
@@ -81,8 +71,6 @@ export function GroupMark(props: { c: Condition; unchecked?: boolean; dot?: bool
       </span>
     );
   }
-  // An account cooling on one model still serves other models: its mark stays serving while the
-  // reason sentence names the model that cools down.
   const group = props.c.group;
   return (
     <span class="group-mark" data-group={group} data-dot={props.dot ? "" : undefined}>
@@ -95,11 +83,6 @@ export function GroupMark(props: { c: Condition; unchecked?: boolean; dot?: bool
   );
 }
 
-/**
- * The plan word as a pill in one of four finishes by its tier at its provider (planTier):
- * data-plan-tier is top (a warm metal), high (a cool metal), mid (an outline) or free (plain text).
- * provider is the account's extension ID; without it the tier comes from the word alone.
- */
 export function PlanPill(props: { plan: string; provider?: string }) {
   const plan = props.plan.trim();
   if (!plan) return null;
@@ -110,7 +93,6 @@ export function PlanPill(props: { plan: string; provider?: string }) {
   );
 }
 
-/** A clock that moves on every interval, for countdowns. */
 function useNow(every = 30_000) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -120,19 +102,11 @@ function useNow(every = 30_000) {
   return now;
 }
 
-/**
- * An account's limits on one line: each of the two shortest request windows as its short name, a
- * gauge of what is left, the share left and the countdown to its reset ("5h ▬ 58% left 1h 25m").
- * Or, muted, what is known in their place: Limits not read when the page read none for it (a view
- * reads WINDOWS_PER_VIEW accounts' at most). identities are the account's, for masking a failed
- * read's error.
- */
 export function Limits(props: {
   windows?: Windows;
   account: string;
   identities?: readonly string[];
   now?: number;
-  /** The provider's name, for "Not reported by Claude" when it reports no limits. */
   provider?: string;
 }) {
   const p = usePrivacy();
@@ -174,10 +148,6 @@ export function Limits(props: {
   );
 }
 
-/**
- * One limit: its name (short, "5h", or long, "5-hour limit"), a gauge of what is left, the share
- * left and the countdown to its reset. account names the gauge for assistive technology.
- */
 export function LimitLine(props: { limit: QuotaLimit; account: string; now?: number; long?: boolean }) {
   const l = props.limit;
   const now = props.now ?? Date.now();
@@ -202,7 +172,6 @@ export function LimitLine(props: { limit: QuotaLimit; account: string; now?: num
         ? t("usedUp")
         : t("left", { percent: left });
   return (
-    // The share left stays in text ink until its gauge turns amber or red (data-tone).
     <span
       class="limit"
       title={title}
@@ -225,13 +194,11 @@ export function LimitLine(props: { limit: QuotaLimit; account: string; now?: num
   );
 }
 
-/** The fix's button, and why it failed under it, in one line; it can be pressed again. */
 function FixButton(props: {
   account: Account;
   c: Condition;
   name: string;
   identities: readonly string[];
-  /** Draw a filled fix outlined: a view has one filled button, and another row has it. */
   quiet?: boolean;
   onTurnOn: (id: string) => Promise<Outcome> | Outcome;
   onClearCooldown: (id: string) => Promise<Outcome> | Outcome;
@@ -276,19 +243,6 @@ function FixButton(props: {
   );
 }
 
-/**
- * One account, the same on every page. account is the account as GET /accounts gives it;
- * windows its limits (useWindows); wide (Accounts) adds the week's requests and a column for the
- * fix. onTurnOn and onClearCooldown run the two fixes a page carries out (PATCH /accounts/{id}
- * { disabled: false } and POST /accounts/{id}/cooldown/reset): each gives back the reply, or an
- * error to show, or nothing; the page reads the accounts again after one that worked. The row
- * builds its own links, so every page sends a fix to the same place. running is the extensions
- * core runs, for Provider stopped. unchecked marks a row whose condition waits on a status the
- * page could not read (conditionUnchecked). requests is the week's count once read: 0 shows.
- * grouped leaves the provider's name out of the line under the name, for a list already headed by
- * its provider. quietFix draws the fix outlined even when it repairs something (another row on the
- * view has the filled one).
- */
 export function AccountRow(props: {
   account: Account;
   windows?: Windows;
@@ -308,12 +262,10 @@ export function AccountRow(props: {
   const c = accountCondition(a, props.running, now);
   const name = naming.of(a);
   const address = accountServer(a);
-  // What names the account in text about it (a reason, an error): its label and its ID.
   const ids = [...accountIdentities(a), a.id];
   const href = accountHref(a.id);
   const tall = conditionTall(c);
   const reason = props.unchecked ? uncheckedReason(a) : tall ? accountReason(a, c, now) : undefined;
-  // An account that needs the person or is turned off takes no requests: its limits are not read.
   const limited = c.group === "serving" || c.group === "waiting";
   const fix = (
     <FixButton
@@ -328,8 +280,6 @@ export function AccountRow(props: {
   );
   const plan = props.windows?.plan ?? (a.quota?.quota?.plan?.trim() || undefined);
   const provider = a.extension ? providerName(a.extension) : undefined;
-  // The condition in words beside its dot, so the colour never says it alone. The dot's name says
-  // it to assistive technology, so the word is hidden from it.
   const word = props.unchecked ? uncheckedWord() : conditionWord(c);
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: a pointer shortcut only; the name's link is the way to the page by keyboard
@@ -342,14 +292,12 @@ export function AccountRow(props: {
       data-tall={tall ? "" : undefined}
       data-wide={props.wide ? "" : undefined}
       onClick={(e) => {
-        // The row is a large target for the name's link; its own controls keep their clicks.
         if ((e.target as Element).closest("a, button, input")) return;
         location.hash = href;
       }}
     >
       <div class="account-grid">
         <span class="account-mark">
-          {/* Named when the line under the name does not say the provider. */}
           <ProviderMark extension={a.extension} named={!!reason && !props.grouped} />
           <GroupMark c={c} unchecked={props.unchecked} dot />
         </span>
@@ -369,7 +317,6 @@ export function AccountRow(props: {
               </span>
             ) : (
               <span class="account-meta">
-                {/* An account pluxy cannot read names no provider: nothing to say here. */}
                 {provider && !props.grouped && <span class="account-provider">{provider}</span>}
                 {address && (
                   <span class="account-address" title={address}>

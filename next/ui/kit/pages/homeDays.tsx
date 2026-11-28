@@ -1,7 +1,3 @@
-// The last seven local days as seven bars: what succeeded in the page's text colour with what
-// failed on top in the danger tone, the top value as the only figure on the axis, and the day
-// names under the bars. A bar says its day on hover and on focus; the chart's name sums them up.
-
 import { useState } from "preact/hooks";
 import { chartName, type Day, dayLabel, dayText, weekTotals } from "./home.helpers";
 

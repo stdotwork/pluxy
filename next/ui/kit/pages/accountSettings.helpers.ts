@@ -1,10 +1,7 @@
-// The Edit form's draft of an account's settings (accountSettings.tsx), and the PATCH it makes.
-
 import type { Account, AccountChange, AccountModelAlias, AccountModelEntry } from "../api";
 
 export interface SettingsDraft {
   prefix: string;
-  /** The account's proxy_url as core shows it, with "redacted" for a user name and password. */
   proxyUrl: string;
   priority: string;
   weight: string;
@@ -13,16 +10,12 @@ export interface SettingsDraft {
   retry: "inherit" | "custom";
   retryCount: string;
   models: { name: string; alias: string }[];
-  /** One excluded-model rule per line. */
   excluded: string;
-  /** The account's headers as JSON text, secret values as core's placeholders; empty for none. */
   headers: string;
   aliases: { name: string; alias: string; display_name: string; fork: boolean }[];
-  /** The extension's settings as JSON text, secrets as core's placeholders; empty for none. */
   settings: string;
 }
 
-/** A field the draft holds no valid value for. */
 export type InvalidField =
   | "priority"
   | "weight"
@@ -36,7 +29,6 @@ export type InvalidField =
   | "settings"
   | "settingsNumber";
 
-/** A model entry as a row: core writes one without an alias as its name alone. */
 export function modelRow(m: string | AccountModelEntry): { name: string; alias: string } {
   return typeof m === "string" ? { name: m, alias: "" } : { name: m.name, alias: m.alias ?? "" };
 }
@@ -64,12 +56,10 @@ export function draftOf(a: Account): SettingsDraft {
   };
 }
 
-/** Whether the draft differs from the account as it was read. */
 export function draftChanged(a: Account, d: SettingsDraft): boolean {
   return JSON.stringify(d) !== JSON.stringify(draftOf(a));
 }
 
-/** An integer from a field: null when empty, undefined when it is not a (non-negative) integer. */
 function integer(text: string, min?: number): number | null | undefined {
   const s = text.trim();
   if (s === "") return null;
@@ -110,7 +100,6 @@ function aliasRules(
   return out.length ? out : null;
 }
 
-/** The settings JSON text as an object: null when empty, undefined when it is not an object. */
 export function settingsObject(text: string): Record<string, unknown> | null | undefined {
   if (text.trim() === "") return null;
   try {
@@ -123,10 +112,6 @@ export function settingsObject(text: string): Record<string, unknown> | null | u
   }
 }
 
-/**
- * The headers text as a map: null when empty or `{}`, a field name when it is not a JSON object
- * whose values are all text.
- */
 function headerMap(text: string): Record<string, string> | null | Extract<InvalidField, `headers${string}`> {
   if (text.trim() === "") return null;
   let v: unknown;
@@ -141,11 +126,9 @@ function headerMap(text: string): Record<string, string> | null | Extract<Invali
   return Object.keys(out).length ? (out as Record<string, string>) : null;
 }
 
-/** Headers as a list of name and value in name order, so two spellings of one map compare equal. */
 const headerList = (h: Record<string, string> | null | undefined) =>
   Object.entries(h ?? {}).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0));
 
-/** A decimal number's value as digits and an exponent, so two spellings can be compared. */
 function decimal(text: string): string | undefined {
   const m = /^-?([0-9]+)(?:\.([0-9]+))?(?:[eE]([+-]?[0-9]+))?$/.exec(text);
   if (!m) return undefined;
@@ -160,7 +143,6 @@ function decimal(text: string): string | undefined {
   return `${text.startsWith("-") ? "-" : ""}${digits}e${exp}`;
 }
 
-/** Whether every number in a JSON text keeps its exact value when the browser reads it. */
 export function exactNumbers(text: string): boolean {
   const number = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
   for (let i = 0; i < text.length; i++) {
@@ -179,10 +161,6 @@ export function exactNumbers(text: string): boolean {
   return true;
 }
 
-/**
- * The PATCH that turns account a into the draft: only the fields that changed, null for one set
- * back to its default. Settings are sent only for an account added by login.
- */
 export function accountChange(
   a: Account,
   d: SettingsDraft,
@@ -193,8 +171,6 @@ export function accountChange(
   const prefix = d.prefix.trim() || null;
   if (differs(prefix, a.prefix)) change.prefix = prefix;
 
-  // Core shows the URL without its user name and password. It is sent only when the person
-  // changed it, so the stored one, password included, stays unless they type another.
   const proxy = d.proxyUrl.trim() || null;
   if (differs(proxy, a.proxy_url)) change.proxy_url = proxy;
 
@@ -232,8 +208,6 @@ export function accountChange(
   if (differs(excludedNext, a.excluded_models?.length ? a.excluded_models : null))
     change.excluded_models = excludedNext;
 
-  // Headers go only when their text changed, and then all of them: core keeps the value a
-  // placeholder stands for, so a secret the person did not touch goes back as it was shown.
   if (d.headers !== draftOf(a).headers) {
     const headers = headerMap(d.headers);
     if (typeof headers === "string") return { invalid: headers };
@@ -244,8 +218,6 @@ export function accountChange(
   if (aliases === undefined) return { invalid: "aliases" };
   if (differs(aliases, aliasRules(a.model_alias ?? []))) change.model_alias = aliases;
 
-  // Settings go only when their text changed, and never with a number the browser does not
-  // keep exactly: in the text, or in the stored settings as core marks them.
   if (a.source === "login" && d.settings !== draftOf(a).settings) {
     const settings = settingsObject(d.settings);
     if (settings === undefined) return { invalid: "settings" };

@@ -1,5 +1,3 @@
-// The Logs page's texts, shared by its two tabs.
-
 import { strings } from "../strings";
 
 export const t = strings("logs", {
@@ -10,7 +8,6 @@ export const t = strings("logs", {
   tabFailed: "Failed requests",
   hidden: "Names are hidden on screen only. A download has the log as pluxy wrote it.",
 
-  // pluxy's log
   follow: "Follow new lines",
   wrap: "Wrap lines",
   find: "Find in log",
@@ -37,7 +34,6 @@ export const t = strings("logs", {
   clearFailed: "Could not clear the log: {error}",
   turnOnFailed: "Could not turn on file logging: {error}",
 
-  // Failed requests
   intro: "pluxy keeps the full log of its latest failed requests.",
   everyRequest:
     "Log every request is on, so failed requests are not listed here. Open a request's log by its trace ID.",

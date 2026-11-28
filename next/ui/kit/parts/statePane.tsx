@@ -1,8 +1,3 @@
-// StatePane: what a whole pane shows while it loads, when it has nothing, or when it could not be
-// read, so a slow or failed load never looks like an empty list. Phases puts the rule in one
-// place: the pane while loading, the failure with no data, the rows with a notice when a refresh
-// failed over good data, and the empty pane only for a list that was read and is empty.
-
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, type IconName } from "../icons";
@@ -18,16 +13,13 @@ const t = strings("parts.statePane", {
   stale: "Could not refresh. Showing what pluxy said at {time}.",
 });
 
-/** The words for reading again: Try again after a failure, Refresh to read again. */
 export const tryAgainWord = () => t("tryAgain");
 export const refreshWord = () => t("refresh");
 
-/** A button of the pane: a label and what it does, or where it leads. */
 export interface PaneAction {
   label: string;
   onClick?: () => unknown;
   href?: string;
-  /** The button waits, for a button that must not be pressed again until something outside ends. */
   disabled?: boolean;
 }
 
@@ -47,7 +39,6 @@ function PaneButton(props: { action: PaneAction; variant: "primary" | "quiet" })
   );
 }
 
-/** True once ms have passed since the part showed, so a fast load never flashes a placeholder. */
 export function useShownAfter(ms: number) {
   const [shown, setShown] = useState(false);
   useEffect(() => {
@@ -57,7 +48,6 @@ export function useShownAfter(ms: number) {
   return shown;
 }
 
-/** Placeholder bars, one row high each, shown only after BUSY_SHOWS_AFTER_MS. */
 export function Placeholder(props: { rows?: number }) {
   const shown = useShownAfter(BUSY_SHOWS_AFTER_MS);
   if (!shown) return null;
@@ -70,12 +60,6 @@ export function Placeholder(props: { rows?: number }) {
   );
 }
 
-/**
- * A pane that is loading, empty or failed. title says what happened (the page's own words for
- * loading, "Loading accounts…"); children, one or two lines of what to do. details is core's own
- * error text, masked, under a Details disclosure. primary and secondary are its one main and one
- * quiet button. mark overrides the default mark (failed: needs you; loading and empty: none).
- */
 export function StatePane(props: {
   kind: "loading" | "empty" | "failed";
   title: string;
@@ -122,10 +106,8 @@ export function StatePane(props: {
   );
 }
 
-/** The stale notice's words: "Could not refresh. Showing what pluxy said at {14:05}." */
 export const staleWords = (at?: number) => t("stale", { time: at === undefined ? "?" : clock(at) });
 
-/** Over rows from an earlier read, when a refresh failed: what is shown, and Try again. */
 export function StaleNotice(props: { at?: number; error?: string; onRetry: () => unknown }) {
   const p = usePrivacy();
   return (
@@ -137,12 +119,6 @@ export function StaleNotice(props: { at?: number; error?: string; onRetry: () =>
   );
 }
 
-/**
- * A pane by useLoad's phase. loading: StatePane loading with the loading title. failed with no
- * data, or over a list that was empty: StatePane failed with core's error as its details and Try
- * again (whether the list is still empty is not known). failed over rows: the rows, under a
- * StaleNotice. ready: empty when isEmpty says so, else the rows.
- */
 export function Phases<T>(props: {
   load: Loaded<T>;
   loading: string;
@@ -153,7 +129,6 @@ export function Phases<T>(props: {
   children: (data: T) => ComponentChildren;
 }) {
   const l = props.load;
-  // When the data on screen was read: the last reply that worked.
   const seen = useRef<{ data?: T; at?: number }>({});
   if (l.phase === "ready" && seen.current.data !== l.data) seen.current = { data: l.data, at: Date.now() };
   if (l.phase === "loading") return <StatePane kind="loading" title={props.loading} rows={props.rows} />;

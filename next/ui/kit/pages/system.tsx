@@ -1,6 +1,3 @@
-// System: which pluxy this is, the models its tools can ask for, and the address each kind of
-// program needs.
-
 import type { ServedModel } from "../api";
 import { Phases, providerName, StatePane } from "../parts";
 import { useAccountLabels, usePrivacy } from "../privacy";
@@ -57,14 +54,12 @@ const t = strings("system", {
   noAddress: "This page cannot tell pluxy's address. Tools shows the address pluxy listens on.",
 });
 
-/** One model row: a model as one entry of an extension, with the other names it is served under. */
 interface ModelRow {
   id: string;
   aliases: string[];
   accounts: string[];
 }
 
-/** The served names grouped by extension, those with the same upstream name folded into one row. */
 export function groupModels(models: ServedModel[]): { extension: string; rows: ModelRow[] }[] {
   const groups = new Map<string, Map<string, ServedModel[]>>();
   for (const m of models) {
@@ -94,7 +89,6 @@ interface ProgramAddress {
   url: string;
 }
 
-/** The base URL each kind of program takes, by the API it speaks. */
 export function programAddresses(origin: string): ProgramAddress[] {
   return [
     { id: "openai", name: t("openai"), url: `${origin}/v1` },

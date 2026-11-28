@@ -1,12 +1,10 @@
 export interface DiffLine {
   change: "same" | "add" | "remove";
-  /** Includes its line ending, so a changed final newline is visible in the diff. */
   text: string;
 }
 
 const lines = (text: string): string[] => text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
 
-/** Preserve common ends, then find a shortest edit path for the remaining middle. */
 export function lineDiff(before: string, after: string): DiffLine[] {
   const old = lines(before);
   const next = lines(after);
@@ -33,8 +31,6 @@ function middleDiff(a: string[], b: string[]): DiffLine[] {
     ...b.map((text) => ({ change: "add" as const, text })),
   ];
   if (!a.length || !b.length) return replacement();
-  // Bound the trace to 128 edits. Larger replacements remain exact, but need not be minimal.
-  // This caps quadratic search storage independently of a pasted config's line count.
   const maxEdits = 128;
   if (Math.abs(a.length - b.length) > maxEdits) return replacement();
   let frontier = new Map<number, number>([[1, 0]]);
