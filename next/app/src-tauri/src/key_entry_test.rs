@@ -123,6 +123,8 @@ pub(super) fn enter(
     main.eval("window.__keyResult = null; window.__TAURI_INTERNALS__.invoke('key_entry', {change: null}).then(v => window.__keyResult = v, () => window.__keyResult = {status: 'ipc_error'})")
         .map_err(|_| "could not request key entry")?;
     let input = answer(app.clone(), key.to_string(), keep, cancel);
+    // The input first, with a limit of its own: on Windows it includes the UI Automation check, a
+    // PowerShell that compiles C#, which a loaded runner can take most of `wait_for`'s limit on.
     let until = Instant::now() + INPUT_WAIT;
     while !input.is_finished() {
         if Instant::now() > until {

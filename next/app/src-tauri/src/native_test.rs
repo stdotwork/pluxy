@@ -193,6 +193,7 @@ fn navigations_of(label: &str, from: usize) -> Vec<Value> {
         .collect()
 }
 
+/// Records that WebView2 replaced page label's frame document with its error page.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn frame_replaced(label: &str, status: i32) {
     NAVIGATIONS
@@ -212,6 +213,7 @@ fn frame_here(wv: &Webview, secs: u64) -> Option<Value> {
     })
 }
 
+/// Where WebView2 replaces the frame's document with its error page, the channel must close.
 fn frame_offsite(app: &AppHandle, main: &Webview, page: &str) -> Result<Value, String> {
     let mut addresses: Vec<String> = OFFSITE.iter().map(|a| a.to_string()).collect();
     addresses.push(
@@ -433,6 +435,7 @@ pub(crate) fn eval(w: &Webview, expr: &str) -> Option<Value> {
     })
     .ok()?;
     let raw = rx.recv_timeout(Duration::from_secs(5)).ok()?;
+    // The callback gets the result serialised: here, a JSON string holding JSON.
     let text: String = serde_json::from_str(&raw).ok()?;
     serde_json::from_str(&text).ok()
 }
@@ -1113,6 +1116,7 @@ fn instances(app: &AppHandle) -> Result<(), String> {
                     w.set_position(tauri::PhysicalPosition::new(a as i32, b as i32))
                 }
                 .map_err(|e| e.to_string())?;
+                // The window reports its new place once the system has moved it.
                 std::thread::sleep(Duration::from_millis(500));
             }
             other => return Err(format!("unknown command {other:?}")),
