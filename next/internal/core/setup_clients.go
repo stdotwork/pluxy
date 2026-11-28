@@ -7,23 +7,20 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/stdotwork/pluxy/next/management"
 )
-
-// The client tools' config files, read the way the desktop app's writers for them read them
-// (next/app-tools/<tool>/src): a file a writer would refuse to change is refused, and a file
-// it takes is configured when it points the tool at this core, not configured when it holds
-// none of what the writer adds, and needs an update otherwise. coreURL is core's address as a
-// program on this machine reaches it (server.LocalURL), compared as text as the writers do;
-// empty when core's address is not known, which, as in the writers, any address matches.
 
 const (
 	stateNotConfigured = management.ClientStateNotConfigured
@@ -35,9 +32,6 @@ const (
 
 var errNoFile = errors.New("no file")
 
-// readClientFile reads a client tool's config file: errNoFile when there is none, and anything
-// but a regular file refused without reading it, since reading a FIFO waits for a writer and
-// would hold the scan and core's stop.
 func readClientFile(path string) ([]byte, error) {
 	f, err := openClientFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -61,13 +55,10 @@ func readClientFile(path string) ([]byte, error) {
 	return b, err
 }
 
-// blank reports whether b is empty or only white space, which the writers read as no settings.
 func blank(b []byte) bool { return len(bytes.TrimLeft(b, " \t\r\n")) == 0 }
 
 const utf8BOM = "\xEF\xBB\xBF"
 
-// jsonObject reads b as one strict JSON object, as serde_json and JSON.parse read it: a
-// byte-order mark, anything but an object, or text after it is refused.
 func jsonObject(b []byte) (map[string]any, bool) {
 	var m map[string]any
 	if bytes.HasPrefix(b, []byte(utf8BOM)) || json.Unmarshal(b, &m) != nil || m == nil {
@@ -76,8 +67,6 @@ func jsonObject(b []byte) (map[string]any, bool) {
 	return m, true
 }
 
-// objectOrAbsent is m[k] as an object: absent is (nil, true); anything else but an object is
-// (nil, false).
 func objectOrAbsent(m map[string]any, k string) (map[string]any, bool) {
 	v, ok := m[k]
 	if !ok {
@@ -87,7 +76,6 @@ func objectOrAbsent(m map[string]any, k string) (map[string]any, bool) {
 	return o, ok
 }
 
-// stringOrAbsent reports whether m[k] is a string or absent.
 func stringOrAbsent(m map[string]any, k string) bool {
 	v, ok := m[k]
 	if !ok {
@@ -97,10 +85,8 @@ func stringOrAbsent(m map[string]any, k string) bool {
 	return ok
 }
 
-// claudeCodeSchema is the schema Claude Code's settings may name in $schema.
 const claudeCodeSchema = "https://json.schemastore.org/claude-code-settings.json"
 
-// inspectClaudeCode reads ~/.claude/settings.json as settings.rs (parse and read_back) does.
 func inspectClaudeCode(home, coreURL string) (string, string) {
 	const display = "~/.claude/settings.json"
 	b, err := readClientFile(filepath.Join(home, ".claude", "settings.json"))
@@ -136,14 +122,82 @@ func inspectClaudeCode(home, coreURL string) (string, string) {
 	case str("ANTHROPIC_AUTH_TOKEN") != "" &&
 		str("CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY") == "1" &&
 		str("CLAUDE_CODE_AUTO_MODE_SERVER") == "0" &&
-		(coreURL == "" || base == coreURL):
+		atCore(base, coreURL):
 		return display, stateConfigured
 	}
 	return display, stateNeedsUpdate
 }
 
-// codexBaseURL is the Codex provider's base URL for the core at address: the address with /v1
-// once (base_url_of in codex/src/config.rs).
+func atCore(address, coreURL string) bool {
+	if coreURL == "" {
+		return false
+	}
+	if address == coreURL {
+		return true
+	}
+	a, errA := url.Parse(address)
+	c, errC := url.Parse(coreURL)
+	if errA != nil || errC != nil || a.Scheme != c.Scheme || a.Port() == "" || a.Port() != c.Port() ||
+		a.Path != c.Path || a.Opaque != "" || a.User != nil || a.RawQuery != "" || a.Fragment != "" {
+		return false
+	}
+	host := a.Hostname()
+	if strings.EqualFold(host, c.Hostname()) {
+		return true
+	}
+	listener, err := netip.ParseAddr(c.Hostname())
+	if err != nil || !listener.IsUnspecified() {
+		return false
+	}
+	both := wildcardDualStack()
+	if strings.EqualFold(host, "localhost") {
+		return both
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	ip = ip.Unmap()
+	if ip.Is4() != listener.Is4() && !both {
+		return false
+	}
+	return ip.IsLoopback() || machineHasAddr(ip)
+}
+
+func atCoreV1(address, coreURL string) bool {
+	base, ok := strings.CutSuffix(address, "/v1")
+	return ok && atCore(base, coreURL)
+}
+
+// Go opens a "tcp" listener on 0.0.0.0, :: or no host as one IPv6 socket that takes IPv4 as well
+// when the system allows it (it turns IPV6_V6ONLY off, whatever the system's default), and
+// otherwise as a socket of the address's own family. A listener on 0.0.0.0 opened the same way
+// shows which: the system names it by an IPv6 address only in the first case.
+var wildcardDualStack = sync.OnceValue(func() bool {
+	ln, err := net.Listen("tcp", "0.0.0.0:0")
+	if err != nil {
+		return false
+	}
+	defer ln.Close()
+	a, ok := ln.Addr().(*net.TCPAddr)
+	return ok && a.IP.To4() == nil
+})
+
+var machineHasAddr = func(ip netip.Addr) bool {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return false
+	}
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok {
+			if own, ok := netip.AddrFromSlice(n.IP); ok && own.Unmap() == ip {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func codexBaseURL(address string) string {
 	a := strings.TrimRight(address, "/")
 	if strings.HasSuffix(a, "/v1") {
@@ -152,10 +206,6 @@ func codexBaseURL(address string) string {
 	return a + "/v1"
 }
 
-// inspectCodex reads ~/.codex/config.toml as config.rs (parse and read_back) does, with one
-// difference: config.rs also wants model_catalog_json, the model catalog file the desktop app
-// writes beside the config. What pluxy client show prints carries no catalog, so a config
-// pasted from it counts as configured without one.
 func inspectCodex(home, coreURL string) (string, string) {
 	const display = "~/.codex/config.toml"
 	b, err := readClientFile(filepath.Join(home, ".codex", "config.toml"))
@@ -171,8 +221,7 @@ func inspectCodex(home, coreURL string) (string, string) {
 		return display, stateRefused
 	case !parsed.hasBaseURL:
 		return display, stateNotConfigured
-	case parsed.bearerToken != "" && parsed.modelProvider == "pluxy" &&
-		(coreURL == "" || parsed.baseURL == codexBaseURL(coreURL)):
+	case parsed.bearerToken != "" && parsed.modelProvider == "pluxy" && atCoreV1(parsed.baseURL, coreURL):
 		return display, stateConfigured
 	}
 	return display, stateNeedsUpdate
@@ -186,13 +235,8 @@ type codexTOMLFields struct {
 	bearerToken   string
 }
 
-// codexTables are the tables config.rs refuses a file for holding anything else at.
 var codexTables = []string{"model_providers", "model_providers.pluxy", "model_providers.pluxy.capabilities", "agents"}
 
-// parseCodexConfigTOML reads, line by line, only the keys inspectCodex needs and the refusals
-// config.rs makes that a line shows: text that is not UTF-8, one of codexTables written as an
-// array of tables or a value, and model_providers.pluxy.wire_api other than "responses". It is
-// not a TOML parser: a file TOML itself would refuse can still read as not refused here.
 func parseCodexConfigTOML(b []byte) codexTOMLFields {
 	var out codexTOMLFields
 	if !utf8.Valid(b) {
@@ -362,13 +406,8 @@ func parseTOMLString(val string) (string, bool) {
 	return "", false
 }
 
-// openCodeSchema is the schema OpenCode's config may name in $schema.
 const openCodeSchema = "https://opencode.ai/config.json"
 
-// inspectOpenCode reads ~/.config/opencode/opencode.jsonc, or opencode.json when only that one
-// exists, as opencode's config.rs (parse and read_back) and main.rs (config_in) do. A file
-// with providers.pluxy, OpenCode 2's own form of the provider, which config.rs's apply refuses
-// to write over, is refused.
 func inspectOpenCode(home, coreURL string) (string, string) {
 	dir := filepath.Join(home, ".config", "opencode")
 	name := "opencode.jsonc"
@@ -453,17 +492,15 @@ func inspectOpenCode(home, coreURL string) (string, string) {
 	baseURL, hasURL := options["baseURL"].(string)
 	_, listed := models[ours]
 	if apiKey != "" && p["npm"] == "@ai-sdk/openai-compatible" && ours != "" && listed && hasURL &&
-		(coreURL == "" || baseURL == strings.TrimRight(coreURL, "/")+"/v1") {
+		atCoreV1(baseURL, coreURL) {
 		return display, stateConfigured
 	}
 	return display, stateNeedsUpdate
 }
 
-// hasDuplicateKey reports whether the JSON in b names a key twice in one object, at any depth,
-// which opencode's config.rs refuses.
 func hasDuplicateKey(b []byte) bool {
 	dec := json.NewDecoder(bytes.NewReader(b))
-	var walk func() bool // reads one value; true when it holds a repeated key
+	var walk func() bool
 	walk = func() bool {
 		t, err := dec.Token()
 		if err != nil {
@@ -497,9 +534,6 @@ func hasDuplicateKey(b []byte) bool {
 	return walk()
 }
 
-// cleanJSONC strips // and /* */ comments and trailing commas from JSONC input. An unclosed
-// block comment is false, not a comment running to the end of the file: a reader that parses
-// the whole file refuses one, so the file is not one to call configured.
 func cleanJSONC(in []byte) ([]byte, bool) {
 	var noComments bytes.Buffer
 	noComments.Grow(len(in))
@@ -583,23 +617,17 @@ func cleanJSONC(in []byte) ([]byte, bool) {
 	return out.Bytes(), true
 }
 
-// The Pi adapter: its folder in Pi's agent folder, the marker file that makes the folder
-// pluxy's, and the package the marker names (pi-setup/src/pi.rs and adapter.rs).
 const (
 	piAdapterFolder  = "pluxy-cliproxyapi-provider"
 	piAdapterMarker  = ".pluxy-adapter.json"
 	piAdapterPackage = "pluxy/pi-setup"
 )
 
-// piBaseURL is the core's address as the Pi adapter takes it: without a final / or /v1
-// (base_url_of in pi.rs).
 func piBaseURL(address string) string {
 	a := strings.TrimRight(address, "/")
 	return strings.TrimSuffix(a, "/v1")
 }
 
-// piObject reads one of Pi's files as pi.rs's object does: no file is an empty object; a
-// byte-order mark, anything but one JSON object (an empty file too) is refused.
 func piObject(path string) (map[string]any, bool) {
 	b, err := readClientFile(path)
 	if errors.Is(err, errNoFile) {
@@ -611,7 +639,6 @@ func piObject(path string) (map[string]any, bool) {
 	return jsonObject(b)
 }
 
-// piSource is a packages entry's source: the string, or an object's source.
 func piSource(entry any) (string, bool) {
 	switch e := entry.(type) {
 	case string:
@@ -623,8 +650,6 @@ func piSource(entry any) (string, bool) {
 	return "", false
 }
 
-// inspectPi reads ~/.pi/agent/settings.json and cliproxyapi.json, and the adapter's marker,
-// as pi.rs (read_back) and adapter.rs (state) do.
 func inspectPi(home, coreURL string) (string, string) {
 	const display = "~/.pi/agent/settings.json"
 	agent := filepath.Join(home, ".pi", "agent")
@@ -662,15 +687,13 @@ func inspectPi(home, coreURL string) (string, string) {
 	providerID = cmp.Or(strings.TrimSpace(providerID), "cliproxyapi")
 	defProvider, _ := st["defaultProvider"].(string)
 	defModel, _ := st["defaultModel"].(string)
-	if piAdapterReady(agent) && hasURL && (coreURL == "" || piBaseURL(fileURL) == piBaseURL(coreURL)) &&
+	if piAdapterReady(agent) && hasURL && atCore(piBaseURL(fileURL), coreURL) &&
 		apiKey != "" && defProvider == providerID && defModel != "" {
 		return display, stateConfigured
 	}
 	return display, stateNeedsUpdate
 }
 
-// piAdapterReady reports whether the adapter's folder in agent is pluxy's: a folder (not a
-// link) whose marker names pluxy's package.
 func piAdapterReady(agent string) bool {
 	dir := filepath.Join(agent, piAdapterFolder)
 	if fi, err := os.Lstat(dir); err != nil || !fi.IsDir() {
@@ -686,12 +709,8 @@ func piAdapterReady(agent string) bool {
 	return json.Unmarshal(b, &marker) == nil && marker.Package == piAdapterPackage
 }
 
-// ompBaseURL is the pluxy provider's baseUrl for the core at address: with /v1 once
-// (base_url_of in omp.rs).
 func ompBaseURL(address string) string { return codexBaseURL(address) }
 
-// ompFile picks the first of names that exists in dir, else the first, as omp-setup's main.rs
-// (pick) does; legacy is the JSON file Oh My Pi moves to YAML when neither exists.
 func ompFile(dir string, legacy string, names ...string) (name string, unmigrated bool) {
 	for _, n := range names {
 		if _, err := os.Stat(filepath.Join(dir, n)); err == nil {
@@ -702,10 +721,6 @@ func ompFile(dir string, legacy string, names ...string) (name string, unmigrate
 	return names[0], err == nil
 }
 
-// ompYAML reads one of Oh My Pi's YAML files as the app's YAML reader does: no file, no
-// document or a null one is an empty mapping; more than one document, a top level that is not
-// a mapping, or what yaml.v3 refuses (a repeated key among it) is refused. YAML tags, which
-// the app's reader also refuses, are not looked for.
 func ompYAML(path string) (map[string]any, bool) {
 	b, err := readClientFile(path)
 	if errors.Is(err, errNoFile) {
@@ -734,8 +749,6 @@ func ompYAML(path string) (map[string]any, bool) {
 	return nil, false
 }
 
-// ompMapping is m[k] as a mapping: absent or null is (nil, true); anything else but a mapping
-// is (nil, false).
 func ompMapping(m map[string]any, k string) (map[string]any, bool) {
 	if m[k] == nil {
 		return nil, true
@@ -744,8 +757,6 @@ func ompMapping(m map[string]any, k string) (map[string]any, bool) {
 	return o, ok
 }
 
-// inspectOMP reads ~/.omp/agent/models.yml (or models.yaml) and config.yml (or config.yaml) as
-// omp-setup's omp.rs (read_back) and main.rs (config_of) do.
 func inspectOMP(home, coreURL string) (string, string) {
 	agent := filepath.Join(home, ".omp", "agent")
 	modelsName, modelsOld := ompFile(agent, "models.json", "models.yml", "models.yaml")
@@ -801,7 +812,7 @@ func inspectOMP(home, coreURL string) (string, string) {
 	apiKey, _ := p["apiKey"].(string)
 	api, _ := p["api"].(string)
 	discType, _ := discovery["type"].(string)
-	baseOK := hasBase && (coreURL == "" && base != "" || coreURL != "" && base == ompBaseURL(coreURL))
+	baseOK := hasBase && atCoreV1(base, coreURL)
 	if baseOK && apiKey != "" && (api == "openai-responses" || api == "openai-completions") &&
 		discType == "openai-models-list" && model != "" {
 		return display, stateConfigured
@@ -809,27 +820,20 @@ func inspectOMP(home, coreURL string) (string, string) {
 	return display, stateNeedsUpdate
 }
 
-// ClientSnippet is what to paste into a client tool's config files to point it at a core.
 type ClientSnippet struct {
 	Tool  string              `json:"tool"`
 	Name  string              `json:"name"`
 	Files []ClientSnippetFile `json:"files"`
-	// Note says what the files need besides themselves; empty when nothing.
-	Note string `json:"note,omitempty"`
+	Note  string              `json:"note,omitempty"`
 }
 
-// ClientSnippetFile is one file of a ClientSnippet: where it goes (from the home folder, ~) and
-// the settings to put in it.
 type ClientSnippetFile struct {
 	Path    string `json:"path"`
 	Content string `json:"content"`
 }
 
-// ClientSnippetTools are the tools ClientSnippetFor knows, by their SetupClient ID.
 var ClientSnippetTools = []string{"claude-code", "codex", "opencode", "pi", "omp"}
 
-// clientSnippetNames maps what a person may call a tool (its ID, its setup package's ID, a
-// longer name) to its SetupClient ID.
 var clientSnippetNames = map[string]string{
 	"claude-code": "claude-code", "claude": "claude-code", "pluxy/claude-code": "claude-code",
 	"codex": "codex", "codex-cli": "codex", "pluxy/codex-setup": "codex",
@@ -838,7 +842,6 @@ var clientSnippetNames = map[string]string{
 	"omp": "omp", "oh-my-pi": "omp", "pluxy/omp-setup": "omp",
 }
 
-// prettyJSON is v as indented JSON, with <, > and & as they are (a key placeholder has them).
 func prettyJSON(v any) string {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
@@ -848,11 +851,22 @@ func prettyJSON(v any) string {
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
-// ClientSnippetFor is the snippet that points tool at the core at baseURL (its address, with
-// no /v1) with the client key key, false for a tool it does not know. Each file holds what the
-// tool's writer in the desktop app writes for inspect to read it as configured.
-func ClientSnippetFor(tool, baseURL, key string) (ClientSnippet, bool) {
+const ModelPlaceholder = "<model-id>"
+
+func ClientSnippetFor(tool, baseURL, key, model string) (ClientSnippet, bool) {
+	if model == "" {
+		model = ModelPlaceholder
+	}
+	return clientSnippet(tool, baseURL, key, model)
+}
+
+func clientSnippetID(tool string) (string, bool) {
 	id, ok := clientSnippetNames[strings.ToLower(strings.TrimSpace(tool))]
+	return id, ok
+}
+
+func clientSnippet(tool, baseURL, key, model string) (ClientSnippet, bool) {
+	id, ok := clientSnippetID(tool)
 	if !ok {
 		return ClientSnippet{}, false
 	}
@@ -861,23 +875,38 @@ func ClientSnippetFor(tool, baseURL, key string) (ClientSnippet, bool) {
 	s := ClientSnippet{Tool: id, Name: spec.name}
 	switch id {
 	case "claude-code":
-		s.Files = []ClientSnippetFile{{"~/.claude/settings.json", prettyJSON(map[string]any{
-			"env": map[string]string{
-				"ANTHROPIC_BASE_URL":                         base,
-				"ANTHROPIC_AUTH_TOKEN":                       key,
-				"CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1",
-				"CLAUDE_CODE_AUTO_MODE_SERVER":               "0",
-			},
-		})}}
+		// Claude Code asks for its own model names (claude-opus-5-5 and the like) unless told
+		// otherwise: `model` is the one it starts with, and the three ANTHROPIC_DEFAULT_*_MODEL are
+		// what its opus, sonnet and haiku choices, and the small model it uses in the background,
+		// resolve to.
+		env := map[string]string{
+			"ANTHROPIC_BASE_URL":                         base,
+			"ANTHROPIC_AUTH_TOKEN":                       key,
+			"CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1",
+			"CLAUDE_CODE_AUTO_MODE_SERVER":               "0",
+		}
+		doc := map[string]any{"env": env}
+		if model != "" {
+			doc["model"] = model
+			env["ANTHROPIC_DEFAULT_OPUS_MODEL"] = model
+			env["ANTHROPIC_DEFAULT_SONNET_MODEL"] = model
+			env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = model
+		}
+		s.Files = []ClientSnippetFile{{"~/.claude/settings.json", prettyJSON(doc)}}
 	case "codex":
-		s.Files = []ClientSnippetFile{{"~/.codex/config.toml", fmt.Sprintf(`model_provider = "pluxy"
-
+		head := "model_provider = \"pluxy\"\n"
+		if model != "" {
+			head += fmt.Sprintf("model = %q\n", model)
+		}
+		s.Files = []ClientSnippetFile{{"~/.codex/config.toml", fmt.Sprintf(`%s
 [model_providers.pluxy]
 name = "pluxy"
 base_url = %q
 wire_api = "responses"
-experimental_bearer_token = %q`, codexBaseURL(base), key)}}
+experimental_bearer_token = %q`, head, codexBaseURL(base), key)}}
+		s.Note = codexTOMLNote
 	case "opencode":
+		m := cmp.Or(model, ModelPlaceholder)
 		s.Files = []ClientSnippetFile{{"~/.config/opencode/opencode.jsonc", prettyJSON(map[string]any{
 			"$schema": openCodeSchema,
 			"provider": map[string]any{
@@ -885,22 +914,24 @@ experimental_bearer_token = %q`, codexBaseURL(base), key)}}
 					"npm":     "@ai-sdk/openai-compatible",
 					"name":    "pluxy",
 					"options": map[string]string{"baseURL": base + "/v1", "apiKey": key},
-					"models":  map[string]any{"<model-id>": map[string]string{"name": "<model-id>"}},
+					"models":  map[string]any{m: map[string]string{"name": m}},
 				},
 			},
-			"model": "pluxy/<model-id>",
+			"model": "pluxy/" + m,
 		})}}
 	case "pi":
+		m := cmp.Or(model, ModelPlaceholder)
 		s.Files = []ClientSnippetFile{
 			{"~/.pi/agent/cliproxyapi.json", prettyJSON(map[string]string{"baseUrl": piBaseURL(base), "apiKey": key})},
 			{"~/.pi/agent/settings.json", prettyJSON(map[string]any{
 				"packages":        []string{"./" + piAdapterFolder},
 				"defaultProvider": "cliproxyapi",
-				"defaultModel":    "<model-id>",
+				"defaultModel":    m,
 			})},
 		}
 		s.Note = "Pi also needs pluxy's adapter in ~/.pi/agent/" + piAdapterFolder + ", which the desktop app installs."
 	case "omp":
+		m := cmp.Or(model, ModelPlaceholder)
 		s.Files = []ClientSnippetFile{
 			{"~/.omp/agent/models.yml", fmt.Sprintf(`providers:
   pluxy:
@@ -909,8 +940,8 @@ experimental_bearer_token = %q`, codexBaseURL(base), key)}}
     api: openai-responses
     discovery:
       type: openai-models-list`, ompBaseURL(base), key)},
-			{"~/.omp/agent/config.yml", `modelRoles:
-  default: "pluxy/<model-id>"`},
+			{"~/.omp/agent/config.yml", fmt.Sprintf(`modelRoles:
+  default: %q`, "pluxy/"+m)},
 		}
 	}
 	return s, true

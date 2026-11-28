@@ -2,8 +2,6 @@ package buildinfo
 
 import "testing"
 
-// A build with its commit and build date prints them as it always has; a build that recorded
-// neither says so in words, and never prints "unknown" as if it were a commit or a date.
 func TestFormat(t *testing.T) {
 	const (
 		commit = "0123456789abcdef0123456789abcdef01234567"

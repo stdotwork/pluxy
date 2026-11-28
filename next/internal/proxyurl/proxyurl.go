@@ -1,7 +1,3 @@
-// Package proxyurl reads core's proxy_url settings (today's proxy-url): the global one and an
-// account's. A setting is empty (inherit), "direct" or "none" (no proxy, letter case aside), or
-// a proxy URL as protocol.ParseProxyURL accepts it. Its user name and password are secret: show
-// a setting only through Redact.
 package proxyurl
 
 import (
@@ -14,14 +10,11 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
-// direct reports whether s says "no proxy".
 func direct(s string) bool {
 	s = strings.TrimSpace(s)
 	return strings.EqualFold(s, "direct") || strings.EqualFold(s, "none")
 }
 
-// Check says what is wrong with setting s, named name in the message; nil when nothing is. The
-// message never holds the user name or password.
 func Check(name, s string) error {
 	s = strings.TrimSpace(s)
 	if s == "" || direct(s) {
@@ -33,8 +26,6 @@ func Check(name, s string) error {
 	return nil
 }
 
-// Resolve returns the proxy URL a call uses: the account's setting own, else the global one;
-// "" for no proxy. Both must have passed Check.
 func Resolve(own, global string) string {
 	s := strings.TrimSpace(own)
 	if s == "" {
@@ -46,10 +37,6 @@ func Resolve(own, global string) string {
 	return s
 }
 
-// Redact returns setting s fit to show: its scheme, host and port, with "redacted" in place of
-// a user name and password. A setting with empty user info ("http://@host") holds neither, so it
-// shows as written and sent back unchanged. A setting protocol.ParseProxyURL refuses shows as a
-// fixed text, so no part of a malformed value's user name or password is quoted.
 func Redact(s string) string {
 	s = strings.TrimSpace(s)
 	if s == "" || direct(s) {
@@ -70,8 +57,6 @@ func Redact(s string) string {
 	return r.String()
 }
 
-// login returns u's user name and password, and whether either is set: empty user info holds
-// neither.
 func login(u *url.URL) (user, pass string, ok bool) {
 	if u.User == nil {
 		return "", "", false
@@ -81,17 +66,8 @@ func login(u *url.URL) (user, pass string, ok bool) {
 	return user, pass, user != "" || pass != ""
 }
 
-// minBare is the shortest password or user name that is removed from text on its own. A shorter
-// one ("1", "pass", "proxy") would also remove it from unrelated text such as model names and
-// numbers, so it is removed only as part of the whole user name and password.
 const minBare = 8
 
-// Password returns the forms of a proxy URL's secret part that are removed from text, nothing
-// when it has no user name or password: its user info as it is written in the URL and decoded
-// ("alice:p%40ss", "alice:p@ss"), the "user:password" the proxy login sends (its Basic
-// Proxy-Authorization value is the base64 of it), and the password and the user name alone when
-// each is at least minBare bytes long. A user name alone, or with an empty password, shorter than
-// minBare is not removed from text, so only the base64 of its "user:" login is returned.
 func Password(s string) []string {
 	s = strings.TrimSpace(s)
 	u, err := url.Parse(s)
@@ -139,8 +115,6 @@ func Password(s string) []string {
 	return out
 }
 
-// writtenUserinfo returns the user info of proxy URL s as it is written, before the last "@" of
-// its authority; "" when there is none.
 func writtenUserinfo(s string) string {
 	_, rest, ok := strings.Cut(s, "://")
 	if !ok {

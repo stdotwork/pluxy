@@ -1,6 +1,3 @@
-// The theme contract, version 0, as code. themes/README.md is its reference; tests/contract.test.ts
-// checks that the two agree.
-
 import type { T3Appearance, T3RoleMap } from "./t3";
 
 export const THEME_VERSION = 0;
@@ -76,6 +73,10 @@ export const TOKENS = {
   "color.chart-4": { light: "var(--px-color-text)" },
   "color.chart-5": { light: "#0f9a8b", dark: "#2dd4bf" },
   "color.chart-6": { light: "#a855f7", dark: "#b875f8" },
+  "color.provider-claude": { light: "#d97757", dark: "#e08a6d" },
+  "color.provider-codex": { light: "#5b5ff5", dark: "#8b93ff" },
+  "color.provider-gemini": { light: "#3186ff", dark: "#5b9dff" },
+  "color.provider-kimi": { light: "#1783ff", dark: "#4ea1ff" },
   "color.plan-top": {
     light:
       "linear-gradient(135deg, color-mix(in srgb, var(--px-color-warning) 20%, var(--px-color-surface)), color-mix(in srgb, var(--px-color-warning) 40%, var(--px-color-surface)))",
@@ -178,8 +179,8 @@ export const TOKENS = {
   "motion.easing": { light: "cubic-bezier(0.2, 0, 0, 1)" },
   "motion.easing-drawer": { light: "cubic-bezier(0.32, 0.72, 0, 1)" },
   "motion.press-scale": { light: "0.97" },
-  "meter.mid-below": { light: "60" },
-  "meter.low-below": { light: "20" },
+  "meter.mid-below": { light: "70" },
+  "meter.low-below": { light: "30" },
 } as const satisfies Record<string, TokenDef>;
 
 /** Tokens that hold a length of time: reduced motion sets each to 0ms. */
@@ -225,7 +226,9 @@ export const PARTS = [
   "item",
   "detail",
   "card",
+  "settings-column",
   "settings-section",
+  "setting-card",
   "button",
   "badge",
   "field",
@@ -275,6 +278,8 @@ export const PARTS = [
   "auth-import",
   "round-notice",
   "method-group",
+  "provider-tiles",
+  "provider-tile",
   "more-options",
   "login-details",
   "account-added",
@@ -285,12 +290,24 @@ export const PARTS = [
   "state-pane",
   "plan-pill",
   "limits",
+  "provider-mark",
+  "pool-card",
+  "connection-card",
+  "needs-band",
   "activity",
   "activity-filters",
   "usage-chart",
   "usage-chip",
   "usage-numbers",
   "usage-breakdown",
+  "requests-table",
+  "request-story",
+  "filter-menu",
+  "filter-button",
+  "filter-chip",
+  "word-chip",
+  "usage-panel",
+  "usage-tiles",
   "tool-steps",
   "tool-key",
   "search",
