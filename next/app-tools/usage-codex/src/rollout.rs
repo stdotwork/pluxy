@@ -1,31 +1,17 @@
-//! A Codex rollout file (`rollout-….jsonl`, one JSON object a line) as token rows, by the rules of
-//! the old desktop app's Codex reader:
-//!
-//! - a `turn_context` line sets the model for the lines after it;
-//! - a `token_count` event's `info.total_token_usage` is a cumulative counter: each event counts
-//!   what the counter grew by since the last one in the file, field by field, never below zero (a
-//!   counter that falls starts again from the lower value); an event with no cumulative counter
-//!   (`info.last_token_usage`, or `payload.usage`) counts as it is;
-//! - input is net of cached input, and the total is the event's own `total_tokens`, else input +
-//!   output + cached input;
-//! - an event is one sample, even when it adds nothing;
-//! - an event's time is its line's timestamp.
-//!
-//! Only counters, a model name and a time are read. A prompt, a message, a folder or a key is never
-//! looked at beyond finding those fields, and none is kept.
+//! a `token_count` event's `info.total_token_usage` is a cumulative counter: each event counts
+//! what the counter grew by since the last one in the file, field by field, never below zero (a
+//! counter that falls starts again from the lower value); an event with no cumulative counter
+//! (`info.last_token_usage`, or `payload.usage`) counts as it is.
 
 use pluxy_program::Error;
 use pluxy_usage::fields::{clean_model, counts, first, model_name, timestamp};
 use pluxy_usage::{LineReader, Sink, Tokens};
 use serde_json::Value;
 
-/// Lines between looks at whether the job was cancelled.
 const CANCEL_EVERY: usize = 2048;
 
-/// Where the rows go: a usage sink, or a list in a test.
 pub trait Out {
     fn row(&mut self, time: i64, model: &str, tokens: &Tokens) -> Result<(), Error>;
-    /// Whether the job was cancelled.
     fn cancelled(&self) -> bool;
 }
 
@@ -39,8 +25,6 @@ impl Out for Sink<'_> {
     }
 }
 
-/// Gives out the time (unix seconds), model and tokens of each token_count event of a file's
-/// lines, in order; looks now and then at whether the job was cancelled.
 pub fn parse(lines: &mut LineReader, out: &mut dyn Out) -> Result<(), Error> {
     let mut total = Tokens::default();
     let mut model: Option<String> = None;
@@ -67,7 +51,7 @@ pub fn parse(lines: &mut LineReader, out: &mut dyn Out) -> Result<(), Error> {
             sample = since(&current, &total);
             total = current;
         }
-        // A line with no readable time cannot be placed in an hour. Codex stamps every line.
+        // Codex stamps every line.
         let Some(time) = timestamp(&value) else {
             continue;
         };
@@ -77,7 +61,6 @@ pub fn parse(lines: &mut LineReader, out: &mut dyn Out) -> Result<(), Error> {
     Ok(())
 }
 
-/// What now grew by since earlier, field by field, not below zero: one sample.
 fn since(now: &Tokens, earlier: &Tokens) -> Tokens {
     Tokens {
         input: now.input.saturating_sub(earlier.input),
@@ -90,7 +73,6 @@ fn since(now: &Tokens, earlier: &Tokens) -> Tokens {
     }
 }
 
-/// A token_count event's counters and its own model name, if it is one.
 fn event(value: &Value) -> Option<(Tokens, Option<String>)> {
     let payload = value.get("payload")?.as_object()?;
     if payload.get("type").and_then(Value::as_str) != Some("token_count") {

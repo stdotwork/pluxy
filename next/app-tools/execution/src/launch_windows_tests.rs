@@ -1,11 +1,8 @@
-//! The terminal's run of its program (`run`), on real files in a temporary folder.
-
 use super::{run, BEFORE_RUN};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-/// A new folder for one test, by its plain resolved path.
 fn folder() -> PathBuf {
     let d = std::env::temp_dir().join(crate::test_folder_name("pluxy-launch"));
     std::fs::create_dir_all(&d).unwrap();
@@ -13,16 +10,11 @@ fn folder() -> PathBuf {
     PathBuf::from(crate::winpath::plain(r.to_str().unwrap()).unwrap())
 }
 
-/// Once the terminal has checked its program, nothing another program tries can put anything
-/// else in its place before it runs: renaming, replacing, writing or deleting the program, or
-/// renaming its folder or a folder above. The program that runs is the one checked.
 #[test]
 fn a_program_cannot_be_swapped_between_its_check_and_its_run() {
     let dir = folder();
     let bin = dir.join("bin");
     std::fs::create_dir(&bin).unwrap();
-    // The program is this test program again, which lists no tests and ends with 0; what would be
-    // swapped in starts `MZ` but is no program, which Windows would not start.
     let program = bin.join("agent.exe");
     std::fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
     let other = dir.join("other.exe");

@@ -22,7 +22,6 @@ import (
 	"time"
 )
 
-// testCert is a self-signed certificate for 127.0.0.1 and localhost, made for one test.
 type testCert struct {
 	certPEM, keyPEM []byte
 	pool            *x509.CertPool
@@ -75,7 +74,6 @@ func (c testCert) write(t *testing.T, certPath, keyPath string) {
 	}
 }
 
-// tlsClient trusts only pool and opens a new connection for every request.
 func tlsClient(pool *x509.CertPool) *http.Client {
 	return &http.Client{Transport: &http.Transport{
 		TLSClientConfig:   &tls.Config{RootCAs: pool},
@@ -84,14 +82,11 @@ func tlsClient(pool *x509.CertPool) *http.Client {
 	}, Timeout: 10 * time.Second}
 }
 
-// Core serves its client API and management API over HTTPS with HTTP/2 when tls.enable is on,
-// serves a renewed certificate written over the same files without a restart, refuses plain
-// HTTP on that port, and refuses a reload that changes the tls section.
 func TestTLSListener(t *testing.T) {
 	t.Parallel()
 	u := newUpstream(t)
 	u.respond = u.streamReply
-	close(u.release) // stream the whole reply at once
+	close(u.release)
 	dir := t.TempDir()
 	certPath, keyPath := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
 	first := newTestCert(t, "pluxy-first")
@@ -144,7 +139,6 @@ func TestTLSListener(t *testing.T) {
 		t.Errorf("management over TLS: %d %s", resp.StatusCode, body)
 	}
 
-	// Plain HTTP on the TLS port gets no reply from the API.
 	plain := "http://" + strings.TrimPrefix(base, "https://")
 	if resp, err := http.Get(plain + "/v1/models"); err != nil {
 		t.Errorf("plain HTTP: %v, want Go's 400 for HTTP on an HTTPS port", err)
@@ -156,7 +150,6 @@ func TestTLSListener(t *testing.T) {
 		}
 	}
 
-	// A certificate written over the same files is served once core sees the change.
 	renewed := newTestCert(t, "pluxy-renewed")
 	renewed.write(t, certPath, keyPath)
 	both := x509.NewCertPool()
@@ -176,7 +169,6 @@ func TestTLSListener(t *testing.T) {
 		t.Errorf("models with the renewed certificate: %d %s", resp.StatusCode, body)
 	}
 
-	// Turning TLS off needs a restart: the reload is refused and HTTPS keeps serving.
 	cfg["tls"] = map[string]any{}
 	b, _ := json.Marshal(cfg)
 	if err := os.WriteFile(path, b, 0o600); err != nil {
@@ -197,7 +189,6 @@ func TestTLSListener(t *testing.T) {
 	}
 }
 
-// Core does not start when tls.enable is on and the files do not load.
 func TestTLSListenerNeedsLoadableFiles(t *testing.T) {
 	dir := t.TempDir()
 	cfg := map[string]any{
@@ -217,7 +208,6 @@ func TestTLSListenerNeedsLoadableFiles(t *testing.T) {
 	}
 }
 
-// runToExit runs core with the config file at path and returns its output once it exits.
 func runToExit(t *testing.T, path string) (string, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)

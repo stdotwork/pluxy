@@ -16,45 +16,29 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub use swap::Swap;
 
-/// The scheme that serves device pages' files to their page webviews.
 pub const ASSET_SCHEME: &str = "pluxy-app";
-/// The app host contract major version this app speaks.
 pub const HOST_CONTRACT: i64 = 0;
-/// Publishers only a curated source may install, besides those trust roots name.
 const RESERVED: &[&str] = &["pluxy"];
-/// The protocol's archive limits (protocol README, release archives).
 const MAX_UNPACKED: u64 = 512 << 20;
 const MAX_ENTRIES: usize = 10_000;
-/// Bytes of an archive read at most: the same as its unpacked limit.
 const MAX_ARCHIVE: u64 = 512 << 20;
 const MAX_INDEX: u64 = 8 << 20;
 const MAX_MANIFEST: u64 = 1 << 20;
-/// The extension pages contract's ui folder limits.
 const MAX_UI_FILES: usize = 1000;
 const MAX_UI_BYTES: u64 = 32 << 20;
 const MAX_PAGES: usize = 20;
 const MANIFEST: &str = "pluxy-extension.json";
-/// The start of the name a catalog that could not be read is moved aside to.
 const ASIDE: &str = "catalog.json.corrupt-";
 
-/// Where a release came from. A package keeps one source; a release from another is refused.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Source {
-    /// `local` (a file the person chose) or `registry`.
     pub kind: String,
-    /// The name of the file the active release came from, or the registry's name in
-    /// `device-registries.json`.
     pub name: String,
-    /// The registry's index, local path or https URL.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index: Option<String>,
 }
 
 impl Source {
-    /// Whether a release from other comes from the same source. Every local file is one
-    /// source, files the person chose on this device: the file name only labels the release,
-    /// so `notes-2.0.0.tar.gz` updates a package installed from `notes-1.0.0.tar.gz`. A
-    /// registry is the same source when its name and index are.
     fn same(&self, other: &Source) -> bool {
         self.kind == other.kind
             && (self.kind == "local" || (self.name == other.name && self.index == other.index))
@@ -69,7 +53,6 @@ pub struct Page {
     pub path: String,
 }
 
-/// One installed release, as the store and catalog keep it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Release {
     pub version: String,
@@ -85,57 +68,36 @@ pub struct Release {
     pub ui_dir: String,
     #[serde(default)]
     pub pages: Vec<Page>,
-    /// SHA-256 of each file under ui_dir, by slash-separated path: only these are served.
     #[serde(default)]
     pub files: BTreeMap<String, String>,
-    /// Resource IDs the package asks for.
     #[serde(default)]
     pub resources: Vec<String>,
-    /// The resources it declares, as Access grants them.
     #[serde(default)]
     pub declared: Vec<crate::access::Declared>,
-    /// Whether the package declares settings. They are not served in this build.
     #[serde(default)]
     pub settings: bool,
-    /// `web` or `native`.
     #[serde(default = "web")]
     pub tier: String,
-    /// The publisher signature a registry listed for it, checked at install: against a curated
-    /// root for a native tool, otherwise with the key the index named. Whether it is curated is
-    /// derived from the current roots (`Package::curated_signature`), never from its presence.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signed: Option<Signed>,
-    /// Native: the program for this computer, by its path in the package.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program: Option<String>,
-    /// Native: the operations it declares.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub operations: Vec<OperationDecl>,
-    /// Native: the state versions it writes and reads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<StateDecl>,
-    /// Native: SHA-256 of every file in the package, by slash-separated path, checked again
-    /// before it is admitted.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub tree: BTreeMap<String, String>,
-    /// The other packages' operations it may call through the host.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub imports: Vec<ImportDecl>,
-    /// Native: the operations other packages may import, and their contract.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exports: Option<ExportDecl>,
-    /// Native: the kinds it produces as jobs, and consumes (`device_jobs.rs`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub produces: Vec<ProduceDecl>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub consumes: Vec<ConsumeDecl>,
-    /// Native: where else its program may run, `wsl` (a WSL distribution on Windows, with the
-    /// release's Linux build: `Package::linux`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub environments: Vec<String>,
-    /// The manifest's name for people and one sentence on what it adds, when it has them: what
-    /// the native confirmation enabling it says first. Empty for a release installed before they
-    /// were kept.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub title: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -153,23 +115,14 @@ pub struct Package {
     pub active: Release,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_good: Option<Release>,
-    /// A native tool's confirmed admission, bound to its active release and signer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub admission: Option<Admission>,
-    /// A curated web package's confirmed native imports, bound to its active release and to
-    /// each target's release.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub consent: Option<Consent>,
-    /// A native tool's Linux builds installed to run it in WSL, by platform (`linux/amd64`,
-    /// `linux/arm64`): the active release's version and signer, each confirmed natively. Dropped
-    /// whenever the active release changes.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub linux: BTreeMap<String, Release>,
 }
 
-/// The catalog format with a native tool in it. A build before native tools reads only version
-/// 0, and would read a native release as a page package; it refuses (and moves aside) this one.
-/// A catalog with no native release stays version 0.
 const NATIVE_CATALOG: u32 = 1;
 
 #[derive(Default, Serialize, Deserialize)]
@@ -178,12 +131,9 @@ struct Saved {
     packages: BTreeMap<String, Package>,
 }
 
-/// Where the catalog keeps its files.
 #[derive(Clone, Debug)]
 pub struct Dirs {
-    /// `<data>/device-packages`: `catalog.json`, `store/<sha256>/` and `staging/`.
     pub root: PathBuf,
-    /// `<config>/device-registries.json`.
     pub registries: PathBuf,
 }
 
@@ -203,23 +153,13 @@ pub struct Catalog {
     pub dirs: Dirs,
     pub safe_mode: bool,
     packages: BTreeMap<String, Package>,
-    /// Why the saved catalog could not be read at start, if it could not.
     pub warning: Option<String>,
-    /// A saved catalog that could not be read is kept aside: until it is removed, no store
-    /// folder is deleted, so the releases it names can still be recovered.
     keep_store: bool,
-    /// Why nothing can be changed, when a catalog that could not be read could not be moved
-    /// aside either: saving would replace it.
     locked: Option<String>,
-    /// What went wrong after a change was made, since the last `take_cleanup`: folders that
-    /// could not be deleted, a catalog that could not be flushed to disk.
     cleanup: Vec<String>,
-    /// Store folders of releases being swapped in (`device_swap.rs`), by package ID, kept until
-    /// the swap ends: one update of a package at a time.
     holding: BTreeMap<String, String>,
 }
 
-/// A page as the window lists it.
 #[derive(Clone, Debug, Serialize)]
 pub struct PageView {
     pub id: String,
@@ -243,15 +183,9 @@ pub struct ReleaseView {
     pub declared: Vec<crate::access::Declared>,
     pub settings: bool,
     pub tier: String,
-    /// Native: the declared operations, by ID, description and effect (as the Device page names
-    /// it: `imports::effect_label`).
     pub operations: Vec<(String, String, String)>,
-    /// The other packages' operations it may call through the host.
     pub imports: Vec<ImportDecl>,
-    /// Native: the operations other packages may import.
     pub exports: Option<ExportDecl>,
-    /// Who signed it, and whether the person approved that signer for its source (Access).
-    /// Whether the signature is curated is the package's `trust`, from the current roots.
     pub signer: Option<SignerView>,
 }
 
@@ -262,8 +196,6 @@ pub struct SignerView {
     pub public_key: String,
     pub source: String,
     pub approved: bool,
-    /// Whether Access may use this signature (`Catalog::facts`): a web release whose publisher
-    /// no root reserves. Otherwise the window offers no signer approval or grants for it.
     pub access: bool,
 }
 
@@ -271,12 +203,9 @@ pub struct SignerView {
 pub struct PackageView {
     pub id: String,
     pub enabled: bool,
-    /// `curated` for a release signed by a curated root, otherwise `unverified`.
     pub trust: &'static str,
     pub tier: String,
-    /// A native tool: whether the person confirmed it for its active release.
     pub authorized: bool,
-    /// A web package: whether the person allowed its native imports for its active release.
     pub imports_allowed: bool,
     pub source: Source,
     pub active: ReleaseView,
@@ -291,8 +220,6 @@ pub struct View {
     pub warning: Option<String>,
 }
 
-/// The page webview address of file in package id's release digest, each part of file
-/// percent-encoded (`asset_request` decodes it).
 pub fn asset_url(id: &str, digest: &str, file: &str) -> String {
     let mut u = url::Url::parse(&asset_base()).expect("the asset scheme's root");
     u.path_segments_mut()
@@ -304,8 +231,6 @@ pub fn asset_url(id: &str, digest: &str, file: &str) -> String {
     u.into()
 }
 
-/// One percent-encoded path part, decoded: None when it is not valid UTF-8 after decoding,
-/// or holds a separator or NUL.
 fn decode_part(s: &str) -> Option<String> {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
@@ -327,9 +252,6 @@ fn decode_part(s: &str) -> Option<String> {
     (!s.contains(['/', '\\', '\0'])).then_some(s)
 }
 
-/// What a request on the asset scheme from a page webview bound to release folder (an
-/// `asset_url` with no file) asks for: the package ID, the release digest and the file under
-/// its ui folder, decoded. None when the request is outside folder.
 pub fn asset_request(folder: &str, request_path: &str) -> Option<(String, String, String)> {
     let folder = url::Url::parse(folder).ok()?.path().to_string();
     let file = request_path.strip_prefix(&folder)?;
@@ -344,7 +266,6 @@ pub fn asset_request(folder: &str, request_path: &str) -> Option<(String, String
     Some((id, digest, file))
 }
 
-/// The asset scheme's root, as page webviews address it.
 pub fn asset_base() -> String {
     #[cfg(any(windows, target_os = "android"))]
     return format!("http://{ASSET_SCHEME}.localhost/");
@@ -359,9 +280,6 @@ fn now() -> u64 {
         .unwrap_or(0)
 }
 
-/// The signature of release r of package id that Access may use: a web release's, whose
-/// publisher no root reserves now. A native tool or a reserved publisher's package is never
-/// granted files, whoever signed it.
 fn for_access<'a>(id: &str, r: &'a Release, roots: &dyn Roots) -> Option<&'a Signed> {
     r.signed
         .as_ref()
@@ -431,8 +349,6 @@ fn private_dir(p: &Path) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", p.display()))?;
     fs::set_permissions(p, fs::Permissions::from_mode(0o700))
         .map_err(|e| format!("{}: {e}", p.display()))?;
-    // macOS: no extended access list entry either, so what is made in it inherits none
-    // (`private_macos.rs`).
     #[cfg(target_os = "macos")]
     fs::File::open(p)
         .and_then(|d| crate::private_macos::clear_entries(&d))
@@ -444,10 +360,7 @@ fn private_dir(p: &Path) -> Result<(), String> {
     crate::private_windows::create_private_dir_all(p).map_err(|e| format!("{}: {e}", p.display()))
 }
 
-/// Removes a store or staging folder, whose files and folders are read-only.
 fn remove_tree(p: &Path) -> Result<(), String> {
-    // Windows: a frozen folder allows no delete inside it (`freeze`): each file's and folder's
-    // own list goes back to private first, never through a link.
     #[cfg(windows)]
     {
         use crate::private_windows::{make_private, open_for_access_list};
@@ -492,10 +405,6 @@ fn remove_tree(p: &Path) -> Result<(), String> {
     }
 }
 
-/// Makes the folders under dir (and dir itself, when root is set) read-only and flushes them
-/// to disk, deepest first. The files in it were written read-only and flushed already; on
-/// Windows, where a file is made read-only by its access list, they are made so here
-/// (`private_windows::make_read_only`).
 fn freeze(dir: &Path, root: bool) -> Result<(), String> {
     for e in fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
         let e = e.map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -525,9 +434,8 @@ fn freeze(dir: &Path, root: bool) -> Result<(), String> {
     sync_dir(dir)
 }
 
-/// Flushes a folder's entries to disk, so a file renamed into it stays after a power loss. Not on
-/// Windows: it has no call that flushes a folder (one cannot be opened for writing its data), and
-/// NTFS journals the rename into it; each file is flushed before it is renamed into place.
+/// Not on Windows: it has no call that flushes a folder (one cannot be opened for writing its
+/// data), and NTFS journals the rename into it.
 fn sync_dir(dir: &Path) -> Result<(), String> {
     #[cfg(unix)]
     fs::File::open(dir)
@@ -538,8 +446,6 @@ fn sync_dir(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Writes bytes to path through a temporary file, readable only by this user. Err: path is as
-/// it was. Ok(Some): the new file is in place, but its folder could not be flushed to disk.
 fn write_private(path: &Path, bytes: &[u8]) -> Result<Option<String>, String> {
     let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
     #[cfg(not(windows))]
@@ -550,8 +456,6 @@ fn write_private(path: &Path, bytes: &[u8]) -> Result<Option<String>, String> {
         std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
         o.open(&tmp)
     };
-    // Windows: private as it is made (`private_windows`), so a leftover of an earlier run goes
-    // first.
     #[cfg(windows)]
     let made = {
         let _ = fs::remove_file(&tmp);
@@ -572,7 +476,6 @@ fn write_private(path: &Path, bytes: &[u8]) -> Result<Option<String>, String> {
 }
 
 impl Catalog {
-    /// Opens the catalog in dirs. Staging leftovers and store folders no release names go.
     pub fn open(dirs: Dirs, safe_mode: bool, roots: &dyn Roots) -> Catalog {
         let mut warning = None;
         let mut locked = None;
@@ -604,8 +507,6 @@ impl Catalog {
             });
             BTreeMap::new()
         });
-        // A catalog moved aside, now or before: its releases stay until it is removed.
-        // A folder that cannot be listed may hold one: then nothing is deleted either.
         let aside = match fs::read_dir(&dirs.root) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e.to_string()),
@@ -644,8 +545,6 @@ impl Catalog {
             locked,
             cleanup: vec![],
         };
-        // A root this build has may reserve a publisher a package was installed under before:
-        // such a package stays disabled, so nothing of it is served, until it is removed.
         let held: Vec<String> = c
             .packages
             .iter_mut()
@@ -675,8 +574,6 @@ impl Catalog {
         c
     }
 
-    /// What went wrong after a change was made, since the last call, if anything: the change
-    /// itself stands.
     pub fn take_cleanup(&mut self) -> Option<String> {
         (!self.cleanup.is_empty()).then(|| std::mem::take(&mut self.cleanup).join("; "))
     }
@@ -685,7 +582,6 @@ impl Catalog {
         self.view_with(roots, &|_| false)
     }
 
-    /// The catalog as the window shows it, with each signer's approval as approved says.
     pub fn view_with(&self, roots: &dyn Roots, approved: &dyn Fn(&Signed) -> bool) -> View {
         View {
             safe_mode: self.safe_mode,
@@ -696,7 +592,6 @@ impl Catalog {
                 .map(|(id, p)| PackageView {
                     id: id.clone(),
                     enabled: p.enabled,
-                    // Against the roots this app has now, not the ones it was installed with.
                     trust: if p.curated_signature(id, roots).is_ok() {
                         "curated"
                     } else {
@@ -716,8 +611,6 @@ impl Catalog {
         }
     }
 
-    /// What Access needs to know about package id, with the signature Access may use
-    /// (`for_access`).
     pub fn facts(&self, id: &str, roots: &dyn Roots) -> Option<crate::access::Facts> {
         let p = self.packages.get(id)?;
         Some(crate::access::Facts {
@@ -738,9 +631,6 @@ impl Catalog {
         self.packages.get(id)
     }
 
-    /// Saves the catalog. Err: nothing was saved, and the caller restores what it changed. A
-    /// failure once the new catalog is in place does not undo the change: it is kept for
-    /// `take_cleanup`.
     fn save(&mut self) -> Result<(), String> {
         let flushed = self.write()?;
         self.cleanup.extend(flushed);
@@ -765,8 +655,6 @@ impl Catalog {
         write_private(&self.dirs.catalog(), &bytes)
     }
 
-    /// Removes store folders no active or last good release names, unless a catalog that could
-    /// not be read is kept aside.
     fn collect(&mut self) {
         if self.keep_store {
             return;
@@ -808,11 +696,8 @@ impl Catalog {
         }
     }
 
-    /// Makes a checked candidate the package's active release, keeping the one it replaces as
-    /// the last good release. A candidate that cannot be committed leaves the catalog as it was.
     pub fn commit(&mut self, c: Candidate) -> Result<(), String> {
         let result = self.commit_inner(&c);
-        // The staged folder is either in the store now or no longer needed.
         if let Err(e) = remove_tree(&c.staged) {
             self.cleanup.push(format!("could not delete {e}"));
         }
@@ -840,13 +725,10 @@ impl Catalog {
             swap::state_readable(id, &p.active, &c.release)?;
         }
         self.place(c)?;
-        // A native tool's admission names one release: any new release waits, disabled, for a
-        // fresh native confirmation.
         let native = c.release.tier == "native";
         let package = match previous.clone() {
             Some(p) => Package {
                 enabled: p.enabled && !native && p.active.tier != "native",
-                // The same source; a local release's file name labels the new release.
                 source: c.source.clone(),
                 last_good: Some(p.active),
                 active: c.release.clone(),
@@ -879,14 +761,10 @@ impl Catalog {
         Ok(())
     }
 
-    /// Puts candidate c's checked folder in the store, read-only.
     fn place(&mut self, c: &Candidate) -> Result<(), String> {
         let store = self.dirs.store();
         private_dir(&store)?;
         let dest = store.join(&c.release.sha256);
-        // A folder of this digest already in the store (the last good release, installed
-        // again) is used only while its files are unchanged; otherwise the checked copy
-        // replaces it.
         if !dest.exists()
             || verify(&dest, &c.release).is_err()
             || (c.release.tier == "native"
@@ -901,8 +779,6 @@ impl Catalog {
         freeze(&dest, true)
     }
 
-    /// Enables or disables package id. A native tool is enabled only by `admit`, after a
-    /// native confirmation; disabling it ends its admission.
     pub fn set_enabled(
         &mut self,
         id: &str,
@@ -947,7 +823,6 @@ impl Catalog {
         Ok(())
     }
 
-    /// Makes the last good release active again, after checking its files are unchanged.
     pub fn rollback(&mut self, id: &str) -> Result<(), String> {
         let p = self
             .packages
@@ -965,7 +840,6 @@ impl Catalog {
         let p = self.packages.get_mut(id).unwrap();
         let active = std::mem::replace(&mut p.active, last);
         p.last_good = Some(active);
-        // A native tool's admission and Linux builds named the release that is no longer active.
         let was = (p.enabled, p.admission.take(), p.consent.take());
         let linux = std::mem::take(&mut p.linux);
         if p.active.tier == "native" || p.last_good.as_ref().is_some_and(|r| r.tier == "native") {
@@ -984,7 +858,6 @@ impl Catalog {
         Ok(())
     }
 
-    /// The address of package id's page, while its pages may be shown.
     pub fn page(&self, id: &str, page: &str) -> Result<(String, String, String), String> {
         if self.safe_mode {
             return Err("the app runs in safe mode: pages from this device are not loaded".into());
@@ -1009,9 +882,6 @@ impl Catalog {
         ))
     }
 
-    /// Where a file of package id's active release is, by its path under the release's ui
-    /// folder, and the digest it had at install. The file is read with `Asset::read`, without
-    /// the catalog.
     pub fn asset_file(&self, id: &str, digest: &str, file: &str) -> Option<Asset> {
         if self.safe_mode {
             return None;
@@ -1038,7 +908,6 @@ impl Catalog {
     }
 }
 
-/// A file a page webview may be served: see `Catalog::asset_file`.
 pub struct Asset {
     path: PathBuf,
     sha256: String,
@@ -1046,14 +915,12 @@ pub struct Asset {
 }
 
 impl Asset {
-    /// The file's bytes, while it still has the digest it had at install.
     pub fn read(&self) -> Option<Vec<u8>> {
         let body = read_bounded(&self.path, MAX_UI_BYTES).ok()?;
         (hex(&Sha256::digest(&body)) == self.sha256).then_some(body)
     }
 }
 
-/// The content type a page file is served with; other files are not served.
 fn content_type(file: &str) -> Option<&'static str> {
     let ext = file.rsplit_once('.')?.1.to_ascii_lowercase();
     Some(match ext.as_str() {
@@ -1078,14 +945,11 @@ fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-/// Whether f is a regular file; on Windows also one on a disk (`GetFileType`), not a pipe or a
-/// device a path can name there.
 fn regular(f: &fs::File) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::io::AsRawHandle;
         use windows_sys::Win32::Storage::FileSystem::{GetFileType, FILE_TYPE_DISK};
-        // SAFETY: f is open; the call only reads its type.
         if unsafe { GetFileType(f.as_raw_handle() as _) } != FILE_TYPE_DISK {
             return false;
         }
@@ -1093,8 +957,6 @@ fn regular(f: &fs::File) -> bool {
     f.metadata().is_ok_and(|m| m.is_file())
 }
 
-/// Reads a regular file of at most max bytes. Opened without blocking, so a FIFO or device in
-/// its place is refused rather than waited on.
 fn read_bounded(path: &Path, max: u64) -> Result<Vec<u8>, String> {
     let mut o = fs::OpenOptions::new();
     o.read(true);
@@ -1106,8 +968,6 @@ fn read_bounded(path: &Path, max: u64) -> Result<Vec<u8>, String> {
     read_open(f, path, max)
 }
 
-/// The SHA-256 and length of the regular file at path, of at most max bytes, read in 64 KiB
-/// chunks, so a large file is never held whole.
 fn hash_file(path: &Path, max: u64) -> Result<(String, u64), String> {
     let mut o = fs::OpenOptions::new();
     o.read(true);
@@ -1138,8 +998,6 @@ fn hash_file(path: &Path, max: u64) -> Result<(String, u64), String> {
     Ok((hex(&h.finalize()), len))
 }
 
-/// Reads the open file f (named path in errors), which must be a regular file of at most max
-/// bytes.
 fn read_open(f: fs::File, path: &Path, max: u64) -> Result<Vec<u8>, String> {
     if !regular(&f) {
         return Err(format!("{} is not a regular file", path.display()));
@@ -1154,7 +1012,6 @@ fn read_open(f: fs::File, path: &Path, max: u64) -> Result<Vec<u8>, String> {
     Ok(b)
 }
 
-/// Checks that every file of release r in dir still has its digest.
 fn verify(dir: &Path, r: &Release) -> Result<(), String> {
     for (file, want) in &r.files {
         let b = read_bounded(&dir.join(&r.ui_dir).join(file), MAX_UI_BYTES)?;
@@ -1168,15 +1025,12 @@ fn verify(dir: &Path, r: &Release) -> Result<(), String> {
     Ok(())
 }
 
-// ---- Manifests: the common format (protocol README; app-host README) ----
-
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct Manifest {
     manifest_version: i64,
     id: String,
     version: String,
-    /// The package's name for people, and what it adds (the protocol's manifest, since 0.21).
     #[serde(default)]
     title: String,
     #[serde(default)]
@@ -1223,8 +1077,6 @@ struct App {
     environments: Option<Vec<String>>,
 }
 
-/// The environments a native tool may declare besides this computer: `wsl`, a WSL distribution
-/// on Windows running the release's Linux build.
 const ENVIRONMENTS: &[&str] = &["wsl"];
 
 #[derive(Deserialize, Default)]
@@ -1243,7 +1095,6 @@ struct Operation {
     input_schema: Value,
     output_schema: Value,
     effect: Option<String>,
-    /// Input fields that carry a secret: `value` (delivered to the tool) or `reference`.
     secrets: Option<BTreeMap<String, String>>,
 }
 
@@ -1262,8 +1113,6 @@ fn name_part(s: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'.' || *c == b'-')
 }
 
-/// `publisher/name`: lower-case letters, digits, `.` and `-`, each part starting with a letter
-/// or digit.
 pub fn valid_id(id: &str) -> bool {
     id.split_once('/')
         .is_some_and(|(p, n)| name_part(p) && name_part(n))
@@ -1285,8 +1134,6 @@ fn valid_page_id(id: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
 }
 
-/// A relative slash-separated path that stays inside its folder: no empty, `.` or `..` part, no
-/// backslash. Stricter than Go's filepath.IsLocal, which also allows `a/./b` and `a/../b`.
 fn local_path(p: &str) -> bool {
     !p.is_empty()
         && !p.contains('\\')
@@ -1294,10 +1141,6 @@ fn local_path(p: &str) -> bool {
         && p.split('/').all(|s| !s.is_empty() && s != "." && s != "..")
 }
 
-/// A local path that also stays inside its folder on Windows: no `:`, which names a drive or an
-/// alternate data stream there, and no part that is a device's name (`vault::windows_device`),
-/// which opens the device there instead of a file. Checked on every system. Archive entries, the
-/// ui folder and local registry artifacts must be one.
 fn store_path(p: &str) -> bool {
     local_path(p) && !p.contains(':') && !p.split('/').any(crate::vault::windows_device)
 }
@@ -1349,9 +1192,6 @@ impl Ui {
 }
 
 impl Config {
-    /// shortcut: checks the schema's outline only (an object of typed fields), not every rule
-    /// core's settings parser applies; device settings are not served yet, so upgrade this when
-    /// they are.
     fn validate(&self) -> Result<(), String> {
         if self.version != 0 {
             return Err(format!("config.version {} is not supported", self.version));
@@ -1466,7 +1306,6 @@ impl App {
             {
                 return Err("app.operations require unique IDs and descriptions".into());
             }
-            // Shown in its call's confirmation, which must keep Confirm and Cancel on screen.
             one_line_within(
                 &op.description,
                 &format!("app.operations {} description", op.id),
@@ -1497,17 +1336,10 @@ impl App {
     }
 }
 
-/// Checks the common manifest format, as core does, except that an app-only package is a valid
-/// manifest here. Returns the app contribution, when there is one.
-/// The longest manifest title and summary, in characters (the protocol's manifest).
 const MAX_TITLE: usize = 80;
 const MAX_SUMMARY: usize = 300;
-/// The longest operation description, in characters: a short paragraph (the app-host's manifest
-/// format).
 const MAX_DESCRIPTION: usize = 800;
 
-/// Refused unless value (a manifest's field name) is one line of at most max characters: no
-/// control character, line or paragraph separator, as the protocol's manifest rules say.
 fn one_line_within(value: &str, name: &str, max: usize) -> Result<(), String> {
     if value.chars().count() > max
         || value
@@ -1570,8 +1402,6 @@ fn validate(m: &Manifest) -> Result<Option<App>, String> {
     Ok(app)
 }
 
-/// Why installed package p may not be enabled, if it may not: its ID claims a reserved
-/// publisher, and its active release has no curated signature that verifies against roots now.
 fn held(id: &str, p: &Package, roots: &dyn Roots) -> Option<String> {
     reserved(id, roots)?;
     p.curated_signature(id, roots).is_err().then(|| {
@@ -1581,8 +1411,6 @@ fn held(id: &str, p: &Package, roots: &dyn Roots) -> Option<String> {
     })
 }
 
-/// Why a package from a source that is not curated may not claim id, if it may not: its
-/// publisher is `pluxy` or one a trust root names.
 fn reserved(id: &str, roots: &dyn Roots) -> Option<String> {
     let publisher = id.split('/').next().unwrap_or_default();
     (RESERVED.contains(&publisher) || roots.reserved(publisher)).then(|| {
@@ -1598,16 +1426,9 @@ fn reserved(id: &str, roots: &dyn Roots) -> Option<String> {
     })
 }
 
-// ---- Archives ----
-
-/// Unpacks a release archive into dest (which must not exist): regular files and folders only,
-/// no links, devices or names that leave the folder, within the protocol's limits. Returns the
-/// files whose mode in the archive lets them run, by slash-separated path, on every computer:
-/// a file system that keeps no mode (Windows) cannot tell them later.
 fn unpack(archive: &[u8], dest: &Path) -> Result<BTreeSet<String>, String> {
     private_dir(dest)?;
     let mut executables = BTreeSet::new();
-    // Headers add at most a few blocks per entry; past this the stream is over the limit.
     let cap = MAX_UNPACKED + (MAX_ENTRIES as u64 + 16) * 1536;
     let gz = flate2::read::GzDecoder::new(archive).take(cap);
     let mut ar = tar::Archive::new(gz);
@@ -1667,19 +1488,15 @@ fn unpack(archive: &[u8], dest: &Path) -> Result<BTreeSet<String>, String> {
         f.sync_all()
             .map_err(|err| format!("archive: {name:?}: {err}"))?;
     }
-    // The installed tree is read-only, every folder in it too, except the top one until it is
-    // in the store: moving a folder into the store needs write access to it (its `..` changes).
+    // Moving a folder into the store needs write access to it (its `..` changes).
     freeze(dest, false)?;
     Ok(executables)
 }
 
-/// The files under the ui folder dir, by slash-separated path, with their SHA-256 digests.
 fn hash_tree(dir: &Path) -> Result<BTreeMap<String, String>, String> {
     hash_files(dir, MAX_UI_FILES, MAX_UI_BYTES, "the ui folder")
 }
 
-/// The files under dir, by slash-separated path, with their SHA-256 digests: at most max_files
-/// regular files of max_bytes in all, nothing else (no link, device or socket).
 fn hash_files(
     dir: &Path,
     max_files: usize,
@@ -1718,7 +1535,6 @@ fn hash_files(
     Ok(out)
 }
 
-/// What an index pins about the release it offers.
 #[derive(Clone, Debug)]
 pub struct Expect {
     pub id: String,
@@ -1727,7 +1543,6 @@ pub struct Expect {
     pub size: u64,
 }
 
-/// A checked release, staged and waiting for `Catalog::commit`.
 #[derive(Debug)]
 pub struct Candidate {
     pub id: String,
@@ -1738,14 +1553,10 @@ pub struct Candidate {
 
 impl Drop for Candidate {
     fn drop(&mut self) {
-        // A staged folder left behind goes when the catalog next opens.
         let _ = remove_tree(&self.staged);
     }
 }
 
-/// Checks an archive with no curated signature and stages it in dirs, before the catalog is
-/// touched: its pinned size and digest, if an index gave them; its entries; its manifest, which
-/// must be a page-only app package this app can host, not claiming a reserved publisher.
 pub fn stage(
     dirs: &Dirs,
     archive: &[u8],
@@ -1756,9 +1567,6 @@ pub fn stage(
     stage_signed(dirs, archive, source, expect, None, roots, &platform())
 }
 
-/// `stage`, for an archive whose descriptor signing verified against a curated root: it may
-/// claim the root's publisher, and only such an archive may be a native tool, whose program is
-/// the one for platform (this computer's, or a Linux build's for WSL).
 fn stage_signed(
     dirs: &Dirs,
     archive: &[u8],
@@ -1821,8 +1629,6 @@ fn stage_signed(
     let m: Manifest = serde_json::from_slice(&bytes).map_err(|e| format!("{MANIFEST}: {e}"))?;
     let app = validate(&m)?;
     match &signing {
-        // The descriptor's root names this publisher; its ID, version and tier are the
-        // manifest's.
         Some(s) => s.verified.check_manifest(&bytes)?,
         None => {
             if let Some(why) = reserved(&m.id, roots) {
@@ -1886,7 +1692,6 @@ fn stage_signed(
         Some(s) if app.tier == "native" => {
             admission::native_release(r, &app, &staged, s.signed, platform, &executables)?;
         }
-        // A curated web package: its signature makes it curated, which native imports need.
         Some(s) => r.signed = Some(s.signed),
         None => {}
     }
@@ -1915,17 +1720,13 @@ fn stage_signed(
     Ok(c)
 }
 
-/// Reads a local archive the person chose, within the archive limit.
 pub fn read_archive(path: &Path) -> Result<Vec<u8>, String> {
     read_bounded(path, MAX_ARCHIVE)
 }
 
-// ---- Registries ----
-
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Registry {
     pub name: String,
-    /// The index: an absolute local path or an https URL.
     pub url: String,
 }
 
@@ -1937,7 +1738,6 @@ struct RegistriesFile {
     registries: Vec<Registry>,
 }
 
-/// The registries named in the registries file; none when it does not exist.
 pub fn registries(dirs: &Dirs) -> Result<Vec<Registry>, String> {
     let b = match fs::read(&dirs.registries) {
         Ok(b) => b,
@@ -1981,9 +1781,6 @@ struct Artifact {
     url: String,
     sha256: String,
     size: u64,
-    /// A publisher signature (app host README, signed descriptor bytes): the key's ID, its
-    /// Ed25519 public key and the detached signature in lower-case hex, and the exact
-    /// descriptor text signed. All four or none.
     #[serde(default)]
     key_id: Option<String>,
     #[serde(default)]
@@ -1994,12 +1791,6 @@ struct Artifact {
     signature: Option<String>,
 }
 
-/// Checks a signature registry index lists for package id's release version that no root
-/// vouches for, against the archive, before it is unpacked: the descriptor's signature with the
-/// key the index names, then its ID, version, web tier, platform, size and SHA-256 against the
-/// index and the archive. A signature proves who signed, not that the package is safe; Access
-/// grants files only once the person approved that signer for this source. Never a native
-/// tool's: only a curated root's key admits one.
 fn unvouched(
     index: &str,
     id: &str,
@@ -2045,12 +1836,10 @@ fn unvouched(
     }))
 }
 
-/// Go's platform name for this computer, as registry artifacts are keyed.
 pub fn platform() -> String {
     go_platform(std::env::consts::OS, std::env::consts::ARCH)
 }
 
-/// Go's name for Rust's operating system and architecture names.
 fn go_platform(os: &str, arch: &str) -> String {
     let os = if os == "macos" { "darwin" } else { os };
     let arch = match arch {
@@ -2152,9 +1941,6 @@ fn fetch_artifact(base: &Base, a: &Artifact) -> Result<Vec<u8>, String> {
                 let f = open_beneath(dir, &a.url).map_err(|e| format!("{}: {e}", outside()))?;
                 read_open(f, &dir.join(&a.url), a.size)
             }
-            // shortcut: checks the path once, then opens it again, so a folder swapped for a
-            // link in between is followed; open beneath the folder there too when other
-            // platforms are supported.
             #[cfg(not(any(unix, windows)))]
             {
                 let inside = fs::canonicalize(dir)
@@ -2169,8 +1955,6 @@ fn fetch_artifact(base: &Base, a: &Artifact) -> Result<Vec<u8>, String> {
     }
 }
 
-/// Opens rel, a `store_path`, under dir one part at a time, following no link at any step, so
-/// it cannot leave dir even while its folders change. dir itself may be reached through links.
 #[cfg(unix)]
 fn open_beneath(dir: &Path, rel: &str) -> Result<fs::File, String> {
     use std::os::fd::{AsRawFd, FromRawFd};
@@ -2178,27 +1962,21 @@ fn open_beneath(dir: &Path, rel: &str) -> Result<fs::File, String> {
     let parts: Vec<&str> = rel.split('/').collect();
     for (i, part) in parts.iter().enumerate() {
         let name = std::ffi::CString::new(*part).map_err(|e| e.to_string())?;
-        // The file itself without blocking (`read_open` refuses what is not a regular file).
         let kind = if i + 1 == parts.len() {
             libc::O_NONBLOCK
         } else {
             libc::O_DIRECTORY
         };
         let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | kind;
-        // SAFETY: cur is an open folder and name a NUL-terminated string; the result is checked.
         let fd = unsafe { libc::openat(cur.as_raw_fd(), name.as_ptr(), flags) };
         if fd < 0 {
             return Err(format!("{part}: {}", std::io::Error::last_os_error()));
         }
-        // SAFETY: fd was just opened and nothing else owns it.
         cur = unsafe { fs::File::from_raw_fd(fd) };
     }
     Ok(cur)
 }
 
-/// Opens rel, a `store_path`, under dir one part at a time relative to the folder held open before
-/// it (`NtCreateFile`, `vault::at`), following no link at any step: a link is opened itself and
-/// refused. dir itself may be reached through links.
 #[cfg(windows)]
 fn open_beneath(dir: &Path, rel: &str) -> Result<fs::File, String> {
     use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
@@ -2231,12 +2009,6 @@ fn open_beneath(dir: &Path, rel: &str) -> Result<fs::File, String> {
     Ok(cur)
 }
 
-/// The releases of one package with an archive for platform that an install without a version
-/// may take, the one it takes first: the highest stable version, then the other stable ones
-/// downwards, then the prereleases downwards, so a prerelease is taken only when no stable
-/// release is listed. A version that is not a semantic version is left out, and installs only
-/// when named. Of equal precedence, the one the index lists first comes first. `offers` and
-/// `stage_from_registry` both choose through this.
 fn ranked<'a>(releases: &'a [IndexRelease], platform: &str) -> Vec<&'a IndexRelease> {
     let mut v: Vec<(semver::Version, &IndexRelease)> = releases
         .iter()
@@ -2251,14 +2023,10 @@ fn ranked<'a>(releases: &'a [IndexRelease], platform: &str) -> Vec<&'a IndexRele
     v.into_iter().map(|(_, x)| x).collect()
 }
 
-/// A package a registry offers.
 #[derive(Clone, Debug, Serialize)]
 pub struct Offer {
     pub id: String,
-    /// Versions with an archive for this computer that an install without a version may take,
-    /// the one it takes first (`ranked`).
     pub versions: Vec<String>,
-    /// Why this app would refuse it whatever the archive holds, if it would.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refused: Option<String>,
 }
@@ -2272,8 +2040,6 @@ pub struct RegistryView {
     pub packages: Vec<Offer>,
 }
 
-/// What each registry offers for this computer. A registry that cannot be read says why; the
-/// installed packages stay as they are.
 pub fn offers(dirs: &Dirs, roots: &dyn Roots) -> Result<Vec<RegistryView>, String> {
     let platform = platform();
     Ok(registries(dirs)?
@@ -2286,7 +2052,6 @@ pub fn offers(dirs: &Dirs, roots: &dyn Roots) -> Result<Vec<RegistryView>, Strin
                     .filter(|(id, _)| valid_id(id))
                     .map(|(id, p)| {
                         let releases = ranked(&p.releases, &platform);
-                        // What install would say of the release offered, from the index alone.
                         let refused = releases.first().and_then(|x| {
                             let a = &x.artifacts[&platform];
                             to_verify(roots, &r, &id, &x.version, a)
@@ -2324,8 +2089,6 @@ pub fn offers(dirs: &Dirs, roots: &dyn Roots) -> Result<Vec<RegistryView>, Strin
         .collect())
 }
 
-/// The signature registry entry a lists for id's release version: all four fields, or none.
-/// Part of one is refused, as is a key ID that is not 1 to 64 letters, digits, `.`, `_` or `-`.
 fn listed<'a>(
     id: &str,
     version: &str,
@@ -2359,11 +2122,6 @@ fn listed<'a>(
     }))
 }
 
-/// What install makes of registry r's entry a for id's release version, before anything is
-/// fetched: the signature to verify against r's root, None for a package installed unsigned
-/// or with a signature no root vouches for (Unverified, `unvouched`), or why it is refused. Every
-/// signature a curated registry lists, and a reserved publisher's package, which only a curated
-/// registry may list, is verified against the registry's root.
 fn to_verify<'a>(
     roots: &dyn Roots,
     r: &Registry,
@@ -2372,8 +2130,6 @@ fn to_verify<'a>(
     a: &'a Artifact,
 ) -> Result<Option<admission::Listed<'a>>, String> {
     let l = listed(id, version, a)?;
-    // A curated registry is first-party only: a key in it that is not its root's means the
-    // registry is compromised or misconfigured, so verifying against the root refuses it.
     if l.is_some() && roots.curated(&r.url) {
         return Ok(l);
     }
@@ -2391,10 +2147,6 @@ fn to_verify<'a>(
     })
 }
 
-/// Fetches and stages package id's release version (the highest with an archive for this
-/// computer, when none is named: `ranked`) from registry name. From a curated registry (one a trust root
-/// names by its index), a signed artifact is verified against the root before it is unpacked;
-/// a signature another registry lists is checked with the index's key.
 pub fn stage_from_registry(
     dirs: &Dirs,
     roots: &dyn Roots,
@@ -2407,7 +2159,6 @@ pub fn stage_from_registry(
         .find(|r| r.name == name)
         .ok_or_else(|| format!("no registry {name} in {}", dirs.registries.display()))?;
     let curated = roots.curated(&r.url);
-    // Refused before anything is fetched: an index's listing is no provenance.
     if !curated {
         if let Some(why) = reserved(id, roots) {
             return Err(why);
@@ -2435,7 +2186,6 @@ pub fn stage_from_registry(
     let a = &release.artifacts[&platform];
     let listed = to_verify(roots, &r, id, &release.version, a)?;
     let mut bytes = fetch_artifact(&base, a)?;
-    // A signature no root vouches for: kept for Access's approved signers, never curated.
     let mut unvouched_signature = None;
     let signing = match listed {
         Some(l) => {

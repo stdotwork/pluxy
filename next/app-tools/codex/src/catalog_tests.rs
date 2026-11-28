@@ -1,10 +1,6 @@
-//! Expected values are written out by hand, never worked out by the code under test; the
-//! template's values come from pluxy's Codex client templates, read here on their own.
-
 use crate::catalog::{apply, import, parse, read_back, Model};
 use serde_json::{json, Value};
 
-/// pluxy's template for slug, read here independently of the code under test.
 fn template(slug: &str) -> Value {
     let all: Value =
         serde_json::from_str(include_str!("../../../extensions/codex/client_models.json")).unwrap();
@@ -71,7 +67,6 @@ fn a_new_model_is_made_from_its_template_trimmed_with_the_forms_settings() {
             "tool_mode",
             "default_reasoning_summary",
             "model_messages",
-            // The template has neither: the form's values come last.
             "effective_context_window_percent",
             "auto_review_model_override",
         ]
@@ -87,7 +82,6 @@ fn a_new_model_is_made_from_its_template_trimmed_with_the_forms_settings() {
     assert_eq!(e["visibility"], "list");
     assert_eq!(e["input_modalities"], json!(["text"]));
     assert_eq!(e["auto_review_model_override"], "gpt-6-luna");
-    // Template levels keep their descriptions; a level the template lacks gets the generic one.
     assert_eq!(
         e["supported_reasoning_levels"][0],
         t["supported_reasoning_levels"][0]

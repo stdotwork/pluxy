@@ -1,7 +1,3 @@
-//! Reads Codex's local sessions from a Codex home, read-only: the session list (SQLite databases,
-//! rollout file names and `session_index.jsonl`, merged) and one session's detail (its rollout's
-//! messages). The behaviour follows the old desktop app's session manager; see the README.
-
 use pluxy_sqlite_ro::{Db, Error as OpenError};
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -15,28 +11,16 @@ use std::time::UNIX_EPOCH;
 pub const DEFAULT_PAGE_SIZE: usize = 50;
 pub const MAX_PAGE_SIZE: usize = 100;
 const SESSION_DIRS: [&str; 2] = ["sessions", "archived_sessions"];
-/// Session IDs longer than this are refused.
 const MAX_ID: usize = 128;
-/// The most of one message's text a detail page holds, in bytes; the rest is cut.
 pub const MAX_MESSAGE: usize = 8 << 10;
-/// The most a detail page's messages take as JSON, well under the host's 1 MiB frame.
 pub const MAX_DETAIL: usize = 512 << 10;
-/// Rollout lines longer than this are counted, not parsed; a larger session_index.jsonl is not
-/// read.
 const MAX_LINE: usize = 16 << 20;
-/// The most of a title, folder, provider, model or path a reply holds, in bytes; longer ones end
-/// with "…".
 pub const MAX_TEXT: usize = 4 << 10;
-/// The most of a role, timestamp or call ID a reply holds, in bytes.
 pub const MAX_SHORT: usize = 256;
-/// The most a list page's sessions take as JSON: a page that would hold more holds fewer
-/// sessions, and says there are more.
 pub const MAX_LIST: usize = 512 << 10;
-/// The warnings and databases a list page names at most.
 const MAX_WARNINGS: usize = 20;
 const MAX_DATABASES: usize = 50;
 
-/// s cut to at most max bytes at a character boundary, ending with "…" when it was cut.
 pub fn cap(s: &str, max: usize) -> String {
     if s.len() <= max {
         return s.to_string();
@@ -52,7 +36,6 @@ fn cap_path(p: &Path) -> String {
     cap(&p.to_string_lossy(), MAX_TEXT)
 }
 
-/// One session in the list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Summary {
     pub id: String,
@@ -61,7 +44,6 @@ pub struct Summary {
     pub provider: String,
     pub archived: bool,
     pub updated_ms: Option<i64>,
-    /// The database it came from; empty for a rollout file.
     pub database: String,
 }
 
@@ -76,7 +58,6 @@ impl Summary {
     }
 }
 
-/// One page of the list.
 #[derive(Debug)]
 pub struct Page {
     pub codex_home: PathBuf,
@@ -90,9 +71,6 @@ pub struct Page {
 }
 
 impl Page {
-    /// The page as the `list` operation answers it. Sessions that would take the page past
-    /// MAX_LIST are left out, and `has_more` says there are more from `offset` plus the sessions
-    /// given.
     pub fn to_json(&self) -> Value {
         let mut sessions = Vec::new();
         let mut used = 0;
@@ -136,8 +114,6 @@ impl Page {
     }
 }
 
-/// Opens a database read-only, creating nothing beside it (`pluxy-sqlite-ro` has the rules). Its
-/// errors name no path; the warnings of the page do, so they are made here.
 fn open_read_only(path: &Path) -> Result<Db, String> {
     pluxy_sqlite_ro::open_read_only(path).map_err(|e| {
         let shown = path.display();
@@ -155,8 +131,6 @@ fn open_read_only(path: &Path) -> Result<Db, String> {
     })
 }
 
-/// Whether the Codex home's folder `name` is a link: it is not scanned, as the files below it are
-/// not followed either (the Codex home itself may be a link).
 fn is_linked_folder(codex_home: &Path, name: &str) -> bool {
     fs::symlink_metadata(codex_home.join(name)).is_ok_and(|m| m.file_type().is_symlink())
 }
@@ -165,7 +139,6 @@ fn linked_folder_warning(codex_home: &Path, name: &str) -> String {
     format!("Skipped {}: it is a link", codex_home.join(name).display())
 }
 
-/// Whether path is a regular file, not through a link.
 fn is_regular(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
 }
@@ -178,8 +151,6 @@ fn sqlite_candidate(path: &Path) -> bool {
     })
 }
 
-/// The databases with a sessions table, in the old app's order (codex-dev.db first, the legacy
-/// state_5.sqlite last), and a warning for each that could not be inspected.
 pub fn discover_databases(codex_home: &Path) -> (Vec<PathBuf>, Vec<String>) {
     let mut candidates = Vec::new();
     let mut warnings = Vec::new();
@@ -195,7 +166,6 @@ pub fn discover_databases(codex_home: &Path) -> (Vec<PathBuf>, Vec<String>) {
     if let Some(entries) = entries {
         for entry in entries.flatten() {
             let path = entry.path();
-            // Links are skipped, as for rollouts.
             if entry.file_type().is_ok_and(|t| t.is_file()) && sqlite_candidate(&path) {
                 candidates.push(path);
             }
@@ -279,14 +249,12 @@ fn optional_column<'a>(columns: &HashSet<String>, column: &'a str, fallback: &'a
     }
 }
 
-/// Seconds or milliseconds in column, as milliseconds.
 fn millis_expression(column: &str) -> String {
     format!(
         "CASE WHEN {column} IS NULL THEN NULL WHEN ABS({column}) < 100000000000 THEN CAST({column} * 1000 AS INTEGER) ELSE CAST({column} AS INTEGER) END"
     )
 }
 
-/// The `local:` prefix Codex puts on some thread IDs, removed.
 pub fn normalize_id(value: &str) -> String {
     let v = value.trim();
     v.strip_prefix("local:").unwrap_or(v).trim().to_string()
@@ -301,7 +269,6 @@ fn identity_key(value: &str) -> String {
     }
 }
 
-/// A page of the list: offset sessions in, at most limit (1 to 100), newest first.
 pub fn list(codex_home: &Path, offset: usize, requested: usize) -> Page {
     let limit = requested.clamp(1, MAX_PAGE_SIZE);
     let fetch = offset.saturating_add(limit).saturating_add(1);
@@ -347,8 +314,6 @@ pub fn list(codex_home: &Path, offset: usize, requested: usize) -> Page {
     }
 }
 
-/// Sessions with the same ID (without `local:`) made one: the newer wins, and the other fills its
-/// empty fields.
 fn merge(sessions: Vec<Summary>) -> Vec<Summary> {
     let mut merged = Vec::<Summary>::new();
     let mut at = HashMap::<String, usize>::new();
@@ -387,8 +352,6 @@ fn fill(target: &mut Summary, from: &Summary) {
     }
 }
 
-/// The rollout files' sessions whose ID no database has, named by their file names (never
-/// read), with the index's title and time, else the file's modification time.
 fn rollout_sessions(codex_home: &Path, known: &HashSet<String>) -> (Vec<Summary>, Vec<String>) {
     let mut warnings = Vec::new();
     let index = index_metadata(codex_home).unwrap_or_else(|e| {
@@ -436,10 +399,8 @@ fn rollout_sessions(codex_home: &Path, known: &HashSet<String>) -> (Vec<Summary>
     (sessions, warnings)
 }
 
-/// `session_index.jsonl`: each ID's thread name and update time.
 fn index_metadata(codex_home: &Path) -> Result<HashMap<String, (String, Option<i64>)>, String> {
     let path = codex_home.join("session_index.jsonl");
-    // A link is skipped, as for rollouts and databases.
     if !is_regular(&path) {
         return Ok(HashMap::new());
     }
@@ -481,7 +442,6 @@ fn index_metadata(codex_home: &Path) -> Result<HashMap<String, (String, Option<i
     Ok(metadata)
 }
 
-/// Seconds or milliseconds as digits, or an RFC 3339 time, as milliseconds since 1970.
 pub fn parse_timestamp_ms(value: &str) -> Option<i64> {
     let value = value.trim();
     if value.is_empty() {
@@ -497,7 +457,6 @@ pub fn parse_timestamp_ms(value: &str) -> Option<i64> {
     rfc3339_ms(value)
 }
 
-/// `YYYY-MM-DDTHH:MM:SS[.fraction](Z|±HH:MM)` as milliseconds since 1970.
 fn rfc3339_ms(s: &str) -> Option<i64> {
     let b = s.as_bytes();
     let num = |r: std::ops::Range<usize>| -> Option<i64> {
@@ -548,7 +507,6 @@ fn rfc3339_ms(s: &str) -> Option<i64> {
         }
         _ => return None,
     };
-    // Days from 1970-01-01 to the civil date (Howard Hinnant's algorithm).
     let y = if month <= 2 { year - 1 } else { year };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;
@@ -695,8 +653,6 @@ fn automation_rows(
     rows.collect::<rusqlite::Result<Vec<_>>>().map_err(failed)
 }
 
-/// The `.jsonl` files under sessions/ and archived_sessions/, sorted; links are skipped, and so is
-/// either folder when it is itself a link.
 pub fn rollout_files(codex_home: &Path) -> Result<Vec<PathBuf>, String> {
     fn walk(root: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
         if !root.exists() {
@@ -732,7 +688,6 @@ pub fn rollout_files(codex_home: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(files)
 }
 
-/// The session ID a rollout's file name ends with: `rollout-…<UUID>.jsonl`.
 pub fn rollout_id(path: &Path) -> Option<String> {
     let name = path.file_name()?.to_str()?;
     let stem = name.strip_prefix("rollout-")?.strip_suffix(".jsonl")?;
@@ -747,7 +702,6 @@ pub fn rollout_id(path: &Path) -> Option<String> {
         .then(|| candidate.to_string())
 }
 
-/// A session ID as detail accepts it: `local:` removed, 1 to 128 letters, digits, `-` or `_`.
 pub fn validate_id(id: &str) -> Result<String, String> {
     let id = normalize_id(id);
     if id.is_empty() {
@@ -765,8 +719,6 @@ pub fn validate_id(id: &str) -> Result<String, String> {
     Ok(id)
 }
 
-/// path (relative to the Codex home, or absolute), resolved, when it is a `.jsonl` file inside
-/// the Codex home's sessions/ or archived_sessions/.
 fn validated_rollout(codex_home: &Path, path: &Path) -> Option<PathBuf> {
     let candidate = if path.is_absolute() {
         path.to_path_buf()
@@ -787,7 +739,6 @@ fn validated_rollout(codex_home: &Path, path: &Path) -> Option<PathBuf> {
     })
 }
 
-/// The rollout whose file name ends with id, inside the Codex home.
 pub fn find_rollout(codex_home: &Path, id: &str) -> Option<PathBuf> {
     rollout_files(codex_home)
         .ok()?
@@ -796,15 +747,8 @@ pub fn find_rollout(codex_home: &Path, id: &str) -> Option<PathBuf> {
         .and_then(|p| validated_rollout(codex_home, p))
 }
 
-/// The most of a rollout that `export` saves, in bytes: the old app's limit for its raw JSONL. The
-/// whole file is read to be saved, so this also bounds the reader's memory; the host would take
-/// 64 MiB.
 pub const MAX_EXPORT: u64 = 10 << 20;
 
-/// The rollout of session id (as `validate_id` gives it), found as `detail` finds it: the
-/// `rollout_path` of the first database that has the session, if that resolves to a `.jsonl` file
-/// inside the Codex home's `sessions/` or `archived_sessions/`, else the rollout file whose name
-/// ends with the ID.
 fn rollout_for(codex_home: &Path, id: &str) -> Option<PathBuf> {
     let (databases, _) = discover_databases(codex_home);
     for path in &databases {
@@ -835,10 +779,6 @@ fn rollout_for(codex_home: &Path, id: &str) -> Option<PathBuf> {
     find_rollout(codex_home, id)
 }
 
-/// A session's rollout file exactly as it is on disk, for `export`: its session ID (as
-/// `validate_id` gives it) and its bytes. Refused when there is none, when it is larger than
-/// MAX_EXPORT or when it is not UTF-8 text, as the old app refused its raw JSONL. No error names
-/// the path or holds a byte of the file.
 pub fn export_bytes(codex_home: &Path, raw_id: &str) -> Result<(String, Vec<u8>), DetailError> {
     let id = validate_id(raw_id).map_err(DetailError::Invalid)?;
     let path = rollout_for(codex_home, &id)
@@ -865,7 +805,6 @@ pub fn export_bytes(codex_home: &Path, raw_id: &str) -> Result<(String, Vec<u8>)
     if meta.len() > MAX_EXPORT {
         return Err(too_large());
     }
-    // One more byte than the limit tells a file that grew since the check.
     let mut bytes = Vec::with_capacity(meta.len() as usize);
     file.take(MAX_EXPORT + 1)
         .read_to_end(&mut bytes)
@@ -881,10 +820,7 @@ pub fn export_bytes(codex_home: &Path, raw_id: &str) -> Result<(String, Vec<u8>)
     Ok((id, bytes))
 }
 
-/// The file name `export` suggests, as the old app's: `session-<id>-<YYYY-MM-DD>.jsonl`, the date
-/// in UTC, from seconds since 1970.
 pub fn export_name(id: &str, unix_secs: u64) -> String {
-    // The civil date of a day number (Howard Hinnant's algorithm).
     let z = (unix_secs / 86_400) as i64 + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;
@@ -897,11 +833,6 @@ pub fn export_name(id: &str, unix_secs: u64) -> String {
     format!("session-{id}-{year:04}-{month:02}-{day:02}.jsonl")
 }
 
-/// The rollout of session id (as `validate_id` gives it) that `open` opens in the person's own
-/// app, and the folder it must be inside, both resolved: the rollout is found as `detail` finds
-/// it, and must be a regular file named `rollout-*.jsonl` (`validated_rollout` alone takes any
-/// `.jsonl`); the folder is the Codex home's `sessions/` or `archived_sessions/`, whichever holds
-/// it, never the Codex home. The file's bytes are not read, and no error names a path.
 pub fn open_target(codex_home: &Path, raw_id: &str) -> Result<(PathBuf, PathBuf), DetailError> {
     let id = validate_id(raw_id).map_err(DetailError::Invalid)?;
     let none = || DetailError::NotFound("the session has no rollout file to open".into());
@@ -923,7 +854,6 @@ pub fn open_target(codex_home: &Path, raw_id: &str) -> Result<(PathBuf, PathBuf)
     Ok((file, within))
 }
 
-/// One message of a session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Message {
     pub line: usize,
@@ -943,7 +873,6 @@ impl Message {
     }
 }
 
-/// What detail found about a session's rollout.
 #[derive(Default)]
 struct Counts {
     lines: usize,
@@ -954,7 +883,6 @@ struct Counts {
     size: u64,
 }
 
-/// A message's text cut to MAX_MESSAGE bytes at a character boundary, and whether it was cut.
 fn capped(text: String) -> (String, bool) {
     if text.len() <= MAX_MESSAGE {
         return (text, false);
@@ -1005,8 +933,6 @@ fn is_tool(kind: &str) -> bool {
     matches!(kind, "function_call" | "function_call_output") || kind.contains("tool")
 }
 
-/// Reads one line into buf, at most MAX_LINE bytes of it (the rest is skipped): the bytes the
-/// line had, 0 at the end, and whether it was longer than MAX_LINE.
 fn read_line(r: &mut impl BufRead, buf: &mut Vec<u8>) -> std::io::Result<(usize, bool)> {
     buf.clear();
     let (mut total, mut long) = (0, false);
@@ -1032,8 +958,6 @@ fn read_line(r: &mut impl BufRead, buf: &mut Vec<u8>) -> std::io::Result<(usize,
     }
 }
 
-/// One session's detail: its metadata and a page of its messages, from offset, at most limit
-/// (1 to 100) and at most MAX_DETAIL bytes of them as JSON. cancelled is asked now and then.
 pub fn detail(
     codex_home: &Path,
     raw_id: &str,
@@ -1258,8 +1182,6 @@ pub fn detail(
     if model.is_none() {
         model = rollout_model;
     }
-    // The metadata, capped, counts toward the page's budget too: messages from the end of the
-    // page are left for the next one until the whole reply fits.
     let mut reply = json!({
         "id": id,
         "title": cap(&title, MAX_TEXT),
@@ -1296,7 +1218,6 @@ pub fn detail(
     Ok(reply)
 }
 
-/// Why detail failed.
 #[derive(Debug, PartialEq, Eq)]
 pub enum DetailError {
     Invalid(String),

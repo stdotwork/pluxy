@@ -27,15 +27,12 @@ fn holder(id: &str, generation: u64) -> Holder {
     }
 }
 
-/// Package id's folder in the vault of d.
 fn package_dir(d: &Dir, id: &str) -> PathBuf {
     d.0.join("vault")
         .join("packages")
         .join(Vault::package_name(id, ""))
 }
 
-/// Asserts p is private to this user: 0700 (a folder) or 0600 (a file) on Unix, and on macOS
-/// with no extended access list entry; on Windows by the rule of `private_windows.rs`.
 fn assert_private(p: &Path) {
     #[cfg(unix)]
     {
@@ -53,14 +50,12 @@ fn assert_private(p: &Path) {
     assert!(crate::private_windows::tests::private(p), "{}", p.display());
 }
 
-/// Writes a file into the vault as the vault would (private), behind its back.
 fn plant(p: &Path, b: &[u8]) {
     crate::managed::write_private(p, b).unwrap();
     #[cfg(windows)]
     crate::private_windows::make_private(&crate::private_windows::tests::open(p), false).unwrap();
 }
 
-/// Lets others read p.
 fn readable_by_others(p: &Path) {
     #[cfg(unix)]
     fs::set_permissions(p, fs::Permissions::from_mode(0o644)).unwrap();
@@ -68,7 +63,6 @@ fn readable_by_others(p: &Path) {
     crate::private_windows::tests::readable_by_everyone(p);
 }
 
-/// Makes link a link to the folder target: a symlink on Unix, a junction on Windows.
 fn link_folder(target: &Path, link: &Path) {
     #[cfg(unix)]
     std::os::unix::fs::symlink(target, link).unwrap();
@@ -90,7 +84,6 @@ fn a_client_keys_binding_is_kept_and_listed_without_its_value() {
     };
     let plain = v.add_secret("plain", KEY).unwrap();
     let id = v.add_client_key("agent", KEY, binding.clone()).unwrap();
-    // Read back by the next app: the binding with it, a plain secret still without one.
     let again = Vault::open(d.0.join("vault"));
     assert_eq!(again.secret(&id).unwrap().client_key, Some(binding));
     assert_eq!(again.secret(&plain).unwrap().client_key, None);
@@ -129,7 +122,6 @@ fn secrets_are_kept_privately_listed_without_values_and_read_back() {
     let file = d.0.join("vault").join("secrets.json");
     assert_private(&d.0.join("vault"));
     assert_private(&file);
-    // Read back by the next app.
     let again = Vault::open(d.0.join("vault"));
     assert_eq!(again.value(&id).as_deref(), Some(KEY));
     again.remove_secret(&id).unwrap();
@@ -155,7 +147,6 @@ fn a_damaged_vault_keeps_no_secret_and_changes_nothing() {
     );
     assert_eq!(r.unwrap_err().code, "unavailable");
     assert_eq!(fs::read(&file).unwrap(), b"{not json");
-    // A file others may read is refused too.
     readable_by_others(&file);
     assert!(Vault::open(d.0.join("vault")).broken().is_some());
 }
@@ -189,8 +180,6 @@ fn a_vault_folder_others_may_use_is_made_private_again() {
     assert_private(&root);
 }
 
-/// macOS: a 0600 secrets file that an extended access list lets others read is refused like a
-/// 0644 one, and left as it is.
 #[cfg(target_os = "macos")]
 #[test]
 fn secrets_an_access_list_lets_others_read_are_refused() {
@@ -213,9 +202,6 @@ fn secrets_an_access_list_lets_others_read_are_refused() {
     assert_eq!(fs::read(&file).unwrap(), before);
 }
 
-/// macOS: a vault folder whose access list others may use, and would pass on to new files, is
-/// emptied when the vault opens it, as a too-open mode is tightened; what is written after has
-/// no entry.
 #[cfg(target_os = "macos")]
 #[test]
 fn a_vault_folder_with_an_access_list_is_emptied_and_passes_nothing_on() {
@@ -226,8 +212,6 @@ fn a_vault_folder_with_an_access_list_is_emptied_and_passes_nothing_on() {
     let again = Vault::open(root.clone());
     assert_eq!(again.value(&id).as_deref(), Some(KEY));
     assert_private(&root);
-    // A save checks the folder again: an entry added since the open is emptied before the new
-    // secrets file is made in it, so the file takes none.
     crate::private_macos::add_entry(&root, "everyone allow list,file_inherit,directory_inherit");
     again
         .add_secret("another", "sk-vault-test-other-0123456789")
@@ -241,7 +225,6 @@ fn a_name_too_long_is_refused_never_cut_to_another() {
     let (d, _v) = vault();
     let root = Folder::root(&d.0.join("vault"), true).unwrap().unwrap();
     root.write("a", b"short").unwrap();
-    // 32769 characters: 65538 bytes, which a 16-bit count would wrap to 2, the name "a".
     let long = "a".repeat(32769);
     assert!(root.read(&long).is_err());
     assert!(root.write(&long, b"other").is_err());
@@ -250,8 +233,6 @@ fn a_name_too_long_is_refused_never_cut_to_another() {
     assert_eq!(root.read("a").unwrap().as_deref(), Some(&b"short"[..]));
 }
 
-/// Makes link a symbolic link to the file target. False when this account may not (on Windows it
-/// takes a privilege or developer mode).
 fn link_file(target: &Path, link: &Path) -> bool {
     #[cfg(unix)]
     let made = std::os::unix::fs::symlink(target, link);
@@ -279,18 +260,15 @@ fn a_file_link_in_the_vault_is_never_followed() {
     }
     let root = Folder::root(&path, false).unwrap().unwrap();
     assert!(root.read("link").is_err());
-    // Removing it removes the link itself, never what it names.
     root.remove("link").unwrap();
     assert!(fs::symlink_metadata(&link).is_err());
     assert_eq!(fs::read(&target).unwrap(), b"outside");
-    // Writing it puts a private file of the vault's in the link's place; what it named is as it was.
     assert!(link_file(&target, &link));
     root.write("link", b"inside").unwrap();
     assert!(!fs::symlink_metadata(&link).unwrap().is_symlink());
     assert_private(&link);
     assert_eq!(root.read("link").unwrap().as_deref(), Some(&b"inside"[..]));
     assert_eq!(fs::read(&target).unwrap(), b"outside");
-    // The vault's secrets as a link: refused, not read.
     let secrets = path.join("secrets.json");
     fs::remove_file(&secrets).unwrap();
     assert!(link_file(&target, &secrets));
@@ -299,8 +277,6 @@ fn a_file_link_in_the_vault_is_never_followed() {
     assert_eq!(fs::read(&target).unwrap(), b"outside");
 }
 
-/// Windows: a data folder whose entries forbid setting an access list on what is made in it (OWNER
-/// RIGHTS denied WRITE_DAC) gets no vault: nothing private can be made there, so nothing is.
 #[cfg(windows)]
 #[test]
 fn a_data_folder_that_forbids_private_files_keeps_no_vault() {
@@ -314,9 +290,6 @@ fn a_data_folder_that_forbids_private_files_keeps_no_vault() {
     assert!(fs::symlink_metadata(t.0.join("vault")).is_err());
 }
 
-/// Windows: a vault file another program holds open is replaced when that program lets it be
-/// deleted (`FILE_SHARE_DELETE`); when it does not, the write fails, the file stays as it was and
-/// no temporary file is left.
 #[cfg(windows)]
 #[test]
 fn a_vault_file_held_open_elsewhere_is_replaced_or_left_whole() {
@@ -359,7 +332,6 @@ fn only_plain_names_are_vault_names() {
     ] {
         assert!(check_name(name).is_ok(), "{name:?}");
     }
-    // What Windows paths cannot name plainly, refused there (and checked everywhere).
     for name in [
         "CON", "con", "nul.txt", "Aux.json", "PRN", "COM1", "lpt9.x", "COM²", "nul .txt", "a:b",
         "a\\b", "x.", "x ", "a*b", "a?b", "a<b", "a>b", "a|b", "a\"b", "a\tb",
@@ -380,7 +352,6 @@ fn only_plain_names_are_vault_names() {
     }
 }
 
-/// Windows: a folder the vault holds cannot be renamed or removed under it.
 #[cfg(windows)]
 #[test]
 fn a_held_vault_folder_cannot_be_moved() {
@@ -420,13 +391,11 @@ fn a_reference_is_bound_to_its_secret_holder_release_and_call() {
     let e = v.present(&r, &w, v.begin_call()).unwrap_err();
     assert!(e.contains("another call"), "{e}");
     assert!(v.present("r-0", &w, call).is_err());
-    // It ends with its call.
     v.end_call(call);
     assert!(v
         .present(&r, &w, call)
         .unwrap_err()
         .contains("another call"));
-    // A reference to a removed secret is refused, and none is minted.
     let call = v.begin_call();
     let r = v.mint(&s, &w, call).unwrap();
     v.remove_secret(&s).unwrap();
@@ -447,7 +416,6 @@ fn values_and_references_are_redacted_and_found() {
 #[test]
 fn overlapping_values_are_redacted_whole() {
     let (_d, v) = vault();
-    // One value inside another, and two that overlap: none of either is left.
     v.add_secret("short", "abcd1234").unwrap();
     v.add_secret("long", "xxabcd1234yy").unwrap();
     v.add_secret("tail", "1234yyzz99").unwrap();
@@ -465,7 +433,6 @@ fn a_removed_secret_stays_redacted_until_the_app_restarts() {
     v.remove_secret(&s).unwrap();
     assert_eq!(v.redact(&format!("late {KEY}")), "late [redacted]");
     assert!(v.carries(KEY));
-    // The next app never had it.
     let again = Vault::open(d.0.join("vault"));
     assert!(!again.carries(KEY));
 }
@@ -494,7 +461,6 @@ fn journals_are_begun_ended_once_and_named_until_then() {
         "permission"
     );
     let j = begin(&v).unwrap()["journal"].as_str().unwrap().to_string();
-    // Open: named for describe, and no second one begins.
     assert_eq!(
         v.open_journals(&Instance::local("pluxy/w")).unwrap()[0]["id"],
         j
@@ -508,7 +474,6 @@ fn journals_are_begun_ended_once_and_named_until_then() {
         .open_journals(&Instance::local("pluxy/other"))
         .unwrap()
         .is_empty());
-    // Kept on disk, privately: the app's next run names it too.
     let v = Vault::open(d.0.join("vault"));
     assert_eq!(
         v.open_journals(&Instance::local("pluxy/w")).unwrap().len(),
@@ -527,7 +492,6 @@ fn journals_are_begun_ended_once_and_named_until_then() {
         end("committed").unwrap(),
         json!({"journal": j, "outcome": "committed"})
     );
-    // Again with the same outcome: the same answer, marked; another outcome is refused.
     assert_eq!(end("committed").unwrap()["again"], true);
     assert_eq!(end("rolled_back").unwrap_err().code, "invalid_request");
     assert!(v
@@ -538,7 +502,6 @@ fn journals_are_begun_ended_once_and_named_until_then() {
     assert_eq!(views.len(), 1);
     assert!(views[0].reconciled && views[0].outcome.as_deref() == Some("committed"));
     assert!(!serde_json::to_string(&views).unwrap().contains("/x"));
-    // Committed in its call: not reconciled.
     let j2 = begin(&v).unwrap()["journal"].as_str().unwrap().to_string();
     v.request(
         &w,
@@ -595,7 +558,6 @@ fn a_journal_intent_or_backup_label_holding_a_secret_or_reference_is_refused() {
             .unwrap_err();
         refused_without_naming(e);
     }
-    // Nothing was kept, on disk either.
     assert!(v
         .open_journals(&Instance::local("pluxy/w"))
         .unwrap()
@@ -609,7 +571,6 @@ fn a_journal_intent_or_backup_label_holding_a_secret_or_reference_is_refused() {
         .open_journals(&Instance::local("pluxy/w"))
         .unwrap()
         .is_empty());
-    // Text without either is kept as before.
     v.request(
         &w,
         "apply",
@@ -651,7 +612,6 @@ fn backups_are_the_packages_own_private_files() {
         .request(&w, "apply", None, &json!({"op": "backup.list"}))
         .unwrap();
     assert_eq!(list["backups"][0]["backup"], b);
-    // Another package has none of them, even another release of the same is the same package.
     let e = v
         .request(
             &holder("pluxy/other", 1),
@@ -709,7 +669,6 @@ fn a_journal_is_ended_in_a_call_only_by_the_release_that_began_it() {
         .as_str()
         .unwrap()
         .to_string();
-    // Another release's call cannot end it, and is not told what is open.
     let e = v
         .request(
             &holder("pluxy/w", 2),
@@ -730,7 +689,6 @@ fn a_journal_is_ended_in_a_call_only_by_the_release_that_began_it() {
     for e in [&e, &e2] {
         assert!(!e.message.contains(&j), "{}", e.message);
     }
-    // Its next describe, told of it, may end it, whichever release it is.
     let told = [j.clone()];
     v.request(
         &holder("pluxy/w", 2),
@@ -786,7 +744,6 @@ fn describe_reads_backups_and_ends_only_the_journals_it_was_told_of() {
             &json!({"op": "backup.list"})
         )
         .is_ok());
-    // Not told of it: not ended.
     let e = v
         .request(
             &w,
@@ -827,7 +784,6 @@ fn files_the_records_do_not_name_are_removed_and_damaged_records_fail() {
         .collect();
     left.sort();
     assert_eq!(left, vec!["index.json".to_string()]);
-    // Records that cannot be read are an error, not "no journals".
     plant(&dir.join("index.json"), b"{not json");
     assert!(v
         .open_journals(&Instance::local("pluxy/w"))
@@ -862,14 +818,12 @@ fn a_vault_folder_replaced_by_a_link_is_refused_not_followed() {
         .unwrap_err();
     assert_eq!(e.code, "unavailable");
     assert!(v.open_journals(&Instance::local("pluxy/w")).is_err());
-    // Nothing was written through the link.
     let mut there: Vec<String> = fs::read_dir(&elsewhere)
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
         .collect();
     there.sort();
     assert_eq!(there, vec!["index.json".to_string()]);
-    // The vault folder itself as a link is refused too.
     let root = d.0.join("vault");
     fs::rename(&root, d.0.join("moved")).unwrap();
     link_folder(&d.0.join("moved"), &root);
@@ -898,7 +852,6 @@ fn each_instance_of_a_package_has_its_own_records() {
             &json!({"op": "journal.begin", "intent": {"file": "/x"}}),
         )
     };
-    // One open journal per instance: bob's does not stop the local one or alice's.
     let jb = begin(&bob.vault_suffix()).unwrap()["journal"].clone();
     assert_eq!(begin(&bob.vault_suffix()).unwrap_err().code, "unavailable");
     let jl = begin("").unwrap()["journal"].clone();
@@ -907,7 +860,6 @@ fn each_instance_of_a_package_has_its_own_records() {
     assert_eq!(v.open_journals(&bob).unwrap()[0]["id"], jb);
     assert_eq!(v.open_journals(&local).unwrap()[0]["id"], jl);
     assert_eq!(v.journals_in(&bob).unwrap().len(), 1);
-    // In folders of their own, named by digests only: no distribution or user name on disk.
     let packages = d.0.join("vault").join("packages");
     let bob_dir = packages.join(Vault::package_name("pluxy/w", &bob.vault_suffix()));
     assert!(bob_dir.join("index.json").is_file());
@@ -917,7 +869,6 @@ fn each_instance_of_a_package_has_its_own_records() {
         assert!(!name.contains("Ubuntu") && !name.contains("bob"), "{name}");
     }
     assert_eq!(fs::read_dir(&packages).unwrap().count(), 3);
-    // Ending bob's journal leaves the local one open.
     let told = [jb.as_str().unwrap().to_string()];
     v.request_in(
         &w,

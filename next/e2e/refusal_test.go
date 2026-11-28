@@ -13,11 +13,6 @@ import (
 	"github.com/stdotwork/pluxy/next/extensions/claude/claudetest"
 )
 
-// Refusal stop reasons translate across the HTTP seam in both directions: a streamed Claude
-// reply with stop_reason "refusal" reaches a Chat Completions client with finish_reason
-// "content_filter" and a Responses client as response.incomplete with incomplete_details.reason
-// "content_filter", and a non-streamed Chat reply with finish_reason "content_filter" reaches
-// a Messages client with stop_reason "refusal".
 func TestRefusalFinishReason(t *testing.T) {
 	claudeRefusalStream := func(w http.ResponseWriter, _ *http.Request, _ claudetest.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")

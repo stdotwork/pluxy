@@ -1,26 +1,3 @@
-//! The native test's check of this device's extension catalog (native-test builds only). It
-//! drives the real app as the person would: the window's own commands, the native file chooser
-//! (real X input from `xdotool`) and the page webviews, against archives and a local registry
-//! `native/run.ts` builds in `PLUXY_APP_TEST_DEVICE`, with their SHA-256 digests in `expect.json`
-//! (computed there, not by the app). Each denial has a positive control on the same route:
-//!
-//! - registry: `pluxy/notes` (a reserved publisher) is refused; `example/notes` 1.0.0 installs,
-//!   is listed Unverified (the Add-ons page names its registry's index) and its page
-//!   answers through the channel; 2.0.0 replaces it while its
-//!   page is open (the old page webview closes, the new one shows 2.0.0); 3.0.0, which needs a
-//!   host contract this app lacks, is refused and 2.0.0 keeps working; the page webview's request
-//!   for 1.0.0's files is refused (the asset lines the scheme logs); roll back to the last good
-//!   release, disable and enable, and remove, each leaving no page webview behind;
-//! - local file: the chooser cancelled changes nothing, `pluxy/local` is refused and
-//!   `example/local` installs and shows its page, left open for the window's close check.
-//!
-//! - normal build: with `PLUXY_APP_TEST_CURATED`, the runner's valid test trust marker and roots
-//!   name a curated registry, yet its signed native package is refused (no roots compiled in);
-//!   that registry's web package installs.
-//!
-//! One line on stderr: `native-test: device <JSON>`; the asset scheme adds
-//! `native-test: asset <JSON>` for each request.
-
 use super::{eval, log, wait_for};
 use crate::MAIN;
 use serde_json::{json, Value};
@@ -63,7 +40,6 @@ pub(super) fn require(ok: bool, what: impl Into<String>) -> Result<(), String> {
     }
 }
 
-/// Starts a command in the window's webview; `settle` waits for its outcome.
 pub(super) fn start(main: &Webview, cmd: &str, args: Value) -> Result<String, String> {
     let slot = format!("c{}", CALLS.fetch_add(1, Ordering::SeqCst));
     main.eval(format!(
@@ -113,7 +89,6 @@ pub(super) fn refused(
     Ok(error)
 }
 
-/// A package as `device_list` reports it.
 pub(super) fn listed(main: &Webview, id: &str) -> Result<Option<Value>, String> {
     let list = ok(main, "device_list", json!({}))?;
     Ok(list["packages"]
@@ -124,7 +99,6 @@ pub(super) fn listed(main: &Webview, id: &str) -> Result<Option<Value>, String> 
         .cloned())
 }
 
-/// The folders in the device's package store.
 fn store(app: &AppHandle) -> Result<BTreeSet<String>, String> {
     let dir = app
         .path()
@@ -154,11 +128,6 @@ fn nav_entry(main: &Webview, route: &str) -> bool {
     ) == Some(json!(true))
 }
 
-/// Waits until route's link is in the navigation. Device extension pages are Settings topics,
-/// and the frame lists a destination's topics only while one of its pages is open, so a window
-/// that is on Home (as the Windows and macOS sessions start) has no such link. When the link is
-/// not there yet, this opens the Settings device topic first, as the person would, so the wait
-/// does not depend on the page the window was on. A window already showing the link is left alone.
 pub(super) fn wait_for_nav_entry(main: &Webview, route: &str) -> Result<(), String> {
     if !nav_entry(main, route) {
         main.eval("location.hash = '#/device'")
@@ -169,8 +138,6 @@ pub(super) fn wait_for_nav_entry(main: &Webview, route: &str) -> Result<(), Stri
     })
 }
 
-/// Opens route in the window and returns the page webview showing digest, once its page
-/// reported marker through the channel.
 pub(super) fn open_page(
     app: &AppHandle,
     main: &Webview,
@@ -184,7 +151,6 @@ pub(super) fn open_page(
     showing(app, digest, marker)
 }
 
-/// The page webview whose frame shows a file of digest, once marker came from its page.
 pub(super) fn showing(app: &AppHandle, digest: &str, marker: &str) -> Result<String, String> {
     let label = wait_for(&format!("a page webview showing {digest}"), || {
         app.webviews().into_iter().find_map(|(label, w)| {
@@ -199,7 +165,6 @@ pub(super) fn showing(app: &AppHandle, digest: &str, marker: &str) -> Result<Str
     Ok(label)
 }
 
-/// Waits for marker from the page in label's frame: its page sends one after a channel reply.
 fn marker_from(app: &AppHandle, label: &str, marker: &str) -> Result<(), String> {
     let w = app
         .get_webview(label)
@@ -234,8 +199,6 @@ fn only_main(app: &AppHandle, what: &str) -> Result<(), String> {
     .map_err(|e| format!("{e}: {:?}", webviews(app)))
 }
 
-/// Chooses path in the native file chooser that `device_install_file` opened, by pasting it
-/// (`chooser::enter`).
 #[cfg(target_os = "linux")]
 fn choose(app: &AppHandle, path: &Path) -> Result<(), String> {
     let id = chooser()?;
@@ -249,7 +212,6 @@ fn choose(app: &AppHandle, path: &Path) -> Result<(), String> {
     )
 }
 
-/// The native file chooser is driven on Linux only (the sessions that reach it run there).
 #[cfg(not(target_os = "linux"))]
 fn choose(_: &AppHandle, _: &Path) -> Result<(), String> {
     Err("the device file chooser is driven on Linux only".into())
@@ -277,9 +239,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         format!("a fresh device catalog: {list}"),
     )?;
 
-    // A normal build has no native-tier roots, whatever the runner's HOME holds: a valid test
-    // trust marker and roots naming this curated registry do not admit its signed package.
-    // The web package from the same registry is the positive control.
     if let Ok(dir) = std::env::var("PLUXY_APP_TEST_CURATED") {
         let curated: Value = serde_json::from_slice(
             &std::fs::read(Path::new(&dir).join("expect.json")).map_err(|e| e.to_string())?,
@@ -308,7 +267,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         )?;
     }
 
-    // Registry route: a reserved publisher is refused, before anything reaches the store.
     out["registry_spoof"] = json!(refused(
         main,
         "device_install",
@@ -324,7 +282,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         "the refused package is listed",
     )?;
 
-    // Same route, the positive control: an Unverified package installs and its page answers.
     ok(
         main,
         "device_install",
@@ -340,8 +297,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             && p["enabled"] == true,
         format!("example/notes 1.0.0 as listed: {p}"),
     )?;
-    // The Add-ons page names the registry by its index too, not only its name, in the add-on's
-    // detail (opened by choosing its row).
     let index = fixtures.join("index.json").display().to_string();
     main.eval("location.hash = '#/device'")
         .map_err(|e| e.to_string())?;
@@ -358,7 +313,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let v1 = open_page(app, main, route, &notes1, "notes-1.0.0")?;
     out["v1_label"] = json!(v1);
 
-    // Hot swap while the page is open: its webview closes and the window shows 2.0.0.
     ok(
         main,
         "device_install",
@@ -372,7 +326,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     })
     .map_err(|e| format!("{e}: {:?}", webviews(app)))?;
 
-    // A candidate that fails keeps the page that works.
     out["candidate"] = json!(refused(
         main,
         "device_install",
@@ -397,8 +350,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     .map_err(|e| e.to_string())?;
     marker_from(app, &v2, "notes-2.0.0-after")?;
 
-    // The 2.0.0 page asks for 1.0.0's files: the asset scheme refuses that page webview (its
-    // asset line says so), while it served 2.0.0's to it.
     w2.eval(format!(
         "document.querySelector('iframe').contentWindow.postMessage({{deviceLoad: {}}}, '*')",
         json!(format!(
@@ -408,7 +359,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     .map_err(|e| e.to_string())?;
     std::thread::sleep(std::time::Duration::from_secs(2));
 
-    // Roll back to the last good release.
     ok(main, "device_rollback", json!({"id": "example/notes"}))?;
     let p = listed(main, "example/notes")?.ok_or("example/notes is gone")?;
     require(
@@ -418,7 +368,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     gone(app, &v2)?;
     let back = showing(app, &notes1, "notes-1.0.0")?;
 
-    // Disable: its page and navigation entry go; enable brings the entry back.
     ok(
         main,
         "device_enable",
@@ -436,7 +385,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     let again = open_page(app, main, route, &notes1, "notes-1.0.0")?;
 
-    // Remove: no page webview, no navigation entry, nothing left in the store.
     ok(main, "device_remove", json!({"id": "example/notes"}))?;
     gone(app, &again)?;
     only_main(app, "removing")?;
@@ -452,7 +400,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         format!("the store after removing: {:?}", store(app)?),
     )?;
 
-    // Local file route: cancel, a reserved publisher, then the positive control.
     let slot = start(main, "device_install_file", json!({}))?;
     let id = chooser()?;
     x(&["windowfocus", "--sync", &id])?;

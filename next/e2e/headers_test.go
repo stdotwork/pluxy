@@ -23,9 +23,6 @@ import (
 	"github.com/stdotwork/pluxy/next/extensions/kimi/kimitest"
 )
 
-// Fake values for the header tests. The gateway keys are secrets by their header's name. Like the
-// other fake secrets, they hold no word of the errors the tests read: core removes from an error
-// every run that shares 4 characters with a short account secret (protocol.RemovePieces).
 const (
 	gatewayKey   = "gk-Vb7Nq2Lx9Ps4Jd3f"
 	overrideType = "application/json; pluxy-e2e=override"
@@ -33,8 +30,6 @@ const (
 
 var placeholderRE = regexp.MustCompile(`pluxy-redacted-[0-9a-f]{24}`)
 
-// headerUpstream is a fake provider that records each request's headers and answers with a
-// 400 whose message repeats the X-Gateway-Key it got, as a gateway's error might.
 type headerUpstream struct {
 	*httptest.Server
 	mu   sync.Mutex
@@ -62,7 +57,6 @@ func newHeaderUpstream(t *testing.T) *headerUpstream {
 	return u
 }
 
-// posts returns the POST requests whose path starts with prefix and a slash.
 func (u *headerUpstream) posts(prefix string) []headerRequest {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -75,13 +69,11 @@ func (u *headerUpstream) posts(prefix string) []headerRequest {
 	return out
 }
 
-// pinned sends a chat request for model to account id and returns the reply's status and body.
 func pinned(t *testing.T, base, id, model string) (int, string) {
 	t.Helper()
 	return pinnedWith(t, base, id, model, nil)
 }
 
-// pinnedWith is pinned with extra headers on the client's request.
 func pinnedWith(t *testing.T, base, id, model string, extra map[string]string) (int, string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -103,9 +95,6 @@ func pinnedWith(t *testing.T, base, id, model string, extra map[string]string) (
 	return resp.StatusCode, string(b)
 }
 
-// The slice's check: every provider extension sends an account's headers on its upstream
-// requests, and a configured header replaces the extension's own value for that name (each
-// extension sets Content-Type itself). An account without headers sends neither.
 func TestUpstreamHeadersEveryExtension(t *testing.T) {
 	for _, ext := range proxyExtensions {
 		t.Run(strings.TrimPrefix(ext.id, "pluxy/"), func(t *testing.T) {
@@ -150,7 +139,6 @@ func TestUpstreamHeadersEveryExtension(t *testing.T) {
 				if got := r.header.Values("X-Gateway-Key"); len(got) != 0 {
 					t.Errorf("without: %s got X-Gateway-Key %q", r.path, got)
 				}
-				// The extension's own value, which the other account's header replaced.
 				if ct := r.header.Get("Content-Type"); ct == "" || ct == overrideType {
 					t.Errorf("without: %s got Content-Type %q, want the extension's own", r.path, ct)
 				}
@@ -159,12 +147,6 @@ func TestUpstreamHeadersEveryExtension(t *testing.T) {
 	}
 }
 
-// An account's header whose value is "$" and a header name copies that header from the client's
-// request, on every provider extension: the named client headers reach the upstream under the
-// account's names, a client header the account does not name does not, and a copy the client
-// did not send is left out, so the extension's own value for that name stays (Content-Type here).
-// Traffic that serves no client request (a model list) carries no copy, and no "$" value ever
-// reaches the upstream.
 func TestUpstreamHeadersCopiedFromClient(t *testing.T) {
 	const (
 		session = "client-session-e2e-7f3a"
@@ -225,8 +207,6 @@ func TestUpstreamHeadersCopiedFromClient(t *testing.T) {
 	}
 }
 
-// A Responses WebSocket session copies from the client's handshake: the session-id the Codex CLI
-// sends reaches the upstream's handshake under the account's name for it.
 func TestUpstreamHeadersCopiedOverWebSocket(t *testing.T) {
 	u := newWSUpstream(t)
 	base := runCore(t, map[string]any{
@@ -254,8 +234,6 @@ func TestUpstreamHeadersCopiedOverWebSocket(t *testing.T) {
 	}
 }
 
-// A Responses WebSocket session's handshake carries the account's headers, over the Codex
-// extension's own OpenAI-Beta.
 func TestUpstreamHeadersWebSocket(t *testing.T) {
 	u := newWSUpstream(t)
 	base := runCore(t, map[string]any{
@@ -287,8 +265,6 @@ func TestUpstreamHeadersWebSocket(t *testing.T) {
 	}
 }
 
-// A new account's sign-in, its check and its token renewal carry the headers the request to
-// add it named: every request the fake login server gets, through a recording front, has them.
 func TestUpstreamHeadersLoginAndRefresh(t *testing.T) {
 	srv := codextest.New(t)
 	target, _ := url.Parse(srv.URL)
@@ -338,7 +314,6 @@ func TestUpstreamHeadersLoginAndRefresh(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	// At least the device code request, a token poll and the refresh.
 	if len(seen) < 3 {
 		t.Fatalf("the login server got %d requests: %v", len(seen), seen)
 	}
@@ -349,8 +324,6 @@ func TestUpstreamHeadersLoginAndRefresh(t *testing.T) {
 	}
 }
 
-// A header core sets from the request itself fails the load, with a message that names the
-// setting and the header, never the value; in a config.yaml too.
 func TestUpstreamHeadersRefusedNames(t *testing.T) {
 	const value = "fake-refused-value-e2e"
 	refuse := func(t *testing.T, path string, want ...string) {
@@ -392,7 +365,6 @@ func TestUpstreamHeadersRefusedNames(t *testing.T) {
 			refuse(t, path, "accounts[0].headers", "header "+name+" cannot be set")
 		})
 	}
-	// A copy of the client's key header is refused, whatever its letter case.
 	t.Run("copy of Authorization", func(t *testing.T) {
 		b, _ := json.Marshal(map[string]any{
 			"listen":         "127.0.0.1:0",
@@ -436,19 +408,12 @@ api-keys:
 	})
 }
 
-// Headers from today's config.yaml (a provider group's, which its keys inherit unless a key
-// sets its own, and an openai-compatibility group's) and from today's auth files arrive at the
-// upstream. A secret header's value is a placeholder in GET /config and GET /accounts (the same
-// one in both), a placeholder sent back in PATCH /accounts keeps the stored value, and the value
-// is in no reply, log or request log, also when the upstream's error repeats it.
 func TestUpstreamHeadersImportedAndSecret(t *testing.T) {
 	const (
-		claudeKey = "gk-Cl4Wv9Xs2Tn7-11"
-		groupKey  = "gk-Gr8Jy3Pk6Hm1-22"
-		kimiKey   = "gk-Ty5Rc8Hn1Zw6-33"
-		kimi2Key  = "gk-Mu3Ef9Ka2Qd7Yb-44"
-		// What the client's requests send as X-Client-Header: kimi-1's "X-Copy": "$X-Client-Header"
-		// copies it.
+		claudeKey    = "gk-Cl4Wv9Xs2Tn7-11"
+		groupKey     = "gk-Gr8Jy3Pk6Hm1-22"
+		kimiKey      = "gk-Ty5Rc8Hn1Zw6-33"
+		kimi2Key     = "gk-Mu3Ef9Ka2Qd7Yb-44"
 		clientHeader = "fake-client-header-e2e-5d1c"
 	)
 	up := newHeaderUpstream(t)
@@ -467,7 +432,6 @@ func TestUpstreamHeadersImportedAndSecret(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(authDir, "kimi-1.json"), file, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// A second stored account with its own secret header: PATCH of one may not take the other's.
 	file2, _ := json.Marshal(map[string]any{"type": "kimi", "access_token": kimi2Access, "refresh_token": kimi2Refresh,
 		"token_type": "Bearer", "device_id": "device-e2e-2", "base_url": kimi.URL + "/coding",
 		"expired": time.Now().Add(10 * 24 * time.Hour).UTC().Format(time.RFC3339),
@@ -526,7 +490,6 @@ api-keys:
 	base, _, logs := startOnFreePort(t, filepath.Join(binDir, "pluxy"), path, cfg, "-bundled", bundled)
 	logs.waitFor(t, "config revision 1 active")
 	installBundled(t, base, "pluxy/openai-compatible", "pluxy/claude", "pluxy/kimi")
-	// Today's auth files, added to the running core one at a time, as the panel uploads them.
 	for name, content := range map[string][]byte{"kimi-1.json": file, "kimi-2.json": file2} {
 		code, raw, _ := importAuthFile(t, base, managementKey, name, string(content))
 		if code != http.StatusOK || !strings.Contains(raw, `"id":"`+strings.TrimSuffix(name, ".json")+`"`) {
@@ -548,7 +511,6 @@ api-keys:
 			t.Errorf("%s: %q, want %q", what, got, want)
 		}
 	}
-	// The two claude keys share the group's base-url: told apart by their API key.
 	var gw1, gw2 []headerRequest
 	for _, r := range up.posts("/claude") {
 		if strings.Contains(r.header.Get("X-Api-Key")+r.header.Get("Authorization"), "sk-Hq4Tz8Wm2Rx6-2") {
@@ -565,7 +527,6 @@ api-keys:
 		check("gw-1 X-Gateway-Key", r.header.Values("X-Gateway-Key"), claudeKey)
 		check("gw-1 X-Title", r.header.Values("X-Title"), "visible-title")
 	}
-	// The key that sets headers: {} sends none of its group's.
 	for _, r := range gw2 {
 		check("gw-2 X-Gateway-Key", r.header.Values("X-Gateway-Key"), "")
 		check("gw-2 X-Title", r.header.Values("X-Title"), "")
@@ -573,7 +534,6 @@ api-keys:
 	for _, r := range compat {
 		check("compat X-Group-Token", r.header.Values("X-Group-Token"), groupKey)
 	}
-	// The requests of one Kimi account, told apart by its token.
 	kimiRequests := func(access string) []kimitest.Request {
 		var out []kimitest.Request
 		for _, r := range kimi.Requests() {
@@ -594,7 +554,6 @@ api-keys:
 	}
 	before := len(kreqs)
 
-	// Management reads show placeholders, the same for one value in both.
 	var cfgView struct{ Content string }
 	if code := manage(t, base, "GET", "/config", nil, &cfgView); code != http.StatusOK {
 		t.Fatalf("GET /config: %d", code)
@@ -627,7 +586,6 @@ api-keys:
 		t.Errorf("kimi-1 headers %v, compat headers %v: want placeholders", list["kimi-1"].Headers, list["compat"].Headers)
 	}
 
-	// The placeholder sent back keeps the stored value; one that stands for nothing is refused.
 	var patched struct{ Account account }
 	if code := manage(t, base, "PATCH", "/accounts/kimi-1", map[string]any{"headers": map[string]string{"X-Gateway-Key": kimiShown, "X-Added": "added-value"}}, &patched); code != http.StatusOK {
 		t.Fatalf("PATCH headers: status %d", code)
@@ -638,8 +596,6 @@ api-keys:
 	if code := manage(t, base, "PATCH", "/accounts/kimi-1", map[string]any{"headers": map[string]string{"X-Gateway-Key": "pluxy-redacted-000000000000000000000000"}}, nil); code != http.StatusBadRequest {
 		t.Errorf("PATCH with a placeholder that stands for nothing: status %d, want 400", code)
 	}
-	// A placeholder of another account's value is no placeholder of this one: refused, and the
-	// account keeps its own headers.
 	if code := manage(t, base, "PATCH", "/accounts/kimi-2", map[string]any{"headers": map[string]string{"X-Gateway-Key": kimiShown}}, nil); code != http.StatusBadRequest {
 		t.Errorf("PATCH kimi-2 with kimi-1's placeholder: status %d, want 400", code)
 	}
@@ -667,7 +623,6 @@ api-keys:
 	check("kimi X-Gateway-Key after PATCH", last.Header.Values("X-Gateway-Key"), kimiKey)
 	check("kimi X-Added after PATCH", last.Header.Values("X-Added"), "added-value")
 
-	// No secret value anywhere it could show.
 	b, _ := json.Marshal(accounts())
 	where := map[string]string{"GET /config": cfgView.Content, "GET /accounts": string(b), "replies": strings.Join(replies, "\n")}
 	if !strings.Contains(where["replies"], "fake upstream refused gateway key") {

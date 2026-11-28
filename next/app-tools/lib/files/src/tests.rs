@@ -3,7 +3,6 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
-/// A fresh folder under the system's temporary folder.
 fn temp(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "pluxy-files-{name}-{}-{}",
@@ -17,8 +16,6 @@ fn temp(name: &str) -> PathBuf {
     dir
 }
 
-/// A link at link to the file target, or None where this account may not make one (Windows
-/// without the symbolic-link privilege), said on stderr so the skip is visible.
 fn file_link(target: &Path, link: &Path) -> Option<()> {
     #[cfg(unix)]
     let made = std::os::unix::fs::symlink(target, link);
@@ -114,7 +111,6 @@ fn open_regular_refuses_a_link() {
     let link = dir.join("link");
     if file_link(&target, &link).is_some() {
         assert!(open_regular(&link).is_err());
-        // The link's own identity is not its target's.
         assert_ne!(id_of_path(&link).unwrap(), id_of_path(&target).unwrap());
     }
     fs::remove_dir_all(dir).unwrap();
@@ -140,7 +136,6 @@ fn id_tells_files_apart() {
     let opened = File::open(&a).unwrap();
     assert_eq!(id_of(&opened).unwrap(), id_of_path(&a).unwrap());
     assert_ne!(id_of_path(&a).unwrap(), id_of_path(&b).unwrap());
-    // Replaced by another file under the same name: another identity.
     fs::rename(&b, &a).unwrap();
     assert_ne!(id_of(&opened).unwrap(), id_of_path(&a).unwrap());
     fs::remove_dir_all(dir).unwrap();
@@ -188,7 +183,6 @@ fn an_open_folder_or_file_is_made_private() {
         fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
         fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
     }
-    // On Windows: an entry that lets everyone read, added by the system's own tool.
     #[cfg(windows)]
     for p in [&folder, &file] {
         assert!(icacls(p, &["/grant", "*S-1-1-0:(R)"]));
@@ -199,8 +193,6 @@ fn an_open_folder_or_file_is_made_private() {
     make_private(&file).unwrap();
     assert!(is_private(&folder).unwrap());
     assert!(is_private(&file).unwrap());
-    // What plain std makes in the folder afterwards inherits its entries on Windows, but not its
-    // protection, so it is not private until it is made so.
     #[cfg(windows)]
     {
         let later = folder.join("later");
@@ -224,8 +216,6 @@ fn an_open_folder_or_file_is_made_private() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-/// A file this process has just made is made private through its handle (as the transactions
-/// library makes its temporary files before writing a byte).
 #[test]
 fn a_file_just_made_is_made_private_through_its_handle() {
     let dir = temp("private-open");
@@ -259,7 +249,6 @@ fn make_private_refuses_a_link() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-/// Windows: runs the system's icacls on path with args; whether it succeeded.
 #[cfg(windows)]
 fn icacls(path: &Path, args: &[&str]) -> bool {
     let out = std::process::Command::new("icacls")
@@ -288,11 +277,6 @@ fn make_private_refuses_a_fifo_and_leaves_it_as_it_was() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-/// Windows: a folder whose inherited entries deny OWNER RIGHTS (S-1-3-4) the right to change an
-/// access list forbids whoever makes something in it to set its list. Windows then refuses any
-/// creation that brings its own security descriptor (Access is denied), and a list set afterwards,
-/// so nothing private can be made there: making one is refused, and nothing is left behind. In a
-/// folder without that entry, the same calls make private ones.
 #[cfg(windows)]
 #[test]
 fn a_folder_that_forbids_setting_access_lists_refuses_private_files() {
@@ -304,8 +288,6 @@ fn a_folder_that_forbids_setting_access_lists_refuses_private_files() {
     denied(create_private_dir(&folder).unwrap_err());
     denied(create_new_private(&file).unwrap_err());
     assert!(fs::symlink_metadata(&folder).is_err() && fs::symlink_metadata(&file).is_err());
-    // Made plainly, a file there is not private, and make_private either refuses it or makes it
-    // so: it never says it did when it did not.
     let plain = dir.join("plain");
     fs::write(&plain, b"x").unwrap();
     assert!(!is_private(&plain).unwrap());
@@ -316,7 +298,6 @@ fn a_folder_that_forbids_setting_access_lists_refuses_private_files() {
             assert!(!is_private(&plain).unwrap());
         }
     }
-    // The positive control: the same calls in a folder without that entry.
     let open = temp("owner-rights-control");
     create_private_dir(&open.join("folder")).unwrap();
     drop(create_new_private(&open.join("file")).unwrap());
@@ -325,9 +306,6 @@ fn a_folder_that_forbids_setting_access_lists_refuses_private_files() {
     fs::remove_dir_all(open).unwrap();
 }
 
-/// Windows: an access list that is not protected (a later change to the folder's would reach it),
-/// or an owner other than this user, the owner this process gives what it makes or SYSTEM (who could
-/// change the list), is not private.
 #[cfg(windows)]
 #[test]
 fn an_inherited_list_or_another_owner_is_not_private() {
@@ -342,8 +320,6 @@ fn an_inherited_list_or_another_owner_is_not_private() {
     let file = folder.join("file");
     drop(create_new_private(&file).unwrap());
     assert!(is_private(&file).unwrap());
-    // Handed to the Users group (which takes the restore privilege an elevated administrator
-    // has): not private, and refused by make_private, never taken over.
     if icacls(&file, &["/setowner", "*S-1-5-32-545"]) {
         assert!(!is_private(&file).unwrap(), "owned by the Users group");
         assert_eq!(
@@ -368,9 +344,6 @@ fn without_ai(sddl: &str) -> String {
     }
 }
 
-/// Windows: a file's access list is read as SDDL and given back as it was: a protected one (the
-/// file is then private), or its folder's again (inherited entries, not private). Anything that is
-/// not a list, or a NULL one (which allows everyone), is refused and the list kept.
 #[cfg(windows)]
 #[test]
 fn an_access_list_is_read_and_given_back() {
@@ -389,7 +362,6 @@ fn an_access_list_is_read_and_given_back() {
     };
     let inherited = access_list(&open(&plain)).unwrap();
     let protected = access_list(&open(&private)).unwrap();
-    // The text alone: nothing of the system's buffer after it.
     assert!(
         !inherited.contains('\0') && !protected.contains('\0'),
         "{inherited:?} {protected:?}"
@@ -424,9 +396,6 @@ fn an_access_list_is_read_and_given_back() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-/// Windows: create_private_in makes a file in a folder's handle that is private from the start and
-/// that no other handle can open while it is held; an existing name or a name that is a path is
-/// refused, and in a folder that forbids setting access lists, so is the creation.
 #[cfg(windows)]
 #[test]
 fn a_private_file_is_made_in_a_folders_handle() {
@@ -461,7 +430,6 @@ fn a_private_file_is_made_in_a_folders_handle() {
     }
     drop(f);
     assert_eq!(fs::read(dir.join("tmp")).unwrap(), b"secret");
-    // A folder that forbids setting access lists: refused, nothing left.
     let forbids = dir.join("forbids");
     fs::create_dir(&forbids).unwrap();
     assert!(icacls(&forbids, &["/deny", "*S-1-3-4:(OI)(CI)(IO)(WDAC)"]));
@@ -471,9 +439,6 @@ fn a_private_file_is_made_in_a_folders_handle() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-/// Windows: rename_open renames a file through its own handle (one shared with no one) into the
-/// folder open as folder, over a file another handle still has open; a name that is a path, or
-/// empty, is refused.
 #[cfg(windows)]
 #[test]
 fn rename_open_replaces_a_file_through_the_handles() {
@@ -508,7 +473,6 @@ fn rename_open_replaces_a_file_through_the_handles() {
     drop(f);
     assert_eq!(fs::read(&target).unwrap(), b"new");
     assert!(!dir.join("tmp").exists());
-    // The handle open on the replaced file still reads it.
     let mut old = String::new();
     held.read_to_string(&mut old).unwrap();
     assert_eq!(old, "old");
@@ -516,8 +480,6 @@ fn rename_open_replaces_a_file_through_the_handles() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-/// Windows: a handle on something that is not a file on a disk (the NUL device) is not made
-/// private.
 #[cfg(windows)]
 #[test]
 fn make_private_open_refuses_what_is_not_on_a_disk() {
@@ -525,10 +487,6 @@ fn make_private_open_refuses_what_is_not_on_a_disk() {
     assert!(make_private_open(&nul).is_err());
 }
 
-/// Windows: a folder in the user's temporary folder may be changed by no one but the user, SYSTEM
-/// and Administrators. Letting everyone read it changes nothing; letting everyone write it, or
-/// handing it to the Users group, lets others change it; an entry only passed down to what it
-/// holds does not apply to the folder itself.
 #[cfg(windows)]
 #[test]
 fn a_folder_others_may_change_is_told_apart() {
@@ -573,12 +531,10 @@ fn a_lock_is_made_held_and_taken_only_once_released() {
         io::ErrorKind::AlreadyExists
     );
     assert!(take_lock(&path).unwrap().is_none(), "a held lock was taken");
-    // On Windows no one else may open a held lock at all, so its access list is not read here.
     #[cfg(target_os = "macos")]
     assert!(is_private(&path).unwrap());
     drop(held);
     assert!(!path.exists(), "a released lock stayed");
-    // A lock left behind with no holder (as a crash leaves one on macOS) can be taken, once.
     fs::write(&path, b"").unwrap();
     let taken = take_lock(&path)
         .unwrap()
@@ -592,7 +548,6 @@ fn a_lock_is_made_held_and_taken_only_once_released() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-/// Windows: a junction (a folder link any account may make) at path to target.
 #[cfg(windows)]
 fn junction(target: &Path, path: &Path) {
     let out = std::process::Command::new("cmd")
@@ -615,7 +570,6 @@ fn a_junction_is_not_opened_or_made_private_and_its_target_is_left_alone() {
     junction(&target, &link);
     assert!(open_regular(&link).is_err());
     assert!(make_private(&link).is_err());
-    // Nor through a handle open on the junction itself.
     {
         use std::os::windows::fs::OpenOptionsExt;
         use windows_sys::Win32::Storage::FileSystem::{
@@ -641,8 +595,6 @@ fn a_junction_is_not_opened_or_made_private_and_its_target_is_left_alone() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-/// Linux and macOS: another user's file is not private and is refused, even where this process
-/// could change it (as root, the only account that can make one here).
 #[cfg(unix)]
 #[test]
 fn another_users_file_is_not_private_and_is_refused() {
@@ -667,8 +619,6 @@ fn another_users_file_is_not_private_and_is_refused() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-/// Linux and macOS: a file of the system's that only its owner may use, but whose owner is another
-/// user (root's), is not private to this one.
 #[cfg(unix)]
 #[test]
 fn a_file_only_another_user_may_use_is_not_private() {
@@ -702,7 +652,6 @@ fn a_program_is_a_file_this_system_would_start_by_its_path() {
         fs::write(&p, b"MZ").unwrap();
         p
     };
-    // A folder, a missing file and a plain file are never programs.
     fs::create_dir(dir.join("folder.exe")).unwrap();
     assert!(!executable(&dir.join("folder.exe")));
     assert!(!executable(&dir.join("missing.exe")));
@@ -711,7 +660,6 @@ fn a_program_is_a_file_this_system_would_start_by_its_path() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        // The extension means nothing here; an execute bit does, through a link too.
         assert!(!executable(&named("tool.exe")));
         fs::set_permissions(&plain, fs::Permissions::from_mode(0o700)).unwrap();
         assert!(executable(&plain));
@@ -720,12 +668,10 @@ fn a_program_is_a_file_this_system_would_start_by_its_path() {
     }
     #[cfg(windows)]
     {
-        // A PE image (starting MZ) named by its extension, in any case, and nothing else.
         assert!(executable(&named("tool.exe")));
         assert!(executable(&named("tool.COM")));
         assert!(!executable(&named("tool.cmd")));
         assert!(!executable(&named("tool.exe.txt")));
-        // Named a program but not one: a script, an empty file, a single byte.
         for (name, bytes) in [
             ("script.exe", &b"#!/bin/sh"[..]),
             ("empty.exe", b""),

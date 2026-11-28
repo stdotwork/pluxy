@@ -13,8 +13,6 @@ import (
 	"time"
 )
 
-// runAgainst runs the command against srv with the management key "k"; terminal says whether
-// standard output is a terminal.
 func runAgainst(srv *httptest.Server, terminal bool, stdout io.Writer, args ...string) (string, int) {
 	old := stdoutIsTerminal
 	stdoutIsTerminal = func(io.Writer) bool { return terminal }
@@ -52,7 +50,6 @@ func TestLogsErrorsList(t *testing.T) {
 		strings.Fields(lines[1])[1] != "1234" || strings.Fields(lines[2])[1] != "7" {
 		t.Errorf("logs errors: %d %q %q, want a table of two files with their sizes", code, out, errOut)
 	}
-	// 1795222923 is this moment, in seconds; the table shows it in local time.
 	if want := time.Date(2026, 11, 21, 1, 2, 3, 0, time.UTC).Local().Format(time.DateTime); len(lines) != 3 || !strings.Contains(lines[1], want) {
 		t.Errorf("logs errors: %q, want the first file's time %s", out, want)
 	}
@@ -69,7 +66,6 @@ func TestLogsErrorsListEmpty(t *testing.T) {
 	}
 }
 
-// logServer answers the two download routes with body, and records the queries it saw.
 func logServer(t *testing.T, body func(w http.ResponseWriter), queries *[]string) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -111,17 +107,14 @@ func TestLogsDownloads(t *testing.T) {
 			t.Errorf("%v --json asked %v, want format=json", args, queries)
 		}
 	}
-	// 413 reaches the person, with core's words, in text and in JSON.
 	if out, errOut, code := runLogs(srv, false, "logs", "errors", "error-big.log", "--json"); code != 1 || out != "" || !strings.Contains(errOut, "log_too_large") || !strings.Contains(errOut, "2 MiB") {
 		t.Errorf("a log over the JSON limit: %d %q %q, want core's error", code, out, errOut)
 	}
 	if out, errOut, code := runLogs(srv, false, "logs", "request", "nope"); code != 5 || out != "" || !strings.Contains(errOut, "no log file of that name") {
 		t.Errorf("an unknown trace ID: %d %q %q, want 5 and core's message", code, out, errOut)
 	}
-	// A name or ID that needs escaping stays one path part.
 	queries = nil
 	runLogs(srv, false, "logs", "request", "a/b c")
-	// (Its 404 makes the command read the settings once more, to say whether request logging is off.)
 	if len(queries) == 0 || !strings.HasPrefix(queries[0], mgmt+"/request-log-by-id/a%2Fb%20c?") {
 		t.Errorf("an ID with a slash and a space asked %v, want it escaped", queries)
 	}
@@ -146,12 +139,9 @@ func TestLogsArguments(t *testing.T) {
 	}
 }
 
-// What a logged request holds comes from clients and upstreams: on a terminal its control bytes
-// are shown, not sent; piped, the bytes are exact.
 func TestLogsTerminalEscaping(t *testing.T) {
 	raw := "ok\tcol\nred \x1b[31mx\x1b]0;title\x07 cr\r bs\b nul\x00 del\x7f c1\u009b \xff bad é \\x1b end"
 	var queries []string
-	// The file arrives in pieces that cut the two-byte é and the C1 character in half.
 	srv := logServer(t, func(w http.ResponseWriter) {
 		b := []byte(raw)
 		for len(b) > 0 {
@@ -171,7 +161,6 @@ func TestLogsTerminalEscaping(t *testing.T) {
 			t.Errorf("%v piped: %d\n got %q\nwant the exact bytes %q", args, code, out, raw)
 		}
 	}
-	// A file that ends inside a character still shows every byte.
 	srv2 := logServer(t, func(w http.ResponseWriter) { w.Write([]byte("a\xc3")) }, &queries)
 	defer srv2.Close()
 	if out, _, code := runLogs(srv2, true, "logs", "request", "trace-1"); code != 0 || out != "a\\xc3" {
@@ -180,8 +169,6 @@ func TestLogsTerminalEscaping(t *testing.T) {
 }
 
 func TestLogsCommandTerminalEscaping(t *testing.T) {
-	// Real escape sequences, a C1 control (\xc2\x9b), DEL, CR, tab and valid non-ASCII. The invalid
-	// byte reaches the command as U+FFFD, since the reply is JSON.
 	body := `{"lines":["ok\tcol osc \u001b]0;title\u0007 csi \u001b[2J c1 ` + "\xc2\x9b" + ` cr\r del\u007f é","bad ` + "\xff" + ` end"],"line-count":2,"latest-timestamp":1795222923}` + "\n"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != mgmt+"/logs" {
@@ -222,8 +209,6 @@ func TestUsageEventsTerminalEscaping(t *testing.T) {
 	srv := usageServer(map[string]string{"": body}, &queries)
 	defer srv.Close()
 
-	// On a terminal: every client/upstream string cell is escaped before tabwriter aligns columns,
-	// including tab (\x09) and newline (\x0a), so column widths stay aligned and no raw control bytes reach stdout.
 	escModel := `m\x1b]0;title\x07\x1b[2J\u009b\x0a\x09\x0d\x7fé`
 	escAccount := `acc\x1b[31m\x09\x0a`
 	escKey := `k\x1b[1m\x091`
@@ -236,7 +221,6 @@ func TestUsageEventsTerminalEscaping(t *testing.T) {
 		t.Errorf("usage events on a terminal: code=%d err=%q\n got:\n%q\nwant:\n%q", code, errOut, out, wantTerminal)
 	}
 
-	// Piped: exact unescaped bytes as tabwriter produces them.
 	wantPiped := "" +
 		"SEQ    TIME                 MODEL  ACCOUNT  KEY  STATUS  TRIES  WHY  LATENCY  TOKENS\n" +
 		"1      " + tsStr + "  m\x1b]0;title\x07\x1b[2J\xc2\x9b\n" +
@@ -248,7 +232,6 @@ func TestUsageEventsTerminalEscaping(t *testing.T) {
 		t.Errorf("usage events piped: code=%d err=%q\n got:\n%q\nwant:\n%q", code, errOut, out, wantPiped)
 	}
 
-	// --json: exact body bytes whether stdout is a terminal or a pipe.
 	for _, terminal := range []bool{false, true} {
 		if out, errOut, code := runLogs(srv, terminal, "usage", "events", "--json"); code != 0 || errOut != "" || out != body {
 			t.Errorf("usage events --json (terminal=%v): code=%d err=%q\n got %q\nwant %q", terminal, code, errOut, out, body)
@@ -256,7 +239,6 @@ func TestUsageEventsTerminalEscaping(t *testing.T) {
 	}
 }
 
-// escapeTableCell reuses escapeWriter and also escapes tabs, newlines, and invalid UTF-8.
 func TestEscapeTableCell(t *testing.T) {
 	in := "a\x1b]0;title\x07\x1b[2J\xc2\x9b\n\t\v\f\r\x7f\xff\xc3"
 	want := `a\x1b]0;title\x07\x1b[2J\u009b\x0a\x09\x0b\x0c\x0d\x7f\xff\xc3`
@@ -286,7 +268,6 @@ func TestEscapeWriterUnicodeFormat(t *testing.T) {
 		t.Errorf("escapeTableCell(%q)\n got %q\nwant %q", in, got, want)
 	}
 
-	// Splitting multi-byte format characters (3-byte and 4-byte) across two Write calls still escapes them.
 	for _, tc := range []struct {
 		name string
 		raw  string
@@ -316,7 +297,6 @@ func TestEscapeWriterUnicodeFormat(t *testing.T) {
 	}
 }
 
-// A file above the 64 MiB limit of the client's ordinary calls arrives whole.
 func TestLogsDownloadAbove64MiB(t *testing.T) {
 	const size = 64<<20 + 3<<20 + 1
 	var queries []string
@@ -339,7 +319,6 @@ type countingWriter struct{ n int64 }
 
 func (w *countingWriter) Write(p []byte) (int, error) { w.n += int64(len(p)); return len(p), nil }
 
-// A download that breaks off is an error, however much of it arrived.
 func TestLogsDownloadBrokenMidway(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", "1000")
@@ -354,7 +333,6 @@ func TestLogsDownloadBrokenMidway(t *testing.T) {
 	}
 }
 
-// A closed pipe stops the command with an error, not a hang or a success.
 func TestLogsDownloadWriteError(t *testing.T) {
 	var queries []string
 	srv := logServer(t, func(w http.ResponseWriter) { w.Write([]byte("x")) }, &queries)
@@ -407,7 +385,6 @@ func TestLogsClear(t *testing.T) {
 	}
 }
 
-// usageServer answers GET /usage/events with pages[after], and records each call's query.
 func usageServer(pages map[string]string, queries *[]url.Values) *httptest.Server {
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != mgmt+"/usage/events" {
@@ -432,7 +409,6 @@ const (
 	usagePage2 = `{"enabled":true,"events":[` +
 		`{"seq":3,"id":"t3","timestamp":"2026-11-20T01:02:05Z","model":"  -x","provider":"p","account":"line\nbreak","key_id":"+k","failed":false,"status":429,"latency_ms":1,"tokens":{"total_tokens":0}}` +
 		`],"next":3,"more":false,"lost":false}`
-	// Newest first, as the panel's export is; every line ends in CRLF.
 	usageCSV = "Time,Model,Provider,Account,Client key,Failed,Status,Latency,Tokens,Trace ID\r\n" +
 		"2026-11-20T01:02:05Z,'  -x,p,\"line\nbreak\",'+k,false,429,1,0,t3\r\n" +
 		"2026-11-20T01:02:04.5+02:00,'=SUM(A1),,\"a\"\"b,c\",,true,,7,,\r\n" +
@@ -463,8 +439,6 @@ func TestUsageExport(t *testing.T) {
 	}
 }
 
-// Core's lost flag on any page means requests the export cannot include, as the panel's notice
-// says: those gone before it began, and those pushed out between two of its pages.
 func TestUsageExportSaysWhenOlderRequestsAreGone(t *testing.T) {
 	const notice = "pluxy: some older requests are no longer available, so this export may not include them\n"
 	lost := func(page string) string { return strings.Replace(page, `"lost":false`, `"lost":true`, 1) }
@@ -483,8 +457,6 @@ func TestUsageExportSaysWhenOlderRequestsAreGone(t *testing.T) {
 	}
 }
 
-// A recorded model or account name comes from a client: on a terminal its control bytes are
-// shown, not sent, and a row ends in a plain newline. Piped, the CSV is exact.
 func TestUsageExportEscapesOnATerminal(t *testing.T) {
 	const page = `{"enabled":true,"events":[{"seq":1,"id":"t1","timestamp":"2026-11-20T01:02:03Z","model":"m\u001b]0;x\u0007","account":"a\r\nb","failed":false,"status":200,"latency_ms":1,"tokens":{}}],"next":1,"more":false,"lost":false}`
 	const header = "Time,Model,Provider,Account,Client key,Failed,Status,Latency,Tokens,Trace ID"
@@ -532,7 +504,6 @@ func TestUsageExportRefusesJSON(t *testing.T) {
 	}
 }
 
-// A core that says there is more but gives no later place to read from would loop for ever.
 func TestUsageExportStopsWhenAPageDoesNotAdvance(t *testing.T) {
 	var queries []url.Values
 	srv := usageServer(map[string]string{"0": `{"enabled":true,"events":[],"next":0,"more":true,"lost":false}`}, &queries)
@@ -545,7 +516,7 @@ func TestUsageExportStopsWhenAPageDoesNotAdvance(t *testing.T) {
 
 func TestUsageExportError(t *testing.T) {
 	var queries []url.Values
-	srv := usageServer(map[string]string{"0": usagePage1}, &queries) // page "2" is a 500
+	srv := usageServer(map[string]string{"0": usagePage1}, &queries)
 	defer srv.Close()
 	out, errOut, code := runLogs(srv, false, "usage", "export")
 	if code != 1 || out != "" || !strings.HasPrefix(errOut, "pluxy: ") {
@@ -553,8 +524,6 @@ func TestUsageExportError(t *testing.T) {
 	}
 }
 
-// The encoding is the panel's csvField (ui/kit/csv.ts): a formula is neutralized before quoting, and
-// leading space is the JavaScript \s set.
 func TestCSVField(t *testing.T) {
 	for in, want := range map[string]string{
 		"plain":               "plain",
@@ -567,7 +536,7 @@ func TestCSVField(t *testing.T) {
 		"\u00a0=x":            "'\u00a0=x",
 		"\ufeff-x":            "'\ufeff-x",
 		"\u3000@x":            "'\u3000@x",
-		"\u200b=x":            "\u200b=x", // zero width space is not \s
+		"\u200b=x":            "\u200b=x",
 		"a=b":                 "a=b",
 		"a,b":                 "\"a,b\"",
 		"say \"hi\"":          "\"say \"\"hi\"\"\"",
@@ -581,12 +550,12 @@ func TestCSVField(t *testing.T) {
 		"0":                   "0",
 		"1e5":                 "1e5",
 		"\u2028\u2029=x":      "'\u2028\u2029=x",
-		"\u180e=x":            "\u180e=x", // the Mongolian vowel separator left \s in ES2016
+		"\u180e=x":            "\u180e=x",
 		"\u1680\u2000-x":      "'\u1680\u2000-x",
 		"\u205f\u202f+x":      "'\u205f\u202f+x",
 		"\v\f=x":              "'\v\f=x",
 		"x\u00a0=y":           "x\u00a0=y",
-		"\u0085=x":            "\u0085=x", // NEL is not \s either
+		"\u0085=x":            "\u0085=x",
 		"\u200a=x":            "'\u200a=x",
 		"\u2007\u2008@":       "'\u2007\u2008@",
 		"\u2009\u2006\u2005-": "'\u2009\u2006\u2005-",
@@ -597,7 +566,6 @@ func TestCSVField(t *testing.T) {
 	}
 }
 
-// A trace ID with no request log says request logging is off, when it is, and how to turn it on.
 func TestLogsRequestSaysLoggingIsOff(t *testing.T) {
 	for _, on := range []bool{false, true} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

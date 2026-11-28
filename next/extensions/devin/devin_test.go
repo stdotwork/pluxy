@@ -244,6 +244,10 @@ func TestStatusErrors(t *testing.T) {
 	if e.Code != llm.CodeRateLimit || e.Scope != llm.ScopeModel || e.RetryAfterMS != 20000 {
 		t.Errorf("rate limit: %+v", e)
 	}
+	e = statusError(http.StatusTooManyRequests, "Too many requests", nil, " "+time.Now().UTC().Add(time.Minute).Format(http.TimeFormat)+" ")
+	if e.Code != llm.CodeRateLimit || e.Scope != llm.ScopeModel || e.RetryAfterMS < 30000 || e.RetryAfterMS > 60000 {
+		t.Errorf("rate limit with padded HTTP date: %+v", e)
+	}
 	e = statusError(http.StatusTooManyRequests, "Weekly quota exhausted", nil, "")
 	if e.Code != llm.CodeQuota || e.Scope != llm.ScopeCredential {
 		t.Errorf("quota: %+v", e)

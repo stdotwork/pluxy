@@ -1,16 +1,5 @@
 package e2e
 
-// What a Codex CLI gets from core on its own path (/backend-api/codex/responses) when the
-// upstream refuses or breaks the turn: a status and an error body the client can act on, never a
-// hang and never a 200 with an empty stream. The Codex CLI opens this route when its
-// chatgpt_base_url points at core, and it reads the same OpenAI error object on HTTP and over the
-// Responses WebSocket.
-//
-// The test follows the bug class cc-codex-http-errors-through-proxy (CLIProxyAPI issues #2401,
-// #286, #3017, #216: Codex CLI gets 401/404/502/503 or a connection error through the proxy).
-// The upstream replies are shaped like ChatGPT's own error objects, and the 502 is an HTML
-// gateway page, as a reverse proxy in front of the provider sends.
-
 import (
 	"context"
 	"encoding/json"
@@ -28,15 +17,13 @@ import (
 	"github.com/coder/websocket"
 )
 
-// codexErrorUpstream is a fake Codex upstream whose Responses endpoint answers every POST with
-// one scripted failure.
 type codexErrorUpstream struct {
 	*httptest.Server
 
-	status   int    // status to answer with; 0 drops the connection without a reply
-	body     string // body to answer with
-	retry    string // Retry-After header, when set
-	dropOpen bool   // answer 200 text/event-stream, then close before the first event
+	status   int
+	body     string
+	retry    string
+	dropOpen bool
 
 	mu   sync.Mutex
 	hits int
@@ -79,7 +66,6 @@ func newCodexErrorUpstream(t *testing.T, u *codexErrorUpstream) *codexErrorUpstr
 	return u
 }
 
-// startCodexErrorCore runs core with one Codex account whose Responses endpoint is upstream.
 func startCodexErrorCore(t *testing.T, upstream string) string {
 	t.Helper()
 	return runCore(t, map[string]any{
@@ -98,7 +84,6 @@ func startCodexErrorCore(t *testing.T, upstream string) string {
 	})
 }
 
-// codexCLIHeaders are the headers the Codex CLI sends on its requests.
 func codexCLIHeaders() map[string]string {
 	return map[string]string{
 		"User-Agent": "codex_cli_rs/0.150.0 (Linux; x86_64)",
@@ -112,7 +97,6 @@ const codexErrorRequestBody = `{"model":"gpt-5.5-codex","instructions":"You are 
 	`"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"Say hello"}]}],` +
 	`"stream":true}`
 
-// codexErrorReply is one client reply, read whole.
 type codexErrorReply struct {
 	status      int
 	contentType string
@@ -121,7 +105,6 @@ type codexErrorReply struct {
 	elapsed     time.Duration
 }
 
-// postCodexCLI posts the Codex CLI's request to core's Codex route.
 func postCodexCLI(t *testing.T, base string) codexErrorReply {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -150,8 +133,6 @@ func postCodexCLI(t *testing.T, base string) codexErrorReply {
 		retryAfter: resp.Header.Get("Retry-After"), body: body, elapsed: time.Since(start)}
 }
 
-// checkCodexErrorReply asserts a reply a Codex CLI can act on: the expected status, an OpenAI
-// error object with a message, a type and a code, and no hang.
 func checkCodexErrorReply(t *testing.T, what string, r codexErrorReply, wantStatus int) {
 	t.Helper()
 	if r.elapsed > 15*time.Second {
@@ -181,10 +162,6 @@ func checkCodexErrorReply(t *testing.T, what string, r codexErrorReply, wantStat
 	}
 }
 
-// TestVerifyCodexHTTPErrorStatusesThroughProxy sends the Codex CLI's request to core's Codex
-// route while the upstream answers 401, 404, 429, 502 or 503, and checks the client gets that
-// status back in an error body it can act on (the Codex CLI refreshes auth on 401, reports a
-// missing model on 404, backs off on 429, and retries 5xx).
 func TestVerifyCodexHTTPErrorStatusesThroughProxy(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -223,12 +200,8 @@ func TestVerifyCodexHTTPErrorStatusesThroughProxy(t *testing.T) {
 	}
 }
 
-// TestVerifyCodexUpstreamConnectionFailureThroughProxy breaks the connection in each way a
-// network fault does (refused, dropped before the reply, 200 headers then an empty stream) and
-// checks the Codex CLI gets an error reply, never a hang or a 200 with an empty stream.
 func TestVerifyCodexUpstreamConnectionFailureThroughProxy(t *testing.T) {
 	t.Run("connection refused", func(t *testing.T) {
-		// A listener closed before the request: the port is free and nothing answers.
 		l, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			t.Fatal(err)
@@ -253,8 +226,6 @@ func TestVerifyCodexUpstreamConnectionFailureThroughProxy(t *testing.T) {
 		base := startCodexErrorCore(t, up.URL)
 		r := postCodexCLI(t, base)
 		t.Logf("empty stream: status %d, body %s", r.status, r.body)
-		// The upstream opened the reply and sent no event: the client must not read 200 with an
-		// empty stream as a finished turn, and the failure is the upstream's (a 5xx it retries).
 		if r.status < 500 || r.status > 599 {
 			t.Fatalf("a stream that ended before its first event reached the client as status %d: %q", r.status, r.body)
 		}
@@ -262,7 +233,6 @@ func TestVerifyCodexUpstreamConnectionFailureThroughProxy(t *testing.T) {
 	})
 }
 
-// dialCodexCLI opens the Codex CLI's own WebSocket route on core.
 func dialCodexCLI(t *testing.T, base string) (*websocket.Conn, context.Context) {
 	t.Helper()
 	h := http.Header{"Authorization": {"Bearer " + clientKey}}
@@ -286,10 +256,6 @@ func dialCodexCLI(t *testing.T, base string) (*websocket.Conn, context.Context) 
 	return c, ctx
 }
 
-// TestVerifyCodexWebSocketErrorThroughProxy sends a response.create over the Codex CLI's own
-// WebSocket route while the upstream refuses the turn. A request the upstream found at fault is
-// reported to the client with its status and message (the client fixes the request); any other
-// failure ends the socket rather than leaving the turn hanging with no reply.
 func TestVerifyCodexWebSocketErrorThroughProxy(t *testing.T) {
 	t.Run("upstream refuses the request", func(t *testing.T) {
 		up := newCodexErrorUpstream(t, &codexErrorUpstream{status: http.StatusBadRequest,

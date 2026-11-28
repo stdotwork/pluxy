@@ -1,6 +1,3 @@
-//! The native confirmation, its settings and the launch notice on Windows (`dialog_windows.rs`),
-//! with the same texts and answers as the GTK ones (`confirmation_ui.rs`): every answer goes
-//! through `respond`, so only this native handler issues a token, as on Linux.
 use super::*;
 use crate::dialog::{After, Spec};
 use crate::dialog_windows as dw;
@@ -9,11 +6,8 @@ use std::cell::Cell;
 const CANCEL: u32 = 1;
 const CONFIRM: u32 = 2;
 const CLOSE: u32 = 3;
-/// Row buttons (each remembered launch's Revoke) from here.
 const ROW: u32 = 100;
 
-/// Always host-owned, including the result of a refused page Start. A later notice replaces the
-/// one showing.
 pub(crate) fn notice(app: &tauri::AppHandle, text: String) {
     thread_local! {
         static NOTICE: Cell<Option<dw::Handle>> = const { Cell::new(None) };
@@ -59,7 +53,6 @@ pub(crate) fn request(app: &tauri::AppHandle, id: String) -> Result<(), String> 
                 After::Close
             }),
         );
-        // What will happen in plain words first, the exact details below it.
         match details {
             Some(details) => {
                 spec.text = Some(review);
@@ -83,7 +76,6 @@ pub(crate) fn request(app: &tauri::AppHandle, id: String) -> Result<(), String> 
                 }));
             }
         }
-        // Closing/expiry cannot manufacture a confirm response. The engine checks its own clock.
         spec.lifetime = Some(SHOWN_LIFETIME);
         let (watch_app, watch_id) = (handle.clone(), id.clone());
         spec.watch = Some(Box::new(move || withdrawn(&watch_app, &watch_id)));
@@ -96,7 +88,6 @@ pub(crate) fn request(app: &tauri::AppHandle, id: String) -> Result<(), String> 
     .map_err(|e| e.to_string())
 }
 
-/// Native settings keep revocation out of page messages and DOM events.
 pub(crate) fn settings(app: &tauri::AppHandle) -> Result<(), String> {
     let handle = app.clone();
     let list = remembered_list(app);
@@ -126,7 +117,6 @@ pub(crate) fn settings(app: &tauri::AppHandle) -> Result<(), String> {
             .into_iter()
             .enumerate()
             .map(|(i, (_, review))| {
-                // Only the first has the access key, as in the GTK settings.
                 let label = if i == 0 {
                     text::REVOKE.to_string()
                 } else {

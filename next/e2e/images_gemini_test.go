@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// An Images API generation on a Gemini image model goes through core to the Gemini extension as
-// one generateContent call, and each image Gemini returns reaches the client as b64_json.
 func TestGeminiImagesGeneration(t *testing.T) {
 	const image = "aW1hZ2UtYXBp"
 	up := newFakeGemini(t, func(w http.ResponseWriter, r *http.Request) {

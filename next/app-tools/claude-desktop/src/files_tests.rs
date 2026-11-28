@@ -1,5 +1,3 @@
-//! Expected bytes are written out by hand, never worked out by the code under test.
-
 use crate::files::{anthropic_name, apply, parse, read_back, Checked, File, Settings};
 use pluxy_transactions::Merge;
 use serde_json::{json, Value};
@@ -115,7 +113,6 @@ fn files_claude_desktop_would_not_take_are_refused() {
         let e = parse(file, Some(bytes.as_bytes())).unwrap_err();
         assert!(e.message.contains(says), "{bytes}: {}", e.message);
     }
-    // Missing or empty files are supported, empty ones.
     assert!(parse(File::Meta, None).unwrap().is_empty());
     assert!(parse(File::Profile, Some(b" \n")).unwrap().is_empty());
 }
@@ -187,7 +184,6 @@ fn a_preview_reads_the_rows_back_and_says_whether_the_files_are_configured() {
     );
     let other = read_back(Some(&d), Some(&p), Some(&m), Some("http://other:1")).unwrap();
     assert_eq!(other["state"], "needs-update");
-    // A hybrid pointer wins over appliedId: not configured as pluxy's.
     let pointed = br#"{"appliedId": "00000000-0000-4000-8000-000000831700", "hybridPointer": {}}"#;
     let v = read_back(Some(&d), Some(&p), Some(pointed), None).unwrap();
     assert_eq!(v["state"], "needs-update");
@@ -199,7 +195,6 @@ fn a_preview_reads_the_rows_back_and_says_whether_the_files_are_configured() {
 #[test]
 fn clear_takes_out_a_key_claude_desktop_sealed_and_pluxys_entry_but_keeps_the_persons_edits() {
     let s = settings();
-    // The profile, which did not exist: sealed in place, it still goes.
     let applied = apply(File::Profile, None, &s).unwrap();
     let sealed = String::from_utf8(applied.clone())
         .unwrap()
@@ -208,8 +203,6 @@ fn clear_takes_out_a_key_claude_desktop_sealed_and_pluxys_entry_but_keeps_the_pe
         .merge(None, Some(&applied), Some(sealed.as_bytes()))
         .unwrap();
     assert_eq!(out, None);
-    // The index: appliedId and the hybrid pointer come back, pluxy's entry goes, the person's new
-    // entry stays.
     let original = br#"{"appliedId": "a", "entries": [{"id": "a", "name": "Mine"}], "hybridPointer": {"u": 1}}"#;
     let applied = apply(File::Meta, Some(original), &s).unwrap();
     let mut now: Value = serde_json::from_slice(&applied).unwrap();
@@ -226,7 +219,6 @@ fn clear_takes_out_a_key_claude_desktop_sealed_and_pluxys_entry_but_keeps_the_pe
         String::from_utf8(out).unwrap(),
         "{\n  \"appliedId\": \"a\",\n  \"entries\": [\n    {\n      \"id\": \"a\",\n      \"name\": \"Mine\"\n    },\n    {\n      \"id\": \"b\",\n      \"name\": \"New\"\n    }\n  ],\n  \"hybridPointer\": {\n    \"u\": 1\n  }\n}\n"
     );
-    // The deployment file: the choice comes back, the person's edit stays.
     let original = b"{\"deploymentMode\": \"1p\", \"x\": 1}";
     let applied = apply(File::Deployment, Some(original), &s).unwrap();
     let now = String::from_utf8(applied.clone())
@@ -240,7 +232,6 @@ fn clear_takes_out_a_key_claude_desktop_sealed_and_pluxys_entry_but_keeps_the_pe
         String::from_utf8(out).unwrap(),
         "{\n  \"deploymentMode\": \"1p\",\n  \"x\": 2\n}\n"
     );
-    // A file Claude Desktop would not take is refused first.
     let applied_meta = apply(File::Meta, None, &s).unwrap();
     assert!(Checked
         .merge(None, Some(&applied_meta), Some(b"{\"entries\": {}}"))
@@ -250,7 +241,6 @@ fn clear_takes_out_a_key_claude_desktop_sealed_and_pluxys_entry_but_keeps_the_pe
 #[test]
 fn white_space_alone_is_an_empty_object_in_clear_as_in_apply() {
     let s = settings();
-    // An original of white space: Clear leaves only the person's own edit.
     let applied = apply(File::Deployment, Some(b"  \n"), &s).unwrap();
     let now = String::from_utf8(applied.clone())
         .unwrap()
@@ -260,7 +250,6 @@ fn white_space_alone_is_an_empty_object_in_clear_as_in_apply() {
         .unwrap()
         .unwrap();
     assert_eq!(String::from_utf8(out).unwrap(), "{\n  \"x\": 1\n}\n");
-    // A file the person emptied: nothing of pluxy's comes back into it.
     let original = b"{\"deploymentMode\": \"1p\"}";
     let applied = apply(File::Deployment, Some(original), &s).unwrap();
     let out = Checked
@@ -294,8 +283,6 @@ fn with_empty_is_still_configured(d: &[u8], p: &[u8], m: &[u8]) {
 
 #[test]
 fn a_deployment_file_holding_a_key_of_the_persons_is_not_taken_for_the_profile() {
-    // The person's own copy of a key in claude_desktop_config.json: their later change to it is
-    // their edit, which Clear keeps (only the profile's key slot is pluxy's).
     let s = settings();
     let original = b"{\"deploymentMode\": \"1p\", \"inferenceGatewayApiKey\": \"theirs\"}";
     let applied = apply(File::Deployment, Some(original), &s).unwrap();

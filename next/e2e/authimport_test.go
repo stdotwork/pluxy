@@ -15,7 +15,6 @@ import (
 	"github.com/stdotwork/pluxy/next/extensions/kimi/kimitest"
 )
 
-// authImportReply is the reply of POST /accounts/import.
 type authImportReply struct {
 	Imported []struct {
 		ID        string   `json:"id"`
@@ -29,8 +28,6 @@ type authImportReply struct {
 	} `json:"error"`
 }
 
-// importAuthFile sends one auth file of today's core to POST /accounts/import with key, and
-// returns the status, the raw reply and the reply decoded.
 func importAuthFile(t *testing.T, base, key, name, content string) (int, string, authImportReply) {
 	t.Helper()
 	body, _ := json.Marshal(map[string]string{"name": name, "content": content})
@@ -51,11 +48,6 @@ func importAuthFile(t *testing.T, base, key, name, content string) (int, string,
 	return resp.StatusCode, string(raw), out
 }
 
-// An auth file of today's core sent to the running core becomes an account at once: listed, and
-// serving a request through its extension and the file's proxy. A file that is not JSON, of a type the importer does
-// not take, too large, or badly named adds nothing and says why; one whose ID the store or the
-// config already uses is skipped; of several imports of one new file at once, one adds it. No
-// reply and no line of core's log holds the file's tokens.
 func TestImportAuthFile(t *testing.T) {
 	kimi := kimitest.New(t)
 	proxy := newHTTPProxy(t, false)
@@ -93,7 +85,6 @@ func TestImportAuthFile(t *testing.T) {
 		t.Errorf("listed as %+v, want an active login account", a)
 	}
 
-	// It serves at once, with the file's token and device, through the file's proxy.
 	req, _ := http.NewRequest(http.MethodPost, base+"/v1/chat/completions",
 		strings.NewReader(`{"model":"kimi-k2.8","messages":[{"role":"user","content":"hi"}]}`))
 	req.Header.Set("Authorization", "Bearer "+clientKey)
@@ -140,7 +131,6 @@ func TestImportAuthFile(t *testing.T) {
 		noSecret("the reply for "+c.name, raw)
 	}
 
-	// Several imports of one new file at once: one adds the account, the others are skipped.
 	other, _ := json.Marshal(map[string]any{"type": "kimi", "access_token": access, "base_url": kimi.URL + "/coding"})
 	var wg sync.WaitGroup
 	codes := make([]int, 8)
@@ -152,11 +142,9 @@ func TestImportAuthFile(t *testing.T) {
 		t.Errorf("concurrent imports answered %v, want one 200 and the rest 409", codes)
 	}
 
-	// The refusals added nothing.
 	if ids := listedIDs(t, base); !slices.Equal(ids, []string{"kimi-config", "kimi-race", "kimi-upload-example.com"}) {
 		t.Errorf("accounts %v, want kimi-config, kimi-race and kimi-upload-example.com", ids)
 	}
-	// The management key is needed, as for every management call.
 	if code, _, _ := importAuthFile(t, base, "wrong-key", "kimi-nokey.json", string(other)); code != http.StatusUnauthorized {
 		t.Errorf("import with a wrong key: %d, want 401", code)
 	}
@@ -173,9 +161,6 @@ func countStatus(codes []int, want int) int {
 	return n
 }
 
-// An auth file whose routing fields core cannot route with is refused and adds nothing, so later
-// accounts still route; a file's type is never sent back, as a misplaced token may be in it; an
-// ID a sign-in still running will take, whatever its case, is refused while it runs.
 func TestImportAuthFileRefusals(t *testing.T) {
 	kimi := kimitest.New(t)
 	access, refresh := kimi.Grant()
@@ -192,12 +177,10 @@ func TestImportAuthFileRefusals(t *testing.T) {
 		return string(b)
 	}
 
-	// A prefix with spaces around it: core's routing refuses it.
 	code, raw, reply := importAuthFile(t, base, managementKey, "kimi-bad-prefix.json", kimiFile(map[string]any{"prefix": "/ bad /"}))
 	if code != http.StatusBadRequest || reply.Error == nil || reply.Error.Code != "invalid_request" || !strings.Contains(reply.Error.Message, "prefix") {
 		t.Errorf("bad prefix: %d %s, want 400 invalid_request about the prefix", code, raw)
 	}
-	// A valid file imported next routes.
 	if code, raw, _ := importAuthFile(t, base, managementKey, "kimi-after.json", kimiFile(nil)); code != http.StatusOK {
 		t.Fatalf("import after the refused one: %d %s, want 200", code, raw)
 	}
@@ -216,7 +199,6 @@ func TestImportAuthFileRefusals(t *testing.T) {
 		t.Errorf("chat through the account imported after the refused one: %d %s", resp.StatusCode, body)
 	}
 
-	// A token where the type should be.
 	const typ = "sk-fake-type-0123456789abcdef"
 	code, raw, reply = importAuthFile(t, base, managementKey, "kimi-type.json", `{"type": "`+typ+`", "access_token": "x"}`)
 	if code != http.StatusBadRequest || reply.Error == nil || reply.Error.Code != "invalid_request" {
@@ -226,7 +208,6 @@ func TestImportAuthFileRefusals(t *testing.T) {
 		t.Errorf("the reply for an unknown type holds the type: %s", raw)
 	}
 
-	// A sign-in running for kimi-pending reserves its ID.
 	var l loginReply
 	if code := manage(t, base, "POST", "/accounts", map[string]any{"id": "kimi-pending", "method": "device", "settings": kimi.Settings()}, &l); code != http.StatusAccepted || l.Login.State != "pending" {
 		t.Fatalf("starting the sign-in: %d %+v", code, l.Login)

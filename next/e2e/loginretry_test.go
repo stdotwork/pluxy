@@ -15,9 +15,8 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
-// closedPort returns the address of a port nothing listens on: port 1 on loopback, which a test
-// run cannot bind, unlike a just-closed ephemeral port that the next core or test server started
-// may be given.
+// port 1 on loopback, which a test run cannot bind, unlike a just-closed ephemeral port that the
+// next core or test server started may be given.
 func closedPort(t *testing.T) string {
 	t.Helper()
 	const addr = "127.0.0.1:1"
@@ -28,7 +27,6 @@ func closedPort(t *testing.T) string {
 	return "http://" + addr
 }
 
-// hangUp closes the connection of the request being answered without a reply.
 func hangUp(w http.ResponseWriter) {
 	c, _, err := w.(http.Hijacker).Hijack()
 	if err == nil {
@@ -36,8 +34,6 @@ func hangUp(w http.ResponseWriter) {
 	}
 }
 
-// failedLogin starts a device login of account id against the provider at baseURL and returns the
-// error it ends with.
 func failedLogin(t *testing.T, base, baseURL, id string) *llm.Error {
 	t.Helper()
 	var l struct {
@@ -66,8 +62,6 @@ func failedLogin(t *testing.T, base, baseURL, id string) *llm.Error {
 	return l.Login.Error
 }
 
-// A failed login says, in `retryable`, whether the request never reached the provider: a refused
-// connection is retryable; a 503, and a connection closed after the request was read, are not.
 func TestLoginErrorRetryableOnlyWhenNotSent(t *testing.T) {
 	base, _ := startOAuthCore(t)
 	unavailable := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -95,10 +89,7 @@ func TestLoginErrorRetryableOnlyWhenNotSent(t *testing.T) {
 	}
 }
 
-// proxyTo returns a server that passes every request to target, and closes the connection of
-// every request instead while hang is set. It keeps no connection open between requests, so once
-// it is closed the next request is refused: a client still holding a kept-alive connection would
-// send the request on it and read EOF, which counts as sent.
+// A client still holding a kept-alive connection would send the request on it and read EOF.
 func proxyTo(t *testing.T, target string, hang *atomic.Bool) *httptest.Server {
 	t.Helper()
 	u, err := url.Parse(target)
@@ -119,9 +110,6 @@ func proxyTo(t *testing.T, target string, hang *atomic.Bool) *httptest.Server {
 	return srv
 }
 
-// A failed renewal shows in the account list as `renewal_error`, with the same meaning of
-// `retryable`: a refused connection is retryable; a 503 and a connection closed after the request
-// was read are not.
 func TestRenewalErrorRetryableOnlyWhenNotSent(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -138,7 +126,6 @@ func TestRenewalErrorRetryableOnlyWhenNotSent(t *testing.T) {
 			t.Parallel()
 			srv := oauthtest.New(t)
 			if c.fail == nil {
-				// Only renewals fail; the login below still works.
 				srv.RefreshFailure = "unavailable"
 			}
 			var hang atomic.Bool
@@ -170,8 +157,6 @@ func TestRenewalErrorRetryableOnlyWhenNotSent(t *testing.T) {
 	}
 }
 
-// deviceLoginAt adds account id by device login against the provider reached at baseURL, approving
-// the code at the fake provider srv behind it.
 func deviceLoginAt(t *testing.T, base, baseURL string, srv *oauthtest.Server, id string) {
 	t.Helper()
 	var l loginReply

@@ -15,10 +15,6 @@ import (
 	"github.com/coder/websocket"
 )
 
-// An upstream's "the prompt is too long" reaches each client in the shape it acts on: code
-// context_length_exceeded with status 400 for Chat and Responses (what the Codex CLI compacts on),
-// a 400 invalid_request_error whose message says "prompt is too long" for Messages, and a 400
-// INVALID_ARGUMENT for Gemini. It fails that request only: the same account serves the next one.
 func TestContextOverflowReachesEachClient(t *testing.T) {
 	upstreams := []struct {
 		name, dir, model, reply string
@@ -34,7 +30,6 @@ func TestContextOverflowReachesEachClient(t *testing.T) {
 		t.Run(u.name, func(t *testing.T) {
 			var calls atomic.Int64
 			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				// The account check core runs at start is not one of the client's requests.
 				if b, _ := io.ReadAll(r.Body); strings.Contains(string(b), overflowPrompt) {
 					calls.Add(1)
 				}
@@ -81,13 +76,10 @@ func TestContextOverflowReachesEachClient(t *testing.T) {
 				if msg := c.check(resp.StatusCode, b); msg != "" {
 					t.Errorf("%s client: %s: %d %s", c.name, msg, resp.StatusCode, b)
 				}
-				// Each request reached the upstream once: the one before blocked nothing and was
-				// not tried again.
 				if got := calls.Load(); got != int64(i+1) {
 					t.Errorf("after the %s request the upstream saw %d requests, want %d", c.name, got, i+1)
 				}
 			}
-			// A Responses WebSocket client gets the same code in its error message.
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(base, "http")+"/v1/responses", &websocket.DialOptions{
@@ -150,8 +142,6 @@ func wantOverflowGemini(status int, body []byte) string {
 	return ""
 }
 
-// An overflow an upstream reports inside a 200 stream is the same refusal: it does not count
-// against the account, so the next request still reaches the upstream.
 func TestContextOverflowInStreamBlocksNothing(t *testing.T) {
 	var calls atomic.Int64
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -198,7 +188,6 @@ func TestContextOverflowInStreamBlocksNothing(t *testing.T) {
 	}
 }
 
-// overflowCore runs a core with one account on the extension in dir, whose upstream is handler.
 func overflowCore(t *testing.T, dir, model string, handler http.HandlerFunc) string {
 	t.Helper()
 	up := httptest.NewServer(handler)
@@ -235,7 +224,6 @@ func overflowPost(t *testing.T, base, path, body string) (int, []byte) {
 	return resp.StatusCode, b
 }
 
-// A stream error with another code stays that error, even when its message quotes an overflow.
 func TestStatuslessErrorWithOtherCodeIsNotOverflow(t *testing.T) {
 	base := overflowCore(t, "", "gpt-a40", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
@@ -248,8 +236,7 @@ func TestStatuslessErrorWithOtherCodeIsNotOverflow(t *testing.T) {
 	}
 }
 
-// Google's error table gives "Your input context is too long." as a cause of 500 INTERNAL. That
-// 500 is an overflow on this request; any other 500 stays a 500.
+// Google's error table gives "Your input context is too long." as a cause of 500 INTERNAL.
 func TestGeminiInternalContextTooLong(t *testing.T) {
 	const model = "gemini-a40"
 	chat := `{"model":"` + model + `","messages":[{"role":"user","content":"` + overflowPrompt + `"}]}`

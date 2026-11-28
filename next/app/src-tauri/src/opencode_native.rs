@@ -1,51 +1,3 @@
-//! The native test's check of the OpenCode setup and launcher, pluxy/opencode, through the shared
-//! acceptance flow of an integration (native-test builds with `artifact-test-trust` only). It
-//! drives the real app through the window's own commands, the real native key entry and
-//! confirmations, with the packages and the files `native/opencode.ts` made in this run's HOME
-//! (OpenCode's global config folder as a person keeps it, with an `opencode.jsonc` and an older
-//! `opencode.json`, its login file, a stow link, a chezmoi-style root, configs OpenCode would not
-//! take) and its stand-in terminal, `opencode` and desktop app. Each refusal has a positive control
-//! on the same route:
-//!
-//! - install: pluxy/opencode and pluxy/execution install from the curated registry and are enabled
-//!   through their native confirmations, which say "full access to your user account";
-//! - key: the key is typed into native key entry; the window gets only its ID;
-//! - unknown: a preview of a config naming another schema, and of one using single quotes, pins
-//!   it and reports it refused, unasked, and changes nothing; a preview of the person's config (a read, asked nothing)
-//!   picks `opencode.jsonc` over `opencode.json`, as OpenCode does, pins it and reads its values
-//!   back, with no key;
-//! - apply: asks a native confirmation naming the file, the key's label and the same-instant
-//!   sentence, never the key; then the config holds exactly the bytes `expect.json` says (comments,
-//!   trailing commas and the person's settings in place), owner-only (0600), and the preview reads it back
-//!   as configured; `opencode.json` and the login file are untouched;
-//! - restore: after the person's edit, Restore Backup puts the original bytes back;
-//! - clear: applied again and edited twice by the person, Clear takes out only pluxy's provider and
-//!   default model: their theme and their own model stay, comments too;
-//! - corrupt: applied again, then made into a file OpenCode would not take, the preview still pins
-//!   it and reports it refused; a confirmed Clear is refused and changes nothing; Restore Backup
-//!   puts back the config as it was before that apply;
-//! - backups: a Manual Backup, a diff naming the setting the person changed and never its value,
-//!   restore over that edit, delete;
-//! - stow: an apply through the selected link changes only its target (strict JSON stays without
-//!   trailing commas) and makes it owner-only, the link keeps its inode and text; once the target is replaced, a confirmed
-//!   write fails as changed and writes nothing; a new preview's restore puts the original back
-//!   through the link;
-//! - root: an apply to a file inside the selected root creates it, the root link kept; clear
-//!   removes it again;
-//! - launch: the CLI recipe is the terminal running `opencode`, and once OpenCode's install script
-//!   place `~/.opencode/bin/opencode` holds a program, that one; the desktop recipe is a direct
-//!   launch of `/opt/OpenCode/ai.opencode` in HOME. Through the launcher, a cancelled confirmation
-//!   starts nothing; confirmed ones run the stand-in terminal with exactly `-e <opencode>` in the
-//!   chosen folder and `opencode` with no arguments, then the installed one, then the desktop app
-//!   (its path given as the executable override) with no arguments in HOME; none has the key or the
-//!   login canary in its environment;
-//! - uninstall: disabled and removed, no pluxy/opencode process is left and the files are as the
-//!   last step left them;
-//! - audit: the key and the login canary are in no window answer and no confirmation, no temporary
-//!   file is left, and files no step names keep their bytes.
-//!
-//! One line on stderr: `native-test: opencode <JSON>`.
-
 use super::admission::{ok, press, require, settle, start};
 use super::claude_code::{edit, mode};
 use super::program::processes;
@@ -63,10 +15,8 @@ const PACKAGE: &str = "pluxy/opencode";
 const EXECUTION: &str = "pluxy/execution";
 const LABEL: &str = "fixture OpenCode key";
 const SAME_INSTANT: &str = "an edit made in the same instant by another program may be lost";
-/// A confirmation keeps its Confirm button disabled for a second after it shows.
 const ARMED: Duration = Duration::from_millis(1300);
 
-/// The answers and confirmations the check saw, for the audit.
 #[derive(Default)]
 struct Seen(RefCell<Vec<String>>);
 
@@ -76,7 +26,6 @@ impl Seen {
     }
 }
 
-/// A read operation of the package: its value, failing on an error or a native confirmation.
 fn read_op(main: &Webview, seen: &Seen, op: &str, input: Value) -> Result<Value, String> {
     let (r, asked) = unasked(|| call(main, PACKAGE, op, input.clone()));
     let r = r?;
@@ -86,8 +35,6 @@ fn read_op(main: &Webview, seen: &Seen, op: &str, input: Value) -> Result<Value,
     Ok(r["value"].clone())
 }
 
-/// A write operation of the package from the window, its confirmation (naming every one of
-/// needles and none of hidden) accepted: the window's answer.
 fn confirmed(
     app: &AppHandle,
     main: &Webview,
@@ -121,7 +68,6 @@ fn confirmed(
     Ok(r)
 }
 
-/// A confirmed write that must succeed: its output.
 fn written(
     app: &AppHandle,
     main: &Webview,
@@ -136,7 +82,6 @@ fn written(
     Ok(r["value"].clone())
 }
 
-/// A stand-in's record: its arguments, its folder and its environment, once it is done.
 fn stand_in(records: &Path, name: &str) -> Result<(Vec<String>, String, String), String> {
     wait_for(&format!("the {name} stand-in's record"), || {
         records.join(format!("{name}.done")).exists().then_some(())
@@ -146,7 +91,6 @@ fn stand_in(records: &Path, name: &str) -> Result<(Vec<String>, String, String),
     Ok((argv, r("cwd").trim_end().to_string(), r("env")))
 }
 
-/// Empties records, so the next launch's stand-ins write fresh ones.
 fn clear_records(records: &Path) -> Result<(), String> {
     for e in std::fs::read_dir(records).map_err(|e| e.to_string())? {
         std::fs::remove_file(e.map_err(|e| e.to_string())?.path()).map_err(|e| e.to_string())?;
@@ -201,7 +145,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let mut out = json!({"steps": []});
     let mut passed = |name: &str| out["steps"].as_array_mut().unwrap().push(json!(name));
     let step = |name: &str, r: Result<(), String>| r.map_err(|e| format!("{name}: {e}"));
-    // The input of an apply: the window's values, the pins of a preview and the key's ID.
     let apply_input = |preview: &Value, secret: &str| {
         let mut i = x["settings_input"].clone();
         i["targets"] = preview["targets"].clone();
@@ -216,7 +159,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         )
     };
 
-    // ---- install and enable, each through its full-access confirmation
     step(
         "install",
         (|| {
@@ -251,7 +193,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     };
     let tool_program = tool_program().ok_or("pluxy/opencode is not in the store")?;
 
-    // ---- key: native key entry, the window gets only the ID
     step(
         "key",
         (|| {
@@ -266,11 +207,9 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("key");
 
-    // ---- unknown: configs OpenCode would not take are refused, the person's is read
     step(
         "unknown",
         (|| {
-            // Pinned all the same (Restore Backup must reach them), reported refused, unasked.
             for (q, says) in [(&unknown, "schema"), (&broken, "JSONC")] {
                 let v = read_op(main, &seen, "preview", file(q))?;
                 let c = &v["config"];
@@ -285,8 +224,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 read(&unknown) == Some(bytes("unknown")) && read(&broken) == Some(bytes("broken")),
                 "a refused file changed",
             )?;
-            // The positive control on the same route: the person's config, the default file,
-            // which is opencode.jsonc (OpenCode reads it after opencode.json, so it wins).
             let v = read_op(main, &seen, "preview", json!({}))?;
             require(
                 v["targets"][0]["selected"] == json!(txt(&jsonc)) && v["applied"] == false,
@@ -308,7 +245,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("unknown");
 
-    // ---- apply: the file holds exactly the expected bytes
     step(
         "apply",
         (|| {
@@ -356,7 +292,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("apply");
 
-    // ---- restore: the person's edit, then Restore Backup puts the original back
     step(
         "restore",
         (|| {
@@ -386,7 +321,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("restore");
 
-    // ---- clear: applied again, edited twice, only pluxy's untouched values go
     step(
         "clear",
         (|| {
@@ -425,8 +359,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("clear");
 
-    // ---- corrupt: an applied config OpenCode would not take; Clear is refused, Restore Backup
-    // still puts the file back
     step(
         "corrupt",
         (|| {
@@ -491,7 +423,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("corrupt");
 
-    // ---- backups: a manual backup, diff by name, restore, delete
     step(
         "backups",
         (|| {
@@ -558,7 +489,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("backups");
 
-    // ---- stow: only the link's target changes; a replaced target refuses writes
     step(
         "stow",
         (|| {
@@ -590,7 +520,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 read(&stow_folder.join("keep.json")) == Some(bytes("keep")),
                 "a file beside the stow target changed",
             )?;
-            // The target replaced (as an editor saves, by rename) after a preview.
             let v = read_op(main, &seen, "preview", file(&stow_link))?;
             let replaced = read(&stow_target).unwrap_or_default();
             let tmp = stow_folder.join("opencode.json.new");
@@ -614,7 +543,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 snapshot(&home.join("dotfiles"))? == before,
                 "the refused write changed a file",
             )?;
-            // A new preview's restore puts the original back through the link.
             let v = read_op(main, &seen, "preview", file(&stow_link))?;
             written(
                 app,
@@ -637,7 +565,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("stow");
 
-    // ---- root: a file inside the selected root is created, then cleared away
     step(
         "root",
         (|| {
@@ -676,7 +603,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("root");
 
-    // ---- launch: both recipes through the launcher; cancel starts nothing
     step(
         "launch",
         (|| {
@@ -705,7 +631,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 )
             };
             let in_work = json!({"cwd": work, "terminal": "automatic"});
-            // The CLI: the terminal running opencode found on the PATH.
             let cli = read_op(main, &seen, "recipe", json!({"target": "cli"}))?;
             require(
                 cli == json!({"client": "OpenCode", "kind": "terminal", "program": "opencode",
@@ -719,7 +644,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 &txt(&opencode),
                 &txt(&work),
             ];
-            // Cancelled: nothing starts.
             let r = launch(&cli, in_work.clone(), &needles, true)?;
             require(
                 r["ok"] == false,
@@ -733,7 +657,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     .is_none(),
                 "a cancelled launch started something",
             )?;
-            // Confirmed: the terminal runs opencode in the folder, with no key.
             let r = launch(&cli, in_work.clone(), &needles, false)?;
             require(r["ok"] == true, format!("the confirmed launch: {r}"))?;
             let (argv, cwd, _) = stand_in(&records, "terminal")?;
@@ -747,7 +670,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 format!("opencode ran with {argv:?} in {cwd}"),
             )?;
             clean(&env, "opencode")?;
-            // OpenCode's install script place holds a program: the recipe names it instead.
             clear_records(&records)?;
             std::fs::create_dir_all(installed_at.parent().ok_or("no folder")?)
                 .map_err(|e| e.to_string())?;
@@ -770,7 +692,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 format!("the installed opencode ran with {argv:?} in {cwd}"),
             )?;
             clean(&env, "the installed opencode")?;
-            // The desktop app: a direct launch in HOME; its path given as the override.
             clear_records(&records)?;
             let desktop = read_op(main, &seen, "recipe", json!({"target": "app"}))?;
             require(
@@ -807,7 +728,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("launch");
 
-    // ---- uninstall: no tool process is left, the files stay as they are
     step(
         "uninstall",
         (|| {
@@ -825,7 +745,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("uninstall");
 
-    // ---- audit
     step(
         "audit",
         (|| {

@@ -1,27 +1,19 @@
-//! Native secret entry, and the native window showing a rotated key once. Only this module (and,
-//! on Windows and macOS, its platform file) reads the hidden entry or shows a key; no key is
-//! returned to IPC. Linux uses GTK here; Windows `key_entry_windows.rs`; macOS
-//! `key_entry_macos.rs`.
 use tauri::AppHandle;
 
 pub(crate) struct Input {
     #[cfg(target_os = "linux")]
     pub key: gtk::glib::GString,
-    /// Cleared from memory when dropped.
     #[cfg(not(target_os = "linux"))]
     pub key: zeroize::Zeroizing<String>,
     pub remember: bool,
 }
 
-/// The dialogs' fixed texts, in GTK's mnemonic form (`dialog.rs` renders them elsewhere).
 pub(crate) mod text {
     pub(crate) const MANAGEMENT_TITLE: &str = "pluxy management key";
     pub(crate) const REVEAL_TITLE: &str = "pluxy new management key";
     pub(crate) const KEEP: &str = "_Keep the key on this device";
     pub(crate) const CANCEL: &str = "_Cancel";
     pub(crate) const OK: &str = "_OK";
-    /// The confirm button when the window asks whether the person trusts the network: pressing it
-    /// is their answer, so it is not the default and Enter does not press it.
     pub(crate) const TRUST_OK: &str = "_Trust this network and connect";
     pub(crate) const COPY: &str = "Co_py";
     pub(crate) const CLOSE: &str = "_Close";
@@ -36,8 +28,6 @@ mod platform;
 #[cfg(any(windows, target_os = "macos"))]
 pub(crate) use platform::{request_as, reveal};
 
-/// The management key's entry, with its choice to keep the key on this device; with trust, its
-/// confirm button is the person's answer that they trust the network (`text::TRUST_OK`).
 pub(crate) fn request(
     app: &AppHandle,
     summary: String,
@@ -46,8 +36,6 @@ pub(crate) fn request(
     request_as(app, text::MANAGEMENT_TITLE, summary, true, trust)
 }
 
-/// A hidden entry titled title, saying summary; with keep, a choice (off at first) to keep the
-/// key on this device; with trust, `text::TRUST_OK` as its confirm button, with no default.
 #[cfg(target_os = "linux")]
 pub(crate) fn request_as(
     app: &AppHandle,
@@ -90,7 +78,6 @@ pub(crate) fn request_as(
         let label = gtk::Label::new(Some(&summary));
         label.set_xalign(0.0);
         if trust {
-            // The network question's lines are long: wrapped, so the window stays narrow.
             label.set_line_wrap(true);
             label.set_max_width_chars(60);
         }
@@ -101,7 +88,6 @@ pub(crate) fn request_as(
         entry.set_activates_default(true);
         content.add(&entry);
         let keep_choice = gtk::CheckButton::with_mnemonic(text::KEEP);
-        // Each entry starts session-only. Remembering requires an explicit native choice.
         keep_choice.set_active(false);
         if keep {
             content.add(&keep_choice);
@@ -137,10 +123,6 @@ pub(crate) fn request_as(
         .map_err(|_| "native key entry closed unexpectedly")
 }
 
-/// Shows a rotated management key once, with notice saying how the app keeps it, a Copy button
-/// (to the clipboard) and Close. Returns once the window is asked for; it does not wait. The
-/// window stays open when the main window closes to the tray, and replaces the window of an
-/// earlier rotation, whose key no longer works.
 #[cfg(target_os = "linux")]
 pub(crate) fn reveal(app: &AppHandle, key: String, notice: String) {
     use gtk::prelude::*;
@@ -151,7 +133,6 @@ pub(crate) fn reveal(app: &AppHandle, key: String, notice: String) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         if let Some(earlier) = SHOWN.with(|s| s.borrow_mut().take()) {
-            // SAFETY: on the GTK thread; nothing uses the earlier window afterwards.
             unsafe {
                 earlier.destroy();
             }
@@ -159,8 +140,6 @@ pub(crate) fn reveal(app: &AppHandle, key: String, notice: String) {
         let parent = handle
             .get_window(crate::WINDOW)
             .and_then(|w| w.gtk_window().ok());
-        // Not destroyed with its parent: closing the main window to the tray must leave the
-        // only display of the new key open.
         let dialog = gtk::Dialog::with_buttons(
             Some(text::REVEAL_TITLE),
             parent.as_ref(),

@@ -1,6 +1,3 @@
-//! Native effect review, on Linux, Windows and macOS. Native callers provide verified provenance
-//! and recipes; none of these types is deserialized from a webview. This module never launches
-//! programs.
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -17,16 +14,8 @@ use tauri::Manager;
 const PAGE_PENDING_LIMIT: usize = 16;
 const TRUSTED_PENDING_LIMIT: usize = 64;
 const SETTINGS_VERSION: u32 = 1;
-/// How long a confirmation waits for its dialog to show, and how long an issued token lasts:
-/// native code shows the dialog, and spends the token, at once.
 const LIFETIME: Duration = Duration::from_secs(60);
-/// How long a confirmation's dialog stays open once it shows: the person's time to read it, not a
-/// freshness check (an answer checks the action's files and program again and refuses one that
-/// changed; quitting the app or closing its window withdraws the dialog). A dialog nobody answers
-/// in that time closes as cancelled, so the call waiting for it ends.
 pub(crate) const SHOWN_LIFETIME: Duration = Duration::from_secs(10 * 60);
-/// How long a native caller waits for a confirmation's answer: its time to show, its time shown,
-/// and a little more for the answer to arrive.
 pub(crate) const WAIT: Duration =
     Duration::from_secs(LIFETIME.as_secs() + SHOWN_LIFETIME.as_secs() + 15);
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,7 +29,6 @@ pub struct Package {
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SecretUse {
-    /// Opaque reference, never its value.
     pub reference: String,
     pub recipient: String,
     pub purpose: String,
@@ -50,33 +38,22 @@ pub struct Launch {
     pub executable: PathBuf,
     pub argv: Vec<String>,
     pub cwd: PathBuf,
-    /// The program a terminal runs (one of argv): opened, hashed and bound as the executable is,
-    /// so its replacement (a self-update) asks again too.
     pub program: Option<PathBuf>,
-    /// The file the launch opens (one of argv) and the folder it must be inside: both opened and
-    /// resolved, shown and bound, so a link to or a replacement by another file is refused.
     pub opens: Option<(PathBuf, PathBuf)>,
     pub terminal_adapter: Package,
-    /// The launching package's own program. On Windows a launch that opens a file runs
-    /// `pluxy/execution`'s own program in its `open` mode, and only that program starts with no
-    /// console, in its `open` or `app` mode (`confirmation_open::executions_own`).
     pub adapter_program: Option<PathBuf>,
     pub environment_revision: String,
-    /// Names and non-secret changed values only; no secret bytes.
     pub environment_review: Vec<(String, Option<String>)>,
     pub secret_uses: Vec<SecretUse>,
 }
 #[derive(Clone, Debug)]
 pub struct Action {
     pub what: String,
-    /// Original requester first, followed by every host-resolved hop.
     pub chain: Vec<Package>,
     pub executor: Package,
     pub native_tool: bool,
     pub files: Vec<PathBuf>,
     pub launch: Option<Launch>,
-    /// Where the action runs when that is not this computer (`environments::Record::
-    /// confirmation_line`): shown above the review, and part of what a remembered approval names.
     pub environment: Option<String>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,8 +78,6 @@ impl Metadata {
             mode: m.mode(),
         })
     }
-    /// Volume and file index for dev and ino, last-write and change times (in 100 ns units) and
-    /// the file's attributes for mode (`confirmation_windows.rs`).
     #[cfg(windows)]
     fn read(f: &File) -> Result<Self, String> {
         let i = windows_files::info(f)?;
@@ -117,9 +92,6 @@ impl Metadata {
     }
 }
 
-/// Whether the opened regular file at path with metadata m is a program: on Unix, any execute
-/// bit; on Windows, which has none, a `.exe` or `.com` name and first bytes `MZ`
-/// (`confirmation_windows.rs`).
 fn runnable(path: &Path, m: &Metadata) -> bool {
     #[cfg(unix)]
     {
@@ -133,7 +105,6 @@ fn runnable(path: &Path, m: &Metadata) -> bool {
     }
 }
 
-/// path's device and inode (volume and file index on Windows), following links.
 fn identity(path: &Path) -> Result<(u64, u64), String> {
     #[cfg(unix)]
     {
@@ -158,7 +129,6 @@ struct OpenTarget {
     file: File,
 }
 
-/// The SHA-256 of executable file f, whose metadata m was read before: refused if it changed.
 fn hash_file(f: &mut File, m: &Metadata) -> Result<String, String> {
     let mut hash = Sha256::new();
     let mut b = [0u8; 65536];
@@ -175,8 +145,6 @@ fn hash_file(f: &mut File, m: &Metadata) -> Result<String, String> {
     Ok(format!("{:x}", hash.finalize()))
 }
 
-/// A launch's executable, hashed without the confirmations' lock: `Confirmations::warm` keeps it
-/// in the cache `prepare` checks, so preparing it then hashes nothing more under the lock.
 pub struct Hashed(PathBuf, Metadata, String);
 
 impl Hashed {
@@ -243,15 +211,12 @@ impl OpenTarget {
         Ok(())
     }
 }
-/// A launch's program other than its executable (the agent a terminal runs), as confirmed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct ExactProgram {
     file: Target,
     metadata: Metadata,
     sha256: String,
 }
-/// The file a launch opens, its metadata and content type, and the folder it is inside, as
-/// confirmed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct ExactOpen {
     file: Target,
@@ -286,8 +251,6 @@ struct ExactAction {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     environment: Option<String>,
 }
-// Supersede an earlier approval for this launch recipe even after executable metadata,
-// environment policy or terminal-adapter revision changes; those still require fresh review.
 fn same_launch_recipe(a: &ExactAction, b: &ExactAction) -> bool {
     a.chain == b.chain
         && a.executor == b.executor
@@ -301,10 +264,8 @@ fn same_launch_recipe(a: &ExactAction, b: &ExactAction) -> bool {
             _ => false,
         }
 }
-/// Set only by native entry points, never deserialized from page data. Page and Import never use
-/// a remembered approval.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // NativeUi: native-test fixtures only so far.
+#[allow(dead_code)]
 enum Origin {
     Main,
     Tray,
@@ -318,38 +279,21 @@ impl Origin {
     }
 }
 
-/// Immutable native preparation, including open identities. Never returned to JavaScript.
 pub struct Prepared {
     origin: Origin,
-    /// The app's own action (prepare_app): no package, file or launch to show, so its review is
-    /// its description alone, and no launch notice follows it.
     own: bool,
-    /// An action native code built and described in full, in plain words (`prepare_plain`): its
-    /// review is that description alone, as an own action's. It is the window's own (`Main`), so
-    /// no notice follows its answer either (`Review::quiet`).
     plain: bool,
     exact: ExactAction,
     files: Vec<OpenTarget>,
     executable: Option<OpenTarget>,
     cwd: Option<OpenTarget>,
     program: Option<OpenTarget>,
-    /// The file a launch opens and its folder, held open.
     opens: Option<(OpenTarget, OpenTarget)>,
-    /// On Windows, a confirmed launch of `pluxy/execution`'s own program in its `open` or `app`
-    /// mode, which starts with no console (`confirmation_open::windowless`).
     windowless: bool,
-    /// The confirming button's label (GTK mnemonic form): `text::CONFIRM` unless the app's own
-    /// action names what it does (`confirm_app_as`).
     confirm: &'static str,
-    /// What will happen, in plain words, which native code wrote from the records it checked
-    /// (`set_headline`): shown first, above the exact details. Without one the description is.
     headline: Option<String>,
 }
 impl Prepared {
-    /// Sets what its dialog says first, in plain words, above the exact details: written by
-    /// native code from records it checked, each value in it escaped to one line (`one_line`),
-    /// never page data. It binds nothing: the details below, and what an approval binds, stay
-    /// the exact action.
     pub(crate) fn set_headline(&mut self, text: String) {
         self.headline = Some(text);
     }
@@ -386,8 +330,6 @@ impl Prepared {
     pub fn argv(&self) -> Option<&[String]> {
         self.exact.launch.as_ref().map(|l| l.argv.as_slice())
     }
-    /// The Remember checkbox's text (with its mnemonic): what a remembered approval is bound to,
-    /// naming the secrets the launch uses, which a later launch must use the same.
     pub(crate) fn remember_text(&self) -> String {
         let secrets: Vec<String> = self
             .exact
@@ -410,10 +352,6 @@ impl Prepared {
             .as_ref()
             .map(|l| l.environment_revision.as_str())
     }
-    /// Requester and action, for the launch notice: each on its own line. Only a description
-    /// native code wrote keeps its own lines; any other shows its line breaks escaped. With plain
-    /// words (`set_headline`), the exact action follows them under `text::DETAILS`: the plain words
-    /// name no input, and the notice is what stays once the dialog has closed.
     pub(crate) fn notice(&self) -> String {
         let what = match &self.headline {
             Some(h) => format!(
@@ -432,8 +370,6 @@ impl Prepared {
             text::WHAT
         )
     }
-    /// Everything its dialog shows, as one text: the plain words, then the details under
-    /// `text::DETAILS`.
     #[cfg(test)]
     pub(crate) fn shown_text(&self) -> String {
         match self.review().unwrap() {
@@ -441,13 +377,10 @@ impl Prepared {
             (words, None) => words,
         }
     }
-    /// What its dialog shows: what will happen in plain words first, and, unless it is an action
-    /// native code described in full (`own`, `plain`), the exact action below it.
     pub fn review(&self) -> Result<(String, Option<String>), String> {
         if self.own || self.plain {
             return Ok((escape_lines(&self.exact.what), None));
         }
-        // JSON quoting makes argv boundaries, newlines and control characters unambiguous.
         let details = review_text(&self.exact)?;
         let mut s = match &self.headline {
             Some(h) => escape_lines(h),
@@ -459,7 +392,6 @@ impl Prepared {
                 s
             }
         };
-        // What a launch that opens a file opens, with which program, from the resolved paths.
         if let Some(l) = &self.exact.launch {
             if let Some(o) = &l.opens {
                 #[cfg(target_os = "linux")]
@@ -481,16 +413,12 @@ impl Prepared {
                 s.insert_str(0, &format!("{line}\n\n"));
             }
         }
-        // Where it runs, when that is not this computer, first of all.
         if let Some(line) = &self.exact.environment {
             s.insert_str(0, &format!("{}\n\n", escape_format_characters(line)));
         }
         Ok((s, Some(details)))
     }
 }
-/// The content types a launch may open: plain text and text data, which the desktop opens with a
-/// text editor or viewer. The desktop picks the app by type, so this is the limit that holds: an
-/// HTML, SVG, script or archive file, even named `.jsonl`, could open in an app that runs it.
 #[cfg(target_os = "linux")]
 const OPEN_TYPES: &[&str] = &[
     "text/plain",
@@ -500,8 +428,6 @@ const OPEN_TYPES: &[&str] = &[
     "text/markdown",
     "text/x-log",
 ];
-/// The openers a launch that opens a file may run, with the arguments before the file (the
-/// execution program's `open` launch), and the folders they are taken from.
 #[cfg(target_os = "linux")]
 const OPENERS: &[(&str, &[&str])] = &[("xdg-open", &[]), ("gio", &["open"])];
 #[cfg(target_os = "linux")]
@@ -511,14 +437,10 @@ const OPENER_FOLDERS: &[&str] = &[
     "/bin",
     "/run/current-system/sw/bin",
 ];
-/// How many bytes of a file its content type is guessed from: more than GIO reads (its sniff
-/// length is the longest shared-mime-info magic), so the guess sees at least what the opener's
-/// does.
+/// More than GIO reads (its sniff length is the longest shared-mime-info magic).
 #[cfg(target_os = "linux")]
 const SNIFF: usize = 65536;
 
-/// The content type of the file held open in f, as GIO guesses it from its name and first bytes:
-/// the same shared-mime-info rules `gio open` and xdg-open's helpers use.
 #[cfg(target_os = "linux")]
 fn content_type(f: &OpenTarget) -> Result<String, String> {
     use std::os::unix::fs::FileExt;
@@ -534,8 +456,6 @@ fn content_type(f: &OpenTarget) -> Result<String, String> {
     let name = f.identity.canonical.file_name().map(PathBuf::from);
     Ok(gtk::gio::content_type_guess(name, &b[..n]).0.to_string())
 }
-/// Refused unless m (a file or folder's metadata) is the effective user's and no one else may
-/// write it: another user could otherwise replace what was confirmed.
 #[cfg(target_os = "linux")]
 fn own(m: &fs::Metadata, what: &str) -> Result<(), String> {
     if m.uid() != unsafe { libc::geteuid() } || m.mode() & 0o022 != 0 {
@@ -543,11 +463,6 @@ fn own(m: &fs::Metadata, what: &str) -> Result<(), String> {
     }
     Ok(())
 }
-/// Refused unless every folder from file's parent up to and including within (both resolved, file
-/// inside within) is a real folder (not a link, which may have appeared since the path was
-/// resolved) that is the effective user's and writable by neither group nor others: another user
-/// could otherwise rename a different file into place between the last check and the opener's
-/// read.
 #[cfg(target_os = "linux")]
 fn folders_own(file: &Path, within: &Path) -> Result<(), String> {
     for d in file.ancestors().skip(1) {
@@ -565,10 +480,6 @@ fn folders_own(file: &Path, within: &Path) -> Result<(), String> {
     }
     Err("the file a launch opens must be inside its within folder".into())
 }
-/// The rules for a file a launch opens, held in f, inside folder w, both held open: a regular file
-/// with no execute bit (a desktop may run an executable it is asked to open), not a `.desktop`
-/// file, inside w, the file and w and every folder between them the effective user's and writable
-/// by no one else, of a plain-text type. Its content type.
 #[cfg(target_os = "linux")]
 fn open_file_rules(f: &OpenTarget, w: &OpenTarget) -> Result<String, String> {
     let m = f.file.metadata().map_err(|e| e.to_string())?;
@@ -602,9 +513,6 @@ fn open_file_rules(f: &OpenTarget, w: &OpenTarget) -> Result<String, String> {
     }
     Ok(t)
 }
-/// The home-folder rule for a launch's within folder, given its resolved path and the home folder
-/// as resolved (`None` when it could not be): the folder is neither `/`, the home folder nor a
-/// folder above it. With no home folder to check against, the rule refuses rather than passes.
 #[cfg(target_os = "linux")]
 fn within_home_rule(within: &Path, home: Option<&Path>) -> Result<(), String> {
     let Some(home) = home else {
@@ -620,9 +528,6 @@ fn within_home_rule(within: &Path, home: Option<&Path>) -> Result<(), String> {
     }
     Ok(())
 }
-/// A launch's file to open and the folder it must be inside, both opened and resolved, each named
-/// by its resolved path: the folder neither `/`, the home folder nor a folder above it (refused
-/// too when the home folder cannot be found), the file as `open_file_rules` says.
 #[cfg(target_os = "linux")]
 fn open_within(file: &Path, within: &Path) -> Result<(OpenTarget, OpenTarget, String), String> {
     let w = OpenTarget::open(within)?;
@@ -640,17 +545,12 @@ fn open_within(file: &Path, within: &Path) -> Result<(OpenTarget, OpenTarget, St
     }
     Ok((f, w, t))
 }
-/// The rules again for a confirmed open x, with its file and folder held open: the same file and
-/// folder, its metadata unchanged (no write, no change of mode), the same content type.
 fn open_rules(f: &OpenTarget, w: &OpenTarget, x: &ExactOpen) -> Result<(), String> {
     f.check()?;
     w.check()?;
-    // The change time is part of it. On Windows, setting a folder's access list through
-    // `SetNamedSecurityInfo`, as `icacls` does, also goes through what is inside the folder, and
-    // moves a file's change time there even when its own permissions stay the same (a
-    // GitHub-hosted runner showed it; an inheritable entry changes them too): a permissions
-    // change on a folder above the file between confirming and launching refuses the open, and
-    // the person confirms it again. Kept so: it fails closed.
+    // On Windows, setting a folder's access list through `SetNamedSecurityInfo`, as `icacls` does,
+    // also goes through what is inside the folder, and moves a file's change time there even when
+    // its own permissions stay the same.
     if Metadata::read(&f.file)? != x.metadata {
         return Err("the file to open changed since it was confirmed; review again".into());
     }
@@ -663,9 +563,6 @@ fn open_rules(f: &OpenTarget, w: &OpenTarget, x: &ExactOpen) -> Result<(), Strin
     }
     Ok(())
 }
-/// The shape a launch that opens file (resolved) must have: an opener of `OPENERS` taken from
-/// folders, executable (resolved) one of them, argv exactly the opener's arguments then the file,
-/// the file's folder as its cwd, no terminal program.
 #[cfg(target_os = "linux")]
 fn open_shape(
     folders: &[PathBuf],
@@ -708,8 +605,6 @@ fn open_shape(
     }
     Ok(())
 }
-/// Whether ch is a Unicode format character (Cf): GLib's data on Linux, the same table elsewhere
-/// (`format_chars.rs`, checked against GLib's).
 fn format_character(ch: char) -> bool {
     #[cfg(target_os = "linux")]
     {
@@ -721,8 +616,6 @@ fn format_character(ch: char) -> bool {
         crate::format_chars::is_format(ch)
     }
 }
-/// value, for a headline (`Prepared::set_headline`): on one line, its line breaks, control and
-/// format characters escaped, so a name or description cannot add a line of its own.
 pub(crate) fn one_line(value: &str) -> String {
     escape_format_characters(value)
 }
@@ -739,7 +632,6 @@ pub(crate) fn escape_format_characters(text: &str) -> String {
     }
     out
 }
-/// text with each line escaped and the line breaks kept.
 fn escape_lines(text: &str) -> String {
     text.split('\n')
         .map(escape_format_characters)
@@ -756,29 +648,23 @@ fn review_text(exact: &ExactAction) -> Result<String, String> {
         })
         .map_err(|e| format!("cannot render native review: {e}"))
 }
-/// A launcher should execute this opened handle with fexecve where practical and use the opened
-/// cwd. Wrapper scripts check the script only, not the interpreter or transitively loaded code.
 pub struct Authorized {
     pub prepared: Prepared,
-    /// The remembered approval that authorized it, or that its confirmation saved.
     pub approval: Option<String>,
 }
 impl Authorized {
-    /// Opened with O_CLOEXEC. In the child, clear FD_CLOEXEC before fexecve for #! scripts
-    /// (otherwise Linux returns ENOENT). The interpreter sees /dev/fd/N as the script path.
-    /// Only the script is checked; its interpreter and loaded code are outside this identity.
+    /// In the child, clear FD_CLOEXEC before fexecve for #! scripts (otherwise Linux returns
+    /// ENOENT). The interpreter sees /dev/fd/N as the script path.
     pub fn executable(&self) -> Option<&File> {
         self.prepared.executable.as_ref().map(|e| &e.file)
     }
     pub fn cwd(&self) -> Option<&File> {
         self.prepared.cwd.as_ref().map(|e| &e.file)
     }
-    /// Whether it starts with no window of its own (Windows: `confirmation_open::windowless`).
     #[cfg_attr(not(windows), allow(dead_code))]
     pub(crate) fn windowless(&self) -> bool {
         self.prepared.windowless
     }
-    /// The program a terminal runs, as opened and as the launch names it.
     #[cfg_attr(not(native_stack), allow(dead_code))]
     pub fn program(&self) -> Option<(&File, &Path)> {
         self.prepared
@@ -786,8 +672,6 @@ impl Authorized {
             .as_ref()
             .map(|p| (&p.file, p.identity.selected.as_path()))
     }
-    /// Refused once a reviewed target changed since it was confirmed: the executable replaced or
-    /// written in place (its metadata), or the cwd replaced.
     #[cfg_attr(not(native_stack), allow(dead_code))]
     pub(crate) fn recheck(&self) -> Result<(), String> {
         self.prepared.check()
@@ -795,9 +679,7 @@ impl Authorized {
 }
 struct Pending {
     prepared: Prepared,
-    /// When it was queued, or confirmed.
     created: Instant,
-    /// When its dialog showed: from then on the person's reading time counts, not `LIFETIME`.
     shown: Option<Instant>,
     page: bool,
     reviewed: bool,
@@ -812,8 +694,6 @@ impl Pending {
             reviewed,
         }
     }
-    /// Whether it still stands at now: `SHOWN_LIFETIME` after its dialog showed, otherwise
-    /// `LIFETIME` after it was queued or confirmed.
     fn live(&self, now: Instant) -> bool {
         match self.shown {
             Some(shown) => now < shown + SHOWN_LIFETIME,
@@ -831,16 +711,12 @@ struct Approval {
     id: String,
     exact: ExactAction,
 }
-/// Only native event handlers construct this. There is no JS gesture flag constructor.
-// No general constructor: tray/native-UI handlers in this module (and native-test fixtures)
-// create this only in their native event callbacks. DOM and IPC paths cannot create one.
 pub struct Gesture {
     created: Instant,
     #[cfg_attr(not(native_stack), allow(dead_code))]
     origin: Origin,
 }
 impl Gesture {
-    /// A click on one of the tray's Start… items, made in its menu event handler.
     #[cfg_attr(not(native_stack), allow(dead_code))]
     pub(crate) fn tray() -> Gesture {
         Gesture {
@@ -848,9 +724,6 @@ impl Gesture {
             origin: Origin::Tray,
         }
     }
-    /// The launcher's Start in the app's own window (`launcher_start`, after its caller check),
-    /// naming a remembered launch of the host's own list: it can only start exactly that launch
-    /// again, and anything changed asks.
     #[cfg_attr(not(native_stack), allow(dead_code))]
     pub(crate) fn main_window() -> Gesture {
         Gesture {
@@ -873,16 +746,12 @@ fn private_file(file: &File) -> Result<(), String> {
                 .into(),
         );
     }
-    // macOS: an extended access list entry could let another user change it whatever the mode
-    // (`private_macos.rs`).
     #[cfg(target_os = "macos")]
     if crate::private_macos::has_entries(file).map_err(|e| e.to_string())? {
         return Err("settings must have no extended access list".into());
     }
     Ok(())
 }
-/// Windows: a regular file with an accepted owner and a protected access list allowing only this
-/// user and SYSTEM (`confirmation_windows.rs`).
 #[cfg(windows)]
 fn private_file(file: &File) -> Result<(), String> {
     let m = file.metadata().map_err(|e| e.to_string())?;
@@ -893,7 +762,6 @@ fn private_file(file: &File) -> Result<(), String> {
         format!("settings must be owned by this user and writable by no one else: {e}")
     })
 }
-/// Opens the settings file at path without following a link at its end.
 fn open_settings(path: &Path) -> std::io::Result<File> {
     #[cfg(unix)]
     {
@@ -907,8 +775,6 @@ fn open_settings(path: &Path) -> std::io::Result<File> {
         windows_files::open_no_follow(path)
     }
 }
-/// Creates new file tmp, readable and writable only by this user (on Windows with a protected
-/// access list of its own, given as it is made).
 fn create_private(tmp: &Path) -> std::io::Result<File> {
     #[cfg(unix)]
     {
@@ -958,16 +824,10 @@ fn secure_parent(path: &Path, create: bool) -> Result<(), String> {
         f.set_permissions(fs::Permissions::from_mode(0o700))
             .map_err(|e| e.to_string())?;
     }
-    // macOS: no extended access list entry either, so no one else may change it through one and
-    // the settings file inherits none (`private_macos.rs`).
     #[cfg(target_os = "macos")]
     crate::private_macos::clear_entries(&f).map_err(|e| format!("settings folder: {e}"))?;
     Ok(())
 }
-/// Windows: the folder and any folders missing above it made private as they are made, and the
-/// folder refused when it is a link, not a folder, owned by another account or its permissions
-/// cannot be read, and made private through a handle that is the folder itself when it is not
-/// (`private_windows.rs`).
 #[cfg(windows)]
 fn secure_parent(path: &Path, create: bool) -> Result<(), String> {
     let dir = path.parent().ok_or("settings has no parent")?;
@@ -1012,14 +872,11 @@ pub struct Confirmations {
     last_page: HashMap<String, Instant>,
     pub(crate) showing: std::collections::HashSet<String>,
     pub(crate) results: HashMap<String, Result<Option<String>, String>>,
-    /// The folders a launch that opens a file takes its opener from (`OPENER_FOLDERS`, and in a
-    /// native-test build the folder `PLUXY_APP_TEST_OPENERS` names, for the check's stand-in).
     #[cfg(target_os = "linux")]
     opener_folders: Vec<PathBuf>,
     #[cfg(test)]
     hashes: usize,
 }
-/// `OPENER_FOLDERS`, and in a native-test build the stand-in opener's folder.
 #[cfg(target_os = "linux")]
 fn opener_folders() -> Vec<PathBuf> {
     #[allow(unused_mut)]
@@ -1118,17 +975,12 @@ impl Confirmations {
         let _ = fs::remove_file(tmp);
         result
     }
-    /// Page routing fixes origin here; it cannot request a trusted origin or gesture.
     pub fn prepare_page(&mut self, action: Action) -> Result<Prepared, String> {
         self.prepare(action, Origin::Page)
     }
-    /// A call with a tool hop in its chain that no page started: queued with the page limits, it
-    /// never uses or saves a remembered approval, and its dialog offers no Remember.
     pub fn prepare_import(&mut self, action: Action) -> Result<Prepared, String> {
         self.prepare(action, Origin::Import)
     }
-    /// The app's own action, started in the app's window: no package, file or launch. The
-    /// requester is the app itself; generation ties the review to the state it describes.
     pub(crate) fn prepare_app(
         &mut self,
         what: String,
@@ -1158,27 +1010,14 @@ impl Confirmations {
         Ok(p)
     }
 
-    /// For the main window's command handlers only, after their caller check, with an action
-    /// native code built from verified records (enabling a native tool, granting a file or
-    /// folder through Access, installing or rolling back the app's own core from a signed
-    /// release), from a setting or program it checked (changing the release feed, adopting a
-    /// core program whose path, size and SHA-256 it read) and, for the router, the window's own
-    /// direct call of a launch. Never page data, and never a call with a tool hop
-    /// (`prepare_import`). Those actions have no launch, except the router's, which may use a
-    /// remembered approval after a native gesture.
     pub(crate) fn prepare_main(&mut self, action: Action) -> Result<Prepared, String> {
         self.prepare(action, Origin::Main)
     }
-    /// `prepare_main` for an action whose description says, in plain words, everything the
-    /// person decides on (adopting a pluxy program: its path, size and digest): the review shows
-    /// that description alone. Its files are still opened and bound as `prepare_main` binds them.
     pub(crate) fn prepare_plain(&mut self, action: Action) -> Result<Prepared, String> {
         let mut p = self.prepare(action, Origin::Main)?;
         p.plain = true;
         Ok(p)
     }
-    /// `prepare_main` for a call a native gesture started: prepared with the gesture's origin
-    /// (the window's launcher or the tray), which `remembered` may then use.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub(crate) fn prepare_gestured(
         &mut self,
@@ -1187,7 +1026,6 @@ impl Confirmations {
     ) -> Result<Prepared, String> {
         self.prepare(action, gesture.origin)
     }
-    // Trusted preparations are created only by native main/tray/UI handlers in this module.
     fn prepare(&mut self, action: Action, origin: Origin) -> Result<Prepared, String> {
         if action.chain.is_empty() {
             return Err("action needs the whole requester chain".into());
@@ -1219,8 +1057,6 @@ impl Confirmations {
             {
                 h.clone()
             } else {
-                // shortcut: a hash not warmed first (`Hashed::of`) runs under the mutex on the
-                // caller's thread; move preparation off the GTK thread when a real launcher lands.
                 let h = hash_file(&mut e.file, &m)?;
                 self.cache
                     .insert(e.identity.canonical.clone(), (m.clone(), h.clone()));
@@ -1243,7 +1079,6 @@ impl Confirmations {
                 None => None,
             };
             let exact_opens = match &l.opens {
-                // Windows and macOS: the type by extension and a fixed opener.
                 #[cfg(not(target_os = "linux"))]
                 Some((file, within)) => {
                     let (f, w, content_type) = open_os::within(file, within)?;
@@ -1340,7 +1175,6 @@ impl Confirmations {
         p.check()?;
         Ok(p)
     }
-    /// Opens and hashes (or reuses the cached hash of) an executable file, a launch's program.
     fn open_executable(&mut self, path: &Path) -> Result<(OpenTarget, ExactProgram), String> {
         let mut e = OpenTarget::open(path)?;
         if !e.file.metadata().map_err(|e| e.to_string())?.is_file() {
@@ -1377,9 +1211,6 @@ impl Confirmations {
             .retain(|id, _| self.pending.contains_key(id));
         self.issued.retain(|_, t| t.expires > now);
     }
-    /// Whether a confirmation for package could be queued now, from a page (`page`) or a trusted
-    /// origin: the same rate and pending limits `queue` applies, checked before any preparation
-    /// work (such as hashing an executable). `queue` checks them again.
     pub fn room(&mut self, page: bool, package: &str) -> Result<(), String> {
         self.prune();
         if page {
@@ -1409,19 +1240,15 @@ impl Confirmations {
         Ok(())
     }
 
-    /// Keeps an executable hashed without the lock, for `prepare` to use while it is unchanged.
     pub fn warm(&mut self, h: Hashed) {
         self.cache.insert(h.0, (h.1, h.2));
     }
 
-    /// Takes back pending confirmation id: its caller no longer waits for it (the call was
-    /// cancelled). Its dialog closes as cancelled, and a Confirm racing with that confirms nothing.
     pub fn withdraw(&mut self, id: &str) {
         self.pending.remove(id);
         self.saving_warnings.remove(id);
     }
 
-    /// Limits follow immutable native origin, never a page-supplied flag.
     pub fn queue(&mut self, prepared: Prepared) -> Result<String, String> {
         self.prune();
         prepared.check()?;
@@ -1459,15 +1286,11 @@ impl Confirmations {
             .insert(id.clone(), Pending::new(prepared, page, false));
         Ok(id)
     }
-    /// Marks pending confirmation id as shown in its dialog: from now on it lasts
-    /// `SHOWN_LIFETIME`, the person's time to read it.
     pub(crate) fn shown(&mut self, id: &str) {
         if let Some(p) = self.pending.get_mut(id) {
             p.shown.get_or_insert_with(Instant::now);
         }
     }
-    /// What pending confirmation id's dialog shows (`Prepared::review`), and whether it offers
-    /// Remember.
     #[allow(clippy::type_complexity)]
     pub(crate) fn review(&mut self, id: &str) -> Result<((String, Option<String>), bool), String> {
         self.prune();
@@ -1481,7 +1304,6 @@ impl Confirmations {
             p.prepared.exact.launch.is_some() && !self.persistence_blocked,
         ))
     }
-    /// Only the GTK response handler calls this; there is no webview approval-result command.
     fn finish(
         &mut self,
         id: &str,
@@ -1533,7 +1355,6 @@ impl Confirmations {
             None
         };
         p.reviewed = true;
-        // Confirmed: its token's time from now on, not the time it was open.
         p.created = Instant::now();
         p.shown = None;
         self.pending.insert(id.into(), p);
@@ -1576,8 +1397,6 @@ impl Confirmations {
             .insert(id.clone(), Pending::new(p, false, true));
         Ok(self.issue(&id, Some(approval)))
     }
-    /// Native consumers supply both token and preparation ID. Even a mismatch spends the token.
-    /// Host record changes must call invalidate before any further consumption.
     pub fn consume(&mut self, id: &str, token: &str) -> Result<Authorized, String> {
         self.prune();
         let t = self
@@ -1600,14 +1419,12 @@ impl Confirmations {
             approval: t.approval,
         })
     }
-    /// Completion is available to native callers only and is removed when read.
     pub fn take_result(&mut self, id: &str) -> Option<Result<Option<String>, String>> {
         self.results.remove(id)
     }
     pub fn token_action(&self, token: &str) -> Option<&str> {
         self.issued.get(token).map(|t| t.action.as_str())
     }
-    /// Whether remembered approval id still stands.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub(crate) fn has_approval(&self, id: &str) -> bool {
         self.approvals.iter().any(|a| a.id == id)
@@ -1625,7 +1442,6 @@ impl Confirmations {
             .retain(|_, t| t.approval.as_deref() != Some(approval));
         Ok(())
     }
-    /// On package/source/contract/profile/secret-policy change; cancels in-flight reviews too.
     pub fn invalidate(&mut self) {
         self.pending.clear();
         self.issued.clear();
@@ -1633,29 +1449,20 @@ impl Confirmations {
         self.saving_warnings.clear();
     }
 }
-/// The dialogs' fixed texts, shared by the GTK, Win32 and AppKit dialogs and the native tests.
-/// Labels are in GTK's mnemonic form (`_` before the access key, `__` for a `_`); `mnemonic`
-/// renders them for Win32 and AppKit.
 pub(crate) mod text {
     pub(crate) const CONFIRM_TITLE: &str = "pluxy needs your OK";
     pub(crate) const SETTINGS_TITLE: &str = "pluxy remembered launches";
     pub(crate) const NOTICE_TITLE: &str = "pluxy notice";
-    /// Above a confirmation's exact details, below what it says in plain words, and before them
-    /// in its notice.
     pub(crate) const DETAILS: &str = "Details";
-    /// What a native tool's confirmation says when its caller wrote no headline of its own.
     pub(crate) const FULL_ACCESS: &str =
         "This add-on runs as you, with full access to your user account.";
-    /// The notice's lines: who asked, what, and how it ended.
     pub(crate) const ASKED_BY: &str = "Asked by";
     pub(crate) const WHAT: &str = "What";
     pub(crate) const RESULT: &str = "Result";
     pub(crate) const CANCEL: &str = "_Cancel";
     pub(crate) const CONFIRM: &str = "C_onfirm";
-    /// The confirming button of a management key rotation, which the app calls replacing the key.
     pub(crate) const REPLACE_KEY: &str = "_Replace key";
     pub(crate) const SETTINGS_CLOSE: &str = "Close";
-    /// The launch notice's button.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub(crate) const NOTICE_CLOSE: &str = "_Close";
     pub(crate) const NO_LAUNCHES: &str = "No remembered launches.";
@@ -1663,7 +1470,6 @@ pub(crate) mod text {
     pub(crate) const REVOKED: &str = "Revoked";
     pub(crate) const COULD_NOT_REVOKE: &str = "Could not revoke: ";
 
-    /// Label, GTK mnemonic form, without its access key: `_` dropped, `__` kept as one `_`.
     #[cfg_attr(target_os = "linux", allow(dead_code))]
     pub(crate) fn plain(label: &str) -> String {
         let mut out = String::new();
@@ -1681,8 +1487,6 @@ pub(crate) mod text {
         out
     }
 
-    /// The width a bottom button needs for label (GTK mnemonic form) in the dialog's own units: at
-    /// least min, otherwise per_char for each character that shows and pad for the button's edges.
     #[cfg_attr(not(any(test, windows, target_os = "macos")), allow(dead_code))]
     fn fitted(label: &str, min: f64, per_char: f64, pad: f64) -> f64 {
         (plain(label).chars().count() as f64 * per_char + pad)
@@ -1690,21 +1494,16 @@ pub(crate) mod text {
             .ceil()
     }
 
-    /// A bottom button's width in Windows' dialog units (about 4 to a character): 50, or more for
-    /// a label that does not fit in that.
     #[cfg_attr(not(any(test, windows)), allow(dead_code))]
     pub(crate) fn button_width_win(label: &str) -> f64 {
         fitted(label, 50.0, 4.5, 12.0)
     }
 
-    /// A bottom button's width on macOS, in points (about 7 to a character, and the button's
-    /// rounded edges): 110, or more for a label that does not fit in that.
     #[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
     pub(crate) fn button_width_mac(label: &str) -> f64 {
         fitted(label, 110.0, 7.0, 28.0)
     }
 
-    /// Label, GTK mnemonic form, in Win32's: `&` before the access key, `&&` for a `&`.
     #[cfg_attr(not(windows), allow(dead_code))]
     pub(crate) fn win32(label: &str) -> String {
         let mut out = String::new();
@@ -1723,8 +1522,6 @@ pub(crate) mod text {
         out
     }
 
-    /// The access key of label, GTK mnemonic form, lower-cased: the letter after its first single
-    /// `_`.
     #[cfg_attr(not(any(test, feature = "native-test")), allow(dead_code))]
     pub(crate) fn access_key(label: &str) -> Option<char> {
         let mut chars = label.chars().peekable();
@@ -1742,8 +1539,6 @@ pub(crate) mod text {
 
     #[cfg(test)]
     mod tests {
-        /// The key window's trust button (`key_entry::text::TRUST_OK`) is the longest label a bottom
-        /// button gets, and shows whole on Windows and macOS; the others keep the width they had.
         #[test]
         fn a_long_button_label_gets_a_wider_button() {
             let trust = crate::key_entry::text::TRUST_OK;
@@ -1786,31 +1581,16 @@ pub(crate) mod text {
     }
 }
 
-/// What a confirmation dialog shows, from `begin`.
 pub(crate) struct Review {
-    /// What will happen, in plain words: shown first.
     pub review: String,
-    /// The exact action, shown below it under `text::DETAILS`; none for an action native code
-    /// described in full.
     pub details: Option<String>,
-    /// The Remember choice's text (GTK mnemonic form), when the dialog offers it: only a launch
-    /// from the window, the tray or native UI, while remembering works. A page or import chain
-    /// never uses a remembered approval, so it would save one nothing can use.
     pub remember: Option<String>,
-    /// Requester and action, for the launch notice.
     pub summary: String,
-    /// Started by a page: Cancel focused, Confirm only after a second.
     pub page: bool,
-    /// Asked by the app itself or its own window, the tray or native UI, which show the outcome
-    /// themselves: no launch notice follows, unless remembering it failed. A page's or a tool's
-    /// request always gets one, as the page cannot be trusted to report it.
     pub quiet: bool,
-    /// The confirming button's label (GTK mnemonic form).
     pub confirm: &'static str,
 }
 
-/// Marks pending confirmation id as showing and says what its dialog shows. Refused when it is
-/// not fresh, was confirmed already or shows already.
 pub(crate) fn begin(app: &tauri::AppHandle, id: &str) -> Result<Review, String> {
     let st = app.state::<crate::App>();
     let mut c = st.confirmations.lock().unwrap();
@@ -1831,10 +1611,6 @@ pub(crate) fn begin(app: &tauri::AppHandle, id: &str) -> Result<Review, String> 
     })
 }
 
-/// The answer to confirmation id's dialog, from its native handler only (every toolkit's calls
-/// this once): finishes it, keeps the result for its native caller and, for a page's or a tool's
-/// request or when remembering it failed, shows the launch notice with the outcome (`quiet`:
-/// `Review::quiet`).
 pub(crate) fn respond(
     app: &tauri::AppHandle,
     id: &str,
@@ -1862,14 +1638,11 @@ pub(crate) fn respond(
     }
     c.results.insert(id.to_string(), result);
     drop(c);
-    // The window that asked shows its own outcome (such as the window with a new key).
     if !quiet || warning.is_some() {
         notice(app, text);
     }
 }
 
-/// Whether confirmation id was withdrawn (its caller's call was cancelled) or is otherwise no
-/// longer pending: its dialog then closes, as cancelled.
 pub(crate) fn withdrawn(app: &tauri::AppHandle, id: &str) -> bool {
     !app.state::<crate::App>()
         .confirmations
@@ -1879,12 +1652,10 @@ pub(crate) fn withdrawn(app: &tauri::AppHandle, id: &str) -> bool {
         .contains_key(id)
 }
 
-/// A remembered approval as native settings show it.
 fn approval_text(a: &Approval) -> String {
     review_text(&a.exact).unwrap_or_else(std::convert::identity)
 }
 
-/// The remembered approvals, newest first: each one's ID and text, for native settings.
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 pub(crate) fn remembered_list(app: &tauri::AppHandle) -> Vec<(String, String)> {
     let approvals = app
@@ -1901,22 +1672,17 @@ pub(crate) fn remembered_list(app: &tauri::AppHandle) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Revokes remembered approval id from native settings.
 pub(crate) fn revoke_approval(app: &tauri::AppHandle, id: &str) -> Result<(), String> {
     app.state::<crate::App>()
         .confirmations
         .lock()
         .unwrap()
         .revoke(id)?;
-    // The tray's Start… menu lists only launches still remembered.
     #[cfg(native_stack)]
     crate::launcher::refresh_tray(app);
     Ok(())
 }
 
-/// Reviews an app action started in the app's window, and waits for the person's answer: true
-/// only after Confirm, with its single-use token spent here. Never call it on the GTK thread,
-/// which shows the dialog.
 pub(crate) fn confirm_app(
     app: &tauri::AppHandle,
     what: String,
@@ -1925,8 +1691,6 @@ pub(crate) fn confirm_app(
     confirm_app_as(app, what, generation, text::CONFIRM)
 }
 
-/// `confirm_app` with the confirming button labelled confirm (GTK mnemonic form), which names
-/// what the action does, such as `text::REPLACE_KEY`.
 pub(crate) fn confirm_app_as(
     app: &tauri::AppHandle,
     what: String,
@@ -1941,18 +1705,13 @@ pub(crate) fn confirm_app_as(
         c.queue(prepared)?
     };
     let st = app.state::<crate::App>();
-    // Withdrawn on every way out that is not an answer, so a dialog that never showed does not
-    // keep one of the pending places until its lifetime ends.
     if let Err(e) = request(app, id.clone()) {
         st.confirmations.lock().unwrap().withdraw(&id);
         return Err(e);
     }
-    // The dialog cancels itself when its lifetime ends; this is only a backstop.
     wait_app(&st.confirmations, &id, Instant::now() + WAIT)
 }
 
-/// Waits for the result of app confirmation id until deadline: true after Confirm, with its
-/// single-use token spent. One that does not finish by then is withdrawn.
 fn wait_app(
     confirmations: &std::sync::Mutex<Confirmations>,
     id: &str,
@@ -1978,7 +1737,6 @@ fn wait_app(
     }
 }
 
-/// A host-resolved page Start always reviews, even when an identical approval exists.
 pub fn page_start(app: &tauri::AppHandle, prepared: Prepared) -> Result<String, String> {
     if prepared.origin != Origin::Page {
         return Err("page Start requires a page-origin preparation".into());

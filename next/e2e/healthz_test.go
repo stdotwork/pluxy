@@ -8,7 +8,6 @@ import (
 	"testing"
 )
 
-// probe sends method to base+"/healthz" with headers, and returns the reply with its body read.
 func probe(t *testing.T, client *http.Client, method, base string, headers map[string]string) (*http.Response, string) {
 	t.Helper()
 	req, err := http.NewRequest(method, base+"/healthz", nil)
@@ -27,8 +26,6 @@ func probe(t *testing.T, client *http.Client, method, base string, headers map[s
 	return resp, string(b)
 }
 
-// checkHealthz is what a container or load balancer sends: no key. GET answers 200 with the text
-// "ok", HEAD the same status and type with no body, and any other method does not answer 200.
 func checkHealthz(t *testing.T, client *http.Client, base string) {
 	t.Helper()
 	const wantType = "text/plain; charset=utf-8"
@@ -55,16 +52,14 @@ func checkHealthz(t *testing.T, client *http.Client, base string) {
 	}
 }
 
-// The probe needs no client key, and no management key, CORS origin or trusted proxy gates it.
 func TestHealthz(t *testing.T) {
 	base := startCore(t, newUpstream(t), func(cfg map[string]any) {
-		cfg["management_key"] = managementKey // the panel is on, mounted at /panel/
+		cfg["management_key"] = managementKey
 		cfg["trusted_proxies"] = []string{"127.0.0.1"}
 		cfg["cors"] = map[string]any{"allowed_origins": []string{"https://app.example.com"}}
 	})
 	checkHealthz(t, http.DefaultClient, base)
 
-	// Another origin, and a forwarding header from a peer that is not a trusted proxy.
 	resp, body := probe(t, http.DefaultClient, http.MethodGet, base, map[string]string{
 		"Origin":          "https://other.example",
 		"X-Forwarded-For": "198.51.100.9",
@@ -74,7 +69,6 @@ func TestHealthz(t *testing.T) {
 	}
 }
 
-// The probe works over HTTPS too, where core serves its client API with a certificate.
 func TestHealthzTLS(t *testing.T) {
 	dir := t.TempDir()
 	certPath, keyPath := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")

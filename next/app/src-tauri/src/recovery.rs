@@ -1,4 +1,3 @@
-//! A bounded rolling recovery budget. Time is supplied by the owner, so tests need no sleeps.
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -19,15 +18,12 @@ pub struct Recovery {
 }
 
 impl Recovery {
-    /// An explicit action (Start, Stop, Restart, a mode change) invalidates any scheduled work
-    /// and clears the budget: only automatic recoveries count against it.
     pub fn cancel(&mut self) {
         self.reset();
         self.armed = false;
         self.attempts.clear();
     }
 
-    /// A core started. The budget stays, so a crash loop through successful restarts still stops.
     pub fn running(&mut self) {
         self.reset();
         self.armed = true;
@@ -56,7 +52,6 @@ impl Recovery {
         self.due.map(|due| (self.generation, due))
     }
 
-    /// Called only under the same connection lock as manual operations, after the wait.
     pub fn begin(&mut self, generation: u64, now: Instant) -> bool {
         if !self.armed || generation != self.generation || !self.due.is_some_and(|due| due <= now) {
             return false;
@@ -77,8 +72,6 @@ impl Recovery {
     }
 }
 
-/// Each timer captures a generation. The connection rechecks it under the manual-operation
-/// lock after waking, so Stop, a mode change, or a newer Start always wins.
 pub(crate) fn schedule(app: tauri::AppHandle, plan: Option<(u64, Instant)>) {
     let Some(mut plan) = plan else { return };
     std::thread::spawn(move || loop {
@@ -143,8 +136,6 @@ mod tests {
             now = due;
             r.running();
         }
-        // Explicit Stop then Start (or Restart, or a mode change): the next crash is retried
-        // after the first delay again, not paused.
         r.cancel();
         r.running();
         r.schedule(now, "crashed after Start".into());

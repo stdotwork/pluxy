@@ -1,29 +1,6 @@
-//! Windows: processes the app starts with `CreateProcessW` itself, suspended, so nothing of them
-//! runs before the host has put them where they belong.
-//!
-//! - **What runs.** Windows cannot execute an open file. The host opens the confirmed file again
-//!   by the path it has now, with every link resolved (`pin_file`), so that no process can write,
-//!   rename or delete it while that handle is open, checks that it is the same file (volume and
-//!   file ID, size and last write time) and a program image (`MZ`, `.exe` or `.com`: never a script, which
-//!   `CreateProcessW` would hand to `cmd.exe`), and starts that path while it holds the handle.
-//!   The folder it starts in is held the same way (`pin_dir`). These pins close once the
-//!   process runs, when its image is mapped and Windows itself keeps the file from changing;
-//!   `Command::keep` keeps a pin for as long as the process is held instead, for a file the
-//!   process opens itself later (`wsl.exe --exec` running a Linux program from `/mnt/c`, pinned
-//!   with `pin_other`).
-//! - **What it gets.** Only its standard handles (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`), a cleared
-//!   environment with exactly what the host gives, and a process group of its own.
-//! - **Tools, managed runtimes and the app's own core** run in a job of their own (unnamed, so no
-//!   other process can open it) that ends everything in it when its last handle closes: when the
-//!   host ends it, and when the app itself ends, however it ends. Nothing in it can leave it. A
-//!   process given a secret dies on an unhandled exception without an error report.
-//! - **A detached launch** is started outside every job of the app's, or refused when the job the
-//!   app runs in does not allow that (a terminal, IDE or service that ends its processes would end
-//!   it too), and the host keeps no handle of it once it runs.
-//! - **Stopping.** A managed runtime is asked first with CTRL_BREAK on its own console; its job
-//!   is then terminated. A tool's stdin closes first (the contract); then its job is terminated.
-//!   Only the job and process handles the host holds are ever used: never a process ID from
-//!   elsewhere.
+//! Windows cannot execute an open file. Never a script, which `CreateProcessW` would hand to
+//! `cmd.exe`. Once the process runs, its image is mapped and Windows itself keeps the file from
+//! changing.
 
 use super::Leader;
 use std::ffi::{c_void, OsStr, OsString};
@@ -73,59 +50,38 @@ pub(crate) type ChildStdin = File;
 pub(crate) type ChildStdout = File;
 pub(crate) type ChildStderr = File;
 
-/// Why a detached launch is refused when the app runs in a job it may not leave.
 pub(crate) const NO_BREAKAWAY: &str = "the app runs inside a job that does not let a detached launch outlive it (it was started by a terminal, an editor or a service that ends the processes it started): start the app another way, or use a managed launch";
 
-/// Held while a handle a child is to get is inheritable, so no other spawn in the app passes it
-/// on. std's own spawns pass on every inheritable handle: the app's run through `std_spawn`.
+/// std's own spawns pass on every inheritable handle.
 static SPAWN: Mutex<()> = Mutex::new(());
 
-/// Held while the app attaches to a runtime's console to send it CTRL_BREAK.
 static CONSOLE: Mutex<()> = Mutex::new(());
 
-/// Spawns cmd with no handle of a child the host is starting inheritable meanwhile.
 pub(crate) fn std_spawn(cmd: &mut std::process::Command) -> io::Result<std::process::Child> {
     let _held = SPAWN.lock().unwrap_or_else(|e| e.into_inner());
     cmd.spawn()
 }
 
-/// How a process is started, and what holds it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
-    /// A program host's tool: its pipes, a hidden console, a job of its own.
     Tool,
-    /// A managed runtime, or the app's own core: a hidden console of its own (for CTRL_BREAK), a
-    /// job of its own.
     Managed,
-    /// A detached launch: outside every job of the app's, held by nothing once it runs. Without
-    /// a piped stdin it gets a console of its own and no standard handle of the app's (a terminal
-    /// program opens its window, a desktop program ignores it); with one (a credential bridge)
-    /// it runs headless.
     Detached,
-    /// The app's next run, started by an update (`Successor`): in no job of the app's (it stays
-    /// in whatever job the app itself runs in), held by its process handle until it accepts
-    /// itself, then let go to outlive the app.
     Successor,
 }
 
-/// What one of a process's standard handles is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Io {
     Null,
     Piped,
-    /// The app's own standard handle of that number, when it has one (else as `Null`).
     Inherit,
 }
 
-/// A file opened again by the path it has now, which no process can write, rename or delete while
-/// this is held.
 pub(crate) struct Pinned {
     pub(crate) path: PathBuf,
     _file: File,
 }
 
-/// The path f has now, with every link and junction resolved, as a plain drive or UNC path (the
-/// form `CreateProcessW` and a working folder take).
 pub(crate) fn final_path(f: &File) -> Result<PathBuf, String> {
     let mut buf = vec![0u16; 512];
     loop {
@@ -172,7 +128,6 @@ pub(crate) fn final_path(f: &File) -> Result<PathBuf, String> {
     Ok(PathBuf::from(plain))
 }
 
-/// Volume serial number and file ID.
 pub(crate) fn file_id(f: &File) -> io::Result<[u8; 24]> {
     let mut info: FILE_ID_INFO = unsafe { std::mem::zeroed() };
     if unsafe {
@@ -192,10 +147,8 @@ pub(crate) fn file_id(f: &File) -> io::Result<[u8; 24]> {
     Ok(out)
 }
 
-/// Size and last write time: what writing the file changes, which no one can do while the pin is
-/// open (it shares reading only). Change time and attributes are left out: they move with changes
-/// to the file's names and metadata, such as another hard link to it made or removed, which leave
-/// its bytes as they were, so two reads of the same file a moment apart could differ.
+/// Change time and attributes are left out: they move with changes to the file's names and
+/// metadata, such as another hard link to it made or removed.
 fn state(f: &File) -> io::Result<(u64, i64)> {
     let mut info: FILE_BASIC_INFO = unsafe { std::mem::zeroed() };
     if unsafe {
@@ -213,8 +166,6 @@ fn state(f: &File) -> io::Result<(u64, i64)> {
     Ok((size, info.LastWriteTime))
 }
 
-/// Opens path so that no process can write, rename or delete it while the file is open (only
-/// reading is shared): a program the host has checked stays what it checked.
 pub(crate) fn open_pinned(path: &Path) -> io::Result<File> {
     OpenOptions::new()
         .read(true)
@@ -222,7 +173,6 @@ pub(crate) fn open_pinned(path: &Path) -> io::Result<File> {
         .open(path)
 }
 
-/// Refused unless f is a program image: named `.exe` or `.com`, starting `MZ`.
 pub(crate) fn image(f: &File, path: &Path) -> Result<(), String> {
     let named = path
         .extension()
@@ -239,19 +189,15 @@ pub(crate) fn image(f: &File, path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// held, the program a confirmation opened, pinned by the path it has now (see the module).
 pub(crate) fn pin_file(held: &File) -> Result<Pinned, String> {
     let p = pin_other(held)?;
     image(&p._file, &p.path)?;
     Ok(p)
 }
 
-/// held, a file a confirmation opened that the process runs or reads by its path itself, not a
-/// program image (such as a Linux program `wsl.exe` runs), pinned as `pin_file` pins a program.
 pub(crate) fn pin_other(held: &File) -> Result<Pinned, String> {
     let path = final_path(held)?;
     let f = open_pinned(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    // Both read, and equal: a file whose identity or state cannot be read is refused.
     let same = matches!((file_id(&f), file_id(held)), (Ok(a), Ok(b)) if a == b)
         && matches!((state(&f), state(held)), (Ok(a), Ok(b)) if a == b);
     if !same {
@@ -263,8 +209,6 @@ pub(crate) fn pin_other(held: &File) -> Result<Pinned, String> {
     Ok(Pinned { path, _file: f })
 }
 
-/// held, a folder a confirmation opened, pinned by the path it has now: it cannot be renamed or
-/// removed while this is held.
 pub(crate) fn pin_dir(held: &File) -> Result<Pinned, String> {
     let path = final_path(held)?;
     let f = OpenOptions::new()
@@ -282,7 +226,6 @@ pub(crate) fn pin_dir(held: &File) -> Result<Pinned, String> {
     Ok(Pinned { path, _file: f })
 }
 
-/// A process to start (see the module). Built like `std::process::Command`.
 pub(crate) struct Command {
     program: Pinned,
     cwd: Option<Pinned>,
@@ -301,7 +244,6 @@ pub(crate) struct Command {
 }
 
 impl Command {
-    /// Runs program, named as its path until `arg0`; no environment until `env`.
     pub(crate) fn new(program: Pinned, kind: Kind) -> Command {
         Command {
             name: program.path.clone().into_os_string(),
@@ -354,13 +296,11 @@ impl Command {
         self
     }
 
-    /// Starts in the pinned folder dir.
     pub(crate) fn cwd(&mut self, dir: Pinned) -> &mut Self {
         self.cwd = Some(dir);
         self
     }
 
-    /// Starts in folder dir, by its path (a tool's own package folder).
     pub(crate) fn current_dir(&mut self, dir: impl AsRef<Path>) -> &mut Self {
         self.cwd_path = Some(dir.as_ref().to_path_buf());
         self
@@ -381,39 +321,27 @@ impl Command {
         self
     }
 
-    /// It is given a secret: no error report of it (see the module).
     pub(crate) fn secrets(&mut self, secrets: bool) -> &mut Self {
         self.secrets = secrets;
         self
     }
 
-    /// A detached process that shows no window itself: started with no console, not a new one,
-    /// so none flashes (the execution program's `open` and `app` modes).
-    // shortcut: no test sees the flag reach the process: the unit tests run in a runner's job,
-    // which a detached launch may not leave.
     pub(crate) fn windowless(&mut self, windowless: bool) -> &mut Self {
         self.windowless = windowless;
         self
     }
 
-    /// Keeps the program's pin (and its folder's) for as long as the returned child is held, not
-    /// only until it runs. Tools and managed processes only.
-    // No caller outside the tests yet.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn keep_program(&mut self) -> &mut Self {
         self.keep_program = true;
         self
     }
 
-    /// Keeps pin, another file the process uses by its path (`pin_other`), from being written,
-    /// renamed or removed for as long as the returned child is held. Tools and managed processes
-    /// only.
     pub(crate) fn keep(&mut self, pin: Pinned) -> &mut Self {
         self.kept.push(pin);
         self
     }
 
-    /// Starts a tool or a managed process, in a job of its own, held by the returned child.
     pub(crate) fn spawn(&mut self) -> io::Result<Child> {
         if matches!(self.kind, Kind::Detached | Kind::Successor) {
             return Err(io::Error::other(
@@ -441,7 +369,6 @@ impl Command {
             }
         };
         let c = c.resume()?;
-        // A duplicate handle is the same open file, with the same sharing it allows.
         let mut kept = Vec::new();
         if self.keep_program {
             kept.push(self.program._file.try_clone()?);
@@ -464,8 +391,6 @@ impl Command {
         })
     }
 
-    /// Starts a detached launch outside every job of the app's, or refuses it before it runs
-    /// (`NO_BREAKAWAY`); keeps nothing of it, but its stdin's pipe when piped.
     pub(crate) fn spawn_detached(&mut self) -> io::Result<Option<File>> {
         if self.kind != Kind::Detached {
             return Err(io::Error::other("only a detached launch is let go"));
@@ -505,7 +430,6 @@ impl Command {
         Ok(stdin)
     }
 
-    /// Creates the process, suspended.
     fn create(&mut self, extra: u32) -> io::Result<Created> {
         let program = wide(self.program.path.as_os_str())?;
         let mut cmdline = command_line(&self.name, &self.args)?;
@@ -515,8 +439,6 @@ impl Command {
             (None, Some(p)) => Some(wide(p.as_os_str())?),
             (None, None) => None,
         };
-        // A detached launch without a piped stdin gets a console of its own and none of the app's
-        // handles at all.
         let own_console = self.kind == Kind::Detached && self.stdin == Io::Null && !self.windowless;
         let mut parent: [Option<File>; 3] = [None, None, None];
         let mut child: Vec<File> = Vec::new();
@@ -535,8 +457,6 @@ impl Command {
                         std_handles[i] = null.as_ref().unwrap().as_raw_handle() as HANDLE;
                     }
                     Io::Inherit => {
-                        // A copy of the app's own handle, which the lines below make
-                        // inheritable for this one child; the app's own stays as it is.
                         let own = unsafe {
                             GetStdHandle([STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE][i])
                         };
@@ -594,9 +514,6 @@ impl Command {
         let mut pi: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
         let created = {
             let _held = SPAWN.lock().unwrap_or_else(|e| e.into_inner());
-            // The child's ends, made inheritable below, belong to this block from here: declared
-            // after the lock's guard, they close before it is let go on every way out of it, an
-            // error's too, so no other spawn can pass them on.
             let child = child;
             for h in &handles {
                 if unsafe { SetHandleInformation(*h, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) }
@@ -658,7 +575,6 @@ impl Command {
             if !list.is_null() {
                 unsafe { DeleteProcThreadAttributeList(list) };
             }
-            // The child's ends close here, still under the lock.
             drop(child);
             if ok == 0 {
                 Err(err)
@@ -680,7 +596,6 @@ impl Command {
     }
 }
 
-/// A process just created, suspended: none of its code has run.
 struct Created {
     process: OwnedHandle,
     thread: OwnedHandle,
@@ -691,8 +606,6 @@ struct Created {
 }
 
 impl Created {
-    /// Ends it before it ran: the only use of `TerminateProcess`, on the handle of a process the
-    /// host created this moment.
     fn abandon(self) {
         unsafe {
             TerminateProcess(self.process.as_raw_handle() as HANDLE, 1);
@@ -700,7 +613,6 @@ impl Created {
         }
     }
 
-    /// Lets it run.
     fn resume(self) -> io::Result<Created> {
         if unsafe { ResumeThread(self.thread.as_raw_handle() as HANDLE) } == u32::MAX {
             let e = io::Error::last_os_error();
@@ -711,7 +623,6 @@ impl Created {
     }
 }
 
-/// An anonymous pipe, neither end inheritable; size is the buffer asked for (0: the default).
 fn pipe(size: u32) -> io::Result<(File, File)> {
     let (mut r, mut w): (HANDLE, HANDLE) = (ptr::null_mut(), ptr::null_mut());
     if unsafe { CreatePipe(&mut r, &mut w, ptr::null(), size) } == 0 {
@@ -720,8 +631,6 @@ fn pipe(size: u32) -> io::Result<(File, File)> {
     Ok(unsafe { (File::from_raw_handle(r as _), File::from_raw_handle(w as _)) })
 }
 
-/// A new job, unnamed, that ends everything in it when its last handle closes; with secrets, a
-/// process in it that crashes dies without an error report.
 fn job(secrets: bool) -> io::Result<OwnedHandle> {
     let h = unsafe { CreateJobObjectW(ptr::null(), ptr::null()) };
     if h.is_null() {
@@ -749,8 +658,6 @@ fn job(secrets: bool) -> io::Result<OwnedHandle> {
     Ok(job)
 }
 
-/// The creation flag a detached launch needs to leave the job the app runs in (none when it runs
-/// in none, or its job lets children leave silently), or why it cannot.
 pub(crate) fn breakaway() -> Result<u32, String> {
     let mut in_job = 0;
     if unsafe { IsProcessInJob(GetCurrentProcess(), ptr::null_mut(), &mut in_job) } == 0 {
@@ -788,7 +695,6 @@ pub(crate) fn breakaway() -> Result<u32, String> {
     }
 }
 
-/// s as a NUL-terminated UTF-16 string; refused if it holds a NUL.
 fn wide(s: &OsStr) -> io::Result<Vec<u16>> {
     let mut v: Vec<u16> = s.encode_wide().collect();
     if v.contains(&0) {
@@ -849,8 +755,7 @@ pub(crate) fn command_line(name: &OsStr, args: &[OsString]) -> io::Result<Vec<u1
     Ok(out)
 }
 
-/// The environment block: `NAME=value` entries sorted by name ignoring case (as Windows keeps
-/// them), each name once, ending in an empty entry.
+/// Sorted by name ignoring case (as Windows keeps them), ending in an empty entry.
 pub(crate) fn environment_block(vars: &[(OsString, OsString)]) -> io::Result<Vec<u16>> {
     let mut v: Vec<(Vec<u16>, Vec<u16>)> = Vec::new();
     for (k, val) in vars {
@@ -888,8 +793,6 @@ pub(crate) fn environment_block(vars: &[(OsString, OsString)]) -> io::Result<Vec
     Ok(out)
 }
 
-/// A handle on a process the host started that only waits for it or asks about it
-/// (`Child::pin`): while it is held, the process's ID is not another process's.
 #[derive(Debug)]
 pub(crate) struct Pin {
     _process: OwnedHandle,
@@ -901,7 +804,6 @@ impl Pin {
         self.pid
     }
 
-    /// For tests: a pin holding this process, said to be process pid.
     #[cfg(test)]
     pub(crate) fn this_process_as(pid: u32) -> Pin {
         let mut out: HANDLE = ptr::null_mut();
@@ -924,10 +826,7 @@ impl Pin {
     }
 }
 
-/// A process the host started and holds: its process handle (its process ID is never another
-/// process's while this is held) and its job.
 pub(crate) struct Child {
-    /// Pins held as long as it is (`Command::keep`, `Command::keep_program`).
     _kept: Vec<File>,
     process: OwnedHandle,
     job: OwnedHandle,
@@ -943,9 +842,6 @@ impl Child {
         self.pid
     }
 
-    /// A second handle on this process that can only wait for it and ask about it, never end
-    /// it: while any copy is held, its process ID is not another process's, even after this
-    /// `Child` is gone. Its job stays this `Child`'s alone.
     pub(crate) fn pin(&self) -> io::Result<Pin> {
         let mut out: HANDLE = ptr::null_mut();
         let ok = unsafe {
@@ -1002,7 +898,6 @@ impl Child {
         self.exit_code()
     }
 
-    /// Ends it and everything in its job.
     pub(crate) fn kill(&mut self) -> io::Result<()> {
         if unsafe { TerminateJobObject(self.job.as_raw_handle() as HANDLE, 1) } == 0 {
             return Err(io::Error::last_os_error());
@@ -1011,7 +906,6 @@ impl Child {
     }
 }
 
-/// The state of child, without forgetting its exit.
 pub(crate) fn leader(child: &Child) -> Leader {
     if child.status.is_some()
         || unsafe { WaitForSingleObject(child.process.as_raw_handle() as HANDLE, 0) }
@@ -1023,9 +917,8 @@ pub(crate) fn leader(child: &Child) -> Leader {
     }
 }
 
-/// Asks child's process group to stop with CTRL_BREAK on its own console, while it runs: true
-/// once sent; false when it cannot get one (a desktop program has no console, and an app that has
-/// a console of its own cannot attach to another), when the caller ends it at once.
+/// A desktop program has no console, and an app that has a console of its own cannot attach to
+/// another.
 pub(crate) fn term_group(child: &Child) -> bool {
     if leader(child) != Leader::Running {
         return true;
@@ -1040,20 +933,14 @@ pub(crate) fn term_group(child: &Child) -> bool {
     sent
 }
 
-/// Asks child to stop, as `term_group`: on Windows a process the host starts always leads a
-/// process group of its own, which a CTRL_BREAK reaches as a whole.
 pub(crate) fn term_process(child: &Child) -> bool {
     term_group(child)
 }
 
-/// Ends child and everything in its job.
 pub(crate) fn kill_group(child: &mut Child) {
     let _ = child.kill();
 }
 
-/// Reads from r until it has data or the end, or closed is set: then None. Every process that
-/// could hold the pipe is in the tool's job, which ends with it, so the end comes once it has
-/// been reaped.
 pub(crate) fn read_some(closed: &AtomicBool, r: &mut File, buf: &mut [u8]) -> Option<usize> {
     if closed.load(Ordering::SeqCst) {
         return None;
@@ -1064,18 +951,12 @@ pub(crate) fn read_some(closed: &AtomicBool, r: &mut File, buf: &mut [u8]) -> Op
     }
 }
 
-/// The app's next run, started by an update or a rollback (`updater/`): a process the app starts
-/// itself and holds by its process handle (its process ID is never another's while held), in no
-/// job of the app's, so it outlives the app once let go. Until then the app may end it, and only
-/// it: by that handle. Its own tools and core are in jobs of its own, which end with it.
 pub(crate) struct Successor {
     process: OwnedHandle,
     status: Option<ExitStatus>,
 }
 
 impl Successor {
-    /// Starts program (an `.exe`, opened and pinned until it runs) with args, the app's own
-    /// standard output and error, and exactly the environment env.
     pub(crate) fn start(
         program: &Path,
         args: &[OsString],
@@ -1113,7 +994,6 @@ impl Successor {
         Ok(Some(s))
     }
 
-    /// Ends it, by the handle held, and waits until it has ended.
     pub(crate) fn end(mut self) {
         if matches!(self.try_wait(), Ok(None)) {
             let h = self.process.as_raw_handle() as HANDLE;
@@ -1124,7 +1004,6 @@ impl Successor {
         }
     }
 
-    /// Lets it go: its handle closes, it runs on, and nothing here can reach it again.
     pub(crate) fn release(self) {
         drop(self.process);
     }

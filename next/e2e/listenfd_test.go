@@ -19,9 +19,6 @@ import (
 	"time"
 )
 
-// TestListenFD hands core a listening socket the test keeps, as the desktop app does in managed
-// mode: core serves on it and says its address, core holds it, and the extension core starts
-// does not (an extension holding it could accept calls meant for core, the app's key included).
 func TestListenFD(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -114,7 +111,6 @@ func TestListenFD(t *testing.T) {
 	}
 }
 
-// children returns the processes whose parent is pid (Linux).
 func children(pid int) []int {
 	var out []int
 	ents, _ := os.ReadDir("/proc")
@@ -136,7 +132,6 @@ func children(pid int) []int {
 	return out
 }
 
-// holds reports whether process pid has a descriptor open on target, such as "socket:[123]" (Linux).
 func holds(pid int, target string) bool {
 	dir := filepath.Join("/proc", strconv.Itoa(pid), "fd")
 	ents, _ := os.ReadDir(dir)
@@ -148,8 +143,6 @@ func holds(pid int, target string) bool {
 	return false
 }
 
-// TestListenFDStandardStream: core refuses a standard stream as its socket, and its error still
-// reaches standard error.
 func TestListenFDStandardStream(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	writeConfig(t, path, map[string]any{
@@ -164,7 +157,6 @@ func TestListenFDStandardStream(t *testing.T) {
 	}
 }
 
-// TestListenFDNotOpen: core refuses to start on a descriptor that is not a listening socket.
 func TestListenFDNotOpen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	writeConfig(t, path, map[string]any{

@@ -33,7 +33,6 @@ fn only_apply_receives_the_key_and_writes_ask_each_time() {
     for id in ["apply", "clear", "restore"] {
         let o = operation(id);
         assert_eq!(o["effect"], "write");
-        // The confirmation shows the description: it says what a same-instant edit risks.
         assert!(o["description"].as_str().unwrap().ends_with(
             "Saving replaces the file; an edit made in the same instant by another program may be lost."
         ));
@@ -85,7 +84,6 @@ fn recipes_are_the_launchers_fields_only() {
         crate::recipe("app", Some("/opt/codex-app")).unwrap()["program"],
         "/opt/codex-app"
     );
-    // The execution program takes no empty or relative program for a direct launch.
     assert!(crate::recipe("app", None).is_err());
     assert!(crate::recipe("app", Some("codex-app")).is_err());
     assert!(crate::recipe("other", None).is_err());

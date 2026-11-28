@@ -1,49 +1,3 @@
-//! The native test's check of the Hermes Agent setup and launcher, pluxy/hermes-setup, through the
-//! shared acceptance flow of an integration (native-test builds with `artifact-test-trust` only).
-//! It drives the real app through the window's own commands, the real native key entry and
-//! confirmations, with the packages and the files `native/hermes.ts` made in this run's HOME (Hermes
-//! Agent's folder as a person keeps it, with `config.yaml`, its `.env` and `auth.json` holding a
-//! login canary, a stow link, a chezmoi-style root, and files Hermes Agent would not take) and its
-//! stand-in terminal, `hermes` and installed copy. Each refusal has a positive control on the same
-//! route:
-//!
-//! - install: pluxy/hermes-setup and pluxy/execution install from the curated registry and are
-//!   enabled through their native confirmations, which say "full access to your user account";
-//! - key: the key is typed into native key entry; the window gets only its ID;
-//! - unknown: a preview of a config.yaml whose `providers` is a list, and of one with a duplicate
-//!   key that is not YAML, pins the file unasked, reports it refused with the reason and changes
-//!   nothing; a preview of the person's file (a read, asked nothing) picks `config.yaml`, pins it
-//!   and reads its values back, with no key;
-//! - apply: asks a native confirmation naming the file, the key's label and the same-instant
-//!   sentence, never the key; then the file holds exactly the bytes `expect.json` says (comments,
-//!   the person's providers and settings in place), owner only (0600, from 0644), and the preview
-//!   reads the config back as configured; `.env` and `auth.json` are untouched;
-//! - restore: after the person's edit and a mode of their own (0640), Restore Backup puts the
-//!   original back and keeps that mode;
-//! - clear: applied, edited by the person, Clear takes out only pluxy's values and keeps their
-//!   edits; an apply again keeps the edits, and Clear takes pluxy's values out again, keeping the
-//!   mode the person gave (0644);
-//! - corrupt: applied again, then the file made into one Hermes Agent would not take, the preview
-//!   reports it refused, a confirmed Clear is refused and changes nothing, and Restore Backup puts
-//!   back the file as it was before that apply;
-//! - backups: a Manual Backup, a diff naming the setting the person changed and never its value,
-//!   restore over that edit, delete;
-//! - stow: an apply through the selected link changes only its target (0640 becomes 0600), the
-//!   link keeps its inode and text; once the target is replaced, a confirmed write fails as changed and writes nothing;
-//!   a new preview's restore puts the original back through the link;
-//! - root: an apply to the selected root creates `config.yaml`, the root link kept; clear removes it;
-//! - launch: the CLI recipe is the terminal running `hermes`, and once `~/.local/bin/hermes` holds
-//!   a program, that one. Through the launcher, a cancelled confirmation starts nothing; confirmed
-//!   ones run the stand-in terminal with exactly `-e <hermes>` in the chosen folder, then `hermes`
-//!   with no arguments, then the installed one; none has the key or the login canary in its
-//!   environment;
-//! - uninstall: disabled and removed, no pluxy/hermes-setup process is left and the files are as
-//!   the last step left them;
-//! - audit: the key and the login canary are in no window answer and no confirmation, no temporary
-//!   file is left, and files no step names keep their bytes.
-//!
-//! One line on stderr: `native-test: hermes <JSON>`.
-
 use super::admission::{ok, press, require, settle, start};
 use super::claude_code::{edit, mode};
 use super::program::processes;
@@ -62,10 +16,8 @@ const PACKAGE: &str = "pluxy/hermes-setup";
 const EXECUTION: &str = "pluxy/execution";
 const LABEL: &str = "fixture Hermes Agent key";
 const SAME_INSTANT: &str = "an edit made in the same instant by another program may be lost";
-/// A confirmation keeps its Confirm button disabled for a second after it shows.
 const ARMED: Duration = Duration::from_millis(1300);
 
-/// The answers and confirmations the check saw, for the audit.
 #[derive(Default)]
 struct Seen(RefCell<Vec<String>>);
 
@@ -75,7 +27,6 @@ impl Seen {
     }
 }
 
-/// A read operation of the package: its value, failing on an error or a native confirmation.
 fn read_op(main: &Webview, seen: &Seen, op: &str, input: Value) -> Result<Value, String> {
     let (r, asked) = unasked(|| call(main, PACKAGE, op, input.clone()));
     let r = r?;
@@ -85,8 +36,6 @@ fn read_op(main: &Webview, seen: &Seen, op: &str, input: Value) -> Result<Value,
     Ok(r["value"].clone())
 }
 
-/// A write operation of the package from the window, its confirmation (naming every one of
-/// needles and none of hidden) accepted: the window's answer.
 fn confirmed(
     app: &AppHandle,
     main: &Webview,
@@ -120,7 +69,6 @@ fn confirmed(
     Ok(r)
 }
 
-/// A confirmed write that must succeed: its output.
 fn written(
     app: &AppHandle,
     main: &Webview,
@@ -135,7 +83,6 @@ fn written(
     Ok(r["value"].clone())
 }
 
-/// A stand-in's record: its arguments, its folder and its environment, once it is done.
 fn stand_in(records: &Path, name: &str) -> Result<(Vec<String>, String, String), String> {
     wait_for(&format!("the {name} stand-in's record"), || {
         records.join(format!("{name}.done")).exists().then_some(())
@@ -145,7 +92,6 @@ fn stand_in(records: &Path, name: &str) -> Result<(Vec<String>, String, String),
     Ok((argv, r("cwd").trim_end().to_string(), r("env")))
 }
 
-/// Empties records, so the next launch's stand-ins write fresh ones.
 fn clear_records(records: &Path) -> Result<(), String> {
     for e in std::fs::read_dir(records).map_err(|e| e.to_string())? {
         std::fs::remove_file(e.map_err(|e| e.to_string())?.path()).map_err(|e| e.to_string())?;
@@ -153,7 +99,6 @@ fn clear_records(records: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Copies the stand-in to a place, its folders made first (std::fs::copy keeps the exec bit).
 fn place(from: &Path, to: &Path) -> Result<(), String> {
     std::fs::create_dir_all(to.parent().ok_or("no folder")?).map_err(|e| e.to_string())?;
     std::fs::copy(from, to)
@@ -161,7 +106,6 @@ fn place(from: &Path, to: &Path) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// Gives path mode, as the person might.
 fn set_mode(path: &Path, mode: u32) -> Result<(), String> {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).map_err(|e| e.to_string())
 }
@@ -213,14 +157,12 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let mut out = json!({"steps": []});
     let mut passed = |name: &str| out["steps"].as_array_mut().unwrap().push(json!(name));
     let step = |name: &str, r: Result<(), String>| r.map_err(|e| format!("{name}: {e}"));
-    // The input of an apply: the window's values, the pins of a preview and the key's ID.
     let apply_input = |preview: &Value, secret: &str| {
         let mut i = x["settings_input"].clone();
         i["targets"] = preview["targets"].clone();
         i["key"] = json!(secret);
         i
     };
-    // The one file, pinned.
     let pin = |f: &Path| json!({"targets": [{"file": f}]});
     let untouched = || -> Result<(), String> {
         require(
@@ -229,7 +171,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         )
     };
 
-    // ---- install and enable, each through its full-access confirmation
     step(
         "install",
         (|| {
@@ -264,7 +205,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     };
     let tool_program = tool_program().ok_or("pluxy/hermes-setup is not in the store")?;
 
-    // ---- key: native key entry, the window gets only the ID
     step(
         "key",
         (|| {
@@ -279,7 +219,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("key");
 
-    // ---- unknown: files Hermes Agent would not take are refused, the person's is read
     step(
         "unknown",
         (|| {
@@ -299,7 +238,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     && read(&broken.join("config.yaml")) == Some(bytes("broken")),
                 "a refused file changed",
             )?;
-            // The positive control on the same route: the person's file, the default one.
             let v = read_op(main, &seen, "preview", json!({}))?;
             require(
                 v["targets"][0]["selected"] == json!(txt(&config)) && v["applied"] == false,
@@ -322,7 +260,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("unknown");
 
-    // ---- apply: the file holds exactly the expected bytes
     step(
         "apply",
         (|| {
@@ -367,7 +304,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("apply");
 
-    // ---- restore: the person's edit, then Restore Backup puts the original back
     step(
         "restore",
         (|| {
@@ -398,7 +334,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("restore");
 
-    // ---- clear: applied, edited, cleared; only pluxy's values go; an apply keeps the edits
     step(
         "clear",
         (|| {
@@ -432,7 +367,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 read(&config) == Some(bytes("cleared")),
                 format!("the cleared file: {:?}", read(&config)),
             )?;
-            // An apply again keeps the person's edits; the clear after it takes pluxy's out.
             let v = read_op(main, &seen, "preview", json!({}))?;
             written(
                 app,
@@ -471,7 +405,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("clear");
 
-    // ---- backups: a manual backup, diff by name, restore, delete
     step(
         "backups",
         (|| {
@@ -538,8 +471,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("backups");
 
-    // ---- corrupt: an applied file Hermes Agent would not take; Clear is refused, Restore Backup
-    // still puts it back
     step(
         "corrupt",
         (|| {
@@ -602,7 +533,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("corrupt");
 
-    // ---- stow: only the link's target changes; a replaced target refuses writes
     step(
         "stow",
         (|| {
@@ -639,7 +569,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 read(&target_folder.join("keep.yml")) == Some(bytes("keep")),
                 "a file beside the stow target changed",
             )?;
-            // The target replaced (as an editor saves, by rename) after a preview.
             let v = read_op(main, &seen, "preview", pin(&stow_config))?;
             let replaced = read(&stow_target_config).unwrap_or_default();
             let tmp = target_folder.join("config.yaml.new");
@@ -663,7 +592,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 snapshot(&home.join("dotfiles"))? == before,
                 "the refused write changed a file",
             )?;
-            // A new preview's restore puts the original back through the link.
             let v = read_op(main, &seen, "preview", pin(&stow_config))?;
             written(
                 app,
@@ -689,7 +617,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("stow");
 
-    // ---- root: the file inside the selected root is created, then cleared away
     step(
         "root",
         (|| {
@@ -728,7 +655,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("root");
 
-    // ---- launch: the recipes through the launcher; cancel starts nothing
     step(
         "launch",
         (|| {
@@ -757,7 +683,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 )
             };
             let in_work = json!({"cwd": work, "terminal": "automatic"});
-            // The CLI: the terminal running hermes, found on the PATH.
             let recipe = read_op(main, &seen, "recipe", json!({}))?;
             require(
                 recipe
@@ -772,7 +697,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 &txt(&hermes),
                 &txt(&work),
             ];
-            // Cancelled: nothing starts.
             let r = launch(&recipe, in_work.clone(), &needles, true)?;
             require(
                 r["ok"] == false,
@@ -786,7 +710,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     .is_none(),
                 "a cancelled launch started something",
             )?;
-            // Confirmed: the terminal runs hermes in the folder, with no key.
             let r = launch(&recipe, in_work.clone(), &needles, false)?;
             require(r["ok"] == true, format!("the confirmed launch: {r}"))?;
             let (argv, cwd, _) = stand_in(&records, "terminal")?;
@@ -800,7 +723,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 format!("hermes ran with {argv:?} in {cwd}"),
             )?;
             clean(&env, "hermes")?;
-            // The installer's place holds a program: the recipe names it instead.
             clear_records(&records)?;
             place(&installed, &local_bin)?;
             let recipe = read_op(main, &seen, "recipe", json!({}))?;
@@ -828,7 +750,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("launch");
 
-    // ---- uninstall: no tool process is left, the files stay as they are
     step(
         "uninstall",
         (|| {
@@ -846,7 +767,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("uninstall");
 
-    // ---- audit
     step(
         "audit",
         (|| {

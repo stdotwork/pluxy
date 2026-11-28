@@ -1,5 +1,3 @@
-//! Expected bytes are written out by hand, never worked out by the code under test.
-
 use crate::config::{apply, base_url_of, leaves, merge, parse, read_back, Agents, Settings};
 use crate::Checked;
 use pluxy_transactions::Merge;
@@ -28,8 +26,6 @@ fn settings() -> Settings {
     }
 }
 
-/// ORIGINAL after an apply of settings(): the new root keys after the person's, the provider
-/// table and its capabilities at the end; the comment on the model stays.
 const APPLIED: &str = r#"# Codex config, kept by hand
 model = "gpt-6.1-terra" # my default
 approval_policy = "on-request"
@@ -107,7 +103,6 @@ fn agents_are_written_only_when_they_differ_from_codex_defaults_or_the_file_has_
     assert!(out.ends_with(
         "\n[agents]\nenabled = true\ninterrupt_message = false\nmax_concurrent_threads_per_session = 4\ndefault_subagent_model = \"gpt-6-luna\"\ndefault_subagent_reasoning_effort = \"low\"\n"
     ), "{out}");
-    // Back to the defaults: the table stays, the emptied settings go.
     let back = String::from_utf8(apply(Some(out.as_bytes()), &settings()).unwrap()).unwrap();
     assert!(
         back.ends_with("\n[agents]\nenabled = true\ninterrupt_message = true\n"),
@@ -135,7 +130,6 @@ fn codexs_max_threads_alias_is_read_and_replaced_by_the_one_setting_written() {
 #[test]
 fn clear_keeps_the_persons_edits_and_comments() {
     let applied = apply(Some(ORIGINAL.as_bytes()), &settings()).unwrap();
-    // The person changes the model and the retries of the provider, and adds a comment.
     let edited = String::from_utf8(applied.clone())
         .unwrap()
         .replace("model = \"gpt-6.1-terra\"", "model = \"their-model\"")

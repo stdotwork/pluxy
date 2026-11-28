@@ -1,17 +1,6 @@
-//! The environment the host started a program in, `PLUXY_ENVIRONMENT`: unset for this computer,
-//! `wsl:<distribution>:<user>` for a WSL distribution and user (the host runs the package's Linux
-//! program there through `wsl.exe`), with `PLUXY_ENVIRONMENT_ACCOUNT`, `<user ID>:<home>`, the
-//! user's number and home as the host's record has them. Before it says hello, a program in WSL
-//! checks that it runs in that distribution (`WSL_DISTRO_NAME`, which WSL sets) as that user (its
-//! effective user ID's name in `/etc/passwd`), with that number and that home (the same entry's),
-//! so a stale record (a distribution or user made again under the name, or a home moved) or a
-//! routing mistake stops it before it does anything.
-
-/// The distribution and user `PLUXY_ENVIRONMENT` names.
 pub fn parse(environment: &str) -> Result<(&str, &str), String> {
     let mut parts = environment.splitn(3, ':');
     match (parts.next(), parts.next(), parts.next()) {
-        // A distribution name holds no `:` and a user name none either (the host checks both).
         (Some("wsl"), Some(d), Some(u)) if !d.is_empty() && !u.is_empty() && !u.contains(':') => {
             Ok((d, u))
         }
@@ -21,7 +10,6 @@ pub fn parse(environment: &str) -> Result<(&str, &str), String> {
     }
 }
 
-/// The user ID and home `PLUXY_ENVIRONMENT_ACCOUNT` names: `<user ID>:<home>`, the home absolute.
 pub fn parse_account(account: &str) -> Result<(u32, &str), String> {
     match account.split_once(':') {
         Some((uid, home))
@@ -40,8 +28,6 @@ pub fn parse_account(account: &str) -> Result<(u32, &str), String> {
     ))
 }
 
-/// Where this program runs: its distribution (None outside WSL), and its effective user's name,
-/// number and home.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Here {
     pub distro: Option<String>,
@@ -50,8 +36,6 @@ pub struct Here {
     pub home: String,
 }
 
-/// Whether this runs (`now`) in the distribution, as the user, with the user ID and home that
-/// environment and account name.
 pub fn compare(environment: &str, account: &str, now: &Here) -> Result<(), String> {
     let (distro, user) = parse(environment)?;
     let (uid, home) = parse_account(account)?;
@@ -72,7 +56,7 @@ pub fn compare(environment: &str, account: &str, now: &Here) -> Result<(), Strin
     Ok(())
 }
 
-/// The effective user ID in `/proc/self/status` text (its `Uid:` line: real, effective, ...).
+/// `/proc/self/status` text (its `Uid:` line: real, effective, ...).
 pub fn effective_uid(status: &str) -> Option<u32> {
     status
         .lines()
@@ -83,7 +67,6 @@ pub fn effective_uid(status: &str) -> Option<u32> {
         .ok()
 }
 
-/// The name and home of the first account with user ID uid in `/etc/passwd` text.
 pub fn account_of(passwd: &str, uid: u32) -> Option<(&str, &str)> {
     passwd.lines().find_map(|l| {
         let f: Vec<&str> = l.split(':').collect();
@@ -92,7 +75,6 @@ pub fn account_of(passwd: &str, uid: u32) -> Option<(&str, &str)> {
     })
 }
 
-/// Where this process runs, read now.
 #[cfg(target_os = "linux")]
 pub fn here() -> Result<Here, String> {
     let status = std::fs::read_to_string("/proc/self/status")
@@ -114,8 +96,6 @@ pub fn here() -> Result<Here, String> {
     })
 }
 
-/// Checks that this program runs where environment and account say, as [`compare`] does with
-/// [`here`]. Only a Linux program runs in WSL: anywhere else, environment is refused.
 pub fn check(environment: &str, account: &str) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {

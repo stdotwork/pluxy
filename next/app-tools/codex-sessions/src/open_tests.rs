@@ -5,10 +5,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 const ID: &str = "019f1234-abcd-7000-8000-0000000000e1";
-/// Text that must never appear in an answer, an error or a frame.
 const CANARY: &str = "canary-session-text-7f3a";
 
-/// A new empty Codex home, removed when dropped.
 struct Home(PathBuf);
 
 impl Home {
@@ -24,7 +22,6 @@ impl Home {
         Home(std::fs::canonicalize(&p).unwrap())
     }
 
-    /// Writes `bytes` at path (relative to the home), making its folders; its path.
     fn write(&self, path: &str, bytes: &str) -> PathBuf {
         let p = self.0.join(path);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -32,7 +29,6 @@ impl Home {
         p
     }
 
-    /// The rollout of session ID in `folder` (`sessions/2026/08`, say).
     fn rollout(&self, folder: &str) -> PathBuf {
         self.write(
             &format!("{folder}/rollout-2026-08-04T10-00-00-{ID}.jsonl"),
@@ -40,7 +36,6 @@ impl Home {
         )
     }
 
-    /// A database that says session ID's rollout is `path`.
     fn database(&self, path: &str) {
         let dir = self.0.join("sqlite");
         std::fs::create_dir_all(&dir).unwrap();
@@ -63,31 +58,20 @@ fn text(p: &Path) -> String {
     p.to_str().unwrap().to_string()
 }
 
-/// What the host answers a call of execution's operation.
 #[derive(Clone)]
 enum Answer {
-    /// What `prepare` answers for the file and folder it was asked about: the opener `xdg-open`.
     Prepared,
-    /// `prepare` answers this output whatever it was asked.
     Output(Value),
-    /// An error of this code.
     Error(&'static str, &'static str),
-    /// The launch is started (`{"lifetime": "detached"}`).
     Launched,
 }
 
-/// What the host saw of one `open` call, and how it ended.
 struct Opened {
-    /// The `call` frames the tool sent: (package, op, input), in order.
     calls: Vec<(String, String, Value)>,
-    /// Every other frame type the tool sent before its answer.
     others: Vec<String>,
-    /// The call's last frame: its result or its error.
     end: Value,
 }
 
-/// Calls `open` with input on a tool reading home, playing the host: `prepare` is answered with
-/// prepare, `launch` with launch.
 fn open_with(home: &Path, input: Value, prepare: Answer, launch: Answer) -> Opened {
     let (in_r, in_w) = std::io::pipe().unwrap();
     let (mut out_r, out_w) = std::io::pipe().unwrap();
@@ -161,14 +145,12 @@ fn code(o: &Opened) -> &str {
     o.end["error"]["code"].as_str().unwrap_or_default()
 }
 
-/// Nothing the tool said holds the canary or the Codex home's path.
 fn says_nothing_of(o: &Opened, home: &Path) {
     let end = o.end.to_string();
     assert!(!end.contains(CANARY), "{end}");
     assert!(!end.contains(&*home.to_string_lossy()), "{end}");
 }
 
-/// The tool asked the host for nothing: no call, and no other frame.
 fn asked_nothing(o: &Opened) {
     assert!(o.calls.is_empty(), "{:?}", o.calls);
     assert!(o.others.is_empty(), "{:?}", o.others);
@@ -191,8 +173,6 @@ fn a_rollout_is_prepared_then_launched_as_prepared_detached_with_nothing_else() 
         (package.as_str(), op.as_str()),
         ("pluxy/execution", "prepare")
     );
-    // Exactly the open kind, the rollout and the folder it is in: no search path, no program, no
-    // working folder, nothing the caller could steer the opener with.
     assert_eq!(
         *prepare,
         json!({"kind": "open", "file": text(&file), "within": text(&home.0.join("sessions"))})
@@ -213,8 +193,6 @@ fn a_rollout_is_prepared_then_launched_as_prepared_detached_with_nothing_else() 
             "lifetime": "detached",
         })
     );
-    // No environment, standard input, secret key or program; and the tool asked the host for
-    // nothing but these two calls (never a spawn of its own).
     for k in ["environment", "stdin", "key", "program", "search_path"] {
         assert!(launch.get(k).is_none() && prepare.get(k).is_none(), "{k}");
     }
@@ -279,7 +257,6 @@ fn a_session_with_no_rollout_or_a_bad_id_asks_the_host_for_nothing() {
 #[test]
 fn a_file_that_is_not_a_rollout_is_not_opened() {
     let home = Home::new();
-    // The database names a .jsonl inside sessions/ that is no rollout file.
     let notes = home.write("sessions/notes.jsonl", &format!("{CANARY}\n"));
     home.database(&text(&notes));
     let o = open(&home.0, json!({"id": ID}));
@@ -294,7 +271,6 @@ fn a_folder_or_a_link_outside_the_sessions_folders_is_not_opened() {
         return;
     }
     let home = Home::new();
-    // A folder with a rollout's name.
     let dir = home.0.join(format!(
         "sessions/2026/08/rollout-2026-08-04T10-00-00-{ID}.jsonl"
     ));
@@ -302,12 +278,9 @@ fn a_folder_or_a_link_outside_the_sessions_folders_is_not_opened() {
     let o = open(&home.0, json!({"id": ID}));
     asked_nothing(&o);
     assert_eq!(code(&o), "not_found");
-    // The database names the folder.
     home.database(&text(&dir));
     asked_nothing(&open(&home.0, json!({"id": ID})));
     std::fs::remove_dir(&dir).unwrap();
-    // A link with a rollout's name to a file outside the Codex home, found by name or named by
-    // the database.
     let outside = Home::new();
     let target = outside.write("outside.jsonl", &format!("{CANARY}\n"));
     make_link(&target, &dir).unwrap();
@@ -315,7 +288,6 @@ fn a_folder_or_a_link_outside_the_sessions_folders_is_not_opened() {
     asked_nothing(&o);
     assert_eq!(code(&o), "not_found");
     says_nothing_of(&o, &outside.0);
-    // A rollout-named file in another folder of the Codex home (config, not sessions).
     std::fs::remove_file(&dir).unwrap();
     let elsewhere = home.write(
         &format!("other/rollout-2026-08-04T10-00-00-{ID}.jsonl"),
@@ -400,7 +372,6 @@ fn a_launch_the_person_did_not_confirm_is_the_calls_error() {
     says_nothing_of(&o, &home.0);
 }
 
-/// A symbolic link at link to target: on Windows a folder link when target is a folder.
 fn make_link(target: impl AsRef<Path>, link: impl AsRef<Path>) -> std::io::Result<()> {
     #[cfg(unix)]
     return std::os::unix::fs::symlink(target, link);
@@ -412,9 +383,6 @@ fn make_link(target: impl AsRef<Path>, link: impl AsRef<Path>) -> std::io::Resul
     };
 }
 
-/// Whether this account may make symbolic links (on Windows that takes a privilege or Developer
-/// Mode). When it may not, says so on stderr: a test that needs links is then skipped, and the CI
-/// summary counts the skip.
 fn links_allowed() -> bool {
     #[cfg(unix)]
     return true;

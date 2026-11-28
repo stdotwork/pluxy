@@ -33,7 +33,6 @@ fn only_apply_receives_the_key_and_writes_ask_each_time() {
     for id in ["apply", "clear", "restore"] {
         let o = operation(id);
         assert_eq!(o["effect"], "write");
-        // The confirmation shows the description: it says what a same-instant edit risks.
         assert!(o["description"].as_str().unwrap().ends_with(
             "Saving replaces the file; an edit made in the same instant by another program may be lost."
         ));
@@ -89,20 +88,17 @@ fn the_recipe_starts_the_installed_grok_or_the_one_on_path() {
     let bin = home.join(".grok").join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     assert_eq!(crate::recipe("linux", Some(&home)), want("grok"));
-    // install.sh's grok, and install.ps1's grok.exe on Windows.
     let (grok, exe) = (bin.join("grok"), bin.join("grok.exe"));
     std::fs::write(&grok, "#!/bin/sh\n").unwrap();
     std::fs::write(&exe, "MZ").unwrap();
     #[cfg(unix)]
     {
-        // Not executable: not a program to start.
         assert_eq!(crate::recipe("linux", Some(&home)), want("grok"));
         use std::os::unix::fs::PermissionsExt;
         for p in [&grok, &exe] {
             std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
     }
-    // A file without an extension is no program on Windows.
     let unix = if cfg!(unix) {
         grok.to_str().unwrap()
     } else {

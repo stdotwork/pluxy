@@ -1,7 +1,18 @@
 // The Claude Code page's form logic (src/claudeCodeForm.ts): the form it fills from
 // the tool's read-back, and when Apply is allowed.
 import { describe, expect, test } from "bun:test";
-import { bestServed, fresh, fromFile, ready, settingsNote, withServedModels } from "../src/claudeCodeForm";
+import {
+  bestServed,
+  fresh,
+  fromFile,
+  ready,
+  settingsNote,
+  WINDOW_1M,
+  WINDOW_DEFAULT,
+  withRoleModel,
+  withRoleOneM,
+  withServedModels,
+} from "../src/claudeCodeForm";
 
 describe("form from the file", () => {
   test("a file set up with no startup model keeps it empty; a file never set up starts at opus", () => {
@@ -13,6 +24,31 @@ describe("form from the file", () => {
 
   test("a refused file gives the fresh form", () => {
     expect(fromFile({ state: "refused", reason: "not JSON" })).toEqual(fresh());
+  });
+
+  test("an empty fable clears fable_1m on read-back", () => {
+    expect(fromFile({ state: "not-configured", fable: "", fable_1m: true }).oneM.fable).toBe(false);
+    expect(fromFile({ state: "configured", fable: "walk-model-2", fable_1m: true }).oneM.fable).toBe(true);
+  });
+
+  test("1M switches ignore empty fable and keep custom or manually set windows", () => {
+    const base = fresh();
+    expect(withRoleOneM(base, "fable", true)).toBe(base);
+
+    const withFable = withRoleOneM(withRoleModel(base, "fable", "walk-model-2"), "fable", true);
+    expect(withFable.oneM.fable).toBe(true);
+    expect(withFable.window).toBe(WINDOW_1M);
+
+    const cleared = withRoleModel(withFable, "fable", "");
+    expect(cleared.oneM.fable).toBe(false);
+    expect(cleared.window).toBe(WINDOW_DEFAULT);
+
+    const typed = withRoleOneM({ ...base, window: 272000 }, "opus", true);
+    expect(typed.oneM.opus).toBe(true);
+    expect(typed.window).toBe(272000);
+
+    const manual1M = withRoleModel({ ...base, window: WINDOW_1M }, "opus", "walk-model-2");
+    expect(manual1M.window).toBe(WINDOW_1M);
   });
 });
 

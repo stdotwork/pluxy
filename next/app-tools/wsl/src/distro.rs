@@ -1,25 +1,15 @@
-//! What runs inside a distribution, and reading what it prints: the fixed scripts of `users` and
-//! `check` (constants, never built from input; values reach them only as `sh -c` arguments), the
-//! users a person may pick, and a user's home, processor and mounted Windows drives.
-
 use crate::list::user_ok;
 use pluxy_program::Error;
 use serde_json::{json, Value};
 
-/// `users`, as the distribution's default user: who that is, the processor, then the accounts
-/// (`getent` where there is one, else `/etc/passwd`). No login shell and no rc file is read.
 pub const USERS: &str =
     "printf '%s\\n' \"$(id -un)\" \"$(uname -m)\"; getent passwd 2>/dev/null || cat /etc/passwd";
 
-/// `check`, as the selected user: their name and number, home, the processor, the distribution
-/// WSL says this is, then the mounts.
 pub const CHECK: &str = "printf '%s\\n' \"$(id -un)\" \"$(id -u)\" \"$HOME\" \"$(uname -m)\" \
      \"$WSL_DISTRO_NAME\"; cat /proc/self/mountinfo";
 
-/// The lowest and highest user numbers of a person's account (Debian's and Ubuntu's ranges).
 const PEOPLE: std::ops::RangeInclusive<u64> = 1000..=59999;
 
-/// pluxy's name for a processor `uname -m` reports: the Linux builds pluxy has.
 pub fn arch(machine: &str) -> Result<&'static str, Error> {
     match machine {
         "x86_64" => Ok("amd64"),
@@ -30,8 +20,6 @@ pub fn arch(machine: &str) -> Result<&'static str, Error> {
     }
 }
 
-/// `users` from what [`USERS`] printed: root (shown last) and each person's account (a number of
-/// 1000 to 59999, a login shell and an absolute home); which one is the default; the processor.
 pub fn users(out: &str) -> Result<Value, Error> {
     let mut lines = out.lines();
     let (Some(default), Some(machine)) = (lines.next(), lines.next()) else {
@@ -74,7 +62,6 @@ pub fn users(out: &str) -> Result<Value, Error> {
     Ok(json!({"users": people, "default": default, "arch": arch}))
 }
 
-/// A mount from one line of `/proc/self/mountinfo`: where, its type and its options.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Mount {
     pub point: String,
@@ -82,7 +69,6 @@ pub struct Mount {
     pub options: String,
 }
 
-/// A mount point as mountinfo writes it: space, tab, newline and backslash as octal escapes.
 fn unescape(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
@@ -107,7 +93,6 @@ fn unescape(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// The mounts in `/proc/self/mountinfo` text; lines it cannot read are left out.
 pub fn mounts(text: &str) -> Vec<Mount> {
     text.lines()
         .filter_map(|line| {
@@ -125,8 +110,6 @@ pub fn mounts(text: &str) -> Vec<Mount> {
         .collect()
 }
 
-/// A Windows drive WSL mounted: a mount of a type WSL mounts drives with whose last part is one
-/// drive letter (`/mnt/c`).
 pub fn drive(m: &Mount) -> Option<char> {
     let windows = matches!(m.fstype.as_str(), "drvfs" | "9p" | "virtiofs");
     let (_, last) = m.point.rsplit_once('/')?;
@@ -137,12 +120,8 @@ pub fn drive(m: &Mount) -> Option<char> {
     }
 }
 
-/// The Windows drives mounted (`{"letter", "path", "exec"}`, `exec` false on a `noexec` mount)
-/// and the folder WSL mounts them in (the automount root, with a trailing `/`; that of drive C
-/// when there are several, else the first; null with none).
 pub fn drives(mountinfo: &str) -> (Value, Value) {
-    // Of mounts stacked on one folder, the last is the one seen there (as pluxy-transactions
-    // reads them).
+    // Of mounts stacked on one folder, the last is the one seen there.
     let all = mounts(mountinfo);
     let mut list = Vec::new();
     let mut root = Value::Null;
@@ -161,8 +140,6 @@ pub fn drives(mountinfo: &str) -> (Value, Value) {
     (Value::Array(list), root)
 }
 
-/// `check` from what [`CHECK`] printed, run as user in distro: refused when it ran as someone
-/// else, in another distribution, or with no absolute home.
 pub fn check(out: &str, distro: &str, user: &str) -> Result<Value, Error> {
     let mut lines = out.lines();
     let mut next = || lines.next().unwrap_or_default();
@@ -188,8 +165,6 @@ pub fn check(out: &str, distro: &str, user: &str) -> Result<Value, Error> {
     )
 }
 
-/// The error for a run in distro (as user, when one was named) that did not succeed: WSL's own
-/// failure (exit -1, its text) or the script's (any other code).
 pub fn failure(code: i32, text: &str, distro: &str, user: Option<&str>) -> Error {
     if code == -1 && (text.contains("WSL_E_DISTRO_NOT_FOUND") || text.contains("no distribution")) {
         return Error::not_found(format!("there is no WSL distribution named {distro}"));

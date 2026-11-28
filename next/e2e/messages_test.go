@@ -9,9 +9,6 @@ import (
 	"testing"
 )
 
-// A Messages request with a block Chat Completions cannot carry (redacted thinking) is translated
-// with the block dropped under the default drop policy, and refused with Anthropic's error
-// envelope before any upstream call under drop_policy "reject".
 func TestMessagesDropPolicy(t *testing.T) {
 	const body = `{"model":"gpt-test","max_tokens":64,"messages":[
 		{"role":"user","content":"Hi"},
@@ -56,9 +53,6 @@ func TestMessagesDropPolicy(t *testing.T) {
 	})
 }
 
-// Errors a Messages upstream sends reach a Messages client as the upstream sent them, so they
-// must lose the account's credential on the way like every other extension error. The upstream
-// echoes its key in a mid-stream error event and in an unstreamed error body.
 func TestMessagesUpstreamErrorDoesNotLeakCredential(t *testing.T) {
 	u := newUpstream(t)
 	u.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -79,7 +73,6 @@ func TestMessagesUpstreamErrorDoesNotLeakCredential(t *testing.T) {
 		fmt.Fprintf(w, `{"type":"error","error":{"type":"authentication_error","message":"Rejected %s in error-body"}}`, key)
 	})
 
-	// Each case gets its own core: an upstream error blocks the only account for later requests.
 	for _, c := range []struct{ model, body string }{
 		{"error-event", `{"model":"error-event","max_tokens":64,"stream":true,"messages":[{"role":"user","content":"hi"}]}`},
 		{"error-body", `{"model":"error-body","max_tokens":64,"messages":[{"role":"user","content":"hi"}]}`},

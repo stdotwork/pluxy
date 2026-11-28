@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// A first pluxy serve or pluxy init into a home folder that other users can write in, or that
-// is a link, exits 1 with the refusal and what to do, and writes nothing there.
 func TestPluxysHomeOthersCanChangeIsRefused(t *testing.T) {
 	h := newPluxyHome(t)
 	open := filepath.Join(t.TempDir(), "home")

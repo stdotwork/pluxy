@@ -16,8 +16,8 @@ func TestCovers(t *testing.T) {
 		{"client.events[2]", "client.events[3].data", false},
 		{"upstream[*].headers.User-Agent", "upstream[1].headers.User-Agent", true},
 		{"upstream[*].headers.User-Agent", "upstream.headers.User-Agent", false},
-		{"client.headers.retry-after", "client.headers.Retry-After", true}, // header names ignore case
-		{"client.body.Error", "client.body.error", false},                  // other keys do not
+		{"client.headers.retry-after", "client.headers.Retry-After", true},
+		{"client.body.Error", "client.body.error", false},
 		{"client.*.error", "client.body.error", true},
 		{"client.*.error", "client[0].error", false},
 	} {
@@ -110,7 +110,6 @@ func judgeObs(t *testing.T, s string) Observation {
 func TestExceptionDoesNotCoverWhatItWasNotWrittenFor(t *testing.T) {
 	old := judgeObs(t, `{"client":{"status":200,"body":{"id":"a","choices":[{"i":0},{"i":1}]}}}`)
 
-	// An exception on a parent excuses no difference below it.
 	parent := []Exception{{Path: "client", Kind: KindGap, Reason: "r"}}
 	arbitrary := judgeObs(t, `{"client":{"status":200,"body":"an arbitrary reply"}}`)
 	if v := Judge(old, arbitrary, parent, nil); v.OK() {
@@ -122,16 +121,13 @@ func TestExceptionDoesNotCoverWhatItWasNotWrittenFor(t *testing.T) {
 		t.Errorf("an exception on client.body hid a replaced choice")
 	}
 
-	// A plain value may differ at exactly the named path, whatever it becomes.
 	leaf := []Exception{{Path: "client.status", Kind: KindGap, Reason: "r"}}
 	if v := Judge(old, judgeObs(t, `{"client":{"status":404,"body":{"id":"a","choices":[{"i":0},{"i":1}]}}}`), leaf, nil); !v.OK() {
 		t.Errorf("a plain value difference at the named path failed: %+v", v)
 	}
-	// ... but not turn into an object or array.
 	if v := Judge(old, judgeObs(t, `{"client":{"status":{"x":1},"body":{"id":"a","choices":[{"i":0},{"i":1}]}}}`), leaf, nil); v.OK() {
 		t.Errorf("an exception on a plain value excused an object")
 	}
-	// An object that the new core drops is a replaced subtree too: it needs absent.
 	drop := []Exception{{Path: "client.body.choices[1]", Kind: KindGap, Reason: "r"}}
 	dropped := judgeObs(t, `{"client":{"status":200,"body":{"id":"a","choices":[{"i":0}]}}}`)
 	if v := Judge(old, dropped, drop, nil); v.OK() {
@@ -153,13 +149,11 @@ func TestPinnedExceptionCoversSubtreeAndFixesIt(t *testing.T) {
 	if v := Judge(old, judgeObs(t, got), ex, nil); !v.OK() {
 		t.Fatalf("a pinned parent should excuse differences below it: %+v", v)
 	}
-	// The pin fixes the whole value, so another value below the path fails.
 	other := `{"client":{"status":400,"body":{"error":{"code":"b","message":"arbitrary"}}}}`
 	v := Judge(old, judgeObs(t, other), ex, nil)
 	if v.OK() || len(v.WantFailed) != 1 || v.WantFailed[0].Path != "client.body.error" {
 		t.Errorf("a changed value under a pinned path passed: %+v", v)
 	}
-	// Differences elsewhere are still not excused.
 	elsewhere := `{"client":{"status":500,"body":{"error":{"code":"b","message":"n"}}}}`
 	if v := Judge(old, judgeObs(t, elsewhere), ex, nil); v.OK() || len(v.Uncovered) != 1 {
 		t.Errorf("a pinned exception excused a difference outside its path: %+v", v)

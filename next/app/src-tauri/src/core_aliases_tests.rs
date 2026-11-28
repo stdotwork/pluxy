@@ -1,11 +1,9 @@
 use super::*;
 
-/// `GET /models` serving each (name, accounts).
 fn models(served: &[(&str, &[&str])]) -> Value {
     json!({"models": served.iter().map(|(id, on)| json!({"id": id, "accounts": on})).collect::<Vec<_>>()})
 }
 
-/// `GET /accounts` with each (id, source, model_alias).
 fn accounts(list: &[(&str, &str, Value)]) -> Value {
     json!({"accounts": list.iter().map(|(id, source, rules)| {
         let mut a = json!({"id": id, "source": source});
@@ -68,7 +66,6 @@ fn a_model_only_config_accounts_serve_or_none_serves_is_refused() {
 #[test]
 fn an_alias_taken_for_anything_else_is_refused_and_one_already_there_is_reported() {
     let a = |rules: Value| accounts(&[("a", "login", rules)]);
-    // Served by another account.
     let e = plan(
         MODEL,
         ALIAS,
@@ -80,7 +77,6 @@ fn an_alias_taken_for_anything_else_is_refused_and_one_already_there_is_reported
         e.contains("core already serves claude-opus-5-x (on z)"),
         "{e}"
     );
-    // The account's rule names the alias, whatever its case, for another model.
     let e = plan(
         MODEL,
         ALIAS,
@@ -92,7 +88,6 @@ fn an_alias_taken_for_anything_else_is_refused_and_one_already_there_is_reported
         e.contains("already has the alias Claude-Opus-5-X for gpt-5"),
         "{e}"
     );
-    // Already there (the model's case aside): nothing to change.
     let p = plan(
         MODEL,
         ALIAS,
@@ -112,7 +107,6 @@ fn names_are_checked_before_core_is_read() {
         (MODEL, ""),
         (MODEL, "claude x"),
         (MODEL, MODEL),
-        // Core matches a model's name whatever its case: no alias at all.
         (MODEL, "GPT-6"),
     ] {
         assert!(plan(model, alias, &m, &a).is_err(), "{model:?} {alias:?}");
@@ -149,17 +143,12 @@ fn control_characters_in_account_ids_cannot_add_lines_to_the_confirmation() {
     assert!(text.contains("cfg\\u{d}\\u{1b}[2J"), "{text}");
 }
 
-// ---- write: against a local listener standing in for core's management API
-
 use std::io::{BufRead, BufReader, Read, Write as _};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-/// A request as the stand-in core took it: method, path under the management API, JSON body.
 pub(crate) type Seen = Arc<Mutex<Vec<(String, String, Value)>>>;
 
-/// Serves each request with answer(method, path, body, n) (n: the requests so far), one per
-/// connection; gives a caller of it and what it was sent. `client_keys.rs`'s tests use it too.
 pub(crate) fn core(
     answer: impl Fn(&str, &str, &Value, usize) -> (u16, Value) + Send + 'static,
 ) -> (Caller, Seen) {
@@ -210,14 +199,12 @@ pub(crate) fn core(
     (Caller::for_test(&base, "test-management-key"), seen)
 }
 
-/// Accounts a (no aliases) and b (one of its own), both added by login.
 fn kept() -> Value {
     json!([{"name": "other", "alias": "o"}])
 }
 fn listed() -> Value {
     accounts(&[("a", "login", Value::Null), ("b", "login", kept())])
 }
-/// Core's models: gpt-6 on a and b, with the alias on them too when aliased.
 fn served(aliased: bool) -> Value {
     if aliased {
         models(&[(MODEL, &["a", "b"]), (ALIAS, &["a", "b"])])
@@ -236,7 +223,6 @@ fn added(list: Value) -> Value {
     rules.push(json!({"name": MODEL, "alias": ALIAS, "fork": true}));
     json!({ "model_alias": rules })
 }
-/// The PATCHes core was sent, by account.
 fn patches(seen: &Seen) -> Vec<(String, Value)> {
     seen.lock()
         .unwrap()
@@ -249,7 +235,6 @@ const SHORT: Duration = Duration::from_millis(300);
 
 #[test]
 fn a_confirmed_alias_is_added_to_each_account_after_its_own() {
-    // The re-read sees no alias; once both accounts are written core lists it on them.
     let (caller, seen) = core(|method, path, _, n| match (method, path) {
         ("GET", "/models") => (200, served(n > 2)),
         ("GET", "/accounts") => (200, listed()),
@@ -282,7 +267,6 @@ fn a_write_core_refuses_part_way_puts_the_accounts_written_back() {
         e,
         "core did not add the alias to b: the store is read-only; the alias was taken out again"
     );
-    // a had none: null sets it back to none.
     assert_eq!(
         patches(&seen),
         [
@@ -307,7 +291,6 @@ fn an_alias_core_does_not_then_serve_is_taken_out_of_every_account() {
         "{e}"
     );
     assert!(e.ends_with("; the alias was taken out again"), "{e}");
-    // Each account gets back the list it had: none for a, its own rule for b.
     assert_eq!(
         patches(&seen)[2..],
         [
@@ -321,7 +304,6 @@ fn an_alias_core_does_not_then_serve_is_taken_out_of_every_account() {
 fn a_core_that_cannot_be_asked_after_the_write_has_it_taken_out_at_once() {
     let lists = Arc::new(AtomicUsize::new(0));
     let (caller, seen) = core(move |method, path, _, _| match (method, path) {
-        // The re-read answers; asked whether it lists the alias, core no longer takes the key.
         ("GET", "/models") if lists.fetch_add(1, Ordering::SeqCst) == 0 => (200, served(false)),
         ("GET", "/models") => failed(401, "missing or invalid management key"),
         ("GET", "/accounts") => (200, listed()),
@@ -344,7 +326,6 @@ fn a_core_that_cannot_be_asked_after_the_write_has_it_taken_out_at_once() {
 #[test]
 fn nothing_is_sent_when_the_connection_or_core_s_accounts_changed_since_the_person_was_asked() {
     let (caller, seen) = core(|method, path, _, _| match (method, path) {
-        // Since the person was asked, b no longer serves the model.
         ("GET", "/models") => (200, models(&[(MODEL, &["a"])])),
         ("GET", "/accounts") => (200, listed()),
         _ => (200, json!({})),

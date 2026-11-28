@@ -1,13 +1,3 @@
-//! pluxy/wsl and the Linux side of a WSL instance against Windows' own `wsl.exe` and real
-//! distributions, on `windows-latest` (the WSL job of `.github/workflows/next-app-tools-platforms.yml`,
-//! which sets the distributions up and runs these with `--ignored`). Nothing here stands in for
-//! WSL. The job's distributions: `PLUXY_WSL_TEST_DISTRO` (default user `alice`, users `bob` and
-//! root), `PLUXY_WSL_TEST_OTHER` (a copy of it), both of WSL version `PLUXY_WSL_TEST_VERSION`.
-//! `/usr/local/bin/pluxy-standin` records how it was started; `pluxy-nonlogin` is on bob's PATH
-//! only through `.bashrc`. `PLUXY_WSL_TEST_WRITER` and `PLUXY_WSL_TEST_WRITER_DIR` are the Linux
-//! paths of the fixture writer (`pluxy-transactions`' example, built for Linux) and of its package
-//! folder; `PLUXY_WSL_TEST_DRIVE_DIR` a Linux path to a folder on a Windows drive holding
-//! `settings.json`.
 #![cfg(windows)]
 
 use pluxy_program::{read_frame, write_frame, MAX_INBOUND};
@@ -20,7 +10,6 @@ fn var(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set: run from the WSL job"))
 }
 
-/// A Linux path the job gives (`/` first): never a Windows path a shell made of it.
 fn linux_path(name: &str) -> String {
     let v = var(name);
     assert!(
@@ -30,7 +19,6 @@ fn linux_path(name: &str) -> String {
     v
 }
 
-/// wsl.exe's own text, which is UTF-16LE unless `WSL_UTF8` is set (then UTF-8).
 fn text(bytes: &[u8]) -> String {
     if bytes.starts_with(&[0xFF, 0xFE]) || bytes.contains(&0) {
         let words: Vec<u16> = bytes
@@ -45,7 +33,6 @@ fn text(bytes: &[u8]) -> String {
     }
 }
 
-/// A reader that keeps what it has read, so bytes taken for a frame that is not one can be shown.
 struct Kept<'a, R: Read> {
     inner: &'a mut R,
     seen: Vec<u8>,
@@ -69,7 +56,6 @@ fn other() -> String {
     var("PLUXY_WSL_TEST_OTHER")
 }
 
-/// A program spoken to over the contract's pipes.
 struct Program {
     child: Child,
     stdin: Option<ChildStdin>,
@@ -106,7 +92,6 @@ impl Program {
         r["error"].clone()
     }
 
-    /// Closes its input, as the host does at idle: it must end.
     fn end(mut self) {
         drop(self.stdin.take());
         let until = Instant::now() + Duration::from_secs(20);
@@ -120,8 +105,6 @@ impl Program {
     }
 }
 
-/// pluxy/wsl started as the app starts a tool: in its package folder, with the contract's
-/// variables and the person's home.
 fn pluxy_wsl() -> Program {
     let mut c = Command::new(env!("CARGO_BIN_EXE_pluxy-wsl"));
     c.current_dir(env!("CARGO_MANIFEST_DIR"))
@@ -145,8 +128,6 @@ fn pluxy_wsl() -> Program {
     }
 }
 
-/// Runs wsl.exe with args (and extra environment) to its end: exit code and output. A launch
-/// WSL 1 refuses with 0xd0000225 (nothing ran) is tried again, as the program does.
 fn wsl(args: &[&str], env: &[(&str, &str)]) -> (i32, String, String) {
     for attempt in 1..=5 {
         let mut c = Command::new(r"C:\Windows\System32\wsl.exe");
@@ -170,7 +151,6 @@ fn wsl(args: &[&str], env: &[(&str, &str)]) -> (i32, String, String) {
     unreachable!()
 }
 
-/// Runs a shell command in the test distribution as root (for checks; never on a PID).
 fn as_root(script: &str) -> String {
     let d = distro();
     let (code, out, err) = wsl(
@@ -181,7 +161,6 @@ fn as_root(script: &str) -> String {
     out
 }
 
-/// Run by the WSL job before it installs any distribution (and skipped by name after).
 #[test]
 #[ignore = "needs WSL with no distribution installed (the WSL job, before its setup)"]
 fn distros_before_any_distribution_is_installed_says_not_installed() {
@@ -240,7 +219,6 @@ fn users_are_people_and_root_with_the_default_user_marked() {
         .find(|u| u["name"] == "alice")
         .unwrap();
     assert_eq!(alice["default"], true);
-    // A distribution that does not exist.
     let e = p.err("users", json!({"distro": "PluxyNoSuchDistro"}));
     assert_eq!(e["code"], "not_found", "{e}");
     p.end();
@@ -267,10 +245,8 @@ fn check_reads_the_users_home_processor_and_drives_and_refuses_a_wrong_pair() {
         Some(json!({"letter": "c", "path": "/mnt/c", "exec": true})),
         "{v}"
     );
-    // The same user in the other distribution is that distribution's.
     let v = p.ok("check", json!({"distro": other(), "user": "bob"}));
     assert_eq!(v["distro"], other().as_str());
-    // A missing user, a missing distribution.
     let e = p.err(
         "check",
         json!({"distro": distro(), "user": "pluxynosuchuser"}),
@@ -328,7 +304,6 @@ fn prepare_answers_the_exact_launch_and_that_launch_runs_as_the_user() {
         ])
     );
     assert_eq!(v["launch"]["cwd"], std::env::var("USERPROFILE").unwrap());
-    // The prepared launch, run as it stands: the stand-in records who, where and what.
     let argv: Vec<String> = v["launch"]["argv"]
         .as_array()
         .unwrap()
@@ -342,7 +317,6 @@ fn prepare_answers_the_exact_launch_and_that_launch_runs_as_the_user() {
         as_root("cat /tmp/pluxy-standin.out"),
         "bob\n/home/bob/work dir\na b\n\"q\"\n\nü\n"
     );
-    // The home is the default folder.
     let v = p.ok(
         "prepare",
         json!({"distro": d, "user": "bob", "kind": "terminal",
@@ -350,8 +324,6 @@ fn prepare_answers_the_exact_launch_and_that_launch_runs_as_the_user() {
     );
     assert_eq!(v["launch"]["argv"][5], "/home/bob");
     assert_eq!(v["kind"], "terminal");
-    // An absolute override; a program only a login shell's rc file puts on the PATH is not
-    // found by name (no login shell), but is by its full path.
     let e = p.err(
         "prepare",
         json!({"distro": d, "user": "bob", "kind": "terminal",
@@ -367,7 +339,6 @@ fn prepare_answers_the_exact_launch_and_that_launch_runs_as_the_user() {
         v["launch"]["program"],
         "/home/bob/.local/bin/pluxy-nonlogin"
     );
-    // Missing program, folder or override, a missing user: refused, nothing started.
     for (input, word) in [
         (json!({"program": "pluxy-no-such-program"}), "PATH"),
         (
@@ -399,11 +370,6 @@ fn prepare_answers_the_exact_launch_and_that_launch_runs_as_the_user() {
     p.end();
 }
 
-/// The fixture writer's Linux program started in distro as user, as the host starts a WSL
-/// instance: `wsl.exe -d -u --cd <package> --exec <program>`, the contract's variables crossing by
-/// `WSLENV`, with `PLUXY_ENVIRONMENT` naming environment and `PLUXY_ENVIRONMENT_ACCOUNT` account
-/// (`<user ID>:<home>`). Its first frame (None: it ended without one) and, when it ended, what it
-/// wrote (wsl.exe's own errors go to standard output) and the command line.
 fn writer(distro: &str, user: &str, environment: &str, account: &str) -> (Option<Program>, String) {
     let (prog, dir) = (
         linux_path("PLUXY_WSL_TEST_WRITER"),
@@ -482,7 +448,6 @@ fn writer(distro: &str, user: &str, environment: &str, account: &str) -> (Option
     unreachable!()
 }
 
-/// user's account in the test distribution as a host's record has it: `<user ID>:<home>`.
 fn account(user: &str) -> String {
     as_root(&format!(
         "printf '%s:%s' \"$(id -u {user})\" \"$(getent passwd {user} | cut -d: -f6)\""
@@ -495,7 +460,6 @@ fn a_linux_program_says_hello_only_in_its_distribution_as_its_user() {
     let d = distro();
     as_root("rm -rf /home/bob/.local/state/pluxy-wsl-test");
     let bob = account("bob");
-    // The right pair: hello, and a preview of bob's file.
     let (p, err) = writer(&d, "bob", &format!("wsl:{d}:bob"), &bob);
     let mut p = p.unwrap_or_else(|| panic!("no hello: {err}"));
     let v = p.ok(
@@ -503,7 +467,6 @@ fn a_linux_program_says_hello_only_in_its_distribution_as_its_user() {
         json!({"set": "s", "targets": [{"file": "/home/bob/.claude/settings.json"}]}),
     );
     assert_eq!(v["targets"][0]["target"], "/home/bob/.claude/settings.json");
-    // A file on a Windows drive is refused in WSL.
     let drive = format!("{}/settings.json", linux_path("PLUXY_WSL_TEST_DRIVE_DIR"));
     let e = p.err("preview", json!({"set": "s", "targets": [{"file": drive}]}));
     assert_eq!(
@@ -511,12 +474,10 @@ fn a_linux_program_says_hello_only_in_its_distribution_as_its_user() {
         "{e}"
     );
     p.end();
-    // A read leaves no data folder behind.
     assert_eq!(
         as_root("test -e /home/bob/.local/state/pluxy-wsl-test && echo made || echo none"),
         "none\n"
     );
-    // Another user or distribution than the one it runs as: it stops before hello.
     for (environment, now) in [
         (format!("wsl:{d}:alice"), format!("{d}/bob")),
         (format!("wsl:{}:bob", other()), format!("{d}/bob")),
@@ -529,8 +490,6 @@ fn a_linux_program_says_hello_only_in_its_distribution_as_its_user() {
             "{environment}: {err}"
         );
     }
-    // bob's names, but another account than bob's (a record of a bob made again, or of a home
-    // since moved): it stops before hello too.
     let (uid, home) = bob.split_once(':').unwrap();
     let other_uid = uid.parse::<u32>().unwrap() + 4242;
     for (account, expected) in [

@@ -1,6 +1,3 @@
-//! Fixture actions and native input exist only in native-test builds. The dialog response path
-//! is the production native handler (GTK, Win32 or AppKit), worked through the UI driver
-//! (`ui_driver.rs`), and the trusted-gesture path is a real native button press.
 use super::*;
 use crate::native_test::ui::{self, Key};
 use crate::native_test::{eval, wait_for};
@@ -11,8 +8,6 @@ pub(crate) static PAGE_MAPPED_DISABLED: std::sync::atomic::AtomicBool =
 pub(crate) static PAGE_CLAIMS: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
 
-/// For the Linux-only native checks that press GTK dialogs with xdotool themselves
-/// (`native_core.rs`, `release_native.rs`).
 #[cfg(target_os = "linux")]
 fn x(args: &[&str]) -> Result<String, String> {
     let out = std::process::Command::new("xdotool")
@@ -87,20 +82,16 @@ fn ask(app: &tauri::AppHandle, main: &Webview, a: &Action) -> Result<String, Str
     ui::wait_shown(app, text::CONFIRM_TITLE)?;
     Ok(id)
 }
-/// The key of the confirmation's button or check box labelled label.
 fn access(label: &str) -> Key {
     Key::Access(text::access_key(label).expect("a label with an access key"))
 }
 fn confirm(app: &tauri::AppHandle, id: &str, remember: bool) -> Result<String, String> {
     if remember {
-        // The Remember check box (`Prepared::remember_text`).
         ui::press(app, text::CONFIRM_TITLE, Key::Access('r'))?;
     }
     ui::press(app, text::CONFIRM_TITLE, access(text::CONFIRM))?;
     result(app, id)?.ok_or("confirmed action returned no token".into())
 }
-/// Returns a token if remembered, otherwise the ID of the new dialog. Only native input can
-/// press the fixture's button.
 fn trusted_start(app: &tauri::AppHandle, a: &Action) -> Result<(bool, String), String> {
     let (tx, rx) = mpsc::channel();
     let action = a.clone();
@@ -133,9 +124,6 @@ fn trusted_start(app: &tauri::AppHandle, a: &Action) -> Result<(bool, String), S
         .map_err(|e| e.to_string())?
 }
 
-/// Shows a native window titled title with one button and presses it with native input: its
-/// press handler calls f with a gesture made there, as a trusted native launcher's would. For
-/// other native checks that start a trusted call (`routing_native.rs`).
 pub(crate) fn click(
     app: &tauri::AppHandle,
     title: &str,
@@ -149,8 +137,6 @@ pub(crate) fn click(
     })
 }
 
-/// A program the fixture launch names (reviewed, never run): a shell script that ends at once with
-/// code, or on Windows a file named `.exe` that starts `MZ`, the only kind a launch starts there.
 fn fixture_program(path: &Path, code: u8) -> Result<(), String> {
     #[cfg(unix)]
     {
@@ -164,8 +150,6 @@ fn fixture_program(path: &Path, code: u8) -> Result<(), String> {
     }
 }
 
-/// Changes the program's metadata, not its bytes: its mode, or on Windows its read-only
-/// attribute.
 fn change_metadata(path: &Path) -> Result<(), String> {
     #[cfg(unix)]
     {
@@ -180,8 +164,6 @@ fn change_metadata(path: &Path) -> Result<(), String> {
     }
 }
 
-/// The notice with a long text, as an add-on's enable gave one (`notice`): it opens at a size a
-/// screen holds, with its Close button, which closes it.
 #[cfg(target_os = "linux")]
 fn notice_fits(app: &tauri::AppHandle) -> Result<(), String> {
     use gtk::prelude::*;
@@ -223,9 +205,6 @@ fn notice_fits(app: &tauri::AppHandle) -> Result<(), String> {
     })
 }
 
-/// A confirmation whose plain words are long, as an operation's description at its longest and
-/// more gives: it opens at a size a screen holds, with Confirm and Cancel in it, and its Cancel
-/// cancels it.
 #[cfg(target_os = "linux")]
 fn words_fit(app: &tauri::AppHandle, main: &Webview, a: &Action) -> Result<(), String> {
     use gtk::prelude::*;
@@ -244,7 +223,6 @@ fn words_fit(app: &tauri::AppHandle, main: &Webview, a: &Action) -> Result<(), S
     main.eval(format!("window.__TAURI_INTERNALS__.invoke('confirmation_request', {{action: {}}}).catch(e => console.error(e))", serde_json::json!(id))).map_err(|e| e.to_string())?;
     ui::wait_shown(app, text::CONFIRM_TITLE)?;
     std::thread::sleep(Duration::from_millis(300));
-    // The labels of the dialog's buttons that GTK has drawn inside the window.
     fn buttons(w: &gtk::Widget, height: i32, out: &mut Vec<String>) {
         if let Some(b) = w.downcast_ref::<gtk::Button>() {
             let top = b
@@ -344,10 +322,6 @@ pub(crate) fn run(app: &tauri::AppHandle, main: &Webview, page: &Webview) -> Res
             )
         };
         let before = snapshot();
-        // Observe the actual channel response after main has handled the claim, not merely
-        // the POST completing at ingress. A valid config.get on the same route is the control.
-        // The window passes a call on to its channel through a MessagePort too: each id seen,
-        // call or reply, is kept apart, to tell on a timeout which side never answered.
         main.eval("window.__claimReplies = {}; window.__claimSeen = []; const originalPost = MessagePort.prototype.postMessage; MessagePort.prototype.postMessage = function(data, ...rest) { if (data?.id === 'spoof-confirm' || data?.id === 'confirm-control') { window.__claimReplies[data.id] = data; window.__claimSeen.push({id: data.id, reply: 'result' in data || 'error' in data}); } return originalPost.call(this, data, ...rest); }").map_err(|e| e.to_string())?;
         page.eval("window.__controlSent = null; fetch('/frame').then(r => r.json()).then(info => fetch('/send', {method: 'POST', body: JSON.stringify({generation: info.generation, type: 'call', data: {v: 0, id: 'confirm-control', method: 'config.get', params: null}})})).then(async r => window.__controlSent = {status: r.status, body: await r.text()}, e => window.__controlSent = {error: String(e)})").map_err(|e| e.to_string())?;
         let control = wait_for("positive page channel control", || {
@@ -371,10 +345,6 @@ pub(crate) fn run(app: &tauri::AppHandle, main: &Webview, page: &Webview) -> Res
             "positive page channel control failed",
         )?;
         let claims = PAGE_CLAIMS.load(std::sync::atomic::Ordering::SeqCst);
-        // A real page channel call carrying an approval claim, on the same route and document
-        // as the control, is refused by native ingress (unknown method) and never reaches the
-        // window, so it cannot mutate confirmation state or issue a token. Only the GTK
-        // response below can do that.
         page.eval(format!(
             "fetch('/frame').then(r => r.json()).then(info => fetch('/send', {{method: 'POST', body: JSON.stringify({{generation: info.generation, type: 'call', data: {{v: 0, id: 'spoof-confirm', method: 'confirmation_request', params: {{action: {}, approved: true, remember: true}}}}}})}})).then(async r => window.__approvalMessage = {{status: r.status, body: await r.json()}})", serde_json::json!(id)
         )).map_err(|e| e.to_string())?;
@@ -416,7 +386,6 @@ pub(crate) fn run(app: &tauri::AppHandle, main: &Webview, page: &Webview) -> Res
         )?;
         ui::press(app, text::CONFIRM_TITLE, access(text::CANCEL))?;
         require(result(app, &id)?.is_none(), "cancel issued token")?;
-        // The close box gives the cancel answer at once, not the end of the lifetime.
         #[cfg(not(target_os = "linux"))]
         {
             let id = ask(app, main, &a)?;
@@ -430,7 +399,6 @@ pub(crate) fn run(app: &tauri::AppHandle, main: &Webview, page: &Webview) -> Res
         let id = ask(app, main, &a)?;
         let t = confirm(app, &id, true)?;
         consume(app, &t)?;
-        // The window's own request shows its outcome itself: no notice follows its answers.
         std::thread::sleep(Duration::from_millis(500));
         require(
             !ui::shown(app, text::NOTICE_TITLE),
@@ -463,11 +431,8 @@ pub(crate) fn run(app: &tauri::AppHandle, main: &Webview, page: &Webview) -> Res
         let (remembered, id) = trusted_start(app, &a)?;
         require(!remembered, "same-path replacement reused approval")?;
         let t = confirm(app, &id, true)?;
-        // Real native settings revocation, before this token is consumed.
         settings(app)?;
         ui::press(app, text::SETTINGS_TITLE, Key::Tab)?;
-        // Revoke the newest approval using a real button at a stable mnemonic: only the first
-        // (newest) row's button has one.
         ui::press(app, text::SETTINGS_TITLE, access(text::REVOKE))?;
         wait_for("native revocation", || {
             let st = app.state::<crate::App>();
@@ -476,7 +441,6 @@ pub(crate) fn run(app: &tauri::AppHandle, main: &Webview, page: &Webview) -> Res
         })?;
         require(consume(app, &t).is_err(), "revoked unconsumed token worked")?;
         ui::press(app, text::SETTINGS_TITLE, Key::Escape)?;
-        // Re-establish an exact approval, then prove page Start cannot consume it.
         let id = ask(app, main, &a)?;
         let t = confirm(app, &id, true)?;
         consume(app, &t)?;
@@ -497,8 +461,6 @@ pub(crate) fn run(app: &tauri::AppHandle, main: &Webview, page: &Webview) -> Res
             state == (true, true),
             "page dialog did not delay Confirm and focus Cancel",
         )?;
-        // Windows: a click message posted to the dialog during the delay, not made on the
-        // disabled button, answers nothing either.
         #[cfg(windows)]
         {
             let enabled = ui::post_click(app, text::CONFIRM_TITLE, text::CONFIRM)?;
@@ -546,7 +508,6 @@ pub(crate) fn run(app: &tauri::AppHandle, main: &Webview, page: &Webview) -> Res
                 && (shown.contains("per second") || shown.contains("already pending")),
             "notice did not show the refused page Start",
         )?;
-        // Requester and Action on lines of their own, not joined by an escaped line break.
         require(
             shown.contains("Asked by: fixture/confirm\nWhat: ") && !shown.contains("\\u000a"),
             &format!("notice does not hold real lines: {shown:?}"),
@@ -554,8 +515,6 @@ pub(crate) fn run(app: &tauri::AppHandle, main: &Webview, page: &Webview) -> Res
         std::thread::sleep(Duration::from_millis(1100));
         let token = confirm(app, &id, false)?;
         consume(app, &token)?;
-        // Confirm pressed while it is still disabled: the press waits for it, then confirms. A
-        // press that went at once would be dropped, and the dialog would wait out its lifetime.
         std::thread::sleep(Duration::from_millis(1100));
         let p = app
             .state::<crate::App>()
@@ -580,7 +539,6 @@ pub(crate) fn run(app: &tauri::AppHandle, main: &Webview, page: &Webview) -> Res
         );
         Ok(())
     })();
-    // The replaced program keeps its read-only attribute on Windows, which removal refuses.
     #[cfg(windows)]
     if let Ok(m) = fs::metadata(dir.join("old")) {
         let mut p = m.permissions();

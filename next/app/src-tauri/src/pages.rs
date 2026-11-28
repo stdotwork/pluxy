@@ -1,4 +1,3 @@
-//! The native boundary for page webviews, including requests posted directly by a hostile frame.
 use serde::{Deserialize, Serialize};
 use serde_json::{json, value::RawValue, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -15,13 +14,12 @@ pub const MAX_WAITING: usize = 8;
 pub const MAX_PACKAGE_RATE: usize = 60;
 pub const MAX_PACKAGE_WAITING: usize = 16;
 const MAX_PACKAGE_BUDGETS: usize = 64;
-// 50 settings of 4096 runes, each requiring up to six JSON bytes, plus envelope.
 const MAX_REPLY: usize = 2 << 20;
 const INDEX: &str = include_str!("../../page/index.html");
 const SCRIPT: &str = include_str!("../../page/frame.js");
 const STYLE: &str = include_str!("../../page/frame.css");
 
-/// The page webviews' app document. Windows serves a custom scheme as `http://<scheme>.localhost`.
+/// Windows serves a custom scheme as `http://<scheme>.localhost`.
 pub fn app_url() -> Url {
     #[cfg(any(windows, target_os = "android"))]
     let s = format!("http://{SCHEME}.localhost/");
@@ -30,7 +28,6 @@ pub fn app_url() -> Url {
     Url::parse(&s).expect("the page scheme's URL")
 }
 
-/// The native test's ingress fixture, a document of the page scheme shown in the page's frame.
 #[cfg(feature = "native-test")]
 pub fn ingress_url() -> Url {
     app_url()
@@ -38,7 +35,6 @@ pub fn ingress_url() -> Url {
         .expect("the ingress fixture's URL")
 }
 
-/// Whether url is the ingress fixture, with any query (its second document is `?second`).
 #[cfg(feature = "native-test")]
 pub fn is_ingress(url: &Url) -> bool {
     let base = ingress_url();
@@ -52,33 +48,22 @@ pub struct Binding {
     pub title: String,
     pub url: Url,
     pub pages_origin: String,
-    /// For a page of a package on this device: its release's folder on the asset scheme
-    /// (`pluxy-app://localhost/<id>/<sha256>/`; `http://pluxy-app.localhost/<id>/<sha256>/` on
-    /// Windows, `device::asset_base`), the only place the page's frame may load from.
-    /// None for a page core lists, which loads from pages_origin.
     pub device: Option<String>,
 }
 
 impl Binding {
-    /// Whether url is on the page's own site: its release's folder for a device page, the
-    /// pages site's origin otherwise.
     pub fn on_site(&self, url: &Url) -> bool {
         match &self.device {
             Some(folder) => url.as_str().starts_with(folder.as_str()),
             None => Url::parse(&self.pages_origin).is_ok_and(|o| o.origin() == url.origin()),
         }
     }
-    /// For a page of a package on this device: the package's ID and the digest of the release
-    /// the page was opened from.
     pub fn device_release(&self) -> Option<(String, String)> {
         let folder = self.device.as_ref()?.strip_suffix('/')?;
         let id = self.extension.strip_prefix("device:")?;
         let (_, digest) = folder.rsplit_once('/')?;
         Some((id.into(), digest.into()))
     }
-    /// The frame-src source of the page's wrapper document: the asset scheme as the webview serves
-    /// it (`asset_source`) for a device page, whose folder the asset scheme enforces by serving a
-    /// page webview only its own folder.
     fn frame_source(&self) -> String {
         match &self.device {
             Some(_) => asset_source(&crate::device::asset_base()),
@@ -87,10 +72,8 @@ impl Binding {
     }
 }
 
-/// The CSP source that allows the asset scheme at base (`device::asset_base`): the scheme by name
-/// where the webview serves it as a scheme of its own, its origin where it is served as http
-/// (`http://pluxy-app.localhost` on Windows, which a `pluxy-app:` source does not allow: WebView2
-/// would show its error page in the frame instead).
+/// `http://pluxy-app.localhost` on Windows, which a `pluxy-app:` source does not allow: WebView2
+/// would show its error page in the frame instead.
 pub(crate) fn asset_source(base: &str) -> String {
     match Url::parse(base) {
         Ok(u) if u.scheme() == "http" || u.scheme() == "https" => u.origin().ascii_serialization(),
@@ -99,16 +82,12 @@ pub(crate) fn asset_source(base: &str) -> String {
     }
 }
 
-/// The requests a page webview refuses outright, as a WebView2 filter (`page_frames.rs`): the
-/// asset scheme's host over https. Where the asset scheme is served as `http://pluxy-app.localhost`
-/// (Windows), its CSP source (`asset_source`) also allows that host over https, as CSP lets an
-/// http source match its https form; the app serves nothing there (wry intercepts only the http
-/// form), so such a request would reach whatever answers on that host's port.
+/// Where the asset scheme is served as `http://pluxy-app.localhost` (Windows), CSP lets an http
+/// source match its https form; wry intercepts only the http form.
 pub fn refused_filter() -> String {
     format!("https://{}.*", crate::device::ASSET_SCHEME)
 }
 
-/// Whether a page webview refuses url outright (`refused_filter`).
 pub fn refused_request(url: &str) -> bool {
     Url::parse(url).is_ok_and(|u| {
         u.scheme() == "https"
@@ -137,7 +116,6 @@ struct Document {
     frame_url: Option<Url>,
 }
 impl Document {
-    /// No more calls or answers: the page's document is gone.
     fn close(&mut self) {
         self.closed = true;
         self.waiting.clear();
@@ -153,9 +131,6 @@ struct Page {
     binding: Binding,
     document: Document,
     previous_closed: Option<ToWindow>,
-    /// Whether the app is told of the page's frame navigations (`frame_navigation`). WebKitGTK
-    /// and WKWebView report them to the webview's navigation handler from the start; on Windows
-    /// the app hooks WebView2's frame navigations once the webview exists (lib.rs `add_page`).
     frames_watched: bool,
 }
 #[derive(Default)]
@@ -213,7 +188,6 @@ impl Pages {
         );
         Ok(label)
     }
-    /// The app now sees page label's frame navigations: its frame may be shown.
     pub fn watch_frames(&mut self, label: &str) {
         if let Some(w) = self.open.get_mut(label) {
             w.frames_watched = true;
@@ -228,7 +202,6 @@ impl Pages {
     pub fn labels(&self) -> Vec<String> {
         self.open.keys().cloned().collect()
     }
-    /// The labels of the open pages of package id on this device.
     pub fn device_labels(&self, id: &str) -> Vec<String> {
         let prefix = format!("{}{id}/", crate::device::asset_base());
         self.open
@@ -245,15 +218,12 @@ impl Pages {
     pub fn clear(&mut self) {
         self.open.clear();
     }
-    /// Called only for the top document's native navigation callback, never a frame's fetch.
-    /// The sequence binds lifetime; it is not a secret or proof of which frame sent a request.
     pub fn begin_document(&mut self, label: &str) {
         self.generation = self
             .generation
             .checked_add(1)
             .expect("document generations exhausted");
         if let Some(w) = self.open.get_mut(label) {
-            // A second top-level document gets a fresh generation but cannot reconnect.
             let loaded = w.document.loaded;
             if loaded && !w.document.closed_notified {
                 w.previous_closed = Some(ToWindow {
@@ -272,7 +242,6 @@ impl Pages {
             };
         }
     }
-    /// Return each native closure once, using the generation the window already knows.
     pub fn take_closed(&mut self, label: &str) -> Option<ToWindow> {
         let w = self.open.get_mut(label)?;
         if let Some(previous) = w.previous_closed.take() {
@@ -292,8 +261,6 @@ impl Pages {
     pub fn document_closed(&self, label: &str) -> bool {
         self.open.get(label).is_none_or(|w| w.document.closed)
     }
-    /// Where page label's channel is, for the native test: its document loaded, its hello
-    /// admitted, the window's welcome on its way or delivered, closed, and the calls waiting.
     #[cfg(feature = "native-test")]
     pub fn channel_state(&self, label: &str) -> Value {
         self.open.get(label).map_or(Value::Null, |w| {
@@ -304,13 +271,7 @@ impl Pages {
             })
         })
     }
-    /// Every platform reports subframe navigation: WebKitGTK and WKWebView to the webview's
-    /// navigation handler, WebView2 as FrameNavigationStarting. Ignore fragment-only changes (a same-document
-    /// navigation: the new address has a fragment and differs only in it), but close on a
-    /// second document, including one that drops the fragment, or a nested frame loading another
-    /// pages-site document. Close too when the app's own document comes after the frame's: on
-    /// Linux and macOS the webview does not say whether the top or the frame navigates, and the
-    /// page's document is gone either way.
+    /// On Linux and macOS the webview does not say whether the top or the frame navigates.
     pub fn frame_navigation(&mut self, label: &str, url: &Url) {
         let Some(w) = self.open.get_mut(label) else {
             return;
@@ -345,8 +306,6 @@ impl Pages {
             w.document.close();
         }
     }
-    /// The engine replaced page label's frame document with an error page of its own (Windows,
-    /// page_frames.rs): the page's document is gone.
     #[cfg_attr(not(windows), allow(dead_code))]
     pub fn frame_replaced(&mut self, label: &str) {
         if let Some(w) = self.open.get_mut(label) {
@@ -359,7 +318,6 @@ impl Pages {
             .get(label)
             .ok_or_else(|| Refusal::new(403, "bad_request"))?;
         let d = &w.document;
-        // Gate cheap metadata before parsing the call or looking for its id.
         let fail = |status, code| Refusal {
             status,
             code,
@@ -415,8 +373,6 @@ impl Pages {
                 }
                 let c: Call =
                     serde_json::from_str(sent.data.get()).map_err(|_| fail(400, "bad_request"))?;
-                // Access (access.rs) answers these natively, for a device page only: a page
-                // core lists has no such methods.
                 let device = w.binding.device.is_some();
                 let params_ok = match c.method.as_str() {
                     "theme.get" | "config.get" => c.params.is_null(),
@@ -425,7 +381,6 @@ impl Pages {
                     "config.set" => c.params.as_object().is_some_and(|p| {
                         p.len() == 1 && p.get("values").is_some_and(Value::is_object)
                     }),
-                    // A native operation, which the router answers (`route.rs`).
                     "native.call" => c.params.as_object().is_some_and(|p| {
                         p.len() == 3
                             && p.get("package").is_some_and(Value::is_string)
@@ -496,7 +451,6 @@ impl Pages {
             }
             "closed" => {
                 w.document.closed = true;
-                // This message itself is forwarded; no second native notification is needed.
                 w.document.closed_notified = true;
                 w.document.waiting.clear();
                 w.document.replies.clear();
@@ -505,8 +459,6 @@ impl Pages {
         }
         Ok(msg)
     }
-    /// Reserve a bounded reply slot. A native eval callback releases it after consumption;
-    /// an unresponsive renderer cannot accumulate an unbounded queue of eval scripts.
     pub fn prepare_delivery(
         &mut self,
         label: &str,
@@ -568,8 +520,6 @@ impl Pages {
         if theme {
             w.document.theme_active = true;
         }
-        // The page may receive the welcome before the eval callback reaches this process.
-        // It can call immediately; reservation still prevents another welcome from queuing.
         if kind == "welcome" {
             w.document.welcome = true;
         }
@@ -605,8 +555,6 @@ impl Pages {
                 if msg["data"]["error"]["code"] != "unavailable" {
                     return Some(call_error(id, "unavailable"));
                 }
-                // A destroyed/unresponsive renderer cannot receive even an error. Close its
-                // native channel rather than leave calls permanently occupying slots.
                 w.document.closed = true;
                 w.document.waiting.clear();
             }
@@ -643,8 +591,6 @@ struct Identity<'a> {
 }
 fn call_id(data: &str) -> Option<String> {
     let identity: Identity<'_> = serde_json::from_str(data).ok()?;
-    // Every UTF-16 code unit can use six bytes as a JSON escape. Reject a larger id
-    // before allocating it, even while identifying an oversized transport refusal.
     if identity.id.get().len() > 64 * 6 + 2 {
         return None;
     }
@@ -676,7 +622,6 @@ struct Hello<'a> {
     versions: Option<&'a RawValue>,
 }
 fn hello_versions(raw: &RawValue) -> bool {
-    // Borrow array items and stop at the seventeenth, before building any Value or Vec.
     struct Versions;
     impl<'de> serde::de::Visitor<'de> for Versions {
         type Value = bool;
@@ -766,7 +711,6 @@ pub fn page_url(url: &str, pages_origin: &str) -> Result<Url, String> {
     Ok(u)
 }
 
-/// The native scheme handler. Its caller supplies the webview label, never request data.
 pub fn serve(
     pages: &mut Pages,
     label: &str,
@@ -798,7 +742,6 @@ fn serve_at(
     let csp = format!("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-src {}; base-uri 'none'; form-action 'none'", w.binding.frame_source());
     #[cfg(feature = "native-test")]
     let csp = if pages.ingress_fixture {
-        // The page scheme as a source: by scheme, or on Windows by its http origin.
         #[cfg(not(windows))]
         let own = format!("{SCHEME}:");
         #[cfg(windows)]
@@ -828,7 +771,6 @@ fn serve_at(
         ),
         ("GET", "/frame.css") => (served(200, "text/css; charset=utf-8", STYLE, csp), None),
         ("GET", "/frame") => {
-            // The frame's address only once the app sees the frame's navigations (frame.js waits).
             if !w.frames_watched {
                 return fail(503, "unavailable");
             }
@@ -1673,7 +1615,6 @@ mod tests {
     fn the_app_document_after_the_frame_closes_the_channel() {
         let mut p = Pages::default();
         let label = p.bind(binding("test/alpha")).unwrap();
-        // The top's first document is the app's own: nothing to close yet.
         p.frame_navigation(&label, &app_url());
         p.begin_document(&label);
         p.frame_navigation(&label, &app_url());
@@ -1682,7 +1623,6 @@ mod tests {
         p.frame_navigation(&label, &url);
         hello(&mut p, &label, Instant::now());
         assert!(!p.document_closed(&label));
-        // Then the app's address again, in the frame or at the top: the page's document is gone.
         p.frame_navigation(&label, &app_url());
         assert!(p.document_closed(&label));
     }
@@ -1698,7 +1638,6 @@ mod tests {
         assert!(!p.document_closed(&label));
         p.frame_replaced(&label);
         assert!(p.document_closed(&label));
-        // A page no longer open is left alone.
         p.unbind(&label);
         p.frame_replaced(&label);
     }
@@ -1708,7 +1647,6 @@ mod tests {
         let mut p = Pages::default();
         let label = p.bind(binding("test/alpha")).unwrap();
         p.begin_document(&label);
-        // Windows: the app hooks the frame's navigations after the webview exists.
         if cfg!(windows) {
             let (s, _) = serve(&mut p, &label, "GET", "/frame", b"");
             assert_eq!(s.status, 503);
@@ -1788,7 +1726,6 @@ mod tests {
             other.set_fragment(Some("other"));
             p.frame_navigation(&label, &other);
             assert!(!p.document_closed(&label));
-            // Dropping the fragment loads a new document.
             let mut next = url.clone();
             next.set_fragment(None);
             p.frame_navigation(&label, &next);
@@ -1822,7 +1759,6 @@ mod tests {
     }
     #[test]
     fn a_page_refuses_the_asset_host_over_https() {
-        // What Windows' CSP source `http://pluxy-app.localhost` also allows, over https at any port.
         let prefix = refused_filter().trim_end_matches('*').to_string();
         for url in [
             "https://pluxy-app.localhost/example/notes/x/index.html",
@@ -1831,7 +1767,6 @@ mod tests {
             "HTTPS://PLUXY-APP.LOCALHOST/x.js",
         ] {
             assert!(refused_request(url), "{url}");
-            // The filter WebView2 is given sees it too.
             assert!(
                 Url::parse(url).unwrap().as_str().starts_with(&prefix),
                 "{url}"
@@ -1854,7 +1789,6 @@ mod tests {
 
     #[test]
     fn a_device_frame_source_allows_the_asset_scheme_as_served() {
-        // Linux and macOS serve the asset scheme by its name; Windows as an http origin.
         for base in ["pluxy-app://localhost/", "http://pluxy-app.localhost/"] {
             let src = asset_source(base);
             let page = Url::parse(&format!(
@@ -1862,7 +1796,6 @@ mod tests {
                 "a".repeat(64)
             ))
             .unwrap();
-            // CSP: a scheme source (`x:`) allows by scheme, a host source by origin.
             let allows = |u: &Url| match src.strip_suffix(':') {
                 Some(scheme) => u.scheme() == scheme,
                 None => u.origin().ascii_serialization() == src,
@@ -1903,7 +1836,6 @@ mod tests {
         ] {
             assert!(!b.on_site(&Url::parse(&other).unwrap()), "{other}");
         }
-        // A core page's binding never matches the asset scheme.
         assert!(!binding("example/notes").on_site(&url));
         let label = p.bind(b).unwrap();
         assert_eq!(p.device_labels("example/notes"), vec![label.clone()]);
@@ -1919,7 +1851,6 @@ mod tests {
         p.frame_navigation(&label, &url);
         hello(&mut p, &label, now);
         assert!(!p.document_closed(&label));
-        // Another release's file is off site: the webview's navigation check refuses it.
         let other = Url::parse(&format!(
             "{base}example/notes/{}/index.html",
             "b".repeat(64)
@@ -1927,7 +1858,6 @@ mod tests {
         .unwrap();
         p.frame_navigation(&label, &other);
         assert!(!p.document_closed(&label));
-        // A second document from its own folder closes the channel.
         p.frame_navigation(&label, &Url::parse(&format!("{folder}other.html")).unwrap());
         assert!(p.document_closed(&label));
     }
@@ -1980,7 +1910,6 @@ mod tests {
             assert_eq!(served.status, 204);
             assert_eq!(msg.unwrap().data["method"], method);
         }
-        // Parameters of the wrong shape never reach the broker.
         for (method, params) in [
             ("resources.status", json!({})),
             ("resources.read", json!("config")),

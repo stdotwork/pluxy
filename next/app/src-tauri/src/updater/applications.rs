@@ -2,10 +2,8 @@
 use super::acl;
 use std::path::Path;
 
-/// The one folder this rule admits.
 pub(super) const APPLICATIONS: &str = "/Applications";
 
-/// What the rule reads of the bundle's folder, or of the bundle, through its descriptor.
 #[derive(Clone, Debug)]
 pub(super) struct Folder {
     pub folder: bool,
@@ -16,33 +14,25 @@ pub(super) struct Folder {
     pub entries: Vec<acl::Entry>,
 }
 
-/// Who root, `admin` and this user are, looked up now.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Ids {
     pub root: [u8; 16],
     pub admin_gid: u32,
     pub admin: [u8; 16],
-    /// This user's UUID.
     pub me: [u8; 16],
-    /// Whether this user is a member of `admin`.
     pub member: bool,
 }
 
-/// Advice for a refusal of the folder.
 const MOVE: &str = "Move pluxy to Applications in your home folder (~/Applications) with Finder, \
                     open it from there, and update then.";
 
-/// Advice for a bundle that is not this user's: a copy made by this user is.
 const COPY: &str = "Copy pluxy to Applications in your home folder (~/Applications) with Finder, \
                     open the copy from there, and update then.";
 
-/// error with the advice every refusal here ends with.
 pub(super) fn advised(error: impl std::fmt::Display) -> String {
     format!("{error}. {MOVE}")
 }
 
-/// The refusal when what the rule reads of path (the folder, the bundle, or who root and `admin`
-/// are) could not be read: error says why.
 pub(super) fn unknown(path: &Path, error: impl std::fmt::Display) -> String {
     format!(
         "Whether only you and this Mac's administrators can change {} is unknown ({error}). {MOVE}",
@@ -50,9 +40,6 @@ pub(super) fn unknown(path: &Path, error: impl std::fmt::Display) -> String {
     )
 }
 
-/// Whether the bundle's folder at path (as resolved, with no link on it), read as f, admits an
-/// update under this rule, with this user and the groups as ids say (an error when a lookup
-/// failed), and the app's data folder on the volume data_dev. The refusal says why.
 pub(super) fn judge(
     path: &Path,
     f: &Folder,
@@ -96,9 +83,6 @@ pub(super) fn judge(
             "it is on another volume than the app's data folder, where the update is staged".into(),
         );
     }
-    // Checked again at every swap through this folder (`app::swap_in`), a rollback's or a
-    // put-back's too: a membership change while a new version accepts itself refuses putting the
-    // earlier version back, failing closed as the kernel would. Rare, and accepted.
     if !ids.member {
         return Err(format!(
             "pluxy is in {APPLICATIONS}, which only administrators can change, and this account \
@@ -108,10 +92,6 @@ pub(super) fn judge(
     Ok(())
 }
 
-/// The bundle at path in `/Applications`, read as b through a descriptor opened in that folder:
-/// it must be a folder this user (my_uid) owns that no one else can write to, and no allow entry
-/// of its access list may give anyone but this user and root (ids) more than reading. The
-/// refusal says why and what to do.
 pub(super) fn judge_bundle(path: &Path, b: &Folder, my_uid: u32, ids: &Ids) -> Result<(), String> {
     let not = |why: String, advice: String| {
         Err(format!(
@@ -162,8 +142,6 @@ mod sys {
         fn mbr_check_membership(user: *const u8, group: *const u8, ismember: *mut c_int) -> c_int;
     }
 
-    /// What is open as f: its kind, owner, group, mode and volume (`fstat`) and its extended
-    /// access list (`acl::entries`), both through the descriptor.
     pub(in super::super) fn folder(f: &File) -> io::Result<Folder> {
         use std::os::unix::fs::MetadataExt;
         let m = f.metadata()?;
@@ -177,13 +155,9 @@ mod sys {
         })
     }
 
-    /// Root's, `admin`'s and this user's UUIDs (`acl::yours` for this user and root), `admin`'s
-    /// group number as `getgrnam` gives it now, and whether this user is a member of `admin`. Any
-    /// lookup that fails is an error.
     pub(in super::super) fn ids() -> Result<Ids, String> {
         let name = c"admin";
         let mut gid = None;
-        // SAFETY: getgrnam_r writes only into g and buf; found points into them or is null.
         let r = acl::sized(|buf| unsafe {
             let mut g: libc::group = std::mem::zeroed();
             let mut found: *mut libc::group = std::ptr::null_mut();
@@ -205,7 +179,6 @@ mod sys {
         }
         let admin_gid = gid.ok_or("there is no group named admin")?;
         let mut admin = [0u8; 16];
-        // SAFETY: admin is 16 writable bytes.
         let r = unsafe { mbr_gid_to_uuid(admin_gid, admin.as_mut_ptr()) };
         if r != 0 {
             return Err(format!(
@@ -218,7 +191,6 @@ mod sys {
             _ => return Err("this user's and root's UUIDs are unknown".into()),
         };
         let mut is = 0;
-        // SAFETY: me and admin are 16-byte UUIDs; is is written on success.
         let r = unsafe { mbr_check_membership(me.as_ptr(), admin.as_ptr(), &mut is) };
         if r != 0 {
             return Err(format!(
@@ -284,7 +256,6 @@ mod tests {
         Path::new(APPLICATIONS)
     }
 
-    /// Refused, with the "not a folder of yours" message saying why.
     fn refused(r: Result<(), String>, why: &str) {
         let e = r.unwrap_err();
         assert!(
@@ -297,11 +268,9 @@ mod tests {
     #[test]
     fn the_stock_applications_folder_is_admitted_for_an_admin() {
         judge(apps(), &stock(), ids(), DEV).unwrap();
-        // Stricter than stock: no group write, or the sticky bit.
         for mode in [0o40755, 0o41775] {
             judge(apps(), &Folder { mode, ..stock() }, ids(), DEV).unwrap();
         }
-        // admin's number is whatever getgrnam says, not 80.
         let other = Ids {
             admin_gid: 501,
             ..ids().unwrap()
@@ -318,7 +287,6 @@ mod tests {
         .unwrap();
     }
 
-    // Each of the rule's conditions failing on its own refuses, and says which.
     #[test]
     fn each_condition_failing_on_its_own_refuses() {
         for (path, why) in [
@@ -358,7 +326,6 @@ mod tests {
             judge(apps(), &Folder { gid: 20, ..stock() }, ids(), DEV),
             "group is 20, not admin (80)",
         );
-        // gid 0 is wheel, not admin.
         refused(
             judge(apps(), &Folder { gid: 0, ..stock() }, ids(), DEV),
             "not admin",
@@ -379,7 +346,6 @@ mod tests {
             ),
             "there is no group named admin",
         );
-        // Membership: the administrators' message, not "not a folder of yours".
         let not_admin = Ids {
             member: false,
             ..ids().unwrap()
@@ -394,13 +360,10 @@ mod tests {
         );
     }
 
-    // An allow entry giving anyone but root or admin a right beyond reading refuses, inherit-only
-    // entries too; deny entries, read-only entries and root's or admin's entries do not.
     #[test]
     fn access_list_entries_are_judged_by_who_and_what_they_allow() {
         let with =
             |entries: Vec<acl::Entry>| judge(apps(), &Folder { entries, ..stock() }, ids(), DEV);
-        // Fine: the usual deny entry, read-only entries, and root's and admin's.
         with(vec![acl::Entry {
             allow: false,
             who: EVERYONE,
@@ -415,7 +378,6 @@ mod tests {
         )])
         .unwrap();
         with(vec![allow(ADMIN, GENERIC_ALL)]).unwrap();
-        // Refused: each right that changes the folder or what is in it, for staff.
         for right in [
             ADD_FILE,
             ADD_SUBDIRECTORY,
@@ -434,12 +396,8 @@ mod tests {
                 "entry 0 of its access list (`ls -le` shows it) lets another account change it or what is in it",
             );
         }
-        // Group 0 (wheel) is not root: compared by UUID, not by number.
         refused(with(vec![allow(WHEEL, ADD_FILE)]), "entry 0");
-        // This user's own entry counts as another account's here: the rule admits root and admin.
         refused(with(vec![allow(ME, ADD_FILE)]), "entry 0");
-        // An inherit-only entry that gives what is copied in later write (`write`, the file
-        // meaning of bit 2), behind a harmless entry.
         refused(
             with(vec![
                 allow(EVERYONE, LIST),
@@ -454,9 +412,6 @@ mod tests {
         );
     }
 
-    // The bundle in /Applications: this user's folder that no one else can write to, with no
-    // allow entry for anyone but this user and root beyond reading. Each refusal says why and
-    // what to do: copy a bundle that is not yours, remove others' write or the entry.
     #[test]
     fn a_bundle_must_be_yours_alone_with_no_entry_for_others() {
         let p = Path::new("/Applications/pluxy.app");
@@ -537,7 +492,6 @@ mod tests {
         }
     }
 
-    /// What a command prints, trimmed; its status and output in the panic if it fails.
     #[cfg(target_os = "macos")]
     fn out(cmd: &str, args: &[&str]) -> String {
         let o = std::process::Command::new(cmd).args(args).output().unwrap();
@@ -550,7 +504,6 @@ mod tests {
         text.trim().to_string()
     }
 
-    /// A UUID as `dsmemberutil` prints it.
     #[cfg(target_os = "macos")]
     fn shown(u: &[u8; 16]) -> String {
         let h: String = u.iter().map(|b| format!("{b:02X}")).collect();
@@ -564,12 +517,6 @@ mod tests {
         )
     }
 
-    // The calls the rule makes, on the real /Applications of a GitHub-hosted macOS runner, whose
-    // user is an administrator: they read the stock folder (root, admin, 0775, no access list
-    // entry), the well-known UUIDs of root and admin, admin's gid 80 and the membership, each as
-    // written out here and as the system's own tools show it (`stat`, `ls -le`, `dsmemberutil`,
-    // `dscl`, `dseditgroup`), and the rule admits the folder. The tools' output is in every
-    // failure message. (The native update session adds and removes entries with sudo.)
     #[cfg(target_os = "macos")]
     #[test]
     fn the_real_applications_folder_reads_as_the_systems_tools_show_it() {
@@ -595,7 +542,6 @@ mod tests {
             stat,
             "{shown_by}"
         );
-        // `ls -le` prints one ` <n>: ` line per entry.
         let listed = out("/bin/ls", &["-lde", APPLICATIONS])
             .lines()
             .skip(1)
@@ -629,7 +575,6 @@ mod tests {
             &["-o", "checkmember", "-m", &user, "admin"],
         );
         assert_eq!(ids.member, member.starts_with("yes"), "{member}");
-        // Written out: the stock folder and the well-known identities.
         assert_eq!(
             (f.folder, f.uid, f.gid, f.mode, f.entries.len()),
             (true, 0, 80, 0o40775, 0),
@@ -647,7 +592,6 @@ mod tests {
         assert!(ids.member, "{member}");
         judge(Path::new(APPLICATIONS), &f, Ok(ids), f.dev)
             .unwrap_or_else(|e| panic!("{e}\n{f:?}\n{shown_by}"));
-        // The folder is root's on the read-only system volume's root, above it.
         let up = out("/usr/bin/stat", &["-f", "%Su %Sg %Lp", "/"]);
         assert!(up.starts_with("root wheel"), "/: {up}");
     }

@@ -16,8 +16,6 @@ import (
 	"github.com/stdotwork/pluxy/next/sdk"
 )
 
-// An account with no Cloud Code project yet is onboarded on its default tier, and the login
-// waits for onboarding to finish.
 func TestFindProjectOnboards(t *testing.T) {
 	srv := agtest.New(t)
 	srv.NoProject, srv.OnboardPolls = true, 1
@@ -42,8 +40,6 @@ func TestFindProjectOnboards(t *testing.T) {
 	}
 }
 
-// A renewal keeps the refresh token Google does not send again, and the project the credential
-// holds.
 func TestRefreshKeepsLogin(t *testing.T) {
 	srv := agtest.New(t)
 	access, rt := srv.Grant()
@@ -62,8 +58,6 @@ func TestRefreshKeepsLogin(t *testing.T) {
 	}
 }
 
-// An account whose credential holds no client secret, as one imported from today's auth folder
-// does not (only the project), renews with the Antigravity app's built-in OAuth client.
 func TestRefreshUsesTheAppsClient(t *testing.T) {
 	srv := agtest.New(t)
 	access, rt := srv.Grant()
@@ -83,8 +77,6 @@ func TestRefreshUsesTheAppsClient(t *testing.T) {
 	}
 }
 
-// A credential made by a login that asked for the secret still renews with the built-in one, and
-// the renewed credential no longer holds the typed one.
 func TestRefreshDropsTheTypedSecret(t *testing.T) {
 	srv := agtest.New(t)
 	access, rt := srv.Grant()
@@ -102,7 +94,6 @@ func TestRefreshDropsTheTypedSecret(t *testing.T) {
 	}
 }
 
-// A login asks for no input to start: the app's client secret is built in.
 func TestLoginAsksForNoInput(t *testing.T) {
 	for _, m := range loginMethods {
 		if len(m.Inputs) != 0 {
@@ -111,9 +102,6 @@ func TestLoginAsksForNoInput(t *testing.T) {
 	}
 }
 
-// A 429 is a used-up quota when Google says so, or when the wait it asks for is long; otherwise
-// it is a rate limit, with the wait Google names. It holds back only the model, as today's core
-// cools only the model that answered, except a used-up credit balance, which is the account's.
 func TestRateLimitOrQuota(t *testing.T) {
 	for _, c := range []struct {
 		name, body string
@@ -137,10 +125,6 @@ func TestRateLimitOrQuota(t *testing.T) {
 	}
 }
 
-// A declaration's JSON Schema reaches Cloud Code as parameters in the subset it takes, as today's
-// core sends it: local $refs inlined, constraints and enums as description hints, a type list as
-// a nullable type, other keywords removed, property names kept. The expected output is today's
-// core's for the same schema (corpus case tool-schema-forms).
 func TestCleanTools(t *testing.T) {
 	in := `[{"functionDeclarations":[{"name":"f","parametersJsonSchema":{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","additionalProperties":false,
 		"properties":{"pattern":{"type":"string","pattern":"^a"},"where":{"$ref":"#/$defs/place"},"mode":{"const":"fast"},"note":{"type":["string","null"],"description":"Optional note"}},
@@ -159,15 +143,6 @@ func TestCleanTools(t *testing.T) {
 	}
 }
 
-// Cloud Code's schema has no allOf (Google's published Schema lists anyOf and no allOf), so each
-// allOf merges into the schema that holds it, as today's core merges it: the branches' required
-// names join the schema's, and every other key a branch has fills the same key where the schema
-// lacks it, recursively, the schema's own value winning. The merge comes after the description
-// hints and before unions and type lists are flattened, and deepest first, so the result is the
-// same as today's core's. Each expected value is today's core's output for the schema: its
-// executor's tool cleaning (sanitizeAntigravityToolSchemaDocumentForModel) for
-// other models, Gemini 3 Pro and Claude, and CleanJSONSchemaForAntigravityResponse for a response
-// schema.
 func TestAllOfMerged(t *testing.T) {
 	for _, c := range []struct {
 		name, schema                   string
@@ -307,11 +282,6 @@ func TestAllOfMerged(t *testing.T) {
 	}
 }
 
-// Google's Schema type, the one Cloud Code's response_schema and function declarations take, has a
-// title field, so a response schema keeps every title the client wrote, as today's core does
-// (CleanJSONSchemaForAntigravityResponse removes none). A function's parameters keep titles only
-// for Claude and Gemini 3 Pro, and a function declaration's response schema follows the same rule
-// (today's core cleans it as it cleans parameters). Each expected value is today's core's output.
 func TestTitleKept(t *testing.T) {
 	for _, c := range []struct{ name, schema, response string }{
 		{"root, properties and a property named title", `{"properties":{"a":{"title":"A","type":"string"},"title":{"title":"Kind","type":"string"}},"required":["a"],"title":"Resp","type":"object"}`,
@@ -329,7 +299,6 @@ func TestTitleKept(t *testing.T) {
 			}
 		})
 	}
-	// A function declaration's response schema: other models lose titles, Gemini 3 Pro and Claude keep them.
 	in := `[{"functionDeclarations":[{"name":"f","parameters":{"type":"object","properties":{"a":{"type":"string"}},"required":["a"]},` +
 		`"response":{"type":"object","title":"Resp","properties":{"a":{"type":"string","title":"A"}},"required":["a"]}}]}]`
 	for _, m := range []struct {
@@ -356,15 +325,6 @@ func TestTitleKept(t *testing.T) {
 	}
 }
 
-// Cloud Code's schema has no if, then or else, but a property that only a `then` or `else` declares
-// is one the client accepts, so each conditional's properties merge into the schema that holds it
-// before the keywords go, as today's core merges them (mergeConditionals): a property the schema
-// already has is kept as it is, `then` before `else`, deepest first. Only properties move; a
-// conditional's required names, and every other key it has, are dropped. The merge comes after the
-// description hints and before allOf is merged, so a model sees the conditional properties as plain
-// optional ones. Each expected value is today's core's output for the schema: its executor's tool
-// cleaning for other models, Gemini 3 Pro and Claude, and CleanJSONSchemaForAntigravityResponse
-// for a response schema.
 func TestConditionalsMerged(t *testing.T) {
 	for _, c := range []struct {
 		name, schema                   string
@@ -479,8 +439,6 @@ func TestConditionalsMerged(t *testing.T) {
 	}
 }
 
-// An allOf that is not a list is no JSON Schema, and Cloud Code takes no allOf: it is removed.
-// Today's core keeps it as a property named allOf instead.
 func TestAllOfNotAList(t *testing.T) {
 	schema := `{"type":"object","properties":{"a":{"type":"string"}},"required":["a"],"allOf":{"properties":{"b":{"type":"string"}}}}`
 	want := `{"type":"object","properties":{"a":{"type":"string"}},"required":["a"]}`
@@ -491,11 +449,8 @@ func TestAllOfNotAList(t *testing.T) {
 	}
 }
 
-// A Google error that echoes a token or the client secret issued or used after the token
-// exchange does not carry it out: core does not know the new credential yet, so it cannot redact
-// it. Covers the login's user-info and project calls and renewal's project discovery.
 func TestErrorsHideNewTokens(t *testing.T) {
-	var seen string // the token the echoing call was sent
+	var seen string
 	echo := func(path string) func(http.ResponseWriter, *http.Request) bool {
 		return func(w http.ResponseWriter, r *http.Request) bool {
 			if r.URL.Path != path {
@@ -544,8 +499,6 @@ func TestErrorsHideNewTokens(t *testing.T) {
 	check("renewal", err, seen, clientSecret)
 }
 
-// An error event after the reply began is not retry-safe: the model already ran. One that comes
-// first keeps the retryability its status gives.
 func TestStreamErrorAfterOutput(t *testing.T) {
 	text := `data: {"response":{"candidates":[{"content":{"role":"model","parts":[{"text":"Hel"}]}}],"usageMetadata":{"promptTokenCount":3,"candidatesTokenCount":5}}}` + "\n\n"
 	limit := `data: {"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"Rate limited."}}` + "\n\n"
@@ -565,8 +518,6 @@ type discard struct{}
 
 func (discard) Send(llm.Event) error { return nil }
 
-// The goroutine that forwards login input ends once the login's context is cancelled, even with
-// input it cannot hand over: nothing reads the inputs after the login ends.
 func TestForwardInputsStops(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	input := func(ctx context.Context) (map[string]string, error) {
@@ -576,7 +527,6 @@ func TestForwardInputsStops(t *testing.T) {
 		return map[string]string{"redirect_url": "x"}, nil
 	}
 	forwardInputs(ctx, input)
-	// Let the forwarder fill the inputs and block handing over the next one.
 	time.Sleep(50 * time.Millisecond)
 	cancel()
 	deadline := time.Now().Add(2 * time.Second)

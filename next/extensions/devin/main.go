@@ -649,7 +649,6 @@ func connectMessage(raw []byte, secrets []string) (string, []byte) {
 }
 
 func statusError(status int, msg string, raw []byte, retryAfterHeader string) *llm.Error {
-	retryAfterHeader = strings.TrimSpace(retryAfterHeader)
 	if msg == "" {
 		msg = fmt.Sprintf("Devin answered %d %s", status, http.StatusText(status))
 	}

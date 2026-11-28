@@ -1,41 +1,26 @@
-//! macOS: the extended access lists of the folders an update goes through, judged by the rights
-//! an entry gives another account rather than refused for having any entry. On macOS a list is
-//! read before the mode bits and is independent of them, so a folder of this user's with no group
-//! or other write can still let another account add, remove or rename what is in it. Stock home
-//! folders carry deny entries (`group:everyone deny delete` on `~`, `~/Library` and
-//! `~/Library/Application Support`), which take rights away and are fine.
+//! On macOS a list is read before the mode bits and is independent of them. Stock home folders
+//! carry deny entries (`group:everyone deny delete` on `~`, `~/Library` and
+//! `~/Library/Application Support`). Qualifiers are compared as the UUIDs they are stored as,
+//! never as numbers, which would take group 0 for user 0.
 //!
-//! An allow entry is fine only when it is for one of the accounts allowed (this user and root)
-//! or gives nothing beyond reading (`READ_ONLY`): every other right, the kernel's generic write
-//! and generic all and a bit no one knows of today included, counts as a change. Entries that
-//! apply only to what is made inside (inherit-only) count too: they reach what is made there
-//! later. Qualifiers are compared as the UUIDs they are stored as, never as numbers, which would
-//! take group 0 for user 0.
-//!
-//! On Linux, the tests' build, nothing is read: a POSIX access list's mask is the group bits, so
-//! the modes the callers check already shut every named entry out of writing.
+//! On Linux a POSIX access list's mask is the group bits, so the modes the callers check already
+//! shut every named entry out of writing.
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
-/// The rights an allow entry may give someone else and still let them change nothing: read or
-/// list (1), execute or search (3), readattr (7), readextattr (9), readsecurity (11),
+/// read or list (1), execute or search (3), readattr (7), readextattr (9), readsecurity (11),
 /// synchronize (20), and the kernel's generic execute (22) and generic read (24), which it
-/// expands to execute and to the four read rights. Any other bit, one no one knows of today too,
-/// counts as a change.
+/// expands to execute and to the four read rights.
 pub(super) const READ_ONLY: u64 =
     1 << 1 | 1 << 3 | 1 << 7 | 1 << 9 | 1 << 11 | 1 << 20 | 1 << 22 | 1 << 24;
 
-/// One entry of an extended access list, with its qualifier as the UUID it is stored as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Entry {
-    /// An allow entry; anything else is a deny entry.
     pub allow: bool,
     pub who: [u8; 16],
     pub rights: u64,
-    /// It applies only to what is made inside the folder.
     pub only_inherit: bool,
 }
 
-/// The first allow entry of entries that gives someone not in allowed a right beyond reading.
 pub(super) fn admits_others<'a>(
     entries: &'a [Entry],
     allowed: &[[u8; 16]],
@@ -46,8 +31,6 @@ pub(super) fn admits_others<'a>(
         .find(|(_, e)| e.allow && e.rights & !READ_ONLY != 0 && !allowed.contains(&e.who))
 }
 
-/// Why entries let another account than those allowed change what holds them, if they do: which
-/// entry, as `ls -le` numbers it.
 pub(super) fn others(entries: &[Entry], allowed: &[[u8; 16]]) -> Option<String> {
     admits_others(entries, allowed).map(|(i, e)| {
         format!(
@@ -64,13 +47,11 @@ pub(super) fn others(entries: &[Entry], allowed: &[[u8; 16]]) -> Option<String> 
 #[cfg(target_os = "macos")]
 pub(super) use sys::{entries, sized, yours};
 
-/// No extended access lists here (Linux, the tests' build): none to read.
 #[cfg(not(target_os = "macos"))]
 pub(super) fn entries(_: &std::fs::File) -> std::io::Result<Vec<Entry>> {
     Ok(vec![])
 }
 
-/// No extended access lists here: no one to compare their entries with.
 #[cfg(not(target_os = "macos"))]
 pub(super) fn yours() -> Result<Vec<[u8; 16]>, String> {
     Ok(vec![])
@@ -85,14 +66,10 @@ mod sys {
     use std::os::fd::AsRawFd;
     use std::os::raw::c_int;
 
-    /// `acl_type_t`'s `ACL_TYPE_EXTENDED` (`sys/acl.h`).
     const ACL_TYPE_EXTENDED: c_int = 0x0000_0100;
-    /// `acl_entry_id_t`'s `ACL_FIRST_ENTRY` and `ACL_NEXT_ENTRY`.
     const ACL_FIRST_ENTRY: c_int = 0;
     const ACL_NEXT_ENTRY: c_int = -1;
-    /// `acl_tag_t`'s `ACL_EXTENDED_DENY`; every other tag is taken as allow.
     const ACL_EXTENDED_DENY: c_int = 2;
-    /// `acl_flag_t`'s `ACL_ENTRY_ONLY_INHERIT`.
     const ACL_ENTRY_ONLY_INHERIT: c_int = 1 << 8;
 
     extern "C" {
@@ -107,12 +84,8 @@ mod sys {
         fn mbr_uid_to_uuid(uid: libc::uid_t, uu: *mut u8) -> c_int;
     }
 
-    /// Every entry of the extended access list of what is open as f, inherit-only ones too: none
-    /// when it has no list (`ENOENT`). Any other failure is an error.
     pub(in super::super) fn entries(f: &File) -> io::Result<Vec<Entry>> {
-        // SAFETY: the calling thread's errno, cleared so a missing list is told from a failure.
         unsafe { *libc::__error() = 0 };
-        // SAFETY: f is an open descriptor; a list given back is freed below.
         let acl = unsafe { acl_get_fd_np(f.as_raw_fd(), ACL_TYPE_EXTENDED) };
         if acl.is_null() {
             let e = io::Error::last_os_error();
@@ -125,8 +98,6 @@ mod sys {
         let mut out = vec![];
         let mut entry = std::ptr::null_mut();
         let mut which = ACL_FIRST_ENTRY;
-        // SAFETY: acl is a valid list; each entry and flagset points into it; the qualifier
-        // acl_get_qualifier gives back is freed once; acl is freed once, after the loop.
         let read = unsafe {
             loop {
                 if acl_get_entry(acl, which, &mut entry) != 0 {
@@ -162,14 +133,10 @@ mod sys {
                 });
             }
         };
-        // SAFETY: acl came from acl_get_fd_np and is freed once.
         unsafe { acl_free(acl) };
         read.map(|()| out)
     }
 
-    /// Runs call with a buffer of 16 KiB, doubled while call says it is too small (`ERANGE`), up
-    /// to 1 MiB, and gives back what call last returned (0 or an error number): for the `get*_r`
-    /// lookups.
     pub(in super::super) fn sized(mut call: impl FnMut(&mut [libc::c_char]) -> c_int) -> c_int {
         let mut len = 16 << 10;
         loop {
@@ -182,14 +149,10 @@ mod sys {
         }
     }
 
-    /// The UUIDs of the accounts whose entries may give any right: this user and root, in that
-    /// order. Refused when this user has no account (`getpwuid_r`), since `mbr_uid_to_uuid` makes
-    /// one up for an unknown user, or when a lookup fails.
+    /// `mbr_uid_to_uuid` makes one up for an unknown user.
     pub(in super::super) fn yours() -> Result<Vec<[u8; 16]>, String> {
-        // SAFETY: geteuid has no preconditions.
         let me = unsafe { libc::geteuid() };
         let mut known = false;
-        // SAFETY: getpwuid_r writes only into pw and buf; found points into them or is null.
         let r = sized(|buf| unsafe {
             let mut pw: libc::passwd = std::mem::zeroed();
             let mut found: *mut libc::passwd = std::ptr::null_mut();
@@ -208,7 +171,6 @@ mod sys {
         }
         let uuid = |uid: libc::uid_t| {
             let mut u = [0u8; 16];
-            // SAFETY: u is 16 writable bytes.
             match unsafe { mbr_uid_to_uuid(uid, u.as_mut_ptr()) } {
                 0 => Ok(u),
                 e => Err(format!(
@@ -229,7 +191,6 @@ pub(super) mod tests {
     pub(in super::super) const ROOT: [u8; 16] = [
         0xFF, 0xFF, 0xEE, 0xEE, 0xDD, 0xDD, 0xCC, 0xCC, 0xBB, 0xBB, 0xAA, 0xAA, 0, 0, 0, 0,
     ];
-    /// The wheel group (gid 0): a qualifier that a number-based check would take for root.
     pub(in super::super) const WHEEL: [u8; 16] = [
         0xAB, 0xCD, 0xEF, 0xAB, 0xCD, 0xEF, 0xAB, 0xCD, 0xEF, 0xAB, 0xCD, 0xEF, 0, 0, 0, 0,
     ];
@@ -240,7 +201,6 @@ pub(super) mod tests {
         0xAB, 0xCD, 0xEF, 0xAB, 0xCD, 0xEF, 0xAB, 0xCD, 0xEF, 0xAB, 0xCD, 0xEF, 0, 0, 0, 0x0C,
     ];
 
-    // acl_perm_t's bits for a folder (sys/acl.h), and the kernel's generic ones (kauth.h).
     pub(in super::super) const LIST: u64 = 1 << 1;
     pub(in super::super) const ADD_FILE: u64 = 1 << 2;
     pub(in super::super) const SEARCH: u64 = 1 << 3;
@@ -269,9 +229,6 @@ pub(super) mod tests {
         }
     }
 
-    // An allow entry for anyone but this user or root that gives a right beyond reading is
-    // refused, inherit-only ones too; deny entries (the stock `everyone deny delete`), read-only
-    // allow entries and this user's or root's own entries are fine.
     #[test]
     fn entries_are_judged_by_who_and_what_they_allow() {
         let yours = [ME, ROOT];
@@ -316,9 +273,7 @@ pub(super) mod tests {
                 assert_eq!(why.ends_with("what is put in it"), only, "{why}");
             }
         }
-        // Group 0 is not root: compared by UUID, its entry counts.
         assert!(others(&[entry(true, WHEEL, ADD_FILE, false)], &yours).is_some());
-        // Nothing allowed (a lookup gave no one): any write entry counts, even this user's.
         assert!(others(&[entry(true, ME, ADD_FILE, false)], &[]).is_some());
     }
 }

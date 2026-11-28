@@ -35,25 +35,17 @@ use appimage as format;
 #[cfg(windows)]
 use exe as format;
 
-/// The updater's name for this system's artifact.
 use format::TARGET;
-/// How long a new version has to accept itself.
 const ACCEPT_WITHIN: Duration = Duration::from_secs(90);
-/// Kept copies of earlier versions, newest first; older ones are deleted.
 const KEEP: usize = 3;
-/// Most entries an update's archive may hold (`bundle.rs`, `set.rs`).
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 const MAX_ENTRIES: usize = 4096;
-/// Most bytes its files may hold, unpacked.
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 const MAX_BYTES: u64 = 1 << 30;
 const EVENT: &str = "pluxy-app-update";
 
-/// What the update is doing now.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Task {
-    /// idle, confirming (a rollback waits for its native confirmation), downloading, verifying,
-    /// installing, restarting, failed or cancelled.
     pub phase: &'static str,
     pub version: Option<String>,
     pub downloaded: u64,
@@ -70,68 +62,51 @@ impl Task {
     }
 }
 
-/// A version of the app and the digest of its installed copy: the SHA-256 of the AppImage or the
-/// program, or of an app bundle's tree (`app.rs`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pinned {
     pub version: String,
     pub sha256: String,
 }
 
-/// An install waiting for its new version to accept itself (`pending.json`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Pending {
     format: u32,
-    /// update or rollback; on Windows also put-back, the kept set going back in place of a new
-    /// version that did not start.
     kind: String,
     from: Pinned,
     to: Pinned,
-    /// The installed copy: the AppImage, the program set's folder or the app bundle. Its name on
-    /// disk is the one format 1 gave it on Linux.
     #[serde(rename = "appimage")]
     installed: PathBuf,
     nonce: String,
-    /// Windows: the parts the install moves and where from (`set::Moves`), recorded before any
-    /// is moved, so a start after a crash can finish or undo them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     moves: Option<set::Moves>,
 }
 
-/// What the new version writes once it accepts itself (`accepted.json`).
 #[derive(Serialize, Deserialize)]
 struct Accepted {
     nonce: String,
     version: String,
 }
 
-/// The last install's outcome (`last.json`), as the page shows it.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Last {
-    /// installed, rolled-back or failed.
     pub result: String,
     pub detail: String,
 }
 
 #[derive(Default, Serialize, Deserialize)]
 struct History {
-    /// Versions that ran here, newest first, each with a kept copy.
     kept: Vec<Pinned>,
 }
 
-/// The restart a finished install asked for.
 pub struct Restart {
     dir: PathBuf,
     pending: Pending,
 }
 
 pub struct State {
-    /// Why the updater plugin was not registered at startup; Ok when it was.
     plugin: Result<(), String>,
     task: Mutex<Task>,
     cancel: AtomicBool,
-    /// The digest of the installed copy this process started from, taken once at startup
-    /// (`record_started_from`): only that copy is kept as this version.
     started_from: std::sync::OnceLock<Result<String, String>>,
 }
 
@@ -149,8 +124,6 @@ impl State {
     }
 }
 
-/// What the window shows: whether an update can be installed now and, if not, why; the task;
-/// the last outcome; the versions it can go back to.
 #[derive(Clone, Serialize)]
 pub struct View {
     pub available: bool,
@@ -165,9 +138,6 @@ fn sha256(bytes: &[u8]) -> String {
     crate::artifact::hex(&Sha256::digest(bytes))
 }
 
-/// The updates folder: kept copies, the pending install, history. On Windows in the app's local
-/// data folder, on a fixed local drive, so kept program sets stay on this machine when the
-/// profile roams; elsewhere in its data folder.
 fn dir(app: &AppHandle) -> Result<PathBuf, String> {
     #[cfg(windows)]
     let data = app.path().app_local_data_dir();
@@ -179,28 +149,21 @@ fn dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-/// The updates folder, for the native test.
 #[cfg_attr(not(feature = "native-test"), allow(dead_code))]
 pub(crate) fn updates_dir(app: &AppHandle) -> Result<PathBuf, String> {
     dir(app)
 }
 
-/// Where the kept copy of p is: `updates/kept/<version>-<digest>` and the format's ending.
 pub(crate) fn kept_path(dir: &Path, p: &Pinned) -> PathBuf {
     dir.join("kept")
         .join(format!("{}-{}{}", p.version, p.sha256, format::SUFFIX))
 }
 
-/// The installed copy this process runs from, as the updater sees it (the AppImage, the program
-/// or the app bundle), if it can tell. For the native test.
 #[cfg_attr(not(feature = "native-test"), allow(dead_code))]
 pub(crate) fn installed_here(app: &AppHandle) -> Option<PathBuf> {
     format::here(app)
 }
 
-/// The digest an installed copy is pinned by (see `Pinned`). For the native test, and on Windows
-/// for the version an update starts, to check it runs from the copy the update named
-/// (`instance`).
 #[cfg_attr(not(any(windows, feature = "native-test")), allow(dead_code))]
 pub(crate) fn digest(path: &Path) -> Result<String, String> {
     format::digest(path)
@@ -235,20 +198,16 @@ fn private_dir(path: &Path) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// A file (or folder) this user owns, not a link, that no one else can write to: one a package
-/// manager or another user keeps is not this updater's to replace.
 #[cfg(unix)]
 fn check_owned(path: &Path, folder: bool) -> Result<(), String> {
     let m = fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
     owned_as(&m, path, folder)
 }
 
-/// `check_owned` on m, what was read of path (through an open descriptor, say).
 #[cfg(unix)]
 fn owned_as(m: &fs::Metadata, path: &Path, folder: bool) -> Result<(), String> {
     use std::os::unix::fs::MetadataExt;
     let kind_ok = if folder { m.is_dir() } else { m.is_file() };
-    // SAFETY: geteuid has no preconditions.
     let me = unsafe { libc::geteuid() };
     if !kind_ok || m.uid() != me || m.mode() & 0o022 != 0 {
         return Err(format!(
@@ -261,8 +220,6 @@ fn owned_as(m: &fs::Metadata, path: &Path, folder: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Why this build has no updater, if it has none: the plugin was not registered at startup, or
-/// the updater gate refuses now. Run before every use of the plugin.
 fn gate(app: &AppHandle) -> Result<(), String> {
     let not = |e: String| format!("The updater is not configured: {e}");
     app.state::<App>().updater.plugin.clone().map_err(not)?;
@@ -272,13 +229,10 @@ fn gate(app: &AppHandle) -> Result<(), String> {
         .map_err(not)
 }
 
-/// How this copy of the app was installed, as far as updating it goes: the copy this user keeps
-/// (the AppImage, the program or the app bundle), or why it cannot be updated from here.
 pub fn provenance(app: &AppHandle) -> Result<PathBuf, String> {
     format::provenance(app)
 }
 
-/// The newer app release the feed offers on the current channel, with this system's artifact.
 fn offered(app: &AppHandle) -> Result<Option<(Release, UpdateArtifact)>, String> {
     let latest = app
         .state::<App>()
@@ -350,8 +304,6 @@ fn idle() -> Task {
     }
 }
 
-/// Sends the task alone: progress and phase changes cost no gate, installation check or history
-/// read. The window asks for the whole view (`app_update_get`) once a task ends.
 fn emit_task(app: &AppHandle) {
     let task = app.state::<App>().updater.task.lock().unwrap().clone();
     let _ = app.emit_to(
@@ -366,10 +318,6 @@ fn set_task(app: &AppHandle, f: impl FnOnce(&mut Task)) {
     emit_task(app);
 }
 
-/// Takes the task for t, unless an update or a rollback already runs (or waits for its
-/// confirmation), and clears a cancel left over from an earlier one. The clearing happens under
-/// the task's lock, which Cancel Download also holds when it sets the flag: a cancel arrives
-/// either before this task exists (refused) or after the flag was cleared (kept).
 fn claim(task: &Mutex<Task>, cancel: &AtomicBool, t: Task) -> Result<(), String> {
     let mut current = task.lock().unwrap();
     if current.running() {
@@ -380,8 +328,6 @@ fn claim(task: &Mutex<Task>, cancel: &AtomicBool, t: Task) -> Result<(), String>
     Ok(())
 }
 
-/// Takes, once, the digest of the installed copy this process started from. Call after the app
-/// state exists.
 pub fn record_started_from(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
@@ -416,8 +362,6 @@ pub fn app_update_get(webview: Webview) -> Result<View, String> {
     Ok(view(webview.app_handle()))
 }
 
-/// "Update Now": downloads, checks and installs the newer release, then restarts the app.
-/// Returns once it has started; the window hears `pluxy-app-update` as it goes.
 #[tauri::command]
 pub fn app_update_start(webview: Webview) -> Result<(), String> {
     trusted(&webview)?;
@@ -455,8 +399,6 @@ pub fn app_update_start(webview: Webview) -> Result<(), String> {
     Ok(())
 }
 
-/// "Cancel Download": stops a download, within the download's read timeout at most; once the
-/// update is checked and installing, it finishes.
 #[tauri::command]
 pub fn app_update_cancel(webview: Webview) -> Result<(), String> {
     trusted(&webview)?;
@@ -492,8 +434,6 @@ fn install(
         .endpoints(vec![tauri::Url::parse(&feed).map_err(|e| e.to_string())?])
         .and_then(|b| b.build())
         .map_err(|e| format!("The updater could not start: {e}"))?;
-    // The plugin's own checks of the announced release: the default comparator (newer than
-    // this version only), and the signature must carry the announced version.
     let raw = serde_json::json!({
         "version": release.version,
         "pub_date": release.published,
@@ -528,8 +468,6 @@ fn install(
         return Err("cancelled".into());
     }
     let dir = dir(app)?;
-    // The verified bytes, checked as this format's and made ready to put in place (on macOS,
-    // unpacked into a staging folder recorded in dir).
     let staged = format::stage(installed, bytes, &release.version, &dir)?;
     if st.updater.cancel.load(Ordering::SeqCst) {
         return Err("cancelled".into());
@@ -541,12 +479,8 @@ fn install(
         version: release.version.clone(),
         sha256: staged.digest().to_string(),
     };
-    // Checked before the pending record is written, so a refusal leaves none behind.
     provenance(app)?;
     let pending = pending(&dir, "update", from, to.clone(), installed, moves(&staged))?;
-    // The app's own replace of what the plugin just verified: on Linux and macOS the installed
-    // copy is the old one or the new one; on Windows the set is a mix of the two while its parts
-    // move, which a failure undoes here and a crash at the next start (`set.rs`).
     if let Err(e) = format::swap_in(installed, staged, &dir) {
         failed(&dir, &pending);
         return Err(format!("The update could not be installed: {e}"));
@@ -555,7 +489,6 @@ fn install(
     Ok(Restart { dir, pending })
 }
 
-/// The move list of staged, which the pending record carries (Windows; none elsewhere).
 #[cfg(windows)]
 fn moves(staged: &format::Staged) -> Option<set::Moves> {
     Some(staged.moves())
@@ -589,10 +522,6 @@ fn pending(
     Ok(p)
 }
 
-/// Windows: refused while `pending.json` records an install that is not finished, which writing
-/// a new one would lose: another install's (two installs of one identifier share the updates
-/// folder; theirs is left alone), or one of this install's with parts still aside. Checked with
-/// the installation (`exe::provenance`), before any download, and again as the record is written.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn open_record(dir: &Path, installed: &Path) -> Result<(), String> {
     let Some(p) = read_json::<Pending>(&dir.join("pending.json")) else {
@@ -621,8 +550,6 @@ fn open_record(dir: &Path, installed: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// After a replace that failed: the pending record goes, unless (Windows) parts it moved are
-/// still aside, which the next start puts back by it.
 fn failed(dir: &Path, p: &Pending) {
     if p.moves
         .as_ref()
@@ -639,10 +566,6 @@ fn nonce() -> Result<String, String> {
     Ok(crate::artifact::hex(&nonce))
 }
 
-/// Keeps a copy of the installed copy this version started from, pinned by its digest, as the
-/// version to go back to; returns that pin. started is the digest taken when this version
-/// started: a copy replaced since is not this version and is not kept under its name. The kept
-/// copy is checked against the pin once made.
 fn keep(dir: &Path, installed: &Path, version: &str, started: &str) -> Result<Pinned, String> {
     let pin = Pinned {
         version: version.into(),
@@ -675,16 +598,12 @@ fn keep(dir: &Path, installed: &Path, version: &str, started: &str) -> Result<Pi
     Ok(pin)
 }
 
-/// Drops the oldest kept versions beyond `KEEP`, history entry and copy. Run only once the
-/// install they were kept for has replaced the installed copy: until then a failed replace must
-/// leave every earlier version it could roll back to.
 fn evict(dir: &Path) {
     let mut h = history(dir);
     let old = h.kept.split_off(KEEP.min(h.kept.len()));
     if old.is_empty() {
         return;
     }
-    // History first: a copy without an entry is harmless, an entry without its copy is not.
     if write_json(&dir.join("history.json"), &h).is_ok() {
         for p in old {
             format::remove(&kept_path(dir, &p));
@@ -692,11 +611,6 @@ fn evict(dir: &Path) {
     }
 }
 
-/// Puts the kept copy of the version an install came from back, if it still has its digest.
-/// The pending install is over either way. On Windows the put-back moves the set part by part,
-/// so it is recorded first as an install of its own (`put-back`, from the version that did not
-/// start to the kept one, with its move list): should it stop part way, the next start finishes
-/// it (`set::recover`), and its record stays until then.
 fn restore(dir: &Path, p: &Pending) -> Result<(), String> {
     let kept = kept_path(dir, &p.from);
     let mut put_back = None;
@@ -724,18 +638,11 @@ fn restore(dir: &Path, p: &Pending) -> Result<(), String> {
     outcome
 }
 
-/// After an install: the app stops as Quit stops it (its tools, its managed runtimes and its own
-/// core, in that order; detached launches run on), keeping its profile lock and its tray; a
-/// thread of its own then starts the new version, hands the profile to it, and waits for it to
-/// accept itself (`supervise`) before the app exits.
 fn restart_into(app: &AppHandle, restart: Restart) {
     set_task(app, |t| t.phase = "restarting");
     let app = app.clone();
     std::thread::spawn(move || {
         let st = app.state::<App>();
-        // Tray actions, Open and Quit refuse now (a Quit would end this process, which waits
-        // for the new version and rolls a broken one back), and closing the window no longer
-        // keeps the app.
         st.quitting.store(true, Ordering::SeqCst);
         crate::remember_window(&app);
         st.confirmations.lock().unwrap().invalidate();
@@ -744,7 +651,6 @@ fn restart_into(app: &AppHandle, restart: Restart) {
         if let Some(w) = app.get_window(crate::WINDOW) {
             let _ = w.hide();
         }
-        // No later launch is raised by this app any more; the lock stays held.
         if let Some(i) = app.try_state::<crate::instance::Instance>() {
             i.release();
         }
@@ -753,11 +659,6 @@ fn restart_into(app: &AppHandle, restart: Restart) {
     });
 }
 
-/// Starts the installed copy as this app's successor, with this process's arguments. The profile
-/// passes to it without ever being free: on Linux and macOS this process hands it the profile
-/// lock's descriptor; on Windows (where a lock cannot be handed on) this process names it in a
-/// successor record by nonce and digest, and it takes the lock once this process has ended
-/// (`instance`). With after, on Linux and macOS it starts once this process has ended.
 fn start_successor(
     app: &AppHandle,
     installed: &Path,
@@ -798,9 +699,6 @@ fn start_successor(
     }
 }
 
-/// Waits until the started version accepts itself (then lets it go), ends, or the deadline
-/// passes (then ends it). A receipt that arrives as it ends, or in the last wait before the
-/// deadline, still counts.
 fn await_acceptance(
     mut next: Successor,
     deadline: Instant,
@@ -820,8 +718,6 @@ fn await_acceptance(
             };
         }
         if Instant::now() > deadline {
-            // One last look before ending it: a receipt written during the last wait counts, and
-            // a version ended after accepting would leave nothing running.
             if accepted() {
                 next.release();
                 return Ok(());
@@ -836,9 +732,6 @@ fn await_acceptance(
     }
 }
 
-/// Starts the installed version as this app's successor and waits for it to accept itself; if it
-/// ends or does not accept in time, puts the earlier version back and starts that (or, if it
-/// cannot be put back, starts nothing and says where the kept copy is).
 fn supervise(app: &AppHandle, r: &Restart) {
     let receipt = r.dir.join("accepted.json");
     let _ = fs::remove_file(&receipt);
@@ -866,8 +759,6 @@ fn supervise(app: &AppHandle, r: &Restart) {
         ),
         Err(e) => {
             let kept = kept_path(&r.dir, &p.from);
-            // On Windows the kept copy is a folder holding the set's three parts, copied each
-            // into the program's folder.
             #[cfg(windows)]
             let how = format!(
                 "copy {}, {} and {} from {} into {}",
@@ -899,7 +790,6 @@ fn supervise(app: &AppHandle, r: &Restart) {
     if !restored {
         return;
     }
-    // The version put back takes the profile once this process has ended; nothing waits for it.
     if let Ok(n) = nonce() {
         if let Ok(next) = start_successor(app, &p.installed, &n, &p.from.sha256, true) {
             next.release();
@@ -907,20 +797,12 @@ fn supervise(app: &AppHandle, r: &Restart) {
     }
 }
 
-/// What `accept` found at startup that `accepted` acts on once the app's state exists.
 #[must_use = "pass it to `accepted` after the app's state is managed"]
 pub struct Accepting {
-    /// Windows: why this version takes no start digest (`recover`), if so.
     #[cfg(windows)]
     not_started: Option<String>,
 }
 
-/// At startup, after the profile lock and before the app's state exists, the managed core starts
-/// or anything reads the core that came with the app: the version an install started accepts
-/// itself once the installed copy is the one it pinned, which the waiting earlier version reads.
-/// On Windows, first, a replace of the program set that stopped part way is undone or finished
-/// (`recover`), so the core beside the program is one set's. Nothing here reads the app's state;
-/// what needs it, `accepted` does once it is managed.
 pub fn accept(app: &AppHandle) -> Accepting {
     #[cfg(windows)]
     let accepting = Accepting {
@@ -932,11 +814,6 @@ pub fn accept(app: &AppHandle) -> Accepting {
     accepting
 }
 
-/// At startup, once the app's state is managed and before this version's start digest is taken
-/// (`record_started_from`, called after this): on Windows, a replace `recover` could not finish
-/// keeps this version from taking a start digest. What an earlier install recorded that it left
-/// (`leftovers.rs`: on macOS its staging folders, on Windows what it left beside the installed
-/// copy) is removed once the earlier version has ended; nothing else is looked at.
 pub fn accepted(app: &AppHandle, accepting: Accepting) {
     #[cfg(windows)]
     if let Some(why) = accepting.not_started {
@@ -944,7 +821,6 @@ pub fn accepted(app: &AppHandle, accepting: Accepting) {
     }
     #[cfg(not(windows))]
     let Accepting {} = accepting;
-    // An AppImage's replace leaves nothing beside it.
     #[cfg(target_os = "linux")]
     let _ = app;
     #[cfg(not(target_os = "linux"))]
@@ -959,14 +835,12 @@ pub fn accepted(app: &AppHandle, accepting: Accepting) {
     }
 }
 
-/// The pending install's acceptance (`accept`), when this version is the one it installed.
 fn accept_pending(app: &AppHandle) {
     let Ok(dir) = dir(app) else { return };
     let Some(p) = read_json::<Pending>(&dir.join("pending.json")) else {
         return;
     };
     let running = app.package_info().version.to_string();
-    // A put-back is not a version accepting itself (`recover` finishes one).
     if p.kind == "put-back"
         || running != p.to.version
         || format::here(app).as_deref() != Some(p.installed.as_path())
@@ -974,7 +848,6 @@ fn accept_pending(app: &AppHandle) {
     {
         return;
     }
-    // The native test's stand-in for a new version that cannot start.
     #[cfg(feature = "native-test")]
     if let Some(hook) = std::env::var_os("PLUXY_APP_TEST_UPDATE")
         .map(|d| PathBuf::from(d).join("refuse-accept"))
@@ -987,9 +860,6 @@ fn accept_pending(app: &AppHandle) {
     #[cfg(windows)]
     let product = app.package_info().name.clone();
     let finish = move || {
-        // Windows: Settings > Apps and the setup program read the installed version from the
-        // uninstall entry the setup wrote, if it wrote one for this folder; this version is the
-        // installed one now. Written before the outcome, which the waiting version reads.
         #[cfg(windows)]
         if let Err(e) = uninstall_entry::record(&product, &p.installed, &running) {
             eprintln!("pluxy-app: the uninstall entry's version was not updated: {e}");
@@ -1021,9 +891,6 @@ fn accept_pending(app: &AppHandle) {
             },
         );
     };
-    // The native test holds the moment before acceptance open (`<dir>/hold-gap`), while the
-    // earlier version still waits and this one already answers later launches, to launch the
-    // app a third time in it.
     #[cfg(feature = "native-test")]
     if let Some(d) = std::env::var_os("PLUXY_APP_TEST_UPDATE")
         .map(PathBuf::from)
@@ -1047,11 +914,6 @@ fn accept_pending(app: &AppHandle) {
     finish();
 }
 
-/// Windows, at startup: what `pending.json` left part way for this install's program set, undone
-/// or finished by its move list (`set::recover`, which says when). Until a record of this
-/// install's that this start could not finish is resolved, this version takes no start digest,
-/// so nothing is kept or installed (the mixed set is not this version), and the page says why:
-/// returned, for `accepted` to record once the app's state exists.
 #[cfg(windows)]
 fn recover(app: &AppHandle) -> Option<String> {
     let (Ok(dir), Some(here)) = (dir(app), format::here(app)) else {
@@ -1093,9 +955,6 @@ fn recover(app: &AppHandle) -> Option<String> {
     not_started
 }
 
-/// What a start says after `set::recover` (r, for the pending install p, running version
-/// running, in the folder here): what `last.json` then records, and why this version takes no
-/// start digest (and so installs nothing until a restart), if so.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn recovered(
     r: &set::Recovery,
@@ -1134,9 +993,6 @@ fn recovered(
     }
 }
 
-/// Returns once the version this one took over from has ended (or after two minutes): on Windows
-/// once this app holds the profile lock, which that version held to its end; on macOS once this
-/// process is no longer that version's child (`still_its_child`).
 #[cfg(not(target_os = "linux"))]
 fn earlier_ended(app: &AppHandle) {
     let deadline = Instant::now() + Duration::from_secs(120);
@@ -1152,7 +1008,6 @@ fn earlier_ended(app: &AppHandle) {
     {
         let _ = app;
         let started_by = std::env::var_os(crate::instance::LOCK_FD_ENV).is_some();
-        // SAFETY: getppid has no preconditions.
         let parent = unsafe { libc::getppid() };
         while still_its_child(started_by, parent, unsafe { libc::getppid() })
             && Instant::now() < deadline
@@ -1162,19 +1017,12 @@ fn earlier_ended(app: &AppHandle) {
     }
 }
 
-/// macOS: whether this process, started by an update or a rollback (`started_by`), is still the
-/// child of the version that started it: its parent now (`now`) is the one it read first
-/// (`first`), and is not launchd (process 1). macOS has no subreapers, so a process whose parent
-/// has ended is launchd's: so is one a restore's wait loop starts once the earlier version has
-/// ended, or one whose parent ended before it first looked.
+/// macOS has no subreapers, so a process whose parent has ended is launchd's.
 #[cfg(any(target_os = "macos", test))]
 fn still_its_child(started_by: bool, first: i32, now: i32) -> bool {
     started_by && now != 1 && now == first
 }
 
-/// Rolls back to a version that ran here and was kept, by its digest, after a native
-/// confirmation. Returns once the confirmation shows; until it is settled no update or other
-/// rollback can start.
 #[tauri::command]
 pub fn app_update_rollback(
     webview: Webview,
@@ -1304,8 +1152,6 @@ fn roll_back(
     running: &str,
     target: &Pinned,
 ) -> Result<Restart, String> {
-    // Still this rollback's task, and checked again now that it was confirmed: the trust, the
-    // installation, the kept copy.
     if app.state::<App>().updater.task.lock().unwrap().phase != "confirming" {
         return Err("The rollback is no longer waiting for its confirmation.".into());
     }
@@ -1353,7 +1199,6 @@ pub(super) mod tests {
         tmp
     }
 
-    /// Writes an installed copy of this format that is version v: different contents per v.
     pub(crate) fn installed(tmp: &Path, v: &str) -> PathBuf {
         format::tests::fixture(tmp, v)
     }
@@ -1382,7 +1227,6 @@ pub(super) mod tests {
         fs::remove_dir_all(&tmp).unwrap();
     }
 
-    // A copy replaced after this version started is not kept under this version's name.
     #[test]
     fn keeping_refuses_a_copy_this_version_did_not_start_from() {
         let tmp = temp("keep-other");
@@ -1405,7 +1249,6 @@ pub(super) mod tests {
     #[test]
     fn restore_puts_back_only_a_copy_with_its_pinned_digest() {
         let tmp = temp("restore");
-        // The staging folder's home folder (`app.rs`'s private staging).
         #[cfg(target_os = "macos")]
         format::tests::home_at(&tmp);
         let dir = tmp.join("updates");
@@ -1421,7 +1264,6 @@ pub(super) mod tests {
         restore(&dir, &p).unwrap();
         assert_eq!(format::digest(&image).unwrap(), old);
         assert!(!dir.join("pending.json").exists());
-        // A changed kept copy is not put back, and the message names it.
         let new = format::digest(&installed(&tmp, "new")).unwrap();
         format::tests::tamper(&kept_path(&dir, &from));
         let e = restore(&dir, &p).unwrap_err();
@@ -1433,8 +1275,6 @@ pub(super) mod tests {
         fs::remove_dir_all(&tmp).unwrap();
     }
 
-    // A rollback waiting for its confirmation holds the task: Update Now and another rollback
-    // are refused until it is settled.
     #[test]
     fn a_waiting_rollback_holds_the_task() {
         let task = Mutex::new(idle());
@@ -1472,8 +1312,6 @@ pub(super) mod tests {
         .unwrap();
     }
 
-    // Update Now clears an old cancel inside the claim, and a refused claim leaves the running
-    // download's cancel alone: a cancel cannot be lost between the claim and the clearing.
     #[test]
     fn a_claim_clears_the_cancel_only_when_it_takes_the_task() {
         let task = Mutex::new(idle());
@@ -1492,8 +1330,6 @@ pub(super) mod tests {
         );
     }
 
-    // A failed replace must not cost the oldest kept version: the history and the copies change
-    // only in `evict`, which runs after the installed copy was replaced.
     #[test]
     fn keeping_deletes_nothing_until_the_replace_has_worked() {
         let tmp = temp("keep-evict");
@@ -1504,7 +1340,6 @@ pub(super) mod tests {
             let d = format::digest(&image).unwrap();
             pins.push(keep(&dir, &image, v, &d).unwrap());
         }
-        // The install of 0.5.0 failed at replace: no evict ran.
         assert_eq!(history(&dir).kept.len(), 4);
         assert!(pins.iter().all(|p| kept_path(&dir, p).exists()));
         evict(&dir);
@@ -1514,9 +1349,6 @@ pub(super) mod tests {
         fs::remove_dir_all(&tmp).unwrap();
     }
 
-    /// A successor that runs for 30 seconds and never accepts. On Windows a copy of PING.EXE in a
-    /// folder of the test's own (name): tests run in parallel, and a running copy cannot be
-    /// replaced by another test's.
     fn sleeper(name: &str) -> (Successor, PathBuf) {
         #[cfg(unix)]
         {
@@ -1536,8 +1368,6 @@ pub(super) mod tests {
         }
     }
 
-    // A receipt that arrives in the last wait before the deadline counts: the new version is not
-    // ended and the earlier one is not put back over it.
     #[test]
     fn a_receipt_at_the_deadline_is_accepted_and_the_successor_not_ended() {
         let (next, _tmp) = sleeper("receipt");
@@ -1552,10 +1382,6 @@ pub(super) mod tests {
         assert_eq!(calls.get(), 2, "it was let go at the deadline's last look");
     }
 
-    // macOS: the version started by an update or a rollback waits only while the earlier version
-    // is its parent. A successor started after the earlier version ended (a restore's wait loop
-    // runs it once that version has ended) or one whose parent ended before it first looked has
-    // launchd, process 1, as its parent from the start, and does not wait.
     #[test]
     fn a_successor_whose_parent_is_already_launchd_does_not_wait() {
         assert!(still_its_child(true, 4242, 4242), "its parent still runs");
@@ -1577,7 +1403,6 @@ pub(super) mod tests {
         let started = Instant::now();
         let r = await_acceptance(next, past, || false);
         assert!(r.unwrap_err().contains("did not accept"));
-        // `end` waits for it to have ended: well before its 30 seconds.
         assert!(started.elapsed() < Duration::from_secs(20));
     }
 }
