@@ -21,6 +21,7 @@ export async function measureContrast(locator: Locator): Promise<Measured[]> {
         const [r = 0, g = 0, b = 0, a = 1] = nums;
         return [r, g, b, a];
       }
+      // Browsers report a colour mid-transition in the space they mix it in, such as oklab().
       if (!canvas || !CSS.supports("color", value)) throw new Error(`cannot read the colour ${value}`);
       canvas.clearRect(0, 0, 1, 1);
       canvas.fillStyle = value;
