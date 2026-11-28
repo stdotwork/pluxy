@@ -25,6 +25,7 @@ import {
   channel,
   installWindow,
   later,
+  type Mounted,
   mount,
   settle,
 } from "./pageHarness";
@@ -666,6 +667,12 @@ describe("models", () => {
     await page.select("Sonnet", "walk-model-2");
     expect(selectOf("Sonnet")?.value).toBe("walk-model-2");
 
+    const text = page.text();
+    expect(text).toContain("Choose which model each Claude Code tier uses.");
+    expect(text.indexOf("Starts with")).toBeLessThan(text.indexOf("Model mappings"));
+    expect(text.indexOf("Subagents")).toBeLessThan(text.indexOf("Model mappings"));
+    expect(text.indexOf("Model mappings")).toBeLessThan(text.indexOf("Opus"));
+
     await page.click("Connect Claude Code");
     const input = applies(ch)[0]?.input;
     expect([input?.opus, input?.sonnet, input?.haiku]).toEqual([
@@ -675,7 +682,7 @@ describe("models", () => {
     ]);
   });
 
-  test("Claude Code explains what the 1M context switch writes", async () => {
+  test("Claude Code 1M note matches default and typed windows and drops unverified claims", async () => {
     const ch = channel();
     const page = await mount(() => <ClaudeCodePage />, ch.invoke, ["walk-model-1"]);
     ch.reads[0]?.answer(claudeCode("not-configured", { opus: "", sonnet: "", haiku: "" }));
@@ -683,10 +690,188 @@ describe("models", () => {
     expect(page.text()).toContain("1M context");
     expect(page.text()).toContain("[1m]");
     expect(page.text()).toContain("1,000,000");
+    expect(page.text()).toContain("200,000");
+    expect(page.text()).not.toContain("Claude Code may still add");
     const appCss = await Bun.file(new URL("../src/app.css", import.meta.url)).text();
     expect(appCss).not.toMatch(/\.setting-control\s+\.switch\b/);
     const toolCss = await Bun.file(new URL("../src/toolPage.css", import.meta.url)).text();
     expect(toolCss).toMatch(/\.tool-model.*:is\(input,\s*select\)/);
+
+    await page.open("Context and auto-compaction");
+    await page.type("Auto-compact window", "272000");
+    await settle();
+    expect(page.text()).toContain(
+      "Your auto-compact window stays at 272,000 tokens until you change it below.",
+    );
+    expect(page.text()).not.toContain("sets it to 1,000,000 tokens");
+
+    const chTyped = channel();
+    const pageTyped = await mount(() => <ClaudeCodePage />, chTyped.invoke, ["walk-model-1"]);
+    chTyped.reads[0]?.answer(claudeCode("configured", { max_context_tokens: 272000 }));
+    await settle();
+    expect(pageTyped.text()).toContain(
+      "Your auto-compact window stays at 272,000 tokens until you change it below.",
+    );
+  });
+
+  test("Claude Code hides Fable's 1M switch while Same as Sonnet and clears it when Fable is reset", async () => {
+    const rowOf = (root: Mounted["root"], name: string) =>
+      all(root, "div").find(
+        (d) =>
+          d.getAttribute("data-part") === "setting-row" &&
+          all(d, "span").some((s) => s.getAttribute("class") === "setting-name" && s.textContent === name),
+      );
+    const toggle = async (sw: ReturnType<typeof all>[number] | undefined, on: boolean) => {
+      if (!sw) throw new Error("missing switch");
+      sw.checked = on;
+      await act(async () => {
+        sw.dispatchEvent(new Event("change"));
+      });
+      await settle();
+    };
+
+    const ch = channel();
+    const page = await mount(() => <ClaudeCodePage />, ch.invoke, ["walk-model-1", "walk-model-2"]);
+    ch.reads[0]?.answer(
+      claudeCode("not-configured", { opus: "", sonnet: "", haiku: "", fable: "", fable_1m: true }),
+    );
+    await settle();
+
+    const fableRow = rowOf(page.root, "Fable");
+    expect(fableRow).toBeDefined();
+    expect(
+      all(fableRow as NonNullable<typeof fableRow>, "input").filter(
+        (i) => i.getAttribute("role") === "switch",
+      ).length,
+    ).toBe(0);
+    expect(fableRow?.textContent).toContain("Uses Sonnet's 1M context.");
+
+    await page.select("Fable", "walk-model-2");
+    const fableSwitch = () =>
+      all(rowOf(page.root, "Fable") as NonNullable<typeof fableRow>, "input").find(
+        (i) => i.getAttribute("role") === "switch",
+      );
+    expect(fableSwitch()).toBeDefined();
+    expect(rowOf(page.root, "Fable")?.textContent).not.toContain("Uses Sonnet's 1M context.");
+
+    await toggle(fableSwitch(), true);
+    await page.click("Connect Claude Code");
+    expect(applies(ch)[0]?.input).toMatchObject({
+      fable: "walk-model-2",
+      fable_1m: true,
+      max_context_tokens: 1000000,
+    });
+    ch.pending()?.answer(
+      claudeCode("configured", {
+        opus: "walk-model-1",
+        sonnet: "walk-model-1",
+        haiku: "walk-model-1",
+        fable: "walk-model-2",
+        fable_1m: true,
+        max_context_tokens: 1000000,
+      }),
+    );
+    await settle();
+
+    await page.select("Fable", "Same as Sonnet");
+    expect(fableSwitch()).toBeUndefined();
+    expect(rowOf(page.root, "Fable")?.textContent).toContain("Uses Sonnet's 1M context.");
+    await page.click("Save");
+    expect(applies(ch)[1]?.input).toMatchObject({
+      fable: "",
+      fable_1m: false,
+      max_context_tokens: 200000,
+    });
+  });
+
+  test("Claude Code 1M switches send *_1m and update only default max_context_tokens", async () => {
+    const switchIn = (root: Mounted["root"], rowName: string) => {
+      const row = all(root, "div").find(
+        (d) =>
+          d.getAttribute("data-part") === "setting-row" &&
+          all(d, "span").some((s) => s.getAttribute("class") === "setting-name" && s.textContent === rowName),
+      );
+      const sw = row ? all(row, "input").find((i) => i.getAttribute("role") === "switch") : undefined;
+      if (!sw) throw new Error(`no switch in ${rowName}`);
+      return sw;
+    };
+    const toggle = async (root: Mounted["root"], rowName: string, on: boolean) => {
+      const sw = switchIn(root, rowName);
+      sw.checked = on;
+      await act(async () => {
+        sw.dispatchEvent(new Event("change"));
+      });
+      await settle();
+    };
+
+    const ch = channel();
+    const page = await mount(() => <ClaudeCodePage />, ch.invoke, ["walk-model-1"]);
+    ch.reads[0]?.answer(claudeCode("not-configured", { opus: "", sonnet: "", haiku: "" }));
+    await settle();
+
+    await toggle(page.root, "Opus", true);
+    await page.click("Connect Claude Code");
+    expect(applies(ch)[0]?.input).toMatchObject({
+      opus_1m: true,
+      sonnet_1m: false,
+      haiku_1m: false,
+      fable_1m: false,
+      max_context_tokens: 1000000,
+    });
+    ch.pending()?.answer(
+      claudeCode("configured", {
+        opus: "walk-model-1",
+        sonnet: "walk-model-1",
+        haiku: "walk-model-1",
+        opus_1m: true,
+        max_context_tokens: 1000000,
+      }),
+    );
+    await settle();
+
+    await toggle(page.root, "Opus", false);
+    await page.click("Save");
+    expect(applies(ch)[1]?.input).toMatchObject({
+      opus_1m: false,
+      max_context_tokens: 200000,
+    });
+    ch.pending()?.answer(
+      claudeCode("configured", {
+        opus: "walk-model-1",
+        sonnet: "walk-model-1",
+        haiku: "walk-model-1",
+        opus_1m: false,
+        max_context_tokens: 200000,
+      }),
+    );
+    await settle();
+
+    await page.open("Context and auto-compaction");
+    await page.type("Auto-compact window", "272000");
+    await settle();
+    await toggle(page.root, "Sonnet", true);
+    await page.click("Save");
+    expect(applies(ch)[2]?.input).toMatchObject({
+      sonnet_1m: true,
+      max_context_tokens: 272000,
+    });
+    ch.pending()?.answer(
+      claudeCode("configured", {
+        opus: "walk-model-1",
+        sonnet: "walk-model-1",
+        haiku: "walk-model-1",
+        sonnet_1m: true,
+        max_context_tokens: 272000,
+      }),
+    );
+    await settle();
+
+    await toggle(page.root, "Sonnet", false);
+    await page.click("Save");
+    expect(applies(ch)[3]?.input).toMatchObject({
+      sonnet_1m: false,
+      max_context_tokens: 272000,
+    });
   });
 
   test("an unserved model warning says what to do, with or without served models", async () => {

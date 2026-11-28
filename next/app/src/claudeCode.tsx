@@ -26,6 +26,8 @@ import {
   settingsNote,
   WINDOW_1M,
   WINDOW_DEFAULT,
+  withRoleModel,
+  withRoleOneM,
   withServedModels,
 } from "./claudeCodeForm";
 import {
@@ -64,10 +66,15 @@ const t = strings("claudeCode", {
     "Claude Code's own model names are not served by your accounts, so these start with {model}, one your accounts serve.",
   roleNote: "The model Claude Code uses for {role}.",
   fableNote: "Empty: the same as Sonnet.",
+  fableOneM: "Uses Sonnet's 1M context.",
   sameAsSonnet: "Same as Sonnet",
   oneM: "1M context",
-  oneMNote:
-    "Turning on 1M context writes [1m] after that model's name in Claude Code's settings and raises the auto-compact window to 1,000,000 tokens. Leave it off unless that model supports a 1M window (Claude Code may still add [1m] itself).",
+  oneMNoteDefault:
+    "Turning on 1M context writes [1m] after that model's name. While the auto-compact window is at its default, turning any switch on sets it to 1,000,000 tokens and turning every switch off returns it to 200,000; another number you enter below stays. Leave it off unless that model supports a 1M window.",
+  oneMNoteCustom:
+    "Turning on 1M context writes [1m] after that model's name. Your auto-compact window stays at {window} tokens until you change it below. Leave it off unless that model supports a 1M window.",
+  oneMNoteEntered:
+    "Turning on 1M context writes [1m] after that model's name. The auto-compact window you enter below stays as typed. Leave it off unless that model supports a 1M window.",
   startup: "Starts with",
   startupNote: "The model Claude Code starts with: a model, or one of opus, sonnet, haiku and fable.",
   claudeDefault: "Claude Code's default",
@@ -147,25 +154,27 @@ export function ClaudeCodePage() {
     s.setDone(false);
     setForm((f) => ({ ...f, ...patch }));
   };
-  const setOneM = (role: Role, on: boolean) =>
-    edit({
-      oneM: { ...form.oneM, [role]: on },
-      // The window follows the 1M switches while it holds one of their defaults.
-      window: ((any) =>
-        form.window === WINDOW_DEFAULT && any
-          ? WINDOW_1M
-          : form.window === WINDOW_1M && !any
-            ? WINDOW_DEFAULT
-            : form.window)(Object.values({ ...form.oneM, [role]: on }).some(Boolean)),
-    });
-  // Claude Code has not run here yet: Connect makes its folder, which the confirmation names.
+  const setRoleModel = (role: Role, value: string) => {
+    s.setDone(false);
+    setForm((f) => withRoleModel(f, role, value));
+  };
+  const setOneM = (role: Role, on: boolean) => {
+    s.setDone(false);
+    setForm((f) => withRoleOneM(f, role, on));
+  };
+  const oneMNote =
+    form.window === WINDOW_DEFAULT || form.window === WINDOW_1M
+      ? t("oneMNoteDefault")
+      : Number.isInteger(form.window) && form.window >= 100000 && form.window <= 1000000
+        ? t("oneMNoteCustom", { window: form.window.toLocaleString("en-US") })
+        : t("oneMNoteEntered");
   const unmade = s.preview?.create_folder;
   const input = () => ({
     ...(unmade ? { create_folder: unmade } : {}),
     ...Object.fromEntries(
       ROLES.flatMap((r) => [
         [r, form.models[r].trim()],
-        [`${r}_1m`, form.oneM[r]],
+        [`${r}_1m`, (r !== "fable" || form.models[r].trim() !== "") && form.oneM[r]],
       ]),
     ),
     startup_model: form.startup.trim(),
@@ -231,26 +240,37 @@ export function ClaudeCodePage() {
             {preselected !== undefined && form.models.opus === preselected && (
               <p class="muted">{t("preselected", { model: preselected })}</p>
             )}
-            <p class="muted">{t("oneMNote")}</p>
+            <p class="muted">{oneMNote}</p>
           </div>
-          {(["opus", "sonnet", "haiku", "fable"] as const).map((role) => (
-            <SettingRow
-              key={role}
-              name={LABELS[role]}
-              description={role === "fable" ? t("fableNote") : t("roleNote", { role: LABELS[role] })}
-            >
-              <span class="tool-inline">
-                <ModelInput
-                  label={LABELS[role]}
-                  value={form.models[role]}
-                  served={served}
-                  empty={role === "fable" ? t("sameAsSonnet") : undefined}
-                  onInput={(v) => edit({ models: { ...form.models, [role]: v } })}
-                />
-                <Switch label={t("oneM")} checked={form.oneM[role]} onChange={(on) => setOneM(role, on)} />
-              </span>
-            </SettingRow>
-          ))}
+          {(["opus", "sonnet", "haiku", "fable"] as const).map((role) => {
+            const fableEmpty = role === "fable" && form.models.fable.trim() === "";
+            return (
+              <SettingRow
+                key={role}
+                name={LABELS[role]}
+                description={role === "fable" ? t("fableNote") : t("roleNote", { role: LABELS[role] })}
+              >
+                <span class="tool-inline">
+                  <ModelInput
+                    label={LABELS[role]}
+                    value={form.models[role]}
+                    served={served}
+                    empty={role === "fable" ? t("sameAsSonnet") : undefined}
+                    onInput={(v) => setRoleModel(role, v)}
+                  />
+                  {fableEmpty ? (
+                    <small class="tool-held">{t("fableOneM")}</small>
+                  ) : (
+                    <Switch
+                      label={t("oneM")}
+                      checked={form.oneM[role]}
+                      onChange={(on) => setOneM(role, on)}
+                    />
+                  )}
+                </span>
+              </SettingRow>
+            );
+          })}
           <details class="tool-more tool-more-inner">
             <summary>{t("context")}</summary>
             <SettingRow name={t("window")} description={t("windowNote")}>

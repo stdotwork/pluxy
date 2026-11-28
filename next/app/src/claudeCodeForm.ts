@@ -62,7 +62,7 @@ export function fromFile(r: ReadBack): Form {
   for (const role of ROLES) {
     const m = r[role];
     if (typeof m === "string" && m) f.models[role] = m;
-    f.oneM[role] = r[`${role}_1m`] === true;
+    f.oneM[role] = (role !== "fable" || f.models.fable.trim() !== "") && r[`${role}_1m`] === true;
   }
   f.startup = r.startup_model ?? (r.state === "not-configured" ? "opus" : "");
   f.subagent = r.subagent_model ?? "";
@@ -70,6 +70,28 @@ export function fromFile(r: ReadBack): Form {
   if (r.auto_compact_pct) f.pct = r.auto_compact_pct;
   f.disable = r.disable_auto_compact === true;
   return f;
+}
+
+const windowForOneM = (window: number, models: Record<Role, string>, oneM: Record<Role, boolean>): number => {
+  const any = ROLES.some((r) => (r !== "fable" || models[r].trim() !== "") && oneM[r]);
+  if (window === WINDOW_DEFAULT && any) return WINDOW_1M;
+  if (window === WINDOW_1M && !any) return WINDOW_DEFAULT;
+  return window;
+};
+
+export function withRoleModel(f: Form, role: Role, model: string): Form {
+  const models = { ...f.models, [role]: model };
+  if (role === "fable" && model.trim() === "" && f.oneM.fable) {
+    const oneM = { ...f.oneM, fable: false };
+    return { ...f, models, oneM, window: windowForOneM(f.window, models, oneM) };
+  }
+  return { ...f, models };
+}
+
+export function withRoleOneM(f: Form, role: Role, on: boolean): Form {
+  if (role === "fable" && f.models.fable.trim() === "") return f;
+  const oneM = { ...f.oneM, [role]: on };
+  return { ...f, oneM, window: windowForOneM(f.window, f.models, oneM) };
 }
 
 /** model without trailing `[1m]` suffixes. */
