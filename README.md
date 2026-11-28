@@ -95,9 +95,11 @@ folder they run in comes first ([pluxy's home](docs/config.md#pluxys-home) has t
 ### 3. Install a provider
 
 Nothing is installed at first. Open `http://127.0.0.1:8317/panel/` in a browser and sign in with
-the management key. The panel opens on **Set up pluxy**, which lists what it found on the machine
-(coding tools and their sign-ins) and the providers you can install. Tick the providers you have
-an account for and press **Start**.
+the management key. The panel opens on **Set up pluxy**, three short steps shown one at a time.
+Step 1, **Your AI accounts**, lists kinds of account, such as Claude, ChatGPT (Codex), Gemini and
+another service with an API key, with the rest under **More**. Kinds whose coding tool is on this
+computer are ticked for you. Tick the ones you have and press **Add**, which names what you ticked
+(**Add Claude**) and installs their providers.
 
 The same from the terminal:
 
@@ -110,8 +112,12 @@ name it: `./pluxy ext available` lists them, and `./pluxy ext install pluxy/clau
 
 ### 4. Connect an account
 
-On the same page, **Connect an account** now lists the ways to sign in that the installed
-providers offer, such as "Claude subscription" (a sign-in in the browser) or "API key". Press **Start** on one, fill in what it asks for and press **Continue**. The **Add an account** page does the same later.
+In the same step, **Choose how to add it.** lists the ways to sign in that the provider offers,
+such as signing in in the browser or pasting an API key. Press **Start** on one, fill in what it
+asks for and press **Continue**. The next two steps point a coding tool at pluxy and send a test
+request; **Finish later**, at the top, skips them for now
+([First launch](docs/setup.md#first-launch) walks through all three). The **Add an account** page
+adds more accounts later.
 From a terminal, `./pluxy account add <provider>` does the same, and `./pluxy account methods`
 lists the providers and their ways to sign in.
 

@@ -68,8 +68,9 @@ management key:
 ```
 
 A first start installs no provider. Open `http://127.0.0.1:8317/panel/`, sign in with the
-management key and tick the providers you use on **Set up pluxy**, or install one from the terminal
-with `pluxy setup apply --pick pluxy/claude` or `pluxy ext install pluxy/claude`. Then add an account
+management key and tick the kinds of account you have on **Set up pluxy**
+([First launch](#first-launch)), or install a provider from the terminal with
+`pluxy setup apply --pick pluxy/claude` or `pluxy ext install pluxy/claude`. Then add an account
 ([Providers](providers.md)) and point a client at core ([Clients](clients.md)).
 
 [`pluxy serve`](cli.md#pluxy-serve) lists core's flags, such as `-safe-mode` (start with no
@@ -146,5 +147,36 @@ instead.
 
 ## First launch
 
-Written from the product as it stands; see the panel and app pages: [Web panel](panel.md) and
-[Desktop app](app.md).
+A new pluxy, with no providers and no accounts yet, takes you through three steps the first time
+you open its panel. When core starts on a new config, it prints where to go:
+
+```text
+pluxy: first-run setup is not finished. Next: open http://127.0.0.1:8317/panel/ in a browser and sign in with the management key, or run pluxy setup
+```
+
+1. Open that address. **Sign in to pluxy** asks for the **Management key**:
+   `pluxy key management --show-key` prints it on the computer core runs on. Tick **Remember on
+   this device** to stay signed in in this browser.
+2. The panel opens **Set up pluxy**, one step at a time, with **Continue** to go on and **Back** to
+   go back:
+   1. **Your AI accounts:** tick the kinds of account you have and press **Add** (it names what
+      you ticked, such as **Add Claude**), which installs their providers. Kinds whose coding tool
+      is on this computer are ticked for you, for example Claude when Claude Code is installed.
+      Then sign in: press **Start** on one way to add the account (in the browser, with a code, or
+      with an API key), fill in what it asks for and press **Continue**.
+   2. **Your coding tool:** **Connect** points a coding tool on this computer at pluxy: it writes
+      the tool's settings with a client key made for it, and **Disconnect** puts them back.
+      **Set up by hand** (**Set up**, for a tool pluxy cannot connect) shows what to paste
+      instead.
+   3. **Check it works:** **Send a test request** sends one short message through an account and
+      shows the reply. The provider counts it against the account's limits; pluxy's Activity and
+      Usage do not list it.
+3. **Finish setup** opens Home. **Finish later**, at the top, opens Home as well, with a **Finish
+   setting up pluxy** card that lists the steps left. Setup stays under Settings either way.
+
+From a terminal, `pluxy setup` prints what core found on this computer and the providers it
+suggests, `pluxy setup apply --yes` installs them, and `pluxy setup done` ends the first run.
+
+The desktop app asks one question before this, **Where should pluxy run?**: see
+[First launch](app.md#first-launch) in the app guide. [Setup](panel.md#setup) in the panel
+reference covers every part of the page.

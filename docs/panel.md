@@ -735,8 +735,8 @@ row if saving fails.
   and **Continue** at the card's foot and **Finish later** at the top. After the first run Setup is
   a checklist among the Settings topics, in the frame. If core does not serve `GET /setup` (404),
   Setup is omitted from Settings.
-- **CLIProxyAPI import line** (shown when core detects a CLIProxyAPI setup: in step 1, under the
-  kinds, on a first run; above the steps afterwards):
+- **CLIProxyAPI import line** (shown when core detects a CLIProxyAPI setup: at the end of step 1,
+  below its sign-in form, on a first run; above the steps afterwards):
   - **Preview import** runs a dry run and shows three folded lists (**Will import**, **Set
     differently in pluxy**, **Left out**).
   - **Import now** (available only from a current preview; a newer scan clears the preview) runs
@@ -750,8 +750,8 @@ row if saving fails.
   folded afterwards):
   1. **Your AI accounts:** tick provider kinds (detected kinds are pre-ticked with core's reason;
      additional kinds sit under **More ({count})**), press **Add {names}** to install them, then
-     sign in with the embedded **Add an account** form. Press **Continue**, quiet until at least
-     one account can take requests and filled after.
+     sign in below (**Choose how to add it.**: **Start** on one way, as on **Add an account**).
+     Press **Continue**, quiet until at least one account can take requests and filled after.
   2. **Your coding tool:** shows the same coding-tool list, **Connect** / **Disconnect** actions
      (for Claude Code and Codex), and three-step **Set up** / **Set up by hand** snippets as
      **Tools** (keys made in **Set up** / **Set up by hand** stay in memory only while step 2 is
