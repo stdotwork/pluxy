@@ -71,6 +71,7 @@ export function textMasker(identities: readonly string[]): Masker {
     const masked = text
       .replace(URL_USERINFO_PATTERN, `$1${MASK}@`)
       .replace(EMAIL_PATTERN, (email) => maskEmail(email));
+    // A function: a replacement string would expand `$&`, `$'` and the like in the identity.
     return known ? masked.replace(known, (m) => replacements.get(m.toLowerCase()) ?? MASK) : masked;
   }) as Masker;
 }

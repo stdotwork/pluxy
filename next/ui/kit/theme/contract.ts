@@ -368,7 +368,6 @@ export function isLayoutValue<K extends LayoutOption>(option: K, value: unknown)
 
 const FORBIDDEN_IN_VALUE = /[;{}<>\\@]|\/\*|url\(/i;
 
-/** Why a token value breaks the rules, or undefined when it is fine. */
 export function tokenValueProblem(name: string, value: unknown): string | undefined {
   if (typeof value !== "string") return "is not a string";
   if (value.length < 1 || value.length > 200) return "must be 1 to 200 characters";
