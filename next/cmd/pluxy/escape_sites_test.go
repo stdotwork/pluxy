@@ -9,9 +9,6 @@ import (
 	"testing"
 )
 
-// expandForeign fills the placeholders of an expected text: {cell} is foreignSample as a table cell
-// shows it, {multi} as a multi-line text shows it, {key} is the escape sequence "ESC c" the stored
-// key hint starts with. On a pipe each is the bytes as they came.
 func expandForeign(s string, terminal bool) string {
 	cell, multi, key := foreignSample, foreignSample, "\x1bc"
 	if terminal {
@@ -20,11 +17,6 @@ func expandForeign(s string, terminal bool) string {
 	return strings.NewReplacer("{cell}", cell, "{multi}", multi, "{key}", key).Replace(s)
 }
 
-// TestForeignTextSitesTerminalEscaping covers the places a command shows text a client, an upstream
-// or a stored file gave outside the table commands: the lines and prompts of setup, client show,
-// ext, route and account import, and of requests and request cancel. Each shows the text escaped on a terminal and as it came on a pipe.
-// Not covered here: the Vertex import line, the "could not read the sign-in" retry line and the
-// route chain's own line, which write through the same helpers (x.cell, writeEscaped).
 func TestForeignTextSitesTerminalEscaping(t *testing.T) {
 	q := mustJSONString(t, foreignSample)
 	setup := `{"first_run":true,"scanning":false,"found":{"clients":[],"sign_ins":[],"imports":[],"core":{"listen":` + q +
@@ -35,9 +27,9 @@ func TestForeignTextSitesTerminalEscaping(t *testing.T) {
 
 	cases := []struct {
 		name    string
-		args    []string // "{file}" is a credential file the test writes
+		args    []string
 		stdin   string
-		routes  map[string]string // "METHOD /path" under /v0/management
+		routes  map[string]string
 		wantOut []string
 		wantErr []string
 	}{
@@ -55,11 +47,9 @@ func TestForeignTextSitesTerminalEscaping(t *testing.T) {
 			},
 		},
 		{
-			name:   "requests: model, account, key, endpoint and trace",
-			args:   []string{"requests"},
-			routes: map[string]string{"GET /requests": `{"requests":[{"id":` + q + `,"started_at":"2026-01-01T00:00:00Z","endpoint":` + q + `,"stream":true,"model":` + q + `,"key_id":` + q + `,"account":` + q + `}]}`},
-			// A table: on a pipe its cells' own tabs and line ends move the columns, so only the
-			// terminal's output, which may hold no raw control byte, is checked beyond the header.
+			name:    "requests: model, account, key, endpoint and trace",
+			args:    []string{"requests"},
+			routes:  map[string]string{"GET /requests": `{"requests":[{"id":` + q + `,"started_at":"2026-01-01T00:00:00Z","endpoint":` + q + `,"stream":true,"model":` + q + `,"key_id":` + q + `,"account":` + q + `}]}`},
 			wantOut: []string{"AGE", "TRACE\n"},
 		},
 		{
@@ -85,7 +75,7 @@ func TestForeignTextSitesTerminalEscaping(t *testing.T) {
 			wantOut: []string{
 				"Client: {cell}\nAddress: {cell}\n",
 				"\n{cell}:\n{multi}\n",
-				"{multi}\n\n{multi}\n", // the file's content, then the note
+				"{multi}\n\n{multi}\n",
 			},
 			wantErr: []string{
 				"Replace <client-key:1d2e ({key}******89)> with that key's full value",
@@ -162,9 +152,6 @@ func TestForeignTextSitesTerminalEscaping(t *testing.T) {
 	}
 }
 
-// TestSignInForeignTextTerminalEscaping covers the sign-in text an extension or core supplies on a
-// stderr terminal: the label of a field asked for during the sign-in, the label of one asked for
-// before it starts, and the reason core gave for refusing an answer. On a pipe each is as it came.
 func TestSignInForeignTextTerminalEscaping(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -207,7 +194,6 @@ func TestSignInForeignTextTerminalEscaping(t *testing.T) {
 			for _, terminal := range []bool{true, false} {
 				f := newFakeAccountCore(t)
 				tc.setup(f)
-				// Standard error is the terminal that shows the sign-in; standard output stays a pipe.
 				out, errOut, code := runWithTerminalsTTY(f.srv, false, terminal, true, strings.NewReader(tc.stdin),
 					"account", "add", "test/ext", "--method", tc.method, "--id", "acc-1")
 				if code != 0 {

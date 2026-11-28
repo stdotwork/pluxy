@@ -13,10 +13,6 @@ import (
 	"testing"
 )
 
-// pluxy init into a home folder others can write in exits 1 with the refusal and what to run,
-// writes nothing, and on a terminal shows the folder's foreign bytes escaped, without the chmod
-// command, which would not run as shown; a first start of pluxy serve gives the same line, not
-// wrapped in another.
 func TestInitRefusesAFolderOthersCanChange(t *testing.T) {
 	t.Setenv("PLUXY_INIT_PORT", "0")
 	h := newTestHome(t)
@@ -59,9 +55,6 @@ func TestInitRefusesAFolderOthersCanChange(t *testing.T) {
 	}
 }
 
-// Another failure to write a first config, here a home that cannot be made in a read-only
-// folder, names the path; on a terminal its foreign bytes are escaped, from pluxy init and from a
-// first pluxy serve.
 func TestFirstConfigErrorShowsThePathEscaped(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root can make a folder in a read-only one")

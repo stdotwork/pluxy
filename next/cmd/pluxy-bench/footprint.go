@@ -14,7 +14,6 @@ import (
 	"time"
 )
 
-// HostInfo describes the machine and build environment printed in the report header.
 type HostInfo struct {
 	GitCommit  string `json:"git_commit"`
 	GoVersion  string `json:"go_version"`
@@ -26,14 +25,12 @@ type HostInfo struct {
 	LoadAfter  string `json:"load_after"`
 }
 
-// ProcessRSS holds RSS in megabytes for one process (or "total").
 type ProcessRSS struct {
 	Name  string  `json:"name"`
 	PID   int     `json:"pid,omitempty"`
 	RSSMB float64 `json:"rss_mb"`
 }
 
-// ProcessCPU holds CPU usage over one scenario for one process (or "total").
 type ProcessCPU struct {
 	Name      string  `json:"name"`
 	PID       int     `json:"pid,omitempty"`
@@ -42,15 +39,12 @@ type ProcessCPU struct {
 	CPUTotalS float64 `json:"cpu_total_s"`
 }
 
-// SideFootprint holds the measured RSS and CPU footprint of the proxy process tree during one
-// scenario run.
 type SideFootprint struct {
 	Measured bool         `json:"measured"`
 	PeakRSS  []ProcessRSS `json:"peak_rss,omitempty"`
 	CPU      []ProcessCPU `json:"cpu,omitempty"`
 }
 
-// IdleSnapshot holds idle RSS measurements across the proxy process tree.
 type IdleSnapshot struct {
 	Measured  bool         `json:"measured"`
 	Processes []ProcessRSS `json:"processes,omitempty"`
@@ -71,7 +65,6 @@ func readClkTck() float64 {
 	return 100
 }
 
-// ReadLoadAvg reads the Linux load average string, or returns "not measured" off Linux.
 func ReadLoadAvg() string {
 	if runtime.GOOS != "linux" {
 		return "not measured"
@@ -87,7 +80,6 @@ func ReadLoadAvg() string {
 	return strings.TrimSpace(string(b))
 }
 
-// CollectHostInfo gathers repository, Go, CPU, memory, and initial load metadata.
 func CollectHostInfo(repoRoot string) HostInfo {
 	info := HostInfo{
 		GitCommit:  readGitCommit(repoRoot),
@@ -157,7 +149,6 @@ type procInfo struct {
 	name string
 }
 
-// discoverProcessTree returns corePID and all direct/indirect child PIDs on Linux.
 func discoverProcessTree(rootPID int) []procInfo {
 	if runtime.GOOS != "linux" || rootPID <= 0 {
 		return nil
@@ -193,7 +184,6 @@ func discoverProcessTree(rootPID int) []procInfo {
 }
 
 func findChildren(ppid int) []int {
-	// Prefer /proc/<pid>/task/*/children when available.
 	matches, _ := filepath.Glob(fmt.Sprintf("/proc/%d/task/*/children", ppid))
 	var out []int
 	for _, m := range matches {
@@ -211,7 +201,6 @@ func findChildren(ppid int) []int {
 		slices.Sort(out)
 		return slices.Compact(out)
 	}
-	// Fallback: scan /proc/*/stat for matching ppid.
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
 		return nil
@@ -272,7 +261,6 @@ func readProcRSSKB(pid int) (int64, bool) {
 	return 0, false
 }
 
-// readProcStat returns (ppid, utime+stime ticks, ok) from /proc/<pid>/stat.
 func readProcStat(pid int) (int, uint64, bool) {
 	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
 	if err != nil {
@@ -283,7 +271,6 @@ func readProcStat(pid int) (int, uint64, bool) {
 		return 0, 0, false
 	}
 	fields := strings.Fields(string(b[idx+2:]))
-	// fields[0]=state, fields[1]=ppid, ..., fields[11]=utime, fields[12]=stime.
 	if len(fields) <= 12 {
 		return 0, 0, false
 	}
@@ -296,7 +283,6 @@ func readProcStat(pid int) (int, uint64, bool) {
 	return ppid, utime + stime, true
 }
 
-// MeasureIdleRSS reads current VmRSS for corePID and its children.
 func MeasureIdleRSS(corePID int) IdleSnapshot {
 	if runtime.GOOS != "linux" || corePID <= 0 {
 		return IdleSnapshot{Measured: false}
@@ -326,7 +312,6 @@ func MeasureIdleRSS(corePID int) IdleSnapshot {
 	return IdleSnapshot{Measured: true, Processes: list}
 }
 
-// TotalRSSMB returns the "total" RSS entry in MB from an IdleSnapshot or PeakRSS slice.
 func TotalRSSMB(list []ProcessRSS) float64 {
 	for _, p := range list {
 		if p.Name == "total" {
@@ -340,7 +325,6 @@ func TotalRSSMB(list []ProcessRSS) float64 {
 	return sum
 }
 
-// FootprintTracker samples RSS every 250 ms and tracks CPU ticks across one scenario run.
 type FootprintTracker struct {
 	corePID  int
 	measured bool
@@ -355,7 +339,6 @@ type FootprintTracker struct {
 	doneCh    chan struct{}
 }
 
-// StartFootprintTracker begins sampling RSS and snapshotting initial CPU ticks for corePID.
 func StartFootprintTracker(corePID int) *FootprintTracker {
 	ft := &FootprintTracker{
 		corePID:  corePID,
@@ -413,7 +396,6 @@ func (ft *FootprintTracker) sampleOnce() {
 	}
 }
 
-// Stop ends sampling and returns the SideFootprint for the scenario.
 func (ft *FootprintTracker) Stop(completedReqs int) *SideFootprint {
 	if !ft.measured {
 		return &SideFootprint{Measured: false}

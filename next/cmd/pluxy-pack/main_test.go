@@ -10,9 +10,6 @@ import (
 	"testing"
 )
 
-// fakeModule writes a module the way next is laid out: one extension under extensions/ and one
-// archived extension under archive/, which is a module of its own. Each is a program that does
-// nothing, so packing it needs no network. It returns the module's folder.
 func fakeModule(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
@@ -48,7 +45,6 @@ func fakeModule(t *testing.T) string {
 	return root
 }
 
-// packed runs pluxy-pack in module root with args and returns the index it wrote.
 func packed(t *testing.T, root string, args ...string) (index, string, error) {
 	t.Helper()
 	t.Chdir(root)
@@ -69,9 +65,6 @@ func packed(t *testing.T, root string, args ...string) (index, string, error) {
 	return ix, out, nil
 }
 
-// Archived extensions are packed only when asked: without -archived they are neither packed nor
-// named, and with it each is built in its own module and listed as unverified, while the
-// extensions pluxy ships keep their tier.
 func TestPackArchivedOnlyWhenAsked(t *testing.T) {
 	root := fakeModule(t)
 

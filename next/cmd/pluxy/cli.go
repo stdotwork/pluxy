@@ -30,7 +30,6 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
-// Exit codes of the client subcommands (docs/cli.md, "Exit codes").
 const (
 	exitOK          = 0
 	exitFailed      = 1
@@ -42,29 +41,19 @@ const (
 	exitWaiting     = 7
 )
 
-// command is one client subcommand: the words that name it, its arguments, the management
-// calls it makes (as the API's patterns, which the route table test checks) and what it does.
 type command struct {
-	words string
-	args  []string
-	// optional: the last argument may be left out.
+	words    string
+	args     []string
 	optional bool
-	// more: the last argument may be given more than once (at least once).
-	more    bool
-	routes  []string
-	summary string
-	// readOnly: the command changes nothing though its route is not a GET (a command whose routes
-	// are all GETs needs no mark, see changesNothing), so a 409 or 422 did not refuse a change
-	// (an account test the extension cannot run refused nothing).
+	more     bool
+	routes   []string
+	summary  string
 	readOnly bool
-	// local: the command calls no core; it needs only to know where the key came from.
-	local bool
-	// flags adds the command's own flags.
-	flags func(fs *flag.FlagSet, o *opts)
-	run   func(x *invocation) error
+	local    bool
+	flags    func(fs *flag.FlagSet, o *opts)
+	run      func(x *invocation) error
 }
 
-// opts are the values of the commands' own flags.
 type opts struct {
 	model, version, registry                       string
 	since, until, by, account, provider, clientKey string
@@ -76,42 +65,28 @@ type opts struct {
 	id                                             string
 	authDir                                        string
 	dryRun                                         bool
-	// method, input and noWait are account add's and account login's: the sign-in method, what
-	// the person entered, and whether to stop once the sign-in has started.
-	method string
-	input  inputFlag
-	noWait bool
-	// showKey is key management's and key rotate-management's: print the management key.
-	showKey bool
+	method                                         string
+	input                                          inputFlag
+	noWait                                         bool
+	showKey                                        bool
 }
 
-// invocation is one run of a command.
 type invocation struct {
-	ctx    context.Context
-	client *management.Client
-	args   []string
-	opts   opts
-	json   bool
-	stdin  io.Reader
-	stdout io.Writer
-	stderr io.Writer
-	tty    bool
-	// restoreEcho puts the terminal's echo back on. A command that gives up while a secret is
-	// being typed calls it before cancelling the sign-in in core, since that call may take
-	// seconds when core does not answer.
+	ctx         context.Context
+	client      *management.Client
+	args        []string
+	opts        opts
+	json        bool
+	stdin       io.Reader
+	stdout      io.Writer
+	stderr      io.Writer
+	tty         bool
 	restoreEcho func()
-	// target is the core called, and where its address and key came from.
-	target target
+	target      target
 }
 
-// call makes one management call. With --json the reply's body goes to standard output as it
-// came; otherwise out is decoded and show prints it.
 func (x *invocation) call(method, path string, q url.Values, in, out any, show func()) error {
 	if x.json {
-		// The body is printed unchanged, so it is not read through the typed reply first: a
-		// field a newer core changed the type of would abort the output. What does decode is
-		// still decoded, for the commands whose exit code depends on it (setup apply's failed
-		// picks).
 		body, err := x.client.Call(x.ctx, method, path, q, in, nil)
 		if err != nil {
 			return err
@@ -135,7 +110,6 @@ func (x *invocation) call(method, path string, q url.Values, in, out any, show f
 	return nil
 }
 
-// writeEscaped writes b to w through escapeWriter and flushes any held trailing bytes.
 func writeEscaped(w io.Writer, b []byte) error {
 	ew := &escapeWriter{w: w}
 	if _, err := ew.Write(b); err != nil {
@@ -144,14 +118,10 @@ func writeEscaped(w io.Writer, b []byte) error {
 	return ew.flush()
 }
 
-// writeEscapedText is writeEscaped for a text file shown on a terminal: a CR directly before an
-// LF cannot overwrite anything, so each CRLF line break is shown as the LF it ends in, and a
-// lone CR stays escaped.
 func writeEscapedText(w io.Writer, b []byte) error {
 	return writeEscaped(w, bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")))
 }
 
-// cell escapes s as a single-line cell when standard output is a terminal.
 func (x *invocation) cell(s string) string {
 	if stdoutIsTerminal(x.stdout) {
 		return escapeTableCell(s)
@@ -159,7 +129,6 @@ func (x *invocation) cell(s string) string {
 	return s
 }
 
-// errCell escapes s as a single-line cell when standard error is a terminal.
 func (x *invocation) errCell(s string) string {
 	if stderrIsTerminal(x.stderr) {
 		return escapeTableCell(s)
@@ -167,8 +136,6 @@ func (x *invocation) errCell(s string) string {
 	return s
 }
 
-// stderrShows returns how foreign text is written to stderr: escaped as a single-line cell when
-// it is a terminal, as it is otherwise.
 func stderrShows(stderr io.Writer) func(string) string {
 	if stderrIsTerminal(stderr) {
 		return escapeTableCell
@@ -176,8 +143,6 @@ func stderrShows(stderr io.Writer) func(string) string {
 	return func(s string) string { return s }
 }
 
-// table writes rows as aligned columns, the first row a header. On a terminal each cell is
-// escaped so foreign bytes cannot emit escape sequences or add a column or row.
 func (x *invocation) table(rows [][]string) {
 	terminal := stdoutIsTerminal(x.stdout)
 	tw := tabwriter.NewWriter(x.stdout, 0, 0, 2, ' ', 0)
@@ -196,16 +161,10 @@ func (x *invocation) table(rows [][]string) {
 
 func (x *invocation) printf(format string, a ...any) { fmt.Fprintf(x.stdout, format, a...) }
 
-// eprintf writes what a command asks a person, and its notes, on standard error: standard
-// output stays the answers.
 func (x *invocation) eprintf(format string, a ...any) { fmt.Fprintf(x.stderr, format, a...) }
 
-// prompts reports whether a command may ask the person for a value: only on a terminal, and never
-// with --json, whose standard output is the API's reply and nothing else.
 func (x *invocation) prompts() bool { return x.tty && !x.json }
 
-// asks refuses a value that would be read from a terminal with --json: nothing is shown there, so
-// a read for a line would look like a hang, and standard output belongs to the reply.
 func (x *invocation) asks(f protocol.LoginInput) error {
 	if x.json && x.tty {
 		return usageError{"with --json nothing is asked on a terminal: " + inputHint(f)}
@@ -213,7 +172,6 @@ func (x *invocation) asks(f protocol.LoginInput) error {
 	return nil
 }
 
-// terminal is standard input when it is a terminal, whose echo a secret value is kept from.
 func (x *invocation) terminal() *os.File {
 	if !x.tty {
 		return nil
@@ -224,7 +182,6 @@ func (x *invocation) terminal() *os.File {
 	return nil
 }
 
-// requestAge is how long a request has run, in whole seconds, such as 4s or 1m12s.
 func requestAge(d time.Duration) string {
 	return max(d, 0).Truncate(time.Second).String()
 }
@@ -249,7 +206,6 @@ func init() {
 	commands = append(commands, setupCommands()...)
 }
 
-// commands are the client subcommands, in the order help lists them.
 var commands = []command{
 	{words: "status", routes: []string{"GET /status"}, summary: "core's state: config versions, extensions, build",
 		run: func(x *invocation) error {
@@ -471,8 +427,6 @@ var commands = []command{
 	{words: "route", args: []string{"model"}, routes: []string{"GET /route"}, summary: "the accounts a request for a model would try now, in order, and those it would leave out",
 		run: func(x *invocation) error {
 			var r management.RouteReply
-			// The exit code is the same with and without --json: a script that reads the body
-			// still learns from the code that nothing serves the model.
 			noAccount := func() bool { return len(r.Order) == 0 && len(r.LeftOut) == 0 && len(r.Chain) == 0 }
 			err := x.call(http.MethodGet, "/route", url.Values{"model": {x.args[0]}}, nil, &r, func() {
 				if noAccount() {
@@ -482,7 +436,6 @@ var commands = []command{
 				if chain {
 					x.printf("chain %s: %s\n\n", x.cell(r.Model), x.cell(chainText(r.Chain)))
 				}
-				// With a chain, each account's step leads its row.
 				row := func(step string, cells ...string) []string {
 					if !chain {
 						return cells
@@ -492,7 +445,6 @@ var commands = []command{
 				if len(r.Order) == 0 {
 					x.printf("no account would be tried for %s\n", x.cell(r.Model))
 				} else {
-					// Under soonest-reset each account also shows the reset it was ranked by.
 					ranked := false
 					for _, s := range r.Order {
 						ranked = ranked || s.Rank != nil
@@ -808,7 +760,6 @@ var commands = []command{
 							status = status + " (failed)"
 						}
 					}
-					// Attempts is how many accounts the request went to: more than 1 is a fallback.
 					tries := "-"
 					if ev.Attempts > 0 {
 						tries = strconv.Itoa(ev.Attempts)
@@ -884,8 +835,6 @@ var commands = []command{
 			if err := checkNewThemeID(id); err != nil {
 				return err
 			}
-			// With --json the reply is printed unchanged, so it is not decoded into the
-			// summary first: a field a newer core changed the type of would abort it.
 			var summary management.ThemeSummary
 			var out any = &summary
 			if x.json {
@@ -900,7 +849,6 @@ var commands = []command{
 				return err
 			}
 			x.printf("%s\n", summary.ID)
-			// Standard output stays the ID alone. When core does not say what is selected, say nothing.
 			var themes struct {
 				Current string `json:"current"`
 			}
@@ -995,7 +943,6 @@ func validT3ThemeID(id string) bool {
 	return true
 }
 
-// themeIDFromName matches themeIdFromName in next/ui/kit/theme/t3.ts.
 func themeIDFromName(name string) string {
 	label := strings.ToLower(strings.TrimSpace(name))
 	var b strings.Builder
@@ -1036,8 +983,6 @@ func validThemeID(id string) bool {
 	return validThemePart(pub) && validThemePart(name)
 }
 
-// checkNewThemeID refuses an ID theme add cannot store, before any request, and says what a valid
-// one looks like.
 func checkNewThemeID(id string) error {
 	if validThemeID(id) {
 		return nil
@@ -1048,9 +993,6 @@ func checkNewThemeID(id string) error {
 	return usageError{fmt.Sprintf("theme ID %q is not valid: write it as publisher/name, such as my/paper, with each part 1 to 64 characters from a-z, 0-9 and -", id)}
 }
 
-// themeAPIPath is the API path of a theme ID from the command line. The commands that take one
-// ID refuse a one-part ID here: it would make a path with an empty part, which core answers as a
-// theme that is not there.
 func themeAPIPath(id string) (string, error) {
 	if !validThemeID(id) {
 		return "", usageError{fmt.Sprintf("theme ID %q is not valid: write it as publisher/name", id)}
@@ -1071,8 +1013,6 @@ func validThemePart(s string) bool {
 	return true
 }
 
-// windowText writes a usage window's length in whole days or hours where it has them, such as
-// 7d or 5h.
 func windowText(seconds int64) string {
 	d := time.Duration(seconds) * time.Second
 	switch {
@@ -1084,7 +1024,6 @@ func windowText(seconds int64) string {
 	return d.String()
 }
 
-// chainText writes a chain's steps as chain set takes them.
 func chainText(steps []management.ChainStep) string {
 	parts := make([]string, len(steps))
 	for i, s := range steps {
@@ -1093,11 +1032,6 @@ func chainText(steps []management.ChainStep) string {
 	return strings.Join(parts, " -> ")
 }
 
-// parseStep reads a step as chain set takes it: model[@provider][:account,account]. What follows
-// the last @ is the provider only when it is an extension's ID (publisher/name), or empty;
-// otherwise the @ is part of the model's name (claude-opus-4-7@20260416). Without a provider, the
-// model ends at the last colon, so a model whose name holds a colon is written with an @ after it
-// (llama3:8b@ for any provider, llama3:8b@pluxy/ollama for one).
 func parseStep(s string) (management.ChainStep, error) {
 	step := management.ChainStep{Model: s}
 	accounts, hasAccounts := "", false
@@ -1193,8 +1127,6 @@ func printStatus(x *invocation, s management.Status) {
 	x.table(rows)
 }
 
-// printFlat prints v's JSON as one "name value" line per leaf, names joined with dots, in
-// sorted order.
 func printFlat(x *invocation, v any) {
 	b, _ := json.Marshal(v)
 	d := json.NewDecoder(bytes.NewReader(b))
@@ -1258,7 +1190,6 @@ func formatCapabilities(c *protocol.ModelCapabilities) string {
 	return strings.Join(parts, ",")
 }
 
-// argsUsage is how help and usage errors write cmd's arguments.
 func argsUsage(cmd *command) string {
 	out := ""
 	for i, a := range cmd.args {
@@ -1274,7 +1205,6 @@ func argsUsage(cmd *command) string {
 	return out
 }
 
-// find returns the command args start with, and the arguments after its words.
 func find(args []string) (*command, []string) {
 	var best *command
 	n := 0
@@ -1288,7 +1218,6 @@ func find(args []string) (*command, []string) {
 	return best, args[n:]
 }
 
-// groupPrefix is args0 and a space when commands name a group by it (account, ext, ...), else "".
 func groupPrefix(word string) string {
 	prefix := word + " "
 	if slices.ContainsFunc(commands, func(c command) bool { return strings.HasPrefix(c.words, prefix) }) {
@@ -1297,8 +1226,6 @@ func groupPrefix(word string) string {
 	return ""
 }
 
-// groupHelp writes a group's commands and their one-line summaries, for a command line that
-// names the group without a command it has.
 func groupHelp(w io.Writer, prefix string) {
 	fmt.Fprintf(w, "usage: pluxy %s<command> [flags]\n", prefix)
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
@@ -1312,7 +1239,6 @@ func groupHelp(w io.Writer, prefix string) {
 	tw.Flush()
 }
 
-// groupExample returns one example command from prefix (preferring "<group> list").
 func groupExample(prefix string) string {
 	first := ""
 	for i := range commands {
@@ -1330,12 +1256,10 @@ func groupExample(prefix string) string {
 	return first
 }
 
-// isHelpFlag reports whether arg is one of the spellings of help a command's own flags take.
 func isHelpFlag(arg string) bool {
 	return slices.Contains([]string{"-h", "--h", "-help", "--help"}, arg)
 }
 
-// help writes the list of commands whose words start with prefix.
 func help(w io.Writer, prefix string) {
 	fmt.Fprintln(w, "usage: pluxy serve [-config file] [flags]   run core (pluxy with no subcommand does too)")
 	fmt.Fprintln(w, "       pluxy init [-config file] [-port n]  write a first config (pluxy serve does when there is none)")
@@ -1367,7 +1291,6 @@ func help(w io.Writer, prefix string) {
 	tw.Flush()
 }
 
-// runHelp implements `pluxy help [command...]`. Unknown names exit 2 with one line on stderr.
 func runHelp(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		help(stdout, "")
@@ -1399,8 +1322,6 @@ func runHelp(args []string, stdout, stderr io.Writer) int {
 	return exitOK
 }
 
-// wantsJSON reports whether args contain --json or -json before "--", so flag parse errors can
-// still emit JSON on stderr even when an invalid flag appeared before --json.
 func wantsJSON(args []string) bool {
 	for _, a := range args {
 		if a == "--" {
@@ -1413,7 +1334,6 @@ func wantsJSON(args []string) bool {
 	return false
 }
 
-// runCLI runs one client subcommand and returns its exit code.
 func runCLI(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
 	return runCLIWithInput(args, os.Stdin, stdout, stderr, getenv, isInteractive(os.Stdin))
 }
@@ -1424,11 +1344,6 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 	}
 	cmd, rest := find(args)
 	if cmd == nil {
-		// A group's word names the commands it holds: alone (pluxy account), with one it does
-		// not have (pluxy account frobnicate), or with words it does not take (pluxy settings
-		// set). A command's word alone with more after it (pluxy status now) is that command's
-		// extra argument, which its own check below refuses. Asked for help, it lists them as
-		// the answer rather than as a usage error.
 		if prefix := groupPrefix(args[0]); prefix != "" {
 			if len(args) > 1 && isHelpFlag(args[1]) {
 				groupHelp(stdout, prefix)
@@ -1475,7 +1390,6 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 		rest = normalizeOptionalFlagValue(rest, "before", "0")
 	}
 	origRest := rest
-	// Flags may come before, between and after the arguments.
 	var pos []string
 	for {
 		if err := fs.Parse(rest); err != nil {
@@ -1512,8 +1426,6 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 		}
 		return exitUsage
 	}
-	// A --input pair the flag could not take is refused here, where nothing quotes the value it
-	// was given.
 	if o.input.bad != nil {
 		printError(stderr, *jsonOut, usageError{"--input: " + o.input.bad.Error()})
 		return exitUsage
@@ -1538,9 +1450,6 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 	return exitCode(err, cmd.changesNothing())
 }
 
-// nameMissingAccount gives a refusal for an account that is not there the one wording, no such
-// account "id", whichever of core's words it came in. Only the line the command prints changes:
-// the reply's body, which --json prints, is left as core sent it.
 func nameMissingAccount(cmd *command, pos []string, err error) error {
 	var ae *management.APIError
 	if !errors.As(err, &ae) || ae.Status != http.StatusNotFound || ae.Code != "not_found" ||
@@ -1559,8 +1468,6 @@ type notFoundError struct{ msg string }
 
 func (e notFoundError) Error() string { return e.msg }
 
-// printCLIError writes a command's error to stderr, adding actionable next steps for common
-// failures in human output while leaving --json output unchanged.
 func printCLIError(stderr io.Writer, asJSON bool, cmd *command, pos []string, t target, err error) {
 	if asJSON {
 		printError(stderr, true, err)
@@ -1576,7 +1483,6 @@ func printCLIError(stderr io.Writer, asJSON bool, cmd *command, pos []string, t 
 
 func formatHumanError(cmd *command, pos []string, t target, err error) string {
 	targetURL, configPath := t.url, t.config
-	// inConfig: the address or the key came from a config file, which a hint may name.
 	inConfig := t.urlFrom == fromConfig || t.keyFrom == fromConfig
 	var unreach *management.UnreachableError
 	if errors.As(err, &unreach) {
@@ -1617,8 +1523,6 @@ func formatHumanError(cmd *command, pos []string, t target, err error) string {
 	return err.Error()
 }
 
-// printError writes a command's error to stderr: with --json, as the API's error object (the
-// reply's own body when core sent one), otherwise as a line of text.
 func printError(stderr io.Writer, asJSON bool, err error) {
 	if !asJSON {
 		msg := fmt.Sprintf("pluxy: %v\n", err)
@@ -1657,8 +1561,6 @@ func printError(stderr io.Writer, asJSON bool, err error) {
 	fmt.Fprintf(stderr, "%s\n", b)
 }
 
-// changesNothing reports whether the command only reads: it is marked readOnly, or every route it
-// calls is a GET.
 func (c command) changesNothing() bool {
 	if c.readOnly {
 		return true
@@ -1671,8 +1573,6 @@ func (c command) changesNothing() bool {
 	return len(c.routes) > 0
 }
 
-// exitCode is the exit code for a command's error. readOnly says the command changes nothing,
-// so its 409 or 422 failed a call rather than refusing a change.
 func exitCode(err error, readOnly bool) int {
 	var ue usageError
 	var nfe notFoundError

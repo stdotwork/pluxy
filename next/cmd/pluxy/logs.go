@@ -18,16 +18,13 @@ import (
 	"github.com/stdotwork/pluxy/next/management"
 )
 
-// stdoutIsTerminal reports whether w, a command's standard output, is a terminal. It is not
-// invocation.tty, which describes standard input.
 var stdoutIsTerminal = func(w io.Writer) bool {
-	r, ok := w.(io.Reader) // an *os.File, which isInteractive checks
+	r, ok := w.(io.Reader)
 	return ok && isInteractive(r)
 }
 
-// stderrIsTerminal reports whether w, a command's standard error, is a terminal.
 var stderrIsTerminal = func(w io.Writer) bool {
-	r, ok := w.(io.Reader) // an *os.File, which isInteractive checks
+	r, ok := w.(io.Reader)
 	return ok && isInteractive(r)
 }
 
@@ -60,10 +57,6 @@ var logsRequestCommand = command{words: "logs request", args: []string{"id"},
 		return x.explainNoRequestLog(err)
 	}}
 
-// explainNoRequestLog adds to core's 404 for a trace ID that request logging being off is why
-// there may be none: with it off, core writes only the logs of requests that failed. The
-// settings are read only for this; if they cannot be read, or request logging is on, core's own
-// error stands. With --json the error is core's body as it is.
 func (x *invocation) explainNoRequestLog(err error) error {
 	var ae *management.APIError
 	if err == nil || x.json || !errors.As(err, &ae) || ae.Status != http.StatusNotFound || ae.Code != "not_found" {
@@ -91,10 +84,6 @@ var logsClearCommand = command{words: "logs clear", routes: []string{"DELETE /lo
 		})
 	}}
 
-// logFile prints a log file core serves at path. With --json it is core's bounded JSON reply
-// (a file over 2 MiB is core's 413 log_too_large), unchanged. Otherwise the plain download is
-// copied to standard output as it arrives, whatever its size; on a terminal its control and
-// Unicode format characters are shown escaped, since it holds text clients and upstreams sent.
 func (x *invocation) logFile(path string) error {
 	if x.json {
 		return x.call(http.MethodGet, path, url.Values{"format": {"json"}}, nil, nil, nil)
@@ -110,23 +99,12 @@ func (x *invocation) logFile(path string) error {
 	return err
 }
 
-// escapeWriter writes what it is given with the characters a terminal would act on shown as
-// text: the C0 controls and DEL other than newline and tab (or including them when
-// escapeWhitespace is set, for a single table cell) as \xNN (so a logged escape sequence
-// cannot move the cursor, retitle the window or rewrite what is shown), the C1 controls, which
-// some terminals act on, the Unicode format class (Cf: bidi overrides, zero-width characters,
-// soft hyphen, BOM, tags) and line/paragraph separators (U+2028, U+2029) as \uNNNN (or
-// \UNNNNNNNN above U+FFFF), and bytes that are not UTF-8 as \xNN. Everything else is written
-// as it is. A character cut in two by a Write is held until its rest comes.
 type escapeWriter struct {
 	w                io.Writer
 	hold             []byte
 	escapeWhitespace bool
 }
 
-// escapeTableCell runs s through escapeWriter with tabs and newlines also escaped, as \x09 and
-// \x0a. With the vertical tab and form feed escapeWriter always escapes, that covers every byte
-// text/tabwriter acts on, so a table cell cannot add a column or a row on a terminal.
 func escapeTableCell(s string) string {
 	var b bytes.Buffer
 	w := &escapeWriter{w: &b, escapeWhitespace: true}
@@ -174,7 +152,6 @@ func (e *escapeWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// flush writes the bytes of a character the file ended inside, as bytes.
 func (e *escapeWriter) flush() error {
 	var out strings.Builder
 	for _, b := range e.hold {
@@ -185,10 +162,8 @@ func (e *escapeWriter) flush() error {
 	return err
 }
 
-// usageExportPage is how many events one call reads: the most core gives.
 const usageExportPage = 1000
 
-// usageFilterFlags registers the shared usage event filter flags for usage events and usage export.
 func usageFilterFlags(fs *flag.FlagSet, o *opts) {
 	fs.StringVar(&o.since, "since", "", "from this time (RFC 3339) or this long ago (such as 24h or 7d)")
 	fs.StringVar(&o.until, "until", "", "up to this time (RFC 3339)")
@@ -199,7 +174,6 @@ func usageFilterFlags(fs *flag.FlagSet, o *opts) {
 	fs.StringVar(&o.failed, "failed", "", "only failed requests (true) or only successful ones (false)")
 }
 
-// addUsageFilterQuery adds the shared usage event filter flags to q.
 func addUsageFilterQuery(q url.Values, o opts) {
 	for k, v := range map[string]string{
 		"since":    o.since,
@@ -225,11 +199,6 @@ var usageExportCommand = command{words: "usage export", routes: []string{"GET /u
 		}
 		q := url.Values{"limit": {strconv.Itoa(usageExportPage)}}
 		addUsageFilterQuery(q, x.opts)
-		// Oldest first with after, until the last page. Core's Lost says events newer than after
-		// have left its record: on the first page, requests gone before this export began; on a
-		// later page, requests pushed out between two pages. Either way the export cannot hold
-		// them, and the panel says so too. Lost ignores the filters, so they may not be ones the
-		// filters would have kept.
 		var events []usage.Event
 		var after uint64
 		lost, noted := false, false
@@ -256,9 +225,6 @@ var usageExportCommand = command{words: "usage export", routes: []string{"GET /u
 		if lost {
 			x.eprintf("pluxy: some older requests are no longer available, so this export may not include them\n")
 		}
-		// Names in the record come from clients, so on a terminal they go through escapeWriter,
-		// and a row ends in a plain newline there, since it would show a CR as \x0d. Piped, the
-		// bytes are the panel's CSV.
 		terminal := stdoutIsTerminal(x.stdout)
 		eol := "\r\n"
 		if terminal {
@@ -299,10 +265,6 @@ func writeCSVRow(b *bytes.Buffer, eol string, fields ...string) {
 	b.WriteString(eol)
 }
 
-// csvField encodes a cell as CSV, neutralizing a spreadsheet formula before quoting. It is
-// csvField of next/ui/kit/csv.ts, which the panel's Export uses: a cell that starts, after
-// JavaScript's whitespace, with =, +, - or @ gets a ' in front, and one holding a quote, comma,
-// CR or LF is quoted with its quotes doubled.
 func csvField(s string) string {
 	if t := strings.TrimLeftFunc(s, isJSSpace); t != "" && strings.ContainsRune("=+-@", rune(t[0])) {
 		s = "'" + s
@@ -313,7 +275,6 @@ func csvField(s string) string {
 	return s
 }
 
-// isJSSpace is what a JavaScript regular expression's \s matches.
 func isJSSpace(r rune) bool {
 	switch r {
 	case '\t', '\n', '\v', '\f', '\r', ' ', 0xa0, 0x1680, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff:

@@ -14,23 +14,15 @@ import (
 	"github.com/stdotwork/pluxy/next/management"
 )
 
-// showKeyFlag adds --show-key: the management key is printed only when it is asked for.
 func showKeyFlag(fs *flag.FlagSet, o *opts) {
 	fs.BoolVar(&o.showKey, "show-key", false, "print the management key on standard output")
 }
 
-// emit writes to standard output and returns the writer's error, for output a command must
-// not report as delivered when it was not: a key.
 func (x *invocation) emit(format string, a ...any) error {
 	_, err := fmt.Fprintf(x.stdout, format, a...)
 	return err
 }
 
-// runKeyManagement is pluxy key management: where the management key the pluxy commands use is
-// kept, and with --show-key the key itself, alone on standard output. It calls no core. When
-// there is no key to find, findCore has already said why: each place it looked, or the config
-// file it could not read, which includes one without a management_key (server.LoadConfig
-// refuses it).
 func runKeyManagement(x *invocation) error {
 	t := x.target
 	var where string
@@ -70,19 +62,6 @@ func runKeyManagement(x *invocation) error {
 	return nil
 }
 
-// runKeyRotate is pluxy key rotate-management: pluxy changes its management key in two steps,
-// so that, one rotation at a time, a lost reply does not leave the person without a key that
-// works. Stage makes a new key that pluxy keeps in memory only, and names the config file pluxy
-// runs on; the old key still works. The command then makes sure the person can get the new key:
-// on standard output with --show-key, where a failed write ends it. Without --show-key, in the
-// config file it read, and only for a pluxy at a loopback address: that file and the one pluxy
-// names must be the same directory entry (sameEntry), because pluxy replaces its file by a
-// rename, which a copy or a hard link elsewhere does not see. Over another address --show-key is
-// needed. Only then does commit put the key into use: pluxy writes it to its config file, and the
-// old key stops working. Pluxy decides a commit under its config-write lock and answers 204 for
-// the key already in use, so after a lost commit reply one more commit with the old key tells
-// whether the key changed. Two rotations at the same time are not covered: the later one's key
-// replaces the earlier one's.
 func runKeyRotate(x *invocation) error {
 	t := x.target
 	viaConfig := t.urlFrom == fromConfig && t.keyFrom == fromConfig
@@ -110,7 +89,7 @@ func runKeyRotate(x *invocation) error {
 	case errors.As(err, &ae) && ae.Status == http.StatusNotFound:
 		return fmt.Errorf("%s is an older pluxy that cannot change its key in two steps. Nothing changed. Use the pluxy command of the same version as it", t.url)
 	case errors.As(err, &ae):
-		return err // pluxy refused, and changed nothing
+		return err
 	case err == nil && (staged.Value == "" || staged.Config == ""):
 		err = errors.New("its reply held no new key")
 	}
@@ -157,16 +136,10 @@ func runKeyRotate(x *invocation) error {
 	return nil
 }
 
-// notInUse is the end of a key change whose commit pluxy answered 409: the staged key was not
-// put into use, and the old key still works.
 func (x *invocation) notInUse(err error) error {
 	return fmt.Errorf("%s did not put the new key into use (%v). Nothing changed: your management key still works. Run the command again", x.target.url, err)
 }
 
-// commitAgain sends commit once more, with the old key, after the first commit's reply was
-// lost: pluxy ran the first one, if at all, before this one. 204: this commit put the key into
-// use, or found it in use. 401: the old key no longer works, so the first one did, which the new
-// key's answer confirms. 409: neither put it into use. config is the file pluxy runs on.
 func (x *invocation) commitAgain(commit map[string]string, config string) error {
 	t := x.target
 	_, err := x.client.Call(x.ctx, http.MethodPost, "/management-key/rotate/commit", nil, commit, nil)
@@ -181,7 +154,6 @@ func (x *invocation) commitAgain(commit map[string]string, config string) error 
 		if _, err = check.Call(x.ctx, http.MethodGet, "/status", nil, nil, nil); err == nil {
 			return nil
 		}
-		// The old key is refused, so the new one is the key unless something else changed it.
 		if x.opts.showKey {
 			return fmt.Errorf("%s refuses the old key now, but did not answer the new one (%v). Try the new key printed above", t.url, err)
 		}
@@ -193,7 +165,6 @@ func (x *invocation) commitAgain(commit map[string]string, config string) error 
 	return fmt.Errorf("%s stopped answering while changing the key (%v). Use the key in %s: it holds whichever key works", t.url, err, config)
 }
 
-// giveNewKey says, after a key change, who must be given the new key.
 func (x *invocation) giveNewKey() {
 	switch x.target.keyFrom {
 	case "PLUXY_MANAGEMENT_KEY":
@@ -206,9 +177,8 @@ func (x *invocation) giveNewKey() {
 		"and update PLUXY_MANAGEMENT_KEY or --key wherever scripts set them.\n")
 }
 
-// sameEntry reports whether the paths a and b name the same directory entry: with their links
-// followed and made absolute they are the same path, and it is the same file. A hard link is
-// another entry for the same file, which pluxy's write by rename leaves with the old contents.
+// A hard link is another entry for the same file, which pluxy's write by rename leaves with the
+// old contents.
 func sameEntry(a, b string) bool {
 	ra, err := resolved(a)
 	if err != nil {
@@ -226,7 +196,6 @@ func sameEntry(a, b string) bool {
 	return err == nil && os.SameFile(fa, fb)
 }
 
-// resolved is path with its symbolic links followed, made absolute.
 func resolved(path string) (string, error) {
 	p, err := filepath.EvalSymlinks(path)
 	if err != nil {
@@ -235,13 +204,11 @@ func resolved(path string) (string, error) {
 	return filepath.Abs(p)
 }
 
-// onThisMachine reports whether the address rawURL names a loopback host.
 func onThisMachine(rawURL string) bool {
 	u, err := url.Parse(rawURL)
 	return err == nil && server.IsLoopbackHost(u.Hostname())
 }
 
-// absPath is path made absolute, or path when that fails.
 func absPath(path string) string {
 	if abs, err := filepath.Abs(path); err == nil {
 		return abs
