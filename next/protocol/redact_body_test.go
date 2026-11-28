@@ -1404,3 +1404,115 @@ func TestBodyRedactorLongJSONNumberEdgeCases(t *testing.T) {
 		}
 	})
 }
+
+func checkNoSecretFragment(t *testing.T, r *Redactor, got string, tail string) {
+	t.Helper()
+	if !json.Valid([]byte(got)) {
+		t.Fatalf("invalid JSON: %q", got)
+	}
+	if f := revealed(r, got); f != "" {
+		t.Fatalf("got %q, which holds form %q", got, f)
+	}
+	if tail != "" && strings.Contains(got, tail) {
+		t.Fatalf("got %q, which holds tail %q", got, tail)
+	}
+	for _, f := range r.forms {
+		for i := 0; i+4 <= len(f); i++ {
+			if strings.Contains(got, f[i:i+4]) {
+				t.Fatalf("got %q, which holds fragment %q of form %q", got, f[i:i+4], f)
+			}
+		}
+	}
+}
+
+func TestBodyRedactorLongJSONNumberSecretPastEnd(t *testing.T) {
+	t.Parallel()
+	type pastCase struct {
+		name   string
+		r      *Redactor
+		whole  string
+		tail   string
+		every3 bool
+	}
+	rComma := NewRedactor(
+		&Credential{Kind: CredentialAPIKey, APIKey: "31415926"},
+		&Credential{Kind: CredentialAPIKey, APIKey: "31415926,xyzw"},
+	)
+	rLine := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: "31415926\nxyz"})
+	rValidObj := NewRedactor(
+		&Credential{Kind: CredentialAPIKey, APIKey: "31415926"},
+		&Credential{Kind: CredentialAPIKey, APIKey: `31415926,"b":2`},
+	)
+	rValidArr := NewRedactor(
+		&Credential{Kind: CredentialAPIKey, APIKey: "31415926"},
+		&Credential{Kind: CredentialAPIKey, APIKey: "31415926,1234"},
+	)
+	rLateCross := NewRedactor(
+		&Credential{Kind: CredentialAPIKey, APIKey: "31415926"},
+		&Credential{Kind: CredentialAPIKey, APIKey: "77777777,xyzw"},
+	)
+	rEscCross := NewRedactor(
+		&Credential{Kind: CredentialAPIKey, APIKey: "12345678"},
+		&Credential{Kind: CredentialAPIKey, APIKey: "31415926,xyzw"},
+	)
+	cases := []pastCase{
+		{"comma_tail", rComma, `{"a":` + strings.Repeat("7", 70) + `31415926,xyzw}`, ",xyzw", true},
+		{"newline_tail", rLine, `{"a":` + strings.Repeat("7", 70) + "31415926\nxyz}", "xyz", true},
+		{"escaped_newline_in_string", rLine, `{"s":"31415926\nxyz"}`, "xyz", true},
+		{"escaped_newline_after_long_digits_in_string", rLine, `{"s":":` + strings.Repeat("7", 70) + `31415926\nxyz"}`, "xyz", false},
+		{"long_whitespace_comma_tail", rComma, `{"a":` + strings.Repeat(" ", 80) + `31415926,xyzw}`, ",xyzw", false},
+		{"escaped_comma_tail", rEscCross, `{"a":12345678` + strings.Repeat("7", 70) + `31415926,\u0078yzw}`, "yzw", false},
+		{"valid_json_object_crossing", rValidObj, `{"a":` + strings.Repeat("7", 70) + `31415926,"b":2}`, `"b":2`, false},
+		{"valid_json_array_crossing", rValidArr, `[` + strings.Repeat("7", 70) + `31415926,1234,5]`, ",1234", false},
+		{"early_numeric_and_late_crossing", rLateCross, `{"a":31415926` + strings.Repeat("7", 70) + `,xyzw}`, ",xyzw", false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			checkNoSecretFragment(t, c.r, redactPieces(t, c.r, []string{c.whole}), c.tail)
+			cuts := make([]int, len(c.whole)+1)
+			for i := range cuts {
+				cuts[i] = i
+			}
+			spread(t, cuts, func(t *testing.T, i int) {
+				got := redactPieces(t, c.r, []string{c.whole[:i], c.whole[i:]})
+				checkNoSecretFragment(t, c.r, got, c.tail)
+				if c.every3 {
+					for j := i; j <= len(c.whole); j++ {
+						got3 := redactPieces(t, c.r, []string{c.whole[:i], c.whole[i:j], c.whole[j:]})
+						checkNoSecretFragment(t, c.r, got3, c.tail)
+					}
+				} else {
+					for j := i; j <= len(c.whole); j += 5 {
+						got3 := redactPieces(t, c.r, []string{c.whole[:i], c.whole[i:j], c.whole[j:]})
+						checkNoSecretFragment(t, c.r, got3, c.tail)
+					}
+				}
+			})
+		})
+	}
+	t.Run("non_crossing_tail_preserved", func(t *testing.T) {
+		whole := `{"a":` + strings.Repeat("7", 70) + `31415926,"k":"ok"}`
+		for i := 0; i <= len(whole); i++ {
+			got := redactPieces(t, rComma, []string{whole[:i], whole[i:]})
+			checkLongNumberJSON(t, rComma, got, "", "ok", false)
+		}
+	})
+	t.Run("mid_string_crossing_keeps_later_secret_redacted", func(t *testing.T) {
+		r := NewRedactor(
+			&Credential{Kind: CredentialAPIKey, APIKey: "31415926"},
+			&Credential{Kind: CredentialAPIKey, APIKey: `31415926,"b`},
+			&Credential{Kind: CredentialAPIKey, APIKey: "sk-later-secret-9999"},
+		)
+		whole := `{"a":` + strings.Repeat("7", 70) + `31415926,"b":"sk-later-secret-9999"}`
+		for i := 0; i <= len(whole); i++ {
+			got := redactPieces(t, r, []string{whole[:i], whole[i:]})
+			if f := revealed(r, got); f != "" {
+				t.Fatalf("cut at %d: got %q, holds %q", i, got, f)
+			}
+			if strings.Contains(got, "sk-later") || strings.Contains(got, "secret-9999") {
+				t.Fatalf("cut at %d: got %q, leaked later secret", i, got)
+			}
+		}
+	})
+}
