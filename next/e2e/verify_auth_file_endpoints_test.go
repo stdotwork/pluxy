@@ -9,8 +9,6 @@ import (
 	"github.com/stdotwork/pluxy/next/examples/oauth/oauthtest"
 )
 
-// verifyAuthFileCore is a core with the example OAuth extension, no configured accounts, and a
-// credentials folder that stays in place when the core is stopped and started again.
 type verifyAuthFileCore struct {
 	t          *testing.T
 	srv        *oauthtest.Server
@@ -55,8 +53,6 @@ func (c *verifyAuthFileCore) tryStart() (string, *coreLog, func(), error) {
 	return startCoreStoppable(c.t, filepath.Join(binDir, "pluxy"), argv...)
 }
 
-// A status-only PATCH keeps the fields it does not name, and both the status and those fields
-// survive a core restart: the management client does not have to send the account back whole.
 func TestVerifyAuthFilePatchPreservesFieldsAcrossRestart(t *testing.T) {
 	c := newVerifyAuthFileCore(t)
 	base, stop := c.start()
@@ -89,8 +85,6 @@ func TestVerifyAuthFilePatchPreservesFieldsAcrossRestart(t *testing.T) {
 	}
 }
 
-// One malformed credential file does not make the account endpoints unavailable: core starts,
-// lists the valid account, and still accepts PATCH and DELETE for it.
 func TestVerifyAuthFileCorruptRecordKeepsAccountEndpointsAvailable(t *testing.T) {
 	t.Skip("bug mg-auth-file-endpoint-bugs: one malformed credential file stops core from starting, so GET, PATCH and DELETE /accounts are unavailable")
 	c := newVerifyAuthFileCore(t)

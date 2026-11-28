@@ -19,7 +19,6 @@ func TestConformance(t *testing.T) {
 	})
 }
 
-// accountFor returns account settings that make this extension act out a scenario.
 func accountFor(s conformance.Scenario) protocol.Account {
 	var set settings
 	switch s {

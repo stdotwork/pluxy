@@ -1,6 +1,3 @@
-//! The YAML editor's own tests, on a made-up file no tool writes. Expected bytes are written out
-//! by hand, never worked out by the code under test.
-
 use crate::yaml::{edit, leaves, parse, Yamls};
 use crate::Merge;
 use serde_json::{json, Value};
@@ -17,7 +14,6 @@ fn text(b: Vec<u8>) -> String {
     String::from_utf8(b).unwrap()
 }
 
-/// ORIGINAL's file edited to want, as a tool's apply does.
 fn edited(original: &str, want: &Value) -> Result<String, pluxy_program::Error> {
     let cur = p(original);
     edit(Some(original.as_bytes()), &cur, want, PRODUCT).map(text)
@@ -33,7 +29,6 @@ fn parse_reads_a_mapping_and_takes_nothing_or_null_as_an_empty_one() {
     for empty in ["", "# only a comment\n", "~\n", "null\n", "---\nnull\n"] {
         assert_eq!(p(empty), json!({}), "{empty:?}");
     }
-    // Keys that are numbers or booleans are read as their text; the order is the file's.
     let v = p("z: 1\n1: a\ntrue: b\n");
     assert_eq!(
         v.as_object().unwrap().keys().collect::<Vec<_>>(),
@@ -93,7 +88,6 @@ fn edit_removes_keys_want_drops_and_leaves_the_file_alone_when_nothing_differs()
         edited(ORIGINAL, &want).unwrap(),
         "# kept by hand\nname: mine # my name\ncount: 3\nsection:\n  x: 1\nother:\n  future: true\n"
     );
-    // The same value: the same bytes, even ones that are not tidy.
     let untidy = "a:   1   # c\n\n\nb: [1,2]\n";
     assert_eq!(edited(untidy, &p(untidy)).unwrap(), untidy);
 }
@@ -103,7 +97,6 @@ fn edit_builds_new_mappings_and_sequences_in_the_order_given() {
     let want = json!({"z": {"b": 1, "a": [{"k": "v"}, [1, 2], null, false, "s", 1.5]}});
     let out = edited("", &want).unwrap();
     assert_eq!(p(&out), want);
-    // Order is the order given, not alphabetical.
     assert!(out.find("b: 1").unwrap() < out.find("a:").unwrap(), "{out}");
 }
 
@@ -132,10 +125,8 @@ fn edit_quotes_what_would_read_back_as_something_else() {
 
 #[test]
 fn edit_refuses_a_value_that_would_not_read_back_as_what_was_asked() {
-    // Not a mapping: a programming error, not a file the person has.
     let e = edit(None, &json!([1]), &json!({}), PRODUCT).unwrap_err();
     assert_eq!(e.message, "a settings file's value is a mapping");
-    // A file whose text is not UTF-8 is refused before any edit.
     let e = edit(Some(&[0xff]), &json!({}), &json!({"a": 1}), PRODUCT).unwrap_err();
     assert_eq!(e.message, "the file is not UTF-8 text");
 }
@@ -174,7 +165,6 @@ fn merge_of_an_untouched_apply_gives_the_original_bytes() {
 
 #[test]
 fn merge_takes_out_only_untouched_values_keeping_the_persons_edits_and_comments() {
-    // The person changed `name` again and added a key of their own next to what apply added.
     let current = APPLIED
         .replace("name: theirs", "name: changed")
         .replace("  added: 5\n", "  added: 5\n  mine: 7 # mine\n");
@@ -200,14 +190,12 @@ fn merge_of_a_file_apply_made_removes_it_but_keeps_what_the_person_added() {
             .unwrap(),
         None
     );
-    // Reordered by another program: the values are what is compared.
     let reordered = "k:\n  w: 2\n  v: 1\n";
     assert_eq!(
         m.merge(None, Some(made.as_bytes()), Some(reordered.as_bytes()))
             .unwrap(),
         None
     );
-    // The file is gone: nothing to clear.
     assert_eq!(
         m.merge(Some(b"a: 1\n"), Some(made.as_bytes()), None)
             .unwrap(),

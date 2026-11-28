@@ -1,35 +1,3 @@
-//! The native test's check of native tool generations (native-test builds with
-//! `artifact-test-trust` only): swaps, crash backoff and quarantine, and calls whose outcome is
-//! unknown. It runs after `program_native.rs` in the same session, with the summary tool 1.0.0
-//! enabled and running, and drives the real app through the window's own commands and the real
-//! native confirmation, with the releases `native/program.ts` built (their digests are in
-//! `expect.json`, worked out there, not by the app). It looks at the real processes and threads
-//! (`proc_native.rs`):
-//!
-//! - a slow call runs on 1.0.0 while 1.1.0 is installed. The native confirmation names 1.1.0 and
-//!   full access; once it is confirmed, 1.1.0 runs (started and described, no call yet) and 1.0.0
-//!   drains with its slow call. The call made next is 1.1.0's first and answers only after the slow
-//!   call, which 1.0.0 answers. Then 1.0.0 is reaped and 1.1.0 runs on. The install command's
-//!   thread has ended; the tool's supervisor thread stays;
-//! - a cancelled native confirmation for 1.2.0 starts nothing and changes nothing;
-//! - confirmed, 1.2.0 is incompatible (it describes an operation its manifest does not declare):
-//!   the install is refused, its process reaped and its files deleted, and 1.1.0 stays active,
-//!   enabled and running in the same process;
-//! - five crashes in a row: each crash call fails with its outcome unknown, and the host records
-//!   it. A call during the backoff (1, 2, 4 and 8 seconds) is refused and starts nothing. The first
-//!   call after it starts the tool again, from a call thread that has ended while the tool runs on;
-//!   it is the new process's first call (the crash call was not sent again), and the new process's
-//!   describe reported the crash call. The fifth crash quarantines the tool: calls are refused and
-//!   start nothing until it is disabled and enabled again;
-//! - a call is cancelled; then, left alone, 1.1.0 stops after the idle delay, with no process or
-//!   host thread left;
-//! - a cancelled rollback changes nothing; one confirmed after the tool was disabled from the
-//!   window while its confirmation was open is refused, and 1.0.0 never starts;
-//! - rolled back to 1.0.0 through a native confirmation, 1.0.0 runs and answers; its process and
-//!   child are named for the runner, which checks they are gone once the app has quit.
-//!
-//! One line on stderr: `native-test: swap <JSON>`.
-
 use super::admission::{dialog_text, ok, press, refused, require, settle, start};
 use super::program::{alive, enable, processes, program_file, status, threads, ID};
 use super::{log, wait_for};
@@ -40,7 +8,6 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, Webview};
 
 const FULL_ACCESS: &str = "full access to your user account";
-/// How long the slow call on 1.0.0 takes: past the swap's confirmation and start.
 const SLOW_MS: u64 = 20_000;
 
 fn call(main: &Webview, op: &str, input: Value) -> Result<Value, String> {
@@ -59,12 +26,10 @@ fn pid_of(v: &Value) -> Result<u64, String> {
     v["pid"].as_u64().ok_or(format!("no pid: {v}"))
 }
 
-/// The package as the window lists it.
 fn package(main: &Webview) -> Result<Value, String> {
     super::admission::listed(main, ID)?.ok_or(format!("{ID} is not listed"))
 }
 
-/// Installs version through its native confirmation, answered with keys; the command's outcome.
 fn install(app: &AppHandle, main: &Webview, version: &str, keys: &str) -> Result<Value, String> {
     let slot = start(
         main,
@@ -103,7 +68,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let (p1, p2, p3) = (program("1.0.0"), program("1.1.0"), program("1.2.0"));
     let mut out = json!({});
 
-    // 1.0.0 runs, as program_native.rs left it.
     let first = summary(main, &items)?;
     let v1 = pid_of(&first)?;
     require(
@@ -111,7 +75,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         format!("1.0.0 before the swap: {first}"),
     )?;
 
-    // A slow call on 1.0.0, then 1.1.0 installed and confirmed while it runs.
     let slow = start(
         main,
         "program_call",
@@ -149,7 +112,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             && p["authorized"] == true,
         format!("{ID} after the swap: {p}"),
     )?;
-    // The call made now goes to 1.1.0, and waits for the slow call on 1.0.0.
     let next = start(
         main,
         "program_call",
@@ -177,8 +139,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         swapped_at.elapsed() < Duration::from_millis(SLOW_MS) + Duration::from_secs(10),
         "the slow call took too long",
     )?;
-    // Gone from the process list once it exits; listed as draining until it is reaped and its last lines
-    // are read.
     wait_for("1.0.0 to be reaped after its drain", || {
         let s = status(main).ok()?;
         (processes(&p1).is_empty() && s["draining"].as_array().is_some_and(|a| a.is_empty()))
@@ -196,7 +156,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     out["swap"] = json!({"from": v1, "to": v2, "slow": slow["value"], "next": n});
 
-    // A cancelled confirmation for 1.2.0 starts nothing and changes nothing.
     let r = install(app, main, "1.2.0", "alt+c")?;
     require(
         r["ok"] == false && r["error"].as_str().is_some_and(|e| e.contains("cancelled")),
@@ -208,7 +167,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     out["cancelled"] = r["error"].clone();
 
-    // Confirmed, 1.2.0 is incompatible: 1.1.0 stays, in the same process.
     let r = install(app, main, "1.2.0", "alt+o")?;
     let e = r["error"].as_str().unwrap_or_default();
     require(
@@ -234,7 +192,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     out["refused"] = json!(e);
 
-    // Five crashes in a row: backoff between them, then quarantine.
     let mut backoffs = Vec::new();
     for n in 1..=5u64 {
         let r = super::admission::call(
@@ -244,9 +201,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         )?;
         let e = r["error"].as_str().unwrap_or_default().to_string();
         require(
-            // What a person reads: the window gets the message without its protocol code
-            // (`CallError::user_message`), so "crashed" is no longer in it; the crash is told by
-            // the call stopping before it answered.
             r["ok"] == false
                 && e.contains("stopped before it answered crash")
                 && e.contains("outcome is unknown")
@@ -333,7 +287,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let s = status(main)?;
     require(s["crashes"] == 0, format!("status after enable: {s}"))?;
 
-    // A cancelled call, then the idle stop: nothing of it left.
     let slot = start(
         main,
         "program_call",
@@ -370,7 +323,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         ),
     )?;
 
-    // A cancelled rollback changes nothing and starts nothing.
     let unchanged = |what: &str| -> Result<(), String> {
         let p = package(main)?;
         require(
@@ -395,8 +347,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     out["rollback_cancelled"] = r["error"].clone();
 
-    // Disabled from the window while the rollback's confirmation is open: confirmed, the
-    // rollback is refused, and 1.0.0 never starts.
     let slot = start(main, "device_rollback", json!({"id": ID}))?;
     dialog_text(app)?;
     ok(main, "device_enable", json!({"id": ID, "enabled": false}))?;
@@ -415,7 +365,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     out["rollback_refused"] = json!(e);
     enable(app, main)?;
 
-    // Rolled back to 1.0.0 through its native confirmation.
     let slot = start(main, "device_rollback", json!({"id": ID}))?;
     let text = dialog_text(app)?;
     require(

@@ -2,11 +2,6 @@
 
 package main
 
-// A sign-in on a real terminal. The terminal is a pty the test opens itself (/dev/ptmx, with the
-// standard library's syscall package), so the echo the kernel gives is what the test reads: not
-// what the command believes it did. The command runs in a child process of this test binary, so a
-// signal is a real one and the terminal outlives it.
-
 import (
 	"bytes"
 	"errors"
@@ -23,41 +18,35 @@ import (
 	"unsafe"
 )
 
-// What the child reads from its environment: which run to make, and the value the terminal is
-// given. The value is made in the parent and kept out of every file.
 const (
 	ptyChildEnv  = "PLUXY_TEST_PTY_SCENARIO"
 	ptySecretEnv = "PLUXY_TEST_PTY_SECRET"
 	ptyMarker    = "pluxy-pty:"
 )
 
-// The runs.
 const (
-	ptySecret         = "secret"           // a secret field, typed and answered
-	ptySigint         = "sigint"           // Ctrl-C while the secret is being typed
-	ptySigterm        = "sigterm"          // SIGTERM at the same point
-	ptyHangup         = "hangup"           // SIGHUP at the same point
-	ptySwitch         = "switch"           // the prompt changes to a secret field while a plain one is read
-	ptyJSON           = "json"             // --json on a terminal, which asks nothing and reads nothing
-	ptySlowCancel     = "slowcancel"       // SIGTERM while core does not answer the cancel at all
-	ptyPaste          = "paste"            // a multi-line JSON key pasted into its field
-	ptyBack           = "back"             // a secret field, then a plain one
-	ptyStartTerm      = "startterm"        // SIGTERM while a value is read before the sign-in starts
-	ptyStartOptEOF    = "start_opt_eof"    // Ctrl-D at an optional start field before a secret start field
-	ptyStartOptSecret = "start_opt_secret" // Ctrl-D at an all-optional start field, then a secret input prompt
-	ptyStartOptBrowse = "start_opt_browse" // Ctrl-D at an all-optional start field, then a browser prompt
-	ptyAddress        = "address"          // a browser sign-in: a pasted non-address, then what comes next
-	ptyAddressSecret  = "address_secret"   // a browser sign-in: Ctrl-D, then a secret input prompt
+	ptySecret         = "secret"
+	ptySigint         = "sigint"
+	ptySigterm        = "sigterm"
+	ptyHangup         = "hangup"
+	ptySwitch         = "switch"
+	ptyJSON           = "json"
+	ptySlowCancel     = "slowcancel"
+	ptyPaste          = "paste"
+	ptyBack           = "back"
+	ptyStartTerm      = "startterm"
+	ptyStartOptEOF    = "start_opt_eof"
+	ptyStartOptSecret = "start_opt_secret"
+	ptyStartOptBrowse = "start_opt_browse"
+	ptyAddress        = "address"
+	ptyAddressSecret  = "address_secret"
 )
 
-// TestCLIAccountTerminal is the test in the parent, and the command's run in the child it starts.
 func TestCLIAccountTerminal(t *testing.T) {
 	if scenario := os.Getenv(ptyChildEnv); scenario != "" {
 		ptyChild(t, scenario)
 		return
 	}
-	// What the terminal showed of a secret: nothing, and the echo is back on when the command
-	// ends.
 	t.Run("secret", func(t *testing.T) {
 		p := startPTY(t, ptySecret)
 		p.waitEcho(false)
@@ -67,7 +56,6 @@ func TestCLIAccountTerminal(t *testing.T) {
 		p.wantSecretKept(t)
 		p.wantChild(t, "code=0", "cancelled=0", "input=api_key:answer")
 	})
-	// The echo comes back when the command is interrupted, and the sign-in is cancelled in core.
 	t.Run("sigint", func(t *testing.T) {
 		p := startPTY(t, ptySigint)
 		p.waitEcho(false)
@@ -98,8 +86,6 @@ func TestCLIAccountTerminal(t *testing.T) {
 		p.waitEcho(true)
 		p.wantChild(t, "code=1", "cancelled=1")
 	})
-	// The echo comes back before core is asked to cancel the sign-in: a core that does not answer
-	// must not keep the terminal hidden until the cancel call gives up.
 	t.Run("slowcancel", func(t *testing.T) {
 		p := startPTY(t, ptySlowCancel)
 		p.waitEcho(false)
@@ -109,19 +95,16 @@ func TestCLIAccountTerminal(t *testing.T) {
 		if took := time.Since(signalAt); took > time.Second {
 			t.Fatalf("the echo came back after %s: core was asked to cancel before the terminal was put back", took)
 		}
-		// Core never answers the cancel: the command gives up on it and says so.
 		p.waitExit(t, 1)
 		p.wantChild(t, "code=1", "cancelled=0")
 		if !strings.Contains(p.childOutput(), "not cancelled") {
 			t.Errorf("the cancel core never answered was not said: %q", p.childOutput())
 		}
 	})
-	// A prompt that changes to a secret field while the plain one is still being read: the echo
-	// goes off for the secret at once, and the line read for the old field is dropped.
 	t.Run("switch", func(t *testing.T) {
 		p := startPTY(t, ptySwitch)
-		p.waitEcho(true)  // the address field, which is not secret
-		p.waitEcho(false) // the key field, once core asks for it
+		p.waitEcho(true)
+		p.waitEcho(false)
 		p.waitOutput("API key: ")
 		p.write(t, p.secret+"\n")
 		p.waitExit(t, 0)
@@ -129,8 +112,6 @@ func TestCLIAccountTerminal(t *testing.T) {
 		p.wantSecretKept(t)
 		p.wantChild(t, "code=0", "cancelled=0", "inputs=1", "input=api_key:answer")
 	})
-	// A key pasted in small pieces, thirteen lines of it, shows on the terminal at no point: the
-	// echo stays off from its first line to its last.
 	t.Run("paste", func(t *testing.T) {
 		for run := range 25 {
 			p := startPTY(t, ptyPaste)
@@ -151,8 +132,6 @@ func TestCLIAccountTerminal(t *testing.T) {
 			p.wantChild(t, "code=0", "cancelled=0", "start=answer")
 		}
 	})
-	// Moving from a secret field to a plain one turns the echo back on, so what is typed there
-	// shows.
 	t.Run("back", func(t *testing.T) {
 		p := startPTY(t, ptyBack)
 		p.waitEcho(false)
@@ -168,8 +147,6 @@ func TestCLIAccountTerminal(t *testing.T) {
 		}
 		p.wantChild(t, "code=0", "cancelled=0", "inputs=2")
 	})
-	// A signal while a value is read before the sign-in starts: no sign-in to cancel, so only the
-	// reader's close puts the echo back.
 	t.Run("startterm", func(t *testing.T) {
 		p := startPTY(t, ptyStartTerm)
 		p.waitEcho(false)
@@ -178,8 +155,6 @@ func TestCLIAccountTerminal(t *testing.T) {
 		p.waitEcho(true)
 		p.wantChild(t, "code=1", "cancelled=0")
 	})
-	// Ctrl-D at an optional start field must stop asking: a later secret start field prints no
-	// label, never turns echo off, starts no sign-in and exits 2.
 	t.Run("start Ctrl-D then secret", func(t *testing.T) {
 		p := startPTY(t, ptyStartOptEOF)
 		p.waitOutput("Note: ")
@@ -226,9 +201,6 @@ func TestCLIAccountTerminal(t *testing.T) {
 			t.Errorf("the end-of-input error was not printed: %q", out)
 		}
 	})
-	// Ctrl-D at an all-optional start field starts the sign-in, and followLogin must know input
-	// has already ended: a secret prompt prints no label, never turns echo off, cancels the
-	// sign-in in core and exits 2.
 	t.Run("start Ctrl-D then prompt secret", func(t *testing.T) {
 		p := startPTY(t, ptyStartOptSecret)
 		p.waitOutput("Note: ")
@@ -277,8 +249,6 @@ func TestCLIAccountTerminal(t *testing.T) {
 			t.Errorf("the end-of-input error was not printed: %q", out)
 		}
 	})
-	// Ctrl-D at an all-optional start field followed by a browser sign-in prints no paste label,
-	// writes the wait notice once, and keeps waiting until Ctrl-C cancels it.
 	t.Run("start Ctrl-D then browser", func(t *testing.T) {
 		p := startPTY(t, ptyStartOptBrowse)
 		p.waitOutput("Note: ")
@@ -297,8 +267,6 @@ func TestCLIAccountTerminal(t *testing.T) {
 			t.Errorf("the notice was written %d times, want once: %q", n, out)
 		}
 	})
-	// A browser sign-in that was pasted a non-address asks again. The person can paste the right
-	// address, press Ctrl-D (the end of input), or press Ctrl-C.
 	t.Run("address", func(t *testing.T) {
 		pasteWrongScenario := func(t *testing.T, scenario string) *ptySession {
 			p := startPTY(t, scenario)
@@ -316,8 +284,6 @@ func TestCLIAccountTerminal(t *testing.T) {
 			p.waitExit(t, 0)
 			p.wantChild(t, "code=0", "cancelled=0", "inputs=2")
 		})
-		// Ctrl-D ends what can be pasted, not the sign-in: the notice starts on its own line, and
-		// Ctrl-C still cancels what goes on waiting.
 		t.Run("Ctrl-D", func(t *testing.T) {
 			p := pasteWrong(t)
 			p.waitOutput("open: https://login.example.test/authorize\nAddress the browser ended on: ")
@@ -331,8 +297,6 @@ func TestCLIAccountTerminal(t *testing.T) {
 				t.Errorf("the notice was written %d times, want once: %q", n, p.childOutput())
 			}
 		})
-		// After Ctrl-D, a later secret input prompt must not ask for a value or turn echo off:
-		// standard input has ended, so the sign-in cancels with exit 2.
 		t.Run("Ctrl-D then secret", func(t *testing.T) {
 			p := pasteWrongScenario(t, ptyAddressSecret)
 			p.waitOutput("open: https://login.example.test/authorize\nAddress the browser ended on: ")
@@ -389,8 +353,6 @@ func TestCLIAccountTerminal(t *testing.T) {
 			p.wantChild(t, "code=1", "cancelled=1", "inputs=1")
 		})
 	})
-	// --json on a terminal is a usage error and nothing is read: a silent wait for a line is not a
-	// prompt.
 	t.Run("json", func(t *testing.T) {
 		p := startPTY(t, ptyJSON)
 		p.waitExit(t, 2)
@@ -398,8 +360,6 @@ func TestCLIAccountTerminal(t *testing.T) {
 	})
 }
 
-// ptyChild is the command's run: its standard input is the terminal the parent holds, and what it
-// and core did is written to the parent as one line, since the parent cannot see core.
 func ptyChild(t *testing.T, scenario string) {
 	f := newFakeAccountCore(t)
 	if scenario == ptySlowCancel {
@@ -467,8 +427,6 @@ func ptyChild(t *testing.T, scenario string) {
 			},
 		}
 	}
-	// The terminal's echo is read by the parent when it can, but only a count of the times the
-	// command turned it off cannot miss a turn-off that lasted a moment.
 	var noEchoCalls atomic.Int32
 	setNoEcho = func(f *os.File) func() {
 		noEchoCalls.Add(1)
@@ -506,18 +464,15 @@ func ptyChild(t *testing.T, scenario string) {
 	os.Exit(code)
 }
 
-// ptySession is one run of the command on a terminal of its own.
 type ptySession struct {
-	t      *testing.T
-	cmd    *exec.Cmd
-	master *os.File
-	secret string
-	// echoed is what the terminal showed, and child what the command itself wrote.
+	t             *testing.T
+	cmd           *exec.Cmd
+	master        *os.File
+	secret        string
 	echoed, child *syncBuffer
 	done          chan error
 }
 
-// startPTY starts the command in a child process with a pty as its standard input.
 func startPTY(t *testing.T, scenario string) *ptySession {
 	t.Helper()
 	master, slave, err := openPTY()
@@ -541,8 +496,6 @@ func startPTY(t *testing.T, scenario string) *ptySession {
 		t.Fatalf("the command: %v", err)
 	}
 	write.Close()
-	// The slave stays open here, so the terminal's settings outlive the child and can be read
-	// after it exits.
 	t.Cleanup(func() {
 		if p.cmd.ProcessState == nil {
 			_ = p.cmd.Process.Kill()
@@ -579,14 +532,11 @@ func startPTY(t *testing.T, scenario string) *ptySession {
 	return p
 }
 
-// ptyValue is a value the test types: unlike a fixed string, no run can be mistaken for another's.
 func ptyValue(t *testing.T) string {
 	t.Helper()
 	return fmt.Sprintf("fake-key-%x", time.Now().UnixNano())
 }
 
-// ptyJSONKey is a made-up pretty-printed key of 13 lines and about 2,200 bytes, each of whose
-// values holds the run's own value, so a line that reaches the screen can be recognised.
 func ptyJSONKey(value string) string {
 	lines := []string{"{"}
 	for i := range 11 {
@@ -599,7 +549,6 @@ func ptyJSONKey(value string) string {
 	return strings.Join(append(lines, "}"), "\n")
 }
 
-// waitOutput waits until the command has written text: a person answers what they can read.
 func (p *ptySession) waitOutput(text string) {
 	p.t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
@@ -611,7 +560,6 @@ func (p *ptySession) waitOutput(text string) {
 	}
 }
 
-// waitEcho waits until the terminal echoes what is typed or stops doing so.
 func (p *ptySession) waitEcho(on bool) {
 	p.t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
@@ -626,7 +574,6 @@ func (p *ptySession) waitEcho(on bool) {
 	}
 }
 
-// waitExit waits for the command to end with code.
 func (p *ptySession) waitExit(t *testing.T, code int) {
 	t.Helper()
 	select {
@@ -661,13 +608,10 @@ func (p *ptySession) signal(t *testing.T, sig syscall.Signal) {
 	}
 }
 
-// echoed is what the terminal showed of what was typed.
 func (p *ptySession) echoedText() string { return p.echoed.text() }
 
-// childOutput is what the command wrote on its standard error and output, and core with it.
 func (p *ptySession) childOutput() string { return p.child.text() }
 
-// wantSecretKept says the terminal never showed the value that was typed into it.
 func (p *ptySession) wantSecretKept(t *testing.T) {
 	t.Helper()
 	if shown := p.echoedText(); strings.Contains(shown, p.secret) {
@@ -675,12 +619,8 @@ func (p *ptySession) wantSecretKept(t *testing.T) {
 	}
 }
 
-// wantChild says what the child's line reports: the exit code, the sign-ins cancelled, and each
-// answer core was sent (by name, and whether it was the value the test typed).
 func (p *ptySession) wantChild(t *testing.T, parts ...string) {
 	t.Helper()
-	// The command's last line comes through a pipe another goroutine reads, so it can still be on
-	// its way when the process has already exited.
 	var out, line string
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(2 * time.Millisecond) {
 		out = p.childOutput()
@@ -702,7 +642,6 @@ func (p *ptySession) wantChild(t *testing.T, parts ...string) {
 	}
 }
 
-// syncBuffer is a buffer two goroutines write and read.
 type syncBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -720,8 +659,6 @@ func (b *syncBuffer) text() string {
 	return b.buf.String()
 }
 
-// watchWriter forwards writes to w, calls onMatch once when the written output contains needle,
-// and calls afterMatch on every subsequent write.
 type watchWriter struct {
 	w          io.Writer
 	needle     string
@@ -747,8 +684,6 @@ func (w *watchWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// openPTY opens a terminal pair: the master, which is what the terminal shows and what is typed
-// into it, and the slave, which is the command's standard input.
 func openPTY() (master, slave *os.File, err error) {
 	master, err = os.OpenFile("/dev/ptmx", os.O_RDWR|syscall.O_NOCTTY, 0)
 	if err != nil {
@@ -772,7 +707,6 @@ func openPTY() (master, slave *os.File, err error) {
 	return master, slave, nil
 }
 
-// ptyEcho reports whether the terminal echoes what is typed into it, as the kernel has it.
 func ptyEcho(t *testing.T, f *os.File) bool {
 	t.Helper()
 	var tio syscall.Termios

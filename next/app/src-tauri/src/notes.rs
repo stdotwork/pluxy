@@ -1,13 +1,3 @@
-//! Release notes, for a webview of their own (`notes-<n>`) that no capability names. A feed's
-//! notes are Markdown; they become HTML here, with raw HTML left out (as the old app's notes
-//! did), images shown as their alternative text, and only absolute https links kept as links. The document
-//! has no script and its policy allows none, and it loads nothing but its own style sheet.
-//!
-//! Following a link never navigates that webview: native code opens the address in the
-//! person's browser, and only an address the notes it rendered link to, at most once a second.
-//! The document can run no script, so only a person activating a link navigates it.
-//! Nothing in this module needs Tauri.
-
 use crate::release::{https_url, Product};
 use pulldown_cmark::{html, Event, Options, Parser, Tag, TagEnd};
 use std::collections::HashMap;
@@ -15,24 +5,20 @@ use std::time::{Duration, Instant};
 use url::Url;
 
 pub const SCHEME: &str = "pluxy-notes";
-/// Notes webviews open at once: one each for the app's and core's release.
 pub const MAX_OPEN: usize = 2;
 const STYLE: &str = include_str!("../../page/notes.css");
 pub const CSP: &str = "default-src 'none'; style-src 'self'; img-src 'none'; script-src 'none'; \
                        connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'; \
                        frame-ancestors 'none'";
 
-/// The Markdown as HTML, and the addresses it links to.
 pub fn render(markdown: &str) -> (String, Vec<String>) {
     let mut links = Vec::new();
-    // For each link open: whether it was kept, so its end is kept or dropped the same way.
     let mut open: Vec<bool> = Vec::new();
     let events = Parser::new_ext(
         markdown,
         Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH,
     )
     .filter_map(|e| match e {
-        // Raw HTML is left out, comments included; text between inline tags stays.
         Event::Html(_) | Event::InlineHtml(_) => None,
         Event::Start(Tag::Link {
             link_type,
@@ -56,7 +42,6 @@ pub fn render(markdown: &str) -> (String, Vec<String>) {
             }
         },
         Event::End(TagEnd::Link) => open.pop().unwrap_or(false).then_some(e),
-        // An image is its alternative text: the events between start and end.
         Event::Start(Tag::Image { .. }) | Event::End(TagEnd::Image) => None,
         other => Some(other),
     });
@@ -65,16 +50,14 @@ pub fn render(markdown: &str) -> (String, Vec<String>) {
     (out, links)
 }
 
-/// The address a browser navigates to for a link to u: the renderer percent-encodes some
-/// characters (`[ ] { } | \` and backquote among them) in what it writes, so a link is
-/// matched in that form. An IPv6 host's brackets do not survive that: such a link is dropped.
+/// The renderer percent-encodes some characters (`[ ] { } | \` and backquote among them) in what
+/// it writes. An IPv6 host's brackets do not survive that.
 fn navigated(u: &str) -> Result<String, String> {
     let mut href = String::new();
     pulldown_cmark_escape::escape_href(&mut href, u).map_err(|e| e.to_string())?;
     https_url(&href.replace("&#x27;", "'").replace("&amp;", "&"))
 }
 
-/// The window's theme, for the notes' style sheet: each value as the theme sets it.
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Style {
@@ -88,7 +71,6 @@ pub struct Style {
     pub size: String,
 }
 
-/// The same rule the kit's themes follow (`ui/kit/theme/contract.ts`), and no control characters.
 fn style_value(v: &str) -> Option<&str> {
     let lower = v.to_ascii_lowercase();
     (!v.is_empty()
@@ -158,7 +140,6 @@ pub struct Notes {
     last_external: Option<Instant>,
     #[cfg(feature = "native-test")]
     pub refused: usize,
-    /// Downloads refused and context menus not shown, for the native test.
     #[cfg(feature = "native-test")]
     pub downloads: usize,
     #[cfg(feature = "native-test")]
@@ -188,7 +169,6 @@ impl Notes {
         self.open.clear();
     }
 
-    /// What the notes scheme serves to the webview labelled label: its own document only.
     pub fn serve(&self, label: &str, method: &str, path: &str) -> Served {
         let not_found = || Served {
             status: 404,
@@ -218,8 +198,6 @@ impl Notes {
         }
     }
 
-    /// The address to open in the browser for a navigation of label's webview to u: only an
-    /// https address its notes link to, and at most one a second.
     pub fn external(&mut self, label: &str, u: &Url) -> Option<String> {
         let allowed = self.open.get(label).and_then(|d| {
             let s = u.as_str();
@@ -233,7 +211,6 @@ impl Notes {
         allowed
     }
 
-    /// One external address a second, for notes links and "View full release notes" alike.
     pub fn rate(&mut self) -> bool {
         let now = Instant::now();
         if self
@@ -259,7 +236,6 @@ mod tests {
                   [plain](http://example.com/) [rel](notes.html) [ok](https://example.com/a?b=1&c=2 \"t\")\n\n\
                   <https://example.com/auto>\n\n| a | b |\n|---|---|\n| 1 | 2 |\n";
         let (html, links) = render(md);
-        // Independent of the renderer: the tags it may write, and nothing a feed wrote.
         assert!(html.contains("<h1>Title</h1>"), "{html}");
         assert!(html.contains("<strong>bold</strong>"));
         assert!(html.contains("<table>"));
@@ -287,8 +263,6 @@ mod tests {
         );
     }
 
-    /// The addresses a browser navigates to for the links in html: each href as written,
-    /// with its HTML escapes undone, parsed as a URL.
     fn hrefs(html: &str) -> Vec<Url> {
         html.split("href=\"")
             .skip(1)
@@ -317,7 +291,6 @@ mod tests {
                 "{html}"
             );
         }
-        // An IPv6 host cannot survive the renderer's escaping of its brackets: no link.
         assert!(!html.contains("::1"), "{html}");
     }
 

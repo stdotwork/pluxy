@@ -1,12 +1,8 @@
-//! Scanning, locating and reading against real folders, and `produce` against a host played over
-//! real pipes.
-
 use super::*;
 use pluxy_program::{read_frame, serve, write_frame, Description, Handler, Identity, MAX_INBOUND};
 use std::io::{PipeReader, PipeWriter};
 use std::sync::Arc;
 
-/// A new empty folder of its own under the system's temporary folder.
 fn folder(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("pluxy-usage-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
@@ -14,7 +10,6 @@ fn folder(name: &str) -> PathBuf {
     d
 }
 
-/// Writes bytes to path (making its folders) with the modification time secs.
 fn file(path: &Path, bytes: &str, secs: i64) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, bytes).unwrap();
@@ -61,7 +56,6 @@ fn a_scan_lists_wanted_files_newest_first_skipping_links_and_deep_files() {
         ]
     );
     assert!(!truncated);
-    // A missing root lists nothing.
     assert!(scan(&[d.join("missing")], &log, &|| false)
         .unwrap()
         .0
@@ -122,7 +116,6 @@ fn read_file_reads_a_regular_file_up_to_the_limit() {
             "not a regular file"
         );
     }
-    // A FIFO is refused without waiting for a writer (a wait would hang the test).
     #[cfg(unix)]
     {
         let fifo = d.join("fifo.log");
@@ -133,7 +126,6 @@ fn read_file_reads_a_regular_file_up_to_the_limit() {
         assert!(made.success());
         assert_eq!(read_file(&fifo).unwrap_err(), "not a regular file");
     }
-    // A junction (a folder link any account may make on Windows) is not followed.
     #[cfg(windows)]
     {
         let junction = d.join("junction");
@@ -184,8 +176,6 @@ fn rows_and_tokens_are_checked() {
     assert_eq!(t.values(), [MAX_COUNT, 2, 0, 0, 0, 0, 0]);
 }
 
-/// A parser of `.log` files whose lines are `<unix seconds> <model> <input> <output>`; a line
-/// `cut` ends a part, `fail` fails the file.
 struct Lines;
 
 impl Parser for Lines {
@@ -222,9 +212,6 @@ impl Parser for Lines {
     }
 }
 
-/// A streamed parser of `.log` files: a row of the lines it was given (hour 3600, model `lines`,
-/// every line one sample, its input the line's length) and one of the lines it skipped for being
-/// too long (model `skipped`, input the count).
 struct Streamed;
 
 impl Parser for Streamed {
@@ -262,10 +249,6 @@ impl Parser for Streamed {
     }
 }
 
-/// A parser of files whose lines are parts listed apart: `<name>.parts` holds lines
-/// `<part> <mtime_ns> <tokens>`, each an entry `<path below the root>#<part>` of its own revision
-/// (its line's length and time), read by `read_entry`; a part named `long` gets an ID longer than
-/// `MAX_PATH`, and a file whose first line is `fail` cannot list its parts.
 struct Parts;
 
 impl Parts {
@@ -344,7 +327,6 @@ impl Parser for Parts {
             };
             sink.row(3600, "m", &t)?;
             sink.end_part()?;
-            // Too late once a part was sent.
             assert_eq!(sink.revise(1, 1).unwrap_err().code, "internal");
             Ok(())
         };
@@ -365,8 +347,6 @@ impl Handler for Producer {
     }
 }
 
-/// A host for Producer: sends one job call with input and acknowledges every batch; gives the
-/// batches and the terminal frame.
 fn job(input: Value) -> (Vec<Value>, Value) {
     let (in_r, mut in_w): (PipeReader, PipeWriter) = std::io::pipe().unwrap();
     let (mut out_r, out_w) = std::io::pipe().unwrap();
@@ -406,7 +386,6 @@ fn job(input: Value) -> (Vec<Value>, Value) {
 fn a_files_job_lists_the_files_in_batches() {
     let d = folder("files");
     let root = d.join("root");
-    // Enough files for more than one batch.
     for n in 0..300 {
         file(
             &root.join(format!("{:0>120}.log", n)),
@@ -421,7 +400,6 @@ fn a_files_job_lists_the_files_in_batches() {
         .flat_map(|b| b["files"].as_array().unwrap())
         .collect();
     assert_eq!(files.len(), 300);
-    // Newest first.
     assert_eq!(
         files[0],
         &json!({"file": root.join(format!("{:0>120}.log", 299)), "size": 1,
@@ -439,7 +417,6 @@ fn a_read_job_sends_each_files_rows_in_parts_and_errors_for_the_rest() {
     let d = folder("readjob");
     let root = d.join("root");
     let a = root.join("a.log");
-    // Two models in hour 3600 and one in 7200, a part cut between, then the same hour again.
     file(
         &a,
         "3600 m1 1 2\n3700 m1 10 20\n3601 m2 5 5\ncut\n7300 m1 1 1\n3650 m1 100 0\n",
@@ -474,7 +451,6 @@ fn a_read_job_sends_each_files_rows_in_parts_and_errors_for_the_rest() {
         ]
     );
     assert_eq!(end["output"], json!({"read": 2, "failed": 2}));
-    // Neither mode, or not a job: refused.
     let (b, end) = job(json!({"mode": "other"}));
     assert!(b.is_empty() && end["error"]["code"] == "invalid_request");
     std::fs::remove_dir_all(d).unwrap();
@@ -485,7 +461,6 @@ fn a_big_file_is_split_into_parts_within_the_batch_limit() {
     let d = folder("big");
     let root = d.join("root");
     let a = root.join("a.log");
-    // 2,000 hours: far more rows than one batch holds.
     let lines: String = (0..2000)
         .map(|h| format!("{} model-{} 1 1\n", h * 3600, h % 3))
         .collect();
@@ -519,11 +494,8 @@ fn a_line_reader_gives_lines_and_skips_and_counts_the_too_long() {
     while let Some(l) = lines.next_line().unwrap() {
         got.push(l.len());
     }
-    // The line of exactly MAX_LINE bytes is read, the two longer ones skipped; the last line has
-    // no line end.
     assert_eq!(got, vec![2, 0, 2, 2, MAX_LINE as usize, 4]);
     assert_eq!(lines.skipped(), 2);
-    // A file that ends inside a too-long line ends there.
     let data = vec![b'q'; MAX_LINE as usize + 10];
     let mut lines = LineReader::new(&data[..]);
     assert!(lines.next_line().unwrap().is_none());
@@ -537,7 +509,6 @@ fn a_streamed_parser_reads_a_file_over_the_document_limit_and_counts_a_long_line
     let root = d.join("root");
     let a = root.join("a.log");
     std::fs::create_dir_all(&root).unwrap();
-    // Over 16 MiB of small lines, with one over-long line between them.
     let small = "0123456789\n";
     let count = (MAX_DOCUMENT as usize / small.len()) + 1000;
     let mut f = std::io::BufWriter::new(std::fs::File::create(&a).unwrap());
@@ -551,7 +522,6 @@ fn a_streamed_parser_reads_a_file_over_the_document_limit_and_counts_a_long_line
     drop(f);
     let size = std::fs::metadata(&a).unwrap().len();
     assert!(size > MAX_DOCUMENT);
-    // Read whole it is refused; streamed it is read.
     assert!(read_file(&a).unwrap_err().contains("larger"));
     let (batches, end) =
         job(json!({"mode": "read", "roots": [root], "files": [a], "streamed": true}));
@@ -568,7 +538,6 @@ fn a_streamed_parser_reads_a_file_over_the_document_limit_and_counts_a_long_line
                 r["samples"].as_u64().unwrap()
             ))
             .collect::<Vec<_>>(),
-        // Lines of 10 bytes (the line end is not counted); one skipped.
         vec![("lines", n * 10, n), ("skipped", 1, 1)]
     );
     assert_eq!(batches.last().unwrap()["size"], size);
@@ -589,7 +558,6 @@ fn a_parser_lists_and_reads_the_parts_of_a_file_as_entries_of_their_own() {
             p.strip_prefix(&root).unwrap().to_str().unwrap()
         )
     };
-    // Every part of every file, newest first by the part's own time.
     let (batches, end) = job(json!({"mode": "files", "roots": [root], "parts": true}));
     assert_eq!(
         batches,
@@ -600,7 +568,6 @@ fn a_parser_lists_and_reads_the_parts_of_a_file_as_entries_of_their_own() {
         ]})]
     );
     assert_eq!(end["output"]["count"], 3);
-    // Each part read alone, at its own revision; a part or file that is not there fails alone.
     let row = |i: u64| {
         json!({"hour": 3600, "model": "m", "input": i, "output": 0, "cache_read": 0,
             "cache_write": 0, "reasoning": 0, "total": i, "samples": 1})
@@ -627,7 +594,6 @@ fn parts_listed_twice_are_listed_once_at_their_newest_revision_and_unlistable_on
 {
     let d = folder("parts-twice");
     let (one, two) = (d.join("one"), d.join("two"));
-    // a.parts under both roots: x is newer under two, y newer under one; z only under two.
     file(&one.join("a.parts"), "x 100 1\ny 400 1\n", 50);
     file(&two.join("a.parts"), "x 300 22\ny 200 1\nz 250 1\n", 60);
     let listed = |roots: Value| {
@@ -651,7 +617,6 @@ fn parts_listed_twice_are_listed_once_at_their_newest_revision_and_unlistable_on
         (&out["count"], &out["truncated"]),
         (&json!(3), &json!(false))
     );
-    // A part whose ID is too long is left out, and the listing is cut short; the rest is listed.
     file(&one.join("b.parts"), "long 500 1\nw 500 1\n", 70);
     let (files, out) = listed(json!([one]));
     assert!(files
@@ -659,7 +624,6 @@ fn parts_listed_twice_are_listed_once_at_their_newest_revision_and_unlistable_on
         .all(|f| f["file"].as_str().unwrap().len() <= MAX_PATH));
     assert!(files.contains(&json!({"file": "b.parts#w", "size": 7, "mtime_ns": 500})));
     assert_eq!(out["truncated"], true);
-    // A file that cannot list its parts is listed as itself, and the listing is cut short.
     std::fs::remove_file(one.join("b.parts")).unwrap();
     file(&one.join("c.parts"), "fail\n", 80);
     let (files, out) = listed(json!([one]));
@@ -668,7 +632,6 @@ fn parts_listed_twice_are_listed_once_at_their_newest_revision_and_unlistable_on
     std::fs::remove_dir_all(d).unwrap();
 }
 
-/// A symbolic link at link to target: on Windows a folder link when target is a folder.
 fn make_link(target: impl AsRef<Path>, link: impl AsRef<Path>) -> std::io::Result<()> {
     #[cfg(unix)]
     return std::os::unix::fs::symlink(target, link);
@@ -680,9 +643,6 @@ fn make_link(target: impl AsRef<Path>, link: impl AsRef<Path>) -> std::io::Resul
     };
 }
 
-/// Whether this account may make symbolic links (on Windows that takes a privilege or Developer
-/// Mode). When it may not, says so on stderr: a test that needs links is then skipped, and the CI
-/// summary counts the skip.
 fn links_allowed() -> bool {
     #[cfg(unix)]
     return true;

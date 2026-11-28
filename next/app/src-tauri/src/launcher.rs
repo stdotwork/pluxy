@@ -1,24 +1,3 @@
-//! The launcher: the window's Launcher page and the tray's Start… menu, from host data. A launch is
-//! prepared by the optional execution program (`pluxy/execution`, its `prepare` operation turns a
-//! typed terminal or direct launch into an executable, argv and cwd), confirmed by the router as
-//! the window's direct call of its `launch` operation, and spawned by the host (`route.rs`,
-//! `spawn.rs`); the execution program holds secret references only.
-//!
-//! `launcher.json` (owner-only, beside `connection.json`) keeps what the host shows: each launch
-//! the person remembered from the launcher (its client label, the launch's input as confirmed and
-//! the remembered approval it is bound to), the recent folders of each client (eight, newest
-//! first, as the old app kept them) and whether one-click starts show a launch notice. The input
-//! holds no secret: a secret field holds a vault secret's ID. A launch whose approval is gone
-//! (revoked in the native settings) is dropped from it.
-//!
-//! A one-click Start, from the window's launcher (`launcher_start`) or a tray item, is the
-//! window's call of `launch` with that input and a native gesture (`confirmation::Gesture`): the
-//! remembered approval of exactly that launch starts it with no dialog; anything changed (the
-//! executable, the program a terminal runs, the cwd, the execution program's release, the
-//! environment) asks again, and remembering it again revokes the approval it replaces. One start
-//! per launch per second; each shows a host-owned notice of
-//! what started, unless that is turned off. Where the program host runs (`native_stack`).
-
 use crate::environments::{Environment, Instance, Record};
 use crate::{confirmation, route, spawn, App};
 use serde::{Deserialize, Serialize};
@@ -31,15 +10,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::menu::{IsMenuItem, MenuItem, Submenu};
 use tauri::{AppHandle, Manager, Wry};
 
-/// The execution program the launcher uses.
 pub const PACKAGE: &str = "pluxy/execution";
 pub const FILE: &str = "launcher.json";
 const VERSION: u32 = 1;
-/// Recent folders kept per client, as the old app's launch history.
 const HISTORY: usize = 8;
-/// Remembered launches kept.
 const MAX_ENTRIES: usize = 64;
-/// Fields of a new launch, as the window sends it.
 const FIELDS: &[&str] = &[
     "client",
     "kind",
@@ -59,12 +34,9 @@ struct Entry {
     id: String,
     client: String,
     approval: String,
-    /// The `launch` operation's input as confirmed.
     input: Value,
     #[serde(default)]
     used: u64,
-    /// A launch in WSL: the line its confirmation showed (part of what its approval names), and
-    /// the folder in the distribution it starts in (its input's cwd is a Windows folder).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     shown: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -97,7 +69,6 @@ impl Default for Store {
     }
 }
 
-/// The launcher's state: its file, what it holds, and the last one-click start of each launch.
 pub struct Launcher {
     file: PathBuf,
     store: Store,
@@ -112,8 +83,6 @@ fn now_ms() -> u64 {
 }
 
 impl Launcher {
-    /// The launcher's file at file; a damaged one is moved aside (`launcher.json.corrupt-<time>`)
-    /// and the launcher starts empty.
     pub fn open(file: PathBuf) -> Launcher {
         let store = match fs::read(&file) {
             Ok(b) => match serde_json::from_slice::<Store>(&b) {
@@ -139,8 +108,6 @@ impl Launcher {
         }
     }
 
-    /// Writes the launcher's file, readable and writable only by this user, in a folder only this
-    /// user may use (`managed::write_private`).
     fn save(&self) -> Result<(), String> {
         let dir = self
             .file
@@ -161,7 +128,6 @@ impl Launcher {
         crate::managed::write_private(&self.file, &bytes).map_err(|e| e.to_string())
     }
 
-    /// Drops launches whose approval is gone.
     fn prune(&mut self, c: &confirmation::Confirmations) -> bool {
         let before = self.store.entries.len();
         self.store.entries.retain(|e| c.has_approval(&e.approval));
@@ -175,9 +141,6 @@ impl Launcher {
         h.truncate(HISTORY);
     }
 
-    /// Keeps approval for a launch of client with input: the entry with that input gets it (a
-    /// launch remembered again after a change), or a new one. Its ID, and the approval it
-    /// replaced, which the caller revokes.
     fn keep(
         &mut self,
         client: &str,
@@ -200,7 +163,6 @@ impl Launcher {
             return (id, old);
         }
         if self.store.entries.len() >= MAX_ENTRIES {
-            // The least recently used goes.
             if let Some(i) =
                 (0..self.store.entries.len()).min_by_key(|i| self.store.entries[*i].used)
             {
@@ -220,9 +182,6 @@ impl Launcher {
         (id, None)
     }
 
-    /// Forgets environment's remembered launches and recent folders (its record was removed):
-    /// the approvals of the launches forgotten, which the caller revokes.
-    /// Its launches go by `client_in`'s name, which only a launch there has.
     fn forget_environment(&mut self, environment: &Environment) -> Vec<String> {
         if environment.is_local() {
             return Vec::new();
@@ -240,8 +199,6 @@ impl Launcher {
         gone
     }
 
-    /// Binds entry id to approval, a fresh confirmation of it: the approval it replaced, if any
-    /// other, which the caller revokes so that nothing still replays the old one.
     fn replace(&mut self, id: &str, approval: &str) -> Option<String> {
         let e = self.store.entries.iter_mut().find(|e| e.id == id)?;
         e.used = now_ms();
@@ -252,10 +209,6 @@ impl Launcher {
     }
 }
 
-/// Forgets environment's remembered launches and recent folders, and revokes their approvals:
-/// its record was removed, so none of them starts again (not even in a distribution or user made
-/// again under the same names, which the person adds again). The approvals are revoked even when
-/// saving the launcher's record fails, whose error is returned after.
 pub fn forget_environment(app: &AppHandle, environment: &Environment) -> Result<(), String> {
     let (gone, saved) = {
         let st = app.state::<App>();
@@ -263,10 +216,6 @@ pub fn forget_environment(app: &AppHandle, environment: &Environment) -> Result<
         let gone = l.forget_environment(environment);
         (gone, l.save())
     };
-    // shortcut: no test shows these revokes run when the save failed: revoking needs the running
-    // app's `AppHandle`, which no test can make (the tests check `Launcher::forget_environment`'s
-    // list alone); test it once the app has a test harness for its Tauri state, or once this code
-    // takes that state instead of the handle.
     for approval in gone {
         revoke_superseded(app, Some(approval));
     }
@@ -274,7 +223,6 @@ pub fn forget_environment(app: &AppHandle, environment: &Environment) -> Result<
     saved
 }
 
-/// Revokes approval, which a fresh confirmation of the same launch replaced.
 fn revoke_superseded(app: &AppHandle, approval: Option<String>) {
     let Some(old) = approval else { return };
     let st = app.state::<App>();
@@ -286,7 +234,6 @@ fn revoke_superseded(app: &AppHandle, approval: Option<String>) {
     }
 }
 
-/// Text fit for a label: no control or format characters, at most max characters.
 fn plain(what: &str, s: &str, max: usize) -> Result<String, String> {
     if s.is_empty() || s.chars().count() > max || s.chars().any(char::is_control) {
         return Err(format!(
@@ -296,8 +243,6 @@ fn plain(what: &str, s: &str, max: usize) -> Result<String, String> {
     Ok(confirmation::escape_format_characters(s))
 }
 
-/// The launch environment's PATH entries: where the execution program looks for programs and
-/// terminals, as the launch itself would find them.
 fn search_path() -> Vec<String> {
     spawn::environment(spawn::snapshot(), &spawn::Request::default(), &[])
         .into_iter()
@@ -306,8 +251,6 @@ fn search_path() -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The absolute folders of a PATH value, split as this system splits it (`:` on Linux and macOS;
-/// `;` on Windows, where an entry may be quoted); empty and relative entries are left out.
 fn path_entries(path: &std::ffi::OsStr) -> Vec<String> {
     std::env::split_paths(path)
         .filter(|p| p.is_absolute())
@@ -315,9 +258,6 @@ fn path_entries(path: &std::ffi::OsStr) -> Vec<String> {
         .collect()
 }
 
-/// Calls op of the execution program from the window, on a thread of its own that ends with the
-/// call (a tool it starts is held by the host's supervisor thread). With a gesture, a launch may
-/// use its remembered approval.
 fn call(
     app: &AppHandle,
     op: &str,
@@ -327,8 +267,6 @@ fn call(
     call_of(app, PACKAGE, op, input, gesture, None)
 }
 
-/// `call`, of package (the execution program, or `pluxy/wsl` to prepare a launch in WSL), with
-/// shown as the line its confirmation shows for where the launch runs.
 fn call_of(
     app: &AppHandle,
     package: &str,
@@ -354,8 +292,6 @@ fn call_of(
         .map_err(|_| "the launcher's call failed".to_string())?
 }
 
-/// The window's view: whether the execution program can be used now, its release, the remembered
-/// launches, the recent folders and the notice setting.
 pub fn state(app: &AppHandle) -> Value {
     let st = app.state::<App>();
     let grant = st.device.lock().unwrap().main_grant(
@@ -399,7 +335,6 @@ pub fn state(app: &AppHandle) -> Value {
     })
 }
 
-/// The terminals the execution program finds on the launch environment's PATH: Automatic first.
 pub fn terminals(app: &AppHandle) -> Result<Value, String> {
     call(
         app,
@@ -410,9 +345,6 @@ pub fn terminals(app: &AppHandle) -> Result<Value, String> {
     .map(|(v, _)| v)
 }
 
-/// A new launch from the window's launcher (`FIELDS`): prepared by the execution program, then
-/// its `launch` call, which always asks a native confirmation (offering Remember). A launch the
-/// person remembered joins the launcher's list (and the tray's Start… menu).
 pub fn launch(app: &AppHandle, req: &Value, environment: &Environment) -> Result<Value, String> {
     let m = req.as_object().ok_or("a launch is an object")?;
     if let Some(k) = m.keys().find(|k| !FIELDS.contains(&k.as_str())) {
@@ -437,7 +369,6 @@ pub fn launch(app: &AppHandle, req: &Value, environment: &Environment) -> Result
         .as_object()
         .cloned()
         .ok_or("the execution program prepared no launch")?;
-    // What the execution program does not decide: they go to the confirmation as asked.
     for k in ["lifetime", "environment", "stdin", "key"] {
         if let Some(v) = req.get(k) {
             input.insert(k.into(), v.clone());
@@ -458,8 +389,6 @@ pub fn launch(app: &AppHandle, req: &Value, environment: &Environment) -> Result
     Ok(json!({"entry": entry, "output": output}))
 }
 
-/// The launcher's name of client's launches in WSL environment: its recent folders and its
-/// remembered launches go by it. `Claude Code (WSL Ubuntu/bob)`.
 pub fn client_in(client: &str, environment: &Environment) -> String {
     match environment {
         Environment::Local => client.to_string(),
@@ -467,9 +396,6 @@ pub fn client_in(client: &str, environment: &Environment) -> String {
     }
 }
 
-/// What the launcher asks `pluxy/wsl` to prepare for a launch in record's environment: req's kind,
-/// program or override, arguments and folder (in the distribution). A launch there opens in the
-/// Windows console, so it names no terminal.
 fn wsl_prepare_input(req: &Value, record: &Record) -> Result<Value, String> {
     if req.get("terminal").is_some() {
         return Err("a launch in WSL opens in the Windows console: it names no terminal".into());
@@ -483,21 +409,6 @@ fn wsl_prepare_input(req: &Value, record: &Record) -> Result<Value, String> {
     Ok(input)
 }
 
-/// The `launch` input of a launch `pluxy/wsl` prepared ({launch, kind}), with req's lifetime,
-/// environment, stdin and key, and its kind applied first (execution sees `wsl.exe` as a direct
-/// launch): a terminal launch takes no standard input (its input is the keyboard) and is detached
-/// only; a detached launch with no standard input gets a console window of its own. The Linux
-/// program is not passed as `program`: the host cannot open a file inside the distribution to
-/// check it, so it is shown in the argv and named in the confirmation's line instead. Gives the
-/// input and the Linux program.
-///
-/// The reply is refused unless it is exactly the launch asked for, since the confirmation's line
-/// comes from record, not from the reply: a launch of only `executable`, `argv`, `cwd` and
-/// `program` (nothing else of the launch comes from the reply; req's own fields are added after),
-/// Windows' own `wsl.exe` (in system_root's System32) started in home (the folder the app gives
-/// its tools), argv `-d <distro> -u <user> --cd <folder> --exec <program>` then req's arguments,
-/// the folder req names (or, with none, an absolute one: the user's home), the program req's
-/// override names (or, with none, an absolute path: the one found on the PATH), and req's kind.
 fn wsl_launch_input(
     prepared: &Value,
     req: &Value,
@@ -556,7 +467,6 @@ fn wsl_launch_input(
             .as_array()
             .and_then(|a| a.iter().map(Value::as_str).collect()),
     };
-    // As pluxy/wsl reads them: an empty folder or override is none.
     let asked = |k: &str| req.get(k).and_then(Value::as_str).filter(|v| !v.is_empty());
     let fits = match (argv.as_deref(), args) {
         (Some(["-d", d, "-u", u, "--cd", folder, "--exec", p, rest @ ..]), Some(args)) => {
@@ -598,7 +508,6 @@ fn wsl_launch_input(
     Ok((Value::Object(input), program))
 }
 
-/// The line the confirmation of a launch in record's environment shows above its review.
 fn wsl_launch_line(record: &Record, program: &str) -> String {
     format!(
         "Starts in WSL: distribution \"{}\", user \"{}\" ({}). The program inside WSL ({program}) is found \
@@ -607,9 +516,6 @@ fn wsl_launch_line(record: &Record, program: &str) -> String {
     )
 }
 
-/// What a launch in WSL gave: execution's output and remembered approval, and what the launcher
-/// remembers with it: the launch it ran, the line its confirmation showed and the folder in the
-/// distribution it started in.
 struct InWsl {
     output: Value,
     approval: Option<String>,
@@ -618,9 +524,6 @@ struct InWsl {
     folder: String,
 }
 
-/// A launch of req in record's environment: `prepare` (`pluxy/wsl`'s, given its input), the
-/// prepared launch checked against req and record (`wsl_launch_input`), then `launch`
-/// (execution's, given that launch and the line its confirmation shows above the review).
 fn run_in_wsl(
     req: &Value,
     record: &Record,
@@ -632,7 +535,6 @@ fn run_in_wsl(
     let prepared = prepare(wsl_prepare_input(req, record)?)?;
     let (input, program) = wsl_launch_input(&prepared, req, record, system_root, home)?;
     let line = wsl_launch_line(record, &program);
-    // The folder in the distribution it starts in: `--cd`'s argument.
     let argv: Vec<&str> = input["argv"]
         .as_array()
         .map(|a| a.iter().filter_map(Value::as_str).collect())
@@ -653,9 +555,6 @@ fn run_in_wsl(
     })
 }
 
-/// `launch`, in a WSL environment the host has a record of: prepared by `pluxy/wsl` (its
-/// `prepare`, in the distribution as the user), then execution's `launch` of that `wsl.exe`
-/// command, confirmed with the environment's line.
 fn launch_in_wsl(
     app: &AppHandle,
     req: &Value,
@@ -676,7 +575,6 @@ fn launch_in_wsl(
             )
         })?;
     let system_root = std::env::var_os("SystemRoot").map(PathBuf::from);
-    // The folder pluxy/wsl starts wsl.exe in: the home the app gives its tools (`ToolEnv`).
     let home = std::env::home_dir();
     let InWsl {
         output,
@@ -700,11 +598,6 @@ fn launch_in_wsl(
             )
             .map(|(prepared, _)| prepared)
         },
-        // shortcut: the tests check that `run_in_wsl` hands this closure the environment's line
-        // (`a_launch_in_wsl_is_confirmed_with_the_environments_line`), not that the closure passes
-        // it on to `call_of`: that needs the running app's `AppHandle`, which no test can make;
-        // test it once the app has a test harness for its Tauri state, or once this code takes
-        // that state instead of the handle.
         |input, line| call_of(app, PACKAGE, "launch", input, None, Some(line)),
     )?;
     let client = client_in(client, environment);
@@ -721,8 +614,6 @@ fn launch_in_wsl(
     Ok(json!({"entry": entry, "output": output}))
 }
 
-/// One-click start of remembered launch id with gesture (the window's launcher or a tray item):
-/// with no dialog while it is exactly the launch remembered.
 pub fn start(app: &AppHandle, id: &str, gesture: confirmation::Gesture) -> Result<Value, String> {
     let st = app.state::<App>();
     let entry = {
@@ -783,7 +674,6 @@ pub fn start(app: &AppHandle, id: &str, gesture: confirmation::Gesture) -> Resul
     r.map(|(output, _)| json!({ "output": output }))
 }
 
-/// Forgets remembered launch id: its approval is revoked and it leaves the launcher.
 pub fn forget(app: &AppHandle, id: &str) -> Result<Value, String> {
     let st = app.state::<App>();
     {
@@ -806,7 +696,6 @@ pub fn forget(app: &AppHandle, id: &str) -> Result<Value, String> {
     Ok(state(app))
 }
 
-/// Whether one-click starts show a launch notice.
 pub fn settings(app: &AppHandle, notice: bool) -> Result<Value, String> {
     {
         let st = app.state::<App>();
@@ -817,10 +706,8 @@ pub fn settings(app: &AppHandle, notice: bool) -> Result<Value, String> {
     Ok(state(app))
 }
 
-/// The tray's Start… submenu, once the tray is built.
 static START: Mutex<Option<Submenu<Wry>>> = Mutex::new(None);
 
-/// The tray's Start… submenu, filled with the remembered launches.
 pub fn tray_menu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
     let menu = Submenu::with_id(app, "launch-start", "Start…", true)?;
     *START.lock().unwrap() = Some(menu.clone());
@@ -828,14 +715,11 @@ pub fn tray_menu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
     Ok(menu)
 }
 
-/// The tray's Start… submenu itself, for the native test's click on Windows (through the menu's own
-/// window message).
 #[cfg(all(feature = "native-test", windows))]
 pub fn start_menu() -> Option<Submenu<Wry>> {
     START.lock().unwrap().clone()
 }
 
-/// The label of a launch in the tray's Start… menu.
 fn tray_label(e: &Entry) -> String {
     format!(
         "{} in {}",
@@ -844,9 +728,6 @@ fn tray_label(e: &Entry) -> String {
     )
 }
 
-/// Fills the tray's Start… menu again: an item per remembered launch, or a disabled "No
-/// remembered launches". One closure on the main thread reads the launches and rebuilds the menu,
-/// so rebuilds asked from several threads never interleave and the last one shows the latest list.
 pub fn refresh_tray(app: &AppHandle) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
@@ -892,7 +773,6 @@ pub fn refresh_tray(app: &AppHandle) {
     });
 }
 
-/// A click on one of the tray's Start… items (`launch:<id>`): a native gesture, made here.
 pub fn tray_start(app: &AppHandle, item: &str) {
     let Some(id) = item.strip_prefix("launch:") else {
         return;
@@ -906,8 +786,6 @@ pub fn tray_start(app: &AppHandle, item: &str) {
     });
 }
 
-/// The tray's Start… items as they are now, each item's ID, label and whether it can be clicked;
-/// none before the tray is built. For the native test, which reads what `refresh_tray` made.
 #[cfg(feature = "native-test")]
 pub fn tray_items() -> Option<Vec<(String, String, bool)>> {
     let menu = START.lock().unwrap().clone()?;
@@ -921,13 +799,10 @@ pub fn tray_items() -> Option<Vec<(String, String, bool)>> {
         .collect()
 }
 
-/// The file in the app's config folder.
 pub fn file(config: &Path) -> PathBuf {
     config.join(FILE)
 }
 
-/// Asks whether to stop package's running managed runtimes before it is disabled or removed
-/// (verb); refused when the person cancels. Nothing is asked when none runs.
 pub fn confirm_runtimes(app: &AppHandle, package: &str, verb: &str) -> Result<(), String> {
     let running: Vec<String> = app
         .state::<App>()

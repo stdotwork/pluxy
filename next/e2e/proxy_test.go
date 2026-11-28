@@ -19,8 +19,6 @@ import (
 	"github.com/stdotwork/pluxy/next/extensions/codex/codextest"
 )
 
-// proxyUpstream is a fake provider that answers every request with a 400 and records, for each,
-// its path and the address it came from, so a test can tell which proxy (if any) opened it.
 type proxyUpstream struct {
 	*httptest.Server
 	mu   sync.Mutex
@@ -46,7 +44,6 @@ func newProxyUpstream(t *testing.T) *proxyUpstream {
 	return u
 }
 
-// under returns the requests whose path starts with prefix.
 func (u *proxyUpstream) under(prefix string) []proxyUpstreamRequest {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -59,7 +56,6 @@ func (u *proxyUpstream) under(prefix string) []proxyUpstreamRequest {
 	return out
 }
 
-// port returns the port the server listens on.
 func port(t *testing.T, rawURL string) string {
 	t.Helper()
 	_, p, err := net.SplitHostPort(strings.TrimPrefix(rawURL, "http://"))
@@ -69,8 +65,6 @@ func port(t *testing.T, rawURL string) string {
 	return p
 }
 
-// proxyExtensions are the provider extensions, with what an account of each needs besides its
-// base_url.
 var proxyExtensions = []struct {
 	id, manifest string
 	credential   map[string]any
@@ -85,13 +79,6 @@ var proxyExtensions = []struct {
 	{"pluxy/meta", filepath.Join("meta", "pluxy-extension.json"), map[string]any{"kind": "api_key", "api_key": upstreamKey}},
 }
 
-// The slice's check: every provider extension sends an account's upstream traffic through the
-// proxy core gives it. The fake upstream's host name, upstream.test, resolves only at the fake
-// proxies, so reaching it at all takes the proxy; each upstream connection is also matched to
-// the proxy that opened it. One core per extension has three accounts on one upstream, told
-// apart by their base_url's path: one inherits the config's proxy_url (an HTTP proxy with a
-// password), one has its own (SOCKS5, with and without a password), one is direct and goes to
-// 127.0.0.1 without either proxy. Each takes one pinned request.
 func TestOutboundProxyEveryExtension(t *testing.T) {
 	for i, ext := range proxyExtensions {
 		t.Run(strings.TrimPrefix(ext.id, "pluxy/"), func(t *testing.T) {
@@ -144,7 +131,7 @@ func TestOutboundProxyEveryExtension(t *testing.T) {
 			for _, c := range []struct {
 				account string
 				through *fakeProxy
-				target  string // what the proxy saw, when through is set
+				target  string
 			}{
 				{"inherits", httpProxy, "POST " + via + "/inherits/"},
 				{"own", socks, "SOCKS " + net.JoinHostPort(proxiedHost, port(t, up.URL))},
@@ -205,9 +192,6 @@ func hasAny(list []string, sub string) bool {
 	return false
 }
 
-// A request to an https:// upstream goes through an HTTP proxy as a CONNECT tunnel to the
-// upstream's host name. The tunnel leads to a server whose certificate the extension does not
-// trust, so the request fails after the CONNECT: what counts is that the proxy got it.
 func TestOutboundProxyTunnelsHTTPS(t *testing.T) {
 	tlsUp := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	t.Cleanup(tlsUp.Close)
@@ -236,8 +220,6 @@ func TestOutboundProxyTunnelsHTTPS(t *testing.T) {
 	t.Fatalf("the proxy saw no CONNECT %s with the proxy's credentials: %v", target, seen)
 }
 
-// A Responses WebSocket session's upstream socket is opened through the proxy: its handshake
-// reaches the upstream only by the proxy's host name.
 func TestOutboundProxyWebSocket(t *testing.T) {
 	for _, scheme := range []string{"http", "socks5h"} {
 		t.Run(scheme, func(t *testing.T) {
@@ -277,9 +259,6 @@ func TestOutboundProxyWebSocket(t *testing.T) {
 	}
 }
 
-// A new account's sign-in and its token renewals go through the config's proxy: the fake
-// login server is reachable only by the proxy's host name, so the device login, its polling and
-// the refresh succeed only through it.
 func TestOutboundProxyLoginAndRefresh(t *testing.T) {
 	t.Setenv("PLUXY_TEST_LOGIN_HOSTS", "1")
 	srv := codextest.New(t)
@@ -331,9 +310,6 @@ func TestOutboundProxyLoginAndRefresh(t *testing.T) {
 	}
 }
 
-// The proxy's password is a secret: it is not in the config or accounts the management API
-// shows, nor in core's log, the request logs or a client's error, also when the proxy is down.
-// A settings change that sends back the proxy as shown keeps the password.
 func TestOutboundProxyPasswordStaysSecret(t *testing.T) {
 	up := newProxyUpstream(t)
 	httpProxy := newHTTPProxy(t, true)
@@ -355,7 +331,6 @@ func TestOutboundProxyPasswordStaysSecret(t *testing.T) {
 			"accounts": []any{key("own", "/own", socks.URL("socks5")), key("dead", "/dead", dead), key("inherits", "/inherits", "")},
 		},
 	})
-	// ask sends a chat request pinned to account id and returns the status and the reply.
 	ask := func(id string) (int, string) {
 		t.Helper()
 		req, _ := http.NewRequest(http.MethodPost, base+"/v1/chat/completions",
@@ -407,8 +382,6 @@ func TestOutboundProxyPasswordStaysSecret(t *testing.T) {
 		t.Errorf("GET /settings does not show the proxy redacted: %s", settings)
 	}
 
-	// Sending back the settings' proxy as shown keeps the password: the next request through it
-	// still authenticates.
 	var patched json.RawMessage
 	if code := manage(t, base, "PATCH", "/settings", map[string]any{"proxy-url": "http://redacted@" + httpProxy.addr}, &patched); code != http.StatusOK {
 		t.Fatalf("PATCH /settings: status %d", code)
@@ -426,8 +399,6 @@ func TestOutboundProxyPasswordStaysSecret(t *testing.T) {
 			status, body, len(requests)-len(before), creds)
 	}
 
-	// Sending back the user-less address of another proxy does not carry the first one's user name
-	// and password to it: the setting becomes what was sent, and the second proxy never sees them.
 	other := newHTTPProxy(t, false)
 	patched = nil
 	if code := manage(t, base, "PATCH", "/settings", map[string]any{"proxy-url": "http://redacted@" + other.addr}, &patched); code != http.StatusOK {
@@ -492,8 +463,6 @@ func TestOutboundProxyPasswordStaysSecret(t *testing.T) {
 	}
 }
 
-// A proxy_url that is not a proxy URL fails the load with a message that names the setting and
-// not the password.
 func TestOutboundProxyRefusesOtherSchemes(t *testing.T) {
 	cfg := map[string]any{
 		"listen":         "127.0.0.1:0",

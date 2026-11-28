@@ -1,6 +1,3 @@
-//! The parts of the macOS installer (`app.rs`) that are plain file work, built on macOS and, for
-//! their tests, on Linux too: an app bundle's tree digest, copying a bundle, unpacking an update's
-//! `.app.tar.gz` under strict rules, and what its `Info.plist` and program say.
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 use super::{sha256, MAX_BYTES, MAX_ENTRIES};
 use std::fs;
@@ -8,10 +5,6 @@ use std::io::{Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 
-/// The `pluxy-tree-v1` digest of the bundle at root: the SHA-256 (hex) of `pluxy-tree-v1\n`
-/// followed by a line per entry below root, sorted by relative path (`/`-separated, compared as
-/// bytes): a folder `d <path>\n`, a regular file `f <x> <size> <SHA-256> <path>\n`, `<x>` being
-/// `x` when any execute bit is set and `-` otherwise. A link or anything else has no digest.
 pub(super) fn tree_digest(root: &Path) -> Result<String, String> {
     let m = fs::symlink_metadata(root).map_err(|e| format!("{}: {e}", root.display()))?;
     if !m.is_dir() {
@@ -63,7 +56,6 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<(Vec<u8>, String)>) -> Result<(),
     Ok(())
 }
 
-/// path's part below root, `/`-separated; refused unless it is UTF-8.
 fn relative(root: &Path, path: &Path) -> Result<String, String> {
     let rel = path.strip_prefix(root).map_err(|e| e.to_string())?;
     let parts: Option<Vec<&str>> = rel.components().map(|c| c.as_os_str().to_str()).collect();
@@ -72,7 +64,6 @@ fn relative(root: &Path, path: &Path) -> Result<String, String> {
         .ok_or_else(|| format!("{} has a name that is not UTF-8", path.display()))
 }
 
-/// A new folder at path, for this user only.
 pub(super) fn private_new_dir(path: &Path) -> Result<(), String> {
     fs::DirBuilder::new()
         .mode(0o700)
@@ -80,8 +71,6 @@ pub(super) fn private_new_dir(path: &Path) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Copies the bundle from (folders and regular files only) to to, which must not exist: folders
-/// and files keep their modes but for anyone else's write bits.
 pub(super) fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
     let m = fs::symlink_metadata(from).map_err(|e| format!("{}: {e}", from.display()))?;
     if !m.is_dir() {
@@ -116,10 +105,6 @@ pub(super) fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// Unpacks the `.app.tar.gz` gz into the folder into, refusing (with into left to its caller to
-/// remove) anything but: one top-level `<name>.app` folder; folders and regular files only (no
-/// links, devices or other kinds), each once; relative paths without `..`; no setuid, setgid or
-/// sticky bit; at most `MAX_ENTRIES` entries and `MAX_BYTES` bytes. Returns the bundle's path.
 pub(super) fn unpack(gz: &[u8], into: &Path) -> Result<PathBuf, String> {
     let refuse = |what: String| Err(format!("The update's archive is refused: {what}."));
     let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(gz));
@@ -224,8 +209,6 @@ pub(super) fn unpack(gz: &[u8], into: &Path) -> Result<PathBuf, String> {
         }
     }
     let top = top.ok_or("The update's archive is refused: it holds no app bundle.")?;
-    // Folders were made for this user only while unpacking; now as anyone may read and enter
-    // them, as a bundle's are.
     fn open_up(dir: &Path) -> Result<(), String> {
         fs::set_permissions(dir, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
         for e in fs::read_dir(dir).map_err(|e| e.to_string())? {
@@ -241,7 +224,6 @@ pub(super) fn unpack(gz: &[u8], into: &Path) -> Result<PathBuf, String> {
     Ok(bundle)
 }
 
-/// What an app bundle's `Info.plist` says about it.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Info {
     pub(super) identifier: String,
@@ -249,7 +231,6 @@ pub(super) struct Info {
     pub(super) version: String,
 }
 
-/// The bundle's `Contents/Info.plist`: its identifier, program name and version.
 pub(super) fn info(bundle: &Path) -> Result<Info, String> {
     let path = bundle.join("Contents").join("Info.plist");
     let m = fs::symlink_metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -273,8 +254,6 @@ pub(super) fn info(bundle: &Path) -> Result<Info, String> {
     })
 }
 
-/// Whether head (a file's first bytes) starts a Mach-O program with code for cpu: a 64-bit thin
-/// file of that CPU type, or a universal file with a part for it.
 pub(super) fn macho_for(head: &[u8], cpu: u32) -> bool {
     let le = |i: usize| {
         head.get(i..i + 4)
@@ -298,8 +277,6 @@ pub(super) fn macho_for(head: &[u8], cpu: u32) -> bool {
     }
 }
 
-/// Refused unless the bundle is a well-formed app bundle of want's identifier and program name
-/// (and, with version, of that version) whose program has code for cpu.
 pub(super) fn check(
     bundle: &Path,
     want: &Info,
@@ -336,9 +313,8 @@ pub(super) fn check(
     Ok(())
 }
 
-/// The first link on path, path itself first and then each folder above it: the condition under
-/// which Tauri refuses this process's own path on macOS (`StartingBinary`, which the updater
-/// plugin needs to start), so a program started through a linked folder cannot update.
+/// Tauri refuses this process's own path on macOS (`StartingBinary`, which the updater plugin
+/// needs to start), so a program started through a linked folder cannot update.
 pub(super) fn linked(path: &Path) -> Option<&Path> {
     path.ancestors()
         .find(|a| fs::symlink_metadata(a).is_ok_and(|m| m.file_type().is_symlink()))
@@ -350,7 +326,6 @@ pub(crate) mod tests {
 
     pub(crate) const ARM64: u32 = 0x0100_000c;
 
-    /// A minimal thin arm64 program header, then v.
     pub(crate) fn program(v: &str) -> Vec<u8> {
         let mut b = vec![0xcf, 0xfa, 0xed, 0xfe];
         b.extend_from_slice(&ARM64.to_le_bytes());
@@ -371,7 +346,6 @@ pub(crate) mod tests {
         )
     }
 
-    /// A bundle `<dir>/pluxy Test.app` of version v whose program says contents.
     pub(crate) fn make(dir: &Path, v: &str, contents: &str) -> PathBuf {
         let bundle = dir.join("pluxy Test.app");
         let _ = fs::remove_dir_all(&bundle);
@@ -401,10 +375,8 @@ pub(crate) mod tests {
         super::super::tests::temp(&format!("bundle-{name}"))
     }
 
-    /// An archive entry: path bytes, kind byte, mode, contents, link target.
     type Entry<'a> = (&'a [u8], u8, u32, &'a [u8], &'a str);
 
-    /// A .tar.gz of entries.
     fn targz(entries: &[Entry]) -> Vec<u8> {
         let mut out = Vec::new();
         {
@@ -412,7 +384,6 @@ pub(crate) mod tests {
             let mut b = tar::Builder::new(gz);
             for (path, kind, mode, data, link) in entries {
                 let mut h = tar::Header::new_ustar();
-                // Raw name bytes, so `..` and absolute paths can be written as an attacker would.
                 h.as_old_mut().name[..path.len()].copy_from_slice(path);
                 h.set_entry_type(tar::EntryType::new(*kind));
                 h.set_mode(*mode);
@@ -428,7 +399,6 @@ pub(crate) mod tests {
         out
     }
 
-    // The digest is the one the definition gives (the native test computes it the same way).
     #[test]
     fn the_tree_digest_is_its_definition() {
         let tmp = temp("digest");
@@ -444,7 +414,6 @@ pub(crate) mod tests {
             file("Contents/Resources/icon.icns", "-"),
         );
         assert_eq!(tree_digest(&bundle).unwrap(), sha256(text.as_bytes()));
-        // Any change of contents, name or execute bit changes it; a link has none.
         let before = tree_digest(&bundle).unwrap();
         fs::set_permissions(
             bundle.join("Contents/Resources/icon.icns"),
@@ -599,11 +568,8 @@ pub(crate) mod tests {
         assert!(!macho_for(b"MZ\x90\x00", ARM64));
     }
 
-    // A program started by a path with a link in it, at any level (the folder the bundle is in,
-    // one above it, or the program itself), is found; a path without one is not.
     #[test]
     fn a_link_anywhere_on_the_programs_path_is_found() {
-        // Resolved: on macOS the temporary folder is itself under /var, a link.
         let tmp = super::super::tests::temp("linked").canonicalize().unwrap();
         let real = tmp.join("real");
         let bundle = make(&real, "0.1.0", "x");

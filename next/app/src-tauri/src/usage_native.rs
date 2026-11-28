@@ -1,56 +1,3 @@
-//! The native test's check of the usage hub, pluxy/agent-usage, with the test-only fixture parser
-//! pluxy/usage-fixture (native-test builds with `artifact-test-trust` only). It drives the real app
-//! through the window's own commands, the real native confirmations and real page webviews, with
-//! both tools and their relay pages packed by `native/usage.ts`, whose `expect.json` holds every
-//! expected value, written by hand:
-//!
-//! - install and enable: both, and pluxy/usage-peer (a tool the parser's test archive imports),
-//!   install from the curated registry and are enabled through their native confirmations;
-//! - ingest is the host's alone: the window, the hub's own page and the parser (a tool) calling
-//!   the hub's deliver operation are refused; the window's and the page's calls of `sources`, and
-//!   the parser's relay of the peer's `summary`, on the same routes are the positive controls;
-//! - roots: the hub's page sets the parser's root, which asks a native confirmation naming it;
-//! - sync: the page drives a sync with `sync` calls until it is done, the host running the parser's
-//!   jobs; `report` then gives exactly the expected values (the hub's buckets in the page's zone);
-//!   a repeated sync reads no file and changes nothing; after a file grows and another is added,
-//!   the next sync reads just those two and the report counts each record once;
-//! - report rights: the parser's page calling the hub's `report` (or `ingest`) is refused, the
-//!   hub's own page on the same route being the positive control;
-//! - cancelled mid-file and disabled: while the parser waits between two parts of a file, it is
-//!   disabled; its job is cancelled, the part delivered leaves no row, the report is unchanged and
-//!   shows the parser archived with its rows kept; the next sync schedules nothing and starts no
-//!   parser;
-//! - the Codex parser (pluxy/usage-codex, a real package): installed and enabled after the cancel
-//!   step, it reads a Codex home written by hand in the run's HOME with its default roots; the
-//!   report for its source equals the expected two-date totals (one session copied to the archive
-//!   counts once), a repeated sync reads nothing, and after a session grows and another is rewound
-//!   (truncated) each is read and counted once; no prompt canary of the Codex home reaches a
-//!   report, the hub's store or (by run.ts) the app's output;
-//! - the Claude Code parser (pluxy/usage-claude, a real package): installed and enabled after the
-//!   Codex step, it reads a Claude Code home written by hand in the run's HOME with its default
-//!   root, in the same syncs as the Codex parser; the reports equal the expected totals for Claude
-//!   Code alone, for Claude Code and Codex together, and in a second time zone (one response's
-//!   content-block lines count once, a branch session's copy of the original's history counts
-//!   once, also after the branch grows); no prompt, reply, folder or raw message ID reaches a
-//!   report, the hub's store or (by run.ts) the app's output;
-//! - the Oh My Pi parser (pluxy/usage-omp, a real package), the same way on a home written by hand in
-//!   the run's HOME with both of its default roots (one session in both counts once, from the newer
-//!   copy); then disabled, a session written meanwhile is never scanned: the report is unchanged,
-//!   shows the source archived, and no parser process was started;
-//! - the Pi parser (pluxy/usage-pi, a real package), the same way on a Pi home;
-//! - the OpenCode parser (pluxy/usage-opencode, a real package): installed and enabled after the
-//!   Pi step, it reads an OpenCode home written by hand in the run's HOME (a database with
-//!   OpenCode's old and current message tables, and JSON message files) with its default roots;
-//!   the reports equal the expected totals (a message in the JSON store and in both tables counts
-//!   once, as does a fork's copy of its parent's history), a repeated sync reads nothing, and after
-//!   a message is added to the database only its session is read; the database stays byte for byte
-//!   as written with no file added beside it; no prompt, title, folder or raw ID reaches a report,
-//!   the hub's store or (by run.ts) the app's output; disabled, the parser is not scheduled;
-//! - the hub's own page: opened, it starts the hub;
-//! - idle: once nothing uses them, no hub, parser or peer process is left.
-//!
-//! One line on stderr: `native-test: usage <JSON>`.
-
 use super::admission::{dialog_text, ok, press, require};
 use super::device::wait_for_nav_entry;
 use super::program::processes;
@@ -62,7 +9,6 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, Webview};
 
-/// The page's call's result, failing on an error, with no native confirmation showing meanwhile.
 fn unasked(page: &mut Page, id: &str, op: &str, input: Value) -> Result<Value, String> {
     let call = page.send(id, op, input.clone())?;
     let deadline = Instant::now() + Duration::from_secs(60);
@@ -99,8 +45,6 @@ fn forbidden(r: &Value, what: &str) -> Result<(), String> {
     )
 }
 
-/// Drives a sync from the page (started with `now` when asked) until the hub says it is done:
-/// its last status, and the most parts it saw staged for the parser while it ran.
 fn synced(page: &mut Page, hub: &str, now: bool) -> Result<Value, String> {
     let mut r = unasked(page, hub, "sync", json!({"now": now}))?;
     let deadline = Instant::now() + Duration::from_secs(120);
@@ -114,7 +58,6 @@ fn synced(page: &mut Page, hub: &str, now: bool) -> Result<Value, String> {
     Ok(r)
 }
 
-/// The sync's counts for source: listed, changed, read and failed.
 fn counts(status: &Value, source: &str) -> Value {
     status["sources"]
         .as_array()
@@ -126,9 +69,6 @@ fn counts(status: &Value, source: &str) -> Value {
         .unwrap_or(Value::Null)
 }
 
-/// Whether report got matches want: every field equal but the calendar and hours, which want
-/// gives as their nonzero cells (and the calendar's start and length); the sync status is not
-/// compared.
 fn matches(got: &Value, want: &Value, what: &str) -> Result<(), String> {
     let mut rest = got.clone();
     let mut wanted = want.clone();
@@ -153,7 +93,6 @@ fn matches(got: &Value, want: &Value, what: &str) -> Result<(), String> {
             want_cal["start"], want_cal["days"]
         ),
     )?;
-    // The calendar's days, by date, from its start.
     let start = want_cal["start"].as_str().unwrap_or_default();
     let nonzero = want_cal["nonzero"].as_object().cloned().unwrap_or_default();
     let mut found = 0;
@@ -197,7 +136,6 @@ fn matches(got: &Value, want: &Value, what: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The date n days after date (both `YYYY-MM-DD`), by the civil calendar.
 fn day_after(date: &str, n: i64) -> String {
     let p: Vec<i64> = date.split('-').filter_map(|x| x.parse().ok()).collect();
     let (mut y, mut m, mut d) = (p[0], p[1], p[2]);
@@ -222,7 +160,6 @@ fn day_after(date: &str, n: i64) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
-/// Each expected report of a phase, asked from the page and compared.
 fn reports(page: &mut Page, hub: &str, cases: &Value, what: &str) -> Result<usize, String> {
     let mut n = 0;
     for case in cases.as_array().into_iter().flatten() {
@@ -233,7 +170,6 @@ fn reports(page: &mut Page, hub: &str, cases: &Value, what: &str) -> Result<usiz
     Ok(n)
 }
 
-/// Appends lines to path, making its folder.
 fn write_lines(spec: &Value) -> Result<(), String> {
     let path = Path::new(spec["path"].as_str().unwrap_or_default());
     std::fs::create_dir_all(path.parent().ok_or("no folder")?).map_err(|e| e.to_string())?;
@@ -248,7 +184,6 @@ fn write_lines(spec: &Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Rewrites the file of spec to its first `keep` lines.
 fn keep_lines(spec: &Value) -> Result<(), String> {
     let path = Path::new(spec["path"].as_str().unwrap_or_default());
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -257,7 +192,6 @@ fn keep_lines(spec: &Value) -> Result<(), String> {
     std::fs::write(path, kept).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Fails when any canary is in the text.
 fn no_canary(canaries: &[String], text: &str, what: &str) -> Result<(), String> {
     match canaries.iter().find(|c| text.contains(c.as_str())) {
         Some(c) => Err(format!("{what} holds the canary {c}")),
@@ -265,7 +199,6 @@ fn no_canary(canaries: &[String], text: &str, what: &str) -> Result<(), String> 
     }
 }
 
-/// Every file under dir, as lossy text, for a canary search.
 fn folder_text(dir: &Path) -> Result<String, String> {
     let mut text = String::new();
     let mut files = 0;
@@ -282,12 +215,6 @@ fn folder_text(dir: &Path) -> Result<String, String> {
     Ok(text)
 }
 
-/// The check of a session parser that is a real package, installed from the curated registry, its
-/// default roots in the run's HOME, as `expect.json` section `spec` gives it (its ID, the writes to
-/// make, the canaries, each sync's counts and the reports, all by hand): the first sync and a repeated
-/// one, an append, a sync after it and one more that changes nothing; no canary in a report or in the
-/// hub's store; no process left when idle; then the parser disabled, a session added, and a sync that
-/// schedules nothing, leaves the report as it was with the source archived and starts no process.
 fn session_source(
     app: &AppHandle,
     main: &Webview,
@@ -335,7 +262,6 @@ fn session_source(
     write_lines(&spec["writes"]["append"])?;
     check(&mut page, "after", &spec["reports"]["after"], "appended")?;
     check(&mut page, "repeat", &spec["reports"]["after"], "last")?;
-    // No prompt, reply, title, folder or key text in any report or in the hub's store.
     no_canary(&canaries, &seen, "a report")?;
     let data = app
         .path()
@@ -343,7 +269,6 @@ fn session_source(
         .map_err(|e| e.to_string())?
         .join("tools")
         .join(hub);
-    // The same search finds what the store does hold (a positive control).
     let stored = folder_text(&data)?;
     let model = spec["model"].as_str().unwrap_or_default();
     require(
@@ -354,7 +279,6 @@ fn session_source(
     wait_for(&format!("{id} to stop when idle"), || {
         processes(&program(&id)).is_empty().then_some(())
     })?;
-    // Disabled: a session written now is not scanned, and the parser is not started.
     ok(main, "device_enable", json!({"id": id, "enabled": false}))?;
     write_lines(&spec["writes"]["add"])?;
     let s = synced(&mut page, hub, true)?;
@@ -403,8 +327,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let mut out = json!({});
     let step = |name: &str, r: Result<(), String>| r.map_err(|e| format!("usage {name}: {e}"));
 
-    // ---- install and enable: the peer and the parser first, so a missing hub fails at its own
-    // step; the peer is enabled before the parser, which requires it.
     step(
         "install",
         (|| {
@@ -431,7 +353,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- ingest is the host's alone; sources on the same routes is allowed.
     let mut page = Page::open(app, main, &hub)?;
     step(
         "ingest",
@@ -480,7 +401,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- roots, confirmed; the interval, kept.
     step(
         "roots",
         (|| {
@@ -507,7 +427,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- sync, repeat, append.
     step(
         "sync",
         (|| {
@@ -537,7 +456,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     page.close(main)?;
 
-    // ---- report rights: the parser's page is refused what the hub's page was given.
     step(
         "rights",
         (|| {
@@ -558,7 +476,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- cancelled mid-file by a disable; the parser archived with its rows, not scheduled.
     let mut page = Page::open(app, main, &hub)?;
     step(
         "cancel",
@@ -611,7 +528,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     page.close(main)?;
 
-    // ---- the Codex parser: a real package, its default roots in the run's HOME.
     let codex = expect["codex"]["id"]
         .as_str()
         .unwrap_or_default()
@@ -672,14 +588,12 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 &expect["codex"]["reports"]["after"],
                 "appended and rewound",
             )?;
-            // A third sync changes nothing.
             check(
                 &mut page,
                 "repeat",
                 &expect["codex"]["reports"]["after"],
                 "last",
             )?;
-            // No prompt, reply, folder or key text in any report or in the hub's store.
             no_canary(&canaries, &seen, "a report")?;
             let data = app
                 .path()
@@ -687,7 +601,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 .map_err(|e| e.to_string())?
                 .join("tools")
                 .join(&hub);
-            // The same search finds what the store does hold (a positive control).
             let stored = folder_text(&data)?;
             require(
                 stored.contains("gpt-5.5-mini") && seen.contains("gpt-5.5-mini"),
@@ -702,8 +615,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     page.close(main)?;
 
-    // ---- the Claude Code parser: a real package, its default root in the run's HOME, the Codex
-    // parser still enabled, so one sync runs both and the reports compare them.
     let claude = expect["claude"]["id"]
         .as_str()
         .unwrap_or_default()
@@ -736,7 +647,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     counts(&s, &claude) == expect["claude"]["syncs"][sync],
                     format!("the {sync} sync of the Claude Code source: {s}"),
                 )?;
-                // The Codex source, unchanged since its step, is listed and reads nothing.
                 require(
                     counts(&s, &codex) == expect["claude"]["syncs"]["codex"],
                     format!("the {sync} sync of the Codex source beside Claude Code: {s}"),
@@ -755,12 +665,8 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             };
             check(&mut page, "first", "first")?;
             check(&mut page, "repeat", "first")?;
-            // The branch session grows; its copy of the original's history is read again and
-            // still counted once.
             write_lines(&expect["claude"]["writes"]["append"])?;
             check(&mut page, "after", "after")?;
-            // No prompt, reply, folder, summary or raw message or request ID in any report or in
-            // the hub's store.
             no_canary(&canaries, &seen, "a report")?;
             let data = app
                 .path()
@@ -768,7 +674,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 .map_err(|e| e.to_string())?
                 .join("tools")
                 .join(&hub);
-            // The same search finds what the store does hold (a positive control).
             let stored = folder_text(&data)?;
             require(
                 stored.contains("claude-sonnet-4-5") && seen.contains("claude-sonnet-4-5"),
@@ -782,20 +687,16 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
     page.close(main)?;
-    // ---- the Oh My Pi parser: a real package, its default roots in the run's HOME.
     step(
         "omp",
         session_source(app, main, &expect, &expect["omp"], &hub, &program),
     )?;
 
-    // ---- the Pi parser: a real package, its default roots in the run's HOME.
     step(
         "pi",
         session_source(app, main, &expect, &expect["pi"], &hub, &program),
     )?;
 
-    // ---- the OpenCode parser: a real package, its default roots in the run's HOME, the Codex and
-    // Claude Code parsers still enabled.
     let opencode = expect["opencode"]["id"]
         .as_str()
         .unwrap_or_default()
@@ -808,7 +709,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         .collect();
     let files = &expect["opencode"]["files"];
     let path = |k: &str| PathBuf::from(files[k].as_str().unwrap_or_default());
-    // The database is byte for byte the copy written as want, and its folder holds nothing new.
     let untouched = |want: &str, what: &str| -> Result<(), String> {
         let db = std::fs::read(path("db")).map_err(|e| e.to_string())?;
         let copy = std::fs::read(path(want)).map_err(|e| e.to_string())?;
@@ -868,12 +768,9 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             untouched("before", "after the first sync")?;
             check(&mut page, "repeat", "first")?;
             untouched("before", "after the repeated sync")?;
-            // A new message in the database: only its session is read again.
             std::fs::copy(path("after"), path("db")).map_err(|e| e.to_string())?;
             check(&mut page, "after", "after")?;
             untouched("after", "after the third sync")?;
-            // No prompt, title, summary, reply, folder or raw session or message ID in any report or in
-            // the hub's store.
             no_canary(&canaries, &seen, "a report")?;
             let data = app
                 .path()
@@ -881,7 +778,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 .map_err(|e| e.to_string())?
                 .join("tools")
                 .join(&hub);
-            // The same search finds what the store does hold (a positive control).
             let stored = folder_text(&data)?;
             require(
                 stored.contains("gpt-5.5-mini") && seen.contains("gpt-5.5-mini"),
@@ -891,7 +787,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             wait_for("the OpenCode parser to stop when idle", || {
                 processes(&program(&opencode)).is_empty().then_some(())
             })?;
-            // Disabled, the parser is not scheduled and scans nothing.
             ok(
                 main,
                 "device_enable",
@@ -911,7 +806,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     page.close(main)?;
 
-    // ---- the hub's own page starts it.
     step(
         "page",
         (|| {
@@ -946,7 +840,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- idle: no tool is left running.
     step(
         "idle",
         (|| {

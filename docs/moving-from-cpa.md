@@ -71,8 +71,9 @@ import again adds nothing twice: an account or fallback chain pluxy already has 
 or name stays as it is, and the lists say so.
 
 The panel can do steps 2 and 3 too. When it finds `~/.cli-proxy-api/config.yaml`, its **Set up pluxy**
-page (called **Setup** once first-run setup is done) shows one line above the steps: **Preview import**
-lists what would happen and **Import now** does it.
+page (called **Setup** once first-run setup is done) shows one line in its first step, under the kinds of
+account (above the steps once it is called Setup): **Preview import** lists what would happen and
+**Import now** does it.
 
 To bring single auth files into a running pluxy instead, use **Import files…** at the end of the
 panel's **Add an account** page ("Have auth files from CLIProxyAPI?"), or `pluxy account import <file>`.

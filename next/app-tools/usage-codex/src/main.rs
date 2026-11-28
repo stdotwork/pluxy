@@ -30,10 +30,6 @@ impl Parser for Codex {
         path.file_name()?.to_str().map(String::from)
     }
 
-    /// The file named id: where Codex puts it (`<root>/<name>` in the archive, `<root>/YYYY/MM/DD/
-    /// <name>` for a name that starts `rollout-YYYY-MM-DDT`), else, for a layout of another kind,
-    /// what a scan finds. Of several files of that name, the newest, as the file listing puts it
-    /// first.
     fn locate(&self, roots: &[PathBuf], id: &str) -> Option<PathBuf> {
         let mut parts = Path::new(id).components();
         let (Some(Component::Normal(_)), None) = (parts.next(), parts.next()) else {

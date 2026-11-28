@@ -1,18 +1,3 @@
-//! What closing the window does, and the window's size and place, kept in `window.json` in the
-//! app's config folder, readable only by this user.
-//!
-//! Closing leaves the app in the tray (Keep in the tray, the default), which destroys the window
-//! and its webviews, quits (Quit) or asks (Ask). Without a usable tray the app is never left
-//! running with no way back to it: closing quits whatever the choice. In local and remote mode
-//! pluxy runs on its own and keeps running. When quitting would stop the app's own pluxy (managed
-//! mode), the window asks first, unless the person said not to (`ask_without_tray`, kept apart
-//! from the choice so it still holds the day a tray appears).
-//!
-//! The size is kept in logical pixels and the place in physical ones (monitor layouts, including
-//! displays left of the primary one), never while the window is minimized, maximized or full
-//! screen. A window opens at the size and place it last had, fitted into the work area of the
-//! monitor holding that place.
-
 use crate::managed::write_private;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -44,8 +29,6 @@ pub struct Geometry {
 pub struct Preferences {
     pub close_behavior: Close,
     pub geometry: Option<Geometry>,
-    /// With no usable tray in managed mode, whether closing asks before it quits and stops the
-    /// app's own pluxy. The prompt's "Don't ask again" turns it off; the close choice stays.
     pub ask_without_tray: bool,
 }
 
@@ -59,21 +42,15 @@ impl Default for Preferences {
     }
 }
 
-/// What closing the window does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Closing {
     Quit,
     ToTray,
-    /// Ask with the window's close prompt (`window.__pluxyClosePrompt()`).
     Ask,
-    /// Ask whether to quit, which stops the app's own pluxy (`window.__pluxyClosePrompt("no-tray")`).
     AskWithoutTray,
-    /// Nothing: the window stays open.
     KeepOpen,
 }
 
-/// What closing does, from the preferences, whether there is a usable tray, and whether the app
-/// runs pluxy itself (managed mode), which quitting stops.
 pub fn closing(prefs: &Preferences, tray: bool, managed: bool) -> Closing {
     match (tray, prefs.close_behavior) {
         (false, _) if managed && prefs.ask_without_tray => Closing::AskWithoutTray,
@@ -83,8 +60,6 @@ pub fn closing(prefs: &Preferences, tray: bool, managed: bool) -> Closing {
     }
 }
 
-/// Which close prompt the window showed: the one for Ask (`window.__pluxyClosePrompt()`), or the
-/// no-tray one (`window.__pluxyClosePrompt("no-tray")`). Its answer comes back with its kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Prompt {
@@ -92,9 +67,6 @@ pub enum Prompt {
     NoTray,
 }
 
-/// What a close prompt the window did not answer within three seconds (its page still loading,
-/// or busy) does instead: with a tray the window closes to it, from where it opens again; with
-/// none the window stays open, since quitting would stop pluxy without asking.
 pub fn unanswered(asked: Closing) -> Closing {
     match asked {
         Closing::Ask => Closing::ToTray,
@@ -102,9 +74,6 @@ pub fn unanswered(asked: Closing) -> Closing {
     }
 }
 
-/// Whether action answers the prompt the window showed: Ask's prompt quits or closes to the tray
-/// (which needs a usable tray, asked through tray only then); the no-tray prompt only quits, since
-/// keeping the window open sends nothing.
 pub fn check(
     kind: Prompt,
     action: Close,
@@ -122,9 +91,6 @@ pub fn check(
     }
 }
 
-/// Keeps a close prompt's answer the person asked to remember, by the prompt they answered, not by
-/// whether a tray shows by then. Ask's "Remember this choice" becomes the close choice; the
-/// no-tray prompt's "Don't ask again" only stops that prompt, so the choice stays as it was.
 pub fn remember(prefs: &mut Preferences, kind: Prompt, action: Close) {
     match kind {
         Prompt::Ask => prefs.close_behavior = action,
@@ -138,8 +104,6 @@ pub struct Store {
 }
 
 impl Store {
-    /// The saved preferences. A damaged file must not stop the app or be overwritten unnoticed:
-    /// it is kept aside and the app starts with the defaults.
     pub fn open(file: PathBuf) -> Store {
         let prefs = match fs::read(&file) {
             Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|e| {
@@ -165,8 +129,6 @@ impl Store {
     }
 }
 
-/// Where the window is and how big, unless it is minimized, maximized or full screen. Call it
-/// without holding the store: off the main thread, each question waits for the main thread.
 pub fn current(w: &Window) -> Option<Geometry> {
     let normal = w.is_visible().unwrap_or(false)
         && !w.is_minimized().unwrap_or(true)
@@ -204,7 +166,6 @@ fn keep_aside(file: &Path, why: &str) {
     }
 }
 
-/// A monitor's work area, in physical pixels, and its scale.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Area {
     pub x: i32,
@@ -214,8 +175,6 @@ pub struct Area {
     pub scale: f64,
 }
 
-/// The size (logical) a window opens at, and its place (physical), fitted into area: no smaller
-/// than the minimum, no bigger than the area, and wholly inside it where it fits.
 pub fn fit(g: Geometry, area: Option<Area>) -> (f64, f64, Option<(i32, i32)>) {
     let width = g.width.max(MIN_SIZE.0);
     let height = g.height.max(MIN_SIZE.1);
@@ -234,9 +193,6 @@ pub fn fit(g: Geometry, area: Option<Area>) -> (f64, f64, Option<(i32, i32)>) {
     (width, height, Some((x, y)))
 }
 
-/// Where and how big a new window opens: its saved geometry fitted to the monitor holding its
-/// place (or the primary one), or the default size where the desktop puts it. The place is in
-/// logical pixels, as the window builder takes it.
 pub fn opening(app: &AppHandle, saved: Option<Geometry>) -> (f64, f64, Option<(f64, f64)>) {
     let Some(g) = saved else {
         return (DEFAULT_SIZE.0, DEFAULT_SIZE.1, None);
@@ -265,8 +221,8 @@ pub fn opening(app: &AppHandle, saved: Option<Geometry>) -> (f64, f64, Option<(f
     )
 }
 
-/// Whether the tray icon can be seen: GTK makes a tray icon even with no desktop host to show it,
-/// so ask the session's StatusNotifierWatcher whether a host is registered.
+/// GTK makes a tray icon even with no desktop host to show it, so ask the session's
+/// StatusNotifierWatcher whether a host is registered.
 #[cfg(target_os = "linux")]
 pub fn tray_host() -> Result<(), String> {
     use gtk::gio::{self, DBusCallFlags};
@@ -314,19 +270,15 @@ pub fn tray_host() -> Result<(), String> {
     Ok(())
 }
 
-/// The Windows and macOS desktops always show tray icons.
 #[cfg(not(target_os = "linux"))]
 pub fn tray_host() -> Result<(), String> {
     Ok(())
 }
 
-/// What the settings show.
 #[derive(Serialize)]
 pub struct View {
     pub close_behavior: Close,
-    /// Whether closing can leave the app in the tray now.
     pub tray: bool,
-    /// Whether closing with no tray in managed mode asks first.
     pub ask_without_tray: bool,
 }
 
@@ -344,7 +296,6 @@ mod tests {
     #[test]
     fn choices_use_the_old_apps_names_and_default_to_keep_in_the_tray() {
         assert_eq!(Preferences::default().close_behavior, Close::MinimizeToTray);
-        // A file saved before the choice had a default of its own reads the same.
         assert_eq!(
             serde_json::from_str::<Preferences>("{}").unwrap(),
             Preferences::default()
@@ -381,7 +332,6 @@ mod tests {
             let mode = fs::metadata(&s.file).unwrap().permissions().mode() & 0o777;
             assert_eq!(mode, 0o600);
         }
-        // A file with only the choice (or fields a later app adds) still reads.
         fs::write(&s.file, br#"{"close_behavior":"exit","later":1}"#).unwrap();
         let p = Store::open(s.file.clone()).prefs;
         assert_eq!(
@@ -391,9 +341,6 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
-    /// With a tray, closing does what the choice says. With none, closing quits, except in
-    /// managed mode, where it stops the app's own pluxy: there it asks first, until the person
-    /// says not to.
     #[test]
     fn closing_with_no_tray_asks_only_when_it_would_stop_the_apps_own_pluxy() {
         let prefs = |close_behavior, ask_without_tray| Preferences {
@@ -419,10 +366,8 @@ mod tests {
                 "{choice:?}"
             );
             assert_eq!(closing(&prefs(choice, false), false, true), Closing::Quit);
-            // Local and remote: pluxy keeps running whatever the app does, so it never asks.
             assert_eq!(closing(&prefs(choice, true), false, false), Closing::Quit);
         }
-        // The default asks.
         assert_eq!(
             closing(&Preferences::default(), false, true),
             Closing::AskWithoutTray
@@ -435,8 +380,6 @@ mod tests {
         assert_eq!(unanswered(Closing::Ask), Closing::ToTray);
     }
 
-    /// "Don't ask again" on the no-tray prompt stops the prompt and leaves the close choice; on
-    /// Ask's prompt, Remember this choice saves the choice.
     #[test]
     fn dont_ask_again_without_a_tray_keeps_the_close_choice() {
         for choice in [Close::MinimizeToTray, Close::Ask, Close::Exit] {
@@ -447,7 +390,6 @@ mod tests {
             remember(&mut p, Prompt::NoTray, Close::Exit);
             assert_eq!((p.close_behavior, p.ask_without_tray), (choice, false));
             assert_eq!(closing(&p, false, true), Closing::Quit);
-            // The day a tray appears, the choice still holds.
             assert_eq!(
                 closing(&p, true, true),
                 closing(
@@ -465,9 +407,6 @@ mod tests {
         assert_eq!((p.close_behavior, p.ask_without_tray), (Close::Exit, true));
     }
 
-    /// The answer is kept by the prompt the person answered. A tray that shows by the time they
-    /// answer the no-tray prompt (a desktop's tray host starting late) must not turn "Don't ask
-    /// again" with Close and stop pluxy into the close choice Quit.
     #[test]
     fn a_no_tray_answer_is_kept_as_no_tray_even_when_a_tray_shows_by_then() {
         let tray_now = || Ok(());
@@ -483,7 +422,6 @@ mod tests {
                 (choice, false),
                 "{choice:?}"
             );
-            // With the tray that now shows, closing still does what the choice says.
             assert_eq!(
                 closing(&p, true, true),
                 closing(
@@ -496,13 +434,11 @@ mod tests {
                 )
             );
         }
-        // The no-tray prompt has no Keep in the tray; Ask's needs a usable tray.
         assert!(check(Prompt::NoTray, Close::MinimizeToTray, tray_now).is_err());
         assert_eq!(check(Prompt::Ask, Close::MinimizeToTray, tray_now), Ok(()));
         let none = check(Prompt::Ask, Close::MinimizeToTray, || Err("no host".into()));
         assert!(none.is_err_and(|e| e.contains("no host")));
         assert!(check(Prompt::Ask, Close::Ask, tray_now).is_err());
-        // The window sends the kind as it names it.
         assert_eq!(
             serde_json::from_str::<Prompt>(r#""no-tray""#).unwrap(),
             Prompt::NoTray
@@ -556,17 +492,14 @@ mod tests {
 
     #[test]
     fn a_window_off_its_monitor_is_moved_onto_it_and_shrunk_to_fit() {
-        // Too far right and down: moved so it ends at the area's edge.
         assert_eq!(
             fit(g(900.0, 640.0, 1000, 700), Some(SCREEN)),
             (900.0, 640.0, Some((380, 160)))
         );
-        // Bigger than the area: as big as the area, at its corner.
         assert_eq!(
             fit(g(3000.0, 2000.0, -50, -50), Some(SCREEN)),
             (1280.0, 800.0, Some((0, 0)))
         );
-        // A monitor left of the primary one, at scale 2: physical place, logical size.
         let left = Area {
             x: -2560,
             y: 0,

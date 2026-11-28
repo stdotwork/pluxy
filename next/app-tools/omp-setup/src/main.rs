@@ -8,16 +8,13 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use yaml::Yamls;
 
-/// The one set this tool applies: the models file and the settings file, in that order.
 const SET: &str = "omp";
 
-/// Each file's names in Oh My Pi's order: the first that exists is read, else the first is made.
 const MODELS: [&str; 2] = ["models.yml", "models.yaml"];
 const CONFIG: [&str; 2] = ["config.yml", "config.yaml"];
 
 struct Omp;
 
-/// The app's home folder.
 fn home() -> Result<PathBuf, Error> {
     std::env::var_os("HOME")
         .filter(|h| !h.is_empty())
@@ -25,7 +22,6 @@ fn home() -> Result<PathBuf, Error> {
         .ok_or_else(|| Error::unavailable("the app gave no home folder (HOME)"))
 }
 
-/// The name of names that exists in dir, else the first.
 fn pick(dir: &Path, names: [&str; 2]) -> String {
     names
         .iter()
@@ -34,7 +30,6 @@ fn pick(dir: &Path, names: [&str; 2]) -> String {
         .to_string()
 }
 
-/// The input's two targets, read with f: the models file, then the settings file.
 fn two<T>(input: &Value, f: fn(&Value) -> Result<T, Error>) -> Result<[T; 2], Error> {
     match input["targets"].as_array().map(Vec::as_slice) {
         Some([m, c]) => Ok([f(m)?, f(c)?]),
@@ -44,9 +39,6 @@ fn two<T>(input: &Value, f: fn(&Value) -> Result<T, Error>) -> Result<[T; 2], Er
     }
 }
 
-/// The selections a preview names: its two targets; the two files in a selected agent folder
-/// (`folder`, which may be a link); or the two files in `~/.omp/agent` (the tool's environment has
-/// no PI_CODING_AGENT_DIR or profile: a person who moved the folder selects it).
 fn selections(input: &Value) -> Result<[Selection; 2], Error> {
     if input.get("targets").is_some() {
         return two(input, Selection::from_json);
@@ -74,7 +66,6 @@ fn selections(input: &Value) -> Result<[Selection; 2], Error> {
     ])
 }
 
-/// The path a selection names, as the person gave it (not the link's target).
 fn selected(s: &Selection) -> PathBuf {
     match s {
         Selection::File(f) => f.clone(),
@@ -82,9 +73,8 @@ fn selected(s: &Selection) -> PathBuf {
     }
 }
 
-/// Refuses to make a models or settings file Oh My Pi has not migrated yet: with neither YAML
-/// name in the folder, Oh My Pi moves a legacy `models.json` (or `settings.json`) into a new
-/// YAML file when it next starts, which a file made here would stop.
+/// with neither YAML name in the folder, Oh My Pi moves a legacy `models.json` (or
+/// `settings.json`) into a new YAML file when it next starts, which a file made here would stop.
 fn unmigrated(sels: &[Selection; 2]) -> Result<(), Error> {
     for (s, names, legacy) in [
         (&sels[0], MODELS, "models.json"),
@@ -103,12 +93,8 @@ fn unmigrated(sels: &[Selection; 2]) -> Result<(), Error> {
     Ok(())
 }
 
-/// A preview and the two files' bytes, read after it.
 type Read = (Value, [Option<Vec<u8>>; 2]);
 
-/// Runs read again once when the bytes it read are not the ones it pinned (another program wrote
-/// a file between the two reads); refuses if they differ again, so the values shown are always
-/// those of the files pinned.
 fn pinned_read(mut read: impl FnMut() -> Result<Read, Error>) -> Result<Read, Error> {
     for _ in 0..2 {
         let (v, bytes) = read()?;
@@ -123,9 +109,6 @@ fn pinned_read(mut read: impl FnMut() -> Result<Read, Error>) -> Result<Read, Er
     ))
 }
 
-/// What a preview shows of the two files. Files Oh My Pi would not take (or would migrate first)
-/// are pinned all the same, so Restore Backup still reaches them: their `state` is `refused` and
-/// `reason` says why apply and clear refuse them.
 fn config_of(
     sels: &[Selection; 2],
     models: Option<&[u8]>,
@@ -137,7 +120,6 @@ fn config_of(
         .unwrap_or_else(|e| json!({"state": "refused", "reason": e.message}))
 }
 
-/// What an apply's input asks for, checked, with the key.
 fn settings(input: &Value, key: &str) -> Result<Settings, Error> {
     let base = input["base_url"].as_str().unwrap_or_default();
     let url_ok = (base.starts_with("http://") || base.starts_with("https://"))
@@ -178,10 +160,6 @@ fn settings(input: &Value, key: &str) -> Result<Settings, Error> {
     })
 }
 
-/// Where Oh My Pi's installs put `omp` on os, in the order the launcher looks: bun's global copy
-/// first (the old app's order; `~/.bun/bin`, as bun's installation page says), then the install
-/// script's (`~/.local/bin/omp` from `omp.sh/install`; `omp.exe` in `%LOCALAPPDATA%\omp` from
-/// `omp.sh/install.ps1` on Windows, when the app gave that folder).
 fn installed(os: &str, home: &Path, local: Option<&Path>) -> Vec<PathBuf> {
     if os != "windows" {
         return vec![home.join(".bun/bin/omp"), home.join(".local/bin/omp")];
@@ -195,9 +173,6 @@ fn installed(os: &str, home: &Path, local: Option<&Path>) -> Vec<PathBuf> {
     found
 }
 
-/// How the launcher starts Oh My Pi: `omp` in a terminal, with no arguments or variables (the old
-/// app's launch): the first installed copy this system runs (often not on a desktop session's
-/// PATH), else `omp` from the PATH.
 fn recipe(os: &str, home: &Path, local: Option<&Path>) -> Value {
     let program = installed(os, home, local)
         .into_iter()
@@ -210,7 +185,6 @@ fn recipe(os: &str, home: &Path, local: Option<&Path>) -> Value {
 impl Handler for Omp {
     fn call(&self, call: &Call) -> Result<Value, Error> {
         let input = &call.input;
-        // The backup browser: manual backups of both files, diffed by setting name.
         if call.op.starts_with("backup-") {
             let tx = Transactions::new(call, data_dir()?);
             if let Some(r) = backup_call(call, &tx, SET, &yaml::leaves) {
@@ -262,16 +236,12 @@ impl Handler for Omp {
             }
             "clear" => {
                 let pins = two(input, Pin::from_json)?;
-                // Files Oh My Pi would not take are refused before anything is written; a file
-                // that no longer resolves as pinned is the library's to refuse.
                 let now = |p: &Pin| Target::place(p).and_then(|t| t.read_now()).ok();
                 if let (Some((_, m)), Some((_, c))) = (now(&pins[0]), now(&pins[1])) {
                     omp::check(m.as_deref(), c.as_deref())?;
                 }
                 Transactions::new(call, data_dir()?).clear(SET, &pins, &Yamls, &mut |_| {})
             }
-            // Restore Backup puts the originals back whatever the files hold now: the person's
-            // way back always works.
             "restore" => Transactions::new(call, data_dir()?).restore(
                 SET,
                 &two(input, Pin::from_json)?,

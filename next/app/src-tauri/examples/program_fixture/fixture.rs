@@ -4,73 +4,37 @@ use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::Duration;
 
-/// The variable the fixture's child is started with, and nothing else.
 pub const CHILD: &str = "PLUXY_FIXTURE_CHILD";
-/// The first argument that makes it the spawn check's agent (`agent`); its group member and its
-/// orphan get this with `-child` and `-orphan` added.
 pub const AGENT: &str = "pluxy-fixture-agent";
-/// The first argument that makes it the lifetime checks' stand-in agent or runtime (`heartbeat`),
-/// on every platform.
 pub const HEARTBEAT: &str = "pluxy-fixture-heartbeat";
-/// The first argument that makes it print the file its handle with the value of the second
-/// argument names, if any (Windows, `handle_path`), and exit: the program check's control for
-/// handle inheritance.
 pub const HANDLE: &str = "pluxy-fixture-handle";
-/// The first argument that makes it the Windows launcher session's starter (`run`).
 pub const RUN: &str = "pluxy-fixture-run";
-/// The first argument that makes it the Windows and macOS open check's stand-in app for a file
-/// type (`opened`): the type's `open` command runs it with this, then the file.
 pub const OPENED: &str = "pluxy-fixture-opened";
 
-/// How the unit tests make it misbehave, from `fixture.json`. Absent: it behaves.
 #[derive(Default)]
 struct Mode {
-    /// Says hello with this digest instead of its own.
     hello_sha256: Option<String>,
-    /// Says nothing at all.
     silent: bool,
-    /// Describes this operation besides the manifest's.
     extra_operation: Option<String>,
-    /// Exits with status 3 when this operation is called.
     crash_on: Option<String>,
-    /// Keeps running after its input ends.
     ignore_eof: bool,
-    /// Never answers a cancel.
     ignore_cancel: bool,
-    /// Writes these lines to stderr at start.
     stderr: Vec<String>,
-    /// Answers `summary` with this output instead.
     output: Option<Value>,
-    /// Leaves its process group for the app's, once its child has started.
     #[cfg_attr(not(unix), allow(dead_code))]
     leave_group: bool,
-    /// Adds this many bytes to `summary`'s output.
     pad: Option<usize>,
-    /// Sends a result before hello.
     before_hello: bool,
-    /// Sends a frame of an unknown type before `summary`'s result.
     unknown_frame: bool,
-    /// Says hello with these contract versions instead.
     hello_versions: Option<Value>,
-    /// Describes this state version instead of the manifest's.
     state_version: Option<Value>,
-    /// Answers `summary` with an error with this message.
     error_message: Option<String>,
-    /// Writes this many lines to stderr at start, then waits a little over a second before the
-    /// `stderr` lines.
     stderr_burst: usize,
-    /// Exits with status 3 right after it has described itself.
     exit_after_describe: bool,
-    /// A vault request it sends in describe, for the describe.
     describe_vault: Option<Value>,
-    /// Adds to `summary`'s output what it holds at this descriptor or handle number (`probe`).
     probe: Option<u64>,
-    /// Its first this many starts in this folder end at once as `wsl.exe` ends a start WSL 1
-    /// refused: its error text, in UTF-16, on stderr (on stdout with `wsl_refuse_stdout`).
     wsl_refuse: u64,
     wsl_refuse_stdout: bool,
-    /// With `wsl_refuse`, on Unix: it ends at once, and the text reaches stdout 300 ms later
-    /// from a process it leaves in a session of its own, after it has been reaped.
     #[cfg_attr(not(unix), allow(dead_code))]
     wsl_refuse_late: bool,
 }
@@ -141,9 +105,6 @@ fn error(id: &Value, code: &str, message: &str) -> Value {
     json!({"type": "error", "id": id, "error": {"code": code, "message": message}})
 }
 
-/// What it sees of itself on Windows, where it has no process group or descriptors to list: the
-/// system folders it was given (`system`), its immediate job (`job`, `immediate_job`) and whether
-/// each of its standard input, output and error is a pipe (`std_pipes`).
 #[cfg(windows)]
 fn windows_seen(out: &mut Value) {
     use windows_sys::Win32::Storage::FileSystem::{GetFileType, FILE_TYPE_PIPE};
@@ -157,14 +118,10 @@ fn windows_seen(out: &mut Value) {
     }
     out["system"] = Value::Object(system);
     out["job"] = immediate_job();
-    // SAFETY: GetStdHandle returns this process's handle or none; GetFileType takes either.
     out["std_pipes"] = json!([STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE]
         .map(|which| unsafe { GetFileType(GetStdHandle(which)) } == FILE_TYPE_PIPE));
 }
 
-/// Its own environment, one entry per line. On Windows the client-key check reads the environment
-/// here, since Windows gives no supported way to read another process's; the argv it reads as
-/// Windows has it (`Win32_Process.CommandLine`).
 #[cfg(windows)]
 fn own_process() -> String {
     std::env::vars_os()
@@ -173,8 +130,6 @@ fn own_process() -> String {
         .join("\n")
 }
 
-/// The file this process's handle with value names (`GetFinalPathNameByHandleW`), if it has such
-/// a handle and it is a file on disk.
 #[cfg(windows)]
 fn handle_path(value: u64) -> Option<String> {
     use windows_sys::Win32::Storage::FileSystem::{
@@ -182,27 +137,20 @@ fn handle_path(value: u64) -> Option<String> {
     };
     let h = value as usize as windows_sys::Win32::Foundation::HANDLE;
     // Only a file on disk: asking a pipe's name can wait for a read on it.
-    // SAFETY: GetFileType takes any value, and answers FILE_TYPE_UNKNOWN for no handle.
     if unsafe { GetFileType(h) } != FILE_TYPE_DISK {
         return None;
     }
     let mut buf = vec![0u16; 1024];
-    // SAFETY: buf is as long as the length given; flags 0 is the normalized DOS path.
     let n = unsafe { GetFinalPathNameByHandleW(h, buf.as_mut_ptr(), buf.len() as u32, 0) } as usize;
     (n > 0 && n < buf.len()).then(|| String::from_utf16_lossy(&buf[..n]))
 }
 
-/// The job this process is in itself, the innermost when jobs nest (a process on a CI runner may
-/// be in the runner's job too): how many processes it holds (`assigned`), each one's ID and the
-/// path of its program (`members`, `image` null when it cannot be read), and whether closing the
-/// job ends them (`kill_on_close`); `error` when it is in no job or the job cannot be read.
 #[cfg(windows)]
 fn immediate_job() -> Value {
     use windows_sys::Win32::System::JobObjects::{
         JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject,
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     };
-    /// JOBOBJECT_BASIC_PROCESS_ID_LIST with room for 64 IDs.
     #[repr(C)]
     struct List {
         assigned: u32,
@@ -214,8 +162,6 @@ fn immediate_job() -> Value {
         listed: 0,
         ids: [0; 64],
     };
-    // SAFETY: a null job handle names the calling process's immediate job; the buffer is as long
-    // as the length given.
     let ok = unsafe {
         QueryInformationJobObject(
             std::ptr::null_mut(),
@@ -228,9 +174,7 @@ fn immediate_job() -> Value {
     if ok == 0 {
         return json!({"error": format!("its job's processes: {}", io::Error::last_os_error())});
     }
-    // SAFETY: an all-zero JOBOBJECT_EXTENDED_LIMIT_INFORMATION is a valid value to fill.
     let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
-    // SAFETY: as above, with the structure's own length.
     let ok = unsafe {
         QueryInformationJobObject(
             std::ptr::null_mut(),
@@ -255,7 +199,6 @@ fn immediate_job() -> Value {
     })
 }
 
-/// The path of the program process pid runs, as Windows names it (`C:\Windows\System32\…`).
 #[cfg(windows)]
 fn image(pid: u32) -> Option<String> {
     use windows_sys::Win32::Foundation::CloseHandle;
@@ -263,22 +206,18 @@ fn image(pid: u32) -> Option<String> {
         OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
         PROCESS_QUERY_LIMITED_INFORMATION,
     };
-    // SAFETY: no pointers; the handle it returns is checked.
     let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
     if h.is_null() {
         return None;
     }
     let mut buf = vec![0u16; 32768];
     let mut len = buf.len() as u32;
-    // SAFETY: h is a live process handle with the query right; buf holds len characters.
     let ok =
         unsafe { QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len) };
-    // SAFETY: h is open, and closed only here.
     unsafe { CloseHandle(h) };
     (ok != 0).then(|| String::from_utf16_lossy(&buf[..len as usize]))
 }
 
-/// The file descriptors open in this process, but for the one listing them.
 fn fds() -> Vec<u32> {
     #[cfg(target_os = "macos")]
     {
@@ -289,7 +228,6 @@ fn fds() -> Vec<u32> {
                     .collect()
             })
             .unwrap_or_default();
-        // The listing's own descriptor is closed by now.
         out.retain(|fd| unsafe { libc::fcntl(*fd as i32, libc::F_GETFD) } != -1);
         out.sort();
         return out;
@@ -302,7 +240,6 @@ fn fds() -> Vec<u32> {
                 .collect()
         })
         .unwrap_or_default();
-    // The listing's own descriptor no longer exists once it is closed.
     out.retain(|fd| std::fs::read_link(format!("/proc/self/fd/{fd}")).is_ok());
     out.sort();
     out
@@ -314,7 +251,6 @@ fn sleep_forever() -> ! {
     }
 }
 
-/// Writes text to path whole: to a file beside it, then renamed into place.
 fn put(path: &str, text: String) {
     let tmp = format!("{path}.tmp");
     if std::fs::write(&tmp, text).is_ok() {
@@ -322,10 +258,6 @@ fn put(path: &str, text: String) {
     }
 }
 
-/// Waits until a file named `stop` exists in path's folder, then exits: how the spawn checks end
-/// the agents they started where they may not signal a process by its ID. There (not on Linux)
-/// it writes a count to `<path>.<process ID>.beat` every 50 ms meanwhile, which shows them it
-/// runs.
 fn until_stop(path: &str) -> ! {
     let stop = std::path::Path::new(path).with_file_name("stop");
     #[cfg(not(target_os = "linux"))]
@@ -343,9 +275,6 @@ fn until_stop(path: &str) -> ! {
     }
 }
 
-/// What this process holds at descriptor or handle number n, for the lifetime checks' probe of
-/// what a process was given: on unix the device and inode of what n is open to, on Windows the
-/// bytes waiting in the pipe n is a handle of (looked at, not taken); null when n is not open.
 fn probe(n: u64) -> Value {
     #[cfg(unix)]
     {
@@ -376,9 +305,6 @@ fn probe(n: u64) -> Value {
     }
 }
 
-/// When process (a handle to it) was created, in Windows' own count (100 ns since 1601). With its
-/// ID, it tells the process from a later one given the same ID, which Windows may do as soon as the
-/// first has ended and its last handle has closed.
 #[cfg(windows)]
 pub fn created(process: windows_sys::Win32::Foundation::HANDLE) -> Option<u64> {
     use windows_sys::Win32::Foundation::FILETIME;
@@ -399,7 +325,6 @@ pub fn created(process: windows_sys::Win32::Foundation::HANDLE) -> Option<u64> {
     (ok != 0).then(|| (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
 }
 
-/// The file the heartbeat writes when it is asked to stop, for its signal handler.
 #[cfg(unix)]
 static TERM_FILE: std::sync::OnceLock<std::ffi::CString> = std::sync::OnceLock::new();
 #[cfg(unix)]
@@ -440,14 +365,6 @@ unsafe extern "system" fn on_heartbeat_ctrl(kind: u32) -> windows_sys::core::BOO
     1
 }
 
-/// The lifetime checks' stand-in agent or runtime, on every platform, started as
-/// `<program> HEARTBEAT <file> [child] [ignore] [probe=<n>] [other arguments]`. It writes what it
-/// was started with (process ID, on Windows when it was created (`created`), arguments, working
-/// folder, environment, and with `probe=<n>` what it holds at descriptor or handle n, `probe`) to
-/// `<file>.json`, then a count to file every 50 ms (written whole, then renamed into place), until
-/// `<file>.stop` exists: then it exits 0. With `child` it first starts itself again as the
-/// heartbeat `<file>.child` (in its process group, on Windows its job). Asked to stop (SIGTERM; on
-/// Windows CTRL_BREAK) it writes `<file>.term` and exits 0, or with `ignore` goes on.
 pub fn heartbeat(args: &[String]) -> ! {
     let Some(file) = args.get(2).cloned() else {
         std::process::exit(2);
@@ -520,10 +437,6 @@ pub fn heartbeat(args: &[String]) -> ! {
     }
 }
 
-/// Calls `input.package`'s `input.op` with `input.input` through the host, for call f, with
-/// `input.extra`'s fields added to the frame (and `input.for` instead of f's ID when given), and
-/// waits for the host's answer: `{"output": ...}` or `{"error": ...}`. A cancel of f while it
-/// waits is passed on as a cancel of this call.
 fn relay(input: &mut impl Read, output: &mut impl Write, f: &Value, n: u64) -> Value {
     let own = format!("o-{n}");
     let mut call = json!({
@@ -542,7 +455,6 @@ fn relay(input: &mut impl Read, output: &mut impl Write, f: &Value, n: u64) -> V
             frame.insert(k.clone(), v.clone());
         }
     }
-    // The ID sent, which extra may have replaced: the host answers that one.
     let rid = call["id"].clone();
     write_frame(output, &call);
     while let Some(m) = read_frame(input) {
@@ -558,8 +470,6 @@ fn relay(input: &mut impl Read, output: &mut impl Write, f: &Value, n: u64) -> V
     json!({"error": {"code": "extension_unavailable", "message": "the host closed the pipe"}})
 }
 
-/// The save check's export for call f: `source`'s bytes in `append` frames at their offsets, then
-/// a `save` (and with `again`, a second); the host's answers.
 fn export(input: &mut impl Read, output: &mut impl Write, f: &Value, asked: &mut u64) -> Value {
     use base64::Engine;
     let i = &f["input"];
@@ -604,8 +514,6 @@ fn export(input: &mut impl Read, output: &mut impl Write, f: &Value, asked: &mut
     json!({"appended": appended, "answer": answer, "again": again})
 }
 
-/// Sends frame (a vault request or a call through the host) and waits for the host's answer
-/// to it: `{"output": ...}` or `{"error": ...}`.
 fn ask(input: &mut impl Read, output: &mut impl Write, frame: Value) -> Value {
     let rid = frame["id"].clone();
     write_frame(output, &frame);
@@ -619,8 +527,6 @@ fn ask(input: &mut impl Read, output: &mut impl Write, frame: Value) -> Value {
     json!({"error": {"code": "extension_unavailable", "message": "the host closed the pipe"}})
 }
 
-/// Reads frames for job call id until its cancel, which it answers, or the end of its input,
-/// counting acks in acked.
 fn until_cancelled(input: &mut impl Read, output: &mut impl Write, id: &Value, acked: &mut u64) {
     while let Some(m) = read_frame(input) {
         match m["type"].as_str() {
@@ -634,7 +540,6 @@ fn until_cancelled(input: &mut impl Read, output: &mut impl Write, id: &Value, a
     }
 }
 
-/// Runs job call f of `scan` (see the module's description).
 fn scan(input: &mut impl Read, output: &mut impl Write, f: &Value) {
     let id = f["id"].clone();
     let window = f["job"]["window"].as_u64().unwrap_or(0);
@@ -673,7 +578,6 @@ fn scan(input: &mut impl Read, output: &mut impl Write, f: &Value) {
         }
         _ => {}
     }
-    /// Reads one frame for job call id: an ack, or its cancel (answered: false, the job ends).
     fn next(input: &mut impl Read, output: &mut impl Write, id: &Value, acked: &mut u64) -> bool {
         match read_frame(input) {
             Some(m) if m["type"] == "ack" && m["id"] == *id => {
@@ -718,14 +622,11 @@ fn sha256_hex(b: &[u8]) -> String {
         .collect()
 }
 
-/// The secret the host delivered with call frame f for its input field, if any.
 fn delivered(f: &Value, field: &str) -> Option<String> {
     let reference = f["input"][field].as_str()?;
     f["secrets"][reference].as_str().map(String::from)
 }
 
-/// The client-key check's agent: the status of `GET <base>/v1/models` with key as its bearer
-/// token, over plain HTTP to a loopback core; 0 when core could not be asked.
 fn serve(base: &str, key: &str) -> u16 {
     use std::io::BufRead;
     let Some(addr) = base.strip_prefix("http://") else {
@@ -751,7 +652,6 @@ fn serve(base: &str, key: &str) -> u16 {
         .unwrap_or(0)
 }
 
-/// The vault check's writer: see the module's `apply`.
 fn apply(
     input: &mut impl Read,
     output: &mut impl Write,
@@ -845,7 +745,6 @@ fn apply(
         "chain": f["chain"]}})
 }
 
-/// Reconciles the open vault journals describe frame d names (see the module's description).
 fn reconcile(input: &mut impl Read, output: &mut impl Write, d: &Value, n: &mut u64) -> Value {
     let mut done = Vec::new();
     for j in d["journals"].as_array().into_iter().flatten() {
@@ -871,11 +770,9 @@ fn reconcile(input: &mut impl Read, output: &mut impl Write, d: &Value, n: &mut 
     json!(done)
 }
 
-/// Its child's process ID, for the SIGTERM handler.
 #[cfg(unix)]
 static CHILD_PID: AtomicI32 = AtomicI32::new(0);
 
-/// On SIGTERM (the parent-death signal) it ends its child, then exits.
 #[cfg(unix)]
 extern "C" fn on_term(_: libc::c_int) {
     let child = CHILD_PID.load(Ordering::SeqCst);
@@ -887,7 +784,6 @@ extern "C" fn on_term(_: libc::c_int) {
     }
 }
 
-/// Ends its child and exits: the end of its input.
 fn exit(child: &mut Option<std::process::Child>) -> ! {
     if let Some(c) = child {
         let _ = c.kill();
@@ -896,7 +792,6 @@ fn exit(child: &mut Option<std::process::Child>) -> ! {
     std::process::exit(0);
 }
 
-/// The parent-death signal it was given, if any.
 fn pdeathsig() -> i64 {
     #[cfg(target_os = "linux")]
     {
@@ -910,11 +805,8 @@ fn pdeathsig() -> i64 {
     }
 }
 
-/// The terminal its standard input is (`ttyname`), or null when it is none.
 #[cfg(unix)]
 fn tty() -> Value {
-    // SAFETY: isatty and ttyname take any descriptor; ttyname's string is copied before any other
-    // call could reuse it.
     unsafe {
         if libc::isatty(0) != 1 {
             return Value::Null;
@@ -927,42 +819,27 @@ fn tty() -> Value {
     }
 }
 
-/// Its console: whether it has a window (`GetConsoleWindow`: a pseudo window when another
-/// terminal app, such as Windows Terminal, shows the console) and the processes attached to it
-/// (`GetConsoleProcessList`, empty when it has no console).
 #[cfg(windows)]
 fn console_seen() -> Value {
     use windows_sys::Win32::System::Console::{GetConsoleProcessList, GetConsoleWindow};
-    // SAFETY: no arguments; the window handle is only compared with null.
     let window = !unsafe { GetConsoleWindow() }.is_null();
     let mut ids = [0u32; 64];
-    // SAFETY: ids holds the count given.
     let n = unsafe { GetConsoleProcessList(ids.as_mut_ptr(), ids.len() as u32) } as usize;
-    // More than fit: the list is the count needed, and nothing was written.
     if n > ids.len() {
         return json!({"window": window, "error": format!("{n} processes on its console")});
     }
     json!({"window": window, "processes": ids[..n]})
 }
 
-/// Whether it runs in a job (`IsProcessInJob`), null when that cannot be read.
 #[cfg(windows)]
 fn in_job() -> Option<bool> {
     use windows_sys::Win32::System::JobObjects::IsProcessInJob;
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
     let mut r = 0;
-    // SAFETY: the pseudo handle of this process; a null job asks about any job.
     (unsafe { IsProcessInJob(GetCurrentProcess(), std::ptr::null_mut(), &mut r) } != 0)
         .then_some(r != 0)
 }
 
-/// The Windows launcher session's starter, started as `<program> RUN <spec>` (by WMI, so that it
-/// and what it starts run outside the job the runner's steps run in, which no detached launch may
-/// leave). spec is a JSON file naming the program to start, its `args`, `cwd` and whole
-/// environment (`env`), the files its standard output and error go to (`stdout`, `stderr`), and
-/// the files this writes: the program's process ID (`pid`), and once it ended, its exit code
-/// (`exit`, or `killed`). It starts the program as its child, with no input, and stops that child
-/// (its own) once the file `kill` names exists; then it exits.
 fn run(args: &[String]) -> ! {
     let spec: Value = match args
         .get(2)
@@ -1033,20 +910,6 @@ fn run(args: &[String]) -> ! {
     }
 }
 
-/// The spawn check's agent, started as `<program> AGENT <record> [orphan]`: it starts its group
-/// member (itself again, with the record's path, which waits in its process group) and, with
-/// `orphan` (unix), a descendant that starts a session of its own and ignores SIGTERM (as an
-/// agent's helper may), which writes its process ID to `<record>.orphan`. Then it writes what it
-/// sees of itself to record (written whole, then renamed into place): its process ID, arguments,
-/// working folder, environment and its group member's process ID; on unix its parent, group and
-/// session IDs, its core file size limits and the terminal its standard input is (`tty`, null
-/// when it is none); on Linux its open descriptors and where each leads; on Windows its console
-/// (`console`, `console_seen`) and whether it is in a job (`in_job`).
-/// With `FIXTURE_READ_STDIN` in its environment it first reads its stdin to its end (at most
-/// 64 KiB), as a credential bridge takes its key, and records that too (`stdin`). Then it waits
-/// until it is killed, or until a file named `stop` is in the record's folder, as do its group
-/// member and its orphan (`until_stop`). SIGTERM ends it, as the default action, leaving its group
-/// member to whoever kills its group.
 fn agent(args: &[String]) -> ! {
     let stdin = std::env::var_os("FIXTURE_READ_STDIN").map(|_| {
         let mut b = Vec::new();
@@ -1074,7 +937,6 @@ fn agent(args: &[String]) -> ! {
         _ => {}
     }
     let mut c = std::process::Command::new(&exe);
-    // The record's path makes its command line its own, for the harness that ends it.
     c.arg(format!("{AGENT}-child")).arg(&record);
     quiet(&mut c);
     let child = c.spawn().ok().map(|c| c.id());
@@ -1147,9 +1009,6 @@ fn agent(args: &[String]) -> ! {
     until_stop(&record);
 }
 
-/// The launcher check's stand-in terminal, started as `x-terminal-emulator -e <command...>`: it
-/// writes what it was started with (process ID, arguments, folder, environment) to the file
-/// `FIXTURE_TERMINAL_RECORD` names, then runs the command in its place, as a terminal runs it.
 #[cfg(target_os = "linux")]
 fn terminal(args: &[String]) -> ! {
     use std::os::unix::process::CommandExt;
@@ -1184,10 +1043,6 @@ fn terminal(args: &[String]) -> ! {
     std::process::exit(127);
 }
 
-/// The open check's stand-in opener, started as `xdg-open <file>` (an open launch gets no
-/// environment of its own): it appends one line of what it was started with (process ID,
-/// arguments, folder) to `opened.jsonl` in its own folder and exits, as an opener that has handed
-/// the file to an app does.
 #[cfg(target_os = "linux")]
 fn opener(args: &[String]) -> ! {
     use std::io::Write as _;
@@ -1208,10 +1063,6 @@ fn opener(args: &[String]) -> ! {
     std::process::exit(0);
 }
 
-/// The open check's stand-in app for a file type off Linux, started as `<it> OPENED <file>` by
-/// the type's `open` command (`open_platform_native.rs`): it appends one line of what it was
-/// started with (process ID, arguments, folder) to `opened.jsonl` beside its own program and
-/// exits, as an app that has the file open would.
 fn opened(args: &[String]) -> ! {
     use std::io::Write as _;
     let seen = json!({
@@ -1234,10 +1085,6 @@ fn opened(args: &[String]) -> ! {
     std::process::exit(0);
 }
 
-/// Runs the fixture: as its child when started with `CHILD`, as the Windows launcher session's
-/// starter when started with `RUN`, as the spawn check's agent when started with `AGENT`, as the
-/// launcher check's terminal when started as `x-terminal-emulator`,
-/// as the open check's opener when started as `xdg-open`, else as the tool.
 pub fn main() -> ! {
     if std::env::var_os(CHILD).is_some() {
         sleep_forever();
@@ -1301,8 +1148,6 @@ pub fn main() -> ! {
                 .collect();
             #[cfg(unix)]
             if mode.wsl_refuse_late {
-                // SAFETY: nothing else runs in this process yet; the child only sleeps, writes
-                // and ends.
                 if unsafe { libc::fork() } == 0 {
                     unsafe { libc::setsid() };
                     std::thread::sleep(std::time::Duration::from_millis(300));
@@ -1392,7 +1237,6 @@ pub fn main() -> ! {
     let mut relayed = 0u64;
     let mut deliveries: Vec<Value> = Vec::new();
     let mut reported = Value::Null;
-    // The vault check's: journals reconciled at the last describe, frames asked, the last key.
     let mut reconciled = json!([]);
     let mut asked = 0u64;
     let mut last_key = Value::Null;
@@ -1647,7 +1491,6 @@ pub fn main() -> ! {
                                 let _ = writeln!(file, "{f}");
                             }
                         }
-                        // With `hold`, the spawn waits until the check lets it go.
                         if let Some(hold) = f["input"]["hold"].as_str() {
                             let _ = std::fs::write(format!("{hold}.ready"), "");
                             let until = std::time::Instant::now() + Duration::from_secs(60);
@@ -1663,7 +1506,6 @@ pub fn main() -> ! {
                             &mut output,
                             json!({"type": "spawn", "id": format!("v-{asked}"), "for": id}),
                         );
-                        // With `again`, a second spawn for the same call: refused.
                         let mut again = Value::Null;
                         if f["input"]["again"] == true {
                             asked += 1;
@@ -1682,7 +1524,6 @@ pub fn main() -> ! {
                     }
                     "runtime" => {
                         asked += 1;
-                        // `spawn`: a spawn request for this call, which confirmed no launch.
                         let frame = if f["input"]["op"] == "spawn" {
                             json!({"type": "spawn", "id": format!("v-{asked}"), "for": id})
                         } else {

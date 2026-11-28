@@ -1,6 +1,3 @@
-//! The TOML editor's own tests, on a made-up config no tool writes. Expected bytes are written out
-//! by hand, never worked out by the code under test.
-
 use crate::toml::toml_edit::{DocumentMut, Item};
 use crate::toml::{leaves, merge, plain, read, refuse, set, table_at, table_mut};
 use pluxy_program::Error;
@@ -8,7 +5,6 @@ use serde_json::json;
 
 const REFUSAL: &str = "this is not a test config: ";
 
-/// A tool's parse: the library's read, and one table, `[a]`, that must be a table.
 fn parse(bytes: Option<&[u8]>) -> Result<DocumentMut, Error> {
     let doc = read(bytes, REFUSAL)?;
     table_at(doc.as_table(), "a", "a", REFUSAL)?;
@@ -26,7 +22,6 @@ x = 1
 future = true
 "#;
 
-/// ORIGINAL after a made-up apply: name replaced (its comment kept), `added` and `[a.b]` new.
 const APPLIED: &str = r#"# kept by hand
 name = "theirs" # my name
 count = 3
@@ -51,13 +46,11 @@ fn read_takes_none_or_white_space_as_an_empty_document_and_refuses_the_rest_by_n
     assert!(read(None, REFUSAL).unwrap().as_table().is_empty());
     assert!(read(Some(b" \n\t"), REFUSAL).unwrap().as_table().is_empty());
     assert!(read(Some(ORIGINAL.as_bytes()), REFUSAL).is_ok());
-    // Not UTF-8: the refusal starts with the tool's own words.
     let e = read(Some(&[0xff, 0xfe]), REFUSAL).unwrap_err();
     assert_eq!(
         e.message,
         "this is not a test config: the file is not UTF-8 text"
     );
-    // Not TOML: the library's words, whatever the tool.
     let e = read(Some(b"name = \n"), REFUSAL).unwrap_err();
     assert!(
         e.message.starts_with("the file is not TOML: "),
@@ -99,7 +92,6 @@ fn set_keeps_the_keys_place_and_the_old_values_comment() {
 fn table_mut_makes_a_missing_table_and_finds_one_that_is_there() {
     let mut doc = read(Some(ORIGINAL.as_bytes()), REFUSAL).unwrap();
     let root = doc.as_table_mut();
-    // Implicit: no header of its own while it holds only tables.
     set(table_mut(table_mut(root, "p", true), "q", false), "k", "v");
     set(table_mut(root, "a", false), "x", 2);
     assert_eq!(
@@ -140,7 +132,6 @@ fn merge_of_an_untouched_apply_gives_the_original_bytes() {
 
 #[test]
 fn merge_keeps_what_the_person_changed_and_their_comments() {
-    // The person changed name, and added a key and a comment inside what apply made.
     let current = APPLIED
         .replace("name = \"theirs\"", "name = \"changed\"")
         .replace("y = 2\n", "y = 2\n# mine\nz = 9\n");
@@ -179,7 +170,6 @@ fn merge_of_a_file_apply_made_removes_it_but_keeps_what_the_person_added() {
     );
     let with_theirs = format!("{made}\n[mine]\nk = 1\n");
     let out = merge(parse, None, Some(made.as_bytes()), with_theirs.as_bytes()).unwrap();
-    // The blank line before the person's table stays with it.
     assert_eq!(text(out), "\n[mine]\nk = 1\n");
 }
 
@@ -200,7 +190,6 @@ fn merge_refuses_a_file_the_tools_parse_refuses() {
         b"[a"
     )
     .is_err());
-    // The original and the applied image are read the same way.
     assert!(merge(
         parse,
         Some(b"a = 1\n"),
@@ -229,7 +218,6 @@ fn leaves_name_settings_by_path_down_to_non_tables_and_empty_tables() {
             ("a.deep.k.v".to_string(), json!(true)),
         ]
     );
-    // Refused by the tool's parse, or not TOML: no settings.
     assert!(leaves(parse, b"a = 1\n").is_none());
     assert!(leaves(parse, b"= nope").is_none());
 }

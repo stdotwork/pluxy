@@ -789,7 +789,11 @@ fn run(app: &AppHandle) -> Result<(), String> {
         return Ok(());
     }
     wait_for("the window's shell", || {
-        eval(&main, "document.querySelector('[data-part=nav]') !== null").filter(|v| v == true)
+        eval(
+            &main,
+            "document.querySelector('[data-part=nav], [data-part=setup-focus]') !== null",
+        )
+        .filter(|v| v == true)
     })?;
     // The signed application update (update_native.rs), in a session of its own.
     if let Ok(dir) = std::env::var("PLUXY_APP_TEST_UPDATE") {
@@ -1327,13 +1331,10 @@ fn startup(app: &AppHandle, stage: &str) -> Result<(), String> {
         }
     }
     if let Some(main) = app.get_webview(MAIN) {
-        // Where the app runs no managed core (Windows and macOS for now), the window shows the
-        // first-launch question while no place is chosen, and the not-running pane until a core
-        // answers: all there is to see there.
         let ready = if cfg!(target_os = "linux") {
-            "document.querySelector('[data-part=nav]') !== null"
+            "document.querySelector('[data-part=nav]') !== null || document.querySelector('[data-part=setup-focus]') !== null"
         } else {
-            "document.querySelector('[data-part=nav]') !== null || document.querySelector('[data-part=state-pane]') !== null || document.querySelector('[data-part=first-launch]') !== null"
+            "document.querySelector('[data-part=nav]') !== null || document.querySelector('[data-part=setup-focus]') !== null || document.querySelector('[data-part=state-pane]') !== null || document.querySelector('[data-part=first-launch]') !== null"
         };
         wait_for("startup window shell", || {
             eval(&main, ready).filter(|v| v == true)

@@ -14,33 +14,16 @@ import (
 	"unicode/utf8"
 )
 
-// Some upstreams (Devin's API server) speak Connect (connectrpc.com) with protobuf messages,
-// which are not JSON. A case scripts such a reply as Connect frames whose messages are written in
-// JSON (Reply.Connect, ConnectFrame), and the corpus decodes a recorded protobuf request into the
-// same JSON form, with the provider's ProtoSchema, so it is compared like any other body.
-//
-// The JSON form of a message is an object keyed by field number. A string is a length-delimited
-// field holding text, a number a varint, an object a nested message, {"double": x} a 64-bit
-// float, {"fixed32": n} a 32-bit fixed value, {"bytes": "base64"} length-delimited bytes that are
-// not text, and an array a field that repeats. Each wire type has its own form, so a field written
-// with the wrong one does not compare equal.
-
-// ConnectFrame is one frame of a scripted Connect reply: a data frame with Message, or the end
-// frame with End, its JSON trailer ({} for a clean end, {"error": {"code", "message"}}).
 type ConnectFrame struct {
 	Message json.RawMessage `json:"message,omitempty"`
 	End     json.RawMessage `json:"end,omitempty"`
 }
 
-// ProtoSchema says how to decode a provider's protobuf requests: which fields hold nested
-// messages and which repeat, each named by its path of field numbers ("3.6" is field 6 of a
-// message in field 3). Any other length-delimited field is text, or bytes when it is not UTF-8.
 type ProtoSchema struct {
 	Messages []string
 	Repeated []string
 }
 
-// encodeConnect writes a scripted Connect reply's frames.
 func encodeConnect(frames []ConnectFrame) ([]byte, error) {
 	var out bytes.Buffer
 	for i, f := range frames {
@@ -80,7 +63,6 @@ func encodeConnect(frames []ConnectFrame) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// encodeMessage writes a message from its JSON form, fields in ascending number order.
 func encodeMessage(m map[string]any) ([]byte, error) {
 	nums := make([]int, 0, len(m))
 	for k := range m {
@@ -154,8 +136,6 @@ func encodeField(out []byte, n int, v any) ([]byte, error) {
 	return nil, fmt.Errorf("value %v has no protobuf form", v)
 }
 
-// decodeConnectRequest decodes a request body of one Connect data frame (or, for a unary call,
-// a bare message) into the JSON form, or returns false when it is not one.
 func decodeConnectRequest(body []byte, enveloped bool, schema *ProtoSchema) (any, bool) {
 	msg := body
 	if enveloped {
@@ -236,8 +216,6 @@ func decodeMessage(b []byte, path string, schema *ProtoSchema) (map[string]any, 
 	return out, nil
 }
 
-// isConnectProto reports whether a request's content type is protobuf over Connect: enveloped
-// for a streaming call, bare for a unary one.
 func isConnectProto(contentType string) (proto, enveloped bool) {
 	ct, _, _ := strings.Cut(contentType, ";")
 	switch strings.TrimSpace(ct) {

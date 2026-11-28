@@ -13,7 +13,6 @@ import (
 	"testing"
 )
 
-// accessConfig is a config for core in front of u, with the management API on.
 func accessConfig(u *upstream) map[string]any {
 	return map[string]any{
 		"listen":         "127.0.0.1:0",
@@ -30,7 +29,6 @@ func accessConfig(u *upstream) map[string]any {
 	}
 }
 
-// postFrom sends a chat request with the given X-Forwarded-For and returns the status.
 func postFrom(t *testing.T, base, forwardedFor string) int {
 	t.Helper()
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, base+"/v1/chat/completions",
@@ -50,8 +48,6 @@ func postFrom(t *testing.T, base, forwardedFor string) int {
 	return resp.StatusCode
 }
 
-// The client address in core's log lines is the one a trusted proxy names in X-Forwarded-For,
-// and the connection's own address for anyone else; a reload changes the trusted proxies.
 func TestTrustedProxies(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
@@ -63,7 +59,6 @@ func TestTrustedProxies(t *testing.T) {
 	cfg["trusted_proxies"] = []string{"127.0.0.1"}
 	base, path, logs := runCoreArgs(t, cfg, noWatch...)
 
-	// The rightmost address that is not a trusted proxy is the client; the left one is spoofable.
 	if code := postFrom(t, base, "203.0.113.50, 198.51.100.7, 127.0.0.1"); code != http.StatusBadRequest {
 		t.Fatalf("request answered %d, want the upstream's 400", code)
 	}
@@ -87,8 +82,6 @@ func TestTrustedProxies(t *testing.T) {
 	}
 }
 
-// managementFrom calls GET /v0/management/status with key, as the client a trusted proxy names
-// in X-Forwarded-For.
 func managementFrom(t *testing.T, base, forwardedFor, key string) *http.Response {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodGet, base+"/v0/management/status", nil)
@@ -110,12 +103,10 @@ func managementFrom(t *testing.T, base, forwardedFor, key string) *http.Response
 	return resp
 }
 
-// Five wrong management keys from one client block it for 30 minutes, the right key included,
-// while other clients are served; behind a trusted proxy the client is the forwarded address.
 func TestManagementLockout(t *testing.T) {
 	cfg := accessConfig(newUpstream(t))
 	cfg["trusted_proxies"] = []string{"127.0.0.1"}
-	cfg["management_allow_remote"] = true // the clients below are other machines
+	cfg["management_allow_remote"] = true
 	base, _, logs := runCoreArgs(t, cfg, noWatch...)
 
 	const attacker, owner = "198.51.100.66", "198.51.100.1"
@@ -132,18 +123,14 @@ func TestManagementLockout(t *testing.T) {
 	if resp := managementFrom(t, base, owner, managementKey); resp.StatusCode != http.StatusOK {
 		t.Errorf("another client answered %d, want 200", resp.StatusCode)
 	}
-	// The proxy itself (no forwarded address) is another client too.
 	if resp := managementFrom(t, base, "", managementKey); resp.StatusCode != http.StatusOK {
 		t.Errorf("the proxy's own address answered %d, want 200", resp.StatusCode)
 	}
 }
 
-// The management API answers only this machine unless management_allow_remote is on. A request
-// a proxy on this machine forwards from elsewhere is not from this machine: when core does not
-// trust the proxy, any forwarding header says so; when it does, the forwarded client decides.
 func TestManagementRemoteGate(t *testing.T) {
 	u := newUpstream(t)
-	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) { okReply(w) } // the client API call below reaches it
+	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) { okReply(w) }
 	cfg := accessConfig(u)
 	base, path, _ := runCoreArgs(t, cfg, noWatch...)
 
@@ -165,8 +152,6 @@ func TestManagementRemoteGate(t *testing.T) {
 	if resp := managementFrom(t, base, "::1", managementKey); resp.StatusCode != http.StatusOK {
 		t.Errorf("this machine behind a trusted proxy: %d, want 200", resp.StatusCode)
 	}
-	// A trusted proxy that names the client only in RFC 7239 Forwarded, which core does not
-	// read, does not make the call local.
 	req, _ := http.NewRequest(http.MethodGet, base+"/v0/management/status", nil)
 	req.Header.Set("Authorization", "Bearer "+managementKey)
 	req.Header.Set("Forwarded", "for=198.51.100.9")
@@ -178,12 +163,10 @@ func TestManagementRemoteGate(t *testing.T) {
 			t.Errorf("Forwarded through a trusted proxy: %d, want 403", resp.StatusCode)
 		}
 	}
-	// The client API is not gated.
 	if code := postFrom(t, base, "198.51.100.9"); code == http.StatusForbidden || code == http.StatusUnauthorized {
 		t.Errorf("client API from another machine answered %d", code)
 	}
 
-	// A remote client's wrong keys are refused by the gate and not counted for the lockout.
 	for range 6 {
 		managementFrom(t, base, "198.51.100.10", "wrong-key")
 	}
@@ -200,14 +183,9 @@ func TestManagementRemoteGate(t *testing.T) {
 	}
 }
 
-// Core listening on a network address of its machine, with remote management off, still answers
-// the pluxy command run on that machine: the command calls the config's address, so its call
-// comes from the address it arrives at, which only this machine can send from. A call through
-// a proxy here that names another client is still refused.
 func TestCLIAtCoreNetworkAddress(t *testing.T) {
 	host := networkAddress(t)
 	if host == "" {
-		// A CI runner always has one; a machine with no network does not.
 		if os.Getenv("CI") != "" {
 			t.Fatal("no IPv4 address on this machine that is not loopback")
 		}
@@ -232,7 +210,6 @@ func TestCLIAtCoreNetworkAddress(t *testing.T) {
 	}
 }
 
-// networkAddress returns an IPv4 address of this machine that is not loopback, or "".
 func networkAddress(t *testing.T) string {
 	t.Helper()
 	addrs, err := net.InterfaceAddrs()

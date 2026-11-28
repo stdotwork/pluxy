@@ -16,7 +16,6 @@ import (
 	mgmt "github.com/stdotwork/pluxy/next/management"
 )
 
-// GET /setup/clients/{id}/paste against a real core, and pluxy client show through it.
 func TestClientPaste(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
@@ -25,7 +24,6 @@ func TestClientPaste(t *testing.T) {
 	ctx := context.Background()
 	paste := "/setup/clients/%s/paste"
 
-	// No reply holds a client key's value or the management key.
 	secretFree := func(what string, body []byte) {
 		t.Helper()
 		for _, secret := range []string{managementKey, clientKey} {
@@ -58,7 +56,6 @@ func TestClientPaste(t *testing.T) {
 		}
 	}
 
-	// Other names for a tool give its canonical ID.
 	for name, want := range map[string]string{"oh-my-pi": "omp", "Codex-CLI": "codex", "pluxy/pi-setup": "pi"} {
 		p, err := client.ClientPaste(ctx, name, "", "")
 		if err != nil || p.Tool != want {
@@ -66,7 +63,6 @@ func TestClientPaste(t *testing.T) {
 		}
 	}
 
-	// key_id: a key core holds names it by ID and masked form; one it does not hold is a 404.
 	keys, err := client.ClientKeys(ctx)
 	if err != nil || len(keys) == 0 {
 		t.Fatalf("client keys: %v %v", keys, err)
@@ -87,7 +83,6 @@ func TestClientPaste(t *testing.T) {
 		t.Errorf("unknown tool: %v", err)
 	}
 
-	// pluxy client show prints the reply's files, and with --json the reply body as it came.
 	cliEnv := append(slices.Clone(env), "PLUXY_URL="+base, "PLUXY_MANAGEMENT_KEY="+managementKey)
 	reply, err := client.ClientPaste(ctx, "pi", "", "")
 	if err != nil {
@@ -113,10 +108,6 @@ func TestClientPaste(t *testing.T) {
 	}
 }
 
-// A person whose accounts serve models of another service than the tool's own (here two models
-// the tool has never heard of): the text for the tool names one of them, the models to choose
-// from come with it, a request for the tool's own default is refused with those models named, and
-// pluxy client show --model names the one asked for.
 func TestClientPasteNamesAServedModel(t *testing.T) {
 	t.Parallel()
 	srv := oauthtest.New(t)
@@ -154,8 +145,6 @@ func TestClientPasteNamesAServedModel(t *testing.T) {
 		t.Errorf("the Claude Code settings still hold the placeholder:\n%s", text)
 	}
 
-	// The model the call names is the one in the text, and any name is taken: an account added
-	// later may serve it.
 	p, err = client.ClientPaste(ctx, "codex", "", "fake-gpt-mini")
 	if err != nil || p.Model != "fake-gpt-mini" || !strings.Contains(p.Files[0].Content, `model = "fake-gpt-mini"`) {
 		t.Errorf("codex with a model asked for: %q, %v: %+v", p.Model, err, p.Files)
@@ -165,7 +154,6 @@ func TestClientPasteNamesAServedModel(t *testing.T) {
 		t.Errorf("a model name with a line break: %v", err)
 	}
 
-	// The tool's own default is not served: the refusal a tool shows names what is.
 	resp := postPath(t, ctx, base, "/v1/chat/completions", clientKey,
 		`{"model":"claude-opus-5-5","messages":[{"role":"user","content":"hi"}]}`)
 	raw, _ := io.ReadAll(resp.Body)

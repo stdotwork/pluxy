@@ -6,15 +6,12 @@ import (
 	"strings"
 )
 
-// Result is the outcome of one case.
 type Result struct {
 	Case    *Case
 	Verdict Verdict
-	// Err is set when the case could not run.
-	Err error
+	Err     error
 }
 
-// Status is a short label for the result.
 func (r Result) Status() string {
 	switch {
 	case r.Err != nil:
@@ -30,7 +27,6 @@ func (r Result) Status() string {
 	}
 }
 
-// caseExceptions counts the case's own exceptions that covered a difference.
 func (r Result) caseExceptions() int {
 	n := 0
 	for e := range r.Verdict.Covered {
@@ -50,8 +46,6 @@ func (r Result) isGlobal(e *Exception) bool {
 	return true
 }
 
-// Report renders results as a plain-text report. reference says what the new core was
-// compared with.
 func Report(results []Result, reference string, global []Exception, staleGlobal []*Exception) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Corpus report: %d cases; new core compared with %s.\n", len(results), reference)

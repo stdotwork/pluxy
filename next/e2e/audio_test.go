@@ -13,10 +13,6 @@ import (
 	"testing"
 )
 
-// TestOpenAICompatibleAudioRoutes drives speech, transcription and translation through core and
-// the OpenAI-compatible extension to a fake upstream. Speech must keep its binary bytes and
-// Content-Type; the multipart routes must keep every form field, the uploaded file's metadata and
-// bytes, and the upstream reply.
 func TestOpenAICompatibleAudioRoutes(t *testing.T) {
 	const (
 		speechReply = "ID3\x00\xff\x80audio\x00bytes"

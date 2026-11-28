@@ -73,14 +73,19 @@ What Connect wrote into your tools' settings stays meanwhile.
 
 ## First launch
 
-When you open the app for the first time, it asks **Where should pluxy run?** with two choices:
+When you open the app for the first time, it shows one card with no frame around it: **Where should
+pluxy run?**, two choices stacked, and one **Continue**:
 
-- **On this computer:** starts the app's own pluxy here while the app is open, with nothing to type.
-- **Connect to a pluxy that is already running:** asks for that pluxy's address and management key
-  ([Where pluxy runs](#where-pluxy-runs)).
+- **On this computer** (**Recommended**, picked to start with): starts the app's own pluxy here while
+  the app is open, with nothing to type. The card says it is starting until pluxy answers.
+- **On another computer:** grows an **Address** field when picked, and the key window then asks for
+  that pluxy's management key ([Where pluxy runs](#where-pluxy-runs)). A pluxy that runs on its own
+  on this computer is reached this way too.
 
 Once connected and signed in to a new pluxy with no installed providers and no accounts, the window
-opens **Set up pluxy** in three steps:
+opens **Set up pluxy** in the same focused window, one step at a time under a row of the three
+steps, with **Back** (from step 2) and, on steps 1 and 2, **Continue** (quiet until the step is done,
+filled after):
 
 1. Add your AI providers and accounts. Providers whose coding tool is installed or signed in on this
    computer are ticked for you (for example Claude when Claude Code is installed, and Codex when
@@ -89,14 +94,16 @@ opens **Set up pluxy** in three steps:
    page from here shows a strip at the top with **Back to setup**.
 3. Send a test request.
 
-After you finish setup or press **Leave setup for now**, the app opens on Home, and **Setup** stays
-under Settings (in the **pluxy** group) with every step folded. To build or run pluxy without the
-app, see [setup.md](setup.md).
+After you finish setup, the app opens on Home. **Finish later** opens Home too, with a **Finish
+setting up pluxy** card that stays until setup is finished or you press **Hide**. **Setup** stays
+under Settings (in the **pluxy** group), in the frame, as a checklist with every step folded. To
+build or run pluxy without the app, see [setup.md](setup.md).
 
 ## Where pluxy runs
 
 The app asks once, **Where should pluxy run?**, and you can change the answer later on **Where pluxy
-runs** (Settings, in the **This device** group).
+runs** (Settings, in the **This device** group), which titles the first launch's **On another
+computer** as **Connect to a pluxy that is already running**.
 
 | Choice | What the app does | When the app quits |
 | --- | --- | --- |

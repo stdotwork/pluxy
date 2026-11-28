@@ -56,11 +56,7 @@ fn the_launch_runs_the_program_found_in_the_folder_found_as_the_user() {
             "kind": "terminal"
         })
     );
-    // The launch is exactly pluxy/execution's launch input, which takes no other field: the host
-    // passes it on as it is, and applies kind itself.
     assert_eq!(fits_execution_launch(&v["launch"]), Ok(()));
-    // Negative controls on the same check: a field of another type, an item of another type, a
-    // field execution does not take, a required one missing.
     let mut bad = v["launch"].clone();
     bad["argv"] = json!("-d Ubuntu");
     assert!(fits_execution_launch(&bad).unwrap_err().contains("argv"));
@@ -99,7 +95,6 @@ fn what_was_not_found_is_said() {
     assert_eq!(e(b"ok\0/a\0/b\0extra\0").code, "unavailable");
 }
 
-/// A new folder for one test.
 #[cfg(unix)]
 fn folder(name: &str) -> std::path::PathBuf {
     let d = std::env::temp_dir().join(format!("pluxy-wsl-{name}-{}", std::process::id()));
@@ -108,7 +103,6 @@ fn folder(name: &str) -> std::path::PathBuf {
     d
 }
 
-/// Runs the fixed script as `wsl.exe --exec /bin/sh -c` would, with this PATH and HOME.
 #[cfg(unix)]
 fn script(path: &std::path::Path, home: &std::path::Path, r: &Request) -> Vec<u8> {
     let out = std::process::Command::new("/bin/sh")
@@ -138,16 +132,13 @@ fn the_script_finds_programs_on_the_path_and_checks_overrides_and_folders() {
     let s = |p: &std::path::Path| p.to_str().unwrap().to_string();
     let launch = |r: &Request| r.launch(&script(&bin, &home, r), "U", "b", "wsl.exe", "C:\\");
 
-    // Found on the PATH; the folder is the home when none is named.
     let r = input(json!({"kind": "terminal", "program": "claude"}));
     let v = launch(&r).unwrap();
     assert_eq!(v["launch"]["program"], s(&exe));
     assert_eq!(v["launch"]["argv"][5], s(&home));
-    // A named folder with a space.
     let cwd = s(&home.join("work space"));
     let r = input(json!({"kind": "terminal", "program": "claude", "cwd": cwd}));
     assert_eq!(launch(&r).unwrap()["launch"]["argv"][5], cwd);
-    // Not on the PATH, not executable, a shell builtin.
     for p in ["missing", "notexec", "echo"] {
         let r = input(json!({"kind": "terminal", "program": p}));
         assert!(
@@ -155,7 +146,6 @@ fn the_script_finds_programs_on_the_path_and_checks_overrides_and_folders() {
             "{p}"
         );
     }
-    // An override must be an executable file.
     let r = input(json!({"kind": "direct", "override": s(&exe)}));
     assert_eq!(launch(&r).unwrap()["launch"]["program"], s(&exe));
     for o in [s(&plain), s(&bin), s(&d.join("nope"))] {
@@ -168,7 +158,6 @@ fn the_script_finds_programs_on_the_path_and_checks_overrides_and_folders() {
             "{o}"
         );
     }
-    // A folder that is missing, or a file.
     for c in [s(&d.join("nope")), s(&exe)] {
         let r = input(json!({"kind": "direct", "program": "claude", "cwd": c}));
         assert!(
@@ -179,8 +168,6 @@ fn the_script_finds_programs_on_the_path_and_checks_overrides_and_folders() {
     std::fs::remove_dir_all(&d).unwrap();
 }
 
-/// Whether launch fits pluxy/execution's launch input schema: only fields it takes, each of its
-/// type (and an array's items of theirs), every required one present.
 fn fits_execution_launch(launch: &Value) -> Result<(), String> {
     let execution: Value =
         serde_json::from_str(include_str!("../../execution/pluxy-extension.json")).unwrap();

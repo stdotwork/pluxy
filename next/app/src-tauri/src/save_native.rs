@@ -1,34 +1,3 @@
-//! The native test's check of the host's save-file service (native-test builds with
-//! `artifact-test-trust` only). It drives the real app through the window's own commands, the real
-//! native confirmations, the real native save dialog (GTK's, the app's own process: the run sets
-//! `GTK_USE_PORTAL=0`) and a real page webview, with the signed fixture tool `native/save.ts` built:
-//! pluxy/exporter, whose `export` (disclose) hands `content.bin`'s bytes to the host's save service
-//! and whose `sneak` (read) tries the same without a confirmation. Every saved file is compared with
-//! `content.bin` itself, never with what the app says it wrote.
-//!
-//! - sneak: a read operation's bytes are refused at the first append; no save dialog shows;
-//! - path: after the confirmation, a save naming a path (`a/b.jsonl`) is refused, and so is one
-//!   with a field beside `name` (`path`); no save dialog shows;
-//! - limit: one byte over the limit is refused at the append that passes it, and a save after it
-//!   is refused as well (the bytes so far were dropped); no dialog shows;
-//! - cancel: the save dialog, titled with the package, suggests the caller's name; cancelled, the
-//!   tool hears `cancelled` and the folder stays empty;
-//! - saved: a name with control and format characters is suggested with them replaced; the file the
-//!   person typed holds exactly `content.bin`, mode 0600, and nothing else is left in the folder; a
-//!   second save for the same call is refused, with no dialog;
-//! - overwrite: choosing an existing file asks GTK's own overwrite question and writes nothing
-//!   while it shows; cancelling it and then the dialog leaves the file as it was; answering Replace
-//!   replaces it with `content.bin` (a new file, with the old one's permissions);
-//! - swap: while the service holds before its last check (the run's hold file), the chosen name
-//!   becomes a link to another file: for a new file and for a confirmed overwrite, the save is
-//!   refused, the link and the file it points to stay as they were, and no temporary file is left;
-//! - page: from the exporter's own page, the same export asks the page's confirmation and the save
-//!   dialog, and saves the file; the page's reply carries no content.
-//!
-//! The runner checks no line of the app's output shows a canary of `content.bin`.
-//!
-//! One line on stderr: `native-test: save <JSON>`.
-
 use super::admission::{dialog_text, press, require, settle, start, x};
 use super::routing::{enable, install, showing, Page};
 use super::{chooser, eval, log, on_main, wait_for};
@@ -39,10 +8,8 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Webview};
 
 const EXPORTER: &str = "pluxy/exporter";
-/// The save dialog's title: it names the package that asks.
 const TITLE: &str = "Save a file from pluxy/exporter";
 
-/// The visible save dialog's X window.
 fn chooser() -> Result<String, String> {
     wait_for("the save dialog", || {
         x(&["search", "--onlyvisible", "--name", &format!("^{TITLE}$")])
@@ -55,7 +22,6 @@ fn chooser_showing() -> bool {
     x(&["search", "--onlyvisible", "--name", &format!("^{TITLE}$")]).is_ok_and(|s| !s.is_empty())
 }
 
-/// The name the visible save dialog suggests, read from GTK.
 fn suggested(app: &AppHandle) -> Result<String, String> {
     use gtk::prelude::*;
     chooser()?;
@@ -77,7 +43,6 @@ fn suggested(app: &AppHandle) -> Result<String, String> {
     })
 }
 
-/// Enters path in the save dialog's name field and presses Return (`chooser::enter` pastes it).
 fn choose(app: &AppHandle, path: &Path) -> Result<(), String> {
     let id = chooser()?;
     chooser::enter(app, &id, "ctrl+a", path.to_string_lossy().into_owned())
@@ -90,17 +55,12 @@ fn chooser_key(keys: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The title the check gives GTK's overwrite question, which has none, to find its X window.
 const QUESTION: &str = "pluxy save overwrite question";
 
-/// What the check's GTK watcher last saw showing, for a timeout's message.
 type Seen = std::sync::Arc<std::sync::Mutex<String>>;
 
-/// Starts a GTK timer that titles GTK's overwrite question `QUESTION` once it shows (a visible
-/// message dialog of the app's saying the file already exists) and keeps the list of the visible
-/// toplevel windows. GTK runs the question in a main loop of its own until it is answered, where
-/// the app's run_on_main_thread calls wait (the check cannot ask GTK then); a GLib timer still runs
-/// there. It runs until the app quits.
+/// GTK runs the question in a main loop of its own until it is answered, where the app's
+/// run_on_main_thread calls wait; a GLib timer still runs there.
 fn watch_questions(app: &AppHandle) -> Result<Seen, String> {
     let seen = Seen::default();
     let shown = seen.clone();
@@ -141,8 +101,6 @@ fn watch_questions(app: &AppHandle) -> Result<Seen, String> {
     Ok(seen)
 }
 
-/// GTK's overwrite question's X window, once it shows (titled by `watch_questions`). On a
-/// timeout, says which toplevel windows were showing.
 fn question(seen: &Seen) -> Result<String, String> {
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
@@ -173,7 +131,6 @@ fn question_key(id: &str, keys: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The names in dir, sorted.
 fn listing(dir: &Path) -> Result<Vec<String>, String> {
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .map_err(|e| e.to_string())?
@@ -184,8 +141,6 @@ fn listing(dir: &Path) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
-/// Starts the window's export (op) with input; once its native confirmation shows (naming the
-/// package and "shows content", unless op asks none), confirms it. The call's slot.
 fn exported(app: &AppHandle, main: &Webview, op: &str, input: Value) -> Result<String, String> {
     let slot = start(
         main,
@@ -201,14 +156,12 @@ fn exported(app: &AppHandle, main: &Webview, op: &str, input: Value) -> Result<S
     Ok(slot)
 }
 
-/// The tool's output of a settled call, failing on an error.
 fn output(main: &Webview, slot: &str) -> Result<Value, String> {
     let r = settle(main, slot)?;
     require(r["ok"] == true, format!("the export call: {r}"))?;
     Ok(r["value"].clone())
 }
 
-/// The call's answer while no save dialog shows (cancelling one that does): the tool's output.
 fn undialogued(main: &Webview, slot: &str, what: &str) -> Result<Value, String> {
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
@@ -242,7 +195,6 @@ fn mode(path: &Path) -> Result<u32, String> {
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// The file at path holds exactly want, as a regular file (not a link) of mode.
 fn holds(path: &Path, want: &[u8], file_mode: u32) -> Result<(), String> {
     let m = std::fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
     require(
@@ -292,7 +244,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let out = fixtures.join("out");
     std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
     let out = std::fs::canonicalize(&out).map_err(|e| e.to_string())?;
-    // Each step that passed, as it passes: a session that runs out of time still says how far it got.
     let passed = std::cell::RefCell::new(Vec::<String>::new());
     let step = |name: &str, r: Result<(), String>| -> Result<(), String> {
         r.map_err(|e| format!("{name}: {e}"))?;
@@ -301,7 +252,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         Ok(())
     };
     let seen = watch_questions(app)?;
-    // A saved file's answer, and the content's canaries nowhere in what the tool heard.
     let saved = |r: &Value, what: &str| -> Result<(), String> {
         require(
             r["answer"]["output"]["outcome"] == "saved",
@@ -314,7 +264,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         )
     };
 
-    // ---- install and enable
     step(
         "install",
         (|| {
@@ -327,7 +276,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- sneak: a read operation's bytes are refused at once, with no dialog
     step(
         "sneak",
         (|| {
@@ -370,7 +318,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- path: a caller-named path, or a field beside the name, is refused with no dialog
     step(
         "path",
         (|| {
@@ -399,7 +346,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- limit: one byte over is refused at the append that passes it
     step(
         "limit",
         (|| {
@@ -432,7 +378,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- cancel: the dialog names the package and suggests the name; cancel writes nothing
     step(
         "cancel",
         (|| {
@@ -457,7 +402,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- saved: exactly the bytes, 0600, nothing else left; a second save is refused
     step(
         "saved",
         (|| {
@@ -488,7 +432,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- overwrite: GTK's own question; cancelled, nothing changes; Replace replaces
     step(
         "overwrite",
         (|| {
@@ -497,7 +440,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644))
                 .map_err(|e| e.to_string())?;
             let inode = std::fs::metadata(&path).map_err(|e| e.to_string())?.ino();
-            // Cancelled at the question, then in the dialog.
             let slot = exported(
                 app,
                 main,
@@ -506,8 +448,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             )?;
             chooser()?;
             choose(app, &path)?;
-            // While the question shows, GTK holds the main thread, so the window cannot be asked
-            // whether the call answered; the old bytes, and "cancelled" below, say it did not save.
             let q = question(&seen)?;
             holds(&path, b"the old bytes\n", 0o644)?;
             question_key(&q, "Escape")?;
@@ -519,7 +459,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 format!("the overwrite cancelled: {r}"),
             )?;
             holds(&path, b"the old bytes\n", 0o644)?;
-            // Replace.
             let slot = exported(
                 app,
                 main,
@@ -544,7 +483,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- swap: the chosen name becomes a link while the service holds; refused
     step(
         "swap",
         (|| {
@@ -596,7 +534,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- page: the exporter's own page exports the same way
     step(
         "page",
         (|| {
@@ -612,7 +549,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 text.contains("export") && text.contains("shows content"),
                 format!("the page's export confirmation: {text}"),
             )?;
-            // A page's confirmation takes its answer only a second after it shows.
             std::thread::sleep(Duration::from_millis(1100));
             press("alt+o")?;
             let name = suggested(app)?;

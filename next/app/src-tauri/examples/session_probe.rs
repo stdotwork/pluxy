@@ -1,24 +1,3 @@
-//! The native test's probe of the desktop services a run's private session must offer (see
-//! native/session.ts). It talks D-Bus through gio, because passing a file descriptor to the
-//! document portal is something gdbus and busctl cannot do. Linux only; built with the
-//! `native-test` feature and never part of a release.
-//!
-//! ```text
-//! session_probe documents <file>   add the file to the document portal; prints mount, doc, name
-//! session_probe watcher            register a status notifier item with the watcher and see it listed
-//! session_probe portal             the portal frontend answers, with the gtk backend behind it
-//! session_probe owner <name>       prints pid=<process that owns the bus name>
-//! session_probe adopt-core <cores> <program>
-//!                                  adopts the program into the app's cores folder and selects it
-//! session_probe install-core <cores> <source> <version>
-//!                                  installs a signed release from the core source into the app's
-//!                                  cores folder and selects it, trusting HOME's test roots
-//! session_probe trust-marker <home> writes the test trust marker (trust::write_test_marker) in
-//!                                  a run's private HOME; prints nonce=<its nonce>
-//! ```
-//!
-//! Each prints `key=value` lines and exits 0, or prints what is wrong on stderr and exits 1.
-
 #[cfg(not(target_os = "linux"))]
 fn main() {
     eprintln!("session_probe runs on Linux only");
@@ -39,7 +18,6 @@ fn main() {
         ["tray", pid, action] => linux::tray(pid, action),
         ["adopt-core", cores, program] => adopt_core(cores, program),
         ["install-core", cores, source, version] => install_core(cores, source, version),
-        // The same gate as trust::write_test_marker.
         #[cfg(debug_assertions)]
         ["trust-marker", home] => pluxy_app::trust::write_test_marker(std::path::Path::new(home))
             .map(|nonce| vec![format!("nonce={nonce}")]),
@@ -57,8 +35,6 @@ fn main() {
     }
 }
 
-/// Adopts program into the app's cores folder with the app's own store, as a confirmed
-/// `core_adopt` would, and selects it: the app then runs it as its own core when it starts.
 #[cfg(target_os = "linux")]
 fn adopt_core(cores: &str, program: &str) -> Result<Vec<String>, String> {
     use pluxy_app::cores::Store;
@@ -72,11 +48,6 @@ fn adopt_core(cores: &str, program: &str) -> Result<Vec<String>, String> {
     Ok(vec![format!("id={id}")])
 }
 
-/// Installs version from the core source into the app's cores folder with the app's own store
-/// and trust (the test roots of HOME's trust profile, so the probe needs the
-/// `artifact-test-trust` feature for any release to verify), as a confirmed `core_install` would,
-/// and selects it: the app then runs it, with whatever its archive holds beside the program,
-/// when it starts.
 #[cfg(target_os = "linux")]
 fn install_core(cores: &str, source: &str, version: &str) -> Result<Vec<String>, String> {
     use pluxy_app::cores::Store;
@@ -117,7 +88,6 @@ mod linux {
     const ITEM: &str = "org.kde.StatusNotifierItem";
     const ITEM_PATH: &str = "/StatusNotifierItem";
 
-    /// The part of the status notifier item interface a watcher reads to accept an item.
     const ITEM_XML: &str = r#"<node><interface name="org.kde.StatusNotifierItem">
         <property name="Category" type="s" access="read"/>
         <property name="Id" type="s" access="read"/>
@@ -137,7 +107,6 @@ mod linux {
         VariantTy::new(signature).expect("a valid reply signature")
     }
 
-    /// A method call that waits for its reply.
     fn call(
         conn: &DBusConnection,
         name: &str,
@@ -202,8 +171,6 @@ mod linux {
         Ok(vec![format!("pid={}", owner_pid(&conn, name)?)])
     }
 
-    /// Adds `file` to the document portal, passing a file descriptor, and says where the portal
-    /// mounts the document, which the caller reads back.
     pub fn documents(file: &str) -> Lines {
         let conn = session()?;
         let path = "/org/freedesktop/portal/documents";
@@ -228,7 +195,6 @@ mod linux {
             .open(file)
             .map_err(|e| format!("cannot open {file}: {e}"))?;
         let fds = UnixFDList::new();
-        // The list holds its own copy of the descriptor.
         fds.append(handle)
             .map_err(|e| format!("cannot pass the file descriptor: {}", e.message()))?;
         // The message API, because gio-rs's call_with_unix_fd_list_sync panics on a reply that
@@ -272,7 +238,6 @@ mod linux {
         ])
     }
 
-    /// Removes a document from the document portal: its path under the mount goes away.
     pub fn documents_delete(doc: &str) -> Lines {
         let conn = session()?;
         call(
@@ -287,8 +252,6 @@ mod linux {
         Ok(vec![format!("deleted={doc}")])
     }
 
-    /// The portal frontend answers, the gtk backend runs, and the frontend offers what that
-    /// backend implements.
     pub fn portal() -> Lines {
         let conn = session()?;
         let backend = owner_pid(&conn, GTK_BACKEND)
@@ -306,8 +269,6 @@ mod linux {
         .ok_or("Introspect answered with something else than XML")?;
         let node = DBusNodeInfo::for_xml(&xml)
             .map_err(|e| format!("the portal frontend's description: {}", e.message()))?;
-        // The frontend offers an interface only when a backend implements it; the gtk backend
-        // implements these.
         for interface in [
             "org.freedesktop.portal.FileChooser",
             "org.freedesktop.portal.Settings",
@@ -316,7 +277,6 @@ mod linux {
                 return Err(format!("the portal frontend does not offer {interface}"));
             }
         }
-        // A call the frontend passes on to the backend.
         call(
             &conn,
             DESKTOP,
@@ -332,7 +292,6 @@ mod linux {
         ])
     }
 
-    /// Follow the real watcher's app item to its dbusmenu, as a desktop tray host does.
     pub fn tray(pid: &str, action: &str) -> Lines {
         use std::collections::HashMap;
         let pid: u32 = pid.parse().map_err(|_| "invalid app pid")?;
@@ -397,7 +356,6 @@ mod linux {
                 .iter()
                 .find(|(_, label, _)| label == action)
                 .ok_or_else(|| format!("tray has no {action:?} item: {rows:?}"))?;
-            // Send even if disabled: the native action must refuse foreign-process control too.
             call(
                 &conn,
                 name,
@@ -434,7 +392,6 @@ mod linux {
             .ok_or_else(|| "RegisteredStatusNotifierItems is not a list of names".into())
     }
 
-    /// Check a real application's tray item rather than this probe's fixture item.
     pub fn tray_pid(pid: &str) -> Lines {
         let pid: u32 = pid.parse().map_err(|_| "invalid app pid")?;
         let conn = session()?;
@@ -442,8 +399,6 @@ mod linux {
         Ok(vec![format!("app_tray_pid={pid}"), format!("item={item}")])
     }
 
-    /// The watcher's registered item whose bus name the app's process owns, such as
-    /// `:1.42/StatusNotifierItem`, waiting up to 10 seconds for the app to register it.
     async fn app_item(conn: &DBusConnection, pid: u32) -> Result<String, String> {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
@@ -460,9 +415,6 @@ mod linux {
         }
     }
 
-    /// Owns a status notifier item, registers it with the watcher and waits until the watcher
-    /// lists it. A watcher drops an item that does not answer for its properties, so the item
-    /// is real: it answers.
     pub fn watcher() -> Lines {
         let conn = session()?;
         let owner =
@@ -544,7 +496,6 @@ mod linux {
                 }
                 timeout_future(Duration::from_millis(100)).await;
             }
-            // The watcher drops an item whose properties are wrong once it has read them.
             timeout_future(Duration::from_millis(500)).await;
             let items = registered_items(&conn).await?;
             if !items.contains(&entry) {

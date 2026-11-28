@@ -16,7 +16,6 @@ import (
 	"time"
 )
 
-// Marker represents a parsed bm:<reqID>:<seq>:<sendNanos>; token.
 type Marker struct {
 	ReqID     string
 	Seq       int
@@ -25,7 +24,6 @@ type Marker struct {
 
 var markerPrefix = []byte("bm:")
 
-// ScanMarkers finds all well-formed bm:<reqID>:<seq>:<sendNanos>; markers inside data.
 func ScanMarkers(data []byte) []Marker {
 	var out []Marker
 	pos := 0
@@ -39,7 +37,6 @@ func ScanMarkers(data []byte) []Marker {
 		if semi < 0 {
 			break
 		}
-		// Limit field scan to reasonable length so malformed text doesn't skip real markers.
 		if semi > 96 {
 			pos = start
 			continue
@@ -73,12 +70,8 @@ func ScanMarkers(data []byte) []Marker {
 	return out
 }
 
-// SSEEventCallback is called for each SSE event payload as soon as its terminating blank line
-// arrives, with arrivalNanos stamped immediately upon reading.
 type SSEEventCallback func(data []byte, arrivalNanos int64)
 
-// readLineComplete reads one '\n'-terminated line (without trailing '\r' or '\n') from r,
-// accumulating across bufio.ErrBufferFull if a line spans multiple buffer fills.
 func readLineComplete(r *bufio.Reader) ([]byte, error) {
 	var full []byte
 	for {
@@ -97,7 +90,6 @@ func readLineComplete(r *bufio.Reader) ([]byte, error) {
 	}
 }
 
-// ReadSSE reads an SSE stream from r and invokes cb for each non-empty event's joined data.
 func ReadSSE(r io.Reader, cb SSEEventCallback) error {
 	br := bufio.NewReaderSize(r, 16*1024)
 	var dataBuf bytes.Buffer
@@ -106,7 +98,6 @@ func ReadSSE(r io.Reader, cb SSEEventCallback) error {
 			return
 		}
 		arrival := time.Now().UnixNano()
-		// Strip trailing '\n' from last data line join.
 		b := dataBuf.Bytes()
 		if len(b) > 0 && b[len(b)-1] == '\n' {
 			b = b[:len(b)-1]
@@ -199,14 +190,13 @@ func extractNonStreamText(body []byte) string {
 	return ""
 }
 
-// ScenarioSpec defines one benchmark scenario's workload and mock timing.
 type ScenarioSpec struct {
 	Name        string
 	Stream      bool
 	Translate   bool
 	Concurrency int
-	Requests    int           // fixed request count if > 0
-	Duration    time.Duration // closed-loop duration if > 0
+	Requests    int
+	Duration    time.Duration
 	BodyKB      int
 	TTFT        time.Duration
 	Chunks      int
@@ -214,13 +204,12 @@ type ScenarioSpec struct {
 	Latency     time.Duration
 }
 
-// SideRunResult holds the raw measurements of one run of one side (direct or proxy) for a scenario.
 type SideRunResult struct {
 	ReqPathP50MS    float64 `json:"req_path_p50_ms"`
 	ReqPathP99MS    float64 `json:"req_path_p99_ms"`
 	TTFTP50MS       float64 `json:"ttft_p50_ms,omitempty"`
 	TTFTP99MS       float64 `json:"ttft_p99_ms,omitempty"`
-	ChunkSamples    int     `json:"chunk_samples,omitempty"` // chunk markers the client read; 0 means no chunk delay was measured
+	ChunkSamples    int     `json:"chunk_samples,omitempty"`
 	ChunkDelayP50MS float64 `json:"chunk_delay_p50_ms,omitempty"`
 	ChunkDelayP99MS float64 `json:"chunk_delay_p99_ms,omitempty"`
 	TotalP50MS      float64 `json:"total_p50_ms"`
@@ -232,7 +221,6 @@ type SideRunResult struct {
 	FidelityFails   int     `json:"fidelity_failures"`
 	ElapsedS        float64 `json:"elapsed_s"`
 
-	// Footprint metrics (populated on proxy side on Linux).
 	Footprint *SideFootprint `json:"footprint,omitempty"`
 }
 
@@ -264,8 +252,6 @@ func newBenchTransport(concurrency int) *http.Transport {
 	}
 }
 
-// RunSide executes spec once against targetURL (either mock direct or core proxy), collecting
-// latency, throughput, fidelity, and mock upstream connection counts.
 func RunSide(
 	ctx context.Context,
 	spec ScenarioSpec,

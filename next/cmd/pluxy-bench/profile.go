@@ -95,8 +95,6 @@ func init() {
 }
 `
 
-// buildProfileBinaries builds core and openai-compatible with a -overlay adding the pprof init
-// hook to each main package without modifying any source files in the repository.
 func buildProfileBinaries(nextRoot, binDir, extControlFile string) (coreBin string, err error) {
 	overlayDir, err := os.MkdirTemp("", "pluxy-bench-overlay-")
 	if err != nil {
@@ -154,8 +152,6 @@ func buildProfileBinaries(nextRoot, binDir, extControlFile string) (coreBin stri
 	return coreBin, nil
 }
 
-// selectProfileScenarios returns the scenarios selected by filter. With no filter it keeps the
-// profile mode's historical default: agents and throughput.
 func selectProfileScenarios(specs []ScenarioSpec, filter string) ([]ScenarioSpec, error) {
 	if filter == "" {
 		filter = "agents,throughput"
@@ -163,8 +159,6 @@ func selectProfileScenarios(specs []ScenarioSpec, filter string) ([]ScenarioSpec
 	return filterScenarios(specs, filter)
 }
 
-// RunProfileMode builds overlay-instrumented binaries and runs specs, writing
-// <dir>/<scenario>-<process>.cpu.pprof and .heap.pprof.
 func RunProfileMode(ctx context.Context, nextRoot, dir string, specs []ScenarioSpec, mock *MockServer) ([]string, error) {
 	absDir, err := filepath.Abs(dir)
 	if err != nil {
@@ -202,9 +196,6 @@ func RunProfileMode(ctx context.Context, nextRoot, dir string, specs []ScenarioS
 			_ = os.Remove(p)
 		}
 
-		// The stop files end the profiles immediately after the scenario, so request-count
-		// scenarios are profiled for their whole workload rather than a guessed duration. The
-		// timer is only a fallback for a process whose stop signal cannot be delivered.
 		if err := os.WriteFile(extControlFile, []byte(extPrefix+"\n3600\n"+extStop+"\n"), 0o600); err != nil {
 			return nil, err
 		}

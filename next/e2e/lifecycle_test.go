@@ -19,14 +19,11 @@ import (
 	"time"
 )
 
-// testPackage writes an extension package for testext at version into a new folder and returns
-// the folder.
 func testPackage(t *testing.T, version string) string {
 	t.Helper()
 	return testPackageID(t, "test/lifecycle", version)
 }
 
-// testPackageID is testPackage for an extension with ID id.
 func testPackageID(t *testing.T, id, version string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -50,7 +47,6 @@ func testPackageID(t *testing.T, id, version string) string {
 	return dir
 }
 
-// gate is an HTTP endpoint that testext's "gated" requests wait on until release is called.
 type gate struct {
 	*httptest.Server
 	once    sync.Once
@@ -71,7 +67,6 @@ func newGate(t *testing.T) *gate {
 
 func (g *gate) open() { g.once.Do(func() { close(g.release) }) }
 
-// lifecycleConfig is a config for testext in pkg with one account.
 func lifecycleConfig(pkg string, g *gate, extension map[string]any) map[string]any {
 	ext := map[string]any{
 		"manifest": filepath.Join(pkg, "pluxy-extension.json"),
@@ -88,8 +83,6 @@ func lifecycleConfig(pkg string, g *gate, extension map[string]any) map[string]a
 	}
 }
 
-// noWatch turns off core's config file watcher, so only the test's explicit reloads publish
-// revisions.
 var noWatch = []string{"-watch-interval", "0"}
 
 func writeConfig(t *testing.T, path string, cfg map[string]any) {
@@ -125,7 +118,6 @@ type coreStatus struct {
 	Extensions []extensionStatus `json:"extensions"`
 }
 
-// current returns the extension generation that serves new requests.
 func (s coreStatus) current() extensionStatus {
 	for _, e := range s.Extensions {
 		if e.Current {
@@ -164,7 +156,6 @@ func status(t *testing.T, base string) coreStatus {
 	return s
 }
 
-// reload asks core to reload its config and returns the reply's status code and document.
 func reload(t *testing.T, base string) (int, coreStatus) {
 	t.Helper()
 	code, b := management(t, http.MethodPost, base, "/v0/management/reload")
@@ -175,7 +166,6 @@ func reload(t *testing.T, base string) (int, coreStatus) {
 	return code, s
 }
 
-// waitStatus polls core's status until ok accepts it.
 func waitStatus(t *testing.T, base string, what string, ok func(coreStatus) bool) coreStatus {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -191,7 +181,6 @@ func waitStatus(t *testing.T, base string, what string, ok func(coreStatus) bool
 	}
 }
 
-// ask sends a non-streamed request for model and returns the status and reply body.
 func ask(t *testing.T, base, model string) (int, string) {
 	t.Helper()
 	resp := post(t, context.Background(), base, clientKey, `{"model":"`+model+`","messages":[{"role":"user","content":"hi"}]}`)
@@ -209,8 +198,6 @@ func askOK(t *testing.T, base, model string) string {
 	return body
 }
 
-// streamUntil starts a streamed request for model and reads it until a chunk contains want.
-// It returns the reader for the rest of the stream.
 func streamUntil(t *testing.T, ctx context.Context, base, model, want string) *bufio.Reader {
 	t.Helper()
 	resp := post(t, ctx, base, clientKey, `{"model":"`+model+`","stream":true,"messages":[{"role":"user","content":"hi"}]}`)
@@ -227,7 +214,6 @@ func streamUntil(t *testing.T, ctx context.Context, base, model, want string) *b
 	}
 }
 
-// rest reads the remainder of an SSE stream and returns its data payloads joined by newlines.
 func rest(r *bufio.Reader) string {
 	var out []string
 	for {
@@ -241,8 +227,6 @@ func rest(r *bufio.Reader) string {
 	}
 }
 
-// The slice's main check: swapping the extension while a stream runs finishes that stream on
-// the old version and serves new requests from the new one; the old process then stops.
 func TestHotSwapFinishesOldStreamsOnOldVersion(t *testing.T) {
 	g := newGate(t)
 	v1, v2 := testPackage(t, "0.1.0"), testPackage(t, "0.2.0")
@@ -288,7 +272,6 @@ func TestHotSwapFinishesOldStreamsOnOldVersion(t *testing.T) {
 	})
 }
 
-// A reload that fails leaves the active config and extension in place and says why.
 func TestFailedReloadKeepsActiveConfig(t *testing.T) {
 	g := newGate(t)
 	v1 := testPackage(t, "0.1.0")
@@ -336,8 +319,6 @@ func TestFailedReloadKeepsActiveConfig(t *testing.T) {
 	writeConfig(t, path, open)
 	check("no client keys", 5, "client_keys is empty")
 
-	// A new listen address is no failure: the rest of the file applies, and core keeps serving on
-	// the address it has until it starts again.
 	moved := lifecycleConfig(v1, g, nil)
 	moved["listen"] = "127.0.0.1:1"
 	writeConfig(t, path, moved)
@@ -350,7 +331,6 @@ func TestFailedReloadKeepsActiveConfig(t *testing.T) {
 	}
 }
 
-// Core does not start on a config without client keys: it would serve anyone who reaches it.
 func TestStartRefusesConfigWithoutClientKeys(t *testing.T) {
 	cfg := lifecycleConfig(testPackage(t, "0.1.0"), newGate(t), nil)
 	cfg["client_keys"] = []string{}
@@ -368,8 +348,6 @@ func TestStartRefusesConfigWithoutClientKeys(t *testing.T) {
 	}
 }
 
-// A credential store core cannot open stops it with the store's error, and without the hint to
-// start in safe mode: safe mode opens the store too.
 func TestStartRefusedByTheCredentialStore(t *testing.T) {
 	cfg := lifecycleConfig(testPackage(t, "0.1.0"), newGate(t), nil)
 	notFolder := filepath.Join(t.TempDir(), "credentials")
@@ -389,8 +367,6 @@ func TestStartRefusedByTheCredentialStore(t *testing.T) {
 	}
 }
 
-// A reload may switch the config's extension to another one: the new one serves new requests
-// and the old one drains, without a restart.
 func TestReloadSwitchesToAnotherExtension(t *testing.T) {
 	g := newGate(t)
 	base, path, _ := runCoreArgs(t, lifecycleConfig(testPackage(t, "0.1.0"), g, nil), noWatch...)
@@ -406,8 +382,6 @@ func TestReloadSwitchesToAnotherExtension(t *testing.T) {
 	})
 }
 
-// A crashed extension is restarted after a backoff; one that keeps crashing is quarantined, and
-// a reload starts it afresh.
 func TestCrashedExtensionRestartsThenQuarantines(t *testing.T) {
 	g := newGate(t)
 	pkg := testPackage(t, "0.1.0")
@@ -431,7 +405,6 @@ func TestCrashedExtensionRestartsThenQuarantines(t *testing.T) {
 		t.Errorf("request after the restart answered %s; want the new process", body)
 	}
 
-	// From now on every start fails: the restarts back off and then stop.
 	if err := os.WriteFile(filepath.Join(pkg, "crash-on-start"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -453,8 +426,6 @@ func TestCrashedExtensionRestartsThenQuarantines(t *testing.T) {
 	askOK(t, base, "plain")
 }
 
-// An extension's program stops when it has been idle for idle_stop_ms and starts again when a
-// request needs it.
 func TestIdleExtensionStopsAndStartsOnDemand(t *testing.T) {
 	g := newGate(t)
 	pkg := testPackage(t, "0.1.0")
@@ -471,8 +442,6 @@ func TestIdleExtensionStopsAndStartsOnDemand(t *testing.T) {
 	waitStatus(t, base, "idle stop after the request", func(s coreStatus) bool { return s.current().State == "idle" })
 }
 
-// Safe mode runs core with no extensions: nothing starts, requests fail clearly and config can
-// still be reloaded.
 func TestSafeModeStartsNoExtensions(t *testing.T) {
 	g := newGate(t)
 	pkg := testPackage(t, "0.1.0")
@@ -493,7 +462,6 @@ func TestSafeModeStartsNoExtensions(t *testing.T) {
 	}
 }
 
-// A draining generation is stopped at its deadline even when a stream is still running.
 func TestDrainStopsAtDeadline(t *testing.T) {
 	g := newGate(t)
 	v1, v2 := testPackage(t, "0.1.0"), testPackage(t, "0.2.0")
@@ -517,8 +485,6 @@ func TestDrainStopsAtDeadline(t *testing.T) {
 	waitStatus(t, base, "the old generation to stop", func(s coreStatus) bool { return len(s.Extensions) == 1 })
 }
 
-// Routing state (here a cooldown) survives a reload while the account stays the same, and is
-// dropped when the account's settings change.
 func TestRoutingStateSurvivesReload(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
@@ -548,7 +514,6 @@ func TestRoutingStateSurvivesReload(t *testing.T) {
 	if code, _ := ask(t, base, "gpt-test"); code != http.StatusTooManyRequests || calls() != 1 {
 		t.Fatalf("first request: %d after %d upstream calls; want 429 after 1", code, calls())
 	}
-	// Another client key: the account is unchanged, so its cooldown still holds.
 	writeConfig(t, path, config([]string{clientKey, "another-key"}, map[string]any{}))
 	if code, s := reload(t, base); code != http.StatusOK {
 		t.Fatalf("reload: %d %+v", code, s)
@@ -556,7 +521,6 @@ func TestRoutingStateSurvivesReload(t *testing.T) {
 	if code, body := ask(t, base, "gpt-test"); code != http.StatusTooManyRequests || calls() != 1 {
 		t.Errorf("after a reload that kept the account: %d %s after %d upstream calls; want 429 from the cooldown, no new call", code, body, calls())
 	}
-	// Changed settings make it another account as far as routing knows: the cooldown goes.
 	writeConfig(t, path, config([]string{clientKey}, map[string]any{"note": "moved"}))
 	if code, s := reload(t, base); code != http.StatusOK {
 		t.Fatalf("reload: %d %+v", code, s)
@@ -567,8 +531,6 @@ func TestRoutingStateSurvivesReload(t *testing.T) {
 	}
 }
 
-// Core watches its config file: a change is published once it settles, an unchanged or empty
-// write is ignored, and a broken file leaves the last valid config active.
 func TestConfigFileWatch(t *testing.T) {
 	g := newGate(t)
 	pkg := testPackage(t, "0.1.0")
@@ -584,7 +546,6 @@ func TestConfigFileWatch(t *testing.T) {
 		t.Errorf("new client key after the watched change: status %d", resp.StatusCode)
 	}
 
-	// An editor truncating the file, then the same content again: nothing to publish.
 	if err := os.WriteFile(path, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -605,7 +566,6 @@ func TestConfigFileWatch(t *testing.T) {
 	askOK(t, base, "plain")
 }
 
-// The management API needs the management key.
 func TestManagementNeedsKey(t *testing.T) {
 	g := newGate(t)
 	base, _, _ := runCoreArgs(t, lifecycleConfig(testPackage(t, "0.1.0"), g, nil), noWatch...)
@@ -630,8 +590,6 @@ func itoa(n int) string {
 	return string(b)
 }
 
-// Round robin carries on where it was across a reload, rather than starting again at the
-// first account.
 func TestRotationCarriesOnAcrossReload(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) { okReply(w) }

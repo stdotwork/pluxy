@@ -1,8 +1,3 @@
-//! The OpenCode parser's tests: the old desktop app's case with numbers counted by hand, a message
-//! stored in the JSON store and in both database tables counted once, forks, the database left
-//! untouched (also in WAL mode, with and without its `-shm`), and file IDs and jobs that name no
-//! session, message or folder.
-
 use super::db::Cache;
 use super::message::{self, Out};
 use super::{hash, roots_for, OpenCode};
@@ -16,14 +11,12 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// 2026-10-29 12:00:00 UTC in unix seconds (20,755 days after 1970-01-01), and in milliseconds.
 const OCT29: i64 = 1_793_275_200;
 const NOON: i64 = OCT29 * 1000;
 const S1: &str = "ses_CANARY-SESSION-one";
 const S2: &str = "ses_CANARY-SESSION-two";
 const FORK: &str = "ses_CANARY-SESSION-fork";
 
-/// A new empty folder of its own under the system's temporary folder.
 fn folder(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("pluxy-opencode-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
@@ -31,12 +24,10 @@ fn folder(name: &str) -> PathBuf {
     d
 }
 
-/// [input, output, cache read, cache write, reasoning, total, samples].
 fn t(v: [u64; 7]) -> Tokens {
     Tokens::from_values(v)
 }
 
-/// What a read gave out: its revision and (hour, model, key, tokens) in order; key None for a row.
 #[derive(Default)]
 struct Got {
     revision: Option<(u64, i64)>,
@@ -63,7 +54,6 @@ impl Out for Got {
     }
 }
 
-/// OpenCode's tables, as its migrations leave them (the columns read here).
 fn schema(c: &Connection) {
     c.execute_batch(
         "CREATE TABLE session_v2 (id text PRIMARY KEY, fork_session_id text, title text);
@@ -101,24 +91,20 @@ fn current(c: &Connection, id: &str, session: &str, kind: &str, seq: i64, at: i6
     .unwrap();
 }
 
-/// OpenCode's tokens object.
 fn tokens(i: u64, o: u64, r: u64, read: u64, write: u64) -> Value {
     json!({"input": i, "output": o, "reasoning": r, "cache": {"read": read, "write": write}})
 }
 
-/// A v1 assistant message (the JSON store and the `message` table).
 fn v1(model: &str, at: i64, tk: Value) -> Value {
     json!({"role": "assistant", "modelID": model, "providerID": "p", "time": {"created": at},
         "path": {"cwd": "/home/CANARY-FOLDER"}, "tokens": tk, "cost": 0.25})
 }
 
-/// A current assistant row's data.
 fn v2(model: &str, at: i64, tk: Value) -> Value {
     json!({"agent": "build", "model": {"id": model, "providerID": "p"}, "content": [],
         "tokens": tk, "time": {"created": at}})
 }
 
-/// The files of folder, by name, with their bytes.
 fn files(dir: &Path) -> Vec<(String, Vec<u8>)> {
     let mut f: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
@@ -160,8 +146,6 @@ fn the_old_apps_case_counts_reasoning_once_inside_output_and_leaves_the_database
     drop(c);
     let before = files(&d);
     let got = read(&db, S1);
-    // Input 10, output 20 + reasoning 5, cache read 30, cache write 40: total 10 + 25 + 30 + 40 = 105
-    // (the old app gave 100, dropping reasoning).
     assert_eq!(
         got.out,
         vec![(
@@ -186,8 +170,6 @@ fn a_message_in_the_json_store_and_both_tables_is_one_event() {
     let c = Connection::open(&db).unwrap();
     schema(&c);
     session(&c, S1, None);
-    // msg_a in both tables (the migration copies it, dropping the provider total), msg_b only in
-    // the current table, a user message and a running compaction with no tokens.
     let a = v1(
         "m-a",
         NOON,
@@ -229,7 +211,6 @@ fn a_message_in_the_json_store_and_both_tables_is_one_event() {
         NOON + 1000,
         &json!({"status": "running", "summary": "CANARY-REPLY"}),
     );
-    // A completed compaction: its request's own usage, an hour later.
     current(
         &c,
         "msg_c",
@@ -243,7 +224,6 @@ fn a_message_in_the_json_store_and_both_tables_is_one_event() {
     drop(c);
     let got = read(&db, S1);
     let ka = message::key("msg_a", S1);
-    // msg_a: 100, 40 + 10, 500, 50 → total 700 (its provider total 650 not used); msg_c: 360.
     assert_eq!(
         got.out,
         vec![
@@ -261,8 +241,6 @@ fn a_message_in_the_json_store_and_both_tables_is_one_event() {
             ),
         ]
     );
-    // The JSON store's file of msg_a (named msg_a.json, in folder S1) has the same key and
-    // counts: the hub stores the event once. A user message counts not at all.
     let mut json_got = Got::default();
     message::json_file(&a, "msg_a", S1, &mut json_got).unwrap();
     message::json_file(
@@ -288,7 +266,6 @@ fn a_forks_copied_history_counts_once_and_its_own_steps_count() {
     session(&c, "ses_orphan", Some("ses_gone"));
     let a1 = v2("m", NOON, tokens(200, 30, 20, 1000, 0));
     current(&c, "msg_a1", S2, "assistant", 2, NOON, &a1);
-    // The fork copies seq 2 as msg_ev1_2; its own step is msg_f1.
     current(&c, "msg_ev1_2", FORK, "assistant", 2, NOON, &a1);
     current(
         &c,
@@ -299,7 +276,6 @@ fn a_forks_copied_history_counts_once_and_its_own_steps_count() {
         NOON + 60_000,
         &v2("m", NOON + 60_000, tokens(10, 5, 0, 0, 0)),
     );
-    // A fork of the fork copies the copy; a fork whose parent is gone keeps its copy.
     current(
         &c,
         "msg_ev2_2",
@@ -345,7 +321,6 @@ fn a_forks_copied_history_counts_once_and_its_own_steps_count() {
     std::fs::remove_dir_all(d).unwrap();
 }
 
-/// A WAL database with S1's msg_1 in it and its writer, which keeps the -wal and -shm while open.
 fn wal_db(d: &Path) -> (PathBuf, Connection) {
     let db = d.join("opencode.db");
     let c = Connection::open(&db).unwrap();
@@ -387,7 +362,6 @@ fn a_change_only_in_the_wal_changes_the_sessions_revision_read_beside_a_live_wri
     );
     let again = Cache::default().sessions(&db).unwrap();
     assert_ne!(again[0], listed[0]);
-    // The read gives the revision listed, and both messages.
     let got = read(&db, S1);
     assert_eq!(got.revision, Some((again[0].size, again[0].mtime_ns)));
     assert_eq!(got.out.len(), 2);
@@ -400,7 +374,6 @@ fn a_change_only_in_the_wal_changes_the_sessions_revision_read_beside_a_live_wri
 fn a_wal_database_with_no_shm_is_read_without_making_one() {
     let d = folder("wal-cold");
     let (db, c) = wal_db(&d);
-    // The database and its -wal as a writer that stopped without checkpointing leaves them.
     let cold = folder("wal-cold-copy");
     std::fs::copy(&db, cold.join("opencode.db")).unwrap();
     std::fs::copy(d.join("opencode.db-wal"), cold.join("opencode.db-wal")).unwrap();
@@ -424,7 +397,6 @@ fn a_wal_database_with_no_shm_is_read_without_making_one() {
             })
             .count()
     };
-    // The message is only in the -wal: read from a private copy, removed after.
     assert_eq!(read(&db, S1).out.len(), 1);
     assert_eq!(
         files(&cold),
@@ -436,7 +408,6 @@ fn a_wal_database_with_no_shm_is_read_without_making_one() {
         0,
         "the private copy was not removed"
     );
-    // With an empty -wal, opened immutable.
     std::fs::write(cold.join("opencode.db-wal"), b"").unwrap();
     let before = files(&cold);
     let db_open = open_read_only(&db).unwrap();
@@ -447,7 +418,6 @@ fn a_wal_database_with_no_shm_is_read_without_making_one() {
         "the -wal's message is gone with it"
     );
     assert_eq!(files(&cold), before);
-    // With no -wal at all, too.
     std::fs::remove_file(cold.join("opencode.db-wal")).unwrap();
     let before = files(&cold);
     assert!(Cache::default().sessions(&db).unwrap().is_empty());
@@ -461,7 +431,6 @@ fn an_error_from_a_database_that_cannot_be_opened_names_no_folder_and_no_uri() {
     let d = folder("unreadable-CANARY");
     let (db, c) = wal_db(&d);
     drop(c);
-    // The positive control: readable, it is read.
     assert!(Cache::default().sessions(&db).is_ok());
     #[cfg(unix)]
     {
@@ -471,7 +440,6 @@ fn an_error_from_a_database_that_cannot_be_opened_names_no_folder_and_no_uri() {
     #[cfg(windows)]
     deny_reading(&db, true);
     if std::fs::File::open(&db).is_err() {
-        // SQLite's own message for an open names the file as a `file:` URI.
         let e = Cache::default().sessions(&db).err().unwrap();
         assert!(e.starts_with("could not open the database"), "{e}");
         assert!(!e.contains("CANARY") && !e.contains("file:"), "{e}");
@@ -488,7 +456,6 @@ fn an_error_from_a_database_that_cannot_be_opened_names_no_folder_and_no_uri() {
 
 #[test]
 fn a_database_of_no_bytes_with_a_wal_that_holds_bytes_leaves_the_wal_alone() {
-    // SQLite opening such a pair read-only deletes a -wal that holds bytes.
     let d = folder("empty-db-wal");
     let db = d.join("opencode.db");
     std::fs::write(&db, b"").unwrap();
@@ -529,7 +496,6 @@ fn file_ids_hash_sessions_and_messages_and_find_their_files_again() {
         p.file_id_under(root, &root.join("opencode.db")).unwrap(),
         "opencode.db"
     );
-    // On disk: the ID names its file again, under the first root that has it.
     let d = folder("ids");
     let root = d.join("data");
     let file = root.join("storage/message/ses_CANARY/msg_CANARY.json");
@@ -561,8 +527,6 @@ impl Handler for Producer {
     }
 }
 
-/// A host for Producer: sends one job call with input and acknowledges every batch; gives the
-/// batches and the terminal frame.
 fn job(input: Value) -> (Vec<Value>, Value) {
     let (in_r, mut in_w) = std::io::pipe().unwrap();
     let (mut out_r, out_w) = std::io::pipe().unwrap();
@@ -648,14 +612,12 @@ fn a_job_lists_each_session_and_message_file_and_reads_them_naming_no_raw_id() {
     for id in [&s1, &s2, &jf] {
         assert!(ids.contains(&id.as_str()), "{id} in {ids:?}");
     }
-    // Newest first: S2's last update is newer than S1's.
     let at = |id: &str| ids.iter().position(|i| *i == id).unwrap();
     assert!(at(&s2) < at(&s1));
     let text = format!("{batches:?}{end}");
     for raw in [S1, S2, "msg_a", "msg_b", "CANARY"] {
         assert!(!text.contains(raw), "{raw} in the listing");
     }
-    // Each read once; msg_a has one key in its session and in its JSON file.
     let (batches, end) =
         job(json!({"mode": "read", "roots": [root], "files": [s1, jf, s2, "opencode.db#nothing"]}));
     assert_eq!(end["output"], json!({"read": 3, "failed": 1}));
@@ -672,7 +634,6 @@ fn a_job_lists_each_session_and_message_file_and_reads_them_naming_no_raw_id() {
     assert_eq!(rows(&s1), vec![row_a.clone()]);
     assert_eq!(rows(&jf), vec![row_a]);
     assert_eq!(rows(&s2).len(), 1);
-    // The revision a session is read at is the one it was listed at.
     let size = |file: &str, from: &[Value]| {
         from.iter()
             .find(|f| f["file"] == file)
@@ -691,7 +652,6 @@ fn a_job_lists_each_session_and_message_file_and_reads_them_naming_no_raw_id() {
     std::fs::remove_dir_all(d).unwrap();
 }
 
-/// The files a files job over roots lists, and its output.
 fn listed(roots: Value) -> (Vec<Value>, Value) {
     let (batches, end) = job(json!({"mode": "files", "roots": roots}));
     let files = batches
@@ -714,18 +674,15 @@ fn a_database_that_cannot_be_opened_is_listed_as_itself_and_its_read_gives_the_r
     let elsewhere = d.join("elsewhere");
     std::fs::write(&elsewhere, b"").unwrap();
     make_link(&elsewhere, root.join("opencode.db-wal")).unwrap();
-    // Listed as itself, and the listing cut short, so the hub marks none of its sessions gone.
     let (files, out) = listed(json!([root]));
     assert_eq!(files.len(), 1);
     assert_eq!(files[0]["file"], "opencode.db");
     assert_eq!(out["truncated"], true);
-    // Its read fails with the reason, which names no folder.
     let (batches, end) = job(json!({"mode": "read", "roots": [root], "files": ["opencode.db"]}));
     assert_eq!(end["output"], json!({"read": 0, "failed": 1}));
     let why = batches[0]["error"].as_str().unwrap();
     assert!(why.contains("-wal is not a regular file"), "{why}");
     assert!(!why.contains(d.to_str().unwrap()), "{why}");
-    // The positive control: without the link its sessions are listed.
     std::fs::remove_file(root.join("opencode.db-wal")).unwrap();
     let (files, out) = listed(json!([root]));
     assert_eq!(files[0]["file"], format!("opencode.db#{}", hash(&[S1])));
@@ -747,7 +704,6 @@ fn a_session_in_databases_under_two_roots_is_listed_and_read_at_its_newest_revis
             current(&c, &format!("msg_{n}"), S1, "assistant", n + 1, at, &data);
         }
     }
-    // The first root's copy is older: the second's revision is listed, once, and read.
     let (files, _) = listed(json!([one, two]));
     let id = format!("opencode.db#{}", hash(&[S1]));
     let entries: Vec<&Value> = files.iter().filter(|f| f["file"] == id).collect();
@@ -780,7 +736,6 @@ fn listing_and_reading_a_large_database_stay_well_within_the_hubs_wait() {
          CREATE INDEX message_session_idx ON message (session_id);",
     )
     .unwrap();
-    // 2,000 sessions of 50 assistant messages each.
     let tx = c.transaction().unwrap();
     {
         let mut st = tx
@@ -820,7 +775,6 @@ fn listing_and_reading_a_large_database_stay_well_within_the_hubs_wait() {
     eprintln!(
         "100,000 messages in 2,000 sessions: listing {listing:?}, a 64-session read {reading:?}"
     );
-    // The hub gives up on a job it hears nothing from for 60 seconds; a generous bound.
     assert!(
         listing.as_secs() < 20 && reading.as_secs() < 20,
         "{listing:?} {reading:?}"
@@ -834,7 +788,6 @@ fn a_json_message_file_is_keyed_by_its_file_and_folder_names() {
     let root = d.join("opencode");
     let dir = root.join("storage/message").join(S1);
     std::fs::create_dir_all(&dir).unwrap();
-    // No id or sessionID in the message itself, as some older files have it.
     std::fs::write(
         dir.join("msg_x.json"),
         v1("m", NOON, tokens(1, 2, 0, 0, 0)).to_string(),
@@ -854,7 +807,6 @@ fn a_json_message_file_is_keyed_by_its_file_and_folder_names() {
     std::fs::remove_dir_all(d).unwrap();
 }
 
-/// A symbolic link at link to target: on Windows a folder link when target is a folder.
 fn make_link(target: impl AsRef<Path>, link: impl AsRef<Path>) -> std::io::Result<()> {
     #[cfg(unix)]
     return std::os::unix::fs::symlink(target, link);
@@ -866,8 +818,6 @@ fn make_link(target: impl AsRef<Path>, link: impl AsRef<Path>) -> std::io::Resul
     };
 }
 
-/// Windows: an entry in path's access list denying everyone (this user too) its bytes (`deny`), or
-/// that entry taken out again.
 #[cfg(windows)]
 fn deny_reading(path: &Path, deny: bool) {
     let args: &[&str] = if deny {
@@ -883,9 +833,6 @@ fn deny_reading(path: &Path, deny: bool) {
     assert!(out.status.success(), "{out:?}");
 }
 
-/// Whether this account may make symbolic links (on Windows that takes a privilege or Developer
-/// Mode). When it may not, says so on stderr: a test that needs links is then skipped, and the CI
-/// summary counts the skip.
 fn links_allowed() -> bool {
     #[cfg(unix)]
     return true;

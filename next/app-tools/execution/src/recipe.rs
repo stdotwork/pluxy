@@ -1,9 +1,3 @@
-//! Launch recipes: the terminals pluxy knows, the openers that open a file in the person's own
-//! app, and how a typed launch becomes the executable, argv and cwd the person confirms. Nothing
-//! here starts a process. Linux's terminals and openers are below; Windows' and macOS' are in
-//! `recipe_windows.rs` and `recipe_macos.rs` (`os`), where the execution program itself is the
-//! terminal and opener (`launch.rs`).
-
 use pluxy_program::Error;
 use serde_json::{json, Value};
 #[cfg(unix)]
@@ -19,9 +13,8 @@ pub(crate) mod os;
 #[cfg(windows)]
 use os::{executable, find};
 
-/// A terminal: its ID (its program's name), its label and the arguments before the command it
-/// runs. The order is Automatic's, as in the old desktop app; `xfce4-terminal` and `mate-terminal`
-/// take the rest of the command line after `-x` (their `-e` takes one command string).
+/// `xfce4-terminal` and `mate-terminal` take the rest of the command line after `-x` (their `-e`
+/// takes one command string).
 #[cfg(target_os = "linux")]
 pub struct Terminal {
     pub id: &'static str,
@@ -78,17 +71,11 @@ pub const TERMINALS: &[Terminal] = &[
     },
 ];
 
-/// The ID of Automatic: the first terminal of `TERMINALS` found.
 pub const AUTOMATIC: &str = "automatic";
 
-/// The programs that open a file in the app the desktop opens its type with, and the arguments
-/// before the file, in the order tried: the old desktop app's first two (its opener library tries
-/// `xdg-open`, then `gio open`).
 #[cfg(target_os = "linux")]
 pub const OPENERS: &[(&str, &[&str])] = &[("xdg-open", &[]), ("gio", &["open"])];
 
-/// Where an open launch takes its opener from: the system's program folders, the only ones the
-/// app accepts an opener from (a caller's search path could name any program `xdg-open`).
 #[cfg(target_os = "linux")]
 pub const SYSTEM_PATH: &[&str] = &[
     "/usr/local/bin",
@@ -97,13 +84,11 @@ pub const SYSTEM_PATH: &[&str] = &[
     "/run/current-system/sw/bin",
 ];
 
-/// Whether p is an executable regular file.
 #[cfg(unix)]
 fn executable(p: &Path) -> bool {
     std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
-/// The search path's folders: absolute ones only, as given.
 fn folders(input: &Value) -> Vec<PathBuf> {
     input["search_path"]
         .as_array()
@@ -115,14 +100,11 @@ fn folders(input: &Value) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The first executable named name in folders.
 #[cfg(unix)]
 fn find(name: &str, folders: &[PathBuf]) -> Option<PathBuf> {
     folders.iter().map(|d| d.join(name)).find(|p| executable(p))
 }
 
-/// `terminals`: Automatic, then each terminal found on the search path, with its path. On Windows
-/// and macOS, Automatic and each terminal the system has (`os::terminals`).
 #[cfg(not(target_os = "linux"))]
 pub fn terminals(_input: &Value) -> Value {
     let mut out = vec![json!({"id": AUTOMATIC, "label": "Automatic"})];
@@ -130,7 +112,6 @@ pub fn terminals(_input: &Value) -> Value {
     json!({ "terminals": out })
 }
 
-/// `terminals`: Automatic, then each terminal found on the search path, with its path.
 #[cfg(target_os = "linux")]
 pub fn terminals(input: &Value) -> Value {
     let folders = folders(input);
@@ -143,8 +124,6 @@ pub fn terminals(input: &Value) -> Value {
     json!({ "terminals": out })
 }
 
-/// The program a launch runs: its override (an absolute path) if given, else program itself when
-/// it is an absolute path, else the first executable of that name on the search path.
 fn program(input: &Value, folders: &[PathBuf]) -> Result<PathBuf, Error> {
     let absolute = |what: &str, p: &str| -> Result<PathBuf, Error> {
         let p = PathBuf::from(p);
@@ -176,8 +155,6 @@ fn program(input: &Value, folders: &[PathBuf]) -> Result<PathBuf, Error> {
     find(name, folders).ok_or_else(|| Error::not_found(format!("{name} is not on the PATH")))
 }
 
-/// Whether p is a program a launch may run: an executable file; on Windows also a batch file,
-/// which is read as the command shim it must be (`os::resolve`).
 fn runnable(p: &Path) -> bool {
     #[cfg(windows)]
     return executable(p) || os::batch(p);
@@ -185,8 +162,6 @@ fn runnable(p: &Path) -> bool {
     executable(p)
 }
 
-/// A path's text, refused when it is not UTF-8: the host confirms UTF-8 paths only. On Windows,
-/// its plain form (`C:\…`, not `\\?\C:\…`), refused when that names another file.
 fn text(what: &str, p: &Path) -> Result<String, Error> {
     let t = p
         .to_str()
@@ -197,9 +172,6 @@ fn text(what: &str, p: &Path) -> Result<String, Error> {
     Ok(t.to_string())
 }
 
-/// An open launch, with its opener from `SYSTEM_PATH`. A native-test build also takes the
-/// opener from the input's `search_path`, for the native test's stand-in; a release build refuses
-/// it.
 #[cfg(target_os = "linux")]
 fn open(input: &Value) -> Result<Value, Error> {
     #[allow(unused_mut)]
@@ -214,9 +186,6 @@ fn open(input: &Value) -> Result<Value, Error> {
     open_from(input, &fields, &folders)
 }
 
-/// An open launch on Windows and macOS: the opener is the system's (`os::opener`), never taken
-/// from a search path. A native-test build accepts and ignores the stand-in's `search_path`: the
-/// native test uses the system's own route there.
 #[cfg(not(target_os = "linux"))]
 fn open(input: &Value) -> Result<Value, Error> {
     #[allow(unused_mut)]
@@ -226,13 +195,8 @@ fn open(input: &Value) -> Result<Value, Error> {
     open_from(input, &fields, &[])
 }
 
-/// Refused unless every folder from file's parent up to and including within (both resolved, file
-/// inside within) is a real folder that is the effective user's and writable by neither group nor
-/// others, as the host requires: another user could otherwise rename a different file into place
-/// before the opener reads it. Told here so a tool learns it before the person is asked.
 #[cfg(unix)]
 fn folders_own(file: &Path, within: &Path) -> Result<(), Error> {
-    // SAFETY: geteuid has no preconditions and cannot fail.
     let me = unsafe { libc::geteuid() };
     for d in file.ancestors().skip(1) {
         let m = std::fs::symlink_metadata(d)
@@ -252,13 +216,9 @@ fn folders_own(file: &Path, within: &Path) -> Result<(), Error> {
     ))
 }
 
-/// On Windows: every folder from file's parent up to and including within is a real folder (not a
-/// link, junction or other reparse point) that no one but the user, SYSTEM and Administrators may
-/// change (its owner and access list, `others_may_write`).
 #[cfg(windows)]
 fn folders_own(file: &Path, within: &Path) -> Result<(), Error> {
     use std::os::windows::fs::MetadataExt;
-    /// `FILE_ATTRIBUTE_REPARSE_POINT`.
     const REPARSE_POINT: u32 = 0x400;
     for d in file.ancestors().skip(1) {
         let not_found = |e: std::io::Error| Error::not_found(format!("{}: {e}", d.display()));
@@ -279,13 +239,6 @@ fn folders_own(file: &Path, within: &Path) -> Result<(), Error> {
     ))
 }
 
-/// An open launch: `<opener> <file>` (or `gio open <file>`) in the file's folder, the opener the
-/// first of `OPENERS` found in folders. It names the file (the resolved path, which is its
-/// argument) and the folder it must be inside (`within`, resolved), which the host checks, shows
-/// and binds again. The file must be a regular file with no execute bit inside that folder, and
-/// that folder and every folder between it and the file must be the user's own and writable by no
-/// one else; the folder must not be `/`, the home folder or a folder above it. The input holds
-/// only fields.
 fn open_from(input: &Value, fields: &[&str], folders: &[PathBuf]) -> Result<Value, Error> {
     if let Some((k, _)) = input
         .as_object()
@@ -307,7 +260,6 @@ fn open_from(input: &Value, fields: &[&str], folders: &[PathBuf]) -> Result<Valu
         }
         let r =
             std::fs::canonicalize(p).map_err(|e| Error::not_found(format!("{what} {p}: {e}")))?;
-        // On Windows the plain form, the one shown and compared.
         #[cfg(windows)]
         let r = PathBuf::from(text(what, &r)?);
         Ok(r)
@@ -320,8 +272,6 @@ fn open_from(input: &Value, fields: &[&str], folders: &[PathBuf]) -> Result<Valu
         )));
     }
     let home = std::env::var_os("HOME").and_then(|h| std::fs::canonicalize(h).ok());
-    // The root (`/`, or a drive's root on Windows) has no parent. On Windows HOME is the home
-    // folder the app gives its tools (the profile folder).
     #[cfg(windows)]
     let home = home
         .map(|h| text("the home folder", &h).map(PathBuf::from))
@@ -353,7 +303,6 @@ fn open_from(input: &Value, fields: &[&str], folders: &[PathBuf]) -> Result<Valu
     opened(&file, &within, folders)
 }
 
-/// An open launch of a checked file: on Windows and macOS with the system's opener (`os::opener`).
 #[cfg(not(target_os = "linux"))]
 fn opened(file: &Path, within: &Path, _: &[PathBuf]) -> Result<Value, Error> {
     let (opener, argv) = os::opener(file)?;
@@ -367,7 +316,6 @@ fn opened(file: &Path, within: &Path, _: &[PathBuf]) -> Result<Value, Error> {
     }))
 }
 
-/// An open launch of a checked file: on Linux the first of `OPENERS` found in folders.
 #[cfg(target_os = "linux")]
 fn opened(file: &Path, within: &Path, folders: &[PathBuf]) -> Result<Value, Error> {
     let (path, flags) = OPENERS
@@ -390,9 +338,6 @@ fn opened(file: &Path, within: &Path, folders: &[PathBuf]) -> Result<Value, Erro
     }))
 }
 
-/// `prepare`: a terminal launch runs `<terminal> <flags> <program> <args>`, naming the program it
-/// runs (`program`) so the host binds it too; a direct launch runs `<program> <args>`; an open
-/// launch runs an opener with the file it opens (`open`).
 pub fn prepare(input: &Value) -> Result<Value, Error> {
     if input["kind"] == "open" {
         return open(input);
@@ -431,15 +376,11 @@ pub fn prepare(input: &Value) -> Result<Value, Error> {
             "the working folder {cwd:?} is not an existing absolute folder"
         )));
     }
-    // On Windows the folder's final path, plain, refused when its plain form is another folder.
     #[cfg(windows)]
     let cwd = &os::working_folder(cwd)?;
-    // On Windows a command shim becomes what it runs (Node and its script, or its program), and a
-    // program that reads its command line its own way takes no arguments.
     #[cfg(windows)]
     let program = {
         let (program, before) = os::resolve(&program, &folders)?;
-        // Judged and confirmed by its final path: a link or short name for cmd.exe is cmd.exe.
         let program = os::canonical("the program", &program)?;
         if !executable(&program) {
             return Err(Error::not_found(format!(

@@ -1,43 +1,3 @@
-//! The program side of pluxy's app program contract v0 (`docs/app-packages.md`, "App
-//! program contract v0"): framing, hello, describe (with the calls of unknown outcome and the open
-//! journals it names), calls with progress and cancellation, a program's own calls of other
-//! packages' operations, its vault frames, its spawn and runtime requests, and jobs
-//! (`docs/app-packages.md`, "Jobs"): a consumer's `jobs` frames ([`Call::jobs`]) and a
-//! producer's batches within the job's window ([`Call::batch`]), counted off by the host's `ack`
-//! frames.
-//!
-//! A program implements [`Handler`] and hands it to [`run`], which checks the host's environment,
-//! says hello, answers describe from the package's own manifest and serves calls until its stdin
-//! ends:
-//!
-//! ```no_run
-//! use pluxy_program::{run, Call, Error, Handler};
-//! use serde_json::{json, Value};
-//!
-//! struct Tool;
-//! impl Handler for Tool {
-//!     fn call(&self, call: &Call) -> Result<Value, Error> {
-//!         match call.op.as_str() {
-//!             "count" => Ok(json!({"count": call.input["items"].as_array().map_or(0, Vec::len)})),
-//!             op => Err(Error::unsupported(format!("no operation {op}"))),
-//!         }
-//!     }
-//! }
-//!
-//! fn main() -> std::io::Result<()> {
-//!     run(Tool)
-//! }
-//! ```
-//!
-//! [`run`] reads frames on the thread that calls it. Each call, describe included, runs on a
-//! thread of its own that ends with the call, so no thread of the program is left once its calls
-//! end. The reading thread routes cancels, and the answers to a call's own calls and vault frames,
-//! to the call they belong to, and a job's acks to its producer's call. When stdin ends it cancels every call, fails what they wait for,
-//! waits for them and returns: the program then exits.
-//!
-//! A call of a `disclose` operation may hand the person one file through the host's save dialog,
-//! with [`Call::save_file`] (`docs/app-packages.md`, "Saving files").
-
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
@@ -49,25 +9,16 @@ use std::time::Duration;
 
 pub mod environment;
 
-/// The contract major version this library speaks.
 pub const CONTRACT: i64 = 0;
-/// The largest frame a program may send; the host breaks the pipe of one that sends more.
 pub const MAX_FRAME: usize = 1 << 20;
-/// The largest frame the framing allows, which the host's frames stay under.
 pub const MAX_INBOUND: usize = 64 << 20;
-/// The largest batch value a producer may send, as JSON; the host fails a job sent a larger one.
 pub const MAX_BATCH: usize = 48 << 10;
-/// The most bytes [`Call::save_file`] puts in one `append` frame: their base64 (1,044,000 bytes)
-/// and the frame around it stay under [`MAX_FRAME`], and it is a multiple of 3, so every frame's
-/// base64 but the last has no padding.
 pub const APPEND_BYTES: usize = 783_000;
 
 fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.into())
 }
 
-/// Reads one frame: a four-byte big-endian length and that many bytes of UTF-8 JSON. None at the
-/// end of the input between frames; an error for input that ends inside one or breaks the rules.
 pub fn read_frame(r: &mut impl Read) -> io::Result<Option<Value>> {
     let mut len = [0u8; 4];
     let mut got = 0;
@@ -93,7 +44,6 @@ pub fn read_frame(r: &mut impl Read) -> io::Result<Option<Value>> {
         .map_err(|e| invalid(format!("a frame is not JSON: {e}")))
 }
 
-/// Writes v as one frame, refused (and nothing written) when it is larger than max bytes.
 pub fn write_frame(w: &mut impl Write, v: &Value, max: usize) -> io::Result<()> {
     let bytes = serde_json::to_vec(v).map_err(|e| invalid(e.to_string()))?;
     if bytes.len() > max {
@@ -109,7 +59,6 @@ pub fn write_frame(w: &mut impl Write, v: &Value, max: usize) -> io::Result<()> 
     w.flush()
 }
 
-/// An error a call ends with, as the contract's error object: a code and a message safe to show.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Error {
     pub code: String,
@@ -123,27 +72,21 @@ impl Error {
             message: message.into(),
         }
     }
-    /// The input is wrong.
     pub fn invalid_request(message: impl Into<String>) -> Error {
         Error::new("invalid_request", message)
     }
-    /// What was asked is not supported.
     pub fn unsupported(message: impl Into<String>) -> Error {
         Error::new("unsupported", message)
     }
-    /// What was asked for does not exist.
     pub fn not_found(message: impl Into<String>) -> Error {
         Error::new("not_found", message)
     }
-    /// It cannot be reached or read for now.
     pub fn unavailable(message: impl Into<String>) -> Error {
         Error::new("unavailable", message)
     }
-    /// A bug or an unexpected state in the program.
     pub fn internal(message: impl Into<String>) -> Error {
         Error::new("internal", message)
     }
-    /// The call was cancelled.
     pub fn cancelled() -> Error {
         Error::new("cancelled", "the call was cancelled")
     }
@@ -168,7 +111,6 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// Who the host started: the package ID and the release's archive digest, which hello echoes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Identity {
     pub id: String,
@@ -176,11 +118,6 @@ pub struct Identity {
 }
 
 impl Identity {
-    /// From the host's environment: `PLUXY_APP_CONTRACT_VERSIONS` must list this contract,
-    /// `PLUXY_EXTENSION_ID` and `PLUXY_APP_ARTIFACT_SHA256` name the release. When
-    /// `PLUXY_ENVIRONMENT` names a WSL distribution and user, this must run in that distribution as
-    /// that user, with the user ID and home `PLUXY_ENVIRONMENT_ACCOUNT` names
-    /// ([`environment::check`]); otherwise the program stops before it says hello.
     pub fn from_env() -> Result<Identity, String> {
         let var = |name: &str| {
             std::env::var(name)
@@ -197,7 +134,6 @@ impl Identity {
                 "the app speaks contract versions {versions}, this program {CONTRACT}"
             ));
         }
-        // Fail closed: a value that is set but not UTF-8 is refused, never taken for none.
         if let Some(env) = std::env::var_os("PLUXY_ENVIRONMENT").filter(|v| !v.is_empty()) {
             let env = env
                 .to_str()
@@ -219,8 +155,6 @@ impl Identity {
     }
 }
 
-/// What describe answers: each declared operation (its `id` and `description`) and the state
-/// versions, as the package's manifest declares them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Description {
     pub operations: Vec<Value>,
@@ -228,7 +162,6 @@ pub struct Description {
 }
 
 impl Description {
-    /// From a manifest's bytes (`pluxy-extension.json`): its `app.operations` and `app.state`.
     pub fn from_manifest(bytes: &[u8]) -> Result<Description, String> {
         let m: Value =
             serde_json::from_slice(bytes).map_err(|e| format!("the manifest is not JSON: {e}"))?;
@@ -245,7 +178,6 @@ impl Description {
         Ok(Description { operations, state })
     }
 
-    /// From the package's own manifest: the host runs a program in its package folder.
     pub fn from_package() -> Result<Description, String> {
         let path = Path::new("pluxy-extension.json");
         let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -253,17 +185,9 @@ impl Description {
     }
 }
 
-/// A program's operations.
 pub trait Handler: Send + Sync + 'static {
-    /// Answers one call of a declared operation: its output, or the error it ends with. A long
-    /// call looks at [`Call::cancelled`] now and then and ends with [`Error::cancelled`] once set.
-    /// What it returns is the call's outcome, even after a cancel: a call that finished its work
-    /// (a write that took effect) answers with its result, never `cancelled`.
     fn call(&self, call: &Call) -> Result<Value, Error>;
 
-    /// Before describe is answered at a start: reconciles the calls of unknown outcome the host
-    /// names (`{"id", "op", "generation"}`) and the package's open journals (ending each with
-    /// [`Call::vault`]). Delivery may repeat, so this must be idempotent. By default, nothing.
     fn reconcile(
         &self,
         _call: &Call,
@@ -274,7 +198,6 @@ pub trait Handler: Send + Sync + 'static {
     }
 }
 
-/// What every call of a run shares: stdout, and the calls' own calls waiting for their answers.
 struct Shared {
     out: Mutex<Box<dyn Write + Send>>,
     waiting: Mutex<HashMap<String, mpsc::Sender<Result<Value, Error>>>>,
@@ -287,14 +210,10 @@ impl Shared {
     }
 }
 
-/// The job a producer's call runs, as the host names it in the call frame.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Job {
-    /// The host's ID for the job, `j-<n>`.
     pub id: String,
-    /// The kind of data it produces, `<consumer ID>/<stream>`.
     pub kind: String,
-    /// How many batches may wait unacknowledged.
     pub window: u64,
 }
 
@@ -308,7 +227,6 @@ impl Job {
     }
 }
 
-/// The batches of a job's call the host has acknowledged, the highest number so far.
 #[derive(Default)]
 struct Acks {
     acked: Mutex<u64>,
@@ -325,15 +243,12 @@ impl Acks {
     }
 }
 
-/// What the host answers a save: the person saved the file (`size` bytes were written) or
-/// cancelled the dialog (nothing was).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SaveOutcome {
     Saved { size: u64 },
     Cancelled,
 }
 
-/// bytes as standard base64 with padding.
 fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
@@ -353,19 +268,12 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
-/// One call the host made: its operation, input, chain and secrets, and what it may do while it
-/// runs.
 pub struct Call {
-    /// The host's ID for the call.
     pub id: String,
-    /// The operation, `describe` for the host's describe.
     pub op: String,
     pub input: Value,
-    /// Who asked, as the host names it: the requester, then each tool that called on.
     pub chain: Vec<Value>,
-    /// The secrets the host gave this call, by the reference its secret fields hold.
     pub secrets: Map<String, Value>,
-    /// The job, when the host called a producer's operation to run one.
     pub job: Option<Job>,
     cancelled: Arc<AtomicBool>,
     shared: Arc<Shared>,
@@ -374,12 +282,10 @@ pub struct Call {
 }
 
 impl Call {
-    /// Whether the host cancelled the call (or its input ended).
     pub fn cancelled(&self) -> bool {
         self.cancelled.load(Ordering::SeqCst)
     }
 
-    /// [`Error::cancelled`] once the call was cancelled.
     pub fn check(&self) -> Result<(), Error> {
         if self.cancelled() {
             Err(Error::cancelled())
@@ -388,15 +294,11 @@ impl Call {
         }
     }
 
-    /// Reports progress (a bounded JSON value) for the call.
     pub fn progress(&self, value: Value) -> io::Result<()> {
         self.shared
             .send(&json!({"type": "progress", "id": self.id, "value": value}))
     }
 
-    /// Calls op of package with input, for this call, through the host (the package must import
-    /// it): the operation's output, or its error. Once this call is cancelled, that call is
-    /// cancelled too, and its answer still waited for.
     pub fn call(&self, package: &str, op: &str, input: Value) -> Result<Value, Error> {
         self.check()?;
         let id = format!("o-{}", self.shared.next.fetch_add(1, Ordering::SeqCst));
@@ -404,10 +306,6 @@ impl Call {
         self.ask(id, frame, true)
     }
 
-    /// Asks the host's job service for this call (`registrations`, `start` or `cancel`, with its
-    /// input): the answer's output, or its error. `start` is answered at once with the job's ID;
-    /// its batches arrive later as host calls of the consumer's deliver operation, which wait
-    /// for this call to end, so a call never waits for its own job.
     pub fn jobs(&self, op: &str, input: Value) -> Result<Value, Error> {
         self.check()?;
         let id = format!("q-{}", self.shared.next.fetch_add(1, Ordering::SeqCst));
@@ -415,11 +313,6 @@ impl Call {
         self.ask(id, frame, false)
     }
 
-    /// Sends value as the next batch of this call's job, once fewer than the job's window of
-    /// batches wait unacknowledged: its number (from 1). Fails with `invalid_request` when the
-    /// call runs no job or the value is larger than [`MAX_BATCH`] (nothing is sent), with
-    /// `cancelled` once the call is cancelled while it waits, and with `unavailable` when the
-    /// host cannot be written to.
     pub fn batch(&self, value: Value) -> Result<u64, Error> {
         let job = self
             .job
@@ -433,7 +326,6 @@ impl Call {
         }
         let seq = self.sent.load(Ordering::SeqCst) + 1;
         let mut acked = self.acks.acked.lock().unwrap();
-        // The batches sent and not acknowledged must leave room for this one.
         while (seq - 1).saturating_sub(*acked) >= job.window {
             self.check()?;
             acked = self
@@ -452,21 +344,10 @@ impl Call {
         Ok(seq)
     }
 
-    /// How many batches of this call's job the host has acknowledged.
     pub fn acked(&self) -> u64 {
         *self.acks.acked.lock().unwrap()
     }
 
-    /// Hands the host `bytes` to save as a file for this call, which must be one of a `disclose`
-    /// operation: `append` frames of at most [`APPEND_BYTES`] each, then one `save` suggesting
-    /// `name`. The person chooses where in the host's native save dialog; the answer is whether
-    /// they saved it (and the bytes the host wrote) or cancelled, or the host's error: it refuses
-    /// a call that is not a `disclose` operation's (`permission`), a name holding a path
-    /// (`invalid_request`), more than 64 MiB (`invalid_request`, at the append that passes it), a
-    /// second save for the call (`permission`) and a dialog that cannot show (`unavailable`). One
-    /// save per call: after any answer to `save`, whatever it is, a call cannot save again. Once
-    /// this call is cancelled the request is cancelled too, and nothing is written. The bytes
-    /// appear in no error.
     pub fn save_file(&self, name: &str, bytes: &[u8]) -> Result<SaveOutcome, Error> {
         let mut offset = 0usize;
         for part in bytes.chunks(APPEND_BYTES) {
@@ -488,8 +369,6 @@ impl Call {
         }
     }
 
-    /// Sends one `files` frame (`append` or `save`, with its input) for this call: the host's
-    /// answer, or its error.
     fn files(&self, op: &str, input: Value) -> Result<Value, Error> {
         self.check()?;
         let id = format!("f-{}", self.shared.next.fetch_add(1, Ordering::SeqCst));
@@ -497,8 +376,6 @@ impl Call {
         self.ask(id, frame, true)
     }
 
-    /// Sends a vault frame (`backup.put`, `journal.begin`, ...) with fields for this call: its
-    /// output, or its error.
     pub fn vault(&self, op: &str, fields: Map<String, Value>) -> Result<Value, Error> {
         let id = format!("v-{}", self.shared.next.fetch_add(1, Ordering::SeqCst));
         let mut frame = fields;
@@ -509,10 +386,6 @@ impl Call {
         self.ask(id, Value::Object(frame), false)
     }
 
-    /// Asks the host to spawn the launch this call confirmed, with a `spawn` frame naming nothing
-    /// but the call (the host spawns exactly what the person confirmed, once): the host's answer,
-    /// `{"lifetime": "detached"}` or `{"lifetime": "managed", "runtime", "pid"}`. Once this call is
-    /// cancelled the request is cancelled too, and nothing starts.
     pub fn spawn(&self) -> Result<Value, Error> {
         self.check()?;
         let id = format!("s-{}", self.shared.next.fetch_add(1, Ordering::SeqCst));
@@ -520,8 +393,6 @@ impl Call {
         self.ask(id, frame, true)
     }
 
-    /// Sends a `runtime` frame for this call: `op` (`status`, `list`, `stop` or `restart`) of
-    /// runtime, one of its package's managed runtimes (none for `list`): the host's answer.
     pub fn runtime(&self, op: &str, runtime: Option<&str>) -> Result<Value, Error> {
         let id = format!("u-{}", self.shared.next.fetch_add(1, Ordering::SeqCst));
         let mut frame = json!({"type": "runtime", "id": id, "for": self.id, "op": op});
@@ -556,9 +427,6 @@ impl Call {
     }
 }
 
-/// Runs handler as the program the host started: checks the environment, says hello, answers
-/// describe from `pluxy-extension.json` in the working folder and serves calls on stdin and
-/// stdout until stdin ends.
 pub fn run(handler: impl Handler) -> io::Result<()> {
     let identity = Identity::from_env().map_err(invalid)?;
     let description = Description::from_package().map_err(invalid)?;
@@ -571,8 +439,6 @@ pub fn run(handler: impl Handler) -> io::Result<()> {
     )
 }
 
-/// [`run`] on any input and output, for tests and for programs that check their environment
-/// themselves.
 pub fn serve(
     mut input: impl Read,
     output: impl Write + Send + 'static,
@@ -590,7 +456,6 @@ pub fn serve(
         "id": identity.id, "sha256": identity.sha256,
     }))?;
     let description = Arc::new(description);
-    // Each call running: its cancel flag, its job's acks and its thread.
     type Running = (Arc<AtomicBool>, Arc<Acks>, JoinHandle<()>);
     let mut calls: HashMap<String, Running> = HashMap::new();
     let result = loop {
@@ -641,7 +506,6 @@ pub fn serve(
                     acks.changed.notify_all();
                 }
             }
-            // A job's batches the host acknowledged, up to seq.
             Some("ack") => {
                 if let (Some((_, acks, _)), Some(seq)) = (calls.get(&id), frame["seq"].as_u64()) {
                     acks.ack(seq);
@@ -656,11 +520,9 @@ pub fn serve(
                     });
                 }
             }
-            // Unknown frames, and calls with no ID or one in use, are left alone.
             _ => {}
         }
     };
-    // The end of the input cancels every call and fails what they wait for.
     for (flag, acks, _) in calls.values() {
         flag.store(true, Ordering::SeqCst);
         acks.changed.notify_all();
@@ -672,7 +534,6 @@ pub fn serve(
     result
 }
 
-/// Runs one call (describe included) and sends its one terminal reply.
 fn answer(handler: &dyn Handler, description: &Description, call: Call, frame: &Value) {
     let reply = if call.op == "describe" {
         let none = Vec::new();
@@ -686,8 +547,6 @@ fn answer(handler: &dyn Handler, description: &Description, call: Call, frame: &
             .call(&call)
             .map(|output| json!({"type": "result", "id": call.id, "output": output}))
     };
-    // The handler's own outcome stands, even after a cancel: one that honours the cancel returns
-    // `cancelled` itself, and one that finished did its work (a write may have taken effect).
     let reply =
         reply.unwrap_or_else(|e| json!({"type": "error", "id": call.id, "error": e.to_json()}));
     if let Err(e) = call.shared.send(&reply) {

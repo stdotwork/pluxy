@@ -5,10 +5,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 const ID: &str = "019f1234-abcd-7000-8000-0000000000e1";
-/// Text that must never appear in an answer, an error or a name.
 const CANARY: &str = "canary-session-text-7f3a";
 
-/// A new empty Codex home, removed when dropped.
 struct Home(PathBuf);
 
 impl Home {
@@ -24,7 +22,6 @@ impl Home {
         Home(p)
     }
 
-    /// Writes the rollout of session ID; its path.
     fn rollout(&self, bytes: &[u8]) -> PathBuf {
         let path = self.0.join(format!(
             "sessions/2026/08/rollout-2026-08-04T10-00-00-{ID}.jsonl"
@@ -40,7 +37,6 @@ impl Drop for Home {
     }
 }
 
-/// Standard base64 decoded, written here apart from the library's encoder.
 fn unbase64(text: &str) -> Vec<u8> {
     let value = |c: u8| match c {
         b'A'..=b'Z' => c - b'A',
@@ -69,29 +65,20 @@ fn unbase64(text: &str) -> Vec<u8> {
     out
 }
 
-/// What the host answers a `save`.
 #[derive(Clone)]
 enum Answer {
     Saved,
     Cancelled,
-    /// An error of this code.
     Error(&'static str),
 }
 
-/// What the host saw of one `export` call, and how it ended.
 struct Exported {
-    /// The `files` frames' ops, in order.
     ops: Vec<String>,
-    /// The bytes the appends carried.
     bytes: Vec<u8>,
-    /// The suggested name, when a save came.
     name: Option<String>,
-    /// The call's last frame: its result or its error.
     end: Value,
 }
 
-/// Calls `export` of id on a tool reading home, playing the host: every append is answered with
-/// the bytes so far, a save with answer.
 fn export(home: &Path, input: Value, answer: Answer) -> Exported {
     let (in_r, in_w) = std::io::pipe().unwrap();
     let (mut out_r, out_w) = std::io::pipe().unwrap();
@@ -161,7 +148,6 @@ fn code(e: &Exported) -> &str {
     e.end["error"]["code"].as_str().unwrap_or_default()
 }
 
-/// No frame of what the tool said holds the canary, the Codex home's path or the file name.
 fn says_nothing_of(e: &Exported, home: &Path) {
     let end = e.end.to_string();
     assert!(!end.contains(CANARY), "{end}");
@@ -171,8 +157,6 @@ fn says_nothing_of(e: &Exported, home: &Path) {
 #[test]
 fn a_rollout_is_saved_byte_for_byte_in_appends_then_one_save_under_the_old_apps_name() {
     let home = Home::new();
-    // Longer than one append frame holds, with every byte value of UTF-8 text in it, a CRLF, a NUL
-    // and no final newline.
     let mut bytes = Vec::new();
     let mut n = 0;
     while bytes.len() < 2 * pluxy_program::APPEND_BYTES + 1234 {
@@ -209,7 +193,6 @@ fn a_rollout_is_saved_byte_for_byte_in_appends_then_one_save_under_the_old_apps_
         }),
         "{name}"
     );
-    // What the call answers is the outcome and the size, never the bytes.
     assert_eq!(
         seen.end,
         json!({"type": "result", "id": "c-2", "output": {"outcome": "saved", "size": bytes.len()}})
@@ -270,12 +253,10 @@ fn a_rollout_over_the_limit_or_not_text_asks_the_host_for_nothing() {
 #[test]
 fn a_session_with_no_rollout_a_link_or_a_bad_id_asks_the_host_for_nothing() {
     let home = Home::new();
-    // No rollout.
     let seen = export(&home.0, json!({"id": ID}), Answer::Saved);
     assert!(seen.ops.is_empty());
     assert_eq!(code(&seen), "not_found");
     says_nothing_of(&seen, &home.0);
-    // A link to a file outside the Codex home, named as a rollout.
     let outside = Home::new();
     let target = outside.0.join("outside.jsonl");
     std::fs::write(&target, format!("{CANARY}\n")).unwrap();
@@ -292,7 +273,6 @@ fn a_session_with_no_rollout_a_link_or_a_bad_id_asks_the_host_for_nothing() {
         assert_eq!(code(&seen), "not_found");
         says_nothing_of(&seen, &outside.0);
     }
-    // IDs that are paths, or none.
     for input in [
         json!({"id": "../etc/passwd"}),
         json!({"id": "a/b"}),
@@ -305,7 +285,6 @@ fn a_session_with_no_rollout_a_link_or_a_bad_id_asks_the_host_for_nothing() {
     }
 }
 
-/// A symbolic link at link to target: on Windows a folder link when target is a folder.
 fn make_link(target: impl AsRef<Path>, link: impl AsRef<Path>) -> std::io::Result<()> {
     #[cfg(unix)]
     return std::os::unix::fs::symlink(target, link);
@@ -317,9 +296,6 @@ fn make_link(target: impl AsRef<Path>, link: impl AsRef<Path>) -> std::io::Resul
     };
 }
 
-/// Whether this account may make symbolic links (on Windows that takes a privilege or Developer
-/// Mode). When it may not, says so on stderr: a test that needs links is then skipped, and the CI
-/// summary counts the skip.
 fn links_allowed() -> bool {
     #[cfg(unix)]
     return true;

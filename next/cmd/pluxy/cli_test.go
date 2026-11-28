@@ -21,31 +21,18 @@ import (
 	"github.com/stdotwork/pluxy/next/management"
 )
 
-// laterCommands are the management calls whose commands later changes add (docs/management-api.md
-// names each one). The list only shrinks: a call added to core needs a command
-// with it.
 var laterCommands = []string{
-	// pluxy config validate <file>, pluxy config apply <file>
 	"POST /config/validate", "PUT /config",
-	// pluxy settings set <name> <value>
 	"PATCH /settings",
-	// pluxy key add --label <name>, pluxy key label <id> [name], and the names in pluxy key list
 	"PATCH /client-keys/{id}",
-	// pluxy ext config <id> [name=value]...
 	"GET /extensions/{publisher}/{name}/config", "PATCH /extensions/{publisher}/{name}/config",
 }
 
-// noCommand are the management calls that get no command: they serve the panel's and the
-// desktop app's own needs.
 var noCommand = []string{
-	"GET /ui", // the extensions' pages and where the panel loads them from
-	// the one-step management key change, which the desktop app and the web panel use;
-	// pluxy key rotate-management changes it in two steps
+	"GET /ui",
 	"POST /management-key/rotate",
 }
 
-// Every call core's management API serves has a pluxy command, or is listed above as one a
-// later change adds or one that gets none; and every command calls routes core serves.
 func TestEveryRouteHasACommand(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	cfg := `{"listen": "127.0.0.1:0", "client_keys": ["fake-client-key-1"], "management_key": "fake-management-key"}`
@@ -87,7 +74,6 @@ func TestEveryRouteHasACommand(t *testing.T) {
 	}
 }
 
-// chain set reads each step as model[@provider][:account,account].
 func TestParseStep(t *testing.T) {
 	for _, c := range []struct {
 		in, model, provider string
@@ -117,7 +103,6 @@ func TestParseStep(t *testing.T) {
 	}
 }
 
-// chain list writes each step so that chain set reads back the same step.
 func TestStepTextRoundTrips(t *testing.T) {
 	for _, model := range []string{"gpt-6.1-sol", "llama3:8b", "claude-opus-4-7@20260416", "x@pluxy/x", "x@pluxy/x:y", "x@", "a:b@c"} {
 		for _, provider := range []string{"", "pluxy/claude"} {
@@ -130,7 +115,6 @@ func TestStepTextRoundTrips(t *testing.T) {
 			}
 		}
 	}
-	// A step that reads back as written gets no escape.
 	for s, want := range map[*management.ChainStep]string{
 		{Model: "gpt-6.1-sol"}:                         "gpt-6.1-sol",
 		{Model: "llama3:8b", Accounts: []string{"a"}}:  "llama3:8b:a",
@@ -145,7 +129,6 @@ func TestStepTextRoundTrips(t *testing.T) {
 	}
 }
 
-// Exit codes and output of the client subcommands against a fake core.
 func TestCLIOutput(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer k" {
@@ -159,7 +142,6 @@ func TestCLIOutput(t *testing.T) {
 		case "POST /v0/management/client-keys":
 			w.Write([]byte(`{"key":{"id":"k2","masked":"sk******cd"},"value":"sk-new-key"}` + "\n"))
 		case "GET /v0/management/status":
-			// A newer core whose version field changed type.
 			w.Write([]byte(`{"version":5,"active":{"revision":1}}` + "\n"))
 		case "GET /v0/management/config":
 			w.WriteHeader(http.StatusUnprocessableEntity)
@@ -168,7 +150,6 @@ func TestCLIOutput(t *testing.T) {
 			w.WriteHeader(http.StatusUnprocessableEntity)
 			w.Write([]byte(`{"error":{"code":"invalid_config","message":"the settings do not parse"}}`))
 		case "PUT /v0/management/themes/t3/f":
-			// A newer core that counts a theme's bytes differently.
 			w.Write([]byte(`{"id":"t3/f","bytes":"12"}` + "\n"))
 		case "PATCH /v0/management/accounts/a%2Fb", "PATCH /v0/management/accounts/a/b":
 			var body map[string]any
@@ -222,8 +203,6 @@ func TestCLIOutput(t *testing.T) {
 		code := runCLI(args, &out, &errOut, env)
 		return out.String(), errOut.String(), code
 	}
-	// key add prints the new key on stdout and says on stderr that it is not shown again; --json
-	// prints the reply alone.
 	if out, errOut, code := run("key", "add"); code != 0 || out != "sk-new-key\n" || errOut != "Save this key now: pluxy will not print it again.\n" {
 		t.Fatalf("key add: code=%d out=%q err=%q", code, out, errOut)
 	}
@@ -233,25 +212,20 @@ func TestCLIOutput(t *testing.T) {
 	if out, _, code := run("key", "list", "--json"); code != 0 || out != `{"keys":[{"id":"k1","masked":"sk******ab"}]}`+"\n" {
 		t.Errorf("key list --json: %d %q, want the body unchanged", code, out)
 	}
-	// --json prints the reply body unchanged even when a field's type changed in a newer core.
 	if out, errOut, code := run("status", "--json"); code != 0 || out != `{"version":5,"active":{"revision":1}}`+"\n" || errOut != "" {
 		t.Errorf("status --json with a changed field type: %d %q %q, want the body unchanged", code, out, errOut)
 	}
-	// A 422 on a command that changes nothing did not refuse a change.
 	if _, errOut, code := run("config", "show"); code != 1 || !strings.Contains(errOut, "does not parse") {
 		t.Errorf("config show on a config that does not parse: %d %q, want 1 and the reason", code, errOut)
 	}
-	// So does any other command that only reads, with no mark of its own.
 	if _, errOut, code := run("settings"); code != 1 || !strings.Contains(errOut, "do not parse") {
 		t.Errorf("settings on settings that do not parse: %d %q, want 1 and the reason", code, errOut)
 	}
-	// A one-part theme ID is a usage error, not a path with an empty part.
 	for _, args := range [][]string{{"theme", "show", "default"}, {"theme", "remove", "default"}} {
 		if _, errOut, code := run(args...); code != 2 || !strings.Contains(errOut, "publisher/name") {
 			t.Errorf("%q: exit %d %q, want 2 and how to write the ID", args, code, errOut)
 		}
 	}
-	// theme add --json prints the reply body unchanged too.
 	themeFile := filepath.Join(t.TempDir(), "f.json")
 	if err := os.WriteFile(themeFile, []byte(`{"name":"F"}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -262,7 +236,6 @@ func TestCLIOutput(t *testing.T) {
 	if out, _, code := run("key", "list"); code != 0 || !strings.Contains(out, "k1") || !strings.Contains(out, "sk******ab") {
 		t.Errorf("key list: %d %q", code, out)
 	}
-	// Flags after the argument, and an ID that needs escaping.
 	if out, errOut, code := run("account", "disable", "a/b", "--json"); code != 0 || !strings.Contains(out, `"disabled":true`) {
 		t.Errorf("account disable a/b --json: %d %q %q", code, out, errOut)
 	}
@@ -289,7 +262,6 @@ func TestCLIOutput(t *testing.T) {
 	if _, _, code := run("model", "refresh", "--account", "nobody"); code != 5 {
 		t.Errorf("model refresh --account nobody: %d, want 5", code)
 	}
-	// Under soonest-reset each account shows the reset it was ranked by.
 	out, _, code := run("route", "m")
 	soon := time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC).Local().Format("2006-01-02 15:04") + " (7d window)"
 	spent := "used up until " + time.Date(2026, 11, 20, 8, 0, 0, 0, time.UTC).Local().Format(time.DateTime)
@@ -308,8 +280,6 @@ func TestCLIOutput(t *testing.T) {
 	}
 }
 
-// findCore reads the address and the management key from the config, on this machine when
-// core listens on every interface; flags and the environment win over it.
 func TestFindCore(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	cfg := `{"listen": "0.0.0.0:8499", "client_keys": ["fake-client-key-1"], "management_key": "from-config"}`
@@ -331,7 +301,6 @@ func TestFindCore(t *testing.T) {
 	}
 }
 
-// The Imports table says which setup core has brought across and when, and "no" for one it has not.
 func TestCLISetupImportsTable(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"first_run":false,"scanning":false,"scanned_at":"2026-11-19T12:00:00Z","found":{"clients":[],"sign_ins":[],"imports":[{"kind":"cliproxyapi","config":"~/.cli-proxy-api/config.yaml","auth_dir":"~/.cli-proxy-api","accounts":3,"last_import":{"at":"2026-11-20T08:30:05Z","brought":4,"changed":2,"not_brought":2}},{"kind":"cliproxyapi","config":"~/other/config.yaml","auth_dir":"~/other","accounts":1}],"core":{"listen":"127.0.0.1:8317","reachable_from_network":false}},"picks":[]}`))
@@ -353,12 +322,9 @@ func TestCLISetupImportsTable(t *testing.T) {
 	}
 }
 
-// Setup subcommands (TTY vs non-TTY, --yes, --pick, partial failure) and client show.
 func TestCLISetupAndClientShow(t *testing.T) {
 	var applied [][]string
 	var doneCalled bool
-	// The paste route's requests (path and query), so a test can tell the CLI asked core for the
-	// snippet rather than building it itself.
 	var pasteMu sync.Mutex
 	var pasteCalls []string
 	takePasteCalls := func() []string {
@@ -436,38 +402,29 @@ func TestCLISetupAndClientShow(t *testing.T) {
 		return out.String(), errOut.String(), code
 	}
 
-	// Non-terminal stdin does not prompt or apply.
 	if out, errOut, code := runWith("", false, "setup"); code != 0 || errOut != "Next: pluxy setup apply --yes installs what core suggests (pluxy/claude).\n" || !strings.Contains(out, "pluxy/claude") || len(applied) != 0 {
 		t.Fatalf("setup non-tty: code=%d out=%q err=%q applied=%v", code, out, errOut, applied)
 	}
-	// Terminal answering n does not apply.
 	if _, errOut, code := runWith("n\n", true, "setup"); code != 0 || !strings.Contains(errOut, "Apply suggested picks") || len(applied) != 0 {
 		t.Fatalf("setup tty n: code=%d err=%q applied=%v", code, errOut, applied)
 	}
-	// Terminal answering y applies suggested picks.
 	if out, _, code := runWith("y\n", true, "setup"); code != 0 || !strings.Contains(out, "done") || len(applied) != 1 || !slices.Equal(applied[0], []string{"pluxy/claude"}) {
 		t.Fatalf("setup tty y: code=%d out=%q applied=%v", code, out, applied)
 	}
-	// --yes applies without terminal.
 	applied = nil
 	if _, _, code := runWith("", false, "setup", "--yes"); code != 0 || len(applied) != 1 || !slices.Equal(applied[0], []string{"pluxy/claude"}) {
 		t.Fatalf("setup --yes: code=%d applied=%v", code, applied)
 	}
-	// setup scan --json prints body unchanged.
 	if out, _, code := runWith("", false, "setup", "scan", "--json"); code != 0 || !strings.Contains(out, `"scanning":true`) {
 		t.Fatalf("setup scan --json: %d %q", code, out)
 	}
-	// setup --yes --json prints the apply reply alone.
 	applied = nil
 	if out, _, code := runWith("", false, "setup", "--yes", "--json"); code != 0 || len(applied) != 1 || !json.Valid([]byte(out)) || !strings.HasPrefix(out, `{"results":`) {
 		t.Fatalf("setup --yes --json: code=%d out=%q applied=%v", code, out, applied)
 	}
-	// setup apply with one failing pick exits 1, prints the reply and, on stderr, an error object.
 	if out, errOut, code := runWith("", false, "setup", "apply", "--pick", "pluxy/claude", "--pick", "bad/pkg", "--json"); code != 1 || !strings.Contains(out, `"bad/pkg"`) || !strings.HasPrefix(errOut, `{"error":{"code":"failed"`) {
 		t.Fatalf("setup apply partial failure: code=%d out=%q err=%q", code, out, errOut)
 	}
-	// setup apply with no picks, no terminal and no --yes is a usage error; with --json its
-	// error is an object.
 	applied = nil
 	if _, errOut, code := runWith("", false, "setup", "apply"); code != 2 || len(applied) != 0 || !strings.Contains(errOut, "--yes") {
 		t.Fatalf("setup apply without a terminal: code=%d err=%q applied=%v", code, errOut, applied)
@@ -475,41 +432,33 @@ func TestCLISetupAndClientShow(t *testing.T) {
 	if out, errOut, code := runWith("", false, "setup", "apply", "--json"); code != 2 || out != "" || !strings.HasPrefix(errOut, `{"error":{"code":"invalid_request"`) {
 		t.Fatalf("setup apply --json without a terminal: code=%d out=%q err=%q", code, out, errOut)
 	}
-	// An API error with --json is the API's own object.
 	if _, errOut, code := runWith("", false, "logs", "--json"); code != 5 || errOut != "{\"error\":{\"code\":\"not_found\",\"message\":\"nope\"}}\n" {
 		t.Fatalf("logs --json against a 404: code=%d err=%q", code, errOut)
 	}
-	// setup done.
 	if out, _, code := runWith("", false, "setup", "done"); code != 0 || !doneCalled || !strings.Contains(out, "complete") {
 		t.Fatalf("setup done: code=%d doneCalled=%v out=%q", code, doneCalled, out)
 	}
 
-	// client show for all 5 tools, never printing the management key.
 	const placeholderHint = "Replace <client-key> with a client key: core's config file holds them, and \"pluxy key add\" makes another.\n"
 	const modelHint = "Replace <model-id> with the name of a model your accounts serve: \"pluxy model list\" lists them.\n"
 	for _, tool := range []string{"claude-code", "codex", "opencode", "pi", "omp"} {
-		// No model was asked for and this core serves none: every tool's text holds the placeholder.
 		want := placeholderHint + modelHint
 		out, errOut, code := runWith("", false, "client", "show", tool)
 		if code != 0 || errOut != want || !strings.Contains(out, srv.URL) || strings.Contains(out, "mgmt-secret") || strings.Contains(out, "Replace") {
 			t.Errorf("client show %s: code=%d err=%q out=%q", tool, code, errOut, out)
 		}
-		// The snippet came from core: one call to the tool's paste route, naming no key.
 		if got, want := takePasteCalls(), []string{"GET /v0/management/setup/clients/" + tool + "/paste"}; !slices.Equal(got, want) {
 			t.Errorf("client show %s called the paste route as %q, want %q", tool, got, want)
 		}
 	}
-	// "claude" is taken as claude-code, as "codex-cli" is taken as codex.
 	if out, errOut, code := runWith("", false, "client", "show", "claude"); code != 0 || !strings.Contains(out, srv.URL) {
 		t.Errorf("client show claude: code=%d err=%q out=%q", code, errOut, out)
 	}
 	takePasteCalls()
-	// With no tool, the usage line is followed by the tools and their names.
 	if out, errOut, code := runWith("", false, "client", "show"); code != 2 || out != "" ||
 		!strings.Contains(errOut, "usage: pluxy client show <tool>") || !strings.Contains(errOut, "claude-code") || !strings.Contains(errOut, "Claude Code") || !strings.Contains(errOut, "omp") {
 		t.Errorf("client show with no tool: code=%d err=%q out=%q", code, errOut, out)
 	}
-	// Pi's files are JSON with no comment line in them.
 	out, errOut, _ := runWith("", false, "client", "show", "pi", "--json")
 	if got, want := takePasteCalls(), []string{"GET /v0/management/setup/clients/pi/paste"}; !slices.Equal(got, want) {
 		t.Errorf("client show pi --json called the paste route as %q, want %q", got, want)
@@ -528,7 +477,6 @@ func TestCLISetupAndClientShow(t *testing.T) {
 			t.Errorf("client show pi: %s is not plain JSON: %q", f.Path, f.Content)
 		}
 	}
-	// --model is passed to core, and the text then names that model and asks for no model.
 	if out, errOut, code := runWith("", false, "client", "show", "claude-code", "--model", "gpt-demo"); code != 0 ||
 		errOut != placeholderHint || !strings.Contains(out, `"model": "gpt-demo"`) || strings.Contains(out, "<model-id>") {
 		t.Errorf("client show --model: code=%d err=%q out=%q", code, errOut, out)
@@ -536,7 +484,6 @@ func TestCLISetupAndClientShow(t *testing.T) {
 	if got, want := takePasteCalls(), []string{"GET /v0/management/setup/clients/claude-code/paste?model=gpt-demo"}; !slices.Equal(got, want) {
 		t.Errorf("client show --model called the paste route as %q, want %q", got, want)
 	}
-	// --key-id valid vs unknown.
 	const storedHint = "Replace <client-key:k1 (sk******ab)> with that key's full value from core's config file: pluxy never prints a stored key.\n"
 	if out, errOut, code := runWith("", false, "client", "show", "claude-code", "--key-id", "k1"); code != 0 || errOut != storedHint+modelHint || !strings.Contains(out, "k1") || !strings.Contains(out, "sk******ab") || strings.Contains(out, "mgmt-secret") {
 		t.Errorf("client show --key-id k1: code=%d err=%q out=%q", code, errOut, out)
@@ -555,8 +502,6 @@ func TestCLISetupAndClientShow(t *testing.T) {
 	}
 }
 
-// After pluxy setup and pluxy setup apply, one line on standard error names the next step for the
-// state core is in; once first-run setup has ended, and with --json, there is none.
 func TestCLISetupNextStep(t *testing.T) {
 	const (
 		claude  = `{"id":"pluxy/claude","kind":"provider","title":"Claude","summary":"Claude","installed":%v,"suggested":%v}`
@@ -637,7 +582,6 @@ func TestCLISetupNextStep(t *testing.T) {
 		if code != 0 || errOut != c.want || strings.Contains(out, "Next:") {
 			t.Errorf("setup, %s: code=%d stderr=%q, want %q; stdout=%q", c.name, code, errOut, c.want, out)
 		}
-		// --json prints the reply alone and asks core for nothing more.
 		cur = c.s
 		out, errOut, code = run("", false, "setup", "--json")
 		if code != 0 || errOut != "" || !json.Valid([]byte(out)) || !slices.Equal(calls, []string{"GET /setup"}) {
@@ -645,7 +589,6 @@ func TestCLISetupNextStep(t *testing.T) {
 		}
 	}
 
-	// The step named after picks are applied is the one for the state they leave.
 	for _, c := range []struct {
 		name  string
 		stdin string
@@ -664,24 +607,20 @@ func TestCLISetupNextStep(t *testing.T) {
 			t.Errorf("%s: code=%d stderr=%q, want it to end %q; stdout=%q", c.name, code, errOut, accountLine, out)
 		}
 	}
-	// Declining leaves the picks to apply, and the line says how.
 	for _, args := range [][]string{{"setup"}, {"setup", "apply"}} {
 		cur = suggested
 		if _, errOut, code := run("n\n", true, args...); code != 0 || !strings.HasSuffix(errOut, applyLine) || slices.Contains(calls, "POST /setup/apply") {
 			t.Errorf("%v on a terminal, answering n: code=%d stderr=%q calls=%v", args, code, errOut, calls)
 		}
 	}
-	// Nothing suggested is left to apply: the line is the one for the state core is in.
 	cur = withAccount
 	if out, errOut, code := run("", false, "setup", "apply", "--yes"); code != 0 || out != "no suggested picks to apply\n" || errOut != clientLine {
 		t.Errorf("setup apply --yes with nothing to apply: code=%d out=%q stderr=%q", code, out, errOut)
 	}
-	// With --json an apply prints its reply alone.
 	cur, afterApply = suggested, noAccount
 	if out, errOut, code := run("", false, "setup", "apply", "--yes", "--json"); code != 0 || errOut != "" || !strings.HasPrefix(out, `{"results":`) {
 		t.Errorf("setup apply --yes --json: code=%d out=%q stderr=%q", code, out, errOut)
 	}
-	// A core that does not answer the calls the line needs gets no line, and no error.
 	cur = state{firstRun: true}
 	old := srv.Config.Handler
 	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -696,9 +635,6 @@ func TestCLISetupNextStep(t *testing.T) {
 	}
 }
 
-// In the human Clients table of pluxy setup, a client that is not installed and not-configured
-// shows "-" in the STATE column; installed clients and non-installed clients with any other state
-// still show their state, and --json output is byte-for-byte unchanged.
 func TestCLISetupClientsTable(t *testing.T) {
 	const body = `{"first_run":false,"scanning":false,"scanned_at":"2026-11-19T12:00:00Z","found":{"clients":[` +
 		`{"id":"codex","name":"Codex CLI","installed":false,"config":"~/.codex/config.toml","state":"not-configured"},` +
@@ -758,8 +694,6 @@ func TestCLISetupClientsTable(t *testing.T) {
 	}
 }
 
-// pluxy import cpa says what core could not read in core's own words, with no error code after
-// them; the reply, its code and the exit code stay as they are.
 func TestCLIImportCPAUnreadable(t *testing.T) {
 	const body = `{"error":{"code":"invalid_request","message":"there is no file at /srv/cpa/config.yaml"}}`
 	status := http.StatusBadRequest
@@ -786,14 +720,12 @@ func TestCLIImportCPAUnreadable(t *testing.T) {
 	if out, errOut, code := run("import", "cpa", "/srv/cpa/config.yaml", "--json"); code != exitUsage || out != "" || errOut != body+"\n" {
 		t.Errorf("import cpa --json: code=%d out=%q stderr=%q, want the reply's body", code, out, errOut)
 	}
-	// Every other refusal keeps its code.
 	status = http.StatusUnprocessableEntity
 	if _, errOut, code := run("import", "cpa", "/srv/cpa/config.yaml"); code != 6 || errOut != "pluxy: there is no file at /srv/cpa/config.yaml (invalid_request)\n" {
 		t.Errorf("import cpa refused with 422: code=%d stderr=%q", code, errOut)
 	}
 }
 
-// pluxy status names the build as core's own first line does.
 func TestStatusBuildLine(t *testing.T) {
 	for _, c := range []struct{ version, commit, built, want string }{
 		{"1.2.3", "0123abc", "2026-11-10T08:00:00Z", "pluxy 1.2.3 (0123abc, 2026-11-10T08:00:00Z)\n"},
@@ -807,8 +739,6 @@ func TestStatusBuildLine(t *testing.T) {
 	}
 }
 
-// While first-run setup has not ended, core's start names where to go on: the panel when this
-// build serves one, and the command with the flags it needs to reach this core.
 func TestSetupStartLine(t *testing.T) {
 	for _, c := range []struct {
 		panel      bool
@@ -823,10 +753,8 @@ func TestSetupStartLine(t *testing.T) {
 			"first-run setup is not finished. Next: run pluxy setup"},
 		{true, "https://127.0.0.1:9000", "/etc/pluxy/config.json", "0.0.0.0:9000",
 			"first-run setup is not finished. Next: open https://127.0.0.1:9000/panel/ in a browser and sign in with the management key, or run pluxy setup --config /etc/pluxy/config.json"},
-		// A config listening on port 0 does not say where core is, so the command is given the address.
 		{false, "http://127.0.0.1:40123", "/tmp/x/config.json", "127.0.0.1:0",
 			"first-run setup is not finished. Next: run pluxy setup --config /tmp/x/config.json --url http://127.0.0.1:40123"},
-		// A path with a space stays one argument when the command is pasted.
 		{false, "http://127.0.0.1:8317", "/tmp/my files/config.json", "127.0.0.1:8317",
 			`first-run setup is not finished. Next: run pluxy setup --config "/tmp/my files/config.json"`},
 	} {
@@ -836,7 +764,6 @@ func TestSetupStartLine(t *testing.T) {
 	}
 }
 
-// A setup line says when no scan has run, rather than claiming one finished.
 func TestPrintSetupScanLine(t *testing.T) {
 	var out bytes.Buffer
 	x := &invocation{stdout: &out}
@@ -896,7 +823,6 @@ func TestUsageCLI(t *testing.T) {
 	if code != 0 || !strings.Contains(outEv, "gpt-4o") || !strings.Contains(outEv, "acct-1") {
 		t.Fatalf("pluxy usage events --before: code=%d out=%q err=%q", code, outEv, errOut)
 	}
-	// Verify query parameters passed to API.
 	if !strings.Contains(seenQueries[0], "since=30d") || !strings.Contains(seenQueries[0], "by=account") || !strings.Contains(seenQueries[0], "key=k1") {
 		t.Errorf("usage query = %q, want since=30d, by=account, key=k1", seenQueries[0])
 	}
@@ -947,7 +873,6 @@ func TestUsageEventsFailedFilter(t *testing.T) {
 		return out.String(), errOut.String(), code
 	}
 
-	// Without --failed: both failed and successful events are listed.
 	out, errOut, code := run("usage", "events")
 	if code != 0 || !strings.Contains(out, "gpt-failed") || !strings.Contains(out, "gpt-ok") {
 		t.Fatalf("pluxy usage events: code=%d out=%q err=%q", code, out, errOut)
@@ -956,7 +881,6 @@ func TestUsageEventsFailedFilter(t *testing.T) {
 		t.Errorf("without --failed, query had failed=%q", seenQueries[0].Get("failed"))
 	}
 
-	// With --failed true: only failed events are listed.
 	out, errOut, code = run("usage", "events", "--failed", "true")
 	if code != 0 || !strings.Contains(out, "gpt-failed") || strings.Contains(out, "gpt-ok") {
 		t.Fatalf("pluxy usage events --failed true: code=%d out=%q err=%q", code, out, errOut)
@@ -965,7 +889,6 @@ func TestUsageEventsFailedFilter(t *testing.T) {
 		t.Errorf("with --failed true, query failed=%q, want true", got)
 	}
 
-	// With --failed false: only successful events are listed.
 	out, errOut, code = run("usage", "events", "--failed", "false")
 	if code != 0 || !strings.Contains(out, "gpt-ok") || strings.Contains(out, "gpt-failed") {
 		t.Fatalf("pluxy usage events --failed false: code=%d out=%q err=%q", code, out, errOut)
@@ -974,15 +897,12 @@ func TestUsageEventsFailedFilter(t *testing.T) {
 		t.Errorf("with --failed false, query failed=%q, want false", got)
 	}
 
-	// Help text documents --failed with the same wording as usage export.
 	helpOut, helpErr, code := run("usage", "events", "--help")
 	if code != 0 || helpErr != "" || !strings.Contains(helpOut, "-failed") || !strings.Contains(helpOut, "only failed requests (true) or only successful ones (false)") {
 		t.Errorf("pluxy usage events --help: code=%d out=%q err=%q", code, helpOut, helpErr)
 	}
 }
 
-// theme add keeps the ID alone on standard output, so it can be piped, and says on standard error
-// that the theme is not on, unless it is or core does not say.
 func TestThemeAddSaysItIsNotOn(t *testing.T) {
 	var mu sync.Mutex
 	var requests []string
@@ -1033,13 +953,11 @@ func TestThemeAddSaysItIsNotOn(t *testing.T) {
 			t.Errorf("%s: exit %d, stdout %q, stderr %q; want 0, the ID alone, %q", c.name, code, out, errOut, c.wantErr)
 		}
 	}
-	// --json prints core's reply and nothing else, and asks core nothing more.
 	out, errOut, code, sent := run("theme", "add", file, "--json")
 	if code != 0 || out != `{"id":"t3/f","name":"F","bytes":12}`+"\n" || errOut != "" || len(sent) != 1 {
 		t.Errorf("--json: exit %d, stdout %q, stderr %q, requests %q", code, out, errOut, sent)
 	}
 
-	// A bad ID is refused here, in plain words, with no request.
 	const shape = `write it as publisher/name, such as my/paper, with each part 1 to 64 characters from a-z, 0-9 and -`
 	for id, want := range map[string]string{
 		"Bad Id":                        `theme ID "Bad Id" is not valid: ` + shape,
@@ -1053,7 +971,6 @@ func TestThemeAddSaysItIsNotOn(t *testing.T) {
 			t.Errorf("--id %q: exit %d, stdout %q, stderr %q, requests %q; want exit 2 and %q", id, code, out, errOut, sent, want)
 		}
 	}
-	// So is an ID worked out from a file whose name leaves nothing to use.
 	noName := filepath.Join(t.TempDir(), ".json")
 	if err := os.WriteFile(noName, []byte(`{}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -1063,8 +980,6 @@ func TestThemeAddSaysItIsNotOn(t *testing.T) {
 	}
 }
 
-// A command group's --help and -h list its commands on standard output, for every group; a bare
-// group and an unknown subcommand stay usage errors.
 func TestGroupHelp(t *testing.T) {
 	run := func(args ...string) (string, string, int) {
 		var out, errOut bytes.Buffer
@@ -1156,7 +1071,6 @@ func TestCLIExtAvailableNoRegistry(t *testing.T) {
 		return out.String(), errOut.String(), code
 	}
 
-	// With no registries, ext available explains why and names what to run next.
 	body = `{"registries":[]}`
 	out, errOut, code := run("ext", "available")
 	if code != exitOK || errOut != "" {
@@ -1171,13 +1085,11 @@ func TestCLIExtAvailableNoRegistry(t *testing.T) {
 		t.Errorf("ext available (no registries) printed table header: %q", out)
 	}
 
-	// --json still prints the API reply unchanged.
 	out, errOut, code = run("ext", "available", "--json")
 	if code != exitOK || errOut != "" || strings.TrimSpace(out) != `{"registries":[]}` {
 		t.Errorf("ext available --json: exit=%d stderr=%q stdout=%q", code, errOut, out)
 	}
 
-	// With a registry, ext available prints the table and not the no-registry message.
 	body = `{"registries":[{"name":"bundled","url":"/tmp/bundled/index.json","packages":[{"id":"pluxy/claude","title":"Claude","kind":"provider","tier":"pick","releases":[{"version":"0.1.0","protocol":[0],"platforms":["linux/amd64"]}]}]}]}`
 	out, errOut, code = run("ext", "available")
 	if code != exitOK || errOut != "" {
@@ -1188,7 +1100,6 @@ func TestCLIExtAvailableNoRegistry(t *testing.T) {
 	}
 }
 
-// An account that is not there is named in one wording, whichever of core's words reported it.
 func TestNameMissingAccount(t *testing.T) {
 	remove := &command{words: "account remove", args: []string{"id"}}
 	add := &command{words: "account add", args: []string{"provider"}}
@@ -1246,13 +1157,11 @@ func TestCLIMessages(t *testing.T) {
 		return out.String(), errOut.String(), code
 	}
 
-	// Top-level help includes -version and examples.
 	out, errOut, code := run(nil, "help")
 	if code != exitOK || errOut != "" || !strings.Contains(out, "pluxy -version") || !strings.Contains(out, "examples:") {
 		t.Errorf("help: code=%d err=%q out=%q", code, errOut, out)
 	}
 
-	// Leaf help uses the same usage style as group help and includes the command summary.
 	out, errOut, code = run(nil, "status", "-h")
 	if code != exitOK || errOut != "" || !strings.HasPrefix(out, "usage: pluxy status [flags]\n  core's state:") || strings.Contains(out, "Usage of") {
 		t.Errorf("status -h: code=%d out=%q err=%q", code, out, errOut)
@@ -1262,19 +1171,16 @@ func TestCLIMessages(t *testing.T) {
 		t.Errorf("account import -h: code=%d out=%q err=%q", code, out, errOut)
 	}
 
-	// Bad flag value prints one line pointing to pluxy help, not the full flag dump.
 	_, errOut, code = run(nil, "logs", "--limit", "abc")
 	if code != exitUsage || strings.Count(strings.TrimSpace(errOut), "\n") != 0 || !strings.Contains(errOut, "pluxy help logs") {
 		t.Errorf("logs --limit abc: code=%d err=%q", code, errOut)
 	}
 
-	// Flag before group subcommand says a command is missing, not unknown command "--url".
 	_, errOut, code = run(nil, "account", "--url", srv.URL, "--key", "k")
 	if code != exitUsage || !strings.Contains(errOut, "account needs a command before flags") || strings.Contains(errOut, `unknown account command "--url"`) {
 		t.Errorf("account --url: code=%d err=%q", code, errOut)
 	}
 
-	// Missing and wrong management keys explain where the key comes from, while --json stays unchanged.
 	_, errOut, code = run(nil, "status", "--url", srv.URL)
 	if code != exitRefused || !strings.Contains(errOut, "PLUXY_MANAGEMENT_KEY") || !strings.Contains(errOut, "--key") {
 		t.Errorf("missing key: code=%d err=%q", code, errOut)
@@ -1288,19 +1194,16 @@ func TestCLIMessages(t *testing.T) {
 		t.Errorf("wrong key --json: code=%d err=%q", code, errOut)
 	}
 
-	// Config-set account conflict names pluxy reload.
 	_, errOut, code = run(map[string]string{"PLUXY_URL": srv.URL, "PLUXY_MANAGEMENT_KEY": "k"}, "account", "disable", "alpha-1")
 	if code != exitChange || !strings.Contains(errOut, `"alpha-1"`) || !strings.Contains(errOut, "pluxy reload") {
 		t.Errorf("config-set account: code=%d err=%q", code, errOut)
 	}
 
-	// key remove of missing key names the key ID and pluxy key list.
 	_, errOut, code = run(map[string]string{"PLUXY_URL": srv.URL, "PLUXY_MANAGEMENT_KEY": "k"}, "key", "remove", "nope")
 	if code != exitNotFound || !strings.Contains(errOut, `"nope"`) || !strings.Contains(errOut, "pluxy key list") {
 		t.Errorf("key remove missing: code=%d err=%q", code, errOut)
 	}
 
-	// init -h hides Go's -1 sentinel; init on an existing file names pluxy serve -config.
 	var initOut, initErr bytes.Buffer
 	if code := initConfig([]string{"-h"}, &initOut, &initErr, noEnv); code != exitOK || initErr.Len() != 0 || !strings.Contains(initOut.String(), "pluxy init") || strings.Contains(initOut.String(), "(default -1)") {
 		t.Errorf("init -h: code=%d out=%q err=%q", code, initOut.String(), initErr.String())
@@ -1316,7 +1219,6 @@ func TestCLIMessages(t *testing.T) {
 	}
 }
 
-// noEnv is an environment with nothing set, for a test that must not find pluxy's home.
 func noEnv(string) string { return "" }
 
 func TestCLIExitCodesAndStreams(t *testing.T) {
@@ -1351,30 +1253,25 @@ func TestCLIExitCodesAndStreams(t *testing.T) {
 		return out.String(), errOut.String(), code
 	}
 
-	// Malformed --url is a usage error (exit 2).
 	var out, errOut bytes.Buffer
 	if code := runCLI([]string{"status", "--url", "127.0.0.1:8317", "--key", "k"}, &out, &errOut, func(string) string { return "" }); code != exitUsage || !strings.Contains(errOut.String(), "http://") {
 		t.Errorf("malformed --url: code=%d err=%q", code, errOut.String())
 	}
 
-	// Core 400 invalid_request exits 2.
 	if _, _, code := run("usage", "--since", "nonsense"); code != exitUsage {
 		t.Errorf("usage --since nonsense: code=%d, want 2", code)
 	}
 
-	// route for a model nothing serves exits 5 and prints to stderr; --json keeps core's body on stdout and exits 5 too.
 	if o, e, code := run("route", "nosuch"); code != exitNotFound || o != "" || !strings.Contains(e, "no account serves nosuch") {
 		t.Errorf("route nosuch: code=%d out=%q err=%q", code, o, e)
 	}
 	if o, e, code := run("route", "nosuch", "--json"); code != exitNotFound || !strings.Contains(e, `"not_found"`) || !strings.Contains(o, `"order":[]`) {
 		t.Errorf("route nosuch --json: code=%d out=%q err=%q", code, o, e)
 	}
-	// route with left-out accounts still prints to stdout and exits 0.
 	if o, e, code := run("route", "leftout"); code != exitOK || e != "" || !strings.Contains(o, "left out:") {
 		t.Errorf("route leftout: code=%d out=%q err=%q", code, o, e)
 	}
 
-	// help <unknown> exits 2 with one line on stderr; help serve/init exit 0 on stdout.
 	if o, e, code := run("help", "nosuch"); code != exitUsage || o != "" || strings.Count(strings.TrimSpace(e), "\n") != 0 || !strings.Contains(e, `no command "nosuch"`) {
 		t.Errorf("help nosuch: code=%d out=%q err=%q", code, o, e)
 	}
@@ -1384,7 +1281,6 @@ func TestCLIExitCodesAndStreams(t *testing.T) {
 		}
 	}
 
-	// Help asked for goes to stdout everywhere (leaf commands and init).
 	if o, e, code := run("status", "-h"); code != exitOK || e != "" || !strings.Contains(o, "-config") {
 		t.Errorf("status -h: code=%d out=%q err=%q", code, o, e)
 	}
@@ -1394,7 +1290,6 @@ func TestCLIExitCodesAndStreams(t *testing.T) {
 		t.Errorf("init -h: code=%d out=%q err=%q", code, out.String(), errOut.String())
 	}
 
-	// With --json, flag and usage errors emit JSON on stderr in core's error shape.
 	for _, args := range [][]string{
 		{"status", "--bogus", "--json"},
 		{"status", "--json", "--bogus"},
@@ -1412,7 +1307,6 @@ func TestCLIExitCodesAndStreams(t *testing.T) {
 		}
 	}
 
-	// --json success with empty 204 body prints {}.
 	for _, args := range [][]string{
 		{"theme", "remove", "t3/x", "--json"},
 		{"chain", "remove", "c1", "--json"},
@@ -1423,8 +1317,6 @@ func TestCLIExitCodesAndStreams(t *testing.T) {
 	}
 }
 
-// The panel's address in the first-run start line is this computer's own: the line after it says
-// how to open the panel from another computer, and says nothing when it can be opened already.
 func TestOtherComputerLine(t *testing.T) {
 	for _, c := range []struct {
 		name   string
@@ -1451,9 +1343,6 @@ func TestOtherComputerLine(t *testing.T) {
 	}
 }
 
-// Core's listening line prints only the URL (preserving the host family from the config when
-// unspecified, so older apps parsing everything after the prefix keep working), puts the plain
-// words on a line of their own only for an unspecified host, and uses 127.0.0.1 in the open line.
 func TestListeningAndOpenLines(t *testing.T) {
 	t.Run("listening line", func(t *testing.T) {
 		for _, c := range []struct {

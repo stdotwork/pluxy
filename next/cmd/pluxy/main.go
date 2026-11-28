@@ -1,8 +1,3 @@
-// Command pluxy is the pluxy core: pluxy serve (or pluxy with no subcommand) serves the client
-// APIs and answers through a provider extension; pluxy init writes a first config; pluxy help
-// lists the subcommands without calling core; every other subcommand is a client of a running
-// core's management API (docs/management-api.md), but for pluxy key management, which reads
-// only the config.
 package main
 
 import (
@@ -45,14 +40,10 @@ func main() {
 	case args[0] == "init":
 		os.Exit(initConfig(args[1:], os.Stdout, os.Stderr, os.Getenv))
 	default:
-		// Every other subcommand goes to runCLI (cli.go): pluxy help is answered there without
-		// calling core, pluxy key management reads only the config, and the rest are clients of a
-		// running core's management API.
 		os.Exit(runCLI(args, os.Stdout, os.Stderr, os.Getenv))
 	}
 }
 
-// serve runs core: pluxy serve, or pluxy with no subcommand.
 func serve(args []string) {
 	fs := flag.NewFlagSet("pluxy serve", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -100,9 +91,6 @@ func serve(args []string) {
 	}
 }
 
-// listen binds addr, or with fd 0 or more serves on the listening TCP socket inherited at fd.
-// The program that started core keeps its own copy of that socket, so no other program can bind
-// the address while core stops (it closes its listener as it starts draining) or after it exits.
 func listen(addr string, fd int) (net.Listener, error) {
 	if fd < 0 {
 		return net.Listen("tcp", addr)
@@ -115,8 +103,7 @@ func listen(addr string, fd int) (net.Listener, error) {
 		return nil, fmt.Errorf("-listen-fd %d: not an open file", fd)
 	}
 	// FileListener keeps a duplicate that closes on exec and the inherited descriptor is closed
-	// here, so programs core starts after this never hold the socket (run takes it before any
-	// extension starts).
+	// here, so programs core starts after this never hold the socket.
 	defer f.Close()
 	ln, err := net.FileListener(f)
 	if err != nil {
@@ -129,20 +116,11 @@ func listen(addr string, fd int) (net.Listener, error) {
 	return ln, nil
 }
 
-// initPortEnv names the port a config written at a first start listens on, in place of 8317 or
-// a free one; 0 is a free one. Only for tests, which must never take 8317 on the machine they
-// run on.
 const initPortEnv = "PLUXY_INIT_PORT"
 
-// firstStart writes a first config at configPath when there is no file there, and says where
-// it is: a new install starts with no config. It logs the file's path, never its keys.
-// With inherited set, core serves on a socket it was handed (-listen-fd), not on the address it
-// writes, so it does not name that address. inHome says configPath is pluxy's home's config,
-// found by the rule rather than named: then no first config is written while the desktop app
-// keeps a core of its own, since that would make a second pluxy beside it without being asked.
 func firstStart(configPath string, inHome, inherited bool) error {
 	if _, err := os.Stat(configPath); !errors.Is(err, fs.ErrNotExist) {
-		return nil // core reads it, and says what is wrong with it
+		return nil
 	}
 	if inHome {
 		if app, err := home.AppCoreConfig(os.Getenv); err == nil && exists(app) {
@@ -162,14 +140,14 @@ func firstStart(configPath string, inHome, inherited bool) error {
 	}
 	fc, err := core.WriteFirstConfig(configPath, port)
 	if errors.Is(err, fs.ErrExist) {
-		return nil // another first start wrote it in the meantime: core reads that one
+		return nil
 	}
 	show := stderrShows(os.Stderr)
 	var refused *home.Refusal
 	if errors.As(err, &refused) {
-		return errors.New(refused.Text(show)) // it says what is wrong and what to do
+		return errors.New(refused.Text(show))
 	}
-	if err != nil { // it names the path, which a terminal shows escaped
+	if err != nil {
 		return fmt.Errorf("no config at %s, and a first one could not be written: %s", show(configPath), show(err.Error()))
 	}
 	if inherited {
@@ -180,11 +158,7 @@ func firstStart(configPath string, inHome, inherited bool) error {
 	return nil
 }
 
-// displayListenAddr formats a bound listener address for a person to read. When the bound host
-// is unspecified (0.0.0.0, ::, or empty — Go's dual-stack tcp listener reports [::] on Linux
-// even for 0.0.0.0), it keeps the host family the config wrote (0.0.0.0 for empty or 0.0.0.0,
-// :: for ::) with the bound port, and reports everyAddress=true so callers can add plain words.
-// Specific addresses stay unchanged.
+// Go's dual-stack tcp listener reports [::] on Linux even for 0.0.0.0.
 func displayListenAddr(configured, bound string) (addr string, everyAddress bool) {
 	bHost, bPort, err := net.SplitHostPort(bound)
 	if err != nil {
@@ -214,17 +188,11 @@ func displayListenAddr(configured, bound string) (addr string, everyAddress bool
 	return net.JoinHostPort(host, bPort), true
 }
 
-// listeningLine is the first line core prints once its listener is bound: "listening on <url>"
-// with nothing after the URL (programs such as the desktop app read everything after the prefix
-// as core's base address). configured is cfg.Listen ("" when serving on an inherited -listen-fd
-// socket); bound is ln.Addr().String().
 func listeningLine(scheme, configured, bound string) string {
 	addr, _ := displayListenAddr(configured, bound)
 	return fmt.Sprintf("listening on %s://%s", scheme, addr)
 }
 
-// everyAddressLine is the plain-words line printed right after listeningLine when the bound
-// host is unspecified (0.0.0.0, ::, or empty). It returns "" for a specific address.
 func everyAddressLine(scheme, bound string) string {
 	_, every := displayListenAddr("", bound)
 	if !every {
@@ -237,23 +205,15 @@ func everyAddressLine(scheme, bound string) string {
 	return fmt.Sprintf("that is every address of this computer; on this computer open %s://127.0.0.1:%s", scheme, port)
 }
 
-// extensionPagesLine is the line core prints for its extension-pages listener: URL-only, using
-// the config's host family when unspecified.
 func extensionPagesLine(configured, bound string) string {
 	addr, _ := displayListenAddr(configured, bound)
 	return fmt.Sprintf("extension pages on http://%s", addr)
 }
 
-// setupStartLine is what core's start says while first-run setup has not ended: where to go
-// on. It names the panel only when this build serves one (panelBuilt), at local, the address
-// core is reached at on this machine, and the setup command with what it needs to find this
-// core: configArg, the config file when the command would not find it by itself ("" when it
-// would), and the address when the config's listen address does not give it (port 0, a port
-// core picked at start).
 func setupStartLine(panelBuilt bool, local, configArg, listen string) string {
 	command := "pluxy setup"
 	if configArg != "" {
-		command += " --config " + quoteArg(configArg) // one argument when the line is pasted into a shell
+		command += " --config " + quoteArg(configArg)
 	}
 	if _, port, err := net.SplitHostPort(listen); err != nil || port == "0" {
 		command += " --url " + local
@@ -264,10 +224,6 @@ func setupStartLine(panelBuilt bool, local, configArg, listen string) string {
 	return fmt.Sprintf("first-run setup is not finished. Next: open %s%s in a browser and sign in with the management key, or run %s", local, panel.Prefix, command)
 }
 
-// otherComputerLine is the line after the panel's address while first-run setup has not ended:
-// that address is this computer's own, so it says how to open the panel from another computer
-// (listen is the address pluxy serves on, file its config file, secure whether it serves HTTPS).
-// "" when another computer can already open it.
 func otherComputerLine(listen string, allowRemote bool, file string, secure bool) string {
 	host, port, err := net.SplitHostPort(listen)
 	if err != nil {
@@ -294,9 +250,6 @@ func otherComputerLine(listen string, allowRemote bool, file string, secure bool
 	}
 }
 
-// initConfig is pluxy init: it writes a first config, as a first start does, without starting
-// core, and returns the exit code. With no -config it writes config.json in pluxy's home, or
-// finds the one in the current folder already there.
 func initConfig(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
 	fs := flag.NewFlagSet("pluxy init", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -364,7 +317,7 @@ func initConfig(args []string, stdout, stderr io.Writer, getenv func(string) str
 			fmt.Fprintf(stderr, "pluxy: %s already exists. Start core with: pluxy serve -config %s, or pick another file with -config.\n", path, path)
 			return exitFailed
 		}
-		printError(stderr, false, err) // it names the path, which a terminal shows escaped
+		printError(stderr, false, err)
 		return exitFailed
 	}
 	fmt.Fprintf(stdout, "wrote %s: core listens on %s; its client key and management key are in that file\n", fc.Path, fc.Listen)
@@ -377,7 +330,6 @@ func initConfig(args []string, stdout, stderr io.Writer, getenv func(string) str
 	return exitOK
 }
 
-// defaultBundled returns bundled/index.json beside the running program when it exists.
 func defaultBundled() string {
 	exe, err := os.Executable()
 	if err != nil {
@@ -390,15 +342,12 @@ func defaultBundled() string {
 	return p
 }
 
-// run serves core on the config at configPath. byRule says no -config named it: it is
-// config.json in the current folder or in pluxy's home (defaultConfig).
 func run(configPath string, byRule, safeMode bool, watch time.Duration, bundled string, listenFD int) error {
 	if bundled == "" {
 		bundled = defaultBundled()
 	} else if abs, err := filepath.Abs(bundled); err == nil {
 		bundled = abs
 	}
-	// Core's log goes to standard error and, while the config says so, to its logs folder.
 	logs := logfile.New(core.LogsDir(configPath))
 	logOut := io.MultiWriter(os.Stderr, logs)
 	log.SetOutput(logOut)
@@ -413,7 +362,6 @@ func run(configPath string, byRule, safeMode bool, watch time.Duration, bundled 
 		}
 		ln = l
 	}
-	// Which config a run with no -config found is said, since there are two places it looks.
 	inHome := byRule && configPath != home.ConfigName
 	if inHome {
 		log.Printf("config: %s (pluxy's home)", configPath)
@@ -433,8 +381,6 @@ func run(configPath string, byRule, safeMode bool, watch time.Duration, bundled 
 		if ln != nil {
 			ln.Close()
 		}
-		// Safe mode reads the config and opens the credential store too, so it is no way past
-		// their errors.
 		var store *cred.OpenError
 		var config *core.ConfigError
 		if !safeMode && !errors.As(err, &store) && !errors.As(err, &config) {
@@ -465,13 +411,12 @@ func run(configPath string, byRule, safeMode bool, watch time.Duration, bundled 
 	c.SetPagesPort(pagesLn.Addr().(*net.TCPAddr).Port)
 	mux := http.NewServeMux()
 	mux.Handle(core.ManagementPrefix, c.Management())
-	// The panel is a page for the management API.
 	assets := panel.Assets()
 	if !panel.Built(assets) {
 		log.Print("warning: this core was built without its panel (go generate ./internal/panel builds it)")
 	}
 	ui := panel.Handler(assets, func(r *http.Request) string {
-		origin, _ := c.PagesOrigin(r.Host) // none: the panel says why where it would show a page
+		origin, _ := c.PagesOrigin(r.Host)
 		return origin
 	})
 	mux.Handle(strings.TrimSuffix(panel.Prefix, "/"), ui)
@@ -496,8 +441,6 @@ func run(configPath string, byRule, safeMode bool, watch time.Duration, bundled 
 	if tlsConfig != nil {
 		scheme = "https"
 	}
-	// Signals are handled before core says where it listens: whatever started it may ask it to
-	// stop (or reload) as soon as it has said so, and must find it draining, not killed.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if watch > 0 {
@@ -508,7 +451,7 @@ func run(configPath string, byRule, safeMode bool, watch time.Duration, bundled 
 	defer signal.Stop(hup)
 	go func() {
 		for range hup {
-			_ = c.Reload("SIGHUP") // a failure is logged and shown in status
+			_ = c.Reload("SIGHUP")
 		}
 	}()
 
@@ -521,12 +464,11 @@ func run(configPath string, byRule, safeMode bool, watch time.Duration, bundled 
 		fmt.Fprintf(os.Stderr, "pluxy: %s\n", note)
 	}
 	fmt.Fprintf(os.Stderr, "pluxy: %s\n", extensionPagesLine(cfg.ExtensionPages.Listen, pagesLn.Addr().String()))
-	// A core handed its socket was started by a program, which shows setup itself.
 	if listenFD < 0 && c.Status().FirstRun {
 		if local, err := server.LocalURL(ln.Addr().String(), tlsConfig != nil); err == nil {
 			configArg := configPath
 			if byRule || configPath == home.ConfigName {
-				configArg = "" // pluxy setup finds it as core did
+				configArg = ""
 			}
 			fmt.Fprintf(os.Stderr, "pluxy: %s\n", setupStartLine(panel.Built(assets), local, configArg, cfg.Listen))
 			if panel.Built(assets) {
@@ -544,7 +486,7 @@ func run(configPath string, byRule, safeMode bool, watch time.Duration, bundled 
 	errc := make(chan error, 2)
 	go func() {
 		if tlsConfig != nil {
-			errc <- srv.ServeTLS(ln, "", "") // the certificate comes from TLSConfig; HTTP/2 is on
+			errc <- srv.ServeTLS(ln, "", "")
 			return
 		}
 		errc <- srv.Serve(ln)
@@ -558,7 +500,7 @@ func run(configPath string, byRule, safeMode bool, watch time.Duration, bundled 
 	log.Print("shutting down")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_ = pagesSrv.Shutdown(shutdownCtx) // pages are static files: nothing to finish
+	_ = pagesSrv.Shutdown(shutdownCtx)
 	if err := srv.Shutdown(shutdownCtx); err != nil && !errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}

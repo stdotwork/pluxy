@@ -1,22 +1,8 @@
-//! OpenCode's database, read-only: its sessions with their revisions, and one session's messages.
-//!
-//! OpenCode keeps messages in `session_message` (today's table: `id`, `session_id`, `type`, `seq`,
-//! `time_created`, `time_updated`, `data`) and, in a database made before that table, in `message`
-//! (`id`, `session_id`, `time_created`, `time_updated`, `data`), which its migration copies into
-//! `session_message` under the same IDs and leaves in place. Both are read; a message in both counts
-//! once.
-//!
-//! A fork (`session_v2.fork_session_id`) copies its parent's settled rows under new IDs,
-//! `<fork event>_<seq>`, with the same `seq` (OpenCode's `session/projector.ts`); such a copy takes
-//! the key of the parent's row at that seq, followed up the fork chain, so a fork's copied history
-//! counts once. A copy whose original is gone keys as the session it was copied from and the seq.
-//!
-//! A session's revision is the sum of its message rows' count and data lengths and their latest
-//! `time_updated` (OpenCode updates a row's `time_updated` with every write), read through SQLite
-//! so a change still in the `-wal` is in it.
-//!
-//! The database is opened by `pluxy-sqlite-ro`: read-only, nothing made beside it, a link or a
-//! `-wal` or `-shm` that is one not read, errors naming no folder.
+//! OpenCode keeps messages in `session_message` and, in a database made before that table, in
+//! `message`, which its migration copies into `session_message` under the same IDs and leaves in
+//! place. A fork (`session_v2.fork_session_id`) copies its parent's settled rows under new IDs,
+//! `<fork event>_<seq>`, with the same `seq` (OpenCode's `session/projector.ts`). OpenCode updates
+//! a row's `time_updated` with every write.
 
 use crate::hash;
 use crate::message::{self, Out};
@@ -28,16 +14,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// The largest message data read, in bytes, as the old reader had it.
 const MAX_DATA: i64 = 16 << 20;
-/// Rows between looks at whether the job was cancelled.
 const CANCEL_EVERY: usize = 1024;
-/// Forks followed back at most.
 const MAX_FORKS: usize = 64;
-/// The `session_message` rows that can carry tokens.
 const TYPES: &str = "type IN ('assistant', 'compaction')";
 
-/// A session of a database and its revision.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Session {
     pub id: String,
@@ -45,13 +26,11 @@ pub struct Session {
     pub mtime_ns: i64,
 }
 
-/// A database a call opened, and its sessions by the hash of their IDs once a read needs them.
 struct Open {
     db: Db,
     by_hash: Option<HashMap<String, String>>,
 }
 
-/// The databases a call has open, kept until its end for the call's other sessions.
 #[derive(Default)]
 pub struct Cache(Mutex<HashMap<PathBuf, Open>>);
 
@@ -66,12 +45,10 @@ impl Cache {
         Ok(f(o))
     }
 
-    /// The database's sessions with their revisions.
     pub fn sessions(&self, path: &Path) -> Result<Vec<Session>, String> {
         self.with(path, |o| sessions(&o.db, None))?
     }
 
-    /// The session whose ID hashes to wanted, with its revision, when the database has it.
     pub fn find(&self, path: &Path, wanted: &str) -> Result<Option<Session>, String> {
         self.with(path, |o| {
             if o.by_hash.is_none() {
@@ -84,14 +61,12 @@ impl Cache {
         })?
     }
 
-    /// Gives out the messages of session, at its revision.
     pub fn read_session(&self, path: &Path, session: &str, out: &mut dyn Out) -> Result<(), Error> {
         self.with(path, |o| read_session(&o.db, session, out))
             .map_err(Error::internal)?
     }
 }
 
-/// The database's session IDs by their hashes.
 fn session_ids(c: &Connection) -> Result<HashMap<String, String>, String> {
     let t = tables(c);
     let mut by_hash = HashMap::new();
@@ -112,7 +87,6 @@ fn session_ids(c: &Connection) -> Result<HashMap<String, String>, String> {
     Ok(by_hash)
 }
 
-/// Which of OpenCode's tables a database has.
 struct Tables {
     current: bool,
     old: bool,
@@ -135,7 +109,6 @@ fn tables(c: &Connection) -> Tables {
     }
 }
 
-/// The sessions (all, or the one named) with their revisions, over both tables.
 fn sessions(c: &Connection, only: Option<&str>) -> Result<Vec<Session>, String> {
     let t = tables(c);
     let mut by: BTreeMap<String, (u64, i64)> = BTreeMap::new();
@@ -181,7 +154,6 @@ fn sessions(c: &Connection, only: Option<&str>) -> Result<Vec<Session>, String> 
         .collect())
 }
 
-/// Whether id is a fork's copy of the row at seq: `<fork event>_<seq>`.
 fn is_copy(id: &str, seq: i64) -> bool {
     id.matches('_').count() >= 2
         && id
@@ -189,7 +161,6 @@ fn is_copy(id: &str, seq: i64) -> bool {
             .is_some_and(|(_, n)| n == seq.to_string())
 }
 
-/// The key of the row a fork's copy at seq in session (whose parent is parent) copies.
 fn copied_key(c: &Connection, mut parent: String, seq: i64) -> Result<String, String> {
     for _ in 0..MAX_FORKS {
         let row: Option<String> = c
@@ -211,7 +182,6 @@ fn copied_key(c: &Connection, mut parent: String, seq: i64) -> Result<String, St
     Ok(hash(&["opencode-fork", &parent, &seq.to_string()]))
 }
 
-/// The session a session was forked from.
 fn fork_parent(c: &Connection, session: &str) -> Result<Option<String>, String> {
     c.query_row(
         "SELECT fork_session_id FROM session_v2 WHERE id = ?1",
@@ -223,8 +193,6 @@ fn fork_parent(c: &Connection, session: &str) -> Result<Option<String>, String> 
     .map_err(|e| e.to_string())
 }
 
-/// Gives out the messages of session in one read transaction: its revision, then each message
-/// with tokens once.
 fn read_session(c: &Connection, session: &str, out: &mut dyn Out) -> Result<(), Error> {
     let internal = |e: rusqlite::Error| Error::internal(e.to_string());
     let tx = c.unchecked_transaction().map_err(internal)?;
@@ -240,7 +208,6 @@ fn read_session(c: &Connection, session: &str, out: &mut dyn Out) -> Result<(), 
     };
     let mut seen = HashSet::new();
     let mut n = 0usize;
-    // Each message with tokens once; from the old table, only assistant messages.
     let mut give =
         |out: &mut dyn Out, key: String, data: &str, time: i64, old: bool| -> Result<(), Error> {
             n += 1;

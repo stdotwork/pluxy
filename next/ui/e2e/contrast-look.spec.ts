@@ -2,11 +2,14 @@
 // (WCAG AA) and dots and bars at 3:1 against what they sit on (WCAG 1.4.11). The pairs: the
 // navigation on the window's ground, plan pills in their four finishes, tinted notices, table
 // headings, and a limit's gauge against its track.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { measureContrast } from "./contrast";
 import { goTo, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
+const appCss = readFileSync(join(import.meta.dirname, "..", "..", "app", "src", "app.css"), "utf8");
 
 const THEMES = ["", "pluxy/terminal", "pluxy/paper"] as const; // "" is the default theme
 const APPEARANCES = ["light", "dark"] as const;
@@ -290,6 +293,69 @@ for (const theme of THEMES) {
       const list = results as { what: string; ratio: number }[];
       expect(list).toHaveLength(theme === "pluxy/terminal" ? 13 : 16);
       const low = list.filter((r) => r.ratio < GRAPHIC).map((r) => `${r.what}: ${r.ratio.toFixed(2)}:1`);
+      expect(low).toEqual([]);
+    });
+
+    test(`the first-launch starting bar clears 3:1 with reduced motion: ${name}`, async ({ page }) => {
+      await open(page, theme, appearance);
+      await page.emulateMedia({ colorScheme: appearance, reducedMotion: "reduce" });
+      await page.waitForFunction(
+        () =>
+          getComputedStyle(document.documentElement).getPropertyValue("--px-motion-duration-slow").trim() ===
+          "0ms",
+      );
+      await page.evaluate((css) => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(css);
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+        const card = document.createElement("div");
+        card.id = "first-progress-sample";
+        card.className = "focus-card";
+        card.innerHTML = '<div class="first-progress-bar"><span></span></div>';
+        document.querySelector("main")?.prepend(card);
+      }, appCss);
+      const result = await page.evaluate(`(() => {
+        ${rgbScript()}
+        const card = document.querySelector("#first-progress-sample");
+        const bar = card.querySelector(".first-progress-bar");
+        const fill = bar.firstElementChild;
+        const ground = bgOf(card);
+        const track = over(rgb(getComputedStyle(bar).backgroundColor), ground);
+        const style = getComputedStyle(fill);
+        const raw = rgb(style.backgroundColor);
+        raw[3] = Math.round(raw[3] * Number(style.opacity));
+        const painted = over(raw, track);
+        return { ratio: ratio(painted, track), animation: style.animationName };
+      })()`);
+      const { ratio, animation } = result as { ratio: number; animation: string };
+      expect(animation).toBe("none");
+      expect(ratio).toBeGreaterThanOrEqual(GRAPHIC);
+    });
+
+    test(`the Setup stepper connectors clear 3:1 against the focused ground: ${name}`, async ({ page }) => {
+      await open(page, theme, appearance);
+      await page.evaluate(() => {
+        const focus = document.createElement("div");
+        focus.id = "stepper-sample";
+        focus.className = "focus";
+        focus.innerHTML =
+          '<ol class="setup-stepper"><li data-state="done"><button type="button">1</button></li><li data-state="open"><button type="button">2</button></li><li data-state="todo"><button type="button">3</button></li></ol>';
+        document.querySelector("main")?.prepend(focus);
+      });
+      const results = await page.evaluate(`(() => {
+        ${rgbScript()}
+        const focus = document.querySelector("#stepper-sample");
+        const ground = bgOf(focus);
+        const out = [];
+        for (const li of focus.querySelectorAll(".setup-stepper > li:not(:last-child)")) {
+          const line = over(rgb(getComputedStyle(li, "::after").backgroundColor), ground);
+          out.push({ state: li.dataset.state, ratio: ratio(line, ground) });
+        }
+        return out;
+      })()`);
+      const list = results as { state: string; ratio: number }[];
+      expect(list).toHaveLength(2);
+      const low = list.filter((r) => r.ratio < GRAPHIC).map((r) => `${r.state}: ${r.ratio.toFixed(2)}:1`);
       expect(low).toEqual([]);
     });
 

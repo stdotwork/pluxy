@@ -1,9 +1,7 @@
-// The address of a pluxy that is already running, wherever it is: the form the first launch screen
-// and Where pluxy runs share.
-
+import type { ComponentChildren } from "preact";
 import { useId, useState } from "preact/hooks";
 import { Button, Notice } from "../../ui/kit/ui";
-import { addressKind, FIRST, FORM, plainError, plainReason } from "./connectionCopy";
+import { addressKind, FORM, plainError, plainReason, WHERE } from "./connectionCopy";
 import { type Connection, canChooseFiles, certificateChoose, keyEntry } from "./host";
 
 function Field(props: {
@@ -39,6 +37,15 @@ function Field(props: {
   );
 }
 
+export interface Connect {
+  fields: ComponentChildren;
+  submit: () => Promise<void>;
+  ready: boolean;
+  busy: boolean;
+  problem?: string;
+  current: boolean;
+}
+
 /** The origin of an address, as the native side keeps it, or undefined when it is none. */
 function originOf(address?: string): string | undefined {
   try {
@@ -48,22 +55,7 @@ function originOf(address?: string): string | undefined {
   }
 }
 
-/**
- * The address of a pluxy that is already running, wherever it is: the address decides whether
- * the app holds it as one on this computer or on another (addressKind), and the native key window
- * asks for the management key, so no key is ever typed here; for plain http to another computer
- * that Tailscale does not carry, that window also says who could read what is sent and asks
- * whether the person trusts the network. A failure shows one plain line above the buttons and keeps
- * what was typed. onChange gets the connection once the key is accepted; while the form holds the
- * address the app is connected to, its button says so and does nothing.
- */
-export function ConnectForm(props: {
-  connection: Connection;
-  onChange: (c: Connection) => void;
-  submit: string;
-  back?: () => void;
-}) {
-  const c = props.connection;
+export function useConnect(c: Connection, onChange: (c: Connection) => void): Connect {
   const [address, setAddress] = useState(c.mode === "managed" ? "" : (c.url ?? ""));
   const [certificate, setCertificate] = useState(c.mode === "remote" ? (c.ca_file ?? "") : "");
   const [busy, setBusy] = useState(false);
@@ -99,7 +91,7 @@ export function ConnectForm(props: {
         url: address.trim(),
         ca_file: kind.mode === "remote" && file ? file : undefined,
       });
-      if (result.status === "signed_in") props.onChange(result.connection);
+      if (result.status === "signed_in") onChange(result.connection);
       else if (result.status === "wrong_key")
         setProblem(plainReason("This management key was not accepted."));
       else if (result.status === "error")
@@ -113,15 +105,8 @@ export function ConnectForm(props: {
       setBusy(false);
     }
   }
-  return (
-    <form
-      class="connect-form"
-      aria-label={FIRST.there.title}
-      onSubmit={(e) => {
-        e.preventDefault();
-        void submit();
-      }}
-    >
+  const fields = (
+    <>
       <Field
         label={FORM.address}
         value={address}
@@ -147,18 +132,38 @@ export function ConnectForm(props: {
           )}
         </details>
       )}
-      {problem && <Notice tone="danger">{problem}</Notice>}
+    </>
+  );
+  return { fields, submit, ready: kind.ok, busy, problem, current };
+}
+
+export function ConnectForm(props: {
+  connection: Connection;
+  onChange: (c: Connection) => void;
+  submit: string;
+}) {
+  const form = useConnect(props.connection, props.onChange);
+  return (
+    <form
+      class="connect-form"
+      aria-label={WHERE.thereTitle}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void form.submit();
+      }}
+    >
+      {form.fields}
+      {form.problem && <Notice tone="danger">{form.problem}</Notice>}
       <div class="connect-actions">
-        <Button type="submit" variant={current ? "quiet" : "primary"} disabled={busy || !kind.ok || current}>
-          {busy ? FORM.waiting : current ? FORM.connected : props.submit}
+        <Button
+          type="submit"
+          variant={form.current ? "quiet" : "primary"}
+          disabled={form.busy || !form.ready || form.current}
+        >
+          {form.busy ? FORM.waiting : form.current ? FORM.connected : props.submit}
         </Button>
-        {props.back && (
-          <Button onClick={props.back} disabled={busy}>
-            {FORM.back}
-          </Button>
-        )}
       </div>
-      {!current && <p class="connect-note">{FORM.note}</p>}
+      {!form.current && <p class="connect-note">{FORM.note}</p>}
     </form>
   );
 }

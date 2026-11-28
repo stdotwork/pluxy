@@ -1,7 +1,3 @@
-//! The app's connection in each mode, against a real core with fake extensions
-//! (next/e2e/panelcore, which needs Go). No window: these drive the same connection code the
-//! window's commands use. Every core runs in a temporary folder on a random loopback port.
-
 #[path = "support/releases.rs"]
 mod releases;
 
@@ -20,7 +16,6 @@ fn next_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// A temporary folder, removed when dropped, also when a test fails.
 struct Temp(PathBuf);
 
 impl std::ops::Deref for Temp {
@@ -53,14 +48,12 @@ fn dirs(root: &Path) -> Dirs {
     }
 }
 
-/// A core run by panelcore until this is dropped.
 struct Core {
     child: Child,
     stdin: Option<ChildStdin>,
     base: String,
     key: String,
     ca: Option<String>,
-    /// Core's config file, which holds its current management key.
     config: PathBuf,
 }
 
@@ -94,7 +87,6 @@ impl Core {
         }
     }
 
-    /// This core, reached directly, not through the app.
     fn client(&self) -> Client {
         let certs = self
             .ca
@@ -108,13 +100,11 @@ impl Core {
     }
 }
 
-/// Rotates c's management key, failing the test with core's or the app's reason.
 fn rotate(c: &mut Connection) -> pluxy_app::conn::Rotation {
     c.rotate_key()
         .unwrap_or_else(|r| panic!("rotation failed: {r:?}"))
 }
 
-/// The management key in the core config at path: core saves a rotated key there first.
 fn config_key(path: &Path) -> String {
     pluxy_app::managed::management_key(path).unwrap()
 }
@@ -128,7 +118,6 @@ impl Drop for Core {
     }
 }
 
-/// The extensions core lists pages for, through the app's connection.
 fn page_extensions(c: &Connection) -> Vec<String> {
     let r = c.caller().call("GET", "/ui", None);
     assert_eq!(r.status, 200, "{r:?}");
@@ -149,7 +138,7 @@ fn alive(pid: u32) -> bool {
 }
 
 #[test]
-#[cfg(target_os = "linux")] // starts the core from /proc/self/fd
+#[cfg(target_os = "linux")]
 fn managed_runs_its_own_core_and_stops_it() {
     let root = temp("managed");
     let out = Command::new("go")
@@ -160,7 +149,6 @@ fn managed_runs_its_own_core_and_stops_it() {
         .output()
         .unwrap();
     assert!(out.status.success());
-    // The prepared core and its bundled test packages, as a signed release 1.0.0.
     let program = root.join("program");
     releases::build_core(&program, "1.0.0");
     let source = root.join("source");
@@ -186,8 +174,6 @@ fn managed_runs_its_own_core_and_stops_it() {
     assert!(target.starts_with("http://127.0.0.1:"), "{target}");
     let pid = c.core_pid().unwrap();
     assert_eq!(c.caller().call("GET", "/status", None).status, 200);
-    // A first start installs nothing; the test packages that came beside the core's program
-    // install when asked for.
     assert!(page_extensions(&c).is_empty());
     let r = c.caller().call(
         "POST",
@@ -196,19 +182,16 @@ fn managed_runs_its_own_core_and_stops_it() {
     );
     assert_eq!(r.status, 200, "{r:?}");
     assert!(page_extensions(&c).contains(&"test/alpha".to_string()));
-    // The person cannot sign out of the app's own core, nor sign in with another key.
     c.sign_out().unwrap();
     assert!(c.view().signed_in);
     assert!(c.sign_in("wrong", false).is_err());
 
-    // Quitting stops it; the next start runs it again on the same port, with the same config.
     c.stop_core();
     assert!(!alive(pid), "core {pid} still runs");
     drop(c);
     let mut c = Connection::open(dirs(&root), None);
     assert_eq!(c.view().target.as_deref(), Some(target.as_str()));
     assert_eq!(c.caller().call("GET", "/status", None).status, 200);
-    // Another mode stops the app's core too.
     let pid = c.core_pid().unwrap();
     c.change(Change {
         mode: Some(Mode::Local),
@@ -228,7 +211,6 @@ fn local_connects_to_a_running_core_and_leaves_it_running() {
     let core = Core::start(false);
     let root = temp("local");
     let mut c = Connection::open(dirs(&root), None);
-    // Only this computer, and only a key core accepts.
     let refused = c.change(Change {
         mode: Some(Mode::Local),
         url: Some("http://192.0.2.1:8400".into()),
@@ -257,7 +239,6 @@ fn local_connects_to_a_running_core_and_leaves_it_running() {
     assert!(page_extensions(&c).contains(&"test/alpha".to_string()));
     assert_eq!(c.core_pid(), None);
 
-    // Not remembered: a new start asks for the key; signing in with remember keeps it.
     drop(c);
     let mut c = Connection::open(dirs(&root), None);
     assert!(!c.view().signed_in);
@@ -270,7 +251,6 @@ fn local_connects_to_a_running_core_and_leaves_it_running() {
     assert!(!c.view().signed_in && !c.view().remembered);
     drop(c);
 
-    // The app never stopped that core.
     let direct = pluxy_app::client::Client::new(&core.base, None);
     assert_eq!(direct.call(&core.key, "GET", "/status", None).status, 200);
 }
@@ -290,7 +270,6 @@ fn remote_needs_https_and_trusts_the_given_authority_only() {
         ..Change::default()
     });
     assert!(refused.unwrap_err().contains("https"));
-    // Without its authority, TLS authentication fails without accepting the key.
     c.change(Change {
         mode: Some(Mode::Remote),
         url: Some(core.base.clone()),
@@ -316,15 +295,11 @@ fn remote_needs_https_and_trusts_the_given_authority_only() {
     assert_eq!(v.ca_file.as_deref(), Some(ca.as_str()));
     assert!(page_extensions(&c).contains(&"test/alpha".to_string()));
     drop(c);
-    // Kept: a new start connects with it.
     let c = Connection::open(dirs(&root), None);
     assert_eq!(c.caller().call("GET", "/status", None).status, 200);
     drop(c);
 }
 
-/// A rotated key is kept as the old one was, also across a restart (a new Connection on the same
-/// folders, as the app opens it at startup); the old key stops working; a failed save leaves the
-/// app on the new key and saying what to do; a call in flight with the old key goes again.
 #[test]
 fn local_rotation_keeps_the_new_key_as_the_old_one_was_kept() {
     let core = Core::start(false);
@@ -337,7 +312,6 @@ fn local_rotation_keeps_the_new_key_as_the_old_one_was_kept() {
     })
     .unwrap();
 
-    // Kept on this device.
     c.sign_in(&core.key, true).unwrap();
     let in_flight = c.caller();
     let first = rotate(&mut c);
@@ -353,7 +327,6 @@ fn local_rotation_keeps_the_new_key_as_the_old_one_was_kept() {
         Some(first.key.clone())
     );
     assert!(c.view().error.is_none());
-    // A call that left with the old key is refused, and sent again with the new one.
     assert_eq!(in_flight.call("GET", "/status", None).status, 401);
     assert_eq!(
         in_flight
@@ -366,7 +339,6 @@ fn local_rotation_keeps_the_new_key_as_the_old_one_was_kept() {
     assert!(c.view().signed_in && c.view().remembered);
     assert_eq!(c.caller().call("GET", "/status", None).status, 200);
 
-    // Not kept: it lasts until the app quits, and signs in again after a restart.
     c.sign_out().unwrap();
     c.sign_in(&first.key, false).unwrap();
     let second = rotate(&mut c);
@@ -384,10 +356,8 @@ fn local_rotation_keeps_the_new_key_as_the_old_one_was_kept() {
     );
     c.sign_in(&second.key, false).unwrap();
 
-    // A failed save: the app works on the new key, the old kept key stays on disk, and the
-    // connection says what to do; doing it recovers.
     c.sign_in(&second.key, true).unwrap();
-    #[cfg(unix)] // it makes the config read-only with Unix permission bits
+    #[cfg(unix)]
     let config = dirs(&root).config;
     #[cfg(unix)]
     {
@@ -409,7 +379,6 @@ fn local_rotation_keeps_the_new_key_as_the_old_one_was_kept() {
             Some(second.key.clone())
         );
         drop(c);
-        // After a restart the stale kept key is refused, as the connection said.
         let mut c = Connection::open(dirs(&root), None);
         assert_eq!(c.caller().call("GET", "/status", None).status, 401);
         c.sign_in(&third.key, true).unwrap();
@@ -420,10 +389,8 @@ fn local_rotation_keeps_the_new_key_as_the_old_one_was_kept() {
     }
 }
 
-/// The app's own core saves the rotated key in its config file, where the app reads it when it
-/// starts the core again.
 #[test]
-#[cfg(target_os = "linux")] // starts the core from /proc/self/fd
+#[cfg(target_os = "linux")]
 fn managed_rotation_survives_restarting_the_core() {
     let root = temp("rotate-managed");
     let out = Command::new("go")
@@ -450,15 +417,12 @@ fn managed_rotation_survives_restarting_the_core() {
     assert_eq!(Settings::load(&dirs(&root).settings()).unwrap().key, None);
     c.stop_core();
     drop(c);
-    // The core starts again on the same port, with the key from its config file.
     let c = Connection::open(dirs(&root), None);
     assert_eq!(c.caller().call("GET", "/status", None).status, 200);
     assert_eq!(direct.call(&old, "GET", "/status", None).status, 401);
     drop(c);
 }
 
-/// Sets managed mode with program as the core program, and adopts it as the window's Adopt
-/// would: the app runs only a core in its own store.
 #[cfg(target_os = "linux")]
 fn adopt(c: &mut Connection, program: &str) {
     c.change(Change {
@@ -471,7 +435,6 @@ fn adopt(c: &mut Connection, program: &str) {
     c.apply(CoreChange::Adopt { path, sha256, size }).unwrap();
 }
 
-/// panelcore's prepared core program, in root.
 #[cfg(target_os = "linux")]
 fn prepared_core(root: &Path) -> String {
     let out = Command::new("go")
@@ -486,10 +449,8 @@ fn prepared_core(root: &Path) -> String {
     program["core"].as_str().unwrap().to_string()
 }
 
-/// Start leaves a running core alone and Restart replaces it. The window's Start and the
-/// tray's use Start, so a click that races a recovery keeps the recovered core.
 #[test]
-#[cfg(target_os = "linux")] // starts the core from /proc/self/fd
+#[cfg(target_os = "linux")]
 fn start_leaves_a_live_core_alone_and_restart_replaces_it() {
     let root = temp("start");
     let program = prepared_core(&root);
@@ -498,7 +459,6 @@ fn start_leaves_a_live_core_alone_and_restart_replaces_it() {
     let first = c.core_pid().expect("the adopted core runs");
     c.resume_core().unwrap();
     assert_eq!(c.core_pid(), Some(first), "Start replaced a running core");
-    // The same measure sees a replaced core.
     c.restart_core().unwrap();
     let second = c.core_pid().expect("Restart runs a core");
     assert_ne!(second, first, "Restart kept the old core");
@@ -506,15 +466,12 @@ fn start_leaves_a_live_core_alone_and_restart_replaces_it() {
     assert_eq!(c.core_pid(), None);
 }
 
-/// A core can exit while the app is still starting, before anything can act on its exit
-/// callback. Asking the connection afterwards, as the app's setup does, schedules recovery.
 #[test]
-#[cfg(target_os = "linux")] // starts the core from /proc/self/fd
+#[cfg(target_os = "linux")]
 fn a_core_that_exits_before_anyone_watches_is_recovered() {
     use std::time::{Duration, Instant};
     let root = temp("early");
     let program = prepared_core(&root);
-    // Like the app's callback before its state exists: it reaches no connection.
     let (exited, exit) = std::sync::mpsc::channel();
     let on_exit: OnExit = std::sync::Arc::new(move || {
         let _ = exited.send(());
@@ -522,7 +479,6 @@ fn a_core_that_exits_before_anyone_watches_is_recovered() {
     let mut c = Connection::open(dirs(&root), Some(on_exit));
     adopt(&mut c, &program);
     assert_eq!(c.view().error, None, "the adopted core started");
-    // It answered the app (a core counts as started only then), and now it is gone.
     let pid = c.core_pid().expect("the adopted core runs");
     assert!(Command::new("kill")
         .args(["-KILL", &pid.to_string()])
@@ -543,7 +499,6 @@ fn a_core_that_exits_before_anyone_watches_is_recovered() {
         "{:?}",
         core.detail
     );
-    // The first of the 2, 5 and 15 second delays.
     let delay = due.duration_since(asked);
     assert!(
         delay >= Duration::from_millis(1900) && delay <= Duration::from_secs(3),
@@ -552,7 +507,6 @@ fn a_core_that_exits_before_anyone_watches_is_recovered() {
     c.stop_core();
 }
 
-/// Over https with the given authority, a kept rotated key works after a restart.
 #[test]
 fn remote_rotation_keeps_the_key_across_a_restart() {
     let core = Core::start(true);

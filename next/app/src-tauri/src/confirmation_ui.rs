@@ -6,7 +6,6 @@ fn text_view(text: &str) -> gtk::ScrolledWindow {
     text_view_of(text, 320)
 }
 
-/// text, read-only and selectable, in a scrolled area at least height pixels tall.
 fn text_view_of(text: &str, height: i32) -> gtk::ScrolledWindow {
     let label = gtk::Label::new(Some(text));
     label.set_selectable(true);
@@ -20,10 +19,6 @@ fn text_view_of(text: &str, height: i32) -> gtk::ScrolledWindow {
     scroll
 }
 
-/// A confirmation's plain words above its exact details: the words wrapped at the dialog's width,
-/// in an area as tall as they are up to `WORDS_MAX_HEIGHT` (scrolled past that, so a long
-/// description cannot push Confirm and Cancel off the screen), then `text::DETAILS` and the
-/// details in a scrolled area of their own.
 fn review_view(review: &str, details: &str) -> gtk::Box {
     let words = wrapped(review, WORDS_WIDTH_CHARS, WORDS_MAX_HEIGHT);
     let heading = gtk::Label::new(Some(text::DETAILS));
@@ -35,16 +30,11 @@ fn review_view(review: &str, details: &str) -> gtk::Box {
     b.pack_start(&text_view_of(details, 200), true, true, 0);
     b
 }
-/// The plain words' width, in characters.
 const WORDS_WIDTH_CHARS: i32 = 72;
-/// The most the plain words' area grows to, in pixels; longer words scroll.
 const WORDS_MAX_HEIGHT: i32 = 240;
 
-/// text, selectable, wrapped at width characters, so the window is measured at that width (a
-/// wrapped label with no width of its own asks for its height at one word a line, taller than any
-/// screen), in an area as tall as its lines up to max_height pixels, scrolled past that. (A
-/// scrolled area does not take its text's height here by itself, so the lines are counted.) The
-/// notice's text and a confirmation's plain words.
+/// A wrapped label with no width of its own asks for its height at one word a line, taller than
+/// any screen. A scrolled area does not take its text's height here by itself.
 fn wrapped(text: &str, width: i32, max_height: i32) -> gtk::ScrolledWindow {
     let label = gtk::Label::new(Some(text));
     label.set_line_wrap(true);
@@ -57,7 +47,6 @@ fn wrapped(text: &str, width: i32, max_height: i32) -> gtk::ScrolledWindow {
     let scroll = gtk::ScrolledWindow::new(None::<&gtk::Adjustment>, None::<&gtk::Adjustment>);
     scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
     let line = label.create_pango_layout(Some("Xg")).pixel_size().1.max(1);
-    // Lines a little shorter than the width, as wrapping breaks between words.
     let per_line = (width - 5).max(1) as usize;
     let lines: usize = text
         .split('\n')
@@ -71,13 +60,9 @@ fn wrapped(text: &str, width: i32, max_height: i32) -> gtk::ScrolledWindow {
     scroll.add(&label);
     scroll
 }
-/// The notice's text width, in characters.
 const NOTICE_WIDTH_CHARS: i32 = 60;
-/// The most the notice's text area grows to, in pixels; longer text scrolls.
 const NOTICE_MAX_HEIGHT: i32 = 320;
 
-/// Puts text in the notice window, in place of what it showed, with its Close button, which
-/// hides it and is given the focus once it shows.
 fn fill_notice(window: &gtk::Window, text: &str) -> gtk::Button {
     if let Some(child) = window.child() {
         window.remove(&child);
@@ -102,15 +87,10 @@ fn fill_notice(window: &gtk::Window, text: &str) -> gtk::Button {
     );
     body.pack_start(&buttons, false, false, 0);
     window.add(&body);
-    // Back to the size the new text asks for, not the last one's.
     window.resize(1, 1);
     close
 }
 
-/// Always host-owned, including the result of a refused page Start. Later ingress calls this
-/// with the host-resolved requester/action; a page cannot provide the notice or outcome. It has
-/// its own Close button, and Escape closes it, as a desktop without a window manager gives no
-/// other way to.
 pub(crate) fn notice(app: &tauri::AppHandle, text: String) {
     let _ = app.run_on_main_thread(move || {
         thread_local! { static NOTICE: std::cell::RefCell<Option<gtk::Window>> = const { std::cell::RefCell::new(None) }; }
@@ -186,7 +166,6 @@ pub(crate) fn request(app: &tauri::AppHandle, id: String) -> Result<(), String> 
                 }
             });
         }
-        // What will happen in plain words first, the exact details below it.
         match &details {
             Some(details) => {
                 dialog
@@ -205,7 +184,6 @@ pub(crate) fn request(app: &tauri::AppHandle, id: String) -> Result<(), String> 
         let expires = dialog.downgrade();
         let completed = std::rc::Rc::new(std::cell::Cell::new(false));
         let timed = completed.clone();
-        // Closing/expiry cannot manufacture a confirm response. The engine checks its own clock.
         gtk::glib::timeout_add_local_once(SHOWN_LIFETIME, move || {
             if timed.get() {
                 return;
@@ -214,8 +192,6 @@ pub(crate) fn request(app: &tauri::AppHandle, id: String) -> Result<(), String> 
                 d.response(gtk::ResponseType::Cancel);
             }
         });
-        // Withdrawn (its caller's call was cancelled) or otherwise no longer pending: it closes,
-        // as cancelled.
         let watched = dialog.downgrade();
         let watching = completed.clone();
         let (watch_app, watch_id) = (handle.clone(), id.clone());
@@ -244,7 +220,6 @@ pub(crate) fn request(app: &tauri::AppHandle, id: String) -> Result<(), String> 
                 quiet,
             );
             d.hide();
-            // No GTK state is queried after destroying this completed dialog.
             unsafe {
                 d.destroy();
             }
@@ -259,7 +234,6 @@ pub(crate) fn request(app: &tauri::AppHandle, id: String) -> Result<(), String> 
     .map_err(|e| e.to_string())
 }
 
-/// Native settings keep revocation out of page messages and DOM events.
 pub(crate) fn settings(app: &tauri::AppHandle) -> Result<(), String> {
     let handle = app.clone();
     app.run_on_main_thread(move || {

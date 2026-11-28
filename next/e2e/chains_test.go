@@ -18,10 +18,6 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
-// Fallback chains, as a person uses them: with every Claude account refusing, a request for a
-// Claude model gets Claude's error; after pluxy chain set adds Codex as the next step, the same
-// request is served by Codex, and the reply's headers say so; after pluxy chain remove it gets
-// Claude's error again. Two providers serving one name never pool without a chain.
 func TestChainServesFromTheNextStep(t *testing.T) {
 	var claudeCalls atomic.Int32
 	claude := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -88,7 +84,6 @@ func TestChainServesFromTheNextStep(t *testing.T) {
 		}
 	}
 
-	// No chain: the request stays on Claude, whose accounts both refuse.
 	claudeError("no chain")
 	if n := claudeCalls.Load(); n != 2 {
 		t.Errorf("Claude got %d requests, want one per account", n)
@@ -103,7 +98,6 @@ func TestChainServesFromTheNextStep(t *testing.T) {
 		t.Errorf("chain list: %s", r)
 	}
 
-	// The chain: Claude's accounts are blocked, so the request goes to step 2 at once.
 	resp, b := ask()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("with the chain: status %d, %+v", resp.StatusCode, b)
@@ -116,7 +110,6 @@ func TestChainServesFromTheNextStep(t *testing.T) {
 	if n := claudeCalls.Load(); n != 2 {
 		t.Errorf("Claude got %d requests, want still 2: its blocked accounts are not tried again", n)
 	}
-	// The usage record names the step that served.
 	code, raw := mcall(t, base, managementKey, http.MethodGet, "/usage/events", nil)
 	var events struct {
 		Events []struct {
@@ -130,13 +123,11 @@ func TestChainServesFromTheNextStep(t *testing.T) {
 	if e := events.Events[len(events.Events)-1]; e.ChainStep != 2 || e.Provider != "pluxy/codex" || e.Model != "claude-opus-5-5" {
 		t.Errorf("last usage event %+v, want chain_step 2 on pluxy/codex for claude-opus-5-5", e)
 	}
-	// pluxy route shows both steps.
 	r = runCLI(t, env, "route", "claude-opus-5-5")
 	if r.code != 0 || !strings.Contains(r.stdout, "pluxy/codex") || !strings.Contains(r.stdout, "cooling") {
 		t.Errorf("route: %s", r)
 	}
 
-	// What core refuses: more than 8 steps, a step no account serves, a step naming a chain.
 	nine := []string{"chain", "set", "too-long"}
 	for range 9 {
 		nine = append(nine, "gpt-6.1-sol")
@@ -147,7 +138,6 @@ func TestChainServesFromTheNextStep(t *testing.T) {
 			t.Errorf("%q: %s; want exit 6 (core refused it)", args, r)
 		}
 	}
-	// A provider that is not an extension's ID: chain list could not write it back.
 	if code := manage(t, base, http.MethodPut, "/chains/x", map[string]any{
 		"steps": []map[string]any{{"model": "gpt-6.1-sol", "provider": "bad"}},
 	}, nil); code != http.StatusUnprocessableEntity {
@@ -160,7 +150,6 @@ func TestChainServesFromTheNextStep(t *testing.T) {
 	if r := runCLI(t, env, "chain", "remove", "claude-opus-5-5"); r.code != 5 {
 		t.Errorf("removing a chain that is not there: %s; want exit 5", r)
 	}
-	// Without the chain, the request gets Claude's error again.
 	codexBefore := len(codex.Requests())
 	resp, _ = ask()
 	if resp.StatusCode != http.StatusTooManyRequests || len(codex.Requests()) != codexBefore {
@@ -168,15 +157,12 @@ func TestChainServesFromTheNextStep(t *testing.T) {
 	}
 }
 
-// A Claude login waiting for a new login keeps claude-opus-5-5 on Claude: the request fails and
-// names the account as needs_login, and the Codex account that also lists the name gets nothing.
 func TestNeedsLoginKeepsTheProvider(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "credentials")
 	store, err := cred.Open(cred.FileBackend{Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Priority 1: with a tie, the config's Codex account would come first and take the name.
 	if _, err := store.Create(cred.Record{ID: "claude-login", Extension: "pluxy/claude", State: cred.StateReauth, Account: route.Account{
 		Priority: 1, Models: []route.ModelEntry{{Name: "claude-opus-5-5"}},
 	},
@@ -227,9 +213,6 @@ func TestNeedsLoginKeepsTheProvider(t *testing.T) {
 	}
 }
 
-// A free-plan Codex login's credential-backed list does not name a pro model. Turning the login
-// off keeps that list: gpt-6.1-sol remains on Claude's provider and is served there, with no
-// credentialless model-list read by Codex.
 func TestDisabledFreeCodexLoginKeepsProModelOnClaude(t *testing.T) {
 	var claudeCalls atomic.Int32
 	claude := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

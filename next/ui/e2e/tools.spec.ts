@@ -16,7 +16,7 @@ test.use({ trace: "off", screenshot: "off", video: "off" });
 
 test.beforeEach(async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  await openPanel(page, core);
+  await openPanel(page, core, "/panel/#/tools");
   await signIn(page, core);
   await goTo(page, "Tools");
 });

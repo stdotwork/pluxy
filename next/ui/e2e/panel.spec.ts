@@ -566,13 +566,12 @@ test("the sign-in page fills the window, says how to open the panel without cust
   page,
 }) => {
   await open(page);
-  // The card is in the middle of the window at its own width, not in the navigation's column.
-  const card = page.locator('[data-part="card"]');
+  const card = page.locator('[data-part="focus-card"]');
   const box = await card.boundingBox();
   if (!box) throw new Error("no sign-in card");
   expect(box.width).toBeGreaterThan(300);
   expect(Math.abs(box.x + box.width / 2 - 640)).toBeLessThan(2);
-  await expect(card).toContainText("add ?safe to the URL to disable it.");
+  await expect(page.locator('main[data-part="main"]')).toContainText("add ?safe to the URL to disable it.");
 
   // Sign out is a row of General, in the panel: it asks first, and Cancel leaves the person in.
   await signIn(page, core);
@@ -592,6 +591,17 @@ test("the sign-in page fills the window, says how to open the panel without cust
   if (!again) throw new Error("no sign-in card");
   expect(Math.abs(again.x + again.width / 2 - 640)).toBeLessThan(2);
   expect(Math.abs(again.y + again.height / 2 - 400)).toBeLessThan(2);
+
+  await page.setViewportSize({ width: 1280, height: 420 });
+  const safeHint = page.getByText("add ?safe to the URL to disable it.");
+  await safeHint.scrollIntoViewIfNeeded();
+  await expect(safeHint).toBeInViewport({ ratio: 1 });
+  const [mainBox, hintBox] = await Promise.all([
+    page.locator('main[data-part="main"]').boundingBox(),
+    safeHint.boundingBox(),
+  ]);
+  if (!mainBox || !hintBox) throw new Error("missing sign-in layout box");
+  expect(hintBox.y + hintBox.height).toBeLessThanOrEqual(mainBox.y + mainBox.height + 1);
 });
 
 test("what an add came to is brought into view, and a theme from a file leaves no pasted text", async ({

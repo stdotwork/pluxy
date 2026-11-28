@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// Claude Code sends unauthenticated probes before its Messages requests. Core answers them
-// itself, and the event batch is accepted and dropped instead of reaching a provider.
 func TestClaudeCodeProbeRoutes(t *testing.T) {
 	u := newUpstream(t)
 	base := startCore(t, u)

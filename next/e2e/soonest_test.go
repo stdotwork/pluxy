@@ -14,11 +14,7 @@ import (
 	mgmt "github.com/stdotwork/pluxy/next/management"
 )
 
-// With soonest-reset, two accounts whose weekly windows end on different days: once core has read
-// their usage, new requests go to the one whose week ends first, and pluxy route shows the reset
-// each account was ranked by.
 func TestSoonestResetRoutesToTheWeekThatEndsFirst(t *testing.T) {
-	// The readings' loop ticks every 100 ms; the first refresh is due at its first tick.
 	t.Setenv("PLUXY_TEST_CHECK_INTERVAL_MS", "1500")
 	pkg := testPackageID(t, "test/soonest", "1.0.0")
 	logPath := filepath.Join(t.TempDir(), "generate.log")
@@ -32,7 +28,6 @@ func TestSoonestResetRoutesToTheWeekThatEndsFirst(t *testing.T) {
 		"extension": map[string]any{
 			"manifest": filepath.Join(pkg, "pluxy-extension.json"),
 			"accounts": []any{
-				// The later week comes first in the config, so the order is not the config's.
 				map[string]any{"id": "late", "settings": map[string]any{"weekly_resets_at": late, "generate_log": logPath}},
 				map[string]any{"id": "soon", "settings": map[string]any{"weekly_resets_at": soon, "generate_log": logPath}},
 			},

@@ -5,17 +5,11 @@ use pluxy_transactions::{json_leaves, merge_value, Merge};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 
-/// The schema OpenCode's config may name in `$schema`, and the one Apply adds when it names none.
 pub const SCHEMA: &str = "https://opencode.ai/config.json";
-/// The provider Apply writes, under `provider`.
 pub const PROVIDER: &str = "pluxy";
-/// The provider the old desktop app wrote: left alone, shown so the person can remove it.
 pub const OLD_PROVIDER: &str = "cpa-gui";
-/// The AI SDK package OpenCode loads for an OpenAI-compatible provider.
 const NPM: &str = "@ai-sdk/openai-compatible";
-/// The longest model ID or name taken (the old app's pickers' custom values).
 const TEXT_MAX: usize = 240;
-/// The most models one apply writes.
 pub const MODELS_MAX: usize = 256;
 
 /// OpenCode's parser rules: JSON with comments and trailing commas (jsonc-parser with
@@ -39,8 +33,6 @@ fn not_opencode(why: impl std::fmt::Display) -> Error {
     Error::invalid_request(format!("this is not an OpenCode config: {why}"))
 }
 
-/// A model Apply lists under the provider: its ID, the name OpenCode shows, and whether it takes
-/// attachments (images and PDFs).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Model {
     pub id: String,
@@ -48,7 +40,6 @@ pub struct Model {
     pub attachment: bool,
 }
 
-/// What Apply writes: the core's address, the client key, the models and the default one.
 #[derive(Debug)]
 pub struct Settings {
     pub base_url: String,
@@ -63,7 +54,7 @@ fn text<'a>(v: &'a Value, field: &str) -> Result<&'a str, Error> {
         .ok_or_else(|| Error::invalid_request(format!("{field} is a string")))
 }
 
-/// A model ID: 1 to 240 characters, no control characters and no `#` (OpenCode's variant mark).
+/// no `#` (OpenCode's variant mark).
 fn model_id(v: &Value, field: &str) -> Result<String, Error> {
     let m = text(v, field)?.trim();
     if m.is_empty() || m.chars().count() > TEXT_MAX || m.chars().any(|c| c.is_control() || c == '#')
@@ -76,7 +67,6 @@ fn model_id(v: &Value, field: &str) -> Result<String, Error> {
 }
 
 impl Settings {
-    /// The settings an apply's input names, with key, the secret its `key` field delivered.
     pub fn from_input(input: &Value, key: &str) -> Result<Settings, Error> {
         let base_url = text(input, "base_url")?;
         let url_ok = (base_url.starts_with("http://") || base_url.starts_with("https://"))
@@ -139,25 +129,21 @@ impl Settings {
         })
     }
 
-    /// The provider's `baseURL`: the core's OpenAI-compatible root.
     pub fn provider_url(&self) -> String {
         provider_url(&self.base_url)
     }
 }
 
-/// The OpenAI-compatible root OpenCode is given for the core at base_url.
 pub fn provider_url(base_url: &str) -> String {
     format!("{}/v1", base_url.trim_end_matches('/'))
 }
 
-/// A parsed config: its text (blank: an empty object) and syntax tree, and its value.
 pub struct Doc {
     root: CstRootNode,
     trailing_newline: bool,
     pub value: Map<String, Value>,
 }
 
-/// Refuses an object that names a key twice, at any depth, in objects and arrays alike.
 fn no_duplicates(node: &CstNode) -> Result<(), Error> {
     if let Some(o) = node.as_object() {
         let mut seen = HashSet::new();
@@ -178,8 +164,8 @@ fn no_duplicates(node: &CstNode) -> Result<(), Error> {
     Ok(())
 }
 
-/// Whether value holds `providers.pluxy`, OpenCode 2's own form of the provider, which OpenCode
-/// would use instead of the `provider.pluxy` Apply writes.
+/// `providers.pluxy`, OpenCode 2's own form of the provider, which OpenCode would use instead of
+/// `provider.pluxy`.
 pub fn has_v2_provider(value: &Map<String, Value>) -> bool {
     value
         .get("providers")
@@ -187,9 +173,6 @@ pub fn has_v2_provider(value: &Map<String, Value>) -> bool {
         .is_some_and(|p| p.contains_key(PROVIDER))
 }
 
-/// The default model a config's `model` names, as `provider/model` text, and the model when it
-/// is one of pluxy's: `model` is `provider/model` (optionally `#variant`) or
-/// `{providerID, model, variant?}`.
 fn default_model(m: Option<&Value>) -> (Option<String>, Option<String>) {
     match m {
         Some(Value::String(s)) => (
@@ -208,7 +191,6 @@ fn default_model(m: Option<&Value>) -> (Option<String>, Option<String>) {
     }
 }
 
-/// The members at path in root, refused unless an object (absent: None).
 fn object_at<'a>(
     root: &'a Map<String, Value>,
     path: &[&str],
@@ -229,9 +211,6 @@ fn object_at<'a>(
     Ok(Some(at))
 }
 
-/// The config in bytes (none, or only white space: an empty one), refused unless OpenCode would
-/// take it as its own: JSON or JSONC by OpenCode's parser rules, no key named twice, an object,
-/// `$schema`, if any, OpenCode's, and the parts Apply writes of the shapes OpenCode reads.
 pub fn parse(bytes: Option<&[u8]>) -> Result<Doc, Error> {
     let blank = bytes.is_none_or(|b| b.iter().all(u8::is_ascii_whitespace));
     if bytes.is_some_and(|b| b.starts_with(b"\xEF\xBB\xBF")) {
@@ -305,9 +284,6 @@ fn input(v: &Value) -> CstInputValue {
     }
 }
 
-/// Changes obj, whose value is now, into want: members want lacks go, members whose value differs
-/// are replaced (objects member by member), members only want has are added after the member that
-/// comes before them in want. Members left as they are keep their comments and formatting.
 fn patch(obj: &CstObject, now: &Map<String, Value>, want: &Map<String, Value>) {
     for prop in obj.properties() {
         let Some(name) = prop.decoded_name() else {
@@ -343,7 +319,6 @@ fn patch(obj: &CstObject, now: &Map<String, Value>, want: &Map<String, Value>) {
 }
 
 impl Doc {
-    /// The document's bytes once its value is want: only what differs is edited.
     pub fn edit(self, want: &Map<String, Value>) -> Vec<u8> {
         let obj = self.root.object_value_or_set();
         patch(&obj, &self.value, want);
@@ -355,9 +330,6 @@ impl Doc {
     }
 }
 
-/// The config's value once Apply has pointed OpenCode at the core through s: `$schema` first if
-/// it names none, `provider.pluxy` (its other members kept) with the package, name, address, key
-/// and exactly s's models (each one's other members kept), and `model` the default one.
 pub fn applied(now: &Map<String, Value>, s: &Settings) -> Map<String, Value> {
     let mut root = Map::new();
     if !now.contains_key("$schema") {
@@ -414,8 +386,6 @@ pub fn applied(now: &Map<String, Value>, s: &Settings) -> Map<String, Value> {
     root
 }
 
-/// The config file as Apply leaves it: before (the file now, None if there is none) with
-/// OpenCode pointed at the core through s.
 pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
     let doc = parse(before)?;
     if has_v2_provider(&doc.value) {
@@ -427,9 +397,6 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
     Ok(doc.edit(&want))
 }
 
-/// What a preview shows of the config in bytes, never the key: whether it points OpenCode at a
-/// core (at base_url, when given), the models it lists and the default one. A file with OpenCode
-/// 2's `providers.pluxy` is never `configured`: OpenCode uses that entry, not pluxy's.
 pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, Error> {
     let root = parse(bytes)?.value;
     let p = object_at(&root, &["provider", PROVIDER])?;
@@ -481,8 +448,6 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, 
     }))
 }
 
-/// A config's settings for the backup browser's diff: as `json_leaves` reads JSON; None when the
-/// bytes are not a config this tool reads.
 pub fn leaves(bytes: &[u8]) -> Option<Vec<(Vec<String>, Value)>> {
     if bytes.iter().all(u8::is_ascii_whitespace) {
         return Some(Vec::new());
@@ -491,8 +456,6 @@ pub fn leaves(bytes: &[u8]) -> Option<Vec<(Vec<String>, Value)>> {
     json_leaves(&serde_json::to_vec(&Value::Object(value)).ok()?)
 }
 
-/// The three-way merge for Clear (and for a later Apply's original), on values, written into the
-/// current document in place; refusing a config OpenCode would not take as its own first.
 pub struct Checked;
 
 impl Merge for Checked {

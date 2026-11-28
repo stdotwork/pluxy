@@ -1,18 +1,8 @@
-//! The window's commands for the app's own core versions (`cores.rs`): list them, install a
-//! release from the core source, roll back to an installed version, adopt a core program.
-//!
-//! Every change is checked first (the release's signature with the app's trust, the installed
-//! version's files, the program's digest), then shown in the native confirmation with what will
-//! run; only its confirmed, one-use token applies it. A refusal comes back to the window before
-//! any dialog. The window hears `pluxy-connection` when a change has ended, and reads how in
-//! `core_versions`.
-
 use crate::conn::{CoreChange, Versions};
 use crate::MAIN;
 use crate::{trusted, App};
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Webview};
 
-/// A change waiting for the person's confirmation.
 pub(crate) struct Pending {
     action: String,
     change: CoreChange,
@@ -68,7 +58,6 @@ pub async fn core_adopt(webview: Webview) -> Result<(), String> {
     blocking(move || ask(&app, Ask::Adopt)).await?
 }
 
-/// Checks the change and opens its native confirmation; returns once the dialog shows.
 fn ask(app: &AppHandle, ask: Ask) -> Result<(), String> {
     use crate::confirmation::{self, Action, Package};
     let st = app.state::<App>();
@@ -78,7 +67,6 @@ fn ask(app: &AppHandle, ask: Ask) -> Result<(), String> {
         if slot.is_some() {
             return Err("another core change is waiting for confirmation".into());
         }
-        // Held empty while this change is checked, so a second one waits its turn.
         *slot = Some(Pending {
             action: String::new(),
             change: CoreChange::Rollback(String::new()),
@@ -88,12 +76,9 @@ fn ask(app: &AppHandle, ask: Ask) -> Result<(), String> {
         *st.core_change.lock().unwrap() = None;
         e
     };
-    // The process HOME, as `TrustStore::current` reads it: a test-trust profile is used only
-    // there (on Windows the profile folder Tauri knows is another one).
     let home = std::env::var_os("HOME")
         .map(std::path::PathBuf::from)
         .unwrap_or_default();
-    // The checks read files and hash them: without the connection's lock, except to read it.
     let checked = (|| -> Result<(String, Package, Vec<std::path::PathBuf>, CoreChange), String> {
         match ask {
             Ask::Install(version) => {
@@ -168,8 +153,6 @@ fn ask(app: &AppHandle, ask: Ask) -> Result<(), String> {
         }
     })();
     let (what, executor, files, change) = checked.map_err(release)?;
-    // Adopting is reviewed in plain words alone; a signed release's install or rollback shows
-    // the full action.
     let plain = matches!(change, CoreChange::Adopt { .. });
     let app_package = Package {
         id: "pluxy app".into(),
@@ -183,7 +166,6 @@ fn ask(app: &AppHandle, ask: Ask) -> Result<(), String> {
         what,
         chain: vec![app_package],
         executor,
-        // A core runs with everything this user may do.
         native_tool: true,
         files,
         launch: None,
@@ -211,10 +193,6 @@ fn ask(app: &AppHandle, ask: Ask) -> Result<(), String> {
     Ok(())
 }
 
-/// What the confirmation for adopting the program at path says, in plain words: the program, its
-/// size and the start of its SHA-256 (the whole digest binds the file the dialog was opened for),
-/// what the app does with it, and that nothing vouches for it. The path's line breaks and other
-/// control and format characters show escaped, so a path cannot add lines of its own.
 pub(crate) fn adopt_what(path: &std::path::Path, size: u64, sha256: &str) -> String {
     format!(
         "Run this program as pluxy?\n\nThe app copies {} ({}, SHA-256 {}) into its own folder and runs the copy. It is not signed: use only a program you trust.",
@@ -224,7 +202,6 @@ pub(crate) fn adopt_what(path: &std::path::Path, size: u64, sha256: &str) -> Str
     )
 }
 
-/// A file's size as a person reads it, in powers of 1000 as file managers show it.
 fn size_text(bytes: u64) -> String {
     match bytes {
         b if b < 1_000 => format!("{b} bytes"),
@@ -233,12 +210,9 @@ fn size_text(bytes: u64) -> String {
     }
 }
 
-/// Waits for the confirmation's native result; only a confirmed, consumed token applies the
-/// change. Then tells the window.
 fn settle(app: &AppHandle, id: &str, name: &'static str) {
     use std::time::{Duration, Instant};
     let st = app.state::<App>();
-    // The dialog cancels itself after its lifetime; window close invalidates it sooner.
     let deadline = Instant::now() + crate::confirmation::WAIT;
     let result = loop {
         if let Some(r) = st.confirmations.lock().unwrap().take_result(id) {
@@ -274,7 +248,6 @@ fn settle(app: &AppHandle, id: &str, name: &'static str) {
             }
             Err(e) => conn.record_outcome(name, &version, "failed", Some(e)),
         },
-        // Dropping a staged release removes its copy.
         _ => conn.record_outcome(name, &version, "cancelled", None),
     }
     let v = conn.view();

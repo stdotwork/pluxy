@@ -1,17 +1,9 @@
-//! pluxy/fixture-writer: the transaction library's test fixture, never a curated tool. It writes
-//! top-level values into JSON config files through `pluxy-transactions`, as a real writer would:
-//! `preview` (read) pins the selected files or files in selected roots; `apply`, `clear` and
-//! `restore` (write: each call asks the person) write them; `status` (read) shows the applied sets
-//! and the latest recovery reports. `crash_after` makes `apply` exit after writing that many files,
-//! for the native test's crash recovery.
-
 use pluxy_program::{run, Call, Error, Handler};
 use pluxy_transactions::{data_dir, Json, Pin, Selection, Transactions};
 use serde_json::{json, Value};
 
 struct Writer;
 
-/// The input's `targets`, each read with f.
 fn targets<T>(input: &Value, f: fn(&Value) -> Result<T, Error>) -> Result<Vec<T>, Error> {
     input["targets"]
         .as_array()
@@ -21,7 +13,6 @@ fn targets<T>(input: &Value, f: fn(&Value) -> Result<T, Error>) -> Result<Vec<T>
         .collect()
 }
 
-/// before as a JSON object (a missing file is an empty one) with values set at its top level.
 fn with_values(
     before: Option<&[u8]>,
     values: &serde_json::Map<String, Value>,

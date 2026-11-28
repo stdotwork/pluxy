@@ -64,6 +64,8 @@ Settings opens on **General** and groups its topics into **This device** (**Gene
   (`#/add-account`), **Guided setup** (`#/setup`), provider quick links (**Claude**, **ChatGPT
   (Codex)**, **Gemini**, **Another service with an API key**, and **More**), a line listing detected
   coding tools (or `Next: connect a coding tool.`), and the **Point a tool at pluxy** card.
+- **Finish setting up pluxy:** after **Finish later** in Setup, a card at the top of Home lists the
+  three steps, which are done, **Continue setup** (`#/setup`) and **Hide**.
 - **Verdict strip and notices:** shows the current verdict headline and note — in priority order:
   safe mode, accounts needing you, provider status unread, nothing serving (with when the first
   waiting account returns), most 7-day requests failed, accounts waiting, or everything serving —
@@ -289,42 +291,78 @@ Settings opens on **General** and groups its topics into **This device** (**Gene
 ## Order & fallback
 
 - **Address:** `#/routing` (`data-page="routing"`), tab **Order & fallback**.
-- **Header action:** **Refresh** reloads accounts, routing rules, fallback chains, served models,
-  config format and status.
-- **Account order:** shows one section per provider that has two or more accounts, grouped by
-  priority (**First**, **Backup 1**, **Backup 2**, …; providers with one account appear in a summary
-  line below).
-  - Move sign-in accounts up or down a group with **↑** / **↓**, or drag a row onto a group or the
-    top/bottom drop edges; each move saves immediately.
-  - Config-file accounts cannot be moved here and link to **In the settings file**
-    (`#/config/source?account=<id>`).
-  - When **How a group shares requests** is set to **Split by weight**, each sign-in account shows
-    **Weight {n}**; pressing it opens an inline integer weight input (`0` excludes it, empty resets
-    to `1`, saves on Enter or blur).
-- **Fallbacks:** lists model fallback chains (`routing.chains`). Unavailable when core runs on
-  `config.yaml` (displays a notice pointing to `pluxy import cpa`).
-  - **+ Add a fallback** and **Edit** open the fallback editor: **When a tool asks for** (read-only
-    when editing), up to 8 ordered steps with **Model**, **Provider** (**Any provider** or a running
-    provider), **Only some accounts** checkboxes, **↑** / **↓**, **Remove step**, **+ Add a step**,
-    **Save**, and **Cancel**. Warns if no step names the requested model itself.
-  - **Remove…** asks for confirmation (**Remove**) before deleting the fallback chain.
-- **Rules:** each switch or select saves immediately; number and text fields save on Enter or blur.
+- **Header action and refresh:** shows `Updated {when}` and **Refresh**, which marks the kept limit
+  reads out of date and reloads accounts, routing rules, fallback chains, served models, config
+  format and status. Only limit reads refresh on their own: each is read again once it is 5 minutes
+  old (checked every 30 seconds). If a refresh fails over loaded data, a warning
+  notice names when the shown data was read and offers **Try again** to reload everything.
+- **Account order:**
+  - **Empty states:** when core has no accounts, shows **No accounts yet.** and **+ Add an
+    account** (`#/add-account`). When every provider has only one account, explains there is nothing
+    to order yet and offers **+ Add an account** (`#/add-account`).
+  - **Provider cards:** shows one card per provider with two or more accounts (sorted by provider
+    name; unreadable accounts are omitted). Each header shows the provider mark, name and account
+    count (`{count} accounts · {serving} serving`, excluding unchecked accounts). Providers with one
+    account each appear in a summary line below
+    (`One account each, so nothing to order: {providers}.`).
+  - **Priority groups:** groups each provider's accounts by priority, highest first (unset priority
+    is `0`), under **First**, **Backup 1**, **Backup 2**, and so on, each showing
+    `Priority {priority}` beside its heading.
+  - **Account rows:** each row shows the provider mark with condition dot, account name (linking to
+    `#/accounts/<id>`), condition word and reason (or `base_url` host when simply serving), plan
+    pill, two shortest request limits (read for up to 24 serving or waiting accounts, cached 5
+    minutes), and inline fix (**Sign in again**, **See what to do**, **Open Extensions**, **Turn
+    on**, or **Clear cooldown**). At most one filled primary repair button appears on the page, and
+    all repair buttons draw outlined while the fallback editor is open.
+  - **Changing order and weight:**
+    - Move a sign-in account up or down a group with **↑** or **↓** (disabled as **Already first**
+      or **Already last** when it is alone in the first or last group), or drag its handle onto
+      another group or the top or bottom drop edge (**Drop here to make a new first group** / **Drop
+      here to make a new last group**). Each move saves immediately.
+    - Config-file accounts cannot be moved here. In a provider card with both kinds, each
+      config-file row links to **In the settings file** (`#/config/source?account=<id>`). When every
+      account in a provider card comes from the settings file, handles and per-row controls are
+      omitted and one **In the settings file** link (`#/config/source`) sits in the card header.
+    - When **How a group shares requests** is set to **Split by weight**, each sign-in account shows
+      **Weight {n}** (default `1`). Pressing it opens an inline **Weight** integer input (`0` takes
+      no requests; empty resets to `1`; saves on Enter or blur; cancels on Escape).
+- **Fallbacks:** lists model fallback chains (`routing.chains`). When none exist, shows a note that
+  requests wait or fail until one of the model's accounts returns. When core runs on `config.yaml`,
+  **+ Add a fallback** is hidden and a warning notice points to `pluxy import cpa`.
+  - Each chain shows the requested model, **Edit**, **Remove…**, and its steps in order (each with
+    its provider mark when set, model name, and optional provider and `only {accounts}` limit).
+  - **+ Add a fallback** (opens below the list) and **Edit** (opens inline inside that chain's row)
+    open the editor: **When a tool asks for** (read-only when editing; on a new fallback, step 1
+    follows this name until changed), **Try, in order:** with up to 8 steps — each having **Model**
+    (picking a served model fills **Provider**), **Provider** (**Any provider** or a running
+    provider with accounts), **Only some accounts** checkboxes (shown once a provider is picked,
+    including config-file accounts), **↑** / **↓**, and **Remove step** — plus **+ Add a step**
+    (disabled at 8 steps), **Save**, and **Cancel**. Warns if no step names the requested model
+    itself.
+  - **Remove…** asks for confirmation (**Remove** / **Cancel**) before deleting the chain.
+- **Rules:** shown in a side pane. Each switch or select saves immediately, and number or text
+  fields save on Enter or blur; a brief **Saved** tick confirms each save. **Release a quiet
+  conversation after** is disabled while **Keep a conversation on one account** is off.
 
-| Rule label | Where shown | Config key ([config.md](config.md#routing)) |
-| --- | --- | --- |
-| **How a group shares requests** (**Take turns**, **Split by weight**, **Fill one first**, **Least busy first**, **Soonest reset first**) | Always | `routing.strategy` |
-| **Keep a conversation on one account** | Always | `routing.session_affinity.enabled` |
-| **Release a quiet conversation after** | **More rules** | `routing.session_affinity.ttl_ms` |
-| **Extra rounds when every account fails** | **More rules** | `routing.request_retry` |
-| **Accounts to try per round** | **More rules** | `routing.max_accounts` |
-| **Longest wait for a free account (seconds)** | **More rules** | `routing.max_wait_ms` |
-| **Rest an account after it fails** | **More rules** | `routing.disable_cooling` (inverted) |
-| **Rest after a provider error (seconds)** | **More rules** | `routing.transient_error_cooldown_ms` |
-| **Show tools when a limit resets** | **More rules** | `routing.quota_response_mode` (`usage-limit` / `retryable`) |
-| **Prefixed accounts answer only prefixed names** | **More rules** | `routing.force_model_prefix` |
+| Rule label | Where shown | Config key ([config.md](config.md#routing)) | Notes |
+| --- | --- | --- | --- |
+| **How a group shares requests** (**Take turns**, **Split by weight**, **Fill one first**, **Least busy first**, **Soonest reset first**) | Always | `routing.strategy` | Controls weight inputs in **Account order** when set to **Split by weight** |
+| **Keep a conversation on one account** | Always | `routing.session_affinity.enabled` | Keeps a conversation on the account it started on |
+| **Release a quiet conversation after** | **More rules** | `routing.session_affinity.ttl_ms` | Duration such as `1h` or `30m`; disabled while **Keep a conversation on one account** is off |
+| **Extra rounds when every account fails** | **More rules** | `routing.request_retry` | Blank (**Automatic**) lets core decide |
+| **Accounts to try per round** | **More rules** | `routing.max_accounts` | `0` tries every account |
+| **Longest wait for a free account (seconds)** | **More rules** | `routing.max_wait_ms` | `0` never waits |
+| **Rest an account after it fails** | **More rules** | `routing.disable_cooling` | Inverted: off sets `disable_cooling` to `true` |
+| **Rest after a provider error (seconds)** | **More rules** | `routing.transient_error_cooldown_ms` | `0` uses pluxy's own wait, from 1 second up to a minute; `-1` never rests |
+| **Show tools when a limit resets** | **More rules** | `routing.quota_response_mode` | On sets `usage-limit`; off sets `retryable` |
+| **Prefixed accounts answer only prefixed names** | **More rules** | `routing.force_model_prefix` | Prefixed accounts answer only names carrying their prefix |
 
-- **Spends or deletes:** **Remove…** deletes the chosen fallback chain after confirmation; nothing
-  spends from an account.
+- **Spends or deletes:** **Remove…** deletes the chosen fallback chain after confirmation
+  (**Remove** / **Cancel**). Priority moves, weight edits, rule changes, **Turn on**, and **Clear
+  cooldown** save immediately without asking first. Nothing spends from an account.
+- **Settings keys:** account `priority` and `weight` under `extensions.<id>.accounts[]`
+  ([config.md](config.md#accounts)), `routing.chains`, and the `routing.*` keys in the table
+  ([config.md](config.md#routing)).
 
 ## Activity
 
@@ -405,37 +443,45 @@ single notice linking to **Turn it on in Config** (`#/config/logging`).
 
 - **Address:** `#/tools` (`data-page="tools"`).
 - **Header action:** **Refresh** runs a fresh tool scan and reloads keys and 7-day key usage. If
-  core has never scanned, opening the page starts one scan and polls every second while it runs.
+  core has never scanned, opening the page starts one scan and polls every second while it runs. If
+  a refresh or scan fails over an already-loaded tool list, a warning notice names when the shown
+  data was read and offers **Try again**.
 - **Coding tools:** lists coding tools detected on the computer core runs on, with a summary line
   (`{installed} installed · {connected} connected · checked {when}`, plus **Detected on the
   computer pluxy runs on.** when viewed from another computer). Connected tools appear first, then
-  other installed tools; uninstalled or unchecked tools sit under **Other tools ({count})** (open
-  automatically alongside **No coding tools found.** when no tool is installed).
-  - Each row shows the tool name (**Codex** for `codex`), version (when found), state badge
+  other installed tools; uninstalled or unchecked tools sit under the **Other tools ({count})** fold
+  (open automatically alongside **No coding tools found.** when no tool is installed).
+  - Each row shows the tool's mark, name (**Codex** for `codex`), version (when found), state badge
     (**Connected**, **Installed · not connected**, **Settings need update**, **Cannot change
-    settings**, **Not installed**, or **Not checked**), settings file path, and action.
+    settings**, **Not installed**, or **Not checked**), settings file path (shortened when **Hide
+    names** is on), and action.
+  - Outside an open form, at most one filled primary button appears on the page: the first
+    installed tool with **Settings need update** that has settings to paste and no host action
+    (its **Connect** / **Connect again** or **Set up** button, unless **New key** is open), or
+    **New key** in **Keys** when no tool needs an update.
   - Tools without paste snippets (**Claude Desktop**, **Grok Build**, **Hermes Agent**) read **Set
-    up from the desktop app** (and a note below the list says the same unless all three appear as
-    rows).
+    up from the desktop app** (and a footer note says the same unless all three appear as rows).
   - Warns with an **Add an account** link (`#/add-account`) when pluxy has no accounts. On cores
-    without `GET /setup`, displays a note to use **Address for tools** and **Keys** below.
+    without `GET /setup`, displays a note to use the address and a key below.
 - **Connecting and disconnecting a tool from the panel:**
   - **Which tools:** **Claude Code** (`~/.claude/settings.json`) and **Codex**
     (`~/.codex/config.toml`), when installed on core's computer and their settings file is neither
     refused nor already connected by hand.
   - **Buttons and hint:** an unconnected eligible row shows **Connect** and **Set up by hand**,
     with a line naming the file and noting that **Connect** makes a key, writes it into that file
-    on core's computer, keeps a copy of the file as it was, and **Disconnect** puts it back. Once
-    connected by pluxy, the row shows **Disconnect** (and **Connect again** if the file later stops
-    pointing at pluxy). A tool connected by hand keeps **Set up** alone.
-  - **What Connect writes and where:** runs immediately without asking first. Core makes a client
-    key named after the tool (reusing an existing core key if the file already holds one), uses the
-    model picked in **Set up by hand** if any (otherwise the best-matching served chat model, or
-    leaves model settings alone when core serves no chat model yet), and merges pluxy's settings
-    into the tool's file in the home folder of the user core runs as. Other settings stay, except
-    that for Claude Code it removes `env.ANTHROPIC_API_KEY`, which **Disconnect** puts back. It
-    tightens the file to owner-only: `0600` for a new file, or group and other access removed from
-    an existing one:
+    on this computer (or on the computer pluxy runs on when remote), keeps a copy of the file as it
+    was, and **Disconnect** puts it back. Once connected by pluxy, the row shows **Disconnect** (and
+    **Connect again** if the file later stops pointing at pluxy), and **Set up by hand** is hidden.
+    A tool connected by hand keeps **Set up** alone.
+  - **What Connect writes and where:** runs immediately without asking first and closes any open
+    **Set up by hand** steps on success. Core makes a client key named after the tool (reusing an
+    existing core key if the file already holds one), uses the model picked in **Set up by hand** if
+    any (otherwise the best-matching served chat model, or leaves model settings alone when core
+    serves no chat model yet), and merges pluxy's settings into the tool's file in the home folder
+    of the user core runs as. Other settings stay, except that for Claude Code it removes
+    `env.ANTHROPIC_API_KEY`, which **Disconnect** puts back, and for Codex it removes `env_key` and
+    `requires_openai_auth` under `[model_providers.pluxy]`. It tightens the file to owner-only:
+    `0600` for a new file, or group and other access removed from an existing one:
     - What each tool's file gets is in [clients.md](clients.md#what-each-tool-gets).
     - Core refuses symlinks, non-regular files, files larger than 2 MiB, files or folders owned by
       another user, unexpected formats, or a file modified while being updated.
@@ -453,7 +499,7 @@ single notice linking to **Turn it on in Config** (`#/config/logging`).
     last client key. A note under the row reports whether the file was restored, merged, or
     removed.
 - **Set up by hand** / **Set up** (**Claude Code**, **Codex**, **OpenCode**, **Pi**, **Oh My Pi**;
-  toggled with **Hide**, one row open at a time): opens three inline steps:
+  toggled with **Hide**, one row open at a time): opens three inline numbered steps:
   1. **Make key** (or **Make another key** if a key with that tool's name already exists): creates
      a client key named after the tool and substitutes it directly into step 2's snippet in page
      memory only (closing its one-time notice in **Keys**, deleting the key, or leaving the page
@@ -462,21 +508,29 @@ single notice linking to **Turn it on in Config** (`#/config/logging`).
      sets the model **Connect** writes for that tool; when none are served, keeps `<model-id>` and
      links to **Models your tools can ask for** on **System**) and config file snippet(s) with
      **Copy**.
-  3. Restart the tool to load the new settings.
-- **Address for tools:** displays pluxy's base address with **Copy**, notes whether other computers
-  on your network can reach it (when viewing a local core), and links to **Addresses for other
-  programs** on **System** (`#/system`).
-- **Keys:** titled **Keys ({count})** once loaded, lists every client key with its name (and masked
-  value, or masked key if unnamed) and 7-day request count (`{count} request this week`,
-  `{count} requests this week`, or `Not used this week`). When no keys exist, shows **No keys.
-  Until there is one, any program that reaches pluxy can use it.** and **New key**.
-  - **New key:** opens a form with an optional **Name** (up to 64 characters), **Make key**, and
-    **Cancel**. Creating a key displays its full value once with **Copy** and **Close** (held only
-    in page memory until closed, deleted, or you leave the page).
-  - **Rename:** edits the key's label (`client_key_labels`, up to 64 characters; saves with
-    **Save**, cancels with **Cancel**).
-  - **Delete:** asks for confirmation (**Yes, delete** / **Cancel**) before deleting the key;
-    disabled when only one key remains.
+  3. Start the tool again so it reads the new settings.
+- **Point a tool at pluxy** (side pane, accessible region **Address for tools**): switches between
+  **OpenAI** (`/v1`), **Claude** (origin) and **Gemini** (origin) to display the matching **Base
+  URL** with **Copy** (or notes when pluxy's address is not known yet), and shows the first client
+  key's name (`Key · {name}` or **Key**) and masked value when keys exist. Below the card, when
+  viewing a local core, states **Only programs on this computer can reach it.** or **Other computers
+  on your network can reach it too.**, and links to **Addresses for other programs** on **System**
+  (`#/system`).
+- **Keys:** titled **Keys ({count})** once loaded, lists every client key with its name and masked
+  value (an unnamed key shows as `Key {masked}`, with no second line), 7-day request count
+  (`{count} request this week`, `{count} requests this week`, or `Not used this week`), and an
+  actions menu button (`Actions for {name}`). When no keys exist, shows **No keys. Until there is
+  one, any program that reaches pluxy can use it.** and **New key**. While keys are listed, a footer
+  note says a key is shown only once, when it is made.
+  - **New key:** opens an inline form with an optional **Name** (up to 64 characters), **Make key**,
+    and **Cancel**. Creating a key displays its full value once with **Copy** and **Close** (held
+    only in page memory until closed, deleted, or you leave the page).
+  - **Rename** (in the row's actions menu): opens an inline input (up to 64 characters) with
+    **Save** and **Cancel** to edit the key's label (`client_key_labels`). If core answers that it
+    cannot rename keys, **Rename** is hidden and a notice says so.
+  - **Delete** (in the row's actions menu): disabled when only one key remains (with a row note to
+    add another key first). Otherwise opens an inline confirmation (**Yes, delete** / **Cancel**)
+    before deleting the key.
 - **Spends or deletes:** nothing spends from an account. **Connect** and **Disconnect** write or
   revert the tool's settings file on core's computer immediately without asking first (**Connect**
   creates a client key and backs up the original file; **Disconnect** restores, merges, or removes
@@ -489,32 +543,48 @@ single notice linking to **Turn it on in Config** (`#/config/logging`).
 
 Settings lists its pages as topics in three groups: **This device** (**General**, **Themes**),
 **pluxy** (**Config**, **Extensions**, **Logs**, **System**, **Setup**), and **From extensions**
-(pages added by running extensions).
+(pages added by running extensions). In narrow windows (below 820 px), the topics list switches to a
+dropdown above the page.
+
+**General**, **Themes**, and the **Settings** tab of **Config** include a **Search settings** box at
+the top of the column that filters rows by label, description, note, and config key (showing
+`No setting matches that.` when nothing matches). Rows that save on change show **Saving…** while
+saving and a brief **Saved** tick after saving, or revert to the saved value with an error under the
+row if saving fails.
 
 ### General
 
 - **Address:** `#/settings` (`data-page="settings"`), group **This device**.
-- What it sets (kept in this browser, each saved at once):
-  - **Appearance:** **Light**, **Dark**, or **Follow the system**. When the active theme supports
-    only one appearance, displays a notice linking to **Themes**.
-  - **Hide names:** masks account e-mail addresses, names, IDs and key labels on screen across every
-    page (does not mask copied text or downloaded files) and adds the **Names hidden** button to the
-    header strip.
-  - **Sign out:** asks for confirmation, then removes the management key from browser storage and
-    returns to the sign-in screen.
+- **Search:** **Search settings** filters the rows on this page.
+- What it sets (kept in this browser, each saved at once with a brief **Saved** tick):
+  - **Appearance** (under **Look**): **Light**, **Dark**, or **Follow the system**. When the active
+    theme supports only one appearance, states that it is dark only or light only and links to
+    **Themes** (`#/themes`).
+  - **Hide names** (under **Privacy**): masks account e-mail addresses, names, IDs and key labels on
+    screen across every page (does not mask copied text or downloaded files) and adds the **Names
+    hidden** button to the header strip.
+  - **Sign out** (under **This browser**): asks for confirmation (**Yes, sign out** / **Cancel**),
+    then removes the management key from browser storage and returns to the sign-in screen.
 - **Spends or deletes:** **Sign out** clears the stored management key from this browser after
-  confirmation.
+  confirmation (**Yes, sign out** / **Cancel**).
 
 ### Themes
 
 - **Address:** `#/themes` (`data-page="themes"`), group **This device**. See [themes.md](themes.md)
   for the theme file format, tokens, hooks and T3 Code compatibility.
-- **Theme** (stored in core, shared across all windows): lists the built-in themes (**Default**,
-  **Terminal**, **Paper**) and any added themes. Selecting a theme applies and saves it immediately.
+- **Search:** **Search settings** filters the **Layout** and **Custom CSS** rows on this page.
+- **Theme** (stored in core, shared across all windows; everything below it is for this device
+  only): shows a grid of visual preview cards for built-in themes (**Default**, **Terminal**,
+  **Paper**) and any added themes. Each card renders a miniature preview (split light and dark for
+  dual-appearance themes), five palette dots, the theme's name, description, and appearance support
+  (**Light and dark**, **Light only**, or **Dark only**). Selecting a card applies and saves that
+  theme immediately. Unusable stored themes appear as unselectable cards explaining the error, with
+  **Remove** (**Yes, remove {name}** / **Cancel**).
   - **Save theme file:** downloads the active theme's JSON file.
-  - **Remove:** shown for user-added themes (and unusable stored themes); asks for confirmation
-    (**Yes, remove {name}**) before deleting the theme from core and reverting to Default.
-- **Layout** (device-local; overrides the active theme until you press **Reset layout**):
+  - **Remove:** shown for user-added themes; asks for confirmation (**Yes, remove {name}** /
+    **Cancel**) before deleting the theme from core and reverting to Default.
+- **Layout** (device-local; overrides the active theme until you press **Reset layout**; marks the
+  active theme's own default with `· theme` and flashes **Saved** on change):
   - **Frame:** **Inset**, **Flat**
   - **Navigation:** **Sidebar**, **Rail**, **Top**
   - **Width:** **Wide**, **Full**, **Narrow**
@@ -522,71 +592,91 @@ Settings lists its pages as topics in three groups: **This device** (**General**
   - **Tabs:** **Top**, **Side**
   - **Details:** **Beside**, **Below**
   - **Lists:** **Table**, **Cards**
-- **Add a theme:** upload a `.json` file (**Theme file**, checked against the 256 KiB limit before
-  reading) or paste JSON into **Or paste a theme file** and press **Add**. Valid themes are stored
-  in core and turned on immediately.
+- **Add a theme:** drop a `.json` file onto the drop area (**Drop a theme file here, or choose
+  one.**), pick one with **Theme file** (checked against the 256 KiB limit before reading), or paste
+  JSON into **Or paste a theme file** and press **Add** (**Adding…** while saving). Accepts pluxy or
+  T3 Code `.json` theme files; valid themes are stored in core and turned on immediately (replacing
+  a stored theme with the same ID).
 - **Custom CSS** (device-local):
-  - **Custom CSS** switch: turns both the theme's CSS and your own CSS on or off (if custom CSS
-    hides this switch, reload with `?safe`).
+  - **Custom CSS** switch: turns both the theme's own CSS (noted when the active theme includes CSS)
+    and your own CSS on or off (flashes **Saved**; if custom CSS hides this switch, reload with
+    `?safe`).
   - **Your CSS:** applies as you type on top of every theme.
-- **Spends or deletes:** **Remove** deletes a stored theme from core after confirmation.
+- **Spends or deletes:** **Remove** deletes a stored theme from core after confirmation (**Yes,
+  remove {name}** / **Cancel**).
 
 ### Config
 
 - **Address:** `#/config` (**Settings** tab) and `#/config/source` (**Settings file** tab;
-  `?account=<id>` highlights that account in the editor), `data-page="config"`, group **pluxy**.
-- **Top notices:** warns if the settings file on disk does not parse (disabling Settings controls
-  with **Try again**) or if core rejected the latest reload and is running the previous version.
-- **Settings tab** (switches save immediately; text and number fields save on Enter or blur):
+  `?account=<id>` highlights and scrolls to that account in the editor), `data-page="config"`, group
+  **pluxy**. `#/config/network` and `#/config/logging` open the **Settings** tab scrolled to that
+  section; `#/config/common` also opens **Network**, and `#/config/connectivity` and
+  `#/config/advanced` open **Keys**.
+- **Top notices:** warns if the settings file on disk does not parse (disabling **Settings**
+  controls with **Try again**, while keeping links to **Order & fallback** and **Tools** usable) or
+  if core rejected the latest reload and is running the previous version. If a settings refresh
+  fails over loaded data, shows a stale warning notice with **Try again**.
+- **Settings tab:** includes **Search settings** at the top. Each row displays its config key in the
+  current file format (`config.json` or `config.yaml`). Switches save immediately; text and number
+  fields save on Enter or blur; each row shows **Saving…** while saving and a brief **Saved** tick
+  after saving.
 
 | Section | Label | Config key ([config.md](config.md)) | Notes |
 | --- | --- | --- | --- |
 | **Network** | **Outbound proxy** | `proxy_url` | Shows saved proxy without password; changing the address requires re-entering credentials if a password was saved |
 | **Network** | **Account order, retries and cooldowns** | — | **Open Order & fallback** links to `#/routing` |
 | **Other computers** | **Let other computers manage pluxy** | `management_allow_remote` | Takes effect at once; asks (**Turn off** / **Keep it on**) before disabling when accessed remotely |
-| **Other computers** | **Address pluxy listens on** | `listen` | Takes effect on next start; asks (**Save the address** / **Do not change it**) if the new host or port could lock out the current session |
+| **Other computers** | **Address pluxy listens on** | `listen` | Takes effect on next start (notes current and pending addresses once changed, and warns if non-loopback while remote management is off); asks (**Save the address** / **Do not change it**) if the new host or port could lock out the current session |
 | **Logging** | **Write pluxy's log to a file** | `logs.to_file` | Required to view **pluxy's log** on **Logs** |
 | **Logging** | **Largest log size (MB)** | `logs.max_total_size_mb` | `0` means no limit |
 | **Logging** | **Failed requests to keep** | `logs.error_logs_max_files` | `0` keeps all |
 | **Logging** | **Keep a record of requests** | `usage.enabled` | Controls recording for **Home** and **Activity** |
 | **Logging** | **Log every request** | `logs.request_log` | While on, the **Failed requests** tab on **Logs** lists none; open logs by trace ID |
 | **Keys** | **Keys for coding tools** | — | **Open Tools** links to `#/tools` |
-| **Keys** | **Management key** (**Replace key**) | `management_key` | Asks (**Yes, replace key**), generates a new random key, signs this browser in with it, and shows it once with **Copy** and **Close** (other windows and commands must sign in again) |
+| **Keys** | **Management key** (**Replace key**) | `management_key` | Asks (**Yes, replace key** / **Cancel**), generates a new random key, signs this browser in with it, and shows **New management key** once with **Copy** and **Close** (other windows and commands must sign in again) |
 
 - **Settings file tab:** edits the raw `config.json` (or `config.yaml`) with secrets shown as
   placeholders (leaving a placeholder unchanged preserves the secret).
-  - **Find in file** with **Previous** and **Next**.
+  - **Find in file** with **Previous**, **Next**, and match count.
   - **Check for mistakes:** validates the draft with core without saving.
-  - **Review and save:** opens a line diff (masking any newly typed secrets) before **Save**.
-  - **Refresh:** reloads from disk (asks before discarding unsaved edits).
-  - **Discard edits:** reverts the editor to the last loaded file.
+  - **Review and save** (shown when you have unsaved edits): opens **Review changes** with a line
+    diff (**Removed** / **Added**, masking any newly typed secrets) before **Save** or **Cancel**.
+  - **Refresh:** reloads from disk (asks **Discard your edits and refresh the file?** with
+    **Refresh** / **Cancel** before discarding unsaved edits).
+  - **Discard edits** (shown when you have unsaved edits): reverts the editor to the last loaded
+    file.
   - Leaving the tab or page with unsaved edits asks (**Leave** / **Stay**).
-- **Spends or deletes:** **Replace key** invalidates the previous management key after confirmation;
-  **Save** overwrites the config file after diff review.
+- **Spends or deletes:** **Replace key** invalidates the previous management key after confirmation
+  (**Yes, replace key** / **Cancel**); **Save** overwrites the config file after diff review.
 
 ### Extensions
 
 - **Address:** `#/extensions` (`data-page="extensions"`), group **pluxy**.
 - **Header action:** **Refresh** reloads installed packages, running status and registries. Polls
-  every 1.5 seconds while any extension is in state **Starting**. Displays a warning notice when
-  core runs with `pluxy serve -safe-mode`.
-- **Installed:** lists installed extensions with provider name, package ID, version and state badge.
-  Selecting an extension opens its detail view:
+  installed packages and status every 1.5 seconds while any extension is in state **Starting**.
+  Displays a warning notice when core runs with `pluxy serve -safe-mode`.
+- **Installed:** lists installed extensions with an initial mark, provider name, package ID, version
+  and state badge (or **No extensions yet** when none are installed). Selecting an extension opens
+  its detail view:
   - Facts: **State**, **Version**, **Installed from**, **Installed**, **Checksum** (first 16 hex
-    chars), **Why it stopped** (if any), and for each running process copy: **Process ID**,
-    **Requests now**, **Restarts**, and **Last error**.
+    chars), **Why it stopped** (if any), and for each running process copy (older draining versions
+    labelled **Finishing requests on the version before**): **Process ID**, **Requests now**,
+    **Restarts**, and **Last error**.
   - **Settings** form (when enabled and the extension declares a settings schema): saves
     extension-specific settings with **Save** (secret fields show `A value is set.` with a **Clear
     {label}** checkbox).
-  - **Turn off** / **Turn on:** stops or starts the extension program (its accounts stop taking
-    requests while off, but are kept).
-  - **Remove:** asks for confirmation, then deletes the extension program while keeping its
-    accounts.
+  - **Turn off** / **Turn on:** stops or starts the extension program immediately without asking
+    first (its accounts stop taking requests while off, but are kept).
+  - **Remove:** asks for confirmation (**Yes, remove** / **Cancel**), then deletes the extension
+    program while keeping its accounts.
 - **Available to install:** lists uninstalled packages from `packages.registries` (and the bundled
-  registry) with **Install**. Warns individually for any registry that could not be read; links to
-  **Open the settings file** (`#/config/source`) when no registry is configured.
+  registry) with mark, provider name, package ID, version and **Install** (**Installing…** while
+  installing). Shows `Every extension on offer is installed.` when none remain. Warns individually
+  for any registry that could not be read; links to **Open the settings file** (`#/config/source`)
+  when no registry is configured.
 - **Spends or deletes:** **Remove** deletes the installed extension package after confirmation
-  (accounts stay).
+  (**Yes, remove** / **Cancel**); accounts stay. **Turn off**, **Turn on**, and **Install** run
+  immediately without asking first.
 - **Settings keys:** `packages.registries` ([config.md](config.md#packages)).
 
 ### Logs
@@ -600,8 +690,8 @@ Settings lists its pages as topics in three groups: **This device** (**General**
     memory.
   - **Find in log** and **Show** (**All lines**, **Warnings**, **Errors**) filter the loaded lines.
   - **Download:** saves the currently shown lines as `pluxy-log.txt` (unmasked).
-  - **Clear log:** asks for confirmation (**Yes, clear**) and deletes core's log file; failed
-    request logs stay.
+  - **Clear log:** asks for confirmation (**Yes, clear** / **Cancel**) and deletes core's log file;
+    failed request logs stay.
   - When `logs.to_file` is off, shows **Turn on file logging** (enables `logs.to_file` in one click)
     and **Logging settings** (`#/config/logging`).
 - **Failed requests** (tab):
@@ -612,7 +702,8 @@ Settings lists its pages as topics in three groups: **This device** (**General**
     that request's log.
   - Opening a log shows **Download** and **Copy trace ID** above the log text. Logs larger than 2
     MiB cannot be shown or downloaded in the panel (read them in core's `logs` folder).
-- **Spends or deletes:** **Clear log** deletes core's log file after confirmation.
+- **Spends or deletes:** **Clear log** deletes core's log file after confirmation (**Yes, clear** /
+  **Cancel**).
 - **Settings keys:** `logs.to_file`, `logs.max_total_size_mb`, `logs.error_logs_max_files`,
   `logs.request_log` ([config.md](config.md#logs)).
 
@@ -621,15 +712,17 @@ Settings lists its pages as topics in three groups: **This device** (**General**
 - **Address:** `#/system` (`data-page="system"`), group **pluxy**.
 - **Header action:** **Refresh** reloads status and served models. Shows a warning notice when core
   runs with `pluxy serve -safe-mode`.
-- **About:** shows **Version** (and 12-character commit hash), **Built** timestamp, **Address** with
-  **Copy**, and **Settings file** (whether the latest file is in use, or why reload refused it).
-- **Models your tools can ask for:** lists served models grouped by provider and extension ID, with
-  **Model** (and **Copy**), **Also called** (aliases), and **Accounts**. When none are served, links
-  to **Open Accounts** (`#/accounts`) and **Open Extensions** (`#/extensions`).
-- **Addresses for other programs:** lists base URLs with **Copy** for **OpenAI API**
-  (`<origin>/v1`), **Anthropic (Claude) API** (`<origin>`), **Gemini API** (`<origin>`), **Codex
-  with an API key** (`<origin>/v1`), and **Codex signed in with ChatGPT**
-  (`<origin>/backend-api/codex`), and links to **Tools** (`#/tools`).
+- **About:** shows **Version** (and 12-character commit hash), **Built** timestamp (or **Unknown**),
+  **Address** with **Copy**, and **Settings file** (whether the latest file is in use, or why reload
+  refused it).
+- **Models your tools can ask for:** shows the total model count in its header and lists served
+  models grouped by provider and extension ID (with each group's model count), with **Model** (and
+  **Copy**), **Also called** (aliases), and **Accounts**. When none are served, shows **No models
+  yet** with **Open Accounts** (`#/accounts`) and **Open Extensions** (`#/extensions`).
+- **Addresses for other programs:** links to **Tools** (`#/tools`) and lists base URLs (**What it
+  speaks**, **Base URL**, **Copy**) for **OpenAI API** (`<origin>/v1`), **Anthropic (Claude) API**
+  (`<origin>`), **Gemini API** (`<origin>`), **Codex with an API key** (`<origin>/v1`), and **Codex
+  signed in with ChatGPT** (`<origin>/backend-api/codex`).
 - **Spends or deletes:** nothing.
 
 ### Setup
@@ -637,9 +730,13 @@ Settings lists its pages as topics in three groups: **This device** (**General**
 - **Address:** `#/setup` (`data-page="setup"`), group **pluxy**. Titled **Set up pluxy** on a first
   run and **Setup** afterwards.
 - **First-run behavior:** on a first run, signing in with no page in the URL hash opens Setup
-  automatically in place of Home. If core does not serve `GET /setup` (404), Setup is omitted from
-  Settings.
-- **CLIProxyAPI import line** (shown above the steps when core detects a CLIProxyAPI setup):
+  automatically in place of Home, in a focused window with no navigation: one step on screen
+  (**Step {n} of 3**) under a row of the three steps, each a button that opens it, with **Back**
+  and **Continue** at the card's foot and **Finish later** at the top. After the first run Setup is
+  a checklist among the Settings topics, in the frame. If core does not serve `GET /setup` (404),
+  Setup is omitted from Settings.
+- **CLIProxyAPI import line** (shown when core detects a CLIProxyAPI setup: in step 1, under the
+  kinds, on a first run; above the steps afterwards):
   - **Preview import** runs a dry run and shows three folded lists (**Will import**, **Set
     differently in pluxy**, **Left out**).
   - **Import now** (available only from a current preview; a newer scan clears the preview) runs
@@ -653,18 +750,20 @@ Settings lists its pages as topics in three groups: **This device** (**General**
   folded afterwards):
   1. **Your AI accounts:** tick provider kinds (detected kinds are pre-ticked with core's reason;
      additional kinds sit under **More ({count})**), press **Add {names}** to install them, then
-     sign in with the embedded **Add an account** form. Press **Continue** (once at least one
-     account can take requests) or **Skip**.
+     sign in with the embedded **Add an account** form. Press **Continue**, quiet until at least
+     one account can take requests and filled after.
   2. **Your coding tool:** shows the same coding-tool list, **Connect** / **Disconnect** actions
      (for Claude Code and Codex), and three-step **Set up** / **Set up by hand** snippets as
      **Tools** (keys made in **Set up** / **Set up by hand** stay in memory only while step 2 is
-     open). Press **Continue** / **Skip**, or **Refresh** to re-scan.
+     open). Press **Continue** (filled once a tool uses pluxy), or **Refresh** to re-scan.
   3. **Check it works:** choose an account (when 2 or more can be tested) and optionally **Choose a
      model**, then press **Send a test request**. The test is not listed in Activity or Usage. Press
      **Finish setup** (after passing), **Test again**, **Finish anyway**, or **Finish without
      testing**.
-- **Leaving setup:** on first run, **Leave setup for now** marks setup done and opens **Home**
-  (Setup stays under Settings). Afterwards, **Back to Home** returns to **Home**.
+- **Leaving setup:** on first run, **Finish later** marks setup done and opens **Home** with a
+  **Finish setting up pluxy** card (the three steps, what is left, **Continue setup** and **Hide**),
+  kept in this browser for this pluxy until setup is finished or the card hidden. Setup stays under
+  Settings. Afterwards, **Back to Home** returns to **Home**.
 - **Spends or deletes:** **Send a test request** spends one request against the chosen account
   (stated above the button). **Import now** writes imported accounts and settings only after you
   preview and confirm. In step 2, **Connect** and **Disconnect** write or revert the tool's

@@ -17,10 +17,6 @@ import (
 	"github.com/coder/websocket"
 )
 
-// What a client reply says about the account that served it, and what an error says about the
-// accounts it tried and left out. The account in a reply is an opaque ID, never the ID or
-// label a person gave the account, which may be an email address.
-
 var publicID = regexp.MustCompile("^acc_[0-9a-f]{8}$")
 
 type explainAccount struct {
@@ -28,8 +24,6 @@ type explainAccount struct {
 	priority int
 }
 
-// startExplainCore runs core with one account per entry, all pointed at u, and the management
-// API on.
 func startExplainCore(t *testing.T, u *upstream, routing map[string]any, accounts ...explainAccount) string {
 	t.Helper()
 	var list []any
@@ -53,7 +47,6 @@ func startExplainCore(t *testing.T, u *upstream, routing map[string]any, account
 	})
 }
 
-// publicIDs returns each account's public ID by its ID, and its extension, from GET /accounts.
 func publicIDs(t *testing.T, base string) (ids map[string]string, extension string) {
 	t.Helper()
 	code, b := mcall(t, base, managementKey, http.MethodGet, "/accounts", nil)
@@ -82,9 +75,6 @@ func rateLimited(w http.ResponseWriter) {
 	io.WriteString(w, `{"error":{"message":"UPSTREAM-SECRET-TEXT rate limit","type":"requests","code":"rate_limit_exceeded"}}`)
 }
 
-// A reply carries the trace ID, and the account that served it by an opaque ID, its provider,
-// the model sent upstream and how many accounts the request tried. No header holds the ID the
-// account is configured under, and none holds an email address.
 func TestRepliesNameTheAccount(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
@@ -115,7 +105,7 @@ func TestRepliesNameTheAccount(t *testing.T) {
 		"X-Pluxy-Account":  ids["work laptop"],
 		"X-Pluxy-Provider": ext,
 		"X-Pluxy-Model":    "gpt-test",
-		"X-Pluxy-Attempts": "2", // sk-a refused first
+		"X-Pluxy-Attempts": "2",
 	}
 	for h, v := range want {
 		if got := resp.Header.Get(h); got != v || v == "" {
@@ -134,7 +124,6 @@ func TestRepliesNameTheAccount(t *testing.T) {
 	}
 }
 
-// The public IDs are the same after core restarts.
 func TestPublicAccountIDsSurviveRestart(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
@@ -169,7 +158,6 @@ func TestPublicAccountIDsSurviveRestart(t *testing.T) {
 	}
 }
 
-// The client formats an error can come in, with a request each.
 var explainFormats = []struct{ name, path, body string }{
 	{"chat", "/v1/chat/completions", plainBody},
 	{"messages", "/v1/messages", `{"model":"gpt-test","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`},
@@ -190,9 +178,6 @@ type explainBody struct {
 	} `json:"error"`
 }
 
-// An error says which accounts the request tried and with what result, and which it left out and
-// why, in each client format: under the error, in the format's own error object. It holds codes
-// and times, never the upstream's words.
 func TestErrorSaysWhatWasTried(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) { rateLimited(w) }
@@ -215,7 +200,6 @@ func TestErrorSaysWhatWasTried(t *testing.T) {
 		}
 		var tried, left []string
 		if i == 0 {
-			// The first request tries both accounts; each answered rate_limit.
 			for _, x := range p.Tried {
 				if x.Provider != ext || x.Model != "gpt-test" || x.Result != "rate_limit" {
 					t.Errorf("%s: tried %+v", f.name, x)
@@ -233,7 +217,6 @@ func TestErrorSaysWhatWasTried(t *testing.T) {
 			}
 			continue
 		}
-		// Later requests find both cooling: nothing tried, both left out with the end of the block.
 		if len(p.Tried) != 0 {
 			t.Errorf("%s: tried = %+v, want none", f.name, p.Tried)
 		}
@@ -253,8 +236,6 @@ func TestErrorSaysWhatWasTried(t *testing.T) {
 	}
 }
 
-// A request that finds its only account banned says so, where it said "no account can serve
-// model" and no reason.
 func TestBannedAccountIsNamedInTheError(t *testing.T) {
 	var calls atomic.Int32
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -294,8 +275,6 @@ func TestBannedAccountIsNamedInTheError(t *testing.T) {
 			t.Fatalf("status %d, no error.pluxy in %s", status, raw)
 		}
 	}
-	// The second request answers with the ban itself, as the first did: its status and the
-	// provider's words, not a 503 that only says no account could serve the model.
 	if status != http.StatusForbidden || !strings.Contains(string(raw), "Your account has been suspended.") {
 		t.Errorf("after the ban: status %d, body %s, want the ban's 403 and the provider's words", status, raw)
 	}
@@ -305,12 +284,10 @@ func TestBannedAccountIsNamedInTheError(t *testing.T) {
 	}
 }
 
-// routing.explain false leaves out the headers but the trace ID, and the pluxy member.
 func TestExplainFalseLeavesOutHeadersAndMember(t *testing.T) {
 	for _, explain := range []bool{true, false} {
 		for _, f := range explainFormats {
 			for _, failing := range []bool{false, true} {
-				// A fresh core each time: a refused account is blocked afterwards.
 				u := newUpstream(t)
 				u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 					if failing {
@@ -349,8 +326,6 @@ type routeReply struct {
 	} `json:"left_out"`
 }
 
-// GET /route says the order a request would try its accounts in, and why each account it would
-// not try is left out, and sends nothing upstream.
 func TestRouteSaysWhatARequestWouldDo(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
@@ -382,14 +357,12 @@ func TestRouteSaysWhatARequestWouldDo(t *testing.T) {
 		}
 		return out
 	}
-	// Before anything blocks: highest priority first, then configured order.
 	if got, want := order(get()), []string{ids["acct-z"], ids["acct-y"], ids["acct-x"]}; !slices.Equal(got, want) {
 		t.Errorf("order = %v, want %v", got, want)
 	}
 	if n, _ := u.received(); len(n) != 0 {
 		t.Fatalf("GET /route sent %d requests upstream", len(n))
 	}
-	// A request: acct-z (first) refuses, so it is blocked and acct-y serves.
 	postOK(t, base, plainBody)
 	before, _ := u.received()
 	r := get()
@@ -402,14 +375,12 @@ func TestRouteSaysWhatARequestWouldDo(t *testing.T) {
 	if after, _ := u.received(); len(after) != len(before) {
 		t.Errorf("GET /route sent a request upstream")
 	}
-	// The command prints the same.
 	res := runCLI(t, nil, "route", "gpt-test", "--url", base, "--key", managementKey)
 	if res.code != 0 || !strings.Contains(res.stdout, ids["acct-y"]) || !strings.Contains(res.stdout, ids["acct-z"]) || !strings.Contains(res.stdout, "cooling") {
 		t.Errorf("pluxy route gpt-test: %s", res)
 	}
 }
 
-// The account header a reply names can be sent back to pin the next request to it.
 func TestPinAcceptsPublicID(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) { okReply(w) }
@@ -431,8 +402,6 @@ func TestPinAcceptsPublicID(t *testing.T) {
 	}
 }
 
-// The handshake of the Responses WebSocket carries a trace ID, as an HTTP reply does; the account
-// of a turn is chosen after the upgrade, so no account header can come with it.
 func TestResponsesWebSocketHandshakeCarriesTraceID(t *testing.T) {
 	u := newWSUpstream(t)
 	base := startWSCore(t, u, true, "sk-a")

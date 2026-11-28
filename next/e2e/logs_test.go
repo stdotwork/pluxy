@@ -13,9 +13,6 @@ import (
 	"time"
 )
 
-// Core's log files: logging-to-file through the settings call, the lines read back with the
-// logs calls, rotation of main.log and the cap on the logs folder.
-
 type logLines struct {
 	Lines  []string `json:"lines"`
 	Count  int      `json:"line-count"`
@@ -39,7 +36,6 @@ func TestLogFiles(t *testing.T) {
 	for _, f := range formats() {
 		t.Run(f.name, func(t *testing.T) {
 			c := startManaged(t, f.yaml)
-			// Off by default: no folder, and the logs calls say why.
 			if _, err := os.Stat(c.logsDir()); !os.IsNotExist(err) {
 				t.Fatalf("logs folder exists with logging to file off: %v", err)
 			}
@@ -73,7 +69,6 @@ func TestLogFiles(t *testing.T) {
 				t.Fatalf("main.log: %v", err)
 			}
 
-			// A refused request writes a failure line, with the client key nowhere in it.
 			if code, _, _ := chatReply(t, c.base, clientKey, false, "X-Pluxy-Account", "nobody"); code != http.StatusNotFound {
 				t.Fatalf("pinned to no account: %d", code)
 			}
@@ -86,7 +81,6 @@ func TestLogFiles(t *testing.T) {
 			raw, _ := os.ReadFile(filepath.Join(c.logsDir(), "main.log"))
 			wantNoSecrets(t, "main.log", string(raw), clientKey, secondClientKey, upstreamKey, managementKey)
 
-			// after reads only newer lines; limit keeps the newest.
 			if again := c.logs(t, "?after="+strconv.FormatFloat(l.Latest, 'f', 3, 64)); again.Count != 0 || again.Latest != l.Latest {
 				t.Fatalf("after latest: %+v", again)
 			}
@@ -95,7 +89,6 @@ func TestLogFiles(t *testing.T) {
 			if slices.ContainsFunc(newer.Lines, func(s string) bool { return strings.Contains(s, `"nobody"`) }) {
 				t.Fatalf("after returned an older line: %v", newer.Lines)
 			}
-			// limit keeps the newest, now the request's access line.
 			if all, one := c.logs(t, "?limit=10000"), c.logs(t, "?limit=1"); one.Count != 1 || one.Lines[0] != all.Lines[all.Count-1] {
 				t.Fatalf("limit 1: %+v (newest of %d lines: %q)", one, all.Count, all.Lines[all.Count-1])
 			}
@@ -105,7 +98,6 @@ func TestLogFiles(t *testing.T) {
 				}
 			}
 
-			// Clearing empties main.log and keeps logging.
 			var cleared struct {
 				Removed *int `json:"removed"`
 			}
@@ -119,7 +111,6 @@ func TestLogFiles(t *testing.T) {
 			chatReply(t, c.base, clientKey, false, "X-Pluxy-Account", "third")
 			waitLog(t, c, "", "third")
 
-			// Off again: no more lines, and the calls refuse.
 			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"observability": {"logs": {"logging-to-file": false}}}`)
 			if code, _ := c.call(t, http.MethodGet, "/logs", nil); code != http.StatusBadRequest {
 				t.Fatalf("GET /logs after turning off: %d", code)
@@ -131,7 +122,6 @@ func TestLogFiles(t *testing.T) {
 	}
 }
 
-// waitLog reads the log until a line holds s, and returns that read.
 func waitLog(t *testing.T, c *mcore, query, s string) logLines {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -147,8 +137,6 @@ func waitLog(t *testing.T, c *mcore, query, s string) logLines {
 	}
 }
 
-// A reload of a config that cannot be applied is something the person must fix: its line
-// reads [error], and the active revision stays.
 func TestBrokenReloadWritesErrorLine(t *testing.T) {
 	t.Parallel()
 	c := startManaged(t, false)
@@ -174,8 +162,6 @@ func TestBrokenReloadWritesErrorLine(t *testing.T) {
 	}
 }
 
-// main.log that reaches 10 MB is rotated by the real core, and the folder's cap removes the
-// oldest log files, never main.log.
 func TestLogFileRotationAndCap(t *testing.T) {
 	t.Parallel()
 	c := startManaged(t, false)
@@ -183,7 +169,6 @@ func TestLogFileRotationAndCap(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// A main.log at the size limit from an earlier run, and an old request log.
 	big := strings.Repeat("[2026-11-08 10:00:00.000] [info ] filler\n", 10<<20/41+1)
 	if err := os.WriteFile(filepath.Join(dir, "main.log"), []byte(big), 0o600); err != nil {
 		t.Fatal(err)
@@ -208,14 +193,11 @@ func TestLogFileRotationAndCap(t *testing.T) {
 	if info, _ := os.Stat(filepath.Join(dir, "main.log")); info.Size() > 1<<20 {
 		t.Fatalf("main.log is %d bytes after rotation", info.Size())
 	}
-	// The newest lines read across both files.
 	if l := c.logs(t, "?limit=10000"); l.Count != 10000 || !strings.Contains(l.Lines[0], "filler") ||
 		!strings.Contains(strings.Join(l.Lines[l.Count-5:], "\n"), "does not serve model") {
 		t.Fatalf("across files: %d lines, first %q", l.Count, l.Lines[0])
 	}
 
-	// A 1 MB cap removes the old request log first, then the rotated file; main.log stays, and so
-	// does the small error log the refused request above left.
 	c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"observability": {"logs": {"logs-max-total-size-mb": 1}}}`)
 	entries, _ = os.ReadDir(dir)
 	var left []string

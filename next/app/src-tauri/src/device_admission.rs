@@ -1,13 +1,9 @@
 use super::*;
 use crate::artifact::{self, PublisherKeys, Tier, VerifiedDescriptor};
 
-/// Native-tier trust, as admission needs it (`trust::TrustStore`).
 pub trait Roots: PublisherKeys {
-    /// Whether any native-tier root is configured.
     fn configured(&self) -> bool;
-    /// Whether a root names source, a registry's index, as a curated source.
     fn curated(&self, source: &str) -> bool;
-    /// Whether a root names publisher: then only a curated source may use it.
     fn reserved(&self, publisher: &str) -> bool;
 }
 
@@ -23,8 +19,6 @@ impl Roots for crate::trust::TrustStore {
     }
 }
 
-/// A release's publisher signature: one type for a curated root's and for one Access's
-/// approved signers use (`access.rs`).
 pub use crate::access::Signed;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -33,11 +27,8 @@ pub struct OperationDecl {
     pub description: String,
     pub input_schema: Value,
     pub output_schema: Value,
-    /// `read`, `write`, `launch` or `disclose` (`imports::EFFECTS`); absent in a manifest: `write`.
     #[serde(default = "imports::write_effect")]
     pub effect: String,
-    /// Input fields that carry a secret, and how: `value` (the host delivers the secret to the
-    /// tool) or `reference` (the tool gets only a reference to it).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub secrets: BTreeMap<String, String>,
 }
@@ -48,8 +39,6 @@ pub struct StateDecl {
     pub readable_versions: Vec<i64>,
 }
 
-/// What the person confirmed in the native confirmation: this release, from this source,
-/// signed with this key, for this host contract.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Admission {
     pub sha256: String,
@@ -57,14 +46,12 @@ pub struct Admission {
     pub source: String,
     pub publisher: String,
     pub key_id: String,
-    /// The root's public key at confirmation, in lower-case hex.
     pub public_key: String,
     pub host_contract: i64,
     pub confirmed_at: u64,
 }
 
 impl Admission {
-    /// The admission of a, confirmed now.
     pub(super) fn of(a: &Admitted) -> Admission {
         Admission {
             sha256: a.sha256.clone(),
@@ -88,13 +75,10 @@ impl Admission {
 }
 
 impl Package {
-    /// The active release's curated signature, when it verifies against roots now (the root
-    /// still has its key), from the source it was signed for, and names that release.
     pub(super) fn curated_signature(&self, id: &str, roots: &dyn Roots) -> Result<&Signed, String> {
         self.curated_signature_of(id, &self.active, roots)
     }
 
-    /// `curated_signature`, for release r of this package (one being swapped in).
     pub(super) fn curated_signature_of<'a>(
         &self,
         id: &str,
@@ -104,7 +88,6 @@ impl Package {
         self.curated_signature_for(id, r, roots, &platform())
     }
 
-    /// `curated_signature_of`, for release r's archive for platform (a Linux build for WSL).
     pub(super) fn curated_signature_for<'a>(
         &self,
         id: &str,
@@ -148,7 +131,6 @@ impl Package {
         Ok(s)
     }
 
-    /// A native tool the person confirmed for its active release, while it stays enabled.
     pub fn authorized(&self) -> bool {
         self.enabled
             && self
@@ -158,10 +140,6 @@ impl Package {
     }
 }
 
-/// An admitted native tool, checked: the only record the program host may start a program
-/// from (`Catalog::admitted`, called again before each start), and what the native confirmation
-/// enabling it shows (`native_candidate_unlocked`). It holds no signer logic for the host to redo.
-/// Only `device` builds or changes one; everyone else reads it through the methods below.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Admitted {
     pub(super) id: String,
@@ -182,13 +160,11 @@ pub struct Admitted {
     pub(super) exports: Option<ExportDecl>,
     pub(super) produces: Vec<ProduceDecl>,
     pub(super) consumes: Vec<ConsumeDecl>,
-    /// Its manifest's name for people and summary (`Release::title`), empty when it has none.
     pub(super) title: String,
     pub(super) summary: String,
 }
 
 impl Admitted {
-    /// Its name for people: its manifest's title, or its ID when it has none.
     pub fn name(&self) -> &str {
         if self.title.is_empty() {
             &self.id
@@ -196,77 +172,57 @@ impl Admitted {
             &self.title
         }
     }
-    /// Package ID, `publisher/name`.
     pub fn id(&self) -> &str {
         &self.id
     }
-    /// The active release's version.
     pub fn version(&self) -> &str {
         &self.version
     }
-    /// SHA-256 of the release archive, in lower-case hex; also its store folder's name.
     pub fn sha256(&self) -> &str {
         &self.sha256
     }
-    /// The archive's byte count.
     pub fn size(&self) -> u64 {
         self.size
     }
-    /// When this release was installed (Unix seconds): its generation.
     pub fn installed_at(&self) -> u64 {
         self.installed_at
     }
-    /// The registry it was installed from.
     pub fn source(&self) -> &Source {
         &self.source
     }
-    /// The curated signature: publisher, key ID, source and the exact signed bytes.
     pub fn signed(&self) -> &Signed {
         &self.signed
     }
-    /// The root's public key, in lower-case hex (also `signed().public_key`).
     pub fn public_key(&self) -> &str {
         &self.signed.public_key
     }
-    /// The release's immutable store folder.
     pub fn dir(&self) -> &Path {
         &self.dir
     }
-    /// The program for this computer, inside dir.
     pub fn program(&self) -> &Path {
         &self.program
     }
-    /// The SHA-256 the program had at install, in lower-case hex: check the opened file against
-    /// it before running it, since the path can change after this record was checked.
     pub fn program_sha256(&self) -> &str {
         &self.program_sha256
     }
-    /// The operations the package declares.
     pub fn operations(&self) -> &[OperationDecl] {
         &self.operations
     }
-    /// The state versions it writes and reads.
     pub fn state(&self) -> &StateDecl {
         &self.state
     }
-    /// The app contribution's format version (`app.version`).
     pub fn app_version(&self) -> i64 {
         self.app_version
     }
-    /// The app host contract it was admitted for.
     pub fn host_contract(&self) -> i64 {
         self.host_contract
     }
-    /// The other packages' operations it may call through the host.
     pub fn imports(&self) -> &[ImportDecl] {
         &self.imports
     }
-    /// The operations other packages may import, and their contract.
     pub fn exports(&self) -> Option<&ExportDecl> {
         self.exports.as_ref()
     }
-    /// It, as native confirmations name a package: ID, source, digest, signer and key,
-    /// contracts and generation.
     #[cfg(native_stack)]
     pub fn package(&self) -> crate::confirmation::Package {
         crate::confirmation::Package {
@@ -291,9 +247,6 @@ impl Admitted {
             generation: self.installed_at,
         }
     }
-    /// The native confirmation enabling it shows: the main window as the requester; the tool,
-    /// as the executor, with its ID, source, digest, signer and key, contracts, operations and
-    /// program; and that it has full access to your user account.
     #[cfg(native_stack)]
     pub fn confirmation(&self) -> crate::confirmation::Action {
         let package = self.package();
@@ -317,7 +270,6 @@ impl Admitted {
                 operations.join(", "),
                 imports::listing(&self.imports)
             ) + &jobs::listing(&self.produces, &self.consumes),
-            // The person asked in the app's main window; the tool is what would run.
             chain: vec![main_window()],
             executor: package,
             native_tool: true,
@@ -329,10 +281,6 @@ impl Admitted {
 }
 
 impl Admitted {
-    /// What the native confirmation enabling it says first, in plain words, from its checked
-    /// record: what it is, that it runs with full access to the user account, who signed it and
-    /// where it came from, the add-ons it uses, and last its manifest's summary of what it does.
-    /// The exact record follows below it.
     #[cfg(native_stack)]
     pub fn enable_headline(&self) -> String {
         self.headline(format!(
@@ -341,7 +289,6 @@ impl Admitted {
         ))
     }
 
-    /// `enable_headline` for an update from version from to this release.
     #[cfg(native_stack)]
     pub fn update_headline(&self, from: &str) -> String {
         use crate::confirmation::one_line;
@@ -358,8 +305,6 @@ impl Admitted {
     #[cfg(native_stack)]
     fn headline(&self, first: String) -> String {
         use crate::confirmation::one_line;
-        // The app's own words all come before the manifest's summary, so a long summary can push
-        // only its own end out of view, never the full-access line.
         let mut s = first;
         s.push_str(&format!(
             "\n\nIt runs as you on this computer, with full access to your user account. It is verified: signed by {} and installed from {}.",
@@ -380,8 +325,6 @@ impl Admitted {
     }
 }
 
-/// The main window, as native confirmations name the requester of what the person asked for
-/// there.
 #[cfg(native_stack)]
 pub fn main_window() -> crate::confirmation::Package {
     crate::confirmation::Package {
@@ -394,13 +337,11 @@ pub fn main_window() -> crate::confirmation::Package {
     }
 }
 
-/// A registry entry's signature, verified against a curated root.
 pub struct Signing {
     pub verified: VerifiedDescriptor,
     pub signed: Signed,
 }
 
-/// A signature a registry entry lists: all four fields (`Artifact`).
 pub(super) struct Listed<'a> {
     pub key_id: &'a str,
     pub public_key: &'a str,
@@ -408,8 +349,6 @@ pub(super) struct Listed<'a> {
     pub signature: &'a str,
 }
 
-/// The key source's root names for id's publisher and l's key ID, when the index names that
-/// same key.
 fn root_key(
     roots: &dyn Roots,
     source: &str,
@@ -429,7 +368,6 @@ fn root_key(
     Ok(key)
 }
 
-/// Whether descriptor d names id's release version.
 fn names(d: &artifact::Descriptor, id: &str, version: &str) -> Result<(), String> {
     if d.id != id || d.version != version {
         return Err(format!(
@@ -440,9 +378,6 @@ fn names(d: &artifact::Descriptor, id: &str, version: &str) -> Result<(), String
     Ok(())
 }
 
-/// Checks the signature l over its descriptor with source's root key, and that the descriptor
-/// names id's release version, from the index alone (before anything is
-/// fetched).
 pub(super) fn check_listed(
     roots: &dyn Roots,
     source: &str,
@@ -458,7 +393,6 @@ pub(super) fn check_listed(
     names(v.descriptor(), id, version)
 }
 
-/// The descriptor tier a release of tier names.
 fn tier(tier: &str) -> Tier {
     if tier == "native" {
         Tier::Native
@@ -467,9 +401,6 @@ fn tier(tier: &str) -> Tier {
     }
 }
 
-/// Verifies a curated registry's signature l over its descriptor with source's root key for
-/// id's publisher, then bytes against the signed size and digest, before anything is unpacked.
-/// Returns the checked bytes.
 pub(super) fn verify(
     roots: &dyn Roots,
     source: &str,
@@ -507,9 +438,6 @@ pub(super) fn verify(
     ))
 }
 
-/// Fills in a signed native release staged in staged: its program for platform (this
-/// computer's, or a Linux build's for WSL), which must be an executable file in the package, its
-/// declarations and the digest of every file. executables: the files the archive's modes let run.
 pub(super) fn native_release(
     r: &mut Release,
     app: &App,
@@ -530,8 +458,6 @@ pub(super) fn native_release(
     }
     r.tree = hash_files(staged, MAX_ENTRIES, MAX_UNPACKED, "the package")?;
     let meta = fs::symlink_metadata(staged.join(program));
-    // A Linux build for WSL runs in Linux: its program is a file the archive's mode lets run,
-    // whatever this computer's file system keeps.
     let foreign = platform != super::platform();
     let linux = platform.starts_with("linux/")
         && meta.as_ref().is_ok_and(|m| m.is_file())
@@ -542,7 +468,6 @@ pub(super) fn native_release(
             use std::os::unix::fs::PermissionsExt;
             m.is_file() && m.permissions().mode() & 0o111 != 0
         });
-    // Windows starts programs only (`.exe` or `.com`, starting `MZ`), never a script by its name.
     #[cfg(windows)]
     let executable = !foreign && meta.is_ok_and(|m| m.is_file()) && {
         let path = staged.join(program);
@@ -586,7 +511,6 @@ pub(super) fn native_release(
     Ok(())
 }
 
-/// Checks that dir holds exactly the files of want, each with its digest.
 pub(super) fn verify_tree(dir: &Path, want: &BTreeMap<String, String>) -> Result<(), String> {
     let got = hash_files(dir, MAX_ENTRIES, MAX_UNPACKED, "the installed package")?;
     if got != *want {
@@ -599,10 +523,6 @@ pub(super) fn verify_tree(dir: &Path, want: &BTreeMap<String, String>) -> Result
 }
 
 impl Catalog {
-    /// Package id as an admitted native tool would be run: a native release with a curated
-    /// signature that verifies against its root now, from the source it was signed for, for
-    /// this host contract; and the digests its files must have, which the caller checks without
-    /// the catalog's lock (`checked_unlocked`).
     fn native_record(&self, id: &str, roots: &dyn Roots) -> Result<(Admitted, Tree), String> {
         let p = self
             .packages
@@ -611,8 +531,6 @@ impl Catalog {
         self.release_record(id, p, &p.active, roots)
     }
 
-    /// `native_record`, for release r of package p (the active release, or one being swapped
-    /// in).
     pub(super) fn release_record(
         &self,
         id: &str,
@@ -623,7 +541,6 @@ impl Catalog {
         self.release_record_for(id, p, r, roots, &platform())
     }
 
-    /// `release_record`, for release r's archive for platform (a Linux build for WSL).
     fn release_record_for(
         &self,
         id: &str,
@@ -683,8 +600,6 @@ impl Catalog {
         Ok((a, r.tree.clone()))
     }
 
-    /// The native tool id as the native confirmation enabling it shows it, and its files'
-    /// digests (`native_candidate_unlocked`).
     pub(super) fn native_candidate_record(
         &self,
         id: &str,
@@ -697,14 +612,10 @@ impl Catalog {
             return Err(format!("{id} is enabled already"));
         }
         let (a, tree) = self.native_record(id, roots)?;
-        // Its required imports are enabled tools exporting them, and they lead back to it nowhere.
         self.dependencies(id, &a.imports, roots)?;
         Ok((a, tree))
     }
 
-    /// Enables the native tool a, after its native confirmation, when it is still the release,
-    /// source and signer the person confirmed. Its files were checked just now without the
-    /// catalog's lock (`native_candidate_unlocked`): the record must still be the one checked.
     pub fn admit_checked(&mut self, a: &Admitted, roots: &dyn Roots) -> Result<(), String> {
         if self.safe_mode {
             return Err("the app runs in safe mode: no native tool is enabled".into());
@@ -716,7 +627,6 @@ impl Catalog {
                 a.id
             ));
         }
-        // Its imports again: a target disabled while it was being confirmed refuses it.
         self.dependencies(&a.id, &a.imports, roots)?;
         let p = self
             .packages
@@ -734,15 +644,12 @@ impl Catalog {
         Ok(())
     }
 
-    /// The admitted native tool id, for the program host: enabled, confirmed for its active
-    /// release, signer and key, and checked again now (root, signature, files).
     pub fn admitted(&self, id: &str, roots: &dyn Roots) -> Result<Admitted, String> {
         let (a, tree) = self.admitted_record(id, roots)?;
         verify_tree(&a.dir, &tree)?;
         Ok(a)
     }
 
-    /// `admitted` but for the installed files.
     pub(super) fn admitted_record(
         &self,
         id: &str,
@@ -778,13 +685,8 @@ impl Catalog {
     }
 }
 
-/// Each installed file's digest, by its path in the package.
 type Tree = BTreeMap<String, String>;
 
-/// A check of a native tool's installed files that does not hold the catalog's lock while it
-/// hashes them: read gives the record and the digests under the lock; the files are hashed
-/// without it; then read must give the same record again (the same release and generation,
-/// source, signer and program). A large package then never holds up the catalog.
 pub(super) fn checked_unlocked(
     catalog: &std::sync::Mutex<Catalog>,
     read: impl Fn(&Catalog) -> Result<(Admitted, Tree), String>,
@@ -801,7 +703,6 @@ pub(super) fn checked_unlocked(
     Ok(a)
 }
 
-/// `Catalog::admitted`, hashing the files without the catalog's lock (`checked_unlocked`).
 pub fn admitted_unlocked(
     catalog: &std::sync::Mutex<Catalog>,
     id: &str,
@@ -810,9 +711,6 @@ pub fn admitted_unlocked(
     checked_unlocked(catalog, |c| c.admitted_record(id, roots))
 }
 
-/// The native tool id as the native confirmation enabling it shows it, checked, hashing its
-/// files without the catalog's lock (`checked_unlocked`); enable it with
-/// `Catalog::admit_checked`.
 pub fn native_candidate_unlocked(
     catalog: &std::sync::Mutex<Catalog>,
     id: &str,
@@ -821,13 +719,8 @@ pub fn native_candidate_unlocked(
     checked_unlocked(catalog, |c| c.native_candidate_record(id, roots))
 }
 
-// ---- A native tool's Linux build, to run it in WSL ----
-
-/// The platforms a WSL distribution runs, whose Linux build a native tool may have.
 const WSL_PLATFORMS: &[&str] = &["linux/amd64", "linux/arm64"];
 
-/// What staging native tool id's Linux build for platform starts from: its active release,
-/// source and signer as the catalog has them now (`Catalog::linux_target`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct LinuxTarget {
     id: String,
@@ -837,8 +730,6 @@ pub struct LinuxTarget {
     signed: Signed,
 }
 
-/// A native tool's Linux build, checked and staged, waiting for the person's native
-/// confirmation and `Catalog::commit_linux`. Dropped, it leaves nothing.
 #[derive(Debug)]
 pub struct LinuxCandidate {
     target: LinuxTarget,
@@ -846,25 +737,19 @@ pub struct LinuxCandidate {
 }
 
 impl LinuxCandidate {
-    /// The package ID.
     pub fn id(&self) -> &str {
         &self.target.id
     }
-    /// `linux/amd64` or `linux/arm64`.
     pub fn platform(&self) -> &str {
         &self.target.platform
     }
-    /// The release's version, the active release's.
     pub fn version(&self) -> &str {
         &self.candidate.release.version
     }
-    /// SHA-256 of the Linux archive, in lower-case hex.
     pub fn sha256(&self) -> &str {
         &self.candidate.release.sha256
     }
 
-    /// The native confirmation installing it shows: the main window as the requester; the
-    /// package, with its Linux archive's digest, as the executor; its version and platform.
     #[cfg(native_stack)]
     pub fn confirmation(&self) -> crate::confirmation::Action {
         let r = &self.candidate.release;
@@ -883,7 +768,6 @@ impl LinuxCandidate {
                 contract: format!("app host {HOST_CONTRACT}; app {}", r.app_version),
                 generation: r.installed_at,
             },
-            // What it installs runs with full access to the account it runs as.
             native_tool: true,
             files: vec![],
             launch: None,
@@ -892,9 +776,6 @@ impl LinuxCandidate {
     }
 }
 
-/// Whether two releases of one package declare the same: operations, state, imports, exports,
-/// jobs, environments and app contribution version. A Linux build declaring more than the
-/// release the person enabled would get what they never confirmed.
 fn same_declarations(a: &Release, b: &Release) -> bool {
     (
         a.app_version,
@@ -917,17 +798,10 @@ fn same_declarations(a: &Release, b: &Release) -> bool {
     )
 }
 
-/// Whether s and t name the same signer: publisher, key ID and source.
 fn same_signer(s: &Signed, t: &Signed) -> bool {
     (&s.publisher, &s.key_id, &s.source) == (&t.publisher, &t.key_id, &t.source)
 }
 
-/// Fetches native tool t.id's Linux build for t.platform from the registry it was installed
-/// from, the active release's version, and checks it before anything is recorded: its curated
-/// signature for that platform, by the active release's signer; its size and digest; its
-/// entries; its manifest (the same ID and version, a native tool for this host contract running
-/// in WSL, declaring what the active release declares, with an executable program for the
-/// platform); and the digest of every file. Hold no catalog lock while it runs.
 pub fn stage_linux(
     dirs: &Dirs,
     roots: &dyn Roots,
@@ -994,15 +868,12 @@ pub fn stage_linux(
 }
 
 impl Catalog {
-    /// Whether native tool id's active release declares that it runs in WSL.
     pub fn runs_in_wsl(&self, id: &str) -> bool {
         self.packages
             .get(id)
             .is_some_and(|p| p.active.environments.iter().any(|e| e == "wsl"))
     }
 
-    /// What staging native tool id's Linux build for platform starts from (`stage_linux`): an
-    /// enabled tool the person confirmed for its active release, which runs in WSL.
     pub fn linux_target(
         &self,
         id: &str,
@@ -1034,12 +905,8 @@ impl Catalog {
         })
     }
 
-    /// Records Linux build c of its package, after its native confirmation, while the package
-    /// is still the release, source and signer it was staged for and its staged files are
-    /// unchanged. A build for the same platform it replaces goes.
     pub fn commit_linux(&mut self, c: LinuxCandidate, roots: &dyn Roots) -> Result<(), String> {
         let result = self.commit_linux_inner(&c, roots);
-        // The staged folder is either in the store now or no longer needed.
         if let Err(e) = remove_tree(&c.candidate.staged) {
             self.cleanup.push(format!("could not delete {e}"));
         }
@@ -1072,9 +939,6 @@ impl Catalog {
         Ok(())
     }
 
-    /// `admitted_record`, for native tool id's Linux build for platform: the tool runs in WSL,
-    /// is enabled and confirmed for its active release, and has a Linux build of that version
-    /// and signer whose curated signature verifies for platform now.
     pub(super) fn admitted_linux_record(
         &self,
         id: &str,
@@ -1109,9 +973,6 @@ impl Catalog {
     }
 }
 
-/// Native tool id's Linux build for platform, as the program host runs it in WSL: checked as
-/// `Catalog::admitted_linux_record` says, and every file of it hashed again without the
-/// catalog's lock (`checked_unlocked`).
 pub fn admitted_linux_unlocked(
     catalog: &std::sync::Mutex<Catalog>,
     id: &str,

@@ -149,8 +149,8 @@ function hasNewerImport(lastBefore: string | undefined, found: SetupImport): boo
  * background scans and clear once a newer import record arrives; completed reports and in-flight
  * calls stay for the same config.
  */
-function reconcile(state: ImportState | undefined, setup: Setup): ImportState | undefined {
-  if (!state) return undefined;
+function reconcile(state: ImportState | undefined, setup: Setup | undefined): ImportState | undefined {
+  if (!state || !setup) return undefined;
   const found = setup.found.imports[0];
   if (!found || state.config !== found.config) return undefined;
   if (state.busy || state.done) return state;
@@ -240,25 +240,18 @@ function Report(props: { report: ImportReport; done?: boolean }) {
   );
 }
 
-/**
- * The import line. onImported runs after an import that worked, with its report (the page ticks
- * what it needs and reads again); onRescan asks core to look again and gives the setup read once
- * that scan is over (nothing when it failed).
- */
-export function ImportLine(props: {
-  setup: Setup;
+export function useImportLine(props: {
+  setup?: Setup;
   onImported: (report: ImportReport) => void;
   onRescan: () => Promise<Setup | undefined>;
 }) {
   const { api, unauthorized } = useKit();
-  const found = props.setup.found.imports[0];
   const [state, setState] = useState<ImportState>();
-  // Latest setup prop, so an in-flight call's reply checks the scan on screen when it lands.
   const latest = useRef(props.setup);
   latest.current = props.setup;
-  // A call in flight, also while what it started from is not yet the setup on screen.
+  const onImported = useRef(props.onImported);
+  onImported.current = props.onImported;
   const busy = useRef(false);
-  // Try again or Refresh waits for a new scan.
   const [rescanning, setRescanning] = useState(false);
 
   const mine = reconcile(state, props.setup);
@@ -268,14 +261,14 @@ export function ImportLine(props: {
     }
   }, [mine, props.setup, state]);
 
-  if (!found) return null;
+  const setup = props.setup;
+  const found = setup?.found.imports[0];
+  if (!setup || !found) return null;
 
-  // A preview of what setup found (target), or the import of the preview on screen.
-  const run = async (preview: boolean, setup: Setup = props.setup) => {
-    const target = setup.found.imports[0];
+  const run = async (preview: boolean, from: Setup = setup) => {
+    const target = from.found.imports[0];
     if (busy.current || !target) return;
-    const key = scanKey(setup, target);
-    // Import now only ever follows a preview of this same scan and setup, and sends what it sent.
+    const key = scanKey(from, target);
     if (!preview && (!mine?.report || mine.done || mine.key !== key)) return;
     const sent = preview
       ? { key, config: target.config, authDir: authDir(target) }
@@ -292,9 +285,8 @@ export function ImportLine(props: {
     busy.current = false;
     if (reply.status === 401) return unauthorized();
     const current = latest.current;
-    const currentFound = current.found.imports[0];
+    const currentFound = current?.found.imports[0];
     if (!reply.body || reply.status >= 300) {
-      // The preview goes too: what a later try would do is for a new preview to say.
       if (!currentFound || currentFound.config !== sent.config || hasNewerImport(lastBefore, currentFound)) {
         return setState(undefined);
       }
@@ -305,12 +297,16 @@ export function ImportLine(props: {
       });
     }
     if (!preview) {
-      props.onImported(reply.body);
+      onImported.current(reply.body);
       if (!currentFound || currentFound.config !== sent.config) return setState(undefined);
       return setState({ ...sent, report: reply.body, done: true, lastBefore });
     }
-    // A preview reply that arrives after a newer scan or setup change shows as dropped, never open.
-    if (!currentFound || currentFound.config !== sent.config || hasNewerImport(lastBefore, currentFound)) {
+    if (
+      !current ||
+      !currentFound ||
+      currentFound.config !== sent.config ||
+      hasNewerImport(lastBefore, currentFound)
+    ) {
       return setState(undefined);
     }
     const currentKey = scanKey(current, currentFound);
@@ -355,10 +351,10 @@ export function ImportLine(props: {
 
   const last = !mine || mine.dropped ? found.last_import : undefined;
   const refusal = mine?.refusal;
-  const offered = new Set(providerPicks(props.setup).map((pick) => pick.id));
+  const offered = new Set(providerPicks(setup).map((pick) => pick.id));
   const needs = mine?.done ? (mine.report?.needs ?? []) : [];
   const ticked = needs.flatMap((need) => {
-    const pick = props.setup.picks.find((p) => p.id === need.pick && offered.has(p.id));
+    const pick = setup.picks.find((p) => p.id === need.pick && offered.has(p.id));
     return pick ? [kindTitle(pick)] : [];
   });
   // A kind this pluxy does not offer, by its name: never its package ID.

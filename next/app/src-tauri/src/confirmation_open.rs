@@ -1,27 +1,9 @@
-//! A launch that opens a file, on Windows and macOS (`confirmation.rs` has Linux's rules). These
-//! systems choose the app by the file's extension (the shell's association; LaunchServices' type
-//! from the extension), not by its content, so the type is the extension's, from a fixed list, and
-//! the opener is fixed: on Windows the execution program's (`pluxy/execution`, a reserved
-//! publisher's, so from a curated source only) own program in its `open` mode (which calls
-//! `ShellExecuteExW`), on macOS `/usr/bin/open`.
-//!
-//! The file must be a regular file of one of `TYPES`, inside its within folder, which is neither
-//! a root, the home folder nor a folder above it (refused when the home folder cannot be
-//! resolved). The file, the within folder and every folder between them must be this user's and
-//! writable by no one else: on Windows by their owner and access list (`win_acl.rs`), on macOS by
-//! their owner, mode and no access list entry at all. On Windows the file is on a local drive,
-//! names no alternate data stream, and its path is shorter than 260 characters (the shell's
-//! limit). On macOS it has no execute bit and none of the extended attributes that can choose
-//! another app for it.
-
 #[cfg(windows)]
 use super::identity;
 use super::{OpenTarget, Target};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// The extensions a launch may open, with the type each is shown as: the plain-text types Linux
-/// allows by content.
 const TYPES: &[(&str, &str)] = &[
     ("txt", "text/plain"),
     ("json", "application/json"),
@@ -31,7 +13,6 @@ const TYPES: &[(&str, &str)] = &[
     ("log", "text/x-log"),
 ];
 
-/// The opener on macOS: protected by System Integrity Protection.
 #[cfg(target_os = "macos")]
 const OPEN: &str = "/usr/bin/open";
 
@@ -44,15 +25,11 @@ const CHOOSERS: &[&str] = &[
     "com.apple.LaunchServices.OpenWith",
 ];
 
-/// The type path is opened as, from its extension.
 fn type_of(path: &Path) -> Option<&'static str> {
     let e = path.extension()?.to_str()?.to_ascii_lowercase();
     TYPES.iter().find(|(x, _)| *x == e).map(|(_, t)| *t)
 }
 
-/// The resolved path p as a person reads it and the opener gets it. On Windows `C:\…`, without
-/// `\\?\` when the path without it names the same file; None for a network path or one that names
-/// another file without the prefix (a name ending in a dot or a space). On macOS p itself.
 pub(super) fn plain(p: &Path) -> Option<String> {
     let s = p.to_str()?;
     #[cfg(windows)]
@@ -71,23 +48,16 @@ pub(super) fn plain(p: &Path) -> Option<String> {
     Some(s.to_string())
 }
 
-/// p as the confirmation shows it: its plain form when it has one.
 fn shown(p: &Path) -> String {
     plain(p).unwrap_or_else(|| p.display().to_string())
 }
 
-/// Refused unless path (resolved) is a file, or with folder a folder, of this user's that no one
-/// else may write (`win_acl`: by its owner, this user or the token's default owner, and its
-/// access list).
 #[cfg(windows)]
 fn own(path: &Path, folder: bool, what: &str, _held: Option<&fs::File>) -> Result<(), String> {
     crate::win_acl::check(path, folder, crate::win_acl::Others::Read)
         .map_err(|e| format!("{what} must be your own, writable by no one else: {e}"))
 }
 
-/// Refused unless path (resolved) is a file, or with folder a folder, of this user's that no one
-/// else may write: its owner, its mode and no access list entry at all, read from held (path's
-/// open handle) when there is one.
 #[cfg(target_os = "macos")]
 fn own(path: &Path, folder: bool, what: &str, held: Option<&fs::File>) -> Result<(), String> {
     use std::os::unix::fs::MetadataExt;
@@ -114,9 +84,6 @@ fn own(path: &Path, folder: bool, what: &str, held: Option<&fs::File>) -> Result
     Ok(())
 }
 
-// shortcut: the access list read as #410's `private_macos::has_entries` reads it; this folds into
-// it once main (#410) reaches this branch.
-/// The access list calls of `<sys/acl.h>`.
 #[cfg(target_os = "macos")]
 mod acl {
     use std::ffi::{c_int, c_void};
@@ -132,63 +99,49 @@ mod acl {
     /// Clears `errno`, so that a call returning no list without setting it does not read a
     /// leftover `ENOENT` as "no list".
     pub fn clear_errno() {
-        // SAFETY: __error returns this thread's errno.
         unsafe { *libc::__error() = 0 };
     }
 
-    /// Whether the list an `acl_get_*_np` call returned (null: none, or an error in errno) has
-    /// any entry; frees it.
     pub fn any(list: *mut c_void) -> Result<bool, String> {
         if list.is_null() {
             let e = std::io::Error::last_os_error();
-            // No access list.
             if e.raw_os_error() == Some(libc::ENOENT) {
                 return Ok(false);
             }
             return Err(e.to_string());
         }
         let mut entry = std::ptr::null_mut();
-        // SAFETY: list is a list an acl_get_*_np call returned; entry points into it, freed
-        // with it.
         let any = unsafe { acl_get_entry(list, ACL_FIRST_ENTRY, &mut entry) } == 0;
-        // SAFETY: list is not used after this.
         unsafe { acl_free(list) };
         Ok(any)
     }
 }
 
-/// Whether path (not followed) has an access list with any entry.
 #[cfg(target_os = "macos")]
 fn has_acl(path: &Path) -> Result<bool, String> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
     let c = CString::new(path.as_os_str().as_bytes()).map_err(|e| e.to_string())?;
     acl::clear_errno();
-    // SAFETY: c is a NUL-terminated path; `acl::any` frees the list.
     acl::any(unsafe { acl::acl_get_link_np(c.as_ptr(), acl::ACL_TYPE_EXTENDED) })
 }
 
-/// Whether the file held in f has an access list with any entry.
 #[cfg(target_os = "macos")]
 fn has_acl_held(f: &fs::File) -> Result<bool, String> {
     use std::os::fd::AsRawFd;
     acl::clear_errno();
-    // SAFETY: f's descriptor is open while f lives; `acl::any` frees the list.
     acl::any(unsafe { acl::acl_get_fd_np(f.as_raw_fd(), acl::ACL_TYPE_EXTENDED) })
 }
 
-/// Refused when the file held in f carries an extended attribute of `CHOOSERS`.
 #[cfg(target_os = "macos")]
 fn no_choosers(f: &fs::File) -> Result<(), String> {
     use std::os::fd::AsRawFd;
     let fd = f.as_raw_fd();
-    // SAFETY: with no buffer, flistxattr returns the size its names need.
     let n = unsafe { libc::flistxattr(fd, std::ptr::null_mut(), 0, 0) };
     if n < 0 {
         return Err(std::io::Error::last_os_error().to_string());
     }
     let mut names = vec![0u8; n as usize];
-    // SAFETY: names holds names.len() bytes.
     let n = unsafe { libc::flistxattr(fd, names.as_mut_ptr().cast(), names.len(), 0) };
     if n < 0 {
         return Err(std::io::Error::last_os_error().to_string());
@@ -203,8 +156,6 @@ fn no_choosers(f: &fs::File) -> Result<(), String> {
     Ok(())
 }
 
-/// The rules for a file a launch opens, held in f, inside folder w, both held open (see the
-/// module). Its type.
 pub(super) fn file_rules(f: &OpenTarget, w: &OpenTarget) -> Result<String, String> {
     let m = f.file.metadata().map_err(|e| e.to_string())?;
     if !m.is_file() {
@@ -262,9 +213,6 @@ pub(super) fn file_rules(f: &OpenTarget, w: &OpenTarget) -> Result<String, Strin
     Ok(t.to_string())
 }
 
-/// A launch's file to open and the folder it must be inside, both opened and resolved, each named
-/// by its resolved path as a person reads it: the folder neither a root, the home folder nor a
-/// folder above it, the file as `file_rules` says.
 pub(super) fn within(
     file: &Path,
     within: &Path,
@@ -286,8 +234,6 @@ pub(super) fn within(
     Ok((f, w, t))
 }
 
-/// Refused when within (resolved) is a root, or home (resolved) or a folder above it; also when
-/// home is None, as the home folder could not be resolved to check that.
 pub(super) fn root_or_home(within: &Path, home: Option<&Path>) -> Result<(), String> {
     let home = home.ok_or(
         "the home folder could not be resolved, so a launch's within folder cannot be checked against it",
@@ -301,9 +247,6 @@ pub(super) fn root_or_home(within: &Path, home: Option<&Path>) -> Result<(), Str
     Ok(())
 }
 
-/// Whether package, launching executable with adapter its own program, runs that program: on
-/// Windows only the execution program's (`launcher::PACKAGE`, a reserved publisher's, which only a
-/// curated source may install) counts, compared by identity.
 #[cfg(windows)]
 fn executions_own(executable: &Target, adapter: Option<&Path>, package: &str) -> bool {
     package == crate::launcher::PACKAGE
@@ -312,10 +255,6 @@ fn executions_own(executable: &Target, adapter: Option<&Path>, package: &str) ->
             .is_some_and(|i| i == (executable.dev, executable.ino))
 }
 
-/// The shape a launch that opens file (resolved) must have: on Windows the execution program's
-/// own program (`executions_own`: package launching with adapter its program) with argv exactly
-/// `open -- <file>`; on macOS `/usr/bin/open <file>`; the file's folder as its cwd, no terminal
-/// program.
 pub(super) fn shape(
     executable: &Target,
     adapter: Option<&Path>,
@@ -364,7 +303,6 @@ pub(super) fn shape(
     Ok(())
 }
 
-/// The confirmation's line for what a launch opens: file, its type and within folder, and how.
 pub(super) fn review_line(file: &Path, kind: &str, within: &Path, executable: &Path) -> String {
     let ext = file
         .extension()
@@ -379,9 +317,6 @@ pub(super) fn review_line(file: &Path, kind: &str, within: &Path, executable: &P
     )
 }
 
-/// Whether a confirmed launch runs the execution program's own program (`executions_own`) in its
-/// `open` or `app` mode, which shows no window itself: on Windows it starts with no console, so
-/// none flashes.
 #[cfg(windows)]
 pub(super) fn windowless(
     executable: &Target,

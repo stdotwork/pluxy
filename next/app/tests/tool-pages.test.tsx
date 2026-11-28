@@ -25,6 +25,7 @@ import {
   channel,
   installWindow,
   later,
+  type Mounted,
   mount,
   settle,
 } from "./pageHarness";
@@ -618,6 +619,277 @@ describe("models", () => {
     expect(page.text()).not.toContain("so these start with");
     expect(page.shown("Opus")).toBe("my-opus");
     expect(page.shown("Haiku")).toBe("my-haiku");
+  });
+
+  test("Claude Code model pickers offer every served model whatever they hold, and Other model lets a custom name be typed", async () => {
+    const ch = channel();
+    const page = await mount(() => <ClaudeCodePage />, ch.invoke, ["walk-model-1", "walk-model-2"]);
+    ch.reads[0]?.answer(claudeCode("not-configured", { opus: "", sonnet: "", haiku: "" }));
+    await settle();
+
+    const selectOf = (label: string) =>
+      all(page.root, "select").find(
+        (s) => s.getAttribute("aria-label") === label || s.getAttribute("aria-label") === `Choose ${label}`,
+      );
+    const optionValues = (sel: ReturnType<typeof selectOf>) =>
+      sel ? all(sel, "option").map((o) => o.value) : [];
+
+    const opusSelect = selectOf("Opus");
+    expect(opusSelect).toBeDefined();
+    expect(opusSelect?.value).toBe("walk-model-1");
+    expect(optionValues(opusSelect)).toContain("walk-model-1");
+    expect(optionValues(opusSelect)).toContain("walk-model-2");
+
+    await page.select("Opus", "walk-model-2");
+    expect(selectOf("Opus")?.value).toBe("walk-model-2");
+
+    const fableSelect = selectOf("Fable");
+    expect(fableSelect).toBeDefined();
+    expect(fableSelect?.value).toBe("");
+    expect(optionValues(fableSelect)).toContain("");
+    expect(optionValues(fableSelect)).toContain("walk-model-1");
+    expect(optionValues(fableSelect)).toContain("walk-model-2");
+
+    const startsSelect = selectOf("Starts with");
+    expect(startsSelect).toBeDefined();
+    expect(startsSelect?.value).toBe("opus");
+    expect(optionValues(startsSelect)).toContain("opus");
+    expect(optionValues(startsSelect)).toContain("walk-model-1");
+    expect(optionValues(startsSelect)).toContain("walk-model-2");
+
+    await page.select("Sonnet", "Other model…");
+    await page.type("Sonnet", "claude-sonnet-9");
+    await settle();
+    expect(page.shown("Sonnet")).toBe("claude-sonnet-9");
+    expect(optionValues(selectOf("Sonnet"))).toContain("walk-model-1");
+    expect(optionValues(selectOf("Sonnet"))).toContain("walk-model-2");
+
+    await page.select("Sonnet", "walk-model-2");
+    expect(selectOf("Sonnet")?.value).toBe("walk-model-2");
+
+    const text = page.text();
+    expect(text).toContain("Choose which model each Claude Code tier uses.");
+    expect(text.indexOf("Starts with")).toBeLessThan(text.indexOf("Model mappings"));
+    expect(text.indexOf("Subagents")).toBeLessThan(text.indexOf("Model mappings"));
+    expect(text.indexOf("Model mappings")).toBeLessThan(text.indexOf("Opus"));
+
+    await page.click("Connect Claude Code");
+    const input = applies(ch)[0]?.input;
+    expect([input?.opus, input?.sonnet, input?.haiku]).toEqual([
+      "walk-model-2",
+      "walk-model-2",
+      "walk-model-1",
+    ]);
+  });
+
+  test("Claude Code 1M note matches default and typed windows and drops unverified claims", async () => {
+    const ch = channel();
+    const page = await mount(() => <ClaudeCodePage />, ch.invoke, ["walk-model-1"]);
+    ch.reads[0]?.answer(claudeCode("not-configured", { opus: "", sonnet: "", haiku: "" }));
+    await settle();
+    expect(page.text()).toContain("1M context");
+    expect(page.text()).toContain("[1m]");
+    expect(page.text()).toContain("1,000,000");
+    expect(page.text()).toContain("200,000");
+    expect(page.text()).not.toContain("Claude Code may still add");
+    const appCss = await Bun.file(new URL("../src/app.css", import.meta.url)).text();
+    expect(appCss).not.toMatch(/\.setting-control\s+\.switch\b/);
+    const toolCss = await Bun.file(new URL("../src/toolPage.css", import.meta.url)).text();
+    expect(toolCss).toMatch(/\.tool-model.*:is\(input,\s*select\)/);
+
+    await page.open("Context and auto-compaction");
+    await page.type("Auto-compact window", "272000");
+    await settle();
+    expect(page.text()).toContain(
+      "Your auto-compact window stays at 272,000 tokens until you change it below.",
+    );
+    expect(page.text()).not.toContain("sets it to 1,000,000 tokens");
+
+    const chTyped = channel();
+    const pageTyped = await mount(() => <ClaudeCodePage />, chTyped.invoke, ["walk-model-1"]);
+    chTyped.reads[0]?.answer(claudeCode("configured", { max_context_tokens: 272000 }));
+    await settle();
+    expect(pageTyped.text()).toContain(
+      "Your auto-compact window stays at 272,000 tokens until you change it below.",
+    );
+  });
+
+  test("Claude Code hides Fable's 1M switch while Same as Sonnet and clears it when Fable is reset", async () => {
+    const rowOf = (root: Mounted["root"], name: string) =>
+      all(root, "div").find(
+        (d) =>
+          d.getAttribute("data-part") === "setting-row" &&
+          all(d, "span").some((s) => s.getAttribute("class") === "setting-name" && s.textContent === name),
+      );
+    const toggle = async (sw: ReturnType<typeof all>[number] | undefined, on: boolean) => {
+      if (!sw) throw new Error("missing switch");
+      sw.checked = on;
+      await act(async () => {
+        sw.dispatchEvent(new Event("change"));
+      });
+      await settle();
+    };
+
+    const ch = channel();
+    const page = await mount(() => <ClaudeCodePage />, ch.invoke, ["walk-model-1", "walk-model-2"]);
+    ch.reads[0]?.answer(
+      claudeCode("not-configured", { opus: "", sonnet: "", haiku: "", fable: "", fable_1m: true }),
+    );
+    await settle();
+
+    const fableRow = rowOf(page.root, "Fable");
+    expect(fableRow).toBeDefined();
+    expect(
+      all(fableRow as NonNullable<typeof fableRow>, "input").filter(
+        (i) => i.getAttribute("role") === "switch",
+      ).length,
+    ).toBe(0);
+    expect(fableRow?.textContent).toContain("Follows Sonnet's 1M context switch.");
+
+    await page.select("Fable", "walk-model-2");
+    const fableSwitch = () =>
+      all(rowOf(page.root, "Fable") as NonNullable<typeof fableRow>, "input").find(
+        (i) => i.getAttribute("role") === "switch",
+      );
+    expect(fableSwitch()).toBeDefined();
+    expect(rowOf(page.root, "Fable")?.textContent).not.toContain("Follows Sonnet's 1M context switch.");
+
+    await toggle(fableSwitch(), true);
+    await page.click("Connect Claude Code");
+    expect(applies(ch)[0]?.input).toMatchObject({
+      fable: "walk-model-2",
+      fable_1m: true,
+      max_context_tokens: 1000000,
+    });
+    ch.pending()?.answer(
+      claudeCode("configured", {
+        opus: "walk-model-1",
+        sonnet: "walk-model-1",
+        haiku: "walk-model-1",
+        fable: "walk-model-2",
+        fable_1m: true,
+        max_context_tokens: 1000000,
+      }),
+    );
+    await settle();
+
+    await page.select("Fable", "Same as Sonnet");
+    expect(fableSwitch()).toBeUndefined();
+    expect(rowOf(page.root, "Fable")?.textContent).toContain("Follows Sonnet's 1M context switch.");
+    await page.click("Save");
+    expect(applies(ch)[1]?.input).toMatchObject({
+      fable: "",
+      fable_1m: false,
+      max_context_tokens: 200000,
+    });
+  });
+
+  test("Claude Code 1M switches send *_1m and update only default max_context_tokens", async () => {
+    const switchIn = (root: Mounted["root"], rowName: string) => {
+      const row = all(root, "div").find(
+        (d) =>
+          d.getAttribute("data-part") === "setting-row" &&
+          all(d, "span").some((s) => s.getAttribute("class") === "setting-name" && s.textContent === rowName),
+      );
+      const sw = row ? all(row, "input").find((i) => i.getAttribute("role") === "switch") : undefined;
+      if (!sw) throw new Error(`no switch in ${rowName}`);
+      return sw;
+    };
+    const toggle = async (root: Mounted["root"], rowName: string, on: boolean) => {
+      const sw = switchIn(root, rowName);
+      sw.checked = on;
+      await act(async () => {
+        sw.dispatchEvent(new Event("change"));
+      });
+      await settle();
+    };
+
+    const ch = channel();
+    const page = await mount(() => <ClaudeCodePage />, ch.invoke, ["walk-model-1"]);
+    ch.reads[0]?.answer(claudeCode("not-configured", { opus: "", sonnet: "", haiku: "" }));
+    await settle();
+
+    await toggle(page.root, "Opus", true);
+    await page.click("Connect Claude Code");
+    expect(applies(ch)[0]?.input).toMatchObject({
+      opus_1m: true,
+      sonnet_1m: false,
+      haiku_1m: false,
+      fable_1m: false,
+      max_context_tokens: 1000000,
+    });
+    ch.pending()?.answer(
+      claudeCode("configured", {
+        opus: "walk-model-1",
+        sonnet: "walk-model-1",
+        haiku: "walk-model-1",
+        opus_1m: true,
+        max_context_tokens: 1000000,
+      }),
+    );
+    await settle();
+
+    await toggle(page.root, "Opus", false);
+    await page.click("Save");
+    expect(applies(ch)[1]?.input).toMatchObject({
+      opus_1m: false,
+      max_context_tokens: 200000,
+    });
+    ch.pending()?.answer(
+      claudeCode("configured", {
+        opus: "walk-model-1",
+        sonnet: "walk-model-1",
+        haiku: "walk-model-1",
+        opus_1m: false,
+        max_context_tokens: 200000,
+      }),
+    );
+    await settle();
+
+    await page.open("Context and auto-compaction");
+    await page.type("Auto-compact window", "272000");
+    await settle();
+    await toggle(page.root, "Sonnet", true);
+    await page.click("Save");
+    expect(applies(ch)[2]?.input).toMatchObject({
+      sonnet_1m: true,
+      max_context_tokens: 272000,
+    });
+    ch.pending()?.answer(
+      claudeCode("configured", {
+        opus: "walk-model-1",
+        sonnet: "walk-model-1",
+        haiku: "walk-model-1",
+        sonnet_1m: true,
+        max_context_tokens: 272000,
+      }),
+    );
+    await settle();
+
+    await toggle(page.root, "Sonnet", false);
+    await page.click("Save");
+    expect(applies(ch)[3]?.input).toMatchObject({
+      sonnet_1m: false,
+      max_context_tokens: 272000,
+    });
+  });
+
+  test("an unserved model warning says what to do, with or without served models", async () => {
+    const ch = channel();
+    const page = await mount(() => <ClaudeCodePage />, ch.invoke, ["walk-model-1"]);
+    ch.reads[0]?.answer(claudeCode("configured", { opus: "claude-opus-9" }));
+    await settle();
+    expect(page.text()).toContain(
+      "Your accounts do not offer claude-opus-9. Choose a served model, or add an account that offers it; Connect still saves this name.",
+    );
+
+    const chNone = channel();
+    const pageNone = await mount(() => <ClaudeCodePage />, chNone.invoke, []);
+    chNone.reads[0]?.answer(claudeCode("not-configured", { opus: "claude-opus-9" }));
+    await settle();
+    expect(pageNone.text()).toContain(
+      "Your accounts do not offer claude-opus-9. Add an account that offers it on Accounts; Connect still saves this name.",
+    );
   });
 
   test("Codex clears what an import could not bring once its files are read again", async () => {
@@ -1218,6 +1490,7 @@ describe("why Connect or Save is held", () => {
 
   test("Save held by the form says why beside it", async () => {
     const { page } = await opened(TOOLS[0] as Tool, "configured", {}, true);
+    await page.select("Opus", "Other model…");
     await page.type("Opus", "");
     expect(page.hasButton("Save")).toBe(true);
     expect(page.canPress("Save")).toBe(false);
@@ -1297,6 +1570,7 @@ describe("OpenCode, Oh My Pi, Grok Build, Hermes Agent and Pi", () => {
   ] as const) {
     test(`${tool?.name}: a default model pluxy's accounts do not serve has its line, and Connect still writes it`, async () => {
       const { ch, page } = await opened(tool as Tool, "not-configured");
+      await page.select(label, "Other model…");
       await page.type(label, "odd-model");
       await settle();
       expect(page.text()).toContain("Your accounts do not offer odd-model.");
@@ -1324,10 +1598,10 @@ describe("OpenCode, Oh My Pi, Grok Build, Hermes Agent and Pi", () => {
 
   test(`Hermes Agent: a model ID it cannot write holds Connect and says why`, async () => {
     const { ch, page } = await opened(rest[3] as Tool, "not-configured");
+    await page.select("Default model", "Other model…");
     await page.type("Default model", "my model");
     await settle();
     expect(page.text()).toContain('Enter one model ID, with no spaces and no "${".');
-    // Not a model ID at all, so not said to be missing from pluxy.
     expect(page.text()).not.toContain("Your accounts do not offer my model");
     expect(page.canPress("Connect Hermes Agent")).toBe(false);
     await page.type("Default model", `x${"${"}HOME}`);
@@ -1342,6 +1616,7 @@ describe("OpenCode, Oh My Pi, Grok Build, Hermes Agent and Pi", () => {
 
   test("Hermes Agent: an ID Hermes would read as a number, a date or yes/no holds Connect and says why", async () => {
     const { ch, page } = await opened(rest[3] as Tool, "not-configured");
+    await page.select("Default model", "Other model…");
     for (const bad of ["1.5", "yes", "2026-11-14", "0x1F", "1:30"]) {
       await page.type("Default model", bad);
       await settle();
@@ -1360,6 +1635,7 @@ describe("OpenCode, Oh My Pi, Grok Build, Hermes Agent and Pi", () => {
 
   test("Oh My Pi: a list, a role, a long ID or a control character is not one model, and Connect waits", async () => {
     const { page } = await opened(rest[1] as Tool, "not-configured");
+    await page.select("Default model", "Other model…");
     for (const bad of ["a,b", "@slow", "x".repeat(241), "a\u0007b"]) {
       await page.type("Default model", bad);
       await settle();
@@ -1384,6 +1660,7 @@ describe("OpenCode, Oh My Pi, Grok Build, Hermes Agent and Pi", () => {
 
   test("Pi: a control character is not a model ID, and Connect waits", async () => {
     const { page } = await opened(rest[4] as Tool, "not-configured");
+    await page.select("Default model", "Other model…");
     await page.type("Default model", "a\u0000b");
     await settle();
     expect(page.text()).toContain(

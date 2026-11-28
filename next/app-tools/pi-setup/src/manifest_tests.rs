@@ -34,7 +34,6 @@ fn only_apply_receives_the_key_and_writes_ask_each_time() {
     for id in ["apply", "uninstall", "clear", "restore"] {
         let o = operation(id);
         assert_eq!(o["effect"], "write");
-        // The confirmation shows the description: it says what a same-instant edit risks.
         assert!(o["description"].as_str().unwrap().ends_with(
             "Saving replaces the file; an edit made in the same instant by another program may be lost."
         ));
@@ -76,8 +75,6 @@ fn update_writes_only_the_plugin_folder_and_asks() {
 
 #[test]
 fn update_and_uninstall_carry_the_plugins_pin() {
-    // Update replaces the copy the preview pinned, so it takes its pin; Uninstall takes it, or null
-    // when the preview found no copy of pluxy's.
     assert_eq!(
         operation("update")["input_schema"]["properties"]["plugin"],
         pin_schema()
