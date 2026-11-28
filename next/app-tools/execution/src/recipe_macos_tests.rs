@@ -1,5 +1,3 @@
-//! macOS' launch recipes, on real files in a temporary folder.
-
 use super::*;
 use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;
@@ -8,7 +6,6 @@ use std::path::{Path, PathBuf};
 
 const TERMINAL: &str = "/System/Applications/Utilities/Terminal.app";
 
-/// A new folder for one test, resolved (`/var` is `/private/var`), the user's alone.
 fn folder() -> PathBuf {
     let d = std::env::temp_dir().join(crate::test_folder_name("pluxy-execution"));
     std::fs::create_dir_all(&d).unwrap();
@@ -43,7 +40,6 @@ fn a_terminal_launch_hands_the_program_to_terminal_through_the_execution_program
     assert_eq!(prepare(&i).unwrap(), want);
     i["terminal"] = json!("terminal");
     assert_eq!(prepare(&i).unwrap(), want);
-    // iTerm2 and Ghostty are not offered yet; Linux's terminals are not macOS'.
     for t in ["iterm2", "ghostty", "x-terminal-emulator"] {
         i["terminal"] = json!(t);
         let e = prepare(&i).unwrap_err();
@@ -52,7 +48,6 @@ fn a_terminal_launch_hands_the_program_to_terminal_through_the_execution_program
     std::fs::remove_dir_all(d).unwrap();
 }
 
-/// A folder to open files in, with a text file; and the folder above it.
 fn files() -> (PathBuf, PathBuf, PathBuf) {
     let root = folder();
     let within = root.join("codex");
@@ -70,7 +65,6 @@ fn files() -> (PathBuf, PathBuf, PathBuf) {
 fn set_attribute(file: &Path, name: &str, value: &[u8]) {
     let f = CString::new(file.as_os_str().as_bytes()).unwrap();
     let n = CString::new(name).unwrap();
-    // SAFETY: both strings are NUL-terminated and value holds value.len() bytes.
     let r = unsafe {
         libc::setxattr(
             f.as_ptr(),
@@ -98,7 +92,6 @@ fn an_open_launch_runs_open_on_the_resolved_file() {
 
 #[test]
 fn an_open_launch_refuses_a_file_that_can_choose_its_own_app() {
-    // Type and creator codes (TextEdit's text), then the rest of the 32 bytes.
     let finder_info = [&b"TEXTttxt"[..], &[0u8; 24]].concat();
     for (name, value) in [
         ("com.apple.FinderInfo", finder_info),
@@ -115,7 +108,6 @@ fn an_open_launch_refuses_a_file_that_can_choose_its_own_app() {
         assert!(e.message.contains(name), "{}", e.message);
         std::fs::remove_dir_all(root).unwrap();
     }
-    // Other attributes, such as a quarantine, choose no app.
     let (root, within, file) = files();
     set_attribute(&file, "com.apple.quarantine", b"0081;00000000;pluxy;");
     assert!(prepare(&json!({"kind": "open", "file": file, "within": within})).is_ok());
@@ -138,7 +130,6 @@ fn an_app_in_an_applications_folder_starts_through_open() {
     ));
     i["args"] = json!(["--x"]);
     assert_eq!(prepare(&i).unwrap_err().code, "invalid_request");
-    // A bundle elsewhere, and a folder named .app that is no bundle.
     let elsewhere = d.join("Tool.app");
     std::fs::create_dir_all(elsewhere.join("Contents")).unwrap();
     std::fs::write(elsewhere.join("Contents/Info.plist"), b"<plist/>").unwrap();
@@ -158,7 +149,6 @@ fn an_app_in_an_applications_folder_starts_through_open() {
 #[test]
 fn a_terminal_launch_too_large_to_hand_over_is_refused() {
     let d = folder();
-    // Each control character is six bytes in the hand-over: 1.44 MB, over its 1 MiB.
     let args: Vec<String> = (0..8).map(|_| "\u{1}".repeat(30_000)).collect();
     let e = prepare(
         &json!({"kind": "terminal", "program": "/bin/echo", "args": args, "cwd": d,
@@ -177,8 +167,6 @@ fn an_open_launch_is_refused_for_a_type_no_app_opens() {
     std::fs::write(&file, b"{}\n").unwrap();
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
     let r = prepare(&json!({"kind": "open", "file": file, "within": within}));
-    // No app claims .jsonl on a new macOS (`open` fails with kLSApplicationNotFoundErr);
-    // elsewhere this Mac's own file types decide.
     if std::env::var_os("GITHUB_ACTIONS").is_some() || !os::opens(&file) {
         let e = r.unwrap_err();
         assert_eq!(e.code, "not_found", "{}", e.message);

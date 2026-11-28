@@ -1,6 +1,3 @@
-//! The bytes here are written by hand (the same as the native check's fixtures, native/pi.ts),
-//! never worked out by the code under test.
-
 use crate::adapter::{self, State};
 use crate::pi::{self, PiMerge, Settings};
 use pluxy_transactions::{hook, Merge, Selection, Step, Transactions};
@@ -136,12 +133,10 @@ fn apply_writes_pluxys_values_and_keeps_everything_else() {
         text(pi::apply_config(Some(CONFIG.as_bytes()), &s()).unwrap()),
         CONFIG_APPLIED
     );
-    // From nothing (a chezmoi-style root): the registration, then the defaults.
     assert_eq!(
         text(pi::apply_settings(None, &s(), "cliproxyapi").unwrap()),
         "{\n  \"packages\": [\n    \"./pluxy-cliproxyapi-provider\"\n  ],\n  \"defaultProvider\": \"cliproxyapi\",\n  \"defaultModel\": \"gpt-6.1-sol\"\n}\n"
     );
-    // Applying again changes nothing, and an entry the person narrowed stays as it is.
     assert_eq!(
         text(pi::apply_settings(Some(APPLIED.as_bytes()), &s(), "cliproxyapi").unwrap()),
         APPLIED
@@ -190,7 +185,6 @@ fn uninstall_takes_out_only_the_registration() {
         ),
         UNINSTALLED
     );
-    // Not listed: the bytes as they are, even in another layout.
     let other = b"{\"packages\":[\"npm:x\"]}";
     assert_eq!(
         pi::uninstall_settings(Some(other)).unwrap().unwrap(),
@@ -211,7 +205,6 @@ fn clear_keeps_the_persons_edits_and_brings_back_what_apply_replaced() {
         .unwrap()
         .unwrap();
     assert_eq!(text(merged), CLEARED);
-    // Untouched: the original's bytes exactly.
     assert_eq!(
         m.merge(
             Some(CONFIG.as_bytes()),
@@ -222,7 +215,6 @@ fn clear_keeps_the_persons_edits_and_brings_back_what_apply_replaced() {
         .unwrap(),
         CONFIG.as_bytes()
     );
-    // After an uninstall (its image the applied one): the original's bytes.
     assert_eq!(
         m.merge(
             Some(ORIGINAL.as_bytes()),
@@ -238,21 +230,18 @@ fn clear_keeps_the_persons_edits_and_brings_back_what_apply_replaced() {
 #[test]
 fn clear_of_the_cache_apply_removed() {
     let m = PiMerge;
-    // Still absent: the original comes back.
     assert_eq!(
         m.merge(Some(CACHE.as_bytes()), None, None)
             .unwrap()
             .unwrap(),
         CACHE.as_bytes()
     );
-    // Rewritten by the plugin since: it stays, unparsed.
     assert_eq!(
         m.merge(Some(CACHE.as_bytes()), None, Some(b"not json"))
             .unwrap()
             .unwrap(),
         b"not json".to_vec()
     );
-    // Made by the plugin where there was none: removed.
     assert_eq!(m.merge(None, None, Some(CACHE.as_bytes())).unwrap(), None);
 }
 
@@ -298,7 +287,6 @@ fn read_back_never_holds_the_key() {
     assert_eq!(v["state"], "not-configured");
     assert_eq!(v["legacy"], true);
     assert_eq!(v["model"], "claude-sonnet-5-5");
-    // Listed, but the plugin is missing: needs an update.
     let v = pi::read_back(
         Some(CONFIG_APPLIED.as_bytes()),
         Some(APPLIED.as_bytes()),
@@ -333,7 +321,6 @@ fn entries_are_recognised_in_every_form() {
     )));
 }
 
-/// A full path on this system: under `/`, or `C:\` on Windows.
 fn abs(p: &str) -> PathBuf {
     PathBuf::from(if cfg!(windows) { "C:\\" } else { "/" }).join(p)
 }
@@ -368,7 +355,6 @@ fn targets_are_the_three_files_of_one_folder() {
     assert!(crate::agent_of(&[&swapped[0], &swapped[1], &swapped[2]]).is_err());
 }
 
-/// A fresh folder under the system's temporary folder.
 fn temp(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("pi-setup-test-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
@@ -376,7 +362,6 @@ fn temp(name: &str) -> PathBuf {
     d
 }
 
-/// Every file under dir, by relative path, with its bytes.
 fn files_under(dir: &Path) -> Vec<(String, Vec<u8>)> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
@@ -386,7 +371,6 @@ fn files_under(dir: &Path) -> Vec<(String, Vec<u8>)> {
             if p.is_dir() {
                 stack.push(p);
             } else {
-                // Joined with `/` on every system, as the adapter's own file names are.
                 let rel = p
                     .strip_prefix(dir)
                     .unwrap()
@@ -402,9 +386,6 @@ fn files_under(dir: &Path) -> Vec<(String, Vec<u8>)> {
     out
 }
 
-/// Every entry under dir, by relative path, never following a link: each file with its bytes, each
-/// folder (an empty one too) and each link with its text, so a link pointed elsewhere, a folder
-/// added or a hidden folder left beside the plugin all show.
 fn tree(dir: &Path) -> Vec<String> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
@@ -439,14 +420,12 @@ fn tree(dir: &Path) -> Vec<String> {
     out
 }
 
-/// The pin of pluxy's copy in agent, as a preview takes it.
 fn pinned(agent: &Path) -> pluxy_transactions::Pin {
     pluxy_transactions::Target::resolve(&adapter::selection(agent))
         .unwrap()
         .pin
 }
 
-/// The agent folder as a write's file transaction pins it: its resolved path and identity.
 fn agent_root(agent: &Path) -> (PathBuf, pluxy_transactions::Id) {
     let pin = pluxy_transactions::Target::resolve(&Selection::Root {
         root: agent.to_path_buf(),
@@ -457,13 +436,11 @@ fn agent_root(agent: &Path) -> (PathBuf, pluxy_transactions::Id) {
     (pin.root.unwrap(), pin.root_id.unwrap())
 }
 
-/// The library's operations with vault, and a data folder of their own beside agent's folder.
 fn tx<'a>(vault: &'a Mem, agent: &Path) -> Transactions<'a> {
     let name = agent.file_name().unwrap().to_string_lossy();
     Transactions::new(vault, agent.with_file_name(format!("{name}-data")))
 }
 
-/// The names in a folder, sorted.
 fn names(dir: &Path) -> Vec<String> {
     let mut n: Vec<String> = std::fs::read_dir(dir)
         .unwrap()
@@ -473,7 +450,6 @@ fn names(dir: &Path) -> Vec<String> {
     n
 }
 
-/// The hidden folder an update or removal moved the plugin aside to in agent, if any.
 fn aside_in(agent: &Path) -> Option<PathBuf> {
     std::fs::read_dir(agent)
         .unwrap()
@@ -507,10 +483,8 @@ fn the_plugin_is_installed_updated_and_removed_only_as_pluxys() {
         adapter::state(&agent),
         State::Installed(Some("1.4.25-pluxy.1".into()))
     );
-    // Installed: kept as it is.
     assert!(adapter::ensure(&tx, &agent).unwrap().is_none());
 
-    // An older copy with a stale file: an update makes it exactly the carried one.
     std::fs::write(
         dir.join(".pluxy-adapter.json"),
         adapter::marker("1.4.24-pluxy.1"),
@@ -529,12 +503,9 @@ fn the_plugin_is_installed_updated_and_removed_only_as_pluxys() {
     assert!(adapter::remove_in(&tx, &root, id).unwrap());
     assert!(!dir.exists());
     assert!(!adapter::remove_in(&tx, &root, id).unwrap());
-    // Nothing there: nothing to update.
     assert!(adapter::pinned(&agent, &pin).is_err());
-    // Each change was journalled and committed.
     assert!(vault.open().is_empty() && vault.all_committed());
 
-    // Someone else's folder of that name: refused, never removed.
     std::fs::create_dir(&dir).unwrap();
     std::fs::write(dir.join("package.json"), "{\"name\":\"someone-else\"}\n").unwrap();
     assert_eq!(adapter::state(&agent), State::Foreign);
@@ -568,7 +539,6 @@ fn a_preview_reads_again_once_when_a_file_changed_between_its_reads() {
             {"sha256": pluxy_transactions::sha256_of(Some(b))},
         ]})
     };
-    // Changed during the first read only: the second read's values are shown.
     let mut n = 0;
     let (_, [a, _]) = crate::pinned_read(|| {
         n += 1;
@@ -581,7 +551,6 @@ fn a_preview_reads_again_once_when_a_file_changed_between_its_reads() {
     })
     .unwrap();
     assert_eq!(a.as_deref(), Some(&b"now"[..]));
-    // Changed during both: refused.
     let e = crate::pinned_read(|| {
         Ok((
             pinned(b"x", b"s"),
@@ -621,13 +590,11 @@ fn clear_and_uninstall_refuse_files_pi_or_the_plugin_would_not_take() {
                 .pin
         })
     };
-    // The person's files, and no files at all: taken.
     std::fs::write(agent.join("cliproxyapi.json"), CONFIG_APPLIED).unwrap();
     std::fs::write(agent.join("settings.json"), APPLIED).unwrap();
     crate::checked(&pins(&agent)).unwrap();
     let empty = temp("checked-empty");
     crate::checked(&pins(&empty)).unwrap();
-    // JSON of a shape the plugin or Pi would not take, in either file: refused with why.
     for (config, settings, says) in [
         (CONFIG_APPLIED, "{\"defaultModel\": 5}\n", "defaultModel"),
         (
@@ -650,9 +617,7 @@ fn clear_and_uninstall_refuse_files_pi_or_the_plugin_would_not_take() {
 
 #[test]
 fn the_file_systems_root_is_no_agent_folder() {
-    // An empty folder field on the page sends empty paths; a bare `/` folder is refused too.
     let at = |d: &str| crate::FILES.map(|n| Selection::File(PathBuf::from(format!("{d}{n}"))));
-    // A drive's root on Windows too.
     for d in ["/", "", if cfg!(windows) { "C:\\" } else { "/" }] {
         let s = at(d);
         assert!(crate::agent_of(&[&s[0], &s[1], &s[2]]).is_err(), "{d:?}");
@@ -674,7 +639,6 @@ fn removing_the_plugin_leaves_nothing_under_its_name_or_beside_it() {
     let (root, id) = agent_root(&agent);
     assert!(adapter::remove_in(&tx, &root, id).unwrap());
     assert!(names(&agent).is_empty());
-    // An agent folder that is not the one pinned any more: nothing removed.
     adapter::ensure(&tx, &agent).unwrap();
     let other = temp("remove-other");
     assert!(!adapter::remove_in(&tx, &root, agent_root(&other).1).unwrap());
@@ -686,9 +650,6 @@ fn removing_the_plugin_leaves_nothing_under_its_name_or_beside_it() {
 #[test]
 fn a_stop_part_way_through_leaves_nothing_hidden_once_the_next_start_reconciles() {
     use Step::*;
-    // A stop (as a crash) at each step of an update or removal: the next start's reconcile puts
-    // back the old copy until the new one is in place (update) or the marker is gone (removal),
-    // and finishes the change after that. Never a hidden folder left beside it.
     for (op, step, outcome) in [
         ("update", Written, "rolled_back"),
         ("update", Checked, "rolled_back"),
@@ -749,8 +710,6 @@ fn a_plugin_moved_aside_that_cannot_go_back_is_named_and_put_back_by_the_next_st
     let vault = Mem::default();
     let tx = tx(&vault, &agent);
     let folder = adapter::pinned(&agent, &pinned(&agent)).unwrap();
-    // Once the copy is moved aside: its marker rewritten in place (so it is not the copy pinned)
-    // and a folder put under the plugin's name (so it cannot go back).
     let at = agent.clone();
     hook(Some(Box::new(move |s| {
         if s == Step::Moved {
@@ -763,8 +722,6 @@ fn a_plugin_moved_aside_that_cannot_go_back_is_named_and_put_back_by_the_next_st
     let e = adapter::update(&tx, &folder).unwrap_err();
     hook(None);
     drop(folder);
-    // The error says where the person's copy is (by its resolved path, as the library reads the
-    // agent folder); it is all there, and the next start puts it back once the name is free.
     let aside = aside_in(&agent).unwrap();
     let resolved = std::fs::canonicalize(&aside).unwrap();
     assert!(
@@ -792,8 +749,6 @@ fn the_recipe_starts_the_installers_pi_where_this_system_runs_it_else_the_one_on
     for os in ["linux", "macos", "windows"] {
         assert_eq!(program(os), "pi", "{os}");
     }
-    // pi.dev/install.sh's copies: ~/.local/bin/pi, and its fallback in Pi's folder first.
-    // install.ps1's pi.cmd launcher is never named (it is not an npm shim).
     let write = |p: &Path| {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, "MZ").unwrap();
@@ -807,7 +762,6 @@ fn the_recipe_starts_the_installers_pi_where_this_system_runs_it_else_the_one_on
     write(&local_bin);
     write(&home.join(".pi/agent/bin/pi.cmd"));
     write(&home.join(".pi/agent/bin/pi.exe"));
-    // A file without an extension is no program on Windows.
     let unix = |p: &Path| {
         if cfg!(unix) {
             serde_json::json!(p)
@@ -821,13 +775,10 @@ fn the_recipe_starts_the_installers_pi_where_this_system_runs_it_else_the_one_on
     assert_eq!(program("linux"), unix(&own));
     assert_eq!(program("macos"), unix(&own));
     assert_eq!(program("windows"), "pi");
-    // On Windows no installed copy is looked for at all (also where this test runs on Windows,
-    // which runs none of the Unix copies anyway).
     assert!(crate::installed("windows", &home).is_empty());
     std::fs::remove_dir_all(home).unwrap();
 }
 
-/// The vault's frames as the host answers them, in memory (as lib/transactions' own tests do).
 #[derive(Default)]
 struct Mem {
     backups: std::cell::RefCell<std::collections::BTreeMap<String, (String, String)>>,
@@ -837,7 +788,6 @@ struct Mem {
 }
 
 impl Mem {
-    /// The open journals as describe names them.
     fn open(&self) -> Vec<serde_json::Value> {
         self.journals
             .borrow()
@@ -847,7 +797,6 @@ impl Mem {
             .collect()
     }
 
-    /// Whether every journal begun is ended as committed.
     fn all_committed(&self) -> bool {
         self.journals
             .borrow()
@@ -896,7 +845,6 @@ impl pluxy_transactions::Vault for Mem {
                 Ok(json!({}))
             }
             "journal.begin" => {
-                // As the host: no other journal begins while one is open.
                 if !self.open().is_empty() {
                     return Err(Error::unavailable("a journal is open"));
                 }
@@ -927,9 +875,6 @@ impl pluxy_transactions::Vault for Mem {
     }
 }
 
-/// A link at at to the folder target: a symbolic link, or on Windows a junction (the folder link
-/// any account may make, as lib/transactions' tests make it), so these tests run on every
-/// account.
 fn link_dir(target: &Path, at: &Path) {
     #[cfg(unix)]
     std::os::unix::fs::symlink(target, at).unwrap();
@@ -945,7 +890,6 @@ fn link_dir(target: &Path, at: &Path) {
     }
 }
 
-/// Takes away the folder link at at, leaving what it points to.
 fn unlink_dir(at: &Path) {
     #[cfg(unix)]
     std::fs::remove_file(at).unwrap();
@@ -953,8 +897,6 @@ fn unlink_dir(at: &Path) {
     std::fs::remove_dir(at).unwrap();
 }
 
-/// An agent folder at dir set up by pluxy, with an older copy of the plugin (so the page offers
-/// Update plugin) holding a file that says whose it is.
 fn set_up(dir: &Path, whose: &str) {
     std::fs::create_dir_all(dir).unwrap();
     std::fs::write(dir.join("cliproxyapi.json"), CONFIG_APPLIED).unwrap();
@@ -974,29 +916,20 @@ fn set_up(dir: &Path, whose: &str) {
     std::fs::write(plugin.join("whose.txt"), whose).unwrap();
 }
 
-/// What the Pi page sends for Update plugin and Uninstall plugin from its reading (pi.tsx): the
-/// reading's pins of the three files and of pluxy's copy of the plugin.
 fn sent(preview: &serde_json::Value) -> serde_json::Value {
     serde_json::json!({"targets": preview["targets"], "plugin": preview["pi"]["adapter"]["pin"]})
 }
 
-/// How the agent folder is swapped between the preview and the confirmation.
 #[derive(Clone, Copy, Debug)]
 enum Swap {
-    /// The agent folder is a link, pointed at another agent folder.
     Link,
-    /// The agent folder is moved away and another put in its place.
     Folder,
-    /// The plugin's folder in it is moved away and another copy put in its place.
     Plugin,
-    /// Nothing: the confirmation acts on the folder shown.
     None,
 }
 
-/// Every entry under a folder (`tree`).
 type Tree = Vec<String>;
 
-/// A confirmation's reply, the whole tree before it and after it, and the folder holding both.
 type Confirmed = (
     Result<serde_json::Value, pluxy_program::Error>,
     Tree,
@@ -1004,9 +937,6 @@ type Confirmed = (
     PathBuf,
 );
 
-/// Previews an agent folder (selected as a folder, or as its linked files when files), swaps it,
-/// and confirms op with what the page sends: the reply, the whole tree before the confirmation and
-/// after it, and the folder shown.
 fn confirm_after(op: &str, swap: Swap, files: bool) -> Confirmed {
     let base = temp(&format!("swap-{op}-{swap:?}-{files}"));
     let data = temp(&format!("swap-{op}-{swap:?}-{files}-data"));
@@ -1065,7 +995,6 @@ fn update_and_uninstall_refuse_a_folder_swapped_since_the_preview() {
         ] {
             let (r, before, after, base) = confirm_after(op, swap, files);
             let case = format!("{op} after {swap:?} (files: {files})");
-            // Nothing in either folder changed: no file written, moved or removed.
             if before != after {
                 failed.push(format!("{case} changed the folders: {r:?}"));
             }
@@ -1090,7 +1019,6 @@ fn update_and_uninstall_act_on_the_folder_the_preview_showed() {
             State::Installed(Some(adapter::VERSION.into()))
         );
         assert!(!plugin.join("whose.txt").exists());
-        // The other agent folder is as it was.
         assert_eq!(
             std::fs::read(base.join("b/pluxy-cliproxyapi-provider/whose.txt")).unwrap(),
             b"b"
@@ -1136,9 +1064,6 @@ fn uninstall_leaves_a_copy_installed_since_a_preview_that_found_none() {
     std::fs::remove_dir_all(&data).unwrap();
 }
 
-/// What [`confirm_with`] saw: the reply, the tree just after the hook acted, the tree after the
-/// confirmation, the journals it left open, the next start's reports on them and the tree after
-/// those, and the folder holding it all.
 struct Run {
     r: Result<serde_json::Value, pluxy_program::Error>,
     seen: Tree,
@@ -1149,9 +1074,6 @@ struct Run {
     base: PathBuf,
 }
 
-/// Previews an agent folder (a link to a, beside another agent folder b) and confirms op with what
-/// the page sends, with hook acting between the steps of the plugin folder's change (as another
-/// program would); then reconciles what it left open, as the next start does.
 fn confirm_with(op: &str, name: &str, step: Step, act: impl Fn(&Path) + 'static) -> Run {
     let base = temp(name);
     let data = temp(&format!("{name}-data"));
@@ -1167,8 +1089,6 @@ fn confirm_with(op: &str, name: &str, step: Step, act: impl Fn(&Path) + 'static)
     hook(Some(Box::new(move |s| {
         if s == step {
             act(&at);
-            // Without the new copy an update writes beside the plugin before it moves it: its own,
-            // unfinished, which it removes when it refuses.
             let new = |e: &String| {
                 e.strip_prefix("a/.pluxy-cliproxyapi-provider.pluxy-")
                     .and_then(|r| r.split('/').next())
@@ -1205,9 +1125,6 @@ fn confirm_with(op: &str, name: &str, step: Step, act: impl Fn(&Path) + 'static)
 #[test]
 fn a_plugin_folder_replaced_after_the_check_is_left_as_it_was_and_the_write_refused() {
     let plugin = "pluxy-cliproxyapi-provider";
-    // After the operation checked the copy and before it moved it: the copy replaced by another
-    // (b's). The move is refused, the folder under the name is left as it was (b's copy, which
-    // moved and went back), and no copy is written or removed.
     for op in ["update", "uninstall"] {
         let run = confirm_with(
             op,
@@ -1237,10 +1154,6 @@ fn a_plugin_folder_replaced_after_the_check_is_left_as_it_was_and_the_write_refu
 fn a_marker_rewritten_in_place_once_moved_aside_is_never_removed() {
     let plugin = "pluxy-cliproxyapi-provider";
     let older = || adapter::marker("1.4.23-pluxy.1");
-    // The copy moved aside and its marker rewritten in place (same file, other bytes) at the latest
-    // point a test reaches: for an update once the new copy is in place, just before the old copy
-    // is checked again and removed; for an uninstall once moved, before what moved is checked and
-    // its marker removed. It is not the copy pinned, so it is never removed.
     for (op, step) in [("update", Step::Placed), ("uninstall", Step::Moved)] {
         let run = confirm_with(op, &format!("late-marker-{op}"), step, move |base| {
             let aside = aside_in(&base.join("a")).unwrap();
@@ -1249,8 +1162,6 @@ fn a_marker_rewritten_in_place_once_moved_aside_is_never_removed() {
         let e = run.r.unwrap_err();
         let aside = aside_name(&run.seen);
         if op == "update" {
-            // The new copy is in place; the old one stays aside, all of it, with its new marker,
-            // and the next start names it instead of removing it.
             assert!(
                 e.message.contains("is in place") && e.message.contains("not the old copy pinned"),
                 "{op}: {}",
@@ -1274,7 +1185,6 @@ fn a_marker_rewritten_in_place_once_moved_aside_is_never_removed() {
                 older().as_bytes()
             );
         } else {
-            // What moved goes back under its name, as it is now, and nothing else changed.
             assert!(
                 e.message.contains("preview it again"),
                 "{op}: {}",
@@ -1300,7 +1210,6 @@ fn a_marker_rewritten_in_place_once_moved_aside_is_never_removed() {
     }
 }
 
-/// The path, under the base folder, of the hidden folder a tree shows in a.
 fn aside_name(seen: &Tree) -> String {
     seen.iter()
         .find_map(|e| {
@@ -1311,8 +1220,6 @@ fn aside_name(seen: &Tree) -> String {
         .unwrap()
 }
 
-/// What tree shows of the copy this program carries in the agent folder at prefix: its folders and
-/// its files with their bytes (the marker written by hand).
 fn carried(prefix: &str) -> Tree {
     let dir = format!("{prefix}/pluxy-cliproxyapi-provider");
     let mut out = vec![format!("{dir}/")];
@@ -1335,9 +1242,6 @@ fn carried(prefix: &str) -> Tree {
 
 #[test]
 fn a_link_pointed_elsewhere_after_the_check_leaves_the_other_folder_alone() {
-    // The agent folder's link pointed at b after the operation checked the copy, or after it moved
-    // the copy aside: the operation stays in the folder the preview showed (a, held open), the
-    // copy is never left hidden, and nothing else changes anywhere.
     for (op, step) in [
         ("update", Step::Checked),
         ("update", Step::Moved),
@@ -1352,8 +1256,6 @@ fn a_link_pointed_elsewhere_after_the_check_leaves_the_other_folder_alone() {
         let case = format!("{op} after {step:?}");
         run.r.unwrap_or_else(|e| panic!("{case}: {e}"));
         assert_eq!(run.open, 0, "{case}: a journal was left open");
-        // The whole tree: what the hook saw (the link already pointed at b), with a's copy, under
-        // its name or aside, replaced by the carried one (update) or gone (uninstall).
         let mut want: Tree = run
             .seen
             .iter()
@@ -1375,11 +1277,6 @@ fn a_link_pointed_elsewhere_after_the_check_leaves_the_other_folder_alone() {
 #[test]
 fn a_hidden_copy_swapped_by_another_program_is_left_as_it_is_and_named() {
     let plugin = "pluxy-cliproxyapi-provider";
-    // Another program acts at a step of an update or uninstall: it puts its own folder at the new
-    // copy's hidden name, under the plugin's name once the new copy is in, or at the hidden name of
-    // the copy moved aside. The tool removes or moves nothing but the copies it recorded: the other
-    // folder stays as it is, the person's copy is never lost, and the next start names what it
-    // cannot settle.
     for (op, step, which) in [
         ("update", Step::Checked, "new"),
         ("update", Step::Placed, "name"),
@@ -1407,8 +1304,6 @@ fn a_hidden_copy_swapped_by_another_program_is_left_as_it_is_and_named() {
         let e = run.r.unwrap_err();
         let a = run.base.join("a");
         let at = put.borrow().clone().unwrap();
-        // The other program's folder: where it put it, as it put it, after the operation and
-        // after the next start.
         let name = at.file_name().unwrap().to_string_lossy().into_owned();
         let entry = format!("a/{name}/x.txt: x");
         for (when, t) in [
@@ -1418,8 +1313,6 @@ fn a_hidden_copy_swapped_by_another_program_is_left_as_it_is_and_named() {
             assert!(t.contains(&entry), "{case}, {when}: {} ({t:?})", e.message);
         }
         assert_eq!(run.open, 1, "{case}: {}", e.message);
-        // The person's copy: under its name, or aside (another folder is under the name), or
-        // where the other program moved it.
         let person = match which {
             "new" => a.join(plugin),
             "name" => run.base.join(aside_name(&run.settled)),
@@ -1439,7 +1332,6 @@ fn a_hidden_copy_swapped_by_another_program_is_left_as_it_is_and_named() {
             serde_json::json!([std::fs::canonicalize(named).unwrap()]),
             "{case}"
         );
-        // b, the other agent folder, is as it was.
         let b = |t: &Tree| {
             t.iter()
                 .filter(|e| e.starts_with("b/"))
@@ -1451,10 +1343,6 @@ fn a_hidden_copy_swapped_by_another_program_is_left_as_it_is_and_named() {
     }
 }
 
-/// Sets up base/a, Pi's files as the person had them before pluxy, and base/b, another agent
-/// folder holding pluxy's copy of the plugin while its settings.json does not list it; base/agent
-/// is a link to a. The vault, the data folder, the base folder, and what the page sends to connect
-/// the agent folder as previewed now (with its key's secrets).
 fn two_agents(
     name: &str,
 ) -> (
@@ -1483,7 +1371,6 @@ fn two_agents(
     (vault, data, base, connect, secrets)
 }
 
-/// While it lives, base/agent is pointed at base/b once a write's file transaction has ended.
 struct Retargeted;
 
 impl Drop for Retargeted {
@@ -1492,8 +1379,6 @@ impl Drop for Retargeted {
     }
 }
 
-/// Points base/agent at base/b once the write's file transaction has ended (as another program
-/// could), until the returned guard is dropped.
 fn retarget_after_files(base: &Path) -> Retargeted {
     let base = base.to_path_buf();
     crate::AFTER_FILES.with(|h| {
@@ -1508,9 +1393,6 @@ fn retarget_after_files(base: &Path) -> Retargeted {
 #[test]
 fn disconnect_and_restore_remove_the_plugin_from_the_agent_folder_they_wrote() {
     let plugin = "pluxy-cliproxyapi-provider";
-    // Connected (pluxy's copy installed in a), then Disconnect or Restore backup, with the agent
-    // folder's link pointed at b once the files are written: the plugin goes from a, where the
-    // files were written; b's copy, which its settings do not list, stays.
     for op in ["clear", "restore"] {
         let (vault, data, base, connect, secrets) = two_agents(&format!("tidy-{op}"));
         crate::apply(&vault, data.clone(), &connect, &secrets).unwrap();
@@ -1540,9 +1422,6 @@ fn disconnect_and_restore_remove_the_plugin_from_the_agent_folder_they_wrote() {
 #[test]
 fn a_failed_connect_removes_the_copy_it_installed_and_nothing_else() {
     let plugin = "pluxy-cliproxyapi-provider";
-    // Connect installs pluxy's copy in a, then its file write fails (settings.json changed since the
-    // preview); the agent folder's link is pointed at b before the copy is taken away again: the
-    // copy it installed goes from a, and b's copy stays.
     let (vault, data, base, connect, secrets) = two_agents("failed-connect");
     std::fs::write(base.join("a/settings.json"), EDITED).unwrap();
     let b_before = tree(&base.join("b"));
@@ -1561,14 +1440,10 @@ fn a_failed_connect_removes_the_copy_it_installed_and_nothing_else() {
     std::fs::remove_dir_all(&data).unwrap();
 }
 
-/// A home folder where Pi never ran (no `~/.pi`), its data folder, and the home as a call is
-/// given it.
 fn fresh_home(name: &str) -> (PathBuf, PathBuf) {
     (temp(&format!("{name}-home")), temp(&format!("{name}-data")))
 }
 
-/// What the page sends to Connect around the preview it read (its targets, and create_folder when
-/// it named one), with the key as the secret secret-1.
 fn connect_input(
     preview: &serde_json::Value,
 ) -> (
@@ -1585,8 +1460,6 @@ fn connect_input(
     (input, secrets)
 }
 
-/// The mode a folder made with the system's defaults gets here (what Pi gives `~/.pi` and
-/// `~/.pi/agent` when it makes them).
 #[cfg(unix)]
 fn default_mode(at: &Path) -> u32 {
     use std::os::unix::fs::PermissionsExt;
@@ -1625,7 +1498,6 @@ fn a_home_where_pi_never_ran_reads_as_not_set_up_and_nothing_is_made() {
         &serde_json::json!({"targets": v["targets"]})
     ));
     assert!(!home.join(".pi").exists(), "a folder was made");
-    // Once Pi made its agent folder, its files are read as before.
     std::fs::create_dir_all(&agent).unwrap();
     let v = crate::preview_in(&Mem::default(), data, &serde_json::json!({}), &at).unwrap();
     assert!(v.get("create_folder").is_none(), "{v}");
@@ -1637,7 +1509,6 @@ fn a_home_where_pi_never_ran_reads_as_not_set_up_and_nothing_is_made() {
 
 #[test]
 fn connect_makes_pis_agent_folder_as_pi_would_and_sets_pi_up_in_it() {
-    // No ~/.pi at all, and ~/.pi without its agent folder.
     for pi_there in [false, true] {
         let (home, data) = fresh_home(&format!("unmade-connect-{pi_there}"));
         if pi_there {
@@ -1667,7 +1538,6 @@ fn connect_makes_pis_agent_folder_as_pi_would_and_sets_pi_up_in_it() {
             assert_eq!(mode(&home.join(".pi")), default_mode(&home));
             assert_eq!(mode(&agent.join("cliproxyapi.json")), 0o600);
         }
-        // Read again, it is connected, and its files are pinned as any others.
         let again = serde_json::json!({"base_url": "http://127.0.0.1:41999/"});
         let v = crate::preview_in(&vault, data.clone(), &again, &at).unwrap();
         assert_eq!(v["pi"]["state"], "configured", "{v}");
@@ -1696,8 +1566,6 @@ fn connect_makes_only_pis_own_agent_folder_for_the_preview_it_names() {
             "{e}"
         );
     }
-    // Without create_folder the targets are no pins; a key the app did not deliver or a model
-    // that is no model is refused before any folder is made.
     let mut plain = input.clone();
     plain.as_object_mut().unwrap().remove("create_folder");
     let mut no_key = input.clone();
@@ -1708,7 +1576,6 @@ fn connect_makes_only_pis_own_agent_folder_for_the_preview_it_names() {
         assert!(crate::apply_in(&Mem::default(), data.clone(), &bad, &secrets, &at).is_err());
     }
     assert!(names(&home).is_empty(), "made {:?}", names(&home));
-    // Pi ran meanwhile and made its agent folder: read again first; what Pi wrote stays.
     let agent = home.join(".pi").join("agent");
     std::fs::create_dir_all(&agent).unwrap();
     std::fs::write(agent.join("settings.json"), "{}\n").unwrap();
@@ -1721,7 +1588,6 @@ fn connect_makes_only_pis_own_agent_folder_for_the_preview_it_names() {
 #[test]
 fn a_connect_that_fails_takes_away_the_folders_it_made() {
     let (home, data) = fresh_home("unmade-failed");
-    // The data folder is a file: the write fails after the folders are made.
     let data = data.join("file");
     std::fs::write(&data, "").unwrap();
     let h = home.clone();
@@ -1733,8 +1599,6 @@ fn a_connect_that_fails_takes_away_the_folders_it_made() {
     std::fs::remove_dir_all(&home).unwrap();
 }
 
-/// The three targets and create_folder the preview showed for agent while it did not exist, with
-/// the files resolved in real (what the preview made before it refused a link at `~/.pi`).
 fn unmade_input(agent: &Path, real: &Path) -> serde_json::Value {
     let targets: Vec<_> = crate::FILES
         .iter()
@@ -1754,7 +1618,6 @@ fn connect_makes_no_agent_folder_through_a_link_at_pi() {
     link_dir(&elsewhere, &home.join(".pi"));
     let h = home.clone();
     let at = move || Ok(h.clone());
-    // Connect with the targets the preview named before it refused this: refused, nothing made.
     let agent = home.join(".pi").join("agent");
     let real = std::fs::canonicalize(&elsewhere).unwrap().join("agent");
     let (input, secrets) = connect_input(&unmade_input(&agent, &real));
@@ -1765,7 +1628,6 @@ fn connect_makes_no_agent_folder_through_a_link_at_pi() {
         .collect();
     assert!(r.is_err() && made.is_empty(), "{r:?}; made {made:?}");
     assert!(names(&elsewhere).is_empty(), "made {:?}", names(&elsewhere));
-    // The preview says why, in words.
     let e =
         crate::preview_in(&Mem::default(), data.clone(), &serde_json::json!({}), &at).unwrap_err();
     assert!(
@@ -1802,7 +1664,6 @@ fn a_link_put_at_pi_or_its_agent_folder_after_the_preview_is_not_followed() {
     }
 }
 
-/// Clears the hook called with each folder Connect made, when dropped.
 struct Unhooked;
 
 impl Drop for Unhooked {
@@ -1813,8 +1674,6 @@ impl Drop for Unhooked {
 
 #[test]
 fn a_link_put_in_place_of_a_folder_connect_just_made_is_not_written_through() {
-    // Another program swaps `~/.pi`, or `~/.pi/agent`, for a link to another folder the moment
-    // Connect has made it.
     for swapped in [".pi", "agent"] {
         let (home, data) = fresh_home(&format!("pi-swap-{swapped}"));
         let elsewhere = temp(&format!("pi-swap-{swapped}-elsewhere"));
@@ -1823,7 +1682,6 @@ fn a_link_put_in_place_of_a_folder_connect_just_made_is_not_written_through() {
         let v =
             crate::preview_in(&Mem::default(), data.clone(), &serde_json::json!({}), &at).unwrap();
         let (input, secrets) = connect_input(&v);
-        // What was in the other folder each time Connect had made one.
         let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let (s, e) = (seen.clone(), elsewhere.clone());
         let _unhook = Unhooked;
@@ -1845,7 +1703,6 @@ fn a_link_put_in_place_of_a_folder_connect_just_made_is_not_written_through() {
             seen.borrow()
         );
         assert!(names(&elsewhere).is_empty(), "made {:?}", names(&elsewhere));
-        // The link stays: it is not a folder Connect made.
         let link = if swapped == ".pi" {
             home.join(".pi")
         } else {
@@ -1861,7 +1718,6 @@ fn a_link_put_in_place_of_a_folder_connect_just_made_is_not_written_through() {
     }
 }
 
-/// The error Pi's program answers a call of op with input, served as the app calls it.
 fn call_error(op: &str, input: serde_json::Value) -> String {
     use pluxy_program::{read_frame, serve, write_frame, Description, Identity, MAX_INBOUND};
     let (in_r, mut in_w) = std::io::pipe().unwrap();
@@ -1905,7 +1761,6 @@ fn other_writes_say_in_words_that_the_agent_folder_does_not_exist_yet() {
     let at = move || Ok(h.clone());
     let v = crate::preview_in(&Mem::default(), data, &serde_json::json!({}), &at).unwrap();
     let input = serde_json::json!({"targets": v["targets"]});
-    // The page maps "is not applied to these targets" to its own words (no copy from before).
     for op in ["clear", "restore"] {
         let e = call_error(op, input.clone());
         assert!(e.contains("is not applied to these targets"), "{op}: {e}");

@@ -1,9 +1,6 @@
-//! Windows' launch recipes, on real files in a temporary folder.
-
 use super::*;
 use std::path::{Path, PathBuf};
 
-/// A new folder for one test, by its plain resolved path.
 fn folder() -> PathBuf {
     let d = std::env::temp_dir().join(crate::test_folder_name("pluxy-execution"));
     std::fs::create_dir_all(&d).unwrap();
@@ -11,7 +8,6 @@ fn folder() -> PathBuf {
     PathBuf::from(crate::winpath::plain(r.to_str().unwrap()).unwrap())
 }
 
-/// Writes a stand-in PE image (it starts with `MZ`; nothing runs it here).
 fn pe(p: &Path) {
     std::fs::write(p, b"MZ\x90\x00stand-in").unwrap();
 }
@@ -33,8 +29,6 @@ fn me() -> String {
 #[test]
 fn the_terminals_are_the_console_and_the_shells_it_can_stay_at() {
     let mut t = terminals(&json!({"search_path": []}))["terminals"].clone();
-    // The shells are System32's: the same files, whatever case Windows reports the folder in
-    // (`GetSystemDirectoryW` gives `C:\Windows\system32`), as Windows compares names.
     let same = |shown: &Value, want: PathBuf| {
         let final_path = |p: &Path| {
             std::fs::canonicalize(p)
@@ -89,8 +83,6 @@ fn a_terminal_launch_runs_the_program_in_the_execution_programs_console() {
     );
     i["terminal"] = json!("console");
     assert_eq!(prepare(&i).unwrap()["argv"][2], "console");
-    // Windows Terminal is the person's default terminal, not a kind: wt.exe reads its command
-    // line its own way.
     for t in ["wt", "gnome-terminal", "iterm2"] {
         i["terminal"] = json!(t);
         let e = prepare(&i).unwrap_err();
@@ -104,7 +96,6 @@ fn programs_are_pe_images_found_in_windows_order() {
     let d = folder();
     pe(&d.join("agent.com"));
     pe(&d.join("agent.exe"));
-    // Named .exe but not a PE image: not a program.
     std::fs::write(d.join("tool.exe"), b"#!/bin/sh\n").unwrap();
     let direct = |program: &str| {
         prepare(
@@ -131,7 +122,6 @@ fn programs_are_pe_images_found_in_windows_order() {
     std::fs::remove_dir_all(d).unwrap();
 }
 
-/// pnpm's shim for a Node script, and Yarn's for a native program (shim_tests.rs has them all).
 const NODE_SHIM: &str = "@SETLOCAL\r\n@IF EXIST \"%~dp0\\node.exe\" (\r\n  \"%~dp0\\node.exe\"  \"%~dp0\\node_modules\\pkg\\cli.js\" %*\r\n) ELSE (\r\n  @SET PATHEXT=%PATHEXT:;.JS;=;%\r\n  node  \"%~dp0\\node_modules\\pkg\\cli.js\" %*\r\n)\r\n";
 const NATIVE_SHIM: &str = "@\"%~dp0\\node_modules\\pkg\\bin\\tool.exe\"   %*\r\n";
 
@@ -154,13 +144,11 @@ fn a_command_shim_runs_what_it_names_and_any_other_batch_file_is_refused() {
             "search_path": [d, node]}),
         )
     };
-    // Node from the search path, with the script first.
     assert_eq!(
         direct("codex").unwrap(),
         json!({"executable": s(&node.join("node.exe")),
             "argv": [s(&pkg.join("cli.js")), "--x"], "cwd": s(&d)})
     );
-    // node.exe beside the shim comes first, as the shim's own test.
     pe(&d.join("node.exe"));
     assert_eq!(
         direct("codex").unwrap()["executable"],
@@ -170,7 +158,6 @@ fn a_command_shim_runs_what_it_names_and_any_other_batch_file_is_refused() {
         direct("tool").unwrap(),
         json!({"executable": s(&pkg.join(r"bin\tool.exe")), "argv": ["--x"], "cwd": s(&d)})
     );
-    // A terminal launch names what the shim runs as its program.
     let t = prepare(
         &json!({"kind": "terminal", "program": "tool", "args": [], "cwd": d,
         "search_path": [d]}),
@@ -223,7 +210,6 @@ fn a_verbatim_path_shows_plainly_and_is_refused_when_its_plain_form_is_another_f
         direct(&format!(r"{verbatim}\agent.exe")).unwrap()["executable"],
         json!(s(&d.join("agent.exe")))
     );
-    // `dir.` exists only in the verbatim form: the plain `dir.\agent.exe` is `dir\agent.exe`.
     std::fs::create_dir(format!(r"{verbatim}\dir.")).unwrap();
     pe(Path::new(&format!(r"{verbatim}\dir.\agent.exe")));
     std::fs::create_dir(d.join("dir")).unwrap();
@@ -239,7 +225,6 @@ fn a_verbatim_path_shows_plainly_and_is_refused_when_its_plain_form_is_another_f
 fn a_link_to_a_program_that_reads_its_command_line_its_own_way_is_judged_as_that_program() {
     let d = folder();
     let cmd = system32("cmd.exe");
-    // A symbolic link takes a privilege or Developer Mode; GitHub's runners allow it.
     if let Err(e) = std::os::windows::fs::symlink_file(&cmd, d.join("agent.exe")) {
         println!("skipped: this account cannot make a symbolic link ({e})");
         std::fs::remove_dir_all(d).unwrap();
@@ -254,17 +239,14 @@ fn a_link_to_a_program_that_reads_its_command_line_its_own_way_is_judged_as_that
     let e = direct(json!(["/c", "calc"])).unwrap_err();
     assert_eq!(e.code, "invalid_request", "{}", e.message);
     assert!(e.message.contains("its own way"), "{}", e.message);
-    // With no arguments, confirmed as what it is.
     assert_eq!(direct(json!([])).unwrap()["executable"], json!(s(&cmd)));
     std::fs::remove_dir_all(d).unwrap();
 }
 
-/// The short 8.3 form of path, when the volume makes them.
 fn short(path: &Path) -> Option<String> {
     use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
     let long = os::wide(&s(path));
     let mut buf = vec![0u16; 1024];
-    // SAFETY: long is NUL-terminated and buf holds buf.len() characters.
     let n = unsafe { GetShortPathNameW(long.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) };
     let short = String::from_utf16(&buf[..n as usize]).ok()?;
     (n > 0 && (n as usize) < buf.len() && short.contains('~')).then_some(short)
@@ -303,13 +285,11 @@ fn a_working_folder_is_confirmed_by_its_plain_path_and_refused_when_that_is_anot
     };
     let verbatim = format!(r"\\?\{}", s(&d));
     assert_eq!(direct(&verbatim).unwrap()["cwd"], json!(s(&d)));
-    // `dir.` exists only in the verbatim form: the plain `dir.` is `dir`.
     std::fs::create_dir(format!(r"{verbatim}\dir.")).unwrap();
     std::fs::create_dir(d.join("dir")).unwrap();
     let e = direct(&format!(r"{verbatim}\dir.")).unwrap_err();
     assert_eq!(e.code, "invalid_request", "{}", e.message);
     assert!(e.message.contains("would change"), "{}", e.message);
-    // A terminal launch and an app launch take their folder the same way.
     let e = prepare(&json!({"kind": "terminal", "program": "agent", "args": [],
         "cwd": format!(r"{verbatim}\dir."), "search_path": [d]}))
     .unwrap_err();
@@ -323,7 +303,6 @@ fn a_working_folder_is_confirmed_by_its_plain_path_and_refused_when_that_is_anot
     std::fs::remove_dir_all(d).unwrap();
 }
 
-/// A folder to open files in, with a session file; and the folder above it.
 fn files() -> (PathBuf, PathBuf, PathBuf) {
     let root = folder();
     let within = root.join("codex");
@@ -333,9 +312,6 @@ fn files() -> (PathBuf, PathBuf, PathBuf) {
     (root, within, file)
 }
 
-/// A per-user `open` handler for `.jsonl` while it lives: `HKCU\Software\Classes\.jsonl` naming
-/// a class of the test's own, whose `open` command is command. Only on GitHub's runners, where no
-/// app opens `.jsonl`: elsewhere it would change the person's file types. Removed when dropped.
 struct JsonlHandler;
 
 const JSONL: &str = r"Software\Classes\.jsonl";
@@ -346,7 +322,6 @@ impl JsonlHandler {
         use windows_sys::Win32::System::Registry::{RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ};
         let set = |key: &str, value: &str| {
             let (key, value) = (os::wide(key), os::wide(value));
-            // SAFETY: both strings are NUL-terminated; value's size is in bytes with its NUL.
             let r = unsafe {
                 RegSetKeyValueW(
                     HKEY_CURRENT_USER,
@@ -371,17 +346,14 @@ impl Drop for JsonlHandler {
     fn drop(&mut self) {
         use windows_sys::Win32::System::Registry::{RegDeleteTreeW, HKEY_CURRENT_USER};
         for key in [JSONL, JSONL_CLASS] {
-            // SAFETY: the key name is NUL-terminated.
             unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, os::wide(key).as_ptr()) };
         }
         associations_changed();
     }
 }
 
-/// Tells the shell the file types changed, as an installer does.
 fn associations_changed() {
     use windows_sys::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
-    // SAFETY: SHCNE_ASSOCCHANGED takes no items.
     unsafe {
         SHChangeNotify(
             SHCNE_ASSOCCHANGED as i32,
@@ -392,7 +364,6 @@ fn associations_changed() {
     };
 }
 
-/// Waits up to 20 seconds for path to hold want.
 fn arrives(path: &Path, want: &[u8]) -> bool {
     let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while std::time::Instant::now() < end {
@@ -421,19 +392,14 @@ fn an_open_launch_runs_the_execution_programs_open_mode_on_the_resolved_file() {
         );
     };
     if std::env::var_os("GITHUB_ACTIONS").is_none() {
-        // This computer's own file types decide.
         if os::opens("jsonl") {
             assert_eq!(prepare(&i).unwrap(), want);
         } else {
             no_app(prepare(&i));
         }
     } else {
-        // No app opens .jsonl on a new Windows: refused, as ShellExecuteExW with no dialog would
-        // report success and open nothing.
         assert!(!os::opens("jsonl"));
         no_app(prepare(&i));
-        // With a handler that copies the file it is given, the launch as prepared opens the file
-        // in it: the open mode's ShellExecuteExW, class .jsonl, verb open.
         let copy = root.join("opened.jsonl");
         let cmd = system32("cmd.exe");
         let handler = JsonlHandler::register(&format!(
@@ -451,7 +417,6 @@ fn an_open_launch_runs_the_execution_programs_open_mode_on_the_resolved_file() {
             .collect();
         assert_eq!(crate::launch::main(&argv), 0);
         assert!(arrives(&copy, b"{}\n"), "the handler did not get the file");
-        // Its type unregistered again: refused again.
         drop(handler);
         no_app(prepare(&i));
     }
@@ -463,7 +428,6 @@ fn an_open_launch_runs_the_execution_programs_open_mode_on_the_resolved_file() {
         let e = prepare(&i).unwrap_err();
         assert!(e.message.contains(".txt, .json"), "{name}: {}", e.message);
     }
-    // A drive's root is not a within folder.
     let drive = &s(&root)[..3];
     let e = prepare(&json!({"kind": "open", "file": file, "within": drive})).unwrap_err();
     assert!(e.message.contains("cannot be /"), "{}", e.message);
@@ -474,7 +438,6 @@ fn an_open_launch_runs_the_execution_programs_open_mode_on_the_resolved_file() {
 fn an_open_launchs_folders_are_real_folders_not_reparse_points() {
     let (root, within, file) = files();
     assert!(folders_own(&file, &within).is_ok());
-    // A junction (no privilege needed) to the sessions folder, named as a folder on the way.
     let junction = within.join("linked");
     let out = std::process::Command::new(system32("cmd.exe"))
         .args(["/D", "/C", "mklink", "/J"])
@@ -505,7 +468,6 @@ fn an_open_launch_is_refused_when_others_may_change_a_folder_on_the_way() {
             e.message
         );
     };
-    // Everyone may write the sessions folder, then (that taken back) the within folder itself.
     let sessions = within.join("sessions");
     let icacls = |d: &Path, args: &[&str]| {
         let out = std::process::Command::new(system32("icacls.exe"))
@@ -520,7 +482,6 @@ fn an_open_launch_is_refused_when_others_may_change_a_folder_on_the_way() {
     icacls(&sessions, &["/remove:g", "*S-1-1-0"]);
     icacls(&within, &["/grant", "*S-1-1-0:(W)"]);
     refused(prepare(&open).unwrap_err(), &within);
-    // The folder above within is not the launch's to judge.
     icacls(&within, &["/remove:g", "*S-1-1-0"]);
     icacls(&root, &["/grant", "*S-1-1-0:(W)"]);
     let r = prepare(&open);
@@ -539,15 +500,12 @@ fn the_opener_refuses_network_paths_streams_long_paths_and_types_no_app_opens() 
         (r"\\server\share\a.txt".to_string(), "network path"),
         (r"C:\dir\a:stream.txt".to_string(), ""),
         (format!(r"C:\{}.txt", "a".repeat(260)), "260"),
-        // 137 characters, 267 UTF-16 units.
         (format!(r"C:\{}.txt", "\u{1F600}".repeat(130)), "260"),
     ] {
         let e = os::opener(Path::new(&p)).unwrap_err();
         assert_eq!(e.code, "invalid_request", "{p}");
         assert!(e.message.contains(why), "{p}: {}", e.message);
     }
-    // Windows opens text files out of the box; an unknown type has no app (and ShellExecuteExW
-    // with no dialog would report success and open nothing).
     assert!(os::opens("txt"));
     assert!(!os::opens("pluxy-no-such-type"));
 }

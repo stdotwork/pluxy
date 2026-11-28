@@ -1,29 +1,9 @@
-//! A Pi or Oh My Pi session file (`<time>_<id>.jsonl`, one JSON object a line) as token rows.
-//!
 //! Both write the same shape of usage, by their sources (`packages/ai/src/types.ts` of Pi,
-//! `packages/catalog/src/types.ts` of Oh My Pi): `input` (already net of what was read from or written to
-//! the cache), `output`, `cacheRead`, `cacheWrite`, `totalTokens`, and the reasoning tokens as `reasoning`
-//! (Pi) or `reasoningTokens` (Oh My Pi), which are part of `output` and never added to it. One entry is
-//! one record; the rules, by the old desktop app's reading of the same files:
-//!
-//! - an entry of `type` `message` has its usage in `message.usage` (an assistant message; a Pi tool
-//!   result that did nested model work); an entry of `type` `usage` (Pi), `model_usage` (Oh My Pi),
-//!   `compaction` or `branch_summary` (Pi) has it in its own `usage`. Nothing else is read: Oh My Pi
-//!   keeps a `task` result's child usage in `message.details.usage`, and the child has its own file;
-//! - the total is the entry's own `totalTokens`, else input + output + cache read + cache write;
-//! - the model is `message.responseModel` (the model that answered), else `message.model`, for a message;
-//!   `model` for another entry; a name that is not there is the empty name;
-//! - the time is the entry's `timestamp` (an ISO time), else the message's (a number of milliseconds); an
-//!   entry with neither readable is skipped (the old reader used the file's time, which a parser is not
-//!   given);
-//! - every entry with a usage object that holds a count is one sample, also one that adds nothing;
-//! - an entry with an `id` and a `timestamp` is an event (schema 2) with a key made from the two: a
-//!   session a tool forks or branches is a new file with copies of the parent's entries, `id`s and
-//!   times unchanged, and the hub counts an event once whichever files hold it. A key is sent once per
-//!   file. An entry without either is a plain row, as at schema 1.
-//!
-//! Only counters, a model name and a time are read. A prompt, a message, a title, a folder or a key is
-//! never looked at beyond finding those fields, and none is kept.
+//! `packages/catalog/src/types.ts` of Oh My Pi): `input` (already net of what was read from or
+//! written to the cache), `output`, `cacheRead`, `cacheWrite`, `totalTokens`, and the reasoning
+//! tokens as `reasoning` (Pi) or `reasoningTokens` (Oh My Pi), which are part of `output` and never
+//! added to it. Oh My Pi keeps a `task` result's child usage in `message.details.usage`, and the
+//! child has its own file.
 
 use crate::hash;
 use pluxy_program::Error;
@@ -31,17 +11,12 @@ use pluxy_usage::{LineReader, Sink, Tokens};
 use serde_json::{Map, Value};
 use std::collections::HashSet;
 
-/// The longest model name kept, in characters.
 const MAX_MODEL_NAME: usize = 120;
-/// Lines between looks at whether the job was cancelled.
 const CANCEL_EVERY: usize = 2048;
 
-/// Where the rows go: a usage sink, or a list in a test.
 pub trait Out {
     fn row(&mut self, time: i64, model: &str, tokens: &Tokens) -> Result<(), Error>;
-    /// One event, counted once by its key across files.
     fn event(&mut self, time: i64, model: &str, key: &str, tokens: &Tokens) -> Result<(), Error>;
-    /// Whether the job was cancelled.
     fn cancelled(&self) -> bool;
 }
 
@@ -59,8 +34,6 @@ impl Out for Sink<'_> {
     }
 }
 
-/// Gives out the time (unix seconds), model and tokens of each usage entry of a file's lines, in order;
-/// looks now and then at whether the job was cancelled.
 pub fn parse(lines: &mut LineReader, out: &mut dyn Out) -> Result<(), Error> {
     let mut n = 0usize;
     let mut seen = HashSet::new();
@@ -82,8 +55,6 @@ pub fn parse(lines: &mut LineReader, out: &mut dyn Out) -> Result<(), Error> {
             continue;
         };
         match key(&value) {
-            // An entry a fork or branch copied into another file has the same key there: sent once
-            // per file, counted once by the hub.
             Some(key) if !seen.insert(key.clone()) => {}
             Some(key) => out.event(time, &model, &key, &tokens)?,
             None => out.row(time, &model, &tokens)?,
@@ -92,9 +63,7 @@ pub fn parse(lines: &mut LineReader, out: &mut dyn Out) -> Result<(), Error> {
     Ok(())
 }
 
-/// An entry's key: the hash of its `id` and `timestamp`, which a fork or branch keeps when it copies the
-/// entry into a new file. The `id` alone is 8 random hex digits, unique within one session only, so the
-/// time to the millisecond is part of it. An entry without either is no event.
+/// The `id` alone is 8 random hex digits, unique within one session only
 fn key(entry: &Value) -> Option<String> {
     let field = |name: &str| {
         entry
@@ -105,7 +74,6 @@ fn key(entry: &Value) -> Option<String> {
     Some(hash(&["entry", field("id")?, field("timestamp")?]))
 }
 
-/// An entry's usage object, its model name, and its message when it is one.
 fn usage_of(entry: &Value) -> Option<(&Map<String, Value>, String, Option<&Value>)> {
     match entry.get("type")?.as_str()? {
         "message" => {
@@ -131,7 +99,6 @@ fn usage_of(entry: &Value) -> Option<(&Map<String, Value>, String, Option<&Value
     }
 }
 
-/// A usage object's counters, None when it holds none.
 fn tokens(usage: &Map<String, Value>) -> Option<Tokens> {
     let get = |key: &str| usage.get(key).and_then(count);
     let reasoning = get("reasoning").or_else(|| get("reasoningTokens"));
@@ -165,7 +132,6 @@ fn tokens(usage: &Map<String, Value>) -> Option<Tokens> {
     })
 }
 
-/// A whole number from 0 up, as an integer or an integral float.
 fn count(value: &Value) -> Option<u64> {
     if let Some(n) = value.as_u64() {
         return Some(n);
@@ -174,7 +140,6 @@ fn count(value: &Value) -> Option<u64> {
     (n.is_finite() && n >= 0.0 && n.fract() == 0.0 && n <= u64::MAX as f64).then_some(n as u64)
 }
 
-/// A model name without control characters, cut to `MAX_MODEL_NAME` characters.
 fn clean_model(name: &str) -> String {
     name.chars()
         .filter(|c| !c.is_control())
@@ -182,7 +147,6 @@ fn clean_model(name: &str) -> String {
         .collect()
 }
 
-/// An entry's time in unix seconds: its `timestamp`, else its message's.
 fn time(entry: &Value, message: Option<&Value>) -> Option<i64> {
     entry
         .get("timestamp")
@@ -190,8 +154,6 @@ fn time(entry: &Value, message: Option<&Value>) -> Option<i64> {
         .or_else(|| message?.get("timestamp").and_then(stamp))
 }
 
-/// A time as an RFC 3339 string, a `YYYY-MM-DD` date (that day's start in UTC), or a number of seconds
-/// or, past 10^10, of milliseconds.
 fn stamp(field: &Value) -> Option<i64> {
     if let Some(text) = field.as_str() {
         return rfc3339(text).or_else(|| date(text));
@@ -206,7 +168,6 @@ fn stamp(field: &Value) -> Option<i64> {
         .then(|| (millis as i64).div_euclid(1000))
 }
 
-/// `YYYY-MM-DDTHH:MM:SS[.fraction]` then `Z` or `±HH:MM`, as unix seconds.
 fn rfc3339(text: &str) -> Option<i64> {
     let b = text.as_bytes();
     let num = |from: usize, len: usize| -> Option<i64> {
@@ -255,7 +216,6 @@ fn rfc3339(text: &str) -> Option<i64> {
     Some(days * 86400 + h * 3600 + m * 60 + s - offset)
 }
 
-/// `YYYY-MM-DD` as the start of that day in UTC.
 fn date(text: &str) -> Option<i64> {
     let b = text.as_bytes();
     if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
@@ -265,7 +225,6 @@ fn date(text: &str) -> Option<i64> {
     Some(days(part(0..4)?, part(5..7)?, part(8..10)?)? * 86400)
 }
 
-/// Days from 1970-01-01 to a date of the civil calendar; None for a date that does not exist.
 fn days(year: i64, month: i64, day: i64) -> Option<i64> {
     let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
     let length = match month {
@@ -278,7 +237,6 @@ fn days(year: i64, month: i64, day: i64) -> Option<i64> {
     if !(1..=length).contains(&day) {
         return None;
     }
-    // Howard Hinnant's days_from_civil.
     let y = if month <= 2 { year - 1 } else { year };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;

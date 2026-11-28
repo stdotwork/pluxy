@@ -33,18 +33,15 @@ fn only_apply_receives_the_key_and_writes_ask_each_time() {
     for id in ["apply", "clear", "restore"] {
         let o = operation(id);
         assert_eq!(o["effect"], "write");
-        // The confirmation shows the description: it says what a same-instant edit risks.
         assert!(o["description"].as_str().unwrap().ends_with(
             "Saving replaces the file; an edit made in the same instant by another program may be lost."
         ));
     }
-    // Creating the library folder asks too, and names it.
     let folders = operation("folders");
     assert_eq!(folders["effect"], "write");
     let named = folders["description"].as_str().unwrap();
     for place in [
         "configLibrary",
-        // The app's Linux native step looks for this path in the confirmation.
         "~/.config/Claude-3p/configLibrary on Linux",
         "~/Library/Application Support/Claude-3p on macOS",
         "Claude-3p in the local application data folder on Windows",

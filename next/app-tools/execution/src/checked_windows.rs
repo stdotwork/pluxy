@@ -1,29 +1,3 @@
-//! Windows: what the window of a terminal launch runs (`launch.rs`, `terminal`). Windows cannot
-//! run an open file, so the program runs by the path the launch names, which `hold` first makes
-//! sure names a program no other account could have changed since the app checked it, and that
-//! no one can change until it runs:
-//!
-//! - the program and every folder above it are opened and held with deleting shared with no one
-//!   (and the program with writing shared with no one too), so none of them can be renamed,
-//!   removed or replaced, nor the program written, while they are held;
-//! - with all of them held, the path names what is held: the program's final path is the path
-//!   named (so no link, junction or short name is on the way), each folder's final path is its
-//!   part of that path, and the path opened again is the same file (volume serial number and file
-//!   ID);
-//! - the program is a program image (`.exe` or `.com`, starting `MZ`), as the app's own pin of a
-//!   program requires (`pin_file` in `next/app/src-tauri/src/owned/windows.rs`), and a `.com`
-//!   has no `.com.exe` beside it, which std's `Command` would run instead;
-//! - no account but this user, SYSTEM, Administrators and TrustedInstaller may change the program
-//!   or its folder in any way (another's file in the folder would be loaded as one of the
-//!   program's libraries), nor remove or rename what a folder above holds
-//!   (`pluxy_files::others_may_change`, the app tools' Windows rule, read through the held
-//!   handles). Adding to a folder above is allowed, as every account may in `C:\`.
-//!
-//! So a program another account swapped in after the app's check, or could swap in before it
-//! runs, never runs: what it swapped in is its own, or it held a right this refuses. Only this
-//! user's own processes, and accounts as trusted as Administrators, could change it before the
-//! hold, as on Linux and macOS.
-
 use pluxy_files::Change;
 use std::fs::{File, OpenOptions};
 use std::os::windows::fs::{FileExt, MetadataExt, OpenOptionsExt};
@@ -36,20 +10,16 @@ use windows_sys::Win32::Storage::FileSystem::{
     VOLUME_NAME_DOS,
 };
 
-/// The program a terminal runs, held with the folders above it (see the module) until dropped.
 pub struct Held {
     pub path: PathBuf,
     _file: File,
     _folders: Vec<File>,
 }
 
-/// p in double quotes, as a refusal names a path.
 fn quoted(p: &Path) -> String {
     format!("\"{}\"", p.display())
 }
 
-/// The program at the full path program, held as the module says, or why it is refused (naming
-/// the path it is refused for).
 pub fn hold(program: &str) -> Result<Held, String> {
     let path = Path::new(program);
     let refuse = |p: &Path, why: &str| Err(format!("{} {why}", quoted(p)));
@@ -72,7 +42,6 @@ pub fn hold(program: &str) -> Result<Held, String> {
         return refuse(path, "is not a file");
     }
     image(&file, path)?;
-    // Every folder above it, from its own up to the drive's (or share's) root.
     let mut folders = Vec::new();
     for d in path.ancestors().skip(1) {
         let f = OpenOptions::new()
@@ -90,7 +59,6 @@ pub fn hold(program: &str) -> Result<Held, String> {
         }
         folders.push((d, f));
     }
-    // All held: the path names exactly what is held.
     if final_path(&file)? != program {
         return refuse(
             path,
@@ -113,7 +81,6 @@ pub fn hold(program: &str) -> Result<Held, String> {
     // `.exe` (a `.com`).
     if !program.to_ascii_lowercase().ends_with(".exe") {
         let twin = PathBuf::from(format!("{program}.exe"));
-        // Only a twin known to be absent passes: any other answer, an error included, refuses.
         match twin.symlink_metadata() {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Ok(_) => return refuse(&twin, "is there, and would run in place of the program"),
@@ -143,8 +110,7 @@ pub fn hold(program: &str) -> Result<Held, String> {
     })
 }
 
-/// Refused unless f, at path, is a program image: named `.exe` or `.com`, starting `MZ` (what
-/// `CreateProcessW` runs itself, never a script it would hand to `cmd.exe`).
+/// what `CreateProcessW` runs itself, never a script it would hand to `cmd.exe`
 fn image(f: &File, path: &Path) -> Result<(), String> {
     let named = path
         .extension()
@@ -161,11 +127,9 @@ fn image(f: &File, path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The final path of the object open as f, in its plain form (`C:\…`, `\\server\share\…`).
 fn final_path(f: &File) -> Result<String, String> {
     let mut buf = vec![0u16; 512];
     loop {
-        // SAFETY: f is open; buf holds buf.len() characters.
         let n = unsafe {
             GetFinalPathNameByHandleW(
                 f.as_raw_handle() as HANDLE,

@@ -2,21 +2,15 @@ use pluxy_program::Error;
 use pluxy_transactions::{Json, Merge};
 use serde_json::{json, Map, Value};
 
-/// The schema Claude Code's settings may name in `$schema`.
 pub const SCHEMA: &str = "https://json.schemastore.org/claude-code-settings.json";
 
-/// The longest model text the old app took (its pickers' custom values).
 const MODEL_MAX: usize = 240;
-/// Claude Code's range for the auto-compact window.
 pub const WINDOW_MIN: u64 = 100_000;
 pub const WINDOW_MAX: u64 = 1_000_000;
-/// The suffix that asks for a model's 1M context window.
 const ONE_M: &str = "[1m]";
 
-/// The roles, as Claude Code's aliases name them, in the order their variables are written.
 pub const ROLES: [&str; 4] = ["opus", "sonnet", "haiku", "fable"];
 
-/// One role's model: the model text without `[1m]`, and whether `[1m]` is asked for.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Role {
     pub model: String,
@@ -24,7 +18,6 @@ pub struct Role {
 }
 
 impl Role {
-    /// The model as Claude Code reads it: with `[1m]` when the 1M window is asked for.
     fn setting(&self) -> String {
         if self.one_m {
             format!("{}{ONE_M}", self.model)
@@ -34,13 +27,10 @@ impl Role {
     }
 }
 
-/// What Apply writes: the core's address, the client key, the roles and the startup, subagent and
-/// context settings.
 #[derive(Debug)]
 pub struct Settings {
     pub base_url: String,
     pub key: String,
-    /// opus, sonnet, haiku and fable; an empty fable follows sonnet.
     pub roles: [Role; 4],
     pub startup_model: String,
     pub subagent_model: String,
@@ -49,7 +39,6 @@ pub struct Settings {
     pub disable_auto_compact: bool,
 }
 
-/// model without any trailing `[1m]` (in any case), and whether it had one.
 pub fn split_one_m(model: &str) -> (String, bool) {
     let mut m = model.trim();
     let mut one_m = false;
@@ -66,8 +55,6 @@ fn text<'a>(input: &'a Value, field: &str) -> Result<&'a str, Error> {
         .ok_or_else(|| Error::invalid_request(format!("{field} is a string")))
 }
 
-/// field of input as a model text: at most 240 characters, no control characters; empty only
-/// when may_be_empty.
 fn model(input: &Value, field: &str, may_be_empty: bool) -> Result<String, Error> {
     let m = text(input, field)?.trim();
     if m.is_empty() && !may_be_empty {
@@ -96,7 +83,6 @@ fn number(input: &Value, field: &str, min: u64, max: u64) -> Result<u64, Error> 
 }
 
 impl Settings {
-    /// The settings an apply's input names, with key, the secret its `key` field delivered.
     pub fn from_input(input: &Value, key: &str) -> Result<Settings, Error> {
         let base_url = text(input, "base_url")?;
         let url_ok = (base_url.starts_with("http://") || base_url.starts_with("https://"))
@@ -142,7 +128,6 @@ impl Settings {
         })
     }
 
-    /// The role at i, an empty fable following sonnet.
     fn role(&self, i: usize) -> &Role {
         if i == 3 && self.roles[3].model.is_empty() {
             &self.roles[1]
@@ -152,7 +137,6 @@ impl Settings {
     }
 }
 
-/// A window as Claude Code's picker text shows it: 1M, 200K, or the number.
 fn window_label(w: u64) -> String {
     if w.is_multiple_of(1_000_000) {
         format!("{}M", w / 1_000_000)
@@ -163,7 +147,6 @@ fn window_label(w: u64) -> String {
     }
 }
 
-/// The `/model` picker's name and description for a role (or the custom option, with no role).
 fn presentation(role: Option<&str>, r: &Role, window: u64) -> (String, String) {
     let name = match role {
         Some(label) => format!("{label} · {}", r.setting()),
@@ -178,9 +161,6 @@ fn presentation(role: Option<&str>, r: &Role, window: u64) -> (String, String) {
     (name, description)
 }
 
-/// The settings in bytes (none, or only white space: an empty file), refused unless Claude Code
-/// would take them as its own: strict JSON, an object, `env` an object of strings, and `$schema`,
-/// if any, Claude Code's.
 pub fn parse(bytes: Option<&[u8]>) -> Result<Map<String, Value>, Error> {
     let Some(bytes) = bytes.filter(|b| !b.iter().all(u8::is_ascii_whitespace)) else {
         return Ok(Map::new());
@@ -211,8 +191,6 @@ pub fn parse(bytes: Option<&[u8]>) -> Result<Map<String, Value>, Error> {
     Ok(root)
 }
 
-/// The settings file as Apply leaves it: before (the file now, None if there is none) with
-/// Claude Code pointed at the core through s. Everything else in it stays.
 pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
     let mut root = parse(before)?;
     {
@@ -221,8 +199,7 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
             .or_insert_with(|| json!({}))
             .as_object_mut()
             .expect("parse checked env");
-        // An API key would win over the bearer token; the startup model goes in `model`, so
-        // `/model` can still change it.
+        // An API key would win over the bearer token; `/model` can still change it.
         env.shift_remove("ANTHROPIC_API_KEY");
         env.shift_remove("ANTHROPIC_MODEL");
         let mut set = |k: &str, v: String| {
@@ -244,7 +221,6 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
                 description,
             );
         }
-        // The custom picker entry is the Sonnet model, as the old app wrote it.
         let (name, description) = presentation(None, s.role(1), s.max_context_tokens);
         set("ANTHROPIC_CUSTOM_MODEL_OPTION", s.role(1).setting());
         set("ANTHROPIC_CUSTOM_MODEL_OPTION_NAME", name);
@@ -288,8 +264,6 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
     Json::render(&Value::Object(root))
 }
 
-/// What a preview shows of the settings in bytes, never the key: whether they point Claude Code
-/// at a core (at base_url, when given), and the values the form shows.
 pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, Error> {
     let root = parse(bytes)?;
     let empty = Map::new();
@@ -330,7 +304,6 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, 
     Ok(out)
 }
 
-/// The JSON merge for Clear, refusing settings Claude Code would not take as its own first.
 pub struct Checked;
 
 impl Merge for Checked {

@@ -12,7 +12,6 @@ use serde_json::Value;
 
 struct Wsl;
 
-/// The input's distribution: a name this program accepts, not one of Docker's own.
 fn distro_of(input: &Value) -> Result<&str, Error> {
     let d = input["distro"].as_str().unwrap_or_default();
     if !list::distro_ok(d) {
@@ -28,7 +27,6 @@ fn distro_of(input: &Value) -> Result<&str, Error> {
     Ok(d)
 }
 
-/// The input's user: a POSIX portable user name.
 fn user_of(input: &Value) -> Result<&str, Error> {
     let u = input["user"].as_str().unwrap_or_default();
     if !list::user_ok(u) {
@@ -62,16 +60,13 @@ mod os {
     use serde_json::{json, Value};
     use std::time::Duration;
 
-    /// `wsl.exe --list` gets this long: the first call may start the WSL service.
     const LIST_TIME: Duration = Duration::from_secs(10);
-    /// A run inside a distribution gets this long: a stopped WSL 2 distribution starts first.
     const RUN_TIME: Duration = Duration::from_secs(60);
 
     fn args(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()
     }
 
-    /// A distribution's WSL version, from the registry (display only).
     fn version(distro: &str) -> Value {
         exec::registry()
             .0
@@ -81,7 +76,6 @@ mod os {
             .map_or(Value::Null, |v| json!(v))
     }
 
-    /// Runs script inside distro (as user, when named): what it printed, or why it failed.
     fn inside(
         call: &Call,
         distro: &str,
@@ -143,7 +137,6 @@ mod os {
             .to_str()
             .ok_or_else(|| Error::unavailable("wsl.exe's path is not Unicode"))?
             .to_string();
-        // wsl.exe starts in the person's home folder on Windows, which the app gives as HOME.
         let home = std::env::var("HOME")
             .ok()
             .filter(|h| std::path::Path::new(h).is_absolute() && std::path::Path::new(h).is_dir())

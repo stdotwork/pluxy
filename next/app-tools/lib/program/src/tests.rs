@@ -1,17 +1,12 @@
-//! The library against a host played over real pipes.
-
 use super::*;
 use std::io::{PipeReader, PipeWriter};
 use std::sync::atomic::AtomicUsize;
 
-/// A handler whose operations exercise each part of the contract.
 #[derive(Default)]
 struct Tool {
     reconciled: Mutex<Vec<(Vec<Value>, Vec<Value>)>>,
     running: AtomicUsize,
-    /// The acks the test host has sent so far, set before it writes each one.
     acks_sent: AtomicU64,
-    /// For each batch the producer sent, the acks the host had sent by then.
     acks_at_send: Mutex<Vec<u64>>,
 }
 
@@ -86,7 +81,6 @@ impl Handler for Tool {
     }
 }
 
-/// The bytes the "save" operation saves: len of them, every value in turn (never all zero).
 fn save_bytes(len: usize) -> Vec<u8> {
     (0..len).map(|i| (i % 251) as u8).collect()
 }
@@ -127,7 +121,6 @@ impl Host {
         write_frame(self.to.as_mut().unwrap(), &v, MAX_INBOUND).unwrap();
     }
 
-    /// Acknowledges batch seq of call id, noting it for the tool first.
     fn ack(&mut self, id: &str, seq: u64) {
         self.tool.acks_sent.store(seq, Ordering::SeqCst);
         self.send(json!({"type": "ack", "id": id, "seq": seq}));
@@ -137,7 +130,6 @@ impl Host {
         read_frame(&mut self.from).unwrap().expect("a frame")
     }
 
-    /// Ends the input; the run must return.
     fn end(mut self) -> io::Result<()> {
         drop(self.to.take());
         self.served.take().unwrap().join().unwrap()
@@ -214,7 +206,6 @@ fn calls_answer_with_results_errors_and_progress() {
     );
     h.send(json!({"type": "call", "id": "c-5", "op": "nothing", "input": {}}));
     assert_eq!(h.next()["error"]["code"], "unsupported");
-    // An answer too big for a frame fails the call instead of breaking the pipe.
     h.send(json!({"type": "call", "id": "c-6", "op": "huge", "input": {}}));
     assert_eq!(
         h.next(),
@@ -233,15 +224,12 @@ fn a_cancel_ends_a_call_that_honours_it_and_a_finished_call_keeps_its_result() {
         h.next(),
         json!({"type": "error", "id": "c-2", "error": {"code": "cancelled", "message": "the call was cancelled"}})
     );
-    // A handler that finishes anyway did its work (a write may have taken effect): its result
-    // is the call's outcome, not `cancelled`.
     h.send(json!({"type": "call", "id": "c-3", "op": "ignore-cancel", "input": {}}));
     h.send(json!({"type": "cancel", "id": "c-3"}));
     assert_eq!(
         h.next(),
         json!({"type": "result", "id": "c-3", "output": {"finished": true}})
     );
-    // The pipe stays: the next call is answered.
     h.send(json!({"type": "call", "id": "c-4", "op": "echo", "input": {}}));
     assert_eq!(h.next()["type"], "result");
     h.end().unwrap();
@@ -310,7 +298,6 @@ fn the_end_of_the_input_cancels_waiting_calls_and_leaves_none_running() {
     h.next();
     h.send(json!({"type": "call", "id": "c-2", "op": "wait", "input": {}}));
     h.send(json!({"type": "call", "id": "c-3", "op": "relay", "input": {}}));
-    // c-3's own call is out; neither is answered.
     assert_eq!(h.next()["type"], "call");
     let tool = Arc::clone(&h.tool);
     h.end().unwrap();
@@ -319,7 +306,6 @@ fn the_end_of_the_input_cancels_waiting_calls_and_leaves_none_running() {
 
 #[test]
 fn identity_needs_the_hosts_environment() {
-    // Not set in a test process.
     if std::env::var_os("PLUXY_EXTENSION_ID").is_none() {
         assert!(Identity::from_env().is_err());
     }
@@ -378,7 +364,6 @@ fn a_consumers_jobs_frame_goes_to_the_hosts_job_service() {
         h.next(),
         json!({"type": "result", "id": "c-2", "output": {"job": "j-7"}})
     );
-    // Refused by the host: the call gets the host's error.
     h.send(json!({"type": "call", "id": "c-3", "op": "start", "input": {}}));
     let q = h.next();
     h.send(
@@ -397,14 +382,12 @@ fn a_producer_sends_batches_within_its_window_of_acks() {
     h.next();
     let job = json!({"id": "j-1", "kind": "pluxy/hub/items", "window": 2});
     h.send(json!({"type": "call", "id": "c-2", "op": "scan", "input": {"count": 5}, "job": job}));
-    // Two batches go out before any ack; each later one only after the ack two behind it.
     for n in 1..=5u64 {
         assert_eq!(
             h.next(),
             json!({"type": "progress", "id": "c-2", "value": {"n": n}})
         );
         if n >= 2 {
-            // Late, so a batch sent past the window would have been sent before it.
             std::thread::sleep(Duration::from_millis(50));
             h.ack("c-2", n - 1);
         }
@@ -413,7 +396,6 @@ fn a_producer_sends_batches_within_its_window_of_acks() {
         h.next(),
         json!({"type": "result", "id": "c-2", "output": {"sent": 5}})
     );
-    // Batch n was sent only once the host had acknowledged n - 2.
     assert_eq!(*h.tool.acks_at_send.lock().unwrap(), vec![0, 0, 1, 2, 3]);
     h.end().unwrap();
 }
@@ -423,20 +405,17 @@ fn a_batch_is_refused_too_big_outside_a_job_and_once_cancelled() {
     let mut h = Host::start();
     h.next();
     let job = json!({"id": "j-1", "kind": "pluxy/hub/items", "window": 4});
-    // Too big: nothing is sent, the call fails.
     h.send(json!({"type": "call", "id": "c-2", "op": "big", "input": {}, "job": job}));
     let e = h.next();
     assert_eq!(
         (&e["type"], &e["error"]["code"]),
         (&json!("error"), &json!("invalid_request"))
     );
-    // Not a job's call.
     h.send(json!({"type": "call", "id": "c-3", "op": "scan", "input": {"count": 1}}));
     assert_eq!(
         h.next(),
         json!({"type": "error", "id": "c-3", "error": {"code": "invalid_request", "message": "this call runs no job"}})
     );
-    // Waiting for an ack, then cancelled: it ends cancelled, with no more batches.
     let job = json!({"id": "j-2", "kind": "pluxy/hub/items", "window": 1});
     h.send(json!({"type": "call", "id": "c-4", "op": "scan", "input": {"count": 3}, "job": job}));
     assert_eq!(h.next()["value"], json!({"n": 1}));
@@ -450,7 +429,6 @@ fn a_batch_is_refused_too_big_outside_a_job_and_once_cancelled() {
 
 #[test]
 fn base64_is_the_standard_alphabet_with_padding() {
-    // RFC 4648, section 10.
     for (plain, coded) in [
         ("", ""),
         ("f", "Zg=="),
@@ -465,7 +443,6 @@ fn base64_is_the_standard_alphabet_with_padding() {
     assert_eq!(base64(&[0xfb, 0xff, 0xfe, 0x00, 0x80]), "+//+AIA=");
 }
 
-/// The next frame, which must be a `files` frame of call `call`: its ID, op and input.
 fn files_frame(h: &mut Host, call: &str) -> (Value, String, Value) {
     let f = h.next();
     assert_eq!((&f["type"], &f["for"]), (&json!("files"), &json!(call)));
@@ -478,7 +455,6 @@ fn files_frame(h: &mut Host, call: &str) -> (Value, String, Value) {
 fn a_call_saves_a_file_in_appends_then_one_save_and_hears_the_outcome() {
     let mut h = Host::start();
     h.next();
-    // Two full appends and a short third.
     let len = 2 * APPEND_BYTES + 5;
     let bytes = save_bytes(len);
     h.send(json!({"type": "call", "id": "c-2", "op": "save", "input": {"name": "s.jsonl", "len": len}}));
@@ -529,12 +505,10 @@ fn the_hosts_error_ends_the_save_at_once_and_its_message_is_the_calls() {
     h.send(json!({"type": "result", "id": id, "output": {"size": APPEND_BYTES}}));
     let (id, _, _) = files_frame(&mut h, "c-2");
     h.send(json!({"type": "error", "id": id, "error": {"code": "invalid_request", "message": "too much"}}));
-    // No further append and no save: the next frame is the call's own error.
     assert_eq!(
         h.next(),
         json!({"type": "error", "id": "c-2", "error": {"code": "invalid_request", "message": "too much"}})
     );
-    // A refused save is the call's error too.
     h.send(json!({"type": "call", "id": "c-3", "op": "save", "input": {"name": "a/b", "len": 0}}));
     let (id, _, _) = files_frame(&mut h, "c-3");
     h.send(json!({"type": "error", "id": id, "error": {"code": "permission", "message": "no"}}));
@@ -628,7 +602,6 @@ fn an_environment_names_a_wsl_distribution_and_user() {
         environment::compare("wsl:Ubuntu:bob", bob, &here(None, "bob", 1001, "/home/bob")),
         Err("pluxy expected WSL Ubuntu/bob, this is (not WSL)/bob".into())
     );
-    // bob removed and made again (another number), or bob's home moved.
     assert_eq!(
         environment::compare(
             "wsl:Ubuntu:bob",
@@ -688,14 +661,12 @@ fn the_user_is_the_effective_user_ids_name() {
     assert_eq!(environment::account_of("short:x:7\n", 7), None);
 }
 
-/// This test binary run again as a child, with env, running only `identity_child`: what it said.
 #[cfg(target_os = "linux")]
 fn identity_in_child(env: &[(&str, &str)]) -> String {
     let env: Vec<(&str, &std::ffi::OsStr)> = env.iter().map(|(k, v)| (*k, v.as_ref())).collect();
     identity_in_child_os(&env)
 }
 
-/// As `identity_in_child`, with values that need not be UTF-8.
 #[cfg(target_os = "linux")]
 fn identity_in_child_os(env: &[(&str, &std::ffi::OsStr)]) -> String {
     let mut c = std::process::Command::new(std::env::current_exe().unwrap());
@@ -723,7 +694,6 @@ fn identity_in_child_os(env: &[(&str, &std::ffi::OsStr)]) -> String {
         .to_string()
 }
 
-/// Run by `identity_in_child` only: prints what `Identity::from_env` gives.
 #[test]
 fn identity_child() {
     if std::env::var_os("PLUXY_PROGRAM_TEST_CHILD").is_none() {
@@ -743,7 +713,6 @@ fn a_program_in_another_distribution_or_as_another_user_refuses_to_start() {
         .output()
         .unwrap();
     let me = String::from_utf8(me.stdout).unwrap().trim().to_string();
-    // This user's number and home, from the system's own tools.
     let uid = std::process::Command::new("id").arg("-u").output().unwrap();
     let uid = String::from_utf8(uid.stdout).unwrap().trim().to_string();
     let entry = std::process::Command::new("getent")
@@ -753,9 +722,7 @@ fn a_program_in_another_distribution_or_as_another_user_refuses_to_start() {
     let entry = String::from_utf8(entry.stdout).unwrap();
     let home = entry.trim().split(':').nth(5).unwrap().to_string();
     let account = format!("{uid}:{home}");
-    // No environment: this computer, as before.
     assert_eq!(identity_in_child(&[]), "ok example/tool");
-    // The distribution, user, user number and home named: it starts.
     let here = format!("wsl:Fake:{me}");
     let named = |env: &str, distro: Option<&str>, account: Option<&str>| {
         let mut v = vec![("PLUXY_ENVIRONMENT", env.to_string())];
@@ -768,7 +735,6 @@ fn a_program_in_another_distribution_or_as_another_user_refuses_to_start() {
         named(&here, Some("Fake"), Some(&account)),
         "ok example/tool"
     );
-    // Another distribution, another user, or not WSL at all: it stops before hello.
     assert_eq!(
         named(&here, Some("Other"), Some(&account)),
         format!("err pluxy expected WSL Fake/{me}, this is Other/{me}")
@@ -781,8 +747,6 @@ fn a_program_in_another_distribution_or_as_another_user_refuses_to_start() {
         named(&here, None, Some(&account)),
         format!("err pluxy expected WSL Fake/{me}, this is (not WSL)/{me}")
     );
-    // The user's name, but another account than the record's: a user removed and made again
-    // under the name (another number), or with another home.
     let other_uid = format!("{}:{home}", uid.parse::<u64>().unwrap() + 4242);
     assert_eq!(
         named(&here, Some("Fake"), Some(&other_uid)),
@@ -803,7 +767,6 @@ fn a_program_in_another_distribution_or_as_another_user_refuses_to_start() {
              ID {uid} with home {home}"
         )
     );
-    // No account, or one that is not `<user ID>:<home>`: refused, never taken for any.
     assert_eq!(
         named(&here, Some("Fake"), None),
         "err PLUXY_ENVIRONMENT_ACCOUNT is not set: start this program from pluxy's app"
@@ -832,9 +795,6 @@ fn an_environment_that_is_not_utf8_refuses_to_start() {
     );
 }
 
-/// In a real WSL distribution (the platforms workflow's WSL job runs this inside it, as the user
-/// it names): `PLUXY_WSL_TEST_EXPECT` is `<distribution>:<user>` this runs as, and
-/// `PLUXY_WSL_TEST_OTHER` another distribution's name.
 #[cfg(target_os = "linux")]
 #[test]
 #[ignore = "runs inside a real WSL distribution (next-app-tools-platforms.yml, WSL job)"]
@@ -847,8 +807,6 @@ fn wsl_real_identity_is_the_distribution_and_user_wsl_runs_this_as() {
         Ok(distro),
         "WSL sets the distribution's name"
     );
-    // The user's number and home as the distribution's own tools give them (WSL sets HOME from
-    // the user's entry).
     let uid = std::process::Command::new("id").arg("-u").output().unwrap();
     let uid: u32 = String::from_utf8(uid.stdout)
         .unwrap()

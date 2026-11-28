@@ -97,7 +97,6 @@ fn apply_to_no_file_writes_a_new_config() {
 #[test]
 fn clear_takes_out_only_the_untouched_values() {
     let applied = apply(Some(PERSON.as_bytes()), &settings()).unwrap();
-    // The person changes their theme and their default model after the apply.
     let edited = s(&applied)
         .replace("\"tokyonight\"", "\"nord\"")
         .replace("\"pluxy/gpt-6.1-sol\"", "\"anthropic/claude-opus-5-5\"");
@@ -177,7 +176,6 @@ fn clear_of_a_file_apply_created_removes_it_and_keeps_the_persons_additions() {
         Checked.merge(None, Some(&applied), Some(&applied)).unwrap(),
         None
     );
-    // The person adds a theme (and a comment) after the apply: only that stays.
     let edited = s(&applied).replacen("{\n", "{\n  // mine\n  \"theme\": \"nord\",\n", 1);
     let out = Checked
         .merge(None, Some(&applied), Some(edited.as_bytes()))
@@ -225,7 +223,6 @@ fn an_object_form_default_model_is_taken_and_left_alone_unless_pluxys() {
         (r["state"].clone(), r["model"].clone()),
         (json!("configured"), json!("gpt-6.1-sol"))
     );
-    // Apply sets its default as text; Clear brings the person's object back.
     let applied = apply(Some(theirs), &settings()).unwrap();
     let out = Checked
         .merge(Some(theirs), Some(&applied), Some(&applied))

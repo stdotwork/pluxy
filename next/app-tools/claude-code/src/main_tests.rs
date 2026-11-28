@@ -21,7 +21,6 @@ fn tmp_named(name: &str) -> PathBuf {
     d
 }
 
-/// The host's vault, in memory: backups and journals, as Connect uses them.
 #[derive(Default)]
 struct Mem {
     backups: RefCell<BTreeMap<String, String>>,
@@ -70,8 +69,6 @@ impl Vault for Mem {
     }
 }
 
-/// What the page sends to Connect, around the preview it read (its targets, and create_folder
-/// when it named one), with the key as the secret secret-1.
 fn connect(preview: &Value) -> (Value, Map<String, Value>) {
     let mut input = json!({
         "targets": preview["targets"],
@@ -94,8 +91,6 @@ fn connect(preview: &Value) -> (Value, Map<String, Value>) {
     (input, secrets)
 }
 
-/// The mode a folder made with the system's defaults gets here (what Claude Code gives
-/// `~/.claude` when it makes it).
 #[cfg(unix)]
 fn default_mode(home: &Path) -> u32 {
     use std::os::unix::fs::PermissionsExt;
@@ -135,7 +130,6 @@ fn a_home_where_claude_code_never_ran_reads_as_not_set_up_and_nothing_is_made() 
     );
     assert!(is_unmade(&json!({"targets": v["targets"]})));
     assert!(!folder.exists(), "a folder was made");
-    // Once Claude Code made its folder, the file in it is read as before.
     std::fs::create_dir(&folder).unwrap();
     match default_selection(Some(home.clone().into())).unwrap() {
         Default::File(s) => assert_eq!(s, Selection::File(file)),
@@ -168,7 +162,6 @@ fn connect_makes_claude_codes_folder_as_claude_code_would_and_writes_the_setting
         assert_eq!(mode(&folder), default_mode(&home));
         assert_eq!(mode(&folder.join("settings.json")), 0o600);
     }
-    // Read again, it is connected, and its file is pinned as any other.
     let v = preview(
         &vault,
         data,
@@ -199,11 +192,9 @@ fn connect_makes_only_claude_codes_own_folder_for_the_preview_it_names() {
             "{e}"
         );
     }
-    // Without create_folder the target is no pin.
     let mut plain = input.clone();
     plain.as_object_mut().unwrap().remove("create_folder");
     assert!(apply(&Mem::default(), data.clone(), &plain, &secrets, h()).is_err());
-    // A key the app did not deliver, or a setting out of range: refused before any folder.
     let mut no_key = input.clone();
     no_key["key"] = json!("secret-2");
     let mut no_model = input.clone();
@@ -223,7 +214,6 @@ fn a_folder_made_since_the_preview_is_written_in_but_a_settings_file_made_since_
     let h = || Some(home.clone().into());
     let v = preview(&Mem::default(), data.clone(), &json!({}), h()).unwrap();
     let (input, secrets) = connect(&v);
-    // Claude Code ran meanwhile and wrote its own settings: they are not the file previewed.
     std::fs::create_dir(&folder).unwrap();
     std::fs::write(folder.join("settings.json"), "{\"model\": \"haiku\"}\n").unwrap();
     let e = apply(&Mem::default(), data.clone(), &input, &secrets, h()).unwrap_err();
@@ -232,7 +222,6 @@ fn a_folder_made_since_the_preview_is_written_in_but_a_settings_file_made_since_
         std::fs::read_to_string(folder.join("settings.json")).unwrap(),
         "{\"model\": \"haiku\"}\n"
     );
-    // Only the folder: the file is still the one previewed (none), so Connect writes it.
     std::fs::remove_file(folder.join("settings.json")).unwrap();
     apply(&Mem::default(), data, &input, &secrets, h()).unwrap();
     assert!(folder.join("settings.json").is_file());
@@ -242,7 +231,6 @@ fn a_folder_made_since_the_preview_is_written_in_but_a_settings_file_made_since_
 #[test]
 fn a_connect_that_fails_takes_away_the_folder_it_made() {
     let home = tmp();
-    // The data folder is a file: the write fails after the folder is made.
     let data = tmp_named("-data").join("file");
     std::fs::write(&data, "").unwrap();
     let h = || Some(home.clone().into());
@@ -253,8 +241,6 @@ fn a_connect_that_fails_takes_away_the_folder_it_made() {
     std::fs::remove_dir_all(home).unwrap();
 }
 
-/// A link at at to the folder target: a symbolic link, or on Windows a junction (the folder link
-/// any account may make), so these tests run on every account.
 fn link_dir(target: &Path, at: &Path) {
     #[cfg(unix)]
     std::os::unix::fs::symlink(target, at).unwrap();
@@ -270,7 +256,6 @@ fn link_dir(target: &Path, at: &Path) {
     }
 }
 
-/// Takes away the link at at that link_dir made.
 fn unlink_dir(at: &Path) {
     #[cfg(unix)]
     std::fs::remove_file(at).unwrap();
@@ -283,14 +268,11 @@ fn a_link_at_claude_is_read_as_its_folder_and_connect_makes_nothing_through_it()
     let (home, data) = (tmp(), tmp_named("-data"));
     let elsewhere = tmp_named("-elsewhere");
     let h = || Some(home.clone().into());
-    // Before the preview (as a dotfile manager makes it): the folder it links to is read, as
-    // before, and Connect makes no folder.
     link_dir(&elsewhere, &home.join(".claude"));
     let v = preview(&Mem::default(), data.clone(), &json!({}), h()).unwrap();
     assert!(v.get("create_folder").is_none(), "{v}");
     assert!(!is_unmade(&json!({"targets": v["targets"]})));
     unlink_dir(&home.join(".claude"));
-    // After a preview that found no folder: refused, nothing made through it.
     let v = preview(&Mem::default(), data.clone(), &json!({}), h()).unwrap();
     let (input, secrets) = connect(&v);
     link_dir(&elsewhere, &home.join(".claude"));
@@ -307,7 +289,6 @@ fn a_link_at_claude_is_read_as_its_folder_and_connect_makes_nothing_through_it()
     std::fs::remove_dir_all(elsewhere).unwrap();
 }
 
-/// The error Claude Code's program answers a call of op with input, served as the app calls it.
 fn call_error(op: &str, input: Value) -> String {
     use pluxy_program::{read_frame, serve, write_frame, Description, Identity, MAX_INBOUND};
     let (in_r, mut in_w) = std::io::pipe().unwrap();
@@ -349,7 +330,6 @@ fn other_writes_say_in_words_that_the_folder_does_not_exist_yet() {
     let (home, data) = (tmp(), tmp_named("-data"));
     let v = preview(&Mem::default(), data, &json!({}), Some(home.clone().into())).unwrap();
     let input = json!({"targets": v["targets"]});
-    // The page maps "is not applied to these targets" to its own words (no copy from before).
     for op in ["clear", "restore"] {
         let e = call_error(op, input.clone());
         assert!(e.contains("is not applied to these targets"), "{op}: {e}");
@@ -365,7 +345,6 @@ fn other_writes_say_in_words_that_the_folder_does_not_exist_yet() {
     std::fs::remove_dir_all(home).unwrap();
 }
 
-/// A preview whose pin says sha256 of pinned, and then the bytes read.
 fn read_of(pinned: &[u8], read: &[u8]) -> (Value, Option<Vec<u8>>) {
     (
         json!({"targets": [{"sha256": sha256_of(Some(pinned))}]}),
@@ -375,7 +354,6 @@ fn read_of(pinned: &[u8], read: &[u8]) -> (Value, Option<Vec<u8>>) {
 
 #[test]
 fn settings_read_back_are_the_pinned_files_or_the_read_is_refused() {
-    // The file changed between the pin and the read once: read again, and the second read holds.
     let n = Cell::new(0);
     let (_, bytes) = pinned_read(|| {
         n.set(n.get() + 1);
@@ -387,10 +365,8 @@ fn settings_read_back_are_the_pinned_files_or_the_read_is_refused() {
     })
     .unwrap();
     assert_eq!((n.get(), bytes.unwrap()), (2, b"{\"x\": 1}".to_vec()));
-    // Changed again: refused.
     let e = pinned_read(|| Ok(read_of(b"{}", b"[]"))).unwrap_err();
     assert!(e.message.contains("changed while it was read"), "{e}");
-    // No file on either side is the same file.
     let (v, b) = pinned_read(|| Ok((json!({"targets": [{"sha256": null}]}), None))).unwrap();
     assert_eq!((v["targets"][0]["sha256"].clone(), b), (Value::Null, None));
 }

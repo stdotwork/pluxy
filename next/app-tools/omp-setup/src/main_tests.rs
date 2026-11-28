@@ -15,7 +15,6 @@ fn tmp() -> std::path::PathBuf {
     d
 }
 
-/// A preview whose pins say sha256 of pinned, and then the bytes read.
 fn read_of(pinned: [&[u8]; 2], read: [&[u8]; 2]) -> (Value, [Option<Vec<u8>>; 2]) {
     (
         json!({"targets": [{"sha256": sha256_of(Some(pinned[0]))}, {"sha256": sha256_of(Some(pinned[1]))}]}),
@@ -25,7 +24,6 @@ fn read_of(pinned: [&[u8]; 2], read: [&[u8]; 2]) -> (Value, [Option<Vec<u8>>; 2]
 
 #[test]
 fn the_values_read_back_are_the_pinned_files_or_the_read_is_refused() {
-    // The settings file changed between the pin and the read once: read again, and it holds.
     let n = Cell::new(0);
     let (_, bytes) = pinned_read(|| {
         n.set(n.get() + 1);
@@ -40,11 +38,9 @@ fn the_values_read_back_are_the_pinned_files_or_the_read_is_refused() {
         (n.get(), bytes[1].clone().unwrap()),
         (2, b"b: 2\n".to_vec())
     );
-    // Changed again: refused.
     let e =
         pinned_read(|| Ok(read_of([b"a: 1\n", b"b: 1\n"], [b"a: 2\n", b"b: 1\n"]))).unwrap_err();
     assert!(e.message.contains("changed while it was read"), "{e}");
-    // No files on either side are the same files.
     let none = json!({"targets": [{"sha256": null}, {"sha256": null}]});
     let (_, b) = pinned_read(|| Ok((none.clone(), [None, None]))).unwrap();
     assert_eq!(b, [None, None]);
@@ -63,7 +59,6 @@ fn files_oh_my_pi_would_not_take_are_reported_refused_not_failed() {
     let v = config_of(&sels, None, Some(b"a:\n\tb: 1\n"), None);
     assert_eq!(v["state"], "refused");
     assert!(v["reason"].as_str().unwrap().contains("YAML"), "{v}");
-    // A legacy models.json Oh My Pi has not moved yet: refused, with the reason.
     std::fs::write(dir.join("models.json"), "{}").unwrap();
     let v = config_of(&sels, None, None, None);
     assert_eq!(v["state"], "refused");
@@ -76,7 +71,6 @@ fn files_oh_my_pi_would_not_take_are_reported_refused_not_failed() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// Writes a program file at p, executable where this system has the bit.
 fn program_file(p: &std::path::Path) {
     std::fs::create_dir_all(p.parent().unwrap()).unwrap();
     std::fs::write(p, "MZ").unwrap();
@@ -97,25 +91,21 @@ fn the_recipe_starts_the_first_installed_omp_this_system_runs_else_the_one_on_pa
     for os in ["linux", "macos", "windows"] {
         assert_eq!(program(os, Some(&local)), "omp", "{os}");
     }
-    // omp.sh/install's ~/.local/bin/omp, and install.ps1's %LOCALAPPDATA%\omp\omp.exe.
     let (script, script_exe) = (
         home.join(".local/bin/omp"),
         local.join("omp").join("omp.exe"),
     );
     program_file(&script);
     program_file(&script_exe);
-    // A file without an extension is no program on Windows.
     let unix = |p: &std::path::Path| if cfg!(unix) { json!(p) } else { json!("omp") };
     assert_eq!(program("linux", None), unix(&script));
     assert_eq!(program("macos", None), unix(&script));
     assert_eq!(program("windows", Some(&local)), json!(script_exe));
-    // No LOCALAPPDATA, or one that is not a full path: that copy is not looked for.
     assert_eq!(program("windows", None), "omp");
     assert_eq!(
         program("windows", Some(std::path::Path::new("local"))),
         "omp"
     );
-    // bun's global copy comes first: ~/.bun/bin/omp, omp.exe on Windows.
     let (bun, bun_exe) = (
         home.join(".bun/bin/omp"),
         home.join(".bun").join("bin").join("omp.exe"),

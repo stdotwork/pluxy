@@ -15,7 +15,6 @@ fn tmp() -> std::path::PathBuf {
     d
 }
 
-/// A preview whose pin says sha256 of pinned, and then the bytes read.
 fn read_of(pinned: &[u8], read: &[u8]) -> (Value, Option<Vec<u8>>) {
     (
         json!({"targets": [{"sha256": sha256_of(Some(pinned))}]}),
@@ -78,7 +77,6 @@ fn the_cli_is_the_install_scripts_copy_where_this_system_runs_it_else_the_one_on
     for os in ["linux", "macos", "windows"] {
         assert_eq!(cli(os, &home), "opencode", "{os}");
     }
-    // The install script's copies: opencode, and opencode.exe on Windows (under Git Bash).
     let (unix, windows) = (bin.join("opencode"), bin.join("opencode.exe"));
     for p in [&unix, &windows] {
         std::fs::write(p, "MZ").unwrap();
@@ -88,7 +86,6 @@ fn the_cli_is_the_install_scripts_copy_where_this_system_runs_it_else_the_one_on
             std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
     }
-    // A file without an extension is no program on Windows.
     let unix_cli = if cfg!(unix) {
         unix.to_str().unwrap()
     } else {
@@ -109,7 +106,6 @@ fn the_desktop_app_is_where_opencodes_installer_puts_it_on_each_system() {
         app("linux", &home, &apps, None).unwrap(),
         std::path::Path::new("/opt/OpenCode/ai.opencode")
     );
-    // macOS: OpenCode.app in the system's applications folder, else the home folder's.
     assert_eq!(
         app("macos", &home, &apps, None).unwrap(),
         apps.join("OpenCode.app")
@@ -117,7 +113,6 @@ fn the_desktop_app_is_where_opencodes_installer_puts_it_on_each_system() {
     let own = home.join("Applications").join("OpenCode.app");
     std::fs::create_dir_all(&own).unwrap();
     assert_eq!(app("macos", &home, &apps, None).unwrap(), own);
-    // Windows: the per-user install in %LOCALAPPDATA%\Programs, named after the app's ID.
     assert_eq!(
         app("windows", &home, &apps, Some(local.clone())).unwrap(),
         local
