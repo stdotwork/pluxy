@@ -489,32 +489,48 @@ single notice linking to **Turn it on in Config** (`#/config/logging`).
 
 Settings lists its pages as topics in three groups: **This device** (**General**, **Themes**),
 **pluxy** (**Config**, **Extensions**, **Logs**, **System**, **Setup**), and **From extensions**
-(pages added by running extensions).
+(pages added by running extensions). In narrow windows (below 820 px), the topics list switches to a
+dropdown above the page.
+
+**General**, **Themes**, and the **Settings** tab of **Config** include a **Search settings** box at
+the top of the column that filters rows by label, description, note, and config key (showing
+`No setting matches that.` when nothing matches). Rows that save on change show **Saving…** while
+saving and a brief **Saved** tick after saving, or revert to the saved value with an error under the
+row if saving fails.
 
 ### General
 
 - **Address:** `#/settings` (`data-page="settings"`), group **This device**.
-- What it sets (kept in this browser, each saved at once):
-  - **Appearance:** **Light**, **Dark**, or **Follow the system**. When the active theme supports
-    only one appearance, displays a notice linking to **Themes**.
-  - **Hide names:** masks account e-mail addresses, names, IDs and key labels on screen across every
-    page (does not mask copied text or downloaded files) and adds the **Names hidden** button to the
-    header strip.
-  - **Sign out:** asks for confirmation, then removes the management key from browser storage and
-    returns to the sign-in screen.
+- **Search:** **Search settings** filters the rows on this page.
+- What it sets (kept in this browser, each saved at once with a brief **Saved** tick):
+  - **Look — Appearance:** **Light**, **Dark**, or **Follow the system**. When the active theme
+    supports only one appearance, states that it is dark only or light only and links to **Themes**
+    (`#/themes`).
+  - **Privacy — Hide names:** masks account e-mail addresses, names, IDs and key labels on screen
+    across every page (does not mask copied text or downloaded files) and adds the **Names hidden**
+    button to the header strip.
+  - **This browser — Sign out:** asks for confirmation (**Yes, sign out** / **Cancel**), then
+    removes the management key from browser storage and returns to the sign-in screen.
 - **Spends or deletes:** **Sign out** clears the stored management key from this browser after
-  confirmation.
+  confirmation (**Yes, sign out** / **Cancel**).
 
 ### Themes
 
 - **Address:** `#/themes` (`data-page="themes"`), group **This device**. See [themes.md](themes.md)
   for the theme file format, tokens, hooks and T3 Code compatibility.
-- **Theme** (stored in core, shared across all windows): lists the built-in themes (**Default**,
-  **Terminal**, **Paper**) and any added themes. Selecting a theme applies and saves it immediately.
+- **Search:** **Search settings** filters the **Layout** and **Custom CSS** rows on this page.
+- **Theme** (stored in core, shared across all windows; everything below it is for this device
+  only): shows a grid of visual preview cards for built-in themes (**Default**, **Terminal**,
+  **Paper**) and any added themes. Each card renders a miniature preview (split light and dark for
+  dual-appearance themes), five palette dots, the theme's name, description, and appearance support
+  (**Light and dark**, **Light only**, or **Dark only**). Selecting a card applies and saves that
+  theme immediately. Unusable stored themes appear as unselectable cards explaining the error, with
+  **Remove** (**Yes, remove {name}** / **Cancel**).
   - **Save theme file:** downloads the active theme's JSON file.
-  - **Remove:** shown for user-added themes (and unusable stored themes); asks for confirmation
-    (**Yes, remove {name}**) before deleting the theme from core and reverting to Default.
-- **Layout** (device-local; overrides the active theme until you press **Reset layout**):
+  - **Remove:** shown for user-added themes; asks for confirmation (**Yes, remove {name}** /
+    **Cancel**) before deleting the theme from core and reverting to Default.
+- **Layout** (device-local; overrides the active theme until you press **Reset layout**; marks the
+  active theme's own default with `· theme` and flashes **Saved** on change):
   - **Frame:** **Inset**, **Flat**
   - **Navigation:** **Sidebar**, **Rail**, **Top**
   - **Width:** **Wide**, **Full**, **Narrow**
@@ -522,71 +538,91 @@ Settings lists its pages as topics in three groups: **This device** (**General**
   - **Tabs:** **Top**, **Side**
   - **Details:** **Beside**, **Below**
   - **Lists:** **Table**, **Cards**
-- **Add a theme:** upload a `.json` file (**Theme file**, checked against the 256 KiB limit before
-  reading) or paste JSON into **Or paste a theme file** and press **Add**. Valid themes are stored
-  in core and turned on immediately.
+- **Add a theme:** drop a `.json` file onto the drop area (**Drop a theme file here, or choose
+  one.**), pick one with **Theme file** (checked against the 256 KiB limit before reading), or paste
+  JSON into **Or paste a theme file** and press **Add** (**Adding…** while saving). Accepts pluxy or
+  T3 Code `.json` theme files; valid themes are stored in core and turned on immediately (replacing
+  any stored theme of the same name).
 - **Custom CSS** (device-local):
-  - **Custom CSS** switch: turns both the theme's CSS and your own CSS on or off (if custom CSS
-    hides this switch, reload with `?safe`).
+  - **Custom CSS** switch: turns both the theme's own CSS (noted when the active theme includes CSS)
+    and your own CSS on or off (flashes **Saved**; if custom CSS hides this switch, reload with
+    `?safe`).
   - **Your CSS:** applies as you type on top of every theme.
-- **Spends or deletes:** **Remove** deletes a stored theme from core after confirmation.
+- **Spends or deletes:** **Remove** deletes a stored theme from core after confirmation (**Yes,
+  remove {name}** / **Cancel**).
 
 ### Config
 
 - **Address:** `#/config` (**Settings** tab) and `#/config/source` (**Settings file** tab;
-  `?account=<id>` highlights that account in the editor), `data-page="config"`, group **pluxy**.
-- **Top notices:** warns if the settings file on disk does not parse (disabling Settings controls
-  with **Try again**) or if core rejected the latest reload and is running the previous version.
-- **Settings tab** (switches save immediately; text and number fields save on Enter or blur):
+  `?account=<id>` highlights and scrolls to that account in the editor), `data-page="config"`, group
+  **pluxy**. `#/config/network`, `#/config/logging`, and `#/config/keys` open the **Settings** tab
+  scrolled to that section (`#/config/common` also opens **Network**; `#/config/connectivity` and
+  `#/config/advanced` open **Keys**).
+- **Top notices:** warns if the settings file on disk does not parse (disabling **Settings**
+  controls with **Try again**, while keeping links to **Order & fallback** and **Tools** usable) or
+  if core rejected the latest reload and is running the previous version. If a settings refresh
+  fails over loaded data, shows a stale warning notice with **Try again**.
+- **Settings tab:** includes **Search settings** at the top. Each row displays its config key in the
+  current file format (`config.json` or `config.yaml`). Switches save immediately; text and number
+  fields save on Enter or blur; each row shows **Saving…** while saving and a brief **Saved** tick
+  after saving.
 
 | Section | Label | Config key ([config.md](config.md)) | Notes |
 | --- | --- | --- | --- |
 | **Network** | **Outbound proxy** | `proxy_url` | Shows saved proxy without password; changing the address requires re-entering credentials if a password was saved |
 | **Network** | **Account order, retries and cooldowns** | — | **Open Order & fallback** links to `#/routing` |
 | **Other computers** | **Let other computers manage pluxy** | `management_allow_remote` | Takes effect at once; asks (**Turn off** / **Keep it on**) before disabling when accessed remotely |
-| **Other computers** | **Address pluxy listens on** | `listen` | Takes effect on next start; asks (**Save the address** / **Do not change it**) if the new host or port could lock out the current session |
+| **Other computers** | **Address pluxy listens on** | `listen` | Takes effect on next start (notes current and pending addresses once changed, and warns if non-loopback while remote management is off); asks (**Save the address** / **Do not change it**) if the new host or port could lock out the current session |
 | **Logging** | **Write pluxy's log to a file** | `logs.to_file` | Required to view **pluxy's log** on **Logs** |
 | **Logging** | **Largest log size (MB)** | `logs.max_total_size_mb` | `0` means no limit |
 | **Logging** | **Failed requests to keep** | `logs.error_logs_max_files` | `0` keeps all |
 | **Logging** | **Keep a record of requests** | `usage.enabled` | Controls recording for **Home** and **Activity** |
 | **Logging** | **Log every request** | `logs.request_log` | While on, the **Failed requests** tab on **Logs** lists none; open logs by trace ID |
 | **Keys** | **Keys for coding tools** | — | **Open Tools** links to `#/tools` |
-| **Keys** | **Management key** (**Replace key**) | `management_key` | Asks (**Yes, replace key**), generates a new random key, signs this browser in with it, and shows it once with **Copy** and **Close** (other windows and commands must sign in again) |
+| **Keys** | **Management key** (**Replace key**) | `management_key` | Asks (**Yes, replace key** / **Cancel**), generates a new random key, signs this browser in with it, and shows **New management key** once with **Copy** and **Close** (other windows and commands must sign in again) |
 
 - **Settings file tab:** edits the raw `config.json` (or `config.yaml`) with secrets shown as
   placeholders (leaving a placeholder unchanged preserves the secret).
-  - **Find in file** with **Previous** and **Next**.
+  - **Find in file** with **Previous**, **Next**, and match count.
   - **Check for mistakes:** validates the draft with core without saving.
-  - **Review and save:** opens a line diff (masking any newly typed secrets) before **Save**.
-  - **Refresh:** reloads from disk (asks before discarding unsaved edits).
-  - **Discard edits:** reverts the editor to the last loaded file.
+  - **Review and save** (shown when you have unsaved edits): opens **Review changes** with a line
+    diff (**Removed** / **Added**, masking any newly typed secrets) before **Save** or **Cancel**.
+  - **Refresh:** reloads from disk (asks **Discard your edits and refresh the file?** with
+    **Refresh** / **Cancel** before discarding unsaved edits).
+  - **Discard edits** (shown when you have unsaved edits): reverts the editor to the last loaded
+    file.
   - Leaving the tab or page with unsaved edits asks (**Leave** / **Stay**).
-- **Spends or deletes:** **Replace key** invalidates the previous management key after confirmation;
-  **Save** overwrites the config file after diff review.
+- **Spends or deletes:** **Replace key** invalidates the previous management key after confirmation
+  (**Yes, replace key** / **Cancel**); **Save** overwrites the config file after diff review.
 
 ### Extensions
 
 - **Address:** `#/extensions` (`data-page="extensions"`), group **pluxy**.
 - **Header action:** **Refresh** reloads installed packages, running status and registries. Polls
-  every 1.5 seconds while any extension is in state **Starting**. Displays a warning notice when
-  core runs with `pluxy serve -safe-mode`.
-- **Installed:** lists installed extensions with provider name, package ID, version and state badge.
-  Selecting an extension opens its detail view:
+  installed packages and status every 1.5 seconds while any extension is in state **Starting**.
+  Displays a warning notice when core runs with `pluxy serve -safe-mode`.
+- **Installed:** lists installed extensions with an initial mark, provider name, package ID, version
+  and state badge (or **No extensions yet** when none are installed). Selecting an extension opens
+  its detail view:
   - Facts: **State**, **Version**, **Installed from**, **Installed**, **Checksum** (first 16 hex
-    chars), **Why it stopped** (if any), and for each running process copy: **Process ID**,
-    **Requests now**, **Restarts**, and **Last error**.
+    chars), **Why it stopped** (if any), and for each running process copy (older draining versions
+    labelled **Finishing requests on the version before**): **Process ID**, **Requests now**,
+    **Restarts**, and **Last error**.
   - **Settings** form (when enabled and the extension declares a settings schema): saves
     extension-specific settings with **Save** (secret fields show `A value is set.` with a **Clear
     {label}** checkbox).
-  - **Turn off** / **Turn on:** stops or starts the extension program (its accounts stop taking
-    requests while off, but are kept).
-  - **Remove:** asks for confirmation, then deletes the extension program while keeping its
-    accounts.
+  - **Turn off** / **Turn on:** stops or starts the extension program immediately without asking
+    first (its accounts stop taking requests while off, but are kept).
+  - **Remove:** asks for confirmation (**Yes, remove** / **Cancel**), then deletes the extension
+    program while keeping its accounts.
 - **Available to install:** lists uninstalled packages from `packages.registries` (and the bundled
-  registry) with **Install**. Warns individually for any registry that could not be read; links to
-  **Open the settings file** (`#/config/source`) when no registry is configured.
+  registry) with mark, provider name, package ID, version and **Install** (**Installing…** while
+  installing). Shows `Every extension on offer is installed.` when none remain. Warns individually
+  for any registry that could not be read; links to **Open the settings file** (`#/config/source`)
+  when no registry is configured.
 - **Spends or deletes:** **Remove** deletes the installed extension package after confirmation
-  (accounts stay).
+  (**Yes, remove** / **Cancel**); accounts stay. **Turn off**, **Turn on**, and **Install** run
+  immediately without asking first.
 - **Settings keys:** `packages.registries` ([config.md](config.md#packages)).
 
 ### Logs
@@ -600,8 +636,8 @@ Settings lists its pages as topics in three groups: **This device** (**General**
     memory.
   - **Find in log** and **Show** (**All lines**, **Warnings**, **Errors**) filter the loaded lines.
   - **Download:** saves the currently shown lines as `pluxy-log.txt` (unmasked).
-  - **Clear log:** asks for confirmation (**Yes, clear**) and deletes core's log file; failed
-    request logs stay.
+  - **Clear log:** asks for confirmation (**Yes, clear** / **Cancel**) and deletes core's log file;
+    failed request logs stay.
   - When `logs.to_file` is off, shows **Turn on file logging** (enables `logs.to_file` in one click)
     and **Logging settings** (`#/config/logging`).
 - **Failed requests** (tab):
@@ -612,7 +648,8 @@ Settings lists its pages as topics in three groups: **This device** (**General**
     that request's log.
   - Opening a log shows **Download** and **Copy trace ID** above the log text. Logs larger than 2
     MiB cannot be shown or downloaded in the panel (read them in core's `logs` folder).
-- **Spends or deletes:** **Clear log** deletes core's log file after confirmation.
+- **Spends or deletes:** **Clear log** deletes core's log file after confirmation (**Yes, clear** /
+  **Cancel**).
 - **Settings keys:** `logs.to_file`, `logs.max_total_size_mb`, `logs.error_logs_max_files`,
   `logs.request_log` ([config.md](config.md#logs)).
 
@@ -621,15 +658,17 @@ Settings lists its pages as topics in three groups: **This device** (**General**
 - **Address:** `#/system` (`data-page="system"`), group **pluxy**.
 - **Header action:** **Refresh** reloads status and served models. Shows a warning notice when core
   runs with `pluxy serve -safe-mode`.
-- **About:** shows **Version** (and 12-character commit hash), **Built** timestamp, **Address** with
-  **Copy**, and **Settings file** (whether the latest file is in use, or why reload refused it).
-- **Models your tools can ask for:** lists served models grouped by provider and extension ID, with
-  **Model** (and **Copy**), **Also called** (aliases), and **Accounts**. When none are served, links
-  to **Open Accounts** (`#/accounts`) and **Open Extensions** (`#/extensions`).
-- **Addresses for other programs:** lists base URLs with **Copy** for **OpenAI API**
-  (`<origin>/v1`), **Anthropic (Claude) API** (`<origin>`), **Gemini API** (`<origin>`), **Codex
-  with an API key** (`<origin>/v1`), and **Codex signed in with ChatGPT**
-  (`<origin>/backend-api/codex`), and links to **Tools** (`#/tools`).
+- **About:** shows **Version** (and 12-character commit hash), **Built** timestamp (or **Unknown**),
+  **Address** with **Copy**, and **Settings file** (whether the latest file is in use, or why reload
+  refused it).
+- **Models your tools can ask for:** shows the total model count in its header and lists served
+  models grouped by provider and extension ID (with each group's model count), with **Model** (and
+  **Copy**), **Also called** (aliases), and **Accounts**. When none are served, shows **No models
+  yet** with **Open Accounts** (`#/accounts`) and **Open Extensions** (`#/extensions`).
+- **Addresses for other programs:** links to **Tools** (`#/tools`) and lists base URLs (**What it
+  speaks**, **Base URL**, **Copy**) for **OpenAI API** (`<origin>/v1`), **Anthropic (Claude) API**
+  (`<origin>`), **Gemini API** (`<origin>`), **Codex with an API key** (`<origin>/v1`), and **Codex
+  signed in with ChatGPT** (`<origin>/backend-api/codex`).
 - **Spends or deletes:** nothing.
 
 ### Setup
