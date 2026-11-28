@@ -1,13 +1,10 @@
-// The command menu's text stays readable (WCAG AA, 4.5:1) in every built-in theme, light and dark:
-// the Search field in the navigation, and in the menu the group headings, names, hints, the row the
-// keys are on, the keys' own labels and the empty state.
 import { expect, type Page, test } from "@playwright/test";
 import { measureContrast } from "./contrast";
 import { openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 
-const THEMES = ["", "pluxy/terminal", "pluxy/paper"] as const; // "" is the default theme
+const THEMES = ["", "pluxy/terminal", "pluxy/paper"] as const;
 const APPEARANCES = ["light", "dark"] as const;
 const AA = 4.5;
 
@@ -26,7 +23,6 @@ for (const theme of THEMES) {
       await open(page, theme, appearance);
       await page.keyboard.press("Control+k");
       await expect(page.getByRole("combobox")).toBeFocused();
-      // Names, hints, headings and keys of the empty menu; the selected row is the first.
       const parts = page.locator(
         [
           '[data-part="search"] .nav-label',
@@ -47,7 +43,6 @@ for (const theme of THEMES) {
         .map((m) => `${m.text}: ${m.ratio.toFixed(2)} (${m.fg} on ${m.bg})`);
       expect(low).toEqual([]);
 
-      // Typing a name marks what was found, and the empty state is plain text.
       await page.keyboard.type("acc");
       const marked = await measureContrast(page.locator(".command mark"));
       expect(marked.length).toBeGreaterThan(0);

@@ -343,10 +343,7 @@ export function Shell(props: {
     setAnnounced(title);
   }, [page, signedIn, title]);
 
-  // The command menu (command.tsx): Command K, or Control K off Apple computers, opens it from
-  // anywhere in the signed-in window, except over a dialog that waits for an answer.
   const [menu, setMenu] = useState<"keyboard" | "pointer">();
-  // A layout effect: the key works from the moment the navigation is on screen.
   useLayoutEffect(() => {
     if (!signedIn) return setMenu(undefined);
     const onKey = (e: KeyboardEvent) => {
@@ -359,8 +356,6 @@ export function Shell(props: {
     return () => document.removeEventListener("keydown", onKey);
   }, [signedIn]);
 
-  // The menu's Refresh shows the page again from what core holds now. A page with changes not
-  // saved asks first, as it does when the address changes.
   const [shownAgain, setShownAgain] = useState(0);
   const refreshPage = useCallback(() => {
     const again = () => {

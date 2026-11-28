@@ -1,20 +1,15 @@
-// The command menu: the Search field in the navigation and Control K open it; it lists pages,
-// accounts, actions and settings; the arrow keys, Enter and Escape work and focus goes back; it
-// opens at once when the keyboard opens it; and names are masked in it as everywhere else.
 import { expect, type Page, test } from "@playwright/test";
 import type { Account } from "../kit/api/accounts";
 import { goTo, nav, openPanel, pageTitle, signIn, useCore } from "./support";
 
 const core = useCore();
 
-/** The Search field in the navigation. */
 const field = (page: Page) => nav(page).getByRole("button", { name: "Search" });
 const menu = (page: Page) => page.getByRole("dialog", { name: "Search pluxy" });
 const input = (page: Page) => menu(page).getByRole("combobox");
 const rows = (page: Page) => menu(page).getByRole("option");
 const active = (page: Page) => menu(page).locator('[role="option"][aria-selected="true"]');
 
-/** Opens the menu with Control K and waits until what is typed next goes into its field. */
 async function open(page: Page) {
   await page.keyboard.press("Control+k");
   await expect(input(page)).toBeFocused();
@@ -94,7 +89,6 @@ test("the shortcut held down opens the menu once and does not close it with its 
 }) => {
   await page.keyboard.press("Control+k");
   await expect(input(page)).toBeFocused();
-  // What the platform sends while the keys stay down: the same key again, marked as a repeat.
   const closed = await page.evaluate(() => {
     const repeat = () =>
       document.activeElement?.dispatchEvent(
@@ -112,7 +106,6 @@ test("the shortcut held down opens the menu once and does not close it with its 
   });
   expect(closed).toBe(false);
   await expect(menu(page)).toBeVisible();
-  // A fresh press still closes it.
   await page.keyboard.press("Control+k");
   await expect(menu(page)).toHaveCount(0);
 });
@@ -142,7 +135,6 @@ test("a menu opened by the keyboard is there at once, and one opened by the poin
   await expect(menu(page)).toBeVisible();
   expect(await animation()).toBe("command-in");
   await page.keyboard.press("Escape");
-  // Enter on the focused field is the keyboard's, not the pointer's.
   await field(page).focus();
   await page.keyboard.press("Enter");
   await expect(menu(page)).toBeVisible();
@@ -195,7 +187,6 @@ test("arrow keys move through the rows and round the ends, and Enter opens the o
 test("typing finds pages, tabs and settings topics, with what was found marked", async ({ page }) => {
   await open(page);
   await page.keyboard.type("them");
-  // The appearance switch is found by "theme" too, after the page it is named for.
   await expect(rows(page).first()).toContainText("Themes");
   await expect(rows(page).first().locator("mark")).toHaveText("Them");
   await expect(menu(page).getByRole("group", { name: "Settings" })).toBeVisible();
@@ -272,7 +263,6 @@ test("what was opened is offered first the next time", async ({ page }) => {
   await page.keyboard.press("Control+k");
   await expect(menu(page).getByRole("group", { name: "Recent" })).toBeVisible();
   await expect(rows(page).first()).toContainText("System");
-  // It stays after a reload: it is kept on this device.
   await page.reload();
   await expect(nav(page)).toBeVisible();
   await open(page);
@@ -318,7 +308,6 @@ test("Copy address for tools puts pluxy's address on the clipboard and says Copi
 test("Refresh this page shows the page again, and is offered only on a page that shows what core holds", async ({
   page,
 }) => {
-  // What the Accounts page reads besides the accounts (the menu reads those itself when it opens).
   let reads = 0;
   await page.route(/\/v0\/management\/usage\?since=7d/, (route) => {
     reads++;
@@ -332,7 +321,6 @@ test("Refresh this page shows the page again, and is offered only on a page that
   await page.keyboard.press("Enter");
   await expect(menu(page)).toHaveCount(0);
   await expect.poll(() => reads, { timeout: 5000 }).toBeGreaterThan(before);
-  // The page that makes a new account is a form: nothing to read again, nothing to lose.
   await page.goto(`${core.base}/panel/#/add-account`);
   await open(page);
   await page.keyboard.type("refresh");
@@ -347,7 +335,6 @@ test("Refresh this page is not offered on an account's Sign in again, where a si
   await open(page);
   await page.keyboard.type("refresh");
   await expect(menu(page)).toContainText("Nothing matches");
-  // The same account's own page shows what core holds, and offers it.
   await page.keyboard.press("Escape");
   await page.goto(`${core.base}/panel/#/accounts/command-mail`);
   await open(page);

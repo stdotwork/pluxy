@@ -1,5 +1,3 @@
-// What the command menu offers and how it finds it (kit/commands.ts), on the pages core offers and
-// a few accounts. The expected results are written out by hand.
 import { describe, expect, test } from "bun:test";
 import type { Account } from "../kit/api";
 import {
@@ -37,7 +35,6 @@ const accounts = accountCommands(
     account("pro-main", { extension: "pluxy/codex", disabled: true }),
     account("work@example.com", { label: "work@example.com" }),
   ],
-  // The name pages show: the third is masked, as in privacy mode.
   (a) => (a.id === "work@example.com" ? "wo***@e***.com" : (a.label ?? a.id)),
   NOW,
 );
@@ -121,7 +118,6 @@ describe("how a query finds things", () => {
       [0, 3],
       [7, 10],
     ]);
-    // "acc" is at 0-3 and "cou" at 2-5: they run together.
     expect(marks("Accounts", "acc cou")).toEqual([[0, 5]]);
     expect(marks("Accounts", "")).toEqual([]);
     expect(marks("Straße", "stra")).toEqual([[0, 4]]);
@@ -164,16 +160,13 @@ describe("what the menu shows", () => {
     expect(groups.map((g) => g.id)).toEqual(["pages", "actions"]);
     expect(labels(groups[0]?.items ?? [])).toEqual(["Accounts", "All accounts", "Order & fallback"]);
     expect(labels(groups[1]?.items ?? [])).toEqual(["Add an account"]);
-    // An account whose name starts with the query is as good as a page that does: pages go first on a tie.
     const both = [...all, ...accountCommands([account("accra")], (a) => a.id, NOW)];
     expect(arrange("acc", both, []).map((g) => g.id)).toEqual(["pages", "accounts", "actions"]);
-    // A better match in a later group takes the lead, so Enter opens what was most likely meant.
     const lead = [
       { id: "page:a", kind: "page" as const, label: "Open the dark room", icon: "home" as const },
       act("dark-mode", "Dark mode"),
     ];
     expect(arrange("dark", lead, []).map((g) => g.id)).toEqual(["actions", "pages"]);
-    // "dark" is the start of a word of an action, and nothing else's label has it.
     expect(arrange("dark", all, []).map((g) => g.id)).toEqual(["actions"]);
   });
 
