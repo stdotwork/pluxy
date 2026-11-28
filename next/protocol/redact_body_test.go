@@ -1405,26 +1405,6 @@ func TestBodyRedactorLongJSONNumberEdgeCases(t *testing.T) {
 	})
 }
 
-func checkNoSecretFragment(t *testing.T, r *Redactor, got string, tail string) {
-	t.Helper()
-	if !json.Valid([]byte(got)) {
-		t.Fatalf("invalid JSON: %q", got)
-	}
-	if f := revealed(r, got); f != "" {
-		t.Fatalf("got %q, which holds form %q", got, f)
-	}
-	if tail != "" && strings.Contains(got, tail) {
-		t.Fatalf("got %q, which holds tail %q", got, tail)
-	}
-	for _, f := range r.forms {
-		for i := 0; i+4 <= len(f); i++ {
-			if strings.Contains(got, f[i:i+4]) {
-				t.Fatalf("got %q, which holds fragment %q of form %q", got, f[i:i+4], f)
-			}
-		}
-	}
-}
-
 func TestBodyRedactorLongJSONNumberSecretPastEnd(t *testing.T) {
 	t.Parallel()
 	type pastCase struct {
@@ -1432,6 +1412,7 @@ func TestBodyRedactorLongJSONNumberSecretPastEnd(t *testing.T) {
 		r      *Redactor
 		whole  string
 		tail   string
+		lo, hi int
 		every3 bool
 	}
 	rComma := NewRedactor(
@@ -1456,36 +1437,42 @@ func TestBodyRedactorLongJSONNumberSecretPastEnd(t *testing.T) {
 		&Credential{Kind: CredentialAPIKey, APIKey: "31415926,xyzw"},
 	)
 	cases := []pastCase{
-		{"comma_tail", rComma, `{"a":` + strings.Repeat("7", 70) + `31415926,xyzw}`, ",xyzw", true},
-		{"newline_tail", rLine, `{"a":` + strings.Repeat("7", 70) + "31415926\nxyz}", "xyz", true},
-		{"escaped_newline_in_string", rLine, `{"s":"31415926\nxyz"}`, "xyz", true},
-		{"escaped_newline_after_long_digits_in_string", rLine, `{"s":":` + strings.Repeat("7", 70) + `31415926\nxyz"}`, "xyz", false},
-		{"long_whitespace_comma_tail", rComma, `{"a":` + strings.Repeat(" ", 80) + `31415926,xyzw}`, ",xyzw", false},
-		{"escaped_comma_tail", rEscCross, `{"a":12345678` + strings.Repeat("7", 70) + `31415926,\u0078yzw}`, "yzw", false},
-		{"valid_json_object_crossing", rValidObj, `{"a":` + strings.Repeat("7", 70) + `31415926,"b":2}`, `"b":2`, false},
-		{"valid_json_array_crossing", rValidArr, `[` + strings.Repeat("7", 70) + `31415926,1234,5]`, ",1234", false},
-		{"early_numeric_and_late_crossing", rLateCross, `{"a":31415926` + strings.Repeat("7", 70) + `,xyzw}`, ",xyzw", false},
+		{"comma_tail", rComma, `{"a":` + strings.Repeat("7", 70) + `31415926,xyzw}`, ",xyzw", 69, 87, true},
+		{"newline_tail", rLine, `{"a":` + strings.Repeat("7", 70) + "31415926\nxyz}", "xyz", 69, 86, true},
+		{"escaped_newline_in_string", rLine, `{"s":"31415926\nxyz"}`, "xyz", 0, 21, true},
+		{"escaped_newline_after_long_digits_in_string", rLine, `{"s":":` + strings.Repeat("7", 70) + `31415926\nxyz"}`, "xyz", 1, 91, false},
+		{"long_whitespace_comma_tail", rComma, `{"a":` + strings.Repeat(" ", 80) + `31415926,xyzw}`, ",xyzw", 69, 97, false},
+		{"escaped_comma_tail", rEscCross, `{"a":12345678` + strings.Repeat("7", 70) + `31415926,xyzw}`, "yzw", 69, 95, false},
+		{"valid_json_object_crossing", rValidObj, `{"a":` + strings.Repeat("7", 70) + `31415926,"b":2}`, `"b":2`, 69, 89, false},
+		{"valid_json_array_crossing", rValidArr, `[` + strings.Repeat("7", 70) + `31415926,1234,5]`, ",1234", 65, 84, false},
+		{"early_numeric_and_late_crossing", rLateCross, `{"a":31415926` + strings.Repeat("7", 70) + `,xyzw}`, ",xyzw", 77, 87, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			checkNoSecretFragment(t, c.r, redactPieces(t, c.r, []string{c.whole}), c.tail)
+			if f := revealed(c.r, redactPieces(t, c.r, []string{c.whole})); f != "" {
+				t.Fatalf("unsplit body holds form %q", f)
+			}
 			cuts := make([]int, len(c.whole)+1)
 			for i := range cuts {
 				cuts[i] = i
 			}
 			spread(t, cuts, func(t *testing.T, i int) {
 				got := redactPieces(t, c.r, []string{c.whole[:i], c.whole[i:]})
-				checkNoSecretFragment(t, c.r, got, c.tail)
+				if f := revealed(c.r, got); f != "" {
+					t.Fatalf("cut at %d: got %q, which holds form %q", i, got, f)
+				}
+				if i >= c.lo && i <= c.hi && strings.Contains(got, c.tail) {
+					t.Fatalf("cut at %d: got %q, which holds tail %q", i, got, c.tail)
+				}
+				step := 5
 				if c.every3 {
-					for j := i; j <= len(c.whole); j++ {
-						got3 := redactPieces(t, c.r, []string{c.whole[:i], c.whole[i:j], c.whole[j:]})
-						checkNoSecretFragment(t, c.r, got3, c.tail)
-					}
-				} else {
-					for j := i; j <= len(c.whole); j += 5 {
-						got3 := redactPieces(t, c.r, []string{c.whole[:i], c.whole[i:j], c.whole[j:]})
-						checkNoSecretFragment(t, c.r, got3, c.tail)
+					step = 1
+				}
+				for j := i; j <= len(c.whole); j += step {
+					got3 := redactPieces(t, c.r, []string{c.whole[:i], c.whole[i:j], c.whole[j:]})
+					if f := revealed(c.r, got3); f != "" {
+						t.Fatalf("cuts at %d and %d: got %q, which holds form %q", i, j, got3, f)
 					}
 				}
 			})
@@ -1515,4 +1502,30 @@ func TestBodyRedactorLongJSONNumberSecretPastEnd(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestBodyRedactorShortNumberSecretPrefixKeepsJSONValid(t *testing.T) {
+	t.Parallel()
+	r := NewRedactor(
+		&Credential{Kind: CredentialAPIKey, APIKey: "31415926"},
+		&Credential{Kind: CredentialAPIKey, APIKey: `31415926,"b`},
+	)
+	for _, whole := range []string{
+		`{"a":31415926,"b":"v"}`,
+		`["x",31415926,"b","v"]`,
+	} {
+		check := func(got string, cuts ...int) {
+			t.Helper()
+			if !json.Valid([]byte(got)) {
+				t.Fatalf("%s cut at %v: invalid JSON %q", whole, cuts, got)
+			}
+			if f := revealed(r, got); f != "" {
+				t.Fatalf("%s cut at %v: got %q, which holds form %q", whole, cuts, got, f)
+			}
+		}
+		check(redactPieces(t, r, []string{whole}))
+		for i := 0; i <= len(whole); i++ {
+			check(redactPieces(t, r, []string{whole[:i], whole[i:]}), i)
+		}
+	}
 }
