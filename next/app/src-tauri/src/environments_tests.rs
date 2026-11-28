@@ -59,7 +59,6 @@ fn an_instance_in_wsl_has_its_own_key_and_vault_folder_suffix() {
         package: "pluxy/claude-code".into(),
         environment: Environment::wsl("Ubuntu", "alice").unwrap(),
     };
-    // `@` and the first 32 hex digits of SHA-256 of `wsl\0Ubuntu\0bob`.
     let d = Sha256::digest(b"wsl\0Ubuntu\0bob");
     let hex: String = d.iter().map(|b| format!("{b:02x}")).collect();
     assert_eq!(bob.vault_suffix(), format!("@{}", &hex[..32]));
@@ -83,8 +82,6 @@ fn a_record_is_what_check_gave_for_that_distribution_and_user() {
         r.confirmation_line(),
         r#"Runs in WSL: distribution "Ubuntu", user "bob" (/home/bob)."#
     );
-    // The names are quoted: a distribution named like the rest of a line (a name holds no `"`)
-    // reads as one name.
     let mut o = check_output();
     o["distro"] = json!("Ubuntu, user root (root)");
     let odd = Record::from_check("Ubuntu, user root (root)", "bob", &o, 0).unwrap();
@@ -194,8 +191,6 @@ fn a_tool_in_wsl_gets_the_contract_through_wslenv_and_nothing_else() {
         "/home/bob/.local/state/pluxy/tools/pluxy/claude-code"
     );
     assert_eq!(get("PLUXY_ENVIRONMENT"), "wsl:Ubuntu:bob");
-    // The record's user number and home: the tool checks them too, so a user made again under
-    // the name, or a home moved, runs nothing.
     assert_eq!(get("PLUXY_ENVIRONMENT_ACCOUNT"), "1001:/home/bob");
     assert_eq!(
         get("WSLENV"),
@@ -255,8 +250,6 @@ fn what_wsl_exe_printed_instead_of_a_frame_reads_as_text() {
     assert_eq!(wsl_said(&[b'x'; 2000]).chars().count(), 512);
 }
 
-/// What `pluxy/wsl`'s `check` answers for bob in Ubuntu: its own test checks that `check` gives
-/// exactly this file, and the record made of it keeps every field.
 #[test]
 fn a_record_reads_every_field_pluxy_wsl_check_answers() {
     let answer: Value =

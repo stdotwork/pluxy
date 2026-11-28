@@ -1,4 +1,3 @@
-//! Validate final release inputs, not a source config before Tauri merges overrides.
 use crate::trust::{read_bounded, TrustConfig, COMPILED_TEST_TRUST, PRODUCTION_TRUST};
 use serde_json::Value;
 use std::io::{Read, Seek, SeekFrom};
@@ -12,9 +11,7 @@ pub struct ReleaseInputs {
     pub tauri_config: PathBuf,
     pub compiled_trust: PathBuf,
     pub packaged_trust: PathBuf,
-    /// JSON array of all resolved cargo feature names for the app.
     pub features: PathBuf,
-    /// Complete staged trust directory; only empty trust JSON is currently permitted.
     pub bundled_trust: PathBuf,
     pub artifacts: Vec<PathBuf>,
 }
@@ -60,8 +57,6 @@ pub fn validate(inputs: &ReleaseInputs) -> Result<(), String> {
     if let Some(name) = config.get("mainBinaryName").and_then(Value::as_str) {
         reject_test_path(Path::new(name))?;
     }
-    // Trust resources declared by the final config must be checked even when omitted from the
-    // separately staged trust directory. Reject unsupported globs rather than silently skipping.
     if let Some(resources) = config.pointer("/bundle/resources") {
         let names: Vec<&str> = if let Some(a) = resources.as_array() {
             a.iter()
@@ -96,8 +91,6 @@ pub fn validate(inputs: &ReleaseInputs) -> Result<(), String> {
         }
     }
     scan_trust(&inputs.bundled_trust)?;
-    // Compare with this validator's actual build. A stale OUT_DIR or source-only config cannot
-    // describe a different app and still pass. Receipt presence binds at least the app executable.
     if config
         != serde_json::from_str::<Value>(include_str!(concat!(
             env!("OUT_DIR"),
@@ -121,8 +114,6 @@ pub fn validate(inputs: &ReleaseInputs) -> Result<(), String> {
     {
         return Err("cargo feature snapshot mismatch".into());
     }
-    // The app executable's name in a package: Tauri's mainBinaryName, or the Cargo binary's name
-    // (Cargo.toml [[bin]]) when the config sets none.
     let name = config
         .get("mainBinaryName")
         .and_then(Value::as_str)
@@ -132,7 +123,6 @@ pub fn validate(inputs: &ReleaseInputs) -> Result<(), String> {
     }
     Ok(())
 }
-/// The release app's identifier (its macOS bundle identifier too).
 const RELEASE_IDENTIFIER: &str = "dev.pluxy.desktop";
 
 fn json_file(path: &Path) -> Result<Value, String> {
@@ -223,7 +213,6 @@ fn scan_trust(path: &Path) -> Result<(), String> {
             scan_trust(&entry.map_err(|e| e.to_string())?.path())?;
         }
     } else if meta.is_file() && path.extension().is_some_and(|e| e == "json") {
-        // A closed schema rejects PEM, binary seeds, extra fields and unknown bundled files.
         empty_trust(&read_bounded(path)?)?;
     } else {
         return Err("bundled trust may contain only regular empty trust JSON files".into());
@@ -231,7 +220,6 @@ fn scan_trust(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Bytes no release artifact may hold, in a file given or in any file inside an AppImage given.
 const FORBIDDEN: [(&[u8], &str); 4] = [
     (
         b"PLUXY_TEST_BUILD_DO_NOT_RELEASE",
@@ -243,17 +231,13 @@ const FORBIDDEN: [(&[u8], &str); 4] = [
     ),
     (b"pluxy Test", "test build marker/identity in artifact"),
     // Tauri updater keys and signatures are base64 of minisign text that starts
-    // "untrusted comment:"; production updater trust is not configured, so any one is a test key.
+    // "untrusted comment:".
     (
         b"dW50cnVzdGVkIGNvbW1lbnQ6",
         "updater key or signature in artifact",
     ),
 ];
 
-/// Checks one artifact; name is the app executable's name in a package. Each must be the app
-/// executable (ELF, PE or Mach-O), a type-2 AppImage holding it at usr/bin/<name>, a Windows
-/// folder bundle holding <name>.exe or a macOS app bundle holding Contents/MacOS/<name>, and
-/// carry this build's receipt itself.
 fn scan_artifact(path: &Path, name: &str) -> Result<(), String> {
     let meta =
         fs::symlink_metadata(path).map_err(|e| format!("artifact missing/unreadable: {e}"))?;
@@ -265,7 +249,6 @@ fn scan_artifact(path: &Path, name: &str) -> Result<(), String> {
         match format(path)? {
             Format::Executable => scan_stream(open()?, &what)?,
             Format::AppImage(offset) => {
-                // The files inside first, then every byte of the AppImage itself.
                 let app = Path::new("usr/bin").join(name);
                 let inside = scan_appimage(path, offset, &app)?;
                 scan_stream(open()?, &what)?;
@@ -283,15 +266,11 @@ fn scan_artifact(path: &Path, name: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// What an artifact is, from its first bytes; it is never run.
 enum Format {
-    /// An ELF, PE or Mach-O executable or library, such as the app's own binary.
     Executable,
-    /// A type-2 AppImage, whose squashfs image starts at this offset.
     AppImage(u64),
 }
 
-/// The kinds of executable file the app is built as: Linux, Windows, macOS.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Exec {
     Elf,
@@ -299,13 +278,8 @@ enum Exec {
     MachO,
 }
 
-/// How many first bytes of a file are read to tell what it is (an executable's headers lie in
-/// them).
 const HEAD: u64 = 512;
 
-/// Reads an artifact's header. Anything that is not an executable (ELF, PE or Mach-O) or a type-2
-/// AppImage cannot be looked inside, so it is refused. For an AppImage: the squashfs image must
-/// start where the runtime's header says it ends, and nothing but zero padding may follow it.
 fn format(path: &Path) -> Result<Format, String> {
     let what = path.display();
     let mut file = fs::File::open(path).map_err(|e| format!("{what}: {e}"))?;
@@ -391,9 +365,6 @@ fn format(path: &Path) -> Result<Format, String> {
     Ok(Format::AppImage(offset))
 }
 
-/// An ELF executable or shared object for a machine, with its own header size and program
-/// headers that lie inside the file (len bytes): not just the first bytes of one. header is the
-/// file's first bytes, at least its ELF header.
 fn well_formed_elf(header: &[u8], len: u64) -> bool {
     if header.len() < 20 || header[..4] != *b"\x7fELF" || !matches!(header[5], 1 | 2) {
         return false;
@@ -429,10 +400,6 @@ fn well_formed_elf(header: &[u8], len: u64) -> bool {
     check() == Some(true)
 }
 
-/// What kind of executable a file is, from its first bytes (header), its length and, for a
-/// universal Mach-O file, the headers of its parts read from file: an ELF file as
-/// `well_formed_elf` takes one, a PE image, or a Mach-O file (thin or universal). Only headers are
-/// read, never run; None for anything else, a bare magic number included.
 fn executable(file: &mut (impl Read + Seek), header: &[u8], len: u64) -> Option<Exec> {
     if well_formed_elf(header, len) {
         Some(Exec::Elf)
@@ -445,10 +412,6 @@ fn executable(file: &mut (impl Read + Seek), header: &[u8], len: u64) -> Option<
     }
 }
 
-/// A PE image (Windows executable or DLL) for x86, x86-64 or arm64: the MZ header's e_lfanew
-/// (past the MZ header's own 64 bytes) leads, inside header, to the PE signature and a file
-/// header marked an executable image, whose optional header (PE32 or PE32+, at least its standard
-/// and Windows-specific fields long) lies inside the file.
 fn well_formed_pe(header: &[u8], len: u64) -> bool {
     let u16_at = |at: usize| -> Option<u16> {
         let b = header.get(at..at.checked_add(2)?)?;
@@ -486,12 +449,8 @@ fn well_formed_pe(header: &[u8], len: u64) -> bool {
     check() == Some(true)
 }
 
-/// The Mach-O CPU types the app is built for: x86-64 and arm64.
 const MACHO_CPUS: [u32; 2] = [0x0100_0007, 0x0100_000c];
 
-/// A thin 64-bit Mach-O header (its first 32 bytes, h) for x86-64 or arm64: an executable,
-/// library or bundle with at least one load command, each at least 8 bytes, all within room bytes
-/// of where the header starts. Returns its CPU type.
 fn thin_macho(h: &[u8], room: u64) -> Option<u32> {
     let le = |at: usize| -> Option<u32> {
         Some(u32::from_le_bytes(h.get(at..at + 4)?.try_into().ok()?))
@@ -506,10 +465,6 @@ fn thin_macho(h: &[u8], room: u64) -> Option<u32> {
         .then_some(cpu)
 }
 
-/// A Mach-O file for x86-64 or arm64: a thin 64-bit executable, library or bundle (`thin_macho`),
-/// or a universal file of one to eight parts, each after the universal header, inside the file,
-/// overlapping no other, and holding a thin header of the CPU type its entry names (read from
-/// file). Every byte of the file, parts included, is scanned with the rest.
 fn well_formed_macho(file: &mut (impl Read + Seek), header: &[u8], len: u64) -> bool {
     let be = |at: usize| -> Option<u32> {
         Some(u32::from_be_bytes(header.get(at..at + 4)?.try_into().ok()?))
@@ -553,19 +508,11 @@ fn well_formed_macho(file: &mut (impl Read + Seek), header: &[u8], len: u64) -> 
     check() == Some(true)
 }
 
-/// Checks a bundle folder given as an artifact: a macOS app bundle (a folder named `*.app`), whose
-/// app executable is Contents/MacOS/<name>, a Mach-O file; or a Windows folder bundle, whose app
-/// executable is <name>.exe at its top, a PE file. An app bundle's Info.plist must name the
-/// release (`check_info_plist`). Every file in it is checked as a file inside an AppImage is.
-/// Says whether the app executable carries the build's receipt.
 fn scan_bundle(path: &Path, name: &str, what: &str) -> Result<bool, String> {
     let (app, kind) = if path.extension().is_some_and(|e| e == "app") {
         check_info_plist(path, name, what)?;
         (Path::new("Contents/MacOS").join(name), Exec::MachO)
     } else {
-        // The names at the folder's top first, as an app bundle's Info.plist is read first: a
-        // test program there refuses it for its name, whatever its folders hold and in whatever
-        // order the system lists them.
         let mut top: Vec<String> = fs::read_dir(path)
             .map_err(|e| format!("{what}: {e}"))?
             .map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()))
@@ -586,11 +533,6 @@ fn scan_bundle(path: &Path, name: &str, what: &str) -> Result<bool, String> {
     Ok(receipt)
 }
 
-/// An app bundle's Contents/Info.plist: a regular file of at most JSON_MAX bytes, a property list
-/// (XML or binary) whose top is a dictionary naming the release identifier as CFBundleIdentifier
-/// and name as CFBundleExecutable, with no test marker in any key, string or data in it. It is
-/// decoded before it is checked, so an entity or another encoding cannot hide the test identity
-/// from the byte scan.
 fn check_info_plist(bundle: &Path, name: &str, what: &str) -> Result<(), String> {
     let path = bundle.join("Contents").join("Info.plist");
     let what = format!("{what}!Contents/Info.plist");
@@ -639,8 +581,6 @@ fn check_info_plist(bundle: &Path, name: &str, what: &str) -> Result<(), String>
     Ok(())
 }
 
-/// Streams reader with overlap, so markers split across reads are still found; no
-/// artifact-sized allocation. Says whether the build's receipt is in it.
 fn scan_stream(mut reader: impl Read, what: &str) -> Result<bool, String> {
     let receipt = env!("PLUXY_BUILD_RECEIPT").as_bytes();
     let forbidden: Vec<&[u8]> = FORBIDDEN.iter().map(|(m, _)| *m).collect();
@@ -673,8 +613,6 @@ fn scan_stream(mut reader: impl Read, what: &str) -> Result<bool, String> {
     Ok(found)
 }
 
-/// The index of a needle found in hay. One pass, comparing only where a needle's first byte is:
-/// the validator is a debug build, and an AppImage holds hundreds of megabytes.
 fn first_of(hay: &[u8], needles: &[&[u8]]) -> Option<usize> {
     let mut starts = [false; 256];
     for needle in needles {
@@ -690,20 +628,14 @@ fn first_of(hay: &[u8], needles: &[&[u8]]) -> Option<usize> {
     None
 }
 
-// Bounds for unpacking an AppImage: many times what the app's package needs.
 const UNPACKED_BYTES_MAX: u64 = 2 << 30;
 const UNPACKED_ENTRIES_MAX: u64 = 100_000;
 const UNPACKED_DEPTH_MAX: usize = 32;
 const UNPACK_SECONDS: u64 = 600;
-/// JSON inside an AppImage larger than this is refused rather than parsed.
 const JSON_MAX: u64 = 1 << 20;
-/// unsquashfs's listing, and its other output and errors.
 const LISTING_MAX: u64 = 64 << 20;
 const OUTPUT_MAX: u64 = 1 << 20;
 
-/// Unpacks an AppImage's squashfs image into a private temporary folder and checks every file in
-/// it. Says whether its app executable (app, inside it) carries the build's receipt. The folder is
-/// removed after, and a failure to remove it is an error.
 fn scan_appimage(path: &Path, offset: u64, app: &Path) -> Result<bool, String> {
     let what = path.display().to_string();
     let mut random = [0; 12];
@@ -729,8 +661,6 @@ fn scan_appimage(path: &Path, offset: u64, app: &Path) -> Result<bool, String> {
     }
 }
 
-/// Removes the unpacked folder, making folders unpacked read-only writable first. Links are never
-/// followed (file_type does not follow them).
 fn remove_unpacked(dir: &Path) -> std::io::Result<()> {
     let mut folders = vec![dir.to_path_buf()];
     while let Some(folder) = folders.pop() {
@@ -755,7 +685,6 @@ fn unpack_and_scan(
 ) -> Result<bool, String> {
     let offset = offset.to_string();
     let errors = dir.join("errors");
-    // The listing first, before anything is unpacked: entry kinds, count, depth and size.
     let listing = dir.join("listing");
     run_bounded(
         std::process::Command::new("unsquashfs")
@@ -800,9 +729,6 @@ fn unpack_and_scan(
     Ok(receipt)
 }
 
-/// Runs unsquashfs with no input, for at most UNPACK_SECONDS, its output in files: out up to its
-/// cap, errors up to OUTPUT_MAX. It is stopped when a file grows past its cap (checked as it runs,
-/// so a file can overshoot by what it writes between checks).
 fn run_bounded(
     command: &mut std::process::Command,
     (out, out_max): (&Path, u64),
@@ -825,8 +751,6 @@ fn run_bounded(
         .stdin(std::process::Stdio::null())
         .stdout(file(out)?)
         .stderr(file(errors)?);
-    // On Windows std passes on every inheritable handle: not while one the host is starting a
-    // process with is (`owned::windows`).
     #[cfg(windows)]
     let spawned = crate::owned::windows::std_spawn(command);
     #[cfg(not(windows))]
@@ -865,9 +789,6 @@ fn run_bounded(
     Ok(())
 }
 
-/// Checks `unsquashfs -lls` output before unpacking: only folders, regular files and links, and
-/// the bounds on entries, depth and unpacked size. Lines that are not entries are skipped; the
-/// unpacked tree is checked against the same bounds again.
 fn check_listing(listing: &str, what: &str) -> Result<(), String> {
     let (mut entries, mut bytes) = (0u64, 0u64);
     for line in listing.lines() {
@@ -914,9 +835,6 @@ struct Budget {
     bytes: u64,
 }
 
-/// Checks a folder unpacked from an AppImage, or a bundle folder: names, links, contents, nested
-/// containers and JSON. Sets receipt when its app executable (app's path, under root) is an
-/// executable of app's kind with the build's receipt.
 fn scan_tree(
     root: &Path,
     dir: &Path,
@@ -944,7 +862,6 @@ fn scan_tree(
             .unwrap_or_default()
             .to_string_lossy()
             .to_ascii_lowercase();
-        // Only pluxy's own test names: bundled system libraries may say "secret" or "-test".
         if name.contains("pluxy") && name.contains("test") {
             return Err(format!("{what}: test file name in package"));
         }
@@ -974,7 +891,6 @@ fn scan_tree(
                     "{what}: compressed or archive file ({kind}) cannot be checked"
                 ));
             }
-            // Past any amount of leading whitespace (the file is within the size budget).
             let first = first_byte(&head, &mut file).map_err(|e| format!("{what}: {e}"))?;
             file.seek(SeekFrom::Start(0))
                 .map_err(|e| format!("{what}: {e}"))?;
@@ -990,7 +906,6 @@ fn scan_tree(
     Ok(())
 }
 
-/// The first byte that is not ASCII whitespace: in head, else read from rest.
 fn first_byte(head: &[u8], rest: &mut impl Read) -> std::io::Result<Option<u8>> {
     if let Some(b) = head.iter().find(|b| !b.is_ascii_whitespace()) {
         return Ok(Some(*b));
@@ -1007,22 +922,16 @@ fn first_byte(head: &[u8], rest: &mut impl Read) -> std::io::Result<Option<u8>> 
     }
 }
 
-/// A link must lead, inside the package, to something that exists there. It is resolved as the
-/// system would, one name at a time: a link met on the way is expanded in place (at most 40), and
-/// a `..` may never leave the package's top folder. Nothing is followed out of the folder.
 fn check_link(root: &Path, link: &Path, what: &str) -> Result<(), String> {
     use std::collections::VecDeque;
     use std::ffi::OsString;
     use std::path::Component;
-    /// One step of a link's target.
     enum Part {
         Name(OsString),
-        /// `..`
         Parent,
-        /// A trailing `/` or `/.`, which components() drops: what comes before must be a folder.
+        /// A trailing `/` or `/.`, which components() drops.
         Folder,
     }
-    /// A link's target, as steps to walk.
     fn parts(target: &Path, what: &str) -> Result<Vec<Part>, String> {
         let mut out = Vec::new();
         for part in target.components() {
@@ -1060,7 +969,6 @@ fn check_link(root: &Path, link: &Path, what: &str) -> Result<(), String> {
                 }
                 continue;
             }
-            // The name before it was checked as a folder, since this followed it.
             Part::Folder => continue,
         };
         let next = here
@@ -1078,7 +986,6 @@ fn check_link(root: &Path, link: &Path, what: &str) -> Result<(), String> {
                 todo.push_front(part);
             }
         } else if !meta.is_dir() && !todo.is_empty() {
-            // As the system requires: only a folder can have more of the path after it.
             return Err(format!("{what}: link goes through a file"));
         } else {
             here.push(name);
@@ -1087,11 +994,6 @@ fn check_link(root: &Path, link: &Path, what: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The kind of a compressed or archive file, from its first bytes: none can be looked inside.
-/// shortcut: only these common signatures are known; an encoding without one (raw deflate,
-/// brotli, a custom format) is byte-scanned as it is, so test material inside it would pass. The
-/// gate guards against our own build carrying test material, not a hostile builder; add a
-/// signature here when a package format needs one.
 fn container(head: &[u8]) -> Option<&'static str> {
     const MAGIC: [(&[u8], &str); 22] = [
         (b"\x1f\x8b", "gzip"),
@@ -1130,10 +1032,6 @@ fn container(head: &[u8]) -> Option<&'static str> {
     None
 }
 
-/// JSON inside a package: a file named .json, or one whose first byte past whitespace is `{`. It is
-/// decoded before it is checked, so escapes cannot hide a name or field; trust-shaped JSON,
-/// whatever its name, must be empty trust; JSON that cannot be checked is refused, and so is any
-/// unnamed file that starts like a JSON object and does not parse.
 fn check_json(
     path: &Path,
     named: bool,
@@ -1151,7 +1049,6 @@ fn check_json(
     let value: Value = match serde_json::from_slice(&bytes) {
         Ok(value) => value,
         Err(_) if named => return Err(format!("{what}: invalid JSON")),
-        // Escapes can hide a trust field from any byte search, so none is tried.
         Err(_) => {
             return Err(format!(
                 "{what}: JSON that does not parse, so its trust fields cannot be checked"

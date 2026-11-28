@@ -1,13 +1,3 @@
-//! The pluxy desktop app: one window showing the UI kit (`../src`), a native tray icon, and the
-//! connection to core in one of three modes (`conn.rs`). Closing the window asks, quits or
-//! destroys it and its webviews, as the person chose (`window.rs`), so they hold no memory while
-//! the app sits in the tray; the tray opens a new one.
-//!
-//! Every app command is declared in the app's command manifest (`build.rs`) and granted only to
-//! the window's webview, labelled `main` (`capabilities/main.json`). Extension pages run in
-//! webviews of their own (`pages.rs`), which no capability names. Packages installed on this
-//! device (`device.rs`) serve their pages' files to those webviews over the `pluxy-app:` scheme.
-
 include!(concat!(env!("OUT_DIR"), "/build_receipt.rs"));
 #[cfg(any(
     feature = "native-test",
@@ -51,7 +41,6 @@ pub mod managed;
 #[cfg(feature = "native-test")]
 mod native_test;
 pub mod notes;
-// The processes the app starts and holds, for `program` and `spawn`.
 #[cfg_attr(not(native_stack), allow(dead_code))]
 mod owned;
 #[cfg(windows)]
@@ -63,8 +52,6 @@ mod privacy;
 mod private_macos;
 #[cfg(windows)]
 mod private_windows;
-// Built and tested on every platform; the app starts tools where `native_stack` is set
-// (`build.rs`).
 #[cfg_attr(not(native_stack), allow(dead_code))]
 pub mod program;
 pub mod recovery;
@@ -87,7 +74,6 @@ mod update_native;
 mod updater;
 mod updates;
 pub mod vault;
-// Whether a file is this user's own: the test trust's files and the files launches open.
 #[cfg(windows)]
 mod win_acl;
 pub mod window;
@@ -112,82 +98,54 @@ use tauri::{
     WebviewBuilder, WebviewUrl, Window, WindowEvent, Wry,
 };
 
-/// The window, and its webview: the only webview any capability names.
 pub const WINDOW: &str = "main-window";
 pub const MAIN: &str = "main";
 
 struct App {
     startup: Mutex<(startup::Store, startup::Preferences)>,
     conn: Mutex<Connection>,
-    /// A change of the app's own core waiting for its native confirmation (`core_updates.rs`).
     core_change: Mutex<Option<core_updates::Pending>>,
     #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     confirmations: Mutex<confirmation::Confirmations>,
-    /// The page webviews' own web context's folder: nothing shared with the window's.
     pages_dir: std::path::PathBuf,
     pages: Mutex<Pages>,
     releases: Mutex<release::Releases>,
     notes: Mutex<notes::Notes>,
-    /// The release notes webviews' own web context's folder, like pages_dir.
     notes_dir: std::path::PathBuf,
-    /// Page webviews being closed, unbound already, until they are destroyed: one that could
-    /// not be closed is closed again at the next close, so none is forgotten while it may run.
     closing: Mutex<Vec<String>>,
-    /// This device's extension catalog. Installs check and stage a release without it.
     device: Mutex<device::Catalog>,
     device_dirs: device::Dirs,
-    /// Access: approved signers and the files and folders granted to device packages. Lock it
-    /// after `device`, never before.
     #[cfg(unix)]
     access: Mutex<access::Store>,
-    /// Notified when a read through Access finishes, for a revocation waiting on it.
     #[cfg(unix)]
     access_done: std::sync::Condvar,
-    /// The admitted native tools that run, on demand (`program.rs`).
     #[cfg(native_stack)]
     programs: program::Host,
-    /// Page calls of native operations in flight (`route.rs`).
     #[cfg(native_stack)]
     routes: route::Routes,
-    /// Secrets the person entered natively, references to them, and tools' backups and journals
-    /// (`vault.rs`).
     #[cfg(native_stack)]
     vault: std::sync::Arc<vault::Vault>,
-    /// The managed runtimes tools started through the host's spawn service (`spawn.rs`).
     #[cfg(native_stack)]
     runtimes: spawn::Runtimes,
-    /// The launcher's remembered launches, recent folders and notice setting (`launcher.rs`).
     #[cfg(native_stack)]
     launcher: Mutex<launcher::Launcher>,
-    /// The WSL environments the person added, as `pluxy/wsl` checked them (`environments.rs`).
     #[cfg(native_stack)]
     environments: Mutex<environments::Environments>,
     status: Mutex<Option<MenuItem<Wry>>>,
-    /// Start, Stop and Restart, in that order.
     core_actions: Mutex<Vec<MenuItem<Wry>>>,
-    /// Quit, whose words say whether quitting stops the app's own pluxy.
     quit_item: Mutex<Option<MenuItem<Wry>>>,
-    /// The newest view the tray shows. Only the main thread touches it.
     shown: Mutex<Shown>,
-    /// A tray Start, Stop or Restart is running; the tray refuses another until it ends.
     busy: AtomicBool,
-    /// What closing the window does, and its size and place (`window.rs`).
     window: Mutex<window::Store>,
     has_tray: AtomicBool,
     quitting: AtomicBool,
     key_entry_open: AtomicBool,
     key_entry_after: Mutex<Option<std::time::Instant>>,
-    /// A key typed for an address whose pluxy has not refused it, for the next try there.
     held_key: conn::Held,
     rotation_open: AtomicBool,
-    /// The app's own update (`updater/`).
     updater: updater::State,
 }
 
-/// Every command of the plugins this build registers, as a webview calls it
-/// (`plugin:<name>|<command>`), from the ACL manifests Tauri's build writes for each plugin. The
-/// native test calls each from the page webview and its frame, so a plugin command added later
-/// is tried without a list to keep up.
 #[cfg(any(test, feature = "native-test"))]
 pub(crate) fn plugin_commands() -> Vec<String> {
     let manifests: Value = serde_json::from_str(include_str!(concat!(
@@ -197,7 +155,6 @@ pub(crate) fn plugin_commands() -> Vec<String> {
     .expect("Tauri's ACL manifests");
     let mut all = std::collections::BTreeSet::new();
     for (plugin, manifest) in manifests.as_object().expect("a map of plugins") {
-        // The app's own commands are COMMANDS.
         if plugin == "__app-acl__" {
             continue;
         }
@@ -218,9 +175,7 @@ pub(crate) fn plugin_commands() -> Vec<String> {
     all.into_iter().collect()
 }
 
-/// Every command checks its caller too: the capability already allows only the window.
 fn trusted(w: &Webview) -> Result<(), String> {
-    // The native test checks that no command is ever reached from another webview.
     #[cfg(feature = "native-test")]
     eprintln!(
         "native-test: reached {}",
@@ -233,7 +188,6 @@ fn trusted(w: &Webview) -> Result<(), String> {
     }
 }
 
-/// The tray's status line, in the words a person reads.
 fn status_text(v: &View) -> String {
     match (v.mode, &v.target, &v.core) {
         (Some(Mode::Managed), Some(_), Some(c)) if c.state == "running" => "pluxy: Running".into(),
@@ -250,7 +204,6 @@ fn status_text(v: &View) -> String {
     }
 }
 
-/// The host (and port, when the address names one) of a pluxy's address, as the tray names it.
 fn host_of(address: &str) -> String {
     Url::parse(address)
         .ok()
@@ -264,7 +217,6 @@ fn host_of(address: &str) -> String {
         .unwrap_or_else(|| address.to_string())
 }
 
-/// The tray's Quit: in managed mode quitting stops the app's own pluxy, and it says so.
 fn quit_text(mode: Option<Mode>) -> &'static str {
     if mode == Some(Mode::Managed) {
         "Quit (stops pluxy)"
@@ -273,8 +225,6 @@ fn quit_text(mode: Option<Mode>) -> &'static str {
     }
 }
 
-/// The newest view given to the tray. Views come from several threads; one that arrives after
-/// a newer one is dropped.
 #[derive(Default)]
 struct Shown {
     view: Option<View>,
@@ -295,11 +245,8 @@ impl Shown {
 }
 
 const CORE_ACTIONS: [&str; 3] = ["core-start", "core-stop", "core-restart"];
-/// The tray items of `CORE_ACTIONS`, as a person reads them.
 const CORE_ACTION_TEXT: [&str; 3] = ["Start pluxy", "Stop pluxy", "Restart pluxy"];
 
-/// The tray's status line, and whether Start, Stop and Restart are enabled. While a tray action
-/// runs, all three are off.
 fn tray_presentation(v: &View, busy: bool) -> (String, [bool; 3]) {
     let managed = v.mode == Some(Mode::Managed);
     if managed && busy {
@@ -318,8 +265,6 @@ fn tray_presentation(v: &View, busy: bool) -> (String, [bool; 3]) {
     )
 }
 
-/// Shows v in the tray, unless it already shows a newer view. The update runs on the main
-/// thread, so two updates never interleave.
 fn show_status(app: &AppHandle, v: &View) {
     let handle = app.clone();
     let v = v.clone();
@@ -332,7 +277,6 @@ fn show_status(app: &AppHandle, v: &View) {
     });
 }
 
-/// Shows the tray's newest view again, as the busy flag now says.
 fn refresh_tray(app: &AppHandle) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
@@ -362,8 +306,6 @@ fn apply_tray(app: &AppHandle, shown: &Shown) {
     }
 }
 
-/// A tray Start, Stop or Restart, one at a time. It acts only if its item would be enabled now,
-/// so a click on a disabled item (a desktop may still deliver one) changes nothing.
 fn tray_action(app: &AppHandle, action: &str) {
     let Some(index) = CORE_ACTIONS.iter().position(|a| *a == action) else {
         return;
@@ -374,8 +316,6 @@ fn tray_action(app: &AppHandle, action: &str) {
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
         .is_err()
     {
-        // Refused without reading the connection: this runs on the main thread, and the running
-        // action may hold the connection for seconds.
         tray_refused(action, None, "busy");
         return;
     }
@@ -414,8 +354,6 @@ fn tray_action(app: &AppHandle, action: &str) {
         drop(c);
         st.busy.store(false, Ordering::SeqCst);
         show_status(&app, &v);
-        // A newer view (from the core's exit, say) may have reached the tray while busy was set,
-        // so v is dropped as older: draw the newest view again without the busy state.
         refresh_tray(&app);
         let _ = app.emit_to(EventTarget::webview(MAIN), "pluxy-connection", ());
     });
@@ -430,14 +368,11 @@ fn tray_refused(action: &str, mode: Option<Mode>, reason: &str) {
     let _ = (action, mode, reason);
 }
 
-/// The app's own address, which the window may show; it navigates nowhere else.
 fn is_app_url(u: &Url) -> bool {
     (u.scheme() == "tauri" && u.host_str() == Some("localhost"))
         || (matches!(u.scheme(), "http" | "https") && u.host_str() == Some("tauri.localhost"))
 }
 
-/// Whether the app shows in the Dock: only while it has a window, as the old app did. In the
-/// tray alone it is a menu bar item. Only macOS has a Dock.
 fn show_in_dock(app: &AppHandle, shown: bool) {
     #[cfg(target_os = "macos")]
     if let Err(e) = app.set_dock_visibility(shown) {
@@ -447,11 +382,8 @@ fn show_in_dock(app: &AppHandle, shown: bool) {
     let _ = (app, shown);
 }
 
-/// The app's name where a person reads it: the window's title, the tray's tooltip and Open item,
-/// and the login item's name (`startup.rs`). A local build (package.ts local) says it is one.
 pub(crate) const DISPLAY_NAME: &str = display_name(cfg!(feature = "local-build"));
 
-/// The display name of a local build, or of any other.
 pub(crate) const fn display_name(local_build: bool) -> &'static str {
     if local_build {
         "pluxy (local build)"
@@ -460,7 +392,6 @@ pub(crate) const fn display_name(local_build: bool) -> &'static str {
     }
 }
 
-/// Shows the window, making a new one if it was closed.
 fn open_window(app: &AppHandle) -> tauri::Result<()> {
     show_in_dock(app, true);
     if let Some(w) = app.get_window(WINDOW) {
@@ -483,15 +414,11 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
     let main = WebviewBuilder::new(MAIN, WebviewUrl::App("index.html".into()))
         .auto_resize()
         .on_navigation(is_app_url)
-        // A new window the page asks for, such as a sign-in page's "Open Link": the person's
-        // browser gets the address, and only an https one (`updates::open_external` refuses
-        // every other before any system call). The app opens no window of its own.
         .on_new_window(move |url, _| {
             updates::open_external(&handle, url.to_string());
             NewWindowResponse::Deny
         })
         .on_page_load(|wv, p| {
-            // A reload of the window's document leaves no page webview behind.
             if p.event() == PageLoadEvent::Started {
                 close_pages(wv.app_handle());
             }
@@ -511,8 +438,6 @@ fn close_pages(app: &AppHandle) {
         notes.clear();
         l
     };
-    // Each one that cannot be closed stays in `closing`. Off Linux this runs on the main
-    // thread, where the closes must not run inline (`close_webviews`).
     #[cfg(target_os = "linux")]
     let _ = close_webviews(app, labels);
     #[cfg(not(target_os = "linux"))]
@@ -522,23 +447,16 @@ fn close_pages(app: &AppHandle) {
     }
 }
 
-/// Closes page webviews whose pages are unbound already, and those that could not be closed
-/// before, and waits until they are destroyed. Each is tracked in `closing` from now until
-/// then; one that cannot be closed stays tracked and is tried again at the next call. The
-/// answer says which could not be closed.
-///
-/// The closes run on the main thread: there, tauri-runtime-wry 2.12.3 handles a webview's
-/// close inline (`send_user_message`), removing the webview's last reference, whose drop
-/// destroys the WebKit widget (wry 0.57.1, `InnerWebView::drop`), before `close` returns. From
-/// another thread `close` only posts the message.
+/// The closes run on the main thread: there, tauri-runtime-wry 2.12.3 handles a webview's close
+/// inline (`send_user_message`), removing the webview's last reference, whose drop destroys the
+/// WebKit widget (wry 0.57.1, `InnerWebView::drop`), before `close` returns. From another thread
+/// `close` only posts the message.
 ///
 /// Off Linux, never call this on the main thread: a page webview being made there holds
 /// tauri-runtime-wry's store of web contexts (`create_webview`) while WebView2 delivers the
 /// window's calls, and a webview dropped meanwhile on that thread waits for the same store
-/// (`WebviewWrapper::drop`) for good. From another thread the closes are posted, and the event
-/// loop holds them until the webview being made is done.
+/// (`WebviewWrapper::drop`) for good.
 fn close_webviews(app: &AppHandle, labels: Vec<String>) -> Vec<String> {
-    // Their calls of native operations in flight are cancelled, their answers not delivered.
     #[cfg(native_stack)]
     for l in &labels {
         app.state::<App>().routes.page_closed(l);
@@ -578,8 +496,6 @@ fn close_webviews(app: &AppHandle, labels: Vec<String>) -> Vec<String> {
     }
 }
 
-/// Shows the window (a new one if it was closed), for a later launch of the app on this profile,
-/// and says whether it did. On the window's own thread, where the tray's "Open pluxy" runs too.
 fn raise_window(app: &AppHandle) -> bool {
     let (tx, rx) = std::sync::mpsc::channel();
     let a = app.clone();
@@ -589,22 +505,14 @@ fn raise_window(app: &AppHandle) -> bool {
     queued.is_ok() && rx.recv_timeout(std::time::Duration::from_secs(15)) == Ok(true)
 }
 
-/// Marks the app as quitting and says whether this call is the one that did. A later quit finds
-/// it marked and does nothing: an app handing over to a new version (`updater::restart_into`)
-/// is quitting already, and exiting under its supervisor would leave a broken update unrolled.
 fn begin_quit(quitting: &AtomicBool) -> bool {
     !quitting.swap(true, Ordering::SeqCst)
 }
 
-/// Whether a tray item acts now. Once the app is quitting, Open, Quit, Remembered launches and
-/// the `launch:` items (one-click starts of a remembered launch) do nothing: they would reopen a
-/// window over stopped tools or end the process that waits for a new version to accept itself.
-/// The core items refuse for themselves (`tray_action`).
 fn tray_item_acts(id: &str, quitting: bool) -> bool {
     !quitting || !(matches!(id, "open" | "quit" | "launch-settings") || id.starts_with("launch:"))
 }
 
-/// Stops the app's own core, if it runs one, and exits. A local or remote core keeps running.
 fn quit(app: &AppHandle) {
     let st = app.state::<App>();
     if !begin_quit(&st.quitting) {
@@ -613,8 +521,6 @@ fn quit(app: &AppHandle) {
     remember_window(app);
     #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     st.confirmations.lock().unwrap().invalidate();
-    // Off the calling thread, which may be the main one: a recovery or a tray action can hold
-    // the connection for seconds while a core starts or stops. Tray actions refuse to start now.
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         stop_owned(&app.state::<App>());
@@ -622,9 +528,6 @@ fn quit(app: &AppHandle) {
     });
 }
 
-/// Stops what the app owns, in this order: its native tools, its managed runtimes, then its own
-/// core, if it runs one. Quit, the restart after an update install (`updater::restart_into`) and
-/// the app's exit all stop it this way. Detached launches are not the app's own and run on.
 fn stop_owned(st: &App) {
     #[cfg(native_stack)]
     st.programs.stop_all();
@@ -633,7 +536,6 @@ fn stop_owned(st: &App) {
     st.conn.lock().unwrap().stop_core();
 }
 
-/// Saves the window's size and place, as it is now if it is open.
 fn remember_window(app: &AppHandle) {
     let now = app.get_window(WINDOW).and_then(|w| window::current(&w));
     let st = app.state::<App>();
@@ -646,8 +548,6 @@ fn remember_window(app: &AppHandle) {
     }
 }
 
-/// Whether closing the window can leave the app in the tray: it has a tray icon, and the desktop
-/// a host that shows it.
 fn usable_tray(app: &AppHandle) -> Result<(), String> {
     if !app.state::<App>().has_tray.load(Ordering::SeqCst) {
         return Err("the app has no tray icon".into());
@@ -655,9 +555,7 @@ fn usable_tray(app: &AppHandle) -> Result<(), String> {
     window::tray_host()
 }
 
-/// Closes the window to the tray: the window and its webviews are destroyed, not hidden.
 fn close_to_tray(app: &AppHandle) {
-    // A key held for the next try is not kept while the app sits in the tray.
     app.state::<App>().held_key.drop_key();
     remember_window(app);
     if let Some(w) = app.get_window(WINDOW) {
@@ -666,8 +564,6 @@ fn close_to_tray(app: &AppHandle) {
     show_in_dock(app, false);
 }
 
-/// The person closed the window: do what they chose (`window::closing`). Off the window's
-/// thread, since asking the desktop about its tray waits on D-Bus.
 fn close_requested(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
@@ -677,14 +573,12 @@ fn close_requested(app: &AppHandle) {
                 "pluxy-app: no usable tray ({e}): closing the window quits (in managed mode it asks first)"
             );
         }
-        // Only without a tray does it matter whether quitting stops the app's own pluxy.
         let managed =
             tray.is_err() && app.state::<App>().conn.lock().unwrap().mode() == Some(Mode::Managed);
         let prefs = app.state::<App>().window.lock().unwrap().prefs;
         let step = match window::closing(&prefs, tray.is_ok(), managed) {
             ask @ (window::Closing::Ask | window::Closing::AskWithoutTray) => {
                 if ask_on_close(&app, ask) {
-                    // The window answers with `window_close`, or keeps itself open.
                     return;
                 }
                 let instead = window::unanswered(ask);
@@ -701,9 +595,6 @@ fn close_requested(app: &AppHandle) {
     });
 }
 
-/// Asks the window what closing should do (src/window.tsx answers with `window_close`), and says
-/// whether it took the question within three seconds. With no tray, the question is whether to
-/// quit, which stops the app's own pluxy (`__pluxyClosePrompt("no-tray")`).
 fn ask_on_close(app: &AppHandle, ask: window::Closing) -> bool {
     #[cfg(feature = "native-test")]
     native_test::window_prompted();
@@ -739,7 +630,6 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         None::<&str>,
     )?;
     let sep = PredefinedMenuItem::separator(app)?;
-    // Remembered launches, one click each (`launcher.rs`).
     #[cfg(native_stack)]
     let launches = launcher::tray_menu(app)?;
     let [start, stop, restart] = [0, 1, 2].map(|i| {
@@ -787,7 +677,6 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// The tray menu's event: a click on its item id.
 pub(crate) fn tray_menu_event(app: &AppHandle, id: &str) {
     if tray_item_acts(id, app.state::<App>().quitting.load(Ordering::SeqCst)) {
         tray_menu(app, id);
@@ -812,8 +701,6 @@ fn tray_menu(app: &AppHandle, id: &str) {
 }
 
 fn window_view(app: &AppHandle) -> window::View {
-    // One read, its lock let go before the next line: a second lock taken while the first one's
-    // guard still lives (as in one struct expression) waits for itself.
     let prefs = app.state::<App>().window.lock().unwrap().prefs;
     window::View {
         close_behavior: prefs.close_behavior,
@@ -830,31 +717,25 @@ fn privacy_file(app: &AppHandle) -> Result<std::path::PathBuf, String> {
         .join(privacy::FILE))
 }
 
-/// Whether privacy mode is on (`privacy.rs`).
 #[tauri::command]
 async fn privacy_get(webview: Webview) -> Result<bool, String> {
     trusted(&webview)?;
     Ok(privacy::load(&privacy_file(webview.app_handle())?))
 }
 
-/// Saves privacy mode; only the window's own toggle calls it.
 #[tauri::command]
 async fn privacy_set(webview: Webview, on: bool) -> Result<bool, String> {
     trusted(&webview)?;
-    // One write at a time, as window_set writes under its store's lock.
     static SAVING: Mutex<()> = Mutex::new(());
     let _saving = SAVING.lock().unwrap();
     privacy::save(&privacy_file(webview.app_handle())?, on)?;
     Ok(on)
 }
 
-/// Saves a file one of the window's own pages made (`export.rs`) in the person's Downloads
-/// folder, and returns its path for the page to show.
 #[tauri::command]
 async fn file_save(webview: Webview, name: String, text: String) -> Result<String, String> {
     trusted(&webview)?;
     let paths = webview.app_handle().path();
-    // A desktop with no Downloads folder set up (a bare Linux session): the usual one at home.
     let folder = paths
         .download_dir()
         .or_else(|_| paths.home_dir().map(|home| home.join("Downloads")))
@@ -888,10 +769,6 @@ async fn window_set(
     Ok(window_view(app))
 }
 
-/// The window's answer to the close prompt of kind it showed: quit (Exit) or keep the app in the
-/// tray (Minimize to Tray, only on Ask's prompt), and whether to remember it. Remembered, Ask's
-/// answer becomes the close choice and the no-tray prompt's ("Don't ask again") only stops that
-/// prompt, whether or not a tray shows by the time the person answers (`window::remember`).
 #[tauri::command]
 async fn window_close(
     webview: Webview,
@@ -953,8 +830,6 @@ fn startup_set(
     Ok(view)
 }
 
-/// Runs f on the connection away from the window's thread, which starting a core would block,
-/// and answers with the view, holding f's error if it failed.
 async fn with_conn(
     webview: &Webview,
     f: impl FnOnce(&mut Connection) -> Result<(), String> + Send + 'static,
@@ -964,8 +839,6 @@ async fn with_conn(
     tauri::async_runtime::spawn_blocking(move || {
         let st = app.state::<App>();
         let mut c = st.conn.lock().unwrap();
-        // Checked under the lock, as tray actions do: once Quit has begun, nothing the window
-        // asks for may start a core that would outlive the app.
         let r = if st.quitting.load(Ordering::SeqCst) {
             Err("the app is quitting".to_string())
         } else {
@@ -994,8 +867,6 @@ async fn connection_set(webview: Webview, change: Change) -> Result<View, String
     with_conn(&webview, move |c| c.change(change)).await
 }
 
-/// Starts the app's own core only if it is not running, as the tray's Start does: a click that
-/// races a recovery leaves the recovered core alone.
 #[tauri::command]
 async fn core_start(webview: Webview) -> Result<View, String> {
     with_conn(&webview, |c| c.resume_core()).await
@@ -1006,15 +877,11 @@ async fn core_restart(webview: Webview) -> Result<View, String> {
     with_conn(&webview, |c| c.restart_core()).await
 }
 
-/// Stops the app's own pluxy, as the tray's Stop does. A local or remote pluxy is not the app's
-/// to stop: the view comes back with why, and nothing changes. The view then says the person
-/// stopped it (`stop_reason`), until a Start.
 #[tauri::command]
 async fn core_stop(webview: Webview) -> Result<View, String> {
     with_conn(&webview, |c| c.stop_by_user()).await
 }
 
-/// This command accepts connection metadata only; native key entry supplies the secret on the native side.
 #[derive(serde::Serialize)]
 struct KeyEntryResult {
     status: &'static str,
@@ -1044,17 +911,12 @@ async fn key_entry(webview: Webview, change: Option<Change>) -> Result<KeyEntryR
         }
         let _pending = Pending(app.clone());
         let st = app.state::<App>();
-        // The address, its certificate and whether its pluxy takes a key from here are checked
-        // before the key window opens, at the one address its name resolved to; the window asks
-        // whether the person trusts the network where plain http needs it; a key typed for an
-        // address and not refused there is used again on the next try (`conn::enter_key`).
         let route = conn::KeyTarget::route;
         let (entry, mut connection) =
             conn::enter_key(&st.conn, &st.held_key, change, route, |summary, trust| {
                 if let Some(after) = *st.key_entry_after.lock().unwrap() {
                     std::thread::sleep(after.saturating_duration_since(std::time::Instant::now()));
                 }
-                // Run off the main thread so the app keeps handling IPC and window close while the dialog is open.
                 let input = key_entry::request(&app, summary, trust).map_err(String::from)?;
                 if input.is_none() {
                     *st.key_entry_after.lock().unwrap() =
@@ -1081,13 +943,9 @@ async fn key_entry(webview: Webview, change: Option<Change>) -> Result<KeyEntryR
     .map_err(|_| "native key entry failed".into())
 }
 
-/// The native file chooser's title when the person picks a certificate authority file.
 const CERTIFICATE_CHOOSER: &str =
     "Choose the certificate authority file of the pluxy to connect to";
 
-/// Asks the person for the certificate authority file of a pluxy to connect to in the native
-/// file chooser, and answers its path (None: they cancelled). The window puts it in its
-/// certificate box; the file is read only when the person connects (`conn::Connection::prepare_key`).
 #[tauri::command]
 async fn certificate_choose(webview: Webview) -> Result<Option<String>, String> {
     trusted(&webview)?;
@@ -1151,10 +1009,6 @@ async fn core_call(
     .map_err(|e| e.to_string())
 }
 
-/// Rotates the management key natively: the person confirms in the native confirmation, the app
-/// calls core's rotation route itself, keeps the new key as the old one was kept and shows it
-/// once in a native window. The window gets only how it went and how the key is kept: 200 with
-/// `kept`, plus an error when it could not be saved; 204 when the person cancelled.
 #[tauri::command]
 async fn management_key_rotate(webview: Webview) -> Result<client::Reply, String> {
     trusted(&webview)?;
@@ -1262,10 +1116,7 @@ impl Rect {
     }
 }
 
-/// Opens a webview for an extension page over rect of the window, and returns its label. Off
-/// Linux it runs as an async command, off the main thread: a command on the main thread that
-/// makes a WebView2 never returns on Windows. On Linux it stays on the main thread, where the
-/// page's GTK overlay is made (`place::adopt`).
+/// A command on the main thread that makes a WebView2 never returns on Windows.
 #[cfg_attr(target_os = "linux", tauri::command)]
 #[cfg_attr(not(target_os = "linux"), tauri::command(async))]
 #[allow(clippy::too_many_arguments)]
@@ -1294,8 +1145,6 @@ fn page_open(
     )
 }
 
-/// Opens a webview for page of package id on this device, at the address its catalog gives. On
-/// the main thread on Linux only, as `page_open` is.
 #[cfg_attr(target_os = "linux", tauri::command)]
 #[cfg_attr(not(target_os = "linux"), tauri::command(async))]
 fn device_page_open(
@@ -1306,15 +1155,11 @@ fn device_page_open(
     rect: Rect,
 ) -> Result<String, String> {
     trusted(&webview)?;
-    // Bound while the catalog is locked: a change to the package (`device_changed`, under the
-    // same lock) either finds this page bound and closes it, or comes before its address is
-    // read.
     let (label, site) = {
         let catalog = state.device.lock().unwrap();
         let (url, folder, title) = catalog.page(&id, &page)?;
         let url = Url::parse(&url).map_err(|e| e.to_string())?;
         let binding = Binding {
-            // Its own budget: a core package with the same ID is another package.
             extension: format!("device:{id}"),
             page,
             title,
@@ -1334,10 +1179,8 @@ fn open_page(webview: &Webview, binding: Binding, rect: Rect) -> Result<String, 
     add_page(webview, label, site, rect)
 }
 
-/// A navigation in page label's webview: closes the page's channel when its frame loads a second
-/// document, and allows the page's own site, and the app's document where app_document (the top's
-/// navigations; WebKitGTK and WKWebView do not say whether the top or the frame navigates, on
-/// Windows the frame's come apart).
+/// WebKitGTK and WKWebView do not say whether the top or the frame navigates, on Windows the
+/// frame's come apart.
 fn page_navigation(
     app: &AppHandle,
     label: &str,
@@ -1361,7 +1204,6 @@ fn page_navigation(
     allowed
 }
 
-/// Makes the webview for page label, bound to site.
 fn add_page(webview: &Webview, label: String, site: Binding, rect: Rect) -> Result<String, String> {
     let state = webview.state::<App>();
     let navigation_app = webview.app_handle().clone();
@@ -1369,11 +1211,9 @@ fn add_page(webview: &Webview, label: String, site: Binding, rect: Rect) -> Resu
     #[cfg(windows)]
     let frame_site = site.clone();
     let builder = WebviewBuilder::new(&label, WebviewUrl::CustomProtocol(pages::app_url()))
-        // A web context of their own, apart from the window's storage and cookies. Not
-        // `incognito`: on Linux, Tauri then gives the webview no custom schemes at all.
+        // Not `incognito`: on Linux, Tauri then gives the webview no custom schemes at all.
         .data_directory(state.pages_dir.clone())
         .devtools(false)
-        // The app's document at the top, the page's site in its frame; nowhere else.
         .on_navigation(move |u| page_navigation(&navigation_app, &navigation_label, &site, u, true))
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .on_page_load(|wv, p| {
@@ -1397,8 +1237,7 @@ fn add_page(webview: &Webview, label: String, site: Binding, rect: Rect) -> Resu
         )
         .map_err(|e| e.to_string())
         .and_then(|_page| {
-            // WebView2 tells wry's navigation handler of the top document only: the page's
-            // frame is watched apart, and shown only once it is (pages.rs `/frame`).
+            // WebView2 tells wry's navigation handler of the top document only.
             #[cfg(windows)]
             {
                 let app = _page.app_handle().clone();
@@ -1424,8 +1263,6 @@ fn add_page(webview: &Webview, label: String, site: Binding, rect: Rect) -> Resu
             }
             place::adopt(&window, &label, Some(b))
         });
-    // Unbound while it was made (its package changed, or the window closed its pages): the
-    // webview must not stay.
     let placed = placed.and_then(|_| {
         if state.pages.lock().unwrap().get(&label).is_some() {
             Ok(())
@@ -1444,7 +1281,6 @@ fn add_page(webview: &Webview, label: String, site: Binding, rect: Rect) -> Resu
     Ok(label)
 }
 
-/// A page webview of the window's, by label: never the window's own.
 fn page_webview(app: &AppHandle, label: &str) -> Result<Webview, String> {
     if app
         .state::<App>()
@@ -1469,9 +1305,6 @@ fn page_place(webview: Webview, label: String, rect: Rect) -> Result<(), String>
     )
 }
 
-/// Closes a page webview of the window's. Off Linux it runs as an async command, off the main
-/// thread, where closing a webview may never return (`close_webviews`); on Linux it stays on the
-/// main thread.
 #[cfg_attr(target_os = "linux", tauri::command)]
 #[cfg_attr(not(target_os = "linux"), tauri::command(async))]
 fn page_close(webview: Webview, state: tauri::State<App>, label: String) -> Result<(), String> {
@@ -1486,7 +1319,6 @@ fn page_close(webview: Webview, state: tauri::State<App>, label: String) -> Resu
     }
 }
 
-/// Delivers a message of the window's channel to a page webview's app document.
 #[tauri::command]
 fn page_send(
     webview: Webview,
@@ -1565,7 +1397,6 @@ fn notify_page_closed(app: &AppHandle, label: &str) {
     }
 }
 
-/// Initiates review of a native-prepared action. No approval result, recipe or gesture input.
 #[tauri::command]
 fn confirmation_request(webview: Webview, action: String) -> Result<(), String> {
     trusted(&webview)?;
@@ -1592,15 +1423,12 @@ fn confirmation_settings(webview: Webview) -> Result<(), String> {
     }
 }
 
-/// This device's extension catalog, for the window.
 #[tauri::command]
 fn device_list(webview: Webview, state: tauri::State<App>) -> Result<device::View, String> {
     trusted(&webview)?;
     Ok(device_view(&state, &state.device.lock().unwrap()))
 }
 
-/// The catalog as the window shows it: trust from the current roots, and each signer's
-/// approval from Access.
 fn device_view(st: &App, catalog: &device::Catalog) -> device::View {
     let roots = trust::TrustStore::current();
     #[cfg(unix)]
@@ -1615,7 +1443,6 @@ fn device_view(st: &App, catalog: &device::Catalog) -> device::View {
     }
 }
 
-/// What the registries in `device-registries.json` offer this computer.
 #[tauri::command]
 async fn device_registries(webview: Webview) -> Result<Vec<device::RegistryView>, String> {
     trusted(&webview)?;
@@ -1627,11 +1454,6 @@ async fn device_registries(webview: Webview) -> Result<Vec<device::RegistryView>
     .map_err(|e| e.to_string())?
 }
 
-/// Makes a change f to package id on this device, then closes the package's open pages and
-/// tells the window its catalog changed: a page of a release that is no longer active never
-/// stays open, even hidden. The pages are unbound under the catalog's lock, with the change
-/// (see `device_page_open`). The change is made even when a page or a folder it left could not
-/// be closed or deleted; the answer then says which.
 fn device_changed(
     app: &AppHandle,
     id: &str,
@@ -1640,7 +1462,6 @@ fn device_changed(
     device_changed_as(app, id, f, true)
 }
 
-/// `device_changed`; with stop_tool false, it leaves the package's native tool to f (a swap).
 fn device_changed_as(
     app: &AppHandle,
     id: &str,
@@ -1651,8 +1472,6 @@ fn device_changed_as(
     let (labels, view, mut left) = {
         let mut catalog = st.device.lock().unwrap();
         f(&mut catalog)?;
-        // Disabled or removed: nothing could control its managed runtimes any more. They are
-        // retired under the catalog's lock, so a later enable reopens it only after this.
         #[cfg(native_stack)]
         match catalog.get(id) {
             None => st.runtimes.close(id, true),
@@ -1668,12 +1487,8 @@ fn device_changed_as(
         (labels, device_view(&st, &catalog), left)
     };
     left.extend(close_webviews(app, labels));
-    // Its registrations end with any change, a swap too: its jobs, as consumer or producer, are
-    // cancelled and nothing more of them is delivered.
     #[cfg(native_stack)]
     st.routes.jobs.revoke(id);
-    // A native tool runs only as the release it was admitted as: any change stops it, and its
-    // next call starts it from its record then, if it still has one.
     #[cfg(native_stack)]
     if stop_tool {
         st.programs.stop(id);
@@ -1688,8 +1503,6 @@ fn device_changed_as(
     }
 }
 
-/// Commits a staged candidate and closes the package's open pages. An update of a native tool
-/// the person enabled is a swap (`native_swap`).
 fn device_commit(app: &AppHandle, c: device::Candidate) -> Result<device::View, String> {
     let id = c.id.clone();
     #[cfg(native_stack)]
@@ -1705,11 +1518,6 @@ fn device_commit(app: &AppHandle, c: device::Candidate) -> Result<device::View, 
     device_changed(app, &id, |catalog| catalog.commit(c))
 }
 
-/// Replaces enabled native tool id's active release by the one stage gives (an update, or the
-/// last good release) while the tool serves on. The person confirms the new release in a native
-/// confirmation; the program host starts and describes it, with no call; only then is it
-/// committed and does it serve, while the old release's tool drains (`program::Host::switch`).
-/// A cancel or a failure leaves the active release enabled and serving, as it was.
 #[cfg(native_stack)]
 fn native_swap(
     app: &AppHandle,
@@ -1718,8 +1526,6 @@ fn native_swap(
 ) -> Result<device::View, String> {
     let st = app.state::<App>();
     let roots = trust::TrustStore::current();
-    // The tool's stop count as it is staged: a change to the package since (disable, remove)
-    // stopped it, and the swap's release does not start.
     let (swap, stops) = {
         let mut catalog = st.device.lock().unwrap();
         let swap = stage(&mut catalog, &roots)?;
@@ -1731,7 +1537,6 @@ fn native_swap(
     );
     let stays = |e: String| format!("{e}; {id} {from} stays");
     let prepared = (|| {
-        // Its files are hashed without holding the catalog, before and after the confirmation.
         swap.verify()?;
         let mut action = swap.admitted().confirmation();
         action.what = format!(
@@ -1743,10 +1548,7 @@ fn native_swap(
             return Err("the update was cancelled".to_string());
         }
         swap.verify()?;
-        // The package may have been disabled, removed or changed while the confirmation was open.
         st.device.lock().unwrap().swap_current(&swap, &roots)?;
-        // On a thread of its own that ends with the start: the tool is held by the host's
-        // supervisor thread, never by the thread that started it.
         std::thread::scope(|s| {
             std::thread::Builder::new()
                 .name("pluxy-prog-swap".into())
@@ -1769,7 +1571,6 @@ fn native_swap(
         id,
         |catalog| {
             catalog.commit_swap(swap, &roots).map_err(stays)?;
-            // Stopped since it was described: nothing of the old release may serve on.
             if st.programs.switch(prepared).is_err() {
                 st.programs.stop(id);
             }
@@ -1779,9 +1580,6 @@ fn native_swap(
     )
 }
 
-/// Asks the person to confirm what in a native confirmation, which the window cannot answer
-/// for them, and waits for the outcome: true once they confirmed (its single-use token spent),
-/// false if they cancelled.
 #[cfg(native_stack)]
 fn ask_native(
     app: &AppHandle,
@@ -1799,8 +1597,6 @@ fn ask_native(
         c.queue(prepared)?
     };
     confirmation::request(app, action.clone())?;
-    // The dialog's own handler leaves the outcome for native code; it closes by itself, as
-    // cancelled, once it has been open `SHOWN_LIFETIME`.
     let deadline = std::time::Instant::now() + confirmation::WAIT;
     let outcome = loop {
         if let Some(r) = st.confirmations.lock().unwrap().take_result(&action) {
@@ -1814,12 +1610,10 @@ fn ask_native(
     let Some(token) = outcome? else {
         return Ok(false);
     };
-    // Spends the single-use token and checks the program file is the one shown.
     st.confirmations.lock().unwrap().consume(&action, &token)?;
     Ok(true)
 }
 
-/// Installs or updates package id from a registry: version, or its newest release.
 #[tauri::command]
 async fn device_install(
     webview: Webview,
@@ -1844,8 +1638,6 @@ async fn device_install(
     .map_err(|e| e.to_string())?
 }
 
-/// Installs native tool package's Linux build for platform (`linux/amd64` or `linux/arm64`) to
-/// run it in WSL (`install_wsl`).
 #[tauri::command]
 async fn device_install_wsl(
     webview: Webview,
@@ -1859,11 +1651,6 @@ async fn device_install_wsl(
         .map_err(|e| e.to_string())?
 }
 
-/// Installs native tool id's Linux build for platform: the active release's version, from the
-/// registry it was installed from, recorded once the person confirmed it in a native
-/// confirmation naming its version, platform and archive digest. A cancel records nothing. The
-/// active release does not change, so its pages, jobs and tool on this computer stay as they are;
-/// its instances in WSL are stopped.
 #[cfg(native_stack)]
 fn install_wsl(app: &AppHandle, id: &str, platform: &str) -> Result<device::View, String> {
     let st = app.state::<App>();
@@ -1873,7 +1660,6 @@ fn install_wsl(app: &AppHandle, id: &str, platform: &str) -> Result<device::View
         .lock()
         .unwrap()
         .linux_target(id, platform, &roots)?;
-    // Fetched and checked without holding the catalog.
     let c = device::stage_linux(&st.device_dirs, &roots, &target)?;
     let nothing = format!("nothing of {id}'s Linux build for {platform} was installed");
     match ask_native(app, c.confirmation(), None, id) {
@@ -1886,10 +1672,6 @@ fn install_wsl(app: &AppHandle, id: &str, platform: &str) -> Result<device::View
         catalog.commit_linux(c, &roots)?;
         (device_view(&st, &catalog), catalog.take_cleanup())
     };
-    // Its instances in WSL ran the Linux build this one replaces: their next call starts this one.
-    // shortcut: `stop_wsl` is tested, not this call of it: it needs the running app's
-    // `AppHandle`, which no test can make; test it once the app has a test harness for its Tauri
-    // state, or once this code takes that state instead of the handle.
     st.programs.stop_wsl(id);
     let _ = app.emit_to(EventTarget::webview(MAIN), "pluxy-device", ());
     match left {
@@ -1907,10 +1689,8 @@ fn install_wsl(_app: &AppHandle, id: &str, _platform: &str) -> Result<device::Vi
     ))
 }
 
-/// The native file chooser's title.
 pub const CHOOSER: &str = "Install an extension package on this device";
 
-/// Asks the person for a package archive in the native file chooser. None: they cancelled.
 #[cfg(target_os = "linux")]
 fn choose_archive(app: &AppHandle) -> Result<Option<std::path::PathBuf>, String> {
     let (tx, rx) = std::sync::mpsc::channel();
@@ -1943,7 +1723,6 @@ fn choose_archive(app: &AppHandle) -> Result<Option<std::path::PathBuf>, String>
                 .flatten();
             let _ = tx.send(chosen);
             d.hide();
-            // No GTK state is queried after destroying this finished chooser.
             unsafe {
                 d.destroy();
             }
@@ -1954,8 +1733,6 @@ fn choose_archive(app: &AppHandle) -> Result<Option<std::path::PathBuf>, String>
     rx.recv().map_err(|_| "the file chooser closed".to_string())
 }
 
-/// Installs or updates a package from a local archive the person chooses in the native file
-/// chooser; the window names no path.
 #[tauri::command]
 #[cfg_attr(
     not(target_os = "linux"),
@@ -2007,8 +1784,6 @@ fn device_change(
     device_changed(webview.app_handle(), id, f)
 }
 
-/// Enables or disables package id. Enabling a native tool asks the person in a native
-/// confirmation, which the window cannot answer for them, and waits for its outcome.
 #[tauri::command]
 async fn device_enable(
     webview: Webview,
@@ -2029,7 +1804,6 @@ async fn device_enable(
         if native {
             return native_enable(&app, &id);
         }
-        // Disabling stops its managed runtimes: asked first, when any runs.
         #[cfg(native_stack)]
         if !enabled {
             launcher::confirm_runtimes(&app, &id, "Disable")?;
@@ -2042,13 +1816,9 @@ async fn device_enable(
     .map_err(|e| e.to_string())?
 }
 
-/// Enables native tool id once the person confirmed it in a native confirmation that shows
-/// its ID, source, digest, signer and full access to their user account. The catalog admits
-/// it only if it is still the release that was shown.
 #[cfg(native_stack)]
 fn native_enable(app: &AppHandle, id: &str) -> Result<device::View, String> {
     let st = app.state::<App>();
-    // Its files are hashed without holding the catalog (`checked_unlocked`).
     let candidate =
         device::native_candidate_unlocked(&st.device, id, &trust::TrustStore::current())?;
     match ask_native(
@@ -2061,7 +1831,6 @@ fn native_enable(app: &AppHandle, id: &str) -> Result<device::View, String> {
         Ok(false) => return Err(format!("native enable cancelled; {id} stays disabled")),
         Err(e) => return Err(format!("{e}; {id} stays disabled")),
     }
-    // Its files once more, then the record under the catalog's lock: still the one shown.
     let now = device::native_candidate_unlocked(&st.device, id, &trust::TrustStore::current())?;
     if now != candidate {
         return Err(format!(
@@ -2080,9 +1849,6 @@ fn native_enable(_app: &AppHandle, id: &str) -> Result<device::View, String> {
     ))
 }
 
-/// Allows web package id's native imports, once the person confirmed them in a native
-/// confirmation listing each operation and its effect, or revokes them, cancelling its pages'
-/// calls in flight.
 #[tauri::command]
 async fn device_imports(
     webview: Webview,
@@ -2139,11 +1905,9 @@ async fn device_imports(
 async fn device_remove(webview: Webview, id: String) -> Result<device::View, String> {
     trusted(&webview)?;
     tauri::async_runtime::spawn_blocking(move || {
-        // Removing stops its managed runtimes: asked first when any runs.
         #[cfg(native_stack)]
         launcher::confirm_runtimes(webview.app_handle(), &id, "Remove")?;
         let view = device_change(&webview, &id, |c| c.remove(&id));
-        // A removed package keeps no grants: installing it again starts with none.
         #[cfg(unix)]
         if webview
             .state::<App>()
@@ -2164,11 +1928,6 @@ async fn device_remove(webview: Webview, id: String) -> Result<device::View, Str
     .map_err(|e| e.to_string())?
 }
 
-// Access (`access.rs`): the window's commands, the native file chooser and confirmation for
-// grants and signers, and the broker that answers device pages' `resources.*` calls. Grants
-// start only here, from the window; pages can only read what was granted.
-
-/// Asks the person to confirm action in a native confirmation. None: they cancelled.
 #[cfg(target_os = "linux")]
 fn access_confirm(
     app: &AppHandle,
@@ -2181,8 +1940,6 @@ fn access_confirm(
         c.queue(p)?
     };
     confirmation::request(app, id.clone())?;
-    // The dialog closes by itself once it has been open `SHOWN_LIFETIME`; this waits a little
-    // longer for its answer.
     let deadline = std::time::Instant::now() + confirmation::WAIT;
     loop {
         let result = st.confirmations.lock().unwrap().take_result(&id);
@@ -2205,8 +1962,6 @@ fn access_confirm(
     }
 }
 
-/// Asks the person for a file (or a folder) in the native file chooser, titled title. None:
-/// they cancelled. With GTK_USE_PORTAL=1, or inside a sandbox, it is the desktop portal's.
 #[cfg(target_os = "linux")]
 fn access_choose(
     app: &AppHandle,
@@ -2229,7 +1984,6 @@ fn access_choose(
         );
         d.set_modal(true);
         d.set_local_only(true);
-        // Kept until it answers: nothing else holds a native chooser.
         let keep = std::rc::Rc::new(std::cell::RefCell::new(Some(d.clone())));
         d.connect_response(move |d, r| {
             let Some(_kept) = keep.borrow_mut().take() else {
@@ -2273,7 +2027,6 @@ fn grant_view(g: &access::Grant) -> Value {
     })
 }
 
-/// Approved signers and every grant.
 #[tauri::command]
 fn access_list(webview: Webview) -> Result<Value, String> {
     trusted(&webview)?;
@@ -2293,8 +2046,6 @@ fn access_list(webview: Webview) -> Result<Value, String> {
     }
 }
 
-/// Approves the signer of package id's active release, for its source, in a native
-/// confirmation that shows the signer's full public key.
 #[tauri::command]
 async fn access_signer(webview: Webview, id: String) -> Result<Value, String> {
     trusted(&webview)?;
@@ -2341,8 +2092,6 @@ async fn access_signer(webview: Webview, id: String) -> Result<Value, String> {
     .map_err(|e| e.to_string())?
 }
 
-/// Grants package id's resource: the person chooses a file or folder in the native chooser
-/// and confirms what it resolved to in a native confirmation.
 #[tauri::command]
 async fn access_grant(webview: Webview, id: String, resource: String) -> Result<Value, String> {
     trusted(&webview)?;
@@ -2385,9 +2134,6 @@ async fn access_grant(webview: Webview, id: String, resource: String) -> Result<
             if access_confirm(&app, action)?.is_none() {
                 return Ok(serde_json::json!({"outcome": "cancelled"}));
             }
-            // What was reviewed is what is granted: the package and the chosen path as they
-            // are now. The catalog stays locked until the grant is saved, so the package
-            // cannot be removed (and its grants with it) in between.
             let st = app.state::<App>();
             let catalog = st.device.lock().unwrap();
             let now = catalog
@@ -2414,8 +2160,6 @@ async fn access_grant(webview: Webview, id: String, resource: String) -> Result<
     .map_err(|e| e.to_string())?
 }
 
-/// Revokes a grant. Answers once the reads in flight under it have finished (they answer
-/// `revoked`), saying how many there were.
 #[tauri::command]
 async fn access_revoke(webview: Webview, grant: String) -> Result<Value, String> {
     trusted(&webview)?;
@@ -2451,7 +2195,6 @@ async fn access_revoke(webview: Webview, grant: String) -> Result<Value, String>
     .map_err(|e| e.to_string())?
 }
 
-/// For the native test: holds a read before its final check while the hold file exists.
 #[cfg(all(unix, feature = "native-test"))]
 fn access_hold() {
     let Ok(hold) = std::env::var("PLUXY_APP_TEST_ACCESS_HOLD") else {
@@ -2468,10 +2211,6 @@ fn access_hold() {
     }
 }
 
-/// Answers a device page's `resources.*` call, admitted by the native ingress, off the
-/// scheme's thread. The package and release come from the page webview's native binding,
-/// never from the call. The reply goes back through the page's own delivery, so its bytes
-/// never reach the window.
 #[cfg(unix)]
 fn access_call(app: AppHandle, label: String, generation: String, data: Value) {
     std::thread::spawn(move || {
@@ -2479,7 +2218,6 @@ fn access_call(app: AppHandle, label: String, generation: String, data: Value) {
         let method = data["method"].as_str().unwrap_or_default().to_string();
         let st = app.state::<App>();
         let binding = st.pages.lock().unwrap().get(&label).cloned();
-        // A begun call is in flight until its answer was handed to the page.
         let mut begun = None;
         let result = (|| -> Result<Value, access::Denial> {
             let (package, digest) = binding
@@ -2517,7 +2255,6 @@ fn access_call(app: AppHandle, label: String, generation: String, data: Value) {
             &generation,
             serde_json::json!({"type": "message", "data": data}),
         );
-        // A revocation answers only once what was read is with the page (or dropped).
         if let Some(b) = begun {
             st.access.lock().unwrap().delivered(&b);
             st.access_done.notify_all();
@@ -2525,8 +2262,6 @@ fn access_call(app: AppHandle, label: String, generation: String, data: Value) {
     });
 }
 
-/// Makes package id's last good release active again. For a native tool the person enabled,
-/// that is a swap (`native_swap`).
 #[tauri::command]
 async fn device_rollback(webview: Webview, id: String) -> Result<device::View, String> {
     trusted(&webview)?;
@@ -2551,15 +2286,11 @@ async fn device_rollback(webview: Webview, id: String) -> Result<device::View, S
     .map_err(|e| e.to_string())?
 }
 
-/// What the program host starts an instance from: on this computer its package's admitted
-/// record, checked now (`Catalog::admitted`); in WSL its Linux build's, with the host's record of
-/// the environment.
 #[cfg(native_stack)]
 fn program_resolver(app: AppHandle) -> program::Resolve {
     Box::new(move |instance| {
         let st = app.state::<App>();
         let roots = trust::TrustStore::current();
-        // Its files are hashed without holding the catalog (`checked_unlocked`).
         match &instance.environment {
             environments::Environment::Local => {
                 device::admitted_unlocked(&st.device, &instance.package, &roots)
@@ -2587,9 +2318,6 @@ fn program_resolver(app: AppHandle) -> program::Resolve {
     })
 }
 
-/// Calls operation op of the native tool package with input, starting the tool if it is not
-/// running, after a native confirmation for a write or launch (`route.rs`). With a ticket,
-/// `program_cancel` cancels the call.
 #[tauri::command]
 async fn program_call(
     webview: Webview,
@@ -2602,21 +2330,17 @@ async fn program_call(
     trusted(&webview)?;
     #[cfg(native_stack)]
     {
-        // Where it runs: this computer, or a WSL environment only this window chooses.
         let instance = environments::Instance {
             package,
             environment: environments::Environment::from_window(environment.as_ref())?,
         };
         let app = webview.app_handle().clone();
-        // Registered now, before it can wait, so a cancel or the window's closing reaches it.
         let call = app
             .state::<App>()
             .programs
             .begin_call(ticket.as_deref())
             .map_err(|e| e.user_message())?;
         tauri::async_runtime::spawn_blocking(move || {
-            // On a thread of its own that ends with the call: a tool this call starts is held by
-            // the host's supervisor thread, never by the thread that started it.
             std::thread::Builder::new()
                 .name("pluxy-prog-call".into())
                 .spawn(move || {
@@ -2638,7 +2362,6 @@ async fn program_call(
     }
 }
 
-/// Cancels the native tool call with ticket.
 #[tauri::command]
 fn program_cancel(webview: Webview, ticket: String) -> Result<(), String> {
     trusted(&webview)?;
@@ -2653,7 +2376,6 @@ fn program_cancel(webview: Webview, ticket: String) -> Result<(), String> {
     }
 }
 
-/// Whether the native tool package runs, and how it last stopped.
 #[tauri::command]
 fn program_status(
     webview: Webview,
@@ -2670,14 +2392,10 @@ fn program_status(
         };
         let mut status =
             serde_json::to_value(st.programs.status_in(&instance)).map_err(|e| e.to_string())?;
-        // Its journals: open ones, and how recent ones ended; or why its records cannot be read
-        // (its start fails then too).
         match st.vault.journals_in(&instance) {
             Ok(j) => status["journals"] = serde_json::to_value(j).map_err(|e| e.to_string())?,
             Err(e) => status["journals_error"] = Value::from(e),
         }
-        // Its managed runtimes: running, ended, or left by a run of the app that did not stop.
-        // A tool in WSL has none (its spawn frames are refused): the local ones are not its.
         status["runtimes"] = if instance.environment.is_local() {
             Value::from(st.runtimes.list(&package))
         } else {
@@ -2696,7 +2414,6 @@ fn program_status(
     }
 }
 
-/// The WSL environments this app knows, and whether WSL can be used here (Windows only).
 #[tauri::command]
 fn environments_get(webview: Webview) -> Result<Value, String> {
     trusted(&webview)?;
@@ -2712,8 +2429,6 @@ fn environments_get(webview: Webview) -> Result<Value, String> {
     }
 }
 
-/// Adds the WSL environment of distro and user, or checks it again: `pluxy/wsl`'s `check` (it
-/// starts the distribution), kept as the host's record. Gives the record.
 #[tauri::command]
 async fn environment_add(webview: Webview, distro: String, user: String) -> Result<Value, String> {
     trusted(&webview)?;
@@ -2767,7 +2482,6 @@ async fn environment_add(webview: Webview, distro: String, user: String) -> Resu
     }
 }
 
-/// Forgets the WSL environment of distro and user, stopping the tools running there.
 #[tauri::command]
 fn environment_remove(webview: Webview, distro: String, user: String) -> Result<Value, String> {
     trusted(&webview)?;
@@ -2777,10 +2491,6 @@ fn environment_remove(webview: Webview, distro: String, user: String) -> Result<
         let st = webview.state::<App>();
         let removed = st.environments.lock().unwrap().remove(&env)?;
         st.programs.stop_in(&env);
-        // Its remembered launches go too: one click would start them in whatever is there now.
-        // shortcut: the launcher's own `forget_environment` is tested, not this call of it: it
-        // needs a running app's `Webview`, which no test can make; test it once the app has a
-        // test harness for its Tauri state, or once this code takes that state instead.
         launcher::forget_environment(webview.app_handle(), &env)?;
         Ok(serde_json::json!({"removed": removed}))
     }
@@ -2791,8 +2501,6 @@ fn environment_remove(webview: Webview, distro: String, user: String) -> Result<
     }
 }
 
-/// The launcher's state (`launcher.rs`): whether the execution program can be used, the
-/// remembered launches with their source, the recent folders and the notice setting.
 #[tauri::command]
 async fn launcher_state(webview: Webview) -> Result<Value, String> {
     trusted(&webview)?;
@@ -2809,7 +2517,6 @@ async fn launcher_state(webview: Webview) -> Result<Value, String> {
     }
 }
 
-/// The terminals the execution program finds, Automatic first.
 #[tauri::command]
 async fn launcher_terminals(webview: Webview) -> Result<Value, String> {
     trusted(&webview)?;
@@ -2826,8 +2533,6 @@ async fn launcher_terminals(webview: Webview) -> Result<Value, String> {
     }
 }
 
-/// A new launch from the launcher, prepared by the execution program; it always asks a native
-/// confirmation.
 #[tauri::command]
 async fn launcher_launch(
     webview: Webview,
@@ -2838,7 +2543,6 @@ async fn launcher_launch(
     #[cfg(native_stack)]
     {
         let app = webview.app_handle().clone();
-        // In a WSL environment only this window chooses: prepared there by `pluxy/wsl`.
         let env = environments::Environment::from_window(environment.as_ref())?;
         tauri::async_runtime::spawn_blocking(move || launcher::launch(&app, &launch, &env))
             .await
@@ -2851,9 +2555,6 @@ async fn launcher_launch(
     }
 }
 
-/// One-click start of remembered launch id from the window's launcher. Only the app's own window
-/// reaches this, naming a launch of the host's own list: it may use that launch's remembered
-/// approval and nothing else (`confirmation::Gesture::main_window`).
 #[tauri::command]
 async fn launcher_start(webview: Webview, id: String) -> Result<Value, String> {
     trusted(&webview)?;
@@ -2872,7 +2573,6 @@ async fn launcher_start(webview: Webview, id: String) -> Result<Value, String> {
     }
 }
 
-/// Forgets remembered launch id, revoking its approval.
 #[tauri::command]
 async fn launcher_forget(webview: Webview, id: String) -> Result<Value, String> {
     trusted(&webview)?;
@@ -2890,7 +2590,6 @@ async fn launcher_forget(webview: Webview, id: String) -> Result<Value, String> 
     }
 }
 
-/// Whether one-click starts show a launch notice.
 #[tauri::command]
 async fn launcher_settings(webview: Webview, notice: bool) -> Result<Value, String> {
     trusted(&webview)?;
@@ -2908,8 +2607,6 @@ async fn launcher_settings(webview: Webview, notice: bool) -> Result<Value, Stri
     }
 }
 
-/// Asks for a secret in native key entry and keeps it in the vault as label; gives its ID. The
-/// secret never passes through the window: the native hidden entry reads it.
 #[tauri::command]
 async fn vault_secret_add(webview: Webview, label: String) -> Result<Value, String> {
     trusted(&webview)?;
@@ -2961,7 +2658,6 @@ async fn vault_secret_add(webview: Webview, label: String) -> Result<Value, Stri
     }
 }
 
-/// The vault's secrets: IDs, labels and when each was entered, never a value.
 #[tauri::command]
 fn vault_secrets(webview: Webview) -> Result<Value, String> {
     trusted(&webview)?;
@@ -2975,7 +2671,6 @@ fn vault_secrets(webview: Webview) -> Result<Value, String> {
     }
 }
 
-/// Removes secret id from the vault; references to it are refused from now on.
 #[tauri::command]
 fn vault_secret_remove(webview: Webview, id: String) -> Result<(), String> {
     trusted(&webview)?;
@@ -2990,10 +2685,6 @@ fn vault_secret_remove(webview: Webview, id: String) -> Result<(), String> {
     }
 }
 
-/// Asks core for a new client key for native tool client and keeps it in the vault as label, with
-/// no native confirmation: the window can already have core make a client key through its
-/// management calls, and the key reaches the tool only in a call the person confirms. Gives its
-/// secret's ID, label and binding. The key itself never passes through the window.
 #[tauri::command]
 async fn client_key_capture(
     webview: Webview,
@@ -3015,9 +2706,6 @@ async fn client_key_capture(
     }
 }
 
-/// Reads an existing client key of the connected core for native tool client from native key
-/// entry and keeps it in the vault as label once core takes it; gives what client_key_capture
-/// gives.
 #[tauri::command]
 async fn client_key_enter(
     webview: Webview,
@@ -3039,8 +2727,6 @@ async fn client_key_enter(
     }
 }
 
-/// Makes alias a name of model in the connected core, on the accounts added by login that serve
-/// it, after a native confirmation (`core_aliases.rs`); gives the accounts that have it.
 #[tauri::command]
 async fn core_alias_create(
     webview: Webview,
@@ -3062,8 +2748,6 @@ async fn core_alias_create(
     }
 }
 
-/// The `pluxy-app:` scheme: a device page's files, served only to the page webview bound to
-/// that page's release folder, while the release is active and each file is unchanged.
 fn asset_scheme(
     ctx: tauri::UriSchemeContext<'_, Wry>,
     request: tauri::http::Request<Vec<u8>>,
@@ -3072,7 +2756,6 @@ fn asset_scheme(
     let app = ctx.app_handle().clone();
     let label = ctx.webview_label().to_string();
     let path = request.uri().path().to_string();
-    // Which file, under the locks; reading and hashing it, without them.
     let asset = (request.method() == "GET")
         .then(|| {
             let folder = app
@@ -3096,7 +2779,6 @@ fn asset_scheme(
         path,
         responder,
     };
-    // Past the queue's bound, a request is answered at once rather than waited on.
     if let Err(TrySendError::Full(job) | TrySendError::Disconnected(job)) =
         asset_queue().try_send(job)
     {
@@ -3104,12 +2786,9 @@ fn asset_scheme(
     }
 }
 
-/// Asset requests waiting for a reader at most; they hold no file.
 const ASSET_QUEUE: usize = 1024;
-/// Threads that read asset files: at most this many files are read and hashed at a time.
 const ASSET_READERS: usize = 2;
 
-/// An asset request, its file found under the locks, waiting to be read.
 struct AssetJob {
     asset: Option<device::Asset>,
     label: String,
@@ -3136,9 +2815,6 @@ fn asset_queue() -> &'static SyncSender<AssetJob> {
     })
 }
 
-/// A device page file's CSP, as core's pages site: sandboxed with scripts, loading only from the
-/// asset scheme, given as source (`pages::asset_source`; there this webview gets only its own
-/// folder), and no requests from script, frames or forms.
 fn asset_csp(s: &str) -> String {
     format!("sandbox allow-scripts; default-src 'none'; script-src {s}; style-src {s}; img-src {s} data: blob:; font-src {s} data:; media-src {s} data: blob:; connect-src 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'")
 }
@@ -3154,8 +2830,6 @@ fn respond_asset(job: AssetJob, status: u16, found: Option<(Vec<u8>, &'static st
     job.responder.respond(asset_response(status, found));
 }
 
-/// The asset scheme's answer: found's bytes and type with status, under the asset CSP for this
-/// system's asset scheme (`asset_csp`) when found.
 fn asset_response(status: u16, found: Option<(Vec<u8>, &'static str)>) -> Response<Vec<u8>> {
     let (body, kind) = found.unwrap_or((Vec::new(), "text/plain"));
     let csp = if status == 200 {
@@ -3167,7 +2841,6 @@ fn asset_response(status: u16, found: Option<(Vec<u8>, &'static str)>) -> Respon
         .status(status)
         .header(header::CONTENT_TYPE, kind)
         .header("Content-Security-Policy", csp)
-        // A sandboxed page has an opaque origin; its module scripts and fonts load with CORS.
         .header("Access-Control-Allow-Origin", "*")
         .header(header::CACHE_CONTROL, "no-store")
         .header("X-Content-Type-Options", "nosniff")
@@ -3176,7 +2849,6 @@ fn asset_response(status: u16, found: Option<(Vec<u8>, &'static str)>) -> Respon
         .expect("a response")
 }
 
-/// The `pluxy-page:` scheme: the page webviews' app document and their way to the window.
 fn page_scheme(
     ctx: tauri::UriSchemeContext<'_, Wry>,
     request: tauri::http::Request<Vec<u8>>,
@@ -3202,7 +2874,6 @@ fn page_scheme(
         served.status,
         request.uri().query(),
     );
-    // A page's call of a native operation is the router's, never the window's.
     let msg = msg.and_then(|m| {
         if m.kind != "call" || m.data["method"] != "native.call" {
             return Some(m);
@@ -3236,7 +2907,6 @@ fn page_scheme(
         if m.kind == "call" && m.data.get("id").and_then(Value::as_str) == Some("spoof-confirm") {
             confirmation::native::PAGE_CLAIMS.fetch_add(1, Ordering::SeqCst);
         }
-        // Access calls go to the broker, never to the window.
         let access = m.kind == "call"
             && m.data["method"]
                 .as_str()
@@ -3244,7 +2914,6 @@ fn page_scheme(
         if access {
             #[cfg(unix)]
             access_call(app.clone(), m.label, m.generation, m.data);
-            // No broker off Unix: the call is answered, never left waiting.
             #[cfg(not(unix))]
             {
                 let d = serde_json::json!({"v": 0, "id": m.data["id"], "error": {"code": "unavailable", "message": "Access is supported on Linux only"}});
@@ -3286,8 +2955,6 @@ fn page_scheme(
 }
 
 pub fn run() {
-    // The launch environment comes from the app's environment as it starts, before anything
-    // changes it; the app's own core file limit is lowered then too (`spawn::capture`).
     #[cfg(native_stack)]
     spawn::capture();
     std::hint::black_box(&PLUXY_BUILD_RECEIPT);
@@ -3297,14 +2964,11 @@ pub fn run() {
         feature = "local-build"
     ))]
     std::hint::black_box(&PLUXY_TEST_BUILD);
-    // A local build offers no Open at sign-in; a login item an earlier one wrote starts nothing.
     if startup::refused_launch(!cfg!(feature = "local-build"), std::env::args_os()) {
         eprintln!("pluxy-app: {}: not opening at sign-in", startup::NO_SIGN_IN);
         return;
     }
     let context = tauri::generate_context!();
-    // The updater plugin exists only when the updater gate passes, before anything else runs: a
-    // build without updater trust never loads it.
     let gate = trust::updater_gate(
         context.config(),
         std::path::Path::new(&std::env::var_os("HOME").unwrap_or_default()),
@@ -3394,8 +3058,6 @@ pub fn run() {
         .register_uri_scheme_protocol(notes::SCHEME, updates::notes_scheme)
         .register_asynchronous_uri_scheme_protocol(device::ASSET_SCHEME, asset_scheme)
         .setup(move |app| {
-            // First, before the core, the tray or any webview: one app per profile. A later launch
-            // has the first show its window, and ends here, having started nothing.
             let instance =
                 match instance::start(&app.path().app_data_dir()?.join("instance"), instance::WAIT)
                 {
@@ -3412,18 +3074,12 @@ pub fn run() {
             let raise = app.handle().clone();
             if let Err(e) = instance.listen(&instance::socket_dirs(), move || raise_window(&raise))
             {
-                // The lock still keeps a second app out; a later launch is told at once that this
-                // window cannot be raised.
                 eprintln!("pluxy-app: no way to raise this window from a later launch: {e}");
             }
             app.manage(instance);
-            // Next, before any other step: the updater gate's report (it starts nothing; it reads
-            // the compiled marker, identifier and product name). A later launch ended above.
             #[cfg(feature = "native-test")]
             native_test::updater_gate(app.handle());
             let config = app.path().app_config_dir()?;
-            // The folder the login item's own folder is in: the XDG config folder on Linux, the
-            // user's `Library` on macOS. (On Windows it is a registry value.)
             #[cfg(target_os = "macos")]
             let autostart_base = app.path().home_dir()?.join("Library");
             #[cfg(not(target_os = "macos"))]
@@ -3433,7 +3089,6 @@ pub fn run() {
                 autostart_base,
                 app.config().identifier.clone(),
             );
-            // A local build opens only through its start (`startup::Store::without_sign_in`).
             let startup_store = if cfg!(feature = "local-build") {
                 startup_store.without_sign_in()
             } else {
@@ -3452,7 +3107,6 @@ pub fn run() {
                 root: app.path().app_data_dir()?.join("device-packages"),
                 registries: config.join("device-registries.json"),
             };
-            // `--safe-mode`: no page of a package on this device is listed, opened or served.
             let safe_mode = std::env::args().skip(1).any(|a| a == "--safe-mode");
             let catalog = device::Catalog::open(
                 device_dirs.clone(),
@@ -3462,8 +3116,6 @@ pub fn run() {
             if let Some(w) = &catalog.warning {
                 eprintln!("pluxy-app: {w}");
             }
-            // The app's own folders, which no Access grant may be, hold or lie inside: its
-            // settings, its data (vault, packages, tools, cores), and its caches.
             #[cfg(unix)]
             let access_store = access::Store::open(
                 &config,
@@ -3481,11 +3133,6 @@ pub fn run() {
             }
             #[cfg(not(windows))]
             let data = app.path().app_data_dir()?;
-            // The files that hold secrets: connection.json (a kept management key) and the app's
-            // own core's folder (its config holds the core's management key, and the core keeps
-            // its credentials there). On Windows they go in the local application data, which
-            // stays on this machine: the config and data folders are in the roaming one, which a
-            // roaming profile copies to its server and the person's other machines.
             #[cfg(windows)]
             let secrets = app.path().app_local_data_dir()?;
             #[cfg(not(windows))]
@@ -3494,16 +3141,10 @@ pub fn run() {
             let core = secrets.join("core");
             #[cfg(not(windows))]
             let core = data.join("core");
-            // The app's own core versions: on Windows in the local application data too, so the
-            // programs (a core and its packages per version) stay on this machine and are not
-            // copied to the roaming profile's server; `cores.rs` refuses a store off a fixed
-            // local drive.
             #[cfg(windows)]
             let cores = secrets.join("cores");
             #[cfg(not(windows))]
             let cores = data.join("cores");
-            // When the app's core exits, the tray and the window show it. Off this thread: the
-            // exit may come while a connection change holds the connection.
             let handle = app.handle().clone();
             let on_exit: managed::OnExit = std::sync::Arc::new(move || {
                 let app = handle.clone();
@@ -3522,12 +3163,7 @@ pub fn run() {
                 });
             });
             let window_prefs = window::Store::open(config.join("window.json"));
-            // A version an update installed accepts itself, which the earlier one waits for:
-            // before the managed core starts and before anything reads the core that came with
-            // the app, which the update replaced with the app. It reads no app state, which is
-            // managed below; `updater::accepted` finishes once it is.
             let accepting = updater::accept(app.handle());
-            // The core that came with the app, if this build has one (`bundled_core.rs`).
             let bundled = bundled_core::compiled().and_then(|m| {
                 let exe = std::env::current_exe().ok()?;
                 Some(bundled_core::Bundled {
@@ -3554,7 +3190,6 @@ pub fn run() {
             if let Some(w) = vault.broken() {
                 eprintln!("pluxy-app: the vault is not used: {w}");
             }
-            // The page webviews keep nothing from one run to the next.
             let pages_dir = app.path().app_cache_dir()?.join("pages");
             let _ = std::fs::remove_dir_all(&pages_dir);
             let notes_dir = app.path().app_cache_dir()?.join("notes");
@@ -3593,9 +3228,6 @@ pub fn run() {
                 #[cfg(native_stack)]
                 runtimes: spawn::Runtimes::open(
                     Some(app.path().app_data_dir()?.join("runtimes.json")),
-                    // Checked as a delivery to the runtime's package at each start and restart,
-                    // and again right before its spawn: a client key revoked or unbound since is
-                    // refused.
                     Box::new(client_keys::Launches(app.handle().clone())),
                 ),
                 #[cfg(native_stack)]
@@ -3617,33 +3249,26 @@ pub fn run() {
                 updater: updater::State::new(updater_plugin.clone()),
             });
             let handle = app.handle().clone();
-            // Tools' own calls of other packages' operations go through the router.
             #[cfg(native_stack)]
             handle
                 .state::<App>()
                 .programs
                 .set_route(route::route(handle.clone()));
-            // And their vault frames, describe's journals and what is redacted, to the vault.
             #[cfg(native_stack)]
             handle
                 .state::<App>()
                 .programs
                 .set_private(vault as std::sync::Arc<dyn program::Private>);
-            // And their spawn and runtime frames, to the host's spawn service.
             #[cfg(native_stack)]
             handle
                 .state::<App>()
                 .programs
                 .set_spawner(route::spawner(handle.clone()));
-            // And their files frames, to the host's save service (Linux only for now).
             #[cfg(target_os = "linux")]
             handle
                 .state::<App>()
                 .programs
                 .set_saver(route::saver(handle.clone()));
-            // Tools get the app's home and a data folder of their own, beside the vault: on
-            // Windows the profile folder clients use (`USERPROFILE`) and the local data folder,
-            // which does not roam.
             #[cfg(native_stack)]
             handle
                 .state::<App>()
@@ -3672,10 +3297,8 @@ pub fn run() {
             }
             match build_tray(&handle) {
                 Ok(()) => handle.state::<App>().has_tray.store(true, Ordering::SeqCst),
-                // No tray: closing the window quits the app (in managed mode it asks first).
                 Err(e) => eprintln!("pluxy-app: no tray icon: {e}"),
             }
-            // A core that exited before the app state existed had no one to recover it.
             let (plan, v) = {
                 let st = handle.state::<App>();
                 let mut c = st.conn.lock().unwrap();
@@ -3736,10 +3359,8 @@ pub fn run() {
                         .lock()
                         .unwrap()
                         .invalidate();
-                    // Its native tool calls end, so their tools stop when idle.
                     #[cfg(native_stack)]
                     app.state::<App>().programs.cancel_all();
-                    // Its webviews went with it.
                     app.state::<App>().pages.lock().unwrap().clear();
                     app.state::<App>().notes.lock().unwrap().clear();
                     place::forget_all();
@@ -3755,13 +3376,10 @@ pub fn run() {
             code: None, api, ..
         } => {
             let st = app.state::<App>();
-            // The window closed: stay in the tray.
             if st.has_tray.load(Ordering::SeqCst) && !st.quitting.load(Ordering::SeqCst) {
                 api.prevent_exit();
             }
         }
-        // The Dock icon (or Finder opening the app again) while it is in the tray only: the
-        // window comes back. A second program launch is the instance lock's business (`instance`).
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => {
             if tray_item_acts("open", app.state::<App>().quitting.load(Ordering::SeqCst)) {
@@ -3792,8 +3410,6 @@ mod tests {
 
     #[test]
     fn a_device_page_loads_its_files_from_the_asset_scheme_as_served() {
-        // Linux and macOS serve the asset scheme by its name; Windows as an http origin. The
-        // answer the scheme gives here is held to this system's.
         let here = if cfg!(any(windows, target_os = "android")) {
             "http://pluxy-app.localhost/"
         } else {
@@ -3849,8 +3465,6 @@ mod tests {
         }
     }
 
-    /// Start, Stop and Restart as the old app enabled them: Restart only while running, none
-    /// while a tray action runs, none outside managed mode.
     #[test]
     fn tray_actions_follow_the_core_state() {
         for (state, want) in [
@@ -3880,8 +3494,6 @@ mod tests {
         }
     }
 
-    /// The tray's words in each mode: what pluxy is doing, and whether Quit stops it. A person
-    /// never reads "core" there.
     #[test]
     fn the_tray_says_pluxy_in_each_mode() {
         let at = |mode, target: Option<&str>, signed_in| View {
@@ -3919,7 +3531,6 @@ mod tests {
                 "pluxy: Connected to [::1]:9443",
                 "Quit",
             ),
-            // An address but no key yet (or a refused one): not connected until signed in.
             (
                 at(Some(Mode::Local), Some("http://127.0.0.1:8317"), false),
                 "pluxy: Not connected",
@@ -3956,16 +3567,12 @@ mod tests {
         }
     }
 
-    // While an install hands over to the new version the app is quitting: a tray Quit would exit
-    // the process that waits for the new version and could roll it back, and Open would show a
-    // window over stopped tools.
     #[test]
     fn a_quitting_app_ignores_tray_open_quit_and_launches() {
         for id in ["open", "quit", "launch-settings"] {
             assert!(tray_item_acts(id, false), "{id}");
             assert!(!tray_item_acts(id, true), "{id} while quitting");
         }
-        // The core items decide for themselves, and unknown ids were always ignored.
         assert!(tray_item_acts("core-start", true));
         assert!(!tray_item_acts("launch:x", true));
         assert!(tray_item_acts("launch:x", false));
@@ -3990,9 +3597,6 @@ mod tests {
         );
     }
 
-    /// Every command the app handles is in the manifest, and the window's capability grants
-    /// each to the window's webview only: no window-wide grant (which would cover the page
-    /// webviews inside the window), no remote address, nothing for any other webview.
     #[test]
     fn every_command_is_granted_to_the_window_only() {
         let cap: Value = serde_json::from_str(include_str!("../capabilities/main.json")).unwrap();
@@ -4032,8 +3636,6 @@ mod tests {
         assert_eq!(dir.count(), 1, "one capability file, for the window");
     }
 
-    /// The native test's probes take the plugin commands from Tauri's manifests: every
-    /// registered plugin gives some, including those the probes always tried.
     #[test]
     fn plugin_commands_cover_every_registered_plugin() {
         let all = plugin_commands();
@@ -4060,13 +3662,11 @@ mod tests {
     fn the_command_list_matches_the_handler() {
         let src = include_str!("lib.rs");
         let start = src.find("generate_handler![").unwrap();
-        // The list ends at `])`: a `#[cfg(...)]` in it has a `]` of its own.
         let end = start + src[start..].find("])").unwrap();
         let mut handled: Vec<&str> = src[start + "generate_handler![".len()..end]
             .split(',')
             .map(|s| {
                 let s = s.trim();
-                // A command built only on some systems: `#[cfg(unix)] module::name`.
                 let s = s.strip_prefix("#[cfg(unix)]").unwrap_or(s).trim();
                 s.trim_start_matches("updates::")
                     .trim_start_matches("updater::")

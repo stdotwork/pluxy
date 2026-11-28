@@ -1,10 +1,3 @@
-//! Native startup preferences. Only an explicit save changes OS registration.
-//!
-//! The registration is the user's own login item, never machine-wide: on Linux an XDG autostart
-//! `.desktop` file, on macOS a LaunchAgent property list in `~/Library/LaunchAgents`, on Windows
-//! a value in the user's `Run` key (`startup/registry.rs`). Each runs the app with `--autostart`.
-//! Each carries a mark that says pluxy made it: an entry without the mark is another program's,
-//! and is left as it is.
 use crate::managed::write_private;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -12,7 +5,6 @@ use std::path::{Path, PathBuf};
 
 #[cfg(windows)]
 mod registry;
-/// The user's registry, for the app's update (`updater/uninstall_entry.rs`).
 #[cfg(windows)]
 pub(crate) use registry::{set_text, text_value};
 
@@ -34,15 +26,10 @@ impl Default for Preferences {
 }
 pub struct Store {
     config: PathBuf,
-    /// The folder the login item's own folder is in: the XDG config folder on Linux
-    /// (`autostart/`), the user's `Library` folder on macOS (`LaunchAgents/`). Not used on Windows.
     #[cfg_attr(windows, allow(dead_code))]
     base: PathBuf,
     identifier: String,
-    /// Whether this build offers Open at sign-in. A local build (package.ts local) does not: it
-    /// opens only through its `start`, which sets its HOME and add-on trust (`local-start.sh`).
     sign_in: bool,
-    /// The registry keys the Run entry is in (the user's own, outside tests).
     #[cfg(windows)]
     keys: registry::Keys,
     #[cfg(test)]
@@ -65,10 +52,6 @@ impl Store {
             read_fault: std::sync::atomic::AtomicBool::new(false),
         }
     }
-    /// The same store for a build that offers no Open at sign-in: it reads and changes no login
-    /// item, reports Open at sign-in and Start in the tray as off, and refuses to turn the first on.
-    /// A login item an earlier build left is not shown as on and stays as it is (`lib.rs` `run`
-    /// ends a launch it starts).
     pub fn without_sign_in(mut self) -> Self {
         self.sign_in = false;
         self
@@ -88,7 +71,6 @@ impl Store {
             .join("autostart")
             .join(format!("{}.desktop", self.identifier))
     }
-    /// A damaged file must not prevent startup or be overwritten unnoticed.
     pub fn load(&self) -> Preferences {
         match fs::read(self.file()) {
             Ok(bytes) => match serde_json::from_slice(&bytes) {
@@ -160,7 +142,6 @@ impl Store {
     fn registration(&self) -> Result<Registration, String> {
         registry::registration(&self.keys, &self.identifier)
     }
-    /// What the system holds now, to put back if the save fails after it was changed.
     #[cfg(not(windows))]
     fn snapshot(&self, exists: bool) -> Result<Option<Vec<u8>>, String> {
         if exists {
@@ -198,7 +179,6 @@ impl Store {
     fn restore(&self, previous: Option<Vec<u8>>) -> Result<(), String> {
         match previous {
             Some(b) => write_private(&self.entry(), &b),
-            // Nothing was there, and a change that failed may have made nothing either.
             None => match fs::remove_file(self.entry()) {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
                 r => r,
@@ -206,7 +186,6 @@ impl Store {
         }
         .map_err(|e| e.to_string())
     }
-    /// For the tests: a change that is made and then reported as failed.
     #[cfg(test)]
     fn after_change(&self) -> Result<(), String> {
         if self.fault.load(std::sync::atomic::Ordering::SeqCst) {
@@ -218,7 +197,6 @@ impl Store {
     fn after_change(&self) -> Result<(), String> {
         Ok(())
     }
-    /// The entry as it stands after the change (for the tests, a read that fails).
     #[cfg(test)]
     fn read_back(&self) -> Result<Registration, String> {
         if self.read_fault.load(std::sync::atomic::Ordering::SeqCst) {
@@ -256,7 +234,6 @@ impl Store {
         if changed && registration.exists && !registration.owned {
             return Err("The autostart file belongs to you or another application; pluxy will not replace it".into());
         }
-        // Resolved before anything is changed: an app path that cannot be had changes nothing.
         let exe = if changed && prefs.autostart_enabled {
             Some(executable()?)
         } else {
@@ -274,14 +251,12 @@ impl Store {
             }
             .and_then(|()| self.after_change());
             if let Err(e) = applied {
-                // It may be done in part: what was there is put back.
                 return Err(match previous.map(|p| self.restore(p)) {
                     Some(Err(r)) => format!("{e}; restoring autostart entry: {r}"),
                     _ => e,
                 });
             }
         }
-        // What is read back and saved after the entry changed: if either fails, the entry is put back.
         let saved = self.read_back().map_err(|e| e.to_string()).and_then(|r| {
             prefs.autostart_enabled = r.enabled;
             let bytes = serde_json::to_vec_pretty(&prefs).expect("startup preferences are JSON");
@@ -313,21 +288,15 @@ pub struct View {
     pub preferences: Preferences,
     pub registration_owned: bool,
     pub registration_conflict: bool,
-    /// Whether this build offers Open at sign-in (`Store::without_sign_in`).
     pub sign_in: bool,
 }
 
-/// What a build without Open at sign-in answers when asked to turn it on.
 pub const NO_SIGN_IN: &str = "A local build opens with its start command, not at sign-in";
 
-/// Whether a launch with these arguments ends at once: a login launch (`--autostart`) of a build
-/// that offers no Open at sign-in, which only an earlier build's login item can start. Such a
-/// launch would bypass that build's `start` and run without its HOME and add-on trust.
 pub fn refused_launch(sign_in: bool, mut args: impl Iterator<Item = std::ffi::OsString>) -> bool {
     !sign_in && args.any(|a| a == "--autostart")
 }
 
-/// Commands require all choices; stored preferences allow older/newer schemas.
 #[derive(Deserialize)]
 pub struct Input {
     pub autostart_enabled: bool,
@@ -380,20 +349,14 @@ fn validate_executable(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Silent Launch keeps the app's own core in the tray. Local and remote modes host no core, so
-/// they open normally.
 pub fn wants_silent(preferences: Preferences, autostart: bool, managed: bool) -> bool {
     preferences.silent_start_enabled && autostart && managed
 }
 
-/// GTK tray creation can succeed with no desktop host. Never hide a startup window then. The
-/// check is `window::tray_host`'s: the same one decides whether closing the window can leave the
-/// app in the tray (the Windows and macOS desktops always show tray icons).
 pub fn tray_host() -> Result<(), String> {
     crate::window::tray_host()
 }
 
-/// The bytes of the login item for `executable`.
 #[cfg(not(windows))]
 fn render_entry(executable: &Path, identifier: &str) -> Result<Vec<u8>, String> {
     #[cfg(target_os = "linux")]
@@ -412,7 +375,6 @@ fn render_entry(executable: &Path, identifier: &str) -> Result<Vec<u8>, String> 
     }
 }
 
-/// What an existing login item is: pluxy's own (marked), whether it is turned off.
 #[cfg(not(windows))]
 fn parse_entry(bytes: &[u8], identifier: &str) -> Registration {
     #[cfg(target_os = "linux")]
@@ -456,9 +418,7 @@ fn parse_desktop_entry(bytes: &[u8]) -> Registration {
     }
 }
 
-/// The LaunchAgent that starts the app at login: a property list launchd reads from
-/// `~/Library/LaunchAgents`, for this user's graphical session only (`Aqua`, so not in a
-/// terminal-only login). The mark `X-Pluxy-Autostart` says pluxy made it.
+/// `Aqua`, so not in a terminal-only login.
 #[cfg(any(target_os = "macos", all(test, not(windows))))]
 fn launch_agent(executable: &Path, identifier: &str) -> Result<Vec<u8>, String> {
     use plist::{Dictionary, Value};
@@ -486,9 +446,6 @@ fn launch_agent(executable: &Path, identifier: &str) -> Result<Vec<u8>, String> 
     Ok(out)
 }
 
-/// Whether a LaunchAgent is pluxy's own (marked, labelled with the app's identifier, and starting
-/// something with `--autostart`) and whether it is turned off (`Disabled`). A file that is not a
-/// property list is someone else's.
 #[cfg(any(target_os = "macos", all(test, not(windows))))]
 fn parse_launch_agent(bytes: &[u8], identifier: &str) -> Registration {
     use plist::Value;
@@ -512,12 +469,10 @@ fn parse_launch_agent(bytes: &[u8], identifier: &str) -> Registration {
     }
 }
 
-/// The desktop entry that starts `executable` at login, named `name` (the app's display name).
 #[cfg(target_os = "linux")]
 fn desktop_entry(executable: &Path, name: &str) -> Result<String, String> {
     validate_executable(executable)?;
     let path = executable.to_str().ok_or("the app path is not UTF-8")?;
-    // Exec quoting, then Desktop Entry string escaping.
     let mut quoted = String::new();
     for c in path.chars() {
         if matches!(c, '\\' | '"' | '$') || c == char::from(96) {
@@ -613,8 +568,6 @@ mod tests {
         let s = store();
         s.save(Preferences::default(), || Ok(s.base.join("pluxy app")))
             .unwrap();
-        // A directory where the settings file goes makes the atomic writer's rename fail, for
-        // root as well (the writer's temporary names are random, so they cannot be blocked).
         std::fs::remove_file(s.file()).unwrap();
         std::fs::create_dir(s.file()).unwrap();
         assert!(s
@@ -751,7 +704,6 @@ mod tests {
         assert_eq!(refused.err().as_deref(), Some(NO_SIGN_IN));
         assert!(!s.entry().exists(), "it registered a login item");
         assert!(!s.file().exists(), "a refused save wrote the settings");
-        // An entry an earlier build wrote, pluxy's own and turned on, is neither shown nor changed.
         earlier.save(on, || Ok(s.base.join("pluxy app"))).unwrap();
         assert!(earlier.view(on).unwrap().preferences.autostart_enabled);
         let entry = fs::read(s.entry()).unwrap();
@@ -806,7 +758,6 @@ mod tests {
     }
 }
 
-/// The macOS login item's format, checked wherever the tests run (it is plain data).
 #[cfg(all(test, not(windows)))]
 mod launch_agent_tests {
     use super::*;
@@ -829,7 +780,6 @@ mod launch_agent_tests {
     #[test]
     fn the_agent_runs_the_app_with_the_argument_for_this_user_and_carries_the_mark() {
         let dir = folder();
-        // Characters a property list escapes survive.
         let exe = dir.join("pluxy <app> & \"co\" 'x'");
         fs::write(&exe, b"fixture").unwrap();
         let bytes = launch_agent(&exe, ID).unwrap();
@@ -851,7 +801,6 @@ mod launch_agent_tests {
             Some("Aqua")
         );
         assert_eq!(d.get("X-Pluxy-Autostart").unwrap().as_boolean(), Some(true));
-        // Nothing machine-wide, nothing that keeps it alive.
         for key in ["KeepAlive", "UserName", "GroupName", "Disabled"] {
             assert!(d.get(key).is_none(), "{key}");
         }
@@ -907,7 +856,6 @@ mod launch_agent_tests {
             let r = parse_launch_agent(&other, ID);
             assert!(r.exists && !r.owned && !r.enabled);
         }
-        // Another app's identifier is not this one's.
         assert!(!parse_launch_agent(&good, "dev.other.desktop").owned);
         fs::remove_dir_all(dir).unwrap();
     }
@@ -926,7 +874,6 @@ mod launch_agent_tests {
     }
 }
 
-/// The macOS registration end to end through the store, in a folder standing for `~/Library`.
 #[cfg(all(test, target_os = "macos"))]
 mod macos_tests {
     use super::*;
@@ -993,7 +940,6 @@ mod macos_tests {
             .unwrap();
         assert_eq!(fs::read(s.entry()).unwrap(), foreign);
         fs::remove_file(s.entry()).unwrap();
-        // A directory where the settings file goes makes the writer's rename fail.
         s.save(Preferences::default(), || Ok(exe.clone())).unwrap();
         fs::remove_file(s.file()).unwrap();
         fs::create_dir(s.file()).unwrap();
@@ -1003,7 +949,6 @@ mod macos_tests {
     }
 }
 
-/// A change that fails once it is made is undone, on the systems whose login item is a file.
 #[cfg(all(test, not(windows)))]
 mod rollback_tests {
     use super::*;
@@ -1036,17 +981,14 @@ mod rollback_tests {
     fn an_item_made_and_then_failed_is_not_left_and_one_removed_and_then_failed_is_put_back() {
         let (s, exe) = store();
         let e = exe.clone();
-        // Making it fails after it was made: nothing is left, and the settings did not change.
         s.fault.store(true, Ordering::SeqCst);
         assert!(s.save(on(), || Ok(e.clone())).is_err());
         assert!(!s.entry().exists(), "the failed save left the item");
         assert!(!s.file().exists(), "the failed save wrote the settings");
-        // The positive control on the same route: without the failure it is made.
         s.fault.store(false, Ordering::SeqCst);
         s.save(on(), || Ok(e.clone())).unwrap();
         let made = fs::read(s.entry()).unwrap();
         assert!(s.registration().unwrap().enabled);
-        // Removing it fails after it was removed: it is back, as it was.
         s.fault.store(true, Ordering::SeqCst);
         let err = s
             .save(Preferences::default(), || {
@@ -1061,7 +1003,6 @@ mod rollback_tests {
             "the failed removal did not put it back"
         );
         assert!(s.registration().unwrap().enabled);
-        // Reading the entry back fails after it was changed: it is put back, and both are reported.
         s.fault.store(false, Ordering::SeqCst);
         s.read_fault.store(true, Ordering::SeqCst);
         let err = s
@@ -1083,7 +1024,6 @@ mod rollback_tests {
         assert!(s.save(on(), || Ok(e.clone())).is_err());
         assert!(!s.entry().exists(), "the failed read left the new item");
         s.read_fault.store(false, Ordering::SeqCst);
-        // An app path that cannot be had changes nothing at all.
         s.fault.store(false, Ordering::SeqCst);
         s.save(Preferences::default(), || Ok(e.clone())).unwrap();
         assert!(!s.entry().exists());

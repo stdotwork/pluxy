@@ -1,28 +1,3 @@
-//! The `backups` step of the Claude Code native check (`claude_code_native.rs`): the backup browser
-//! of pluxy/claude-code, through the window's own `program_call`, its real native confirmations
-//! and the host's vault, on the files `native/claude-code.ts` made in this run's HOME. It runs after
-//! the `root` step, so the settings file holds the cleared bytes, the root's file is absent and
-//! the set is applied nowhere. Each refusal has a positive control on the same route:
-//!
-//! - list: no manual backup yet, answered without asking;
-//! - create: a cancelled Create backup keeps nothing; a confirmed one keeps one, listed with its
-//!   ID, file, presence and size only;
-//! - diff: unchanged, then after the person's edits, the changed settings by name, never a value;
-//! - restore: a cancelled restore writes nothing; a confirmed one, naming the backup and saying no
-//!   automatic backup is made, puts the backed-up bytes back over the person's edits, keeping
-//!   the permission bits the person gave the file since (as clear and restore do), and over a file Claude Code would not take (its preview still pins it);
-//! - foreign: an ID that is no manual backup of this tool is refused by diff, restore and delete,
-//!   among them a backup the transaction library keeps for an applied set (read from the vault's
-//!   records on disk), which stays in the vault; a backup restored onto another file is refused;
-//! - absence: a backup of a file that does not exist lists as absent; restoring it, after an
-//!   apply created the file, removes the file again;
-//! - retention: with ten manual backups kept, Create backup deletes the oldest manual one, from
-//!   the list and the vault, and none the applied set's record names;
-//! - delete: a cancelled delete keeps the backup; a confirmed one removes it from the list and
-//!   the vault;
-//! - own data: no answer of the step carries a value of the files, the key or the login canary,
-//!   and the tool's own data folder holds none of them.
-
 use super::admission::{press, require, settle, start};
 use super::claude_code::{confirmed, edit, mode, read_op, read_refused, written, Seen};
 use super::transactions::{link, read};
@@ -34,25 +9,19 @@ use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager, Webview};
 
 const PACKAGE: &str = "pluxy/claude-code";
-/// How many manual backups the library keeps of a set.
 const KEEP: usize = 10;
 const NO_AUTOMATIC: &str = "No automatic backup is created";
 
-/// What the step needs from the Claude Code check.
 pub(super) struct Ctx<'a> {
     pub app: &'a AppHandle,
     pub main: &'a Webview,
     pub seen: &'a Seen,
-    /// The key and the login canary.
     pub hidden: &'a [&'a str],
-    /// expect.json.
     pub x: &'a Value,
     pub key: &'a str,
-    /// The key's vault secret ID.
     pub secret: &'a str,
 }
 
-/// The vault's records of the package, read from disk: each backup's ID and label.
 fn vault_backups(app: &AppHandle) -> Result<Vec<(String, String)>, String> {
     let name: String = Sha256::digest(PACKAGE.as_bytes())
         .iter()
@@ -85,7 +54,6 @@ fn in_vault(app: &AppHandle, id: &str) -> Result<bool, String> {
     Ok(vault_backups(app)?.iter().any(|(b, _)| b == id))
 }
 
-/// Every file under dir, with its bytes.
 fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     let mut out = Vec::new();
     let mut todo = vec![dir.to_path_buf()];
@@ -118,7 +86,6 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
     );
     let (root_inode, _) = link(&root_link)?;
     let b = &x["backups"];
-    // Values of the files no answer may carry: the person's own API key and the edits' canaries.
     let values: Vec<String> = b["values"]
         .as_array()
         .into_iter()
@@ -143,7 +110,6 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
         note(&v);
         Ok(v)
     };
-    // A confirmed Create backup of the file sel previews: its output.
     let create = |sel: &Value, at: &Path, note: &mut dyn FnMut(&Value)| -> Result<Value, String> {
         let v = preview(sel)?;
         let o = written(
@@ -162,7 +128,6 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
         )?;
         Ok(o)
     };
-    // A native confirmation of a write, cancelled: the window's answer.
     let cancelled = |op: &str, input: Value, needles: &[&str]| -> Result<Value, String> {
         let slot = start(
             main,
@@ -184,7 +149,6 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
         Ok(r)
     };
 
-    // ---- list: nothing yet, answered without asking
     require(
         list(&mut note)?.is_empty(),
         "a manual backup exists already",
@@ -194,7 +158,6 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
         "the settings do not hold the cleared bytes",
     )?;
 
-    // ---- create: cancelled keeps nothing; confirmed keeps one, listed by ID only
     let v = preview(&file(&settings))?;
     cancelled(
         "backup-create",
@@ -218,7 +181,6 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
     )?;
     require(in_vault(app, &first)?, "the backup is not in the vault")?;
 
-    // ---- diff: unchanged, then the person's edits by setting name, never a value
     let d = diff(&first, &mut note)?;
     require(
         d["same"] == true && d["files"][0]["changes"] == json!([]),
@@ -227,9 +189,6 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
     for e in b["edits"].as_array().into_iter().flatten() {
         edit(&settings, &s(&e[0]), &s(&e[1]))?;
     }
-    // Its permission bits changed too, to bits other than the backed-up ones: a restore keeps
-    // the file's bits, as clear and restore do (it uses the backed-up ones only to make a file
-    // again).
     let chosen_mode = if backed_up_mode == 0o640 {
         0o604
     } else {
@@ -251,7 +210,6 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
         format!("the diff after the person's edits: {d}"),
     )?;
 
-    // ---- restore: cancelled writes nothing; confirmed puts the backup back over the edits
     let v = preview(&file(&settings))?;
     let input = json!({"backup": first, "targets": v["targets"]});
     cancelled(
@@ -286,7 +244,6 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
         "the restored file differs from its backup",
     )?;
 
-    // ---- a file Claude Code would not take: the preview still pins it, and a backup restores it
     std::fs::write(&settings, b"{\n  // broken by hand\n}\n").map_err(|e| e.to_string())?;
     let v = preview(&file(&settings))?;
     require(
@@ -317,7 +274,6 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
         ),
     )?;
 
-    // ---- foreign: an ID that is no manual backup, a restore onto another file
     let stranger = format!("b-{}", "0123456789abcdef".repeat(2));
     read_refused(
         main,
@@ -342,7 +298,6 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
     )?;
     require(!root_file.exists(), "the refused restore created a file")?;
 
-    // ---- absence: a backup of a file that does not exist
     let absent = s(&create(&root_sel, &root_file, &mut note)?["backup"]);
     let l = list(&mut note)?;
     require(
@@ -353,7 +308,6 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
             && l[0]["files"][0]["target"] == json!(txt(&root_file)),
         format!("the list with an absent file's backup: {l:?}"),
     )?;
-    // Applied, the root's file exists; the set's record names the library's own backups.
     let v = preview(&root_sel)?;
     let mut input = x["settings_input"].clone();
     input["targets"] = v["targets"].clone();
@@ -409,7 +363,6 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
         "the library's backup left the vault",
     )?;
 
-    // ---- retention: the eleventh Create backup deletes the oldest manual one, nothing else
     for _ in 0..KEEP - 2 {
         create(&file(&settings), &settings, &mut note)?;
     }
@@ -439,7 +392,6 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
         )?;
     }
 
-    // ---- absence restored: the file the apply created is removed again
     let d = diff(&absent, &mut note)?;
     require(
         d["same"] == false
@@ -465,7 +417,6 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
         link(&root_link)? == (root_inode, PathBuf::from(&root_text)),
         "the root link changed",
     )?;
-    // Restore Backup of the original (absent too) ends the set's record.
     let v = preview(&root_sel)?;
     written(
         app,
@@ -478,7 +429,6 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
     )?;
     require(!root_file.exists(), "the original's restore made a file")?;
 
-    // ---- delete: cancelled keeps it; confirmed removes it from the list and the vault
     cancelled("backup-delete", json!({"backup": absent}), &[&absent])?;
     require(
         ids(&list(&mut note)?).contains(&absent),
@@ -499,7 +449,6 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
         "the deleted backup is still kept",
     )?;
 
-    // ---- own data: no value of the files in an answer or the tool's own data folder
     require(!answers.is_empty(), "the step saw no answer")?;
     for a in &answers {
         if let Some(v) = values.iter().find(|v| a.contains(v.as_str())) {

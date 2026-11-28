@@ -1,15 +1,9 @@
-//! Privacy mode, kept in `privacy-mode.json` in the app's config folder (a JSON `true` or `false`,
-//! readable only by this user). It is kept outside the window's webview so that losing the
-//! webview's storage cannot turn it off while the person shares their screen; for the same
-//! reason a file that cannot be read or parsed counts as on.
-
 use crate::managed::write_private;
 use std::fs;
 use std::path::Path;
 
 pub const FILE: &str = "privacy-mode.json";
 
-/// The saved choice: off when nothing is saved, on when the file is unreadable or damaged.
 pub fn load(file: &Path) -> bool {
     match fs::read(file) {
         Ok(bytes) => serde_json::from_slice::<bool>(&bytes).unwrap_or_else(|e| {

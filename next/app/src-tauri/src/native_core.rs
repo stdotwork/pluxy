@@ -1,28 +1,3 @@
-//! The native test's managed-core steps (native-test builds only). Before the window shows core's
-//! pages, it drives the app's own core through the window's commands and the real native
-//! confirmation dialog (worked through the UI driver, `ui_driver.rs`: X input from xdotool on
-//! Linux, Windows' and macOS' own input elsewhere), against the signed test artifacts the runner
-//! made (`native/run.ts` on Linux, `native/dialogs.ts` on Windows and macOS):
-//! `PLUXY_APP_TEST_CORE_SOURCE` names their index.
-//!
-//! 1. with no core installed the app is not connected; an install with no trust roots is refused
-//!    before any dialog, and nothing is installed; the runner then adds the roots;
-//! 2. the same install, confirmed, puts core 1.0.0 in place and connects to it;
-//! 3. a release whose signature does not verify is refused before any dialog;
-//! 4. 2.0.0, confirmed, replaces 1.0.0, whose process is gone; the config is unchanged;
-//! 5. 3.0.0 breaks its config and exits: the app restores the config and runs 2.0.0 again;
-//! 6. an unknown rollback target is refused; a cancelled rollback changes nothing; a confirmed
-//!    one runs the installed 1.0.0;
-//! 7. a custom core program does not run until adopted; adopting copies it into the app's cores
-//!    and runs the copy; a rollback then runs 1.0.0 again;
-//! 8. with 2.0.0 installed again (the app keeps only the running version and the one before it,
-//!    so step 7 removed it), a file of the earlier 1.0.0 is changed: rolling back to it is
-//!    refused before any dialog, and installing it again, confirmed, repairs it and runs it;
-//! 9. installing the running 1.0.0 again, confirmed, writes it anew and runs it in a new process
-//!    (on Windows the core is stopped first: its folder cannot be moved aside while it runs).
-//!
-//! Each step prints `native-test: core_<step> <JSON>`; the runner checks the values.
-
 use crate::confirmation::text::CONFIRM_TITLE as DIALOG;
 use crate::native_test::ui::{self, Key};
 use crate::native_test::{eval, log, wait_for};
@@ -32,12 +7,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tauri::{AppHandle, Manager, Webview};
 
-/// The confirmation's buttons: Confirm and Cancel (`confirmation::text`).
 pub(super) const CONFIRM: Key = Key::Access('o');
 const CANCEL: Key = Key::Access('c');
 static SEQ: AtomicU64 = AtomicU64::new(0);
 
-/// One window command, as the Connection page calls it: Ok(value) or Err(the refusal).
 fn invoke(main: &Webview, cmd: &str, args: Value) -> Result<Result<Value, String>, String> {
     let n = SEQ.fetch_add(1, Ordering::SeqCst);
     main.eval(format!(
@@ -70,7 +43,6 @@ fn require(ok: bool, what: impl Into<String>) -> Result<(), String> {
     }
 }
 
-/// Whether process pid runs (a zombie does not, on Linux; the app reaps its own elsewhere).
 #[cfg(target_os = "linux")]
 fn alive(pid: u64) -> bool {
     std::fs::read_to_string(format!("/proc/{pid}/stat"))
@@ -81,7 +53,6 @@ fn alive(pid: u64) -> bool {
 
 #[cfg(target_os = "macos")]
 fn alive(pid: u64) -> bool {
-    // SAFETY: signal 0 only asks whether the process exists.
     let found = unsafe { libc::kill(pid as libc::pid_t, 0) } == 0;
     found || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
@@ -92,7 +63,6 @@ fn alive(pid: u64) -> bool {
     use windows_sys::Win32::System::Threading::{
         GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
     };
-    // SAFETY: the handle is checked and closed; code is written on success.
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid as u32);
         if h.is_null() {
@@ -105,7 +75,6 @@ fn alive(pid: u64) -> bool {
     }
 }
 
-/// The program process pid runs, with every link resolved; empty if it cannot be read.
 #[cfg(target_os = "linux")]
 fn exe(pid: u64) -> PathBuf {
     std::fs::read_link(format!("/proc/{pid}/exe")).unwrap_or_default()
@@ -115,7 +84,6 @@ fn exe(pid: u64) -> PathBuf {
 fn exe(pid: u64) -> PathBuf {
     use std::os::unix::ffi::OsStrExt;
     let mut buf = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
-    // SAFETY: buf holds the size given.
     let n = unsafe { libc::proc_pidpath(pid as i32, buf.as_mut_ptr().cast(), buf.len() as u32) };
     if n <= 0 {
         return PathBuf::new();
@@ -134,7 +102,6 @@ fn exe(pid: u64) -> PathBuf {
     };
     let mut buf = vec![0u16; 32_768];
     let mut len = buf.len() as u32;
-    // SAFETY: the handle is checked and closed; buf holds len characters.
     let ok = unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid as u32);
         if h.is_null() {
@@ -151,7 +118,6 @@ fn exe(pid: u64) -> PathBuf {
     std::fs::canonicalize(&path).unwrap_or(path)
 }
 
-/// Every process ID on this computer.
 #[cfg(target_os = "linux")]
 fn pids() -> Vec<u64> {
     std::fs::read_dir("/proc")
@@ -164,7 +130,6 @@ fn pids() -> Vec<u64> {
 
 #[cfg(target_os = "macos")]
 fn pids() -> Vec<u64> {
-    // SAFETY: a null buffer asks for the count; then buf holds the size given.
     let n = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
     if n <= 0 {
         return Vec::new();
@@ -183,7 +148,6 @@ fn pids() -> Vec<u64> {
     loop {
         let mut used = 0u32;
         let size = (buf.len() * 4) as u32;
-        // SAFETY: buf holds size bytes; used is written on success.
         if unsafe { K32EnumProcesses(buf.as_mut_ptr(), size, &mut used) } == 0 {
             return Vec::new();
         }
@@ -195,20 +159,16 @@ fn pids() -> Vec<u64> {
     }
 }
 
-/// The processes running program, by their executable.
 fn running(program: &Path) -> Vec<u64> {
     let want = std::fs::canonicalize(program).unwrap_or_else(|_| program.into());
     pids().into_iter().filter(|pid| exe(*pid) == want).collect()
 }
 
-/// Whether process pid runs a program in the app's core store dir.
 pub(super) fn in_store(pid: u64, dir: &Path) -> bool {
     let dir = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.into());
     exe(pid).starts_with(dir)
 }
 
-/// Changes the installed file at path as a program of this user could: made writable again (its
-/// owner may), and a byte added.
 fn tamper(path: &Path) -> Result<(), String> {
     #[cfg(unix)]
     {
@@ -242,7 +202,6 @@ fn installed(dir: &Path) -> Vec<String> {
     v
 }
 
-/// The core the app runs now, from the window's view: (version, pid).
 fn current(main: &Webview) -> Result<(Option<String>, Option<u64>, Value), String> {
     let v = call(main, "connection_get", json!({}))?;
     Ok((
@@ -252,7 +211,6 @@ fn current(main: &Webview) -> Result<(Option<String>, Option<u64>, Value), Strin
     ))
 }
 
-/// Waits for the outcome of the core action after seq, as `core_versions` reports it.
 fn outcome(main: &Webview, after: u64) -> Result<Value, String> {
     wait_for("the core action's outcome", || {
         let v = call(main, "core_versions", json!({})).ok()?;
@@ -266,8 +224,6 @@ fn seq(main: &Webview) -> Result<u64, String> {
     Ok(v["outcome"]["seq"].as_u64().unwrap_or(0))
 }
 
-/// Asks for a core action, checks that its native dialog shows each of shows (what will run),
-/// answers it with key, and returns its outcome.
 pub(super) fn act(
     main: &Webview,
     cmd: &str,
@@ -292,12 +248,6 @@ pub(super) fn act(
     outcome(main, before)
 }
 
-/// The `what` of the action the dialog shows. An install or rollback shows the action as JSON,
-/// where the same values come again outside `what` (the executor's digest and contract, the
-/// selected files), so the checks read `what` alone, parsed: a Windows path's doubled `\` is
-/// undone. The dialog's labels come as one text, the action's JSON among them: the first JSON
-/// object in it that has a `what`. An adoption shows its action in plain words alone, no JSON:
-/// the text that asks to run the program.
 fn shown_what(texts: &[String]) -> Option<String> {
     texts
         .iter()
@@ -313,11 +263,8 @@ fn shown_what(texts: &[String]) -> Option<String> {
         .or_else(|| texts.iter().find(|t| t.contains(ADOPT_QUESTION)).cloned())
 }
 
-/// How an adoption's plain review begins (`core_updates::adopt_what`).
 const ADOPT_QUESTION: &str = "Run this program as pluxy?";
 
-/// The SHA-256 of release version's archive, as the core source's index (the runner's) gives it
-/// in the signed descriptor.
 fn archive_sha(source: &str, version: &str) -> Result<String, String> {
     let index: Value = serde_json::from_slice(&std::fs::read(source).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
@@ -337,7 +284,6 @@ fn archive_sha(source: &str, version: &str) -> Result<String, String> {
         .ok_or_else(|| format!("release {version} has no SHA-256"))
 }
 
-/// The SHA-256 of the file at path, in hex.
 fn file_sha(path: &Path) -> Result<String, String> {
     use sha2::{Digest, Sha256};
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -347,10 +293,8 @@ fn file_sha(path: &Path) -> Result<String, String> {
         .collect())
 }
 
-/// A refusal before any dialog: the command fails and no dialog opens.
 fn refused(main: &Webview, cmd: &str, args: Value) -> Result<String, String> {
     let r = invoke(main, cmd, args)?;
-    // No dialog at any point for two seconds after the refusal.
     for _ in 0..20 {
         require(
             !ui::shown(main.app_handle(), DIALOG),
@@ -380,19 +324,16 @@ pub fn run(app: &AppHandle, main: &Webview) -> Result<(), String> {
         PathBuf::from(std::env::var("PLUXY_APP_TEST_CORE_CUSTOM").map_err(|e| e.to_string())?);
     let ready =
         PathBuf::from(std::env::var("PLUXY_APP_TEST_TRUST_READY").map_err(|e| e.to_string())?);
-    // Where the app keeps them (lib.rs): on Windows in the local application data.
     #[cfg(windows)]
     let data = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
     #[cfg(not(windows))]
     let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let cores = data.join("cores");
     let config = data.join("core").join("config.json");
-    // What an install's dialog must show: the version and its archive's SHA-256.
     let install = |v: &str| -> Result<Vec<String>, String> {
         Ok(vec![v.to_string(), archive_sha(&source, v)?])
     };
 
-    // 1. Missing core: not connected; no roots: refused before any dialog, nothing installed.
     let (_, _, view) = current(main)?;
     require(
         view["target"].is_null(),
@@ -409,7 +350,6 @@ pub fn run(app: &AppHandle, main: &Webview) -> Result<(), String> {
     );
     wait_for("the runner's trust roots", || ready.exists().then_some(()))?;
 
-    // 2. The same install, with roots and confirmed: core 1.0.0 runs and the app connects.
     let o = act(
         main,
         "core_install",
@@ -429,14 +369,12 @@ pub fn run(app: &AppHandle, main: &Webview) -> Result<(), String> {
                "installed": installed(&cores), "source": source}),
     );
 
-    // 3. A bad signature, refused before any dialog; the same route installed 1.0.0 above.
     let detail = refused(main, "core_install", json!({"version": "2.1.0"}))?;
     log(
         "core_bad_signature",
         json!({"refused": true, "detail": detail, "installed": installed(&cores), "running": current(main)?.0}),
     );
 
-    // 4. v1 to v2: the old process is gone, the config the same.
     let before = std::fs::read(&config).map_err(|e| e.to_string())?;
     let o = act(
         main,
@@ -456,7 +394,6 @@ pub fn run(app: &AppHandle, main: &Webview) -> Result<(), String> {
                "installed": installed(&cores)}),
     );
 
-    // 5. A candidate that breaks its config and exits: config restored, 2.0.0 again.
     let o = act(
         main,
         "core_install",
@@ -476,7 +413,6 @@ pub fn run(app: &AppHandle, main: &Webview) -> Result<(), String> {
                "failed": versions["failed"]["version"], "installed": installed(&cores)}),
     );
 
-    // 6. Rollback: unknown refused; cancel changes nothing; confirmed runs 1.0.0.
     let detail = refused(main, "core_rollback", json!({"version": "9.9.9"}))?;
     let (_, pid_before, _) = current(main)?;
     let cancel = act(
@@ -504,7 +440,6 @@ pub fn run(app: &AppHandle, main: &Webview) -> Result<(), String> {
                "config_kept": std::fs::read(&config).ok() == Some(before.clone())}),
     );
 
-    // 7. A custom program: not run until adopted; the adopted copy runs, not the program.
     let set = call(
         main,
         "connection_set",
@@ -516,7 +451,6 @@ pub fn run(app: &AppHandle, main: &Webview) -> Result<(), String> {
         "core_adopt",
         json!({}),
         CONFIRM,
-        // Plain words: the program, and the start of its SHA-256 (the whole one binds the file).
         &[
             ADOPT_QUESTION.into(),
             custom.display().to_string(),
@@ -527,7 +461,6 @@ pub fn run(app: &AppHandle, main: &Webview) -> Result<(), String> {
     let pid_custom = pid.unwrap_or_default();
     let (status, _) = status_version(app);
     let adopted_in_app = in_store(pid_custom, &cores);
-    // While the adopted copy runs, before anything else changes.
     let custom_running = !running(&custom).is_empty();
     let o2 = act(
         main,
@@ -546,8 +479,6 @@ pub fn run(app: &AppHandle, main: &Webview) -> Result<(), String> {
                "back": back, "back_outcome": o2["result"]}),
     );
 
-    // 8. A changed installed version: refused before any dialog; installed again, it runs.
-    // 2.0.0 runs first, so 1.0.0 is the installed version before it, not the running one.
     let o1 = act(
         main,
         "core_install",
@@ -578,7 +509,6 @@ pub fn run(app: &AppHandle, main: &Webview) -> Result<(), String> {
                "reported": reported, "installed": installed(&cores)}),
     );
 
-    // 9. The running version installed again: written anew and run in a new process.
     let (_, pid_before, _) = current(main)?;
     let o = act(
         main,
@@ -603,8 +533,6 @@ pub fn run(app: &AppHandle, main: &Webview) -> Result<(), String> {
 mod tests {
     use super::shown_what;
 
-    /// The dialog's text as the UI driver reads it: its labels, the action's JSON among them,
-    /// with values repeated outside `what`. Only `what` counts, with a Windows path as it is.
     #[test]
     fn only_the_actions_what_counts() {
         let review = serde_json::to_string_pretty(&serde_json::json!({

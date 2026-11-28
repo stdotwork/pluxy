@@ -1,52 +1,3 @@
-//! The router: every call of a native tool's operation passes here, from the window
-//! (`program_call`), from a page (its `native.call` method, which never reaches the window) and
-//! from another tool (a `call` frame on its pipe, `program::Outbound`). Each is decided against
-//! the catalog as it is then (`device::Catalog::main_grant`, `native_grant`, `page_grant`): the
-//! caller's identity is the host's (the window, the page webview's binding, the tool's run),
-//! never the call's. The router sets the call's chain, refuses a call back into the chain and
-//! chains longer than `MAX_CHAIN`, checks the input against the operation's schema, and asks for
-//! a fresh native confirmation of a write- or launch-class call naming the whole chain and the
-//! exact input. Only the window's own direct call, with a native gesture, may use the person's
-//! remembered approval of exactly that launch. A call with a tool hop in its chain is prepared as
-//! an import, and one a page started as a page's Start: neither uses or saves a remembered
-//! approval, and their dialogs offer no Remember. The call then goes to the program host pinned
-//! to the release it was granted for.
-//!
-//! A page's call in flight is cancelled when its package's import consent is revoked or its page
-//! closes, and its answer is delivered only if the call is still granted then. A call cancelled
-//! while its native confirmation is open withdraws the confirmation; a confirmed call is granted
-//! again before it runs. The rules that need no app are in `route_rules.rs`.
-//!
-//! A tool's `jobs` frame asks the host's job service (`jobs.rs`) for the call it serves: the
-//! registrations of a kind it consumes (`device::Catalog::registrations`), to start a job of one
-//! (`job_grant`), or to cancel one of its jobs. A start is decided as a call of the producer's
-//! operation with the consumer as caller: the same chain, input and confirmation rules, pinned to
-//! the producer's release. It is answered with the job's ID at once; the producer's call and the
-//! deliveries to the consumer's deliver operation then run on a thread of the job's own, each
-//! batch granted again first, and the consumer is leased until the job ends.
-//!
-//! An operation's secret fields (`secrets` in its manifest) carry secrets from the vault
-//! (`vault.rs`). The window fills one with a vault secret's ID; a tool, only with a reference it was
-//! given in the call it serves, to an operation its import allows secret references for; a page,
-//! never. A secret or reference anywhere else in an input is refused. A call that delivers a
-//! secret's value, or one the window gives a secret to, asks a native confirmation naming each
-//! secret, even for a read. The target then gets, in each secret field, a new reference bound to
-//! the secret, its release and this call; a `value` field's secret also travels in the call's frame,
-//! and nowhere else. The references end with the call. A client key's binding (`client_keys.rs`:
-//! its tool, its core, and that core still taking it) is checked before the confirmation, and
-//! again before the call is made. A launch's secret that its environment gives to the process it
-//! starts is a delivery to the target too: checked so before the confirmation and the call, and
-//! again whenever the host resolves it (`client_keys::launch_value`), with nothing older standing
-//! for it, and all of a launch's secrets once more right before its spawn (`client_keys::Launches`).
-//!
-//! A launch-class call's confirmation opens the executable and cwd it names; the router keeps them
-//! with the call, with the launch's lifetime, environment request and secrets (`spawn.rs`). The
-//! target, while it serves that call, asks the host to spawn it with a `spawn` frame naming nothing
-//! but the call; the host spawns exactly the confirmed launch, once (`spawner`). A tool's `runtime`
-//! frames reach only its own package's managed runtimes.
-//!
-//! Linux, Windows and macOS, as the program host (`native_stack`).
-
 use crate::confirmation::{self, Authorized, Gesture};
 use crate::device::{self, Grant, Refused};
 use crate::environments::{Environment, Instance, Record};
@@ -65,43 +16,26 @@ mod jobs;
 #[path = "route_rules.rs"]
 mod rules;
 pub use rules::Routes;
-/// How long a call waits for its native confirmation, which closes by itself once it has been
-/// open `confirmation::SHOWN_LIFETIME`.
 const CONFIRMATION: Duration = confirmation::WAIT;
-/// The largest input, as the program host takes it.
 const MAX_INPUT: usize = 64 << 10;
 
-/// The router's record of a call, kept in its `Context`: each hop as native confirmations name
-/// it, and the native gesture the window's own direct call started it with, until a launch uses it.
 struct Origin {
     packages: Vec<confirmation::Package>,
     gesture: Arc<Mutex<Option<Gesture>>>,
-    /// The vault's token of the call: references given in it are bound to it.
     token: u64,
-    /// The launch the call's confirmation authorized, for its target's release, until the target
-    /// spawns it.
     launch: Mutex<Option<(Holder, spawn::Launch)>>,
-    /// A confirmed `disclose` call's one save, for its target's release (`save_frame`): the bytes
-    /// handed to the save service so far, until the target saves them.
     save: Mutex<Option<(Holder, Vec<u8>)>>,
-    /// The remembered approval that authorized the call's launch, or that its confirmation saved.
     approval: Arc<Mutex<Option<String>>>,
-    /// Where the call's target runs (only the window's own call chooses another environment than
-    /// this computer), and the line its native confirmation shows for where the action runs.
     environment: Environment,
     shown: Option<String>,
 }
 
-/// Who fills a call's secret fields: the window, with vault secret IDs; a page, never; a tool,
-/// with references it was given in the call (token) it serves.
 enum Filler {
     Window,
     Page,
     Tool { holder: Holder, call: u64 },
 }
 
-/// A secret field of a call, filled: its vault secret, the secret's label, and whether the target
-/// gets the secret's value (or a reference only).
 struct Filled {
     field: String,
     secret: String,
@@ -125,8 +59,6 @@ fn roots() -> crate::trust::TrustStore {
     crate::trust::TrustStore::current()
 }
 
-/// The window's call of package's operation op with input. With a gesture (a native event
-/// handler's), a launch may use a remembered approval.
 pub fn call_main(
     app: &AppHandle,
     call: program::Call,
@@ -138,8 +70,6 @@ pub fn call_main(
     call_main_launch(app, call, package, op, input, gesture).map(|(v, _)| v)
 }
 
-/// `call_main`, also giving the remembered approval that authorized its launch or that its
-/// confirmation saved (the launcher keeps it with the launch, `launcher.rs`).
 pub fn call_main_launch(
     app: &AppHandle,
     call: program::Call,
@@ -159,17 +89,10 @@ pub fn call_main_launch(
     )
 }
 
-/// The line a call's native confirmation shows above its review for where it runs: shown (the
-/// launcher's, for a launch it starts in WSL through a tool on this computer), else the line of
-/// the WSL environment's record it runs in; none on this computer.
 fn shown_line(shown: Option<String>, record: Option<&Record>) -> Option<String> {
     shown.or_else(|| record.map(Record::confirmation_line))
 }
 
-/// `call_main_launch`, of instance: in a WSL environment the window chose, that the host has a
-/// record of, for a package that runs there (its Linux build installed for WSL), with that
-/// environment's line in the native confirmation; shown is the line to show instead (the
-/// launcher's, for a launch it starts in WSL through a tool on this computer).
 pub fn call_main_in(
     app: &AppHandle,
     call: program::Call,
@@ -180,8 +103,6 @@ pub fn call_main_in(
     shown: Option<String>,
 ) -> Result<(Value, Option<String>), CallError> {
     let package = instance.package.as_str();
-    // The environment's record and its Linux platform, refused before anything starts when the
-    // host does not know it.
     let record = match &instance.environment {
         Environment::Local => None,
         env => Some(
@@ -210,7 +131,6 @@ pub fn call_main_in(
             .unwrap()
             .main_grant(package, op, &roots())
             .map_err(refused)?;
-        // In WSL: the same release's Linux build, checked now, and its declaration of op.
         if let Some(r) = &record {
             let linux =
                 device::admitted_linux_unlocked(&st.device, package, &r.platform(), &roots())
@@ -230,10 +150,6 @@ pub fn call_main_in(
         }
         Ok(g)
     };
-    // shortcut: the tests check `shown_line` and `native_action` alone, not that this call passes
-    // its line on: it needs the running app's `AppHandle`, which no test can make; test it once
-    // the app has a test harness for its Tauri state, or once this code takes that state instead
-    // of the handle.
     let shown = shown_line(shown, record.as_ref());
     let approval: Arc<Mutex<Option<String>>> = Arc::default();
     let origin = Origin {
@@ -261,7 +177,6 @@ pub fn call_main_in(
     Ok((out, approval))
 }
 
-/// The router the program host gives tools' own calls to.
 pub fn route(app: AppHandle) -> program::Route {
     Arc::new(move |o| outbound(&app, o))
 }
@@ -301,7 +216,6 @@ fn outbound(app: &AppHandle, o: Outbound) -> Result<Value, CallError> {
     packages.push(caller.package());
     let origin = Origin {
         packages,
-        // A call through a tool never uses a gesture: it is an import.
         gesture: Arc::new(Mutex::new(None)),
         token: 0,
         launch: Mutex::new(None),
@@ -318,7 +232,6 @@ fn outbound(app: &AppHandle, o: Outbound) -> Result<Value, CallError> {
         },
         call: parent.token,
     };
-    // Registered like any call, so `cancel_all` reaches it too.
     let call = app.state::<App>().programs.begin_call(None)?;
     let regrant = || grant().map(|(g, _)| g);
     dispatch(
@@ -326,8 +239,6 @@ fn outbound(app: &AppHandle, o: Outbound) -> Result<Value, CallError> {
     )
 }
 
-/// A page's `native.call` with params `{package, op, input}`, call id of page label's document
-/// generation: answered to the page, never through the window.
 pub fn call_page(app: &AppHandle, label: &str, generation: &str, id: &str, params: &Value) {
     let outcome = page_call(app, label, params);
     let msg = match outcome {
@@ -383,7 +294,6 @@ fn page_call(app: &AppHandle, label: &str, params: &Value) -> Result<Value, Call
             .page_grant((&caller, &sha256), package, op, &roots())
             .map_err(refused)
     };
-    // Registered before it is granted (`rules::page_call`), so no revocation slips between.
     let r = rules::page_call(
         &st.routes,
         &caller,
@@ -430,25 +340,19 @@ fn page_call(app: &AppHandle, label: &str, params: &Value) -> Result<Value, Call
             })
         },
     );
-    // Changed while it ran: nothing it answered is delivered.
     grant()?;
     r
 }
 
-/// The release digest of a device page's folder, `asset_url(caller, digest, "")`.
 fn release_of(caller: &str, folder: &str) -> Option<String> {
     let digest = folder.trim_end_matches('/').rsplit('/').next()?;
     (device::asset_url(caller, digest, "") == folder).then(|| digest.to_string())
 }
 
-/// Whether the target gets f's secret itself: a `value` field's, or a launch's secret field whose
-/// secret its environment request gives to the process it starts.
 fn delivered(f: &Filled, request: Option<&spawn::Request>) -> bool {
     f.value || request.is_some_and(|r| r.delivers(&f.field))
 }
 
-/// The one refusal of an input that is not valid for grant's operation, whatever is wrong with it:
-/// it does not say whether a string was a secret's value or a reference.
 fn invalid_input(grant: &Grant) -> CallError {
     fail(
         "invalid_request",
@@ -460,8 +364,6 @@ fn invalid_input(grant: &Grant) -> CallError {
     )
 }
 
-/// The secret fields filler fills in input, for grant's operation; refused when a secret or a
-/// reference is anywhere else in it, or filler may not fill them so.
 fn secret_fields(
     vault: &Vault,
     grant: &Grant,
@@ -480,7 +382,6 @@ fn secret_fields(
         let Some(how) = grant.op.secrets.get(field) else {
             continue;
         };
-        // The input schema makes each secret field a string.
         let s = v.as_str().ok_or_else(|| invalid_input(grant))?;
         let secret = match filler {
             Filler::Window => vault.secret(s).map(|x| x.id).ok_or_else(|| {
@@ -519,10 +420,6 @@ fn secret_fields(
     Ok(filled)
 }
 
-/// Checks input against grant's operation and its secret fields, has a write, a launch or a
-/// secret's delivery confirmed, grants it again once confirmed (regrant must give the same release
-/// and operation), and calls it in a context with chain and origin, pinned to the granted release,
-/// with each secret field holding a new reference for the target.
 #[allow(clippy::too_many_arguments)]
 fn dispatch(
     app: &AppHandle,
@@ -546,14 +443,11 @@ fn dispatch(
         &call.cancelled_by(&cancel),
     )?;
     let vault = Arc::clone(&app.state::<App>().vault);
-    // Each client key again now, its value's core too: the connection, the core or the vault may
-    // have changed meanwhile.
     let request = launch.as_ref().map(|l| &l.request);
     for f in &filled {
         let deliver = delivered(f, request);
         crate::client_keys::admit(app, &f.secret, &f.label, grant.target.id(), false, deliver)?;
     }
-    // Each secret field gets a reference for the target's release, in this call.
     let token = vault.begin_call();
     origin.token = token;
     let holder = Holder {
@@ -562,7 +456,6 @@ fn dispatch(
         generation: grant.target.installed_at(),
     };
     *origin.launch.lock().unwrap() = launch.map(|l| (holder.clone(), l));
-    // A disclose call, confirmed: its target may save one file of what it shows.
     if grant.op.effect == "disclose" {
         *origin.save.lock().unwrap() = Some((holder.clone(), Vec::new()));
     }
@@ -609,10 +502,6 @@ fn dispatch(
     r
 }
 
-/// Checks input against grant's operation and the secret fields filler fills in it, has a write,
-/// a launch or a secret's delivery confirmed (a cancel withdraws the confirmation), and grants it
-/// again once confirmed: regrant must give the same release and operation. Gives the fields filled,
-/// and a launch's confirmed spawn (`authorize`).
 #[allow(clippy::too_many_arguments)]
 fn checked(
     app: &AppHandle,
@@ -634,7 +523,6 @@ fn checked(
         .map_err(|_| invalid_input(grant))?;
     let vault = Arc::clone(&app.state::<App>().vault);
     let filled = secret_fields(&vault, grant, input, filler)?;
-    // A launch gives the secrets its environment names to the process it starts.
     let request = if grant.op.effect == "launch" {
         let (_, r) = spawn::parse(input, &|f| filled.iter().any(|x| x.field == f))
             .map_err(|e| fail("invalid_request", e))?;
@@ -652,14 +540,12 @@ fn checked(
             delivered(f, request.as_ref()),
         )?;
     }
-    // A secret's value delivered, or any secret the window gives, is the person's decision.
     let ask = filled
         .iter()
         .any(|f| f.value || matches!(filler, Filler::Window));
     let preparation = rules::preparation(chain);
     let (asked, launch) = authorize(app, grant, origin, preparation, input, &filled, ask, cancel)?;
     if asked {
-        // Asked: the catalog may have changed while the person answered.
         let now = regrant()?;
         if now.target != grant.target || now.op != grant.op {
             return Err(fail(
@@ -675,7 +561,6 @@ fn checked(
     Ok((filled, launch))
 }
 
-/// Consumer caller's request to the host's job service, as o names it.
 fn jobs_request(
     app: &AppHandle,
     o: &Outbound,
@@ -707,9 +592,6 @@ fn jobs_request(
     }
 }
 
-/// Consumer caller's start of a job of `kind`, of the registration o's input names (`package`,
-/// `sha256`, `generation`), with `input`: granted and confirmed as a call of the producer's
-/// operation, then answered with the job's ID while the job runs on a thread of its own.
 fn start_job(
     app: &AppHandle,
     o: &Outbound,
@@ -731,8 +613,6 @@ fn start_job(
             .job_grant(caller, &kind, (producer, sha256, generation), &roots())
             .map_err(refused)
     };
-    // Counted, and reachable by a revocation, before it is granted and confirmed: the bounds hold
-    // for the confirmations too, and a change while it starts refuses it.
     let (job, (g, chain, origin, input, lease)) =
         st.routes
             .jobs
@@ -743,7 +623,6 @@ fn start_job(
                 packages.push(g.consumer.package());
                 let origin = Origin {
                     packages,
-                    // A job is started by a tool: it never uses a gesture.
                     gesture: Arc::new(Mutex::new(None)),
                     token: 0,
                     launch: Mutex::new(None),
@@ -753,8 +632,6 @@ fn start_job(
                     shown: None,
                 };
                 let input = i["input"].clone();
-                // A job's operation has no secret fields (`device::Catalog` refuses them at install),
-                // so a secret or reference anywhere in its input is refused here.
                 let filler = Filler::Tool {
                     holder: Holder {
                         id: caller.0.into(),
@@ -763,7 +640,6 @@ fn start_job(
                     },
                     call: parent.token,
                 };
-                // A job's call never spawns: its launch would have no call to be spawned for.
                 if g.producer.op.effect == "launch" {
                     return Err(fail(
                         "permission",
@@ -778,13 +654,11 @@ fn start_job(
                     &origin,
                     &filler,
                     &input,
-                    // The parent call's cancel, and the job's: a revocation closes the confirmation.
                     &o.cancel.with(job_cancel),
                 )?;
                 if !filled.is_empty() {
                     return Err(fail("permission", "a job's operation takes no secrets"));
                 }
-                // The consumer stays up for the job's deliveries.
                 let lease = st.programs.lease(caller.0)?;
                 Ok((g, chain, origin, input, lease))
             })?;
@@ -804,9 +678,6 @@ fn start_job(
     Ok(json!({"job": id}))
 }
 
-/// Runs job of kind: the producer's call, as g grants it in chain, beside the pump delivering
-/// its batches and its end to the consumer's deliver operation, each delivery pinned to the
-/// consumer's release, with the job's chain and then the producer as its chain.
 fn run_job(
     app: &AppHandle,
     job: &Arc<jobs::Job>,
@@ -847,7 +718,6 @@ fn run_job(
     };
     let op = g.producer.op.id.clone();
     let producer = p.0.clone();
-    // Both sides still the releases it was granted for.
     let valid = || {
         st.device
             .lock()
@@ -865,9 +735,6 @@ fn run_job(
     };
     let vault = Arc::clone(&st.vault);
     let deliver = |mut envelope: Value, end: bool| {
-        // A deliver operation has no secret fields: a secret or reference a producer put in a
-        // batch is refused like any input's, which ends the job; an end that holds one is
-        // delivered as failed, without it.
         if rules::stray_secret(&envelope, &|_| false, &|s| vault.carries(s)) {
             let e = fail(
                 "invalid_request",
@@ -897,11 +764,9 @@ fn run_job(
                 shown: None,
             }),
             feed: None,
-            // A consumer busy past the startup limit fails the job rather than hold it.
             turn_bounded: true,
             secrets: Vec::new(),
         };
-        // A batch's delivery ends with the job; its end is delivered after.
         let cancel = if end {
             Cancel::default()
         } else {
@@ -947,7 +812,6 @@ fn run_job(
     });
 }
 
-/// The launch a launch-class input names.
 fn launch_of(
     input: &Value,
     executor: &confirmation::Package,
@@ -967,11 +831,6 @@ fn launch_of(
                 .collect::<Option<Vec<_>>>()
         })
         .ok_or_else(|| fail("invalid_request", "a launch names its argv, as strings"))?;
-    // The program a terminal runs: bound as the executable is, and it must be what argv runs,
-    // since the spawn checks it as that (`spawn::command`): on Linux the argument right after the
-    // terminal's exec flag (`-e`, `-x` or `--`, the first argument), on macOS the one right after
-    // `--` (the execution program's terminal mode); elsewhere one of argv. A launch that names no
-    // program is not checked as a terminal's: the app has no list of terminals.
     let program = match input.get("program") {
         None => None,
         Some(v) => {
@@ -1006,8 +865,6 @@ fn launch_of(
             Some(PathBuf::from(p))
         }
     };
-    // The file it opens, which must be what argv names, and the folder it must be inside: the
-    // confirmation resolves, shows and binds both.
     let opens = match (input.get("file"), input.get("within")) {
         (None, None) => None,
         (Some(f), Some(w)) => {
@@ -1046,14 +903,12 @@ fn launch_of(
         opens,
         terminal_adapter: executor.clone(),
         adapter_program: Some(adapter.to_path_buf()),
-        // The caller sets them from the launch's environment request (`spawn::parse`).
         environment_revision: String::new(),
         environment_review: vec![],
         secret_uses: vec![],
     })
 }
 
-/// What a confirmation says of a call's secret fields.
 fn secret_text(target: &str, filled: &[Filled]) -> String {
     if filled.is_empty() {
         return String::new();
@@ -1077,14 +932,6 @@ fn secret_text(target: &str, filled: &[Filled]) -> String {
     format!(" Secrets: {}.", each.join("; "))
 }
 
-/// A read goes ahead, unless secret (a secret's delivery) asks. A write, launch or disclose (any
-/// effect but an exact read) needs the person's native confirmation of the whole chain and the
-/// exact input, and of the secrets filled, now; a launch the window made directly, with a native gesture, may use a remembered approval
-/// of exactly that instead, the same secrets' IDs included (a launch's secrets are references,
-/// never values). A call with a tool hop is prepared as an import (a secret's delivery
-/// to a tool through another included): it always asks, and its dialog offers no Remember. A
-/// cancel while the confirmation is open withdraws it. Whether it asked, and a launch's confirmed
-/// spawn: what the confirmation opened, with the launch's lifetime, environment and secrets.
 #[allow(clippy::too_many_arguments)]
 fn authorize(
     app: &AppHandle,
@@ -1097,16 +944,12 @@ fn authorize(
     cancel: &Cancel,
 ) -> Result<(bool, Option<spawn::Launch>), CallError> {
     let effect = grant.op.effect.as_str();
-    // Only an exact read goes ahead unasked: write, launch, disclose and anything else ask.
     if !crate::device::asks_each_call(effect) && !secret {
         return Ok((false, None));
     }
     let executor = grant.target.package();
-    // A launch's lifetime and environment request, from its input: shown and confirmed with it.
     let mut spawning = None;
     let launch = if effect == "launch" {
-        // Manifests refuse it too: a launch hands over no value, so a remembered launch approval
-        // (bound to its secrets' IDs below) never stands for a value's delivery.
         if filled.iter().any(|f| f.value) {
             return Err(fail(
                 "permission",
@@ -1116,9 +959,6 @@ fn authorize(
         let mut l = launch_of(input, &executor, grant.target.program())?;
         let (lifetime, mut request) = spawn::parse(input, &|f| filled.iter().any(|x| x.field == f))
             .map_err(|e| fail("invalid_request", e))?;
-        // A launch that opens a file has a fixed shape (the confirmation checks the rest): the
-        // launch environment as it is, with only absolute PATH entries, detached, nothing on its
-        // stdin and no secrets, so no variable can steer the opener to another program.
         if l.opens.is_some() {
             if request != spawn::Request::default()
                 || !filled.is_empty()
@@ -1131,9 +971,6 @@ fn authorize(
             }
             request.absolute_path = true;
         }
-        // Names, set values, "inherited", "removed" and secrets' labels: never a secret's value
-        // or an inherited value. A changed request is a changed revision, so a remembered
-        // approval of another one does not stand for it.
         l.environment_review = request.review(&|field| {
             filled
                 .iter()
@@ -1164,7 +1001,6 @@ fn authorize(
             l.argv.clone(),
             stdin,
         ));
-        // A remembered launch is bound to the secrets it uses too.
         l.secret_uses = filled
             .iter()
             .map(|f| confirmation::SecretUse {
@@ -1204,9 +1040,7 @@ fn authorize(
     let headline = grant.headline(&secrets, &action.chain, program);
     let refuse = |e: String| fail("permission", e);
     let st = app.state::<App>();
-    // A page's or an import's confirmation is queued with the page limits and never remembered.
     let page = preparation != rules::Preparation::Main;
-    // The rate and pending limits first, then any executable hashed without the lock.
     st.confirmations
         .lock()
         .unwrap()
@@ -1238,7 +1072,6 @@ fn authorize(
         id
     } else {
         let mut c = st.confirmations.lock().unwrap();
-        // Only a launch's confirmation may be remembered: no other effect looks one up.
         let gesture = origin
             .gesture
             .lock()
@@ -1274,8 +1107,6 @@ fn authorize(
     Ok((true, spawnable(spawning, a)))
 }
 
-/// What a launch's input asked: its lifetime, environment request, secrets (variable name, vault
-/// secret ID), executable as named, argv and its stdin secret's vault ID.
 type Spawning = (
     Lifetime,
     spawn::Request,
@@ -1285,9 +1116,6 @@ type Spawning = (
     Option<String>,
 );
 
-/// The native confirmation of a call from origin to a native tool (executor): what it does, the
-/// chain that asked, its launch if any, and the line of where it runs (`shown_line`), which a
-/// remembered approval names too.
 fn native_action(
     origin: &Origin,
     what: String,
@@ -1305,7 +1133,6 @@ fn native_action(
     }
 }
 
-/// A launch's spawn, from what its confirmation opened (a) and what its input asked.
 fn spawnable(spawning: Option<Spawning>, a: Authorized) -> Option<spawn::Launch> {
     let (lifetime, request, secrets, named, argv, stdin) = spawning?;
     a.executable()?;
@@ -1321,16 +1148,10 @@ fn spawnable(spawning: Option<Spawning>, a: Authorized) -> Option<spawn::Launch>
     })
 }
 
-/// The host's spawn service for tools' `spawn` and `runtime` frames (`program::Host::set_spawner`).
 pub fn spawner(app: AppHandle) -> program::Spawner {
     Arc::new(move |tool, context, frame, cancel| spawn_frame(&app, tool, context, frame, cancel))
 }
 
-/// Tool's `spawn` frame spawns the launch the call it serves (context) confirmed, once, if that
-/// launch was confirmed for the tool's own release and the call (or the request) was not
-/// cancelled; its `runtime` frame looks at, lists, stops or restarts its own package's managed
-/// runtimes. Either is refused unless the tool still runs its package's admitted release, as its
-/// own calls are.
 fn spawn_frame(
     app: &AppHandle,
     tool: &Hop,
@@ -1372,16 +1193,12 @@ fn spawn_frame(
                 "the launch was confirmed for another release",
             ));
         }
-        // A page closed, a consent revoked, the window closed or the tool's own cancel since the
-        // confirmation: nothing starts.
         if cancel.is_set() {
             return Err(fail(
                 "cancelled",
                 "the call it serves, or the request, was cancelled",
             ));
         }
-        // Each secret checked as a delivery to this tool now, as the host gives it to the process,
-        // and all of them once more right before the spawn.
         let values = crate::client_keys::Launches(app.clone());
         return match launch.lifetime {
             Lifetime::Detached => spawn::detached(&launch, id, &values)
@@ -1402,7 +1219,6 @@ fn spawn_frame(
             format!("a runtime request's op is status, list, stop or restart, not {op:?}"),
         ));
     }
-    // Another package's runtime is as unknown as one that never was.
     let status = rt.status(id, runtime).map_err(|e| fail("not_found", e))?;
     match op {
         "stop" => rt.stop(id, runtime).map_err(unavailable),
@@ -1411,21 +1227,11 @@ fn spawn_frame(
     }
 }
 
-/// The host's save service for tools' `files` frames (`program::Host::set_saver`). Linux only for
-/// now: the save dialog (`savefile.rs`) is GTK's; elsewhere the host has none and refuses the
-/// frames ("this host saves no files").
 #[cfg(target_os = "linux")]
 pub fn saver(app: AppHandle) -> program::Saver {
     Arc::new(move |tool, context, frame, cancel| save_frame(&app, tool, context, frame, cancel))
 }
 
-/// Tool's `files` frame, for a call it serves (context) whose operation's effect is `disclose`,
-/// confirmed for the tool's own release: `append` adds bytes (`{"offset", "data"}`: base64, at the
-/// size so far, at most `savefile::MAX_BYTES` in all), and `save` (`{"name"}`, a suggested file
-/// name) asks the person where to save them in the native save dialog, titled with the tool's
-/// package, and saves them there. One save per call: once asked, the call's bytes are gone, whatever
-/// the answer. Refused unless the tool still runs its package's admitted release, as its own calls
-/// are; a page or tool never names the path.
 #[cfg(target_os = "linux")]
 fn save_frame(
     app: &AppHandle,
@@ -1503,7 +1309,6 @@ fn save_frame(
                 .decode(data)
                 .map_err(|_| fail("invalid_request", "an append's data is not base64"))?;
             if bytes.len() + more.len() > crate::savefile::MAX_BYTES {
-                // Too much: nothing of it is saved.
                 *slot = None;
                 return Err(fail(
                     "invalid_request",
@@ -1536,8 +1341,6 @@ fn save_frame(
                 cancel.is_set()
             })
             .map_err(|e| fail("unavailable", e))?;
-            // The tool must still run its package's admitted release once the person answered: a
-            // release disabled, removed or swapped out meanwhile saves nothing.
             let current = || {
                 app.state::<App>()
                     .device
@@ -1563,14 +1366,10 @@ fn save_frame(
     }
 }
 
-/// Waits for the person's answer to the native confirmation of prepared action id, which its
-/// dialog's own handler leaves for native code, and spends its single-use token. Once cancel is
-/// set, the confirmation is withdrawn and its dialog closes.
 pub(crate) fn confirmed(app: &AppHandle, id: &str, cancel: &Cancel) -> Result<(), String> {
     confirmed_authorized(app, id, cancel).map(|_| ())
 }
 
-/// `confirmed`, giving what the confirmation opened.
 fn confirmed_authorized(app: &AppHandle, id: &str, cancel: &Cancel) -> Result<Authorized, String> {
     let st = app.state::<App>();
     let outcome = rules::wait(
@@ -1590,8 +1389,6 @@ fn confirmed_authorized(app: &AppHandle, id: &str, cancel: &Cancel) -> Result<Au
 mod tests {
     use super::*;
 
-    /// A call in WSL: its confirmation shows the record's line (or the launcher's own, for a
-    /// launch it starts there), and one on this computer shows none.
     #[test]
     fn a_call_in_wsl_shows_where_it_runs_in_its_confirmation() {
         let bob = Record::from_check(
@@ -1625,8 +1422,6 @@ mod tests {
         assert_eq!(action(&here).environment, None);
     }
 
-    /// A terminal launch's program is the argument its terminal runs, the one the spawn checks:
-    /// on Linux right after the terminal's flag, on macOS right after `--`.
     #[cfg(unix)]
     #[test]
     fn a_launchs_program_must_be_the_argument_its_terminal_runs() {
@@ -1651,7 +1446,6 @@ mod tests {
             json!(["-e", "/bin/agent", "/bin/other"]),
             json!(["-e", "/bin/other", "/bin/agent"]),
         );
-        // Right after a flag that is not the exec flag: the terminal runs what follows `--`.
         #[cfg(target_os = "linux")]
         {
             let e = launch(
@@ -1716,14 +1510,10 @@ mod tests {
             label: "a key".into(),
             value,
         };
-        // Given to the process, in its environment or on its stdin: a delivery, checked as one at
-        // the call and at the spawn.
         assert!(delivered(&filled("key", false), Some(&request)));
         assert!(delivered(&filled("bridge", false), Some(&request)));
-        // A reference the tool only holds, and any field of a call that is not a launch.
         assert!(!delivered(&filled("other", false), Some(&request)));
         assert!(!delivered(&filled("key", false), None));
-        // A value field's secret is always delivered.
         assert!(delivered(&filled("key", true), None));
     }
 }

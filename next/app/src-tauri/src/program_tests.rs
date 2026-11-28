@@ -1,12 +1,3 @@
-//! The program host against real processes: the fixture tool (`examples/program_fixture`) runs
-//! as this test program. When the host starts it, with the contract's environment, the hook
-//! below runs the fixture before any test does; each test's package folder holds a link to this
-//! program as its tool, its manifest, and a `fixture.json` that makes the fixture misbehave.
-//!
-//! The lifetime checks (`lifetime_*`, at the end) run on Linux, macOS and Windows: the tool host
-//! and the spawn service (`spawn.rs`) together, with the fixture's heartbeat as the managed
-//! runtime and the detached launch.
-
 use super::*;
 use crate::spawn::{Launch, Lifetime, Runtimes, Values};
 use std::collections::{BTreeMap, BTreeSet};
@@ -27,8 +18,6 @@ static FIXTURE: extern "C" fn() = {
             let dir = std::env::var_os(LIFETIME_DIR).unwrap_or_default();
             lifetime_host(&role.to_string_lossy(), Path::new(&dir));
         }
-        // The spawn tests' agent (`spawn_tests.rs`) is started with `AGENT` as its first argument,
-        // the lifetime checks' heartbeat with `HEARTBEAT`.
         let first = |prefix: &str| {
             #[cfg(target_os = "linux")]
             return std::fs::read("/proc/self/cmdline").is_ok_and(|c| {
@@ -130,20 +119,14 @@ fn operations() -> Vec<Operation> {
     ]
 }
 
-/// The host-private services, as the unit tests see them: SECRET is redacted, journals are kept
-/// in memory, and each vault frame is recorded with the call's operation and, in describe, the
-/// journals the tool was told of.
 #[derive(Default)]
 struct Stub {
     journals: Mutex<Vec<Value>>,
     frames: Mutex<Vec<Frame>>,
-    /// journal.end is refused: the journal stays open.
     keep_open: bool,
-    /// The journals cannot be read.
     unreadable: bool,
 }
 
-/// A vault frame a Stub was sent: its op, the call's operation, the journals describe was told of.
 type Frame = (String, String, Option<Vec<String>>);
 
 impl Private for Stub {
@@ -193,15 +176,12 @@ impl Private for Stub {
     }
 }
 
-/// host with a Stub as its host-private services.
 fn private(h: &Host, stub: Stub) -> Arc<Stub> {
     let stub = Arc::new(stub);
     h.set_private(Arc::clone(&stub) as Arc<dyn Private>);
     stub
 }
 
-/// One copy of this test program in the temporary folder, for the package folders there to link
-/// to: named by its digest, so each build of it is copied once, however often the tests run.
 #[cfg(windows)]
 fn this_program_in_temp() -> &'static Path {
     static COPY: OnceLock<PathBuf> = OnceLock::new();
@@ -213,7 +193,6 @@ fn this_program_in_temp() -> &'static Path {
         if !copy.exists() {
             let part = with(&copy, &crate::managed::random_key());
             std::fs::copy(std::env::current_exe().unwrap(), &part).unwrap();
-            // Another test run may have put it there meanwhile: the same bytes.
             if std::fs::rename(&part, &copy).is_err() {
                 let _ = std::fs::remove_file(&part);
             }
@@ -222,12 +201,10 @@ fn this_program_in_temp() -> &'static Path {
     })
 }
 
-/// A package folder for the fixture, misbehaving as mode says (null: not at all).
 fn package(mode: Value) -> Spec {
     release(mode, "1.0.0", 1)
 }
 
-/// `package`, for release version with generation.
 fn release(mode: Value, version: &str, generation: u64) -> Spec {
     let mut rnd = [0u8; 8];
     getrandom::fill(&mut rnd).unwrap();
@@ -252,8 +229,6 @@ fn release(mode: Value, version: &str, generation: u64) -> Spec {
     let program = dir.join("bin").join("tool");
     #[cfg(unix)]
     std::os::unix::fs::symlink(std::env::current_exe().unwrap(), &program).unwrap();
-    // Windows runs programs only (`.exe`): a hard link of this test program, made from one copy
-    // of it in the temporary folder, which can be on another drive than the program.
     #[cfg(windows)]
     let program = dir.join("bin").join("tool.exe");
     #[cfg(windows)]
@@ -272,7 +247,6 @@ fn release(mode: Value, version: &str, generation: u64) -> Spec {
     }
 }
 
-/// A package folder, removed with the host that holds it.
 struct Folder(PathBuf);
 
 impl Drop for Folder {
@@ -281,7 +255,6 @@ impl Drop for Folder {
     }
 }
 
-/// A host whose record for ID is spec; each start first runs before, given the ID.
 fn host_gated(spec: Spec, limits: Limits, before: impl Fn(&str) + Send + Sync + 'static) -> Host {
     let folder = Folder(spec.dir.clone());
     Host::for_tests(
@@ -303,7 +276,6 @@ fn host_for(spec: Spec, limits: Limits) -> Host {
     host_gated(spec, limits, |_| {})
 }
 
-/// A host whose starts each wait for a message on the sender it gives.
 fn gated(mode: Value) -> (Arc<Host>, mpsc::Sender<()>) {
     let (tx, rx) = mpsc::channel::<()>();
     let rx = Mutex::new(rx);
@@ -323,7 +295,6 @@ fn summary(h: &Host, items: &[&str]) -> Result<Value, CallError> {
     h.call(ID, "summary", json!({"items": items}), None)
 }
 
-/// Whether process pid runs (a zombie does not). A look, never a signal.
 #[cfg(target_os = "linux")]
 fn alive(pid: u64) -> bool {
     std::fs::read_to_string(format!("/proc/{pid}/stat"))
@@ -348,8 +319,6 @@ fn alive(pid: u64) -> bool {
     n == size && info.pbi_status != libc::SZOMB
 }
 
-/// Process pid, opened with access only: rights to look at it (to wait for it, to query it),
-/// none that could end it. None when there is no such process.
 #[cfg(windows)]
 fn look_at(pid: u64, access: u32) -> Option<std::os::windows::io::OwnedHandle> {
     use std::os::windows::io::{FromRawHandle, OwnedHandle};
@@ -379,7 +348,6 @@ fn pids(v: &Value) -> (u64, u64) {
     (v["pid"].as_u64().unwrap(), v["child"].as_u64().unwrap())
 }
 
-/// Its result, once it ends within secs.
 fn joined<T>(t: std::thread::JoinHandle<T>, secs: u64, what: &str) -> T {
     until(what, secs, || t.is_finished());
     t.join().unwrap()
@@ -390,7 +358,6 @@ fn spawn_summary(h: &Arc<Host>) -> std::thread::JoinHandle<Result<Value, CallErr
     std::thread::spawn(move || summary(&h, &[]))
 }
 
-/// The tool's current run, to see its turn.
 fn run_of(h: &Host) -> Option<Arc<Run>> {
     h.0.slots().get(ID).and_then(|s| s.run.clone())
 }
@@ -438,7 +405,6 @@ fn concurrent_calls_start_one_tool_with_only_the_contract() {
     assert_eq!((s.state, s.pid), ("ready", Some(pid as u32)));
     assert!(alive(child));
     h.stop_all();
-    // Reaped; it ended its child as it exited.
     assert!(!alive(pid));
     until("its child to go", 5, || !alive(child));
     assert_eq!(h.status(ID).state, "stopped");
@@ -523,8 +489,6 @@ fn an_unanswered_cancel_stops_the_tool() {
         "{e}"
     );
     until("the tool to go", 5, || !alive(pid) && !alive(child));
-    // The host records the end once its supervisor has reaped the tool, which can come after
-    // the processes are gone: wait for the state, not a single read.
     until("the crashed state", 5, || h.status(ID).state == "crashed");
 }
 
@@ -558,7 +522,6 @@ fn calls_are_checked_before_they_reach_the_tool() {
             .code,
         "invalid_request"
     );
-    // None of them started it, or reached it: its first call is this one.
     assert_eq!(h.status(ID).pid, None, "a refused call started the tool");
     assert_eq!(summary(&h, &[]).unwrap()["calls"], 1);
     h.stop_all();
@@ -616,7 +579,6 @@ fn a_mismatched_hello_or_describe_is_incompatible_until_stopped() {
         assert!(e.message.contains("incompatible"), "{mode}: {e}");
         let s = h.status(ID);
         assert_eq!((s.state, s.pid), ("incompatible", None), "{mode}");
-        // No new start until its package changes.
         let again = summary(&h, &[]).unwrap_err();
         assert!(again.message.contains("incompatible"), "{again}");
         h.stop(ID);
@@ -647,7 +609,6 @@ fn a_crash_fails_the_call_and_the_next_call_starts_it_again() {
     until("the crash", 5, || h.status(ID).state == "crashed");
     until("its child to go", 5, || !alive(child));
     assert!(h.status(ID).last.unwrap().contains("exited"));
-    // After the backoff, a call starts it again.
     std::thread::sleep(fast().backoff);
     assert_ne!(summary(&h, &[]).unwrap()["pid"], pid);
     h.stop_all();
@@ -664,9 +625,6 @@ fn a_tool_that_ignores_the_end_of_its_input_is_killed_after_the_grace() {
     until("the reap", 5, || h.status(ID).state == "stopped");
 }
 
-/// On macOS a native tool never runs below a folder the `admin` group may write
-/// (`owned::Writers::Nobody`). The program is a copy of this test program (a link would resolve
-/// to it outside the folder), which would otherwise start and answer.
 #[cfg(target_os = "macos")]
 #[test]
 fn on_macos_a_tool_below_a_folder_the_admin_group_may_write_does_not_start() {
@@ -838,7 +796,6 @@ fn the_schema_subset_checks_what_it_supports_and_refuses_the_rest() {
     assert!(supported(&deep).is_err());
 }
 
-/// Starts a call of op on its own thread.
 fn call_in_thread(
     h: &Arc<Host>,
     op: &'static str,
@@ -868,7 +825,6 @@ fn crashes_back_off_then_quarantine_until_the_package_changes() {
             break;
         }
         assert_eq!(s.state, "crashed", "{s:?}");
-        // A call during the backoff is refused and starts nothing.
         let wait = retry_in(&h);
         waits.push(wait);
         let e = summary(&h, &[]).unwrap_err();
@@ -877,8 +833,6 @@ fn crashes_back_off_then_quarantine_until_the_package_changes() {
         assert!(!alive(pid));
         std::thread::sleep(wait + Duration::from_millis(50));
     }
-    // 300 ms doubling, up to 1200 ms: what is left of it once the crash is seen, which takes
-    // longer on a loaded runner (up to 160 ms seen on macOS), still tells each step apart.
     let expect = [300u64, 600, 1200, 1200];
     for (w, e) in waits.iter().zip(expect) {
         assert!(
@@ -887,19 +841,16 @@ fn crashes_back_off_then_quarantine_until_the_package_changes() {
             "{waits:?}"
         );
     }
-    // Quarantined: no start, however long one waits.
     std::thread::sleep(fast().backoff_max);
     let e = summary(&h, &[]).unwrap_err();
     assert!(e.message.contains("quarantined after 5 crashes"), "{e}");
     assert_eq!(h.status(ID).pid, None);
-    // Its package changed: a new count.
     h.stop(ID);
     assert_eq!((h.status(ID).state, h.status(ID).crashes), ("idle", 0));
     assert_eq!(summary(&h, &[]).unwrap()["calls"], 1);
     h.stop_all();
 }
 
-/// What a router stub saw of a tool's own call.
 #[derive(Debug, Clone)]
 struct Seen {
     caller: Hop,
@@ -909,8 +860,6 @@ struct Seen {
     input: Value,
 }
 
-/// A router that records each call and answers {"routed": input}, or, for op "block", waits
-/// until the call is cancelled and says so.
 fn recording(h: &Host) -> Arc<Mutex<Vec<Seen>>> {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let s = Arc::clone(&seen);
@@ -950,7 +899,6 @@ fn a_tools_own_call_goes_to_the_router_with_the_host_chain() {
         json!({"package": "pluxy/other", "op": "read", "input": {"n": 1}}),
     );
     assert_eq!(a["answer"]["output"], json!({"routed": {"n": 1}}), "{a}");
-    // The host's call named the chain; the router saw it and the tool's run as the caller.
     assert_eq!(a["chain"], json!([{"kind": "main"}]));
     let s = seen.lock().unwrap().clone();
     assert_eq!(s.len(), 1);
@@ -1000,7 +948,6 @@ fn a_call_naming_its_caller_chain_or_another_host_call_is_refused() {
         seen.lock().unwrap().is_empty(),
         "the router saw a refused call"
     );
-    // The control, on the same pipe.
     let a = relay(
         &h,
         json!({"package": "pluxy/other", "op": "read", "input": {}}),
@@ -1056,7 +1003,6 @@ fn cancelling_a_call_cancels_the_tools_own_call_for_it() {
     });
     h.cancel("relay-1").unwrap();
     let r = t.join().unwrap().unwrap();
-    // The router saw its call cancelled; the tool answered with what the host told it.
     assert_eq!(r["answer"]["error"]["message"], "cancelled: true", "{r}");
     h.stop_all();
 }
@@ -1077,8 +1023,6 @@ fn a_tool_that_floods_refused_calls_and_reads_no_answer_is_stopped() {
     let e = t.join().unwrap().unwrap_err();
     assert!(e.unknown, "{e}");
     until("the tool to go", 5, || !alive(pid));
-    // The host records why it stopped once its supervisor has reaped the tool, which can come
-    // after the process is gone: wait for the record, not a single read.
     until("the stop to be recorded", 5, || h.status(ID).last.is_some());
     assert!(
         h.status(ID).last.unwrap_or_default().contains("faster"),
@@ -1138,8 +1082,6 @@ fn a_call_allowed_for_another_release_is_refused() {
 #[test]
 fn an_unknown_outcome_is_reported_at_the_next_start_and_never_sent_again() {
     let h = Arc::new(host(json!({"crash_on": "crash"})));
-    // Known outcomes are not unknown: a refusal before sending, the tool's error, a cancel it
-    // answered, a result.
     let refused = h
         .call(ID, "summary", json!({"items": 1}), None)
         .unwrap_err();
@@ -1162,7 +1104,6 @@ fn an_unknown_outcome_is_reported_at_the_next_start_and_never_sent_again() {
 
     let e = h.call(ID, "crash", json!({}), None).unwrap_err();
     assert!(e.unknown && e.message.contains("outcome is unknown"), "{e}");
-    // What the window shows for it (the native swap check matches these words): no protocol code.
     let shown = e.user_message();
     assert!(
         shown.contains("stopped before it answered crash")
@@ -1178,7 +1119,6 @@ fn an_unknown_outcome_is_reported_at_the_next_start_and_never_sent_again() {
         ("crash", 1)
     );
     std::thread::sleep(retry_in(&h));
-    // The next start's describe reports it; the crash call itself is not sent again.
     let again = summary(&h, &[]).unwrap();
     assert_eq!(again["calls"], 1);
     assert_eq!(
@@ -1186,7 +1126,6 @@ fn an_unknown_outcome_is_reported_at_the_next_start_and_never_sent_again() {
         json!([{"id": unknown[0].call, "op": "crash", "generation": 1}])
     );
     assert!(h.status(ID).unknown.is_empty());
-    // Reported once: the start after it reports nothing.
     h.stop(ID);
     until("the stop", 5, || h.status(ID).pid.is_none());
     let third = summary(&h, &[]).unwrap();
@@ -1198,8 +1137,6 @@ fn an_unknown_outcome_is_reported_at_the_next_start_and_never_sent_again() {
 fn a_swap_drains_the_old_release_and_serializes_calls_across_releases() {
     let v1 = package(Value::Null);
     let v2 = release(Value::Null, "1.1.0", 2);
-    // Not stopped for idleness while the old release drains and is reaped, which a loaded machine
-    // can take longer than fast()'s idle delay to do: the swap starts the new one's idle time.
     let h = Arc::new(host_for(
         v1,
         Limits {
@@ -1209,10 +1146,8 @@ fn a_swap_drains_the_old_release_and_serializes_calls_across_releases() {
     ));
     let first = summary(&h, &[]).unwrap();
     let (old, old_child) = pids(&first);
-    // Held through the swap (hashing this test program can take longer than the idle delay).
     let held = h.lease(ID).unwrap();
 
-    // Prepared: started and described, but no call reaches it and the old one serves.
     let p = h.prepare_spec(v2, h.stops(ID)).unwrap();
     let new = u64::from(p.run.pid().unwrap());
     assert!(alive(new));
@@ -1234,7 +1169,6 @@ fn a_swap_drains_the_old_release_and_serializes_calls_across_releases() {
             leases: 1
         }]
     );
-    // The next call goes to the new release, after the old release's call.
     let next = summary(&h, &[]).unwrap();
     let slow = slow.join().unwrap().unwrap();
     assert_eq!(
@@ -1247,7 +1181,6 @@ fn a_swap_drains_the_old_release_and_serializes_calls_across_releases() {
     );
     assert_eq!(next["calls"], 1);
     assert!(next["at"].as_u64().unwrap() >= slow["at"].as_u64().unwrap());
-    // Its last call over, the old release stops and is reaped.
     until("the old release to go", 5, || {
         !alive(old) && !alive(old_child) && h.status(ID).draining.is_empty()
     });
@@ -1261,9 +1194,7 @@ fn a_swap_drains_the_old_release_and_serializes_calls_across_releases() {
 fn a_failed_or_abandoned_candidate_leaves_the_old_release_serving() {
     let h = host(Value::Null);
     let (old, _) = pids(&summary(&h, &[]).unwrap());
-    // Held (hashing this test program can take longer than the idle delay).
     let held = h.lease(ID).unwrap();
-    // Incompatible: refused, reaped, and the old release serves on.
     let mut bad = release(json!({"extra_operation": "more"}), "1.2.0", 3);
     bad.sha256 = "ab".repeat(32);
     let e = h.prepare_spec(bad, h.stops(ID)).err().expect("refused");
@@ -1273,7 +1204,6 @@ fn a_failed_or_abandoned_candidate_leaves_the_old_release_serving() {
         (s.state, s.pid, s.generation),
         ("active", Some(old as u32), Some(1))
     );
-    // Silent until its startup limit: refused the same way.
     let t = Instant::now();
     let e = h
         .prepare_spec(release(json!({"silent": true}), "1.2.0", 3), h.stops(ID))
@@ -1283,14 +1213,12 @@ fn a_failed_or_abandoned_candidate_leaves_the_old_release_serving() {
         e.message.contains("did not say hello") && t.elapsed() >= fast().startup,
         "{e}"
     );
-    // Abandoned (dropped without a switch): stopped.
     let p = h
         .prepare_spec(release(Value::Null, "1.1.0", 2), h.stops(ID))
         .unwrap();
     let cand = u64::from(p.run.pid().unwrap());
     drop(p);
     until("the abandoned candidate to go", 5, || !alive(cand));
-    // Stopped by a package change before its switch: the switch is refused.
     let p = h
         .prepare_spec(release(Value::Null, "1.1.0", 2), h.stops(ID))
         .unwrap();
@@ -1302,7 +1230,6 @@ fn a_failed_or_abandoned_candidate_leaves_the_old_release_serving() {
     until("the stopped candidate to go", 5, || {
         !alive(cand) && !alive(old)
     });
-    // None of them got a call: the old release's next start answers its first.
     let again = summary(&h, &[]).unwrap();
     assert_eq!(
         (again["version"].clone(), again["calls"].clone()),
@@ -1315,8 +1242,6 @@ fn a_failed_or_abandoned_candidate_leaves_the_old_release_serving() {
 fn a_draining_release_is_stopped_at_the_drain_limit() {
     let mut limits = fast();
     limits.drain = Duration::from_millis(500);
-    // The new release is not stopped for idleness while the old one drains: the swap starts its
-    // idle time, and the drain limit and the reap take most of fast()'s idle delay.
     limits.idle = Duration::from_secs(60);
     let h = Arc::new(host_for(package(Value::Null), limits));
     let (old, _) = pids(&summary(&h, &[]).unwrap());
@@ -1335,7 +1260,6 @@ fn a_draining_release_is_stopped_at_the_drain_limit() {
     });
     let u = h.status(ID).unknown;
     assert_eq!((u.len(), u[0].op.as_str(), u[0].generation), (1, "wait", 1));
-    // The release serving now is not crashed by it.
     assert_eq!(h.status(ID).state, "ready");
     assert_eq!(summary(&h, &[]).unwrap()["version"], "1.1.0");
     h.stop_all();
@@ -1345,7 +1269,6 @@ fn a_draining_release_is_stopped_at_the_drain_limit() {
 fn after_stop_all_no_call_starts_a_tool() {
     let h = Arc::new(host(json!({"ignore_eof": true})));
     let (pid, child) = pids(&summary(&h, &[]).unwrap());
-    // A call waiting for the tool to stop, to start it again.
     h.stop(ID);
     assert_eq!(h.status(ID).state, "draining");
     let waiting = spawn_summary(&h);
@@ -1388,8 +1311,6 @@ fn cancel_all_ends_every_call_and_the_tool_stops_when_idle() {
     assert!(!alive(pid));
 }
 
-// Unix only: process groups, which a process may leave (on Windows a tool's job holds it and all
-// it starts, and none of them can leave it).
 #[cfg(unix)]
 #[test]
 fn a_tool_that_leaves_its_group_and_ignores_the_end_of_its_input_is_killed() {
@@ -1423,7 +1344,6 @@ fn calls_waiting_on_a_failed_start_get_its_error() {
         let e = c.join().unwrap().unwrap_err();
         assert!(e.message.contains("did not say hello"), "{e}");
     }
-    // One start, not one after another.
     assert_eq!(starts.load(Ordering::SeqCst), 1);
 }
 
@@ -1432,7 +1352,6 @@ fn calls_waiting_for_a_start_are_bounded() {
     let (h, go) = gated(Value::Null);
     let first = spawn_summary(&h);
     until("the start", 5, || h.status(ID).state == "starting");
-    // Leases: calls would also meet the bound on calls waiting their turn.
     let lease = |h: &Arc<Host>| {
         let h = Arc::clone(h);
         std::thread::spawn(move || h.lease(ID).map(|l| l.run.pid()))
@@ -1469,12 +1388,9 @@ fn a_stop_while_its_record_is_read_starts_nothing() {
     h.stop_all();
 }
 
-// Linux only: the parent-death signal and descriptors read from /proc (the lifetime checks probe
-// for an inherited handle on every platform).
 #[cfg(target_os = "linux")]
 #[test]
 fn the_tool_gets_its_name_the_parent_death_signal_and_no_inherited_descriptor() {
-    // A descriptor the app leaves inheritable, as a library might: dup clears close-on-exec.
     let fd = unsafe { libc::dup(2) };
     assert!(fd > 2);
     let spec = package(Value::Null);
@@ -1491,7 +1407,6 @@ fn the_tool_gets_its_name_the_parent_death_signal_and_no_inherited_descriptor() 
 
 #[test]
 fn a_frame_against_the_contract_breaks_the_pipe() {
-    // Just under the frame limit is a frame.
     let h = host(json!({"pad": MAX_FRAME - 1024}));
     summary(&h, &[]).unwrap();
     h.stop_all();
@@ -1506,7 +1421,6 @@ fn a_frame_against_the_contract_breaks_the_pipe() {
         let last = h.status(ID).last.unwrap();
         assert!(last.contains(why), "{mode}: {last}");
     }
-    // A reply before hello is not taken for one: the tool is crashed, not incompatible.
     let h = host(json!({"before_hello": true}));
     let e = summary(&h, &[]).unwrap_err();
     assert!(e.message.contains("before hello"), "{e}");
@@ -1529,7 +1443,6 @@ fn a_call_waiting_its_turn_ends_when_the_tool_stops() {
     h.stop(ID);
     let e = joined(second, 5, "the waiting call").unwrap_err();
     assert_eq!(e.code, "extension_unavailable", "{e}");
-    // It did not wait for the call ahead of it, which ends only with the kill.
     assert!(!first.is_finished());
     assert_eq!(
         joined(first, 5, "the first call").unwrap_err().code,
@@ -1546,8 +1459,6 @@ fn a_call_after_an_unanswered_cancel_waits_for_a_new_tool() {
     until("the wait call", 5, || h.status(ID).state == "active");
     h.cancel("w-3").unwrap();
     waiting.join().unwrap().unwrap_err();
-    // At once, while the old one is still being stopped: it gets no lease on that one, but waits
-    // for it to go. An unanswered cancel is a crash, so that call meets the backoff.
     let e = summary(&h, &[]).unwrap_err();
     assert!(e.message.contains("may restart it in"), "{e}");
     until("the backoff", 5, || h.status(ID).retry_in_ms.is_none());
@@ -1582,7 +1493,6 @@ fn its_log_rate_is_bounded() {
     });
     let log = h.status(ID).log;
     let n = log.len();
-    // The tail keeps every line; only the log leaves lines out.
     assert_eq!(
         log[n - 3..],
         [
@@ -1641,7 +1551,6 @@ fn a_call_waiting_for_a_start_is_cancelled_at_once() {
     h.cancel_all();
     let e = joined(plain, 5, "the call cancel_all reached").unwrap_err();
     assert_eq!(e.code, "cancelled", "{e}");
-    // The start goes on for the call that made it, which cancel_all reached too.
     go.send(()).unwrap();
     let e = joined(first, 5, "the first call").unwrap_err();
     assert_eq!(e.code, "cancelled", "{e}");
@@ -1663,7 +1572,6 @@ fn a_call_begun_before_cancel_all_never_starts_its_tool() {
 
 #[test]
 fn a_tool_that_exits_after_describe_backs_off_and_is_quarantined() {
-    // Each start describes, then the tool exits: without a backoff, every call restarted it.
     let h = host(json!({"exit_after_describe": true}));
     for n in 1..=5u32 {
         summary(&h, &[]).unwrap_err();
@@ -1674,7 +1582,6 @@ fn a_tool_that_exits_after_describe_backs_off_and_is_quarantined() {
         if n == 5 {
             break;
         }
-        // During the backoff a call is refused and starts nothing.
         let wait = retry_in(&h);
         let e = summary(&h, &[]).unwrap_err();
         assert!(e.message.contains("may restart it in"), "{e}");
@@ -1711,9 +1618,6 @@ fn after_stop_all_no_candidate_starts_and_a_prepared_one_is_reaped() {
 
 #[test]
 fn cancel_all_reaches_a_call_on_a_draining_release() {
-    // The new release is not stopped for idleness: the swap starts its idle time, and fast()'s
-    // idle delay is shorter than a loaded machine can take to reap the old release. Stopped idle,
-    // the package would start again from the record, which names the first release.
     let h = Arc::new(host_for(
         package(Value::Null),
         Limits {
@@ -1761,7 +1665,6 @@ fn what_a_candidate_says_reaches_the_caller_escaped() {
 fn a_stop_after_a_swap_was_staged_refuses_its_candidate() {
     let h = host(Value::Null);
     let (old, _) = pids(&summary(&h, &[]).unwrap());
-    // Staged at this count; then the package changed (disabled, removed) and it was stopped.
     let stops = h.stops(ID);
     h.stop(ID);
     until("the stop", 5, || !alive(old));
@@ -1771,7 +1674,6 @@ fn a_stop_after_a_swap_was_staged_refuses_its_candidate() {
         .expect("refused");
     assert!(e.message.contains("changed"), "{e}");
     assert!(h.0.slots()[ID].candidate.is_none());
-    // A stop of a package that never ran counts too.
     let before = h.stops("pluxy/other");
     h.stop("pluxy/other");
     assert_ne!(h.stops("pluxy/other"), before);
@@ -1786,7 +1688,6 @@ fn unknown_outcomes_go_to_no_candidate_and_wait_for_the_package_turn() {
     assert!(e.unknown, "{e}");
     until("the crash", 5, || h.status(ID).pid.is_none());
     let call = h.status(ID).unknown[0].call.clone();
-    // A swap's candidate may never serve: its describe carries none, and they stay.
     let p = h
         .prepare_spec(
             release(json!({"crash_on": "crash"}), "1.1.0", 2),
@@ -1796,7 +1697,6 @@ fn unknown_outcomes_go_to_no_candidate_and_wait_for_the_package_turn() {
     h.switch(p).unwrap();
     assert_eq!(summary(&h, &[]).unwrap()["reported"], json!([]));
     assert_eq!(h.status(ID).unknown.len(), 1);
-    // The next start's describe carries them only on the package's turn.
     h.stop(ID);
     until("the stop", 5, || h.status(ID).pid.is_none());
     h.0.slots()[ID].gate.turn.lock().unwrap().0 = true;
@@ -1824,7 +1724,6 @@ fn a_clean_stop_ends_the_crashes_in_a_row() {
     assert_eq!(h.status(ID).crashes, 1);
     std::thread::sleep(retry_in(&h) + Duration::from_millis(50));
     summary(&h, &[]).unwrap();
-    // Stopped when idle, with no crash: the next crash is the first in a row.
     until("the idle stop", 5, || h.status(ID).state == "idle");
     assert_eq!(h.status(ID).crashes, 0);
     summary(&h, &[]).unwrap();
@@ -1837,7 +1736,6 @@ fn a_clean_stop_ends_the_crashes_in_a_row() {
 #[test]
 fn a_call_with_a_bounded_turn_gives_up_waiting_for_a_busy_package() {
     let h = Arc::new(host(Value::Null));
-    // A call holds the package's turn longer than the startup limit (3 s here).
     let slow = call_in_thread(&h, "slow", json!({"ms": 4500}));
     until("the slow call", 5, || {
         h.0.slots()
@@ -1867,7 +1765,6 @@ fn a_call_with_a_bounded_turn_gives_up_waiting_for_a_busy_package() {
         "{e} after {:?}",
         started.elapsed()
     );
-    // The control: an ordinary call waits for the turn and is answered.
     assert!(summary(&h, &["a"]).is_ok());
     slow.join().unwrap().unwrap();
     h.stop_all();
@@ -1906,7 +1803,6 @@ fn a_call_delivers_its_secrets_in_its_frame_and_the_tool_reaches_the_vault_only_
             Cancel::default(),
         )
         .unwrap();
-    // The tool had the secret (it wrote it), and its answer and log have it redacted.
     assert_eq!(
         std::fs::read_to_string(&file).unwrap(),
         format!("key={SECRET}\n")
@@ -1925,7 +1821,6 @@ fn a_call_delivers_its_secrets_in_its_frame_and_the_tool_reaches_the_vault_only_
             ("journal.commit".into(), "apply".into(), None),
         ]
     );
-    // A call with no secrets carries none: the tool says so.
     let e = h
         .call(ID, "apply", json!({"key": "r-1", "file": file}), None)
         .unwrap_err();
@@ -1942,8 +1837,6 @@ fn open_journals_go_in_the_next_describe_and_must_be_ended_before_it_serves() {
     std::fs::write(&file, "new").unwrap();
     let journal = json!({"id": "j-7", "op": "apply", "generation": 1, "began": 1,
         "intent": {"file": file, "sha256": sha256_hex(b"new")}});
-    // Reconciled: the file holds what the journal names, so it is ended as committed, in
-    // describe, before the call runs.
     let h = host(Value::Null);
     let stub = private(&h, Stub::default());
     stub.journals.lock().unwrap().push(journal.clone());
@@ -1959,13 +1852,11 @@ fn open_journals_go_in_the_next_describe_and_must_be_ended_before_it_serves() {
         )]
     );
     assert!(stub.journals.lock().unwrap().is_empty());
-    // The next start names none.
     h.stop(ID);
     until("the stop", 5, || h.status(ID).state == "stopped");
     let out = h.call(ID, "report", json!({}), None).unwrap();
     assert_eq!(out["reconciled"], json!([]));
     h.stop_all();
-    // Left open: the start fails, and the call never runs.
     let h = host(Value::Null);
     let stub = private(
         &h,
@@ -1984,7 +1875,6 @@ fn open_journals_go_in_the_next_describe_and_must_be_ended_before_it_serves() {
 #[test]
 fn describe_reaches_the_vault_only_on_its_packages_turn_for_the_journals_it_was_told_of() {
     let mode = json!({"describe_vault": {"op": "backup.list"}});
-    // No journal open and no unknown outcome: it does not hold the turn, so it is refused.
     let h = host(mode.clone());
     let stub = private(&h, Stub::default());
     let out = h.call(ID, "report", json!({}), None).unwrap();
@@ -1992,7 +1882,6 @@ fn describe_reaches_the_vault_only_on_its_packages_turn_for_the_journals_it_was_
     assert_eq!(refused["code"], "permission", "{out}");
     assert!(stub.frames.lock().unwrap().is_empty());
     h.stop_all();
-    // A journal open: on the turn, told of it; its other frame names the same journals.
     let h = host(mode);
     let stub = private(&h, Stub::default());
     stub.journals
@@ -2051,14 +1940,12 @@ fn a_spawn_request_reaches_the_spawner_with_the_served_calls_cancel_and_not_afte
             Err(fail("cancelled", "cancelled"))
         },
     ));
-    // The control: a request for the call it serves reaches the spawner, not cancelled.
     let a = relay(
         &h,
         json!({"package": "x", "op": "y", "input": {}, "extra": {"type": "spawn"}}),
     );
     assert_eq!(a["answer"]["error"]["code"], "cancelled", "{a}");
     assert_eq!(seen.lock().unwrap().clone(), vec![(json!("spawn"), false)]);
-    // A cancel of the call it serves reaches the request under way.
     let h2 = Arc::clone(&h);
     let t = std::thread::spawn(move || {
         h2.call(
@@ -2077,7 +1964,6 @@ fn a_spawn_request_reaches_the_spawner_with_the_served_calls_cancel_and_not_afte
     let _ = t.join();
     let s = seen.lock().unwrap().clone();
     assert_eq!(s.get(1), Some(&(json!("spawn"), true)), "{s:?}");
-    // A request for a call it no longer serves never reaches the spawner.
     let a = relay(
         &h,
         json!({"package": "x", "op": "y", "input": {}, "for": "c-gone",
@@ -2090,7 +1976,6 @@ fn a_spawn_request_reaches_the_spawner_with_the_served_calls_cancel_and_not_afte
 #[test]
 fn a_files_request_reaches_the_saver_only_and_is_refused_without_one() {
     let h = Arc::new(host(Value::Null));
-    // No saver yet: refused, and the spawner never sees it.
     let spawned = Arc::new(Mutex::new(0));
     let sp = Arc::clone(&spawned);
     h.set_spawner(Arc::new(
@@ -2106,7 +1991,6 @@ fn a_files_request_reaches_the_saver_only_and_is_refused_without_one() {
     assert_eq!(a["answer"]["error"]["code"], "unsupported", "{a}");
     assert_eq!(*spawned.lock().unwrap(), 0);
     h.stop_all();
-    // With a saver: the request reaches it, with the frame as the tool sent it.
     let h = Arc::new(host(Value::Null));
     let seen = Arc::new(Mutex::new(Vec::new()));
     let s = Arc::clone(&seen);
@@ -2124,7 +2008,6 @@ fn a_files_request_reaches_the_saver_only_and_is_refused_without_one() {
     );
     assert_eq!(a["answer"]["output"]["outcome"], "cancelled", "{a}");
     assert_eq!(seen.lock().unwrap().clone(), vec![(json!("files"), false)]);
-    // A request for a call it no longer serves never reaches it.
     let a = relay(
         &h,
         json!({"package": "x", "op": "y", "input": {}, "for": "c-gone",
@@ -2144,7 +2027,6 @@ fn a_start_with_open_journals_that_cannot_take_its_turn_fails_instead_of_describ
         .unwrap()
         .push(json!({"id": "j-7", "op": "apply",
         "generation": 1, "began": 1, "intent": {"file": "/nonexistent"}}));
-    // An older release still holds the package's turn, past the startup limit (3 s here).
     let held = || h.0.slots().entry(ID.to_string()).or_default().gate.clone();
     let gate = held();
     gate.turn.lock().unwrap().0 = true;
@@ -2153,9 +2035,6 @@ fn a_start_with_open_journals_that_cannot_take_its_turn_fails_instead_of_describ
         let h = Arc::clone(&h);
         std::thread::spawn(move || h.call(ID, "report", json!({}), None))
     };
-    // Released once the start has failed. A start that went on without the turn is served and
-    // its call waits for the turn, so it is released at a deadline well past the startup limit,
-    // and the call is answered.
     let deadline = Instant::now() + fast().startup * 3;
     while !caller.is_finished() && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(50));
@@ -2170,10 +2049,8 @@ fn a_start_with_open_journals_that_cannot_take_its_turn_fails_instead_of_describ
         "{e}"
     );
     assert!(started.elapsed() >= fast().startup);
-    // The journal was never described away: it is still open and no vault frame was taken.
     assert_eq!(stub.journals.lock().unwrap().len(), 1);
     assert!(stub.frames.lock().unwrap().is_empty());
-    // On a later start, with the turn free, it is told of and reconciled.
     std::thread::sleep(fast().backoff + Duration::from_millis(100));
     let out = h.call(ID, "report", json!({}), None).unwrap();
     assert_eq!(out["reconciled"][0]["journal"], "j-7");
@@ -2190,22 +2067,17 @@ fn a_call_unanswered_when_its_tool_exits_is_known_to_the_slot_before_its_thread_
         run().is_some_and(|r| !r.pending.lock().unwrap().is_empty())
     });
     std::thread::sleep(Duration::from_millis(200));
-    // Hold up the call's thread where it ends: it wakes only once the tool has been reaped, as
-    // it can when it is slow to get a processor.
     let run = run().unwrap();
     let stall = run.serving.lock().unwrap();
     h.stop(ID);
     until("the stop", 5, || h.status(ID).state == "stopped");
-    // The next start's describe looks now: the call is already of unknown outcome.
     let known = h.status(ID).unknown;
     assert_eq!(known.len(), 1, "the slot does not know the unanswered call");
     assert_eq!(known[0].op, "slow");
     drop(stall);
     let e = slow.join().unwrap().unwrap_err();
     assert!(e.unknown, "{e}");
-    // Recorded once, not again by its thread.
     assert_eq!(h.status(ID).unknown.len(), 1);
-    // The next start reports it, and the tool serves.
     summary(&h, &[]).unwrap();
     assert!(h.status(ID).unknown.is_empty());
     h.stop_all();
@@ -2223,7 +2095,6 @@ fn stopping_a_crashed_tool_that_is_not_running_reads_as_idle() {
     assert_eq!(s.state, "idle");
     assert_eq!(s.crashes, 0);
     assert_eq!(s.retry_in_ms, None);
-    // Its next call starts it at once, with no backoff.
     summary(&h, &[]).unwrap();
     h.stop_all();
 }
@@ -2278,8 +2149,6 @@ fn a_tool_gets_its_home_and_its_own_data_folder_and_a_planted_link_refuses_the_s
     }
     h.stop_all();
 
-    // A link planted where the publisher's folder goes (a junction on Windows): the start is
-    // refused, and nothing is made where it points.
     let elsewhere = base.0.join("elsewhere");
     std::fs::create_dir_all(&elsewhere).unwrap();
     let tools = base.0.join("data2").join("tools");
@@ -2300,13 +2169,10 @@ fn a_tool_gets_its_home_and_its_own_data_folder_and_a_planted_link_refuses_the_s
     assert_eq!(h.status(ID).pid, None);
 }
 
-/// The variable that makes this test program a lifetime check's host (`lifetime_host`): its role.
 const LIFETIME_HOST: &str = "PLUXY_LIFETIME_TEST_HOST";
-/// And the host's folder.
 const LIFETIME_DIR: &str = "PLUXY_LIFETIME_TEST_DIR";
 const GRACE: Duration = Duration::from_secs(5);
 
-/// path with `.ext` added to its name.
 fn with(path: &Path, ext: &str) -> PathBuf {
     let mut s = path.as_os_str().to_owned();
     s.push(".");
@@ -2314,13 +2180,10 @@ fn with(path: &Path, ext: &str) -> PathBuf {
     s.into()
 }
 
-/// The heartbeat file of heartbeat f's child (`child`).
 fn child_of(f: &Path) -> PathBuf {
     with(f, "child")
 }
 
-/// p without the `\\?\` that `canonicalize` puts before a Windows path: the form a process sees
-/// its working folder in.
 fn plain(p: PathBuf) -> PathBuf {
     #[cfg(windows)]
     if let Some(s) = p.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
@@ -2331,8 +2194,7 @@ fn plain(p: PathBuf) -> PathBuf {
     p
 }
 
-/// Folder dir, opened as a launch's cwd is (on Windows a folder opens only with backup
-/// semantics).
+/// On Windows a folder opens only with backup semantics.
 fn open_dir(dir: &Path) -> std::fs::File {
     #[cfg(windows)]
     {
@@ -2347,9 +2209,6 @@ fn open_dir(dir: &Path) -> std::fs::File {
     std::fs::File::open(dir).unwrap()
 }
 
-/// Starts cmd as std starts a process. On Windows under the app's spawn lock, as the app's own
-/// such spawns are (`owned::windows::std_spawn`), so it is not passed a handle another check's
-/// spawn has made inheritable for a moment.
 fn spawn_std(cmd: &mut std::process::Command) -> std::process::Child {
     #[cfg(windows)]
     {
@@ -2361,7 +2220,6 @@ fn spawn_std(cmd: &mut std::process::Command) -> std::process::Child {
     }
 }
 
-/// A process the check started itself and holds: ended through its handle when dropped.
 struct Held(std::process::Child);
 
 impl Drop for Held {
@@ -2371,7 +2229,6 @@ impl Drop for Held {
     }
 }
 
-/// Runs its function when dropped, also when an assertion fails.
 struct OnDrop<F: FnMut()>(F);
 
 impl<F: FnMut()> Drop for OnDrop<F> {
@@ -2380,9 +2237,6 @@ impl<F: FnMut()> Drop for OnDrop<F> {
     }
 }
 
-/// A lifetime check's folder and the heartbeats named in it. Dropped, it asks each heartbeat (and
-/// its child) to stop through its stop file, waits until each has exited and removes the folder;
-/// should one still run, the folder stays, with its stop file, and it is reported.
 struct Lab {
     dir: PathBuf,
     beats: Mutex<Vec<PathBuf>>,
@@ -2401,7 +2255,6 @@ impl Lab {
         }
     }
 
-    /// Heartbeat file name in the folder, to be stopped with it (its child too).
     fn beat(&self, name: &str) -> PathBuf {
         let f = self.dir.join(name);
         let mut beats = self.beats.lock().unwrap();
@@ -2442,19 +2295,16 @@ impl Drop for Lab {
     }
 }
 
-/// What heartbeat f wrote of itself as it started (`<f>.json`), once it has.
 fn wrote(f: &Path) -> Option<Value> {
     std::fs::read(with(f, "json"))
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
 }
 
-/// The process ID heartbeat f wrote, once it has.
 fn pid_of(f: &Path) -> Option<u64> {
     wrote(f).and_then(|v| v["pid"].as_u64())
 }
 
-/// What heartbeat f wrote of itself as it started (`<f>.json`), waiting for it.
 fn seen(f: &Path) -> Value {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
@@ -2466,7 +2316,6 @@ fn seen(f: &Path) -> Value {
     }
 }
 
-/// Whether heartbeat f's process runs: its count advances (it writes one every 50 ms).
 fn beating(f: &Path) -> bool {
     let count = || -> Option<u64> { std::fs::read_to_string(f).ok()?.trim().parse().ok() };
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -2482,10 +2331,6 @@ fn beating(f: &Path) -> bool {
     false
 }
 
-/// Whether the heartbeat that wrote seen (its `<f>.json`) runs. On Windows the process at its ID
-/// must also have been created when the heartbeat was: Windows may give the ID of an ended process
-/// to the next one it starts, here another check's process, as soon as the last handle to the
-/// ended one has closed.
 fn runs(seen: &Value) -> bool {
     let pid = seen["pid"].as_u64().unwrap();
     #[cfg(windows)]
@@ -2506,7 +2351,6 @@ fn runs(seen: &Value) -> bool {
     alive(pid)
 }
 
-/// Whether heartbeat f's process has exited, within ten seconds.
 fn ends(f: &Path) -> bool {
     let seen = seen(f);
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -2529,7 +2373,6 @@ fn ends(f: &Path) -> bool {
     true
 }
 
-/// A launch of the heartbeat f, in f's folder, named as this program's path, with args after f.
 fn heartbeat(f: &Path, args: &[&str], lifetime: Lifetime) -> Launch {
     let mut argv = vec![
         fixture::HEARTBEAT.to_string(),
@@ -2550,7 +2393,6 @@ fn heartbeat(f: &Path, args: &[&str], lifetime: Lifetime) -> Launch {
     }
 }
 
-/// The lifetime checks' secrets: each its ID with SECRET before it.
 struct Canary;
 
 impl Values for Canary {
@@ -2562,11 +2404,6 @@ impl Values for Canary {
     }
 }
 
-/// Whether detached launch f started, from what its start answered (r). Once started it beats.
-/// On Windows a detached launch runs outside every job of the app's or not at all: where the job
-/// the check runs in may not be left (`owned::windows::breakaway` says so; GitHub's hosted runners
-/// run every step in such a job) it must be refused (`NO_BREAKAWAY`) before any of it ran; where
-/// it runs, it is in no job.
 fn let_go(f: &Path, r: Result<(), String>) -> bool {
     #[cfg(windows)]
     {
@@ -2579,7 +2416,6 @@ fn let_go(f: &Path, r: Result<(), String>) -> bool {
                 "a detached launch was not refused in a job it may not leave: {r:?}"
             );
         }
-        // Refused although breakaway() allowed it: a job further out does not (also refused).
         if refused {
             std::thread::sleep(Duration::from_millis(500));
             assert!(
@@ -2599,7 +2435,6 @@ fn let_go(f: &Path, r: Result<(), String>) -> bool {
     true
 }
 
-/// Whether process pid is in a job (a look at it; nothing is asked of it).
 #[cfg(windows)]
 fn in_a_job(pid: u64) -> bool {
     use std::os::windows::io::AsRawHandle;
@@ -2613,10 +2448,6 @@ fn in_a_job(pid: u64) -> bool {
     b != 0
 }
 
-/// The host's spawn service for the lifetime checks (`Host::set_spawner`): a tool's `spawn` frame
-/// starts the heartbeat it names (`file`, in dir, with `args`) for the tool's package, managed in
-/// rt or detached as its `lifetime` says; a `runtime` frame's op (status, stop, restart) goes to
-/// rt, for the tool's package.
 fn spawner(rt: &Arc<Runtimes>, dir: &Path) -> Spawner {
     let (rt, dir) = (Arc::clone(rt), dir.to_path_buf());
     Arc::new(
@@ -2652,8 +2483,6 @@ fn spawner(rt: &Arc<Runtimes>, dir: &Path) -> Spawner {
     )
 }
 
-/// The tool's request to the host's spawn service (a frame with fields extra, for the call it
-/// serves) and its answer: the output, or the error's message.
 fn request(h: &Host, extra: Value) -> Result<Value, String> {
     let a = relay(
         h,
@@ -2668,7 +2497,6 @@ fn request(h: &Host, extra: Value) -> Result<Value, String> {
     }
 }
 
-/// Limits that keep a tool running between a check's calls.
 fn steady() -> Limits {
     Limits {
         idle: Duration::from_secs(120),
@@ -2676,10 +2504,6 @@ fn steady() -> Limits {
     }
 }
 
-/// This test program started again as a lifetime check's host (`lifetime_host`) in role, in
-/// folder dir (its stderr in `host.log` there), held by the check. On Windows with no console,
-/// as the app has none (it is a windowed program): only a process without one may ask on a
-/// runtime's console.
 fn start_host(role: &str, dir: &Path) -> Held {
     let log = std::fs::File::create(dir.join("host.log")).unwrap();
     let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
@@ -2696,12 +2520,10 @@ fn start_host(role: &str, dir: &Path) -> Held {
     Held(spawn_std(&mut cmd))
 }
 
-/// What the host wrote to its log.
 fn host_log(dir: &Path) -> String {
     std::fs::read_to_string(dir.join("host.log")).unwrap_or_default()
 }
 
-/// Waits, at most secs, until the host has written file in dir (or exited, when file is None).
 fn host_wrote(host: &mut Held, dir: &Path, file: Option<&str>, secs: u64) {
     let deadline = Instant::now() + Duration::from_secs(secs);
     loop {
@@ -2722,14 +2544,6 @@ fn host_wrote(host: &mut Held, dir: &Path, file: Option<&str>, secs: u64) {
     }
 }
 
-/// A lifetime check's host (`start_host`), which never returns:
-/// - `crash`: starts a tool (its process, its child and its package folder in `tool.json`), a
-///   managed runtime with a child (heartbeat `runtime`) recorded in `runtimes.json`, and a
-///   detached launch (heartbeat `agent`, or `agent.refused` saying why it was refused), writes
-///   `ready` and waits to be killed;
-/// - `stop`: starts two managed runtimes with a child each, `handles` and `ignores` (which goes on
-///   when asked to stop), stops both at once, writes how long each stop took and what it
-///   answered to `<name>.stopped`, and exits.
 fn lifetime_host(role: &str, dir: &Path) -> ! {
     match role {
         "crash" => {
@@ -2770,7 +2584,6 @@ fn lifetime_host(role: &str, dir: &Path) -> ! {
                 let v = rt
                     .start(ID, heartbeat(&f, args, Lifetime::Managed))
                     .expect("the runtime");
-                // Asked once each has set what it does when asked to stop, child and all.
                 let _ = seen(&f);
                 let _ = seen(&child_of(&f));
                 (name, v["runtime"].as_str().unwrap_or_default().to_string())
@@ -2827,7 +2640,6 @@ fn lifetime_a_tools_idle_stop_leaves_its_detached_launch_and_managed_runtime_run
     );
     let (tool, tool_child) = pids(&summary(&h, &[]).unwrap());
     let pid = seen(&runtime)["pid"].clone();
-    // The tool stops for idleness, child and all.
     until("the idle stop", 10, || h.status(ID).state == "idle");
     until("the tool and its child to end", 10, || {
         !alive(tool) && !alive(tool_child)
@@ -2840,7 +2652,6 @@ fn lifetime_a_tools_idle_stop_leaves_its_detached_launch_and_managed_runtime_run
         !detached || beating(&agent),
         "the tool's idle stop stopped its detached launch"
     );
-    // The tool's next run sees the same runtime, running.
     let s = request(
         &h,
         json!({"type": "runtime", "op": "status", "runtime": id}),
@@ -2880,7 +2691,6 @@ fn lifetime_a_tools_crash_leaves_its_launches_running_and_its_next_run_restarts_
         seen(&child_of(&runtime))["pid"].as_u64().unwrap(),
     );
     let (tool, tool_child) = pids(&summary(&h, &[]).unwrap());
-    // The tool crashes; its own child goes with it (its group; on Windows its job).
     let e = h.call(ID, "crash", json!({}), None).unwrap_err();
     assert_eq!(e.code, "extension_crashed", "{e}");
     until("the crash", 5, || h.status(ID).state == "crashed");
@@ -2895,7 +2705,6 @@ fn lifetime_a_tools_crash_leaves_its_launches_running_and_its_next_run_restarts_
         !detached || beating(&agent),
         "the tool's crash stopped its detached launch"
     );
-    // After the backoff the tool runs again, a new process, and controls its package's runtime.
     std::thread::sleep(fast().backoff + Duration::from_millis(100));
     let s = request(
         &h,
@@ -2908,7 +2717,6 @@ fn lifetime_a_tools_crash_leaves_its_launches_running_and_its_next_run_restarts_
         "{s}"
     );
     assert!(h.status(ID).pid.is_some_and(|p| u64::from(p) != tool));
-    // A restart replaces the runtime, child and all.
     let r = request(
         &h,
         json!({"type": "runtime", "op": "restart", "runtime": id}),
@@ -2932,7 +2740,6 @@ fn lifetime_a_tools_crash_leaves_its_launches_running_and_its_next_run_restarts_
     });
     let new_child = pid_of(&child_of(&runtime)).unwrap();
     assert!(beating(&runtime) && beating(&child_of(&runtime)));
-    // A stop ends it, child and all, and the tool's package controls nothing more of it.
     let s = request(&h, json!({"type": "runtime", "op": "stop", "runtime": id})).unwrap();
     assert_eq!(s["state"], "exited", "{s}");
     until("the runtime and its child to end", 10, || {
@@ -2975,8 +2782,6 @@ fn lifetime_the_apps_quit_stops_its_tools_and_managed_runtimes_and_leaves_detach
         seen(&child_of(&runtime))["pid"].as_u64().unwrap(),
     );
     assert!(std::fs::read_to_string(&file).unwrap().contains(&id));
-    // The app's quit, in its order (`lib.rs`): its tools, then its runtimes. Each returns once
-    // what it stopped has been reaped.
     h.stop_all();
     rt.stop_all();
     assert!(!alive(tool) && !alive(pid));
@@ -2985,13 +2790,11 @@ fn lifetime_the_apps_quit_stops_its_tools_and_managed_runtimes_and_leaves_detach
     });
     assert_eq!(rt.status(ID, &id).unwrap()["state"], "exited");
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "[]");
-    // Nothing starts after it.
     let late = lab.beat("late");
     let e = rt
         .start(ID, heartbeat(&late, &[], Lifetime::Managed))
         .unwrap_err();
     assert!(e.contains("quitting"), "{e}");
-    // A detached launch is not the app's: it runs on.
     assert!(
         !detached || beating(&agent),
         "the app's quit stopped a detached launch"
@@ -3002,7 +2805,6 @@ fn lifetime_the_apps_quit_stops_its_tools_and_managed_runtimes_and_leaves_detach
 fn lifetime_a_stop_asks_a_runtime_first_and_ends_one_that_ignores_it_at_the_grace() {
     let lab = Lab::new("stop");
     let (handles, ignores) = (lab.beat("handles"), lab.beat("ignores"));
-    // The stops run in a host of their own, with no console on Windows, as the app's.
     let mut host = start_host("stop", &lab.dir);
     host_wrote(&mut host, &lab.dir, None, 60);
     let stopped = |name: &str| -> Value {
@@ -3013,8 +2815,6 @@ fn lifetime_a_stop_asks_a_runtime_first_and_ends_one_that_ignores_it_at_the_grac
     for s in [&a, &b] {
         assert_eq!(s["answer"]["state"], "exited", "{s}");
     }
-    // Asked (SIGTERM to its group; on Windows CTRL_BREAK to its group, on its own console), the
-    // one that handles it exits at once, child and all, well inside the grace.
     assert!(
         with(&handles, "term").exists() && with(&child_of(&handles), "term").exists(),
         "the runtime was not asked to stop, or not its child: {}",
@@ -3025,8 +2825,6 @@ fn lifetime_a_stop_asks_a_runtime_first_and_ends_one_that_ignores_it_at_the_grac
         "{a}"
     );
     assert!(ends(&handles) && ends(&child_of(&handles)));
-    // The one that ignores it was asked too, and was ended, child and all, once the grace was
-    // over.
     assert!(
         with(&ignores, "term").exists(),
         "the runtime was not asked to stop"
@@ -3046,23 +2844,17 @@ fn lifetime_a_host_crash_ends_its_tool_leaves_its_detached_launch_and_its_runtim
     host_wrote(&mut host, &lab.dir, Some("ready"), 60);
     let tool: Value =
         serde_json::from_slice(&std::fs::read(lab.dir.join("tool.json")).unwrap()).unwrap();
-    // The tool's package folder, which the crashed host cannot remove, goes with the check.
     let _package = Folder(PathBuf::from(tool["package"].as_str().unwrap()));
     let (tool, tool_child) = pids(&tool);
     let refused = std::fs::read_to_string(with(&agent, "refused"));
     let detached = let_go(&agent, refused.map_or(Ok(()), Err));
     assert!(beating(&runtime) && beating(&child_of(&runtime)));
     let pid = seen(&runtime)["pid"].as_u64().unwrap();
-    // The host dies without stopping anything: ended through the check's own handle of it.
     host.0.kill().unwrap();
     host.0.wait().unwrap();
-    // Its tool ends, child and all: on Linux by its parent-death signal, on macOS at the end of
-    // its input, on Windows with its job.
     until("the tool and its child to end", 10, || {
         !alive(tool) && !alive(tool_child)
     });
-    // Its runtime: Linux's parent-death signal ends the leader alone, its child lives on; on
-    // Windows its job ends, child and all; macOS has neither, both live on.
     #[cfg(target_os = "linux")]
     let left = {
         assert!(ends(&runtime), "the runtime outlived the host");
@@ -3085,7 +2877,6 @@ fn lifetime_a_host_crash_ends_its_tool_leaves_its_detached_launch_and_its_runtim
     for f in &left {
         assert!(beating(f), "{} did not outlive the host", f.display());
     }
-    // The next start reports the runtime unknown, and neither stops nor restarts it.
     let rt = Runtimes::open(Some(lab.dir.join("runtimes.json")), Box::new(Canary));
     let list = rt.list(ID);
     assert_eq!(list.len(), 1, "{list:?}");
@@ -3098,7 +2889,6 @@ fn lifetime_a_host_crash_ends_its_tool_leaves_its_detached_launch_and_its_runtim
         assert!(e.unwrap_err().contains("no longer controls"));
     }
     rt.stop_all();
-    // What lived on was never asked to stop, and still runs.
     for f in &left {
         assert!(beating(f), "{} was stopped", f.display());
         assert!(!with(f, "term").exists(), "{} was signalled", f.display());
@@ -3113,7 +2903,6 @@ fn lifetime_a_host_crash_ends_its_tool_leaves_its_detached_launch_and_its_runtim
 fn lifetime_a_runtime_record_naming_a_live_process_never_gets_it_signalled() {
     let lab = Lab::new("decoy");
     let (decoy, own) = (lab.beat("decoy"), lab.beat("own"));
-    // A process the check started itself, outside the registry, which it holds.
     let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
     cmd.arg(fixture::HEARTBEAT)
         .arg(&decoy)
@@ -3123,7 +2912,6 @@ fn lifetime_a_runtime_record_naming_a_live_process_never_gets_it_signalled() {
     let mut held = Held(spawn_std(&mut cmd));
     assert!(beating(&decoy));
     let pid = held.0.id();
-    // A record that names it, as one an earlier run of the app left would.
     let file = lab.dir.join("runtimes.json");
     std::fs::write(
         &file,
@@ -3142,7 +2930,6 @@ fn lifetime_a_runtime_record_naming_a_live_process_never_gets_it_signalled() {
     for e in [rt.stop(ID, "rt-decoy"), rt.restart(ID, "rt-decoy")] {
         assert!(e.unwrap_err().contains("no longer controls"));
     }
-    // A runtime of the registry's own beside it: a close and the quit do end that one.
     rt.start(ID, heartbeat(&own, &[], Lifetime::Managed))
         .unwrap();
     assert!(beating(&own));
@@ -3159,9 +2946,6 @@ fn lifetime_a_runtime_record_naming_a_live_process_never_gets_it_signalled() {
     assert!(held.0.try_wait().unwrap().is_none());
 }
 
-/// A pipe whose read end this process leaves inheritable, as a library might, with a mark
-/// waiting in it: n is that end's descriptor or handle number, and holder what the fixture's probe
-/// of n reports in a process that holds it (unix: its device and inode; Windows: the mark).
 struct Inheritable {
     n: u64,
     holder: Value,
@@ -3176,7 +2960,6 @@ impl Inheritable {
     fn new() -> Inheritable {
         use std::os::fd::FromRawFd;
         let mut fds = [0; 2];
-        // Neither end is close-on-exec.
         assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);
         let mut st: libc::stat = unsafe { std::mem::zeroed() };
         assert_eq!(unsafe { libc::fstat(fds[0], &mut st) }, 0);
@@ -3230,7 +3013,6 @@ fn lifetime_a_tool_a_runtime_and_a_detached_launch_get_no_handle_they_were_not_g
     let (control, runtime, agent) = (lab.beat("control"), lab.beat("runtime"), lab.beat("agent"));
     let pipe = Inheritable::new();
     let probe = format!("probe={}", pipe.n);
-    // The control: a process started the way std starts one gets it, and the probe sees it.
     let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
     cmd.arg(fixture::HEARTBEAT)
         .arg(&control)
@@ -3244,8 +3026,6 @@ fn lifetime_a_tool_a_runtime_and_a_detached_launch_get_no_handle_they_were_not_g
         pipe.holder,
         "the probe does not see what a process holds"
     );
-    // A managed runtime, a detached launch and a tool do not get it. (What one holds at that
-    // number, if anything, is its own: a number is used again.)
     let rt = Runtimes::open(None, Box::new(Canary));
     let _quit = OnDrop(|| rt.stop_all());
     rt.start(ID, heartbeat(&runtime, &[&probe], Lifetime::Managed))
@@ -3270,7 +3050,6 @@ fn lifetime_a_tool_a_runtime_and_a_detached_launch_get_no_handle_they_were_not_g
 fn lifetime_a_launch_gets_exactly_its_arguments_working_folder_and_environment() {
     let lab = Lab::new("exact");
     let (runtime, agent) = (lab.beat("runtime"), lab.beat("agent"));
-    // Arguments a command line must quote and escape to pass on whole (Windows).
     let odd = [
         "two words",
         "",
@@ -3292,8 +3071,6 @@ fn lifetime_a_launch_gets_exactly_its_arguments_working_folder_and_environment()
         l.secrets = vec![("LIFETIME_KEY".into(), "s-1".into())];
         l
     };
-    // Exactly: its session values as this program has them (`spawn::BASE`, and `LC_*`) but
-    // PATH, which it removes, and the variables it sets and is given.
     let mut want: BTreeMap<String, String> = std::env::vars_os()
         .filter_map(|(k, v)| {
             let k = k.into_string().ok()?;
@@ -3341,7 +3118,6 @@ fn lifetime_a_launch_gets_exactly_its_arguments_working_folder_and_environment()
     }
 }
 
-/// The record of a WSL environment, as `pluxy/wsl`'s check gives it.
 fn wsl_record(user: &str) -> crate::environments::Record {
     crate::environments::Record::from_check(
         "Ubuntu",
@@ -3377,7 +3153,6 @@ fn an_instance_in_wsl_has_its_own_slot_and_starts_only_from_its_own_record() {
     let folder = Folder(local.dir.clone());
     let asked = Arc::new(Mutex::new(Vec::new()));
     let (l, w, seen) = (local.clone(), in_wsl.clone(), Arc::clone(&asked));
-    // The record for alice names bob's instance: a routing mistake.
     let h = Host::for_tests(
         Box::new(move |i: &Instance| {
             let _ = &folder;
@@ -3396,7 +3171,6 @@ fn an_instance_in_wsl_has_its_own_slot_and_starts_only_from_its_own_record() {
     };
     let (pid, _) = pids(&summary(&h, &[]).unwrap());
     let _held = h.lease(ID).unwrap();
-    // Off Windows nothing runs in WSL; the local tool runs on, its own slot untouched.
     #[cfg(unix)]
     {
         let bob_i = Instance {
@@ -3416,8 +3190,6 @@ fn an_instance_in_wsl_has_its_own_slot_and_starts_only_from_its_own_record() {
     assert!(asked.contains(&ID.to_string()) && asked.contains(&alice_i.key()));
 }
 
-/// A host whose WSL instance for bob runs the fixture here, as this computer's program with that
-/// instance's environment (no `wsl.exe` off Windows), in mode; and that instance.
 fn wsl_here(mode: Value) -> (Host, Instance) {
     let bob = wsl_record("bob");
     let spec = Spec {
@@ -3443,8 +3215,6 @@ fn wsl_here(mode: Value) -> (Host, Instance) {
     (h, instance)
 }
 
-/// A host running tool ID on this computer (from spec) and as bob's instance in WSL (the fixture
-/// here, with that instance's environment); and that instance.
 fn here_and_in_wsl(spec: Spec) -> (Host, Instance) {
     let bob = wsl_record("bob");
     let instance = Instance {
@@ -3475,7 +3245,6 @@ fn here_and_in_wsl(spec: Spec) -> (Host, Instance) {
     (h, instance)
 }
 
-/// Both of tool ID's instances run: their process IDs (here, then in WSL).
 fn both_run(h: &Host, bob: &Instance) -> (u32, u32) {
     summary(h, &[]).unwrap();
     call_in(h, bob).unwrap();
@@ -3484,8 +3253,6 @@ fn both_run(h: &Host, bob: &Instance) -> (u32, u32) {
     (here, wsl)
 }
 
-/// A change of the package stops its instances in every environment; a removed environment's
-/// record stops only the instances there, and so does a newly installed Linux build (`stop_wsl`).
 #[test]
 fn a_package_change_stops_its_instances_in_wsl_and_an_environment_removed_only_those() {
     let (h, bob) = here_and_in_wsl(package(Value::Null));
@@ -3499,7 +3266,6 @@ fn a_package_change_stops_its_instances_in_wsl_and_an_environment_removed_only_t
     until("the instance in WSL stopped", 10, || !alive(u64::from(wsl)));
     assert_eq!(h.status(ID).pid, Some(here));
     assert!(alive(u64::from(here)));
-    // This computer is no environment to remove: nothing stops.
     h.stop_in(&Environment::Local);
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(h.status(ID).pid, Some(here));
@@ -3512,8 +3278,6 @@ fn a_package_change_stops_its_instances_in_wsl_and_an_environment_removed_only_t
     h.stop_all();
 }
 
-/// A swap to a new release stops the instances in WSL, which ran the old release's Linux build:
-/// their next call starts the one installed for the release now active.
 #[test]
 fn a_swap_stops_the_instances_in_wsl_of_the_release_it_replaces() {
     let (h, bob) = here_and_in_wsl(package(Value::Null));
@@ -3527,17 +3291,12 @@ fn a_swap_stops_the_instances_in_wsl_of_the_release_it_replaces() {
     h.stop_all();
 }
 
-// WSL 1 can refuse a start (`0xd0000225`, wsl.exe's text on stderr or in place of a frame): such a
-// start is tried again, twice, 2 seconds apart, and none of those tries counts as a crash; only
-// when the last one is refused too does one crash count, with its backoff.
 #[test]
 fn a_start_wsl_refused_is_tried_again_and_counts_as_one_crash_only_when_it_stays_refused() {
     let mut modes = vec![
         json!({"wsl_refuse": 2}),
         json!({"wsl_refuse": 2, "wsl_refuse_stdout": true}),
     ];
-    // The text arriving on stdout only after the start was reaped (wsl.exe's pipe outlives it):
-    // still read, and still a refusal.
     if cfg!(unix) {
         modes.push(json!({"wsl_refuse": 2, "wsl_refuse_late": true}));
     }
@@ -3557,7 +3316,6 @@ fn a_start_wsl_refused_is_tried_again_and_counts_as_one_crash_only_when_it_stays
     );
     let st = h.status_in(&bob);
     assert_eq!((st.state, st.crashes), ("crashed", 1), "{st:?}");
-    // Its backoff holds the next call, which starts nothing.
     let e = call_in(&h, &bob).unwrap_err();
     assert!(e.message.contains("may restart it in"), "{e:?}");
     h.stop_all();
@@ -3565,8 +3323,6 @@ fn a_start_wsl_refused_is_tried_again_and_counts_as_one_crash_only_when_it_stays
 
 #[test]
 fn call_error_user_message_omits_protocol_code_and_falls_back_for_empty() {
-    // A real Host::call error carries its protocol code in `.code` and `Display`, while
-    // `user_message()` gives only the message that reaches a page or dialog.
     let h = host(Value::Null);
     let real = h.call(ID, "summary", json!({}), None).unwrap_err();
     assert_eq!(real.code, "invalid_request", "{real}");
@@ -3582,7 +3338,6 @@ fn call_error_user_message_omits_protocol_code_and_falls_back_for_empty() {
     );
     h.stop_all();
 
-    // Realistic add-on error (missing settings folder): message only, no `invalid_request:`.
     let missing = fail(
         "invalid_request",
         "/home/me/.claude does not exist yet: run Claude Code once",
@@ -3596,12 +3351,9 @@ fn call_error_user_message_omits_protocol_code_and_falls_back_for_empty() {
         "/home/me/.claude does not exist yet: run Claude Code once"
     );
 
-    // A message that repeats a protocol code prefix still loses it.
     let repeated = fail("not_found", "not_found: settings.json is missing");
     assert_eq!(repeated.user_message(), "settings.json is missing");
 
-    // A cancelled error keeps the `cancelled:` prefix for any message so pages detect cancels by
-    // code rather than by message text.
     assert_eq!(
         fail("cancelled", "the native confirmation was cancelled").user_message(),
         "cancelled: the native confirmation was cancelled"
@@ -3615,9 +3367,6 @@ fn call_error_user_message_omits_protocol_code_and_falls_back_for_empty() {
         "cancelled: already prefixed"
     );
 
-    // Empty, whitespace, bare-code, or punctuation-only messages fall back to a plain sentence
-    // that never leaks the raw protocol code (except `cancelled`, which keeps its `cancelled:`
-    // prefix for window cancel detection).
     for code in [
         "invalid_request",
         "auth",
@@ -3664,8 +3413,6 @@ fn call_error_user_message_omits_protocol_code_and_falls_back_for_empty() {
     }
 }
 
-// The program host and the spawn service against a real WSL distribution (`wsl_real_*`, ignored
-// but in the WSL jobs of next-app-tools-platforms.yml).
 #[cfg(windows)]
 #[path = "wsl_real_tests.rs"]
 mod wsl_real;

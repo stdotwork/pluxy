@@ -1,7 +1,3 @@
-//! Shared by build.rs, the release validator (examples/validate-release-config.rs) and their
-//! tests. Match tauri-build's config loading exactly.
-/// The merged config, and the config files it was read from (the base file, and the platform's
-/// file when there is one).
 pub fn merged(
     root: &std::path::Path,
     target: &str,
@@ -17,10 +13,7 @@ pub fn merged(
     Ok((config, files))
 }
 
-/// Refuses a build's config snapshot (`app-tauri-config.json`) that differs from the config files
-/// in `root` as they are now, merged as build.rs merges them: a build that missed a config change,
-/// such as a platform file added after the build script last ran.
-#[allow(dead_code)] // build.rs includes this file too, and does not call it.
+#[allow(dead_code)]
 pub fn check_current(
     snapshot: &serde_json::Value,
     root: &std::path::Path,

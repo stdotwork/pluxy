@@ -1,55 +1,3 @@
-//! The native test's check of the Codex setup and launcher, pluxy/codex-setup, through the shared
-//! acceptance flow of an integration (native-test builds with `artifact-test-trust` only). It
-//! drives the real app through the window's own commands, the real native key entry and
-//! confirmations, with the packages and the files `native/codex.ts` made in this run's HOME
-//! (Codex's config.toml as a person keeps it, its login file, a stow link, a chezmoi-style root,
-//! files Codex would not take) and its stand-in terminal, `codex` and Codex App program. Each
-//! refusal has a positive control on the same route:
-//!
-//! - install: pluxy/codex-setup and pluxy/execution install from the curated registry and are
-//!   enabled through their native confirmations, which say "full access to your user account";
-//! - key: the key is typed into native key entry; the window gets only its ID;
-//! - unknown: a preview of a config that is not TOML, of one asking pluxy's provider for the
-//!   removed "chat" wire API and of a catalog with no models list pins both files and reports them
-//!   refused, unasked, and changes nothing; a preview of the person's files (a read, asked nothing)
-//!   pins both and reads their values back, with no key;
-//! - import: the core's served models become catalog entries from pluxy's Codex templates; a
-//!   model without a template is named, not listed; nothing is written;
-//! - apply: asks a native confirmation naming both files, the key's label and the same-instant
-//!   sentence, never the key; then config.toml and the catalog hold exactly the bytes
-//!   `expect.json` says (comments and unknown tables kept), both owner-only (0600), the preview
-//!   reads them back as
-//!   configured, with the provider the person used before; the login file is untouched;
-//! - restore: after the person's edit, Restore Backup puts the original config back (keeping the
-//!   mode Apply left) and removes the catalog Apply made;
-//! - clear: applied again and edited twice by the person, Clear takes out only the untouched
-//!   values: their provider comes back, their model and their own setting stay, the catalog goes;
-//! - corrupt: applied again, then config.toml made into a file Codex would not take, the preview
-//!   still pins both and reports it refused; a confirmed Clear is refused and changes nothing;
-//!   Restore Backup puts back config.toml as it was before that apply and removes the catalog;
-//! - stow: an apply through the selected link changes only its target, the link keeps its inode
-//!   and text, the target owner-only; once the target is replaced, a confirmed write fails as changed and writes
-//!   nothing; a new preview's restore puts the original back through the link;
-//! - root: an apply to files inside the selected root creates both, the root link kept; clear
-//!   removes them again;
-//! - backups: a cancelled Create backup keeps nothing; a confirmed one keeps both files (the
-//!   catalog as absent); the diff names the person's changed setting, never its value; restore
-//!   puts the backed-up bytes back; delete removes it;
-//! - cli: the package's CLI recipe is the terminal running `codex`; through the launcher, a
-//!   cancelled confirmation starts nothing; a confirmed one runs the stand-in terminal with
-//!   exactly `-e <codex>` in the chosen folder, and `codex` with no arguments and no key in its
-//!   environment; an executable override runs the override instead;
-//! - app: Start App runs the program the person names, directly, with no arguments;
-//! - service: with an unrelated task running, a cancelled Restart CLI Service starts nothing; a
-//!   confirmed one runs exactly `codex app-server daemon restart` in HOME, and the unrelated task
-//!   still runs;
-//! - uninstall: disabled and removed, no pluxy/codex-setup process is left and the files are as
-//!   the last step left them;
-//! - audit: the key and the login canary are in no window answer and no confirmation, no
-//!   temporary file is left, and files no step names keep their bytes.
-//!
-//! One line on stderr: `native-test: codex <JSON>`.
-
 use super::admission::{ok, press, require, settle, start};
 use super::claude_code::{edit, mode};
 use super::program::processes;
@@ -67,12 +15,9 @@ const PACKAGE: &str = "pluxy/codex-setup";
 const EXECUTION: &str = "pluxy/execution";
 const LABEL: &str = "fixture Codex key";
 const SAME_INSTANT: &str = "an edit made in the same instant by another program may be lost";
-/// Confirm stays disabled for a second in a dialog another package asked for.
 const ARMED: Duration = Duration::from_millis(1300);
-/// The host asks at most one confirmation a second for the same origin.
 const SPACED: Duration = Duration::from_millis(1100);
 
-/// The answers and confirmations the check saw, for the audit.
 #[derive(Default)]
 struct Seen(RefCell<Vec<String>>);
 
@@ -82,7 +27,6 @@ impl Seen {
     }
 }
 
-/// A read operation of the package: its value, failing on an error or a native confirmation.
 fn read_op(main: &Webview, seen: &Seen, op: &str, input: Value) -> Result<Value, String> {
     let (r, asked) = unasked(|| call(main, PACKAGE, op, input.clone()));
     let r = r?;
@@ -92,7 +36,6 @@ fn read_op(main: &Webview, seen: &Seen, op: &str, input: Value) -> Result<Value,
     Ok(r["value"].clone())
 }
 
-/// A read operation that must be refused, unasked, saying says.
 fn read_refused(
     main: &Webview,
     seen: &Seen,
@@ -110,8 +53,6 @@ fn read_refused(
     )
 }
 
-/// A write operation of the package from the window, its confirmation (naming every one of
-/// needles and none of hidden) accepted, or cancelled when cancel: the window's answer.
 #[allow(clippy::too_many_arguments)]
 fn answered(
     app: &AppHandle,
@@ -151,7 +92,6 @@ fn answered(
     Ok(r)
 }
 
-/// A confirmed write that must succeed: its output.
 fn written(
     app: &AppHandle,
     main: &Webview,
@@ -166,8 +106,6 @@ fn written(
     Ok(r["value"].clone())
 }
 
-/// A stand-in's record: its arguments, its folder and its environment, once it is done; the
-/// record is removed, so the next run of the same stand-in writes a new one.
 fn stand_in(records: &Path, name: &str) -> Result<(Vec<String>, String, String), String> {
     wait_for(&format!("the {name} stand-in's record"), || {
         records.join(format!("{name}.done")).exists().then_some(())
@@ -246,7 +184,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         )
     };
 
-    // ---- install and enable, each through its full-access confirmation
     step(
         "install",
         (|| {
@@ -284,7 +221,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })
         .ok_or("pluxy/codex-setup is not in the store")?;
 
-    // ---- key: native key entry, the window gets only the ID
     step(
         "key",
         (|| {
@@ -299,7 +235,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("key");
 
-    // ---- unknown: files Codex would not take are refused, the person's are read
     step(
         "unknown",
         (|| {
@@ -327,7 +262,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                         == Some(bytes("badcat_catalog")),
                 "a refused file changed",
             )?;
-            // The positive control on the same route: the person's files, the default ones.
             let v = read_op(main, &seen, "preview", json!({}))?;
             require(
                 v["targets"][0]["selected"] == json!(txt(&config))
@@ -352,7 +286,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("unknown");
 
-    // ---- import: the core's served models become catalog entries; nothing is written
     step(
         "import",
         (|| {
@@ -382,7 +315,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
     passed("import");
-    // The input of an apply: the window's values, the pins of a preview, the models and the key's ID.
     let apply_input = |preview: &Value| {
         let mut i = x["settings_input"].clone();
         i["targets"] = preview["targets"].clone();
@@ -391,7 +323,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         i
     };
 
-    // ---- apply: both files hold exactly the expected bytes
     step(
         "apply",
         (|| {
@@ -443,7 +374,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("apply");
 
-    // ---- restore: the person's edit, then Restore Backup puts the originals back
     step(
         "restore",
         (|| {
@@ -474,7 +404,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("restore");
 
-    // ---- clear: applied again, edited twice, only the untouched values go
     step(
         "clear",
         (|| {
@@ -514,8 +443,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("clear");
 
-    // ---- corrupt: an applied config Codex would not take; Clear is refused, Restore Backup
-    // still puts both files back
     step(
         "corrupt",
         (|| {
@@ -580,7 +507,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("corrupt");
 
-    // ---- stow: only the link's target changes; a replaced target refuses writes
     step(
         "stow",
         (|| {
@@ -617,7 +543,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 read(&stow_folder.join("keep.toml")) == Some(bytes("keep")),
                 "a file beside the stow target changed",
             )?;
-            // The target replaced (as an editor saves, by rename) after a preview.
             let v = read_op(main, &seen, "preview", sel.clone())?;
             let replaced = read(&stow_target).unwrap_or_default();
             let tmp = stow_folder.join("config.toml.new");
@@ -642,7 +567,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 snapshot(&home.join("dotfiles"))? == before,
                 "the refused write changed a file",
             )?;
-            // A new preview's restore puts the originals back through the link.
             let v = read_op(main, &seen, "preview", sel)?;
             written(
                 app,
@@ -665,7 +589,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("stow");
 
-    // ---- root: files inside the selected root are created, then cleared away
     step(
         "root",
         (|| {
@@ -712,7 +635,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("root");
 
-    // ---- backups: both files in one manual backup, a names-only diff, restore, delete
     step(
         "backups",
         (|| {
@@ -805,8 +727,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("backups");
 
-    // A launch through the launcher of recipe with extra fields, its confirmation naming needles,
-    // cancelled or confirmed: the window's answer.
     let launch =
         |recipe: &Value, extra: Value, needles: &[&str], cancel: bool| -> Result<Value, String> {
             let mut l = recipe.clone();
@@ -831,7 +751,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             Ok(r)
         };
 
-    // ---- cli: the recipe through the launcher; cancel starts nothing
     step(
         "cli",
         (|| {
@@ -891,7 +810,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("cli");
 
-    // ---- app: Start App runs the program the person names, directly
     step(
         "app",
         (|| {
@@ -925,7 +843,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("app");
 
-    // ---- service: Restart CLI Service runs Codex's own restart; an unrelated task keeps running
     step(
         "service",
         (|| {
@@ -973,7 +890,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("service");
 
-    // ---- uninstall: no tool process is left, the files stay as they are
     step(
         "uninstall",
         (|| {
@@ -991,7 +907,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("uninstall");
 
-    // ---- audit
     step(
         "audit",
         (|| {

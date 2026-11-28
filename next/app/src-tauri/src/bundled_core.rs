@@ -3,23 +3,12 @@ use crate::cores::{self, PROGRAM};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-/// Where the files of the core that comes with the app are, in the installed app.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Place {
-    /// The core's program.
     pub program: PathBuf,
-    /// The folder holding what the manifest lists under `bundled/`.
     pub bundled: PathBuf,
 }
 
-/// The place of the bundled core for the app program exe, named product (Tauri's product name):
-///
-/// - Windows: `pluxy.exe` and `bundled\` beside the app's program;
-/// - macOS: `Contents/MacOS/pluxy` beside it, and `Contents/Resources/core/bundled/`;
-/// - Linux: `pluxy` beside it (`usr/bin` in the AppImage), and `core/bundled/` in the app's
-///   resource folder, `usr/lib/<product>/`, where the AppImage bundler puts resources.
-///
-/// The paths are made from exe's own; nothing is resolved or read here.
 pub fn place(exe: &Path, product: &str) -> Option<Place> {
     let dir = exe.parent()?;
     let program = dir.join(PROGRAM);
@@ -38,8 +27,6 @@ pub fn place(exe: &Path, product: &str) -> Option<Place> {
     Some(Place { program, bundled })
 }
 
-/// The manifest compiled into this program (build.rs, from `PLUXY_BUNDLED_CORE` at build time),
-/// if it has one. build.rs checked it with the same code, so it reads here.
 pub fn compiled() -> Option<&'static Manifest> {
     static MANIFEST: OnceLock<Option<Manifest>> = OnceLock::new();
     const RAW: &str = include_str!(concat!(env!("OUT_DIR"), "/bundled_core.json"));
@@ -57,13 +44,10 @@ pub fn compiled() -> Option<&'static Manifest> {
         .as_ref()
 }
 
-/// The core that comes with this app, as managed mode uses it.
 #[derive(Clone, Debug)]
 pub struct Bundled {
     pub manifest: Manifest,
     pub place: Place,
-    /// This app's version: the app moves a selection it made to its own bundled core once per
-    /// change of it.
     pub app_version: String,
 }
 
@@ -72,7 +56,6 @@ impl Bundled {
         &self.manifest.version
     }
 
-    /// Whether the program at path is this bundled core's program: its size and SHA-256.
     pub fn is_program(&self, path: &Path) -> bool {
         let Some(p) = self.manifest.files.iter().find(|f| f.path == PROGRAM) else {
             return false;
@@ -81,9 +64,6 @@ impl Bundled {
     }
 }
 
-/// Package time: finds core version in the core source's index (a full path), checks its archive
-/// for this computer against its signed descriptor with keys, and unpacks it into out, which must
-/// not exist yet, with the store's own rules. Returns the manifest of what it unpacked.
 pub fn prepare(
     keys: &impl crate::artifact::PublisherKeys,
     source: &str,

@@ -19,9 +19,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// The launch environment policy's version: part of each launch's environment revision.
 const POLICY: u32 = 1;
-/// The session values a launch gets from the app's environment as it started, with `LC_*`.
 #[cfg(target_os = "linux")]
 pub const BASE: &[&str] = &[
     "HOME",
@@ -57,8 +55,6 @@ pub const BASE: &[&str] = &[
     "NO_PROXY",
     "ALL_PROXY",
 ];
-/// macOS: the user's session values, its per-user temporary folder and text encoding, the proxy
-/// variables.
 #[cfg(target_os = "macos")]
 pub const BASE: &[&str] = &[
     "HOME",
@@ -82,9 +78,7 @@ pub const BASE: &[&str] = &[
     "NO_PROXY",
     "ALL_PROXY",
 ];
-/// Windows (names in capitals: Windows compares them ignoring case): the user's profile and
-/// folders, the system's folders (`SYSTEMROOT` is needed by the network stack), the program
-/// search rules and the proxy variables.
+/// Windows compares them ignoring case; `SYSTEMROOT` is needed by the network stack.
 #[cfg(windows)]
 pub const BASE: &[&str] = &[
     "USERPROFILE",
@@ -120,9 +114,6 @@ pub const BASE: &[&str] = &[
     "NO_PROXY",
     "ALL_PROXY",
 ];
-/// Names a launch may never set, inherit or receive a secret in: the app's own and its tests'
-/// (`PLUXY_`), the dynamic loader's (`LD_`) and the AppImage runtime's, and the .NET runtime's
-/// profiler and the legacy `COMPlus_` settings. Prefixes are upper case, as names are compared.
 const NEVER_PREFIX: &[&str] = &[
     "PLUXY_",
     "LD_",
@@ -132,16 +123,12 @@ const NEVER_PREFIX: &[&str] = &[
     "DOTNET_PROFILER",
     "COMPLUS_",
 ];
-/// And per platform: macOS's dynamic loader (`DYLD_`), the .NET runtime's other settings on
-/// Windows (`COR_`).
 #[cfg(target_os = "linux")]
 const NEVER_PREFIX_PLATFORM: &[&str] = &[];
 #[cfg(target_os = "macos")]
 const NEVER_PREFIX_PLATFORM: &[&str] = &["DYLD_"];
 #[cfg(windows)]
 const NEVER_PREFIX_PLATFORM: &[&str] = &["COR_"];
-/// And names that make the dynamic loader, the C library or an interpreter load or run code of
-/// their own, like `LD_*`.
 const NEVER: &[&str] = &[
     "APPIMAGE",
     "APPDIR",
@@ -183,18 +170,13 @@ const NEVER: &[&str] = &[
 const NEVER_PLATFORM: &[&str] = &["__COMPAT_LAYER", "WSLENV"];
 #[cfg(not(windows))]
 const NEVER_PLATFORM: &[&str] = &[];
-/// At most this many names in each of set, unset, inherit and secrets.
 const MAX_NAMES: usize = 64;
 const MAX_NAME: usize = 128;
 const MAX_VALUE: usize = 32 << 10;
-/// Runtimes a package keeps at once, running or ended; the oldest ended one makes room.
 const MAX_RUNTIMES: usize = 8;
-/// After SIGTERM to a runtime's group, before SIGKILL.
 const STOP: Duration = Duration::from_secs(5);
 const TICK: Duration = Duration::from_millis(100);
 
-/// The app's environment as it started, and its core file size limits then: what launches take
-/// their session values from. Only `spawn` reads it.
 pub struct Snapshot {
     vars: BTreeMap<String, OsString>,
     #[cfg(unix)]
@@ -204,7 +186,6 @@ pub struct Snapshot {
 static SNAPSHOT: OnceLock<Snapshot> = OnceLock::new();
 
 impl Snapshot {
-    /// This process's environment and core limits now.
     pub fn now() -> Snapshot {
         let vars = std::env::vars_os()
             .filter_map(|(k, v)| Some((key(&k.into_string().ok()?), v)))
@@ -242,20 +223,10 @@ impl Snapshot {
     }
 }
 
-/// The app's snapshot, taken at its start (`capture`).
 pub fn snapshot() -> &'static Snapshot {
     SNAPSHOT.get_or_init(Snapshot::now)
 }
 
-/// Takes the app's snapshot, before anything changes its environment, then lowers the app's own
-/// soft core file size limit to zero: the app holds the vault's secrets, and its tools, which
-/// inherit the limit, receive secrets on their pipes. The hard limit stays, so a developer can
-/// raise the soft one again (`prlimit --core=unlimited --pid <app>`). Launches given no secret get
-/// the limits the app started with back.
-/// On Windows, where there are no core files, the app asks for no error report of its own crash
-/// (`SEM_NOGPFAULTERRORBOX`), which a launch given a secret inherits; one given none starts with
-/// the system's default (`owned::windows`), and tools and runtimes given secrets die without a
-/// report in their jobs.
 pub fn capture() {
     let s = snapshot();
     #[cfg(unix)]
@@ -276,8 +247,6 @@ pub fn capture() {
     }
 }
 
-/// A variable's name as the app keeps it: on Windows in capitals, since Windows compares names
-/// ignoring case (`Path` is `PATH`).
 fn key(name: &str) -> String {
     if cfg!(windows) {
         name.to_ascii_uppercase()
@@ -296,12 +265,9 @@ fn core_limit() -> libc::rlimit {
     l
 }
 
-/// How long a launch lives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lifetime {
-    /// Outside the app: it outlives the tool and the app.
     Detached,
-    /// The app's: stopped by its package's tool, the app's quit or the package's disable.
     Managed,
 }
 
@@ -313,7 +279,6 @@ impl Lifetime {
         }
     }
 
-    /// What the native confirmation says of it.
     pub fn review(self) -> &'static str {
         match self {
             Lifetime::Detached => {
@@ -326,21 +291,13 @@ impl Lifetime {
     }
 }
 
-/// A launch's environment request, as its confirmed input names it (`environment`): variables
-/// set, removed from the session values, inherited from the app's environment by name, and given
-/// the secret of one of the launch's secret fields.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Request {
     pub set: BTreeMap<String, String>,
     pub unset: Vec<String>,
     pub inherit: Vec<String>,
-    /// Variable name → the input's secret field whose secret it gets.
     pub secrets: BTreeMap<String, String>,
-    /// The input's secret field whose secret the launch gets on its stdin (`stdin`), the private
-    /// channel to a credential bridge: written, then closed.
     pub stdin: Option<String>,
-    /// Only the absolute entries of `PATH` (a launch that opens a file): a relative entry would
-    /// find programs in its working folder.
     pub absolute_path: bool,
 }
 
@@ -372,9 +329,6 @@ fn allowed_name(n: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether a variable named n likely holds a credential (case-insensitive: `*TOKEN*`, `*SECRET*`,
-/// `*PASSWORD*`, `*PASSWD*`, `*CREDENTIAL*`, `*_KEY`, `*_KEY_*`, `*APIKEY*`, `TAURI_SIGNING_*`): a
-/// launch gets such a value only as a vault secret (`secrets`), never inherited by name.
 fn credential_like(n: &str) -> bool {
     let u = n.to_ascii_uppercase();
     [
@@ -392,8 +346,6 @@ fn credential_like(n: &str) -> bool {
         || u.starts_with("TAURI_SIGNING_")
 }
 
-/// The lifetime and environment request of a launch's input; secret_field says which of its
-/// fields are secret fields the router filled.
 pub fn parse(
     input: &Value,
     secret_field: &dyn Fn(&str) -> bool,
@@ -408,11 +360,6 @@ pub fn parse(
             ))
         }
     };
-    // A launch that names the program a terminal runs is a terminal launch. The process the host
-    // holds is then the terminal's own launcher, which many terminals (gnome-terminal, and konsole
-    // or kitty in single-instance mode) end at once after handing the work to a server process:
-    // stop and status would track a process that is gone, not the agent. So only direct launches
-    // are managed.
     if lifetime == Lifetime::Managed && input.get("program").is_some() {
         return Err("a terminal launch is detached only: a terminal may hand its session to a server process and exit, so the app could not stop it (only a direct launch can be managed)".into());
     }
@@ -509,8 +456,6 @@ pub fn parse(
             ));
         }
     }
-    // Each name once, compared as the launch's environment compares them (`key`: ignoring case on
-    // Windows), so the confirmation shows every variable the launch gets, and only once.
     let mut unset = std::collections::BTreeSet::new();
     if let Some(n) = r.unset.iter().find(|n| !unset.insert(key(n))) {
         return Err(format!("environment unset names {n} more than once"));
@@ -527,15 +472,10 @@ pub fn parse(
 }
 
 impl Request {
-    /// Whether the launch gives the secret of its secret field field to the process it starts: in
-    /// its environment, or on its stdin.
     pub fn delivers(&self, field: &str) -> bool {
         self.secrets.values().any(|f| f == field) || self.stdin.as_deref() == Some(field)
     }
 
-    /// What the native confirmation shows of it: each variable's name, and the value only of
-    /// those set (the confirmed input's own text); never an inherited value or a secret's.
-    /// secret names a secret field's secret (its label and ID).
     pub fn review(&self, secret: &dyn Fn(&str) -> String) -> Vec<(String, Option<String>)> {
         let mut out = Vec::new();
         for (n, v) in &self.set {
@@ -565,15 +505,11 @@ impl Request {
         out
     }
 
-    /// The environment revision a confirmation and a remembered approval are bound to: the policy
-    /// (its version and selected names), the lifetime and this request. Session values (the
-    /// display, the bus address, PATH's entries) are not part of it.
     pub fn revision(&self, lifetime: Lifetime) -> String {
         let v = json!({
             "policy": POLICY, "base": BASE, "lifetime": lifetime.name(),
             "set": self.set, "unset": self.unset, "inherit": self.inherit, "secrets": self.secrets,
         });
-        // Only when asked, so a launch without it keeps the revision it had before stdin existed.
         let mut v = v;
         if let Some(field) = &self.stdin {
             v["stdin"] = json!(field);
@@ -585,7 +521,6 @@ impl Request {
     }
 }
 
-/// The entries of a `:`-separated list s that are not inside folder dir.
 #[cfg(target_os = "linux")]
 fn outside(s: &OsString, dir: &OsString) -> OsString {
     let (s, dir) = (s.to_string_lossy(), dir.to_string_lossy());
@@ -597,11 +532,6 @@ fn outside(s: &OsString, dir: &OsString) -> OsString {
     OsString::from(kept.join(":"))
 }
 
-/// A launch's environment: the snapshot's session values (`BASE`, `LC_*`) but those request
-/// removes, with the AppImage's own folder taken out of PATH and the XDG folder lists when the app
-/// runs as one, and on macOS the client folders that exist added to the end of PATH
-/// (`with_client_folders`); then the variables request inherits from the snapshot, those it sets,
-/// and the resolved secrets (variable name, value).
 pub fn environment(
     snap: &Snapshot,
     request: &Request,
@@ -639,7 +569,6 @@ pub fn environment(
     }
     if request.absolute_path {
         if let Some(v) = env.get_mut("PATH") {
-            // `;` and drive or UNC paths on Windows.
             let sep = if cfg!(windows) { ';' } else { ':' };
             let kept: Vec<String> = v
                 .to_string_lossy()
@@ -653,8 +582,6 @@ pub fn environment(
     env.into_iter().collect()
 }
 
-/// Whether named is Windows' own `wsl.exe` (`<system_root>\System32\wsl.exe`, compared as
-/// Windows compares paths: ignoring case, with or without `\\?\`).
 pub fn is_wsl_exe(named: &std::path::Path, system_root: Option<&std::path::Path>) -> bool {
     let (Some(named), Some(root)) = (named.to_str(), system_root.and_then(|r| r.to_str())) else {
         return false;
@@ -668,9 +595,6 @@ pub fn is_wsl_exe(named: &std::path::Path, system_root: Option<&std::path::Path>
     !root.is_empty() && plain(named) == format!(r"{}\system32\wsl.exe", plain(root))
 }
 
-/// `WSLENV`'s value for a launch through `wsl.exe` with request: each variable it sets or gives a
-/// secret in, passed on into the distribution unchanged (`/u`, Windows to Linux only); None when
-/// it names none. Requests never set `WSLENV` themselves (`NEVER_PLATFORM`).
 pub fn wslenv(request: &Request) -> Option<String> {
     let names: Vec<String> = request
         .set
@@ -681,7 +605,6 @@ pub fn wslenv(request: &Request) -> Option<String> {
     (!names.is_empty()).then(|| names.join(":"))
 }
 
-/// env, with `WSLENV` added for a launch of Windows' own `wsl.exe` in system_root (`wslenv`).
 fn with_wslenv(
     mut env: Vec<(String, OsString)>,
     l: &Launch,
@@ -696,9 +619,6 @@ fn with_wslenv(
     env
 }
 
-/// The environment launch l runs with, its secrets' values resolved: the launch environment as
-/// its request asks (`environment`), and `WSLENV` for a launch of Windows' own `wsl.exe` in
-/// system_root (`with_wslenv`). Every launch, managed or detached, gets its environment here.
 fn launch_env(
     l: &Launch,
     secrets: &[(String, String)],
@@ -707,8 +627,6 @@ fn launch_env(
     with_wslenv(environment(snapshot(), &l.request, secrets), l, system_root)
 }
 
-/// Windows' folder (`SystemRoot`), whose System32 holds its own `wsl.exe`; None off Windows,
-/// where nothing runs in WSL.
 fn system_root() -> Option<PathBuf> {
     #[cfg(test)]
     if let Some(root) = TEST_SYSTEM_ROOT.lock().unwrap().clone() {
@@ -721,13 +639,9 @@ fn system_root() -> Option<PathBuf> {
     }
 }
 
-/// Windows' folder for `system_root` in tests on any system: a launch named as its own `wsl.exe`
-/// (the program run is still the test's) then gets `WSLENV` on every launch path.
 #[cfg(test)]
 pub(crate) static TEST_SYSTEM_ROOT: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
 
-/// The folders people's command-line clients are installed in on macOS, under the home folder
-/// and then system-wide: npm, Bun, Cargo, Volta, pnpm and Homebrew put them there.
 #[cfg(target_os = "macos")]
 const CLIENT_FOLDERS: &[&str] = &[
     "~/.local/bin",
@@ -741,8 +655,7 @@ const CLIENT_FOLDERS: &[&str] = &[
     "/usr/local/bin",
 ];
 
-/// PATH value path followed by the folders of `CLIENT_FOLDERS` that exist and it lacks (`~` is
-/// home, when it is absolute): an app started from the Finder or the Dock has launchd's PATH,
+/// An app started from the Finder or the Dock has launchd's PATH,
 /// `/usr/bin:/bin:/usr/sbin:/sbin`, which finds no client a person installed.
 #[cfg(target_os = "macos")]
 fn with_client_folders(path: &OsString, home: Option<&OsString>) -> OsString {
@@ -761,21 +674,13 @@ fn with_client_folders(path: &OsString, home: Option<&OsString>) -> OsString {
     std::env::join_paths(entries).unwrap_or_else(|_| path.clone())
 }
 
-/// What a launch runs from: the executable and cwd its confirmation opened, and the check that
-/// they are still what was confirmed.
 pub trait Opened: Send + Sync {
     fn executable(&self) -> &File;
     fn cwd(&self) -> &File;
-    /// The program a terminal runs (a launch that names one), opened, and its path as the launch
-    /// names it.
     fn program(&self) -> Option<(&File, &Path)> {
         None
     }
-    /// Refused once the executable or cwd changed since it was confirmed (replaced, or written
-    /// in place).
     fn recheck(&self) -> Result<(), String>;
-    /// Whether a detached launch shows no window itself, so it starts with no console on Windows
-    /// (`confirmation::Authorized::windowless`).
     #[cfg_attr(not(windows), allow(dead_code))]
     fn windowless(&self) -> bool {
         false
@@ -801,8 +706,6 @@ impl Opened for crate::confirmation::Authorized {
     }
 }
 
-/// A confirmed launch, ready to spawn: what it runs from, as named, with its argv, its lifetime,
-/// its environment request, and its secrets as variable name and vault secret ID.
 pub struct Launch {
     pub opened: Box<dyn Opened>,
     pub named: PathBuf,
@@ -810,32 +713,15 @@ pub struct Launch {
     pub lifetime: Lifetime,
     pub request: Request,
     pub secrets: Vec<(String, String)>,
-    /// The vault secret ID whose value it gets on its stdin (`Request::stdin`).
     pub stdin: Option<String>,
 }
 
-/// Whether f is a script (`#!`): its interpreter opens it again by its descriptor's path, so the
-/// descriptor must stay open across exec.
 #[cfg(target_os = "linux")]
 fn is_script(f: &File) -> bool {
     let mut b = [0u8; 2];
     f.read_at(&mut b, 0).ok() == Some(2) && &b == b"#!"
 }
 
-/// The command that runs launch l with environment env: managed (in a process group of its own,
-/// on Linux SIGTERM when its parent dies) or detached (a wrapper that starts it in a session of its
-/// own and exits). With secrets given, its core file size limits are 1 (soft and hard), inherited
-/// by its descendants: no core file and no core dump handler; otherwise it gets the app's starting
-/// limits back.
-/// hold, for a detached launch on Linux: the pipes that hold its wrapper before it forks the
-/// launch, until the app has moved it into a scope of its own (`Hold`).
-/// On Linux it runs the opened file itself (`/proc/self/fd`); on macOS the path that file has now,
-/// once no other user but a member of `admin` can change it (`owned::exec_target`,
-/// `owned::Writers::Admins`). The program a terminal launch names is checked too, since the
-/// terminal starts it after this: on Linux the terminal finds it by the path the launch names,
-/// which no other user may be able to change or redirect (`owned::path_target`); on macOS the
-/// execution program in Terminal's window runs it from the file checked here, which it gets as
-/// descriptor 3, by the path that file has then, checked again there under the same rule.
 #[cfg(unix)]
 fn command(
     l: &Launch,
@@ -899,8 +785,6 @@ fn command(
                 return Err(err());
             }
             if detached {
-                // Held until the app moved the wrapper into a scope of its own (or gave up), so
-                // the launch and everything it starts is in that scope from its fork on.
                 #[cfg(target_os = "linux")]
                 if let Some([pid_r, pid_w, go_r, go_w]) = hold {
                     libc::close(pid_r);
@@ -914,8 +798,6 @@ fn command(
                     {}
                     libc::close(go_r);
                 }
-                // The wrapper exits at once, for the app to reap; the launch goes on without it,
-                // never the app's child, in a session of its own.
                 match libc::fork() {
                     -1 => return Err(err()),
                     0 => {}
@@ -929,8 +811,6 @@ fn command(
                     return Err(err());
                 }
             } else {
-                // If the app dies without stopping it, it gets SIGTERM (Linux only: macOS has no
-                // parent-death signal).
                 #[cfg(target_os = "linux")]
                 if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
                     return Err(err());
@@ -942,13 +822,12 @@ fn command(
             if libc::setrlimit(libc::RLIMIT_CORE, &core) != 0 {
                 return Err(err());
             }
-            // No descriptor of the app's reaches it: every one but 0-2 closes as it executes.
             crate::owned::close_on_exec_from_3()?;
             #[cfg(target_os = "linux")]
             if script && libc::fcntl(exe_fd, libc::F_SETFD, 0) != 0 {
                 return Err(err());
             }
-            // But the program a terminal runs, as 3 (`dup2` onto itself keeps close-on-exec).
+            // `dup2` onto itself keeps close-on-exec.
             #[cfg(target_os = "macos")]
             if let Some(fd) = program_fd {
                 if libc::dup2(fd, 3) == -1 || libc::fcntl(3, libc::F_SETFD, 0) != 0 {
@@ -961,9 +840,6 @@ fn command(
     Ok(cmd)
 }
 
-/// The command that runs launch l with environment env on Windows (`owned::windows`): the opened
-/// executable and cwd pinned by the paths they have now; managed in a job of its own, detached
-/// outside every job of the app's.
 #[cfg(windows)]
 fn command(
     l: &Launch,
@@ -990,23 +866,13 @@ fn command(
     Ok(cmd)
 }
 
-/// A launch's secret as the host gave it: its vault secret ID, and the connection revision its
-/// check held on (a client key's; none for a plain secret).
 pub type Given = (String, Option<u64>);
 
-/// How the host gives a launch's process its secrets (`client_keys::Launches`).
 pub trait Values: Send + Sync {
-    /// Vault secret id's value for package's launch, checked now, and the connection revision its
-    /// check held on; or why it is refused.
     fn value(&self, package: &str, id: &str) -> Result<(String, Option<u64>), String>;
-    /// Checked once more right before the spawn, after every secret of the launch resolved
-    /// (given): refused once one left the vault, or the connection changed since a client key's
-    /// check.
     fn still(&self, given: &[Given]) -> Result<(), String>;
 }
 
-/// A launch's secrets, resolved: each variable's value, its stdin's, and what `Values::still`
-/// checks again.
 struct Resolved {
     env: Vec<(String, String)>,
     stdin: Option<String>,
@@ -1014,14 +880,11 @@ struct Resolved {
 }
 
 impl Resolved {
-    /// Whether the process gets a secret's value.
     fn holds(&self) -> bool {
         !self.env.is_empty() || self.stdin.is_some()
     }
 }
 
-/// Resolves l's secrets, its environment's and its stdin's, for package with values now: the
-/// launch is refused when one is.
 fn resolve(l: &Launch, package: &str, values: &dyn Values) -> Result<Resolved, String> {
     let mut given = Vec::new();
     let mut one = |id: &str, what: &str| {
@@ -1044,9 +907,6 @@ fn resolve(l: &Launch, package: &str, values: &dyn Values) -> Result<Resolved, S
     Ok(Resolved { env, stdin, given })
 }
 
-/// Writes a launch's stdin secret to its stdin pipe and closes it. On Linux the value fits the
-/// pipe's buffer (at most `MAX_VALUE`), so this never waits for the launch to read it; elsewhere,
-/// where a pipe's buffer may be smaller, it is written on a thread of its own.
 fn feed(stdin: Option<impl std::io::Write + Send + 'static>, value: Option<String>) {
     if let (Some(mut pipe), Some(v)) = (stdin, value) {
         let mut write = move || {
@@ -1062,10 +922,6 @@ fn feed(stdin: Option<impl std::io::Write + Send + 'static>, value: Option<Strin
     }
 }
 
-/// Starts package's detached launch l, with its secrets' values resolved by values now and
-/// checked once more right before the spawn; returns once its wrapper has been reaped. With a
-/// systemd user manager on the session bus (Linux), the launch runs in a transient scope of its
-/// own (`scope`).
 #[cfg(unix)]
 pub fn detached(l: &Launch, package: &str, values: &dyn Values) -> Result<(), String> {
     l.opened.recheck()?;
@@ -1085,7 +941,6 @@ pub fn detached(l: &Launch, package: &str, values: &dyn Values) -> Result<(), St
             .map_err(|e| format!("the launch did not start: {e}"))
     });
     drop(cmd);
-    // The wrapper has its copies (or never started): without the app's, the mover sees the end.
     #[cfg(target_os = "linux")]
     {
         drop(hold);
@@ -1099,17 +954,12 @@ pub fn detached(l: &Launch, package: &str, values: &dyn Values) -> Result<(), St
     Ok(())
 }
 
-/// Starts package's detached launch l on Windows: outside every job of the app's, or refused
-/// before it runs when the app's job does not allow that (`owned::windows::NO_BREAKAWAY`); the
-/// host keeps nothing of it.
 #[cfg(windows)]
 pub fn detached(l: &Launch, package: &str, values: &dyn Values) -> Result<(), String> {
     l.opened.recheck()?;
     let r = resolve(l, package, values)?;
     let env = launch_env(l, &r.env, system_root().as_deref());
     let mut cmd = command(l, env, r.holds())?;
-    // Checked again now its executable and cwd are pinned (`command`): nothing can change them
-    // after this, and a change made since the check above is seen here.
     l.opened.recheck()?;
     values.still(&r.given)?;
     let stdin = cmd
@@ -1119,9 +969,6 @@ pub fn detached(l: &Launch, package: &str, values: &dyn Values) -> Result<(), St
     Ok(())
 }
 
-/// The pipes that hold a detached launch's wrapper (`command`): it writes its process ID to the
-/// first, then waits on the second until the app has moved it into a scope of its own (`scope`)
-/// or given up. Every end is close-on-exec; the wrapper closes those it does not use.
 #[cfg(target_os = "linux")]
 struct Hold {
     pid: (std::os::fd::OwnedFd, std::os::fd::OwnedFd),
@@ -1154,7 +1001,6 @@ impl Hold {
         })
     }
 
-    /// pid read, pid write, go read, go write.
     fn fds(&self) -> [i32; 4] {
         [
             self.pid.0.as_raw_fd(),
@@ -1164,7 +1010,6 @@ impl Hold {
         ]
     }
 
-    /// The thread that reads the wrapper's process ID, moves it into a scope and lets it go on.
     fn mover(&self) -> Result<std::thread::JoinHandle<()>, String> {
         let dup = |f: &std::os::fd::OwnedFd| f.try_clone().map_err(|e| e.to_string());
         let pid_r = File::from(dup(&self.pid.0)?);
@@ -1187,29 +1032,20 @@ impl Hold {
     }
 }
 
-/// Transient systemd scopes for detached launches. `setsid` leaves a launch in the app's cgroup,
-/// where stopping a unit that runs the app (its default `KillMode`, `ExitType=cgroup`) or
-/// `systemd-oomd` acting on it would end it too. With a systemd user manager on the session bus,
-/// the host asks it (`StartTransientUnit`) for a scope `app-pluxy-launch-<hex>.scope` holding
-/// the launch's wrapper before it forks the launch, and waits until the wrapper's cgroup is that
-/// scope. With no user manager, or a refusal (the app runs in a cgroup the user manager does not
-/// own), the launch runs in the app's cgroup as before.
+/// `setsid` leaves a launch in the app's cgroup, where stopping a unit that runs the app (its
+/// default `KillMode`, `ExitType=cgroup`) or `systemd-oomd` acting on it would end it too.
 #[cfg(target_os = "linux")]
 mod scope {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, Instant};
 
-    /// How long the host waits for the user manager, and then for the move.
     const WAIT: Duration = Duration::from_secs(2);
 
     pub enum Failed {
-        /// No user manager on the session bus (or no session bus).
         Absent(String),
         Refused(String),
     }
 
-    /// f with a cancellable that is cancelled once wait passes: a session bus that accepts but
-    /// never answers holds a launch no longer than that.
     pub fn within<T>(
         wait: Duration,
         f: impl FnOnce(&gtk::gio::Cancellable) -> Result<T, gtk::glib::Error>,
@@ -1228,7 +1064,6 @@ mod scope {
         r
     }
 
-    /// Moves process pid into a new transient scope of its own; the scope's name.
     pub fn enter(pid: u32) -> Result<String, Failed> {
         use gtk::gio;
         use gtk::glib::{ToVariant, Variant, VariantTy};
@@ -1283,7 +1118,6 @@ mod scope {
         }
     }
 
-    /// Whether the session bus has a systemd user manager (for the tests).
     #[cfg(test)]
     pub fn available() -> bool {
         use gtk::gio;
@@ -1307,8 +1141,6 @@ mod scope {
             .unwrap_or(false)
     }
 
-    /// Logs why a launch runs in the app's cgroup: a missing user manager once, a refusal each
-    /// time.
     pub fn report(e: &Failed) {
         static ABSENT: AtomicBool = AtomicBool::new(false);
         match e {
@@ -1345,7 +1177,6 @@ enum State {
     Running,
     Stopping,
     Exited,
-    /// Named by `runtimes.json` at start: the app stopped without stopping it. Never signalled.
     Unknown,
 }
 
@@ -1369,11 +1200,9 @@ struct Entry {
     pid: u32,
     started: u64,
     restarts: u32,
-    /// A different value each time it is started: the supervisor of an earlier start leaves it.
     token: u64,
     stop: bool,
     busy: bool,
-    /// Its package was removed: the entry goes once it has been reaped and is not being started.
     removed: bool,
     exit: Option<String>,
     launch: Option<Arc<Launch>>,
@@ -1396,9 +1225,6 @@ impl Entry {
     }
 }
 
-/// The runtimes, and the packages closed to them: disabled (false) or removed (true). A closed
-/// package's runtimes are stopped and their launches dropped, and none starts for it until it is
-/// enabled again (`Runtimes::reopen`).
 #[derive(Default)]
 struct Registry {
     entries: Vec<Entry>,
@@ -1427,7 +1253,6 @@ struct Shared {
     tokens: Mutex<u64>,
 }
 
-/// The managed runtime registry (see the module's description).
 pub struct Runtimes(Arc<Shared>);
 
 fn missing(package: &str, id: &str) -> String {
@@ -1435,10 +1260,6 @@ fn missing(package: &str, id: &str) -> String {
 }
 
 impl Runtimes {
-    /// The registry, its record of running runtimes in file; those a previous run left are
-    /// reported as unknown. values resolves a package's launch's secrets at each start and
-    /// restart, refusing one the package may not be given now, and checks them again right
-    /// before the spawn.
     pub fn open(file: Option<PathBuf>, values: Box<dyn Values>) -> Runtimes {
         let mut list = Vec::new();
         if let Some(f) = &file {
@@ -1484,20 +1305,17 @@ impl Runtimes {
         r
     }
 
-    /// Starts managed launch l for package; its runtime ID and process ID.
     pub fn start(&self, package: &str, l: Launch) -> Result<Value, String> {
         let id = random_id();
         let launch = Arc::new(l);
         {
             let mut list = self.0.list.lock().unwrap();
             self.0.open(&list, package)?;
-            // Runtimes left by an earlier run of the app (unknown) take no room.
             let mine = list
                 .iter()
                 .filter(|e| e.package == package && e.state != State::Unknown)
                 .count();
             if mine >= MAX_RUNTIMES {
-                // Only an ended one nothing is restarting makes room.
                 let oldest = list
                     .iter()
                     .position(|e| e.package == package && e.state == State::Exited && !e.busy)
@@ -1534,7 +1352,6 @@ impl Runtimes {
             Ok(e) => {
                 e.busy = false;
                 let v = e.view();
-                // Its package was removed as it started, and it was reaped meanwhile.
                 if e.removed && e.state == State::Exited {
                     list.retain(|x| x.id != id);
                 }
@@ -1542,8 +1359,6 @@ impl Runtimes {
                 Ok(json!({"lifetime": "managed", "runtime": id, "pid": v["pid"]}))
             }
             Err(e) => {
-                // Not started, or stopped again as it started: no entry is left for it once
-                // its supervisor has reaped it.
                 if let Some(x) = list.iter_mut().find(|x| x.id == id) {
                     x.busy = false;
                     x.launch = None;
@@ -1556,14 +1371,6 @@ impl Runtimes {
         }
     }
 
-    /// Starts runtime id's launch on a supervisor thread of its own, which stays until it has
-    /// been reaped; returns once it runs (the entry is Running with its process ID).
-    /// It is refused when package is closed, the entry's launch was dropped (by a close, even if
-    /// the package was opened again since) or the app is quitting: checked before its secrets are
-    /// resolved, and again under the registry's lock as it is spawned, so a close or the app's quit
-    /// either comes first and nothing starts, or finds it running and stops it. It is refused too
-    /// when a secret it gets is refused, as it resolves or right before the spawn
-    /// (`Values::still`, just before the registry's lock is taken).
     fn run(&self, package: &str, id: &str, l: &Arc<Launch>) -> Result<(), String> {
         l.opened.recheck().map_err(|e| {
             format!("{e}; its executable or cwd changed since it was confirmed: launch it again")
@@ -1585,15 +1392,10 @@ impl Runtimes {
         std::thread::Builder::new()
             .name("pluxy-runtime".into())
             .spawn(move || {
-                // Its secrets checked once more just before the registry's lock is taken for the
-                // spawn, not under it: the connection's lock, which the check takes, may be held
-                // for seconds while a core starts or stops, and the registry's lock must not wait
-                // for it.
                 if let Err(e) = shared.values.still(&given) {
                     let _ = tx.send(Err(e));
                     return;
                 }
-                // Spawned under the registry's lock, which a close and the app's quit take too.
                 let mut list = shared.list.lock().unwrap();
                 if let Err(e) = shared.live(&list, &package, &rid) {
                     drop(list);
@@ -1602,8 +1404,6 @@ impl Runtimes {
                 }
                 #[cfg(unix)]
                 let cmd = command(&launch, env, holds, None);
-                // On Windows checked again once its executable and cwd are pinned (`command`):
-                // nothing can change them after this.
                 #[cfg(windows)]
                 let cmd = command(&launch, env, holds).and_then(|c| {
                     launch.opened.recheck().map_err(|e| {
@@ -1623,8 +1423,6 @@ impl Runtimes {
                             e.exit = None;
                         }
                         shared.save(&list);
-                        // Its stdin secret, still under the lock: only a launch that may run gets
-                        // it, and it never waits (`feed`).
                         feed(c.stdin.take(), stdin);
                         drop(list);
                         let _ = tx.send(Ok(()));
@@ -1651,13 +1449,11 @@ impl Runtimes {
             .ok_or_else(|| missing(package, id))
     }
 
-    /// Runtime id of package, as status shows it.
     pub fn status(&self, package: &str, id: &str) -> Result<Value, String> {
         let mut list = self.0.list.lock().unwrap();
         Self::find(&mut list, package, id).map(|e| e.view())
     }
 
-    /// Package's runtimes.
     pub fn list(&self, package: &str) -> Vec<Value> {
         let list = self.0.list.lock().unwrap();
         list.iter()
@@ -1666,7 +1462,6 @@ impl Runtimes {
             .collect()
     }
 
-    /// Stops runtime id of package and waits until it has been reaped; its status.
     pub fn stop(&self, package: &str, id: &str) -> Result<Value, String> {
         let mut list = self.0.list.lock().unwrap();
         let e = Self::find(&mut list, package, id)?;
@@ -1682,8 +1477,6 @@ impl Runtimes {
         self.end(package, id)
     }
 
-    /// Asks runtime id's supervisor to stop it and waits, at most the stop grace and two seconds
-    /// more, until it has been reaped.
     fn end(&self, package: &str, id: &str) -> Result<Value, String> {
         let deadline = Instant::now() + STOP + Duration::from_secs(2);
         let mut list = self.0.list.lock().unwrap();
@@ -1705,9 +1498,6 @@ impl Runtimes {
         }
     }
 
-    /// Stops runtime id of package, then starts its confirmed launch again, unless its executable
-    /// or cwd changed since it was confirmed or a secret it gets is refused now (removed, or a
-    /// client key that no longer passes its checks); its status.
     pub fn restart(&self, package: &str, id: &str) -> Result<Value, String> {
         let launch = {
             let mut list = self.0.list.lock().unwrap();
@@ -1734,8 +1524,6 @@ impl Runtimes {
             e.restarts += 1;
         }
         let v = e.view();
-        // Its package was removed as it restarted, and it is not running: nothing of it stays, as
-        // after a reap.
         if e.removed && e.state == State::Exited {
             list.retain(|x| x.id != id);
         }
@@ -1743,8 +1531,6 @@ impl Runtimes {
         r.map(|_| v)
     }
 
-    /// Stops every runtime the predicate picks and waits, at most the stop grace and two seconds
-    /// more, until each has been reaped.
     fn stop_where(&self, pick: impl Fn(&Entry) -> bool) {
         let ids: Vec<(String, String)> = {
             let mut list = self.0.list.lock().unwrap();
@@ -1765,10 +1551,6 @@ impl Runtimes {
         }
     }
 
-    /// Closes package: it was disabled, or removed. Its runtimes are told to stop (their
-    /// supervisors end them within the stop grace; this does not wait) and their launches are
-    /// dropped, so none can be restarted, even once it is enabled again; a removed package's
-    /// entries go once they have been reaped. None starts for it until `reopen`.
     pub fn close(&self, package: &str, removed: bool) {
         let mut list = self.0.list.lock().unwrap();
         list.closed.insert(package.to_string(), removed);
@@ -1791,16 +1573,11 @@ impl Runtimes {
         self.0.changed.notify_all();
     }
 
-    /// Opens package again: it is enabled. Its earlier launches stay dropped.
     pub fn reopen(&self, package: &str) {
         self.0.list.lock().unwrap().closed.remove(package);
     }
 
-    /// Stops every runtime the app owns, at its quit; none starts after. Detached launches are
-    /// not the app's and go on.
     pub fn stop_all(&self) {
-        // Under the registry's lock, which every spawn holds: a start or restart under way either
-        // spawns before this, and runs to be stopped below, or is refused after it.
         let list = self.0.list.lock().unwrap();
         self.0.quitting.store(true, Ordering::SeqCst);
         drop(list);
@@ -1809,7 +1586,6 @@ impl Runtimes {
 }
 
 impl Shared {
-    /// Refused when package is closed or the app is quitting.
     fn open(&self, list: &Registry, package: &str) -> Result<(), String> {
         if self.quitting.load(Ordering::SeqCst) {
             return Err("the app is quitting".into());
@@ -1822,8 +1598,6 @@ impl Shared {
         Ok(())
     }
 
-    /// Refused unless runtime id of package may start now: package open, the app not quitting, and
-    /// the entry still holding its launch (a close drops it, even if the package is opened again).
     fn live(&self, list: &Registry, package: &str, id: &str) -> Result<(), String> {
         self.open(list, package)?;
         if !list.iter().any(|e| e.id == id && e.launch.is_some()) {
@@ -1834,9 +1608,6 @@ impl Shared {
         Ok(())
     }
 
-    /// Writes the runtimes running (or stopping) to the registry's file, readable only by this
-    /// user and replaced in one step (`managed::write_private`: 0600 on Linux and macOS, a
-    /// protected access list of this user and SYSTEM on Windows).
     fn save(&self, list: &[Entry]) {
         let Some(f) = &self.file else {
             return;
@@ -1853,11 +1624,6 @@ impl Shared {
     }
 }
 
-/// The supervisor: waits for runtime id's leader (started as token) to exit or be asked to stop;
-/// on a stop, SIGTERM to its group (on Windows CTRL_BREAK) and SIGKILL after the grace (on Windows
-/// at once when it cannot get CTRL_BREAK); then SIGKILL to what is left of its group, while the
-/// leader is not reaped (its group's number cannot be reused until then; on Windows its job), and
-/// the reap (`owned`).
 fn supervise(shared: &Shared, id: &str, token: u64, mut child: Child) {
     let mut term: Option<Instant> = None;
     loop {
@@ -1895,7 +1661,6 @@ fn supervise(shared: &Shared, id: &str, token: u64, mut child: Child) {
         e.exit = Some(status);
         gone = !e.busy && e.removed;
     }
-    // Its package was removed: nothing of it stays.
     if gone {
         list.retain(|e| e.id != id);
     }
@@ -1903,7 +1668,6 @@ fn supervise(shared: &Shared, id: &str, token: u64, mut child: Child) {
     shared.changed.notify_all();
 }
 
-/// The opened executable and cwd of a launch started without a confirmation: the unit tests'.
 #[cfg(test)]
 pub struct Plain {
     pub executable: File,

@@ -1,60 +1,3 @@
-//! The native test's check of the Claude Desktop setup and launcher, pluxy/claude-desktop, through
-//! the shared acceptance flow of an integration (native-test builds with `artifact-test-trust`
-//! only). It drives the real app through the window's own commands, the real native key entry and
-//! confirmations, with the packages and the files `native/claude-desktop.ts` made in this run's
-//! HOME (Claude Desktop's third-party folder as a person keeps it, the standard app's files and a
-//! login canary, a stow link, a chezmoi-style root, files Claude Desktop would not take) and its
-//! stand-in `claude-desktop`. Each refusal has a positive control on the same route:
-//!
-//! - install: pluxy/claude-desktop and pluxy/execution install from the curated registry and are
-//!   enabled through their native confirmations, which say "full access to your user account";
-//! - key: the key is typed into native key entry; the window gets only its ID;
-//! - missing: with no `~/.config/Claude-3p` at all, a preview is refused unasked, naming the missing
-//!   library, and writes nothing; the confirmed `folders` operation creates the folder and its
-//!   `configLibrary` (mode 0700), and then the preview pins all three files and reads them back,
-//!   with no key;
-//! - unknown: a library whose `_meta.json` entries are not a list, and a `claude_desktop_config.json`
-//!   that is not strict JSON, are pinned and read back as refused, unasked, and change nothing;
-//! - apply: asks a native confirmation naming the three files, the key's label and the
-//!   same-instant sentence, never the key; then each of the three files holds exactly the bytes
-//!   `expect.json` says (the deployment choice, the new gateway profile, the library index keeping
-//!   the person's own configuration), modes kept, and the preview reads them back as configured;
-//!   the standard app's files and the person's own configuration are untouched;
-//! - restore: after the person's edit and with the applied index broken, the preview reads the files
-//!   back as refused, a confirmed apply is refused and writes nothing, and Restore Backup still puts
-//!   each original back (the profile, which did not exist, is removed);
-//! - clear: applied again, Claude Desktop seals the key in place, the person edits a preference
-//!   and adds a configuration of their own; Clear takes out only pluxy's values: the sign-in
-//!   choice, appliedId and the hybrid pointer come back, the profile and pluxy's entry go, the
-//!   person's preference and configuration stay;
-//! - backups: a Manual Backup of the three files (one absent), a diff naming the setting the person
-//!   changed and never its value, restore over that edit, delete;
-//! - stow: an apply through the selected link changes only its target, the link keeps its inode
-//!   and text, and a gateway profile left readable to all (0644) is owner-only (0600) once the key
-//!   is in it; once the target is replaced, a confirmed write fails as changed and writes nothing;
-//!   a new preview's restore puts the original back through the link;
-//! - root: a selected root with no `configLibrary` is refused; with it, its pins taken and the
-//!   folder then gone, a confirmed apply writes none of the three files (a missing path aborts all
-//!   writes); with it back, an apply creates the three files, the root link kept, and clear
-//!   removes them again;
-//! - launch: the package's recipe is a direct launch of `claude-desktop` in HOME; through the
-//!   launcher, a cancelled confirmation starts nothing; a confirmed one runs the stand-in with no
-//!   arguments in HOME, with no key and no login canary in its environment; an executable override
-//!   runs the override instead;
-//! - alias: with a login account of the bundled test/probe serving `fake-model` on the app's core,
-//!   `core_alias_create` asks a native confirmation naming the alias, the model, the account and
-//!   that Clear and Restore Backup leave the alias; cancelled, core is unchanged; confirmed, the
-//!   account's `model_alias` holds the alias (forked, the model keeps its name) and core serves
-//!   both names on it; asked again it is already there, unasked; the alias taken for another model,
-//!   or a model core does not serve, is refused unasked and changes nothing;
-//! - uninstall: disabled and removed, no pluxy/claude-desktop process is left and the files are as
-//!   the last step left them;
-//! - audit: the key, the login canary, the login account's key and core's management and client
-//!   keys are in no window answer and no confirmation, no
-//!   temporary file is left, and files no step names keep their bytes.
-//!
-//! One line on stderr: `native-test: claude-desktop <JSON>`.
-
 use super::admission::{call as invoke, ok, press, require, settle, start};
 use super::claude_code::{edit, mode};
 use super::program::processes;
@@ -69,7 +12,6 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tauri::{AppHandle, Manager, Webview};
 
-/// The answers and confirmations the check saw, for the audit.
 #[derive(Default)]
 struct Seen(RefCell<Vec<String>>);
 
@@ -84,15 +26,11 @@ const EXECUTION: &str = "pluxy/execution";
 const LABEL: &str = "fixture Claude Desktop key";
 const CLIENT: &str = "Claude Desktop";
 const SAME_INSTANT: &str = "an edit made in the same instant by another program may be lost";
-/// The core alias step's login account (of the bundled test/probe, whose sign-ins serve
-/// `fake-model`, `rate-limited` and `server-error`), its model and the alias a row gives it.
 const ACCOUNT: &str = "desktop-alias-1";
 const MODEL: &str = "fake-model";
 const ALIAS: &str = "claude-opus-5-fake";
-/// A confirmation keeps its Confirm button disabled for a second after it shows.
 const ARMED: Duration = Duration::from_millis(1300);
 
-/// A read operation of the package: its value, failing on an error or a native confirmation.
 fn read_op(main: &Webview, seen: &Seen, op: &str, input: Value) -> Result<Value, String> {
     let (r, asked) = unasked(|| call(main, PACKAGE, op, input.clone()));
     let r = r?;
@@ -102,7 +40,6 @@ fn read_op(main: &Webview, seen: &Seen, op: &str, input: Value) -> Result<Value,
     Ok(r["value"].clone())
 }
 
-/// A read operation that must be refused, unasked, saying says.
 fn read_refused(
     main: &Webview,
     seen: &Seen,
@@ -120,8 +57,6 @@ fn read_refused(
     )
 }
 
-/// A write operation of the package from the window, its confirmation (naming every one of
-/// needles and none of hidden) accepted: the window's answer.
 fn confirmed(
     app: &AppHandle,
     main: &Webview,
@@ -155,7 +90,6 @@ fn confirmed(
     Ok(r)
 }
 
-/// A confirmed write that must succeed: its output.
 fn written(
     app: &AppHandle,
     main: &Webview,
@@ -170,7 +104,6 @@ fn written(
     Ok(r["value"].clone())
 }
 
-/// A stand-in's record: its arguments, its folder and its environment, once it is done.
 fn stand_in(records: &Path, name: &str) -> Result<(Vec<String>, String, String), String> {
     wait_for(&format!("the {name} stand-in's record"), || {
         records.join(format!("{name}.done")).exists().then_some(())
@@ -180,7 +113,6 @@ fn stand_in(records: &Path, name: &str) -> Result<(Vec<String>, String, String),
     Ok((argv, r("cwd").trim_end().to_string(), r("env")))
 }
 
-/// Writes bytes to p with mode 0644, whatever the umask.
 fn write(p: &Path, bytes: &str) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
     std::fs::write(p, bytes)
@@ -248,7 +180,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let mut out = json!({"steps": []});
     let mut passed = |name: &str| out["steps"].as_array_mut().unwrap().push(json!(name));
     let step = |name: &str, r: Result<(), String>| r.map_err(|e| format!("{name}: {e}"));
-    // The input of an apply: the window's values, the pins of a preview and the key's ID.
     let apply_input = |preview: &Value, secret: &str| {
         let mut i = x["settings_input"].clone();
         i["targets"] = preview["targets"].clone();
@@ -275,7 +206,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             "the person's own gateway configuration changed",
         )
     };
-    // The three default files as the check expects them: deployment, profile (None: absent), meta.
     let files_are = |d: &str, pr: Option<&str>, m: &str, what: &str| -> Result<(), String> {
         require(
             read(&deployment) == Some(bytes(d))
@@ -290,7 +220,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         )
     };
 
-    // ---- install and enable, each through its full-access confirmation
     step(
         "install",
         (|| {
@@ -327,7 +256,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })
         .ok_or("pluxy/claude-desktop is not in the store")?;
 
-    // ---- key: native key entry, the window gets only the ID
     step(
         "key",
         (|| {
@@ -342,7 +270,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("key");
 
-    // ---- missing: no configLibrary yet refuses the preview; `folders` creates it
     step(
         "missing",
         (|| {
@@ -374,12 +301,9 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     mode(&library)
                 ),
             )?;
-            // The person's earlier sign-in choice, and what Claude Desktop saves in the library
-            // once the person sets up their own gateway.
             write(&deployment, &bytes("deployment"))?;
             write(&meta, &bytes("meta"))?;
             write(&other, &bytes("other"))?;
-            // The positive control on the same route: the default preview pins all three.
             let v = read_op(main, &seen, "preview", json!({}))?;
             require(
                 v["targets"][0]["selected"] == json!(txt(&deployment))
@@ -398,11 +322,9 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("missing");
 
-    // ---- unknown: files Claude Desktop would not take are refused
     step(
         "unknown",
         (|| {
-            // Pinned all the same, so Restore Backup reaches them; refused in what is read back.
             for (root, says) in [(&unknown, "entries"), (&broken, "JSON")] {
                 let v = read_op(main, &seen, "preview", in_root(root))?;
                 let st = &v["settings"];
@@ -422,7 +344,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("unknown");
 
-    // ---- apply: each of the three files holds exactly the expected bytes
     step(
         "apply",
         (|| {
@@ -469,7 +390,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("apply");
 
-    // ---- restore: the person's edit, then Restore Backup puts each original back
     step(
         "restore",
         (|| {
@@ -486,7 +406,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                         .is_some_and(|r| r.contains("_meta.json")),
                 format!("the edits are not seen: {v}"),
             )?;
-            // Apply refuses files Claude Desktop would not take, and writes nothing.
             let before = snapshot(&library)?;
             let deployment_now = read(&deployment);
             let r = confirmed(
@@ -526,7 +445,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("restore");
 
-    // ---- clear: applied again, sealed by Claude Desktop, edited by the person; only pluxy's goes
     step(
         "clear",
         (|| {
@@ -577,7 +495,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("clear");
 
-    // ---- backups: a manual backup of the three files, diff by name, restore, delete
     step(
         "backups",
         (|| {
@@ -650,7 +567,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("backups");
 
-    // ---- stow: only the link's target changes; a replaced target refuses writes
     step(
         "stow",
         (|| {
@@ -693,7 +609,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 read(&stow_folder.join("keep.json")) == Some(bytes("keep")),
                 "a file beside the stow target changed",
             )?;
-            // The target replaced (as an editor saves, by rename) after a preview.
             let v = read_op(main, &seen, "preview", sel.clone())?;
             let replaced = read(&stow_target).unwrap_or_default();
             let tmp = stow_folder.join("claude_desktop_config.json.new");
@@ -717,7 +632,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 snapshot(&home.join("dotfiles"))? == before,
                 "the refused write changed a file",
             )?;
-            // A new preview's restore puts the originals back through the link.
             let v = read_op(main, &seen, "preview", sel)?;
             written(
                 app,
@@ -742,7 +656,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("stow");
 
-    // ---- root: a missing library refuses; a library gone after the preview aborts every write
     step(
         "root",
         (|| {
@@ -751,8 +664,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             std::fs::create_dir(&root_library).map_err(|e| e.to_string())?;
             let (inode, _) = link(&root_link)?;
             let v = read_op(main, &seen, "preview", sel.clone())?;
-            // The library gone between the preview and the apply: none of the three is written,
-            // not even the deployment file, which comes first.
             let away = root_dir.join("configLibrary.away");
             std::fs::rename(&root_library, &away).map_err(|e| e.to_string())?;
             let before = snapshot(&root_dir)?;
@@ -775,7 +686,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 "an apply with a missing path wrote a file",
             )?;
             std::fs::rename(&away, &root_library).map_err(|e| e.to_string())?;
-            // The positive control: with the library back, the apply creates the three files.
             let v = read_op(main, &seen, "preview", sel.clone())?;
             written(
                 app,
@@ -825,7 +735,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("root");
 
-    // ---- launch: the recipe through the launcher; cancel starts nothing
     step(
         "launch",
         (|| {
@@ -856,7 +765,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 Ok(r)
             };
             let needles = [EXECUTION, "launch", &txt(&app_bin)];
-            // Cancelled: nothing starts.
             let r = launch(json!({}), &needles, true)?;
             require(
                 r["ok"] == false,
@@ -870,7 +778,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     .is_none(),
                 "a cancelled launch started something",
             )?;
-            // Confirmed: Claude Desktop runs in HOME, with no arguments and no key.
             let r = launch(json!({}), &needles, false)?;
             require(r["ok"] == true, format!("the confirmed launch: {r}"))?;
             let (argv, cwd, env) = stand_in(&records, "app")?;
@@ -882,7 +789,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 !env.contains(&key) && !env.contains(&login),
                 "claude-desktop's environment holds the key or the login canary",
             )?;
-            // The executable override runs instead.
             let r = launch(
                 json!({"override": override_bin}),
                 &[EXECUTION, "launch", &txt(&override_bin)],
@@ -898,8 +804,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("launch");
 
-    // ---- alias: the alias a row needs, made in core through the management API after a native
-    // confirmation; a cancel changes nothing
     step(
         "alias",
         (|| {
@@ -912,7 +816,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 r.status == 202,
                 format!("core did not take the login account: {r:?}"),
             )?;
-            // The accounts core lists as serving name, and the account's model_alias.
             let served = |name: &str| -> Option<Vec<Value>> {
                 let r = caller.call("GET", "/models", None);
                 seen.add(serde_json::to_string(&r).unwrap_or_default());
@@ -958,7 +861,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 seen.add(r.to_string());
                 Ok(r)
             };
-            // Cancelled: core is as it was.
             let r = ask(true)?;
             require(
                 r["ok"] == false,
@@ -968,7 +870,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 aliases().is_null() && served(ALIAS).is_none(),
                 "a cancelled alias changed core",
             )?;
-            // Confirmed: the account renames the model as the row does, keeping its own name.
             let r = ask(false)?;
             require(
                 r["ok"] == true && r["value"]["accounts"] == json!([ACCOUNT]),
@@ -983,7 +884,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     && served(MODEL).is_some_and(|a| a.contains(&json!(ACCOUNT))),
                 "core does not serve the alias and the model on the account",
             )?;
-            // Asked again: already there, nothing asked or written.
             let (r, asked) = unasked(|| invoke(main, "core_alias_create", input.clone()));
             let r = r?;
             seen.add(r.to_string());
@@ -991,7 +891,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 !asked && r["ok"] == true && r["value"]["already"] == true,
                 format!("an alias core already serves: {r}"),
             )?;
-            // Taken for another model, or a model core does not serve: refused unasked.
             for (model, says) in [
                 ("rate-limited", "choose another alias"),
                 ("no-such-model", "serves no model"),
@@ -1015,7 +914,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("alias");
 
-    // ---- uninstall: no tool process is left, the files stay as they are
     step(
         "uninstall",
         (|| {
@@ -1033,7 +931,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("uninstall");
 
-    // ---- audit
     step(
         "audit",
         (|| {
@@ -1043,7 +940,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 !seen.iter().any(|t| hidden.iter().any(|h| t.contains(h))),
                 "the key or the login canary reached the window or a confirmation",
             )?;
-            // Core's own keys and the login account's key: in no reply and no confirmation.
             let config = app
                 .path()
                 .app_data_dir()

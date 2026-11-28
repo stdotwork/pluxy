@@ -1,17 +1,3 @@
-//! The program host and the spawn service against Windows' own `wsl.exe` and a real WSL
-//! distribution, on `windows-latest` (the WSL jobs of
-//! `.github/workflows/next-app-tools-platforms.yml`, which set the distributions up and run these
-//! with `--ignored`). Nothing here stands in for WSL: the tools run in the distribution through
-//! the host's own `wsl.exe` command, and what they did is read back inside the distribution as
-//! root.
-//!
-//! The job's distributions: `PLUXY_WSL_TEST_DISTRO` (default user `alice`, user `bob`), of WSL
-//! version `PLUXY_WSL_TEST_VERSION`. `PLUXY_WSL_TEST_CLAUDE_CODE` is the Windows path of
-//! pluxy/claude-code's Linux program (built for `x86_64-unknown-linux-musl`),
-//! `PLUXY_WSL_TEST_CLAUDE_CODE_WINDOWS` that of its Windows program. Each test makes its own
-//! package folders (in the temporary folder, on drive C, which the distribution mounts), its own
-//! files in the distribution, and removes them when it ends.
-
 use super::*;
 use crate::environments::Record;
 use crate::spawn::Request;
@@ -19,9 +5,7 @@ use crate::vault::Vault;
 use std::path::Path;
 
 const CLAUDE_CODE: &str = "pluxy/claude-code";
-/// The values an apply writes, as the window gives them (`native/claude-code.ts`).
 const BASE_URL: &str = "http://127.0.0.1:41999";
-/// What a fixture settings file holds before anything is applied.
 const ORIGINAL: &str = "{\"theme\": \"light\"}\n";
 
 fn var(name: &str) -> String {
@@ -36,15 +20,12 @@ fn wsl_version() -> u8 {
     var("PLUXY_WSL_TEST_VERSION").parse().unwrap()
 }
 
-/// System32's `wsl.exe`, as the host names it.
 fn wsl_exe() -> PathBuf {
     PathBuf::from(var("SystemRoot"))
         .join("System32")
         .join("wsl.exe")
 }
 
-/// Runs `wsl.exe` with args to its end: exit code and output. A launch WSL 1 refuses with
-/// 0xd0000225 (nothing ran) is tried again, as pluxy/wsl's tests do.
 fn wsl(args: &[&str]) -> (i32, String, String) {
     for attempt in 1..=5 {
         let out = std::process::Command::new(wsl_exe())
@@ -68,7 +49,6 @@ fn wsl(args: &[&str]) -> (i32, String, String) {
     unreachable!()
 }
 
-/// Runs a shell script in the test distribution as root (checks and fixtures; never a signal).
 fn as_root(script: &str) -> String {
     let d = distro();
     let (code, out, err) = wsl(&["-d", &d, "-u", "root", "--exec", "/bin/sh", "-c", script]);
@@ -76,19 +56,15 @@ fn as_root(script: &str) -> String {
     out
 }
 
-/// The processes of the distribution whose command line holds marker (`pgrep -f`, run directly,
-/// so no shell's own command line holds it): one `<pid> <command line>` line each.
 fn processes(marker: &str) -> Vec<String> {
     let d = distro();
     let (code, out, err) = wsl(&[
         "-d", &d, "-u", "root", "--exec", "pgrep", "-a", "-f", "--", marker,
     ]);
-    // 1: none matched.
     assert!(code == 0 || code == 1, "pgrep: {code} {out} {err}");
     out.lines().map(String::from).collect()
 }
 
-/// Whether no process holding marker runs within ten seconds.
 fn none_left(marker: &str) -> bool {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
@@ -102,7 +78,6 @@ fn none_left(marker: &str) -> bool {
     }
 }
 
-/// `stat -c '%U %a %F'` of path in the distribution, as root.
 fn stat(path: &str) -> String {
     as_root(&format!("stat -c '%U %a %F' '{path}'"))
         .trim()
@@ -115,9 +90,6 @@ fn tag() -> String {
     rnd.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// The host's record of user in the distribution, as pluxy/wsl's `check` gives it: the user's
-/// number and home read in the distribution now; drive C mounted at `/mnt/c`, where programs may
-/// run (what `check` reads on these runners: pluxy/wsl's own real-WSL test).
 fn record(user: &str, uid: u64, home: &str) -> Record {
     let d = distro();
     Record::from_check(
@@ -131,13 +103,10 @@ fn record(user: &str, uid: u64, home: &str) -> Record {
     .unwrap()
 }
 
-/// bob's user number in the distribution.
 fn uid_of_bob() -> u64 {
     as_root("id -u bob").trim().parse().unwrap()
 }
 
-/// A release folder of pluxy/claude-code in root: its manifest (from the source tree) and
-/// program, copied in as `bin/<file>`; the spec that runs it, with archive digest sha256.
 fn release(root: &Path, name: &str, program: &Path, file: &str, sha256: &str) -> Spec {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../app-tools/claude-code/pluxy-extension.json");
@@ -145,7 +114,6 @@ fn release(root: &Path, name: &str, program: &Path, file: &str, sha256: &str) ->
     std::fs::create_dir_all(dir.join("bin")).unwrap();
     std::fs::copy(&manifest, dir.join("pluxy-extension.json")).unwrap();
     std::fs::copy(program, dir.join("bin").join(file)).unwrap();
-    // Its full path: the distribution reaches it by the drive's path, never a short (8.3) name.
     let dir = plain(std::fs::canonicalize(&dir).unwrap());
     let m: Value = serde_json::from_slice(&std::fs::read(&manifest).unwrap()).unwrap();
     let operations = m["app"]["operations"]
@@ -173,7 +141,6 @@ fn release(root: &Path, name: &str, program: &Path, file: &str, sha256: &str) ->
     }
 }
 
-/// Spec, as its package's instance in record's distribution as its user (`Spec::in_wsl`).
 fn in_wsl(spec: &Spec, record: &Record) -> Spec {
     Spec {
         environment: record.environment(),
@@ -182,27 +149,18 @@ fn in_wsl(spec: &Spec, record: &Record) -> Spec {
     }
 }
 
-/// A test's world: a settings file in bob's home in the distribution, claude-code's Linux and
-/// Windows releases, a host that runs the Linux one as the WSL instances of `records` and the
-/// Windows one on this computer, with the real vault. Dropped, it stops every tool and removes
-/// what the test made, in the distribution and here.
 struct World {
     tag: String,
-    /// The fixture folder in bob's home, and its settings file.
     folder: String,
     file: String,
     root: PathBuf,
     vault: Arc<Vault>,
     host: Host,
-    /// `/home/bob/.local/state/pluxy` (where claude-code's data folder goes) was there before the
-    /// test: then it is not the test's to remove.
     state_was_there: bool,
-    /// Users the test added to the distribution.
     users: Mutex<Vec<String>>,
 }
 
 impl World {
-    /// With the WSL instances of records (bob's first); local is this computer's.
     fn new(records: Vec<Record>) -> World {
         let tag = tag();
         let folder = format!("/home/bob/pluxy-real-{tag}");
@@ -244,7 +202,6 @@ impl World {
         );
         let vault = Arc::new(Vault::open(root.join("vault")));
         host.set_private(Arc::clone(&vault) as Arc<dyn Private>);
-        // The local instance's home and data folders, as the app gives them.
         let (home, tools) = (root.join("home"), root.join("tools"));
         std::fs::create_dir_all(&home).unwrap();
         std::fs::create_dir_all(&tools).unwrap();
@@ -265,8 +222,6 @@ impl World {
         }
     }
 
-    /// Calls op of instance with input, from the window, giving the call secrets as the router
-    /// does (`Context::secrets`).
     fn call(
         &self,
         instance: &Instance,
@@ -296,12 +251,10 @@ impl World {
             .unwrap_or_else(|e| panic!("{} {op} {input}: {e}", instance.name()))
     }
 
-    /// A preview of file through instance.
     fn preview(&self, instance: &Instance, file: &str) -> Value {
         self.ok(instance, "preview", json!({"targets": [{"file": file}]}))
     }
 
-    /// Applies the window's values to file through instance, its key given as a call secret.
     fn apply(&self, instance: &Instance, file: &str, key: &str) -> Value {
         let mut input = json!({
             "base_url": BASE_URL,
@@ -320,13 +273,11 @@ impl World {
             .unwrap_or_else(|e| panic!("{} apply: {e}", instance.name()))
     }
 
-    /// Clear or restore of file through instance, on a fresh preview's pins.
     fn undo(&self, instance: &Instance, op: &str, file: &str) -> Value {
         let targets = self.preview(instance, file)["targets"].clone();
         self.ok(instance, op, json!({"targets": targets}))
     }
 
-    /// The names of the vault's package folders.
     fn vault_folders(&self) -> BTreeSet<String> {
         std::fs::read_dir(self.root.join("vault").join("packages"))
             .map(|d| {
@@ -337,25 +288,19 @@ impl World {
             .unwrap_or_default()
     }
 
-    /// A user of the distribution, removed when the test ends, made by root's command line
-    /// `useradd` with args and name.
     fn add_user(&self, name: &str, args: &str) {
         self.users.lock().unwrap().push(name.to_string());
         as_root(&format!("useradd {args} {name}"));
     }
 
-    /// The mark of "now" in the distribution, for `changed_since`.
     fn mark(&self) -> String {
         let m = format!("/tmp/pluxy-real-{}.mark", self.tag);
         as_root(&format!("touch '{m}'"));
-        // On a file system with coarse times, a change in the mark's own tick would not be newer.
         std::thread::sleep(Duration::from_millis(1100));
         m
     }
 }
 
-/// The files and folders under the distribution's homes (`/home`, `/root`) made, written or
-/// changed since mark.
 fn changed_since(mark: &str) -> String {
     as_root(&format!(
         "find /home /root -xdev \\( -newer '{mark}' -o -cnewer '{mark}' \\) -print"
@@ -381,7 +326,6 @@ impl Drop for World {
     }
 }
 
-/// The instance of claude-code that record names.
 fn instance_of(record: &Record) -> Instance {
     Instance {
         package: CLAUDE_CODE.into(),
@@ -389,14 +333,10 @@ fn instance_of(record: &Record) -> Instance {
     }
 }
 
-/// The vault folder name of claude-code's records on this computer: the ID's SHA-256 in hex.
 fn local_folder() -> String {
     sha256_hex(CLAUDE_CODE.as_bytes())
 }
 
-/// The vault folder name of claude-code's records in WSL distro as user: the local one, `@` and
-/// the first 32 hex digits of SHA-256 of `wsl\0<distro>\0<user>` (the vault's rule for an
-/// instance in WSL).
 fn wsl_folder(distro: &str, user: &str) -> String {
     let suffix = sha256_hex(format!("wsl\0{distro}\0{user}").as_bytes());
     format!("{}@{}", local_folder(), &suffix[..32])
@@ -416,14 +356,12 @@ fn wsl_real_claude_code_in_wsl_writes_as_bob_and_keeps_records_apart_from_the_lo
         "no",
         "claude-code's data folder in the distribution is there before the test"
     );
-    // The local instance's file, on this computer.
     let windows_file = w.root.join("home").join("settings.json");
     std::fs::write(&windows_file, ORIGINAL).unwrap();
     let windows_file_text = windows_file.to_str().unwrap().to_string();
     let read_wsl = || as_root(&format!("cat '{}'", w.file));
     let read_windows = || std::fs::read_to_string(&windows_file).unwrap();
 
-    // Preview: the file pinned, nothing applied, and nothing made in the distribution.
     let v = w.preview(&in_wsl, &w.file);
     assert_eq!(v["targets"][0]["target"], w.file.as_str(), "{v}");
     assert_eq!(v["applied"], false, "{v}");
@@ -434,8 +372,6 @@ fn wsl_real_claude_code_in_wsl_writes_as_bob_and_keeps_records_apart_from_the_lo
     );
     assert!(w.vault_folders().is_empty(), "{:?}", w.vault_folders());
 
-    // Apply: written by bob, owner-only; the data folder bob's and owner-only; the records the
-    // instance's own, in its suffixed vault folder.
     let key = format!("sk-pluxy-wsl-real-{}", w.tag);
     let o = w.apply(&in_wsl, &w.file, &key);
     assert_eq!(o["outcome"], "applied", "{o}");
@@ -456,7 +392,6 @@ fn wsl_real_claude_code_in_wsl_writes_as_bob_and_keeps_records_apart_from_the_lo
     assert_eq!(v["settings"]["state"], "configured", "{v}");
     assert_eq!(v["settings"]["key_set"], true, "{v}");
 
-    // Clear: the values go, the person's stay.
     let o = w.undo(&in_wsl, "clear", &w.file);
     assert_eq!(o["outcome"], "cleared", "{o}");
     let text = read_wsl();
@@ -466,7 +401,6 @@ fn wsl_real_claude_code_in_wsl_writes_as_bob_and_keeps_records_apart_from_the_lo
     );
     assert_eq!(w.preview(&in_wsl, &w.file)["applied"], false);
 
-    // The same package on this computer: its own records, in the unsuffixed folder.
     let local_key = format!("sk-pluxy-local-real-{}", w.tag);
     let o = w.apply(&local, &windows_file_text, &local_key);
     assert_eq!(o["outcome"], "applied", "{o}");
@@ -476,7 +410,6 @@ fn wsl_real_claude_code_in_wsl_writes_as_bob_and_keeps_records_apart_from_the_lo
         BTreeSet::from([local_folder(), wsl_folder(&d, "bob")])
     );
 
-    // Both applied; each restores only its own.
     let o = w.apply(&in_wsl, &w.file, &key);
     assert_eq!(o["outcome"], "applied", "{o}");
     assert!(read_wsl().contains(&key));
@@ -494,7 +427,6 @@ fn wsl_real_claude_code_in_wsl_writes_as_bob_and_keeps_records_apart_from_the_lo
     assert_eq!(read_windows(), ORIGINAL);
     assert_eq!(read_wsl(), ORIGINAL);
 
-    // Their journals: each instance's own, all ended.
     let (j_wsl, j_local) = (
         w.vault.journals_in(&in_wsl).unwrap(),
         w.vault.journals_in(&local).unwrap(),
@@ -505,7 +437,6 @@ fn wsl_real_claude_code_in_wsl_writes_as_bob_and_keeps_records_apart_from_the_lo
         j_wsl.iter().all(|a| j_local.iter().all(|b| a.id != b.id)),
         "{j_wsl:?} {j_local:?}"
     );
-    // The tool runs in the distribution until the host stops it, and no process of it is left.
     let marker = format!("pluxy-wsl-real-{}", w.tag);
     assert!(
         !processes(&marker).is_empty(),
@@ -515,10 +446,6 @@ fn wsl_real_claude_code_in_wsl_writes_as_bob_and_keeps_records_apart_from_the_lo
     assert!(none_left(&marker), "{:?}", processes(&marker));
 }
 
-/// A refused start of the WSL instance of record in w: the call fails as expected says, after
-/// which nothing changed under the distribution's homes, no process of the test runs there, no
-/// tool of the instance runs here, and the instance has no vault records. Then the positive
-/// control on the same route: bob's instance previews bob's file.
 fn refused_with_no_outside_effects(
     w: &World,
     record: &Record,
@@ -535,7 +462,6 @@ fn refused_with_no_outside_effects(
             &[],
         )
         .unwrap_err();
-    // The run ends, and its last stderr lines (none when wsl.exe itself refused) reach the status.
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut status = w.host.status_in(&instance);
     while (status.pid.is_some() || status.log.is_empty()) && Instant::now() < deadline {
@@ -557,7 +483,6 @@ fn refused_with_no_outside_effects(
         "{:?}",
         w.vault_folders()
     );
-    // The positive control.
     let v = w.preview(&instance_of(bob), &w.file);
     assert_eq!(v["targets"][0]["target"], w.file.as_str(), "{v}");
 }
@@ -603,9 +528,6 @@ fn wsl_real_a_record_naming_another_user_than_the_program_runs_as_is_refused_bef
     let d = distro();
     let uid = uid_of_bob();
     let bob = record("bob", uid, "/home/bob");
-    // A user name made again for another account: here, a second name for bob's user number
-    // (listed after bob, so the number's name is bob's). wsl.exe runs the program as that
-    // number; the program's identity check finds bob, not the record's user, and stops.
     let alias = format!("pluxyre{}", &tag()[..6]);
     let stale = record(&alias, uid, "/home/bob");
     let w = World::new(vec![bob.clone(), stale.clone()]);
@@ -614,7 +536,6 @@ fn wsl_real_a_record_naming_another_user_than_the_program_runs_as_is_refused_bef
         &format!("-o -u {uid} -g bob -M -N -d /nonexistent-{alias} -s /bin/sh"),
     );
     refused_with_no_outside_effects(&w, &stale, &bob, &|e, status| {
-        // A tool that ends before hello fails its start, which a call sees as unavailable.
         assert_eq!(e.code, "extension_unavailable", "{e:?}");
         assert!(e.message.ends_with("exited as it started"), "{e:?}");
         let log = status.log.join("\n");
@@ -625,7 +546,6 @@ fn wsl_real_a_record_naming_another_user_than_the_program_runs_as_is_refused_bef
     });
 }
 
-/// Knows no secret.
 struct NoValues;
 
 impl crate::spawn::Values for NoValues {
@@ -645,7 +565,6 @@ fn wsl_real_a_managed_launch_through_wsl_exe_runs_as_bob_with_its_variable_and_e
     let folder = format!("/tmp/pluxy-real-{t}");
     let standin = format!("{folder}/standin");
     let seen = format!("{folder}/seen");
-    // A stand-in program: records how it was started, then runs until it is ended.
     let script = format!(
         "#!/bin/sh\n\
          {{ printf 'argv'; for a in \"$@\"; do printf ' [%s]' \"$a\"; done; printf '\\n'\n\
@@ -725,7 +644,6 @@ fn wsl_real_a_managed_launch_through_wsl_exe_runs_as_bob_with_its_variable_and_e
              wslenv STANDIN_MODE/u\nprofile unset\n"
         )
     );
-    // It runs in the distribution until its stop, which ends it there.
     assert!(!processes(&standin).is_empty(), "the stand-in does not run");
     assert_eq!(rt.status("pluxy/test", &id).unwrap()["state"], "running");
     let s = rt.stop("pluxy/test", &id).unwrap();

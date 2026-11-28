@@ -1,74 +1,3 @@
-//! The native test's check of the execution program and the launcher on Windows and macOS
-//! (native-test builds with `artifact-test-trust` only; Linux runs `launcher_native.rs`). It
-//! drives the real app through the window's own commands, the real native key entry and
-//! confirmations (worked through `ui_driver.rs`) and the tray's Start… menu, with the signed
-//! pluxy/execution (the real execution program, built for this system with its `native-test`
-//! feature) that `native/launcher.ts` packed, and the fixture program as the agent
-//! (`bin/pluxy-agent`, `.exe` on Windows; `bin` first on the app's PATH), which writes what it
-//! sees of itself to its record and runs until a file named stop is in its record's folder. The
-//! key comes from `keys.json`, made there; the app never chose it. Each launch has a folder of its
-//! own in `work`. Each refusal has a positive control on the same route:
-//!
-//! - outside (Windows): the app runs outside any job that keeps a detached launch in it
-//!   (`native/platform-tools.ts` starts it outside the runner's job);
-//! - state: before the execution program is enabled the launcher says it is unavailable; once
-//!   it is enabled, available;
-//! - secret: a key typed into native key entry is kept in the vault;
-//! - terminals: Automatic first, then this system's own: PowerShell, Command Prompt (each from
-//!   System32) and Console window on Windows, Terminal on macOS;
-//! - launch: the window's launcher prepares a direct, managed launch of the agent, found by name
-//!   on the search path, through the execution program, setting one variable; the native
-//!   confirmation names the program, the agent as found and the lifetime; remembered, the agent
-//!   runs with exactly that path and its arguments as its argv, in the cwd, with only the host's
-//!   session values (`spawn::BASE`, `LC_*`) as the app has them (PATH on macOS with the client
-//!   folders that exist added) and the variable set (not the canary variable the session gave
-//!   the app); the launcher lists it with its executable, arguments, cwd and source, and its
-//!   client's recent folders start with the cwd;
-//! - one-click: the launcher's Start of it runs it again with no confirmation and shows the
-//!   host's launch notice; a second Start at once is refused;
-//! - terminal kinds: a detached launch of the agent in each terminal kind (Windows `console`,
-//!   `cmd`, `powershell`; macOS `terminal`, a real Terminal window) through the execution
-//!   program's terminal mode; the confirmation names that mode and kind, the agent, the cwd and
-//!   the detached lifetime; the agent runs with exactly its argv, in its cwd, with the launch's
-//!   environment. On Windows it runs in a console window it shares with the execution program it
-//!   was started through, in no job; once it ended, that window's after-exit step ran (the native
-//!   test's build of the execution program: the console kind writes `held` instead of waiting for
-//!   Enter, Command Prompt and PowerShell write their working folder) and every process of the
-//!   window ended. On macOS it runs in Terminal's window (Terminal's `TERM_PROGRAM`, a terminal on
-//!   its input, Terminal's own terminal names and PATH), in no session of the app's;
-//! - tray: the first kind's launch, remembered, started from the tray's Start… item, runs again
-//!   with no confirmation. On Windows the click is the menu's own: the `WM_COMMAND` with the
-//!   item's command ID that Windows sends the tray icon's window once a person picks it, which the
-//!   menu library turns into the app's menu event. On macOS the menu shows only while a person
-//!   holds it open, so the check calls the menu event's handler (`tray_menu_event`) with the
-//!   item's ID;
-//! - npm shim (Windows): a terminal launch, Automatic, of `pluxy-node-agent` (an npm command shim
-//!   found by name) runs the first `node.exe` on the app's PATH (Node, not Bun) with the shim's
-//!   script and the launch's arguments, in a console; the confirmation names node.exe and the
-//!   script; Automatic's PowerShell ran after it;
-//! - direct: a detached direct launch of the agent by its path (the control of the refused
-//!   `.exe` below), setting one variable and giving the vault secret by reference: the
-//!   confirmation names the variable, the secret's label and the agent, never the key; the agent
-//!   gets both, in no job (Windows) or in a session of its own that is not the app's child (macOS);
-//! - stdin: a detached direct launch with the key on its stdin: the agent reads it there and has
-//!   it nowhere in its environment; the same launch as a terminal launch is confirmed and then
-//!   refused by the execution program (a terminal's input is its keyboard), and nothing runs;
-//! - managed terminal: the first kind's launch with a managed lifetime is refused before any
-//!   confirmation (the same launch, detached, ran above);
-//! - programs (Windows), each refused before any confirmation: a batch file that is no shim (the
-//!   shim beside it ran above), a `.exe` that is no program (the agent's `.exe` by its path ran
-//!   above), `cmd.exe` with arguments (with none it asks; cancelled);
-//! - forget: the forgotten launches leave the launcher, and the Start… menu shows only "No
-//!   remembered launches";
-//! - disable: disabling the execution program with its managed runtimes running asks; cancelled,
-//!   they run on; confirmed, the package is disabled, the managed launches' processes end and the
-//!   detached agents run on.
-//!
-//! The session (`native/platform-tools.ts`) ends the detached agents after the app quit, by stop
-//! files, and on macOS quits Terminal when this session started it.
-//!
-//! One line on stderr: `native-test: launcher <JSON>`.
-
 use super::admission::{dialog_text, ok, press, require, settle, start};
 use super::procs::{alive, processes};
 use super::routing::{enable, install, showing};
@@ -84,22 +13,14 @@ const AGENT: &str = "pluxy-fixture-agent";
 const CLIENT: &str = "Fixture agent";
 const TERMINAL_CLIENT: &str = "Fixture terminal";
 const NOTICE: &str = crate::confirmation::text::NOTICE_TITLE;
-/// The vault secret's label.
 const LABEL: &str = "fixture launcher key";
-/// The variable the direct launch gives the secret in.
 const SECRET_NAME: &str = "FIXTURE_LAUNCH_KEY";
-/// The variable the launches set, and its value.
 const ASKED: (&str, &str) = ("FIXTURE_LAUNCH_VALUE", "set-by-the-launch");
-/// The variable the session gives the app (`native/platform-tools.ts`), which no launch may get.
 const CANARY: &str = "PLUXY_TEST_LAUNCHER_CANARY";
-/// The terminal kinds this system offers besides Automatic (`app-tools` README, `execution`); the
-/// first one's launch is remembered for the tray.
 #[cfg(windows)]
 const KINDS: &[&str] = &["console", "cmd", "powershell"];
 #[cfg(target_os = "macos")]
 const KINDS: &[&str] = &["terminal"];
-/// The names a launch in Terminal's window takes from that window, not the launch: what Terminal
-/// tells programs about itself, and its shell's PATH (`app-tools` README, `execution`).
 #[cfg(target_os = "macos")]
 const WINDOW_NAMES: &[&str] = &[
     "TERM",
@@ -114,9 +35,6 @@ const WINDOW_NAMES: &[&str] = &[
 ];
 #[cfg(windows)]
 const WINDOW_NAMES: &[&str] = &[];
-/// The folders a launch's PATH gets on macOS after the app's own, when they exist and it lacks
-/// them (app-host README, "What a launch gets"; `spawn::with_client_folders`; `~` is the app's
-/// HOME): kept here apart, so the session's expectation does not come from the code it checks.
 #[cfg(target_os = "macos")]
 const CLIENT_FOLDERS: &[&str] = &[
     "~/.local/bin",
@@ -130,8 +48,6 @@ const CLIENT_FOLDERS: &[&str] = &[
     "/usr/local/bin",
 ];
 
-/// path without Windows' `\\?\` prefix on a drive path, as a person would type it (what
-/// `canonicalize` gives there); unchanged elsewhere.
 fn plain(path: PathBuf) -> PathBuf {
     #[cfg(windows)]
     if let Some(rest) = path.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
@@ -148,7 +64,6 @@ fn canonical(path: &Path) -> Result<PathBuf, String> {
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Whether a (a path some process reported) names the same file or folder as b.
 fn same_file(a: &str, b: &Path) -> bool {
     match (canonical(Path::new(a.trim())), canonical(b)) {
         (Ok(x), Ok(y)) => x == y,
@@ -156,13 +71,11 @@ fn same_file(a: &str, b: &Path) -> bool {
     }
 }
 
-/// s as the native confirmation shows it: inside its JSON, where a `\` is `\\`.
 fn shown(s: &str) -> String {
     let j = json!(s).to_string();
     j[1..j.len() - 1].to_string()
 }
 
-/// The native confirmation's text once it names every one of needles.
 fn dialog_with(app: &AppHandle, needles: &[&str]) -> Result<String, String> {
     let mut last = String::new();
     wait_for(&format!("a native confirmation naming {needles:?}"), || {
@@ -173,7 +86,6 @@ fn dialog_with(app: &AppHandle, needles: &[&str]) -> Result<String, String> {
     .map_err(|e| format!("{e}; it said: {last}"))
 }
 
-/// Waits for the answer of the call in slot, failing if a native confirmation shows meanwhile.
 fn unasked(main: &Webview, slot: &str) -> Result<Value, String> {
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
@@ -194,8 +106,6 @@ fn unasked(main: &Webview, slot: &str) -> Result<Value, String> {
     }
 }
 
-/// The launcher's new launch with input refused, its error saying says, before any native
-/// confirmation shows. One that shows is cancelled and fails the check.
 fn refused_unasked(main: &Webview, input: Value, says: &str) -> Result<String, String> {
     let r = unasked(
         main,
@@ -209,8 +119,6 @@ fn refused_unasked(main: &Webview, input: Value, says: &str) -> Result<String, S
     Ok(error)
 }
 
-/// The launcher's new launch with input, its native confirmation (naming every one of needles and
-/// none of hidden) confirmed, remembered if remember; the command's answer.
 fn launch_new(
     app: &AppHandle,
     main: &Webview,
@@ -237,7 +145,6 @@ fn launch_new(
     Ok(r["value"].clone())
 }
 
-/// The record the agent writes at path, once it is there and names a process other than not.
 fn record(path: &Path, not: u64) -> Result<Value, String> {
     wait_for(&format!("the agent's record {}", path.display()), || {
         std::fs::read(path)
@@ -247,12 +154,10 @@ fn record(path: &Path, not: u64) -> Result<Value, String> {
     })
 }
 
-/// Ends the agents whose records are in dir: the file they wait for.
 fn stop(dir: &Path) -> Result<(), String> {
     std::fs::write(dir.join("stop"), "").map_err(|e| format!("{}: {e}", dir.display()))
 }
 
-/// The launch notice's text once it names every one of needles.
 fn notice(app: &AppHandle, needles: &[&str]) -> Result<String, String> {
     let mut last = String::new();
     wait_for(&format!("a launch notice naming {needles:?}"), || {
@@ -263,7 +168,6 @@ fn notice(app: &AppHandle, needles: &[&str]) -> Result<String, String> {
     .map_err(|e| format!("{e}; the notice said: {last}"))
 }
 
-/// Whether two environment names are the same: Windows compares them ignoring case.
 fn same_name(a: &str, b: &str) -> bool {
     if cfg!(windows) {
         a.eq_ignore_ascii_case(b)
@@ -272,8 +176,6 @@ fn same_name(a: &str, b: &str) -> bool {
     }
 }
 
-/// The PATH a launch gets: the app's own; on macOS followed by the client folders that exist and
-/// it lacks.
 fn launch_path() -> Option<String> {
     let path = std::env::var_os("PATH")?;
     #[cfg(target_os = "macos")]
@@ -297,11 +199,8 @@ fn launch_path() -> Option<String> {
     Some(path.to_string_lossy().into_owned())
 }
 
-/// The environment an agent got (env, its record's): the host's session values the app has, each
-/// as the app has it (PATH as `launch_path`), and the values set, and nothing else; with window,
-/// the names of `WINDOW_NAMES` too, with the window's values. Never the session's canary. On
-/// macOS CoreFoundation, which the agent links, sets `__CF_USER_TEXT_ENCODING` in its own
-/// environment as it starts, so that value is the agent's own.
+/// On macOS CoreFoundation, which the agent links, sets `__CF_USER_TEXT_ENCODING` in its own
+/// environment as it starts.
 fn check_environment(env: &Value, set: &[(&str, &str)], window: bool) -> Result<(), String> {
     let own = |name: &str| cfg!(target_os = "macos") && name == "__CF_USER_TEXT_ENCODING";
     let from_window = |name: &str| window && WINDOW_NAMES.iter().any(|w| same_name(w, name));
@@ -317,7 +216,6 @@ fn check_environment(env: &Value, set: &[(&str, &str)], window: bool) -> Result<
             format!("the agent got {name}, which nothing selected or asked for"),
         )?;
     }
-    // Each session value the app has, as the app has it.
     for (k, v) in std::env::vars_os() {
         let k = k.to_string_lossy();
         if !base(&k) || own(&k) || from_window(&k) {
@@ -352,9 +250,6 @@ fn check_environment(env: &Value, set: &[(&str, &str)], window: bool) -> Result<
     )
 }
 
-/// Windows: clicks the tray's Start… item labelled label as Windows reports a person's pick of
-/// it: the `WM_COMMAND` with the item's command ID (read from the submenu's own menu handle)
-/// posted to the tray icon's window, whose menu library turns it into the app's menu event.
 #[cfg(windows)]
 fn tray_click(app: &AppHandle, label: &str) -> Result<(), String> {
     use tauri::menu::ContextMenu;
@@ -369,7 +264,6 @@ fn tray_click(app: &AppHandle, label: &str) -> Result<(), String> {
     let hwnd = tray
         .with_inner_tray_icon(|t| t.window_handle() as isize)
         .map_err(|e| e.to_string())?;
-    // SAFETY: hmenu is the live submenu's handle; buf is as long as said.
     let n = unsafe { GetMenuItemCount(Some(hmenu)) };
     let mut found = Vec::new();
     for i in 0..n.max(0) {
@@ -378,7 +272,6 @@ fn tray_click(app: &AppHandle, label: &str) -> Result<(), String> {
         let text = String::from_utf16_lossy(&buf[..len.max(0) as usize]);
         if text == label {
             let id = unsafe { GetMenuItemID(hmenu, i) };
-            // SAFETY: hwnd is the tray icon's window, alive as long as the tray icon.
             return unsafe {
                 PostMessageW(
                     Some(HWND(hwnd as _)),
@@ -394,8 +287,6 @@ fn tray_click(app: &AppHandle, label: &str) -> Result<(), String> {
     Err(format!("no Start… item {label:?}: {found:?}"))
 }
 
-/// Clicks the tray's Start… item labelled label (`tray_click` on Windows; on macOS the menu
-/// event's handler with the item's ID, which items gives).
 fn tray_start(
     app: &AppHandle,
     items: &[(String, String, bool)],
@@ -419,7 +310,6 @@ fn tray_start(
     }
 }
 
-/// The tray's Start… items once they satisfy want.
 fn tray_items(
     what: &str,
     want: impl Fn(&[(String, String, bool)]) -> bool,
@@ -446,7 +336,6 @@ fn enabled(main: &Webview) -> Result<bool, String> {
         .is_some_and(|p| p["enabled"] == true))
 }
 
-/// The process IDs a record names: the agent's and its group member's.
 fn pids(r: &Value) -> Vec<u64> {
     [&r["pid"], &r["child"]]
         .iter()
@@ -454,9 +343,6 @@ fn pids(r: &Value) -> Vec<u64> {
         .collect()
 }
 
-/// Windows: the agent's console (its record r's): it has a window, and the agent shares it with
-/// a process running helper (the execution program it was started through); the console's
-/// processes.
 #[cfg(windows)]
 fn in_helpers_console(r: &Value, helper: &Path) -> Result<Vec<u64>, String> {
     let c = &r["console"];
@@ -483,10 +369,6 @@ fn in_helpers_console(r: &Value, helper: &Path) -> Result<Vec<u64>, String> {
     Ok(attached)
 }
 
-/// Windows: the after-exit step of the console window of a terminal launch of kind in dir, once
-/// the agents there are told to stop: `held` (console) or the window's working folder (Command
-/// Prompt, PowerShell), written by the execution program's native-test build; then every process
-/// on the window's console (attached) ends. Its text.
 #[cfg(windows)]
 fn after_exit(kind: &str, dir: &Path, attached: &[u64]) -> Result<String, String> {
     let file = dir.join("pluxy-after-exit");
@@ -497,7 +379,6 @@ fn after_exit(kind: &str, dir: &Path, attached: &[u64]) -> Result<String, String
     stop(dir)?;
     let text = wait_for(&format!("the {kind} window's after-exit step"), || {
         let t = std::fs::read_to_string(&file).ok()?;
-        // The shells write the folder and a line break, the console kind `held` alone.
         (t == "held" || t.ends_with('\n')).then_some(t)
     })?;
     if kind == "console" {
@@ -520,8 +401,6 @@ fn after_exit(kind: &str, dir: &Path, attached: &[u64]) -> Result<String, String
     Ok(text)
 }
 
-/// macOS: the agent (its record r) runs in Terminal's window: Terminal's `TERM_PROGRAM`, a
-/// terminal on its input, and in no session of the app's.
 #[cfg(target_os = "macos")]
 fn in_terminal(r: &Value) -> Result<(), String> {
     require(
@@ -535,7 +414,6 @@ fn in_terminal(r: &Value) -> Result<(), String> {
         r["tty"].as_str().is_some_and(|t| t.starts_with("/dev/tty")),
         format!("the agent has no terminal on its input: {}", r["tty"]),
     )?;
-    // SAFETY: getsid(0) and getpid have no preconditions.
     let (sid, me) = unsafe { (libc::getsid(0), libc::getpid()) };
     require(
         r["sid"].as_i64() != Some(i64::from(sid)) && r["ppid"].as_i64() != Some(i64::from(me)),
@@ -546,8 +424,6 @@ fn in_terminal(r: &Value) -> Result<(), String> {
     )
 }
 
-/// The first node.exe on the app's PATH, as the execution program finds Node for an npm shim
-/// with no node.exe beside it.
 #[cfg(windows)]
 fn first_node() -> Result<PathBuf, String> {
     let path = std::env::var_os("PATH").ok_or("the app has no PATH")?;
@@ -567,8 +443,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let key = keys["key"].as_str().ok_or("no key")?.to_string();
     let execution_version =
         std::fs::read_to_string(fixtures.join("execution-version")).unwrap_or_default();
-    // The agent as the execution program finds it by name: in bin, as the app's PATH has it (the
-    // session puts the fixtures' bin there as this path), with Windows' `.exe`.
     let bin = fixtures.join("bin");
     let named = bin.join(if cfg!(windows) {
         "pluxy-agent.exe"
@@ -580,7 +454,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
     let work = canonical(&work)?;
     let s = |p: &Path| p.to_string_lossy().into_owned();
-    // A launch's own folder in work.
     let folder = |name: &str| -> Result<PathBuf, String> {
         let d = work.join(name);
         std::fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
@@ -588,13 +461,11 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     };
     let mut out = json!({"platform": std::env::consts::OS});
     let step = |name: &str, r: Result<(), String>| r.map_err(|e| format!("{name}: {e}"));
-    // The agent's processes: what it records as its own and its group member.
     let running = |r: &Value| {
         let now = processes(&agent);
         pids(r).iter().all(|p| now.contains(&(*p as u32))) && pids(r).len() == 2
     };
 
-    // ---- outside: a detached launch can leave the app's job
     #[cfg(windows)]
     step("outside", {
         let b = crate::owned::windows::breakaway();
@@ -607,7 +478,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         )
     })?;
 
-    // ---- state: no execution program yet
     step(
         "state",
         (|| {
@@ -619,7 +489,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- secret: the key the direct and stdin launches get
     let mut secret = String::new();
     step(
         "secret",
@@ -711,7 +580,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- launch: a remembered, managed, direct launch
     let mut entry = String::new();
     let mut first = Value::Null;
     let managed = folder("managed")?;
@@ -797,7 +665,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     let pid1 = first["pid"].as_u64().unwrap_or(0);
 
-    // ---- one-click from the window's launcher
     let mut again = Value::Null;
     step(
         "one-click",
@@ -811,7 +678,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 format!("the one-click start's agent: {again}"),
             )?;
             notice(app, &[CLIENT, "Started"])?;
-            // At once again: one start per launch per second.
             let r = unasked(main, &start(main, "launcher_start", json!({"id": entry}))?)?;
             require(
                 r["ok"] == false && r["error"].as_str().is_some_and(|e| e.contains("second")),
@@ -821,12 +687,9 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     let managed_pids: Vec<u64> = pids(&first).into_iter().chain(pids(&again)).collect();
 
-    // ---- terminal kinds, and the tray's start of the first one
     let mut tentry = String::new();
-    // The execution program the terminal launches run (their confirmed executable).
     let mut helper = PathBuf::new();
     let mut kinds = json!({});
-    // The launch of the agent in terminal kind, recording in dir.
     let terminal_input = |kind: &str, dir: &Path| {
         json!({
             "client": TERMINAL_CLIENT, "kind": "terminal", "program": "pluxy-agent",
@@ -834,7 +697,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             "environment": {"set": {ASKED.0: ASKED.1}},
         })
     };
-    // What a terminal launch's confirmation names of kind, besides the agent and folder.
     let kind_needles = |kind: &str| -> Vec<String> {
         let mut n = vec![
             EXECUTION.to_string(),
@@ -874,7 +736,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                         format!("the launcher's entry for the {kind} launch: {e}"),
                     )?;
                     helper = PathBuf::from(e["executable"].as_str().unwrap_or_default());
-                    // The confirmed executable is the execution program: the tool runs it too.
                     let st = ok(main, "program_status", json!({"package": EXECUTION}))?;
                     let tool = st["pid"].as_u64().unwrap_or(0);
                     require(
@@ -903,7 +764,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     let mut attached = in_helpers_console(&r, &helper)?;
                     seen["console"] = r["console"].clone();
                     if i == 0 {
-                        // ---- tray: the remembered launch from the Start… menu
                         std::thread::sleep(Duration::from_millis(1100));
                         let label = format!("{TERMINAL_CLIENT} in {}", s(&dir));
                         let items = tray_items("the Start… menu's item for the launch", |i| {
@@ -947,7 +807,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     }
     out["kinds"] = kinds;
 
-    // ---- npm shim: Node and its script, in Automatic's terminal
     #[cfg(windows)]
     step(
         "npm shim",
@@ -1003,7 +862,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 r["cwd"].as_str().is_some_and(|c| same_file(c, &dir)) && r["tty"] == true,
                 format!("Node's folder and console: {} {}", r["cwd"], r["tty"]),
             )?;
-            // Automatic is PowerShell: it ran after Node, in the launch's folder.
             let file = dir.join("pluxy-after-exit");
             let text = wait_for("PowerShell after Node", || {
                 std::fs::read_to_string(&file)
@@ -1019,7 +877,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- direct: detached, a variable set and the secret by reference
     let direct = folder("direct")?;
     let rec = direct.join("agent");
     let mut detached_pids: Vec<u64> = Vec::new();
@@ -1074,7 +931,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- stdin: the key on a direct launch's stdin; a terminal launch takes none
     let piped = folder("stdin")?;
     let rec = piped.join("agent");
     step(
@@ -1103,7 +959,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 "the agent got the key in its environment too",
             )?;
             check_environment(&r["env"], &[("FIXTURE_READ_STDIN", "1")], false)?;
-            // The same as a terminal launch: confirmed, then refused by the execution program.
             let dir = folder("stdin-terminal")?;
             let mut input = terminal_input(KINDS[0], &dir);
             input["key"] = json!(secret);
@@ -1130,7 +985,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- managed terminal: refused before any confirmation
     step(
         "managed terminal",
         (|| {
@@ -1143,7 +997,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- programs Windows never runs as given
     #[cfg(windows)]
     step(
         "programs",
@@ -1166,7 +1019,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 input("cmd.exe", &["/c", "echo"]),
                 "reads its command line its own way",
             )?;
-            // With no arguments, cmd.exe is a program like any other: it asks.
             let slot = start(
                 main,
                 "launcher_launch",
@@ -1179,7 +1031,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- forget
     step(
         "forget",
         (|| {
@@ -1203,7 +1054,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         })(),
     )?;
 
-    // ---- disable: with managed runtimes running, disabling asks
     step(
         "disable",
         (|| {

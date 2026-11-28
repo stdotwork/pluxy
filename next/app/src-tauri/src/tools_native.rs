@@ -1,28 +1,3 @@
-//! The `tools` step of the Claude Code native check (`claude_code_native.rs`): the Tools page's Claude
-//! Code row (`src/agentPages.ts`, `src/toolRows.tsx`), driven through the window's own page as a
-//! person clicks it, with the real native confirmations, the run's core and its bundled test/alpha
-//! extension. It runs after the `uninstall` step, so pluxy/claude-code is not installed (the curated
-//! registry still offers it) and pluxy/execution is installed and enabled; the key added in the
-//! `key` step is in the vault. Each refusal has a positive control on the same route:
-//!
-//! - open: Tools lists no Beginner Mode and no Manage Clients, and their old addresses go to Setup
-//!   and to Tools; Claude Code's row offers Install add-on, nothing else;
-//! - clients: Install add-on installs pluxy/claude-code from the curated registry, asking nothing
-//!   for the install, and goes on to turn it on: the one native confirmation it opens says first
-//!   "Turn on the" add-on, with "full access to your user account"; while it shows, the row says
-//!   to answer it and offers no live control, and the package stays installed and not enabled
-//!   however long the window waits; the dialog's own Cancel, pressed natively, leaves it off, the
-//!   row says nothing of a failure and offers Turn on add-on;
-//! - native: Turn on add-on opens the same confirmation; its Confirm, pressed natively, enables
-//!   it and opens Claude Code's own page, with no way back to setup (it was opened from Tools);
-//! - apply: on a selected file holding the person's settings, a cancelled apply leaves the file
-//!   byte for byte as it was; a confirmed one, naming the file and the key's label and never the
-//!   key, writes core's address, the key and the default model mapping and keeps the person's own
-//!   setting;
-//! - launch: Start Claude Code from the page, confirmed natively, runs the stand-in terminal with
-//!   `-e <claude>` in the chosen folder;
-//! - leave: going to Tools and back writes nothing.
-
 use super::admission::{press, require};
 use super::claude_code::Seen;
 use super::transactions::read;
@@ -36,47 +11,35 @@ use tauri::{AppHandle, Webview};
 const PACKAGE: &str = "pluxy/claude-code";
 const EXECUTION: &str = "pluxy/execution";
 const LABEL: &str = "fixture Claude Code key";
-/// The page's one-press Connect.
 const CONNECT: &str = "Connect Claude Code";
 const FULL_ACCESS: &str = "full access to your user account";
-/// The row's add-on step: its button, and the line under the row.
 const ADDON: &str = "[data-part=addon-action][data-row=claude-code]";
 const NOTE: &str = "[data-part=addon-note]";
-/// Claude Code's page.
 const PAGE: &str = ".tool-page[data-tool=claude-code]";
-/// A native confirmation keeps Confirm disabled for a second after it shows.
 const SETTLE: Duration = Duration::from_millis(1300);
 
-/// What the step needs from the Claude Code check.
 pub(super) struct Ctx<'a> {
     pub app: &'a AppHandle,
     pub main: &'a Webview,
     pub seen: &'a Seen,
-    /// The key and the login canary.
     pub hidden: &'a [&'a str],
-    /// expect.json.
     pub x: &'a Value,
     pub key: &'a str,
-    /// The key's vault secret ID.
     pub secret: &'a str,
 }
 
-/// The value of the function body f in the window, as JSON.
 fn js(main: &Webview, f: &str) -> Option<Value> {
     eval(main, &format!("(() => {{ {f} }})()"))
 }
 
-/// Waits until the function body f answers true in the window.
 fn until(main: &Webview, what: &str, f: &str) -> Result<(), String> {
     wait_for(what, || (js(main, f) == Some(json!(true))).then_some(()))
 }
 
-/// The element in the window that selector names, as JavaScript.
 fn within(selector: &str) -> String {
     format!("document.querySelector({})", json!(selector))
 }
 
-/// Clicks the enabled button reading text inside the window's element selector; waits for one.
 fn click(main: &Webview, selector: &str, text: &str) -> Result<(), String> {
     until(
         main,
@@ -89,9 +52,6 @@ fn click(main: &Webview, selector: &str, text: &str) -> Result<(), String> {
     )
 }
 
-/// Types value into the field labelled label inside the window's element selector, as typing does
-/// (the input event a page listens to); waits for the field. A field whose row names it (no label of
-/// its own) is found by its accessible name.
 fn fill(main: &Webview, selector: &str, label: &str, value: &str) -> Result<(), String> {
     until(
         main,
@@ -109,7 +69,6 @@ fn fill(main: &Webview, selector: &str, label: &str, value: &str) -> Result<(), 
     )
 }
 
-/// Chooses the radio button of value inside the window's element selector; waits for it.
 fn choose(main: &Webview, selector: &str, value: &str) -> Result<(), String> {
     until(
         main,
@@ -122,7 +81,6 @@ fn choose(main: &Webview, selector: &str, value: &str) -> Result<(), String> {
     )
 }
 
-/// The text of the window's element selector, if it shows.
 fn text(main: &Webview, selector: &str) -> Option<String> {
     js(
         main,
@@ -131,7 +89,6 @@ fn text(main: &Webview, selector: &str) -> Option<String> {
     .and_then(|v| v.as_str().map(String::from))
 }
 
-/// The step the row's add-on button is for (install or enable), if the row has one.
 fn step_of(main: &Webview) -> Option<String> {
     js(
         main,
@@ -150,10 +107,8 @@ fn wait_step(main: &Webview, want: &str) -> Result<(), String> {
     .map_err(|e| format!("{e} (it offers {:?})", step_of(main)))
 }
 
-/// Claude Code's row on the Tools page, as JavaScript.
 const ROW: &str = "[...document.querySelectorAll('[data-part=tool-row]')].find((r) => r.querySelector('.tool-name')?.textContent.trim() === 'Claude Code')";
 
-/// The labels of the row's buttons and the targets of its links, as JSON.
 fn row_controls(main: &Webview) -> Option<Value> {
     js(
         main,
@@ -172,12 +127,10 @@ fn wait_row(main: &Webview, buttons: &[&str], links: &[(&str, &str)]) -> Result<
     .map_err(|e| format!("{e} (it reads {:?})", row_controls(main)))
 }
 
-/// The window's answer to cmd, which must succeed.
 fn ok(main: &Webview, cmd: &str, args: Value) -> Result<Value, String> {
     super::admission::ok(main, cmd, args)
 }
 
-/// The device catalog's entry for package.
 fn package(main: &Webview, id: &str) -> Result<Value, String> {
     let c = ok(main, "device_list", json!({}))?;
     Ok(c["packages"]
@@ -186,7 +139,6 @@ fn package(main: &Webview, id: &str) -> Result<Value, String> {
         .unwrap_or(Value::Null))
 }
 
-/// The record a stand-in left: its arguments and folder.
 fn stand_in(records: &Path, name: &str) -> Result<(Vec<String>, String), String> {
     wait_for(&format!("{name} to run"), || {
         records.join(format!("{name}.done")).exists().then_some(())
@@ -199,7 +151,6 @@ fn stand_in(records: &Path, name: &str) -> Result<(Vec<String>, String), String>
     ))
 }
 
-/// The confirmation showing now, naming every one of needles and none of the hidden values.
 fn confirmation(c: &Ctx, needles: &[&str]) -> Result<String, String> {
     let t = dialog_with(c.app, needles)?;
     c.seen.add(t.clone());
@@ -234,7 +185,6 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
         "pluxy/claude-code is still installed before the Tools check",
     )?;
 
-    // ---- open: no Beginner Mode, no Manage Clients; Claude Code's row offers its add-on
     step(
         "open",
         (|| {
@@ -253,7 +203,6 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
                 old == Some(json!(false)),
                 "Tools still names Beginner Mode or Manage Clients",
             )?;
-            // The old addresses go to the pages that replaced them.
             for (from, to) in [("#/easy-mode", "#/setup"), ("#/clients", "#/tools")] {
                 main.eval(format!("location.hash = '{from}'"))
                     .map_err(|e| e.to_string())?;
@@ -265,18 +214,15 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
             }
             main.eval("location.hash = '#/tools'")
                 .map_err(|e| e.to_string())?;
-            // The add-on is offered by the curated registry and not installed: one quiet button.
             wait_row(main, &["Install add-on"], &[])
         })(),
     )?;
 
-    // ---- clients: Install add-on installs, asking nothing for that, then asks to turn it on
     step(
         "clients",
         (|| {
             wait_step(main, "install")?;
             click(main, ADDON, "Install add-on")?;
-            // The one confirmation the press opens is the turn-on's, which says so first.
             let t = confirmation(c, &[PACKAGE, FULL_ACCESS])?;
             require(
                 t.starts_with("Turn on the "),
@@ -287,8 +233,6 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
                 p["enabled"] == false && p["source"]["name"] == "curated",
                 format!("installed from the row: {p}"),
             )?;
-            // While it shows: the row says to answer it, every control of the row is disabled and
-            // clicks nothing through, and the package stays off.
             until(
                 main,
                 "the row to say to answer the confirmation window",
@@ -320,7 +264,6 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
             press("alt+c")?;
             wait_step(main, "enable")?;
             wait_row(main, &["Turn on add-on"], &[])?;
-            // A cancel is not a failure: the row says nothing of one, and nothing opened.
             let said = js(
                 main,
                 &format!("return {ROW}?.textContent.includes('Could not') ?? null;"),
@@ -334,7 +277,6 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
         })(),
     )?;
 
-    // ---- native: Turn on add-on asks the same; its Confirm turns it on and opens the page
     step(
         "native",
         (|| {
@@ -354,7 +296,6 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
                     within(PAGE)
                 ),
             )?;
-            // It was opened from Tools, so no way back to setup.
             let back = js(
                 main,
                 "return document.querySelector('[data-part=setup-return]') !== null;",
@@ -371,13 +312,10 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
         })(),
     )?;
 
-    // ---- apply: Claude Code's own page; cancel keeps the file
     let page = PAGE;
     step(
         "apply",
         (|| {
-            // The page reads Claude Code's own file as it opens; the check names another one under
-            // "Settings file, key and backups" and reads that.
             choose(main, page, "file")?;
             fill(main, page, "File", &txt(&settings))?;
             click(main, page, "Read this file")?;
@@ -385,10 +323,8 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
                 text(main, &format!("{page} .tool-facts")).filter(|t| t.contains(&txt(&settings)))
             })
             .map_err(|e| format!("{e}: {:?}", text(main, page)))?;
-            // The key the check entered: Connect then makes none.
             choose(main, page, c.secret)?;
             let needles = [PACKAGE, "apply", &txt(&settings), LABEL];
-            // Cancelled: the file stays as it was.
             click(main, page, CONNECT)?;
             confirmation(c, &needles)?;
             std::thread::sleep(SETTLE);
@@ -409,8 +345,6 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
                 read(&settings).as_deref() == Some(original.as_str()),
                 "a cancelled apply from the page changed the file",
             )?;
-            // Confirmed: core's address, the key and the default mapping; the person's own value
-            // stays.
             click(main, page, CONNECT)?;
             confirmation(c, &needles)?;
             std::thread::sleep(SETTLE);
@@ -420,10 +354,6 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
             })
             .map_err(|e| format!("{e}: {:?}", text(main, page)))?;
             let target = s(&ok(main, "connection_get", json!({}))?["target"]);
-            // This core has no account, so it serves no model: the page then has none to start
-            // the models with and keeps Claude Code's own names. A core that served models would
-            // make the page start them with one of those (the page's unit tests), so the check
-            // says when its premise stops holding rather than expect either.
             let served = ok(
                 main,
                 "core_call",
@@ -456,7 +386,6 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
         })(),
     )?;
 
-    // ---- launch: Start Claude Code from the page
     step(
         "launch",
         (|| {
@@ -492,7 +421,6 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
         })(),
     )?;
 
-    // ---- leave: another page and back writes nothing
     step(
         "leave",
         (|| {
@@ -520,7 +448,6 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
     )
 }
 
-/// env with the key's value replaced, for an error message.
 fn redact(env: &Value, key: &str) -> String {
     env.to_string().replace(key, "<key>")
 }
