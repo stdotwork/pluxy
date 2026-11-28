@@ -1,8 +1,5 @@
 package main
 
-// The account commands against a fake management API: the sign-in they start and follow, and the
-// calls that change or read an account.
-
 import (
 	"bytes"
 	"context"
@@ -21,56 +18,39 @@ import (
 	"github.com/stdotwork/pluxy/next/management"
 )
 
-// fakeAccountCore is a management API with one extension that signs in a few ways: a key, a
-// browser, a device, prompts of its own, a service account key, and methods whose inputs a flag
-// or an account's settings give.
 type fakeAccountCore struct {
-	mu         sync.Mutex
-	srv        *httptest.Server
-	logins     map[string]*fakeAccountLogin
-	nextLogin  int
-	starts     []map[string]any
-	relogins   []map[string]any
-	inputs     []map[string]string
-	cancelled  []string
-	patched    []map[string]any
-	removed    []string
-	imports    []management.AuthImportRequest
-	vertices   []string
-	failDelete bool
-	// deleteDelay makes a cancel take that long to answer, as a core that is busy does.
+	mu          sync.Mutex
+	srv         *httptest.Server
+	logins      map[string]*fakeAccountLogin
+	nextLogin   int
+	starts      []map[string]any
+	relogins    []map[string]any
+	inputs      []map[string]string
+	cancelled   []string
+	patched     []map[string]any
+	removed     []string
+	imports     []management.AuthImportRequest
+	vertices    []string
+	failDelete  bool
 	deleteDelay time.Duration
-	// onCreate runs on each sign-in the fake starts, so a test can make one fail or end late.
-	onCreate func(*fakeAccountLogin)
-	// firstLabel is the label of the "triple" method's first input, when set.
-	firstLabel string
+	onCreate    func(*fakeAccountLogin)
+	firstLabel  string
 }
 
-// fakeAccountLogin is one sign-in the fake runs.
 type fakeAccountLogin struct {
 	account, method, state string
 	prompt                 map[string]any
 	reason                 string
 	polls                  int
-	// failPolls: how many reads of the sign-in answer 500 before the state is read.
-	failPolls int
-	// failInputs: how many answers the sign-in refuses with 422 before taking one.
-	failInputs int
-	// failMessage is what a refused answer says, when set.
-	failMessage string
-	// gone makes every read of the sign-in answer 404, as core does for one it does not have.
-	gone bool
-	// doneAfter ends the sign-in on its own, so a test that never answers has an end.
-	doneAfter int
-	// expireAfter ends it as core's limit on a sign-in does: cancelled, by no call of the command.
-	expireAfter int
-	// late is a change made after a read has answered, as an extension's own work does: it is
-	// applied on the read after the one that reports it.
-	late func()
-	// onPoll runs on each read of the sign-in, so a test can change the prompt mid-flight.
-	onPoll func(*fakeAccountLogin)
-	// onInput handles an answer when set, returning true when it handled it.
-	onInput func(*fakeAccountLogin, map[string]string) bool
+	failPolls              int
+	failInputs             int
+	failMessage            string
+	gone                   bool
+	doneAfter              int
+	expireAfter            int
+	late                   func()
+	onPoll                 func(*fakeAccountLogin)
+	onInput                func(*fakeAccountLogin, map[string]string) bool
 }
 
 func (l *fakeAccountLogin) view(id string) map[string]any {
@@ -94,12 +74,10 @@ func newFakeAccountCore(t *testing.T) *fakeAccountCore {
 	return f
 }
 
-// run is one command against the fake server, with no standard input to read.
 func (f *fakeAccountCore) run(args ...string) (string, string, int) {
 	return f.runIn("", false, args...)
 }
 
-// runIn is run with standard input, and whether it is a terminal.
 func (f *fakeAccountCore) runIn(stdin string, tty bool, args ...string) (string, string, int) {
 	var out, errOut bytes.Buffer
 	env := func(k string) string {
@@ -178,14 +156,11 @@ func fakePrompt(method string) map[string]any {
 	return nil
 }
 
-// fakeSwitchPrompt is the prompt a switch sign-in asks for once the person has been asked for the
-// address: another field, and a secret one.
 func fakeSwitchPrompt() map[string]any {
 	return map[string]any{"kind": "input", "message": "Enter the key.",
 		"inputs": []any{map[string]any{"name": "api_key", "label": "API key", "secret": true}}}
 }
 
-// fakeChangingPrompt is the nth prompt of a sign-in that moves on by itself.
 func fakeChangingPrompt(n int) map[string]any {
 	return map[string]any{"kind": "input", "message": fmt.Sprintf("Step %d.", n),
 		"inputs": []any{map[string]any{"name": fmt.Sprintf("step_%d", n), "label": fmt.Sprintf("Step %d", n)}}}
@@ -208,8 +183,6 @@ func (f *fakeAccountCore) serve(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"error":{"code":"unauthorized","message":"invalid management key"}}`))
 		return
 	}
-	// A cancel the test makes core slow to take holds the caller, not the fake's state: the sleep
-	// is outside the lock, so what the fake did can still be read while it waits.
 	if r.Method == http.MethodDelete && strings.Contains(r.URL.Path, "/logins/") {
 		f.mu.Lock()
 		delay := f.deleteDelay
@@ -490,7 +463,6 @@ func (f *fakeAccountCore) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// A secret a sign-in asks for is read from standard input and never printed.
 func TestCLIAccountAddReadsSecretFromStdin(t *testing.T) {
 	f := newFakeAccountCore(t)
 	const key = "fake-key-1a2b3c"
@@ -505,19 +477,16 @@ func TestCLIAccountAddReadsSecretFromStdin(t *testing.T) {
 	if strings.Contains(out+errOut, key) {
 		t.Errorf("the key reached the terminal: %q %q", out, errOut)
 	}
-	// An ID an account already has is refused by core, and nothing is changed: exit 6.
 	if _, errOut, code := f.runIn(key+"\n", false, "account", "add", "test/ext", "--method", "api_key", "--id", "taken"); code != 6 ||
 		!strings.Contains(errOut, "already exists") {
 		t.Errorf("account add with an ID in use: %d %q, want 6 and why", code, errOut)
 	}
-	// A sign-in that ended at once has nothing to wait for: --no-wait still says it is added.
 	if out, errOut, code := f.runIn(key+"\n", false, "account", "add", "test/ext", "--method", "api_key", "--id", "work-10", "--no-wait"); code != 0 ||
 		!strings.Contains(out, "account work-10 added") {
 		t.Errorf("account add --no-wait of a sign-in that ended at once: code=%d out=%q err=%q", code, out, errOut)
 	}
 }
 
-// A secret is never taken from --input, where the shell's history and the process list keep it.
 func TestCLIAccountAddRefusesSecretFlag(t *testing.T) {
 	f := newFakeAccountCore(t)
 	const key = "fake-key-4d5e6f"
@@ -533,8 +502,6 @@ func TestCLIAccountAddRefusesSecretFlag(t *testing.T) {
 	}
 }
 
-// A browser sign-in prints its address, takes the callback URL a flag gives, and says when it is
-// done.
 func TestCLIAccountAddBrowser(t *testing.T) {
 	f := newFakeAccountCore(t)
 	out, errOut, code := f.run("account", "add", "test/ext", "--method", "browser", "--id", "work-2",
@@ -547,7 +514,6 @@ func TestCLIAccountAddBrowser(t *testing.T) {
 	}
 }
 
-// A refused sign-in ends with the provider's reason, and exit 1.
 func TestCLIAccountAddRefused(t *testing.T) {
 	f := newFakeAccountCore(t)
 	out, errOut, code := f.run("account", "add", "test/ext", "--method", "browser", "--id", "work-3",
@@ -557,7 +523,6 @@ func TestCLIAccountAddRefused(t *testing.T) {
 	}
 }
 
-// A sign-in that asks for a code in a prompt of its own reads it from standard input.
 func TestCLIAccountAddPromptFromStdin(t *testing.T) {
 	f := newFakeAccountCore(t)
 	out, errOut, code := f.runIn("1\n", false, "account", "add", "test/ext", "--method", "input", "--id", "work-4")
@@ -567,7 +532,6 @@ func TestCLIAccountAddPromptFromStdin(t *testing.T) {
 	if sent := f.sent(); len(sent) != 1 || sent[0]["code"] != "1" {
 		t.Fatalf("the code core got: %v", sent)
 	}
-	// The prompt asked for a code and nothing gave one: the sign-in is refused, and cancelled.
 	f = newFakeAccountCore(t)
 	out, errOut, code = f.run("account", "add", "test/ext", "--method", "input", "--id", "work-5")
 	if code != 2 || !strings.Contains(errOut, "Code") || strings.Contains(out, "added") {
@@ -578,7 +542,6 @@ func TestCLIAccountAddPromptFromStdin(t *testing.T) {
 	}
 }
 
-// --no-wait prints where to go and exits 7, leaving the sign-in to core.
 func TestCLIAccountAddNoWait(t *testing.T) {
 	f := newFakeAccountCore(t)
 	out, errOut, code := f.run("account", "add", "test/ext", "--method", "device", "--id", "work-6", "--no-wait")
@@ -591,7 +554,6 @@ func TestCLIAccountAddNoWait(t *testing.T) {
 	}
 }
 
-// A device sign-in is followed to its end: the code is shown, and the login read again.
 func TestCLIAccountAddDevice(t *testing.T) {
 	f := newFakeAccountCore(t)
 	out, errOut, code := f.run("account", "add", "test/ext", "--method", "device", "--id", "work-7")
@@ -600,7 +562,6 @@ func TestCLIAccountAddDevice(t *testing.T) {
 	}
 }
 
-// account login signs in to an account again, and names an account core does not have.
 func TestCLIAccountLogin(t *testing.T) {
 	f := newFakeAccountCore(t)
 	const key = "fake-key-7g8h9i"
@@ -623,7 +584,6 @@ func TestCLIAccountLogin(t *testing.T) {
 	if _, _, code := f.run("account", "login", "nobody", "--method", "api_key"); code != 5 {
 		t.Errorf("account login of an account core has not: %d, want 5", code)
 	}
-	// Core keeps no record of the way an account signed in, so the command asks, and says why.
 	_, errOut, code = f.run("account", "login", "work")
 	if code != 2 || !strings.Contains(errOut, "core does not record which one account work used; name one with --method: api_key (API key)") {
 		t.Errorf("account login with no --method: code=%d err=%q, want 2 and why it asks", code, errOut)
@@ -636,7 +596,6 @@ func TestCLIAccountLogin(t *testing.T) {
 	}
 }
 
-// account remove, refresh and set send what they name.
 func TestCLIAccountChangeCommands(t *testing.T) {
 	f := newFakeAccountCore(t)
 	if out, errOut, code := f.run("account", "remove", "work"); code != 0 || !strings.Contains(out, "account work removed") {
@@ -671,7 +630,6 @@ func TestCLIAccountChangeCommands(t *testing.T) {
 	if models, _ := body["models"].([]any); len(models) != 1 || models[0].(map[string]any)["id"] != "m1" {
 		t.Errorf("PATCH models %v, want the JSON array", body["models"])
 	}
-	// null sets a field back, and a name core does not take is a usage error that names them.
 	if _, _, code := f.run("account", "set", "work", "weight=null"); code != 0 {
 		t.Errorf("account set weight=null: %d", code)
 	}
@@ -692,8 +650,6 @@ func TestCLIAccountChangeCommands(t *testing.T) {
 	}
 }
 
-// account import sends a credential file to POST /accounts/import and a service account key to
-// POST /vertex/import.
 func TestCLIAccountImport(t *testing.T) {
 	f := newFakeAccountCore(t)
 	dir := t.TempDir()
@@ -727,12 +683,10 @@ func TestCLIAccountImport(t *testing.T) {
 	if len(vertices) != 1 || vertices[0] != key {
 		t.Fatalf("POST /vertex/import got %q", vertices)
 	}
-	// Standard input is a service account key too.
 	out, errOut, code = f.runIn(key, false, "account", "import", "-")
 	if code != 0 || !strings.Contains(out, "account vertex-demo imported") {
 		t.Fatalf("account import -: code=%d out=%q err=%q", code, out, errOut)
 	}
-	// A file that is not a .json credential file is a usage error before anything is sent.
 	plain := filepath.Join(dir, "token.txt")
 	if err := os.WriteFile(plain, []byte(`{"type":"codex"}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -742,8 +696,6 @@ func TestCLIAccountImport(t *testing.T) {
 	}
 }
 
-// On a terminal a value is asked for by its label, the secret is not printed back, and --json
-// asks nothing: its standard output stays the API's reply.
 func TestCLIAccountAddPromptsOnTerminal(t *testing.T) {
 	f := newFakeAccountCore(t)
 	const key = "fake-key-9j8k7l"
@@ -751,16 +703,12 @@ func TestCLIAccountAddPromptsOnTerminal(t *testing.T) {
 	if code != 0 || !strings.Contains(errOut, "API key: ") || strings.Contains(out+errOut, key) {
 		t.Fatalf("account add on a terminal: code=%d out=%q err=%q, want the label and not the key", code, out, errOut)
 	}
-	// Standard input that is not a terminal is read, and nothing is asked on it: the reply is
-	// standard output's alone.
 	out, errOut, code = f.runIn(key+"\n", false, "account", "add", "test/ext", "--method", "api_key", "--id", "work-9", "--json")
 	if code != 0 || errOut != "" || !strings.HasPrefix(out, `{"login":`) || strings.Contains(out, key) {
 		t.Fatalf("account add --json: code=%d out=%q err=%q, want the reply and no prompt", code, out, errOut)
 	}
 }
 
-// A value given without = to --input is refused, and the value never reaches the terminal: the
-// flag package itself would quote it, and it may be a secret.
 func TestCLIAccountInputKeepsValueOutOfErrors(t *testing.T) {
 	f := newFakeAccountCore(t)
 	const value = "sk-LEAKME"
@@ -773,8 +721,6 @@ func TestCLIAccountInputKeepsValueOutOfErrors(t *testing.T) {
 	}
 }
 
-// --no-wait cannot leave a sign-in that only the command can answer: it cancels that sign-in and
-// says what a value it needs.
 func TestCLIAccountAddNoWaitRefusesInputPrompt(t *testing.T) {
 	f := newFakeAccountCore(t)
 	out, errOut, code := f.run("account", "add", "test/ext", "--method", "input", "--id", "wait-1", "--no-wait")
@@ -789,8 +735,6 @@ func TestCLIAccountAddNoWaitRefusesInputPrompt(t *testing.T) {
 	}
 }
 
-// A service account key is a JSON document, and a pretty-printed one spans several lines: the
-// value is read to the end of the document, not to the end of its first line.
 func TestCLIAccountAddReadsJSONAcrossLines(t *testing.T) {
 	f := newFakeAccountCore(t)
 	key := "{\n  \"type\": \"service_account\",\n  \"project_id\": \"demo\"\n}"
@@ -802,7 +746,6 @@ func TestCLIAccountAddReadsJSONAcrossLines(t *testing.T) {
 	if len(starts) != 1 || fakeInput(starts[0])["service_account"] != key {
 		t.Fatalf("core was sent %v, want the whole document", starts)
 	}
-	// A document that is not whole is refused rather than sent cut short.
 	f = newFakeAccountCore(t)
 	out, errOut, code = f.runIn("{\n  \"type\": \"service_account\"\n", false, "account", "add", "test/ext", "--method", "service_account", "--id", "sa-2")
 	if code != 2 || !strings.Contains(errOut, "JSON") || strings.Contains(out, "added") {
@@ -813,8 +756,6 @@ func TestCLIAccountAddReadsJSONAcrossLines(t *testing.T) {
 	}
 }
 
-// account login leaves a non-secret input the account's settings already hold optional, as the
-// panel does; account add, which has no settings, still asks for it.
 func TestCLIAccountLoginKeepsSettingsOptional(t *testing.T) {
 	f := newFakeAccountCore(t)
 	out, errOut, code := f.run("account", "login", "work", "--method", "kept")
@@ -826,7 +767,6 @@ func TestCLIAccountLoginKeepsSettingsOptional(t *testing.T) {
 	}
 }
 
-// With --json not even a terminal is read for a value: standard output is the reply alone.
 func TestCLIAccountAddJSONDoesNotAskOnTerminal(t *testing.T) {
 	f := newFakeAccountCore(t)
 	out, errOut, code := f.runIn("", true, "account", "add", "test/ext", "--method", "api_key", "--json")
@@ -838,8 +778,6 @@ func TestCLIAccountAddJSONDoesNotAskOnTerminal(t *testing.T) {
 	}
 }
 
-// account import refuses what is not a regular file before reading it, and a file over the 1 MiB
-// core takes.
 func TestCLIAccountImportRefusesNonRegularFile(t *testing.T) {
 	f := newFakeAccountCore(t)
 	_, errOut, code := f.run("account", "import", t.TempDir())
@@ -855,8 +793,6 @@ func TestCLIAccountImportRefusesNonRegularFile(t *testing.T) {
 	}
 }
 
-// When core cannot be asked to cancel a sign-in, the command says so rather than claiming it was
-// cancelled.
 func TestFollowLoginSaysWhenTheSignInWasNotCancelled(t *testing.T) {
 	f := newFakeAccountCore(t)
 	f.failDelete = true
@@ -880,8 +816,6 @@ func TestFollowLoginSaysWhenTheSignInWasNotCancelled(t *testing.T) {
 	}
 }
 
-// A prompt whose values are all optional is answered by blank lines: an empty answer is sent,
-// rather than the prompt being asked again.
 func TestCLIAccountAddAnswersAnAllOptionalPrompt(t *testing.T) {
 	f := newFakeAccountCore(t)
 	f.onCreate = func(l *fakeAccountLogin) { l.doneAfter = 2 }
@@ -894,8 +828,6 @@ func TestCLIAccountAddAnswersAnAllOptionalPrompt(t *testing.T) {
 	}
 }
 
-// A prompt answered once is not answered again while the extension has not updated it yet: the
-// fake applies an answer's change on the read after the one that reports it.
 func TestCLIAccountAddSendsOneAnswerPerPrompt(t *testing.T) {
 	f := newFakeAccountCore(t)
 	out, errOut, code := f.runIn("1\n1\n", false, "account", "add", "test/ext", "--method", "input", "--id", "once-1")
@@ -907,8 +839,6 @@ func TestCLIAccountAddSendsOneAnswerPerPrompt(t *testing.T) {
 	}
 }
 
-// shortLoginWait shortens the wait between reads of a sign-in, so a test that makes several of
-// them does not take the panel's two seconds each.
 func shortLoginWait(t *testing.T) {
 	t.Helper()
 	old := accountLoginWait
@@ -916,9 +846,6 @@ func shortLoginWait(t *testing.T) {
 	t.Cleanup(func() { accountLoginWait = old })
 }
 
-// A sign-in that asks for three values and is given one line is refused at once, rather than
-// waiting for a line standard input will never send: the second value may be left empty, so the
-// command goes on to ask for the third after standard input has ended.
 func TestCLIAccountAddThreeValuesAtEndOfInput(t *testing.T) {
 	f := newFakeAccountCore(t)
 	done := make(chan struct{})
@@ -936,8 +863,6 @@ func TestCLIAccountAddThreeValuesAtEndOfInput(t *testing.T) {
 	if code != 2 || !strings.Contains(errOut, "Third") || strings.Contains(out, "added") {
 		t.Fatalf("account add with one of three values: code=%d out=%q err=%q, want 2 and what it needs", code, out, errOut)
 	}
-	// A later field supplied by --input is still taken after an earlier optional field hit end of
-	// input, and no label is printed for it.
 	out, errOut, code = f.runIn("first\n", true, "account", "add", "test/ext", "--method", "triple", "--id", "triple-flag", "--input", "three=third")
 	if code != 0 || !strings.Contains(out, "account triple-flag added") {
 		t.Fatalf("account add with --input after optional EOF: code=%d out=%q err=%q", code, out, errOut)
@@ -950,8 +875,6 @@ func TestCLIAccountAddThreeValuesAtEndOfInput(t *testing.T) {
 	}
 }
 
-// The same where the value is asked for by a prompt that comes after standard input ended: the
-// sign-in is cancelled, not waited on.
 func TestFollowLoginTwoValuesAtEndOfInput(t *testing.T) {
 	shortLoginWait(t)
 	f := newFakeAccountCore(t)
@@ -975,7 +898,6 @@ func TestFollowLoginTwoValuesAtEndOfInput(t *testing.T) {
 	}
 }
 
-// A sign-in core cannot read for a moment is read again, as the panel tries three times.
 func TestFollowLoginRetriesFailedReads(t *testing.T) {
 	shortLoginWait(t)
 	f := newFakeAccountCore(t)
@@ -989,7 +911,6 @@ func TestFollowLoginRetriesFailedReads(t *testing.T) {
 	}
 }
 
-// After three reads in a row that core could not answer, the sign-in is given up on and cancelled.
 func TestFollowLoginGivesUpAfterThreeFailedReads(t *testing.T) {
 	shortLoginWait(t)
 	f := newFakeAccountCore(t)
@@ -1003,7 +924,6 @@ func TestFollowLoginGivesUpAfterThreeFailedReads(t *testing.T) {
 	}
 }
 
-// An answer core refuses is shown and asked for again, rather than ending the sign-in.
 func TestFollowLoginRetriesRejectedInput(t *testing.T) {
 	f := newFakeAccountCore(t)
 	f.onCreate = func(l *fakeAccountLogin) { l.failInputs = 1 }
@@ -1019,8 +939,6 @@ func TestFollowLoginRetriesRejectedInput(t *testing.T) {
 	}
 }
 
-// A prompt that changes after an answer is shown again and answered: the command waits for core to
-// move the prompt on, then reads the next value.
 func TestCLIAccountAddAnswersAChangedPrompt(t *testing.T) {
 	f := newFakeAccountCore(t)
 	out, errOut, code := f.runIn("https://localhost/callback?code=ok\n", false,
@@ -1037,7 +955,6 @@ func TestCLIAccountAddAnswersAChangedPrompt(t *testing.T) {
 	}
 }
 
-// A sign-in core no longer has is given up on, and cancelled in case core still runs it.
 func TestFollowLoginCancelsWhenTheSignInIsGone(t *testing.T) {
 	f := newFakeAccountCore(t)
 	f.onCreate = func(l *fakeAccountLogin) { l.gone = true }
@@ -1050,7 +967,6 @@ func TestFollowLoginCancelsWhenTheSignInIsGone(t *testing.T) {
 	}
 }
 
-// Ctrl-C cancels the sign-in in core instead of leaving it to add an account later.
 func TestFollowLoginCancelsOnInterrupt(t *testing.T) {
 	f := newFakeAccountCore(t)
 	client := &management.Client{URL: f.srv.URL, Key: "k"}
@@ -1079,7 +995,6 @@ func TestFollowLoginCancelsOnInterrupt(t *testing.T) {
 	}
 }
 
-// runBounded is one command that must end within limit, on a standard input the test holds.
 func (f *fakeAccountCore) runBounded(t *testing.T, stdin io.Reader, limit time.Duration, args ...string) (string, string, int) {
 	t.Helper()
 	var out, errOut bytes.Buffer
@@ -1097,8 +1012,6 @@ func (f *fakeAccountCore) runBounded(t *testing.T, stdin io.Reader, limit time.D
 	}
 }
 
-// A sign-in whose prompt keeps changing is read to its end while standard input stays open and
-// silent: waiting for a line never stops the polling.
 func TestFollowLoginPollsThroughPromptChanges(t *testing.T) {
 	shortLoginWait(t)
 	f := newFakeAccountCore(t)
@@ -1113,8 +1026,6 @@ func TestFollowLoginPollsThroughPromptChanges(t *testing.T) {
 	}
 }
 
-// At the end of standard input the answers collected are sent when every required field has one,
-// and the sign-in is cancelled with a usage error when one does not.
 func TestFollowLoginAtEndOfInput(t *testing.T) {
 	shortLoginWait(t)
 	t.Run("required given, optional left out", func(t *testing.T) {
@@ -1160,8 +1071,6 @@ func TestFollowLoginAtEndOfInput(t *testing.T) {
 	})
 }
 
-// Only a field that takes a JSON file reads a document: a secret that starts with a brace is the
-// one line it is.
 func TestCLIAccountAddBraceSecretIsOneLine(t *testing.T) {
 	f := newFakeAccountCore(t)
 	const key = "{not-json-key"
@@ -1174,15 +1083,11 @@ func TestCLIAccountAddBraceSecretIsOneLine(t *testing.T) {
 	}
 }
 
-// A document's reading does not grow with the square of its size, and one over 1 MiB is refused
-// as soon as it passes the limit.
 func TestCLIAccountAddRefusesOversizedDocumentPromptly(t *testing.T) {
 	f := newFakeAccountCore(t)
 	doc := "{\"a\": [\n" + strings.Repeat("1,\n", (maxInputValue/3)+10)
 	began := time.Now()
 	_, errOut, code := f.runBounded(t, strings.NewReader(doc), 30*time.Second, "account", "add", "test/ext", "--method", "service_account", "--id", "big-1")
-	// Far above a linear read (under a second with -race) and below a quadratic one (over 30
-	// seconds with -race), so a busy runner does not fail it.
 	if took := time.Since(began); took > 15*time.Second {
 		t.Fatalf("a document over 1 MiB took %s to refuse", took)
 	}
@@ -1194,8 +1099,6 @@ func TestCLIAccountAddRefusesOversizedDocumentPromptly(t *testing.T) {
 	}
 }
 
-// A document whose braces close but which is not JSON is refused at its end, and its text is not
-// repeated in the error.
 func TestCLIAccountAddRefusesBrokenDocument(t *testing.T) {
 	f := newFakeAccountCore(t)
 	_, errOut, code := f.runBounded(t, strings.NewReader("{\n  \"private\": oops\n}\nnever-read\n"), 5*time.Second,
@@ -1205,7 +1108,6 @@ func TestCLIAccountAddRefusesBrokenDocument(t *testing.T) {
 	}
 }
 
-// The same prompt shown again after a wrong answer can be answered again.
 func TestFollowLoginAnswersARepeatedPrompt(t *testing.T) {
 	shortLoginWait(t)
 	f := newFakeAccountCore(t)
@@ -1218,9 +1120,6 @@ func TestFollowLoginAnswersARepeatedPrompt(t *testing.T) {
 	}
 }
 
-// Piped input answers each prompt once. Core cannot say whether a prompt still up is being worked
-// on or was answered wrongly, and the next piped line may be the value of the next prompt, perhaps
-// a secret, so it is never sent to this one.
 func TestFollowLoginPipedLineNeverAnswersARepeatedPrompt(t *testing.T) {
 	shortLoginWait(t)
 	old := accountAnswerWait
@@ -1240,8 +1139,6 @@ func TestFollowLoginPipedLineNeverAnswersARepeatedPrompt(t *testing.T) {
 	}
 }
 
-// A sign-in still working on the only answer standard input had is not cancelled for showing the
-// same prompt; one that never moves on is, after a bounded wait.
 func TestFollowLoginRepeatedPromptAtEndOfInput(t *testing.T) {
 	shortLoginWait(t)
 	t.Run("finishes", func(t *testing.T) {
@@ -1270,11 +1167,8 @@ func TestFollowLoginRepeatedPromptAtEndOfInput(t *testing.T) {
 	})
 }
 
-// browserWaitNotice is what the command says when a browser sign-in can get no more lines.
 const browserWaitNotice = "standard input has ended, so nothing more can be pasted. The sign-in can now finish only if the browser's return reaches its provider; core gives up on it 15 minutes after it started. Ctrl-C cancels it.\n"
 
-// A browser sign-in does not end with standard input: the browser's return may reach the extension
-// by itself. The command says so once and follows the sign-in to its end.
 func TestFollowLoginBrowserAtEndOfInput(t *testing.T) {
 	shortLoginWait(t)
 	wantWaited := func(t *testing.T, f *fakeAccountCore, out, errOut string, code, sent int, id string) {
@@ -1307,8 +1201,6 @@ func TestFollowLoginBrowserAtEndOfInput(t *testing.T) {
 			t.Errorf("the prompt's answer was not shown: %q", errOut)
 		}
 	})
-	// The second value leaves the prompt as it was, so nothing reads standard input again: its end
-	// is still noticed, and the wait that gives up on an input prompt does not apply.
 	t.Run("piped values the prompt keeps refusing", func(t *testing.T) {
 		old := accountAnswerWait
 		accountAnswerWait = 20 * time.Millisecond
@@ -1351,9 +1243,6 @@ func TestFollowLoginBrowserAtEndOfInput(t *testing.T) {
 	})
 }
 
-// An optional input prompt that arrives after standard input has already ended is still sent
-// complete, without cancelling the sign-in. It guards what stopping the ask must not break; the
-// change itself is shown by the terminal test "Ctrl-D then secret".
 func TestFollowLoginOptionalInputAfterEndOfInput(t *testing.T) {
 	shortLoginWait(t)
 	f := newFakeAccountCore(t)
@@ -1387,7 +1276,6 @@ func TestFollowLoginOptionalInputAfterEndOfInput(t *testing.T) {
 	}
 }
 
-// A command that needs no value leaves standard input alone, for whatever reads it next.
 func TestCLIAccountAddLeavesUnusedInputUnread(t *testing.T) {
 	f := newFakeAccountCore(t)
 	stdin := strings.NewReader("for the next command\n")
@@ -1400,8 +1288,6 @@ func TestCLIAccountAddLeavesUnusedInputUnread(t *testing.T) {
 	}
 }
 
-// --no-wait's refusal names only what works: --input cannot answer a prompt that a sign-in shows
-// after it starts, since --no-wait cancels that sign-in either way.
 func TestCLIAccountAddNoWaitGivesNoFalseHint(t *testing.T) {
 	f := newFakeAccountCore(t)
 	_, errOut, code := f.run("account", "add", "test/ext", "--method", "input", "--id", "hint-1", "--no-wait", "--input", "code=1")
@@ -1410,7 +1296,6 @@ func TestCLIAccountAddNoWaitGivesNoFalseHint(t *testing.T) {
 	}
 }
 
-// account methods lists each sign-in, marks a secret input, and account list shows the label.
 func TestCLIAccountMethodsAndList(t *testing.T) {
 	f := newFakeAccountCore(t)
 	out, errOut, code := f.run("account", "methods")
@@ -1425,7 +1310,6 @@ func TestCLIAccountMethodsAndList(t *testing.T) {
 	}
 }
 
-// account quota writes a plan and its windows as the panel does, and --json stays the reply.
 func TestCLIAccountQuotaFormat(t *testing.T) {
 	f := newFakeAccountCore(t)
 	out, errOut, code := f.run("account", "quota", "work")
@@ -1442,7 +1326,6 @@ func TestCLIAccountQuotaFormat(t *testing.T) {
 	}
 }
 
-// An unknown subcommand names itself and lists the ones the group has.
 func TestCLIAccountUnknownSubcommand(t *testing.T) {
 	f := newFakeAccountCore(t)
 	out, errOut, code := f.run("account", "frobnicate")
@@ -1455,8 +1338,6 @@ func TestCLIAccountUnknownSubcommand(t *testing.T) {
 	}
 }
 
-// A short extension name with one installed package of that name is taken as that package, for an
-// account to add; more than one is refused with the list.
 func TestCLIAccountAddShortExtensionName(t *testing.T) {
 	f := newFakeAccountCore(t)
 	out, errOut, code := f.runIn("sk-short\n", false, "account", "add", "ext", "--method", "api_key", "--id", "short-1")
@@ -1478,8 +1359,6 @@ func TestCLIAccountAddShortExtensionName(t *testing.T) {
 	}
 }
 
-// When standard input runs out, the error names every value still missing and the order lines
-// are read in, so a line taken for the first value is not a surprise.
 func TestCLIAccountAddMissingValuesNamed(t *testing.T) {
 	f := newFakeAccountCore(t)
 	_, errOut, code := f.runIn("only-one\n", false, "account", "add", "test/ext", "--method", "url_key", "--id", "uk-1")
@@ -1494,10 +1373,6 @@ func TestCLIAccountAddMissingValuesNamed(t *testing.T) {
 	}
 }
 
-// After standard input has ended on a terminal, the sign-in asks for nothing again: a prompt that
-// stays up after its (empty) answer is not shown a second time with "give the value again", since
-// nothing reads a value and a person who typed one would see it on the screen and hand it to the
-// shell. The command waits for the prompt to move on, then cancels the sign-in.
 func TestFollowLoginAsksNothingAgainAfterEndOfInput(t *testing.T) {
 	shortLoginWait(t)
 	old := accountAnswerWait
@@ -1519,23 +1394,18 @@ func TestFollowLoginAsksNothingAgainAfterEndOfInput(t *testing.T) {
 	}
 }
 
-// The error for a field that needs a value after standard input ended starts on its own line, not
-// after the label of the field where input ended.
 func TestCLIAccountEndOfInputErrorStartsOnItsOwnLine(t *testing.T) {
 	f := newFakeAccountCore(t)
 	_, errOut, code := f.runIn("", true, "account", "add", "test/ext", "--method", "opt_secret", "--id", "line-1")
 	if code != 2 || !strings.Contains(errOut, "Note: \npluxy: the sign-in needs API key:") {
 		t.Fatalf("account add with input ended at an optional field: code=%d err=%q, want 2 and the error on its own line", code, errOut)
 	}
-	// Piped, no label was written, so no empty line is.
 	_, errOut, code = f.runIn("", false, "account", "add", "test/ext", "--method", "opt_secret", "--id", "line-2")
 	if code != 2 || strings.HasPrefix(errOut, "\n") || strings.Contains(errOut, "\n\n") {
 		t.Fatalf("piped account add with no input: code=%d err=%q, want 2 and no empty line", code, errOut)
 	}
 }
 
-// A sign-in again follows the same rule: once standard input has ended at its start field, a
-// prompt that comes next prints no label for a value nothing can read.
 func TestCLIAccountLoginPromptAfterEndOfInput(t *testing.T) {
 	shortLoginWait(t)
 	f := newFakeAccountCore(t)

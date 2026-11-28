@@ -15,12 +15,8 @@ import (
 	"strings"
 )
 
-// appToolFixtures are the app-tools folders that exist only for the app's own tests: never
-// packed.
 var appToolFixtures = []string{"usage-fixture"}
 
-// appManifest is the part of an app tool's manifest (manifest_version 1, next/app/app-host) the
-// pack tool reads. An app tool's pages are under app.ui, where the app reads them.
 type appManifest struct {
 	ManifestVersion int    `json:"manifest_version"`
 	ID              string `json:"id"`
@@ -38,8 +34,6 @@ type appManifest struct {
 	} `json:"app"`
 }
 
-// loadAppTools reads every folder under root/app-tools with a native tool's manifest, in folder
-// order, but the test fixtures.
 func loadAppTools(root string) ([]extension, error) {
 	dir := filepath.Join(root, "app-tools")
 	entries, err := os.ReadDir(dir)
@@ -83,8 +77,6 @@ func loadAppTools(root string) ([]extension, error) {
 	return tools, nil
 }
 
-// validate checks what the pack tool relies on in an app tool's manifest: a native tool naming
-// a program inside its package for each platform, a `.exe` on Windows only.
 func (m *appManifest) validate() error {
 	if m.ManifestVersion != 1 {
 		return fmt.Errorf("manifest_version %d is not an app tool's (1)", m.ManifestVersion)
@@ -95,7 +87,6 @@ func (m *appManifest) validate() error {
 	if !versionPattern.MatchString(m.Version) {
 		return fmt.Errorf("version %q is not 1 to 64 letters, digits, '.', '+', '_' and '-' starting with a letter or digit", m.Version)
 	}
-	// A client is described like a provider; the app's other tools need not be yet.
 	if m.Kind == kindClient || m.Title != "" || m.Summary != "" {
 		if err := checkDescription(m.Title, m.Summary); err != nil {
 			return err
@@ -127,9 +118,7 @@ func (m *appManifest) validate() error {
 	return nil
 }
 
-// storePath reports whether p is a path the app keeps inside a package folder, as the app's
-// store_path checks archive entries and the ui folder: slash-separated parts, none empty, `.` or
-// `..`, and no backslash, NUL or `:` (a drive or a stream on Windows).
+// no backslash, NUL or `:` (a drive or a stream on Windows).
 func storePath(p string) bool {
 	if p == "" || strings.ContainsAny(p, "\\\x00:") {
 		return false
@@ -142,9 +131,6 @@ func storePath(p string) bool {
 	return true
 }
 
-// packAppTools packs the app tools for each of platforms their manifests name, from the
-// programs built in programs, into out/app-tools with the app's registry index. A platform a
-// manifest does not name is left out for that tool; a program missing for one it names fails.
 func packAppTools(root, out, programs string, platforms []string, only string, stdout io.Writer) error {
 	tools, err := loadAppTools(root)
 	if err != nil {
@@ -160,8 +146,6 @@ func packAppTools(root, out, programs string, platforms []string, only string, s
 	}
 	ix := index{RegistryVersion: 0, Packages: map[string]indexPackage{}}
 	count := 0
-	// The programs folder holds one file per name and platform: two tools naming the same program
-	// file name for one platform would both be packed with whichever was built last.
 	builtBy := map[string]string{}
 	for _, tool := range tools {
 		if _, ok := ix.Packages[tool.manifest.ID]; ok {
@@ -180,8 +164,6 @@ func packAppTools(root, out, programs string, platforms []string, only string, s
 			}
 			builtBy[key] = tool.manifest.ID
 			built := filepath.Join(programs, goos+"-"+goarch, path.Base(program))
-			// Not following a link: the program packed is the file built there, not what a link
-			// left in the programs folder points to.
 			info, err := os.Lstat(built)
 			if err != nil {
 				return fmt.Errorf("%s: its program for %s: %w", tool.manifest.ID, platform, err)

@@ -33,7 +33,6 @@ func (s *stringSliceFlag) Set(v string) error {
 	return nil
 }
 
-// isInteractive reports whether r is a terminal (e.g. os.Stdin on a TTY).
 var isInteractive = func(r io.Reader) bool {
 	f, ok := r.(*os.File)
 	if !ok || f == nil {
@@ -127,7 +126,6 @@ func setupCommands() []command {
 	}
 }
 
-// runClientConnect is pluxy client connect and pluxy client disconnect (verb).
 func runClientConnect(x *invocation, verb string) error {
 	tool := x.args[0]
 	var body any
@@ -206,8 +204,6 @@ func runSetupApply(x *invocation) error {
 	return applySuggested(x, s)
 }
 
-// applySuggested applies s's suggested picks not installed yet. With none, there is no reply to
-// print: with --json that is a usage error, otherwise a line says so.
 func applySuggested(x *invocation, s management.Setup) error {
 	todo := suggestedUninstalled(s.Picks)
 	if len(todo) == 0 {
@@ -249,7 +245,6 @@ func applySetupPicks(x *invocation, picks []string) error {
 		return fmt.Errorf("%d of %d picks failed", failed, len(r.Results))
 	}
 	if !x.json {
-		// The step that follows is the one for the state the picks left core in.
 		if s, err := x.client.Setup(x.ctx); err == nil {
 			x.nextStep(s)
 		}
@@ -257,11 +252,6 @@ func applySetupPicks(x *invocation, picks []string) error {
 	return nil
 }
 
-// nextStep writes one line naming what to do next while first-run setup has not ended, for the
-// state core is in: s, and for the later steps its accounts and the providers that can add one.
-// It is a note for a person, so it goes to standard error, as a command's other notes do, and
-// standard output stays the tables. It writes nothing once setup has ended, or when core does
-// not answer what the line needs.
 func (x *invocation) nextStep(s management.Setup) {
 	if !s.FirstRun {
 		return
@@ -271,7 +261,6 @@ func (x *invocation) nextStep(s management.Setup) {
 			return fmt.Sprintf("pluxy setup apply --yes installs what core suggests (%s).", strings.Join(todo, ", "))
 		}
 		if s.Scanning {
-			// The suggestions follow from what the scan finds.
 			return "core is still looking at this machine: run pluxy setup again in a moment."
 		}
 		accounts, err := x.client.Accounts(x.ctx)
@@ -290,7 +279,6 @@ func (x *invocation) nextStep(s management.Setup) {
 		if err != nil {
 			return ""
 		}
-		// An account is added through a running provider, which is what offers a way to sign in.
 		var providers []string
 		for _, e := range methods.Extensions {
 			if len(e.Methods) > 0 {
@@ -375,7 +363,6 @@ func printSetup(x *invocation, s management.Setup) {
 		x.printf("\nImports:\n")
 		rows := [][]string{{"KIND", "CONFIG", "AUTH DIR", "ACCOUNTS", "BROUGHT ACROSS"}}
 		for _, im := range s.Found.Imports {
-			// When core last brought this setup across (pluxy import cpa, or the Setup page).
 			brought := "no"
 			if im.LastImport != nil {
 				brought = im.LastImport.At.UTC().Format("2006-01-02T15:04:05Z")
@@ -442,8 +429,6 @@ func runClientShow(x *invocation) error {
 	})
 }
 
-// runImportCPA is pluxy import cpa. Core reads the files on its own machine, so a relative path
-// is made absolute from the current folder first.
 func runImportCPA(x *invocation) error {
 	abs := func(p string) (string, error) {
 		if p == "" || strings.HasPrefix(p, "~") {
@@ -492,8 +477,6 @@ func runImportCPA(x *invocation) error {
 			x.table(rows)
 		}
 	})
-	// A 400 is core saying it could not read what the command named (no such file, not a file,
-	// not an absolute path): its sentence is the whole answer, so no error code follows it.
 	var ae *management.APIError
 	if errors.As(err, &ae) && ae.Status == http.StatusBadRequest && ae.Code != "" {
 		return unreadableError{api: ae}
@@ -501,8 +484,6 @@ func runImportCPA(x *invocation) error {
 	return err
 }
 
-// unreadableError is an API error printed as core's message alone. It is still the API error
-// for the exit code and for --json, which prints the reply's body.
 type unreadableError struct {
 	api *management.APIError
 }
