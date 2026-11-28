@@ -118,6 +118,7 @@ for (const theme of THEMES) {
           ]
             .filter((el) => {
               const em = Number.parseFloat(getComputedStyle(el).fontSize);
+              // scrollWidth is a whole number of pixels: a pixel's difference is rounding, not a cut.
               return el.getBoundingClientRect().width + 1 < Math.min(4 * em, el.scrollWidth);
             })
             .map(

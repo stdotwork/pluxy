@@ -116,7 +116,7 @@ async function open(
   return { ...page, calls, changes };
 }
 
-/** Lets the effects of a render that no act wrapped (a read that came in) run: Preact runs them after the next paint. */
+/** Preact runs the effects of a render after the next paint. */
 async function painted() {
   await new Promise((resolve) => setTimeout(resolve, 80));
   await settle();
