@@ -280,6 +280,7 @@ func TestRateLimitHeadersForwarding(t *testing.T) {
 		}
 		assertNoSensitive(t, resp.Header)
 
+		// Gemini documents no rate-limit headers.
 		resp = doPost(t, oaiBase, "/v1beta/models/chat-test:generateContent", `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("chat->gemini status=%d", resp.StatusCode)

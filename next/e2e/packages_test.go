@@ -36,6 +36,9 @@ func TestCommonAppManifestInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range cases {
+		// codextest.New sets an environment variable, which a parallel subtest may not, and
+		// running a just-written program while other tests start processes can fail with "text
+		// file busy" (a forked child briefly holds the file open for writing).
 		srv := codextest.New(t)
 		marker := filepath.Join(t.TempDir(), "app-was-run")
 		canary := []byte("#!/bin/sh\nprintf ran > '" + marker + "'\nexit 99\n")

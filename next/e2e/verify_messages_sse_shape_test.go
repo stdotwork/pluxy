@@ -177,6 +177,8 @@ func verifyShapeDelta(t *testing.T, where string, d map[string]any) {
 	}
 }
 
+// Every event and field is present and typed as the streaming page shows, because a null or
+// missing one is a JavaScript TypeError in Claude Code.
 func verifyShapeStream(t *testing.T, raw string) []verifyShapeEvent {
 	t.Helper()
 	events := verifyShapeEvents(t, raw)

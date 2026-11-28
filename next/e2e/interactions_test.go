@@ -430,6 +430,7 @@ func TestInteractionsStreamBreaksMidway(t *testing.T) {
 	}
 }
 
+// a client may send its key as x-goog-api-key, as Google's clients do.
 func TestInteractionsValidation(t *testing.T) {
 	t.Parallel()
 	const want = "request requires exactly one of model or agent"

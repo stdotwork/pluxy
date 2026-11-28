@@ -95,6 +95,8 @@ func TestCLIExitCodes(t *testing.T) {
 		}
 	}
 
+	// Port 0 is never served: a listener given port 0 takes another free port, so this address
+	// stays closed for the whole run.
 	stopped := "http://127.0.0.1:0"
 	if r := runCLI(t, nil, "status", "--json", "--url", stopped, "--key", managementKey); r.code != 3 || r.stdout != "" {
 		t.Errorf("status with no core: %s; want exit 3 and nothing on standard output", r)

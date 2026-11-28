@@ -192,7 +192,8 @@ func TestStartupAccountCheck(t *testing.T) {
 }
 
 func TestSettingsSecretIsRedacted(t *testing.T) {
-	// Nothing listens on port 1, and a test run, not being root, cannot bind it.
+	// Nothing listens on port 1, and a test run, not being root, cannot bind it. A port taken
+	// from 127.0.0.1:0 and closed again could be the one core binds next.
 	const closed = "127.0.0.1:1"
 	const secret = "sk-settings-token-e2e"
 	cfg := map[string]any{
