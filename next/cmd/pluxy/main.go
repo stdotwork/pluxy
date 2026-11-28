@@ -102,6 +102,8 @@ func listen(addr string, fd int) (net.Listener, error) {
 	if f == nil {
 		return nil, fmt.Errorf("-listen-fd %d: not an open file", fd)
 	}
+	// FileListener keeps a duplicate that closes on exec and the inherited descriptor is closed
+	// here, so programs core starts after this never hold the socket.
 	defer f.Close()
 	ln, err := net.FileListener(f)
 	if err != nil {
@@ -350,6 +352,8 @@ func run(configPath string, byRule, safeMode bool, watch time.Duration, bundled 
 	logOut := io.MultiWriter(os.Stderr, logs)
 	log.SetOutput(logOut)
 	fmt.Fprintln(logOut, buildinfo.Line())
+	// The inherited socket is taken before any extension starts: until then its descriptor does
+	// not close on exec, and every extension would hold the core's port.
 	var ln net.Listener
 	if listenFD >= 0 {
 		l, err := listen("", listenFD)

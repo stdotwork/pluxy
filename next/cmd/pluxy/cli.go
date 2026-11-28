@@ -118,6 +118,7 @@ func writeEscaped(w io.Writer, b []byte) error {
 	return ew.flush()
 }
 
+// a CR directly before an LF cannot overwrite anything
 func writeEscapedText(w io.Writer, b []byte) error {
 	return writeEscaped(w, bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")))
 }

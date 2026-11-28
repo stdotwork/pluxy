@@ -14,6 +14,8 @@ import (
 	"github.com/stdotwork/pluxy/next/sdk"
 )
 
+// port 1 on loopback, which no test server can be given, unlike a just-closed ephemeral port
+// that the next httptest server may reuse.
 func closedURL(t *testing.T) string {
 	t.Helper()
 	const addr = "127.0.0.1:1"

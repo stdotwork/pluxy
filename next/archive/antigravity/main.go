@@ -346,8 +346,7 @@ func classify(status int, parsed *googleError, raw []byte, model string, h http.
 		e.Code, e.Scope = llm.CodeNotFound, llm.ScopeModel
 		e.Retryable = model != "" && strings.Contains(e.Message, model)
 	case status == http.StatusTooManyRequests:
-		// Cloud Code limits each model on its own, so a 429 holds back only the model; a used-up
-		// credit balance is the account's.
+		// Cloud Code limits each model on its own; a used-up credit balance is the account's.
 		e.Code, e.Scope, e.Retryable = llm.CodeRateLimit, llm.ScopeModel, true
 		if parsed.reason() == "INSUFFICIENT_G1_CREDITS_BALANCE" {
 			e.Scope = llm.ScopeCredential
@@ -362,7 +361,7 @@ func classify(status int, parsed *googleError, raw []byte, model string, h http.
 			e.Code = llm.CodeQuota
 		}
 	case status == http.StatusServiceUnavailable:
-		// Not retry-safe: Google answers 503 for an overloaded model, which may have started.
+		// Google answers 503 for an overloaded model, which may have started.
 		e.Code, e.Scope = llm.CodeUnavailable, llm.ScopeEndpoint
 		if h != nil {
 			e.RetryAfterMS = retryAfter(h.Get("Retry-After"), time.Now())

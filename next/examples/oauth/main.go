@@ -29,8 +29,12 @@ const redirectURI = "http://localhost:1455/callback"
 
 const deviceGrant = "urn:ietf:params:oauth:grant-type:device_code"
 
+// defaultPollInterval is how often a device login polls when the provider does not say (RFC 8628
+// section 3.2).
 const defaultPollInterval = 5 * time.Second
 
+// slowDownStep is how much a device login adds to its interval after slow_down (RFC 8628 section
+// 3.5).
 const slowDownStep = 5 * time.Second
 
 var loginMethods = []protocol.LoginMethod{
@@ -376,6 +380,7 @@ func refresh(ctx context.Context, call sdk.RefreshCall) (*protocol.Credential, e
 		return nil, requestError(ctx, f)
 	}
 	g := grantFrom(&tr).Credential
+	// The provider may not rotate the refresh token; then the old one still works.
 	if g.RefreshToken == "" {
 		g.RefreshToken = c.RefreshToken
 	}

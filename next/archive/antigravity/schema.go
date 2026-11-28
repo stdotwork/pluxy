@@ -13,13 +13,15 @@ import (
 // Cloud Code takes schemas in the OpenAPI subset Gemini's parameters field reads, not full JSON
 // Schema:
 //
+//   - constraints Cloud Code does not take (minLength, pattern, minimum, ...);
+//   - if, then and else, which it lacks too;
+//   - allOf, which Cloud Code's schema lacks;
+//   - Google's Schema type has a title field;
 //   - a function's parameters lose their enums (Cloud Code does not enforce them) and
-//     additionalProperties (hinted when false); a response schema keeps both, as Cloud Code
-//     enforces them there, but loses a boolean's enum;
-//   - for Claude models, whose backend rejects unions in function declarations, every union
-//     becomes its strongest branch;
-//   - Claude's VALIDATED mode, which the extension asks for, wants a required property in every
-//     object.
+//     additionalProperties; a response schema keeps both, as Cloud Code enforces them there, but
+//     loses a boolean's enum;
+//   - for Claude models, whose backend rejects unions in function declarations;
+//   - Claude's VALIDATED mode wants a required property in every object.
 
 type schemaMode struct {
 	response     bool
@@ -424,6 +426,8 @@ func stripSites(args json.RawMessage, sites []placeholderSite) (json.RawMessage,
 	return out, true
 }
 
+// marshalPlain is json.Marshal without the escaping of <, > and &, which would change text the
+// model wrote in a call's arguments.
 func marshalPlain(v any) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
