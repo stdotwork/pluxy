@@ -352,6 +352,10 @@ export function Shell(props: {
   }, [pages]);
 
   const active = pages.find((p) => p.id === page);
+  const unnamed = location.hash.replace(/^#\/?/, "") === "";
+  const ground = hasSetup && setupOffered && !gate.answered && !gateLate && unnamed;
+  const focusedSetup = page === SETUP_PAGE && gate.first === true && !!active;
+  const framed = !ground && !focusedSetup;
   const brand = props.brand ?? "pluxy";
   const title = active && signedIn ? `${active.title} · ${brand}` : brand;
   useEffect(() => {
@@ -376,7 +380,7 @@ export function Shell(props: {
 
   const [menu, setMenu] = useState<"keyboard" | "pointer">();
   useLayoutEffect(() => {
-    if (!signedIn) return setMenu(undefined);
+    if (!signedIn || !framed) return setMenu(undefined);
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.repeat || !opensMenu(e)) return;
       if (document.querySelector('dialog[open], [data-part="dialog"], [data-part="command"]')) return;
@@ -385,7 +389,7 @@ export function Shell(props: {
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [signedIn]);
+  }, [signedIn, framed]);
 
   const [shownAgain, setShownAgain] = useState(0);
   const refreshPage = useCallback(() => {
@@ -423,8 +427,7 @@ export function Shell(props: {
     );
   }
 
-  const unnamed = location.hash.replace(/^#\/?/, "") === "";
-  if (hasSetup && setupOffered && !gate.answered && !gateLate && unnamed) {
+  if (ground) {
     return (
       <div class="shell" data-part="shell">
         <FocusGround />
@@ -432,7 +435,7 @@ export function Shell(props: {
     );
   }
 
-  if (page === SETUP_PAGE && gate.first === true && active) {
+  if (focusedSetup && active) {
     return (
       <KitContext.Provider value={kit}>
         <PrivacyContext.Provider value={masks}>
