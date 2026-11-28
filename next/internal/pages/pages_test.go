@@ -15,8 +15,6 @@ const fp = "0123456789abcdef"
 
 var files = map[string]string{"index.html": "<p>page</p>", "js/app.js": "1", "notes.exe": "x"}
 
-// digests returns the SHA-256 of files, as host records them, plus one for link.html, a file
-// that is a link.
 func digests() map[string]string {
 	out := map[string]string{}
 	for name, body := range files {
@@ -133,7 +131,6 @@ func TestOriginIsAnotherSite(t *testing.T) {
 			t.Errorf("Origin(%q, %q) = %q, %v; want %q", c.configured, c.panel, got, err, c.want)
 		}
 	}
-	// Review finding 1: a configured pages origin on the panel's own site is refused.
 	for _, c := range []struct{ configured, panel string }{
 		{"https://pages.example.com", "panel.example.com"},
 		{"https://example.com", "panel.example.com:8400"},
@@ -150,8 +147,6 @@ func TestOriginIsAnotherSite(t *testing.T) {
 	}
 }
 
-// Review finding 6: a file changed, or added, after the extension's files were checked is not
-// served. Review finding 9: replies that are not page files carry a restrictive policy too.
 func TestServesOnlyTheFilesAsChecked(t *testing.T) {
 	dir := folder(t)
 	h := handler(dir)

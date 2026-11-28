@@ -1,5 +1,3 @@
-// Package catalogue holds the embedded models.dev snapshot of model limits and capabilities
-// and refreshes it daily into state/catalogue.json.
 package catalogue
 
 import (
@@ -39,8 +37,6 @@ var (
 	dateSuffixRE     = regexp.MustCompile(`-\d{8}$`)
 )
 
-// keptProviders lists the models.dev provider sections core keeps when trimming a full
-// models.dev payload during a daily refresh.
 var keptProviders = []string{
 	"anthropic",
 	"google-vertex-anthropic",
@@ -55,20 +51,13 @@ var keptProviders = []string{
 	"meta",
 }
 
-// Options configures a Catalogue.
 type Options struct {
-	// StatePath is where daily refreshes save the trimmed catalogue (for example
-	// state/catalogue.json beside config.yaml). Empty disables disk persistence.
 	StatePath string
-	// URL overrides DefaultURL (https://models.dev/api.json).
-	URL string
-	// Client overrides http.DefaultClient for Refresh calls.
-	Client *http.Client
-	// Timeout overrides DefaultTimeout (10 s) for each Refresh call.
-	Timeout time.Duration
+	URL       string
+	Client    *http.Client
+	Timeout   time.Duration
 }
 
-// Catalogue holds model token limits and capabilities indexed by normalized model ID.
 type Catalogue struct {
 	statePath string
 	url       string
@@ -81,8 +70,6 @@ type Catalogue struct {
 	etag       string
 }
 
-// New creates a Catalogue initialized from the embedded snapshot and, when Options.StatePath
-// names a readable non-empty snapshot file on disk, overlays it without waiting on the network.
 func New(opts Options) *Catalogue {
 	c := &Catalogue{
 		statePath: opts.StatePath,
@@ -116,9 +103,6 @@ func New(opts Options) *Catalogue {
 
 const openAICompatible = "pluxy/openai-compatible"
 
-// extensionProviders names the models.dev sections each built-in extension's upstream serves.
-// An extension with no entry has no catalogue section: its models must not inherit another
-// provider's limits or capabilities.
 var extensionProviders = map[string][]string{
 	"pluxy/claude": {"anthropic"},
 	"pluxy/codex":  {"openai"},
@@ -127,9 +111,6 @@ var extensionProviders = map[string][]string{
 	"pluxy/meta":   {"meta"},
 }
 
-// LookupFor returns the limits and capabilities of model id for an account of extension with
-// settings. It searches only the models.dev provider sections that extension's upstream serves.
-// openai-compatible accounts may name any upstream, so theirs are the only name-only lookup.
 func (c *Catalogue) LookupFor(extension string, settings json.RawMessage, id string) (protocol.Model, bool) {
 	key := strings.ToLower(strings.TrimSpace(id))
 	key = strings.TrimPrefix(key, "models/")
@@ -202,8 +183,6 @@ func stripDate(id string) string {
 	return dateSuffixRE.ReplaceAllString(id, "")
 }
 
-// Stale reports whether the saved catalogue is missing or has not been successfully checked
-// for RefreshInterval. A missing state path counts as stale.
 func (c *Catalogue) Stale(now time.Time) bool {
 	if c.statePath == "" {
 		return true
@@ -215,10 +194,6 @@ func (c *Catalogue) Stale(now time.Time) bool {
 	return now.Sub(info.ModTime()) >= RefreshInterval
 }
 
-// Refresh fetches the remote catalogue with a 10 s timeout (or Options.Timeout) and
-// If-None-Match. A 200 response with at least one valid model updates the in-memory
-// catalogue and atomically replaces Options.StatePath; a 304 keeps the data and marks the
-// file checked; an error or empty response keeps the last good data and file.
 func (c *Catalogue) Refresh(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
@@ -358,7 +333,6 @@ func parseCatalogueJSON(raw []byte) (models map[string]map[string]protocol.Model
 		delete(top, "_etag")
 	}
 
-	// Keep only the providers this product serves, in canonical order.
 	order := make([]string, 0, len(top))
 	for _, p := range keptProviders {
 		if _, ok := top[p]; ok {
