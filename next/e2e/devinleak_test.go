@@ -16,12 +16,6 @@ import (
 	"github.com/stdotwork/pluxy/next/extensions/devin/devintest"
 )
 
-// Secrets an upstream echoes in part, or in a form core did not know, never reach the client,
-// core's log, the account's last error or the request log. Each case here is one an upstream can
-// send; each leaked before its fix.
-
-// leakRun is what one request through core showed: the client's status and body, core's log, the
-// account's last error and the request log.
 type leakRun struct {
 	status    int
 	body      string
@@ -30,7 +24,6 @@ type leakRun struct {
 	reqLog    string
 }
 
-// shows returns where the run shows s, if anywhere; in the request log only when inLog is set.
 func (r leakRun) shows(s string, inLog bool) []string {
 	var where []string
 	if strings.Contains(r.body, s) {
@@ -48,16 +41,11 @@ func (r leakRun) shows(s string, inLog bool) []string {
 	return where
 }
 
-// wantNoPart fails t where the error the run made (the client's, core's log, the account's last
-// error) shows any of parts. The request log is not checked: its upstream capture keeps the
-// upstream's body as it came, without whole copies of a secret, and without the pieces of the
-// account's secrets only when the reply's status is an error.
 func (r leakRun) wantNoPart(t *testing.T, parts ...string) {
 	t.Helper()
 	r.want(t, false, parts)
 }
 
-// wantNoSecret fails t where the run shows any of secrets, the request log included.
 func (r leakRun) wantNoSecret(t *testing.T, secrets ...string) {
 	t.Helper()
 	r.want(t, true, secrets)
@@ -72,9 +60,6 @@ func (r leakRun) want(t *testing.T, inLog bool, parts []string) {
 	}
 }
 
-// runLeak starts core with request logs on and one account (manifest, credential, extra fields
-// such as headers and proxy_url, settings), sends one chat for model to it, and returns what that
-// showed.
 func runLeak(t *testing.T, manifest, model string, credential, fields, settings map[string]any) leakRun {
 	t.Helper()
 	account := map[string]any{"id": "leak-1", "models": []string{model}, "settings": settings, "credential": credential}
@@ -115,8 +100,6 @@ func runLeak(t *testing.T, manifest, model string, credential, fields, settings 
 	return r
 }
 
-// runDevinLeak runs one Devin chat whose upstream answers with answer, for the session token
-// token and the account's extra fields.
 func runDevinLeak(t *testing.T, token string, fields map[string]any, answer http.HandlerFunc) leakRun {
 	t.Helper()
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -128,7 +111,6 @@ func runDevinLeak(t *testing.T, token string, fields map[string]any, answer http
 		map[string]any{"kind": "api_key", "api_key": token}, fields, map[string]any{"base_url": up.URL})
 }
 
-// jsonRefusal answers status with body as JSON.
 func jsonRefusal(status int, body string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -137,15 +119,13 @@ func jsonRefusal(status int, body string) http.HandlerFunc {
 	}
 }
 
-// trailerRefusal answers 200 with a reply that ends in an end frame carrying the error.
 func trailerRefusal(code, message string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		devintest.Reply(w, devintest.End(code, message))
 	}
 }
 
-// A Devin session token is stored with its public prefix, "devin-session-token$<jwt>"; Devin
-// names the JWT alone when it refuses one. Core knows the JWT as a secret too.
+// Devin names the JWT alone when it refuses one.
 func TestDevinBareJWTStaysSecret(t *testing.T) {
 	token := "devin-session-token$" + devinJWT
 	for _, tc := range []struct {
@@ -168,11 +148,9 @@ func TestDevinBareJWTStaysSecret(t *testing.T) {
 	}
 }
 
-// A Connect error's message, in a refusal's body or an end frame, is cleaned as other upstream
-// text is: a part of the token it holds goes, too short for core or the 24-character rule.
 func TestDevinConnectMessageIsCleaned(t *testing.T) {
 	token := "devin-session-token$" + devinJWT
-	piece := devinJWT[37:57] // 20 characters of the JWT's payload
+	piece := devinJWT[37:57]
 	for _, tc := range []struct {
 		name   string
 		answer http.HandlerFunc
@@ -193,8 +171,6 @@ func TestDevinConnectMessageIsCleaned(t *testing.T) {
 	}
 }
 
-// Devin's text refusals are cleaned of pieces of every secret the account's requests carry, not
-// only the session token: a header's value and a proxy's user name and password.
 func TestDevinAccountSecretPiecesAreCleaned(t *testing.T) {
 	const gwKey = "Gw5Rt8Yu1Io4Pa7Sd0Fg3Hj6Kl9"
 	t.Run("header", func(t *testing.T) {
@@ -207,8 +183,6 @@ func TestDevinAccountSecretPiecesAreCleaned(t *testing.T) {
 	})
 	t.Run("proxy", func(t *testing.T) {
 		const user, pass = "u3Rf6Tg9Yh2Uj5", "p8Ik1Ol4Pz7Xc0Vb3Nm"
-		// The proxy answers every request itself, refusing it with a text that echoes the
-		// login in part.
 		proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = io.Copy(io.Discard, r.Body)
 			w.Header().Set("Content-Type", "text/plain")
@@ -228,8 +202,6 @@ func TestDevinAccountSecretPiecesAreCleaned(t *testing.T) {
 	})
 }
 
-// A piece of the token written with escapes between its characters (percent-encoding, JSON's
-// \uXXXX) is found behind them.
 func TestDevinEscapedPieceIsCleaned(t *testing.T) {
 	piece := devinJWT[40:60]
 	var pct, uni strings.Builder
@@ -251,9 +223,6 @@ func TestDevinEscapedPieceIsCleaned(t *testing.T) {
 	}
 }
 
-// The token of an account's authorization header, configured with its scheme ("Bearer <token>"),
-// is a secret on its own: an upstream that echoes the token alone has it removed from the client's
-// error and the request log's upstream capture.
 func TestAccountHeaderTokenStaysSecret(t *testing.T) {
 	const gwToken = "gw0Bearer7Tk4Lm1Qz8Wx5Rv2"
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -16,9 +16,6 @@ import (
 	"github.com/stdotwork/pluxy/next/examples/oauth/oauthtest"
 )
 
-// An extension's model_alias and excluded_models apply to its accounts added by a sign-in, and
-// not to those added with an API key, as today's oauth-model-alias and oauth-excluded-models
-// skip API keys; the model list shows each account's names.
 func TestLoginDefaultsSkipAPIKeys(t *testing.T) {
 	t.Parallel()
 	srv := oauthtest.New(t)
@@ -71,8 +68,6 @@ func TestLoginDefaultsSkipAPIKeys(t *testing.T) {
 	}
 }
 
-// GET /v0/management/models lists the models /v1/models lists, in the same order, each with its
-// extension, its upstream name and the IDs of the accounts that serve it, and no credential.
 func TestManagementModels(t *testing.T) {
 	const secret = "sk-models-secret-key"
 	account := func(id string, models ...any) map[string]any {
@@ -144,7 +139,6 @@ func TestManagementModels(t *testing.T) {
 	}
 }
 
-// waitLogin waits for the login l started to finish, and fails unless it is done.
 func waitLogin(t *testing.T, base string, l loginReply) {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
@@ -160,7 +154,6 @@ func waitLogin(t *testing.T, base string, l loginReply) {
 	}
 }
 
-// listModels returns the IDs GET /v1/models lists.
 func listModels(t *testing.T, base string) []string {
 	t.Helper()
 	req, _ := http.NewRequest("GET", base+"/v1/models", nil)
@@ -185,10 +178,6 @@ func listModels(t *testing.T, base string) []string {
 	return ids
 }
 
-// Worst-case Model lists: an OpenAI-compatible upstream adds a model; after
-// POST /v0/management/models/refresh it is in /v1/models and served with no restart; when the
-// upstream list call then returns 500 or an empty list, the model stays listed and served. An
-// account whose config names models falls back to them when its upstream list cannot be read.
 func TestModelListRefreshAndKeepLastGood(t *testing.T) {
 	var (
 		mu     sync.Mutex
@@ -260,7 +249,6 @@ func TestModelListRefreshAndKeepLastGood(t *testing.T) {
 		t.Fatalf("initial /v1/models = %v, want %v", got, wantInitial)
 	}
 
-	// Upstream adds a model; refresh picks it up without a restart.
 	mu.Lock()
 	models = []string{"m-one", "m-two"}
 	mu.Unlock()
@@ -277,7 +265,6 @@ func TestModelListRefreshAndKeepLastGood(t *testing.T) {
 		t.Fatalf("POST /v1/chat/completions for m-two after refresh: status %d", resp.StatusCode)
 	}
 
-	// Upstream list call fails (500): model stays listed and served.
 	mu.Lock()
 	status = http.StatusInternalServerError
 	mu.Unlock()
@@ -293,7 +280,6 @@ func TestModelListRefreshAndKeepLastGood(t *testing.T) {
 		t.Fatalf("POST /v1/chat/completions for m-two after 500 refresh: status %d", resp.StatusCode)
 	}
 
-	// Upstream returns an empty list: last good list stays.
 	mu.Lock()
 	status = http.StatusOK
 	empty = true
@@ -305,7 +291,6 @@ func TestModelListRefreshAndKeepLastGood(t *testing.T) {
 		t.Fatalf("after empty refresh /v1/models = %v, want %v", got, wantRefreshed)
 	}
 
-	// Unknown account returns 404.
 	if code := manage(t, base, "POST", "/models/refresh", map[string]string{"account": "nobody"}, nil); code != http.StatusNotFound {
 		t.Fatalf("POST /models/refresh unknown account = %d, want 404", code)
 	}

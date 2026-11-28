@@ -16,14 +16,12 @@ import (
 	"github.com/stdotwork/pluxy/next/examples/oauth/oauthtest"
 )
 
-// checkUpstream is a fake OpenAI-compatible upstream for account checks: its model list accepts
-// one key, refuses the others, and holds the check of a third key until released.
 type checkUpstream struct {
 	*httptest.Server
 	release chan struct{}
 	mu      sync.Mutex
-	lists   map[string]int // GET /v1/models by key
-	posts   int            // generations
+	lists   map[string]int
+	posts   int
 }
 
 func newCheckUpstream(t *testing.T) *checkUpstream {
@@ -96,7 +94,6 @@ type accountChecks struct {
 	} `json:"accounts"`
 }
 
-// waitChecks polls the account listing until ok holds for the check states by account ID.
 func waitChecks(t *testing.T, base string, ok func(map[string]string) bool) accountChecks {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -121,10 +118,6 @@ func waitChecks(t *testing.T, base string, ok func(map[string]string) bool) acco
 	}
 }
 
-// TestStartupAccountCheck shows core checking each account when it starts, without generating
-// and without holding up requests: a good key passes, a refused key fails, and a check that hangs
-// leaves its account "checking" while core serves. A reload checks again only the account whose
-// key changed.
 func TestStartupAccountCheck(t *testing.T) {
 	u := newCheckUpstream(t)
 	account := func(id, key string) map[string]any {
@@ -163,9 +156,6 @@ func TestStartupAccountCheck(t *testing.T) {
 			}
 		}
 	}
-	// Core logs a check before the listing shows it, but the test reads core's log from a pipe and
-	// the two checks finish in either order: wait for each line, not for one and then look for the
-	// other.
 	logs.waitFor(t, `account "good": check passed: the upstream lists 2 models`)
 	all := logs.waitFor(t, `account "bad": check failed: auth`)
 	if strings.Contains(all, "sk-revoked") || strings.Contains(all, "sk-good") {
@@ -175,7 +165,6 @@ func TestStartupAccountCheck(t *testing.T) {
 		t.Errorf("checks made %d generations upstream, want none", posts)
 	}
 
-	// Core serves while a check hangs.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	resp := post(t, ctx, base, clientKey, `{"model":"gpt-test","messages":[{"role":"user","content":"hi"}]}`)
@@ -187,7 +176,6 @@ func TestStartupAccountCheck(t *testing.T) {
 	close(u.release)
 	waitChecks(t, base, func(s map[string]string) bool { return s["slow"] == "ok" })
 
-	// A reload with the bad account's key fixed checks that account again, and only it.
 	cfg["extension"].(map[string]any)["accounts"] = []any{account("good", "sk-good"), account("bad", "sk-good"), account("slow", "sk-slow")}
 	b, _ := json.Marshal(cfg)
 	if err := os.WriteFile(path, b, 0o600); err != nil {
@@ -203,13 +191,8 @@ func TestStartupAccountCheck(t *testing.T) {
 	}
 }
 
-// TestSettingsSecretIsRedacted shows core removing a secret held in an account's settings, a
-// token in its base_url's query, from the errors of a check and of a request that quote it: the
-// check result, the client's reply, core's log and its error log hold [redacted] instead.
 func TestSettingsSecretIsRedacted(t *testing.T) {
-	// Nothing listens on port 1, and a test run, not being root, cannot bind it. A port taken
-	// from 127.0.0.1:0 and closed again could be the one core binds next, for its own listener or
-	// its extension pages, which answer the check with 404 ("not_checked") instead of refusing it.
+	// Nothing listens on port 1, and a test run, not being root, cannot bind it.
 	const closed = "127.0.0.1:1"
 	const secret = "sk-settings-token-e2e"
 	cfg := map[string]any{
@@ -267,8 +250,6 @@ func TestSettingsSecretIsRedacted(t *testing.T) {
 	}
 }
 
-// TestLoginAccountCheck shows core checking an account a login adds, with the token the login
-// got and without generating; renewing the token or reloading does not check it again.
 func TestLoginAccountCheck(t *testing.T) {
 	t.Parallel()
 	srv := oauthtest.New(t)

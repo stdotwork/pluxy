@@ -22,8 +22,6 @@ import (
 
 const managementKey = "management-key-e2e"
 
-// startOAuthCore runs core with the example OAuth provider, no configured accounts and the
-// management API on, and returns its base URL and credentials folder.
 func startOAuthCore(t *testing.T) (base, credDir string) {
 	t.Helper()
 	credDir = filepath.Join(t.TempDir(), "credentials")
@@ -40,7 +38,6 @@ func startOAuthCore(t *testing.T) (base, credDir string) {
 	return base, credDir
 }
 
-// manage sends a management request and decodes the JSON reply into out (when not nil).
 func manage(t *testing.T, base, method, path string, body any, out any) int {
 	t.Helper()
 	var r io.Reader
@@ -79,7 +76,6 @@ type loginReply struct {
 	} `json:"login"`
 }
 
-// deviceLogin adds account id by device login, approving the code at the fake provider.
 func deviceLogin(t *testing.T, base string, srv *oauthtest.Server, id string) {
 	t.Helper()
 	var l loginReply
@@ -109,12 +105,8 @@ type accountList struct {
 	} `json:"accounts"`
 }
 
-// arrivals is a pass-through in front of core that counts the client requests it has written to
-// core's socket. Core shows nothing from outside about a request that waits on a held refresh:
-// the wait is in its model-list read, before any account is reserved, and the fake provider
-// never sees the waiting requests. So the test counts the requests that have left for core.
 type arrivals struct {
-	URL   string // send the client requests here
+	URL   string
 	count atomic.Int64
 }
 
@@ -137,9 +129,6 @@ func frontCore(t *testing.T, base string) *arrivals {
 	return a
 }
 
-// waitFor blocks until want requests have been written to core, and fails the test with the
-// count if that does not happen within ten seconds. Held in front of a refresh, they are the
-// requests core has, or is about to have, waiting on it.
 func (a *arrivals) waitFor(t *testing.T, want int) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -151,14 +140,9 @@ func (a *arrivals) waitFor(t *testing.T, want int) {
 	}
 }
 
-// The slice's check: an account added by device login through the management API serves
-// requests; when its access token is about to expire, many concurrent requests share one
-// refresh call (the fake provider rotates refresh tokens and revokes the grant on any reuse),
-// and all of them are served with the renewed token.
 func TestLoginAndConcurrentRefresh(t *testing.T) {
 	t.Parallel()
 	srv := oauthtest.New(t)
-	// The first token expires in a second, inside core's renewal lead; renewed ones last.
 	srv.AccessTTL = func(n int) time.Duration {
 		if n == 1 {
 			return time.Second
@@ -180,7 +164,7 @@ func TestLoginAndConcurrentRefresh(t *testing.T) {
 	}
 
 	release := srv.BlockRefresh()
-	defer release() // a failed wait must not leave the held requests blocking cleanup
+	defer release()
 	front := frontCore(t, base)
 	const n = 20
 	var wg sync.WaitGroup
@@ -200,7 +184,7 @@ func TestLoginAndConcurrentRefresh(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("no refresh reached the provider")
 	}
-	front.waitFor(t, n) // every request is on its way to core, which waits on the one refresh
+	front.waitFor(t, n)
 	release()
 	wg.Wait()
 	for i, s := range status {
@@ -224,7 +208,6 @@ func TestLoginAndConcurrentRefresh(t *testing.T) {
 	if !strings.Contains(string(raw), tokens[0]) {
 		t.Error("the renewed token is not the one stored")
 	}
-	// The management API never shows a secret.
 	req, _ := http.NewRequest("GET", base+"/v0/management/accounts", nil)
 	req.Header.Set("Authorization", "Bearer "+managementKey)
 	resp, err := http.DefaultClient.Do(req)
@@ -238,8 +221,6 @@ func TestLoginAndConcurrentRefresh(t *testing.T) {
 	}
 }
 
-// A refresh whose account is removed while the refresh is running is refused: the result is
-// not written, and the removed account does not come back.
 func TestRefreshOfRemovedAccountIsRefused(t *testing.T) {
 	t.Parallel()
 	srv := oauthtest.New(t)
@@ -274,8 +255,6 @@ func TestRefreshOfRemovedAccountIsRefused(t *testing.T) {
 	}
 }
 
-// When the upstream refuses an access token that has not expired (revoked early), core renews
-// the credential once and serves the request on the same account with the new token.
 func TestRefusedTokenIsRenewedAndRetried(t *testing.T) {
 	t.Parallel()
 	srv := oauthtest.New(t)
@@ -294,9 +273,6 @@ func TestRefusedTokenIsRenewedAndRetried(t *testing.T) {
 	}
 }
 
-// Accounts added by login belong to core's credential store, not to one config: after a
-// reload they still serve requests, and a refused token is still renewed through the
-// extension.
 func TestLoginAccountsSurviveReload(t *testing.T) {
 	t.Parallel()
 	srv := oauthtest.New(t)

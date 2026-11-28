@@ -20,42 +20,32 @@ import (
 	"time"
 )
 
-// proxiedHost is a host name only the fake proxies know: they send it to 127.0.0.1. An upstream
-// URL with it is reached through a proxy or not at all.
 const proxiedHost = "upstream.test"
 
-// proxyUser and proxyPassword are the user name and password the fake proxies ask for when they
-// are made with auth. Both are distinctive, so a test can look for either anywhere.
 const (
 	proxyUser     = "pxu-Rk82vq"
 	proxyPassword = "pr0xy-Secret-9f3k"
 )
 
-// fakeProxy is an HTTP or SOCKS5 proxy that records each request it gets, in its own words
-// ("GET http://upstream.test:1234/v1/x", "CONNECT upstream.test:443", "SOCKS upstream.test:1234"),
-// and the local address of each connection it opens to a target, so a test can tell the
-// upstream's connections that came through it.
 type fakeProxy struct {
 	addr string
-	auth bool // ask for proxyUser and proxyPassword
+	auth bool
 
 	mu       sync.Mutex
 	requests []string
-	creds    []string // the user name and password each request came with, "" for none
+	creds    []string
 	out      map[string]bool
-	bodyEnd  func() // see holdBodyEnd
+	bodyEnd  func()
 }
 
 // holdBodyEnd makes the HTTP proxy call f before it reads a forwarded request body again after
-// the body ended, which net/http does to check nothing follows: a test holds that read back with
-// f, as a busy machine may.
+// the body ended, which net/http does to check nothing follows.
 func (p *fakeProxy) holdBodyEnd(f func()) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.bodyEnd = f
 }
 
-// lateEnd is a forwarded request body that calls end before each read after the body ended.
 type lateEnd struct {
 	io.ReadCloser
 	end   func()
@@ -71,8 +61,6 @@ func (b *lateEnd) Read(buf []byte) (int, error) {
 	return n, err
 }
 
-// URL returns the proxy's URL with scheme, and with its user name and password when it asks
-// for them.
 func (p *fakeProxy) URL(scheme string) string {
 	if p.auth {
 		return scheme + "://" + url.UserPassword(proxyUser, proxyPassword).String() + "@" + p.addr
@@ -87,22 +75,18 @@ func (p *fakeProxy) record(req, cred string) {
 	p.creds = append(p.creds, cred)
 }
 
-// seen returns the requests the proxy got and the credentials each came with.
 func (p *fakeProxy) seen() ([]string, []string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return append([]string(nil), p.requests...), append([]string(nil), p.creds...)
 }
 
-// opened reports whether the proxy opened the connection whose local address is addr.
 func (p *fakeProxy) opened(addr string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.out[addr]
 }
 
-// dial connects to a target: proxiedHost goes to 127.0.0.1, anything else is refused, so a
-// test never reaches out.
 func (p *fakeProxy) dial(ctx context.Context, hostport string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(hostport)
 	if err != nil {
@@ -125,8 +109,6 @@ func (p *fakeProxy) dial(ctx context.Context, hostport string) (net.Conn, error)
 	return c, nil
 }
 
-// newHTTPProxy starts an HTTP proxy: plain HTTP requests in absolute form are passed on (WebSocket
-// upgrades too), CONNECT opens a tunnel.
 func newHTTPProxy(t *testing.T, auth bool) *fakeProxy {
 	t.Helper()
 	p := &fakeProxy{auth: auth}
@@ -168,10 +150,6 @@ func newHTTPProxy(t *testing.T, auth bool) *fakeProxy {
 				http.Error(w, "fake proxy: not a proxy request", http.StatusBadRequest)
 				return
 			}
-			// The forwarder still reads the request body (to check it ended) after the upstream has
-			// all of it and may have answered. By default the server reads and closes that body when
-			// the reply's headers go out, and the forwarder's late read then fails, which closes the
-			// upstream connection mid-reply. Full duplex leaves the body to the forwarder.
 			if err := http.NewResponseController(w).EnableFullDuplex(); err != nil {
 				http.Error(w, "fake proxy: "+err.Error(), http.StatusInternalServerError)
 				return
@@ -202,11 +180,9 @@ func newHTTPProxy(t *testing.T, auth bool) *fakeProxy {
 	return p
 }
 
-// The HTTP proxy keeps a streamed reply going when it reads the request body past its end only
-// after the reply has started, as it may on a busy machine.
 func TestHTTPProxyStreamsWhenBodyEndReadLate(t *testing.T) {
-	firstSeen := make(chan struct{}) // the client has the reply's first event
-	lateRead := make(chan struct{})  // the proxy goes on to read past the body's end
+	firstSeen := make(chan struct{})
+	lateRead := make(chan struct{})
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.ReadAll(r.Body)
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -216,7 +192,6 @@ func TestHTTPProxyStreamsWhenBodyEndReadLate(t *testing.T) {
 		case <-lateRead:
 		case <-time.After(10 * time.Second):
 		}
-		// Time for that read, and for whatever it makes the proxy do, before the rest goes.
 		select {
 		case <-r.Context().Done():
 			return
@@ -255,8 +230,6 @@ func TestHTTPProxyStreamsWhenBodyEndReadLate(t *testing.T) {
 	}
 }
 
-// pipe copies between client (whose reader may hold bytes read ahead) and target until either
-// side ends.
 func pipe(client net.Conn, r io.Reader, target net.Conn) {
 	done := make(chan struct{}, 2)
 	go func() { _, _ = io.Copy(target, r); done <- struct{}{} }()
@@ -266,8 +239,6 @@ func pipe(client net.Conn, r io.Reader, target net.Conn) {
 	target.Close()
 }
 
-// newSOCKS5Proxy starts a SOCKS5 server (RFC 1928) that takes CONNECT, with no authentication or,
-// when auth is set, user name and password (RFC 1929).
 func newSOCKS5Proxy(t *testing.T, auth bool) *fakeProxy {
 	t.Helper()
 	p := &fakeProxy{auth: auth}

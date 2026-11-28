@@ -11,21 +11,11 @@ import (
 	"testing"
 )
 
-// The shapes below are Anthropic's own, from the "Streaming messages" page
-// (https://docs.claude.com/en/docs/build-with-claude/streaming): a message_start carrying a
-// Message with an empty content array and numeric usage, one content_block_start (with a JSON
-// object input for tool_use), any number of content_block_delta whose delta carries its typed
-// field (text, thinking, partial_json or signature), a content_block_stop, a message_delta whose
-// delta has a stop_reason string and whose usage has a numeric output_tokens, and a message_stop;
-// a mid-stream error event carries {"type":"error","error":{"type":...,"message":...}}.
-
-// verifyShapeEvent is one server-sent event of a Messages reply.
 type verifyShapeEvent struct {
 	name string
 	data map[string]any
 }
 
-// verifyShapeEvents parses a Messages SSE body and checks each event's name against its data type.
 func verifyShapeEvents(t *testing.T, raw string) []verifyShapeEvent {
 	t.Helper()
 	var events []verifyShapeEvent
@@ -62,7 +52,6 @@ func verifyShapeEvents(t *testing.T, raw string) []verifyShapeEvent {
 	return events
 }
 
-// verifyShapeObject returns the JSON object at key, reporting a missing, null or wrongly typed one.
 func verifyShapeObject(t *testing.T, where string, m map[string]any, key string) map[string]any {
 	t.Helper()
 	v, ok := m[key]
@@ -78,7 +67,6 @@ func verifyShapeObject(t *testing.T, where string, m map[string]any, key string)
 	return o
 }
 
-// verifyShapeNumber reports a value that is not a JSON number, or not a whole number when whole.
 func verifyShapeNumber(t *testing.T, where string, v any, whole bool) {
 	t.Helper()
 	f, ok := v.(float64)
@@ -91,7 +79,6 @@ func verifyShapeNumber(t *testing.T, where string, v any, whole bool) {
 	}
 }
 
-// verifyShapeString reports a field that is not a string.
 func verifyShapeString(t *testing.T, where string, m map[string]any, key string, nonEmpty bool) {
 	t.Helper()
 	s, ok := m[key].(string)
@@ -104,8 +91,6 @@ func verifyShapeString(t *testing.T, where string, m map[string]any, key string,
 	}
 }
 
-// verifyShapeUsage checks a Messages usage object. output_tokens is what the streaming page shows
-// on message_delta; input_tokens is shown on message_start. Both must be numbers when present.
 func verifyShapeUsage(t *testing.T, where string, m map[string]any, wantInput bool) {
 	t.Helper()
 	u := verifyShapeObject(t, where, m, "usage")
@@ -124,8 +109,6 @@ func verifyShapeUsage(t *testing.T, where string, m map[string]any, wantInput bo
 	}
 }
 
-// verifyShapeMessage checks a Message object as the streaming page shows it on message_start and
-// as a non-streamed reply returns it.
 func verifyShapeMessage(t *testing.T, where string, m map[string]any) {
 	t.Helper()
 	verifyShapeString(t, where, m, "id", true)
@@ -162,8 +145,6 @@ func verifyShapeMessage(t *testing.T, where string, m map[string]any) {
 	verifyShapeUsage(t, where, m, true)
 }
 
-// verifyShapeBlock checks a content_block object: every block has a type, and the field Claude
-// Code reads on that type is present and of that type. A tool_use input is always an object.
 func verifyShapeBlock(t *testing.T, where string, b map[string]any) {
 	t.Helper()
 	verifyShapeString(t, where, b, "type", true)
@@ -181,7 +162,6 @@ func verifyShapeBlock(t *testing.T, where string, b map[string]any) {
 	}
 }
 
-// verifyShapeDelta checks a content_block_delta's delta, whose type names the field it carries.
 func verifyShapeDelta(t *testing.T, where string, d map[string]any) {
 	t.Helper()
 	verifyShapeString(t, where, d, "type", true)
@@ -197,10 +177,6 @@ func verifyShapeDelta(t *testing.T, where string, d map[string]any) {
 	}
 }
 
-// verifyShapeStream checks a whole Messages stream: message_start first, content blocks that open
-// and close in order, a message_delta with its stop_reason and usage, then message_stop, or an
-// error event with Claude Code's error object. Every event and field is present and typed as the
-// streaming page shows, because a null or missing one is a JavaScript TypeError in Claude Code.
 func verifyShapeStream(t *testing.T, raw string) []verifyShapeEvent {
 	t.Helper()
 	events := verifyShapeEvents(t, raw)
@@ -284,7 +260,7 @@ func verifyShapeStream(t *testing.T, raw string) []verifyShapeEvent {
 				verifyShapeString(t, where+".error", e, "type", true)
 				verifyShapeString(t, where+".error", e, "message", true)
 			}
-			sawStop = true // an error ends the stream
+			sawStop = true
 		default:
 			t.Errorf("%s: unexpected event type", where)
 		}
@@ -298,7 +274,6 @@ func verifyShapeStream(t *testing.T, raw string) []verifyShapeEvent {
 	return events
 }
 
-// verifyShapeCore starts core with one account for the fake upstream, routed by wire API.
 func verifyShapeCore(t *testing.T, u *upstream, wire string) string {
 	t.Helper()
 	return startCore(t, u, func(cfg map[string]any) {
@@ -314,7 +289,6 @@ func verifyShapeCore(t *testing.T, u *upstream, wire string) string {
 	})
 }
 
-// verifyShapeReply posts one Messages request and returns the status and body.
 func verifyShapeReply(t *testing.T, base, body string) (int, string) {
 	t.Helper()
 	resp := postPath(t, context.Background(), base, "/v1/messages", clientKey, body)
@@ -326,12 +300,6 @@ func verifyShapeReply(t *testing.T, base, body string) (int, string) {
 	return resp.StatusCode, string(raw)
 }
 
-// TestVerifyMessagesReplyShapeFromOddUpstreams checks what a Messages client, and so Claude Code,
-// reads in a reply rendered from a non-Claude upstream (OpenAI Chat Completions, Codex Responses,
-// Gemini): an empty reply, one made only of reasoning, a tool call with no arguments, and an
-// error mid-stream, streamed and not. It follows CLIProxyAPI issues #3776 (a Bash call arriving
-// with undefined input.command), #137 (a null value where a typed object was read), #317 and
-// #2134 (an undefined field in a message).
 func TestVerifyMessagesReplyShapeFromOddUpstreams(t *testing.T) {
 	const streamBody = `{"model":"gpt-test","max_tokens":64,"stream":true,"messages":[{"role":"user","content":"hi"}]}`
 	const plainBody = `{"model":"gpt-test","max_tokens":64,"messages":[{"role":"user","content":"hi"}]}`
@@ -526,7 +494,6 @@ func TestVerifyMessagesReplyShapeFromOddUpstreams(t *testing.T) {
 	})
 }
 
-// verifyShapeHasToolUse reports whether the stream opened a tool_use block.
 func verifyShapeHasToolUse(t *testing.T, events []verifyShapeEvent) bool {
 	t.Helper()
 	for _, ev := range events {
@@ -540,8 +507,6 @@ func verifyShapeHasToolUse(t *testing.T, events []verifyShapeEvent) bool {
 	return false
 }
 
-// verifyShapeNonStreamToolUse checks a non-streamed reply's tool_use block has the object input
-// Claude Code reads input.command and the like from.
 func verifyShapeNonStreamToolUse(t *testing.T, raw string) {
 	t.Helper()
 	var msg map[string]any

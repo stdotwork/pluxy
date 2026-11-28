@@ -12,8 +12,6 @@ import (
 	"github.com/stdotwork/pluxy/next/extensions/claude/claudetest"
 )
 
-// startClaudeWebSearchFailoverCore runs core with two Claude API-key accounts on one fake
-// Anthropic. Requests rotate over the accounts in the configured order.
 func startClaudeWebSearchFailoverCore(t *testing.T, srv *claudetest.Server, keyA, keyB string) string {
 	t.Helper()
 	settings := srv.Settings("")
@@ -92,10 +90,6 @@ func claudeRequestKey(r *http.Request) string {
 	return r.Header.Get("X-Api-Key")
 }
 
-// A Responses client's history can carry a web_search_result_location annotation whose
-// encrypted_index was minted for another Claude credential. Replaying it on the next account must
-// not send that opaque value back to Claude, so the conversation still continues, and the
-// Responses reply must still preserve Claude's web-search citation annotations.
 func TestVerifyWebSearchReplayForeignCitationsDoNotFailCredentialFailover(t *testing.T) {
 	const (
 		badIndex      = "encrypted-index-minted-for-a"
@@ -192,10 +186,6 @@ func TestVerifyWebSearchReplayForeignCitationsDoNotFailCredentialFailover(t *tes
 	}
 }
 
-// A Responses history can keep a web_search_call's encrypted result from credential A. When the
-// next turn is routed to credential B, Claude refuses that result and the conversation cannot
-// continue. The same history on credential A must still carry its result, so the test does not
-// pass by discarding every replayed search.
 func TestVerifyWebSearchReplayForeignSearchResultsDoNotFailCredentialFailover(t *testing.T) {
 	const encryptedA = "encrypted-content-minted-for-a"
 	srv := claudetest.New(t)
@@ -285,8 +275,6 @@ func TestVerifyWebSearchReplayForeignSearchResultsDoNotFailCredentialFailover(t 
 		requests := srv.Requests()
 		t.Fatalf("replay after failover: status %d, body %s; upstream requests %d", code, reply, len(requests))
 	}
-	// The third round returns to credential A. A broad fix that strips every replayed result
-	// would fail here, even though it made the failover request pass.
 	code, reply = clientPost(t, base, "/v1/responses", string(replayBody), nil)
 	if code != http.StatusOK || !strings.Contains(reply, "The search result is still here.") {
 		t.Fatalf("replay on the minting credential: status %d, body %s", code, reply)

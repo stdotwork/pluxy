@@ -31,13 +31,11 @@ func TestManageThemesAPI(t *testing.T) {
 	t.Run("first run stores and selects", func(t *testing.T) {
 		base, _, _ := startOnFreePort(t, filepath.Join(binDir, "pluxy"), cfgPath, cfgContent, "-watch-interval=0")
 
-		// Management key is required.
 		code, _ := mcall(t, base, "", http.MethodGet, "/themes", nil)
 		if code != http.StatusUnauthorized {
 			t.Fatalf("unauth GET /themes = %d, want 401", code)
 		}
 
-		// Store theme and check bytes returned verbatim.
 		code, body := mcall(t, base, managementKey, http.MethodPut, "/themes/t3/ocean", oceanRaw)
 		if code != http.StatusOK {
 			t.Fatalf("PUT /themes/t3/ocean = %d: %s", code, body)
@@ -59,7 +57,6 @@ func TestManageThemesAPI(t *testing.T) {
 			t.Fatalf("GET /themes/t3/ocean = %d %q %q, want exact bytes", resp.StatusCode, resp.Header.Get("Content-Type"), gotBytes)
 		}
 
-		// Select the stored theme.
 		code, body = mcall(t, base, managementKey, http.MethodPut, "/theme", map[string]string{"id": "t3/ocean"})
 		if code != http.StatusOK {
 			t.Fatalf("PUT /theme = %d: %s", code, body)
@@ -86,7 +83,6 @@ func TestManageThemesAPI(t *testing.T) {
 			t.Fatalf("after restart GET /themes/t3/ocean = %d %q", code, body)
 		}
 
-		// Select built-in ID that core has no file for, then clear, then re-select and delete to verify current clears.
 		if code, body := mcall(t, base, managementKey, http.MethodPut, "/theme", `{"id":"pluxy/paper"}`); code != http.StatusOK {
 			t.Fatalf("PUT /theme built-in = %d: %s", code, body)
 		}
@@ -108,20 +104,17 @@ func TestManageThemesAPI(t *testing.T) {
 			t.Fatalf("after deleting current theme, GET /themes = %+v, want empty current and themes", list)
 		}
 
-		// PUT /theme unknown fields / missing id / invalid id -> 400.
 		for _, bad := range []string{`{"id":"pluxy/paper","unknown":1}`, `{}`, `{"id":"../bad"}`, `{"id":"Upper/case"}`} {
 			if code, body := mcall(t, base, managementKey, http.MethodPut, "/theme", bad); code != http.StatusBadRequest {
 				t.Fatalf("PUT /theme %s = %d (%s), want 400", bad, code, body)
 			}
 		}
 
-		// Over 256 KiB -> 413.
 		overLimit := `{"pad":"` + strings.Repeat("x", 256<<10) + `"}`
 		if code, body := mcall(t, base, managementKey, http.MethodPut, "/themes/t3/too-big", overLimit); code != http.StatusRequestEntityTooLarge {
 			t.Fatalf("PUT over 256 KiB = %d (%s), want 413", code, body)
 		}
 
-		// Non-object JSON bodies -> 400 invalid_request.
 		for _, nonObj := range []string{"[]", `"hello"`, "null", "42", "{}{}"} {
 			code, body := mcall(t, base, managementKey, http.MethodPut, "/themes/t3/bad-body", nonObj)
 			if code != http.StatusBadRequest {
@@ -129,7 +122,6 @@ func TestManageThemesAPI(t *testing.T) {
 			}
 		}
 
-		// IDs trying to leave the folder or violating [a-z0-9-]{1,64}.
 		noRedirect := &http.Client{
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		}
@@ -144,8 +136,8 @@ func TestManageThemesAPI(t *testing.T) {
 			{"/themes/%20/name", http.StatusBadRequest},
 			{"/themes/Upper/name", http.StatusBadRequest},
 			{"/themes/t3/Upper", http.StatusBadRequest},
-			{"/themes/../escape", 0}, // net/http mux cleans/redirects/404s; must not be 2xx
-			{"/themes//empty", 0},    // empty part
+			{"/themes/../escape", 0}, // net/http mux cleans/redirects/404s
+			{"/themes//empty", 0},
 		} {
 			req, err := http.NewRequest(http.MethodPut, base+mgmt.Prefix+p.path, strings.NewReader(`{}`))
 			if err != nil {
@@ -165,9 +157,6 @@ func TestManageThemesAPI(t *testing.T) {
 				t.Fatalf("PUT %s unexpectedly succeeded: %d", p.path, resp.StatusCode)
 			}
 		}
-		// A traversal ID such as ../escape would write beside the themes folder, which is
-		// state/themes: state/escape.json. A write that dropped the themes folder would land in
-		// state/themes/escape.json instead.
 		for _, outside := range []string{
 			filepath.Join(dir, "state", "escape.json"),
 			filepath.Join(dir, "state", "themes", "escape.json"),
@@ -177,7 +166,6 @@ func TestManageThemesAPI(t *testing.T) {
 			}
 		}
 
-		// Symlink in state/themes must not be followed by GET or listed by GET /themes.
 		outside := filepath.Join(t.TempDir(), "outside.json")
 		if err := os.WriteFile(outside, []byte(`{"name":"Secret"}`), 0o600); err != nil {
 			t.Fatal(err)
@@ -193,7 +181,6 @@ func TestManageThemesAPI(t *testing.T) {
 			t.Fatalf("GET symlink theme = %d, want 404", code)
 		}
 
-		// 64-theme cap: 65th rejected with 422 refused; replacing existing succeeds.
 		for i := range 64 {
 			id := fmt.Sprintf("/themes/t3/cap-%02d", i)
 			if code, body := mcall(t, base, managementKey, http.MethodPut, id, `{}`); code != http.StatusOK {
@@ -219,7 +206,7 @@ func TestManageThemesAPI(t *testing.T) {
 		code, body := mcall(t, base, managementKey, http.MethodPut, "/themes/pluxy/paper", `{"name":"Mine"}`)
 		var errBody mgmt.ErrorBody
 		if err := json.Unmarshal(body, &errBody); err != nil || code != http.StatusUnprocessableEntity || errBody.Error.Code != "refused" ||
-			!strings.Contains(errBody.Error.Message, "built-in") { // the store is at its cap here, which is also a 422
+			!strings.Contains(errBody.Error.Message, "built-in") {
 			t.Fatalf("PUT /themes/pluxy/paper = %d %s, want 422 refused for the built-in's ID", code, body)
 		}
 		if code, body := mcall(t, base, managementKey, http.MethodPut, "/theme", `{"id":"t3/cap-00"}`); code != http.StatusOK {
@@ -235,7 +222,6 @@ func TestManageThemesAPI(t *testing.T) {
 		if err := json.Unmarshal(body, &list); err != nil || list.Current != "t3/cap-00" {
 			t.Fatalf("GET /themes after the refusal = %s, want current t3/cap-00", body)
 		}
-		// A built-in this core does not list, from a newer panel or app.
 		if code, body := mcall(t, base, managementKey, http.MethodPut, "/theme", `{"id":"pluxy/from-a-newer-ui"}`); code != http.StatusOK {
 			t.Fatalf("PUT /theme of the built-ins' publisher = %d: %s", code, body)
 		}
@@ -256,7 +242,6 @@ func TestCLIThemes(t *testing.T) {
 	base, _, _ := startOnFreePort(t, filepath.Join(binDir, "pluxy"), cfgPath, cfgContent, "-watch-interval=0")
 	env := []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}
 
-	// 1. {"name":"Solarized Dark"} has no theme_version: the T3 name wins over the file name.
 	fileNoID := filepath.Join(dir, "Solarized Dark_v2.json")
 	rawNoID := []byte("{\n  \"name\": \"Solarized Dark\"\n}")
 	if err := os.WriteFile(fileNoID, rawNoID, 0o600); err != nil {
@@ -267,8 +252,6 @@ func TestCLIThemes(t *testing.T) {
 		t.Fatalf("theme add derived from name: %s", r)
 	}
 
-	// 2. {"id":"acme/amber","name":"Amber"} has no theme_version: acme/amber is not a T3 ID,
-	// so it derives from the name; --id still wins.
 	fileWithID := filepath.Join(dir, "ignored.json")
 	rawWithID := []byte(`{"id":"acme/amber","name":"Amber"}`)
 	if err := os.WriteFile(fileWithID, rawWithID, 0o600); err != nil {
@@ -284,8 +267,6 @@ func TestCLIThemes(t *testing.T) {
 		t.Fatalf("theme add --id --json: %s", r)
 	}
 
-	// 3. {"name":"Night Fall"} in my-file.json becomes t3/night-fall; a pluxy file with
-	// {"theme_version":0,"id":"Bad_ID","name":"Ignored Name"} falls back to its file name.
 	fileT3Name := filepath.Join(dir, "my-file.json")
 	rawT3Name := []byte(`{"name":"Night Fall"}`)
 	if err := os.WriteFile(fileT3Name, rawT3Name, 0o600); err != nil {
@@ -306,7 +287,6 @@ func TestCLIThemes(t *testing.T) {
 		t.Fatalf("theme add pluxy file fallback: %s", r)
 	}
 
-	// 4. show prints stored JSON unchanged.
 	r = runCLI(t, env, "theme", "show", "t3/solarized-dark", "--json")
 	if r.code != 0 || !bytes.Equal([]byte(r.stdout), rawNoID) {
 		t.Fatalf("theme show --json: %s, want exact %q", r, rawNoID)
@@ -324,7 +304,6 @@ func TestCLIThemes(t *testing.T) {
 		t.Fatalf("theme show pluxy fallback --json: %s, want exact %q", r, rawPluxyInvalidID)
 	}
 
-	// 5. set + list + list --json.
 	if r = runCLI(t, env, "theme", "set", "pluxy/paper"); r.code != 0 || !strings.Contains(r.stdout, "pluxy/paper") {
 		t.Fatalf("theme set: %s", r)
 	}
@@ -343,7 +322,6 @@ func TestCLIThemes(t *testing.T) {
 		t.Fatalf("theme list --json: %s", r)
 	}
 
-	// 6. clear + remove.
 	if r = runCLI(t, env, "theme", "clear"); r.code != 0 {
 		t.Fatalf("theme clear: %s", r)
 	}
@@ -354,7 +332,6 @@ func TestCLIThemes(t *testing.T) {
 		t.Fatalf("theme remove missing: %s, want exit 5", r)
 	}
 
-	// 7. A built-in's ID and a bad ID are refused, and say what to do.
 	r = runCLI(t, env, "theme", "add", fileWithID, "--id", "pluxy/paper")
 	if r.code != 6 || r.stdout != "" || !strings.Contains(r.stderr, "pluxy/paper is a built-in theme's ID") {
 		t.Fatalf("theme add --id pluxy/paper: %s, want exit 6 and the reason", r)
@@ -364,7 +341,6 @@ func TestCLIThemes(t *testing.T) {
 		t.Fatalf("theme add --id Bad Id: %s, want exit 2 and what an ID looks like", r)
 	}
 
-	// 8. An ID no theme has is not selected.
 	if r = runCLI(t, env, "theme", "set", "t3/night-fall"); r.code != 0 {
 		t.Fatalf("theme set stored: %s", r)
 	}
@@ -376,8 +352,6 @@ func TestCLIThemes(t *testing.T) {
 		t.Fatalf("theme list after the refusal: %s, want the selection unchanged", r)
 	}
 
-	// 9. add keeps the ID alone on standard output and says on standard error that it is not on,
-	// unless it already is.
 	r = runCLI(t, env, "theme", "add", fileWithID, "--id", "acme/second")
 	if r.code != 0 || r.stdout != "acme/second\n" || !strings.Contains(r.stderr, "pluxy theme set acme/second") {
 		t.Fatalf("theme add of a theme that is not on: %s", r)
@@ -387,7 +361,6 @@ func TestCLIThemes(t *testing.T) {
 		t.Fatalf("theme add of the theme that is on: %s, want no line on standard error", r)
 	}
 
-	// 10. The group's help.
 	for _, flag := range []string{"--help", "-h"} {
 		r = runCLI(t, nil, "theme", flag)
 		if r.code != 0 || !strings.Contains(r.stdout, "theme add <file>") || r.stderr != "" {

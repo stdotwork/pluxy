@@ -11,13 +11,11 @@ import (
 	"time"
 )
 
-// runCLIStdin runs the built pluxy program with args and stdin as its standard input, and the
-// extra environment variables env.
 func runCLIStdin(t *testing.T, env []string, stdin string, args ...string) cliResult {
 	t.Helper()
 	cmd := exec.Command(filepath.Join(binDir, "pluxy"), args...)
 	cmd.Env = append([]string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH")}, env...)
-	cmd.Dir = t.TempDir() // no config.json here
+	cmd.Dir = t.TempDir()
 	cmd.Stdin = strings.NewReader(stdin)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -32,8 +30,6 @@ func runCLIStdin(t *testing.T, env []string, stdin string, args ...string) cliRe
 	return cliResult{stdout.String(), stderr.String(), code}
 }
 
-// The pluxy command connects an account through an extension's sign-in, lists it, renews its
-// credential, reads its quota and removes it: the account calls the command could not make.
 func TestCLIAccountCommands(t *testing.T) {
 	pkg := testPackageID(t, "test/account", "0.1.0")
 	base := runCore(t, map[string]any{
@@ -43,7 +39,6 @@ func TestCLIAccountCommands(t *testing.T) {
 	})
 	env := []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}
 
-	// The extension is started after core listens: wait for it to offer its sign-in.
 	deadline := time.Now().Add(15 * time.Second)
 	for {
 		r := runCLI(t, env, "account", "methods")
@@ -56,7 +51,6 @@ func TestCLIAccountCommands(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 
-	// Add an account through the browser sign-in, giving the callback URL it asks for.
 	const id = "e2e-account"
 	r := runCLIStdin(t, env, "", "account", "add", "test/account", "--id", id, "--method", "browser",
 		"--input", "redirect_url=https://localhost:1455/auth/callback?code=ok")
@@ -70,12 +64,10 @@ func TestCLIAccountCommands(t *testing.T) {
 		t.Fatalf("account list after adding: %s", r)
 	}
 
-	// The sign-in's credential is an OAuth one, which the test extension renews.
 	if r := runCLI(t, env, "account", "refresh", id); r.code != 0 || !strings.Contains(r.stdout, "account "+id+" refreshed") {
 		t.Fatalf("account refresh: %s", r)
 	}
 
-	// Its quota, with percents and times rather than the reply's raw fields.
 	r = runCLI(t, env, "account", "quota", id)
 	if r.code != 0 || !strings.Contains(r.stdout, "42%") || !strings.Contains(r.stdout, "Test plan") ||
 		strings.Contains(r.stdout, "used_percent") {

@@ -11,9 +11,6 @@ import (
 	"testing"
 )
 
-// An upstream that echoes the account's key in its error text must not get the key to the
-// client or into core's log, whether the error comes before the reply or halfway through it, and
-// whether or not the upstream escaped it in JSON (keyForms).
 func TestUpstreamErrorDoesNotLeakCredential(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, body []byte) {
@@ -29,8 +26,6 @@ func TestUpstreamErrorDoesNotLeakCredential(t *testing.T) {
 		fmt.Fprintf(w, `data: {"error":{"message":"Rejected Bearer %s mid-stream","code":"revoked"}}`+"\n\n", key)
 	}
 
-	// Each case gets its own core: routing blocks an account that the upstream refused, so a
-	// shared core would answer the later cases itself without calling the upstream.
 	for _, c := range []struct {
 		name, body string
 		status     int
@@ -61,9 +56,6 @@ func TestUpstreamErrorDoesNotLeakCredential(t *testing.T) {
 	}
 }
 
-// Upstream fields that reach the client as the upstream sent them, in a successful reply, must
-// lose the account's key too, escaped or not: a Chat reply's system_fingerprint, written back to
-// Chat clients, and a Gemini chunk, written back whole to Gemini clients.
 func TestPassedThroughFieldsDoNotLeakCredential(t *testing.T) {
 	t.Parallel()
 	u := newUpstream(t)
@@ -117,10 +109,6 @@ func TestPassedThroughFieldsDoNotLeakCredential(t *testing.T) {
 	}
 }
 
-// keyForms returns key as an upstream might echo it inside a JSON string, each form decoding back
-// to key: as is, with its first character escaped (the reviewer's upstream), with one "-"
-// escaped in upper-case hex, with every character escaped in alternating hex case, and inside
-// JSON text with its first character escaped.
 func keyForms(key string) string {
 	var all strings.Builder
 	for i, c := range key {
@@ -130,14 +118,12 @@ func keyForms(key string) string {
 			fmt.Fprintf(&all, `\u%04X`, c)
 		}
 	}
-	nested := `{\"key\":\"\\` + fmt.Sprintf(`u%04x`, key[0]) + key[1:] + `\"}` // JSON text holding the key escaped
+	nested := `{\"key\":\"\\` + fmt.Sprintf(`u%04x`, key[0]) + key[1:] + `\"}`
 	return strings.Join([]string{key, fmt.Sprintf(`\u%04x`, key[0]) + key[1:], strings.Replace(key, "-", `\u002D`, 1), all.String(), nested}, " ")
 }
 
 var jsonEscape = regexp.MustCompile(`\\(u[0-9a-fA-F]{4}|["\\/bfnrt])`)
 
-// holdsKey reports whether s holds the account's key once its JSON escapes are decoded, layer
-// after layer, as a client decoding the reply and any JSON inside it would read it.
 func holdsKey(s string) bool {
 	for range 8 {
 		if strings.Contains(s, upstreamKey) {
@@ -154,9 +140,6 @@ func holdsKey(s string) bool {
 	return strings.Contains(s, upstreamKey)
 }
 
-// A request under the HTTP body limit must reach the upstream even when JSON would escape much
-// of it ("<" becomes six bytes with HTML escaping), and it reaches it unchanged. This is the
-// reviewer's case: a 6,291,511-byte body of "<" overflowed the 64 MiB extension frame.
 func TestLargeRequestFitsTheFrame(t *testing.T) {
 	t.Parallel()
 	u := newUpstream(t)

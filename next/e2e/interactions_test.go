@@ -15,30 +15,23 @@ import (
 	"time"
 )
 
-// These tests drive core and the Gemini extension over HTTP against a fake Gemini API, for
-// Gemini's Interactions API (POST /v1beta/interactions): core serves it as an endpoint call, and
-// only an account whose settings say "interactions": true answers it.
-
 const (
 	interactionsPath     = "/v1beta/interactions"
 	interactionsKey      = "AIza-e2e-interactions-key"
 	interactionsKeyOther = "AIza-e2e-interactions-other"
 )
 
-// geminiManifest returns the path of the Gemini extension's manifest, which TestMain builds.
 func geminiManifest(t *testing.T) string {
 	t.Helper()
 	return filepath.Join(binDir, "gemini", "pluxy-extension.json")
 }
 
-// seenRequest is what a fake Gemini API received.
 type seenRequest struct {
 	method, path string
 	header       http.Header
 	body         []byte
 }
 
-// fakeGemini is a fake Gemini API that records every request and answers with handle.
 type fakeGemini struct {
 	*httptest.Server
 	mu   sync.Mutex
@@ -60,7 +53,6 @@ func newFakeGemini(t *testing.T, handle http.HandlerFunc) *fakeGemini {
 	return f
 }
 
-// interactions returns the Interactions requests the fake received.
 func (f *fakeGemini) interactions() []seenRequest {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -73,7 +65,6 @@ func (f *fakeGemini) interactions() []seenRequest {
 	return out
 }
 
-// all returns what the fake received, for a failure message.
 func (f *fakeGemini) all() string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -84,7 +75,6 @@ func (f *fakeGemini) all() string {
 	return strings.Join(parts, ", ")
 }
 
-// jsonReply answers every request with a fixed JSON body.
 func jsonReply(body string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -92,14 +82,12 @@ func jsonReply(body string) http.HandlerFunc {
 	}
 }
 
-// interactionsAccount is one Gemini account in core's config.
 type interactionsAccount struct {
 	id, key string
 	baseURL string
-	enabled bool // "interactions": true; false leaves the setting out
+	enabled bool
 }
 
-// startInteractionsCore runs core with the Gemini extension and the accounts, tried in order.
 func startInteractionsCore(t *testing.T, accounts ...interactionsAccount) string {
 	t.Helper()
 	var list []any
@@ -126,8 +114,6 @@ func startInteractionsCore(t *testing.T, accounts ...interactionsAccount) string
 	})
 }
 
-// postInteractions posts body to core's Interactions route with the headers. A client key is sent
-// as a bearer token unless headers name Authorization or X-Goog-Api-Key.
 func postInteractions(t *testing.T, ctx context.Context, base string, headers map[string]string, body string) *http.Response {
 	t.Helper()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+interactionsPath, strings.NewReader(body))
@@ -147,7 +133,6 @@ func postInteractions(t *testing.T, ctx context.Context, base string, headers ma
 
 var bearer = map[string]string{"Authorization": "Bearer " + clientKey}
 
-// bodyFields reads a JSON object request body.
 func bodyFields(t *testing.T, raw []byte) map[string]json.RawMessage {
 	t.Helper()
 	var m map[string]json.RawMessage
@@ -157,8 +142,6 @@ func bodyFields(t *testing.T, raw []byte) map[string]json.RawMessage {
 	return m
 }
 
-// An Interactions request reaches the upstream as POST /v1beta/interactions with the account's key
-// and the default API revision, and the upstream's JSON comes back to the client as it was.
 func TestInteractionsNonStreaming(t *testing.T) {
 	const reply = `{"id":"v1_abc","status":"completed","model":"gemini-2.5-flash","outputs":[{"type":"text","text":"Hello!"}],"usage":{"total_input_tokens":3,"total_output_tokens":2}}`
 
@@ -233,8 +216,6 @@ func TestInteractionsNonStreaming(t *testing.T) {
 	})
 }
 
-// A streamed reply reaches the client event by event, as the upstream writes them: the client reads
-// the first event, with its name, before the upstream has sent the second.
 func TestInteractionsStreamArrivesIncrementally(t *testing.T) {
 	readFirst := make(chan struct{})
 	var timedOut atomic.Bool
@@ -274,7 +255,6 @@ func TestInteractionsStreamArrivesIncrementally(t *testing.T) {
 	}
 
 	rd := bufio.NewReader(resp.Body)
-	// readEvent returns the lines of the next event, up to its blank line.
 	readEvent := func() string {
 		t.Helper()
 		var sb strings.Builder
@@ -320,8 +300,6 @@ func TestInteractionsStreamArrivesIncrementally(t *testing.T) {
 	}
 }
 
-// A request that names an agent, and no model, is served by the account that opts in; the body
-// goes upstream with the agent and without a model.
 func TestInteractionsAgent(t *testing.T) {
 	const reply = `{"id":"v1_agent","status":"in_progress"}`
 	up := newFakeGemini(t, jsonReply(reply))
@@ -348,9 +326,6 @@ func TestInteractionsAgent(t *testing.T) {
 	}
 }
 
-// An account without "interactions": true does not serve the Interactions API: core tries the next
-// account, and fails the request when there is none, with today's no-usable-auth reply (503
-// auth_not_found).
 func TestInteractionsAccountWithoutTheSettingIsRefused(t *testing.T) {
 	t.Parallel()
 	const reply = `{"id":"v1_ok","status":"completed"}`
@@ -400,8 +375,6 @@ func TestInteractionsAccountWithoutTheSettingIsRefused(t *testing.T) {
 	}
 }
 
-// An upstream that drops the connection after one event leaves the client the event it got and a
-// final error event; the reply had started, so its status stays 200.
 func TestInteractionsStreamBreaksMidway(t *testing.T) {
 	up := newFakeGemini(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != interactionsPath {
@@ -411,7 +384,7 @@ func TestInteractionsStreamBreaksMidway(t *testing.T) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		io.WriteString(w, "event: content.delta\ndata: {\"event_type\":\"content.delta\",\"delta\":{\"type\":\"text\",\"text\":\"Hel\"}}\n\n")
 		w.(http.Flusher).Flush()
-		time.Sleep(100 * time.Millisecond) // let the event leave before the connection drops
+		time.Sleep(100 * time.Millisecond)
 		panic(http.ErrAbortHandler)
 	})
 	base := startInteractionsCore(t, interactionsAccount{id: "g1", key: interactionsKey, baseURL: up.URL, enabled: true})
@@ -457,8 +430,6 @@ func TestInteractionsStreamBreaksMidway(t *testing.T) {
 	}
 }
 
-// A body that names both a model and an agent, or neither, is refused with 400 before any upstream
-// call; a client may send its key as x-goog-api-key, as Google's clients do.
 func TestInteractionsValidation(t *testing.T) {
 	t.Parallel()
 	const want = "request requires exactly one of model or agent"
@@ -522,8 +493,6 @@ func TestInteractionsValidation(t *testing.T) {
 	})
 }
 
-// The usage an Interactions reply reports is recorded: a whole reply's usage, and the usage on the
-// event that completes a stream.
 func TestInteractionsUsageRecorded(t *testing.T) {
 	up := newFakeGemini(t, func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)

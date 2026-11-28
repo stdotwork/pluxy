@@ -10,11 +10,6 @@ import (
 	"github.com/stdotwork/pluxy/next/extensions/gemini/geminitest"
 )
 
-// A Vertex service account's access token is one the Gemini extension fetches during the call,
-// so core never knows it as a secret. The token exchange that fetches it (the signed assertion
-// going out, the token coming back) is not an upstream exchange of the call: the request log's
-// upstream capture leaves it out, and keeps the model request, whose Authorization header is
-// redacted by name.
 func TestVertexTokenExchangeIsNotCaptured(t *testing.T) {
 	srv := geminitest.New(t)
 	key := srv.ServiceAccount("leak-project", true)
@@ -32,8 +27,6 @@ func TestVertexTokenExchangeIsNotCaptured(t *testing.T) {
 	if !strings.HasPrefix(token, "geminitest-token-") {
 		t.Fatalf("the model request's token is %q", token)
 	}
-	// The fake's tokens share "geminitest" with the key's private_key_id, which core removes, so the
-	// token alone would show only in part here; the exchange's absence is what is checked.
 	r.wantNoSecret(t, token)
 	for _, s := range []string{"assertion=", "access_token"} {
 		if strings.Contains(r.reqLog, s) {

@@ -1,8 +1,3 @@
-// Command frametap is a test extension that runs the extension program named inner beside it and
-// passes every connection from core through to it, writing one line per frame to frames.log
-// beside it: "<n> core <op or type> capture=<true|false>" for each frame core sent and
-// "<n> ext <type>" for each frame the extension sent, n numbering the connections. Core sees
-// inner's handshake and replies unchanged, so a test can count what crosses the socket.
 package main
 
 import (
@@ -20,7 +15,6 @@ import (
 )
 
 func main() {
-	// run returns only when it fails.
 	fmt.Fprintln(os.Stderr, "frametap:", run())
 	os.Exit(1)
 }
@@ -54,7 +48,7 @@ func run() error {
 		}
 	}
 	cmd.Env = append(cmd.Env, "PLUXY_SOCKET="+innerSocket)
-	cmd.Stdin, cmd.Stderr = os.Stdin, os.Stderr // core closing stdin stops inner too
+	cmd.Stdin, cmd.Stderr = os.Stdin, os.Stderr
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
@@ -90,7 +84,6 @@ func run() error {
 	}
 }
 
-// relay passes frames between core's connection c and a new connection to inner, recording each.
 func relay(c net.Conn, innerSocket string, record func(string)) {
 	defer c.Close()
 	in, err := net.Dial("unix", innerSocket)

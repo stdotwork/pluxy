@@ -18,22 +18,16 @@ import (
 	"time"
 )
 
-// cliResult is what one run of the pluxy command printed and how it exited.
 type cliResult struct {
 	stdout, stderr string
 	code           int
 }
 
-// runCLI runs the built pluxy program with args and the extra environment variables env.
 func runCLI(t *testing.T, env []string, args ...string) cliResult {
 	t.Helper()
-	// Only what the test names: PLUXY_URL or PLUXY_MANAGEMENT_KEY from the environment the test
-	// runs in must not reach the command.
 	return runCLIIn(t, t.TempDir(), append([]string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH")}, env...), args...)
 }
 
-// runCLIIn runs the built pluxy program with args in the folder dir with the whole environment
-// env, and stops it after a minute.
 func runCLIIn(t *testing.T, dir string, env []string, args ...string) cliResult {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -58,21 +52,14 @@ func (r cliResult) String() string {
 	return fmt.Sprintf("exit %d\nstdout: %s\nstderr: %s", r.code, r.stdout, r.stderr)
 }
 
-// The pluxy command against a running core: one command for each exit code the contract
-// gives (docs/cli.md, "Exit codes"), with --json printing the API's reply body unchanged on
-// standard output, and errors on standard error.
 func TestCLIExitCodes(t *testing.T) {
 	base := startCore(t, newUpstream(t), func(cfg map[string]any) { cfg["management_key"] = managementKey })
 	target := []string{"--url", base, "--key", managementKey}
-	// Core checks the account in the background after it starts, and a check is a call into the
-	// extension, which /status shows as active_requests while it runs. Wait for the check to
-	// finish, so the two reads of /status below see the same live state.
 	waitChecks(t, base, func(states map[string]string) bool {
 		state, checked := states["upstream-1"]
 		return checked && state != "checking"
 	})
 
-	// 0: status --json prints GET /status's body as it is.
 	r := runCLI(t, nil, append([]string{"status", "--json"}, target...)...)
 	if r.code != 0 || r.stderr != "" {
 		t.Fatalf("status --json: %s", r)
@@ -85,8 +72,6 @@ func TestCLIExitCodes(t *testing.T) {
 	}
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	// The two bodies differ only in nothing: the status does not change between the calls
-	// while the test makes no request, so they are compared as JSON values.
 	var fromCLI, fromAPI any
 	if err := json.Unmarshal([]byte(r.stdout), &fromCLI); err != nil {
 		t.Fatalf("status --json printed no JSON: %v\n%s", err, r)
@@ -95,33 +80,26 @@ func TestCLIExitCodes(t *testing.T) {
 	if a, b := mustJSON(fromCLI), mustJSON(fromAPI); a != b {
 		t.Errorf("status --json printed\n%s\nthe API answers\n%s", a, b)
 	}
-	// The same through the environment instead of flags, and for people, without --json.
 	env := []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}
 	if r := runCLI(t, env, "status"); r.code != 0 || !strings.Contains(r.stdout, "pluxy/openai-compatible") {
 		t.Errorf("status with PLUXY_URL and PLUXY_MANAGEMENT_KEY: %s", r)
 	}
 
-	// 1: a call that fails for another reason (missing config file).
 	if r := runCLI(t, nil, "status", "--config", filepath.Join(t.TempDir(), "missing.json")); r.code != 1 || r.stdout != "" || r.stderr == "" {
 		t.Errorf("status with missing config: %s; want exit 1 and the error on standard error", r)
 	}
 
-	// 2: a command line or request that is invalid (including 400 invalid_request from core).
 	for _, args := range [][]string{{"no-such-command"}, {"status", "--no-such-flag"}, {"key", "remove"}, {"logs"}} {
 		if r := runCLI(t, env, args...); r.code != 2 {
 			t.Errorf("%q: %s; want exit 2", args, r)
 		}
 	}
 
-	// 3: no core answers at the address. Port 0 is never served: a listener given port 0 takes
-	// another free port, so this address stays closed for the whole run, unlike a freePort that
-	// something else may take between choosing it and the CLI calling it.
 	stopped := "http://127.0.0.1:0"
 	if r := runCLI(t, nil, "status", "--json", "--url", stopped, "--key", managementKey); r.code != 3 || r.stdout != "" {
 		t.Errorf("status with no core: %s; want exit 3 and nothing on standard output", r)
 	}
 
-	// 4: a wrong key. With --json the API's error object is on standard error.
 	r = runCLI(t, nil, "status", "--json", "--url", base, "--key", "wrong-key")
 	var apiErr struct {
 		Error struct{ Code string } `json:"error"`
@@ -130,12 +108,10 @@ func TestCLIExitCodes(t *testing.T) {
 		t.Errorf("status with a wrong key: %s; want exit 4 and the error object on standard error", r)
 	}
 
-	// 5: no such package.
 	if r := runCLI(t, env, "ext", "enable", "nobody/nothing"); r.code != 5 {
 		t.Errorf("ext enable of a package that is not installed: %s; want exit 5", r)
 	}
 
-	// 6: core refuses the change: the config's only client key cannot be removed.
 	r = runCLI(t, env, "key", "list", "--json")
 	var keys struct {
 		Keys []struct{ ID string } `json:"keys"`
@@ -148,7 +124,6 @@ func TestCLIExitCodes(t *testing.T) {
 	}
 }
 
-// pluxy serve runs core, as pluxy with no subcommand does.
 func TestCLIServe(t *testing.T) {
 	u := newUpstream(t)
 	cfg := map[string]any{
@@ -184,7 +159,6 @@ func mustJSON(v any) string {
 	return string(b)
 }
 
-// pluxy model refresh updates the served model list from an OpenAI-compatible upstream.
 func TestCLIModelRefresh(t *testing.T) {
 	var (
 		mu     sync.Mutex
