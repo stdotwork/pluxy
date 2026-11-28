@@ -1,0 +1,206 @@
+import type { Account } from "./api/accounts";
+import { DESTINATIONS, type Destination, destinationHome, type PageDef } from "./destinations";
+import type { IconName } from "./icons";
+import { accountCondition, accountHref, accountName, conditionWord, providerName } from "./parts/account";
+
+export type CommandKind = "page" | "account" | "action" | "setting";
+
+export type Outcome = { done: string } | { failed: string } | { stay: true } | undefined;
+
+export interface Command {
+  id: string;
+  kind: CommandKind;
+  label: string;
+  hint?: string;
+  keywords?: string[];
+  icon: IconName;
+  suggested?: boolean;
+  shortcut?: string[];
+  href?: string;
+  run?: () => Promise<Outcome> | Outcome;
+}
+
+export type GroupId = "recent" | "actions" | "pages" | "accounts" | "settings";
+const GROUP_OF: Record<CommandKind, GroupId> = {
+  page: "pages",
+  account: "accounts",
+  action: "actions",
+  setting: "settings",
+};
+const TIE_ORDER: GroupId[] = ["pages", "accounts", "actions", "settings"];
+
+export interface Group {
+  id: GroupId;
+  items: Command[];
+  more: number;
+}
+
+export const MAX_PER_GROUP = 8;
+export const MAX_RECENTS = 5;
+
+export function pageCommands(
+  pages: PageDef[],
+  icons: Record<Destination, IconName>,
+  destinationName: (d: Destination) => string,
+): Command[] {
+  const out: Command[] = [];
+  for (const dest of DESTINATIONS) {
+    const home = destinationHome(pages, dest);
+    if (!home) continue;
+    out.push({
+      id: `page:${home.id}:${dest}`,
+      kind: "page",
+      label: destinationName(dest),
+      suggested: true,
+      icon: icons[dest],
+      href: `#/${home.id}`,
+    });
+  }
+  for (const p of pages) {
+    if (p.kind === undefined) continue;
+    const setting = p.dest === "settings" && p.kind === "topic";
+    out.push({
+      id: `page:${p.id}`,
+      kind: setting ? "setting" : "page",
+      label: p.label ?? p.title,
+      hint: destinationName(p.dest),
+      keywords: p.label !== undefined && p.label !== p.title ? [p.title] : undefined,
+      icon: setting ? "settings" : icons[p.dest],
+      href: `#/${p.id}`,
+    });
+  }
+  return out;
+}
+
+export function accountCommands(
+  accounts: Account[],
+  show: (a: Account) => string,
+  now = Date.now(),
+): Command[] {
+  return accounts.map((a) => ({
+    id: `account:${a.id}`,
+    kind: "account" as const,
+    label: show(a),
+    hint: `${providerName(a.extension)} · ${conditionWord(accountCondition(a, undefined, now))}`,
+    keywords: [accountName(a)],
+    icon: "accounts" as const,
+    href: accountHref(a.id),
+  }));
+}
+
+export function fold(text: string): string {
+  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
+const words = (text: string) => fold(text).split(/\s+/).filter(Boolean);
+
+export function rank(query: string, c: Command): number | undefined {
+  const label = fold(c.label);
+  const labelWords = label.split(/[\s\-_/.·]+/).filter(Boolean);
+  const other = [c.hint ?? "", ...(c.keywords ?? [])].map(fold);
+  let worst = 0;
+  for (const word of words(query)) {
+    let best: number | undefined;
+    if (label.startsWith(word)) best = 0;
+    else if (labelWords.some((w) => w.startsWith(word))) best = 1;
+    else if (label.includes(word)) best = 2;
+    else if (other.some((o) => o.includes(word))) best = 3;
+    if (best === undefined) return undefined;
+    worst = Math.max(worst, best);
+  }
+  return worst;
+}
+
+export function marks(text: string, query: string): [number, number][] {
+  const folded = fold(text);
+  if (folded.length !== text.length) return [];
+  const found: [number, number][] = [];
+  for (const word of words(query)) {
+    const at = folded.indexOf(word);
+    if (at >= 0) found.push([at, at + word.length]);
+  }
+  found.sort((a, b) => a[0] - b[0]);
+  const merged: [number, number][] = [];
+  for (const [start, end] of found) {
+    const last = merged[merged.length - 1];
+    if (last && start <= last[1]) last[1] = Math.max(last[1], end);
+    else merged.push([start, end]);
+  }
+  return merged;
+}
+
+export function arrange(query: string, commands: Command[], recents: string[]): Group[] {
+  if (fold(query).trim() === "") {
+    const byId = new Map(commands.map((c) => [c.id, c]));
+    const recent = recents.flatMap((id) => byId.get(id) ?? []).slice(0, MAX_RECENTS);
+    const kept = new Set(recent.map((c) => c.id));
+    const groups: Group[] = [{ id: "recent", items: recent, more: 0 }];
+    for (const id of ["pages", "actions"] as const) {
+      groups.push({
+        id,
+        items: commands.filter((c) => c.suggested && GROUP_OF[c.kind] === id && !kept.has(c.id)),
+        more: 0,
+      });
+    }
+    return groups.filter((g) => g.items.length > 0);
+  }
+  const best = new Map<GroupId, number>();
+  const found = new Map<GroupId, { c: Command; r: number; at: number }[]>();
+  commands.forEach((c, at) => {
+    const r = rank(query, c);
+    if (r === undefined) return;
+    const id = GROUP_OF[c.kind];
+    const list = found.get(id) ?? [];
+    list.push({ c, r, at });
+    found.set(id, list);
+    best.set(id, Math.min(best.get(id) ?? r, r));
+  });
+  return [...found.keys()]
+    .sort((a, b) => (best.get(a) ?? 0) - (best.get(b) ?? 0) || TIE_ORDER.indexOf(a) - TIE_ORDER.indexOf(b))
+    .map((id) => {
+      const list = (found.get(id) ?? []).sort((a, b) => a.r - b.r || a.at - b.at);
+      return {
+        id,
+        items: list.slice(0, MAX_PER_GROUP).map((x) => x.c),
+        more: Math.max(0, list.length - MAX_PER_GROUP),
+      };
+    });
+}
+
+export function step(index: number, by: 1 | -1, count: number): number {
+  if (count <= 0) return 0;
+  return (index + by + count) % count;
+}
+
+export const RECENTS_PREF = "command.recents";
+
+export function readRecents(stored: string | null): string[] {
+  if (!stored) return [];
+  try {
+    const value: unknown = JSON.parse(stored);
+    if (!Array.isArray(value)) return [];
+    return value.filter((v): v is string => typeof v === "string").slice(0, MAX_RECENTS);
+  } catch {
+    return [];
+  }
+}
+
+export function pushRecent(recents: string[], id: string): string[] {
+  return [id, ...recents.filter((r) => r !== id)].slice(0, MAX_RECENTS);
+}
+
+export function isApple(nav: { platform?: string; userAgent?: string } = navigator): boolean {
+  return /Mac|iPhone|iPad/i.test(nav.platform || nav.userAgent || "");
+}
+
+export function openKeys(apple = isApple()): string[] {
+  return apple ? ["⌘", "K"] : ["Ctrl", "K"];
+}
+
+export function opensMenu(
+  e: { key: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean },
+  apple = isApple(),
+): boolean {
+  if (e.key.toLowerCase() !== "k" || e.altKey || e.shiftKey) return false;
+  return apple ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+}

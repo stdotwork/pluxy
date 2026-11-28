@@ -2,15 +2,18 @@
 // by the theme's layout options. A host build passes the pages it offers and what the status
 // block says; the shell knows nothing else about them.
 
-import type { VNode } from "preact";
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Fragment, type VNode } from "preact";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api } from "./api";
+import { CommandMenu, canRefresh } from "./command";
+import { isApple, openKeys, opensMenu } from "./commands";
 import { DESTINATIONS, destinationHome, type PageDef, place } from "./destinations";
 import { ExtensionPage, type ExtensionPageProps } from "./extensions/page";
 import { Focus, FocusBarContext, FocusedContext, FocusGround } from "./focus";
 import { destinationLabel, Frame, type FrameLink, type FrameStatus } from "./frame";
 import type { Host, Reply } from "./host";
 import { Icon } from "./icons";
+import { expireWindows } from "./parts/hooks";
 import { PrivacyContext, type PrivacyState, privacyMasks, usePrivacyOn } from "./privacy";
 import { rich, strings } from "./strings";
 import type { ThemeState } from "./theme/state";
@@ -349,6 +352,10 @@ export function Shell(props: {
   }, [pages]);
 
   const active = pages.find((p) => p.id === page);
+  const unnamed = location.hash.replace(/^#\/?/, "") === "";
+  const ground = hasSetup && setupOffered && !gate.answered && !gateLate && unnamed;
+  const focusedSetup = page === SETUP_PAGE && gate.first === true && !!active;
+  const framed = !ground && !focusedSetup;
   const brand = props.brand ?? "pluxy";
   const title = active && signedIn ? `${active.title} · ${brand}` : brand;
   useEffect(() => {
@@ -370,6 +377,29 @@ export function Shell(props: {
     rootRef.current?.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
     setAnnounced(title);
   }, [page, signedIn, title]);
+
+  const [menu, setMenu] = useState<"keyboard" | "pointer">();
+  useLayoutEffect(() => {
+    if (!signedIn || !framed) return setMenu(undefined);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.repeat || !opensMenu(e)) return;
+      if (document.querySelector('dialog[open], [data-part="dialog"], [data-part="command"]')) return;
+      e.preventDefault();
+      setMenu("keyboard");
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [signedIn, framed]);
+
+  const [shownAgain, setShownAgain] = useState(0);
+  const refreshPage = useCallback(() => {
+    const again = () => {
+      expireWindows();
+      setShownAgain((n) => n + 1);
+    };
+    for (const guard of leaveGuards) if (guard(again)) return;
+    again();
+  }, []);
 
   const placed = useMemo(() => place(pages, page), [pages, page]);
   const destinations = useMemo(
@@ -397,8 +427,7 @@ export function Shell(props: {
     );
   }
 
-  const unnamed = location.hash.replace(/^#\/?/, "") === "";
-  if (hasSetup && setupOffered && !gate.answered && !gateLate && unnamed) {
+  if (ground) {
     return (
       <div class="shell" data-part="shell">
         <FocusGround />
@@ -406,7 +435,7 @@ export function Shell(props: {
     );
   }
 
-  if (page === SETUP_PAGE && gate.first === true && active) {
+  if (focusedSetup && active) {
     return (
       <KitContext.Provider value={kit}>
         <PrivacyContext.Provider value={masks}>
@@ -455,10 +484,21 @@ export function Shell(props: {
           page={page}
           rootRef={rootRef}
           announced={announced}
+          search={{ open: setMenu, keys: openKeys(), shortcut: isApple() ? "Meta+K" : "Control+K" }}
           headerEnd={<NamesHiddenButton privacy={privacy} />}
         >
-          {active?.render()}
+          <Fragment key={shownAgain}>{active?.render()}</Fragment>
         </Frame>
+        {menu && (
+          <CommandMenu
+            by={menu}
+            pages={pages}
+            page={page}
+            address={host.address}
+            onRefresh={canRefresh(page) ? refreshPage : undefined}
+            onClose={() => setMenu(undefined)}
+          />
+        )}
       </PrivacyContext.Provider>
     </KitContext.Provider>
   );
