@@ -15,20 +15,15 @@ import (
 	"github.com/coder/websocket"
 )
 
-// payloadWSUpstream is a fake Codex upstream that records every message each WebSocket receives,
-// as the bytes that arrived. It answers a response.create with a short reply. When the turn's
-// input text is "hold" it stops after the first event and waits for the next message on the socket
-// (the client's interrupt), then finishes the reply; any other message is recorded and not
-// answered. When it is "drop" the upstream closes the socket after the reply.
 type payloadWSUpstream struct {
 	*httptest.Server
-	replies wsUpstream // only its reply() is used
+	replies wsUpstream
 
 	mu       sync.Mutex
-	messages [][]byte // every message received, in order
+	messages [][]byte
 	sockets  int
 	posts    int
-	ended    int // sockets whose handler returned
+	ended    int
 }
 
 func newPayloadWSUpstream(t *testing.T) *payloadWSUpstream {
@@ -106,7 +101,6 @@ func newPayloadWSUpstream(t *testing.T) *payloadWSUpstream {
 	return u
 }
 
-// received returns the messages received so far, each decoded.
 func (u *payloadWSUpstream) received(t *testing.T) (raw [][]byte, decoded []map[string]any) {
 	t.Helper()
 	u.mu.Lock()
@@ -122,9 +116,6 @@ func (u *payloadWSUpstream) received(t *testing.T) (raw [][]byte, decoded []map[
 	return raw, decoded
 }
 
-// wsTurnWithTools is a Responses WebSocket turn carrying the tools of the old engine's oracle case
-// "example filter codex flat tools, two patches: first only" (sdk/payload/testdata/cases.json),
-// each with a description so the tools can be told apart.
 func wsTurnWithTools(text string) map[string]any {
 	m := wsCreate(text, "")
 	tool := func(name, desc string) map[string]any {
@@ -135,8 +126,6 @@ func wsTurnWithTools(text string) map[string]any {
 	return m
 }
 
-// descriptions returns the descriptions of a message's function tools (those with a name; the
-// extension adds an image_generation tool of its own), in order.
 func descriptions(m map[string]any) []string {
 	var out []string
 	tools, _ := m["tools"].([]any)
@@ -149,13 +138,6 @@ func descriptions(m map[string]any) []string {
 	return out
 }
 
-// The check of the slice that gives payload rules to turns on an upstream WebSocket: the
-// response.create that goes upstream has the rules applied to it once, whether it is a socket's
-// first turn or a later one, and a message that is no turn (the client's interrupt) goes through
-// as it is. The rules are the example config's Codex ones (core/config.example.yaml):
-// reasoning.effort "high" for gpt-* and the filter of the first apply_patch tool, whose expected
-// result is the oracle case's: of two apply_patch tools only the second is left, so applying the
-// filter twice would leave none.
 func TestPayloadWebSocketTurns(t *testing.T) {
 	u := newPayloadWSUpstream(t)
 	base := runCore(t, map[string]any{
@@ -192,7 +174,6 @@ func TestPayloadWebSocketTurns(t *testing.T) {
 		}
 	}
 
-	// A third turn is interrupted while it runs: the interrupt goes upstream as the client sent it.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	hold, _ := json.Marshal(wsTurnWithTools("hold"))
@@ -249,11 +230,6 @@ func TestPayloadWebSocketTurns(t *testing.T) {
 	}
 }
 
-// The response a turn continues is read from the message as it goes out, after the rules: a rule
-// that removes previous_response_id makes the turn continue nothing. The upstream closes the
-// socket the first turn ran on, so a turn that still named a previous response would be refused
-// with previous_response_not_found; with the rule it names none, connects again and completes.
-// An extension that read the response before applying the rules would refuse it.
 func TestPayloadWebSocketRuleRemovesPreviousResponse(t *testing.T) {
 	u := newPayloadWSUpstream(t)
 	base := runCore(t, map[string]any{
@@ -282,7 +258,6 @@ func TestPayloadWebSocketRuleRemovesPreviousResponse(t *testing.T) {
 	if first["type"] != "response.completed" {
 		t.Fatalf("first turn ended with %v", first)
 	}
-	// Wait until the upstream has closed the socket, then a moment for the extension to see it end.
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		u.mu.Lock()
 		ended := u.ended
@@ -312,10 +287,6 @@ func TestPayloadWebSocketRuleRemovesPreviousResponse(t *testing.T) {
 	}
 }
 
-// A turn core sends upstream as an HTTP call (the account takes no WebSocket) gets the rules once,
-// from sdk.Upstream, as a session turn gets them once from sdk.ApplyPayload. The rules are those
-// of TestPayloadWebSocketTurns: of the two apply_patch tools, applying the filter twice would
-// leave neither, and not applying it would leave both.
 func TestPayloadWebSocketTurnsOverHTTP(t *testing.T) {
 	u := newWSUpstream(t)
 	base := runCore(t, map[string]any{
@@ -367,11 +338,6 @@ func TestPayloadWebSocketTurnsOverHTTP(t *testing.T) {
 	}
 }
 
-// An account that names its model differently from the client (an alias) is sent the upstream
-// name, and the payload rules written for the upstream name apply to it, on a WebSocket turn as
-// on POST /v1/responses: the turn takes the request the router made for the account, over an
-// upstream session and as an HTTP call alike. The client asks for "my-gpt"; the account serves
-// it as "gpt-test", and the rule matches only "gpt-test".
 func TestPayloadAndUpstreamModelOfAliasedAccount(t *testing.T) {
 	rules := map[string]any{
 		"override": []any{map[string]any{
@@ -432,7 +398,6 @@ func TestPayloadAndUpstreamModelOfAliasedAccount(t *testing.T) {
 		if first["type"] != "response.completed" {
 			t.Fatalf("the first turn ended with %v", first)
 		}
-		// The second turn continues the first: it goes as an HTTP call with the whole conversation.
 		second := wsCreate("two", responseID(first))
 		second["model"] = "my-gpt"
 		if m := wsTurn(t, c, second); m["type"] != "response.completed" {
@@ -456,7 +421,6 @@ func TestPayloadAndUpstreamModelOfAliasedAccount(t *testing.T) {
 		if first["type"] != "response.completed" {
 			t.Fatalf("the first turn ended with %v", first)
 		}
-		// The second turn continues the first on the same session.
 		second := wsCreate("two", responseID(first))
 		second["model"] = "my-gpt"
 		if m := wsTurn(t, c, second); m["type"] != "response.completed" {

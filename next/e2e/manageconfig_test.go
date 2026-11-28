@@ -20,14 +20,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// The management calls for the config file, the client keys, the management key and the
-// settings, driven over HTTP against the real core binary.
-
 const secondClientKey = "second-client-key-e2e"
 
 var placeholderText = regexp.MustCompile(`pluxy-redacted-[0-9a-f]{24}`)
 
-// mcore is a running core whose config file the management API edits.
 type mcore struct {
 	base, path string
 	yaml       bool
@@ -43,9 +39,6 @@ func formats() []struct {
 	}{{"json", false}, {"yaml", true}}
 }
 
-// startManaged runs core with the config file in the given format, one account on a fake
-// upstream, the management API on, and these client keys (default: clientKey and
-// secondClientKey). The file watcher is off, so only the test's calls publish revisions.
 func startManaged(t *testing.T, isYAML bool, keys ...string) *mcore {
 	t.Helper()
 	u := answeringUpstream(t)
@@ -93,8 +86,6 @@ func startManaged(t *testing.T, isYAML bool, keys ...string) *mcore {
 	return c
 }
 
-// mcall sends a management request with key as the bearer token (none when empty). A body
-// that is a string is sent as it is, else as JSON.
 func mcall(t *testing.T, base, key, method, path string, body any) (int, []byte) {
 	t.Helper()
 	var r io.Reader
@@ -133,7 +124,6 @@ func (c *mcore) call(t *testing.T, method, path string, body any) (int, []byte) 
 	return mcall(t, c.base, managementKey, method, path, body)
 }
 
-// expect sends a request and fails unless the status is want; it returns the reply body.
 func (c *mcore) expect(t *testing.T, want int, method, path string, body any) []byte {
 	t.Helper()
 	code, b := c.call(t, method, path, body)
@@ -183,7 +173,6 @@ func errorCode(t *testing.T, body []byte) string {
 	return e.Error.Code
 }
 
-// chatStatus sends a chat request with key and returns the status.
 func chatStatus(t *testing.T, base, key string) int {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -203,8 +192,6 @@ func wantNoSecrets(t *testing.T, what, text string, secrets ...string) {
 	}
 }
 
-// unchanged checks, after a call that must change nothing, that the file and the revisions
-// are as they were.
 type snapshot struct {
 	file string
 	st   coreStatus
@@ -258,10 +245,8 @@ func TestManageConfigRead(t *testing.T) {
 					t.Errorf("line count changed:\n%s", r.Content)
 				}
 			}
-			// The raw reply must not hold a secret in any spelling either.
 			_, raw := c.call(t, http.MethodGet, "/config", nil)
 			wantNoSecrets(t, "GET /config reply", string(raw), managedSecrets...)
-			// The same secret shows the same placeholder in a second read.
 			if again := c.config(t); again.Content != r.Content {
 				t.Error("two reads of an unchanged file differ")
 			}
@@ -282,20 +267,15 @@ func TestManageConfigNeedsManagementKey(t *testing.T) {
 				t.Errorf("%s %s with key %q: status %d, want 401: %s", call.method, call.path, key, code, b)
 			}
 		}
-		// The right key clears the count, so these three failures never add up to the five that
-		// block this address.
 		if code, b := mcall(t, c.base, managementKey, http.MethodGet, "/status", nil); code != http.StatusOK {
 			t.Fatalf("GET /status with the management key: %d %s", code, b)
 		}
 	}
-	// A rejected call changed nothing: the keys still work.
 	if code := chatStatus(t, c.base, clientKey); code != http.StatusOK {
 		t.Errorf("chat after rejected calls: %d", code)
 	}
 }
 
-// edit helpers: the listen setting is "127.0.0.1:0" in the JSON file and a host and port in
-// the config.yaml.
 func (c *mcore) hostLine() string {
 	if c.yaml {
 		return "  host: 127.0.0.1\n"
@@ -338,8 +318,6 @@ func TestManageConfigValidate(t *testing.T) {
 				}
 			})
 			if f.yaml {
-				// A secret given by an alias back into its own anchor, or by a chain of anchors
-				// that each use the one before twice, is refused, and core keeps running.
 				var chain strings.Builder
 				chain.WriteString("a0: &a0 [fake-chain]\n")
 				for i := 1; i <= 40; i++ {
@@ -361,8 +339,6 @@ func TestManageConfigValidate(t *testing.T) {
 			t.Run("a bad routing value", func(t *testing.T) {
 				var bad string
 				if f.yaml {
-					// A strategy name the file does not know is only a notice there; a value of the
-					// wrong type is refused.
 					bad = strings.Replace(r.Content, "routing:\n", "routing:\n  retry:\n    max-retry-credentials: [not, a, number]\n", 1)
 				} else {
 					from, to := c.strategyLine("no-such-strategy")
@@ -380,7 +356,6 @@ func TestManageConfigValidate(t *testing.T) {
 				} else {
 					bad = replaceOnce(t, r.Content, c.hostLine(), `"listen": "127.0.0.1:1"`)
 				}
-				// A new address is no mistake: pluxy serves on it from its next start, and says so.
 				code, v, raw := validate(bad)
 				if code != 200 || !v.Valid || !strings.Contains(raw, "next time pluxy starts") {
 					t.Errorf("status %d: %s", code, raw)
@@ -426,7 +401,6 @@ func TestManageConfigValidate(t *testing.T) {
 	}
 }
 
-// portOf returns the port in a config.yaml's server section.
 func portOf(t *testing.T, file string) string {
 	t.Helper()
 	m := regexp.MustCompile(`(?m)^  port: (\d+)$`).FindStringSubmatch(file)
@@ -456,7 +430,6 @@ func TestManageConfigPut(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			// The file holds the edit and the real secrets, never a placeholder.
 			got := c.file(t)
 			if got != want {
 				t.Errorf("config file:\n%s\nwant:\n%s", got, want)
@@ -474,7 +447,6 @@ func TestManageConfigPut(t *testing.T) {
 			}
 			wantNoSecrets(t, "PUT /config reply", reply.Content, managedSecrets...)
 
-			// A new revision is active, with the file's hash; desired caught up and has no error.
 			st := status(t, c.base)
 			if st.Active.Revision != before.Active.Revision+1 || st.Active.Hash != sha256Of(got) {
 				t.Errorf("active = %+v, was %+v; want the next revision with hash %s", st.Active, before.Active, sha256Of(got))
@@ -483,7 +455,6 @@ func TestManageConfigPut(t *testing.T) {
 				t.Errorf("desired = %+v, active = %+v", st.Desired, st.Active)
 			}
 
-			// The change is live, and the keys the placeholders stood for still work.
 			for _, k := range []string{clientKey, secondClientKey} {
 				if code := chatStatus(t, c.base, k); code != http.StatusOK {
 					t.Errorf("chat with %s after the write: %d", k, code)
@@ -498,7 +469,6 @@ func TestManageConfigPut(t *testing.T) {
 				t.Errorf("settings strategy = %q, %v", set.Routing.Strategy, err)
 			}
 
-			// The old hash is stale now.
 			after := c.snap(t)
 			b := c.expect(t, http.StatusConflict, http.MethodPut, "/config", map[string]string{"content": r.Content, "base_hash": r.Hash})
 			if errorCode(t, b) != "conflict" {
@@ -506,7 +476,6 @@ func TestManageConfigPut(t *testing.T) {
 			}
 			c.wantSame(t, after, "a write with a stale base_hash")
 
-			// So is a placeholder core does not know.
 			fresh := c.config(t)
 			unknown := strings.Replace(fresh.Content, placeholderText.FindString(fresh.Content), "pluxy-redacted-000000000000000000000000", 1)
 			c.expect(t, http.StatusConflict, http.MethodPut, "/config", map[string]string{"content": unknown, "base_hash": fresh.Hash})
@@ -544,11 +513,9 @@ func TestManageConfigPutRefusedDocument(t *testing.T) {
 					t.Errorf("%s left an error on desired: %+v", name, st.Desired)
 				}
 			}
-			// Core went on serving.
 			if code := chatStatus(t, c.base, clientKey); code != http.StatusOK {
 				t.Errorf("chat after refused writes: %d", code)
 			}
-			// And a good write still works afterwards.
 			from, to := c.strategyLine("fill-first")
 			c.expect(t, http.StatusOK, http.MethodPut, "/config", map[string]string{"content": replaceOnce(t, r.Content, from, to), "base_hash": r.Hash})
 		})
@@ -572,7 +539,6 @@ func (c *mcore) keys(t *testing.T) []keyView {
 	return r.Keys
 }
 
-// mask is what a key of 8 or more characters shows.
 func mask(k string) string { return k[:2] + "******" + k[len(k)-2:] }
 
 func TestManageClientKeys(t *testing.T) {
@@ -580,7 +546,6 @@ func TestManageClientKeys(t *testing.T) {
 		t.Run(f.name, func(t *testing.T) {
 			c := startManaged(t, f.yaml, clientKey, secondClientKey, "short")
 
-			// Listed masked, and never whole.
 			_, raw := c.call(t, http.MethodGet, "/client-keys", nil)
 			wantNoSecrets(t, "GET /client-keys", string(raw), clientKey, secondClientKey, "short")
 			listed := c.keys(t)
@@ -595,7 +560,6 @@ func TestManageClientKeys(t *testing.T) {
 				t.Errorf("keys = %+v, want masks %q, %q and a fully hidden short key", listed, mask(clientKey), mask(secondClientKey))
 			}
 
-			// Add one: the value is shown once and works at once.
 			rev := status(t, c.base).Active.Revision
 			var added struct {
 				Key   keyView `json:"key"`
@@ -626,7 +590,6 @@ func TestManageClientKeys(t *testing.T) {
 			}
 			c.expect(t, http.StatusOK, http.MethodGet, "/config", nil)
 
-			// Remove it: 204, and the key is refused from then on; the others work.
 			c.expect(t, http.StatusNoContent, http.MethodDelete, "/client-keys/"+added.Key.ID, nil)
 			if code := chatStatus(t, c.base, added.Value); code != http.StatusUnauthorized {
 				t.Errorf("chat with the removed key: %d, want 401", code)
@@ -643,7 +606,6 @@ func TestManageClientKeys(t *testing.T) {
 				t.Errorf("keys = %+v, want 3", c.keys(t))
 			}
 
-			// An ID no key has.
 			before := c.snap(t)
 			b := c.expect(t, http.StatusNotFound, http.MethodDelete, "/client-keys/"+added.Key.ID, nil)
 			if errorCode(t, b) != "not_found" {
@@ -702,11 +664,9 @@ func TestManageManagementKeyRotate(t *testing.T) {
 			if f.yaml && (strings.Count(disk, "secret-key:") != 1 || !strings.Contains(disk, "# how accounts are picked")) {
 				t.Errorf("config file after rotation:\n%s", disk)
 			}
-			// Client keys are not the management key, and still work.
 			if code := chatStatus(t, c.base, clientKey); code != http.StatusOK {
 				t.Errorf("chat after rotation: %d", code)
 			}
-			// The redaction follows the new key.
 			code, b := mcall(t, c.base, rot.Value, http.MethodGet, "/config", nil)
 			if code != http.StatusOK {
 				t.Fatalf("GET /config: %d %s", code, b)
@@ -756,13 +716,10 @@ func TestManageSettings(t *testing.T) {
 		t.Run(f.name, func(t *testing.T) {
 			c := startManaged(t, f.yaml)
 			s := c.settings(t)
-			// A config.yaml that sets no rounds gets today's default of none; a JSON config
-			// leaves rounds to this core's rules.
 			wantRounds := s.Routing.Retry.RequestRetry == nil
 			if f.yaml {
 				wantRounds = s.Routing.Retry.RequestRetry != nil && *s.Routing.Retry.RequestRetry == 0
 			}
-			// Session affinity is on in a JSON config and off in a config.yaml, which keeps today's default.
 			if s.Routing.Strategy != "round-robin" || s.Routing.SessionAffinity == f.yaml || s.Routing.SessionAffinityTTL != "1h" || !wantRounds ||
 				s.Routing.Retry.MaxRetryCredentials != 0 || s.Routing.Retry.MaxRetryInterval != 0 || s.Routing.Cooldown.DisableCooling || s.Routing.Cooldown.TransientErrorCooldownSeconds != 0 ||
 				s.Routing.Cooldown.QuotaResponseMode != "retryable" || s.TokenCountEstimate == nil || !*s.TokenCountEstimate {
@@ -786,7 +743,6 @@ func TestManageSettings(t *testing.T) {
 				t.Errorf("active = %+v after the patch, was revision %d", st.Active, rev)
 			}
 
-			// The file holds them under its own names.
 			if f.yaml {
 				var doc struct {
 					Routing struct {
@@ -830,7 +786,6 @@ func TestManageSettings(t *testing.T) {
 				}
 			}
 
-			// The estimate setting is a top-level key in both files, under its JSON name.
 			wantEstimate := `"token_count_estimate": false`
 			if f.yaml {
 				wantEstimate = "token_count_estimate: false"
@@ -843,7 +798,6 @@ func TestManageSettings(t *testing.T) {
 				t.Errorf("token_count_estimate = %v after turning it on", got)
 			}
 
-			// Weighted round robin is written by the file's own name for it, and read back by ours.
 			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"routing": {"strategy": "weighted-round-robin"}}`)
 			if got := c.settings(t).Routing.Strategy; got != "weighted-round-robin" {
 				t.Errorf("strategy = %q", got)
@@ -856,7 +810,6 @@ func TestManageSettings(t *testing.T) {
 				t.Errorf("file lacks %q:\n%s", wantInFile, c.file(t))
 			}
 
-			// Turned off again.
 			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"routing": {"session-affinity": false}}`)
 			if c.settings(t).Routing.SessionAffinity {
 				t.Error("session affinity is still on")
@@ -899,8 +852,6 @@ func TestManageSettingsRefusals(t *testing.T) {
 				c.wantSame(t, before, name)
 			}
 			if !f.yaml {
-				// Affinity is on in the JSON config until it says off, so a ttl alone is fine. Once
-				// it is off the ttl, which lives in session_affinity, needs it on.
 				c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"routing": {"session-affinity-ttl": "2h"}}`)
 				c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"routing": {"session-affinity": false}}`)
 				before = c.snap(t)
@@ -917,7 +868,6 @@ func TestManageSettingsRefusals(t *testing.T) {
 	}
 }
 
-// labelOf returns the label GET /client-keys shows for the key with this mask.
 func (c *mcore) labelOf(t *testing.T, masked string) string {
 	t.Helper()
 	for _, k := range c.keys(t) {
@@ -929,9 +879,6 @@ func (c *mcore) labelOf(t *testing.T, masked string) string {
 	return ""
 }
 
-// A client key can have a name: set when the key is made or later, cleared again, kept in the
-// config file beside the keys (never inside them), shown by GET /config, recorded on the usage
-// events of the key's requests, and removed with the key.
 func TestManageClientKeyLabels(t *testing.T) {
 	for _, f := range formats() {
 		t.Run(f.name, func(t *testing.T) {
@@ -940,7 +887,6 @@ func TestManageClientKeyLabels(t *testing.T) {
 				t.Errorf("keys without a name show a label: %s", raw)
 			}
 
-			// A new key takes a name, trimmed.
 			var added struct {
 				Key   keyView `json:"key"`
 				Value string  `json:"value"`
@@ -962,7 +908,6 @@ func TestManageClientKeyLabels(t *testing.T) {
 				t.Errorf("comments lost:\n%s", disk)
 			}
 
-			// Its requests are recorded under the name; a key without one records none.
 			if code := chatStatus(t, c.base, added.Value); code != http.StatusOK {
 				t.Fatalf("chat with the named key: %d", code)
 			}
@@ -975,7 +920,6 @@ func TestManageClientKeyLabels(t *testing.T) {
 				t.Errorf("events: %s", raw)
 			}
 
-			// PATCH names an existing key and, with null or "", clears the name.
 			first := c.keys(t)[0]
 			var patched keyView
 			if err := json.Unmarshal(c.expect(t, http.StatusOK, http.MethodPatch, "/client-keys/"+first.ID, map[string]string{"label": "Codex"}), &patched); err != nil {
@@ -993,7 +937,6 @@ func TestManageClientKeyLabels(t *testing.T) {
 			if p, raw = c.usageEvents(t, ""); len(p.Events) != 3 || p.Events[2].Label != "Codex" {
 				t.Errorf("events after renaming: %s", raw)
 			}
-			// It shows in GET /config, which holds no secret.
 			cfg := c.config(t)
 			if !strings.Contains(cfg.Content, "Codex") || !strings.Contains(cfg.Content, first.ID) {
 				t.Errorf("GET /config hides the labels:\n%s", cfg.Content)
@@ -1010,7 +953,6 @@ func TestManageClientKeyLabels(t *testing.T) {
 				}
 			}
 
-			// Refused: nothing changes.
 			before := c.snap(t)
 			for name, body := range map[string]any{
 				"65 characters": map[string]string{"label": strings.Repeat("x", 65)},
@@ -1032,11 +974,9 @@ func TestManageClientKeyLabels(t *testing.T) {
 				t.Errorf("unknown ID: %s", b)
 			}
 			c.wantSame(t, before, "naming an unknown ID")
-			// A label of exactly 64 characters is fine.
 			c.expect(t, http.StatusOK, http.MethodPatch, "/client-keys/"+first.ID, map[string]string{"label": strings.Repeat("é", 64)})
 			c.expect(t, http.StatusOK, http.MethodPatch, "/client-keys/"+first.ID, map[string]any{"label": nil})
 
-			// An old client's POST (no body, or {}) makes a key with no name.
 			for _, body := range []any{nil, "{}"} {
 				var plain struct {
 					Key keyView `json:"key"`
@@ -1050,14 +990,12 @@ func TestManageClientKeyLabels(t *testing.T) {
 				c.expect(t, http.StatusNoContent, http.MethodDelete, "/client-keys/"+plain.Key.ID, nil)
 			}
 
-			// A person edits the file: a name changed by hand is read on the next write.
 			edited := c.config(t)
 			c.expect(t, http.StatusOK, http.MethodPut, "/config", map[string]string{"content": replaceOnce(t, edited.Content, "Claude Code", "Typed by hand"), "base_hash": edited.Hash})
 			if got := c.labelOf(t, mask(added.Value)); got != "Typed by hand" {
 				t.Errorf("label read from the hand-edited file = %q\n%s", got, c.file(t))
 			}
 
-			// Removing a key removes its name, and only its name.
 			c.expect(t, http.StatusOK, http.MethodPatch, "/client-keys/"+first.ID, map[string]string{"label": "Codex"})
 			c.expect(t, http.StatusNoContent, http.MethodDelete, "/client-keys/"+added.Key.ID, nil)
 			disk = c.file(t)
@@ -1073,8 +1011,6 @@ func TestManageClientKeyLabels(t *testing.T) {
 	}
 }
 
-// A label that is a client key or the management key is refused, as the label of any key: labels
-// are listed by GET /client-keys and recorded on usage events.
 func TestManageClientKeyLabelsRefusesKeys(t *testing.T) {
 	for _, f := range formats() {
 		t.Run(f.name, func(t *testing.T) {
@@ -1101,15 +1037,10 @@ func TestManageClientKeyLabelsRefusesKeys(t *testing.T) {
 	}
 }
 
-// A label that a config.yaml sets through an alias or a merge key cannot be set or cleared in
-// place: PATCH refuses with 422 and a message saying to edit the file, and writes nothing, where
-// it used to answer 200 and leave the label as it was.
 func TestManageClientKeyLabelsThroughAliasOrMerge(t *testing.T) {
 	cases := []struct {
-		name  string
-		block func(id string) string
-		// freeKey: another key's label can still be set, as the file holds no mapping of labels
-		// that is another's.
+		name    string
+		block   func(id string) string
 		freeKey bool
 	}{
 		{"an alias for the labels", func(id string) string { return "x-labels: &l\n  " + id + ": Shared\nclient_key_labels: *l\n" }, false},
@@ -1143,12 +1074,10 @@ func TestManageClientKeyLabelsThroughAliasOrMerge(t *testing.T) {
 				}
 			}
 			if !tc.freeKey {
-				// Nothing can be added to labels that are another mapping.
 				c.expect(t, http.StatusUnprocessableEntity, http.MethodPatch, "/client-keys/"+second.ID, map[string]string{"label": "Two"})
 				c.expect(t, http.StatusUnprocessableEntity, http.MethodPost, "/client-keys", map[string]string{"label": "Two"})
 				c.wantSame(t, before, "naming a key beside aliased labels")
 			} else {
-				// Another key's own label is set in place, and the reply is what is stored.
 				var patched keyView
 				if err := json.Unmarshal(c.expect(t, http.StatusOK, http.MethodPatch, "/client-keys/"+second.ID, map[string]string{"label": " Two "}), &patched); err != nil {
 					t.Fatal(err)
@@ -1158,14 +1087,11 @@ func TestManageClientKeyLabelsThroughAliasOrMerge(t *testing.T) {
 				}
 				c.expect(t, http.StatusOK, http.MethodPatch, "/client-keys/"+second.ID, map[string]any{"label": nil})
 			}
-			// A key whose label is set through an alias or merge can still be removed.
 			c.expect(t, http.StatusNoContent, http.MethodDelete, "/client-keys/"+first.ID, nil)
 		})
 	}
 }
 
-// A body is one JSON object: data after it is refused (400), also by the calls that refuse
-// unknown fields, which used to read only the first object.
 func TestManageBodiesAreOneObject(t *testing.T) {
 	c := startManaged(t, false)
 	first := c.keys(t)[0]
@@ -1184,11 +1110,9 @@ func TestManageBodiesAreOneObject(t *testing.T) {
 		}
 	}
 	c.wantSame(t, before, "bodies with data after the object")
-	// White space after the object is fine.
 	c.expect(t, http.StatusOK, http.MethodPatch, "/client-keys/"+first.ID, "{\"label\":\"A\"}\n \t")
 }
 
-// A label in the file that is not a valid name is refused like any invalid setting.
 func TestManageClientKeyLabelsRefusesBadFile(t *testing.T) {
 	c := startManaged(t, false)
 	first := c.keys(t)[0]
@@ -1203,9 +1127,6 @@ func TestManageClientKeyLabelsRefusesBadFile(t *testing.T) {
 	}
 }
 
-// The settings the Config page saves for reaching pluxy from another computer: remote management,
-// written where each file format keeps it, and a new listen address, kept in the file until pluxy
-// restarts while the running pluxy keeps its own.
 func TestManageSettingsRemoteAccess(t *testing.T) {
 	t.Parallel()
 	for _, f := range formats() {
@@ -1232,7 +1153,6 @@ func TestManageSettingsRemoteAccess(t *testing.T) {
 			if after.Listen != s.Listen || !strings.HasPrefix(after.ListenAfterRestart, "0.0.0.0:") {
 				t.Errorf("after saving a new address: listen %q (was %q), after restart %q", after.Listen, s.Listen, after.ListenAfterRestart)
 			}
-			// The running pluxy still answers, on the address it has.
 			c.expect(t, http.StatusOK, http.MethodGet, "/status", nil)
 		})
 	}

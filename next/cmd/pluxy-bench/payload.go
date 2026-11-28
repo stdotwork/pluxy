@@ -7,18 +7,15 @@ import (
 	"strings"
 )
 
-const reqIDTokenLen = 8 // 8 hex digits inside "bm-req:<8-hex>;"
+const reqIDTokenLen = 8
 
 var placeholderToken = []byte("bm-req:" + strings.Repeat("0", reqIDTokenLen) + ";")
 
-// RequestTemplate holds a pre-serialized JSON body with the exact byte offset of the
-// 8-character request ID inside "bm-req:<8-hex>;".
 type RequestTemplate struct {
 	raw      []byte
 	idOffset int
 }
 
-// Materialize returns a copy of the template with reqID (exactly 8 hex bytes) stamped in place.
 func (t *RequestTemplate) Materialize(reqID string) []byte {
 	out := make([]byte, len(t.raw))
 	copy(out, t.raw)
@@ -57,8 +54,6 @@ func benchTools() []benchTool {
 	return tools
 }
 
-// BuildMessagesTemplate builds a deterministic Anthropic Messages JSON request body sized to
-// approximately targetKB kilobytes, with "bm-req:<8-hex>;" in the final user message.
 func BuildMessagesTemplate(model string, stream bool, targetKB int) (*RequestTemplate, error) {
 	tools := make([]map[string]any, 0, 20)
 	for _, tl := range benchTools() {
@@ -82,7 +77,6 @@ func BuildMessagesTemplate(model string, stream bool, targetKB int) (*RequestTem
 		{"role": "assistant", "content": "Let me review the transport configuration and buffering across the server and openai-compatible extension."},
 	}
 
-	// Build base without padding first to measure how much deterministic turn padding is needed.
 	makeDoc := func(pad string) ([]byte, error) {
 		msgs := make([]map[string]any, 0, len(messages)+2)
 		msgs = append(msgs, messages...)
@@ -141,8 +135,6 @@ func BuildMessagesTemplate(model string, stream bool, targetKB int) (*RequestTem
 	}, nil
 }
 
-// BuildChatTemplate builds a deterministic OpenAI Chat Completions JSON request body matching
-// the Messages template content, for the Chat-direct baseline.
 func BuildChatTemplate(model string, stream bool, targetKB int) (*RequestTemplate, error) {
 	tools := make([]map[string]any, 0, 20)
 	for _, tl := range benchTools() {

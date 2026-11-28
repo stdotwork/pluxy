@@ -1,11 +1,5 @@
 package e2e
 
-// Bug-class tro-codex-websocket-bridge-bugs: what a Codex client over the Responses WebSocket
-// gets from core when the account's upstream holds no socket state, so core merges the
-// transcript into every turn. The tests follow the public CLIProxyAPI issues the scan class
-// lists: duplicate input[].id after the merge (share#3603) and a prewarm (generate: false)
-// reaching the upstream (#1901).
-
 import (
 	"encoding/json"
 	"fmt"
@@ -17,10 +11,6 @@ import (
 	"testing"
 )
 
-// verifyCodexWSUpstream is a fake Codex upstream at /v1/responses. It answers each POST with a
-// streamed Responses reply and keeps every request body it received. The first reply is a
-// function_call item with the id fc-dup and the call id call-1, as an upstream's tool call; later
-// replies are plain assistant messages.
 type verifyCodexWSUpstream struct {
 	*httptest.Server
 	mu     sync.Mutex
@@ -49,7 +39,6 @@ func newVerifyCodexWSUpstream(t *testing.T) *verifyCodexWSUpstream {
 	return u
 }
 
-// verifyCodexWSReply returns the stream events of the nth reply.
 func verifyCodexWSReply(n int) [][]byte {
 	id := fmt.Sprintf("resp_%d", n)
 	var item map[string]any
@@ -75,15 +64,12 @@ func verifyCodexWSReply(n int) [][]byte {
 	return out
 }
 
-// received returns the request bodies the upstream got so far.
 func (u *verifyCodexWSUpstream) received() [][]byte {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	return append([][]byte(nil), u.bodies...)
 }
 
-// verifyCodexWSStart runs core with one Codex account on u, whose upstream WebSocket is off:
-// core sends each of the socket's turns as an HTTP request carrying the whole conversation.
 func verifyCodexWSStart(t *testing.T, u *verifyCodexWSUpstream) string {
 	t.Helper()
 	return runCore(t, map[string]any{
@@ -102,13 +88,11 @@ func verifyCodexWSStart(t *testing.T, u *verifyCodexWSUpstream) string {
 	})
 }
 
-// verifyCodexWSMessage is a user message item with an id of its own.
 func verifyCodexWSMessage(id, text string) map[string]any {
 	return map[string]any{"type": "message", "id": id, "role": "user",
 		"content": []any{map[string]any{"type": "input_text", "text": text}}}
 }
 
-// verifyCodexWSRequest returns what the upstream got as input items.
 func verifyCodexWSRequest(t *testing.T, body []byte) (input []map[string]any, fields map[string]json.RawMessage) {
 	t.Helper()
 	var req struct {
@@ -123,7 +107,6 @@ func verifyCodexWSRequest(t *testing.T, body []byte) (input []map[string]any, fi
 	return req.Input, fields
 }
 
-// verifyCodexWSInputTexts returns the input_text of every user message in input.
 func verifyCodexWSInputTexts(input []map[string]any) []string {
 	var texts []string
 	for _, item := range input {
@@ -138,11 +121,6 @@ func verifyCodexWSInputTexts(input []map[string]any) []string {
 	return texts
 }
 
-// The client sends a function_call with the previous response's item id (fc-dup) but a new call
-// id (call-2), answered by its output; core merges that into the previous turn and the previous
-// response's output, which holds fc-dup with call-1. The merged request must carry every
-// input[].id once, keeping the copy the tool output answers: the Codex endpoint refuses the
-// request otherwise ("Duplicate item found with id fc-...").
 func TestVerifyCodexWebSocketMergeKeepsItemIDsUnique(t *testing.T) {
 	u := newVerifyCodexWSUpstream(t)
 	base := verifyCodexWSStart(t, u)
@@ -206,11 +184,8 @@ func TestVerifyCodexWebSocketMergeKeepsItemIDsUnique(t *testing.T) {
 	}
 }
 
-// Codex CLI warms a new socket up with a response.create carrying generate: false, then
-// continues the response id it got. The prewarm must cost no upstream request (the Codex client
-// sends it on every connection, and forwarding it spends a full turn or, on an endpoint without
-// generate, fails the prewarm), and the turn that continues the prewarm must still take the
-// prewarm's input with it, since that input never reached the upstream.
+// The Codex client sends it on every connection, and forwarding it spends a full turn or, on an
+// endpoint without generate, fails the prewarm.
 func TestVerifyCodexWebSocketWarmupCostsNoUpstreamRequest(t *testing.T) {
 	u := newVerifyCodexWSUpstream(t)
 	base := verifyCodexWSStart(t, u)

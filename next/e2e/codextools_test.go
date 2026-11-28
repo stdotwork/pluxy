@@ -14,22 +14,16 @@ import (
 	"testing"
 )
 
-// A Codex client's custom, namespace, additional_tools and client-run tool_search tools, through
-// a real core and the real extensions, against scripted Messages, GenerateContent and Chat
-// upstreams: what goes upstream and what the client gets back.
-
-// toolUpstream answers each request with one scripted function call, or with text when it has
-// none, in its wire format, streamed or not as it was asked.
 type toolUpstream struct {
 	*httptest.Server
-	wire string // chat, messages or gemini
+	wire string
 
 	mu     sync.Mutex
 	bodies []map[string]any
 
-	name   string // the function the model calls
-	args   string // its arguments, as JSON text
-	cutOff bool   // the reply ends on the token limit
+	name   string
+	args   string
+	cutOff bool
 }
 
 func newToolUpstream(t *testing.T, wire, name, args string, cutOff bool) *toolUpstream {
@@ -83,7 +77,6 @@ func writeSSE(w http.ResponseWriter, event string, data any) {
 	w.(http.Flusher).Flush()
 }
 
-// pieces cuts arguments in two, as a stream delivers them.
 func pieces(args string) []string {
 	if len(args) < 2 {
 		return []string{args}
@@ -124,8 +117,6 @@ func (u *toolUpstream) replyMessages(w http.ResponseWriter, streamed bool) {
 		stop = "max_tokens"
 	}
 	if !streamed {
-		// A non-streamed Messages reply holds the input as an object, so arguments that are not
-		// one arrive as the object an upstream would have parsed them into.
 		var input any = map[string]any{"partial": "x"}
 		_ = json.Unmarshal([]byte(u.args), &input)
 		w.Header().Set("Content-Type", "application/json")
@@ -152,8 +143,6 @@ func (u *toolUpstream) replyGemini(w http.ResponseWriter, streamed bool) {
 	if u.cutOff {
 		finish = "MAX_TOKENS"
 	}
-	// GenerateContent holds a call's arguments as an object, so arguments that are not one arrive
-	// as another shape.
 	var args any = map[string]any{"partial": "x"}
 	_ = json.Unmarshal([]byte(u.args), &args)
 	reply := map[string]any{"responseId": "resp-up", "modelVersion": "up",
@@ -168,7 +157,6 @@ func (u *toolUpstream) replyGemini(w http.ResponseWriter, streamed bool) {
 	writeSSE(w, "", reply)
 }
 
-// toolTargets are the real extensions, each with the upstream format it speaks.
 var toolTargets = []struct {
 	name, wire, manifest string
 	settings             func(url string) map[string]any
@@ -201,7 +189,6 @@ func startToolCore(t *testing.T, manifest string, settings map[string]any) strin
 	})
 }
 
-// sentToolNames reads the function names a request declared to its upstream.
 func sentToolNames(wire string, body map[string]any) []string {
 	var names []string
 	tools, _ := body["tools"].([]any)
@@ -226,7 +213,6 @@ func sentToolNames(wire string, body map[string]any) []string {
 	return names
 }
 
-// sentChoice reads the function names a request's tool choice names.
 func sentChoice(wire string, body map[string]any) []string {
 	switch wire {
 	case "chat":
@@ -257,7 +243,6 @@ type sentCall struct {
 	input map[string]any
 }
 
-// sentHistory reads a request's replayed calls and the results they got, by call ID.
 func sentHistory(t *testing.T, wire string, body map[string]any) ([]sentCall, map[string]string) {
 	t.Helper()
 	var calls []sentCall
@@ -317,7 +302,6 @@ type toolEvent struct {
 	data map[string]any
 }
 
-// postTools sends a Responses request and reads a streamed reply's events.
 func postToolStream(t *testing.T, base, body string) []toolEvent {
 	t.Helper()
 	resp := postPath(t, context.Background(), base, "/v1/responses", clientKey, body)
@@ -403,7 +387,6 @@ func customBody(streamed bool) string {
 	return fmt.Sprintf(`{"model":%q,"stream":%t,"input":"Edit the file","tools":[%s]}`, toolModel, streamed, toolPatch)
 }
 
-// What each upstream is sent for a Codex client's tools, and the reply restored to its namespace.
 func TestCodexToolsAtTheHTTPSeam(t *testing.T) {
 	for _, tg := range toolTargets {
 		for _, streamed := range []bool{true, false} {
@@ -453,7 +436,6 @@ func TestCodexToolsAtTheHTTPSeam(t *testing.T) {
 	}
 }
 
-// A whole custom call comes back with the events a Codex client expects.
 func TestCodexCustomToolCallAtTheHTTPSeam(t *testing.T) {
 	const input = "*** Begin Patch\n*** Add File: a.txt\n+é\n*** End Patch\n"
 	args, _ := json.Marshal(map[string]string{"input": input})
@@ -499,9 +481,7 @@ func TestCodexCustomToolCallAtTheHTTPSeam(t *testing.T) {
 	}
 }
 
-// Arguments the token limit cut off never reach the client as a call: Codex runs a done item
-// whatever its status says. A non-streamed Messages or Gemini reply holds its arguments as an
-// object, so its not-whole arguments are another shape.
+// Codex runs a done item whatever its status says.
 func TestCodexCustomToolCallCutOffAtTheHTTPSeam(t *testing.T) {
 	const cut = `{"input":"rm -rf /home/me/project/build`
 	for _, tg := range toolTargets {
@@ -538,8 +518,6 @@ func TestCodexCustomToolCallCutOffAtTheHTTPSeam(t *testing.T) {
 	}
 }
 
-// On an ordinary finish, arguments that are not one input string fail the reply through the path
-// any upstream error takes, naming the tool and not repeating them.
 func TestCodexCustomToolCallNotWholeFailsAtTheHTTPSeam(t *testing.T) {
 	const args = `{"patch":"secret-looking-text"}`
 	for _, tg := range toolTargets {
@@ -569,8 +547,6 @@ func TestCodexCustomToolCallNotWholeFailsAtTheHTTPSeam(t *testing.T) {
 	}
 }
 
-// A call that is not whole fails that one reply and leaves the account usable: the next request
-// gets the same answer, not a cooldown.
 func TestCodexCustomToolCallNotWholeKeepsAccountUsable(t *testing.T) {
 	const args = `{"patch":"x"}`
 	for _, tg := range toolTargets {
@@ -589,14 +565,12 @@ func TestCodexCustomToolCallNotWholeKeepsAccountUsable(t *testing.T) {
 	}
 }
 
-// A name past the upstream's limit is repaired there, and the client gets its own name back.
 func TestCodexToolNameRepairAtTheHTTPSeam(t *testing.T) {
 	long := strings.Repeat("a", 150)
 	ns := "mcp__" + strings.Repeat("s", 40) + "__"
 	body := fmt.Sprintf(`{"model":%q,"input":"go","tools":[{"type":"namespace","name":%q,"tools":[{"type":"function","name":%q,"parameters":{"type":"object"}}]}]}`, toolModel, ns, long)
 	for _, tg := range toolTargets {
 		t.Run(tg.name, func(t *testing.T) {
-			// First see the name the upstream is sent, then have the model call it.
 			probe := newToolUpstream(t, tg.wire, "unused", `{}`, false)
 			base := startToolCore(t, tg.manifest, tg.settings(probe.URL))
 			resp := postPath(t, context.Background(), base, "/v1/responses", clientKey, body)
@@ -621,7 +595,6 @@ func TestCodexToolNameRepairAtTheHTTPSeam(t *testing.T) {
 	}
 }
 
-// A list of one namespaced function reaches each upstream as its flattened name.
 func TestCodexAllowedToolsNamespaceAtTheHTTPSeam(t *testing.T) {
 	body := fmt.Sprintf(`{"model":%q,"input":"go","tools":[{"type":"namespace","name":"docs","tools":[{"type":"function","name":"search","parameters":{"type":"object"}},{"type":"function","name":"fetch","parameters":{"type":"object"}}]}],
 		"tool_choice":{"type":"allowed_tools","mode":"required","tools":[{"type":"function","name":"search","namespace":"docs"}]}}`, toolModel)
@@ -642,7 +615,7 @@ func TestCodexAllowedToolsNamespaceAtTheHTTPSeam(t *testing.T) {
 			wantItem(t, "output", oneOutput(t, r), map[string]any{"type": "function_call", "name": "search", "namespace": "docs"})
 			sent := u.sent(t)
 			switch tg.wire {
-			case "messages": // Messages has no allowed list: only the allowed tool is defined.
+			case "messages":
 				if got := sentToolNames(tg.wire, sent); !slices.Equal(got, []string{"docs__search"}) {
 					t.Errorf("tools = %v", got)
 				}

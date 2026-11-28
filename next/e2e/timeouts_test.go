@@ -75,9 +75,6 @@ func hasTimeoutLog(logs *coreLog, parts ...string) bool {
 	}
 }
 
-// 1. An upstream that accepts and sends no headers rotates to the second account within the
-// header limit plus a margin, and never hangs; when all accounts hang on headers, the request
-// fails within the combined header limits rather than hanging.
 func TestUpstreamTimeoutHeaderRotates(t *testing.T) {
 	t.Run("rotates to second account", func(t *testing.T) {
 		u := newUpstream(t)
@@ -154,8 +151,6 @@ func TestUpstreamTimeoutHeaderRotates(t *testing.T) {
 	})
 }
 
-// 2. Headers then silence on a stream ends the stream with an error after the idle limit and does
-// not rotate to another account.
 func TestUpstreamTimeoutStreamIdle(t *testing.T) {
 	t.Run("chunk then silence", func(t *testing.T) {
 		u := newUpstream(t)
@@ -251,14 +246,12 @@ func TestUpstreamTimeoutStreamIdle(t *testing.T) {
 	})
 }
 
-// 3. A slow reply that is not streamed ends after the total limit (and is not cut by header_ms).
 func TestUpstreamTimeoutNonStreamTotal(t *testing.T) {
 	u := newUpstream(t)
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		if keyOf(r) == "sk-secret-slow-ok" {
-			// Slower than header_ms (50ms), faster than total_ms (300ms): must succeed.
 			time.Sleep(120 * time.Millisecond)
 			okReply(w)
 			return
@@ -277,7 +270,6 @@ func TestUpstreamTimeoutNonStreamTotal(t *testing.T) {
 		timeoutAccount(u, "acct-hang", "sk-secret-hang", nil),
 	)
 
-	// Non-streamed reply slower than header_ms succeeds within total_ms.
 	ctx1, cancel1 := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel1()
 	req1, _ := http.NewRequestWithContext(ctx1, http.MethodPost, base+"/v1/chat/completions", strings.NewReader(plainBody))
@@ -294,7 +286,6 @@ func TestUpstreamTimeoutNonStreamTotal(t *testing.T) {
 		t.Fatalf("slow-ok status=%d body=%s, want 200", resp1.StatusCode, raw1)
 	}
 
-	// Non-streamed reply that hangs past total_ms fails around total_ms.
 	ctx2, cancel2 := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel2()
 	req2, _ := http.NewRequestWithContext(ctx2, http.MethodPost, base+"/v1/chat/completions", strings.NewReader(plainBody))
@@ -315,8 +306,6 @@ func TestUpstreamTimeoutNonStreamTotal(t *testing.T) {
 	}
 }
 
-// 4. A long healthy stream whose gaps are shorter than idle_ms is not cut, even when total
-// stream duration exceeds both idle_ms and total_ms several times.
 func TestUpstreamTimeoutHealthyStreamNotCut(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
@@ -351,7 +340,6 @@ func TestUpstreamTimeoutHealthyStreamNotCut(t *testing.T) {
 	}
 }
 
-// 5. One account overriding a limit (raising it or turning it off with 0) is honoured.
 func TestUpstreamTimeoutAccountOverride(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
@@ -395,8 +383,6 @@ func TestUpstreamTimeoutAccountOverride(t *testing.T) {
 	}
 }
 
-// Codex's WebSocket idle timeout folds into routing.timeouts.idle_ms and logs idle, account,
-// and the limit value when it fires.
 func TestUpstreamTimeoutCodexWebSocketIdle(t *testing.T) {
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })

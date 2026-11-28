@@ -15,7 +15,6 @@ import (
 	"github.com/stdotwork/pluxy/next/sdk"
 )
 
-// sameJSON reports whether two JSON texts hold the same value.
 func sameJSON(t *testing.T, got, want string) bool {
 	t.Helper()
 	var g, w any
@@ -28,23 +27,10 @@ func sameJSON(t *testing.T, got, want string) bool {
 	return reflect.DeepEqual(g, w)
 }
 
-// declaration wraps a parameters schema in the tools array of one function f.
 func declaration(params string) string {
 	return `[{"functionDeclarations":[{"name":"f","parametersJsonSchema":` + params + `}]}]`
 }
 
-// Claude's VALIDATED mode wants a required property in every object, so today's core adds one to
-// each object that requires nothing: "reason" (a string) where there are no properties, "_" (a
-// boolean) where there are some and none is required. The placeholders expected are today's core's
-// (corpus case tool-schema-forms-claude records the nested object), and so is the rest of each
-// schema, allOf merged as today's core merges it (the allOf cases are its output through its
-// executor's tool cleaning). One difference on purpose: a function's response schema gets no
-// placeholder here (today's core adds one to a declaration's response and responseJsonSchema), as
-// it describes what the client returns, not what the model writes, and nothing would strip it. A
-// site is left out where a client schema at the same path, a union branch (also one Claude's
-// cleaning cuts), a tuple item or a function declared again under the same name, declares the
-// placeholder's name as a property or in required, so a strip never takes the client's key; today's
-// core keeps the placeholder in the model's calls there too.
 func TestPlaceholdersAdded(t *testing.T) {
 	const reason = `{"type":"string","description":"Brief explanation of why you are calling this tool"}`
 	any1 := placeholderStep{any: true}
@@ -52,7 +38,7 @@ func TestPlaceholdersAdded(t *testing.T) {
 		name          string
 		claude, group bool
 		params        string
-		want          string // the cleaned parameters
+		want          string
 		sites         []placeholderSite
 	}{
 		{"a nested object that requires nothing", true, true,
@@ -196,15 +182,12 @@ func TestPlaceholdersAdded(t *testing.T) {
 	}
 }
 
-// A function's response schema describes what the client returns, not what the model writes: it
-// gets no placeholder.
 func TestPlaceholdersLeaveResponseSchemas(t *testing.T) {
 	in := `[{"functionDeclarations":[{"name":"f","parameters":{"type":"object","properties":{"a":{"type":"string"}},"required":["a"]},"response":{"type":"object"}}]}]`
 	out, _ := cleanTools(json.RawMessage(in), true, true)
 	if !sameJSON(t, string(out), in) {
 		t.Errorf("cleaned tools %s, want %s", out, in)
 	}
-	// An untyped response schema with properties still gets its type, as in today's core.
 	untyped := `[{"functionDeclarations":[{"name":"f","parameters":{"type":"object","properties":{"a":{"type":"string"}},"required":["a"]},"response":{"properties":{"r":{"type":"string"}}}}]}]`
 	typed := `[{"functionDeclarations":[{"name":"f","parameters":{"type":"object","properties":{"a":{"type":"string"}},"required":["a"]},"response":{"type":"object","properties":{"r":{"type":"string"}}}}]}]`
 	out, _ = cleanTools(json.RawMessage(untyped), true, true)
@@ -213,8 +196,6 @@ func TestPlaceholdersLeaveResponseSchemas(t *testing.T) {
 	}
 }
 
-// The model's calls reach the client without the placeholders, whatever its format, and nothing
-// else in the reply changes.
 func TestPlaceholdersStripped(t *testing.T) {
 	added := placeholders{"f": {
 		{name: "_"},
@@ -234,7 +215,6 @@ func TestPlaceholdersStripped(t *testing.T) {
 	if !strings.Contains(got, `"big":12345678901234567890`) || !strings.Contains(got, `"<b> & 1e3"`) {
 		t.Errorf("the arguments' numbers or text changed: %s", got)
 	}
-	// A chunk with nothing to remove comes back byte for byte.
 	for _, plain := range []string{
 		`{"candidates":[{"content":{"parts":[{"text":"hi"}]}}]}`,
 		`{"candidates":[{"content":{"parts":[{"functionCall":{"name":"f","args":{"a":1}}}]}}]}`,
@@ -255,8 +235,6 @@ type collect struct{ events []llm.Event }
 
 func (c *collect) Send(ev llm.Event) error { c.events = append(c.events, ev); return nil }
 
-// A streamed call has its placeholder removed in the model events and in the raw chunk a Gemini
-// client gets.
 func TestStreamStripsPlaceholders(t *testing.T) {
 	added := placeholders{"f": {{name: "_"}}}
 	body := `data: {"response":{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"f","args":{"_":true,"a":1}}}]},"finishReason":"STOP"}]}}` + "\n\n"
@@ -280,15 +258,11 @@ func TestStreamStripsPlaceholders(t *testing.T) {
 	}
 }
 
-// A function declared again under one name, with a schema that declares the placeholder's name,
-// keeps the placeholder the first declaration got in the model's calls: stripping would take the
-// second declaration's key. Another function's placeholder is stripped as usual.
 func TestPlaceholdersSameNameDeclarations(t *testing.T) {
 	in := `[{"functionDeclarations":[
 		{"name":"f","parametersJsonSchema":{"type":"object","properties":{"a":{"type":"string"}}}},
 		{"name":"f","parametersJsonSchema":{"type":"object","properties":{"_":{"type":"string"}}}},
 		{"name":"g","parametersJsonSchema":{"type":"object","properties":{"a":{"type":"string"}}}}]}]`
-	// The same two declarations, the declaring one first.
 	reversed := `[{"functionDeclarations":[
 		{"name":"f","parametersJsonSchema":{"type":"object","properties":{"_":{"type":"string"}}}},
 		{"name":"f","parametersJsonSchema":{"type":"object","properties":{"a":{"type":"string"}}}}]}]`
@@ -303,16 +277,12 @@ func TestPlaceholdersSameNameDeclarations(t *testing.T) {
 	}
 }
 
-// What the client sees of a call the model made: the arguments, and the raw chunks.
 type callReply struct {
 	args, raw string
-	path      string          // the Cloud Code method the request went to
-	upstream  json.RawMessage // the parameters of function f in the request Cloud Code got
+	path      string
+	upstream  json.RawMessage
 }
 
-// generateCall sends a Gemini-format request for model, with function f's parameters, through
-// generateTo to the fake Cloud Code, which answers with a call to f with args, streamed or in one
-// reply as the model's path asks.
 func generateCall(t *testing.T, model, parameters, args string) callReply {
 	t.Helper()
 	srv := agtest.New(t)
@@ -365,16 +335,13 @@ func generateCall(t *testing.T, model, parameters, args string) callReply {
 	return reply
 }
 
-// A placeholder the request carried never reaches the client in a call the model made, on a
-// streamed reply (Claude) and on a single reply (Gemini 3.1 Pro), and the model's other
-// arguments are as it wrote them. A model that gets no placeholder keeps every key it sent.
 func TestGenerateStripsPlaceholders(t *testing.T) {
 	const optional = `{"type":"object","properties":{"a":{"type":"string"}}}`
 	for _, c := range []struct {
 		name, model, parameters, args string
-		sent                          string // the parameters Cloud Code must get
+		sent                          string
 		wantArgs                      string
-		path                          string // the Cloud Code method the model's path asks for
+		path                          string
 		stripped                      bool
 	}{
 		{"Claude, streamed", "claude-sonnet-5-5", optional, `{"_":true,"a":"x"}`,

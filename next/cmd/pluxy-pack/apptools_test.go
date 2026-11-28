@@ -10,7 +10,6 @@ import (
 	"testing"
 )
 
-// appToolJSON is a valid app tool manifest but for these platform, program and app.ui.dir.
 func appToolJSON(t *testing.T, platform, program, uiDir string) []byte {
 	t.Helper()
 	b, err := json.Marshal(map[string]any{
@@ -27,8 +26,6 @@ func appToolJSON(t *testing.T, platform, program, uiDir string) []byte {
 	return b
 }
 
-// An app tool's program paths and app.ui.dir are refused as the app refuses them (store_path):
-// an empty, `.` or `..` part, a backslash or a `:`; a platform must be exactly GOOS/GOARCH.
 func TestAppManifestValidateRefusesWhatTheAppRefuses(t *testing.T) {
 	check := func(platform, program, uiDir string) error {
 		t.Helper()
@@ -60,8 +57,6 @@ func TestAppManifestValidateRefusesWhatTheAppRefuses(t *testing.T) {
 	}
 }
 
-// appToolsTree makes a root with app-tools/<name>/pluxy-extension.json for each tool (its
-// program for linux/amd64), and a programs folder with each program built.
 func appToolsTree(t *testing.T, tools map[string]string) (root, programs string) {
 	t.Helper()
 	root, programs = t.TempDir(), t.TempDir()
@@ -91,23 +86,18 @@ func appToolsTree(t *testing.T, tools map[string]string) (root, programs string)
 	return root, programs
 }
 
-// Two tools naming the same program file name for one platform are refused: the programs folder
-// holds one file by that name, so one tool would be packed with the other's program.
 func TestPackAppToolsRefusesTwoToolsWithOneProgramName(t *testing.T) {
 	root, programs := appToolsTree(t, map[string]string{"a": "bin/tool", "b": "other/tool", "c": "bin/c"})
 	err := packAppTools(root, t.TempDir(), programs, []string{"linux/amd64"}, "", io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "pluxy/a and pluxy/b both name the program file tool for linux/amd64") {
 		t.Fatalf("two tools with the program tool: %v", err)
 	}
-	// Positive control: the same tools without the clash pack.
 	root, programs = appToolsTree(t, map[string]string{"a": "bin/tool", "b": "bin/b", "c": "bin/c"})
 	if err := packAppTools(root, t.TempDir(), programs, []string{"linux/amd64"}, "", io.Discard); err != nil {
 		t.Fatalf("three tools with their own programs: %v", err)
 	}
 }
 
-// A program that is a link in the programs folder is refused, not followed; and -extensions
-// naming no app tool says app tool.
 func TestPackAppToolsRefusesALinkedProgramAndNamesAppTools(t *testing.T) {
 	root, programs := appToolsTree(t, map[string]string{"a": "bin/a"})
 	built := filepath.Join(programs, "linux-amd64", "a")

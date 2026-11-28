@@ -14,11 +14,6 @@ import (
 	"time"
 )
 
-// TestEmbeddedSnapshotCoversBuiltinLists verifies that every model named in any of the
-// four providers' built-in fallback lists resolves in the embedded models.dev snapshot
-// with a positive context window and non-nil capabilities, except for the explicit list of
-// built-in model IDs that models.dev does not carry today. It fails both when an unlisted
-// model is missing and when a listed model is found in the snapshot.
 func TestEmbeddedSnapshotCoversBuiltinLists(t *testing.T) {
 	t.Parallel()
 	cat := New(Options{})
@@ -35,7 +30,6 @@ func TestEmbeddedSnapshotCoversBuiltinLists(t *testing.T) {
 		{"../../extensions/meta/models.json", "pluxy/meta", ""},
 	}
 
-	// Model IDs present in pluxy's built-in fallback lists that models.dev does not carry today.
 	wantMissing := map[string]bool{
 		"claude-3-7-sonnet-20250219":       true,
 		"claude-3-5-haiku-20241022":        true,
@@ -141,10 +135,6 @@ func extractBuiltinModelIDs(t *testing.T, path string, raw []byte) []string {
 	return ids
 }
 
-// TestCatalogueRefresh verifies daily refresh behavior against an httptest server:
-// 200 replaces state/catalogue.json and updates lookup results, 304 with If-None-Match
-// keeps the file, a 500 error or an empty body keeps the last good file, and a hanging
-// server is bounded by the timeout (default 10 s).
 func TestCatalogueRefresh(t *testing.T) {
 	t.Parallel()
 
@@ -181,26 +171,26 @@ func TestCatalogueRefresh(t *testing.T) {
 			ifNoneSeen.Store(v)
 		}
 		switch mode.Load() {
-		case 0: // 200 OK with ETag
+		case 0:
 			w.Header().Set("ETag", `"etag-v1"`)
 			w.Header().Set("Content-Type", "application/json")
 			io.WriteString(w, bodyV1)
-		case 1: // 304 Not Modified
+		case 1:
 			w.WriteHeader(http.StatusNotModified)
-		case 2: // 500 Internal Server Error
+		case 2:
 			w.WriteHeader(http.StatusInternalServerError)
 			io.WriteString(w, "upstream down")
-		case 3: // 200 OK with empty body
+		case 3:
 			w.WriteHeader(http.StatusOK)
-		case 4: // 200 OK with empty JSON object (no models)
+		case 4:
 			w.Header().Set("Content-Type", "application/json")
 			io.WriteString(w, `{}`)
-		case 5: // hang until request context expires
+		case 5:
 			select {
 			case <-r.Context().Done():
 			case <-hangWait:
 			}
-		case 6: // a payload with no provider core keeps
+		case 6:
 			w.Header().Set("Content-Type", "application/json")
 			io.WriteString(w, `{"reseller":{"models":{"gpt-refresh-test":{"limit":{"context":1}}}}}`)
 		}
@@ -216,7 +206,6 @@ func TestCatalogueRefresh(t *testing.T) {
 		t.Fatalf("default timeout = %v (DefaultTimeout=%v), want 10s", cat.timeout, DefaultTimeout)
 	}
 
-	// 1. 200 replaces state/catalogue.json and updates lookup.
 	mode.Store(0)
 	if err := cat.Refresh(context.Background()); err != nil {
 		t.Fatalf("Refresh (200): %v", err)
@@ -241,7 +230,6 @@ func TestCatalogueRefresh(t *testing.T) {
 		t.Fatalf("read %s after 200: len=%d err=%v", statePath, len(savedAfter200), err)
 	}
 
-	// 2. 304 sends If-None-Match and keeps the file and in-memory data.
 	mode.Store(1)
 	if err := cat.Refresh(context.Background()); err != nil {
 		t.Fatalf("Refresh (304): %v", err)
@@ -257,7 +245,6 @@ func TestCatalogueRefresh(t *testing.T) {
 		t.Errorf("gpt-refresh-test lost after 304")
 	}
 
-	// 3. 500 error keeps the last good file and in-memory data.
 	mode.Store(2)
 	if err := cat.Refresh(context.Background()); err == nil {
 		t.Errorf("Refresh (500): expected error, got nil")
@@ -270,7 +257,6 @@ func TestCatalogueRefresh(t *testing.T) {
 		t.Errorf("gpt-refresh-test lost after 500")
 	}
 
-	// 4. Empty body and empty JSON object keep the last good file and in-memory data.
 	for _, mCode := range []int32{3, 4} {
 		mode.Store(mCode)
 		if err := cat.Refresh(context.Background()); err == nil {
@@ -285,7 +271,6 @@ func TestCatalogueRefresh(t *testing.T) {
 		}
 	}
 
-	// 5. A payload with no kept provider is unknown, not a new catalogue, and keeps the file.
 	mode.Store(6)
 	if err := cat.Refresh(context.Background()); err == nil {
 		t.Error("Refresh (unknown provider): expected an error, got nil")
@@ -298,7 +283,6 @@ func TestCatalogueRefresh(t *testing.T) {
 		t.Error("gpt-refresh-test lost after an unknown-provider payload")
 	}
 
-	// 6. Timeout limit cancels a hanging server and keeps the last good file.
 	fastCat := New(Options{
 		StatePath: statePath,
 		URL:       srv.URL,

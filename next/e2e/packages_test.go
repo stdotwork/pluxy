@@ -21,7 +21,6 @@ import (
 
 const platform = runtime.GOOS + "/" + runtime.GOARCH
 
-// Shared fixtures exercise the actual management install route.
 func TestCommonAppManifestInstall(t *testing.T) {
 	fixtureDir := filepath.Join("..", "protocol", "testdata", "app-manifests")
 	b, err := os.ReadFile(filepath.Join(fixtureDir, "cases.json"))
@@ -37,14 +36,12 @@ func TestCommonAppManifestInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range cases {
-		// Each case's fake and canary are made here, before its subtest runs in parallel:
 		// codextest.New sets an environment variable, which a parallel subtest may not, and
 		// running a just-written program while other tests start processes can fail with "text
 		// file busy" (a forked child briefly holds the file open for writing).
 		srv := codextest.New(t)
 		marker := filepath.Join(t.TempDir(), "app-was-run")
 		canary := []byte("#!/bin/sh\nprintf ran > '" + marker + "'\nexit 99\n")
-		// Positive control: the executable really writes the marker if started.
 		control := filepath.Join(t.TempDir(), "app-canary")
 		if err := os.WriteFile(control, canary, 0o755); err != nil {
 			t.Fatal(err)
@@ -67,7 +64,6 @@ func TestCommonAppManifestInstall(t *testing.T) {
 			m = bytes.ReplaceAll(m, []byte("linux/amd64"), []byte(platform))
 			u := answeringUpstream(t)
 			index := writeRegistry(t, manifestArchive(t, m, canary), "")
-			// App-only releases omit provider protocol metadata in the index too.
 			if strings.HasPrefix(tc.File, "app-only-") && !tc.ProviderIndex {
 				b, err := os.ReadFile(index)
 				if err != nil {
@@ -138,8 +134,6 @@ func TestCommonAppManifestInstall(t *testing.T) {
 	}
 }
 
-// codexArchive packs the built Codex extension as a release archive of version and returns
-// the archive.
 func codexArchive(t *testing.T, version string) []byte {
 	t.Helper()
 	m, _ := json.Marshal(map[string]any{
@@ -156,8 +150,6 @@ func manifestArchive(t *testing.T, m []byte, canary ...[]byte) []byte {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
-	// Stored, not compressed: compressing a built extension in this race-instrumented test
-	// process took about 2.5 s per archive, and core reads either.
 	gz, _ := gzip.NewWriterLevel(&buf, gzip.NoCompression)
 	tw := tar.NewWriter(gz)
 	type archiveFile struct {
@@ -190,9 +182,6 @@ func manifestArchive(t *testing.T, m []byte, canary ...[]byte) []byte {
 	return buf.Bytes()
 }
 
-// writeRegistry writes a local registry offering archive as pluxy/codex 0.1.0 into a new
-// folder and returns the index's path. digest is the SHA-256 it lists; empty lists the
-// archive's own.
 func writeRegistry(t *testing.T, archive []byte, digest string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -217,7 +206,6 @@ func writeRegistry(t *testing.T, archive []byte, digest string) string {
 	return path
 }
 
-// answeringUpstream is a fake OpenAI-compatible upstream that answers every request at once.
 func answeringUpstream(t *testing.T) *upstream {
 	u := newUpstream(t)
 	u.respond = u.streamReply
@@ -238,9 +226,6 @@ type packageList struct {
 	Packages []packageView `json:"packages"`
 }
 
-// packagesCore runs core with the openai-compatible extension from the config (serving model
-// gpt-4o from u), the registry at index, and settings for pluxy/codex that give it one account
-// on srv serving gpt-6.1-sol. It returns core's base URL and its packages folder.
 func packagesCore(t *testing.T, u *upstream, srv *codextest.Server, index string, args ...string) (string, string) {
 	t.Helper()
 	pkgDir := filepath.Join(t.TempDir(), "packages")
@@ -284,7 +269,6 @@ func listPackages(t *testing.T, base string) []packageView {
 	return l.Packages
 }
 
-// askCodex sends a Responses request for the Codex account's model.
 func askCodex(t *testing.T, base string) (int, string) {
 	t.Helper()
 	resp := postPath(t, t.Context(), base, "/v1/responses", clientKey, `{"model":"gpt-6.1-sol","input":"Say hello"}`)
@@ -303,9 +287,6 @@ func codexRunning(s coreStatus) bool {
 	return false
 }
 
-// The slice's check: while core runs and serves through the extension its config names, the
-// Codex extension is installed from a registry, enabled, serves its account, and is removed
-// again: its program stops, its files go, and the other extension serves throughout.
 func TestInstallAndRemoveCodexWhileCoreRuns(t *testing.T) {
 	u := answeringUpstream(t)
 	srv := codextest.New(t)
@@ -344,7 +325,6 @@ func TestInstallAndRemoveCodexWhileCoreRuns(t *testing.T) {
 		t.Fatalf("after install: gpt-4o status %d: %s", code, body)
 	}
 
-	// With two extensions running, a login must say which extension it is for.
 	var l loginReply
 	if code := manage(t, base, "POST", "/accounts", map[string]any{"id": "second", "method": "api_key", "input": map[string]string{"api_key": "k"}}, &l); code != http.StatusBadRequest {
 		t.Errorf("login without an extension while two run: status %d, want 400", code)
@@ -366,7 +346,6 @@ func TestInstallAndRemoveCodexWhileCoreRuns(t *testing.T) {
 	if ps := listPackages(t, base); len(ps) != 0 {
 		t.Errorf("packages after remove: %+v", ps)
 	}
-	// The files go once the drained program has stopped.
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		_, err := os.Stat(filepath.Join(pkgDir, "pluxy"))
@@ -380,8 +359,6 @@ func TestInstallAndRemoveCodexWhileCoreRuns(t *testing.T) {
 	}
 }
 
-// An archive whose digest is not the one the registry pins is refused, and nothing is
-// installed.
 func TestInstallRefusesArchiveWithWrongDigest(t *testing.T) {
 	u := answeringUpstream(t)
 	srv := codextest.New(t)
@@ -409,9 +386,6 @@ func TestInstallRefusesArchiveWithWrongDigest(t *testing.T) {
 	}
 }
 
-// A first start installs nothing from the bundled registry; a package installed from it is
-// installed through the same path as from any registry, stays installed when core starts again,
-// and once removed stays removed.
 func TestBundledPackagesInstallOnlyWhenAsked(t *testing.T) {
 	u := answeringUpstream(t)
 	srv := codextest.New(t)
@@ -419,7 +393,7 @@ func TestBundledPackagesInstallOnlyWhenAsked(t *testing.T) {
 	pkgDir := filepath.Join(t.TempDir(), "packages")
 	cfg := packagesConfig(u, srv, "", pkgDir)
 
-	t.Run("first start", func(t *testing.T) { // core stops when the subtest ends
+	t.Run("first start", func(t *testing.T) {
 		base, _, _ := runCoreArgs(t, cfg, "-bundled", bundled)
 		if ps := listPackages(t, base); len(ps) != 0 {
 			t.Fatalf("packages on first start: %+v", ps)
@@ -447,8 +421,6 @@ func TestBundledPackagesInstallOnlyWhenAsked(t *testing.T) {
 	})
 }
 
-// A package whose program changed after it was installed is not run: core starts without it,
-// says why, and serves with the rest.
 func TestChangedPackageIsNotRun(t *testing.T) {
 	u := answeringUpstream(t)
 	srv := codextest.New(t)
@@ -485,7 +457,6 @@ func TestChangedPackageIsNotRun(t *testing.T) {
 		if code, body := ask(t, base, "gpt-4o"); code != http.StatusOK {
 			t.Errorf("gpt-4o status %d: %s", code, body)
 		}
-		// Installing the same release again replaces the changed files.
 		var installed struct {
 			Package packageView `json:"package"`
 		}
@@ -498,8 +469,6 @@ func TestChangedPackageIsNotRun(t *testing.T) {
 	})
 }
 
-// A reload that cannot prepare a running package again (its files changed) is refused: the
-// running version stays and serves.
 func TestReloadKeepsRunningPackageWhoseFilesChanged(t *testing.T) {
 	u := answeringUpstream(t)
 	srv := codextest.New(t)
@@ -530,7 +499,6 @@ func TestReloadKeepsRunningPackageWhoseFilesChanged(t *testing.T) {
 	}
 }
 
-// Management replies never show a registry URL's password or query.
 func TestRegistryRepliesHideURLSecrets(t *testing.T) {
 	u := answeringUpstream(t)
 	srv := codextest.New(t)

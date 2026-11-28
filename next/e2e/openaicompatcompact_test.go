@@ -12,14 +12,6 @@ import (
 	"testing"
 )
 
-// Responses compaction on OpenAI-compatible accounts (POST /v1/responses/compact):
-//   - wire_api "responses" passes the client's body through to POST {base_url}/responses/compact
-//     unchanged and returns the upstream's reply as it came;
-//   - wire_api "chat" translates the Responses conversation to one non-streamed
-//     POST {base_url}/chat/completions request with tool_choice "none", structured output and stop
-//     sequences cleared, and the Codex CLI's compaction prompt appended as a last user message, and
-//     returns OpenAI's response.compaction JSON object;
-//   - wire_api "messages" refuses with unsupported on the credential before contacting the upstream.
 func TestOpenAICompatibleResponsesCompact(t *testing.T) {
 	codexHeaders := map[string]string{
 		"User-Agent": "codex_cli_rs/0.150.0 (Linux; x86_64)",
@@ -267,10 +259,6 @@ func TestOpenAICompatibleResponsesCompact(t *testing.T) {
 	})
 }
 
-// An upstream with no compaction path answers 404 to POST {base_url}/responses/compact. That
-// fails only the compaction request, with a message that says so: generation for the same model
-// on the same account still reaches the upstream. A 404 from the generation path, or one that
-// says the model does not exist, still blocks the model.
 func TestOpenAICompatibleCompactPathMissing(t *testing.T) {
 	codexHeaders := map[string]string{
 		"User-Agent": "codex_cli_rs/0.150.0 (Linux; x86_64)",
@@ -285,8 +273,6 @@ func TestOpenAICompatibleCompactPathMissing(t *testing.T) {
 		`"output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"hi","annotations":[]}]}],` +
 		`"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`
 
-	// run starts a core with one responses account whose upstream answers each path as paths
-	// say (status and body), and counts the requests each path got.
 	run := func(t *testing.T, paths map[string][2]string) (string, func(string) int) {
 		t.Helper()
 		var mu sync.Mutex

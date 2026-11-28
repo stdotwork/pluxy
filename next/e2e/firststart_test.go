@@ -16,7 +16,6 @@ import (
 	"time"
 )
 
-// registriesView is GET /registries's reply, the part these tests read.
 type registriesView struct {
 	Registries []struct {
 		Name     string `json:"name"`
@@ -31,7 +30,6 @@ type registriesView struct {
 	} `json:"registries"`
 }
 
-// managed sends a management call with key and returns the status and the body.
 func managed(t *testing.T, base, key, method, path string) (int, []byte) {
 	t.Helper()
 	req, err := http.NewRequest(method, base+"/v0/management"+path, nil)
@@ -48,11 +46,7 @@ func managed(t *testing.T, base, key, method, path string) (int, []byte) {
 	return resp.StatusCode, b
 }
 
-// A new install starts with no config: core writes one (on this machine only, both keys, only
-// its user can read it) and says where, installs nothing, and offers what the bundled registry
-// holds, described.
 func TestFirstStartWritesConfigAndInstallsNothing(t *testing.T) {
-	// Never 8317: a core of the person running the tests may listen there.
 	t.Setenv("PLUXY_INIT_PORT", "0")
 	out := t.TempDir()
 	runPack(t, buildPackTool(t), out, "-extensions", "claude,openai-compatible")
@@ -64,8 +58,6 @@ func TestFirstStartWritesConfigAndInstallsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	all := logs.waitFor(t, "first start: wrote a new config, "+path)
-	// Once it listens it says where to go on: the panel when this build has one, and the command
-	// with what it needs to reach this core.
 	next := "pluxy: first-run setup is not finished. Next: open " + base + "/panel/ in a browser and sign in with the management key, or run pluxy setup --config " + path
 	if _, err := os.Stat(filepath.Join("..", "internal", "panel", "dist", "index.html")); err != nil {
 		next = "pluxy: first-run setup is not finished. Next: run pluxy setup --config " + path
@@ -73,7 +65,6 @@ func TestFirstStartWritesConfigAndInstallsNothing(t *testing.T) {
 	if !slices.Contains(strings.Split(logs.waitFor(t, "first-run setup"), "\n"), next) {
 		t.Errorf("the start's log has no line %q", next)
 	}
-	// The panel's address is this computer's own: the start says so, and how to open the panel from another computer.
 	if _, err := os.Stat(filepath.Join("..", "internal", "panel", "dist", "index.html")); err == nil {
 		_, port, _ := net.SplitHostPort(strings.TrimPrefix(base, "http://"))
 		want := `pluxy: that address works only on this computer. To open the panel from another computer, set "listen" to "0.0.0.0:` + port + `" and "management_allow_remote" to true in ` + path + ` (Config in the panel sets both), restart pluxy, then open http://<this computer's address>:` + port + `/panel/ there`
@@ -141,8 +132,6 @@ func TestFirstStartWritesConfigAndInstallsNothing(t *testing.T) {
 	}
 }
 
-// A config with no management key is refused at start, with a message that says how to add one:
-// the management API is never silently off.
 func TestConfigWithoutManagementKeyIsRefused(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ name, body, want string }{
@@ -176,7 +165,6 @@ func TestConfigWithoutManagementKeyIsRefused(t *testing.T) {
 	}
 }
 
-// pluxy init writes the same first config without starting core, and never replaces one.
 func TestInitWritesFirstConfigOnce(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "core", "config.json")
@@ -208,7 +196,6 @@ func TestInitWritesFirstConfigOnce(t *testing.T) {
 	if again, _ := os.ReadFile(path); string(again) != string(first) {
 		t.Error("init replaced the config")
 	}
-	// A port out of range is a wrong command line.
 	other := filepath.Join(t.TempDir(), "config.json")
 	err = exec.Command(bin, "init", "-config", other, "-port", "70000").Run()
 	if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 2 {
@@ -217,16 +204,12 @@ func TestInitWritesFirstConfigOnce(t *testing.T) {
 	if _, err := os.Stat(other); err == nil {
 		t.Error("init -port 70000 wrote a config")
 	}
-	// The config it wrote starts core.
 	base, _ := runCoreFile(t, path)
 	if code, body := managed(t, base, cfg.ManagementKey, "GET", "/status"); code != http.StatusOK {
 		t.Errorf("status: %d %s", code, body)
 	}
 }
 
-// With listen on an unspecified address (0.0.0.0), core's listening line stays URL-only as the
-// config wrote it, prints a plain-words line right after it, and points the first-run open line
-// at 127.0.0.1, not [::] or [::1]. A specific address prints no every-address line.
 func TestFirstStartUnspecifiedListenSaysPlainAddress(t *testing.T) {
 	t.Parallel()
 	t.Run("unspecified 0.0.0.0", func(t *testing.T) {

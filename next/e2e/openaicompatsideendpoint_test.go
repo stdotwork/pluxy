@@ -10,12 +10,6 @@ import (
 	"testing"
 )
 
-// An OpenAI-compatible account whose upstream lacks a side endpoint answers 404 to it. That fails
-// only the request to the endpoint, with a message that names the endpoint (or core's token count
-// estimate on the count endpoints while token_count_estimate is on): generation for the same model
-// on the same account still reaches the upstream. A 404 that says the model does not exist still
-// blocks the model, except from embeddings (a refusal of that endpoint on the account, which leaves
-// generation alone), and so does a 404 from the generation path.
 func TestOpenAICompatibleSideEndpointMissing(t *testing.T) {
 	const (
 		chatReply = `{"id":"chatcmpl_1","object":"chat.completion","created":1700000000,"model":"gpt-test",` +
@@ -33,19 +27,12 @@ func TestOpenAICompatibleSideEndpointMissing(t *testing.T) {
 	)
 
 	for _, tc := range []struct {
-		name string
-		wire string
-		// side is the client's request to the side endpoint and the path the upstream gets it at.
-		sidePath, sideBody, upstreamSide string
-		// the message the client gets for a 404 from the side endpoint (with estimate off for count endpoints)
-		want string
-		// estimateWant, when non-empty, is a substring of core's estimate returned with token_count_estimate on.
-		estimateWant string
-		// refusesModel marks an endpoint that answers a 404 saying the model does not exist as a
-		// refusal of that endpoint on the account (400, naming the model) that leaves the model's
-		// generation alone: embeddings, which a chat model need not serve.
-		refusesModel bool
-		// generation: the client's request, the path it reaches and the upstream's reply
+		name                                    string
+		wire                                    string
+		sidePath, sideBody, upstreamSide        string
+		want                                    string
+		estimateWant                            string
+		refusesModel                            bool
 		genPath, genBody, upstreamGen, genReply string
 	}{
 		{
@@ -102,9 +89,6 @@ func TestOpenAICompatibleSideEndpointMissing(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			// run starts a core with one account of the case's wire whose upstream answers the
-			// side path with a 404 and sideReply, and the generation path with genStatus (and
-			// the case's genReply when that is 200); it counts the requests each path got.
 			run := func(t *testing.T, sideReply string, genStatus int, estimateOff bool) (string, func(string) int) {
 				t.Helper()
 				var mu sync.Mutex

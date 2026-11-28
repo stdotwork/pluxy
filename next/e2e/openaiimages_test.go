@@ -15,9 +15,6 @@ import (
 	"time"
 )
 
-// Images requests on an OpenAI-compatible account go to the account's own Images API:
-// generations as JSON and edits as multipart form data. The upstream's reply comes back as it
-// was written.
 func TestOpenAICompatibleImages(t *testing.T) {
 	const (
 		apiKey        = "made-up-compat-images-key"

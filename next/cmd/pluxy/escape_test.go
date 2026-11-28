@@ -10,13 +10,10 @@ import (
 	"testing"
 )
 
-// runWithTerminals runs a CLI command against srv with independent terminal flags for stdout and stderr.
 func runWithTerminals(srv *httptest.Server, stdoutTerm, stderrTerm bool, stdin io.Reader, args ...string) (string, string, int) {
 	return runWithTerminalsTTY(srv, stdoutTerm, stderrTerm, false, stdin, args...)
 }
 
-// runWithTerminalsTTY is runWithTerminals with the command's own tty flag too: standard input is a
-// terminal, so the command asks for what it needs.
 func runWithTerminalsTTY(srv *httptest.Server, stdoutTerm, stderrTerm, tty bool, stdin io.Reader, args ...string) (string, string, int) {
 	oldOut, oldErr := stdoutIsTerminal, stderrIsTerminal
 	stdoutIsTerminal = func(io.Writer) bool { return stdoutTerm }
@@ -36,7 +33,6 @@ func runWithTerminalsTTY(srv *httptest.Server, stdoutTerm, stderrTerm, tty bool,
 	return out.String(), errOut.String(), code
 }
 
-// foreignSample contains ESC (CSI + OSC), newline, tab, and a C1 control (U+009B).
 const foreignSample = "x\x1b]0;title\x07\x1b[31m\n\t\u009by"
 const foreignCellEscaped = `x\x1b]0;title\x07\x1b[31m\x0a\x09\u009by`
 const foreignMultiEscaped = "x\\x1b]0;title\\x07\\x1b[31m\n\t\\u009by"
@@ -63,11 +59,6 @@ func assertNoRawControls(t *testing.T, label, s string) {
 	}
 }
 
-// TestTableCommandsTerminalEscaping checks the commands in its table (usage, account, model, ext,
-// status, theme, setup and import cpa): each escapes ESC, newline, tab, and C1 controls on a
-// terminal without adding rows or columns, while piped and --json output stay exact. The other
-// table commands (logs errors, key list, route, chain list) reach the same x.table, which this
-// test does not cover.
 func TestTableCommandsTerminalEscaping(t *testing.T) {
 	q := mustJSONString(t, foreignSample)
 
@@ -75,20 +66,18 @@ func TestTableCommandsTerminalEscaping(t *testing.T) {
 		name     string
 		args     []string
 		body     string
-		wantRows int // total lines in terminal output (header + data rows + any preamble lines)
+		wantRows int
 	}{
 		{
-			name: "usage by model",
-			args: []string{"usage"},
-			body: `{"enabled":true,"by":"model","requests":1,"failure":0,"tokens":{"input_tokens":1,"output_tokens":2},"breakdown":[{"name":` + q + `,"requests":1,"failure":0,"tokens":{"input_tokens":1,"output_tokens":2}}]}` + "\n",
-			// summary line + header + 1 row
+			name:     "usage by model",
+			args:     []string{"usage"},
+			body:     `{"enabled":true,"by":"model","requests":1,"failure":0,"tokens":{"input_tokens":1,"output_tokens":2},"breakdown":[{"name":` + q + `,"requests":1,"failure":0,"tokens":{"input_tokens":1,"output_tokens":2}}]}` + "\n",
 			wantRows: 3,
 		},
 		{
-			name: "usage by account",
-			args: []string{"usage", "--by", "account"},
-			body: `{"enabled":true,"by":"account","requests":1,"failure":0,"tokens":{"input_tokens":1,"output_tokens":2},"breakdown":[{"name":` + q + `,"provider":` + q + `,"requests":1,"failure":0,"tokens":{"input_tokens":1,"output_tokens":2}}]}` + "\n",
-			// summary line + header + 1 row
+			name:     "usage by account",
+			args:     []string{"usage", "--by", "account"},
+			body:     `{"enabled":true,"by":"account","requests":1,"failure":0,"tokens":{"input_tokens":1,"output_tokens":2},"breakdown":[{"name":` + q + `,"provider":` + q + `,"requests":1,"failure":0,"tokens":{"input_tokens":1,"output_tokens":2}}]}` + "\n",
 			wantRows: 3,
 		},
 		{
@@ -98,10 +87,9 @@ func TestTableCommandsTerminalEscaping(t *testing.T) {
 			wantRows: 2,
 		},
 		{
-			name: "account models",
-			args: []string{"account", "models", "acc-1"},
-			body: `{"from":` + q + `,"models":[{"id":` + q + `,"names":[` + q + `],"owned_by":` + q + `}]}` + "\n",
-			// "from: ..." + header + 1 row
+			name:     "account models",
+			args:     []string{"account", "models", "acc-1"},
+			body:     `{"from":` + q + `,"models":[{"id":` + q + `,"names":[` + q + `],"owned_by":` + q + `}]}` + "\n",
 			wantRows: 3,
 		},
 		{
@@ -123,30 +111,27 @@ func TestTableCommandsTerminalEscaping(t *testing.T) {
 			wantRows: 2,
 		},
 		{
-			name: "status",
-			args: []string{"status"},
-			body: `{"version":"0.1","active":{"revision":1},"desired":{"revision":2,"error":` + q + `},"extensions":[{"id":"pluxy/codex","version":` + q + `,"state":"crashed","last_error":` + q + `,"generation":1,"current":true,"active_requests":0}]}` + "\n",
-			// buildinfo + config revision line + header + 1 row
+			name:     "status",
+			args:     []string{"status"},
+			body:     `{"version":"0.1","active":{"revision":1},"desired":{"revision":2,"error":` + q + `},"extensions":[{"id":"pluxy/codex","version":` + q + `,"state":"crashed","last_error":` + q + `,"generation":1,"current":true,"active_requests":0}]}` + "\n",
 			wantRows: 4,
 		},
 		{
 			name:     "ext available",
 			args:     []string{"ext", "available"},
 			body:     `{"registries":[{"name":` + q + `,"error":` + q + `,"packages":[{"id":"pluxy/codex","title":` + q + `,"kind":` + q + `,"tier":` + q + `,"releases":[{"version":` + q + `}]}]}]}` + "\n",
-			wantRows: 3, // header + error row + package row
-		},
-		{
-			name: "theme list",
-			args: []string{"theme", "list"},
-			body: `{"current":` + q + `,"themes":[{"id":"my/t","name":` + q + `,"bytes":42}]}` + "\n",
-			// "current: ..." + header + 1 row
 			wantRows: 3,
 		},
 		{
-			name: "account quota",
-			args: []string{"account", "quota", "acc-1"},
-			body: `{"quota":{"plan":` + q + `,"limits":[{"id":"req","label":` + q + `,"unit":` + q + `,"used":1,"limit":10}]}}` + "\n",
-			// "plan: ..." + blank line + header + 1 row
+			name:     "theme list",
+			args:     []string{"theme", "list"},
+			body:     `{"current":` + q + `,"themes":[{"id":"my/t","name":` + q + `,"bytes":42}]}` + "\n",
+			wantRows: 3,
+		},
+		{
+			name:     "account quota",
+			args:     []string{"account", "quota", "acc-1"},
+			body:     `{"quota":{"plan":` + q + `,"limits":[{"id":"req","label":` + q + `,"unit":` + q + `,"used":1,"limit":10}]}}` + "\n",
 			wantRows: 4,
 		},
 		{
@@ -156,10 +141,9 @@ func TestTableCommandsTerminalEscaping(t *testing.T) {
 			wantRows: 2,
 		},
 		{
-			name: "setup",
-			args: []string{"setup"},
-			body: `{"first_run":false,"found":{"core":{"listen":"127.0.0.1:8317"},"clients":[{"id":"pi","installed":true,"version":` + q + `,"state":"ok","config":` + q + `}],"sign_ins":[{"provider":"codex","from":"local","label":` + q + `}]},"picks":[{"id":"pluxy/codex","kind":"provider","title":` + q + `,"installed":false,"suggested":false,"because":` + q + `}]}` + "\n",
-			// summary + blank + "Clients:" + header + row + blank + "Sign-ins:" + header + row + blank + "Picks:" + header + row
+			name:     "setup",
+			args:     []string{"setup"},
+			body:     `{"first_run":false,"found":{"core":{"listen":"127.0.0.1:8317"},"clients":[{"id":"pi","installed":true,"version":` + q + `,"state":"ok","config":` + q + `}],"sign_ins":[{"provider":"codex","from":"local","label":` + q + `}]},"picks":[{"id":"pluxy/codex","kind":"provider","title":` + q + `,"installed":false,"suggested":false,"because":` + q + `}]}` + "\n",
 			wantRows: 13,
 		},
 		{
@@ -169,10 +153,9 @@ func TestTableCommandsTerminalEscaping(t *testing.T) {
 			wantRows: 2,
 		},
 		{
-			name: "import cpa",
-			args: []string{"import", "cpa", "/tmp/cpa.yaml"},
-			body: `{"brought":[{"what":"account","name":` + q + `,"as":"acc-1"}],"changed":[{"what":"setting","name":` + q + `,"from":` + q + `,"to":` + q + `,"why":` + q + `}],"not_brought":[{"what":"key","name":` + q + `,"why":` + q + `}],"needs":[{"pick":"pluxy/codex","why":` + q + `}]}` + "\n",
-			// blank + Brought + header + row + blank + Changed + header + row + blank + Not brought + header + row + blank + Needs + header + row
+			name:     "import cpa",
+			args:     []string{"import", "cpa", "/tmp/cpa.yaml"},
+			body:     `{"brought":[{"what":"account","name":` + q + `,"as":"acc-1"}],"changed":[{"what":"setting","name":` + q + `,"from":` + q + `,"to":` + q + `,"why":` + q + `}],"not_brought":[{"what":"key","name":` + q + `,"why":` + q + `}],"needs":[{"pick":"pluxy/codex","why":` + q + `}]}` + "\n",
 			wantRows: 16,
 		},
 	}
@@ -188,7 +171,6 @@ func TestTableCommandsTerminalEscaping(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			// Terminal: escaped, no raw controls, and embedded newline/tab cannot add a row.
 			termOut, termErr, code := runWithTerminals(srv, true, false, nil, tc.args...)
 			if code != 0 || termErr != "" {
 				t.Fatalf("terminal: code=%d err=%q out=%q", code, termErr, termOut)
@@ -202,7 +184,6 @@ func TestTableCommandsTerminalEscaping(t *testing.T) {
 				t.Errorf("terminal row count = %d, want %d (embedded newline added a row?)\n%s", len(gotLines), tc.wantRows, termOut)
 			}
 
-			// Piped: exact unescaped bytes reach stdout.
 			pipeOut, pipeErr, code := runWithTerminals(srv, false, false, nil, tc.args...)
 			if code != 0 || pipeErr != "" {
 				t.Fatalf("piped: code=%d err=%q out=%q", code, pipeErr, pipeOut)
@@ -211,7 +192,6 @@ func TestTableCommandsTerminalEscaping(t *testing.T) {
 				t.Errorf("piped output should keep raw bytes unchanged:\n%q", pipeOut)
 			}
 
-			// --json: exact reply body on both terminal and pipe.
 			jsonArgs := append(append([]string{}, tc.args...), "--json")
 			for _, term := range []bool{false, true} {
 				jOut, jErr, code := runWithTerminals(srv, term, term, nil, jsonArgs...)
@@ -223,9 +203,6 @@ func TestTableCommandsTerminalEscaping(t *testing.T) {
 	}
 }
 
-// TestMultilineCommandsTerminalEscaping checks config show and theme show: multi-line output uses
-// escapeWriter on a terminal (preserving newlines and tabs, escaping ESC and C1), while piped and
-// --json stay exact.
 func TestMultilineCommandsTerminalEscaping(t *testing.T) {
 	t.Run("config show", func(t *testing.T) {
 		rawCfg := "listen: 127.0.0.1:8317\n# " + foreignSample + "\r\n"
@@ -235,7 +212,6 @@ func TestMultilineCommandsTerminalEscaping(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		// The CR before the LF is dropped on a terminal: it could not overwrite anything.
 		wantTerm := "listen: 127.0.0.1:8317\n# " + foreignMultiEscaped + "\n"
 		if out, errOut, code := runWithTerminals(srv, true, false, nil, "config", "show"); code != 0 || errOut != "" || out != wantTerm {
 			t.Errorf("config show terminal: code=%d err=%q\n got %q\nwant %q", code, errOut, out, wantTerm)
@@ -251,8 +227,6 @@ func TestMultilineCommandsTerminalEscaping(t *testing.T) {
 	})
 
 	t.Run("config show CRLF and lone CR", func(t *testing.T) {
-		// A CRLF file shows plain line breaks on a terminal; a CR that is not before an LF could
-		// overwrite the line, so it stays escaped. Piped and --json bytes are the file's own.
 		rawCfg := "a: 1\r\nb: 2\rc: 3\r\n\r\nd: 4\r"
 		body := `{"content":` + mustJSONString(t, rawCfg) + `}` + "\n"
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -296,7 +270,6 @@ func TestMultilineCommandsTerminalEscaping(t *testing.T) {
 	})
 
 	t.Run("theme show", func(t *testing.T) {
-		// Theme JSON with a raw C1 control and a literal ESC byte (or control chars in JSON).
 		rawTheme := "{\n\t\"name\": \"" + "x\x1b[31m\u009by" + "\"\n}"
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Write([]byte(rawTheme))
@@ -318,7 +291,6 @@ func TestMultilineCommandsTerminalEscaping(t *testing.T) {
 	})
 }
 
-// TestAccountTestTerminalEscaping checks both OK (stdout) and failed (stderr) outputs of account test.
 func TestAccountTestTerminalEscaping(t *testing.T) {
 	q := mustJSONString(t, foreignSample)
 
@@ -361,14 +333,12 @@ func TestAccountTestTerminalEscaping(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		// stdout is terminal, stderr is pipe -> stderr must NOT be escaped.
 		_, errPipe, code := runWithTerminals(srv, true, false, nil, "account", "test", "acc-1")
 		wantRaw := "pluxy: the test request failed: " + foreignSample + "\n"
 		if code != 1 || errPipe != wantRaw {
 			t.Errorf("stdout=tty stderr=pipe: code=%d\n got %q\nwant %q", code, errPipe, wantRaw)
 		}
 
-		// stdout is pipe, stderr is terminal -> stderr MUST be escaped.
 		_, errTerm, code := runWithTerminals(srv, false, true, nil, "account", "test", "acc-1")
 		wantEsc := "pluxy: the test request failed: " + foreignMultiEscaped + "\n"
 		if code != 1 || errTerm != wantEsc {
@@ -378,8 +348,6 @@ func TestAccountTestTerminalEscaping(t *testing.T) {
 	})
 }
 
-// TestPrintErrorStderrTerminalEscaping checks printError on API errors: escapes only when stderr is
-// a terminal and --json is false, independent of stdoutIsTerminal.
 func TestPrintErrorStderrTerminalEscaping(t *testing.T) {
 	q := mustJSONString(t, foreignSample)
 	errBody := `{"error":{"code":"upstream_error","message":` + q + `}}` + "\n"
@@ -389,14 +357,12 @@ func TestPrintErrorStderrTerminalEscaping(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	// stdout=tty, stderr=pipe -> stderr stays exact raw bytes.
 	_, errPipe, code := runWithTerminals(srv, true, false, nil, "status")
 	wantRaw := "pluxy: " + foreignSample + " (upstream_error)\n"
 	if code != 1 || errPipe != wantRaw {
 		t.Errorf("stdout=tty stderr=pipe: code=%d\n got %q\nwant %q", code, errPipe, wantRaw)
 	}
 
-	// stdout=pipe, stderr=tty -> stderr is escaped.
 	_, errTerm, code := runWithTerminals(srv, false, true, nil, "status")
 	wantEsc := "pluxy: " + foreignMultiEscaped + " (upstream_error)\n"
 	if code != 1 || errTerm != wantEsc {
@@ -404,7 +370,6 @@ func TestPrintErrorStderrTerminalEscaping(t *testing.T) {
 	}
 	assertNoRawControls(t, "printError stderr terminal", errTerm)
 
-	// --json with stderr=tty -> exact JSON error body unchanged.
 	for _, term := range []bool{false, true} {
 		out, errJSON, code := runWithTerminals(srv, term, term, nil, "status", "--json")
 		if code != 1 || out != "" || errJSON != errBody {
@@ -413,8 +378,6 @@ func TestPrintErrorStderrTerminalEscaping(t *testing.T) {
 	}
 }
 
-// TestLoginPromptStderrTerminalEscaping checks that sign-in prompt text from extensions is escaped
-// on a stderr terminal and kept exact on a stderr pipe.
 func TestLoginPromptStderrTerminalEscaping(t *testing.T) {
 	q := mustJSONString(t, foreignSample)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -429,7 +392,6 @@ func TestLoginPromptStderrTerminalEscaping(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	// stdout=pipe, stderr=tty -> prompt message, code and URL escaped.
 	_, errTerm, code := runWithTerminals(srv, false, true, nil, "account", "add", "pluxy/ext", "--no-wait")
 	if code != exitWaiting {
 		t.Fatalf("stderr=tty: code=%d err=%q", code, errTerm)
@@ -441,7 +403,6 @@ func TestLoginPromptStderrTerminalEscaping(t *testing.T) {
 		t.Errorf("stderr=tty prompt not escaped as expected:\n%q", errTerm)
 	}
 
-	// stdout=tty, stderr=pipe -> exact raw bytes on stderr.
 	_, errPipe, code := runWithTerminals(srv, true, false, nil, "account", "add", "pluxy/ext", "--no-wait")
 	if code != exitWaiting {
 		t.Fatalf("stderr=pipe: code=%d err=%q", code, errPipe)

@@ -19,30 +19,20 @@ import (
 	"time"
 )
 
-// hostHeader is what a Host may hold here: it goes into the policy, so nothing that could end a
-// source expression.
+// it goes into the policy, so nothing that could end a source expression.
 var hostHeader = regexp.MustCompile(`^[A-Za-z0-9.:\[\]-]{1,255}$`)
 
-// Folder is the ui folder of an extension that runs now, as the pages site serves it.
 type Folder struct {
-	// Dir is the folder on disk.
-	Dir string
-	// Files holds the SHA-256 (lower-case hex) of each file the extension's fingerprint covers,
-	// by slash-separated path. Only these files are served, and only while unchanged.
+	Dir   string
 	Files map[string]string
 }
 
-// maxFile bounds one file read to serve it: a ui folder holds at most 32 MiB.
 const maxFile = 32 << 20
 
-// errorCSP is the policy of every reply that is not a page file.
 const errorCSP = "sandbox; default-src 'none'"
 
-// Lookup returns the ui folder of extension id whose fingerprint key is fp, when one runs.
 type Lookup func(id, fp string) (Folder, bool)
 
-// FingerprintKey is the part of an extension generation's fingerprint the pages site's
-// addresses carry.
 func FingerprintKey(fingerprint string) string {
 	k := strings.TrimPrefix(fingerprint, "sha256:")
 	if len(k) > 16 {
@@ -51,8 +41,6 @@ func FingerprintKey(fingerprint string) string {
 	return k
 }
 
-// Path returns the address of a file in extension id's ui folder on the pages site, without
-// the origin.
 func Path(id, fingerprint, file string) string {
 	return "/" + id + "/" + FingerprintKey(fingerprint) + "/" + file
 }
@@ -75,9 +63,6 @@ var types = map[string]string{
 	".txt":   "text/plain; charset=utf-8",
 }
 
-// CSP returns the Content Security Policy of a file served from folder (an absolute URL ending
-// in "/"): sandboxed with scripts only, loading only the folder's files, and no requests from
-// script, frames, workers or forms.
 func CSP(folder string) string {
 	return "sandbox allow-scripts; default-src 'none'; script-src " + folder + "; style-src " + folder +
 		"; img-src " + folder + " data: blob:; font-src " + folder + " data:; media-src " + folder +
@@ -85,8 +70,6 @@ func CSP(folder string) string {
 		"form-action 'none'; base-uri 'none'"
 }
 
-// Handler serves the pages site. Addresses are /{publisher}/{name}/{fp}/{file}, for an extension
-// lookup finds.
 func Handler(lookup Lookup) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -132,7 +115,7 @@ func Handler(lookup Lookup) http.Handler {
 		dir := "/" + id + "/" + fp + "/"
 		h.Set("Content-Security-Policy", CSP(origin(r)+dir))
 		// A sandboxed page has an opaque origin, and browsers fetch its module scripts and fonts
-		// with CORS. The files are public; no request here carries or needs a credential.
+		// with CORS.
 		h.Set("Access-Control-Allow-Origin", "*")
 		h.Set("Content-Type", kind)
 		h.Set("Cache-Control", "no-cache")
@@ -141,15 +124,13 @@ func Handler(lookup Lookup) http.Handler {
 	})
 }
 
-// read returns file from dir when it still has digest want: a file changed since the
-// extension's fingerprint was taken is not served.
 func read(dir, file, want string) ([]byte, bool) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, false
 	}
 	defer root.Close()
-	f, err := root.Open(file) // cannot leave the folder, through links or otherwise
+	f, err := root.Open(file)
 	if err != nil {
 		return nil, false
 	}
@@ -166,7 +147,6 @@ func read(dir, file, want string) ([]byte, bool) {
 	return body, hex.EncodeToString(sum[:]) == want
 }
 
-// origin is the pages site's origin as this request reached it.
 func origin(r *http.Request) string {
 	scheme := "http"
 	if r.TLS != nil {
@@ -183,8 +163,6 @@ func hostOnly(hostport string) string {
 	return strings.TrimSuffix(strings.Trim(strings.ToLower(host), "[]"), ".")
 }
 
-// SameSite reports whether two hosts may share cookies or a site: the same address, or names
-// ending in the same two labels. With no list of public suffixes, it errs toward yes.
 func SameSite(a, b string) bool {
 	x, y := hostOnly(a), hostOnly(b)
 	if x == y {
@@ -203,10 +181,6 @@ func SameSite(a, b string) bool {
 	return tail(x) == tail(y)
 }
 
-// Origin returns the pages site's origin for a panel reached at panelHost (a request's Host),
-// with the pages listener on port: configured when set; else, for a panel on a loopback name,
-// the other loopback name, so the pages are on another site than the panel. It returns why
-// there is none otherwise.
 func Origin(configured, panelHost string, port int) (string, error) {
 	host := hostOnly(panelHost)
 	if configured != "" {

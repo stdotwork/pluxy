@@ -46,8 +46,6 @@ type accountView struct {
 	Headers           map[string]string
 }
 
-// startAccountsCore runs core with the example OAuth provider and two accounts in its config
-// whose tokens the fake provider answers with a reply ("fine") and with a 429 ("limited").
 func startAccountsCore(t *testing.T, srv *oauthtest.Server) string {
 	t.Helper()
 	settings := map[string]string{"base_url": srv.URL}
@@ -83,7 +81,6 @@ func getAccount(t *testing.T, base, id string) accountView {
 	return accountView{}
 }
 
-// pinnedChat sends one chat request that must use account id and returns its status.
 func pinnedChat(t *testing.T, base, id string) int {
 	t.Helper()
 	req, _ := http.NewRequest(http.MethodPost, base+"/v1/chat/completions",
@@ -100,9 +97,6 @@ func pinnedChat(t *testing.T, base, id string) int {
 	return resp.StatusCode
 }
 
-// The account list shows an account's cooldowns, when the whole account is blocked until and
-// the failure that blocked it; POST /accounts/{id}/cooldown/reset clears them, and the account
-// serves again at once.
 func TestManageAccountCooldowns(t *testing.T) {
 	srv := oauthtest.New(t)
 	base := startAccountsCore(t, srv)
@@ -115,7 +109,6 @@ func TestManageAccountCooldowns(t *testing.T) {
 		a.Cooldowns[0].Error == nil || a.Cooldowns[0].Error.Code != "rate_limit" {
 		t.Fatalf("cooldowns = %+v, want one credential rate limit", a.Cooldowns)
 	}
-	// The fake provider says Retry-After: 20.
 	if a.CooldownUntil == nil || time.Until(*a.CooldownUntil) < 10*time.Second || time.Until(*a.CooldownUntil) > 21*time.Second {
 		t.Fatalf("cooldown_until = %v, want about 20s from now", a.CooldownUntil)
 	}
@@ -125,7 +118,6 @@ func TestManageAccountCooldowns(t *testing.T) {
 	if f := getAccount(t, base, "fine"); len(f.Cooldowns) != 0 || f.LastError != nil || f.Priority != 2 {
 		t.Fatalf("the other account = %+v, want no cooldowns and priority 2", f)
 	}
-	// While blocked, a pinned request does not reach the upstream.
 	before := len(srv.ChatTokens())
 	if code := pinnedChat(t, base, "limited"); code != http.StatusTooManyRequests || len(srv.ChatTokens()) != before {
 		t.Fatalf("request while cooling: %d, upstream calls %d -> %d", code, before, len(srv.ChatTokens()))
@@ -144,7 +136,6 @@ func TestManageAccountCooldowns(t *testing.T) {
 	if a := getAccount(t, base, "limited"); len(a.Cooldowns) != 0 || a.LastError != nil {
 		t.Fatalf("after reset: %+v", a)
 	}
-	// The next request reaches the upstream again (which refuses it again).
 	if code := pinnedChat(t, base, "limited"); code != http.StatusTooManyRequests || len(srv.ChatTokens()) != before+1 {
 		t.Fatalf("after reset: %d, upstream calls %d -> %d, want one more", code, before, len(srv.ChatTokens()))
 	}
@@ -153,8 +144,6 @@ func TestManageAccountCooldowns(t *testing.T) {
 	}
 }
 
-// PATCH /accounts/{id} changes a login account's routing fields along with disabled, checks them
-// as the config's are checked and changes nothing when one is bad; null sets one back.
 func TestManageAccountFields(t *testing.T) {
 	t.Parallel()
 	srv := oauthtest.New(t)
@@ -203,10 +192,6 @@ func TestManageAccountFields(t *testing.T) {
 	}
 }
 
-// PATCH /accounts/{id} replaces a login account's settings. GET /accounts shows them with a
-// placeholder in place of each secret, never the secret, and a placeholder sent back keeps the
-// secret it stands for. An account whose settings change starts with fresh routing state; one
-// sent its settings unchanged keeps it.
 func TestManageAccountSettings(t *testing.T) {
 	pkg := testPackage(t, "0.1.0")
 	base := runCore(t, map[string]any{
@@ -215,7 +200,6 @@ func TestManageAccountSettings(t *testing.T) {
 		"extension":       map[string]any{"manifest": filepath.Join(pkg, "pluxy-extension.json"), "accounts": []any{}},
 	})
 	const secret = "sk-account-settings-e2e"
-	// Every value below a key named like a secret is one too, however deep.
 	hidden := []string{secret, "sk-nested-object-e2e", "sk-nested-list-e2e", "sk-other-e2e", "sk-first-e2e", "sk-second-e2e", "e2e-proxy-pass", "sk-header-e2e"}
 	var l loginReply
 	if code := manage(t, base, "POST", "/accounts", map[string]any{"id": "keyed", "method": "settings",
@@ -233,8 +217,6 @@ func TestManageAccountSettings(t *testing.T) {
 	}
 
 	placeholder := regexp.MustCompile(`^pluxy-redacted-[0-9a-f]{24}$`)
-	// listed returns the account's settings as GET /accounts shows them, checking that no reply
-	// of the management API holds the secret.
 	listed := func(reply []byte) map[string]any {
 		t.Helper()
 		for _, h := range hidden {
@@ -265,7 +247,6 @@ func TestManageAccountSettings(t *testing.T) {
 		t.Fatal("the account is not listed")
 		return nil
 	}
-	// received returns the settings the extension receives with a request.
 	received := func() map[string]any {
 		t.Helper()
 		var reply struct {
@@ -300,7 +281,6 @@ func TestManageAccountSettings(t *testing.T) {
 		t.Fatal("no cooldown after the rate-limited request")
 	}
 
-	// The settings sent back as listed: the secret stays and so does the routing state.
 	code, reply := patch(s)
 	if code != http.StatusOK {
 		t.Fatalf("PATCH with the listed settings: %d %s", code, reply)
@@ -315,16 +295,15 @@ func TestManageAccountSettings(t *testing.T) {
 		t.Fatal("unchanged settings dropped the account's cooldown")
 	}
 
-	// A refused change changes nothing.
 	for _, bad := range []struct {
 		settings any
 		code     int
 	}{
 		{"text", http.StatusBadRequest},
 		{[]string{"a"}, http.StatusBadRequest},
-		{map[string]any{"base_url": key, "api_key": key}, http.StatusBadRequest},                    // a placeholder where no secret goes
-		{map[string]any{"api_key": "pluxy-redacted-000000000000000000000000"}, http.StatusConflict}, // matches no secret the account holds
-		{map[string]any{"api_key": s["secret_key"], "secret_key": key}, http.StatusBadRequest},      // another secret's placeholder
+		{map[string]any{"base_url": key, "api_key": key}, http.StatusBadRequest},
+		{map[string]any{"api_key": "pluxy-redacted-000000000000000000000000"}, http.StatusConflict},
+		{map[string]any{"api_key": s["secret_key"], "secret_key": key}, http.StatusBadRequest},
 	} {
 		if code, reply := patch(bad.settings); code != bad.code {
 			t.Errorf("PATCH settings %v: %d %s, want %d", bad.settings, code, reply, bad.code)
@@ -334,7 +313,6 @@ func TestManageAccountSettings(t *testing.T) {
 		t.Fatalf("a refused PATCH changed the account: %v", got)
 	}
 
-	// Within a list, placeholders may move: the secrets move with them.
 	order, _ := s["client_keys"].([]any)
 	if len(order) != 2 {
 		t.Fatalf("client_keys listed as %v", s["client_keys"])
@@ -348,7 +326,6 @@ func TestManageAccountSettings(t *testing.T) {
 		t.Fatalf("the extension received %v, want client_keys reordered", got)
 	}
 
-	// Changed settings, with the secret kept by its placeholder: the account starts fresh.
 	if code, reply := patch(map[string]any{"base_url": "https://two.example/v1", "api_key": key, "websockets": true}); code != http.StatusOK {
 		t.Fatalf("PATCH with new settings: %d %s", code, reply)
 	} else if got := listed(reply); got["base_url"] != "https://two.example/v1" || got["api_key"] != key || got["websockets"] != true {
@@ -361,8 +338,6 @@ func TestManageAccountSettings(t *testing.T) {
 		t.Fatalf("%d cooldowns after the settings changed, want none", n)
 	}
 
-	// Settings holding a number that reading it as a float64 changes are marked, so a panel that
-	// reads numbers that way does not write them back changed. A secret's number is never shown.
 	for _, c := range []struct {
 		n       string
 		inexact bool
@@ -378,9 +353,6 @@ func TestManageAccountSettings(t *testing.T) {
 		}
 	}
 
-	// Settings and the account's proxy_url in one PATCH: both change, the proxy's password never
-	// shows, and the settings' placeholder keeps its secret. (That the proxy shown and sent back
-	// keeps its password is TestPatchProxyURLRoundTrip's.)
 	both := func(body map[string]any) accountView {
 		t.Helper()
 		var raw json.RawMessage
@@ -406,8 +378,6 @@ func TestManageAccountSettings(t *testing.T) {
 		t.Fatalf("the extension received %v, want the kept secret and proxied false", got)
 	}
 
-	// Headers and settings in one PATCH, each with its placeholders kept. A stale settings
-	// placeholder is a 409 and a stale header placeholder a 400, and neither changes anything.
 	a = both(map[string]any{"settings": map[string]any{"api_key": key, "proxied": true}, "headers": map[string]string{"X-Api-Key": "sk-header-e2e", "X-Plain": "one"}})
 	hk := a.Headers["X-Api-Key"]
 	if !placeholder.MatchString(hk) || a.Headers["X-Plain"] != "one" || !strings.Contains(string(a.Settings), `"proxied":true`) {
@@ -433,7 +403,6 @@ func TestManageAccountSettings(t *testing.T) {
 	if a.Headers["X-Api-Key"] != hk || a.Headers["X-Plain"] != "one" || !strings.Contains(string(a.Settings), `"proxied":false`) {
 		t.Fatalf("after PATCH with the shown headers and settings: headers %v, settings %s", a.Headers, a.Settings)
 	}
-	// The test extension takes no headers, so it is asked once they are gone.
 	if a = both(map[string]any{"headers": nil}); len(a.Headers) != 0 {
 		t.Fatalf("headers after null: %v", a.Headers)
 	}
@@ -441,7 +410,6 @@ func TestManageAccountSettings(t *testing.T) {
 		t.Fatalf("the extension received %v, want the kept secret", got)
 	}
 
-	// A new secret replaces the old one; null removes the settings.
 	if code, reply := patch(map[string]any{"api_key": "sk-new"}); code != http.StatusOK || strings.Contains(string(reply), "sk-new") {
 		t.Fatalf("PATCH with a new secret: %d %s", code, reply)
 	}
@@ -456,8 +424,6 @@ func TestManageAccountSettings(t *testing.T) {
 	}
 }
 
-// GET /login-methods lists each running extension that signs in, with its methods and the
-// inputs each asks for.
 func TestManageLoginMethods(t *testing.T) {
 	base, _ := startOAuthCore(t)
 	var reply struct {
@@ -490,9 +456,6 @@ func TestManageLoginMethods(t *testing.T) {
 	}
 }
 
-// GET /accounts/{id}/models lists the models an account serves with the names clients use for
-// them; POST /accounts/{id}/test sends the account one small request straight to its extension
-// and reports the outcome, leaving routing state alone.
 func TestManageAccountModelsAndTest(t *testing.T) {
 	srv := oauthtest.New(t)
 	base := startAccountsCore(t, srv)
@@ -550,8 +513,6 @@ func TestManageAccountModelsAndTest(t *testing.T) {
 		t.Fatalf("test of an unknown account: %d, want 404", code)
 	}
 
-	// A test is not in the usage record (the panels' Setup says so); a real request is, so the
-	// record is on and the check below reads it.
 	if code := pinnedChat(t, base, "fine"); code != http.StatusOK {
 		t.Fatalf("a real request: %d", code)
 	}
@@ -569,8 +530,6 @@ func TestManageAccountModelsAndTest(t *testing.T) {
 	}
 }
 
-// GET /accounts/{id}/quota reads the account's plan and usage through its extension (the
-// protocol's quota call); an account with no plan to report gets 422.
 func TestManageAccountQuota(t *testing.T) {
 	srv := oauthtest.New(t)
 	settings := map[string]string{"base_url": srv.URL}
@@ -622,8 +581,6 @@ func TestManageAccountQuota(t *testing.T) {
 	}
 }
 
-// countQuotaCalls puts a proxy in front of the fake provider that counts the quota reads it
-// gets, and returns its URL (the accounts' base_url) and the count.
 func countQuotaCalls(t *testing.T, srv *oauthtest.Server) (string, *atomic.Int64) {
 	t.Helper()
 	target, err := url.Parse(srv.URL)
@@ -642,7 +599,6 @@ func countQuotaCalls(t *testing.T, srv *oauthtest.Server) (string, *atomic.Int64
 	return front.URL, calls
 }
 
-// accountQuotaView is an account of GET /accounts with its last quota reply.
 type accountQuotaView struct {
 	ID    string
 	Quota *struct {
@@ -671,9 +627,6 @@ func listQuotas(t *testing.T, base string) map[string]accountQuotaView {
 	return out
 }
 
-// GET /accounts shows each account's last quota reply with when it was read, and reads nothing
-// from the provider itself; an account never read, or with no reading, has none; removing an
-// account forgets its reply.
 func TestManageAccountsListLastQuota(t *testing.T) {
 	srv := oauthtest.New(t)
 	front, calls := countQuotaCalls(t, srv)
@@ -726,7 +679,6 @@ func TestManageAccountsListLastQuota(t *testing.T) {
 		t.Fatalf("the provider saw %d quota calls after GET /accounts, want still 1", got)
 	}
 
-	// A new read replaces the reply.
 	time.Sleep(10 * time.Millisecond)
 	var again struct {
 		FetchedAt time.Time `json:"fetched_at"`
@@ -736,7 +688,6 @@ func TestManageAccountsListLastQuota(t *testing.T) {
 		t.Fatalf("fine after a second read: %+v, want fetched_at %v", q, again.FetchedAt)
 	}
 
-	// Removing an account forgets its reply: added again under the same ID, it has none.
 	id := addByDevice(t, base, srv, map[string]any{"id": "gone"})
 	if code := manage(t, base, "GET", "/accounts/"+id+"/quota", nil, nil); code != http.StatusOK {
 		t.Fatalf("quota of %s: %d", id, code)
@@ -753,10 +704,7 @@ func TestManageAccountsListLastQuota(t *testing.T) {
 	}
 }
 
-// With soonest-reset, core reads each account's usage for routing; GET /accounts then shows
-// those readings, though nobody asked the quota call and the list reads nothing.
 func TestManageAccountsListRoutingsQuota(t *testing.T) {
-	// The readings' loop ticks every 100 ms; the first refresh is due at its first tick.
 	t.Setenv("PLUXY_TEST_CHECK_INTERVAL_MS", "1500")
 	srv := oauthtest.New(t)
 	front, calls := countQuotaCalls(t, srv)
@@ -792,7 +740,6 @@ func TestManageAccountsListRoutingsQuota(t *testing.T) {
 			t.Fatalf("%s in GET /accounts: %+v, want plan test with %v%% used", id, q, want)
 		}
 	}
-	// Only routing's readings reached the provider, and listing adds none.
 	before := calls.Load()
 	if before == 0 {
 		t.Fatal("the provider saw no quota call, yet the list has quotas")
@@ -805,8 +752,6 @@ func TestManageAccountsListRoutingsQuota(t *testing.T) {
 	}
 }
 
-// reauthDevice signs in to existing account id again by device login and returns how the login
-// ended.
 func reauthDevice(t *testing.T, base string, srv *oauthtest.Server, id string) loginReply {
 	t.Helper()
 	var l loginReply
@@ -825,9 +770,6 @@ func reauthDevice(t *testing.T, base string, srv *oauthtest.Server, id string) l
 	return l
 }
 
-// A new login to an existing account that signs in as someone else is refused and leaves the
-// account's credential as it was; one that signs in as the same user (letter case aside) replaces
-// it, as today's core does.
 func TestReloginIdentityCheck(t *testing.T) {
 	t.Parallel()
 	srv := oauthtest.New(t)
@@ -866,8 +808,6 @@ func TestReloginIdentityCheck(t *testing.T) {
 	}
 }
 
-// addByDevice starts a device login with body, approves its code at the fake provider, waits for
-// it to end done and returns the ID of the account it added, as the login names it.
 func addByDevice(t *testing.T, base string, srv *oauthtest.Server, body map[string]any) string {
 	t.Helper()
 	var l struct {
@@ -916,12 +856,6 @@ func labelOf(t *testing.T, base, id string) labelledAccount {
 	return labelledAccount{}
 }
 
-// An account added without an ID gets one core makes, acc_ and 8 hex digits, which is also its
-// public ID: the ID client replies name it by. A label the person sent is kept over the
-// provider's (the fake provider labels every sign-in with its e-mail address), stays through a
-// new sign-in to the account, and PATCH changes it; "" or null takes the person's label away,
-// leaving the provider's. A label longer than 64 characters or of more than one line is refused,
-// and an account set in the config takes no label.
 func TestManageAccountIDAndLabel(t *testing.T) {
 	srv := oauthtest.New(t)
 	base := startAccountsCore(t, srv)
@@ -947,7 +881,6 @@ func TestManageAccountIDAndLabel(t *testing.T) {
 		t.Fatalf("a request pinned to %s: %d, reply names account %q", id, resp.StatusCode, resp.Header.Get("X-Pluxy-Account"))
 	}
 
-	// Without a label, the provider's is the account's, as before.
 	plain := addByDevice(t, base, srv, map[string]any{})
 	if plain == id || labelOf(t, base, plain).Label != "user@example.test" {
 		t.Fatalf("a second account without ID or label: %q, %+v", plain, labelOf(t, base, plain))
@@ -1002,8 +935,6 @@ func TestManageAccountIDAndLabel(t *testing.T) {
 		t.Fatalf("PATCH label of a config account: %d, %+v", code, e)
 	}
 
-	// An ID of the shape core makes is its own public ID, so one that is another account's public
-	// ID, stored or in the config, is refused.
 	named := addByDevice(t, base, srv, map[string]any{"id": "named-one"})
 	for _, other := range []string{named, "fine"} {
 		pub := labelOf(t, base, other).PublicID

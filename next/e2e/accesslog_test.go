@@ -9,13 +9,8 @@ import (
 	"time"
 )
 
-// One access line per client API request: its status, latency, client, method and path, and the
-// trace ID and account core logged for it, with no query string. A reply of 400 or more is a
-// warning line, which the log's level mechanism marks by the "warning: " prefix.
-
 var accessLine = regexp.MustCompile(`^(warning: )?(\d{3}) \| (\S+) \| (\S+) \| ([A-Z]+) (\S+) \| (\S+) \| (\S+)$`)
 
-// accessEntry is one access line, split into its fields.
 type accessEntry struct {
 	warn                    bool
 	status, latency, client string
@@ -23,8 +18,6 @@ type accessEntry struct {
 	account                 string
 }
 
-// accessLines returns the access lines core logged so far, with standard error's "pluxy: "
-// prefix off.
 func accessLines(l *coreLog) []accessEntry {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -40,8 +33,6 @@ func accessLines(l *coreLog) []accessEntry {
 	return out
 }
 
-// accessLinesSettled waits for n access lines, then checks that a later read has the same n:
-// one line per request, never two.
 func accessLinesSettled(t *testing.T, l *coreLog, n int) []accessEntry {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -68,16 +59,14 @@ func TestAccessLog(t *testing.T) {
 	base, logs := startCoreLogged(t, u, func(cfg map[string]any) { cfg["management_key"] = managementKey })
 	const secret = "SECRET-query-key-e2e"
 
-	// A request that works: its line has the reply's trace ID and the account it went to.
 	code, trace, body := chatReply(t, base, clientKey, false)
 	if code != http.StatusOK || trace == "" {
 		t.Fatalf("chat: status %d, trace %q: %s", code, trace, body)
 	}
-	// A request with a wrong client key is refused before routing: no trace, no account.
 	if code, replyTrace, _ := chatReply(t, base, "wrong-key", false); code != http.StatusUnauthorized || replyTrace != "" {
 		t.Fatalf("wrong key: status %d, trace %q", code, replyTrace)
 	}
-	// The query string never reaches the log; Gemini clients put their client key in ?key=.
+	// Gemini clients put their client key in ?key=.
 	req, err := http.NewRequest(http.MethodPost, base+"/v1/chat/completions?key="+secret,
 		strings.NewReader(`{"model":"gpt-4o","messages":[{"role":"user","content":"hi"}]}`))
 	if err != nil {
@@ -140,7 +129,6 @@ func TestAccessLog(t *testing.T) {
 		t.Fatalf("no access line has the reply's trace ID %q: %+v", trace, lines)
 	}
 
-	// /healthz and the management API are not client API requests: neither leaves a line.
 	hr, err := http.Get(base + "/healthz")
 	if err != nil {
 		t.Fatal(err)
@@ -159,7 +147,6 @@ func TestAccessLog(t *testing.T) {
 		}
 	}
 
-	// The query string is nowhere in the log, not even where the level prefix would not hide it.
 	logs.mu.Lock()
 	all := strings.Join(logs.lines, "\n")
 	logs.mu.Unlock()

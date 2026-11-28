@@ -1,20 +1,3 @@
-// Command pluxy-pack builds every extension in this module as a release archive for each
-// platform it is asked for, and writes the bundled registry index that installs them.
-//
-// Run it from the next module (the folder with go.mod):
-//
-//	go run ./cmd/pluxy-pack -out dist -platforms linux/amd64,darwin/arm64
-//
-// The archives and the index go into <out>/bundled. The index is a registry index: uploaded
-// beside the archives to an https:// location, it serves installs from there too.
-//
-// With -app-tools it packs the desktop app's native tools (next/app-tools) instead, from programs
-// built beforehand on each platform's own runner:
-//
-//	go run ./cmd/pluxy-pack -out dist -app-tools bin -platforms linux/amd64,windows/amd64
-//
-// takes each tool's program from bin/<goos>-<goarch>/<program file name> and writes the archives
-// and the app's registry index into <out>/app-tools.
 package main
 
 import (
@@ -43,10 +26,8 @@ import (
 	"unicode/utf8"
 )
 
-// manifestFile is the package manifest's name at the top of a release archive.
 const manifestFile = "pluxy-extension.json"
 
-// usage is the text -h prints.
 const usage = `pluxy-pack builds the release archives of the extensions in ./extensions and the registry
 index that installs them. Run it from the next module (the folder with go.mod).
 
@@ -71,7 +52,6 @@ does not make.
 flags:
 `
 
-// The package ID and version rules of the protocol README, "Package manifest".
 var (
 	idPattern      = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*/[a-z0-9][a-z0-9.-]*$`)
 	versionPattern = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$`)
@@ -84,7 +64,6 @@ func main() {
 	}
 }
 
-// run parses args, packs the extensions and writes the index.
 func run(args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("pluxy-pack", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -187,7 +166,6 @@ func run(args []string, stdout, stderr io.Writer) error {
 	return nil
 }
 
-// parsePlatforms parses the comma-separated GOOS/GOARCH list, dropping repeats.
 func parsePlatforms(s string) ([]string, error) {
 	var platforms []string
 	for _, p := range strings.Split(s, ",") {
@@ -209,8 +187,6 @@ func parsePlatforms(s string) ([]string, error) {
 	return platforms, nil
 }
 
-// moduleRoot returns the folder of the next module, found from the folder this program runs
-// in and its parents.
 func moduleRoot() (string, error) {
 	dir, err := os.Getwd()
 	if err != nil {
@@ -228,16 +204,14 @@ func moduleRoot() (string, error) {
 	}
 }
 
-// extension is one extension folder with a package manifest.
 type extension struct {
-	name     string // the folder name under extensions/ (or archive/)
-	dir      string // the folder's path
-	archived bool   // from archive/: a module of its own that pluxy no longer ships
+	name     string
+	dir      string
+	archived bool
 	manifest manifest
-	raw      []byte // the manifest's bytes, as the archive holds them
+	raw      []byte
 }
 
-// manifest is the part of a package manifest the pack tool reads.
 type manifest struct {
 	ManifestVersion int               `json:"manifest_version"`
 	ID              string            `json:"id"`
@@ -253,8 +227,6 @@ type manifest struct {
 	} `json:"ui,omitempty"`
 }
 
-// loadExtensions reads every extension folder under root/extensions that has a manifest, in
-// folder order, and with archived the folders of root/archive that have one, after them.
 func loadExtensions(root string, archived bool) ([]extension, error) {
 	dir := filepath.Join(root, "extensions")
 	extensions, err := readExtensions(dir, false)
@@ -274,7 +246,6 @@ func loadExtensions(root string, archived bool) ([]extension, error) {
 	return extensions, nil
 }
 
-// readExtensions reads the folders of dir that have a manifest, in folder order.
 func readExtensions(dir string, archived bool) ([]extension, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -305,7 +276,6 @@ func readExtensions(dir string, archived bool) ([]extension, error) {
 	return extensions, nil
 }
 
-// validate checks what the pack tool relies on in a manifest.
 func (m *manifest) validate() error {
 	if m.ManifestVersion != 0 {
 		return fmt.Errorf("manifest_version %d is not supported", m.ManifestVersion)
@@ -338,8 +308,6 @@ func (m *manifest) validate() error {
 	return nil
 }
 
-// selectExtensions filters extensions by the comma-separated folder names or package IDs in
-// list.
 func selectExtensions(extensions []extension, list, kind string) ([]extension, error) {
 	var names []string
 	for _, name := range strings.Split(list, ",") {
@@ -374,15 +342,12 @@ func selectExtensions(extensions []extension, list, kind string) ([]extension, e
 	return chosen, nil
 }
 
-// archiveName returns the archive's file name for platform.
 func archiveName(m manifest, platform string) string {
 	goos, goarch, _ := strings.Cut(platform, "/")
 	name := strings.ReplaceAll(m.ID, "/", "-")
 	return fmt.Sprintf("%s-%s-%s-%s.tar.gz", name, m.Version, goos, goarch)
 }
 
-// build builds the extension's program into out for goos/goarch: a package of the module at
-// root, or, for an archived extension, the module of its own folder.
 func (e extension) build(root, out, goos, goarch string, stderr io.Writer) error {
 	if e.archived {
 		return buildProgram(e.dir, ".", out, goos, goarch, stderr)
@@ -390,7 +355,6 @@ func (e extension) build(root, out, goos, goarch string, stderr io.Writer) error
 	return buildProgram(root, "./extensions/"+e.name, out, goos, goarch, stderr)
 }
 
-// buildProgram builds the package pkg of the module at dir into out for goos/goarch.
 func buildProgram(dir, pkg, out, goos, goarch string, stderr io.Writer) error {
 	cmd := exec.Command("go", "build", "-buildvcs=false", "-trimpath", "-ldflags", "-s -w", "-o", out, pkg)
 	cmd.Dir = dir
@@ -402,8 +366,6 @@ func buildProgram(dir, pkg, out, goos, goarch string, stderr io.Writer) error {
 	return nil
 }
 
-// archive packs the extension as a release archive, with the program built at programPath at
-// the path its manifest names.
 func (e extension) archive(programName, programPath string) ([]byte, error) {
 	program, err := os.ReadFile(programPath)
 	if err != nil {
@@ -457,14 +419,12 @@ func (e extension) archive(programName, programPath string) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// archiveEntry is one file in a release archive.
 type archiveEntry struct {
 	name string
 	mode int64
 	body []byte
 }
 
-// uiFiles returns the files of the extension's ui folder, by their path inside the package.
 func (e extension) uiFiles() ([]archiveEntry, error) {
 	if e.manifest.UI == nil || e.manifest.UI.Dir == "" {
 		return nil, nil
@@ -506,7 +466,6 @@ func (e extension) uiFiles() ([]archiveEntry, error) {
 	return entries, nil
 }
 
-// index is a registry index, version 0.
 type index struct {
 	RegistryVersion int                     `json:"registry_version"`
 	Packages        map[string]indexPackage `json:"packages"`
@@ -520,20 +479,16 @@ type indexPackage struct {
 	Releases []indexRelease `json:"releases"`
 }
 
-// What a package adds, as the index says (protocol README, "Registry index").
 const (
 	kindProvider = "provider"
 	kindClient   = "client"
 )
 
-// picks are the packages a new install is offered at setup: tier "pick" in the index. Every
-// other package packed here is pluxy's own and reviewed: tier "verified".
 var picks = []string{
 	"pluxy/codex", "pluxy/claude", "pluxy/openai-compatible", "pluxy/gemini", "pluxy/xai", "pluxy/kimi",
 	"pluxy/claude-code", "pluxy/codex-setup", "pluxy/opencode", "pluxy/pi-setup", "pluxy/omp-setup",
 }
 
-// tier is the index's tier for the package id.
 func tier(id string) string {
 	if slices.Contains(picks, id) {
 		return "pick"
@@ -541,7 +496,6 @@ func tier(id string) string {
 	return "verified"
 }
 
-// tier is the index's tier for the extension: an archived one is no longer reviewed.
 func (e extension) tier() string {
 	if e.archived {
 		return "unverified"
@@ -549,15 +503,11 @@ func (e extension) tier() string {
 	return tier(e.manifest.ID)
 }
 
-// indexPackage is the index's entry for m with its one release; kind is used when the manifest
-// names none, and tier says how far the registry vouches for it.
 func (m manifest) indexPackage(kind, tier string, release indexRelease) indexPackage {
 	return indexPackage{Title: m.Title, Summary: m.Summary, Kind: cmp.Or(m.Kind, kind), Tier: tier,
 		Releases: []indexRelease{release}}
 }
 
-// checkDescription checks a manifest's title and summary: both set, each one line, at most 80
-// and 300 characters, as core reads them from an index.
 func checkDescription(title, summary string) error {
 	for _, f := range []struct {
 		name, value string
@@ -571,8 +521,7 @@ func checkDescription(title, summary string) error {
 }
 
 type indexRelease struct {
-	Version string `json:"version"`
-	// The extension's protocol versions; an app tool's release names none.
+	Version   string                   `json:"version"`
 	Protocol  []int                    `json:"protocol,omitempty"`
 	Artifacts map[string]indexArtifact `json:"artifacts"`
 }

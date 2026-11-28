@@ -11,12 +11,6 @@ import (
 	"testing"
 )
 
-// A Gemini account serves text embeddings, but cannot take values specific to other
-// OpenAI-compatible vendors (token-ID array inputs, unknown encoding_format, more than 2048
-// inputs, stream, a thinking suffix, or out-of-range dimensions). When a model is served by a
-// Gemini account followed by an OpenAI-compatible account, those requests move on to the
-// OpenAI-compatible account; invalid requests stay 400 and end routing; and when only Gemini
-// accounts serve the model, the client still gets a clear 400 error naming the field.
 func TestGeminiEmbeddingsTokenIDFallback(t *testing.T) {
 	const openAIReply = `{"object":"list","data":[{"object":"embedding","index":0,"embedding":[0.1,0.2,0.3]}],"model":"text-embedding-3-small","usage":{"prompt_tokens":3,"total_tokens":3}}`
 

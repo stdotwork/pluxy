@@ -20,7 +20,6 @@ import (
 	mgmt "github.com/stdotwork/pluxy/next/management"
 )
 
-// accountHealth returns account id's health from GET /accounts.
 func accountHealth(t *testing.T, base, id string) mgmt.Health {
 	t.Helper()
 	code, b := mcall(t, base, managementKey, http.MethodGet, "/accounts", nil)
@@ -40,7 +39,6 @@ func accountHealth(t *testing.T, base, id string) mgmt.Health {
 	return mgmt.Health{}
 }
 
-// waitHealth polls account id's health until ok reports true for it, for up to 30 seconds.
 func waitHealth(t *testing.T, base, id, what string, ok func(mgmt.Health) bool) mgmt.Health {
 	t.Helper()
 	deadline := time.Now().Add(30 * time.Second)
@@ -56,12 +54,8 @@ func waitHealth(t *testing.T, base, id, what string, ok func(mgmt.Health) bool) 
 	}
 }
 
-// An upstream that names a reset 30 days off is not believed: the account shows exhausted, from
-// an unverified source, held for two check intervals and checked after one. With no usage reading
-// (an API key), the check lets the next request through, and once that request is served the
-// account is ok again, before the hold would have ended by itself.
 func TestUnbelievedResetIsChecked(t *testing.T) {
-	t.Setenv("PLUXY_TEST_CHECK_INTERVAL_MS", "5000") // held 10 s, checked at 5 s
+	t.Setenv("PLUXY_TEST_CHECK_INTERVAL_MS", "5000")
 	u := newUpstream(t)
 	var calls atomic.Int32
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
@@ -101,12 +95,6 @@ func TestUnbelievedResetIsChecked(t *testing.T) {
 	}
 	until := *h.Until
 
-	// The check finds no usage reading to make, so it lets the next request through, and that
-	// request's outcome is the check's answer. The check is taken on a moment before it lets the
-	// request through (next_check goes when it is taken on), so a request sent in that moment is
-	// still refused with a cooldown, which reaches no upstream. Requests are sent until one is
-	// served, and it must be served before the hold ends: only the check lets one through while
-	// the block is live, so that is what tells the check from the hold simply ending.
 	served := false
 	for !served {
 		resp := post(t, context.Background(), base, clientKey, plainBody)
@@ -132,10 +120,6 @@ func TestUnbelievedResetIsChecked(t *testing.T) {
 	}
 }
 
-// A quota block is saved to state/routing.json and read back after a restart: the account stays
-// out, no request reaches it before its check, and the check at start, a usage reading that
-// finds its window still full, keeps it out. pluxy account list shows the health column, and its
-// --json prints GET /accounts's body unchanged.
 func TestSavedBlockKeepsAccountOutAfterRestart(t *testing.T) {
 	pkg := testPackageID(t, "test/health", "1.0.0")
 	logPath := filepath.Join(t.TempDir(), "generate.log")
@@ -168,7 +152,7 @@ func TestSavedBlockKeepsAccountOutAfterRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	postOK(t, base, body) // a refuses, b serves
+	postOK(t, base, body)
 	if got := served(); !slices.Equal(got, []string{"a", "b"}) {
 		t.Fatalf("requests = %v, want a then b", got)
 	}
@@ -204,8 +188,6 @@ func TestSavedBlockKeepsAccountOutAfterRestart(t *testing.T) {
 	if got := served()[2:]; !slices.Equal(got, []string{"b", "b", "b"}) {
 		t.Errorf("requests after the restart = %v, want b alone", got)
 	}
-	// The check at start read a's usage, found the window full and left the block: the next
-	// check is an interval away.
 	h = waitHealth(t, base, "a", "the check at start", func(h mgmt.Health) bool {
 		return h.NextCheck != nil && h.NextCheck.After(started.Add(time.Minute))
 	})
@@ -222,7 +204,6 @@ func TestSavedBlockKeepsAccountOutAfterRestart(t *testing.T) {
 		t.Fatalf("account list: %s", r)
 	}
 	for _, line := range strings.Split(r.stdout, "\n") {
-		// The columns are ID, PUBLIC ID, LABEL, EXTENSION, SOURCE, HEALTH.
 		f := strings.Fields(line)
 		if len(f) > 5 && f[0] == "a" && f[5] != "exhausted" || len(f) > 5 && f[0] == "b" && f[5] != "ok" {
 			t.Errorf("account list line %q: want a exhausted and b ok\n%s", line, r.stdout)
@@ -243,11 +224,6 @@ func TestSavedBlockKeepsAccountOutAfterRestart(t *testing.T) {
 	}
 }
 
-// A rate limit, a refused sign-in and a model the upstream does not have are saved with their
-// kind and error when they have more than 30 seconds left, and read back after a restart: each
-// account shows its cooldown and last error, and no request reaches it. A block with 20 seconds
-// left is not saved. Clearing a cooldown is saved while core runs, so after the next restart
-// the account serves. A file an older core wrote, whose blocks have no kind, still loads.
 func TestSavedCooldownSurvivesRestart(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
@@ -351,7 +327,7 @@ func TestSavedCooldownSurvivesRestart(t *testing.T) {
 	}
 
 	base, stop := start()
-	postOK(t, base, plainBody) // alpha, bravo, charlie and delta refuse; echo serves
+	postOK(t, base, plainBody)
 	if got, want := sent(), []string{"Bearer sk-1111", "Bearer sk-2222", "Bearer sk-3333", "Bearer sk-4444", "Bearer sk-ok"}; !slices.Equal(got, want) {
 		t.Fatalf("upstream requests = %v, want %v", got, want)
 	}
@@ -409,7 +385,6 @@ func TestSavedCooldownSurvivesRestart(t *testing.T) {
 		}
 	}
 
-	// Clear cooldown is saved at once, while core runs: routing.json loses the block.
 	before, _ := os.ReadFile(file)
 	if code, b := mcall(t, base, managementKey, http.MethodPost, "/accounts/alpha/cooldown/reset", nil); code != http.StatusOK {
 		t.Fatalf("cooldown reset: %d %s", code, b)
@@ -435,7 +410,6 @@ func TestSavedCooldownSurvivesRestart(t *testing.T) {
 	}
 	stop()
 
-	// A file an older core wrote: its block has no kind and no error, and reads as a quota block.
 	until := time.Now().Add(3 * time.Hour).UTC().Truncate(time.Second)
 	old := fmt.Sprintf(`{"v": 1, "blocks": [{"account": "alpha", "scope": "credential", "until": %q, "source": "provider"}]}`, until.Format(time.RFC3339))
 	if err := os.WriteFile(file, []byte(old), 0o600); err != nil {
@@ -449,9 +423,6 @@ func TestSavedCooldownSurvivesRestart(t *testing.T) {
 	}
 }
 
-// state/routing.json is written only when there is something to save, and a file core cannot
-// read, or that another version wrote, is not loaded and is left in place until a block must be
-// saved; it is then moved aside to routing.json.bad.
 func TestRoutingFileIsLeftAloneUntilABlockMustBeSaved(t *testing.T) {
 	pkg := testPackageID(t, "test/health", "1.0.0")
 	dir := t.TempDir()
@@ -487,15 +458,12 @@ func TestRoutingFileIsLeftAloneUntilABlockMustBeSaved(t *testing.T) {
 		return string(b)
 	}
 
-	// Nothing to save and no file: a start and a stop write none.
 	_, stop := start()
 	stop()
 	if _, err := os.Stat(file); !os.IsNotExist(err) {
 		t.Errorf("after a start and a stop with no block, %s: %v, want no file", file, err)
 	}
 
-	// A file that cannot be read, and one another version wrote (holding a block on a), are not
-	// loaded and stay as they are.
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -515,9 +483,8 @@ func TestRoutingFileIsLeftAloneUntilABlockMustBeSaved(t *testing.T) {
 		}
 	}
 
-	// A block to save: the other version's file is moved aside, and routing.json holds the block.
 	base, stop := start()
-	postOK(t, base, `{"model":"plain","messages":[{"role":"user","content":"hi"}]}`) // a refuses, b serves
+	postOK(t, base, `{"model":"plain","messages":[{"role":"user","content":"hi"}]}`)
 	stop()
 	if got := read(file + ".bad"); got != other {
 		t.Errorf("%s.bad = %q, want the file that was there, %q", file, got, other)
@@ -533,9 +500,6 @@ func TestRoutingFileIsLeftAloneUntilABlockMustBeSaved(t *testing.T) {
 	}
 }
 
-// A fake upstream that answers "account suspended" bans the account with the provider's words,
-// survives a core restart as banned (getting zero requests, including startup checks), and
-// serves again after pluxy account enable.
 func TestBannedAccountSurvivesRestartAndRecoversOnEnable(t *testing.T) {
 	var aCalls, bCalls atomic.Int32
 	var aSuspended atomic.Bool
@@ -606,7 +570,7 @@ func TestBannedAccountSurvivesRestartAndRecoversOnEnable(t *testing.T) {
 	addAcct("b", "sk-ant-api-b", 1)
 
 	const chatBody = `{"model":"claude-sonnet-4-5-20250929","messages":[{"role":"user","content":"hi"}]}`
-	postOK(t, base, chatBody) // tries a (highest priority) -> suspended -> rotates to b -> 200
+	postOK(t, base, chatBody)
 
 	h := accountHealth(t, base, "a")
 	if h.State != mgmt.HealthBanned || h.Why != "Your account has been suspended." || h.Source != mgmt.SourceProvider {
@@ -620,7 +584,6 @@ func TestBannedAccountSurvivesRestartAndRecoversOnEnable(t *testing.T) {
 		t.Fatalf("routing.json = %s (%v), want ban for a", b, err)
 	}
 
-	// Restart core and verify a stays banned and gets ZERO requests (not even startup check).
 	aBefore := aCalls.Load()
 	bBefore := bCalls.Load()
 	base, _, stop, err = startCoreStoppable(t, bin, "-config", path)
@@ -634,7 +597,6 @@ func TestBannedAccountSurvivesRestartAndRecoversOnEnable(t *testing.T) {
 	if r := runCLI(t, nil, "account", "list", "--url", base, "--key", managementKey); r.code != 0 || !strings.Contains(r.stdout, "banned") || !strings.Contains(r.stdout, "Your account has been suspended.") {
 		t.Fatalf("account list while banned: %s", r)
 	}
-	// Clearing cooldowns must not clear a ban.
 	if r := runCLI(t, nil, "account", "clear", "a", "--url", base, "--key", managementKey); r.code != 0 {
 		t.Fatalf("account clear while banned: %s", r)
 	}
@@ -651,7 +613,6 @@ func TestBannedAccountSurvivesRestartAndRecoversOnEnable(t *testing.T) {
 		t.Errorf("b calls = %d -> %d, want at least +3", bBefore, bCalls.Load())
 	}
 
-	// pluxy account enable unbans a and lets it serve again.
 	aSuspended.Store(false)
 	r := runCLI(t, nil, "account", "enable", "a", "--url", base, "--key", managementKey)
 	if r.code != 0 {
@@ -661,13 +622,12 @@ func TestBannedAccountSurvivesRestartAndRecoversOnEnable(t *testing.T) {
 		t.Fatalf("a after pluxy account enable: %+v, want ok", h)
 	}
 	aBeforeEnableServe := aCalls.Load()
-	postOK(t, base, chatBody) // a has priority 2 > b's priority 1, so a serves
+	postOK(t, base, chatBody)
 	if aCalls.Load() <= aBeforeEnableServe {
 		t.Errorf("a did not serve after pluxy account enable (calls stayed %d)", aCalls.Load())
 	}
 }
 
-// Signing in to a banned account again unbans it without restarting core.
 func TestBannedAccountReauthUnbans(t *testing.T) {
 	var suspended atomic.Bool
 	suspended.Store(true)
@@ -740,8 +700,6 @@ func TestBannedAccountReauthUnbans(t *testing.T) {
 	postOK(t, base, chatBody)
 }
 
-// A config-file API-key account that gets account_closed shows banned, and pluxy account enable
-// unbans it (without modifying the config file) so it serves again.
 func TestBannedConfigAccountEnable(t *testing.T) {
 	var closed atomic.Bool
 	closed.Store(true)
@@ -801,7 +759,6 @@ func TestBannedConfigAccountEnable(t *testing.T) {
 	}
 
 	closed.Store(false)
-	// Other PATCH fields still return 409 on config accounts.
 	code, _ := mcall(t, base, managementKey, http.MethodPatch, "/accounts/cfg-a", `{"disabled":true}`)
 	if code != http.StatusConflict {
 		t.Fatalf("PATCH disabled:true on config account: %d, want 409", code)

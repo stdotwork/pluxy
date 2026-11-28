@@ -10,12 +10,10 @@ import (
 	"testing"
 )
 
-// pluxyHome is an environment whose pluxy's home is a folder of the test's own: HOME and
-// XDG_DATA_HOME set, and PLUXY_INIT_PORT so a first start never takes 8317 on the machine.
 type pluxyHome struct {
 	env     []string
-	homeCfg string // $XDG_DATA_HOME/pluxy/config.json, written out from the documented rule
-	appCfg  string // the desktop app's own core's config
+	homeCfg string
+	appCfg  string
 }
 
 func newPluxyHome(t *testing.T) pluxyHome {
@@ -29,7 +27,6 @@ func newPluxyHome(t *testing.T) pluxyHome {
 	}
 }
 
-// run runs the built pluxy in the folder dir with only the home's environment and extra.
 func (h pluxyHome) run(t *testing.T, dir string, extra []string, args ...string) cliResult {
 	t.Helper()
 	return runCLIIn(t, dir, append(append([]string{}, h.env...), extra...), args...)
@@ -50,10 +47,6 @@ func managementKeyIn(t *testing.T, path string) string {
 	return cfg.ManagementKey
 }
 
-// A person with a pluxy can use the pluxy command from any folder: pluxy init writes pluxy's
-// home, a plain pluxy serve in another folder serves it, and the client commands find it from a
-// third, with --verbose naming it; the management key can be found and rotated from a terminal,
-// and the commands go on working with the new key.
 func TestPluxysHomeFromAnyFolder(t *testing.T) {
 	h := newPluxyHome(t)
 	r := h.run(t, t.TempDir(), nil, "init", "-port", "0")
@@ -99,8 +92,6 @@ func TestPluxysHomeFromAnyFolder(t *testing.T) {
 		t.Errorf("status with the old key: %s, want exit 4", r)
 	}
 
-	// A folder with its own config.json is read first, as before, and --verbose says the home's
-	// config was not.
 	own := t.TempDir()
 	if err := os.WriteFile(filepath.Join(own, "config.json"), []byte(`{"listen": "127.0.0.1:1", "client_keys": ["fake-client-key-1"], "management_key": "fake-folder-key"}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -109,7 +100,6 @@ func TestPluxysHomeFromAnyFolder(t *testing.T) {
 	if r.code != 3 || !strings.Contains(r.stderr, "config.json in this folder") || !strings.Contains(r.stderr, "pluxy's home has a config too, "+h.homeCfg) {
 		t.Errorf("status in a folder with its own config.json: %s", r)
 	}
-	// A plain pluxy serve in such a folder serves that config.json, not pluxy's home's.
 	ownServe := t.TempDir()
 	if err := os.WriteFile(filepath.Join(ownServe, "config.json"), []byte(`{"listen": "127.0.0.1:0", "client_keys": ["fake-client-key-1"], "management_key": "fake-folder-key"}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -123,9 +113,6 @@ func TestPluxysHomeFromAnyFolder(t *testing.T) {
 	}
 }
 
-// With no config anywhere a client command says where it looked and what to run; with only the
-// desktop app's own core, a plain pluxy serve writes nothing and says why, and the client
-// command names the app's config.
 func TestPluxysHomeNotFound(t *testing.T) {
 	h := newPluxyHome(t)
 	r := h.run(t, t.TempDir(), nil, "status")
@@ -150,7 +137,6 @@ func TestPluxysHomeNotFound(t *testing.T) {
 	if r.code != 1 || !strings.Contains(r.stderr, "--config "+h.appCfg) || !strings.Contains(r.stderr, "pluxy init") {
 		t.Errorf("status beside the app's own core: %s", r)
 	}
-	// The serve just refused: the advice offers pluxy serve only with the app's -config.
 	if strings.Count(r.stderr, "pluxy serve") != strings.Count(r.stderr, "pluxy serve -config ") {
 		t.Errorf("status beside the app's own core offers a plain pluxy serve, which refuses: %s", r)
 	}

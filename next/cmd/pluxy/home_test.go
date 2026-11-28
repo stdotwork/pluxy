@@ -22,13 +22,10 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/server"
 )
 
-// testHome is a home folder of a test's own: the environment that finds it, and where pluxy's
-// home config and the desktop app's own core's config are under it (written out from the
-// documented rule, not computed the way the code computes them).
 type testHome struct {
 	env     map[string]string
-	homeCfg string // $XDG_DATA_HOME/pluxy/config.json
-	appCfg  string // $XDG_DATA_HOME/dev.pluxy.desktop/core/config.json
+	homeCfg string
+	appCfg  string
 }
 
 func newTestHome(t *testing.T) *testHome {
@@ -44,8 +41,6 @@ func newTestHome(t *testing.T) *testHome {
 
 func (h *testHome) getenv(k string) string { return h.env[k] }
 
-// setenv puts the home's variables in this process's environment, for code that reads it there
-// (pluxy serve, and the first start it makes).
 func (h *testHome) setenv(t *testing.T) {
 	t.Helper()
 	for k, v := range h.env {
@@ -53,7 +48,6 @@ func (h *testHome) setenv(t *testing.T) {
 	}
 }
 
-// writeConfig writes a config listening on 127.0.0.1:port with the management key key.
 func writeConfig(t *testing.T, path string, port int, key string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -65,7 +59,6 @@ func writeConfig(t *testing.T, path string, port int, key string) {
 	}
 }
 
-// emptyFolder makes the test run in a new folder with no config.json.
 func emptyFolder(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -82,9 +75,6 @@ func mustContain(t *testing.T, what, got string, wants ...string) {
 	}
 }
 
-// A client command finds core from the flags, then the environment, then --config, else
-// config.json in the current folder, else config.json in pluxy's home; and when there is none,
-// it says each place it looked and what to run.
 func TestFindCoreOrder(t *testing.T) {
 	t.Run("nothing anywhere", func(t *testing.T) {
 		h := newTestHome(t)
@@ -103,7 +93,7 @@ func TestFindCoreOrder(t *testing.T) {
 		emptyFolder(t)
 		other := filepath.Join(t.TempDir(), "elsewhere")
 		h.env["PLUXY_HOME"] = other
-		writeConfig(t, h.homeCfg, 18401, "fake-default-home-key") // the default home is not read
+		writeConfig(t, h.homeCfg, 18401, "fake-default-home-key")
 		_, err := findCore(where{getenv: h.getenv})
 		if err == nil {
 			t.Fatal("PLUXY_HOME names an empty folder, and a core was found")
@@ -129,8 +119,6 @@ func TestFindCoreOrder(t *testing.T) {
 			t.Fatal("the app's own core was called without --config")
 		}
 		mustContain(t, "app's core", err.Error(), h.homeCfg, "desktop app", "--config "+h.appCfg, "pluxy init", "pluxy serve -config "+h.appCfg)
-		// A plain pluxy serve writes no config beside the app's core (TestNoSecondPluxyBesideTheApp),
-		// so the error offers pluxy serve only with the app's -config.
 		if n, withConfig := strings.Count(err.Error(), "pluxy serve"), strings.Count(err.Error(), "pluxy serve -config "); n != withConfig {
 			t.Errorf("app's core: %v offers a plain pluxy serve, which refuses here", err)
 		}
@@ -155,24 +143,20 @@ func TestFindCoreOrder(t *testing.T) {
 			t.Fatalf("folder and home: %+v %v", got, err)
 		}
 		mustContain(t, "describe", got.describe(), filepath.Join(dir, "config.json")+" (config.json in this folder)", "pluxy's home has a config too, "+h.homeCfg)
-		// pluxy serve and pluxy init choose the same way.
 		if path, src, err := defaultConfig(h.getenv); err != nil || path != "config.json" || src != fromFolder {
 			t.Errorf("defaultConfig with config.json here: %q %v %v", path, src, err)
 		}
-		// --config comes before both.
 		named := filepath.Join(t.TempDir(), "named.json")
 		writeConfig(t, named, 18407, "fake-named-key")
 		got, err = findCore(where{configFlag: named, getenv: h.getenv})
 		if err != nil || got.url != "http://127.0.0.1:18407" || got.key != "fake-named-key" || got.configFrom != fromFlag {
 			t.Errorf("--config: %+v %v", got, err)
 		}
-		// The environment comes before any config file, which is then not read.
 		h.env["PLUXY_URL"], h.env["PLUXY_MANAGEMENT_KEY"] = "http://127.0.0.1:18408", "fake-env-key"
 		got, err = findCore(where{configFlag: named, getenv: h.getenv})
 		if err != nil || got.url != "http://127.0.0.1:18408" || got.key != "fake-env-key" || got.config != "" || got.urlFrom != "PLUXY_URL" || got.keyFrom != "PLUXY_MANAGEMENT_KEY" {
 			t.Errorf("environment: %+v %v", got, err)
 		}
-		// The flags come before the environment.
 		got, err = findCore(where{urlFlag: "http://127.0.0.1:18409", keyFlag: "fake-flag-key", getenv: h.getenv})
 		if err != nil || got.url != "http://127.0.0.1:18409" || got.key != "fake-flag-key" || got.urlFrom != "--url" || got.keyFrom != "--key" {
 			t.Errorf("flags: %+v %v", got, err)
@@ -191,8 +175,6 @@ func TestFindCoreOrder(t *testing.T) {
 	})
 }
 
-// --verbose says on standard error which core a command called and where its address and key
-// came from; without it nothing is said.
 func TestVerboseNamesTheConfig(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer fake-home-key" {
@@ -220,8 +202,6 @@ func TestVerboseNamesTheConfig(t *testing.T) {
 	}
 }
 
-// pluxy init writes pluxy's home's config when the current folder has no config.json, never
-// replaces one, and keeps writing nowhere else when the folder has one.
 func TestInitWritesPluxysHome(t *testing.T) {
 	h := newTestHome(t)
 	dir := emptyFolder(t)
@@ -249,7 +229,6 @@ func TestInitWritesPluxysHome(t *testing.T) {
 		t.Error("init replaced pluxy's home's config")
 	}
 
-	// A folder with a config.json: init finds that one, as before, and leaves the home alone.
 	h2 := newTestHome(t)
 	dir2 := emptyFolder(t)
 	writeConfig(t, filepath.Join(dir2, "config.json"), 18412, "fake-folder-key")
@@ -264,13 +243,10 @@ func TestInitWritesPluxysHome(t *testing.T) {
 	}
 }
 
-// A second pluxy is never made beside the desktop app's own core without being asked: a plain
-// first start refuses and says what to run, pluxy init (asked for) writes and names the app's
-// core, and a first start at a named -config is as before.
 func TestNoSecondPluxyBesideTheApp(t *testing.T) {
 	h := newTestHome(t)
 	h.setenv(t)
-	t.Setenv("PLUXY_INIT_PORT", "0") // never 8317 on the machine the test runs on
+	t.Setenv("PLUXY_INIT_PORT", "0")
 	emptyFolder(t)
 	writeConfig(t, h.appCfg, 18413, "fake-app-core-key")
 
@@ -295,16 +271,11 @@ func TestNoSecondPluxyBesideTheApp(t *testing.T) {
 		t.Fatalf("init beside the app's core: %d %q", code, errOut.String())
 	}
 	mustContain(t, "init beside the app's core", errOut.String(), "The desktop app keeps a separate pluxy at "+h.appCfg)
-	// Once pluxy's home has a config, a first start there writes nothing and is not refused.
 	if err := firstStart(h.homeCfg, true, false); err != nil {
 		t.Errorf("start with pluxy's home's config beside the app's core: %v", err)
 	}
 }
 
-// pluxy key management says where the key is and prints it only when asked; pluxy key
-// rotate-management changes it in two steps through a real pluxy, which writes the new key to its
-// config, prints the new key only when asked, and refuses when it could not say where the key
-// went. A reply lost at any step leaves a key that works, and the command says which.
 func TestManagementKeyCommands(t *testing.T) {
 	const oldKey = "fake-old-management-key"
 	h := newTestHome(t)
@@ -319,9 +290,6 @@ func TestManagementKeyCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Stop()
-	// lose plans the fate of the next calls to a path: dropAfter loses the reply once pluxy has
-	// answered the call, dropBefore loses the call before pluxy sees it. The connection just
-	// closes. Calls past the plan go through.
 	const (
 		pass = iota
 		dropAfter
@@ -387,19 +355,16 @@ func TestManagementKeyCommands(t *testing.T) {
 		}
 		return cfg.ManagementKey
 	}
-	// works reports whether pluxy answers with key.
 	works := func(key string) bool {
 		_, _, code := run(map[string]string{"PLUXY_URL": base, "PLUXY_MANAGEMENT_KEY": key}, "", false, "status")
 		return code == exitOK
 	}
-	// unchanged checks that the key in pluxy's config is key and works.
 	unchanged := func(name, key string) {
 		t.Helper()
 		if got := fileKey(); got != key || !works(key) {
 			t.Errorf("%s: the key changed or stopped working (in the file: %v, works: %v)", name, got != key, works(key))
 		}
 	}
-	// changed checks that the key in pluxy's config is a new one, which works, and the old does not.
 	changed := func(name, old string) string {
 		t.Helper()
 		key := fileKey()
@@ -426,8 +391,6 @@ func TestManagementKeyCommands(t *testing.T) {
 		t.Errorf("key management with the key in the environment: %d %q", code, out)
 	}
 
-	// Refused before pluxy is called: not asked and not --yes; --json without --show-key; a pluxy
-	// not found through a config file without --show-key.
 	for _, c := range []struct {
 		env  map[string]string
 		args []string
@@ -445,7 +408,6 @@ func TestManagementKeyCommands(t *testing.T) {
 			t.Fatalf("%v changed the key", c.args)
 		}
 	}
-	// Asked on a terminal and declined: nothing changes.
 	if _, errOut, code := run(nil, "n\n", true, "key", "rotate-management"); code != exitOK || !strings.Contains(errOut, "not changed") || fileKey() != oldKey {
 		t.Errorf("declined key change: %d %q", code, errOut)
 	}
@@ -463,8 +425,6 @@ func TestManagementKeyCommands(t *testing.T) {
 		t.Errorf("status with the old key: %d, want %d", code, exitRefused)
 	}
 
-	// With the key from the environment and --show-key, the new key is printed once, alone, and
-	// the variable is named as holding the old one; asked on a terminal and accepted.
 	out, errOut, code = run(map[string]string{"PLUXY_URL": base, "PLUXY_MANAGEMENT_KEY": newKey}, "y\n", true, "key", "rotate-management", "--show-key")
 	third := fileKey()
 	if code != exitOK || out != third+"\n" || third == newKey {
@@ -472,7 +432,6 @@ func TestManagementKeyCommands(t *testing.T) {
 	}
 	mustContain(t, "rotate --show-key", errOut, "PLUXY_MANAGEMENT_KEY still holds the old key")
 
-	// runTo runs with standard output going to w.
 	runTo := func(w io.Writer, env map[string]string, args ...string) (string, int) {
 		var errOut bytes.Buffer
 		getenv := func(k string) string {
@@ -486,7 +445,6 @@ func TestManagementKeyCommands(t *testing.T) {
 	}
 	full := failingWriter{}
 
-	// The key cannot be written out (a full disk): key management fails rather than say nothing.
 	if errOut, code := runTo(full, nil, "key", "management", "--show-key"); code != exitFailed || !strings.Contains(errOut, "writing to standard output failed") {
 		t.Errorf("key management --show-key to a full output: %d %q", code, errOut)
 	}
@@ -494,8 +452,6 @@ func TestManagementKeyCommands(t *testing.T) {
 		t.Errorf("key management to a full output: %d %q", code, errOut)
 	}
 
-	// A config file with pluxy's address and key that is not pluxy's own file: pluxy would write
-	// the new key elsewhere, so nothing changes.
 	key := fileKey()
 	stale := filepath.Join(t.TempDir(), "config.json")
 	if err := os.WriteFile(stale, []byte(fmt.Sprintf(`{"listen": %q, "client_keys": ["fake-other-client-key"], "management_key": %q}`, ln.Addr().String(), key)), 0o600); err != nil {
@@ -508,7 +464,6 @@ func TestManagementKeyCommands(t *testing.T) {
 	unchanged("rotate from a stale config", key)
 	mustContain(t, "rotate from a stale config", errOut, "runs on "+h.homeCfg+", not on "+stale, "Nothing changed", "--config "+h.homeCfg, "--show-key")
 
-	// A copy with the same contents is another file too: nothing changes, and the copy is kept.
 	b, err := os.ReadFile(h.homeCfg)
 	if err != nil {
 		t.Fatal(err)
@@ -523,7 +478,6 @@ func TestManagementKeyCommands(t *testing.T) {
 	}
 	unchanged("rotate from a copy", key)
 	mustContain(t, "rotate from a copy", errOut, "runs on "+h.homeCfg+", not on "+copied, "Nothing changed")
-	// With --show-key the key is printed, put into use, and the copy is named as not holding it.
 	out, errOut, code = run(nil, "", false, "key", "rotate-management", "--yes", "--show-key", "--config", copied)
 	key = changed("rotate --show-key from a copy", key)
 	if code != exitOK || out != key+"\n" {
@@ -534,8 +488,6 @@ func TestManagementKeyCommands(t *testing.T) {
 	}
 	mustContain(t, "rotate --show-key from a copy", errOut, copied+" (--config) does not hold the new key")
 
-	// A hard link to pluxy's config is the same file but another entry: pluxy replaces its config
-	// by a rename, after which the link keeps the old key. Nothing changes.
 	linked := filepath.Join(t.TempDir(), "config.json")
 	if err := os.Link(h.homeCfg, linked); err != nil {
 		t.Fatal(err)
@@ -546,7 +498,6 @@ func TestManagementKeyCommands(t *testing.T) {
 	}
 	unchanged("rotate from a hard link", key)
 	mustContain(t, "rotate from a hard link", errOut, "runs on "+h.homeCfg+", not on "+linked, "Nothing changed", "--show-key")
-	// A symbolic link to it is the same entry: the key is put into use and read through the link.
 	symlinked := filepath.Join(t.TempDir(), "config.json")
 	if err := os.Symlink(h.homeCfg, symlinked); err != nil {
 		t.Logf("no symbolic link, so that case is not run: %v", err)
@@ -562,7 +513,6 @@ func TestManagementKeyCommands(t *testing.T) {
 		}
 	}
 
-	// The new key cannot be printed: it is not put into use.
 	errOut, code = runTo(full, nil, "key", "rotate-management", "--yes", "--show-key")
 	if code != exitFailed {
 		t.Errorf("rotate --show-key to a full output: %d %q", code, errOut)
@@ -570,7 +520,6 @@ func TestManagementKeyCommands(t *testing.T) {
 	unchanged("rotate --show-key to a full output", key)
 	mustContain(t, "rotate --show-key to a full output", errOut, "could not be printed", "Nothing changed: your management key still works")
 
-	// Stage's reply is lost: nothing changed.
 	lose(stagePath, dropAfter)
 	out, errOut, code = run(nil, "", false, "key", "rotate-management", "--yes", "--show-key")
 	if code != exitFailed || out != "" {
@@ -579,8 +528,6 @@ func TestManagementKeyCommands(t *testing.T) {
 	unchanged("rotate, stage reply lost", key)
 	mustContain(t, "rotate, stage reply lost", errOut, "did not answer the key change", "Nothing changed: your management key still works")
 
-	// Commit is lost before pluxy sees it, and so is the second one: nothing changed, and the
-	// command says which key to try.
 	lose(commitPath, dropBefore, dropBefore)
 	out, errOut, code = run(nil, "", false, "key", "rotate-management", "--yes", "--show-key")
 	if code != exitFailed || out == "" {
@@ -596,7 +543,6 @@ func TestManagementKeyCommands(t *testing.T) {
 	unchanged("rotate, both commits lost", key)
 	mustContain(t, "rotate, both commits lost", errOut, "stopped answering while changing the key", "Use the key in "+h.homeCfg)
 
-	// The first commit is lost before pluxy sees it; the second puts the key into use.
 	lose(commitPath, dropBefore)
 	out, errOut, code = run(nil, "", false, "key", "rotate-management", "--yes", "--show-key")
 	key = changed("rotate, first commit lost", key)
@@ -604,8 +550,6 @@ func TestManagementKeyCommands(t *testing.T) {
 		t.Errorf("rotate, first commit lost: %d %q %q", code, out, errOut)
 	}
 
-	// The first commit's reply is lost after pluxy put the key into use: the second is refused
-	// the old key, and the new key's answer shows it is in use.
 	lose(commitPath, dropAfter)
 	out, errOut, code = run(nil, "", false, "key", "rotate-management", "--yes")
 	key = changed("rotate, commit reply lost", key)
@@ -613,7 +557,6 @@ func TestManagementKeyCommands(t *testing.T) {
 		t.Errorf("rotate, commit reply lost: %d %q %q", code, out, errOut)
 	}
 	mustContain(t, "rotate, commit reply lost", errOut, "wrote the new key to "+h.homeCfg)
-	// The same with no config file read, the key and address from the environment.
 	lose(commitPath, dropAfter)
 	out, errOut, code = run(map[string]string{"PLUXY_URL": base, "PLUXY_MANAGEMENT_KEY": key}, "", false, "key", "rotate-management", "--yes", "--show-key")
 	key = changed("rotate --show-key, commit reply lost, no config", key)
@@ -622,15 +565,13 @@ func TestManagementKeyCommands(t *testing.T) {
 	}
 }
 
-// A pluxy whose stage reply holds no new key, or that does not know the two steps, gets no
-// commit; a commit pluxy answers 409, at once or after a lost reply, changed nothing.
 func TestKeyRotateWithoutAnAnswer(t *testing.T) {
 	const oldKey = "fake-old-management-key"
 	const staged = `{"value": "fake-staged-key", "config": "/nowhere/config.json"}`
 	for _, c := range []struct {
 		name, stage string
 		stageStatus int
-		commits     []int // each commit's status; 0 loses it
+		commits     []int
 		wantCommits int
 		want        string
 	}{
@@ -686,9 +627,6 @@ func TestKeyRotateWithoutAnAnswer(t *testing.T) {
 	}
 }
 
-// Without --show-key, a pluxy at an address that is not loopback is refused before it is called,
-// even when the config file it names is the one the command read: on another machine that path
-// is another file.
 func TestKeyRotateNotOnLoopback(t *testing.T) {
 	const oldKey = "fake-old-management-key"
 	var host string
@@ -737,13 +675,10 @@ func TestKeyRotateNotOnLoopback(t *testing.T) {
 	mustContain(t, "rotate at "+host, errOut.String(), "not at a loopback address", "add --show-key")
 }
 
-// failingWriter is an output that takes nothing, as /dev/full.
 type failingWriter struct{}
 
 func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("no space left on device") }
 
-// pluxy key management says why there is no key to show: the config file that does not parse,
-// the --config that is not there, each place it looked, and the desktop app's core.
 func TestKeyManagementSaysWhyThereIsNoKey(t *testing.T) {
 	run := func(h *testHome, args ...string) (string, string, int) {
 		var out, errOut bytes.Buffer
@@ -783,7 +718,6 @@ func TestKeyManagementSaysWhyThereIsNoKey(t *testing.T) {
 		if err := os.WriteFile(h.homeCfg, []byte(`{"listen": "127.0.0.1:18416", "client_keys": ["fake-client-key-1"]}`), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		// Core refuses such a config, and so does the command, with core's reason.
 		out, errOut, code := run(h)
 		if code != exitFailed || out != "" {
 			t.Errorf("%d %q %q", code, out, errOut)
@@ -809,15 +743,12 @@ func TestKeyManagementSaysWhyThereIsNoKey(t *testing.T) {
 			t.Errorf("%d %q %q", code, out, errOut)
 		}
 		mustContain(t, "only the app's core", errOut, h.homeCfg, "--config "+h.appCfg, "pluxy init")
-		// Its key is shown from that core's config only when asked for with --config.
 		if out, errOut, code := run(h, "--config", h.appCfg, "--show-key"); code != exitOK || out != "fake-app-core-key\n" {
 			t.Errorf("--config of the app's core: %d %q %q", code, out, errOut)
 		}
 	})
 }
 
-// The path key management names is escaped when the output is a terminal, since a folder's name
-// can hold bytes that would drive the terminal.
 func TestKeyManagementPathEscaped(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows file names cannot hold control characters")
@@ -841,10 +772,6 @@ func TestKeyManagementPathEscaped(t *testing.T) {
 	}
 }
 
-// A command whose management key came from --key or PLUXY_MANAGEMENT_KEY and whose address came
-// only from config.json in the current folder does not send the key there unless that file holds
-// the same key: a folder's file could otherwise steer a key to another machine. --config,
-// --url and PLUXY_URL, which a person gives on purpose, are never refused.
 func TestKeyIsNotSentToTheFoldersAddress(t *testing.T) {
 	serve := func(t *testing.T) (*httptest.Server, *atomic.Int32, *[]string) {
 		t.Helper()
@@ -866,8 +793,6 @@ func TestKeyIsNotSentToTheFoldersAddress(t *testing.T) {
 		return code, errOut.String()
 	}
 
-	// refused runs a command with a key from the environment env or the flags in args, in a
-	// folder whose config.json holds folderKey, and wants the refusal that names from.
 	refused := func(t *testing.T, folderKey, from string, env map[string]string, args ...string) {
 		t.Helper()
 		srv, n, _ := serve(t)
@@ -904,8 +829,6 @@ func TestKeyIsNotSentToTheFoldersAddress(t *testing.T) {
 		}
 	})
 
-	// The refusal's advice is to leave out the key it names: the command then calls the folder's
-	// pluxy with the key in that file.
 	t.Run("leaving out the key, as the refusal says, reaches the folder's pluxy with the file's key", func(t *testing.T) {
 		srv, n, auths := serve(t)
 		h := newTestHome(t)
@@ -924,8 +847,6 @@ func TestKeyIsNotSentToTheFoldersAddress(t *testing.T) {
 		}
 	})
 
-	// A key is the same only when every byte is: a key that is a start or an end of the file's
-	// key, or has a space or a newline around it, is a different key.
 	t.Run("only the exact key is the same", func(t *testing.T) {
 		for _, c := range []struct{ name, given string }{
 			{"the start of the file's key", "fake-folder"},
@@ -960,8 +881,6 @@ func TestKeyIsNotSentToTheFoldersAddress(t *testing.T) {
 		}
 	})
 
-	// A folder's file that cannot be used as an address fails with its own error (exit 1, not 2)
-	// before the key is compared, and sends nothing.
 	t.Run("a folder's file with no management key or listening on port 0 sends nothing, exit 1", func(t *testing.T) {
 		for _, c := range []struct {
 			name    string
@@ -1042,9 +961,6 @@ func TestKeyIsNotSentToTheFoldersAddress(t *testing.T) {
 		}
 	})
 
-	// --config, --url and PLUXY_URL name an address a person chose, and the key given goes to it.
-	// That includes --config ./config.json, which sends the given key to the folder's address: the
-	// refusal does not advise it.
 	t.Run("an address given on purpose goes ahead", func(t *testing.T) {
 		for _, c := range []struct {
 			name string
@@ -1062,8 +978,6 @@ func TestKeyIsNotSentToTheFoldersAddress(t *testing.T) {
 				srv, n, auths := serve(t)
 				h := newTestHome(t)
 				dir := emptyFolder(t)
-				// The folder's file names another pluxy and holds another key; with --url or
-				// PLUXY_URL it is not read at all (here it is not even a config).
 				folderKey := "fake-folder-key"
 				if c.name == "--config" {
 					writeConfig(t, filepath.Join(dir, "config.json"), port(srv), folderKey)
