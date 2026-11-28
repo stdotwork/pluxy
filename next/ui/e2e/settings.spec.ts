@@ -1,10 +1,3 @@
-// Settings: it opens on General, its topics are listed in three groups with a tip each, and General
-// and Themes fit every built-in theme, light and dark, in a wide and a small window: nothing
-// scrolls sideways, every button is as high as the theme's controls, and the theme cards are one
-// size with one gap.
-//
-// With PANEL_SHOTS_DIR set to a folder, the spec also saves a screenshot of each screen and state
-// there, for a person to look at.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
@@ -12,7 +5,7 @@ import { goTo, nav, openPanel, pageTitle, signIn, topics, useCore } from "./supp
 
 const core = useCore();
 
-const THEMES = ["", "pluxy/terminal", "pluxy/paper"] as const; // "" is the default theme
+const THEMES = ["", "pluxy/terminal", "pluxy/paper"] as const;
 const APPEARANCES = ["light", "dark"] as const;
 const SIZES = [
   { width: 1100, height: 760 },
@@ -29,7 +22,6 @@ async function open(page: Page, theme: string, appearance: string, size: { width
   await signIn(page, core);
 }
 
-/** Scrolls only the pane that scrolls, as a person's wheel would, until the heading is at its top. */
 const scrollToHeading = (page: Page, heading: string) =>
   page.getByRole("heading", { level: 2, name: heading, exact: true }).evaluate((e) => {
     let pane = e.parentElement;
@@ -53,13 +45,11 @@ test("Settings opens on General, and its topics are in three groups with a tip e
       links: [...g.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("title")]),
     })),
   );
-  // panelcore's demo extensions bring pages of their own, listed last.
   expect(labels.map((g) => g.group)).toEqual(["device", "core", "extensions"]);
   expect(labels[0]?.links).toEqual([
     ["General", "Look, hiding names and signing out"],
     ["Themes", "Theme, layout and custom CSS"],
   ]);
-  // The pages' titles are their own slices' to change; the tips are Settings'.
   expect(labels[1]?.links).toEqual([
     ["Config", "Network, logging, keys and pluxy's settings file"],
     ["Extensions", "The programs that connect pluxy to each provider"],
@@ -72,7 +62,6 @@ test("Settings opens on General, and its topics are in three groups with a tip e
     "page",
   );
   await expect(page.getByText("Light, dark, or whatever your system uses.")).toBeVisible();
-  // Signed in through the panel, so Sign out is a row of General.
   await expect(page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
 });
 
@@ -85,11 +74,9 @@ for (const theme of THEMES) {
         mkdirSync(SHOTS, { recursive: true });
         await page.screenshot({
           path: join(SHOTS, `${file}-${name(theme)}-${appearance}-${size.width}.png`),
-          // Switches and segments slide: the picture shows where they end.
           animations: "disabled",
         });
       };
-      /** Nothing is wider than the window, and every button is at least as high as the theme's controls. */
       const fits = async (page: Page) => {
         expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
         const wide = await page.evaluate(() => {
@@ -111,7 +98,6 @@ for (const theme of THEMES) {
         await goTo(page, "General");
         await fits(page);
         await shot(page, "general");
-        // The same page with names hidden: the header strip says so.
         await page.getByRole("switch", { name: "Hide names" }).check();
         await expect(page.getByRole("button", { name: "Names hidden", exact: true })).toBeVisible();
         await fits(page);
@@ -134,7 +120,6 @@ for (const theme of THEMES) {
           expect(Math.abs(b.w - (boxes[0]?.w ?? 0))).toBeLessThan(1);
           expect(Math.abs(b.h - (boxes[0]?.h ?? 0))).toBeLessThan(1);
         }
-        // One gap between neighbours in a row, and one between rows.
         const gaps = new Set<number>();
         for (const [i, b] of boxes.entries()) {
           const next = boxes[i + 1];
@@ -144,7 +129,6 @@ for (const theme of THEMES) {
         expect(gaps.size).toBe(1);
         await shot(page, "themes");
         if (SHOTS) {
-          // The rest of the page, a section at a time.
           for (const [heading, file] of [
             ["Layout", "themes-layout"],
             ["Add a theme", "themes-add"],
@@ -154,7 +138,6 @@ for (const theme of THEMES) {
           }
         }
 
-        // A theme someone added, on: Save theme file and Remove under the cards, and a warning notice.
         await page
           .getByLabel("Theme file", { exact: true })
           .setInputFiles(join(fixtures, "t3-docs-nightfall.json"));
@@ -186,14 +169,12 @@ test("Themes: a stored file it cannot use, a load that failed, and a refused add
   };
   await goTo(page, "Themes");
 
-  // A refused add says why, under Add.
   const paste = page.getByLabel("Or paste a theme file");
   await paste.fill('{"foo": 1}');
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("Not added:");
   await shot("themes-not-added");
 
-  // A stored file the page cannot use, turned on from elsewhere.
   expect((await core.mgmt("PUT", "/themes/me/broken", { name: "Broken Thing" })).status).toBe(200);
   await core.mgmt("PUT", "/theme", { id: "me/broken" });
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -202,7 +183,6 @@ test("Themes: a stored file it cannot use, a load that failed, and a refused add
   await shot("themes-unusable");
   await core.mgmt("DELETE", "/themes/me/broken");
 
-  // Core cannot be read: the notice has its own Try again, and it works.
   let down = true;
   await page.route("**/v0/management/themes", (route) =>
     down

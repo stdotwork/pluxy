@@ -1,12 +1,9 @@
-// Text on the badges and the Themes page's segment buttons, theme cards and setting rows is readable (WCAG AA, 4.5:1 for text
-// this size) in every built-in theme, in light and in dark.
 import { expect, type Page, test } from "@playwright/test";
 import { measureContrast } from "./contrast";
 import { goTo, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 
-// One request, so Home draws its chart of the last 7 days.
 test.beforeAll(async () => {
   const r = await fetch(`${core.base}/v1/chat/completions`, {
     method: "POST",
@@ -17,10 +14,9 @@ test.beforeAll(async () => {
   await r.arrayBuffer();
 });
 
-const THEMES = ["", "pluxy/terminal", "pluxy/paper"] as const; // "" is the default theme
+const THEMES = ["", "pluxy/terminal", "pluxy/paper"] as const;
 const APPEARANCES = ["light", "dark"] as const;
 const TONES = ["ok", "warn", "danger", "muted", "info", "update"] as const;
-// The surfaces a badge sits on: the page, a card or table, a raised or selected row.
 const SURFACES = ["bg", "surface", "surface-raised", "selected"] as const;
 const AA = 4.5;
 
@@ -36,7 +32,6 @@ for (const theme of THEMES) {
     const name = `${theme || "pluxy/default"} in ${appearance}`;
     test(`badge text is readable on every surface: ${name}`, async ({ page }) => {
       await open(page, theme, appearance);
-      // Put one badge of each tone on each surface, in the page's own styles.
       await page.evaluate(
         ({ tones, surfaces }) => {
           const host = document.createElement("div");
@@ -78,7 +73,6 @@ for (const theme of THEMES) {
       await open(page, theme, appearance);
       await goTo(page, "Home");
       await expect(page.locator('[data-part="days"]')).toBeVisible();
-      // A bar's readout shows on hover: it is text too.
       await page.locator('[data-part="days"] .day').last().hover();
       await expect(page.locator(".days-readout")).not.toBeEmpty();
       const parts = page.locator(
@@ -86,7 +80,6 @@ for (const theme of THEMES) {
       );
       const measured = await measureContrast(parts);
       const texts = await parts.allTextContents();
-      // Seven day names, the top figure, the readout, the counts line, a group name, the address label, two links.
       expect(measured.length).toBeGreaterThanOrEqual(13);
       const low = measured
         .map((m, i) => ({ text: texts[i]?.trim().slice(0, 30), ...m }))

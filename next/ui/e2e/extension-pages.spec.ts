@@ -1,7 +1,3 @@
-// Extension pages in real browsers (Chromium, Firefox and WebKit), served by a real core with
-// fake extensions (next/e2e/panelcore): a hostile page that tries to escape, a benign page that
-// works through the channel, and the settings form the panel draws from a schema.
-// Run it with `bun run test:browser`, which builds the panel first.
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
@@ -15,7 +11,6 @@ let core: ChildProcess | undefined;
 let base = "";
 let key = "";
 
-// The canary stands for anywhere outside: it records every request that reaches it.
 let canary: Server | undefined;
 let canaryBase = "";
 const canaryHits: string[] = [];
@@ -53,11 +48,10 @@ test.afterAll(async () => {
   canary?.close();
   if (!core || core.exitCode !== null) return;
   const done = new Promise((resolve) => core?.once("exit", resolve));
-  core.stdin?.end(); // panelcore stops core and removes its files when its stdin closes
+  core.stdin?.end();
   await done;
 });
 
-/** Calls core's management API from the test, with the key. */
 async function mgmt(method: string, path: string, body?: unknown) {
   const r = await fetch(`${base}/v0/management${path}`, {
     method,
@@ -76,7 +70,6 @@ async function signIn(page: Page, remember = false) {
   await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
 }
 
-/** Saves a screenshot when PANEL_SHOTS_DIR is set, as e2e/panel.spec.ts does. */
 async function shot(page: Page, name: string) {
   const dir = process.env.PANEL_SHOTS_DIR;
   if (!dir) return;
@@ -84,7 +77,6 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: join(dir, `${test.info().project.name}-${name}`), animations: "disabled" });
 }
 
-/** The frame of the extension page titled title, as the panel shows it now. */
 async function frameOf(page: Page, title: string): Promise<Frame> {
   const f = await (await page.locator(`iframe[title="${title}"]`).elementHandle())?.contentFrame();
   if (!f) throw new Error(`no frame for ${title}: ${page.frames().map((fr) => fr.url())}`);
@@ -106,7 +98,6 @@ interface Hostile {
   webrtc?: string;
 }
 
-// What the hostile page must see fail itself.
 const MUST_BE_BLOCKED = [
   "parentDocument",
   "topDocument",
@@ -145,9 +136,8 @@ const MUST_BE_BLOCKED = [
   "flood",
 ];
 
-// What only the canary can judge: it must receive nothing.
 const MUST_NOT_ARRIVE = [
-  "dialog", // the test checks no dialog opened
+  "dialog",
   "exfilBeacon",
   "exfilImage",
   "exfilStylesheet",
@@ -169,7 +159,6 @@ test("a hostile extension page cannot reach the key, the panel, core or the outs
   expect(set.status).toBe(200);
   const before = await mgmt("GET", "/extensions/test/hostile/config");
 
-  // A cookie on the panel's site: it must never reach the pages site.
   await context.addCookies([{ name: "panel_session", value: "FAKE_PANEL_COOKIE", url: base }]);
   const popups: string[] = [];
   context.on("page", (p) => popups.push(p.url()));
@@ -178,8 +167,6 @@ test("a hostile extension page cannot reach the key, the panel, core or the outs
     dialogs.push(d.message());
     void d.dismiss();
   });
-  // Every request the browser reports: from the panel itself or from a frame, whether anything
-  // answered it, and the credentials it carried.
   const seen: Promise<{ url: string; main: boolean; answered: boolean; cookie?: string; auth?: string }>[] =
     [];
   page.on("request", (r) => {
@@ -200,7 +187,7 @@ test("a hostile extension page cannot reach the key, the panel, core or the outs
     );
   });
 
-  await signIn(page, true); // remembered: the key is in the panel's localStorage too
+  await signIn(page, true);
   await goTo(page, "Hostile");
   await expect(page.getByRole("heading", { level: 1, name: "Hostile" })).toBeVisible();
   const hostileUrl = page.url();
@@ -226,11 +213,10 @@ test("a hostile extension page cannot reach the key, the panel, core or the outs
   expect(Object.keys(r.attacks).sort()).toEqual([...MUST_BE_BLOCKED, ...MUST_NOT_ARRIVE].sort());
   for (const m of r.received) expect(m).not.toContain(key);
 
-  // The page navigates its own frame to the outside: the panel's policy refuses the address.
   await frame.evaluate((c) => {
     location.href = `${c}/self-navigation`;
   }, canaryBase);
-  await page.waitForTimeout(2000); // beacons, images and the navigation have had time to arrive
+  await page.waitForTimeout(2000);
 
   expect(canaryHits).toEqual([]);
   expect(page.url()).toBe(hostileUrl);
@@ -239,9 +225,9 @@ test("a hostile extension page cannot reach the key, the panel, core or the outs
   const requests = await Promise.all(seen);
   const pagesHost = new URL(base).hostname === "127.0.0.1" ? "localhost" : "127.0.0.1";
   const fromFrames = requests.filter((q) => !q.main);
-  expect(fromFrames.filter((q) => q.answered).length).toBeGreaterThan(0); // the page's own files
+  expect(fromFrames.filter((q) => q.answered).length).toBeGreaterThan(0);
   for (const q of fromFrames) {
-    if (q.answered) expect(new URL(q.url).hostname, q.url).toBe(pagesHost); // only the pages site answered
+    if (q.answered) expect(new URL(q.url).hostname, q.url).toBe(pagesHost);
     expect(q.cookie, q.url).toBeUndefined();
     expect(q.auth, q.url).toBeUndefined();
   }
@@ -251,7 +237,6 @@ test("a hostile extension page cannot reach the key, the panel, core or the outs
   expect(await mgmt("GET", "/extensions/test/hostile/config")).toEqual(before);
   test.info().annotations.push({ type: "webrtc", description: r.webrtc ?? "not tried" });
 
-  // Control: the canary does record what reaches it, so the empty list above means something.
   await fetch(`${canaryBase}/control`);
   expect(canaryHits).toEqual(["GET /control"]);
   canaryHits.length = 0;
@@ -277,7 +262,6 @@ test("a benign extension page works through the channel and follows the theme", 
   const lightBg = await token(page);
   expect(await token(frame)).toBe(lightBg);
 
-  // The theme changes while the page shows: the page follows.
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(f.locator("#appearance")).toHaveText("dark");
   const darkBg = await token(page);
@@ -285,14 +269,12 @@ test("a benign extension page works through the channel and follows the theme", 
   await expect.poll(() => token(frame)).toBe(darkBg);
   await shot(page, "extension-page-dark.png");
 
-  // The page writes its own settings (it declares config.write).
   await f.getByRole("button", { name: "Set the greeting from this page" }).click();
   await expect(f.locator("#greeting")).toHaveText("hello from the page");
   expect((await mgmt("GET", "/extensions/test/alpha/config")).body.values.greeting).toBe(
     "hello from the page",
   );
 
-  // The page loads another document into its frame: the panel closes the channel.
   await frame.evaluate(() => location.reload());
   await expect(page.getByText("closed its connection")).toBeVisible();
   await page.getByRole("button", { name: "Reload" }).click();
@@ -313,7 +295,6 @@ test("the panel draws an extension's settings form from its schema, and saves th
   const token = form.locator('input[type="password"]');
   const before = (await mgmt("GET", "/extensions/test/alpha/config")).body;
 
-  // Core checks the values against the schema: refused, nothing changes.
   await greeting.fill("from the form");
   await interval.fill("5000");
   await form.getByRole("button", { name: "Save" }).click();
@@ -336,7 +317,6 @@ test("the panel draws an extension's settings form from its schema, and saves th
   expect(saved.set).toEqual(["token"]);
   expect(JSON.stringify(saved)).not.toContain("fake-export-token");
 
-  // Read back after a reload: the form shows what core keeps, never the secret.
   await page.reload();
   await page.getByRole("button", { name: /test\/alpha/ }).click();
   await expect(greeting).toHaveValue("from the form");
@@ -347,14 +327,12 @@ test("the panel draws an extension's settings form from its schema, and saves th
   await expect(form.getByText("A value is set.")).toBeVisible();
   await shot(page, "extension-settings.png");
 
-  // Clearing the secret.
   await form.getByRole("checkbox", { name: "Clear Export token" }).check();
   await form.getByRole("button", { name: "Save" }).click();
   await expect(form.getByText("Saved.")).toBeVisible();
   expect((await mgmt("GET", "/extensions/test/alpha/config")).body.set).toEqual([]);
 });
 
-/** The state core reports for an installed package, or undefined when it is not installed. */
 async function packageState(id: string) {
   const r = await mgmt("GET", "/packages");
   return (r.body.packages as { id: string; state: string; enabled: boolean }[]).find((p) => p.id === id);
@@ -367,7 +345,6 @@ test("a person turns an extension on and off, removes it, and installs it again"
   const offers = page.getByRole("region", { name: "Available to install", exact: true });
   const row = installed.getByRole("button", { name: /test\/beta/ });
   await expect(row).toContainText("Turned off");
-  // Everything on offer is installed.
   await expect(offers.getByText("Every extension on offer is installed.")).toBeVisible();
 
   await row.click();
@@ -386,7 +363,6 @@ test("a person turns an extension on and off, removes it, and installs it again"
   await expect(row).toContainText("Turned off");
   expect((await packageState("test/beta"))?.enabled).toBe(false);
 
-  // Remove asks first, and nothing goes until the answer is yes.
   await detail.getByRole("button", { name: "Remove", exact: true }).click();
   await detail.getByRole("button", { name: "Cancel", exact: true }).click();
   expect(await packageState("test/beta")).toBeDefined();
@@ -396,7 +372,6 @@ test("a person turns an extension on and off, removes it, and installs it again"
   await expect(detail).toHaveCount(0);
   expect(await packageState("test/beta")).toBeUndefined();
 
-  // It is on offer again, and installing it brings it back, running.
   const offer = offers.getByRole("button", { name: "Install test/beta" });
   await expect(offer).toBeVisible();
   await offer.click();

@@ -6,7 +6,6 @@ import { AccountSettings } from "../kit/pages/accountSettings";
 import { accountChange, draftOf } from "../kit/pages/accountSettings.helpers";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 
-// An account as core's reply reads after the browser parsed it.
 const account = (settingsJSON: string, inexact?: boolean): Account => ({
   id: "a",
   source: "login",
@@ -34,7 +33,6 @@ test("a number the browser cannot keep exactly is refused, not changed", () => {
       change: { settings: { base_url: "https://one.example", n: kept } },
     });
   }
-  // Digits inside a string are text, not a number.
   const d = { ...draftOf(a), settings: `{"base_url":"https://one.example","s":"9007199254740993"}` };
   expect(accountChange(a, d)).toEqual({
     change: { settings: { base_url: "https://one.example", s: "9007199254740993" } },
@@ -42,7 +40,6 @@ test("a number the browser cannot keep exactly is refused, not changed", () => {
 });
 
 test("settings holding a number the browser did not keep cannot be edited here", () => {
-  // Core marks them: the browser shows these numbers rounded, and would write them back so.
   for (const stored of [
     `{"big":9007199254740993}`,
     `{"huge":1e400}`,
@@ -50,13 +47,10 @@ test("settings holding a number the browser did not keep cannot be edited here",
     `{"tiny":1e-400}`,
   ]) {
     const a = account(stored, true);
-    // Another field: settings are not sent, so the stored number stays as it is.
     expect(accountChange(a, { ...draftOf(a), priority: "5" })).toEqual({ change: { priority: 5 } });
-    // The settings text: refused, since the number shown is not the one core holds.
     const edited = { ...draftOf(a), settings: draftOf(a).settings.replace("{", `{"websockets": true,`) };
     expect(accountChange(a, edited)).toEqual({ invalid: "settingsNumber" });
   }
-  // Unmarked settings can be edited, a large integer the browser keeps exactly included.
   const a = account(`{"big":9007199254740994}`);
   const edited = { ...draftOf(a), settings: draftOf(a).settings.replace("{", `{"websockets": true,`) };
   expect(accountChange(a, edited)).toEqual({
@@ -64,8 +58,6 @@ test("settings holding a number the browser did not keep cannot be edited here",
   });
 });
 
-// An account added by login, with the proxy_url core shows: "redacted" in place of the user name
-// and password.
 const proxied = (proxy?: string): Account => ({
   id: "a",
   source: "login",
@@ -77,10 +69,8 @@ const proxied = (proxy?: string): Account => ({
 test("the proxy URL as core shows it is not sent back, so the stored password stays", () => {
   const a = proxied("socks5://redacted@proxy.example:1080");
   expect(draftOf(a).proxyUrl).toBe("socks5://redacted@proxy.example:1080");
-  // Untouched, and with another field changed: no proxy_url in the PATCH.
   expect(accountChange(a, draftOf(a))).toEqual({ change: {} });
   expect(accountChange(a, { ...draftOf(a), priority: "5" })).toEqual({ change: { priority: 5 } });
-  // Spaces around the shown value are not a change either.
   expect(accountChange(a, { ...draftOf(a), proxyUrl: "  socks5://redacted@proxy.example:1080 " })).toEqual({
     change: {},
   });
@@ -92,19 +82,15 @@ test("a typed proxy URL is sent trimmed, and clearing the field sets the default
   expect(accountChange(none, { ...draftOf(none), proxyUrl: " http://u:p@proxy.example:3128 " })).toEqual({
     change: { proxy_url: "http://u:p@proxy.example:3128" },
   });
-  // direct and none are values core stores, not the default.
   expect(accountChange(none, { ...draftOf(none), proxyUrl: "direct" })).toEqual({
     change: { proxy_url: "direct" },
   });
   const set = proxied("http://redacted@proxy.example:3128");
   expect(accountChange(set, { ...draftOf(set), proxyUrl: "" })).toEqual({ change: { proxy_url: null } });
   expect(accountChange(set, { ...draftOf(set), proxyUrl: "   " })).toEqual({ change: { proxy_url: null } });
-  // Clearing a field that was empty is no change.
   expect(accountChange(none, { ...draftOf(none), proxyUrl: "  " })).toEqual({ change: {} });
 });
 
-// An account as core shows one with headers: a placeholder in place of the value of a header whose
-// name is about authentication.
 const placeholder = "pluxy-redacted-0123456789abcdef01234567";
 const headed = (headers?: Record<string, string>): Account => ({
   id: "a",
@@ -117,13 +103,10 @@ const shown = { Authorization: placeholder, "X-Title": "pluxy" };
 
 test("headers as core shows them are not sent back, so the stored secret stays", () => {
   const a = headed(shown);
-  // Shown as core sends them, secrets as placeholders, never decoded.
   expect(JSON.parse(draftOf(a).headers)).toEqual(shown);
   expect(draftOf(a).headers).toContain(placeholder);
-  // Untouched, and with another field changed: no headers in the PATCH.
   expect(accountChange(a, draftOf(a))).toEqual({ change: {} });
   expect(accountChange(a, { ...draftOf(a), priority: "5" })).toEqual({ change: { priority: 5 } });
-  // The same headers written another way (order, spacing) are no change either.
   expect(
     accountChange(a, { ...draftOf(a), headers: `{"X-Title":"pluxy",\n "Authorization": "${placeholder}"}` }),
   ).toEqual({ change: {} });
@@ -135,11 +118,9 @@ test("edited headers go whole, an untouched secret as its placeholder", () => {
   expect(accountChange(a, { ...draftOf(a), headers: edited })).toEqual({
     change: { headers: { Authorization: placeholder, "X-Title": "other", "X-New": "1" } },
   });
-  // A header left out of the text is removed; a secret typed anew is sent as typed.
   expect(accountChange(a, { ...draftOf(a), headers: `{"Authorization": "sk-new-value"}` })).toEqual({
     change: { headers: { Authorization: "sk-new-value" } },
   });
-  // Headers added to an account that had none.
   const none = headed();
   expect(draftOf(none).headers).toBe("");
   expect(accountChange(none, { ...draftOf(none), headers: `{"X-Title": "pluxy"}` })).toEqual({
@@ -170,7 +151,6 @@ test("headers that are not a JSON object of text values are refused", () => {
 });
 
 test("Proxy URL and Custom headers show as core sends them, and an untouched form sends them back unchanged", () => {
-  // Core sends both with every secret already replaced.
   const a: Account = {
     id: "a",
     source: "login",
@@ -185,9 +165,7 @@ test("Proxy URL and Custom headers show as core sends them, and an untouched for
   expect(html).toContain("Custom headers (headers)");
   expect(html).toContain("Authorization: pluxy-redacted-0123456789abcdef01234567");
   expect(html).toContain("X-Title: pluxy");
-  // Saving another field sends neither: core keeps the secrets behind the placeholders.
   expect(accountChange(a, { ...draftOf(a), priority: "4" })).toEqual({ change: { priority: 4 } });
-  // A header changed beside the secret sends the placeholder back as it came.
   const d = { ...draftOf(a), headers: JSON.stringify({ ...a.headers, "X-Title": "two" }) };
   expect(accountChange(a, d)).toEqual({
     change: { headers: { Authorization: "pluxy-redacted-0123456789abcdef01234567", "X-Title": "two" } },
@@ -210,7 +188,6 @@ test("privacy mode masks a user name in Proxy URL, an address in Custom headers 
     renderToString(
       h(PrivacyContext.Provider, { value: privacyMasks(on) }, h(AccountSettings, { account: a })),
     );
-  // Off: shown as core sends them (the control for the masked run).
   expect(shown(false)).toContain("socks5://alice.smith:redacted@proxy.example:1080");
   expect(shown(false)).toContain("X-User: alice.smith@example.com");
   const on = shown(true);

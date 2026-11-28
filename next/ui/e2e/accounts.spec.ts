@@ -1,4 +1,3 @@
-// All accounts: Find an account, Select and its actions, and the Quota page's old address.
 import { expect, test } from "@playwright/test";
 import type { Account } from "../kit/api/accounts";
 import { accountRow, goTo, openPanel, pageTitle, signIn, useCore } from "./support";
@@ -16,7 +15,6 @@ async function addKeys(prefix: string, count: number) {
           id: `${prefix}-${suffix}`,
           extension: "test/local",
           method: "api_key",
-          // Named after its ID: the test provider calls every signed-in account "Test account".
           input: { api_key: `k-${suffix}`, label: `${prefix}-${suffix}` },
         })
       ).status,
@@ -38,7 +36,6 @@ for (const theme of ["default", "terminal"]) {
     const serving = page.getByRole("region", { name: "Serving" });
     await expect(serving.locator('[data-part="account-row"]')).toHaveCount(11);
 
-    // Find an account matches a public ID and a provider's name.
     const find = page.getByPlaceholder("Find an account");
     const bulk = (await listed()).find((a) => a.id === "bulk-05");
     await find.fill(bulk?.public_id ?? "");
@@ -51,7 +48,6 @@ for (const theme of ["default", "terminal"]) {
     await page.getByRole("button", { name: "Clear search", exact: true }).click();
     await expect(page.locator('[data-part="account-row"]')).toHaveCount(11);
 
-    // Select: tick some, turn them off, then on; the settings-file account is skipped and said so.
     await page.getByRole("button", { name: "Select", exact: true }).click();
     const bar = page.getByRole("toolbar", { name: "Actions for the selected accounts" });
     for (const id of ["bulk-01", "bulk-02", "alpha-1"])
@@ -79,7 +75,6 @@ for (const theme of ["default", "terminal"]) {
     await bar.getByRole("button", { name: "Turn on", exact: true }).click();
     await expect.poll(async () => (await listed()).filter((a) => a.disabled).length).toBe(0);
 
-    // Remove… asks first, and leaves the settings-file account alone.
     for (const id of ["bulk-03", "alpha-2"])
       await page.getByRole("checkbox", { name: `Select ${id}`, exact: true }).check();
     await bar.getByRole("button", { name: "Remove…", exact: true }).click();

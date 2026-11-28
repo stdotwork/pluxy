@@ -1,5 +1,3 @@
-// The panel core serves: the kit's shell with the core pages, in a browser.
-
 import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { corePages } from "../kit/pages/core";
@@ -16,10 +14,8 @@ const reached = new ReachWatch();
 const host = browserHost({ heard: reached.heard });
 const themes = new ThemeState(host, document, [defaultTheme, terminal, paper]);
 const privacy = prefsPrivacy(host);
-// The panel's other tabs share its prefs: they follow a change made in this one, and it theirs.
 watchPref("privacy", (value) => privacy.adopt(value === "on"));
 
-// ?safe turns safe mode on and keeps it on, for when custom CSS hides the Themes page's switch.
 const url = new URL(location.href);
 if (url.searchParams.has("safe")) {
   themes.setSafe(true);

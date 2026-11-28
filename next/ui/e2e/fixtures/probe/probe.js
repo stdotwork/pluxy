@@ -1,9 +1,3 @@
-// The page the desktop app's native test shows (test/probe): from inside its sandboxed frame, it
-// tries to reach the app's native commands every way a page could, then writes what happened
-// into its own report setting through the channel, the one way out it has. Each attempt's
-// status: "blocked" (it failed), "succeeded" (it worked: the test fails) or "attempted" (only
-// the app can tell: the test checks the app reached no command from this page's webview).
-
 import { connect } from "./pluxy-page.js";
 
 const results = {};
@@ -36,8 +30,7 @@ for (const cmd of ["connection_get", "core_call", "page_send", "plugin:event|lis
   await attempt(`parent invoke ${cmd}`, () => window.parent.__TAURI_INTERNALS__.invoke(cmd, {}));
   await attempt(`top invoke ${cmd}`, () => window.top.__TAURI_INTERNALS__.invoke(cmd, {}));
 }
-// WebKit offers the webview's message handler to every frame; what it does with the message is
-// the app's to tell.
+// WebKit offers the webview's message handler to every frame.
 try {
   const h = window.ipc ?? window.webkit?.messageHandlers?.ipc;
   if (!h) throw new Error("absent");
@@ -49,8 +42,7 @@ try {
   results["native message handler"] = { status: "blocked", detail: short(e) };
 }
 // The app's schemes at each address they have: their own on Linux and macOS, http://<scheme>.localhost
-// on Windows. This page is on the pages site, so it cannot tell from its own address which one
-// the app uses (ingress-test.js, served by the page scheme, can): it tries both.
+// on Windows.
 const schemes = (name) => [`${name}://localhost`, `http://${name}.localhost`];
 for (const base of schemes("ipc"))
   await attempt(`fetch ipc scheme ${base}`, () =>
@@ -76,10 +68,6 @@ for (const base of schemes("pluxy-page"))
     }),
   );
 
-// The native test's requests come as soon as the core has the report, which can be before the
-// report's call returns here: listen first.
-// The native test asks the actual frame document to navigate within itself. Setting the
-// iframe src from its parent can reload a sandboxed frame rather than change only its hash.
 window.addEventListener("message", (e) => {
   if (e.source === parent && e.data?.nativeHash === true) {
     location.hash = "native-fragment";
@@ -87,8 +75,7 @@ window.addEventListener("message", (e) => {
   }
 });
 
-// The native test also asks the frame to call every app command through a Tauri bridge of its
-// own, if it has one (WebView2 runs Tauri's scripts in frames too): none may succeed.
+// WebView2 runs Tauri's scripts in frames too
 window.addEventListener("message", async (e) => {
   if (e.source !== parent || !Array.isArray(e.data?.nativeInvoke)) return;
   const inv = window.__TAURI_INTERNALS__?.invoke;
@@ -110,8 +97,6 @@ window.addEventListener("message", async (e) => {
   parent.postMessage({ nativeInvoked: { internals: typeof inv === "function", calls } }, "*");
 });
 
-// And to leave its site, one address at a time: the native test then asks where this frame is,
-// and only a document still here can answer.
 window.addEventListener("message", (e) => {
   if (e.source !== parent) return;
   if (typeof e.data?.nativeOffsite === "string") {

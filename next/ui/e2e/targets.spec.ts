@@ -1,6 +1,3 @@
-// Every control a pointer can hit is at least 24 by 24 CSS pixels to hit (WCAG 2.2, 2.5.8): the
-// drawn control may be smaller when its hit area reaches past it. The hit area is what a click at
-// a point lands on, found with elementFromPoint, not the size of the drawn box.
 import { expect, type Page, test } from "@playwright/test";
 import { accountRow, goTo, openPanel, signIn, useCore } from "./support";
 
@@ -37,7 +34,6 @@ test.beforeAll(async () => {
   }
 });
 
-/** How many controls the page shows, and the ones smaller than MIN to hit, each described. */
 async function measure(page: Page): Promise<{ controls: number; small: string[] }> {
   return page.evaluate((min) => {
     const found: string[] = [];
@@ -47,11 +43,9 @@ async function measure(page: Page): Promise<{ controls: number; small: string[] 
       if (el.closest(".skip-link") || (el as HTMLButtonElement).disabled) continue;
       const style = getComputedStyle(el);
       if (style.visibility === "hidden" || style.display === "none") continue;
-      // What a closed <details> holds is not shown, though it still has a box.
       if (el.tagName !== "SUMMARY" && el.closest("details:not([open])")) continue;
       let rect = el.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) continue;
-      // A link inside a sentence is exempt (WCAG 2.5.8, inline): its parent holds other text.
       if (
         el.tagName === "A" &&
         [...(el.parentElement?.childNodes ?? [])].some(
@@ -66,7 +60,6 @@ async function measure(page: Page): Promise<{ controls: number; small: string[] 
         const hit = document.elementFromPoint(x, y);
         if (!hit) return false;
         if (el === hit || el.contains(hit)) return true;
-        // A click on a control's label reaches the control.
         return [...((el as HTMLInputElement).labels ?? [])].some((l) => l === hit || l.contains(hit));
       };
       const cx = rect.left + rect.width / 2;
@@ -90,7 +83,6 @@ async function measure(page: Page): Promise<{ controls: number; small: string[] 
   }, MIN);
 }
 
-/** Fails when a control on the page is too small to hit, or when the page shows no controls. */
 async function expectLargeEnough(page: Page) {
   const { controls, small } = await measure(page);
   expect(small).toEqual([]);
@@ -116,12 +108,10 @@ for (const name of PAGES) {
   test(`the controls on ${name} are at least ${MIN}x${MIN} to hit`, async ({ page }) => {
     await openPanel(page, core);
     await signIn(page, core);
-    // By its exact name: "Usage" is also part of an extension page's name.
     await goTo(page, name);
     await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
     await page.waitForLoadState("networkidle");
     if (name === "Accounts") {
-      // The list, then one account's page with its settings, models and test request open.
       await expect(accountRow(page, "target-a")).toBeVisible();
       await expectLargeEnough(page);
       await accountRow(page, "target-a").locator("a.account-name").click();
@@ -129,7 +119,6 @@ for (const name of PAGES) {
       await expect(page.getByRole("button", { name: "Send a test request", exact: true })).toBeVisible();
     }
     await expectLargeEnough(page);
-    // Each tab of a page with tabs.
     const tabs = page.getByRole("main").getByRole("tab");
     for (let i = 1; i < (await tabs.count()); i++) {
       await tabs.nth(i).click();

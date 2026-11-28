@@ -1,5 +1,3 @@
-// One account's own page (#/accounts/<id>): its opening, the models it serves and a test request,
-// Clear cooldown, renewing and signing in again, and the way to the settings file.
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { accountRow, goTo, openAccount, openPanel, pageTitle, signIn, useCore } from "./support";
 
@@ -10,13 +8,10 @@ async function addAccount(id: string, method = "api_key") {
     id,
     extension: "test/alpha",
     method,
-    // Named after its ID: the test provider calls every signed-in account "Test account".
     input: { api_key: "ak-Rm5Tq8Wz3Lc6Vj9", label: id },
   });
   expect(r.status).toBe(202);
   if (method === "browser") {
-    // The provider's device sign-in finishes on a fixed 3-second timer, which a 5-second poll
-    // can miss on a slow machine. A browser sign-in finishes when it is given the address.
     const sent = await core.mgmt("POST", `/logins/${r.body.login.id}/input`, {
       input: { redirect_url: "http://localhost/callback?code=ok" },
     });
@@ -69,7 +64,6 @@ test("an account's page: a model cooling down, the models it serves, a test requ
   await openAccount(page, "tools-key");
   await expect(page.locator('[data-part="header"]')).toContainText("Accounts/tools-key");
   await expect(opening(page)).toContainText("Cooling down on rate-limited, back in");
-  // The facts: how it signs in, its place in the order, its public ID.
   const about = page.getByRole("region", { name: "About" });
   await expect(about).toContainText("an API key");
   await expect(
@@ -86,7 +80,6 @@ test("an account's page: a model cooling down, the models it serves, a test requ
   await expect(result).toContainText("Succeeded");
   await expect(result).toContainText("v=0.2.0 pid=");
   await expect(result).toContainText(/[0-9]+ ms/);
-  // Clear cooldown asks nothing: nothing is lost.
   await opening(page).getByRole("button", { name: "Clear cooldown", exact: true }).click();
   await expect(opening(page).locator(".account-state-text")).toHaveText("Serving");
   const r = await core.mgmt<{ accounts: { id: string; cooldowns?: unknown[] }[] }>("GET", "/accounts");
@@ -107,7 +100,6 @@ test("limits show on an account's row and on its page", async ({ page }) => {
   const limits = page.getByRole("region", { name: "Limits" });
   await expect(limits.locator('[data-part="limits"]')).toHaveAttribute("data-state", /^(read|none)$/);
   await expect(limits).toContainText(/Read at \d\d:\d\d/);
-  // Refresh reads the limits from core again, not from what the page read before.
   const read = page.waitForRequest(
     (r) => r.method() === "GET" && new URL(r.url()).pathname.endsWith("/accounts/alpha-1/quota"),
   );
@@ -145,8 +137,6 @@ test("an account from the settings file leads to it; a signed-in one renews and 
   await tools.getByRole("button", { name: "Renew sign-in now", exact: true }).click();
   await expect(tools.getByRole("status")).toContainText("Signed in again.");
   await expect(page.getByRole("link", { name: "Sign in again", exact: true })).toHaveCount(0);
-  // The fake has no auth-failure model. Supply core's reauth state at the HTTP edge;
-  // sign-in still goes through the real core and provider.
   await page.route("**/v0/management/accounts", async (route) => {
     const response = await route.fetch();
     const body = await response.json();
@@ -155,7 +145,6 @@ test("an account from the settings file leads to it; a signed-in one renews and 
   });
   await page.reload();
   await expect(opening(page)).toContainText("Alpha no longer accepts its sign-in.");
-  // One Sign in again, in the opening.
   await expect(page.getByRole("link", { name: "Sign in again", exact: true })).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Sign in again", exact: true })).toHaveCount(0);
   await opening(page).getByRole("link", { name: "Sign in again", exact: true }).click();
@@ -195,7 +184,6 @@ test("Open the settings file opens the Settings file tab with the account's ID s
     }));
   await expect.poll(cursor).toMatchObject({ start, end: start + "alpha-2".length });
   await expect(editor).toBeFocused();
-  // Core writes its config on one line, so the ID is far to the right: the editor shows it.
   expect((await cursor()).scrollLeft).toBeGreaterThan(0);
   await expect(page.getByText(/No entry matches/)).toHaveCount(0);
 });
@@ -203,7 +191,6 @@ test("Open the settings file opens the Settings file tab with the account's ID s
 test("Open the settings file still opens Source when the file does not hold the account's ID", async ({
   page,
 }) => {
-  // An account of a provider key section (claude-api-key, ...) has an ID made from its place.
   await page.route("**/v0/management/config", async (route) => {
     const response = await route.fetch();
     const body = await response.json();

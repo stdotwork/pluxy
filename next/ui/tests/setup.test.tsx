@@ -1,5 +1,3 @@
-// The Setup page: its three steps, what each shows and sends, the import line above them, and
-// the one finish. Against a fake core (setupWorld.tsx), through Preact's DOM renderer.
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { ImportReport } from "../kit/api";
 import { SetupPage } from "../kit/pages/setup";
@@ -37,7 +35,6 @@ import {
   world,
 } from "./setupWorld";
 
-/** Lets the page's one-second scan poll run once, and what it reads settle. */
 async function tickTimers() {
   await new Promise((r) => setTimeout(r, 1100));
   await flush();
@@ -57,8 +54,6 @@ afterEach(() => {
 
 const ACC = account("acc_00000001", { label: "Work" });
 const CONNECTED = client("claude-code", "Claude Code", { state: "configured" });
-
-// ---- the steps ----------------------------------------------------------------------------------
 
 test("three steps in order, and nothing a scan found is a step of its own", async () => {
   const w = world({
@@ -146,7 +141,6 @@ test("step 1 counts only accounts that can take requests, and says what the othe
   expect(attribute(step(one.root, 1), "data-state")).toBe("todo");
   restoreDom();
   Object.defineProperty(globalThis, "location", { configurable: true, value: place });
-  // A first run with only that account opens step 1, not step 2.
   const first = await world({ accounts: [off] }).mount(<SetupPage />);
   expect(openStep(first.root)).toBe(1);
   restoreDom();
@@ -171,7 +165,6 @@ test("a scan ending or an account appearing does not move the open step", async 
   const w = world({ unscanned: true, scanning: true, clients: [] });
   const m = await w.mount(<SetupPage />);
   expect(openStep(m.root)).toBe(1);
-  // The scan ends with a connected tool, and an account is added in another window.
   w.state.setup.scanning = false;
   w.state.setup.scanned_at = "2026-11-20T11:00:00Z";
   w.state.setup.found.clients = [CONNECTED];
@@ -231,8 +224,6 @@ test("Continue is filled once a step is done", async () => {
   await press(buttonIn(step(m.root, 1), "Continue"));
   expect(attribute(buttonIn(step(m.root, 2), "Continue"), "data-variant")).toBe("primary");
 });
-
-// ---- step 1: which kinds -----------------------------------------------------------------------
 
 const EIGHT = [
   CLAUDE_PICK,
@@ -350,8 +341,6 @@ test("no kinds to add says so and offers Extensions, never a build command", asy
   expect(m.text()).not.toContain("go run");
 });
 
-// ---- step 1: signing in ------------------------------------------------------------------------
-
 test("once a kind runs the list folds, and Add an account offers only the added kinds, in the step's order", async () => {
   const w = world({
     picks: [
@@ -402,8 +391,6 @@ test("accounts already there: the count and Add another account, which opens the
   await press(buttonIn(one, "Add another account"));
   expect(withPart(step(m.root, 1), "method-group")).toHaveLength(1);
 });
-
-// ---- step 2 ------------------------------------------------------------------------------------
 
 test("step 2 is the Tools list: Set up shows the steps, and Make key puts a key named for the tool in the text", async () => {
   const w = world({ accounts: [ACC] });
@@ -504,11 +491,9 @@ test("Refresh in step 2 asks pluxy to look again and tells the host", async () =
   const w = world({ accounts: [ACC] });
   const m = await w.mount(<SetupPage options={{ onRefresh: () => refreshed++ }} />);
   await press(buttonIn(step(m.root, 2), "Refresh"));
-  expect(w.sent("POST", "/setup/scan")).toHaveLength(2); // the one as the page opened, and this
+  expect(w.sent("POST", "/setup/scan")).toHaveLength(2);
   expect(refreshed).toBe(1);
 });
-
-// ---- words --------------------------------------------------------------------------------------
 
 test("no developer command and no 'this machine' anywhere on the page", async () => {
   const w = world({
@@ -529,7 +514,6 @@ test("no developer command and no 'this machine' anywhere on the page", async ()
   await goTo(m.root, 2);
   await press(buttonIn(must(withPart(m.root, "tool-row")[0]), "Set up"));
   seen.push(m.text());
-  // The import preview, with its lists: text in a closed <details> is in textContent too.
   await goTo(m.root, 1);
   await press(buttonIn(line(m.root), "Preview import"));
   expect(withPart(m.root, "setup-report")).toHaveLength(1);
@@ -546,8 +530,6 @@ test("no developer command and no 'this machine' anywhere on the page", async ()
       expect(text).not.toContain(banned);
   }
 });
-
-// ---- step 3 ------------------------------------------------------------------------------------
 
 test("the test sends no model by default, says what passed, and offers Finish setup", async () => {
   const w = world({ accounts: [ACC], clients: [CONNECTED] });
@@ -617,7 +599,6 @@ test("a refused sign-in says so, with Sign in again, Test again and Finish anywa
   const three = step(m.root, 3);
   expect(three.textContent).toContain("Sign-in refused: the key was refused");
   expect(attribute(linkIn(three, "Sign in again"), "href")).toBe("#/accounts/acc_00000001/sign-in");
-  // Signing in again is what fixes it, so it is the filled button.
   expect(attribute(linkIn(three, "Sign in again"), "data-variant")).toBe("primary");
   expect(attribute(buttonIn(three, "Test again"), "data-variant")).toBe("quiet");
   expect(hasButton(three, "Test again")).toBe(true);
@@ -747,7 +728,6 @@ test("no account that can take a test: Add an account opens step 1, or finish wi
     running: ["pluxy/claude"],
   });
   const m = await w.mount(<SetupPage />);
-  // Neither account can take requests, so step 1 is not done and opens first.
   expect(openStep(m.root)).toBe(1);
   await goTo(m.root, 3);
   const three = step(m.root, 3);
@@ -769,8 +749,6 @@ test("the default test account: the one added here, else the first Serving, else
   expect(defaultTestAccount([off, cooling])?.id).toBe("b");
   expect(defaultTestAccount([off])).toBeUndefined();
 });
-
-// ---- finishing ----------------------------------------------------------------------------------
 
 test("every finish button sends POST /setup/done, tells the host, and goes Home", async () => {
   const cases: [
@@ -880,8 +858,6 @@ test("loading and failed panes", async () => {
   expect(hasButton(m.root, "Try again")).toBe(true);
 });
 
-// ---- the import --------------------------------------------------------------------------------
-
 const REPORT: ImportReport = {
   dry_run: true,
   brought: [
@@ -889,7 +865,6 @@ const REPORT: ImportReport = {
     { what: "api-keys" },
   ],
   changed: [
-    // Core's own words for a listen it cannot change (internal/legacy/config.go).
     {
       what: "port",
       why: "listen cannot change while pluxy runs",
@@ -947,7 +922,6 @@ test("the preview comes first: nothing is imported until Import now, from that p
   await press(buttonIn(line(m.root), "Preview import"));
   await press(buttonIn(line(m.root), "Import now"));
   expect(imports(w)).toEqual([true, true, false]);
-  // Import now sends exactly what was previewed.
   const [, preview, done] = w.sent("POST", "/setup/import").map((c) => c.body);
   expect(done).toEqual({ ...(preview as object), dry_run: false });
   expect(line(m.root).textContent).toContain("Imported.");
@@ -1008,8 +982,7 @@ test("a lost reply to Import now says it is not known whether it ran, and Refres
   expect(withPart(m.root, "setup-report")).toHaveLength(0);
   expect(hasButton(line(m.root), "Import now")).toBe(false);
   await press(buttonIn(line(m.root), "Refresh"));
-  expect(w.sent("POST", "/setup/scan")).toHaveLength(2); // the one as the page opened, and this
-  // Core has no record of the import: it did not run, and a new preview can start.
+  expect(w.sent("POST", "/setup/scan")).toHaveLength(2);
   expect(line(m.root).textContent).not.toContain("not known whether the import ran");
   expect(line(m.root).textContent).toContain("The import did not run: pluxy has no record of it.");
   expect(hasButton(line(m.root), "Preview import")).toBe(true);
@@ -1018,7 +991,6 @@ test("a lost reply to Import now says it is not known whether it ran, and Refres
 test("after a lost reply to Import now, Refresh shows core's record when the import ran", async () => {
   const w = importing((dry) => {
     if (dry) return { status: 200, body: REPORT };
-    // Core ran it and kept the record; the reply was lost on the way.
     w.state.setup.found.imports = [
       { ...IMPORT, last_import: { at: "2026-11-20T10:30:00Z", brought: 2, changed: 1, not_brought: 1 } },
     ];
@@ -1038,14 +1010,12 @@ test("a preview is dropped when the auth folder changes under it: Import now can
   const m = await w.mount(<SetupPage />);
   await press(buttonIn(line(m.root), "Preview import"));
   expect(hasButton(line(m.root), "Import now")).toBe(true);
-  // A new scan finds the same config naming another auth folder.
   w.state.setup.found.imports = [{ ...IMPORT, auth_dir: "~/elsewhere/auths" }];
   await press(buttonIn(step(m.root, 2), "Open"));
   await press(buttonIn(step(m.root, 2), "Refresh"));
   expect(hasButton(line(m.root), "Import now")).toBe(false);
   expect(withPart(m.root, "setup-report")).toHaveLength(0);
   expect(imports(w)).toEqual([true]);
-  // The next preview, and the import from it, name the new folder.
   await press(buttonIn(line(m.root), "Preview import"));
   await press(buttonIn(line(m.root), "Import now"));
   expect(w.sent("POST", "/setup/import").map((c) => (c.body as { auth_dir?: string }).auth_dir)).toEqual([
@@ -1084,8 +1054,6 @@ test("a background scan finishing during or after a refused preview keeps the re
     },
   });
   const m = await w.mount(<SetupPage />);
-  // Start Preview import; while it is in flight, a background scan reads the broken config
-  // (falling back to 0 accounts and a newer scanned_at).
   await press(buttonIn(line(m.root), "Preview import"));
   w.state.setup.found.imports = [{ ...IMPORT, auth_dir: "~/.cli-proxy-api", accounts: 0 }];
   fakeWindow().dispatch("focus");
@@ -1093,11 +1061,9 @@ test("a background scan finishing during or after a refused preview keeps the re
   finishImport?.({ status: 422, error: { code: "refused", message: "bad yaml" } });
   await flush();
   expect(line(m.root).textContent).toContain("This setup cannot be imported: bad yaml. Nothing changed.");
-  // Another same-setup background scan afterwards still keeps the refusal visible.
   fakeWindow().dispatch("focus");
   await flush();
   expect(line(m.root).textContent).toContain("This setup cannot be imported: bad yaml. Nothing changed.");
-  // A newer import record clears the preview refusal and shows the imported line again.
   w.state.setup.found.imports = [
     { ...IMPORT, last_import: { at: "2026-11-20T10:30:00Z", brought: 2, changed: 1, not_brought: 1 } },
   ];
@@ -1106,7 +1072,6 @@ test("a background scan finishing during or after a refused preview keeps the re
   expect(line(m.root).textContent).not.toContain("bad yaml");
   expect(line(m.root).textContent).toContain("Imported a CLIProxyAPI setup");
   expect(attribute(line(m.root), "data-state")).toBe("imported");
-  // A non-lost Import now refusal also survives a same-setup scan and clears on a newer import record.
   hold = false;
   await press(buttonIn(line(m.root), "Import again"));
   await press(buttonIn(line(m.root), "Import now"));
@@ -1158,8 +1123,6 @@ test("a later scan drops an open or in-flight preview and keeps a completed impo
   const m = await w.mount(<SetupPage />);
   await press(buttonIn(line(m.root), "Preview import"));
   expect(hasButton(line(m.root), "Import now")).toBe(true);
-  // A focus scan returns the same config, auth folder and account count with a newer scanned_at:
-  // the open preview is dropped and Import now is not offered.
   fakeWindow().dispatch("focus");
   await flush();
   expect(hasButton(line(m.root), "Import now")).toBe(false);
@@ -1167,7 +1130,6 @@ test("a later scan drops an open or in-flight preview and keeps a completed impo
   expect(line(m.root).textContent).toContain(
     "Setup looked again, so the preview was cleared. Preview again before importing.",
   );
-  // A preview reply that lands after a newer scan also shows as dropped, not as an open preview.
   holdPreview = true;
   await press(buttonIn(line(m.root), "Preview import"));
   fakeWindow().dispatch("focus");
@@ -1179,7 +1141,6 @@ test("a later scan drops an open or in-flight preview and keeps a completed impo
   expect(line(m.root).textContent).toContain(
     "Setup looked again, so the preview was cleared. Preview again before importing.",
   );
-  // Once imported from a fresh preview, a later scan still keeps the completion report until Close.
   holdPreview = false;
   await press(buttonIn(line(m.root), "Preview import"));
   await press(buttonIn(line(m.root), "Import now"));
@@ -1195,13 +1156,11 @@ test("a dropped preview does not come back when the key matches again", async ()
   const m = await w.mount(<SetupPage />);
   await press(buttonIn(line(m.root), "Preview import"));
   expect(hasButton(line(m.root), "Import now")).toBe(true);
-  // Count changes from 3 to 4 (same scanned_at): preview is cleared, not merely hidden.
   w.state.setup.found.imports = [{ ...IMPORT, accounts: 4 }];
   fakeWindow().dispatch("focus");
   await flush();
   expect(hasButton(line(m.root), "Import now")).toBe(false);
   expect(withPart(m.root, "setup-report")).toHaveLength(0);
-  // Count returns to 3 (the exact same key as before): the old preview must not return.
   w.state.setup.found.imports = [{ ...IMPORT, accounts: 3 }];
   fakeWindow().dispatch("focus");
   await flush();
@@ -1230,11 +1189,9 @@ test("after a lost Import now reply, an unchanged background scan keeps the warn
   await press(buttonIn(line(m.root), "Preview import"));
   await press(buttonIn(line(m.root), "Import now"));
   expect(line(m.root).textContent).toContain("not known whether the import ran");
-  // Background scan with no new record: keep the warning.
   fakeWindow().dispatch("focus");
   await flush();
   expect(line(m.root).textContent).toContain("not known whether the import ran");
-  // Refresh finds no new record: shows not-run, kept across an unchanged scan, cleared by a new record.
   await press(buttonIn(line(m.root), "Refresh"));
   expect(line(m.root).textContent).toContain("The import did not run: pluxy has no record of it.");
   fakeWindow().dispatch("focus");
@@ -1247,7 +1204,6 @@ test("after a lost Import now reply, an unchanged background scan keeps the warn
   await flush();
   expect(line(m.root).textContent).not.toContain("did not run");
   expect(line(m.root).textContent).toContain("Imported a CLIProxyAPI setup");
-  // A lost-reply warning itself also clears directly when a background scan finds a newer record.
   await press(buttonIn(line(m.root), "Import again"));
   await press(buttonIn(line(m.root), "Import now"));
   expect(line(m.root).textContent).toContain("not known whether the import ran");
@@ -1281,7 +1237,6 @@ test("an import that needs a kind this pluxy does not offer says so by name, wit
   expect(m.text()).not.toContain("pluxy/antigravity");
   restoreDom();
   Object.defineProperty(globalThis, "location", { configurable: true, value: place });
-  // Only kinds it does not offer: nothing is said to be ticked.
   const only = importing((dry) => ({
     status: 200,
     body: { ...report, needs: [report.needs[1]], dry_run: dry },
@@ -1319,14 +1274,13 @@ test("Try again after a 400 looks again, then starts a new preview of what the n
   const w = importing(() => {
     if (!first) return { status: 200, body: REPORT };
     first = false;
-    // The next scan finds the config naming another auth folder.
     w.state.setup.found.imports = [{ ...IMPORT, auth_dir: "~/fresh/auths" }];
     return { status: 400, error: { code: "invalid_request", message: "no file" } };
   });
   const m = await w.mount(<SetupPage />);
   await press(buttonIn(line(m.root), "Preview import"));
   await press(buttonIn(line(m.root), "Try again"));
-  expect(w.sent("POST", "/setup/scan")).toHaveLength(2); // the one as the page opened, and this
+  expect(w.sent("POST", "/setup/scan")).toHaveLength(2);
   expect(imports(w)).toEqual([true, true]);
   expect(w.sent("POST", "/setup/import").map((c) => (c.body as { auth_dir?: string }).auth_dir)).toEqual([
     "~/.cli-proxy-api/auths",
@@ -1433,8 +1387,6 @@ test("on a first run, an import reply that lands while step 2 is open shows when
   expect(box(kindRow(m.root, "Claude"))?.checked).toBe(true);
 });
 
-// ---- helpers -------------------------------------------------------------------------------------
-
 test("kinds are grouped found, main, more; an import's needs count as found", () => {
   const setup = { picks: [...EIGHT, ...FIVE_TOOLS] } as never;
   const groups = kindGroups(setup, new Set(["pluxy/qwen"]));
@@ -1445,8 +1397,6 @@ test("kinds are grouped found, main, more; an import's needs count as found", ()
   expect(joinNames(["A"])).toBe("A");
   expect(joinNames(["A", "B", "C"])).toBe("A, B and C");
 });
-
-// ---- the words: which computer, and what was added ------------------------------------------------
 
 test("what pluxy found says which computer when pluxy runs on another: step 1's tool and sign-in lines", async () => {
   const picks = [
@@ -1462,7 +1412,6 @@ test("what pluxy found says which computer when pluxy runs on another: step 1's 
   expect(remote.text()).not.toContain("this computer");
   restoreDom();
   Object.defineProperty(globalThis, "location", { configurable: true, value: place });
-  // The page on pluxy's own computer keeps "this computer".
   const here = await world({ picks, signIns }).mount(<SetupPage />);
   expect(kindRow(here.root, "Claude").textContent).toContain("Claude Code is installed on this computer");
 });
@@ -1489,10 +1438,7 @@ test("the kinds button names the long kind as a phrase: Add Claude and another s
   expect(m.text()).not.toContain("Add Claude and Another service");
 });
 
-// ---- step 2 follows the tool's settings --------------------------------------------------------
-
 test("opening the page asks pluxy to look at the tools again, so a tool connected on another page shows at once", async () => {
-  // Claude Code was connected on its own page after pluxy's last look: the kept scan says it is not.
   const w = world({
     accounts: [ACC],
     clients: [client("claude-code", "Claude Code")],
@@ -1514,7 +1460,6 @@ test("step 2 reads the tools again when the person comes back to the page, so pa
   const m = await w.mount(<SetupPage />);
   expect(step(m.root, 2).textContent).toContain("0 connected");
   const before = w.sent("POST", "/setup/scan").length;
-  // The settings are pasted into the tool's file; the person comes back to this window.
   w.state.setup.found.clients = [client("claude-code", "Claude Code", { state: "configured" })];
   fakeWindow().dispatch("focus");
   await tickTimers();

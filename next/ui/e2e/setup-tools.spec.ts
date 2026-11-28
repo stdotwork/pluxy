@@ -1,6 +1,3 @@
-// Setup's coding-tool step on a real core whose computer holds Claude Code (panelcore -first-run):
-// a tool connected after pluxy's last look, while the person was on another page, shows as
-// connected when Setup is opened again, with no Refresh.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -15,7 +12,6 @@ test("a tool connected on another page shows as connected when Setup is opened a
   const two = page.locator('[data-part="setup-stepper"] li').nth(1);
   await expect(two).toHaveAttribute("data-state", "todo");
 
-  // The person leaves for Tools, and Claude Code's settings are put in place there.
   await page.evaluate(() => {
     location.hash = "#/tools";
   });
@@ -34,7 +30,6 @@ test("a tool connected on another page shows as connected when Setup is opened a
     }),
   );
 
-  // Back on Setup (the page opens again, the window never lost focus): it shows the tool connected.
   await page.evaluate(() => {
     location.hash = "#/setup";
   });

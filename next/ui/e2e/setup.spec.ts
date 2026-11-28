@@ -1,6 +1,3 @@
-// The Setup page on a real first run: a core with nothing installed and no accounts, whose
-// computer holds Claude Code (panelcore -first-run). The case walks a new install through the
-// three steps to Home.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -63,7 +60,6 @@ test("a first run opens Setup and its three steps lead to Finish setup and Home"
   await expect(steps.nth(0)).toHaveAttribute("data-state", "open");
   await expect(page.locator('[data-part="setup-step"]')).toHaveCount(1);
 
-  // Step 1: the kind core suggests for Claude Code is ticked, with why; Add adds it.
   const one = page.getByRole("region", { name: "Your AI accounts" });
   const kind = one.locator('[data-part="setup-pick"]').filter({ hasText: "Claude" });
   await expect(kind.getByRole("checkbox")).toBeChecked();
@@ -75,7 +71,6 @@ test("a first run opens Setup and its three steps lead to Finish setup and Home"
     expect.objectContaining({ id: "pluxy/claude", enabled: true }),
   );
 
-  // Then signing in, with no ID asked for: an API key adds an account.
   const tile = one.locator('[data-part="method"]').filter({ hasText: "Test API key" });
   await tile.getByRole("button", { name: /^Start/ }).click();
   await expect(one.getByLabel("ID", { exact: true })).toHaveCount(0);
@@ -88,8 +83,6 @@ test("a first run opens Setup and its three steps lead to Finish setup and Home"
   await one.locator(".setup-next").getByRole("button", { name: "Continue", exact: true }).click();
   await expect(steps.nth(0)).toHaveAttribute("data-state", "done");
 
-  // Step 2: Connect sets Claude Code up on pluxy's computer, with a key made for it, and the step
-  // is done.
   const two = page.getByRole("region", { name: "Your coding tool" });
   await expect(steps.nth(1)).toHaveAttribute("data-state", "open");
   await expect(page.getByRole("heading", { level: 2, name: "Your coding tool" })).toBeFocused();
@@ -113,17 +106,14 @@ test("a first run opens Setup and its three steps lead to Finish setup and Home"
   await expect(next2).toHaveAttribute("data-variant", "primary");
   await next2.click();
 
-  // Step 3: one test request through the account passes.
   const three = page.getByRole("region", { name: "Check it works" });
   await expect(three).toContainText("This sends one short test message through");
   await expect(three).toContainText("pluxy does not list it in Activity or Usage.");
   await three.getByRole("button", { name: "Send a test request", exact: true }).click();
   await expect(three.locator('[data-part="setup-test"]')).toContainText("It works:");
-  // As step 3 says, pluxy does not list the test in its usage record.
   const events = await core.mgmt<{ events: unknown[] }>("GET", "/usage/events");
   expect(events.body.events).toHaveLength(0);
 
-  // Finish setup ends the first run and lands on Home.
   await three.getByRole("button", { name: "Finish setup", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
   await expect(page).toHaveURL(/#\/$/);

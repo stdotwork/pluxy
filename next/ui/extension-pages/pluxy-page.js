@@ -1,10 +1,3 @@
-// The page side of pluxy's extension page channel, version 0 (docs/extension-pages.md).
-// Copy this file into your package's ui folder and load it as a module:
-//
-//   import { connect } from "./pluxy-page.js";
-//   const pluxy = await connect();
-//   const { values } = await pluxy.call("config.get");
-
 const VERSION = 0;
 
 /**
@@ -29,7 +22,6 @@ export function connect(options = {}) {
       done();
       reject(new Error("the pluxy panel did not answer"));
     }, timeoutMs);
-    /** @param {MessageEvent} e */
     function onMessage(e) {
       if (e.source !== window.parent) return;
       const m = e.data;
@@ -63,7 +55,6 @@ export function applyTheme(theme, root = document.documentElement) {
 }
 
 export class PluxyPage {
-  /** @param {MessagePort} port */
   constructor(port, welcome, apply) {
     this.extension = welcome.extension;
     this.page = welcome.page;

@@ -1,5 +1,3 @@
-// What the Accounts list works out before it draws (kit/pages/accounts.helpers.ts): the groups and
-// their order, the counts line, the search, the batch's targets, and an account's facts.
 import { expect, test } from "bun:test";
 import type { Account } from "../kit/api";
 import {
@@ -43,10 +41,8 @@ test("accounts fall in four groups; those that need you or wait are ordered by s
   const g = groupAccounts(list, undefined, NOW);
   expect(names(g.needs)).toEqual(["closed", "signed-out"]);
   expect(names(g.waiting)).toEqual(["cool-soon", "cool-late"]);
-  // By the name a person sees: the label "Work", not the ID "alpha".
   expect(names(g.serving)).toEqual(["Work", "zeta"]);
   expect(names(g.off)).toEqual(["off-a", "off-b"]);
-  // The same list read again in another order groups the same way: rows do not jump.
   expect(groupAccounts([...list].reverse(), undefined, NOW)).toEqual(g);
 });
 
@@ -143,7 +139,6 @@ test("a name over 64 characters, trimmed, is refused", () => {
 });
 
 test("a used-up limit on one model leaves the account serving; one on the whole account waits", () => {
-  // Core's health reads exhausted for a block on one model too; the cooldowns it lists say which.
   const oneModel = account("a", {
     health: { state: "exhausted", until: at(30) },
     cooldowns: [{ scope: "model", model: "m", kind: "quota", until: at(30) }],
@@ -156,7 +151,6 @@ test("a used-up limit on one model leaves the account serving; one on the whole 
     cooldowns: [{ scope: "account", kind: "quota", until: at(30) }],
   });
   expect(accountCondition(whole, undefined, NOW).kind).toBe("exhausted");
-  // A core that does not list its cooldowns is taken at its word.
   expect(accountCondition(account("c", { health: { state: "exhausted" } }), undefined, NOW).kind).toBe(
     "exhausted",
   );

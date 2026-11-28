@@ -1,7 +1,3 @@
-// Panel edit loop: watches next/ui, rebuilds the panel into next/internal/panel/dist, and
-// restarts the demo panelcore on the same loopback port so a browser reload shows each change.
-// Run from next/ with: make dev (or make dev PORT=8331).
-
 import { type FSWatcher, mkdirSync, mkdtempSync, rmSync, watch } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -154,7 +150,6 @@ async function drainLines(stream: ReadableStream<Uint8Array>, tail: string[]): P
       if (tail.length > 40) tail.shift();
     }
   } catch {
-    // Stream closed during shutdown.
   } finally {
     reader.releaseLock();
   }
@@ -165,20 +160,14 @@ async function stopCore(running: RunningCore | null): Promise<void> {
   running.stopping = true;
   try {
     running.proc.stdin.end();
-  } catch {
-    // Already closed.
-  }
+  } catch {}
   try {
     running.proc.kill("SIGTERM");
-  } catch {
-    // Already exited.
-  }
+  } catch {}
   const timer = setTimeout(() => {
     try {
       running.proc.kill("SIGKILL");
-    } catch {
-      // Already exited.
-    }
+    } catch {}
   }, stopTimeoutMs);
   try {
     await running.proc.exited;
@@ -195,7 +184,6 @@ async function drainStream(stream: ReadableStream<Uint8Array>): Promise<void> {
       if (done) break;
     }
   } catch {
-    // Stream closed during shutdown.
   } finally {
     reader.releaseLock();
   }
@@ -235,7 +223,6 @@ async function startCore(
     await stopCore(running);
     throw new Error(`panelcore ready line missing base or key: ${line}`);
   }
-  // Keep draining stdout so the child never blocks if anything else is written.
   void drainStream(proc.stdout);
   return { core: running, ready: { base: parsed.base, key: parsed.key } };
 }

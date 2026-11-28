@@ -1,5 +1,3 @@
-// The shared parts (kit/parts): what each says and offers in each state, by the rules of the K3
-// spec. Static output is read with renderToString; presses go through Preact's DOM renderer.
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
@@ -53,7 +51,6 @@ const noop = () => undefined;
 const row = (a: Account, extra: { windows?: Windows; running?: ReadonlySet<string>; wide?: boolean } = {}) =>
   renderToString(<AccountRow account={a} onTurnOn={noop} onClearCooldown={noop} {...extra} />);
 
-/** The buttons and button-links in some HTML: their label, variant and where a link leads. */
 function buttons(html: string) {
   return [...html.matchAll(/<(a|button)\b([^>]*)>([^<]*)</g)]
     .filter((m) => (m[2] ?? "").includes('data-part="button"'))
@@ -64,18 +61,14 @@ function buttons(html: string) {
     }));
 }
 
-/** Some HTML in privacy mode. */
 const hidden = (tree: ComponentChildren) =>
   renderToString(<PrivacyContext.Provider value={privacyMasks(true)}>{tree}</PrivacyContext.Provider>);
 
-/** What some HTML shows a person: its text, and every title and aria-label. Not its links' addresses. */
 const shown = (html: string) =>
   [plain(html), ...[...html.matchAll(/(?:title|aria-label)="([^"]*)"/g)].map((m) => m[1])].join("\n");
 
 const attr = (html: string, name: string) => new RegExp(`${name}="([^"]*)"`).exec(html)?.[1];
 const plain = (html: string) => html.replace(/<[^>]+>/g, "").replaceAll("&amp;", "&");
-
-// ---- AccountRow: the address an API-key account sends its requests to ---------------------------
 
 test("AccountRow shows an API-key account's address under its provider, and nothing for one with none", () => {
   const keyed = account({
@@ -85,14 +78,11 @@ test("AccountRow shows an API-key account's address under its provider, and noth
   const html = row(keyed);
   expect(plain(html)).toContain("OpenAI Compatible");
   expect(plain(html)).toContain("127.0.0.1:18500");
-  // The path and the scheme stay out of a row, and the key is never in it.
   expect(plain(html)).not.toContain("/v1");
   expect(html).not.toContain("pluxy-redacted");
   expect(plain(row(account()))).not.toContain("127.0.0.1");
   expect(plain(row(account({ settings: { base_url: "not an address" } })))).not.toContain("not an address");
 });
-
-// ---- AccountRow: conditions, groups and fixes --------------------------------------------------
 
 const later = iso(NOW + 2 * HOUR);
 const CASES: {
@@ -173,9 +163,7 @@ for (const c of CASES) {
   test(`AccountRow, ${c.name}: group ${c.group}, mark "${c.word}", ${c.fix ? c.fix.label : "no button"}`, () => {
     const html = row(c.a, { running: c.running });
     expect(attr(html, "data-group")).toBe(c.group);
-    // The mark's colour group matches the condition's own group (a model cooldown stays serving).
     expect(html).toContain(`class="group-mark" data-group="${c.group}"`);
-    // The mark's accessible name is the condition word, the same as stateText's.
     expect(html).toContain(`role="img" aria-label="${c.word}"`);
     const found = buttons(html);
     expect(found).toEqual(c.fix ? [{ ...c.fix, href: c.fix.href }] : []);
@@ -202,7 +190,6 @@ test("AccountRow's run fixes call the page once a press, and Clear cooldown asks
       b.dispatchEvent(new Event("click"));
     });
     await settle();
-    // No question, no second press: nothing that says Yes.
     expect(m.text()).not.toContain("Yes,");
     await m.unmount();
   };
@@ -293,8 +280,6 @@ test("the reasons say what happened and when it is back", () => {
   expect(r(account())).toBeUndefined();
 });
 
-// ---- names ------------------------------------------------------------------------------------
-
 test("an account's name is its label, else its ID, never shown twice, and masked in privacy mode", () => {
   const labelled = account({ label: "alice@example.com" });
   const open = row(labelled);
@@ -311,7 +296,6 @@ test("an account's name is its label, else its ID, never shown twice, and masked
   const masked = hidden(labelled);
   expect(masked).not.toContain("alice@example.com");
   expect(plain(masked)).toContain("al***@e***.com");
-  // An ID made from an imported file's name holds the address too.
   const old = hidden(account({ id: "claude-alice@example.com.json" }));
   expect(old).not.toContain("alice@example.com");
 });
@@ -326,7 +310,6 @@ test("an account that needs the person or is turned off shows no limits, even wh
   expect(banned).not.toContain('data-part="limits"');
   expect(banned).toContain('data-part="plan-pill"');
   expect(banned).toContain("Max 20x");
-  // Also reads a stored plan carried on the account when no windows were passed.
   const stored = row(
     account({
       health: { state: "needs_login" },
@@ -340,7 +323,6 @@ test("an account that needs the person or is turned off shows no limits, even wh
   expect(row(account(), { windows })).toContain('data-part="limits"');
 });
 
-/** Mounts useWindows over accounts with a fake core; calls lists each quota read. */
 async function mountWindows(accounts: Account[], running?: ReadonlySet<string>) {
   const calls: string[] = [];
   const kit = {
@@ -390,32 +372,24 @@ test("limits are read only for accounts that serve or wait", async () => {
   await w.m.unmount();
 });
 
-// ---- plan and gauge ---------------------------------------------------------------------------
-
 test("the plan pill's tier follows the plan word, and there is no pill without a plan", () => {
-  // The largest plans (Max 20x, Ultra, an API key's) are top; the next (Max 5x) are high.
-  // Claude: Max 20x ($200) gold, Max 5x and Max ($100) silver, Pro ($20) and Team an outline.
   expect(planTier("Max 20x", "pluxy/claude")).toBe("top");
   expect(planTier("Max 5x", "pluxy/claude")).toBe("high");
   expect(planTier("Max", "pluxy/claude")).toBe("high");
   expect(planTier("Pro", "pluxy/claude")).toBe("mid");
   expect(planTier("Team", "pluxy/claude")).toBe("mid");
   expect(planTier("Free", "pluxy/claude")).toBe("free");
-  // ChatGPT (Codex): pro is its $200 plan, gold; plus and the business plans an outline.
   expect(planTier("pro", "pluxy/codex")).toBe("top");
   expect(planTier("plus", "pluxy/codex")).toBe("mid");
   expect(planTier("team", "pluxy/codex")).toBe("mid");
   expect(planTier("enterprise", "pluxy/codex")).toBe("mid");
   expect(planTier("free", "pluxy/codex")).toBe("free");
-  // Gemini: Ultra gold, Pro an outline. xAI: SuperGrok Heavy gold, SuperGrok an outline.
   expect(planTier("Ultra", "pluxy/gemini")).toBe("top");
   expect(planTier("Pro", "pluxy/gemini")).toBe("mid");
   expect(planTier("SuperGrok Heavy", "pluxy/xai")).toBe("top");
   expect(planTier("SuperGrok", "pluxy/xai")).toBe("mid");
-  // An OpenAI-compatible key: paid (pay-as-you-go API use) is with the largest plans.
   expect(planTier("paid", "pluxy/openai-compatible")).toBe("top");
   expect(planTier("free", "pluxy/openai-compatible")).toBe("free");
-  // No provider, or one with no table: the words of the largest plans anywhere.
   expect(planTier("Max 20x")).toBe("top");
   expect(planTier("Max 5x")).toBe("high");
   expect(planTier("Ultra")).toBe("top");
@@ -459,7 +433,6 @@ test("the gauge shows what is left: ok from 70%, warn under 70%, danger under 30
   const out = limitsOf([{ id: "five", window_seconds: 18000, used_percent: 100 }]);
   expect(out).toContain('data-tone="danger"');
   expect(plain(out)).toContain("Used up");
-  // The two shortest request windows only: not a feature's, not a model's.
   const two = limitsOf([
     { id: "month", window_seconds: 30 * 86400, used_percent: 1 },
     { id: "review", window_seconds: 3600, used_percent: 1, feature: true },
@@ -487,7 +460,6 @@ test("a theme moves where the gauge changes colour with meter.mid-below and mete
   expect(gauge(55)).toContain('data-tone="ok"');
   expect(gauge(30)).toContain('data-tone="warn"');
   expect(gauge(14)).toContain('data-tone="danger"');
-  // Outside the kit's shell, the contract's defaults: 55% left is under 60.
   expect(renderToString(<Meter label="g" percent={55} />)).toContain('data-tone="warn"');
 });
 
@@ -509,7 +481,6 @@ test("a reset that has passed shows no countdown, and the limits are asked for a
   expect(past).not.toContain("limit-reset");
   expect(attr(past, "title")).toBe("5-hour limit: 50% left");
 
-  // The limits GET /accounts carries, read two minutes ago: one with a reset gone by, one not.
   const reply = (resetsAt: number) => ({
     quota: { limits: [{ id: "five", window_seconds: 18000, used_percent: 50, resets_at: resetsAt / 1000 }] },
     fetched_at: iso(Date.now() - 2 * 60_000),
@@ -538,7 +509,6 @@ test("an account page's Refresh reads its limits from core again, though GET /ac
     },
     unauthorized: noop,
   } as unknown as Kit;
-  // The copy GET /accounts carries, read by core a minute ago: fresh, so nothing is read at first.
   const a = account({
     id: "a",
     quota: {
@@ -550,7 +520,6 @@ test("an account page's Refresh reads its limits from core again, though GET /ac
   let seen: Windows | undefined;
   function Probe() {
     const [n, setN] = useState(0);
-    // As the account page's Refresh does it.
     refresh = () => {
       forgetWindow("a");
       setN((x) => x + 1);
@@ -602,7 +571,6 @@ test("failureWord names every code core sends, from a code alone and from a requ
   expect(failureWord("teapot", 418)).toBe("Failed 418");
   expect(failureWord(undefined, 502)).toBe("Failed 502");
   expect(failureWord(undefined)).toBe("Failed");
-  // A refused sign-in that reached no account: the client's key was refused.
   expect(failureWord({ error_code: "auth", status: 401 })).toBe("Key refused");
   expect(
     failureWord({
@@ -638,8 +606,6 @@ test("stateText gives an account's condition words, and an extension that is off
   expect(stateText("enabled", "extension")).toBe("Turned on");
   expect(stateText("active")).toBe("Running");
 });
-
-// ---- ToolRow ----------------------------------------------------------------------------------
 
 const tool = (fields: Partial<SetupClient>): SetupClient => ({
   id: "claude-code",
@@ -678,7 +644,6 @@ test("ToolRow says each of the six states, and Not checked only for a row the ho
     tone: "muted",
     title: "pluxy cannot see how Claude Desktop is set up.",
   });
-  // Core's scan never reads Not checked, whatever it found.
   for (const state of ["configured", "not-configured", "needs-update", "refused"] as const) {
     for (const installed of [true, false])
       expect(of(tool({ state, installed })).word).not.toBe("Not checked");
@@ -693,11 +658,8 @@ test("ToolRow shows the page's action and what the page opens under it", () => {
   );
   expect(plain(html)).toContain("Set up");
   expect(html).toContain('<div class="tool-more"><p>paste this</p></div>');
-  // A connected tool's state needs no explaining.
   expect(html).not.toMatch(/data-part="badge"[^>]*title=/);
 });
-
-// ---- RequestRow -------------------------------------------------------------------------------
 
 const event = (fields: Partial<UsageEvent> = {}): UsageEvent => ({
   seq: 1,
@@ -738,7 +700,6 @@ test("privacy mode masks an address in a request's model names, on the compact r
     expect(shown(html)).not.toContain("alice.smith");
     expect(shown(html)).toContain("ft:al***@e***.com:custom");
   }
-  // Off: the model as core sent it.
   expect(plain(renderToString(<RequestRow event={e} compact />))).toContain(model);
 });
 
@@ -768,8 +729,6 @@ test("a request row says its result, and opens to its facts", async () => {
   expect(same.text()).not.toContain("Model used");
   await same.unmount();
 });
-
-// ---- ConfirmButton's question -----------------------------------------------------------------
 
 test("ConfirmButton shows its question while it asks, and is unchanged without one", async () => {
   const before = renderToString(<ConfirmButton onConfirm={noop}>Delete</ConfirmButton>);
@@ -801,8 +760,6 @@ test("ConfirmButton shows its question while it asks, and is unchanged without o
   expect(await ask()).toBe("Yes, deleteCancel");
 });
 
-// ---- StatePane and the phase rule -------------------------------------------------------------
-
 const loaded = <T,>(state: Partial<Loaded<T>>): Loaded<T> =>
   ({ loading: false, reload: noop, ...state }) as Loaded<T>;
 
@@ -833,7 +790,6 @@ test("a pane never says it is empty while it loads or failed", () => {
   expect(stale).toMatch(/Could not refresh\. Showing what pluxy said at .+\./);
   expect(stale).toContain("alpha and beta");
   expect(stale).not.toContain("No accounts yet");
-  // A refresh that failed over an empty list: what is there now is not known, so not "No … yet".
   const failedEmpty = pane(loaded({ phase: "failed", error: "timeout", data: [] }));
   expect(failedEmpty).not.toContain("No accounts yet");
   expect(failedEmpty).toContain("pluxy did not answer");
@@ -882,8 +838,6 @@ test("a pane button can wait: disabled, with its label saying what it waits for"
   expect(link.attributes.find((a) => a.name === "href")?.value).toBe("#/connection");
   await m.unmount();
 });
-
-// ---- SettingRow -------------------------------------------------------------------------------
 
 test("a setting that saves on change says Saving…, then goes back with a notice when the save fails", async () => {
   let answer: (r: Reply<unknown>) => void = noop;
@@ -1087,8 +1041,6 @@ test("SettingRow hides a switch label only when the switch is the row's sole con
   expect(css).toMatch(/\.setting-control\s+fieldset\s*>\s*\.switch\s+\.label\b/);
 });
 
-// ---- privacy: everything a part shows about a person is masked ---------------------------------
-
 test("in privacy mode an unlabelled account's ID is masked wherever the row shows it", () => {
   const a = account({
     id: "work-laptop",
@@ -1101,7 +1053,6 @@ test("in privacy mode an unlabelled account's ID is masked wherever the row show
   const html = hidden(<AccountRow account={a} windows={windows} onTurnOn={noop} onClearCooldown={noop} />);
   expect(shown(html)).not.toContain("work-laptop");
   expect(plain(html)).toContain("wo***op");
-  // The fix's and the gauge's names say it the same way.
   expect(attr(html, "aria-label")).not.toContain("work-laptop");
   expect(html).toContain('aria-label="Clear cooldown: wo***op"');
 });
@@ -1182,7 +1133,6 @@ test("in privacy mode a tool's refusal and its settings path are masked", () => 
   expect(shown(html)).not.toContain("alice@example.com");
   expect(shown(html)).not.toContain("/home/alice");
   expect(plain(html)).toContain("…/.claude/settings.json");
-  // Shown as it is while privacy mode is off.
   expect(
     plain(renderToString(<ToolRow client={tool({ config: "/home/alice/.claude/settings.json" })} />)),
   ).toContain("/home/alice/.claude/settings.json");
@@ -1197,8 +1147,6 @@ test("in privacy mode a setting's disabled reason is masked", () => {
   expect(shown(html)).not.toContain("bob@example.com");
   expect(plain(html)).toContain("Set by the service file of b***@e***.com.");
 });
-
-// ---- RequestRow: attempts and the trace ---------------------------------------------------------
 
 test("an opened request lists each attempt's account, provider, model and result", () => {
   const html = renderToString(
@@ -1237,11 +1185,8 @@ test("a compact failed row says its failure once to a screen reader", () => {
     <RequestRow event={event({ failed: true, error_code: "rate_limit", status: 429 })} compact />,
   );
   expect(shown(html).split("Rate limited").length - 1).toBe(1);
-  // A request that worked still names its mark.
   expect(renderToString(<RequestRow event={event()} compact />)).toContain('aria-label="Succeeded"');
 });
-
-// ---- SettingRow: one save at a time ------------------------------------------------------------
 
 test("a setting changed again while it saves sends the newer value only after the first save ends", async () => {
   const sent: boolean[] = [];
@@ -1270,7 +1215,6 @@ test("a setting changed again while it saves sends the newer value only after th
     void set(true);
   });
   await settle();
-  // The first save is on its way; the later ones wait for it, and only the newest is sent.
   expect(sent).toEqual([true]);
   expect(m.text()).toContain("Saving…");
   await act(async () => answers[0]?.({ status: 200, body: {} }));
@@ -1284,8 +1228,6 @@ test("a setting changed again while it saves sends the newer value only after th
   expect(m.text()).toContain("true");
   await m.unmount();
 });
-
-// ---- ConfirmButton: the question is announced, focus comes back ---------------------------------
 
 test("ConfirmButton's answers are described by its question, and focus comes back after a confirm", async () => {
   let confirmed = 0;
@@ -1311,15 +1253,12 @@ test("ConfirmButton's answers are described by its question, and focus comes bac
     expect(b?.attributes.find((a) => a.name === "aria-describedby")?.value).toBe(id);
   }
   expect(m.document.activeElement.textContent).toBe("Cancel");
-  // A confirm that returns at once: focus goes back to the button that asked, not to the page.
   await press("Yes, delete");
   expect(confirmed).toBe(1);
   expect(m.document.activeElement.textContent).toBe("Delete");
   expect(m.document.activeElement.localName).toBe("button");
   await m.unmount();
 });
-
-// ---- limits not read, and read again on Refresh -------------------------------------------------
 
 test("a row whose limits were not read says so, rather than nothing", () => {
   const html = row(account());
@@ -1369,7 +1308,6 @@ test("a failed limits read is read again when the page refreshes, and not before
   await settle();
   expect(calls).toEqual(["one", "one"]);
   expect(seen.get("one")?.state).toBe("read");
-  // A reply that worked is kept: Refresh does not read it again.
   await act(async () => refresh());
   await settle();
   expect(calls).toEqual(["one", "one"]);

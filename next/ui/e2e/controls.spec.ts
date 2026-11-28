@@ -1,5 +1,3 @@
-// The kit's shared controls take their sizes from the theme's tokens, and a table wider than its
-// pane says which side has more columns instead of cutting them off.
 import { expect, type Page, test } from "@playwright/test";
 import { goTo, openPanel, signIn, useCore } from "./support";
 
@@ -28,7 +26,6 @@ async function openAccounts(page: Page) {
   await expect(page.getByRole("link", { name: "controls-a", exact: true })).toBeVisible();
 }
 
-/** The rendered heights of the page's buttons, one-line inputs and selects. */
 function heights(page: Page) {
   return page.evaluate(() =>
     [
@@ -52,20 +49,17 @@ for (const [theme, control, main] of [
     await core.mgmt("PUT", "/theme", { id: theme });
     await openAccounts(page);
     const list = await heights(page);
-    // An account's page, with its settings, models and test request open, has the most controls.
     await page.getByRole("link", { name: "controls-a", exact: true }).click();
     await page.getByText("Settings, models and a test request", { exact: true }).click();
     await expect(page.getByRole("button", { name: "Send a test request", exact: true })).toBeVisible();
     const all = [...list, ...(await heights(page))];
     expect(all.filter((c) => !c.main).length).toBeGreaterThan(5);
     expect(new Set(all.filter((c) => !c.main).map((c) => c.height))).toEqual(new Set([control]));
-    // The page's one main action, in the header strip, is size.control-main.
     expect(all.filter((c) => c.main).map((c) => c.height)).toEqual([main]);
   });
 }
 
 test("a table wider than its pane fades out on the side with more columns", async ({ page }) => {
-  // A failed request's log, listed on Logs under Failed requests, is wider than a phone-sized window.
   await page.setViewportSize({ width: 380, height: 480 });
   expect(
     (await core.mgmt("PATCH", "/settings", { observability: { logs: { "logging-to-file": true } } })).status,
@@ -90,7 +84,6 @@ test("a table wider than its pane fades out on the side with more columns", asyn
   await expect(frame).toHaveAttribute("data-more", "start");
   await expect.poll(() => cue("::before")).toBe("1");
   expect(await cue("::after")).toBe("0");
-  // The headings are in sentence case, as written.
   const heading = frame.locator("thead th").first();
   expect(await heading.evaluate((th) => getComputedStyle(th).textTransform)).toBe("none");
   expect(await heading.evaluate((th) => getComputedStyle(th).letterSpacing)).toBe("normal");

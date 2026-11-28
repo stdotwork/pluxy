@@ -1,5 +1,3 @@
-// A small DOM that carries only the nodes and events Preact needs, so a test can mount a real page
-// or hook through Preact's DOM renderer and read its text back. Call restoreDom in afterEach.
 import { type ComponentChildren, render } from "preact";
 import { act } from "preact/test-utils";
 
@@ -97,22 +95,18 @@ export class FakeNode {
     );
   }
 
-  /** Whether node is this node or lies inside it. */
   contains(node: FakeNode | null): boolean {
     for (let at = node; at; at = at.parentNode) if (at === this) return true;
     return false;
   }
 
-  /** Finds nothing: a page that looks for an element to focus finds none. */
   querySelector() {
     return null;
   }
 
-  /** A dialog's showModal and close: a fake dialog is open by being in the tree. */
   showModal() {}
   close() {}
 
-  /** Takes focus: the document's activeElement is then this node. */
   focus() {
     this.ownerDocument.activeElement = this;
   }
@@ -150,7 +144,6 @@ export class FakeDocument {
   title = "";
   documentElement = { dataset: {} as Record<string, string> };
   body = new FakeNode(this, "body");
-  /** The node that last took focus (FakeNode.focus), else the body. */
   activeElement: FakeNode = this.body;
   private listeners = new Map<string, Set<() => void>>();
 
@@ -189,7 +182,6 @@ export class FakeDocument {
   }
 }
 
-/** The window's listeners, so a test can say the window got focus. */
 export class FakeWindow {
   private listeners = new Map<string, Set<() => void>>();
 
@@ -215,16 +207,10 @@ export class FakeWindow {
 const originalDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
 const originalHTMLElement = Object.getOwnPropertyDescriptor(globalThis, "HTMLElement");
 
-/** The roots mountIn rendered into, unmounted by restoreDom. */
 const mounted: FakeNode[] = [];
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
 const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
 
-/**
- * Unmounts every tree mountIn rendered, then puts back the document, window and navigator the test
- * run started with. Unmounting first stops the pages' timers and listeners while their document is
- * still there: a page left mounted would tick on after it, against no document.
- */
 export function restoreDom() {
   // Inside act: Preact runs an unmounted tree's effect cleanups after the next paint, and act runs
   // them now.
@@ -246,7 +232,6 @@ export function installDocument() {
   const document = new FakeDocument();
   Object.defineProperty(globalThis, "document", { configurable: true, value: document });
   Object.defineProperty(globalThis, "window", { configurable: true, value: new FakeWindow() });
-  // What a dialog checks the control that opened it against.
   if (!originalHTMLElement)
     Object.defineProperty(globalThis, "HTMLElement", { configurable: true, value: FakeNode });
   return document;
@@ -254,7 +239,6 @@ export function installDocument() {
 
 export const fakeWindow = () => (globalThis as unknown as { window: FakeWindow }).window;
 
-/** Let the host promises settle and Preact run the renders they cause. */
 export async function settle() {
   await act(async () => {
     for (let i = 0; i < 20; i++) await Promise.resolve();
@@ -271,7 +255,6 @@ export function button(root: FakeNode, label: string) {
   return found;
 }
 
-/** Mounts a tree in a fresh fake document and lets its first reads settle. */
 export async function mountIn(tree: ComponentChildren) {
   const document = installDocument();
   const root = document.createElement("main");
