@@ -19,11 +19,12 @@ export async function measureContrast(locator: Locator): Promise<Measured[]> {
     const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
     const parse = (value: string): Rgba => {
       const nums = (value.match(/-?[\d.]+(?:e-?\d+)?%?/g) ?? []).map((n) => Number.parseFloat(n));
-      if (value.startsWith("color(srgb ")) {
+      const known = !value.includes("none");
+      if (known && value.startsWith("color(srgb ")) {
         const [r = 0, g = 0, b = 0, a = 1] = nums;
         return [r * 255, g * 255, b * 255, a];
       }
-      if (value.startsWith("rgb")) {
+      if (known && value.startsWith("rgb")) {
         const [r = 0, g = 0, b = 0, a = 1] = nums;
         return [r, g, b, a];
       }

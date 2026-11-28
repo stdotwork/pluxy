@@ -22,3 +22,15 @@ test("measureContrast reads rgb() and color(srgb) as before", async ({ page }) =
   expect(measured?.bg).toBe("rgb(250 238 238)");
   expect(measured?.fg).toBe("rgb(125 119 119)");
 });
+
+test("measureContrast reads a missing component as none", async ({ page }) => {
+  await page.setContent(`
+    <div style="background: rgb(0 0 255)">
+      <div style="background: rgb(128 64 32 / none)">
+        <span style="color: rgb(none 128 64)">text</span>
+      </div>
+    </div>`);
+  const [measured] = await measureContrast(page.locator("span"));
+  expect(measured?.bg).toBe("rgb(0 0 255)");
+  expect(measured?.fg).toBe("rgb(0 128 64)");
+});
