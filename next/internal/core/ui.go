@@ -133,7 +133,11 @@ func (c *Core) ChangeSettings(id string, change extconfig.Values) (SettingsView,
 		return SettingsView{}, err
 	}
 	rev := c.settingsRev(id).Add(1)
-	if cur := c.cur.Load(); cur != nil && cur.exts[id] != nil {
+	cur := c.cur.Load()
+	if c.settingsRead != nil {
+		c.settingsRead()
+	}
+	if cur != nil && cur.exts[id] != nil {
 		cur.exts[id].Configure(programSettings(s, next, rev))
 	}
 	return SettingsView{Schema: s.Raw(), View: s.View(next)}, nil

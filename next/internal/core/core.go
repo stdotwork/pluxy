@@ -72,6 +72,8 @@ type Core struct {
 	settings     *extconfig.Store
 	settingsMu   sync.Mutex
 	settingsRevs sync.Map
+	settingsRead func()
+	swapped      func()
 	pagesPort    atomic.Int64
 	listenAddr   atomic.Value
 	setup        *setupManager
@@ -660,6 +662,7 @@ func (c *Core) publish(next, prev *snapshot, hash string) {
 	if err := c.logs.Configure(next.Config.Logs.ToFile, next.Config.Logs.MaxTotalSizeMB); err != nil {
 		log.Printf("logs: %v", err)
 	}
+	c.settingsMu.Lock()
 	c.mu.Lock()
 	c.themes.swap(func() { c.cur.Store(next) }, next.themes)
 	c.active = Revision{Revision: next.revision, Hash: hash, At: time.Now()}
@@ -674,6 +677,13 @@ func (c *Core) publish(next, prev *snapshot, hash string) {
 	}
 	c.draining = append(c.draining, old...)
 	c.mu.Unlock()
+	if c.swapped != nil {
+		c.swapped()
+	}
+	for _, g := range old {
+		g.Detach()
+	}
+	c.settingsMu.Unlock()
 	if prev == nil && c.routing != nil {
 		c.loadRouting(c.routing)
 	}

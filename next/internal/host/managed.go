@@ -194,6 +194,14 @@ func (g *Managed) Configure(s Settings) {
 	}
 }
 
+func (g *Managed) Detach() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.ext != nil {
+		g.ext.detach()
+	}
+}
+
 func (g *Managed) SettingsRev() uint64 {
 	g.mu.Lock()
 	defer g.mu.Unlock()
