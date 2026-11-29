@@ -300,7 +300,9 @@ func TestSettingsChangedDuringARestartReachTheNewProgram(t *testing.T) {
 }
 
 func TestBrokenAttachFrameIsACrash(t *testing.T) {
-	g, _ := prepareAttach(t, "attach-raw-bad-frame", attachOpts{policy: &Policy{QuarantineAfter: 1}})
+	p := DefaultPolicy()
+	p.QuarantineAfter = 1
+	g, _ := prepareAttach(t, "attach-raw-bad-frame", attachOpts{policy: &p})
 	waitState(t, g, StateQuarantined)
 	if st := g.Status(); !strings.Contains(st.LastError, "sent a bad frame on its attach connection") {
 		t.Errorf("status %+v; want the bad frame as the error", st)

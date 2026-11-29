@@ -267,6 +267,17 @@ func (l *LoginCall) Send(input map[string]string) error {
 	return err
 }
 
+func (l *LoginCall) whenClosed(f func()) {
+	l.rmu.Lock()
+	closed := l.closed
+	l.rmu.Unlock()
+	if closed {
+		f()
+		return
+	}
+	l.onClose = f
+}
+
 func (l *LoginCall) Close() {
 	if l.onClose != nil {
 		defer l.onClose()
@@ -307,7 +318,7 @@ func (e *Extension) Refresh(ctx context.Context, account protocol.Account) (*pro
 	if perr != nil {
 		return nil, perr
 	}
-	redact := protocol.NewRedactor(append(e.holdAccount(account), proxy)...)
+	redact := e.accountRedactor(account, proxy)
 	ctx, cancel := e.limited(ctx, protocol.OpRefresh, account.ID)
 	defer cancel()
 	conn, lerr := e.dial(ctx)
