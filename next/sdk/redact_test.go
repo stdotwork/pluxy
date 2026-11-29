@@ -17,6 +17,8 @@ const (
 	testDerived     = "derived-secret-8d3e6b0a15"
 )
 
+var heldThenRegistered = testAccessToken[:len(testAccessToken)-1]
+
 func redactionExtension() Extension {
 	leak := func(ctx context.Context, derive bool) error {
 		if derive {
@@ -54,6 +56,15 @@ func redactionExtension() Extension {
 				if err := out.Body("tail " + testAccessToken[:6]); err != nil {
 					return err
 				}
+				return out.Finish(llm.Finish{Reason: llm.FinishStop}, nil)
+			case "held-then-registered":
+				if err := out.StartBody(llm.FormatOpenAIChat, "text/plain"); err != nil {
+					return err
+				}
+				if err := out.Body("zz " + heldThenRegistered); err != nil {
+					return err
+				}
+				Redact(ctx, heldThenRegistered)
 				return out.Finish(llm.Finish{Reason: llm.FinishStop}, nil)
 			case "started":
 				Redact(ctx, testDerived)
@@ -196,6 +207,11 @@ func TestStreamEventsAreRedacted(t *testing.T) {
 	t.Run("text held back in case a secret follows is sent when the reply finishes", func(t *testing.T) {
 		if body := bodyOf(t, socket, account, "split-body-held-at-finish"); body != "tail "+testAccessToken[:6] {
 			t.Errorf("body = %q, want %q", body, "tail "+testAccessToken[:6])
+		}
+	})
+	t.Run("held text registered as a secret before the reply finishes is not sent", func(t *testing.T) {
+		if body := bodyOf(t, socket, account, "held-then-registered"); body != "zz "+protocol.Redacted {
+			t.Errorf("body = %q, want %q", body, "zz "+protocol.Redacted)
 		}
 	})
 	t.Run("a secret nobody registered is the handler's to keep out", func(t *testing.T) {

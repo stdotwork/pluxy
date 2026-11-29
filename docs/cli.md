@@ -282,7 +282,9 @@ Ask providers for their model lists again now.
 
 ### `pluxy ext list`
 
-Installed extension packages and their state.
+Installed extension packages and their state: each package's ID, version, title, kinds (what it
+adds, such as `provider` or `theme`, with the number of each contribution, as in `theme (2)`),
+whether it is enabled, its state and the registry it came from.
 
 ### `pluxy ext available`
 
@@ -414,11 +416,13 @@ Replace the management key with a new one, which pluxy writes to its config file
 
 ### `pluxy theme list`
 
-The selected theme and stored themes.
+The selected theme, stored themes and the themes of enabled packages. `SOURCE` is `stored` for a
+theme added with `pluxy theme add` and `package` for a package's theme, whose ID is
+`<publisher>/<name>/<theme>`.
 
 ### `pluxy theme show <id>`
 
-A stored theme's JSON.
+A stored or package theme's JSON.
 
 ### `pluxy theme add <file>`
 
@@ -430,7 +434,8 @@ Store a theme JSON file.
 
 ### `pluxy theme remove <id>`
 
-Remove a stored theme.
+Remove a stored theme. A package's theme is read only: disable or remove the package
+(`pluxy ext disable`, `pluxy ext remove`) to take its themes away.
 
 ### `pluxy theme set <id>`
 

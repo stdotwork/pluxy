@@ -2,7 +2,7 @@
 # Each target runs the same commands as AGENTS.md and CI; those stay the reference.
 
 .DEFAULT_GOAL := help
-.PHONY: help panel dev check go-check staticcheck rust-fmt comment-check test test-short ui ui-browser app-check app app-rust app-local tools all hooks
+.PHONY: help panel dev check go-check staticcheck lint rust-fmt comment-check test test-short ui ui-browser app-check app app-rust app-local tools all hooks
 
 STATICCHECK_VERSION := v0.8.2
 
@@ -21,7 +21,7 @@ dev: ## Watch next/ui, rebuild the panel and serve it from a demo core (PORT=833
 
 check: go-check ui app-check rust-fmt comment-check ## The light checks CI's gate runs (clippy and the heavy runs: make tools, make test, the devbox)
 
-go-check: staticcheck ## Go build, vet, gofmt and staticcheck (fails if gofmt lists a file)
+go-check: staticcheck lint ## Go build, vet, gofmt, staticcheck and the source lints (fails if gofmt lists a file)
 	go build ./...
 	go vet ./...
 	@unformatted="$$(gofmt -l .)"; \
@@ -31,6 +31,9 @@ go-check: staticcheck ## Go build, vet, gofmt and staticcheck (fails if gofmt li
 
 staticcheck: ## Staticcheck at the version CI runs (STATICCHECK_VERSION, set here and used by next-ci.yml)
 	go run honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION) ./...
+
+lint: ## The source lints in internal/lint, each with an allowlist of today's sites that may only shrink
+	go test -count=1 ./internal/lint
 
 rust-fmt: ## cargo fmt --check in the desktop app and in app-tools
 	cd app/src-tauri && cargo fmt --check
