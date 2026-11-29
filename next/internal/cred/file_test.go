@@ -57,6 +57,7 @@ func TestFileBackendRefusesASwappedFolder(t *testing.T) {
 	if _, err := store.Create(recordFor("acct")); err != nil {
 		t.Fatal(err)
 	}
+	store.Close()
 	planted, old := filepath.Join(base, "planted"), filepath.Join(base, "old")
 	if err := os.Mkdir(planted, 0o700); err != nil {
 		t.Fatal(err)
@@ -92,7 +93,6 @@ func TestFileBackendRefusesASwappedFolder(t *testing.T) {
 	}
 
 	beforeRoot = func(string) {}
-	store.Close()
 	again, err := openStore(t, FileBackend{Dir: dir})
 	if err != nil {
 		t.Fatal(err)
