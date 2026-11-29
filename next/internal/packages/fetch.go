@@ -123,12 +123,7 @@ func open(ctx context.Context, client *http.Client, loc string, limit int64) (io
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		// A *url.Error names the whole URL, query included.
-		var ue *url.Error
-		if errors.As(err, &ue) {
-			err = ue.Err
-		}
-		return nil, fmt.Errorf("%w: GET %s: %v", ErrFetch, RedactURL(loc), err)
+		return nil, fmt.Errorf("%w: GET %s: %v", ErrFetch, RedactURL(loc), withoutURLAndQuery(err))
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
@@ -139,4 +134,12 @@ func open(ctx context.Context, client *http.Client, loc string, limit int64) (io
 		return nil, tooLarge{loc: loc, max: limit}
 	}
 	return resp.Body, nil
+}
+
+func withoutURLAndQuery(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return ue.Err
+	}
+	return err
 }
