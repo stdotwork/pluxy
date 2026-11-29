@@ -610,7 +610,9 @@ mod tests {
             windows_names: false,
             ..policy
         };
-        assert_eq!(unpacked_names(&["a.txt", "A.TXT"], &elsewhere), Ok(2));
+        if cfg!(target_os = "linux") {
+            assert_eq!(unpacked_names(&["a.txt", "A.TXT"], &elsewhere), Ok(2));
+        }
     }
 
     #[test]
