@@ -51,14 +51,24 @@ type Package struct {
 	Title    string    `json:"title,omitempty"`
 	Summary  string    `json:"summary,omitempty"`
 	Kind     string    `json:"kind,omitempty"`
+	Kinds    []string  `json:"kinds,omitempty"`
 	Tier     string    `json:"tier,omitempty"`
 	Releases []Release `json:"releases"`
 }
 
 const (
-	KindProvider = "provider"
+	KindProvider = host.KindProvider
 	KindClient   = "client"
+	KindTheme    = host.KindTheme
 )
+
+const AnyPlatform = "any"
+
+var dataKinds = []string{KindTheme}
+
+func (p Package) dataOnly() bool {
+	return len(p.Kinds) > 0 && !slices.ContainsFunc(p.Kinds, func(k string) bool { return !slices.Contains(dataKinds, k) })
+}
 
 const (
 	TierPick       = "pick"
@@ -110,6 +120,11 @@ func (ix *Index) validate() error {
 				return fmt.Errorf("package %s: %s %q is not a lower-case word", id, name, w)
 			}
 		}
+		for _, k := range p.Kinds {
+			if !wordPattern.MatchString(k) {
+				return fmt.Errorf("package %s: kinds holds %q, which is not a lower-case word", id, k)
+			}
+		}
 		seen := map[string]bool{}
 		for _, r := range p.Releases {
 			if !host.ValidVersion(r.Version) || seen[r.Version] {
@@ -132,19 +147,26 @@ func (ix *Index) validate() error {
 	return nil
 }
 
-func (ix *Index) pick(id, version string, protocols []int, platform string) (Release, Artifact, error) {
+func (ix *Index) pick(id, version string, protocols []int, platform string) (Release, Artifact, string, error) {
 	p, ok := ix.Packages[id]
 	if !ok {
-		return Release{}, Artifact{}, fmt.Errorf("%w: no package %s", ErrNotFound, id)
+		return Release{}, Artifact{}, "", fmt.Errorf("%w: no package %s", ErrNotFound, id)
+	}
+	artifact := func(r Release) (Artifact, string, bool) {
+		if a, ok := r.Artifacts[platform]; ok {
+			return a, platform, true
+		}
+		a, ok := r.Artifacts[AnyPlatform]
+		return a, AnyPlatform, ok
 	}
 	fits := func(r Release) error {
-		if len(r.Protocol) == 0 {
+		switch {
+		case len(r.Protocol) == 0 && !p.dataOnly():
 			return fmt.Errorf("%w: app-only package: install it in the desktop app (release has no provider protocol)", ErrRefused)
-		}
-		if !slices.ContainsFunc(r.Protocol, func(v int) bool { return slices.Contains(protocols, v) }) {
+		case len(r.Protocol) > 0 && !slices.ContainsFunc(r.Protocol, func(v int) bool { return slices.Contains(protocols, v) }):
 			return fmt.Errorf("%w: %s %s speaks protocol %v; this core speaks %v", ErrRefused, id, r.Version, r.Protocol, protocols)
 		}
-		if _, ok := r.Artifacts[platform]; !ok {
+		if _, _, ok := artifact(r); !ok {
 			return fmt.Errorf("%w: %s %s has no archive for %s", ErrRefused, id, r.Version, platform)
 		}
 		return nil
@@ -152,19 +174,21 @@ func (ix *Index) pick(id, version string, protocols []int, platform string) (Rel
 	if version != "" {
 		i := slices.IndexFunc(p.Releases, func(r Release) bool { return r.Version == version })
 		if i < 0 {
-			return Release{}, Artifact{}, fmt.Errorf("%w: no release %s of %s", ErrNotFound, version, id)
+			return Release{}, Artifact{}, "", fmt.Errorf("%w: no release %s of %s", ErrNotFound, version, id)
 		}
 		r := p.Releases[i]
 		if err := fits(r); err != nil {
-			return Release{}, Artifact{}, err
+			return Release{}, Artifact{}, "", err
 		}
-		return r, r.Artifacts[platform], nil
+		a, key, _ := artifact(r)
+		return r, a, key, nil
 	}
 	var first error
 	for _, r := range p.Releases {
 		err := fits(r)
 		if err == nil {
-			return r, r.Artifacts[platform], nil
+			a, key, _ := artifact(r)
+			return r, a, key, nil
 		}
 		if first == nil {
 			first = err
@@ -173,7 +197,7 @@ func (ix *Index) pick(id, version string, protocols []int, platform string) (Rel
 	if first == nil {
 		first = fmt.Errorf("%w: %s lists no releases", ErrNotFound, id)
 	}
-	return Release{}, Artifact{}, fmt.Errorf("no release of %s runs here: %w", id, first)
+	return Release{}, Artifact{}, "", fmt.Errorf("no release of %s runs here: %w", id, first)
 }
 
 func RedactURL(loc string) string {
