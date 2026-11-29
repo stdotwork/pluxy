@@ -1,0 +1,46 @@
+@layer kit {
+  :root {
+    --b-s: calc(var(--px-space-unit) * var(--px-density));
+    --b-t: var(--px-motion-duration) var(--px-motion-easing);
+    --b-t-menu: var(--px-motion-duration-menu) var(--px-motion-easing);
+  }
+
+  .b-glass {
+    background: color-mix(in srgb, var(--px-color-overlay) var(--px-glass-opacity), transparent);
+    -webkit-backdrop-filter: blur(var(--px-glass-blur)) saturate(var(--px-glass-saturation));
+    backdrop-filter: blur(var(--px-glass-blur)) saturate(var(--px-glass-saturation));
+    border: var(--px-shape-border) solid var(--px-glass-border);
+  }
+
+  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    .b-glass {
+      background: var(--px-color-overlay);
+    }
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .b-glass {
+      background: var(--px-color-overlay);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+
+  :is(
+    .b-button,
+    .b-tab,
+    .b-switch,
+    .b-segment-bar,
+    .b-reveal,
+    .b-toast-undo,
+    .b-toast-dismiss,
+    .b-dialog-close
+  ):focus-visible {
+    outline: 2px solid var(--px-color-focus);
+    outline-offset: -2px;
+  }
+
+  :is(.b-meter, .b-pool, .b-member, .b-row-aside, .b-header-freshness, .b-tab-count, .b-chip, .b-pill) {
+    font-variant-numeric: tabular-nums;
+  }
+}

@@ -21,6 +21,7 @@ folder is named.
 | `next/extensions/` | The provider extensions: `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai` |
 | `next/management` | The management API's Go types and client |
 | `next/wirecase` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names |
+| `next/secret` | `secret.Value`: a key or token that printing and logging show as `[redacted]` and that encoding refuses |
 | `next/conformance` | The extension conformance kit |
 | `next/corpus` | The differential test corpus ([design/corpus.md](design/corpus.md)) |
 | `next/e2e` | End-to-end tests that build and run core and extensions |
