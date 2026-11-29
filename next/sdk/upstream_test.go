@@ -520,6 +520,7 @@ func TestRedirectedAwayOnSchemeChange(t *testing.T) {
 	}{
 		{"https://api.example.test/next", false},
 		{"https://API.example.test/next", false},
+		{"https://api.example.test:443/next", false},
 		{"http://api.example.test/next", true},
 		{"https://api.example.test:8443/next", true},
 		{"https://other.example.test/next", true},

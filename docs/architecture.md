@@ -110,6 +110,22 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
 - Every upstream HTTP client, including login, refresh and WebSocket handshakes, is wrapped with
   `sdk.Upstream`, created before `sdk.Serve` runs. `TestExtensionUpstreamClients`
   (`next/sdk/upstream_clients_test.go`) enforces it.
+- `sdk.NewClient` builds that client: the standard transport wrapped by `sdk.Upstream`. It follows
+  a redirect only to the same origin (scheme, host without regard to case, and port, with 80 and 443
+  as the defaults). A redirect to another origin is refused and the 3xx reply is returned, which
+  `sdk.StatusError` reports; going past 5 same-origin redirects is an error. `sdk.NoRedirects()`
+  makes it follow none, for login and token requests. Only `next/examples/oauth` uses it so far: the
+  provider extensions still build their own clients and redirect checks.
+- `sdktest.CrossOriginRedirects` runs a credentialed client against a server that redirects to
+  another port, to another host on the same port (127.0.0.2) and from https to http on one host and
+  port, and fails if the credential arrives there.
+- `sdk.Redact(ctx, secret)` registers a secret a handler derived during a call. Before it writes a
+  frame, the SDK removes the registered secrets and the call's credential (a session turn's also the
+  session's), with `protocol.NewRedactor`, from what core's redactor covers in every `Stream` event
+  (error text and codes, raw data, response and call IDs, usage and the like; the deltas and item
+  names of generated events are left as they are, those of candidate events are not), from every
+  error a handler returns, and from `Stream.Body` pieces, including a secret cut between two pieces
+  and one registered after the piece that carried it, while that piece is still held back.
 - `sdk.RetryAfter` reads an upstream's `Retry-After`: seconds, fractions of a second or an HTTP
   date, at most `sdk.MaxRetryAfter`.
 - `sdk.StatusError` turns an upstream's non-2xx reply into the `*llm.Error`, with an option to
@@ -227,7 +243,7 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
 | `next/extensions/xai/xaitest` | xAI Responses, models, billing and profile, and Grok CLI sign-in |
 | `next/examples/oauth/oauthtest` | A generic OAuth 2.0 provider (device, PKCE, refresh rotation) with chat and quota |
 | `next/format/formattest` | Loads corpus and literal JSON client requests for format tests |
-| `next/sdk/sdktest` | A refused connection, a server that hangs up, and login error checks |
+| `next/sdk/sdktest` | A refused connection, a server that hangs up, login error checks, and a server that redirects to another origin |
 | `next/wirecase/wirecasetest` | Re-cases the media types, encodings and auth schemes a fake upstream or test client sends |
 | `next/sdk/testhost.go` | A host for running an extension in a test |
 | `next/e2e/panelcore` | A real core with fake extensions, for the panel's Playwright tests and the app's tests |
