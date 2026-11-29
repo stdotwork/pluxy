@@ -6,6 +6,7 @@
 cd "$(git rev-parse --show-toplevel)" || exit 1
 
 failed=0
+skipped=""
 staged=$(git -c core.quotePath=off diff --cached --name-only --diff-filter=ACMR)
 [ -n "$staged" ] || exit 0
 
@@ -14,6 +15,11 @@ quote() {
 	for a in "$@"; do
 		printf " '%s'" "$(printf '%s' "$a" | sed "s/'/'\\\\''/g")"
 	done
+}
+
+skip() {
+	skipped="$skipped
+  - $1"
 }
 
 # Staged .go files.
@@ -33,7 +39,7 @@ if [ $# -gt 0 ]; then
 			echo "Fix: gofmt -w$(quote "$@")"
 		fi
 	else
-		echo "pre-commit: gofmt not found, skipping the Go check"
+		skip "gofmt not found: the staged Go files were not checked"
 	fi
 fi
 
@@ -51,7 +57,7 @@ $staged
 EOF
 	[ $# -gt 0 ] || continue
 	if [ ! -x "$dir/node_modules/.bin/biome" ]; then
-		echo "pre-commit: $dir/node_modules missing, skipping Biome (run bun install in $dir)"
+		skip "$dir/node_modules missing: the staged files in $dir were not checked by Biome (fix: bun install in $dir)"
 		continue
 	fi
 	if ! out=$(cd "$dir" && node_modules/.bin/biome check --no-errors-on-unmatched "$@" 2>&1); then
@@ -72,7 +78,7 @@ $staged
 EOF
 	[ $has -eq 1 ] || continue
 	if ! command -v cargo >/dev/null 2>&1; then
-		echo "pre-commit: cargo not found, skipping the Rust check in $dir"
+		skip "cargo not found: the staged Rust files in $dir were not checked"
 		continue
 	fi
 	if ! out=$(cd "$dir" && cargo fmt --check 2>&1); then
@@ -82,5 +88,11 @@ EOF
 		echo "Fix: (cd $dir && cargo fmt)"
 	fi
 done
+
+if [ -n "$skipped" ]; then
+	{
+		echo "pre-commit: WARNING, these checks did NOT run (the commit is not blocked):$skipped"
+	} >&2
+fi
 
 exit $failed
