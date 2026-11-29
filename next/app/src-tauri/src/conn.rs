@@ -9,7 +9,7 @@ use serde_json::Value;
 use std::fs;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LockResult, Mutex, MutexGuard, PoisonError, TryLockResult};
 use std::time::{Duration, Instant};
 use url::{Host, Url};
@@ -393,20 +393,25 @@ pub struct Connection {
     exit_during_work: bool,
 }
 
-pub struct Shared(pub(crate) Mutex<Connection>);
+pub struct Shared(pub(crate) Mutex<Connection>, AtomicBool);
 
 pub type RecoveryPlan = Option<(u64, Instant)>;
 
 const BUSY: &str = "The app is starting or changing its core. Try again in a moment.";
 const LOST: &str = "A core operation ended unexpectedly. Quit and open the app again.";
+const QUITTING: &str = "The app is quitting.";
 
 impl Shared {
     pub fn new(conn: Connection) -> Shared {
-        Shared(Mutex::new(conn))
+        Shared(Mutex::new(conn), AtomicBool::new(false))
     }
 
     pub fn grab(&self) -> MutexGuard<'_, Connection> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn read(&self) -> View {
+        self.grab().view()
     }
 
     pub fn lock(&self) -> LockResult<MutexGuard<'_, Connection>> {
@@ -417,54 +422,92 @@ impl Shared {
         self.0.try_lock()
     }
 
+    pub(crate) fn stopping(&self) -> bool {
+        self.1.load(Ordering::SeqCst)
+    }
+
+    fn begin(&self) -> Result<Connection, String> {
+        let mut c = self.grab();
+        if self.stopping() {
+            return Err(QUITTING.into());
+        }
+        c.detach()
+    }
+
     pub fn long<R>(
         &self,
         f: impl FnOnce(&mut Connection) -> R,
     ) -> Result<(R, RecoveryPlan), String> {
-        let real = self.grab().detach()?;
-        Ok(self.run_detached(real, f))
+        let real = self.begin()?;
+        let (result, (), plan) = self.run_detached(real, f, |_| ());
+        Ok((result, plan))
     }
 
-    pub(crate) fn long_waiting<R>(
+    pub fn long_viewed<R>(
         &self,
         f: impl FnOnce(&mut Connection) -> R,
-    ) -> Result<(R, RecoveryPlan), String> {
-        let deadline = Instant::now() + Duration::from_secs(60);
+    ) -> Result<(R, View, RecoveryPlan), String> {
+        let real = self.begin()?;
+        Ok(self.run_detached(real, f, Connection::view))
+    }
+
+    pub(crate) fn long_viewed_waiting<R>(
+        &self,
+        wait: Duration,
+        f: impl FnOnce(&mut Connection) -> R,
+    ) -> Result<(R, View, RecoveryPlan), String> {
+        let deadline = Instant::now() + wait;
         loop {
-            let detached = self.grab().detach();
-            match detached {
-                Ok(real) => return Ok(self.run_detached(real, f)),
-                Err(busy) if Instant::now() >= deadline => return Err(busy),
+            match self.begin() {
+                Ok(real) => return Ok(self.run_detached(real, f, Connection::view)),
+                Err(e) if self.stopping() || Instant::now() >= deadline => return Err(e),
                 Err(_) => std::thread::sleep(Duration::from_millis(50)),
             }
         }
     }
 
-    fn run_detached<R>(
+    fn run_detached<R, V>(
         &self,
         mut real: Connection,
         f: impl FnOnce(&mut Connection) -> R,
-    ) -> (R, RecoveryPlan) {
+        then: impl FnOnce(&mut Connection) -> V,
+    ) -> (R, V, RecoveryPlan) {
         let unwinding = Unwinding(self);
         let result = f(&mut real);
         std::mem::forget(unwinding);
+        if self.stopping() {
+            real.stop_core();
+        }
         let mut c = self.grab();
+        let stopping = self.stopping();
+        if stopping {
+            real.stop_core();
+        }
         real.views = real.views.max(c.views);
-        let exited = c.exit_during_work;
+        let exited = c.exit_during_work && !stopping;
         *c = real;
         let plan = if exited { c.core_exited() } else { None };
-        (result, plan)
+        let seen = then(&mut c);
+        (result, seen, plan)
     }
 
     pub(crate) fn stop_when_idle(&self) {
-        let deadline = Instant::now() + Duration::from_secs(60);
+        self.stop_when_idle_within(Duration::from_secs(60));
+    }
+
+    pub fn stop_when_idle_within(&self, wait: Duration) {
+        let deadline = Instant::now() + wait;
         loop {
             {
                 let mut c = self.grab();
-                if !c.working || Instant::now() >= deadline {
+                self.1.store(true, Ordering::SeqCst);
+                if !c.working {
                     c.stop_core();
                     return;
                 }
+            }
+            if Instant::now() >= deadline {
+                return;
             }
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -792,7 +835,7 @@ impl Connection {
         }
     }
 
-    fn ensure_idle(&self) -> Result<(), String> {
+    pub(crate) fn ensure_idle(&self) -> Result<(), String> {
         if self.working {
             return Err(BUSY.into());
         }
@@ -929,9 +972,6 @@ impl Connection {
     }
 
     pub fn stop_core(&mut self) {
-        if self.working {
-            return;
-        }
         self.stopped_by_user = false;
         self.recovery.cancel();
         if self.settings.mode == Some(Mode::Managed) {
@@ -3560,7 +3600,9 @@ mod tests {
         std::thread::scope(|s| {
             let idle_tx = done_tx.clone();
             s.spawn(move || {
-                let ran = conn.long_waiting(|_| 1).map(|(n, _)| n);
+                let ran = conn
+                    .long_viewed_waiting(Duration::from_secs(60), |_| 1)
+                    .map(|(n, _, _)| n);
                 let _ = idle_tx.send(ran);
             });
             assert_eq!(done.recv_timeout(Duration::from_secs(5)), Ok(Ok(1)));
@@ -3572,7 +3614,9 @@ mod tests {
             });
             entered.recv_timeout(Duration::from_secs(5)).unwrap();
             s.spawn(move || {
-                let ran = conn.long_waiting(|_| 2).map(|(n, _)| n);
+                let ran = conn
+                    .long_viewed_waiting(Duration::from_secs(60), |_| 2)
+                    .map(|(n, _, _)| n);
                 let _ = done_tx.send(ran);
             });
             assert!(done.recv_timeout(Duration::from_millis(300)).is_err());
@@ -3613,8 +3657,75 @@ mod tests {
     }
 
     #[test]
-    fn the_connection_read_is_an_async_command() {
-        assert!(include_str!("lib.rs").contains("async fn connection_get("));
+    fn the_connection_read_is_answered_while_a_long_operation_runs() {
+        let (dir, conn) = unchosen();
+        conn.grab().settings.mode = Some(Mode::Managed);
+        let (entered_tx, entered) = std::sync::mpsc::channel();
+        let (release_tx, release) = std::sync::mpsc::channel::<()>();
+        let conn = &conn;
+        std::thread::scope(|s| {
+            let work = s.spawn(move || {
+                conn.long(|_| {
+                    entered_tx.send(()).unwrap();
+                    release.recv().unwrap();
+                })
+            });
+            entered.recv_timeout(Duration::from_secs(5)).unwrap();
+            let (read_tx, read) = std::sync::mpsc::channel();
+            s.spawn(move || {
+                let _ = read_tx.send(conn.read());
+            });
+            let answered = read.recv_timeout(Duration::from_secs(2));
+            release_tx.send(()).unwrap();
+            let view = answered.expect("the read waited for the long operation");
+            assert_eq!(view.core.unwrap().detail.as_deref(), Some(BUSY));
+            work.join().unwrap().unwrap();
+        });
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn nothing_starts_once_the_app_is_quitting() {
+        let (dir, conn) = unchosen();
+        conn.stop_when_idle_within(Duration::from_millis(100));
+        assert_eq!(conn.long(|_| ()).unwrap_err(), QUITTING);
+        assert_eq!(
+            conn.long_viewed_waiting(Duration::from_secs(60), |_| ())
+                .unwrap_err(),
+            QUITTING
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_waiting_operation_that_ran_out_of_time_keeps_what_it_was_given() {
+        let (dir, conn) = unchosen();
+        let conn = &conn;
+        let (entered_tx, entered) = std::sync::mpsc::channel();
+        let (release_tx, release) = std::sync::mpsc::channel::<()>();
+        std::thread::scope(|s| {
+            s.spawn(move || {
+                let _ = conn.long(|_| {
+                    entered_tx.send(()).unwrap();
+                    release.recv().unwrap();
+                });
+            });
+            entered.recv_timeout(Duration::from_secs(5)).unwrap();
+            let mut given = Some("authorised change");
+            let refused = conn.long_viewed_waiting(Duration::from_millis(100), |_| given.take());
+            assert_eq!(refused.unwrap_err(), BUSY);
+            assert_eq!(given, Some("authorised change"));
+            release_tx.send(()).unwrap();
+            let (taken, _, _) = loop {
+                if let Ok(done) =
+                    conn.long_viewed_waiting(Duration::from_millis(100), |_| given.take())
+                {
+                    break done;
+                }
+            };
+            assert_eq!(taken, Some("authorised change"));
+        });
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
