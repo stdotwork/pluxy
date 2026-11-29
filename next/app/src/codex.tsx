@@ -1,10 +1,3 @@
-// The app's Codex page, on the shared tool-page parts (clientPage.tsx): how Codex stands and
-// Connect in the head, its models (the default, the approval model, remote compaction, subagents
-// and the model list, imported from pluxy on request and then edited), Start (the command line,
-// the app, and a restart of Codex's service), and the settings files, key and backups, through the
-// optional add-on pluxy/codex-setup (next/app-tools/codex) and the launcher. Connect writes
-// config.toml and the model list file together. The key's value never reaches this webview.
-
 import { useState } from "preact/hooks";
 import { SettingRow } from "../../ui/kit/parts/settingRow";
 import { strings } from "../../ui/kit/strings";
@@ -115,11 +108,9 @@ interface Preview extends ToolPreview {
   settings: ReadBack;
 }
 
-/** list with v in or out, in the order order gives. */
 const toggle = (list: string[], v: string, on: boolean, order: readonly string[]) =>
   order.filter((x) => (x === v ? on : list.includes(x)));
 
-/** One model of the list: a row that opens to its settings, and Remove model, which asks first. */
 function ModelEditor(props: { m: Model; onChange: (m: Model) => void; onRemove: () => void }) {
   const { m } = props;
   const set = (patch: Partial<Model>) => props.onChange({ ...m, ...patch });
@@ -291,7 +282,6 @@ export function CodexPage() {
       const f = fromFile(p.settings);
       setForm(f);
       setRead(f);
-      // What an earlier import could not bring belongs to the list that was read before.
       setMissing([]);
     },
   });
@@ -346,7 +336,6 @@ export function CodexPage() {
     s.settings?.state === "refused"
       ? undefined
       : (s.settings as Exclude<ReadBack, { state: "refused" }> | undefined);
-  // The default files as a person reads them (from ~), else the files read.
   const pinned = s.preview?.targets.map((x) => x.target) ?? [];
   const paths = [
     (where === "default" ? s.found?.config : undefined) ??

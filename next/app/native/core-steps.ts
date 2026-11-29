@@ -1,8 +1,3 @@
-// The managed-core steps' fixtures and checks (src-tauri/src/native_core.rs), shared by the Linux
-// core steps session (run.ts) and the dialogs session's core run on Windows and macOS
-// (dialogs.ts): signed test core releases with their index, made for one run, and what each step
-// must report.
-
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { createHash, generateKeyPairSync, type KeyObject, randomBytes, randomUUID, sign } from "node:crypto";
 import { cpSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -11,20 +6,15 @@ import { createInterface } from "node:readline";
 
 const next = resolvePath(import.meta.dir, "..", "..");
 
-/** Signed test core releases for the managed run, in a folder of their own. */
 export interface CoreSource {
-  /** The index file, which the app's connection names as its core source. */
   index: string;
-  /** A core program of the runner's, which the app must adopt before it runs it. */
   custom: string;
-  /** The trust profile's root for the run's key, bound to the index. */
   root: object;
 }
 
 const CORE_ID = "pluxy/core";
 const PLATFORM = `${process.platform === "win32" ? "windows" : process.platform}/${process.arch === "x64" ? "amd64" : process.arch}`;
 const VERSION_FLAG = "-X github.com/stdotwork/pluxy/next/internal/buildinfo.Version=";
-/** The core's program, as the app's store names it (cores.rs PROGRAM). */
 export const PROGRAM = process.platform === "win32" ? "pluxy.exe" : "pluxy";
 
 function run(cmd: string, args: string[], cwd: string, env: NodeJS.ProcessEnv = process.env) {
@@ -37,16 +27,14 @@ function hex(b: Buffer | Uint8Array): string {
   return Buffer.from(b).toString("hex");
 }
 
-/** The system's own tar: on Windows bsdtar in System32 (another tar on PATH, such as Git's GNU
- * tar, reads `C:` in a path as a remote host); on macOS without AppleDouble `._` entries. */
+/** On Windows bsdtar in System32 (another tar on PATH, such as Git's GNU tar, reads `C:` in a path as a
+ * remote host); on macOS without AppleDouble `._` entries. */
 function tar(args: string[], cwd: string) {
   if (process.platform === "win32")
     return run(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe"), args, cwd);
   return run("tar", args, cwd, { ...process.env, COPYFILE_DISABLE: "1" });
 }
 
-/** One release in the index: the archive of folder, its descriptor and a signature by key. The
- * test package's bundled cores (package.ts) are made with it too. */
 export function release(
   dir: string,
   version: string,
@@ -77,7 +65,6 @@ export function release(
   };
 }
 
-/** A bad candidate core: it breaks its config (`-config <path>`) and exits 3. */
 const BROKEN = `package main
 
 import (
@@ -96,9 +83,6 @@ func main() {
 }
 `;
 
-/** Builds cores 1.0.0 and 2.0.0 (with the bundled test packages of prepared, which
- * `go run ./e2e/panelcore -probe -prepare` made), a 3.0.0 that breaks its config and exits, and a
- * 2.1.0 whose signature does not verify, signed by a key made for this run, with their index. */
 export function coreSource(dir: string, prepared: string): CoreSource {
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
   const keyId = `native-test-${randomUUID()}`;
@@ -150,10 +134,6 @@ export function coreSource(dir: string, prepared: string): CoreSource {
   };
 }
 
-/** The Setup session's core (native/setup.ts): release 2.0.0 of the program at program (a core
- * coreSource built), signed by a key made here, whose bundled registry offers only pluxy/claude,
- * of tier pick: the test extension testext (panelcore -prepare's) under that ID, as panelcore
- * -first-run offers it, so core's setup suggests it when it finds Claude Code. */
 export function firstRunSource(dir: string, program: string, testext: string): CoreSource {
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
   const keyId = `native-test-${randomUUID()}`;
@@ -216,7 +196,6 @@ export function firstRunSource(dir: string, program: string, testext: string): C
   };
 }
 
-/** What the managed run's core steps must report (native_core.rs). */
 export const CORE_STEPS: [string, Record<string, unknown>][] = [
   ["core_missing", { state: "missing", connected: false }],
   ["core_no_roots", { refused: true, dialog: false }],
@@ -309,7 +288,6 @@ export const CORE_STEPS: [string, Record<string, unknown>][] = [
   ],
 ];
 
-/** What is wrong with the core steps' reports (step name to its JSON), for the run with core. */
 // biome-ignore lint/suspicious/noExplicitAny: the app's JSON evidence, checked field by field below
 export function coreProblems(steps: Map<string, any>, core: CoreSource): string[] {
   const problems: string[] = [];
@@ -375,8 +353,6 @@ export function coreProblems(steps: Map<string, any>, core: CoreSource): string[
   return problems;
 }
 
-/** A core the runner starts, which the app never started: it must outlive the app's run, its
- * config and program untouched. */
 export interface Sentinel {
   proc: ChildProcess;
   base: string;
@@ -384,14 +360,12 @@ export interface Sentinel {
   config: string;
   before: Buffer;
   program: string;
-  /** The program's SHA-256, and its inode where the system keeps one per file (not Windows). */
   digest: string;
   ino?: number;
 }
 
 const digestOf = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
 
-/** Starts a sentinel core from a copy of the core folder from (a release's) in dir. */
 export async function startSentinel(dir: string, from: string): Promise<Sentinel> {
   cpSync(from, dir, { recursive: true });
   const key = randomBytes(32).toString("hex");
@@ -430,8 +404,6 @@ export async function startSentinel(dir: string, from: string): Promise<Sentinel
   };
 }
 
-/** What is wrong with the sentinel after the app's run: it must still run and answer its own
- * management key, with its config and program as they were. Says what it found first. */
 export async function sentinelProblems(s: Sentinel, say: (line: string) => void): Promise<string[]> {
   const running = s.proc.exitCode === null && s.proc.signalCode === null;
   let status = 0;
@@ -440,9 +412,7 @@ export async function sentinelProblems(s: Sentinel, say: (line: string) => void)
       headers: { Authorization: `Bearer ${s.key}` },
     });
     status = r.status;
-  } catch {
-    // no answer
-  }
+  } catch {}
   const kept = readFileSync(s.config).equals(s.before);
   const same = digestOf(s.program) === s.digest && (s.ino === undefined || statSync(s.program).ino === s.ino);
   say(
@@ -455,7 +425,6 @@ export async function sentinelProblems(s: Sentinel, say: (line: string) => void)
   return problems;
 }
 
-/** Stops the sentinel, the process the runner started, and waits for it to exit. */
 export async function stopSentinel(s: Sentinel) {
   if (s.proc.exitCode !== null || s.proc.signalCode !== null) return;
   const exited = new Promise((r) => s.proc.once("exit", r));

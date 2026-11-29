@@ -1,8 +1,7 @@
 (async () => {
   parent.postMessage({ ingress: { boot: true } }, "*");
   try {
-    // Only served by native-test. A sandboxed frame posts directly to the native scheme, which
-    // serves this document (pluxy-page://localhost, or http://pluxy-page.localhost on Windows).
+    // The native scheme: pluxy-page://localhost, or http://pluxy-page.localhost on Windows.
     const base = `${location.protocol}//${location.host}`;
     const info = await (await fetch(`${base}/frame`)).json();
     const generation = info.generation ?? 0;

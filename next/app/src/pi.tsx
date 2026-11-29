@@ -1,10 +1,3 @@
-// The app's Pi page, on the shared tool-page parts (clientPage.tsx): how Pi stands and Connect in the
-// head (Install plugin while pluxy's Pi plugin is not there: the write installs it first), its
-// default model and the plugin, Start, and the settings files, key and backups, through the
-// optional add-on pluxy/pi-setup (next/app-tools/pi-setup) and the launcher. Connect writes
-// cliproxyapi.json, settings.json and the plugin's model list together. The key's value never
-// reaches this webview.
-
 import { useState } from "preact/hooks";
 import { SettingRow } from "../../ui/kit/parts/settingRow";
 import { strings } from "../../ui/kit/strings";
@@ -66,16 +59,11 @@ interface Adapter {
   installed: boolean;
   version: string | null;
   bundled: string;
-  /** The add-on's word: true for any version but its own, older too (the page offers Update plugin
-   * only for a newer copy, pluginNewer). */
   update: boolean;
   foreign: boolean;
-  /** The pin of pluxy's copy of the plugin, which Update plugin and Uninstall plugin carry back so
-   * the add-on refuses a plugin or agent folder that changed since; null when there is none. */
   pin: ToolPreview["targets"][number] | null;
 }
 
-/** What the add-on reads back of Pi's files; refused (with reason) for files Pi would not take. */
 interface PiConfig extends ReadBack {
   provider?: string;
   default_provider?: string | null;
@@ -88,7 +76,6 @@ interface PiConfig extends ReadBack {
 interface Preview extends ToolPreview {
   targets: (ToolPreview["targets"][number] & { path?: string | null })[];
   pi: PiConfig;
-  /** The agent folder Connect makes: Pi has not run here yet, so there is none. */
   create_folder?: string;
 }
 
@@ -120,9 +107,7 @@ export function PiPage() {
   const cfg = s.preview?.pi;
   const adapter = cfg?.adapter;
   const st = cfg?.state === "refused" ? undefined : cfg;
-  // Update plugin only when the add-on carries a newer copy than the one installed.
   const newer = !!adapter?.installed && pluginNewer(adapter.version, adapter.bundled);
-  // Pi has not run here yet: Connect makes its agent folder, which the confirmation names.
   const unmade = s.preview?.create_folder;
   const input = () => ({ model: model.trim(), ...(unmade ? { create_folder: unmade } : {}) });
   const held = [
@@ -130,7 +115,6 @@ export function PiPage() {
     ...(validModel(model.trim()) ? [] : [t("invalid")]),
   ];
   const dirty = model !== read;
-  // The agent folder the reading found: a folder as given, else the folder of the default files.
   const first = s.preview?.targets[0];
   const agent =
     first && (first.path ? first.selected : first.selected.slice(0, first.selected.lastIndexOf("/")));
@@ -138,9 +122,6 @@ export function PiPage() {
     (where === "default" ? s.found?.config : undefined) ??
     agent ??
     (where === "default" ? "~/.pi/agent" : folder.trim());
-  /** One of the plugin's own writes (Update plugin, Uninstall plugin), which says what it did. Each
-   * sends the reading's pins of the three files and of the plugin's copy: the add-on refuses one
-   * that changed since, as every write on these pages does. */
   const plugin = (op: "update" | "uninstall", said: string) => {
     setNotice(undefined);
     s.write(

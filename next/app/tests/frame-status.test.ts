@@ -1,5 +1,3 @@
-// What the frame's status block says in the desktop app (src/frameStatus.ts), for each state of
-// the app's connection. The expected words are written out by hand.
 import { expect, test } from "bun:test";
 import { connectionStatus } from "../src/frameStatus";
 import type { Connection } from "../src/host";
@@ -73,7 +71,6 @@ test("not running: each reason has its own word, and a click opens Where pluxy r
     "this computer",
     open,
   ]);
-  // No address: it cannot connect.
   expect(says({ ...base, mode: "local", url: "http://127.0.0.1:8317" })).toEqual([
     "down",
     "Not connected",
@@ -86,7 +83,6 @@ test("not running: each reason has its own word, and a click opens Where pluxy r
     "box.example:8317",
     open,
   ]);
-  // An address and no key: not signed in, unless what the app last tried got no answer.
   const target = "https://box.example:8317";
   expect(says({ ...base, mode: "remote", target })).toEqual([
     "unknown",

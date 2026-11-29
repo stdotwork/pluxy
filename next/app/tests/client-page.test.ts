@@ -1,4 +1,3 @@
-// What the tool pages share (src/clientPage.tsx): the key Connect sends, how an add-on stands, and whether a tool counts as installed.
 import { describe, expect, test } from "bun:test";
 import { addonState, installedOf, keyFor, readingState, usableKeys } from "../src/clientPage";
 
@@ -21,7 +20,6 @@ describe("the key Connect sends", () => {
 
   test("only keys bound to this add-on and this pluxy, and plain secrets, can be used", () => {
     expect(usableKeys("pluxy/claude-code", HERE, secrets).map((s) => s.id)).toEqual(["plain", "old", "new"]);
-    // The same pluxy, written another way, is the same origin.
     expect(usableKeys("pluxy/claude-code", `${HERE}/`, secrets).map((s) => s.id)).toEqual([
       "plain",
       "old",

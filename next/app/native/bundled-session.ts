@@ -1,15 +1,3 @@
-// The core that comes with the app on Linux (bundled-steps.ts), run inside a native session
-// (session.ts starts it in place of the app; bundled.ts starts the session):
-//
-//   bun native/bundled-session.ts <test package JSON>
-//
-// It starts the test package's AppImages (package.ts test) as a person runs them, each profile a
-// HOME and XDG folders of its own. A changeable copy of a package is the AppImage extracted
-// (--appimage-extract) and started through its AppRun, so the app runs from the same tree, with
-// its bundled packages in usr/lib/pluxy Test/core/bundled.
-//
-// Output: `bundled: ...` lines, and `bundled-problem: ...` for each failed check.
-
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -71,7 +59,6 @@ try {
       const r = root(label);
       const { dirs, env } = makeProfile(r);
       return {
-        // The session's display and bus, the profile's own folders.
         env: { ...process.env, ...env, XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR, TMPDIR: join(r, "tmp") },
         secrets: join(dirs.config, ID),
         cores: join(dirs.data, ID, "cores"),

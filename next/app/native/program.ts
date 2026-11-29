@@ -1,23 +1,11 @@
-// Fixtures for the native test's checks of the program host (src-tauri/src/program_native.rs, then
-// src-tauri/src/swap_native.rs in the same session): the disposable summary tool
-// (src-tauri/examples/program_fixture, which run.ts builds, and off Linux the workflow) in native
-// app packages with a page,
-// signed with a publisher key generated for this run, a curated registry listing them, and the
-// run's test trust profile in its HOME. The private key never leaves this process. The releases:
-// 1.0.0 and 1.1.0 behave; 1.2.0 describes an operation its manifest does not declare, so it is
-// incompatible. expect.json holds what the checks compare with, worked out here and not by the
-// app: each archive's SHA-256, the summary's input and the count and longest item it must answer.
-
 import { generateKeyPairSync, type KeyObject } from "node:crypto";
 import { chmodSync, copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { artifact, EXE, type Fixture, platform, tarGz, writeTrustProfile } from "./admission";
 
 export const PROGRAM_ID = "pluxy/summary";
-/** The packages' program: a program image on Windows. */
 const SUMMARY = `bin/summary${EXE}`;
 const ITEMS = ["one", "three", "seventeen", "four"];
-/** Each release, and the fixture.json that makes it misbehave (none: it behaves). */
 const RELEASES: { version: string; mode?: object }[] = [
   { version: "1.0.0" },
   { version: "1.1.0" },
@@ -25,9 +13,7 @@ const RELEASES: { version: string; mode?: object }[] = [
 ];
 
 export interface Program {
-  /** The registries file the app's config should hold. */
   registries: { name: string; url: string }[];
-  /** PLUXY_TEST_TRUST_NONCE for the app: the marker's nonce. */
   nonce: string;
 }
 
@@ -41,7 +27,6 @@ const OPERATIONS = [
       type: "object",
       properties: {
         items: { type: "array", items: { type: "string", maxLength: 64 }, maxItems: 16 },
-        // Windows: a handle value of the app's the summary names the file of, if it has it.
         handle: { type: "integer", minimum: 0 },
       },
       required: ["items"],
@@ -81,7 +66,6 @@ const OPERATIONS = [
   },
 ];
 
-/** Packs, signs and lists one release of the tool in root. */
 function release(
   root: string,
   program: string,
@@ -124,8 +108,6 @@ function release(
   return artifact(root, f.file, f, publicKey, privateKey);
 }
 
-/** Builds the fixtures in root, with program (the built fixture tool) as the packages' program,
- * and the test trust profile in home (the app's HOME). */
 export function buildProgramFixtures(root: string, home: string, program: string): Program {
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
   const signed = RELEASES.map((r) => ({

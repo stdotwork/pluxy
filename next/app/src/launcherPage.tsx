@@ -1,10 +1,3 @@
-// The app's Launcher page (src-tauri/src/launcher.rs), drawn from host data: the launches the person
-// remembered, each started again in one click; a new launch, which the optional execution program
-// (pluxy/execution) prepares and a native confirmation shows in full; what it started and still
-// runs, with Restart and Stop (each asks first, because it ends what the tool was doing); and
-// whether one-click starts show a notice. The window only names a remembered launch or the fields of
-// a new one: the native side prepares, confirms and spawns.
-
 import { useState } from "preact/hooks";
 import type { Reply } from "../../ui/kit/host";
 import { Phases, SettingRow, useSetting } from "../../ui/kit/parts";
@@ -119,7 +112,6 @@ const launcher = {
     nativeReply<unknown>("program_call", { package: PACKAGE, op: "control", input: { op, runtime } }),
 };
 
-/** A program's name from a path of either kind, for a launch with no name of its own. */
 const baseName = (path: string): string => path.trim().split(/[\\/]/).pop() ?? "";
 
 function NewLaunch(props: { state: State; done: () => void }) {
@@ -232,7 +224,6 @@ function NewLaunch(props: { state: State; done: () => void }) {
   );
 }
 
-/** What the page started and still runs: each can be restarted or stopped, after asking. */
 function Running(props: { runtimes: ReturnType<typeof useLoad<Runtime[]>> }) {
   const list = props.runtimes;
   const action = useAction(list.reload);
@@ -285,7 +276,6 @@ function Running(props: { runtimes: ReturnType<typeof useLoad<Runtime[]>> }) {
   );
 }
 
-/** One-click starts show a notice, or not; it saves the moment the switch moves. */
 function NoticeSetting(props: { s: State; reload: () => void }) {
   const notice = useSetting(props.s.notice, async (on) => {
     const r = await launcher.settings(on);

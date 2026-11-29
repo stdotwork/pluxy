@@ -1,12 +1,3 @@
-// The app's document in an extension page's webview. That webview has no app commands: the
-// native side serves this document to it (pluxy-page://), and its /send address is the one way
-// out, tagged by the native side with the webview it came from. This document shows the
-// extension's page in a sandboxed frame from the pages site (for a package installed on this
-// device, from the app's pluxy-app: scheme, which serves only that page's release), does the
-// panel's side of the page's hello, and passes the page's channel messages to and from the
-// app's window, which answers them (src/nativePage.tsx). It holds no key and no address but
-// the page's own.
-
 const frame = document.createElement("iframe");
 let hello = false;
 let loads = 0;
@@ -15,8 +6,6 @@ const queue = [];
 let pumping = false;
 let generation;
 
-// One FIFO preserves mutation/read order. Only calls consume its bounded capacity;
-// the single hello and closed lifecycle messages always reach native admission.
 function send(type, data) {
   if (type === "call" && queue.filter((m) => m.type === "call").length >= 8) {
     if (typeof data?.id === "string")
@@ -75,7 +64,6 @@ async function pump() {
   pumping = false;
 }
 
-// The app's answers, delivered by the native side.
 Object.defineProperty(window, "__pluxyDeliver", {
   value: (m, documentGeneration) => {
     if (documentGeneration !== generation) return false;
@@ -85,7 +73,7 @@ Object.defineProperty(window, "__pluxyDeliver", {
       const ch = new MessageChannel();
       port = ch.port1;
       port.onmessage = (e) => send("call", e.data);
-      // The page's origin is opaque, so the target is "*"; the welcome holds no key.
+      // The page's origin is opaque, so the target is "*".
       win.postMessage(m.data, "*", [ch.port2]);
     } else if (m.type === "refused") {
       win.postMessage(m.data, "*");
@@ -98,7 +86,6 @@ Object.defineProperty(window, "__pluxyDeliver", {
 });
 
 window.addEventListener("message", (e) => {
-  // Only a hello, only from the frame, and only once: a second document gets nothing.
   if (e.source !== frame.contentWindow || e.origin !== "null") return;
   if (hello || loads > 1) return;
   const d = e.data;
@@ -107,14 +94,10 @@ window.addEventListener("message", (e) => {
   send("hello", d);
 });
 
-// A second load is a second frame document: the app sees its navigation and closes the
-// channel (lib.rs page_navigation), on every platform.
 frame.addEventListener("load", () => {
   loads++;
 });
 
-// On Windows the app answers 503 until it watches the frame's navigations, which takes a moment
-// after this webview is made.
 let r = await fetch("/frame");
 for (let i = 0; r.status === 503 && i < 50; i++) {
   await new Promise((resolve) => setTimeout(resolve, 100));

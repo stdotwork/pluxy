@@ -1,25 +1,3 @@
-// One native run's session. run.ts starts this inside the run's private session bus and X server:
-//
-//   dbus-run-session -- xvfb-run ... bun native/session.ts <session_probe> <AppImage> <nonce> <app> [args...]
-//
-// It starts the desktop services the app's later checks need (the portal frontend with its gtk
-// backend, which start the document portal and the permission store, and the tray watcher),
-// checks each of them for real before anything else, and only then runs the app. A service that
-// is missing or does not work fails the setup with a message naming its package; nothing is
-// skipped. When the app has exited, it stops what it started.
-//
-// The checks, each printed as `native-prereq: ...`:
-// - the portal frontend answers and serves the gtk backend this session started (portals.conf in
-//   the run's own config folder selects it);
-// - a real temporary file goes to the document portal over D-Bus with a file descriptor
-//   (session_probe), and its bytes read back through the portal's mount;
-// - org.kde.StatusNotifierWatcher is owned by the tray watcher service started here, and an item
-//   registered with it shows in RegisteredStatusNotifierItems (session_probe);
-// - the disposable AppImage runs with APPIMAGE_EXTRACT_AND_RUN=1, in this cleared environment.
-//
-// Exit code 78 means the setup failed; any other is the app's. run.ts goes by the "ready" line,
-// not by the code, since the app could exit with 78 too.
-
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -36,7 +14,6 @@ if (!probe || !appImage || !nonce || !app) {
   process.exit(2);
 }
 
-// Read once and removed, so the app and what it starts never see it.
 const shotFile = process.env[SHOT_FILE];
 delete process.env[SHOT_FILE];
 
@@ -50,9 +27,7 @@ const say = (line: string) => console.log(`native-prereq: ${line}`);
 interface Running {
   service: Service;
   proc: ChildProcess;
-  /** The service's last lines, shown when the setup fails. */
   log: string[];
-  /** Why it is no longer running. */
   ended?: string;
 }
 const running: Running[] = [];
@@ -64,7 +39,6 @@ function setting(name: string): string {
   return value;
 }
 
-/** Starts a service in this session: it inherits the session's bus, display and folders. */
 function start(service: Service): Running {
   const proc = spawn(service.file, [], { stdio: ["ignore", "pipe", "pipe"] });
   const r: Running = { service, proc, log: [] };
@@ -85,7 +59,6 @@ function start(service: Service): Running {
   return r;
 }
 
-/** Runs session_probe; its stdout is `key=value` lines, its stderr says what is wrong. */
 function ask(...args: string[]): Record<string, string> {
   const r = spawnSync(probe as string, args, { encoding: "utf8", timeout: 40_000 });
   if (r.status !== 0) throw new Error((r.stderr || r.error?.message || `exited with ${r.status}`).trim());
@@ -103,8 +76,6 @@ function field(out: Record<string, string>, key: string): string {
   return value;
 }
 
-/** Tries `attempt` until it stops throwing, for up to READY_MS; a service in `watching` that
- * exits meanwhile fails it at once. */
 async function until<T>(what: string, attempt: () => T, watching: Running[]): Promise<T> {
   const deadline = Date.now() + READY_MS;
   for (;;) {
@@ -120,7 +91,6 @@ async function until<T>(what: string, attempt: () => T, watching: Running[]): Pr
   }
 }
 
-/** Waits until the service this session started owns the bus name (not one the bus started). */
 function owns(name: string, r: Running) {
   return until(`${r.service.what} (package ${r.service.package}) does not own ${name}`, () => {
     const pid = Number(field(ask("owner", name), "pid"));
@@ -136,11 +106,9 @@ async function setup() {
     throw new SetupError("APPIMAGE_EXTRACT_AND_RUN=1 is not in the session's environment");
   }
 
-  // The gtk backend is the one the frontend uses, chosen in the run's own config folder.
   mkdirSync(join(config, "xdg-desktop-portal"), { recursive: true });
   writeFileSync(join(config, "xdg-desktop-portal", "portals.conf"), "[preferred]\ndefault=gtk\n");
 
-  // The backend first and ready: the frontend looks for its backends when it starts.
   const gtk = start(gtkBackend);
   const tray = process.env.PLUXY_APP_TEST_NO_TRAY ? undefined : start(trayWatcher);
   await owns(busNames.gtkBackend, gtk);
@@ -163,7 +131,6 @@ async function setup() {
       " (portals.conf default=gtk)",
   );
 
-  // A real file, through the document portal and back through its mount.
   const dir = mkdtempSync(join(cache, "portal-"));
   const file = join(dir, "document.bin");
   const bytes = randomBytes(64 * 1024);
@@ -184,7 +151,6 @@ async function setup() {
   );
 
   if (tray) {
-    // A real item, through the watcher.
     const watcher =
       await until(`${trayWatcher.what} (package ${trayWatcher.package}) does not serve ${busNames.watcher}`, () => {
         const out = ask("watcher");
@@ -207,7 +173,6 @@ async function setup() {
     say("no watcher running: silent startup must show a window");
   }
 
-  // The disposable AppImage, in this session's cleared environment, in a folder of the run's own.
   const out = spawnSync(appImage as string, [nonce as string], {
     encoding: "utf8",
     env: { ...process.env, TMPDIR: mkdtempSync(join(cache, "appimage-")) },
@@ -230,25 +195,19 @@ function alive(pid: number): boolean {
   }
 }
 
-/** Stops what this session started: the services it ran, and the ones the bus started for it
- * (the document portal unmounts its folder when it ends). */
 async function stopServices() {
   appProc?.kill("SIGKILL");
   const pids = new Set<number>();
   for (const name of [busNames.documents, busNames.permissionStore]) {
     try {
       pids.add(Number(field(ask("owner", name), "pid")));
-    } catch {
-      // not running
-    }
+    } catch {}
   }
   for (const r of running) if (r.proc.pid && !r.ended) pids.add(r.proc.pid);
   for (const pid of pids) {
     try {
       process.kill(pid, "SIGTERM");
-    } catch {
-      // gone already
-    }
+    } catch {}
   }
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline && [...pids].some(alive)) await Bun.sleep(100);
@@ -267,11 +226,8 @@ let code = SETUP_FAILED;
 let stopShots: (() => Promise<void>) | undefined;
 try {
   await setup();
-  // The session's last screen, when the run asked for it (PLUXY_APP_TEST_SHOTS in run.ts).
   if (shotFile) stopShots = watchScreen(shotFile, say);
   code = await new Promise<number>((resolve, reject) => {
-    // The startup and window suites launch the app themselves, several times and reading its
-    // output; otherwise the app runs once here, and the tray checks read its output.
     appProc = process.env.PLUXY_APP_TEST_STARTUP_SUITE
       ? spawn(
           process.execPath,
@@ -281,7 +237,7 @@ try {
       : process.env.PLUXY_APP_TEST_WINDOW_BIN
         ? spawn(app, appArgs, { stdio: "inherit" })
         : spawn(app, appArgs, { stdio: ["ignore", "pipe", "pipe"] });
-    const lines: string[] = []; // the app's output so far, which the tray checks read
+    const lines: string[] = [];
     for (const stream of [appProc.stdout, appProc.stderr]) {
       if (!stream) continue;
       createInterface({ input: stream }).on("line", (line) => {

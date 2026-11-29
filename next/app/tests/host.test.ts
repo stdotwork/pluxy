@@ -25,7 +25,6 @@ test("the core button restarts only a running core, and otherwise starts one wit
     expect(coreAction(managed(state))).toBe(coreStart);
 });
 
-/** Answers the window's native calls with answer, for one test. */
 function nativeAnswers(answer: (cmd: string) => Promise<unknown>) {
   (globalThis as unknown as { window: unknown }).window = {
     __TAURI_INTERNALS__: { invoke: (cmd: string) => answer(cmd), transformCallback: () => 1 },
@@ -48,7 +47,6 @@ test("a rotation the native side refused before starting comes back with its own
     expect(reply.status).toBe(409);
     expect(reply.error?.message).toBe(refusal);
   }
-  // A rotation that failed on its way may have replaced the key: that one is a lost reply.
   nativeAnswers((cmd) =>
     cmd === "management_key_rotate" ? Promise.reject("native rotation failed") : Promise.resolve(null),
   );

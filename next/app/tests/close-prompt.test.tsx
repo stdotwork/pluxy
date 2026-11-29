@@ -1,7 +1,3 @@
-// The close prompt the native side shows through window.__pluxyClosePrompt (src/window.tsx): its
-// two kinds, their controls and what each sends back through window_close. These drive the real
-// component through Preact's DOM renderer against a fake window command channel, using a small DOM
-// that carries only the nodes and events Preact and the dialog need.
 import { afterEach, expect, test } from "bun:test";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -19,7 +15,6 @@ class FakeNode {
   style: Record<string, string> = {};
   checked = false;
   disabled = false;
-  /** A dialog's open state, as showModal and close set it. */
   open = false;
   private listeners = new Map<string, ((event: Event) => void)[]>();
   private ownText = "";
@@ -183,8 +178,6 @@ async function settle() {
   }
 }
 
-/** The prompt on a page of its own; calls records every window command it sends. mode is how the app
- * reaches pluxy, which the window command connection_get answers. */
 async function mount(mode: "managed" | "local" | "remote" = "managed") {
   const calls: { cmd: string; args: unknown }[] = [];
   const document = new FakeDocument();
@@ -227,7 +220,6 @@ async function mount(mode: "managed" | "local" | "remote" = "managed") {
   return {
     calls,
     dialog,
-    /** The native side asks, as lib.rs ask_on_close does; what the page answers. */
     ask: async (kind?: "no-tray") => {
       let answer: boolean | undefined;
       await act(async () => {
@@ -261,12 +253,10 @@ test("with no tray, the prompt asks to close and stop pluxy, and only that sends
     "This desktop has no tray, so closing the window stops pluxy, and your coding tools stop getting answers.",
   );
   expect(p.switchLabel()).toBe("Don't ask again");
-  // No Keep in the tray: there is no tray to keep the app in.
   expect(p.labels()).toEqual(["Keep open", "Close and stop pluxy"]);
   expect(p.variant("Keep open")).toBe("primary");
   expect(p.variant("Close and stop pluxy")).toBe("danger");
 
-  // Keep open keeps the window and sends nothing; so does Escape.
   await p.click("Keep open");
   expect(p.dialog().open).toBe(false);
   await p.ask("no-tray");
@@ -274,7 +264,6 @@ test("with no tray, the prompt asks to close and stop pluxy, and only that sends
   expect(p.dialog().open).toBe(false);
   expect(p.calls.filter((c) => c.cmd === "window_close")).toEqual([]);
 
-  // Close and stop pluxy with Don't ask again: quits, remembered as the no-tray prompt's answer.
   await p.ask("no-tray");
   await p.toggle();
   await p.click("Close and stop pluxy");

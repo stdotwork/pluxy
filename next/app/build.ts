@@ -1,6 +1,3 @@
-// Builds the app's window into dist/, which the native build embeds (src-tauri/tauri.conf.json).
-// The window's pages come from the UI kit in ../ui, and preact from ../ui's copy (preact.ts).
-
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { onePreact } from "./preact";

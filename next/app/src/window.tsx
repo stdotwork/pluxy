@@ -1,9 +1,3 @@
-// What closing the window does: the setting on Where pluxy runs, and the prompts closing shows. The
-// native side decides (window.rs) and calls window.__pluxyClosePrompt to show a prompt: with no
-// argument when the choice is Ask, with "no-tray" when there is no tray and quitting would stop the
-// app's own pluxy. The answer goes back through window_close with the prompt's kind. Keeping the
-// app in the tray destroys the window and its webviews; the tray opens a new one.
-
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { SettingRow, useSetting } from "../../ui/kit/parts";
 import { Card, Choices, Notice, Switch } from "../../ui/kit/ui";
@@ -48,7 +42,6 @@ const CHOICES = [
   { value: "ask" as const, label: CLOSING.ask },
 ];
 
-/** What the native side says about closing, read once; reload reads it again. */
 export function useWindowPrefs() {
   const [prefs, setPrefs] = useState<WindowPreferences>();
   const [error, setError] = useState<string>();
@@ -70,7 +63,6 @@ export function useWindowPrefs() {
   return { prefs, setPrefs, error, load };
 }
 
-/** When you close the window: Keep in the tray, Quit or Ask. With no tray there is nothing to choose. */
 export function CloseRow(props: { managed: boolean; window: ReturnType<typeof useWindowPrefs> }) {
   const { prefs, setPrefs, error, load } = props.window;
   const setting = useSetting<CloseBehavior | undefined>(prefs?.close_behavior, async (choice) => {
@@ -103,23 +95,15 @@ export function CloseRow(props: { managed: boolean; window: ReturnType<typeof us
       )}
     </SettingRow>
   );
-  // Once the native side has answered, the row is findable as the window preferences (the native
-  // window test picks the choice in it, and reads what it says when there is no tray).
   return prefs ? <div data-part="window-preferences">{row}</div> : row;
 }
 
 declare global {
   interface Window {
-    /** Shows the close prompt; the native side calls it when the choice is Ask, and with "no-tray"
-     * when there is no tray and closing would quit and stop the app's own pluxy. A prompt that does
-     * not answer true within 3 s: Ask's closes the window to the tray; the no-tray one leaves the
-     * window open. */
     __pluxyClosePrompt?: (kind?: "no-tray") => boolean;
   }
 }
 
-/** What closing asks: "Keep pluxy in the tray?" when the choice is Ask, and "Close and stop pluxy?"
- * when there is no tray in managed mode, where Keep open (or Escape) sends nothing. */
 export function ClosePrompt() {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
@@ -127,8 +111,6 @@ export function ClosePrompt() {
   const [remember, setRemember] = useState(false);
   const [busy, setBusy] = useState<CloseBehavior>();
   const [error, setError] = useState<string>();
-  // Whether the app runs pluxy itself, which decides what Quit says it stops. Read when the prompt
-  // opens; until it is known the words claim nothing.
   const [managed, setManaged] = useState<boolean>();
   const readMode = () =>
     connectionGet().then(
@@ -138,10 +120,7 @@ export function ClosePrompt() {
   useEffect(() => {
     void readMode();
   }, []);
-  // A layout effect, so the handler is set in the same render that puts the window's content on
-  // the page. Preact runs a plain effect later, after the next frame or a 35 ms timer; a close
-  // request in between found no handler and closed the window to the tray without asking
-  // (lib.rs ask_on_close).
+  // Preact runs a plain effect later, after the next frame or a 35 ms timer.
   useLayoutEffect(() => {
     window.__pluxyClosePrompt = (asked) => {
       setKind(asked === "no-tray" ? "no-tray" : "ask");

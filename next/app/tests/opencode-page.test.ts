@@ -1,5 +1,3 @@
-// The OpenCode page's form logic (src/opencodeForm.ts): the models it lists and
-// every reason Connect is held.
 import { describe, expect, test } from "bun:test";
 import { attachmentDefault, heldOf, MODELS_MAX, withModels } from "../src/opencodeForm";
 
@@ -26,7 +24,6 @@ describe("models", () => {
   });
 
   test("Connect is held for what the add-on refuses: control characters in an ID or a name, an ID listed twice once trimmed", () => {
-    // The add-on trims IDs and names before it checks them, as here.
     expect(heldOf([m(" a "), m("b")], "a")).toEqual([]);
     expect(heldOf([m("a\u0085b")], "a\u0085b")).toEqual(["text"]);
     expect(heldOf([m("a", "A\u0007")], "a")).toEqual(["text"]);

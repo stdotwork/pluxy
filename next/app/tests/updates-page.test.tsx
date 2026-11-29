@@ -1,6 +1,3 @@
-// The Updates page (src/updates.tsx): what each state of the update source and the updater shows, and
-// what each button sends to the native side. These drive the real page against a fake window
-// command channel (pageMount.tsx).
 import { afterEach, expect, test } from "bun:test";
 import type { Connection } from "../src/host";
 import { type AppUpdateView, type ReleaseView, UpdatesPage } from "../src/updates";
@@ -70,7 +67,6 @@ test("until both replies are in, the page says it is reading, and draws no secti
   expect(m.text()).toContain("Reading versions…");
   for (const word of ["This app", "Update source", "App update", "Versions"])
     expect(m.text()).not.toContain(word);
-  // The second reply alone is not enough either.
   const n = await page(managed, { app_update_get: never });
   expect(n.text()).toContain("Reading versions…");
   expect(n.text()).not.toContain("This app");
@@ -94,7 +90,6 @@ test("with no update source, Check is off, one line says why, and App update and
   expect(m.text()).not.toContain("App update");
   expect(m.text()).not.toContain("Release notes");
   expect(m.text()).not.toContain("Update now");
-  // The source can still be set, and Set source… waits for an address.
   expect(m.text()).toContain("None set");
   expect(m.button("Set source…").disabled).toBe(true);
 });
@@ -254,7 +249,6 @@ test("Set source… sends the typed address, and one the native side refuses kee
   expect(m.button("Set source…").disabled).toBe(false);
   await m.click("Set source…");
   expect(m.commands("release_source_set")).toEqual([{ source: "https://example.org/feed.json" }]);
-  // The confirmation is settled as refused: the page says why and the field still holds the address.
   await m.emit("pluxy-release", { changed: false, error: "the address must start with https://" });
   expect(m.text()).toContain("The update source was not changed: the address must start with https://");
   expect(m.field("release-source-input")?.value).toBe("https://example.org/feed.json");

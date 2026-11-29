@@ -1,31 +1,3 @@
-// Fixtures for the native test's check of the Pi setup and launcher (src-tauri/src/pi_native.rs),
-// the shared acceptance flow of an integration:
-//
-// - pluxy/pi-setup (next/app-tools/pi-setup, which run.ts builds) and pluxy/execution (the real
-//   execution program), packed with their own manifests into signed curated packages;
-// - in the run's HOME, Pi's agent folder `~/.pi/agent` as a person keeps it: `settings.json` with
-//   their theme, their default provider and model, their packages (the legacy npm entry of the old
-//   adapter among them) and a setting this check knows nothing of; `cliproxyapi.json` and
-//   `cliproxyapi-models.json`, the adapter's files; and `auth.json`, holding a login canary;
-// - a stow layout: `~/.pi-stow/settings.json` and `~/.pi-stow/cliproxyapi.json` are relative links
-//   to `~/dotfiles/pi/.pi/agent/`, beside `keep.json`;
-// - a chezmoi-style root: `~/.pi-root` is an absolute link to the folder
-//   `~/.local/share/chezmoi/dot_pi/agent`, which has no files yet;
-// - folders Pi would not take: `~/unknown/settings.json` whose packages is an object,
-//   `~/broken/settings.json` with a trailing comma, and `~/foreign/`, whose adapter folder is not
-//   pluxy's;
-// - bin/ goes first on the app's PATH: `x-terminal-emulator` (the first terminal Automatic picks)
-//   and `pi`, shell scripts that record their arguments, folder and environment in records/;
-//   installed/pi is the copy the check later puts at `~/.local/bin/pi` and then at
-//   `~/.pi/agent/bin/pi` (which comes first).
-//
-// expect.json holds what the check compares with, written out by hand here, never worked out by
-// the package's code: the paths, the link texts and every file's bytes after each step, with
-// `@KEY@` where the key goes. The adapter's own files are read from next/app-tools/pi-setup/adapter,
-// the bundle the package installs. keys.json holds the key the check types into native key entry,
-// made here at random. When the package has not been built (its program or manifest is missing),
-// the registry does not list it and the check fails at its first step, installing it.
-
 import { generateKeyPairSync, type KeyObject, randomBytes } from "node:crypto";
 import {
   chmodSync,
@@ -41,28 +13,21 @@ import { artifact, type Fixture, platform, writeTrustProfile } from "./admission
 import { index, type Package, pack } from "./routing";
 
 export const PI = "pluxy/pi-setup";
-/** The adapter's folder in Pi's agent folder, which settings.json lists as ./<folder>. */
 const ADAPTER = "pluxy-cliproxyapi-provider";
 
 export interface Pi {
-  /** The registries file the app's config should hold. */
   registries: { name: string; url: string }[];
-  /** PLUXY_TEST_TRUST_NONCE for the app: the marker's nonce. */
   nonce: string;
-  /** The key and the login canary: neither may show in the app's output. */
   canaries: string[];
-  /** The folder to put first on the app's PATH. */
   bin: string;
 }
 
-/** Writes bytes to path, making its folder, with mode. */
 function put(path: string, bytes: string, mode = 0o644) {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, bytes);
   chmodSync(path, mode);
 }
 
-/** The files under dir, by their path relative to it, as text (none if dir does not exist). */
 function files(dir: string, base = dir): Record<string, string> {
   if (!existsSync(dir)) return {};
   const out: Record<string, string> = {};
@@ -74,9 +39,6 @@ function files(dir: string, base = dir): Record<string, string> {
   return out;
 }
 
-/** A stand-in program: records its arguments (one per line), its folder and its environment in
- * records/<name>.*, then `done`; a terminal then runs what follows its `-e`.
- * `--version` only prints a version and records nothing: core's setup scan asks it. */
 function standIn(path: string, records: string, name: string, terminal: boolean) {
   const r = (x: string) => `'${join(records, `${name}.${x}`)}'`;
   put(
@@ -92,11 +54,8 @@ ${terminal ? '[ "$1" = "-e" ] && shift\nexec "$@"\n' : ""}`,
   );
 }
 
-/** The values every apply in the check gives, as the window would send them (with `targets` and
- * `key` added by the check). */
 const SETTINGS = { base_url: "http://127.0.0.1:41999", model: "gpt-6.1-sol" };
 
-/** The adapter's marker file, written by pluxy at the given version. */
 const marker = (version: string) =>
   `{
   "package": "pluxy/pi-setup",
@@ -105,7 +64,6 @@ const marker = (version: string) =>
 }
 `;
 
-/** The person's settings before pluxy: their packages include the old adapter's npm entry. */
 const SETTINGS_ORIGINAL = `{
   "theme": "dark",
   "defaultProvider": "anthropic",
@@ -126,7 +84,6 @@ const SETTINGS_ORIGINAL = `{
 }
 `;
 
-/** Applied: the defaults are pluxy's, the legacy npm entry is gone, pluxy's entry is last. */
 const SETTINGS_APPLIED = `{
   "theme": "dark",
   "defaultProvider": "cliproxyapi",
@@ -147,7 +104,6 @@ const SETTINGS_APPLIED = `{
 }
 `;
 
-/** Uninstalled: applied, without pluxy's entry. */
 const SETTINGS_UNINSTALLED = `{
   "theme": "dark",
   "defaultProvider": "cliproxyapi",
@@ -167,7 +123,6 @@ const SETTINGS_UNINSTALLED = `{
 }
 `;
 
-/** Cleared, after the person's edits: pluxy's values go, their own entries stay. */
 const SETTINGS_CLEARED = `{
   "theme": "dark",
   "quietStartup": true,
@@ -263,7 +218,6 @@ const BROKEN = `{
 
 const KEEP = `{"keep": true}\n`;
 
-/** The files and links in home, and what the check expects of them, by hand. */
 function configs(home: string, login: string) {
   const agent = join(home, ".pi", "agent");
   const settings = join(agent, "settings.json");
@@ -277,22 +231,18 @@ function configs(home: string, login: string) {
   const foreign = join(home, "foreign");
   const authText = `{"credential": "${login}"}\n`;
 
-  // The person's files, before pluxy.
   put(settings, SETTINGS_ORIGINAL);
   put(cliproxy, CLIPROXY_ORIGINAL, 0o600);
   put(cache, CACHE_ORIGINAL);
   put(auth, authText, 0o600);
-  // Stow: the targets in the dotfiles, and relative links to them from the stow folder.
   put(join(dotfiles, "settings.json"), STOW_SETTINGS, 0o640);
   put(join(dotfiles, "cliproxyapi.json"), STOW_CLIPROXY);
   put(join(dotfiles, "keep.json"), KEEP);
   mkdirSync(stow, { recursive: true });
   symlinkSync("../dotfiles/pi/.pi/agent/settings.json", join(stow, "settings.json"));
   symlinkSync("../dotfiles/pi/.pi/agent/cliproxyapi.json", join(stow, "cliproxyapi.json"));
-  // Root: an absolute link to an empty folder.
   mkdirSync(chezmoi, { recursive: true });
   symlinkSync(chezmoi, rootLink);
-  // Folders Pi would not take, and one whose adapter folder is not pluxy's.
   put(join(home, "unknown", "settings.json"), UNKNOWN);
   put(join(home, "broken", "settings.json"), BROKEN);
   put(join(foreign, "settings.json"), "{}\n");
@@ -326,7 +276,6 @@ function configs(home: string, login: string) {
       package: join(foreign, ADAPTER, "package.json"),
     },
     settings_input: SETTINGS,
-    // The person's edits: [what to find, what to put in its place], in the file as it now stands.
     edits: {
       theme: ['"theme": "dark"', '"theme": "light"'],
       quiet: ['"theme": "dark",', '"theme": "dark",\n  "quietStartup": true,'],
@@ -336,8 +285,6 @@ function configs(home: string, login: string) {
       model_shape: ['"defaultModel": "gpt-6.1-sol",', '"defaultModel": 5,'],
       provider_shape: ['"fast": true,', '"fast": true,\n  "providerId": 7,'],
     },
-    // The backup browser's step, from the cleared files: the diff a restore of a backup taken
-    // before the backup edit shows (setting names, never a value), and the values no answer may hold.
     backups: {
       diff: [{ path: ["theme"], restore: "changes" }],
       values: ["pi-theme-canary"],
@@ -369,7 +316,6 @@ function configs(home: string, login: string) {
   };
 }
 
-/** The package whose manifest is at manifest and program at program, to pack, when both exist. */
 function packed(manifest: string, program: string): [Package, string] | undefined {
   if (!existsSync(manifest) || !existsSync(program)) return undefined;
   const m = JSON.parse(readFileSync(manifest, "utf8"));
@@ -384,9 +330,6 @@ function packed(manifest: string, program: string): [Package, string] | undefine
   ];
 }
 
-/** Builds the fixtures in root and the files in home (the app's HOME): tool and toolManifest
- * (the built pluxy/pi-setup and its pluxy-extension.json), execution and executionManifest
- * likewise. */
 export function buildPiFixtures(
   root: string,
   home: string,

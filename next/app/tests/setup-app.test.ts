@@ -1,5 +1,3 @@
-// The add-ons the tool rows need (src/addonItems.ts): which of the tools' and the launcher's packages
-// this device has, in which state, and where an install comes from.
 import { describe, expect, test } from "bun:test";
 import { items } from "../src/addonItems";
 import type { DeviceCatalog, DevicePackage } from "../src/device";

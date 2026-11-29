@@ -1,6 +1,3 @@
-// The eight tool pages on the shared parts (clientPage.tsx), driven as a person would through the fake window channel (pageHarness.tsx): what the head says and
-// offers in each state, the one-press Connect and its key, the questions only the page asks, the
-// model lines, and the words no page may use.
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -33,7 +30,6 @@ import {
 const SETTINGS = "/home/me/.claude/settings.json";
 const pin = (target: string) => [{ selected: target, target, link: null }];
 
-/** Claude Code's reading of its default file, in state, with the person's models. */
 const claudeCode = (state: string, more: Record<string, unknown> = {}, applied = false) => ({
   targets: pin(SETTINGS),
   applied,
@@ -120,7 +116,6 @@ const hermes = (state: string, applied = false) => ({
   applied,
   config: { state, key_set: state === "configured", model: "gpt-6.1-sol" },
 });
-/** The add-on's pin of pluxy's copy of the plugin in agent: its marker file, rooted at the folder. */
 const pluginPin = (agent = "/home/me/.pi/agent") => ({
   selected: agent,
   path: "pluxy-cliproxyapi-provider/.pluxy-adapter.json",
@@ -151,7 +146,6 @@ interface Tool {
   pkg: string;
   page: () => VNode;
   read: (state: string, applied?: boolean) => unknown;
-  /** Where the add-on's preview puts its reading of the settings. */
   field: "settings" | "config" | "pi";
 }
 
@@ -184,18 +178,15 @@ const TOOLS: Tool[] = [
   { name: "Pi", pkg: "pluxy/pi-setup", page: () => <PiPage />, read: (s, a) => pi(s, a), field: "pi" },
 ];
 
-/** tool's reading of a file pluxy will not change, for reason. */
 const refusedRead = (tool: Tool, reason: string) => {
   const read = tool.read("refused") as Record<string, Record<string, unknown>>;
   const field = read[tool.field] ?? {};
-  // Pi's add-on reads its plugin's folder even when it will not change the files.
   return {
     ...read,
     [tool.field]: { state: "refused", reason, ...(field.adapter ? { adapter: field.adapter } : {}) },
   };
 };
 
-/** The page open, its default file read as state. */
 async function opened(tool: Tool, state: string, o: ChannelOptions = {}, applied = false) {
   const ch = channel(o);
   const page = await mount(tool.page, ch.invoke);
@@ -218,7 +209,6 @@ describe("Connect and its key", () => {
       expect(applies(ch).map((w) => [w.pkg, w.input.key, w.input.base_url])).toEqual([
         [tool.pkg, made.id, CORE],
       ]);
-      // The key comes first, and the write goes to the files the page read.
       const order = ch.calls.map((c) => (c.cmd === "program_call" ? c.args.op : c.cmd));
       expect(order.indexOf("client_key_capture")).toBeLessThan(order.indexOf("apply"));
       expect(applies(ch)[0]?.input.targets).toEqual(
@@ -227,7 +217,6 @@ describe("Connect and its key", () => {
       expect(page.text()).toContain(
         `Done. If ${tool.name} is running, start it again so it reads the new settings.`,
       );
-      // It reads the file again after writing.
       expect(ch.reads.length).toBe(2);
     });
   }
@@ -393,7 +382,6 @@ describe("the head, by state", () => {
     expect(yes.page.canPress("Disconnect")).toBe(true);
     await yes.page.click("Disconnect");
     expect(yes.ch.writes.map((w) => w.op)).toEqual(["clear"]);
-    // No question of the page's own before the add-on's window (fault #48).
     expect(yes.page.text()).not.toContain("Yes, disconnect");
     const no = await opened(TOOLS[2] as Tool, "configured", {}, false);
     expect(no.page.text()).toContain("Connected");
@@ -412,8 +400,6 @@ describe("the head, by state", () => {
     expect(ch.reads.length).toBe(2);
   });
 
-  // The add-on's preview while the tool has never run here: no folder, nothing pinned, and the
-  // folder Connect makes named (next/app-tools/claude-code and pi-setup, create_folder).
   const unmade = (file: string) => ({
     selected: file,
     link: null,
@@ -450,7 +436,6 @@ describe("the head, by state", () => {
       expect(page.text()).not.toContain("Could not read");
       expect(page.text()).not.toContain("run Claude Code once");
       await page.click(button);
-      // One write, as for a tool that has run: the folder it makes is in what its confirmation shows.
       expect(applies(ch).map((w) => [w.input.create_folder, w.input.targets])).toEqual([
         [read.create_folder, read.targets],
       ]);
@@ -503,7 +488,6 @@ describe("the head, by state", () => {
     expect(page.text()).toContain("settings.json is read-only");
     expect(page.text()).not.toMatch(/permission:/i);
 
-    // A cancel with any message stops quietly because Rust keeps the `cancelled:` prefix.
     const { page: cancelPage } = await opened(TOOLS[0] as Tool, "not-configured", {
       ops: { apply: () => new Error("cancelled: confirmation window closed by desktop") },
     });
@@ -575,7 +559,6 @@ describe("models", () => {
     await settle();
     expect(page.text()).toContain("Your accounts do not offer claude-opus-9.");
     expect(page.text()).not.toContain("Your accounts do not offer claude-sonnet-5-5.");
-    // Claude Code's own aliases are not models.
     expect(page.text()).not.toContain("Your accounts do not offer opus.");
     await page.click("Connect Claude Code");
     expect(applies(ch).map((w) => w.input.opus)).toEqual(["claude-opus-9"]);
@@ -914,7 +897,6 @@ describe("models", () => {
     expect(page.text()).toContain("Import models from pluxy, then choose a default model.");
     expect(page.hasButton("Connect Codex")).toBe(true);
     expect(page.canPress("Connect Codex")).toBe(false);
-    // With a default model from the list, the reason goes and Connect can be pressed.
     await page.open("Settings file, key and backups");
     await page.click("Read this file");
     ch.pending()?.answer(codex("not-configured"));
@@ -946,7 +928,6 @@ describe("models", () => {
   }
 });
 
-/** The words `5 of the tool pages' plan says no page shows. */
 const NEVER = [
   /enable add-on/i,
   /this machine/i,
@@ -995,7 +976,6 @@ describe("words", () => {
 });
 
 describe("readExtraTools", () => {
-  /** readExtraTools with each add-on's preview answered as readings says. */
   async function extra(
     readings: Record<string, unknown>,
     catalog = catalogOf(),
@@ -1105,7 +1085,6 @@ describe("readExtraTools", () => {
   });
 });
 
-/** The choice under Settings file, key and backups that makes each page's file a typed path. */
 const TYPED: Record<string, string> = {
   "Claude Code": "A file",
   Codex: "In a folder",
@@ -1140,7 +1119,6 @@ describe("a write goes only to the file the page shows", () => {
       expect(applies(ch).map((w) => w.input.targets)).toEqual([
         (tool.read("not-configured") as { targets: unknown }).targets,
       ]);
-      // Once the write is over, the choice is free again.
       await page.pick(TYPED[tool.name] as string);
     });
 
@@ -1232,8 +1210,6 @@ describe("the add-on list could not be read again", () => {
       ch.reads[0]?.answer(tool.read("not-configured"));
       await settle();
       expect(page.canPress(`Connect ${tool.name}`)).toBe(true);
-      // The native side says the add-ons changed, and reading them again fails: nobody knows
-      // whether the add-on is still on.
       broken = true;
       await ch.emit("pluxy-device");
       expect(page.text()).toContain(
@@ -1371,7 +1347,6 @@ describe("privacy mode", () => {
       },
     });
     await settle();
-    // The row, the default model's choice and the line saying pluxy does not serve it.
     expect(page.text()).toContain("Your accounts do not offer team/");
     expect(page.text()).not.toContain("alice");
     await page.click("Remove model");
@@ -1810,7 +1785,6 @@ describe("OpenCode, Oh My Pi, Grok Build, Hermes Agent and Pi", () => {
     await settle();
     expect(page.text()).toContain("Not installed. Install plugin installs it and connects Pi.");
     expect(page.hasButton("Connect Pi")).toBe(false);
-    // Nothing to update or uninstall yet.
     expect(page.hasButton("Update plugin")).toBe(false);
     expect(page.hasButton("Uninstall plugin")).toBe(false);
     await page.click("Install plugin");
@@ -1831,8 +1805,6 @@ describe("OpenCode, Oh My Pi, Grok Build, Hermes Agent and Pi", () => {
   test("Pi: Update plugin, offered only when a newer plugin is ready, updates the folder read; Uninstall plugin asks first", async () => {
     const current = await opened(rest[4] as Tool, "configured", {}, true);
     expect(current.page.hasButton("Update plugin")).toBe(false);
-    // The add-on says update for any other version; an installed copy newer than the add-on's is
-    // not offered the older one.
     const newer = channel();
     const ahead = await mount(() => <PiPage />, newer.invoke);
     newer.reads[0]?.answer(pi("configured", true, { ...plugin(), version: "1.1.0", update: true }));
@@ -1841,7 +1813,6 @@ describe("OpenCode, Oh My Pi, Grok Build, Hermes Agent and Pi", () => {
     expect(ahead.hasButton("Update plugin")).toBe(false);
     const ch = channel();
     const page = await mount(() => <PiPage />, ch.invoke);
-    // The reading found Pi's files in another agent folder than the default one.
     const agent = "/home/me/profiles/work/agent";
     const read = pi(
       "configured",
@@ -1853,7 +1824,6 @@ describe("OpenCode, Oh My Pi, Grok Build, Hermes Agent and Pi", () => {
     await settle();
     expect(page.text()).toContain("Version 0.9.0 is installed. Update plugin installs version 1.0.0.");
     await page.click("Update plugin");
-    // The reading's pins: its three files and the plugin's copy, all in the folder it read.
     expect(op(ch, "update")?.args.input).toEqual({ targets: read.targets, plugin: pluginPin(agent) });
     expect(typeof op(ch, "update")?.args.ticket).toBe("string");
     ch.pending()?.answer(pi("configured", true));
@@ -1882,8 +1852,6 @@ describe("OpenCode, Oh My Pi, Grok Build, Hermes Agent and Pi", () => {
     await page.click("Update plugin");
     await settle();
     expect(op(ch, "update")?.args.input).toEqual({ targets: pi("configured").targets, plugin: pluginPin() });
-    // As every write refused for a file that changed since the reading: the add-on's reason in the
-    // page's error notice, the reading left as it was, and nothing read or done after.
     expect(page.text().toLowerCase()).toContain(changed.toLowerCase());
     expect(page.text()).not.toContain("The Pi plugin is updated.");
     expect(page.text()).toContain("Version 0.9.0 is installed. Update plugin installs version 1.0.0.");
@@ -1900,8 +1868,6 @@ describe("OpenCode, Oh My Pi, Grok Build, Hermes Agent and Pi", () => {
   test("Pi: Uninstall plugin from a reading that found no copy of pluxy's carries no plugin pin", async () => {
     const ch = channel();
     const page = await mount(() => <PiPage />, ch.invoke);
-    // Listed in settings.json, but the plugin's folder is not there: no pin, so the add-on removes
-    // no folder, and refuses if pluxy's copy is there by the time the person confirms.
     ch.reads[0]?.answer({
       ...pi("needs-update", true, plugin(false)),
       pi: { ...pi("needs-update", true, plugin(false)).pi, registered: true },

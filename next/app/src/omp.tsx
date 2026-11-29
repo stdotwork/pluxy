@@ -1,8 +1,3 @@
-// The app's Oh My Pi page, on the shared tool-page parts (clientPage.tsx): how Oh My Pi stands and
-// Connect in the head, its default model, Start, and the settings files, key and backups, through
-// the optional add-on pluxy/omp-setup (next/app-tools/omp-setup) and the launcher. Connect writes
-// models.yml and config.yml together. The key's value never reaches this webview.
-
 import { useState } from "preact/hooks";
 import { strings } from "../../ui/kit/strings";
 import { PageHead } from "../../ui/kit/ui";
@@ -86,8 +81,6 @@ export function OmpPage() {
   const dirty = model !== read;
   const st = s.preview?.config.state === "refused" ? undefined : s.preview?.config;
   const pinned = s.preview?.targets.map((x) => x.target) ?? [];
-  // Before a read, the head names what the person chose: the default file, the folder, or the two
-  // files typed.
   const chosen =
     where === "root"
       ? [root.trim()]

@@ -1,6 +1,3 @@
-// The Claude Desktop page's form logic (src/claudeDesktopForm.ts): the rows it fills from
-// the tool's read-back, when Apply is allowed, and when it offers to create Claude Desktop's library
-// folder.
 import { describe, expect, test } from "bun:test";
 import {
   aliasCancelled,
@@ -56,7 +53,6 @@ describe("aliasState", () => {
   test("a row with no alias, or its model's own name, needs nothing from core", () => {
     expect(aliasState(row("gpt-6", ""), served)).toBe("none");
     expect(aliasState(row("gpt-6", " gpt-6 "), served)).toBe("none");
-    // Core matches the model's name whatever the case of its ASCII letters.
     expect(aliasState(row("gpt-6", "GPT-6"), served)).toBe("none");
   });
   test("an alias core lists is served; one it does not list is offered for creating", () => {

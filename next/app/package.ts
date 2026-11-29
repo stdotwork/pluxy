@@ -1,116 +1,3 @@
-// The app's three package commands. Run from next/app (the front end built first, bun run build):
-//
-//   bun package.ts test <out-dir>        the test package: a disposable Linux AppImage, Windows
-//                                        folder bundle and per-user setup program, or macOS app
-//                                        bundle and disk image, for checks only
-//   bun package.ts local <out-dir>       the local build: a Linux app a person can open and use,
-//                                        with a core and the real providers inside; not a release
-//   bun package.ts release [artifact...] the release gate: builds the release app and checks it
-//                                        and each artifact given (an AppImage, a Windows folder
-//                                        bundle or a macOS app bundle); it uploads nothing
-//
-// test builds with tauri build --debug, the native-test and artifact-test-trust features and a test
-// config overlay given with --config: identifier dev.pluxy.desktop.test, product name "pluxy Test",
-// binary pluxy-app-test, the AppImage bundle (the base config keeps bundling off) and a temporary
-// updater key made here, whose private key stays in this process and is never written. It builds
-// the package twice: at the app's version, and at UPDATE_VERSION, the update the native test
-// installs, which it signs with that key (native/minisign.ts). It checks that each AppImage is of
-// type 2, copies them to <out-dir>/pluxy-test_<version>_amd64.AppImage, copies the first build's
-// program as built (before the bundler patches its bundle type) to <out-dir>/pluxy-app-test,
-// and writes <out-dir>/test-package.json:
-// {"appimage": <path>, "updater_pubkey": <key>, "binary": <path>,
-//  "update": {"appimage": <path>, "version": <version>, "signature": <signature>}}.
-//
-// Each build comes with a core of its own (src-tauri/src/bundled_core.rs): test builds the app's
-// version with the core version the app names (core-release.json) and UPDATE_VERSION with
-// UPDATE_CORE_VERSION, each a test-signed release made here (a core built with Go at that version,
-// with the test packages of `go run ./e2e/panelcore -probe -prepare` as its bundled/ packages),
-// signed with a publisher key made here whose private key stays in this process. Before each build
-// the bundle-core tool (src-tauri/examples/bundle-core.rs) checks the release against its signed
-// descriptor with that key and unpacks it; the build compiles the manifest it writes
-// (PLUXY_BUNDLED_CORE) and carries the files: on Linux and macOS the program as Tauri's
-// externalBin (beside the app's program) and bundled/ as the resource core/bundled (the AppImage's
-// usr/lib/<product>/core/bundled, the app bundle's Contents/Resources/core/bundled); on Windows
-// pluxy.exe beside the app's program and bundled\ beside it, as externalBin and the resource
-// bundled in the setup program, copied there in the folder bundle. test-package.json names them:
-// "bundled_core": {"version", "packages": <the IDs bundled/index.json lists>}, and the same for
-// the update in "update".
-//
-// On Windows and macOS test makes the same two debug builds with the same overlay: on macOS the
-// `app` bundle, and for the first build also the `dmg` (Tauri's disk image: the bundle and a link
-// to /Applications on an HFS+ volume, unsigned), copied to
-// <out-dir>/pluxy-test_<version>_<arch>.dmg; on Windows the first build is also bundled as the
-// per-user NSIS setup program (`nsis`, installMode currentUser, with the hooks in
-// src-tauri/nsis/hooks.nsh, no code signing), copied to
-// <out-dir>/pluxy-test_<version>_x64-setup.exe, and the second build is not bundled. The setup
-// installs the same program set, the core through Tauri's externalBin (pluxy.exe) and resources
-// (bundled\); the bundler's NSIS tools are put in its local tools folder (<target>/.tauri/NSIS)
-// first, from pinned copies (NSIS_TOOLS, each checked against its SHA-256), so it downloads
-// nothing; and the copies of the core Tauri's build script leaves beside the program in
-// <target>/debug are removed again. Windows: each build's program goes into a folder of its own,
-// <out-dir>/pluxy Test/ and <out-dir>/update/pluxy Test/, a plain folder bundle holding the program
-// set the app's updater replaces (src-tauri/src/updater/set.rs): pluxy-app-test.exe, pluxy.exe
-// and bundled\, the build's core; the update is the second folder's set as a .tar.gz made here
-// (its parts at the top), signed. macOS: each build's app bundle is copied
-// to <out-dir>/pluxy Test.app and <out-dir>/update/pluxy Test.app; the update is the second
-// bundle as a .app.tar.gz the test makes itself (one top folder, no macOS metadata), signed; the
-// first bundle's program is also copied out of it to <out-dir>/pluxy-app-test. Both write
-// <out-dir>/test-package.json: {"bundle": <folder or .app>, "program": <the app executable in
-// it>, "binary": <a copy of it outside the bundle on macOS, the program on Windows>,
-// "updater_pubkey": <key>, "update": {"bundle": <path>, "payload": <path>, "target": <the feed's
-// target name: windows-x86_64-set, darwin-aarch64-app>, "version": <version>, "signature":
-// <signature>}}, on Windows "setup": <the setup program> and on macOS "dmg": <the disk image>. The
-// builds need nothing from the network there (this command fetches the pinned NSIS tools itself),
-// so they run in the caller's environment, Cargo offline after `cargo fetch` and every proxy
-// variable pointing at a closed port.
-//
-// Tauri's AppImage bundler runs tools it downloads when they are missing from its tools folder.
-// test puts pinned copies there first (BUNDLER_TOOLS, each checked against its SHA-256), gives the
-// AppImage plugin the pinned AppImage runtime (LDAI_RUNTIME_FILE), and runs the build in a cleared
-// environment: a temporary HOME, cache folder and Cargo home (links to the dependency caches only),
-// no credentials, Cargo offline after `cargo fetch`,
-// and every proxy variable pointing at a closed port, so a download that is still tried fails the
-// build. After the build, the tools folder must hold only the pinned tools and the two plugin
-// scripts the bundler writes from its own copy.
-//
-// local builds the app for this Linux computer with tauri build --no-bundle: the release profile,
-// the local-build feature (the window, tray and login item say "pluxy (local build)", and the
-// program carries the test build marker the release gate refuses) and an overlay: identifier
-// dev.pluxy.desktop.local, product name "pluxy Local", binary pluxy-app-local, so its settings and
-// data folders are its own, and a version of its own for each build, <core version>+local.<12 random
-// hex digits>, which its core has too, so the app switches to the new core at its next start. No
-// native-test feature: it runs no checks and stays open. Its core is a release made here as the
-// test package's are, but with the real provider extensions of ./extensions as its bundled/
-// packages (`go run ./cmd/pluxy-pack`), signed with a key made here and dropped when the command
-// ends. It writes the installed layout bundled_core.rs `place` expects:
-// <out-dir>/bin/pluxy-app-local and <out-dir>/bin/pluxy, <out-dir>/lib/pluxy Local/core/bundled/,
-// and <out-dir>/local-build.json: {"program": <out-dir>/bin/pluxy-app-local, "identifier",
-// "product_name", "bundled_core": {"version", "packages"}}. Before building it refuses an <out-dir>
-// that is a link or has one among the folders above it, is not a folder, is not empty and not a
-// local build (its record, naming <out-dir>/bin/pluxy-app-local as the program, and that program,
-// the core and its bundled/index.json, files in it), that a program runs from (or when /proc cannot
-// tell), or that has an <out-dir>.old beside it (checkOutDir). It builds into
-// <out-dir>.stage-<random>, beside it, removed when the build fails or is stopped (SIGINT or SIGTERM:
-// exit 130), so <out-dir> is as it was; then it puts the stage in place, keeping <out-dir>/home, once
-// the renamed <out-dir> is checked again (swapIn). A signal during the swap is handled when it ends:
-// exit 130, saying which build is in place. It has no updater key, so it never updates itself. It
-// also comes with the coding-tool add-ons (the native tools of ../app-tools): each one's Linux
-// program built with Cargo, packed by `pluxy-pack -app-tools`, and each archive's descriptor
-// signed with another key made here and dropped when the command ends (signAppTools), into
-// <out-dir>/lib/pluxy Local/app-tools/ with the signed index and publisher.json (that key's ID and
-// public key); the record also names <out-dir>/start and that index. The app is built with the
-// artifact-test-trust feature too, so it accepts that key from a trust profile in its HOME, which
-// <out-dir>/start (local-start.sh) writes before it starts the app. Run it with <out-dir>/start.
-//
-// release builds the release validator (src-tauri/examples/validate-release-config.rs, a debug
-// tooling build with the same config and features), then the app with tauri build --no-bundle: the
-// release profile, no features, no overlay and no bundle format. The validator checks that build's
-// own snapshots, the staged trust folder, the built binary (pluxy-app.exe on Windows) and each
-// artifact given; it unpacks an AppImage into a private temporary folder, reads every file of a
-// bundle folder, and never runs either. The last line says `release-package: valid`,
-// `release-package: refused: <reason>` or, when it could not check, `release-package: failed:
-// <reason>`; the exit code is 0 only for valid.
-
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { createHash, generateKeyPairSync, type KeyObject, randomBytes, randomUUID, sign } from "node:crypto";
 import {
@@ -142,8 +29,7 @@ const app = import.meta.dir;
 const tauriDir = join(app, "src-tauri");
 const targetDir = resolve(tauriDir, process.env.CARGO_TARGET_DIR || "target");
 const tauri = join(app, "node_modules", ".bin", "tauri");
-/** The Tauri CLI as a command: the package's own script, which Windows cannot start by itself, is
- * run by this Bun on Windows and macOS. */
+/** The package's own script, which Windows cannot start by itself, is run by this Bun on Windows and macOS. */
 const tauriCommand: string[] =
   process.platform === "linux"
     ? [tauri]
@@ -155,7 +41,6 @@ function run(cmd: string, args: string[], cwd: string, env?: Record<string, stri
   if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")} exited with ${r.status}`);
 }
 
-/** How a step runs a command: run, or a Stoppable's run. */
 type Runner = (
   cmd: string,
   args: string[],
@@ -163,42 +48,28 @@ type Runner = (
   env?: Record<string, string>,
 ) => void | Promise<void>;
 
-/** The version of the update the test package is built at too (newer than the app's). */
 const UPDATE_VERSION = "0.2.0";
-/** The core version the app names (core-release.json), which it comes with. */
 const CORE_VERSION: string = JSON.parse(readFileSync(join(app, "core-release.json"), "utf8")).version;
-/** The core version the update build comes with: a test version, as the update is. */
 const UPDATE_CORE_VERSION = "0.2.0";
 const next = resolve(app, "..");
 const coreProgram = process.platform === "win32" ? "pluxy.exe" : "pluxy";
 
-/** One app build's bundled core: its manifest, the checked files, and the packages its index lists. */
 interface BundledCore {
   version: string;
   manifest: string;
-  /** The program and bundled/, as the release unpacked. */
   dir: string;
   packages: string[];
 }
 
-/** The test-signed core releases the two test builds come with, checked and unpacked by the
- * bundle-core tool into work (see the top of this file), by core version. */
 async function bundledCores(work: string): Promise<Record<string, BundledCore>> {
   const prepared = join(work, "core-prepared");
   run("go", ["run", "./e2e/panelcore", "-probe", "-prepare", prepared], next);
   return await signedCores(work, [CORE_VERSION, UPDATE_CORE_VERSION], "test-package", (bundled, v) => {
     cpSync(join(prepared, "bundled"), bundled, { recursive: true });
-    // Both versions bundle the same test packages: a file naming the version makes each part of
-    // the program set differ between them, as two releases' do (the update session ends an
-    // update after its first part, bundled\, and checks that the folder is then neither set).
     writeFileSync(join(bundled, "test-core-version.txt"), `${v}\n`);
   });
 }
 
-/** Core releases of versions, each a core built with Go at that version with the packages fill
- * puts in its bundled/ folder, signed with a publisher key made here whose private key stays in
- * this process (its ID starts with label), then checked and unpacked by the bundle-core tool into
- * work, by core version. exec runs each command (run unless given). */
 async function signedCores(
   work: string,
   versions: string[],
@@ -214,7 +85,6 @@ async function signedCores(
   for (const v of versions) {
     const folder = join(releases, `core-${v}`);
     mkdirSync(folder);
-    // As a release builds it (next/Dockerfile): no cgo, no local paths, the version linked in.
     await exec(
       "go",
       [
@@ -265,9 +135,6 @@ function hostTriple(): string {
   return triple;
 }
 
-/** The Tauri config that carries core in the bundle (Linux, macOS, and Windows' setup program): its
- * program as externalBin, named with the target triple in a folder of its own, and bundled/ as the
- * resource core/bundled (on Windows bundled, beside the program: bundled_core.rs `place`). */
 function bundledConfig(core: BundledCore, work: string, triple: string) {
   const windows = process.platform === "win32";
   const bin = join(work, `sidecar-${core.version}`);
@@ -279,19 +146,15 @@ function bundledConfig(core: BundledCore, work: string, triple: string) {
   };
 }
 
-/** Tauri copies an externalBin program beside the program it builds in target/debug: removed
- * after each build, so no later run finds a core program beside a dev build. */
+/** Tauri copies an externalBin program beside the program it builds in target/debug. */
 function removeSidecarCopy() {
   rmSync(join(targetDir, "debug", coreProgram), { force: true });
 }
 
-/** The tools tauri-bundler 2.10.4's AppImage bundler (src/bundle/linux/appimage/linuxdeploy.rs,
- * prepare_tools) downloads unless a file of that name is in its tools folder, `$XDG_CACHE_HOME/tauri`.
- * AppRun and linuxdeploy come from the same fixed tags the bundler names; GitHub's own digest
- * for each asset (releases API) equals the SHA-256 here. The bundler would take the AppImage
- * plugin from the moving `continuous` tag: this pins the fixed tag 1-alpha-20250213-1 instead,
- * whose asset has no GitHub digest; the SHA-256 is of the file downloaded when it was pinned. To
- * move one, download it, check it the same way and change its URL and digest together. */
+/** tauri-bundler 2.10.4's AppImage bundler (src/bundle/linux/appimage/linuxdeploy.rs, prepare_tools)
+ * downloads its tools unless a file of that name is in its tools folder, `$XDG_CACHE_HOME/tauri`. The
+ * bundler would take the AppImage plugin from the moving `continuous` tag: this pins the fixed tag
+ * 1-alpha-20250213-1 instead, whose asset has no GitHub digest. */
 const BUNDLER_TOOLS: (Pin & { file: string })[] = [
   {
     file: "AppRun-x86_64",
@@ -312,16 +175,12 @@ const BUNDLER_TOOLS: (Pin & { file: string })[] = [
     sha256: "992d502a248e14ab185448ddf6f6e7d25558cb84d4623c354c3af350c25fccb3",
   },
 ];
-/** What the bundler writes into its tools folder from its own embedded copies. */
 const BUNDLER_SCRIPTS = ["linuxdeploy-plugin-gtk.sh", "linuxdeploy-plugin-gstreamer.sh"];
 
-/** The NSIS tools tauri-bundler 2.10.4's NSIS bundler (src/bundle/windows/nsis/mod.rs,
- * bundle_project) downloads unless its tools folder holds them: NSIS 3.13, unpacked as the
- * folder NSIS, and the nsis_tauri_utils 0.5.3 plugin in it. The bundler pins both by SHA-1 and
- * checks the folder's NSIS.exe and the plugin against theirs (NSIS_SHA1, NSIS_EXE_SHA1,
- * NSIS_TAURI_UTILS_SHA1 there); the files here have those SHA-1s, and GitHub's own digest for each
- * asset (releases API) equals the SHA-256 here. To move one, check it the same way against the
- * bundler's pins and change its URL and digest together. */
+/** tauri-bundler 2.10.4's NSIS bundler (src/bundle/windows/nsis/mod.rs, bundle_project) downloads NSIS 3.13,
+ * unpacked as the folder NSIS, and the nsis_tauri_utils 0.5.3 plugin in it, unless its tools folder holds
+ * them. The bundler pins both by SHA-1 and checks the folder's NSIS.exe and the plugin against theirs
+ * (NSIS_SHA1, NSIS_EXE_SHA1, NSIS_TAURI_UTILS_SHA1 there). */
 const NSIS_TOOLS: { zip: Pin; plugin: Pin } = {
   zip: {
     cache: "tauri-nsis-3.13.zip",
@@ -339,8 +198,6 @@ const NSIS_TOOLS: { zip: Pin; plugin: Pin } = {
  * tar) takes `D:` for a remote host. */
 const windowsTar = () => join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
 
-/** Puts the pinned NSIS tools in the bundler's local tools folder (`bundle.useLocalToolsDir`:
- * <target>/.tauri), replacing what is there, so the bundler finds them and downloads nothing. */
 async function placeNsisTools(work: string) {
   const tools = join(targetDir, ".tauri");
   const nsis = join(tools, "NSIS");
@@ -356,10 +213,6 @@ async function placeNsisTools(work: string) {
   writeFileSync(join(plugins, "nsis_tauri_utils.dll"), await pinnedBytes(NSIS_TOOLS.plugin));
 }
 
-/** The build's environment: nothing of the caller's but the toolchain's paths. Its Cargo home is a
- * temporary folder holding only links to the caller's dependency caches (registry and git, when
- * there), so the offline build finds the crates but not the caller's Cargo config or credentials.
- * callerCargo is the caller's Cargo home as an absolute path, so the links lead to it. */
 function isolatedEnv(work: string, runtime: string, callerCargo: string): Record<string, string> {
   const closed = "http://127.0.0.1:9";
   const env: Record<string, string> = {
@@ -408,10 +261,6 @@ async function testPackage(outDir: string) {
   try {
     const runtime = join(work, "runtime-x86_64");
     writeFileSync(runtime, await runtimeBytes(), { mode: 0o600 });
-    // What the build needs from the network, fetched here by the lockfile with the caller's
-    // Cargo; the build is offline.
-    // One absolute Cargo home for the fetch and the build's links; Cargo reads a relative
-    // CARGO_HOME from its working folder, and treats an empty one as unset.
     const callerCargo = resolve(tauriDir, process.env.CARGO_HOME || join(homedir(), ".cargo"));
     run("cargo", ["fetch", "--locked"], tauriDir, { ...process.env, CARGO_HOME: callerCargo } as Record<
       string,
@@ -426,7 +275,6 @@ async function testPackage(outDir: string) {
     const key = updaterKey();
     const cores = await bundledCores(work);
     const triple = hostTriple();
-    // One build at each version, each with its core; the second rebuilds only the app's own crate.
     const build = (v: string, core: BundledCore, bundle = true): string => {
       const overlay = join(work, `tauri.test.${v}.conf.json`);
       writeFileSync(
@@ -474,8 +322,6 @@ async function testPackage(outDir: string) {
       console.log(`test package: ${appimage} (type-2 AppImage, first bytes ${header.hex})`);
       return appimage;
     };
-    // The program first, as built: bundling then patches its bundle type in place
-    // (__TAURI_BUNDLE_TYPE_VAR_UNK to _APP), with nothing left to build.
     const core = cores[CORE_VERSION] as BundledCore;
     const updateCore = cores[UPDATE_CORE_VERSION] as BundledCore;
     const binary = join(outDir, "pluxy-app-test");
@@ -506,7 +352,6 @@ async function testPackage(outDir: string) {
   }
 }
 
-/** The feed's target name for the update on Windows and macOS (the app's updater, src-tauri/src/updater/). */
 function bundleTarget(): string {
   if (process.platform === "win32" && arch() === "x64") return "windows-x86_64-set";
   if (process.platform === "darwin" && arch() === "arm64") return "darwin-aarch64-app";
@@ -514,8 +359,6 @@ function bundleTarget(): string {
   throw new Error(`no test package for ${process.platform} ${arch()}`);
 }
 
-/** The Windows folder bundle and setup program, or macOS app bundle, test package (see the top of
- * this file). */
 async function bundleTestPackage(outDir: string) {
   const windows = process.platform === "win32";
   const target = bundleTarget();
@@ -546,9 +389,6 @@ async function bundleTestPackage(outDir: string) {
     const cores = await bundledCores(work);
     const triple = hostTriple();
     if (windows) await placeNsisTools(work);
-    // One build at each version, each with its core, its bundle copied into folder; the second
-    // rebuilds only the app's own crate. With installer, the build is also bundled as this
-    // system's installer: the disk image on macOS, the per-user setup program on Windows.
     const build = (v: string, core: BundledCore, folder: string, installer = false): string => {
       const overlay = join(work, `tauri.test.${v}.conf.json`);
       writeFileSync(
@@ -597,11 +437,9 @@ async function bundleTestPackage(outDir: string) {
       removeSidecarCopy();
       mkdirSync(folder, { recursive: true });
       if (windows) {
-        // Tauri's build script copied the setup's resources beside the program in target/debug,
-        // where the dev app is built later: removed again (removeSidecarCopy took the core).
+        // Tauri's build script copied the setup's resources beside the program in target/debug, where the dev
+        // app is built later.
         if (installer) rmSync(join(targetDir, "debug", "bundled"), { recursive: true, force: true });
-        // The folder bundle: the program as built (the bundler restores it after patching the
-        // setup's copy), and its core beside it.
         const bundle = join(folder, name);
         mkdirSync(bundle);
         copyFileSync(join(targetDir, "debug", exe), join(bundle, exe));
@@ -610,8 +448,6 @@ async function bundleTestPackage(outDir: string) {
         return bundle;
       }
       const bundle = join(folder, `${name}.app`);
-      // ditto keeps the bundle as it is (modes, the program's signature), without extended
-      // attributes, resource forks or quarantine.
       run(
         "ditto",
         [
@@ -694,23 +530,14 @@ async function bundleTestPackage(outDir: string) {
   }
 }
 
-/** The local build's names (see the top of this file): never the release's or the test package's. */
 const LOCAL = {
   identifier: "dev.pluxy.desktop.local",
   productName: "pluxy Local",
   mainBinaryName: "pluxy-app-local",
 };
-/** The local build's name where a person reads it: the app's DISPLAY_NAME under local-build. */
 const LOCAL_NAME = "pluxy (local build)";
-/** The record a local build's folder holds (see the top of this file). */
 export const LOCAL_RECORD = "local-build.json";
 
-/** Signs the coding-tool add-ons pluxy-pack -app-tools packed into packed (its app-tools/index.json
- * and the archives it names) into dest: each archive copied after its size and SHA-256 are checked
- * against the index, and each artifact given its descriptor (the app host README, "Signed descriptor
- * bytes") signed with a publisher key made here, whose private key never leaves this process; then
- * the index, and publisher.json with that key's ID and public key, never its private key. Returns the
- * add-ons' IDs and the key's ID. */
 export function signAppTools(packed: string, dest: string): { packages: string[]; keyId: string } {
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
   const keyId = `local-build-${randomUUID()}`;
@@ -751,8 +578,6 @@ export function signAppTools(packed: string, dest: string): { packages: string[]
   return { packages: Object.keys(index.packages).sort(), keyId };
 }
 
-/** The exact descriptor bytes signed for one native add-on archive, in the field order the app's
- * verifier reads. */
 function descriptorOf(id: string, version: string, platform: string, size: number, sha256: string): string {
   return JSON.stringify({ id, version, tier: "native", platform, size, sha256 });
 }
@@ -761,9 +586,6 @@ function signed(descriptor: string, key: KeyObject): string {
   return hex(sign(null, Buffer.from(descriptor, "utf8"), key));
 }
 
-/** The local build's coding-tool add-ons (see the top of this file), into dest: every app tool
- * with a Linux program, built as next-app-tools-pack.yml builds them, packed by pluxy-pack and
- * signed (signAppTools). */
 async function localTools(
   work: string,
   dest: string,
@@ -772,7 +594,6 @@ async function localTools(
   const tools = join(next, "app-tools");
   const names: string[] = [];
   for (const folder of readdirSync(tools).sort()) {
-    // pluxy-pack never packs the app's own test fixtures (appToolFixtures in cmd/pluxy-pack).
     const manifest = join(tools, folder, "pluxy-extension.json");
     if (folder === "usage-fixture" || !existsSync(manifest)) continue;
     const program = JSON.parse(readFileSync(manifest, "utf8")).app?.programs?.["linux/amd64"];
@@ -792,28 +613,19 @@ async function localTools(
   return signAppTools(packed, dest);
 }
 
-/** A version of its own for one local build, the app's and its core's: the core version the app
- * names, then +local. and 12 random hex digits. */
 export function localVersion(): string {
   return `${CORE_VERSION}+local.${randomBytes(6).toString("hex")}`;
 }
 
-/** Whether path is inside dir (not dir itself), by their names. */
 function inside(dir: string, path: string): boolean {
   const r = relative(dir, path);
   return r !== "" && r !== ".." && !r.startsWith(`..${sep}`) && !isAbsolute(r);
 }
 
-/** Whether something, a dangling link too, has this name. */
 function present(path: string): boolean {
   return lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 }
 
-/** Whether dir is a folder (not a link) holding a local build this command made, whose record names
- * it as named (dir, or where dir stood before it was renamed): the record has the local build's
- * identifier and product name and a core version, and names as its program exactly
- * <named>/bin/pluxy-app-local; and that program, the core beside it and the core's bundled/index.json
- * are files in dir, reached through no link. */
 function isLocalBuild(dir: string, named = dir): boolean {
   try {
     if (!lstatSync(dir).isDirectory()) return false;
@@ -845,10 +657,6 @@ function isLocalBuild(dir: string, named = dir): boolean {
   }
 }
 
-/** The ID of a process whose program is inside outDir (the app, or a core it runs from a home
- * folder there), read from proc's <pid>/exe links. It throws when it cannot tell: proc cannot be
- * listed, or the program of a process that could be the build's (plain) cannot be read. A process
- * with no program (ended since, a zombie, a kernel thread) is skipped. */
 function runningFrom(outDir: string, proc: string): string | undefined {
   const real = realpathSync(outDir);
   const unsure = (what: string, e: unknown) =>
@@ -874,25 +682,16 @@ function runningFrom(outDir: string, proc: string): string | undefined {
   return undefined;
 }
 
-/** Whether the process whose proc folder is entry could be one of the local build's programs, which
- * run as this user and hold no capability: its exe link is this user's (not another user's, nor
- * root's as for a process that gave up its dump rights, like systemd's (sd-pam)) and its CapPrm is
- * zero (not so for systemd --user). The kernel hides the program of each of those. */
 function plain(entry: string): boolean {
   try {
     if (lstatSync(join(entry, "exe")).uid !== process.getuid?.()) return false;
     const caps = /^CapPrm:\s*([0-9a-f]+)$/m.exec(readFileSync(join(entry, "status"), "utf8"))?.[1];
     return caps === undefined || BigInt(`0x${caps}`) === 0n;
   } catch {
-    // Ended since it was listed.
     return false;
   }
 }
 
-/** Throws, saying what to do, unless the local build may be built into outDir: a missing or empty
- * folder, or a local build (isLocalBuild) that nothing runs from. It refuses a link, as outDir or
- * among the folders above it, anything not a folder, and any outDir while <outDir>.old is left from
- * an earlier build. */
 export function checkOutDir(outDir: string, proc = "/proc") {
   const elsewhere = "make app-local LOCAL=<folder>";
   let above = dirname(outDir);
@@ -900,9 +699,7 @@ export function checkOutDir(outDir: string, proc = "/proc") {
   let real = "";
   try {
     real = realpathSync(above);
-  } catch {
-    // A dangling link: refused below.
-  }
+  } catch {}
   if (real !== above) {
     throw new Error(
       `not building into ${outDir}: ${above} is a link or inside one. Name the folder by its own path: make app-local LOCAL=${real ? join(real, relative(above, outDir)) : "<folder>"}`,
@@ -934,12 +731,6 @@ export function checkOutDir(outDir: string, proc = "/proc") {
   }
 }
 
-/** Puts the finished build in stage in place of outDir. With no outDir, stage is renamed to it.
- * Otherwise outDir becomes <outDir>.old, which must still be an empty folder or a local build
- * (isLocalBuild), else it is renamed back and nothing else changes; stage becomes outDir (if that
- * fails, .old is renamed back), .old's home/ moves into the new build, and only then is .old
- * removed: a folder that still holds home/ is never deleted. Each failure says where the builds and
- * home/ are. move renames (renameSync unless given). */
 export function swapIn(stage: string, outDir: string, move: (from: string, to: string) => void = renameSync) {
   if (!present(outDir)) {
     move(stage, outDir);
@@ -951,8 +742,6 @@ export function swapIn(stage: string, outDir: string, move: (from: string, to: s
   } catch (e) {
     throw new Error(`could not put the new build in place (${(e as Error).message}); ${outDir} is as it was`);
   }
-  // What was renamed is what gets removed below: it must still be what checkOutDir let through, not
-  // something put in its place since.
   if (!emptyFolder(old) && !isLocalBuild(old, outDir)) {
     const why = `not putting the new build in place: ${outDir} is no longer a local build (it changed while the build ran)`;
     try {
@@ -998,7 +787,6 @@ export function swapIn(stage: string, outDir: string, move: (from: string, to: s
   }
 }
 
-/** Whether path is a folder (not a link) with nothing in it. */
 function emptyFolder(path: string): boolean {
   try {
     return lstatSync(path).isDirectory() && readdirSync(path).length === 0;
@@ -1007,9 +795,6 @@ function emptyFolder(path: string): boolean {
   }
 }
 
-/** Runs the local build's commands so that SIGINT or SIGTERM stops the build: each command runs
- * in a process group of its own, which the signal is passed to (SIGKILL on a second one); that
- * command's run then fails, and so does every later one. */
 class Stoppable {
   stopped: NodeJS.Signals | undefined;
   private child: ChildProcess | undefined;
@@ -1020,9 +805,7 @@ class Stoppable {
     if (pid === undefined) return;
     try {
       process.kill(-pid, again ? "SIGKILL" : signal);
-    } catch {
-      // The command has ended already.
-    }
+    } catch {}
   };
   constructor() {
     process.on("SIGINT", this.onSignal);
@@ -1059,15 +842,12 @@ class Stoppable {
   };
 }
 
-/** Set when a signal stopped the local build: it then exits with 130. */
 export let interrupted = false;
 
-/** Lets a signal that came while synchronous code ran be handled: its handler runs only when the
- * event loop next turns. */
+/** Lets a signal that came while synchronous code ran be handled: its handler runs only when the event loop
+ * next turns. */
 const settle = () => new Promise<void>((done) => setImmediate(done));
 
-/** The local build (see the top of this file). The tests give build, move and proc in place of
- * buildStage, the swap's rename and /proc. */
 export async function localBuild(
   outDir: string,
   stand: { build?: typeof buildStage; move?: (from: string, to: string) => void; proc?: string } = {},
@@ -1078,7 +858,6 @@ export async function localBuild(
   }
   checkOutDir(outDir, proc);
   mkdirSync(dirname(outDir), { recursive: true });
-  // Beside outDir, on the same file system, so that putting it in place is a rename.
   const stage = mkdtempSync(`${outDir}.stage-`);
   const stop = new Stoppable();
   try {
@@ -1088,7 +867,6 @@ export async function localBuild(
     try {
       core = await build(stage, version, program, stop);
       stop.check();
-      // It may have been started while the build ran.
       checkOutDir(outDir, proc);
       await settle();
       stop.check();
@@ -1097,8 +875,6 @@ export async function localBuild(
       console.error(`package local: ${(e as Error).message}`);
       throw new Error(`the build failed; ${outDir} is as it was`);
     }
-    // The handlers stay on through the swap, which is synchronous: a signal that comes during it is
-    // handled once it has ended, with the old build or the new one in place, and then stops here.
     try {
       swapIn(stage, outDir, move);
     } finally {
@@ -1126,10 +902,6 @@ export async function localBuild(
   }
 }
 
-/** Builds the local build into stage, at version, with its record naming program and the rest by
- * their paths once in place (in program's folder's parent), and returns its core and the IDs of its
- * coding-tool add-ons. stop runs each command (a Stoppable's run; the tests give a stand-in, and
- * CARGO_TARGET_DIR for where the programs it builds land). */
 export async function buildStage(
   stage: string,
   version: string,
@@ -1138,7 +910,6 @@ export async function buildStage(
 ): Promise<BundledCore & { addOns: string[] }> {
   const work = join(stage, "work");
   mkdirSync(work);
-  // The real provider extensions, as the bundled registry of the core the build comes with.
   const packs = join(work, "packs");
   await stop.run("go", ["run", "./cmd/pluxy-pack", "-out", packs], next);
   const cores = await signedCores(
@@ -1171,12 +942,9 @@ export async function buildStage(
     app,
     { ...(process.env as Record<string, string>), PLUXY_BUNDLED_CORE: core.manifest },
   );
-  // The installed layout bundled_core.rs `place` reads on Linux: the core's program beside the
-  // app's, and its bundled/ in the app's resource folder, lib/<product name>/core/bundled.
   const bin = join(stage, "bin");
   mkdirSync(bin);
   mkdirSync(join(lib, "core"), { recursive: true });
-  // Where tauri build put the app, by the CARGO_TARGET_DIR it was given.
   const appTarget = resolve(tauriDir, process.env.CARGO_TARGET_DIR || "target");
   copyFileSync(join(appTarget, "release", LOCAL.mainBinaryName), join(bin, LOCAL.mainBinaryName));
   copyFileSync(join(core.dir, coreProgram), join(bin, coreProgram));
@@ -1208,7 +976,6 @@ export async function buildStage(
   return { ...core, addOns: tools.packages };
 }
 
-/** The build's OUT_DIR whose receipt the built binary carries: its snapshots describe that build. */
 function snapshots(binary: string): string {
   const bytes = readFileSync(binary);
   const build = join(targetDir, "release", "build");
@@ -1224,11 +991,9 @@ function snapshots(binary: string): string {
 }
 
 function releasePackage(appImages: string[]): boolean {
-  // The validator first: on a fresh checkout, the first build of the app writes
-  // src-tauri/permissions/autogenerated (tauri-build's command permissions) while its build script
-  // runs, and the next build of that profile reruns the script because the folder changed after it
-  // started. Built in this order, that once is the validator's quick debug build; the release build
-  // then finds the folder unchanged, and the gate's later calls find it up to date.
+  // On a fresh checkout, the first build of the app writes src-tauri/permissions/autogenerated (tauri-build's
+  // command permissions) while its build script runs, and the next build of that profile reruns the script
+  // because the folder changed after it started.
   run("cargo", ["build", "--locked", "--example", "validate-release-config"], tauriDir);
   run(tauriCommand[0] as string, [...tauriCommand.slice(1), "build", "--ci", "--no-bundle"], app);
   const exe = process.platform === "win32" ? ".exe" : "";
@@ -1274,7 +1039,6 @@ if (import.meta.main) {
       process.exitCode = 2;
     }
   } catch (e) {
-    // Not a verdict: the gate did not get to check anything.
     if (command === "release") console.log(`release-package: failed: ${(e as Error).message}`);
     console.error(`package ${command}: ${(e as Error).message}`);
     process.exitCode = interrupted ? 130 : 1;
