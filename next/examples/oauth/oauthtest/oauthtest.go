@@ -46,6 +46,7 @@ type Server struct {
 	DenyBrowser    bool
 	RefreshDelay   time.Duration
 	RefreshFailure string
+	DevicePolls    []int
 	AccessTTL      func(n int) time.Duration
 	Email, UserID  string
 
@@ -300,6 +301,13 @@ func (s *Server) deviceToken(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if len(s.DevicePolls) > 0 {
+		status := s.DevicePolls[0]
+		s.DevicePolls = s.DevicePolls[1:]
+		s.lastDevice = now
+		http.Error(w, "try again later", status)
+		return
+	}
 	d, ok := s.devices[r.PostForm.Get("device_code")]
 	if !ok || d.used {
 		writeError(w, "invalid_grant")
