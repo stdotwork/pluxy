@@ -21,6 +21,7 @@ folder is named.
 | `next/extensions/` | The provider extensions: `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai` |
 | `next/management` | The management API's Go types and client |
 | `next/wirecase` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names |
+| `next/bounded` | `bounded.ReadAll`: reads a body up to a limit and reports a larger one |
 | `next/secret` | `secret.Value`: a key or token that printing and logging show as `[redacted]` and that encoding refuses |
 | `next/conformance` | The extension conformance kit |
 | `next/corpus` | The differential test corpus ([design/corpus.md](design/corpus.md)) |
@@ -53,7 +54,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `pages` | Serves extension pages on a separate origin |
 | `panel` | Embeds the built web panel (`next/internal/panel/dist`, built by `go generate ./internal/panel`) |
 | `home` | Finds pluxy's home folder |
-| `private` | Files and folders only the user can read, on Unix and Windows |
+| `private` | Files and folders only the user can read, on Unix and Windows, and the atomic file write (`Write`, `WritePath`) |
 | `secretshapes` | The table of secret shapes both redactors are tested against |
 | `tokenest` | Core's own token count estimate |
 | `proxyurl`, `upheader` | Validation of outbound proxy URLs and upstream headers |
@@ -188,11 +189,23 @@ match.
 - A failure before the reply starts moves to another account only when the extension marks it
   retry-safe. A 401 on a sign-in account first renews the credential and retries once. A prompt over
   the context window fails that request alone and blocks nothing.
+- A silent upstream or extension does not hold a request while another account is free. Before the
+  first reply byte, each of these ends the attempt retry-safe, and a request moves on once after a
+  timeout: `header_ms` (for a request that is not streamed too, when it is set), `idle_ms` when no
+  body byte has arrived yet, `total_ms` when no response headers have arrived yet, and, for an
+  extension that reports protocol minor 38, `header_ms` plus 5 seconds without any frame from the
+  extension (`next/internal/host/watchdog.go`). The SDK sends the error of an attempt its own timer
+  cut as `extension_timeout`, whatever the handler returned, so route counts it as a timeout. After
+  the first byte nothing moves: the reply ends with the error.
 - Replies carry `X-CPA-TRACE-ID` and, unless `routing.explain` is off, `X-Pluxy-Account`,
   `X-Pluxy-Provider`, `X-Pluxy-Model` and `X-Pluxy-Attempts`; errors carry `tried` and `left_out`.
-- Credentials: `next/internal/cred`. Usage: `next/internal/usage` (events in memory, one
-  `usage/YYYY-MM-DD.jsonl` per UTC day, closed-day summaries in `usage/summary/`), metered in
-  `next/internal/server/usage.go`. Token counts and WebSocket warmups are not recorded.
+- Credentials: `next/internal/cred`. One core holds a credentials folder at a time, through its
+  `.lock` file. Requests keep using a credential that is due for renewal while it is still valid; a
+  renewed credential whose save fails is used and saved again until the save works or core stops; a
+  core that stops before a save works leaves the old credential on disk.
+  Usage: `next/internal/usage` (events in memory, one `usage/YYYY-MM-DD.jsonl` per UTC day,
+  closed-day summaries in `usage/summary/`), metered in `next/internal/server/usage.go`. Token
+  counts and WebSocket warmups are not recorded.
 - Logs: `next/internal/logfile` and `next/internal/server/requestlog.go`. Request logs and every
   error path that can carry upstream text are redacted by `next/protocol/redact.go`; a new such path
   needs a redaction test against `next/internal/secretshapes/shapes.go`.
