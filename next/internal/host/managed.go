@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -46,28 +47,42 @@ func DefaultPolicy() Policy {
 }
 
 func Fingerprint(manifestPath string) (string, error) {
-	fp, _, err := fingerprint(manifestPath)
-	return fp, err
+	c, err := ReadContents(manifestPath)
+	if err != nil {
+		return "", err
+	}
+	return c.Fingerprint, nil
 }
 
-func fingerprint(manifestPath string) (string, map[string]string, error) {
+type Contents struct {
+	Manifest    *Manifest
+	Fingerprint string
+	UIFiles     map[string]string
+	Themes      []Theme
+}
+
+func ReadContents(manifestPath string) (*Contents, error) {
 	m, err := LoadManifest(manifestPath)
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
-	prog, err := m.Program()
-	if err != nil {
-		return "", nil, err
+	paths := []string{manifestPath}
+	if m.Runs() {
+		prog, err := m.Program()
+		if err != nil {
+			return nil, err
+		}
+		paths = append(paths, prog)
 	}
 	ui, err := m.uiFiles()
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
 	h := sha256.New()
-	for _, p := range []string{manifestPath, prog} {
+	for _, p := range paths {
 		b, err := os.ReadFile(p)
 		if err != nil {
-			return "", nil, err
+			return nil, err
 		}
 		fmt.Fprintf(h, "%d:", len(b))
 		h.Write(b)
@@ -76,14 +91,23 @@ func fingerprint(manifestPath string) (string, map[string]string, error) {
 	for _, name := range ui {
 		b, err := os.ReadFile(filepath.Join(m.UIDir(), filepath.FromSlash(name)))
 		if err != nil {
-			return "", nil, err
+			return nil, err
 		}
 		sum := sha256.Sum256(b)
 		files[name] = hex.EncodeToString(sum[:])
 		fmt.Fprintf(h, "ui %d:%s %d:", len(name), name, len(b))
 		h.Write(b)
 	}
-	return "sha256:" + hex.EncodeToString(h.Sum(nil)), files, nil
+	themeFiles, themes, err := m.Themes()
+	if err != nil {
+		return nil, err
+	}
+	for i, t := range themes {
+		name := themeFiles[i]
+		fmt.Fprintf(h, "theme %d:%s %d:", len(name), name, len(t.Raw))
+		h.Write(t.Raw)
+	}
+	return &Contents{Manifest: m, Fingerprint: "sha256:" + hex.EncodeToString(h.Sum(nil)), UIFiles: files, Themes: themes}, nil
 }
 
 type Managed struct {
@@ -106,7 +130,8 @@ type Managed struct {
 	idleSeq   uint64
 	idle      *time.Timer
 	restart   *time.Timer
-	crashes   int
+	crashes   []time.Time
+	cooldowns int
 	restarts  int
 	lastErr   string
 	retryAt   time.Time
@@ -119,15 +144,11 @@ type Managed struct {
 }
 
 func Prepare(manifestPath string, generation uint64, policy Policy, opts Options) (*Managed, error) {
-	fp, files, err := fingerprint(manifestPath)
+	c, err := ReadContents(manifestPath)
 	if err != nil {
 		return nil, err
 	}
-	m, err := LoadManifest(manifestPath)
-	if err != nil {
-		return nil, err
-	}
-	g := &Managed{path: manifestPath, fingerprint: fp, uiFiles: files, manifest: m, generation: generation, opts: opts,
+	g := &Managed{path: manifestPath, fingerprint: c.Fingerprint, uiFiles: c.UIFiles, manifest: c.Manifest, generation: generation, opts: opts,
 		logf: log.Printf, policy: policy, state: StateStarting, stopping: map[*Extension]bool{}}
 	ext, err := Start(manifestPath, opts)
 	if err != nil {
@@ -209,7 +230,7 @@ func (g *Managed) Generate(ctx context.Context, account protocol.Account, req ll
 		return s
 	}
 	s := ext.Generate(ctx, account, req)
-	s.onClose = end
+	s.whenClosed(end)
 	return s
 }
 
@@ -226,7 +247,7 @@ func (g *Managed) CountTokens(ctx context.Context, account protocol.Account, req
 		return s
 	}
 	s := ext.CountTokens(ctx, account, req)
-	s.onClose = end
+	s.whenClosed(end)
 	return s
 }
 
@@ -243,7 +264,7 @@ func (g *Managed) Endpoint(ctx context.Context, account protocol.Account, req ll
 		return s
 	}
 	s := ext.Endpoint(ctx, account, req)
-	s.onClose = end
+	s.whenClosed(end)
 	return s
 }
 
@@ -300,7 +321,7 @@ func (g *Managed) Login(ctx context.Context, account protocol.Account, login pro
 		return l
 	}
 	l := ext.Login(ctx, account, login)
-	l.onClose = end
+	l.whenClosed(end)
 	return l
 }
 
@@ -330,7 +351,10 @@ func (g *Managed) ensure(ctx context.Context) (*Extension, *llm.Error) {
 			g.mu.Unlock()
 			return nil, g.unavailable("this generation has stopped")
 		case g.state == StateQuarantined:
-			e := g.unavailable("quarantined after %d crashes in a row (last: %s); fix it and reload the config", g.crashes, g.lastErr)
+			wait := max(time.Until(g.retryAt), 0)
+			e := g.unavailable("quarantined after repeated crashes (last: %s); core tries to start it again in %s, and a config reload starts it now",
+				g.lastErr, wait.Round(time.Millisecond))
+			e.RetryAfterMS = wait.Milliseconds() + 1
 			g.mu.Unlock()
 			return nil, e
 		case g.starting != nil:
@@ -351,7 +375,7 @@ func (g *Managed) ensure(ctx context.Context) (*Extension, *llm.Error) {
 		}
 		restart := g.state == StateCrashed
 		g.mu.Unlock()
-		if !g.start(restart) {
+		if !g.start(restart, false) {
 			g.mu.Lock()
 			e := g.unavailable("could not start: %s", g.lastErr)
 			g.mu.Unlock()
@@ -360,7 +384,7 @@ func (g *Managed) ensure(ctx context.Context) (*Extension, *llm.Error) {
 	}
 }
 
-func (g *Managed) start(restart bool) bool {
+func (g *Managed) start(restart, probe bool) bool {
 	g.mu.Lock()
 	if g.ext != nil {
 		g.mu.Unlock()
@@ -373,7 +397,7 @@ func (g *Managed) start(restart bool) bool {
 		defer g.mu.Unlock()
 		return g.ext != nil
 	}
-	if g.retired || g.state == StateQuarantined || g.state == StateStopped {
+	if g.retired || g.state == StateStopped || g.state == StateQuarantined && !probe {
 		g.mu.Unlock()
 		return false
 	}
@@ -444,30 +468,59 @@ func (g *Managed) exited(ext *Extension) {
 }
 
 func (g *Managed) crashed(reason string, ran time.Duration) {
+	now := time.Now()
 	if ran >= g.policy.StableAfter {
-		g.crashes = 0
+		g.ranStable()
 	}
-	g.crashes++
+	g.forgetOldCrashes(now)
+	g.crashes = append(g.crashes, now)
 	g.lastErr = reason
 	if g.retired || g.draining {
 		g.state = StateStopped
 		g.logf("extension %s %s (generation %d) %s while draining", g.manifest.ID, g.manifest.Version, g.generation, reason)
 		return
 	}
-	if g.crashes >= max(g.policy.QuarantineAfter, 1) {
-		g.state = StateQuarantined
-		g.logf("error: extension %s %s quarantined after %d crashes in a row (last: %s); reload the config to try again",
-			g.manifest.ID, g.manifest.Version, g.crashes, reason)
+	if g.cooldowns > 0 || len(g.crashes) >= max(g.policy.QuarantineAfter, 1) {
+		g.quarantine(now)
 		return
 	}
-	backoff := g.policy.RestartBackoff
-	for i := 1; i < g.crashes && backoff < g.policy.RestartBackoffMax; i++ {
-		backoff *= 2
-	}
-	backoff = min(backoff, g.policy.RestartBackoffMax)
-	g.state, g.retryAt = StateCrashed, time.Now().Add(backoff)
+	backoff := doubled(g.policy.RestartBackoff, len(g.crashes)-1, g.policy.RestartBackoffMax)
+	g.state, g.retryAt = StateCrashed, now.Add(backoff)
 	g.logf("error: extension %s %s %s; restarting in %s", g.manifest.ID, g.manifest.Version, reason, backoff)
-	g.restart = time.AfterFunc(backoff, func() { g.start(true) })
+	g.restart = time.AfterFunc(backoff, func() { g.start(true, false) })
+}
+
+func (g *Managed) ranStable() { g.crashes, g.cooldowns = nil, 0 }
+
+func (g *Managed) forgetOldCrashes(now time.Time) {
+	if g.ext != nil && now.Sub(g.startedAt) >= g.policy.StableAfter {
+		g.ranStable()
+	}
+	g.crashes = slices.DeleteFunc(g.crashes, func(at time.Time) bool { return now.Sub(at) >= g.policy.StableAfter })
+}
+
+func (g *Managed) quarantine(now time.Time) {
+	cooldown := doubled(g.policy.RestartBackoffMax, g.cooldowns, max(g.policy.StableAfter, g.policy.RestartBackoffMax))
+	if g.cooldowns == 0 {
+		g.logf("error: extension %s %s quarantined after %d crashes within %s (last: %s); trying one start in %s",
+			g.manifest.ID, g.manifest.Version, len(g.crashes), g.policy.StableAfter, g.lastErr, cooldown)
+	} else {
+		g.logf("error: extension %s %s quarantined again: it crashed before running %s since its last quarantine (last: %s); trying one start in %s",
+			g.manifest.ID, g.manifest.Version, g.policy.StableAfter, g.lastErr, cooldown)
+	}
+	g.cooldowns++
+	g.state, g.retryAt = StateQuarantined, now.Add(cooldown)
+	g.restart = time.AfterFunc(cooldown, func() { g.start(true, true) })
+}
+
+func doubled(d time.Duration, times int, most time.Duration) time.Duration {
+	for range times {
+		if d >= most {
+			break
+		}
+		d *= 2
+	}
+	return min(d, most)
 }
 
 func (g *Managed) armIdle() {
@@ -491,6 +544,9 @@ func (g *Managed) idleStop(seq uint64) {
 	}
 	ext := g.ext
 	g.ext, g.state = nil, StateIdle
+	if time.Since(g.startedAt) >= g.policy.StableAfter {
+		g.ranStable()
+	}
 	g.stopping[ext] = true
 	idle := g.policy.IdleStop
 	g.mu.Unlock()
@@ -582,24 +638,30 @@ func (g *Managed) Stop() {
 }
 
 type Status struct {
-	ID             string `json:"id"`
-	Version        string `json:"version"`
-	Generation     uint64 `json:"generation"`
-	State          string `json:"state"`
-	PID            int    `json:"pid,omitempty"`
-	Restarts       int    `json:"restarts"`
-	Crashes        int    `json:"crashes_in_a_row"`
-	LastError      string `json:"last_error,omitempty"`
-	ActiveRequests int    `json:"active_requests"`
+	ID             string     `json:"id"`
+	Version        string     `json:"version"`
+	Generation     uint64     `json:"generation"`
+	State          string     `json:"state"`
+	PID            int        `json:"pid,omitempty"`
+	Restarts       int        `json:"restarts"`
+	Crashes        int        `json:"crashes_in_a_row"`
+	LastError      string     `json:"last_error,omitempty"`
+	RetryAt        *time.Time `json:"retry_at,omitempty"`
+	ActiveRequests int        `json:"active_requests"`
 }
 
 func (g *Managed) Status() Status {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	g.forgetOldCrashes(time.Now())
 	s := Status{ID: g.manifest.ID, Version: g.manifest.Version, Generation: g.generation, State: g.state,
-		Restarts: g.restarts, Crashes: g.crashes, LastError: g.lastErr, ActiveRequests: g.calls}
+		Restarts: g.restarts, Crashes: len(g.crashes), LastError: g.lastErr, ActiveRequests: g.calls}
 	if g.ext != nil {
 		s.PID = g.ext.PID()
+	}
+	if g.restart != nil && (g.state == StateCrashed || g.state == StateQuarantined) {
+		at := g.retryAt
+		s.RetryAt = &at
 	}
 	return s
 }

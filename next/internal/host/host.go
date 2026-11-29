@@ -27,8 +27,6 @@ import (
 	"github.com/stdotwork/pluxy/next/sdk/payload"
 )
 
-// waitDelay bounds how long collecting an exited program waits for a child process of it that
-// holds its stdout or stderr open.
 const waitDelay = time.Second
 
 const maxHandshakeLine = 4096
@@ -42,6 +40,9 @@ type Options struct {
 	Timeouts        func() *protocol.Timeouts
 	Payload         func() *payload.Rules
 	SettingsSecrets func(settings []byte) []string
+
+	controlLimit time.Duration
+	loginLimit   time.Duration
 
 	beforeHandshakeWait func(deadline time.Time)
 	beforeProgramStart  func()
@@ -57,10 +58,12 @@ type Extension struct {
 	dir      string
 	exited   chan struct{}
 	waitErr  error
+	tree     processTree
 	calls    atomic.Uint64
 	stopOnce sync.Once
 	held     held
 	out      output
+	redact   redactors
 
 	startTook time.Duration
 }
@@ -173,6 +176,50 @@ func (e *Extension) holdSettings(a protocol.Account) *protocol.Credential {
 	return c
 }
 
+type redactors struct {
+	mu sync.Mutex
+	by map[string]keyedRedactor
+}
+
+type keyedRedactor struct {
+	creds []*protocol.Credential
+	r     *protocol.Redactor
+}
+
+func (k keyedRedactor) holds(cs []*protocol.Credential) bool {
+	return slices.EqualFunc(k.creds, cs, func(a, b *protocol.Credential) bool {
+		return a == nil && b == nil || a != nil && b != nil && sameCredential(a, b)
+	})
+}
+
+func (e *Extension) redactorFor(slot string, cs ...*protocol.Credential) *protocol.Redactor {
+	e.redact.mu.Lock()
+	k, ok := e.redact.by[slot]
+	e.redact.mu.Unlock()
+	if ok && k.holds(cs) {
+		return k.r
+	}
+	k = keyedRedactor{creds: make([]*protocol.Credential, len(cs)), r: protocol.NewRedactor(cs...)}
+	for i, c := range cs {
+		if c != nil {
+			cc := *c
+			cc.Data = slices.Clone(c.Data)
+			k.creds[i] = &cc
+		}
+	}
+	e.redact.mu.Lock()
+	if e.redact.by == nil {
+		e.redact.by = map[string]keyedRedactor{}
+	}
+	e.redact.by[slot] = k
+	e.redact.mu.Unlock()
+	return k.r
+}
+
+func (e *Extension) accountRedactor(account protocol.Account, proxy *protocol.Credential) *protocol.Redactor {
+	return e.redactorFor("account "+account.ID, append(e.holdAccount(account), proxy)...)
+}
+
 func (h *held) String(s string) string {
 	h.mu.Lock()
 	r := h.redact
@@ -208,11 +255,12 @@ func Start(manifestPath string, opts Options) (*Extension, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir, err := os.MkdirTemp("", "pluxy-ext-")
+	sweepOnce(os.TempDir())
+	dir, err := os.MkdirTemp("", extDirPrefix)
 	if err != nil {
 		return nil, err
 	}
-	e := &Extension{manifest: m, opts: opts, dir: dir, socket: dir + string(os.PathSeparator) + "ext.sock", exited: make(chan struct{})}
+	e := &Extension{manifest: m, opts: opts, dir: dir, socket: dir + string(os.PathSeparator) + extSocket, exited: make(chan struct{})}
 	deadline, err := e.start(prog)
 	if err != nil {
 		os.RemoveAll(dir)
@@ -230,8 +278,6 @@ func (e *Extension) abort() {
 	<-e.exited
 }
 
-// A new program a virus scanner reads first can take longer than the limit to start, and the start
-// itself cannot be stopped.
 func (e *Extension) start(prog string) (time.Time, error) {
 	began := time.Now()
 	versions := make([]string, len(e.opts.Versions))
@@ -263,6 +309,7 @@ func (e *Extension) start(prog string) (time.Time, error) {
 	e.out = output{w: e.opts.Log, held: &e.held, prefix: "[" + e.manifest.ID + "] "}
 	cmd.Stderr = &lineLogger{out: &e.out, prefix: "[" + e.manifest.ID + "] "}
 	cmd.WaitDelay = waitDelay
+	e.tree.prepare(cmd)
 	if e.opts.beforeProgramStart != nil {
 		e.opts.beforeProgramStart()
 	}
@@ -270,6 +317,9 @@ func (e *Extension) start(prog string) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("starting extension %s: %w", e.manifest.ID, err)
 	}
 	e.cmd, e.stdin = cmd, stdin
+	if err := e.tree.attach(cmd); err != nil {
+		e.out.core(fmt.Sprintf("its child processes are not stopped with it: %v", err))
+	}
 	e.startTook = time.Since(began)
 	deadline := time.Now().Add(e.opts.StartTimeout)
 
@@ -286,6 +336,7 @@ func (e *Extension) start(prog string) (time.Time, error) {
 	}()
 	go func() {
 		e.waitErr = cmd.Wait()
+		e.tree.release()
 		close(e.exited)
 		os.RemoveAll(e.dir)
 	}()
@@ -331,7 +382,6 @@ func (e *Extension) start(prog string) (time.Time, error) {
 				handshake = "not readable, stdout closed"
 			}
 		default:
-			// The reader may hold part of a line it has read; only what is still in the pipe shows.
 			if f, ok := stdout.(*os.File); ok {
 				if n, ok := unreadBytes(f); ok && n > 0 {
 					handshake = fmt.Sprintf("not read, %d bytes waiting in its stdout", n)
@@ -444,6 +494,7 @@ func (e *Extension) PID() int {
 }
 
 func (e *Extension) Kill() {
+	e.tree.kill()
 	if e.cmd != nil && e.cmd.Process != nil {
 		_ = e.cmd.Process.Kill()
 	}
@@ -529,7 +580,7 @@ func (e *Extension) call(ctx context.Context, op string, account protocol.Accoun
 		s.fail(perr)
 		return s
 	}
-	e.resolveTimeouts(&account)
+	e.resolveTimeouts(&account, req.Stream)
 	rules, perr := e.payload(ctx, req, payloadMinor)
 	if perr != nil {
 		s := &Stream{}
@@ -564,7 +615,7 @@ func (e *Extension) call(ctx context.Context, op string, account protocol.Accoun
 	lost = append(lost, candLost...)
 	req = downgradeWebSearch(e.info.ProtocolMinor, req)
 	req = downgradeCodeExecution(e.info.ProtocolMinor, req)
-	redact := protocol.NewRedactor(append(e.holdAccount(account), proxy)...)
+	redact := e.accountRedactor(account, proxy)
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, "unix", e.socket)
 	if err != nil {
@@ -577,6 +628,9 @@ func (e *Extension) call(ctx context.Context, op string, account protocol.Accoun
 	alive := e.info.ProtocolMinor >= AliveMinor
 	if alive {
 		s.watch = watchdog(account.Timeouts, req.Stream)
+		if e.info.ProtocolMinor >= AliveOnHeadersMinor {
+			s.first = firstFrameLimit(account.Timeouts)
+		}
 	}
 	if op == protocol.OpEndpoint {
 		s.body = redact.Body()
@@ -612,6 +666,10 @@ type Stream struct {
 	capture CaptureFunc
 	account string
 	watch   time.Duration
+	first   time.Duration
+	limit   time.Duration
+	live    bool
+	timed   bool
 	started bool
 	alives  atomic.Int64
 	closed  atomic.Bool
@@ -643,6 +701,9 @@ func (s *Stream) Next() llm.Event {
 		if err := s.read(&reply); err != nil {
 			s.fail(s.readError(err))
 			return s.last()
+		}
+		if reply.Type != protocol.TypeDiagnostic {
+			s.live = true
 		}
 		if reply.Type == protocol.TypeAlive {
 			s.alives.Add(1)
@@ -700,8 +761,16 @@ func (s *Stream) read(reply *protocol.Reply) error {
 	if s.closed.Load() || (s.ctx != nil && s.ctx.Err() != nil) {
 		return net.ErrClosed
 	}
-	if s.watch > 0 {
-		_ = s.conn.SetReadDeadline(time.Now().Add(s.watch))
+	s.limit = s.watch
+	if !s.live && s.first > 0 {
+		s.limit = s.first
+	}
+	if s.limit > 0 {
+		_ = s.conn.SetReadDeadline(time.Now().Add(s.limit))
+		s.timed = true
+	} else if s.timed {
+		_ = s.conn.SetReadDeadline(time.Time{})
+		s.timed = false
 	}
 	if s.frames == nil {
 		s.frames = protocol.NewFrameReader(s.conn)
@@ -713,8 +782,8 @@ func (s *Stream) readError(err error) *llm.Error {
 	if s.ctx != nil && s.ctx.Err() != nil {
 		return &llm.Error{Code: llm.CodeCancelled, Message: "the request was cancelled"}
 	}
-	if s.watch > 0 && errors.Is(err, os.ErrDeadlineExceeded) {
-		return s.ext.timedOut(s.account, s.watch, s.started)
+	if s.limit > 0 && errors.Is(err, os.ErrDeadlineExceeded) {
+		return s.ext.timedOut(s.account, s.limit, s.started)
 	}
 	var se *json.SyntaxError
 	var te *json.UnmarshalTypeError
@@ -722,6 +791,14 @@ func (s *Stream) readError(err error) *llm.Error {
 		return redacted(s.redact, &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("extension %s sent a bad frame: %v", s.ext.manifest.ID, err)})
 	}
 	return &llm.Error{Code: llm.CodeExtensionCrashed, Message: fmt.Sprintf("extension %s ended the call without finishing it", s.ext.manifest.ID)}
+}
+
+func (s *Stream) whenClosed(f func()) {
+	if s.closed.Load() {
+		f()
+		return
+	}
+	s.onClose = f
 }
 
 func (s *Stream) Close() {
@@ -752,19 +829,24 @@ type output struct {
 	w       io.Writer
 	held    *held
 	prefix  string
-	minting int
+	holds   []int
+	base    int
 	queue   []heldLine
 	size    int
 	dropped int
+	failed  int
 }
 
-type heldLine struct{ prefix, text string }
+type heldLine struct {
+	prefix, text string
+	failed       bool
+}
 
 func (o *output) line(prefix, text string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	switch cost := len(text) + heldLineCost; {
-	case o.minting == 0:
+	case len(o.holds) == 0:
 		o.write(prefix, text)
 	case o.dropped > 0:
 		o.dropped++
@@ -774,7 +856,7 @@ func (o *output) line(prefix, text string) {
 	case o.size+cost > maxHeldOutput:
 		o.leaveOut(1, sizeNote)
 	default:
-		o.queue = append(o.queue, heldLine{prefix, text})
+		o.queue = append(o.queue, heldLine{prefix: prefix, text: text})
 		o.size += cost
 	}
 }
@@ -783,6 +865,7 @@ var (
 	sizeNote = fmt.Sprintf("the output held while a refresh or login runs passed its limit of %d bytes, counting %d for each line besides its text; the rest of the held output is left out until it ends",
 		maxHeldOutput, heldLineCost)
 	overflowNote = fmt.Sprintf("more than %d credentials were replaced while a refresh or login runs; all of the held output is left out until it ends", maxReplaced)
+	failedNote   = "a refresh or login ended without a credential; the output held while it ran is left out"
 )
 
 func (o *output) overflowed() bool {
@@ -812,6 +895,7 @@ func (o *output) dropQueue() {
 		}
 		o.leaveOut(len(o.queue), overflowNote)
 	}
+	o.base += len(o.queue)
 	o.queue, o.size = nil, 0
 }
 
@@ -819,30 +903,60 @@ func (o *output) write(prefix, text string) {
 	fmt.Fprintf(o.w, "%s%s\n", prefix, o.held.String(text))
 }
 
-func (o *output) hold() (release func()) {
+func (o *output) hold() (release func(minted bool)) {
 	o.mu.Lock()
-	o.minting++
+	start := o.base + len(o.queue)
+	o.holds = append(o.holds, start)
 	o.held.pin()
 	o.mu.Unlock()
-	return sync.OnceFunc(func() {
-		o.mu.Lock()
-		defer o.mu.Unlock()
-		defer o.held.unpin()
-		if o.minting--; o.minting > 0 {
-			return
+	var once sync.Once
+	return func(minted bool) { once.Do(func() { o.release(start, minted) }) }
+}
+
+func (o *output) release(start int, minted bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	defer o.held.unpin()
+	i := slices.Index(o.holds, start)
+	o.holds = slices.Delete(o.holds, i, i+1)
+	if !minted {
+		o.failQueue(start)
+	}
+	r, overflow := o.held.redactor()
+	if overflow {
+		o.dropQueue()
+	}
+	n := len(o.queue)
+	if len(o.holds) > 0 {
+		n = max(0, min(n, o.holds[0]-o.base))
+	}
+	for _, l := range o.queue[:n] {
+		o.size -= len(l.text) + heldLineCost
+		if l.failed {
+			o.failed++
+			continue
 		}
-		r, overflow := o.held.redactor()
-		if overflow {
-			o.dropQueue()
-		}
-		for _, l := range o.queue {
-			fmt.Fprintf(o.w, "%s%s\n", l.prefix, r.String(l.text))
-		}
-		if o.dropped > 0 {
-			fmt.Fprintf(o.w, "%s(%d lines of output left out)\n", o.prefix, o.dropped)
-		}
-		o.queue, o.size, o.dropped = nil, 0, 0
-	})
+		fmt.Fprintf(o.w, "%s%s\n", l.prefix, r.String(l.text))
+	}
+	o.queue, o.base = o.queue[n:], o.base+n
+	if len(o.holds) > 0 {
+		return
+	}
+	if left := o.dropped + o.failed; left > 0 {
+		fmt.Fprintf(o.w, "%s(%d lines of output left out)\n", o.prefix, left)
+	}
+	o.queue, o.size, o.dropped, o.failed = nil, 0, 0, 0
+}
+
+func (o *output) failQueue(start int) {
+	marked := false
+	for i := max(0, start-o.base); i < len(o.queue); i++ {
+		marked = marked || !o.queue[i].failed
+		o.queue[i].failed = true
+	}
+	if marked {
+		o.note(failedNote)
+	}
 }
 
 type lineLogger struct {
