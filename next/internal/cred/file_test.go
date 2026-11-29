@@ -50,13 +50,14 @@ func names(t *testing.T, dir string) []string {
 func TestFileBackendRefusesASwappedFolder(t *testing.T) {
 	base := t.TempDir()
 	dir := filepath.Join(base, "credentials")
-	store, err := Open(FileBackend{Dir: dir})
+	store, err := openStore(t, FileBackend{Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.Create(recordFor("acct")); err != nil {
 		t.Fatal(err)
 	}
+	store.Close()
 	planted, old := filepath.Join(base, "planted"), filepath.Join(base, "old")
 	if err := os.Mkdir(planted, 0o700); err != nil {
 		t.Fatal(err)
@@ -76,7 +77,7 @@ func TestFileBackendRefusesASwappedFolder(t *testing.T) {
 		rename(dir, planted)
 		rename(old, dir)
 	}
-	if _, err := Open(FileBackend{Dir: dir}); err == nil || !strings.Contains(err.Error(), "was replaced while it was being opened") {
+	if _, err := openStore(t, FileBackend{Dir: dir}); err == nil || !strings.Contains(err.Error(), "was replaced while it was being opened") {
 		t.Errorf("loading from a swapped folder: error %v, want one saying it was replaced", err)
 	}
 	back()
@@ -87,12 +88,12 @@ func TestFileBackendRefusesASwappedFolder(t *testing.T) {
 	if got := names(t, planted); !slices.Equal(got, []string{"planted.json"}) {
 		t.Errorf("the swapped-in folder holds %v, want only planted.json", got)
 	}
-	if got := names(t, dir); !slices.Equal(got, []string{"acct.json"}) {
-		t.Errorf("the credentials folder holds %v, want only acct.json", got)
+	if got := names(t, dir); !slices.Equal(got, []string{".lock", "acct.json"}) {
+		t.Errorf("the credentials folder holds %v, want only .lock and acct.json", got)
 	}
 
 	beforeRoot = func(string) {}
-	again, err := Open(FileBackend{Dir: dir})
+	again, err := openStore(t, FileBackend{Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,8 +103,8 @@ func TestFileBackendRefusesASwappedFolder(t *testing.T) {
 	if _, err := again.Create(recordFor("other")); err != nil {
 		t.Fatal(err)
 	}
-	if got := names(t, dir); !slices.Equal(got, []string{"acct.json", "other.json"}) {
-		t.Errorf("after a save the folder holds %v, want acct.json and other.json", got)
+	if got := names(t, dir); !slices.Equal(got, []string{".lock", "acct.json", "other.json"}) {
+		t.Errorf("after a save the folder holds %v, want .lock, acct.json and other.json", got)
 	}
 }
 
@@ -113,7 +114,7 @@ func TestFileBackendRefusesAFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "credential store: " + path + " is not a folder"
-	if _, err := Open(FileBackend{Dir: path}); err == nil || !strings.HasPrefix(err.Error(), want) {
+	if _, err := openStore(t, FileBackend{Dir: path}); err == nil || !strings.HasPrefix(err.Error(), want) {
 		t.Errorf("loading: error %v, want %q", err, want)
 	}
 	if err := (FileBackend{Dir: path}).Save(recordFor("acct")); err == nil || !strings.HasPrefix(err.Error(), want) {
@@ -124,7 +125,7 @@ func TestFileBackendRefusesAFile(t *testing.T) {
 func TestFileBackendSkipsALinkedRecord(t *testing.T) {
 	base := t.TempDir()
 	dir := filepath.Join(base, "credentials")
-	store, err := Open(FileBackend{Dir: dir})
+	store, err := openStore(t, FileBackend{Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +144,8 @@ func TestFileBackendSkipsALinkedRecord(t *testing.T) {
 	var logged bytes.Buffer
 	defer log.SetOutput(log.Writer())
 	log.SetOutput(&logged)
-	again, err := Open(FileBackend{Dir: dir})
+	store.Close()
+	again, err := openStore(t, FileBackend{Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}

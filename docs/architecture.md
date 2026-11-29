@@ -170,9 +170,13 @@ match.
   the context window fails that request alone and blocks nothing.
 - Replies carry `X-CPA-TRACE-ID` and, unless `routing.explain` is off, `X-Pluxy-Account`,
   `X-Pluxy-Provider`, `X-Pluxy-Model` and `X-Pluxy-Attempts`; errors carry `tried` and `left_out`.
-- Credentials: `next/internal/cred`. Usage: `next/internal/usage` (events in memory, one
-  `usage/YYYY-MM-DD.jsonl` per UTC day, closed-day summaries in `usage/summary/`), metered in
-  `next/internal/server/usage.go`. Token counts and WebSocket warmups are not recorded.
+- Credentials: `next/internal/cred`. One core holds a credentials folder at a time, through its
+  `.lock` file. Requests keep using a credential that is due for renewal while it is still valid; a
+  renewed credential whose save fails is used and saved again until the save works or core stops; a
+  core that stops before a save works leaves the old credential on disk.
+  Usage: `next/internal/usage` (events in memory, one `usage/YYYY-MM-DD.jsonl` per UTC day,
+  closed-day summaries in `usage/summary/`), metered in `next/internal/server/usage.go`. Token
+  counts and WebSocket warmups are not recorded.
 - Logs: `next/internal/logfile` and `next/internal/server/requestlog.go`. Request logs and every
   error path that can carry upstream text are redacted by `next/protocol/redact.go`; a new such path
   needs a redaction test against `next/internal/secretshapes/shapes.go`.
