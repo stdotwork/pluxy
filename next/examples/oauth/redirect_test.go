@@ -27,7 +27,7 @@ func TestCredentialStaysOnTheOriginAcrossRedirects(t *testing.T) {
 	}
 	for name, send := range map[string]func(context.Context, sdktest.RedirectProbe) error{
 		"chat": func(ctx context.Context, p sdktest.RedirectProbe) error {
-			_, err := chat(ctx, p.URL, p.Secret, "model", false, false)
+			_, err := chat(ctx, p.URL, p.Secret, "model", false)
 			return err
 		},
 		"check": func(ctx context.Context, p sdktest.RedirectProbe) error {
