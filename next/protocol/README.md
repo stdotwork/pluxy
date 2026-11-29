@@ -1,6 +1,6 @@
 # protocol
 
-Go package `protocol` holds the wire types and framing of pluxy's extension protocol:
+Go package `protocol`: the wire types and framing of pluxy's extension protocol.
 
 - `protocol.go`: wire types for manifests, handshakes, calls, events and errors.
 - `frame.go`, `finish.go`: length-prefixed framing and streamed reply decoding.
@@ -8,10 +8,6 @@ Go package `protocol` holds the wire types and framing of pluxy's extension prot
 - `nativeonly/`: rules for native-only `generate` calls.
 - `testdata/app-manifests/`: shared manifest test cases ([README](testdata/app-manifests/README.md)).
 
-The extension protocol specification is in [docs/protocol.md](../../docs/protocol.md), and the step-by-step guide to writing an extension is in [docs/extension-tutorial.md](../../docs/extension-tutorial.md).
+The specification is [docs/protocol.md](../../docs/protocol.md); change the protocol only together with it.
 
-Run the package's tests from `next/`:
-
-```bash
-go test ./protocol/...
-```
+From `next/`: `go test ./protocol/...`

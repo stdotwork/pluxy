@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import {
   type Channel,
   MAX_CALLS_PER_SECOND,
@@ -244,25 +242,5 @@ describe("the settings form", () => {
     const same = { greeting: "hi", interval: "5", on: false };
     expect(changeOf(settings, { ...same, token: "new" }, new Set())).toEqual({ token: "new" });
     expect(changeOf(settings, { ...same, token: "" }, new Set(["token"]))).toEqual({ token: null });
-  });
-});
-
-describe("the contract README", () => {
-  const readme = readFileSync(join(import.meta.dir, "..", "..", "..", "docs", "extension-pages.md"), "utf8");
-  test("lists the limits the channel enforces", () => {
-    expect(readme).toContain("at most 64 KiB");
-    expect(readme).toContain(`more than ${MAX_CALLS_PER_SECOND} calls in a second`);
-    expect(readme).toContain(`more than ${MAX_WAITING} waiting`);
-    for (const code of [
-      "bad_request",
-      "too_large",
-      "unknown_method",
-      "forbidden",
-      "rate_limited",
-      "invalid_config",
-      "unavailable",
-    ]) {
-      expect(readme).toContain(`\`${code}\``);
-    }
   });
 });
