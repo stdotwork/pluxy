@@ -1,14 +1,16 @@
 mod hermes;
-mod yaml;
 
 use hermes::{yaml11_not_text, Settings};
 use pluxy_program::{run, Call, Error, Handler};
 use pluxy_secret::Secret;
-use pluxy_transactions::{backup_call, data_dir, sha256_of, Pin, Selection, Target, Transactions};
+use pluxy_setup::yaml::Product;
+use pluxy_setup::{check_base_url_with, check_key_with, pinned_read, targets};
+use pluxy_transactions::{backup_call, data_dir, Pin, Selection, Target, Transactions};
 use serde_json::{json, Value};
 use std::ffi::OsString;
 use std::path::PathBuf;
-use yaml::Yamls;
+
+const YAML: Product = Product("Hermes Agent");
 
 const SET: &str = "hermes";
 const CONFIG: &str = "config.yaml";
@@ -46,14 +48,9 @@ fn hermes_root(os: &str, var: Var) -> Result<PathBuf, Error> {
     Ok(local.join("hermes"))
 }
 
-fn one<T>(input: &Value, f: fn(&Value) -> Result<T, Error>) -> Result<[T; 1], Error> {
-    match input["targets"].as_array().map(Vec::as_slice) {
-        Some([t]) => Ok([f(t)?]),
-        _ => Err(Error::invalid_request(
-            "targets holds Hermes Agent's config file",
-        )),
-    }
-}
+const CHANGED: &str = "the configuration file";
+
+const TARGETS: &str = "targets holds Hermes Agent's config file";
 
 fn profile_id(name: &str) -> bool {
     name.len() <= 64
@@ -89,7 +86,7 @@ fn default_home(os: &str, var: Var) -> Result<PathBuf, Error> {
 
 fn selection(input: &Value) -> Result<[Selection; 1], Error> {
     if input.get("targets").is_some() {
-        return one(input, Selection::from_json);
+        return targets::<_, 1>(input, TARGETS, Selection::from_json);
     }
     if let Some(folder) = input.get("folder") {
         let root = PathBuf::from(folder.as_str().unwrap_or_default());
@@ -106,20 +103,6 @@ fn selection(input: &Value) -> Result<[Selection; 1], Error> {
     )])
 }
 
-type Read = (Value, Option<Vec<u8>>);
-
-fn pinned_read(mut read: impl FnMut() -> Result<Read, Error>) -> Result<Read, Error> {
-    for _ in 0..2 {
-        let (v, bytes) = read()?;
-        if v["targets"][0]["sha256"] == json!(sha256_of(bytes.as_deref())) {
-            return Ok((v, bytes));
-        }
-    }
-    Err(Error::unavailable(
-        "the configuration file changed while it was read: read it again",
-    ))
-}
-
 fn config_of(bytes: Option<&[u8]>, base_url: Option<&str>) -> Value {
     hermes::read_back(bytes, base_url)
         .unwrap_or_else(|e| json!({"state": "refused", "reason": e.message}))
@@ -134,20 +117,8 @@ fn plain(s: &str) -> bool {
 
 fn settings(input: &Value, key: &str) -> Result<Settings, Error> {
     let base = input["base_url"].as_str().unwrap_or_default();
-    let url_ok = (base.starts_with("http://") || base.starts_with("https://"))
-        && base.len() <= 2048
-        && !base.contains("${")
-        && !base.chars().any(|c| c.is_whitespace() || c.is_control());
-    if !url_ok {
-        return Err(Error::invalid_request(
-            "base_url is the core's http:// or https:// address",
-        ));
-    }
-    if key.len() > 4096 || !plain(key) {
-        return Err(Error::invalid_request(
-            "the key is empty or not a usable key",
-        ));
-    }
+    check_base_url_with(base, |b| !b.contains("${"))?;
+    check_key_with(key, plain)?;
     let model = input["model"].as_str().unwrap_or_default();
     if model.chars().count() > 240 || !plain(model) {
         return Err(Error::invalid_request(
@@ -179,7 +150,7 @@ impl Handler for Hermes {
         let input = &call.input;
         if call.op.starts_with("backup-") {
             let tx = Transactions::new(call, data_dir()?);
-            if let Some(r) = backup_call(call, &tx, SET, &yaml::leaves) {
+            if let Some(r) = backup_call(call, &tx, SET, &|b| YAML.leaves(b)) {
                 return r;
             }
         }
@@ -187,7 +158,7 @@ impl Handler for Hermes {
             "preview" => {
                 let sel = selection(input)?;
                 let tx = Transactions::new(call, data_dir()?);
-                let (mut v, bytes) = pinned_read(|| {
+                let (mut v, bytes) = pinned_read(CHANGED, || {
                     let v = tx.preview(SET, &sel)?;
                     let (_, b) = Target::resolve(&sel[0])?.read_now()?;
                     Ok((v, b))
@@ -196,7 +167,7 @@ impl Handler for Hermes {
                 Ok(v)
             }
             "apply" => {
-                let pins = one(input, Pin::from_json)?;
+                let pins = targets::<_, 1>(input, TARGETS, Pin::from_json)?;
                 let key = input["key"]
                     .as_str()
                     .and_then(|r| call.secrets.get(r))
@@ -209,20 +180,20 @@ impl Handler for Hermes {
                     SET,
                     &pins,
                     &|_, _, before| hermes::apply(before, &s).map(Some),
-                    &Yamls,
+                    &YAML.merge(),
                     &mut |_| {},
                 )
             }
             "clear" => {
-                let pins = one(input, Pin::from_json)?;
+                let pins = targets::<_, 1>(input, TARGETS, Pin::from_json)?;
                 if let Ok((_, b)) = Target::place(&pins[0]).and_then(|t| t.read_now()) {
-                    hermes::check(&yaml::parse(b.as_deref())?)?;
+                    hermes::check(&YAML.parse(b.as_deref())?)?;
                 }
-                Transactions::new(call, data_dir()?).clear(SET, &pins, &Yamls, &mut |_| {})
+                Transactions::new(call, data_dir()?).clear(SET, &pins, &YAML.merge(), &mut |_| {})
             }
             "restore" => Transactions::new(call, data_dir()?).restore(
                 SET,
-                &one(input, Pin::from_json)?,
+                &targets::<_, 1>(input, TARGETS, Pin::from_json)?,
                 &mut |_| {},
             ),
             "status" => Transactions::new(call, data_dir()?).status(),

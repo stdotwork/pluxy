@@ -2,7 +2,8 @@ mod config;
 
 use config::{Checked, Settings};
 use pluxy_program::{run, Call, Error, Handler};
-use pluxy_transactions::{backup_call, data_dir, sha256_of, Pin, Selection, Target, Transactions};
+use pluxy_setup::{one_target, pinned_read};
+use pluxy_transactions::{backup_call, data_dir, Pin, Selection, Target, Transactions};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -52,31 +53,14 @@ fn config_of(bytes: Option<&[u8]>, base_url: Option<&str>) -> Value {
         .unwrap_or_else(|e| json!({"state": "refused", "reason": e.message}))
 }
 
-fn pinned_read(
-    mut read: impl FnMut() -> Result<(Value, Option<Vec<u8>>), Error>,
-) -> Result<(Value, Option<Vec<u8>>), Error> {
-    for _ in 0..2 {
-        let (v, bytes) = read()?;
-        if v["targets"][0]["sha256"] == json!(sha256_of(bytes.as_deref())) {
-            return Ok((v, bytes));
-        }
-    }
-    Err(Error::unavailable(
-        "the config file changed while it was read: read it again",
-    ))
-}
+const CHANGED: &str = "the config file";
 
-fn one<T>(input: &Value, f: fn(&Value) -> Result<T, Error>) -> Result<T, Error> {
-    match input["targets"].as_array().map(Vec::as_slice) {
-        Some([t]) => f(t),
-        _ => Err(Error::invalid_request("targets holds the one config file")),
-    }
-}
+const TARGETS: &str = "targets holds the one config file";
 
 fn selection(input: &Value) -> Result<Selection, Error> {
     match input.get("targets") {
         None => Ok(Selection::File(default_file()?)),
-        Some(_) => one(input, Selection::from_json),
+        Some(_) => one_target(input, TARGETS, Selection::from_json),
     }
 }
 
@@ -134,7 +118,7 @@ impl Handler for OpenCode {
             "preview" => {
                 let sel = selection(input)?;
                 let tx = Transactions::new(call, data_dir()?);
-                let (mut v, bytes) = pinned_read(|| {
+                let (mut v, bytes) = pinned_read(CHANGED, || {
                     let v = tx.preview(SET, std::slice::from_ref(&sel))?;
                     let (_, bytes) = Target::resolve(&sel)?.read_now()?;
                     Ok((v, bytes))
@@ -143,7 +127,7 @@ impl Handler for OpenCode {
                 Ok(v)
             }
             "apply" => {
-                let pin = one(input, Pin::from_json)?;
+                let pin = one_target(input, TARGETS, Pin::from_json)?;
                 let key = input["key"]
                     .as_str()
                     .and_then(|r| call.secrets.get(r))
@@ -162,13 +146,13 @@ impl Handler for OpenCode {
             }
             "clear" => Transactions::new(call, data_dir()?).clear(
                 SET,
-                &[one(input, Pin::from_json)?],
+                &[one_target(input, TARGETS, Pin::from_json)?],
                 &Checked,
                 &mut |_| {},
             ),
             "restore" => Transactions::new(call, data_dir()?).restore(
                 SET,
-                &[one(input, Pin::from_json)?],
+                &[one_target(input, TARGETS, Pin::from_json)?],
                 &mut |_| {},
             ),
             "status" => Transactions::new(call, data_dir()?).status(),

@@ -306,11 +306,11 @@ fn none(_: usize) {}
 #[test]
 fn base64_round_trips() {
     for s in ["", "f", "fo", "foo", "foob", "fooba", "foobar"] {
-        let e = b64::encode(s.as_bytes());
+        let e = pluxy_program::base64(s.as_bytes());
         assert_eq!(b64::decode(&e).unwrap(), s.as_bytes(), "{e}");
     }
-    assert_eq!(b64::encode(b"foobar"), "Zm9vYmFy");
-    assert_eq!(b64::encode(b"fo"), "Zm8=");
+    assert_eq!(pluxy_program::base64(b"foobar"), "Zm9vYmFy");
+    assert_eq!(pluxy_program::base64(b"fo"), "Zm8=");
     assert!(
         b64::decode("Zm9=v").is_none()
             && b64::decode("Z=9v").is_none()

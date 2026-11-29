@@ -3,9 +3,9 @@ mod config;
 
 use pluxy_program::{run, Call, Error, Handler};
 use pluxy_secret::Secret;
+use pluxy_setup::{check_base_url, check_key, pinned_read, targets};
 use pluxy_transactions::{
-    backup_call, data_dir, json_leaves, sha256_of, Json, Merge, Pin, Selection, Target,
-    Transactions,
+    backup_call, data_dir, json_leaves, Json, Merge, Pin, Selection, Target, Transactions,
 };
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -23,14 +23,9 @@ fn codex_home() -> Result<PathBuf, Error> {
         .ok_or_else(|| Error::unavailable("the app gave no home folder (HOME)"))
 }
 
-fn two<T>(input: &Value, f: fn(&Value) -> Result<T, Error>) -> Result<[T; 2], Error> {
-    match input["targets"].as_array().map(Vec::as_slice) {
-        Some([c, m]) => Ok([f(c)?, f(m)?]),
-        _ => Err(Error::invalid_request(
-            "targets holds config.toml and the model catalog",
-        )),
-    }
-}
+const CHANGED: &str = "a configuration file";
+
+const TARGETS: &str = "targets holds config.toml and the model catalog";
 
 fn selections(input: &Value) -> Result<[Selection; 2], Error> {
     match input.get("targets") {
@@ -41,7 +36,7 @@ fn selections(input: &Value) -> Result<[Selection; 2], Error> {
                 Selection::File(home.join(catalog::FILE)),
             ])
         }
-        Some(_) => two(input, Selection::from_json),
+        Some(_) => targets::<_, 2>(input, TARGETS, Selection::from_json),
     }
 }
 
@@ -111,22 +106,6 @@ fn settings_of(config: Option<&[u8]>, catalog: Option<&[u8]>, base_url: Option<&
     read().unwrap_or_else(|e| json!({"state": "refused", "reason": e.message}))
 }
 
-type Read = (Value, [Option<Vec<u8>>; 2]);
-
-fn pinned_read(mut read: impl FnMut() -> Result<Read, Error>) -> Result<Read, Error> {
-    for _ in 0..2 {
-        let (v, bytes) = read()?;
-        let same =
-            (0..2).all(|i| v["targets"][i]["sha256"] == json!(sha256_of(bytes[i].as_deref())));
-        if same {
-            return Ok((v, bytes));
-        }
-    }
-    Err(Error::unavailable(
-        "a configuration file changed while it was read: read it again",
-    ))
-}
-
 fn leaves(bytes: &[u8]) -> Option<Vec<(Vec<String>, Value)>> {
     if is_json(bytes) {
         json_leaves(bytes)
@@ -141,22 +120,8 @@ fn settings(
     sels: &[Selection; 2],
 ) -> Result<(config::Settings, Vec<catalog::Model>, String), Error> {
     let base = input["base_url"].as_str().unwrap_or_default();
-    let url_ok = (base.starts_with("http://") || base.starts_with("https://"))
-        && base.len() <= 2048
-        && !base.chars().any(|c| c.is_whitespace() || c.is_control());
-    if !url_ok {
-        return Err(Error::invalid_request(
-            "base_url is the core's http:// or https:// address",
-        ));
-    }
-    if key.is_empty()
-        || key.len() > 4096
-        || key.chars().any(|c| c.is_whitespace() || c.is_control())
-    {
-        return Err(Error::invalid_request(
-            "the key is empty or not a usable key",
-        ));
-    }
+    check_base_url(base)?;
+    check_key(key)?;
     let short = |field: &str, may_be_empty: bool| -> Result<String, Error> {
         let s = input[field].as_str().unwrap_or_default().trim().to_string();
         if (s.is_empty() && !may_be_empty)
@@ -281,7 +246,7 @@ impl Handler for Codex {
             "preview" => {
                 let sels = selections(input)?;
                 let tx = Transactions::new(call, data_dir()?);
-                let (mut v, [config, catalog]) = pinned_read(|| {
+                let (mut v, [config, catalog]) = pinned_read(CHANGED, || {
                     let v = tx.preview(SET, &sels)?;
                     let (_, a) = Target::resolve(&sels[0])?.read_now()?;
                     let (_, b) = Target::resolve(&sels[1])?.read_now()?;
@@ -296,7 +261,7 @@ impl Handler for Codex {
             }
             "import" => catalog::import(&input["models"]),
             "apply" => {
-                let pins = two(input, Pin::from_json)?;
+                let pins = targets::<_, 2>(input, TARGETS, Pin::from_json)?;
                 let key = input["key"]
                     .as_str()
                     .and_then(|r| call.secrets.get(r))
@@ -322,13 +287,13 @@ impl Handler for Codex {
             }
             "clear" => Transactions::new(call, data_dir()?).clear(
                 SET,
-                &two(input, Pin::from_json)?,
+                &targets::<_, 2>(input, TARGETS, Pin::from_json)?,
                 &Checked,
                 &mut |_| {},
             ),
             "restore" => Transactions::new(call, data_dir()?).restore(
                 SET,
-                &two(input, Pin::from_json)?,
+                &targets::<_, 2>(input, TARGETS, Pin::from_json)?,
                 &mut |_| {},
             ),
             "status" => Transactions::new(call, data_dir()?).status(),
