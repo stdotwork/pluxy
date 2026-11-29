@@ -19,6 +19,30 @@ When you add a workflow, add a row here. A workflow that must pass before a merg
 through `ci.yml`: give it a `workflow_call` trigger instead of a `pull_request` one, add a path case
 and a job for it in `ci.yml`, and add the job to `gate`'s `needs`.
 
+## Pushes to `main`
+
+`next-ci.yml` and `next-app.yml` also run on pushes to `main` touching their paths. Only a pull
+request's run is cancelled by a newer push to the same branch, as `ci.yml`'s is; a push run to
+`main` finishes, because a cancelled run skips its post steps, which are what save the caches
+(`setup-go`, `setup-bun`, `Swatinem/rust-cache` with `save-if` on `main`, the apt cache). Caches
+saved on `main` are the ones pull requests and merge-queue groups restore. A push run repeats what
+the merge queue's group already proved on the same content, so it is there for those caches and to
+show a failure on `main` itself; nothing else reads it (no badge, no `workflow_run`).
+
+## Local checks
+
+`make check` in `next/` runs the light checks `next-ci.yml` and `next-app.yml` run, from one set of
+commands: `go build`, `go vet`, `gofmt -l`, `staticcheck` (its version is `STATICCHECK_VERSION` in
+`next/Makefile`, which `next-ci.yml` runs through `make staticcheck`), the UI kit's type check, Biome
+and unit tests, the desktop app's bun side without its build, and `cargo fmt --check` for the app
+and the app tools. It leaves out what is heavy: the whole `-race` suite (`make test`), clippy and
+the Rust tests (`make tools`, `make app-rust`), the native test, and the browser tests
+(`make ui-browser`), which run on CI and the devbox.
+
+`make hooks` turns on `.githooks/pre-commit`, which checks the formatting of staged files. When a
+tool it needs is missing it still lets the commit through, and prints a warning naming each check
+that did not run.
+
 ## The `full-ci` label
 
 The heavy jobs are `next-app.yml`'s Linux native build and shards, and all of
