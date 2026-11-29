@@ -2,6 +2,7 @@ package host
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -35,9 +36,12 @@ func (e *Extension) Login(ctx context.Context, account protocol.Account, login p
 		l.addForms(outboundSecrets(proxy))
 	}
 	l.pieces = l.pieces.add(e.accountPieces(account))
-	l.limit, l.endLimit = e.limited(ctx, protocol.OpLogin, account.ID)
+	l.limit, l.endLimit, l.over = e.loginLimited(ctx, account.ID)
 	conn, lerr := e.dial(l.limit)
 	if lerr != nil {
+		if lerr.Code == llm.CodeCancelled {
+			lerr = cmp.Or(l.expired(), lerr)
+		}
 		l.fail(lerr)
 		return l
 	}
@@ -56,6 +60,7 @@ type LoginCall struct {
 	ctx      context.Context
 	limit    context.Context
 	endLimit context.CancelFunc
+	over     *overLimit
 	account  string
 	conn     net.Conn
 	stop     func() bool
@@ -66,7 +71,7 @@ type LoginCall struct {
 	redact   *protocol.Redactor
 	final    *protocol.Reply
 	onClose  func()
-	release  func()
+	release  func(minted bool)
 
 	pieces       pieces
 	secretInputs map[string]bool
@@ -74,6 +79,7 @@ type LoginCall struct {
 	rmu     sync.Mutex
 	reading bool
 	closed  bool
+	minted  bool
 }
 
 func (l *LoginCall) endRelease(closing bool) {
@@ -83,10 +89,10 @@ func (l *LoginCall) endRelease(closing bool) {
 	} else {
 		l.reading = false
 	}
-	ready := l.closed && !l.reading
+	ready, minted := l.closed && !l.reading, l.minted
 	l.rmu.Unlock()
 	if ready && l.release != nil {
-		l.release()
+		l.release(minted)
 	}
 }
 
@@ -217,6 +223,9 @@ func (l *LoginCall) Next() protocol.Reply {
 		return protocol.Reply{Event: llm.Event{Type: protocol.TypeLoginPrompt}, Prompt: &p}
 	case r.Type == protocol.TypeLoginDone && validGrant(r.Grant):
 		l.ext.held.add(l.account, r.Grant.Credential)
+		l.rmu.Lock()
+		l.minted = true
+		l.rmu.Unlock()
 		grant := protocol.NewRedactor(r.Grant.Credential)
 		redact := func(s string) string { return l.redactor().String(grant.String(s)) }
 		if err := validIdentity(r.Grant.Identity, redact); err != "" {
@@ -280,10 +289,17 @@ func (l *LoginCall) fail(e *llm.Error) {
 }
 
 func (l *LoginCall) readError(err error) *llm.Error {
-	if le := l.ext.limitError(l.limit); le != nil {
+	if le := l.expired(); le != nil {
 		return le
 	}
 	return callError(l.ctx, l.ext, l.redactor(), err)
+}
+
+func (l *LoginCall) expired() *llm.Error {
+	if l.limit == nil || !errors.Is(l.limit.Err(), context.DeadlineExceeded) {
+		return nil
+	}
+	return l.ext.overLimitError(l.over)
 }
 
 func (e *Extension) Refresh(ctx context.Context, account protocol.Account) (*protocol.Credential, *llm.Error) {
@@ -301,7 +317,8 @@ func (e *Extension) Refresh(ctx context.Context, account protocol.Account) (*pro
 	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
-	defer e.out.hold()()
+	release, minted := e.out.hold(), false
+	defer func() { release(minted) }()
 	call := protocol.Call{Type: protocol.TypeCall, ID: e.nextID(), Op: protocol.OpRefresh, Account: &account}
 	if err := protocol.WriteFrame(conn, call); err != nil {
 		return nil, callError(ctx, e, redact, err)
@@ -313,6 +330,7 @@ func (e *Extension) Refresh(ctx context.Context, account protocol.Account) (*pro
 	switch {
 	case r.Type == protocol.TypeRefreshDone && validGrant(r.Grant):
 		e.held.add(account.ID, r.Grant.Credential)
+		minted = true
 		return r.Grant.Credential, nil
 	case r.Type == llm.EventError && r.Error != nil:
 		return nil, e.normalizeEvent(e.accountPieces(account).event(redact.Event(r.Event))).Error

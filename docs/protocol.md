@@ -177,8 +177,11 @@ write credentials there. Anything written to stdout after the handshake line is 
 Core removes the credentials it knows of from these lines. While a `refresh` or `login` runs,
 core holds each line that arrives and logs it once every refresh and login that was running when
 the line arrived has ended, so this also covers the credential it returns. A line that arrives when
-none runs is logged at once. Core ends a login after 15 minutes and a refresh after 1 minute (see
-[Timeouts](#timeouts)), so no line is held longer than 15 minutes. At most 1 MiB is held, counting 64 bytes for each line besides its
+none runs is logged at once. When a refresh or login ends without a credential (it fails, times
+out, or the extension stops), the lines that arrived while it ran are left out instead, with notes
+saying so, since core cannot remove a credential it was never given. Core ends a login after 15
+minutes and a refresh after 1 minute (see [Timeouts](#timeouts)), so no line is held longer than 15
+minutes. At most 1 MiB is held, counting 64 bytes for each line besides its
 text; past that, the rest of the held lines are left out, with notes saying so. When more than
 256 credentials are replaced while lines are held, all of the held lines are left out, with notes.
 
@@ -830,7 +833,10 @@ Core also bounds the calls that are not streamed itself, for every extension and
 account's `timeouts` say (`0` does not turn these off): it ends a `refresh`, `models`, `check` or
 `quota` call that has not finished after 1 minute, and a `login` after 15 minutes. It closes the
 call's connection, logs a line that names the call and the account, and fails the call with
-`extension_timeout`. A caller in core may give a call less time, as it does a `check` (30 seconds).
+`extension_timeout`. A caller in core may give a call less time, as it does a `check` (30 seconds);
+a `refresh`, `models`, `check` or `quota` call that runs out of that time fails with `cancelled`,
+while a `login` whose deadline runs out, core's or its caller's, fails with `extension_timeout` and
+logs the line.
 
 ## The request
 
