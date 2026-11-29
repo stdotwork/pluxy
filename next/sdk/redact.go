@@ -2,6 +2,7 @@ package sdk
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	"github.com/stdotwork/pluxy/next/llm"
@@ -10,13 +11,22 @@ import (
 
 type redaction struct {
 	mu      sync.Mutex
-	call    *protocol.Credential
+	base    []*protocol.Credential
 	derived []*protocol.Credential
 	r       *protocol.Redactor
+	gen     int
 }
 
-func newRedaction(call *protocol.Credential) *redaction {
-	return &redaction{call: call, r: protocol.NewRedactor(call)}
+func newRedaction(creds ...*protocol.Credential) *redaction {
+	x := &redaction{base: creds}
+	x.rebuild()
+	return x
+}
+
+func (x *redaction) rebuild() {
+	all := append(slices.Clone(x.base), x.derived...)
+	x.r = protocol.NewRedactor(all...)
+	x.gen++
 }
 
 func (x *redaction) add(secrets []string) {
@@ -27,16 +37,27 @@ func (x *redaction) add(secrets []string) {
 			x.derived = append(x.derived, &protocol.Credential{APIKey: s})
 		}
 	}
-	x.r = protocol.NewRedactor(append([]*protocol.Credential{x.call}, x.derived...)...)
+	x.rebuild()
+}
+
+func (x *redaction) fork(cred *protocol.Credential) *redaction {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	creds := append([]*protocol.Credential{cred}, x.base...)
+	return newRedaction(append(creds, x.derived...)...)
+}
+
+func (x *redaction) snapshot() (*protocol.Redactor, int) {
+	if x == nil {
+		return nil, 0
+	}
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.r, x.gen
 }
 
 func (x *redaction) event(ev llm.Event) llm.Event {
-	if x == nil {
-		return ev
-	}
-	x.mu.Lock()
-	r := x.r
-	x.mu.Unlock()
+	r, _ := x.snapshot()
 	return r.Event(ev)
 }
 

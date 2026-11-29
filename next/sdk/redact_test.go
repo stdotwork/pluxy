@@ -2,6 +2,7 @@ package sdk
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -32,7 +33,28 @@ func redactionExtension() Extension {
 				return leak(ctx, false)
 			case "sent":
 				Redact(ctx, testDerived)
-				return out.Send(llm.Event{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeUpstream, Message: "refused " + testAccessToken + " and " + testDerived}})
+				return out.Send(llm.Event{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeUpstream, Message: "refused " + testAccessToken + " and " + testDerived,
+					Raw: json.RawMessage(`{"detail":"` + testAccessToken + `","also":"` + testDerived + `"}`)}})
+			case "split-body":
+				Redact(ctx, testDerived)
+				if err := out.StartBody(llm.FormatOpenAIChat, "text/plain"); err != nil {
+					return err
+				}
+				half := len(testDerived) / 2
+				for _, piece := range []string{"before " + testAccessToken[:5], testAccessToken[5:] + " mid " + testDerived[:half], testDerived[half:] + " after"} {
+					if err := out.Body(piece); err != nil {
+						return err
+					}
+				}
+				return out.Finish(llm.Finish{Reason: llm.FinishStop}, nil)
+			case "split-body-held-at-finish":
+				if err := out.StartBody(llm.FormatOpenAIChat, "text/plain"); err != nil {
+					return err
+				}
+				if err := out.Body("tail " + testAccessToken[:6]); err != nil {
+					return err
+				}
+				return out.Finish(llm.Finish{Reason: llm.FinishStop}, nil)
 			case "started":
 				Redact(ctx, testDerived)
 				return out.Start(llm.ResponseInfo{ID: "resp-" + testDerived})
@@ -64,7 +86,6 @@ func lastReply(t *testing.T, socket string, frames ...protocol.Call) protocol.Re
 	conn := dial(t, socket)
 	defer conn.Close()
 	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
-	var r protocol.Reply
 	for i, f := range frames {
 		if err := protocol.WriteFrame(conn, f); err != nil {
 			t.Fatal(err)
@@ -72,11 +93,13 @@ func lastReply(t *testing.T, socket string, frames ...protocol.Call) protocol.Re
 		if i == len(frames)-1 {
 			break
 		}
-		if err := protocol.ReadFrame(conn, &r); err != nil {
+		var ack protocol.Reply
+		if err := protocol.ReadFrame(conn, &ack); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for {
+		var r protocol.Reply
 		if err := protocol.ReadFrame(conn, &r); err != nil {
 			t.Fatal(err)
 		}
@@ -86,18 +109,22 @@ func lastReply(t *testing.T, socket string, frames ...protocol.Call) protocol.Re
 	}
 }
 
-func wantRedacted(t *testing.T, what string, e *llm.Error, secrets ...string) {
+func wantRedacted(t *testing.T, what string, r protocol.Reply, secrets ...string) {
 	t.Helper()
-	if e == nil {
-		t.Fatalf("%s: no error", what)
+	if r.Error == nil {
+		t.Fatalf("%s: no error in %+v", what, r.Event)
+	}
+	frame, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
 	}
 	for _, s := range secrets {
-		if strings.Contains(e.Message, s) {
-			t.Errorf("%s: the message carries %q: %q", what, s, e.Message)
+		if strings.Contains(string(frame), s) {
+			t.Errorf("%s: the frame carries %q: %s", what, s, frame)
 		}
 	}
-	if !strings.Contains(e.Message, protocol.Redacted) {
-		t.Errorf("%s: the message has no %s: %q", what, protocol.Redacted, e.Message)
+	if !strings.Contains(r.Error.Message, protocol.Redacted) {
+		t.Errorf("%s: the message has no %s: %q", what, protocol.Redacted, r.Error.Message)
 	}
 }
 
@@ -120,14 +147,14 @@ func TestHandlerErrorsAreRedacted(t *testing.T) {
 			if r.Type != llm.EventError {
 				t.Fatalf("got %+v, want an error", r.Event)
 			}
-			wantRedacted(t, c.op, r.Error, secrets...)
+			wantRedacted(t, c.op, r, secrets...)
 		})
 	}
 	t.Run("session turn", func(t *testing.T) {
 		open := protocol.Call{Type: protocol.TypeCall, ID: "s", Op: protocol.OpSession, Account: account, Session: &protocol.SessionInfo{Format: protocol.SessionOpenAIResponses}}
 		turn := protocol.Call{Type: protocol.TypeSessionTurn, Account: account, Request: &llm.Request{Model: "m"}}
 		r := lastReply(t, socket, open, turn)
-		wantRedacted(t, "session turn", r.Error, testAccessToken, testDerived)
+		wantRedacted(t, "session turn", r, testAccessToken, testDerived)
 	})
 }
 
@@ -138,10 +165,10 @@ func TestStreamEventsAreRedacted(t *testing.T) {
 		return lastReply(t, socket, protocol.Call{Type: protocol.TypeCall, ID: "g", Op: protocol.OpGenerate, Account: account, Request: &llm.Request{Model: model}})
 	}
 	t.Run("an error event the handler sends", func(t *testing.T) {
-		wantRedacted(t, "Send", generate("sent").Error, testAccessToken, testDerived)
+		wantRedacted(t, "Send", generate("sent"), testAccessToken, testDerived)
 	})
 	t.Run("a registered secret is not in a later frame", func(t *testing.T) {
-		wantRedacted(t, "Send after Redact", generate("later").Error, testDerived)
+		wantRedacted(t, "Send after Redact", generate("later"), testDerived)
 	})
 	t.Run("a registered secret is not in the response start", func(t *testing.T) {
 		conn := dial(t, socket)
@@ -157,6 +184,20 @@ func TestStreamEventsAreRedacted(t *testing.T) {
 			t.Errorf("response.start = %+v, want the registered secret redacted", r.Response)
 		}
 	})
+	t.Run("a secret split across body pieces", func(t *testing.T) {
+		body := bodyOf(t, socket, account, "split-body")
+		if strings.Contains(body, testAccessToken) || strings.Contains(body, testDerived) || strings.Contains(body, testAccessToken[:5]) || strings.Contains(body, testDerived[:len(testDerived)/2]) {
+			t.Errorf("the body carries part of a secret: %q", body)
+		}
+		if !strings.HasPrefix(body, "before ") || !strings.HasSuffix(body, " after") || strings.Count(body, protocol.Redacted) != 2 || !strings.Contains(body, " mid ") {
+			t.Errorf("body = %q, want the text around both secrets kept and each replaced by %s", body, protocol.Redacted)
+		}
+	})
+	t.Run("text held back in case a secret follows is sent when the reply finishes", func(t *testing.T) {
+		if body := bodyOf(t, socket, account, "split-body-held-at-finish"); body != "tail "+testAccessToken[:6] {
+			t.Errorf("body = %q, want %q", body, "tail "+testAccessToken[:6])
+		}
+	})
 	t.Run("a secret nobody registered is the handler's to keep out", func(t *testing.T) {
 		r := generate("returned-without-register")
 		if r.Error == nil || !strings.Contains(r.Error.Message, testDerived) || strings.Contains(r.Error.Message, testAccessToken) {
@@ -165,6 +206,41 @@ func TestStreamEventsAreRedacted(t *testing.T) {
 	})
 }
 
-func TestRedactOutsideACallDoesNothing(t *testing.T) {
-	Redact(context.Background(), testDerived)
+func bodyOf(t *testing.T, socket string, account *protocol.Account, model string) string {
+	t.Helper()
+	conn := dial(t, socket)
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	if err := protocol.WriteFrame(conn, protocol.Call{Type: protocol.TypeCall, ID: "g", Op: protocol.OpGenerate, Account: account, Request: &llm.Request{Model: model}}); err != nil {
+		t.Fatal(err)
+	}
+	var body strings.Builder
+	for {
+		var r protocol.Reply
+		if err := protocol.ReadFrame(conn, &r); err != nil {
+			t.Fatal(err)
+		}
+		switch {
+		case r.Type == llm.EventNative:
+			var piece string
+			if err := json.Unmarshal(r.Raw, &piece); err != nil {
+				t.Fatalf("body piece %s: %v", r.Raw, err)
+			}
+			body.WriteString(piece)
+		case r.Event.Terminal():
+			if r.Type != llm.EventFinish {
+				t.Fatalf("the reply ended with %+v", r.Event)
+			}
+			return body.String()
+		}
+	}
+}
+
+func TestSessionTurnWithoutAccountIsRedactedWithTheSessionCredential(t *testing.T) {
+	socket, _, _ := startServe(t, redactionExtension())
+	account := &protocol.Account{ID: "a", Credential: &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: testAccessToken}}
+	open := protocol.Call{Type: protocol.TypeCall, ID: "s", Op: protocol.OpSession, Account: account, Session: &protocol.SessionInfo{Format: protocol.SessionOpenAIResponses}}
+	turn := protocol.Call{Type: protocol.TypeSessionTurn, Request: &llm.Request{Model: "m"}}
+	r := lastReply(t, socket, open, turn)
+	wantRedacted(t, "turn without an account", r, testAccessToken, testDerived)
 }

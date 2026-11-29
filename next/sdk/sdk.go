@@ -387,7 +387,8 @@ func (s *server) session(conn net.Conn, call protocol.Call) {
 	}
 	defer cancel()
 	ctx, _ = withUpstreamInfo(ctx, call)
-	ctx = withRedaction(ctx, newRedaction(accountCredential(call.Account)))
+	sessionRed := newRedaction(accountCredential(call.Account))
+	ctx = withRedaction(ctx, sessionRed)
 	refuse := func(err error) {
 		_ = protocol.WriteFrame(conn, protocol.Reply{Event: errorEvent(ctx, err)})
 	}
@@ -472,7 +473,7 @@ func (s *server) session(conn net.Conn, call protocol.Call) {
 		if f.Request != nil {
 			c.Request = *f.Request
 		}
-		red := newRedaction(accountCredential(f.Account))
+		red := sessionRed.fork(accountCredential(f.Account))
 		out := &Stream{w: conn, red: red}
 		if err := refuseUpstream(f); err != nil {
 			if out.send(llm.Event{Type: llm.EventError, Error: err}) != nil {
@@ -859,6 +860,8 @@ type Stream struct {
 	last    time.Time
 	capture *captureLog
 	red     *redaction
+	body    *protocol.BodyRedactor
+	bodyGen int
 }
 
 func (s *Stream) Send(ev llm.Event) error {
@@ -900,6 +903,18 @@ func (s *Stream) done() bool {
 func (s *Stream) write(ev llm.Event) error {
 	if s.broken {
 		return errors.New("sdk: connection to core is closed")
+	}
+	if ev.Type == llm.EventFinish && s.body != nil {
+		if rest := s.body.Flush(); rest != "" {
+			raw, err := json.Marshal(rest)
+			if err != nil {
+				return err
+			}
+			if err := protocol.WriteFrame(s.w, protocol.Reply{Event: llm.Event{Type: llm.EventNative, Raw: raw}}); err != nil {
+				s.broken = true
+				return err
+			}
+		}
 	}
 	if ev.Terminal() && s.capture != nil {
 		if d := s.capture.take(); d != nil {
@@ -958,11 +973,29 @@ func (s *Stream) StartBody(format, contentType string) error {
 // Body sends the next piece of an endpoint call's reply body, which is text: bytes that are not
 // UTF-8 arrive as U+FFFD.
 func (s *Stream) Body(chunk string) error {
-	raw, err := json.Marshal(chunk)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	raw, err := json.Marshal(s.redactBody(chunk))
 	if err != nil {
 		return err
 	}
-	return s.Send(llm.Event{Type: llm.EventNative, Raw: raw})
+	ev := llm.Event{Type: llm.EventNative, Raw: raw}
+	if err := s.seq.Check(ev); err != nil {
+		return fmt.Errorf("sdk: %w", err)
+	}
+	return s.write(ev)
+}
+
+func (s *Stream) redactBody(chunk string) string {
+	r, gen := s.red.snapshot()
+	lead := ""
+	if s.body == nil || s.bodyGen != gen {
+		if s.body != nil {
+			lead = s.body.Flush()
+		}
+		s.body, s.bodyGen = r.Body(), gen
+	}
+	return lead + s.body.Write(chunk)
 }
 
 // BodyWriter returns a writer that sends what is written to it as body pieces (Body), each as
