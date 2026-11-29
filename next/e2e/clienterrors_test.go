@@ -183,6 +183,7 @@ func TestClientErrorsOfRemovedAndDisabledDoNotNameTheAccount(t *testing.T) {
 			srv.AccessTTL = expiring
 			base := startLeakCore(t, srv)
 			deviceLogin(t, base, srv, loginLabelID)
+			time.Sleep(1200 * time.Millisecond)
 
 			release := srv.BlockRefresh()
 			defer release()
