@@ -139,5 +139,7 @@ func FilePrivate(f *os.File) (bool, error) { return filePrivate(f) }
 func CopyAccess(src, dst string) error { return copyAccess(src, dst) }
 
 // TryLock takes an exclusive lock on f that lasts until f is closed or its process ends. It
-// reports false when another open file holds the lock, in this process or another.
+// reports false when another open file holds the lock, in this process or another. Where the
+// system has neither flock nor LockFileEx (AIX, Solaris, Plan 9, js, wasip1) it takes no lock and
+// reports true.
 func TryLock(f *os.File) (bool, error) { return tryLock(f) }
