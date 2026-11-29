@@ -457,7 +457,7 @@ fn reserved_native_and_other_packages_are_refused_before_the_store() {
             (name, data),
         ]);
         let e = install(&mut c, &a, local("y.tar.gz")).unwrap_err();
-        assert!(e.contains("leaves the package folder"), "{name}: {e}");
+        assert!(e.contains("not a plain relative path"), "{name}: {e}");
     }
     assert!(install(&mut c, b"not gzip", local("z.tar.gz")).is_err());
     assert_eq!(store_names(&d).len(), 1);
@@ -493,7 +493,10 @@ fn links_devices_and_duplicates_are_refused() {
         let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
         gz.write_all(&b.into_inner().unwrap()).unwrap();
         let e = stage(&d, &gz.finish().unwrap(), local("l"), None, &NoRoots).unwrap_err();
-        assert!(e.contains("not a regular file or folder"), "{kind:?}: {e}");
+        assert!(
+            e.contains("is a link, a device or another kind of entry"),
+            "{kind:?}: {e}"
+        );
     }
     let dup = archive(&[
         ("pluxy-extension.json", &m),
@@ -799,7 +802,7 @@ fn windows_device_names_never_reach_the_store() {
         ("pages/NUL.txt", b"x"),
     ]);
     let e = stage(&d, &a, local("w"), None, &NoRoots).unwrap_err();
-    assert!(e.contains("leaves the package folder"), "{e}");
+    assert!(e.contains("Windows cannot hold"), "{e}");
     let a = archive(&[
         ("pluxy-extension.json", &m),
         ("pages/index.html", b"x"),
@@ -821,7 +824,10 @@ fn names_with_a_drive_or_stream_never_reach_the_store() {
             (name, b"x"),
         ]);
         let e = stage(&d, &a, local("w"), None, &NoRoots).unwrap_err();
-        assert!(e.contains("leaves the package folder"), "{name}: {e}");
+        assert!(
+            e.contains("Windows cannot hold") || e.contains("not a plain relative path"),
+            "{name}: {e}"
+        );
     }
     let mut b = tar::Builder::new(Vec::new());
     let mut h = tar::Header::new_gnu();
@@ -841,7 +847,10 @@ fn names_with_a_drive_or_stream_never_reach_the_store() {
     let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     gz.write_all(&b.into_inner().unwrap()).unwrap();
     let e = stage(&d, &gz.finish().unwrap(), local("w"), None, &NoRoots).unwrap_err();
-    assert!(e.contains("leaves the package folder"), "{e}");
+    assert!(
+        e.contains("Windows cannot hold") || e.contains("not a plain relative path"),
+        "{e}"
+    );
     let ui = serde_json::json!({"ui": {"version": 0, "dir": "C:/pages",
         "pages": [{"id": "p", "title": "P", "short": "P", "path": "index.html"}]}});
     let a = archive(&[
@@ -4011,4 +4020,111 @@ fn the_store_passes_no_access_list_on() {
         assert!(!has(p), "{}", p.display());
     }
     done(root);
+}
+
+#[test]
+fn a_store_path_is_refused_for_every_name_windows_refuses() {
+    for name in [
+        "a.html.", "a.html ", "a<b.js", "a|b.js", "a?b.js", "a*b.js", "a\"b.js",
+    ] {
+        assert!(crate::vault::windows_refuses(name), "{name:?}");
+        assert!(!store_path(&format!("pages/{name}")), "{name:?}");
+    }
+}
+
+type Raw<'a> = (&'a str, u32, &'a [u8]);
+
+fn entries_archive(entries: &[Raw]) -> Vec<u8> {
+    let mut b = tar::Builder::new(Vec::new());
+    for (name, mode, data) in entries {
+        let mut h = tar::Header::new_gnu();
+        h.set_path(name).unwrap();
+        h.set_size(data.len() as u64);
+        h.set_mode(*mode);
+        h.set_cksum();
+        b.append(&h, *data).unwrap();
+    }
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    gz.write_all(&b.into_inner().unwrap()).unwrap();
+    gz.finish().unwrap()
+}
+
+#[test]
+fn an_archive_is_unpacked_under_every_rule_the_other_unpackers_hold() {
+    let cases: [(&str, Vec<Raw>, &str); 6] = [
+        (
+            "a trailing dot",
+            vec![("pages/a.html.", 0o644, b"x")],
+            "Windows cannot hold",
+        ),
+        (
+            "an angle bracket",
+            vec![("pages/a<b.js", 0o644, b"x")],
+            "Windows cannot hold",
+        ),
+        (
+            "a short name",
+            vec![("pages/PAGES~1", 0o644, b"x")],
+            "short (8.3) name",
+        ),
+        (
+            "case twins",
+            vec![("pages/a.js", 0o644, b"x"), ("pages/A.js", 0o644, b"y")],
+            "differs only in case",
+        ),
+        (
+            "setuid",
+            vec![("pluxy-extension.json", 0o4755, b"x")],
+            "setuid",
+        ),
+        ("sticky", vec![("pages/x.js", 0o1644, b"x")], "sticky"),
+    ];
+    for (what, entries, want) in cases {
+        let root = temp();
+        let dest = root.join("staged");
+        let e = unpack(&entries_archive(&entries), &dest).unwrap_err();
+        assert!(e.contains(want), "{what}: {e}");
+        done(root);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unpack_never_writes_through_a_link_in_its_folder() {
+    let root = temp();
+    let (dest, outside) = (root.join("staged"), root.join("outside"));
+    fs::create_dir_all(&outside).unwrap();
+    private_dir(&dest).unwrap();
+    std::os::unix::fs::symlink(&outside, dest.join("pages")).unwrap();
+    let archive = entries_archive(&[("pages/index.html", 0o644, b"x")]);
+    assert!(unpack(&archive, &dest).is_err());
+    assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+    done(root);
+}
+
+fn header_only_archive(size: u64) -> Vec<u8> {
+    let mut h = tar::Header::new_ustar();
+    h.set_path("big").unwrap();
+    h.set_entry_type(tar::EntryType::Regular);
+    h.set_mode(0o644);
+    h.set_size(size);
+    h.set_cksum();
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    gz.write_all(h.as_bytes()).unwrap();
+    gz.finish().unwrap()
+}
+
+#[test]
+fn the_header_allowance_is_on_the_stream_and_the_file_bytes_stay_at_the_old_cap() {
+    let policy = archive_policy();
+    assert!(policy.max_stream > MAX_UNPACKED + (1 << 20));
+    let dest = temp();
+    let over = header_only_archive(MAX_UNPACKED + 1);
+    let e = unpack(&over, &dest).unwrap_err();
+    assert!(
+        e.contains(&format!("more than {} MiB", MAX_UNPACKED >> 20)),
+        "{e}"
+    );
+    assert!(fs::read_dir(&dest).unwrap().next().is_none());
+    let _ = fs::remove_dir_all(dest);
 }

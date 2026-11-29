@@ -710,18 +710,18 @@ func TestSetupRefreshesClientStatesForTLS(t *testing.T) {
 
 func TestFirstRunOfAnUpgrade(t *testing.T) {
 	setTestHome(t)
-	start := func(dir string) *Core {
+	firstRun := func(dir string) bool {
 		t.Helper()
 		c, err := Start(Options{ConfigPath: filepath.Join(dir, "config.json"), SafeMode: true})
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(c.Stop)
-		return c
+		defer c.Stop()
+		return c.Status().FirstRun
 	}
 	fresh := t.TempDir()
 	writeTestFile(t, filepath.Join(fresh, "config.json"), safeConfig)
-	if !start(fresh).Status().FirstRun {
+	if !firstRun(fresh) {
 		t.Error("a new install is not on its first run")
 	}
 
@@ -732,19 +732,19 @@ func TestFirstRunOfAnUpgrade(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if start(upgrade).Status().FirstRun {
+	if firstRun(upgrade) {
 		t.Error("an install with packages and no setup.json is on its first run")
 	}
 
 	writeTestFile(t, filepath.Join(upgrade, "state", setupFileName), `{"format": 0, "first_run": true, "found": {}}`)
-	if !start(upgrade).Status().FirstRun {
+	if !firstRun(upgrade) {
 		t.Error("setup.json's first_run was not kept")
 	}
 
 	brokenOnly := t.TempDir()
 	writeTestFile(t, filepath.Join(brokenOnly, "config.json"), safeConfig)
 	writeTestFile(t, filepath.Join(brokenOnly, "credentials", "broken.json"), `{"id":`)
-	if start(brokenOnly).Status().FirstRun {
+	if firstRun(brokenOnly) {
 		t.Error("an install whose only credential file is broken is on its first run")
 	}
 
