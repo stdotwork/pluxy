@@ -103,7 +103,10 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
 - Every upstream HTTP client, including login, refresh and WebSocket handshakes, is wrapped with
   `sdk.Upstream`, created before `sdk.Serve` runs. `TestExtensionUpstreamClients`
   (`next/sdk/upstream_clients_test.go`) enforces it.
-- `sdk.RetryAfter` reads an upstream's `Retry-After`. An error returned as `*llm.Error` sets its
+- `sdk.RetryAfter` reads an upstream's `Retry-After`: seconds, fractions of a second or an HTTP
+  date, at most `sdk.MaxRetryAfter`.
+- `sdk.StatusError` turns an upstream's non-2xx reply into the `*llm.Error`, with an option to
+  refine it for one upstream. An error returned as `*llm.Error` sets its
   code, `Retryable`, `Scope` and `RetryAfterMS`; any other error is sent as `internal`, or
   `cancelled` when the context ended.
 - A `check` handler never generates, and a quota read never spends from the plan.
