@@ -260,7 +260,8 @@ pub(crate) enum Modes {
 pub(crate) struct Policy {
     pub subject: &'static str,
     pub max_entries: usize,
-    pub max_unpacked: u64,
+    pub max_stream: u64,
+    pub max_file_bytes: u64,
     pub windows_names: bool,
     pub modes: Modes,
 }
@@ -347,7 +348,7 @@ pub(crate) fn unpack(
         format!(
             "{} is refused: it unpacks to more than {}",
             policy.subject,
-            mib(policy.max_unpacked)
+            mib(policy.max_file_bytes)
         )
     };
     let unreadable = |e: io::Error| {
@@ -360,7 +361,7 @@ pub(crate) fn unpack(
     let bounded = Bounded {
         inner: flate2::read::GzDecoder::new(archive),
         count: 0,
-        limit: policy.max_unpacked,
+        limit: policy.max_stream,
         over: over.clone(),
     };
     let root = Dir::open(dest).map_err(|e| format!("{}: {e}", dest.display()))?;
@@ -368,6 +369,7 @@ pub(crate) fn unpack(
     let entries = tar.entries().map_err(unreadable)?;
     let mut files = Vec::new();
     let mut spelled: HashMap<String, String> = HashMap::new();
+    let mut file_bytes = 0u64;
     for (n, entry) in entries.enumerate() {
         if n >= policy.max_entries {
             return Err(refuse(format!(
@@ -462,8 +464,9 @@ pub(crate) fn unpack(
                 .map_err(|e| format!("unpacking {shown}: {e}"))?;
             continue;
         }
-        let size = entry.header().size().map_err(unreadable)?;
-        if size > policy.max_unpacked {
+        let size = entry.size();
+        file_bytes = file_bytes.saturating_add(size);
+        if file_bytes > policy.max_file_bytes {
             return Err(too_large());
         }
         let executable = mode & 0o111 != 0;
@@ -563,7 +566,8 @@ mod tests {
         Policy {
             subject: "the archive",
             max_entries: 100,
-            max_unpacked: 1 << 20,
+            max_stream: 1 << 20,
+            max_file_bytes: 1 << 20,
             windows_names: true,
             modes,
         }
@@ -576,23 +580,45 @@ mod tests {
         e
     }
 
+    fn unpacked_names(names: &[&str], policy: &Policy) -> Result<usize, String> {
+        let paths: Vec<String> = names.iter().map(|n| format!("d/{n}")).collect();
+        let entries: Vec<Entry> = paths
+            .iter()
+            .map(|p| (p.as_bytes(), b'0', 0o644, &b"x"[..], ""))
+            .collect();
+        let dest = temp("names");
+        let r = unpack(&targz(&entries)[..], &dest, policy, |_, _| Ok(())).map(|f| f.len());
+        fs::remove_dir_all(&dest).unwrap();
+        r
+    }
+
     #[test]
-    fn names_that_differ_only_in_case_have_one_key() {
+    fn names_that_differ_only_in_case_are_one_name_on_windows() {
+        let policy = strict(Modes::Private);
         for (a, b) in [
             ("\u{3c3}", "\u{3c2}"),
             ("s", "\u{17f}"),
             ("i", "\u{131}"),
             ("\u{3bc}", "\u{b5}"),
+            ("a.txt", "A.TXT"),
         ] {
-            assert_eq!(windows_name_key(a), windows_name_key(b), "{a} {b}");
+            let e = unpacked_names(&[a, b], &policy).unwrap_err();
+            assert!(e.contains("differs only in case"), "{a} {b}: {e}");
         }
-        assert_ne!(windows_name_key("\u{df}"), windows_name_key("ss"));
+        assert_eq!(unpacked_names(&["\u{df}", "ss"], &policy), Ok(2));
+        let elsewhere = Policy {
+            windows_names: false,
+            ..policy
+        };
+        assert_eq!(unpacked_names(&["a.txt", "A.TXT"], &elsewhere), Ok(2));
     }
 
     #[test]
-    fn only_a_name_in_the_form_of_a_short_name_is_one() {
+    fn only_a_name_in_the_form_of_a_short_name_is_refused() {
+        let policy = strict(Modes::Private);
         for name in ["PACKAG~1", "packa~12.tar", "A~1", "AB~123.GZ", "x~0"] {
-            assert!(short_alias(name), "{name}");
+            let e = unpacked_names(&[name], &policy).unwrap_err();
+            assert!(e.contains("short (8.3) name"), "{name}: {e}");
         }
         for name in [
             "packages-long",
@@ -605,7 +631,7 @@ mod tests {
             "index.json",
             "packag~12.tar",
         ] {
-            assert!(!short_alias(name), "{name}");
+            assert_eq!(unpacked_names(&[name], &policy), Ok(1), "{name}");
         }
     }
 
@@ -814,13 +840,64 @@ mod tests {
         );
         assert!(e.contains("more than 2 entries"), "{e}");
         let policy = Policy {
-            max_unpacked: 1 << 20,
+            max_stream: 1 << 20,
+            max_file_bytes: 1 << 10,
+            ..strict(Modes::Private)
+        };
+        let two_kib = vec![0u8; 2 << 10];
+        let e = refused(&[(b"a", b'0', 0o644, &two_kib, "")], &policy);
+        assert!(e.contains("unpacks to more than"), "{e}");
+        let half = vec![0u8; 600];
+        let e = refused(
+            &[
+                (b"a", b'0', 0o644, &half, ""),
+                (b"b", b'0', 0o644, &half, ""),
+            ],
+            &policy,
+        );
+        assert!(e.contains("unpacks to more than"), "{e}");
+        let policy = Policy {
+            max_stream: 1 << 20,
+            max_file_bytes: 1 << 30,
             ..strict(Modes::Private)
         };
         let big = vec![0u8; 2 << 20];
-        let e = refused(&[(b"a", b'0', 0o644, &big, "")], &policy);
-        assert!(e.contains("more than 1 MiB"), "{e}");
         let e = refused(&[(b"d/", b'5', 0o755, &big, "")], &policy);
-        assert!(e.contains("more than 1 MiB"), "{e}");
+        assert!(e.contains("unpacks to more than"), "{e}");
+    }
+
+    fn pax_sized(header_size: u64, pax_size: &str, data: &[u8]) -> Vec<u8> {
+        let mut b = tar::Builder::new(Vec::new());
+        b.append_pax_extensions([("size", pax_size.as_bytes())])
+            .unwrap();
+        let mut h = tar::Header::new_ustar();
+        h.set_path("big").unwrap();
+        h.set_entry_type(tar::EntryType::Regular);
+        h.set_mode(0o644);
+        h.set_size(header_size);
+        h.set_cksum();
+        b.append(&h, data).unwrap();
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        gz.write_all(&b.into_inner().unwrap()).unwrap();
+        gz.finish().unwrap()
+    }
+
+    #[test]
+    fn a_pax_size_is_the_size_of_the_file_for_the_copy_and_the_caps() {
+        let data = vec![7u8; 3000];
+        let archive = pax_sized(5, "3000", &data);
+        let dest = temp("pax");
+        let files = unpack(&archive[..], &dest, &strict(Modes::Private), |_, _| Ok(())).unwrap();
+        assert_eq!(files[0].size, 3000);
+        assert_eq!(fs::read(dest.join("big")).unwrap(), data);
+        fs::remove_dir_all(&dest).unwrap();
+        let small = Policy {
+            max_file_bytes: 1000,
+            ..strict(Modes::Private)
+        };
+        let dest = temp("pax-capped");
+        let e = unpack(&archive[..], &dest, &small, |_, _| Ok(())).unwrap_err();
+        assert!(e.contains("unpacks to more than"), "{e}");
+        fs::remove_dir_all(&dest).unwrap();
     }
 }
