@@ -258,6 +258,7 @@ func TestEveryAccountNeedingSignInTellsClientsToStop(t *testing.T) {
 		Credential: protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-login"}}); err != nil {
 		t.Fatal(err)
 	}
+	store.Close()
 	base := runCore(t, map[string]any{
 		"listen":          "127.0.0.1:0",
 		"client_keys":     []string{clientKey},
