@@ -327,11 +327,9 @@ mod tests {
                 )
             });
             std::thread::sleep(Duration::from_millis(400));
-            assert!(
-                !settling.is_finished(),
-                "the change gave up on a busy connection"
-            );
+            let gave_up = settling.is_finished();
             release_tx.send(()).unwrap();
+            assert!(!gave_up, "the change gave up on a busy connection");
             assert!(settling.join().unwrap().is_some());
         });
         assert!(pending.is_none());
