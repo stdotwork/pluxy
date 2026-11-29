@@ -141,6 +141,10 @@ type Target struct {
 	// Configured, when set, returns the settings object the extension took last, as the
 	// fixture can read it; the attach check then waits for the last of Settings to arrive.
 	Configured func(t *testing.T) json.RawMessage
+	// Closed, when set, reports whether the extension has seen core close its attach connection,
+	// as the fixture can read it (with the Go SDK: the context Configure got has ended). The
+	// attach check then waits for it while a drained extension still serves its calls.
+	Closed func(t *testing.T) bool
 }
 
 const wait = 10 * time.Second
@@ -1259,6 +1263,15 @@ func (k *kit) attach(t *testing.T) {
 		generates(t, g)
 		if st := g.Status(); st.State != host.StateDraining || st.LastError != "" {
 			t.Errorf("after core closed the attach connection: %+v; want it draining, with no error", st)
+		}
+		if k.target.Closed != nil {
+			deadline := time.Now().Add(wait)
+			for !k.target.Closed(t) {
+				if time.Now().After(deadline) {
+					t.Fatalf("the extension did not see its attach connection close within %s of the drain", wait)
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
 		}
 		g.Release()
 		select {

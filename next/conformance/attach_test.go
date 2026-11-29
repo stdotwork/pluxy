@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/internal/host"
@@ -13,6 +14,7 @@ import (
 )
 
 func serveFakeAttach() {
+	var watch sync.Once
 	in, out := int64(InputTokens), int64(OutputTokens)
 	err := sdk.Serve(sdk.Extension{ID: "test/cap", Version: "0.1.0",
 		Generate: func(ctx context.Context, call sdk.Call, s *sdk.Stream) error {
@@ -31,7 +33,14 @@ func serveFakeAttach() {
 			}
 			return s.Finish(llm.Finish{Reason: llm.FinishStop}, &llm.Usage{InputTokens: &in, OutputTokens: &out})
 		},
-		Configure: func(_ context.Context, settings json.RawMessage) error {
+		Configure: func(ctx context.Context, settings json.RawMessage) error {
+			watch.Do(func() {
+				_ = os.Remove("closed.tmp")
+				go func() {
+					<-ctx.Done()
+					_ = os.WriteFile("closed.tmp", nil, 0o644)
+				}()
+			})
 			return os.WriteFile("configured.tmp", settings, 0o644)
 		},
 	})
@@ -49,6 +58,10 @@ func TestAttachCheck(t *testing.T) {
 		Manifest: manifest,
 		Prepare:  func(*testing.T, Scenario) Setup { return Setup{} },
 		Settings: []json.RawMessage{json.RawMessage(`{"n":0}`), json.RawMessage(`{"n":1}`), json.RawMessage(`{"n": 2}`)},
+		Closed: func(*testing.T) bool {
+			_, err := os.Stat(filepath.Join(dir, "closed.tmp"))
+			return err == nil
+		},
 		Configured: func(t *testing.T) json.RawMessage {
 			b, _ := os.ReadFile(filepath.Join(dir, "configured.tmp"))
 			seen = append(seen, string(b))
