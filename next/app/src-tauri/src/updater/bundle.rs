@@ -1,9 +1,9 @@
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 use super::{sha256, MAX_BYTES, MAX_ENTRIES};
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 pub(super) fn tree_digest(root: &Path) -> Result<String, String> {
     let m = fs::symlink_metadata(root).map_err(|e| format!("{}: {e}", root.display()))?;
@@ -106,109 +106,28 @@ pub(super) fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
 }
 
 pub(super) fn unpack(gz: &[u8], into: &Path) -> Result<PathBuf, String> {
-    let refuse = |what: String| Err(format!("The update's archive is refused: {what}."));
-    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(gz));
-    let entries = archive
-        .entries()
-        .map_err(|e| format!("The update is not a .tar.gz archive: {e}"))?;
-    let (mut top, mut count, mut total) = (None::<String>, 0usize, 0u64);
-    for entry in entries {
-        let mut entry = entry.map_err(|e| format!("The update's archive cannot be read: {e}"))?;
-        count += 1;
-        if count > MAX_ENTRIES {
-            return refuse(format!("it holds more than {MAX_ENTRIES} entries"));
-        }
-        let path = entry
-            .path()
-            .map_err(|e| format!("The update's archive cannot be read: {e}"))?
-            .into_owned();
-        let mut parts: Vec<String> = Vec::new();
-        for c in path.components() {
-            match c {
-                Component::Normal(s) => match s.to_str() {
-                    Some(s) => parts.push(s.to_string()),
-                    None => return refuse(format!("{} is not a UTF-8 name", path.display())),
-                },
-                Component::CurDir => {}
-                _ => return refuse(format!("{} is not a plain relative path", path.display())),
-            }
-        }
-        let header = entry.header();
-        let kind = header.entry_type();
-        if parts.is_empty() && kind.is_dir() {
-            continue;
-        }
-        let first = parts.first().cloned().unwrap_or_default();
+    let policy = crate::archive::Policy {
+        subject: "the update's archive",
+        max_entries: MAX_ENTRIES,
+        max_stream: MAX_BYTES,
+        max_file_bytes: MAX_BYTES,
+        windows_names: false,
+        modes: crate::archive::Modes::FromArchive,
+    };
+    let mut top = None::<String>;
+    crate::archive::unpack(gz, into, &policy, |names, _| {
+        let first = &names[0];
         if !first.ends_with(".app") || first.starts_with('.') {
-            return refuse(format!("{} is not inside one app bundle", path.display()));
+            return Err(format!("{} is not inside one app bundle", names.join("/")));
         }
         match &top {
-            None => top = Some(first),
-            Some(t) if *t == first => {}
-            Some(t) => return refuse(format!("it holds both {t} and {first}")),
+            None => top = Some(first.clone()),
+            Some(t) if t == first => {}
+            Some(t) => return Err(format!("it holds both {t} and {first}")),
         }
-        let mode = header
-            .mode()
-            .map_err(|e| format!("The update's archive cannot be read: {e}"))?;
-        if mode & 0o7000 != 0 {
-            return refuse(format!(
-                "{} has a setuid, setgid or sticky bit",
-                path.display()
-            ));
-        }
-        let dest = into.join(parts.join("/"));
-        if kind.is_dir() {
-            match fs::symlink_metadata(&dest) {
-                Ok(m) if m.is_dir() => {}
-                Ok(_) => return refuse(format!("{} is there twice", path.display())),
-                Err(_) => fs::DirBuilder::new()
-                    .recursive(true)
-                    .mode(0o700)
-                    .create(&dest)
-                    .map_err(|e| format!("{}: {e}", dest.display()))?,
-            }
-        } else if kind.is_file() {
-            let size = header
-                .size()
-                .map_err(|e| format!("The update's archive cannot be read: {e}"))?;
-            total = total.saturating_add(size);
-            if total > MAX_BYTES {
-                return refuse(format!("it unpacks to more than {MAX_BYTES} bytes"));
-            }
-            if let Some(parent) = dest.parent() {
-                fs::DirBuilder::new()
-                    .recursive(true)
-                    .mode(0o700)
-                    .create(parent)
-                    .map_err(|e| format!("{}: {e}", parent.display()))?;
-            }
-            let mut w = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&dest)
-                .map_err(|e| {
-                    format!(
-                        "The update's archive is refused: {} ({e}; is it there twice?).",
-                        path.display()
-                    )
-                })?;
-            let n = std::io::copy(&mut (&mut entry).take(size), &mut w)
-                .map_err(|e| format!("{}: {e}", dest.display()))?;
-            if n != size {
-                return refuse(format!("{} is cut short", path.display()));
-            }
-            w.flush().map_err(|e| e.to_string())?;
-            w.set_permissions(fs::Permissions::from_mode((mode & 0o755) | 0o600))
-                .map_err(|e| e.to_string())?;
-        } else {
-            return refuse(format!(
-                "{} is a link, a device or another kind of entry, not a folder or a plain file",
-                path.display()
-            ));
-        }
-    }
-    let top = top.ok_or("The update's archive is refused: it holds no app bundle.")?;
+        Ok(())
+    })?;
+    let top = top.ok_or("the update's archive is refused: it holds no app bundle")?;
     fn open_up(dir: &Path) -> Result<(), String> {
         fs::set_permissions(dir, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
         for e in fs::read_dir(dir).map_err(|e| e.to_string())? {
@@ -548,6 +467,19 @@ pub(crate) mod tests {
         }
         let tmp = temp("refuse-gzip");
         assert!(unpack(b"not gzip", &tmp).is_err());
+        fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    #[test]
+    fn a_link_in_the_staging_folder_is_not_followed() {
+        let tmp = temp("beneath");
+        let (into, outside) = (tmp.join("staging"), tmp.join("outside"));
+        private_new_dir(&into).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, into.join("x.app")).unwrap();
+        let gz = targz(&[(b"x.app/Contents/Info.plist", b'0', 0o644, b"p", "")]);
+        assert!(unpack(&gz, &into).is_err());
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
         fs::remove_dir_all(&tmp).unwrap();
     }
 
