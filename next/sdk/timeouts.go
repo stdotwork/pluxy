@@ -81,6 +81,36 @@ func Retryable(err error) bool {
 	return errors.As(err, &te) && te.retryable
 }
 
+type timeoutRecord struct {
+	mu      sync.Mutex
+	message string
+}
+
+type timeoutRecordKey struct{}
+
+func timeoutRecordFrom(ctx context.Context) *timeoutRecord {
+	r, _ := ctx.Value(timeoutRecordKey{}).(*timeoutRecord)
+	return r
+}
+
+func (r *timeoutRecord) note(e *timeoutError) {
+	if r == nil || !e.retryable {
+		return
+	}
+	r.mu.Lock()
+	r.message = e.Error()
+	r.mu.Unlock()
+}
+
+func (r *timeoutRecord) covers(message string) bool {
+	if r == nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.message != "" && strings.Contains(message, r.message)
+}
+
 func hasTimeouts(info Info) bool {
 	if info.Timeouts != nil {
 		return true
@@ -154,7 +184,14 @@ func (t timeoutTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if isStreamedRequest(req, t.info) {
 		return t.roundTripStreamed(req, headerLimit, idleLimit)
 	}
-	return t.roundTripTotal(req, totalLimit)
+	return t.roundTripTotal(req, t.nonStreamedHeaderLimit(headerLimit), totalLimit)
+}
+
+func (t timeoutTransport) nonStreamedHeaderLimit(headerLimit time.Duration) time.Duration {
+	if t.info.Timeouts == nil || t.info.Timeouts.HeaderMS == nil {
+		return 0
+	}
+	return headerLimit
 }
 
 func (t timeoutTransport) roundTripWithHeaderLimit(req *http.Request, headerLimit time.Duration) (*http.Response, context.Context, context.CancelCauseFunc, error) {
@@ -248,15 +285,18 @@ func (t timeoutTransport) roundTripStreamed(req *http.Request, headerLimit, idle
 	if idleLimit > 0 {
 		parentCtx := req.Context()
 		wrapNormal = func(rc io.ReadCloser) io.ReadCloser {
-			return newIdleTimeoutBody(rc, parentCtx, rtCtx, rtCancel, idleLimit, t.info.AccountID)
+			return newIdleTimeoutBody(rc, parentCtx, rtCtx, rtCancel, idleLimit, t.info.AccountID, timeoutRecordFrom(parentCtx))
 		}
 	}
 	return wrapResponseBody(resp, func() { rtCancel(nil) }, wrapNormal), nil
 }
 
-func (t timeoutTransport) roundTripTotal(req *http.Request, totalLimit time.Duration) (*http.Response, error) {
-	if totalLimit <= 0 {
+func (t timeoutTransport) roundTripTotal(req *http.Request, headerLimit, totalLimit time.Duration) (*http.Response, error) {
+	if totalLimit <= 0 && headerLimit <= 0 {
 		return t.next.RoundTrip(req)
+	}
+	if totalLimit <= 0 {
+		return t.roundTripHeaderOnly(req, headerLimit)
 	}
 	parentCtx := req.Context()
 	totalCtx, totalCancel := context.WithCancelCause(parentCtx)
@@ -268,7 +308,7 @@ func (t timeoutTransport) roundTripTotal(req *http.Request, totalLimit time.Dura
 		accountID: t.info.AccountID,
 	}
 	state.timer = time.AfterFunc(totalLimit, state.fire)
-	resp, _, rtCancel, err := t.roundTripWithHeaderLimit(req.WithContext(totalCtx), 0)
+	resp, _, rtCancel, err := t.roundTripWithHeaderLimit(req.WithContext(totalCtx), headerLimit)
 	state.mu.Lock()
 	te := state.fired
 	if te != nil && parentCtx.Err() == nil {
@@ -329,15 +369,17 @@ type idleTimeoutBody struct {
 	cancel    context.CancelCauseFunc
 	limit     time.Duration
 	accountID string
+	record    *timeoutRecord
 
 	mu     sync.Mutex
 	timer  *time.Timer
 	gen    uint64
 	closed bool
+	read   bool
 	fired  *timeoutError
 }
 
-func newIdleTimeoutBody(rc io.ReadCloser, parentCtx, rtCtx context.Context, cancel context.CancelCauseFunc, limit time.Duration, accountID string) *idleTimeoutBody {
+func newIdleTimeoutBody(rc io.ReadCloser, parentCtx, rtCtx context.Context, cancel context.CancelCauseFunc, limit time.Duration, accountID string, record *timeoutRecord) *idleTimeoutBody {
 	b := &idleTimeoutBody{
 		rc:        rc,
 		parentCtx: parentCtx,
@@ -345,6 +387,7 @@ func newIdleTimeoutBody(rc io.ReadCloser, parentCtx, rtCtx context.Context, canc
 		cancel:    cancel,
 		limit:     limit,
 		accountID: accountID,
+		record:    record,
 	}
 	b.mu.Lock()
 	b.armLocked()
@@ -369,9 +412,10 @@ func (b *idleTimeoutBody) fire(g uint64) {
 		b.mu.Unlock()
 		return
 	}
-	te := &timeoutError{kind: timeoutIdle, limit: b.limit, account: b.accountID}
+	te := &timeoutError{kind: timeoutIdle, limit: b.limit, account: b.accountID, retryable: !b.read}
 	b.fired = te
 	b.mu.Unlock()
+	b.record.note(te)
 	LogTimeout(timeoutIdle, b.accountID, b.limit)
 	b.cancel(te)
 }
@@ -380,6 +424,9 @@ func (b *idleTimeoutBody) Read(p []byte) (int, error) {
 	n, err := b.rc.Read(p)
 	b.mu.Lock()
 	fired := b.fired
+	if n > 0 {
+		b.read = true
+	}
 	switch {
 	case err == io.EOF:
 		if b.timer != nil {
