@@ -43,6 +43,9 @@ type Options struct {
 	Payload         func() *payload.Rules
 	SettingsSecrets func(settings []byte) []string
 
+	controlLimit time.Duration
+	loginLimit   time.Duration
+
 	beforeHandshakeWait func(deadline time.Time)
 	beforeProgramStart  func()
 }
@@ -752,7 +755,8 @@ type output struct {
 	w       io.Writer
 	held    *held
 	prefix  string
-	minting int
+	holds   []int
+	base    int
 	queue   []heldLine
 	size    int
 	dropped int
@@ -764,7 +768,7 @@ func (o *output) line(prefix, text string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	switch cost := len(text) + heldLineCost; {
-	case o.minting == 0:
+	case len(o.holds) == 0:
 		o.write(prefix, text)
 	case o.dropped > 0:
 		o.dropped++
@@ -812,6 +816,7 @@ func (o *output) dropQueue() {
 		}
 		o.leaveOut(len(o.queue), overflowNote)
 	}
+	o.base += len(o.queue)
 	o.queue, o.size = nil, 0
 }
 
@@ -821,22 +826,31 @@ func (o *output) write(prefix, text string) {
 
 func (o *output) hold() (release func()) {
 	o.mu.Lock()
-	o.minting++
+	start := o.base + len(o.queue)
+	o.holds = append(o.holds, start)
 	o.held.pin()
 	o.mu.Unlock()
 	return sync.OnceFunc(func() {
 		o.mu.Lock()
 		defer o.mu.Unlock()
 		defer o.held.unpin()
-		if o.minting--; o.minting > 0 {
-			return
-		}
+		i := slices.Index(o.holds, start)
+		o.holds = slices.Delete(o.holds, i, i+1)
 		r, overflow := o.held.redactor()
 		if overflow {
 			o.dropQueue()
 		}
-		for _, l := range o.queue {
+		n := len(o.queue)
+		if len(o.holds) > 0 {
+			n = max(0, min(n, o.holds[0]-o.base))
+		}
+		for _, l := range o.queue[:n] {
 			fmt.Fprintf(o.w, "%s%s\n", l.prefix, r.String(l.text))
+			o.size -= len(l.text) + heldLineCost
+		}
+		o.queue, o.base = o.queue[n:], o.base+n
+		if len(o.holds) > 0 {
+			return
 		}
 		if o.dropped > 0 {
 			fmt.Fprintf(o.w, "%s(%d lines of output left out)\n", o.prefix, o.dropped)

@@ -35,13 +35,14 @@ func (e *Extension) Login(ctx context.Context, account protocol.Account, login p
 		l.addForms(outboundSecrets(proxy))
 	}
 	l.pieces = l.pieces.add(e.accountPieces(account))
-	conn, lerr := e.dial(ctx)
+	l.limit, l.endLimit = e.limited(ctx, protocol.OpLogin, account.ID)
+	conn, lerr := e.dial(l.limit)
 	if lerr != nil {
 		l.fail(lerr)
 		return l
 	}
 	l.conn = conn
-	l.stop = context.AfterFunc(ctx, func() { conn.Close() })
+	l.stop = context.AfterFunc(l.limit, func() { conn.Close() })
 	l.release = e.out.hold()
 	call := protocol.Call{Type: protocol.TypeCall, ID: e.nextID(), Op: protocol.OpLogin, Account: &account, Login: &login}
 	if err := protocol.WriteFrame(conn, call); err != nil {
@@ -51,11 +52,13 @@ func (e *Extension) Login(ctx context.Context, account protocol.Account, login p
 }
 
 type LoginCall struct {
-	ext     *Extension
-	ctx     context.Context
-	account string
-	conn    net.Conn
-	stop    func() bool
+	ext      *Extension
+	ctx      context.Context
+	limit    context.Context
+	endLimit context.CancelFunc
+	account  string
+	conn     net.Conn
+	stop     func() bool
 
 	wmu      sync.Mutex
 	secrets  map[string]string
@@ -265,6 +268,9 @@ func (l *LoginCall) Close() {
 	if l.conn != nil {
 		l.conn.Close()
 	}
+	if l.endLimit != nil {
+		l.endLimit()
+	}
 	l.endRelease(true)
 }
 
@@ -274,6 +280,9 @@ func (l *LoginCall) fail(e *llm.Error) {
 }
 
 func (l *LoginCall) readError(err error) *llm.Error {
+	if le := l.ext.limitError(l.limit); le != nil {
+		return le
+	}
 	return callError(l.ctx, l.ext, l.redactor(), err)
 }
 
@@ -283,6 +292,8 @@ func (e *Extension) Refresh(ctx context.Context, account protocol.Account) (*pro
 		return nil, perr
 	}
 	redact := protocol.NewRedactor(append(e.holdAccount(account), proxy)...)
+	ctx, cancel := e.limited(ctx, protocol.OpRefresh, account.ID)
+	defer cancel()
 	conn, lerr := e.dial(ctx)
 	if lerr != nil {
 		return nil, lerr
@@ -337,6 +348,9 @@ func (e *Extension) dial(ctx context.Context) (net.Conn, *llm.Error) {
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, "unix", e.socket)
 	if err != nil {
+		if le := e.limitError(ctx); le != nil {
+			return nil, le
+		}
 		if ctx.Err() != nil {
 			return nil, &llm.Error{Code: llm.CodeCancelled, Message: "the call was cancelled"}
 		}
@@ -346,6 +360,9 @@ func (e *Extension) dial(ctx context.Context) (net.Conn, *llm.Error) {
 }
 
 func callError(ctx context.Context, e *Extension, redact *protocol.Redactor, err error) *llm.Error {
+	if le := e.limitError(ctx); le != nil {
+		return le
+	}
 	if ctx != nil && ctx.Err() != nil {
 		return &llm.Error{Code: llm.CodeCancelled, Message: "the call was cancelled"}
 	}
