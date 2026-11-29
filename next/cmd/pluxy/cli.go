@@ -328,13 +328,13 @@ var commands = []command{
 		run: func(x *invocation) error {
 			var r management.PackagesReply
 			return x.call(http.MethodGet, "/packages", nil, nil, &r, func() {
-				rows := [][]string{{"ID", "VERSION", "ENABLED", "STATE", "REGISTRY"}}
+				rows := [][]string{{"ID", "VERSION", "TITLE", "KINDS", "ENABLED", "STATE", "REGISTRY"}}
 				for _, p := range r.Packages {
 					state := p.State
 					if p.Error != "" {
 						state += ": " + p.Error
 					}
-					rows = append(rows, []string{p.ID, p.Version, yesNo(p.Enabled), state, dash(p.Registry)})
+					rows = append(rows, []string{p.ID, p.Version, dash(p.Title), dash(kindsText(p.Kinds, p.Contributions)), yesNo(p.Enabled), state, dash(p.Registry)})
 				}
 				x.table(rows)
 			})
@@ -786,7 +786,7 @@ var commands = []command{
 			})
 		}},
 	usageExportCommand,
-	{words: "theme list", routes: []string{"GET /themes"}, summary: "the selected theme and stored themes",
+	{words: "theme list", routes: []string{"GET /themes"}, summary: "the selected theme, stored themes and the themes of enabled packages",
 		run: func(x *invocation) error {
 			var r management.ThemesReply
 			return x.call(http.MethodGet, "/themes", nil, nil, &r, func() {
@@ -794,14 +794,14 @@ var commands = []command{
 				if len(r.Themes) == 0 {
 					return
 				}
-				rows := [][]string{{"ID", "NAME", "BYTES"}}
+				rows := [][]string{{"ID", "NAME", "BYTES", "SOURCE"}}
 				for _, t := range r.Themes {
-					rows = append(rows, []string{t.ID, dash(t.Name), strconv.Itoa(t.Bytes)})
+					rows = append(rows, []string{t.ID, dash(t.Name), strconv.Itoa(t.Bytes), dash(t.Source)})
 				}
 				x.table(rows)
 			})
 		}},
-	{words: "theme show", args: []string{"id"}, routes: []string{"GET /themes/{publisher}/{name}"}, summary: "a stored theme's JSON",
+	{words: "theme show", args: []string{"id"}, routes: []string{"GET /themes/{publisher}/{name}", "GET /themes/{publisher}/{name}/{theme}"}, summary: "a stored or package theme's JSON",
 		run: func(x *invocation) error {
 			path, err := themeAPIPath(x.args[0])
 			if err != nil {
@@ -858,7 +858,7 @@ var commands = []command{
 			}
 			return nil
 		}},
-	{words: "theme remove", args: []string{"id"}, routes: []string{"DELETE /themes/{publisher}/{name}"}, summary: "remove a stored theme",
+	{words: "theme remove", args: []string{"id"}, routes: []string{"DELETE /themes/{publisher}/{name}", "DELETE /themes/{publisher}/{name}/{theme}"}, summary: "remove a stored theme",
 		run: func(x *invocation) error {
 			path, err := themeAPIPath(x.args[0])
 			if err != nil {
@@ -995,10 +995,26 @@ func checkNewThemeID(id string) error {
 }
 
 func themeAPIPath(id string) (string, error) {
-	if !validThemeID(id) {
-		return "", usageError{fmt.Sprintf("theme ID %q is not valid: write it as publisher/name", id)}
+	if !validThemeID(id) && !validPackageThemeID(id) {
+		return "", usageError{fmt.Sprintf("theme ID %q is not valid: write it as publisher/name, or publisher/name/theme for a package's theme", id)}
 	}
 	return management.ThemePath(id), nil
+}
+
+func validPackageThemeID(id string) bool {
+	i := strings.LastIndexByte(id, '/')
+	return i > 0 && host.ValidID(id[:i]) && validThemePart(id[i+1:])
+}
+
+func kindsText(kinds []string, counts map[string]int) string {
+	parts := make([]string, 0, len(kinds))
+	for _, k := range kinds {
+		if n := counts[k]; n > 0 {
+			k += " (" + strconv.Itoa(n) + ")"
+		}
+		parts = append(parts, k)
+	}
+	return strings.Join(parts, ", ")
 }
 
 func validThemePart(s string) bool {

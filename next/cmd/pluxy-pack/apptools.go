@@ -189,7 +189,8 @@ func packAppTools(root, out, programs string, platforms []string, only string, s
 			fmt.Fprintf(stdout, "%s %s %s\n", tool.manifest.ID, tool.manifest.Version, platform)
 		}
 		if len(release.Artifacts) > 0 {
-			ix.Packages[tool.manifest.ID] = tool.manifest.indexPackage("", tier(tool.manifest.ID), release)
+			ix.Packages[tool.manifest.ID] = indexPackage{Title: tool.manifest.Title, Summary: tool.manifest.Summary, Kind: tool.manifest.Kind,
+				Tier: tier(tool.manifest.ID), Releases: []indexRelease{release}}
 		}
 	}
 	if count == 0 {
