@@ -82,7 +82,7 @@ Once any part of a reply has reached the client, nothing is retried.
 
 ## Extensions
 
-An extension is a separate program core starts. Today every extension is a provider: it takes a
+An extension is a separate program core starts. Today every extension program is a provider: it takes a
 model request, calls one kind of upstream, streams the reply back, and may sign in to accounts and
 renew their credentials. The protocol is [protocol.md](protocol.md). Core starts each extension with
 a cleared environment (`PATH`, the protocol's variables, and `SYSTEMROOT` on Windows) and gives it
@@ -98,13 +98,23 @@ its handshake before core switches to it; the old one finishes its requests. A c
 restarts with backoff and is quarantined after repeated crashes; an idle one is stopped
 ([config.md](config.md) has the numbers). `pluxy serve -safe-mode` starts none.
 
+A package with manifest version 2 can also contribute data, today only themes, and a package with
+nothing but data contributions has no program: core reads and checks its contributions
+(`next/internal/host/contributes.go`), keeps them in the active snapshot while the package is enabled,
+and starts no process for it. Package themes are served beside the stored ones
+(`next/internal/core/managethemes.go`). The guide for package authors is
+[extensions.md](extensions.md).
+
 Each provider extension has its own folder in `next/extensions/`, with its upstream quirks in code
 and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold across providers:
 
 - Every upstream HTTP client, including login, refresh and WebSocket handshakes, is wrapped with
   `sdk.Upstream`, created before `sdk.Serve` runs. `TestExtensionUpstreamClients`
   (`next/sdk/upstream_clients_test.go`) enforces it.
-- `sdk.RetryAfter` reads an upstream's `Retry-After`. An error returned as `*llm.Error` sets its
+- `sdk.RetryAfter` reads an upstream's `Retry-After`: seconds, fractions of a second or an HTTP
+  date, at most `sdk.MaxRetryAfter`.
+- `sdk.StatusError` turns an upstream's non-2xx reply into the `*llm.Error`, with an option to
+  refine it for one upstream. An error returned as `*llm.Error` sets its
   code, `Retryable`, `Scope` and `RetryAfterMS`; any other error is sent as `internal`, or
   `cancelled` when the context ended.
 - A `check` handler never generates, and a quota read never spends from the plan.

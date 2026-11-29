@@ -28,7 +28,7 @@ var (
 		"pa\u017f\u017fword", "api_\u212aey", "\u212aey",
 	}
 	publicFieldNames = []string{
-		"max_tokens", "maxTokens", "max-output-tokens", "token_count_estimate", "prompt_cache_key",
+		"max_tokens", "maxTokens", "max-output-tokens", "max-retry-credentials", "token_count_estimate", "prompt_cache_key",
 		"cache-key", "partition_key", "key_id", "keys", "secretary", "base_url", "model", "kind",
 		"passthrough-headers", "tokenizer", "monkey", "tokens", "api_key_id", "max_token_count", "secret_name",
 		"token_url", "token_type", "private_key_id", "input_token_limit", "promptTokenCount", "value", "pem", "2",

@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.36
+# pluxy extension protocol, version 0.37
 
 This is the contract between the pluxy core and an extension program. Version 0 covers one kind
 of extension, a **provider**: a program that takes a model request from core, calls an upstream
@@ -47,11 +47,11 @@ An extension ships as a folder with a manifest named `pluxy-extension.json`:
 
 | Field | Meaning |
 | --- | --- |
-| `manifest_version` | Version of this manifest format. Version 0 is described here. |
+| `manifest_version` | Version of this manifest format: 0, described here; 1, which adds app contributions; or 2, which adds [contributions](#manifest-version-2). |
 | `id` | Publisher-qualified ID, `publisher/name`: lower-case letters, digits, `-` and `.`. |
 | `version` | The package version, chosen by the publisher: 1 to 64 letters, digits, `.`, `+`, `_` and `-`, starting with a letter or digit. Core compares versions only for equality. |
-| `protocol` | Protocol versions the program speaks. Core picks one it also speaks. |
-| `programs` | Program to run per platform, keyed by Go's `GOOS/GOARCH`. Paths are relative to the manifest's folder and may not leave it. |
+| `protocol` | Protocol versions the program speaks. Core picks one it also speaks. A version 2 manifest with no programs leaves it out. |
+| `programs` | Program to run per platform, keyed by Go's `GOOS/GOARCH`. Paths are relative to the manifest's folder and may not leave it. A version 2 manifest that only contributes data leaves it out. |
 | `ui` | Optional: pages the panel shows for the extension, with their own `version`. Core serves them on a separate origin; `next/internal/pages/pages.go` serves them and `next/ui/kit/extensions/channel.ts` defines the page channel. |
 | `config` | Optional: the schema of the extension's settings, with its own `version`; the panel draws a form from it. `next/internal/extconfig/schema.go` defines what it may hold. |
 | `title` | Since 0.21: the package's name for people, a few words such as `Claude`. One line, at most 80 characters. Core does not need it. `pluxy-pack` refuses to pack without it a provider extension, or an app tool that sets `summary` or `"kind": "client"`. |
@@ -65,11 +65,61 @@ App contributions use manifest version 1 (the desktop app checks them, in `next/
 it changes no provider operation or frame. Core
 refuses app-only packages, and uses only the provider part of a mixed package.
 
+### Manifest version 2
+
+Version 2 lets a package bring more than a provider. A package declares what it adds under
+`contributes`, so core can check it, and show it, before anything runs. Today the one kind of
+contribution is themes. A package may contribute themes and have a provider program too, or
+contribute themes alone, with no program: core then starts no process for it.
+
+```json
+{
+  "manifest_version": 2,
+  "id": "acme/themes",
+  "version": "1.0.0",
+  "title": "Acme themes",
+  "summary": "Two dark themes.",
+  "requires": {"core": "0.40.0"},
+  "contributes": {"themes": ["themes/*.json"]}
+}
+```
+
+Version 2 keeps every field of version 0 except `kind` (core works out a version 2 package's kinds
+from what it declares) and leaves out version 1's `app`, and adds:
+
+| Field | Meaning |
+| --- | --- |
+| `title`, `summary` | Required, as described above. |
+| `requires` | Optional: what the package needs of core. `core` is the oldest core version it runs on, as `1.2.3`; a core older than that refuses to install it (a build with no release version, such as a source build, does not check). Core refuses a `requires` key it does not know. |
+| `permissions` | Optional: the host calls the package will ask for, from `accounts.read`, `quota.read`, `usage.read`, `notify`, `generate` and `routing.write`. Core refuses any other name. No call uses them yet. |
+| `contributes` | What the package adds, by kind. Core refuses a key it does not know, so a misspelled or newer kind is never ignored: `contributes.hooks: this core does not know this kind of contribution (it reads: themes)`. |
+| `protocol`, `programs` | Optional in version 2: a package with neither runs no program and must contribute something. Such a package may not have `ui` or `config`, which need a program. |
+
+| Contribution | Kind | Meaning |
+| --- | --- | --- |
+| `themes` | `theme` | File patterns inside the package folder, such as `themes/*.json`, at most 32 patterns. Every pattern must match at least one file. |
+
+A pattern uses Go's `path.Match` syntax on paths relative to the package folder, with `/` between
+folders; `*` does not cross a `/`. Each file it matches is one theme, named after the file without
+`.json`: the name must be 1 to 64 characters from `a-z`, `0-9` and `-`, and two files may not have
+the same name. Core checks each file as it checks a theme stored with `PUT /themes` (one valid UTF-8
+JSON object, at most 256 KiB) and allows at most 32 themes per package. A theme's ID is the package's
+ID and its name, `<publisher>/<name>/<theme>`. Core lists an enabled package's themes with the stored
+ones and serves them read only; disabling or removing the package takes them away
+([management-api.md](management-api.md#themes)). The author's guide, with a theme package to
+follow step by step, is [extensions.md](extensions.md). The theme files are part of the package's fingerprint, so core
+refuses to load a package whose theme files changed since it was installed.
+
+Core reads manifest versions 0, 1 and 2. A core that does not know version 2 refuses such a
+package, so a package never installs on a core that would drop what it contributes. Versions 0 and
+1 read as before; their `contributes`, `requires` and `permissions`, if present, are ignored.
+
 ### Release archives
 
 A release of a package is published as one archive per platform: a gzip-compressed tar file
 holding the package folder, with `pluxy-extension.json` at the top (no enclosing folder) and the
-program the manifest names for that platform. An archive may hold only regular files and
+program the manifest names for that platform. A package with no program has one archive for every
+platform. An archive may hold only regular files and
 folders: no links, devices or names that leave the folder. Core refuses an archive larger
 than 512 MiB unpacked or with more than 10,000 entries. A file is installed executable when any
 of its execute bits is set in the archive.
@@ -117,17 +167,22 @@ newest first, each pinned to its archives' SHA-256 digests and sizes:
 | `registry_version` | Version of this index format. Version 0 is described here. |
 | `packages` | Packages by ID (the manifest's `id`). |
 | `title`, `summary`, `kind` | Since 0.21, optional: what the package is, as its manifest says ([Package manifest](#package-manifest)). Core shows them in management's `GET /registries`. A title or summary that is not one line within its length, or a kind that is not a lower-case word, makes the index invalid. A kind core does not know is shown as it is. |
+| `kinds` | Since 0.37, optional: every kind the package adds, such as `["provider", "theme"]`; `kind` is then the first of them, for readers that know only `kind`. Each must be a lower-case word. A package whose kinds are all data kinds (today `theme`) may list releases with no `protocol`. |
 | `tier` | Since 0.21, optional: how far the registry vouches for the package. `pick`: offered when a new install is set up; `verified`: reviewed by the registry's maintainers; `unverified`: listed only. Absent means `unverified`. Core shows it and enforces nothing by it. |
 | `releases` | Releases offered, newest first. A release's `version` appears once per package. |
-| `protocol` | Protocol versions the release's program speaks, so core can pick a release it can run before downloading it. |
-| `artifacts` | The release's archives by platform (`GOOS/GOARCH`). |
+| `protocol` | Protocol versions the release's program speaks, so core can pick a release it can run before downloading it. Absent for a package with no program. |
+| `artifacts` | The release's archives by platform (`GOOS/GOARCH`), or under `any` for an archive that holds no program and installs on every platform. Core takes its own platform's archive first, then `any`, and refuses an archive from `any` whose manifest runs a program. |
 | `url` | Where the archive is: relative to the index (a path inside the index's folder for a local index, a URL reference for an HTTPS one) or an absolute `https://` URL. Never plain `http://`. |
 | `sha256` | The archive's SHA-256 digest, in lower-case hex. |
 | `size` | The archive's exact size in bytes. |
 
 Core installs a release only when its archive has exactly `size` bytes and the digest it lists,
-and when the manifest inside has the release's ID and version, a manifest version core reads, a
-protocol version core speaks and a program for core's platform. Core reads at most 8 MiB of an
+and when the manifest inside has the release's ID and version, a manifest version core reads, and,
+for a package with a program, a protocol version core speaks and a program for core's platform.
+A release with no `protocol` installs only when the package's `kinds` are all data kinds and the
+manifest inside runs no program (it has neither `protocol` nor `programs`); any other is refused,
+as an app-only package when its kinds are not all data kinds. A manifest that runs a program never
+installs from an `any` archive. Core reads at most 8 MiB of an
 index. Unknown fields are ignored, so later versions of the format can add optional ones.
 
 Trust: the curated registry lists releases its maintainers reviewed, each pinned by digest; core
@@ -169,14 +224,19 @@ Core waits for the handshake line for 10 seconds by default, counted from when t
 running (the time the system takes to start it does not count). After the line, core sends a
 `describe` call, which keeps to the same deadline, and checks that the reply's `id` matches the
 manifest. These are the only limits on how long starting an extension may take; the work itself is
-bounded by an account's [timeouts](#timeouts) and by [alive frames](#alive-frames).
+bounded by an account's [timeouts](#timeouts), by [alive frames](#alive-frames) and by core's own
+limits on calls that are not streamed (also under [Timeouts](#timeouts)).
 
 Anything the extension writes to stderr goes to core's log, prefixed with the extension ID. Never
 write credentials there. Anything written to stdout after the handshake line is also logged.
 Core removes the credentials it knows of from these lines. While a `refresh` or `login` runs,
-core holds every line and logs them when it ends, so this also covers the credential it returns.
-Core ends a login after 15 minutes; a refresh has no deadline, so one that hangs holds the lines
-until the extension exits. At most 1 MiB is held, counting 64 bytes for each line besides its
+core holds each line that arrives and logs it once every refresh and login that was running when
+the line arrived has ended, so this also covers the credential it returns. A line that arrives when
+none runs is logged at once. When a refresh or login ends without a credential (it fails, times
+out, or the extension stops), the lines that arrived while it ran are left out instead, with notes
+saying so, since core cannot remove a credential it was never given. Core ends a login after 15
+minutes and a refresh after 1 minute (see [Timeouts](#timeouts)), so no line is held longer than 15
+minutes. At most 1 MiB is held, counting 64 bytes for each line besides its
 text; past that, the rest of the held lines are left out, with notes saying so. When more than
 256 credentials are replaced while lines are held, all of the held lines are left out, with notes.
 
@@ -396,7 +456,7 @@ The reply is one frame, then the extension closes the connection: a `quota.resul
 event as for `generate`.
 
 ```json
-{"type": "quota.result", "quota": {"plan": "plus", "limits": [
+{"type": "quota.result", "quota": {"plan": "plus", "plan_tier": "30", "limits": [
   {"id": "five_hour", "label": "5-hour limit", "used_percent": 42, "resets_at": 1794268800, "window_seconds": 18000},
   {"id": "credits", "label": "Credit balance", "remaining": 120, "unit": "credits"}
 ], "raw": {"usage": {...}}}}
@@ -405,6 +465,7 @@ event as for `generate`.
 | Field | Meaning |
 | --- | --- |
 | `plan` | The account's plan, as the provider names it, for people. |
+| `plan_tier` | Optional, since 0.37: where the plan sits on a fixed ladder, highest first: `500`, `200`, `api`, `100`, `80`, `50`, `30`, `10`, `3`, `free`. A subscription is placed by its monthly price in US dollars; `api` is a pay-per-use key; `free` is a free plan. Core drops any other value, and the field from an extension below 0.37, as if it were absent. |
 | `plan_ends_at` | Optional, since 0.10: when the subscription ends, in Unix seconds. Omitted when unknown. |
 | `limits` | The plan's limits: usage windows, allowances and balances. At most 1000. |
 | limit `id` | Names the limit within the extension, the same on every call (`five_hour`, `weekly`). Required, unique in the list. |
@@ -824,6 +885,15 @@ A timeout that fires before any upstream response byte arrives is retry-safe so 
 request to another account, once (a second timeout ends the request, as with `extension_timeout` below); once response headers or reply bytes have arrived, it ends the
 stream or request with an error instead.
 
+Core also bounds the calls that are not streamed itself, for every extension and whatever the
+account's `timeouts` say (`0` does not turn these off): it ends a `refresh`, `models`, `check` or
+`quota` call that has not finished after 1 minute, and a `login` after 15 minutes. It closes the
+call's connection, logs a line that names the call and the account, and fails the call with
+`extension_timeout`. A caller in core may give a call less time, as it does a `check` (30 seconds);
+a `refresh`, `models`, `check` or `quota` call that runs out of that time fails with `cancelled`,
+while a `login` whose deadline runs out, core's or its caller's, fails with `extension_timeout` and
+logs the line.
+
 ## The request
 
 A request is an ordered list of typed items plus options, modelled on the prompt types of Vercel's
@@ -1157,7 +1227,8 @@ Codes an extension sends:
 Codes core produces itself: `extension_crashed` (the connection ended without a terminal event),
 `extension_protocol` (the extension broke a rule above), `extension_unavailable` (the extension is
 not running), `extension_timeout` (since 0.23, the extension sent nothing at all for longer than
-[alive frames](#alive-frames) allow).
+[alive frames](#alive-frames) allow; for any extension, a `login`, `refresh`, `models`, `check` or
+`quota` call ran past core's limit for it, see [Timeouts](#timeouts)).
 
 An error may come after other events, for example when the upstream stream breaks halfway. Core
 then reports it to the client in the client's stream format; it never retries once bytes have
@@ -1280,7 +1351,8 @@ credential renewed waits for that one call. It applies the result only if the st
 not changed since the refresh began (a new login, a removal); otherwise the result is discarded. A
 refresh call is never cancelled because a client stopped waiting (a provider that rotates refresh
 tokens, [RFC 9700 section 4.14](https://www.rfc-editor.org/rfc/rfc9700#section-4.14), may already
-have retired the old one): only core shutting down cancels it. Core renews a credential at its
+have retired the old one): only core shutting down cancels it, or core's 1-minute limit on a refresh
+(see [Timeouts](#timeouts)) ends it. Core renews a credential at its
 `refresh_at` (on the first request after it), before first use when it is an `oauth` credential with
 no `access_token` (core does not send one on a request while the extension can renew it; a renewal
 that returns one counts as giving a credential already due), and when the upstream refuses it with
@@ -1625,7 +1697,7 @@ extension below 0.23 gets none: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.36. An extension reports the minor version it
+raise the minor version: this document is version 0.37. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while.
@@ -1669,4 +1741,5 @@ a new major version, and core keeps speaking old versions for a while.
 | 0.34 | Upstream rate-limit response headers on `response.start` (`response.headers`) and `error` (`error.headers`; [Events](#events), [Errors](#errors)). |
 | 0.35 | Multi-candidate request count (`options.candidate_count`) and candidate reply events (`candidate` event and `candidate` field; [Events](#events)). |
 | 0.36 | Gemini embedding endpoint formats (`gemini.embed_content` and `gemini.batch_embed_contents`; [`endpoint`](#endpoint)). |
+| 0.37 | The quota result's `plan_tier` ([`quota`](#quota)); [manifest version 2](#manifest-version-2) with `requires`, `permissions` and `contributes` (themes), and a [registry index](#registry-index) package's `kinds` and the `any` platform. Only `plan_tier` changes a frame. |
 
