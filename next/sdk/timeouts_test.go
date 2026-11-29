@@ -446,11 +446,82 @@ func TestRetrySafeAfterTheCallsOwnTimerCutTheAttempt(t *testing.T) {
 		{"no timer fired", untouched, &Stream{}, &llm.Error{Code: llm.CodeUpstream, Message: "upstream stream broke: unexpected EOF"}, false},
 	} {
 		in := *tc.err
-		if got := tc.stream.retrySafeTimeout(tc.ctx, &in).Retryable; got != tc.want {
-			t.Errorf("%s: retryable = %t, want %t", tc.name, got, tc.want)
+		got := tc.stream.retrySafeTimeout(tc.ctx, &in)
+		if got.Retryable != tc.want {
+			t.Errorf("%s: retryable = %t, want %t", tc.name, got.Retryable, tc.want)
+		}
+		if got.IsTimeout() != tc.want {
+			t.Errorf("%s: IsTimeout = %t, want %t (route's two-timeouts rule reads it)", tc.name, got.IsTimeout(), tc.want)
 		}
 		if in.Retryable {
 			t.Errorf("%s: retrySafeTimeout changed the error it was given", tc.name)
 		}
+	}
+}
+
+func TestRetrySafeAfterEveryTimerCut(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		stream   bool
+		timeouts *protocol.Timeouts
+		handler  func(w http.ResponseWriter, r *http.Request, release <-chan struct{})
+		want     bool
+	}{
+		{"header timer", true, &protocol.Timeouts{HeaderMS: msPtr(60), IdleMS: msPtr(0)}, func(w http.ResponseWriter, r *http.Request, release <-chan struct{}) { <-release }, true},
+		{"total timer before headers", false, &protocol.Timeouts{HeaderMS: msPtr(0), TotalMS: msPtr(60)}, func(w http.ResponseWriter, r *http.Request, release <-chan struct{}) { <-release }, true},
+		{"total timer after headers", false, &protocol.Timeouts{HeaderMS: msPtr(0), TotalMS: msPtr(60)}, func(w http.ResponseWriter, r *http.Request, release <-chan struct{}) {
+			w.WriteHeader(http.StatusOK)
+			w.(http.Flusher).Flush()
+			<-release
+		}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			release := make(chan struct{})
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { tc.handler(w, r, release) }))
+			defer srv.Close()
+			defer close(release)
+			ctx := callCtx("acct-every-timer", tc.stream, tc.timeouts)
+			c := &http.Client{Transport: Upstream(&http.Transport{})}
+			req, _ := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL, strings.NewReader("{}"))
+			resp, err := c.Do(req)
+			if err == nil {
+				_, err = io.ReadAll(resp.Body)
+				resp.Body.Close()
+			}
+			if err == nil {
+				t.Fatal("expected a timeout")
+			}
+			reworded := &llm.Error{Code: llm.CodeUnavailable, Message: "the provider is not answering"}
+			got := (&Stream{}).retrySafeTimeout(ctx, reworded)
+			if got.Retryable != tc.want || got.IsTimeout() != tc.want {
+				t.Errorf("a handler that rewords the %s: retryable %t, IsTimeout %t, want both %t", tc.name, got.Retryable, got.IsTimeout(), tc.want)
+			}
+		})
+	}
+}
+
+func TestANewRequestSupersedesAnEarlierCut(t *testing.T) {
+	release := make(chan struct{})
+	silent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-release }))
+	defer silent.Close()
+	defer close(release)
+	fine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "ok") }))
+	defer fine.Close()
+	ctx := callCtx("acct-superseded", true, &protocol.Timeouts{HeaderMS: msPtr(60)})
+	c := &http.Client{Transport: Upstream(&http.Transport{})}
+	first, _ := http.NewRequestWithContext(ctx, http.MethodPost, silent.URL, strings.NewReader("{}"))
+	if resp, err := c.Do(first); err == nil {
+		resp.Body.Close()
+		t.Fatal("expected a header timeout")
+	}
+	second, _ := http.NewRequestWithContext(ctx, http.MethodPost, fine.URL, strings.NewReader("{}"))
+	resp, err := c.Do(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	failure := &llm.Error{Code: llm.CodeInvalidRequest, Message: "the provider refused the request"}
+	if got := (&Stream{}).retrySafeTimeout(ctx, failure); got.Retryable || got.IsTimeout() {
+		t.Errorf("a failure after a later request got through: retryable %t, IsTimeout %t, want neither", got.Retryable, got.IsTimeout())
 	}
 }

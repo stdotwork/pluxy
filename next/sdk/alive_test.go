@@ -405,3 +405,39 @@ func (s *upgradedSession) Turn(ctx context.Context, c Call, out *Stream) error {
 }
 func (*upgradedSession) Interrupt(json.RawMessage) {}
 func (s *upgradedSession) Close()                  { s.body.Close() }
+
+type stubTransport func(*http.Request) (*http.Response, error)
+
+func (f stubTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func TestAliveIsSentAtResponseHeadersBeforeTheInterval(t *testing.T) {
+	fakeAliveClock(t)
+	w := &frameWriter{}
+	s := &Stream{w: w}
+	s.startAlive()
+	sink := &aliveSink{}
+	sink.set(s)
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	rt := aliveTransport{sink: sink, next: stubTransport(func(req *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Body: blockingBody{release: release}, Request: req}, nil
+	})}
+	req, _ := http.NewRequest(http.MethodGet, "http://upstream.test", nil)
+	resp, err := rt.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if n := w.count(protocol.TypeAlive); n != 1 {
+		t.Fatalf("%d alive frames when the headers arrived with no time passed and no body, want 1", n)
+	}
+}
+
+type blockingBody struct{ release chan struct{} }
+
+func (b blockingBody) Read([]byte) (int, error) {
+	<-b.release
+	return 0, io.EOF
+}
+
+func (blockingBody) Close() error { return nil }

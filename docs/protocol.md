@@ -826,9 +826,13 @@ seconds would end a slow but healthy request.
 A timeout that fires before any upstream response byte arrives (no response headers, or, for
 `idle_ms`, no body byte) is retry-safe so core can move the request to another account, once (a
 second timeout ends the request, as with `extension_timeout` below). In Go, `sdk.Retryable` reports
-it, and when the SDK's own timer cut a call's attempt before any body byte, the SDK marks
-whatever error the handler then returns as retry-safe, unless the handler has sent an event. Once a response byte has arrived, a timeout ends the stream or request with an error
-instead; a `total_ms` that fires after the response headers is not retry-safe either.
+it. The SDK also records when the timer of any of the three limits cut a call's attempt that way
+(`total_ms` only before the response headers): whatever error the handler then returns is sent as
+code `extension_timeout`, scope `endpoint` and retryable, unless the handler has sent an event or
+has made a later upstream request, so the timeout stays a timeout for core's one-retry rule
+whatever the handler's message says. Once a response byte has arrived, a timeout ends the stream or
+request with an error instead; a `total_ms` that fires after the response headers is not retry-safe
+either.
 
 ## The request
 
@@ -1163,7 +1167,8 @@ Codes an extension sends:
 Codes core produces itself: `extension_crashed` (the connection ended without a terminal event),
 `extension_protocol` (the extension broke a rule above), `extension_unavailable` (the extension is
 not running), `extension_timeout` (since 0.23, the extension sent nothing at all for longer than
-[alive frames](#alive-frames) allow).
+[alive frames](#alive-frames) allow; the Go SDK also sends it for an attempt its own
+[timeout](#timeouts) cut before any response byte).
 
 An error may come after other events, for example when the upstream stream breaks halfway. Core
 then reports it to the client in the client's stream format; it never retries once bytes have
