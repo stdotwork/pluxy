@@ -178,13 +178,13 @@ func PollDevice(ctx context.Context, p DevicePoll) (*protocol.Grant, error) {
 			delay = min(max(interval, after), MaxPollInterval)
 		case slices.Contains(p.PendingStatuses, resp.StatusCode):
 		case resp.StatusCode >= 200 && resp.StatusCode <= 299 && code == "":
+			tokens := tokensIn(body)
+			Redact(ctx, tokens...)
 			g, err := p.Grant(ctx, body)
 			if err != nil {
 				var e *llm.Error
-				if errors.As(err, &e) {
-					return nil, cleaner.clean(e, e.Retryable)
-				}
-				return nil, err
+				retryable := errors.As(err, &e) && e.Retryable
+				return nil, cleaner.with(tokens...).cleanError(err, retryable)
 			}
 			return g, nil
 		default:

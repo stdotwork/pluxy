@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -388,4 +389,46 @@ func TestAPIKeyLoginOptions(t *testing.T) {
 			t.Errorf("err %v, the caller's client sent %d requests, want 1", err, used.Load())
 		}
 	})
+}
+
+func TestAPIKeyLoginCleansPlainCallbackErrors(t *testing.T) {
+	srv := newKeyServer(t, answerStatus(200, `{}`))
+	leaky := func(key string) error { return errors.New("rejected " + key + " and " + url.QueryEscape(key)) }
+	t.Run("a screen", func(t *testing.T) {
+		screen := KeyScreen(func(key string) (*protocol.Grant, error) { return nil, leaky(key) })
+		_, err := APIKeyLogin(context.Background(), keyCall(awkwardKey), modelsProbe(srv.URL), nil, screen)
+		wantNoKey(t, err)
+	})
+	t.Run("a classifier", func(t *testing.T) {
+		classify := func(KeyReply) error { return leaky(awkwardKey) }
+		_, err := APIKeyLogin(context.Background(), keyCall(awkwardKey), modelsProbe(srv.URL), classify)
+		wantNoKey(t, err)
+	})
+	t.Run("a wrapped error keeps its identity when it holds no secret", func(t *testing.T) {
+		classify := func(KeyReply) error { return fmt.Errorf("stopped: %w", context.Canceled) }
+		_, err := APIKeyLogin(context.Background(), keyCall(awkwardKey), modelsProbe(srv.URL), classify)
+		if !errors.Is(err, context.Canceled) || err.Error() != "stopped: context canceled" {
+			t.Errorf("err = %v, want the same error", err)
+		}
+	})
+	t.Run("a wrapped error that holds the key still matches errors.Is", func(t *testing.T) {
+		classify := func(KeyReply) error { return fmt.Errorf("%s: %w", awkwardKey, context.Canceled) }
+		_, err := APIKeyLogin(context.Background(), keyCall(awkwardKey), modelsProbe(srv.URL), classify)
+		wantNoKey(t, err)
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("err = %v, want errors.Is to find the cause", err)
+		}
+	})
+}
+
+func wantNoKey(t *testing.T, err error) {
+	t.Helper()
+	if err == nil {
+		t.Fatal("no error")
+	}
+	for _, leak := range []string{awkwardKey, "AbC", "zyx0987654321", url.QueryEscape(awkwardKey)} {
+		if strings.Contains(err.Error(), leak) {
+			t.Errorf("the error holds %q: %s", leak, err)
+		}
+	}
 }

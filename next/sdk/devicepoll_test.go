@@ -3,6 +3,7 @@ package sdk
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -523,4 +524,55 @@ func TestPollDeviceClient(t *testing.T) {
 	if _, err := PollDevice(context.Background(), devicePoll(base, &w, func(p *DevicePoll) { p.Client = client })); err != nil || used.Load() != 1 {
 		t.Errorf("err %v, the caller's client sent %d requests, want 1", err, used.Load())
 	}
+}
+
+func TestPollDeviceCleansPlainGrantErrors(t *testing.T) {
+	const token = "at+Secret/Token=0123456789abcdef"
+	const refreshToken = "rt-Refresh.Token_9876543210zyxwvu"
+	reply := pollReply{status: 200, body: `{"access_token":"` + token + `","refresh_token":"` + refreshToken + `","token_type":"bearer"}`}
+	var w waitLog
+	leaky := func(context.Context, []byte) (*protocol.Grant, error) {
+		return nil, errors.New("exchange failed for " + pollDeviceCode + " with " + token + " and " + url.QueryEscape(token) + " then " + refreshToken)
+	}
+	base, _ := pollServer(t, reply)
+	_, err := PollDevice(context.Background(), devicePoll(base, &w, func(p *DevicePoll) { p.Grant = leaky }))
+	if err == nil {
+		t.Fatal("no error")
+	}
+	for _, leak := range []string{"Secret/Device", "Code0123456789", "Secret/Token", "Secret%2FToken", "0123456789abcdef", "Refresh.Token", "9876543210zyxwvu"} {
+		if strings.Contains(err.Error(), leak) {
+			t.Errorf("the error holds %q: %s", leak, err)
+		}
+	}
+	t.Run("a wrapped error keeps its identity when it holds no secret", func(t *testing.T) {
+		base, _ := pollServer(t, reply)
+		grant := func(context.Context, []byte) (*protocol.Grant, error) {
+			return nil, fmt.Errorf("stopped: %w", context.Canceled)
+		}
+		_, err := PollDevice(context.Background(), devicePoll(base, &w, func(p *DevicePoll) { p.Grant = grant }))
+		if !errors.Is(err, context.Canceled) || err.Error() != "stopped: context canceled" {
+			t.Errorf("err = %v, want the same error", err)
+		}
+	})
+	t.Run("a wrapped error that holds a secret still matches errors.Is", func(t *testing.T) {
+		base, _ := pollServer(t, reply)
+		grant := func(context.Context, []byte) (*protocol.Grant, error) {
+			return nil, fmt.Errorf("%s: %w", token, context.Canceled)
+		}
+		_, err := PollDevice(context.Background(), devicePoll(base, &w, func(p *DevicePoll) { p.Grant = grant }))
+		if !errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "0123456789abcdef") {
+			t.Errorf("err = %v", err)
+		}
+	})
+	t.Run("the tokens are registered with Redact", func(t *testing.T) {
+		ctx := withRedaction(context.Background(), newRedaction(nil))
+		base, _ := pollServer(t, reply)
+		if _, err := PollDevice(ctx, devicePoll(base, &w)); err != nil {
+			t.Fatal(err)
+		}
+		ev := errorEvent(ctx, errors.New("later failure with "+token+" and "+refreshToken))
+		if strings.Contains(ev.Error.Message, "0123456789abcdef") || strings.Contains(ev.Error.Message, "9876543210zyxwvu") {
+			t.Errorf("a later error of the call holds a token: %q", ev.Error.Message)
+		}
+	})
 }
