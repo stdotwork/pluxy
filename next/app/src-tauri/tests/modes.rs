@@ -595,15 +595,11 @@ fn a_quit_that_gives_up_waiting_still_stops_the_core_when_the_operation_ends() {
         });
         entered.recv_timeout(Duration::from_secs(5)).unwrap();
         conn.stop_when_idle_within(Duration::from_millis(100));
-        assert!(
-            Path::new(&format!("/proc/{pid}")).exists(),
-            "the quit stopped a core the operation still owned"
-        );
-        assert!(
-            conn.long(|_| ()).is_err(),
-            "a new operation started during the quit"
-        );
+        let owned = Path::new(&format!("/proc/{pid}")).exists();
+        let refused = conn.long(|_| ()).is_err();
         release_tx.send(()).unwrap();
+        assert!(owned, "the quit stopped a core the operation still owned");
+        assert!(refused, "a new operation started during the quit");
         operation.join().unwrap().unwrap();
     });
     assert_eq!(conn.grab().core_pid(), None, "the core outlived the quit");
@@ -632,14 +628,16 @@ fn the_view_of_a_long_operation_shows_a_core_exit_seen_during_it() {
             })
         });
         entered.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert!(Command::new("kill")
+        let killed = Command::new("kill")
             .args(["-KILL", &pid.to_string()])
             .status()
-            .unwrap()
-            .success());
-        assert!(gone(pid));
-        assert_eq!(conn.grab().core_exited(), None);
+            .map(|s| s.success());
+        let died = gone(pid);
+        let seen = conn.grab().core_exited();
         release_tx.send(()).unwrap();
+        assert!(killed.unwrap());
+        assert!(died);
+        assert_eq!(seen, None);
         operation.join().unwrap().unwrap()
     });
     let (_, view, plan) = view;
