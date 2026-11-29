@@ -183,8 +183,22 @@ func TestCrashesOlderThanTheWindowDoNotQuarantine(t *testing.T) {
 	g, _, _ := prepareCrashy(t, p)
 	crashAndWait(t, g, StateActive)
 	crashAndWait(t, g, StateActive)
-	if s := g.Status(); s.Crashes != 1 {
-		t.Errorf("after two crashes 400ms apart with a 300ms window: %+v; want 1 crash counted", s)
+	if s := g.Status(); s.State != StateActive || s.Restarts != 2 {
+		t.Errorf("after two crashes 400ms apart with a 300ms window: %+v; want it restarted twice and running", s)
+	}
+}
+
+func TestCrashCountForgetsCrashesOlderThanTheWindow(t *testing.T) {
+	p := DefaultPolicy()
+	p.IdleStop, p.RestartBackoff, p.RestartBackoffMax, p.QuarantineAfter, p.StableAfter = 0, 5*time.Millisecond, 5*time.Millisecond, 3, 300*time.Millisecond
+	g, _, _ := prepareCrashy(t, p)
+	crashAndWait(t, g, StateActive)
+	if n := g.Status().Crashes; n != 1 {
+		t.Fatalf("right after a crash: %d crashes counted, want 1", n)
+	}
+	time.Sleep(400 * time.Millisecond)
+	if s := g.Status(); s.Crashes != 0 || s.State != StateActive {
+		t.Errorf("a program that has run longer than its 300ms window since its crash: %+v; want 0 crashes counted", s)
 	}
 }
 
@@ -260,6 +274,26 @@ func TestStopEndsTheExtensionsChildren(t *testing.T) {
 	}
 }
 
+func killOwnGroup() {
+	t := processTree{pgid: syscall.Getpgrp()}
+	t.kill()
+	fmt.Print("survived")
+}
+
+func TestTreeKillSparesCoresOwnGroup(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(self)
+	cmd.Env = []string{protocol.EnvExtensionID + "=hosttest/kill-own-group"}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	out, err := cmd.Output()
+	if err != nil || string(out) != "survived" {
+		t.Fatalf("a process whose tree records its own group killed itself: %v, output %q", err, out)
+	}
+}
+
 func waitGone(t *testing.T, pid int) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -289,23 +323,24 @@ func TestStartRemovesStaleExtensionFolders(t *testing.T) {
 		}
 		return d
 	}
-	empty := mk("pluxy-ext-empty")
-	dead := mk("pluxy-ext-dead")
+	empty := mk("pluxy-ext-1111")
+	dead := mk("pluxy-ext-2222")
 	ln, err := net.Listen("unix", filepath.Join(dead, "ext.sock"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	ln.(*net.UnixListener).SetUnlinkOnClose(false)
 	ln.Close()
-	live := mk("pluxy-ext-live")
+	live := mk("pluxy-ext-3333")
 	ln, err = net.Listen("unix", filepath.Join(live, "ext.sock"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer ln.Close()
-	young := mk("pluxy-ext-young")
+	young := mk("pluxy-ext-4444")
+	notes := mk("pluxy-ext-notes")
 	other := mk("other-old")
-	for _, d := range []string{empty, dead, live, other} {
+	for _, d := range []string{empty, dead, live, other, notes} {
 		if err := os.Chtimes(d, old, old); err != nil {
 			t.Fatal(err)
 		}
@@ -319,7 +354,7 @@ func TestStartRemovesStaleExtensionFolders(t *testing.T) {
 	for _, tc := range []struct {
 		dir  string
 		gone bool
-	}{{empty, true}, {dead, true}, {live, false}, {young, false}, {other, false}, {ext.dir, false}} {
+	}{{empty, true}, {dead, true}, {live, false}, {young, false}, {other, false}, {notes, false}, {ext.dir, false}} {
 		_, err := os.Stat(tc.dir)
 		if gone := errors.Is(err, os.ErrNotExist); gone != tc.gone {
 			t.Errorf("%s: removed %t, want %t", filepath.Base(tc.dir), gone, tc.gone)

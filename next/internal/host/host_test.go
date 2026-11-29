@@ -156,6 +156,10 @@ func fakeExtension(mode string) {
 		echoPieces()
 		return
 	}
+	if mode == "kill-own-group" {
+		killOwnGroup()
+		return
+	}
 	if mode == "crashy" || mode == "crashy-with-child" {
 		crashyExtension(mode == "crashy-with-child")
 		return

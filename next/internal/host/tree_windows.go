@@ -3,9 +3,7 @@
 package host
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"os/exec"
 	"sync"
 	"syscall"
@@ -16,7 +14,6 @@ const (
 	jobObjectExtendedLimitInfoClass = 9
 	jobObjectLimitKillOnJobClose    = 0x2000
 	processSetQuota                 = 0x0100
-	wsaeconnrefused                 = syscall.Errno(10061)
 )
 
 var (
@@ -103,10 +100,4 @@ func (t *processTree) release() {
 		_ = syscall.CloseHandle(t.job)
 		t.job = 0
 	}
-}
-
-func ownedByMe(fs.FileInfo) bool { return true }
-
-func refused(err error) bool {
-	return errors.Is(err, wsaeconnrefused)
 }
