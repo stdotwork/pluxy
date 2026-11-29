@@ -7,6 +7,7 @@ with Bun's bundler. It has two builds: the panel (`panel/`, embedded in core and
 | Folder | What it holds |
 | --- | --- |
 | `kit/` | What both builds share: `host.ts` (the `Host` interface a build implements), `api/` (management API calls by area), `strings.ts`, `privacy.ts`, `ui.tsx`, `parts/`, `shell.tsx`, `frame.tsx`, `destinations.ts` (`PageDef`), `kit.css`, `theme/`, `extensions/`, `pages/` (core's pages, listed in `pages/core.ts`) |
+| `kit/base/` | The base components new pages are built from (buttons, pills and plan pills, rows, settings groups, meters and pooled bars, popover, dialog, toasts, tabs, switches, empty and loading states, raw panes), their styles in `@layer kit`, and the maths behind them (`tiers.ts`, `pool.ts`, `when.ts`, `loading.ts`, `toasts.ts`). `e2e/specimen/base.tsx` shows each one in every state |
 | `panel/` | The browser build: `main.tsx`, `browserHost.ts` (the kit's host in a browser), `status.ts` |
 | `themes/` | The built-in theme files ([README](themes/README.md)) |
 | `extension-pages/` | `pluxy-page.js`, the module an extension's page loads ([README](extension-pages/README.md)) |
