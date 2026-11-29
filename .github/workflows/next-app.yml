@@ -23,7 +23,7 @@ concurrency:
   # A literal name: called from ci.yml, github.workflow is the caller's name, the same for every
   # workflow it calls.
   group: next-app-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
