@@ -128,6 +128,10 @@ func (b *builder) start(r *llm.ResponseInfo) {
 
 func (b *builder) lose(path, detail string) { b.note(llm.LossDropped, path, detail) }
 
+func (b *builder) loseUnstarted(ev llm.Event) {
+	b.lose("output["+strconv.Itoa(ev.Index)+"]", "a "+string(ev.Type)+" event for an item that never started")
+}
+
 func (b *builder) note(kind, path, detail string) {
 	if b.lost[path] || len(b.losses) > llm.MaxLosses {
 		return
@@ -593,6 +597,10 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		return s.emit("response.output_item.added", obj{"output_index": it.out, "item": b.callItem(it, "in_progress", false)})
 	case llm.EventTextDelta, llm.EventReasoningDelta, llm.EventToolInputDelta:
 		it := b.items[ev.Index]
+		if it == nil {
+			b.loseUnstarted(ev)
+			return nil
+		}
 		it.text.WriteString(ev.Delta)
 		switch it.kind {
 		case llm.ItemMessage:
@@ -614,13 +622,16 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		}
 		return s.emit("response.function_call_arguments.delta", obj{"output_index": it.out, "item_id": it.id, "delta": ev.Delta})
 	case llm.EventItemEnd:
-		if it := b.items[ev.Index]; it != nil {
-			if ev.Opaque != nil {
-				it.opaque = ev.Opaque.Data
-			}
-			if len(ev.Citations) > 0 {
-				it.citations = ev.Citations
-			}
+		it := b.items[ev.Index]
+		if it == nil {
+			b.loseUnstarted(ev)
+			return nil
+		}
+		if ev.Opaque != nil {
+			it.opaque = ev.Opaque.Data
+		}
+		if len(ev.Citations) > 0 {
+			it.citations = ev.Citations
 		}
 		s.pending = append(s.pending, ev.Index)
 		return nil
@@ -841,10 +852,13 @@ func (a *Aggregator) Add(ev llm.Event) {
 	case llm.EventTextDelta, llm.EventReasoningDelta, llm.EventToolInputDelta:
 		if it := b.items[ev.Index]; it != nil {
 			it.text.WriteString(ev.Delta)
+		} else {
+			b.loseUnstarted(ev)
 		}
 	case llm.EventItemEnd:
 		it := b.items[ev.Index]
 		if it == nil {
+			b.loseUnstarted(ev)
 			return
 		}
 		it.done = b.deliverable(it)

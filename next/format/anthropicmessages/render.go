@@ -411,7 +411,8 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 	case llm.EventTextDelta, llm.EventReasoningDelta, llm.EventToolInputDelta:
 		blk := s.blocks[ev.Index]
 		if blk == nil {
-			return unstartedBlock(ev)
+			b.loseUnstarted(ev)
+			return nil
 		}
 		if ev.Index != s.active {
 			blk.held.WriteString(ev.Delta)
@@ -421,7 +422,8 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 	case llm.EventItemEnd:
 		blk := s.blocks[ev.Index]
 		if blk == nil {
-			return unstartedBlock(ev)
+			b.loseUnstarted(ev)
+			return nil
 		}
 		blk.signature = b.upstreamData(ev)
 		if len(ev.Citations) > 0 {
@@ -474,8 +476,8 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 	return nil
 }
 
-func unstartedBlock(ev llm.Event) error {
-	return fmt.Errorf("a %s event for item %d, which has not started", ev.Type, ev.Index)
+func (b *builder) loseUnstarted(ev llm.Event) {
+	b.lose(fmt.Sprintf("content[%d]", ev.Index), fmt.Sprintf("a %s event for an item that never started", ev.Type))
 }
 
 type aggBlock struct {
@@ -539,6 +541,8 @@ func (a *Aggregator) Add(ev llm.Event) {
 		if blk := a.blocks[ev.Index]; blk != nil {
 			blk.signature = sig
 			a.meter.Built(replysize.Text(blk.signature))
+		} else {
+			b.loseUnstarted(ev)
 		}
 	case llm.EventMedia:
 		if b.upFormat != format && ev.Media != nil {
@@ -573,7 +577,12 @@ func (a *Aggregator) Add(ev llm.Event) {
 }
 
 func (a *Aggregator) collect(ev llm.Event) {
-	if blk := a.blocks[ev.Index]; blk != nil && a.acc.message == nil {
+	blk := a.blocks[ev.Index]
+	if blk == nil {
+		a.b.loseUnstarted(ev)
+		return
+	}
+	if a.acc.message == nil {
 		blk.text.WriteString(ev.Delta)
 	}
 }
