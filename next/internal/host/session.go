@@ -58,6 +58,7 @@ func (e *Extension) OpenSession(ctx context.Context, account protocol.Account, i
 	}
 	e.resolveTimeouts(&account, true)
 	creds := append(e.holdAccount(account), proxy)
+	redact := e.redactorFor("account "+account.ID, creds...)
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, "unix", e.socket)
 	if err != nil {
@@ -71,12 +72,12 @@ func (e *Extension) OpenSession(ctx context.Context, account protocol.Account, i
 	call := protocol.Call{Type: protocol.TypeCall, ID: e.nextID(), Op: protocol.OpSession, Account: &account, Session: &info}
 	if err := protocol.WriteFrame(conn, call); err != nil {
 		conn.Close()
-		return nil, e.sessionReadError(ctx, protocol.NewRedactor(creds...), err)
+		return nil, e.sessionReadError(ctx, redact, err)
 	}
 	var reply protocol.Reply
 	if err := protocol.ReadFrame(conn, &reply); err != nil {
 		conn.Close()
-		return nil, e.sessionReadError(ctx, protocol.NewRedactor(creds...), err)
+		return nil, e.sessionReadError(ctx, redact, err)
 	}
 	switch reply.Type {
 	case protocol.TypeSessionReady:
@@ -85,11 +86,11 @@ func (e *Extension) OpenSession(ctx context.Context, account protocol.Account, i
 		if reply.Error == nil {
 			return nil, e.protocolError("an error frame without an error")
 		}
-		ev := e.normalizeEvent(e.accountPieces(account).event(protocol.NewRedactor(creds...).Event(reply.Event)))
+		ev := e.normalizeEvent(e.accountPieces(account).event(redact.Event(reply.Event)))
 		return nil, ev.Error
 	default:
 		conn.Close()
-		return nil, e.protocolError(fmt.Sprintf("a session call was answered with %q", protocol.NewRedactor(creds...).String(reply.Type)))
+		return nil, e.protocolError(fmt.Sprintf("a session call was answered with %q", redact.String(reply.Type)))
 	}
 	if !stop() {
 		return nil, &llm.Error{Code: llm.CodeCancelled, Message: "the request was cancelled"}
@@ -215,7 +216,7 @@ func (s *Session) Turn(ctx context.Context, account protocol.Account, req llm.Re
 	}
 	s.pieces = s.pieces.add(s.ext.accountPieces(account))
 	s.running = true
-	t.redact = protocol.NewRedactor(s.creds...)
+	t.redact = s.ext.redactorFor("session "+s.accountID, s.creds...)
 	t.pieces = slices.Clone(s.pieces)
 	s.mu.Unlock()
 
