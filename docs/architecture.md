@@ -12,6 +12,7 @@ folder is named.
 | `next/cmd/pluxy` | The `pluxy` program: `serve` runs core, every other command calls the management API |
 | `next/cmd/pluxy-pack` | Packs extensions into release archives and a registry index (`-out <dir>` writes `<dir>/bundled/index.json`) |
 | `next/cmd/pluxy-bench` | The latency and memory benchmark; `-check` is the CI budget check |
+| `next/cmd/pluxy-commentcheck` | The CI check that fails a change adding a comment `AGENTS.md` does not allow (`make comment-check`) |
 | `next/internal/` | Core's packages (below) |
 | `next/llm` | The internal request and event model every format translates to and from |
 | `next/format/` | One package per client API format: `openaichat`, `openairesponses`, `anthropicmessages`, `geminigenerate` |

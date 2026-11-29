@@ -59,6 +59,7 @@ jobs:
       next-app-tools-platforms: ${{ steps.paths.outputs.next-app-tools-platforms }}
       next-app-tools-wsl: ${{ steps.paths.outputs.next-app-tools-wsl }}
       next-app-tools-pack: ${{ steps.paths.outputs.next-app-tools-pack }}
+      comment-check: ${{ steps.paths.outputs.comment-check }}
       # Whether next-app.yml runs its native shards: see FULL below.
       next-app-native: ${{ steps.paths.outputs.full }}
     steps:
@@ -96,6 +97,7 @@ jobs:
           echo "$(tr -cd '\0' < "$RUNNER_TEMP/changed" | wc -c) changed files"
           declare -A run=()
           for w in next-ci next-app next-app-platforms next-app-tools-platforms next-app-tools-wsl next-app-tools-pack; do run[$w]=false; done
+          run[comment-check]=true
           native=false
           while IFS= read -r -d '' path; do
             case $path in
@@ -259,6 +261,12 @@ jobs:
     if: github.event_name == 'pull_request'
     uses: ./.github/workflows/pr-checks.yml
 
+  comment-check:
+    name: Comment check
+    needs: changes
+    if: needs.changes.outputs.comment-check == 'true'
+    uses: ./.github/workflows/comment-check.yml
+
   # The required check. It runs even when the run is cancelled (always()), so a cancelled run
   # fails it instead of leaving it skipped, which would count as passing. It passes only when
   # the changes job passed and every workflow it chose passed; a workflow it did not choose
@@ -275,6 +283,7 @@ jobs:
       - next-app-platforms
       - next-app-tools-platforms
       - next-app-tools-pack
+      - comment-check
     # As changes: PLUXY_GATE_RUNNER in a merge group.
     runs-on: ${{ github.event_name == 'merge_group' && vars.PLUXY_GATE_RUNNER && fromJSON(vars.PLUXY_GATE_RUNNER) || 'ubuntu-latest' }}
     permissions:
