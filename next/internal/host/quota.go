@@ -23,6 +23,8 @@ func (e *Extension) Quota(ctx context.Context, account protocol.Account) (*proto
 		return nil, perr
 	}
 	redact := protocol.NewRedactor(append(e.holdAccount(account), proxy)...)
+	ctx, cancel := e.limited(ctx, protocol.OpQuota, account.ID)
+	defer cancel()
 	conn, lerr := e.dial(ctx)
 	if lerr != nil {
 		return nil, lerr
