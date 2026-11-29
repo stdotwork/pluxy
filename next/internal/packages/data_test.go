@@ -128,3 +128,36 @@ func TestIndexKindsMustBeWords(t *testing.T) {
 		t.Fatalf("index with a kind that is not a word: %v", err)
 	}
 }
+
+func TestFetchRefusesProgramsInDataReleases(t *testing.T) {
+	m := themeManifest(func(m map[string]any) {
+		m["protocol"] = []int{0}
+		m["programs"] = map[string]string{Platform: "bin/ext"}
+	})
+	arc := archive(t, []entry{{name: "pluxy-extension.json", body: m}, {name: "bin/ext", body: "#!/bin/sh\n"}, {name: "themes/a.json", body: `{}`}})
+	for _, platform := range []string{AnyPlatform, Platform} {
+		pkg := Package{Kinds: []string{KindTheme}, Releases: []Release{{Version: "1.0.0",
+			Artifacts: map[string]Artifact{platform: {URL: "ext.tar.gz", SHA256: digest(arc), Size: int64(len(arc))}}}}}
+		in, root := installer(t, themeRegistry(t, arc, pkg))
+		_, err := in.Fetch(context.Background(), Request{ID: "test/ext"})
+		if !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "with no protocol, as a package with no program, but its manifest runs a program") {
+			t.Errorf("under %s: %v", platform, err)
+		}
+		if entries, _ := os.ReadDir(filepath.Join(root, stagingDir)); len(entries) != 0 {
+			t.Errorf("under %s: staging left %v", platform, entries)
+		}
+		if _, err := os.Stat(filepath.Join(root, "test")); !os.IsNotExist(err) {
+			t.Errorf("under %s: installed files: %v", platform, err)
+		}
+	}
+}
+
+func TestFetchRefusesProviderFromAnyArchive(t *testing.T) {
+	arc := archive(t, good())
+	pkg := Package{Releases: []Release{{Version: "1.0.0", Protocol: []int{0},
+		Artifacts: map[string]Artifact{AnyPlatform: {URL: "ext.tar.gz", SHA256: digest(arc), Size: int64(len(arc))}}}}}
+	in, _ := installer(t, themeRegistry(t, arc, pkg))
+	if _, err := in.Fetch(context.Background(), Request{ID: "test/ext"}); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "under the platform any, which is only for packages with no program") {
+		t.Fatalf("a provider under any: %v", err)
+	}
+}

@@ -657,7 +657,7 @@ func (c *Core) publish(next, prev *snapshot, hash string) {
 		log.Printf("logs: %v", err)
 	}
 	c.mu.Lock()
-	c.cur.Store(next)
+	c.themes.swap(func() { c.cur.Store(next) }, next.themes)
 	c.active = Revision{Revision: next.revision, Hash: hash, At: time.Now()}
 	c.desired.Error = ""
 	var old []*host.Managed
@@ -670,9 +670,6 @@ func (c *Core) publish(next, prev *snapshot, hash string) {
 	}
 	c.draining = append(c.draining, old...)
 	c.mu.Unlock()
-	if prev != nil {
-		c.themes.dropCurrent(goneThemes(prev.themes, next.themes))
-	}
 	if prev == nil && c.routing != nil {
 		c.loadRouting(c.routing)
 	}

@@ -67,16 +67,6 @@ func packageThemes(pkg string, themes []host.Theme) []packageTheme {
 	return out
 }
 
-func goneThemes(before, after []packageTheme) []string {
-	var gone []string
-	for _, t := range before {
-		if !slices.ContainsFunc(after, func(a packageTheme) bool { return a.ID == t.ID }) {
-			gone = append(gone, t.ID)
-		}
-	}
-	return gone
-}
-
 func (s *themeStore) packageTheme(id string) (packageTheme, bool) {
 	if s.packaged == nil {
 		return packageTheme{}, false
@@ -446,29 +436,27 @@ func (s *themeStore) list() (management.ThemesReply, error) {
 	return reply, nil
 }
 
-func (s *themeStore) dropCurrent(ids []string) {
-	if len(ids) == 0 {
-		return
-	}
+func (s *themeStore) swap(store func(), themes []packageTheme) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	store()
 	top, err := s.openTop(false)
 	if err != nil {
 		return
 	}
 	defer top.Close()
 	cur := s.readCurrentLocked(top)
-	if !slices.Contains(ids, cur) {
+	if !validPackageThemeID(cur) || slices.ContainsFunc(themes, func(t packageTheme) bool { return t.ID == cur }) {
 		return
 	}
 	if err := top.Remove(themeCurrentFile); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		log.Printf("themes: clearing the selected theme %s, whose package is gone: %v", cur, err)
+		log.Printf("themes: clearing the selected theme %s, whose package is not loaded: %v", cur, err)
 		return
 	}
 	if err := private.SyncDir(top); err != nil {
 		log.Printf("themes: clearing the selected theme %s: %v", cur, err)
 	}
-	log.Printf("themes: the selected theme %s came from a package that is gone; the default theme is selected", cur)
+	log.Printf("themes: the selected theme %s comes from a package that is not loaded; the default theme is selected", cur)
 }
 
 func (s *themeStore) get(pub, name string) ([]byte, error) {
@@ -547,9 +535,10 @@ func (s *themeStore) put(pub, name, themeName string, raw []byte) (management.Th
 		return management.ThemeSummary{}, err
 	}
 	return management.ThemeSummary{
-		ID:    pub + "/" + name,
-		Name:  themeName,
-		Bytes: len(raw),
+		ID:     pub + "/" + name,
+		Name:   themeName,
+		Bytes:  len(raw),
+		Source: themeSourceStored,
 	}, nil
 }
 

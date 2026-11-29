@@ -723,8 +723,9 @@ A theme is a JSON object. Core stores user-added themes and the selected theme's
 built-in themes (`pluxy/default`, `pluxy/paper`, `pluxy/terminal`) are held by the UI, not by core.
 An enabled package can also bring themes ([`docs/extensions.md`](extensions.md)). A package theme's
 ID is the package's ID and the theme's name, `<publisher>/<name>/<theme>`, such as
-`acme/themes/dusk`; it is read only, and it is gone once the package is disabled or removed. When the
-selected theme was one of them, the selection is cleared, so the default theme is used.
+`acme/themes/dusk`; it is read only, and it is gone once the package is disabled or removed, or
+fails to load at a start or reload. Whenever core switches to a new config revision, a selected
+package theme that is no longer listed is cleared, so the default theme is used.
 
 | Call | What it does |
 | --- | --- |

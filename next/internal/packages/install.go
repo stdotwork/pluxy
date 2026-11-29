@@ -41,8 +41,10 @@ type Request struct {
 
 type Staged struct {
 	Installed
-	in  *Installer
-	dir string
+	in       *Installer
+	dir      string
+	listed   []int
+	platform string
 }
 
 func (in *Installer) Fetch(ctx context.Context, req Request) (*Staged, error) {
@@ -60,7 +62,7 @@ func (in *Installer) Fetch(ctx context.Context, req Request) (*Staged, error) {
 	if err != nil {
 		return nil, err
 	}
-	rel, art, err := ix.pick(req.ID, req.Version, in.Protocols, Platform)
+	rel, art, platform, err := ix.pick(req.ID, req.Version, in.Protocols, Platform)
 	if err != nil {
 		return nil, fmt.Errorf("registry %s: %w", reg.Name, err)
 	}
@@ -79,7 +81,8 @@ func (in *Installer) Fetch(ctx context.Context, req Request) (*Staged, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Staged{in: in, dir: dir, Installed: Installed{ID: req.ID, Version: rel.Version, Registry: reg.Name, URL: loc, SHA256: art.SHA256}}
+	s := &Staged{in: in, dir: dir, listed: rel.Protocol, platform: platform,
+		Installed: Installed{ID: req.ID, Version: rel.Version, Registry: reg.Name, URL: loc, SHA256: art.SHA256}}
 	if err := s.fetch(ctx, client, art); err != nil {
 		s.Discard()
 		return nil, fmt.Errorf("%s %s from registry %s: %w", req.ID, rel.Version, reg.Name, err)
@@ -253,6 +256,12 @@ func (s *Staged) check(dir string) error {
 		return fmt.Errorf("%w: %s %s needs core %s or later; this core is %s", ErrRefused, m.ID, m.Version, want, s.in.CoreVersion)
 	}
 	if m.Runs() {
+		if len(s.listed) == 0 {
+			return fmt.Errorf("%w: the registry lists %s %s with no protocol, as a package with no program, but its manifest runs a program", ErrRefused, m.ID, m.Version)
+		}
+		if s.platform == AnyPlatform {
+			return fmt.Errorf("%w: %s %s runs a program, but the registry lists it under the platform %s, which is only for packages with no program", ErrRefused, m.ID, m.Version, AnyPlatform)
+		}
 		if !slices.ContainsFunc(m.Protocol, func(v int) bool { return slices.Contains(s.in.Protocols, v) }) {
 			return fmt.Errorf("%w: the program speaks protocol %v; this core speaks %v", ErrRefused, m.Protocol, s.in.Protocols)
 		}

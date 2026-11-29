@@ -171,7 +171,7 @@ newest first, each pinned to its archives' SHA-256 digests and sizes:
 | `tier` | Since 0.21, optional: how far the registry vouches for the package. `pick`: offered when a new install is set up; `verified`: reviewed by the registry's maintainers; `unverified`: listed only. Absent means `unverified`. Core shows it and enforces nothing by it. |
 | `releases` | Releases offered, newest first. A release's `version` appears once per package. |
 | `protocol` | Protocol versions the release's program speaks, so core can pick a release it can run before downloading it. Absent for a package with no program. |
-| `artifacts` | The release's archives by platform (`GOOS/GOARCH`), or under `any` for an archive that holds no program and installs on every platform. Core takes its own platform's archive first, then `any`. |
+| `artifacts` | The release's archives by platform (`GOOS/GOARCH`), or under `any` for an archive that holds no program and installs on every platform. Core takes its own platform's archive first, then `any`, and refuses an archive from `any` whose manifest runs a program. |
 | `url` | Where the archive is: relative to the index (a path inside the index's folder for a local index, a URL reference for an HTTPS one) or an absolute `https://` URL. Never plain `http://`. |
 | `sha256` | The archive's SHA-256 digest, in lower-case hex. |
 | `size` | The archive's exact size in bytes. |
@@ -179,8 +179,10 @@ newest first, each pinned to its archives' SHA-256 digests and sizes:
 Core installs a release only when its archive has exactly `size` bytes and the digest it lists,
 and when the manifest inside has the release's ID and version, a manifest version core reads, and,
 for a package with a program, a protocol version core speaks and a program for core's platform.
-A release with no `protocol` installs only when the package's `kinds` are all data kinds; any other
-is an app-only package, which core refuses. Core reads at most 8 MiB of an
+A release with no `protocol` installs only when the package's `kinds` are all data kinds and the
+manifest inside runs no program (it has neither `protocol` nor `programs`); any other is refused,
+as an app-only package when its kinds are not all data kinds. A manifest that runs a program never
+installs from an `any` archive. Core reads at most 8 MiB of an
 index. Unknown fields are ignored, so later versions of the format can add optional ones.
 
 Trust: the curated registry lists releases its maintainers reviewed, each pinned by digest; core
