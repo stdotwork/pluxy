@@ -46,28 +46,42 @@ func DefaultPolicy() Policy {
 }
 
 func Fingerprint(manifestPath string) (string, error) {
-	fp, _, err := fingerprint(manifestPath)
-	return fp, err
+	c, err := ReadContents(manifestPath)
+	if err != nil {
+		return "", err
+	}
+	return c.Fingerprint, nil
 }
 
-func fingerprint(manifestPath string) (string, map[string]string, error) {
+type Contents struct {
+	Manifest    *Manifest
+	Fingerprint string
+	UIFiles     map[string]string
+	Themes      []Theme
+}
+
+func ReadContents(manifestPath string) (*Contents, error) {
 	m, err := LoadManifest(manifestPath)
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
-	prog, err := m.Program()
-	if err != nil {
-		return "", nil, err
+	paths := []string{manifestPath}
+	if m.Runs() {
+		prog, err := m.Program()
+		if err != nil {
+			return nil, err
+		}
+		paths = append(paths, prog)
 	}
 	ui, err := m.uiFiles()
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
 	h := sha256.New()
-	for _, p := range []string{manifestPath, prog} {
+	for _, p := range paths {
 		b, err := os.ReadFile(p)
 		if err != nil {
-			return "", nil, err
+			return nil, err
 		}
 		fmt.Fprintf(h, "%d:", len(b))
 		h.Write(b)
@@ -76,14 +90,23 @@ func fingerprint(manifestPath string) (string, map[string]string, error) {
 	for _, name := range ui {
 		b, err := os.ReadFile(filepath.Join(m.UIDir(), filepath.FromSlash(name)))
 		if err != nil {
-			return "", nil, err
+			return nil, err
 		}
 		sum := sha256.Sum256(b)
 		files[name] = hex.EncodeToString(sum[:])
 		fmt.Fprintf(h, "ui %d:%s %d:", len(name), name, len(b))
 		h.Write(b)
 	}
-	return "sha256:" + hex.EncodeToString(h.Sum(nil)), files, nil
+	themeFiles, themes, err := m.Themes()
+	if err != nil {
+		return nil, err
+	}
+	for i, t := range themes {
+		name := themeFiles[i]
+		fmt.Fprintf(h, "theme %d:%s %d:", len(name), name, len(t.Raw))
+		h.Write(t.Raw)
+	}
+	return &Contents{Manifest: m, Fingerprint: "sha256:" + hex.EncodeToString(h.Sum(nil)), UIFiles: files, Themes: themes}, nil
 }
 
 type Managed struct {
@@ -119,15 +142,11 @@ type Managed struct {
 }
 
 func Prepare(manifestPath string, generation uint64, policy Policy, opts Options) (*Managed, error) {
-	fp, files, err := fingerprint(manifestPath)
+	c, err := ReadContents(manifestPath)
 	if err != nil {
 		return nil, err
 	}
-	m, err := LoadManifest(manifestPath)
-	if err != nil {
-		return nil, err
-	}
-	g := &Managed{path: manifestPath, fingerprint: fp, uiFiles: files, manifest: m, generation: generation, opts: opts,
+	g := &Managed{path: manifestPath, fingerprint: c.Fingerprint, uiFiles: c.UIFiles, manifest: c.Manifest, generation: generation, opts: opts,
 		logf: log.Printf, policy: policy, state: StateStarting, stopping: map[*Extension]bool{}}
 	ext, err := Start(manifestPath, opts)
 	if err != nil {
