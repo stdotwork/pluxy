@@ -135,7 +135,7 @@ type Target struct {
 	// Quiet says Prepare arranges ScenarioQuiet; the alive check runs only then.
 	Quiet bool
 	// Settings are settings objects the extension takes, for one that lists attach (protocol
-	// minor version 38): every check starts it with the first, and the attach check sends the
+	// minor version 39): every check starts it with the first, and the attach check sends the
 	// rest in order, each in a configure frame. Empty: one empty object.
 	Settings []json.RawMessage
 	// Configured, when set, returns the settings object the extension took last, as the

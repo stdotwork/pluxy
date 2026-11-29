@@ -1,0 +1,155 @@
+@layer kit {
+  .b-button {
+    --b-button-h: var(--px-size-control-main);
+    position: relative;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: calc(var(--b-s) * 1.5);
+    height: var(--b-button-h);
+    padding: 0 calc(var(--b-s) * 3 - 1px);
+    border: var(--px-shape-border) solid transparent;
+    border-radius: var(--px-shape-radius);
+    font: inherit;
+    font-size: var(--px-font-size);
+    font-weight: var(--px-font-weight-medium);
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    -webkit-user-select: none;
+    user-select: none;
+    transition:
+      background-color var(--b-t),
+      border-color var(--b-t),
+      box-shadow var(--b-t),
+      scale var(--b-t);
+  }
+
+  .b-button[data-size="small"] {
+    --b-button-h: var(--px-size-control);
+    gap: var(--b-s);
+    padding: 0 calc(var(--b-s) * 2.5 - 1px);
+    font-size: var(--px-font-size-small);
+  }
+
+  .b-button[data-size="large"] {
+    --b-button-h: var(--px-size-control-large);
+    padding: 0 calc(var(--b-s) * 3.5 - 1px);
+  }
+
+  .b-button[data-icon-only] {
+    width: var(--b-button-h);
+    padding: 0;
+  }
+
+  .b-button:active:not(:disabled, [aria-busy]) {
+    scale: var(--px-motion-press-scale);
+  }
+
+  .b-button:disabled {
+    cursor: not-allowed;
+    opacity: 0.64;
+  }
+
+  .b-button[aria-busy] {
+    cursor: progress;
+  }
+
+  .b-button [data-part="icon"] {
+    flex: none;
+    stroke-width: var(--px-shape-icon-stroke);
+  }
+
+  .b-button[data-variant="primary"] {
+    border-color: var(--px-color-message-action);
+    background: var(--px-color-message-action);
+    color: var(--px-color-message-action-foreground);
+    box-shadow: var(--px-shadow-control-highlight);
+  }
+
+  .b-button[data-variant="primary"]:hover:not(:disabled) {
+    border-color: var(--px-color-message-action-hover);
+    background: var(--px-color-message-action-hover);
+  }
+
+  .b-button[data-variant="primary"]:active:not(:disabled) {
+    box-shadow: var(--px-shadow-control-pressed);
+  }
+
+  .b-button[data-variant="secondary"] {
+    border-color: var(--px-color-border);
+    background: var(--px-color-secondary);
+    color: var(--px-color-secondary-foreground);
+    box-shadow: var(--px-shadow-control);
+  }
+
+  .b-button[data-variant="secondary"]:hover:not(:disabled),
+  .b-button[data-variant="secondary"][aria-pressed="true"] {
+    background: color-mix(in srgb, var(--px-color-text) 5%, var(--px-color-secondary));
+  }
+
+  .b-button[data-variant="ghost"] {
+    background: transparent;
+    color: var(--px-color-text);
+  }
+
+  .b-button[data-variant="ghost"] [data-part="icon"] {
+    color: var(--px-color-icon-muted);
+  }
+
+  .b-button[data-variant="ghost"]:hover:not(:disabled),
+  .b-button[data-variant="ghost"][aria-pressed="true"] {
+    background: var(--px-color-selected);
+    color: var(--px-color-selected-text);
+  }
+
+  .b-button[data-variant="danger"] {
+    border-color: var(--px-color-border);
+    background: var(--px-color-secondary);
+    color: var(--px-tone-bad-text);
+    box-shadow: var(--px-shadow-control);
+  }
+
+  .b-button[data-variant="danger"]:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--px-tone-bad) 40%, var(--px-color-border));
+    background: var(--px-tone-bad-surface);
+  }
+
+  .b-button-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .b-button-spinner {
+    width: 12px;
+    height: 12px;
+    border: 1.5px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    opacity: 0;
+    animation:
+      b-show 1ms 150ms forwards,
+      b-spin 700ms linear infinite;
+  }
+
+  @keyframes b-show {
+    to {
+      opacity: 0.8;
+    }
+  }
+
+  @keyframes b-spin {
+    to {
+      rotate: 1turn;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .b-button-spinner {
+      animation: b-show 1ms 150ms forwards;
+      border-right-color: currentColor;
+      border-bottom-color: transparent;
+    }
+  }
+}

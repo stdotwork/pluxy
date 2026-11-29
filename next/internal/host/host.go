@@ -543,7 +543,7 @@ func (e *Extension) call(ctx context.Context, op string, account protocol.Accoun
 		s.fail(perr)
 		return s
 	}
-	e.resolveTimeouts(&account)
+	e.resolveTimeouts(&account, req.Stream)
 	rules, perr := e.payload(ctx, req, payloadMinor)
 	if perr != nil {
 		s := &Stream{}
@@ -591,6 +591,9 @@ func (e *Extension) call(ctx context.Context, op string, account protocol.Accoun
 	alive := e.info.ProtocolMinor >= AliveMinor
 	if alive {
 		s.watch = watchdog(account.Timeouts, req.Stream)
+		if e.info.ProtocolMinor >= AliveOnHeadersMinor {
+			s.first = firstFrameLimit(account.Timeouts)
+		}
 	}
 	if op == protocol.OpEndpoint {
 		s.body = redact.Body()
@@ -626,6 +629,10 @@ type Stream struct {
 	capture CaptureFunc
 	account string
 	watch   time.Duration
+	first   time.Duration
+	limit   time.Duration
+	live    bool
+	timed   bool
 	started bool
 	alives  atomic.Int64
 	closed  atomic.Bool
@@ -657,6 +664,9 @@ func (s *Stream) Next() llm.Event {
 		if err := s.read(&reply); err != nil {
 			s.fail(s.readError(err))
 			return s.last()
+		}
+		if reply.Type != protocol.TypeDiagnostic {
+			s.live = true
 		}
 		if reply.Type == protocol.TypeAlive {
 			s.alives.Add(1)
@@ -714,8 +724,16 @@ func (s *Stream) read(reply *protocol.Reply) error {
 	if s.closed.Load() || (s.ctx != nil && s.ctx.Err() != nil) {
 		return net.ErrClosed
 	}
-	if s.watch > 0 {
-		_ = s.conn.SetReadDeadline(time.Now().Add(s.watch))
+	s.limit = s.watch
+	if !s.live && s.first > 0 {
+		s.limit = s.first
+	}
+	if s.limit > 0 {
+		_ = s.conn.SetReadDeadline(time.Now().Add(s.limit))
+		s.timed = true
+	} else if s.timed {
+		_ = s.conn.SetReadDeadline(time.Time{})
+		s.timed = false
 	}
 	if s.frames == nil {
 		s.frames = protocol.NewFrameReader(s.conn)
@@ -727,8 +745,8 @@ func (s *Stream) readError(err error) *llm.Error {
 	if s.ctx != nil && s.ctx.Err() != nil {
 		return &llm.Error{Code: llm.CodeCancelled, Message: "the request was cancelled"}
 	}
-	if s.watch > 0 && errors.Is(err, os.ErrDeadlineExceeded) {
-		return s.ext.timedOut(s.account, s.watch, s.started)
+	if s.limit > 0 && errors.Is(err, os.ErrDeadlineExceeded) {
+		return s.ext.timedOut(s.account, s.limit, s.started)
 	}
 	var se *json.SyntaxError
 	var te *json.UnmarshalTypeError

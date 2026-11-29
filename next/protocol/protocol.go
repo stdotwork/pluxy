@@ -27,7 +27,7 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 38
+const Minor = 39
 
 // MaxFrame is the largest frame either side may send.
 const MaxFrame = 64 << 20
@@ -67,7 +67,7 @@ const (
 	// Responses compaction (minor version 7), answered with events: response.start, the reply's
 	// body in native events, then finish.
 	OpEndpoint = "endpoint"
-	// OpAttach opens the extension's attach connection (minor version 38): one long-lived
+	// OpAttach opens the extension's attach connection (minor version 39): one long-lived
 	// connection per program start, which carries the package's settings to the program now and
 	// whenever they change.
 	OpAttach = "attach"
@@ -98,11 +98,11 @@ const (
 	// version 23): upstream bytes arrived and the extension had sent core nothing else for a
 	// while. It carries nothing else, and core never passes it on.
 	TypeAlive = "alive"
-	// TypeAttachReady is the extension's answer to an attach call (minor version 38): it has
+	// TypeAttachReady is the extension's answer to an attach call (minor version 39): it has
 	// taken the settings and serves the connection.
 	TypeAttachReady = "attach.ready"
 	// TypeConfigure is a frame core sends on the attach connection when the package's settings
-	// change (minor version 38), with all of them in Settings. It has no reply.
+	// change (minor version 39), with all of them in Settings. It has no reply.
 	TypeConfigure = "configure"
 )
 
@@ -146,15 +146,15 @@ type Call struct {
 	// extension parses itself. The request's other fields are as in any call.
 	NativeOnly bool `json:"native_only,omitempty"`
 	// Settings are the package's settings, an object by the names of its manifest's config
-	// schema, on an attach call (minor version 38). Values the schema marks writeOnly are in it:
+	// schema, on an attach call (minor version 39). Values the schema marks writeOnly are in it:
 	// they are secret.
 	Settings json.RawMessage `json:"settings,omitempty"`
 	// Generation is the config revision the program was started for, on an attach call (minor
-	// version 38).
+	// version 39).
 	Generation uint64 `json:"generation,omitempty"`
 }
 
-// AttachFrame is a frame on an attach connection after the attach call (minor version 38). Each
+// AttachFrame is a frame on an attach connection after the attach call (minor version 39). Each
 // carries a type and, from core, an id; the extension skips a type it does not know.
 type AttachFrame struct {
 	Type     string          `json:"type"`
