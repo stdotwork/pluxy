@@ -606,6 +606,9 @@ func (o *openTurn) accept(f protocol.Call) (*sessionTurn, bool) {
 func (o *openTurn) current() *sessionTurn {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if o.next != nil {
+		return o.next
+	}
 	return o.running
 }
 
