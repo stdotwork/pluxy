@@ -90,6 +90,8 @@ jobs:
         run: go vet ./...
       - name: Staticcheck
         run: make staticcheck
+      - name: Source lints
+        run: make lint
       # Needs vuln.go.dev; it reports a reachable vulnerability in the Go standard library this
       # job installed or in a module pluxy requires. It does not fail the job: a newly published
       # vulnerability would otherwise block every open PR until Go or the module is updated. With

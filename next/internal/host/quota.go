@@ -11,7 +11,10 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
-const featureMinor = 19
+const (
+	featureMinor  = 19
+	planTierMinor = 37
+)
 
 func ReportsQuota(info protocol.Info) bool {
 	return info.ProtocolMinor >= 5 && slices.Contains(info.Operations, protocol.OpQuota)
@@ -23,6 +26,8 @@ func (e *Extension) Quota(ctx context.Context, account protocol.Account) (*proto
 		return nil, perr
 	}
 	redact := protocol.NewRedactor(append(e.holdAccount(account), proxy)...)
+	ctx, cancel := e.limited(ctx, protocol.OpQuota, account.ID)
+	defer cancel()
 	conn, lerr := e.dial(ctx)
 	if lerr != nil {
 		return nil, lerr
@@ -48,6 +53,9 @@ func (e *Extension) Quota(ctx context.Context, account protocol.Account) (*proto
 			return nil, &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("extension %s sent a quota raw that is not a JSON object", e.manifest.ID)}
 		}
 		out := &protocol.Quota{Plan: redact.String(q.Plan), PlanEndsAt: q.PlanEndsAt, Limits: make([]protocol.QuotaLimit, 0, len(q.Limits)), Raw: redact.Raw(q.Raw)}
+		if e.info.ProtocolMinor >= planTierMinor && slices.Contains(protocol.PlanTiers, q.PlanTier) {
+			out.PlanTier = q.PlanTier
+		}
 		for i, l := range q.Limits {
 			if l.ID == "" {
 				return nil, &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("extension %s reported quota limit %d without an id", e.manifest.ID, i)}

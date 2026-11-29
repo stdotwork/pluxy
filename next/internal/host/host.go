@@ -43,6 +43,9 @@ type Options struct {
 	Payload         func() *payload.Rules
 	SettingsSecrets func(settings []byte) []string
 
+	controlLimit time.Duration
+	loginLimit   time.Duration
+
 	beforeHandshakeWait func(deadline time.Time)
 	beforeProgramStart  func()
 }
@@ -752,19 +755,24 @@ type output struct {
 	w       io.Writer
 	held    *held
 	prefix  string
-	minting int
+	holds   []int
+	base    int
 	queue   []heldLine
 	size    int
 	dropped int
+	failed  int
 }
 
-type heldLine struct{ prefix, text string }
+type heldLine struct {
+	prefix, text string
+	failed       bool
+}
 
 func (o *output) line(prefix, text string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	switch cost := len(text) + heldLineCost; {
-	case o.minting == 0:
+	case len(o.holds) == 0:
 		o.write(prefix, text)
 	case o.dropped > 0:
 		o.dropped++
@@ -774,7 +782,7 @@ func (o *output) line(prefix, text string) {
 	case o.size+cost > maxHeldOutput:
 		o.leaveOut(1, sizeNote)
 	default:
-		o.queue = append(o.queue, heldLine{prefix, text})
+		o.queue = append(o.queue, heldLine{prefix: prefix, text: text})
 		o.size += cost
 	}
 }
@@ -783,6 +791,7 @@ var (
 	sizeNote = fmt.Sprintf("the output held while a refresh or login runs passed its limit of %d bytes, counting %d for each line besides its text; the rest of the held output is left out until it ends",
 		maxHeldOutput, heldLineCost)
 	overflowNote = fmt.Sprintf("more than %d credentials were replaced while a refresh or login runs; all of the held output is left out until it ends", maxReplaced)
+	failedNote   = "a refresh or login ended without a credential; the output held while it ran is left out"
 )
 
 func (o *output) overflowed() bool {
@@ -812,6 +821,7 @@ func (o *output) dropQueue() {
 		}
 		o.leaveOut(len(o.queue), overflowNote)
 	}
+	o.base += len(o.queue)
 	o.queue, o.size = nil, 0
 }
 
@@ -819,30 +829,60 @@ func (o *output) write(prefix, text string) {
 	fmt.Fprintf(o.w, "%s%s\n", prefix, o.held.String(text))
 }
 
-func (o *output) hold() (release func()) {
+func (o *output) hold() (release func(minted bool)) {
 	o.mu.Lock()
-	o.minting++
+	start := o.base + len(o.queue)
+	o.holds = append(o.holds, start)
 	o.held.pin()
 	o.mu.Unlock()
-	return sync.OnceFunc(func() {
-		o.mu.Lock()
-		defer o.mu.Unlock()
-		defer o.held.unpin()
-		if o.minting--; o.minting > 0 {
-			return
+	var once sync.Once
+	return func(minted bool) { once.Do(func() { o.release(start, minted) }) }
+}
+
+func (o *output) release(start int, minted bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	defer o.held.unpin()
+	i := slices.Index(o.holds, start)
+	o.holds = slices.Delete(o.holds, i, i+1)
+	if !minted {
+		o.failQueue(start)
+	}
+	r, overflow := o.held.redactor()
+	if overflow {
+		o.dropQueue()
+	}
+	n := len(o.queue)
+	if len(o.holds) > 0 {
+		n = max(0, min(n, o.holds[0]-o.base))
+	}
+	for _, l := range o.queue[:n] {
+		o.size -= len(l.text) + heldLineCost
+		if l.failed {
+			o.failed++
+			continue
 		}
-		r, overflow := o.held.redactor()
-		if overflow {
-			o.dropQueue()
-		}
-		for _, l := range o.queue {
-			fmt.Fprintf(o.w, "%s%s\n", l.prefix, r.String(l.text))
-		}
-		if o.dropped > 0 {
-			fmt.Fprintf(o.w, "%s(%d lines of output left out)\n", o.prefix, o.dropped)
-		}
-		o.queue, o.size, o.dropped = nil, 0, 0
-	})
+		fmt.Fprintf(o.w, "%s%s\n", l.prefix, r.String(l.text))
+	}
+	o.queue, o.base = o.queue[n:], o.base+n
+	if len(o.holds) > 0 {
+		return
+	}
+	if left := o.dropped + o.failed; left > 0 {
+		fmt.Fprintf(o.w, "%s(%d lines of output left out)\n", o.prefix, left)
+	}
+	o.queue, o.size, o.dropped, o.failed = nil, 0, 0, 0
+}
+
+func (o *output) failQueue(start int) {
+	marked := false
+	for i := max(0, start-o.base); i < len(o.queue); i++ {
+		marked = marked || !o.queue[i].failed
+		o.queue[i].failed = true
+	}
+	if marked {
+		o.note(failedNote)
+	}
 }
 
 type lineLogger struct {
