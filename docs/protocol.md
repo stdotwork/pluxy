@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.37
+# pluxy extension protocol, version 0.38
 
 This is the contract between the pluxy core and an extension program. Version 0 covers one kind
 of extension, a **provider**: a program that takes a model request from core, calls an upstream
@@ -877,13 +877,23 @@ Since 0.22 an account may carry `timeouts`, an object with `header_ms`, `idle_ms
 request, `header_ms` (default 60000) bounds the wait for HTTP response headers and `idle_ms`
 (default 300000) bounds the gap between raw upstream body bytes (and between messages on an
 upstream WebSocket turn). On a request that is not streamed, `total_ms` (default 600000) bounds
-the whole upstream request from start to finish. Core resolves each limit from the account's
-override and `routing.timeouts`, and sends `timeouts` only to extensions whose `protocol_minor`
-is 22 or more.
+the whole upstream request from start to finish, and `header_ms` bounds the wait for headers too.
+Core resolves each limit from the account's override and `routing.timeouts`, and sends `timeouts`
+only to extensions whose `protocol_minor` is 22 or more. For a request that is not streamed whose
+`header_ms` neither the account nor `routing.timeouts` sets, core sends the resolved `total_ms` as
+`header_ms`: such an upstream sends its headers only after the whole answer, so the default 60
+seconds would end a slow but healthy request.
 
-A timeout that fires before any upstream response byte arrives is retry-safe so core can move the
-request to another account, once (a second timeout ends the request, as with `extension_timeout` below); once response headers or reply bytes have arrived, it ends the
-stream or request with an error instead.
+A timeout that fires before any upstream response byte arrives (no response headers, or, for
+`idle_ms`, no body byte) is retry-safe so core can move the request to another account, once (a
+second timeout ends the request, as with `extension_timeout` below). In Go, `sdk.Retryable` reports
+it. The SDK also records when the timer of any of the three limits cut a call's attempt that way
+(`total_ms` only before the response headers): whatever error the handler then returns is sent as
+code `extension_timeout`, scope `endpoint` and retryable, unless the handler has sent an event or
+has made a later upstream request, so the timeout stays a timeout for core's one-retry rule
+whatever the handler's message says. Once a response byte has arrived, a timeout ends the stream or
+request with an error instead; a `total_ms` that fires after the response headers is not retry-safe
+either.
 
 Core also bounds the calls that are not streamed itself, for every extension and whatever the
 account's `timeouts` say (`0` does not turn these off): it ends a `refresh`, `models`, `check` or
@@ -1228,7 +1238,8 @@ Codes core produces itself: `extension_crashed` (the connection ended without a 
 `extension_protocol` (the extension broke a rule above), `extension_unavailable` (the extension is
 not running), `extension_timeout` (since 0.23, the extension sent nothing at all for longer than
 [alive frames](#alive-frames) allow; for any extension, a `login`, `refresh`, `models`, `check` or
-`quota` call ran past core's limit for it, see [Timeouts](#timeouts)).
+`quota` call ran past core's limit for it, see [Timeouts](#timeouts)). The Go SDK also sends it for
+an attempt its own [timeout](#timeouts) cut before any response byte.
 
 An error may come after other events, for example when the upstream stream breaks halfway. Core
 then reports it to the client in the client's stream format; it never retries once bytes have
@@ -1686,11 +1697,18 @@ after it. It is not an event: it does not count in the event order, and core nev
 a client. The Go SDK sends it for every request made through `sdk.Upstream`; an extension that
 makes upstream requests another way sends it itself, or reports a lower minor version.
 
-Core in turn ends a call or turn on which it has received nothing at all, no event and no frame,
-for as long as the SDK may wait on the upstream plus 60 seconds (see [Timeouts](#timeouts)): for a
+Since 0.38 the extension also sends one `alive` frame when the first response headers of a call
+arrive, whatever the time since its last frame, unless it has sent a frame already. Core in turn ends a call on
+which it has received no event and no frame at all for the call's `header_ms` plus 5 seconds
+(since 0.38; it takes no such limit from an extension below 0.38, and none when `header_ms` is
+`0`). The 5 seconds are for the extension's own work before its first upstream request (decoding the call, building the request); the upstream's wait for
+headers is inside `header_ms`. After its first event or `alive` frame the call has the limit below.
+
+Core ends a call or turn on which it has received nothing at all, no event and no frame, for as
+long as the SDK may wait on the upstream plus 60 seconds (see [Timeouts](#timeouts)): for a
 streamed request the longer of the header and idle limits, since nothing reaches core before the
 upstream's headers, and for one that is not streamed the longest of the header, idle and total
-limits. It ends it with the error code
+limits. It ends the call or turn with the error code
 `extension_timeout` and logs a line that names it. Before the reply has started this is a
 retry-safe failure, so core can move the request to one more account (once, as with an upstream timeout);
 after, it ends the reply with that error. When a limit it waits on is off (`0`) there is no deadline, and an
@@ -1701,7 +1719,7 @@ extension below 0.23 gets none: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.37. An extension reports the minor version it
+raise the minor version: this document is version 0.38. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while.
@@ -1746,4 +1764,5 @@ a new major version, and core keeps speaking old versions for a while.
 | 0.35 | Multi-candidate request count (`options.candidate_count`) and candidate reply events (`candidate` event and `candidate` field; [Events](#events)). |
 | 0.36 | Gemini embedding endpoint formats (`gemini.embed_content` and `gemini.batch_embed_contents`; [`endpoint`](#endpoint)). |
 | 0.37 | The quota result's `plan_tier` ([`quota`](#quota)); [manifest version 2](#manifest-version-2) with `requires`, `permissions` and `contributes` (themes), and a [registry index](#registry-index) package's `kinds` and the `any` platform. Only `plan_tier` changes a frame. |
+| 0.38 | [Alive frames](#alive-frames) at the first response headers, and core's first-frame limit. |
 
