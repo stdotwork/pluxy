@@ -8,9 +8,10 @@ import (
 	"time"
 )
 
-// MaxRetryAfter is the longest wait RetryAfter reports: seven days. A longer value, whether the
-// upstream sent it as seconds or as a date, is reported as this.
-const MaxRetryAfter = 7 * 24 * time.Hour
+// MaxRetryAfter is the longest wait RetryAfter reports: 366 days, so a yearly quota reset still
+// reads as itself. A longer value, whether the upstream sent it as seconds or as a date, is
+// reported as this.
+const MaxRetryAfter = 366 * 24 * time.Hour
 
 // RetryAfter reads a Retry-After header value as milliseconds from now: a number of seconds,
 // whole or fractional, or an HTTP date (measured against now), ignoring surrounding spaces in
