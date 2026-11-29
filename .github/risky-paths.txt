@@ -29,3 +29,4 @@ next/extensions/*/oauth.go
 next/extensions/*/endpoint.go
 next/extensions/codex/siwc.go
 !**/*_test.go
+.github/risky-paths.txt
