@@ -613,8 +613,11 @@ func (c *call) usageLimit(e *llm.Error) *llm.Error {
 	var reset time.Time
 	var window int64
 	var cause *llm.Error
-	provider := c.capable[0].a.Extension
+	provider, serving := "", false
 	for _, t := range c.capable {
+		if r.state.IsBanned(t.a.ID) {
+			continue
+		}
 		until, w, why, ok := r.state.quotaOut(t.a, t.model, now)
 		if !ok {
 			return nil
@@ -622,9 +625,14 @@ func (c *call) usageLimit(e *llm.Error) *llm.Error {
 		if reset.IsZero() || until.Before(reset) {
 			reset, window, cause = until, w, why
 		}
-		if t.a.Extension != provider {
+		if !serving {
+			provider, serving = t.a.Extension, true
+		} else if t.a.Extension != provider {
 			provider = ""
 		}
+	}
+	if !serving {
+		return nil
 	}
 	wait := (reset.Sub(now) + time.Millisecond - 1).Milliseconds()
 	if reset.Sub(now) <= usageLimitMinReset {

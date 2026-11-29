@@ -779,7 +779,10 @@ same lists in its own log line for the error.
   instead of retrying; a shorter wait keeps `Retry-After`.
 - When every account for the request is out of quota until a reset the upstream named, the error says
   when quota returns, unless `routing.quota_response_mode` is `retryable`: `resets_at` (Unix seconds)
-  and `reset_seconds` in the error object, in every client format. With the reset more than 5 minutes
+  and `reset_seconds` in the error object, in every client format. An account the provider closed
+  does not count. The time told is when an account can take the model again, so a quota reset that
+  a later block on the model or its endpoint outlasts is not told: that block's own quota reset is,
+  and when it names none the reply stays the plain 429. With the reset more than 5 minutes
   away the error is the usage-limit reply: a 429 with `X-Should-Retry: false`, code `model_cooldown`,
   type `usage_limit_reached` and `reset_time` (`2h0m0s`); an Anthropic client gets type
   `rate_limit_error` with a message that ends `(reset after 2h0m0s)`. When the upstream named the
