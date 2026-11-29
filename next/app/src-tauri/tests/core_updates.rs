@@ -556,7 +556,7 @@ fn archives_with_links_or_escaping_names_are_refused() {
         let staged = store.stage(&keys, &source, v).unwrap();
         let err = store.install(staged).unwrap_err();
         assert!(
-            err.contains("leaves its folder") || err.contains("not a regular file"),
+            err.contains("not a plain relative path") || err.contains("another kind of entry"),
             "{}: {err}",
             String::from_utf8_lossy(name)
         );
