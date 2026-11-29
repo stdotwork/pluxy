@@ -102,6 +102,15 @@ func (r *timeoutRecord) note(e *timeoutError) {
 	r.mu.Unlock()
 }
 
+func (r *timeoutRecord) reset() {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.cut = false
+	r.mu.Unlock()
+}
+
 func (r *timeoutRecord) wasCut() bool {
 	if r == nil {
 		return false
@@ -176,6 +185,7 @@ type timeoutTransport struct {
 }
 
 func (t timeoutTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	timeoutRecordFrom(req.Context()).reset()
 	headerLimit, idleLimit, totalLimit := resolvedTimeouts(t.info)
 	wsUpgrade := t.info.Operation == protocol.OpSession || strings.EqualFold(req.Header.Get("Upgrade"), "websocket")
 	if wsUpgrade {
@@ -213,6 +223,7 @@ func (t timeoutTransport) roundTripWithHeaderLimit(req *http.Request, headerLimi
 			te := &timeoutError{kind: timeoutHeader, limit: headerLimit, account: t.info.AccountID, retryable: true}
 			fired = te
 			mu.Unlock()
+			timeoutRecordFrom(parentCtx).note(te)
 			LogTimeout(timeoutHeader, t.info.AccountID, headerLimit)
 			rtCancel(te)
 		})
@@ -489,6 +500,7 @@ func (s *totalTimeoutState) fire() {
 	te := &timeoutError{kind: timeoutTotal, limit: s.limit, account: s.accountID, retryable: !s.headersDone}
 	s.fired = te
 	s.mu.Unlock()
+	timeoutRecordFrom(s.parentCtx).note(te)
 	LogTimeout(timeoutTotal, s.accountID, s.limit)
 	s.cancel(te)
 }

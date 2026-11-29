@@ -877,7 +877,7 @@ func (s *Stream) retrySafeTimeout(ctx context.Context, e *llm.Error) *llm.Error 
 		return e
 	}
 	marked := *e
-	marked.Retryable = true
+	marked.Code, marked.Scope, marked.Retryable = llm.CodeExtensionTimeout, llm.ScopeEndpoint, true
 	return &marked
 }
 
