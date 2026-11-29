@@ -77,7 +77,7 @@ func outboundSecrets(c *protocol.Credential) map[string]string {
 	return out
 }
 
-func (e *Extension) resolveTimeouts(account *protocol.Account) {
+func (e *Extension) resolveTimeouts(account *protocol.Account, stream bool) {
 	if e.info.ProtocolMinor < timeoutsMinor {
 		account.Timeouts = nil
 		return
@@ -107,5 +107,9 @@ func (e *Extension) resolveTimeouts(account *protocol.Account) {
 		HeaderMS: pick(own.HeaderMS, global.HeaderMS, defaultHeaderTimeoutMS),
 		IdleMS:   pick(own.IdleMS, global.IdleMS, defaultIdleTimeoutMS),
 		TotalMS:  pick(own.TotalMS, global.TotalMS, defaultTotalTimeoutMS),
+	}
+	if !stream && own.HeaderMS == nil && global.HeaderMS == nil {
+		total := *account.Timeouts.TotalMS
+		account.Timeouts.HeaderMS = &total
 	}
 }
