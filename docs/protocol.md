@@ -525,7 +525,12 @@ core holds back the end of a piece until the next piece shows what it is:
   with any spaces after it and the number that follows, if any (a run of digits, `-`, `+`, `.`,
   `e` and `E` that starts with a digit or `-`), when they take 64 bytes or fewer, so that a
   number holding the secret becomes `0` as a whole; where they start inside one of those forms,
-  that form too. Other text is not held back for this, such as the `e` that ends `there`.
+  that form too. A longer number goes on to the client as it comes, held back only where it could
+  be the start of a secret; a secret in it ends the number there, which becomes `0`, or the digits
+  already sent, and the rest of the number is dropped, so a valid JSON body stays valid. A secret
+  that starts inside any number and goes on past its end (a credential such as `31415926,xyzw`)
+  can show the part after the number. Other text is not held back for this, such as the `e` that ends
+  `there`.
 - For a secret spelled with other escapes that core decodes (`\u0073` for `s`, `%73`,
   `\\u0073` in JSON quoted twice): an escape at the end of a piece that the next piece could
   complete (a backslash, `\u` with fewer than four hex digits, the first half of a surrogate pair,
