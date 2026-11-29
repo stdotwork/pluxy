@@ -217,7 +217,7 @@ A placeholder is accepted only while the file still holds that secret and core h
 | `routing.retry.request-retry` | `routing.request_retry` | Rounds a request may run after its first, 0 to 1000. `GET` shows `null` while the config leaves rounds to core's own rules; a `PATCH` cannot set it back to `null` |
 | `routing.cooldown.disable-cooling` | `routing.disable_cooling` | `true`: failures leave no cooldown |
 | `routing.cooldown.transient-error-cooldown-seconds` | `routing.transient_error_cooldown_ms` | Seconds a failing upstream cools down: 0 for core's own backoff, -1 for none, up to 2592000 |
-| `routing.cooldown.quota-response-mode` | `routing.quota_response_mode` | `retryable` (default) or `usage-limit` |
+| `routing.cooldown.quota-response-mode` | `routing.quota_response_mode` | `usage-limit` (default) or `retryable` |
 | `routing.timeouts` | `routing.timeouts` | Default upstream timeouts of every account in milliseconds: `header_ms`, `idle_ms`, `total_ms`. `0` turns a limit off, a field left out stays, `null` removes them |
 | `routing.ignition` | `routing.ignition` | Window ignition's settings, replaced whole; `null` removes them, which turns ignition off. Absent from `GET` when the config sets none |
 | `observability.logs.logging-to-file` | `logs.to_file` | `true` or `false` |
@@ -777,5 +777,17 @@ same lists in its own log line for the error.
 - When no account that serves the model can take the request for more than 5 minutes, or none can until
   a person acts, the error says `X-Should-Retry: false` and has no `Retry-After`, so a client stops
   instead of retrying; a shorter wait keeps `Retry-After`.
+- When every account for the request is out of quota until a reset the upstream named, the error says
+  when quota returns, unless `routing.quota_response_mode` is `retryable`: `resets_at` (Unix seconds)
+  and `reset_seconds` in the error object, in every client format. With the reset more than 5 minutes
+  away the error is the usage-limit reply: a 429 with `X-Should-Retry: false`, code `model_cooldown`,
+  type `usage_limit_reached` and `reset_time` (`2h0m0s`); an Anthropic client gets type
+  `rate_limit_error` with a message that ends `(reset after 2h0m0s)`. When the upstream named the
+  usage window, Codex's `X-Codex-Primary-*` (a window under a day) or `X-Codex-Secondary-*` headers
+  come with it. Codex shows the reset from this reply, and a tool such as T3 Code can resume the work
+  then. A reset 5 minutes away or closer keeps the plain 429 with `Retry-After`. On a Responses
+  WebSocket the same error comes as an `error` message, with `Retry-After` or `X-Should-Retry` in its
+  `headers`, before the socket closes; with `retryable` the socket closes without a message. While
+  any account can still serve the request, nothing here applies.
 - `routing.explain: false` leaves out the `X-Pluxy-*` headers and `pluxy` (the trace ID header
   stays).

@@ -185,6 +185,11 @@ func (s *wsSocket) sendError(e *llm.Error) error {
 	if json.Unmarshal(e.Raw, &b) == nil && b.Error != nil && (e.ProviderCode != llm.ProviderContextLengthExceeded ||
 		string(b.Error["code"]) == `"`+llm.ProviderContextLengthExceeded+`"`) {
 		obj = b.Error
+		reset := map[string]any{}
+		e.QuotaReset(reset)
+		for k, v := range reset {
+			obj[k], _ = json.Marshal(v)
+		}
 	} else if b.Error = nil; json.Unmarshal(body, &b) == nil {
 		obj = b.Error
 		if e.ProviderCode == "" {
@@ -201,6 +206,8 @@ func (s *wsSocket) sendError(e *llm.Error) error {
 			h[kv[0]] = kv[1]
 		}
 		m["headers"] = h
+	} else if !e.QuotaResetsAt.IsZero() && e.RetryAfterMS > 0 {
+		m["headers"] = map[string]string{"Retry-After": retryAfter(e.RetryAfterMS)}
 	}
 	if e == errClientKey {
 		m["headers"] = map[string]string{"X-Should-Retry": "false"}
@@ -654,7 +661,7 @@ func (s *wsSocket) turnFailed(e *llm.Error) bool {
 		_ = s.conn.Close(websocket.StatusMessageTooBig, cutReason(e.Message))
 		return false
 	}
-	if exposed(e) {
+	if exposed(e) || !e.QuotaResetsAt.IsZero() {
 		_ = s.sendError(e)
 	}
 	return false

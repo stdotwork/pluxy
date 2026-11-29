@@ -2,11 +2,15 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 
 	"github.com/stdotwork/pluxy/next/format/openaichat"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -37,6 +41,9 @@ func TestUsageLimitReplies(t *testing.T) {
 		if err := json.Unmarshal(w.Body.Bytes(), &b); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
+		if b.Error["resets_at"] != float64(usageLimitError().UsageLimit.ResetsAt.Unix()) || b.Error["reset_seconds"] != 7200.0 {
+			t.Errorf("%s: resets_at %v, reset_seconds %v, want the reset 2 hours away", name, b.Error["resets_at"], b.Error["reset_seconds"])
+		}
 		if name == "messages" {
 			msg, _ := b.Error["message"].(string)
 			if b.Type != "error" || b.Error["type"] != "rate_limit_error" || b.Error["retryable"] != false || b.Error["resets_at"] == nil ||
@@ -66,5 +73,70 @@ func TestUsageLimitEndsChatStreamWithDone(t *testing.T) {
 		if done != (e.UsageLimit != nil) {
 			t.Errorf("usage limit %v: stream ends with [DONE] = %v:\n%s", e.UsageLimit != nil, done, buf.String())
 		}
+	}
+}
+
+func TestNearQuotaResetReplies(t *testing.T) {
+	for name, f := range map[string]clientFormat{"chat": chatFormat, "responses": responsesFormat, "gemini": geminiFormat, "messages": messagesFormat} {
+		reset := time.Now().Add(4 * time.Minute)
+		w := httptest.NewRecorder()
+		f.writeError(w, &llm.Error{Code: llm.CodeQuota, Status: 429, Message: "used up", RetryAfterMS: (4 * time.Minute).Milliseconds(), QuotaResetsAt: reset})
+		if w.Code != 429 || w.Header().Get("Retry-After") != "240" || w.Header().Get("X-Should-Retry") != "" {
+			t.Errorf("%s: status %d, headers %v", name, w.Code, w.Header())
+		}
+		var b struct {
+			Error map[string]any
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &b); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if b.Error["resets_at"] != float64(reset.Unix()) || b.Error["reset_seconds"] != 240.0 || b.Error["message"] != "used up" {
+			t.Errorf("%s body = %s", name, w.Body)
+		}
+	}
+	w := httptest.NewRecorder()
+	chatFormat.writeError(w, &llm.Error{Code: llm.CodeQuota, Status: 429, Message: "used up", RetryAfterMS: 1500})
+	if strings.Contains(w.Body.String(), "reset") {
+		t.Errorf("a quota error without a known reset names one: %s", w.Body)
+	}
+}
+
+func TestNearQuotaResetOnWebSocketKeepsTheUpstreamError(t *testing.T) {
+	reset := time.Now().Add(4 * time.Minute)
+	e := &llm.Error{Code: llm.CodeQuota, Status: 429, ProviderCode: "usage_limit_reached", Message: "used up",
+		RetryAfterMS: (4 * time.Minute).Milliseconds(), QuotaResetsAt: reset,
+		Raw: json.RawMessage(`{"error":{"type":"usage_limit_reached","message":"The usage limit has been reached","plan_type":"plus"}}`)}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer c.CloseNow()
+		_ = (&wsSocket{conn: c, ctx: r.Context()}).sendError(e)
+		_, _, _ = c.Read(r.Context())
+	}))
+	t.Cleanup(srv.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.CloseNow()
+	_, data, err := c.Read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m struct {
+		Status  int               `json:"status"`
+		Headers map[string]string `json:"headers"`
+		Error   map[string]any    `json:"error"`
+	}
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.Status != 429 || m.Headers["Retry-After"] != "240" || m.Error["plan_type"] != "plus" ||
+		m.Error["resets_at"] != float64(reset.Unix()) || m.Error["reset_seconds"] != 240.0 {
+		t.Errorf("message = %s, want the upstream's error with the reset and Retry-After 240", data)
 	}
 }

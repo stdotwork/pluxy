@@ -711,7 +711,7 @@ func (c *mcore) settings(t *testing.T) settingsReply {
 
 func TestManageSettings(t *testing.T) {
 	t.Parallel()
-	const patch = `{"routing": {"strategy": "fill-first", "session-affinity": true, "session-affinity-ttl": "2h", "force-model-prefix": true, "retry": {"request-retry": 2, "max-retry-credentials": 2, "max-retry-interval": 5}, "cooldown": {"disable-cooling": true, "transient-error-cooldown-seconds": 20, "quota-response-mode": "Usage-Limit"}}, "token_count_estimate": false}`
+	const patch = `{"routing": {"strategy": "fill-first", "session-affinity": true, "session-affinity-ttl": "2h", "force-model-prefix": true, "retry": {"request-retry": 2, "max-retry-credentials": 2, "max-retry-interval": 5}, "cooldown": {"disable-cooling": true, "transient-error-cooldown-seconds": 20, "quota-response-mode": "Retryable"}}, "token_count_estimate": false}`
 	for _, f := range formats() {
 		t.Run(f.name, func(t *testing.T) {
 			c := startManaged(t, f.yaml)
@@ -722,7 +722,7 @@ func TestManageSettings(t *testing.T) {
 			}
 			if s.Routing.Strategy != "round-robin" || s.Routing.SessionAffinity == f.yaml || s.Routing.SessionAffinityTTL != "1h" || !wantRounds ||
 				s.Routing.Retry.MaxRetryCredentials != 0 || s.Routing.Retry.MaxRetryInterval != 0 || s.Routing.Cooldown.DisableCooling || s.Routing.Cooldown.TransientErrorCooldownSeconds != 0 ||
-				s.Routing.Cooldown.QuotaResponseMode != "retryable" || s.TokenCountEstimate == nil || !*s.TokenCountEstimate {
+				s.Routing.Cooldown.QuotaResponseMode != "usage-limit" || s.TokenCountEstimate == nil || !*s.TokenCountEstimate {
 				t.Errorf("settings = %+v", s)
 			}
 
@@ -735,7 +735,7 @@ func TestManageSettings(t *testing.T) {
 				r := got.Routing
 				if r.Strategy != "fill-first" || !r.SessionAffinity || r.SessionAffinityTTL != "2h" || !r.ForceModelPrefix || r.Retry.MaxRetryCredentials != 2 || r.Retry.MaxRetryInterval != 5 ||
 					r.Retry.RequestRetry == nil || *r.Retry.RequestRetry != 2 || !r.Cooldown.DisableCooling || r.Cooldown.TransientErrorCooldownSeconds != 20 ||
-					r.Cooldown.QuotaResponseMode != "usage-limit" || got.TokenCountEstimate == nil || *got.TokenCountEstimate {
+					r.Cooldown.QuotaResponseMode != "retryable" || got.TokenCountEstimate == nil || *got.TokenCountEstimate {
 					t.Errorf("%s = %+v", name, got)
 				}
 			}
