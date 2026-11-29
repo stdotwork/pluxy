@@ -605,7 +605,7 @@ func (c *call) attempts() llm.Event {
 
 func (c *call) usageLimit(e *llm.Error) *llm.Error {
 	r := c.r
-	if r.cfg.QuotaResponseMode != QuotaUsageLimit || e == nil || len(c.capable) == 0 ||
+	if r.cfg.QuotaResponseMode == QuotaRetryable || e == nil || len(c.capable) == 0 ||
 		e.Code != llm.CodeQuota && e.Code != llm.CodeRateLimit && e.Status != http.StatusTooManyRequests {
 		return nil
 	}
@@ -626,8 +626,11 @@ func (c *call) usageLimit(e *llm.Error) *llm.Error {
 			provider = ""
 		}
 	}
+	wait := (reset.Sub(now) + time.Millisecond - 1).Milliseconds()
 	if reset.Sub(now) <= usageLimitMinReset {
-		return nil
+		x := *e
+		x.QuotaResetsAt, x.RetryAfterMS = reset, wait
+		return &x
 	}
 	if e.ProviderCode == "model_cooldown" && cause != nil {
 		e = cause
@@ -638,8 +641,7 @@ func (c *call) usageLimit(e *llm.Error) *llm.Error {
 	u := &llm.UsageLimit{Model: c.req.LLM.Model, Provider: provider, ResetsAt: reset, WindowMinutes: window,
 		LastError: errorSummary(e), At: now}
 	return &llm.Error{Code: llm.CodeQuota, Status: http.StatusTooManyRequests, ProviderCode: "usage_limit_reached",
-		Message: u.Message(), Scope: llm.ScopeCredential, RetryAfterMS: (reset.Sub(now) + time.Millisecond - 1).Milliseconds(),
-		UsageLimit: u}
+		Message: u.Message(), Scope: llm.ScopeCredential, RetryAfterMS: wait, QuotaResetsAt: reset, UsageLimit: u}
 }
 
 func errorSummary(e *llm.Error) string {

@@ -1202,23 +1202,43 @@ func usageLimited(reset time.Duration) script {
 }
 
 func TestUsageLimitWhenEveryAccountIsOutOfQuota(t *testing.T) {
-	h := newHarness(t, Config{QuotaResponseMode: QuotaUsageLimit},
-		Account{ID: "a", Extension: "pluxy/codex"}, Account{ID: "b", Extension: "pluxy/codex"})
-	h.on("a", usageLimited(3*time.Hour))
-	h.on("b", usageLimited(2*time.Hour))
+	for _, mode := range []string{"", QuotaUsageLimit} {
+		t.Run("mode "+mode, func(t *testing.T) {
+			h := newHarness(t, Config{QuotaResponseMode: mode},
+				Account{ID: "a", Extension: "pluxy/codex"}, Account{ID: "b", Extension: "pluxy/codex"})
+			h.on("a", usageLimited(3*time.Hour))
+			h.on("b", usageLimited(2*time.Hour))
+			reset := h.now.Add(2 * time.Hour)
+			for i := range 2 {
+				evs := h.run(h.req("gpt-x"))
+				e := evs[0].Error
+				if e == nil || e.UsageLimit == nil {
+					t.Fatalf("request %d: %+v, want the usage-limit reply", i, evs[0])
+				}
+				u := e.UsageLimit
+				if !u.ResetsAt.Equal(reset) || u.WindowMinutes != 300 || u.Provider != "codex" || u.Model != "gpt-x" ||
+					u.LastError != "usage_limit_reached: The usage limit has been reached" {
+					t.Errorf("request %d: usage limit = %+v, want the first reset (b's), its window, provider codex and the last error", i, u)
+				}
+				if e.Retryable || e.Status != 429 || e.Code != llm.CodeQuota || e.RetryAfterMS != (2*time.Hour).Milliseconds() || !e.QuotaResetsAt.Equal(reset) {
+					t.Errorf("request %d: error = %+v", i, e)
+				}
+			}
+			h.wantAttempts("a", "b")
+		})
+	}
+}
+
+func TestNearQuotaResetIsToldWithoutTheUsageLimitReply(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, accts("a", "b")...)
+	h.on("a", usageLimited(4*time.Minute))
+	h.on("b", usageLimited(5*time.Minute))
+	reset := h.now.Add(4 * time.Minute)
 	for i := range 2 {
-		evs := h.run(h.req("gpt-x"))
+		evs := h.run(h.req("m"))
 		e := evs[0].Error
-		if e == nil || e.UsageLimit == nil {
-			t.Fatalf("request %d: %+v, want the usage-limit reply", i, evs[0])
-		}
-		u := e.UsageLimit
-		if !u.ResetsAt.Equal(h.now.Add(2*time.Hour)) || u.WindowMinutes != 300 || u.Provider != "codex" || u.Model != "gpt-x" ||
-			u.LastError != "usage_limit_reached: The usage limit has been reached" {
-			t.Errorf("request %d: usage limit = %+v, want the first reset (b's), its window, provider codex and the last error", i, u)
-		}
-		if e.Retryable || e.Status != 429 || e.Code != llm.CodeQuota || e.RetryAfterMS != (2*time.Hour).Milliseconds() {
-			t.Errorf("request %d: error = %+v", i, e)
+		if e == nil || e.UsageLimit != nil || !e.QuotaResetsAt.Equal(reset) || e.RetryAfterMS != (4*time.Minute).Milliseconds() || e.Code != llm.CodeQuota {
+			t.Fatalf("request %d: %+v, want the retryable quota error naming a's reset, the soonest", i, e)
 		}
 	}
 	h.wantAttempts("a", "b")
@@ -1232,7 +1252,6 @@ func TestUsageLimitOnlyWhenEveryAccountQualifies(t *testing.T) {
 		a, b script
 	}{
 		{"retryable mode", QuotaRetryable, usageLimited(2 * time.Hour), usageLimited(2 * time.Hour)},
-		{"default mode", "", usageLimited(2 * time.Hour), usageLimited(2 * time.Hour)},
 		{"near reset", QuotaUsageLimit, usageLimited(2 * time.Hour), usageLimited(5 * time.Minute)},
 		{"one only rate-limited", QuotaUsageLimit, usageLimited(2 * time.Hour), rateLimited(2 * time.Hour)},
 		{"quota without a reset", QuotaUsageLimit, usageLimited(2 * time.Hour), quotaNoReset},
@@ -1246,6 +1265,8 @@ func TestUsageLimitOnlyWhenEveryAccountQualifies(t *testing.T) {
 				evs := h.run(h.req("m"))
 				if e := evs[0].Error; e != nil && e.UsageLimit != nil {
 					t.Fatalf("request %d got the usage-limit reply: %+v", i, e.UsageLimit)
+				} else if e != nil && !e.QuotaResetsAt.IsZero() != (tc.name == "near reset") {
+					t.Errorf("request %d: quota reset %v", i, e.QuotaResetsAt)
 				}
 			}
 		})
