@@ -326,7 +326,7 @@ jobs:
           while read -r id; do
             jobs=$(gh api --paginate "repos/$REPO/actions/runs/$id/jobs?per_page=100" --jq '.jobs[] | select(.name == "changes" or .name == "gate")' | jq -s .)
             changes=$(jq -r 'map(select(.name == "changes"))[0].conclusion // "none"' <<<"$jobs")
-            [ "$changes" = skipped ] && continue
+            case "$changes" in skipped | cancelled | none) continue ;; esac
             checked=$(jq -r 'map(select(.name == "gate"))[0].steps // [] | map(select(.name == "Every chosen workflow passed"))[0].conclusion // "none"' <<<"$jobs")
             echo "last full run $id: changes $changes, workflows checked $checked"
             [ "$checked" = success ]

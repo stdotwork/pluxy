@@ -158,7 +158,7 @@ func checkPrivate(t *testing.T, what, path string, folder bool) {
 
 func TestFileBackendWindowsAccessList(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "credentials")
-	store, err := Open(FileBackend{Dir: dir})
+	store, err := openStore(t, FileBackend{Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestFileBackendWindowsAccessList(t *testing.T) {
 	if _, _, entries := accessList(t, left); !slices.ContainsFunc(entries, func(e string) bool { return strings.HasPrefix(e, everyone+" ") }) {
 		t.Fatalf("setup: the file in the open folder did not inherit Everyone's entry:\n%s", strings.Join(entries, "\n"))
 	}
-	store, err = Open(FileBackend{Dir: existing})
+	store, err = openStore(t, FileBackend{Dir: existing})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +229,7 @@ func refused(t *testing.T, dir, inside, want string, wrong func(error) bool) {
 	if err := (FileBackend{Dir: dir}).Save(recordFor("acct")); !accepted(err) {
 		t.Errorf("save into %s: error %v, want a credential store error saying it %s", dir, err, want)
 	}
-	if _, err := Open(FileBackend{Dir: dir}); !accepted(err) {
+	if _, err := openStore(t, FileBackend{Dir: dir}); !accepted(err) {
 		t.Errorf("opening the store on %s: error %v, want a credential store error saying it %s", dir, err, want)
 	}
 	if entries, err := os.ReadDir(inside); err != nil || len(entries) != 0 {
@@ -374,7 +374,7 @@ func TestFileBackendWindowsProtectedButOpen(t *testing.T) {
 	if _, protected, entries := accessList(t, dir); !protected || !slices.ContainsFunc(entries, func(e string) bool { return strings.HasPrefix(e, everyone+" ") }) {
 		t.Fatalf("setup: want a protected list that lets Everyone in, got protected=%v\n%s", protected, strings.Join(entries, "\n"))
 	}
-	if _, err := Open(FileBackend{Dir: dir}); err != nil {
+	if _, err := openStore(t, FileBackend{Dir: dir}); err != nil {
 		t.Fatal(err)
 	}
 	checkPrivate(t, "protected folder open to Everyone, after opening", dir, true)
@@ -392,7 +392,7 @@ func TestFileBackendWindowsLeavesAPrivateFolder(t *testing.T) {
 		t.Fatalf("setup: want a protected list of this user's entry alone, got protected=%v\n%s", protected, strings.Join(entries, "\n"))
 	}
 	before := descriptor(t, dir)
-	store, err := Open(FileBackend{Dir: dir})
+	store, err := openStore(t, FileBackend{Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -410,7 +410,7 @@ func TestFileBackendWindowsAcceptsSystemsFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	setOwner(t, dir, system)
-	if _, err := Open(FileBackend{Dir: dir}); err != nil {
+	if _, err := openStore(t, FileBackend{Dir: dir}); err != nil {
 		t.Fatal(err)
 	}
 	checkPrivate(t, "SYSTEM's folder after opening", dir, true)
@@ -419,7 +419,7 @@ func TestFileBackendWindowsAcceptsSystemsFolder(t *testing.T) {
 func TestFileBackendWindowsSkipsARecordAnotherAccountOwns(t *testing.T) {
 	const localService = "S-1-5-19"
 	dir := filepath.Join(t.TempDir(), "credentials")
-	store, err := Open(FileBackend{Dir: dir})
+	store, err := openStore(t, FileBackend{Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,7 +432,8 @@ func TestFileBackendWindowsSkipsARecordAnotherAccountOwns(t *testing.T) {
 	var logged bytes.Buffer
 	defer log.SetOutput(log.Writer())
 	log.SetOutput(&logged)
-	again, err := Open(FileBackend{Dir: dir})
+	store.Close()
+	again, err := openStore(t, FileBackend{Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -466,7 +467,7 @@ func loadsPrivately(t *testing.T, dir, file string) {
 	var logged bytes.Buffer
 	defer log.SetOutput(log.Writer())
 	log.SetOutput(&logged)
-	store, err := Open(FileBackend{Dir: dir})
+	store, err := openStore(t, FileBackend{Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -499,7 +500,7 @@ func TestFileBackendWindowsMakesARecordWithItsOwnEntriesPrivate(t *testing.T) {
 func TestFileBackendWindowsMakesAMovedInRecordPrivate(t *testing.T) {
 	base := t.TempDir()
 	dir := filepath.Join(base, "credentials")
-	store, err := Open(FileBackend{Dir: dir})
+	store, err := openStore(t, FileBackend{Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -519,5 +520,6 @@ func TestFileBackendWindowsMakesAMovedInRecordPrivate(t *testing.T) {
 	if _, protected, _ := accessList(t, file); protected || !letsEveryoneIn(t, file) {
 		t.Fatalf("setup: want the moved record to inherit nothing new and keep Everyone's entry, protected=%v", protected)
 	}
+	store.Close()
 	loadsPrivately(t, dir, file)
 }

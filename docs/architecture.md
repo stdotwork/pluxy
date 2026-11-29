@@ -20,6 +20,9 @@ folder is named.
 | `next/sdk` | The Go SDK for writing an extension |
 | `next/extensions/` | The provider extensions: `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai` |
 | `next/management` | The management API's Go types and client |
+| `next/wirecase` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names |
+| `next/bounded` | `bounded.ReadAll`: reads a body up to a limit and reports a larger one |
+| `next/secret` | `secret.Value`: a key or token that printing and logging show as `[redacted]` and that encoding refuses |
 | `next/conformance` | The extension conformance kit |
 | `next/corpus` | The differential test corpus ([design/corpus.md](design/corpus.md)) |
 | `next/e2e` | End-to-end tests that build and run core and extensions |
@@ -51,10 +54,11 @@ Core is one Go process. Its packages under `next/internal/`:
 | `pages` | Serves extension pages on a separate origin |
 | `panel` | Embeds the built web panel (`next/internal/panel/dist`, built by `go generate ./internal/panel`) |
 | `home` | Finds pluxy's home folder |
-| `private` | Files and folders only the user can read, on Unix and Windows |
+| `private` | Files and folders only the user can read, on Unix and Windows, and the atomic file write (`Write`, `WritePath`) |
 | `secretshapes` | The table of secret shapes both redactors are tested against |
 | `tokenest` | Core's own token count estimate |
 | `proxyurl`, `upheader` | Validation of outbound proxy URLs and upstream headers |
+| `lint` | Source lints run as `go test` (`make lint`): each flags a hand-written form that has a shared helper, against an allowlist that may only shrink |
 
 State lives beside `config.json`: `credentials/`, `packages/`, `usage/`, `logs/` and `state/`
 ([config.md](config.md) lists them).
@@ -78,7 +82,7 @@ Once any part of a reply has reached the client, nothing is retried.
 
 ## Extensions
 
-An extension is a separate program core starts. Today every extension is a provider: it takes a
+An extension is a separate program core starts. Today every extension program is a provider: it takes a
 model request, calls one kind of upstream, streams the reply back, and may sign in to accounts and
 renew their credentials. The protocol is [protocol.md](protocol.md). Core starts each extension with
 a cleared environment (`PATH`, the protocol's variables, and `SYSTEMROOT` on Windows) and gives it
@@ -94,13 +98,39 @@ its handshake before core switches to it; the old one finishes its requests. A c
 restarts with backoff and is quarantined after repeated crashes; an idle one is stopped
 ([config.md](config.md) has the numbers). `pluxy serve -safe-mode` starts none.
 
+A package with manifest version 2 can also contribute data, today only themes, and a package with
+nothing but data contributions has no program: core reads and checks its contributions
+(`next/internal/host/contributes.go`), keeps them in the active snapshot while the package is enabled,
+and starts no process for it. Package themes are served beside the stored ones
+(`next/internal/core/managethemes.go`). The guide for package authors is
+[extensions.md](extensions.md).
+
 Each provider extension has its own folder in `next/extensions/`, with its upstream quirks in code
 and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold across providers:
 
 - Every upstream HTTP client, including login, refresh and WebSocket handshakes, is wrapped with
   `sdk.Upstream`, created before `sdk.Serve` runs. `TestExtensionUpstreamClients`
   (`next/sdk/upstream_clients_test.go`) enforces it.
-- `sdk.RetryAfter` reads an upstream's `Retry-After`. An error returned as `*llm.Error` sets its
+- `sdk.NewClient` builds that client: the standard transport wrapped by `sdk.Upstream`. It follows
+  a redirect only to the same origin (scheme, host without regard to case, and port, with 80 and 443
+  as the defaults). A redirect to another origin is refused and the 3xx reply is returned, which
+  `sdk.StatusError` reports; going past 5 same-origin redirects is an error. `sdk.NoRedirects()`
+  makes it follow none, for login and token requests. Only `next/examples/oauth` uses it so far: the
+  provider extensions still build their own clients and redirect checks.
+- `sdktest.CrossOriginRedirects` runs a credentialed client against a server that redirects to
+  another port, to another host on the same port (127.0.0.2) and from https to http on one host and
+  port, and fails if the credential arrives there.
+- `sdk.Redact(ctx, secret)` registers a secret a handler derived during a call. Before it writes a
+  frame, the SDK removes the registered secrets and the call's credential (a session turn's also the
+  session's), with `protocol.NewRedactor`, from what core's redactor covers in every `Stream` event
+  (error text and codes, raw data, response and call IDs, usage and the like; the deltas and item
+  names of generated events are left as they are, those of candidate events are not), from every
+  error a handler returns, and from `Stream.Body` pieces, including a secret cut between two pieces
+  and one registered after the piece that carried it, while that piece is still held back.
+- `sdk.RetryAfter` reads an upstream's `Retry-After`: seconds, fractions of a second or an HTTP
+  date, at most `sdk.MaxRetryAfter`.
+- `sdk.StatusError` turns an upstream's non-2xx reply into the `*llm.Error`, with an option to
+  refine it for one upstream. An error returned as `*llm.Error` sets its
   code, `Retryable`, `Scope` and `RetryAfterMS`; any other error is sent as `internal`, or
   `cancelled` when the context ended.
 - A `check` handler never generates, and a quota read never spends from the plan.
@@ -139,11 +169,23 @@ match.
 - A failure before the reply starts moves to another account only when the extension marks it
   retry-safe. A 401 on a sign-in account first renews the credential and retries once. A prompt over
   the context window fails that request alone and blocks nothing.
+- A silent upstream or extension does not hold a request while another account is free. Before the
+  first reply byte, each of these ends the attempt retry-safe, and a request moves on once after a
+  timeout: `header_ms` (for a request that is not streamed too, when it is set), `idle_ms` when no
+  body byte has arrived yet, `total_ms` when no response headers have arrived yet, and, for an
+  extension that reports protocol minor 38, `header_ms` plus 5 seconds without any frame from the
+  extension (`next/internal/host/watchdog.go`). The SDK sends the error of an attempt its own timer
+  cut as `extension_timeout`, whatever the handler returned, so route counts it as a timeout. After
+  the first byte nothing moves: the reply ends with the error.
 - Replies carry `X-CPA-TRACE-ID` and, unless `routing.explain` is off, `X-Pluxy-Account`,
   `X-Pluxy-Provider`, `X-Pluxy-Model` and `X-Pluxy-Attempts`; errors carry `tried` and `left_out`.
-- Credentials: `next/internal/cred`. Usage: `next/internal/usage` (events in memory, one
-  `usage/YYYY-MM-DD.jsonl` per UTC day, closed-day summaries in `usage/summary/`), metered in
-  `next/internal/server/usage.go`. Token counts and WebSocket warmups are not recorded.
+- Credentials: `next/internal/cred`. One core holds a credentials folder at a time, through its
+  `.lock` file. Requests keep using a credential that is due for renewal while it is still valid; a
+  renewed credential whose save fails is used and saved again until the save works or core stops; a
+  core that stops before a save works leaves the old credential on disk.
+  Usage: `next/internal/usage` (events in memory, one `usage/YYYY-MM-DD.jsonl` per UTC day,
+  closed-day summaries in `usage/summary/`), metered in `next/internal/server/usage.go`. Token
+  counts and WebSocket warmups are not recorded.
 - Logs: `next/internal/logfile` and `next/internal/server/requestlog.go`. Request logs and every
   error path that can carry upstream text are redacted by `next/protocol/redact.go`; a new such path
   needs a redaction test against `next/internal/secretshapes/shapes.go`.
@@ -214,7 +256,8 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
 | `next/extensions/xai/xaitest` | xAI Responses, models, billing and profile, and Grok CLI sign-in |
 | `next/examples/oauth/oauthtest` | A generic OAuth 2.0 provider (device, PKCE, refresh rotation) with chat and quota |
 | `next/format/formattest` | Loads corpus and literal JSON client requests for format tests |
-| `next/sdk/sdktest` | A refused connection, a server that hangs up, and login error checks |
+| `next/sdk/sdktest` | A refused connection, a server that hangs up, login error checks, and a server that redirects to another origin |
+| `next/wirecase/wirecasetest` | Re-cases the media types, encodings and auth schemes a fake upstream or test client sends |
 | `next/sdk/testhost.go` | A host for running an extension in a test |
 | `next/e2e/panelcore` | A real core with fake extensions, for the panel's Playwright tests and the app's tests |
 | `next/e2e/testext` | An extension with no upstream that reports its version and PID and has gated and silent streams |

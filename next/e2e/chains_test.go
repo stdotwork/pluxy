@@ -169,6 +169,7 @@ func TestNeedsLoginKeepsTheProvider(t *testing.T) {
 		Reason: "the provider refused the sign-in", Credential: protocol.Credential{Kind: protocol.CredentialOAuth}}); err != nil {
 		t.Fatal(err)
 	}
+	store.Close()
 	codex := codextest.New(t)
 	base, _, logs := runCoreArgs(t, map[string]any{
 		"listen":          "127.0.0.1:0",
@@ -240,6 +241,7 @@ func TestDisabledFreeCodexLoginKeepsProModelOnClaude(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	store.Close()
 	base, _, logs := runCoreArgs(t, map[string]any{
 		"listen":          "127.0.0.1:0",
 		"client_keys":     []string{clientKey},
