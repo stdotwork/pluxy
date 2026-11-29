@@ -10,8 +10,6 @@ import (
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
-
-	"github.com/stdotwork/pluxy/next/internal/casefold"
 )
 
 const minSideSecret = 8
@@ -229,7 +227,7 @@ func urlSecrets(s string, proxy bool) []string {
 	if proxy {
 		return out
 	}
-	return append(out, SecretURLValues(u, secretQueryName)...)
+	return append(out, SecretURLValues(u, SecretQueryName)...)
 }
 
 // SecretURLValues returns the non-empty values of the parameters of u whose names secret reports,
@@ -262,18 +260,6 @@ func SecretURLValues(u *url.URL, secret func(name string) bool) []string {
 		}
 	}
 	return out
-}
-
-func secretQueryName(name string) bool {
-	if SecretName(name) {
-		return true
-	}
-	switch casefold.String(strings.NewReplacer("_", "", "-", "", ".", "", " ", "").Replace(name)) {
-	case "sig", "sas", "code", "codeverifier", "pwd", "pass", "passwd", "passcode", "jwt", "clientassertion",
-		"credential", "credentials":
-		return true
-	}
-	return false
 }
 
 const minPiece = minCutFragment
