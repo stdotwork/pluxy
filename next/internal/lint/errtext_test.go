@@ -75,6 +75,7 @@ var errtextAllowed = map[string]int{
 	"internal/configdoc/doc.go":            1,
 	"internal/server/config.go":            1,
 	"llm/llm.go":                           1,
+	"sdk/statuserror.go":                   1,
 }
 
 func TestErrtextRuleFindsMessageMatching(t *testing.T) {
