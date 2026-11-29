@@ -1818,18 +1818,22 @@ pub(crate) fn finish_key_unlocked(
     target: KeyTarget,
     key: &str,
     remember: bool,
-) -> (Result<(), String>, View) {
+) -> (Result<(), String>, View, RecoveryPlan) {
     let checked = check_key(&target.client, key);
-    let committed = conn.long(|c| {
-        let result = c
-            .ensure_current(&target)
+    settle_key(conn, |c| {
+        c.ensure_current(&target)
             .and(checked)
-            .and_then(|()| c.commit_key(target, key, remember));
-        (result, c.view())
-    });
-    match committed {
-        Ok((done, _)) => done,
-        Err(busy) => (Err(busy), conn.grab().view()),
+            .and_then(|()| c.commit_key(target, key, remember))
+    })
+}
+
+fn settle_key(
+    conn: &Shared,
+    commit: impl FnOnce(&mut Connection) -> Result<(), String>,
+) -> (Result<(), String>, View, RecoveryPlan) {
+    match conn.long_viewed(commit) {
+        Ok(done) => done,
+        Err(busy) => (Err(busy), conn.read(), None),
     }
 }
 
@@ -1938,6 +1942,7 @@ pub(crate) enum Entry {
     Failed(String),
 }
 
+#[cfg(test)]
 pub(crate) fn enter_key<K: AsRef<str>>(
     conn: &Shared,
     held: &Held,
@@ -1945,12 +1950,23 @@ pub(crate) fn enter_key<K: AsRef<str>>(
     route: impl FnOnce(KeyTarget) -> Result<KeyTarget, String>,
     ask: impl FnOnce(String, bool) -> Result<Option<(K, bool)>, String>,
 ) -> (Entry, View) {
+    let (entry, view, _) = enter_key_planned(conn, held, change, route, ask);
+    (entry, view)
+}
+
+pub(crate) fn enter_key_planned<K: AsRef<str>>(
+    conn: &Shared,
+    held: &Held,
+    change: Option<Change>,
+    route: impl FnOnce(KeyTarget) -> Result<KeyTarget, String>,
+    ask: impl FnOnce(String, bool) -> Result<Option<(K, bool)>, String>,
+) -> (Entry, View, RecoveryPlan) {
     let prepared = conn.grab().prepare_key(change);
     let target = match prepared {
         Ok(t) => t,
         Err(why) => {
             held.drop_key();
-            return (Entry::Failed(why), conn.grab().view());
+            return (Entry::Failed(why), conn.read(), None);
         }
     };
     let origin = target.settings.url.clone().unwrap_or_default();
@@ -1958,10 +1974,10 @@ pub(crate) fn enter_key<K: AsRef<str>>(
     held.keep_only(&origin, ca_file.as_deref());
     let mut target = match route(target) {
         Ok(t) => t,
-        Err(why) => return (Entry::Failed(why), conn.grab().view()),
+        Err(why) => return (Entry::Failed(why), conn.read(), None),
     };
     if let Err(why) = reach(&target.client) {
-        return (Entry::Failed(why), conn.grab().view());
+        return (Entry::Failed(why), conn.read(), None);
     }
     let asks_trust = target.asks_trust();
     let (key, remember, until) = match held.take(&origin, ca_file.as_deref(), asks_trust) {
@@ -1976,13 +1992,13 @@ pub(crate) fn enter_key<K: AsRef<str>>(
                 remember,
                 Instant::now() + held.hold_for,
             ),
-            Ok(None) => return (Entry::Cancelled, conn.grab().view()),
-            Err(why) => return (Entry::Failed(why), conn.grab().view()),
+            Ok(None) => return (Entry::Cancelled, conn.read(), None),
+            Err(why) => return (Entry::Failed(why), conn.read(), None),
         },
     };
     target.settings.trust_network |= asks_trust;
     let trusted = target.settings.trust_network;
-    let (result, view) = finish_key_unlocked(conn, target, &key.0, remember);
+    let (result, view, plan) = finish_key_unlocked(conn, target, &key.0, remember);
     let entry = match result {
         Ok(()) => {
             held.drop_key();
@@ -2005,7 +2021,7 @@ pub(crate) fn enter_key<K: AsRef<str>>(
             Entry::Failed(why)
         }
     };
-    (entry, view)
+    (entry, view, plan)
 }
 
 fn last_good(store: &Store, st: &cores::State, id: &str, tried: bool) -> Option<String> {
@@ -3775,6 +3791,64 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
+    fn a_core_exit_seen_while_a_key_is_committed_shows_in_the_result_and_is_recovered() {
+        let dir =
+            std::env::temp_dir().join(format!("pluxy-key-exit-{}", crate::managed::random_key()));
+        let dirs = Dirs {
+            config: dir.join("config"),
+            core: dir.join("core"),
+            cores: dir.join("cores"),
+        };
+        let real = crate::managed::real_core();
+        let program = dir.join("program").join(real.file_name().unwrap());
+        fs::create_dir_all(program.parent().unwrap()).unwrap();
+        fs::copy(&real, &program).unwrap();
+        let mut c = Connection::open(dirs, None);
+        c.change(Change {
+            mode: Some(Mode::Managed),
+            core_path: Some(program.display().to_string()),
+            ..Change::default()
+        })
+        .unwrap();
+        let (path, sha256, size) = c.prepare_adopt().unwrap();
+        c.apply(CoreChange::Adopt { path, sha256, size }).unwrap();
+        let pid = c.core_pid().expect("the adopted core runs");
+        let conn = Shared::new(c);
+        let conn = &conn;
+        let (entered_tx, entered) = std::sync::mpsc::channel();
+        let (release_tx, release) = std::sync::mpsc::channel::<()>();
+        let (result, view, plan) = std::thread::scope(|s| {
+            let commit = s.spawn(move || {
+                settle_key(conn, |_| {
+                    entered_tx.send(()).unwrap();
+                    release.recv().unwrap();
+                    Err("the key was not saved".to_string())
+                })
+            });
+            entered.recv_timeout(Duration::from_secs(5)).unwrap();
+            let killed = std::process::Command::new("kill")
+                .args(["-KILL", &pid.to_string()])
+                .status()
+                .map(|s| s.success());
+            let until = Instant::now() + Duration::from_secs(5);
+            while Path::new(&format!("/proc/{pid}")).exists() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let seen = conn.grab().core_exited();
+            release_tx.send(()).unwrap();
+            assert!(killed.unwrap());
+            assert_eq!(seen, None);
+            commit.join().unwrap()
+        });
+        assert_eq!(result.unwrap_err(), "the key was not saved");
+        assert!(plan.is_some(), "no recovery was planned for the core exit");
+        assert_eq!(view.core.unwrap().state, "recovering");
+        conn.grab().stop_core();
+        cores::remove_tree(&dir);
+    }
+
+    #[test]
     fn the_key_check_does_not_hold_the_connection_lock() {
         let key = crate::managed::random_key();
         let (base, reached, release, server) = held_status_core(key.clone());
@@ -3800,7 +3874,7 @@ mod tests {
                 "the key was saved before the check passed"
             );
             release.send(()).unwrap();
-            let (result, view) = entry.join().unwrap();
+            let (result, view, _) = entry.join().unwrap();
             assert!(free, "the connection lock was held during the key check");
             result.unwrap();
             assert!(view.signed_in && view.remembered);
@@ -3835,7 +3909,7 @@ mod tests {
             assert!(lock_is_free(&conn), "the connection lock was held");
             conn.grab().sign_out().unwrap();
             release.send(()).unwrap();
-            let (result, view) = entry.join().unwrap();
+            let (result, view, _) = entry.join().unwrap();
             assert_eq!(
                 result.unwrap_err(),
                 "The connection changed. Open key entry again."
