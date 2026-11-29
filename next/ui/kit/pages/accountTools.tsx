@@ -1,7 +1,3 @@
-// What an account's page offers under "Settings, models and a test request" besides its settings:
-// the models it serves, a test request to one of them, and renewing its sign-in now. Signing in
-// again is the page's opening, once.
-
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Account, type AccountTestResult, problem } from "../api";
 import { Icon } from "../icons";
@@ -32,11 +28,8 @@ export function AccountTools(props: { account: Account; onChanged(): void }) {
   const p = usePrivacy();
   const a = props.account;
   const ids = [...accountIdentities(a), a.id];
-  // A model's name is masked for what names the account's owner, never its ID: an ID such as
-  // "claude" would hide part of every model named after its provider.
   const owner = accountIdentities(a);
   const models = useLoad(() => api.accountModels(a.id));
-  // A change to the account (its models, its excluded ones) changes what it serves: read again.
   const changed = `${a.version ?? ""}/${a.updated_at ?? ""}`;
   const seen = useRef(changed);
   useEffect(() => {
@@ -98,7 +91,6 @@ export function AccountTools(props: { account: Account; onChanged(): void }) {
           ) : (
             <ul class="account-model-list">
               {served.map((m) => {
-                // The names tools ask for it by, when an alias renames it.
                 const names = (m.names ?? []).filter((n) => n !== m.id);
                 return (
                   <li key={m.id} class="mono">

@@ -1,7 +1,3 @@
-// SettingRow: one setting in two columns, its name and what it does beside its control. A row that
-// saves on change says Saving… while it does, and a save that fails puts the control back to the
-// saved value with the reason under the row.
-
 import { type ComponentChildren, createContext } from "preact";
 import { useContext, useEffect, useId, useRef, useState } from "preact/hooks";
 import { Icon } from "../icons";
@@ -58,10 +54,8 @@ export function useSetting<T>(saved: T, save: (value: T) => Promise<Outcome> | O
   const [value, setValue] = useState(saved);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
-  // The newest value not sent yet, and the saves on their way, one after another.
   const waiting = useRef<{ value: T } | undefined>(undefined);
   const sending = useRef<Promise<void> | undefined>(undefined);
-  // The newest render's saved value and save, for a save sent after a later render.
   const savedNow = useRef(saved);
   savedNow.current = saved;
   const saveNow = useRef(save);
@@ -73,7 +67,6 @@ export function useSetting<T>(saved: T, save: (value: T) => Promise<Outcome> | O
       live.current = false;
     };
   }, []);
-  // A newer value from core shows, unless a save is on its way.
   useEffect(() => {
     if (!saving) setValue(saved);
   }, [saved]);

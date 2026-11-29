@@ -1,7 +1,3 @@
-// The Keys section's management key: Replace key, which asks first, and what came of it. The new
-// key shows once, in the web panel only: the desktop app replaces it natively, shows it in a
-// window of its own and never gives it to the page.
-
 import { useEffect, useRef, useState } from "preact/hooks";
 import { problem } from "../api";
 import type { Host } from "../host";
@@ -29,32 +25,24 @@ const t = strings("configKeys", {
   copyFailed: "Could not copy. Select the key and copy it manually.",
 });
 
-/** The command that shows the management key on pluxy's computer, and the one that replaces it. */
 const SHOW_KEY = "pluxy key management --show-key";
 const ROTATE_KEY = "pluxy key rotate-management";
 
-/** What the last Replace key came to. */
 export type Replaced =
   | { kind: "key"; id: number; value: string; seen: boolean }
   | { kind: "apart"; warning?: string }
   | { kind: "noAnswer" }
   | { kind: "failed"; error: string };
 
-/** What the page does when Replace key comes to something: core has a new key, or refused with 422. */
 interface ReplaceEvents {
   replaced: () => void;
   refused: () => void;
 }
 
-/**
- * Replace key's state for one host, kept outside the page: a reply that comes after the person
- * left Config (the only showing of a new key, in the panel) waits there for their next visit.
- */
 interface KeyStore {
   pending: boolean;
   outcome?: Replaced;
   next: number;
-  /** The open page's, while one is open. */
   events?: ReplaceEvents;
   listeners: Set<() => void>;
 }
@@ -68,11 +56,6 @@ function keyStore(host: Host): KeyStore {
   return store;
 }
 
-/**
- * Replace key. Its state outlives the page, so a reply that comes after leaving the Settings tab,
- * or Config itself, is still shown on coming back. events.replaced runs once core has a new key
- * (the settings file changed), events.refused when core refused with 422 (the file may not parse).
- */
 export function useReplaceKey(events: ReplaceEvents) {
   const { host, api, unauthorized } = useKit();
   const store = keyStore(host);
@@ -107,7 +90,6 @@ export function useReplaceKey(events: ReplaceEvents) {
       if (reply.status === 422) store.events?.refused();
       return;
     }
-    // The app's native confirmation answers 204 with nothing when the person cancels it.
     if (!reply.body) return settle(undefined);
     const value = reply.body.value;
     settle(
@@ -119,24 +101,17 @@ export function useReplaceKey(events: ReplaceEvents) {
   };
   return {
     outcome: store.outcome,
-    /** A replacement is on its way. */
     pending: store.pending,
     replace,
-    /** The key notice was shown. */
     seen: () =>
       update((s) => ({ outcome: s.outcome?.kind === "key" ? { ...s.outcome, seen: true } : s.outcome })),
     close: () => update(() => ({ outcome: undefined })),
-    /** Leaving the tab or the page: a key that was shown goes; one not shown yet waits for the next visit. */
     left: () =>
       update((s) => ({ outcome: s.outcome?.kind === "key" && s.outcome.seen ? undefined : s.outcome })),
   };
 }
 export type ReplaceKey = ReturnType<typeof useReplaceKey>;
 
-/**
- * A new key, shown once: its value, Copy and Close. note says what to do with it (by default,
- * copy it before closing). The Setup page shows a new client key with it too.
- */
 export function KeyNotice(props: {
   title: string;
   value: string;
@@ -173,17 +148,14 @@ export function KeyNotice(props: {
 
 const command = (c: string) => <code class="mono">{c}</code>;
 
-/** The management key's row, and under it what the last Replace key came to. */
 export function ManagementKey(props: { state: ReplaceKey; configKey?: string; disabled?: string }) {
   const { host } = useKit();
   const p = usePrivacy();
   const can = host.features.has("rotateManagementKey");
-  // The app asks in its own native confirmation: asking on the page too would ask twice.
   const asks = !host.features.has("confirmsKeyReplacement");
   const o = props.state.outcome;
   const why = props.disabled ?? (can ? undefined : t("unavailable", { command: ROTATE_KEY }));
   const off = !!why || props.state.pending || o?.kind === "noAnswer" || o?.kind === "key";
-  // What came of it shows under the row, which may be at the bottom of the window: bring it into view.
   const said = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (o && o.kind !== "key") said.current?.scrollIntoView?.({ block: "nearest" });

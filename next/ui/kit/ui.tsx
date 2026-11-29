@@ -27,11 +27,8 @@ export interface Kit {
   host: Host;
   api: Api;
   themes: ThemeState;
-  /** Privacy mode: pages mask with usePrivacy; extension pages are told through the theme event. */
   privacy: PrivacyState;
-  /** Called when core refuses the key: the shell goes back to signing in. */
   unauthorized(): void;
-  /** Called after an extension changed (installed, enabled, removed): its pages may differ. */
   extensionsChanged(): void;
   setupFirstRun?(first: boolean): void;
 }
@@ -44,7 +41,6 @@ export function useKit(): Kit {
   return kit;
 }
 
-/** Re-renders when the theme or the person's choices change. */
 export function useThemeState(): ThemeState {
   const { themes } = useKit();
   const [, bump] = useState(0);
@@ -56,13 +52,6 @@ export function useLayout(): Layout {
   return useThemeState().resolved.layout;
 }
 
-/**
- * What useLoad knows. phase tells the cases apart: "loading" is no reply yet (never loaded);
- * "ready" is the last reply worked, and data is what it carried, which may be empty; "failed" is
- * the last reply did not work, with its error, and data is whatever the last good reply carried
- * (none when the first reply failed). loading is true while a request is on its way, also on a
- * reload, when data and error are still the last reply's.
- */
 export type Loaded<T> = LoadState<T> & { reload(): void };
 
 type LoadState<T> = { loading: boolean } & (
@@ -71,7 +60,6 @@ type LoadState<T> = { loading: boolean } & (
   | { phase: "failed"; data?: T; error: string }
 );
 
-/** Loads one management API reply, again on reload(). A failed reload keeps the last good data. */
 export function useLoad<T>(load: () => Promise<Reply<T>>): Loaded<T> {
   const { unauthorized } = useKit();
   const [state, setState] = useState<LoadState<T>>({ phase: "loading", loading: true });
@@ -98,11 +86,6 @@ export function useLoad<T>(load: () => Promise<Reply<T>>): Loaded<T> {
   return { ...state, reload: useCallback(() => setN((x) => x + 1), []) };
 }
 
-/**
- * Calls tick every ms while active and the document is visible. Never overlaps a call whose
- * promise is still running, and calls once straight away when the document becomes visible after
- * longer than ms.
- */
 export function usePoll(tick: () => unknown, ms: number, active = true): void {
   const tickRef = useRef(tick);
   tickRef.current = tick;
@@ -147,11 +130,6 @@ export function usePoll(tick: () => unknown, ms: number, active = true): void {
   }, [ms, active]);
 }
 
-/**
- * Runs a management call from a button: busy while it runs, then its error or done(). A second
- * run while one is on its way does nothing. A Button whose onClick returns run()'s promise shows
- * that it is working until the call ends.
- */
 export function useAction(done: () => void) {
   const { unauthorized } = useKit();
   const [busy, setBusy] = useState(false);
@@ -173,21 +151,10 @@ export function useAction(done: () => void) {
   return { busy, error, run };
 }
 
-/**
- * A button's weight: primary is a view's one main action (filled), quiet the ordinary button
- * (outlined), ghost a button with no border until hovered, danger an outlined button in the
- * danger colour.
- */
 type Variant = "primary" | "quiet" | "ghost" | "danger";
 
-/** How long a Copy button says it copied. */
 const COPIED_MS = 2000;
 
-/**
- * Copies value for a Copy button. state is "copied" for about two seconds after a copy, so the
- * next press shows again; a press within that time copies again and restarts the wait. It is
- * "failed" when the browser refused, until the next press or another value.
- */
 export function useCopy(value: string): { state?: "copied" | "failed"; copy: () => Promise<void> } {
   const [state, setState] = useState<"copied" | "failed">();
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -209,7 +176,6 @@ export function useCopy(value: string): { state?: "copied" | "failed"; copy: () 
     } catch {
       next = "failed";
     }
-    // The button may be gone by the time the browser answers: no timer is left behind it.
     if (!live.current) return;
     clearTimeout(timer.current);
     setState(next);
@@ -218,29 +184,17 @@ export function useCopy(value: string): { state?: "copied" | "failed"; copy: () 
   return { state, copy };
 }
 
-/** How long a button works before it shows so: a call that answers sooner changes nothing. */
 export const BUSY_SHOWS_AFTER_MS = 150;
 
-/**
- * A button. While it works (busy, or until the promise its onClick returned ends) it keeps its
- * label and its width, ignores presses, says so to assistive technology (aria-busy), and after
- * a moment shows a quiet mark (data-busy). A page may disable it meanwhile as before; it is
- * then not dimmed like the buttons that only wait for it.
- */
 export function Button(props: {
   variant?: Variant;
-  /** A promise it returns keeps the button busy until it ends. */
   onClick?: () => unknown;
-  /** The button's action is running. */
   busy?: boolean;
   disabled?: boolean;
   type?: "button" | "submit";
   label?: string;
-  /** Names the control for restoring focus after a re-render, when its label may not be unique. */
   focusKey?: string;
-  /** For a component that moves focus to this button. */
   buttonRef?: Ref<HTMLButtonElement>;
-  /** The id of what describes the button, such as the question it answers. */
   describedBy?: string;
   children: ComponentChildren;
 }) {
@@ -260,7 +214,6 @@ export function Button(props: {
     return () => clearTimeout(timer);
   }, [busy]);
   const press = (e: Event) => {
-    // A busy submit button must not send its form again either.
     if (busy) return e.preventDefault();
     const result = props.onClick?.();
     if (!(result instanceof Promise)) return;
@@ -291,24 +244,13 @@ export function Button(props: {
   );
 }
 
-/** Lower-cases a button label for confirmation text while keeping all-capital words (such as CLI). */
 export function confirmActionLabel(label: string): string {
   return label.replace(/\b[A-Za-z]+\b/g, (word) =>
     word.length > 1 && word === word.toUpperCase() ? word : word.toLowerCase(),
   );
 }
 
-/**
- * A button that asks once more before it acts. question, when given, is shown beside the
- * answers while it asks ("Delete the key Claude Code? Tools using it stop working."), and
- * describes both, so a screen reader says it with the answer in focus. The button that asks is
- * danger unless variant says otherwise (signing out is not a loss, so it asks quietly); the
- * answer that goes ahead stays danger. confirmLabel is that answer's text when "Yes, {action}"
- * does not say enough (it names what is removed), and label the asking button's accessible name
- * when several buttons on a page read the same.
- */
 export function ConfirmButton(props: {
-  /** A promise it returns keeps the button busy until it ends. */
   onConfirm: () => unknown;
   disabled?: boolean;
   question?: string;
@@ -330,8 +272,6 @@ export function ConfirmButton(props: {
   const cancel = useRef<HTMLButtonElement>(null);
   const questionId = useId();
   const describedBy = props.question ? questionId : undefined;
-  // The button in focus is replaced when the question opens or closes: focus goes to the button
-  // that takes its place (Cancel, the safe answer, or the button that asked), not to the page.
   const moved = useRef(false);
   useEffect(() => {
     if (!moved.current) return;
@@ -367,8 +307,6 @@ export function ConfirmButton(props: {
         describedBy={describedBy}
         onClick={() => {
           setAsking(false);
-          // The asking button comes back (working, for a promise): focus goes to it. A confirm
-          // that removes the button leaves nothing to focus.
           const result = props.onConfirm();
           if (!(result instanceof Promise)) return;
           setWorking(true);
@@ -387,7 +325,6 @@ export function ConfirmButton(props: {
   );
 }
 
-/** A meaning: ok, warn and danger are states; info is a neutral notice; update says an update is ready. */
 export type Tone = "ok" | "warn" | "danger" | "muted" | "info" | "update";
 
 export function Badge(props: { tone: Tone; children: ComponentChildren }) {
@@ -398,14 +335,6 @@ export function Badge(props: { tone: Tone; children: ComponentChildren }) {
   );
 }
 
-/**
- * A state from core as a badge, in plain words (states.ts). The value core sent stays on the
- * badge, as its title and data-state, for support. `of` says what the state belongs to.
- */
-/**
- * A state in plain words. sent is the state core sent, kept in data-state and the title for
- * support, when the words come from another state (an account's condition); else state.
- */
 export function StateBadge(props: { state: string; of?: StateOf; sent?: string }) {
   const sent = props.sent ?? props.state;
   return (
@@ -435,10 +364,6 @@ export function Card(props: { title?: string; actions?: ComponentChildren; child
   );
 }
 
-/**
- * Where a page's head goes when the page is shown in the frame (frame.tsx): the frame's header
- * strip draws the title and the actions. undefined takes either back.
- */
 export interface HeadSlot {
   setTitle(title: string | undefined): void;
   setActions(actions: ComponentChildren): void;
@@ -446,10 +371,6 @@ export interface HeadSlot {
 
 export const HeadContext = createContext<HeadSlot | undefined>(undefined);
 
-/**
- * A page's title and its main actions. In the frame they are drawn in the header strip, which
- * holds the page's one h1; a page shown outside a frame draws them itself, in place.
- */
 export function PageHead(props: { title: string; actions?: ComponentChildren }) {
   const slot = useContext(HeadContext);
   useLayoutEffect(() => {
@@ -457,7 +378,6 @@ export function PageHead(props: { title: string; actions?: ComponentChildren }) 
     slot.setTitle(props.title);
     return () => slot.setTitle(undefined);
   }, [slot, props.title]);
-  // After every render: the actions are drawn elsewhere, with what this render gave them.
   useLayoutEffect(() => slot?.setActions(props.actions));
   useLayoutEffect(() => () => slot?.setActions(undefined), [slot]);
   if (slot) return null;
@@ -469,7 +389,6 @@ export function PageHead(props: { title: string; actions?: ComponentChildren }) 
   );
 }
 
-/** Draws the heads inside it in place, not in the frame's header strip. */
 export function InlineHeads(props: { children: ComponentChildren }) {
   return <HeadContext.Provider value={undefined}>{props.children}</HeadContext.Provider>;
 }
@@ -482,17 +401,10 @@ export function Notice(props: { tone: Tone; children: ComponentChildren }) {
   );
 }
 
-/**
- * What a list shows when it has nothing: what would appear here, and the way to get it there.
- * action is that way, a link or a button. onClear makes it the "nothing matches this filter"
- * kind, with a button that clears the filters. A page shows it only for a list it has read: not
- * while loading, and not beside the notice of a load that failed.
- */
 export function Empty(props: {
   children: ComponentChildren;
   action?: ComponentChildren;
   onClear?: () => void;
-  /** The clear button's label, when "Clear filters" does not fit. */
   clearLabel?: string;
 }) {
   return (
@@ -508,7 +420,6 @@ export function Empty(props: {
   );
 }
 
-/** A small button that copies a trace ID. A press does not select the row it is in. */
 export function CopyTrace(props: { id: string }) {
   const { state, copy } = useCopy(props.id);
   return (
@@ -532,7 +443,6 @@ export function CopyTrace(props: { id: string }) {
   );
 }
 
-/** A request's trace ID with its copy button; with href, the ID links there. */
 export function TraceId(props: { id: string; href?: string }) {
   return (
     <span class="trace-id" data-part="trace-id">
@@ -542,7 +452,6 @@ export function TraceId(props: { id: string; href?: string }) {
   );
 }
 
-/** Facts as a definition list. */
 export function Facts(props: { rows: [string, ComponentChildren][] }) {
   return (
     <dl class="facts">
@@ -562,14 +471,9 @@ export interface Column<T> {
   label: string;
   value: (item: T) => ComponentChildren;
   mono?: boolean;
-  /** A column of numbers: a table sets them against the end edge, so their digits line up. */
   numeric?: boolean;
 }
 
-/**
- * A list of items, as table rows or cards by the `list` layout option. The first column names
- * the item; selecting it opens its details.
- */
 export function List<T>(props: {
   label: string;
   items: T[];
@@ -659,7 +563,6 @@ export function List<T>(props: {
   );
 }
 
-/** Which sides of a box that scrolls sideways have more to see. */
 export function overflowSides(box: {
   scrollLeft: number;
   scrollWidth: number;
@@ -671,10 +574,6 @@ export function overflowSides(box: {
   return before && after ? "both" : before ? "start" : after ? "end" : undefined;
 }
 
-/**
- * The box a table scrolls in. When the table is wider than the box, data-more on the frame
- * names the side (or sides) with columns out of view, and the frame fades that side out.
- */
 export function TableFrame(props: { children: ComponentChildren }) {
   const wrap = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState<ReturnType<typeof overflowSides>>();
@@ -701,7 +600,6 @@ export function TableFrame(props: { children: ComponentChildren }) {
   );
 }
 
-/** A list with the selected item's details beside or below it, by the `detail` layout option. */
 export function MasterDetail(props: { list: ComponentChildren; detail?: ComponentChildren }) {
   return (
     <div class="master" data-open={props.detail ? "" : undefined}>
@@ -713,8 +611,6 @@ export function MasterDetail(props: { list: ComponentChildren; detail?: Componen
 
 export function Detail(props: { title: string; onClose: () => void; children: ComponentChildren }) {
   const ref = useRef<HTMLElement>(null);
-  // The control that opened the detail (or switched it to another item), for focus to return to
-  // when the detail closes.
   const opener = useRef<HTMLElement | null>(null);
   // A layout effect: it runs in the same task as the click that opened the detail, before the
   // person can move focus on.
@@ -729,8 +625,6 @@ export function Detail(props: { title: string; onClose: () => void; children: Co
   // then its cleanup is never set.
   useLayoutEffect(
     () => () => {
-      // Closing with focus inside the detail (or lost) puts it back on the opener, when that
-      // is still on the page; focus the person moved elsewhere stays there.
       const at = document.activeElement;
       const here = at === document.body || at === null || ref.current?.contains(at);
       if (here && opener.current?.isConnected) opener.current.focus();
@@ -745,7 +639,6 @@ export function Detail(props: { title: string; onClose: () => void; children: Co
       tabIndex={-1}
       ref={ref}
       onKeyDown={(e) => {
-        // Escape closes the detail, unless it belongs to a dialog or a field inside it.
         if (e.key !== "Escape" || e.defaultPrevented) return;
         if (e.target instanceof Element && e.target.closest("dialog")) return;
         props.onClose();
@@ -768,13 +661,11 @@ export interface Choice<V extends string> {
   note?: string;
 }
 
-/** One choice out of a few, as a row of radio buttons. */
 export function Choices<V extends string>(props: {
   label: string;
   value: V | undefined;
   choices: Choice<V>[];
   onChange: (v: V) => void;
-  /** Every choice shown but none can be picked, such as while what it chooses is in use. */
   disabled?: boolean;
 }) {
   const id = useId();

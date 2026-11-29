@@ -19,7 +19,6 @@ const t = strings("settingsForm", {
 
 type Draft = Record<string, string | boolean>;
 
-/** The form's starting values: what core shows, or empty. Secrets start empty. */
 function draftOf(s: Settings): Draft {
   const d: Draft = {};
   for (const [name, f] of Object.entries(s.schema.properties)) {
@@ -29,7 +28,6 @@ function draftOf(s: Settings): Draft {
   return d;
 }
 
-/** The change to send: only fields that differ from what core shows. An emptied field is null. */
 export function changeOf(s: Settings, draft: Draft, clear: Set<string>): Record<string, unknown> {
   const start = draftOf(s);
   const change: Record<string, unknown> = {};
@@ -46,7 +44,7 @@ export function changeOf(s: Settings, draft: Draft, clear: Set<string>): Record<
     else if (f.type === "string") change[name] = v;
     else {
       const n = Number(v);
-      change[name] = Number.isFinite(n) ? n : v; // not a number: core says so
+      change[name] = Number.isFinite(n) ? n : v;
     }
   }
   return change;
@@ -126,7 +124,6 @@ function FieldInput(props: {
   );
 }
 
-/** The settings of extension id, as a form; nothing when it has none. */
 export function SettingsForm(props: { id: string }) {
   const { api, unauthorized } = useKit();
   const [settings, setSettings] = useState<Settings>();

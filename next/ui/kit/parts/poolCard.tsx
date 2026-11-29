@@ -1,9 +1,3 @@
-// PoolCard: one provider's pool on Home. Its mark and name and the limit it counts; the share left
-// on average over the accounts that can serve, in text ink until the theme's meter thresholds
-// make it amber or red; a bar with one text-free segment per account (hatched for one that cannot
-// serve now); how many serve; and what comes back next. A provider that reports a balance in
-// place of a limit shows the balance with no bar; one that reports neither says so in a sentence.
-
 import type { ComponentChildren } from "preact";
 import { meterTone, useThresholds } from "../meter";
 import { strings } from "../strings";
@@ -29,7 +23,6 @@ const t = strings("parts.poolCard", {
   monthly: "Monthly",
 });
 
-/** The limit's name short enough for the card's head: 5-hour, Daily; else its whole name. */
 function shortWindow(p: Pool): string | undefined {
   const s = p.windowSeconds;
   if (s === 5 * 3600) return t("fiveHour");

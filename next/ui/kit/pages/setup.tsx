@@ -57,21 +57,13 @@ const t = strings("setup", {
   finishFailed: "Could not finish setup: {error}.",
 });
 
-/** What a host adds to the Setup page; the panel adds nothing. */
 export interface SetupOptions {
-  /** The host's own button at the end of a tool's row in step 2 (see ToolsOptions.toolAction). */
   toolAction?: ToolsOptions["toolAction"];
-  /** Tools the host reads itself, shown as ordinary rows in step 2. */
   extraTools?: SetupClient[];
-  /** Overrides the page's own answer to whether pluxy runs on another computer. */
   isRemote?: boolean;
-  /** Links to the host's own pages for tools on this computer, shown when pluxy is elsewhere. */
   localPages?: ToolsOptions["localPages"];
-  /** Runs on step 2's Refresh, so the host can read its own tools again. */
   onRefresh?: () => void;
-  /** Lines the host puts above and under step 2's list (see ToolsOptions.notes). */
   notes?: ToolsOptions["notes"];
-  /** Called after setup is finished, before the page goes to Home. */
   onFinish?: () => void;
 }
 
@@ -176,10 +168,6 @@ function Screen(props: {
   );
 }
 
-/**
- * Step 2's list of tools. It holds the keys made in it, so a key's value is gone once the step
- * folds, as it is when the Tools page's key notice closes.
- */
 function ToolsStep(props: Omit<Parameters<typeof ToolListView>[0], "made">) {
   const made = useMadeKeys();
   return <ToolListView {...props} made={made} />;
@@ -230,17 +218,12 @@ export function SetupPage(props: { options?: SetupOptions }) {
   const [outcome, setOutcome] = useState<TestOutcome>();
   const [finishing, setFinishing] = useState(false);
   const [finishError, setFinishError] = useState<string>();
-  // null until the person opens a step: the page then shows the step it opened with.
   const [moved, setOpen] = useState<StepNo | null>(null);
   const headings = useRef<Record<number, HTMLHeadingElement | null>>({});
   const focusNext = useRef(false);
   const started = useRef<{ hadAccounts: boolean; open?: StepNo }>(undefined);
   const remote = options?.isRemote ?? !onThisMachine(host.address);
 
-  // A sign-in can finish somewhere else (a browser tab, a device code), and so can a coding tool's
-  // settings (pasted into its file on pluxy's computer): the accounts are read, and pluxy asked to
-  // look at its tools again, when this page is looked at again.
-  // Which accounts can take requests depends on the extensions core runs: those are read again too.
   useEffect(() => {
     const again = () => {
       if (document.visibilityState !== "visible") return;
@@ -268,9 +251,6 @@ export function SetupPage(props: { options?: SetupOptions }) {
     3: outcome?.kind === "passed",
   };
 
-  // Which step is open is decided once, when the page has what it needs: on a first run the first
-  // step not done, afterwards none. After that only the person moves it.
-  // It waits for the extensions core runs too: an account whose provider is stopped is not done.
   if (!started.current && setup && accountList && (status.data || status.phase === "failed")) {
     started.current = {
       hadAccounts: accountList.length > 0,

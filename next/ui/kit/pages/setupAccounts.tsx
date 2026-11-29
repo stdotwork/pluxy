@@ -1,6 +1,3 @@
-// Setup's step 1, Your AI accounts: which kinds of account the person has (each a provider pluxy
-// adds), then signing in to one through Add an account's own form.
-
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import type { Account, Package, Setup, SetupPick } from "../api";
@@ -56,7 +53,6 @@ const t = strings("setupAccounts", {
   noAccount: "No account yet.",
 });
 
-/** A quiet button that shows or hides what is under it, saying which. */
 export function Toggle(props: { open: boolean; onToggle: () => void; children: ComponentChildren }) {
   return (
     <button
@@ -73,10 +69,6 @@ export function Toggle(props: { open: boolean; onToggle: () => void; children: C
   );
 }
 
-/**
- * The step's folded summary, and the line in it: the accounts that can take requests are
- * connected; the others are said as they are.
- */
 export function accountsSummary(accounts: Account[] | undefined, running?: ReadonlySet<string>): string {
   const list = accounts ?? [];
   if (list.length === 0) return t("noAccount");
@@ -98,7 +90,6 @@ function KindRow(props: {
   ticked: boolean;
   why?: string;
   busy: boolean;
-  /** pluxy runs on another computer: what it found is on that one. */
   remote: boolean;
   onTick: (ticked: boolean) => void;
 }) {
@@ -163,7 +154,6 @@ function KindRow(props: {
   );
 }
 
-/** Which kinds of account to add, and Add. */
 function Kinds(props: {
   setup: Setup;
   packages?: Package[];
@@ -239,24 +229,18 @@ function Kinds(props: {
   );
 }
 
-/** Step 1's open content, without its actions. */
 export function AccountsStep(props: {
   setup: Setup;
   packages?: Package[];
   accounts?: Account[];
-  /** The extensions core runs, for which accounts can take requests. */
   running?: ReadonlySet<string>;
-  /** pluxy had accounts when the page opened: the form waits for Add another account. */
   hadAccounts: boolean;
   choices: Choices;
   results: Results;
-  /** Picks an import needs, with why. */
   needed: Record<string, string>;
   adding: boolean;
   addError?: string;
-  /** pluxy runs on another computer than the one showing the page. */
   remote?: boolean;
-  /** The account added on this page, once one was. */
   signedIn?: string;
   onTick: (id: string, ticked: boolean) => void;
   onAdd: () => void;

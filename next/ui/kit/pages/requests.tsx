@@ -1,7 +1,3 @@
-// Requests: every request pluxy still keeps, newest first, under the day each came on. A row opens
-// to why it went where it did, what each attempt came to, and its facts. The list is read on open,
-// on Refresh and when a filter changes, never on a timer, so a row being read does not move.
-
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type ClientKey, problem, type UsageEvent } from "../api";
 import { Icon } from "../icons";
@@ -89,11 +85,6 @@ const t = strings("requests", {
 
 const SHOW = 50;
 
-/**
- * The time of a request as the end of the list says it, so that it never names today's weekday
- * for another day: "14:05 today", "yesterday 14:05", "Wednesday 14:05" within the last week, and
- * "Nov 3, 14:05" before that.
- */
 export function endWhen(time: string, now: number = Date.now()): string {
   const d = new Date(time);
   if (Number.isNaN(d.getTime())) return time;
@@ -111,13 +102,10 @@ export function endWhen(time: string, now: number = Date.now()): string {
 }
 
 interface List {
-  /** The filters and trace the rows were read for. */
   key: string;
   rows: UsageEvent[];
   more: boolean;
-  /** When they were read. */
   at: number;
-  /** A trace was asked for: whether it was among them. */
   found?: boolean;
 }
 
@@ -152,7 +140,6 @@ export function RequestsPage() {
 
   const coreFilter = () => coreFilters(filters, accounts.data?.accounts);
 
-  // Read the list: on open, on Refresh and when a filter or the trace changes.
   useEffect(() => {
     if (accounts.phase === "loading") return;
     const mine = ++run.current;
@@ -203,7 +190,6 @@ export function RequestsPage() {
     };
   }, [key, revision, accounts.phase]);
 
-  // A request opened from a link: scrolled into view, with focus on it.
   useEffect(() => {
     if (!list?.found || !trace) return;
     const line = root.current?.querySelector<HTMLElement>(`[data-trace="${CSS.escape(trace)}"] .req-open`);
@@ -303,7 +289,6 @@ export function RequestsPage() {
   const lost = (summary.data?.dropped ?? 0) + (summary.data?.write_errors ?? 0);
   const idOf = (account: string) =>
     accounts.data?.accounts.find((a) => a.id === account || a.public_id === account)?.id ?? account;
-  // An account set in the settings file has its model aliases there, not in the account's form.
   const editable = (account: string) =>
     accounts.data?.accounts.find((a) => a.id === account || a.public_id === account)?.source !== "config";
   const last = shown?.rows[shown.rows.length - 1];

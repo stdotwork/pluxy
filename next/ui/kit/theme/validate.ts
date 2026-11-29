@@ -72,7 +72,6 @@ export function validId(id: unknown): id is string {
   return parts.length === 2 && parts.every((p) => ID_PART.test(p));
 }
 
-/** Returns why custom CSS is dropped, or undefined when it can be used. */
 export function cssProblem(css: string): string | undefined {
   if (bytes(css) > MAX_CSS_BYTES) return `is over ${MAX_CSS_BYTES / 1024} KiB`;
   if (/@import/i.test(css)) return "uses @import, which themes may not";
@@ -98,8 +97,6 @@ function readTokens(field: string, raw: unknown, warnings: string[]): Partial<Re
     }
     out[name] = value as string;
   }
-  // A gauge turns red under meter.low-below and amber under meter.mid-below: the red cut cannot sit
-  // above the amber one. A field that puts it there keeps both defaults.
   const mid = Number(out["meter.mid-below"] ?? TOKENS["meter.mid-below"].light);
   const low = Number(out["meter.low-below"] ?? TOKENS["meter.low-below"].light);
   if (low > mid) {
@@ -141,7 +138,6 @@ function inferPluxyBaseAppearance(raw: Record<string, unknown>): T3Appearance {
     if (hasDark && !hasLight) return "light";
     if (hasLight && !hasDark) return "dark";
   }
-  // The canvas seed decides; without one, the canvas role in colors does.
   const parsed =
     parseThemeColor(raw.canvas) ?? (isObject(raw.colors) ? parseThemeColor(raw.colors.canvas) : null);
   if (parsed) {
@@ -241,7 +237,6 @@ function readSharedOptionalFields(raw: Record<string, unknown>, theme: Theme, wa
   }
 }
 
-/** Reads a theme from its file's text. */
 export function parseThemeText(text: string): ThemeResult {
   if (bytes(text) > MAX_THEME_BYTES)
     return { ok: false, error: `the file is over ${MAX_THEME_BYTES / 1024} KiB` };
@@ -254,7 +249,6 @@ export function parseThemeText(text: string): ThemeResult {
   return parseTheme(raw);
 }
 
-/** Reads a theme from its parsed JSON. */
 export function parseTheme(raw: unknown): ThemeResult {
   if (!isObject(raw)) return { ok: false, error: "the file is not a JSON object" };
   const version = raw.theme_version;
@@ -304,7 +298,6 @@ function parseT3Theme(raw: Record<string, unknown>): ThemeResult {
   const hasColorsOrSeeds = isObject(raw.colors) || (raw.canvas !== undefined && raw.accent !== undefined);
   const named = typeof name === "string" && name.trim().length > 0;
 
-  // A T3 Code file with no colours: say what it lacks.
   if (named && (appearanceRaw === "light" || appearanceRaw === "dark") && !hasColorsOrSeeds) {
     return { ok: false, error: "a T3 Code theme file needs a colors object, or both canvas and accent" };
   }

@@ -90,7 +90,6 @@ const t = strings("accounts", {
   group: "{group} ({count})",
 });
 
-/** How often the list is read again while the page shows. */
 export const ACCOUNTS_POLL_MS = 10_000;
 
 const unreachable = (error: unknown): Reply<never> => ({
@@ -98,7 +97,6 @@ const unreachable = (error: unknown): Reply<never> => ({
   error: { code: "unreachable", message: error instanceof Error ? error.message : String(error) },
 });
 
-/** What a read comes to: the data when it worked, else the failure over the data read before. */
 function settleRead<T>(prev: Read<T>, r: Reply<T>, at: number): Read<T> {
   const error = problem(r);
   if (error === undefined) return { phase: "ready", data: r.body, at };
@@ -107,12 +105,6 @@ function settleRead<T>(prev: Read<T>, r: Reply<T>, at: number): Read<T> {
 
 export type Reads<T> = { [K in keyof T]: Read<T[K]> };
 
-/**
- * A page's reads taken together in rounds, one round at a time, every ms while active: the page
- * draws once all of a round's replies are in, so the accounts never show before the status that
- * says which providers run. run reads one round now (or joins the one under way); again reads one
- * more after it, for a change that worked. A failed read keeps the data read before.
- */
 export function useRound<T extends Record<string, unknown>>(
   loads: { [K in keyof T]: () => Promise<Reply<T[K]>> },
   ms: number,
@@ -165,11 +157,6 @@ export function useRound<T extends Record<string, unknown>>(
   return { reads, run, again };
 }
 
-/**
- * One notice for a round that did not all work, with one Try again: "Could not refresh" when a
- * read failed over data read before (K3's stale notice), then what could not be read at all.
- * Nothing when every read worked. ids mask core's error, shown in the title.
- */
 export function RoundNotice(props: {
   reads: Read<unknown>[];
   unread: string[];
@@ -190,7 +177,6 @@ export function RoundNotice(props: {
   );
 }
 
-/** Above this many accounts the list offers Find an account. */
 const SEARCH_ABOVE = 6;
 
 export const ACCOUNTS_VIEW_KEY = "pluxy.accounts.view";
@@ -307,7 +293,6 @@ export function AccountsPage() {
   const p = usePrivacy();
   const [selecting, setSelecting] = useState(false);
   const [busy, setBusy] = useState(false);
-  // Paused while Select is on and during a batch, so rows do not move under the person's hand.
   const { reads, run, again } = useRound(
     { accounts: api.accounts, status: api.status, week: () => api.usage("since=7d") },
     ACCOUNTS_POLL_MS,
@@ -317,7 +302,6 @@ export function AccountsPage() {
   const list = accounts.data?.accounts;
   const naming = useNaming(list);
   const running = useMemo(() => runningExtensions(status.data), [status.data]);
-  // A status never read: whether each provider runs is not known, so no account reads Serving.
   const unchecked = status.phase === "failed" && status.data === undefined;
   const [provider, setProvider] = useState("");
   const [query, setQuery] = useState("");
@@ -333,7 +317,6 @@ export function AccountsPage() {
     writeStoredView(next);
   };
 
-  // A ticked account that is gone is no longer selected.
   useEffect(() => {
     if (list) setChecked((old) => new Set([...old].filter((id) => list.some((a) => a.id === id))));
   }, [list]);
@@ -349,8 +332,6 @@ export function AccountsPage() {
     const all = groupAccounts(scoped, running, now);
     const shown = (rows: typeof all.needs) =>
       rows.filter((x) => matchesSearch(x.account, x.c, query)).map((x) => x.account);
-    // The accounts whose condition waits on a status never read: one group of their own, by name,
-    // in the place of Waiting and Serving.
     const waits = (x: (typeof all.needs)[number]) => unchecked && conditionUnchecked(x.account, x.c, running);
     const notChecked = shown(
       [...all.waiting, ...all.serving]
@@ -388,7 +369,6 @@ export function AccountsPage() {
     return needs.find((a) => accountFix(a, accountCondition(a, running, now))?.variant === "primary")?.id;
   }, [sections, running]);
 
-  // The week's requests once read: an account with none this week reads 0.
   const requests = new Map<string, number>();
   for (const g of week.data?.accounts ?? []) requests.set(g.name, g.total_requests);
   const weekCount = (id: string) => (week.data ? (requests.get(id) ?? 0) : undefined);
@@ -411,7 +391,6 @@ export function AccountsPage() {
   const turnOn = async (id: string) => settle(await api.setDisabled(id, false));
   const clearCooldown = async (id: string) => settle(await api.resetCooldown(id));
 
-  // One account after another; a failure is one line and the rest still run.
   const runBatch = async (action: BatchAction) => {
     setAsking(false);
     setBusy(true);
@@ -488,7 +467,6 @@ export function AccountsPage() {
     );
   }
   if (!list || (accounts.phase === "failed" && list.length === 0)) {
-    // Whether the list is still empty is not known after a failure.
     return (
       <>
         {head}
@@ -547,7 +525,6 @@ export function AccountsPage() {
       >
         <div class="accounts-summary">
           <p class="accounts-counts muted">
-            {/* A long line wraps between its counts, never inside one. */}
             {countsLine(summaryList, running, now, unchecked, provider ? providerName(provider) : undefined)
               .split(" · ")
               .map((part, i, all) => (
@@ -773,7 +750,6 @@ export const accountsPage = (): PageDef => ({
   title: t("title"),
   label: t("tab"),
   tip: t("tip"),
-  // The Quota page's old address: limits are on every account's row and page now.
   addresses: ["quota"],
   render: () => <AccountsPage />,
 });

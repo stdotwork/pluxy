@@ -1,7 +1,3 @@
-// What one provider's accounts add up to, for Home's pool card, worked out without drawing
-// anything: the limit they share, the share of it left on average over the accounts that can
-// serve, one segment per account, how many serve, and what comes back next.
-
 import type { Account } from "../api/accounts";
 import type { QuotaLimit } from "../api/quota";
 import {
@@ -15,35 +11,24 @@ import {
 } from "./account";
 import type { Windows } from "./hooks";
 
-/** One account in a pool's bar. */
 export interface PoolSegment {
   id: string;
-  /** left: filled to its share left; unknown: it serves, its limit is not known; out: it cannot serve now. */
   kind: "left" | "unknown" | "out";
-  /** 0 to 100, for kind left. */
   left?: number;
 }
 
 export interface Pool {
   extension: string;
   provider: string;
-  /** The limit the pool counts, by its whole name ("5-hour limit"); none when no account reports one. */
   window?: string;
-  /** Its length in seconds. */
   windowSeconds?: number;
-  /** The share left, 0 to 100, on average over the accounts that serve and report it. */
   left?: number;
-  /** A money balance the serving accounts report in place of a limit (unit usd), added up. */
   balance?: number;
   segments: PoolSegment[];
   serving: number;
-  /** Accounts whose provider status could not be checked. */
   unchecked?: number;
-  /** Every account of this provider, including those that cannot serve or are turned off. */
   total: number;
-  /** The next limit to start again among those counted: what it adds to the average, and when (ms from now). */
   back?: { gain: number; in: number };
-  /** When the first account that cannot serve is back by itself (ms from now), when none serves. */
   firstBack?: number;
 }
 
@@ -51,10 +36,6 @@ const isWindow = (l: QuotaLimit) => !l.feature && !l.models?.length && (l.window
 const isBalance = (l: QuotaLimit) =>
   !isWindow(l) && !l.feature && l.unit?.toLowerCase() === "usd" && l.remaining !== undefined;
 
-/**
- * The window the pool counts: the shortest each serving account shows on its row, the one most of
- * them share (the shorter on a tie). undefined when no serving account reports one.
- */
 function poolWindow(serving: Account[], windows: ReadonlyMap<string, Windows>): number | undefined {
   const count = new Map<number, number>();
   for (const a of serving) {
@@ -71,10 +52,6 @@ function poolWindow(serving: Account[], windows: ReadonlyMap<string, Windows>): 
   return best;
 }
 
-/**
- * One provider's pool from its accounts (any order; segments keep it). Every account counts, with
- * turned-off accounts drawn as unable to serve. running is core's running extensions (accountCondition).
- */
 export function poolOf(
   extension: string,
   accounts: Account[],
@@ -105,7 +82,6 @@ export function poolOf(
   const known = segments.filter((s) => s.kind === "left").map((s) => s.left as number);
   const left = known.length > 0 ? Math.round(known.reduce((x, y) => x + y, 0) / known.length) : undefined;
 
-  // What comes back next: the soonest reset among the counted accounts with something used.
   let back: Pool["back"];
   if (left !== undefined) {
     for (const a of serving) {
@@ -152,10 +128,6 @@ export function poolOf(
   };
 }
 
-/**
- * The providers of a list in the order core lists their first account, each with its accounts;
- * accounts with no provider are left out (they have nothing to pool).
- */
 export function byProvider(list: Account[]): { extension: string; accounts: Account[] }[] {
   const out = new Map<string, Account[]>();
   for (const a of list) {

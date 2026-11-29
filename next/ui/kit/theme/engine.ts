@@ -1,7 +1,3 @@
-// Turns a theme and the person's choices into what the page shows, and applies it to a document:
-// tokens as custom properties, layout options as attributes on the root element, custom CSS as
-// constructed stylesheets (no inline styles, so the panel's CSP can forbid them).
-
 import {
   DEFAULT_LAYOUT,
   DURATION_TOKENS,
@@ -19,14 +15,11 @@ import { cssProblem } from "./validate";
 export type Appearance = "light" | "dark";
 export type AppearanceChoice = "system" | Appearance;
 
-/** What the person chose on the Themes page. Their choices override the theme's. */
 export interface Choices {
   appearance: AppearanceChoice;
   layout: Partial<Layout>;
   density?: string;
-  /** The person's own CSS, applied on top of any theme. */
   css: string;
-  /** Safe mode: no custom CSS at all. */
   safe: boolean;
 }
 
@@ -41,9 +34,7 @@ export interface Resolved {
   appearance: Appearance;
   layout: Layout;
   tokens: Record<TokenName, string>;
-  /** Extra CSS custom properties (--app-theme-*) when the theme carries T3 Code roles. */
   variables: Record<string, string>;
-  /** Custom CSS to apply, theme's first; empty in safe mode. */
   css: string[];
   warnings: string[];
 }
@@ -115,7 +106,6 @@ export function tokensCss(tokens: Record<string, string>, variables: Record<stri
   return `:root{${decls.join("")}}`;
 }
 
-/** Applies resolved themes to one document. The kit's own stylesheet stays first. */
 export class ThemeApplier {
   private readonly tokens = new CSSStyleSheet();
   private custom: CSSStyleSheet[] = [];
@@ -124,14 +114,12 @@ export class ThemeApplier {
 
   apply(r: Resolved) {
     const root = this.doc.documentElement;
-    // Nothing animates into a new theme: transitions are off until the next frame has painted it.
     root.dataset.themeSwitching = "";
     const raf = this.doc.defaultView?.requestAnimationFrame?.bind(this.doc.defaultView);
     const done = () => delete root.dataset.themeSwitching;
     if (raf) raf(() => raf(done));
     else done();
     root.dataset.appearance = r.appearance;
-    // The class CSS written for T3 Code picks the dark appearance by.
     root.classList.toggle("dark", r.appearance === "dark");
     for (const option of LAYOUT_OPTIONS) root.dataset[option] = r.layout[option];
     root.style.colorScheme = r.appearance;

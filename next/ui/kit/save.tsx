@@ -1,6 +1,3 @@
-// Saving a file a page made (a theme file, a log, a CSV). In a browser it is a download. A host
-// whose window has no downloads (the desktop app) saves it itself and says where.
-
 import { useState } from "preact/hooks";
 import type { Host } from "./host";
 import { usePrivacy } from "./privacy";
@@ -12,11 +9,6 @@ const t = strings("save", {
   notSaved: "Not saved: {error}",
 });
 
-/**
- * Saves text as a file called name, of the media type given. Returns where the host saved it, or
- * undefined after a browser download, which the browser shows itself. Throws when the host could
- * not save it.
- */
 export async function saveFile(
   host: Pick<Host, "saveFile">,
   name: string,
@@ -36,10 +28,6 @@ export async function saveFile(
   return undefined;
 }
 
-/**
- * A saved file's path as the page shows it. In privacy mode only the file and its folder are named:
- * the folders above them usually hold the person's user name.
- */
 export function shownPath(path: string, privacy: boolean): string {
   if (!privacy) return path;
   const parts = path.split(/[\\/]/).filter(Boolean);
@@ -48,10 +36,6 @@ export function shownPath(path: string, privacy: boolean): string {
   return ["…", ...parts.slice(-2)].join(separator);
 }
 
-/**
- * A page's saves: save() saves a file, and notice says where the host put the last one or why it
- * could not, until the next save or clear().
- */
 export function useSave() {
   const { host } = useKit();
   const privacy = usePrivacy();

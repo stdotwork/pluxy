@@ -1,14 +1,7 @@
-// The states core reports, in the words a person reads (docs/terms.md). Core names them in
-// next/internal/cred/store.go (an account), next/internal/route/health.go (an account's health),
-// next/internal/host/managed.go and next/internal/core/packages.go (an extension), and
-// next/internal/core/setup_clients.go (a coding tool). failureWord names what ended a failed
-// request, by the error codes in next/llm/llm.go.
-
 import type { UsageEvent } from "./api/usageEvents";
 import { strings } from "./strings";
 
 const t = strings("states", {
-  // An account's condition: the same words on every page (AccountRow, StateBadge).
   serving: "Serving",
   coolingDown: "Cooling down",
   limitUsedUp: "Limit used up",
@@ -16,10 +9,8 @@ const t = strings("states", {
   closedByProvider: "Closed by provider",
   cannotBeRead: "Cannot be read",
   providerStopped: "Provider stopped",
-  // Turned off or on by a person: an account, an extension.
   turnedOff: "Turned off",
   turnedOn: "Turned on",
-  // An extension's program.
   starting: "Starting",
   running: "Running",
   idle: "Idle",
@@ -28,7 +19,6 @@ const t = strings("states", {
   draining: "Finishing requests",
   stopped: "Stopped",
   failed: "Failed",
-  // A coding tool, as pluxy found it on this computer.
   connected: "Connected",
   notConnected: "Installed · not connected",
   needsUpdate: "Settings need update",
@@ -39,10 +29,6 @@ const t = strings("states", {
 
 export type StateTone = "ok" | "warn" | "danger" | "muted";
 
-/**
- * What a state belongs to: `active` is "Serving" for an account and "Running" for an extension;
- * a tool's states are its own.
- */
 export type StateOf = "account" | "extension" | "tool";
 
 type Key = Parameters<typeof t>[0];
@@ -61,10 +47,6 @@ const EXTENSION: Table = {
   enabled: ["turnedOn", "ok"],
 };
 
-// An account: its own state, what routing holds against it (its health), and no_provider, the
-// condition of an account whose provider's extension does not run (api/accounts.ts,
-// providerMissing). Needs sign-in, Closed by provider, Cannot be read and Provider stopped are
-// what only the person can fix: the danger tone, as AccountRow's Needs you mark.
 const ACCOUNT: Table = {
   active: ["serving", "ok"],
   ok: ["serving", "ok"],
@@ -79,8 +61,6 @@ const ACCOUNT: Table = {
   enabled: ["turnedOn", "ok"],
 };
 
-// A coding tool: core's SetupClientState, not_installed for a tool core did not find, and
-// unchecked for one whose setup pluxy cannot read (only the desktop app marks a tool so).
 const TOOL: Table = {
   configured: ["connected", "ok"],
   "not-configured": ["notConnected", "muted"],
@@ -97,10 +77,6 @@ const known = (state: string, of: StateOf) => {
   return Object.hasOwn(table, state) ? table[state] : undefined;
 };
 
-/**
- * A state in plain words. One this table does not know yet shows as core sent it, with spaces
- * for its underscores and a capital first letter: never the raw name.
- */
 export function stateText(state: string, of: StateOf = "extension"): string {
   const entry = known(state, of);
   if (entry) return t(entry[0]);
@@ -156,12 +132,6 @@ const FAILURES: Record<string, FailureKey> = {
 /** HTTP 529: the provider said it is overloaded (Anthropic's status for it). */
 const OVERLOADED = 529;
 
-/**
- * What ended a failed request, in a word or two: by its error code, as a usage event's
- * `error_code` or an account test's `AccountError.code` gives it, and the HTTP status. A code
- * this table does not know reads `Failed {status}`. Given a usage event, a refused sign-in on a
- * request that reached no account reads "Key refused": the client's key was the one refused.
- */
 export function failureWord(code: string | undefined, status?: number): string;
 export function failureWord(event: Pick<UsageEvent, "error_code" | "status" | "account" | "tried">): string;
 export function failureWord(

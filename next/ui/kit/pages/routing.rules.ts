@@ -1,7 +1,3 @@
-// The rules of Order & fallback: the routing settings it shows, in words for a person, and how each
-// one's value is read from and written to core's settings. Only this page shows the routing
-// settings: Config links here.
-
 import type { CoreSettings, SettingsChange } from "../api/settings";
 import { strings } from "../strings";
 
@@ -44,24 +40,17 @@ const t = strings("routing.rules", {
   tooSmall: "Enter {min} or more.",
 });
 
-/** How a rule's control reads: a choice, a switch, a duration as text, or a number. */
 export type RuleKind = "strategy" | "switch" | "text" | "number";
 
 export interface RuleDef {
-  /** The setting, by its path in core's settings. */
   key: string;
   kind: RuleKind;
-  /** Under More rules, not shown at first. */
   more: boolean;
-  /** A number's lowest value. */
   min?: number;
-  /** A number with no fraction. */
   whole?: boolean;
-  /** A number that may be empty, which core reads as its own choice (null). */
   nullable?: boolean;
 }
 
-/** The routing rules the page shows, in the order it shows them. */
 export const RULES: readonly RuleDef[] = [
   { key: "routing.strategy", kind: "strategy", more: false },
   { key: "routing.session-affinity", kind: "switch", more: false },
@@ -78,7 +67,6 @@ export const RULES: readonly RuleDef[] = [
 export interface RuleWords {
   name: string;
   about: string;
-  /** The number or text field's placeholder. */
   placeholder?: string;
 }
 
@@ -102,15 +90,12 @@ const WORDS: Record<string, () => RuleWords> = {
   "routing.force-model-prefix": () => ({ name: t("prefixed"), about: t("prefixedAbout") }),
 };
 
-/** A rule's name and its sentence. */
 export const ruleWords = (key: string): RuleWords => (WORDS[key] ?? (() => ({ name: key, about: "" })))();
 
-/** Why the release time cannot be changed, while a conversation is not kept on one account. */
 export const ttlOffWhy = () => t("ttlOff");
 
 export type Strategy = CoreSettings["routing"]["strategy"];
 
-/** The ways a group shares requests, each with its sentence. */
 export const strategies = (): { value: Strategy; label: string; about: string }[] => [
   { value: "round-robin", label: t("roundRobin"), about: t("roundRobinAbout") },
   { value: "weighted-round-robin", label: t("weighted"), about: t("weightedAbout") },
@@ -119,11 +104,9 @@ export const strategies = (): { value: Strategy; label: string; about: string }[
   { value: "soonest-reset", label: t("soonestReset"), about: t("soonestResetAbout") },
 ];
 
-/** A setting's value by its path. */
 export const settingAt = (settings: CoreSettings, key: string): unknown =>
   key.split(".").reduce<unknown>((v, k) => (v as Record<string, unknown> | undefined)?.[k], settings);
 
-/** The PATCH body that changes one setting: its path as nested objects. */
 export function nest(key: string, value: unknown): SettingsChange {
   const path = key.split(".");
   const last = path.pop() as string;
@@ -138,28 +121,20 @@ export function nest(key: string, value: unknown): SettingsChange {
   return out as SettingsChange;
 }
 
-/**
- * Whether a switch reads on for the value core holds. Two read the other way round from core's
- * setting: resting an account after it fails is on when cooling is not disabled, and showing the
- * limit message is on when the quota response is "usage-limit".
- */
 export function switchOn(key: string, value: unknown): boolean {
   if (key === "routing.cooldown.disable-cooling") return value !== true;
   if (key === "routing.cooldown.quota-response-mode") return value === "usage-limit";
   return value === true;
 }
 
-/** The value core takes for a switch turned on or off (the inverse of switchOn). */
 export function switchValue(key: string, on: boolean): boolean | string {
   if (key === "routing.cooldown.disable-cooling") return !on;
   if (key === "routing.cooldown.quota-response-mode") return on ? "usage-limit" : "retryable";
   return on;
 }
 
-/** A number setting as the text its field starts with: null (core's own choice) is empty. */
 export const numberText = (value: unknown) => (typeof value === "number" ? String(value) : "");
 
-/** What a number field's text means: the value to send, or why it cannot be sent. */
 export function parseNumber(def: RuleDef, text: string): { value: number | null } | { error: string } {
   const s = text.trim();
   if (s === "") return def.nullable ? { value: null } : { error: t("notNumber") };

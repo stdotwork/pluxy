@@ -12,7 +12,6 @@ import { recommendedWay, shortId, splitKinds } from "./addAccount.helpers";
 import { AuthImport } from "./authImport";
 import { MAIN_KINDS } from "./setup.helpers";
 
-/** How many times the page asks again for a new account's check. */
 const CHECK_ASKS = 10;
 
 const t = strings("addAccount", {
@@ -67,30 +66,20 @@ interface MethodRow {
   method: LoginMethod;
 }
 
-/** A provider the page offers: its extension ID and, when the caller has its own name for it, the title to show. */
 export interface ProviderChoice {
   id: string;
   title?: string;
-  /** What an account of it is called after "your", when "{title} account" does not read well. */
   account?: string;
 }
 
-/** One provider's sign-in ways, under the provider's name. */
 export interface MethodGroup {
   extension: string;
-  /** The provider's name as AccountRow shows it. */
   title: string;
-  /** What an account of it is called after "your". */
   account: string;
-  /** The caller gave the provider's title: it is shown as given. */
   titled: boolean;
   rows: MethodRow[];
 }
 
-/**
- * The sign-in ways grouped by provider; a provider with none is left out. In the order core lists
- * them, or, given providers, only those and in that order, each under its own title when it has one.
- */
 export function groupMethods(
   extensions: LoginMethodsExtension[],
   providers?: ProviderChoice[],
@@ -118,22 +107,16 @@ export function groupMethods(
     }));
 }
 
-/** What a way does, in a sentence: how it signs in. */
 export function methodWords(method: LoginMethod): string {
   return method.kind === "browser" || method.kind === "device" || method.kind === "api_key"
     ? t(method.kind)
     : method.kind;
 }
 
-/**
- * The name shown for a provider: the one the caller gave, else the plain name of a main kind
- * ("ChatGPT (Codex)"), else the name the rest of the app uses.
- */
 function displayName(group: Pick<MethodGroup, "extension" | "title" | "titled">): string {
   return (!group.titled && MAIN_KINDS.find((kind) => kind.id === group.extension)?.title) || group.title;
 }
 
-/** The sentence under a provider's tile: what accounts it takes, or else the ways it offers. */
 function tileSummary(group: MethodGroup): string {
   switch (shortId(group.extension)) {
     case "claude":
@@ -159,7 +142,6 @@ function tileSummary(group: MethodGroup): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** One provider to pick: its mark, its name and what accounts it takes. compact: only mark and name. */
 function ProviderTile(props: { group: MethodGroup; compact?: boolean; onPick: () => void }) {
   const title = displayName(props.group);
   return (
@@ -181,10 +163,6 @@ function ProviderTile(props: { group: MethodGroup; compact?: boolean; onPick: ()
   );
 }
 
-/**
- * Once the sign-in is done: the account is added under a name pluxy has for it (often the
- * account's e-mail address, none for an API key). The name is optional and is saved only by Save name.
- */
 function Added(props: { id: string; group: MethodGroup; embedded?: boolean; onAnother: () => void }) {
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
@@ -193,10 +171,6 @@ function Added(props: { id: string; group: MethodGroup; embedded?: boolean; onAn
   const one = useMemo(() => (account ? [account] : []), [account]);
   const windows = useWindows(one).get(props.id);
   const plan = (windows?.plan ?? account?.quota?.quota.plan)?.trim() || undefined;
-  // The Name field edits the real name. With privacy mode on it starts empty, with the masked name as its
-  // example, so what is saved is only what the person types, never the mask.
-  // An account with no name yet and an address is offered the address as its name; it is saved
-  // only by Save name.
   const label = account?.label?.trim() ?? "";
   const saved0 = p.on ? "" : label;
   const prefill = saved0 || (p.on || !account ? "" : (accountServer(account) ?? ""));
@@ -209,8 +183,6 @@ function Added(props: { id: string; group: MethodGroup; embedded?: boolean; onAn
   const value = typed ?? prefill;
   const unchanged = value.trim() === (kept ?? saved0).trim();
   const ready = accounts.phase !== "loading";
-  // pluxy checks a new account with its service as it is added, which takes a moment: the page
-  // asks again until the check has an answer, a few times at most.
   const check = account?.check;
   const asks = useRef(0);
   const waiting = ready && (check === undefined || check.state === "checking") && asks.current < CHECK_ASKS;
@@ -331,29 +303,17 @@ function Added(props: { id: string; group: MethodGroup; embedded?: boolean; onAn
   );
 }
 
-/**
- * Add an account: choose a provider, then its way to sign in, sign in, then name the account if you
- * like. No ID is asked for or sent: core makes the account's.
- * embedded: without the page's own title, the provider tiles, the Open account link and the CLIProxyAPI
- * import, for a page that shows it as one of its parts (the providers were chosen before, so their ways
- * show at once). onSuccess: called with the new account's ID once its sign-in is done. providers: only
- * these extensions' ways to sign in, in that order, each under its title when it has one (else its
- * plain name).
- */
 export function AddAccountPage(
   props: { onSuccess?: (accountId: string) => void; embedded?: boolean; providers?: ProviderChoice[] } = {},
 ) {
   const { api } = useKit();
   const methods = useLoad(api.loginMethods);
-  // The provider whose ways are shown (its extension ID), and the way started.
   const [provider, setProvider] = useState<string>();
   const [selected, setSelected] = useState<string>();
   const [added, setAdded] = useState<{ id: string; group: MethodGroup }>();
   const [attempt, setAttempt] = useState(0);
   const [moreOpen, setMoreOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
-  // The way last left, so focus goes back to its Start button, and the provider last left, so
-  // it goes back to its tile.
   const last = useRef<string | undefined>(undefined);
   const lastProvider = useRef<string | undefined>(undefined);
   const [backs, setBacks] = useState(0);
@@ -412,8 +372,6 @@ export function AddAccountPage(
           >
             {(data) => {
               const all = groups(data);
-              // A person picks a provider first, unless there is only one to pick or the caller (the
-              // guided setup) already chose the providers.
               const alone = props.embedded || all.length === 1;
               if (!alone && provider === undefined) {
                 const { tiles, more } = splitKinds(all);
@@ -484,7 +442,6 @@ export function AddAccountPage(
                     const shown = selected ? group.rows.filter((row) => row.id === selected) : group.rows;
                     if (shown.length === 0) return null;
                     const suggested = recommendedWay(group.rows.map((row) => row.method));
-                    // The one filled button of the view: the suggested way, or the only one there is.
                     const filled = props.embedded
                       ? undefined
                       : (suggested ?? (group.rows.length === 1 ? group.rows[0]?.method.method : undefined));
@@ -568,7 +525,6 @@ export function AddAccountPage(
             }}
           </Phases>
         )}
-        {/* Kept mounted while a sign-in is under way, so the lines of an import stay until the page is left. */}
         {!props.embedded && (
           <div hidden={selected !== undefined || added !== undefined}>
             <AuthImport />

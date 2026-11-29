@@ -1,7 +1,3 @@
-// The kit's shell: signing in, and the pages shown in the application frame (frame.tsx), laid out
-// by the theme's layout options. A host build passes the pages it offers and what the status
-// block says; the shell knows nothing else about them.
-
 import { Fragment, type VNode } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api } from "./api";
@@ -35,31 +31,19 @@ const t = strings("shell", {
   showNames: "Show names again",
 });
 
-/**
- * Asked before the shell follows a change of the address's hash to another page: it returns true
- * to stay, and calls go later to follow the change after all. A page with unsaved changes adds
- * one with guardLeave.
- */
 export type LeaveGuard = (go: () => void) => boolean;
 
 const leaveGuards = new Set<LeaveGuard>();
 
-/** Adds a leave guard; the function it returns removes it. */
 export function guardLeave(guard: LeaveGuard): () => void {
   leaveGuards.add(guard);
   return () => leaveGuards.delete(guard);
 }
 
-/** The Setup page's ID: the one page the shell opens by itself, and hides when core lacks its calls. */
 export const SETUP_PAGE = "setup";
 
 export const SETUP_GATE_WAIT_MS = 3000;
 
-/**
- * What the shell does with core's answer to GET /setup once signed in. offered: the Setup page
- * is in the navigation; a core without the call (404) gets none. open: Setup opens in place of
- * the first page, on a first run when the address (hash) names no page.
- */
 export function setupGate(
   reply: Reply<{ first_run: boolean }>,
   hash: string,
@@ -68,25 +52,13 @@ export function setupGate(
   return { offered: true, open: reply.body?.first_run === true && hash.replace(/^#\/?/, "") === "" };
 }
 
-/**
- * How much of path an address of a page matches, or 0 for none: an ID or an exact address matches
- * itself and anything under it ("logs" matches "logs/abc"); a prefix ending in "/" matches what
- * starts with it and has more after it ("accounts/" matches "accounts/acc_1", not "accounts").
- */
 function matched(path: string, address: string): number {
   if (address.endsWith("/"))
     return path.length > address.length && path.startsWith(address) ? address.length : 0;
   return path === address || path.startsWith(`${address}/`) ? address.length : 0;
 }
 
-/**
- * The page the address (hash) opens: the page whose ID or one of its addresses (PageDef.addresses)
- * matches it, the longest match first. What follows a "?" is ignored when matching. An address
- * whose first part names a destination with no page of that ID (such as #/activity) opens that
- * destination's first page; any other unknown address opens the first page.
- */
 export function currentId(pages: PageDef[], hash = location.hash): string {
-  // What follows a ? is the page's own business (its filters), not a page's name.
   const path = (hash.replace(/^#\/?/, "").split("?")[0] ?? "").replace(/\/$/, "");
   let best: PageDef | undefined;
   let length = 0;
@@ -100,16 +72,13 @@ export function currentId(pages: PageDef[], hash = location.hash): string {
     }
   }
   if (best) return best.id;
-  // An address whose first part names a destination opens that destination's first page.
   const named = DESTINATIONS.find((d) => d === path.split("/")[0]);
   const home = named && destinationHome(pages, named);
   return home?.id ?? pages[0]?.id ?? "";
 }
 
-/** Draws one extension page. The panel's default shows it in a sandboxed frame. */
 export type ExtensionPageView = (props: ExtensionPageProps) => VNode;
 
-/** The pages of the extensions that run, from core. */
 function useExtensionPages(on: boolean, kit: Kit, version: number, View: ExtensionPageView): PageDef[] {
   const [defs, setDefs] = useState<PageDef[]>([]);
   useEffect(() => {
@@ -204,10 +173,6 @@ export function SignIn(props: { host: Host; onDone: () => void; reason?: string;
   );
 }
 
-/**
- * The header strip's button while names are hidden: it says so, and turns hiding off. While names
- * show there is no button: turning hiding on is the Hide names setting in General.
- */
 export function NamesHiddenButton(props: { privacy: PrivacyState }) {
   const hidden = usePrivacyOn(props.privacy);
   if (!hidden) return null;
@@ -229,23 +194,12 @@ export function NamesHiddenButton(props: { privacy: PrivacyState }) {
 export function Shell(props: {
   host: Host;
   themes: ThemeState;
-  /** Privacy mode, kept where the host build keeps it. */
   privacy: PrivacyState;
   pages: PageDef[];
   brand?: string;
-  /** Adds the pages of the extensions that run, after the build's own. */
   extensionPages?: boolean;
-  /**
-   * Draws an extension page, for a host that shows pages its own way: the desktop app puts each
-   * in a webview of its own. Default: a sandboxed frame in the page area.
-   */
   extensionPage?: ExtensionPageView;
-  /**
-   * The host opens without custom CSS when its address ends in ?safe (the panel does): the
-   * sign-in page says so, where custom CSS applies too.
-   */
   safeAddress?: boolean;
-  /** What the status block at the navigation's foot says: where pluxy runs, and its state. */
   status?: FrameStatus;
 }) {
   const { themes, privacy } = props;
@@ -255,8 +209,6 @@ export function Shell(props: {
     document.documentElement.dataset.privacy = privacyOn ? "on" : "off";
   }, [privacyOn]);
   const [signedIn, setSignedIn] = useState(props.host.signedIn());
-  // A page that signs the person out (General's Sign out) calls host.signOut(): the shell then
-  // goes back to the sign-in form, as it does when core refuses the key.
   const host = useMemo<Host>(
     () => ({
       ...props.host,
@@ -284,7 +236,6 @@ export function Shell(props: {
     setGate((g) => (g.answered && g.first === first ? g : { answered: true, first }));
     setPage(currentId(pagesRef.current));
   }, []);
-  // Core keeps the themes: the theme state follows it while signed in.
   useEffect(() => (signedIn ? themes.connect(unauthorized) : undefined), [signedIn, themes, unauthorized]);
   const kit = useMemo(
     () => ({ host, api: api(host), themes, privacy, unauthorized, extensionsChanged, setupFirstRun }),
@@ -311,8 +262,6 @@ export function Shell(props: {
     kit.api.setup().then((r) => {
       if (!live) return;
       clearTimeout(late);
-      // A refused key is left to the page that loads next: this read is the shell's own, and
-      // signing out here could undo a sign-in that is under way in the desktop app.
       if (r.status === 401) return setGate({ answered: true });
       const gate = setupGate(r, location.hash);
       setSetupOffered(gate.offered);
@@ -346,7 +295,7 @@ export function Shell(props: {
       }
       setPage(currentId(pages));
     };
-    onHash(); // extension pages arrive after the first render
+    onHash();
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, [pages]);
@@ -363,9 +312,6 @@ export function Shell(props: {
     document.title = title;
   }, [page, signedIn, title]);
 
-  // After a change of page, focus moves to the new page's heading in the header strip, and the
-  // new title goes to a live region, so a keyboard or screen reader user is told where they are.
-  // Opening the panel on a page is not a change: nothing takes focus then.
   const rootRef = useRef<HTMLDivElement>(null);
   const [announced, setAnnounced] = useState("");
   const announcedPage = useRef<string | undefined>(undefined);
@@ -460,8 +406,6 @@ export function Shell(props: {
     current: p.id === placed?.current,
     tip: p.tip,
   });
-  // The way back names a destination's first page as the navigation does: "Tools", not the
-  // page's own title.
   const above = (placed?.above ?? []).map((p) => ({
     label: destinationHome(pages, p.dest) === p ? destinationLabel(p.dest) : (p.label ?? p.title),
     href: `#/${p.id}`,

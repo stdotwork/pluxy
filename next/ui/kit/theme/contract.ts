@@ -13,7 +13,7 @@ export interface TokenDef {
   dark?: string;
 }
 
-/** Every token and its defaults, in the order the README lists them. */
+/** Every token and its defaults. */
 export const TOKENS = {
   "color.bg": { light: "#fcfcfc", dark: "#111113" },
   "color.chrome": {
@@ -186,7 +186,6 @@ export const TOKENS = {
 /** Tokens that hold a length of time: reduced motion sets each to 0ms. */
 export const DURATION_TOKENS = ["motion.duration", "motion.duration-menu", "motion.duration-slow"] as const;
 
-/** Tokens that hold a share of a limit, in percent: a number from 0 to 100. */
 const PERCENT_TOKENS: ReadonlySet<string> = new Set(["meter.mid-below", "meter.low-below"]);
 
 export type TokenName = keyof typeof TOKENS;
@@ -200,7 +199,7 @@ export function tokenProperty(name: string): string {
   return `--px-${name.replaceAll(".", "-")}`;
 }
 
-/** Every data-part hook a theme's CSS can rely on, in the order the README lists them. */
+/** Every data-part hook a theme's CSS can rely on. */
 export const PARTS = [
   "shell",
   "nav",
@@ -335,7 +334,7 @@ export type Part = (typeof PARTS)[number];
 
 /**
  * T3 Code's data-slot names, on the parts both UIs have, so CSS written for a T3 Code theme
- * matches them. In the order the README lists them.
+ * matches them.
  */
 export const SLOTS = ["button", "input", "switch", "select-trigger", "dialog-popup", "sidebar"] as const;
 
@@ -367,10 +366,8 @@ export function isLayoutValue<K extends LayoutOption>(option: K, value: unknown)
   return (LAYOUT[option] as readonly unknown[]).includes(value);
 }
 
-/** Characters and sequences a token value may not hold: they could end the declaration or load something. */
 const FORBIDDEN_IN_VALUE = /[;{}<>\\@]|\/\*|url\(/i;
 
-/** Why a token value breaks the rules, or undefined when it is fine. */
 export function tokenValueProblem(name: string, value: unknown): string | undefined {
   if (typeof value !== "string") return "is not a string";
   if (value.length < 1 || value.length > 200) return "must be 1 to 200 characters";
@@ -388,7 +385,6 @@ export function tokenValueProblem(name: string, value: unknown): string | undefi
   return undefined;
 }
 
-/** A theme as the UI uses it, after validation. */
 export const APPEARANCES = ["both", "light", "dark"] as const;
 export type ThemeAppearance = (typeof APPEARANCES)[number];
 
