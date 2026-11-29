@@ -7,8 +7,6 @@ for it. Core's handlers write these types and the clients read them, so the two 
 - `client.go`: a client that calls a core's management API and turns its error replies into
   `APIError` values.
 
-The `pluxy` command, the web panel and the desktop app are clients of the API. Every call, field and
-error code is described in [`docs/management-api.md`](../../docs/management-api.md); the commands are
-in [`docs/cli.md`](../../docs/cli.md).
+The API is described in [`docs/management-api.md`](../../docs/management-api.md) and the commands that use it in [`docs/cli.md`](../../docs/cli.md).
 
-The package's tests run with the rest of the module: `go test ./management` from `next/`.
+From `next/`: `go test ./management`

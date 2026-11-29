@@ -18,6 +18,15 @@ panel for it. All three are in `next/`, and all new work goes there.
 
 `next/README.md` describes the rest of `next/`.
 
+## What to build
+
+[`docs/design/product.md`](docs/design/product.md) is the product direction, and the only one: when
+it and anything else (old code, a comment, a branch, a PR description, a closed issue) disagree
+about what pluxy should do or look like, the direction wins. If `.private/AGENTS.md` exists, read it
+before starting: it points to the owner's fuller plan. [`docs/architecture.md`](docs/architecture.md)
+describes the code as it is today. The web panel's and desktop app's current UI are placeholders to
+be rebuilt from the direction, not a design to polish.
+
 ## Which rules apply
 
 `next/` has no `AGENTS.md`: follow nearby code, prefer the standard library (its only other
@@ -47,16 +56,15 @@ Lines that a tool reads are not comments under this rule, and stay: `//go:build`
 `//go:embed`, a generated file's `// Code generated ... DO NOT EDIT.` line, `// prettier-ignore` and
 the like.
 
-If `.private/AGENTS.md` exists, read it too: it holds the owner's private instructions and notes.
-Start with [`docs/map.md`](docs/map.md) to find the entry files, tests, fakes and handbook sections
-for common changes before searching the tree.
+Start with [`docs/architecture.md`](docs/architecture.md) to find the entry files, tests and fakes
+before searching the tree.
 `TestDocs` (`next/cmd/pluxy/docs_test.go`) reads the docs and fails when one names a `pluxy`
 command or flag, a `PLUXY_` variable, a relative link, a repo path or a quick-start command that
 does not exist, or when shipped code reads a `PLUXY_` variable no doc names. Change the doc, or the
 code if the doc is right; the test's allowlists may only shrink.
-Confirmed plans, decisions and major tradeoffs are written up in `docs/design/`: why pluxy is built
-the way it is in `docs/design/design.md`, the confirmed plans not built yet in
-`docs/design/plans.md`, and what the corpus compares pluxy with in `docs/design/corpus.md`.
+Confirmed plans, decisions and major tradeoffs are written up in `docs/design/`: the product
+direction in `docs/design/product.md`, and what the corpus compares pluxy with in
+`docs/design/corpus.md`.
 
 ## Build and test
 
