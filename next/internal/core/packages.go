@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -31,7 +33,8 @@ func (c *Core) loadPackages() (packages.State, error) {
 
 func (c *Core) installer(cfg *server.Config) *packages.Installer {
 	version, _, _ := buildinfo.Get()
-	in := &packages.Installer{Dir: c.pkgDir, Protocols: c.opts.Host.Versions, CoreVersion: version, Client: c.registryClient}
+	in := &packages.Installer{Dir: c.pkgDir, Protocols: c.opts.Host.Versions, CoreVersion: version, Client: c.registryClient,
+		GitHubURL: os.Getenv(testGitHubEnv), GitFile: os.Getenv(testGitFileEnv) == "1"}
 	if len(in.Protocols) == 0 {
 		in.Protocols = []int{protocol.Version}
 	}
@@ -43,6 +46,11 @@ func (c *Core) installer(cfg *server.Config) *packages.Installer {
 	}
 	return in
 }
+
+const (
+	testGitHubEnv  = "PLUXY_TEST_GITHUB_URL"
+	testGitFileEnv = "PLUXY_TEST_GIT_FILE"
+)
 
 type InstallRequest = management.InstallRequest
 
@@ -60,6 +68,7 @@ func (c *Core) Packages() []PackageView {
 func (c *Core) view(s *snapshot, p packages.Installed) PackageView {
 	v := PackageView{Installed: p, State: "disabled", Kinds: []string{}, Contributions: map[string]int{}}
 	v.URL = packages.RedactURL(p.URL)
+	v.Source = p.From().Redacted()
 	if d, ok := c.describe(p); ok {
 		v.Title, v.Summary, v.Kinds, v.Contributions = d.Title, d.Summary, d.Kinds, d.Contributions
 	}
@@ -114,25 +123,72 @@ func (c *Core) packageView(id string) (PackageView, bool) {
 }
 
 func (c *Core) Install(ctx context.Context, req InstallRequest) (PackageView, error) {
-	c.pkgOps.Lock()
-	defer c.pkgOps.Unlock()
-	staged, err := c.installer(c.Config()).Fetch(ctx, packages.Request{ID: req.ID, Version: req.Version, Registry: req.Registry})
+	src, err := InstallSource(req)
 	if err != nil {
 		return PackageView{}, err
 	}
-	old, had := c.cur.Load().pkgs[req.ID]
+	c.pkgOps.Lock()
+	defer c.pkgOps.Unlock()
+	staged, err := c.installer(c.Config()).Fetch(ctx, packages.Request{Source: src, Version: req.Version})
+	if err != nil {
+		return PackageView{}, err
+	}
+	return c.commit(staged, req)
+}
+
+func InstallSource(req InstallRequest) (packages.Source, error) {
+	if req.Source == nil {
+		return packages.Source{Kind: packages.SourceRegistry, ID: req.ID, Registry: req.Registry}, nil
+	}
+	if req.ID != "" || req.Registry != "" {
+		return packages.Source{}, fmt.Errorf("%w: give the package in source, not in id or registry", ErrInvalidInstall)
+	}
+	if err := req.Source.Check(); err != nil {
+		return packages.Source{}, fmt.Errorf("%w: %v", ErrInvalidInstall, err)
+	}
+	return *req.Source, nil
+}
+
+var ErrInvalidInstall = errors.New("invalid install request")
+
+func (c *Core) InstallUpload(ctx context.Context, body io.Reader, req InstallRequest) (PackageView, error) {
+	if req.Source != nil || req.Registry != "" || (req.ID != "" && !host.ValidID(req.ID)) {
+		return PackageView{}, fmt.Errorf("%w: an upload takes only id, version, enable and replace", ErrInvalidInstall)
+	}
+	in := c.installer(c.Config())
+	up, err := in.Receive(body)
+	if err != nil {
+		return PackageView{}, err
+	}
+	c.pkgOps.Lock()
+	defer c.pkgOps.Unlock()
+	staged, err := in.Fetch(ctx, packages.Request{Source: packages.Source{ID: req.ID}, Version: req.Version, Upload: up})
+	if err != nil {
+		return PackageView{}, err
+	}
+	return c.commit(staged, req)
+}
+
+func (c *Core) commit(staged *packages.Staged, req InstallRequest) (PackageView, error) {
+	id := staged.ID
+	old, had := c.cur.Load().pkgs[id]
+	if had && !req.Replace && !old.From().Same(staged.Source) {
+		staged.Discard()
+		return PackageView{}, fmt.Errorf("%w: %s is installed from %s; this install is from %s. Remove it first, or ask to replace it",
+			packages.ErrConflict, id, old.From().String(), staged.Source.String())
+	}
 	if had && old.Version == staged.Version {
-		if old.SHA256 != staged.SHA256 {
+		if old.SHA256 != staged.SHA256 && !req.Replace {
 			staged.Discard()
-			return PackageView{}, fmt.Errorf("%w: %s %s is installed with archive digest %s; registry %s now pins %s. Remove it first to install the new archive",
-				packages.ErrRefused, req.ID, old.Version, old.SHA256, staged.Registry, staged.SHA256)
+			return PackageView{}, fmt.Errorf("%w: %s %s is installed with digest %s; %s now gives %s. Remove it first, or ask to replace it",
+				packages.ErrRefused, id, old.Version, old.SHA256, staged.Source.String(), staged.SHA256)
 		}
-		if fp, err := host.Fingerprint(old.Manifest(c.pkgDir)); err == nil && fp == old.Fingerprint {
+		if fp, err := host.Fingerprint(old.Manifest(c.pkgDir)); err == nil && fp == old.Fingerprint && old.SHA256 == staged.SHA256 && old.From().Same(staged.Source) {
 			staged.Discard()
 			if req.Enable && !old.Enabled {
-				return c.setEnabled(req.ID, true)
+				return c.setEnabled(id, true)
 			}
-			v, _ := c.packageView(req.ID)
+			v, _ := c.packageView(id)
 			return v, nil
 		}
 	}
@@ -141,13 +197,13 @@ func (c *Core) Install(ctx context.Context, req InstallRequest) (PackageView, er
 		return PackageView{}, err
 	}
 	p.Enabled = req.Enable || (had && old.Enabled)
-	strict := map[string]bool{req.ID: p.Enabled}
+	strict := map[string]bool{id: p.Enabled}
 	c.reloading.Lock()
-	err = c.transact(true, "installing "+req.ID+" "+p.Version, func(st packages.State) { st[req.ID] = p }, strict, nil)
+	err = c.transact(true, "installing "+id+" "+p.Version, func(st packages.State) { st[id] = p }, strict, nil)
 	recorded, disabled := err == nil, false
 	if err != nil && !had && p.Enabled {
 		p.Enabled = false
-		recorded = c.transact(true, "installing "+req.ID+" "+p.Version+" disabled", func(st packages.State) { st[req.ID] = p }, nil, nil) == nil
+		recorded = c.transact(true, "installing "+id+" "+p.Version+" disabled", func(st packages.State) { st[id] = p }, nil, nil) == nil
 		disabled = recorded
 	}
 	c.reloading.Unlock()
@@ -156,14 +212,14 @@ func (c *Core) Install(ctx context.Context, req InstallRequest) (PackageView, er
 		return PackageView{}, fmt.Errorf("%w: %v", ErrNotStarted, err)
 	}
 	if disabled {
-		v, _ := c.packageView(req.ID)
-		return v, fmt.Errorf("%w: %s %s is installed but did not start, so it stays disabled: %v", ErrNotStarted, req.ID, p.Version, err)
+		v, _ := c.packageView(id)
+		return v, fmt.Errorf("%w: %s %s is installed but did not start, so it stays disabled: %v", ErrNotStarted, id, p.Version, err)
 	}
 	if had && old.Version != p.Version {
 		c.retire(old)
 	}
-	log.Printf("package %s %s installed from registry %s", req.ID, p.Version, p.Registry)
-	v, _ := c.packageView(req.ID)
+	log.Printf("package %s %s installed from %s", id, p.Version, p.Source.String())
+	v, _ := c.packageView(id)
 	return v, nil
 }
 

@@ -21,6 +21,7 @@ const StateFormat = 0
 type Installed struct {
 	ID          string    `json:"id"`
 	Version     string    `json:"version"`
+	Source      Source    `json:"source,omitzero"`
 	Registry    string    `json:"registry"`
 	URL         string    `json:"url"`
 	SHA256      string    `json:"sha256"`

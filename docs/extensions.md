@@ -21,7 +21,8 @@ no process.
 
 Core installs packages from a registry: an index file that lists each package's releases, each
 pinned to its archive's size and SHA-256 digest. `pluxy-pack` builds archives and an index from
-package folders.
+package folders. Core also installs straight from a folder, a package file, a git repository or a
+GitHub release ([Ways to install a package](#ways-to-install-a-package)).
 
 ## The manifest
 
@@ -130,7 +131,7 @@ pluxy theme list
 pluxy theme set acme/themes/dusk
 ```
 
-`pluxy ext install` replies `acme/themes 1.0.0 installed: active`. `pluxy theme list` shows
+`pluxy ext install` replies `acme/themes 1.0.0 installed from registry mine: active`. `pluxy theme list` shows
 `acme/themes/dusk` with the source `package`, and `pluxy ext list` shows the package with the kinds
 `theme (1)`. A package's themes are read only: `pluxy theme remove acme/themes/dusk` is refused.
 
@@ -156,3 +157,43 @@ pluxy ext remove acme/themes
 Disabling the package takes its themes out of `pluxy theme list`, and `pluxy ext enable` brings
 them back. Removing it deletes its files. Either way, when the selected theme was one of the
 package's, core clears the selection and the default theme is used.
+
+## Ways to install a package
+
+`pluxy ext install` takes the package's source as its first argument. Every source goes through the
+same checks as a registry install, and `pluxy ext list` shows where each package came from.
+
+```bash
+pluxy ext install acme/themes                                   # a configured registry
+pluxy ext install acme/themes@1.0.0                             # one release of it
+pluxy ext install https://example.com/pluxy/index.json acme/themes   # a registry, once
+pluxy ext install github:acme/pluxy-themes@v1.0.0               # a GitHub release
+pluxy ext install git+https://git.example.com/acme/themes.git#v1.0.0  # a git repository
+pluxy ext install ./acme-themes                                 # a folder
+pluxy ext install ./acme-themes-1.0.0.tar.gz                    # a package file
+```
+
+- **A registry URL** reads that index once; it is not added to `packages.registries`. Give the
+  package's ID after the URL.
+- **A GitHub release** works when the release's assets are what `pluxy-pack` writes into its
+  `bundled` folder: `index.json` and the archives it lists. Core reads
+  `https://github.com/<owner>/<repo>/releases/download/<tag>/index.json` (the latest release when
+  no tag is given) and needs no GitHub API or token. Give the package's ID after the source when the
+  index lists more than one package.
+- **A git repository** is cloned with the `git` program on core's machine (`--depth 1`, with no hooks
+  and no prompts), from an `https://` URL only, at the branch or tag after `#`, and the clone's top
+  folder is installed as a folder. Without `git`, the install is refused with a message that says
+  so.
+- **A folder** is copied into core's packages folder, so later edits to it change nothing until
+  you install it again. Its `.git` folder is left out. A link that leaves the folder is refused.
+- **A package file** is uploaded to core, so it works with a core on another machine. It is at most
+  512 MiB.
+
+A folder and a git repository are read on core's machine, so core takes them only from a `pluxy`
+(or another management client) on that machine. From another machine, pack the folder with
+`pluxy-pack -dir` and install the file.
+
+A package installed from one source stays tied to it: installing the same ID from another source is
+refused until you remove the package or add `--replace`. Installing the same version again with
+changed files (an edited folder, say) is also refused without `--replace`; raising `version` in the
+manifest is the usual way.

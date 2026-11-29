@@ -2,6 +2,7 @@ package packages
 
 import (
 	"archive/tar"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -11,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -31,70 +33,162 @@ type Installer struct {
 	Protocols   []int
 	CoreVersion string
 	Client      *http.Client
+	GitHubURL   string
+	GitFile     bool
 }
 
+const GitHubURL = "https://github.com"
+
 type Request struct {
-	ID       string
-	Version  string
-	Registry string
+	Source  Source
+	Version string
+	Upload  *Upload
 }
 
 type Staged struct {
 	Installed
-	in       *Installer
-	dir      string
-	listed   []int
-	platform string
+	in  *Installer
+	dir string
+}
+
+type listing struct {
+	protocols []int
+	platform  string
 }
 
 func (in *Installer) Fetch(ctx context.Context, req Request) (*Staged, error) {
-	if !host.ValidID(req.ID) {
-		return nil, fmt.Errorf("%w: %q is not a package ID of the form publisher/name", ErrRefused, req.ID)
+	src := req.Source
+	if req.Upload != nil {
+		src.Kind = SourceFile
+	} else if err := src.Check(); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrRefused, err)
 	}
 	if req.Version != "" && !host.ValidVersion(req.Version) {
+		req.Upload.Discard()
 		return nil, fmt.Errorf("%w: %q is not a valid version", ErrRefused, req.Version)
 	}
-	client := in.Client
-	if client == nil {
-		client = DefaultClient()
+	dir := ""
+	if req.Upload != nil {
+		dir = req.Upload.dir
+	} else {
+		var err error
+		if dir, err = in.stage(); err != nil {
+			return nil, err
+		}
 	}
-	reg, ix, err := in.find(ctx, client, req)
-	if err != nil {
-		return nil, err
-	}
-	rel, art, platform, err := ix.pick(req.ID, req.Version, in.Protocols, Platform)
-	if err != nil {
-		return nil, fmt.Errorf("registry %s: %w", reg.Name, err)
-	}
-	loc, err := resolve(reg.URL, art.URL)
-	if err != nil {
-		return nil, fmt.Errorf("registry %s: %w", reg.Name, err)
-	}
-
-	if err := os.MkdirAll(filepath.Join(in.Dir, stagingDir), 0o755); err != nil {
-		return nil, err
-	}
-	if fi, err := os.Lstat(filepath.Join(in.Dir, stagingDir)); err != nil || !fi.IsDir() {
-		return nil, fmt.Errorf("%s is not a folder", filepath.Join(in.Dir, stagingDir))
-	}
-	dir, err := os.MkdirTemp(filepath.Join(in.Dir, stagingDir), "install-")
-	if err != nil {
-		return nil, err
-	}
-	s := &Staged{in: in, dir: dir, listed: rel.Protocol, platform: platform,
-		Installed: Installed{ID: req.ID, Version: rel.Version, Registry: reg.Name, URL: loc, SHA256: art.SHA256}}
-	if err := s.fetch(ctx, client, art); err != nil {
+	s := &Staged{in: in, dir: dir, Installed: Installed{ID: src.ID, Version: req.Version, Source: src}}
+	if err := s.fetch(ctx, req); err != nil {
 		s.Discard()
-		return nil, fmt.Errorf("%s %s from registry %s: %w", req.ID, rel.Version, reg.Name, err)
+		return nil, fmt.Errorf("%s: %w", s.what(), err)
 	}
+	s.Source.ID = s.ID
 	return s, nil
 }
 
-func (in *Installer) find(ctx context.Context, client *http.Client, req Request) (Registry, *Index, error) {
-	if req.Registry != "" {
-		i := slices.IndexFunc(in.Registries, func(r Registry) bool { return r.Name == req.Registry })
+func (s *Staged) what() string {
+	id := s.ID
+	if id == "" {
+		id = "a package"
+	}
+	if s.Version != "" {
+		id += " " + s.Version
+	}
+	return id + " from " + s.Source.String()
+}
+
+func (in *Installer) stage() (string, error) {
+	staging := filepath.Join(in.Dir, stagingDir)
+	if err := os.MkdirAll(staging, 0o755); err != nil {
+		return "", err
+	}
+	if fi, err := os.Lstat(staging); err != nil || !fi.IsDir() {
+		return "", fmt.Errorf("%s is not a folder", staging)
+	}
+	return os.MkdirTemp(staging, "install-")
+}
+
+func (in *Installer) client() *http.Client {
+	if in.Client != nil {
+		return in.Client
+	}
+	return DefaultClient()
+}
+
+func (s *Staged) fetch(ctx context.Context, req Request) error {
+	pkg := filepath.Join(s.dir, "pkg")
+	switch s.Source.Kind {
+	case SourceRegistry, SourceURL, SourceGitHub:
+		return s.fromIndex(ctx, req.Version, pkg)
+	case SourceFile:
+		s.SHA256 = req.Upload.sha256
+		return s.fromArchive(req.Upload.path, pkg, nil)
+	case SourceFolder:
+		return s.fromFolder(s.Source.Path, pkg)
+	case SourceGit:
+		clone := filepath.Join(s.dir, "clone")
+		commit, err := s.in.clone(ctx, s.Source, clone)
+		if err != nil {
+			return err
+		}
+		s.Source.Commit = commit
+		return s.fromFolder(clone, pkg)
+	}
+	return fmt.Errorf("%w: source kind %q", ErrRefused, s.Source.Kind)
+}
+
+func (s *Staged) fromIndex(ctx context.Context, version, pkg string) error {
+	client := s.in.client()
+	reg, ix, err := s.in.index(ctx, client, s.Source)
+	if err != nil {
+		return err
+	}
+	if s.ID == "" {
+		if len(ix.Packages) != 1 {
+			return fmt.Errorf("%w: the release's index lists %d packages; name the one to install", ErrRefused, len(ix.Packages))
+		}
+		for id := range ix.Packages {
+			s.ID = id
+		}
+	}
+	if s.Source.Kind == SourceRegistry {
+		s.Source.Registry, s.Registry = reg.Name, reg.Name
+	}
+	rel, art, platform, err := ix.pick(s.ID, version, s.in.Protocols, Platform)
+	if err != nil {
+		return fmt.Errorf("registry %s: %w", reg.Name, err)
+	}
+	loc, err := resolve(reg.URL, art.URL)
+	if err != nil {
+		return fmt.Errorf("registry %s: %w", reg.Name, err)
+	}
+	s.Version, s.URL, s.SHA256 = rel.Version, loc, art.SHA256
+	archive := filepath.Join(s.dir, "archive.tar.gz")
+	if err := download(ctx, client, loc, art, archive); err != nil {
+		return err
+	}
+	return s.fromArchive(archive, pkg, &listing{protocols: rel.Protocol, platform: platform})
+}
+
+func (in *Installer) index(ctx context.Context, client *http.Client, src Source) (Registry, *Index, error) {
+	switch src.Kind {
+	case SourceURL:
+		r := Registry{Name: RedactURL(src.URL), URL: src.URL}
+		ix, err := ReadIndex(ctx, client, r)
+		return r, ix, err
+	case SourceGitHub:
+		base := cmp.Or(in.GitHubURL, GitHubURL)
+		release := "latest/download"
+		if src.Tag != "" {
+			release = "download/" + url.PathEscape(src.Tag)
+		}
+		r := Registry{Name: "github:" + src.Repo, URL: strings.TrimSuffix(base, "/") + "/" + src.Repo + "/releases/" + release + "/index.json"}
+		ix, err := ReadIndex(ctx, client, r)
+		return r, ix, err
+	}
+	if src.Registry != "" {
+		i := slices.IndexFunc(in.Registries, func(r Registry) bool { return r.Name == src.Registry })
 		if i < 0 {
-			return Registry{}, nil, fmt.Errorf("%w: no registry named %q", ErrNotFound, req.Registry)
+			return Registry{}, nil, fmt.Errorf("%w: no registry named %q", ErrNotFound, src.Registry)
 		}
 		ix, err := ReadIndex(ctx, client, in.Registries[i])
 		return in.Registries[i], ix, err
@@ -109,22 +203,40 @@ func (in *Installer) find(ctx context.Context, client *http.Client, req Request)
 			errs = append(errs, err)
 			continue
 		}
-		if _, ok := ix.Packages[req.ID]; ok {
+		if _, ok := ix.Packages[src.ID]; ok {
 			return r, ix, nil
 		}
 	}
 	if len(errs) > 0 {
-		return Registry{}, nil, fmt.Errorf("no readable registry lists %s: %w", req.ID, errors.Join(errs...))
+		return Registry{}, nil, fmt.Errorf("no readable registry lists %s: %w", src.ID, errors.Join(errs...))
 	}
-	return Registry{}, nil, fmt.Errorf("%w: no registry lists %s", ErrNotFound, req.ID)
+	return Registry{}, nil, fmt.Errorf("%w: no registry lists %s", ErrNotFound, src.ID)
 }
 
-func (s *Staged) fetch(ctx context.Context, client *http.Client, art Artifact) error {
-	archive := filepath.Join(s.dir, "archive.tar.gz")
-	if err := download(ctx, client, s.URL, art, archive); err != nil {
+func download(ctx context.Context, client *http.Client, loc string, art Artifact, dst string) error {
+	f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
 		return err
 	}
-	pkg := filepath.Join(s.dir, "pkg")
+	got, err := fetchTo(ctx, client, loc, limits{whole: DownloadTimeout, max: art.Size}, f)
+	if cerr := f.Close(); err == nil && cerr != nil {
+		return cerr
+	}
+	var big tooLarge
+	switch {
+	case errors.As(err, &big):
+		return fmt.Errorf("%w: the archive is more than %d bytes; the registry lists %d", ErrRefused, art.Size, art.Size)
+	case err != nil:
+		return err
+	case got.size != art.Size:
+		return fmt.Errorf("%w: the archive is %d bytes; the registry lists %d", ErrRefused, got.size, art.Size)
+	case got.sha256 != art.SHA256:
+		return fmt.Errorf("%w: the archive's SHA-256 digest is %s, not the %s the registry pins", ErrRefused, got.sha256, art.SHA256)
+	}
+	return nil
+}
+
+func (s *Staged) fromArchive(archive, pkg string, l *listing) error {
 	if err := os.Mkdir(pkg, 0o755); err != nil {
 		return err
 	}
@@ -134,38 +246,57 @@ func (s *Staged) fetch(ctx context.Context, client *http.Client, art Artifact) e
 	if err := os.Remove(archive); err != nil {
 		return err
 	}
-	return s.check(pkg)
+	return s.check(pkg, l)
 }
 
-func download(ctx context.Context, client *http.Client, loc string, art Artifact, dst string) error {
-	body, err := open(ctx, client, loc, art.Size)
+func (s *Staged) fromFolder(src, pkg string) error {
+	sum, err := copyPackage(src, pkg)
 	if err != nil {
 		return err
 	}
-	defer body.Close()
-	f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	s.SHA256 = sum
+	return s.check(pkg, nil)
+}
+
+type Upload struct {
+	dir, path, sha256 string
+}
+
+func (in *Installer) Receive(r io.Reader) (*Upload, error) {
+	dir, err := in.stage()
 	if err != nil {
-		return err
+		return nil, err
+	}
+	u := &Upload{dir: dir, path: filepath.Join(dir, "archive.tar.gz")}
+	f, err := os.OpenFile(u.path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		u.Discard()
+		return nil, err
 	}
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(body, art.Size+1))
+	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(r, MaxArchive+1))
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
-	if err != nil {
-		return fmt.Errorf("%w: reading the archive: %v", ErrFetch, err)
+	switch {
+	case err != nil:
+		u.Discard()
+		return nil, err
+	case n > MaxArchive:
+		u.Discard()
+		return nil, tooLarge{loc: "the package file", max: MaxArchive}
+	case n == 0:
+		u.Discard()
+		return nil, fmt.Errorf("%w: the package file is empty", ErrRefused)
 	}
-	if n != art.Size {
-		more := ""
-		if n > art.Size {
-			more = "more than "
-		}
-		return fmt.Errorf("%w: the archive is %s%d bytes; the registry lists %d", ErrRefused, more, n, art.Size)
+	u.sha256 = hex.EncodeToString(h.Sum(nil))
+	return u, nil
+}
+
+func (u *Upload) Discard() {
+	if u != nil && u.dir != "" {
+		os.RemoveAll(u.dir)
 	}
-	if got := hex.EncodeToString(h.Sum(nil)); got != art.SHA256 {
-		return fmt.Errorf("%w: the archive's SHA-256 digest is %s, not the %s the registry pins", ErrRefused, got, art.SHA256)
-	}
-	return nil
 }
 
 func unpack(path, dir string) error {
@@ -240,26 +371,31 @@ func unpack(path, dir string) error {
 	}
 }
 
-func (s *Staged) check(dir string) error {
+func (s *Staged) check(dir string, l *listing) error {
 	mpath := filepath.Join(dir, host.ManifestFile)
 	if fi, err := os.Lstat(mpath); err != nil || !fi.Mode().IsRegular() {
-		return fmt.Errorf("%w: the archive has no %s at its top", ErrRefused, host.ManifestFile)
+		return fmt.Errorf("%w: the package has no %s at its top", ErrRefused, host.ManifestFile)
 	}
 	m, err := host.LoadManifest(mpath)
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrRefused, err)
 	}
-	if m.ID != s.ID || m.Version != s.Version {
-		return fmt.Errorf("%w: the manifest is for %s %s, not the %s %s the registry lists", ErrRefused, m.ID, m.Version, s.ID, s.Version)
+	names := "the source names"
+	if l != nil {
+		names = "the registry lists"
 	}
+	if (s.ID != "" && m.ID != s.ID) || (s.Version != "" && m.Version != s.Version) {
+		return fmt.Errorf("%w: the manifest is for %s %s, not the %s %s %s", ErrRefused, m.ID, m.Version, cmp.Or(s.ID, m.ID), cmp.Or(s.Version, m.Version), names)
+	}
+	s.ID, s.Version = m.ID, m.Version
 	if want := m.Requirements().Core; !host.CoreSatisfies(s.in.CoreVersion, want) {
 		return fmt.Errorf("%w: %s %s needs core %s or later; this core is %s", ErrRefused, m.ID, m.Version, want, s.in.CoreVersion)
 	}
 	if m.Runs() {
-		if len(s.listed) == 0 {
+		if l != nil && len(l.protocols) == 0 {
 			return fmt.Errorf("%w: the registry lists %s %s with no protocol, as a package with no program, but its manifest runs a program", ErrRefused, m.ID, m.Version)
 		}
-		if s.platform == AnyPlatform {
+		if l != nil && l.platform == AnyPlatform {
 			return fmt.Errorf("%w: %s %s runs a program, but the registry lists it under the platform %s, which is only for packages with no program", ErrRefused, m.ID, m.Version, AnyPlatform)
 		}
 		if !slices.ContainsFunc(m.Protocol, func(v int) bool { return slices.Contains(s.in.Protocols, v) }) {
@@ -270,7 +406,7 @@ func (s *Staged) check(dir string) error {
 			return fmt.Errorf("%w: %v", ErrRefused, err)
 		}
 		if fi, err := os.Lstat(prog); err != nil || !fi.Mode().IsRegular() {
-			return fmt.Errorf("%w: the archive does not hold the program its manifest names for %s", ErrRefused, Platform)
+			return fmt.Errorf("%w: the package does not hold the program its manifest names for %s", ErrRefused, Platform)
 		}
 	}
 	if s.Fingerprint, err = host.Fingerprint(mpath); err != nil {
