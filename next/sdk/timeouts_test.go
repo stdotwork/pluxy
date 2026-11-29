@@ -420,31 +420,37 @@ func TestIdleTimeoutIsRetryableOnlyBeforeTheFirstByte(t *testing.T) {
 			e := &llm.Error{Code: llm.CodeUpstream, Message: "upstream stream broke: " + err.Error()}
 			got := (&Stream{}).retrySafeTimeout(ctx, e).Retryable
 			if got != tc.retryable {
-				t.Errorf("a failure naming the timeout is retryable = %t, want %t", got, tc.retryable)
+				t.Errorf("a failure after the cut attempt is retryable = %t, want %t", got, tc.retryable)
 			}
 		})
 	}
 }
 
-func TestRetrySafeTimeoutLeavesOtherFailuresAlone(t *testing.T) {
-	ctx := callCtx("acct-other", true, nil)
-	timeoutRecordFrom(ctx).note(&timeoutError{kind: timeoutIdle, limit: time.Second, retryable: true})
-	named := "upstream stream broke: " + (&timeoutError{kind: timeoutIdle, limit: time.Second}).Error()
+func TestRetrySafeAfterTheCallsOwnTimerCutTheAttempt(t *testing.T) {
+	cut := callCtx("acct-cut", true, nil)
+	timeoutRecordFrom(cut).note(&timeoutError{kind: timeoutIdle, limit: time.Second, retryable: true})
+	notRetryable := callCtx("acct-after-byte", true, nil)
+	timeoutRecordFrom(notRetryable).note(&timeoutError{kind: timeoutIdle, limit: time.Second})
+	untouched := callCtx("acct-untouched", true, nil)
 	for _, tc := range []struct {
 		name   string
+		ctx    context.Context
 		stream *Stream
 		err    *llm.Error
 		want   bool
 	}{
-		{"names the timeout", &Stream{}, &llm.Error{Code: llm.CodeUpstream, Message: named}, true},
-		{"another failure", &Stream{}, &llm.Error{Code: llm.CodeUpstream, Message: "upstream stream broke: unexpected EOF"}, false},
-		{"after an event", &Stream{began: true}, &llm.Error{Code: llm.CodeUpstream, Message: named}, false},
+		{"the handler wraps the timeout in its own words", cut, &Stream{}, &llm.Error{Code: llm.CodeUpstream, Message: "the model stopped answering"}, true},
+		{"the handler returns a different failure", cut, &Stream{}, &llm.Error{Code: llm.CodeUnavailable, Message: "upstream stream broke: unexpected EOF"}, true},
+		{"an event went out already", cut, &Stream{began: true}, &llm.Error{Code: llm.CodeUpstream, Message: "stream broke"}, false},
+		{"the timeout fired after a byte", notRetryable, &Stream{}, &llm.Error{Code: llm.CodeUpstream, Message: "stream broke"}, false},
+		{"no timer fired", untouched, &Stream{}, &llm.Error{Code: llm.CodeUpstream, Message: "upstream stream broke: unexpected EOF"}, false},
 	} {
-		if got := tc.stream.retrySafeTimeout(ctx, tc.err).Retryable; got != tc.want {
+		in := *tc.err
+		if got := tc.stream.retrySafeTimeout(tc.ctx, &in).Retryable; got != tc.want {
 			t.Errorf("%s: retryable = %t, want %t", tc.name, got, tc.want)
 		}
-	}
-	if tc := (&llm.Error{Code: llm.CodeUpstream, Message: named}); tc.Retryable {
-		t.Error("retrySafeTimeout changed the error it was given")
+		if in.Retryable {
+			t.Errorf("%s: retrySafeTimeout changed the error it was given", tc.name)
+		}
 	}
 }

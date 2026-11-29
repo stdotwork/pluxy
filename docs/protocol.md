@@ -826,8 +826,8 @@ seconds would end a slow but healthy request.
 A timeout that fires before any upstream response byte arrives (no response headers, or, for
 `idle_ms`, no body byte) is retry-safe so core can move the request to another account, once (a
 second timeout ends the request, as with `extension_timeout` below). In Go, `sdk.Retryable` reports
-it, and the SDK also marks the error the handler returns when that error's message holds the
-timeout's text. Once a response byte has arrived, a timeout ends the stream or request with an error
+it, and when the SDK's own timer cut a call's attempt before any body byte, the SDK marks
+whatever error the handler then returns as retry-safe, unless the handler has sent an event. Once a response byte has arrived, a timeout ends the stream or request with an error
 instead; a `total_ms` that fires after the response headers is not retry-safe either.
 
 ## The request

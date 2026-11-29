@@ -82,8 +82,8 @@ func Retryable(err error) bool {
 }
 
 type timeoutRecord struct {
-	mu      sync.Mutex
-	message string
+	mu  sync.Mutex
+	cut bool
 }
 
 type timeoutRecordKey struct{}
@@ -98,17 +98,17 @@ func (r *timeoutRecord) note(e *timeoutError) {
 		return
 	}
 	r.mu.Lock()
-	r.message = e.Error()
+	r.cut = true
 	r.mu.Unlock()
 }
 
-func (r *timeoutRecord) covers(message string) bool {
+func (r *timeoutRecord) wasCut() bool {
 	if r == nil {
 		return false
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.message != "" && strings.Contains(message, r.message)
+	return r.cut
 }
 
 func hasTimeouts(info Info) bool {

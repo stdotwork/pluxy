@@ -873,7 +873,7 @@ func (s *Stream) retrySafeTimeout(ctx context.Context, e *llm.Error) *llm.Error 
 	s.mu.Lock()
 	began := s.began
 	s.mu.Unlock()
-	if e.Retryable || began || !e.IsTimeout() || !timeoutRecordFrom(ctx).covers(e.Message) {
+	if e.Retryable || began || !timeoutRecordFrom(ctx).wasCut() {
 		return e
 	}
 	marked := *e
