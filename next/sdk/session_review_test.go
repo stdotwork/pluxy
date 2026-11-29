@@ -2,8 +2,10 @@ package sdk
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"strconv"
 	"strings"
@@ -59,7 +61,14 @@ func TestSessionTurnStaysOpenWhileItsTerminalFrameIsWritten(t *testing.T) {
 		t.Fatalf("first event %+v, %v", r.Event, err)
 	}
 	close(sess.finish)
-	time.Sleep(200 * time.Millisecond)
+	var head [4]byte
+	if _, err := io.ReadFull(conn, head[:]); err != nil {
+		t.Fatal(err)
+	}
+	size := binary.BigEndian.Uint32(head[:])
+	if size < 4<<20 {
+		t.Fatalf("the finish frame is %d bytes, want it big enough to block its write", size)
+	}
 	if err := protocol.WriteFrame(conn, protocol.Call{Type: protocol.TypeSessionInterrupt, Raw: json.RawMessage(`{}`)}); err != nil {
 		t.Fatal(err)
 	}
@@ -71,8 +80,12 @@ func TestSessionTurnStaysOpenWhileItsTerminalFrameIsWritten(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Error("an interrupt sent while the turn's finish frame was being written never reached Interrupt")
 	}
-	if got := readTurn(t, conn); got[len(got)-1].Type != llm.EventFinish {
-		t.Fatalf("the big turn ended with %+v", got[len(got)-1].Event)
+	body := make([]byte, size)
+	if _, err := io.ReadFull(conn, body); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(body, &r); err != nil || r.Type != llm.EventFinish {
+		t.Fatalf("the big turn ended with %+v, %v", r.Event, err)
 	}
 	got := readTurn(t, conn)
 	if last := got[len(got)-1]; last.Type != llm.EventFinish || got[0].Response == nil || got[0].Response.ID != "next" {
