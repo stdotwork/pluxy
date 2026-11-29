@@ -183,6 +183,7 @@ func TestClientErrorsOfRemovedAndDisabledDoNotNameTheAccount(t *testing.T) {
 			srv.AccessTTL = expiring
 			base := startLeakCore(t, srv)
 			deviceLogin(t, base, srv, loginLabelID)
+			time.Sleep(1200 * time.Millisecond)
 
 			release := srv.BlockRefresh()
 			defer release()
@@ -258,6 +259,7 @@ func TestEveryAccountNeedingSignInTellsClientsToStop(t *testing.T) {
 		Credential: protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-login"}}); err != nil {
 		t.Fatal(err)
 	}
+	store.Close()
 	base := runCore(t, map[string]any{
 		"listen":          "127.0.0.1:0",
 		"client_keys":     []string{clientKey},

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/internal/private"
@@ -22,6 +23,7 @@ type FileBackend struct {
 const (
 	ext       = ".json"
 	tmpPrefix = ".tmp-"
+	lockName  = ".lock"
 )
 
 var beforeRoot = func(dir string) {}
@@ -51,6 +53,82 @@ func storeError(err error) error {
 	return fmt.Errorf("credential store: %w", err)
 }
 
+func (f FileBackend) Lock() (io.Closer, error) {
+	file, err := f.lock()
+	if err != nil {
+		return nil, storeError(err)
+	}
+	return file, nil
+}
+
+func (f FileBackend) lock() (*os.File, error) {
+	root, err := f.open(true)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	file, err := private.Create(root, f.Dir, lockName)
+	if errors.Is(err, fs.ErrExist) {
+		file, err = root.OpenFile(lockName, os.O_RDWR, 0)
+	}
+	if err != nil {
+		return nil, err
+	}
+	ok, err := private.TryLock(file)
+	if err == nil && !ok {
+		err = f.inUse(file)
+	}
+	if err == nil {
+		err = writeHolder(file)
+	}
+	if err == nil {
+		err = removeTemps(root)
+	}
+	if err != nil {
+		file.Close()
+		return nil, err
+	}
+	return file, nil
+}
+
+func (f FileBackend) inUse(file *os.File) error {
+	holder := "another pluxy core"
+	b := make([]byte, 32)
+	n, _ := file.ReadAt(b, 0)
+	if pid, err := strconv.Atoi(strings.TrimSpace(string(b[:n]))); err == nil && pid > 0 {
+		holder += fmt.Sprintf(" (process %d)", pid)
+	}
+	return fmt.Errorf("%s is in use by %s; stop that core first, or give this one its own credentials_dir", f.Dir, holder)
+}
+
+func writeHolder(file *os.File) error {
+	if err := file.Truncate(0); err != nil {
+		return err
+	}
+	if _, err := file.WriteAt([]byte(strconv.Itoa(os.Getpid())+"\n"), 0); err != nil {
+		return err
+	}
+	return file.Sync()
+}
+
+func removeTemps(root *os.Root) error {
+	d, err := root.Open(".")
+	if err != nil {
+		return err
+	}
+	entries, err := d.ReadDir(-1)
+	d.Close()
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), tmpPrefix) {
+			_ = root.Remove(e.Name())
+		}
+	}
+	return nil
+}
+
 func (f FileBackend) Load() ([]Record, []Broken, error) {
 	recs, broken, err := f.load()
 	return recs, broken, storeError(err)
@@ -78,10 +156,6 @@ func (f FileBackend) load() ([]Record, []Broken, error) {
 	var broken []Broken
 	for _, e := range entries {
 		name := e.Name()
-		if strings.HasPrefix(name, tmpPrefix) {
-			_ = root.Remove(name)
-			continue
-		}
 		if e.IsDir() || !strings.HasSuffix(name, ext) {
 			continue
 		}

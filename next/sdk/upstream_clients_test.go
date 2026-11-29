@@ -71,6 +71,12 @@ func checkUpstreamClients(t *testing.T, root string) (files, clients int) {
 			call, ok := expr.(*ast.CallExpr)
 			return ok && selector(call.Fun, "github.com/stdotwork/pluxy/next/sdk", "Upstream") && len(call.Args) == 1
 		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			if call, ok := n.(*ast.CallExpr); ok && selector(call.Fun, "github.com/stdotwork/pluxy/next/sdk", "NewClient") {
+				clients++
+			}
+			return true
+		})
 		clonedDefaults := map[ast.Node]bool{}
 		ast.Inspect(file, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)

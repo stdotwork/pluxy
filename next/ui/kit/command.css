@@ -9,7 +9,7 @@
     padding: 0 calc(var(--s) * 2);
     border: var(--px-shape-border) solid var(--px-color-nav-border);
     border-radius: var(--px-shape-radius);
-    background: none;
+    background: var(--px-color-nav-control);
     color: var(--px-color-nav-muted);
     font: inherit;
     font-size: var(--px-font-size-small);
