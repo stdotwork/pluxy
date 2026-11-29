@@ -118,6 +118,11 @@ func fakeExtension(mode string) {
 		watchFake(n)
 		return
 	}
+	if minor, ok := strings.CutPrefix(mode, "plan-tier-"); ok {
+		n, _ := strconv.Atoi(minor)
+		planTierFake(n)
+		return
+	}
 	if mode == "models-from-17" {
 		modelsFrom(17)
 		return
