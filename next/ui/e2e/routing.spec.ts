@@ -3,7 +3,7 @@ import type { Account } from "../kit/api/accounts";
 import type { Chain } from "../kit/api/chains";
 import type { CoreSettings } from "../kit/api/settings";
 import { measureContrast } from "./contrast";
-import { goTo, openPanel, signIn, useCore } from "./support";
+import { goTo, openPanel, settingsModal, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -197,6 +197,7 @@ test("keyboard focus stays on the same account's button after a move, and the we
 });
 
 test("a row dragged onto a group joins it", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1100 });
   await open(page);
   await row(page, "route-drag").locator(".order-handle").dragTo(group(page, 10));
   await expect.poll(async () => (await account("route-drag"))?.priority).toBe(10);
@@ -460,13 +461,13 @@ for (const appearance of ["light", "dark"] as const) {
       });
     });
     await open(page);
-    await expect(page.getByText("50% left")).toBeVisible();
-    await expect(page.getByText("10% left")).toBeVisible();
+    await expect(settingsModal(page).getByText("50% left")).toBeVisible();
+    await expect(settingsModal(page).getByText("10% left")).toBeVisible();
     failAccounts = true;
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await expect(page.getByText(/Could not refresh\./)).toBeVisible();
-    await expect(page.getByText("50% left")).toBeVisible();
-    await expect(page.getByText("10% left")).toBeVisible();
+    await expect(settingsModal(page).getByText("50% left")).toBeVisible();
+    await expect(settingsModal(page).getByText("10% left")).toBeVisible();
 
     const textParts = page.locator(
       [

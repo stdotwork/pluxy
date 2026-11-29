@@ -109,7 +109,7 @@ export function AppFrame(props: {
 
   return (
     <div class="shell" data-part="shell" data-frame={rail ? "rail" : "sidebar"} ref={props.rootRef}>
-      <div class="frame" inert={covered}>
+      <div class="frame" inert={covered} aria-hidden={covered ? "true" : undefined}>
         <a
           class="skip-link"
           href={`#/${props.page}`}
@@ -176,7 +176,7 @@ export function FlowFrame(props: {
 }) {
   return (
     <div class="shell" data-part="shell" data-frame="flow" ref={props.rootRef}>
-      <div class="flow" data-part="flow">
+      <div class="flow" data-part="flow-frame">
         <header class="flow-bar">
           <span class="sb-brand" data-part="brand">
             <span class="sb-mark" aria-hidden="true" />

@@ -646,6 +646,7 @@ export function Shell(props: {
                 location.hash = outside.current;
               }}
               extra={settingsOpen.section.id === "general" && nav.setup ? <SetupAgain /> : undefined}
+              end={<NamesHiddenButton privacy={privacy} />}
             >
               <Fragment key={`${settingsOpen.section.id}/${settingsOpen.view.id}/${shownAgain}`}>
                 {settingsOpen.view.page.render()}

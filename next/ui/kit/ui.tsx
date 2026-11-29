@@ -643,6 +643,7 @@ export function Detail(props: { title: string; onClose: () => void; children: Co
       onKeyDown={(e) => {
         if (e.key !== "Escape" || e.defaultPrevented) return;
         if (e.target instanceof Element && e.target.closest("dialog")) return;
+        e.preventDefault();
         props.onClose();
       }}
     >

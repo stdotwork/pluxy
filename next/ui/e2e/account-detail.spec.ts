@@ -62,7 +62,12 @@ test("an account's page: a model cooling down, the models it serves, a test requ
   await openPanel(page, core);
   await signIn(page, core);
   await openAccount(page, "tools-key");
-  await expect(page.locator('[data-part="header"]')).toContainText("Accounts/tools-key");
+  const header = page.locator('[data-part="page-header"]');
+  await expect(header.getByRole("link", { name: "Back to Accounts", exact: true })).toHaveAttribute(
+    "href",
+    "#/accounts",
+  );
+  await expect(header.getByRole("heading", { level: 1 })).toHaveText("tools-key");
   await expect(opening(page)).toContainText("Cooling down on rate-limited, back in");
   const about = page.getByRole("region", { name: "About" });
   await expect(about).toContainText("an API key");
@@ -165,12 +170,9 @@ test("Open the settings file opens the Settings file tab with the account's ID s
   await signIn(page, core);
   await openAccount(page, "alpha-2");
   await page.getByRole("link", { name: "Open the settings file" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Config" })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "Settings file", exact: true })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
-  await expect(page).toHaveURL(/#\/config\/source\?account=alpha-2$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Config file" })).toBeVisible();
+  await expect(page.getByRole("tabpanel", { name: "Settings file", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/#\/settings\/config-file\?account=alpha-2$/);
   const editor = page.getByRole("textbox", { name: "Settings file", exact: true });
   await expect(editor).not.toHaveValue("");
   const value = await editor.inputValue();
@@ -201,10 +203,7 @@ test("Open the settings file still opens Source when the file does not hold the 
   await signIn(page, core);
   await openAccount(page, "alpha-2");
   await page.getByRole("link", { name: "Open the settings file" }).click();
-  await expect(page.getByRole("tab", { name: "Settings file", exact: true })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
+  await expect(page.getByRole("tabpanel", { name: "Settings file", exact: true })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Settings file", exact: true })).not.toHaveValue("");
   await expect(
     page.getByText("No entry matches this account. Look for it by its provider's name.", { exact: true }),

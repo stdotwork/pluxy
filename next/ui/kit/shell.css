@@ -538,7 +538,14 @@
     background: var(--px-glass-backdrop);
     -webkit-backdrop-filter: blur(4px);
     backdrop-filter: blur(4px);
+  }
+
+  :root[data-panel-animations="on"] .sm-backdrop {
     animation: sm-fade var(--px-motion-duration-menu) var(--px-motion-easing) both;
+  }
+
+  :root[data-panel-animations="on"] .sm-modal {
+    animation: sm-in var(--px-motion-duration-menu) var(--px-motion-easing) both;
   }
 
   .sm-modal {
@@ -554,7 +561,6 @@
     background: var(--px-color-bg);
     color: var(--px-color-text);
     box-shadow: var(--px-shadow-dialog);
-    animation: sm-in var(--px-motion-duration-menu) var(--px-motion-easing) both;
   }
 
   @keyframes sm-fade {
@@ -790,7 +796,12 @@
     min-height: 0;
     overflow-y: auto;
     padding: calc(var(--s) * 6) calc(var(--s) * 8) calc(var(--s) * 12);
+    container-type: size;
     --stick: calc(var(--s) * 6);
+  }
+
+  .sm-body .table-wrap {
+    max-height: max(calc(100cqh - var(--s) * 2), calc(var(--s) * 60));
   }
 
   .sm-body > * {
