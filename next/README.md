@@ -11,6 +11,7 @@ module, `github.com/stdotwork/pluxy/next`. [docs/README.md](../docs/README.md) l
 | `cmd/pluxy` | Core and the `pluxy` command that manages it ([CLI](../docs/cli.md)). |
 | `cmd/pluxy-pack` | Builds extension release archives and the bundled registry index; `-app-tools` packs the desktop app's native tools. |
 | `cmd/pluxy-bench` | Measures the time and memory pluxy adds between a client and a mock upstream. |
+| `cmd/pluxy-commentcheck` | Fails a change that adds a comment `AGENTS.md` does not allow (`make comment-check`; CI runs it as `comment-check.yml`). |
 | `protocol/` | Extension protocol wire types and framing ([spec](../docs/protocol.md)). |
 | `llm/`, `format/` | The internal request and streamed-reply model, and the client and upstream formats built on it. |
 | `sdk/`, `conformance/` | Go SDK for extensions, and the conformance kit their tests run. |

@@ -1,0 +1,30 @@
+name: Comment check
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  comments:
+    name: Comment check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          filter: blob:none
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: next/go.mod
+          cache: false
+      - name: No added comment outside AGENTS.md's keep list
+        working-directory: next
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: go run ./cmd/pluxy-commentcheck -base "$BASE" -head "$HEAD"
