@@ -125,7 +125,7 @@ func APIKeyLogin(ctx context.Context, call LoginCall, probe KeyProbe, classify K
 			}
 			return e
 		}
-		return err
+		return cleaner.cleanError(err, retryable)
 	}
 	if cfg.screen != nil {
 		g, err := cfg.screen(key)
