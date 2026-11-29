@@ -23,7 +23,7 @@ const MAX_FRAME: usize = 1 << 20;
 const MAX_INPUT: usize = 64 << 10;
 const MAX_PENDING: usize = 8;
 const MAX_QUEUED: usize = 64;
-const MAX_LOG_LINE: usize = 8 << 10;
+use crate::log_lines::LineSplitter;
 const TAIL: usize = 20;
 const MAX_TICKET: usize = 64;
 const LOG_RATE: usize = 50;
@@ -413,52 +413,7 @@ pub struct Draining {
 }
 
 fn escape(text: &str) -> String {
-    #[cfg(target_os = "linux")]
-    return crate::confirmation::escape_format_characters(text);
-    #[cfg(not(target_os = "linux"))]
-    escape_format(text)
-}
-
-#[cfg(not(target_os = "linux"))]
-fn escape_format(text: &str) -> String {
-    const FORMAT: &[(u32, u32)] = &[
-        (0x00AD, 0x00AD),
-        (0x0600, 0x0605),
-        (0x061C, 0x061C),
-        (0x06DD, 0x06DD),
-        (0x070F, 0x070F),
-        (0x0890, 0x0891),
-        (0x08E2, 0x08E2),
-        (0x180E, 0x180E),
-        (0x200B, 0x200F),
-        (0x202A, 0x202E),
-        (0x2060, 0x2064),
-        (0x2066, 0x206F),
-        (0xFEFF, 0xFEFF),
-        (0xFFF9, 0xFFFB),
-        (0x110BD, 0x110BD),
-        (0x110CD, 0x110CD),
-        (0x13430, 0x1343F),
-        (0x1BCA0, 0x1BCA3),
-        (0x1D173, 0x1D17A),
-        (0xE0001, 0xE0001),
-        (0xE0020, 0xE007F),
-    ];
-    let mut out = String::new();
-    for ch in text.chars() {
-        let c = ch as u32;
-        if ch.is_control()
-            || matches!(ch, '\u{2028}' | '\u{2029}')
-            || FORMAT.iter().any(|(a, b)| (*a..=*b).contains(&c))
-        {
-            for unit in ch.encode_utf16(&mut [0; 2]).iter() {
-                out.push_str(&format!("\\u{unit:04x}"));
-            }
-        } else {
-            out.push(ch);
-        }
-    }
-    out
+    crate::confirmation::escape_format_characters(text)
 }
 
 fn clean(private: Option<&Arc<dyn Private>>, text: &str) -> String {
@@ -2591,8 +2546,7 @@ impl Rate<'_> {
 }
 
 fn read_log(run: &Run, mut stderr: ChildStderr) {
-    let mut line: Vec<u8> = Vec::new();
-    let mut skipping = false;
+    let mut lines = LineSplitter::new();
     let mut chunk = vec![0u8; 8 << 10];
     let mut rate = Rate {
         run,
@@ -2606,28 +2560,9 @@ fn read_log(run: &Run, mut stderr: ChildStderr) {
             let room = WSL_TEXT.saturating_sub(early.len()).min(n);
             early.extend_from_slice(&chunk[..room]);
         }
-        for &b in &chunk[..n] {
-            if b == b'\n' {
-                if !skipping {
-                    rate.log(&String::from_utf8_lossy(&line));
-                }
-                line.clear();
-                skipping = false;
-            } else if !skipping {
-                line.push(b);
-                if line.len() > MAX_LOG_LINE {
-                    rate.log(&format!(
-                        "(a line longer than {MAX_LOG_LINE} bytes, not logged)"
-                    ));
-                    line.clear();
-                    skipping = true;
-                }
-            }
-        }
+        lines.push(&chunk[..n], |line| rate.log(line));
     }
-    if !line.is_empty() && !skipping {
-        rate.log(&String::from_utf8_lossy(&line));
-    }
+    lines.finish(|line| rate.log(line));
     rate.flush();
 }
 

@@ -504,7 +504,11 @@ impl Store {
     }
 
     pub fn state(&self) -> Result<State, String> {
-        let path = self.dir.join("state.json");
+        Store::state_in(&self.dir)
+    }
+
+    pub fn state_in(dir: &Path) -> Result<State, String> {
+        let path = dir.join("state.json");
         match fs::read(&path) {
             Ok(b) => serde_json::from_slice(&b).map_err(|e| format!("{}: {e}", path.display())),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(State::default()),

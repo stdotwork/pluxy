@@ -83,12 +83,9 @@ fn ask(app: &AppHandle, ask: Ask) -> Result<(), String> {
         match ask {
             Ask::Install(version) => {
                 let trust = crate::trust::TrustStore::load(&home)?;
-                let conn = st.conn.grab();
-                let source = conn.core_source()?;
-                let store = conn.store()?;
-                drop(conn);
-                let again = store.installed(&version);
-                let staged = store.stage(&trust, &source, &version)?;
+                let target = st.conn.grab().install_target()?;
+                let again = target.store().installed(&version);
+                let staged = target.stage(&trust, &version)?;
 
                 let what = format!(
                     "{} core {} ({}) from {} and run it as the app's core. Signed by key {}; archive SHA-256 {}.",

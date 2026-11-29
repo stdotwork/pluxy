@@ -38,6 +38,7 @@ pub mod instance;
 mod key_entry;
 #[cfg(native_stack)]
 pub mod launcher;
+mod log_lines;
 pub mod managed;
 #[cfg(feature = "native-test")]
 mod native_test;
@@ -75,6 +76,8 @@ mod update_native;
 mod updater;
 mod updates;
 pub mod vault;
+#[cfg(windows)]
+mod wide;
 #[cfg(windows)]
 mod win_acl;
 pub mod window;

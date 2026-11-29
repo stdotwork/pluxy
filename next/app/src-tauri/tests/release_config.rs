@@ -116,7 +116,7 @@ fn release_config_clean_and_contamination_controls() {
     f.config(|v| {
         v["plugins"] = json!({"updater":{"pubkey":pluxy_app::artifact::hex(public.as_bytes())}})
     });
-    f.refused("production updater trust not configured");
+    f.refused(pluxy_app::trust::PRODUCTION_TRUST_MUST_BE_EMPTY);
     for feature in ["native-test", "artifact-test-trust", "local-build"] {
         fs::write(
             &f.inputs.features,

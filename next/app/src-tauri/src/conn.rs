@@ -393,6 +393,21 @@ pub struct Connection {
     exit_during_work: bool,
 }
 
+pub struct InstallTarget {
+    source: String,
+    store: Store,
+}
+
+impl InstallTarget {
+    pub fn stage(&self, keys: &impl PublisherKeys, version: &str) -> Result<cores::Staged, String> {
+        self.store.stage(keys, &self.source, version)
+    }
+
+    pub fn store(&self) -> &Store {
+        &self.store
+    }
+}
+
 pub struct Shared(pub(crate) Mutex<Connection>);
 
 pub type RecoveryPlan = Option<(u64, Instant)>;
@@ -974,13 +989,11 @@ impl Connection {
             .ok_or_else(|| "set a core source first".into())
     }
 
-    pub fn prepare_install(
-        &self,
-        keys: &impl PublisherKeys,
-        version: &str,
-    ) -> Result<cores::Staged, String> {
-        let source = self.core_source()?;
-        self.store()?.stage(keys, &source, version)
+    pub fn install_target(&self) -> Result<InstallTarget, String> {
+        Ok(InstallTarget {
+            source: self.core_source()?,
+            store: self.store()?,
+        })
     }
 
     pub fn prepare_rollback(&self, id: &str) -> Result<(), String> {
@@ -1682,9 +1695,7 @@ impl Connection {
                 stop_reason: None,
             })
         } else if self.settings.mode == Some(Mode::Managed) {
-            let selected = self
-                .store()
-                .and_then(|s| s.state())
+            let selected = Store::state_in(&self.dirs.cores)
                 .ok()
                 .and_then(|s| s.selected);
             let adopt = self.settings.core_path.clone();
@@ -3579,6 +3590,18 @@ mod tests {
             release_tx.send(()).unwrap();
             assert_eq!(done.recv_timeout(Duration::from_secs(5)), Ok(Ok(2)));
         });
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn reading_the_view_does_not_open_the_store() {
+        let (dir, conn) = unchosen();
+        conn.grab().settings.mode = Some(Mode::Managed);
+        let cores = conn.grab().dirs.cores.clone();
+        fs::remove_dir_all(&cores).unwrap();
+        let core = conn.grab().view().core.unwrap();
+        assert_eq!(core.state, "missing");
+        assert!(!cores.exists());
         let _ = fs::remove_dir_all(dir);
     }
 
