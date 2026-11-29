@@ -1326,8 +1326,6 @@ async function inApplications(o: {
     };
     const program = join(installed, "Contents", "MacOS", "pluxy-app-test");
 
-    // Whether macOS lets this ad-hoc signed app replace itself in /Applications without a prompt (App
-    // Management) shows here.
     const downloads = o.feed.downloads();
     const r = await launchChain({
       label: "applications",
@@ -1407,7 +1405,7 @@ async function inApplications(o: {
       "group:staff allow add_file,delete_child",
       rule("staff entry", "staff-entry", IN_APPLICATIONS.entry),
     );
-    // Group 0 is wheel: refused, not taken for root (user 0).
+    // Group 0 is wheel.
     await withEntry(
       apps,
       "group:wheel allow add_file",
@@ -1477,6 +1475,8 @@ async function inApplications(o: {
       for (const entry of admittedEntries) sudo(["chmod", "-a", entry, apps]);
     }
 
+    // Only the rule's message is checked: processes started before still carry the group, so the
+    // kernel would still let this session's processes write.
     sudo(["dseditgroup", "-o", "edit", "-d", user, "-t", "user", "admin"]);
     sudo(["chown", "root", installed]);
     try {
@@ -2128,8 +2128,6 @@ async function install() {
     const quit = await running.exitWithin(60_000);
     check(quit === 0, `quit exited with ${quit}: ${running.dump()}`);
     running = undefined;
-    // The setup also refuses while another program of the app's in the folder runs. Each is a copy of
-    // Windows' ping, which runs until it is ended, under that name.
     const ping = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "PING.EXE");
     const core0 = readFileSync(join(folder, "pluxy.exe"));
     for (const name of ["pluxy.exe", ".pluxy-old-0123456789abcdef-pluxy-app-test.exe"]) {
@@ -2165,6 +2163,7 @@ async function install() {
       mkdirSync(dirname(f), { recursive: true });
       writeFileSync(f, "left by the app\n");
     }
+    // Task Manager's mark for the item (on: an even first byte).
     const mark = run("reg", [
       "add",
       APPROVED_KEY,
@@ -2191,8 +2190,6 @@ async function install() {
       "the uninstaller left Task Manager's StartupApproved value",
     );
     check(!regKeyExists(UNINSTALL_KEY), "the uninstaller left the uninstall entry");
-    // The hook emptied bundled\ (with its later file) before Tauri's RMDir /REBOOTOK of it, so
-    // nothing was left for Windows to delete at the next restart.
     const pending = restartDeletes(folder);
     check(!pending, `the uninstall queued a delete at restart: ${pending}`);
     const after = shortcuts();

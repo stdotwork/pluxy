@@ -151,10 +151,9 @@ function removeSidecarCopy() {
   rmSync(join(targetDir, "debug", coreProgram), { force: true });
 }
 
-/** tauri-bundler 2.10.4's AppImage bundler (src/bundle/linux/appimage/linuxdeploy.rs, prepare_tools)
- * downloads its tools unless a file of that name is in its tools folder, `$XDG_CACHE_HOME/tauri`. The
- * bundler would take the AppImage plugin from the moving `continuous` tag: this pins the fixed tag
- * 1-alpha-20250213-1 instead, whose asset has no GitHub digest. */
+/** The tools tauri-bundler 2.10.4's AppImage bundler (src/bundle/linux/appimage/linuxdeploy.rs,
+ * prepare_tools) downloads unless a file of that name is in its tools folder, `$XDG_CACHE_HOME/tauri`.
+ * The bundler would take the AppImage plugin from the moving `continuous` tag. */
 const BUNDLER_TOOLS: (Pin & { file: string })[] = [
   {
     file: "AppRun-x86_64",
@@ -177,10 +176,11 @@ const BUNDLER_TOOLS: (Pin & { file: string })[] = [
 ];
 const BUNDLER_SCRIPTS = ["linuxdeploy-plugin-gtk.sh", "linuxdeploy-plugin-gstreamer.sh"];
 
-/** tauri-bundler 2.10.4's NSIS bundler (src/bundle/windows/nsis/mod.rs, bundle_project) downloads NSIS 3.13,
- * unpacked as the folder NSIS, and the nsis_tauri_utils 0.5.3 plugin in it, unless its tools folder holds
- * them. The bundler pins both by SHA-1 and checks the folder's NSIS.exe and the plugin against theirs
- * (NSIS_SHA1, NSIS_EXE_SHA1, NSIS_TAURI_UTILS_SHA1 there). */
+/** The NSIS tools tauri-bundler 2.10.4's NSIS bundler (src/bundle/windows/nsis/mod.rs,
+ * bundle_project) downloads unless its tools folder holds them: NSIS 3.13, unpacked as the
+ * folder NSIS, and the nsis_tauri_utils 0.5.3 plugin in it. The bundler pins both by SHA-1 and
+ * checks the folder's NSIS.exe and the plugin against theirs (NSIS_SHA1, NSIS_EXE_SHA1,
+ * NSIS_TAURI_UTILS_SHA1 there). */
 const NSIS_TOOLS: { zip: Pin; plugin: Pin } = {
   zip: {
     cache: "tauri-nsis-3.13.zip",
@@ -261,6 +261,7 @@ async function testPackage(outDir: string) {
   try {
     const runtime = join(work, "runtime-x86_64");
     writeFileSync(runtime, await runtimeBytes(), { mode: 0o600 });
+    // Cargo reads a relative CARGO_HOME from its working folder, and treats an empty one as unset.
     const callerCargo = resolve(tauriDir, process.env.CARGO_HOME || join(homedir(), ".cargo"));
     run("cargo", ["fetch", "--locked"], tauriDir, { ...process.env, CARGO_HOME: callerCargo } as Record<
       string,
@@ -657,6 +658,7 @@ function isLocalBuild(dir: string, named = dir): boolean {
   }
 }
 
+/** A process with no program (ended since, a zombie, a kernel thread) is skipped. */
 function runningFrom(outDir: string, proc: string): string | undefined {
   const real = realpathSync(outDir);
   const unsure = (what: string, e: unknown) =>
@@ -682,6 +684,9 @@ function runningFrom(outDir: string, proc: string): string | undefined {
   return undefined;
 }
 
+/** Its exe link is this user's (not another user's, nor root's as for a process that gave up its
+ * dump rights, like systemd's (sd-pam)) and its CapPrm is zero (not so for systemd --user). The
+ * kernel hides the program of each of those. */
 function plain(entry: string): boolean {
   try {
     if (lstatSync(join(entry, "exe")).uid !== process.getuid?.()) return false;

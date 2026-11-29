@@ -444,6 +444,8 @@ export async function startOf(
 ): Promise<string | undefined> {
   try {
     if (platform === "linux") {
+      // Field 22 of the stat line; the command (field 2) may hold spaces and brackets, so count
+      // from the last ")": what follows starts at field 3.
       const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
       return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19] || undefined;
     }
@@ -465,7 +467,6 @@ export async function startOf(
   }
 }
 
-/** A cold PowerShell on a loaded Windows runner took close to 20 s. */
 export async function outputOf(command: string[], ms: number): Promise<string | undefined> {
   const p = Bun.spawn(command, { stdout: "pipe", stderr: "ignore", stdin: "ignore", timeout: ms });
   const out = new Response(p.stdout).text();

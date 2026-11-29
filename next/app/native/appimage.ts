@@ -20,7 +20,6 @@ export interface Pin {
   sha256: string;
 }
 
-// GitHub does not mark the release immutable, so the digest is what pins it.
 const TAG = "20251108";
 const ASSET = "runtime-x86_64";
 export const RUNTIME: Pin = {
@@ -150,7 +149,7 @@ export function appImageHeader(path: string): { hex: string; elf: boolean; type?
   return { hex: bytes.toString("hex"), elf, ...(elf && ai ? { type: bytes[10] } : {}) };
 }
 
-/** In a folder it extracted itself (a FUSE mount is `.mount_…`). */
+/** A FUSE mount is `.mount_…`. */
 export function smokeProblem(output: string, nonce: string): string | undefined {
   const m = /^pluxy-appimage-smoke arg=(\S*) appimage=(\S*) appdir=(\S*)$/m.exec(output);
   if (!m) return `its output has no marker line: ${JSON.stringify(output)}`;
