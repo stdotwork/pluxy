@@ -4102,9 +4102,29 @@ fn an_unpack_never_writes_through_a_link_in_its_folder() {
     done(root);
 }
 
+fn header_only_archive(size: u64) -> Vec<u8> {
+    let mut h = tar::Header::new_ustar();
+    h.set_path("big").unwrap();
+    h.set_entry_type(tar::EntryType::Regular);
+    h.set_mode(0o644);
+    h.set_size(size);
+    h.set_cksum();
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    gz.write_all(h.as_bytes()).unwrap();
+    gz.finish().unwrap()
+}
+
 #[test]
 fn the_header_allowance_is_on_the_stream_and_the_file_bytes_stay_at_the_old_cap() {
     let policy = archive_policy();
-    assert_eq!(policy.max_file_bytes, MAX_UNPACKED);
-    assert!(policy.max_stream > MAX_UNPACKED);
+    assert!(policy.max_stream > MAX_UNPACKED + (1 << 20));
+    let dest = temp();
+    let over = header_only_archive(MAX_UNPACKED + 1);
+    let e = unpack(&over, &dest).unwrap_err();
+    assert!(
+        e.contains(&format!("more than {} MiB", MAX_UNPACKED >> 20)),
+        "{e}"
+    );
+    assert!(fs::read_dir(&dest).unwrap().next().is_none());
+    let _ = fs::remove_dir_all(dest);
 }

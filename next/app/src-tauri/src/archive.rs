@@ -344,16 +344,16 @@ pub(crate) fn unpack(
 ) -> Result<Vec<Unpacked>, String> {
     let refuse = |what: String| format!("{} is refused: {what}", policy.subject);
     let over = Rc::new(Cell::new(false));
-    let too_large = || {
+    let too_large = |limit: u64| {
         format!(
             "{} is refused: it unpacks to more than {}",
             policy.subject,
-            mib(policy.max_file_bytes)
+            mib(limit)
         )
     };
     let unreadable = |e: io::Error| {
         if over.get() {
-            too_large()
+            too_large(policy.max_stream)
         } else {
             format!("{} cannot be read: {e}", policy.subject)
         }
@@ -467,7 +467,7 @@ pub(crate) fn unpack(
         let size = entry.size();
         file_bytes = file_bytes.saturating_add(size);
         if file_bytes > policy.max_file_bytes {
-            return Err(too_large());
+            return Err(too_large(policy.max_file_bytes));
         }
         let executable = mode & 0o111 != 0;
         let mut out = parent.create(&name, executable).map_err(|e| {
@@ -484,7 +484,7 @@ pub(crate) fn unpack(
         };
         io::copy(&mut (&mut entry).take(size), &mut h).map_err(|e| {
             if over.get() {
-                too_large()
+                too_large(policy.max_stream)
             } else {
                 format!("unpacking {shown}: {e}")
             }
@@ -520,7 +520,7 @@ pub(crate) fn unpack(
         });
     }
     if over.get() {
-        return Err(too_large());
+        return Err(too_large(policy.max_stream));
     }
     Ok(files)
 }
@@ -865,7 +865,7 @@ mod tests {
         };
         let big = vec![0u8; 2 << 20];
         let e = refused(&[(b"d/", b'5', 0o755, &big, "")], &policy);
-        assert!(e.contains("unpacks to more than"), "{e}");
+        assert!(e.contains("unpacks to more than 1 MiB"), "{e}");
     }
 
     fn pax_sized(header_size: u64, pax_size: &str, data: &[u8]) -> Vec<u8> {
