@@ -380,6 +380,7 @@ pub fn launch_value(
 
 fn still_given(conn: &Shared, vault: &Vault, given: &[Given]) -> Result<(), String> {
     let c = conn.grab();
+    c.ensure_idle()?;
     if given
         .iter()
         .any(|(_, r)| r.is_some_and(|r| r != c.revision()))
@@ -705,6 +706,17 @@ mod tests {
         let e =
             still_given(&conn, &vault, &[(bound.clone(), Some(now)), (plain, None)]).unwrap_err();
         assert!(e.contains("removed"), "{e}");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_launch_is_refused_while_a_core_operation_runs() {
+        let (d, vault, conn, bound, plain) = fixture("spawn-busy");
+        let at = conn.grab().revision();
+        let given = vec![(bound, Some(at)), (plain, None)];
+        still_given(&conn, &vault, &given).unwrap();
+        let (during, _) = conn.long(|_| still_given(&conn, &vault, &given)).unwrap();
+        assert!(during.unwrap_err().contains("changing its core"));
         let _ = std::fs::remove_dir_all(d);
     }
 

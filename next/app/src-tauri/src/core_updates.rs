@@ -1,6 +1,7 @@
-use crate::conn::{CoreChange, Versions};
+use crate::conn::{CoreChange, RecoveryPlan, Shared, Versions, View};
 use crate::MAIN;
 use crate::{trusted, App};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Webview};
 
 pub(crate) struct Pending {
@@ -210,8 +211,38 @@ fn size_text(bytes: u64) -> String {
     }
 }
 
+fn apply_settled(
+    conn: &Shared,
+    wait: Duration,
+    pending: &mut Option<CoreChange>,
+    authorized: bool,
+    name: &'static str,
+    version: &str,
+) -> Option<(View, RecoveryPlan)> {
+    loop {
+        let attempt = conn.long_viewed_waiting(wait, |conn| match pending.take() {
+            Some(change) if authorized => match conn.apply(change) {
+                Ok(()) => {
+                    let running = conn
+                        .view()
+                        .core
+                        .and_then(|c| c.version)
+                        .unwrap_or_else(|| version.to_string());
+                    conn.record_outcome(name, &running, "done", None);
+                }
+                Err(e) => conn.record_outcome(name, version, "failed", Some(e)),
+            },
+            _ => conn.record_outcome(name, version, "cancelled", None),
+        });
+        match attempt {
+            Ok(((), view, plan)) => return Some((view, plan)),
+            Err(_) if conn.stopping() => return None,
+            Err(_) => {}
+        }
+    }
+}
+
 fn settle(app: &AppHandle, id: &str, name: &'static str) {
-    use std::time::{Duration, Instant};
     let st = app.state::<App>();
     let deadline = Instant::now() + crate::confirmation::WAIT;
     let result = loop {
@@ -227,7 +258,7 @@ fn settle(app: &AppHandle, id: &str, name: &'static str) {
         Some(Ok(Some(token))) => st.confirmations.lock().unwrap().consume(id, &token).is_ok(),
         _ => false,
     };
-    let pending = st
+    let mut pending = st
         .core_change
         .lock()
         .unwrap()
@@ -239,25 +270,20 @@ fn settle(app: &AppHandle, id: &str, name: &'static str) {
         Some(CoreChange::Adopt { sha256, .. }) => crate::cores::Store::adopted_id(sha256),
         None => String::new(),
     };
-    let settled = st.conn.long_waiting(|conn| {
-        match pending {
-            Some(change) if authorized => match conn.apply(change) {
-                Ok(()) => {
-                    let running = conn.view().core.and_then(|c| c.version).unwrap_or(version);
-                    conn.record_outcome(name, &running, "done", None);
-                }
-                Err(e) => conn.record_outcome(name, &version, "failed", Some(e)),
-            },
-            _ => conn.record_outcome(name, &version, "cancelled", None),
-        }
-        conn.view()
-    });
+    let settled = apply_settled(
+        &st.conn,
+        Duration::from_secs(60),
+        &mut pending,
+        authorized,
+        name,
+        &version,
+    );
     let v = match settled {
-        Ok((v, plan)) => {
+        Some((v, plan)) => {
             crate::recovery::schedule(app.clone(), plan);
             v
         }
-        Err(_) => st.conn.grab().view(),
+        None => st.conn.read(),
     };
     crate::show_status(app, &v);
     let _ = app.emit_to(EventTarget::webview(MAIN), "pluxy-connection", ());

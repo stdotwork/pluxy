@@ -792,13 +792,22 @@ async fn window_close(
 #[tauri::command]
 async fn connection_get(webview: Webview, state: tauri::State<'_, App>) -> Result<View, String> {
     trusted(&webview)?;
-    Ok(state.conn.grab().view())
+    Ok(state.conn.read())
 }
 
 fn long_conn<R>(app: &AppHandle, f: impl FnOnce(&mut Connection) -> R) -> Result<R, String> {
     let (value, plan) = app.state::<App>().conn.long(f)?;
     recovery::schedule(app.clone(), plan);
     Ok(value)
+}
+
+fn long_conn_viewed<R>(
+    app: &AppHandle,
+    f: impl FnOnce(&mut Connection) -> R,
+) -> Result<(R, View), String> {
+    let (value, view, plan) = app.state::<App>().conn.long_viewed(f)?;
+    recovery::schedule(app.clone(), plan);
+    Ok((value, view))
 }
 
 #[tauri::command]
@@ -837,13 +846,9 @@ async fn with_conn(
     tauri::async_runtime::spawn_blocking(move || {
         let st = app.state::<App>();
         let (r, mut v) = if st.quitting.load(Ordering::SeqCst) {
-            (
-                Err("the app is quitting".to_string()),
-                st.conn.grab().view(),
-            )
+            (Err("the app is quitting".to_string()), st.conn.read())
         } else {
-            long_conn(&app, |c| (f(c), c.view()))
-                .unwrap_or_else(|busy| (Err(busy), st.conn.grab().view()))
+            long_conn_viewed(&app, f).unwrap_or_else(|busy| (Err(busy), st.conn.read()))
         };
         if let Err(e) = r {
             v.error = Some(e);
@@ -1062,10 +1067,10 @@ fn rotate(app: &AppHandle) -> client::Reply {
         Err(e) => return client::Reply::failed(409, "not_confirmed", e),
     }
     let (result, view) =
-        long_conn(app, |c| (c.finish_rotation(target), c.view())).unwrap_or_else(|busy| {
+        long_conn_viewed(app, |c| c.finish_rotation(target)).unwrap_or_else(|busy| {
             (
                 Err(client::Reply::failed(409, "busy", busy)),
-                st.conn.grab().view(),
+                st.conn.read(),
             )
         });
     show_status(app, &view);
