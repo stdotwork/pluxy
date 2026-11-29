@@ -11,7 +11,7 @@ import (
 
 func TestFileBackendReportsUnreadableRecords(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "credentials")
-	store, err := Open(FileBackend{Dir: dir})
+	store, err := openStore(t, FileBackend{Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +29,8 @@ func TestFileBackendReportsUnreadableRecords(t *testing.T) {
 	defer log.SetOutput(log.Writer())
 	log.SetOutput(&logged)
 
-	again, err := Open(FileBackend{Dir: dir})
+	store.Close()
+	again, err := openStore(t, FileBackend{Dir: dir})
 	if err != nil {
 		t.Fatalf("one unreadable record file fails the open: %v", err)
 	}

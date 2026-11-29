@@ -77,9 +77,31 @@ export function isT3ColorRole(name: string): name is T3ColorRole {
   return T3_ROLE_SET.has(name);
 }
 
-export const T3_ROLE_TO_TOKEN: Readonly<Partial<Record<T3ColorRole, TokenName>>> = {
+export const T3_ROLE_TO_TOKEN: Readonly<Record<T3ColorRole, TokenName>> = {
   canvas: "color.bg",
   chrome: "color.chrome",
+  toolbar: "color.toolbar",
+  toolbarForeground: "color.toolbar-foreground",
+  toolbarBorder: "color.toolbar-border",
+  toolbarControl: "color.toolbar-control",
+  toolbarControlForeground: "color.toolbar-control-foreground",
+  toolbarControlHover: "color.toolbar-control-hover",
+  textMuted: "color.text-subtle",
+  secondary: "color.secondary",
+  secondaryForeground: "color.secondary-foreground",
+  muted: "color.muted",
+  iconMuted: "color.icon-muted",
+  messageSurface: "color.message-surface",
+  messageForeground: "color.message-foreground",
+  searchMatchActiveBackground: "color.search-match-active-background",
+  searchMatchActiveForeground: "color.search-match-active-foreground",
+  sidebarControlSurface: "color.nav-control",
+  terminalBackground: "color.terminal-background",
+  terminalForeground: "color.terminal-foreground",
+  terminalCursor: "color.terminal-cursor",
+  terminalSelection: "color.terminal-selection",
+  terminalScrollbar: "color.terminal-scrollbar",
+  terminalScrollbarHover: "color.terminal-scrollbar-hover",
   surface: "color.surface",
   surfaceRaised: "color.surface-raised",
   surfaceOverlay: "color.overlay",

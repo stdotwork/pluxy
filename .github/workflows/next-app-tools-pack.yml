@@ -24,7 +24,7 @@ permissions:
 
 env:
   # The platforms the tools are packed for: each tool is packed for those its manifest names.
-  PLATFORMS: linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64
+  PLATFORMS: ${{ vars.PLUXY_MACOS_CI == 'on' && 'linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64' || 'linux/amd64,linux/arm64,windows/amd64' }}
 
 jobs:
   # Builds, for each platform of the entry (one, except on macOS, where both darwin platforms
@@ -39,14 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-24.04, platform: linux/amd64, target: x86_64-unknown-linux-gnu }
-          - { os: ubuntu-24.04-arm, platform: linux/arm64, target: aarch64-unknown-linux-gnu }
-          # One macOS job builds both darwin targets: macOS runner minutes are the scarce ones, and
-          # a second job would repeat the checkout and the toolchain set-up. platform and target
-          # are lists here, in the same order.
-          - { os: macos-latest, platform: 'darwin/arm64,darwin/amd64', target: 'aarch64-apple-darwin,x86_64-apple-darwin', artifact: darwin }
-          - { os: windows-latest, platform: windows/amd64, target: x86_64-pc-windows-msvc }
+        include: ${{ fromJSON(vars.PLUXY_MACOS_CI == 'on' && '[{"os":"ubuntu-24.04","platform":"linux/amd64","target":"x86_64-unknown-linux-gnu"},{"os":"ubuntu-24.04-arm","platform":"linux/arm64","target":"aarch64-unknown-linux-gnu"},{"os":"macos-latest","platform":"darwin/arm64,darwin/amd64","target":"aarch64-apple-darwin,x86_64-apple-darwin","artifact":"darwin"},{"os":"windows-latest","platform":"windows/amd64","target":"x86_64-pc-windows-msvc"}]' || '[{"os":"ubuntu-24.04","platform":"linux/amd64","target":"x86_64-unknown-linux-gnu"},{"os":"ubuntu-24.04-arm","platform":"linux/arm64","target":"aarch64-unknown-linux-gnu"},{"os":"windows-latest","platform":"windows/amd64","target":"x86_64-pc-windows-msvc"}]') }}
     defaults:
       run:
         shell: bash

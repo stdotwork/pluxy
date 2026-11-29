@@ -1,0 +1,225 @@
+package host
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+func themePackage(t *testing.T, edit func(m map[string]any), files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	m := map[string]any{
+		"manifest_version": 2, "id": "acme/themes", "version": "1.0.0",
+		"title": "Acme themes", "summary": "Two themes.",
+		"contributes": map[string]any{"themes": []string{"themes/*.json"}},
+	}
+	if edit != nil {
+		edit(m)
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ManifestFile), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range files {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return filepath.Join(dir, ManifestFile)
+}
+
+var twoThemes = map[string]string{
+	"themes/dusk.json":  `{"name": "Dusk", "tokens": {}}`,
+	"themes/paper.json": `{"tokens": {}}`,
+	"README.md":         "not a theme",
+}
+
+func TestThemeOnlyPackage(t *testing.T) {
+	path := themePackage(t, func(m map[string]any) {
+		m["requires"] = map[string]any{"core": "0.40.0"}
+		m["permissions"] = []string{"notify"}
+	}, twoThemes)
+	c, err := ReadContents(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := c.Manifest
+	if m.Runs() || !slices.Equal(m.Kinds(), []string{KindTheme}) || m.Title != "Acme themes" || m.Requirements().Core != "0.40.0" {
+		t.Fatalf("manifest = %+v, kinds %v", m, m.Kinds())
+	}
+	if len(c.Themes) != 2 || c.Themes[0].Name != "dusk" || c.Themes[0].Title != "Dusk" || c.Themes[1].Name != "paper" || c.Themes[1].Title != "" {
+		t.Fatalf("themes = %+v", c.Themes)
+	}
+	if counts, err := m.ContributionCounts(); err != nil || counts[KindTheme] != 2 {
+		t.Fatalf("counts = %v, %v", counts, err)
+	}
+
+	if err := os.WriteFile(filepath.Join(filepath.Dir(path), "themes", "dusk.json"), []byte(`{"name": "Dawn", "tokens": {}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	changed, err := Fingerprint(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed == c.Fingerprint {
+		t.Fatal("changing a theme file left the fingerprint as it was")
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(path), "README.md"), []byte("changed"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if other, _ := Fingerprint(path); other != changed {
+		t.Fatal("a file no theme pattern matches changed the fingerprint")
+	}
+}
+
+func TestProviderPackageWithThemes(t *testing.T) {
+	path := themePackage(t, func(m map[string]any) {
+		m["protocol"] = []int{0}
+		m["programs"] = map[string]string{runtime.GOOS + "/" + runtime.GOARCH: "prog"}
+	}, map[string]string{"prog": "program", "themes/dusk.json": `{}`})
+	c, err := ReadContents(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.Manifest.Runs() || !slices.Equal(c.Manifest.Kinds(), []string{KindProvider, KindTheme}) || len(c.Themes) != 1 {
+		t.Fatalf("kinds %v, themes %+v", c.Manifest.Kinds(), c.Themes)
+	}
+}
+
+func TestManifestVersion2Refusals(t *testing.T) {
+	set := func(k string, v any) func(map[string]any) { return func(m map[string]any) { m[k] = v } }
+	for name, tc := range map[string]struct {
+		edit func(map[string]any)
+		want string
+	}{
+		"version 3":                  {set("manifest_version", 3), "manifest_version 3 is not supported"},
+		"no title":                   {set("title", ""), "title must be"},
+		"summary on two lines":       {set("summary", "one\ntwo"), "summary must be"},
+		"unknown contribution":       {set("contributes", map[string]any{"themes": []string{"themes/*.json"}, "theme": []string{"x"}}), "contributes.theme: this core does not know"},
+		"kind this core lacks":       {set("contributes", map[string]any{"themes": []string{"themes/*.json"}, "hooks": []any{}}), "contributes.hooks: this core does not know this kind of contribution (it reads: themes)"},
+		"contributes not an object":  {set("contributes", []string{"themes"}), "contributes must be a JSON object"},
+		"unknown requirement":        {set("requires", map[string]any{"core": "1.0.0", "protocol": []int{0}}), "requires.protocol: this core cannot check this requirement"},
+		"core not a version":         {set("requires", map[string]any{"core": "latest"}), "requires.core \"latest\" is not a version"},
+		"unknown permission":         {set("permissions", []string{"secrets.read"}), "\"secrets.read\" is not a permission"},
+		"permission twice":           {set("permissions", []string{"notify", "notify"}), "\"notify\" is listed twice"},
+		"nothing to run or show":     {set("contributes", map[string]any{}), "a package with no programs must contribute something"},
+		"no contributes, no program": {func(m map[string]any) { delete(m, "contributes") }, "must contribute something"},
+		"pattern leaves the folder":  {set("contributes", map[string]any{"themes": []string{"../*.json"}}), "not a file pattern inside the package folder"},
+		"absolute pattern":           {set("contributes", map[string]any{"themes": []string{"/etc/*.json"}}), "not a file pattern inside the package folder"},
+		"bad pattern":                {set("contributes", map[string]any{"themes": []string{"themes/[.json"}}), "not a file pattern"},
+		"too many patterns":          {set("contributes", map[string]any{"themes": slices.Repeat([]string{"themes/*.json"}, MaxThemes+1)}), "more than 32 patterns"},
+		"pages without a program":    {set("ui", map[string]any{"version": 0, "dir": "ui", "pages": []any{map[string]any{"id": "a", "title": "A", "short": "A", "path": "a.html"}}}), "ui and config need a program"},
+		"protocol without programs":  {set("protocol", []int{0}), "has no program for"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := ReadContents(themePackage(t, tc.edit, twoThemes))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want one containing %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestThemeFileRefusals(t *testing.T) {
+	big := `{"pad": "` + strings.Repeat("x", MaxThemeBytes) + `"}`
+	many := map[string]string{}
+	for i := range MaxThemes + 1 {
+		many["themes/t"+strconv.Itoa(i)+".json"] = "{}"
+	}
+	for name, tc := range map[string]struct {
+		patterns []string
+		files    map[string]string
+		want     string
+	}{
+		"matches nothing":    {[]string{"themes/*.json", "extra/*.json"}, twoThemes, `contributes.themes[1] "extra/*.json" matches no file`},
+		"not an object":      {nil, map[string]string{"themes/a.json": `[1]`}, "must be one valid UTF-8 JSON object"},
+		"two objects":        {nil, map[string]string{"themes/a.json": `{} {}`}, "must be one valid UTF-8 JSON object"},
+		"not UTF-8":          {nil, map[string]string{"themes/a.json": "{\"name\": \"\xff\"}"}, "must be one valid UTF-8 JSON object"},
+		"too large":          {nil, map[string]string{"themes/a.json": big}, "larger than 256 KiB"},
+		"bad file name":      {nil, map[string]string{"themes/Dark.json": `{}`}, "the file name must be"},
+		"not .json":          {[]string{"themes/*"}, map[string]string{"themes/a.txt": `{}`}, "the file name must be"},
+		"same name twice":    {[]string{"themes/*.json", "more/*.json"}, map[string]string{"themes/a.json": `{}`, "more/a.json": `{}`}, "two theme files are named a.json"},
+		"more than 32 files": {nil, many, "matches 33 files, more than 32"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := themePackage(t, func(m map[string]any) {
+				if tc.patterns != nil {
+					m["contributes"] = map[string]any{"themes": tc.patterns}
+				}
+			}, tc.files)
+			if _, err := LoadManifest(path); err != nil {
+				t.Fatalf("the manifest itself is valid: %v", err)
+			}
+			_, err := ReadContents(path)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want one containing %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestThemeLinkIsRefused(t *testing.T) {
+	path := themePackage(t, nil, map[string]string{"themes/a.json": `{}`})
+	outside := filepath.Join(t.TempDir(), "secret.json")
+	if err := os.WriteFile(outside, []byte(`{"secret": 1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(filepath.Dir(path), "themes", "b.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadContents(path); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+		t.Fatalf("a linked theme file: %v", err)
+	}
+}
+
+func TestOlderManifestsIgnoreVersion2Fields(t *testing.T) {
+	for _, v := range []int{0, 1} {
+		path := writePackage(t, map[string]any{
+			"manifest_version": v,
+			"contributes":      map[string]any{"hooks": []any{}, "themes": []string{"nowhere/*.json"}},
+			"requires":         map[string]any{"anything": true},
+			"permissions":      []string{"not-a-permission"},
+		}, nil)
+		c, err := ReadContents(path)
+		if err != nil {
+			t.Fatalf("manifest_version %d: %v", v, err)
+		}
+		if !c.Manifest.Runs() || len(c.Themes) != 0 || !slices.Equal(c.Manifest.Kinds(), []string{KindProvider}) {
+			t.Fatalf("manifest_version %d: kinds %v, themes %v", v, c.Manifest.Kinds(), c.Themes)
+		}
+	}
+}
+
+func TestCoreSatisfies(t *testing.T) {
+	for _, tc := range []struct {
+		core, required string
+		want           bool
+	}{
+		{"0.40.0", "", true},
+		{"0.40.0", "0.40.0", true},
+		{"v0.41.2", "0.40.10", true},
+		{"0.39.9", "0.40.0", false},
+		{"0.9.0", "0.10.0", false},
+		{"1.0.0", "0.99.99", true},
+		{"", "0.40.0", true},
+		{"dev", "0.40.0", true},
+		{"0.40.0-rc.1", "9.0.0", true},
+	} {
+		if got := CoreSatisfies(tc.core, tc.required); got != tc.want {
+			t.Errorf("CoreSatisfies(%q, %q) = %v, want %v", tc.core, tc.required, got, tc.want)
+		}
+	}
+}
