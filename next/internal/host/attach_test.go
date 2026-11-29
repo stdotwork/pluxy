@@ -85,6 +85,10 @@ func attachFake(mode string) {
 }
 
 func rawAttach(behaviour string) {
+	minor := AttachMinor
+	if behaviour == "old" {
+		minor--
+	}
 	exitWhenStdinCloses()
 	socket := os.Getenv(protocol.EnvSocket)
 	ln, err := net.Listen("unix", socket)
@@ -105,10 +109,11 @@ func rawAttach(behaviour string) {
 			switch call.Op {
 			case protocol.OpDescribe:
 				_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: protocol.TypeDescribeResult}, Info: &protocol.Info{
-					ID: os.Getenv(protocol.EnvExtensionID), Version: "0.0.0", Protocol: protocol.Version, ProtocolMinor: AttachMinor,
+					ID: os.Getenv(protocol.EnvExtensionID), Version: "0.0.0", Protocol: protocol.Version, ProtocolMinor: minor,
 					Operations: []string{protocol.OpGenerate, protocol.OpAttach}}})
 				conn.Close()
 			case protocol.OpAttach:
+				_ = os.WriteFile("attached", nil, 0o644)
 				rawAttachConn(behaviour, conn)
 			}
 		}()
@@ -436,5 +441,28 @@ func TestDrainEndsABlockedConfigure(t *testing.T) {
 	}
 	if ev := generateOnce(g); ev.Type == llm.EventError {
 		t.Errorf("the draining program stopped serving: %+v", ev)
+	}
+}
+
+func TestAttachNeedsItsMinorVersion(t *testing.T) {
+	dir := fakePackage(t, "attach-raw-old")
+	p := DefaultPolicy()
+	p.IdleStop = 20 * time.Millisecond
+	read := false
+	g, err := Prepare(filepath.Join(dir, ManifestFile), 1, p, Options{Log: io.Discard, Settings: func(*Manifest) (Settings, error) {
+		read = true
+		return Settings{}, nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.logf = t.Logf
+	t.Cleanup(g.Stop)
+	if Attaches(g.Info()) {
+		t.Fatalf("describe %+v reports minor %d and lists attach; Attaches says yes", g.Info(), AttachMinor-1)
+	}
+	waitState(t, g, StateIdle)
+	if _, err := os.Stat(filepath.Join(dir, "attached")); err == nil || read {
+		t.Errorf("an extension below protocol 0.%d was sent an attach call (settings read: %v)", AttachMinor, read)
 	}
 }
