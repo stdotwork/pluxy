@@ -1,13 +1,7 @@
-// The Windows test package's update: the program set of a folder bundle (the app's updater,
-// src-tauri/src/updater/set.rs) as a .tar.gz, made here so it says the same on every system.
-
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 
-/** A .tar.gz of the program set in folder (exe, pluxy.exe and bundled/, at the top): ustar
- * entries for its folders and files only, in sorted order, owned by no one, mode 755 or 644 and no
- * time, so it says the same on every system. */
 export function setArchive(folder: string, exe: string): Buffer {
   const blocks: Buffer[] = [];
   const header = (path: string, kind: "0" | "5", size: number) => {

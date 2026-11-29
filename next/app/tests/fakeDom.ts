@@ -1,6 +1,3 @@
-// (A copy of next/ui/tests/fakeDom.ts: the app may not import from there.)
-// A small DOM that carries only the nodes and events Preact needs, so a test can mount a real page
-// or hook through Preact's DOM renderer and read its text back. Call restoreDom in afterEach.
 import { type ComponentChildren, render } from "preact";
 import { act } from "preact/test-utils";
 
@@ -98,7 +95,6 @@ export class FakeNode {
     );
   }
 
-  /** Takes focus: the document's activeElement is then this node. */
   focus() {
     this.ownerDocument.activeElement = this;
   }
@@ -134,7 +130,6 @@ export class FakeDocument {
   nodeType = 9;
   visibilityState: DocumentVisibilityState = "visible";
   body = new FakeNode(this, "body");
-  /** The node that last took focus (FakeNode.focus), else the body. */
   activeElement: FakeNode = this.body;
   private listeners = new Map<string, Set<() => void>>();
 
@@ -173,7 +168,6 @@ export class FakeDocument {
   }
 }
 
-/** The window's listeners, so a test can say the window got focus. */
 export class FakeWindow {
   private listeners = new Map<string, Set<() => void>>();
 
@@ -200,7 +194,6 @@ const originalDocument = Object.getOwnPropertyDescriptor(globalThis, "document")
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
 const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
 
-/** Puts back the document, window and navigator the test run started with. */
 export function restoreDom() {
   if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
   else Reflect.deleteProperty(globalThis, "window");
@@ -219,7 +212,6 @@ export function installDocument() {
 
 export const fakeWindow = () => (globalThis as unknown as { window: FakeWindow }).window;
 
-/** Let the host promises settle and Preact run the renders they cause. */
 export async function settle() {
   await act(async () => {
     for (let i = 0; i < 20; i++) await Promise.resolve();
@@ -236,7 +228,6 @@ export function button(root: FakeNode, label: string) {
   return found;
 }
 
-/** Mounts a tree in a fresh fake document and lets its first reads settle. */
 export async function mountIn(tree: ComponentChildren) {
   const document = installDocument();
   const root = document.createElement("main");

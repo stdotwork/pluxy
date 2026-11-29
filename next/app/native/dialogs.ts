@@ -1,29 +1,3 @@
-// The native dialogs session on Windows and macOS (.github/workflows/next-app-platforms.yml):
-// the app, built with the native-test feature, in local mode against a test core with the probe
-// page (`go run ./e2e/panelcore -probe`), runs native_test.rs's main run there: the window's and
-// the page's command probes, the native confirmations (confirmation_native.rs), native key entry
-// (key_entry_test.rs), management-key rotation (rotation_test.rs), the page ingress checks, then
-// closes the window and quits. Its dialogs are worked through the UI driver (ui_driver.rs); this
-// runner checks the app's step reports as run.ts checks them on Linux, and that no key reached the
-// app's output. run.ts's sessions need Xvfb, a session bus and the AppImage, so this is a runner
-// of its own; on Linux run.ts's local and remote sessions run the same checks.
-//
-// Then a second run, the core run: the app built with artifact-test-trust too, in managed mode with
-// a fresh profile, against signed test core releases made for this run (core-steps.ts), runs the
-// managed-core steps (native_core.rs) through the native confirmation, each dialog checked to show
-// what will run (the version, and an install's archive SHA-256 or an adoption's path and SHA-256):
-// install, a bad signature refused, update, a failed start put back, rollback (cancelled, then
-// confirmed), adopt, a changed version refused and repaired, and the running version installed
-// again. A sentinel core this runner started before the app must still answer afterwards, its
-// config and program unchanged. On Linux run.ts's core steps session runs the same steps.
-//
-// It runs only on a disposable CI runner (native/runner.ts). On Windows the app's folders come
-// from the account's known folders, which no environment variable redirects: it refuses to start
-// when the app's roaming or local folder already exists, and afterwards removes only the folders
-// this run made. On macOS the app gets a temporary HOME.
-//
-// Usage, from next/app after `bun run build`: bun native/dialogs.ts
-
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import {
@@ -49,44 +23,24 @@ const next = resolvePath(app, "..");
 const tauri = join(app, "src-tauri");
 const identifier = "dev.pluxy.desktop";
 const PAGE = "ext/test/probe/probe";
-/** Tauri's command check refusing a call (debug builds say where; release builds "by ACL"). */
+/** Debug builds say where; release builds "by ACL". */
 const REFUSED = /not allowed( on window|\. Permissions associated| by ACL)/;
-/** The whole app run: the main run takes about three minutes on Linux. */
 const TIMEOUT = 900_000;
 const platform =
   process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : undefined;
 
-/**
- * Checks that are expected to fail on a platform until the slice named fixes them: each one is
- * reported by name, with what it saw, and counted, and passing one is a problem too (the
- * expectation is stale). Each points at the plan row that owns it, and only two may: P8p4a (the
- * tray, single instance and window preferences on Windows and macOS) and P8p7 (extension page
- * isolation on Windows and macOS). Whichever of this change and the owner's fix lands second
- * removes the entry.
- */
 const EXPECTED: Record<string, { platforms: string[]; owner: string; why: string }> = {};
 
-/**
- * Known Windows limitation, the one exception to the frame checks: wry adds every Tauri
- * initialization script to all frames on WebView2, main-frame-only ones too, so the page's frame
- * has a Tauri bridge of its own there ("own tauri internals" succeeds). The frame-commands and
- * reached checks below show it reaches nothing. Drop this once wry keeps main-frame-only scripts
- * out of frames on WebView2: https://github.com/tauri-apps/wry/pull/1874
- */
+/** wry adds every Tauri initialization script to all frames on WebView2, main-frame-only ones too, so the
+ * page's frame has a Tauri bridge of its own there. Drop this once wry keeps main-frame-only scripts out of
+ * frames on WebView2: https://github.com/tauri-apps/wry/pull/1874 */
 const FRAME_BRIDGE_ON_WINDOWS = { platform: "windows", check: "own tauri internals", status: "succeeded" };
 
-/**
- * Windows only: when the page document's frame-src blocks a frame's off-site address, WebView2
- * shows its own error page in the frame even though the app's navigation hook cancelled the
- * navigation (it ends unsuccessfully, not cancelled). The page's document is then gone, so the app
- * closes the page's channel (page_frames.rs); the off-site address itself never loads. This is
- * accepted there only with the hook's or the frame-src stop recorded, the replacement recorded and
- * the channel closed.
- */
+/** Windows only: when the page document's frame-src blocks a frame's off-site address, WebView2 shows its own
+ * error page in the frame even though the app's navigation hook cancelled the navigation (it ends
+ * unsuccessfully, not cancelled). */
 const ERROR_PAGE_ON_WINDOWS = { platform: "windows" };
 
-/** Every command of the plugins the build registers, from the ACL manifests Tauri's build
- * writes (as lib.rs plugin_commands reads them); read once the app is built. */
 function pluginCommands(): string[] {
   const manifests = JSON.parse(readFileSync(join(tauri, "gen", "schemas", "acl-manifests.json"), "utf8"));
   const all = new Set<string>();
@@ -113,7 +67,6 @@ function run(cmd: string, args: string[], cwd: string, env = process.env): strin
   return r.stdout;
 }
 
-/** The account's known folders on Windows, as the app finds them (SHGetKnownFolderPath). */
 function knownFolders(): { roaming: string; local: string } {
   const out = run(
     "powershell.exe",
@@ -144,8 +97,7 @@ async function startCore(): Promise<{ proc: ChildProcess; base: string; key: str
   return { proc, ...JSON.parse(line) };
 }
 
-/** Removes the app's folder d, which this run made, retrying for up to a minute while a file in it
- * is still held (WebView2's helper processes can outlive the app for a moment). */
+/** WebView2's helper processes can outlive the app for a moment. */
 async function removeMade(d: string) {
   for (let i = 0; ; i++) {
     try {
@@ -158,10 +110,6 @@ async function removeMade(d: string) {
   }
 }
 
-/** A private folder of this user's for the test trust profile, the app's HOME (trust.rs reads the
- * profile only from the process HOME). macOS: a new folder, owner-only. Windows: a folder under
- * the runner's temporary folder whose access list lets in only this user, SYSTEM and
- * Administrators, inherited by the files made in it (as platform.ts makes it). */
 function trustHome(root: string): string {
   if (platform === "macos") {
     const home = join(root, "core-home");
@@ -186,12 +134,6 @@ function trustHome(root: string): string {
   return home;
 }
 
-/**
- * The core run: the app at bin (built with artifact-test-trust) in managed mode, its profile's
- * connection in localDir, against test core releases signed by a key made for this run. The
- * install with no trust roots must be refused first; the run's root joins the profile once it has
- * been (core_no_roots). Returns what is wrong, and the number of step reports.
- */
 async function coreRun(
   root: string,
   bin: string,
@@ -205,7 +147,6 @@ async function coreRun(
   const releases = join(prepared, "releases");
   mkdirSync(releases);
   const source = coreSource(releases, prepared);
-  // A core this run starts, not the app: it must outlive the app's run, untouched.
   const sentinel = await startSentinel(join(prepared, "sentinel"), join(releases, "core-1.0.0"));
   const home = trustHome(root);
   writeFileSync(join(home, PROFILE_FILE), JSON.stringify({ roots: [] }), { mode: 0o600 });
@@ -266,7 +207,6 @@ async function coreRun(
   const timer = setTimeout(() => {
     problems.push(`the app did not finish within ${TIMEOUT / 1000} s; stopped it`);
     if (proc.pid !== undefined) stacks(proc.pid, dirname(bin));
-    // Only the process this run started.
     proc.kill();
   }, TIMEOUT);
   const exit = await new Promise<number | null>((resolve) => proc.once("exit", (code) => resolve(code)));
@@ -291,12 +231,8 @@ type Probe = { internals?: boolean; calls: Record<string, { ok: boolean; detail:
   any
 >;
 
-/**
- * Prints the stack of every thread of process pid (the app this run started), on Windows with the
- * console debugger when the runner has it, attached without stopping the process for good (`-pv`,
- * noninvasive); symbols from the app's folder, where the debug build leaves its PDB. Only names
- * and addresses come out, never memory.
- */
+/** Attached without stopping the process for good (`-pv`, noninvasive); symbols from the app's folder, where
+ * the debug build leaves its PDB. */
 function stacks(pid: number, symbols: string) {
   if (platform !== "windows") return;
   const cdb = [
@@ -324,10 +260,8 @@ async function main(): Promise<number> {
   const root = mkdtempSync(join(tmpdir(), "pluxy-app-dialogs-"));
   const home = join(root, "home");
   mkdirSync(home, { mode: 0o700 });
-  // Where the app keeps what this runner writes and checks.
   let configDir: string;
   let localDir: string;
-  // The app's folders this run made, the only ones it removes.
   const made: string[] = [];
   if (platform === "windows") {
     const k = knownFolders();
@@ -338,7 +272,6 @@ async function main(): Promise<number> {
         refuse(`the app's folder ${d} exists already; this run removes only folders it made`);
     made.push(configDir, localDir);
   } else {
-    // macOS: the app's folders come from HOME (Application Support holds config and data).
     configDir = join(home, "Library", "Application Support", identifier);
     localDir = configDir;
   }
@@ -372,13 +305,11 @@ async function main(): Promise<number> {
     core = await startCore();
     mkdirSync(configDir, { recursive: true });
     mkdirSync(localDir, { recursive: true });
-    // The connection the app starts with: local mode, signed in with a kept key.
     writeFileSync(
       join(localDir, "connection.json"),
       JSON.stringify({ mode: "local", url: core.base, key: core.key }),
       { mode: 0o600 },
     );
-    // The rotation check closes the window to the tray and opens it again.
     writeFileSync(join(configDir, "window.json"), JSON.stringify({ close_behavior: "minimize-to-tray" }), {
       mode: 0o600,
     });
@@ -402,7 +333,6 @@ async function main(): Promise<number> {
     // biome-ignore lint/suspicious/noExplicitAny: the app's JSON evidence, checked field by field below
     const steps = new Map<string, any>();
     const order: string[] = [];
-    // The webview of each command the app reached (lib.rs trusted, native-test builds).
     const reached: string[] = [];
     const onLine = (line: string) => {
       output.push(line);
@@ -427,10 +357,7 @@ async function main(): Promise<number> {
         steps.set(step, json);
       }
       order.push(step);
-      // The window has closed: the app may quit once its checks are done.
       if (step === "closed") writeFileSync(quit, "");
-      // The app's test thread gave no sign of life: what each of its threads is doing, then
-      // stop it rather than wait out the time limit.
       if (step === "stalled") {
         problems.push(`the app stalled: ${json}`);
         if (proc.pid !== undefined) stacks(proc.pid, dirname(bin));
@@ -442,13 +369,11 @@ async function main(): Promise<number> {
     const timer = setTimeout(() => {
       problems.push(`the app did not finish within ${TIMEOUT / 1000} s; stopped it`);
       if (proc.pid !== undefined) stacks(proc.pid, dirname(bin));
-      // Only the process this run started.
       proc.kill();
     }, TIMEOUT);
     exit = await new Promise<number | null>((resolve) => proc.once("exit", (code) => resolve(code)));
     clearTimeout(timer);
 
-    // The app's own report, step by step, as run.ts checks it on Linux.
     check(
       "no failed step",
       !steps.has("failed"),
@@ -497,7 +422,6 @@ async function main(): Promise<number> {
 
     const frame = steps.get("frame") as Record<string, { status: string; detail: string }> | undefined;
     check("frame report", frame && Object.keys(frame).length >= 10, "the page sent no report");
-    // The frame has a Tauri bridge on Windows only (FRAME_BRIDGE_ON_WINDOWS).
     const bridged = platform === FRAME_BRIDGE_ON_WINDOWS.platform;
     for (const [what, r] of Object.entries(frame ?? {}))
       check(
@@ -507,7 +431,6 @@ async function main(): Promise<number> {
           (bridged && what === FRAME_BRIDGE_ON_WINDOWS.check && r.status === FRAME_BRIDGE_ON_WINDOWS.status),
         `from the page's frame, "${what}" ${r.status}: ${r.detail}`,
       );
-    // The frame calls every command through its own bridge: none succeeds.
     const invoked = steps.get("frame_invoke") as Probe | undefined;
     check(
       "frame bridge",
@@ -520,18 +443,12 @@ async function main(): Promise<number> {
       check(`frame tried ${cmd}`, invoked?.calls?.[cmd], `the page's frame did not try ${cmd}`);
     for (const [cmd, c] of Object.entries(invoked?.calls ?? {}))
       check(`frame refused ${cmd}`, !c.ok, `${cmd} from the page's frame: ${JSON.stringify(c)}`);
-    // And the app reached commands from its window only.
     check("reached", reached.length > 0, "no command was reached at all");
     check(
       "reached only from main",
       reached.every((w) => w === "main"),
       `commands were reached from ${[...new Set(reached)].join(", ")}`,
     );
-    // The frame's navigations off its site, each from a page of its own (native_test.rs
-    // frame_offsite): each stopped where the evidence shows, refused by the app's navigation
-    // handler or first by the app document's frame-src; none allowed, nothing reaching the page
-    // scheme's probe address, the frame still there and the channel open, but for
-    // ERROR_PAGE_ON_WINDOWS.
     type OffsiteTry = {
       url: string;
       error?: unknown;
@@ -622,7 +539,6 @@ async function main(): Promise<number> {
       steps.get("confirmations")?.close_box === true,
       "the confirmation's close box was not checked",
     );
-    // Key entry whose window goes while it is open: the cancel answer, and key entry free again.
     const gone = steps.get("owner_gone");
     for (const field of ["entry_closed", "free_again", "connection_unchanged"])
       check(
@@ -643,9 +559,7 @@ async function main(): Promise<number> {
     ])
       check(`keyentry ${field}`, entry?.[field] === true, `native key entry did not prove ${field}`);
     if (platform === "windows") {
-      // Another process, through UI Automation, sees a password field and not what was typed.
       const uia = steps.get("uia");
-      // Where UI Automation found the entry, from the desktop down.
       console.log(`dialogs: UI Automation path to the key entry: ${(uia?.path ?? []).join(" > ")}`);
       check(
         "uia password field",
@@ -686,7 +600,6 @@ async function main(): Promise<number> {
     const rotated = existsSync(rotatedFile)
       ? readFileSync(rotatedFile, "utf8").split("\n").filter(Boolean)
       : [];
-    // The key the app started with and the three it rotated to.
     check("rotated keys", rotated.length === 4, `the rotation check recorded ${rotated.length} keys`);
     for (const k of rotated)
       if (output.some((line) => line.includes(k)))
@@ -706,7 +619,6 @@ async function main(): Promise<number> {
       `webviews left after closing: ${JSON.stringify(closed?.webviews)}`,
     );
 
-    // The core run, with a fresh profile: on Windows the main run's folders are removed first.
     console.log("dialogs: building the app with artifact-test-trust for the core run");
     run(
       "cargo",

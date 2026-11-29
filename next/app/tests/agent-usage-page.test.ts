@@ -1,6 +1,3 @@
-// The Agent usage page's rendering (next/app-tools/agent-usage/pages/view.js) of a fixed report:
-// every card, cell, bar and heat level below is counted by hand from the report, which is the one
-// the usage native check expects first (native/usage.ts), with its calendar and hours written out.
 import { describe, expect, test } from "bun:test";
 // @ts-expect-error: a plain ES module of the page, without types.
 import * as v from "../../app-tools/agent-usage/pages/view.js";
@@ -34,7 +31,6 @@ const DAYS = [
 ];
 
 function calendar() {
-  // 2025-11-10 to 2026-11-10: 366 days; 2026-10-01 is day 325, 11-04 day 359, 11-09 364, 11-10 365.
   const totals = new Array(366).fill(0);
   totals[325] = 10;
   totals[359] = 1200;
@@ -102,21 +98,18 @@ describe("cards", () => {
       "1,535",
       "No usage in previous period",
     ]);
-    // Shares of 80 + 20 + 1,150 + 265 = 1,515.
     expect(c.tokens.mix.map((m: { label: string; text: string }) => `${m.label} ${m.text}`)).toEqual([
       "Cache read 5%",
       "Cache write 1%",
       "Input 76%",
       "Output 17%",
     ]);
-    // 80 / (1,150 + 80 + 20).
     expect([c.cache.value, c.cache.subtitle]).toEqual(["6.4%", "80 read · 20 written"]);
   });
 
   test("the change from the previous period, or active days without one", () => {
     const down = v.cards(report({ previous: T(0, 0, 0, 0, 0, 2000, 1) })).tokens;
     expect([down.subtitle, down.tone]).toEqual(["−23% vs previous period", "down"]);
-    // (1,535 − 1,200) / 1,200 = 27.9%.
     const up = v.cards(report({ previous: T(0, 0, 0, 0, 0, 1200, 1) })).tokens;
     expect([up.subtitle, up.tone]).toEqual(["+28% vs previous period", "up"]);
     expect(v.cards(report({ previous: T(0, 0, 0, 0, 0, 1534, 1) })).tokens.subtitle).toBe(
@@ -169,7 +162,6 @@ describe("charts", () => {
       "Input",
       "Output",
     ]);
-    // 11-10: 50 cache read, 0 cache write, 50 input, 15 output.
     expect(
       m.bars[6].segments.map((s: { value: number; y0: number; y1: number }) => [s.value, s.y0, s.y1]),
     ).toEqual([
@@ -188,8 +180,6 @@ describe("charts", () => {
 });
 
 describe("comparing sources", () => {
-  // Claude Code and Codex together, as the usage native check's combined report has them, and the
-  // fixture parser archived.
   const CLAUDE = "pluxy/usage-claude";
   const CODEX = "pluxy/usage-codex";
   const FIXTURE = "pluxy/usage-fixture";
@@ -213,12 +203,10 @@ describe("comparing sources", () => {
       ],
     },
   });
-  // The same sources ranked the other way, with Claude Code alone selected.
   const flipped = report({
     sources: [sources[1], sources[0], sources[2]].map((s) => (s.id === CLAUDE ? { ...s, total: 8555 } : s)),
     by_source: { keys: [CLAUDE], values: [[0], [0], [0], [0], [0], [1270], [7285]] },
   });
-  // The old page's palette by place among the IDs sorted: usage-claude, usage-codex, usage-fixture.
   const color = { [CLAUDE]: "#3b82f6", [CODEX]: "#10b981", [FIXTURE]: "#8b5cf6" };
 
   test("each source keeps its colour in the trend, the chips and the Sources table", () => {
@@ -232,7 +220,6 @@ describe("comparing sources", () => {
       "#10b981",
       "#3b82f6",
     ]);
-    // Models keep the series colours by rank.
     expect(v.trend(both, "model").keys.map((k: { color: string }) => k.color)).toEqual([
       "#3b82f6",
       "#f59e0b",
@@ -240,7 +227,6 @@ describe("comparing sources", () => {
   });
 
   test("the Sources table gives each source's share for its bar", () => {
-    // 5,930, 5,535 and 1,547 of 13,012.
     const rows = v.sourcesTable(both, []).rows;
     expect(rows.map((r: { cells: string[] }) => r.cells[1])).toEqual(["45.6%", "42.5%", "11.9%"]);
     expect(rows[0].share).toBeCloseTo(0.4557, 4);
@@ -253,7 +239,6 @@ describe("comparing sources", () => {
     expect(bars[6].tip).toBe("2026-11-10: 8,895\nClaude Code: 4,265\nCodex: 4,630");
     expect(bars[5].tip).toBe("2026-11-09: 2,570\nClaude Code: 1,270\nCodex: 1,300");
     expect(bars[1].tip).toBe("2026-11-05: 0");
-    // The token mix: 11-10 of the fixture report, 50 cache read, no cache write, 50 input, 15 output.
     expect(v.tokenMix(report()).bars[6].tip).toBe("2026-11-10: 115\nOutput: 15\nInput: 50\nCache read: 50");
   });
 });
@@ -266,7 +251,6 @@ describe("activity", () => {
       const x = c.cells[i];
       return [x.date, x.value, x.level, x.col, x.row];
     };
-    // Positive days 10, 135, 200, 1,200: quartiles 10, 135, 200.
     expect([pick(325), pick(359), pick(364), pick(365), pick(0)]).toEqual([
       ["2026-10-01", 10, 1, 46, 3],
       ["2026-11-04", 1200, 4, 51, 2],
@@ -281,7 +265,6 @@ describe("activity", () => {
     const cells = v.hours(report());
     const at = (row: number, hour: number) =>
       cells.find((c: { row: number; hour: number }) => c.row === row && c.hour === hour);
-    // Positive hours 15, 120, 200, 1,200: quartiles 15, 120, 200.
     expect(
       [at(2, 12), at(0, 23), at(1, 0), at(1, 10), at(6, 6)].map((c) => [c.weekday, c.value, c.level]),
     ).toEqual([
@@ -299,7 +282,6 @@ describe("tables", () => {
   test("models: share of the listed models and compact totals", () => {
     const m = v.modelsTable(report(), false);
     expect(m.header).toEqual(["Models", "Share", "Total tokens"]);
-    // 1,320 / 1,535 and 215 / 1,535.
     expect(m.rows.map((r: { cells: string[] }) => r.cells)).toEqual([
       ["model-y", "86.0%", "1.3K"],
       ["model-x", "14.0%", "215"],
@@ -338,7 +320,6 @@ describe("tables", () => {
         { id: "pluxy/other", label: "Other agent", status: "active", total: 1465, active_days: 1 },
       ],
     });
-    // 1,535 / 3,000 and 1,465 / 3,000.
     expect(
       v
         .sourcesTable(archived, ["pluxy/other"])
@@ -425,7 +406,6 @@ describe("controls and status", () => {
     const before = process.env.TZ;
     process.env.TZ = "Europe/Berlin";
     try {
-      // 2026-01-01 to 2026-12-31 UTC: +01:00, +02:00 from 03-29 01:00 UTC, +01:00 from 10-25 01:00 UTC.
       expect(v.utcOffsets(1767225600000, 1798675200000)).toEqual([
         [1767225600, 60],
         [1774746000, 120],

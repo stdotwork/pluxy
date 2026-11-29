@@ -1,17 +1,11 @@
-// Mounts one of the app's pages through Preact's DOM renderer against a fake window command
-// channel, so every command the page sends is recorded, every answer is chosen by the test, and the
-// events the native side sends (listen) can be sent by the test. (connection-page.test.tsx keeps its
-// own copy of the part that sends commands.)
 import { type ComponentChildren, render } from "preact";
 import { act } from "preact/test-utils";
 import { type Kit, KitContext } from "../../ui/kit/ui";
 import { all, type FakeNode, installDocument, settle } from "./fakeDom";
 
-/** An answer by value, or by a function of the command's arguments; a function may throw (a refused command) or never answer. */
 export type Handler = unknown | ((args: Record<string, unknown> | undefined) => unknown);
 export type Handlers = Record<string, Handler>;
 
-/** A command that never answers: the page is still waiting for it. */
 export const never = () => new Promise<never>(() => {});
 
 export async function mount(tree: ComponentChildren, handlers: Handlers = {}) {
@@ -63,7 +57,6 @@ export async function mount(tree: ComponentChildren, handlers: Handlers = {}) {
     });
     await settle();
   };
-  /** The controls that act: buttons, and links drawn as buttons. */
   const buttons = () => [
     ...all(root, "button"),
     ...all(root, "a").filter((a) => attr(a, "class")?.includes("btn")),
@@ -89,7 +82,6 @@ export async function mount(tree: ComponentChildren, handlers: Handlers = {}) {
     has: (label: string) => buttons().some((b) => b.textContent === label),
     button,
     click: (label: string) => fire(button(label), "click"),
-    /** Types into the field named label (its row's field, found by the label's text). */
     input: async (label: string, value: string) => {
       const name = all(root, "label").find((l) => l.textContent === label);
       const input = name?.parentNode && all(name.parentNode, "input")[0];
@@ -98,11 +90,8 @@ export async function mount(tree: ComponentChildren, handlers: Handlers = {}) {
       await fire(input, "input");
     },
     commands: (cmd: string) => calls.filter((c) => c.cmd === cmd).map((c) => c.args),
-    /** The radio buttons of a choice, by their value (a property, not an attribute). */
     radios: () => all(root, "input").filter((i) => attr(i, "type") === "radio"),
-    /** Every text field, by its data-part. */
     field: (part: string) => all(root, "input").find((i) => attr(i, "data-part") === part),
-    /** The native side sends event with payload. */
     emit: async (event: string, payload: unknown) => {
       await act(async () => {
         for (const l of listeners.filter((l) => l.event === event)) l.cb({ event, id: 1, payload });

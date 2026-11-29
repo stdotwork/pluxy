@@ -1,6 +1,3 @@
-// A disposable user profile for a native run: a HOME and XDG folders under one root, and the
-// cleared environment the app runs in (no display or session bus: the run's own session adds them).
-
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -27,7 +24,7 @@ export function makeProfile(root: string, runtime = join(root, "runtime")) {
     LIBGL_ALWAYS_SOFTWARE: "1",
     NO_AT_BRIDGE: "1",
     GTK_USE_PORTAL: "0",
-    // The FUSE-free way to run an AppImage, which the session's smoke AppImage uses.
+    // The FUSE-free way to run an AppImage.
     APPIMAGE_EXTRACT_AND_RUN: "1",
   };
   return { dirs, env };

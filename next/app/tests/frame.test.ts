@@ -75,7 +75,6 @@ test("an oversized transport refusal uses the original call id", async () => {
   ]);
 });
 
-/** Runs the whole wrapper with /frame answered by replies, in order; the last one repeats. */
 async function shown(replies: { status: number; info?: unknown }[]) {
   const frame: Record<string, unknown> & { addEventListener(): void } = { addEventListener() {} };
   let asked = 0;

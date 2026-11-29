@@ -1,18 +1,3 @@
-// Fixtures for the native test's check of the host's spawn service, managed runtime registry and
-// launch environment (src-tauri/src/spawn_native.rs). Both native tools are the disposable fixture
-// tool (src-tauri/examples/program_fixture, which run.ts builds) in their own signed packages:
-//
-// - pluxy/launcher: start (launch; its `key` is a secret passed as a reference only), runtime
-//   (read) and crash (read: it exits at once); it exports start;
-// - pluxy/other: runtime (read), to try to control the launcher's runtimes, and relay (read; its
-//   `key` is a secret passed as a reference only), to pass its own reference on to the launcher's
-//   start, which it imports with secret references allowed (spawn_keys_native.rs).
-//
-// The agent the launches start is that fixture program too, copied to `agent` (it is the agent
-// when its first argument says so). keys.json holds the key the check types into native key
-// entry and the canaries the run puts in the app's environment, which no spawned process may
-// inherit, all made here at random; the app never chose them.
-
 import { generateKeyPairSync, type KeyObject, randomBytes } from "node:crypto";
 import { chmodSync, copyFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -97,19 +82,12 @@ const PACKAGES: Package[] = [
 ];
 
 export interface Spawn {
-  /** The registries file the app's config should hold. */
   registries: { name: string; url: string }[];
-  /** PLUXY_TEST_TRUST_NONCE for the app: the marker's nonce. */
   nonce: string;
-  /** The key and the environment canaries: none may show in the app's output. */
   canaries: string[];
-  /** Variables for the app's environment: the canaries no spawned process may inherit, and the
-   * one a launch asks to inherit. */
   env: Record<string, string>;
 }
 
-/** Builds the fixtures in root, with program (the built fixture tool) as every package's program
- * and as the agent, and the test trust profile in home (the app's HOME). */
 export function buildSpawnFixtures(root: string, home: string, program: string): Spawn {
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
   const curated: [Package, Record<string, unknown>][] = [];
@@ -125,10 +103,8 @@ export function buildSpawnFixtures(root: string, home: string, program: string):
   chmodSync(agent, 0o755);
   const keys = {
     key: `pluxy-spawn-key-${randomBytes(16).toString("hex")}`,
-    // In the app's environment under a provider key's name and a test variable's: never inherited.
     provider: `pluxy-spawn-provider-${randomBytes(16).toString("hex")}`,
     test: `pluxy-spawn-test-${randomBytes(16).toString("hex")}`,
-    // In the app's environment too; a launch asks for it by name.
     inherit: `pluxy-spawn-inherit-${randomBytes(8).toString("hex")}`,
   };
   writeFileSync(join(root, "keys.json"), JSON.stringify(keys));

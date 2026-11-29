@@ -46,7 +46,6 @@ export interface Connect {
   current: boolean;
 }
 
-/** The origin of an address, as the native side keeps it, or undefined when it is none. */
 function originOf(address?: string): string | undefined {
   try {
     return address ? new URL(address.trim()).origin : undefined;
@@ -61,10 +60,8 @@ export function useConnect(c: Connection, onChange: (c: Connection) => void): Co
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const secure = /^https:/i.test(address.trim());
-  // A certificate file belongs to an https address only; with another address it is not sent.
   const file = secure ? certificate.trim() : "";
   const kind = addressKind(address, file);
-  // The form holds what the app is connected to now: there is nothing to connect.
   const current =
     c.signed_in &&
     !!c.target &&

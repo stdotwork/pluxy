@@ -1,6 +1,3 @@
-// The coding tools' setup pages (src/agentPages.ts): each names a package that a tool's manifest
-// declares, with none listed twice. And what the Tools page and the setup's step 2 get from them:
-// every tool of core's scan has a page here, and each row's button follows its add-on.
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -20,8 +17,6 @@ import { Checking } from "../src/toolRows";
 
 describe("agentPages", () => {
   test("each page names the package of a tool manifest in app-tools", () => {
-    // The tools' own manifests are the reference: a page naming a package no tool declares would
-    // ask the device for a program that is never there.
     const tools = join(import.meta.dir, "../../app-tools");
     const declared = readdirSync(tools, { withFileTypes: true })
       .filter((d) => d.isDirectory() && existsSync(join(tools, d.name, "pluxy-extension.json")))
@@ -65,8 +60,6 @@ describe("rows and their add-ons", () => {
   const on = catalog(["pluxy/claude-code", true]);
 
   test("every tool of core's scan, and the three the app reads, names a page that exists", () => {
-    // The tools core's scan looks for, read from its table (clientSpecs), so a tool core adds or
-    // renames fails here until this window names its page.
     const source = readFileSync(join(import.meta.dir, "../../internal/core/setup.go"), "utf8");
     const table = /\nvar clientSpecs = \[\]clientProbeSpec\{\n([\s\S]*?)\n\}\n/.exec(source)?.[1] ?? "";
     const scanned = [...table.matchAll(/^\t\tid:\s+"([^"]+)",$/gm)].map((m) => m[1]);
@@ -86,7 +79,6 @@ describe("rows and their add-ons", () => {
     });
     for (const state of ["not-configured", "needs-update", "unchecked"] as const)
       expect(action(client("claude-code", state), view)).toMatchObject({ kind: "link", label: "Set up" });
-    // A tool the person has not installed is not Connected, whatever its settings say.
     expect(action(client("claude-code", "configured", false), view)).toMatchObject({ label: "Set up" });
   });
 
@@ -117,7 +109,6 @@ describe("rows and their add-ons", () => {
   test("while the device's add-ons or the registries are read, the row says it is checking", () => {
     expect(action(client("claude-code"), {})).toEqual({ kind: "checking" });
     expect(action(client("codex"), { catalog: on })).toEqual({ kind: "checking" });
-    // An add-on that is there needs no registry.
     expect(action(client("claude-code"), { catalog: on })).toMatchObject({ kind: "link" });
   });
 
@@ -168,10 +159,8 @@ describe("setupOffersNeeded", () => {
   test("the registries are read only for a signed-in window whose core runs on this computer", () => {
     expect(setupOffersNeeded({ target: "http://127.0.0.1:1", signed_in: true, mode: "managed" })).toBe(true);
     expect(setupOffersNeeded({ target: "http://127.0.0.1:1", signed_in: true, mode: "local" })).toBe(true);
-    // Not signed in or not connected: the window shows no Tools page.
     expect(setupOffersNeeded({ target: "http://127.0.0.1:1", signed_in: false, mode: "local" })).toBe(false);
     expect(setupOffersNeeded({ signed_in: true, mode: "local" })).toBe(false);
-    // A pluxy elsewhere: no add-on is offered for its tools.
     expect(setupOffersNeeded({ target: "https://core.example", signed_in: true, mode: "remote" })).toBe(
       false,
     );

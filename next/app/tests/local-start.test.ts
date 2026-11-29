@@ -1,6 +1,3 @@
-// The local build's start script (local-start.sh, copied into each build as start): the home
-// folder it runs the app in, the trust profile and add-on source it writes, and what it refuses
-// before starting anything. A stand-in app records the HOME and environment it was started with.
 import { afterEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
@@ -20,7 +17,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-/** A test that needs file modes and owners to hold: root passes them. */
 const asUser = test.skipIf(process.getuid?.() === 0);
 
 const script = join(import.meta.dir, "..", "local-start.sh");
@@ -41,8 +37,6 @@ function tempDir(): string {
 const keyId = "local-build-00000000-0000-4000-8000-000000000000";
 const publicKey = "ab".repeat(32);
 
-/** A local build's folder as start needs it, in a folder of its own named name: start, a stand-in
- * app that writes down what it was given, and the add-ons' index and publisher.json. */
 function buildAt(name = "build"): string {
   const build = join(tempDir(), name);
   const tools = join(build, "lib", "pluxy Local", "app-tools");
@@ -63,15 +57,12 @@ function buildAt(name = "build"): string {
   return build;
 }
 
-/** Runs build's start with args and HOME home, in an environment with no XDG folders but those in
- * more. */
 function start(build: string, home: string, args: string[] = [], more: Record<string, string> = {}) {
   const env: Record<string, string> = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: home, ...more };
   const r = spawnSync(join(build, "start"), args, { env, encoding: "utf8" });
   return { status: r.status, stderr: r.stderr, stdout: r.stdout };
 }
 
-/** What the stand-in app was started with, or undefined when it was not started. */
 function ran(build: string): Record<string, string> | undefined {
   const file = join(build, "bin", "pluxy-app-local.ran");
   if (!existsSync(file)) return undefined;
@@ -83,7 +74,6 @@ function ran(build: string): Record<string, string> | undefined {
   return env;
 }
 
-/** A home folder for --real-home, private unless mode says otherwise. */
 function homeAt(mode = 0o700): string {
   const home = join(tempDir(), "home");
   mkdirSync(home);
@@ -129,7 +119,6 @@ describe("start", () => {
         readFileSync(join(home, ".config", "dev.pluxy.desktop.local", "device-registries.json"), "utf8"),
       ),
     ).toEqual({ version: 0, registries: [{ name: "local-build", url: index }] });
-    // Nothing of the HOME it was given is touched.
     expect(readdirSync(elsewhere)).toEqual([]);
   });
 
@@ -177,7 +166,6 @@ describe("start", () => {
     expect(existsSync(join(build, "home"))).toBe(false);
   });
 
-  /** start refused: exit 1, the message, the app not started and nothing written. */
   function refused(
     build: string,
     home: string,
@@ -235,7 +223,6 @@ describe("start", () => {
   });
 
   asUser("--real-home refuses a home folder that belongs to another user", () => {
-    // A folder of root's that this user cannot change.
     const home = ["/usr", "/etc", "/"].find((p) => statSync(p).uid !== process.getuid?.());
     expect(home).toBeDefined();
     const build = buildAt();
@@ -266,7 +253,6 @@ describe("start", () => {
         [],
         `not starting: the build's path (${build}) holds a quote, backslash or control character: build it into another folder with make app-local LOCAL=<folder>`,
       );
-      // Refused before it makes the build's home folder.
       expect(existsSync(join(build, "home"))).toBe(false);
     }
   });
@@ -316,13 +302,8 @@ describe("start", () => {
     );
     expect(existsSync(join(build, "home"))).toBe(false);
   });
-  /** A folder name that a shell would act on if it read it: a command substitution, a backquoted
-   * command, a variable, spaces and a single quote. Each command would make a file in the folder it
-   * runs in. */
   const hostile = "it's a $(touch dollar) `touch tick` $HOME end";
 
-  /** Runs each of commands with sh in a folder of its own, with HOME set to a decoy folder holding
-   * the same names the commands name, and returns that folder and the decoy. */
   function runPrinted(commands: string[]) {
     const cwd = tempDir();
     const decoy = tempDir();
@@ -340,7 +321,6 @@ describe("start", () => {
     return { cwd, decoy };
   }
 
-  /** What a command run by runPrinted left: no file made by a command in a path, the decoy as it was. */
   function inert(ran: { cwd: string; decoy: string }) {
     expect(readdirSync(ran.cwd)).toEqual([]);
     expect(readdirSync(ran.decoy).sort()).toEqual([".config", ".pluxy-test-trust-roots.json"]);
@@ -364,7 +344,6 @@ describe("start", () => {
         expect(r.status).toBe(0);
         const config = join(more.XDG_CONFIG_HOME ?? join(home, ".config"), "dev.pluxy.desktop.local");
         const data = join(more.XDG_DATA_HOME ?? join(home, ".local", "share"), "dev.pluxy.desktop.local");
-        // The app makes its data folder; the stand-in does not.
         mkdirSync(data, { recursive: true });
         writeFileSync(join(data, "cores"), "");
         expect(existsSync(join(config, "device-registries.json"))).toBe(true);
@@ -439,8 +418,6 @@ describe("start", () => {
     },
   );
 
-  /** Runs start on a build whose app already has an add-on source file holding text, and returns
-   * what start said, with the file's path and the build's index. */
   function withSources(text: (index: string) => string) {
     const build = buildAt();
     const index = join(build, "lib", "pluxy Local", "app-tools", "index.json");

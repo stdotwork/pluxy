@@ -1,32 +1,3 @@
-// Fixtures for the native test's check of the Codex setup and launcher
-// (src-tauri/src/codex_native.rs), the shared acceptance flow of an integration:
-//
-// - pluxy/codex-setup (next/app-tools/codex, which run.ts builds) and pluxy/execution (the real
-//   execution program), packed with their own manifests into signed curated packages;
-// - in the run's HOME, Codex's config `~/.codex/config.toml` as a person keeps it: comments, their
-//   own provider and model, a table this check knows nothing of; beside it the login file
-//   `~/.codex/auth.json`, holding a login canary, which no step may touch; no model catalog yet;
-// - a stow layout: `~/.config/codex-stow/config.toml` is a relative link to
-//   `~/dotfiles/codex/.codex/config.toml` (mode 0640), beside `keep.toml`; the catalog is
-//   selected beside the link;
-// - a chezmoi-style root: `~/.codex-root` is an absolute link to the folder
-//   `~/.local/share/chezmoi/dot_codex`, which has neither file yet;
-// - files Codex would not take: `~/broken/config.toml` is not TOML, `~/unknown/config.toml` asks
-//   pluxy's provider for the removed "chat" wire API, `~/badcat/pluxy-model-catalog.json` has no
-//   models list;
-// - bin/ goes first on the app's PATH: `x-terminal-emulator` (the first terminal Automatic picks)
-//   and `codex`, shell scripts that record their arguments, folder and environment in records/;
-//   override/codex is another copy, for the executable override, and app/codex-app stands in for
-//   the Codex App program a person names (Codex has no Linux app).
-//
-// expect.json holds what the check compares with, written out by hand here, never worked out by
-// the package's code: the paths, the link texts and every file's bytes after each step, with
-// `@KEY@` where the key goes. The catalog entry is the template of gpt-6-luna in pluxy's Codex
-// client templates (next/extensions/codex/client_models.json) with the fields this file lists by
-// hand. keys.json holds the key the check types into native key entry, made here at random. When
-// the package has not been built (its program or manifest is missing), the registry does not
-// list it and the check fails at its first step, installing it.
-
 import { generateKeyPairSync, type KeyObject, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -36,26 +7,18 @@ import { index, type Package, pack } from "./routing";
 export const CODEX = "pluxy/codex-setup";
 
 export interface Codex {
-  /** The registries file the app's config should hold. */
   registries: { name: string; url: string }[];
-  /** PLUXY_TEST_TRUST_NONCE for the app: the marker's nonce. */
   nonce: string;
-  /** The key and the login canary: neither may show in the app's output. */
   canaries: string[];
-  /** The folder to put first on the app's PATH. */
   bin: string;
 }
 
-/** Writes bytes to path, making its folder, with mode. */
 function put(path: string, bytes: string, mode = 0o644) {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, bytes);
   chmodSync(path, mode);
 }
 
-/** A stand-in program: records its arguments (one per line), its folder and its environment in
- * records/<name>.*, then `done`; a terminal then runs what follows its `-e`.
- * `--version` only prints a version and records nothing: core's setup scan asks it. */
 function standIn(path: string, records: string, name: string, terminal: boolean) {
   const r = (x: string) => `'${join(records, `${name}.${x}`)}'`;
   put(
@@ -71,15 +34,11 @@ ${terminal ? '[ "$1" = "-e" ] && shift\nexec "$@"\n' : ""}`,
   );
 }
 
-/** The models the core serves, as the window's import sends them: one with a Codex template, one
- * without. */
 const SERVED = [
   { slug: "gpt-6-luna", upstream: "gpt-6-luna" },
   { slug: "claude-fixture", upstream: "claude-fixture" },
 ];
 
-/** The values every apply in the check gives, as the window would send them (with `targets`,
- * `key` and the catalog's `models` added by the check from the import's answer). */
 const SETTINGS = {
   base_url: "http://127.0.0.1:41999",
   model: "gpt-6-luna",
@@ -87,17 +46,13 @@ const SETTINGS = {
   remote_compaction: false,
   agents: { enabled: true, max_threads: 3, model: "", effort: "low", interrupt: true },
 };
-/** What the window changes in the imported model before Apply. */
 const EDITS = { display_name: "Luna via pluxy", context_window: 200000 };
 
-/** The provider and subagent tables an apply of SETTINGS writes, after the person's tables. */
 const PROVIDER =
   '[model_providers.pluxy]\nname = "pluxy"\nbase_url = "http://127.0.0.1:41999/v1"\nwire_api = "responses"\nexperimental_bearer_token = "@KEY@"\n';
 const AGENTS =
   '[agents]\nenabled = true\ninterrupt_message = true\nmax_concurrent_threads_per_session = 3\ndefault_subagent_reasoning_effort = "low"\n';
 
-/** The catalog an apply writes: gpt-6-luna's template, the fields a new entry takes, by hand, in
- * the template's order, with the window's edits and the approval model. */
 function catalog(next: string): string {
   const all = JSON.parse(readFileSync(join(next, "extensions", "codex", "client_models.json"), "utf8"));
   const t = all.models.find((m: { slug: string }) => m.slug === "gpt-6-luna");
@@ -119,7 +74,6 @@ function catalog(next: string): string {
     supports_image_detail_original: t.supports_image_detail_original,
     context_window: EDITS.context_window,
     max_context_window: t.max_context_window,
-    // auto_compact_token_limit is null in the template and blank in the form: left out.
     experimental_supported_tools: t.experimental_supported_tools,
     input_modalities: t.input_modalities,
     supports_search_tool: t.supports_search_tool,
@@ -131,7 +85,6 @@ function catalog(next: string): string {
   return `${JSON.stringify({ models: [entry] }, null, 2)}\n`;
 }
 
-/** The files and links in home, and what the check expects of them, by hand. */
 function configs(home: string, next: string, login: string) {
   const codex = join(home, ".codex");
   const config = join(codex, "config.toml");
@@ -217,13 +170,9 @@ function configs(home: string, next: string, login: string) {
       unknown: unknownBytes,
       badcat_config: badcatConfig,
       badcat_catalog: badcatCatalog,
-      // An applied config.toml made into one Codex would not take (an unclosed table header).
       corrupt: ["[future_table]\n", "[future_table\n"],
       stow: stowOriginal,
       catalog: catalog(next),
-      // The model and provider change in place, the comment on the model stays, the catalog
-      // setting joins the top-level keys; the provider table follows the person's provider, the
-      // subagent table goes last; the table this check does not know keeps its digits.
       applied:
         "# Codex, as a person keeps it\n" +
         'model = "gpt-6-luna" # their default\n' +
@@ -242,13 +191,9 @@ function configs(home: string, next: string, login: string) {
         "list = [1, 2]\n" +
         "\n" +
         AGENTS,
-      // The person's edit before Restore Backup.
       edited_policy: ['approval_policy = "on-request"', 'approval_policy = "never"'],
-      // Their edits before Clear: their own model, and a setting of their own in pluxy's provider.
       edited_model: ['model = "gpt-6-luna"', 'model = "their-model"'],
       edited_retries: ['wire_api = "responses"\n', 'wire_api = "responses"\nstream_max_retries = 7\n'],
-      // Clear after both edits: the values Apply wrote go (their provider comes back), their model
-      // and their setting stay; the catalog Apply made, untouched, goes.
       cleared:
         "# Codex, as a person keeps it\n" +
         'model = "their-model" # their default\n' +
@@ -276,11 +221,8 @@ function configs(home: string, next: string, login: string) {
         PROVIDER +
         "\n" +
         AGENTS,
-      // Files the root did not have, made.
       root_applied: `${head("gpt-6-luna")}\n${PROVIDER}\n${AGENTS}`,
     },
-    // The backup browser's step, from the cleared config: the person's edit after a Manual Backup
-    // and the settings a restore of it changes, by name (never a value).
     backups: {
       edit: ['approval_policy = "on-request"', 'approval_policy = "pluxy-policy-canary"'],
       diff: [{ path: ["approval_policy"], restore: "changes" }],
@@ -289,7 +231,6 @@ function configs(home: string, next: string, login: string) {
   };
 }
 
-/** The package whose manifest is at manifest and program at program, to pack, when both exist. */
 function packed(manifest: string, program: string): [Package, string] | undefined {
   if (!existsSync(manifest) || !existsSync(program)) return undefined;
   const m = JSON.parse(readFileSync(manifest, "utf8"));
@@ -304,9 +245,6 @@ function packed(manifest: string, program: string): [Package, string] | undefine
   ];
 }
 
-/** Builds the fixtures in root and the files in home (the app's HOME): tool and toolManifest
- * (the built pluxy/codex-setup and its pluxy-extension.json), execution and executionManifest
- * likewise; next is the next/ folder (for the Codex client templates). */
 export function buildCodexFixtures(
   root: string,
   home: string,

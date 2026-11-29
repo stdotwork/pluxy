@@ -1,5 +1,3 @@
-// The update scenario's check that each stage ran as a process of its own (native/update-cases.ts):
-// it goes by the value each process made at its start, since a process id is reused.
 import { describe, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -19,7 +17,6 @@ describe("each stage is a process of its own", () => {
   });
 
   test("passes when a later process was given an earlier one's id", () => {
-    // The Windows failure that made this check go by more than the id: stages 1 and 3 had 7832.
     expect(
       stagesAreProcesses([
         { pid: 7832, run: hex("a") },
@@ -117,8 +114,6 @@ describe("start time of a process", () => {
   test.skipIf(process.platform !== "linux")(
     "reads field 22 when the command holds spaces and brackets",
     async () => {
-      // The kernel's own line for this process: the command name field is unchanged, so the value
-      // matches what a direct parse of the whole line gives.
       const stat = readFileSync("/proc/self/stat", "utf8");
       const after = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
       expect(await startOf(process.pid)).toBe(after[19]);
@@ -128,8 +123,6 @@ describe("start time of a process", () => {
 });
 
 describe("reading a start time", () => {
-  // The session serves the update feed from its own process: while a system tool runs (a cold
-  // PowerShell took close to 20 s on a loaded Windows runner), the feed must still answer.
   test.skipIf(process.platform === "win32")("leaves this process free while the tool runs", async () => {
     let ticks = 0;
     const timer = setInterval(() => ticks++, 50);

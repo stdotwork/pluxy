@@ -1,31 +1,3 @@
-// Fixtures for the native test's check of the Claude Code setup and launcher
-// (src-tauri/src/claude_code_native.rs), the shared acceptance flow of an integration:
-//
-// - pluxy/claude-code (next/app-tools/claude-code, which run.ts builds) and pluxy/execution (the
-//   real execution program), packed with their own manifests into signed curated packages;
-// - in the run's HOME, Claude Code's user settings `~/.claude/settings.json` as a person keeps
-//   it: its `$schema`, permissions, an `env` with their own API key and timeout, their model and a
-//   setting this check knows nothing of; beside it the login files `~/.claude/.credentials.json`
-//   and `~/.claude.json`, holding a login canary, which no step may touch;
-// - a stow layout: `~/.config/claude-stow/settings.json` is a relative link to
-//   `~/dotfiles/claude/.claude/settings.json` (mode 0640, which an apply makes 0600, as it
-//   makes the user settings' 0644), beside `keep.json`;
-// - a chezmoi-style root: `~/.claude-root` is an absolute link to the folder
-//   `~/.local/share/chezmoi/dot_claude`, which has no settings.json yet;
-// - for the backup browser's step, the person's edits after a Manual Backup and the diff a restore
-//   of it shows, by hand;
-// - settings Claude Code would not take as its own: `~/unknown/settings.json` names another
-//   schema, `~/broken/settings.json` is not strict JSON (it has a comment);
-// - bin/ goes first on the app's PATH: `x-terminal-emulator` (the first terminal Automatic picks)
-//   and `claude`, shell scripts that record their arguments, folder and environment in
-//   records/; override/claude is another copy, for the executable override.
-//
-// expect.json holds what the check compares with, written out by hand here, never worked out by
-// the package's code: the paths, the link texts and every file's bytes after each step, with
-// `@KEY@` where the key goes. keys.json holds the key the check types into native key entry, made
-// here at random. When the package has not been built (its program or manifest is missing), the
-// registry does not list it and the check fails at its first step, installing it.
-
 import { generateKeyPairSync, type KeyObject, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -35,26 +7,18 @@ import { index, type Package, pack } from "./routing";
 export const CLAUDE_CODE = "pluxy/claude-code";
 
 export interface ClaudeCode {
-  /** The registries file the app's config should hold. */
   registries: { name: string; url: string }[];
-  /** PLUXY_TEST_TRUST_NONCE for the app: the marker's nonce. */
   nonce: string;
-  /** The key and the login canary: neither may show in the app's output. */
   canaries: string[];
-  /** The folder to put first on the app's PATH. */
   bin: string;
 }
 
-/** Writes bytes to path, making its folder, with mode. */
 function put(path: string, bytes: string, mode = 0o644) {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, bytes);
   chmodSync(path, mode);
 }
 
-/** A stand-in program: records its arguments (one per line), its folder and its environment in
- * records/<name>.*, then `done`; a terminal then runs what follows its `-e`.
- * `--version` only prints a version and records nothing: core's setup scan asks it. */
 function standIn(path: string, records: string, name: string, terminal: boolean) {
   const r = (x: string) => `'${join(records, `${name}.${x}`)}'`;
   put(
@@ -70,8 +34,6 @@ ${terminal ? '[ "$1" = "-e" ] && shift\nexec "$@"\n' : ""}`,
   );
 }
 
-/** The values every apply in the check gives, as the window would send them (with `targets` and
- * `key` added by the check). */
 const SETTINGS = {
   base_url: "http://127.0.0.1:41999",
   opus: "claude-opus-5-5",
@@ -89,8 +51,6 @@ const SETTINGS = {
   disable_auto_compact: false,
 };
 
-/** The `env` entries an apply of SETTINGS adds, in the order the package writes them, indented
- * for an `env` object at the top level. Fable is empty, so it follows Sonnet. */
 const MANAGED_ENV = [
   '"ANTHROPIC_BASE_URL": "http://127.0.0.1:41999"',
   '"ANTHROPIC_AUTH_TOKEN": "@KEY@"',
@@ -118,12 +78,10 @@ const MANAGED_ENV = [
   '"DISABLE_AUTO_COMPACT": "0"',
 ];
 
-/** An `env` object at the top level with these entries first, then the managed ones. */
 function env(first: string[]): string {
   return `  "env": {\n${[...first, ...MANAGED_ENV].map((l) => `    ${l}`).join(",\n")}\n  }`;
 }
 
-/** The files and links in home, and what the check expects of them, by hand. */
 function configs(home: string, login: string) {
   const claude = join(home, ".claude");
   const settings = join(claude, "settings.json");
@@ -162,7 +120,6 @@ function configs(home: string, login: string) {
   symlinkSync(chezmoi, rootLink);
   put(unknown, unknownBytes);
   put(broken, brokenBytes);
-  // The Tools check's file: the person's own setting, which the page's apply keeps.
   const toolsFile = join(home, "tools", "settings.json");
   const toolsBytes = '{\n  "env": {\n    "API_TIMEOUT_MS": "1"\n  }\n}\n';
   put(toolsFile, toolsBytes);
@@ -177,7 +134,6 @@ function configs(home: string, login: string) {
     root: { link: rootLink, text: chezmoi, file: join(chezmoi, "settings.json") },
     unknown,
     broken,
-    // The Tools check's file.
     tools: {
       settings: toolsFile,
     },
@@ -191,8 +147,6 @@ function configs(home: string, login: string) {
       broken: brokenBytes,
       tools: toolsBytes,
       stow: stowOriginal,
-      // The person's API key goes (it would win over the bearer token), their timeout stays, the
-      // startup model replaces theirs, the setting the check does not know keeps its digits.
       applied:
         '{\n  "$schema": "https://json.schemastore.org/claude-code-settings.json",\n' +
         '  "permissions": {\n    "allow": [\n      "Bash(npm run lint)"\n    ]\n  },\n' +
@@ -200,29 +154,18 @@ function configs(home: string, login: string) {
         '  "model": "opus",\n' +
         '  "futureSetting": {\n    "nested": [\n      1,\n      2.50,\n      12345678901234567890\n    ]\n  },\n' +
         tail,
-      // The person's edit of the applied file: their timeout.
       edited_timeout: ['"API_TIMEOUT_MS": "1200000"', '"API_TIMEOUT_MS": "600000"'],
-      // Their own model, too.
       edited_model: ['"model": "opus"', '"model": "fable"'],
-      // Clear after both edits: the managed values go, their API key comes back (last, after the
-      // keys the file has now), their timeout and model stay.
       cleared:
         '{\n  "$schema": "https://json.schemastore.org/claude-code-settings.json",\n' +
         '  "permissions": {\n    "allow": [\n      "Bash(npm run lint)"\n    ]\n  },\n' +
         '  "env": {\n    "API_TIMEOUT_MS": "600000",\n    "ANTHROPIC_API_KEY": "fixture-own-api-key"\n  },\n' +
         '  "model": "fable",\n' +
         '  "futureSetting": {\n    "nested": [\n      1,\n      2.50,\n      12345678901234567890\n    ]\n  }\n}\n',
-      // The applied file made into one Claude Code would not take: a comment, which Clear refuses
-      // and Restore Backup undoes (back to `cleared`, the file before that apply).
       corrupt: ["{\n", "{\n  // a comment Claude Code would refuse\n"],
       stow_applied: `{\n${env(['"API_TIMEOUT_MS": "1"'])},\n  "model": "opus",\n${tail}`,
-      // A file the root did not have, created.
       root_applied: `{\n${env([])},\n  "model": "opus",\n${tail}`,
     },
-    // The backup browser's step (backups_native.rs), from the cleared settings: the person's
-    // edits after a Manual Backup, the diff a restore of it shows (setting names in the backup's
-    // order, then those only the file has now; never a value), and the values of the files no
-    // answer and no file in the tool's own data may hold.
     backups: {
       edits: [
         ['"API_TIMEOUT_MS": "600000"', '"API_TIMEOUT_MS": "900000"'],
@@ -238,7 +181,6 @@ function configs(home: string, login: string) {
   };
 }
 
-/** The package whose manifest is at manifest and program at program, to pack, when both exist. */
 function packed(manifest: string, program: string): [Package, string] | undefined {
   if (!existsSync(manifest) || !existsSync(program)) return undefined;
   const m = JSON.parse(readFileSync(manifest, "utf8"));
@@ -253,9 +195,6 @@ function packed(manifest: string, program: string): [Package, string] | undefine
   ];
 }
 
-/** Builds the fixtures in root and the files in home (the app's HOME): tool and toolManifest
- * (the built pluxy/claude-code and its pluxy-extension.json), execution and executionManifest
- * likewise. */
 export function buildClaudeCodeFixtures(
   root: string,
   home: string,

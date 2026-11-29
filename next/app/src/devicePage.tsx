@@ -1,13 +1,3 @@
-// The app's page for add-ons on this computer: pages and coding-tool add-ons installed here, apart
-// from pluxy's own extensions. The person installs one from a file they choose in the native file
-// chooser or from a source named in device-registries.json, and turns it on or off, goes back to
-// the copy before, or removes it. An add-on is Unverified unless pluxy's own publisher key signed
-// it; only a verified one may be a coding-tool add-on, which runs as the person and is turned on
-// only through a native confirmation. A verified page add-on's use of coding-tool add-ons
-// (tool access) is allowed only through a native confirmation too, and can be taken back here. A
-// page add-on whose publisher the person approved can be given files and folders it declares; each
-// one asks natively.
-
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Phases } from "../../ui/kit/parts";
@@ -140,7 +130,6 @@ const trustBadge = (p: DevicePackage) =>
 const stateBadge = (p: DevicePackage) =>
   p.enabled ? <Badge tone="ok">{t("on")}</Badge> : <Badge tone="muted">{t("off")}</Badge>;
 
-/** Digest, formats, operations, imports and exports: every fact stays one click away. */
 function technicalFacts(r: DeviceRelease, p: DevicePackage): [string, ComponentChildren][] {
   return [
     [t("version"), <span class="mono">{r.version}</span>],
@@ -190,12 +179,10 @@ function technicalFacts(r: DeviceRelease, p: DevicePackage): [string, ComponentC
   ];
 }
 
-/** What a page add-on may be given: who published it, and each file or folder it asks for. */
 function Files(props: { p: DevicePackage }) {
   const { p } = props;
   const grants = useLoad(access.list);
   const act = useAction(grants.reload);
-  // Only a signature Access may use is offered for approval and grants (src-tauri/src/device.rs).
   const signer = p.active.signer?.access ? p.active.signer : null;
   if (p.active.declared.length === 0) return null;
   const mine = (grants.data?.grants ?? []).filter((g) => g.package === p.id);
@@ -264,7 +251,6 @@ function Files(props: { p: DevicePackage }) {
   );
 }
 
-/** The chosen add-on, under the list: what it is, what it may do, and what the person can do with it. */
 function AddonDetail(props: { p: DevicePackage; onClose: () => void; onChanged: () => void }) {
   const { p } = props;
   const ref = useRef<HTMLElement>(null);
@@ -354,7 +340,6 @@ interface Offer {
   installed?: DevicePackage;
 }
 
-/** What the sources offer that is not installed, or is installed from there and has a newer version. */
 function Available(props: {
   registries: Loaded<DeviceRegistry[]>;
   installed: DevicePackage[];
@@ -365,7 +350,7 @@ function Available(props: {
   const offers: Offer[] = [];
   for (const r of registries.data ?? []) {
     for (const p of r.packages) {
-      const latest = p.versions[0]; // the one an install without a version takes
+      const latest = p.versions[0];
       const installed = props.installed.find((i) => i.id === p.id);
       const current = installed?.source.kind === "registry" && installed.source.name === r.name;
       if (!latest || (installed && (!current || installed.active.version === latest))) continue;

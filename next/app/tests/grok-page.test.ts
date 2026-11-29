@@ -1,5 +1,3 @@
-// The Grok Build page's form logic (src/grokForm.ts): the catalog it starts
-// from, and every reason Connect is held.
 import { describe, expect, test } from "bun:test";
 import { heldOf, MODELS_MAX, modelOf, type Row, rowsOf, withServed } from "../src/grokForm";
 
@@ -56,10 +54,8 @@ describe("Connect", () => {
     expect(heldOf([row("x".repeat(241))], "x".repeat(241))).toEqual(["text"]);
     expect(heldOf([{ model: "a", name: "A\u0000", window: 1000, on: true }], "a")).toEqual(["text"]);
     expect(heldOf([{ model: "a", name: "x".repeat(241), window: 1000, on: true }], "a")).toEqual(["text"]);
-    // A name with spaces is fine; only the ID is bare.
     expect(heldOf([{ model: "a", name: "Model A", window: 1000, on: true }], "a")).toEqual([]);
     expect(heldOf([row("a"), row("a ")], "a")).toEqual(["twice"]);
-    // A row turned off is not written, so it holds nothing.
     expect(heldOf([row("a"), row("a b", false)], "a")).toEqual([]);
   });
 

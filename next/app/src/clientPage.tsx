@@ -1,11 +1,3 @@
-// What the coding-tool pages (Claude Code, Claude Desktop, Codex, Grok Build, Hermes Agent, Oh My
-// Pi, OpenCode, Pi) share, so a fix to one is a fix to all. Each page takes its whole frame from
-// here: the add-on, the reading of the settings file pinned to the file shown (usePreview), the
-// one-press Connect that makes a key named for the tool (keyFor, client_key_capture), the head that
-// says how the tool stands and what to press (ToolHead, ToolTop), the model fields (ModelInput,
-// DefaultModel, Unserved), the Start section (StartSection), and the collapsed settings file, key
-// and backups (FileKeyBackups).
-
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import type { SetupClient } from "../../ui/kit/api";
@@ -101,20 +93,13 @@ const t = strings("toolPage", {
   restoreNote: "Puts the file back as it was before pluxy first changed it.",
 });
 
-// ---- the key ---------------------------------------------------------------------------------
-
-/** A vault secret as vault_secrets lists it: never its value. */
 export interface Secret {
   id: string;
   label: string;
-  /** When it was kept, in milliseconds. */
   created?: number;
-  /** Set for a key the app made or checked: the add-on it may be given to, the pluxy it belongs
-   * to (its address as the app reaches it), pluxy's ID of it and its masked form. */
   client_key?: { client: string; core?: { mode?: string; origin: string }; key_id?: string; masked?: string };
 }
 
-/** An address's origin (scheme, host and port), or the text itself when it is not a URL. */
 export function originOf(address: string | undefined | null): string | undefined {
   if (!address) return undefined;
   try {
@@ -124,9 +109,6 @@ export function originOf(address: string | undefined | null): string | undefined
   }
 }
 
-/** The keys a tool's page can use with the pluxy at address: keys bound to add-on pkg and to
- * that pluxy, and plain secrets the person entered. A key bound to another add-on or another
- * pluxy is left out: the app would refuse to give it. */
 export function usableKeys(
   pkg: string,
   address: string | undefined,
@@ -140,11 +122,6 @@ export function usableKeys(
   });
 }
 
-/**
- * The key Connect sends: the one the person chose, while it can still be used here, else the
- * newest key bound to this add-on and this pluxy. A plain secret is used only when chosen.
- * Undefined when there is none: Connect then makes one (client_key_capture).
- */
 export function keyFor(
   pkg: string,
   address: string | undefined,
@@ -156,31 +133,17 @@ export function keyFor(
   return usable.find((s) => s.id === chosen) ?? bound.sort((a, b) => (b.created ?? 0) - (a.created ?? 0))[0];
 }
 
-/** Whether the app made key for the tool called tool (it carries exactly the tool's name), or the
- * person entered it. */
 export const keyMadeFor = (key: Secret, tool: string) => !!key.client_key && key.label === tool;
 
-/** Whether a native call's error is the person's cancel of its confirmation, which stops quietly. */
 export const cancelled = (e: string | undefined) => !!e && (e === "cancelled" || e.startsWith("cancelled:"));
 
-/** Whether an add-on turn-on or install confirmation was answered No, which stops quietly. */
 export const answeredNo = (e: string | undefined) =>
   cancelled(e) || !!e?.startsWith("native enable cancelled;");
 
-/** A native error as the second sentence of a line: its first letter a capital (pluxy keeps its
- * own lower-case name). */
 export const sentence = (s: string) => (s.startsWith("pluxy") ? s : s.charAt(0).toUpperCase() + s.slice(1));
 
-/** What a restore refuses with when pluxy never changed the files. */
 const NOT_APPLIED = "is not applied to these targets";
 
-// ---- the add-on ------------------------------------------------------------------------------
-
-/**
- * How an add-on (a tool package on this device) stands for a page: on, missing, off (installed
- * but turned off, or not yet allowed for this release), or paused by safe mode. loading until the
- * catalog is read; unread when it could not be read, so nothing about the add-on is known.
- */
 export type AddonState = "loading" | "unread" | "on" | "missing" | "off" | "safe";
 
 export function addonState(catalog: DeviceCatalog | undefined, pkg: string): AddonState {
@@ -192,9 +155,6 @@ export function addonState(catalog: DeviceCatalog | undefined, pkg: string): Add
   return "on";
 }
 
-/** This device's catalog, read again when the native side says it changed. unread: its last read
- * failed, so nobody knows whether an add-on is on, even when an older read said it was; again: an
- * older read is what failed to be read again. */
 function useCatalog() {
   const catalog = useLoad(() => device.list().then(plainReply));
   useDeviceChanged(catalog.reload);
@@ -202,9 +162,6 @@ function useCatalog() {
   return { catalog, data: unread ? undefined : catalog.data, unread, again: unread && !!catalog.data };
 }
 
-// ---- how the tool stands ---------------------------------------------------------------------
-
-/** What a tool's add-on reads back of its settings file. */
 export interface ReadBack {
   state: "configured" | "not-configured" | "needs-update" | "refused";
   reason?: string;
@@ -212,7 +169,6 @@ export interface ReadBack {
   key_set?: boolean;
 }
 
-/** A pinned file of a preview, passed back as it is to every write. */
 export interface Pin {
   selected: string;
   target: string;
@@ -220,17 +176,11 @@ export interface Pin {
   [k: string]: unknown;
 }
 
-/** What every add-on's preview gives: the pinned files and whether pluxy changed them. */
 export interface ToolPreview {
   targets: Pin[];
   applied: boolean;
 }
 
-/**
- * Whether the tool is installed, as far as anyone can tell: settings that are set up or refused
- * mean it is (there are settings to read); otherwise what pluxy's own look at this computer found
- * (found), or undefined when nobody looked.
- */
 export function installedOf(
   found: boolean | undefined,
   state: ReadBack["state"] | undefined,
@@ -239,15 +189,11 @@ export function installedOf(
   return found;
 }
 
-/** K3's state for a reading: the word the head and the Tools list show (states.ts, "tool"). */
 export function readingState(found: boolean | undefined, settings: ReadBack): string {
   const installed = installedOf(found, settings.state);
   return toolState({ installed: installed === true, state: settings.state }, installed === undefined);
 }
 
-// ---- the three tools pluxy does not scan -------------------------------------------------------
-
-/** A tool row for a tool whose settings only the app can read, with ToolRow's props. */
 export interface ExtraTool {
   client: SetupClient;
   unchecked: boolean;
@@ -265,15 +211,6 @@ const EXTRA = [
   { id: "hermes", name: "Hermes Agent", pkg: "pluxy/hermes-setup", config: "~/.hermes/config.yaml" },
 ] as const;
 
-/**
- * Claude Desktop, Grok Build and Hermes Agent as the Tools list shows them in the app. Each
- * add-on that is on reads its tool's default settings (preview); a reading that has settings in
- * it (configured, needs update, refused) also says the tool is installed. With no other look, a
- * reading of nothing set up, or no reading at all (the add-on missing, off or paused, or the read
- * failing), is marked unchecked: nobody can say whether the tool is there. found is pluxy's own
- * look at this computer (GET /setup, only when pluxy runs here): it says whether a tool with
- * nothing set up is installed, and gives its version.
- */
 export async function readExtraTools(
   catalog: DeviceCatalog | undefined,
   found?: SetupClient[],
@@ -315,26 +252,11 @@ export async function readExtraTools(
   );
 }
 
-// ---- the page's state and its writes ---------------------------------------------------------
-
 let tickets = 0;
-/** A fresh ticket for a write's program_call, so program_cancel can withdraw it. */
 const newTicket = () => `tool-page-${Date.now().toString(36)}-${++tickets}`;
 
-/** A call to the page's add-on, in the page's environment. */
 export type ToolCall = <T>(op: string, input: Record<string, unknown>) => Promise<Reply<T>>;
 
-/**
- * Everything a tool page knows and does, apart from its own settings: its add-on and the
- * launcher's, the pluxy it is connected to, the reading of the file it shows (read as the page
- * opens, when that is the default file; a reading answering for another file is dropped), the
- * keys, the models pluxy serves, and the writes, each of which opens the add-on's confirmation.
- *
- * pkg is the add-on, name the tool's plain name (the key Connect makes carries it), scan the
- * tool's ID in pluxy's look at this computer. selection is what the page sends to read the file it
- * shows ({} for the default), isDefault whether that is the default file, canRead whether it can
- * be read as typed. settings picks the reading out of a preview; onRead fills the page's form.
- */
 export function useToolSetup<P extends ToolPreview>(o: {
   pkg: string;
   name: string;
@@ -357,16 +279,12 @@ export function useToolSetup<P extends ToolPreview>(o: {
   const core = conn?.signed_in ? conn.target : undefined;
   const secrets = useLoad(() => nativeReply<{ secrets?: Secret[] }>("vault_secrets"));
   const [chosen, setChosen] = useState("");
-  // The key Connect made last, until the vault's list has it: a second press meanwhile uses it
-  // instead of making another.
   const [made, setMade] = useState<Secret>();
   const listed = secrets.data?.secrets;
   const known = made && !listed?.some((k) => k.id === made.id) ? [...(listed ?? []), made] : listed;
   const keys = usableKeys(o.pkg, core, known);
   const key = keyFor(o.pkg, core, known, chosen);
-  // The models pluxy's accounts serve, read once as the page opens.
   const served = useLoad(() => api.servedModels());
-  // pluxy's own look at this computer: only when pluxy runs here, and for this computer's files.
   const [scan, setScan] = useState<SetupClient>();
   const local = !!conn && conn.mode !== "remote";
   useEffect(() => {
@@ -388,7 +306,6 @@ export function useToolSetup<P extends ToolPreview>(o: {
   const call: ToolCall = (op, input) =>
     nativeReply("program_call", { package: o.pkg, op, input, ...environment });
 
-  // ---- the reading
   const selected = JSON.stringify([o.env?.mode ?? null, o.env?.selection ?? null, o.selection]);
   const { preview, readFor, isCurrent } = usePreview<P>(selected);
   const [readingKey, setReadingKey] = useState<string>();
@@ -410,9 +327,6 @@ export function useToolSetup<P extends ToolPreview>(o: {
   };
   const connKnown = conn !== undefined;
   const pending = !!o.env?.pending;
-  // The default file is read once each time it is shown: as the page opens, in another
-  // environment, and again when the person comes back to it from another file. A reload of what
-  // the environment section knows reads nothing again.
   const autoRead = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (!o.isDefault) autoRead.current = undefined;
@@ -422,16 +336,10 @@ export function useToolSetup<P extends ToolPreview>(o: {
   }, [connKnown, addon, pending, selected]);
   const reading = readingKey === selected;
   const failed = readError?.key === selected ? readError.message : undefined;
-  // A reading kept from before a read of the same file failed: it may be out of date, so writes
-  // wait for a good one.
   const stale = !!preview && failed !== undefined;
   const settings = preview ? o.settings(preview) : undefined;
   const state = settings ? readingState(found?.installed, settings) : undefined;
 
-  // ---- the writes: one at a time, each answered in the add-on's confirmation. A write goes to the
-  // file the page shows as it is sent; while it waits, the file and environment choices are locked
-  // (locked), and leaving the page withdraws a confirmation still open (each write call carries a
-  // ticket that program_cancel cancels).
   const live = useRef(true);
   const tickets = useRef(new Set<string>());
   useEffect(() => {
@@ -443,7 +351,6 @@ export function useToolSetup<P extends ToolPreview>(o: {
       open.clear();
     };
   }, []);
-  /** A call that writes: cancelled with its confirmation if the page goes away first. */
   const writeCall: ToolCall = async (op, input) => {
     const ticket = newTicket();
     tickets.current.add(ticket);
@@ -453,7 +360,6 @@ export function useToolSetup<P extends ToolPreview>(o: {
       tickets.current.delete(ticket);
     }
   };
-  /** Whether the page is still open on the file it showed when a write began at. */
   const still = (at: string) => live.current && isCurrent(at);
   const [working, setWorking] = useState<string>();
   const [outside, setOutside] = useState(false);
@@ -461,7 +367,6 @@ export function useToolSetup<P extends ToolPreview>(o: {
   const [done, setDone] = useState(false);
   const [kept, setKept] = useState(false);
   const busyNow = useRef(false);
-  /** Runs one write; step gives the error to show, or nothing (done, or cancelled quietly). */
   const run = async (name: string, step: () => Promise<string | undefined>) => {
     if (busyNow.current) return;
     busyNow.current = true;
@@ -475,14 +380,12 @@ export function useToolSetup<P extends ToolPreview>(o: {
     setWorking(undefined);
     if (out) setError(out);
   };
-  /** A reply's failure as the page shows it: undefined when it worked, "" for a cancel. */
   const failure = (r: Reply<unknown>, map?: (m: string) => string): string | undefined => {
     if (!r.error) return undefined;
     const m = r.error.message;
     if (cancelled(m)) return "";
     return map ? map(m) : m;
   };
-  /** Connect, Update and Save: a key for the tool when it has none here, then its settings. */
   const connect = (input: Record<string, unknown>) =>
     run("connect", async () => {
       const at = selected;
@@ -502,8 +405,6 @@ export function useToolSetup<P extends ToolPreview>(o: {
         setMade(capture.body);
         setChosen(id);
         secrets.reload();
-        // The person may have left the page while the key was being made: the settings shown
-        // when Connect was pressed are no longer the ones on screen, so nothing is written.
         if (!still(at)) {
           setKept(true);
           return undefined;
@@ -532,8 +433,6 @@ export function useToolSetup<P extends ToolPreview>(o: {
       load();
       return undefined;
     });
-  /** A write of the page's own (Claude Desktop's folder), made with the call it is given (which
-   * carries a ticket); after runs once it worked, while the page still shows the same file. */
   const write = (name: string, step: (call: ToolCall) => Promise<Reply<unknown>>, after: () => void = load) =>
     run(name, async () => {
       const at = selected;
@@ -561,7 +460,6 @@ export function useToolSetup<P extends ToolPreview>(o: {
       return failure(r);
     });
   const busy = !!working || reading || outside;
-  // Why Connect, Update or Save cannot be pressed now, apart from the page's own form.
   const blocked = connKnown && !core ? [t("noPluxy")] : [];
 
   return {
@@ -573,7 +471,6 @@ export function useToolSetup<P extends ToolPreview>(o: {
     launcher,
     retryAddons: catalog.reload,
     addonsError: unread ? catalog.error : undefined,
-    /** The add-on list was read before, and reading it again failed. */
     addonsAgain: again,
     turnOn,
     conn,
@@ -597,13 +494,8 @@ export function useToolSetup<P extends ToolPreview>(o: {
     isDefault: o.isDefault,
     working,
     busy,
-    /** A write or its confirmation is under way (the page's own, or the backups'): the file and
-     * environment choices are locked until it ends. */
     locked: !!working || outside,
-    /** The backups tell the page while one of their writes waits. */
     setOutside,
-    /** Whether a write can start: the add-on on, a reading of the file shown, not out of date,
-     * nothing under way. */
     writable: addon === "on" && !busy && !!preview && !stale && !o.env?.pending,
     blocked,
     error,
@@ -619,13 +511,6 @@ export function useToolSetup<P extends ToolPreview>(o: {
 
 export type ToolSetup = ReturnType<typeof useToolSetup>;
 
-// ---- the head --------------------------------------------------------------------------------
-
-/**
- * The top of a tool's page: its name, its state in K3's words, one muted line of facts, the lines
- * that say what is going on, and the actions for the state. Every page fills it the same way
- * (ToolTop), so the same state reads and acts the same on each.
- */
 export function ToolHead(props: {
   tool?: string;
   name: string;
@@ -659,7 +544,6 @@ export function ToolHead(props: {
   );
 }
 
-/** A link that looks like a button: to Add-ons, where the tool's add-on is missing. */
 export function LinkButton(props: { href: string; primary?: boolean; children: ComponentChildren }) {
   return (
     <a class="btn" data-part="button" data-variant={props.primary ? "primary" : "quiet"} href={props.href}>
@@ -668,15 +552,6 @@ export function LinkButton(props: { href: string; primary?: boolean; children: C
   );
 }
 
-/**
- * The head of a page on the shared parts, from its setup s: start is the page's Start, facts the
- * tool's own facts (its version), paths the files the page shows (masked in privacy mode, after
- * the facts and in the lines that name them), held the reasons the page's form holds Connect
- * (each a line), form the settings Connect writes. failedRead gives the page's own words and
- * button for a read that failed in a way it knows (Claude Desktop's missing folder); lines adds
- * the page's own. connectLabel names Connect and Update when the write does more than connect
- * (Pi's Install plugin, which installs the plugin first).
- */
 export function ToolTop(props: {
   s: ToolSetup;
   start?: Start;
@@ -692,7 +567,6 @@ export function ToolTop(props: {
   const shown = useShown();
   const tool = s.name;
   const path = props.paths.map(shown.path).join(", ");
-  // Every reason Connect, Update or Save is held, each said where the button is.
   const held = [...s.blocked, ...(props.held ?? [])];
   const busy = s.busy || !!s.env?.pending;
   const canWrite = s.writable && !!s.core;
@@ -832,7 +706,6 @@ export function ToolTop(props: {
       actions.push(connectButton(props.connectLabel ?? t("connect", { tool })));
     }
     if (s.stale) {
-      // The reading shown may be out of date: it says so, and only reading again is offered.
       lines.push(
         <Notice key="stale" tone="danger">
           {t("stale", { tool, reason: sentence(shown.text(s.failed ?? "")) })}
@@ -878,8 +751,6 @@ export function ToolTop(props: {
   );
 }
 
-// ---- sections and rows -------------------------------------------------------------------------
-
 export function Section(props: {
   title: string;
   subtitle?: string;
@@ -900,7 +771,6 @@ export function Section(props: {
   );
 }
 
-/** Save, in the head of the section whose settings the person edited, while the tool is connected. */
 export function SaveButton(props: {
   s: ToolSetup;
   dirty: boolean;
@@ -909,7 +779,6 @@ export function SaveButton(props: {
 }) {
   const { s } = props;
   if (s.settings?.state !== "configured" || !props.dirty) return null;
-  // Every reason Save is held, said beside it (the head says why for Connect and Update).
   const held = s.stale ? [] : [...s.blocked, ...(props.held ?? [])];
   return (
     <span class="tool-save">
@@ -930,7 +799,6 @@ export function SaveButton(props: {
   );
 }
 
-/** A whole number field, one size on every page; with blank, an empty field is null. */
 export function NumberInput(props: {
   id?: string;
   label: string;
@@ -961,11 +829,9 @@ export function NumberInput(props: {
   );
 }
 
-/** The model names pluxy's accounts serve, or undefined until they are read. */
 export const servedNames = (s: ToolSetup): Set<string> | undefined =>
   s.served.data?.models ? new Set(s.served.data.models.map((m) => m.id)) : undefined;
 
-/** The models pluxy serves and more, for model fields to suggest (an input's list). */
 export function ModelList(props: { id: string; s: ToolSetup; more?: readonly string[] }) {
   const names = [...(props.s.served.data?.models.map((m) => m.id) ?? []), ...(props.more ?? [])];
   return (
@@ -1097,14 +963,6 @@ export function Unserved(props: { model: string; served: Set<string> | undefined
   return <small class="tool-unserved">{t(key, { model: shown.text(model) })}</small>;
 }
 
-// ---- Start -------------------------------------------------------------------------------------
-
-/**
- * What starting a tool needs: the folder (when it starts in one), the program to start instead of
- * the tool's own (in Settings file, key and backups), the terminal, and the launch itself. client
- * is the name the launcher keeps recent folders under (the tool's CLIENT); recipe is what the
- * add-on is asked for its plain start (Codex's names its target).
- */
 export function useStart(o: {
   s: ToolSetup;
   client: string;
@@ -1126,7 +984,6 @@ export function useStart(o: {
   const recent = state.data?.history[historyKey(o.client, sel)] ?? [];
   const shownTerminal = keptTerminal(terminal, terminals.data?.terminals);
   const distro = sel?.wsl.distro;
-  /** Asks the add-on for the launch (recipe) and has the launcher start it with launch added. */
   const go = (recipe: Record<string, unknown>, launch: Record<string, unknown>) =>
     action.run(async () => {
       const r = await s.call<Record<string, unknown>>("recipe", recipe);
@@ -1171,11 +1028,6 @@ export function useStart(o: {
 
 export type Start = ReturnType<typeof useStart>;
 
-/**
- * The Start section, one for every tool: the folder (with the recent ones), the terminal, and
- * Start; children adds a tool's own ways to start (Codex's app and service), extra what goes
- * under (the WSL build offer). Without the Launcher add-on it says so, with the way to Add-ons.
- */
 export function StartSection(props: {
   s: ToolSetup;
   start: Start;
@@ -1271,9 +1123,6 @@ export function StartSection(props: {
   );
 }
 
-// ---- Settings file, key and backups ------------------------------------------------------------
-
-/** A path that a narrow column wraps after a slash rather than inside a name. */
 function BreakAtSlashes(props: { path: string }) {
   const parts = props.path.split(/(?<=[\\/])/);
   return (
@@ -1288,16 +1137,12 @@ function BreakAtSlashes(props: { path: string }) {
   );
 }
 
-/** A choice of where the tool's settings file is, as FileChoice shows it. */
 export interface FileOption<V extends string> {
   value: V;
   label: string;
   note?: string;
 }
 
-/** Which file: the default (with its path), or files the person names (the fields, children),
- * and Read this file. The choice is locked while a write waits (s.locked); the page locks its
- * fields the same way. */
 export function FileChoice<V extends string>(props: {
   s: ToolSetup;
   value: V;
@@ -1326,14 +1171,8 @@ export function FileChoice<V extends string>(props: {
   );
 }
 
-/** The Default choice's label. */
 export const fileDefault = () => t("fileDefault");
 
-/**
- * The collapsed part of a tool's page: which file (files), the program to start (when start is
- * given), the key, what Connect changes, Restore backup and the backups. It opens itself when the
- * file is one pluxy will not change. program is the tool's own program, which an empty field uses.
- */
 export function FileKeyBackups(props: {
   s: ToolSetup;
   start?: Start;
@@ -1431,9 +1270,6 @@ export function FileKeyBackups(props: {
   );
 }
 
-// ---- fields and the reading ---------------------------------------------------------------------
-
-/** A labelled text field: one line, or with area a few lines; list names a datalist. */
 export function Text(props: {
   label: string;
   hint?: string;
@@ -1474,24 +1310,10 @@ export function Text(props: {
   );
 }
 
-/**
- * The file preview of a client page, tied to the files its fields select. key names that selection
- * (the request the page sends to read it, with anything else that makes another file: the
- * environment); the page passes it on every render. The preview is the last one readFor took for
- * the current key, and is gone as soon as the key changes, so the page never offers a write for
- * files its fields no longer show.
- *
- * readFor(readKey, call) runs a read: readKey is the key the read was started with, and call
- * makes the request. An answer, successful or failed, for a selection the person has since left is
- * no result (an empty success), so the page shows neither its preview nor its error. isCurrent
- * says the same for a page that acts on the answer itself.
- */
 export function usePreview<P>(key: string) {
   const [held, setHeld] = useState<{ key: string; preview: P }>();
   const latest = useRef(key);
   latest.current = key;
-  // The preview shown is always the current key's; a changed key also drops what was held, so
-  // returning to the old selection does not bring the old preview back.
   useEffect(() => setHeld((h) => (h && h.key !== key ? undefined : h)), [key]);
   const isCurrent = (readKey: string) => readKey === latest.current;
   const readFor = async (readKey: string, call: () => Promise<Reply<P>>): Promise<Reply<P>> => {

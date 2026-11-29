@@ -1,7 +1,3 @@
-// The runner's side of the single-instance scenario (instances-session.ts): a native session of
-// its own (private session bus, X server and desktop services, like each mode's run in run.ts)
-// whose program is the scenario, which launches the app several times.
-
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -13,20 +9,16 @@ import { shotEnv } from "./shots";
 
 export interface InstancesRun {
   bin: string;
-  /** examples/session_probe, and the smoke AppImage: what session.ts needs. */
   probe: string;
   appImage: string;
-  /** The core program the app runs in managed mode. */
   core: string;
   identifier: string;
   timeoutMs: number;
-  /** run.ts's bookkeeping for a session that has to be stopped. */
   sessions: Set<number>;
   stopSession: (pid: number) => Promise<void>;
   removeRun: (root: string) => Promise<void>;
 }
 
-/** The scenario's problems, or `setup` when session.ts failed before the scenario could start. */
 export async function runInstances(o: InstancesRun): Promise<{ problems: string[]; setup?: string }> {
   const root = mkdtempSync(join(tmpdir(), "pluxy-inst-"));
   try {
@@ -37,8 +29,6 @@ export async function runInstances(o: InstancesRun): Promise<{ problems: string[
       JSON.stringify({ mode: "managed", core_path: o.core }),
       { mode: 0o600 },
     );
-    // The scenario closes the first's window to the tray (closing asks by default), as the
-    // runner's main checks do.
     writeFileSync(
       join(dirs.config, o.identifier, "window.json"),
       JSON.stringify({ close_behavior: "minimize-to-tray" }),
@@ -112,7 +102,6 @@ export async function runInstances(o: InstancesRun): Promise<{ problems: string[
         setup: setup.length > 0 ? setup.join("\n") : `the session ended (${end}) before it was ready`,
       };
     }
-    // Done is not enough: whatever ended the session after that (a nonzero status, a signal) fails.
     if (!done) problems.push(`the scenario ended (${end}) before it was done`);
     else if (end !== "0") problems.push(`the scenario was done but the session ended with ${end}`);
     if (problems.length > 0) console.log(`instances: the session's last lines:\n  ${log.join("\n  ")}`);
