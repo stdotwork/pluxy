@@ -1,6 +1,7 @@
 package lint
 
 import (
+	"bytes"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -8,6 +9,7 @@ import (
 	"go/token"
 	"io/fs"
 	"maps"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -66,7 +68,14 @@ func parseTree(t *testing.T, root string) []*source {
 		if !strings.HasSuffix(rel, ".go") || strings.HasSuffix(rel, "_test.go") {
 			return nil
 		}
-		src, err := parseSource(rel, p, nil)
+		text, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		if bytes.HasPrefix(text, []byte("//go:build ignore\n")) {
+			return nil
+		}
+		src, err := parseSource(rel, p, text)
 		if err != nil {
 			return err
 		}
