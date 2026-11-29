@@ -10,7 +10,7 @@ use std::fs;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LockResult, Mutex, MutexGuard, PoisonError, TryLockResult};
 use std::time::{Duration, Instant};
 use url::{Host, Url};
 
@@ -389,6 +389,95 @@ pub struct Connection {
     bundled: Option<Bundled>,
     bundled_refusal: Option<cores::BundledRefusal>,
     stopped_by_user: bool,
+    working: bool,
+    exit_during_work: bool,
+}
+
+pub struct Shared(pub(crate) Mutex<Connection>);
+
+pub type RecoveryPlan = Option<(u64, Instant)>;
+
+const BUSY: &str = "The app is starting or changing its core. Try again in a moment.";
+const LOST: &str = "A core operation ended unexpectedly. Quit and open the app again.";
+
+impl Shared {
+    pub fn new(conn: Connection) -> Shared {
+        Shared(Mutex::new(conn))
+    }
+
+    pub fn grab(&self) -> MutexGuard<'_, Connection> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn lock(&self) -> LockResult<MutexGuard<'_, Connection>> {
+        self.0.lock()
+    }
+
+    pub fn try_lock(&self) -> TryLockResult<MutexGuard<'_, Connection>> {
+        self.0.try_lock()
+    }
+
+    pub fn long<R>(
+        &self,
+        f: impl FnOnce(&mut Connection) -> R,
+    ) -> Result<(R, RecoveryPlan), String> {
+        let real = self.grab().detach()?;
+        Ok(self.run_detached(real, f))
+    }
+
+    pub(crate) fn long_waiting<R>(
+        &self,
+        f: impl FnOnce(&mut Connection) -> R,
+    ) -> Result<(R, RecoveryPlan), String> {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            match self.grab().detach() {
+                Ok(real) => return Ok(self.run_detached(real, f)),
+                Err(busy) if Instant::now() >= deadline => return Err(busy),
+                Err(_) => std::thread::sleep(Duration::from_millis(50)),
+            }
+        }
+    }
+
+    fn run_detached<R>(
+        &self,
+        mut real: Connection,
+        f: impl FnOnce(&mut Connection) -> R,
+    ) -> (R, RecoveryPlan) {
+        let unwinding = Unwinding(self);
+        let result = f(&mut real);
+        std::mem::forget(unwinding);
+        let mut c = self.grab();
+        real.views = real.views.max(c.views);
+        let exited = c.exit_during_work;
+        *c = real;
+        let plan = if exited { c.core_exited() } else { None };
+        (result, plan)
+    }
+
+    pub(crate) fn stop_when_idle(&self) {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            {
+                let mut c = self.grab();
+                if !c.working || Instant::now() >= deadline {
+                    c.stop_core();
+                    return;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+struct Unwinding<'a>(&'a Shared);
+
+impl Drop for Unwinding<'_> {
+    fn drop(&mut self) {
+        let mut c = self.0.grab();
+        c.working = false;
+        c.error = Some(LOST.into());
+    }
 }
 
 pub(crate) struct KeyTarget {
@@ -646,6 +735,8 @@ impl Connection {
             bundled,
             bundled_refusal: None,
             stopped_by_user: false,
+            working: false,
+            exit_during_work: false,
         };
         if let Ok(store) = c.store() {
             store.clear_staging();
@@ -698,6 +789,38 @@ impl Connection {
         if let Err(e) = result {
             self.error = Some(e);
         }
+    }
+
+    fn ensure_idle(&self) -> Result<(), String> {
+        if self.working {
+            return Err(BUSY.into());
+        }
+        Ok(())
+    }
+
+    fn detach(&mut self) -> Result<Connection, String> {
+        self.ensure_idle()?;
+        let placeholder = Connection {
+            dirs: self.dirs.clone(),
+            revision: self.revision,
+            settings: self.settings.clone(),
+            client: None,
+            key: None,
+            managed: None,
+            running: self.running.clone(),
+            gone: None,
+            on_core_exit: None,
+            recovery: Recovery::default(),
+            error: None,
+            outcome: self.outcome.clone(),
+            views: self.views,
+            bundled: self.bundled.clone(),
+            bundled_refusal: None,
+            stopped_by_user: false,
+            working: true,
+            exit_during_work: false,
+        };
+        Ok(std::mem::replace(self, placeholder))
     }
 
     fn config_path(&self) -> PathBuf {
@@ -805,6 +928,9 @@ impl Connection {
     }
 
     pub fn stop_core(&mut self) {
+        if self.working {
+            return;
+        }
         self.stopped_by_user = false;
         self.recovery.cancel();
         if self.settings.mode == Some(Mode::Managed) {
@@ -821,6 +947,7 @@ impl Connection {
     }
 
     pub fn stop_by_user(&mut self) -> Result<(), String> {
+        self.ensure_idle()?;
         if self.settings.mode != Some(Mode::Managed) {
             return Err(
                 "the app stops only the pluxy it runs itself, and it runs none here".into(),
@@ -893,6 +1020,7 @@ impl Connection {
     }
 
     pub fn apply(&mut self, change: CoreChange) -> Result<(), String> {
+        self.ensure_idle()?;
         self.require_managed()?;
         let store = self.store()?;
         match change {
@@ -1139,6 +1267,7 @@ impl Connection {
     }
 
     pub fn resume_core(&mut self) -> Result<(), String> {
+        self.ensure_idle()?;
         if self.settings.mode != Some(Mode::Managed) {
             return Err("the app runs no core of its own in this mode".into());
         }
@@ -1158,6 +1287,10 @@ impl Connection {
     }
 
     pub fn core_exited(&mut self) -> Option<(u64, Instant)> {
+        if self.working {
+            self.exit_during_work = true;
+            return None;
+        }
         if self.settings.mode != Some(Mode::Managed) || !self.recovery.armed() {
             return None;
         }
@@ -1171,7 +1304,8 @@ impl Connection {
     }
 
     pub fn recover_core(&mut self, generation: u64) -> Option<(u64, Instant)> {
-        if self.settings.mode != Some(Mode::Managed)
+        if self.working
+            || self.settings.mode != Some(Mode::Managed)
             || !self.recovery.begin(generation, Instant::now())
         {
             return None;
@@ -1189,6 +1323,7 @@ impl Connection {
     }
 
     pub fn restart_core(&mut self) -> Result<(), String> {
+        self.ensure_idle()?;
         self.revision += 1;
         self.require_managed()?;
         self.connect();
@@ -1253,6 +1388,7 @@ impl Connection {
     }
 
     fn ensure_current(&self, target: &KeyTarget) -> Result<(), String> {
+        self.ensure_idle()?;
         if self.revision != target.revision {
             return Err("The connection changed. Open key entry again.".into());
         }
@@ -1301,6 +1437,7 @@ impl Connection {
     }
 
     pub fn change(&mut self, ch: Change) -> Result<(), String> {
+        self.ensure_idle()?;
         let mode = ch.mode.ok_or("choose a mode")?;
         let mut next = Settings {
             mode: Some(mode),
@@ -1399,6 +1536,9 @@ impl Connection {
     }
 
     pub(crate) fn finish_rotation(&mut self, target: RotationTarget) -> Result<Rotation, Reply> {
+        if self.working {
+            return Err(Reply::failed(409, "busy", BUSY));
+        }
         if self.revision != target.revision {
             return Err(Reply::failed(
                 409,
@@ -1472,6 +1612,7 @@ impl Connection {
     }
 
     pub fn sign_out(&mut self) -> Result<(), String> {
+        self.ensure_idle()?;
         self.revision += 1;
         if self.settings.mode == Some(Mode::Managed) {
             return Ok(());
@@ -1530,7 +1671,16 @@ impl Connection {
     }
 
     pub fn view(&mut self) -> View {
-        let core = if self.settings.mode == Some(Mode::Managed) {
+        let core = if self.settings.mode == Some(Mode::Managed) && self.working {
+            Some(CoreView {
+                state: "recovering",
+                pid: None,
+                version: self.running.clone(),
+                adopt: self.settings.core_path.clone(),
+                detail: Some(BUSY.into()),
+                stop_reason: None,
+            })
+        } else if self.settings.mode == Some(Mode::Managed) {
             let selected = self
                 .store()
                 .and_then(|s| s.state())
@@ -1612,18 +1762,23 @@ impl Connection {
 }
 
 pub(crate) fn finish_key_unlocked(
-    conn: &Mutex<Connection>,
+    conn: &Shared,
     target: KeyTarget,
     key: &str,
     remember: bool,
 ) -> (Result<(), String>, View) {
     let checked = check_key(&target.client, key);
-    let mut c = conn.lock().unwrap();
-    let result = c
-        .ensure_current(&target)
-        .and(checked)
-        .and_then(|()| c.commit_key(target, key, remember));
-    (result, c.view())
+    let committed = conn.long(|c| {
+        let result = c
+            .ensure_current(&target)
+            .and(checked)
+            .and_then(|()| c.commit_key(target, key, remember));
+        (result, c.view())
+    });
+    match committed {
+        Ok((done, _)) => done,
+        Err(busy) => (Err(busy), conn.grab().view()),
+    }
 }
 
 pub(crate) const KEY_REFUSED: &str = "This management key was not accepted.";
@@ -1732,18 +1887,18 @@ pub(crate) enum Entry {
 }
 
 pub(crate) fn enter_key<K: AsRef<str>>(
-    conn: &Mutex<Connection>,
+    conn: &Shared,
     held: &Held,
     change: Option<Change>,
     route: impl FnOnce(KeyTarget) -> Result<KeyTarget, String>,
     ask: impl FnOnce(String, bool) -> Result<Option<(K, bool)>, String>,
 ) -> (Entry, View) {
-    let prepared = conn.lock().unwrap().prepare_key(change);
+    let prepared = conn.grab().prepare_key(change);
     let target = match prepared {
         Ok(t) => t,
         Err(why) => {
             held.drop_key();
-            return (Entry::Failed(why), conn.lock().unwrap().view());
+            return (Entry::Failed(why), conn.grab().view());
         }
     };
     let origin = target.settings.url.clone().unwrap_or_default();
@@ -1751,10 +1906,10 @@ pub(crate) fn enter_key<K: AsRef<str>>(
     held.keep_only(&origin, ca_file.as_deref());
     let mut target = match route(target) {
         Ok(t) => t,
-        Err(why) => return (Entry::Failed(why), conn.lock().unwrap().view()),
+        Err(why) => return (Entry::Failed(why), conn.grab().view()),
     };
     if let Err(why) = reach(&target.client) {
-        return (Entry::Failed(why), conn.lock().unwrap().view());
+        return (Entry::Failed(why), conn.grab().view());
     }
     let asks_trust = target.asks_trust();
     let (key, remember, until) = match held.take(&origin, ca_file.as_deref(), asks_trust) {
@@ -1769,8 +1924,8 @@ pub(crate) fn enter_key<K: AsRef<str>>(
                 remember,
                 Instant::now() + held.hold_for,
             ),
-            Ok(None) => return (Entry::Cancelled, conn.lock().unwrap().view()),
-            Err(why) => return (Entry::Failed(why), conn.lock().unwrap().view()),
+            Ok(None) => return (Entry::Cancelled, conn.grab().view()),
+            Err(why) => return (Entry::Failed(why), conn.grab().view()),
         },
     };
     target.settings.trust_network |= asks_trust;
@@ -2069,7 +2224,7 @@ mod tests {
         (base, seen)
     }
 
-    fn unchosen() -> (PathBuf, Mutex<Connection>) {
+    fn unchosen() -> (PathBuf, Shared) {
         let dir =
             std::env::temp_dir().join(format!("pluxy-entry-{}", crate::managed::random_key()));
         let dirs = Dirs {
@@ -2077,7 +2232,7 @@ mod tests {
             core: dir.join("core"),
             cores: dir.join("cores"),
         };
-        (dir, Mutex::new(Connection::open(dirs, None)))
+        (dir, Shared::new(Connection::open(dirs, None)))
     }
 
     fn lan() -> Vec<IpAddr> {
@@ -2361,7 +2516,7 @@ mod tests {
         assert_eq!(Link::of_with(&client, &lan()), Some(Link::TailscaleOff));
         assert_eq!(Link::of_with(&client, &[]), Some(Link::TailscaleOff));
         let (dir, conn) = unchosen();
-        let dirs = conn.lock().unwrap().dirs.clone();
+        let dirs = conn.grab().dirs.clone();
         Settings {
             mode: Some(Mode::Remote),
             url: Some("http://100.92.228.112:8317".into()),
@@ -2540,7 +2695,7 @@ mod tests {
         assert_eq!(entry, Entry::SignedIn);
         assert_eq!(view.link, Some(Link::Plain));
         assert_eq!(*asked.borrow(), [true, true]);
-        let path = conn.lock().unwrap().dirs.settings();
+        let path = conn.grab().dirs.settings();
         assert!(Settings::load(&path).unwrap().trust_network);
         let (entry, _) = enter_key(
             &conn,
@@ -2560,7 +2715,7 @@ mod tests {
         );
         assert_eq!(entry, Entry::SignedIn);
         assert_eq!(asked.borrow().last(), Some(&true));
-        let mut c = conn.lock().unwrap();
+        let mut c = conn.grab();
         c.change(Change {
             mode: Some(Mode::Remote),
             url: Some("http://pluxy-office.test:8317".into()),
@@ -2577,7 +2732,7 @@ mod tests {
             to_stand_in(&pluxy, lan()),
             answer(Some(&key)),
         );
-        let dirs = conn.lock().unwrap().dirs.clone();
+        let dirs = conn.grab().dirs.clone();
         assert_eq!(Connection::open(dirs, None).view().link, Some(Link::Plain));
         fs::remove_dir_all(dir).ok();
     }
@@ -2597,7 +2752,7 @@ mod tests {
                 .unwrap();
             t.route_at(Some(peer.parse().unwrap()), &lan()).summary()
         };
-        conn.lock().unwrap().settings = Settings {
+        conn.grab().settings = Settings {
             mode: Some(Mode::Remote),
             url: Some("http://10.0.0.2:37575".into()),
             trust_network: true,
@@ -2611,7 +2766,7 @@ mod tests {
             summary("https://pluxy.example", "192.0.2.10:443"),
             "Key for https://pluxy.example\nSwitches from http://10.0.0.2:37575 to https://pluxy.example"
         );
-        conn.lock().unwrap().settings.mode = Some(Mode::Managed);
+        conn.grab().settings.mode = Some(Mode::Managed);
         let managed = summary("https://pluxy.example", "192.0.2.10:443");
         assert_eq!(
             managed,
@@ -3341,7 +3496,7 @@ mod tests {
         (base, reached, release, server)
     }
 
-    fn lock_is_free(conn: &std::sync::Mutex<Connection>) -> bool {
+    fn lock_is_free(conn: &Shared) -> bool {
         let until = Instant::now() + Duration::from_secs(2);
         while Instant::now() < until {
             if let Ok(g) = conn.try_lock() {
@@ -3354,11 +3509,87 @@ mod tests {
     }
 
     #[test]
+    fn reads_are_answered_while_a_long_operation_runs_and_changes_are_refused() {
+        let (dir, conn) = unchosen();
+        conn.grab().settings.mode = Some(Mode::Managed);
+        let (entered_tx, entered) = std::sync::mpsc::channel();
+        let (release_tx, release) = std::sync::mpsc::channel::<()>();
+        let conn = &conn;
+        std::thread::scope(|s| {
+            let work = s.spawn(move || {
+                conn.long(|_| {
+                    entered_tx.send(()).unwrap();
+                    release.recv().unwrap();
+                })
+            });
+            entered.recv_timeout(Duration::from_secs(5)).unwrap();
+            let (read_tx, read) = std::sync::mpsc::channel();
+            s.spawn(move || {
+                let _ = read_tx.send(conn.grab().view());
+            });
+            let answered = read.recv_timeout(Duration::from_secs(2));
+            if answered.is_err() {
+                release_tx.send(()).unwrap();
+            }
+            let view = answered.expect("a read waited for the long operation");
+            let core = view.core.unwrap();
+            assert_eq!(
+                (core.state, core.detail.as_deref()),
+                ("recovering", Some(BUSY))
+            );
+            assert_eq!(conn.grab().mode(), Some(Mode::Managed));
+            assert_eq!(conn.grab().core_pid(), None);
+            assert_eq!(conn.long(|_| ()).unwrap_err(), BUSY);
+            assert_eq!(conn.grab().sign_out().unwrap_err(), BUSY);
+            assert_eq!(conn.grab().restart_core().unwrap_err(), BUSY);
+            release_tx.send(()).unwrap();
+            work.join().unwrap().unwrap();
+        });
+        conn.grab().sign_out().unwrap();
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_panic_while_the_lock_was_held_does_not_fail_every_command() {
+        let (dir, conn) = unchosen();
+        let held = std::thread::scope(|s| {
+            s.spawn(|| {
+                let _guard = conn.grab();
+                panic!("a holder panics");
+            })
+            .join()
+        });
+        assert!(held.is_err());
+        assert!(conn.lock().is_err());
+        assert_eq!(conn.grab().view().mode, None);
+        conn.long(|c| c.sign_out()).unwrap().0.unwrap();
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_panic_inside_a_long_operation_ends_the_busy_state() {
+        let (dir, conn) = unchosen();
+        let panicked = std::thread::scope(|s| {
+            s.spawn(|| conn.long(|_| panic!("a core operation panics")))
+                .join()
+        });
+        assert!(panicked.is_err());
+        assert_eq!(conn.grab().view().error.as_deref(), Some(LOST));
+        conn.grab().sign_out().unwrap();
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_connection_read_is_an_async_command() {
+        assert!(include_str!("lib.rs").contains("async fn connection_get("));
+    }
+
+    #[test]
     fn the_key_check_does_not_hold_the_connection_lock() {
         let key = crate::managed::random_key();
         let (base, reached, release, server) = held_status_core(key.clone());
         let (dir, dirs, c) = confirmed_local("http://127.0.0.1:1", Mode::Local);
-        let conn = std::sync::Mutex::new(c);
+        let conn = Shared::new(c);
         let target = conn
             .lock()
             .unwrap()
@@ -3397,7 +3628,7 @@ mod tests {
         let key = crate::managed::random_key();
         let (base, reached, release, server) = held_status_core(key.clone());
         let (dir, dirs, c) = confirmed_local("http://127.0.0.1:1", Mode::Local);
-        let conn = std::sync::Mutex::new(c);
+        let conn = Shared::new(c);
         let target = conn
             .lock()
             .unwrap()
@@ -3412,7 +3643,7 @@ mod tests {
             let entry = s.spawn(|| finish_key_unlocked(&conn, target, &key, true));
             reached.recv_timeout(Duration::from_secs(10)).unwrap();
             assert!(lock_is_free(&conn), "the connection lock was held");
-            conn.lock().unwrap().sign_out().unwrap();
+            conn.grab().sign_out().unwrap();
             release.send(()).unwrap();
             let (result, view) = entry.join().unwrap();
             assert_eq!(
@@ -3424,7 +3655,7 @@ mod tests {
         server.join().unwrap();
         assert_eq!(fs::read(dirs.settings()).unwrap(), before);
         assert_eq!(
-            conn.lock().unwrap().settings.url.as_deref(),
+            conn.grab().settings.url.as_deref(),
             Some("http://127.0.0.1:1")
         );
         fs::remove_dir_all(dir).unwrap();

@@ -1,11 +1,10 @@
-use crate::conn::{Caller, Connection};
+use crate::conn::{Caller, Shared};
 use crate::program::CallError;
 use crate::spawn::{Given, Values};
 use crate::vault::{ClientKey, CoreTarget, Vault};
 use crate::App;
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
-use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
 
 const ENTRY: &str = "pluxy client key";
@@ -72,7 +71,7 @@ fn unchanged(before: &Pinned, now: &Pinned) -> bool {
 
 pub(crate) fn connected(app: &AppHandle) -> Result<(Pinned, CoreTarget), String> {
     let st = app.state::<App>();
-    let c = st.conn.lock().unwrap();
+    let c = st.conn.grab();
     let pin = Pinned::of(&c);
     let target = pin
         .target
@@ -90,7 +89,7 @@ pub(crate) fn fresh(
     again: &str,
 ) -> Result<crate::conn::Caller, String> {
     let st = app.state::<App>();
-    let c = st.conn.lock().unwrap();
+    let c = st.conn.grab();
     if !unchanged(pin, &Pinned::of(&c)) {
         return Err(format!("The connection changed. {again}"));
     }
@@ -289,7 +288,7 @@ pub fn admit(
 }
 
 fn admitted(
-    conn: &Mutex<Connection>,
+    conn: &Shared,
     vault: &Vault,
     (secret, label, recipient): (&str, &str, &str),
     window: bool,
@@ -307,7 +306,7 @@ fn admitted(
     }
     let origin = &binding.core.origin;
     let (now, revision, caller) = {
-        let c = conn.lock().unwrap();
+        let c = conn.grab();
         (c.target(), c.revision(), c.caller())
     };
     if now.as_ref() != Some(&binding.core) {
@@ -345,7 +344,7 @@ fn admitted(
             })
         }
     }
-    let c = conn.lock().unwrap();
+    let c = conn.grab();
     if c.revision() != revision || c.target().as_ref() != Some(&binding.core) {
         return Err(refuse(format!(
             "the app's connection changed while the core at {origin} was asked about the client key \"{label}\""
@@ -379,8 +378,8 @@ pub fn launch_value(
     Ok((st.vault.value(secret).ok_or_else(gone)?, revision))
 }
 
-fn still_given(conn: &Mutex<Connection>, vault: &Vault, given: &[Given]) -> Result<(), String> {
-    let c = conn.lock().unwrap();
+fn still_given(conn: &Shared, vault: &Vault, given: &[Given]) -> Result<(), String> {
+    let c = conn.grab();
     if given
         .iter()
         .any(|(_, r)| r.is_some_and(|r| r != c.revision()))
@@ -564,7 +563,7 @@ mod tests {
 
     const KEY: &str = "sk-ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
-    fn fixture(name: &str) -> (std::path::PathBuf, Vault, Mutex<Connection>, String, String) {
+    fn fixture(name: &str) -> (std::path::PathBuf, Vault, Shared, String, String) {
         let d =
             std::env::temp_dir().join(format!("pluxy-ck-{name}-{}", crate::managed::random_key()));
         let dirs = crate::conn::Dirs {
@@ -580,7 +579,7 @@ mod tests {
         }
         .save(&dirs.settings())
         .unwrap();
-        let conn = Connection::open(dirs, None);
+        let conn = crate::conn::Connection::open(dirs, None);
         let core = conn.target().expect("connected");
         let vault = Vault::open(d.join("vault"));
         let bound = vault
@@ -596,11 +595,11 @@ mod tests {
             )
             .unwrap();
         let plain = vault.add_secret("plain", "plain-secret-value").unwrap();
-        (d, vault, Mutex::new(conn), bound, plain)
+        (d, vault, Shared::new(conn), bound, plain)
     }
 
-    fn away_and_back(conn: &Mutex<Connection>) {
-        let mut c = conn.lock().unwrap();
+    fn away_and_back(conn: &Shared) {
+        let mut c = conn.grab();
         let here = c.target().unwrap().origin;
         for url in ["http://127.0.0.1:10".to_string(), here] {
             c.change(crate::conn::Change {
@@ -628,10 +627,10 @@ mod tests {
                 },
             )
         };
-        let revision = conn.lock().unwrap().revision();
+        let revision = conn.grab().revision();
         assert_eq!(deliver(&|| 200).unwrap(), Some(revision));
         let e = deliver(&|| {
-            conn.lock().unwrap().sign_out().unwrap();
+            conn.grab().sign_out().unwrap();
             200
         })
         .unwrap_err();
@@ -691,14 +690,14 @@ mod tests {
     #[test]
     fn a_launch_is_refused_right_before_its_spawn_once_the_connection_or_the_vault_changed() {
         let (d, vault, conn, bound, plain) = fixture("spawn");
-        let at = conn.lock().unwrap().revision();
+        let at = conn.grab().revision();
         let given = vec![(bound.clone(), Some(at)), (plain.clone(), None)];
         still_given(&conn, &vault, &given).unwrap();
         away_and_back(&conn);
         let e = still_given(&conn, &vault, &given).unwrap_err();
         assert!(e.contains("connection changed"), "{e}");
         still_given(&conn, &vault, &given[1..]).unwrap();
-        let now = conn.lock().unwrap().revision();
+        let now = conn.grab().revision();
         let mixed = vec![(bound.clone(), Some(now)), (bound.clone(), Some(at))];
         assert!(still_given(&conn, &vault, &mixed).is_err());
         still_given(&conn, &vault, &[(bound.clone(), Some(now))]).unwrap();

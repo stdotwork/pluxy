@@ -530,3 +530,32 @@ fn remote_rotation_keeps_the_key_across_a_restart() {
     assert_eq!(c.caller().call("GET", "/status", None).status, 200);
     assert_eq!(core.status(&rotated.key), 200);
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+fn the_connection_answers_while_the_core_restarts() {
+    use pluxy_app::conn::Shared;
+    use std::time::{Duration, Instant};
+    let root = temp("restart-reads");
+    let program = prepared_core(&root);
+    let mut c = Connection::open(dirs(&root), None);
+    adopt(&mut c, &program);
+    let first = c.core_pid().expect("the adopted core runs");
+    let conn = Shared::new(c);
+    let (mut slowest, mut seen_busy) = (Duration::ZERO, false);
+    std::thread::scope(|s| {
+        let restart = s.spawn(|| conn.long(|c| c.restart_core()));
+        while !restart.is_finished() {
+            let asked = Instant::now();
+            let view = conn.grab().view();
+            slowest = slowest.max(asked.elapsed());
+            seen_busy |= view.core.is_some_and(|core| core.state == "recovering");
+        }
+        restart.join().unwrap().unwrap().0.unwrap();
+    });
+    assert!(seen_busy, "no read saw the restart under way");
+    assert!(slowest < Duration::from_millis(500), "{slowest:?}");
+    let second = conn.grab().core_pid().expect("Restart runs a core");
+    assert_ne!(second, first);
+    conn.grab().stop_core();
+}

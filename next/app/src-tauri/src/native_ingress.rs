@@ -164,7 +164,7 @@ pub fn run(app: &AppHandle, main: &Webview) -> Result<(), String> {
         c["control"]["status"] == 204 && c["answer"]["result"].is_object(),
         "final control failed",
     )?;
-    let caller = app.state::<App>().conn.lock().unwrap().caller();
+    let caller = app.state::<App>().conn.grab().caller();
     require(
         caller
             .call("GET", "/extensions/test/probe/config", None)
