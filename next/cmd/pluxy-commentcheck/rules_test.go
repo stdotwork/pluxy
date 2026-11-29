@@ -57,6 +57,8 @@ var allowCases = []allowCase{
 	{"css link", "x.css", "/* https://example.com/bug/1 */\na{b:c}\n", []string{"link"}},
 	{"sh link", "x.sh", "echo 1\n# https://example.com/bug/1\necho 2\n", []string{"link"}},
 	{"yaml link", ".github/workflows/x.yml", "name: x\n# https://example.com/bug/1\non: push\n", []string{"link"}},
+	{"workflow version comment after a pinned uses", ".github/workflows/x.yml", "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0\n", []string{"uses-version-comment"}},
+	{"workflow version comment after a pinned uses with a path", ".github/workflows/x.yml", "jobs:\n  a:\n    steps:\n      - name: Cache\n        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0\n", []string{"uses-version-comment"}},
 	{"link ends a longer block", "x.go", "package x\n\nfunc f() {\n\t// a reason\n\t// https://example.com/bug/1\n\tg()\n}\n", []string{"link"}},
 	{"go doc on function", "sdk/x/x.go", "package x\n\n// F does a thing.\nfunc F() {}\n", []string{"go-doc"}},
 	{"go doc on package", "sdk/x/x.go", "// Package x does a thing.\npackage x\n", []string{"go-doc"}},
@@ -99,6 +101,10 @@ var denyCases = []allowCase{
 	{"sh narration", "x.sh", "echo 1\n# say one\n", nil},
 	{"workflow narration", ".github/workflows/x.yml", "# the workflow\nname: x\n", nil},
 	{"workflow run block narration", ".github/workflows/x.yml", "jobs:\n  a:\n    steps:\n      - run: |\n          # print\n          echo 1\n", nil},
+	{"workflow comment after an unpinned uses", ".github/workflows/x.yml", "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@v4 # v4.4.0\n", nil},
+	{"workflow other comment after a pinned uses", ".github/workflows/x.yml", "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # the checkout\n", nil},
+	{"workflow version comment after a pinned uses on its own line", ".github/workflows/x.yml", "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262\n        # v4.4.0\n", nil},
+	{"workflow version comment after another key", ".github/workflows/x.yml", "jobs:\n  a:\n    steps:\n      - run: echo 11d5960a326750d5838078e36cf38b85af677262 # v4.4.0\n", nil},
 	{"workflow trailing", ".github/workflows/x.yml", "name: x # the name\n", nil},
 }
 

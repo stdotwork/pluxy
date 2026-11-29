@@ -95,10 +95,11 @@ var forms = []form{
 }
 
 var (
-	licenceRe = regexp.MustCompile(`(?i)copyright|spdx-license-identifier|licen[sc]ed under|permission is hereby granted|all rights reserved`)
-	urlRe     = regexp.MustCompile(`https?://\S`)
-	rustDocRe = regexp.MustCompile(`^(///([^/]|$)|//!|/\*\*[^*]|/\*!)`)
-	generated = regexp.MustCompile(`(?m)^// Code generated .* DO NOT EDIT\.$|@generated\b`)
+	licenceRe    = regexp.MustCompile(`(?i)copyright|spdx-license-identifier|licen[sc]ed under|permission is hereby granted|all rights reserved`)
+	urlRe        = regexp.MustCompile(`https?://\S`)
+	rustDocRe    = regexp.MustCompile(`^(///([^/]|$)|//!|/\*\*[^*]|/\*!)`)
+	pinnedUsesRe = regexp.MustCompile(`^\s*(?:-\s+)?uses:\s+[\w./-]+@[0-9a-f]{40}\s+#\s+v?\d+(?:\.\d+)*(?:[-+][\w.]+)?\s*$`)
+	generated    = regexp.MustCompile(`(?m)^// Code generated .* DO NOT EDIT\.$|@generated\b`)
 )
 
 func defaultPolicy() policy {
@@ -115,6 +116,9 @@ func defaultPolicy() policy {
 		}},
 		{name: "link", test: func(g group, f *source, firstCode int) bool {
 			return urlRe.MatchString(g.text())
+		}},
+		{name: "uses-version-comment", test: func(g group, f *source, firstCode int) bool {
+			return g.lang == "yaml" && !g.own && len(g.comments) == 1 && pinnedUsesRe.MatchString(f.lines[g.start-1])
 		}},
 		{name: "go-doc", test: func(g group, f *source, firstCode int) bool {
 			return g.lang == "go" && g.own && f.public && f.targets[g.end+1]

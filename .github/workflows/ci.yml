@@ -60,12 +60,13 @@ jobs:
       next-app-tools-wsl: ${{ steps.paths.outputs.next-app-tools-wsl }}
       next-app-tools-pack: ${{ steps.paths.outputs.next-app-tools-pack }}
       comment-check: ${{ steps.paths.outputs.comment-check }}
+      workflow-lint: ${{ steps.paths.outputs.workflow-lint }}
       # Whether next-app.yml runs its native shards: see FULL below.
       next-app-native: ${{ steps.paths.outputs.full }}
     steps:
       # Full history for the merge base, without file contents: the diff needs only trees.
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           filter: blob:none
@@ -98,6 +99,7 @@ jobs:
           declare -A run=()
           for w in next-ci next-app next-app-platforms next-app-tools-platforms next-app-tools-wsl next-app-tools-pack; do run[$w]=false; done
           run[comment-check]=true
+          run[workflow-lint]=false
           native=false
           while IFS= read -r -d '' path; do
             case $path in
@@ -114,6 +116,7 @@ jobs:
             # The docs TestDocs reads (next/cmd/pluxy/docs_test.go: docFiles, docs/*.md and docs/design/*.md) run it too.
             case $path in next/* | .github/workflows/next-ci.yml | README.md | AGENTS.md | docs/*.md) run[next-ci]=true ;; esac
             case $path in next/* | .github/workflows/next-app.yml | .github/actions/apt-install/*) run[next-app]=true ;; esac
+            case $path in .github/*) run[workflow-lint]=true ;; esac
             case $path in
               next/app/* | next/ui/* | next/protocol/testdata/app-manifests/* | next/go.mod | next/go.sum | \
                 .github/workflows/next-app-platforms.yml | next/app-tools/execution/* | \
@@ -180,7 +183,7 @@ jobs:
         run: git sparse-checkout add next
       - name: Set up Go
         if: steps.paths.outputs.next-app-platforms == ''
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: next/go.mod
           cache: false
@@ -267,6 +270,12 @@ jobs:
     if: needs.changes.outputs.comment-check == 'true'
     uses: ./.github/workflows/comment-check.yml
 
+  workflow-lint:
+    name: Workflow lint
+    needs: changes
+    if: needs.changes.outputs.workflow-lint == 'true'
+    uses: ./.github/workflows/workflow-lint.yml
+
   # The required check. It runs even when the run is cancelled (always()), so a cancelled run
   # fails it instead of leaving it skipped, which would count as passing. It passes only when
   # the changes job passed and every workflow it chose passed; a workflow it did not choose
@@ -284,6 +293,7 @@ jobs:
       - next-app-tools-platforms
       - next-app-tools-pack
       - comment-check
+      - workflow-lint
     # As changes: PLUXY_GATE_RUNNER in a merge group.
     runs-on: ${{ github.event_name == 'merge_group' && vars.PLUXY_GATE_RUNNER && fromJSON(vars.PLUXY_GATE_RUNNER) || 'ubuntu-latest' }}
     permissions:

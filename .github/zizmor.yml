@@ -1,0 +1,7 @@
+rules:
+  self-repository:
+    disable: true
+  cache-poisoning:
+    ignore:
+      - next-release.yml:166
+      - next-app-tools-pack.yml:109
