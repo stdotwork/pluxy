@@ -1,12 +1,3 @@
-// The app's Claude Code page, on the shared tool-page parts (clientPage.tsx): how Claude Code
-// stands and Connect in the head, its models, Start, and the settings file, key and backups,
-// through the optional add-on pluxy/claude-code (next/app-tools/claude-code) and the launcher. The
-// page is the window's own, not an extension page, because Connect gives the tool a key: the
-// window names a vault secret's ID and the add-on's confirmation names its label; the key's value
-// never reaches this webview. On Windows with WSL, the section under the head picks where Claude
-// Code is set up and started: every call to the add-on and the launch then go to that environment
-// (environmentBlock.tsx).
-
 import { useEffect, useState } from "preact/hooks";
 import { SettingRow } from "../../ui/kit/parts/settingRow";
 import { strings } from "../../ui/kit/strings";
@@ -99,7 +90,6 @@ const LABELS: Record<Role, string> = { opus: "Opus", sonnet: "Sonnet", haiku: "H
 
 interface Preview extends ToolPreview {
   settings: ReadBack;
-  /** The folder Connect makes, `~/.claude`: Claude Code has not run here yet, so there is none. */
   create_folder?: string;
 }
 
@@ -110,7 +100,6 @@ export function ClaudeCodePage() {
   const [inRoot, setInRoot] = useState("settings.json");
   const [form, setForm] = useState<Form>(fresh);
   const [read, setRead] = useState<Form>(fresh);
-  // Another environment is another file: its form starts over.
   const env = useEnvironment(PACKAGE, () => setForm(fresh()));
   const distro = env.selection?.wsl.distro;
   const typed = where === "file" ? file : where === "root" ? root : "";
@@ -138,13 +127,11 @@ export function ClaudeCodePage() {
   const start = useStart({ s, client: CLIENT, folder: true });
   const shown = useShown();
   const served = servedNames(s);
-  // A file pluxy has not set up starts with models pluxy serves when Claude Code's own are not.
   const [preselected, setPreselected] = useState<string>();
   const servedKey = served ? [...served].join("\n") : "";
   useEffect(() => {
     if (!served || s.settings?.state !== "not-configured") return;
     const next = withServedModels(form, [...served]);
-    // Only a form the person has not edited: what they typed is theirs.
     if (next === form || JSON.stringify(form) !== JSON.stringify(read)) return;
     setForm(next);
     setRead(next);

@@ -1,8 +1,3 @@
-// The tool pages' file preview: a read of the settings file that answers after the person changed
-// the path is dropped, so the page's target is always the file its field shows and Connect never
-// writes to another. These drive the real pages, all eight, through Preact's DOM renderer against a
-// fake window command channel (pageHarness.tsx). Each page reads its default file as it opens, and
-// names the other files under "Settings file, key and backups", read with Read this file.
 import { expect, test } from "bun:test";
 import type { VNode } from "preact";
 import { ClaudeCodePage } from "../src/claudeCode";
@@ -17,18 +12,13 @@ import { type Channel, channel, later, type Mounted, mount, settle } from "./pag
 
 const MORE = "Settings file, key and backups";
 
-/** A page, the way to make its file a typed path, and the tool's preview of that path. */
 interface PageCase {
   name: string;
   page: () => VNode;
-  /** The choice that makes the file or folder a typed path, and that field's label. */
   pick: string;
   field: string;
-  /** The button that writes the settings. */
   write: string;
-  /** Every file the tool's preview pins for the path typed in the field, as its add-on gives them. */
   targets: (path: string) => Pin[];
-  /** The tool's reading of the settings in its answer to a read, apart from the pins. */
   reading: unknown;
 }
 
@@ -40,14 +30,10 @@ interface Pin {
   root?: string;
 }
 
-// Each typed path resolves somewhere else (as a link the add-on follows and keeps), so a target
-// on screen or in a write can only have come from the reading, never from the field.
 const REAL = "/real";
-/** A typed file: one pin, its link followed. */
 const fileTarget = (path: string): Pin[] => [
   { selected: path, target: `${REAL}${path}`, link: `${REAL}${path}` },
 ];
-/** A typed folder holding the add-on's files: one pin per file, each a path in the folder. */
 const folderTargets =
   (...files: string[]) =>
   (root: string): Pin[] =>
@@ -199,14 +185,12 @@ const pages: PageCase[] = [
   },
 ];
 
-/** The tool's whole answer to a read of path: its reading, with every file its add-on pins. */
 const answerOf = (c: PageCase, path: string) => ({ targets: c.targets(path), ...(c.reading as object) });
 
 const A = "/home/me/A.json";
 const B = "/home/me/B.json";
 const REFUSAL = "disk exploded";
 
-/** Mounts the page and makes its file the typed path A, reading nothing yet. */
 async function typedA(c: PageCase) {
   const ch = channel();
   const page = await mount(c.page, ch.invoke);
@@ -216,7 +200,6 @@ async function typedA(c: PageCase) {
   return { ch, page };
 }
 
-/** Reads path A on the page, then edits the field to B while the read runs. */
 async function readThenEdit(c: PageCase) {
   const { ch, page } = await typedA(c);
   const before = ch.reads.length;
@@ -227,7 +210,6 @@ async function readThenEdit(c: PageCase) {
   return { ch, page, read: ch.reads[before] };
 }
 
-/** Presses the page's write if it offers one it can press, and gives every target it wrote. */
 async function writeIfOffered(c: PageCase, ch: Channel, page: Mounted) {
   if (page.canPress(c.write)) await page.click(c.write);
   return ch.writes
@@ -241,8 +223,6 @@ for (const c of pages) {
     await page.click("Read this file");
     ch.pending()?.answer(answerOf(c, A));
     await settle();
-    // Every file the reading pinned is named under "What Connect changes", and Connect writes to
-    // all of them.
     for (const target of targetsOf(c, A)) expect(page.text()).toContain(target);
     expect(await writeIfOffered(c, ch, page)).toEqual(targetsOf(c, A));
   });
@@ -252,7 +232,6 @@ for (const c of pages) {
     await page.click("Read this file");
     ch.pending()?.fail(REFUSAL);
     await settle();
-    // The page starts the native reason with a capital.
     expect(page.text().toLowerCase()).toContain(REFUSAL);
   });
 
@@ -268,8 +247,6 @@ for (const c of pages) {
     const { ch, page, read } = await readThenEdit(c);
     read?.answer(answerOf(c, A));
     await settle();
-    // Before the pages kept the file they read, the late answer pinned A: the write was offered,
-    // for A, beside a field showing B. Now nothing is offered until B is read; then the write goes to B.
     const sent = await writeIfOffered(c, ch, page);
     expect(sent).toEqual([]);
     await page.click("Read this file");
@@ -292,7 +269,6 @@ for (const c of pages) {
   test(`${c.name}: the default file's read, answering after another file was chosen, is dropped`, async () => {
     const ch = channel();
     const page = await mount(c.page, ch.invoke);
-    // The default file is read as the page opens.
     expect(ch.reads.length).toBe(1);
     const first = ch.reads[0];
     await page.open(MORE);
@@ -322,18 +298,14 @@ const claudeCodeRead = (path: string) => ({
   settings: { state: "not-configured", startup_model: null },
 });
 
-/** Claude Code on Windows with WSL offered; a read answers with the same settings file in any
- * environment, so a write is told apart only by the environment it is sent to. */
 async function wslPage() {
   const ch = channel({ wsl: { distros: [UBUNTU, DEBIAN] } });
   const page = await mount(() => <ClaudeCodePage />, ch.invoke);
-  /** Answers the read the page started for its default file, or reads it now. */
   const read = async () => {
     if (!ch.pending()) await page.click("Read this file");
     ch.pending()?.answer(claudeCodeRead(SETTINGS));
     await settle();
   };
-  /** Presses Connect if the page offers it. */
   const connect = async () => {
     if (page.canPress("Connect Claude Code")) await page.click("Connect Claude Code");
   };

@@ -1,6 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
 
-/** The processes among pid's descendants, with their names. */
 export function descendants(pid: number): Map<number, string> {
   const parent = new Map<number, number>();
   const name = new Map<number, string>();
@@ -11,9 +10,7 @@ export function descendants(pid: number): Map<number, string> {
       const close = stat.lastIndexOf(")");
       name.set(Number(d), stat.slice(stat.indexOf("(") + 1, close));
       parent.set(Number(d), Number(stat.slice(close + 2).split(" ")[1]));
-    } catch {
-      // gone already
-    }
+    } catch {}
   }
   const found = new Map<number, string>();
   for (const [p, comm] of name) {
@@ -27,7 +24,6 @@ export function descendants(pid: number): Map<number, string> {
   return found;
 }
 
-/** The web processes among pid's descendants. */
 export function webProcesses(pid: number): number {
   return [...descendants(pid).values()].filter((comm) => comm.startsWith("WebKitWebProces")).length;
 }

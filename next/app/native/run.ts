@@ -1,252 +1,3 @@
-// The app's native test: the real app (built with the native-test feature) on a private X server,
-// against a real core with fake extensions (next/e2e/panelcore -probe), once in each mode:
-// managed (the app runs the core), local (a core already running here) and remote (that core
-// behind https with its own certificate authority). In each it checks that
-//
-// - the app connects, and the window's webview reaches every app command and gets core's status;
-// - at the top of an extension page's webview every app command and Tauri plugin command is
-//   refused by Tauri's command check, and the app never reaches a command from that webview;
-// - from inside the page's sandboxed frame nothing reaches the app (test/probe reports through
-//   its channel);
-// - in managed mode, this device's extension catalog installs, swaps, rolls back, disables and
-//   removes page-only packages from a local registry and from local files through the native
-//   file chooser, refusing reserved IDs and a failed candidate (device.ts, device_native.rs);
-// - closing the window leaves no webview and no web process, with the app still in the tray;
-// - quitting stops the app's own core, and leaves a local or remote core running;
-// - in a second managed run, a core that exits before the app state exists is recovered.
-// - the management key rotates natively (native_test.rs, rotation_test.rs): core_call refuses
-//   it, the app keeps working on the new key as the old one was kept, the key window stays open
-//   when the window closes to the tray and goes when a later rotation shows its own, no webview
-//   (the window's or an extension page's) and no output line holds any key the run rotated; in
-//   local mode the app then starts again on the same folders and signs in with the kept key.
-//
-// The core steps (src-tauri/src/native_core.rs) run in a managed session of their own, on the
-// build with artifact-test-trust, which starts with no core installed: they install, update, roll
-// back and adopt the app's own core through the real native confirmation, from signed test
-// artifacts made here with a key generated for the run (coreSource below); the run's root joins
-// the trust profile in its temporary HOME, and the private key never leaves memory. A sentinel
-// core this runner starts must still run, untouched, when the app has quit. The app runs only a
-// core it installed (cores.rs): the startup runs and the early-exit run adopt their core_path
-// program before they start, and the other managed runs start with signed release 2.0.0
-// installed, which brings the bundled test packages beside its program.
-//
-// The packaged app too: the test package (package.ts test, an AppImage with the test identifier,
-// product name and compiled test marker) runs through the same checks in local mode, as the
-// AppImage itself, not the binary it was built from. Before anything else, each run's app reports
-// its updater gate (the check P8c2's updater must pass before any updater plugin call): with the
-// same test trust profile in every run, the test package passes it and the normal-identifier dev
-// binary is refused. Then the release command (package.ts release) must pass a clean release
-// build and a clean AppImage, and refuse the test package (renamed or not) and an AppImage holding
-// a test-feature binary.
-// In a session of its own (bundled.ts, bundled-session.ts, bundled-steps.ts, bundled_native.rs),
-// the core the test package comes with: a fresh managed profile runs it from the app's own cores
-// with its packages, with no confirmation; the update build moves the app's own selection to its
-// core and a rollback the person confirmed stays across app versions; an extra file beside it is
-// not copied; a damaged one and a conflicting store version are refused with their messages.
-// In a session of its own (update.ts, update-session.ts, update_native.rs), the signed
-// application update: the test package refuses to update without its trust profile and when its
-// program says it came from a .deb, an .rpm or no package; refuses a lower feed, a bad signature
-// and a signed version other than the announced one; cancels a download; undoes an update whose
-// new version does not accept itself; updates v1 to v2, stopping and starting its own core; and
-// rolls back to v1 only through the native confirmation, refusing a version never installed and a
-// changed kept copy.
-// In managed mode it then runs the window checks (window.ts, native_window.rs) in two more
-// sessions, one with a tray watcher and one without, and the Access checks (access-suite.ts,
-// access_native.rs) in another, with the desktop portal's file chooser (GTK_USE_PORTAL=1).
-// Then, in a session of its own (instances.ts, instances-session.ts), the single-instance
-// scenario: a second launch on the same profile exits and raises the first's window, a launch on
-// another profile runs as its own app, and a killed owner's stale lock is recovered.
-// The signed native-tier admission check (admission.ts, admission_native.rs) runs in one more
-// session, with the app built with artifact-test-trust and a test trust profile in the run's HOME,
-// and the program host check (program.ts, program_native.rs) in one more with that build: a signed
-// summary tool, started on demand, called and cancelled, stopped when idle and disabled, then
-// (swap_native.rs) swapped to a new release while a call drains on the old one, kept when a
-// candidate is incompatible, crashed into backoff and quarantine, and rolled back; its processes
-// are gone after the app quits. The other sessions run a build without that
-// feature; its device check shows the same profile admits nothing there.
-// The cross-package routing check (routing.ts, routing_native.rs) runs in one more session with
-// that build: signed tools calling each other's declared exports through the host, a curated web
-// package's page calling native imports after their native consent, and the refusals of
-// undeclared, forged, cyclic, stale, revoked and Unverified routes, each with a positive control.
-// The declared jobs check (jobs_native.rs) runs after it in that session: a consumer lists the
-// registrations of its kind and starts jobs whose batches the host delivers with their source,
-// with the refusals of forged, duplicate and stale sources, past the window and the size and job
-// limits, cancel and restart, and a disabled producer, each with a positive control.
-// The vault check (vault.ts, vault_native.rs) runs in one more session with that build: a key
-// typed into native key entry reaches a writer tool and a final consumer only on their pipes after
-// native confirmation, an execution tool gets only references, references refused to another
-// recipient, call or release, open journals reconciled after a crash without a second write, and
-// the key and a backup canary absent from webviews, logs and the app's output. Then, in that
-// session, native one-time client-key capture (client_key_native.rs): a key the app itself asks
-// its core for serves a fixture agent, is refused to another tool, after its deletion on core and
-// while the app is connected to another core, and never shows in a webview or the app's output.
-// The spawn check (spawn.ts, spawn_native.rs) runs in one more session with that build: a launch
-// tool asks the host to spawn the launches the person confirmed, a detached agent and managed
-// runtimes, each with exactly the confirmed argv and cwd and the filtered launch environment, the
-// key only in the final process's environment; the agent outlives the tool's crash and idle stop
-// and the app; the runtimes stay controlled across the tool's restart, and Stop and Restart reach
-// only the registered group. Then, in that session, a launch's client keys (spawn_keys_native.rs):
-// a key deleted on core, bound to another core or another tool's is refused at the call, at the
-// spawn and at a runtime's restart, and never shows in a webview or the app's output. After the
-// app quits, the runner checks the detached agent still runs and the runtimes do not, then ends
-// every process the check named.
-// The launcher check (launcher.ts, launcher_native.rs) runs in one more session with that build:
-// the execution program prepares a terminal launch (Automatic, a program found on PATH) and
-// direct ones, the host spawns them after native confirmation; a remembered launch starts again in
-// one click from the window's launcher and from the tray's Start… menu, while a page's Start,
-// another chain and a changed executable or agent ask again; the three key consumers (an agent
-// given its key in its environment, a final process given key, base URL and model, a credential
-// bridge given its key on stdin) get the key and the execution program only references. After
-// the app quits, the runner checks the launched agents still run, then ends them.
-// The open check (open.ts, open_native.rs) runs in one more session with that build: a stand-in
-// tool asks the execution program to prepare opening one of its files with the desktop's opener
-// and to launch it; the native confirmation names the opener, the file and the folder the tool may
-// open files in; cancelled nothing runs, confirmed the stand-in opener runs with exactly that file;
-// a file outside that folder (directly, through `..` or a link), an executable one, or a launch
-// naming no folder or the whole file system is refused before any confirmation.
-// The Codex session reader check (sessions.ts, sessions_native.rs) runs in one more session with
-// that build: the reader (next/app-tools/codex-sessions, built here) lists a copied Codex home
-// exactly as a hand-written expect file says, shows a session only after a native confirmation of
-// each detail call, saves a session's rollout byte for byte only through the real save dialog
-// after the native confirmation of each export call (cancelled: nothing is written), leaves the
-// Codex home's bytes and modification times as they were, keeps the config.toml and auth.json
-// canaries, and the rollout text only the export carries, out of pages, webviews and the app's
-// output, and leaves no reader process when idle or disabled. Its open operation starts the
-// stand-in opener on a session's rollout only through execution's launch
-// (next/app-tools/execution) after a native confirmation naming the file, its type, the folder and
-// the opener: cancelled, nothing runs; a session with no rollout file or a bad ID is refused
-// before any confirmation.
-// The usage hub check (usage.ts, usage_native.rs) runs in one more session with that build: the hub
-// and the test-only fixture parser (next/app-tools/agent-usage and usage-fixture, built here) sync a
-// fixture root through the host's jobs, driven from the hub's page, and its report equals a
-// hand-written expect file, also after a repeated sync, an appended and an added file, and a parser
-// disabled mid-file; ingest is refused to everyone but the host and report to another package's page;
-// no hub or parser process is left when idle. The Codex parser (next/app-tools/usage-codex) then reads
-// a hand-written Codex home in the run's HOME the same way, with prompt canaries kept out of every
-// report, the hub's store and the app's output; and the Claude Code parser (next/app-tools/usage-claude)
-// reads a hand-written Claude Code home in the run's HOME beside it, with the same canary checks; the Oh My Pi
-// parser (next/app-tools/usage-omp) does the same on an Oh My Pi home and the Pi parser (next/app-tools/usage-pi)
-// on a Pi home, and a disabled parser scans nothing; the OpenCode parser
-// (next/app-tools/usage-opencode) reads a hand-written OpenCode home (a database and JSON message files)
-// the same way, leaving the database unchanged.
-// The transaction library check (transactions.ts, transactions_native.rs) runs in one more
-// session with that build: the library's fixture writer (next/app-tools/lib/transactions, example
-// fixture-writer, built here) writes selected stow and chezmoi link targets after a native
-// confirmation naming the link and its target, changing only those targets and keeping each link's
-// identity and text; a retargeted link or a replaced target refuses, an edit made between preview
-// and apply is kept, clear keeps the person's later edits, restore puts the original bytes back, a
-// failed second write rolls the first back, and after a crash the next start rolls back or commits
-// from disk, never over a competing edit.
-// The Claude Code check (claude-code.ts, claude_code_native.rs) runs in one more session with that
-// build: pluxy/claude-code (next/app-tools/claude-code, built here) with the execution program
-// applies, clears and restores Claude Code's settings in the run's HOME to hand-written bytes, after
-// a native confirmation naming the file and the key's label, keeping the person's later edits and
-// their login files; through a stow link and a chezmoi-style root it changes only the target, a
-// replaced target refuses, settings of another schema refuse; its recipe starts a stand-in terminal
-// and claude through the launcher with no key in argv or environment; the key and a login canary
-// stay out of every window answer, confirmation and the app's output, and removing the package
-// leaves no process. Then Claude Code's row on the Tools page (tools_native.rs) installs and turns
-// on its add-on, and its page applies and starts Claude Code; a cancelled apply keeps the file and
-// the row cannot answer the turn-on confirmation.
-// The Codex check (codex.ts, codex_native.rs) runs in one more session with that build:
-// pluxy/codex-setup (next/app-tools/codex, built here) with the execution program imports the
-// core's served models into catalog entries, applies, clears and restores Codex's config.toml and
-// model catalog in the run's HOME to hand-written bytes, after a native confirmation naming both
-// files and the key's label, keeping comments, the person's later edits and their login file;
-// through a stow link and a chezmoi-style root it changes only the targets, a replaced target
-// refuses, files Codex would not take refuse; a manual backup holds both files; its recipes start
-// a stand-in terminal and codex, a named Codex App program, and `codex app-server daemon restart`
-// through the launcher, with no key in argv or environment and an unrelated task left running;
-// the key and a login canary stay out of every window answer, confirmation and the app's output,
-// and removing the package leaves no process.
-// The save-file check (save.ts, save_native.rs) runs in one more session with that build: a signed
-// fixture tool hands bytes to the host's save service from a disclose operation, after its native
-// confirmation; GTK's own save dialog names the package and suggests the tool's name with control
-// and format characters replaced; cancel writes nothing; a confirmed save writes exactly the bytes,
-// 0600; an existing file is replaced only after GTK's overwrite question; a read operation's bytes,
-// a caller-named path, more than the limit, a second save for one call and a link swapped in for the
-// chosen file are refused, each beside a save that works on the same route; and the content's
-// canaries never show in the app's output.
-// The Claude Desktop check (claude-desktop.ts, claude_desktop_native.rs) runs in one more session
-// with that build: pluxy/claude-desktop (next/app-tools/claude-desktop, built here) with the
-// execution program creates Claude Desktop's missing configuration library after a native
-// confirmation, then applies, clears and restores its three third-party files in the run's HOME
-// (the deployment choice, the gateway profile, the library index) to hand-written bytes, after a
-// native confirmation naming the files and the key's label, keeping the person's later edits, their
-// own gateway configuration and the standard app's files; a key Claude Desktop sealed in place is
-// still taken out by Clear; through a stow link and a chezmoi-style root it changes only the
-// target, a replaced target refuses, a missing path writes none of the three, files of another
-// shape refuse; its recipe starts a stand-in claude-desktop through the launcher with no key in argv
-// or environment; the key and a login canary stay out of every window answer, confirmation and
-// the app's output, and removing the package leaves no process.
-// The OpenCode check (opencode.ts, opencode_native.rs) runs in one more session with that build:
-// pluxy/opencode (next/app-tools/opencode, built here) with the execution program reads the
-// person's global config (opencode.jsonc over an older opencode.json, as OpenCode does), then
-// applies, clears and restores it in the run's HOME to hand-written bytes, after a native
-// confirmation naming the file and the key's label, keeping comments, trailing commas, the person's
-// later edits and their own provider; a Manual Backup restores over an edit; through a stow link
-// and a chezmoi-style root it changes only the target, a replaced target refuses, configs of
-// another schema or syntax refuse; its recipes start a stand-in opencode (from the PATH, then from
-// OpenCode's install-script place) in a terminal and a stand-in desktop app through the launcher
-// with no key in argv or environment; the key and a login canary stay out of every window answer,
-// confirmation and the app's output, and removing the package leaves no process.
-// The Oh My Pi check (omp.ts, omp_native.rs) runs in one more session with that build:
-// pluxy/omp-setup (next/app-tools/omp-setup, built here) with the execution program applies,
-// clears and restores Oh My Pi's models and settings in the run's HOME to hand-written bytes, after
-// a native confirmation naming both files and the key's label, keeping the person's providers,
-// comments, later edits and credential store; through a stow link and a chezmoi-style root it
-// changes only the target, a replaced target refuses, files Oh My Pi would not take refuse; its
-// recipe starts a stand-in omp (from the PATH, then from the install script's place; bun's place
-// comes first) in a terminal through the launcher with no key in argv or environment; the key and
-// a login canary stay out of every window answer, confirmation and the app's output, and removing
-// the package leaves no process.
-// The Grok Build check (grok.ts, grok_native.rs) runs in one more session with that build:
-// pluxy/grok-setup (next/app-tools/grok-setup, built here) with the execution program applies,
-// clears and restores Grok Build's config.toml in the run's HOME to hand-written bytes, after a
-// native confirmation naming the file and the key's label, keeping comments, the person's own
-// models and later edits; through a stow link and a chezmoi-style root it changes only the
-// target, a replaced target refuses, files Grok Build would not take refuse; a manual backup holds
-// the file; its recipe starts a stand-in terminal and grok through the launcher with no key in
-// argv or environment; the key and a login canary stay out of every window answer, confirmation
-// and the app's output, and removing the package leaves no process.
-// The Hermes Agent check (hermes.ts, hermes_native.rs) runs in one more session with that build:
-// pluxy/hermes-setup (next/app-tools/hermes-setup, built here) with the execution program applies,
-// clears and restores Hermes Agent's config.yaml in the run's HOME to hand-written bytes, after a
-// native confirmation naming the file and the key's label, keeping the person's later edits and
-// their .env and auth.json; through a stow link and a chezmoi-style root it changes only the target,
-// a replaced target refuses, files Hermes Agent would not take refuse; its recipe starts a stand-in
-// hermes (from the PATH, then from the installer's place) in a terminal through the launcher with no
-// key in argv or environment; the key and a login canary stay out of every window answer,
-// confirmation and the app's output, and removing the package leaves no process.
-// The Pi check (pi.ts, pi_native.rs) runs in one more session with that build: pluxy/pi-setup
-// (next/app-tools/pi-setup, built here) with the execution program applies, clears and restores Pi's
-// settings and cliproxyapi files in the run's HOME to hand-written bytes, after a native confirmation
-// naming the three files and the key's label, keeping the person's later edits; the adapter folder
-// is installed, updated and removed with them, and a folder whose adapter is not pluxy's refuses an
-// apply; through a stow link and a chezmoi-style root it changes only the target, a replaced target
-// refuses, files Pi would not take are reported refused, Clear refuses them and Restore
-// Backup still puts them back; its recipe starts a stand-in pi (from the PATH, then
-// from ~/.local/bin, then from Pi's own bin folder, which comes first) in a terminal through the
-// launcher with no key in argv or environment; the key and a login canary stay out of every window
-// answer, confirmation and the app's output, and removing the package leaves no process.
-// The privacy mode checks (privacy.ts, native_privacy.rs) run in one more session, and after them,
-// in the same session, the themes checks (native_themes.rs): a T3 Code theme file pasted on the
-// Themes page turns on, core keeps it, and the next launch paints in it.
-//
-// Each run gets a fresh HOME, XDG folders and runtime folder, a session bus and an X server of its
-// own (dbus-run-session, xvfb-run), and random ports. Inside that session, before the app,
-// native/session.ts starts the desktop services later checks need (the portals and a tray
-// watcher), checks each of them for real, and runs a disposable AppImage with
-// APPIMAGE_EXTRACT_AND_RUN=1; a missing or broken service fails the run at setup (services.ts
-// names the packages). Run from next/app: bun native/run.ts (needs dbus-run-session, xvfb-run,
-// Go, cargo and those services).
-//
-// Each session has a name in native/shards.ts, which puts it in one of the shards CI runs as
-// parallel jobs. With PLUXY_APP_NATIVE_SHARD=<shard>, a run builds everything above and runs only
-// that shard's sessions, and fails if one of them never started; without it, it runs them all.
-// PLUXY_APP_NATIVE_BUILD=<dir> only builds, into dir, and PLUXY_APP_NATIVE_PREBUILT=<dir> runs the
-// sessions on those builds instead of building (CI builds once for every shard).
-
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
@@ -314,15 +65,11 @@ const tauri = join(app, "src-tauri");
 const tauriConf = JSON.parse(readFileSync(join(tauri, "tauri.conf.json"), "utf8"));
 const identifier: string = tauriConf.identifier;
 const appVersion: string = tauriConf.version;
-/** What the test package must be built as; written here, not read from what package.ts made. */
 const TEST_ID = "dev.pluxy.desktop.test";
 const TEST_PRODUCT = "pluxy Test";
 const commands = [
   ...readFileSync(join(tauri, "src", "command_names.rs"), "utf8").matchAll(/^\s+"(\w+)",$/gm),
 ].map((m) => m[1] as string);
-/** Every command of the plugins the build registers, from the ACL manifests Tauri's build
- * writes (as lib.rs plugin_commands reads them), or a prebuilt folder's copy of them; read once
- * the app is built. */
 function pluginCommands(): string[] {
   const manifests = JSON.parse(readFileSync(join(prebuilt ?? tauri, ACL_MANIFESTS), "utf8"));
   const all = new Set<string>();
@@ -337,45 +84,27 @@ function pluginCommands(): string[] {
   }
   return [...all];
 }
-/** Where Tauri's build writes the ACL manifests, in src-tauri (not in the target folder). */
 const ACL_MANIFESTS = join("gen", "schemas", "acl-manifests.json");
 const PAGE = "ext/test/probe/probe";
-/** Tauri's command check refusing a call (debug builds say where; release builds "by ACL"). */
+/** Debug builds say where; release builds "by ACL". */
 const REFUSED = /not allowed( on window|\. Permissions associated| by ACL)/;
 const TIMEOUT = 240_000;
-/** The usage hub's session runs every usage parser's step in turn, each waiting for its parser to stop
- * when idle (it took 183 s with three parsers and 224 s with four), so it gets a limit of its own. */
 const USAGE_TIMEOUT = 480_000;
 
 type Mode = "managed" | "local" | "remote";
-/** What package.ts test wrote into its folder's test-package.json. */
 interface TestPackage {
-  /** The AppImage, under its -test file name. */
   appimage: string;
-  /** The temporary updater public key compiled into it (no private key is kept). */
   updater_pubkey: string;
-  /** Its program as built, before the bundler patched its bundle type. */
   binary: string;
-  /** The same package at a newer version, and its signature by the updater key. */
   update: { appimage: string; version: string; signature: string };
 }
-/** Which app a run starts, and what its updater gate must say. */
 interface Artifact {
-  /** How the run's lines are labelled. */
   label: string;
-  /** The program the session starts: the dev binary, or the AppImage itself. */
   bin: string;
-  /** The identifier the app's config folder is named after. */
   identifier: string;
-  /** The updater gate passes (the test package) or refuses (anything else), with the same
-   * test trust profile in place either way. */
   gate: "passes" | "refuses";
-  /** What a refusal must say. A build with artifact-test-trust refuses a normal identifier for
-   * that identifier; one without it never had updater trust at all. */
   refusal?: RegExp;
 }
-/** The session's setup failed (session.ts said what is missing or broken, and never said it was
- * ready): the app never ran, and the other modes would fail the same way. */
 class SetupError extends Error {}
 type Step = Record<string, unknown>;
 interface Call {
@@ -403,13 +132,11 @@ function run(cmd: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv) 
   return r.stdout;
 }
 
-/** Runs a command whose output is only shown (a build, which can print a lot). */
 function runShown(cmd: string, args: string[], cwd: string) {
   const r = spawnSync(cmd, args, { cwd, stdio: ["ignore", "inherit", "inherit"] });
   if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")} exited with ${r.status}`);
 }
 
-/** A core from panelcore, running until its stdin closes. */
 async function startCore(
   tls: boolean,
 ): Promise<{ proc: ChildProcess; base: string; key: string; config: string; ca?: string }> {
@@ -424,20 +151,15 @@ async function startCore(
   return { proc, ...JSON.parse(line) };
 }
 
-/** Sends signal to the process group pid leads (each session runs in a group of its own). */
 function signalGroup(pid: number, signal: NodeJS.Signals) {
   try {
     process.kill(-pid, signal);
-  } catch {
-    // gone already
-  }
+  } catch {}
 }
 
-/** The sessions still running, so an interrupted run can stop them. */
 const sessions = new Set<number>();
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
-    // Bounded: TERM, a grace period, then KILL for each session, before the runner exits.
     void Promise.all([...sessions].map(stopSession)).finally(() => {
       removeTemporary();
       process.exit(130);
@@ -445,8 +167,6 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   });
 }
 
-/** Stops a session that did not finish: TERM first, so session.ts stops the services it started,
- * then KILL for its whole group and every process still below it. */
 async function stopSession(pid: number) {
   signalGroup(pid, "SIGTERM");
   await Bun.sleep(10_000);
@@ -457,14 +177,11 @@ async function stopSession(pid: number) {
   }
 }
 
-/** Kills pid and everything it started: its session's bus, X server and services too. */
 function killTree(pid: number) {
   for (const p of [...descendants(pid).keys(), pid]) {
     try {
       process.kill(p, "SIGKILL");
-    } catch {
-      // gone already
-    }
+    } catch {}
   }
 }
 
@@ -477,8 +194,6 @@ function alive(pid: number): boolean {
   }
 }
 
-/** A process the spawn check started (spawn_native.rs writes them to known.json): its ID and a
- * string only its command line holds. */
 interface Known {
   pid: number;
   marker: string;
@@ -493,7 +208,6 @@ function readKnown(dir: string): { detached: Known[]; managed: Known[] } {
   }
 }
 
-/** Whether k's process runs, as that process: its command line still holds k's marker. */
 function owned(k: Known): boolean {
   try {
     return alive(k.pid) && readFileSync(`/proc/${k.pid}/cmdline`, "utf8").includes(k.marker);
@@ -502,19 +216,15 @@ function owned(k: Known): boolean {
   }
 }
 
-/** Kills each process the spawn check named that still runs as itself. */
 function cleanKnown(dir: string) {
   const { detached, managed } = readKnown(dir);
   for (const k of [...detached, ...managed])
     if (owned(k))
       try {
         process.kill(k.pid, "SIGKILL");
-      } catch {
-        // gone already
-      }
+      } catch {}
 }
 
-/** Whether pid runs the program at path (and is not some later process with its number). */
 function runs(pid: number, path: string): boolean {
   try {
     return alive(pid) && readlinkSync(`/proc/${pid}/exe`).startsWith(path);
@@ -531,48 +241,23 @@ async function managementStatus(base: string, key: string, ca?: string): Promise
   return r.status;
 }
 
-/** The management key in core's config file: its current one, also after a rotation. */
 function managementKey(config: string): string {
   return JSON.parse(readFileSync(config, "utf8")).management_key;
 }
 
-/** A signed release from a core source, installed before the app starts. */
 interface Release {
   from: CoreSource;
   version: string;
 }
 
-/** The window checks (window.ts), with or without a tray watcher in the session, the privacy
- * mode checks (privacy.ts), the Setup checks (setup.ts), and the Access checks (access-suite.ts). */
 type Suite = "window" | "window-no-tray" | "privacy" | "setup" | "access";
 
-/** For a local or remote core, rotation.coreConfig is its config file. rotation.root keeps the
- * run's folders for the caller to remove; with rotation.restart the app starts again on them,
- * with the connection an earlier run left. */
 interface Rotation {
   coreConfig?: string;
   root?: string;
   restart?: boolean;
 }
 
-/** Runs the app once with connection as its saved connection, and checks what it reports.
- * updaterKey goes into the run's test trust profile; with key, the run also drives native key
- * entry. With suite, the session runs window.ts, which runs the app through the window checks'
- * stages. earlyExit: the app's setup waits for its core's exit callback before the app state
- * exists (PLUXY_APP_TEST_EARLY_EXIT), and only the recovery of that core is checked. admission:
- * the session checks only signed native-tier admission; program: only the program host and swap
- * checks; routing: only the cross-package routing check; vault: only the vault check; reader: only
- * the session reader check; transactions: only the transaction library check. core: the session
- * runs only the core steps, against that core source. release: the app starts with that release
- * installed and selected. spawnCheck: only the spawn check. launcherCheck: only the launcher check.
- * claudeCode: only the Claude Code setup and launcher check. openCheck: only the check of a tool
- * opening a file in the person's own app. codex: only the Codex setup and launcher check.
- * save: only the save-file check.
- * claudeDesktop: only the Claude Desktop setup and launcher check. opencode: only the OpenCode
- * setup and launcher check. omp: only the Oh My Pi setup and launcher check. grok: only the Grok
- * Build setup and launcher check. hermes: only the Hermes Agent setup and launcher check. pi: only
- * the Pi setup and launcher check.
- */
 async function runApp(
   mode: Mode,
   artifact: Artifact,
@@ -627,7 +312,6 @@ async function runApp(
       cache: join(root, "cache"),
       state: join(root, "state"),
       runtime: join(root, "runtime"),
-      // Where an AppImage's runtime extracts it (APPIMAGE_EXTRACT_AND_RUN), inside the run.
       tmp: join(root, "tmp"),
     };
     for (const d of Object.values(dirs)) mkdirSync(d, { recursive: true, mode: 0o700 });
@@ -636,13 +320,9 @@ async function runApp(
       writeFileSync(join(dirs.config, artifact.identifier, "connection.json"), JSON.stringify(connection), {
         mode: 0o600,
       });
-    // A managed run with a core_path and no core source starts with that program adopted, as the
-    // person would adopt it in the window (core_adopt), so the app runs its own core.
     const corePath = (connection as { core_path?: string }).core_path;
     if (mode === "managed" && !core && corePath)
       run(probe, ["adopt-core", join(dirs.data, artifact.identifier, "cores"), corePath], app);
-    // A release is installed the way a confirmed core_install would, trusting the run's root from
-    // a HOME of its own: the profile in the app's HOME has no publisher roots.
     if (mode === "managed" && !core && release) {
       const trustHome = join(root, "install-home");
       mkdirSync(trustHome, { mode: 0o700 });
@@ -662,7 +342,6 @@ async function runApp(
       );
       rmSync(trustHome, { recursive: true, force: true });
     }
-    // The main checks close the window to the tray; the window suite starts with Ask.
     if (!suite)
       writeFileSync(
         join(dirs.config, artifact.identifier, "window.json"),
@@ -670,7 +349,6 @@ async function runApp(
         { mode: 0o600 },
       );
     const quit = join(root, "quit");
-    // The fake release feed, and the stand-in browser that notes links open in.
     feed = startFeed(join(root, "feed"));
     const browserLog = standInBrowser(root, dirs);
     const offline = join(root, "feed-offline");
@@ -680,7 +358,6 @@ async function runApp(
         writeFileSync(`${offline}-done`, "");
       }
     }, 100);
-    // This device's extension catalog is the same in every mode: check it once, in managed mode.
     const device =
       mode === "managed" &&
       !admission &&
@@ -714,26 +391,18 @@ async function runApp(
         join(dirs.config, identifier, "device-registries.json"),
         JSON.stringify(buildAccessFixtures(access)),
       );
-      // No recent files for the session's GTK programs, the portal's file chooser among them:
-      // with recent files, a folder chooser opens in its Recent view, where an entered folder
-      // cannot be chosen (GTK 3.24 gtkfilechooserwidget.c gtk_file_chooser_widget_get_files);
-      // without, it opens in a folder (startup mode falls back to the current folder).
+      // With recent files, a folder chooser opens in its Recent view, where an entered folder cannot be
+      // chosen (GTK 3.24 gtkfilechooserwidget.c gtk_file_chooser_widget_get_files); without, it opens in a
+      // folder (startup mode falls back to the current folder).
       mkdirSync(join(dirs.config, "gtk-3.0"), { recursive: true });
       writeFileSync(
         join(dirs.config, "gtk-3.0", "settings.ini"),
         "[Settings]\ngtk-recent-files-enabled=false\n",
       );
     }
-    // A test trust profile in HOME naming curated registries: the admission session's build
-    // honours it; the device check's normal build must not.
     const curated = device || admission ? join(root, "curated") : undefined;
-    // The test trust profile in HOME: its marker and nonce, and the updater key, the same in
-    // every run. With curated registries or the program host's fixtures, they write the marker
-    // and the publisher roots; otherwise the app's own code writes the marker (session_probe
-    // trust-marker), with no roots.
     let nonce = "";
     let roots: object[] = [];
-    // The program host check's signed summary tool, its curated registry and trust profile.
     const programDir = program ? join(root, "program") : undefined;
     if (programDir) {
       mkdirSync(programDir);
@@ -745,7 +414,6 @@ async function runApp(
         JSON.stringify({ version: 0, registries: f.registries }),
       );
     }
-    // The routing check's signed tools and web packages, their registries and trust profile.
     const routingDir = routing ? join(root, "routing") : undefined;
     if (routingDir) {
       mkdirSync(routingDir);
@@ -757,7 +425,6 @@ async function runApp(
         JSON.stringify({ version: 0, registries: f.registries }),
       );
     }
-    // The vault check's signed tools, their registry and trust profile, and its canaries.
     const vaultDir = vault ? join(root, "vault") : undefined;
     let canaries: string[] = [];
     if (vaultDir) {
@@ -771,7 +438,6 @@ async function runApp(
         JSON.stringify({ version: 0, registries: f.registries }),
       );
     }
-    // The spawn check's signed tools, agent, registry and trust profile, and its canaries.
     const spawnDir = spawnCheck ? join(root, "spawn") : undefined;
     let spawnEnv: Record<string, string> = {};
     if (spawnDir) {
@@ -786,7 +452,6 @@ async function runApp(
         JSON.stringify({ version: 0, registries: f.registries }),
       );
     }
-    // The launcher check's signed packages, terminal, agent, registry and trust profile, and its key.
     const launcherDir = launcherCheck ? join(root, "launcher") : undefined;
     let launcherBin: string | undefined;
     if (launcherDir) {
@@ -807,7 +472,6 @@ async function runApp(
         JSON.stringify({ version: 0, registries: f.registries }),
       );
     }
-    // The open check's signed packages, stand-in opener, files, registry and trust profile.
     const openDir = openCheck ? join(root, "open") : undefined;
     if (openDir) {
       mkdirSync(openDir);
@@ -819,8 +483,6 @@ async function runApp(
         JSON.stringify({ version: 0, registries: f.registries }),
       );
     }
-    // The session reader check's signed reader, its registry and trust profile, the Codex home
-    // and its canaries.
     const sessionsDir = reader ? join(root, "sessions") : undefined;
     if (sessionsDir) {
       mkdirSync(sessionsDir);
@@ -837,7 +499,6 @@ async function runApp(
         JSON.stringify({ version: 0, registries: f.registries }),
       );
     }
-    // The usage hub check's signed hub and fixture parser, their registry and trust profile.
     const usageDir = usage ? join(root, "usage") : undefined;
     if (usageDir) {
       mkdirSync(usageDir);
@@ -856,8 +517,6 @@ async function runApp(
         JSON.stringify({ version: 0, registries: f.registries }),
       );
     }
-    // The transaction library check's signed fixture writer, its registry and trust profile, and
-    // the stow and chezmoi config files.
     const transactionsDir = transactions ? join(root, "transactions") : undefined;
     if (transactionsDir) {
       mkdirSync(transactionsDir);
@@ -869,8 +528,6 @@ async function runApp(
         JSON.stringify({ version: 0, registries: f.registries }),
       );
     }
-    // The save-file check's signed exporter, its registry and trust profile, the bytes it saves and
-    // their canaries.
     const saveDir = save ? join(root, "save") : undefined;
     if (saveDir) {
       mkdirSync(saveDir);
@@ -883,8 +540,6 @@ async function runApp(
         JSON.stringify({ version: 0, registries: f.registries }),
       );
     }
-    // The Claude Code check's signed packages, Claude Code's files in HOME, its stand-in terminal
-    // and claude, its registry and trust profile, and its key and login canary.
     const claudeCodeDir = claudeCode ? join(root, "claude-code") : undefined;
     if (claudeCodeDir) {
       mkdirSync(claudeCodeDir);
@@ -905,8 +560,6 @@ async function runApp(
         JSON.stringify({ version: 0, registries: f.registries }),
       );
     }
-    // The Setup checks' stand-in claude, and the curated registry offering the Claude Code page's
-    // package, with its trust profile.
     const setupDir = suite === "setup" ? join(root, "setup") : undefined;
     if (setupDir) {
       mkdirSync(setupDir);
@@ -919,8 +572,6 @@ async function runApp(
         JSON.stringify({ version: 0, registries: f.registries }),
       );
     }
-    // The Codex check's signed packages, Codex's files in HOME, its stand-in terminal, codex and
-    // Codex App program, its registry and trust profile, and its key and login canary.
     const codexDir = codex ? join(root, "codex") : undefined;
     if (codexDir) {
       mkdirSync(codexDir);
@@ -942,8 +593,6 @@ async function runApp(
         JSON.stringify({ version: 0, registries: f.registries }),
       );
     }
-    // The Claude Desktop check's signed packages, Claude Desktop's files in HOME, its stand-in
-    // claude-desktop, its registry and trust profile, and its key and login canary.
     const claudeDesktopDir = claudeDesktop ? join(root, "claude-desktop") : undefined;
     if (claudeDesktopDir) {
       mkdirSync(claudeDesktopDir);
@@ -964,8 +613,6 @@ async function runApp(
         JSON.stringify({ version: 0, registries: f.registries }),
       );
     }
-    // The OpenCode check's signed packages, OpenCode's files in HOME, its stand-in terminal,
-    // opencode and desktop app, its registry and trust profile, and its key and login canary.
     const opencodeDir = opencode ? join(root, "opencode") : undefined;
     if (opencodeDir) {
       mkdirSync(opencodeDir);
@@ -986,8 +633,6 @@ async function runApp(
         JSON.stringify({ version: 0, registries: f.registries }),
       );
     }
-    // The Oh My Pi check's signed packages, Oh My Pi's files in HOME, its stand-in terminal, omp and
-    // installed copies, its registry and trust profile, and its key and login canary.
     const ompDir = omp ? join(root, "omp") : undefined;
     if (ompDir) {
       mkdirSync(ompDir);
@@ -1008,8 +653,6 @@ async function runApp(
         JSON.stringify({ version: 0, registries: f.registries }),
       );
     }
-    // The Grok Build check's signed packages, Grok Build's files in HOME, its stand-in terminal and
-    // grok, its registry and trust profile, and its key and login canary.
     const grokDir = grok ? join(root, "grok") : undefined;
     if (grokDir) {
       mkdirSync(grokDir);
@@ -1030,8 +673,6 @@ async function runApp(
         JSON.stringify({ version: 0, registries: f.registries }),
       );
     }
-    // The Hermes Agent check's signed packages, Hermes Agent's files in HOME, its stand-in terminal
-    // and hermes, its registry and trust profile, and its key and login canary.
     const hermesDir = hermes ? join(root, "hermes") : undefined;
     if (hermesDir) {
       mkdirSync(hermesDir);
@@ -1052,8 +693,6 @@ async function runApp(
         JSON.stringify({ version: 0, registries: f.registries }),
       );
     }
-    // The Pi check's signed packages, Pi's files in HOME, its stand-in terminal and pi, its
-    // registry and trust profile, and its key and login canary.
     const piDir = pi ? join(root, "pi") : undefined;
     if (piDir) {
       mkdirSync(piDir);
@@ -1084,8 +723,6 @@ async function runApp(
         JSON.stringify({ version: 0, registries }),
       );
     } else if (rotation.restart) {
-      // The app starts again on the first run's HOME: its marker and profile stay, and so does
-      // the nonce the marker holds.
       nonce = JSON.parse(readFileSync(join(dirs.home, MARKER_FILE), "utf8")).nonce;
     } else if (
       !programDir &&
@@ -1122,14 +759,11 @@ async function runApp(
         { mode: 0o600 },
       );
     const keyFile = join(root, "key-input");
-    // Every key the rotation check sees, for the log audit below; it is native-test output.
     const rotatedFile = join(root, "rotated-keys");
     const wrongKey = randomUUID();
     if (key) writeFileSync(keyFile, JSON.stringify({ key, wrong: wrongKey }), { mode: 0o600 });
     const shots = shotEnv(`${currentSession}-${mode}`);
-    // Only what the app needs: no display or session bus but the run's own.
     const env: Record<string, string> = {
-      // The launcher check's stand-in terminal and agent come first.
       PATH: `${launcherBin ? `${launcherBin}:` : ""}${process.env.PATH ?? "/usr/bin:/bin"}`,
       LANG: "C.UTF-8",
       HOME: dirs.home,
@@ -1143,9 +777,8 @@ async function runApp(
       WEBKIT_DISABLE_DMABUF_RENDERER: "1",
       LIBGL_ALWAYS_SOFTWARE: "1",
       NO_AT_BRIDGE: "1",
-      // GTK's own file chooser, except for the Access checks, which use the desktop portal's.
       GTK_USE_PORTAL: access ? "1" : "0",
-      // The FUSE-free way to run an AppImage, which the session's smoke AppImage uses.
+      // The FUSE-free way to run an AppImage.
       APPIMAGE_EXTRACT_AND_RUN: "1",
       PLUXY_APP_TEST_PAGE: PAGE,
       PLUXY_APP_TEST_QUIT: quit,
@@ -1159,15 +792,11 @@ async function runApp(
       ...(device ? { PLUXY_APP_TEST_DEVICE: device, PLUXY_APP_TEST_CURATED: curated as string } : {}),
       ...(access ? { PLUXY_APP_TEST_ACCESS: access, PLUXY_APP_TEST_ACCESS_HOLD: join(access, "hold") } : {}),
       ...(admission ? { PLUXY_APP_TEST_ADMISSION: curated as string } : {}),
-      // In the app's environment, never in the tool's (program_native.rs checks its names).
       ...(programDir ? { PLUXY_APP_TEST_PROGRAM: programDir, PLUXY_TEST_PROGRAM_CANARY: randomUUID() } : {}),
       ...(routingDir ? { PLUXY_APP_TEST_ROUTING: routingDir } : {}),
       ...(vaultDir ? { PLUXY_APP_TEST_VAULT: vaultDir } : {}),
-      // The canaries no spawned process may inherit, and the variable a launch inherits by name.
       ...(spawnDir ? { PLUXY_APP_TEST_SPAWN: spawnDir, ...spawnEnv } : {}),
-      // The probe clicks the tray's Start… items through the real watcher's dbusmenu.
       ...(launcherDir ? { PLUXY_APP_TEST_LAUNCHER: launcherDir, PLUXY_APP_TEST_PROBE: probe } : {}),
-      // The only folder besides the system's a native-test build takes an opener from.
       ...(openDir ? { PLUXY_APP_TEST_OPEN: openDir, PLUXY_APP_TEST_OPENERS: join(openDir, "bin") } : {}),
       ...(sessionsDir
         ? { PLUXY_APP_TEST_SESSIONS: sessionsDir, PLUXY_APP_TEST_OPENERS: join(sessionsDir, "opener", "bin") }
@@ -1187,7 +816,6 @@ async function runApp(
       ...(noTray ? { PLUXY_APP_TEST_NO_TRAY: "1" } : {}),
       ...(key ? { PLUXY_APP_TEST_KEY_FILE: keyFile } : {}),
       ...shots,
-      // setup.ts keeps a copy of the session's screenshot at each screen its stages hold.
       ...(setupDir && shots[SHOT_FILE] ? { PLUXY_APP_TEST_SETUP_SHOT: shots[SHOT_FILE] } : {}),
       PLUXY_APP_TEST_ROTATED_FILE: rotatedFile,
       ...(rotation.coreConfig ? { PLUXY_APP_TEST_CORE_CONFIG: rotation.coreConfig } : {}),
@@ -1203,13 +831,10 @@ async function runApp(
     };
     const trustReady = join(root, "trust-ready");
     if (core) {
-      // No roots at first (the profile above has none): the first install must be refused for
-      // that. The run's root joins the profile once it has been (core_no_roots).
       env.PLUXY_APP_TEST_CORE_SOURCE = core.index;
       env.PLUXY_APP_TEST_CORE_CUSTOM = core.custom;
       env.PLUXY_APP_TEST_TRUST_READY = trustReady;
     }
-    // The session script starts and checks the desktop services, then runs the app.
     const session = [
       process.execPath,
       join(import.meta.dir, "session.ts"),
@@ -1234,23 +859,22 @@ async function runApp(
       env,
       // Some xvfb-run versions send the program's stderr to stdout: read both.
       stdio: ["ignore", "pipe", "pipe"],
-      // A process group of its own, so a run that hangs can be stopped as a whole.
       detached: true,
     });
     const steps = new Map<string, Step>();
-    const order: string[] = []; // the app's steps in the order it reported them
+    const order: string[] = [];
     const reached: string[] = [];
     const assets: { label: string; path: string; status: number }[] = [];
     let before = 0;
     let after = -1;
     const pid = proc.pid ?? 0;
     sessions.add(pid);
-    let ready = false; // session.ts said its setup is done and the app starts
-    let attempts = 0; // the app's recovery attempts
+    let ready = false;
+    let attempts = 0;
     if (!proc.stderr || !proc.stdout) throw new Error("the app's output is not piped");
-    const log: string[] = []; // the app's last lines, shown when the run fails
-    const setup: string[] = []; // session.ts's report of what failed at setup
-    const output: string[] = []; // every line, for the rotated-key audit once the run ends
+    const log: string[] = [];
+    const setup: string[] = [];
+    const output: string[] = [];
     let suitePassed = false;
     const onLine = (line: string) => {
       output.push(line);
@@ -1270,14 +894,12 @@ async function runApp(
         );
         return;
       }
-      // window.ts's, privacy.ts's, setup.ts's and access-suite.ts's checks, each shown.
       const driver = /^(window|privacy|setup|access): /.exec(line)?.[1];
       if (driver) {
         console.log(`  ${mode} | ${line}`);
         if (line.startsWith(`${driver}: suite passed`)) suitePassed = true;
         return;
       }
-      // The session's service checks are always shown: they say what this run stood on.
       if (line.startsWith("native-recovery: ")) {
         console.log(`  ${mode} | ${line}`);
         return;
@@ -1323,7 +945,6 @@ async function runApp(
         console.log(`  ${label} | native confirmations: ${JSON.stringify(value)}`);
       if (step === "frame") before = webProcesses(pid);
       if (step === "closed") {
-        // Give the web processes a moment to exit, then let the app quit.
         setTimeout(() => {
           after = webProcesses(pid);
         }, 3000);
@@ -1337,7 +958,6 @@ async function runApp(
         problems.push(`the app did not finish within ${limit / 1000}s`);
         stopping = stopSession(pid);
       }, limit);
-      // "close", not "exit": it comes after the output is read, so the "ready" line is not missed.
       proc.on("close", (c) => {
         clearTimeout(timer);
         resolve(c);
@@ -1346,7 +966,6 @@ async function runApp(
     await stopping;
     sessions.delete(pid);
 
-    // Only session.ts's own "ready" line says the app ran: an exit code alone could be the app's.
     if (!ready) {
       throw new SetupError(
         setup.length > 0 ? setup.join("\n") : `the session ended (${code}) before it was ready`,
@@ -1362,8 +981,6 @@ async function runApp(
       !output.some((line) => rotated.some((k) => line.includes(k))),
       "a management key from the rotation check appeared on stdout/stderr",
     );
-    // The client keys the client-key checks captured (client_key_native.rs, spawn_keys_native.rs),
-    // as they learned them.
     const keysDir = vaultDir ?? spawnDir;
     const clientKeysFile = keysDir ? join(keysDir, "client-keys") : undefined;
     const clientKeys =
@@ -1384,7 +1001,6 @@ async function runApp(
     }
     check(!steps.has("failed"), `the app's test steps failed: ${JSON.stringify(steps.get("failed"))}`);
     if (earlyExit) {
-      // Without this the run would not test the early exit: the callback could have found the state.
       const held = steps.get("early_exit_held");
       check(
         held?.callback_ran === true,
@@ -1400,7 +1016,6 @@ async function runApp(
       );
       check(attempts === 1, `${attempts} recovery attempts, want 1`);
       await Bun.sleep(1000);
-      // Only a recovered core can outlive the app; its absence is the check above.
       check(!core?.pid || !alive(core.pid), `the recovered core ${core?.pid} still runs after the app quit`);
       if (problems.length > 0)
         console.log(`${mode} early exit: the app's last lines:\n  ${log.join("\n  ")}`);
@@ -1428,10 +1043,8 @@ async function runApp(
         | undefined;
       const failure = (steps.get("failed") as { error?: string } | undefined)?.error ?? "no report";
       check(p?.passed === true, `the program host check did not complete: ${failure}`);
-      // The swap check runs on from where the program check left (swap_native.rs).
       const w = steps.get("swap") as typeof p;
       check(w?.passed === true, `the swap check did not complete: ${failure}`);
-      // After the app quit, neither tool the checks left running nor its child runs.
       await Bun.sleep(1000);
       for (const [what, r] of [
         ["program", p],
@@ -1471,7 +1084,6 @@ async function runApp(
       check(r?.passed === true, `the spawn check did not complete: ${failure}`);
       const k = steps.get("spawn_keys") as { passed?: boolean } | undefined;
       check(k?.passed === true, `the launch client-key check did not complete: ${failure}`);
-      // After the app quit: its detached agent runs on, its managed runtimes do not.
       await Bun.sleep(1000);
       const known = readKnown(spawnDir);
       if (r?.passed === true) {
@@ -1493,7 +1105,6 @@ async function runApp(
       const r = steps.get("launcher") as { passed?: boolean } | undefined;
       const failure = (steps.get("failed") as { error?: string } | undefined)?.error ?? "no report";
       check(r?.passed === true, `the launcher check did not complete: ${failure}`);
-      // After the app quit: the agents it launched run on.
       await Bun.sleep(1000);
       const known = readKnown(launcherDir);
       if (r?.passed === true) {
@@ -1541,7 +1152,6 @@ async function runApp(
       const r = steps.get("claude_desktop") as { passed?: boolean } | undefined;
       const failure = (steps.get("failed") as { error?: string } | undefined)?.error ?? "no report";
       check(r?.passed === true, `the Claude Desktop check did not complete: ${failure}`);
-      // The core alias step's calls: no key of the app's core on any output line.
       const cfg = JSON.parse(
         readFileSync(join(dirs.data, artifact.identifier, "core", "config.json"), "utf8"),
       );
@@ -1664,8 +1274,6 @@ async function runApp(
       return problems;
     }
 
-    // The updater gate, reported before any other step: it read the compiled marker, identifier
-    // and product name, and with the same profile passes only the test package.
     const checkGate = () => {
       const gate = steps.get("updater_gate") as
         | { passed?: boolean; marker?: boolean; identifier?: string; product?: string; error?: string }
@@ -1740,7 +1348,6 @@ async function runApp(
       console.log(`  ${label} | native key entry: ${JSON.stringify(entry ?? {})}`);
     }
 
-    // The window: connected in this mode, every command reached, core's status through the app.
     const main = steps.get("main") as Probe | undefined;
     check(main?.internals, "the window's webview has no IPC");
     const got = main?.calls.connection_get;
@@ -1754,11 +1361,9 @@ async function runApp(
     }
     check((steps.get("status") as { status?: number })?.status === 200, "core's status did not come through");
 
-    // The page webview: Tauri refuses every command, and the app reaches none from it.
     const page = steps.get("page") as Probe | undefined;
     check(page?.internals, "the page webview has no IPC, so the probe proves nothing");
     check(page?.url === "pluxy-page://localhost/", `the page webview shows ${page?.url}`);
-    // The page webview covers the page area the window drew for it, not some other place.
     const area = page?.area;
     const placed = page?.placed;
     const near = (a?: number, b?: number) => a !== undefined && b !== undefined && Math.abs(a - b) <= 2;
@@ -1766,8 +1371,6 @@ async function runApp(
       area && placed && (["x", "y", "width", "height"] as const).every((k) => near(area[k], placed[k])),
       `the page webview is at ${JSON.stringify(placed)}, the page area at ${JSON.stringify(area)}`,
     );
-    // The page webview keeps exactly its area after the window shrinks, at the top and partly
-    // scrolled (native_test.rs shrunk_page; its report says what it saw).
     const allocation = steps.get("page_allocation") as
       | { ok?: boolean; top?: { ok?: boolean }; scrolled?: { ok?: boolean } }
       | undefined;
@@ -1789,7 +1392,6 @@ async function runApp(
       `commands were reached from ${[...new Set(reached)].join(", ")}`,
     );
 
-    // The page's frame, from its own report.
     const frame = steps.get("frame") as Record<string, { status: string; detail: string }> | undefined;
     check(frame && Object.keys(frame).length >= 10, "the page sent no report");
     for (const [what, r] of Object.entries(frame ?? {})) {
@@ -1797,7 +1399,6 @@ async function runApp(
       check(fine, `from the page's frame, "${what}" ${r.status}: ${r.detail}`);
     }
 
-    // The frame's calls through a Tauri bridge of its own: it has none, and none succeeds.
     const invoked = steps.get("frame_invoke") as Probe | undefined;
     check(invoked?.internals === false, `the page's frame has a Tauri bridge: ${JSON.stringify(invoked)}`);
     for (const cmd of [...commands, ...plugins])
@@ -1805,10 +1406,6 @@ async function runApp(
     for (const [cmd, c] of Object.entries(invoked?.calls ?? {}))
       check(!c.ok, `${cmd} from the page's frame: ${JSON.stringify(c)}`);
 
-    // The frame's navigations off its site, each from a page of its own (native_test.rs
-    // frame_offsite): each stopped where the evidence shows, refused by the app's navigation
-    // handler or first by the app document's frame-src; none allowed, nothing reaching the page
-    // scheme's probe address, the frame still there and the channel open.
     type OffsiteTry = {
       url: string;
       error?: unknown;
@@ -1898,20 +1495,14 @@ async function runApp(
       rotationStep && Object.entries(wanted).every(([k, want]) => rotationStep[k] === want),
       `native rotation evidence missing or wrong: ${JSON.stringify(rotationStep)}`,
     );
-    // The key the app started with and each rotated one (two in managed mode, four otherwise).
     check(rotated.length === (managed ? 2 : 4), `the rotation check recorded ${rotated.length} keys`);
     console.log(`  ${mode} | native rotation: ${JSON.stringify(rotationStep ?? {})}`);
-    // This device's catalog: the driver's own checks passed, and the asset scheme served the
-    // swapped-in release to its page webview and refused that webview the replaced one's files.
     if (device) {
       const d = steps.get("device") as
         | { passed?: boolean; v2_label?: string; digests?: Record<string, string>; normal_build?: string }
         | undefined;
-      // Without its line, the app's failed step says where the check stopped and why.
       const failure = (steps.get("failed") as { error?: string } | undefined)?.error ?? "no report";
       check(d?.passed === true, `the device catalog check did not complete: ${failure}`);
-      // This normal build refused the curated registry's signed native tool despite the HOME's
-      // valid test trust profile, for want of roots.
       check(
         d?.normal_build?.includes("not configured"),
         `the normal build did not refuse the curated native tool: ${JSON.stringify(d?.normal_build)}`,
@@ -1937,7 +1528,6 @@ async function runApp(
       );
     }
 
-    // Closing the window frees its webviews; the app stays in the tray.
     const closed = steps.get("closed") as
       | { webviews: string[]; tray: boolean; core_pid?: number }
       | undefined;
@@ -1947,7 +1537,6 @@ async function runApp(
     check(after === 0, `${after} web processes left after closing the window`);
     if (mode === "managed") {
       check(closed?.core_pid, "the app ran no core");
-      // The tray checks killed that core; the one they left running must not outlive the app.
       const last = (steps.get("recovery") as { core_pid?: number } | undefined)?.core_pid;
       check(last, "the tray checks left no owned core running before quit");
       await Bun.sleep(1000);
@@ -1961,18 +1550,14 @@ async function runApp(
   } finally {
     clearInterval(offlineWatch);
     feed?.stop();
-    // Every process the spawn check named, still running as itself: nothing else would end them.
     if (spawnCheck) cleanKnown(join(root, "spawn"));
     if (launcherCheck) cleanKnown(join(root, "launcher"));
-    // A folder left behind is a problem of its own; it must not hide this run's report.
     if (!rotation.root)
       await removeRun(root).catch((e) => problems.push(`the run folder ${root} was not removed: ${e}`));
   }
   return problems;
 }
 
-/** The release feed check's evidence (release_native.rs), against the feed fixture and what the
- * feed server and the stand-in browser saw, which the app cannot change. */
 function checkRelease(
   // biome-ignore lint/suspicious/noExplicitAny: the app's JSON evidence, checked field by field below
   release: Record<string, any> | undefined,
@@ -1985,12 +1570,9 @@ function checkRelease(
   if (!release) return;
   const good = `${feed.base}/notes/0.3.0-preview.1`;
   const full = `${feed.base}/releases/0.3.0-preview.1`;
-  // The fixture's `/escaped/a[1]?q=x|y`, as the notes document writes it (and WebKit navigates to it).
   const escaped = `${feed.base}/escaped/a%5B1%5D?q=x%7Cy`;
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   check(release.no_default === true, "release settings existed before any feed was confirmed");
-  // With 0.2.0 on the feed, Update now is refused, on the page and by its command: a build without
-  // updater trust is not configured for it, and the fixture has no signed update for the test package.
   const u = release.updater ?? {};
   const why = gate === "passes" ? /no update for this system/ : /not configured/;
   check(
@@ -2077,21 +1659,14 @@ function checkRelease(
       /Could not reach the update source/.test(off.message ?? ""),
     `offline: ${JSON.stringify(off)}`,
   );
-  // The notice moved the notes area (so the check below is not vacuous), and the webview followed.
   check(off.area_moved === true, `the offline notice did not move the notes area: ${JSON.stringify(off)}`);
   check(release.closed === true, "notes webviews stayed open after leaving the page");
-  // What the feed server and the stand-in browser saw, apart from the app's own report.
   const seen = Object.fromEntries(feed.requests);
   check(same(seen, { "/feed.json": 1 }), `the feed server saw ${JSON.stringify(seen)}, not one feed read`);
   const opened = existsSync(browserLog) ? readFileSync(browserLog, "utf8").trim().split("\n") : [];
   check(same(opened, [good, full, escaped]), `the stand-in browser opened ${JSON.stringify(opened)}`);
 }
 
-/** Lets this user remove the device's package store the app left in its run folder, after the
- * app has quit: the store keeps its installed folders read-only, so they cannot be emptied as
- * they are. Only folders under the app's `device-packages` change. They are path-based changes,
- * safe here because the app made that tree, holds no links or mounts in it (archives with links
- * are refused), and no longer runs. */
 function makeRemovable(root: string) {
   const walk = (dir: string) => {
     let entries: string[];
@@ -2101,15 +1676,15 @@ function makeRemovable(root: string) {
       if ((st.mode & 0o700) !== 0o700) chmodSync(dir, 0o700);
       entries = readdirSync(dir);
     } catch {
-      return; // gone: rmSync reports what it cannot remove
+      return;
     }
     for (const e of entries) walk(join(dir, e));
   };
   walk(join(root, "data", identifier, "device-packages"));
 }
 
-/** Removes a run's folder. A desktop service the run's bus started (such as the document portal,
- * which mounts itself in the runtime folder) can outlive the app for a moment. */
+/** A desktop service the run's bus started (such as the document portal, which mounts itself in the runtime
+ * folder) can outlive the app for a moment. */
 async function removeRun(root: string) {
   for (let i = 0; ; i++) {
     try {
@@ -2127,7 +1702,6 @@ async function removeRun(root: string) {
   }
 }
 
-// The services and tools the session needs, before anything is built.
 const missing = missingPrerequisites();
 if (missing.length > 0) {
   console.error(
@@ -2136,7 +1710,6 @@ if (missing.length > 0) {
   process.exit(1);
 }
 
-/** The sessions this run runs (native/shards.ts): every one, or one CI shard's. */
 const shard = process.env.PLUXY_APP_NATIVE_SHARD || undefined;
 let selected: ReadonlySet<string>;
 try {
@@ -2150,10 +1723,8 @@ try {
   process.exit(1);
 }
 if (shard) console.log(`native test shard ${shard}: ${[...selected].join(", ")}`);
-/** The sessions this run started, and the one it is in; runApp runs only inside a session. */
 const started = new Set<string>();
 let currentSession: string | undefined;
-/** Whether this run runs the session called name, which every session asks before it starts. */
 function runsSession(name: string): boolean {
   if (!SESSIONS.has(name))
     throw new Error(`the native test session ${name} is in no shard of native/shards.ts`);
@@ -2163,17 +1734,12 @@ function runsSession(name: string): boolean {
 }
 
 const targetDir = resolvePath(tauri, process.env.CARGO_TARGET_DIR ?? "target");
-/** With PLUXY_APP_NATIVE_BUILD=<dir>, a run makes the builds below, copies what the sessions run
- * into dir (keepBuilds says what) and stops; with PLUXY_APP_NATIVE_PREBUILT=<dir>, it builds none of
- * them and runs its sessions on what such a run left in dir, from the same commit. CI builds once
- * that way and runs the shards on the result. The release gate's own builds still run. */
 const buildTo = process.env.PLUXY_APP_NATIVE_BUILD
   ? resolvePath(process.env.PLUXY_APP_NATIVE_BUILD)
   : undefined;
 const prebuilt = process.env.PLUXY_APP_NATIVE_PREBUILT
   ? resolvePath(process.env.PLUXY_APP_NATIVE_PREBUILT)
   : undefined;
-/** The commit checked out here, which a prebuilt folder must have been built from. */
 const commit = spawnSync("git", ["rev-parse", "HEAD"], { cwd: app, encoding: "utf8" }).stdout?.trim();
 if (buildTo && prebuilt) {
   console.error(
@@ -2199,61 +1765,43 @@ if (prebuilt) {
   }
   console.log(`native test: the builds from ${prebuilt} (commit ${commit}); building none here`);
 }
-/** Where the debug builds below are: cargo's target folder, or the prebuilt folder's copy of it. */
 const builtDir = prebuilt ? join(prebuilt, "target") : targetDir;
-/** Runs one of the builds below, unless the run uses prebuilt ones. */
 function build(cmd: string, args: string[], cwd: string) {
   if (!prebuilt) run(cmd, args, cwd);
 }
-/** The probe the session uses to check the desktop services. */
 const probe = join(builtDir, "debug", "examples", "session_probe");
-/** The disposable summary tool the program host check packs into a signed package. */
 const programFixture = join(builtDir, "debug", "examples", "program_fixture");
-/** The app tools' workspace, and the Codex session reader the session reader check packs. */
 const appTools = join(next, "app-tools");
 const appToolsTarget = join(builtDir, "app-tools");
 const sessionsReader = join(appToolsTarget, "debug", "codex-sessions");
-/** The execution program (next/app-tools/execution) and its manifest, for the launcher check. */
 const executionManifest = join(appTools, "execution", "pluxy-extension.json");
 const executionProgram = join(appToolsTarget, "debug", "execution");
-/** pluxy/claude-code (next/app-tools/claude-code) and its manifest, for the Claude Code check. */
 const claudeCodeManifest = join(appTools, "claude-code", "pluxy-extension.json");
 const claudeCodeProgram = join(appToolsTarget, "debug", "claude-code");
-/** pluxy/codex-setup (next/app-tools/codex) and its manifest, for the Codex check. */
 const codexManifest = join(appTools, "codex", "pluxy-extension.json");
 const codexProgram = join(appToolsTarget, "debug", "codex-setup");
-/** pluxy/claude-desktop (next/app-tools/claude-desktop) and its manifest, for the Claude Desktop check. */
 const claudeDesktopManifest = join(appTools, "claude-desktop", "pluxy-extension.json");
 const claudeDesktopProgram = join(appToolsTarget, "debug", "claude-desktop");
-/** pluxy/opencode (next/app-tools/opencode) and its manifest, for the OpenCode check. */
 const opencodeManifest = join(appTools, "opencode", "pluxy-extension.json");
 const opencodeProgram = join(appToolsTarget, "debug", "opencode");
-/** pluxy/omp-setup (next/app-tools/omp-setup) and its manifest, for the Oh My Pi check. */
 const ompManifest = join(appTools, "omp-setup", "pluxy-extension.json");
 const ompProgram = join(appToolsTarget, "debug", "omp-setup");
-/** pluxy/grok-setup (next/app-tools/grok-setup) and its manifest, for the Grok Build check. */
 const grokManifest = join(appTools, "grok-setup", "pluxy-extension.json");
 const grokProgram = join(appToolsTarget, "debug", "grok-setup");
-/** pluxy/hermes-setup (next/app-tools/hermes-setup) and its manifest, for the Hermes Agent check. */
 const hermesManifest = join(appTools, "hermes-setup", "pluxy-extension.json");
 const hermesProgram = join(appToolsTarget, "debug", "hermes-setup");
-/** pluxy/pi-setup (next/app-tools/pi-setup) and its manifest, for the Pi check. */
 const piManifest = join(appTools, "pi-setup", "pluxy-extension.json");
 const piProgram = join(appToolsTarget, "debug", "pi-setup");
-/** The transaction library's fixture writer the transaction library check packs. */
 const fixtureWriter = join(appToolsTarget, "debug", "examples", "fixture-writer");
-let appImage = ""; // the smoke AppImage the sessions run
+let appImage = "";
 const problems: string[] = [];
 
-/** This run's own temporary folders (each app run removes its own), removed when it ends,
- * however it ends. */
 const temporary: string[] = [];
 function tempDir(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   temporary.push(dir);
   return dir;
 }
-/** Removes each folder, keeping those it could not remove for a later try; says whether all went. */
 function removeTemporary(): boolean {
   const failed: string[] = [];
   for (const dir of temporary.splice(0)) {
@@ -2268,17 +1816,8 @@ function removeTemporary(): boolean {
   return failed.length === 0;
 }
 
-/** What a PLUXY_APP_NATIVE_BUILD run keeps of cargo's target folder, as paths in it, besides
- * every program in app-tools/debug and the fixture writer when it was built. */
-const BUILT = [
-  "debug/pluxy-app", // the build with artifact-test-trust
-  "debug/examples/session_probe",
-  "debug/examples/program_fixture",
-];
+const BUILT = ["debug/pluxy-app", "debug/examples/session_probe", "debug/examples/program_fixture"];
 
-/** Copies what the sessions run into out/target (the test package and the dev build are already
- * in out) and the ACL manifests into out/gen, and names the commit and the test package's folder
- * in out/prebuilt.json. */
 function keepBuilds(out: string, packageDir: string) {
   mkdirSync(join(out, ACL_MANIFESTS, ".."), { recursive: true });
   copyFileSync(join(tauri, ACL_MANIFESTS), join(out, ACL_MANIFESTS));
@@ -2297,8 +1836,6 @@ function keepBuilds(out: string, packageDir: string) {
   writeFileSync(join(out, "prebuilt.json"), JSON.stringify({ commit, package: packageDir }));
 }
 
-/** The prebuilt test package's JSON, written anew with its paths moved from the folder it was
- * built in to dir, where it is now. */
 function movedPackage(dir: string): string {
   const from: string = JSON.parse(readFileSync(join(prebuilt as string, "prebuilt.json"), "utf8")).package;
   const made: TestPackage = JSON.parse(readFileSync(join(dir, "test-package.json"), "utf8"));
@@ -2354,8 +1891,6 @@ async function main(): Promise<number> {
     problems.push(`the test package was not built: ${(e as Error).message}`);
   }
 
-  // The dev app, the probe the session uses to check the desktop services
-  // (examples/session_probe.rs) and the program host check's summary tool.
   build(
     "cargo",
     [
@@ -2372,43 +1907,28 @@ async function main(): Promise<number> {
     ],
     tauri,
   );
-  // The execution program the launcher check installs, from its own workspace. Its native-test
-  // feature lets an open launch take the open check's stand-in opener from a search path.
   if (existsSync(executionManifest))
     build(
       "cargo",
       ["build", "--locked", "-p", "execution", "--features", "native-test", "--target-dir", appToolsTarget],
       appTools,
     );
-  // pluxy/claude-code, which the Claude Code check installs.
   if (existsSync(claudeCodeManifest))
     build("cargo", ["build", "--locked", "-p", "claude-code", "--target-dir", appToolsTarget], appTools);
-  // pluxy/codex-setup, which the Codex check installs.
   if (existsSync(codexManifest))
     build("cargo", ["build", "--locked", "-p", "codex-setup", "--target-dir", appToolsTarget], appTools);
-  // pluxy/claude-desktop, which the Claude Desktop check installs.
   if (existsSync(claudeDesktopManifest))
     build("cargo", ["build", "--locked", "-p", "claude-desktop", "--target-dir", appToolsTarget], appTools);
-  // pluxy/opencode, which the OpenCode check installs.
   if (existsSync(opencodeManifest))
     build("cargo", ["build", "--locked", "-p", "opencode", "--target-dir", appToolsTarget], appTools);
-  // pluxy/omp-setup, which the Oh My Pi check installs.
   if (existsSync(ompManifest))
     build("cargo", ["build", "--locked", "-p", "omp-setup", "--target-dir", appToolsTarget], appTools);
-  // pluxy/grok-setup, which the Grok Build check installs.
   if (existsSync(grokManifest))
     build("cargo", ["build", "--locked", "-p", "grok-setup", "--target-dir", appToolsTarget], appTools);
-  // pluxy/hermes-setup, which the Hermes Agent check installs.
   if (existsSync(hermesManifest))
     build("cargo", ["build", "--locked", "-p", "hermes-setup", "--target-dir", appToolsTarget], appTools);
-  // pluxy/pi-setup, which the Pi check installs.
   if (existsSync(piManifest))
     build("cargo", ["build", "--locked", "-p", "pi-setup", "--target-dir", appToolsTarget], appTools);
-  // The build without artifact-test-trust, kept aside before the build with it replaces it. The
-  // device check needs the one (a normal build refuses the curated native tool), the admission
-  // session and the updater gate's identifier check the other (its features are the test
-  // package's, so the two differ only in the identifier and product name). The probe is built
-  // again with it, since installing a core release (install-core) checks it with the test roots.
   const binDir = prebuilt
     ? join(prebuilt, "dev")
     : buildTo
@@ -2434,10 +1954,7 @@ async function main(): Promise<number> {
     tauri,
   );
   const trustBin = join(builtDir, "debug", "pluxy-app");
-  // The Codex session reader, from the app tools' workspace, when it is there; and the usage hub
-  // and its fixture parser, each when its folder is there.
   if (existsSync(join(appTools, "Cargo.toml"))) {
-    // Its native-test feature lets `open` send the stand-in opener's folder to execution.
     build(
       "cargo",
       [
@@ -2469,7 +1986,6 @@ async function main(): Promise<number> {
       );
     }
   }
-  // The transaction library's fixture writer, when the library is there.
   if (existsSync(join(appTools, "lib", "transactions", "Cargo.toml"))) {
     build(
       "cargo",
@@ -2496,10 +2012,8 @@ async function main(): Promise<number> {
     return 0;
   }
   const appImageDir = tempDir("pluxy-app-native-appimage-");
-  // The same test trust profile in every run; without a test package, a key no build carries.
   const updaterKey = testPackage?.updater_pubkey ?? "no-test-package";
   let setupFailure: string | undefined;
-  // Without artifact-test-trust the app has no updater trust at all, which is what its gate says.
   const dev = (mode: Mode): Artifact => ({
     label: mode,
     bin,
@@ -2519,8 +2033,6 @@ async function main(): Promise<number> {
       const releases = join(prepared, "releases");
       mkdirSync(releases);
       const source = coreSource(releases, prepared);
-      // The core steps, on the build with artifact-test-trust, in a session of their own. A core
-      // the app did not start must outlive it, its config and program untouched.
       if (runsSession("core steps")) {
         const sentinel = await startSentinel(join(prepared, "sentinel"), join(releases, "core-1.0.0"));
         try {
@@ -2548,10 +2060,6 @@ async function main(): Promise<number> {
           await stopSentinel(sentinel);
         }
       }
-      // The other runs need a core in the app's own store. The startup runs adopt the core_path
-      // program before each run, as the window's Adopt would. The rest use the bundled test
-      // packages beside the core's program, which an adopted program is copied without, so they
-      // start with signed release 2.0.0 (panelcore's packages) installed.
       const adopted = { mode: "managed", core_path: core };
       const managed = { mode: "managed", core_source: source.index };
       const release: Release = { from: source, version: "2.0.0" };
@@ -2582,8 +2090,6 @@ async function main(): Promise<number> {
         p.push(...(await runApp("managed", dev("managed"), updaterKey, adopted, undefined, true)));
         p.push(...(await runApp("managed", dev("managed"), updaterKey, adopted, undefined, true, true)));
       }
-      // The signed native-tier admission check, then the program host check and the routing
-      // check, on the build with artifact-test-trust.
       if (runsSession("admission"))
         p.push(
           ...(await runApp(
@@ -2628,7 +2134,6 @@ async function main(): Promise<number> {
             release,
           )),
         );
-      // The cross-package routing check, on the same build.
       if (runsSession("routing"))
         p.push(
           ...(await runApp(
@@ -2651,7 +2156,6 @@ async function main(): Promise<number> {
             release,
           )),
         );
-      // The vault check, on the same build.
       if (runsSession("vault"))
         p.push(
           ...(await runApp(
@@ -2674,7 +2178,6 @@ async function main(): Promise<number> {
             release,
           )),
         );
-      // The spawn check, on the same build.
       if (runsSession("spawn"))
         p.push(
           ...(await runApp(
@@ -2698,7 +2201,6 @@ async function main(): Promise<number> {
             true,
           )),
         );
-      // The Codex session reader check, on the same build.
       if (runsSession("sessions"))
         p.push(
           ...(await runApp(
@@ -2723,7 +2225,6 @@ async function main(): Promise<number> {
             true,
           )),
         );
-      // The transaction library check, on the same build.
       if (runsSession("transactions"))
         p.push(
           ...(await runApp(
@@ -2751,7 +2252,6 @@ async function main(): Promise<number> {
             true,
           )),
         );
-      // The usage hub check, on the same build.
       if (runsSession("usage"))
         p.push(
           ...(await runApp(
@@ -2777,7 +2277,6 @@ async function main(): Promise<number> {
             true,
           )),
         );
-      // The launcher check, on the same build.
       if (runsSession("launcher"))
         p.push(
           ...(await runApp(
@@ -2804,7 +2303,6 @@ async function main(): Promise<number> {
             true,
           )),
         );
-      // The Claude Code setup and launcher check, on the same build.
       if (runsSession("claude-code"))
         p.push(
           ...(await runApp(
@@ -2833,7 +2331,6 @@ async function main(): Promise<number> {
             true,
           )),
         );
-      // The open check, on the same build.
       if (runsSession("open"))
         p.push(
           ...(await runApp(
@@ -2863,7 +2360,6 @@ async function main(): Promise<number> {
             true,
           )),
         );
-      // The Codex setup and launcher check, on the same build.
       if (runsSession("codex"))
         p.push(
           ...(await runApp(
@@ -2894,7 +2390,6 @@ async function main(): Promise<number> {
             true,
           )),
         );
-      // The save-file check, on the same build.
       if (runsSession("save"))
         p.push(
           ...(await runApp(
@@ -2926,7 +2421,6 @@ async function main(): Promise<number> {
             true,
           )),
         );
-      // The Claude Desktop setup and launcher check, on the same build.
       if (runsSession("claude-desktop"))
         p.push(
           ...(await runApp(
@@ -2959,7 +2453,6 @@ async function main(): Promise<number> {
             true,
           )),
         );
-      // The OpenCode setup and launcher check, on the same build.
       if (runsSession("opencode"))
         p.push(
           ...(await runApp(
@@ -2993,7 +2486,6 @@ async function main(): Promise<number> {
             true,
           )),
         );
-      // The Oh My Pi setup and launcher check, on the same build.
       if (runsSession("omp"))
         p.push(
           ...(await runApp(
@@ -3028,7 +2520,6 @@ async function main(): Promise<number> {
             true,
           )),
         );
-      // The Grok Build setup and launcher check, on the same build.
       if (runsSession("grok"))
         p.push(
           ...(await runApp(
@@ -3064,7 +2555,6 @@ async function main(): Promise<number> {
             true,
           )),
         );
-      // The Hermes Agent setup and launcher check, on the same build.
       if (runsSession("hermes"))
         p.push(
           ...(await runApp(
@@ -3101,7 +2591,6 @@ async function main(): Promise<number> {
             true,
           )),
         );
-      // The Pi setup and launcher check, on the same build.
       if (runsSession("pi"))
         p.push(
           ...(await runApp(
@@ -3162,9 +2651,6 @@ async function main(): Promise<number> {
               release,
             )),
           );
-      // The Setup checks: a first run, on the build with artifact-test-trust (for the curated
-      // registry that offers the Claude Code page's package), with a core of its own whose bundled
-      // registry offers pluxy/claude as a pick.
       if (runsSession("setup")) {
         const firstRun = firstRunSource(
           join(prepared, "first-run"),
@@ -3194,11 +2680,6 @@ async function main(): Promise<number> {
         );
       }
       problems.push(...p.map((x) => `managed: ${x}`));
-      // The first start runs a stand-in that serves on the socket the app hands it (-listen-fd),
-      // says where it listens, answers the app's readiness check (conn.rs ready), then exits; the
-      // next start, recovery's, runs the real core. The first config is the real core's (init). The
-      // app runs the adopted copy of this script
-      // from an open file, so its mark is not beside $0.
       if (runsSession("early exit")) {
         const early = join(prepared, "early-exit.sh");
         const standInSource = join(prepared, "early-exit.go");
@@ -3261,7 +2742,6 @@ func main() {
         problems.push(...e.map((x) => `managed, early exit: ${x}`));
       }
 
-      // Two launches of the app on one profile: one app, one core, the first one's window raised.
       if (runsSession("instances")) {
         const inst = await runInstances({
           bin,
@@ -3278,8 +2758,6 @@ func main() {
         problems.push(...inst.problems.map((x) => `instances: ${x}`));
       }
 
-      // The signed application update (update.ts, update-session.ts, update_native.rs): the
-      // test package updates itself to its signed newer version and back, and refuses the rest.
       if (runsSession("update")) {
         if (testPackage) {
           const upd = await runUpdate({
@@ -3301,9 +2779,6 @@ func main() {
         }
       }
 
-      // The core that comes with the app (bundled.ts, bundled-session.ts, bundled-steps.ts,
-      // bundled_native.rs): the test package installs and selects its own core, keeps the
-      // person's choice, and refuses a damaged one and a conflicting store version.
       if (runsSession("bundled core")) {
         if (testPackage) {
           const b = await runBundled({
@@ -3344,7 +2819,6 @@ func main() {
           undefined,
           rotation,
         );
-        // Rotated and kept: the app starts again on the same folders, signed in on the new key.
         if (mode === "local")
           p.push(
             ...(await runApp(mode, dev(mode), updaterKey, conn, c.base, false, false, undefined, undefined, {
@@ -3354,7 +2828,6 @@ func main() {
           );
         const current = { ...conn, key: managementKey(c.config) };
         p.push(...(await runApp(mode, dev(mode), updaterKey, current, c.base, true)));
-        // The app only connected: its quitting leaves this core running.
         if ((await managementStatus(c.base, current.key, c.ca)) !== 200)
           p.push("the core stopped when the app quit");
         problems.push(...p.map((x) => `${mode}: ${x}`));
@@ -3365,7 +2838,6 @@ func main() {
       }
     }
 
-    // The packaged app: the AppImage itself, against a test core of the runner's.
     if (runsSession("packaged")) {
       if (testPackage) {
         const packaged: Artifact = {
@@ -3377,8 +2849,6 @@ func main() {
         const c = await startCore(false);
         try {
           const conn = { mode: "local", url: c.base, key: c.key };
-          // The same checks as the dev app's local run, including the key rotation, which needs
-          // the core's config file; the key it rotated to is the one that must still work.
           const p = await runApp(
             "local",
             packaged,
@@ -3414,9 +2884,6 @@ func main() {
     return 1;
   }
 
-  // The release gate (package.ts release): it builds the release app and checks it with every
-  // AppImage given, unpacking each, never running it. Each refusal has a passing case on the same
-  // route: an AppImage packed the same way around a clean binary.
   if (runsSession("release gate")) {
     const releaseDir = tempDir("pluxy-app-native-release-");
     const releaseGate = (what: string, images: string[], want: "valid" | RegExp) => {

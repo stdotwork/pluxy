@@ -1,7 +1,3 @@
-// The runner's side of the bundled core scenario on Linux (bundled-session.ts): a native session
-// of its own (private session bus, X server and desktop services, like each mode's run in run.ts)
-// whose program is the scenario, which starts the test package several times.
-
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync } from "node:fs";
@@ -12,19 +8,15 @@ import { makeProfile } from "./profile";
 import { shotEnv } from "./shots";
 
 export interface BundledSessionRun {
-  /** The test package's test-package.json. */
   packageJson: string;
-  /** examples/session_probe, and the smoke AppImage: what session.ts needs. */
   probe: string;
   appImage: string;
   timeoutMs: number;
-  /** run.ts's bookkeeping for a session that has to be stopped. */
   sessions: Set<number>;
   stopSession: (pid: number) => Promise<void>;
   removeRun: (root: string) => Promise<void>;
 }
 
-/** The scenario's problems, or `setup` when session.ts failed before the scenario could start. */
 export async function runBundled(o: BundledSessionRun): Promise<{ problems: string[]; setup?: string }> {
   const root = mkdtempSync(join(tmpdir(), "pluxy-bundled-"));
   try {
@@ -94,7 +86,6 @@ export async function runBundled(o: BundledSessionRun): Promise<{ problems: stri
         setup: setup.length > 0 ? setup.join("\n") : `the session ended (${end}) before it was ready`,
       };
     }
-    // Done is not enough: whatever ended the session after that (a nonzero status, a signal) fails.
     if (!done) problems.push(`the scenario ended (${end}) before it was done`);
     else if (end !== "0" && problems.length === 0)
       problems.push(`the scenario was done but the session ended with ${end}`);

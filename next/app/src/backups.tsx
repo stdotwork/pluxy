@@ -52,18 +52,11 @@ interface Diff {
 }
 
 let tickets = 0;
-/** A fresh ticket for a backup write's program_call. */
 const newTicket = () => `backups-${Date.now().toString(36)}-${++tickets}`;
 
 const fill = (s: string, v: Record<string, string | number>) =>
   s.replace(/\{(\w+)\}/g, (_, k) => String(v[k] ?? ""));
 
-/** The backup browser of the writer tool pkg. pins gives the files a backup or restore is of: the
- * pins of the page's last preview (the tool refuses them if a file changed since), or nothing.
- * environment, when given, is the environment every call goes to (environment.ts: null for this
- * computer, or a WSL distribution and user); pages without one leave it out. The page puts it under
- * a heading of its own (Backups, under Settings file, key and backups). onBusy hears when a write
- * starts and ends, so the page can hold its file choice meanwhile. */
 export function Backups(props: {
   pkg: string;
   pins: () => Promise<unknown[] | undefined>;
@@ -81,7 +74,6 @@ export function Backups(props: {
       open.clear();
     };
   }, []);
-  /** A call of the add-on; a write's (ticket set) is withdrawn if the page goes away first. */
   const tool = async <T,>(op: string, input: Record<string, unknown>, ticket?: string) => {
     if (ticket) tickets.current.add(ticket);
     try {
@@ -100,7 +92,6 @@ export function Backups(props: {
   const [selected, setSelected] = useState<string>();
   const [diff, setDiff] = useState<Diff>();
   const inspect = useAction(() => {});
-  // The backup whose diff is wanted: a reply for any other (selected before it) is dropped.
   const wanted = useRef<string | undefined>(undefined);
   const show = (id: string) => {
     wanted.current = id;
@@ -113,13 +104,11 @@ export function Backups(props: {
       return r;
     });
   };
-  // Manual Backup changes no file: only the list reloads, the new backup selected.
   const made = useRef<string | undefined>(undefined);
   const create = useAction(() => {
     list.reload();
     if (made.current) show(made.current);
   });
-  // A restore changed the files: the diff and the page's own preview are read again.
   const write = useAction(() => {
     list.reload();
     if (selected) show(selected);
@@ -143,13 +132,10 @@ export function Backups(props: {
   const onBusy = useRef(props.onBusy);
   onBusy.current = props.onBusy;
   useEffect(() => onBusy.current?.(writing), [writing]);
-  // Gone while a write waits: the page holds its choices no longer.
   useEffect(() => () => onBusy.current?.(false), []);
-  // The exact time: versions are told apart by it.
   const when = (v: Version) =>
     (Number.isFinite(v.created) && whenText(new Date(v.created).toISOString(), "exact")) || String(v.created);
 
-  // A cancel in the add-on's window is no error.
   const said = (e: string | undefined) => (e && !cancelled(e) ? e : undefined);
   const errors = [list.error, said(create.error), said(write.error), said(remove.error)]
     .filter((e): e is string => !!e)

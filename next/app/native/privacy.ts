@@ -1,16 +1,4 @@
 #!/usr/bin/env bun
-// The privacy mode checks' driver. run.ts gives it to session.ts in place of the app, so it runs
-// inside one run's session (its HOME, X server and bus). It starts the app
-// (PLUXY_APP_TEST_WINDOW_BIN, built with native-test) once per stage with
-// PLUXY_APP_TEST_PRIVACY=<stage>; the stages themselves are src-tauri/src/native_privacy.rs.
-// Between stages it checks the choice the app keeps natively (privacy-mode.json beside
-// connection.json), and before the last privacy stage it damages that file. Then, in the same
-// session, the themes checks' stages (PLUXY_APP_TEST_THEMES=<stage>, src-tauri/src/native_themes.rs):
-// a T3 Code theme file pasted on the Themes page turns on and stays on after a restart. The last
-// stage ends on the Themes page in that theme, so the session's last screenshot shows it.
-//
-// It prints `privacy: ok <check>` or `privacy: FAILED <check>` for every check, then
-// `privacy: suite passed` or `privacy: suite FAILED`, and exits 0 only when every check passed.
 
 import { spawn } from "node:child_process";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
@@ -41,7 +29,6 @@ for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
   });
 }
 
-/** Runs the app through one stage of the privacy mode checks, or with themes, of the themes checks. */
 async function stage(name: string, themes = false) {
   const proc = spawn(bin as string, [], {
     env: { ...process.env, [themes ? "PLUXY_APP_TEST_THEMES" : "PLUXY_APP_TEST_PRIVACY"]: name },
@@ -77,7 +64,6 @@ async function stage(name: string, themes = false) {
   if (failed > 0) console.log(`privacy: ${name}: the app's last lines:\n  ${lines.join("\n  ")}`);
 }
 
-/** The saved choice, as the file holds it. */
 function choice(): string {
   try {
     return readFileSync(saved, "utf8").trim();

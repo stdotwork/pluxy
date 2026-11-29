@@ -1,9 +1,3 @@
-// Every word the person reads on the first launch screen, on the not-running pane and about where
-// pluxy runs, and the rules that choose between them from the app's connection. Nothing here reads
-// the native side: it works from the Connection the native side reports, so the words and the cases
-// are tested without a window. The settings rows and the close prompts keep their words beside
-// their code (startup.tsx, window.tsx).
-
 import type { Connection, Mode } from "./host";
 
 export const FIRST = {
@@ -51,23 +45,12 @@ export const HINT = {
 
 export interface AddressKind {
   ok: boolean;
-  /** The mode the native side holds this address to; unset when the address is not usable. */
   mode?: Extract<Mode, "local" | "remote">;
   hint: string;
 }
 
-/** A host on this computer, as URL.hostname gives it; `localhost.` (trailing dots) included, as
- * conn.rs is_loopback holds it. */
 const LOOPBACK = /^(localhost\.*|127(\.\d{1,3}){3}|\[::1\])$/;
 
-/**
- * What kind of address this is, by the rules the native side holds each mode to (conn.rs
- * local_origin, remote_origin): any address on this computer is local; anything else is remote,
- * and only the remote mode carries a certificate file, so an https address with one is taken as
- * remote. Whether plain http to another computer goes over Tailscale, or only once the person
- * trusts the network, is the native side's to find out and its key window's to ask. Anything else
- * is refused here, before any call.
- */
 export function addressKind(text: string, certificateFile?: string): AddressKind {
   const value = text.trim();
   if (!value) return { ok: false, hint: HINT.empty };
@@ -86,9 +69,6 @@ export function addressKind(text: string, certificateFile?: string): AddressKind
   return { ok: true, mode: "remote", hint: HINT.plainHttp };
 }
 
-// ---- what the native side says when something went wrong ------------------------------------------
-
-/** The texts check_key (conn.rs) gives when nothing answered at the address. */
 const TLS = "TLS verification or handshake failed; check the certificate authority";
 
 const NO_ANSWER: Record<string, string> = {
@@ -104,21 +84,13 @@ const NO_ANSWER: Record<string, string> = {
 
 const REFUSED_KEY = "That pluxy refused the key. Check it and try again.";
 
-/** The certificate did not check out against the file the person gave. */
 const CERTIFICATE_REFUSED =
   "Its certificate could not be checked with that file. Give the file of the certificate authority that signed it, not the certificate pluxy itself uses. If its certificate signed itself, the app may not be able to check it: then use its Tailscale address, or its http:// address on a network you trust.";
 
-/** Whether the native side's text says that nothing answered at the address. */
 export const noAnswer = (error?: string) => !!error && Object.hasOwn(NO_ANSWER, error);
 
-/** Whether the native side's text says that pluxy answered and refused the key. */
 export const keyRefused = (error?: string) => error === "This management key was not accepted.";
 
-/**
- * The plain reason for one of the native side's own error texts, or undefined for any other text,
- * which the screens then show as it is (under Details on the pane). certificateFile is the file
- * the connection was given: the native side names it before its reason.
- */
 export function plainReason(error: string | undefined, certificateFile?: string): string | undefined {
   if (!error) return undefined;
   if (keyRefused(error)) return REFUSED_KEY;
@@ -137,11 +109,9 @@ export function plainReason(error: string | undefined, certificateFile?: string)
   return undefined;
 }
 
-/** The plain reason where there is one, else the text as it is. */
 export const plainError = (error: string | undefined, certificateFile?: string) =>
   plainReason(error, certificateFile) ?? error;
 
-/** The host of an address (its name and port), for the words that name it. */
 export function hostOf(address?: string): string | undefined {
   try {
     return address ? new URL(address).host : undefined;
@@ -149,8 +119,6 @@ export function hostOf(address?: string): string | undefined {
     return undefined;
   }
 }
-
-// ---- the not-running pane ---------------------------------------------------------------------------
 
 export const PANE = {
   stopped: "pluxy is stopped",
@@ -175,7 +143,6 @@ export const PANE = {
   details: "Details",
 };
 
-/** What a button of the pane does; ACTIONS has its words. */
 export type Act = "start" | "start-now" | "restart" | "adopt" | "key" | "connect" | "where";
 
 export const ACTIONS: Record<Act, { label: string; busy?: string }> = {
@@ -188,11 +155,9 @@ export const ACTIONS: Record<Act, { label: string; busy?: string }> = {
   where: { label: "Change where pluxy runs" },
 };
 
-/** The pane's colour: neutral for a plain stop, amber for something the person can fix in a moment, red for a fault. */
 export type Tone = "neutral" | "warn" | "danger";
 
 export interface Pane {
-  /** Which case this is, for tests and the pane's own hooks. */
   key:
     | "stopped"
     | "stopped-with-error"
@@ -205,17 +170,12 @@ export interface Pane {
     | "cannot-connect";
   tone: Tone;
   heading: string;
-  /** Where the app's own pluxy runs, and which version: said under every heading of that pluxy. */
   about?: string;
-  /** One or two lines under the heading. */
   lines: string[];
-  /** An address or path shown in mono: the address of a pluxy that runs on its own, or a program. */
   mono?: string;
-  /** What the native side said, when it said something the lines do not already say. */
   details?: string;
   primary: Act;
   secondary?: Act;
-  /** The app is trying again by itself. */
   working?: boolean;
 }
 
@@ -224,19 +184,12 @@ const fill = (text: string, values: Record<string, string>) =>
     Object.hasOwn(values, name) ? (values[name] as string) : m,
   );
 
-/** On this computer, version 0.1.0. — said under every heading of the app's own pluxy. */
 export function whereLine(version?: string): string | undefined {
   return version ? `On this computer, version ${version}.` : undefined;
 }
 
-/** The native text MISSING (conn.rs) says nothing the heading does not. */
 const NO_PLUXY = "No core is installed yet";
 
-/**
- * The case a connection is in when the window cannot show pluxy's pages, or undefined when it can
- * (signed in, with an address) or when nothing is chosen yet (the first launch screen). The case
- * comes from the connection alone.
- */
 export function paneOf(c: Connection): Pane | undefined {
   if (!c.mode) return undefined;
   if (c.target && c.signed_in) return undefined;
@@ -323,9 +276,6 @@ function managedPane(c: Connection): Pane {
       secondary: "where",
     };
   }
-  // The app's own pluxy runs, yet the app holds no address or key for it: a moment while it signs
-  // in. The native side names no case for it, so the pane says only that nothing answers, and the
-  // one thing that can help is starting it again.
   return {
     key: "not-answering-managed",
     tone: "danger",
@@ -345,7 +295,6 @@ function connectedPane(c: Connection): Pane {
   const named = (onThisComputer: string, atHost: string, bare: string) =>
     here ? onThisComputer : host ? fill(atHost, { host }) : bare;
   const reason = plainReason(c.error, c.ca_file);
-  // Text the native side gave that the plain reason does not stand in for.
   const raw = c.error && reason === undefined ? c.error : undefined;
   if (!c.target) {
     return {
@@ -380,8 +329,6 @@ function connectedPane(c: Connection): Pane {
   };
 }
 
-// ---- Where pluxy runs -------------------------------------------------------------------------------
-
 export const WHERE = {
   title: "Where pluxy runs",
   now: "Now",
@@ -408,7 +355,6 @@ export const WHERE = {
   leavesManaged: "Switching stops the pluxy this app runs.",
 };
 
-/** The state in a few words, for the Now section. */
 export function stateHeading(c: Connection): string {
   const pane = paneOf(c);
   if (pane) return pane.heading;
@@ -417,7 +363,6 @@ export function stateHeading(c: Connection): string {
   return fill(WHERE.connectedTo, { host: hostOf(c.target ?? c.url) ?? "another computer" });
 }
 
-/** The sentence on who runs the pluxy. */
 export function whoRuns(c: Connection): string | undefined {
   if (c.mode === "managed") return WHERE.runsManaged;
   if (c.mode === "local") return WHERE.runsLocal;
@@ -430,7 +375,6 @@ export function whoRuns(c: Connection): string | undefined {
   return undefined;
 }
 
-/** What switching away from the way the app reaches pluxy now stops, said before the person switches. */
 export function leaves(c: Connection): string | undefined {
   if (c.mode === "managed") return WHERE.leavesManaged;
   const host = hostOf(c.target ?? c.url);

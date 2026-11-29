@@ -1,6 +1,3 @@
-// The Start section's terminal choice once its terminal list reloads (src/startCli.ts): the choice
-// stays while the launcher still lists it, and goes back to Automatic when the launcher does not.
-// And its words for a launcher that is not installed.
 import { describe, expect, test } from "bun:test";
 import { keptTerminal, launcherProblem } from "../src/startCli";
 
@@ -25,7 +22,6 @@ describe("terminal choice after the list reloads", () => {
 
 describe("a launcher error", () => {
   test("says what is missing and where to install it when the launcher is not installed", () => {
-    // The native side's own line for a tool this device does not have.
     const shown = launcherProblem("extension_unavailable: pluxy/execution is not installed on this device");
     expect(shown).toBe("The Launcher add-on is not installed on this computer. Install it in Add-ons.");
   });

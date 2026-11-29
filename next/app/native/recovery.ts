@@ -1,4 +1,3 @@
-// Drive the real watcher's StatusNotifierItem/dbusmenu with every renderer closed.
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
@@ -10,7 +9,6 @@ interface Snapshot {
 }
 
 export interface RecoveryResult {
-  /** The owned core left running at the end, which must not outlive the app. */
   core_pid?: number;
 }
 
@@ -20,16 +18,12 @@ const IDS: Record<(typeof LABELS)[number], string> = {
   "Stop pluxy": "core-stop",
   "Restart pluxy": "core-restart",
 };
-// Start, Stop, Restart enabled, as in the old app: Restart only while running.
 const RUNNING = [false, true, true];
 const STOPPED = [true, false, false];
 const RECOVERING = [true, true, false];
 const PAUSED = [true, false, false];
 const OFF = [false, false, false];
 
-/** lines: every line the app has written so far, in order. hold: while this file exists, a
- * tray action waits before it starts (a native-test fixture). problems collects the checks that
- * fail without stopping the run; a check the rest depends on throws. */
 export async function checkRecovery(
   probe: string,
   stateFile: string,
@@ -54,7 +48,6 @@ export async function checkRecovery(
       await Bun.sleep(50);
     }
   };
-  /** The app's `native-test: <step> {...}` lines from index from on. */
   const events = (step: string, from: number): Record<string, unknown>[] => {
     const prefix = `native-test: ${step} `;
     return lines
@@ -78,7 +71,7 @@ export async function checkRecovery(
       const [state, ppid] = s.slice(end + 2).split(" ");
       return { name: s.slice(s.indexOf("(") + 1, end), state, ppid: Number(ppid) };
     } catch {
-      return undefined; // exited
+      return undefined;
     }
   };
   const renderers = () => {
@@ -114,7 +107,6 @@ export async function checkRecovery(
     }
     return m;
   };
-  /** The tray updates on the app's main thread a moment after the state file changes. */
   const flags = async (what: string, want: boolean[]) => {
     let got: (boolean | undefined)[] = [];
     await until(() => {
@@ -127,7 +119,6 @@ export async function checkRecovery(
       `tray while ${what}: Start/Stop/Restart enabled ${JSON.stringify(got)}, want ${JSON.stringify(want)}`,
     );
   };
-  /** Clicks a menu item and waits for the app's handler to act on or refuse it. */
   const click = async (label: (typeof LABELS)[number]) => {
     const from = lines.length;
     tray(label);
@@ -142,7 +133,6 @@ export async function checkRecovery(
     });
     return { acted, refused };
   };
-  /** mode null: the handler refused without reading the connection, as it does while busy. */
   const refused = async (label: (typeof LABELS)[number], mode: string | null, reason: string) => {
     const r = await click(label);
     soft(
@@ -159,8 +149,6 @@ export async function checkRecovery(
   const crash = (s: Snapshot) => {
     const core = s.view.core?.pid;
     assert(core, "no owned core to crash");
-    // Test-only crash fixture: signal the child the app reports, after checking that it still is
-    // the app's own child and alive, so a reused PID is never signalled.
     const now = stat(core as number);
     assert(
       now && now.ppid === pid && now.state !== "Z",
@@ -171,7 +159,6 @@ export async function checkRecovery(
   };
   const running = (s: Snapshot) => s.view.core?.state === "running" && !!s.view.core.pid;
 
-  /** The tray's status line and Quit: Quit says it stops pluxy only where the app runs it. */
   const words = async (what: string, status: (label: string) => boolean, quit: string) => {
     let labels: string[] = [];
     await until(() => {
@@ -198,7 +185,6 @@ export async function checkRecovery(
   const initial = first.view.core?.pid;
   await words("running", (l) => l === "pluxy: Running", "Quit (stops pluxy)");
   await flags("running", RUNNING);
-  // Positive control for the refusals: a click on a disabled item reaches the handler.
   await refused("Start pluxy", "managed", "disabled");
   soft(read().view.core?.pid === initial, "a click on the disabled Start pluxy changed the core");
   await click("Stop pluxy");
@@ -213,7 +199,6 @@ export async function checkRecovery(
   await refused("Restart pluxy", "managed", "disabled");
   soft(read().view.core?.state === "stopped", "a click on the disabled Restart pluxy started a core");
 
-  // While an action runs, the tray shows it is working and refuses another click.
   writeFileSync(hold, "");
   let from = lines.length;
   tray("Start pluxy");
@@ -222,8 +207,6 @@ export async function checkRecovery(
   if (held) {
     await flags("busy", OFF);
     soft(menu().has("pluxy: Working…"), "the tray does not say pluxy is working");
-    // The busy refusal comes before the handler reads the connection, which the held action
-    // may be about to lock, so it carries no mode.
     await refused("Stop pluxy", null, "busy");
   }
   rmSync(hold, { force: true });
@@ -242,7 +225,6 @@ export async function checkRecovery(
   await wait("manual Stop cancels scheduled recovery", (v) => v.view.core?.state === "stopped");
   await Bun.sleep(2500);
   assert(read().view.core?.state === "stopped", "scheduled recovery undid manual Stop");
-  // Without this, a slow Stop that lands after the recovery would pass the check above.
   const early = events("recovery-attempt", from);
   assert(early.length === 0, `recovery ran between the crash and the manual Stop: ${JSON.stringify(early)}`);
   console.log("native-recovery: pending recovery cannot undo manual tray Stop; no attempt ran before it");
@@ -252,7 +234,6 @@ export async function checkRecovery(
   from = lines.length;
   old = crash(s);
   s = await wait("crash fixture recovery", (v) => running(v) && v.view.core?.pid !== old);
-  // Positive control for the no-attempt check above: a recovery is logged.
   soft(events("recovery-attempt", from).length === 1, "a recovery ran without its native-test log");
   console.log("native-recovery: crashed real core recovered; tray Start/Stop/Restart with zero renderers");
   for (let retry = 1; retry < 3; retry++) {
@@ -270,7 +251,6 @@ export async function checkRecovery(
     "native-recovery: crash loop paused after three retries; reason visible in tray and connection",
   );
 
-  // An explicit Start clears the budget: the next crash is recovered again.
   await click("Start pluxy");
   s = await wait("resume paused core", running);
   old = crash(s);

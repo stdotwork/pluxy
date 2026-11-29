@@ -1,21 +1,3 @@
-// The signed application update scenario's cases, the same on every system: the Linux native
-// session (update-session.ts, which update.ts runs for run.ts's `update` session) and the Windows
-// and macOS one (platform.ts's `app update` session) both serve the fake https feed made here, launch
-// the test package on one profile (update_native.rs drives the app from inside), and check what
-// the app reported against what they saw themselves with the checks here:
-//
-// - refusals before any download: no updater trust (`no-roots`, the first launch, which also sets
-//   the feed through its native confirmation) and the crafted installs of each system (REFUSALS);
-// - the update route, which restarts the app four times: a lower feed, a bad signature, a signed
-//   version that is not the announced one and a cancelled download change nothing; the plugin's
-//   own command is not allowed to the window; a new version that does not accept itself is undone;
-//   v1→v2 for real, with a third launch while the new version holds its acceptance open (it shows
-//   the running version's window and starts no app of its own); a rollback refused for a version
-//   never installed and for a changed kept copy, cancelled in its native confirmation, then
-//   confirmed back to v1;
-// - every step the system's cases print is there (expectedSteps), and stand-ins for what installs
-//   with privileges never ran.
-
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -39,19 +21,13 @@ export type Check = (ok: unknown, what: string) => void;
 export type Say = (line: string) => void;
 type System = "linux" | "win32" | "darwin";
 
-/** The version the test package is built at; the update's comes from test-package.json. */
 export const V1 = "0.1.0";
 export const LAUNCH_MS = 240_000;
 export const CHAIN_MS = 600_000;
-/** How long the third launch, in the update's acceptance gap, may take to hand over and exit. */
 const THIRD_MS = 20_000;
 
 export const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 
-/** An app bundle's digest, `pluxy-tree-v1` as the updater computes it (updater/app.rs): SHA-256 of
- * `pluxy-tree-v1\n` and one line per entry below the bundle folder, sorted by relative path as
- * bytes: `d <path>` for a folder, `f <x|-> <size> <sha256> <path>` for a regular file (`x` when any
- * execute bit is set). Anything else (a link) has no digest. */
 export function treeDigest(bundle: string): string {
   const lines: [Buffer, string][] = [];
   const walk = (rel: string) => {
@@ -76,15 +52,9 @@ export function treeDigest(bundle: string): string {
   return h.digest("hex");
 }
 
-/** The test package's program on Windows, a part of its program set. */
 export const SET_EXE = "pluxy-app-test.exe";
-/** A Windows program set's parts (updater/set.rs), sorted as the app lists a folder. */
 export const SET_PARTS = ["bundled", SET_EXE, "pluxy.exe"].sort();
 
-/** A Windows program set's digest, `pluxy-set-v1` as the updater computes it (updater/set.rs):
- * SHA-256 of `pluxy-set-v1\n` and one line per entry of the set's parts only (`bundled`, a
- * folder; `pluxy.exe` and the program, files), sorted by path from the folder as bytes: `d <path>`
- * for a folder, `f <size> <sha256> <path>` for a file. Anything else (a link) has no digest. */
 export function setDigest(folder: string, exe = SET_EXE): string {
   const lines: [Buffer, string][] = [];
   const walk = (rel: string) => {
@@ -109,8 +79,6 @@ export function setDigest(folder: string, exe = SET_EXE): string {
   return h.digest("hex");
 }
 
-/** The digest an installed copy is pinned by: a Windows program set's digest, an app bundle's
- * tree digest, a file's SHA-256. */
 export const pinOf = (path: string): string =>
   lstatSync(path).isDirectory()
     ? process.platform === "win32"
@@ -118,18 +86,11 @@ export const pinOf = (path: string): string =>
       : treeDigest(path)
     : sha256(readFileSync(path));
 
-/** What the folder an install leaves things in holds once nothing it made is left: the
- * installed copy's name (its folder's other entries are not the app's), or on Windows the program
- * set's parts (the installed copy is that folder) and others, the files in it that are not the
- * app's (the per-user setup's uninstall.exe). */
 export const ownNames = (installed: string, others: string[] = []): string[] =>
   process.platform === "win32"
     ? [...SET_PARTS, ...others].sort()
     : [installed.split(/[\\/]/).pop() as string];
 
-/** The crafted installs each system's updater refuses before any download, with how to update
- * instead (the reason the page and both commands give). `case` is PLUXY_APP_TEST_UPDATE_CASE; the
- * app reports it as the step `update_<case>`. */
 export interface Refusal {
   label: string;
   case: string;
@@ -137,20 +98,15 @@ export interface Refusal {
 }
 export const NO_ROOTS: Refusal = { label: "no roots", case: "no-roots", reason: /not configured|trust/ };
 export const REFUSALS: Record<System, Refusal[]> = {
-  // The program with the bundle type a .deb, an .rpm and no package gives it.
   linux: [
     { label: "deb", case: "deb", reason: /\.deb package.*package manager/s },
     { label: "rpm", case: "rpm", reason: /\.rpm package.*package manager/s },
     { label: "unknown", case: "unknown", reason: /not an AppImage|unknown/ },
   ],
-  // The program with the bundle type an .msi gives it, and a folder bundle in a folder Everyone
-  // may change. (A copy the per-user setup program installed is updated: the install session.)
   win32: [
     { label: "msi", case: "msi", reason: /\.msi package/ },
     { label: "shared folder", case: "shared", reason: /only you can change/ },
   ],
-  // The program copied out of its app bundle, an app bundle its group may change, and the
-  // installed bundle started by a path that goes through a link.
   darwin: [
     { label: "bare program", case: "bare", reason: /not in its app bundle/ },
     { label: "group-writable bundle", case: "group-writable", reason: /only you can change/ },
@@ -159,7 +115,6 @@ export const REFUSALS: Record<System, Refusal[]> = {
 };
 export const stepOf = (c: Refusal) => `update_${c.case.replaceAll("-", "_")}`;
 
-/** Every step a system's run must have seen, at least once. */
 export function expectedSteps(system: System): string[] {
   return [
     stepOf(NO_ROOTS),
@@ -177,18 +132,11 @@ export function expectedSteps(system: System): string[] {
   ];
 }
 
-// ---- stand-ins ----------------------------------------------------------------------------
-
 export interface StandIns {
-  /** The folder to put first on PATH. */
   bin: string;
-  /** What ran, one line each ("" when nothing did). */
   ran(): string;
 }
 
-/** Stand-ins named names in dir/stand-ins, each logging its name and arguments and exiting 1.
- * Windows: a program (built with Go once, copied under each name, `.exe` added); elsewhere a
- * shell script. */
 export function standIns(dir: string, names: string[]): StandIns {
   const bin = join(dir, "stand-ins");
   const log = join(dir, "stand-ins.log");
@@ -230,7 +178,6 @@ func main() {
   return { bin, ran: () => (existsSync(log) ? readFileSync(log, "utf8") : "") };
 }
 
-/** env with folder first on its PATH (whatever case the system's own name has). */
 export function withPathFirst(env: Record<string, string | undefined>, folder: string) {
   const out: Record<string, string> = {};
   let path = "";
@@ -243,31 +190,20 @@ export function withPathFirst(env: Record<string, string | undefined>, folder: s
   return out;
 }
 
-// ---- the feed -----------------------------------------------------------------------------
-
 export interface UpdateFeed {
-  /** The feed's address, for PLUXY_APP_TEST_FEED. */
   url: string;
-  /** Its authority's certificate, for PLUXY_APP_TEST_FEED_CA. */
   ca: string;
-  /** Requests by path. */
   requests: Map<string, number>;
   count(path: string): number;
-  /** Requests for the update's artifact, the slow one too. */
   downloads(): number;
   stop(): void;
 }
 export const ARTIFACT = "/artifacts/v2";
 export const SLOW_ARTIFACT = "/artifacts/v2-slow";
 
-/** Serves a feed whose releases follow the word in dir/feed-variant (written by the app's check):
- * lower (nothing newer), good (version with the signed payload for target), slow (the same,
- * served slowly), badsig (signed by a key the app does not trust, with the trusted key's ID),
- * mismatch (the payload and signature announced as 0.3.0). */
 export function startUpdateFeed(o: {
   dir: string;
   payload: Buffer<ArrayBuffer>;
-  /** The payload's file name, as its signature's trusted comment has it. */
   file: string;
   target: string;
   version: string;
@@ -317,7 +253,6 @@ export function startUpdateFeed(o: {
         return new Response(o.payload, { headers: { "content-length": String(o.payload.length) } });
       }
       if (path === SLOW_ARTIFACT) {
-        // 64 KiB every 200 ms: the check cancels it long before the end.
         let at = 0;
         let open = true;
         const body = new ReadableStream({
@@ -349,14 +284,6 @@ export function startUpdateFeed(o: {
   };
 }
 
-// ---- launches -----------------------------------------------------------------------------
-
-/**
- * What each thread of process pid (a launch this session started) is doing, said line by line,
- * without stopping it for good: on Windows the console debugger attached noninvasively (`-pv`),
- * symbols from folder when a PDB is there; on macOS `sample`. Only names and addresses come out,
- * never memory. Nothing on Linux, whose sessions have their own report.
- */
 export function stacks(pid: number, folder: string, say: Say) {
   let r: ReturnType<typeof spawnSync> | undefined;
   if (process.platform === "win32") {
@@ -383,15 +310,10 @@ export function stacks(pid: number, folder: string, say: Say) {
 
 export interface Chain {
   ended: string;
-  /** Every step of that name, in order. */
   step(name: string): Step[];
-  /** The names of every step seen. */
   names: Set<string>;
 }
 
-/** One launch and the processes it starts (an update's new version inherits its output): their
- * `native-test:` steps, until every process holding its output has ended. onStep sees each step
- * as it comes; the launch is done once the processes and what onStep started have ended. */
 export async function launchChain(o: {
   label: string;
   program: string;
@@ -400,7 +322,6 @@ export async function launchChain(o: {
   ms: number;
   check: Check;
   say: Say;
-  /** child is the launch's own process, which the session started and holds. */
   onStep?: (name: string, value: Step, child: ChildProcess) => Promise<void> | void;
 }): Promise<Chain> {
   const child = spawn(o.program, o.args ?? [], { env: o.env, stdio: ["ignore", "pipe", "pipe"] });
@@ -419,7 +340,6 @@ export async function launchChain(o: {
           value = { raw: m[2] };
         }
         steps.push([name, value]);
-        // The app's own stall report (native_test.rs) says what its test thread last did.
         if (name.startsWith("update") || name === "failed" || name === "stalled")
           o.say(`${o.label} | ${line.slice(0, 1500)}`);
         if (o.onStep) {
@@ -436,12 +356,9 @@ export async function launchChain(o: {
       if (tail.length > 40) tail.shift();
     });
   }
-  // "close": every process holding its output has ended, the restarted ones too.
   const ended = await new Promise<string>((resolve) => {
     const timer = setTimeout(() => {
       o.check(false, `${o.label}: did not end within ${o.ms / 1000}s`);
-      // What the app was doing: its last lines (a stall report among them, if its test thread
-      // went quiet), then its threads' stacks, before it is stopped.
       o.say(`${o.label}: the app's last lines:\n  ${tail.join("\n  ")}`);
       if (child.pid !== undefined) stacks(child.pid, dirname(o.program), o.say);
       child.kill("SIGKILL");
@@ -469,9 +386,6 @@ export async function launchChain(o: {
   };
 }
 
-/** A launch the updater must refuse before any download (NO_ROOTS, REFUSALS): the page's reason,
- * Update now not offered, and both commands refused for that reason; the installed copy unchanged
- * and nothing downloaded. */
 export async function refusedLaunch(o: {
   refusal: Refusal;
   program: string;
@@ -479,7 +393,6 @@ export async function refusedLaunch(o: {
   check: Check;
   say: Say;
   feed: UpdateFeed;
-  /** Whether the installed copy is still v1 now. */
   unchanged: () => boolean;
 }): Promise<Set<string>> {
   const { label, reason } = o.refusal;
@@ -525,10 +438,6 @@ export function alive(pid: number): boolean {
   }
 }
 
-/** When process `pid` started, as text that differs between two processes that had the same id
- * one after the other: the kernel's start tick on Linux (`/proc/<pid>/stat`), `ps`'s start time on
- * macOS, the start time PowerShell reads on Windows. `undefined` when it cannot be read (the
- * process is gone, or the system's tool failed). */
 export async function startOf(
   pid: number,
   platform: NodeJS.Platform = process.platform,
@@ -558,21 +467,13 @@ export async function startOf(
   }
 }
 
-/** What command writes to stdout, trimmed, if it exits 0 within ms; `undefined` otherwise. It runs
- * without holding up this process: the session serves the update feed from it, and a cold
- * PowerShell on a loaded Windows runner took close to 20 s, longer than the app waits to connect
- * to the feed (10 s). */
 export async function outputOf(command: string[], ms: number): Promise<string | undefined> {
   const p = Bun.spawn(command, { stdout: "pipe", stderr: "ignore", stdin: "ignore", timeout: ms });
   const out = new Response(p.stdout).text();
-  // A tool ended for its time may leave a child holding its output: not waited for then.
   if ((await p.exited) !== 0) return undefined;
   return (await out).trim() || undefined;
 }
 
-/** Whether the process that was `pid` and started at `started` (`startOf`, read while it was known
- * to run) still runs. An id given to a later process does not count: it started at another time.
- * Without a start time (`started` unread) or while it cannot be read again, the id alone says. */
 export async function stillRuns(
   pid: number,
   started: string | undefined,
@@ -585,10 +486,6 @@ export async function stillRuns(
   return at === undefined || at === started;
 }
 
-/** A launch of program on the same profile while the running version holds its acceptance open:
- * as a second launch, it hands over to the running app and exits. It runs as an `instances` app
- * (native_test.rs) would, so one that wrongly came up as an app of its own says `up` and waits;
- * this launch was started here and is ended here then. */
 async function thirdLaunch(program: string, env: Record<string, string>) {
   const child = spawn(program, [], {
     env: { ...env, PLUXY_APP_TEST_INSTANCES: "1", PLUXY_APP_TEST_UPDATE_CASE: "third" },
@@ -610,35 +507,24 @@ async function thirdLaunch(program: string, env: Record<string, string>) {
   return { code, steps, ms: Date.now() - t0 };
 }
 
-/** What the update route needs to know of the system it runs on. */
 export interface Route {
-  /** The installed test package's program, which the route starts first (v1). */
   program: string;
-  /** The installed copy the updater replaces (the AppImage, the program or the app bundle). */
   installed: string;
-  /** The program a third launch starts (the installed copy's, v2 by then). */
   third: string;
   env: Record<string, string>;
-  /** The folder the session and the app share (PLUXY_APP_TEST_UPDATE). */
   dir: string;
   v1: string;
   v2: string;
   v2Version: string;
-  /** Whether the app runs its own core (managed mode): it is stopped and started across restarts. */
   managed: boolean;
   feed: UpdateFeed;
   check: Check;
   say: Say;
-  /** Files in the installed copy's folder that are not the app's (Windows: the per-user setup's
-   * uninstall.exe), expected there at each stage. */
   others?: string[];
-  /** Called as each stage reports, with its step, before the route goes on. */
   onStage?: (stage: string, v: Step) => void;
 }
 
-/** Whether the stage reports come from as many different processes. A process id is reused (on
- * Windows a later stage can get an earlier stage's), so each report carries a value its process made
- * once, at its start (`run`): two reports with the same one come from the same process. */
+/** A process id is reused (on Windows a later stage can get an earlier stage's). */
 export function stagesAreProcesses(stages: Step[]): boolean {
   const runs = stages.map((s) => s.run);
   return (
@@ -648,21 +534,15 @@ export function stagesAreProcesses(stages: Step[]): boolean {
   );
 }
 
-/** Whether two reports come from the same process: both carry the same start value (`run`), which
- * the process id, reused by later processes, cannot say. */
 export function sameProcess(a: Step | undefined, b: Step | undefined): boolean {
   return typeof a?.run === "string" && a.run !== "" && a.run === b?.run;
 }
 
-/** The update route (see the top of this file), and its checks. Returns the steps it saw. */
 export async function updateRoute(o: Route): Promise<Set<string>> {
   const { check, say } = o;
-  // Downloads before the route (Windows: the update ended between parts downloaded it once).
   const fetched = { artifact: o.feed.count(ARTIFACT), slow: o.feed.count(SLOW_ARTIFACT) };
-  // The installed copy's pin, read here when each stage reported.
   const pins: Record<string, string> = {};
   const pids: Record<string, number> = {};
-  // The refused version's start time, read while it runs (startOf).
   let refusedStart: Promise<string | undefined> = Promise.resolve(undefined);
   let earlierEnded: boolean | undefined;
   let third: Awaited<ReturnType<typeof thirdLaunch>> | undefined;
@@ -676,9 +556,7 @@ export async function updateRoute(o: Route): Promise<Set<string>> {
       }
       pids[stage] = Number(v.pid);
       o.onStage?.(stage, v);
-      // Read while it runs: a process id is reused, so the wait below also compares this.
       if (stage === "refused") refusedStart = startOf(pids.refused as number);
-      // The version that installed the update ends once the new one has accepted itself.
       if (stage === "updated" && pids.refused) {
         const started = await refusedStart;
         if (started === undefined)
@@ -725,8 +603,6 @@ export async function updateRoute(o: Route): Promise<Set<string>> {
       `${name}: the app says the installed copy is ${at(name).installed_sha}, not ${which}`,
     );
     check(pins[name] === sha, `${name}: the installed copy read here is ${pins[name]}, not ${which}`);
-    // What an install leaves next to the installed copy (on Windows, in the set's folder) is
-    // gone once the earlier version ended.
     const beside = at(name).beside as string[] | undefined;
     const own = ownNames(o.installed, o.others);
     check(
@@ -777,7 +653,6 @@ export async function updateRoute(o: Route): Promise<Set<string>> {
   );
   check(r.step("update_refused")[0]?.hook_left === false, "the new version never reached its acceptance");
 
-  // The gap: the new version held its acceptance open, a third launch reached it and exited.
   const gap = r.step("update_gap")[0];
   check(
     sameProcess(gap, at("updated")),
@@ -822,8 +697,6 @@ export async function updateRoute(o: Route): Promise<Set<string>> {
   );
   check(r.step("update_done").length === 1, "the update route did not finish");
   check(pinOf(o.installed) === o.v1, "the copy installed at the end is not v1");
-  // Downloads: one each for the bad signature, the signed version, the refused and the real
-  // update; the slow one, cancelled.
   const artifact = o.feed.count(ARTIFACT) - fetched.artifact;
   const slow = o.feed.count(SLOW_ARTIFACT) - fetched.slow;
   check(artifact === 4, `v2 was downloaded ${artifact} times on the route, not 4`);
@@ -831,13 +704,11 @@ export async function updateRoute(o: Route): Promise<Set<string>> {
   return r.names;
 }
 
-/** Every expected step was seen. */
 export function checkSteps(check: Check, system: System, seen: Set<string>) {
   const missing = expectedSteps(system).filter((s) => !seen.has(s));
   check(missing.length === 0, `steps that never came: ${missing.join(", ")}`);
 }
 
-/** Makes a private folder of this user's (mode 700 off Windows). */
 export function privateFolder(path: string) {
   mkdirSync(path, { recursive: true, mode: 0o700 });
   if (process.platform !== "win32") chmodSync(path, 0o700);

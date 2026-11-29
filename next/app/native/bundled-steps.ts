@@ -1,51 +1,23 @@
-// The core that comes with the app, on the real test package (package.ts test), in managed mode:
-// the scenario shared by the Linux session (bundled-session.ts, inside a native session) and the
-// Windows and macOS one (platform.ts, the package shard). The app reports what it sees with
-// PLUXY_APP_TEST_BUNDLED (src-tauri/src/bundled_native.rs) and quits; this checks:
-//
-// - a fresh profile in managed mode runs the core the app came with, with no confirmation: the
-//   running core's program is in the app's own cores (not beside the app), as a version that came
-//   with the app, and its bundled registry offers the packages its bundled/index.json lists (a
-//   first start installs none);
-// - the update build (another app version, with another core) moves the selection the app made
-//   to its own core; the person then rolls back to the earlier core through the native
-//   confirmation; that choice stays when the earlier app runs again and when the update build
-//   runs again, though each is a change of the app's version;
-// - a file in bundled/ that the app does not list is not copied into its cores;
-// - a changed bundled/index.json is refused with the damaged message, and nothing is installed;
-// - a version in the app's cores with the bundled core's number but other files gives the
-//   conflict message, and stays as it was.
-//
-// Each case starts from a fresh profile. Nothing here is specific to one system: the session
-// gives how to make a profile and a changeable copy of the package.
-
 import { createHash } from "node:crypto";
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Launch, Step } from "./launch";
 
-/** One build of the test package and the core it comes with (test-package.json). */
 export interface BundledApp {
   label: string;
-  /** The program to start: the AppImage, the folder bundle's exe, or the app bundle's program. */
   program: string;
   core: string;
-  /** The package IDs its bundled/index.json lists. */
   packages: string[];
 }
 
-/** A changeable copy of a package: its program, and the folder its bundled/ files are in. */
 export interface PackageCopy {
   program: string;
   bundled: string;
 }
 
-/** A fresh profile of the test package's identifier. */
 export interface BundledProfile {
   env: Record<string, string | undefined>;
-  /** Where the app keeps connection.json. */
   secrets: string;
-  /** The app's own cores. */
   cores: string;
   remove: () => void;
 }
@@ -62,18 +34,14 @@ export interface BundledRun {
 
 const REPORT_MS = 240_000;
 const EXIT_MS = 60_000;
-/** The core's program in a version's folder (cores.rs PROGRAM). */
 const PROGRAM = process.platform === "win32" ? "pluxy.exe" : "pluxy";
 
-/** The app did not report in time: where it is stuck (Launch.stuck), also said, taken before the kill. */
 async function stuckText(o: BundledRun, l: Launch, label: string): Promise<string> {
   const text = await l.stuck();
   o.say(`${label}: the app is stuck?\n${text}`);
   return `\n${text}`;
 }
 
-/** Starts program on profile in managed mode, takes its report (and, with rollback, the report
- * after rolling back to that version), and waits for it to quit by itself. */
 async function report(
   o: BundledRun,
   program: string,
@@ -133,8 +101,6 @@ function connection(p: BundledProfile) {
   writeFileSync(join(p.secrets, "connection.json"), JSON.stringify({ mode: "managed" }), { mode: 0o600 });
 }
 
-/** The runs on one profile: a fresh start, the update build, the person's rollback, and both app
- * versions again. */
 async function versions(o: BundledRun) {
   const p = o.profile("versions");
   try {
@@ -167,8 +133,6 @@ async function versions(o: BundledRun) {
         `the selection is not recorded as the app's: ${JSON.stringify(r.state)}`,
       );
     }
-    // The update build: another app version, which moves the app's own selection to its core;
-    // then the person rolls back to the earlier one.
     const { first: moved, after } = await report(
       o,
       o.update.program,
@@ -191,7 +155,6 @@ async function versions(o: BundledRun) {
         `the rollback to ${o.first.core} is not the person's selection: ${JSON.stringify(summary(after))}`,
       );
     }
-    // Both app versions again, each a change of the app's version: the person's choice stays.
     for (const a of [o.first, o.update]) {
       const { first: again } = await report(o, a.program, `${a.label} again`, p, 0);
       if (again) {
@@ -207,7 +170,6 @@ async function versions(o: BundledRun) {
   }
 }
 
-/** A file the app does not list, beside its bundled packages: not copied. */
 async function extraFile(o: BundledRun) {
   const p = o.profile("extra");
   try {
@@ -235,7 +197,6 @@ async function extraFile(o: BundledRun) {
   }
 }
 
-/** A changed bundled/index.json: the damaged message, nothing installed. */
 async function damaged(o: BundledRun) {
   const p = o.profile("damaged");
   try {
@@ -266,12 +227,10 @@ async function damaged(o: BundledRun) {
   }
 }
 
-/** A version in the app's cores with the bundled core's number and other files: the conflict. */
 async function conflict(o: BundledRun) {
   const p = o.profile("conflict");
   try {
     connection(p);
-    // As the store records a version it installed (cores.rs Record): its folder and its record.
     const program = Buffer.from("#!/bin/sh\nexit 3\n");
     const folder = join(p.cores, "versions", o.first.core);
     mkdirSync(folder, { recursive: true, mode: 0o700 });

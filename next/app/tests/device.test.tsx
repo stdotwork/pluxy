@@ -21,13 +21,10 @@ test("a catalog load that answers after a newer one is dropped", async () => {
   first("older");
   await Bun.sleep(0);
   expect(applied).toEqual(["newer"]);
-  // A load after both still applies.
   load(Promise.resolve("latest"));
   await Bun.sleep(0);
   expect(applied).toEqual(["newer", "latest"]);
 });
-
-// ---- the page ----------------------------------------------------------------------------------------------
 
 const hex = (c: string) => c.repeat(64);
 const release = (over: Record<string, unknown> = {}) => ({
@@ -103,7 +100,6 @@ const page = (handlers: Record<string, unknown> = {}) =>
     access_list: { signers: [], grants: [] },
     ...handlers,
   });
-/** Opens an installed add-on's detail: the name in the list is a button. */
 const open = async (m: Awaited<ReturnType<typeof page>>, id: string) => {
   await m.click(id);
 };
@@ -237,7 +233,6 @@ test("Turn on for a coding-tool add-on shows nothing when the person cancels in 
   await m.click("Turn on");
   expect(m.commands("device_enable")).toEqual([{ id: "pluxy/claude-code", enabled: true }]);
   expect(m.text()).not.toContain("cancelled");
-  // A refusal that is not a cancel is shown.
   restoreDom();
   const refused = await page({
     device_list: catalog([tool]),

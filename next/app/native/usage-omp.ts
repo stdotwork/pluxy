@@ -1,44 +1,19 @@
-// Fixtures for the native test's check of the Oh My Pi usage parser (usage-omp, next/app-tools), run by
-// usage_native.rs after the Codex parser's: an Oh My Pi home written here by hand, in the run's HOME, in
-// the format Oh My Pi itself writes (docs/session.md of can1357/oh-my-pi): session files under both of
-// the parser's default roots, `~/.omp/agent/sessions/<folder>/<time>_<id>.jsonl` and
-// `~/.omp/sessions/<folder>/…`, each beginning with the 256-byte `title` line, then the header and the
-// entries. Times are UTC; the check's zone is +02:00 (local = UTC + 2 h).
-//
-//   -work-alpha, in both roots: the copy in `sessions` is the newer and has one more record than the one
-//     in `agent/sessions`, so it is one session, read once, from the newer copy (never summed);
-//   -work-beta, in `agent/sessions` only: a `model_usage` entry, a `task` result whose `details.usage`
-//     is its child's (counted in the child's own file, never here) and, appended before the third
-//     sync, one more record;
-//   -work-gamma, in `sessions` only: an earlier date, a model name in other letters, a line that is not
-//     JSON;
-//   -work-alpha-fork, in `agent/sessions` only: a fork of the -work-alpha session, Oh My Pi's `forkFrom`,
-//     which copies the parent's entries unchanged (same `id` and `timestamp`) into a new file, and one
-//     entry of its own: the copied entries count once, not in each file.
-//
-// The token-details cases are in -work-alpha and -work-beta: reasoning is part of output (never added),
-// cache read and write are their own fields (input is already net of them), and a total of the
-// source's own (which holds provider-side tokens the other fields do not) wins over the sum. Prompt,
-// reply, folder, title and key canaries sit where the parser must not carry them. Every expected
-// number is worked out here by hand, not by the parser or the hub.
+// The format Oh My Pi itself writes (docs/session.md of can1357/oh-my-pi): session files each beginning with
+// the 256-byte `title` line, then the header and the entries.
 
 import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export const OMP_ID = "pluxy/usage-omp";
 
-/** What usage.ts shares with this file (its own constants, passed so the two files do not import each other). */
 export interface Shared {
   now: number;
   offsets: number[][];
-  /** The seven days of the 7-day report, oldest first. */
   days: string[];
-  /** The other sources a report lists, each as the hub gives it. */
   others: { id: string; label: string; status: string; total: number; active_days: number }[];
 }
 
 type T = [number, number, number, number, number, number, number];
-/** Tokens in the order input, output, cache read, cache write, reasoning, total, samples. */
 function t(v: T) {
   const [input, output, cache_read, cache_write, reasoning, total, samples] = v;
   return { input, output, cache_read, cache_write, reasoning, total, samples };
@@ -54,7 +29,6 @@ const C_TOOL = "CANARY-OMP-TOOL-OUTPUT-b904";
 const C_THREE = "CANARY-OMP-PROMPT-THREE-0c5d";
 const C_KEY = "CANARY-OMP-KEY-58ae";
 const C_ADDED = "CANARY-OMP-PROMPT-ADDED-d4f3";
-/** In the name of each session folder, which Oh My Pi makes from the working folder: no file ID may hold it. */
 const C_FOLDER = "CANARY-OMP-FOLDER-7e2a";
 export const OMP_CANARIES = [
   C_TITLE,
@@ -75,7 +49,6 @@ const THREE = `-work-gamma-${C_FOLDER}/2026-11-04T10-00-00-000Z_019c0000-0000-70
 const FORK = `-work-alpha-fork-${C_FOLDER}/2026-11-10T13-00-00-000Z_019c0000-0000-7000-8000-000000000005.jsonl`;
 const FOUR = `-work-delta-${C_FOLDER}/2026-11-10T11-00-00-000Z_019c0000-0000-7000-8000-000000000004.jsonl`;
 
-/** Oh My Pi's first line: a fixed-width 256-byte slot (its newline included) holding the title. */
 const titleSlot = JSON.stringify({ type: "title", title: C_TITLE, titleSource: "user" }).padEnd(255, " ");
 const header = (at: string, id: string) =>
   JSON.stringify({
@@ -122,15 +95,12 @@ const ONE_OLD = [
   titleSlot,
   header("2026-11-09T21:00:00.000Z", "019c0000-0000-7000-8000-000000000001"),
   user("2026-11-09T21:00:01.000Z", C_ONE),
-  // 2026-11-09 21:10 UTC, 23:10 local Monday: 100 + 50 + 30 + 20 = 200.
   assistant(
     "2026-11-09T21:10:00.000Z",
     "claude-sonnet-4-5",
     { input: 100, output: 50, cacheRead: 30, cacheWrite: 20, totalTokens: 200 },
     C_REPLY,
   ),
-  // 2026-11-09 22:20 UTC, 00:20 local Tuesday 11-10: output 25 includes 5 of reasoning; the input is
-  // net of the 40 read from the cache: 10 + 25 + 40 = 75.
   assistant("2026-11-09T22:20:00.000Z", "claude-sonnet-4-5", {
     input: 10,
     output: 25,
@@ -143,8 +113,6 @@ const ONE_OLD = [
     message: { role: "toolResult", toolName: "bash", content: [{ type: "text", text: C_TOOL }] },
   }),
 ];
-/** Only in the newer copy: 2026-11-10 08:05 UTC, 10:05 local; the source's own total, 120, holds 20 of
- * provider-side tokens: 40 + 10 + 50 + 20. */
 const ONE_NEW = [
   ...ONE_OLD,
   assistant("2026-11-10T08:05:00.000Z", "gpt-5.5", {
@@ -160,7 +128,6 @@ const TWO_LINES = [
   titleSlot,
   header("2026-11-10T09:00:00.000Z", "019c0000-0000-7000-8000-000000000002"),
   user("2026-11-10T09:00:01.000Z", C_TWO),
-  // 2026-11-10 09:15 UTC, 11:15 local: 700 + 100 + 300 = 1,100, reasoning 20 inside the 100.
   modelUsage("2026-11-10T09:15:00.000Z", "gpt-5.5-mini", {
     input: 700,
     output: 100,
@@ -169,7 +136,6 @@ const TWO_LINES = [
     reasoningTokens: 20,
     totalTokens: 1100,
   }),
-  // A task result: its child's usage is in `details`, in the child's own session file; not counted here.
   entry("2026-11-10T09:40:00.000Z", "message", {
     message: {
       role: "toolResult",
@@ -181,8 +147,6 @@ const TWO_LINES = [
     },
   }),
 ];
-/** Appended to two.jsonl before the third sync: 2026-11-10 12:20 UTC, 14:20 local: 400 + 100 + 100 = 600,
- * reasoning 30 inside the 100. */
 const TWO_APPEND = [
   assistant("2026-11-10T12:20:00.000Z", "gpt-5.5-mini", {
     input: 400,
@@ -198,7 +162,6 @@ const THREE_LINES = [
   header("2026-11-04T10:00:00.000Z", "019c0000-0000-7000-8000-000000000003"),
   user("2026-11-04T10:00:01.000Z", C_THREE),
   "not JSON",
-  // 2026-11-04 10:00 UTC, 12:00 local Wednesday: 1,200, the model in other letters.
   assistant("2026-11-04T10:00:00.000Z", "Claude-Sonnet-4-5", {
     input: 1000,
     output: 200,
@@ -207,8 +170,6 @@ const THREE_LINES = [
     totalTokens: 1200,
   }),
 ];
-/** The fork of the alpha session: its parent's entries as they are, then its own: 2026-11-10 13:05 UTC,
- * 15:05 local: 200 + 50 + 100 = 350. */
 const FORK_LINES = [
   titleSlot,
   header("2026-11-10T13:00:00.000Z", "019c0000-0000-7000-8000-000000000005"),
@@ -221,7 +182,6 @@ const FORK_LINES = [
     totalTokens: 350,
   }),
 ];
-/** A new session written while the parser is disabled: nothing must read it. */
 const FOUR_LINES = [
   titleSlot,
   header("2026-11-10T11:00:00.000Z", "019c0000-0000-7000-8000-000000000004"),
@@ -237,7 +197,6 @@ const FOUR_LINES = [
 
 const text = (lines: string[]) => `${lines.join("\n")}\n`;
 
-/** Makes the Oh My Pi home in home/.omp; gives the writes the check does later. */
 export function ompHome(home: string) {
   const agent = join(home, ".omp", "agent", "sessions");
   const plain = join(home, ".omp", "sessions");
@@ -247,7 +206,6 @@ export function ompHome(home: string) {
     writeFileSync(path, text(lines));
     return path;
   };
-  // The older copy of one.jsonl is a day older, so the newer is the one a scan lists first.
   const old = put(agent, ONE, ONE_OLD);
   const yesterday = new Date(Date.now() - 86_400_000);
   utimesSync(old, yesterday, yesterday);
@@ -261,11 +219,7 @@ export function ompHome(home: string) {
   };
 }
 
-/** What `report` must answer for this source alone, by hand: before and after the append, and once the
- * parser is disabled (its rows kept, the new session unread). The calendar and hours are their nonzero
- * cells ("weekday:hour", Monday 0). */
 export function ompExpected(s: Shared) {
-  // The hub lists sources by their total in the range, most first, then by ID.
   const sources = (total: number, status: string) =>
     [...s.others, { id: OMP_ID, label: "Oh My Pi", status, total, active_days: 3 }].sort(
       (a, b) => b.total - a.total || a.id.localeCompare(b.id),
@@ -277,7 +231,6 @@ export function ompExpected(s: Shared) {
     status: string,
     hours: Record<string, number>,
   ) => {
-    // Per day: 11-04, then 11-09, then 11-10; the other four days are empty.
     const days = (a: number, b: number, c: number) => [a, 0, 0, 0, 0, b, c];
     return {
       input: { range: "7d", granularity: "day", sources: [OMP_ID], offsets: s.offsets, now: s.now },
@@ -313,7 +266,6 @@ export function ompExpected(s: Shared) {
       },
     };
   };
-  // Each model's total on each of the seven days, models most tokens first.
   const first = report(
     [950, 185, 490, 0, 25, 1645, 4],
     [2050, 435, 520, 20, 25, 3045, 6],

@@ -1,5 +1,3 @@
-// The Codex page's form logic (src/codexForm.ts): the form it fills from
-// the tool's read-back.
 import { describe, expect, test } from "bun:test";
 import { fresh, fromFile } from "../src/codexForm";
 

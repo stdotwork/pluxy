@@ -1,30 +1,3 @@
-// Fixtures for the native test's check of cross-package routing and import authorization
-// (src-tauri/src/routing_native.rs). Every native tool is the disposable fixture tool
-// (src-tauri/examples/program_fixture, which run.ts builds, and off Linux the workflow) in its own
-// signed package; the
-// manifests differ only in what they declare:
-//
-// - pluxy/target, releases 1.0.0 and 2.0.0: exports summary and wait (read), store (write) and
-//   launch (launch), export contract 1, with a page;
-// - pluxy/relay: imports pluxy/target's summary, wait and launch (contract 1, required);
-// - pluxy/needs-v2: imports pluxy/target contract 2, which no release exports;
-// - pluxy/cycle-a and pluxy/cycle-b: each imports the other (optional);
-// - pluxy/guide: a curated web package, like Easy mode, importing pluxy/target's summary, wait,
-//   store and launch, with a page;
-// - example/hub-viewer: the same imports (summary only), unsigned, from a registry no root names:
-//   Unverified;
-// - for the jobs check (src-tauri/src/jobs_native.rs), which runs after the routing check:
-//   pluxy/jobs-hub consumes kind pluxy/jobs-hub/items (schema 1) through its deliver operation
-//   take; pluxy/jobs-source, releases 1.0.0 and 1.1.0, produces it at schema 1 through scan;
-//   pluxy/jobs-other produces it at schema 2, which the hub does not accept; pluxy/jobs-thief
-//   consumes only its own kind; pluxy/jobs-dup produces one kind twice and pluxy/jobs-outside
-//   consumes another package's kind: both are refused at install.
-//
-// The curated registry lists the pluxy packages, each signed with a publisher key generated for
-// this run; the private key never leaves this process. expect.json holds what the check compares
-// with, worked out here and not by the app: each archive's SHA-256, the summary's input and answer,
-// and the launch the launch-class calls name.
-
 import { generateKeyPairSync, type KeyObject } from "node:crypto";
 import { chmodSync, copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -33,9 +6,6 @@ import { artifact, EXE, type Fixture, PROGRAM, platform, TOOL, tarGz, writeTrust
 const ITEMS = ["alpha", "be", "gamma-delta"];
 const object = { type: "object" };
 
-/** The page: says hello; on its parent's {routeCall} sends that call on the channel, and passes
- * every channel reply back to its parent as {routeReply}. It tells its parent once it has the
- * channel ({routeReady}). */
 export const PAGE_SCRIPT = `let port;
 addEventListener("message", (e) => {
   if (e.source !== parent) return;
@@ -254,8 +224,6 @@ const PACKAGES: Package[] = [
   web("example/hub-viewer", [targetImport(["summary"])]),
 ];
 
-/** Packs p into root, with program as a native package's program, at the path its manifest names
- * for this platform (TOOL when it names none); returns its archive's name. */
 export function pack(root: string, p: Package, program: string): string {
   const file = `${p.id.replace("/", "-")}-${p.version}.tar.gz`;
   const dir = join(root, `pkg-${file}`);
@@ -300,14 +268,10 @@ export function index(entries: [Package, Record<string, unknown>][]): object {
 }
 
 export interface Routing {
-  /** The registries file the app's config should hold. */
   registries: { name: string; url: string }[];
-  /** PLUXY_TEST_TRUST_NONCE for the app: the marker's nonce. */
   nonce: string;
 }
 
-/** Builds the fixtures in root, with program (the built fixture tool) as every native package's
- * program, and the test trust profile in home (the app's HOME). */
 export function buildRoutingFixtures(root: string, home: string, program: string): Routing {
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
   const curated: [Package, Record<string, unknown>][] = [];
@@ -325,9 +289,6 @@ export function buildRoutingFixtures(root: string, home: string, program: string
   const untrustedFile = join(root, "untrusted.json");
   writeFileSync(curatedFile, JSON.stringify(index(curated)));
   writeFileSync(untrustedFile, JSON.stringify(index(untrusted)));
-  // What the launch-class calls name: a program to run, its arguments and folder. Never run. On
-  // Windows the app reviews only a file named as a program (`.exe`), so it is one, as the native
-  // fixtures' tool is (PROGRAM).
   const executable = join(root, `launch-me${EXE}`);
   writeFileSync(executable, PROGRAM, { mode: 0o755 });
   const longest = ITEMS.reduce((a, b) => (b.length > a.length ? b : a), "");

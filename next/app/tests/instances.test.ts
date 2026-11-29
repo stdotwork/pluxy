@@ -1,6 +1,3 @@
-// The native runner's single-instance step (native/instances.ts) reads its session's end right:
-// the session here is a stand-in `dbus-run-session` on PATH that prints what a real one would.
-
 import { afterAll, expect, spyOn, test } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,7 +11,6 @@ afterAll(() => {
   rmSync(bin, { recursive: true, force: true });
 });
 
-/** Runs the step with a session that prints `lines` and then ends with `end` (shell). */
 async function session(lines: string[], end: string) {
   const script = join(bin, "dbus-run-session");
   writeFileSync(script, `#!/bin/sh\n${lines.map((l) => `echo '${l}'`).join("\n")}\n${end}\n`);
@@ -35,10 +31,6 @@ async function session(lines: string[], end: string) {
 
 const finished = ["native-prereq: ready", "instances: done"];
 
-/**
- * Runs the session with console.log captured. runInstances announces its outcome and the session's
- * last lines there; the tests check those lines instead of printing them into the test output.
- */
 async function captured(end: string) {
   const logs = spyOn(console, "log").mockImplementation(() => {});
   try {

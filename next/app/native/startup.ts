@@ -1,4 +1,3 @@
-// Runs inside session.ts's disposable D-Bus/Xvfb/HOME. gio consumes the Desktop Entry.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -28,7 +27,6 @@ interface Report {
   tray: boolean;
   core_pid: number | null;
 }
-/** during runs once the launch has reported, before it may quit; lines grows meanwhile. */
 async function launch(
   stage: string,
   desktop = false,
@@ -87,20 +85,16 @@ async function launch(
   check(line, `no startup report: ${stage}`);
   return JSON.parse(line.slice("native-test: startup ".length));
 }
-/** The parent pid of a live process, or undefined once it has exited. */
 function liveParent(pid: number): number | undefined {
   try {
     const s = readFileSync(`/proc/${pid}/stat`, "utf8");
     const [state, ppid] = s.slice(s.lastIndexOf(")") + 2).split(" ");
     return state === "Z" ? undefined : Number(ppid);
   } catch {
-    return undefined; // exited
+    return undefined;
   }
 }
-let offCore: number | undefined; // the core coreOff left running, which must not outlive the app
-/** With Start pluxy with the app off the app starts no core and recovers none, and says it was not
- * started. Positive controls on the same launch: the tray's Start pluxy starts one, and that core
- * is recovered after a crash. */
+let offCore: number | undefined;
 async function coreOff(report: Report, lines: string[]) {
   const stateFile = process.env.PLUXY_APP_TEST_STATE as string;
   type Core = { state?: string; pid?: number; detail?: string; stop_reason?: string };
@@ -116,7 +110,6 @@ async function coreOff(report: Report, lines: string[]) {
     }
   };
   const running = (c?: Core) => c?.state === "running" && !!c.pid;
-  // Past the first recovery delay, 2 seconds.
   await Bun.sleep(3000);
   const idle = core();
   check(
@@ -133,7 +126,6 @@ async function coreOff(report: Report, lines: string[]) {
   });
   check(click.status === 0, `tray Start pluxy: ${click.stderr}`);
   const started = (await wait("tray Start pluxy", running)).pid as number;
-  // Test-only crash fixture, as in recovery.ts: only the app's own live child is signalled.
   check(liveParent(started) === report.app_pid, `core pid ${started} is not a live child of the app`);
   process.kill(started, "SIGKILL");
   offCore = (await wait("recovery of the core the tray started", (c) => running(c) && c?.pid !== started))
@@ -155,7 +147,6 @@ if (noTray) {
   );
   console.log("startup no-host fallback passed: exactly one window/webview");
 } else {
-  // Start in the tray keeps the app's own core in the tray; local and remote modes open normally.
   const hidden = mode === "managed";
   const silent = await launch("observe", true);
   check(

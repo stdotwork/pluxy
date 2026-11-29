@@ -1,6 +1,3 @@
-// What the app gives the Tools page and the guided setup's step 2 (src/toolHooks.ts, toolRows.tsx,
-// keyOwners.ts): the add-on step on a row, the way back to setup, the lines around the list, the
-// names of keys, and the pages the navigation shows.
 import { afterEach, describe, expect, test } from "bun:test";
 import { DESTINATIONS, destinationHome, place } from "../../ui/kit/destinations";
 import { corePages } from "../../ui/kit/pages/core";
@@ -28,10 +25,7 @@ const agents = agentPages();
 const client = (id: string, state = "not-configured") =>
   ({ id, name: id, installed: true, config: "", state }) as never;
 
-// ---- the add-on step on a row ----------------------------------------------------------------
-
 describe("Install add-on and Turn on add-on", () => {
-  /** A reply the test answers when it chooses. */
   const later = <T,>() => {
     let done: (v: T) => void = () => {};
     const promise = new Promise<T>((resolve) => {
@@ -72,7 +66,6 @@ describe("Install add-on and Turn on add-on", () => {
     expect(m.commands("device_enable")).toEqual([{ id: "t/enable-1", enabled: true }]);
     expect(m.text()).toContain("Answer the confirmation window to go on.");
     expect(m.button("Turn on add-on").disabled).toBe(true);
-    // A second press while it waits asks nothing more.
     await m.click("Turn on add-on");
     expect(m.commands("device_enable")).toHaveLength(1);
   });
@@ -95,7 +88,6 @@ describe("Install add-on and Turn on add-on", () => {
     expect(n.button("Turn on add-on").disabled).toBeFalsy();
   });
 
-  // What the native side says when the confirmation window is answered No, and the short form.
   for (const said of ["native enable cancelled; t/enable-3 stays disabled", "cancelled"]) {
     test(`a cancelled confirmation window says nothing, and the row is ready again (${said})`, async () => {
       const m = await mount(turnOn("t/enable-3"), {
@@ -203,8 +195,6 @@ describe("Install add-on and Turn on add-on", () => {
   });
 });
 
-// ---- the way back to setup -------------------------------------------------------------------
-
 describe("Back to setup", () => {
   const pressed = async (fromSetup: boolean) => {
     const on = catalog(["pluxy/claude-code", true]);
@@ -237,8 +227,6 @@ describe("Back to setup", () => {
   });
 });
 
-// ---- what both pages get ---------------------------------------------------------------------
-
 describe("toolHooks", () => {
   const input = (mode: "managed" | "local" | "remote") => ({
     conn: { mode, target: "http://127.0.0.1:8317" },
@@ -258,7 +246,6 @@ describe("toolHooks", () => {
       expect(tools.extraTools).toBe(setup.extraTools);
       expect(tools.toolAction).toBeFunction();
       expect(setup.toolAction).toBeFunction();
-      // A key's owner is for the Tools page alone.
       expect(tools.keyOwners).toBeFunction();
       expect(setup).not.toHaveProperty("keyOwners");
     }
@@ -326,8 +313,6 @@ describe("the lines around the list", () => {
   });
 });
 
-// ---- the names of keys -----------------------------------------------------------------------
-
 describe("keyOwners", () => {
   const secret = (id: string, label: string, over: Record<string, unknown> = {}) => ({
     id,
@@ -363,15 +348,11 @@ describe("keyOwners", () => {
   });
 });
 
-// ---- the navigation ----------------------------------------------------------------------------
-
 describe("the window's pages", () => {
-  // Every page of the window, as main.tsx lists them: core's, with the app's hooks, then the tools'.
   const hooks = toolHooks({
     conn: { mode: "managed", target: "http://127.0.0.1:1" },
     agents,
     view: {},
-    // GET /setup failed, or answered 404: the app reads no tool of its own.
     extraTools: undefined,
     loadDevice: () => {},
     onRefresh: () => {},

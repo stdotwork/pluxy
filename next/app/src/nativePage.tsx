@@ -1,12 +1,3 @@
-// An extension page in the desktop app. The page never runs in this webview: the native side
-// opens a webview of its own for it, with no app commands granted, over this page's area. That
-// webview holds a small app document (page/) that shows the extension's page in a sandboxed
-// frame, as the panel does, and passes the page's channel messages to this webview through the
-// native side. This webview answers them with the kit's channel, for the extension core lists
-// the page under: the same checks, permissions and limits as in the panel. A page of a package
-// installed on this device (device prop) opens the same way, from the address the native
-// catalog keeps, and its settings calls are answered as unavailable.
-
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -24,7 +15,6 @@ import { type PageMessage, PageRouter } from "./pageEvents";
 const router = new PageRouter();
 let listening: Promise<unknown> | undefined;
 
-/** One listener for every page webview, in place before any page webview opens. */
 function listenOnce(): Promise<unknown> {
   listening ??= listen<PageMessage>("pluxy-page", (e) => router.deliver(e.payload)).catch((e) => {
     listening = undefined;
@@ -47,7 +37,6 @@ function rectOf(el: Element): Rect {
 
 type Phase = "loading" | "connected" | "closed" | "failed";
 
-/** Settings of packages on this device are not served yet. */
 const noDeviceSettings = async (): Promise<Outcome> => ({
   error: { code: "unavailable", message: "settings of extensions on this device are not available yet" },
 });
@@ -56,7 +45,7 @@ export function NativeExtensionPage(props: ExtensionPageProps & { device?: boole
   const { api, themes, privacy, unauthorized } = useKit();
   const { ext, page, device } = props;
   const area = useRef<HTMLElement>(null);
-  const [mount, setMount] = useState(0); // a new webview, and a new channel, each time it changes
+  const [mount, setMount] = useState(0);
   const [phase, setPhase] = useState<Phase>("loading");
   const [error, setError] = useState<string>();
   const problem = device ? undefined : (props.pagesError ?? pageProblem(page.url, props.pagesOrigin));
@@ -95,7 +84,6 @@ export function NativeExtensionPage(props: ExtensionPageProps & { device?: boole
         ports?.port2.postMessage(m.data);
         return;
       }
-      // One hello per webview: a second document there gets nothing.
       if (m.type !== "hello" || hello || !isHello(m.data)) return;
       hello = true;
       generation = m.generation;
@@ -119,7 +107,6 @@ export function NativeExtensionPage(props: ExtensionPageProps & { device?: boole
         },
       );
       ports.port2.onmessage = (e) => send({ type: "message", data: e.data });
-      // Holds no key and no address: the same welcome the panel sends.
       send({
         type: "welcome",
         data: {

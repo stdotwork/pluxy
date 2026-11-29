@@ -1,8 +1,4 @@
-// The Codex page's form logic: the form it fills from the tool's read-back of config.toml and the
-// model catalog.
-
 export const PACKAGE = "pluxy/codex-setup";
-/** The client label the tool's recipe gives its launches, which the launcher keys recent folders by. */
 export const CLIENT = "Codex";
 
 export interface Model {
@@ -32,8 +28,6 @@ export interface Agents {
   interrupt: boolean;
 }
 
-/** What the tool's preview reads back of the two files; `refused` (with `reason`) when Codex
- * would not take one of them, which apply and clear refuse and Restore Backup still reaches. */
 export type ReadBack =
   | { state: "refused"; reason: string }
   | {
@@ -64,7 +58,6 @@ export const fresh = (): Form => ({
   models: [],
 });
 
-/** The form for the files read back; the fresh form for files Codex would not take. */
 export function fromFile(r: ReadBack): Form {
   if (r.state === "refused") return fresh();
   return {

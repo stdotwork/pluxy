@@ -1,6 +1,3 @@
-// The local build's folder rules (package.ts local): which folders it refuses to build into
-// (checkOutDir), how it puts a finished build in place (swapIn), what a failed or stopped build
-// leaves (the command itself, with stand-in commands that fail or wait), and its version.
 import { afterEach, describe, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
@@ -22,7 +19,6 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { buildStage, checkOutDir, LOCAL_RECORD, localVersion, signAppTools, swapIn } from "../package";
 
-/** A test that needs file modes to hold: root reads and removes past them. */
 const asUser = test.skipIf(process.getuid?.() === 0);
 
 const app = join(import.meta.dir, "..");
@@ -37,7 +33,6 @@ function tempDir(): string {
   return dir;
 }
 
-/** Every file, folder and link under dir, with each file's bytes and each link's target. */
 function tree(dir: string): Record<string, string> {
   const out: Record<string, string> = {};
   const walk = (rel: string) => {
@@ -55,7 +50,6 @@ function tree(dir: string): Record<string, string> {
   return out;
 }
 
-/** A local build's folder as the command writes it, with a home folder holding an account. */
 function localBuildAt(outDir: string, record: Record<string, unknown> = {}) {
   mkdirSync(join(outDir, "bin"), { recursive: true });
   mkdirSync(join(outDir, "lib", "pluxy Local", "core", "bundled"), { recursive: true });
@@ -76,7 +70,6 @@ function localBuildAt(outDir: string, record: Record<string, unknown> = {}) {
   );
 }
 
-/** A /proc stand-in with no process, so no check reads the real one. */
 function noProcesses(): string {
   const proc = join(tempDir(), "proc");
   mkdirSync(proc);
@@ -243,8 +236,6 @@ describe("checkOutDir", () => {
     mkdirSync(join(proc, "4242"));
     mkdirSync(join(proc, "self"));
     symlinkSync("/usr/bin/sleep", join(proc, "4242", "exe"));
-    // A program elsewhere, a process with no program (ended, a zombie) and a name that is no
-    // process: all pass.
     mkdirSync(join(proc, "4343"));
     expect(() => checkOutDir(outDir, proc)).not.toThrow();
     const said = `pluxy (local build) is running from ${outDir}: quit it from its tray menu, then build again`;
@@ -274,13 +265,11 @@ describe("checkOutDir", () => {
     const outDir = join(tempDir(), "out");
     localBuildAt(outDir);
     const proc = noProcesses();
-    // An exe that is no link cannot be read as one; the entry is this user's, as a process's is.
     const entry = (pid: string, caps: string) => {
       mkdirSync(join(proc, pid));
       writeFileSync(join(proc, pid, "exe"), "");
       writeFileSync(join(proc, pid, "status"), `Name:\tx\nCapInh:\t0000000000000000\nCapPrm:\t${caps}\n`);
     };
-    // One holding a capability (as systemd --user does) cannot be the build's: it passes.
     entry("4646", "0000000800000000");
     expect(() => checkOutDir(outDir, proc)).not.toThrow();
     entry("4545", "0000000000000000");
@@ -290,8 +279,6 @@ describe("checkOutDir", () => {
   });
 
   test("lets a build through on the real /proc, whose processes it may not read are not the build's", () => {
-    // Process 1 is root's; a desktop session's systemd --user holds a capability and its (sd-pam)
-    // gave up its dump rights: the kernel hides the program of each.
     const outDir = join(tempDir(), "out");
     localBuildAt(outDir);
     expect(() => checkOutDir(outDir)).not.toThrow();
@@ -299,7 +286,6 @@ describe("checkOutDir", () => {
 });
 
 describe("swapIn", () => {
-  /** A finished build in a stage beside outDir, and an old build with a home folder in outDir. */
   function staged() {
     const root = tempDir();
     const outDir = join(root, "out");
@@ -413,7 +399,6 @@ describe("swapIn", () => {
 });
 
 describe("the command", () => {
-  /** A folder of stand-in commands for PATH: go as given; nothing else. */
   function standIns(go: string): string {
     const bin = join(tempDir(), "bin");
     mkdirSync(bin);
@@ -489,10 +474,6 @@ describe("the command", () => {
 });
 
 describe("the final phase", () => {
-  /** Runs localBuild on outDir in a process of its own, as the command does, with a build step that
-   * writes a new build into the stage, the real rename, and no processes. when says what else
-   * happens: "build" sends the process SIGTERM as the build step ends, "swap" sends it once the old
-   * build is renamed, and "replace" puts another folder in outDir's place just before that rename. */
   function finalPhase(outDir: string, when: "build" | "swap" | "replace") {
     const script = join(tempDir(), "final-phase.ts");
     writeFileSync(
@@ -583,8 +564,6 @@ try {
 });
 
 describe("buildStage", () => {
-  /** The add-ons' programs the build must make: each app tool's linux/amd64 program, but the app's
-   * own test fixture's, read from the manifests in next/app-tools. */
   function toolPrograms(): string[] {
     const tools = join(app, "..", "app-tools");
     const names: string[] = [];
@@ -597,10 +576,6 @@ describe("buildStage", () => {
     return names.sort();
   }
 
-  /** Runs buildStage into a new stage with commands that write what the real ones would (each
-   * program, pluxy-pack's archives and index, the bundle-core tool's core, the app), with
-   * CARGO_TARGET_DIR at a folder of the test's, and returns the stage, the build's folder once in
-   * place, what buildStage returned and the commands it ran. */
   async function planned() {
     const root = tempDir();
     const target = join(root, "target");
@@ -639,7 +614,6 @@ describe("buildStage", () => {
           writeFileSync(join(target, "release", name), `program ${name}`);
         }
       } else if (cmd === "cargo" && args.includes("bundle-core")) {
-        // The tool's own build: the stand-in below is the tool.
       } else if (basename(cmd) === "bundle-core") {
         const out = args[4] as string;
         mkdirSync(join(out, "core", "bundled"), { recursive: true });
@@ -737,7 +711,6 @@ describe("localVersion", () => {
 });
 
 describe("signAppTools", () => {
-  /** What pluxy-pack -app-tools writes: app-tools/index.json and the archives it lists. */
   function packed(): { dir: string; archives: Record<string, Buffer> } {
     const dir = tempDir();
     mkdirSync(join(dir, "app-tools"));
@@ -761,7 +734,6 @@ describe("signAppTools", () => {
     return { dir, archives };
   }
 
-  /** An Ed25519 public key from its 32 bytes in hex. */
   const ed25519 = (hex: string) =>
     createPublicKey({
       key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), Buffer.from(hex, "hex")]),
@@ -779,7 +751,6 @@ describe("signAppTools", () => {
     expect(Object.keys(publisher)).toEqual(["key_id", "public_key"]);
     expect(publisher.key_id).toBe(r.keyId);
     expect(publisher.public_key).toMatch(/^[0-9a-f]{64}$/);
-    // start reads publisher.json line by line: one field a line, two spaces in.
     expect(readFileSync(join(dest, "publisher.json"), "utf8")).toBe(
       `{\n  "key_id": "${r.keyId}",\n  "public_key": "${publisher.public_key}"\n}\n`,
     );

@@ -1,5 +1,3 @@
-// The Oh My Pi page's form logic (src/ompForm.ts): the model it starts from,
-// and which model IDs Apply takes.
 import { describe, expect, test } from "bun:test";
 import { modelOf, validModel } from "../src/ompForm";
 

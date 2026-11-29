@@ -1,4 +1,3 @@
-// The Pi page's form logic (src/piForm.ts): the preview input for each place the files can be.
 import { describe, expect, test } from "bun:test";
 import { pluginNewer, selectionFor, validModel } from "../src/piForm";
 

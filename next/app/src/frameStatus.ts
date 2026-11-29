@@ -1,13 +1,7 @@
-// What the frame's status block says in the desktop app: where pluxy runs and whether the app
-// reaches it, read from the app's connection. The word is Running only for the app's own pluxy,
-// which the app watches; for a pluxy it only connects to, the word is Connected, because the app
-// does not check that one answers (a page that cannot reach it says so itself).
-
 import type { FrameStatus } from "../../ui/kit/frame";
 import { noAnswer, WHERE } from "./connectionCopy";
 import { type Connection, coreRestart } from "./host";
 
-/** "this computer :8317" for a pluxy on this computer, the other computer's address for a remote one. */
 function where(c: Connection): string {
   const address = c.target ?? c.url;
   let url: URL | undefined;
@@ -21,11 +15,6 @@ function where(c: Connection): string {
   return url?.port ? `this computer :${url.port}` : "this computer";
 }
 
-/**
- * The status block for a connection. onChange gets the connection a Restart from its menu ends in
- * (also a failed one, which carries its error); a Restart the native side refuses throws, and the
- * menu shows why.
- */
 export function connectionStatus(c: Connection, onChange: (c: Connection) => void = () => {}): FrameStatus {
   const at = where(c);
   const open = "#/connection";
@@ -44,7 +33,6 @@ export function connectionStatus(c: Connection, onChange: (c: Connection) => voi
       ? { state: "running", word: "Running", where: at, menu }
       : { state: "unknown", word: "Connected", where: at, menu };
   }
-  // Not running: a click opens Where pluxy runs.
   if (c.target)
     return noAnswer(c.error)
       ? { state: "down", word: "Not answering", where: at, href: open }

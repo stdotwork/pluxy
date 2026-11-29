@@ -1,4 +1,3 @@
-// What the tool pages say Start waits for (src/clientHelp.tsx).
 import { describe, expect, test } from "bun:test";
 import { folderWait } from "../src/clientHelp";
 

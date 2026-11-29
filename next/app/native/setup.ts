@@ -1,17 +1,4 @@
 #!/usr/bin/env bun
-// The Setup checks' driver. run.ts gives it to session.ts in place of the app, so it runs inside
-// one run's session (its HOME, X server and bus). It starts the app (PLUXY_APP_TEST_WINDOW_BIN,
-// built with native-test and artifact-test-trust) once per stage with PLUXY_APP_TEST_SETUP=<stage>;
-// the stages themselves are src-tauri/src/native_setup.rs. The session's managed core is a first
-// run: nothing installed, no accounts, a bundled registry that offers pluxy/claude as a pick
-// (core-steps.ts firstRunSource), and a stand-in claude first on the PATH it inherits from the app.
-//
-// When a stage prints `native-test: setup_shot {"name":...}` (after holding a screen long enough
-// for session.ts's next capture), it copies the session's screenshot so far beside it as
-// <session>-<name>.png (PLUXY_APP_TEST_SETUP_SHOT names it; unset when the run takes none).
-//
-// It prints `setup: ok <check>` or `setup: FAILED <check>` for every check, then
-// `setup: suite passed` or `setup: suite FAILED`, and exits 0 only when every check passed.
 
 import { spawn } from "node:child_process";
 import { copyFileSync, existsSync } from "node:fs";
@@ -39,7 +26,6 @@ for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
   });
 }
 
-/** Keeps the session's last screen as it is now, under name. */
 function keepShot(name: string) {
   if (!shot || !existsSync(shot)) return;
   try {
@@ -49,7 +35,6 @@ function keepShot(name: string) {
   }
 }
 
-/** Runs the app through one stage of the Setup checks. */
 async function stage(name: string) {
   const proc = spawn(bin as string, [], {
     env: { ...process.env, PLUXY_APP_TEST_SETUP: name },

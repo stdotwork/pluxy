@@ -1,12 +1,3 @@
-// The app's Updates page: whether there is anything newer than what this app and pluxy run, from the
-// update source the native side reads (src-tauri/src/release.rs), on the Stable or the Preview
-// channel, and the app update itself. A build with no update source or no updater says so in one
-// line instead of drawing sections that cannot work. The release notes never render in this
-// webview: the native side opens a webview of their own over the notes area, with no app command
-// granted (src-tauri/src/notes.rs). This page gets only versions, dates and status from the native
-// side. "Update now" installs the app's newer release through the native updater
-// (src-tauri/src/updater/), which says what it is doing and why it cannot update, if it cannot.
-
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -36,7 +27,6 @@ interface ProductView {
   latest?: Latest | null;
 }
 
-/** What the native side says about the update source; no notes text and no addresses but the source's. */
 export interface ReleaseView {
   source?: string | null;
   channel: Channel;
@@ -47,13 +37,11 @@ export interface ReleaseView {
   changing_source: boolean;
 }
 
-/** How a source change was settled (`pluxy-release`). */
 interface Settled {
   changed: boolean;
   error?: string | null;
 }
 
-/** What the native updater says (`app_update_get`, `pluxy-app-update`). */
 interface Pinned {
   version: string;
   sha256: string;
@@ -152,16 +140,13 @@ const t = strings("updates", {
 
 const megabytes = (n: number): string => `${(n / 1048576).toFixed(1)} MB`;
 
-/** The reason the updater gives when this build has no updater key: nothing to offer, and not an error. */
 const notConfigured = (reason?: string | null): boolean => !!reason && /not configured/i.test(reason);
 
-/** Why the app cannot offer an update, in plain words: the feed's own refusal for this computer, else the native text. */
 function reasonText(reason: string): string {
   const m = /^Version (\S+) has no update for this system/.exec(reason);
   return m ? t("noDownload", { version: m[1] as string }) : reason;
 }
 
-/** What the app update section shows apart from its version line: a task, a result or a copy to go back to. */
 function updateHasMore(u: AppUpdateView): boolean {
   return (
     u.available ||
@@ -189,7 +174,6 @@ function phaseText(task: AppUpdateView["task"]): string {
     : t("downloadingUnknown", { done: megabytes(task.downloaded) });
 }
 
-/** Update now, its progress and Cancel download, the last outcome, and Go back to. */
 function AppUpdate(props: {
   update: AppUpdateView;
   check: number;
@@ -200,11 +184,9 @@ function AppUpdate(props: {
   const task = u.task;
   const call = (command: string, args?: Record<string, unknown>) =>
     invoke(command, args).catch((e) => props.onError(String(e)));
-  // An update or a rollback runs, or waits for its native confirmation.
   const busy = task.phase !== "idle" && task.phase !== "failed" && task.phase !== "cancelled";
   const more = updateHasMore(u);
   return (
-    // The carrier is always there for what reads the updater's view; its section only when it has something to say.
     <div
       data-part="app-update"
       data-available={String(u.available)}
@@ -290,9 +272,6 @@ interface Rect {
   height: number;
 }
 
-/** The part of el the person can see: inside the viewport and inside the frame's pane, the part
- * of the window that scrolls, so never over the header strip or the navigation. None when
- * nothing of el shows, so its notes webview hides rather than cover the rest. */
 function visibleRect(el: Element): Rect | null {
   const r = el.getBoundingClientRect();
   const view = document.documentElement;
@@ -304,7 +283,6 @@ function visibleRect(el: Element): Rect | null {
   return width >= 1 && height >= 1 ? { x, y, width, height } : null;
 }
 
-/** The theme's values for the notes' style sheet; the native side checks each again. */
 function notesStyle(el: Element) {
   const s = getComputedStyle(el);
   const v = (name: string) => s.getPropertyValue(`--px-${name}`).trim();
@@ -320,7 +298,6 @@ function notesStyle(el: Element) {
   };
 }
 
-/** The notes of product's latest release, in a webview of their own over this area. */
 function NotesView(props: {
   product: Product;
   version: string;
@@ -333,9 +310,6 @@ function NotesView(props: {
   const [label, setLabel] = useState<string>();
   const [error, setError] = useState<string>();
 
-  // The page moves the area without resizing or scrolling it when something above it comes or
-  // goes (a notice), so it is placed again after every render, and when any block around it
-  // changes size.
   useLayoutEffect(() => placeNow.current?.());
 
   useLayoutEffect(() => {
@@ -396,7 +370,6 @@ function NotesView(props: {
   );
 }
 
-/** The release notes of the latest app release: a heading naming the version, Show or Hide, and the full notes. */
 function ReleaseNotes(props: {
   view: ProductView;
   channel: Channel;
@@ -439,13 +412,11 @@ function ReleaseNotes(props: {
   );
 }
 
-/** One product's row: what is installed, and, once the source was asked, how it compares with the latest release. */
 function VersionRow(props: {
   product: Product;
   name: string;
   about?: string;
   view: ProductView;
-  /** What to show as the installed version instead of the number: pluxy not being connected. */
   installed?: string;
   sourceSet: boolean;
   checked: boolean;
@@ -505,7 +476,6 @@ interface Both {
   update: AppUpdateView;
 }
 
-/** Both native views, read together: the page draws once both answer. */
 async function readBoth(): Promise<Reply<Both>> {
   const [view, update] = await Promise.all([
     reply<ReleaseView>("release_get"),
@@ -519,7 +489,6 @@ async function readBoth(): Promise<Reply<Both>> {
   return { status: 200, body: { view: view.body, update: update.body } };
 }
 
-/** How the pluxy row says where its updates come from. */
 function pluxyAbout(c: Connection): string {
   if (!c.target || !c.signed_in) return t("notConnected");
   if (c.mode === "managed") return t("managed");
@@ -534,16 +503,13 @@ export function UpdatesPage(props: { connection: Connection }) {
   const [update, setUpdate] = useState<AppUpdateView>();
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
-  // Why a check did not run, why the source or the channel was not changed, and why the updater did not start.
   const [checkError, setCheckError] = useState<string>();
   const [sourceError, setSourceError] = useState<string>();
   const [updateError, setUpdateError] = useState<string>();
   const [address, setAddress] = useState("");
   const [theme, setTheme] = useState(0);
-  // Counts checks whose update state has arrived, so a reader knows it is this check's.
   const [checks, setChecks] = useState(0);
 
-  // What the page read, until something it did gives newer views.
   useEffect(() => {
     if (!loaded.data) return;
     setView(loaded.data.view);
@@ -556,7 +522,6 @@ export function UpdatesPage(props: { connection: Connection }) {
     invoke<AppUpdateView>("app_update_get").then(setUpdate, (e) => setUpdateError(String(e)));
 
   useEffect(() => {
-    // A source change is settled in its native confirmation; one confirmed but not applied is an error.
     const off = listen<Settled>("pluxy-release", async (e) => {
       await invoke<ReleaseView>("release_get").then(setView, (err) => setSourceError(String(err)));
       if (e.payload?.error) setSourceError(t("notChanged", { reason: e.payload.error }));
@@ -565,7 +530,6 @@ export function UpdatesPage(props: { connection: Connection }) {
         setAddress("");
       }
     });
-    // The event carries only the task; when it ends, the rest (last outcome, kept copies) is read again.
     const offUpdate = listen<{ task: AppUpdateView["task"] }>("pluxy-app-update", (e) => {
       const task = e.payload.task;
       setUpdate((cur) => (cur ? { ...cur, task } : cur));
@@ -693,7 +657,6 @@ export function UpdatesPage(props: { connection: Connection }) {
               />
               <Section title={t("source")}>
                 <SettingRow name={t("channel")} description={t("channelAbout")}>
-                  {/* Changing the channel while a source change waits would void that change. */}
                   <div data-part="release-channel">
                     <Choices
                       label={t("channel")}

@@ -1,20 +1,3 @@
-// Fixtures for the native test's check of the vault, secret delivery and references, and journal
-// recovery (src-tauri/src/vault_native.rs). Every native tool is the disposable fixture tool
-// (src-tauri/examples/program_fixture, which run.ts builds) in its own signed package:
-//
-// - pluxy/writer, releases 1.0.0 and 1.1.0, with a page: apply (write; its `key` is a secret
-//   delivered as a value) and report (read); imports pluxy/exec's run (secret references allowed)
-//   and peek (none allowed);
-// - pluxy/exec: run and peek (read; `key` is a secret passed as a reference only), exported;
-//   imports pluxy/consumer's deliver (secret references allowed);
-// - pluxy/consumer: deliver (write; `key` is a secret delivered as a value), exported;
-// - pluxy/agent: serve (read; `key` is a secret delivered as a value), the client-key check's
-//   agent (src-tauri/src/client_key_native.rs): it asks core with the client key it is given.
-//
-// The curated registry lists them, each signed with a publisher key generated for this run.
-// keys.json holds the key the check types into native key entry and the canary it puts in the
-// file the writer backs up, both made here at random; the app never chose them.
-
 import { generateKeyPairSync, type KeyObject, randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -139,16 +122,11 @@ const PACKAGES: Package[] = [
 ];
 
 export interface Vault {
-  /** The registries file the app's config should hold. */
   registries: { name: string; url: string }[];
-  /** PLUXY_TEST_TRUST_NONCE for the app: the marker's nonce. */
   nonce: string;
-  /** The key and the backup canary: neither may show in the app's output. */
   canaries: string[];
 }
 
-/** Builds the fixtures in root, with program (the built fixture tool) as every package's program,
- * and the test trust profile in home (the app's HOME). */
 export function buildVaultFixtures(root: string, home: string, program: string): Vault {
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
   const curated: [Package, Record<string, unknown>][] = [];

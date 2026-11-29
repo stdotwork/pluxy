@@ -1,10 +1,4 @@
 #!/usr/bin/env bun
-// The native test's Access checks (src-tauri/src/access_native.rs), inside one session from
-// run.ts: runs the app through the stage `grant`, then launches it again for `relaunch` with
-// the same HOME and folders, and checks each stage's report. It also checks every file the
-// broker opened (the app's `native-test: access_io` lines): the files a page was refused, and
-// the document portal's host file, were never opened. Prints `access: ...` lines; the last is
-// `access: suite passed` when every check held.
 
 import { spawn } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
@@ -18,7 +12,6 @@ if (!bin || !fixtures) {
   process.exit(2);
 }
 const expect = JSON.parse(readFileSync(join(fixtures, "expect.json"), "utf8"));
-// The real path: the broker logs where each file it opened really is (/proc/self/fd).
 const data: string = realpathSync(expect.data);
 const STAGE_TIMEOUT = 300_000;
 
@@ -36,7 +29,6 @@ for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
   });
 }
 
-/** Every path the broker opened, in both stages. */
 const opened: string[] = [];
 
 async function stage(name: string): Promise<Record<string, unknown> | undefined> {
@@ -82,7 +74,6 @@ async function stage(name: string): Promise<Record<string, unknown> | undefined>
 await stage("grant");
 await stage("relaunch");
 
-// The broker opened what was granted, and never what a page was refused.
 check(
   opened.some((p) => p === join(data, "stow", "config")),
   `the broker opened the granted link's target (${opened.length} opens)`,

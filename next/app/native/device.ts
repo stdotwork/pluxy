@@ -1,15 +1,9 @@
-// Fixtures for the native test's check of this device's extension catalog
-// (src-tauri/src/device_native.rs): page-only app packages packed as the protocol's release
-// archives (gzip-compressed tar, manifest at the top), a local registry index listing some of
-// them, and expect.json with each archive's SHA-256, computed here from the archive bytes.
-
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { platform } from "./admission";
 
-/** The page: says hello, then reports marker to its parent after each channel reply. */
 function pageScript(marker: string): string {
   return `const marker = ${JSON.stringify(marker)};
 let port;
@@ -86,12 +80,10 @@ function digest(path: string): { sha256: string; size: number } {
   return { sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length };
 }
 
-/** Builds the fixtures in root and returns the registries file the app's config should hold. */
 export function buildDeviceFixtures(root: string): object {
   const fixtures: Record<string, Fixture> = {
     notes1: { file: "notes-1.0.0.tar.gz", id: "example/notes", version: "1.0.0", page: "notes" },
     notes2: { file: "notes-2.0.0.tar.gz", id: "example/notes", version: "2.0.0", page: "notes" },
-    // A candidate this app cannot host: its host contract is 1, the app's is 0.
     notes3: {
       file: "notes-3.0.0.tar.gz",
       id: "example/notes",
@@ -99,7 +91,6 @@ export function buildDeviceFixtures(root: string): object {
       page: "notes",
       hostVersions: [1],
     },
-    // Claims the reserved publisher pluxy from a registry that is not curated.
     spoof: { file: "spoof-1.0.0.tar.gz", id: "pluxy/notes", version: "1.0.0", page: "notes" },
     local: { file: "local-1.0.0.tar.gz", id: "example/local", version: "1.0.0", page: "local" },
     pluxy_local: { file: "pluxy-local-1.0.0.tar.gz", id: "pluxy/local", version: "1.0.0", page: "local" },
@@ -110,7 +101,6 @@ export function buildDeviceFixtures(root: string): object {
     const d = digest(pack(root, f));
     expect[key] = d.sha256;
     if (key === "local" || key === "pluxy_local") continue;
-    // Newest first, as the index format asks.
     packages[f.id] ??= { releases: [] };
     packages[f.id]?.releases.unshift({
       version: f.version,

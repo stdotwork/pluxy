@@ -1,9 +1,3 @@
-// The app's Claude Desktop page, on the shared tool-page parts (clientPage.tsx): how Claude Desktop
-// stands and Connect in the head, its models (up to 16, each with an alias pluxy can serve), Start,
-// and the settings files, key and backups, through the optional add-on pluxy/claude-desktop
-// (next/app-tools/claude-desktop) and the launcher. Connect writes Claude Desktop's third-party
-// gateway (its Linux beta): three files, together. The key's value never reaches this webview.
-
 import { useId, useState } from "preact/hooks";
 import { SettingRow } from "../../ui/kit/parts/settingRow";
 import { strings } from "../../ui/kit/strings";
@@ -78,7 +72,6 @@ const t = strings("claudeDesktop", {
   rows: "Each model needs a name, and names and aliases have no spaces (1 to 16 models).",
 });
 
-/** Claude Desktop's own model families, suggested as aliases. */
 const SUGGESTED = [
   "claude-opus-5-5",
   "claude-sonnet-5-5",
@@ -151,7 +144,6 @@ export function ClaudeDesktopPage() {
       if (res.body) setMade(res.body);
       return res;
     });
-  // What the alias's creation said, the accounts named by their IDs (masked in privacy mode).
   const ids = (list: string[]) => list.map((a) => shown.id(a)).join(", ");
   const madeText =
     made &&
@@ -164,7 +156,6 @@ export function ClaudeDesktopPage() {
   });
   const held = ready(rows) ? [] : [t("rows")];
   const dirty = JSON.stringify(rows) !== JSON.stringify(read);
-  // The default folder as a person reads it (from ~), else the first file read.
   const path =
     (where === "default" ? s.found?.config : undefined) ??
     s.preview?.targets[0]?.target ??

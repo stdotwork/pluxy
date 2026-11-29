@@ -19,8 +19,6 @@ test("a direct launch keeps the lifetime chosen, managed included", () => {
   expect(lifetimeFor("direct", "detached")).toBe("detached");
 });
 
-// ---- the page ----------------------------------------------------------------------------------------------
-
 const entry = {
   id: "e1",
   client: "Claude Code",
@@ -67,7 +65,6 @@ test("without the Launcher add-on, a notice links to Add-ons and shows the reaso
   expect(m.attr(link, "href")).toBe("#/device");
   expect(m.text()).toContain("Details");
   expect(m.text()).toContain("pluxy/execution is not installed.");
-  // Remembered launches still show, with Start off; New launch and Running now are not drawn.
   expect(m.text()).toContain("Claude Code");
   expect(m.button("Start").disabled).toBe(true);
   expect(m.text()).not.toContain("New launch");

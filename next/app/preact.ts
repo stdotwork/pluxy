@@ -1,6 +1,4 @@
-// The kit and the app must run one copy of preact (two copies break hooks). The kit's copy is in
-// ../ui/node_modules; this plugin resolves every preact import, the app's and the kit's, there,
-// the way the kit itself resolves it. build.ts uses it.
+// The kit and the app must run one copy of preact (two copies break hooks).
 
 import { join } from "node:path";
 import type { BunPlugin } from "bun";

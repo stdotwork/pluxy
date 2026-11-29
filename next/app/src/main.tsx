@@ -1,11 +1,3 @@
-// The desktop app's window: the kit's shell with core's pages, the same as the panel's and in the
-// same places, then the app's own: the eight coding tools' pages (each opens as Tools / {Tool}; the
-// Tools page and the guided setup's step 2 link to them), and Where pluxy runs, Updates, Add-ons
-// and Launcher among the Settings topics. Until the app is connected and signed in it
-// shows the first launch screen or the not-running pane (firstLaunch.tsx). Extension pages, from
-// core and from packages installed on this device (devicePage.tsx), open in webviews of their
-// own (nativePage.tsx).
-
 import { listen } from "@tauri-apps/api/event";
 import { render } from "preact";
 import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
@@ -38,7 +30,6 @@ function brand(c: Connection): string {
   return c.mode === "remote" && c.target ? `pluxy · ${new URL(c.target).host}` : "pluxy";
 }
 
-/** The pages of the enabled packages on this device; none in safe mode. */
 function devicePages(catalog?: DeviceCatalog): PageDef[] {
   if (!catalog || catalog.safe_mode) return [];
   return catalog.packages
@@ -71,8 +62,6 @@ function devicePages(catalog?: DeviceCatalog): PageDef[] {
 function App(props: { initial: Connection; privacy: PrivacyState }) {
   const { privacy } = props;
   const [conn, setConn] = useState(props.initial);
-  // What the Connection page shows: conn, or newer after a rotation, which refreshes it alone so
-  // the shell and its pages (the Config page's notices) stay as they are.
   const [shown, setShown] = useState(props.initial);
   const [generation, setGeneration] = useState(0);
   const changed = (c: Connection) => {
@@ -81,8 +70,6 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     setGeneration((n) => n + 1);
   };
   const host = useMemo(() => appHost(conn, changed, setShown), [conn]);
-  // This device's catalog: reloaded when the native side says it changed, keeping the newest
-  // load's answer. unread: the newest load failed, so the rows do not know which add-ons are on.
   const [catalog, setCatalog] = useState<DeviceCatalog>();
   const [unread, setUnread] = useState(false);
   const [applyDevice] = useState(() =>
@@ -93,7 +80,6 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
   );
   const loadDevice = useCallback(() => applyDevice(device.list()), [applyDevice]);
   useEffect(() => {
-    // Listening first: a change made while the first load runs loads again.
     const off = listen("pluxy-device", loadDevice);
     off.then(loadDevice, loadDevice);
     return () => {
@@ -103,10 +89,6 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
       );
     };
   }, [loadDevice]);
-  // What the registries offer this device: a tool's row offers to install its add-on when one of
-  // them offers it. Read once the window shows the Tools page for a pluxy on this computer
-  // (setupOffersNeeded), not on a start that only shows the Connection page. A read that fails
-  // reads as no offers, so the rows stop saying they are checking.
   const [offers, setOffers] = useState<DeviceRegistry[]>();
   const offersNeeded = setupOffersNeeded(conn);
   const loadOffers = useCallback(() => {
@@ -114,7 +96,6 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     device.registries().then((r) => setOffers(r.body ?? []));
   }, [offersNeeded]);
   useEffect(loadOffers, [loadOffers]);
-  // Where the window is (its first address part), and the addresses the app used to have.
   const [route, setRoute] = useState(() => location.hash.replace(/^#\/?/, "").split(/[/?]/)[0] ?? "");
   useEffect(() => {
     const here = () => {
@@ -126,7 +107,6 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     window.addEventListener("hashchange", here);
     return () => window.removeEventListener("hashchange", here);
   }, []);
-  // The app's own core exited: show it.
   useEffect(() => {
     const off = listen("pluxy-connection", () => connectionGet().then(changed, () => {}));
     return () => {
@@ -138,9 +118,6 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
   }, []);
   const themes = useMemo(() => new ThemeState(host, document, [defaultTheme, terminal, paper]), [host]);
   const agents = useMemo(() => agentPages(), []);
-  // The tools core does not scan (Claude Desktop, Grok Build, Hermes Agent), read from their
-  // add-ons: as the Tools page or the setup opens, when the device's add-ons change, and on
-  // Refresh. A pluxy elsewhere has none of them here.
   const [extraTools, setExtraTools] = useState<SetupClient[]>();
   const [applyExtra] = useState(() => newest<SetupClient[]>(setExtraTools));
   const remote = conn.mode === "remote";
@@ -193,10 +170,6 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     ];
   }, [conn, shown, catalog, unread, offers, extraTools, loadDevice, onRefresh, agents]);
 
-  // Not connected or not signed in (or the app's own pluxy did not start): the first launch screen
-  // while no place is chosen, else the frame with the case in its pane. Where pluxy runs and this
-  // device's add-ons need no pluxy, so they open inside that frame (in safe mode, to turn off or
-  // remove a package).
   if (!conn.target || !conn.signed_in) {
     const kit = {
       host,
@@ -240,8 +213,6 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
   );
 }
 
-// Privacy mode is read before the first render, so a page never shows unmasked first. If it
-// cannot be read, it is on.
 Promise.all([connectionGet(), privacyGet().catch(() => true)]).then(
   ([c, on]) =>
     render(

@@ -1,9 +1,6 @@
 import { expect, test } from "bun:test";
 import { onDisposableRunner } from "../native/runner";
 
-// Which runners the Windows and macOS native tests start on (native/runner.ts).
-
-// As a Namespace macOS runner showed it in this repo's canary.
 const cloud = {
   GITHUB_ACTIONS: "true",
   RUNNER_ENVIRONMENT: "self-hosted",
@@ -42,13 +39,10 @@ test("a self-hosted runner without the workflow's opt-in is refused", () => {
 });
 
 test("a maintainer's runner with its own name or without Namespace's variable is refused", () => {
-  // Its own name and no Namespace variable.
   const own = { ...cloud, RUNNER_NAME: "pluxy-runner-1", NAMESPACE_GITHUB_RUNTIME: undefined };
   expect(onDisposableRunner(own)).toBe(false);
-  // Named like Namespace's runners but without Namespace's variable.
   expect(onDisposableRunner({ ...cloud, NAMESPACE_GITHUB_RUNTIME: undefined })).toBe(false);
   expect(onDisposableRunner({ ...cloud, NAMESPACE_GITHUB_RUNTIME: "" })).toBe(false);
-  // Namespace's variable copied onto a runner with its own name.
   expect(onDisposableRunner({ ...cloud, RUNNER_NAME: "mac-mini-1" })).toBe(false);
   expect(onDisposableRunner({ ...cloud, RUNNER_NAME: undefined })).toBe(false);
 });

@@ -1,5 +1,3 @@
-// The Hermes Agent page's form logic (src/hermesForm.ts): the model it starts
-// from, and which model IDs Apply takes.
 import { describe, expect, test } from "bun:test";
 import { modelOf, plainModel, validModel, yaml11NotText } from "../src/hermesForm";
 
@@ -21,7 +19,6 @@ describe("model", () => {
   });
 
   test("refuses an ID Hermes reads as something other than text, as hermes-setup does", () => {
-    // hermes-setup's own cases (hermes_tests.rs): text in YAML 1.1.
     for (const text of [
       "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
       "deadbeef0123",
@@ -42,7 +39,6 @@ describe("model", () => {
     ]) {
       expect([text, yaml11NotText(text)]).toEqual([text, false]);
     }
-    // Not text in YAML 1.1: a model ID the add-on refuses, though it is plain.
     for (const other of [
       "y",
       "N",

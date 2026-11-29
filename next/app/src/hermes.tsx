@@ -1,8 +1,3 @@
-// The app's Hermes Agent page, on the shared tool-page parts (clientPage.tsx): how Hermes Agent
-// stands and Connect in the head, its default model, Start, and the settings file, key and
-// backups, through the optional add-on pluxy/hermes-setup (next/app-tools/hermes-setup) and the
-// launcher. The key's value never reaches this webview.
-
 import { useState } from "preact/hooks";
 import { strings } from "../../ui/kit/strings";
 import { PageHead } from "../../ui/kit/ui";
