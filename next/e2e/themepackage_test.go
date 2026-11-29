@@ -53,18 +53,24 @@ func themeIDs(r mgmt.ThemesReply) []string {
 	return ids
 }
 
-func TestThemePackageInstallsAndGoesWithCoreRunning(t *testing.T) {
+func themePackageConfig(t *testing.T) (map[string]any, string) {
+	t.Helper()
 	out := t.TempDir()
 	runPack(t, buildPackTool(t), out, "-dir", writeThemePackage(t))
 	index := filepath.Join(out, "bundled", "index.json")
 	pkgDir := filepath.Join(t.TempDir(), "packages")
-	base, _, _ := runCoreArgs(t, map[string]any{
+	return map[string]any{
 		"listen":          "127.0.0.1:0",
 		"client_keys":     []string{clientKey},
 		"management_key":  managementKey,
 		"credentials_dir": filepath.Join(filepath.Dir(pkgDir), "credentials"),
 		"packages":        map[string]any{"dir": pkgDir, "registries": []any{map[string]any{"name": "test", "url": index}}},
-	})
+	}, pkgDir
+}
+
+func TestThemePackageInstallsAndGoesWithCoreRunning(t *testing.T) {
+	cfg, pkgDir := themePackageConfig(t)
+	base, _, _ := runCoreArgs(t, cfg)
 	env := []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}
 
 	var regs mgmt.RegistriesReply
@@ -113,6 +119,14 @@ func TestThemePackageInstallsAndGoesWithCoreRunning(t *testing.T) {
 		t.Fatalf("PUT of a package theme: %d %+v", code, refused)
 	}
 
+	var stored mgmt.ThemeSummary
+	if code := manage(t, base, "PUT", "/themes/my/copy", map[string]any{"name": "Copy"}, &stored); code != http.StatusOK || stored.Source != "stored" || stored.ID != "my/copy" {
+		t.Fatalf("PUT of a stored theme: %d %+v", code, stored)
+	}
+	if code := manage(t, base, "DELETE", "/themes/my/copy", nil, nil); code != http.StatusNoContent {
+		t.Fatalf("DELETE of the stored copy: %d", code)
+	}
+
 	if r := runCLI(t, env, "theme", "set", "acme/themes/dusk"); r.code != 0 {
 		t.Fatalf("theme set: %s", r)
 	}
@@ -153,4 +167,38 @@ func TestThemePackageInstallsAndGoesWithCoreRunning(t *testing.T) {
 	if code, _ := management(t, http.MethodGet, base, "/v0/management/status"); code != http.StatusOK {
 		t.Fatalf("core after remove: status %d", code)
 	}
+}
+
+func TestSelectedPackageThemeIsClearedWhenItsPackageFailsAtStart(t *testing.T) {
+	cfg, pkgDir := themePackageConfig(t)
+	b, _ := json.Marshal(cfg)
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("first start", func(t *testing.T) {
+		base, _ := runCoreFile(t, path)
+		env := []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}
+		if r := runCLI(t, env, "ext", "install", "acme/themes"); r.code != 0 {
+			t.Fatalf("ext install: %s", r)
+		}
+		if r := runCLI(t, env, "theme", "set", "acme/themes/dusk"); r.code != 0 {
+			t.Fatalf("theme set: %s", r)
+		}
+	})
+	theme := filepath.Join(pkgDir, "acme", "themes", "1.0.0", "themes", "dusk.json")
+	if err := os.WriteFile(theme, []byte(`{"name": "Changed"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("second start", func(t *testing.T) {
+		base, _ := runCoreFile(t, path)
+		env := []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}
+		if ps := listPackages(t, base); len(ps) != 1 || ps[0].State != "failed" || !strings.Contains(ps[0].Error, "files changed") {
+			t.Fatalf("packages: %+v", ps)
+		}
+		themes := cliThemes(t, env)
+		if len(themes.Themes) != 0 || themes.Current != "" {
+			t.Fatalf("themes after a start whose theme package failed: %v, current %q", themeIDs(themes), themes.Current)
+		}
+	})
 }

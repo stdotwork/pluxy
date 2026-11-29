@@ -147,17 +147,17 @@ func (ix *Index) validate() error {
 	return nil
 }
 
-func (ix *Index) pick(id, version string, protocols []int, platform string) (Release, Artifact, error) {
+func (ix *Index) pick(id, version string, protocols []int, platform string) (Release, Artifact, string, error) {
 	p, ok := ix.Packages[id]
 	if !ok {
-		return Release{}, Artifact{}, fmt.Errorf("%w: no package %s", ErrNotFound, id)
+		return Release{}, Artifact{}, "", fmt.Errorf("%w: no package %s", ErrNotFound, id)
 	}
-	artifact := func(r Release) (Artifact, bool) {
+	artifact := func(r Release) (Artifact, string, bool) {
 		if a, ok := r.Artifacts[platform]; ok {
-			return a, true
+			return a, platform, true
 		}
 		a, ok := r.Artifacts[AnyPlatform]
-		return a, ok
+		return a, AnyPlatform, ok
 	}
 	fits := func(r Release) error {
 		switch {
@@ -166,7 +166,7 @@ func (ix *Index) pick(id, version string, protocols []int, platform string) (Rel
 		case len(r.Protocol) > 0 && !slices.ContainsFunc(r.Protocol, func(v int) bool { return slices.Contains(protocols, v) }):
 			return fmt.Errorf("%w: %s %s speaks protocol %v; this core speaks %v", ErrRefused, id, r.Version, r.Protocol, protocols)
 		}
-		if _, ok := artifact(r); !ok {
+		if _, _, ok := artifact(r); !ok {
 			return fmt.Errorf("%w: %s %s has no archive for %s", ErrRefused, id, r.Version, platform)
 		}
 		return nil
@@ -174,21 +174,21 @@ func (ix *Index) pick(id, version string, protocols []int, platform string) (Rel
 	if version != "" {
 		i := slices.IndexFunc(p.Releases, func(r Release) bool { return r.Version == version })
 		if i < 0 {
-			return Release{}, Artifact{}, fmt.Errorf("%w: no release %s of %s", ErrNotFound, version, id)
+			return Release{}, Artifact{}, "", fmt.Errorf("%w: no release %s of %s", ErrNotFound, version, id)
 		}
 		r := p.Releases[i]
 		if err := fits(r); err != nil {
-			return Release{}, Artifact{}, err
+			return Release{}, Artifact{}, "", err
 		}
-		a, _ := artifact(r)
-		return r, a, nil
+		a, key, _ := artifact(r)
+		return r, a, key, nil
 	}
 	var first error
 	for _, r := range p.Releases {
 		err := fits(r)
 		if err == nil {
-			a, _ := artifact(r)
-			return r, a, nil
+			a, key, _ := artifact(r)
+			return r, a, key, nil
 		}
 		if first == nil {
 			first = err
@@ -197,7 +197,7 @@ func (ix *Index) pick(id, version string, protocols []int, platform string) (Rel
 	if first == nil {
 		first = fmt.Errorf("%w: %s lists no releases", ErrNotFound, id)
 	}
-	return Release{}, Artifact{}, fmt.Errorf("no release of %s runs here: %w", id, first)
+	return Release{}, Artifact{}, "", fmt.Errorf("no release of %s runs here: %w", id, first)
 }
 
 func RedactURL(loc string) string {

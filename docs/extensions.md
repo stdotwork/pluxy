@@ -81,9 +81,9 @@ Put the manifest above in `pluxy-extension.json`. Then write the theme, `themes/
 ```
 
 Core needs each theme file to be one JSON object of at most 256 KiB, named with 1 to 64 characters
-from `a-z`, `0-9` and `-`, followed by `.json`. A package holds at most 32 themes. Core does not
-read the fields inside; the UI does, and `next/ui/kit/theme/contract.ts` lists the tokens a theme
-can set.
+from `a-z`, `0-9` and `-`, followed by `.json`. A package holds at most 32 themes. Of the fields
+inside, core reads only `name`, which it shows as the theme's name in `pluxy theme list`; the UI
+reads the rest, and `next/ui/kit/theme/contract.ts` lists the tokens a theme can set.
 
 The theme's ID in pluxy is the package's ID and the file's name: `acme/themes/dusk`.
 
