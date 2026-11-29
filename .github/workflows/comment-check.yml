@@ -27,4 +27,4 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: go run ./cmd/pluxy-commentcheck -base "$BASE" -head "$HEAD"
+        run: make comment-check BASE="$BASE" HEAD="$HEAD"

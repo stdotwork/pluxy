@@ -14,11 +14,35 @@ workflow file says exactly which jobs run and what each checks.
 | `next-app-tools-platforms.yml` | Through `ci.yml` touching `next/app-tools/` or the app files its real-WSL tests run; daily on `main` (03:47 UTC); `workflow_dispatch` | The app tools on `windows-latest` and `macos-latest` (clippy and tests), and the `WSL 2` and `WSL 1` jobs on GitHub-hosted `windows-latest`. |
 | `next-release.yml` | `next-v*` tags; PRs touching `next/Dockerfile`, `next/.dockerignore`, `next/compose.example.yaml`, `next/cmd/pluxy-pack/` or the workflow | PRs: builds the container image (amd64, and arm64 without running it), starts it, polls `/healthz`, checks the panel and the bundled packages, and packs every extension. Tags: also uploads the archives and `registry.json` to the GitHub release and pushes the image to `ghcr.io`. Not run through `ci.yml`. |
 | `next-app-tools-pack.yml` | Through `ci.yml` touching the app tools' manifests or workspace, `next/cmd/pluxy-pack/` or the workflow; `next-v*` tags | Builds the app tools on each platform's runner and packs them with `pluxy-pack -app-tools`, keeping them as workflow artifacts and publishing nothing. |
-| `comment-check.yml` | Every PR and every merge-queue group (through `ci.yml`, which always runs it) | Runs `go run ./cmd/pluxy-commentcheck` in `next/` on the files the change adds or edits, in Go, Rust, TypeScript and JavaScript, CSS, shell and `.github/` workflow YAML, and fails when a comment on a line the change adds or edits is not one `AGENTS.md` allows: a licence header, a line a tool reads (`//go:build`, `//go:embed`, a shebang, `// prettier-ignore`), a lint suppression (`//nolint`, `//lint:ignore`, `biome-ignore`, `eslint-disable`, `@ts-expect-error`, `shellcheck disable=`), a comment with a link (`http://` or `https://`) to the issue, RFC or vendor doc behind it, or a doc comment on a public item (a Go exported identifier outside `internal/`, tests and `package main`; a Rust `pub` item; a TypeScript `/** */` above an `export`). Comments already in a file are never checked, and files that declare themselves generated are skipped. The check prints each file and line with the rule; run it before pushing with `make comment-check` in `next/` (`BASE=origin/main`; it includes uncommitted and untracked files). `next/cmd/pluxy-commentcheck/rules.go` lists every allowed form |
+| `comment-check.yml` | Every PR and every merge-queue group (through `ci.yml`, which always runs it) | Runs `make comment-check` (`go run ./cmd/pluxy-commentcheck`) in `next/` on the files the change adds or edits, in Go, Rust, TypeScript and JavaScript, CSS, shell and `.github/` workflow YAML, and fails when a comment on a line the change adds or edits is not one `AGENTS.md` allows: a licence header, a line a tool reads (`//go:build`, `//go:embed`, a shebang, `// prettier-ignore`), a lint suppression (`//nolint`, `//lint:ignore`, `biome-ignore`, `eslint-disable`, `@ts-expect-error`, `shellcheck disable=`), a comment with a link (`http://` or `https://`) to the issue, RFC or vendor doc behind it, or a doc comment on a public item (a Go exported identifier outside `internal/`, tests and `package main`; a Rust `pub` item; a TypeScript `/** */` above an `export`). Comments already in a file are never checked, and files that declare themselves generated are skipped. The check prints each file and line with the rule; run it before pushing with `make comment-check` in `next/` (`BASE=origin/main`; it includes uncommitted and untracked files). `next/cmd/pluxy-commentcheck/rules.go` lists every allowed form |
 
 When you add a workflow, add a row here. A workflow that must pass before a merge to `main` runs
 through `ci.yml`: give it a `workflow_call` trigger instead of a `pull_request` one, add a path case
 and a job for it in `ci.yml`, and add the job to `gate`'s `needs`.
+
+## Pushes to `main`
+
+`next-ci.yml` and `next-app.yml` also run on pushes to `main` touching their paths. Only a pull
+request's run is cancelled by a newer push to the same branch, as `ci.yml`'s is; a push run to
+`main` finishes, because a cancelled run skips its post steps, which are what save the caches
+(`setup-go`, `setup-bun`, `Swatinem/rust-cache` with `save-if` on `main`, the apt cache). Caches
+saved on `main` are the ones pull requests and merge-queue groups restore. A push run repeats what
+the merge queue's group already proved on the same content, so it is there for those caches and to
+show a failure on `main` itself; nothing else reads it (no badge, no `workflow_run`).
+
+## Local checks
+
+`make check` in `next/` runs the light checks `next-ci.yml` and `next-app.yml` run, from one set of
+commands: `go build`, `go vet`, `gofmt -l`, `staticcheck` (its version is `STATICCHECK_VERSION` in
+`next/Makefile`, which `next-ci.yml` runs through `make staticcheck`), the UI kit's type check, Biome
+and unit tests, the desktop app's bun side without its build, `cargo fmt --check` for the app
+and the app tools, and the comment check (`make comment-check`, against `origin/main`). It leaves out what is heavy: the whole `-race` suite (`make test`), clippy and
+the Rust tests (`make tools`, `make app-rust`), the native test, and the browser tests
+(`make ui-browser`), which run on CI and the devbox.
+
+`make hooks` turns on `.githooks/pre-commit`, which checks the formatting of staged files. When a
+tool it needs is missing it still lets the commit through, and prints a warning naming each check
+that did not run.
 
 ## The `full-ci` label
 

@@ -29,7 +29,7 @@ module, `github.com/stdotwork/pluxy/next`. [docs/README.md](../docs/README.md) l
 ## Build and test
 
 [AGENTS.md](../AGENTS.md#build-and-test) has the commands CI runs. `make` in this folder lists
-targets that run them (`make check`, `make test`, `make ui`, `make app`). From here:
+targets that run them (`make check`, `make test`, `make ui`, `make app`, `make app-check`). From here:
 
 ```bash
 go generate ./internal/panel     # builds the web panel core embeds; needs Bun
