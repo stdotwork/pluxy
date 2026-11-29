@@ -18,8 +18,8 @@ const (
 )
 
 func tryLock(f *os.File) (bool, error) {
-	// Windows locks are mandatory: no other process can read a locked range, so the lock is on
-	// one byte far past the end of the file and its text stays readable.
+	// LockFileEx locks are mandatory, so a locked byte past the file's end keeps its text readable:
+	// https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-lockfileex
 	ol := syscall.Overlapped{OffsetHigh: 0x7fffffff}
 	r, _, err := procLockFileEx.Call(f.Fd(), lockfileExclusiveLock|lockfileFailImmediately, 0, 1, 0, uintptr(unsafe.Pointer(&ol)))
 	switch {
