@@ -51,14 +51,24 @@ type Package struct {
 	Title    string    `json:"title,omitempty"`
 	Summary  string    `json:"summary,omitempty"`
 	Kind     string    `json:"kind,omitempty"`
+	Kinds    []string  `json:"kinds,omitempty"`
 	Tier     string    `json:"tier,omitempty"`
 	Releases []Release `json:"releases"`
 }
 
 const (
-	KindProvider = "provider"
+	KindProvider = host.KindProvider
 	KindClient   = "client"
+	KindTheme    = host.KindTheme
 )
+
+const AnyPlatform = "any"
+
+var dataKinds = []string{KindTheme}
+
+func (p Package) dataOnly() bool {
+	return len(p.Kinds) > 0 && !slices.ContainsFunc(p.Kinds, func(k string) bool { return !slices.Contains(dataKinds, k) })
+}
 
 const (
 	TierPick       = "pick"
@@ -110,6 +120,11 @@ func (ix *Index) validate() error {
 				return fmt.Errorf("package %s: %s %q is not a lower-case word", id, name, w)
 			}
 		}
+		for _, k := range p.Kinds {
+			if !wordPattern.MatchString(k) {
+				return fmt.Errorf("package %s: kinds holds %q, which is not a lower-case word", id, k)
+			}
+		}
 		seen := map[string]bool{}
 		for _, r := range p.Releases {
 			if !host.ValidVersion(r.Version) || seen[r.Version] {
@@ -137,14 +152,21 @@ func (ix *Index) pick(id, version string, protocols []int, platform string) (Rel
 	if !ok {
 		return Release{}, Artifact{}, fmt.Errorf("%w: no package %s", ErrNotFound, id)
 	}
-	fits := func(r Release) error {
-		if len(r.Protocol) == 0 {
-			return fmt.Errorf("%w: app-only package: install it in the desktop app (release has no provider protocol)", ErrRefused)
+	artifact := func(r Release) (Artifact, bool) {
+		if a, ok := r.Artifacts[platform]; ok {
+			return a, true
 		}
-		if !slices.ContainsFunc(r.Protocol, func(v int) bool { return slices.Contains(protocols, v) }) {
+		a, ok := r.Artifacts[AnyPlatform]
+		return a, ok
+	}
+	fits := func(r Release) error {
+		switch {
+		case len(r.Protocol) == 0 && !p.dataOnly():
+			return fmt.Errorf("%w: app-only package: install it in the desktop app (release has no provider protocol)", ErrRefused)
+		case len(r.Protocol) > 0 && !slices.ContainsFunc(r.Protocol, func(v int) bool { return slices.Contains(protocols, v) }):
 			return fmt.Errorf("%w: %s %s speaks protocol %v; this core speaks %v", ErrRefused, id, r.Version, r.Protocol, protocols)
 		}
-		if _, ok := r.Artifacts[platform]; !ok {
+		if _, ok := artifact(r); !ok {
 			return fmt.Errorf("%w: %s %s has no archive for %s", ErrRefused, id, r.Version, platform)
 		}
 		return nil
@@ -158,13 +180,15 @@ func (ix *Index) pick(id, version string, protocols []int, platform string) (Rel
 		if err := fits(r); err != nil {
 			return Release{}, Artifact{}, err
 		}
-		return r, r.Artifacts[platform], nil
+		a, _ := artifact(r)
+		return r, a, nil
 	}
 	var first error
 	for _, r := range p.Releases {
 		err := fits(r)
 		if err == nil {
-			return r, r.Artifacts[platform], nil
+			a, _ := artifact(r)
+			return r, a, nil
 		}
 		if first == nil {
 			first = err

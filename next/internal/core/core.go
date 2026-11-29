@@ -55,6 +55,8 @@ type snapshot struct {
 	server.Generation
 	revision uint64
 	exts     map[string]*host.Managed
+	loaded   map[string]string
+	themes   []packageTheme
 	pkgs     packages.State
 	failed   map[string]string
 	pprof    *pprofListener
@@ -111,6 +113,8 @@ type Core struct {
 	active   Revision
 	draining []*host.Managed
 	retired  []packages.Installed
+
+	described sync.Map
 }
 
 func Start(opts Options) (*Core, error) {
@@ -163,6 +167,12 @@ func Start(opts Options) (*Core, error) {
 		c.logs = logfile.New(LogsDir(opts.ConfigPath))
 	}
 	c.themes = newThemeStore(filepath.Join(StateDir(opts.ConfigPath), "themes"))
+	c.themes.packaged = func() []packageTheme {
+		if s := c.cur.Load(); s != nil {
+			return s.themes
+		}
+		return nil
+	}
 	c.catalogue = catalogue.New(catalogue.Options{
 		StatePath: filepath.Join(StateDir(opts.ConfigPath), "catalogue.json"),
 	})
@@ -437,7 +447,7 @@ func (c *Core) prepare(rev uint64, b []byte, prev *snapshot, pkgs packages.State
 		return nil, err
 	}
 
-	next := &snapshot{revision: rev, exts: map[string]*host.Managed{}, pkgs: pkgs, failed: map[string]string{}}
+	next := &snapshot{revision: rev, exts: map[string]*host.Managed{}, loaded: map[string]string{}, pkgs: pkgs, failed: map[string]string{}}
 	want := map[string]extensionSpec{}
 	if cfg.Extension.Manifest != "" {
 		m, err := host.LoadManifest(cfg.Extension.Manifest)
@@ -469,11 +479,15 @@ func (c *Core) prepare(rev uint64, b []byte, prev *snapshot, pkgs packages.State
 	if !c.opts.SafeMode {
 		for _, id := range slices.Sorted(maps.Keys(want)) {
 			spec := want[id]
-			g, err := c.prepareExtension(id, spec, rev, prev)
+			g, themes, err := c.preparePackage(id, spec, rev, prev)
 			switch {
-			case err == nil:
+			case err == nil && g != nil:
 				next.exts[id] = g
-			case spec.pkg != nil && !strict[id] && (prev == nil || prev.exts[id] == nil):
+				next.themes = append(next.themes, themes...)
+			case err == nil:
+				next.loaded[id] = spec.manifest
+				next.themes = append(next.themes, themes...)
+			case spec.pkg != nil && !strict[id] && (prev == nil || (prev.exts[id] == nil && prev.loaded[id] == "")):
 				log.Printf("package %s %s not started: %v", id, spec.pkg.Version, err)
 				next.failed[id] = err.Error()
 			default:
@@ -565,14 +579,26 @@ func (c *Core) prepare(rev uint64, b []byte, prev *snapshot, pkgs packages.State
 	return next, nil
 }
 
-func (c *Core) prepareExtension(id string, spec extensionSpec, rev uint64, prev *snapshot) (*host.Managed, error) {
-	fp, err := host.Fingerprint(spec.manifest)
+func (c *Core) preparePackage(id string, spec extensionSpec, rev uint64, prev *snapshot) (*host.Managed, []packageTheme, error) {
+	contents, err := host.ReadContents(spec.manifest)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if spec.pkg != nil && fp != spec.pkg.Fingerprint {
-		return nil, fmt.Errorf("package %s %s: its files changed since it was installed; install it again", id, spec.pkg.Version)
+	if spec.pkg != nil && contents.Fingerprint != spec.pkg.Fingerprint {
+		return nil, nil, fmt.Errorf("package %s %s: its files changed since it was installed; install it again", id, spec.pkg.Version)
 	}
+	if contents.Manifest.ID != id {
+		return nil, nil, fmt.Errorf("the manifest at %s is for %s, not %s", spec.manifest, contents.Manifest.ID, id)
+	}
+	themes := packageThemes(id, contents.Themes)
+	if !contents.Manifest.Runs() {
+		return nil, themes, nil
+	}
+	g, err := c.prepareExtension(id, spec, rev, prev, contents.Fingerprint)
+	return g, themes, err
+}
+
+func (c *Core) prepareExtension(id string, spec extensionSpec, rev uint64, prev *snapshot, fp string) (*host.Managed, error) {
 	if prev != nil {
 		if g := prev.exts[id]; g != nil && g.Path() == spec.manifest && g.Fingerprint() == fp && g.State() != host.StateQuarantined {
 			return g, nil
@@ -644,6 +670,9 @@ func (c *Core) publish(next, prev *snapshot, hash string) {
 	}
 	c.draining = append(c.draining, old...)
 	c.mu.Unlock()
+	if prev != nil {
+		c.themes.dropCurrent(goneThemes(prev.themes, next.themes))
+	}
 	if prev == nil && c.routing != nil {
 		c.loadRouting(c.routing)
 	}

@@ -24,6 +24,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/stdotwork/pluxy/next/internal/host"
 )
 
 const manifestFile = "pluxy-extension.json"
@@ -32,6 +34,7 @@ const usage = `pluxy-pack builds the release archives of the extensions in ./ext
 index that installs them. Run it from the next module (the folder with go.mod).
 
 usage: pluxy-pack -out <folder> [-platforms <goos>/<goarch>,...] [-extensions <name>,...] [-archived]
+       pluxy-pack -out <folder> -dir <packages> [-platforms ...] [-extensions ...]
        pluxy-pack -out <folder> -app-tools <programs> [-platforms ...] [-extensions ...]
 
 For every extension and platform it builds the program, writes
@@ -39,8 +42,15 @@ For every extension and platform it builds the program, writes
 in <folder>/bundled/index.json. Start core with -bundled <folder>/bundled/index.json (or put
 the bundled folder beside the pluxy program) to install and enable them on its first start.
 
+A package with no programs (one that only contributes data, such as themes) gets one archive for
+every platform, <publisher>-<name>-<version>.tar.gz, listed under the platform "any".
+
 With -archived it also packs the extensions pluxy no longer ships, from ./archive, each built in
 its own module and listed with the tier "unverified". Nothing packs them by default.
+
+With -dir it packs the packages in that folder, one package per subfolder, instead of
+./extensions: each is built in its own folder (as its own module) and listed with the tier
+"unverified". It needs no go.mod around it when no package there has programs.
 
 With -app-tools it packs the desktop app's native tools under ./app-tools instead, for each
 platform a tool's manifest names among -platforms, from the program built beforehand at
@@ -72,6 +82,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	extensionsFlag := flags.String("extensions", "", "comma-separated extension folder names to pack (default: all)")
 	archivedFlag := flags.Bool("archived", false, "also pack the archived extensions under archive/, which pluxy no longer ships (tier unverified)")
 	appToolsFlag := flags.String("app-tools", "", "pack the app's native tools from the programs built in this folder, as <folder>/<goos>-<goarch>/<program>")
+	dirFlag := flags.String("dir", "", "pack the packages in this folder's subfolders instead of ./extensions (tier unverified)")
 	flags.Usage = func() {
 		fmt.Fprint(stderr, usage)
 		flags.PrintDefaults()
@@ -90,16 +101,28 @@ func run(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	root, err := moduleRoot()
-	if err != nil {
-		return err
-	}
-	if *appToolsFlag != "" {
-		return packAppTools(root, *out, *appToolsFlag, platforms, *extensionsFlag, stdout)
-	}
-	extensions, err := loadExtensions(root, *archivedFlag)
-	if err != nil {
-		return err
+	var root string
+	var extensions []extension
+	if *dirFlag != "" {
+		if *archivedFlag || *appToolsFlag != "" {
+			return errors.New("-dir cannot be used with -archived or -app-tools")
+		}
+		if extensions, err = readExtensions(*dirFlag, true); err != nil {
+			return fmt.Errorf("-dir: %w", err)
+		}
+		if len(extensions) == 0 {
+			return fmt.Errorf("no package with a %s under %s", manifestFile, *dirFlag)
+		}
+	} else {
+		if root, err = moduleRoot(); err != nil {
+			return err
+		}
+		if *appToolsFlag != "" {
+			return packAppTools(root, *out, *appToolsFlag, platforms, *extensionsFlag, stdout)
+		}
+		if extensions, err = loadExtensions(root, *archivedFlag); err != nil {
+			return err
+		}
 	}
 	extensions, err = selectExtensions(extensions, *extensionsFlag, "extension")
 	if err != nil {
@@ -123,18 +146,26 @@ func run(args []string, stdout, stderr io.Writer) error {
 			return fmt.Errorf("two extensions have the package ID %s", ext.manifest.ID)
 		}
 		release := indexRelease{Version: ext.manifest.Version, Protocol: slices.Clone(ext.manifest.Protocol), Artifacts: map[string]indexArtifact{}}
-		for _, platform := range platforms {
-			program, ok := ext.manifest.Programs[platform]
-			if !ok {
-				return fmt.Errorf("%s has no program for %s in its manifest", ext.manifest.ID, platform)
-			}
-			goos, goarch, _ := strings.Cut(platform, "/")
-			built := filepath.Join(buildDir, ext.name+"-"+goos+"-"+goarch)
-			if err := ext.build(root, built, goos, goarch, stderr); err != nil {
-				return err
-			}
-			archive, err := ext.archive(program, built)
-			if err != nil {
+		targets := platforms
+		if !ext.runs() {
+			targets = []string{anyPlatform}
+		}
+		for _, platform := range targets {
+			var archive []byte
+			if ext.runs() {
+				program, ok := ext.manifest.Programs[platform]
+				if !ok {
+					return fmt.Errorf("%s has no program for %s in its manifest", ext.manifest.ID, platform)
+				}
+				goos, goarch, _ := strings.Cut(platform, "/")
+				built := filepath.Join(buildDir, ext.name+"-"+goos+"-"+goarch)
+				if err := ext.build(root, built, goos, goarch, stderr); err != nil {
+					return err
+				}
+				if archive, err = ext.archive(program, built); err != nil {
+					return err
+				}
+			} else if archive, err = ext.archive("", ""); err != nil {
 				return err
 			}
 			name := archiveName(ext.manifest, platform)
@@ -150,7 +181,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 			count++
 			fmt.Fprintf(stdout, "%s %s %s\n", ext.manifest.ID, ext.manifest.Version, platform)
 		}
-		ix.Packages[ext.manifest.ID] = ext.manifest.indexPackage(kindProvider, ext.tier(), release)
+		ix.Packages[ext.manifest.ID] = ext.indexPackage(release)
 	}
 
 	body, err := json.MarshalIndent(ix, "", "  ")
@@ -205,11 +236,13 @@ func moduleRoot() (string, error) {
 }
 
 type extension struct {
-	name     string
-	dir      string
-	archived bool
-	manifest manifest
-	raw      []byte
+	name       string
+	dir        string
+	standalone bool
+	manifest   manifest
+	raw        []byte
+	kinds      []string
+	themes     []string
 }
 
 type manifest struct {
@@ -226,6 +259,10 @@ type manifest struct {
 		Dir     string `json:"dir"`
 	} `json:"ui,omitempty"`
 }
+
+const anyPlatform = "any"
+
+func (e extension) runs() bool { return len(e.manifest.Programs) > 0 || len(e.manifest.Protocol) > 0 }
 
 func loadExtensions(root string, archived bool) ([]extension, error) {
 	dir := filepath.Join(root, "extensions")
@@ -246,7 +283,7 @@ func loadExtensions(root string, archived bool) ([]extension, error) {
 	return extensions, nil
 }
 
-func readExtensions(dir string, archived bool) ([]extension, error) {
+func readExtensions(dir string, standalone bool) ([]extension, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
@@ -271,14 +308,25 @@ func readExtensions(dir string, archived bool) ([]extension, error) {
 		if err := m.validate(); err != nil {
 			return nil, fmt.Errorf("%s: %w", entry.Name(), err)
 		}
-		extensions = append(extensions, extension{name: entry.Name(), dir: extDir, archived: archived, manifest: m, raw: raw})
+		ext := extension{name: entry.Name(), dir: extDir, standalone: standalone, manifest: m, raw: raw, kinds: []string{cmp.Or(m.Kind, kindProvider)}}
+		if m.ManifestVersion == 2 {
+			hm, err := host.LoadManifest(filepath.Join(extDir, manifestFile))
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", entry.Name(), err)
+			}
+			if ext.themes, _, err = hm.Themes(); err != nil {
+				return nil, fmt.Errorf("%s: %w", entry.Name(), err)
+			}
+			ext.kinds = hm.Kinds()
+		}
+		extensions = append(extensions, ext)
 	}
 	return extensions, nil
 }
 
 func (m *manifest) validate() error {
-	if m.ManifestVersion != 0 {
-		return fmt.Errorf("manifest_version %d is not supported", m.ManifestVersion)
+	if m.ManifestVersion != 0 && m.ManifestVersion != 2 {
+		return fmt.Errorf("manifest_version %d is not supported (pluxy-pack packs 0 and 2)", m.ManifestVersion)
 	}
 	if !idPattern.MatchString(m.ID) {
 		return fmt.Errorf("id %q is not of the form publisher/name", m.ID)
@@ -286,7 +334,7 @@ func (m *manifest) validate() error {
 	if !versionPattern.MatchString(m.Version) {
 		return fmt.Errorf("version %q is not 1 to 64 letters, digits, '.', '+', '_' and '-' starting with a letter or digit", m.Version)
 	}
-	if len(m.Protocol) == 0 {
+	if len(m.Protocol) == 0 && (m.ManifestVersion == 0 || len(m.Programs) > 0) {
 		return errors.New("protocol must list at least one version")
 	}
 	if err := checkDescription(m.Title, m.Summary); err != nil {
@@ -343,13 +391,16 @@ func selectExtensions(extensions []extension, list, kind string) ([]extension, e
 }
 
 func archiveName(m manifest, platform string) string {
-	goos, goarch, _ := strings.Cut(platform, "/")
 	name := strings.ReplaceAll(m.ID, "/", "-")
+	if platform == anyPlatform {
+		return fmt.Sprintf("%s-%s.tar.gz", name, m.Version)
+	}
+	goos, goarch, _ := strings.Cut(platform, "/")
 	return fmt.Sprintf("%s-%s-%s-%s.tar.gz", name, m.Version, goos, goarch)
 }
 
 func (e extension) build(root, out, goos, goarch string, stderr io.Writer) error {
-	if e.archived {
+	if e.standalone {
 		return buildProgram(e.dir, ".", out, goos, goarch, stderr)
 	}
 	return buildProgram(root, "./extensions/"+e.name, out, goos, goarch, stderr)
@@ -367,16 +418,26 @@ func buildProgram(dir, pkg, out, goos, goarch string, stderr io.Writer) error {
 }
 
 func (e extension) archive(programName, programPath string) ([]byte, error) {
-	program, err := os.ReadFile(programPath)
-	if err != nil {
-		return nil, err
+	var entries []archiveEntry
+	if programName != "" {
+		program, err := os.ReadFile(programPath)
+		if err != nil {
+			return nil, err
+		}
+		entries = append(entries, archiveEntry{name: programName, mode: 0o755, body: program})
 	}
-	entries := []archiveEntry{{name: programName, mode: 0o755, body: program}}
 	ui, err := e.uiFiles()
 	if err != nil {
 		return nil, err
 	}
 	entries = append(entries, ui...)
+	for _, name := range e.themes {
+		body, err := os.ReadFile(filepath.Join(e.dir, filepath.FromSlash(name)))
+		if err != nil {
+			return nil, err
+		}
+		entries = append(entries, archiveEntry{name: name, mode: 0o644, body: body})
+	}
 	slices.SortFunc(entries, func(a, b archiveEntry) int { return strings.Compare(a.name, b.name) })
 	entries = append([]archiveEntry{{name: manifestFile, mode: 0o644, body: e.raw}}, entries...)
 
@@ -475,6 +536,7 @@ type indexPackage struct {
 	Title    string         `json:"title,omitempty"`
 	Summary  string         `json:"summary,omitempty"`
 	Kind     string         `json:"kind,omitempty"`
+	Kinds    []string       `json:"kinds,omitempty"`
 	Tier     string         `json:"tier"`
 	Releases []indexRelease `json:"releases"`
 }
@@ -497,14 +559,14 @@ func tier(id string) string {
 }
 
 func (e extension) tier() string {
-	if e.archived {
+	if e.standalone {
 		return "unverified"
 	}
 	return tier(e.manifest.ID)
 }
 
-func (m manifest) indexPackage(kind, tier string, release indexRelease) indexPackage {
-	return indexPackage{Title: m.Title, Summary: m.Summary, Kind: cmp.Or(m.Kind, kind), Tier: tier,
+func (e extension) indexPackage(release indexRelease) indexPackage {
+	return indexPackage{Title: e.manifest.Title, Summary: e.manifest.Summary, Kind: e.kinds[0], Kinds: slices.Clone(e.kinds), Tier: e.tier(),
 		Releases: []indexRelease{release}}
 }
 
