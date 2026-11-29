@@ -188,16 +188,20 @@ text; past that, the rest of the held lines are left out, with notes saying so. 
 ## Shutdown
 
 Core closes the extension's stdin to ask it to stop. The extension stops accepting calls, ends the
-calls it is running and exits. Core kills the process if it is still running 5 seconds later.
-Stdin also closes when core itself dies, so an extension that follows this rule never outlives its
+calls it is running and exits. Core starts each program in a process group of its own (on
+Windows, a job object) and kills the whole group if the program is still running 5 seconds later.
+Once the program has exited, for any reason, core also kills what is left in its group, so the
+processes it started end with it; one that moves itself to another process group or session does
+not. Stdin also closes when core itself dies, so an extension that follows this rule never outlives its
 core.
 
 A program must not count on a long life. Core stops a program that has had no calls for a while
 and starts it again for the next call. When a new version of an extension is installed, core
 starts the new program next to the old one, sends new calls to the new one, and asks the old one to
 stop once its calls have ended (or at a deadline). A program that exits on its own is restarted
-after a backoff; one that keeps crashing is no longer started. Each program sees one start, its
-calls and one stop.
+after a backoff; one that keeps crashing is quarantined, and core then tries one start after a wait
+that doubles with each try that fails (`restart` in [config.md](config.md#extensions)). Each
+program sees one start, its calls and one stop.
 
 ## Framing
 
@@ -1633,8 +1637,12 @@ upstream's headers, and for one that is not streamed the longest of the header, 
 limits. It ends it with the error code
 `extension_timeout` and logs a line that names it. Before the reply has started this is a
 retry-safe failure, so core can move the request to one more account (once, as with an upstream timeout);
-after, it ends the reply with that error. When a limit it waits on is off (`0`) there is no deadline, and an
-extension below 0.23 gets none: it cannot promise alive frames.
+after, it ends the reply with that error. A limit it waits on that is off (`0`) counts as one hour:
+a healthy extension sends a frame at least every 10 seconds while upstream bytes arrive, so only an
+upstream that sends no byte at all for an hour, or an extension that has stopped working, reaches
+it, and one hour is six times the longest default limit (`total_ms`, 10 minutes). An account that
+needs a longer silent wait sets the limit instead of turning it off; core then waits that long. An
+extension below 0.23 gets no deadline: it cannot promise alive frames.
 
 ## Versioning
 

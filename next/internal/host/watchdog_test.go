@@ -1,3 +1,5 @@
+//go:build unix
+
 package host
 
 import (
@@ -153,6 +155,27 @@ func TestWatchdogEndsSilentCall(t *testing.T) {
 	}
 }
 
+func TestWatchdogEndsSilentCallWithTimeoutsOff(t *testing.T) {
+	opts := shortWatchdog(t)
+	old := watchdogCeiling
+	watchdogCeiling = 100 * time.Millisecond
+	t.Cleanup(func() { watchdogCeiling = old })
+	zero := int64(0)
+	opts.Timeouts = func() *protocol.Timeouts { return &protocol.Timeouts{HeaderMS: &zero, IdleMS: &zero, TotalMS: &zero} }
+	ext := startWatchFake(t, AliveMinor, opts)
+	for _, stream := range []bool{true, false} {
+		s := ext.Generate(context.Background(), protocol.Account{ID: "acct-off"}, llm.Request{Model: "silent", Stream: stream})
+		ev, took := drain(t, s.Next, 5*time.Second)
+		s.Close()
+		if ev.Type != llm.EventError || ev.Error.Code != llm.CodeExtensionTimeout {
+			t.Fatalf("stream %t: event %+v, want extension_timeout with every timeout off", stream, ev.Error)
+		}
+		if took < 300*time.Millisecond {
+			t.Errorf("stream %t: ended after %s, before the ceiling and grace", stream, took)
+		}
+	}
+}
+
 func TestWatchdogAliveKeepsCallOpen(t *testing.T) {
 	ext := startWatchFake(t, AliveMinor, shortWatchdog(t))
 	s := ext.Generate(context.Background(), protocol.Account{ID: "a"}, llm.Request{Model: "alive", Stream: true})
@@ -250,17 +273,18 @@ func TestWatchdogLimit(t *testing.T) {
 	}{
 		{"streamed defaults", tm(60_000, 300_000, 600_000), true, 5*time.Minute + time.Minute},
 		{"streamed header over idle", tm(600_000, 300_000, 0), true, 10*time.Minute + time.Minute},
-		{"streamed header off", tm(0, 300_000, 600_000), true, 0},
-		{"streamed idle off", tm(60_000, 0, 600_000), true, 0},
+		{"streamed header off", tm(0, 300_000, 600_000), true, time.Hour + time.Minute},
+		{"streamed idle off", tm(60_000, 0, 600_000), true, time.Hour + time.Minute},
+		{"an explicit limit over the ceiling wins", tm(0, 7_200_000, 0), true, 2*time.Hour + time.Minute},
 		{"streamed total is not waited on", tm(1_000, 2_000, 0), true, 2*s + time.Minute},
 		{"not streamed defaults", tm(60_000, 300_000, 600_000), false, 10*time.Minute + time.Minute},
 		{"not streamed header longest", tm(900_000, 300_000, 600_000), false, 15*time.Minute + time.Minute},
 		{"not streamed idle longest", tm(1_000, 700_000, 600_000), false, 700*s + time.Minute},
-		{"not streamed header off", tm(0, 300_000, 600_000), false, 0},
-		{"not streamed idle off", tm(60_000, 0, 600_000), false, 0},
-		{"not streamed total off", tm(60_000, 300_000, 0), false, 0},
-		{"no timeouts", nil, true, 0},
-		{"a limit unset", &protocol.Timeouts{IdleMS: ms(1_000)}, true, 0},
+		{"not streamed header off", tm(0, 300_000, 600_000), false, time.Hour + time.Minute},
+		{"not streamed idle off", tm(60_000, 0, 600_000), false, time.Hour + time.Minute},
+		{"not streamed total off", tm(60_000, 300_000, 0), false, time.Hour + time.Minute},
+		{"no timeouts", nil, true, time.Hour + time.Minute},
+		{"a limit unset", &protocol.Timeouts{IdleMS: ms(1_000)}, true, time.Hour + time.Minute},
 	} {
 		if got := watchdog(tc.t, tc.stream); got != tc.want {
 			t.Errorf("%s: watchdog = %s, want %s", tc.name, got, tc.want)
