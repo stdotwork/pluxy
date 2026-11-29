@@ -163,7 +163,7 @@ fn private_folders_and_files_are_private() {
         io::ErrorKind::AlreadyExists
     );
     let all = dir.join("a").join("b");
-    create_private_dir_all(&all).unwrap();
+    create_dir_all_private_on_unix(&all).unwrap();
     assert!(all.is_dir());
     #[cfg(unix)]
     assert!(is_private(&all).unwrap() && is_private(&dir.join("a")).unwrap());
@@ -520,7 +520,6 @@ fn a_folder_others_may_change_is_told_apart() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 #[test]
 fn a_lock_is_made_held_and_taken_only_once_released() {
     let dir = temp("lock");
@@ -531,7 +530,7 @@ fn a_lock_is_made_held_and_taken_only_once_released() {
         io::ErrorKind::AlreadyExists
     );
     assert!(take_lock(&path).unwrap().is_none(), "a held lock was taken");
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     assert!(is_private(&path).unwrap());
     drop(held);
     assert!(!path.exists(), "a released lock stayed");

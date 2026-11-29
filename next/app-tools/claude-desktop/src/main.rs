@@ -137,7 +137,7 @@ fn pinned_read(mut read: impl FnMut() -> Result<Read, Error>) -> Result<Read, Er
 
 fn make_library(library: &Path) -> std::io::Result<()> {
     if let Some(parent) = library.parent() {
-        pluxy_files::create_private_dir_all(parent)?;
+        pluxy_files::create_dir_all_private_on_unix(parent)?;
     }
     match pluxy_files::create_private_dir(library) {
         Err(e) if e.kind() == ErrorKind::AlreadyExists && library.is_dir() => Ok(()),

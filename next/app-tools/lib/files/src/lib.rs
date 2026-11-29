@@ -49,8 +49,10 @@ pub fn create_private_dir(path: &Path) -> io::Result<()> {
     imp::create_private_dir(path)
 }
 
-pub fn create_private_dir_all(path: &Path) -> io::Result<()> {
-    imp::create_private_dir_all(path)
+/// Makes the folder and the parents it lacks, with mode 0700 on Unix. On Windows they take up their
+/// parent's access list: nothing makes them private to the account.
+pub fn create_dir_all_private_on_unix(path: &Path) -> io::Result<()> {
+    imp::create_dir_all_private_on_unix(path)
 }
 
 /// On Windows, in a folder whose inherited entries deny OWNER RIGHTS the right to change an access
@@ -149,14 +151,13 @@ pub fn others_may_change(file: &File, change: Change) -> io::Result<Option<Strin
     imp::others_may_change(file, change)
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 pub struct Lock {
     _file: File,
     #[cfg(unix)]
     path: std::path::PathBuf,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 impl Drop for Lock {
     fn drop(&mut self) {
         // Removed while still held, so no process can take it between the two.
@@ -164,12 +165,10 @@ impl Drop for Lock {
     }
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 pub fn create_locked(path: &Path) -> io::Result<Lock> {
     imp::create_locked(path)
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 pub fn take_lock(path: &Path) -> io::Result<Option<Lock>> {
     imp::take_lock(path)
 }
@@ -247,7 +246,7 @@ mod imp {
         fs::DirBuilder::new().mode(0o700).create(path)
     }
 
-    pub fn create_private_dir_all(path: &Path) -> io::Result<()> {
+    pub fn create_dir_all_private_on_unix(path: &Path) -> io::Result<()> {
         fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
@@ -325,6 +324,57 @@ mod imp {
             _file: file,
             path: path.to_owned(),
         })
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn flock(file: &File) -> io::Result<bool> {
+        use std::os::fd::AsRawFd;
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+            return Ok(true);
+        }
+        let e = io::Error::last_os_error();
+        if e.raw_os_error() == Some(libc::EWOULDBLOCK) {
+            Ok(false)
+        } else {
+            Err(e)
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn create_locked(path: &Path) -> io::Result<Lock> {
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+            .open(path)?;
+        let lock = Lock {
+            _file: file,
+            path: path.to_owned(),
+        };
+        if flock(&lock._file)? {
+            Ok(lock)
+        } else {
+            Err(io::Error::from(io::ErrorKind::AlreadyExists))
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn take_lock(path: &Path) -> io::Result<Option<Lock>> {
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+            .open(path)
+            .map_err(a_link)?;
+        if flock(&file)? {
+            Ok(Some(Lock {
+                _file: file,
+                path: path.to_owned(),
+            }))
+        } else {
+            Ok(None)
+        }
     }
 
     #[cfg(target_os = "macos")]
@@ -501,7 +551,7 @@ mod imp {
     }
 
     /// On Windows a new folder inherits its parent's access list
-    pub fn create_private_dir_all(path: &Path) -> io::Result<()> {
+    pub fn create_dir_all_private_on_unix(path: &Path) -> io::Result<()> {
         fs::create_dir_all(path)
     }
 

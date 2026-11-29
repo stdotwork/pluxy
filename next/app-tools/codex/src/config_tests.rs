@@ -139,6 +139,7 @@ fn clear_keeps_the_persons_edits_and_comments() {
         );
     let cleared = Checked
         .merge(
+            0,
             Some(ORIGINAL.as_bytes()),
             Some(&applied),
             Some(edited.as_bytes()),
@@ -235,4 +236,11 @@ fn leaves_name_settings_by_path() {
         ]
     );
     assert!(leaves(b"= nope").is_none());
+}
+
+#[test]
+fn printing_the_settings_never_shows_the_key() {
+    let shown = format!("{:?}", settings());
+    assert!(!shown.contains("the-key"), "{shown}");
+    assert!(shown.contains("[redacted]"), "{shown}");
 }

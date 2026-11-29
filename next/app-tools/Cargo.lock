@@ -97,6 +97,7 @@ name = "claude-code"
 version = "0.1.0"
 dependencies = [
  "pluxy-program",
+ "pluxy-secret",
  "pluxy-transactions",
  "serde_json",
 ]
@@ -107,6 +108,7 @@ version = "0.1.0"
 dependencies = [
  "pluxy-files",
  "pluxy-program",
+ "pluxy-secret",
  "pluxy-transactions",
  "serde_json",
 ]
@@ -127,6 +129,7 @@ name = "codex-setup"
 version = "0.1.0"
 dependencies = [
  "pluxy-program",
+ "pluxy-secret",
  "pluxy-transactions",
  "serde_json",
 ]
@@ -276,6 +279,7 @@ version = "0.1.0"
 dependencies = [
  "pluxy-files",
  "pluxy-program",
+ "pluxy-secret",
  "pluxy-transactions",
  "serde_json",
 ]
@@ -310,6 +314,7 @@ version = "0.1.0"
 dependencies = [
  "pluxy-files",
  "pluxy-program",
+ "pluxy-secret",
  "pluxy-transactions",
  "serde_json",
 ]
@@ -423,6 +428,7 @@ version = "0.1.0"
 dependencies = [
  "pluxy-files",
  "pluxy-program",
+ "pluxy-secret",
  "pluxy-transactions",
  "serde_json",
 ]
@@ -440,6 +446,7 @@ dependencies = [
  "jsonc-parser",
  "pluxy-files",
  "pluxy-program",
+ "pluxy-secret",
  "pluxy-transactions",
  "serde_json",
 ]
@@ -459,6 +466,7 @@ version = "0.1.0"
 dependencies = [
  "pluxy-files",
  "pluxy-program",
+ "pluxy-secret",
  "pluxy-transactions",
  "serde_json",
 ]
@@ -492,6 +500,13 @@ name = "pluxy-program"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+]
+
+[[package]]
+name = "pluxy-secret"
+version = "0.1.0"
+dependencies = [
+ "zeroize",
 ]
 
 [[package]]
@@ -1104,6 +1119,12 @@ checksum = "5df55a38673279c691015377f55503186026bc41d448892b01886cb7475cd121"
 dependencies = [
  "rowan",
 ]
+
+[[package]]
+name = "zeroize"
+version = "1.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e13084392c5e4bc371903e2935a5eaeed24905a7511356b883835e18a78f6879"
 
 [[package]]
 name = "zmij"

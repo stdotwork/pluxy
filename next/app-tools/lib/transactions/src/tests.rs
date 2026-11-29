@@ -1,4 +1,5 @@
 use super::*;
+use crate::backups::KEEP_BACKUPS;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 #[cfg(unix)]
@@ -329,11 +330,12 @@ fn merge_keeps_the_persons_edits() {
     );
     assert_eq!(merge_value(None, Some(&a), Some(&a)), None);
     assert_eq!(
-        Json.merge(Some(b"x"), Some(b"y"), Some(b"y")).unwrap(),
+        Json.merge(0, Some(b"x"), Some(b"y"), Some(b"y")).unwrap(),
         Some(b"x".to_vec())
     );
     assert_eq!(
-        Json.merge(Some(b"{}"), Some(b"{\"a\":1}"), None).unwrap(),
+        Json.merge(0, Some(b"{}"), Some(b"{\"a\":1}"), None)
+            .unwrap(),
         None
     );
 }
@@ -2770,4 +2772,56 @@ fn a_new_copy_that_cannot_be_removed_keeps_its_journal_open_for_the_next_start()
         assert!(v.open().is_empty());
         assert!(root.join("plug").is_dir());
     }
+}
+
+fn leaves_of(n: usize, tag: &str) -> Vec<(Vec<String>, Value)> {
+    (0..n)
+        .map(|i| {
+            (
+                vec!["group".to_string(), format!("key-{i}")],
+                json!(format!("{tag}{i}")),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_backup_diff_names_what_restoring_adds_changes_and_removes() {
+    let before = vec![
+        (vec!["kept".to_string()], json!(1)),
+        (vec!["edited".to_string()], json!(1)),
+        (vec!["gone".to_string()], json!(1)),
+    ];
+    let now = vec![
+        (vec!["kept".to_string()], json!(1)),
+        (vec!["edited".to_string()], json!(2)),
+        (vec!["new".to_string()], json!(1)),
+    ];
+    let (all, more) = backups::changes(&before, &now);
+    assert_eq!(more, 0);
+    assert_eq!(
+        all,
+        [
+            json!({"path": ["edited"], "restore": "changes"}),
+            json!({"path": ["gone"], "restore": "adds"}),
+            json!({"path": ["new"], "restore": "removes"}),
+        ]
+    );
+}
+
+#[test]
+fn a_backup_diff_of_many_leaves_is_cut_and_counted_without_a_pass_per_leaf() {
+    let before = leaves_of(60_000, "a");
+    let mut now = leaves_of(60_000, "a");
+    now.reverse();
+    now[0].1 = json!("changed");
+    now.push((vec!["extra".to_string()], json!(1)));
+    let started = std::time::Instant::now();
+    let (all, more) = backups::changes(&before, &now);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+    assert_eq!((all.len(), more), (2, 0));
 }

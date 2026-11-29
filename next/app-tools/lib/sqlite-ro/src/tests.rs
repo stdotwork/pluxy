@@ -101,14 +101,6 @@ fn names(root: &Path) -> Vec<String> {
 }
 
 fn dead_pid() -> u32 {
-    #[cfg(not(any(windows, target_os = "macos")))]
-    {
-        let mut child = std::process::Command::new("true").spawn().unwrap();
-        let pid = child.id();
-        child.wait().unwrap();
-        pid
-    }
-    #[cfg(any(windows, target_os = "macos"))]
     4_294_967_294
 }
 
@@ -116,18 +108,10 @@ fn stale_copy(root: &Path, name: &str) {
     fs::create_dir_all(root.join(name)).unwrap();
 }
 
-#[cfg(any(windows, target_os = "macos"))]
-type Held = pluxy_files::Lock;
-#[cfg(not(any(windows, target_os = "macos")))]
-struct Held;
-
-fn running_copy(root: &Path) -> (String, Held) {
+fn running_copy(root: &Path) -> (String, pluxy_files::Lock) {
     let name = "wal-1-0".to_string();
     fs::create_dir_all(root.join(&name)).unwrap();
-    #[cfg(any(windows, target_os = "macos"))]
     let held = pluxy_files::create_locked(&lock_path(root, &name)).unwrap();
-    #[cfg(not(any(windows, target_os = "macos")))]
-    let held = Held;
     (name, held)
 }
 
@@ -219,17 +203,14 @@ fn a_wal_with_changes_and_no_shm_is_read_from_a_private_copy_removed_when_closed
         copies.len() == 1 && copies[0].starts_with(&format!("wal-{}-", std::process::id())),
         "{copies:?}"
     );
-    #[cfg(any(windows, target_os = "macos"))]
-    {
-        let lock = lock_path(&root.dir, &copies[0]);
-        assert_eq!(names(&root.dir).len(), 2, "{:?}", names(&root.dir));
-        assert!(pluxy_files::take_lock(&lock).unwrap().is_none());
-        prune(&root.dir);
-        assert!(
-            root.dir.join(&copies[0]).is_dir(),
-            "an open copy was pruned"
-        );
-    }
+    let lock = lock_path(&root.dir, &copies[0]);
+    assert_eq!(names(&root.dir).len(), 2, "{:?}", names(&root.dir));
+    assert!(pluxy_files::take_lock(&lock).unwrap().is_none());
+    prune(&root.dir);
+    assert!(
+        root.dir.join(&copies[0]).is_dir(),
+        "an open copy was pruned"
+    );
     for dir in [&root.dir, &root.dir.join(&copies[0])] {
         assert!(pluxy_files::is_private(dir).unwrap(), "{dir:?}");
         #[cfg(unix)]
@@ -414,9 +395,6 @@ fn only_copies_left_by_processes_no_longer_running_are_pruned() {
         .collect();
     kept.sort();
     let mut want = vec![running, "wal-x-0".into(), "wal-".into(), "other".into()];
-    if cfg!(target_os = "linux") {
-        want.push(own);
-    }
     want.sort();
     assert_eq!(kept, want);
 }
@@ -435,9 +413,7 @@ fn a_copy_is_made_past_folders_left_with_this_processs_pid() {
     let o = open(&db, &root).unwrap();
     assert_eq!(ids(&o), ["a", "b"]);
     drop(o);
-    if !cfg!(target_os = "linux") {
-        assert!(names(&root.dir).is_empty(), "{:?}", names(&root.dir));
-    }
+    assert!(names(&root.dir).is_empty(), "{:?}", names(&root.dir));
 }
 
 #[cfg(windows)]
@@ -469,7 +445,7 @@ fn on_windows_a_relative_path_is_refused_and_a_long_or_verbatim_one_opens() {
 }
 
 #[test]
-fn a_copy_prunes_stale_copies_only_in_the_tools_own_folder() {
+fn a_copy_prunes_stale_copies_in_the_tools_own_folder_and_in_the_shared_one() {
     let d = Dir::new("prune-on-copy");
     let tool = Dir::new("prune-on-copy-tool");
     let db = d.join("live.db");
@@ -488,8 +464,10 @@ fn a_copy_prunes_stale_copies_only_in_the_tools_own_folder() {
         own: false,
     };
     stale_copy(&shared.dir, &format!("wal-{dead}-0"));
+    let (running, _held) = running_copy(&shared.dir);
     drop(open(&db, &shared).unwrap());
-    assert!(shared.dir.join(format!("wal-{dead}-0")).exists());
+    assert!(!shared.dir.join(format!("wal-{dead}-0")).exists());
+    assert!(shared.dir.join(running).exists());
 }
 
 #[test]
@@ -750,6 +728,18 @@ fn a_fifo_or_link_in_place_of_the_database_is_caught_when_it_is_opened_and_never
 }
 
 #[test]
+fn prune_removes_a_copy_whose_pid_is_live_again_when_its_lock_is_free() {
+    let d = Dir::new("prune-pid-reuse");
+    let name = format!("wal-{}-0", std::process::id());
+    stale_copy(&d, &name);
+    prune(&d);
+    assert!(
+        !d.join(&name).exists(),
+        "a stale copy stayed because its pid is live again"
+    );
+}
+
+#[test]
 fn prune_removes_only_directories_named_wal_pid_counter_of_a_stopped_process() {
     if !links_allowed() {
         return;
@@ -787,7 +777,6 @@ fn prune_removes_only_directories_named_wal_pid_counter_of_a_stopped_process() {
     );
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 #[test]
 fn a_copy_whose_lock_is_held_is_never_pruned_and_one_whose_lock_is_free_is() {
     let d = Dir::new("prune-locks");

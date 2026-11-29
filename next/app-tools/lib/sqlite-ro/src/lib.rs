@@ -52,7 +52,6 @@ impl std::ops::Deref for Db {
 
 struct Copy {
     dir: PathBuf,
-    #[cfg(any(windows, target_os = "macos"))]
     _lock: pluxy_files::Lock,
 }
 
@@ -62,7 +61,6 @@ impl Drop for Copy {
     }
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn lock_path(root: &Path, name: &str) -> PathBuf {
     root.join(format!("{name}.lock"))
 }
@@ -146,7 +144,6 @@ fn new_copy(root: &Path) -> std::io::Result<Copy> {
             std::process::id(),
             N.fetch_add(1, Ordering::SeqCst)
         );
-        #[cfg(any(windows, target_os = "macos"))]
         let lock = match pluxy_files::create_locked(&lock_path(root, &name)) {
             Ok(lock) => lock,
             Err(e) if e.kind() == AlreadyExists => continue,
@@ -154,13 +151,7 @@ fn new_copy(root: &Path) -> std::io::Result<Copy> {
         };
         let dir = root.join(&name);
         match pluxy_files::create_private_dir(&dir) {
-            Ok(()) => {
-                return Ok(Copy {
-                    dir,
-                    #[cfg(any(windows, target_os = "macos"))]
-                    _lock: lock,
-                })
-            }
+            Ok(()) => return Ok(Copy { dir, _lock: lock }),
             Err(e) if e.kind() == AlreadyExists => continue,
             Err(e) => return Err(e),
         }
@@ -170,7 +161,9 @@ fn new_copy(root: &Path) -> std::io::Result<Copy> {
 fn prepare_root(root: &CopyRoot) -> std::io::Result<()> {
     use std::io::{Error as IoError, ErrorKind};
     if !root.own {
-        return pluxy_files::create_private_dir_all(&root.dir);
+        pluxy_files::create_dir_all_private_on_unix(&root.dir)?;
+        prune(&root.dir);
+        return Ok(());
     }
     let check = || -> std::io::Result<fs::Metadata> {
         let m = fs::symlink_metadata(&root.dir)?;
@@ -190,7 +183,7 @@ fn prepare_root(root: &CopyRoot) -> std::io::Result<()> {
     };
     match check() {
         Err(e) if e.kind() == ErrorKind::NotFound => {
-            pluxy_files::create_private_dir_all(&root.dir)?;
+            pluxy_files::create_dir_all_private_on_unix(&root.dir)?;
             check()?
         }
         other => other?,
@@ -202,22 +195,6 @@ fn prepare_root(root: &CopyRoot) -> std::io::Result<()> {
     Ok(())
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
-fn prune(root: &Path) {
-    let Ok(entries) = fs::read_dir(root) else {
-        return;
-    };
-    for e in entries.flatten() {
-        let pid = e.file_name().to_str().and_then(copy_pid);
-        if let Some(pid) = pid {
-            if e.file_type().is_ok_and(|t| t.is_dir()) && stale(pid) {
-                let _ = fs::remove_dir_all(e.path());
-            }
-        }
-    }
-}
-
-#[cfg(any(windows, target_os = "macos"))]
 fn prune(root: &Path) {
     use std::io::ErrorKind::AlreadyExists;
     let Ok(entries) = fs::read_dir(root) else {
@@ -235,7 +212,7 @@ fn prune(root: &Path) {
             None if kind.is_dir() => &file_name,
             _ => continue,
         };
-        if copy_pid(name).is_none() {
+        if !is_copy_name(name) {
             continue;
         }
         let lock = lock_path(root, name);
@@ -254,19 +231,12 @@ fn prune(root: &Path) {
     }
 }
 
-fn copy_pid(name: &str) -> Option<u32> {
-    let (pid, n) = name.strip_prefix("wal-")?.split_once('-')?;
+fn is_copy_name(name: &str) -> bool {
+    let Some((pid, n)) = name.strip_prefix("wal-").and_then(|s| s.split_once('-')) else {
+        return false;
+    };
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    if !digits(pid) || !digits(n) {
-        return None;
-    }
-    pid.parse::<u32>().ok().filter(|p| *p > 0)
-}
-
-#[cfg(not(any(windows, target_os = "macos")))]
-fn stale(pid: u32) -> bool {
-    let proc = Path::new("/proc");
-    proc.join("self").exists() && !proc.join(pid.to_string()).exists()
+    digits(pid) && digits(n) && pid.parse::<u32>().is_ok_and(|p| p > 0)
 }
 
 /// On Windows the path must be a full one (SQLite would read any other against its own idea of the
