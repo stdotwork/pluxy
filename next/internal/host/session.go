@@ -56,7 +56,7 @@ func (e *Extension) OpenSession(ctx context.Context, account protocol.Account, i
 	if perr != nil {
 		return nil, perr
 	}
-	e.resolveTimeouts(&account)
+	e.resolveTimeouts(&account, true)
 	creds := append(e.holdAccount(account), proxy)
 	redact := e.redactorFor("account "+account.ID, creds...)
 	var d net.Dialer
@@ -168,7 +168,7 @@ func (s *Session) Turn(ctx context.Context, account protocol.Account, req llm.Re
 	if perr != nil {
 		return refuse(perr)
 	}
-	s.ext.resolveTimeouts(&account)
+	s.ext.resolveTimeouts(&account, req.Stream)
 	alive := s.ext.info.ProtocolMinor >= AliveMinor
 	if alive {
 		t.watch = watchdog(account.Timeouts, req.Stream)

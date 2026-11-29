@@ -117,6 +117,32 @@ func newManager(t *testing.T, p *fakeProvider, expiresIn time.Duration) (*Manage
 	return m, store
 }
 
+func openStore(t *testing.T, b Backend) (*Store, error) {
+	t.Helper()
+	s, err := Open(b)
+	if err == nil {
+		t.Cleanup(func() { s.Close() })
+	}
+	return s, err
+}
+
+func settled(t *testing.T, m *Manager) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		m.mu.Lock()
+		n := len(m.flights)
+		m.mu.Unlock()
+		if n == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a renewal did not finish")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 func wait(t *testing.T, ch <-chan struct{}) {
 	t.Helper()
 	select {
@@ -128,7 +154,7 @@ func wait(t *testing.T, ch <-chan struct{}) {
 
 func TestConcurrentRequestsShareOneRenewal(t *testing.T) {
 	p := &fakeProvider{gate: make(chan struct{}), started: make(chan struct{}, 100)}
-	m, _ := newManager(t, p, time.Minute)
+	m, _ := newManager(t, p, -time.Minute)
 	const n = 20
 	var wg sync.WaitGroup
 	got := make([]string, n)
@@ -166,7 +192,7 @@ func TestConcurrentRequestsShareOneRenewal(t *testing.T) {
 
 func TestRenewalOfReplacedCredentialIsRefused(t *testing.T) {
 	p := &fakeProvider{gate: make(chan struct{}), started: make(chan struct{}, 1)}
-	m, store := newManager(t, p, time.Minute)
+	m, store := newManager(t, p, -time.Minute)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -185,7 +211,8 @@ func TestRenewalOfReplacedCredentialIsRefused(t *testing.T) {
 	if rec.Credential.AccessToken != "access-login" || rec.Version != 2 {
 		t.Errorf("record holds %q at version %d; want the login's access-login at version 2", rec.Credential.AccessToken, rec.Version)
 	}
-	reloaded, err := Open(store.b)
+	store.Close()
+	reloaded, err := openStore(t, store.b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +223,7 @@ func TestRenewalOfReplacedCredentialIsRefused(t *testing.T) {
 
 func TestRenewalOfRemovedAccountIsRefused(t *testing.T) {
 	p := &fakeProvider{gate: make(chan struct{}), started: make(chan struct{}, 1)}
-	m, store := newManager(t, p, time.Minute)
+	m, store := newManager(t, p, -time.Minute)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -262,7 +289,7 @@ func TestConcurrentRejectionsShareOneRenewal(t *testing.T) {
 
 func TestRejectedGrantNeedsLogin(t *testing.T) {
 	p := &fakeProvider{fail: &llm.Error{Code: llm.CodeAuth, Scope: llm.ScopeCredential, Message: "invalid_grant"}}
-	m, store := newManager(t, p, time.Minute)
+	m, store := newManager(t, p, -time.Minute)
 	changed := 0
 	m.OnChange(func() { changed++ })
 	if _, _, e := m.Credential(context.Background(), provID, "acct"); e == nil || e.Code != llm.CodeAuth {
@@ -363,7 +390,7 @@ func makeKeyless(t *testing.T, store *Store, change func(*protocol.Credential)) 
 
 func TestRenewalWithoutKeyIsIneffective(t *testing.T) {
 	p := &fakeProvider{noKey: true}
-	m, _ := newManager(t, p, time.Minute)
+	m, _ := newManager(t, p, -time.Minute)
 	var offset atomic.Int64
 	start := time.Now()
 	m.now = func() time.Time { return start.Add(time.Duration(offset.Load())) }
@@ -412,7 +439,7 @@ func (noRefresh) Info() protocol.Info {
 
 func TestKeylessCredentialWithoutRefreshIsHandedOut(t *testing.T) {
 	p := &fakeProvider{}
-	store, err := Open(FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")})
+	store, err := openStore(t, FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -464,7 +491,7 @@ func TestKeylessCredentialIsNotHandedOutWhenARenewalFailsMeanwhile(t *testing.T)
 
 func TestIneffectiveRenewalBacksOff(t *testing.T) {
 	p := &fakeProvider{ttl: time.Minute}
-	m, _ := newManager(t, p, time.Minute)
+	m, _ := newManager(t, p, -time.Minute)
 	for range 3 {
 		if _, _, e := m.Credential(context.Background(), provID, "acct"); e != nil {
 			t.Fatal(e)
@@ -477,7 +504,7 @@ func TestIneffectiveRenewalBacksOff(t *testing.T) {
 
 func TestRenewalOutlivesItsCaller(t *testing.T) {
 	p := &fakeProvider{gate: make(chan struct{}), started: make(chan struct{}, 1)}
-	m, store := newManager(t, p, time.Minute)
+	m, store := newManager(t, p, -time.Minute)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan *llm.Error, 1)
 	go func() {
@@ -536,7 +563,7 @@ func TestOnlyOwnCredentials(t *testing.T) {
 
 func TestFileBackendPermissions(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "credentials")
-	store, err := Open(FileBackend{Dir: dir})
+	store, err := openStore(t, FileBackend{Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -558,8 +585,8 @@ func TestFileBackendPermissions(t *testing.T) {
 		}
 	}
 	entries, _ := os.ReadDir(dir)
-	if len(entries) != 1 || entries[0].Name() != "acct.json" {
-		t.Fatalf("folder holds %v, want only acct.json", entries)
+	if len(entries) != 2 || entries[0].Name() != ".lock" || entries[1].Name() != "acct.json" {
+		t.Fatalf("folder holds %v, want only .lock and acct.json", entries)
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, "acct.json"))
 	var onDisk Record
@@ -580,6 +607,10 @@ func TestRefreshAtSetsRenewalTime(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if c, _, e := m.Credential(context.Background(), provID, "acct"); e != nil || c.AccessToken != "access-0" {
+		t.Errorf("Credential = %v, %v; want access-0, still valid while it renews", c, e)
+	}
+	settled(t, m)
 	if c, _, e := m.Credential(context.Background(), provID, "acct"); e != nil || c.AccessToken != "access-1" {
 		t.Errorf("Credential = %v, %v; want the renewed access-1", c, e)
 	}
@@ -587,7 +618,7 @@ func TestRefreshAtSetsRenewalTime(t *testing.T) {
 
 func TestDisableDuringRenewalKeepsRotatedToken(t *testing.T) {
 	p := &fakeProvider{gate: make(chan struct{}), started: make(chan struct{}, 2)}
-	m, store := newManager(t, p, time.Minute)
+	m, store := newManager(t, p, -time.Minute)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -615,7 +646,7 @@ func TestDisableDuringRenewalKeepsRotatedToken(t *testing.T) {
 func TestStaleFailureLeavesNewCredentialAlone(t *testing.T) {
 	p := &fakeProvider{gate: make(chan struct{}), started: make(chan struct{}, 2),
 		fail: &llm.Error{Code: llm.CodeUnavailable, Retryable: true, Message: "old grant failed"}}
-	m, store := newManager(t, p, time.Minute)
+	m, store := newManager(t, p, -time.Minute)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -624,7 +655,7 @@ func TestStaleFailureLeavesNewCredentialAlone(t *testing.T) {
 	wait(t, p.started)
 	cur, _ := store.Get("acct")
 	if _, err := store.Update("acct", cur.Registration, cur.Version, func(r *Record) {
-		r.Credential = protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "access-login", RefreshToken: "refresh-login", ExpiresAt: time.Now().Add(time.Minute).Unix()}
+		r.Credential = protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "access-login", RefreshToken: "refresh-login", ExpiresAt: time.Now().Add(-time.Minute).Unix()}
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -653,7 +684,7 @@ func (b *failingBackend) Save(r Record) error {
 
 func TestRejectedGrantSaveFailureIsReported(t *testing.T) {
 	b := &failingBackend{Backend: FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")}}
-	store, err := Open(b)
+	store, err := openStore(t, b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -679,9 +710,13 @@ func TestFailureBacksOffOnlyItsCredential(t *testing.T) {
 	if _, _, e := m.Credential(context.Background(), provID, "acct"); e != nil {
 		t.Fatalf("Credential = %v; the old credential still works", e)
 	}
+	settled(t, m)
+	if c := p.refreshCalls(); c != 1 {
+		t.Fatalf("refresh calls = %d, want 1", c)
+	}
 	cur, _ := store.Get("acct")
 	if _, err := store.Update("acct", cur.Registration, cur.Version, func(r *Record) {
-		r.Credential = protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "access-login", RefreshToken: "refresh-login", ExpiresAt: time.Now().Add(time.Minute).Unix()}
+		r.Credential = protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "access-login", RefreshToken: "refresh-login", ExpiresAt: time.Now().Add(-time.Minute).Unix()}
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -694,7 +729,7 @@ func TestFailureBacksOffOnlyItsCredential(t *testing.T) {
 }
 
 func TestIDsDifferingInCaseAreOneAccount(t *testing.T) {
-	store, err := Open(FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")})
+	store, err := openStore(t, FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -737,7 +772,7 @@ func (p *slowLoginProvider) Login(ctx context.Context, _ protocol.Account, _ pro
 
 func TestInputWhileLoginStarts(t *testing.T) {
 	p := &slowLoginProvider{start: make(chan struct{}), calling: make(chan struct{})}
-	store, err := Open(FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")})
+	store, err := openStore(t, FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -798,7 +833,7 @@ func TestInputAfterLoginEnds(t *testing.T) {
 		{"broken connection", errors.New("write unix @->@test: broken pipe"), nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			store, err := Open(FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")})
+			store, err := openStore(t, FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -822,7 +857,7 @@ func TestInputAfterLoginEnds(t *testing.T) {
 
 func TestRenewalNeverReturnsAnotherExtensionsCredential(t *testing.T) {
 	p := &fakeProvider{gate: make(chan struct{}), started: make(chan struct{}, 1)}
-	m, store := newManager(t, p, time.Minute)
+	m, store := newManager(t, p, -time.Minute)
 	type result struct {
 		c *protocol.Credential
 		e *llm.Error
@@ -900,7 +935,7 @@ func TestRenewalUnderOldSettingsIsDropped(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := &fakeProvider{gate: make(chan struct{}), started: make(chan struct{}, 4), fail: tc.fail}
-			m, store := newManager(t, p, time.Minute)
+			m, store := newManager(t, p, -time.Minute)
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
@@ -926,7 +961,7 @@ func TestRenewalUnderOldSettingsIsDropped(t *testing.T) {
 		})
 	}
 	p := &fakeProvider{gate: make(chan struct{}), started: make(chan struct{}, 2)}
-	m, store := newManager(t, p, time.Minute)
+	m, store := newManager(t, p, -time.Minute)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -942,7 +977,7 @@ func TestRenewalUnderOldSettingsIsDropped(t *testing.T) {
 }
 
 func TestRemoveCallsOnRemove(t *testing.T) {
-	store, err := Open(FileBackend{Dir: t.TempDir()})
+	store, err := openStore(t, FileBackend{Dir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1000,7 +1035,7 @@ func TestOnCredentialChangeOnRenewalAndRelogin(t *testing.T) {
 			},
 		},
 	}
-	store, err := Open(FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")})
+	store, err := openStore(t, FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")})
 	if err != nil {
 		t.Fatal(err)
 	}
