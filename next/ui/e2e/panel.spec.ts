@@ -418,8 +418,12 @@ test("a change of page opens the new page at its top; a change inside a page kee
   const pane = page.locator("main");
   const scrolled = () => pane.evaluate((m) => m.scrollTop);
   const scrollDown = async () => {
-    await pane.evaluate((m) => m.scrollTo(0, m.scrollHeight));
-    await expect.poll(scrolled).toBeGreaterThan(100);
+    await expect
+      .poll(async () => {
+        await pane.evaluate((m) => m.scrollTo(0, m.scrollHeight));
+        return scrolled();
+      })
+      .toBeGreaterThan(100);
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
     await expect(page.locator('[data-part="page-header"]')).toBeInViewport({ ratio: 1 });
     await expect(nav(page)).toBeInViewport({ ratio: 1 });
