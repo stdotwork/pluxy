@@ -18,6 +18,15 @@ panel for it. All three are in `next/`, and all new work goes there.
 
 `next/README.md` describes the rest of `next/`.
 
+## What to build
+
+[`docs/design/product.md`](docs/design/product.md) is the product direction, and the only one: when
+it and anything else (old code, a comment, a branch, a PR description, a closed issue) disagree
+about what pluxy should do or look like, the direction wins. If `.private/AGENTS.md` exists, read it
+before starting: it points to the owner's fuller plan. [`docs/architecture.md`](docs/architecture.md)
+describes the code as it is today. The web panel's and desktop app's current UI are placeholders to
+be rebuilt from the direction, not a design to polish.
+
 ## Which rules apply
 
 `next/` has no `AGENTS.md`: follow nearby code, prefer the standard library (its only other
@@ -47,7 +56,6 @@ Lines that a tool reads are not comments under this rule, and stay: `//go:build`
 `//go:embed`, a generated file's `// Code generated ... DO NOT EDIT.` line, `// prettier-ignore` and
 the like.
 
-If `.private/AGENTS.md` exists, read it too: it holds the owner's private instructions and notes.
 Start with [`docs/architecture.md`](docs/architecture.md) to find the entry files, tests and fakes
 before searching the tree.
 `TestDocs` (`next/cmd/pluxy/docs_test.go`) reads the docs and fails when one names a `pluxy`
