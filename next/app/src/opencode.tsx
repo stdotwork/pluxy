@@ -1,9 +1,3 @@
-// The app's OpenCode page, on the shared tool-page parts (clientPage.tsx): how OpenCode stands and
-// Connect in the head, its models (the list OpenCode shows under the pluxy provider, imported from
-// pluxy on request and then edited, and the default model), Start (the command line and OpenCode
-// Desktop), and the settings file, key and backups, through the optional add-on pluxy/opencode
-// (next/app-tools/opencode) and the launcher. The key's value never reaches this webview.
-
 import { useId, useState } from "preact/hooks";
 import { SettingRow } from "../../ui/kit/parts/settingRow";
 import { strings } from "../../ui/kit/strings";
@@ -98,7 +92,6 @@ const HELD: Record<Held, () => string> = {
   model: () => t("heldModel"),
 };
 
-/** The form Connect writes: the model list and the default model. */
 interface Form {
   models: Model[];
   model: string;

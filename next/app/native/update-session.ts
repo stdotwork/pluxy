@@ -1,22 +1,3 @@
-// The signed application update scenario on Linux, run inside a native session (session.ts starts
-// it in place of the app; update.ts starts the session):
-//
-//   bun native/update-session.ts <run folder> <test package JSON> <update key's public key>
-//
-// The cases and their checks are update-cases.ts's, the same as on Windows and macOS
-// (platform.ts). Here it serves the fake https feed, puts stand-ins for pkexec, sudo, dpkg, rpm,
-// apt, dnf and zypper first on PATH that only log being run, and launches the test package
-// (native-test build, PLUXY_APP_TEST_UPDATE, update_native.rs) on one profile:
-//
-// 1. the AppImage without its trust profile's nonce (no updater trust): refused;
-// 2. its program with the bundle type a .deb and an .rpm would give it (the bundler's own patch),
-//    and as built (no package): refused, the .deb one with APPIMAGE pointing at the AppImage;
-// 3. the AppImage, in managed mode, which updates and restarts itself: refusals, an update its
-//    new version does not accept (undone), the update with a third launch in its acceptance gap,
-//    a rollback.
-//
-// Output: `update: ...` lines, and `update-problem: ...` for each failed check.
-
 import { chmodSync, copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import {
@@ -56,7 +37,6 @@ function check(ok: unknown, what: string) {
   }
 }
 
-// The installed AppImage: a copy in a folder of this user's, as a person keeps one.
 const installDir = privateFolder(join(dir, "install"));
 const installed = join(installDir, "pluxy-test.AppImage");
 copyFileSync(pkg.appimage, installed);
@@ -79,7 +59,6 @@ function patched(kind: "DEB" | "RPM" | "UNK"): string {
   return out;
 }
 
-// Stand-ins for what installs packages with privileges: each logs its name and arguments.
 const stand = standIns(dir, ["pkexec", "sudo", "dpkg", "rpm", "apt", "apt-get", "dnf", "zypper"]);
 const feed = startUpdateFeed({
   dir,
@@ -103,14 +82,12 @@ const add = (names: Set<string>) => {
   for (const n of names) seen.add(n);
 };
 
-// 1. No updater trust: the profile is there, but not this launch's nonce.
 {
   const { PLUXY_TEST_TRUST_NONCE: _, ...noNonce } = env;
   add(
     await refusedLaunch({ refusal: NO_ROOTS, program: installed, env: noNonce, check, say, feed, unchanged }),
   );
 }
-// 2. The program installed by a package manager, or by no package at all.
 const kinds = { deb: "DEB", rpm: "RPM", unknown: "UNK" } as const;
 for (const refusal of REFUSALS.linux) {
   const kind = kinds[refusal.case as keyof typeof kinds];
@@ -121,7 +98,6 @@ for (const refusal of REFUSALS.linux) {
       env: {
         ...env,
         PLUXY_TEST_TRUST_NONCE: nonce,
-        // A .deb install that says it is the AppImage: its bundle type still decides.
         ...(kind === "DEB" ? { APPIMAGE: installed, APPDIR: dir } : {}),
       },
       check,
@@ -133,7 +109,6 @@ for (const refusal of REFUSALS.linux) {
 }
 check(stand.ran() === "", `a package installer ran: ${stand.ran()}`);
 
-// 3. The update route, which restarts the app four times.
 add(
   await updateRoute({
     program: installed,

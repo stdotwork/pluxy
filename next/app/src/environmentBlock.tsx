@@ -1,13 +1,3 @@
-// The "Where {tool} runs" section a tool page shows near its top: whether the tool is set up and
-// started on Windows or in a WSL distribution as one of its users. Only
-// when the host says WSL is available (environments_get); elsewhere it renders nothing and the
-// page works on this computer. Distributions and their users come from the optional pluxy/wsl
-// program; the host checks a picked user (environment_add) and keeps the record. The page's last
-// choice is kept per client package in the window's storage; the host validates it on every call.
-// Labels follow the old app's environment picker. Logic in environment.ts. In privacy mode the
-// users' names, paths and errors are masked; while the page writes (disabled), nothing here can
-// be changed.
-
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { strings } from "../../ui/kit/strings";
 import { Button, Choices, Notice, useAction, useKit, useLoad } from "../../ui/kit/ui";
@@ -51,27 +41,18 @@ const t = strings("environment", {
 });
 
 export interface Environment {
-  /** Whether the host offers WSL here: the block shows only then. */
   available: boolean;
-  /** environments_get's refusal, if any. */
   error?: string;
-  /** The host's records of the WSL environments it checked. */
   records: EnvRecord[];
   reload: () => void;
   mode: "local" | "wsl";
   setMode: (m: "local" | "wsl") => void;
-  /** What the page's calls pass as `environment`: always null where WSL is not offered. */
   selection: Selection;
-  /** The host's record of the selection, when it has one. */
   record?: EnvRecord;
   choose: (s: Selection) => void;
-  /** True while the page must not call its package: the host has not said yet whether WSL is
-   * offered, or WSL is chosen and no user is picked yet. */
   pending: boolean;
 }
 
-/** The environment a client page of package pkg works in; onChange runs when the person picks
- * another one. */
 export function useEnvironment(pkg: string, onChange: () => void): Environment {
   const { host } = useKit();
   const known = useLoad(() =>
@@ -89,7 +70,6 @@ export function useEnvironment(pkg: string, onChange: () => void): Environment {
   };
   const setMode = (m: "local" | "wsl") => {
     setModeState(m);
-    // WSL counts once a user is picked; until then the page waits.
     choose(null);
   };
   return {
@@ -118,11 +98,8 @@ function Wsl(props: { env: Environment; tool: string; disabled?: boolean }) {
   const detect = useAction(() => {});
   const read = useAction(() => {});
   const add = useAction(env.reload);
-  // The distribution whose users are wanted: a reply for any other (picked before it) is dropped.
   const wanted = useRef(distro);
   const readUsers = (d: string) => {
-    // Another distribution has no user picked yet: the page must not keep working in the old one
-    // while this one is shown.
     if (sel && sel.distro !== d) env.choose(null);
     wanted.current = d;
     setDistro(d);
@@ -148,8 +125,6 @@ function Wsl(props: { env: Environment; tool: string; disabled?: boolean }) {
       if (r.body) setDistros(r.body);
       return r;
     });
-  // Listing distributions starts none of them, so it runs each time WSL is chosen (this part mounts
-  // then). Detect again also reads the picked distribution's users again.
   useEffect(() => {
     listDistros();
   }, []);
@@ -167,7 +142,6 @@ function Wsl(props: { env: Environment; tool: string; disabled?: boolean }) {
     ]),
   ];
   const got = users && users.distro === distro ? usersInOrder(users.users) : undefined;
-  // Before its users are read, a distribution offers the users the host already checked there.
   const knownUsers = env.records.filter((r) => r.distro === distro);
   const offered = got
     ? got.map((u) => ({
@@ -243,8 +217,6 @@ function Wsl(props: { env: Environment; tool: string; disabled?: boolean }) {
   );
 }
 
-/** The section itself, for the tool called tool: nothing unless the host offers WSL here. While
- * disabled (the page writes to the environment chosen), no choice can be changed. */
 export function EnvironmentBlock(props: { env: Environment; tool: string; disabled?: boolean }) {
   const { env, tool } = props;
   const shown = useShown();
@@ -271,8 +243,6 @@ export function EnvironmentBlock(props: { env: Environment; tool: string; disabl
   );
 }
 
-/** The button a page shows under a refusal saying its package's Linux build is not installed for
- * WSL: it installs it (in a native confirmation), then onInstalled runs (the page reads again). */
 export function LinuxBuildOffer(props: {
   error?: string;
   pkg: string;
@@ -300,19 +270,12 @@ export function LinuxBuildOffer(props: {
   );
 }
 
-/** Whether a path field's value can be sent in the given distribution (null: this computer): not a
- * UNC path the field has not converted yet, nor one outside the distribution. */
 export const plainPath = (value: string, distro: string | undefined) => {
   if (!distro) return true;
   const c = linuxPath(value, distro);
   return "path" in c && !c.converted;
 };
 
-/** A typed path field. In a WSL distribution (distro set), a UNC path of that distribution pasted
- * or dropped in, or left typed in when the field loses focus, becomes its Linux path with a notice;
- * any other UNC path is refused under the field (plainPath tells the page not to send it). With
- * bare, the field has no label of its own (its row names it: label is then its accessible name),
- * and id is the input's, for the row's label. */
 export function PathText(props: {
   label: string;
   hint?: string;

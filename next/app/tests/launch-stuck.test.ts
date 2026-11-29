@@ -1,6 +1,3 @@
-// Launch.stuck (native/launch.ts) shows where an app that prints nothing is stuck: here the "app"
-// is `sleep 300`, which never prints a step.
-
 import { expect, test } from "bun:test";
 import { Launch } from "../native/launch";
 

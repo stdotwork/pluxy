@@ -1,31 +1,18 @@
-// Fixtures for the native test's check of signed native-tier admission
-// (src-tauri/src/admission_native.rs): a native app package signed with a publisher key generated
-// for this run, three local registry indexes (two the run's trust profile names as curated
-// sources, one it does not), and the run's test trust profile in its HOME. The private key never
-// leaves this process: only the public key is written, into the trust profile. expect.json holds
-// each archive's SHA-256, computed here from the archive bytes, and the native program's.
-
 import { spawnSync } from "node:child_process";
 import { createHash, generateKeyPairSync, type KeyObject, randomBytes, sign } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 
-/** The trust profile's file names (src-tauri/src/trust.rs). */
 export const MARKER_FILE = ".pluxy-test-trust-profile.json";
 export const PROFILE_FILE = ".pluxy-test-trust-roots.json";
 export const KEY_ID = "fixture";
-/** A native program's file name ending: `.exe` on Windows, where admission takes only program
- * images (`.exe` or `.com`, starting `MZ`); none elsewhere. */
 export const EXE = process.platform === "win32" ? ".exe" : "";
-/** The path a native fixture package names as its program. */
 export const TOOL = `bin/tool${EXE}`;
-/** The native fixtures' program (TOOL), never run: on Windows the start of a program image. */
 export const PROGRAM = process.platform === "win32" ? "MZ fixture\n" : "#!/bin/sh\nexit 0\n";
 
-/** Packs the folder dir into archive, a gzipped tar of its contents (`./...`). On Windows with the
- * system's own bsdtar (System32\tar.exe) and relative paths: the tar first on PATH there may be
- * GNU tar (Git's), which reads `C:\...` as a remote host. On macOS with COPYFILE_DISABLE, so
- * bsdtar adds no `._` files of extended attributes. Elsewhere the tar on PATH, as before. */
+/** On Windows with the system's own bsdtar (System32\tar.exe) and relative paths: the tar first on PATH there
+ * may be GNU tar (Git's), which reads `C:\...` as a remote host. On macOS with COPYFILE_DISABLE, so bsdtar
+ * adds no `._` files of extended attributes. */
 export function tarGz(archive: string, dir: string) {
   const r =
     process.platform === "win32"
@@ -41,9 +28,6 @@ export function tarGz(archive: string, dir: string) {
   if (r.status !== 0) throw new Error(`tar exited with ${r.status ?? r.error?.message ?? r.signal}`);
 }
 
-/** Go's platform name for this machine, as the app keys a package's programs and a registry's
- * artifacts (`device::platform`): `windows`, `darwin` or `linux`, then `amd64`, `arm64` or `386`.
- * Node names Windows `win32`, x86-64 `x64` and 32-bit x86 `ia32`. */
 export function platform(): string {
   const os = { win32: "windows" }[process.platform as string] ?? process.platform;
   const arch = { x64: "amd64", arm64: "arm64", ia32: "386" }[process.arch as string] ?? process.arch;
@@ -92,7 +76,6 @@ function pack(root: string, f: Fixture): string {
     JSON.stringify({ manifest_version: 1, id: f.id, version: f.version, app }),
   );
   if (f.tier === "native") {
-    // Never run by this slice: admission starts no process.
     writeFileSync(join(dir, TOOL), PROGRAM);
     chmodSync(join(dir, TOOL), 0o755);
   } else {
@@ -114,14 +97,11 @@ export function publicHex(key: KeyObject): string {
   return hex(Buffer.from(jwk.x as string, "base64url"));
 }
 
-/** An index artifact for archive, signed with key when given, naming the root's public key
- * (rootKey): a forger copies the key the index should name. */
 export function artifact(root: string, file: string, f: Fixture, rootKey: KeyObject, key?: KeyObject) {
   const bytes = readFileSync(join(root, file));
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   const entry: Record<string, unknown> = { url: file, sha256, size: bytes.length };
   if (key) {
-    // The publisher fixes these exact bytes, then signs them.
     const descriptor = JSON.stringify({
       id: f.id,
       version: f.version,
@@ -138,8 +118,6 @@ export function artifact(root: string, file: string, f: Fixture, rootKey: KeyObj
   return { sha256, entry };
 }
 
-/** Writes the run's test trust profile in home: a `pluxy` root with key for each of sources, and
- * the marker. Returns the marker's nonce, PLUXY_TEST_TRUST_NONCE for the app. */
 export function writeTrustProfile(home: string, sources: string[], key: KeyObject): string {
   const root = (source: string) => ({
     kind: "test",
@@ -152,7 +130,6 @@ export function writeTrustProfile(home: string, sources: string[], key: KeyObjec
   const nonce = hex(randomBytes(32));
   writeFileSync(
     join(home, MARKER_FILE),
-    // The native form: on Windows the long path the app's canonical HOME is, not an 8.3 name.
     JSON.stringify({
       format: 1,
       home: realpathSync.native(home),
@@ -165,16 +142,12 @@ export function writeTrustProfile(home: string, sources: string[], key: KeyObjec
 }
 
 export interface Admission {
-  /** The registries file the app's config should hold. */
   registries: { name: string; url: string }[];
-  /** PLUXY_TEST_TRUST_NONCE for the app: the marker's nonce. */
   nonce: string;
 }
 
-/** Builds the fixtures in root and the test trust profile in home (the app's HOME). */
 export function buildAdmissionFixtures(root: string, home: string): Admission {
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
-  // Signs pluxy/forged: a key no trust root names.
   const other = generateKeyPairSync("ed25519").privateKey;
   const fixtures: Record<string, Fixture> = {
     tool: { file: "tool-1.0.0.tar.gz", id: "pluxy/tool", version: "1.0.0", tier: "native" },
@@ -212,7 +185,6 @@ export function buildAdmissionFixtures(root: string, home: string): Admission {
     ),
   );
   writeFileSync(mirror, JSON.stringify(index({ "pluxy/tool": tool })));
-  // The same signed entry, digest and all, from a source no root names.
   writeFileSync(
     untrusted,
     JSON.stringify(index({ "pluxy/tool": tool, "example/native": lookalike, "example/page": page })),
@@ -231,7 +203,6 @@ export function buildAdmissionFixtures(root: string, home: string): Admission {
     }),
   );
 
-  // The test trust profile: roots for the curated and mirror sources, and the marker.
   const nonce = writeTrustProfile(home, [curated, mirror], publicKey);
   return {
     registries: [

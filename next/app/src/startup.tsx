@@ -1,8 +1,3 @@
-// The app's own startup settings, as rows on Where pluxy runs: each saves when it is changed, says
-// Saving… while it does, and goes back with the reason when the save fails. A row that does
-// nothing in the current mode is not drawn. Until the native side has answered no control is drawn,
-// so a row never shows a value nobody read.
-
 import { useEffect, useRef, useState } from "preact/hooks";
 import { SettingRow, useSetting } from "../../ui/kit/parts";
 import { Button, Notice, Switch } from "../../ui/kit/ui";
@@ -30,7 +25,6 @@ const preferencesOf = (v: StartupView): StartupPreferences => ({
   start_core_on_launch: v.start_core_on_launch,
 });
 
-/** What a row of settings that is still being read, or could not be read, shows in place of its control. */
 export function Unread(props: { error?: string; retry: () => void }) {
   return props.error === undefined ? (
     <span class="setting-pending">{STARTUP.reading}</span>
@@ -39,7 +33,6 @@ export function Unread(props: { error?: string; retry: () => void }) {
   );
 }
 
-/** Open at sign-in, Start in the tray and Start pluxy with the app. tray is whether the desktop has one, when known. */
 export function StartupRows(props: { managed: boolean; tray?: boolean }) {
   const [view, setView] = useState<StartupView>();
   const [readError, setReadError] = useState<string>();
@@ -58,7 +51,6 @@ export function StartupRows(props: { managed: boolean; tray?: boolean }) {
       live.current = false;
     };
   }, []);
-  // The row last changed, which shows Saving… and a failed save's reason.
   const [touched, setTouched] = useState<keyof StartupPreferences>();
   const saving = useSetting<StartupView | undefined>(view, async (next) => {
     if (!next) return undefined;
@@ -71,7 +63,6 @@ export function StartupRows(props: { managed: boolean; tray?: boolean }) {
     if (!shown) return;
     setTouched(key);
     const next = { ...shown, [key]: value };
-    // The tray choice means nothing without the sign-in entry.
     if (key === "autostart_enabled" && !value) next.silent_start_enabled = false;
     void saving.set(next);
   };
@@ -102,7 +93,6 @@ export function StartupRows(props: { managed: boolean; tray?: boolean }) {
       : shown?.autostart_enabled === false
         ? STARTUP.trayNeedsSignIn
         : undefined;
-  // A local build offers no sign-in entry, so neither choice that needs one is drawn.
   const signIn = shown?.sign_in !== false;
   return (
     <>

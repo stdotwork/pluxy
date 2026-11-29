@@ -1,8 +1,3 @@
-// What the page tests share: a small DOM that carries only the nodes and events Preact needs, a
-// fake window command channel (what @tauri-apps/api's invoke calls), and a way to mount a page in
-// the kit and drive it as a person would, by the words on screen. Reads of a tool's settings wait
-// for the test, so it can say which answer comes when; writes and the other native calls are
-// recorded. Not a test file itself: the page tests import it.
 import { afterEach } from "bun:test";
 import { render, type VNode } from "preact";
 import { act } from "preact/test-utils";
@@ -172,21 +167,15 @@ afterEach(() => {
   }
 });
 
-/** A call to a tool's preview that the test answers when it chooses. */
 export interface Read {
-  /** The add-on asked. */
   pkg: string;
-  /** What the page asked to read. */
   input: { targets?: { file?: string; root?: string }[]; base_url?: string };
-  /** The environment the page asked it in: null is this computer. */
   environment: unknown;
   answered: boolean;
   answer: (body: unknown) => void;
-  /** The tool refuses the read, as a native call that throws. */
   fail: (message: string) => void;
 }
 
-/** A write the page sent to its add-on. */
 export interface Write {
   pkg: string;
   op: string;
@@ -194,13 +183,11 @@ export interface Write {
   environment: unknown;
 }
 
-/** WSL as the host offers it: these distributions, each with the users named (me by default). */
 export interface Wsl {
   distros: string[];
   users?: string[];
 }
 
-/** The add-ons the page tests install: every tool page's, and the launcher. */
 export const ADDONS = [
   "pluxy/claude-code",
   "pluxy/codex-setup",
@@ -213,7 +200,6 @@ export const ADDONS = [
   "pluxy/execution",
 ];
 
-/** A device catalog with the given add-ons installed and on (or as each says). */
 export function catalogOf(
   packages: { id: string; enabled?: boolean; authorized?: boolean }[] = ADDONS.map((id) => ({ id })),
   safe = false,
@@ -237,30 +223,16 @@ export const CORE = "http://127.0.0.1:8317";
 
 export interface ChannelOptions {
   wsl?: Wsl;
-  /** The vault's secrets; by default one plain secret, "My key". */
   secrets?: unknown[];
-  /** This device's add-ons (device_list); by default every one installed and on. An Error is
-   * thrown; a function is asked on each call. */
   catalog?: unknown;
-  /** What client_key_capture answers: a secret, or an error to throw, or a promise of either.
-   * Default: a new key. */
   capture?: (args: { label: string; client: string }) => unknown;
-  /** The connection's mode; local by default. */
   mode?: string;
-  /** Whether the app is signed in to pluxy; true by default. */
   signedIn?: boolean;
-  /** After the first, vault_secrets answers only once release() is called. */
   holdSecrets?: boolean;
-  /** Other window commands' answers (an Error is thrown), before the defaults. */
   commands?: Record<string, (args: Record<string, unknown>) => unknown>;
-  /** What an add-on answers to an operation other than preview (still recorded as a write). */
   ops?: Record<string, (input: Record<string, unknown>) => unknown>;
 }
 
-/**
- * The window's command channel: reads of a tool wait for the test, writes are recorded, and the
- * rest answer as an idle device would. calls records every command with its arguments.
- */
 export function channel(o: ChannelOptions = {}) {
   const reads: Read[] = [];
   const writes: Write[] = [];
@@ -268,7 +240,6 @@ export function channel(o: ChannelOptions = {}) {
   const records: unknown[] = [];
   const secrets = [...(o.secrets ?? [{ id: "k1", label: "My key" }])];
   const held: (() => void)[] = [];
-  /** The events the page listens to (listen's plugin:event|listen), by the id listen returns. */
   const listeners = new Map<number, { event: string; handler: number }>();
   let secretReads = 0;
   const invoke = (cmd: string, args: Record<string, unknown> = {}): Promise<unknown> => {
@@ -392,13 +363,10 @@ export function channel(o: ChannelOptions = {}) {
         return Promise.resolve({});
     }
   };
-  /** The newest read not answered yet. */
   const pending = () => [...reads].reverse().find((r) => !r.answered);
-  /** Lets the held vault_secrets answers in (holdSecrets). */
   const release = () => {
     for (const r of held.splice(0)) r();
   };
-  /** The native side sends event (such as pluxy-device): every listener the page still has hears it. */
   const emit = async (event: string) => {
     const callbacks = (
       window as unknown as { __TAURI_INTERNALS__: { callbacks: Map<number, (e: unknown) => void> } }
@@ -415,8 +383,6 @@ export function channel(o: ChannelOptions = {}) {
 export type Channel = ReturnType<typeof channel>;
 
 export async function settle() {
-  // Each round lets pending answers in and Preact render and run the effects they cause; an
-  // effect's own call (a reload after an answer) needs the next round.
   for (let round = 0; round < 6; round++) {
     await act(async () => {
       for (let i = 0; i < 20; i++) await Promise.resolve();
@@ -428,10 +394,8 @@ export function all(root: FakeNode, tag: string): FakeNode[] {
   return [...(root.localName === tag ? [root] : []), ...root.childNodes.flatMap((child) => all(child, tag))];
 }
 
-/** The models pluxy serves in the tests' kit. */
 export const SERVED = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "gpt-6.1-sol"];
 
-/** Installs the window (with the channel's invoke) and a document, without mounting anything. */
 export function installWindow(invoke: Channel["invoke"]) {
   const document = new FakeDocument();
   const callbacks = new Map<number, (e: unknown) => void>();
@@ -441,7 +405,6 @@ export function installWindow(invoke: Channel["invoke"]) {
     value: {
       __TAURI_INTERNALS__: {
         invoke,
-        // Each callback (an event's handler) by the id it was given, so the channel can call it.
         callbacks,
         transformCallback: (callback: (e: unknown) => void) => {
           callbacks.set(callbacks.size + 1, callback);
@@ -456,7 +419,6 @@ export function installWindow(invoke: Channel["invoke"]) {
   return document;
 }
 
-/** An answer the test gives when it chooses: promise is what a command answers meanwhile. */
 export function later<T = unknown>() {
   let give: (v: T) => void = () => {};
   const promise = new Promise<T>((resolve) => {
@@ -465,9 +427,6 @@ export function later<T = unknown>() {
   return { promise, give };
 }
 
-/** Mounts page in the kit. served are the models pluxy serves (a function is asked on each call of
- * GET /models); found the tools pluxy's own look at this computer found (GET /setup); privacy turns
- * privacy mode on. */
 export async function mount(
   page: () => VNode,
   invoke: Channel["invoke"],
@@ -500,7 +459,6 @@ export async function mount(
   });
   await settle();
 
-  /** The labels whose own text (a span in them) is label. */
   const labelled = (label: string) =>
     all(root, "label").filter((l) =>
       l.childNodes.some((c) => c.localName === "span" && c.textContent === label),
@@ -559,7 +517,6 @@ export async function mount(
         input.dispatchEvent(new Event("input"));
       });
     },
-    /** Opens the collapsed part whose summary says label. */
     open: async (label: string) => {
       const summary = all(root, "summary").find((s) => s.textContent === label);
       const details = summary?.parentNode;
@@ -571,7 +528,6 @@ export async function mount(
       await settle();
     },
     hasButton: (label: string) => buttons(label).length > 0,
-    /** Whether a button labelled label can be pressed. */
     canPress: (label: string) => buttons(label).some((b) => !b.disabled),
     click: async (label: string) => {
       const b = button(label);

@@ -1,6 +1,3 @@
-// The environment block's logic (src/environment.ts): the selection kept in the window's storage,
-// pasted WSL paths, the launcher's history key, paths in a WSL home and the refusals the pages
-// recognise.
 import { describe, expect, test } from "bun:test";
 import {
   type EnvRecord,

@@ -1,8 +1,3 @@
-// First launch, the not-running pane and Where pluxy runs (src/firstLaunch.tsx, connection.tsx,
-// startup.tsx, window.tsx, connectionCopy.ts): which words and which buttons each state of the
-// app's connection gives, and what each button sends to the native side. These drive the real
-// components through Preact's DOM renderer against a fake window command channel, so every command
-// a screen sends is recorded and every answer is chosen by the test.
 import { afterEach, expect, test } from "bun:test";
 import { type ComponentChildren, render } from "preact";
 import { act } from "preact/test-utils";
@@ -21,7 +16,6 @@ afterEach(() => {
 type Handler = unknown | ((args: Record<string, unknown> | undefined) => unknown);
 type Handlers = Record<string, Handler>;
 
-/** A tree mounted on a page of its own, with the window commands it sends answered by handlers. */
 async function mount(tree: ComponentChildren, handlers: Handlers = {}) {
   const document = installDocument();
   Object.defineProperty(globalThis, "location", { configurable: true, value: { hash: "" } });
@@ -57,13 +51,11 @@ async function mount(tree: ComponentChildren, handlers: Handlers = {}) {
     });
     await settle();
   };
-  /** The controls that act: buttons, and links drawn as buttons. */
   const buttons = () => [
     ...all(root, "button"),
     ...all(root, "a").filter((a) => attr(a, "class")?.includes("btn")),
   ];
   const button = (label: string) => {
-    // A choice button holds its title and its line: it is named by its title.
     const b =
       buttons().find((b) => b.textContent === label) ??
       buttons().find((b) => b.textContent.startsWith(label));
@@ -78,7 +70,6 @@ async function mount(tree: ComponentChildren, handlers: Handlers = {}) {
   return {
     root,
     calls,
-    /** Draws the tree again in place, as the window does when the connection changes. */
     show,
     attr,
     text: () => root.textContent,
@@ -105,8 +96,6 @@ const view = (over: Partial<Connection> = {}): Connection => ({
 });
 const noop = () => {};
 const never = () => new Promise<never>(() => {});
-
-// ---- first launch ------------------------------------------------------------------------------------------
 
 const answers = (m: Awaited<ReturnType<typeof mount>>) =>
   all(m.root, "input")
@@ -180,8 +169,6 @@ test("a start the native side refuses goes back to the two answers with the reas
   expect(m.labels()).toEqual(["Continue"]);
 });
 
-// ---- the address of a pluxy that already runs --------------------------------------------------------------
-
 test("the address decides the mode the native side holds it to, and anything it would refuse is refused first", () => {
   const kind = (text: string, file?: string) => {
     const k = addressKind(text, file);
@@ -195,8 +182,6 @@ test("the address decides the mode the native side holds it to, and anything it 
   expect(kind("https://127.0.0.1:8317", "/etc/ca.pem")).toEqual([true, "remote"]);
   expect(kind("https://pluxy.example")).toEqual([true, "remote"]);
   expect(kind("https://pluxy.example", "/etc/ca.pem")).toEqual([true, "remote"]);
-  // Plain http to another computer, whatever its shape: the key window finds out whether
-  // Tailscale carries it, and asks about the network when it does not.
   for (const elsewhere of [
     "http://pluxy.example",
     "http://10.0.0.5:8317",
@@ -210,7 +195,6 @@ test("the address decides the mode the native side holds it to, and anything it 
       "On another computer, over plain http. Unless Tailscale carries it, the key window warns that others on the network could read what is sent, and asks whether you trust this network.",
     );
   }
-  // This computer, also written with a trailing dot.
   expect(kind("http://localhost.:8317")).toEqual([true, "local"]);
   expect(kind("http://LOCALHOST..:8317")).toEqual([true, "local"]);
   expect(kind("ftp://pluxy.example")).toEqual([false, undefined]);
@@ -234,7 +218,6 @@ test("On another computer grows the address under it, with the hint following wh
   await m.input("Address", "http://127.0.0.1:8317");
   expect(m.text()).toContain("On this computer. It runs on its own; the app only connects to it.");
   expect((m.button("Continue") as FakeNode).disabled).toBe(false);
-  // The certificate option is for an https address only.
   expect(m.text()).not.toContain("It uses a certificate I made myself");
   await m.input("Address", "https://pluxy.example");
   expect(m.text()).toContain("On another computer, over https.");
@@ -296,7 +279,6 @@ test("a refused key or an unreachable address says why above the buttons and kee
   };
   await m.submit();
   expect(m.text()).toContain("The certificate authority file /etc/pluxy/ca.pem could not be read.");
-  // A key window that was closed says nothing, and nothing the person typed is gone.
   result = { status: "cancelled", connection: view() };
   await m.submit();
   expect(m.text()).not.toContain("could not be read");
@@ -337,7 +319,6 @@ test("plain http to another computer goes to the key window with no trust from t
   await m.input("Address", "http://192.168.1.20:8317");
   expect(box()).toBe(false);
   await m.submit();
-  // A Tailscale-shaped address is not said to be encrypted: only the native side can tell.
   await m.input("Address", "http://100.101.102.103:8317");
   expect(m.text()).not.toContain("encrypts");
   await m.submit();
@@ -369,14 +350,12 @@ test("the certificate box asks for the certificate authority's file, says which 
         .map((i) => i.value);
     expect(typed()).toEqual(["https://10.0.0.2:37575", "/home/me/pluxy/ca.pem"]);
     expect(m.text()).toContain("Over https, trusting that certificate authority file.");
-    // Cancelled: what was there stays.
     chosen = null;
     await m.click("Choose…");
     expect(typed()[1]).toBe("/home/me/pluxy/ca.pem");
   } finally {
     Reflect.deleteProperty(globalThis, "navigator");
   }
-  // Where the app has no file chooser to open, there is no button for one.
   const { m } = await connectStep();
   await m.input("Address", "https://10.0.0.2:37575");
   expect(m.labels()).not.toContain("Choose…");
@@ -425,15 +404,12 @@ test("once connected, the form says Connected and asks for nothing until another
   expect(m.text()).not.toContain("Next, a small window asks for its management key.");
   await m.submit();
   expect(m.commands("key_entry")).toEqual([]);
-  // Another address: Connect again, with the note.
   await m.input("Address", "https://pluxy.example");
   expect(m.labels()).toContain("Connect");
   expect((m.button("Connect") as FakeNode).disabled).toBe(false);
   expect(m.text()).toContain("Next, a small window asks for its management key.");
-  // Signed out of the same address: Connect, to sign in again.
   const out = await mount(page({ ...connected, signed_in: false }), settings({ key_entry: never }));
   expect(out.labels()).toContain("Connect");
-  // How it travels is as the native side found it, never from the address's shape.
   const at = (link: Connection["link"]) =>
     mount(
       page(
@@ -448,7 +424,6 @@ test("once connected, the form says Connected and asks for nothing until another
       settings(),
     );
   expect((await at("tailscale")).text()).toContain("Only over Tailscale, which encrypts the connection.");
-  // Not carried now, or not looked up yet since the app started: never said to be encrypted.
   const off = await at("tailscale_off");
   expect(off.text()).toContain("Only over Tailscale: nothing is sent unless Tailscale is on and reaches it.");
   expect(off.text()).not.toContain("Tailscale, which encrypts");
@@ -456,8 +431,6 @@ test("once connected, the form says Connected and asks for nothing until another
   expect(plain.text()).toContain("Over plain http, on a network you said you trust.");
   expect(plain.text()).not.toContain("Tailscale, which encrypts");
 });
-
-// ---- not running ------------------------------------------------------------------------------------------
 
 const MISSING = "No core is installed yet: install one from the core source, or adopt a core program.";
 const managed = (core: NonNullable<Connection["core"]>, over: Partial<Connection> = {}) =>
@@ -468,10 +441,8 @@ interface Case {
   connection: Connection;
   heading: string;
   buttons: string[];
-  /** Lines the pane says. */
   says?: string[];
   details?: string;
-  /** What must not be on the pane. */
   not?: string[];
 }
 
@@ -619,7 +590,6 @@ for (const c of cases) {
     const heading = all(m.root, "h2")[0]?.textContent;
     expect(heading).toBe(c.heading);
     expect(m.labels().filter((l) => l !== "Details")).toEqual(c.buttons);
-    // The first button is the filled one; a second is the quiet one; a link to Where pluxy runs is a link.
     expect(m.attr(m.button(c.buttons[0] as string), "data-variant")).toBe("primary");
     if (c.buttons[1]) expect(m.attr(m.button(c.buttons[1]), "data-variant")).toBe("quiet");
     for (const line of c.says ?? []) expect(m.text()).toContain(line);
@@ -699,8 +669,6 @@ test("in safe mode the pane links to Add-ons; otherwise it does not offer them",
   expect(plain.text()).not.toContain("Add-ons");
 });
 
-// ---- Where pluxy runs -------------------------------------------------------------------------------------
-
 const startup = (over: Partial<StartupView> = {}): StartupView => ({
   autostart_enabled: false,
   silent_start_enabled: false,
@@ -740,14 +708,12 @@ const settings = (over: Handlers = {}): Handlers => ({
   ...over,
 });
 
-/** One row of the settings, by its name. */
 const row = (m: Awaited<ReturnType<typeof mount>>, name: string) =>
   need(
     rows(m).find((r) => r.name === name),
     `no row ${name}`,
   );
 
-/** The two radios of the Where section. */
 function whereRadios(m: Awaited<ReturnType<typeof mount>>) {
   return all(m.root, "label")
     .filter((l) => m.attr(l, "class") === "where-choice-head")
@@ -856,8 +822,6 @@ test("Where pluxy runs keeps showing the native side's own message when signed i
   const m = await mount(page({ ...running, error: "the key could not be kept on this device" }), settings());
   expect(m.text()).toContain("the key could not be kept on this device");
 });
-
-// ---- This app ---------------------------------------------------------------------------------------------
 
 test("each row is disabled until the native side has answered, and none shows a value nobody read", async () => {
   const m = await mount(page(running), {
@@ -1008,8 +972,6 @@ test("another program owning the sign-in entry shows as a warning under Open at 
   expect(m.text()).toContain("Another program owns the sign-in entry, so the app leaves it alone.");
 });
 
-// ---- Versions and advanced ---------------------------------------------------------------------------------
-
 test("the versions list puts the program to adopt first, and a change disables every button until its outcome arrives", async () => {
   let current = versions({
     available: [{ version: "0.2.0" }, { version: "0.0.9" }],
@@ -1043,8 +1005,6 @@ test("the versions list puts the program to adopt first, and a change disables e
   for (const l of ["Use this program", "Switch to this version", "Install again", "Install 0.2.0"])
     expect((m.button(l) as FakeNode).disabled).toBe(true);
   expect(m.text()).not.toContain("Done");
-  // The confirmation ends (the native side tells the window, which reads the versions again): the
-  // buttons work again, and the outcome is told.
   current = { ...current, outcome: { seq: 2, action: "rollback", version: "0.0.9", result: "cancelled" } };
   await m.show(
     page({

@@ -1,16 +1,3 @@
-// Where pluxy runs: how the app reaches pluxy, in four parts. Now says the state, the address and
-// who runs it, with the one action the state calls for. Where is the two choices again. This app
-// holds the settings for opening and closing the app. Versions and advanced holds what only an
-// owner needs. The native side has three modes, and this page keeps all three reachable while it
-// shows two choices:
-// - managed ("On this computer"): the app runs a pluxy of its own, one of the versions it installed,
-//   adopted or copied in from the one that came with the app, and stops it when the app quits;
-// - local: a pluxy already running on this computer, which the app only connects to;
-// - remote: a pluxy on another computer, over https, Tailscale, or plain http on a network the
-//   person said they trust.
-// The address typed decides between local and remote (addressKind). Every word is in
-// connectionCopy.ts, apart from the settings rows' (startup.tsx, window.tsx) and the versions'.
-
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Badge, Button, Notice, PageHead, useCopy, useKit } from "../../ui/kit/ui";
 import { ConnectForm } from "./connectForm";
@@ -75,7 +62,6 @@ const VERSIONS = {
 const fill = (text: string, values: Record<string, string | number>) =>
   text.replace(/\{(\w+)\}/g, (m, name: string) => (Object.hasOwn(values, name) ? String(values[name]) : m));
 
-/** The address with a button that copies it. */
 function Address(props: { value: string }) {
   const { state, copy } = useCopy(props.value);
   return (
@@ -90,7 +76,6 @@ function Address(props: { value: string }) {
   );
 }
 
-/** The state, who runs it, and the one action the state calls for. */
 function Now(props: { connection: Connection; onChange: (c: Connection) => void }) {
   const c = props.connection;
   const { host } = useKit();
@@ -103,8 +88,6 @@ function Now(props: { connection: Connection; onChange: (c: Connection) => void 
   const version = c.mode === "managed" ? c.core?.version : undefined;
   const who = whoRuns(c);
 
-  // The action the state calls for: the pane's own button where there is one, else Restart for
-  // the app's own pluxy and Sign out for one it connects to.
   let act: Act | "sign-out" | undefined;
   if (pane) act = pane.primary === "connect" || pane.primary === "where" ? undefined : pane.primary;
   else if (c.mode === "managed") act = "restart";
@@ -194,7 +177,6 @@ function Now(props: { connection: Connection; onChange: (c: Connection) => void 
   );
 }
 
-/** The two choices again: only the picked one shows its controls. */
 function Where(props: { connection: Connection; onChange: (c: Connection) => void }) {
   const c = props.connection;
   const [choice, setChoice] = useState<"here" | "there">(c.mode === "managed" ? "here" : "there");
@@ -264,7 +246,6 @@ function Where(props: { connection: Connection; onChange: (c: Connection) => voi
   );
 }
 
-/** Opening and closing the app. Rows that do nothing in the current mode are not drawn. */
 function ThisApp(props: { connection: Connection }) {
   const managed = props.connection.mode === "managed";
   const window = useWindowPrefs();
@@ -277,21 +258,13 @@ function ThisApp(props: { connection: Connection }) {
   );
 }
 
-/** The app's own pluxy versions: what is installed and runs, what the release list offers, and a
- * program waiting to be adopted. Each change opens the native confirmation. */
 function VersionList(props: { connection: Connection }) {
   const c = props.connection;
   const [v, setV] = useState<Versions>();
-  // Why the versions could not be read, and why the app refused the last change asked for: a
-  // later successful read clears only the first.
   const [loadError, setLoadError] = useState<string>();
   const [refused, setRefused] = useState<string>();
-  // The last outcome's number when a change was asked for: every button waits for its
-  // confirmation until a later outcome arrives.
   const [waiting, setWaiting] = useState<number>();
   const latest = useRef(0);
-  // The connection changes when a change has ended (pluxy-connection): read the versions again.
-  // Only the latest read counts.
   useEffect(() => {
     const n = ++latest.current;
     coreVersions().then(
@@ -427,7 +400,6 @@ function PathField(props: { label: string; hint: string; value: string; onInput:
   );
 }
 
-/** The release list and the program of one's own, for the pluxy the app runs. */
 function OwnSources(props: { connection: Connection; onChange: (c: Connection) => void }) {
   const c = props.connection;
   const [source, setSource] = useState(c.core_source ?? "");
@@ -481,7 +453,6 @@ function OwnSources(props: { connection: Connection; onChange: (c: Connection) =
   );
 }
 
-/** What only an owner needs: for the pluxy the app runs, its versions; for one it connects to, how its key is kept. */
 function Advanced(props: { connection: Connection; onChange: (c: Connection) => void }) {
   const c = props.connection;
   const [busy, setBusy] = useState(false);

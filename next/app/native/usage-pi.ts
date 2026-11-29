@@ -1,25 +1,5 @@
-// Fixtures for the native test's check of the Pi usage parser (usage-pi, next/app-tools), run by
-// usage_native.rs after the Oh My Pi parser's: a Pi home written here by hand, in the run's HOME, in the
-// format Pi itself writes (docs/session-format.md of earendil-works/pi): session files under both of the
-// parser's default roots, `~/.pi/agent/sessions/--<path>--/<time>_<id>.jsonl` and
-// `~/.pi/sessions/--<path>--/…`, each beginning with the session header and then entries. Times are UTC;
-// the check's zone is +02:00 (local = UTC + 2 h).
-//
-//   --home-work-alpha--, in both roots: the copy in `sessions` is the newer and has one more record than
-//     the one in `agent/sessions`, so it is one session, read once, from the newer copy (never summed);
-//     the extra record names a virtual model and the model that answered (`responseModel`), which counts;
-//   --home-work-beta--, in `agent/sessions` only: a `usage` entry (Pi's cache warming) and, appended before
-//     the third sync, one more record;
-//   --home-work-gamma--, in `sessions` only: an earlier date, a model name in other letters, a line that
-//     is not JSON;
-//   --home-work-alpha-fork--, in `agent/sessions` only: a fork of the alpha session, Pi's `forkFrom`, which
-//     copies the parent's entries unchanged (same `id` and `timestamp`) into a new file, and one entry of
-//     its own: the copied entries count once, not in each file.
-//
-// The token-details cases: reasoning is part of output (never added), cache read and write are their own
-// fields (input is already net of them; the one-hour cache write is a part of the write), and a total of
-// the source's own wins over the sum. Prompt, reply, folder and key canaries sit where the parser must not
-// carry them. Every expected number is worked out here by hand, not by the parser or the hub.
+// The format Pi itself writes (docs/session-format.md of earendil-works/pi): session files each beginning
+// with the session header and then entries.
 
 import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -28,7 +8,6 @@ import type { Shared } from "./usage-omp";
 export const PI_ID = "pluxy/usage-pi";
 
 type T = [number, number, number, number, number, number, number];
-/** Tokens in the order input, output, cache read, cache write, reasoning, total, samples. */
 function t(v: T) {
   const [input, output, cache_read, cache_write, reasoning, total, samples] = v;
   return { input, output, cache_read, cache_write, reasoning, total, samples };
@@ -43,7 +22,6 @@ const C_TOOL = "CANARY-PI-TOOL-OUTPUT-71bf";
 const C_THREE = "CANARY-PI-PROMPT-THREE-0d3a";
 const C_KEY = "CANARY-PI-KEY-c2f9";
 const C_ADDED = "CANARY-PI-PROMPT-ADDED-84e1";
-/** In the name of each session folder, which Pi makes from the working folder: no file ID may hold it. */
 const C_FOLDER = "CANARY-PI-FOLDER-b53d";
 export const PI_CANARIES = [C_CWD, C_ONE, C_REPLY, C_TWO, C_TOOL, C_THREE, C_KEY, C_ADDED, C_FOLDER];
 
@@ -80,7 +58,6 @@ const assistant = (at: string, model: string, usage: object, extra: object = {},
 const ONE_OLD = [
   header("2026-11-09T21:00:00.000Z", "019c1000-0000-7000-8000-000000000001"),
   user("2026-11-09T21:00:01.000Z", C_ONE),
-  // 2026-11-09 21:10 UTC, 23:10 local Monday: 100 + 50 + 30 + 20 = 200; 5 of the 20 written for an hour.
   assistant(
     "2026-11-09T21:10:00.000Z",
     "claude-sonnet-4-5",
@@ -96,8 +73,6 @@ const ONE_OLD = [
     {},
     C_REPLY,
   ),
-  // 2026-11-09 22:20 UTC, 00:20 local Tuesday 11-10: output 25 includes 5 of reasoning; the input is
-  // net of the 40 read from the cache: 10 + 25 + 40 = 75.
   assistant("2026-11-09T22:20:00.000Z", "claude-sonnet-4-5", {
     input: 10,
     output: 25,
@@ -115,8 +90,6 @@ const ONE_OLD = [
     },
   }),
 ];
-/** Only in the newer copy: 2026-11-10 08:05 UTC, 10:05 local, a virtual model whose answer came from
- * GPT-5.5: 40 + 10 + 50 = 100, and the source's own total, 120, wins. */
 const ONE_NEW = [
   ...ONE_OLD,
   assistant(
@@ -129,7 +102,6 @@ const ONE_NEW = [
 const TWO_LINES = [
   header("2026-11-10T09:00:00.000Z", "019c1000-0000-7000-8000-000000000002"),
   user("2026-11-10T09:00:01.000Z", C_TWO),
-  // 2026-11-10 09:15 UTC, 11:15 local: a usage entry, cache read 800.
   entry("2026-11-10T09:15:00.000Z", "usage", {
     kind: "cache_warm",
     provider: "openai",
@@ -137,8 +109,6 @@ const TWO_LINES = [
     usage: { input: 0, output: 0, cacheRead: 800, cacheWrite: 0, totalTokens: 800, cost },
   }),
 ];
-/** Appended to the beta session before the third sync: 2026-11-10 12:20 UTC, 14:20 local: 400 + 100 +
- * 100 = 600, reasoning 30 inside the 100. */
 const TWO_APPEND = [
   assistant("2026-11-10T12:20:00.000Z", "gpt-5.5-mini", {
     input: 400,
@@ -153,7 +123,6 @@ const THREE_LINES = [
   header("2026-11-04T10:00:00.000Z", "019c1000-0000-7000-8000-000000000003"),
   user("2026-11-04T10:00:01.000Z", C_THREE),
   "not JSON",
-  // 2026-11-04 10:00 UTC, 12:00 local Wednesday: 1,200, the model in other letters.
   assistant("2026-11-04T10:00:00.000Z", "Claude-Sonnet-4-5", {
     input: 1000,
     output: 200,
@@ -162,8 +131,6 @@ const THREE_LINES = [
     totalTokens: 1200,
   }),
 ];
-/** The fork of the alpha session: its parent's entries as they are, then its own: 2026-11-10 13:05 UTC,
- * 15:05 local: 200 + 50 + 100 = 350. */
 const FORK_LINES = [
   header("2026-11-10T13:00:00.000Z", "019c1000-0000-7000-8000-000000000005"),
   ...ONE_NEW.slice(1),
@@ -175,7 +142,6 @@ const FORK_LINES = [
     totalTokens: 350,
   }),
 ];
-/** A new session written while the parser is disabled: nothing must read it. */
 const FOUR_LINES = [
   header("2026-11-10T11:00:00.000Z", "019c1000-0000-7000-8000-000000000004"),
   user("2026-11-10T11:00:01.000Z", C_ADDED),
@@ -190,7 +156,6 @@ const FOUR_LINES = [
 
 const text = (lines: string[]) => `${lines.join("\n")}\n`;
 
-/** Makes the Pi home in home/.pi; gives the writes the check does later. */
 export function piHome(home: string) {
   const agent = join(home, ".pi", "agent", "sessions");
   const plain = join(home, ".pi", "sessions");
@@ -200,7 +165,6 @@ export function piHome(home: string) {
     writeFileSync(path, text(lines));
     return path;
   };
-  // The older copy of the alpha session is a day older, so the newer is the one a scan lists first.
   const old = put(agent, ONE, ONE_OLD);
   const yesterday = new Date(Date.now() - 86_400_000);
   utimesSync(old, yesterday, yesterday);
@@ -214,11 +178,7 @@ export function piHome(home: string) {
   };
 }
 
-/** What `report` must answer for this source alone, by hand: before and after the append, and once the
- * parser is disabled (its rows kept, the new session unread). The calendar and hours are their nonzero
- * cells ("weekday:hour", Monday 0). */
 export function piExpected(s: Shared) {
-  // The hub lists sources by their total in the range, most first, then by ID.
   const sources = (total: number, status: string) =>
     [...s.others, { id: PI_ID, label: "Pi", status, total, active_days: 3 }].sort(
       (a, b) => b.total - a.total || a.id.localeCompare(b.id),
@@ -265,7 +225,6 @@ export function piExpected(s: Shared) {
       },
     };
   };
-  // Each model's total on each of the seven days, models most tokens first.
   const first = report(
     [250, 85, 990, 0, 5, 1345, 4],
     [1350, 335, 1020, 20, 5, 2745, 6],

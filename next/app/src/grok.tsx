@@ -1,9 +1,3 @@
-// The app's Grok Build page, on the shared tool-page parts (clientPage.tsx): how Grok Build stands
-// and Connect in the head, its models (the catalog pluxy's entries list, imported from pluxy on
-// request, each with its context window, and the default model), Start, and the settings file, key
-// and backups, through the optional add-on pluxy/grok-setup (next/app-tools/grok-setup) and the
-// launcher. The key's value never reaches this webview.
-
 import { useState } from "preact/hooks";
 import { SettingRow } from "../../ui/kit/parts/settingRow";
 import { strings } from "../../ui/kit/strings";

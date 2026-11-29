@@ -1,41 +1,3 @@
-// Fixtures for the native test's check of the read-only Codex session reader
-// (src-tauri/src/sessions_native.rs): the reader program and its page from next/app-tools/codex-sessions
-// (which run.ts builds) in a signed native package, a curated registry listing it, the run's test
-// trust profile, and a Codex home in the run's HOME (`.codex`, the reader's default) holding:
-//
-// - sqlite/codex-dev.db: automation_runs (one row newer than its thread, one archived);
-// - sqlite/threads.db, in WAL mode with no -wal or -shm left: threads with the optional columns;
-// - state_5.sqlite, the legacy database: threads with only id, name and updated_at (seconds);
-// - sqlite/live.db, in WAL mode with a -wal that still holds a committed row (as Codex leaves it
-//   when it stops before copying its -wal back) and no -shm: the reader reads that row too and
-//   adds no file beside it;
-// - sqlite/broken.db: not a database;
-// - rollouts in sessions/ (active) and archived_sessions/ (archived): one whose thread is in a
-//   database (dropped from the list, read for its detail), one named only by session_index.jsonl,
-//   one with neither (its modification time), one with a database thread's ID behind `local:`, and a
-//   symbolic link (skipped);
-// - session_index.jsonl, with a broken line;
-// - config.toml and auth.json holding canary strings no page and no log may show;
-// - a canary in a line of T1's rollout that detail never shows (an event record): the export
-//   saves it (the check compares the saved file with the rollout written here, byte for byte), and
-//   no page reply and no line of the app's output may show it.
-// - the person's own app, for the open check: pluxy/execution (the real execution program, built with
-//   its native-test feature) in the registry beside the reader, and a stand-in opener,
-//   opener/bin/xdg-open (the fixture program), which appends what it was started with to
-//   opener/bin/opened.jsonl and exits. T1's rollout and the sessions folder are private (0600, 0700):
-//   the host opens only a file and folder no one else may write.
-//
-// The test archive adds one page to the reader's manifest: routing.ts's relay page (`page`), which
-// sends the calls the check posts it on its channel, as the routing and vault checks do. The reader's
-// own page stays as it is.
-//
-// expect.json holds what the check compares with, written out by hand here, never worked out by
-// the reader's code: each list page, each detail page, the text the export of T1 must save (and the
-// empty folder it is saved into), what the open of T1 must launch (the resolved rollout, its folder,
-// the sessions folder and the opener) and the canaries. When the reader has not
-// been built (its program is missing), the registry lists nothing and the check fails at its
-// first step, installing the reader.
-
 import { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
 import { generateKeyPairSync, type KeyObject, randomBytes } from "node:crypto";
@@ -67,15 +29,11 @@ const R2 = "019a0000-0000-7000-8000-0000000000a2";
 const R3 = "019a0000-0000-7000-8000-0000000000a3";
 
 export interface Sessions {
-  /** The registries file the app's config should hold. */
   registries: { name: string; url: string }[];
-  /** PLUXY_TEST_TRUST_NONCE for the app: the marker's nonce. */
   nonce: string;
-  /** Strings that must never reach a page, a webview or the app's output. */
   canaries: string[];
 }
 
-/** Writes rows into a new database at path, in the journal mode given. */
 function database(path: string, sql: string, wal = false) {
   const db = new Database(path, { create: true });
   if (wal) db.run("PRAGMA journal_mode = WAL");
@@ -86,8 +44,6 @@ function database(path: string, sql: string, wal = false) {
   }
 }
 
-/** A WAL database at dest whose row wal-only is only in its -wal, with no -shm: made in source,
- * then the database and its -wal copied while its connection still holds them. */
 function liveDatabase(source: string, dest: string) {
   mkdirSync(source, { recursive: true });
   const path = join(source, "live.db");
@@ -105,7 +61,6 @@ function liveDatabase(source: string, dest: string) {
   if (existsSync(`${dest}-shm`)) throw new Error(`${dest}-shm should not exist`);
 }
 
-/** The JSONL lines of T1's rollout, by line number. */
 function rolloutLines(canary: string): string[] {
   const record = (type: string, payload: object, timestamp?: string) =>
     JSON.stringify(timestamp ? { timestamp, type, payload } : { type, payload });
@@ -153,7 +108,6 @@ function rolloutLines(canary: string): string[] {
   ];
 }
 
-/** Makes the Codex home in home/.codex; gives its canaries and the size of T1's rollout. */
 function codexHome(home: string, outside: string) {
   const codex = join(home, ".codex");
   for (const d of ["sqlite", "sessions/2026/08/04", "sessions/2026/08/05", "archived_sessions"]) {
@@ -163,7 +117,6 @@ function codexHome(home: string, outside: string) {
   const exported = `canary-export-${randomBytes(12).toString("hex")}`;
   const t1Bytes = `${rolloutLines(exported).join("\n")}\n`;
   writeFileSync(t1Rollout, t1Bytes);
-  // The host opens only a file and folder no one else may write.
   chmodSync(t1Rollout, 0o600);
   chmodSync(join(codex, "sessions"), 0o700);
   writeFileSync(
@@ -172,11 +125,8 @@ function codexHome(home: string, outside: string) {
   );
   const r2 = join(codex, "archived_sessions", `rollout-2026-07-01T08-00-00-${R2}.jsonl`);
   writeFileSync(r2, "not parsed\n");
-  // 2025-07-01T08:00:00Z: R2 has no index entry, so the list shows its modification time.
   utimesSync(r2, 1751356800, 1751356800);
-  // T2's thread is in threads.db (as local:T2): this rollout is dropped from the list.
   writeFileSync(join(codex, "archived_sessions", `rollout-2026-08-02T00-00-00-${T2}.jsonl`), "not parsed\n");
-  // A link is skipped, wherever it points.
   mkdirSync(outside, { recursive: true });
   const linked = join(outside, `rollout-2026-08-06T00-00-00-${R3}.jsonl`);
   writeFileSync(linked, "not parsed\n");
@@ -227,7 +177,6 @@ function codexHome(home: string, outside: string) {
   };
 }
 
-/** What the list and detail pages must say, by hand. */
 function expected(codex: string, t1Rollout: string, t1Size: number) {
   const db = (name: string) => join(codex, name);
   const devDb = db("sqlite/codex-dev.db");
@@ -313,14 +262,11 @@ function expected(codex: string, t1Rollout: string, t1Size: number) {
       page(6, 2, true, 1, 1),
       page(8, 2, false, 1, 0),
     ],
-    // Each list page has one warning, about broken.db; its wording is SQLite's.
     warning_names: db("sqlite/broken.db"),
     detail: [detail({ id: T1 }, 0, 50, null), detail({ id: T1, offset: 3, limit: 2 }, 3, 2, 5)],
   };
 }
 
-/** Packs and signs the reader from tools (next/app-tools), with the relay page added; undefined when
- * the reader was not built. */
 function packReader(
   root: string,
   tools: string,
@@ -359,15 +305,12 @@ function packReader(
   return { version: manifest.version as string, bin, ...artifact(root, f.file, f, publicKey, privateKey) };
 }
 
-/** The programs of the open check: the built execution program and its manifest, and the fixture
- * program that serves as the stand-in opener. */
 export interface Opening {
   execution: string;
   manifest: string;
   opener: string;
 }
 
-/** Packs and signs the execution program, when it was built; undefined otherwise. */
 function packExecution(root: string, o: Opening, publicKey: KeyObject, privateKey: KeyObject) {
   if (!existsSync(o.execution) || !existsSync(o.manifest)) return undefined;
   const m = JSON.parse(readFileSync(o.manifest, "utf8"));
@@ -385,9 +328,6 @@ function packExecution(root: string, o: Opening, publicKey: KeyObject, privateKe
   return { version: m.version as string, bin: "bin/tool", ...artifact(root, file, f, publicKey, privateKey) };
 }
 
-/** Builds the fixtures in root, the Codex home and the test trust profile in home (the app's
- * HOME), with program (the built reader) from tools (next/app-tools), and opening's programs for the
- * open check. */
 export function buildSessionsFixtures(
   root: string,
   home: string,
@@ -414,10 +354,7 @@ export function buildSessionsFixtures(
   );
   const { codex, t1Rollout, t1Bytes, t1Size, canaries } = codexHome(home, join(root, "outside"));
   const exportFolder = join(root, "export-out");
-  // The save service takes only a folder no other user can change.
   mkdirSync(exportFolder, { mode: 0o700 });
-  // The stand-in opener: the app takes an opener from this folder only in a native-test build
-  // (PLUXY_APP_TEST_OPENERS), and the reader's native-test build sends it as its prepare's search path.
   const openers = join(root, "opener", "bin");
   mkdirSync(openers, { recursive: true });
   copyFileSync(opening.opener, join(openers, "xdg-open"));
@@ -446,7 +383,6 @@ export function buildSessionsFixtures(
         within: realpathSync(join(codex, "sessions")),
         opener: realpathSync(join(openers, "xdg-open")),
         record: join(realpathSync(openers), "opened.jsonl"),
-        // Refused before any confirmation: sessions with no rollout file, and an ID that is a path.
         refused: [
           { id: "thread-db-only", code: "unavailable" },
           { id: "legacy-1", code: "unavailable" },

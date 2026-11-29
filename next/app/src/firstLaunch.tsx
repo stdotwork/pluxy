@@ -147,20 +147,15 @@ export function FirstLaunch(props: { connection: Connection; onChange: (c: Conne
   );
 }
 
-// ---- not running ----------------------------------------------------------------------------------------
-
-/** The pane for a connection that cannot show pages: what happened, and the one way on. */
 export function NotRunningPane(props: {
   connection: Connection;
   onChange: (c: Connection) => void;
-  /** The app runs in safe mode: a link to Add-ons, where a broken add-on is turned off. */
   safeMode?: boolean;
 }) {
   const c = props.connection;
   const pane = paneOf(c);
   const [busy, setBusy] = useState<Act>();
   const [problem, setProblem] = useState<string>();
-  // The confirmation window of a program to adopt is open: the connection changes when it ends.
   const [asked, setAsked] = useState(false);
   useEffect(() => setAsked(false), [c]);
   if (!pane) return null;
@@ -241,24 +236,17 @@ export function NotRunningPane(props: {
   );
 }
 
-/** The first segment of the address's hash: which of the frame's pages is open. */
 function routeOf(hash: string): "connection" | "device" | "state" {
   const first = hash.replace(/^#\/?/, "").split(/[/?]/)[0];
   return first === "connection" || first === "device" ? first : "state";
 }
 
-/**
- * A place was chosen and the window cannot show pluxy's pages: the frame stays, its destinations
- * shown but not choosable, and the pane says which case it is. Where pluxy runs, and this device's
- * add-ons, need no pluxy, so they open inside the same frame, with a way back.
- */
 export function NotRunning(props: {
   connection: Connection;
   onChange: (c: Connection) => void;
   themes: ThemeState;
   brand: string;
   safeMode?: boolean;
-  /** This device's add-ons page, which needs no pluxy. */
   device: ComponentChildren;
 }) {
   const c = props.connection;

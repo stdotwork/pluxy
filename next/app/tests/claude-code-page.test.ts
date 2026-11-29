@@ -1,5 +1,3 @@
-// The Claude Code page's form logic (src/claudeCodeForm.ts): the form it fills from
-// the tool's read-back, and when Apply is allowed.
 import { describe, expect, test } from "bun:test";
 import {
   bestServed,

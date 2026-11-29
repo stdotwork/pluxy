@@ -1,13 +1,4 @@
 #!/usr/bin/env bun
-// The window checks' driver. run.ts gives it to session.ts in place of the app, so it runs inside
-// one run's session (its HOME, X server, bus and, unless PLUXY_APP_TEST_NO_TRAY is set, tray
-// watcher). It starts the app (PLUXY_APP_TEST_WINDOW_BIN, built with native-test) once per stage
-// with PLUXY_APP_TEST_WINDOW=<stage>; the stages themselves are src-tauri/src/native_window.rs.
-// Between stages it checks what the app left: its exit code, the saved window.json, the app's own
-// core stopped, and whether the app asked the window what closing does.
-//
-// It prints `window: ok <check>` or `window: FAILED <check>` for every check, then
-// `window: suite passed` or `window: suite FAILED`, and exits 0 only when every check passed.
 
 import { spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -45,7 +36,6 @@ for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
   });
 }
 
-/** Runs the app through one stage and reports what it printed. */
 async function stage(name: string): Promise<Stage> {
   const proc = spawn(bin as string, [], {
     env: { ...process.env, PLUXY_APP_TEST_WINDOW: name },
@@ -90,7 +80,6 @@ function alive(pid: number): boolean {
   }
 }
 
-/** The app quit: its own core is stopped too. */
 async function coreStopped(name: string, s: Stage) {
   const pid = s.report?.core_pid;
   check(typeof pid === "number", `${name}: the app ran its own core (${pid})`);
@@ -107,7 +96,6 @@ function saved(): { close_behavior?: string; geometry?: Record<string, number>; 
 }
 
 if (noTray) {
-  // The defaults: quitting stops the app's own pluxy, so closing asks first.
   const asked = await stage("no-tray-ask");
   check(
     asked.prompts === 3,

@@ -1,8 +1,3 @@
-// The runner's side of the signed application update scenario (update-session.ts): a native
-// session of its own (private session bus, X server and desktop services, like each mode's run
-// in run.ts) whose program is the scenario, which launches the test package several times on
-// one profile: a test trust profile holding the test package's updater key, and managed mode.
-
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -14,14 +9,10 @@ import { makeProfile } from "./profile";
 import { shotEnv } from "./shots";
 
 export interface UpdateRun {
-  /** package.ts test's test-package.json. */
   packageJson: string;
-  /** The updater public key compiled into the test package. */
   pubkey: string;
-  /** examples/session_probe, and the smoke AppImage: what session.ts needs. */
   probe: string;
   appImage: string;
-  /** The core program the app runs in managed mode. */
   core: string;
   identifier: string;
   timeoutMs: number;
@@ -37,7 +28,6 @@ export async function runUpdate(o: UpdateRun): Promise<{ problems: string[]; set
     const work = join(root, "work");
     const tmp = join(root, "tmp");
     for (const d of [work, tmp]) mkdirSync(d, { mode: 0o700 });
-    // Where an AppImage's runtime extracts it (APPIMAGE_EXTRACT_AND_RUN), inside the run.
     env.TMPDIR = tmp;
     mkdirSync(join(dirs.config, o.identifier), { recursive: true });
     writeFileSync(
@@ -45,8 +35,6 @@ export async function runUpdate(o: UpdateRun): Promise<{ problems: string[]; set
       JSON.stringify({ mode: "managed", core_path: o.core }),
       { mode: 0o600 },
     );
-    // The app runs only a core in its own store: adopt the core program first, as the window's
-    // Adopt would (and as run.ts and instances-session.ts do for their managed runs).
     const adopted = spawnSync(o.probe, ["adopt-core", join(dirs.data, o.identifier, "cores"), o.core], {
       encoding: "utf8",
     });
@@ -57,7 +45,6 @@ export async function runUpdate(o: UpdateRun): Promise<{ problems: string[]; set
       JSON.stringify({ close_behavior: "minimize-to-tray" }),
       { mode: 0o600 },
     );
-    // The test trust profile: the marker (with its nonce) and the test package's updater key.
     const marker = spawnSync(o.probe, ["trust-marker", dirs.home], { encoding: "utf8" });
     const nonce = /^nonce=([0-9a-f]{64})$/m.exec(marker.stdout ?? "")?.[1];
     if (!nonce) return { problems: [`the test trust marker was not written: ${marker.stderr}`] };

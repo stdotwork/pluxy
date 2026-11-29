@@ -6,11 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Pin, pinnedBytes, type Retry } from "../native/appimage";
 
-// The pinned download (native/appimage.ts) against a local server that answers from a script.
-
 const body = new TextEncoder().encode("the pinned bytes");
 const digest = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
-// Waits of a millisecond, so a retry costs the test nothing.
 const fast: Retry = { backoffMs: [1, 1, 1], budgetMs: 10_000, attemptMs: 5_000 };
 
 let cache: string;
@@ -30,8 +27,6 @@ afterEach(() => {
   rmSync(cache, { recursive: true, force: true });
 });
 
-/** A server that answers its requests in turn from replies (the last one repeats), and the
- * pin for its file. */
 function serve(replies: (number | Uint8Array)[], sha256 = digest(body)) {
   const requests: number[] = [];
   const server = Bun.serve({
@@ -52,7 +47,6 @@ test("a refused download is retried until the bytes come, and they are kept", as
   const { pin, requests } = serve([403, 429, 503, body]);
   expect(await pinnedBytes(pin, fast)).toEqual(body);
   expect(requests.length).toBe(4);
-  // Kept in the cache folder: the next use asks the server nothing.
   expect(await pinnedBytes(pin, fast)).toEqual(body);
   expect(requests.length).toBe(4);
 });
@@ -102,7 +96,6 @@ test("a cached file with the wrong digest is not used", async () => {
 });
 
 test("a dropped connection is retried", async () => {
-  // A bare TCP server: it hangs up on the first connection and answers the second.
   let connections = 0;
   const net: Server = createServer((socket) => {
     connections++;

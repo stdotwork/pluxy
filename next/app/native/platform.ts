@@ -1,81 +1,3 @@
-// The native test on Windows and macOS, on disposable CI runners of those systems
-// (.github/workflows/next-app-platforms.yml, native/runner.ts). Run from next/app, after the app is built with the
-// native-test feature (`cargo build --locked --features native-test` in src-tauri; for the tools
-// shard with `--features native-test,artifact-test-trust --bin pluxy-app --example
-// program_fixture`, and the execution program built into target/app-tools, see platform-tools.ts):
-//
-//   bun native/platform.ts
-//
-// It launches the real app, as the person would, and checks it from outside, with the operating
-// system's own tools (reg, plutil, launchctl, PowerShell) for what the app leaves in the system.
-// Its sessions are named in native/shards.ts (PLATFORM_SHARDS), and each asks runsSession first,
-// as run.ts's do:
-//
-// - single instance: a second launch raises the first app's window (also when it was hidden or
-//   closed to the tray, and for a login launch), starts no second app, and a first app that was
-//   killed leaves a lock and an address the next launch takes over; the lock, the address and the
-//   pipe (Windows) or socket (macOS) are the user's own, and go when the app quits;
-// - login item: saving the preference writes the user's own login item (the `Run` key on Windows,
-//   a LaunchAgent on macOS) running the app with `--autostart`, nothing machine-wide, the system's
-//   own tools read it back, running what it names starts the app as a login does, and removing it
-//   leaves nothing;
-// - window and tray: the app has a tray icon; closing the window leaves the app in the tray, or
-//   quits it, as the preference says; the window's size and place are kept across a restart.
-// - bundle: the test package (package.ts test, made before this run and named by
-//   PLUXY_APP_TEST_PACKAGE: a folder bundle holding the program set on Windows, an app bundle on
-//   macOS) has the test
-//   identity in its own files, starts from its bundle and passes its updater gate with its test
-//   trust profile, and quits leaving no process; the same bundle without the profile, and the dev
-//   app (normal identifier, no test trust) with it, are refused at the gate;
-// - bundle release gate: the release command (package.ts release) passes a clean release build and
-//   a clean bundle of this system's kind around it, and refuses a bundle holding the test-feature
-//   dev app, the test package renamed and the test package itself;
-// - bundled core: the core the test package comes with (bundled-steps.ts, also run on Linux): a
-//   fresh managed profile runs it from the app's own cores with its packages, with no
-//   confirmation; the update build moves the app's own selection to its core and a rollback the
-//   person confirmed stays across app versions; an extra file beside it is not copied; a damaged
-//   one and a conflicting store version are refused with their messages.
-// - admission, program, routing, launcher, vault: run.ts's sessions of the same names, for signed
-//   tools, in the app built with artifact-test-trust against a test core (native/platform-tools.ts);
-// - app update (the update shard): the test package, installed from its bundle into a folder of
-//   this user's and connected to a test core (`go run ./e2e/panelcore`), updates itself to its
-//   signed newer version and back,
-//   and refuses the rest, with update-cases.ts's cases (the same as Linux's update session): no
-//   updater trust; this system's crafted installs (Windows: an .msi-patched program, a folder
-//   Everyone may change; macOS: the program outside its bundle, a bundle its
-//   group may change, the installed bundle started through a link on its path); macOS: the
-//   update route starts the bundle by its real path, and a launch through LaunchServices (`/usr/bin/open`) is offered the
-//   update; Windows: an update ended (by the session, which started it) between two parts of the
-//   program set, and the earlier version, started again on the mixed folder, undoes it and keeps
-//   its own set as kept; the update route with its third launch in the acceptance gap and its rollback; stand-ins
-//   for installers and elevation first on PATH never ran; macOS: no quarantine on the installed
-//   bundle; macOS: the same package in the stock /Applications (inApplications) updates and rolls
-//   back, is offered the update with root's, admin's and deny entries on that folder, and is
-//   refused for each access list entry, owner or membership that rule turns away.
-// - install (the update shard): on Windows the test package's per-user setup program (`/S`
-//   throughout) installs into the user's local application data folder with a per-user uninstall
-//   entry, nothing machine-wide, and a manifest that asks for no elevation; the installed app
-//   reads the setup's bundle type, turns its login item on, updates itself in place to its newer
-//   version and rolls back (update-cases.ts's route), the uninstall entry's DisplayVersion
-//   following each version that accepted itself; the setup and the uninstaller each refuse while
-//   the app runs and leave it running; once it quits, uninstalling removes the folder (with what
-//   the app left there, queuing nothing for Windows to delete at the next restart), the login
-//   item and the uninstall entry and keeps the app's data; and a junction in bundled\ is removed
-//   without removing what it points to. On macOS the test package's disk image is attached; its
-//   volume holds the same bundle and a link to /Applications; the bundle copied out with `ditto`
-//   into /Applications and into ~/Applications starts, updates itself and rolls back from each,
-//   nothing else in either folder changing; run from the mounted image it is refused because its
-//   volume is not APFS; `spctl` and `syspolicy_check` output is recorded; the image detaches; and
-//   the login item of a copy whose bundle is then deleted stays behind, with what launchd does
-//   with it at the next login recorded.
-//
-// These write what a real run writes: the user's registry or LaunchAgents folder, and on Windows
-// the app's own folder in the user's profile. So it runs only on a disposable CI runner
-// (native/runner.ts), whose user is thrown away, and removes what it made.
-//
-// Output: `platform: ...` lines, `platform-problem: ...` for each failed check, and a summary with
-// the counts. A run that checked nothing fails.
-
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import {
@@ -162,7 +84,6 @@ try {
   process.exit(1);
 }
 const started = new Set<string>();
-/** Whether this run runs the session called name, which every session asks before it starts. */
 function runsSession(name: string): boolean {
   if (!SESSIONS.has(name))
     throw new Error(`the native test session ${name} is in no shard of native/shards.ts`);
@@ -187,28 +108,20 @@ function skip(why: string) {
   console.log(`platform-skipped: ${session}: ${why}`);
 }
 
-/** Whether two pixel counts are the same, give or take what rounding between scales does. */
 const near = (a: number | undefined, b: number) => a !== undefined && Math.abs(a - b) <= 3;
 
 const UP_MS = 120_000;
 const SECOND_EXIT_MS = 20_000;
 
-// ---- a profile ------------------------------------------------------------------------------
-
 interface Profile {
-  /** The environment the app runs in. */
   env: Record<string, string | undefined>;
-  /** The app's own folder (window.json, startup.json, instance/). */
   dir: string;
-  /** Where the macOS login item goes: the user's LaunchAgents folder. */
   agents: string;
-  /** Removes what the session made. */
   remove: () => void;
 }
 
-/** A user's folders for one session. macOS: a home of its own under a temporary folder. Windows:
- * the app's folder in the runner user's profile, which no folder variable moves (the system
- * knows it): it must not exist before, and is removed after. */
+/** Windows: the app's folder in the runner user's profile, which no folder variable moves (the system knows
+ * it). */
 function makeProfile(id = identifier): Profile {
   if (mac) {
     const root = mkdtempSync(join(tmpdir(), "pluxy-plat-"));
@@ -240,14 +153,10 @@ function makeProfile(id = identifier): Profile {
   };
 }
 
-/** How long a profile's folders may stay in use once its app has quit. */
 const FREE_MS = 30_000;
 
-/** The WebView2 processes (msedgewebview2.exe) whose command line names folder, which is where an
- * app's WebView2 keeps its data: they can outlive the app that started them for a moment. As
- * "<pid> <name>" each. */
+/** WebView2 processes can outlive the app that started them for a moment. */
 function webviewHolders(folder: string): string[] {
-  // The folder itself, not a longer name it starts (the test package's id extends the app's).
   const like = `*${folder.replaceAll("'", "''")}\\*`;
   const r = powershell(
     `Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -like '${like}' } | ForEach-Object { "$($_.ProcessId) $($_.Name)" }`,
@@ -256,10 +165,7 @@ function webviewHolders(folder: string): string[] {
   return r.out.split(/\r?\n/).filter(Boolean);
 }
 
-/** Windows: removes path once the WebView2 processes using webview (the app's WebView2 data
- * folder) have exited, retrying while the folder is busy (EBUSY, ENOTEMPTY) or access is denied
- * (EPERM, which a file still open for its deletion also gives), for at most FREE_MS. Then it
- * fails, naming what still holds the folder or that access was denied. */
+/** Access is denied (EPERM, which a file still open for its deletion also gives). */
 function removeWhenFree(path: string, webview: string) {
   const deadline = Date.now() + FREE_MS;
   let holders: string[] = [];
@@ -295,7 +201,6 @@ function launch(p: Profile, label: string, extra: Record<string, string> = {}, a
   return l;
 }
 
-/** An app that stays up and answers commands on stdin (native_test.rs, `instances`). */
 async function owner(p: Profile, label: string) {
   const l = launch(p, label, { PLUXY_APP_TEST_INSTANCES: "1" });
   const up = await l.next("up", UP_MS);
@@ -308,7 +213,6 @@ async function owner(p: Profile, label: string) {
   return { app: l, up };
 }
 
-/** A later launch with the same profile: exits 0 in time, and starts nothing of its own. */
 async function second(p: Profile, label: string, args: string[] = []) {
   const t0 = Date.now();
   const s = launch(p, label, { PLUXY_APP_TEST_INSTANCES: "1" }, args);
@@ -333,7 +237,6 @@ function alive(pid: number): boolean {
   }
 }
 
-/** A run of the app's startup stage (native_test.rs): it does what the stage says, reports, quits. */
 async function stage(p: Profile, which: string, args: string[] = [], via?: string[]) {
   const env = { ...p.env, PLUXY_APP_TEST_STARTUP: which };
   const l = via
@@ -354,15 +257,11 @@ function run(cmd: string, args: string[], opts: { verbatim?: boolean } = {}) {
 const powershell = (script: string) =>
   run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script]);
 
-/** The app's own saved files in the profile. */
 const readJson = (file: string) => JSON.parse(readFileSync(file, "utf8"));
-
-// ---- single instance ------------------------------------------------------------------------
 
 async function singleInstance() {
   const p = makeProfile();
   try {
-    // Closing leaves the app in the tray (closing asks by default).
     writeFileSync(join(p.dir, "window.json"), JSON.stringify({ close_behavior: "minimize-to-tray" }));
     const lock = join(p.dir, "instance", "lock");
     const address = join(p.dir, "instance", "address");
@@ -383,7 +282,6 @@ async function singleInstance() {
         listed.status === 0 && listed.out.split(/\r?\n/).includes(leaf),
         `first: the pipe ${leaf} is not among the system's pipes: ${listed.out.slice(0, 300)}`,
       );
-      // The pipe's access list, read from outside (positive control: this user connects to it).
       const acl = powershell(
         `$c = New-Object System.IO.Pipes.NamedPipeClientStream('.', '${leaf}', [System.IO.Pipes.PipeDirection]::InOut, [System.IO.Pipes.PipeOptions]::None, [System.Security.Principal.TokenImpersonationLevel]::Identification); ` +
           "$c.Connect(10000); $a = $c.GetAccessControl(); " +
@@ -421,20 +319,17 @@ async function singleInstance() {
       check((lockStat.mode & 0o777) === 0o600, "first: the lock file is not mode 600");
     }
 
-    // 1. The window is open: a second launch leaves one app, and the window shown.
     await second(p, "second");
     let state = await first.app.command("state");
     check(state?.exists && state.visible, `second: the first's window is ${JSON.stringify(state)}`);
     check(alive(first.app.pid), "second: the first app is gone");
 
-    // 2. Hidden: the second launch shows it.
     state = await first.app.command("hide");
     check(state?.exists && state.visible === false, `hide: the window is ${JSON.stringify(state)}`);
     await second(p, "second after hide");
     state = await first.app.command("state");
     check(state?.exists && state.visible, `after hide: the first's window is ${JSON.stringify(state)}`);
 
-    // 3. Closed (the app stays in the tray): the second launch opens a new one.
     state = await first.app.command("close");
     check(state?.exists === false, `close: the window is ${JSON.stringify(state)}`);
     check(alive(first.app.pid), "close: the app ended with its window, not left in the tray");
@@ -443,8 +338,6 @@ async function singleInstance() {
     check(state?.exists && state.visible, `after close: the first's window is ${JSON.stringify(state)}`);
     say(`window after close: ${JSON.stringify(state)}`);
 
-    // 3b. A login launch is a second launch too, with Start in the tray on (which hides the window of a
-    // login launch that is the first): the first's window is shown, hidden and closed.
     writeFileSync(
       join(p.dir, "startup.json"),
       JSON.stringify({ autostart_enabled: true, silent_start_enabled: true, start_core_on_launch: true }),
@@ -466,8 +359,6 @@ async function singleInstance() {
       );
     }
 
-    // 4. The first app is killed with no cleanup: its lock and address stay on disk, and the next
-    // launch takes over, starts normally, and is then the one a launch after it raises.
     first.app.kill("SIGKILL");
     await first.app.exited;
     check(existsSync(lock), "kill: no stale lock was left to recover from");
@@ -480,7 +371,6 @@ async function singleInstance() {
       `after takeover: the new owner's window is ${JSON.stringify(state)}`,
     );
 
-    // 5. The owner quits: its address, and its socket or pipe, go with it.
     taken.app.send("quit");
     const code = await taken.app.exitWithin(30_000);
     check(code === 0, `quit: the owner exited with ${code}`);
@@ -493,7 +383,6 @@ async function singleInstance() {
       );
       check(!listed.out.split(/\r?\n/).includes(leaf), "quit: the pipe stays after the owner quit");
     }
-    // The positive control of the whole scenario: with nothing running, a launch is a first.
     const again = await owner(p, "after quit");
     again.app.send("quit");
     check((await again.app.exitWithin(30_000)) === 0, "after quit: the new owner did not quit cleanly");
@@ -503,8 +392,6 @@ async function singleInstance() {
     p.remove();
   }
 }
-
-// ---- login item -----------------------------------------------------------------------------
 
 const RUN_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 const APPROVED_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
@@ -524,7 +411,6 @@ async function loginItem() {
       );
     }
 
-    // Saving the preference, through the app's own command from its own window.
     const enabled = await stage(p, "enable");
     check(
       enabled.code === 0 && enabled.report,
@@ -545,7 +431,6 @@ async function loginItem() {
         value.toLowerCase() === `"${bin}" --autostart`.toLowerCase(),
         `enable: the Run value is ${JSON.stringify(value)}, not "${bin}" --autostart`,
       );
-      // Nothing machine-wide.
       for (const hive of [
         "HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
         "HKLM\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run",
@@ -555,8 +440,6 @@ async function loginItem() {
           `enable: a value ${identifier} is in ${hive}`,
         );
       }
-      // What the shell does with the value at login: runs it. The positive control of the checks
-      // above: the app comes up with the argument, and quits when its stage is done.
       const consumer = await stage(p, "observe", [], ["cmd.exe", "/d", "/s", "/c", `"${value}"`]);
       check(
         consumer.report?.autostart === true,
@@ -596,12 +479,9 @@ async function loginItem() {
           (statSync(plist).mode & 0o022) === 0,
           "enable: the plist can be written by others (launchd would refuse it)",
         );
-        // Nothing machine-wide.
         for (const d of ["/Library/LaunchAgents", "/Library/LaunchDaemons"]) {
           check(!existsSync(join(d, `${identifier}.plist`)), `enable: ${identifier}.plist is in ${d}`);
         }
-        // launchd accepts it: a copy that does not run at load (and has a label of its own) is loaded
-        // into this user's graphical domain, read back, and removed.
         const uid = process.getuid?.() ?? 0;
         const domain = `gui/${uid}`;
         if (run("launchctl", ["print", domain]).status !== 0) {
@@ -626,8 +506,6 @@ async function loginItem() {
             rmSync(copy, { force: true });
           }
         }
-        // What launchd does at login: runs ProgramArguments. The positive control of the checks
-        // above: the app comes up with the argument, and quits when its stage is done.
         command = json.ProgramArguments;
         const consumer = await stage(p, "observe", [], command);
         check(
@@ -643,7 +521,6 @@ async function loginItem() {
     }
     say(`the login item runs ${JSON.stringify(command)}`);
 
-    // Turning it off removes it, and what the system keeps beside it.
     const disabled = await stage(p, "disable");
     check(
       disabled.code === 0 && disabled.report,
@@ -678,13 +555,10 @@ async function loginItem() {
   }
 }
 
-// ---- window and tray ------------------------------------------------------------------------
-
 async function windowAndTray() {
   const p = makeProfile();
   const file = join(p.dir, "window.json");
   try {
-    // Keep in the tray: closing the window destroys it and the app stays, with its tray icon.
     writeFileSync(file, JSON.stringify({ close_behavior: "minimize-to-tray" }));
     const tray = await owner(p, "minimize to tray");
     let state = await tray.app.command("close");
@@ -694,7 +568,6 @@ async function windowAndTray() {
     tray.app.send("quit");
     await tray.app.exitWithin(30_000);
 
-    // Quit: closing the window quits the app.
     writeFileSync(file, JSON.stringify({ close_behavior: "exit" }));
     const exit = await owner(p, "exit");
     exit.app.send("close");
@@ -702,8 +575,6 @@ async function windowAndTray() {
     check(code === 0, `exit: closing the window ended the app with ${code}, not 0`);
     check(!alive(exit.app.pid), "exit: the app is still running after its window was closed");
 
-    // The window's size and place are kept (window.json) and used at the next start. A size and
-    // place that fit the smallest runner screen.
     rmSync(file, { force: true });
     const a = await owner(p, "geometry");
     state = await a.app.command("resize 900 640");
@@ -735,8 +606,6 @@ async function windowAndTray() {
     );
     b.app.send("quit");
     await b.app.exitWithin(30_000);
-    // The positive control of the two checks above: with nothing saved the window is not the saved
-    // one (a screen may be too small for the default size, so only that is asked).
     writeFileSync(file, JSON.stringify({ close_behavior: "minimize-to-tray" }));
     const c = await owner(p, "nothing saved");
     const def = (await c.app.command("state"))?.size as number[] | undefined;
@@ -753,18 +622,12 @@ async function windowAndTray() {
   }
 }
 
-// ---- the test package ----------------------------------------------------------------------
-
-/** What the test package must be built as; written here, not read from what package.ts made. */
 const TEST_ID = "dev.pluxy.desktop.test";
 const TEST_PRODUCT = "pluxy Test";
 const appVersion: string = JSON.parse(readFileSync(join(tauri, "tauri.conf.json"), "utf8")).version;
 
-/** What package.ts test wrote into its folder's test-package.json on Windows and macOS. */
 interface BundlePackage {
-  /** The folder bundle (Windows) or app bundle (macOS). */
   bundle: string;
-  /** The app executable inside it. */
   program: string;
   updater_pubkey: string;
   bundled_core: { version: string; packages: string[] };
@@ -776,9 +639,7 @@ interface BundlePackage {
     signature: string;
     bundled_core: { version: string; packages: string[] };
   };
-  /** macOS: the disk image holding the bundle. */
   dmg?: string;
-  /** Windows: the per-user setup program, at the app's version. */
   setup?: string;
 }
 
@@ -791,9 +652,6 @@ function testPackage(): BundlePackage | undefined {
   return readJson(join(dir, "test-package.json")) as BundlePackage;
 }
 
-/** A private folder of this user's for the test trust profile, the app's HOME (its updater gate
- * reads the profile from HOME). macOS: the profile's own home, made owner-only. Windows: a new
- * private folder (privateFolder). */
 function privateHome(p: Profile): string {
   if (mac) {
     const home = p.env.HOME as string;
@@ -803,14 +661,10 @@ function privateHome(p: Profile): string {
   return trustFolder();
 }
 
-/** A new folder under the runner's temporary folder that only this user, SYSTEM and Administrators
- * may use (Windows; mode 700 elsewhere), inherited by what is made in it. */
 function trustFolder(): string {
   return ownFolder(mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), "pluxy-trust-")));
 }
 
-/** Windows: makes folder (if need be) one whose access list lets in only this user, SYSTEM and
- * Administrators, inherited by what is made in it. Elsewhere: mode 700. */
 function ownFolder(folder: string): string {
   if (!windows) return privateFolder(folder);
   mkdirSync(folder, { recursive: true });
@@ -827,8 +681,6 @@ function ownFolder(folder: string): string {
   return folder;
 }
 
-/** Writes a test trust profile in home trusting pubkey for the app's own update, and its marker.
- * Returns the marker's nonce, PLUXY_TEST_TRUST_NONCE for the app. */
 function writeUpdaterTrust(home: string, pubkey: string): string {
   writeFileSync(
     join(home, PROFILE_FILE),
@@ -851,8 +703,6 @@ function writeUpdaterTrust(home: string, pubkey: string): string {
   return nonce;
 }
 
-/** Starts program as the person would, waits for its updater gate's report and its window, then
- * quits it: it must exit 0 and leave no process. Returns the gate's report. */
 async function gateRun(program: string, label: string, env: Record<string, string | undefined>) {
   const l = new Launch(program, label, { ...env, PLUXY_APP_TEST_INSTANCES: "1" });
   launches.push(l);
@@ -873,17 +723,15 @@ async function bundle() {
   const made = testPackage();
   if (!made) return;
   const exe = windows ? "pluxy-app-test.exe" : "pluxy-app-test";
-  // What the bundle is, read with the system's own tools.
   if (windows) {
-    // The program set: the program, and the core it comes with beside it.
     const files = readdirSync(made.bundle).sort();
     check(
       JSON.stringify(files) === JSON.stringify(SET_PARTS),
       `the folder bundle holds ${files.join(", ")}, not only the program set ${SET_PARTS.join(", ")}`,
     );
     check(made.program === join(made.bundle, exe), `the program ${made.program} is not the bundle's ${exe}`);
-    // The update is the second build's set as a .tar.gz, its parts at the top. Read with Windows'
-    // own tar: the one first on the runner's PATH (Git's GNU tar) takes `D:` for a remote host.
+    // Read with Windows' own tar: the one first on the runner's PATH (Git's GNU tar) takes `D:` for a
+    // remote host.
     const tar = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
     const read = run(tar, ["-tzf", made.update.payload]);
     check(read.status === 0, `${tar} could not list the update archive: ${read.out}`);
@@ -921,7 +769,6 @@ async function bundle() {
     "the update has no newer signed version",
   );
 
-  // The test package, from its bundle, with its trust profile: the gate passes.
   let p = makeProfile(TEST_ID);
   try {
     const home = privateHome(p);
@@ -942,8 +789,6 @@ async function bundle() {
   } finally {
     p.remove();
   }
-  // The same bundle with the profile in a HOME other users can use: refused (Windows: an access
-  // list letting Everyone change it; macOS: a mode letting others read it).
   p = makeProfile(TEST_ID);
   try {
     const home = privateHome(p);
@@ -967,7 +812,6 @@ async function bundle() {
   } finally {
     p.remove();
   }
-  // The same bundle, its HOME private but without the profile: refused.
   p = makeProfile(TEST_ID);
   try {
     const home = privateHome(p);
@@ -980,7 +824,6 @@ async function bundle() {
   } finally {
     p.remove();
   }
-  // The dev app (the normal identifier, no test trust compiled in) with the same profile: refused.
   p = makeProfile();
   try {
     const home = privateHome(p);
@@ -999,8 +842,6 @@ async function bundle() {
   }
 }
 
-/** A bundle of this system's kind around program, named for release: a folder holding
- * pluxy-app.exe (Windows), or pluxy.app with its Info.plist and Contents/MacOS/pluxy-app. */
 function releaseBundle(dir: string, program: string): string {
   mkdirSync(dir, { recursive: true });
   if (windows) {
@@ -1051,14 +892,11 @@ async function bundleReleaseGate() {
     if (made) {
       const renamed = join(dir, windows ? "candidate" : "candidate.app");
       if (windows) {
-        // The whole folder bundle: the program, and the core it comes with (bundled\).
         cpSync(made.bundle, renamed, { recursive: true });
       } else {
         const copied = run("ditto", [made.bundle, renamed]);
         if (copied.status !== 0) throw new Error(`ditto: ${copied.out}`);
       }
-      // Refused for what is in it, not its name: the test program's name (Windows), or the test
-      // identity in its Info.plist (macOS), each of which the gate reads first.
       gate(
         "the test package, renamed",
         [renamed],
@@ -1073,8 +911,6 @@ async function bundleReleaseGate() {
   }
 }
 
-/** The core the test package comes with (bundled-steps.ts), on its folder bundles (Windows) or
- * app bundles (macOS): a changeable copy is the bundle copied (with ditto on macOS). */
 async function bundledCore() {
   const made = testPackage();
   if (!made) return;
@@ -1100,8 +936,6 @@ async function bundledCore() {
       },
       profile: () => {
         const p = makeProfile(TEST_ID);
-        // Where the app keeps connection.json and its cores (lib.rs): on Windows the local
-        // application data, which WebView2 uses too.
         const secrets = windows ? join(process.env.LOCALAPPDATA as string, TEST_ID) : p.dir;
         return { env: p.env, secrets, cores: join(secrets, "cores"), remove: p.remove };
       },
@@ -1131,10 +965,6 @@ async function bundledCore() {
   }
 }
 
-// ---- the update -----------------------------------------------------------------------------
-
-/** The test core, `go run ./e2e/panelcore` (as dialogs.ts starts it): its address and key. It
- * runs until its stdin ends. */
 async function startCore(): Promise<{ proc: ChildProcess; base: string; key: string }> {
   const proc = spawn("go", ["run", "./e2e/panelcore"], {
     cwd: join(app, ".."),
@@ -1148,8 +978,7 @@ async function startCore(): Promise<{ proc: ChildProcess; base: string; key: str
   return { proc, ...JSON.parse(line) };
 }
 
-/** The test package's program with the bundle type an .msi gives it: tauri-bundler patches the
- * first __TAURI_BUNDLE_TYPE_VAR_UNK with the type's (`MSI`). */
+/** tauri-bundler patches the first __TAURI_BUNDLE_TYPE_VAR_UNK with the type's (`MSI`). */
 function patchedBundleType(program: string, kind: "MSI"): Buffer {
   const bytes = Buffer.from(readFileSync(program));
   const at = bytes.indexOf(Buffer.from("__TAURI_BUNDLE_TYPE_VAR_UNK"));
@@ -1165,12 +994,9 @@ async function update() {
   const exe = windows ? "pluxy-app-test.exe" : "pluxy-app-test";
   const p = makeProfile(TEST_ID);
   const root = mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), "pluxy-update-"));
-  // Windows: the app keeps its connection in its local folder, which makeProfile's remove takes.
   const local = windows ? join(process.env.LOCALAPPDATA as string, TEST_ID) : p.dir;
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
   let feed: ReturnType<typeof startUpdateFeed> | undefined;
-  // The trust profile's home: on Windows a folder of its own under the runner's temporary folder,
-  // removed below; on macOS the profile's own, removed with it.
   let home: string | undefined;
   try {
     if (windows && existsSync(local))
@@ -1179,16 +1005,11 @@ async function update() {
     const nonce = writeUpdaterTrust(home, made.updater_pubkey);
     const work = privateFolder(join(root, "work"));
 
-    // The installed test package, a copy in a folder of this user's: Windows, its folder bundle
-    // in a folder only this user (and SYSTEM and Administrators) may change; macOS, its app
-    // bundle in the profile's Applications folder, started by its real path.
     let installed: string;
     let program: string;
-    // macOS: the program by the path the bundle was put at, which goes through a link (the
-    // system's temporary folder is under /var, a link to /private/var): the "linked" refusal.
+    // The system's temporary folder is under /var, a link to /private/var.
     let linkedProgram = "";
     if (windows) {
-      // The folder bundle's program set: the folder is the installed copy.
       installed = join(ownFolder(join(root, "install")), basename(made.bundle));
       cpSync(made.bundle, installed, { recursive: true });
       program = join(installed, exe);
@@ -1207,7 +1028,6 @@ async function update() {
     const v1 = pinOf(installed);
     writeFileSync(join(work, "v1.sha256"), v1);
     const payload = readFileSync(made.update.payload);
-    // The new version's pin: the program set or the tree of the bundle the archive holds.
     const v2 = windows ? setDigest(made.update.bundle) : treeDigest(made.update.bundle);
     say(`installed ${installed}: v1 ${v1}, v2 ${v2}`);
 
@@ -1233,7 +1053,6 @@ async function update() {
       pubkey: made.updater_pubkey,
     });
     feed = served;
-    // Installers and elevation: never run by the app; each stand-in logs if it is.
     const stand = standIns(
       root,
       windows ? ["msiexec", "runas", "schtasks", "sc"] : ["osascript", "sudo", "installer", "authopen"],
@@ -1253,12 +1072,9 @@ async function update() {
     const refuse = async (refusal: Refusal, prog: string, e: Record<string, string>) =>
       add(await refusedLaunch({ refusal, program: prog, env: e, check, say, feed: served, unchanged }));
 
-    // No updater trust (no nonce); the first launch, which sets the feed.
     await refuse(NO_ROOTS, program, env);
 
-    // This system's crafted installs, each in a folder of its own.
     for (const refusal of REFUSALS[system]) {
-      // The installed bundle itself, started through the link on its path.
       if (refusal.case === "linked") {
         await refuse(refusal, linkedProgram, trusted);
         continue;
@@ -1273,7 +1089,6 @@ async function update() {
           writeFileSync(crafted, patchedBundleType(made.program, "MSI"));
         } else {
           copyFileSync(made.program, crafted);
-          // Everyone may change the bundle's folder (and, inherited, the program).
           const opened = run("icacls", [bundle, "/grant", "*S-1-1-0:(OI)(CI)M"]);
           if (opened.status !== 0) throw new Error(`icacls ${bundle}: ${opened.out}`);
         }
@@ -1291,8 +1106,6 @@ async function update() {
       await refuse(refusal, crafted, trusted);
     }
 
-    // macOS: the installed bundle started once by LaunchServices, as Finder or the Dock would:
-    // its provenance holds, and the update is offered.
     if (mac) {
       const out = join(root, "open.log");
       const args = ["-n", "-W", "--stdout", out, "--stderr", out];
@@ -1321,8 +1134,6 @@ async function update() {
     }
     check(stand.ran() === "", `an installer or elevation ran: ${stand.ran()}`);
 
-    // Windows: the update ended between two parts of the program set, then the earlier version
-    // started again on the mixed folder.
     if (windows) {
       const updates = join(local, "updates");
       let between: Record<string, unknown> | undefined;
@@ -1338,7 +1149,6 @@ async function update() {
         onStep: (name, v, child) => {
           if (name !== "update_between_parts") return;
           between = v;
-          // What the folder holds as the update waits there, read before it is ended.
           try {
             mixed = pinOf(installed);
           } catch (e) {
@@ -1367,8 +1177,6 @@ async function update() {
         `asides when the update was ended: ${asides.join(", ")}`,
       );
       check(existsSync(join(updates, "pending.json")), "the ended update left no pending.json");
-      // Launched by a spelling of its name in other case: the program's name in the set is the
-      // one the disk holds, not the launch's.
       const spelled = join(installed, exe.toUpperCase());
       const undone = await launchChain({
         label: "parts undone",
@@ -1397,7 +1205,6 @@ async function update() {
       );
     }
 
-    // The update route.
     add(
       await updateRoute({
         program,
@@ -1416,8 +1223,6 @@ async function update() {
     );
     checkSteps(check, system, seen);
     check(stand.ran() === "", `an installer or elevation ran: ${stand.ran()}`);
-    // Nothing an install made is left next to the installed copy (on Windows, in the set's
-    // folder).
     const left = readdirSync(windows ? installed : dirname(installed)).sort();
     check(
       JSON.stringify(left) === JSON.stringify(ownNames(installed)),
@@ -1446,16 +1251,12 @@ async function update() {
   }
 }
 
-/** sudo, never asking for a password (the runner has it without one); throws on failure. */
 function sudo(args: string[]): string {
   const r = run("sudo", ["-n", ...args]);
   if (r.status !== 0) throw new Error(`sudo ${args.join(" ")}: ${r.out}`);
   return r.out;
 }
 
-/** The refusals of the test package in /Applications (updater/applications.rs): an access list
- * entry the session adds to /Applications or to the bundle, the bundle given to root, and this
- * user taken out of admin. The reason each must give. */
 const IN_APPLICATIONS = {
   ruleA: /is not a folder of yours that only you can change, nor the stock Applications folder/,
   entry: /entry \d+ of its access list \(`ls -le` shows it\) lets another account change it or what is in it/,
@@ -1463,14 +1264,6 @@ const IN_APPLICATIONS = {
     /entry \d+ of its access list \(`ls -le` shows it\) lets another account change what is put in it/,
 };
 
-/** macOS: the test package in the stock /Applications, put there as an administrator would put it
- * with Finder (`ditto`, as this user: the bundle is this user's, in the user's own group): first the
- * facts the rule rests on, read with the system's tools; then the route (v1 to v2 and a confirmed
- * rollback, `applications` in update_native.rs), after which a folder of the update's naming that
- * this user put in /Applications is still there, the same folder, and /Applications holds the
- * same names as before; then the refusals and the admitted entries. The runner's account is an administrator with sudo
- * that asks no password (GitHub's macOS images); the runner is thrown away after the job, and
- * what is changed here is put back. */
 async function inApplications(o: {
   made: BundlePackage;
   feed: UpdateFeed;
@@ -1483,7 +1276,6 @@ async function inApplications(o: {
   const apps = "/Applications";
   const user = run("id", ["-un"]).out;
   const member = () => run("dseditgroup", ["-o", "checkmember", "-m", user, "admin"]).out;
-  // The facts no Apple document settles, as this runner shows them.
   say(`/Applications, ls -lde: ${run("ls", ["-lde", apps]).out}`);
   say(`/Applications, ls -ldO: ${run("ls", ["-ldO", apps]).out}`);
   say(`/System/Volumes/Data: ${run("stat", ["-f", "%Su %Sg %Lp", "/System/Volumes/Data"]).out}`);
@@ -1509,8 +1301,6 @@ async function inApplications(o: {
     if (copied.status !== 0) throw new Error(`ditto: ${copied.out}`);
     say(`the bundle in /Applications: ${run("ls", ["-lde", installed]).out}`);
     check(pinOf(installed) === o.v1, "the bundle copied into /Applications is not v1");
-    // A folder of the user's, named as the updater named its staging folders before, which
-    // another administrator could rename one of the user's folders to: it must stay.
     mkdirSync(decoy);
     writeFileSync(join(decoy, "theirs"), "x");
     const decoyId = statSync(decoy).ino;
@@ -1536,9 +1326,8 @@ async function inApplications(o: {
     };
     const program = join(installed, "Contents", "MacOS", "pluxy-app-test");
 
-    // The route. Whether macOS lets this ad-hoc signed app replace itself in /Applications
-    // without a prompt (App Management) shows here: a blocked swap fails the update with its
-    // error, which the stage reports carry.
+    // Whether macOS lets this ad-hoc signed app replace itself in /Applications without a prompt (App
+    // Management) shows here.
     const downloads = o.feed.downloads();
     const r = await launchChain({
       label: "applications",
@@ -1575,7 +1364,6 @@ async function inApplications(o: {
     check(r.step("update_applications_done").length === 1, "applications: the route did not finish");
     check(pinOf(installed) === o.v1, "applications: the copy installed at the end is not v1");
     check(o.feed.downloads() === downloads + 1, "applications: v2 was not downloaded once");
-    // Nothing was listed, made or removed in /Applications but the bundle's own entry.
     check(
       existsSync(decoy) &&
         statSync(decoy).ino === decoyId &&
@@ -1589,12 +1377,10 @@ async function inApplications(o: {
     );
     check(o.stand.ran() === "", `applications: an installer or elevation ran: ${o.stand.ran()}`);
 
-    // The refusals, each before any download, the bundle unchanged.
     const unchanged = () => pinOf(installed) === o.v1;
     const refuse = async (c: Refusal) =>
       refusedLaunch({ refusal: c, program, env, check, say, feed: o.feed, unchanged });
     const withEntry = async (on: string, entry: string, c: Refusal, during?: () => void) => {
-      // /Applications is root's; the bundle is this user's.
       const add =
         on === apps
           ? sudo
@@ -1627,7 +1413,6 @@ async function inApplications(o: {
       "group:wheel allow add_file",
       rule("wheel entry", "wheel-entry", IN_APPLICATIONS.entry),
     );
-    // An inherit-only entry: whether it reaches what is copied in later is recorded too.
     await withEntry(
       apps,
       "group:staff allow write,file_inherit,only_inherit",
@@ -1667,8 +1452,6 @@ async function inApplications(o: {
       sudo(["chown", user, installed]);
     }
 
-    // Admitted: entries for root and admin, whatever they allow, and a deny entry, read through
-    // the same calls: the update is offered.
     const admittedEntries = [
       "user:root allow add_file,delete_child",
       "group:admin allow add_file,add_subdirectory,delete_child",
@@ -1694,10 +1477,6 @@ async function inApplications(o: {
       for (const entry of admittedEntries) sudo(["chmod", "-a", entry, apps]);
     }
 
-    // Last: this user out of admin, with the bundle another account's (as one an administrator
-    // put there): the administrators' message, whoever owns the bundle. Only the rule's message
-    // is checked: processes started before still carry the group, so the kernel would still let
-    // this session's processes write.
     sudo(["dseditgroup", "-o", "edit", "-d", user, "-t", "user", "admin"]);
     sudo(["chown", "root", installed]);
     try {
@@ -1723,10 +1502,6 @@ async function inApplications(o: {
   }
 }
 
-// ---- the install (macOS: the disk image) ----------------------------------------------------
-
-/** The test package's disk image attached as a person's double-click attaches it (no Finder
- * window opened): its volume's mount point and kind, as hdiutil reports them. */
 function attach(image: string): { mount: string; kind: string } {
   const r = spawnSync("hdiutil", ["attach", "-noautoopen", "-plist", image], { encoding: "utf8" });
   if (r.status !== 0) throw new Error(`hdiutil attach ${image}: ${r.stdout ?? ""}${r.stderr ?? ""}`);
@@ -1745,9 +1520,6 @@ function attach(image: string): { mount: string; kind: string } {
   return { mount: e["mount-point"] as string, kind: e["volume-kind"] ?? "" };
 }
 
-/** The refusal of the app run from its mounted disk image: its folder (the volume's root) is on
- * the image's HFS+ volume, which cannot swap a bundle (updater/app.rs, `swap_volume`). Not any
- * refusal: this one, for this folder. */
 const fromImage = (mount: string): Refusal => ({
   label: "from the disk image",
   case: "dmg",
@@ -1756,24 +1528,11 @@ const fromImage = (mount: string): Refusal => ({
   ),
 });
 
-/** A command's exit and output on one line, for the log. */
 function recorded(cmd: string, args: string[]): string {
   const r = run(cmd, args);
   return `exit ${r.status}: ${r.out.replaceAll("\n", " | ").slice(0, 1500)}`;
 }
 
-/** macOS: the disk image (package.ts test) attached; its volume holds the test package's bundle,
- * the same tree, and the link to /Applications a person drags it onto; the bundle copied out of
- * it, as Finder copies (`ditto`), into the stock /Applications and into ~/Applications (the
- * runner user's own); from each, the copy starts, updates itself to the signed newer version and
- * rolls back (the `applications` route, update_native.rs), nothing else in the folder changing;
- * the bundle run from the mounted image is refused for its volume, not APFS, before any download;
- * `spctl` and `syspolicy_check` say what they say of the bundle and the image (recorded, not
- * judged: the image is built here, unsigned and never quarantined, so Gatekeeper's first open is
- * a release check); the image detaches. Last, the login item of the copy in ~/Applications
- * outlives the bundle: once the bundle is deleted, its LaunchAgent stays, naming a program that
- * is gone, and what launchd does with it at the next login (bootstrapping it into this user's
- * graphical domain, as a login does) is recorded. */
 async function dmgInstall() {
   const made = testPackage();
   if (!made) return;
@@ -1797,7 +1556,6 @@ async function dmgInstall() {
   let feed: UpdateFeed | undefined;
   let loaded = "";
   try {
-    // /Applications takes an administrator (updater/applications.rs); the runner's account is one.
     const member = () => run("dseditgroup", ["-o", "checkmember", "-m", user, "admin"]).out;
     if (!member().startsWith("yes")) {
       sudo(["dseditgroup", "-o", "edit", "-a", user, "-t", "user", "admin"]);
@@ -1805,7 +1563,6 @@ async function dmgInstall() {
     }
     check(member().startsWith("yes"), `${user} is not in admin: ${member()}`);
 
-    // 1. Attach the image.
     const attached = attach(made.dmg);
     mount = attached.mount;
     const at = mount;
@@ -1818,8 +1575,6 @@ async function dmgInstall() {
       }`,
     );
 
-    // 2. What the volume holds: the bundle, the same tree as the test package's, and the link to
-    // /Applications.
     say(`the volume holds: ${readdirSync(at).sort().join(", ")}; ${run("ls", ["-lde", at]).out}`);
     const link = join(at, "Applications");
     const linkStat = lstatSync(link, { throwIfNoEntry: false });
@@ -1833,7 +1588,6 @@ async function dmgInstall() {
     say(`the bundle in the image: ${run("ls", ["-lde", inImage]).out}; tree ${imaged}`);
     check(imaged === v1, `the image's ${name} is ${imaged}, not the test package's bundle ${v1}`);
 
-    // 3. Copied out, as Finder copies, into /Applications and ~/Applications.
     if (madeHomeApps) mkdirSync(homeApps);
     say(`~/Applications: ${run("ls", ["-lde", homeApps]).out}${madeHomeApps ? " (made here)" : ""}`);
     for (const f of folders) {
@@ -1844,7 +1598,6 @@ async function dmgInstall() {
       check(pinOf(dest) === v1, `the copy in ${f} is not the image's bundle`);
     }
 
-    // 4. From each: start, update, roll back.
     const work = privateFolder(join(root, "work"));
     writeFileSync(join(work, "v1.sha256"), v1);
     const v2 = treeDigest(made.update.bundle);
@@ -1931,8 +1684,6 @@ async function dmgInstall() {
       last = { p, env };
     }
 
-    // 5. The bundle run from the mounted image (on the last profile, whose feed is set): refused
-    // for its volume, before any download.
     if (last) {
       await refusedLaunch({
         refusal: fromImage(at),
@@ -1945,7 +1696,6 @@ async function dmgInstall() {
       });
     }
 
-    // What Gatekeeper's tools say of the copy in /Applications and of the image: information.
     const installedApp = join("/Applications", name);
     say(`spctl, the bundle: ${recorded("spctl", ["--assess", "--type", "execute", "-vv", installedApp])}`);
     say(
@@ -1957,13 +1707,11 @@ async function dmgInstall() {
       );
     else say("syspolicy_check: not on this system (macOS 14 and later have it)");
 
-    // 6. Detach.
     const detached = run("hdiutil", ["detach", at]);
     say(`hdiutil detach: exit ${detached.status}: ${detached.out}`);
     check(detached.status === 0 && !existsSync(at), `the image did not detach: ${detached.out}`);
     if (!existsSync(at)) mount = undefined;
 
-    // 7. The login item of the copy in ~/Applications, after the bundle is deleted.
     const p = last?.p;
     if (!p) return;
     const copy = join(realpathSync(homeApps), name);
@@ -1987,8 +1735,7 @@ async function dmgInstall() {
     say(
       `login item after the bundle is deleted: ${plist} stays, running ${JSON.stringify(existsSync(plist) ? args() : [])}`,
     );
-    // What a login does with it: launchd loads the user's LaunchAgents into the graphical domain
-    // and runs those that run at load.
+    // launchd loads the user's LaunchAgents into the graphical domain and runs those that run at load.
     const domain = `gui/${process.getuid?.() ?? 0}`;
     if (run("launchctl", ["print", domain]).status !== 0) {
       skip(
@@ -2021,17 +1768,12 @@ async function dmgInstall() {
   }
 }
 
-// ---- the install (Windows: the per-user setup program) ---------------------------------------
-
-/** The setup's uninstall entry for the test product (Tauri's NSIS template: per user, HKCU). */
 const UNINSTALL_KEY = `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${TEST_PRODUCT}`;
-/** The same entry machine-wide, in either registry view: a per-user setup writes neither. */
 const MACHINE_UNINSTALL_KEYS = [
   `HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${TEST_PRODUCT}`,
   `HKLM\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${TEST_PRODUCT}`,
 ];
 
-/** A registry value's data as reg prints it, or undefined when the key or the value is not there. */
 function regValue(key: string, name: string): string | undefined {
   const q = run("reg", ["query", key, "/v", name]);
   if (q.status !== 0) return undefined;
@@ -2041,21 +1783,18 @@ function regValue(key: string, name: string): string | undefined {
 
 const regKeyExists = (key: string) => run("reg", ["query", key]).status === 0;
 
-/** Where the setup records the folder it installed into, which a later setup installs into again
- * and the uninstaller keeps (the template's MANUPRODUCTKEY, `Software\<manufacturer>\<product>`;
- * with no publisher set the manufacturer is the identifier's second part). */
+/** The template's MANUPRODUCTKEY, `Software\<manufacturer>\<product>`; with no publisher set the manufacturer
+ * is the identifier's second part. */
 const SETUP_RECORD = `HKCU\\Software\\pluxy\\${TEST_PRODUCT}`;
 
-/** Runs the setup program silently; its exit code and what it wrote. */
 function runSetup(setup: string) {
   const r = spawnSync(setup, ["/S"], { encoding: "utf8", timeout: 300_000 });
   return { status: r.status, out: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() };
 }
 
-/** Runs the setup's uninstaller silently, as NSIS runs it itself: a copy outside the folder, told
- * the folder with `_?=` (the last argument, unquoted), so this waits for it and gets its exit code.
- * The folder's own uninstall.exe started there would copy itself to a temporary folder, start that
- * copy and exit at once. */
+/** As NSIS runs it itself: a copy outside the folder, told the folder with `_?=` (the last argument,
+ * unquoted). The folder's own uninstall.exe started there would copy itself to a temporary folder, start
+ * that copy and exit at once. */
 function runUninstaller(folder: string) {
   const dir = mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), "pluxy-un-"));
   try {
@@ -2072,8 +1811,7 @@ function runUninstaller(folder: string) {
   }
 }
 
-/** The execution level a program's manifest asks for, read from its bytes (NSIS embeds the
- * manifest as plain text), and whether it names a higher one anywhere. */
+/** NSIS embeds the manifest as plain text. */
 function executionLevel(program: string): { level?: string; higher: boolean } {
   const text = readFileSync(program).toString("latin1");
   return {
@@ -2082,10 +1820,7 @@ function executionLevel(program: string): { level?: string; higher: boolean } {
   };
 }
 
-/** The shortcuts named for the test product: on the user's desktop and in the user's Start menu,
- * and the machine-wide ones (the Public desktop, the all-users Start menu); and the two places a
- * silent install puts the user's (Tauri's template: `$DESKTOP` and `$SMPROGRAMS`, no Start menu
- * folder set). */
+/** Tauri's template: `$DESKTOP` and `$SMPROGRAMS`, no Start menu folder set. */
 function shortcuts(): { user: string[]; machine: string[]; expected: string[] } {
   const r = powershell(
     "$d = [Environment]::GetFolderPath('Desktop'); $s = [Environment]::GetFolderPath('Programs'); " +
@@ -2113,10 +1848,7 @@ function shortcuts(): { user: string[]; machine: string[]; expected: string[] } 
   };
 }
 
-/** What Windows will rename or delete at the next restart under folder (NSIS's /REBOOTOK
- * fallback, MoveFileEx with MOVEFILE_DELAY_UNTIL_REBOOT, writes these machine-wide), or "".
- * Throws when the value cannot be read for any reason other than its absence: the session cannot
- * tell then. */
+/** NSIS's /REBOOTOK fallback, MoveFileEx with MOVEFILE_DELAY_UNTIL_REBOOT, writes these machine-wide. */
 function restartDeletes(folder: string): string {
   const q = run("reg", [
     "query",
@@ -2134,7 +1866,6 @@ function restartDeletes(folder: string): string {
     .join("; ");
 }
 
-/** Folders a machine-wide install would have made. */
 const machineFolders = () =>
   [process.env.ProgramFiles, process.env["ProgramFiles(x86)"]]
     .filter((d): d is string => Boolean(d))
@@ -2169,7 +1900,6 @@ async function install() {
   let outside: string | undefined;
   const runCommand = `"${program}" --autostart`;
   try {
-    // 1. Install, silently, as this user.
     const before = shortcuts();
     check(
       before.user.length === 0 && before.machine.length === 0,
@@ -2179,7 +1909,6 @@ async function install() {
     say(`setup /S: exit ${installed.status}${installed.out ? `: ${installed.out}` : ""}`);
     check(installed.status === 0, `the setup exited with ${installed.status}: ${installed.out}`);
 
-    // 2. Where it went, and nothing machine-wide.
     const files = existsSync(folder) ? readdirSync(folder).sort() : [];
     check(
       JSON.stringify(files) === JSON.stringify([...SET_PARTS, "uninstall.exe"].sort()),
@@ -2233,9 +1962,6 @@ async function install() {
       placed.user.every((s) => s.toLowerCase().startsWith(`${profile}\\`)),
       `shortcuts outside the user's profile: ${placed.user.join(", ")}`,
     );
-    // No elevation: the setup's manifest asks to run as the user who started it, and so does the
-    // uninstaller it wrote (the runner's user is an administrator with UAC off, so running is not
-    // proof of that by itself).
     for (const prog of [setup, join(folder, "uninstall.exe")]) {
       const level = existsSync(prog) ? executionLevel(prog) : { higher: true };
       say(`${basename(prog)}: requestedExecutionLevel ${level.level}`);
@@ -2244,8 +1970,6 @@ async function install() {
         `${prog} asks for ${JSON.stringify(level)}, not asInvoker alone`,
       );
     }
-    // The setup's copy of the program carries the bundle type it patched in (the app reads it
-    // below, at its first stage).
     check(
       existsSync(program) && readFileSync(program).includes(Buffer.from("__TAURI_BUNDLE_TYPE_VAR_NSS")),
       `${program} does not carry the setup's bundle type`,
@@ -2253,7 +1977,6 @@ async function install() {
     const acl = run("icacls", [folder]);
     say(`the install folder's access list: ${acl.out.replace(/\s+/g, " ").slice(0, 600)}`);
 
-    // 3. The installed app: its login item turned on, through its own command.
     const enabled = await stage(p, "enable", [], [program]);
     check(
       enabled.code === 0 && enabled.report,
@@ -2265,9 +1988,6 @@ async function install() {
       `enable: the Run value is ${JSON.stringify(runValue)}, not ${runCommand}`,
     );
 
-    // 4. The installed copy updates itself in place to 0.2.0 and rolls back, its uninstall entry's
-    // version following each version that accepts itself. The updater refuses a copy whose program
-    // or folder others could change (win_acl), so an update that installs shows the folder passed.
     home = privateHome(p);
     const nonce = writeUpdaterTrust(home, made.updater_pubkey);
     const work = privateFolder(join(root, "work"));
@@ -2304,7 +2024,6 @@ async function install() {
       PLUXY_APP_TEST_FEED: served.url,
       PLUXY_APP_TEST_FEED_CA: served.ca,
     };
-    // The first launch sets the feed (without updater trust, so it is refused an update).
     await refusedLaunch({
       refusal: NO_ROOTS,
       program,
@@ -2343,8 +2062,6 @@ async function install() {
       JSON.stringify(display) === JSON.stringify(wantDisplay),
       `the uninstall entry's DisplayVersion at each stage was ${JSON.stringify(display)}, not ${JSON.stringify(wantDisplay)}`,
     );
-    // The setup's program reads as installed by the setup; the update's program, as built, reads as
-    // a folder bundle; the rollback (and the put-back of the refused update) bring the setup's back.
     const wantType = { first: "Nsis", refused: "Nsis", updated: null, "rolled-back": "Nsis" };
     check(
       JSON.stringify(bundleType) === JSON.stringify(wantType),
@@ -2356,7 +2073,6 @@ async function install() {
       "the uninstall entry's InstallLocation changed",
     );
 
-    // 5. The setup, run again while the app runs, refuses and leaves it running.
     running = new Launch(program, "running", { ...p.env, PLUXY_APP_TEST_INSTANCES: "1" });
     launches.push(running);
     const up = await running.next("up", UP_MS);
@@ -2383,7 +2099,6 @@ async function install() {
       "the refused setup changed the uninstall entry's version",
     );
 
-    // 6. The uninstaller, run while the app runs, refuses and leaves it running.
     const refusedUninstall = runUninstaller(folder);
     say(`uninstall /S while the app runs: exit ${refusedUninstall.status}: ${refusedUninstall.out}`);
     check(
@@ -2409,17 +2124,12 @@ async function install() {
     );
     check(regKeyExists(UNINSTALL_KEY), "the refused uninstaller removed the uninstall entry");
 
-    // 7. Quit, then uninstall: no folder, no login item and nothing Task Manager kept for it, no
-    // uninstall entry or shortcut; the app's data stays. What the app itself leaves in the folder,
-    // which the uninstaller (the first version's) does not know, goes too: an update's staging
-    // folder and asides, and a file of a later version in bundled\.
     running.send("quit");
     const quit = await running.exitWithin(60_000);
     check(quit === 0, `quit exited with ${quit}: ${running.dump()}`);
     running = undefined;
-    // The setup also refuses while another program of the app's in the folder runs: pluxy.exe, or
-    // a program an interrupted update set aside. Each is a copy of Windows' ping, which runs until
-    // it is ended, under that name.
+    // The setup also refuses while another program of the app's in the folder runs. Each is a copy of
+    // Windows' ping, which runs until it is ended, under that name.
     const ping = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "PING.EXE");
     const core0 = readFileSync(join(folder, "pluxy.exe"));
     for (const name of ["pluxy.exe", ".pluxy-old-0123456789abcdef-pluxy-app-test.exe"]) {
@@ -2455,7 +2165,6 @@ async function install() {
       mkdirSync(dirname(f), { recursive: true });
       writeFileSync(f, "left by the app\n");
     }
-    // Task Manager's mark for the item (on: an even first byte).
     const mark = run("reg", [
       "add",
       APPROVED_KEY,
@@ -2496,8 +2205,6 @@ async function install() {
       `the app's data was removed: ${p.dir} ${existsSync(p.dir)}, ${local} ${existsSync(local)}`,
     );
 
-    // 8. Junctions to a folder outside, inside bundled\ and inside an update's leftover folder:
-    // uninstalling removes the junctions, not what they point to.
     const reinstalled = runSetup(setup);
     check(reinstalled.status === 0, `the second setup exited with ${reinstalled.status}: ${reinstalled.out}`);
     outside = mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), "pluxy-outside-"));
@@ -2536,14 +2243,11 @@ async function install() {
       if (proc.exitCode === null) await new Promise((r) => proc.once("exit", r));
     }
     await Bun.sleep(500);
-    // What the run made outside the profile, if a check above stopped it early.
     if (existsSync(join(folder, "uninstall.exe"))) runUninstaller(folder);
     if (existsSync(folder)) removeWhenFree(folder, local);
     run("reg", ["delete", RUN_KEY, "/v", TEST_ID, "/f"]);
     run("reg", ["delete", APPROVED_KEY, "/v", TEST_ID, "/f"]);
     run("reg", ["delete", UNINSTALL_KEY, "/f"]);
-    // The setup's record of where it installed, which its uninstaller keeps, and its manufacturer's
-    // key once that is empty.
     run("reg", ["delete", SETUP_RECORD, "/f"]);
     const maker = SETUP_RECORD.slice(0, SETUP_RECORD.lastIndexOf("\\"));
     const left = run("reg", ["query", maker]);
@@ -2556,8 +2260,6 @@ async function install() {
     p.remove();
   }
 }
-
-// ---- the run --------------------------------------------------------------------------------
 
 async function main() {
   const sessions: [string, () => Promise<void>][] = [

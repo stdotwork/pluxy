@@ -1,34 +1,3 @@
-// Fixtures for the native test's check of the Claude Desktop setup and launcher
-// (src-tauri/src/claude_desktop_native.rs), the shared acceptance flow of an integration:
-//
-// - pluxy/claude-desktop (next/app-tools/claude-desktop, which run.ts builds) and pluxy/execution
-//   (the real execution program), packed with their own manifests into signed curated packages;
-// - in the run's HOME, no Claude Desktop third-party folder `~/.config/Claude-3p` yet; the files
-//   the check puts there once the tool has created it: `claude_desktop_config.json` with the
-//   person's earlier sign-in choice (1p) and a preference this check knows nothing of, and what
-//   Claude Desktop saves in its library (`_meta.json` naming the person's own gateway
-//   configuration, a hybrid pointer and a key this check knows nothing of, and that configuration
-//   itself); beside it the standard app's `~/.config/Claude/claude_desktop_config.json` (their MCP
-//   servers) and `~/.config/Claude/config.json` (holding a login canary), which no step may touch;
-// - a stow layout: `~/.config/claude-desktop-stow/claude_desktop_config.json` is a relative link to
-//   `~/dotfiles/claude-desktop/claude_desktop_config.json` (mode 0640), beside `keep.json` and a
-//   `configLibrary` folder holding a gateway profile of pluxy's ID left readable to all (mode 0644,
-//   as an older tool might have written it);
-// - a chezmoi-style root: `~/.claude-desktop-root` is an absolute link to the empty folder
-//   `~/.local/share/chezmoi/private_dot_config/private_Claude-3p`, which has no `configLibrary`;
-// - files Claude Desktop would not take: `~/unknown/Claude-3p` (its `_meta.json` entries are not a
-//   list), `~/broken/Claude-3p` (its `claude_desktop_config.json` has a comment);
-// - bin/ goes first on the app's PATH: `claude-desktop`, a shell script that records its arguments,
-//   folder and environment in records/; override/claude-desktop is another copy, for the executable
-//   override.
-//
-// expect.json holds what the check compares with, written out by hand here, never worked out by
-// the package's code: the paths, the link texts and every file's bytes after each step, with
-// `@KEY@` where the key goes. keys.json holds the key the check types into native key entry and
-// the upstream key of the login account its core alias step adds to the app's core, both made here
-// at random. When the package has not been built (its program or manifest is missing), the
-// registry does not list it and the check fails at its first step, installing it.
-
 import { generateKeyPairSync, type KeyObject, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -37,33 +6,23 @@ import { index, type Package, pack } from "./routing";
 
 export const CLAUDE_DESKTOP = "pluxy/claude-desktop";
 
-/** pluxy's configuration in Claude Desktop's configuration library. */
 const ID = "00000000-0000-4000-8000-000000831700";
-/** The person's own gateway configuration, and one they add later. */
 const OTHER = "3f9b6c2e-8d41-4a7f-9b0e-5c2d7a1e6f40";
 const THIRD = "b7e2a9d4-1c6f-4e83-a5b0-9d8c7f6e5a41";
 
 export interface ClaudeDesktop {
-  /** The registries file the app's config should hold. */
   registries: { name: string; url: string }[];
-  /** PLUXY_TEST_TRUST_NONCE for the app: the marker's nonce. */
   nonce: string;
-  /** The key and the login canary: neither may show in the app's output. */
   canaries: string[];
-  /** The folder to put first on the app's PATH. */
   bin: string;
 }
 
-/** Writes bytes to path, making its folder, with mode. */
 function put(path: string, bytes: string, mode = 0o644) {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, bytes);
   chmodSync(path, mode);
 }
 
-/** A stand-in program: records its arguments (one per line), its folder and its environment in
- * records/<name>.*, then `done`.
- * `--version` only prints a version and records nothing: core's setup scan asks it. */
 function standIn(path: string, records: string, name: string) {
   const r = (x: string) => `'${join(records, `${name}.${x}`)}'`;
   put(
@@ -79,9 +38,6 @@ env > ${r("env")}
   );
 }
 
-/** The values every apply in the check gives, as the window would send them (with `targets` and
- * `key` added by the check): a Claude model as it is, a non-Claude model under an alias the core
- * serves (with 1M), and another Claude model. */
 const SETTINGS = {
   base_url: "http://127.0.0.1:41999",
   models: [
@@ -91,7 +47,6 @@ const SETTINGS = {
   ],
 };
 
-/** The gateway profile an apply of SETTINGS writes into a library that had none, by hand. */
 const PROFILE =
   "{\n" +
   '  "inferenceProvider": "gateway",\n' +
@@ -124,13 +79,10 @@ const PROFILE =
   "  ]\n" +
   "}\n";
 
-/** `_meta.json` as an apply writes it into a library that had none. */
 const META_NEW = `{\n  "appliedId": "${ID}",\n  "entries": [\n    {\n      "id": "${ID}",\n      "name": "pluxy"\n    }\n  ]\n}\n`;
 
-/** `claude_desktop_config.json` as an apply writes it where there was none. */
 const DEPLOYMENT_NEW = '{\n  "deploymentMode": "3p"\n}\n';
 
-/** The files and links in home, and what the check expects of them, by hand. */
 function configs(home: string, login: string) {
   const threep = join(home, ".config", "Claude-3p");
   const library = join(threep, "configLibrary");
@@ -150,7 +102,6 @@ function configs(home: string, login: string) {
     '{\n  "deploymentMode": "1p",\n  "preferences": {\n    "menuBarEnabled": false\n  }\n}\n';
   const standardBytes = '{\n  "mcpServers": {}\n}\n';
   const loginBytes = `{"oauth:tokenCache":"${login}"}\n`;
-  // What Claude Desktop saves in the library once the person sets up their own gateway there.
   const metaOriginal =
     `{\n  "appliedId": "${OTHER}",\n  "entries": [\n    {\n      "id": "${OTHER}",\n      "name": "Work gateway"\n    }\n  ],\n` +
     '  "hybridPointer": {\n    "bootstrapUrl": "https://config.example.invalid"\n  },\n' +
@@ -214,30 +165,21 @@ function configs(home: string, login: string) {
       stow_profile: stowProfile,
       unknown_meta: unknownMeta,
       broken: brokenBytes,
-      // The earlier sign-in choice becomes 3p, the preference stays; the person's own
-      // configuration stays listed, the hybrid pointer goes (it would win over appliedId), the key
-      // the check does not know keeps its digits.
       deployment_applied:
         '{\n  "deploymentMode": "3p",\n  "preferences": {\n    "menuBarEnabled": false\n  }\n}\n',
       profile_applied: PROFILE,
       meta_applied: metaApplied,
-      // The person's edit of the applied deployment file: their preference.
       edited_preference: ['"menuBarEnabled": false', '"menuBarEnabled": true'],
-      // The applied index broken (a comment): Claude Desktop would not take it.
       broken_meta: ['  "futureKey"', '  // broken\n  "futureKey"'],
       // Claude Desktop sealing the key in place at its next launch (its keystore).
       sealed: [
         '"inferenceGatewayApiKey": "@KEY@"',
         '"inferenceGatewayApiKey": "pluxy-sealed-v1:AAAAfixture"',
       ],
-      // The person adding a configuration of their own in Claude Desktop's window.
       added_entry: [
         `      "name": "pluxy"\n    }`,
         `      "name": "pluxy"\n    },\n    {\n      "id": "${THIRD}",\n      "name": "Personal"\n    }`,
       ],
-      // Clear after those three: the sign-in choice comes back, the preference stays; the profile
-      // (untouched but for the sealing) goes; appliedId comes back, pluxy's entry goes and the
-      // person's new one stays, the hybrid pointer comes back (last, after the keys the file has).
       deployment_cleared:
         '{\n  "deploymentMode": "1p",\n  "preferences": {\n    "menuBarEnabled": true\n  }\n}\n',
       meta_cleared:
@@ -246,14 +188,10 @@ function configs(home: string, login: string) {
         '  "futureKey": 12345678901234567890,\n' +
         '  "hybridPointer": {\n    "bootstrapUrl": "https://config.example.invalid"\n  }\n}\n',
       stow_applied: '{\n  "deploymentMode": "3p"\n}\n',
-      // The profile left readable to all, applied: its own key first, then pluxy's.
       stow_profile_applied: `{\n  "coworkEgressAllowedHosts": [\n    "*"\n  ],\n${PROFILE.slice(2)}`,
-      // Files the stow and root cases create, the library having none.
       meta_new: META_NEW,
       deployment_new: DEPLOYMENT_NEW,
     },
-    // The backup browser's step, from the cleared files: the person's edit after a Manual Backup
-    // and the change a restore of it shows (a setting's name, never its value).
     backups: {
       edit: ['"menuBarEnabled": true', '"menuBarEnabled": "pluxy-backup-canary"'],
       diff: [{ path: ["preferences", "menuBarEnabled"], restore: "changes" }],
@@ -262,7 +200,6 @@ function configs(home: string, login: string) {
   };
 }
 
-/** The package whose manifest is at manifest and program at program, to pack, when both exist. */
 function packed(manifest: string, program: string): [Package, string] | undefined {
   if (!existsSync(manifest) || !existsSync(program)) return undefined;
   const m = JSON.parse(readFileSync(manifest, "utf8"));
@@ -277,9 +214,6 @@ function packed(manifest: string, program: string): [Package, string] | undefine
   ];
 }
 
-/** Builds the fixtures in root and the files in home (the app's HOME): tool and toolManifest
- * (the built pluxy/claude-desktop and its pluxy-extension.json), execution and executionManifest
- * likewise. */
 export function buildClaudeDesktopFixtures(
   root: string,
   home: string,
@@ -309,7 +243,6 @@ export function buildClaudeDesktopFixtures(
 
   const key = `pluxy-claude-desktop-key-${randomBytes(16).toString("hex")}`;
   const login = `pluxy-claude-desktop-login-${randomBytes(16).toString("hex")}`;
-  // The upstream key of the login account the core alias step adds to the app's core.
   const account = `pluxy-claude-desktop-account-${randomBytes(16).toString("hex")}`;
   writeFileSync(join(root, "keys.json"), JSON.stringify({ key, account }));
   writeFileSync(
