@@ -1426,16 +1426,20 @@ fn reserved(id: &str, roots: &dyn Roots) -> Option<String> {
     })
 }
 
-fn unpack(archive: &[u8], dest: &Path) -> Result<BTreeSet<String>, String> {
-    private_dir(dest)?;
-    let policy = crate::archive::Policy {
+fn archive_policy() -> crate::archive::Policy {
+    crate::archive::Policy {
         subject: "the package archive",
         max_entries: MAX_ENTRIES,
-        max_unpacked: MAX_UNPACKED + (MAX_ENTRIES as u64 + 16) * 1536,
+        max_stream: MAX_UNPACKED + (MAX_ENTRIES as u64 + 16) * 1536,
+        max_file_bytes: MAX_UNPACKED,
         windows_names: true,
         modes: crate::archive::Modes::ReadOnly,
-    };
-    let files = crate::archive::unpack(archive, dest, &policy, |_, _| Ok(()))?;
+    }
+}
+
+fn unpack(archive: &[u8], dest: &Path) -> Result<BTreeSet<String>, String> {
+    private_dir(dest)?;
+    let files = crate::archive::unpack(archive, dest, &archive_policy(), |_, _| Ok(()))?;
     freeze(dest, false)?;
     Ok(files
         .into_iter()
