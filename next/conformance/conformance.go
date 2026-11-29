@@ -143,7 +143,8 @@ type Target struct {
 	Configured func(t *testing.T) json.RawMessage
 	// Closed, when set, reports whether the extension has seen core close its attach connection,
 	// as the fixture can read it (with the Go SDK: the context Configure got has ended). The
-	// attach check then waits for it while a drained extension still serves its calls.
+	// attach check's close check waits for it while a drained extension still serves its calls,
+	// and is skipped without it.
 	Closed func(t *testing.T) bool
 }
 
@@ -1197,29 +1198,7 @@ func (k *kit) attach(t *testing.T) {
 	if info := k.start(t).Info(); !host.Attaches(info) {
 		t.Skipf("the extension does not list %s with protocol 0.%d or later", protocol.OpAttach, host.AttachMinor)
 	}
-	prepare := func(t *testing.T) *host.Managed {
-		t.Helper()
-		start := time.Now()
-		g, err := host.Prepare(k.target.Manifest, 1, host.DefaultPolicy(), k.options(t))
-		if err != nil {
-			t.Fatalf("starting the extension with its attach connection: %v", err)
-		}
-		t.Cleanup(g.Stop)
-		if took := time.Since(start); took > wait {
-			t.Errorf("the start with attach took %s", took)
-		}
-		return g
-	}
-	generates := func(t *testing.T, g *host.Managed) {
-		t.Helper()
-		setup := k.target.Prepare(t, ScenarioText)
-		s := g.Generate(context.Background(), setup.Account, request(false))
-		defer s.Close()
-		evs := collect(t, s)
-		if last := evs[len(evs)-1]; last.Type != llm.EventFinish {
-			t.Errorf("a call ended with %s", jsonString(last))
-		}
-	}
+	prepare, generates := k.prepareAttached, k.generatesAttached
 	t.Run("ready", func(t *testing.T) {
 		g := prepare(t)
 		if st := g.Status(); st.State != host.StateActive {
@@ -1253,33 +1232,61 @@ func (k *kit) attach(t *testing.T) {
 			t.Errorf("after configure frames: %+v; want it still active, with no restart", st)
 		}
 	})
-	t.Run("close", func(t *testing.T) {
-		g := prepare(t)
-		if !g.Acquire() {
-			t.Fatal("no lease on a new generation")
+	t.Run("close", k.attachClose)
+}
+
+func (k *kit) prepareAttached(t *testing.T) *host.Managed {
+	t.Helper()
+	start := time.Now()
+	g, err := host.Prepare(k.target.Manifest, 1, host.DefaultPolicy(), k.options(t))
+	if err != nil {
+		t.Fatalf("starting the extension with its attach connection: %v", err)
+	}
+	t.Cleanup(g.Stop)
+	if took := time.Since(start); took > wait {
+		t.Errorf("the start with attach took %s", took)
+	}
+	return g
+}
+
+func (k *kit) generatesAttached(t *testing.T, g *host.Managed) {
+	t.Helper()
+	setup := k.target.Prepare(t, ScenarioText)
+	s := g.Generate(context.Background(), setup.Account, request(false))
+	defer s.Close()
+	evs := collect(t, s)
+	if last := evs[len(evs)-1]; last.Type != llm.EventFinish {
+		t.Errorf("a call ended with %s", jsonString(last))
+	}
+}
+
+func (k *kit) attachClose(t *testing.T) {
+	if k.target.Closed == nil {
+		t.Skip("the fixture does not report whether the extension saw core close its attach connection (Target.Closed)")
+	}
+	g := k.prepareAttached(t)
+	if !g.Acquire() {
+		t.Fatal("no lease on a new generation")
+	}
+	done := make(chan struct{})
+	g.Drain(func() { close(done) })
+	k.generatesAttached(t, g)
+	if st := g.Status(); st.State != host.StateDraining || st.LastError != "" {
+		t.Errorf("after core closed the attach connection: %+v; want it draining, with no error", st)
+	}
+	deadline := time.Now().Add(wait)
+	for !k.target.Closed(t) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the extension did not see its attach connection close within %s of the drain", wait)
 		}
-		done := make(chan struct{})
-		g.Drain(func() { close(done) })
-		generates(t, g)
-		if st := g.Status(); st.State != host.StateDraining || st.LastError != "" {
-			t.Errorf("after core closed the attach connection: %+v; want it draining, with no error", st)
-		}
-		if k.target.Closed != nil {
-			deadline := time.Now().Add(wait)
-			for !k.target.Closed(t) {
-				if time.Now().After(deadline) {
-					t.Fatalf("the extension did not see its attach connection close within %s of the drain", wait)
-				}
-				time.Sleep(20 * time.Millisecond)
-			}
-		}
-		g.Release()
-		select {
-		case <-done:
-		case <-time.After(2 * wait):
-			t.Fatal("the drained extension did not stop")
-		}
-	})
+		time.Sleep(20 * time.Millisecond)
+	}
+	g.Release()
+	select {
+	case <-done:
+	case <-time.After(2 * wait):
+		t.Fatal("the drained extension did not stop")
+	}
 }
 
 func compactJSON(b json.RawMessage) string {

@@ -77,3 +77,20 @@ func TestAttachCheck(t *testing.T) {
 		t.Errorf("the configure check read %q; want it to end on the last settings sent", seen)
 	}
 }
+
+func TestAttachCloseCheckSkipsWithoutClosed(t *testing.T) {
+	manifest := fakeCapabilitiesManifest(t, "attach")
+	k := &kit{target: Target{Manifest: manifest, Prepare: func(*testing.T, Scenario) Setup { return Setup{} }}}
+	var err error
+	if k.manifest, err = host.LoadManifest(manifest); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("close", func(t *testing.T) {
+		t.Cleanup(func() {
+			if !t.Skipped() {
+				t.Error("the close check ran without Target.Closed, which it cannot see the close without; want it skipped")
+			}
+		})
+		k.attachClose(t)
+	})
+}
