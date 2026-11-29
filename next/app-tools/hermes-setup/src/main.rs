@@ -150,7 +150,7 @@ impl Handler for Hermes {
         let input = &call.input;
         if call.op.starts_with("backup-") {
             let tx = Transactions::new(call, data_dir()?);
-            if let Some(r) = backup_call(call, &tx, SET, &|b| YAML.leaves(b)) {
+            if let Some(r) = backup_call(call, &tx, SET, &|_, b| YAML.leaves(b)) {
                 return r;
             }
         }

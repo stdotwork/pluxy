@@ -110,7 +110,7 @@ impl Handler for OpenCode {
         let input = &call.input;
         if call.op.starts_with("backup-") {
             let tx = Transactions::new(call, data_dir()?);
-            if let Some(r) = backup_call(call, &tx, SET, &config::leaves) {
+            if let Some(r) = backup_call(call, &tx, SET, &|_, b| config::leaves(b)) {
                 return r;
             }
         }

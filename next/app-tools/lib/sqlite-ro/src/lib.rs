@@ -50,9 +50,15 @@ impl std::ops::Deref for Db {
     }
 }
 
+#[cfg(any(windows, target_os = "macos"))]
+type Held = pluxy_files::Lock;
+
+#[cfg(not(any(windows, target_os = "macos")))]
+type Held = pluxy_files::DirLock;
+
 struct Copy {
     dir: PathBuf,
-    _lock: pluxy_files::Lock,
+    _lock: Held,
 }
 
 impl Drop for Copy {
@@ -61,6 +67,7 @@ impl Drop for Copy {
     }
 }
 
+#[cfg(any(windows, target_os = "macos"))]
 fn lock_path(root: &Path, name: &str) -> PathBuf {
     root.join(format!("{name}.lock"))
 }
@@ -134,16 +141,37 @@ fn private_copy(db: &Path, wal: &Path, root: &CopyRoot) -> std::io::Result<Copy>
     Ok(copy)
 }
 
-fn new_copy(root: &Path) -> std::io::Result<Copy> {
-    use std::io::ErrorKind::AlreadyExists;
+fn next_name() -> String {
     use std::sync::atomic::{AtomicU64, Ordering};
     static N: AtomicU64 = AtomicU64::new(0);
+    format!(
+        "wal-{}-{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::SeqCst)
+    )
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn new_copy(root: &Path) -> std::io::Result<Copy> {
+    use std::io::ErrorKind::AlreadyExists;
     loop {
-        let name = format!(
-            "wal-{}-{}",
-            std::process::id(),
-            N.fetch_add(1, Ordering::SeqCst)
-        );
+        let dir = root.join(next_name());
+        match pluxy_files::create_private_dir(&dir) {
+            Ok(()) => {}
+            Err(e) if e.kind() == AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+        if let Some(lock) = pluxy_files::lock_dir(&dir)? {
+            return Ok(Copy { dir, _lock: lock });
+        }
+    }
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn new_copy(root: &Path) -> std::io::Result<Copy> {
+    use std::io::ErrorKind::AlreadyExists;
+    loop {
+        let name = next_name();
         let lock = match pluxy_files::create_locked(&lock_path(root, &name)) {
             Ok(lock) => lock,
             Err(e) if e.kind() == AlreadyExists => continue,
@@ -162,7 +190,9 @@ fn prepare_root(root: &CopyRoot) -> std::io::Result<()> {
     use std::io::{Error as IoError, ErrorKind};
     if !root.own {
         pluxy_files::create_dir_all_private_on_unix(&root.dir)?;
-        prune(&root.dir);
+        if fs::symlink_metadata(&root.dir).is_ok_and(|m| m.is_dir()) {
+            prune(&root.dir);
+        }
         return Ok(());
     }
     let check = || -> std::io::Result<fs::Metadata> {
@@ -195,6 +225,23 @@ fn prepare_root(root: &CopyRoot) -> std::io::Result<()> {
     Ok(())
 }
 
+#[cfg(not(any(windows, target_os = "macos")))]
+fn prune(root: &Path) {
+    let Ok(entries) = fs::read_dir(root) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let named_like_a_copy = e.file_name().to_str().is_some_and(is_copy_name);
+        if named_like_a_copy && e.file_type().is_ok_and(|t| t.is_dir()) {
+            if let Ok(Some(held)) = pluxy_files::lock_dir(&e.path()) {
+                let _ = fs::remove_dir_all(e.path());
+                drop(held);
+            }
+        }
+    }
+}
+
+#[cfg(any(windows, target_os = "macos"))]
 fn prune(root: &Path) {
     use std::io::ErrorKind::AlreadyExists;
     let Ok(entries) = fs::read_dir(root) else {
