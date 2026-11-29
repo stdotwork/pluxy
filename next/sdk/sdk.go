@@ -2,7 +2,7 @@
 // the handshake, framing, cancellation and shutdown. An extension supplies a Generate handler,
 // Login and Refresh handlers if it signs in to accounts, a Session handler if it holds
 // sessions, a Models handler if it lists its accounts' models, a Quota handler if it reads their
-// quota, and calls Serve from main.
+// quota, a Configure handler if it takes its package's settings, and calls Serve from main.
 package sdk
 
 import (
@@ -156,6 +156,15 @@ type Extension struct {
 	// of the reply's body, and out.Finish; an account or endpoint it does not serve returns code
 	// unsupported with scope credential, retryable.
 	Endpoint Handler
+	// Configure, when set, takes the package's settings (protocol minor version 38): one JSON
+	// object by the names of the manifest's config schema, with defaults filled in and the values
+	// the schema marks writeOnly included, which are secret. Core calls it once when the program
+	// starts, before any call but describe, and again with all of the settings each time they
+	// change, one call at a time, in order. An error from the first call refuses the program: core
+	// reports its message and does not use the program. An error from a later call is logged, and
+	// closes the connection that carries the settings: core then restarts the program, which gets
+	// the settings again in its first call.
+	Configure func(ctx context.Context, settings json.RawMessage) error
 }
 
 func (ext Extension) operations() []string {
@@ -183,6 +192,9 @@ func (ext Extension) operations() []string {
 	}
 	if ext.Endpoint != nil {
 		ops = append(ops, protocol.OpEndpoint)
+	}
+	if ext.Configure != nil {
+		ops = append(ops, protocol.OpAttach)
 	}
 	return ops
 }
@@ -322,6 +334,8 @@ func (s *server) handle(conn net.Conn) {
 		s.check(conn, call)
 	case protocol.OpQuota:
 		s.quota(conn, call)
+	case protocol.OpAttach:
+		s.attach(conn, call)
 	default:
 		_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: llm.EventError, Error: &llm.Error{
 			Code: llm.CodeUnsupported, Message: fmt.Sprintf("unknown operation %q", call.Op), Scope: llm.ScopeRequest,

@@ -386,3 +386,27 @@ func (s *Schema) View(stored Stored) View {
 	}
 	return v
 }
+
+func (s *Schema) Program(stored Stored) Values {
+	kept := s.kept(stored)
+	out := Values{}
+	for _, f := range s.Fields {
+		if v, ok := kept[f.Name]; ok {
+			out[f.Name] = v
+		} else if f.Default != nil {
+			out[f.Name] = f.Default
+		}
+	}
+	return out
+}
+
+func (s *Schema) Secrets(values Values) []string {
+	var out []string
+	for _, f := range s.Fields {
+		var text string
+		if v, ok := values[f.Name]; ok && f.WriteOnly && json.Unmarshal(v, &text) == nil && text != "" {
+			out = append(out, text)
+		}
+	}
+	return out
+}

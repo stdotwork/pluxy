@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stdotwork/pluxy/next/internal/configdoc"
 	"github.com/stdotwork/pluxy/next/internal/extconfig"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/pages"
@@ -119,6 +120,8 @@ func (c *Core) Settings(id string) (SettingsView, error) {
 }
 
 func (c *Core) ChangeSettings(id string, change extconfig.Values) (SettingsView, error) {
+	c.reloading.Lock()
+	defer c.reloading.Unlock()
 	s, err := c.schema(id)
 	if err != nil {
 		return SettingsView{}, err
@@ -127,7 +130,34 @@ func (c *Core) ChangeSettings(id string, change extconfig.Values) (SettingsView,
 	if err != nil {
 		return SettingsView{}, err
 	}
+	if cur := c.cur.Load(); cur != nil && cur.exts[id] != nil {
+		cur.exts[id].Configure(programSettings(s, next))
+	}
 	return SettingsView{Schema: s.Raw(), View: s.View(next)}, nil
+}
+
+func (c *Core) programSettings(m *host.Manifest) (host.Settings, error) {
+	s := m.Settings()
+	if s == nil {
+		return host.Settings{}, nil
+	}
+	stored, err := c.settings.Load(m.ID)
+	if err != nil {
+		return host.Settings{}, err
+	}
+	return programSettings(s, stored), nil
+}
+
+func programSettings(s *extconfig.Schema, stored extconfig.Stored) host.Settings {
+	values := s.Program(stored)
+	b, _ := json.Marshal(values)
+	secrets := configdoc.SettingsSecrets(b)
+	for _, v := range s.Secrets(values) {
+		if len(v) >= configdoc.MinTextSecret {
+			secrets = append(secrets, v)
+		}
+	}
+	return host.Settings{Values: b, Secrets: secrets}
 }
 
 func (c *Core) handleUI(m *server.Management) {

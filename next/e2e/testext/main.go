@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/llm"
@@ -97,12 +98,17 @@ func main() {
 	}
 	reply := fmt.Sprintf("v=%s pid=%d", m.Version, os.Getpid())
 	_ = sdk.Upstream(&http.Transport{})
+	var configure func(context.Context, json.RawMessage) error
+	if _, err := os.Stat("serve-attach"); err == nil {
+		configure = configured.take
+	}
 	err = sdk.Serve(sdk.Extension{
 		ID:      os.Getenv(protocol.EnvExtensionID),
 		Version: m.Version,
 		Generate: func(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 			return generate(ctx, call, out, reply)
 		},
+		Configure:    configure,
 		LoginMethods: loginMethods,
 		Login:        login,
 		Refresh:      refresh,
@@ -116,9 +122,59 @@ func main() {
 	}
 }
 
+type packageSettings struct {
+	mu   sync.Mutex
+	last string
+}
+
+var configured packageSettings
+
+func (p *packageSettings) take(_ context.Context, settings json.RawMessage) error {
+	p.mu.Lock()
+	p.last = string(settings)
+	p.mu.Unlock()
+	fmt.Fprintf(os.Stderr, "testext: configured %s\n", settings)
+	var s struct {
+		CloseAttach string `json:"close_attach"`
+	}
+	_ = json.Unmarshal(settings, &s)
+	if s.CloseAttach == "" {
+		return nil
+	}
+	if done, _ := os.ReadFile("attach-closed"); string(done) == s.CloseAttach {
+		return nil
+	}
+	if err := os.WriteFile("attach-closed", []byte(s.CloseAttach), 0o644); err != nil {
+		return err
+	}
+	return fmt.Errorf("closing the attach connection for %s", s.CloseAttach)
+}
+
+func (p *packageSettings) echo() string {
+	p.mu.Lock()
+	last := p.last
+	p.mu.Unlock()
+	var m map[string]json.RawMessage
+	if json.Unmarshal([]byte(last), &m) != nil {
+		return last
+	}
+	for k, v := range m {
+		var text string
+		if json.Unmarshal(v, &text) == nil && strings.HasPrefix(text, "sk-") {
+			sum := sha256.Sum256([]byte(text))
+			m[k], _ = json.Marshal("sha256:" + hex.EncodeToString(sum[:]))
+		}
+	}
+	b, _ := json.Marshal(m)
+	return string(b)
+}
+
 func generate(ctx context.Context, call sdk.Call, out *sdk.Stream, reply string) error {
 	if call.Request.Model == "account-settings" {
 		reply = string(call.Account.Settings)
+	}
+	if call.Request.Model == "settings-echo" {
+		reply = configured.echo()
 	}
 	if call.Request.Model == "account-proxy" {
 		reply = "none"

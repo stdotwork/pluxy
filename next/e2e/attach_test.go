@@ -1,0 +1,183 @@
+package e2e
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+const (
+	settingsPackage = "test/settings"
+	settingsPhrase  = "sk-package-phrase-24680"
+)
+
+func settingsArchive(t *testing.T) []byte {
+	t.Helper()
+	prog, err := os.ReadFile(filepath.Join(binDir, "testext"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, _ := json.Marshal(map[string]any{
+		"manifest_version": 0, "id": settingsPackage, "version": "0.1.0", "protocol": []int{0},
+		"programs": map[string]string{platform: "testext"},
+		"config": map[string]any{"version": 0, "schema": map[string]any{"type": "object", "properties": map[string]any{
+			"greeting":      map[string]any{"type": "string", "default": "hello"},
+			"unlock_phrase": map[string]any{"type": "string", "writeOnly": true},
+			"close_attach":  map[string]any{"type": "string"},
+		}}},
+	})
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	for _, f := range []struct {
+		name string
+		mode int64
+		body []byte
+	}{{"pluxy-extension.json", 0o644, m}, {"testext", 0o755, prog}, {"serve-attach", 0o644, nil}} {
+		if err := tw.WriteHeader(&tar.Header{Name: f.name, Mode: f.mode, Size: int64(len(f.body)), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write(f.body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func settingsRegistry(t *testing.T) string {
+	t.Helper()
+	archive := settingsArchive(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "settings.tar.gz"), archive, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(archive)
+	index, _ := json.Marshal(map[string]any{"registry_version": 0, "packages": map[string]any{settingsPackage: map[string]any{
+		"releases": []any{map[string]any{"version": "0.1.0", "protocol": []int{0},
+			"artifacts": map[string]any{platform: map[string]any{"url": "settings.tar.gz", "sha256": hex.EncodeToString(sum[:]), "size": len(archive)}}}},
+	}}})
+	path := filepath.Join(dir, "index.json")
+	if err := os.WriteFile(path, index, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func settingsStatus(s coreStatus) extensionStatus {
+	for _, e := range s.Extensions {
+		if e.ID == settingsPackage && e.State != "stopped" {
+			return e
+		}
+	}
+	return extensionStatus{}
+}
+
+func echoedSettings(t *testing.T, base string) string {
+	t.Helper()
+	var reply struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if err := json.Unmarshal([]byte(askOK(t, base, "settings-echo")), &reply); err != nil || len(reply.Choices) != 1 {
+		t.Fatalf("settings-echo reply: %v %+v", err, reply)
+	}
+	return strings.TrimSuffix(reply.Choices[0].Message.Content, " done")
+}
+
+func waitEcho(t *testing.T, base, want string) string {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		got := echoedSettings(t, base)
+		if strings.Contains(got, want) {
+			return got
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the program's settings are %s; want them to hold %s", got, want)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func patchSettings(t *testing.T, base string, values map[string]any) {
+	t.Helper()
+	var reply struct {
+		Values map[string]any `json:"values"`
+		Set    []string       `json:"set"`
+	}
+	if code := manage(t, base, "PATCH", "/extensions/"+settingsPackage+"/config", map[string]any{"values": values}, &reply); code != http.StatusOK {
+		t.Fatalf("PATCH settings %v: status %d %+v", values, code, reply)
+	}
+}
+
+func TestAttachedPackageGetsItsSettingsWithoutARestart(t *testing.T) {
+	pkgDir := filepath.Join(t.TempDir(), "packages")
+	cfg := map[string]any{
+		"listen":          "127.0.0.1:0",
+		"client_keys":     []string{clientKey},
+		"management_key":  managementKey,
+		"credentials_dir": filepath.Join(filepath.Dir(pkgDir), "credentials"),
+		"packages":        map[string]any{"dir": pkgDir, "registries": []any{map[string]any{"name": "test", "url": settingsRegistry(t)}}},
+		"extensions": map[string]any{settingsPackage: map[string]any{
+			"accounts":     []any{map[string]any{"id": "settings-1", "models": []string{"settings-echo"}}},
+			"idle_stop_ms": 200,
+			"restart":      map[string]any{"backoff_ms": 50, "max_backoff_ms": 100, "quarantine_after": 3, "stable_ms": 60000},
+		}},
+	}
+	base, _, logs := runCoreArgs(t, cfg, noWatch...)
+	env := []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}
+
+	if r := runCLI(t, env, "ext", "install", settingsPackage); r.code != 0 {
+		t.Fatalf("ext install: %s", r)
+	}
+	first := waitStatus(t, base, "the package running", func(s coreStatus) bool { return settingsStatus(s).State == "active" })
+	pid := settingsStatus(first).PID
+	if got := echoedSettings(t, base); got != `{"greeting":"hello"}` {
+		t.Fatalf("settings at the start: %s; want the schema's default", got)
+	}
+
+	patchSettings(t, base, map[string]any{"greeting": "bonjour", "unlock_phrase": settingsPhrase})
+	sum := sha256.Sum256([]byte(settingsPhrase))
+	got := waitEcho(t, base, `"greeting":"bonjour"`)
+	if !strings.Contains(got, `"unlock_phrase":"sha256:`+hex.EncodeToString(sum[:])+`"`) {
+		t.Errorf("the program's settings %s lack the writeOnly phrase", got)
+	}
+	time.Sleep(500 * time.Millisecond)
+	if s := settingsStatus(status(t, base)); s.State != "active" || s.PID != pid || s.Restarts != 0 {
+		t.Fatalf("after the change and 500ms past the 200ms idle stop: %+v; want the same process, still active", s)
+	}
+	all := logs.waitFor(t, `testext: configured {"greeting":"bonjour"`)
+	if strings.Contains(all, settingsPhrase) || !strings.Contains(all, `"unlock_phrase":"[redacted]"`) {
+		t.Errorf("core's log holds the writeOnly phrase, or lacks the program's line about it:\n%s", all)
+	}
+
+	patchSettings(t, base, map[string]any{"close_attach": "once"})
+	s := waitStatus(t, base, "a restart after the attach connection closed", func(s coreStatus) bool {
+		c := settingsStatus(s)
+		return c.State == "active" && c.PID != 0 && c.PID != pid
+	})
+	if c := settingsStatus(s); c.Restarts != 1 || !strings.Contains(c.LastError, "closed its attach connection") {
+		t.Errorf("after the attach connection closed: %+v; want one restart naming it", c)
+	}
+	if got := waitEcho(t, base, `"close_attach":"once"`); !strings.Contains(got, `"greeting":"bonjour"`) {
+		t.Errorf("the restarted program's settings are %s; want the latest", got)
+	}
+}

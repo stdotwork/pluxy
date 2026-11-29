@@ -51,6 +51,39 @@ not know, so a misspelled kind is an error, not a package that silently adds not
 manifest may hold, including `requires` (the oldest core the package runs on) and the fields of a
 provider, are in [protocol.md](protocol.md#manifest-version-2).
 
+## Settings your program receives
+
+A package with a program can declare settings in its manifest's `config`: a schema of plain fields
+(text, whole numbers, numbers, true or false) that the panel shows as a form and that
+`PATCH /extensions/{id}/config` changes ([management-api.md](management-api.md)). A program built
+with the Go SDK gets their values when it sets `Configure`:
+
+```go
+err := sdk.Serve(sdk.Extension{
+	ID:       os.Getenv(protocol.EnvExtensionID),
+	Version:  "0.3.0",
+	Generate: generate,
+	Configure: func(ctx context.Context, settings json.RawMessage) error {
+		var s struct {
+			Threshold int `json:"threshold"`
+		}
+		if err := json.Unmarshal(settings, &s); err != nil {
+			return err
+		}
+		threshold.Store(int64(s.Threshold))
+		return nil
+	},
+})
+```
+
+Core calls `Configure` when it starts the program, before any request, and again with all of the
+settings each time someone changes them, while the program keeps running. The object holds each
+setting's stored value, or its `default` when none is stored. Values the schema marks `writeOnly`,
+such as a key, are in it too: keep them out of what the program prints. When `Configure` returns
+an error at the start, core does not use the program; when it returns one later, core restarts the
+program. A program that takes settings is not stopped when it has no requests. The protocol side
+is in [protocol.md](protocol.md#the-attach-connection).
+
 ## Make a theme package
 
 You need a pluxy core you can manage with the `pluxy` command, and a checkout of pluxy's source to

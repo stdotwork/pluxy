@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.37
+# pluxy extension protocol, version 0.38
 
 This is the contract between the pluxy core and an extension program. Version 0 covers one kind
 of extension, a **provider**: a program that takes a model request from core, calls an upstream
@@ -27,6 +27,9 @@ client ──HTTP──▶ core ──one local socket connection per call──
 - A [session](#sessions) (since 0.1) is the one call that carries more than one request: its
   connection stays open while core sends one turn after another, each answered like a `generate`
   call.
+- The [attach connection](#the-attach-connection) (since 0.38) carries no request: core opens it
+  when the program starts and keeps it open while it runs, to send the program its package's
+  settings.
 
 ## Package manifest
 
@@ -53,7 +56,7 @@ An extension ships as a folder with a manifest named `pluxy-extension.json`:
 | `protocol` | Protocol versions the program speaks. Core picks one it also speaks. A version 2 manifest with no programs leaves it out. |
 | `programs` | Program to run per platform, keyed by Go's `GOOS/GOARCH`. Paths are relative to the manifest's folder and may not leave it. A version 2 manifest that only contributes data leaves it out. |
 | `ui` | Optional: pages the panel shows for the extension, with their own `version`. Core serves them on a separate origin; `next/internal/pages/pages.go` serves them and `next/ui/kit/extensions/channel.ts` defines the page channel. |
-| `config` | Optional: the schema of the extension's settings, with its own `version`; the panel draws a form from it. `next/internal/extconfig/schema.go` defines what it may hold. |
+| `config` | Optional: the schema of the extension's settings, with its own `version`; the panel draws a form from it. `next/internal/extconfig/schema.go` defines what it may hold. A program that lists `attach` gets their values over its [attach connection](#the-attach-connection). |
 | `title` | Since 0.21: the package's name for people, a few words such as `Claude`. One line, at most 80 characters. Core does not need it. `pluxy-pack` refuses to pack without it a provider extension, or an app tool that sets `summary` or `"kind": "client"`. |
 | `summary` | Since 0.21: one sentence saying what the package adds, for someone who does not know the provider. One line, at most 300 characters. `pluxy-pack` needs it as it needs `title`. |
 | `kind` | Since 0.21, optional: what the package adds. `provider` (the default for a manifest with `protocol`), or `client` for an app tool that points a coding client at core. Later versions add kinds. |
@@ -248,7 +251,8 @@ Stdin also closes when core itself dies, so an extension that follows this rule 
 core.
 
 A program must not count on a long life. Core stops a program that has had no calls for a while
-and starts it again for the next call. When a new version of an extension is installed, core
+and starts it again for the next call, unless it lists `attach`: that one runs while its package is
+enabled. When a new version of an extension is installed, core
 starts the new program next to the old one, sends new calls to the new one, and asks the old one to
 stop once its calls have ended (or at a deadline). A program that exits on its own is restarted
 after a backoff; one that keeps crashing is no longer started. Each program sees one start, its
@@ -275,7 +279,7 @@ Core opens a connection and writes one call frame:
 | Field | Meaning |
 | --- | --- |
 | `id` | Call ID for logs and traces. Unique per core process. |
-| `op` | The operation: `describe`, `generate`, `login` and `refresh`; since 0.1 `session`, since 0.2 `count_tokens`, since 0.3 `models`, since 0.4 `check`, since 0.5 `quota`, and since 0.7 `endpoint`. |
+| `op` | The operation: `describe`, `generate`, `login` and `refresh`; since 0.1 `session`, since 0.2 `count_tokens`, since 0.3 `models`, since 0.4 `check`, since 0.5 `quota`, since 0.7 `endpoint`, and since 0.38 `attach`. |
 | `account` | For `generate`, `count_tokens`, `endpoint`, `refresh`, `session`, `models`, `check` and `quota`: the account to use (below). For `login`: the account being signed in to, with its `id`, `settings`, `proxy_url` and `headers` but no `credential`. |
 | `request` | For `generate`, `count_tokens` and `endpoint`: the model request (below). |
 | `login` | For `login`: what to sign in with (see [Login and refresh](#login-and-refresh)). |
@@ -284,6 +288,7 @@ Core opens a connection and writes one call frame:
 | `payload` | Since 0.14, for `generate`, `count_tokens` and `endpoint`, and since 0.15 for a `session.turn`: the [payload rules](#payload-rules) that apply to the call or turn. Absent: none. |
 | `alive` | Since 0.23, for `generate`, `count_tokens` and `endpoint`: true when core takes [alive frames](#alive-frames) on the call. Absent: false. |
 | `native_only` | Since 0.27, for `generate`, to an extension whose describe's `native_parser` is core's: true when core left the request's `items`, `tools` and `origin` out, for the extension to parse from `native.body` (see [Native-only calls](#native-only-calls)). Absent: false. |
+| `settings`, `generation` | Since 0.38, for `attach`: the package's settings and the config revision the program was started for (see [The attach connection](#the-attach-connection)). |
 
 An extension that gets an `op` it does not know replies with an `error` event whose code is
 `unsupported`.
@@ -301,8 +306,9 @@ the extension implements (absent means 0; see [Versioning](#versioning)). `opera
 operations the extension serves: always `generate`, plus `login` and `refresh` when it signs in to
 accounts, `session` when it holds [sessions](#sessions), `count_tokens` when it
 [counts tokens](#count_tokens), `models` when it lists its accounts' [models](#models), and
-`check` when it [checks](#check) its accounts, `quota` when it reads their [quota](#quota), and
-`endpoint` when it serves [endpoint calls](#endpoint). An extension that lists `login` also lists
+`check` when it [checks](#check) its accounts, `quota` when it reads their [quota](#quota),
+`endpoint` when it serves [endpoint calls](#endpoint), and `attach` when it takes its package's
+settings over the [attach connection](#the-attach-connection). An extension that lists `login` also lists
 its `login_methods` (see [Login and refresh](#login-and-refresh)). Since 0.27, a
 `native_parser` above 0 says the extension takes [native-only calls](#native-only-calls), and
 which version of core's parsers it parses them with.
@@ -1495,6 +1501,66 @@ socket to one session. Turns on an account that takes no sessions go out as sepa
 calls, each carrying the whole conversation so far: core keeps the earlier input and output and
 removes `previous_response_id`.
 
+## The attach connection
+
+Since 0.38. A program whose describe lists `attach` in `operations` gets its package's settings:
+the values of the schema in the manifest's `config`, which people set in the panel or with
+`PATCH /extensions/{id}/config` ([management-api.md](management-api.md)). Right after `describe`,
+before any other call, core opens one more connection and sends:
+
+```json
+{"type": "call", "id": "c-2", "op": "attach", "generation": 3, "settings": {"greeting": "hello", "token": "sk-..."}}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `settings` | Every setting, as one object by the names of the schema's properties: the stored value, or the property's `default` when none is stored. Properties with neither are left out. Values the schema marks `writeOnly` are included, and are secret (below). `{}` when the manifest has no `config`. |
+| `generation` | The config revision core started the program for, for logs. |
+
+The extension answers with one frame, within the deadline the handshake and `describe` keep to:
+
+```json
+{"type": "attach.ready"}
+```
+
+or with an `error` event (see [Errors](#errors)) when it cannot work with these settings. Core
+then does not use the program: a new package or config revision is refused, as when `describe`
+fails, and the version that runs keeps serving; a restart that fails this way counts as a crash.
+
+The connection stays open while the program runs. Every frame on it carries a `type`, and every
+frame core sends carries an `id`, unique per core process, so that later versions can send calls
+both ways on the one connection and match each reply to its call. In 0.38 core sends one kind of
+frame, each time the package's settings change:
+
+```json
+{"type": "configure", "id": "c-9", "settings": {"greeting": "bonjour", "token": "sk-..."}}
+```
+
+It holds all of the settings, as in `attach`, and has no reply. Core sends these frames in order,
+and leaves out one that a newer one replaced before it was sent, so the last frame the extension
+has read always holds the current settings. An extension skips a frame whose `type` it does not
+know; core does the same with frames from the extension, and logs the first one.
+
+Core closes the connection when it stops the program, and when a new version takes the program's
+place (the old program finishes its running calls, as under [Shutdown](#shutdown), but gets no more
+settings). When the extension closes the connection, or sends a frame core cannot read (longer than
+the frame limit, or not JSON), core counts it as a crash: it kills the program and restarts it
+after the backoff, and the new program gets the current settings in its `attach`. A program that
+keeps crashing is no longer started.
+
+Core does not stop a program that lists `attach` for having no calls (`idle_stop_ms` in
+[config.md](config.md#extensions)); it runs while its package is enabled.
+
+Core never logs settings. It removes the values of `writeOnly` settings that are 8 bytes or longer,
+and the secrets its rules find in settings by their names (as in an account's `settings`, see
+[Secrets](#secrets)), from the extension's stderr and stdout lines, also after a change replaced
+them. Still never write them there.
+
+In Go, set `sdk.Extension.Configure`: the SDK then lists `attach`, calls `Configure` with the
+settings of the `attach` call and of each `configure` frame, one at a time, and answers
+`attach.ready`. An error from the first call is sent as the error event; an error from a later
+call is logged and closes the connection, so core restarts the program.
+
 ## Payload rules
 
 Since 0.14. Core's config may hold payload rules (`payload`; see [config.md](config.md)):
@@ -1697,7 +1763,7 @@ extension below 0.23 gets none: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.37. An extension reports the minor version it
+raise the minor version: this document is version 0.38. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while.
@@ -1742,4 +1808,5 @@ a new major version, and core keeps speaking old versions for a while.
 | 0.35 | Multi-candidate request count (`options.candidate_count`) and candidate reply events (`candidate` event and `candidate` field; [Events](#events)). |
 | 0.36 | Gemini embedding endpoint formats (`gemini.embed_content` and `gemini.batch_embed_contents`; [`endpoint`](#endpoint)). |
 | 0.37 | The quota result's `plan_tier` ([`quota`](#quota)); [manifest version 2](#manifest-version-2) with `requires`, `permissions` and `contributes` (themes), and a [registry index](#registry-index) package's `kinds` and the `any` platform. Only `plan_tier` changes a frame. |
+| 0.38 | [The attach connection](#the-attach-connection): the `attach` operation, the call's `settings` and `generation`, and the `attach.ready` and `configure` frames. |
 

@@ -4,7 +4,8 @@
 // choice naming the tools the model may call are accepted and the call still finishes,
 // cancellation, a crash, shutdown and structured errors; for an extension that signs in to
 // accounts, login and credential refresh; for one that lists models, its model list; and, when
-// its fixture arranges a quiet upstream, its alive frames.
+// its fixture arranges a quiet upstream, its alive frames; and for one that takes settings, its
+// attach connection.
 //
 // The kit cannot know how to make an extension's upstream behave, so the extension's test gives
 // it a fixture: for each Scenario, the account that makes the extension act it out.
@@ -133,6 +134,13 @@ type Target struct {
 	PrepareAccountClosed func(t *testing.T) Setup
 	// Quiet says Prepare arranges ScenarioQuiet; the alive check runs only then.
 	Quiet bool
+	// Settings are settings objects the extension takes, for one that lists attach (protocol
+	// minor version 38): every check starts it with the first, and the attach check sends the
+	// rest in order, each in a configure frame. Empty: one empty object.
+	Settings []json.RawMessage
+	// Configured, when set, returns the settings object the extension took last, as the
+	// fixture can read it; the attach check then waits for the last of Settings to arrive.
+	Configured func(t *testing.T) json.RawMessage
 }
 
 const wait = 10 * time.Second
@@ -201,11 +209,21 @@ func Run(t *testing.T, target Target) {
 	t.Run("check", k.check)
 	t.Run("quota", k.quota)
 	t.Run("alive", k.alive)
+	t.Run("attach", k.attach)
 }
 
 type kit struct {
 	target   Target
 	manifest *host.Manifest
+}
+
+func (k *kit) options(t *testing.T) host.Options {
+	return host.Options{Log: logWriter{t}, Settings: func(*host.Manifest) (host.Settings, error) {
+		if len(k.target.Settings) == 0 {
+			return host.Settings{}, nil
+		}
+		return host.Settings{Values: k.target.Settings[0]}, nil
+	}}
 }
 
 type logWriter struct{ t *testing.T }
@@ -217,7 +235,7 @@ func (w logWriter) Write(p []byte) (int, error) {
 
 func (k *kit) start(t *testing.T) *host.Extension {
 	t.Helper()
-	ext, err := host.Start(k.target.Manifest, host.Options{Log: logWriter{t}})
+	ext, err := host.Start(k.target.Manifest, k.options(t))
 	if err != nil {
 		t.Fatalf("starting the extension: %v", err)
 	}
@@ -747,7 +765,9 @@ func (k *kit) crash(t *testing.T) {
 }
 
 func (k *kit) shutdown(t *testing.T) {
-	ext, err := host.Start(k.target.Manifest, host.Options{Log: logWriter{t}, StopTimeout: wait})
+	opts := k.options(t)
+	opts.StopTimeout = wait
+	ext, err := host.Start(k.target.Manifest, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1167,4 +1187,92 @@ func (k *kit) alive(t *testing.T) {
 	if last.Type != llm.EventError || last.Error.Code != llm.CodeCancelled {
 		t.Errorf("after cancelling, the quiet reply ended with %s, want error %s", jsonString(last), llm.CodeCancelled)
 	}
+}
+
+func (k *kit) attach(t *testing.T) {
+	if info := k.start(t).Info(); !host.Attaches(info) {
+		t.Skipf("the extension does not list %s with protocol 0.%d or later", protocol.OpAttach, host.AttachMinor)
+	}
+	prepare := func(t *testing.T) *host.Managed {
+		t.Helper()
+		start := time.Now()
+		g, err := host.Prepare(k.target.Manifest, 1, host.DefaultPolicy(), k.options(t))
+		if err != nil {
+			t.Fatalf("starting the extension with its attach connection: %v", err)
+		}
+		t.Cleanup(g.Stop)
+		if took := time.Since(start); took > wait {
+			t.Errorf("the start with attach took %s", took)
+		}
+		return g
+	}
+	generates := func(t *testing.T, g *host.Managed) {
+		t.Helper()
+		setup := k.target.Prepare(t, ScenarioText)
+		s := g.Generate(context.Background(), setup.Account, request(false))
+		defer s.Close()
+		evs := collect(t, s)
+		if last := evs[len(evs)-1]; last.Type != llm.EventFinish {
+			t.Errorf("a call ended with %s", jsonString(last))
+		}
+	}
+	t.Run("ready", func(t *testing.T) {
+		g := prepare(t)
+		if st := g.Status(); st.State != host.StateActive {
+			t.Errorf("after attach.ready: %+v; want active", st)
+		}
+	})
+	t.Run("configure", func(t *testing.T) {
+		g := prepare(t)
+		rest := k.target.Settings
+		if len(rest) > 0 {
+			rest = rest[1:]
+		}
+		if len(rest) == 0 {
+			rest = []json.RawMessage{json.RawMessage(`{}`), json.RawMessage(`{}`)}
+		}
+		for _, s := range rest {
+			g.Configure(host.Settings{Values: s})
+		}
+		if k.target.Configured != nil {
+			want := compactJSON(rest[len(rest)-1])
+			deadline := time.Now().Add(wait)
+			for got := compactJSON(k.target.Configured(t)); got != want; got = compactJSON(k.target.Configured(t)) {
+				if time.Now().After(deadline) {
+					t.Fatalf("the extension took %s last; want %s, the last settings sent", got, want)
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+		}
+		generates(t, g)
+		if st := g.Status(); st.State != host.StateActive || st.Restarts != 0 || st.LastError != "" {
+			t.Errorf("after configure frames: %+v; want it still active, with no restart", st)
+		}
+	})
+	t.Run("close", func(t *testing.T) {
+		g := prepare(t)
+		if !g.Acquire() {
+			t.Fatal("no lease on a new generation")
+		}
+		done := make(chan struct{})
+		g.Drain(func() { close(done) })
+		generates(t, g)
+		if st := g.Status(); st.State != host.StateDraining || st.LastError != "" {
+			t.Errorf("after core closed the attach connection: %+v; want it draining, with no error", st)
+		}
+		g.Release()
+		select {
+		case <-done:
+		case <-time.After(2 * wait):
+			t.Fatal("the drained extension did not stop")
+		}
+	})
+}
+
+func compactJSON(b json.RawMessage) string {
+	var out bytes.Buffer
+	if json.Compact(&out, b) != nil {
+		return string(b)
+	}
+	return out.String()
 }
