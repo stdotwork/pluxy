@@ -120,7 +120,13 @@ type Session interface {
 	// cancels the turn, which also ends the session.
 	Turn(ctx context.Context, call Call, out *Stream) error
 	// Interrupt passes the client's control message for the running turn upstream. It is
-	// called from another goroutine while Turn runs, never otherwise.
+	// called from another goroutine while Turn runs, from the turn's first event on, once for
+	// each session.interrupt core sends before the turn's terminal event, in the order core sent
+	// them; an interrupt that arrives with no turn running is ignored. No call starts once Turn
+	// has returned (interrupts still waiting then are not passed on), and the next turn and Close
+	// wait for a call in progress unless core has closed the session. Interrupts wait in a short
+	// queue for the call before them, and while it is full core's later frames wait too: return
+	// quickly.
 	Interrupt(raw json.RawMessage)
 	// Close ends the session, once, after the last turn has returned: close the upstream
 	// connection here.
@@ -396,8 +402,8 @@ func (s *server) session(conn net.Conn, call protocol.Call) {
 		refuse(&llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeRequest, Message: "this extension holds no sessions"})
 		return
 	}
-	turns := make(chan protocol.Call)
-	interrupts := make(chan json.RawMessage, 16)
+	open := &openTurn{}
+	turns := make(chan *sessionTurn, 1)
 	go func() {
 		defer cancel()
 		for {
@@ -407,15 +413,25 @@ func (s *server) session(conn net.Conn, call protocol.Call) {
 			}
 			switch f.Type {
 			case protocol.TypeSessionTurn:
+				t, ok := open.accept(f)
+				if !ok {
+					return
+				}
 				select {
-				case turns <- f:
+				case turns <- t:
 				case <-ctx.Done():
 					return
 				}
 			case protocol.TypeSessionInterrupt:
+				t := open.current()
+				if t == nil {
+					continue
+				}
 				select {
-				case interrupts <- f.Raw:
-				default:
+				case t.interrupts <- f.Raw:
+				case <-t.returned:
+				case <-ctx.Done():
+					return
 				}
 			default:
 				return
@@ -442,30 +458,14 @@ func (s *server) session(conn net.Conn, call protocol.Call) {
 		return
 	}
 
-	var mu sync.Mutex
-	running := false
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case raw := <-interrupts:
-				mu.Lock()
-				r := running
-				mu.Unlock()
-				if r {
-					sess.Interrupt(raw)
-				}
-			}
-		}
-	}()
 	for {
-		var f protocol.Call
+		var t *sessionTurn
 		select {
 		case <-ctx.Done():
 			return
-		case f = <-turns:
+		case t = <-turns:
 		}
+		f := t.frame
 		c := Call{ID: call.ID}
 		if f.Account != nil {
 			c.Account = *f.Account
@@ -474,8 +474,9 @@ func (s *server) session(conn net.Conn, call protocol.Call) {
 			c.Request = *f.Request
 		}
 		red := sessionRed.fork(accountCredential(f.Account))
-		out := &Stream{w: conn, red: red}
+		out := &Stream{w: conn, red: red, turn: t}
 		if err := refuseUpstream(f); err != nil {
+			close(t.returned)
 			if out.send(llm.Event{Type: llm.EventError, Error: err}) != nil {
 				return
 			}
@@ -488,14 +489,10 @@ func (s *server) session(conn net.Conn, call protocol.Call) {
 			out.startAlive()
 			sink.set(out)
 		}
-		mu.Lock()
-		running = true
-		mu.Unlock()
+		stop := deliverInterrupts(ctx, sess, t)
 		err := runTurn(turnCtx, sess, c, out)
+		stop()
 		sink.set(nil)
-		mu.Lock()
-		running = false
-		mu.Unlock()
 		if out.isBroken() {
 			return
 		}
@@ -509,6 +506,89 @@ func (s *server) session(conn net.Conn, call protocol.Call) {
 		}
 		if ctx.Err() != nil {
 			return
+		}
+	}
+}
+
+const interruptQueue = 16
+
+type sessionTurn struct {
+	frame      protocol.Call
+	open       *openTurn
+	interrupts chan json.RawMessage
+	began      chan struct{}
+	returned   chan struct{}
+	begun      bool
+}
+
+func (t *sessionTurn) writing(ev llm.Event) {
+	if !t.begun {
+		t.begun = true
+		close(t.began)
+	}
+	if ev.Terminal() {
+		t.open.end(t)
+	}
+}
+
+type openTurn struct {
+	mu   sync.Mutex
+	turn *sessionTurn
+}
+
+func (o *openTurn) accept(f protocol.Call) (*sessionTurn, bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.turn != nil {
+		return nil, false
+	}
+	o.turn = &sessionTurn{frame: f, open: o, interrupts: make(chan json.RawMessage, interruptQueue),
+		began: make(chan struct{}), returned: make(chan struct{})}
+	return o.turn, true
+}
+
+func (o *openTurn) current() *sessionTurn {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.turn
+}
+
+func (o *openTurn) end(t *sessionTurn) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.turn == t {
+		o.turn = nil
+	}
+}
+
+func deliverInterrupts(ctx context.Context, sess Session, t *sessionTurn) (stop func()) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		select {
+		case <-t.began:
+		case <-t.returned:
+			return
+		}
+		for {
+			select {
+			case <-t.returned:
+				return
+			case raw := <-t.interrupts:
+				select {
+				case <-t.returned:
+					return
+				default:
+				}
+				sess.Interrupt(raw)
+			}
+		}
+	}()
+	return func() {
+		close(t.returned)
+		select {
+		case <-done:
+		case <-ctx.Done():
 		}
 	}
 }
@@ -864,6 +944,7 @@ type Stream struct {
 	red     *redaction
 	body    *protocol.BodyRedactor
 	bodyGen int
+	turn    *sessionTurn
 }
 
 func (s *Stream) Send(ev llm.Event) error {
@@ -918,6 +999,9 @@ func (s *Stream) write(ev llm.Event) error {
 	if s.broken {
 		return errors.New("sdk: connection to core is closed")
 	}
+	if s.turn != nil {
+		s.turn.writing(ev)
+	}
 	if ev.Type == llm.EventFinish && s.body != nil {
 		if rest := s.redactBody("") + s.body.Flush(); rest != "" {
 			raw, err := json.Marshal(rest)
@@ -939,7 +1023,11 @@ func (s *Stream) write(ev llm.Event) error {
 		}
 	}
 	now := aliveClock()
-	if err := protocol.WriteFrame(s.w, protocol.Reply{Event: s.red.event(ev)}); err != nil {
+	reply := protocol.Reply{Event: s.red.event(ev)}
+	if err := protocol.WriteFrame(s.w, reply); err != nil {
+		if errors.Is(err, protocol.ErrFrameTooLarge) {
+			return s.writeTooLarge(reply)
+		}
 		s.broken = true
 		return err
 	}
@@ -947,6 +1035,32 @@ func (s *Stream) write(ev llm.Event) error {
 	s.began = s.began || ev.Type != llm.EventError
 	s.heard = true
 	return nil
+}
+
+func (s *Stream) writeTooLarge(reply protocol.Reply) error {
+	e := &llm.Error{Code: llm.CodeInternal, Message: fmt.Sprintf("the extension's %s event takes %d bytes, over the %d-byte frame limit",
+		reply.Type, frameSize(reply), protocol.MaxFrame)}
+	ev := llm.Event{Type: llm.EventError, Error: e}
+	_ = s.seq.Check(ev)
+	if err := s.write(ev); err != nil {
+		return err
+	}
+	return e
+}
+
+type byteCount int
+
+func (n *byteCount) Write(p []byte) (int, error) {
+	*n += byteCount(len(p))
+	return len(p), nil
+}
+
+func frameSize(v any) int {
+	var n byteCount
+	enc := json.NewEncoder(&n)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(v)
+	return int(n) - 1
 }
 
 func (s *Stream) Start(info llm.ResponseInfo) error {
