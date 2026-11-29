@@ -24,12 +24,14 @@ export const MAX_RESULTS = 12;
 const PULSE_MS = 1300;
 const FIND_FOR_MS = 3000;
 
+const rowFirst = (c: Command) => (c.id.startsWith("row:") ? 0 : 1);
+
 export function findSettings(query: string, commands: Command[]): Command[] {
   if (query.trim() === "") return [];
   return commands
     .map((c, at) => ({ c, at, r: rank(query, c) }))
     .filter((x): x is { c: Command; at: number; r: number } => x.r !== undefined)
-    .sort((a, b) => a.r - b.r || a.at - b.at)
+    .sort((a, b) => a.r - b.r || rowFirst(a.c) - rowFirst(b.c) || a.at - b.at)
     .slice(0, MAX_RESULTS)
     .map((x) => x.c);
 }
@@ -78,6 +80,7 @@ export function SettingsModal(props: {
   commands: Command[];
   onClose: () => void;
   extra?: ComponentChildren;
+  end?: ComponentChildren;
   children: ComponentChildren;
 }) {
   const { nav, route } = props;
@@ -267,6 +270,7 @@ export function SettingsModal(props: {
             <div class="sm-actions" data-part="header-actions">
               <slot.Actions />
             </div>
+            {props.end}
             <button
               type="button"
               class="sm-close"

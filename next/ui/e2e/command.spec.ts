@@ -148,8 +148,10 @@ test("with nothing typed it offers the destinations and the actions", async ({ p
   expect(names).toEqual([
     "Home",
     "Accounts",
-    "Activity",
+    "Usage",
+    "Requests",
     "Tools",
+    "Extensions",
     "Settings",
     "Copy address for tools",
     "Add an account",
@@ -180,11 +182,13 @@ test("arrow keys move through the rows and round the ends, and Enter opens the o
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect(menu(page)).toHaveCount(0);
-  await expect(pageTitle(page)).toHaveText("Activity");
+  await expect(pageTitle(page)).toHaveText("Usage");
   await expect(page).toHaveURL(/#\/usage$/);
 });
 
-test("typing finds pages, tabs and settings topics, with what was found marked", async ({ page }) => {
+test("typing finds places, settings sections and their rows, with what was found marked", async ({
+  page,
+}) => {
   await open(page);
   await page.keyboard.type("them");
   await expect(rows(page).first()).toContainText("Themes");
@@ -195,10 +199,11 @@ test("typing finds pages, tabs and settings topics, with what was found marked",
 
   await open(page);
   await page.keyboard.type("order");
-  await expect(rows(page).first()).toContainText("Order & fallback");
-  await expect(rows(page).first()).toContainText("Accounts");
+  await expect(rows(page).first()).toContainText("Account order");
+  await expect(rows(page).first()).toContainText("Settings › Routing");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { level: 1, name: "Order & fallback" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Routing" })).toBeVisible();
+  await expect(page).toHaveURL(/#\/settings\/routing$/);
 });
 
 test("an account is found by name and opens its page", async ({ page }) => {
@@ -259,14 +264,14 @@ test("what was opened is offered first the next time", async ({ page }) => {
   await open(page);
   await page.keyboard.type("system");
   await page.keyboard.press("Enter");
-  await expect(pageTitle(page)).toHaveText("System");
+  await expect(pageTitle(page)).toHaveText("Diagnostics");
   await page.keyboard.press("Control+k");
   await expect(menu(page).getByRole("group", { name: "Recent" })).toBeVisible();
-  await expect(rows(page).first()).toContainText("System");
+  await expect(rows(page).first()).toContainText("Diagnostics");
   await page.reload();
-  await expect(nav(page)).toBeVisible();
+  await expect(page.locator('[data-part="settings"]')).toBeVisible();
   await open(page);
-  await expect(rows(page).first()).toContainText("System");
+  await expect(rows(page).first()).toContainText("Diagnostics");
 });
 
 test("Switch to dark appearance changes the appearance, and the menu then offers to switch back", async ({

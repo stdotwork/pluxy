@@ -82,10 +82,10 @@ export const setupFocus = (page: Page) => page.locator('[data-part="setup-focus"
 export async function signIn(page: Page, core: Core) {
   await page.getByLabel("Management key").fill(core.key);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(nav(page).or(setupFocus(page))).toBeVisible();
+  await expect(nav(page).or(setupFocus(page)).or(page.locator('[data-part="settings"]'))).toBeVisible();
 }
 
-export const pageTitle = (page: Page) => page.locator('[data-part="page-title"]');
+export const pageTitle = (page: Page) => page.locator('[data-part="page-title"]:not([inert] *)');
 
 export const settingsModal = (page: Page) => page.locator('[data-part="settings"]');
 
@@ -173,7 +173,7 @@ export async function goTo(page: Page, name: string) {
   } else if ("flow" in where) {
     await openSettings(page, "General");
     await settingsModal(page).getByRole("button", { name: "Run setup", exact: true }).click();
-    await expect(page.locator('[data-part="flow"], [data-part="setup-focus"]')).toBeVisible();
+    await expect(page.locator('[data-part="flow-frame"], [data-part="setup-focus"]')).toBeVisible();
   } else {
     await nav(page)
       .getByRole("group", { name: "From extensions" })

@@ -37,8 +37,12 @@ test("panel shows core, switches layout and theme live, and recovers from custom
   await expect(nav(page).locator('[data-part="nav-item"]')).toHaveText([
     "Home",
     "Accounts",
-    "Activity",
+    "Usage",
+    "Requests",
     "Tools",
+    "Extensions",
+    "Alpha usage",
+    "Hostile",
     "Settings",
   ]);
   await expect(nav(page).getByRole("link", { name: "Home", exact: true })).toHaveAttribute(
@@ -75,13 +79,17 @@ test("panel shows core, switches layout and theme live, and recovers from custom
     (window as unknown as { marker: number }).marker = 1;
   });
   await expect(root(page)).toHaveAttribute("data-nav", "sidebar");
-  const sideBox = await nav(page).boundingBox();
+  const sideBox = await page.locator('[data-part="nav"]').boundingBox();
   expect(sideBox && sideBox.height > sideBox.width).toBe(true);
 
+  await page.getByRole("radiogroup", { name: "Navigation" }).getByRole("radio", { name: "Rail" }).check();
+  await expect(root(page)).toHaveAttribute("data-nav", "rail");
+  await expect(page.locator('[data-part="shell"]')).toHaveAttribute("data-frame", "rail");
+  const railBox = await page.locator('[data-part="nav"]').boundingBox();
+  expect(railBox && railBox.height > railBox.width && railBox.width < 80).toBe(true);
   await page.getByRole("radiogroup", { name: "Navigation" }).getByRole("radio", { name: "Top" }).check();
   await expect(root(page)).toHaveAttribute("data-nav", "top");
-  const topBox = await nav(page).boundingBox();
-  expect(topBox && topBox.width > topBox.height && topBox.y < 10).toBe(true);
+  await expect(page.locator('[data-part="shell"]')).toHaveAttribute("data-frame", "sidebar");
   expect(await page.evaluate(() => (window as unknown as { marker?: number }).marker)).toBe(1);
 
   await page.getByRole("radiogroup", { name: "Lists" }).getByRole("radio", { name: "Cards" }).check();
@@ -93,7 +101,7 @@ test("panel shows core, switches layout and theme live, and recovers from custom
   await expect.poll(bg).not.toBe(before);
   await expect(root(page)).toHaveAttribute("data-nav", "top");
 
-  const title = page.locator('[data-part="page-title"]');
+  const title = pageTitle(page);
   const titleColor = () => title.evaluate((e) => getComputedStyle(e).color);
   await page.getByLabel("Your CSS").fill('[data-part="page-title"] { color: rgb(255, 0, 0); }');
   await expect.poll(titleColor).toBe("rgb(255, 0, 0)");
@@ -195,7 +203,7 @@ test("themes are kept by core: added from a file and from pasted JSON, followed,
   expect(await variable("--px-color-bg")).toBe(dawnBg);
 
   await page.reload();
-  await expect(nav(page)).toBeVisible();
+  await expect(page.locator('[data-part="nav"]')).toBeVisible();
   await expect.poll(() => variable("--px-color-bg")).toBe(dawnBg);
   await goTo(page, "Themes");
   await expect(picker.getByRole("radio", { name: "Dawn and Dusk" })).toBeChecked();
@@ -413,43 +421,26 @@ test("a change of page opens the new page at its top; a change inside a page kee
     await pane.evaluate((m) => m.scrollTo(0, m.scrollHeight));
     await expect.poll(scrolled).toBeGreaterThan(100);
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
-    await expect(page.locator('[data-part="header"]')).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('[data-part="page-header"]')).toBeInViewport({ ratio: 1 });
     await expect(nav(page)).toBeInViewport({ ratio: 1 });
     await expect(page.locator('[data-part="status"]')).toBeInViewport({ ratio: 1 });
   };
 
-  await page.evaluate(() => {
-    location.hash = "#/config";
-  });
-  await expect(page.getByRole("tab", { name: "Settings", exact: true })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
-  await expect(page.locator("#network h2")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
   await scrollDown();
   await page.evaluate(() => {
-    location.hash = "#/config/logging";
+    location.hash = "#/status";
   });
-  await expect(page.locator("#logging h2")).toBeInViewport();
-  await expect(page.getByRole("tab", { name: "Settings", exact: true })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
+  await expect(page).toHaveURL(/#\/home$/);
   expect(await scrolled()).toBeGreaterThan(0);
 
-  await scrollDown();
   await goTo(page, "Accounts");
   await expect(page.getByRole("heading", { name: "Accounts", level: 1 })).toBeInViewport();
   expect(await scrolled()).toBe(0);
-  await page.evaluate(() => {
-    location.hash = "#/themes";
-  });
-  await expect(page.getByRole("heading", { name: "Themes", level: 1 })).toBeVisible();
+  await goTo(page, "Home");
   await scrollDown();
-  await page.evaluate(() => {
-    location.hash = "#/system";
-  });
-  await expect(page.getByRole("heading", { name: "System", level: 1 })).toBeInViewport();
+  await goTo(page, "Tools");
+  await expect(page.getByRole("heading", { name: "Tools", level: 1 })).toBeInViewport();
   expect(await scrolled()).toBe(0);
 });
 
@@ -469,7 +460,7 @@ test("the sign-in page fills the window, says how to open the panel without cust
   await page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio", { name: "Terminal" }).check();
   await expect(root(page)).toHaveAttribute("data-nav", "rail");
   await expect(page.locator('[data-part="shell"]')).toHaveAttribute("data-frame", "rail");
-  await expect(page.locator('[data-part="header"] [data-part="sign-out"]')).toHaveCount(0);
+  await expect(page.locator('[data-part="page-header"] [data-part="sign-out"]')).toHaveCount(0);
   await goTo(page, "General");
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();

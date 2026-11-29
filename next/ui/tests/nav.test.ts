@@ -314,6 +314,13 @@ describe("settings search", () => {
     expect(firstHref("remote management")).toBe("#/settings/remote-access");
   });
 
+  test("a row that matches as well as its section comes first", () => {
+    expect(findSettings("session affinity", settings)[0]).toMatchObject({
+      label: "Keep a conversation on one account",
+      href: "#/settings/routing",
+    });
+  });
+
   test("nothing typed finds nothing, and the list is kept short", () => {
     expect(findSettings("", settings)).toEqual([]);
     expect(findSettings("e", settings).length).toBeLessThanOrEqual(12);
