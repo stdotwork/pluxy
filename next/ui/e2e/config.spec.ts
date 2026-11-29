@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, type Route, test } from "@playwright/test";
 import type { CoreSettings } from "../kit/api/settings";
-import { goToId, openPanel, pageTitle, signIn, topics, useCore } from "./support";
+import { goToId, openPanel, pageTitle, settingsModal, signIn, useCore } from "./support";
 
 const core = useCore();
 test.use({ trace: "off", screenshot: "off", video: "off" });
@@ -157,7 +157,7 @@ test("leaving with edits in the file asks on a link, Back, a typed address and t
   const original = await editor(page).inputValue();
   await editor(page).fill(`${original} `);
 
-  await topics(page).getByRole("link", { name: "Themes", exact: true }).click();
+  await settingsModal(page).getByRole("link", { name: "Themes", exact: true }).click();
   await expect(leaveQuestion(page)).toBeVisible();
   await page.getByRole("button", { name: "Stay", exact: true }).click();
   await expect(editor(page)).toHaveValue(`${original} `);
@@ -838,31 +838,4 @@ test("the log size row says that 0 means no limit", async ({ page }) => {
   await openPanel(page, core, "/panel/#/config");
   await signIn(page, core);
   await expect(row(page, "Largest log size (MB)")).toContainText("0 means no limit");
-});
-
-test("Config search narrows setting rows while keeping a newly created management key visible", async ({
-  page,
-}) => {
-  await openPanel(page, core, "/panel/#/config");
-  await signIn(page, core);
-  const keys = page.getByRole("region", { name: "Keys", exact: true });
-  await keys.getByRole("button", { name: "Replace key", exact: true }).click();
-  await keys.getByRole("button", { name: "Yes, replace key", exact: true }).click();
-  const notice = keys.locator('[data-part="key-notice"]');
-  await expect(notice).toBeVisible();
-  const newKey = (await notice.locator('[data-part="key-value"]').textContent()) ?? "";
-  expect(newKey.length).toBeGreaterThan(16);
-  core.key = newKey;
-
-  const search = page.getByRole("searchbox", { name: "Search settings", exact: true });
-  await search.fill("proxy");
-  await expect(row(page, "Outbound proxy")).toBeVisible();
-  await expect(page.getByRole("region", { name: "Logging", exact: true })).toBeHidden();
-  await expect(keys).toBeVisible();
-  await expect(notice).toBeVisible();
-  await expect(notice.locator('[data-part="key-value"]')).toHaveText(newKey);
-
-  await notice.getByRole("button", { name: "Close", exact: true }).click();
-  await expect(notice).toHaveCount(0);
-  await expect(keys).toBeHidden();
 });

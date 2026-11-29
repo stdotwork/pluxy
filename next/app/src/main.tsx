@@ -15,10 +15,11 @@ import { agentPages, movedTo, setupOffersNeeded } from "./agentPages";
 import { readExtraTools } from "./clientPage";
 import { ConnectionPage } from "./connection";
 import { WHERE } from "./connectionCopy";
+import { CoreSwitcher } from "./coreSwitcher";
 import { type DeviceCatalog, type DeviceRegistry, device, newest } from "./device";
 import { DevicePage, devicePage } from "./devicePage";
 import { FirstLaunch, NotRunning } from "./firstLaunch";
-import { connectionStatus } from "./frameStatus";
+import { connectionMenu, connectionStatus } from "./frameStatus";
 import { appHost, type Connection, connectionGet, privacyGet, privacySet } from "./host";
 import { launcherPage } from "./launcherPage";
 import { NativeExtensionPage } from "./nativePage";
@@ -39,9 +40,7 @@ function devicePages(catalog?: DeviceCatalog): PageDef[] {
         id: `device/${p.id}/${page.id}`,
         title: page.title,
         dest: "settings" as const,
-        kind: "topic" as const,
-        section: "extensions" as const,
-        tip: `${page.title} (on this device)`,
+        group: p.id,
         render: () => (
           <NativeExtensionPage
             device
@@ -205,8 +204,8 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
       themes={themes}
       privacy={privacy}
       pages={pages}
-      brand={brand(conn)}
-      status={connectionStatus(shown, changed)}
+      status={connectionStatus(shown)}
+      switcher={<CoreSwitcher connection={shown} items={connectionMenu(shown, changed)} />}
       extensionPages
       extensionPage={NativeExtensionPage}
     />

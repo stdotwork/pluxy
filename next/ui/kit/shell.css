@@ -1,21 +1,15 @@
-/* The shell (shell.tsx) and the frame it shows its pages in (frame.tsx): the navigation, the
-   header strip, topics, the page area, and signing in. */
 @layer kit {
-  /* Shell and navigation */
-
   .shell {
     min-height: 100vh;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
   }
 
-  /* A shell with no frame (signing in) gives its one part the whole window. */
   .shell > :only-child {
     grid-column: 1 / -1;
     grid-row: 1 / -1;
   }
 
-  /* Text for assistive technology only. */
   .sr-only {
     position: absolute;
     width: 1px;
@@ -25,7 +19,6 @@
     white-space: nowrap;
   }
 
-  /* The first Tab stop: hidden until it has focus. */
   .skip-link {
     position: fixed;
     top: calc(var(--s) * 2);
@@ -37,6 +30,7 @@
     color: var(--px-color-text);
     background: var(--px-color-surface);
   }
+
   .skip-link:not(:focus) {
     width: 1px;
     height: 1px;
@@ -46,62 +40,8 @@
     white-space: nowrap;
   }
 
-  /* The skip link and a page change put focus on the main area, which is not a control. */
   .main:focus {
     outline: none;
-  }
-
-  /* The frame (frame.tsx). data-frame says how the navigation is drawn: the theme's `nav` option
-     (sidebar, rail, top), or what a narrow window makes of it (rail, then bar). The frame fills
-     the window and does not scroll; the pane does. */
-
-  .shell[data-frame] {
-    height: 100dvh;
-    min-height: 0;
-    overflow: hidden;
-    grid-template-columns: var(--px-size-nav) minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
-    --stick: calc(var(--px-size-header) + var(--s) * 4);
-  }
-
-  .shell[data-frame="rail"] {
-    grid-template-columns: var(--px-size-rail) minmax(0, 1fr);
-  }
-
-  .shell:is([data-frame="top"], [data-frame="bar"]) {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-    --stick: calc(var(--px-size-header) * 2 + var(--s) * 4);
-  }
-
-  /* The inset frame (the theme's `frame: inset`): the window is a ground in color.chrome, the
-     navigation sits on it without a border, and the page is its own rounded panel in color.bg,
-     size.frame-gap in from the window's edges. A narrow window (under 820 pixels) and the bar
-     drop the inset: the page then fills the room beside or under the navigation. The panel clips
-     what it holds, so only its pane scrolls, inside its corners. */
-  html[data-frame="inset"] body {
-    background: var(--px-color-chrome);
-  }
-
-  html[data-frame="inset"] .shell[data-frame]:not([data-narrow]) {
-    background: var(--px-color-chrome);
-  }
-
-  html[data-frame="inset"] .shell[data-frame]:not([data-narrow]) > .frame-body {
-    margin: var(--px-size-frame-gap) var(--px-size-frame-gap) var(--px-size-frame-gap) 0;
-    background: var(--px-color-bg);
-    border-radius: var(--r-panel);
-    box-shadow: var(--px-shadow-panel);
-    overflow: hidden;
-  }
-
-  html[data-frame="inset"] .shell[data-frame="top"]:not([data-narrow]) > .frame-body {
-    margin-inline-start: var(--px-size-frame-gap);
-    margin-top: 0;
-  }
-
-  html[data-frame="inset"] .shell[data-frame]:not([data-narrow]) > .nav {
-    border-width: 0;
   }
 
   .icon {
@@ -109,506 +49,361 @@
     display: block;
   }
 
-  /* Navigation */
+  .shell[data-frame]:not([data-frame="flow"]) {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+    --stick: calc(var(--px-size-header) + var(--s) * 4);
+  }
 
-  .nav {
-    background: var(--px-color-nav);
-    border: 0 solid var(--px-color-nav-border);
-    border-inline-end-width: var(--px-shape-border);
+  .frame {
+    display: grid;
+    grid-template-columns: var(--px-size-nav) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    height: 100%;
+    min-height: 0;
+  }
+
+  .shell[data-frame="rail"] .frame {
+    grid-template-columns: calc(var(--px-size-rail) + var(--s) * 2) minmax(0, 1fr);
+  }
+
+  :root[data-panel-animations="on"] .frame {
+    transition: grid-template-columns var(--px-motion-duration-slow) var(--px-motion-easing-drawer);
+  }
+
+  html[data-frame="inset"] body {
+    background: var(--px-color-chrome);
+  }
+
+  html[data-frame="inset"] .shell:not([data-frame="rail"], [data-frame="flow"]) .frame-body {
+    margin: var(--px-size-frame-gap) var(--px-size-frame-gap) var(--px-size-frame-gap) 0;
+    border: var(--px-shape-border) solid var(--px-color-card-border);
+    border-radius: var(--px-shape-radius-card);
+    background: var(--px-color-bg);
+    box-shadow: var(--px-shadow-panel);
+    overflow: hidden;
+  }
+
+  html[data-frame="inset"] .shell:not([data-frame="rail"], [data-frame="flow"]) .sb {
+    border-inline-end-width: 0;
+  }
+
+  .sb {
     display: flex;
     flex-direction: column;
+    gap: calc(var(--s) * 2);
     min-width: 0;
     min-height: 0;
-    /* Over the page: the status block's menu opens across the navigation's edge. */
+    padding: calc(var(--s) * 2);
+    border: 0 solid var(--px-color-nav-border);
+    border-inline-end-width: var(--px-shape-border);
+    background: var(--px-color-nav);
+    color: var(--px-color-nav-text);
     position: relative;
     z-index: 2;
   }
 
-  .brand {
-    flex: none;
+  .sb-top {
     display: flex;
     align-items: center;
-    min-height: var(--px-size-header);
-    padding-inline: calc(var(--s) * 4);
-    font-weight: var(--px-font-weight-strong);
-    color: var(--px-color-nav-text);
-    text-decoration: none;
-    letter-spacing: 0.02em;
+    gap: calc(var(--s) * 1);
+    min-height: calc(var(--px-size-header) - var(--s) * 2);
     min-width: 0;
   }
 
-  .brand > span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .sb-brand {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: calc(var(--s) * 2);
+    min-width: 0;
+    height: var(--px-size-row);
+    padding-inline: calc(var(--s) * 2.5);
+    border-radius: var(--px-shape-radius);
+    color: var(--px-color-nav-text);
+    font-weight: var(--px-font-weight-strong);
+    text-decoration: none;
   }
 
-  .nav-list {
-    list-style: none;
-    margin: 0;
+  a.sb-brand:hover {
+    background: var(--px-color-nav-hover);
+  }
+
+  .sb-mark {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+    background: var(--px-color-accent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--px-color-text) 12%, transparent);
+  }
+
+  .sb-scroll {
+    flex: 1 1 auto;
     display: flex;
     flex-direction: column;
-    gap: calc(var(--s) * 0.5);
-    padding: calc(var(--s) * 1) calc(var(--s) * 2);
-  }
-
-  /* In a window too short for the whole navigation, the destinations scroll: Settings and the
-     status block stay in view. */
-  .shell:is([data-frame="sidebar"], [data-frame="rail"]) .nav-list:not(.nav-foot) {
-    flex: 0 1 auto;
+    gap: calc(var(--s) * 4);
     min-height: 0;
     overflow-y: auto;
+    margin-inline: calc(var(--s) * -1);
+    padding-inline: calc(var(--s) * 1);
   }
 
-  /* Settings sits at the navigation's foot, over the status block. */
-  .nav-foot {
-    margin-top: auto;
-    padding-bottom: calc(var(--s) * 2);
+  .sb-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
   }
 
-  /* A destination: as high as a page's main action (size.control-main, 32 pixels by default). */
-  .nav-item {
+  .sb-row {
     display: flex;
     align-items: center;
     gap: calc(var(--s) * 2.5);
-    min-height: var(--px-size-control-main);
-    color: var(--px-color-nav-muted);
-    text-decoration: none;
-    border-radius: var(--px-shape-radius);
+    width: 100%;
+    height: var(--px-size-row);
+    min-width: 0;
     padding: 0 calc(var(--s) * 2.5);
+    border: 0;
+    border-radius: var(--px-shape-radius);
+    background: none;
+    color: color-mix(in srgb, var(--px-color-nav-muted) 85%, var(--px-color-nav-text));
+    font: inherit;
+    font-size: var(--px-font-size);
     font-weight: var(--px-font-weight-medium);
+    text-align: start;
+    text-decoration: none;
+    cursor: pointer;
     transition:
       background var(--t),
       color var(--t);
   }
 
-  a.nav-item:hover {
+  .sb-row > .icon {
+    color: var(--px-color-icon-muted);
+  }
+
+  :is(a, button).sb-row:hover {
     background: var(--px-color-nav-hover);
     color: var(--px-color-nav-text);
   }
 
-  a.nav-item:active {
+  :is(a, button).sb-row:active {
     background: var(--px-color-nav-active);
   }
 
-  /* The current destination: a raised pill in color.nav-selected with a hairline ring, its text in
-     color.nav-text. */
-  .nav-item[aria-current="page"],
-  a.nav-item[aria-current="page"]:hover {
+  .sb-row[aria-current="page"],
+  a.sb-row[aria-current="page"]:hover {
     background: var(--px-color-nav-selected);
     color: var(--px-color-nav-text);
-    box-shadow: 0 0 0 var(--px-shape-border) var(--px-color-nav-border);
+    box-shadow: inset 0 0 0 var(--px-shape-border)
+      color-mix(in srgb, var(--px-color-nav-border) 70%, transparent);
   }
 
-  /* A destination that cannot be chosen: the frame has no session to show its pages for. */
-  .nav-item[aria-disabled="true"] {
-    opacity: 0.55;
+  .sb-row[aria-current="page"] > .icon {
+    color: var(--px-color-nav-text);
+  }
+
+  .sb-row[aria-disabled="true"] {
+    opacity: 0.64;
     cursor: default;
   }
 
-  .nav-label {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  /* The status block: a state's dot and word, and under them where pluxy runs. */
-
-  .status {
-    flex: none;
-    position: relative;
-    border-top: var(--px-shape-border) solid var(--px-color-nav-border);
-    --status-color: var(--px-color-nav-muted);
-  }
-
-  .status[data-state="running"] {
-    --status-color: var(--px-color-success);
-  }
-
-  .status[data-state="down"] {
-    --status-color: var(--px-color-error);
-  }
-
-  .status-block {
-    display: flex;
-    align-items: center;
-    gap: calc(var(--s) * 2);
-    width: 100%;
-    min-height: calc(var(--s) * 14);
-    padding: calc(var(--s) * 2) calc(var(--s) * 3) calc(var(--s) * 2) calc(var(--s) * 4);
-    border: 0;
-    background: none;
-    color: var(--px-color-nav-text);
-    font: inherit;
-    text-align: start;
-  }
-
-  a.status-block {
-    text-decoration: none;
-  }
-
-  :is(button, a).status-block {
-    cursor: pointer;
-    transition: background var(--t);
-  }
-
-  :is(button, a).status-block:is(:hover, [aria-expanded="true"]) {
-    background: var(--px-color-nav-hover);
-  }
-
-  :is(button, a).status-block:focus-visible {
+  .sb-row:focus-visible,
+  a.sb-brand:focus-visible {
+    outline: 2px solid var(--px-color-focus);
     outline-offset: -2px;
   }
 
-  /* A filled dot while pluxy runs or should; a ring while it is stopped or not known. The word
-     beside it says which, so the state never rests on colour alone. */
-  .status-dot {
-    flex: none;
-    width: calc(var(--s) * 2);
-    height: calc(var(--s) * 2);
-    border-radius: 50%;
-    border: var(--px-shape-border) solid var(--status-color);
-    background: var(--status-color);
-  }
-
-  .status:is([data-state="stopped"], [data-state="unknown"]) .status-dot {
-    background: none;
-  }
-
-  .status-text {
-    display: grid;
+  .sb-label {
+    flex: 1 1 auto;
     min-width: 0;
-    line-height: 1.3;
-  }
-
-  .status-text b {
-    font-weight: var(--px-font-weight-strong);
-  }
-
-  .status-text span {
-    color: var(--px-color-nav-muted);
-    font-size: var(--px-font-size-small);
-  }
-
-  .status-text > * {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  /* The menu is as wide as its widest line (the address and Copy): at least 17rem, and at most
-     the room the window has beside where it opens (--menu-room). Narrower than that, the address
-     wraps; it is never cut. */
-  .status-menu {
-    --menu-room: calc(100vw - var(--s) * 4);
-    position: absolute;
-    inset-block-end: calc(100% + var(--s) * 1);
-    inset-inline-start: calc(var(--s) * 2);
-    width: max-content;
-    min-width: min(max(100% - var(--s) * 4, 17rem), var(--menu-room));
-    max-width: var(--menu-room);
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    padding: calc(var(--s) * 1);
-    border: var(--px-shape-border) solid var(--px-color-border);
-    border-radius: var(--r-card);
-    background: var(--px-color-overlay);
-    color: var(--px-color-text);
-    box-shadow: var(--px-shadow-overlay);
-  }
-
-  .status-address {
-    display: flex;
-    align-items: center;
-    gap: calc(var(--s) * 2);
-    padding: calc(var(--s) * 1) calc(var(--s) * 1) calc(var(--s) * 1) calc(var(--s) * 2);
-  }
-
-  .status-address code {
-    flex: 1;
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-
-  .status-copy,
-  .status-item {
-    display: flex;
-    align-items: center;
-    gap: calc(var(--s) * 1.5);
-    border: 0;
-    border-radius: var(--px-shape-radius);
-    background: none;
-    color: inherit;
-    font: inherit;
-    text-align: start;
-    text-decoration: none;
-    cursor: pointer;
-    padding: calc(var(--s) * 1.5) calc(var(--s) * 2);
-    transition: background var(--t);
-  }
-
-  .status-copy {
+  .sb-search {
     flex: none;
-    min-height: var(--px-size-control);
-    border: var(--px-shape-border) solid var(--px-color-input-border);
-    padding-block: 0;
+    border: var(--px-shape-border) solid var(--px-color-nav-border);
+    background: var(--px-color-nav-control);
   }
 
-  .status-item {
-    justify-content: space-between;
-    min-height: var(--px-size-control);
-    padding-block: 0;
+  .sb-keys {
+    flex: none;
+    font: inherit;
+    font-size: var(--px-font-size-label);
+    letter-spacing: 0.04em;
+    color: var(--px-color-secondary-label);
+    white-space: nowrap;
   }
 
-  :is(.status-copy, .status-item):hover {
-    background: var(--px-color-surface-raised);
+  .sb-group {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--s) * 1);
   }
 
-  .status-item[aria-busy="true"] {
-    cursor: progress;
-  }
-
-  .status-note {
-    color: var(--px-color-text-muted);
+  .sb-group-label {
+    padding-inline: calc(var(--s) * 2.5);
+    color: color-mix(in srgb, var(--px-color-nav-muted) 80%, var(--px-color-nav));
     font-size: var(--px-font-size-small);
+    font-weight: var(--px-font-weight-medium);
   }
 
-  .status-error {
-    margin: 0;
-    padding: calc(var(--s) * 1) calc(var(--s) * 2);
-    color: var(--px-color-danger);
+  .sb-foot {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding-top: calc(var(--s) * 2);
+    border-top: var(--px-shape-border) solid color-mix(in srgb, var(--px-color-nav-border) 60%, transparent);
+  }
+
+  .sb-status-row {
+    height: auto;
+    min-height: var(--px-size-row);
+    padding-block: calc(var(--s) * 1);
+  }
+
+  div.sb-status-row {
+    cursor: default;
+  }
+
+  .sb-dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    margin-inline: 4px;
+    border-radius: 999px;
+    background: var(--px-color-text-subtle);
+    transition: background var(--px-motion-duration-slow) var(--px-motion-easing);
+  }
+
+  .sb-status[data-state="running"] .sb-dot {
+    background: var(--px-tone-good);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--px-tone-good) 18%, transparent);
+  }
+
+  .sb-status[data-state="down"] .sb-dot {
+    background: var(--px-tone-bad);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--px-tone-bad) 18%, transparent);
+  }
+
+  .sb-status-text {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.25;
+  }
+
+  .sb-status-text > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sb-status-text b {
+    color: var(--px-color-nav-text);
     font-size: var(--px-font-size-small);
+    font-weight: var(--px-font-weight-medium);
   }
 
-  /* The rail: icons only. Each entry's name is its tooltip and its accessible name; the status
-     block is its dot. */
-
-  .shell[data-frame="rail"] .brand {
-    justify-content: center;
-    padding-inline: 0;
+  .sb-status-text span {
+    color: var(--px-color-nav-muted);
+    font-size: var(--px-font-size-small);
+    font-weight: 400;
   }
 
-  /* The product name's first letter stands for it. */
-  .shell:is([data-frame="rail"], [data-frame="bar"]) .brand > span {
-    width: 1ch;
-    text-overflow: clip;
-    letter-spacing: 1ch;
+  .shell[data-frame="rail"] .sb {
+    align-items: stretch;
+    padding-inline: calc(var(--s) * 1);
   }
 
-  .shell:is([data-frame="top"], [data-frame="bar"]) .status-text span {
-    display: none;
-  }
-
-  /* Still read by assistive technology: the entry's name, and the state's word. */
-  .shell:is([data-frame="rail"], [data-frame="bar"]) :is(.nav-label, .status-text) {
+  .shell[data-frame="rail"] :is(.sb-label, .sb-keys, .sb-status-text, .sb-group-label) {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
+    white-space: nowrap;
   }
 
-  .shell[data-frame="rail"] .nav-list {
-    padding-inline: calc(var(--s) * 1);
-    align-items: center;
-  }
-
-  .shell:is([data-frame="rail"], [data-frame="bar"]) .nav-item {
-    justify-content: center;
-    width: calc(var(--s) * 6 + 16px);
-    height: calc(var(--s) * 4 + 16px);
-    padding: 0;
-  }
-
-  .shell:is([data-frame="rail"], [data-frame="bar"]) .status-block {
+  .shell[data-frame="rail"] :is(.sb-row, .sb-brand) {
     justify-content: center;
     padding-inline: 0;
   }
 
-  .shell[data-frame="rail"] .status-menu {
-    --menu-room: calc(100vw - var(--px-size-rail) - var(--s) * 3);
-    inset-block-end: calc(var(--s) * 2);
-    inset-inline-start: calc(100% + var(--s) * 1);
+  .shell[data-frame="rail"] .sb-top {
+    flex-direction: column;
   }
-
-  /* On top: the destinations in a row, Settings and the status block at its end. */
-
-  .shell:is([data-frame="top"], [data-frame="bar"]) .nav {
-    flex-direction: row;
-    align-items: center;
-    border-inline-end-width: 0;
-    border-block-end-width: var(--px-shape-border);
-    padding-inline: calc(var(--s) * 2);
-  }
-
-  .shell:is([data-frame="top"], [data-frame="bar"]) .nav-list {
-    flex-direction: row;
-    padding: 0 calc(var(--s) * 1);
-  }
-
-  /* Across the top, the current destination has a bar under it instead of a ring. */
-  .shell:is([data-frame="top"], [data-frame="bar"]) .nav-item[aria-current="page"] {
-    box-shadow: inset 0 -2px 0 var(--px-color-accent);
-  }
-
-  .shell:is([data-frame="top"], [data-frame="bar"]) .nav-foot {
-    margin-top: 0;
-    margin-inline-start: auto;
-  }
-
-  .shell:is([data-frame="top"], [data-frame="bar"]) .brand {
-    flex: 0 1 auto;
-    padding-inline: calc(var(--s) * 2) calc(var(--s) * 3);
-  }
-
-  .shell:is([data-frame="top"], [data-frame="bar"]) .status {
-    border-top: 0;
-    border-inline-start: var(--px-shape-border) solid var(--px-color-nav-border);
-    margin-inline-start: calc(var(--s) * 1);
-  }
-
-  .shell:is([data-frame="top"], [data-frame="bar"]) .status-block {
-    min-height: var(--px-size-header);
-    padding-inline: calc(var(--s) * 3);
-    white-space: nowrap;
-  }
-
-  .shell:is([data-frame="top"], [data-frame="bar"]) .status-menu {
-    inset-block: 100% auto;
-    inset-inline: auto 0;
-    margin-top: calc(var(--s) * 1);
-  }
-
-  /* The header strip: the page's name or the way back to the page above it, the destination's
-     tabs, and at its end the page's actions. */
 
   .frame-body {
     display: flex;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-    /* A stacking context of its own: nothing in a page (a table's sticky header) is drawn over
-       the navigation or the status block's menu. */
     position: relative;
     z-index: 0;
   }
 
-  .strip {
-    flex: none;
-    display: flex;
-    align-items: center;
+  .frame-body > .b-header {
+    gap: calc(var(--s) * 3);
     flex-wrap: wrap;
-    column-gap: calc(var(--s) * 5);
-    min-height: var(--px-size-header);
-    padding-inline: calc(var(--s) * 7);
-    border-bottom: var(--px-shape-border) solid var(--px-color-border);
   }
 
-  .strip-title {
-    display: flex;
-    align-items: baseline;
-    gap: calc(var(--s) * 2);
-    min-width: 0;
-  }
-
-  .strip-title h1 {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  /* A page under another (an account's page) has no tabs: its name, often long, gives way and is
-     cut with an ellipsis rather than pushing the strip's controls to a second row. */
-  .strip:has(.crumb) {
-    flex-wrap: nowrap;
-  }
-
-  .strip:has(.crumb) .strip-end {
-    flex: 0 0 auto;
-    flex-wrap: nowrap;
-  }
-
-  /* A page change puts focus on the heading, which is not a control. */
-  .strip-title h1:focus {
+  .frame-body > .b-header .b-header-title:focus {
     outline: none;
   }
 
-  .crumb {
-    display: flex;
-    gap: calc(var(--s) * 2);
-    color: var(--px-color-text-muted);
-    white-space: nowrap;
+  .frame-body > .b-header .b-header-right {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    min-width: 0;
   }
 
-  .crumb a {
+  .frame-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--s) * 1.5);
+  }
+
+  .frame-actions:empty,
+  .b-header-action:has(> .frame-actions:empty) {
+    display: none;
+  }
+
+  .frame-actions .btn {
+    min-height: var(--px-size-control);
+  }
+
+  .frame-actions .btn[data-variant="primary"],
+  .sm-actions .btn[data-variant="primary"] {
+    min-height: var(--px-size-control-main);
+  }
+
+  .frame-crumb {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: calc(var(--s) * 2);
+    color: var(--px-color-text-muted);
+    font-weight: var(--px-font-weight-medium);
+  }
+
+  .frame-crumb a {
     color: inherit;
     text-decoration: none;
   }
 
-  .crumb a:hover {
+  .frame-crumb a:hover {
     color: var(--px-color-text);
-  }
-
-  .strip-tabs {
-    align-self: stretch;
-    display: flex;
-    gap: calc(var(--s) * 1);
-    min-width: 0;
-  }
-
-  .strip-tab {
-    display: flex;
-    align-items: center;
-    min-height: var(--px-size-header);
-    padding-inline: calc(var(--s) * 2);
-    color: var(--px-color-text-muted);
-    text-decoration: none;
-    white-space: nowrap;
-    /* The current tab's line sits on the strip's own border. */
-    border-block: 2px solid transparent;
-    margin-bottom: calc(var(--px-shape-border) * -1);
-    transition: color var(--t);
-  }
-
-  .strip-tab:hover {
-    color: var(--px-color-text);
-  }
-
-  .strip-tab[aria-current="page"] {
-    color: var(--px-color-text);
-    font-weight: var(--px-font-weight-strong);
-    border-bottom-color: var(--px-color-accent);
-  }
-
-  .strip-tab:focus-visible {
-    outline-offset: -2px;
-  }
-
-  /* The page's actions take the room left beside the title and the tabs, at its end. Those that do
-     not fit there wrap to a second row and the strip grows to hold it, so the tabs (stretched to
-     the strip's height) keep the current tab's line on the strip's border, under every control. */
-  .strip-end {
-    flex: 1 1 0;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-end;
-    gap: calc(var(--s) * 2);
-    padding-block: calc(var(--s) * 1);
-    min-width: min-content;
-  }
-
-  .strip-end .actions {
-    justify-content: flex-end;
-  }
-
-  .strip-end .actions:empty {
-    display: none;
-  }
-
-  /* The page's one main action is a step taller than the other controls. */
-  .strip-end .btn[data-variant="primary"] {
-    min-height: var(--px-size-control-main);
   }
 
   .strip-button {
@@ -618,7 +413,7 @@
     height: var(--px-size-control);
     min-width: var(--px-size-control);
     justify-content: center;
-    padding: 0 calc(var(--s) * 1.5);
+    padding: 0 calc(var(--s) * 2);
     border: 0;
     border-radius: var(--px-shape-radius);
     background: none;
@@ -637,94 +432,9 @@
     color: var(--px-color-text);
   }
 
-  /* Accent while masking, and it says so. */
   .privacy[aria-pressed="true"] {
-    color: var(--px-color-accent);
+    color: var(--px-color-accent-text);
   }
-
-  /* Topics: a destination's pages listed beside the page. */
-
-  .frame-pane {
-    flex: 1;
-    display: flex;
-    min-height: 0;
-  }
-
-  .topics {
-    flex: none;
-    width: var(--px-size-topics);
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    gap: calc(var(--s) * 3);
-    padding: calc(var(--s) * 3) calc(var(--s) * 2);
-    border-inline-end: var(--px-shape-border) solid var(--px-color-border);
-  }
-
-  .topics ul {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    gap: calc(var(--s) * 0.5);
-  }
-
-  .nav-group {
-    display: grid;
-    gap: calc(var(--s) * 1);
-  }
-
-  .nav-group-label {
-    font-size: var(--px-font-size-small);
-    font-weight: var(--px-font-weight-strong);
-    color: var(--px-color-text-muted);
-    padding-inline: calc(var(--s) * 2.5);
-  }
-
-  /* One line, size.control high. */
-  .topic {
-    display: block;
-    padding: calc((var(--px-size-control) - var(--px-font-size) * var(--px-font-line-height)) / 2)
-      calc(var(--s) * 2.5);
-    border-radius: var(--px-shape-radius);
-    color: var(--px-color-text-muted);
-    text-decoration: none;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    transition:
-      background var(--t),
-      color var(--t);
-  }
-
-  .topic:hover {
-    background: var(--px-color-surface-raised);
-    color: var(--px-color-text);
-  }
-
-  .topic[aria-current="page"] {
-    background: var(--px-color-selected);
-    color: var(--px-color-selected-text);
-    font-weight: var(--px-font-weight-strong);
-  }
-
-  /* In a narrow window the topics are a select above the page. */
-  .shell[data-narrow] .frame-pane[data-topics] {
-    flex-direction: column;
-  }
-
-  .topics-select {
-    flex: none;
-    display: block;
-    padding: calc(var(--s) * 2) calc(var(--s) * 4);
-    border-bottom: var(--px-shape-border) solid var(--px-color-border);
-  }
-
-  .topics-select select {
-    width: 100%;
-  }
-
-  /* Page area: the pane, the frame's one part that scrolls. */
 
   .main {
     flex: 1;
@@ -747,14 +457,420 @@
     max-width: var(--px-size-width-narrow);
   }
 
-  /* A narrow window (under 820 pixels) gives the page more of its width. */
-  .shell[data-narrow] .strip {
-    padding-inline: calc(var(--s) * 4);
-    column-gap: calc(var(--s) * 3);
+  .shell[data-frame="rail"] .content {
+    padding: calc(var(--s) * 4) calc(var(--s) * 4) calc(var(--s) * 10);
   }
 
-  .shell[data-narrow] .content {
-    padding: calc(var(--s) * 4) calc(var(--s) * 4) calc(var(--s) * 10);
+  .shell[data-frame="rail"] .frame-body > .b-header {
+    padding-inline: calc(var(--s) * 4);
+  }
+
+  .shell[data-frame="flow"] {
+    min-height: 100dvh;
+  }
+
+  .flow {
+    display: flex;
+    flex-direction: column;
+    min-height: 100dvh;
+  }
+
+  .flow-bar {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: calc(var(--s) * 3);
+    min-height: var(--px-size-header);
+    padding-inline: calc(var(--s) * 3);
+    border-bottom: var(--px-shape-border) solid var(--px-color-toolbar-border);
+    background: var(--px-color-toolbar);
+  }
+
+  .flow-bar .sb-brand {
+    flex: none;
+  }
+
+  .flow-bar-end {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--s) * 1.5);
+  }
+
+  .flow-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--px-size-control);
+    height: var(--px-size-control);
+    border-radius: var(--px-shape-radius);
+    color: var(--px-color-text-muted);
+  }
+
+  .flow-close:hover {
+    background: var(--px-color-surface-raised);
+    color: var(--px-color-text);
+  }
+
+  .flow-close:focus-visible {
+    outline: 2px solid var(--px-color-focus);
+    outline-offset: -2px;
+  }
+
+  .flow-main {
+    overflow: visible;
+  }
+
+  .flow-content {
+    max-width: 896px;
+  }
+
+  .sm-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: calc(var(--s) * 10);
+    background: var(--px-glass-backdrop);
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+    animation: sm-fade var(--px-motion-duration-menu) var(--px-motion-easing) both;
+  }
+
+  .sm-modal {
+    display: grid;
+    grid-template-columns: 240px minmax(0, 1fr);
+    width: 100%;
+    height: 100%;
+    max-width: 1280px;
+    max-height: 960px;
+    overflow: hidden;
+    border: var(--px-shape-border) solid var(--px-color-border);
+    border-radius: var(--px-shape-radius-dialog);
+    background: var(--px-color-bg);
+    color: var(--px-color-text);
+    box-shadow: var(--px-shadow-dialog);
+    animation: sm-in var(--px-motion-duration-menu) var(--px-motion-easing) both;
+  }
+
+  @keyframes sm-fade {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes sm-in {
+    from {
+      opacity: 0;
+      scale: 0.985;
+    }
+  }
+
+  .sm-nav {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--s) * 4);
+    min-height: 0;
+    overflow-y: auto;
+    padding: calc(var(--s) * 3) calc(var(--s) * 2);
+    border-inline-end: var(--px-shape-border) solid var(--px-color-nav-border);
+    background: var(--px-color-nav);
+  }
+
+  .sm-search {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: calc(var(--s) * 2);
+    height: var(--px-size-row);
+    padding-inline: calc(var(--s) * 2.5);
+    border: var(--px-shape-border) solid var(--px-color-nav-border);
+    border-radius: var(--px-shape-radius);
+    background: var(--px-color-nav-control);
+    color: var(--px-color-icon-muted);
+  }
+
+  .sm-search:focus-within {
+    border-color: var(--px-color-focus);
+  }
+
+  .sm-search input {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: none;
+    box-shadow: none;
+    color: var(--px-color-nav-text);
+    font: inherit;
+    font-size: var(--px-font-size);
+  }
+
+  .sm-search input::placeholder {
+    color: var(--px-color-placeholder);
+  }
+
+  .sm-group {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--s) * 1);
+  }
+
+  .sm-group-label {
+    padding-inline: calc(var(--s) * 2.5);
+    color: color-mix(in srgb, var(--px-color-nav-muted) 80%, var(--px-color-nav));
+    font-size: var(--px-font-size-small);
+    font-weight: var(--px-font-weight-medium);
+    line-height: 1.5;
+  }
+
+  .sm-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .sm-link,
+  .sm-result {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--s) * 2.5);
+    min-height: var(--px-size-row);
+    padding: 0 calc(var(--s) * 2.5);
+    border-radius: var(--px-shape-radius);
+    color: color-mix(in srgb, var(--px-color-nav-muted) 85%, var(--px-color-nav-text));
+    font-weight: var(--px-font-weight-medium);
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .sm-link > .icon,
+  .sm-result > .icon {
+    color: var(--px-color-icon-muted);
+  }
+
+  .sm-link:hover {
+    background: var(--px-color-nav-hover);
+    color: var(--px-color-nav-text);
+  }
+
+  .sm-link[aria-current="page"] {
+    background: var(--px-color-nav-selected);
+    color: var(--px-color-nav-text);
+    box-shadow: inset 0 0 0 var(--px-shape-border)
+      color-mix(in srgb, var(--px-color-nav-border) 70%, transparent);
+  }
+
+  .sm-link:focus-visible,
+  .sm-close:focus-visible {
+    outline: 2px solid var(--px-color-focus);
+    outline-offset: -2px;
+  }
+
+  .sm-results {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .sm-result {
+    align-items: flex-start;
+    min-height: 40px;
+    padding-block: calc(var(--s) * 1.5);
+  }
+
+  .sm-result > .icon {
+    margin-top: 2px;
+  }
+
+  .sm-result[aria-selected="true"] {
+    background: color-mix(in srgb, var(--px-color-text) 9%, transparent);
+    color: var(--px-color-nav-text);
+  }
+
+  .sm-result-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .sm-result-title,
+  .sm-result-where {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sm-result-title {
+    color: var(--px-color-nav-text);
+  }
+
+  .sm-result-where {
+    color: var(--px-color-nav-muted);
+    font-size: var(--px-font-size-label);
+    font-weight: 400;
+  }
+
+  .sm-none {
+    margin: 0;
+    padding: calc(var(--s) * 6) calc(var(--s) * 2);
+    color: var(--px-color-nav-muted);
+    font-size: var(--px-font-size-small);
+    text-align: center;
+  }
+
+  .sm-main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .sm-head {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--s) * 3);
+    min-height: calc(var(--px-size-header) + var(--s) * 2);
+    padding: calc(var(--s) * 2) calc(var(--s) * 3) calc(var(--s) * 2) calc(var(--s) * 8);
+    border-bottom: var(--px-shape-border) solid var(--px-color-toolbar-border);
+  }
+
+  .sm-head h1 {
+    margin-inline-end: auto;
+    font-size: calc(var(--px-font-size) + 2px);
+    font-weight: var(--px-font-weight-strong);
+  }
+
+  .sm-head h1:focus {
+    outline: none;
+  }
+
+  .sm-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--s) * 1.5);
+  }
+
+  .sm-actions:empty {
+    display: none;
+  }
+
+  .sm-close {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: var(--px-size-control);
+    height: var(--px-size-control);
+    border: 0;
+    border-radius: var(--px-shape-radius);
+    background: none;
+    color: var(--px-color-text-muted);
+    cursor: pointer;
+  }
+
+  .sm-close:hover {
+    background: var(--px-color-surface-raised);
+    color: var(--px-color-text);
+  }
+
+  .sm-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: calc(var(--s) * 6) calc(var(--s) * 8) calc(var(--s) * 12);
+    --stick: calc(var(--s) * 6);
+  }
+
+  .sm-body > * {
+    max-width: 896px;
+  }
+
+  .sm-body > * + * {
+    margin-top: calc(var(--s) * 6);
+  }
+
+  .sm-body [data-pulse] {
+    border-radius: var(--px-shape-radius-card);
+    animation: sm-pulse 650ms var(--px-motion-easing) 2;
+  }
+
+  @keyframes sm-pulse {
+    50% {
+      box-shadow: inset 0 0 0 2px var(--px-color-focus);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .sm-body [data-pulse] {
+      animation: none;
+      box-shadow: inset 0 0 0 2px var(--px-color-focus);
+    }
+  }
+
+  .sm-body .settings-groups > :is(.settings-search, .settings-none),
+  .sm-body[data-host-focus] .config-page > [data-part="tabs"] > [role="tablist"],
+  .sm-body[data-host-focus="keys"] .config-settings > .setting-group:not(#keys),
+  .sm-body[data-host-focus="logging"] .config-settings > .setting-group:not(#logging),
+  .sm-body[data-host-focus="network"] .config-settings > .setting-group:not(#network, #access),
+  .sm-body[data-host-focus="about"] .settings-column > section.setting-group:not(:first-of-type),
+  .sm-body[data-host-focus="diagnostics"] .settings-column > section.setting-group:first-of-type {
+    display: none;
+  }
+
+  @media (max-width: 767.98px) {
+    .sm-backdrop {
+      padding: 0;
+    }
+
+    .sm-modal {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr);
+      max-height: none;
+      border-radius: 0;
+    }
+
+    .sm-nav {
+      flex-direction: row;
+      flex-wrap: wrap;
+      gap: calc(var(--s) * 2);
+      max-height: 40vh;
+      border-inline-end: 0;
+      border-bottom: var(--px-shape-border) solid var(--px-color-nav-border);
+    }
+
+    .sm-search {
+      flex: 1 1 100%;
+    }
+
+    .sm-group,
+    .sm-list {
+      flex-direction: row;
+      flex-wrap: wrap;
+    }
+
+    .sm-group-label {
+      display: none;
+    }
+
+    .sm-head {
+      padding-inline-start: calc(var(--s) * 4);
+    }
+
+    .sm-body {
+      padding: calc(var(--s) * 4) calc(var(--s) * 4) calc(var(--s) * 10);
+    }
   }
 
   .signin-form {

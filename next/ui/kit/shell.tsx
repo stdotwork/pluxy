@@ -1,21 +1,43 @@
-import { Fragment, type VNode } from "preact";
+import { type ComponentChildren, Fragment, type VNode } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api } from "./api";
+import { AppFrame, FlowFrame, type FrameHead } from "./appFrame";
+import { Button, Group, SettingRow, Tabs, ToastStack, Toasts } from "./base";
 import { CommandMenu, canRefresh } from "./command";
-import { isApple, openKeys, opensMenu } from "./commands";
-import { DESTINATIONS, destinationHome, type PageDef, place } from "./destinations";
+import { isApple, openKeys, opensMenu, pageCommands } from "./commands";
+import type { PageDef } from "./destinations";
 import { ExtensionPage, type ExtensionPageProps } from "./extensions/page";
 import { Focus, FocusBarContext, FocusedContext, FocusGround } from "./focus";
-import { destinationLabel, Frame, type FrameLink, type FrameStatus } from "./frame";
 import type { Host, Reply } from "./host";
 import { Icon } from "./icons";
+import {
+  buildNav,
+  extensionPagesLabel,
+  GO_WAIT_MS,
+  goAddress,
+  goHint,
+  goStep,
+  isTyping,
+  type Nav,
+  type Route,
+  redirectOf,
+  routeKey,
+  routeOf,
+  routePage,
+  SETUP_PAGE,
+  settingsLabel,
+} from "./nav";
 import { expireWindows } from "./parts/hooks";
 import { PrivacyContext, type PrivacyState, privacyMasks, usePrivacyOn } from "./privacy";
+import { SettingsModal } from "./settingsModal";
+import type { CoreStatus, NavLink } from "./sidebar";
 import { rich, strings } from "./strings";
 import type { ThemeState } from "./theme/state";
-import { Button, type Kit, KitContext, Notice } from "./ui";
+import { type Kit, KitContext, Notice, Button as OldButton } from "./ui";
 
 export type { Destination, PageDef, TopicSection } from "./destinations";
+export { SETUP_PAGE } from "./nav";
+export type { CoreStatus } from "./sidebar";
 
 const t = strings("shell", {
   signInTitle: "Sign in to pluxy",
@@ -29,6 +51,14 @@ const t = strings("shell", {
   safeAddress: "If custom CSS hides the panel, add ?safe to the URL to disable it.",
   namesHidden: "Names hidden",
   showNames: "Show names again",
+  views: "{place} views",
+  back: "Back to {place}",
+  closeSetup: "Close setup",
+  setupGroup: "Setup",
+  setupAgain: "Run setup again",
+  setupAgainAbout: "Walks through adding accounts and connecting coding tools, one step at a time.",
+  setupOpen: "Run setup",
+  fromExtension: "From {name}",
 });
 
 export type LeaveGuard = (go: () => void) => boolean;
@@ -40,9 +70,9 @@ export function guardLeave(guard: LeaveGuard): () => void {
   return () => leaveGuards.delete(guard);
 }
 
-export const SETUP_PAGE = "setup";
-
 export const SETUP_GATE_WAIT_MS = 3000;
+
+export const PANEL_ANIMATIONS_PREF = "panel-animations";
 
 export function setupGate(
   reply: Reply<{ first_run: boolean }>,
@@ -52,29 +82,9 @@ export function setupGate(
   return { offered: true, open: reply.body?.first_run === true && hash.replace(/^#\/?/, "") === "" };
 }
 
-function matched(path: string, address: string): number {
-  if (address.endsWith("/"))
-    return path.length > address.length && path.startsWith(address) ? address.length : 0;
-  return path === address || path.startsWith(`${address}/`) ? address.length : 0;
-}
-
 export function currentId(pages: PageDef[], hash = location.hash): string {
-  const path = (hash.replace(/^#\/?/, "").split("?")[0] ?? "").replace(/\/$/, "");
-  let best: PageDef | undefined;
-  let length = 0;
-  for (const p of pages) {
-    for (const address of [p.id, ...(p.addresses ?? [])]) {
-      const n = matched(path, address);
-      if (n > length) {
-        best = p;
-        length = n;
-      }
-    }
-  }
-  if (best) return best.id;
-  const named = DESTINATIONS.find((d) => d === path.split("/")[0]);
-  const home = named && destinationHome(pages, named);
-  return home?.id ?? pages[0]?.id ?? "";
+  const route = routeOf(buildNav(pages), redirectOf(hash) ?? hash);
+  return route ? routePage(route).id : "";
 }
 
 export type ExtensionPageView = (props: ExtensionPageProps) => VNode;
@@ -98,8 +108,7 @@ function useExtensionPages(on: boolean, kit: Kit, version: number, View: Extensi
             id: `ext/${ext.id}/${page.id}`,
             title: page.title,
             dest: "settings" as const,
-            kind: "topic" as const,
-            section: "extensions" as const,
+            group: ext.id,
             render: () => (
               <View ext={ext} page={page} pagesOrigin={ui.pages_origin} pagesError={ui.pages_error} />
             ),
@@ -165,9 +174,9 @@ export function SignIn(props: { host: Host; onDone: () => void; reason?: string;
           <span>{t("remember")}</span>
         </label>
         {error && <Notice tone="danger">{error}</Notice>}
-        <Button type="submit" variant="primary" disabled={busy || key === ""}>
+        <OldButton type="submit" variant="primary" disabled={busy || key === ""}>
           {t("signIn")}
-        </Button>
+        </OldButton>
       </form>
     </Focus>
   );
@@ -191,6 +200,137 @@ export function NamesHiddenButton(props: { privacy: PrivacyState }) {
   );
 }
 
+export function placeLinks(nav: Nav, current?: string): NavLink[] {
+  return nav.places.map((p) => ({
+    id: p.place,
+    label: p.label,
+    icon: p.icon,
+    href: `#/${p.address}`,
+    current: p.place === current,
+    tip: goHint(p.place),
+  }));
+}
+
+function extensionLinks(nav: Nav, current?: string): NavLink[] {
+  return nav.extensions.map((e) => ({
+    id: e.page.id,
+    label: e.label,
+    icon: "extensions",
+    href: `#/${e.address}`,
+    current: e.page.id === current,
+    tip: t("fromExtension", { name: e.from }),
+  }));
+}
+
+function SetupAgain() {
+  return (
+    <div class="settings-column">
+      <Group title={t("setupGroup")}>
+        <SettingRow
+          title={t("setupAgain")}
+          description={t("setupAgainAbout")}
+          control={() => (
+            <Button
+              onClick={() => {
+                location.hash = `#/${SETUP_PAGE}`;
+              }}
+            >
+              {t("setupOpen")}
+            </Button>
+          )}
+        />
+      </Group>
+    </div>
+  );
+}
+
+function frameHead(route: Route, privacy: PrivacyState): FrameHead {
+  const end = <NamesHiddenButton privacy={privacy} />;
+  switch (route.kind) {
+    case "place": {
+      const { place, view } = route;
+      const views = place.views;
+      return {
+        title: place.label,
+        fixedTitle: true,
+        view: view && view.address !== place.address ? view.label : undefined,
+        end,
+        controls:
+          views.length > 1 ? (
+            <Tabs
+              label={t("views", { place: place.label })}
+              choices={views.map((v) => ({ value: v.address, label: v.label }))}
+              value={view?.address ?? place.address}
+              onChange={(next) => {
+                location.hash = `#/${next}`;
+              }}
+            />
+          ) : undefined,
+      };
+    }
+    case "under":
+      return { title: route.page.title, end };
+    case "extension":
+      return { title: route.entry.page.title, end };
+    case "flow":
+      return { title: route.page.title, end };
+    case "settings":
+      return { title: route.section.label, end };
+    default: {
+      const _exhaustive: never = route;
+      return _exhaustive;
+    }
+  }
+}
+
+function titleOf(route: Route): string {
+  switch (route.kind) {
+    case "place":
+      return route.view && route.view.address !== route.place.address ? route.view.label : route.place.label;
+    case "settings":
+      return route.view.id !== "" ? route.view.label : route.section.label;
+    case "under":
+    case "flow":
+      return route.page.title;
+    case "extension":
+      return route.entry.page.title;
+    default: {
+      const _exhaustive: never = route;
+      return _exhaustive;
+    }
+  }
+}
+
+function useGoKeys(on: boolean, nav: Nav) {
+  useEffect(() => {
+    if (!on) return;
+    let waiting = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.repeat || e.isComposing || isTyping(e.target)) {
+        waiting = false;
+        return;
+      }
+      if (document.querySelector('dialog[open], [data-part="command"]')) return;
+      const step = goStep(waiting, e);
+      clearTimeout(timer);
+      waiting = step.kind === "wait";
+      if (waiting) timer = setTimeout(() => (waiting = false), GO_WAIT_MS);
+      if (step.kind === "go") {
+        const to = goAddress(nav, step.to);
+        if (to === undefined) return;
+        e.preventDefault();
+        location.hash = `#/${to}`;
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [on, nav]);
+}
+
 export function Shell(props: {
   host: Host;
   themes: ThemeState;
@@ -200,7 +340,8 @@ export function Shell(props: {
   extensionPages?: boolean;
   extensionPage?: ExtensionPageView;
   safeAddress?: boolean;
-  status?: FrameStatus;
+  status?: CoreStatus;
+  switcher?: ComponentChildren;
 }) {
   const { themes, privacy } = props;
   const privacyOn = usePrivacyOn(privacy);
@@ -219,8 +360,13 @@ export function Shell(props: {
     }),
     [props.host],
   );
+  useEffect(() => {
+    document.documentElement.dataset.panelAnimations =
+      host.prefs.get(PANEL_ANIMATIONS_PREF) === "on" ? "on" : "off";
+  }, [host]);
   const [reason, setReason] = useState<string>();
   const [uiVersion, setUiVersion] = useState(0);
+  const [toasts] = useState(() => new Toasts());
 
   const unauthorized = useCallback(() => {
     host.signOut();
@@ -230,16 +376,15 @@ export function Shell(props: {
   const extensionsChanged = useCallback(() => setUiVersion((n) => n + 1), []);
   const [gate, setGate] = useState<{ answered: boolean; first?: boolean }>({ answered: false });
   const [gateLate, setGateLate] = useState(false);
-  const pagesRef = useRef<PageDef[]>([]);
-  const [page, setPage] = useState(() => currentId(props.pages));
+  const [hash, setHash] = useState(() => location.hash);
   const setupFirstRun = useCallback((first: boolean) => {
     setGate((g) => (g.answered && g.first === first ? g : { answered: true, first }));
-    setPage(currentId(pagesRef.current));
+    setHash(location.hash);
   }, []);
   useEffect(() => (signedIn ? themes.connect(unauthorized) : undefined), [signedIn, themes, unauthorized]);
   const kit = useMemo(
-    () => ({ host, api: api(host), themes, privacy, unauthorized, extensionsChanged, setupFirstRun }),
-    [host, themes, privacy, unauthorized, extensionsChanged, setupFirstRun],
+    () => ({ host, api: api(host), themes, privacy, unauthorized, extensionsChanged, setupFirstRun, toasts }),
+    [host, themes, privacy, unauthorized, extensionsChanged, setupFirstRun, toasts],
   );
   const extPages = useExtensionPages(
     signedIn && props.extensionPages === true,
@@ -268,7 +413,7 @@ export function Shell(props: {
       setGate({ answered: true, first: r.body?.first_run === true });
       if (gate.open && !timedOut) {
         location.replace(`#/${SETUP_PAGE}`);
-        setPage(currentId(pagesRef.current));
+        setHash(location.hash);
       }
     });
     return () => {
@@ -280,49 +425,75 @@ export function Shell(props: {
     () => [...props.pages.filter((p) => setupOffered || p.id !== SETUP_PAGE), ...extPages],
     [props.pages, extPages, setupOffered],
   );
-  pagesRef.current = pages;
+  const nav = useMemo(() => buildNav(pages), [pages]);
 
+  const settled = useRef(location.href);
   useEffect(() => {
     const onHash = (e?: HashChangeEvent) => {
+      const moved = redirectOf(location.hash);
       if (e) {
-        const go = () => location.assign(e.newURL);
+        const target = moved === undefined ? e.newURL : new URL(moved, location.href).href;
+        const go = () => location.assign(target);
         for (const guard of leaveGuards) {
           if (guard(go)) {
-            history.replaceState(null, "", e.oldURL);
+            history.replaceState(null, "", settled.current);
             return;
           }
         }
       }
-      setPage(currentId(pages));
+      if (moved !== undefined) history.replaceState(null, "", moved);
+      settled.current = location.href;
+      setHash(location.hash);
     };
     onHash();
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
-  }, [pages]);
+  }, []);
 
-  const active = pages.find((p) => p.id === page);
-  const unnamed = location.hash.replace(/^#\/?/, "") === "";
+  const route = useMemo(() => routeOf(nav, hash), [nav, hash]);
+  const outside = useRef<string>("#/home");
+  if (route && route.kind !== "settings" && route.kind !== "flow") outside.current = hash || "#/home";
+  const behind = useMemo(
+    () => (route?.kind === "settings" ? routeOf(nav, outside.current) : route),
+    [route, nav],
+  );
+  const page = route ? routePage(route) : undefined;
+  const pageId = page?.id ?? "";
+
+  const unnamed = hash.replace(/^#\/?/, "") === "";
   const ground = hasSetup && setupOffered && !gate.answered && !gateLate && unnamed;
-  const focusedSetup = page === SETUP_PAGE && gate.first === true && !!active;
-  const framed = !ground && !focusedSetup;
+  const flow = route?.kind === "flow";
+  const focusedSetup = flow && gate.first === true;
+  const framed = !ground && !flow;
   const brand = props.brand ?? "pluxy";
-  const title = active && signedIn ? `${active.title} · ${brand}` : brand;
+  const shownTitle = route ? titleOf(route) : "";
+  const title = route && signedIn ? `${shownTitle} · ${brand}` : brand;
   useEffect(() => {
-    document.documentElement.dataset.page = signedIn ? page : "signin";
+    document.documentElement.dataset.page = signedIn ? pageId : "signin";
     document.title = title;
-  }, [page, signedIn, title]);
+  }, [pageId, signedIn, title]);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const [announced, setAnnounced] = useState("");
-  const announcedPage = useRef<string | undefined>(undefined);
+  const shownKey = useRef<string | undefined>(undefined);
+  const shownPage = useRef<string | undefined>(undefined);
+  const key = route ? routeKey(route) : "";
   useEffect(() => {
-    const first = announcedPage.current === undefined;
-    const changed = announcedPage.current !== page;
-    announcedPage.current = page;
+    const first = shownKey.current === undefined;
+    const moved = shownKey.current !== key;
+    const changed = shownPage.current !== pageId;
+    shownKey.current = key;
+    shownPage.current = pageId;
     if (!signedIn || first || !changed) return;
-    rootRef.current?.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
+    if (moved) {
+      const root = rootRef.current;
+      const heading =
+        root?.querySelector<HTMLElement>('[data-part="settings"] h1') ??
+        root?.querySelector<HTMLElement>("h1");
+      heading?.focus({ preventScroll: true });
+    }
     setAnnounced(title);
-  }, [page, signedIn, title]);
+  }, [key, pageId, signedIn, title]);
 
   const [menu, setMenu] = useState<"keyboard" | "pointer">();
   useLayoutEffect(() => {
@@ -336,6 +507,7 @@ export function Shell(props: {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [signedIn, framed]);
+  useGoKeys(signedIn && framed && menu === undefined, nav);
 
   const [shownAgain, setShownAgain] = useState(0);
   const refreshPage = useCallback(() => {
@@ -347,15 +519,8 @@ export function Shell(props: {
     again();
   }, []);
 
-  const placed = useMemo(() => place(pages, page), [pages, page]);
-  const destinations = useMemo(
-    () =>
-      DESTINATIONS.flatMap((id) => {
-        const home = destinationHome(pages, id);
-        return home ? [{ id, href: `#/${home.id}` }] : [];
-      }),
-    [pages],
-  );
+  const commands = useMemo(() => pageCommands(nav), [nav]);
+  const settingsCommands = useMemo(() => commands.filter((c) => c.kind === "setting"), [commands]);
 
   if (!signedIn) {
     return (
@@ -381,69 +546,129 @@ export function Shell(props: {
     );
   }
 
-  if (focusedSetup && active) {
-    return (
-      <KitContext.Provider value={kit}>
-        <PrivacyContext.Provider value={masks}>
-          <FocusedContext.Provider value={true}>
-            <FocusBarContext.Provider value={<NamesHiddenButton privacy={privacy} />}>
-              <div class="shell" data-part="shell" ref={rootRef}>
-                {active.render()}
-                <p class="sr-only" aria-live="polite">
-                  {announced}
-                </p>
-              </div>
-            </FocusBarContext.Provider>
-          </FocusedContext.Provider>
-        </PrivacyContext.Provider>
-      </KitContext.Provider>
+  const providers = (children: ComponentChildren) => (
+    <KitContext.Provider value={kit}>
+      <PrivacyContext.Provider value={masks}>
+        {children}
+        <ToastStack store={toasts} />
+      </PrivacyContext.Provider>
+    </KitContext.Provider>
+  );
+
+  if (focusedSetup && page) {
+    return providers(
+      <FocusedContext.Provider value={true}>
+        <FocusBarContext.Provider value={<NamesHiddenButton privacy={privacy} />}>
+          <div class="shell" data-part="shell" ref={rootRef}>
+            {page.render()}
+            <p class="sr-only" aria-live="polite">
+              {announced}
+            </p>
+          </div>
+        </FocusBarContext.Provider>
+      </FocusedContext.Provider>,
     );
   }
 
-  const link = (p: PageDef): FrameLink => ({
-    label: p.label ?? p.title,
-    href: `#/${p.id}`,
-    current: p.id === placed?.current,
-    tip: p.tip,
-  });
-  const above = (placed?.above ?? []).map((p) => ({
-    label: destinationHome(pages, p.dest) === p ? destinationLabel(p.dest) : (p.label ?? p.title),
-    href: `#/${p.id}`,
-  }));
+  if (flow && page) {
+    return providers(
+      <FlowFrame
+        brand={brand}
+        rootRef={rootRef}
+        announced={announced}
+        end={
+          <>
+            <NamesHiddenButton privacy={privacy} />
+            <a class="flow-close" href={outside.current} aria-label={t("closeSetup")} title={t("closeSetup")}>
+              <Icon name="close" size={14} />
+            </a>
+          </>
+        }
+      >
+        {page.render()}
+      </FlowFrame>,
+    );
+  }
 
-  return (
-    <KitContext.Provider value={kit}>
-      <PrivacyContext.Provider value={masks}>
-        <Frame
-          themes={themes}
-          brand={brand}
-          home={`#/${pages[0]?.id ?? ""}`}
-          destinations={destinations}
-          current={placed?.dest}
-          status={props.status}
-          title={active?.title ?? ""}
-          above={above}
-          tabs={placed?.tabs.map(link)}
-          topics={placed?.topics.map((g) => ({ section: g.section, links: g.pages.map(link) }))}
-          page={page}
-          rootRef={rootRef}
-          announced={announced}
-          search={{ open: setMenu, keys: openKeys(), shortcut: isApple() ? "Meta+K" : "Control+K" }}
-          headerEnd={<NamesHiddenButton privacy={privacy} />}
-        >
-          <Fragment key={shownAgain}>{active?.render()}</Fragment>
-        </Frame>
-        {menu && (
-          <CommandMenu
-            by={menu}
-            pages={pages}
-            page={page}
-            address={host.address}
-            onRefresh={canRefresh(page) ? refreshPage : undefined}
-            onClose={() => setMenu(undefined)}
-          />
+  const shown = behind ?? route;
+  const shownPageDef = shown ? routePage(shown) : undefined;
+  const currentPlace = shown?.kind === "place" || shown?.kind === "under" ? shown.place.place : undefined;
+  const settingsOpen = route?.kind === "settings" ? route : undefined;
+  const head: FrameHead = shown ? frameHead(shown, privacy) : { title: "" };
+
+  return providers(
+    <>
+      <AppFrame
+        themes={themes}
+        brand={brand}
+        home={`#/${nav.places[0]?.address ?? ""}`}
+        switcher={props.switcher}
+        search={{ open: setMenu, keys: openKeys(), shortcut: isApple() ? "Meta+K" : "Control+K" }}
+        places={placeLinks(nav, currentPlace)}
+        extensions={extensionLinks(nav, shown?.kind === "extension" ? shown.entry.page.id : undefined)}
+        extensionsLabel={extensionPagesLabel()}
+        status={props.status}
+        settings={
+          nav.sections[0]
+            ? {
+                id: "settings",
+                label: settingsLabel(),
+                icon: "settings",
+                href: `#/${nav.sections[0].address}`,
+                current: settingsOpen !== undefined,
+                tip: goHint("settings"),
+              }
+            : undefined
+        }
+        head={{
+          ...head,
+          lead:
+            shown?.kind === "under" ? (
+              <span class="frame-crumb">
+                <a href={`#/${shown.place.address}`} aria-label={t("back", { place: shown.place.label })}>
+                  {shown.place.label}
+                </a>
+                <span aria-hidden="true">/</span>
+              </span>
+            ) : undefined,
+        }}
+        page={shownPageDef?.id ?? ""}
+        rootRef={rootRef}
+        announced={announced}
+        overlay={
+          settingsOpen && (
+            <SettingsModal
+              key="settings"
+              nav={nav}
+              route={settingsOpen}
+              commands={settingsCommands}
+              onClose={() => {
+                location.hash = outside.current;
+              }}
+              extra={settingsOpen.section.id === "general" && nav.setup ? <SetupAgain /> : undefined}
+            >
+              <Fragment key={`${settingsOpen.section.id}/${settingsOpen.view.id}/${shownAgain}`}>
+                {settingsOpen.view.page.render()}
+              </Fragment>
+            </SettingsModal>
+          )
+        }
+      >
+        {shownPageDef && (
+          <Fragment key={`${shownPageDef.id}/${shownAgain}`}>{shownPageDef.render()}</Fragment>
         )}
-      </PrivacyContext.Provider>
-    </KitContext.Provider>
+      </AppFrame>
+      {menu && (
+        <CommandMenu
+          by={menu}
+          nav={nav}
+          commands={commands}
+          page={pageId}
+          address={host.address}
+          onRefresh={canRefresh(pageId) ? refreshPage : undefined}
+          onClose={() => setMenu(undefined)}
+        />
+      )}
+    </>,
   );
 }
