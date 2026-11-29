@@ -9,8 +9,8 @@ use serde_json::Value;
 use std::fs;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, LockResult, Mutex, MutexGuard, PoisonError, TryLockResult};
 use std::time::{Duration, Instant};
 use url::{Host, Url};
 
@@ -389,6 +389,157 @@ pub struct Connection {
     bundled: Option<Bundled>,
     bundled_refusal: Option<cores::BundledRefusal>,
     stopped_by_user: bool,
+    working: bool,
+    exit_during_work: bool,
+}
+
+pub struct Shared(pub(crate) Mutex<Connection>, AtomicBool);
+
+pub type RecoveryPlan = Option<(u64, Instant)>;
+
+const BUSY: &str = "The app is starting or changing its core. Try again in a moment.";
+const LOST: &str = "A core operation ended unexpectedly. Quit and open the app again.";
+const QUITTING: &str = "The app is quitting.";
+
+impl Shared {
+    pub fn new(conn: Connection) -> Shared {
+        Shared(Mutex::new(conn), AtomicBool::new(false))
+    }
+
+    pub fn grab(&self) -> MutexGuard<'_, Connection> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn when_idle(&self) -> Result<MutexGuard<'_, Connection>, String> {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let c = self.grab();
+            if !c.working {
+                return Ok(c);
+            }
+            drop(c);
+            if self.stopping() {
+                return Err(QUITTING.into());
+            }
+            if Instant::now() >= deadline {
+                return Err(BUSY.into());
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    pub fn read(&self) -> View {
+        self.grab().view()
+    }
+
+    pub fn lock(&self) -> LockResult<MutexGuard<'_, Connection>> {
+        self.0.lock()
+    }
+
+    pub fn try_lock(&self) -> TryLockResult<MutexGuard<'_, Connection>> {
+        self.0.try_lock()
+    }
+
+    pub(crate) fn stopping(&self) -> bool {
+        self.1.load(Ordering::SeqCst)
+    }
+
+    fn begin(&self) -> Result<Connection, String> {
+        let mut c = self.grab();
+        if self.stopping() {
+            return Err(QUITTING.into());
+        }
+        c.detach()
+    }
+
+    pub fn long<R>(
+        &self,
+        f: impl FnOnce(&mut Connection) -> R,
+    ) -> Result<(R, RecoveryPlan), String> {
+        let real = self.begin()?;
+        let (result, (), plan) = self.run_detached(real, f, |_| ());
+        Ok((result, plan))
+    }
+
+    pub fn long_viewed<R>(
+        &self,
+        f: impl FnOnce(&mut Connection) -> R,
+    ) -> Result<(R, View, RecoveryPlan), String> {
+        let real = self.begin()?;
+        Ok(self.run_detached(real, f, Connection::view))
+    }
+
+    pub(crate) fn long_viewed_waiting<R>(
+        &self,
+        wait: Duration,
+        f: impl FnOnce(&mut Connection) -> R,
+    ) -> Result<(R, View, RecoveryPlan), String> {
+        let deadline = Instant::now() + wait;
+        loop {
+            match self.begin() {
+                Ok(real) => return Ok(self.run_detached(real, f, Connection::view)),
+                Err(e) if self.stopping() || Instant::now() >= deadline => return Err(e),
+                Err(_) => std::thread::sleep(Duration::from_millis(50)),
+            }
+        }
+    }
+
+    fn run_detached<R, V>(
+        &self,
+        mut real: Connection,
+        f: impl FnOnce(&mut Connection) -> R,
+        then: impl FnOnce(&mut Connection) -> V,
+    ) -> (R, V, RecoveryPlan) {
+        let unwinding = Unwinding(self);
+        let result = f(&mut real);
+        std::mem::forget(unwinding);
+        if self.stopping() {
+            real.stop_core();
+        }
+        let mut c = self.grab();
+        let stopping = self.stopping();
+        if stopping {
+            real.stop_core();
+        }
+        real.views = real.views.max(c.views);
+        let exited = c.exit_during_work && !stopping;
+        *c = real;
+        let plan = if exited { c.core_exited() } else { None };
+        let seen = then(&mut c);
+        (result, seen, plan)
+    }
+
+    pub(crate) fn stop_when_idle(&self) {
+        self.stop_when_idle_within(Duration::from_secs(60));
+    }
+
+    pub fn stop_when_idle_within(&self, wait: Duration) {
+        let deadline = Instant::now() + wait;
+        loop {
+            {
+                let mut c = self.grab();
+                self.1.store(true, Ordering::SeqCst);
+                if !c.working {
+                    c.stop_core();
+                    return;
+                }
+            }
+            if Instant::now() >= deadline {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+struct Unwinding<'a>(&'a Shared);
+
+impl Drop for Unwinding<'_> {
+    fn drop(&mut self) {
+        let mut c = self.0.grab();
+        c.working = false;
+        c.error = Some(LOST.into());
+    }
 }
 
 pub(crate) struct KeyTarget {
@@ -646,6 +797,8 @@ impl Connection {
             bundled,
             bundled_refusal: None,
             stopped_by_user: false,
+            working: false,
+            exit_during_work: false,
         };
         if let Ok(store) = c.store() {
             store.clear_staging();
@@ -698,6 +851,38 @@ impl Connection {
         if let Err(e) = result {
             self.error = Some(e);
         }
+    }
+
+    pub(crate) fn ensure_idle(&self) -> Result<(), String> {
+        if self.working {
+            return Err(BUSY.into());
+        }
+        Ok(())
+    }
+
+    fn detach(&mut self) -> Result<Connection, String> {
+        self.ensure_idle()?;
+        let placeholder = Connection {
+            dirs: self.dirs.clone(),
+            revision: self.revision,
+            settings: self.settings.clone(),
+            client: None,
+            key: None,
+            managed: None,
+            running: self.running.clone(),
+            gone: None,
+            on_core_exit: None,
+            recovery: Recovery::default(),
+            error: None,
+            outcome: self.outcome.clone(),
+            views: self.views,
+            bundled: self.bundled.clone(),
+            bundled_refusal: None,
+            stopped_by_user: false,
+            working: true,
+            exit_during_work: false,
+        };
+        Ok(std::mem::replace(self, placeholder))
     }
 
     fn config_path(&self) -> PathBuf {
@@ -821,6 +1006,7 @@ impl Connection {
     }
 
     pub fn stop_by_user(&mut self) -> Result<(), String> {
+        self.ensure_idle()?;
         if self.settings.mode != Some(Mode::Managed) {
             return Err(
                 "the app stops only the pluxy it runs itself, and it runs none here".into(),
@@ -893,6 +1079,7 @@ impl Connection {
     }
 
     pub fn apply(&mut self, change: CoreChange) -> Result<(), String> {
+        self.ensure_idle()?;
         self.require_managed()?;
         let store = self.store()?;
         match change {
@@ -1139,6 +1326,7 @@ impl Connection {
     }
 
     pub fn resume_core(&mut self) -> Result<(), String> {
+        self.ensure_idle()?;
         if self.settings.mode != Some(Mode::Managed) {
             return Err("the app runs no core of its own in this mode".into());
         }
@@ -1158,6 +1346,10 @@ impl Connection {
     }
 
     pub fn core_exited(&mut self) -> Option<(u64, Instant)> {
+        if self.working {
+            self.exit_during_work = true;
+            return None;
+        }
         if self.settings.mode != Some(Mode::Managed) || !self.recovery.armed() {
             return None;
         }
@@ -1171,7 +1363,8 @@ impl Connection {
     }
 
     pub fn recover_core(&mut self, generation: u64) -> Option<(u64, Instant)> {
-        if self.settings.mode != Some(Mode::Managed)
+        if self.working
+            || self.settings.mode != Some(Mode::Managed)
             || !self.recovery.begin(generation, Instant::now())
         {
             return None;
@@ -1189,6 +1382,7 @@ impl Connection {
     }
 
     pub fn restart_core(&mut self) -> Result<(), String> {
+        self.ensure_idle()?;
         self.revision += 1;
         self.require_managed()?;
         self.connect();
@@ -1253,6 +1447,7 @@ impl Connection {
     }
 
     fn ensure_current(&self, target: &KeyTarget) -> Result<(), String> {
+        self.ensure_idle()?;
         if self.revision != target.revision {
             return Err("The connection changed. Open key entry again.".into());
         }
@@ -1301,6 +1496,7 @@ impl Connection {
     }
 
     pub fn change(&mut self, ch: Change) -> Result<(), String> {
+        self.ensure_idle()?;
         let mode = ch.mode.ok_or("choose a mode")?;
         let mut next = Settings {
             mode: Some(mode),
@@ -1399,6 +1595,9 @@ impl Connection {
     }
 
     pub(crate) fn finish_rotation(&mut self, target: RotationTarget) -> Result<Rotation, Reply> {
+        if self.working {
+            return Err(Reply::failed(409, "busy", BUSY));
+        }
         if self.revision != target.revision {
             return Err(Reply::failed(
                 409,
@@ -1472,6 +1671,7 @@ impl Connection {
     }
 
     pub fn sign_out(&mut self) -> Result<(), String> {
+        self.ensure_idle()?;
         self.revision += 1;
         if self.settings.mode == Some(Mode::Managed) {
             return Ok(());
@@ -1530,7 +1730,16 @@ impl Connection {
     }
 
     pub fn view(&mut self) -> View {
-        let core = if self.settings.mode == Some(Mode::Managed) {
+        let core = if self.settings.mode == Some(Mode::Managed) && self.working {
+            Some(CoreView {
+                state: "recovering",
+                pid: None,
+                version: self.running.clone(),
+                adopt: self.settings.core_path.clone(),
+                detail: Some(BUSY.into()),
+                stop_reason: None,
+            })
+        } else if self.settings.mode == Some(Mode::Managed) {
             let selected = self
                 .store()
                 .and_then(|s| s.state())
@@ -1612,18 +1821,27 @@ impl Connection {
 }
 
 pub(crate) fn finish_key_unlocked(
-    conn: &Mutex<Connection>,
+    conn: &Shared,
     target: KeyTarget,
     key: &str,
     remember: bool,
-) -> (Result<(), String>, View) {
+) -> (Result<(), String>, View, RecoveryPlan) {
     let checked = check_key(&target.client, key);
-    let mut c = conn.lock().unwrap();
-    let result = c
-        .ensure_current(&target)
-        .and(checked)
-        .and_then(|()| c.commit_key(target, key, remember));
-    (result, c.view())
+    settle_key(conn, |c| {
+        c.ensure_current(&target)
+            .and(checked)
+            .and_then(|()| c.commit_key(target, key, remember))
+    })
+}
+
+fn settle_key(
+    conn: &Shared,
+    commit: impl FnOnce(&mut Connection) -> Result<(), String>,
+) -> (Result<(), String>, View, RecoveryPlan) {
+    match conn.long_viewed(commit) {
+        Ok(done) => done,
+        Err(busy) => (Err(busy), conn.read(), None),
+    }
 }
 
 pub(crate) const KEY_REFUSED: &str = "This management key was not accepted.";
@@ -1731,19 +1949,31 @@ pub(crate) enum Entry {
     Failed(String),
 }
 
+#[cfg(test)]
 pub(crate) fn enter_key<K: AsRef<str>>(
-    conn: &Mutex<Connection>,
+    conn: &Shared,
     held: &Held,
     change: Option<Change>,
     route: impl FnOnce(KeyTarget) -> Result<KeyTarget, String>,
     ask: impl FnOnce(String, bool) -> Result<Option<(K, bool)>, String>,
 ) -> (Entry, View) {
-    let prepared = conn.lock().unwrap().prepare_key(change);
+    let (entry, view, _) = enter_key_planned(conn, held, change, route, ask);
+    (entry, view)
+}
+
+pub(crate) fn enter_key_planned<K: AsRef<str>>(
+    conn: &Shared,
+    held: &Held,
+    change: Option<Change>,
+    route: impl FnOnce(KeyTarget) -> Result<KeyTarget, String>,
+    ask: impl FnOnce(String, bool) -> Result<Option<(K, bool)>, String>,
+) -> (Entry, View, RecoveryPlan) {
+    let prepared = conn.when_idle().and_then(|c| c.prepare_key(change));
     let target = match prepared {
         Ok(t) => t,
         Err(why) => {
             held.drop_key();
-            return (Entry::Failed(why), conn.lock().unwrap().view());
+            return (Entry::Failed(why), conn.read(), None);
         }
     };
     let origin = target.settings.url.clone().unwrap_or_default();
@@ -1751,10 +1981,10 @@ pub(crate) fn enter_key<K: AsRef<str>>(
     held.keep_only(&origin, ca_file.as_deref());
     let mut target = match route(target) {
         Ok(t) => t,
-        Err(why) => return (Entry::Failed(why), conn.lock().unwrap().view()),
+        Err(why) => return (Entry::Failed(why), conn.read(), None),
     };
     if let Err(why) = reach(&target.client) {
-        return (Entry::Failed(why), conn.lock().unwrap().view());
+        return (Entry::Failed(why), conn.read(), None);
     }
     let asks_trust = target.asks_trust();
     let (key, remember, until) = match held.take(&origin, ca_file.as_deref(), asks_trust) {
@@ -1769,13 +1999,13 @@ pub(crate) fn enter_key<K: AsRef<str>>(
                 remember,
                 Instant::now() + held.hold_for,
             ),
-            Ok(None) => return (Entry::Cancelled, conn.lock().unwrap().view()),
-            Err(why) => return (Entry::Failed(why), conn.lock().unwrap().view()),
+            Ok(None) => return (Entry::Cancelled, conn.read(), None),
+            Err(why) => return (Entry::Failed(why), conn.read(), None),
         },
     };
     target.settings.trust_network |= asks_trust;
     let trusted = target.settings.trust_network;
-    let (result, view) = finish_key_unlocked(conn, target, &key.0, remember);
+    let (result, view, plan) = finish_key_unlocked(conn, target, &key.0, remember);
     let entry = match result {
         Ok(()) => {
             held.drop_key();
@@ -1798,7 +2028,7 @@ pub(crate) fn enter_key<K: AsRef<str>>(
             Entry::Failed(why)
         }
     };
-    (entry, view)
+    (entry, view, plan)
 }
 
 fn last_good(store: &Store, st: &cores::State, id: &str, tried: bool) -> Option<String> {
@@ -2069,7 +2299,7 @@ mod tests {
         (base, seen)
     }
 
-    fn unchosen() -> (PathBuf, Mutex<Connection>) {
+    fn unchosen() -> (PathBuf, Shared) {
         let dir =
             std::env::temp_dir().join(format!("pluxy-entry-{}", crate::managed::random_key()));
         let dirs = Dirs {
@@ -2077,7 +2307,7 @@ mod tests {
             core: dir.join("core"),
             cores: dir.join("cores"),
         };
-        (dir, Mutex::new(Connection::open(dirs, None)))
+        (dir, Shared::new(Connection::open(dirs, None)))
     }
 
     fn lan() -> Vec<IpAddr> {
@@ -2097,6 +2327,56 @@ mod tests {
     ) -> impl FnOnce(KeyTarget) -> Result<KeyTarget, String> {
         let addr: SocketAddr = base.trim_start_matches("http://").parse().unwrap();
         move |t: KeyTarget| Ok(t.route_at(Some(addr), &locals))
+    }
+
+    #[test]
+    fn a_key_entry_started_during_a_sign_out_waits_for_it_and_is_not_refused_as_stale() {
+        use std::sync::atomic::AtomicBool;
+        let key = crate::managed::random_key();
+        let right = key.clone();
+        let (base, _) = status_pluxy(std::sync::Arc::new(AtomicBool::new(true)), move |k| {
+            if k == right {
+                "ok"
+            } else {
+                "wrong"
+            }
+        });
+        let (dir, conn) = unchosen();
+        let conn = &conn;
+        let held = Held::default();
+        let change = Some(Change {
+            mode: Some(Mode::Local),
+            url: Some(base),
+            ..Change::default()
+        });
+        let (entered_tx, entered) = std::sync::mpsc::channel();
+        let (release_tx, release) = std::sync::mpsc::channel::<()>();
+        let entry = std::thread::scope(|s| {
+            s.spawn(move || {
+                let _ = conn.long(|c| {
+                    let _ = c.sign_out();
+                    entered_tx.send(()).unwrap();
+                    release.recv().unwrap();
+                });
+            });
+            entered.recv_timeout(Duration::from_secs(5)).unwrap();
+            let entering = s.spawn(|| {
+                enter_key(conn, &held, change, KeyTarget::route, |_, _| {
+                    Ok(Some((key.clone(), false)))
+                })
+            });
+            std::thread::sleep(Duration::from_millis(300));
+            let early = entering.is_finished();
+            release_tx.send(()).unwrap();
+            assert!(
+                !early,
+                "the key entry took its snapshot of a busy connection"
+            );
+            entering.join().unwrap()
+        });
+        assert_eq!(entry.0, Entry::SignedIn);
+        assert!(entry.1.signed_in);
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -2361,7 +2641,7 @@ mod tests {
         assert_eq!(Link::of_with(&client, &lan()), Some(Link::TailscaleOff));
         assert_eq!(Link::of_with(&client, &[]), Some(Link::TailscaleOff));
         let (dir, conn) = unchosen();
-        let dirs = conn.lock().unwrap().dirs.clone();
+        let dirs = conn.grab().dirs.clone();
         Settings {
             mode: Some(Mode::Remote),
             url: Some("http://100.92.228.112:8317".into()),
@@ -2540,7 +2820,7 @@ mod tests {
         assert_eq!(entry, Entry::SignedIn);
         assert_eq!(view.link, Some(Link::Plain));
         assert_eq!(*asked.borrow(), [true, true]);
-        let path = conn.lock().unwrap().dirs.settings();
+        let path = conn.grab().dirs.settings();
         assert!(Settings::load(&path).unwrap().trust_network);
         let (entry, _) = enter_key(
             &conn,
@@ -2560,7 +2840,7 @@ mod tests {
         );
         assert_eq!(entry, Entry::SignedIn);
         assert_eq!(asked.borrow().last(), Some(&true));
-        let mut c = conn.lock().unwrap();
+        let mut c = conn.grab();
         c.change(Change {
             mode: Some(Mode::Remote),
             url: Some("http://pluxy-office.test:8317".into()),
@@ -2577,7 +2857,7 @@ mod tests {
             to_stand_in(&pluxy, lan()),
             answer(Some(&key)),
         );
-        let dirs = conn.lock().unwrap().dirs.clone();
+        let dirs = conn.grab().dirs.clone();
         assert_eq!(Connection::open(dirs, None).view().link, Some(Link::Plain));
         fs::remove_dir_all(dir).ok();
     }
@@ -2597,7 +2877,7 @@ mod tests {
                 .unwrap();
             t.route_at(Some(peer.parse().unwrap()), &lan()).summary()
         };
-        conn.lock().unwrap().settings = Settings {
+        conn.grab().settings = Settings {
             mode: Some(Mode::Remote),
             url: Some("http://10.0.0.2:37575".into()),
             trust_network: true,
@@ -2611,7 +2891,7 @@ mod tests {
             summary("https://pluxy.example", "192.0.2.10:443"),
             "Key for https://pluxy.example\nSwitches from http://10.0.0.2:37575 to https://pluxy.example"
         );
-        conn.lock().unwrap().settings.mode = Some(Mode::Managed);
+        conn.grab().settings.mode = Some(Mode::Managed);
         let managed = summary("https://pluxy.example", "192.0.2.10:443");
         assert_eq!(
             managed,
@@ -3341,7 +3621,7 @@ mod tests {
         (base, reached, release, server)
     }
 
-    fn lock_is_free(conn: &std::sync::Mutex<Connection>) -> bool {
+    fn lock_is_free(conn: &Shared) -> bool {
         let until = Instant::now() + Duration::from_secs(2);
         while Instant::now() < until {
             if let Ok(g) = conn.try_lock() {
@@ -3354,11 +3634,239 @@ mod tests {
     }
 
     #[test]
+    fn reads_are_answered_while_a_long_operation_runs_and_changes_are_refused() {
+        let (dir, conn) = unchosen();
+        conn.grab().settings.mode = Some(Mode::Managed);
+        let (entered_tx, entered) = std::sync::mpsc::channel();
+        let (release_tx, release) = std::sync::mpsc::channel::<()>();
+        let conn = &conn;
+        std::thread::scope(|s| {
+            let work = s.spawn(move || {
+                conn.long(|_| {
+                    entered_tx.send(()).unwrap();
+                    release.recv().unwrap();
+                })
+            });
+            entered.recv_timeout(Duration::from_secs(5)).unwrap();
+            let (read_tx, read) = std::sync::mpsc::channel();
+            s.spawn(move || {
+                let _ = read_tx.send(conn.grab().view());
+            });
+            let answered = read.recv_timeout(Duration::from_secs(2));
+            if answered.is_err() {
+                release_tx.send(()).unwrap();
+            }
+            let view = answered.expect("a read waited for the long operation");
+            let core = view.core.unwrap();
+            assert_eq!(
+                (core.state, core.detail.as_deref()),
+                ("recovering", Some(BUSY))
+            );
+            assert_eq!(conn.grab().mode(), Some(Mode::Managed));
+            assert_eq!(conn.grab().core_pid(), None);
+            assert_eq!(conn.long(|_| ()).unwrap_err(), BUSY);
+            assert_eq!(conn.grab().sign_out().unwrap_err(), BUSY);
+            assert_eq!(conn.grab().restart_core().unwrap_err(), BUSY);
+            release_tx.send(()).unwrap();
+            work.join().unwrap().unwrap();
+        });
+        conn.grab().sign_out().unwrap();
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_waiting_operation_runs_at_once_when_idle_and_after_the_running_one_otherwise() {
+        let (dir, conn) = unchosen();
+        let conn = &conn;
+        let (done_tx, done) = std::sync::mpsc::channel();
+        let (entered_tx, entered) = std::sync::mpsc::channel();
+        let (release_tx, release) = std::sync::mpsc::channel::<()>();
+        std::thread::scope(|s| {
+            let idle_tx = done_tx.clone();
+            s.spawn(move || {
+                let ran = conn
+                    .long_viewed_waiting(Duration::from_secs(60), |_| 1)
+                    .map(|(n, _, _)| n);
+                let _ = idle_tx.send(ran);
+            });
+            assert_eq!(done.recv_timeout(Duration::from_secs(5)), Ok(Ok(1)));
+            s.spawn(move || {
+                let _ = conn.long(|_| {
+                    entered_tx.send(()).unwrap();
+                    release.recv().unwrap();
+                });
+            });
+            entered.recv_timeout(Duration::from_secs(5)).unwrap();
+            s.spawn(move || {
+                let ran = conn
+                    .long_viewed_waiting(Duration::from_secs(60), |_| 2)
+                    .map(|(n, _, _)| n);
+                let _ = done_tx.send(ran);
+            });
+            assert!(done.recv_timeout(Duration::from_millis(300)).is_err());
+            release_tx.send(()).unwrap();
+            assert_eq!(done.recv_timeout(Duration::from_secs(5)), Ok(Ok(2)));
+        });
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_panic_while_the_lock_was_held_does_not_fail_every_command() {
+        let (dir, conn) = unchosen();
+        let held = std::thread::scope(|s| {
+            s.spawn(|| {
+                let _guard = conn.grab();
+                panic!("a holder panics");
+            })
+            .join()
+        });
+        assert!(held.is_err());
+        assert!(conn.lock().is_err());
+        assert_eq!(conn.grab().view().mode, None);
+        conn.long(|c| c.sign_out()).unwrap().0.unwrap();
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_panic_inside_a_long_operation_ends_the_busy_state() {
+        let (dir, conn) = unchosen();
+        let panicked = std::thread::scope(|s| {
+            s.spawn(|| conn.long(|_| panic!("a core operation panics")))
+                .join()
+        });
+        assert!(panicked.is_err());
+        assert_eq!(conn.grab().view().error.as_deref(), Some(LOST));
+        conn.grab().sign_out().unwrap();
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_connection_read_is_answered_while_a_long_operation_runs() {
+        let (dir, conn) = unchosen();
+        conn.grab().settings.mode = Some(Mode::Managed);
+        let (entered_tx, entered) = std::sync::mpsc::channel();
+        let (release_tx, release) = std::sync::mpsc::channel::<()>();
+        let conn = &conn;
+        std::thread::scope(|s| {
+            let work = s.spawn(move || {
+                conn.long(|_| {
+                    entered_tx.send(()).unwrap();
+                    release.recv().unwrap();
+                })
+            });
+            entered.recv_timeout(Duration::from_secs(5)).unwrap();
+            let (read_tx, read) = std::sync::mpsc::channel();
+            s.spawn(move || {
+                let _ = read_tx.send(conn.read());
+            });
+            let answered = read.recv_timeout(Duration::from_secs(2));
+            release_tx.send(()).unwrap();
+            let view = answered.expect("the read waited for the long operation");
+            assert_eq!(view.core.unwrap().detail.as_deref(), Some(BUSY));
+            work.join().unwrap().unwrap();
+        });
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn nothing_starts_once_the_app_is_quitting() {
+        let (dir, conn) = unchosen();
+        conn.stop_when_idle_within(Duration::from_millis(100));
+        assert_eq!(conn.long(|_| ()).unwrap_err(), QUITTING);
+        assert_eq!(
+            conn.long_viewed_waiting(Duration::from_secs(60), |_| ())
+                .unwrap_err(),
+            QUITTING
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_waiting_operation_that_ran_out_of_time_keeps_what_it_was_given() {
+        let (dir, conn) = unchosen();
+        let conn = &conn;
+        let (entered_tx, entered) = std::sync::mpsc::channel();
+        let (release_tx, release) = std::sync::mpsc::channel::<()>();
+        std::thread::scope(|s| {
+            s.spawn(move || {
+                let _ = conn.long(|_| {
+                    entered_tx.send(()).unwrap();
+                    release.recv().unwrap();
+                });
+            });
+            entered.recv_timeout(Duration::from_secs(5)).unwrap();
+            let mut given = Some("authorised change");
+            let refused = conn.long_viewed_waiting(Duration::from_millis(100), |_| given.take());
+            assert_eq!(refused.unwrap_err(), BUSY);
+            assert_eq!(given, Some("authorised change"));
+            release_tx.send(()).unwrap();
+            let (taken, _, _) = loop {
+                if let Ok(done) =
+                    conn.long_viewed_waiting(Duration::from_millis(100), |_| given.take())
+                {
+                    break done;
+                }
+            };
+            assert_eq!(taken, Some("authorised change"));
+        });
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_core_exit_seen_while_a_key_is_committed_shows_in_the_result_and_is_recovered() {
+        let dir =
+            std::env::temp_dir().join(format!("pluxy-key-exit-{}", crate::managed::random_key()));
+        let dirs = Dirs {
+            config: dir.join("config"),
+            core: dir.join("core"),
+            cores: dir.join("cores"),
+        };
+        let real = crate::managed::real_core();
+        let program = dir.join("program").join(real.file_name().unwrap());
+        fs::create_dir_all(program.parent().unwrap()).unwrap();
+        fs::copy(&real, &program).unwrap();
+        let mut c = Connection::open(dirs, None);
+        c.change(Change {
+            mode: Some(Mode::Managed),
+            core_path: Some(program.display().to_string()),
+            ..Change::default()
+        })
+        .unwrap();
+        let (path, sha256, size) = c.prepare_adopt().unwrap();
+        c.apply(CoreChange::Adopt { path, sha256, size }).unwrap();
+        assert!(c.core_pid().is_some(), "the adopted core runs");
+        let conn = Shared::new(c);
+        let conn = &conn;
+        let (entered_tx, entered) = std::sync::mpsc::channel();
+        let (release_tx, release) = std::sync::mpsc::channel::<()>();
+        let (result, view, plan) = std::thread::scope(|s| {
+            let commit = s.spawn(move || {
+                settle_key(conn, |c| {
+                    entered_tx.send(()).unwrap();
+                    release.recv().unwrap();
+                    c.managed.as_mut().expect("the core runs").stop();
+                    Err("the key was not saved".to_string())
+                })
+            });
+            entered.recv_timeout(Duration::from_secs(5)).unwrap();
+            assert_eq!(conn.grab().core_exited(), None);
+            release_tx.send(()).unwrap();
+            commit.join().unwrap()
+        });
+        assert_eq!(result.unwrap_err(), "the key was not saved");
+        assert!(plan.is_some(), "no recovery was planned for the core exit");
+        assert_eq!(view.core.unwrap().state, "recovering");
+        conn.grab().stop_core();
+        cores::remove_tree(&dir);
+    }
+
+    #[test]
     fn the_key_check_does_not_hold_the_connection_lock() {
         let key = crate::managed::random_key();
         let (base, reached, release, server) = held_status_core(key.clone());
         let (dir, dirs, c) = confirmed_local("http://127.0.0.1:1", Mode::Local);
-        let conn = std::sync::Mutex::new(c);
+        let conn = Shared::new(c);
         let target = conn
             .lock()
             .unwrap()
@@ -3379,7 +3887,7 @@ mod tests {
                 "the key was saved before the check passed"
             );
             release.send(()).unwrap();
-            let (result, view) = entry.join().unwrap();
+            let (result, view, _) = entry.join().unwrap();
             assert!(free, "the connection lock was held during the key check");
             result.unwrap();
             assert!(view.signed_in && view.remembered);
@@ -3397,7 +3905,7 @@ mod tests {
         let key = crate::managed::random_key();
         let (base, reached, release, server) = held_status_core(key.clone());
         let (dir, dirs, c) = confirmed_local("http://127.0.0.1:1", Mode::Local);
-        let conn = std::sync::Mutex::new(c);
+        let conn = Shared::new(c);
         let target = conn
             .lock()
             .unwrap()
@@ -3412,9 +3920,9 @@ mod tests {
             let entry = s.spawn(|| finish_key_unlocked(&conn, target, &key, true));
             reached.recv_timeout(Duration::from_secs(10)).unwrap();
             assert!(lock_is_free(&conn), "the connection lock was held");
-            conn.lock().unwrap().sign_out().unwrap();
+            conn.grab().sign_out().unwrap();
             release.send(()).unwrap();
-            let (result, view) = entry.join().unwrap();
+            let (result, view, _) = entry.join().unwrap();
             assert_eq!(
                 result.unwrap_err(),
                 "The connection changed. Open key entry again."
@@ -3424,7 +3932,7 @@ mod tests {
         server.join().unwrap();
         assert_eq!(fs::read(dirs.settings()).unwrap(), before);
         assert_eq!(
-            conn.lock().unwrap().settings.url.as_deref(),
+            conn.grab().settings.url.as_deref(),
             Some("http://127.0.0.1:1")
         );
         fs::remove_dir_all(dir).unwrap();
