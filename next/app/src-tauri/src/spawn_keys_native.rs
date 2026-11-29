@@ -371,7 +371,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 &at("hold-switched"),
                 &["pluxy/launcher start", "managed", &two.label],
             )?;
-            let settings = app.state::<App>().conn.lock().unwrap().test_settings_path();
+            let settings = app.state::<App>().conn.grab().test_settings_path();
             let saved: Value =
                 serde_json::from_slice(&std::fs::read(&settings).map_err(|e| e.to_string())?)
                     .map_err(|e| e.to_string())?;

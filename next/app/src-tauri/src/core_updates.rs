@@ -34,7 +34,7 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 pub async fn core_versions(webview: Webview) -> Result<Versions, String> {
     trusted(&webview)?;
     let app = webview.app_handle().clone();
-    blocking(move || app.state::<App>().conn.lock().unwrap().versions()).await
+    blocking(move || app.state::<App>().conn.grab().versions()).await
 }
 
 #[tauri::command]
@@ -83,7 +83,7 @@ fn ask(app: &AppHandle, ask: Ask) -> Result<(), String> {
         match ask {
             Ask::Install(version) => {
                 let trust = crate::trust::TrustStore::load(&home)?;
-                let conn = st.conn.lock().unwrap();
+                let conn = st.conn.grab();
                 let source = conn.core_source()?;
                 let store = conn.store()?;
                 drop(conn);
@@ -111,7 +111,7 @@ fn ask(app: &AppHandle, ask: Ask) -> Result<(), String> {
                 Ok((what, executor, files, CoreChange::Install(staged)))
             }
             Ask::Rollback(version) => {
-                let mut conn = st.conn.lock().unwrap();
+                let mut conn = st.conn.grab();
                 conn.prepare_rollback(&version)?;
                 let folder = conn.store()?.folder(&version);
                 let from = conn.view().core.and_then(|c| c.version);
@@ -132,7 +132,7 @@ fn ask(app: &AppHandle, ask: Ask) -> Result<(), String> {
                 Ok((what, executor, files, CoreChange::Rollback(version)))
             }
             Ask::Adopt => {
-                let (path, sha256, size) = st.conn.lock().unwrap().prepare_adopt()?;
+                let (path, sha256, size) = st.conn.grab().prepare_adopt()?;
                 let what = adopt_what(&path, size, &sha256);
                 let executor = Package {
                     id: "custom core".into(),
@@ -239,19 +239,26 @@ fn settle(app: &AppHandle, id: &str, name: &'static str) {
         Some(CoreChange::Adopt { sha256, .. }) => crate::cores::Store::adopted_id(sha256),
         None => String::new(),
     };
-    let mut conn = st.conn.lock().unwrap();
-    match pending {
-        Some(change) if authorized => match conn.apply(change) {
-            Ok(()) => {
-                let running = conn.view().core.and_then(|c| c.version).unwrap_or(version);
-                conn.record_outcome(name, &running, "done", None);
-            }
-            Err(e) => conn.record_outcome(name, &version, "failed", Some(e)),
-        },
-        _ => conn.record_outcome(name, &version, "cancelled", None),
-    }
-    let v = conn.view();
-    drop(conn);
+    let settled = st.conn.long_waiting(|conn| {
+        match pending {
+            Some(change) if authorized => match conn.apply(change) {
+                Ok(()) => {
+                    let running = conn.view().core.and_then(|c| c.version).unwrap_or(version);
+                    conn.record_outcome(name, &running, "done", None);
+                }
+                Err(e) => conn.record_outcome(name, &version, "failed", Some(e)),
+            },
+            _ => conn.record_outcome(name, &version, "cancelled", None),
+        }
+        conn.view()
+    });
+    let v = match settled {
+        Ok((v, plan)) => {
+            crate::recovery::schedule(app.clone(), plan);
+            v
+        }
+        Err(_) => st.conn.grab().view(),
+    };
     crate::show_status(app, &v);
     let _ = app.emit_to(EventTarget::webview(MAIN), "pluxy-connection", ());
 }
