@@ -336,13 +336,15 @@ func (s *server) generate(conn net.Conn, call protocol.Call, h Handler, none str
 	}
 	defer cancel()
 	ctx, capture := withUpstreamInfo(ctx, call)
+	red := newRedaction(accountCredential(call.Account))
+	ctx = withRedaction(ctx, red)
 
 	go func() {
 		_, _ = io.Copy(io.Discard, conn)
 		cancel()
 	}()
 
-	out := &Stream{w: conn, capture: capture}
+	out := &Stream{w: conn, capture: capture, red: red}
 	if call.Alive {
 		out.startAlive()
 		sink := &aliveSink{}
@@ -385,8 +387,10 @@ func (s *server) session(conn net.Conn, call protocol.Call) {
 	}
 	defer cancel()
 	ctx, _ = withUpstreamInfo(ctx, call)
+	sessionRed := newRedaction(accountCredential(call.Account))
+	ctx = withRedaction(ctx, sessionRed)
 	refuse := func(err error) {
-		_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: llm.EventError, Error: asError(ctx, err)}})
+		_ = protocol.WriteFrame(conn, protocol.Reply{Event: errorEvent(ctx, err)})
 	}
 	if s.ext.Session == nil {
 		refuse(&llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeRequest, Message: "this extension holds no sessions"})
@@ -469,7 +473,8 @@ func (s *server) session(conn net.Conn, call protocol.Call) {
 		if f.Request != nil {
 			c.Request = *f.Request
 		}
-		out := &Stream{w: conn}
+		red := sessionRed.fork(accountCredential(f.Account))
+		out := &Stream{w: conn, red: red}
 		if err := refuseUpstream(f); err != nil {
 			if out.send(llm.Event{Type: llm.EventError, Error: err}) != nil {
 				return
@@ -477,6 +482,7 @@ func (s *server) session(conn net.Conn, call protocol.Call) {
 			continue
 		}
 		turnCtx, capture := withUpstreamInfo(ctx, f)
+		turnCtx = withRedaction(turnCtx, red)
 		out.capture = capture
 		if f.Alive {
 			out.startAlive()
@@ -529,6 +535,13 @@ func runTurn(ctx context.Context, sess Session, c Call, out *Stream) (err error)
 	return sess.Turn(ctx, c, out)
 }
 
+func accountCredential(a *protocol.Account) *protocol.Credential {
+	if a == nil {
+		return nil
+	}
+	return a.Credential
+}
+
 func asError(ctx context.Context, err error) *llm.Error {
 	var le *llm.Error
 	if errors.As(err, &le) {
@@ -560,6 +573,7 @@ func (s *server) login(conn net.Conn, call protocol.Call) {
 	}
 	defer cancel()
 	ctx, _ = withUpstreamInfo(ctx, call)
+	ctx = withRedaction(ctx, newRedaction(nil))
 	sess := &LoginSession{inputs: make(chan map[string]string, 1), w: conn}
 	go func() {
 		defer cancel()
@@ -600,7 +614,7 @@ func (s *server) login(conn net.Conn, call protocol.Call) {
 		err = &llm.Error{Code: llm.CodeInternal, Message: "the extension's login returned no credential"}
 	}
 	if err != nil {
-		_ = sess.write(protocol.Reply{Event: llm.Event{Type: llm.EventError, Error: asError(ctx, err)}})
+		_ = sess.write(protocol.Reply{Event: errorEvent(ctx, err)})
 		return
 	}
 	_ = sess.write(protocol.Reply{Event: llm.Event{Type: protocol.TypeLoginDone}, Grant: grant})
@@ -622,6 +636,7 @@ func (s *server) refresh(conn net.Conn, call protocol.Call) {
 	}
 	defer cancel()
 	ctx, _ = withUpstreamInfo(ctx, call)
+	ctx = withRedaction(ctx, newRedaction(accountCredential(call.Account)))
 	go func() {
 		_, _ = io.Copy(io.Discard, conn)
 		cancel()
@@ -642,7 +657,7 @@ func (s *server) refresh(conn net.Conn, call protocol.Call) {
 	}
 	reply := protocol.Reply{Event: llm.Event{Type: protocol.TypeRefreshDone}, Grant: &protocol.Grant{Credential: cred}}
 	if err != nil {
-		reply = protocol.Reply{Event: llm.Event{Type: llm.EventError, Error: asError(ctx, err)}}
+		reply = protocol.Reply{Event: errorEvent(ctx, err)}
 	}
 	_ = protocol.WriteFrame(conn, reply)
 }
@@ -654,6 +669,7 @@ func (s *server) models(conn net.Conn, call protocol.Call) {
 	}
 	defer cancel()
 	ctx, _ = withUpstreamInfo(ctx, call)
+	ctx = withRedaction(ctx, newRedaction(accountCredential(call.Account)))
 	go func() {
 		_, _ = io.Copy(io.Discard, conn)
 		cancel()
@@ -677,7 +693,7 @@ func (s *server) models(conn net.Conn, call protocol.Call) {
 	}
 	reply := protocol.Reply{Event: llm.Event{Type: protocol.TypeModelsResult}, Models: list}
 	if err != nil {
-		reply = protocol.Reply{Event: llm.Event{Type: llm.EventError, Error: asError(ctx, err)}}
+		reply = protocol.Reply{Event: errorEvent(ctx, err)}
 	}
 	_ = protocol.WriteFrame(conn, reply)
 }
@@ -689,6 +705,7 @@ func (s *server) check(conn net.Conn, call protocol.Call) {
 	}
 	defer cancel()
 	ctx, _ = withUpstreamInfo(ctx, call)
+	ctx = withRedaction(ctx, newRedaction(accountCredential(call.Account)))
 	go func() {
 		_, _ = io.Copy(io.Discard, conn)
 		cancel()
@@ -709,7 +726,7 @@ func (s *server) check(conn net.Conn, call protocol.Call) {
 	}
 	reply := protocol.Reply{Event: llm.Event{Type: protocol.TypeCheckResult}, Check: res}
 	if err != nil {
-		reply = protocol.Reply{Event: llm.Event{Type: llm.EventError, Error: asError(ctx, err)}}
+		reply = protocol.Reply{Event: errorEvent(ctx, err)}
 	}
 	_ = protocol.WriteFrame(conn, reply)
 }
@@ -730,6 +747,7 @@ func (s *server) quota(conn net.Conn, call protocol.Call) {
 	}
 	defer cancel()
 	ctx, _ = withUpstreamInfo(ctx, call)
+	ctx = withRedaction(ctx, newRedaction(accountCredential(call.Account)))
 	go func() {
 		_, _ = io.Copy(io.Discard, conn)
 		cancel()
@@ -753,7 +771,7 @@ func (s *server) quota(conn net.Conn, call protocol.Call) {
 	}
 	reply := protocol.Reply{Event: llm.Event{Type: protocol.TypeQuotaResult}, Quota: q}
 	if err != nil {
-		reply = protocol.Reply{Event: llm.Event{Type: llm.EventError, Error: asError(ctx, err)}}
+		reply = protocol.Reply{Event: errorEvent(ctx, err)}
 	}
 	_ = protocol.WriteFrame(conn, reply)
 }
@@ -841,6 +859,9 @@ type Stream struct {
 	alive   bool
 	last    time.Time
 	capture *captureLog
+	red     *redaction
+	body    *protocol.BodyRedactor
+	bodyGen int
 }
 
 func (s *Stream) Send(ev llm.Event) error {
@@ -883,6 +904,18 @@ func (s *Stream) write(ev llm.Event) error {
 	if s.broken {
 		return errors.New("sdk: connection to core is closed")
 	}
+	if ev.Type == llm.EventFinish && s.body != nil {
+		if rest := s.redactBody("") + s.body.Flush(); rest != "" {
+			raw, err := json.Marshal(rest)
+			if err != nil {
+				return err
+			}
+			if err := protocol.WriteFrame(s.w, protocol.Reply{Event: s.red.event(llm.Event{Type: llm.EventNative, Raw: raw})}); err != nil {
+				s.broken = true
+				return err
+			}
+		}
+	}
 	if ev.Terminal() && s.capture != nil {
 		if d := s.capture.take(); d != nil {
 			if err := protocol.WriteFrame(s.w, protocol.Reply{Event: llm.Event{Type: protocol.TypeDiagnostic}, Diagnostic: d}); err != nil {
@@ -892,7 +925,7 @@ func (s *Stream) write(ev llm.Event) error {
 		}
 	}
 	now := aliveClock()
-	if err := protocol.WriteFrame(s.w, protocol.Reply{Event: ev}); err != nil {
+	if err := protocol.WriteFrame(s.w, protocol.Reply{Event: s.red.event(ev)}); err != nil {
 		s.broken = true
 		return err
 	}
@@ -940,11 +973,29 @@ func (s *Stream) StartBody(format, contentType string) error {
 // Body sends the next piece of an endpoint call's reply body, which is text: bytes that are not
 // UTF-8 arrive as U+FFFD.
 func (s *Stream) Body(chunk string) error {
-	raw, err := json.Marshal(chunk)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	raw, err := json.Marshal(s.redactBody(chunk))
 	if err != nil {
 		return err
 	}
-	return s.Send(llm.Event{Type: llm.EventNative, Raw: raw})
+	ev := llm.Event{Type: llm.EventNative, Raw: raw}
+	if err := s.seq.Check(ev); err != nil {
+		return fmt.Errorf("sdk: %w", err)
+	}
+	return s.write(ev)
+}
+
+func (s *Stream) redactBody(chunk string) string {
+	r, gen := s.red.snapshot()
+	lead := ""
+	if s.body == nil || s.bodyGen != gen {
+		if s.body != nil {
+			lead = s.body.Flush()
+		}
+		s.body, s.bodyGen = r.Body(), gen
+	}
+	return lead + s.body.Write(chunk)
 }
 
 // BodyWriter returns a writer that sends what is written to it as body pieces (Body), each as
