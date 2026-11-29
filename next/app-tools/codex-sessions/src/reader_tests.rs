@@ -631,19 +631,10 @@ fn only_private_copies_of_processes_no_longer_running_are_removed() {
     let db = root.join("sqlite/live.db");
     wal_with_uncheckpointed_rows(&db);
     let tmp = data.join("tmp");
-    #[cfg(not(any(windows, target_os = "macos")))]
-    let dead = {
-        let mut child = std::process::Command::new("true").spawn().unwrap();
-        let dead = child.id();
-        child.wait().unwrap();
-        dead
-    };
-    #[cfg(any(windows, target_os = "macos"))]
     let dead = 4_294_967_294u32;
     for left in ["wal-1-0".to_string(), format!("wal-{dead}-0")] {
         fs::create_dir_all(tmp.join(left)).unwrap();
     }
-    #[cfg(any(windows, target_os = "macos"))]
     let _held = pluxy_files::create_locked(&tmp.join("wal-1-0.lock")).unwrap();
     std::env::set_var("PLUXY_TOOL_DATA_DIR", &*data);
     let page = list(&root, 0, 50);

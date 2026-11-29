@@ -1,4 +1,5 @@
 use pluxy_program::Error;
+use pluxy_secret::Secret;
 use pluxy_transactions::toml::toml_edit::{DocumentMut, Item, Table};
 use pluxy_transactions::toml::{self, set, table_mut};
 use serde_json::{json, Value as Json};
@@ -32,7 +33,7 @@ impl Agents {
 #[derive(Debug)]
 pub struct Settings {
     pub base_url: String,
-    pub key: String,
+    pub key: Secret,
     pub model: String,
     pub catalog: String,
     pub remote_compaction: bool,
@@ -81,7 +82,7 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
     set(p, "name", PROVIDER);
     set(p, "base_url", s.base_url.as_str());
     set(p, "wire_api", WIRE_API);
-    set(p, "experimental_bearer_token", s.key.as_str());
+    set(p, "experimental_bearer_token", s.key.expose());
     for k in OTHER_AUTH {
         p.remove(k);
     }

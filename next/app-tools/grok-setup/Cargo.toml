@@ -9,5 +9,6 @@ publish.workspace = true
 [dependencies]
 pluxy-files = { path = "../lib/files" }
 pluxy-program = { path = "../lib/program" }
+pluxy-secret = { path = "../lib/secret" }
 pluxy-transactions = { path = "../lib/transactions", features = ["toml"] }
 serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }

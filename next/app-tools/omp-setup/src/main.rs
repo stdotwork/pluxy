@@ -3,6 +3,7 @@ mod yaml;
 
 use omp::Settings;
 use pluxy_program::{run, Call, Error, Handler};
+use pluxy_secret::Secret;
 use pluxy_transactions::{backup_call, data_dir, sha256_of, Pin, Selection, Target, Transactions};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -155,7 +156,7 @@ fn settings(input: &Value, key: &str) -> Result<Settings, Error> {
     }
     Ok(Settings {
         base_url: omp::base_url_of(base),
-        key: key.to_string(),
+        key: Secret::new(key),
         model: model.to_string(),
     })
 }

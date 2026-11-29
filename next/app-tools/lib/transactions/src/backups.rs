@@ -2,6 +2,7 @@ use crate::{b64, Mode, Pin, Selection, Target};
 use crate::{check_set, fields, remember_all, Change, Transactions, MAX_TARGETS};
 use pluxy_program::{Call, Error};
 use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 pub const KEEP_BACKUPS: usize = 10;
@@ -42,17 +43,25 @@ fn walk(path: &mut Vec<String>, v: &Value, out: &mut Vec<(Vec<String>, Value)>) 
     }
 }
 
-fn changes(before: &[(Vec<String>, Value)], now: &[(Vec<String>, Value)]) -> (Vec<Value>, usize) {
+pub(crate) fn changes(
+    before: &[(Vec<String>, Value)],
+    now: &[(Vec<String>, Value)],
+) -> (Vec<Value>, usize) {
+    let mut now_by_path: HashMap<&[String], &Value> = HashMap::new();
+    for (q, w) in now {
+        now_by_path.entry(q.as_slice()).or_insert(w);
+    }
+    let before_paths: HashSet<&[String]> = before.iter().map(|(p, _)| p.as_slice()).collect();
     let mut all = Vec::new();
     for (p, v) in before {
-        match now.iter().find(|(q, _)| q == p) {
+        match now_by_path.get(p.as_slice()) {
             None => all.push(json!({"path": p, "restore": "adds"})),
-            Some((_, w)) if w != v => all.push(json!({"path": p, "restore": "changes"})),
+            Some(w) if *w != v => all.push(json!({"path": p, "restore": "changes"})),
             Some(_) => {}
         }
     }
     for (q, _) in now {
-        if !before.iter().any(|(p, _)| p == q) {
+        if !before_paths.contains(q.as_slice()) {
             all.push(json!({"path": q, "restore": "removes"}));
         }
     }

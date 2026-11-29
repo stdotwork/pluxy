@@ -1,4 +1,5 @@
 use pluxy_program::Error;
+use pluxy_secret::Secret;
 use pluxy_transactions::{merge_value, Json, Merge};
 use serde_json::{json, Map, Value};
 
@@ -9,18 +10,6 @@ const MODEL_MAX: usize = 240;
 
 /// The key slot Claude Desktop seals in place (with the device's keystore) at its next launch.
 const KEY: &str = "inferenceGatewayApiKey";
-
-const PROFILE_KEYS: [&str; 9] = [
-    "inferenceProvider",
-    "inferenceGatewayBaseUrl",
-    KEY,
-    "inferenceGatewayAuthScheme",
-    "inferenceCredentialKind",
-    "modelDiscoveryEnabled",
-    "bootstrapEnabled",
-    "disableDeploymentModeChooser",
-    "inferenceModels",
-];
 
 /// Model families Claude Desktop takes for an Anthropic model, and the other families whose
 /// names it refuses, as Claude Desktop 5.11492.5 (Linux) checks a gateway model's name: it drops
@@ -155,7 +144,7 @@ impl Row {
 #[derive(Debug)]
 pub struct Settings {
     pub base_url: String,
-    pub key: String,
+    pub key: Secret,
     pub rows: Vec<Row>,
 }
 
@@ -234,7 +223,7 @@ impl Settings {
         }
         Ok(Settings {
             base_url: base_url.to_string(),
-            key: key.to_string(),
+            key: Secret::new(key),
             rows,
         })
     }
@@ -326,7 +315,7 @@ pub fn apply(file: File, before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>,
             for (k, v) in [
                 ("inferenceProvider", json!("gateway")),
                 ("inferenceGatewayBaseUrl", json!(s.base_url)),
-                (KEY, json!(s.key)),
+                (KEY, json!(s.key.expose())),
                 ("inferenceGatewayAuthScheme", json!("bearer")),
                 ("inferenceCredentialKind", json!("static")),
                 ("modelDiscoveryEnabled", json!(false)),
@@ -426,6 +415,7 @@ pub struct Checked;
 impl Merge for Checked {
     fn merge(
         &self,
+        target: usize,
         original: Option<&[u8]>,
         applied: Option<&[u8]>,
         current: Option<&[u8]>,
@@ -438,7 +428,9 @@ impl Merge for Checked {
         };
         let (o, a) = (value(original)?, value(applied)?);
         let mut c = value(Some(cur))?.unwrap_or_else(|| json!({}));
-        let file = which(a.as_ref());
+        let file = *File::ALL
+            .get(target)
+            .ok_or_else(|| Error::internal("Claude Desktop has three files"))?;
         parse_value(file, &c)?;
         if file == File::Profile {
             if let (Some(c), Some(k)) = (c.as_object_mut(), a.as_ref().and_then(|a| a.get(KEY))) {
@@ -469,20 +461,6 @@ fn value(bytes: Option<&[u8]>) -> Result<Option<Value>, Error> {
         None => Ok(None),
         Some(b) if b.iter().all(u8::is_ascii_whitespace) => Ok(Some(json!({}))),
         Some(b) => Json::parse(b).map(Some),
-    }
-}
-
-fn which(applied: Option<&Value>) -> File {
-    let Some(a) = applied.and_then(Value::as_object) else {
-        return File::Deployment;
-    };
-    if PROFILE_KEYS.iter().all(|k| a.contains_key(*k)) && a["inferenceProvider"] == "gateway" {
-        File::Profile
-    } else if a.get("appliedId") == Some(&json!(PROFILE_ID)) && has_entry(&Value::Object(a.clone()))
-    {
-        File::Meta
-    } else {
-        File::Deployment
     }
 }
 

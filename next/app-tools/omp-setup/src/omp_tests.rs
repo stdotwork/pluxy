@@ -125,6 +125,7 @@ fn clear_takes_out_pluxys_values_keeping_the_persons_edits_and_entries() {
     );
     let out = Yamls
         .merge(
+            0,
             Some(MODELS.as_bytes()),
             Some(applied.as_bytes()),
             Some(current.as_bytes()),
@@ -150,6 +151,7 @@ fn clear_takes_out_pluxys_values_keeping_the_persons_edits_and_entries() {
         );
     let out = Yamls
         .merge(
+            0,
             Some(CONFIG.as_bytes()),
             Some(cfg_applied.as_bytes()),
             Some(cfg_current.as_bytes()),
@@ -171,12 +173,14 @@ fn clear_takes_out_pluxys_values_keeping_the_persons_edits_and_entries() {
 fn clear_of_a_created_file_removes_it_even_after_the_writers_values_were_reordered() {
     let applied = apply_config(None, &s("a")).unwrap();
     assert_eq!(
-        Yamls.merge(None, Some(&applied), Some(&applied)).unwrap(),
+        Yamls
+            .merge(0, None, Some(&applied), Some(&applied))
+            .unwrap(),
         None
     );
     let current = b"modelRoles: {default: pluxy/a}\n";
     assert_eq!(
-        Yamls.merge(None, Some(&applied), Some(current)).unwrap(),
+        Yamls.merge(0, None, Some(&applied), Some(current)).unwrap(),
         None
     );
 }
@@ -363,6 +367,7 @@ fn a_list_of_default_selectors_is_the_persons_model_and_clear_puts_it_back() {
     let current = applied.replace("smol: a", "smol: b");
     let out = Yamls
         .merge(
+            0,
             Some(cfg.as_bytes()),
             Some(applied.as_bytes()),
             Some(current.as_bytes()),

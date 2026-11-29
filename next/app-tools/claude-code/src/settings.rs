@@ -1,4 +1,5 @@
 use pluxy_program::Error;
+use pluxy_secret::Secret;
 use pluxy_transactions::{Json, Merge};
 use serde_json::{json, Map, Value};
 
@@ -30,7 +31,7 @@ impl Role {
 #[derive(Debug)]
 pub struct Settings {
     pub base_url: String,
-    pub key: String,
+    pub key: Secret,
     pub roles: [Role; 4],
     pub startup_model: String,
     pub subagent_model: String,
@@ -113,7 +114,7 @@ impl Settings {
         };
         Ok(Settings {
             base_url: base_url.to_string(),
-            key: key.to_string(),
+            key: Secret::new(key),
             roles: [
                 role("opus")?,
                 role("sonnet")?,
@@ -206,7 +207,7 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
             env.insert(k.to_string(), Value::String(v));
         };
         set("ANTHROPIC_BASE_URL", s.base_url.clone());
-        set("ANTHROPIC_AUTH_TOKEN", s.key.clone());
+        set("ANTHROPIC_AUTH_TOKEN", s.key.expose().to_string());
         let upper = ["OPUS", "SONNET", "HAIKU", "FABLE"];
         for (i, u) in upper.iter().enumerate() {
             set(&format!("ANTHROPIC_DEFAULT_{u}_MODEL"), s.role(i).setting());
@@ -309,11 +310,12 @@ pub struct Checked;
 impl Merge for Checked {
     fn merge(
         &self,
+        target: usize,
         original: Option<&[u8]>,
         applied: Option<&[u8]>,
         current: Option<&[u8]>,
     ) -> Result<Option<Vec<u8>>, Error> {
         parse(current)?;
-        Json.merge(original, applied, current)
+        Json.merge(target, original, applied, current)
     }
 }
