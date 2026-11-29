@@ -916,8 +916,8 @@ async fn key_entry(webview: Webview, change: Option<Change>) -> Result<KeyEntryR
         let _pending = Pending(app.clone());
         let st = app.state::<App>();
         let route = conn::KeyTarget::route;
-        let (entry, mut connection) =
-            conn::enter_key(&st.conn, &st.held_key, change, route, |summary, trust| {
+        let (entry, mut connection, plan) =
+            conn::enter_key_planned(&st.conn, &st.held_key, change, route, |summary, trust| {
                 if let Some(after) = *st.key_entry_after.lock().unwrap() {
                     std::thread::sleep(after.saturating_duration_since(std::time::Instant::now()));
                 }
@@ -928,6 +928,7 @@ async fn key_entry(webview: Webview, change: Option<Change>) -> Result<KeyEntryR
                 }
                 Ok(input.map(|i| (i.key.as_str().to_owned(), i.remember)))
             });
+        recovery::schedule(app.clone(), plan);
         let status = match entry {
             conn::Entry::SignedIn => "signed_in",
             conn::Entry::Cancelled => "cancelled",
