@@ -11,7 +11,7 @@ import (
 
 const (
 	AliveMinor          = 23
-	AliveOnHeadersMinor = 37
+	AliveOnHeadersMinor = 38
 )
 
 var (
