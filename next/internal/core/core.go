@@ -69,10 +69,12 @@ type Core struct {
 	pkgDir         string
 	registryClient *http.Client
 
-	settings   *extconfig.Store
-	pagesPort  atomic.Int64
-	listenAddr atomic.Value
-	setup      *setupManager
+	settings     *extconfig.Store
+	settingsMu   sync.Mutex
+	settingsRevs sync.Map
+	pagesPort    atomic.Int64
+	listenAddr   atomic.Value
+	setup        *setupManager
 
 	redactor *configdoc.Redactor
 	keyIDs   *configdoc.Redactor
@@ -394,6 +396,7 @@ func (c *Core) transact(force bool, why string, change func(packages.State), str
 		return err
 	}
 	c.publish(next, prev, hash)
+	c.catchUpSettings(next)
 	log.Printf("config revision %d active (%s)", rev, why)
 	for _, n := range next.Config.Notices {
 		log.Print(n)

@@ -20,19 +20,23 @@ const (
 	settingsPhrase  = "sk-package-phrase-24680"
 )
 
-func settingsArchive(t *testing.T) []byte {
+func settingsArchive(t *testing.T, version string) []byte {
 	t.Helper()
 	prog, err := os.ReadFile(filepath.Join(binDir, "testext"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	m, _ := json.Marshal(map[string]any{
-		"manifest_version": 0, "id": settingsPackage, "version": "0.1.0", "protocol": []int{0},
+		"manifest_version": 0, "id": settingsPackage, "version": version, "protocol": []int{0},
 		"programs": map[string]string{platform: "testext"},
 		"config": map[string]any{"version": 0, "schema": map[string]any{"type": "object", "properties": map[string]any{
-			"greeting":      map[string]any{"type": "string", "default": "hello"},
-			"unlock_phrase": map[string]any{"type": "string", "writeOnly": true},
-			"close_attach":  map[string]any{"type": "string"},
+			"greeting":       map[string]any{"type": "string", "default": "hello"},
+			"unlock_phrase":  map[string]any{"type": "string", "writeOnly": true},
+			"close_attach":   map[string]any{"type": "string"},
+			"patch_url":      map[string]any{"type": "string"},
+			"patch_key":      map[string]any{"type": "string", "writeOnly": true},
+			"patch_version":  map[string]any{"type": "string"},
+			"patch_greeting": map[string]any{"type": "string"},
 		}}},
 	})
 	var buf bytes.Buffer
@@ -59,18 +63,21 @@ func settingsArchive(t *testing.T) []byte {
 	return buf.Bytes()
 }
 
-func settingsRegistry(t *testing.T) string {
+func settingsRegistry(t *testing.T, versions ...string) string {
 	t.Helper()
-	archive := settingsArchive(t)
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "settings.tar.gz"), archive, 0o644); err != nil {
-		t.Fatal(err)
+	var releases []any
+	for _, v := range versions {
+		archive := settingsArchive(t, v)
+		name := "settings-" + v + ".tar.gz"
+		if err := os.WriteFile(filepath.Join(dir, name), archive, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(archive)
+		releases = append(releases, map[string]any{"version": v, "protocol": []int{0},
+			"artifacts": map[string]any{platform: map[string]any{"url": name, "sha256": hex.EncodeToString(sum[:]), "size": len(archive)}}})
 	}
-	sum := sha256.Sum256(archive)
-	index, _ := json.Marshal(map[string]any{"registry_version": 0, "packages": map[string]any{settingsPackage: map[string]any{
-		"releases": []any{map[string]any{"version": "0.1.0", "protocol": []int{0},
-			"artifacts": map[string]any{platform: map[string]any{"url": "settings.tar.gz", "sha256": hex.EncodeToString(sum[:]), "size": len(archive)}}}},
-	}}})
+	index, _ := json.Marshal(map[string]any{"registry_version": 0, "packages": map[string]any{settingsPackage: map[string]any{"releases": releases}}})
 	path := filepath.Join(dir, "index.json")
 	if err := os.WriteFile(path, index, 0o644); err != nil {
 		t.Fatal(err)
@@ -128,14 +135,15 @@ func patchSettings(t *testing.T, base string, values map[string]any) {
 	}
 }
 
-func TestAttachedPackageGetsItsSettingsWithoutARestart(t *testing.T) {
+func settingsCore(t *testing.T, versions ...string) (string, []string, *coreLog) {
+	t.Helper()
 	pkgDir := filepath.Join(t.TempDir(), "packages")
 	cfg := map[string]any{
 		"listen":          "127.0.0.1:0",
 		"client_keys":     []string{clientKey},
 		"management_key":  managementKey,
 		"credentials_dir": filepath.Join(filepath.Dir(pkgDir), "credentials"),
-		"packages":        map[string]any{"dir": pkgDir, "registries": []any{map[string]any{"name": "test", "url": settingsRegistry(t)}}},
+		"packages":        map[string]any{"dir": pkgDir, "registries": []any{map[string]any{"name": "test", "url": settingsRegistry(t, versions...)}}},
 		"extensions": map[string]any{settingsPackage: map[string]any{
 			"accounts":     []any{map[string]any{"id": "settings-1", "models": []string{"settings-echo"}}},
 			"idle_stop_ms": 200,
@@ -143,8 +151,11 @@ func TestAttachedPackageGetsItsSettingsWithoutARestart(t *testing.T) {
 		}},
 	}
 	base, _, logs := runCoreArgs(t, cfg, noWatch...)
-	env := []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}
+	return base, []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}, logs
+}
 
+func TestAttachedPackageGetsItsSettingsWithoutARestart(t *testing.T) {
+	base, env, logs := settingsCore(t, "0.1.0")
 	if r := runCLI(t, env, "ext", "install", settingsPackage); r.code != 0 {
 		t.Fatalf("ext install: %s", r)
 	}
@@ -180,4 +191,25 @@ func TestAttachedPackageGetsItsSettingsWithoutARestart(t *testing.T) {
 	if got := waitEcho(t, base, `"close_attach":"once"`); !strings.Contains(got, `"greeting":"bonjour"`) {
 		t.Errorf("the restarted program's settings are %s; want the latest", got)
 	}
+}
+
+func TestPatchFromConfigureDoesNotStallTheStart(t *testing.T) {
+	base, env, _ := settingsCore(t, "0.1.0", "0.2.0")
+	if r := runCLI(t, env, "ext", "install", settingsPackage, "--version", "0.1.0"); r.code != 0 {
+		t.Fatalf("ext install 0.1.0: %s", r)
+	}
+	patchSettings(t, base, map[string]any{
+		"patch_url":     base + "/v0/management/extensions/" + settingsPackage + "/config",
+		"patch_key":     managementKey,
+		"patch_version": "0.2.0", "patch_greeting": "from-configure",
+	})
+	start := time.Now()
+	r := runCLI(t, env, "ext", "install", settingsPackage, "--version", "0.2.0")
+	if took := time.Since(start); r.code != 0 || took > 5*time.Second {
+		t.Fatalf("ext install 0.2.0, whose first Configure changes the settings through core, took %s: %s", took.Round(time.Millisecond), r)
+	}
+	if c := status(t, base).current(); c.ID != settingsPackage || c.Version != "0.2.0" {
+		t.Fatalf("current extension %+v; want 0.2.0", c)
+	}
+	waitEcho(t, base, `"greeting":"from-configure"`)
 }

@@ -192,6 +192,15 @@ func (g *Managed) Configure(s Settings) {
 	}
 }
 
+func (g *Managed) SettingsRev() uint64 {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.settings == nil {
+		return 0
+	}
+	return g.settings.Rev
+}
+
 func (g *Managed) Path() string { return g.path }
 
 func (g *Managed) Fingerprint() string { return g.fingerprint }
