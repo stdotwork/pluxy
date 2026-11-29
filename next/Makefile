@@ -2,13 +2,14 @@
 # Each target runs the same commands as AGENTS.md and CI; those stay the reference.
 
 .DEFAULT_GOAL := help
-.PHONY: help panel dev check test test-short ui ui-browser app app-rust app-local tools all hooks
+.PHONY: help panel dev check comment-check test test-short ui ui-browser app app-rust app-local tools all hooks
 
 PORT ?= 8330
+BASE ?= origin/main
 LOCAL ?= app/local-build
 
 help: ## List the targets
-	@awk -F':.*## ' '/^[a-z-]+:.*## /{printf "  make %-11s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk -F':.*## ' '/^[a-z-]+:.*## /{printf "  make %-13s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 panel: ## Build the web panel core embeds (go generate ./internal/panel)
 	go generate ./internal/panel
@@ -23,6 +24,9 @@ check: ## Go build, vet and gofmt (fails if gofmt lists a file)
 	if [ -n "$$unformatted" ]; then \
 		echo "These files need gofmt (fix: gofmt -w .):"; echo "$$unformatted"; exit 1; \
 	fi
+
+comment-check: ## Fail on a comment this branch adds that AGENTS.md does not allow (BASE=origin/main)
+	go run ./cmd/pluxy-commentcheck -base $(BASE)
 
 test: ## Whole Go suite with -race, including e2e, corpus and conformance
 	CGO_ENABLED=1 go test -race -count=1 ./...
