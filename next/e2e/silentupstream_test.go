@@ -1,0 +1,110 @@
+package e2e
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func silentUntilCancelled(r *http.Request) {
+	select {
+	case <-r.Context().Done():
+	case <-time.After(20 * time.Second):
+	}
+}
+
+func TestHeadersThenSilenceMovesOnBeforeTheFirstByte(t *testing.T) {
+	u := newUpstream(t)
+	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		if keyOf(r) == "sk-a" {
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+			w.(http.Flusher).Flush()
+			silentUntilCancelled(r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		const head = `"id":"chatcmpl-b","object":"chat.completion.chunk","created":1700000000,"model":"gpt-test"`
+		io.WriteString(w, `data: {`+head+`,"choices":[{"index":0,"delta":{"role":"assistant","content":"from-b"},"finish_reason":"stop"}]}`+"\n\n")
+		io.WriteString(w, "data: [DONE]\n\n")
+	}
+	base := startCoreAccounts(t, u, map[string]any{"strategy": "fill-first", "timeouts": map[string]any{"idle_ms": 300}}, "sk-a", "sk-b")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	resp := post(t, ctx, base, clientKey, `{"model":"gpt-test","stream":true,"messages":[{"role":"user","content":"hi"}]}`)
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(b), "from-b") || !slices.Equal(usedKeys(u), []string{"sk-a", "sk-b"}) {
+		t.Errorf("sk-a sent headers and then nothing: status %d, keys %v, body %.300s; want 200 from sk-b, since no byte reached the client", resp.StatusCode, usedKeys(u), b)
+	}
+}
+
+func TestIdleAfterTheFirstByteEndsTheStream(t *testing.T) {
+	u := newUpstream(t)
+	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		const head = `"id":"chatcmpl-a","object":"chat.completion.chunk","created":1700000000,"model":"gpt-test"`
+		io.WriteString(w, `data: {`+head+`,"choices":[{"index":0,"delta":{"role":"assistant","content":"partial"}}]}`+"\n\n")
+		w.(http.Flusher).Flush()
+		silentUntilCancelled(r)
+	}
+	base := startCoreAccounts(t, u, map[string]any{"strategy": "fill-first", "timeouts": map[string]any{"idle_ms": 300}}, "sk-a", "sk-b")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	resp := post(t, ctx, base, clientKey, `{"model":"gpt-test","stream":true,"messages":[{"role":"user","content":"hi"}]}`)
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if keys := usedKeys(u); !slices.Equal(keys, []string{"sk-a"}) || !strings.Contains(string(b), "partial") {
+		t.Errorf("sk-a went silent after a byte reached the client: keys %v, body %.300s; want sk-a alone, with its partial text", keys, b)
+	}
+}
+
+func TestNonStreamingSilentUpstreamMovesOnAfterTheHeaderLimit(t *testing.T) {
+	u := newUpstream(t)
+	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		if keyOf(r) == "sk-a" {
+			silentUntilCancelled(r)
+			return
+		}
+		okReply(w)
+	}
+	base := startCoreAccounts(t, u, map[string]any{"strategy": "fill-first", "timeouts": map[string]any{"header_ms": 300}}, "sk-a", "sk-b")
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	resp := post(t, ctx, base, clientKey, plainBody)
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if took := time.Since(start); resp.StatusCode != http.StatusOK || took > 5*time.Second || !slices.Equal(usedKeys(u), []string{"sk-a", "sk-b"}) {
+		t.Errorf("non-streamed request, sk-a silent, header_ms 300: status %d after %v, keys %v, body %.300s; want 200 from sk-b within a few seconds", resp.StatusCode, took.Round(time.Millisecond), usedKeys(u), b)
+	}
+}
+
+func TestSilentExtensionMovesOnAfterTheHeaderLimit(t *testing.T) {
+	served := filepath.Join(t.TempDir(), "served")
+	base := startTestextCore(t, map[string]any{"strategy": "fill-first", "timeouts": map[string]any{"header_ms": 300}},
+		map[string]any{"id": "a", "settings": map[string]any{"generate_log": served}},
+		map[string]any{"id": "b", "settings": map[string]any{"generate_log": served}})
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/chat/completions", strings.NewReader(`{"model":"silent","messages":[{"role":"user","content":"hi"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+clientKey)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("an extension that sends nothing, header_ms 300: no reply after %v (%v), served %v; want the attempt ended near the header limit", time.Since(start).Round(time.Millisecond), err, servedBy(t, served))
+	}
+	resp.Body.Close()
+	if got, took := servedBy(t, served), time.Since(start); !slices.Equal(got, []string{"a", "b"}) || took > 20*time.Second {
+		t.Errorf("served %v after %v; want a then b, each ended within the header limit and a few seconds", got, took)
+	}
+}

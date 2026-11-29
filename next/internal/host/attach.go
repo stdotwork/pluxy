@@ -14,7 +14,7 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
-const AttachMinor = 38
+const AttachMinor = 39
 
 func Attaches(info protocol.Info) bool {
 	return info.ProtocolMinor >= AttachMinor && slices.Contains(info.Operations, protocol.OpAttach)
