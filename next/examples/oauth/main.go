@@ -32,14 +32,6 @@ const redirectURI = "http://localhost:1455/callback"
 
 const deviceGrant = "urn:ietf:params:oauth:grant-type:device_code"
 
-// defaultPollInterval is how often a device login polls when the provider does not say (RFC 8628
-// section 3.2).
-const defaultPollInterval = 5 * time.Second
-
-// slowDownStep is how much a device login adds to its interval after slow_down (RFC 8628 section
-// 3.5).
-const slowDownStep = 5 * time.Second
-
 var loginMethods = []protocol.LoginMethod{
 	{Method: "device", Kind: protocol.LoginDevice, Label: "Device code"},
 	{Method: "browser", Kind: protocol.LoginBrowser, Label: "Browser"},
@@ -96,7 +88,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if err != nil {
 		return err
 	}
-	resp, err := chat(ctx, base, token, call.Request.Model, call.Request.Stream, false)
+	resp, err := chat(ctx, base, token, call.Request.Model, call.Request.Stream)
 	if err != nil {
 		return err
 	}
@@ -142,7 +134,7 @@ type chatLine struct {
 	OutputTokens *int64 `json:"output_tokens"`
 }
 
-func chat(ctx context.Context, base, token, model string, stream, login bool) (*http.Response, error) {
+func chatRequest(ctx context.Context, base, token, model string, stream bool) (*http.Request, error) {
 	body, err := json.Marshal(map[string]any{"model": model, "stream": stream})
 	if err != nil {
 		return nil, err
@@ -153,16 +145,20 @@ func chat(ctx context.Context, base, token, model string, stream, login bool) (*
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
-	sent := func() bool { return false }
-	if login {
-		req, sent = sdk.TrackSend(req)
+	return req, nil
+}
+
+func chat(ctx context.Context, base, token, model string, stream bool) (*http.Response, error) {
+	req, err := chatRequest(ctx, base, token, model, stream)
+	if err != nil {
+		return nil, err
 	}
 	resp, err := upstream.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, &llm.Error{Code: llm.CodeUnavailable, Message: "could not reach the provider", Retryable: !sent(), Scope: llm.ScopeEndpoint}
+		return nil, &llm.Error{Code: llm.CodeUnavailable, Message: "could not reach the provider", Retryable: true, Scope: llm.ScopeEndpoint}
 	}
 	return resp, nil
 }
@@ -230,7 +226,11 @@ func login(ctx context.Context, call sdk.LoginCall, s *sdk.LoginSession) (*proto
 	return nil, &llm.Error{Code: llm.CodeUnsupported, Message: fmt.Sprintf("unknown login method %q", call.Method), Scope: llm.ScopeRequest}
 }
 
-func deviceLogin(ctx context.Context, base string, s *sdk.LoginSession) (*protocol.Grant, error) {
+type prompter interface {
+	Prompt(protocol.Prompt) error
+}
+
+func deviceLogin(ctx context.Context, base string, s prompter) (*protocol.Grant, error) {
 	var dc struct {
 		DeviceCode              string `json:"device_code"`
 		UserCode                string `json:"user_code"`
@@ -242,53 +242,41 @@ func deviceLogin(ctx context.Context, base string, s *sdk.LoginSession) (*protoc
 	if f := oauthPost(ctx, base+"/oauth/device/code", url.Values{"client_id": {clientID}}, &dc); f != nil {
 		return nil, requestError(ctx, f)
 	}
+	lifetime := sdk.BoundSeconds(dc.ExpiresIn, sdk.MaxLoginWait)
 	err := s.Prompt(protocol.Prompt{
 		Kind:                    protocol.PromptDevice,
 		Message:                 "Open the verification page on another device and enter the code.",
 		UserCode:                dc.UserCode,
 		VerificationURI:         dc.VerificationURI,
 		VerificationURIComplete: dc.VerificationURIComplete,
-		ExpiresIn:               dc.ExpiresIn,
+		ExpiresIn:               int64(lifetime / time.Second),
 	})
 	if err != nil {
 		return nil, err
 	}
-	interval := defaultPollInterval
-	if dc.Interval > 0 {
-		interval = time.Duration(dc.Interval) * time.Second
-	}
-	for {
-		timer := time.NewTimer(interval)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return nil, ctx.Err()
-		case <-timer.C:
-		}
-		var tr tokenResponse
-		f := oauthPost(ctx, base+"/oauth/token", url.Values{
-			"grant_type":  {deviceGrant},
-			"device_code": {dc.DeviceCode},
-			"client_id":   {clientID},
-		}, &tr)
-		if f == nil {
+	return sdk.PollDevice(ctx, sdk.DevicePoll{
+		Request: func(ctx context.Context) (*http.Request, error) {
+			form := url.Values{"grant_type": {deviceGrant}, "device_code": {dc.DeviceCode}, "client_id": {clientID}}
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/oauth/token", strings.NewReader(form.Encode()))
+			if err != nil {
+				return nil, err
+			}
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.Header.Set("Accept", "application/json")
+			return req, nil
+		},
+		Grant: func(_ context.Context, body []byte) (*protocol.Grant, error) {
+			var tr tokenResponse
+			if err := json.Unmarshal(body, &tr); err != nil || tr.AccessToken == "" {
+				return nil, &llm.Error{Code: llm.CodeUpstream, Message: "the provider's token reply holds no access token", Scope: llm.ScopeEndpoint}
+			}
 			return grantFrom(&tr), nil
-		}
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		switch f.code {
-		case "authorization_pending":
-		case "slow_down":
-			interval += slowDownStep
-		case "access_denied":
-			return nil, &llm.Error{Code: llm.CodeAuth, Message: "the sign-in was denied", Scope: llm.ScopeCredential}
-		case "expired_token":
-			return nil, &llm.Error{Code: llm.CodeAuth, Message: "the code expired before it was approved; start the login again", Scope: llm.ScopeCredential}
-		default:
-			return nil, tokenError(f)
-		}
-	}
+		},
+		Client:    tokenClient,
+		Interval:  sdk.BoundSeconds(dc.Interval, sdk.MaxPollInterval),
+		ExpiresIn: lifetime,
+		Secrets:   []string{dc.DeviceCode},
+	})
 }
 
 func browserLogin(ctx context.Context, base string, s *sdk.LoginSession) (*protocol.Grant, error) {
@@ -346,23 +334,10 @@ func browserLogin(ctx context.Context, base string, s *sdk.LoginSession) (*proto
 }
 
 func apiKeyLogin(ctx context.Context, base string, input map[string]string) (*protocol.Grant, error) {
-	key := input["api_key"]
-	if key == "" {
-		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "enter an API key", Scope: llm.ScopeRequest}
+	probe := func(ctx context.Context, key string) (*http.Request, error) {
+		return chatRequest(ctx, base, key, "key-check", false)
 	}
-	resp, err := chat(ctx, base, key, "key-check", false, true)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	switch resp.StatusCode {
-	case http.StatusOK:
-		return &protocol.Grant{Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: key}}, nil
-	case http.StatusUnauthorized:
-		return nil, refused("the key was refused")
-	default:
-		return nil, chatError(resp)
-	}
+	return sdk.APIKeyLogin(ctx, sdk.LoginCall{Input: input}, probe, nil, sdk.RefusalMessage("the key was refused"), sdk.KeyClient(tokenClient))
 }
 
 func refresh(ctx context.Context, call sdk.RefreshCall) (*protocol.Credential, error) {
