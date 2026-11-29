@@ -6,6 +6,7 @@ import sys
 HEADINGS = ("Why", "What changed", "Scope", "Tradeoffs", "Evidence", "Merge danger")
 REQUIRED = ("Scope", "Evidence")
 REVIEW_LABEL = "review-passed"
+BODY_EXEMPT_AUTHORS = ("dependabot[bot]",)
 RISKY_LIST = ".github/risky-paths.txt"
 DOC_PATHS = ("docs/**", "*.md", "next/**/README.md", ".github/pull_request_template.md")
 FOOTER = "<!-- codesmith:footer -->"
@@ -154,6 +155,10 @@ def main(argv):
         files = read_nul(argv[2])
         if docs_only(files):
             print("docs-only change: the PR body is not checked")
+            return 0
+        author = os.environ.get("PR_AUTHOR") or ""
+        if author in BODY_EXEMPT_AUTHORS:
+            print(f"PR by {author}: the PR body is not checked, its CI is its evidence")
             return 0
         problems = body_problems(os.environ.get("PR_BODY") or "")
         for problem in problems:
