@@ -4101,3 +4101,10 @@ fn an_unpack_never_writes_through_a_link_in_its_folder() {
     assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
     done(root);
 }
+
+#[test]
+fn the_header_allowance_is_on_the_stream_and_the_file_bytes_stay_at_the_old_cap() {
+    let policy = archive_policy();
+    assert_eq!(policy.max_file_bytes, MAX_UNPACKED);
+    assert!(policy.max_stream > MAX_UNPACKED);
+}
