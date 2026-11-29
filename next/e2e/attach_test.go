@@ -40,7 +40,7 @@ func settingsArchive(t *testing.T, version string) []byte {
 		}}},
 	})
 	var buf bytes.Buffer
-	gz := gzip.NewWriter(&buf)
+	gz, _ := gzip.NewWriterLevel(&buf, gzip.NoCompression)
 	tw := tar.NewWriter(gz)
 	for _, f := range []struct {
 		name string
