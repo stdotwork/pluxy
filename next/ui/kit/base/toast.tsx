@@ -1,0 +1,76 @@
+import { useEffect, useState } from "preact/hooks";
+import { strings } from "../strings";
+import type { Toast, Toasts } from "./toasts";
+
+const t = strings("base.toast", { dismiss: "Dismiss", undo: "Undo", notifications: "Notifications" });
+
+function useToastList(store: Toasts): readonly Toast[] {
+  const [list, setList] = useState(store.list);
+  useEffect(() => {
+    setList(store.list);
+    return store.subscribe(() => setList(store.list));
+  }, [store]);
+  return list;
+}
+
+function ToastCard(props: { toast: Toast; store: Toasts }) {
+  const { toast, store } = props;
+  const tone = toast.kind === "undo" ? "info" : toast.tone;
+  return (
+    <div
+      class="b-toast b-glass"
+      data-part="toast"
+      data-tone={tone}
+      data-kind={toast.kind}
+      role={tone === "bad" ? "alert" : "status"}
+    >
+      <span class="b-toast-mark" aria-hidden="true" />
+      <div class="b-toast-text">
+        <p class="b-toast-title">{toast.title}</p>
+        {toast.body && <p class="b-toast-body">{toast.body}</p>}
+      </div>
+      <div class="b-toast-actions">
+        {toast.kind === "undo" && (
+          <button type="button" class="b-toast-undo" onClick={() => store.undo(toast.id)}>
+            {t("undo")}
+          </button>
+        )}
+        <button
+          type="button"
+          class="b-toast-dismiss"
+          aria-label={t("dismiss")}
+          onClick={() => store.dismiss(toast.id)}
+        >
+          <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false">
+            <path
+              d="M4 4l8 8M12 4l-8 8"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+            />
+          </svg>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function ToastStack(props: { store: Toasts }) {
+  const list = useToastList(props.store);
+  return (
+    <section
+      class="b-toast-stack"
+      data-part="toast-stack"
+      aria-label={t("notifications")}
+      onPointerEnter={() => props.store.pause()}
+      onPointerLeave={() => props.store.resume()}
+      onFocusIn={() => props.store.pause()}
+      onFocusOut={() => props.store.resume()}
+    >
+      {list.map((toast) => (
+        <ToastCard key={toast.id} toast={toast} store={props.store} />
+      ))}
+    </section>
+  );
+}
