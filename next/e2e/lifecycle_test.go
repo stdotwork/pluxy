@@ -94,15 +94,16 @@ func writeConfig(t *testing.T, path string, cfg map[string]any) {
 }
 
 type extensionStatus struct {
-	ID             string `json:"id"`
-	Version        string `json:"version"`
-	Generation     int    `json:"generation"`
-	State          string `json:"state"`
-	Current        bool   `json:"current"`
-	PID            int    `json:"pid"`
-	Restarts       int    `json:"restarts"`
-	LastError      string `json:"last_error"`
-	ActiveRequests int    `json:"active_requests"`
+	ID             string     `json:"id"`
+	Version        string     `json:"version"`
+	Generation     int        `json:"generation"`
+	State          string     `json:"state"`
+	Current        bool       `json:"current"`
+	PID            int        `json:"pid"`
+	Restarts       int        `json:"restarts"`
+	LastError      string     `json:"last_error"`
+	RetryAt        *time.Time `json:"retry_at"`
+	ActiveRequests int        `json:"active_requests"`
 }
 
 type revisionStatus struct {
@@ -422,6 +423,37 @@ func TestCrashedExtensionRestartsThenQuarantines(t *testing.T) {
 	}
 	if code, s := reload(t, base); code != http.StatusOK || s.current().State != "active" {
 		t.Fatalf("reload after fixing the extension: %d %+v; want it active again", code, s)
+	}
+	askOK(t, base, "plain")
+}
+
+func TestQuarantinedExtensionStartsAgainByItself(t *testing.T) {
+	g := newGate(t)
+	pkg := testPackage(t, "0.1.0")
+	cfg := lifecycleConfig(pkg, g, map[string]any{
+		"restart": map[string]any{"backoff_ms": 50, "max_backoff_ms": 300, "quarantine_after": 2, "stable_ms": 60000},
+	})
+	base, _, _ := runCoreArgs(t, cfg, noWatch...)
+	first := status(t, base).current()
+	ask(t, base, "crash")
+	waitStatus(t, base, "a restart", func(s coreStatus) bool {
+		c := s.current()
+		return c.State == "active" && c.PID != 0 && c.PID != first.PID
+	})
+	if err := os.WriteFile(filepath.Join(pkg, "crash-on-start"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ask(t, base, "crash")
+	s := waitStatus(t, base, "quarantine", func(s coreStatus) bool { return s.current().State == "quarantined" })
+	if c := s.current(); c.RetryAt == nil || !c.RetryAt.After(time.Now().Add(-time.Second)) {
+		t.Errorf("status of a quarantined extension: %+v; want retry_at, the time of its next start", c)
+	}
+	if err := os.Remove(filepath.Join(pkg, "crash-on-start")); err != nil {
+		t.Fatal(err)
+	}
+	s = waitStatus(t, base, "a start after the quarantine, with no reload", func(s coreStatus) bool { return s.current().State == "active" })
+	if c := s.current(); c.RetryAt != nil {
+		t.Errorf("status of the running extension: %+v; want no retry_at", c)
 	}
 	askOK(t, base, "plain")
 }

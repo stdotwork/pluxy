@@ -156,6 +156,14 @@ func fakeExtension(mode string) {
 		echoPieces()
 		return
 	}
+	if mode == "kill-own-group" {
+		killOwnGroup()
+		return
+	}
+	if mode == "crashy" || mode == "crashy-with-child" {
+		crashyExtension(mode == "crashy-with-child")
+		return
+	}
 	if mode != "sleep-child" {
 		_ = os.WriteFile("pid", []byte(strconv.Itoa(os.Getpid())), 0o644)
 		_ = os.WriteFile("env", []byte(strings.Join(os.Environ(), "\n")), 0o644)

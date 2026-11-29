@@ -42,6 +42,9 @@ var (
 	failedBackoff      = 5 * time.Minute
 	ineffectiveBackoff = 30 * time.Second
 	renewedRecently    = time.Minute
+	refreshTimeout     = time.Minute
+	saveRetry          = time.Second
+	saveRetryMax       = time.Minute
 	LoginTimeout       = 15 * time.Minute
 	loginKeep          = 10 * time.Minute
 )
@@ -70,6 +73,7 @@ type Manager struct {
 	mu                 sync.Mutex
 	flights            map[string]*flight
 	renewals           map[string]*renewal
+	saving             map[string]bool
 	logins             map[string]*login
 	loginSeq           uint64
 	onChange           func()
@@ -107,7 +111,7 @@ func NewManager(store *Store, provs Providers, opts Options) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
 	m := &Manager{store: store, provs: provs, reserved: opts.Reserved, publicID: opts.PublicID, taken: opts.Taken,
 		onReauth: opts.OnReauth, onRemove: opts.OnRemove, now: time.Now, random: rand.Reader, ctx: ctx, cancel: cancel,
-		flights: map[string]*flight{}, renewals: map[string]*renewal{}, logins: map[string]*login{}}
+		flights: map[string]*flight{}, renewals: map[string]*renewal{}, saving: map[string]bool{}, logins: map[string]*login{}}
 	if m.reserved == nil {
 		m.reserved = func(string) bool { return false }
 	}
@@ -147,6 +151,12 @@ func (m *Manager) credentialChanged(id string) {
 func (m *Manager) Close() {
 	m.cancel()
 	m.wg.Wait()
+	for _, id := range m.store.Unsaved() {
+		if err := m.store.Flush(id); err != nil {
+			log.Printf("error: credentials: account %q: saving its renewed credential failed again as core stops, so it may need a new login: %v", id, err)
+		}
+	}
+	m.store.Close()
 }
 
 func (m *Manager) Accounts() []route.Account {
@@ -221,7 +231,9 @@ func (m *Manager) Credential(ctx context.Context, extension, id string) (*protoc
 	if !m.due(rec) && expired && m.Refreshable(rec) {
 		return nil, 0, m.waitingError(rec, now)
 	}
-	if m.due(rec) {
+	if m.due(rec) && rec.Credential.ExpiresAt > now.Unix() && !keyless(rec.Credential) {
+		m.renewLater(rec)
+	} else if m.due(rec) {
 		r, e := m.renew(ctx, rec, false)
 		now = m.now()
 		switch {
@@ -234,7 +246,6 @@ func (m *Manager) Credential(ctx context.Context, extension, id string) (*protoc
 			}
 		case e.Code == llm.CodeCancelled && ctx.Err() != nil:
 			return nil, 0, &llm.Error{Code: llm.CodeCancelled, Message: "the request was cancelled"}
-		case rec.Credential.ExpiresAt > now.Unix() && !rejectedGrant(e) && !keyless(rec.Credential):
 		default:
 			out := credentialError(llm.CodeUnavailable, "the credential has expired and renewing it failed: "+e.Message)
 			if rejectedGrant(e) {
@@ -367,10 +378,7 @@ func (m *Manager) renew(ctx context.Context, seen Record, force bool) (Record, *
 				m.mu.Unlock()
 				return cur, rn.err
 			}
-			f = &flight{version: cur.Version, done: make(chan struct{})}
-			m.flights[seen.ID] = f
-			m.wg.Add(1)
-			go m.runRenewal(cur, f)
+			f = m.startFlight(cur)
 		}
 		m.mu.Unlock()
 		select {
@@ -380,6 +388,38 @@ func (m *Manager) renew(ctx context.Context, seen Record, force bool) (Record, *
 			return Record{}, &llm.Error{Code: llm.CodeCancelled, Message: "cancelled while waiting for a credential renewal"}
 		}
 	}
+}
+
+func (m *Manager) renewLater(seen Record) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cur, ok := m.store.Get(seen.ID)
+	if !ok || cur.Registration != seen.Registration || cur.Version != seen.Version || m.flights[seen.ID] != nil {
+		return
+	}
+	if rn := m.renewalFor(cur); rn != nil && rn.until.After(m.now()) {
+		return
+	}
+	m.startFlight(cur)
+}
+
+func (m *Manager) startFlight(cur Record) *flight {
+	f := &flight{version: cur.Version, done: make(chan struct{})}
+	m.flights[cur.ID] = f
+	m.wg.Add(1)
+	go m.runRenewal(cur, f)
+	return f
+}
+
+func (m *Manager) refresh(p Provider, acct protocol.Account) (*protocol.Credential, *llm.Error) {
+	ctx, cancel := context.WithTimeout(m.ctx, refreshTimeout)
+	defer cancel()
+	cred, perr := p.Refresh(ctx, acct)
+	if perr != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) && m.ctx.Err() == nil {
+		return nil, &llm.Error{Code: llm.CodeExtensionTimeout, Scope: llm.ScopeEndpoint,
+			Message: fmt.Sprintf("the extension did not finish the refresh within %s", llm.WholeSeconds(refreshTimeout))}
+	}
+	return cred, perr
 }
 
 func (m *Manager) runRenewal(seen Record, f *flight) {
@@ -399,7 +439,7 @@ func (m *Manager) runRenewal(seen Record, f *flight) {
 			break
 		}
 		acct := protocol.Account{ID: cur.ID, Settings: cur.Account.Settings, Credential: &cur.Credential, ProxyURL: cur.Account.ProxyURL, Headers: cur.Account.Headers}
-		cred, perr := p.Refresh(m.ctx, acct)
+		cred, perr := m.refresh(p, acct)
 		rec, e = m.apply(cur, cred, perr)
 	}
 	m.mu.Lock()
@@ -417,10 +457,11 @@ func (m *Manager) apply(cur Record, cred *protocol.Credential, perr *llm.Error) 
 	now := m.now()
 	switch {
 	case perr == nil:
-		next, err := m.updateRenewed(cur, false, func(r *Record) {
+		next, err := m.updateRenewed(m.store.Keep, cur, false, func(r *Record) {
 			r.Credential = *cred
 			r.State, r.Reason = StateActive, ""
 		})
+		var unsaved *UnsavedError
 		switch {
 		case errors.Is(err, ErrNotFound):
 			log.Printf("credentials: account %q: refused a renewed credential: the account was removed while it was being renewed", cur.ID)
@@ -428,9 +469,9 @@ func (m *Manager) apply(cur Record, cred *protocol.Credential, perr *llm.Error) 
 		case errors.Is(err, ErrStale):
 			log.Printf("credentials: account %q: refused a renewed credential: the account's credential was replaced while it was being renewed", cur.ID)
 			return next, nil
-		case err != nil:
-			log.Printf("error: credentials: account %q: saving the renewed credential failed: %v", cur.ID, err)
-			return cur, credentialError(llm.CodeInternal, "saving the renewed credential failed")
+		case errors.As(err, &unsaved):
+			log.Printf("error: credentials: account %q: saving the renewed credential failed; core uses it and tries again to save it: %v", cur.ID, unsaved.Err)
+			m.saveLater(cur.ID)
 		}
 		rn := &renewal{at: now}
 		if at := renewAt(*cred); at != 0 && now.Unix() >= at || keyless(*cred) {
@@ -440,7 +481,7 @@ func (m *Manager) apply(cur Record, cred *protocol.Credential, perr *llm.Error) 
 		m.credentialChanged(next.ID)
 		return next, nil
 	case rejectedGrant(perr):
-		next, err := m.updateRenewed(cur, true, func(r *Record) {
+		next, err := m.updateRenewed(m.store.Update, cur, true, func(r *Record) {
 			r.State, r.Reason = StateReauth, perr.Message
 		})
 		switch {
@@ -476,10 +517,12 @@ func (m *Manager) apply(cur Record, cred *protocol.Credential, perr *llm.Error) 
 	}
 }
 
-func (m *Manager) updateRenewed(cur Record, sameSettings bool, change func(*Record)) (Record, error) {
+type update func(id, registration string, version uint64, change func(*Record)) (Record, error)
+
+func (m *Manager) updateRenewed(save update, cur Record, sameSettings bool, change func(*Record)) (Record, error) {
 	base := cur
 	for {
-		next, err := m.store.Update(base.ID, base.Registration, base.Version, change)
+		next, err := save(base.ID, base.Registration, base.Version, change)
 		if !errors.Is(err, ErrStale) {
 			return next, err
 		}
@@ -488,6 +531,47 @@ func (m *Manager) updateRenewed(cur Record, sameSettings bool, change func(*Reco
 			return next, ErrStale
 		}
 		base = next
+	}
+}
+
+func (m *Manager) saveLater(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.saving[id] {
+		return
+	}
+	m.saving[id] = true
+	m.wg.Add(1)
+	go m.retrySave(id)
+}
+
+func (m *Manager) retrySave(id string) {
+	defer m.wg.Done()
+	wait := saveRetry
+	for {
+		t := time.NewTimer(wait)
+		select {
+		case <-m.ctx.Done():
+			t.Stop()
+			m.mu.Lock()
+			delete(m.saving, id)
+			m.mu.Unlock()
+			return
+		case <-t.C:
+		}
+		err := m.store.Flush(id)
+		m.mu.Lock()
+		if err == nil && !slices.Contains(m.store.Unsaved(), id) {
+			delete(m.saving, id)
+			m.mu.Unlock()
+			log.Printf("credentials: account %q: its renewed credential is saved", id)
+			return
+		}
+		m.mu.Unlock()
+		wait = min(2*wait, saveRetryMax)
+		if err != nil {
+			log.Printf("error: credentials: account %q: saving the renewed credential failed again (next try in %s): %v", id, llm.WholeSeconds(wait), err)
+		}
 	}
 }
 

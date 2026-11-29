@@ -9,13 +9,28 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
-const AliveMinor = 23
+const (
+	AliveMinor          = 23
+	AliveOnHeadersMinor = 38
+)
 
-var watchdogGrace = time.Minute
+var (
+	watchdogGrace   = time.Minute
+	firstFrameGrace = 5 * time.Second
+)
+
+func firstFrameLimit(t *protocol.Timeouts) time.Duration {
+	if t == nil || t.HeaderMS == nil || *t.HeaderMS <= 0 {
+		return 0
+	}
+	return time.Duration(*t.HeaderMS)*time.Millisecond + firstFrameGrace
+}
+
+var watchdogCeiling = time.Hour
 
 func watchdog(t *protocol.Timeouts, stream bool) time.Duration {
 	if t == nil {
-		return 0
+		t = &protocol.Timeouts{}
 	}
 	limits := []*int64{t.HeaderMS, t.IdleMS}
 	if !stream {
@@ -23,10 +38,11 @@ func watchdog(t *protocol.Timeouts, stream bool) time.Duration {
 	}
 	var longest time.Duration
 	for _, ms := range limits {
-		if ms == nil || *ms <= 0 {
-			return 0
+		limit := watchdogCeiling
+		if ms != nil && *ms > 0 {
+			limit = time.Duration(*ms) * time.Millisecond
 		}
-		longest = max(longest, time.Duration(*ms)*time.Millisecond)
+		longest = max(longest, limit)
 	}
 	return longest + watchdogGrace
 }

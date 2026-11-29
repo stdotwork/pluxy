@@ -283,6 +283,7 @@ func TestImportSkipsKnownAccounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer store.Close()
 	files, _, err := ReadAuthDir(dir, DefaultImportOptions, time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -296,10 +297,12 @@ func TestImportSkipsKnownAccounts(t *testing.T) {
 	if err != nil || len(imported) != 0 || len(skipped) != 3 {
 		t.Fatalf("second import: %v %v %v", imported, skipped, err)
 	}
+	store.Close()
 	again, err := cred.Open(cred.FileBackend{Dir: credDir})
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer again.Close()
 	if r, ok := again.Get("claude-a"); !ok || r.Extension != Claude || r.Credential.AccessToken != "fake-a" || r.State != cred.StateActive {
 		t.Errorf("stored record: %+v", r)
 	}
@@ -329,6 +332,7 @@ func TestImportSkipsConflictingAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer store.Close()
 	files, _, err := ReadAuthDir(dir, DefaultImportOptions, time.Now())
 	if err != nil {
 		t.Fatal(err)
