@@ -701,6 +701,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_windows_name_rules_are_the_policys() {
         let entries: [Entry; 3] = [
