@@ -13,7 +13,9 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/stdotwork/pluxy/next/format/openaichat"
+	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 func usageLimitError() *llm.Error {
@@ -166,5 +168,79 @@ func TestQuotaResetOnWebSocketLeavesRetryAfterOutWhenWaitingCannotHelp(t *testin
 	chatFormat.writeError(w, e)
 	if w.Header().Get("Retry-After") != "" || w.Header().Get("X-Should-Retry") != "false" {
 		t.Errorf("HTTP headers = %v, want the same rule as the WebSocket", w.Header())
+	}
+}
+
+func TestLongModelLimitOverShortQuotaStopsTheClientOnEveryTransport(t *testing.T) {
+	for _, tc := range []struct {
+		mode    string
+		message bool
+	}{{"", true}, {route.QuotaUsageLimit, true}, {route.QuotaRetryable, false}} {
+		t.Run("mode "+tc.mode, func(t *testing.T) {
+			attempt := func(_ context.Context, _ string, _ protocol.Account, req llm.Request) route.Stream {
+				e := llm.Error{Code: llm.CodeQuota, Status: 429, Retryable: true, Scope: llm.ScopeCredential, RetryAfterMS: (4 * time.Minute).Milliseconds(), Message: "used up"}
+				if req.Model == "m" {
+					e = llm.Error{Code: llm.CodeRateLimit, Status: 429, Retryable: true, Scope: llm.ScopeModel, RetryAfterMS: (3 * time.Hour).Milliseconds(), Message: "slow down"}
+				}
+				return &events{evs: []llm.Event{{Type: llm.EventError, Error: &e}}}
+			}
+			router, err := route.New(route.Config{QuotaResponseMode: tc.mode}, []route.Account{{ID: "a"}}, attempt, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg := &Config{ClientKeys: []string{"k"}, Routing: route.Config{QuotaResponseMode: tc.mode}}
+			if err := cfg.CORS.prepare(); err != nil {
+				t.Fatal(err)
+			}
+			src := &swapSource{}
+			src.g.Store(&Generation{Config: cfg, Router: router, Attempt: attempt})
+			srv := httptest.NewServer(NewHandler(src))
+			t.Cleanup(srv.Close)
+			chat := func(model string) *http.Response {
+				req, _ := http.NewRequest("POST", srv.URL+"/v1/chat/completions", strings.NewReader(`{"model":"`+model+`","messages":[{"role":"user","content":"hi"}]}`))
+				req.Header.Set("Authorization", "Bearer k")
+				resp, err := http.DefaultClient.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				resp.Body.Close()
+				return resp
+			}
+			chat("m")
+			chat("other")
+			resp := chat("m")
+			if resp.StatusCode != 429 || resp.Header.Get("X-Should-Retry") != "false" || resp.Header.Get("Retry-After") != "" {
+				t.Fatalf("HTTP: status %d, headers %v, want 429, X-Should-Retry false and no Retry-After", resp.StatusCode, resp.Header)
+			}
+
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/v1/responses", &websocket.DialOptions{
+				HTTPHeader: http.Header{"Authorization": {"Bearer k"}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.CloseNow()
+			if err := c.Write(ctx, websocket.MessageText, []byte(`{"type":"response.create","model":"m","input":[{"role":"user","content":"hi"}]}`)); err != nil {
+				t.Fatal(err)
+			}
+			_, data, err := c.Read(ctx)
+			if !tc.message {
+				if err == nil {
+					t.Fatalf("WebSocket message %s, want the socket closed without one", data)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("WebSocket: %v, want an error message as over HTTP", err)
+			}
+			var m wsErrorMessage
+			if err := json.Unmarshal(data, &m); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := m.Headers["Retry-After"]; m.Status != 429 || ok || m.Headers["X-Should-Retry"] != "false" {
+				t.Errorf("WebSocket message %s, want 429, X-Should-Retry false and no Retry-After", data)
+			}
+		})
 	}
 }

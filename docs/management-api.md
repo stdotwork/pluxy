@@ -780,17 +780,19 @@ same lists in its own log line for the error.
 - When every account for the request is out of quota until a reset the upstream named, the error says
   when quota returns, unless `routing.quota_response_mode` is `retryable`: `resets_at` (Unix seconds)
   and `reset_seconds` in the error object, in every client format. An account the provider closed
-  does not count. The time told is when an account can take the model again, so a quota reset that
-  a later block on the model or its endpoint outlasts is not told: that block's own quota reset is,
-  and when it names none the reply stays the plain 429. With the reset more than 5 minutes
-  away the error is the usage-limit reply: a 429 with `X-Should-Retry: false`, code `model_cooldown`,
+  does not count. The time told is when an account can take the model again: a quota reset is not
+  told while a rate limit or cooldown on the account, the model or its endpoint ends at the same time
+  or later (one that a usage check has let through does not count), and the reply stays the plain
+  429. A later quota with a reset the upstream named is told instead. With the reset more than 5
+  minutes away the error is the usage-limit reply: a 429 with `X-Should-Retry: false`, code `model_cooldown`,
   type `usage_limit_reached` and `reset_time` (`2h0m0s`); an Anthropic client gets type
   `rate_limit_error` with a message that ends `(reset after 2h0m0s)`. When the upstream named the
   usage window, Codex's `X-Codex-Primary-*` (a window under a day) or `X-Codex-Secondary-*` headers
   come with it. Codex shows the reset from this reply, and a tool such as T3 Code can resume the work
   then. A reset 5 minutes away or closer keeps the plain 429 with `Retry-After`. On a Responses
   WebSocket the same error comes as an `error` message, with `Retry-After` or `X-Should-Retry` in its
-  `headers`, before the socket closes; with `retryable` the socket closes without a message. While
-  any account can still serve the request, nothing here applies.
+  `headers`, before the socket closes, and so does a plain 429 that stops the client, as over HTTP;
+  with `retryable` the socket closes without a message. While any account can still serve the
+  request, nothing here applies.
 - `routing.explain: false` leaves out the `X-Pluxy-*` headers and `pluxy` (the trace ID header
   stays).
