@@ -142,7 +142,7 @@ fn hash_file(f: &mut File, m: &Metadata) -> Result<String, String> {
     if Metadata::read(f)? != *m {
         return Err("executable changed while hashing".into());
     }
-    Ok(format!("{:x}", hash.finalize()))
+    Ok(crate::artifact::hex(&hash.finalize()))
 }
 
 pub struct Hashed(PathBuf, Metadata, String);
