@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"slices"
 	"strings"
@@ -67,6 +68,7 @@ type Broken struct {
 func (b Broken) Why() string { return b.Path + ": " + b.Err.Error() }
 
 type Backend interface {
+	Lock() (io.Closer, error)
 	Load() ([]Record, []Broken, error)
 	Save(Record) error
 	Delete(id string) error
@@ -83,12 +85,19 @@ var idPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 func ValidID(id string) bool { return idPattern.MatchString(id) && !strings.HasSuffix(id, ".") }
 
 type Store struct {
-	mu     sync.Mutex
-	b      Backend
-	recs   map[string]Record
-	broken []Broken
-	now    func() time.Time
+	mu      sync.Mutex
+	b       Backend
+	lock    io.Closer
+	recs    map[string]Record
+	unsaved map[string]bool
+	broken  []Broken
+	now     func() time.Time
 }
+
+type UnsavedError struct{ Err error }
+
+func (e *UnsavedError) Error() string { return "kept in memory, not saved: " + e.Err.Error() }
+func (e *UnsavedError) Unwrap() error { return e.Err }
 
 type OpenError struct{ Err error }
 
@@ -104,11 +113,25 @@ func Open(b Backend) (*Store, error) {
 }
 
 func open(b Backend) (*Store, error) {
+	lock, err := b.Lock()
+	if err != nil {
+		return nil, err
+	}
+	s, err := load(b)
+	if err != nil {
+		lock.Close()
+		return nil, err
+	}
+	s.lock = lock
+	return s, nil
+}
+
+func load(b Backend) (*Store, error) {
 	recs, broken, err := b.Load()
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{b: b, recs: map[string]Record{}, broken: broken, now: time.Now}
+	s := &Store{b: b, recs: map[string]Record{}, unsaved: map[string]bool{}, broken: broken, now: time.Now}
 	for _, r := range recs {
 		if r.Format != RecordFormat {
 			return nil, fmt.Errorf("credential store: account %q has record format %d; this core reads %d", r.ID, r.Format, RecordFormat)
@@ -124,6 +147,17 @@ func open(b Backend) (*Store, error) {
 	}
 	slices.SortFunc(s.broken, func(a, b Broken) int { return strings.Compare(a.ID, b.ID) })
 	return s, nil
+}
+
+func (s *Store) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lock == nil {
+		return nil
+	}
+	err := s.lock.Close()
+	s.lock = nil
+	return err
 }
 
 func (s *Store) Get(id string) (Record, bool) {
@@ -176,6 +210,14 @@ func (s *Store) Create(r Record) (Record, error) {
 }
 
 func (s *Store) Update(id, registration string, version uint64, change func(*Record)) (Record, error) {
+	return s.update(id, registration, version, change, false)
+}
+
+func (s *Store) Keep(id, registration string, version uint64, change func(*Record)) (Record, error) {
+	return s.update(id, registration, version, change, true)
+}
+
+func (s *Store) update(id, registration string, version uint64, change func(*Record), keep bool) (Record, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cur, ok := s.recs[id]
@@ -192,10 +234,41 @@ func (s *Store) Update(id, registration string, version uint64, change func(*Rec
 	next.Version = cur.Version + 1
 	next.UpdatedAt = s.now().UTC()
 	if err := s.b.Save(next); err != nil {
-		return cur, err
+		if !keep {
+			return cur, err
+		}
+		s.recs[id] = next
+		s.unsaved[id] = true
+		return next, &UnsavedError{err}
 	}
 	s.recs[id] = next
+	delete(s.unsaved, id)
 	return next, nil
+}
+
+func (s *Store) Unsaved() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ids := make([]string, 0, len(s.unsaved))
+	for id := range s.unsaved {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+func (s *Store) Flush(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.recs[id]
+	if !ok || !s.unsaved[id] {
+		return nil
+	}
+	if err := s.b.Save(r); err != nil {
+		return err
+	}
+	delete(s.unsaved, id)
+	return nil
 }
 
 func (s *Store) Delete(id string) error {
@@ -210,6 +283,7 @@ func (s *Store) Delete(id string) error {
 		return err
 	}
 	delete(s.recs, id)
+	delete(s.unsaved, id)
 	s.broken = slices.DeleteFunc(s.broken, func(b Broken) bool { return b.ID == id })
 	return nil
 }

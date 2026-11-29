@@ -10,6 +10,7 @@ import {
   resolve,
   ThemeApplier,
 } from "./engine";
+import { exportThemeText } from "./exchange";
 import { parseTheme, parseThemeText } from "./validate";
 
 export interface Offered {
@@ -465,8 +466,13 @@ export class ThemeState {
   }
 
   exportFile(): { name: string; text: string } {
-    const id = this.current.theme.id;
-    const file = this.builtInFiles.get(id) ?? this.usable(id)?.file ?? {};
-    return { name: `${id.split("/").pop()}.json`, text: `${JSON.stringify(file, null, 2)}\n` };
+    const theme = this.current.theme;
+    const given = this.builtInFiles.get(theme.id) ?? this.usable(theme.id)?.file;
+    const text = isT3File(given) ? `${JSON.stringify(given, null, 2)}\n` : exportThemeText(theme);
+    return { name: `${theme.id.split("/").pop()}.json`, text };
   }
+}
+
+function isT3File(file: unknown): boolean {
+  return typeof file === "object" && file !== null && !Array.isArray(file) && !("theme_version" in file);
 }

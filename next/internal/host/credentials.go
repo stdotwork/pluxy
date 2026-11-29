@@ -2,6 +2,7 @@ package host
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -35,13 +36,17 @@ func (e *Extension) Login(ctx context.Context, account protocol.Account, login p
 		l.addForms(outboundSecrets(proxy))
 	}
 	l.pieces = l.pieces.add(e.accountPieces(account))
-	conn, lerr := e.dial(ctx)
+	l.limit, l.endLimit, l.over = e.loginLimited(ctx, account.ID)
+	conn, lerr := e.dial(l.limit)
 	if lerr != nil {
+		if lerr.Code == llm.CodeCancelled {
+			lerr = cmp.Or(l.expired(), lerr)
+		}
 		l.fail(lerr)
 		return l
 	}
 	l.conn = conn
-	l.stop = context.AfterFunc(ctx, func() { conn.Close() })
+	l.stop = context.AfterFunc(l.limit, func() { conn.Close() })
 	l.release = e.out.hold()
 	call := protocol.Call{Type: protocol.TypeCall, ID: e.nextID(), Op: protocol.OpLogin, Account: &account, Login: &login}
 	if err := protocol.WriteFrame(conn, call); err != nil {
@@ -51,11 +56,14 @@ func (e *Extension) Login(ctx context.Context, account protocol.Account, login p
 }
 
 type LoginCall struct {
-	ext     *Extension
-	ctx     context.Context
-	account string
-	conn    net.Conn
-	stop    func() bool
+	ext      *Extension
+	ctx      context.Context
+	limit    context.Context
+	endLimit context.CancelFunc
+	over     *overLimit
+	account  string
+	conn     net.Conn
+	stop     func() bool
 
 	wmu      sync.Mutex
 	secrets  map[string]string
@@ -63,7 +71,7 @@ type LoginCall struct {
 	redact   *protocol.Redactor
 	final    *protocol.Reply
 	onClose  func()
-	release  func()
+	release  func(minted bool)
 
 	pieces       pieces
 	secretInputs map[string]bool
@@ -71,6 +79,7 @@ type LoginCall struct {
 	rmu     sync.Mutex
 	reading bool
 	closed  bool
+	minted  bool
 }
 
 func (l *LoginCall) endRelease(closing bool) {
@@ -80,10 +89,10 @@ func (l *LoginCall) endRelease(closing bool) {
 	} else {
 		l.reading = false
 	}
-	ready := l.closed && !l.reading
+	ready, minted := l.closed && !l.reading, l.minted
 	l.rmu.Unlock()
 	if ready && l.release != nil {
-		l.release()
+		l.release(minted)
 	}
 }
 
@@ -214,6 +223,9 @@ func (l *LoginCall) Next() protocol.Reply {
 		return protocol.Reply{Event: llm.Event{Type: protocol.TypeLoginPrompt}, Prompt: &p}
 	case r.Type == protocol.TypeLoginDone && validGrant(r.Grant):
 		l.ext.held.add(l.account, r.Grant.Credential)
+		l.rmu.Lock()
+		l.minted = true
+		l.rmu.Unlock()
 		grant := protocol.NewRedactor(r.Grant.Credential)
 		redact := func(s string) string { return l.redactor().String(grant.String(s)) }
 		if err := validIdentity(r.Grant.Identity, redact); err != "" {
@@ -255,6 +267,17 @@ func (l *LoginCall) Send(input map[string]string) error {
 	return err
 }
 
+func (l *LoginCall) whenClosed(f func()) {
+	l.rmu.Lock()
+	closed := l.closed
+	l.rmu.Unlock()
+	if closed {
+		f()
+		return
+	}
+	l.onClose = f
+}
+
 func (l *LoginCall) Close() {
 	if l.onClose != nil {
 		defer l.onClose()
@@ -265,6 +288,9 @@ func (l *LoginCall) Close() {
 	if l.conn != nil {
 		l.conn.Close()
 	}
+	if l.endLimit != nil {
+		l.endLimit()
+	}
 	l.endRelease(true)
 }
 
@@ -274,7 +300,17 @@ func (l *LoginCall) fail(e *llm.Error) {
 }
 
 func (l *LoginCall) readError(err error) *llm.Error {
+	if le := l.expired(); le != nil {
+		return le
+	}
 	return callError(l.ctx, l.ext, l.redactor(), err)
+}
+
+func (l *LoginCall) expired() *llm.Error {
+	if l.limit == nil || !errors.Is(l.limit.Err(), context.DeadlineExceeded) {
+		return nil
+	}
+	return l.ext.overLimitError(l.over)
 }
 
 func (e *Extension) Refresh(ctx context.Context, account protocol.Account) (*protocol.Credential, *llm.Error) {
@@ -282,7 +318,9 @@ func (e *Extension) Refresh(ctx context.Context, account protocol.Account) (*pro
 	if perr != nil {
 		return nil, perr
 	}
-	redact := protocol.NewRedactor(append(e.holdAccount(account), proxy)...)
+	redact := e.accountRedactor(account, proxy)
+	ctx, cancel := e.limited(ctx, protocol.OpRefresh, account.ID)
+	defer cancel()
 	conn, lerr := e.dial(ctx)
 	if lerr != nil {
 		return nil, lerr
@@ -290,7 +328,8 @@ func (e *Extension) Refresh(ctx context.Context, account protocol.Account) (*pro
 	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
-	defer e.out.hold()()
+	release, minted := e.out.hold(), false
+	defer func() { release(minted) }()
 	call := protocol.Call{Type: protocol.TypeCall, ID: e.nextID(), Op: protocol.OpRefresh, Account: &account}
 	if err := protocol.WriteFrame(conn, call); err != nil {
 		return nil, callError(ctx, e, redact, err)
@@ -302,6 +341,7 @@ func (e *Extension) Refresh(ctx context.Context, account protocol.Account) (*pro
 	switch {
 	case r.Type == protocol.TypeRefreshDone && validGrant(r.Grant):
 		e.held.add(account.ID, r.Grant.Credential)
+		minted = true
 		return r.Grant.Credential, nil
 	case r.Type == llm.EventError && r.Error != nil:
 		return nil, e.normalizeEvent(e.accountPieces(account).event(redact.Event(r.Event))).Error
@@ -337,6 +377,9 @@ func (e *Extension) dial(ctx context.Context) (net.Conn, *llm.Error) {
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, "unix", e.socket)
 	if err != nil {
+		if le := e.limitError(ctx); le != nil {
+			return nil, le
+		}
 		if ctx.Err() != nil {
 			return nil, &llm.Error{Code: llm.CodeCancelled, Message: "the call was cancelled"}
 		}
@@ -346,6 +389,9 @@ func (e *Extension) dial(ctx context.Context) (net.Conn, *llm.Error) {
 }
 
 func callError(ctx context.Context, e *Extension, redact *protocol.Redactor, err error) *llm.Error {
+	if le := e.limitError(ctx); le != nil {
+		return le
+	}
 	if ctx != nil && ctx.Err() != nil {
 		return &llm.Error{Code: llm.CodeCancelled, Message: "the call was cancelled"}
 	}
