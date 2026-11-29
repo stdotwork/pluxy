@@ -5,7 +5,6 @@ export interface UIPage {
   id: string;
   title: string;
   short: string;
-  /** Empty when core has no pages origin for this panel (UI.pages_error says why). */
   url: string;
 }
 
@@ -23,7 +22,6 @@ export interface UI {
   extensions: UIExtension[];
 }
 
-/** One field of a settings schema, as the manifest gives it. */
 export interface SettingField {
   type: "string" | "integer" | "number" | "boolean";
   title?: string;
@@ -43,7 +41,6 @@ export interface SettingsSchema {
   required?: string[];
 }
 
-/** What core shows of an extension's settings: never a writeOnly value. */
 export interface SettingsValues {
   values: Record<string, unknown>;
   set: string[];

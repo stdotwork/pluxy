@@ -130,16 +130,13 @@ const t = strings("account", {
   tryAgain: "Try again",
 });
 
-/** The account's ID and the part after it, from the address: #/accounts/<id>[/sign-in]. */
 export function accountAddress(hash: string): { id: string; part: string } {
   const path = hash.replace(/^#\/?/, "").split("?")[0] ?? "";
   const [, raw = "", part = ""] = path.split("/");
   let id = raw;
   try {
     id = decodeURIComponent(raw);
-  } catch {
-    // An ID that is not encoded is taken as written.
-  }
+  } catch {}
   return { id, part };
 }
 
@@ -158,7 +155,6 @@ export function AccountPage() {
   return <AccountView key={id} id={id} part={part} />;
 }
 
-/** What the page reads in each round: the accounts, the status, and this account's week and latest requests. */
 type Round = {
   accounts: { accounts: Account[] };
   status: Status;
@@ -237,7 +233,6 @@ function AccountView(props: { id: string; part: string }) {
   );
 }
 
-/** Where a fix that the page runs went wrong, or nothing when it worked. */
 function useRun(reload: () => void) {
   const { unauthorized } = useKit();
   const [busy, setBusy] = useState(false);
@@ -274,7 +269,6 @@ function Loaded(props: {
   const { accounts, status, week, latest } = props.reads;
   const running = useMemo(() => runningExtensions(status.data), [status.data]);
   const c = accountCondition(a, running, now);
-  // A status never read: whether its provider runs is not known, so the page does not say Serving.
   const unchecked =
     status.phase === "failed" && status.data === undefined && conditionUnchecked(a, c, running);
   const [refreshed, setRefreshed] = useState(0);
@@ -430,7 +424,6 @@ function Loaded(props: {
   );
 }
 
-/** A section that could not be read: one line, core's error in its title, and the way to read again. */
 function SectionFailed(props: {
   text: string;
   error?: string;
@@ -461,7 +454,6 @@ function Opening(props: {
   const ids = [...accountIdentities(a), a.id];
   const reason = props.unchecked ? uncheckedReason(a) : (accountReason(a, c, props.now) ?? t("serving"));
   const fix = accountFix(a, c);
-  // See what to do leads here: the opening says what to do in its place.
   const sayWhat = fix?.href === accountHref(a.id);
   const failing = c.group === "needs" || c.group === "waiting";
   const error = failing ? a.last_error : undefined;
@@ -618,7 +610,6 @@ function AccountLimit(props: { limit: QuotaLimit; account: string; now: number }
   );
 }
 
-/** Every limit the provider reports (but its manual resets), then the resets left and the end of the plan. */
 function LimitList(props: {
   w?: Windows;
   name: string;
@@ -661,7 +652,6 @@ function LimitList(props: {
 function About(props: { account: Account; all: Account[]; ids: readonly string[] }) {
   const p = usePrivacy();
   const a = props.account;
-  // A sign-in that no longer works is the opening's to say: it is not "Stays signed in".
   const signedOut = a.state === "reauth_required" || leftOut(a) === "needs_login";
   const sign =
     a.kind === "api_key"
@@ -690,7 +680,6 @@ function About(props: { account: Account; all: Account[]; ids: readonly string[]
   );
 }
 
-/** The week's requests, how many succeeded, and the five models it served most. */
 function Week(props: { total: number; succeeded: number; models: UsageGroup[]; ids: readonly string[] }) {
   const p = usePrivacy();
   if (props.total === 0) return <p class="muted">{t("noWeek")}</p>;
@@ -722,7 +711,6 @@ function Week(props: { total: number; succeeded: number; models: UsageGroup[]; i
   );
 }
 
-/** Signing in to this account again: its provider's ways to sign in, then the sign-in itself. */
 function SignInAgain(props: { account: Account; onDone: () => void }) {
   const { api } = useKit();
   const p = usePrivacy();
@@ -773,7 +761,6 @@ function SignInAgain(props: { account: Account; onDone: () => void }) {
           keptInputs={Object.keys(a.settings ?? {})}
           onSuccess={props.onDone}
           onReset={() => {
-            // Back to the methods when there are several; with one there is nothing to choose, so the sign-in is left.
             if (available.length > 1) {
               setChosen(undefined);
               setAttempt((n) => n + 1);
@@ -786,7 +773,6 @@ function SignInAgain(props: { account: Account; onDone: () => void }) {
   );
 }
 
-/** Rename, Turn off, Edit settings and Remove for an account added here; the settings file's link for one set there. */
 function ChangeIt(props: {
   account: Account;
   c: Condition;
@@ -801,7 +787,6 @@ function ChangeIt(props: {
   const act = useRun(props.reload);
   const [dialog, setDialog] = useState<"rename" | "remove">();
   const broken = props.c.kind === "broken";
-  // Turning on is the opening's fix for an account that is off or closed: it is not offered twice.
   const on = !a.disabled && leftOut(a) !== "banned";
   return (
     <>
@@ -896,7 +881,6 @@ function ChangeIt(props: {
   );
 }
 
-/** The account's name as a person gives it: PATCH { label }; an empty name takes it away. */
 function RenameDialog(props: { account: Account; name: string; close: () => void; saved: () => void }) {
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
@@ -955,7 +939,6 @@ export const accountPage = (): PageDef => ({
   dest: "accounts",
   under: "accounts",
   title: t("title"),
-  // #/accounts/<id> and #/accounts/<id>/sign-in: the links every account's row and the other pages use.
   addresses: ["accounts/"],
   render: () => <AccountPage />,
 });

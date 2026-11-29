@@ -1,4 +1,3 @@
-// T3 Code theme dialect constants, role-to-token map, CSS variable map, and ID helper.
 // Role names and variable names copied from T3 Code (commit 2a411317d9b7341547e5acb3e9bceb7e6195c5a2,
 // packages/shared/src/themePalettes.ts and apps/web/src/themePalette.ts, MIT License).
 
@@ -78,7 +77,6 @@ export function isT3ColorRole(name: string): name is T3ColorRole {
   return T3_ROLE_SET.has(name);
 }
 
-/** T3 Code roles that map onto pluxy colour tokens. Unmapped roles keep pluxy defaults. */
 export const T3_ROLE_TO_TOKEN: Readonly<Partial<Record<T3ColorRole, TokenName>>> = {
   canvas: "color.bg",
   chrome: "color.chrome",
@@ -121,7 +119,6 @@ export const T3_ROLE_TO_TOKEN: Readonly<Partial<Record<T3ColorRole, TokenName>>>
   sidebarBorder: "color.nav-border",
 };
 
-/** CSS custom properties set on :root when a theme carries T3 Code roles. */
 export const APP_THEME_VARIABLES: Readonly<Record<T3ColorRole, string>> = {
   canvas: "--app-theme-canvas",
   chrome: "--app-theme-chrome",
@@ -188,7 +185,6 @@ export const APP_THEME_VARIABLES: Readonly<Record<T3ColorRole, string>> = {
 
 export const T3_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,47}$/;
 
-/** Ported from themeIdFromName in T3 Code's apps/web/src/themePalette.ts. */
 export function themeIdFromName(name: string): string {
   const label = name.trim().toLowerCase();
   const normalized = label

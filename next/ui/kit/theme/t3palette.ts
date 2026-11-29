@@ -1,8 +1,6 @@
 // Ported from T3 Code (https://github.com/pingdotgg/t3code),
 // apps/web/src/themePalette.ts at commit 2a411317d9b7341547e5acb3e9bceb7e6195c5a2
 // (MIT License, Copyright (c) 2026 T3 Tools Inc.).
-// Replaces culori with a small parser for #rgb, #rgba, #rrggbb, #rrggbbaa, rgb()/rgba(),
-// and oklch(), and omits getDefaultThemeColors so missing roles keep pluxy defaults.
 
 import type { T3Appearance, T3ColorRole } from "./t3";
 
@@ -155,10 +153,6 @@ function parseOklchFunction(body: string): ParsedThemeColor | null {
   };
 }
 
-/**
- * Parses #rgb, #rgba, #rrggbb, #rrggbbaa, rgb()/rgba(), and oklch() into OKLCH.
- * Returns null for unsupported CSS colour forms or invalid syntax.
- */
 export function parseThemeColor(value: unknown): ParsedThemeColor | null {
   if (typeof value !== "string") return null;
   const input = value.trim();
@@ -389,7 +383,6 @@ export function createVividThemeColors(
   const accentRgb = parseThemeRgbColor(accentValue, { r: 168, g: 67, b: 112 });
   const canvas = themeRgbToOklch(canvasRgb);
   const accent = themeRgbToOklch(accentRgb);
-  // At luminance 0.179, black and white text have equal contrast.
   const dark = themeRelativeLuminance(canvasRgb) < 0.179;
   const hue = accent.C < 0.02 ? canvas.h : accent.h;
   const tintC = Math.min(0.045, Math.max(0.008, accent.C * 0.22));

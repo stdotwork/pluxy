@@ -1,8 +1,3 @@
-// Extensions: the programs that connect pluxy to each provider. A person sees which are installed
-// and what state each is in, installs more, and opens one to see how it runs, change its settings,
-// turn it off or on, or remove it. Rows, the loading, empty and failed panes and the settings form
-// come from the shared parts.
-
 import { useState } from "preact/hooks";
 import type { Package, Registry, Status } from "../api";
 import { SettingsForm } from "../extensions/settings";
@@ -79,7 +74,6 @@ function ExtMark(props: { id: string }) {
   );
 }
 
-/** How often the lists are read again while an extension is starting. */
 const STARTING_POLL_MS = 1500;
 
 function Copies(props: { id: string; status?: Status }) {
@@ -267,7 +261,7 @@ function offersOf(registries: Registry[], installed: Set<string>): Offer[] {
   const offers: Offer[] = [];
   for (const r of registries) {
     for (const p of r.packages ?? []) {
-      const latest = p.releases[0]; // newest first
+      const latest = p.releases[0];
       if (latest && !installed.has(p.id))
         offers.push({ id: p.id, version: latest.version, registry: r.name });
     }
@@ -333,7 +327,6 @@ export function ExtensionsPage() {
   const packages = useLoad(api.packages);
   const status = useLoad(api.status);
   const registries = useLoad(api.registries);
-  // After a change, the lists and the navigation's extension pages may differ.
   const changed = () => {
     packages.reload();
     status.reload();
@@ -341,8 +334,6 @@ export function ExtensionsPage() {
     extensionsChanged();
   };
   const loading = packages.loading || status.loading || registries.loading;
-  // A program that is starting says so only until its handshake ends: read again meanwhile, so
-  // Starting does not stay on screen after it runs.
   const starting = (packages.data?.packages ?? []).some((p) => p.state === "starting");
   usePoll(
     () => {

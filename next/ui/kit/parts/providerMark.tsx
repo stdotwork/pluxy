@@ -1,18 +1,10 @@
-// ProviderMark: a provider's mark beside the name of an account, a pool or a request. The protocol
-// has no icon an extension reports, so the kit draws a few known marks (Lobe Icons, MIT, see
-// THIRD_PARTY_NOTICES.md) and a tile with the provider's initial for the rest, in a chart colour
-// picked by its ID so it keeps the same one everywhere. The mark is decoration: the provider's
-// name is always beside it.
-
 import { Icon } from "../icons";
 import { providerName } from "./account";
 
-/** The part of an extension ID after "/": "pluxy/claude" is claude. */
 export const providerId = (extension: string | undefined) =>
   (extension ?? "").slice((extension ?? "").lastIndexOf("/") + 1);
 
 interface Mark {
-  /** The mark's paths in a 24-unit box. dot: drawn in the provider's colour, the rest in text ink. */
   paths: { d: string; dot?: boolean; evenOdd?: boolean }[];
 }
 
@@ -74,7 +66,6 @@ const OPENAI: Mark = {
   ],
 };
 
-/** The known marks by the provider's own ID; Vertex AI and AI Studio serve Gemini. */
 const MARKS: Record<string, Mark> = {
   claude: CLAUDE,
   codex: CODEX,
@@ -87,21 +78,14 @@ const MARKS: Record<string, Mark> = {
   openai: OPENAI,
 };
 
-/** Which of the six chart colours a provider without a mark takes: the same one for the same ID. */
 export function seriesOf(id: string): number {
   let h = 0;
   for (const ch of id) h = (h * 31 + (ch.codePointAt(0) ?? 0)) >>> 0;
   return (h % 6) + 1;
 }
 
-/** Whether the kit draws a provider's own mark (else its initial). */
 export const hasMark = (extension: string | undefined) => Object.hasOwn(MARKS, providerId(extension));
 
-/**
- * A provider's mark in a small rounded tile. size: "small" (16 px, a request) or "medium" (22 px, an
- * account or a pool). Hidden from assistive technology, as the provider's name is beside it, unless
- * named: named gives it the provider's name, for a place that does not say it in words.
- */
 export function ProviderMark(props: { extension?: string; size?: "small" | "medium"; named?: boolean }) {
   const id = providerId(props.extension);
   const mark = Object.hasOwn(MARKS, id) ? MARKS[id] : undefined;
@@ -111,7 +95,6 @@ export function ProviderMark(props: { extension?: string; size?: "small" | "medi
       ? { role: "img" as const, "aria-label": providerName(props.extension) }
       : { "aria-hidden": "true" as const };
   if (!mark) {
-    // Another service with an API key is any service at all: a key, not a letter.
     const key = id === "openai-compatible";
     const initial = props.extension ? providerName(props.extension).charAt(0).toUpperCase() : "?";
     return (

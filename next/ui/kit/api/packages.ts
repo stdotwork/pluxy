@@ -1,5 +1,3 @@
-// Installed extension packages and the registries that offer them.
-
 import type { Host } from "../host";
 import { seg } from "./path";
 

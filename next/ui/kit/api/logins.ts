@@ -1,5 +1,3 @@
-// Login methods and the login lifecycle (docs/management-api.md, "Sign-ins"; docs/providers.md).
-
 import type { Host } from "../host";
 import { one } from "./path";
 
@@ -50,7 +48,6 @@ export interface Login {
 
 export const loginsApi = (host: Host) => ({
   loginMethods: () => host.call<{ extensions: LoginMethodsExtension[] }>("GET", "/login-methods"),
-  /** Starts a sign-in that adds an account; core makes the account's ID (the page never sends one). */
   startLogin: (request: { extension: string; method: string; input?: Record<string, string> }) =>
     host.call<{ login: Login }>("POST", "/accounts", request),
   signInAgain: (id: string, method: string, input?: Record<string, string>) =>

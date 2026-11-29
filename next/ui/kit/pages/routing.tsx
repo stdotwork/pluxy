@@ -1,7 +1,3 @@
-// Order & fallback: which of a provider's accounts pluxy tries first, what it tries when no account
-// can serve a model, and the rules by which accounts share requests. Moves and rules save at once;
-// a fallback is saved from its editor.
-
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Account, problem, runningExtensions } from "../api";
 import type { Reply } from "../host";
@@ -39,7 +35,6 @@ const t = strings("routing", {
   loadingOrder: "Loading the order…",
 });
 
-/** An account as a move or a new weight left it: no weight (null) is the account's default. */
 const place = (a: Account, to: { priority?: number; weight?: number | null }): Account => ({
   ...a,
   ...(to.priority !== undefined ? { priority: to.priority } : {}),
@@ -136,8 +131,6 @@ export function RoutingPage() {
   const [yaml, setYaml] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [refreshed, setRefreshed] = useState(0);
-  // What core said about moves not yet read back, so a row sits where it was put at once.
-  // Each belongs to the read it was made over: a newer read has it in, so it is not used again.
   const [placed, setPlaced] = useState<{
     over: unknown;
     by: Record<string, { priority?: number; weight?: number | null }>;
@@ -166,7 +159,6 @@ export function RoutingPage() {
   const running = useMemo(() => runningExtensions(status.data), [status.data]);
   const windows = useWindows(accounts.data ? list : undefined, running, refreshed);
 
-  // One save at a time, in the order they were asked for, so two on the same account never cross.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const save = async (id: string, patch: { priority?: number; weight?: number | null }) => {
     setError(undefined);

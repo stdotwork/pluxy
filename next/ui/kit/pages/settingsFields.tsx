@@ -1,24 +1,16 @@
-// The settings the Config page shows as rows: what each is called, what it does, and where it is
-// in core's settings (GET and PATCH /settings) and in the settings file. The routing settings are
-// Order & fallback's (routing.rules.ts); the token-count estimate is set in the settings file only.
-
 import type { ConfigDocument } from "../api/config";
 import { configText as t } from "./configStrings";
 
 export interface Field {
-  /** The setting, by its path in core's settings. */
   key: string;
   kind: "switch" | "number" | "text";
   name: string;
   about: string;
-  /** Where the setting is in the settings file, by the file's format. */
   file: Record<ConfigDocument["format"], string>;
   placeholder?: string;
-  /** A note under the row, after what the setting does. */
   note?: string;
 }
 
-/** The rows of the Settings tab's Network, Other computers and Logging sections, in the order they show. */
 export const fields = (): { network: Field[]; access: Field[]; logging: Field[] } => ({
   network: [
     {
@@ -87,7 +79,6 @@ export const fields = (): { network: Field[]; access: Field[]; logging: Field[] 
   ],
 });
 
-/** Where the management key is in the settings file, by the file's format. */
 export const managementKeyFile: Record<ConfigDocument["format"], string> = {
   json: "management_key",
   yaml: "management.secret-key",

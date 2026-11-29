@@ -1,6 +1,3 @@
-// Bringing accounts across from CLIProxyAPI: its auth files, one POST /accounts/import each, with
-// a line per account added or file left out. Shown at the end of Add an account.
-
 import { useRef, useState } from "preact/hooks";
 import { problem } from "../api";
 import { providerName } from "../parts";
@@ -20,20 +17,14 @@ const t = strings("authImport", {
   results: "What was imported",
 });
 
-/** The largest auth file core imports (legacy.MaxAuthFile in next/internal/legacy/auth.go). */
 export const MAX_AUTH_FILE = 1 << 20;
 
-/** Why a file is refused before it is sent, or nothing when it may be sent. */
 export function fileProblem(file: { name: string; size: number }): string | undefined {
   if (!file.name.toLowerCase().endsWith(".json")) return t("json");
   if (file.size > MAX_AUTH_FILE) return t("tooLarge", { file: file.name });
   return undefined;
 }
 
-/**
- * One line of what was imported, kept as core said it: ids are what names its account (the
- * file's name, which core makes an ID from, and the ID), masked when it is shown.
- */
 interface Line {
   tone: Tone;
   text: string;
@@ -45,15 +36,12 @@ export function AuthImport() {
   const p = usePrivacy();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
-  // The lines stay until the page is left.
   const [lines, setLines] = useState<Line[]>([]);
   const run = async (files: File[]) => {
     setBusy(true);
     const out: Line[] = [];
     for (const file of files) {
       const stem = file.name.replace(/\.json$/i, "");
-      // A file's name, a reason core gives and a caught error can name an account (an e-mail
-      // address, an ID made from a file name): each line is masked as it is shown.
       const refused = fileProblem(file);
       if (refused) {
         out.push({ tone: "danger", text: refused, ids: [stem] });

@@ -1,8 +1,3 @@
-// What an open request that no account served says to do: which accounts serve which models, and
-// the two ways to make the tool's request work: the tool's own model setting, or a model alias on
-// an account. A coding tool asks for a model of its own choosing until it is told which one, and
-// an account of another service serves none of those.
-
 import type { ServedModel } from "../api";
 import { accountHref } from "../parts";
 import { rich, strings } from "../strings";
@@ -22,10 +17,8 @@ const t = strings("requests.noServe", {
   addAccount: "Add an account",
 });
 
-/** How many models one account's line names before it says how many more. */
 const NAMED = 5;
 
-/** The models each account serves, in the order accounts first appear. */
 export function modelsByAccount(models: ServedModel[]): { account: string; models: string[] }[] {
   const by = new Map<string, string[]>();
   for (const m of models) {
@@ -38,15 +31,9 @@ export function modelsByAccount(models: ServedModel[]): { account: string; model
   return [...by].map(([account, list]) => ({ account, models: list }));
 }
 
-/** The address of an account's page with its model alias form open and the alias filled in. */
 export const aliasHref = (accountId: string, alias: string) =>
   `${accountHref(accountId)}?alias=${encodeURIComponent(alias)}`;
 
-/**
- * The help under "No account serves {model}". name turns an account's ID or public ID into its
- * name, idOf into the ID its page is at. editable says whether pluxy can change the account (an
- * account set in the settings file has its aliases there): one that cannot only links to its page.
- */
 export function NoServeHelp(props: {
   model: string;
   name: (account: string) => string;

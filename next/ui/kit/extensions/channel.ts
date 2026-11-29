@@ -20,20 +20,17 @@ export interface CallError {
 
 export type Outcome = { result: unknown } | { error: CallError };
 
-/** What the panel does for a page. Each runs for the bound extension only. */
 export interface Services {
   theme(): unknown;
   configGet(): Promise<Outcome>;
   configSet(values: Record<string, unknown>): Promise<Outcome>;
 }
 
-/** The extension a page belongs to, as core lists it: never what the page says. */
 export interface Binding {
   extension: string;
   permissions: readonly string[];
 }
 
-/** The part of a MessagePort the channel uses. */
 export interface Port {
   postMessage(message: unknown): void;
   onmessage: ((e: MessageEvent) => void) | null;
@@ -63,7 +60,6 @@ export function isPlainObject(v: unknown): v is Record<string, unknown> {
   return proto === Object.prototype || proto === null;
 }
 
-/** The message's size as JSON in UTF-8 bytes, or undefined when it is not JSON. */
 export function jsonBytes(v: unknown): number | undefined {
   try {
     const text = JSON.stringify(v);
@@ -83,14 +79,11 @@ function sameKeys(o: Record<string, unknown>, keys: string[]): boolean {
 }
 
 export interface Channel {
-  /** Sends the page an event, such as the theme when it changes. */
   event(name: string, data: unknown): void;
-  /** Stops answering, drops answers still to come and closes the port. */
   close(): void;
   readonly closed: boolean;
 }
 
-/** Serves one page's port. now is for tests. */
 export function serve(port: Port, binding: Binding, services: Services, now = () => Date.now()): Channel {
   let closed = false;
   let waiting = 0;
@@ -163,7 +156,6 @@ export function serve(port: Port, binding: Binding, services: Services, now = ()
       send({ v: CHANNEL_VERSION, id, ...out });
       return;
     }
-    // Only calls that wait for core count as waiting.
     waiting++;
     out
       .catch((): Outcome => ({ error: { code: "unavailable", message: "the call failed" } }))
@@ -190,14 +182,12 @@ export function serve(port: Port, binding: Binding, services: Services, now = ()
   };
 }
 
-/** The version of the channel a page's hello asks for, when the panel speaks one of them. */
 export function pickVersion(hello: Record<string, unknown>): number | undefined {
   const versions = hello.versions;
   if (!Array.isArray(versions) || versions.length > 16) return undefined;
   return versions.includes(CHANNEL_VERSION) ? CHANNEL_VERSION : undefined;
 }
 
-/** Whether m is a page's hello. */
 export function isHello(m: unknown): m is Record<string, unknown> {
   return isPlainObject(m) && m.pluxy === "page" && m.type === "hello";
 }

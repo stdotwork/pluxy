@@ -151,28 +151,16 @@ const t = strings("tools", {
   once: "A key is shown only once, when it is made.",
 });
 
-/** What a host adds to the Tools page; the panel adds nothing. */
 export interface ToolsOptions {
-  /**
-   * What goes at the end of a tool's row in place of Set up (the app's own button for the tool);
-   * nothing, null or false for none, and the row then offers Set up.
-   */
   toolAction?: (client: SetupClient) => ComponentChildren;
-  /** Tools the host adds to core's list (the app's, for the tools core does not read). */
   extraTools?: SetupClient[];
-  /** The tool each key was made for, by key ID or by masked key, as the host keeps it. */
   keyOwners?: () => Promise<Map<string, string>>;
-  /** The tools listed are on another computer than the one showing the page. */
   isRemote?: boolean;
-  /** Links to the host's own pages for tools on this computer, shown when pluxy is elsewhere. */
   localPages?: { name: string; page: string }[];
-  /** Runs on Refresh, so the host can read its own tools again. */
   onRefresh?: () => void;
-  /** Lines the host puts above and under the list of tools, from the tools it lists. */
   notes?: ToolNotes;
 }
 
-/** What a host says around the list of tools: above it, and under it. */
 export type ToolNotes = (clients: SetupClient[]) => { above?: ComponentChildren; below?: ComponentChildren };
 
 export function ToolMark(props: { id: string; name?: string; size?: "medium" | "large" }) {
@@ -243,22 +231,16 @@ function EllipsisIcon() {
   );
 }
 
-// ---- keys made on this page -------------------------------------------------------------------
-
-/** A key made on this page, whose value is shown until it is closed. */
 export interface MadeKey {
   id: string;
   value: string;
   label?: string;
-  /** The ID of the tool whose text it fills; none for a key made with New key. */
   tool?: string;
 }
 
-/** The keys made on this page, in memory only. */
 export interface MadeKeys {
   list: MadeKey[];
   add(key: MadeKey): void;
-  /** Forgets a key's value, as closing its notice or deleting the key does. */
   close(id: string): void;
 }
 
@@ -271,32 +253,16 @@ export function useMadeKeys(): MadeKeys {
   };
 }
 
-// ---- what pluxy found --------------------------------------------------------------------------
-
-/** What the list of tools reads from pluxy, and the scan that fills it. */
 export interface ToolsState {
   setup: Loaded<Setup>;
-  /** pluxy has no scan to read: the page is for an older pluxy. */
   older: boolean;
-  /** A scan asked for from this page failed, with why. */
   scanError?: string;
-  /** A scan asked for from this page is running. */
   scanBusy: boolean;
   accounts: Loaded<{ accounts: Account[] }>;
-  /** Asks pluxy to scan again, then reads what it found. */
   scan(): Promise<void>;
-  /**
-   * Asks pluxy to scan again and waits until it has (pluxy scans in the background): gives the
-   * setup read once the scan is over, none when asking or reading failed.
-   */
   rescan(): Promise<Setup | undefined>;
 }
 
-/**
- * What the tools state asks of pluxy as its page opens. A pluxy that never scanned always scans;
- * with lookAgain a pluxy that did is asked to look at its tools again too, for a page that must show
- * what they are now (a tool connected on another page since the kept scan).
- */
 export function useToolsState(opts: { lookAgain?: boolean } = {}): ToolsState {
   const { api, unauthorized } = useKit();
   const status = useRef(0);
@@ -309,7 +275,6 @@ export function useToolsState(opts: { lookAgain?: boolean } = {}): ToolsState {
   const [scanError, setScanError] = useState<string>();
   const [scanBusy, setScanBusy] = useState(false);
   const scanning = useRef(false);
-  // Asks for a scan; true when pluxy took the request.
   const start = async (): Promise<boolean> => {
     if (scanning.current) return false;
     scanning.current = true;
@@ -330,15 +295,11 @@ export function useToolsState(opts: { lookAgain?: boolean } = {}): ToolsState {
   const scan = async () => {
     await start();
   };
-  // Who waits for a scan to be over, given the setup read then (none when the read failed).
   const waiting = useRef<((found: Setup | undefined) => void)[]>([]);
   const rescan = async (): Promise<Setup | undefined> => {
     if (!(await start())) return undefined;
     return new Promise((resolve) => waiting.current.push(resolve));
   };
-  // A pluxy that never scanned scans once as the page opens (so does one that did, for lookAgain);
-  // while it scans, the page asks again every second (not while hidden), and stops when the scan is
-  // over or the page is left. A scan already running as the page opens is the one for it.
   const asked = useRef(false);
   const data = setup.data;
   const running = data?.scanning === true;
@@ -370,14 +331,12 @@ export function useToolsState(opts: { lookAgain?: boolean } = {}): ToolsState {
   };
 }
 
-/** When the data on screen was last read, for a notice that a refresh failed over it. */
 function useSeenAt(data: unknown): number {
   const seen = useRef({ data, at: Date.now() });
   if (seen.current.data !== data) seen.current = { data, at: Date.now() };
   return seen.current.at;
 }
 
-/** The tool names the person reads, whatever core calls them. */
 const named = (client: SetupClient): SetupClient => ({ ...client, name: toolName(client) });
 
 function CopyButton(props: { value: string }) {
@@ -409,7 +368,6 @@ function ToolsSkeleton() {
   );
 }
 
-/** The steps to set one tool up, with the text for its settings file. */
 function Steps(props: {
   client: SetupClient;
   made: MadeKeys;
@@ -420,7 +378,6 @@ function Steps(props: {
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
   const tool = toolName(props.client);
-  // The model the person picked; until they pick, the text names pluxy's best match.
   const model = props.model;
   const paste = useLoad(() => api.clientPaste(props.client.id, undefined, model));
   const askedFor = useRef(model);
@@ -429,7 +386,6 @@ function Steps(props: {
     askedFor.current = model;
     paste.reload();
   }, [model, paste.reload]);
-  // Keys that already carry the tool's name: made here before, so Make key would add another.
   const keys = useLoad(api.clientKeys);
   const earlier = (keys.data?.keys ?? []).filter((k) => k.label?.trim() === tool).length;
   const key = props.made.list.find((k) => k.tool === props.client.id);
@@ -606,13 +562,11 @@ function ToolRowItem(props: {
   );
 }
 
-/** What a Connect or Disconnect left to say under a tool's row. */
 interface RowNote {
   tone: "ok" | "danger";
   text: string;
 }
 
-/** What a finished disconnect says, from what it did to the tool's file. */
 function disconnectedText(reply: ClientConnection): string {
   const file = reply.files[0];
   const path = file?.path ?? reply.client.config;
@@ -627,10 +581,6 @@ function disconnectedText(reply: ClientConnection): string {
   return t("disconnected");
 }
 
-/**
- * Connect, or Disconnect for a tool pluxy connected: pluxy writes the tool's settings on its own
- * computer. Connect again when pluxy connected it and its settings no longer point at pluxy.
- */
 function ConnectButtons(props: {
   client: SetupClient;
   model?: string;
@@ -642,7 +592,6 @@ function ConnectButtons(props: {
   const p = usePrivacy();
   const tool = toolName(props.client);
   const byPluxy = props.client.connected_by_pluxy === true;
-  // Which call runs, and its reply: read when it ends, so a ref, not the render's state.
   const verb = useRef<"connect" | "disconnect">("connect");
   const reply = useRef<ClientConnection | undefined>(undefined);
   const [running, setRunning] = useState<"connect" | "disconnect">();
@@ -664,7 +613,6 @@ function ConnectButtons(props: {
           ? t("connectFailed", { tool, reason })
           : t("disconnectFailed", { tool, reason }),
     });
-    // A refused call changes nothing, but what core reads may have changed meanwhile: read again.
     props.onChanged();
   }, [action.error]);
   const run = (which: "connect" | "disconnect") => {
@@ -700,7 +648,6 @@ function ConnectButtons(props: {
   );
 }
 
-/** A note under a row, focused when it comes, so a keyboard or screen reader user hears it. */
 function NoteLine(props: { note: RowNote }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => ref.current?.focus(), [props.note]);
@@ -711,27 +658,21 @@ function NoteLine(props: { note: RowNote }) {
   );
 }
 
-/** What the list of tools needs from its page. */
 export interface ToolListProps {
   toolAction?: ToolsOptions["toolAction"];
   extraTools?: SetupClient[];
   localPages?: ToolsOptions["localPages"];
-  /** Runs on Refresh, so the host can read its own tools again. */
   onRefresh?: () => void;
   notes?: ToolNotes;
-  /** The tools are on another computer than the one showing the page. */
   remote?: boolean;
-  /** Opens the host's own way to add an account, in place of the link to Add an account. */
   onAddAccount?: () => void;
 }
 
-/** The list of tools, from what a page read (ToolsState), with the keys it holds. */
 export function ToolListView(
   props: ToolListProps & {
     state: ToolsState;
     made: MadeKeys;
     onKeysChanged?: () => void;
-    /** Show Refresh with the summary: for a list without a page header of its own. */
     refresh?: () => unknown;
     highlightUpdate?: boolean;
   },
@@ -755,7 +696,6 @@ export function ToolListView(
     setPickedModel: (id: string, model: string) => setPickedModels((m) => ({ ...m, [id]: model })),
     rowNotes,
     setRowNote: (id: string, note?: RowNote) => setRowNotes((n) => ({ ...n, [id]: note })),
-    // A connect or disconnect changed the tool's settings and the keys: both are read again.
     onConnected: () => {
       setup.reload();
       props.onKeysChanged?.();
@@ -797,7 +737,6 @@ export function ToolListView(
     ) : null;
 
   const body = () => {
-    // No list and no way to get one: an older pluxy, or a scan that failed before it gave one.
     if ((setup.phase === "failed" && !data) || (data && !data.scanned_at && state.scanError)) {
       return (
         <div class="tools-card-body">
@@ -811,7 +750,6 @@ export function ToolListView(
         </div>
       );
     }
-    // Nothing is known until the first scan ends: loading, then a scan about to start or running.
     if (!data?.scanned_at || !groups) {
       return (
         <div class="tools-card-body">
@@ -865,14 +803,11 @@ function ToolRows(props: {
   remote: boolean;
   open?: string;
   setOpen: (id: string | undefined) => void;
-  /** The model picked for each tool in Set up by hand, so Connect writes the same one. */
   pickedModels: Record<string, string | undefined>;
   setPickedModel: (id: string, model: string) => void;
-  /** What a Connect or Disconnect said under each row, by tool ID. */
   rowNotes: Record<string, RowNote | undefined>;
   setRowNote: (id: string, note?: RowNote) => void;
   onConnected: () => void;
-  /** Say the three tools only the app sets up are set up from the app. */
   appTools?: boolean;
   made: MadeKeys;
   onKeysChanged?: () => void;
@@ -888,9 +823,6 @@ function ToolRows(props: {
     const custom = props.toolAction?.(client);
     const hasCustom = custom !== undefined && custom !== null && custom !== false && custom !== "";
     const opened = props.open === client.id;
-    // pluxy writes the settings of the tools it can connect itself; the steps to paste them stay,
-    // as Set up by hand, until pluxy has connected the tool. A tool already connected by hand keeps
-    // its Set up alone.
     const byPluxy = !hasCustom && client.connected_by_pluxy === true;
     const connect =
       !hasCustom &&
@@ -905,8 +837,6 @@ function ToolRows(props: {
         {opened ? t("hide") : connect ? t("byHand") : t("setUp")}
       </Button>
     );
-    // A tool with no text to paste is set up from the app; where the app gives rows (extraTools)
-    // and its add-on is missing, it says so.
     const action = hasCustom ? (
       custom
     ) : connect ? (
@@ -998,7 +928,6 @@ function ToolRows(props: {
   );
 }
 
-/** The coding tools on their own, for a page that has no Address and Keys beside them. */
 export function ToolList(props: ToolListProps) {
   const state = useToolsState();
   const made = useMadeKeys();
@@ -1057,9 +986,6 @@ function ConnectionSection(props: { state: ToolsState; keys?: ClientKey[]; remot
   );
 }
 
-// ---- keys ---------------------------------------------------------------------------------------
-
-/** A key just made: its value, shown once, with Copy and Close. */
 function FreshKey(props: { value: string; name?: string; onClose: () => void }) {
   const { state, copy } = useCopy(props.value);
   return (
@@ -1082,7 +1008,6 @@ function FreshKey(props: { value: string; name?: string; onClose: () => void }) 
   );
 }
 
-/** The form for a key made by hand: its name, and Make key. */
 function NewKeyForm(props: { onMade: (key: MadeKey) => void; onCancel: () => void }) {
   const { api, unauthorized } = useKit();
   const [name, setName] = useState("");
@@ -1446,7 +1371,6 @@ function KeysSection(props: {
   adding: boolean;
   setAdding: (v: boolean) => void;
   primaryAction: boolean;
-  /** Called when a key was made, renamed or deleted: the list and the names are read again. */
   onChanged: () => void;
 }) {
   const [noRename, setNoRename] = useState(false);
@@ -1547,9 +1471,6 @@ function KeysSection(props: {
   );
 }
 
-// ---- the page -----------------------------------------------------------------------------------
-
-/** What the app has recorded about each key: read when the keys are, and when they change. */
 function useOwners(read: ToolsOptions["keyOwners"], stamp: unknown) {
   const [owners, setOwners] = useState<Map<string, string>>();
   const readRef = useRef(read);
