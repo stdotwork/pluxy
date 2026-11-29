@@ -2,7 +2,9 @@
 # Each target runs the same commands as AGENTS.md and CI; those stay the reference.
 
 .DEFAULT_GOAL := help
-.PHONY: help panel dev check comment-check test test-short ui ui-browser app app-rust app-local tools all hooks
+.PHONY: help panel dev check go-check staticcheck rust-fmt comment-check test test-short ui ui-browser app-check app app-rust app-local tools all hooks
+
+STATICCHECK_VERSION := v0.8.2
 
 PORT ?= 8330
 BASE ?= origin/main
@@ -17,7 +19,9 @@ panel: ## Build the web panel core embeds (go generate ./internal/panel)
 dev: ## Watch next/ui, rebuild the panel and serve it from a demo core (PORT=8330)
 	@cd ui && bun install --frozen-lockfile --silent && exec bun dev.ts --port $(PORT)
 
-check: ## Go build, vet and gofmt (fails if gofmt lists a file)
+check: go-check ui app-check rust-fmt comment-check ## The light checks CI's gate runs (clippy and the heavy runs: make tools, make test, the devbox)
+
+go-check: staticcheck ## Go build, vet, gofmt and staticcheck (fails if gofmt lists a file)
 	go build ./...
 	go vet ./...
 	@unformatted="$$(gofmt -l .)"; \
@@ -25,8 +29,15 @@ check: ## Go build, vet and gofmt (fails if gofmt lists a file)
 		echo "These files need gofmt (fix: gofmt -w .):"; echo "$$unformatted"; exit 1; \
 	fi
 
-comment-check: ## Fail on a comment this branch adds that AGENTS.md does not allow (BASE=origin/main)
-	go run ./cmd/pluxy-commentcheck -base $(BASE)
+staticcheck: ## Staticcheck at the version CI runs (STATICCHECK_VERSION, set here and used by next-ci.yml)
+	go run honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION) ./...
+
+rust-fmt: ## cargo fmt --check in the desktop app and in app-tools
+	cd app/src-tauri && cargo fmt --check
+	cd app-tools && cargo fmt --check
+
+comment-check: ## Fail on a comment this branch adds that AGENTS.md does not allow (BASE=origin/main; HEAD=rev, else the working tree)
+	go run ./cmd/pluxy-commentcheck -base $(BASE) $(if $(HEAD),-head $(HEAD))
 
 test: ## Whole Go suite with -race, including e2e, corpus and conformance
 	CGO_ENABLED=1 go test -race -count=1 ./...
@@ -40,9 +51,12 @@ ui: ## UI kit: install, type check, Biome, unit tests
 ui-browser: ## UI kit browser test (headless Chromium)
 	cd ui && bun run test:browser
 
-app: ## Desktop app, bun side: install (the kit's packages too), check, lint, test, build
+app-check: ## Desktop app, bun side without the build: install (the kit's packages too), check, lint, test
 	cd ui && bun install --frozen-lockfile
-	cd app && bun install --frozen-lockfile && bun run check && bun run lint && bun run test && bun run build
+	cd app && bun install --frozen-lockfile && bun run check && bun run lint && bun run test
+
+app: app-check ## Desktop app, bun side: app-check, then build
+	cd app && bun run build
 
 app-rust: ## Desktop app, Rust side: cargo fmt --check, cargo test
 	cd app/src-tauri && cargo fmt --check && cargo test --locked
