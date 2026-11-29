@@ -335,8 +335,11 @@ func (c *Client) SetupDone(ctx context.Context) (SetupDoneReply, error) {
 }
 
 func ThemePath(id string) string {
-	publisher, name, _ := strings.Cut(id, "/")
-	return "/themes/" + url.PathEscape(publisher) + "/" + url.PathEscape(name)
+	parts := strings.Split(id, "/")
+	for i, p := range parts {
+		parts[i] = url.PathEscape(p)
+	}
+	return "/themes/" + strings.Join(parts, "/")
 }
 
 func (c *Client) CallBytes(ctx context.Context, method, path string, query url.Values, raw []byte, out any) ([]byte, error) {

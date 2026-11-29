@@ -19,6 +19,7 @@ module, `github.com/stdotwork/pluxy/next`. [docs/README.md](../docs/README.md) l
 | `examples/` | `scripted` and `oauth`: example extensions. |
 | `archive/` | Extensions pluxy no longer ships ([README](archive/README.md)). |
 | `management/` | Management API types and client ([API](../docs/management-api.md)). |
+| `wirecase/` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names. |
 | `internal/` | Core's packages: `core`, `route`, `host`, `server`, `legacy`, `catalogue`, `cred`, `private`, `packages`, `panel`, `pages`, `logfile`, `usage`, `extconfig`. |
 | `ui/` | The UI kit and the web panel's browser build ([README](ui/README.md)). |
 | `app/` | The desktop app, in a Tauri 2 window ([README](app/README.md)). |
