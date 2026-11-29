@@ -696,8 +696,7 @@ for (const theme of THEMES) {
         await goTo(page, "Config file");
         await fits(page);
         await shot(page, "config-broken-file");
-        await page.unroute("**/v0/management/config");
-        await page.unroute("**/v0/management/status");
+        await page.unrouteAll({ behavior: "wait" });
         await page.route("**/v0/management/settings", (route) =>
           route.request().method() === "GET" ? route.abort("failed") : route.continue(),
         );
