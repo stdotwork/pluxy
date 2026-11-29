@@ -26,6 +26,7 @@ type settings struct {
 	WeeklyResetsAt   int64    `json:"weekly_resets_at"`
 	ManualResets     *int64   `json:"manual_resets"`
 	ExhaustedUntil   int64    `json:"exhausted_until"`
+	ExhaustedFile    string   `json:"exhausted_file"`
 	GenerateLog      string   `json:"generate_log"`
 	ReportUsage      bool     `json:"report_usage"`
 	FiveHourPercent  *float64 `json:"five_hour_percent"`
@@ -137,8 +138,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream, reply string)
 			reply = strings.Join(lines, ",")
 		}
 	}
-	var s settings
-	_ = json.Unmarshal(call.Account.Settings, &s)
+	s := readSettings(call.Account.Settings)
 	if s.GenerateLog != "" {
 		f, err := os.OpenFile(s.GenerateLog, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 		if err != nil {
@@ -352,9 +352,19 @@ func check(context.Context, sdk.CheckCall) (*protocol.CheckResult, error) {
 	return &protocol.CheckResult{Detail: "the test provider answered"}, nil
 }
 
-func quota(_ context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
+func readSettings(raw json.RawMessage) settings {
 	var s settings
-	_ = json.Unmarshal(call.Account.Settings, &s)
+	_ = json.Unmarshal(raw, &s)
+	if s.ExhaustedFile != "" {
+		if b, err := os.ReadFile(s.ExhaustedFile); err == nil {
+			s.ExhaustedUntil, _ = strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+		}
+	}
+	return s
+}
+
+func quota(_ context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
+	s := readSettings(call.Account.Settings)
 	fiveHourReset := int64(fiveHourResetsAt)
 	if s.FiveHourResetsAt != 0 {
 		fiveHourReset = s.FiveHourResetsAt

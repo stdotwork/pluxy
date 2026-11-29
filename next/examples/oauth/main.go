@@ -21,7 +21,10 @@ import (
 	"github.com/stdotwork/pluxy/next/sdk"
 )
 
-var upstream = &http.Client{Transport: sdk.Upstream(http.DefaultTransport.(*http.Transport).Clone())}
+var (
+	upstream    = sdk.NewClient()
+	tokenClient = sdk.NewClient(sdk.NoRedirects())
+)
 
 const clientID = "example-client"
 
@@ -380,7 +383,6 @@ func refresh(ctx context.Context, call sdk.RefreshCall) (*protocol.Credential, e
 		return nil, requestError(ctx, f)
 	}
 	g := grantFrom(&tr).Credential
-	// The provider may not rotate the refresh token; then the old one still works.
 	if g.RefreshToken == "" {
 		g.RefreshToken = c.RefreshToken
 	}
@@ -491,7 +493,7 @@ func oauthPost(ctx context.Context, endpoint string, form url.Values, out any) *
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
 	req, sent := sdk.TrackSend(req)
-	resp, err := upstream.Do(req)
+	resp, err := tokenClient.Do(req)
 	if err != nil {
 		return &oauthFailure{err: err, sent: sent()}
 	}

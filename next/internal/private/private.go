@@ -137,3 +137,5 @@ func Owner(f *os.File) (ok bool, owner string, err error) { return fileOwner(f) 
 func FilePrivate(f *os.File) (bool, error) { return filePrivate(f) }
 
 func CopyAccess(src, dst string) error { return copyAccess(src, dst) }
+
+func TryLock(f *os.File) (bool, error) { return tryLock(f) }
