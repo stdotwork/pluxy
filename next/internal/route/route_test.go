@@ -1316,13 +1316,40 @@ func TestUsageLimitSkipsBannedAccounts(t *testing.T) {
 	}
 }
 
-func TestEveryAccountBannedIsNotAUsageLimit(t *testing.T) {
-	h := newHarness(t, Config{Strategy: StrategyFillFirst}, accts("a")...)
-	h.on("a", fail(llm.Error{Code: llm.CodeAccountClosed, Status: 403, Retryable: true, Scope: llm.ScopeCredential, Message: "Your account has been suspended."}))
+func TestUsageLimitIgnoresABannedAccountsLeftoverEndpointBlock(t *testing.T) {
+	chain := map[string][]Step{"m": {{Model: "m", Provider: "pluxy/codex"}, {Model: "m", Provider: "pluxy/openai-compatible"}}}
+	h := newHarness(t, Config{Strategy: StrategyFillFirst, Chains: chain},
+		Account{ID: "banned", Extension: "pluxy/codex"}, Account{ID: "quota", Extension: "pluxy/openai-compatible"})
+	banned := h.r.accounts[0]
+	h.r.state.failure(banned, "m", 0, &llm.Error{Code: llm.CodeQuota, Scope: llm.ScopeEndpoint, RetryAfterMS: time.Minute.Milliseconds()}, h.now, 0)
+	h.r.state.failure(banned, "m", 0, &llm.Error{Code: llm.CodeAccountClosed, Message: "suspended"}, h.now, 0)
+	if !h.r.state.IsBanned("banned") {
+		t.Fatal("the account is not banned")
+	}
+	if until, _, _, ok := h.r.state.quotaOut(banned, "m", h.now); !ok || !until.Equal(h.now.Add(time.Minute)) {
+		t.Fatalf("the banned account's endpoint quota: %v, %v, want it kept for 1m", until, ok)
+	}
+	h.on("quota", usageLimited(2*time.Hour))
+	reset := h.now.Add(2 * time.Hour)
 	for i := range 2 {
-		if e := h.run(h.req("m"))[0].Error; e == nil || e.UsageLimit != nil || !e.QuotaResetsAt.IsZero() || e.Code != llm.CodeAccountClosed {
-			t.Errorf("request %d: %+v, want the account-closed error without a reset", i, e)
+		e := h.run(h.req("m"))[0].Error
+		if e == nil || e.UsageLimit == nil || !e.UsageLimit.ResetsAt.Equal(reset) || !e.QuotaResetsAt.Equal(reset) {
+			t.Fatalf("request %d: %+v, want the usage-limit reply at 2h, not the banned account's 1m", i, e)
 		}
+	}
+}
+
+func TestUsageLimitNeedsAnAccountThatCanServe(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, accts("a")...)
+	a := h.r.accounts[0]
+	h.onAttempt = func(string) {
+		h.r.state.failure(a, "m", 0, &llm.Error{Code: llm.CodeAccountClosed, Message: "suspended"}, h.now, 0)
+	}
+	h.on("a", script{start(), usageLimited(3 * time.Hour)[0]})
+	evs := h.run(h.req("m"))
+	e := evs[len(evs)-1].Error
+	if e == nil || e.Code != llm.CodeQuota || e.UsageLimit != nil || !e.QuotaResetsAt.IsZero() || e.RetryAfterMS != (3*time.Hour).Milliseconds() {
+		t.Errorf("got %+v, want the upstream's quota error unchanged when no account can serve", e)
 	}
 }
 
@@ -1341,6 +1368,47 @@ func TestUsageLimitNamesATimeTheAccountCanTakeTheModel(t *testing.T) {
 			t.Fatalf("request %d: %+v, want the usage-limit reply at the model block's 3h, not the credential quota's 4m", i, e)
 		}
 	}
+}
+
+func TestUsageLimitIgnoresBlocksAStatusCheckLetThrough(t *testing.T) {
+	limit := func(code, scope string, d time.Duration) *llm.Error {
+		return &llm.Error{Code: code, Status: 429, Scope: scope, RetryAfterMS: d.Milliseconds(), ProviderCode: "usage_limit_reached", Message: "The usage limit has been reached"}
+	}
+	passed := func(t *testing.T, h *harness, a *Account, model string, kind string) {
+		t.Helper()
+		h.now = h.now.Add(15 * time.Minute)
+		h.r.Check(context.Background())
+		st := h.r.state.scopes[scopeKey{kind: scopeModel, id: a.ID, model: model}]
+		if st == nil || !st.blocks[kindIndex(kind)].pass {
+			t.Fatalf("the check did not let the %s block of %s through", kind, model)
+		}
+	}
+	t.Run("a passed model quota does not hide a shorter live credential quota", func(t *testing.T) {
+		h := newHarness(t, Config{Strategy: StrategyFillFirst}, Account{ID: "a", Extension: "pluxy/codex"})
+		h.r.state.SetCheckInterval(15 * time.Minute)
+		a := h.r.accounts[0]
+		h.r.state.failure(a, "gpt-x", 0, limit(llm.CodeQuota, llm.ScopeModel, 3*time.Hour), h.now, 0)
+		passed(t, h, a, "gpt-x", blockQuota)
+		h.r.state.failure(a, "gpt-y", 0, limit(llm.CodeQuota, llm.ScopeCredential, 4*time.Minute), h.now, 0)
+		reset := h.now.Add(4 * time.Minute)
+		e := h.run(h.req("gpt-x"))[0].Error
+		if e == nil || e.UsageLimit != nil || !e.QuotaResetsAt.Equal(reset) || e.RetryAfterMS != (4*time.Minute).Milliseconds() {
+			t.Errorf("got %+v, want the near reset of the live credential quota, 4m away", e)
+		}
+	})
+	t.Run("a passed model limit does not hide a live credential quota", func(t *testing.T) {
+		h := newHarness(t, Config{Strategy: StrategyFillFirst}, Account{ID: "a", Extension: "pluxy/codex"})
+		h.r.state.SetCheckInterval(15 * time.Minute)
+		a := h.r.accounts[0]
+		h.r.state.failure(a, "gpt-x", 0, limit(llm.CodeRateLimit, llm.ScopeModel, 4*time.Hour), h.now, 0)
+		passed(t, h, a, "gpt-x", blockRateLimit)
+		h.r.state.failure(a, "gpt-y", 0, limit(llm.CodeQuota, llm.ScopeCredential, 3*time.Hour), h.now, 0)
+		reset := h.now.Add(3 * time.Hour)
+		e := h.run(h.req("gpt-x"))[0].Error
+		if e == nil || e.UsageLimit == nil || !e.UsageLimit.ResetsAt.Equal(reset) || !e.QuotaResetsAt.Equal(reset) {
+			t.Errorf("got %+v, want the usage-limit reply at the live credential quota's end, 3h away", e)
+		}
+	})
 }
 
 func TestUsageLimitAfterTheReplyStarted(t *testing.T) {
@@ -1410,6 +1478,7 @@ func TestQuotaOutFollowsTodaysPrecedence(t *testing.T) {
 		{"credential quota under a later endpoint limit", []*llm.Error{quota(llm.ScopeCredential, 2*time.Hour), limit(llm.ScopeEndpoint, 3*time.Hour)}, 0},
 		{"credential quota over an earlier model quota", []*llm.Error{quota(llm.ScopeCredential, 3*time.Hour), quota(llm.ScopeModel, 2*time.Hour)}, 3 * time.Hour},
 		{"credential quota over an earlier model limit", []*llm.Error{quota(llm.ScopeCredential, 3*time.Hour), limit(llm.ScopeModel, 2*time.Hour)}, 3 * time.Hour},
+		{"credential quota as late as a model limit", []*llm.Error{quota(llm.ScopeCredential, 2*time.Hour), limit(llm.ScopeModel, 2*time.Hour)}, 0},
 		{"credential limit as late as credential quota", []*llm.Error{quota(llm.ScopeCredential, 2*time.Hour), limit(llm.ScopeCredential, 2*time.Hour)}, 0},
 		{"no reset named", []*llm.Error{{Code: llm.CodeQuota, Scope: llm.ScopeModel}}, 0},
 	} {
