@@ -1,10 +1,9 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 use super::{sha256, Pending, MAX_BYTES, MAX_ENTRIES};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::fs;
-use std::io::{self, Read, Write};
-use std::path::{Component, Path};
+use std::io::{self, Read};
+use std::path::Path;
 
 pub(super) const CORE: &str = "pluxy.exe";
 pub(super) const BUNDLED: &str = "bundled";
@@ -137,147 +136,35 @@ pub(super) fn copy(from: &Path, to: &Path, exe: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn windows_name_key(name: &str) -> String {
-    name.chars()
-        .map(|c| {
-            let mut upper = c.to_uppercase();
-            match (upper.next(), upper.next()) {
-                (Some(u), None) => u,
-                _ => c,
-            }
-        })
-        .collect()
-}
-
-/// On a volume that makes such names, it may be another entry's second name.
-fn short_alias(name: &str) -> bool {
-    let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
-    stem.chars().count() <= 8
-        && ext.chars().count() <= 3
-        && stem.rsplit_once('~').is_some_and(|(head, n)| {
-            !head.is_empty() && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())
-        })
-}
-
 pub(super) fn unpack(gz: &[u8], into: &Path, exe: &str) -> Result<(), String> {
-    let refuse = |what: String| Err(format!("The update's archive is refused: {what}."));
-    let unreadable = |e: io::Error| format!("The update's archive cannot be read: {e}");
-    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(gz));
-    let entries = archive
-        .entries()
-        .map_err(|e| format!("The update is not a .tar.gz archive: {e}"))?;
-    let (mut count, mut total) = (0usize, 0u64);
-    let mut spelled: HashMap<String, String> = HashMap::new();
-    for entry in entries {
-        let mut entry = entry.map_err(unreadable)?;
-        count += 1;
-        if count > MAX_ENTRIES {
-            return refuse(format!("it holds more than {MAX_ENTRIES} entries"));
-        }
-        if entry.path_bytes().contains(&b'\\') {
-            return refuse(format!(
-                "{} has a backslash in it",
-                String::from_utf8_lossy(&entry.path_bytes())
-            ));
-        }
-        let path = entry.path().map_err(unreadable)?.into_owned();
-        let mut names: Vec<String> = Vec::new();
-        for c in path.components() {
-            match c {
-                Component::Normal(s) => match s.to_str() {
-                    Some(s) if short_alias(s) => {
-                        return refuse(format!(
-                            "{s:?} has the form of a Windows short (8.3) name, which may be \
-                             another entry's"
-                        ))
-                    }
-                    Some(s) if !crate::vault::windows_refuses(s) => names.push(s.to_string()),
-                    Some(s) => {
-                        return refuse(format!("{s:?} is not a name Windows holds as it is"))
-                    }
-                    None => return refuse(format!("{} is not a UTF-8 name", path.display())),
-                },
-                Component::CurDir => {}
-                _ => return refuse(format!("{} is not a plain relative path", path.display())),
-            }
-        }
-        let kind = entry.header().entry_type();
-        if names.is_empty() && kind.is_dir() {
-            continue;
-        }
-        let shown = names.join("/");
-        let top = names.first().map(String::as_str).unwrap_or_default();
+    let policy = crate::archive::Policy {
+        subject: "the update's archive",
+        max_entries: MAX_ENTRIES,
+        max_unpacked: MAX_BYTES,
+        windows_names: true,
+        modes: crate::archive::Modes::Private,
+    };
+    crate::archive::unpack(gz, into, &policy, |names, dir| {
         let at_top = names.len() == 1;
-        let allowed = match top {
-            BUNDLED => kind.is_dir() || !at_top,
-            t if t == CORE || t == exe => at_top && kind.is_file(),
+        let allowed = match names[0].as_str() {
+            BUNDLED => dir || !at_top,
+            t if t == CORE || t == exe => at_top && !dir,
             _ => false,
         };
-        if !allowed {
-            return refuse(format!(
-                "{shown} is not part of a program set ({exe}, {CORE} and the folder {BUNDLED})"
-            ));
-        }
-        let mut prefix = String::new();
-        for n in &names {
-            if !prefix.is_empty() {
-                prefix.push('/');
-            }
-            prefix.push_str(n);
-            let first = spelled
-                .entry(windows_name_key(&prefix))
-                .or_insert_with(|| prefix.clone());
-            if *first != prefix {
-                return refuse(format!(
-                    "{shown} differs only in case from {first}, the same name on Windows"
-                ));
-            }
-        }
-        let mode = entry.header().mode().map_err(unreadable)?;
-        if mode & 0o7000 != 0 {
-            return refuse(format!("{shown} has a setuid, setgid or sticky bit"));
-        }
-        let dest = names.iter().fold(into.to_path_buf(), |p, n| p.join(n));
-        if kind.is_dir() {
-            match fs::symlink_metadata(&dest) {
-                Ok(m) if m.is_dir() => {}
-                Ok(_) => return refuse(format!("{shown} is there twice")),
-                Err(_) => {
-                    fs::create_dir_all(&dest).map_err(|e| format!("{}: {e}", dest.display()))?
-                }
-            }
-        } else if kind.is_file() {
-            let size = entry.header().size().map_err(unreadable)?;
-            total = total.saturating_add(size);
-            if total > MAX_BYTES {
-                return refuse(format!("it unpacks to more than {MAX_BYTES} bytes"));
-            }
-            if let Some(parent) = dest.parent() {
-                fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-            }
-            let mut w = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&dest)
-                .map_err(|e| {
-                    format!("The update's archive is refused: {shown} ({e}; is it there twice?).")
-                })?;
-            let n = io::copy(&mut (&mut entry).take(size), &mut w)
-                .map_err(|e| format!("{}: {e}", dest.display()))?;
-            if n != size {
-                return refuse(format!("{shown} is cut short"));
-            }
-            w.flush().map_err(|e| e.to_string())?;
-            w.sync_all().map_err(|e| e.to_string())?;
+        if allowed {
+            Ok(())
         } else {
-            return refuse(format!(
-                "{shown} is a link, a device or another kind of entry, not a folder or a plain file"
-            ));
+            Err(format!(
+                "{} is not part of a program set ({exe}, {CORE} and the folder {BUNDLED})",
+                names.join("/")
+            ))
         }
-    }
+    })?;
     for part in parts(exe) {
         if fs::symlink_metadata(into.join(part)).is_err() {
-            return refuse(format!("it holds no {part}"));
+            return Err(format!(
+                "the update's archive is refused: it holds no {part}"
+            ));
         }
     }
     Ok(())
@@ -780,17 +667,17 @@ pub(super) mod tests {
             (
                 "a device name",
                 with(&[(b"bundled/CON.txt", b'0', 0o644, b"e", "")]),
-                "not a name Windows holds",
+                "Windows cannot hold",
             ),
             (
                 "a stream",
                 with(&[(b"bundled/a:b", b'0', 0o644, b"e", "")]),
-                "not a name Windows holds",
+                "Windows cannot hold",
             ),
             (
                 "a trailing dot",
                 with(&[(b"bundled/a.", b'0', 0o644, b"e", "")]),
-                "not a name Windows holds",
+                "Windows cannot hold",
             ),
             (
                 "a backslash",
@@ -839,6 +726,24 @@ pub(super) mod tests {
             .contains("more than"));
         assert!(unpack(b"not gzip", &tmp, EXE).is_err());
         fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_in_the_staging_folder_is_not_followed() {
+        let tmp = temp("set-beneath");
+        let outside = temp("set-beneath-outside");
+        fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, tmp.join("bundled")).unwrap();
+        let gz = targz(&[
+            (EXE.as_bytes(), b'0', 0o755, b"program", ""),
+            (b"pluxy.exe", b'0', 0o755, b"core", ""),
+            (b"bundled/index.json", b'0', 0o644, b"index", ""),
+        ]);
+        assert!(unpack(&gz, &tmp, EXE).is_err());
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+        fs::remove_dir_all(&tmp).unwrap();
+        fs::remove_dir_all(&outside).unwrap();
     }
 
     #[test]
@@ -1295,26 +1200,6 @@ pub(super) mod tests {
         }
         fs::remove_dir_all(&tmp).unwrap();
     }
-    #[test]
-    fn only_a_name_in_the_form_of_a_short_name_is_one() {
-        for name in ["PACKAG~1", "packa~12.tar", "A~1", "AB~123.GZ", "x~0"] {
-            assert!(short_alias(name), "{name}");
-        }
-        for name in [
-            "packages-long",
-            "~1",
-            "notes~",
-            "a~b1",
-            "longer-name~1",
-            "PACKAG~1.long",
-            "v~1.2.3-long",
-            "index.json",
-            "packag~12.tar",
-        ] {
-            assert!(!short_alias(name), "{name}");
-        }
-    }
-
     #[test]
     fn a_put_back_part_already_in_place_that_changed_stops_it() {
         let tmp = temp("set-putback-in-place");
