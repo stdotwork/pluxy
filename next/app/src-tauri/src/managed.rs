@@ -660,6 +660,7 @@ fn pump_stderr(
     let mut lines = LineSplitter::new();
     let mut chunk = vec![0u8; 8 << 10];
     let mut on_line = |line: &str| {
+        let line = line.strip_suffix('\r').unwrap_or(line);
         eprintln!("core: {line}");
         if let Some(addr) = line.strip_prefix("pluxy: listening on ") {
             if let Some(tx) = tx.take() {
@@ -1496,5 +1497,21 @@ mod tests {
         assert_eq!(tail.len(), 2);
         assert!(tail.iter().all(|l| l.len() < 1 << 14), "{}", tail[0].len());
         assert_eq!(tail[1], "pluxy: listening on http://127.0.0.1:1");
+    }
+
+    #[test]
+    fn a_listening_line_ending_in_crlf_is_still_the_address() {
+        let tail = Mutex::new(VecDeque::new());
+        let (tx, rx) = mpsc::channel();
+        pump_stderr(
+            io::Cursor::new(&b"starting\r\npluxy: listening on http://127.0.0.1:2\r\n"[..]),
+            &tail,
+            tx,
+        );
+        assert_eq!(rx.recv().unwrap(), "http://127.0.0.1:2");
+        assert_eq!(
+            tail.lock().unwrap().iter().collect::<Vec<_>>(),
+            ["starting", "pluxy: listening on http://127.0.0.1:2"]
+        );
     }
 }
