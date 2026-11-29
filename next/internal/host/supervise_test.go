@@ -180,11 +180,11 @@ func TestQuarantinedExtensionTriesOneStartAfterACooldown(t *testing.T) {
 func TestCrashesOlderThanTheWindowDoNotQuarantine(t *testing.T) {
 	p := DefaultPolicy()
 	p.IdleStop, p.RestartBackoff, p.RestartBackoffMax, p.QuarantineAfter, p.StableAfter = 0, 400*time.Millisecond, 400*time.Millisecond, 2, 300*time.Millisecond
-	g, _, _ := prepareCrashy(t, p)
+	g, _, log := prepareCrashy(t, p)
 	crashAndWait(t, g, StateActive)
 	crashAndWait(t, g, StateActive)
-	if s := g.Status(); s.State != StateActive || s.Restarts != 2 {
-		t.Errorf("after two crashes 400ms apart with a 300ms window: %+v; want it restarted twice and running", s)
+	if s := g.Status(); s.State != StateActive || s.Restarts != 2 || log.with("quarantined") != 0 {
+		t.Errorf("after two crashes 400ms apart with a 300ms window: %+v, %d quarantine lines; want it restarted twice and running, never quarantined", s, log.with("quarantined"))
 	}
 }
 
