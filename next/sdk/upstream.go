@@ -471,5 +471,6 @@ func withUpstreamInfo(ctx context.Context, call protocol.Call) (context.Context,
 			info.Format = call.Request.Native.Format
 		}
 	}
+	ctx = context.WithValue(ctx, timeoutRecordKey{}, &timeoutRecord{})
 	return context.WithValue(ctx, upstreamInfoKey{}, info), info.capture
 }

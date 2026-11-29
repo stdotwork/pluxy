@@ -206,44 +206,6 @@ func TestUpstreamTimeoutStreamIdle(t *testing.T) {
 			t.Errorf("expected timeout log line naming idle, acct-a, and 250ms; got:\n%s", strings.Join(logs.lines, "\n"))
 		}
 	})
-
-	t.Run("headers only then silence", func(t *testing.T) {
-		u := newUpstream(t)
-		release := make(chan struct{})
-		t.Cleanup(func() { close(release) })
-		u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
-			if keyOf(r) != "sk-secret-a" {
-				okReply(w)
-				return
-			}
-			w.Header().Set("Content-Type", "text/event-stream")
-			w.WriteHeader(http.StatusOK)
-			w.(http.Flusher).Flush()
-			select {
-			case <-r.Context().Done():
-			case <-release:
-			}
-		}
-		base, logs := startTimeoutCore(t, u,
-			map[string]any{"timeouts": map[string]any{"header_ms": 2000, "idle_ms": 200}},
-			timeoutAccount(u, "acct-a", "sk-secret-a", nil),
-			timeoutAccount(u, "acct-b", "sk-secret-b", nil),
-		)
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		resp := post(t, ctx, base, clientKey, `{"model":"gpt-test","stream":true,"messages":[{"role":"user","content":"hi"}]}`)
-		defer resp.Body.Close()
-		_, _ = io.ReadAll(resp.Body)
-		if resp.StatusCode == http.StatusOK {
-			t.Fatalf("status=200, want error when headers sent then silence")
-		}
-		if got := usedKeys(u); !slices.Equal(got, []string{"sk-secret-a"}) {
-			t.Errorf("upstream keys = %v, want only [sk-secret-a] (no rotation after headers)", got)
-		}
-		if !hasTimeoutLog(logs, "idle", "acct-a", "200ms") {
-			t.Errorf("expected timeout log line naming idle, acct-a, and 200ms; got:\n%s", strings.Join(logs.lines, "\n"))
-		}
-	})
 }
 
 func TestUpstreamTimeoutNonStreamTotal(t *testing.T) {
@@ -265,7 +227,7 @@ func TestUpstreamTimeoutNonStreamTotal(t *testing.T) {
 		}
 	}
 	base, logs := startTimeoutCore(t, u,
-		map[string]any{"timeouts": map[string]any{"header_ms": 50, "total_ms": 300}},
+		map[string]any{"timeouts": map[string]any{"header_ms": 0, "total_ms": 300}},
 		timeoutAccount(u, "acct-slow-ok", "sk-secret-slow-ok", nil),
 		timeoutAccount(u, "acct-hang", "sk-secret-hang", nil),
 	)

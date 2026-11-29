@@ -375,7 +375,7 @@ func (s *server) generate(conn net.Conn, call protocol.Call, h Handler, none str
 	if err == nil {
 		err = &llm.Error{Code: llm.CodeInternal, Message: "the extension returned without finishing the reply"}
 	}
-	_ = out.send(llm.Event{Type: llm.EventError, Error: asError(ctx, err)})
+	_ = out.send(llm.Event{Type: llm.EventError, Error: out.retrySafeTimeout(ctx, asError(ctx, err))})
 }
 
 func (s *server) session(conn net.Conn, call protocol.Call) {
@@ -839,6 +839,8 @@ type Stream struct {
 	seq     llm.Sequence
 	broken  bool
 	alive   bool
+	began   bool
+	heard   bool
 	last    time.Time
 	capture *captureLog
 }
@@ -865,6 +867,18 @@ func (s *Stream) ended() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.broken || s.seq.Done()
+}
+
+func (s *Stream) retrySafeTimeout(ctx context.Context, e *llm.Error) *llm.Error {
+	s.mu.Lock()
+	began := s.began
+	s.mu.Unlock()
+	if e.Retryable || began || !e.IsTimeout() || !timeoutRecordFrom(ctx).covers(e.Message) {
+		return e
+	}
+	marked := *e
+	marked.Retryable = true
+	return &marked
 }
 
 func (s *Stream) isBroken() bool {
@@ -897,6 +911,8 @@ func (s *Stream) write(ev llm.Event) error {
 		return err
 	}
 	s.last = now
+	s.began = s.began || ev.Type != llm.EventError
+	s.heard = true
 	return nil
 }
 
