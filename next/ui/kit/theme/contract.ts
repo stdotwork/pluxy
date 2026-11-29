@@ -211,26 +211,31 @@ export const TOKENS = {
     dark: "color-mix(in srgb, var(--px-tier-hue) 62%, var(--px-color-text))",
   },
   "tier.top.bg": {
-    light: "color-mix(in srgb, var(--px-tier-hue) 13%, transparent)",
-    dark: "color-mix(in srgb, var(--px-tier-hue) 22%, transparent)",
+    light:
+      "linear-gradient(135deg, color-mix(in srgb, var(--px-tier-hue) 24%, transparent), color-mix(in srgb, var(--px-tier-hue) 11%, transparent))",
+    dark: "linear-gradient(135deg, color-mix(in srgb, var(--px-tier-hue) 36%, transparent), color-mix(in srgb, var(--px-tier-hue) 16%, transparent))",
   },
-  "tier.top.border": { light: "color-mix(in srgb, var(--px-tier-hue) 45%, transparent)" },
+  "tier.top.border": { light: "color-mix(in srgb, var(--px-tier-hue) 55%, transparent)" },
   "tier.top.weight": { light: "600" },
   "tier.top.ornament": {
     light:
       "linear-gradient(120deg, var(--px-tier-hue), color-mix(in srgb, var(--px-tier-hue) 35%, white) 50%, var(--px-tier-hue))",
     dark: "linear-gradient(120deg, var(--px-tier-hue), color-mix(in srgb, var(--px-tier-hue) 45%, white) 50%, var(--px-tier-hue))",
   },
+  "tier.top.sheen": {
+    light: "color-mix(in srgb, white 70%, transparent)",
+    dark: "color-mix(in srgb, white 35%, transparent)",
+  },
   "tier.100.fg": {
     light: "color-mix(in srgb, var(--px-tier-hue) 62%, var(--px-color-text))",
     dark: "color-mix(in srgb, var(--px-tier-hue) 52%, var(--px-color-text))",
   },
   "tier.100.bg": {
-    light: "color-mix(in srgb, var(--px-tier-hue) 10%, transparent)",
-    dark: "color-mix(in srgb, var(--px-tier-hue) 17%, transparent)",
+    light: "color-mix(in srgb, var(--px-tier-hue) 9%, transparent)",
+    dark: "color-mix(in srgb, var(--px-tier-hue) 15%, transparent)",
   },
-  "tier.100.border": { light: "color-mix(in srgb, var(--px-tier-hue) 32%, transparent)" },
-  "tier.100.weight": { light: "600" },
+  "tier.100.border": { light: "color-mix(in srgb, var(--px-tier-hue) 28%, transparent)" },
+  "tier.100.weight": { light: "500" },
   "tier.100.ornament": { light: "none" },
   "tier.80.fg": {
     light: "color-mix(in srgb, var(--px-tier-hue) 52%, var(--px-color-text))",

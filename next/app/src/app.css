@@ -769,3 +769,120 @@
     margin-bottom: calc(var(--s) * 3);
   }
 }
+
+@layer kit {
+  .switcher {
+    display: inline-flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: calc(var(--s) * 1);
+    max-width: 55%;
+    height: var(--px-size-row);
+    padding: 0 calc(var(--s) * 2);
+    border: 0;
+    border-radius: var(--px-shape-radius);
+    background: none;
+    color: var(--px-color-nav-muted);
+    font: inherit;
+    font-size: var(--px-font-size-small);
+    font-weight: var(--px-font-weight-medium);
+    cursor: pointer;
+  }
+
+  .switcher:hover,
+  .switcher[aria-expanded="true"] {
+    background: var(--px-color-nav-hover);
+    color: var(--px-color-nav-text);
+  }
+
+  .switcher:focus-visible {
+    outline: 2px solid var(--px-color-focus);
+    outline-offset: -2px;
+  }
+
+  .switcher-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .shell[data-frame="rail"] .switcher-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .switcher-menu {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--s) * 1);
+  }
+
+  .switcher-title {
+    margin: 0;
+    padding: 0 calc(var(--s) * 1);
+    font-weight: var(--px-font-weight-medium);
+  }
+
+  .switcher-address {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--s) * 2);
+    padding: 0 calc(var(--s) * 1);
+    color: var(--px-color-text-muted);
+  }
+
+  .switcher-address code {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .switcher-copy,
+  .switcher-item {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--s) * 1.5);
+    border: 0;
+    border-radius: var(--px-shape-radius);
+    background: none;
+    color: var(--px-color-text);
+    font: inherit;
+    cursor: pointer;
+    text-decoration: none;
+  }
+
+  .switcher-copy {
+    flex: none;
+    height: var(--px-size-control);
+    padding: 0 calc(var(--s) * 2);
+    font-size: var(--px-font-size-small);
+  }
+
+  .switcher-item {
+    justify-content: space-between;
+    min-height: var(--px-size-row);
+    padding: 0 calc(var(--s) * 1.5);
+  }
+
+  :is(.switcher-copy, .switcher-item):hover {
+    background: var(--px-color-surface-raised);
+  }
+
+  .switcher-note,
+  .switcher-error {
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+  }
+
+  .switcher-error {
+    margin: 0;
+    padding: 0 calc(var(--s) * 1);
+    color: var(--px-tone-bad-text);
+  }
+}

@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
-import { goTo, headerTabs, openPanel, signIn, useCore } from "./support";
+import { goTo, nav, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -70,10 +70,7 @@ test("Requests opens newest first; Failed, an account and a key filter it, and t
   await expect(rows(page).first()).toContainText("usage-second");
   await expect(rows(page).first()).toContainText("Claude Code");
   await expect(page.getByRole("heading", { level: 2, name: "Today" })).toBeVisible();
-  await expect(headerTabs(page).getByRole("link", { name: "Requests" })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
+  await expect(nav(page).getByRole("link", { name: "Requests" })).toHaveAttribute("aria-current", "page");
 
   await page.getByRole("radio", { name: "Failed", exact: true }).check();
   await expect(rows(page)).toHaveCount(1);

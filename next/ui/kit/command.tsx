@@ -2,28 +2,28 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import {
   accountCommands,
+  aliasOf,
   arrange,
   type Command,
   type Group,
   type GroupId,
   marks,
   opensMenu,
-  pageCommands,
   pushRecent,
   RECENTS_PREF,
   readRecents,
   step,
 } from "./commands";
-import type { PageDef } from "./destinations";
-import { DEST_ICONS, destinationLabel } from "./frame";
 import { Icon } from "./icons";
+import type { Nav } from "./nav";
 import { useNaming } from "./parts/hooks";
+import { ADD_ACCOUNT_WORDS } from "./searchWords";
 import { strings } from "./strings";
 import { useKit, useLoad } from "./ui";
 
 const t = strings("command", {
   title: "Search pluxy",
-  placeholder: "Search pages, accounts and settings",
+  placeholder: "Search places, accounts, settings and actions",
   results: "Results",
   "group.recent": "Recent",
   "group.actions": "Actions",
@@ -72,7 +72,8 @@ const LOADING_SHOWS_AFTER_MS = 150;
 
 export interface CommandMenuProps {
   by: "keyboard" | "pointer";
-  pages: PageDef[];
+  nav: Nav;
+  commands: Command[];
   page: string;
   address?: string;
   onRefresh?: () => void;
@@ -123,7 +124,7 @@ export function CommandMenu(props: CommandMenuProps) {
   };
 
   const commands = (() => {
-    const out = pageCommands(props.pages, DEST_ICONS, destinationLabel);
+    const out = props.commands;
     const actions: Command[] = [];
     const address = props.address;
     if (address)
@@ -144,13 +145,13 @@ export function CommandMenu(props: CommandMenuProps) {
           return { done: t("copied") };
         },
       });
-    if (props.pages.some((p) => p.id === "add-account"))
+    if (props.nav.pages.some((p) => p.id === "add-account"))
       actions.push({
         id: "action:add-account",
         suggested: true,
         kind: "action",
         label: t("addAccount"),
-        keywords: ["new", "sign in", "login", "connect"],
+        keywords: ["new", ...ADD_ACCOUNT_WORDS],
         icon: "plus",
         href: "#/add-account",
       });
@@ -290,7 +291,8 @@ export function CommandMenu(props: CommandMenuProps) {
           rowId={`${id}-${(first.get(g.id) ?? 0) + i}`}
           index={(first.get(g.id) ?? 0) + i}
           selected={(first.get(g.id) ?? 0) + i === at}
-          hint={c.kind !== "setting" || g.id === "recent"}
+          hint={c.kind !== "setting" || g.id === "recent" || c.hint?.includes("›") === true}
+          alias={aliasOf(query, c)}
           note={note?.id === c.id ? note.text : undefined}
           onPoint={(i) => setActive(i)}
           onChoose={choose}
@@ -311,7 +313,7 @@ export function CommandMenu(props: CommandMenuProps) {
       }}
     >
       <div
-        class="command"
+        class="command b-glass"
         data-part="command"
         data-by={props.by}
         data-slot="dialog-popup"
@@ -434,6 +436,7 @@ function Row(props: {
   index: number;
   selected: boolean;
   hint?: boolean;
+  alias?: string;
   note?: string;
   onPoint: (index: number) => void;
   onChoose: (c: Command) => void;
@@ -456,7 +459,13 @@ function Row(props: {
       <span class="command-label">
         <Marked text={c.label} query={props.query} />
       </span>
-      {c.hint !== undefined && props.hint !== false && <span class="command-hint">{c.hint}</span>}
+      {props.alias !== undefined ? (
+        <span class="command-hint" data-part="command-alias">
+          {props.alias}
+        </span>
+      ) : (
+        c.hint !== undefined && props.hint !== false && <span class="command-hint">{c.hint}</span>
+      )}
       {props.note !== undefined ? (
         <span class="command-done" role="status">
           <Icon name="check" size={14} />

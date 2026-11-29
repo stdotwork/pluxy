@@ -1,5 +1,5 @@
-import type { FrameStatus } from "../kit/frame";
 import type { Host } from "../kit/host";
+import type { CoreStatus } from "../kit/sidebar";
 
 export type Reach = "unknown" | "running" | "down";
 
@@ -31,11 +31,12 @@ export class ReachWatch {
 
 const WORDS: Record<Reach, string> = { unknown: "Checking", running: "Running", down: "Not answering" };
 
-export function panelStatus(reach: Reach, at: { host: string; origin: string }): FrameStatus {
+export function panelStatus(reach: Reach, at: { host: string; origin: string }): CoreStatus {
   return {
     state: reach,
     word: WORDS[reach],
     where: at.host,
-    menu: [{ kind: "address", value: at.origin }],
+    address: at.origin,
+    href: "#/settings/remote-access",
   };
 }

@@ -1,7 +1,8 @@
 import type { Account } from "./api/accounts";
-import { DESTINATIONS, type Destination, destinationHome, type PageDef } from "./destinations";
 import type { IconName } from "./icons";
+import { GO_KEY_OF, type Nav, settingsLabel } from "./nav";
 import { accountCondition, accountHref, accountName, conditionWord, providerName } from "./parts/account";
+import { PLACE_WORDS, SECTION_WORDS, SETTING_ROWS } from "./searchWords";
 
 export type CommandKind = "page" | "account" | "action" | "setting";
 
@@ -17,6 +18,7 @@ export interface Command {
   suggested?: boolean;
   shortcut?: string[];
   href?: string;
+  target?: string;
   run?: () => Promise<Outcome> | Outcome;
 }
 
@@ -38,35 +40,88 @@ export interface Group {
 export const MAX_PER_GROUP = 8;
 export const MAX_RECENTS = 5;
 
-export function pageCommands(
-  pages: PageDef[],
-  icons: Record<Destination, IconName>,
-  destinationName: (d: Destination) => string,
-): Command[] {
+export function pageCommands(nav: Nav): Command[] {
   const out: Command[] = [];
-  for (const dest of DESTINATIONS) {
-    const home = destinationHome(pages, dest);
-    if (!home) continue;
+  for (const p of nav.places) {
     out.push({
-      id: `page:${home.id}:${dest}`,
+      id: `place:${p.place}`,
       kind: "page",
-      label: destinationName(dest),
+      label: p.label,
+      keywords: PLACE_WORDS[p.place],
+      icon: p.icon,
       suggested: true,
-      icon: icons[dest],
-      href: `#/${home.id}`,
+      shortcut: ["G", GO_KEY_OF[p.place]],
+      href: `#/${p.address}`,
     });
+    for (const v of p.views) {
+      if (v.address === p.address) continue;
+      out.push({
+        id: `view:${v.address}`,
+        kind: "page",
+        label: v.label,
+        hint: p.label,
+        keywords: v.page.title !== v.label ? [v.page.title] : undefined,
+        icon: p.icon,
+        href: `#/${v.address}`,
+      });
+    }
   }
-  for (const p of pages) {
-    if (p.kind === undefined) continue;
-    const setting = p.dest === "settings" && p.kind === "topic";
+  for (const entry of nav.extensions)
     out.push({
-      id: `page:${p.id}`,
-      kind: setting ? "setting" : "page",
-      label: p.label ?? p.title,
-      hint: destinationName(p.dest),
-      keywords: p.label !== undefined && p.label !== p.title ? [p.title] : undefined,
-      icon: setting ? "settings" : icons[p.dest],
-      href: `#/${p.id}`,
+      id: `extension:${entry.page.id}`,
+      kind: "page",
+      label: entry.label,
+      hint: entry.from,
+      icon: "extensions",
+      href: `#/${entry.address}`,
+    });
+  const settings = settingsLabel();
+  if (nav.sections.length > 0)
+    out.push({
+      id: "settings",
+      kind: "page",
+      label: settings,
+      keywords: ["preferences", "options"],
+      icon: "settings",
+      suggested: true,
+      shortcut: ["G", GO_KEY_OF.settings],
+      href: `#/${nav.sections[0]?.address}`,
+    });
+  for (const s of nav.sections) {
+    out.push({
+      id: `section:${s.id}`,
+      kind: "setting",
+      label: s.label,
+      hint: settings,
+      keywords: SECTION_WORDS[s.id],
+      icon: s.icon,
+      href: `#/${s.address}`,
+    });
+    for (const v of s.views) {
+      if (v.id === "") continue;
+      out.push({
+        id: `section:${s.id}/${v.id}`,
+        kind: "setting",
+        label: v.label,
+        hint: s.label,
+        icon: s.icon,
+        href: `#/${v.address}`,
+      });
+    }
+  }
+  for (const row of SETTING_ROWS) {
+    const s = nav.sections.find((x) => x.id === row.section);
+    const v = s?.views.find((x) => x.id === (row.view ?? ""));
+    if (!s || !v) continue;
+    out.push({
+      id: `row:${row.section}:${row.title}`,
+      kind: "setting",
+      label: row.title,
+      hint: `${settings} › ${s.label}`,
+      keywords: row.keywords,
+      icon: s.icon,
+      href: `#/${v.address}`,
+      target: row.title,
     });
   }
   return out;
@@ -109,6 +164,17 @@ export function rank(query: string, c: Command): number | undefined {
     worst = Math.max(worst, best);
   }
   return worst;
+}
+
+export function aliasOf(query: string, c: Command): string | undefined {
+  const asked = words(query);
+  if (asked.length === 0 || c.kind === "account") return undefined;
+  const label = fold(c.label);
+  if (asked.every((w) => label.includes(w))) return undefined;
+  return c.keywords?.find((k) => {
+    const folded = fold(k);
+    return asked.every((w) => folded.includes(w) || label.includes(w));
+  });
 }
 
 export function marks(text: string, query: string): [number, number][] {
