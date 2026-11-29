@@ -54,15 +54,15 @@ jobs:
           - macos-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@1.97.0
+        uses: dtolnay/rust-toolchain@fa51344246423bb1896f389ae2a83b9784ddb363 # 1.97.0
         with:
           components: clippy
       - name: Cache Rust dependencies and build outputs
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: next/app-tools -> target
           key: ${{ matrix.os }}
@@ -80,8 +80,11 @@ jobs:
           export HOME="$test_env/home"
           mkdir -p "$HOME"
           if [ "$RUNNER_OS" = Windows ]; then
-            export USERPROFILE="$(cygpath -w "$HOME")"
-            export APPDATA="$(cygpath -w "$test_env/appdata")" LOCALAPPDATA="$(cygpath -w "$test_env/localappdata")"
+            USERPROFILE="$(cygpath -w "$HOME")"
+            export USERPROFILE
+            APPDATA="$(cygpath -w "$test_env/appdata")"
+            LOCALAPPDATA="$(cygpath -w "$test_env/localappdata")"
+            export APPDATA LOCALAPPDATA
             mkdir -p "$test_env/appdata" "$test_env/localappdata"
           fi
           status=0
@@ -128,15 +131,15 @@ jobs:
       MSYS2_ENV_CONV_EXCL: PLUXY_WSL_TEST_
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@1.97.0
+        uses: dtolnay/rust-toolchain@fa51344246423bb1896f389ae2a83b9784ddb363 # 1.97.0
         with:
           targets: x86_64-unknown-linux-musl
       - name: Cache Rust dependencies and build outputs
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: next/app-tools -> target
           key: wsl
@@ -365,7 +368,7 @@ jobs:
       # instance for bob, its Windows build as the local instance, and a managed launch through
       # wsl.exe. The app crate embeds its built window, as in next-app-platforms.yml.
       - name: Set up Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: '1.4.3'
       - name: Build the app's window
