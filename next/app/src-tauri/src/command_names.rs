@@ -71,4 +71,9 @@ pub const COMMANDS: &[&str] = &[
     "privacy_get",
     "privacy_set",
     "file_save",
+    "tailscale_status",
+    "tailscale_pluxy_machines",
+    "tailscale_share_get",
+    "tailscale_share_preview",
+    "tailscale_share_set",
 ];

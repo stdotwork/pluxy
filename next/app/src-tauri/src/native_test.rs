@@ -307,6 +307,7 @@ const ACTING: &[&str] = &[
     "device_install_file",
     "app_update_start",
     "app_update_cancel",
+    "tailscale_share_set",
 ];
 
 #[path = "key_entry_test.rs"]
