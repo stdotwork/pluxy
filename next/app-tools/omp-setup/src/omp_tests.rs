@@ -263,6 +263,20 @@ fn settings_refuse_keys_oh_my_pi_would_run_and_selectors_that_are_not_one_model(
 }
 
 #[test]
+fn a_key_starting_with_a_bang_is_refused_though_nothing_else_is_wrong_with_it() {
+    let input = json!({"base_url": "http://127.0.0.1:41999/", "model": "gpt"});
+    assert!(settings(&input, "!k1").is_err());
+    assert_eq!(settings(&input, "k!1").unwrap().key.expose(), "k!1");
+}
+
+#[test]
+fn a_base_url_with_an_upper_case_scheme_passes_and_keeps_its_spelling() {
+    let input = json!({"base_url": "HTTP://127.0.0.1:41999", "model": "gpt"});
+    let ok = settings(&input, "k-1").unwrap();
+    assert_eq!(ok.base_url, "HTTP://127.0.0.1:41999/v1");
+}
+
+#[test]
 fn a_legacy_file_oh_my_pi_has_not_migrated_refuses_making_its_yaml() {
     let dir = std::env::temp_dir().join(format!("omp-setup-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

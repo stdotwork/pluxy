@@ -1,4 +1,6 @@
 use super::*;
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const VALUE: &str = "sk-pluxy-0123456789";
 
@@ -49,8 +51,49 @@ fn values_are_equal_when_they_hold_the_same_secret() {
     assert_eq!(Secret::default(), Secret::new(""));
 }
 
+const LEAK_CHECKED: &str = "zeroise-me-0123456789-abcdefghijklmnop";
+
+static SEEN_AT_FREE: AtomicBool = AtomicBool::new(false);
+
+struct Spy;
+
+unsafe impl GlobalAlloc for Spy {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        System.alloc(layout)
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        if layout.size() == LEAK_CHECKED.len() {
+            let block = std::slice::from_raw_parts(ptr, layout.size());
+            if block == LEAK_CHECKED.as_bytes() {
+                SEEN_AT_FREE.store(true, Ordering::SeqCst);
+            }
+        }
+        System.dealloc(ptr, layout)
+    }
+}
+
+#[global_allocator]
+static SPY: Spy = Spy;
+
+fn left_in_memory_when_freed(make: impl FnOnce()) -> bool {
+    SEEN_AT_FREE.store(false, Ordering::SeqCst);
+    make();
+    SEEN_AT_FREE.load(Ordering::SeqCst)
+}
+
 #[test]
-fn a_secret_is_zeroised_when_dropped() {
-    fn zeroised_on_drop<T: ZeroizeOnDrop>() {}
-    zeroised_on_drop::<Secret>();
+fn a_secret_is_zeroised_before_its_memory_is_freed() {
+    let mut text = String::with_capacity(LEAK_CHECKED.len());
+    text.push_str(LEAK_CHECKED);
+    assert!(
+        left_in_memory_when_freed(move || drop(text)),
+        "the check cannot see a value left in freed memory"
+    );
+    let mut text = String::with_capacity(LEAK_CHECKED.len());
+    text.push_str(LEAK_CHECKED);
+    assert!(
+        !left_in_memory_when_freed(move || drop(Secret::new(text))),
+        "a dropped secret was still in memory when it was freed"
+    );
 }

@@ -151,13 +151,14 @@ pub fn others_may_change(file: &File, change: Change) -> io::Result<Option<Strin
     imp::others_may_change(file, change)
 }
 
+#[cfg(any(windows, target_os = "macos"))]
 pub struct Lock {
     _file: File,
     #[cfg(unix)]
     path: std::path::PathBuf,
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
 impl Drop for Lock {
     fn drop(&mut self) {
         // Removed while still held, so no process can take it between the two.
@@ -165,12 +166,26 @@ impl Drop for Lock {
     }
 }
 
+#[cfg(any(windows, target_os = "macos"))]
 pub fn create_locked(path: &Path) -> io::Result<Lock> {
     imp::create_locked(path)
 }
 
+#[cfg(any(windows, target_os = "macos"))]
 pub fn take_lock(path: &Path) -> io::Result<Option<Lock>> {
     imp::take_lock(path)
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+pub struct DirLock {
+    _folder: File,
+}
+
+/// Locks the folder itself: `Ok(None)` when another holder has it, or when `path` no longer names
+/// the folder that was opened, so the lock is never on a folder that was removed or swapped.
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn lock_dir(path: &Path) -> io::Result<Option<DirLock>> {
+    imp::lock_dir(path)
 }
 
 pub fn executable(path: &Path) -> bool {
@@ -311,6 +326,42 @@ mod imp {
         Ok(m.uid() == unsafe { libc::geteuid() } && m.permissions().mode() & 0o077 == 0)
     }
 
+    #[cfg(not(target_os = "macos"))]
+    pub fn lock_dir(path: &Path) -> io::Result<Option<DirLock>> {
+        use std::os::fd::AsRawFd;
+        let folder = match fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+            .open(path)
+        {
+            Ok(f) => f,
+            Err(e)
+                if matches!(
+                    e.raw_os_error(),
+                    Some(libc::ENOENT | libc::ENOTDIR | libc::ELOOP)
+                ) =>
+            {
+                return Ok(None)
+            }
+            Err(e) => return Err(e),
+        };
+        if unsafe { libc::flock(folder.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+            let e = io::Error::last_os_error();
+            return if e.raw_os_error() == Some(libc::EWOULDBLOCK) {
+                Ok(None)
+            } else {
+                Err(e)
+            };
+        }
+        let held = folder.metadata()?;
+        match fs::symlink_metadata(path) {
+            Ok(named) if named.dev() == held.dev() && named.ino() == held.ino() => {
+                Ok(Some(DirLock { _folder: folder }))
+            }
+            _ => Ok(None),
+        }
+    }
+
     #[cfg(target_os = "macos")]
     pub fn create_locked(path: &Path) -> io::Result<Lock> {
         let file = fs::OpenOptions::new()
@@ -324,57 +375,6 @@ mod imp {
             _file: file,
             path: path.to_owned(),
         })
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    fn flock(file: &File) -> io::Result<bool> {
-        use std::os::fd::AsRawFd;
-        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
-            return Ok(true);
-        }
-        let e = io::Error::last_os_error();
-        if e.raw_os_error() == Some(libc::EWOULDBLOCK) {
-            Ok(false)
-        } else {
-            Err(e)
-        }
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    pub fn create_locked(path: &Path) -> io::Result<Lock> {
-        let file = fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
-            .open(path)?;
-        let lock = Lock {
-            _file: file,
-            path: path.to_owned(),
-        };
-        if flock(&lock._file)? {
-            Ok(lock)
-        } else {
-            Err(io::Error::from(io::ErrorKind::AlreadyExists))
-        }
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    pub fn take_lock(path: &Path) -> io::Result<Option<Lock>> {
-        let file = fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
-            .open(path)
-            .map_err(a_link)?;
-        if flock(&file)? {
-            Ok(Some(Lock {
-                _file: file,
-                path: path.to_owned(),
-            }))
-        } else {
-            Ok(None)
-        }
     }
 
     #[cfg(target_os = "macos")]

@@ -3,6 +3,7 @@ use crate::{Mode, Pin, Selection, Target};
 use pluxy_program::{Call, Error};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
 use std::path::PathBuf;
 
 pub const KEEP_BACKUPS: usize = 10;
@@ -11,7 +12,7 @@ pub(crate) const MANUAL: &str = "bk ";
 
 const DIFF_MAX: usize = 200;
 
-pub type Leaves<'a> = dyn Fn(&[u8]) -> Option<Vec<(Vec<String>, Value)>> + 'a;
+pub type Leaves<'a> = dyn Fn(usize, &[u8]) -> Option<Vec<(Vec<String>, Value)>> + 'a;
 
 pub fn json_leaves(bytes: &[u8]) -> Option<Vec<(Vec<String>, Value)>> {
     if bytes.iter().all(u8::is_ascii_whitespace) {
@@ -47,27 +48,38 @@ pub(crate) fn changes(
     before: &[(Vec<String>, Value)],
     now: &[(Vec<String>, Value)],
 ) -> (Vec<Value>, usize) {
-    let mut now_by_path: HashMap<&[String], &Value> = HashMap::new();
+    let mut all: Vec<Value> = difference(before, now)
+        .into_iter()
+        .map(|(path, restore)| json!({"path": path, "restore": restore}))
+        .collect();
+    let more = all.len().saturating_sub(DIFF_MAX);
+    all.truncate(DIFF_MAX);
+    (all, more)
+}
+
+pub(crate) fn difference<'a, K: Hash + Eq>(
+    before: &'a [(K, Value)],
+    now: &'a [(K, Value)],
+) -> Vec<(&'a K, &'static str)> {
+    let mut now_by_path: HashMap<&K, &Value> = HashMap::new();
     for (q, w) in now {
-        now_by_path.entry(q.as_slice()).or_insert(w);
+        now_by_path.entry(q).or_insert(w);
     }
-    let before_paths: HashSet<&[String]> = before.iter().map(|(p, _)| p.as_slice()).collect();
+    let before_paths: HashSet<&K> = before.iter().map(|(p, _)| p).collect();
     let mut all = Vec::new();
     for (p, v) in before {
-        match now_by_path.get(p.as_slice()) {
-            None => all.push(json!({"path": p, "restore": "adds"})),
-            Some(w) if *w != v => all.push(json!({"path": p, "restore": "changes"})),
+        match now_by_path.get(p) {
+            None => all.push((p, "adds")),
+            Some(w) if *w != v => all.push((p, "changes")),
             Some(_) => {}
         }
     }
     for (q, _) in now {
-        if !before_paths.contains(q.as_slice()) {
-            all.push(json!({"path": q, "restore": "removes"}));
+        if !before_paths.contains(q) {
+            all.push((q, "removes"));
         }
     }
-    let more = all.len().saturating_sub(DIFF_MAX);
-    all.truncate(DIFF_MAX);
-    (all, more)
+    all
 }
 
 pub(crate) fn selection_of(t: &Value) -> Option<Selection> {
@@ -214,7 +226,7 @@ impl Transactions<'_> {
         let b = self.version(&state, set, id)?;
         let mut out = Vec::new();
         let mut all_same = true;
-        for f in b["files"].as_array().into_iter().flatten() {
+        for (i, f) in b["files"].as_array().into_iter().flatten().enumerate() {
             let sel = selection_of(f).ok_or_else(|| Error::internal("a backup names no file"))?;
             let t = Target::resolve(&sel)?;
             if json!(t.pin.target) != f["target"] {
@@ -235,7 +247,7 @@ impl Transactions<'_> {
             all_same &= same;
             let read = |image: &Option<Vec<u8>>| match image {
                 None => Some(Vec::new()),
-                Some(bytes) => leaves(bytes),
+                Some(bytes) => leaves(i, bytes),
             };
             let (a, z) = (read(&then), read(&now));
             let readable = a.is_some() && z.is_some();

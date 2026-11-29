@@ -520,6 +520,7 @@ fn a_folder_others_may_change_is_told_apart() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+#[cfg(any(windows, target_os = "macos"))]
 #[test]
 fn a_lock_is_made_held_and_taken_only_once_released() {
     let dir = temp("lock");
@@ -530,7 +531,7 @@ fn a_lock_is_made_held_and_taken_only_once_released() {
         io::ErrorKind::AlreadyExists
     );
     assert!(take_lock(&path).unwrap().is_none(), "a held lock was taken");
-    #[cfg(unix)]
+    #[cfg(target_os = "macos")]
     assert!(is_private(&path).unwrap());
     drop(held);
     assert!(!path.exists(), "a released lock stayed");
@@ -544,6 +545,36 @@ fn a_lock_is_made_held_and_taken_only_once_released() {
     );
     drop(taken);
     assert!(!path.exists(), "a released lock stayed");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+#[test]
+fn a_locked_folder_is_taken_only_once_released_and_never_when_removed_or_swapped() {
+    let dir = temp("dir-lock");
+    let folder = dir.join("f");
+    fs::create_dir(&folder).unwrap();
+    let held = lock_dir(&folder)
+        .unwrap()
+        .expect("a free folder was not locked");
+    assert!(
+        lock_dir(&folder).unwrap().is_none(),
+        "a held folder was locked again"
+    );
+    drop(held);
+    assert!(folder.is_dir(), "releasing the lock removed the folder");
+    let again = lock_dir(&folder)
+        .unwrap()
+        .expect("a released folder was not locked");
+    drop(again);
+    assert!(lock_dir(&dir.join("missing")).unwrap().is_none());
+    fs::write(dir.join("file"), b"").unwrap();
+    assert!(lock_dir(&dir.join("file")).unwrap().is_none());
+    std::os::unix::fs::symlink(&folder, dir.join("link")).unwrap();
+    assert!(
+        lock_dir(&dir.join("link")).unwrap().is_none(),
+        "a link was followed"
+    );
     fs::remove_dir_all(dir).unwrap();
 }
 

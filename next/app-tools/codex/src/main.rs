@@ -59,11 +59,6 @@ fn catalog_setting(config: &Selection, catalog: &Selection) -> String {
     m.to_string_lossy().into_owned()
 }
 
-/// TOML never starts with `{`.
-fn is_json(bytes: &[u8]) -> bool {
-    bytes.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'{')
-}
-
 fn present(image: Option<&[u8]>) -> Option<&[u8]> {
     image.filter(|b| !b.iter().all(u8::is_ascii_whitespace))
 }
@@ -106,8 +101,8 @@ fn settings_of(config: Option<&[u8]>, catalog: Option<&[u8]>, base_url: Option<&
     read().unwrap_or_else(|e| json!({"state": "refused", "reason": e.message}))
 }
 
-fn leaves(bytes: &[u8]) -> Option<Vec<(Vec<String>, Value)>> {
-    if is_json(bytes) {
+fn leaves(target: usize, bytes: &[u8]) -> Option<Vec<(Vec<String>, Value)>> {
+    if target == CATALOG {
         json_leaves(bytes)
     } else {
         config::leaves(bytes)
