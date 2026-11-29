@@ -149,7 +149,7 @@ func TestFetchRefusesBadPackages(t *testing.T) {
 			outside := t.TempDir()
 			t.Chdir(outside)
 			in, root := installer(t, localRegistry(t, archive(t, tt.entries), tt.edit))
-			s, err := in.Fetch(context.Background(), Request{ID: "test/ext"})
+			s, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceRegistry, ID: "test/ext"}})
 			if err == nil {
 				s.Discard()
 				t.Fatal("installed")
@@ -176,7 +176,7 @@ func TestFetchRefusesBadPackages(t *testing.T) {
 func TestFetchAndCommit(t *testing.T) {
 	arc := archive(t, good())
 	in, root := installer(t, localRegistry(t, arc, nil))
-	s, err := in.Fetch(context.Background(), Request{ID: "test/ext"})
+	s, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceRegistry, ID: "test/ext"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +231,7 @@ func TestHTTPSRegistry(t *testing.T) {
 
 	in, _ := installer(t, srv.URL+"/reg/index.json")
 	in.Client = client
-	s, err := in.Fetch(context.Background(), Request{ID: "test/ext"})
+	s, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceRegistry, ID: "test/ext"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestHTTPSRegistry(t *testing.T) {
 	s.Discard()
 
 	in.Registries[0].URL = srv.URL + "/redirect/index.json"
-	if s, err := in.Fetch(context.Background(), Request{ID: "test/ext"}); err == nil {
+	if s, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceRegistry, ID: "test/ext"}}); err == nil {
 		s.Discard()
 		t.Fatal("followed a redirect to http://")
 	} else if !strings.Contains(err.Error(), "only https:// is allowed") {
@@ -279,7 +279,7 @@ func TestCommitAndRemoveStayInsideThePackagesFolder(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(root, "test")); err != nil {
 		t.Fatal(err)
 	}
-	s, err := in.Fetch(context.Background(), Request{ID: "test/ext"})
+	s, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceRegistry, ID: "test/ext"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +349,7 @@ func TestReadIndexStalledRegistry(t *testing.T) {
 	for _, name := range []string{"headers", "body"} {
 		start := time.Now()
 		_, err := ReadIndex(context.Background(), srv.Client(), Registry{Name: name, URL: srv.URL + "/" + name + "/index.json"})
-		if err == nil || !errors.Is(err, ErrFetch) || !strings.Contains(err.Error(), "no answer within") {
+		if err == nil || !errors.Is(err, ErrFetch) || !strings.Contains(err.Error(), "did not finish within") {
 			t.Errorf("%s: error = %v, want a fetch error naming the timeout", name, err)
 		}
 		if d := time.Since(start); d > 5*time.Second {
@@ -359,7 +359,7 @@ func TestReadIndexStalledRegistry(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := ReadIndex(ctx, srv.Client(), Registry{Name: "x", URL: srv.URL + "/headers/index.json"}); err == nil || strings.Contains(err.Error(), "no answer within") {
+	if _, err := ReadIndex(ctx, srv.Client(), Registry{Name: "x", URL: srv.URL + "/headers/index.json"}); err == nil || strings.Contains(err.Error(), "did not finish within") {
 		t.Errorf("cancelled: error = %v", err)
 	}
 }
@@ -385,7 +385,7 @@ func TestSlowDownloadOutlastsIndexTimeout(t *testing.T) {
 	t.Cleanup(srv.Close)
 	in, _ := installer(t, srv.URL+"/index.json")
 	in.Client = srv.Client()
-	s, err := in.Fetch(context.Background(), Request{ID: "test/ext"})
+	s, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceRegistry, ID: "test/ext"}})
 	if err != nil {
 		t.Fatalf("a download slower than IndexTimeout failed: %v", err)
 	}

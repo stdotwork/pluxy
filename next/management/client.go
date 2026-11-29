@@ -343,27 +343,34 @@ func ThemePath(id string) string {
 }
 
 func (c *Client) CallBytes(ctx context.Context, method, path string, query url.Values, raw []byte, out any) ([]byte, error) {
-	return c.callRaw(ctx, method, path, query, "application/json", raw, out)
+	return c.callRaw(ctx, method, path, query, "application/json", readerOf(raw), out)
 }
 
 func (c *Client) CallForm(ctx context.Context, method, path string, query url.Values, form *MultipartBody, out any) ([]byte, error) {
-	return c.callRaw(ctx, method, path, query, form.contentType, form.bytes, out)
+	return c.callRaw(ctx, method, path, query, form.contentType, readerOf(form.bytes), out)
 }
 
-func (c *Client) callRaw(ctx context.Context, method, path string, query url.Values, contentType string, raw []byte, out any) ([]byte, error) {
+func (c *Client) CallBody(ctx context.Context, method, path string, query url.Values, contentType string, body io.Reader, out any) ([]byte, error) {
+	return c.callRaw(ctx, method, path, query, contentType, body, out)
+}
+
+func readerOf(raw []byte) io.Reader {
+	if raw == nil {
+		return nil
+	}
+	return bytes.NewReader(raw)
+}
+
+func (c *Client) callRaw(ctx context.Context, method, path string, query url.Values, contentType string, body io.Reader, out any) ([]byte, error) {
 	u := strings.TrimSuffix(c.URL, "/") + Prefix + path
 	if len(query) > 0 {
 		u += "?" + query.Encode()
-	}
-	var body io.Reader
-	if raw != nil {
-		body = bytes.NewReader(raw)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, u, body)
 	if err != nil {
 		return nil, err
 	}
-	if raw != nil && contentType != "" {
+	if body != nil && contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
 	if c.Key != "" {

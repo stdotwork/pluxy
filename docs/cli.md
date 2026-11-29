@@ -284,19 +284,36 @@ Ask providers for their model lists again now.
 
 Installed extension packages and their state: each package's ID, version, title, kinds (what it
 adds, such as `provider` or `theme`, with the number of each contribution, as in `theme (2)`),
-whether it is enabled, its state and the registry it came from.
+whether it is enabled, its state and the source it came from, such as `registry bundled`,
+`github:acme/pluxy-alerts@v0.3.0` or `folder /home/you/my-extension`.
 
 ### `pluxy ext available`
 
 What each registry offers.
 
-### `pluxy ext install <id>`
+### `pluxy ext install <source> [id]`
 
-Install a package and enable it.
+Install a package and enable it. `<source>` is one of:
+
+| Source | Installs |
+| --- | --- |
+| `publisher/name[@version]` | the package from the configured registries |
+| `https://.../index.json publisher/name[@version]` | the package from that registry index, once; the URL is not added to the config |
+| `github:owner/repo[@tag]` | the package in that GitHub release's `index.json` (the latest release without a tag); give `id` when the index lists more than one |
+| `git+https://...[#ref]` | a shallow clone of that repository, of the branch or tag `ref`, installed as a folder |
+| a folder, such as `./<folder>` | a copy of the folder |
+| a package file, such as `./<file>.tar.gz` | the file, uploaded to core, so it works with a core on another machine |
+
+A path is told from a package name by starting with `.` or `/` (or ending in `.tar.gz` or `.tgz`).
+A folder and a git source are read on core's machine, so core takes them only from a `pluxy` on that
+machine; from another one, pack the folder with `pluxy-pack` and install the file. `[id]` is the
+package's ID, needed after a registry URL; for the other sources, core then checks the manifest has
+it.
 
 | Flag | What it does |
 | --- | --- |
 | `--registry <value>` | the registry to install from (default: the first that has it) |
+| `--replace` | replace the package when it is installed from another source, or with other files at the same version |
 | `--version <value>` | the release to install (default: the newest this core can run) |
 
 ### `pluxy ext enable <id>`
