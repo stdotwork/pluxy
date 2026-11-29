@@ -9,6 +9,7 @@ include!(concat!(env!("OUT_DIR"), "/build_receipt.rs"));
 pub static PLUXY_TEST_BUILD: [u8; 31] = *b"PLUXY_TEST_BUILD_DO_NOT_RELEASE";
 
 pub mod access;
+mod archive;
 pub mod artifact;
 pub mod bundled_core;
 pub mod bundled_manifest;
