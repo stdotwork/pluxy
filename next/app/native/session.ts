@@ -109,6 +109,7 @@ async function setup() {
   mkdirSync(join(config, "xdg-desktop-portal"), { recursive: true });
   writeFileSync(join(config, "xdg-desktop-portal", "portals.conf"), "[preferred]\ndefault=gtk\n");
 
+  // The backend first and ready: the frontend looks for its backends when it starts.
   const gtk = start(gtkBackend);
   const tray = process.env.PLUXY_APP_TEST_NO_TRAY ? undefined : start(trayWatcher);
   await owns(busNames.gtkBackend, gtk);

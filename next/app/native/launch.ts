@@ -14,7 +14,7 @@ export class Launch {
   lines = 0;
   bytes = 0;
   readonly cutOff: string[] = [];
-  /** Linux: what its stdout and stderr are (`pipe:[inode]`), for `stuck`: its `close` waits for every process
+  /** Linux: what its stdout and stderr are (`pipe:[inode]`): its `close` waits for every process
    * holding them, not only for the app. */
   private pipes: string[] = [];
 

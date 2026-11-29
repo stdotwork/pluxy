@@ -775,7 +775,7 @@ const OA1 = "msg_7c1e0a2b5e11AssistantA1";
 const OC1 = "msg_7c1e0a2b5e12CompactionC1";
 const OF1 = "msg_7c1e0a2b5e20ForkOwnF1";
 const OA2 = "msg_7c1e0a2b5e13AppendedA2";
-/** OpenCode names the fork's copies after the fork event and the copied row's seq. */
+/** The fork's copies: OpenCode names them after the fork event and the copied row's seq. */
 const fork = (seq: number) => `msg_7c1e0a2b5e1fForkEvent_${seq}`;
 const O_P1 = "opencode-canary-prompt-one-2b81";
 const O_P2 = "opencode-canary-prompt-two-91c4";

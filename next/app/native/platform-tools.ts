@@ -320,7 +320,6 @@ function makeRemovable(data: string) {
 
 export async function toolSession(name: ToolSession, ctx: Context) {
   const { check, say } = ctx;
-  // On GitHub's runners the Users group may add folders under `D:\a`, where RUNNER_TEMP is.
   const base = windows ? realpathSync.native(tmpdir()) : (process.env.RUNNER_TEMP ?? tmpdir());
   const root = mkdtempSync(join(base, "pluxy-tools-"));
   const fixtures = join(root, name);

@@ -31,6 +31,7 @@ function oid(dotted: string): Buffer {
   return tlv(0x06, Buffer.from(out));
 }
 
+/** UTCTime, `YYMMDDHHMMSSZ` (years 1950 to 2049). */
 function time(d: Date): Buffer {
   const p = (n: number) => String(n).padStart(2, "0");
   const s = `${p(d.getUTCFullYear() % 100)}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}Z`;
@@ -97,9 +98,7 @@ export function certificates(): Certificates {
     from,
     to,
     extensions: [
-      // basicConstraints: a CA.
       extension("2.5.29.19", true, seq(yes())),
-      // keyUsage: keyCertSign and cRLSign.
       extension("2.5.29.15", true, bits(Buffer.from([0x06]), 1)),
       extension("2.5.29.14", false, octets(caKeyId)),
     ],
@@ -114,20 +113,15 @@ export function certificates(): Certificates {
     from,
     to,
     extensions: [
-      // basicConstraints: not a CA.
       extension("2.5.29.19", true, seq()),
-      // keyUsage: digitalSignature.
       extension("2.5.29.15", true, bits(Buffer.from([0x80]), 7)),
-      // extKeyUsage: serverAuth.
       extension("2.5.29.37", false, seq(oid("1.3.6.1.5.5.7.3.1"))),
-      // subjectAltName: dNSName localhost, iPAddress 127.0.0.1.
       extension(
         "2.5.29.17",
         false,
         seq(tlv(0x82, Buffer.from("localhost", "ascii")), tlv(0x87, Buffer.from([127, 0, 0, 1]))),
       ),
       extension("2.5.29.14", false, octets(createHash("sha1").update(spki).digest())),
-      // authorityKeyIdentifier: the authority's key identifier.
       extension("2.5.29.35", false, seq(tlv(0x80, caKeyId))),
     ],
   });
@@ -216,7 +210,6 @@ export function trustOnMac(certs: Certificates, dir: string): () => void {
       );
   };
   if (added.status !== 0) {
-    // It may have been added to the keychain before the trust setting failed.
     let removed = "deleted it again";
     try {
       remove();
