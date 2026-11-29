@@ -288,3 +288,84 @@ fn settle(app: &AppHandle, id: &str, name: &'static str) {
     crate::show_status(app, &v);
     let _ = app.emit_to(EventTarget::webview(MAIN), "pluxy-connection", ());
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::conn::{Connection, Dirs};
+
+    #[test]
+    fn a_confirmed_change_waits_for_a_busy_connection_instead_of_being_dropped() {
+        let dir =
+            std::env::temp_dir().join(format!("pluxy-settle-{}", crate::managed::random_key()));
+        let dirs = Dirs {
+            config: dir.join("config"),
+            core: dir.join("core"),
+            cores: dir.join("cores"),
+        };
+        let conn = Shared::new(Connection::open(dirs, None));
+        let conn = &conn;
+        let (entered_tx, entered) = std::sync::mpsc::channel();
+        let (release_tx, release) = std::sync::mpsc::channel::<()>();
+        let mut pending = Some(CoreChange::Rollback("1.0.0".into()));
+        std::thread::scope(|s| {
+            s.spawn(move || {
+                let _ = conn.long(|_| {
+                    entered_tx.send(()).unwrap();
+                    release.recv().unwrap();
+                });
+            });
+            entered.recv_timeout(Duration::from_secs(5)).unwrap();
+            let settling = s.spawn(|| {
+                apply_settled(
+                    conn,
+                    Duration::from_millis(100),
+                    &mut pending,
+                    true,
+                    "rollback",
+                    "1.0.0",
+                )
+            });
+            std::thread::sleep(Duration::from_millis(400));
+            assert!(
+                !settling.is_finished(),
+                "the change gave up on a busy connection"
+            );
+            release_tx.send(()).unwrap();
+            assert!(settling.join().unwrap().is_some());
+        });
+        assert!(pending.is_none());
+        let outcome = conn.grab().versions().outcome.expect("an outcome");
+        assert_eq!(
+            (outcome.action, outcome.version.as_str()),
+            ("rollback", "1.0.0")
+        );
+        assert_eq!(outcome.result, "failed");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_change_is_given_up_only_when_the_app_is_quitting() {
+        let dir =
+            std::env::temp_dir().join(format!("pluxy-settle-{}", crate::managed::random_key()));
+        let dirs = Dirs {
+            config: dir.join("config"),
+            core: dir.join("core"),
+            cores: dir.join("cores"),
+        };
+        let conn = Shared::new(Connection::open(dirs, None));
+        conn.stop_when_idle_within(Duration::from_millis(50));
+        let mut pending = Some(CoreChange::Rollback("1.0.0".into()));
+        let settled = apply_settled(
+            &conn,
+            Duration::from_millis(100),
+            &mut pending,
+            true,
+            "rollback",
+            "1.0.0",
+        );
+        assert!(settled.is_none());
+        assert!(pending.is_some());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
