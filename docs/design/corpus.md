@@ -37,8 +37,8 @@ the difference. The runner keeps the list honest in two ways: an exception that 
 difference fails its case, and the test changes each value of pluxy's reply in turn and fails if
 the case still passes, so an exception cannot hide a difference it was not written for.
 
-The bar covers what pluxy keeps. A CLIProxyAPI setting that pluxy leaves out is listed with its
-reason in [What each setting does](../config-yaml.md#what-each-setting-does).
+The bar covers what pluxy keeps. The CLIProxyAPI `config.yaml` settings pluxy leaves out are
+named in the log when a `config.yaml` sets them ([config.md](../config.md)).
 
 ## The recorded replies
 
@@ -51,5 +51,5 @@ runs it with the rest of the Go tests.
 The recordings cannot be made again, so they are never edited or regenerated: they are the lasting
 regression check. A new case reuses the recording of an existing case whose request and scripted
 upstream replies are the same. A behaviour CLIProxyAPI never had has nothing to compare with, so it
-is pinned in a Go test beside the code instead. The steps are in
-[Adding cases](../../next/corpus/README.md#adding-cases).
+is pinned in a Go test beside the code instead. The rules for cases are in
+[`next/corpus/README.md`](../../next/corpus/README.md#rules).
