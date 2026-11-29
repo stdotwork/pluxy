@@ -96,9 +96,9 @@ var keyClient = sync.OnceValue(func() *http.Client { return NewClient(NoRedirect
 // is retryable; an error after the request was sent, and every error built from the provider's
 // answer, is not. Every error, one that KeyScreen or KeyClassify returns included, has the key
 // removed in all the forms core removes a credential in. An *llm.Error also has its message and
-// provider code bounded as LoginText and LoginCode bound them; any other error keeps its identity
-// for errors.Is and has its text cleaned the same way, or is returned as it is when that changes
-// nothing. The key is registered with Redact, so the SDK removes it from any later error of the
+// provider code bounded as LoginText and LoginCode bound them. Any other error is returned as it is
+// when neither its text nor that of an error it wraps holds the key; otherwise it is replaced by
+// one with its text cleaned the same way, which matches it for errors.Is and wraps nothing. The key is registered with Redact, so the SDK removes it from any later error of the
 // handler too.
 func APIKeyLogin(ctx context.Context, call LoginCall, probe KeyProbe, classify KeyClassify, opts ...KeyOption) (*protocol.Grant, error) {
 	cfg := keyConfig{input: "api_key", timeout: KeyTimeoutDefault, service: "the provider"}

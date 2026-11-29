@@ -146,7 +146,9 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   or `authorization_pending`, slows on `slow_down`, ends on a terminal OAuth error such as
   `invalid_grant` whatever the status, on any other error reply, or when the code's lifetime is
   over, and sends each poll with the call's context. It removes the device code from every error,
-  and the tokens of the approving reply from the error the extension's grant step returns.
+  and the approving reply's `access_token`, `refresh_token` and `id_token` from the error the
+  extension's grant step returns. An error that held a secret, in its text or in an error it wraps,
+  is replaced by one that wraps nothing.
   `next/examples/oauth` uses both logins; the provider extensions still carry their own copies of
   these helpers.
 - A `check` handler never generates, and a quota read never spends from the plan.

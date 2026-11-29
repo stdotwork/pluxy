@@ -411,6 +411,16 @@ func TestAPIKeyLoginCleansPlainCallbackErrors(t *testing.T) {
 			t.Errorf("err = %v, want the same error", err)
 		}
 	})
+	t.Run("an error that wraps one holding the key does not hand it on", func(t *testing.T) {
+		classify := func(KeyReply) error {
+			return fmt.Errorf("the provider refused the key: %w", errors.Join(context.Canceled, errors.New("rejected "+awkwardKey)))
+		}
+		_, err := APIKeyLogin(context.Background(), keyCall(awkwardKey), modelsProbe(srv.URL), classify)
+		wantNoKey(t, err)
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("err = %v, want errors.Is to find the cause", err)
+		}
+	})
 	t.Run("a wrapped error that holds the key still matches errors.Is", func(t *testing.T) {
 		classify := func(KeyReply) error { return fmt.Errorf("%s: %w", awkwardKey, context.Canceled) }
 		_, err := APIKeyLogin(context.Background(), keyCall(awkwardKey), modelsProbe(srv.URL), classify)
@@ -426,11 +436,29 @@ func wantNoKey(t *testing.T, err error) {
 	if err == nil {
 		t.Fatal("no error")
 	}
-	for _, leak := range []string{awkwardKey, "AbC", "zyx0987654321", url.QueryEscape(awkwardKey)} {
-		if strings.Contains(err.Error(), leak) {
-			t.Errorf("the error holds %q: %s", leak, err)
+	for _, text := range chainTexts(err) {
+		for _, leak := range []string{awkwardKey, "AbC", "zyx0987654321", url.QueryEscape(awkwardKey)} {
+			if strings.Contains(text, leak) {
+				t.Errorf("the error or one it wraps holds %q: %s", leak, text)
+			}
 		}
 	}
+}
+
+func chainTexts(err error) []string {
+	if err == nil {
+		return nil
+	}
+	out := []string{err.Error()}
+	switch u := err.(type) {
+	case interface{ Unwrap() error }:
+		out = append(out, chainTexts(u.Unwrap())...)
+	case interface{ Unwrap() []error }:
+		for _, inner := range u.Unwrap() {
+			out = append(out, chainTexts(inner)...)
+		}
+	}
+	return out
 }
 
 func hangingServer(t *testing.T) *httptest.Server {
