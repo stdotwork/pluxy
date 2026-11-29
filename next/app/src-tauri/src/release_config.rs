@@ -44,14 +44,14 @@ pub fn validate(inputs: &ReleaseInputs) -> Result<(), String> {
     }
     if let Some(updater) = config.pointer("/plugins/updater") {
         if updater != &Value::Null && updater != &serde_json::json!({}) {
-            return Err("production updater trust not configured".into());
+            return Err(crate::trust::PRODUCTION_TRUST_MUST_BE_EMPTY.into());
         }
     }
     if config
         .pointer("/bundle/createUpdaterArtifacts")
         .is_some_and(|v| v != &Value::Bool(false))
     {
-        return Err("updater artifacts require production trust".into());
+        return Err(crate::trust::PRODUCTION_TRUST_MUST_BE_EMPTY.into());
     }
     reject_test(&config)?;
     if let Some(name) = config.get("mainBinaryName").and_then(Value::as_str) {

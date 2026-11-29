@@ -291,6 +291,7 @@ pub fn fetch(source: &str, roots: &Roots) -> Result<Vec<u8>, Problem> {
 }
 
 pub const UPDATE_WAIT: Duration = Duration::from_secs(30);
+pub const UPDATE_TOTAL: Duration = Duration::from_secs(60 * 60);
 
 pub fn download(
     url: &str,
@@ -300,7 +301,7 @@ pub fn download(
     progress: impl FnMut(u64),
 ) -> Result<Vec<u8>, String> {
     download_with(
-        &update_agent(roots, true, UPDATE_WAIT),
+        &update_agent(roots, true, UPDATE_WAIT, UPDATE_TOTAL),
         url,
         size,
         cancel,
@@ -308,7 +309,7 @@ pub fn download(
     )
 }
 
-fn update_agent(roots: &Roots, https_only: bool, wait: Duration) -> ureq::Agent {
+fn update_agent(roots: &Roots, https_only: bool, wait: Duration, total: Duration) -> ureq::Agent {
     use ureq::tls::{RootCerts, TlsConfig};
     let roots = match roots {
         Some(c) => RootCerts::Specific(c.clone()),
@@ -323,6 +324,7 @@ fn update_agent(roots: &Roots, https_only: bool, wait: Duration) -> ureq::Agent 
         .timeout_send_request(Some(wait))
         .timeout_recv_response(Some(wait))
         .timeout_per_read(Some(wait))
+        .timeout_global(Some(total))
         .user_agent("pluxy-app")
         .tls_config(TlsConfig::builder().root_certs(roots).build())
         .build()
@@ -773,7 +775,65 @@ mod tests {
         wait: Duration,
         cancel: &std::sync::atomic::AtomicBool,
     ) -> Result<Vec<u8>, String> {
-        download_with(&update_agent(&None, false, wait), url, size, cancel, |_| {})
+        get_within(url, size, wait, Duration::from_secs(60), cancel)
+    }
+
+    fn get_within(
+        url: &str,
+        size: u64,
+        wait: Duration,
+        total: Duration,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<Vec<u8>, String> {
+        download_with(
+            &update_agent(&None, false, wait, total),
+            url,
+            size,
+            cancel,
+            |_| {},
+        )
+    }
+
+    fn trickle(bytes: usize, every: Duration) -> String {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let (mut c, _) = l.accept().unwrap();
+            let mut req = [0u8; 4096];
+            let _ = c.read(&mut req);
+            let _ = c.write_all(
+                format!("HTTP/1.1 200 OK\r\nContent-Length: {bytes}\r\n\r\n").as_bytes(),
+            );
+            for _ in 0..bytes {
+                if c.write_all(b"x").and_then(|()| c.flush()).is_err() {
+                    return;
+                }
+                std::thread::sleep(every);
+            }
+        });
+        format!("http://{addr}/update")
+    }
+
+    #[test]
+    fn a_download_that_keeps_trickling_ends_at_the_total_deadline() {
+        use std::time::Instant;
+        let no = std::sync::atomic::AtomicBool::new(false);
+        let started = Instant::now();
+        let e = get_within(
+            &trickle(100, Duration::from_millis(100)),
+            100,
+            Duration::from_secs(5),
+            Duration::from_secs(1),
+            &no,
+        )
+        .unwrap_err();
+        assert!(e.contains("Could not read the update"), "{e}");
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "waited {:?}",
+            started.elapsed()
+        );
     }
 
     #[test]
