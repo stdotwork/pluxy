@@ -1573,8 +1573,9 @@ them. Still never write them there.
 
 In Go, set `sdk.Extension.Configure`: the SDK then lists `attach`, calls `Configure` with the
 settings of the `attach` call and of each `configure` frame, one at a time, and answers
-`attach.ready`. An error from the first call is sent as the error event; an error from a later
-call is logged and closes the connection, so core restarts the program.
+`attach.ready`. It keeps reading the connection while `Configure` runs, and ends `Configure`'s
+context when the connection closes. An error from the first call is sent as the error event; an
+error from a later call is logged and closes the connection, so core restarts the program.
 
 ## Payload rules
 

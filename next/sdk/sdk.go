@@ -163,7 +163,8 @@ type Extension struct {
 	// change, one call at a time, in order. An error from the first call refuses the program: core
 	// reports its message and does not use the program. An error from a later call is logged, and
 	// closes the connection that carries the settings: core then restarts the program, which gets
-	// the settings again in its first call.
+	// the settings again in its first call. ctx ends when that connection closes, as it does when
+	// core stops the program or a new version replaces it.
 	Configure func(ctx context.Context, settings json.RawMessage) error
 }
 
