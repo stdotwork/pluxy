@@ -17,7 +17,7 @@ func grantLabelled(label string, identity map[string]string) *protocol.Grant {
 
 func loginManager(t *testing.T, p *immediateLoginProvider) *Manager {
 	t.Helper()
-	store, err := Open(FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")})
+	store, err := openStore(t, FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")})
 	if err != nil {
 		t.Fatal(err)
 	}
