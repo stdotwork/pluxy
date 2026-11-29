@@ -38,7 +38,11 @@ func attachFake(mode string) {
 			}
 			return out.Finish(llm.Finish{Reason: llm.FinishStop}, nil)
 		},
-		Configure: func(_ context.Context, settings json.RawMessage) error {
+		Configure: func(ctx context.Context, settings json.RawMessage) error {
+			if string(settings) == `{"block":true}` {
+				<-ctx.Done()
+				return os.WriteFile("unblocked", nil, 0o644)
+			}
 			f, err := os.OpenFile("settings.log", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 			if err != nil {
 				return err
@@ -410,5 +414,27 @@ func TestDrainClosesTheAttachConnection(t *testing.T) {
 	}
 	if st := g.Status(); st.State != StateDraining || st.LastError != "" {
 		t.Errorf("after core closed the attach connection of a draining generation: %+v", st)
+	}
+}
+
+func TestDrainEndsABlockedConfigure(t *testing.T) {
+	g, dir := prepareAttach(t, "attach", attachOpts{})
+	if !g.Acquire() {
+		t.Fatal("no lease")
+	}
+	defer g.Release()
+	g.Configure(Settings{Values: json.RawMessage(`{"block":true}`)})
+	time.Sleep(100 * time.Millisecond)
+	g.Drain(func() {})
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(dir, "unblocked")); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a Configure blocked on its context still ran 5s after the drain closed the attach connection")
+		}
+	}
+	if ev := generateOnce(g); ev.Type == llm.EventError {
+		t.Errorf("the draining program stopped serving: %+v", ev)
 	}
 }

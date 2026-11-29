@@ -188,3 +188,38 @@ func (l *lockedBuffer) String() string {
 	defer l.mu.Unlock()
 	return l.b.String()
 }
+
+func TestBlockedConfigureEndsWhenCoreClosesTheConnection(t *testing.T) {
+	entered, ended := make(chan struct{}), make(chan error, 1)
+	configure := func(ctx context.Context, settings json.RawMessage) error {
+		if string(settings) != `{"block":true}` {
+			return nil
+		}
+		close(entered)
+		<-ctx.Done()
+		ended <- ctx.Err()
+		return ctx.Err()
+	}
+	socket, _, _ := startServe(t, Extension{ID: "test/sdk", Version: "0.0.0", Configure: configure})
+	conn, reply := attachConn(t, socket, `{}`)
+	if reply.Type != protocol.TypeAttachReady {
+		t.Fatalf("attach reply %+v", reply)
+	}
+	if err := protocol.WriteFrame(conn, protocol.AttachFrame{Type: protocol.TypeConfigure, ID: "c-2", Settings: json.RawMessage(`{"block":true}`)}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Configure was not called with the configure frame")
+	}
+	conn.Close()
+	select {
+	case err := <-ended:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("Configure's context ended with %v", err)
+		}
+	case <-time.After(shutdownGrace / 2):
+		t.Fatal("a blocked Configure's context did not end when core closed the connection")
+	}
+}
