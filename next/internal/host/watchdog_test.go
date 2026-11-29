@@ -39,6 +39,13 @@ func watchFake(minor int) {
 		case "silent":
 		case "stall":
 			start()
+		case "alive-first":
+			for range 12 {
+				time.Sleep(50 * time.Millisecond)
+				_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: protocol.TypeAlive}})
+			}
+			start()
+			finish()
 		case "alive":
 			start()
 			for range 12 {
@@ -257,6 +264,83 @@ func TestWatchdogSessionTurn(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the session did not end after the turn timed out")
 	}
+}
+
+func TestFirstFrameLimit(t *testing.T) {
+	ms := func(v int64) *int64 { return &v }
+	for _, tc := range []struct {
+		name string
+		t    *protocol.Timeouts
+		want time.Duration
+	}{
+		{"header limit", &protocol.Timeouts{HeaderMS: ms(60_000)}, time.Minute + firstFrameGrace},
+		{"header limit off", &protocol.Timeouts{HeaderMS: ms(0)}, 0},
+		{"header limit unset", &protocol.Timeouts{IdleMS: ms(1_000)}, 0},
+		{"no timeouts", nil, 0},
+	} {
+		if got := firstFrameLimit(tc.t); got != tc.want {
+			t.Errorf("%s: firstFrameLimit = %s, want %s", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestFirstFrameDeadline(t *testing.T) {
+	old := firstFrameGrace
+	firstFrameGrace = 100 * time.Millisecond
+	t.Cleanup(func() { firstFrameGrace = old })
+	ms := func(v int64) *int64 { return &v }
+	slowSteady := func() Options {
+		return Options{Log: &syncBuffer{}, Timeouts: func() *protocol.Timeouts {
+			return &protocol.Timeouts{HeaderMS: ms(100), IdleMS: ms(3_600_000), TotalMS: ms(3_600_000)}
+		}}
+	}
+	t.Run("an extension that sends nothing is ended retry-safe", func(t *testing.T) {
+		ext := startWatchFake(t, AliveOnHeadersMinor, slowSteady())
+		s := ext.Generate(context.Background(), protocol.Account{ID: "acct-f"}, llm.Request{Model: "silent", Stream: true})
+		defer s.Close()
+		ev, took := drain(t, s.Next, 5*time.Second)
+		if ev.Type != llm.EventError || ev.Error.Code != llm.CodeExtensionTimeout || !ev.Error.Retryable {
+			t.Fatalf("event %+v, want a retry-safe extension_timeout", ev.Error)
+		}
+		if took < 200*time.Millisecond || took > 3*time.Second {
+			t.Errorf("ended after %s, want about the header limit plus the grace (200ms)", took)
+		}
+	})
+	t.Run("an extension that has started is held to its idle limit", func(t *testing.T) {
+		ext := startWatchFake(t, AliveOnHeadersMinor, slowSteady())
+		s := ext.Generate(context.Background(), protocol.Account{ID: "acct-f"}, llm.Request{Model: "stall", Stream: true})
+		defer s.Close()
+		if ev := s.Next(); ev.Type != llm.EventResponseStart {
+			t.Fatalf("first event %+v, want response.start", ev)
+		}
+		done := make(chan llm.Event, 1)
+		go func() { done <- s.Next() }()
+		select {
+		case ev := <-done:
+			t.Fatalf("the call ended after its first event, within its idle limit: %+v", ev.Error)
+		case <-time.After(600 * time.Millisecond):
+		}
+	})
+	t.Run("an extension that sends alive frames first is held to its idle limit", func(t *testing.T) {
+		ext := startWatchFake(t, AliveOnHeadersMinor, slowSteady())
+		s := ext.Generate(context.Background(), protocol.Account{ID: "acct-f"}, llm.Request{Model: "alive-first", Stream: true})
+		defer s.Close()
+		if ev, _ := drain(t, s.Next, 5*time.Second); ev.Type != llm.EventFinish {
+			t.Fatalf("ended with %+v, want finish", ev.Error)
+		}
+	})
+	t.Run("an older extension gets no first-frame deadline", func(t *testing.T) {
+		ext := startWatchFake(t, AliveOnHeadersMinor-1, slowSteady())
+		s := ext.Generate(context.Background(), protocol.Account{ID: "acct-f"}, llm.Request{Model: "silent", Stream: true})
+		defer s.Close()
+		done := make(chan llm.Event, 1)
+		go func() { done <- s.Next() }()
+		select {
+		case ev := <-done:
+			t.Fatalf("the call ended within its idle limit: %+v", ev.Error)
+		case <-time.After(600 * time.Millisecond):
+		}
+	})
 }
 
 func TestWatchdogLimit(t *testing.T) {
