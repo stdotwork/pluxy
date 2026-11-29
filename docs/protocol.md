@@ -1282,8 +1282,9 @@ the refresh began (a new login, a removal); otherwise the result is discarded. A
 never cancelled because a client stopped waiting (a provider that rotates refresh tokens, [RFC 9700
 section 4.14](https://www.rfc-editor.org/rfc/rfc9700#section-4.14), may already have retired the old
 one): only core shutting down, or the call running past its minute, ends it. When saving the renewed
-credential fails, core uses it anyway, saves it again later, and never sends the old refresh token
-again. Core renews a credential at its `refresh_at` (on the first request after it), before first
+credential fails, core uses it anyway and saves it again later; while core runs, it never sends the
+old refresh token again. If core stops before a save works (a crash, or a last save at shutdown that
+fails), the old credential is what is on disk, and the next start renews from it. Core renews a credential at its `refresh_at` (on the first request after it), before first
 use when it is an `oauth` credential with no `access_token` (core does not send one on a request
 while the extension can renew it; a renewal that returns one counts as giving a credential already
 due), and when the upstream refuses it with an `auth` error (once per request). After a renewal that
