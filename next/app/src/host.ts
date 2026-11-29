@@ -193,3 +193,77 @@ export const windowClose = (
   remember: boolean,
   kind: ClosePromptKind,
 ) => invoke<void>("window_close", { action, remember, kind });
+
+export type TailscaleState =
+  | "not_installed"
+  | "not_running"
+  | "logged_out"
+  | "needs_approval"
+  | "stopped"
+  | "starting"
+  | "running"
+  | "other_user"
+  | "unknown";
+export interface TailscaleMachine {
+  name: string;
+  dns_name?: string;
+  ips: string[];
+  os: string;
+  online: boolean;
+}
+export interface TailscaleStatus {
+  state: TailscaleState;
+  message: string;
+  login_url?: string;
+  tailnet?: string;
+  magic_dns: boolean;
+  https: boolean;
+  this_machine?: TailscaleMachine;
+  peers: TailscaleMachine[];
+}
+export interface TailscaleWay {
+  url: string;
+  reach: "serve" | "direct";
+  remote_management: boolean;
+}
+export interface TailscalePluxy {
+  name: string;
+  dns_name?: string;
+  os: string;
+  ways: TailscaleWay[];
+}
+export interface TailscaleDiscovery {
+  state: TailscaleState;
+  message: string;
+  machines: TailscalePluxy[];
+  checked: number;
+}
+export interface TailscaleProblem {
+  code: string;
+  message: string;
+  url?: string;
+}
+export interface TailscaleShare {
+  on: boolean;
+  address?: string;
+  core?: string;
+  remote_management: boolean;
+  on_internet: boolean;
+  problem?: TailscaleProblem;
+}
+export interface TailscalePlan {
+  on: boolean;
+  plan?: string;
+  steps: string[];
+  commands: string[];
+  address?: string;
+  problem?: TailscaleProblem;
+  share: TailscaleShare;
+}
+export const tailscaleStatus = () => invoke<TailscaleStatus>("tailscale_status");
+export const tailscalePluxyMachines = () => invoke<TailscaleDiscovery>("tailscale_pluxy_machines");
+export const tailscaleShareGet = () => invoke<TailscaleShare>("tailscale_share_get");
+export const tailscaleSharePreview = (on: boolean) =>
+  invoke<TailscalePlan>("tailscale_share_preview", { on });
+export const tailscaleShareSet = (on: boolean, plan: string) =>
+  invoke<TailscaleShare>("tailscale_share_set", { on, plan });

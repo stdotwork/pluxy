@@ -1522,6 +1522,10 @@ impl Connection {
         self.settings.mode
     }
 
+    pub fn own_core_config(&self) -> PathBuf {
+        self.config_path()
+    }
+
     pub fn core_pid(&self) -> Option<u32> {
         self.managed
             .as_ref()

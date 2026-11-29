@@ -80,6 +80,11 @@
     "allow-window-close",
     "allow-privacy-get",
     "allow-privacy-set",
-    "allow-file-save"
+    "allow-file-save",
+    "allow-tailscale-status",
+    "allow-tailscale-pluxy-machines",
+    "allow-tailscale-share-get",
+    "allow-tailscale-share-preview",
+    "allow-tailscale-share-set"
   ]
 }
