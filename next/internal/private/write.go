@@ -26,7 +26,7 @@ func Write(root *os.Root, dir, prefix, name string, data []byte, o WriteOptions)
 		if !placed {
 			tmp.Close()
 		}
-		if err != nil || o.NoReplace {
+		if err != nil {
 			_ = root.Remove(tmpName)
 		}
 	}()
@@ -53,11 +53,11 @@ func Write(root *os.Root, dir, prefix, name string, data []byte, o WriteOptions)
 		return err
 	}
 	if o.NoReplace {
-		err = root.Link(tmpName, name)
-	} else {
-		err = root.Rename(tmpName, name)
-	}
-	if err != nil {
+		if err = root.Link(tmpName, name); err != nil {
+			return err
+		}
+		_ = root.Remove(tmpName)
+	} else if err = root.Rename(tmpName, name); err != nil {
 		return err
 	}
 	return SyncDir(root)
