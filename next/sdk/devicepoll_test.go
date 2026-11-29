@@ -576,3 +576,73 @@ func TestPollDeviceCleansPlainGrantErrors(t *testing.T) {
 		}
 	})
 }
+
+func TestPollDeviceEndsOnATerminalErrorWhateverTheStatus(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		reply pollReply
+		code  string
+	}{
+		{"500 invalid_grant", pollReply{status: 500, body: `{"error":"invalid_grant","error_description":"the code was used"}`}, "invalid_grant"},
+		{"429 invalid_grant", pollReply{status: 429, body: `{"error":"invalid_grant","error_description":"the code was used"}`}, "invalid_grant"},
+		{"503 invalid_client", pollReply{status: 503, body: `{"error":"invalid_client"}`}, "invalid_client"},
+		{"502 token_revoked", pollReply{status: 502, body: `{"error":"token_revoked"}`}, "token_revoked"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			base, polls := pollServer(t, c.reply, approved)
+			var w waitLog
+			_, err := PollDevice(context.Background(), devicePoll(base, &w))
+			var e *llm.Error
+			if !errors.As(err, &e) || e.Code != llm.CodeAuth || e.Scope != llm.ScopeCredential || e.ProviderCode != c.code || e.Retryable {
+				t.Fatalf("err = %+v, want a terminal auth error with code %s", err, c.code)
+			}
+			if polls.Load() != 1 {
+				t.Errorf("%d polls, want the poll to end at the first", polls.Load())
+			}
+		})
+	}
+	t.Run("a 500 that says only server_error polls again", func(t *testing.T) {
+		base, polls := pollServer(t, pollReply{status: 500, body: `{"error":"server_error"}`}, approved)
+		var w waitLog
+		if _, err := PollDevice(context.Background(), devicePoll(base, &w)); err != nil || polls.Load() != 2 {
+			t.Errorf("err %v after %d polls, want a grant after 2", err, polls.Load())
+		}
+	})
+}
+
+func TestPollDeviceSendsThePollWithTheCallsContext(t *testing.T) {
+	srv := hangingServer(t)
+	var w waitLog
+	p := devicePoll(srv.URL, &w, func(p *DevicePoll) {
+		p.Wait = sleepContext
+		p.Interval = time.Millisecond
+		p.Request = func(context.Context) (*http.Request, error) {
+			return http.NewRequest(http.MethodPost, srv.URL+"/token", strings.NewReader("device_code=x"))
+		}
+	})
+	t.Run("the caller's deadline", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		defer cancel()
+		start := time.Now()
+		_, err := PollDevice(ctx, p)
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("err = %v, want the caller's deadline", err)
+		}
+		if d := time.Since(start); d > 2*time.Second {
+			t.Errorf("the login took %s, want it cut when the call ended", d)
+		}
+	})
+	t.Run("the code's lifetime", func(t *testing.T) {
+		p := p
+		p.ExpiresIn = 100 * time.Millisecond
+		start := time.Now()
+		_, err := PollDevice(context.Background(), p)
+		var e *llm.Error
+		if !errors.As(err, &e) || e.Code != llm.CodeAuth || !strings.Contains(e.Message, "expired") {
+			t.Errorf("err = %v, want the expired code", err)
+		}
+		if d := time.Since(start); d > 2*time.Second {
+			t.Errorf("the login took %s, want it cut when the code expired", d)
+		}
+	})
+}

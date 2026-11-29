@@ -35,7 +35,8 @@ var terminalGrantErrors = []string{"invalid_grant", "invalid_client", "unauthori
 // given the user a code, and the extension asks the token endpoint, again and again, whether the
 // user approved it.
 type DevicePoll struct {
-	// Request builds one poll request. It is called for every poll.
+	// Request builds one poll request. It is called for every poll, and the request it returns is
+	// sent with ctx, whatever context it was built with.
 	Request func(ctx context.Context) (*http.Request, error)
 	// Grant turns the body of the approving reply into the grant. The error it returns is
 	// cleaned like any other. It may make further requests with ctx.
@@ -79,7 +80,10 @@ type DevicePoll struct {
 //   - the error code authorization_pending: poll again; slow_down: poll again, slower;
 //   - the error code access_denied, or expired_token: end with code auth ("the sign-in was denied",
 //     "the code expired before it was approved; start the login again");
-//   - status 429 or 5xx, whatever its body says: poll again, after the interval or its
+//   - an error code that refuses the grant for good (invalid_grant, invalid_client,
+//     unauthorized_client, refresh_token_reused, refresh_token_expired, refresh_token_invalidated,
+//     token_revoked), whatever the status: end with Failure's error;
+//   - status 429 or 5xx, whatever else its body says: poll again, after the interval or its
 //     Retry-After if longer (at most MaxPollInterval);
 //   - one of PendingStatuses: poll again;
 //   - 2xx without an error code: call Grant;
@@ -88,9 +92,11 @@ type DevicePoll struct {
 // A request that failed before anything was sent is polled again; one that failed after it was
 // sent ends the login, with code unavailable and not retryable. The login also ends when the
 // code's lifetime (ExpiresIn, at most MaxWait) is over, as an expired code, and when ctx ends, with
-// ctx's error. Every error has Secrets removed in all the forms core removes a credential in, and
-// is bounded as LoginText bounds it; none of Failure's is retryable, because the provider
-// answered.
+// ctx's error. Every error has Secrets removed in all the forms core removes a credential in; the
+// error Grant returns also has the access, refresh and ID tokens of the approving reply removed,
+// and the SDK removes those tokens from any later error of the handler. An *llm.Error is bounded as
+// LoginText bounds it, and any other error keeps its identity for errors.Is with its text cleaned
+// the same way. None of Failure's errors is retryable, because the provider answered.
 func PollDevice(ctx context.Context, p DevicePoll) (*protocol.Grant, error) {
 	parent := ctx
 	Redact(ctx, p.Secrets...)
@@ -147,7 +153,7 @@ func PollDevice(ctx context.Context, p DevicePoll) (*protocol.Grant, error) {
 		if err != nil {
 			return nil, fail(&llm.Error{Code: llm.CodeInvalidRequest, Message: "bad login endpoint: " + err.Error(), Scope: llm.ScopeCredential})
 		}
-		req, sent := TrackSend(req)
+		req, sent := TrackSend(req.WithContext(ctx))
 		resp, err := client.Do(req)
 		var body []byte
 		if err == nil {
@@ -173,6 +179,8 @@ func PollDevice(ctx context.Context, p DevicePoll) (*protocol.Grant, error) {
 			return nil, fail(loginRefused("the sign-in was denied"))
 		case code == "expired_token":
 			return nil, fail(loginRefused(codeExpired))
+		case slices.Contains(terminalGrantErrors, code):
+			return nil, fail(failure(resp.StatusCode, resp.Header, body))
 		case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
 			after := time.Duration(RetryAfter(resp.Header.Get("Retry-After"), time.Now())) * time.Millisecond
 			delay = min(max(interval, after), MaxPollInterval)

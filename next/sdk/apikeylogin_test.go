@@ -432,3 +432,47 @@ func wantNoKey(t *testing.T, err error) {
 		}
 	}
 }
+
+func hangingServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		select {
+		case <-r.Context().Done():
+		case <-time.After(4 * time.Second):
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestAPIKeyLoginSendsTheProbeWithTheCallsContext(t *testing.T) {
+	srv := hangingServer(t)
+	noContext := func(_ context.Context, key string) (*http.Request, error) {
+		req, err := http.NewRequest(http.MethodGet, srv.URL+"/models", nil)
+		if err == nil {
+			req.Header.Set("Authorization", "Bearer "+key)
+		}
+		return req, err
+	}
+	t.Run("the time limit", func(t *testing.T) {
+		start := time.Now()
+		_, err := APIKeyLogin(context.Background(), keyCall("sk-abc"), noContext, nil, KeyTimeout(100*time.Millisecond))
+		sdktest.WantError(t, err, llm.CodeUnavailable, false)
+		if d := time.Since(start); d > 2*time.Second {
+			t.Errorf("the login took %s, want it cut at the time limit", d)
+		}
+	})
+	t.Run("the call is cancelled", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		defer cancel()
+		start := time.Now()
+		_, err := APIKeyLogin(ctx, keyCall("sk-abc"), noContext, nil)
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("err = %v, want the call's own context error", err)
+		}
+		if d := time.Since(start); d > 2*time.Second {
+			t.Errorf("the login took %s, want it cut when the call ended", d)
+		}
+	})
+}

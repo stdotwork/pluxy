@@ -70,8 +70,9 @@ func KeyTimeout(d time.Duration) KeyOption { return func(c *keyConfig) { c.timeo
 // "could not reach <name>: ...". The default is "the provider".
 func KeyService(name string) KeyOption { return func(c *keyConfig) { c.service = name } }
 
-// RefusalMessage replaces the message of an error with code auth, permission or account_closed,
-// so the provider's own words about the refused key are not shown.
+// RefusalMessage turns an error with code auth, permission or account_closed into an auth refusal
+// (scope credential, not retryable) with this message, so the provider's own words about the
+// refused key are not shown.
 func RefusalMessage(msg string) KeyOption { return func(c *keyConfig) { c.refusal = msg } }
 
 // KeyScreen runs on the trimmed key before the probe. An error ends the login with it, and a
@@ -90,12 +91,15 @@ var keyClient = sync.OnceValue(func() *http.Client { return NewClient(NoRedirect
 // with an API key credential when the probe is accepted. With a nil probe the key is accepted
 // without one.
 //
-// The probe runs within a time limit (KeyTimeoutDefault) and through TrackSend. An error that
-// shows it did not reach the provider is retryable; an error after the request was sent, and
-// every error built from the provider's answer, is not. Every error has the key removed in all
-// the forms core removes a credential in, and its message and provider code bounded as LoginText
-// and LoginCode bound them. The key is registered with Redact, so the SDK removes it from any
-// later error of the handler too.
+// The probe is sent with ctx and within KeyTimeout (30 seconds by default), whatever context the
+// request was built with, and through TrackSend. An error that shows it did not reach the provider
+// is retryable; an error after the request was sent, and every error built from the provider's
+// answer, is not. Every error, one that KeyScreen or KeyClassify returns included, has the key
+// removed in all the forms core removes a credential in. An *llm.Error also has its message and
+// provider code bounded as LoginText and LoginCode bound them; any other error keeps its identity
+// for errors.Is and has its text cleaned the same way, or is returned as it is when that changes
+// nothing. The key is registered with Redact, so the SDK removes it from any later error of the
+// handler too.
 func APIKeyLogin(ctx context.Context, call LoginCall, probe KeyProbe, classify KeyClassify, opts ...KeyOption) (*protocol.Grant, error) {
 	cfg := keyConfig{input: "api_key", timeout: KeyTimeoutDefault, service: "the provider"}
 	for _, opt := range opts {
@@ -153,7 +157,7 @@ func APIKeyLogin(ctx context.Context, call LoginCall, probe KeyProbe, classify K
 		}
 		return nil, fail(err, false)
 	}
-	req, sent := TrackSend(req)
+	req, sent := TrackSend(req.WithContext(ctx))
 	resp, err := cfg.client.Do(req)
 	if err != nil {
 		if parent.Err() != nil {
