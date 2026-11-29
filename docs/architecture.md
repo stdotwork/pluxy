@@ -1,0 +1,219 @@
+# Architecture
+
+How pluxy is built today: where each part lives, how a request flows, and where the tests and fakes
+are. It describes the code as it is, not where it is going; [design/product.md](design/product.md)
+is the direction. Paths are from the repository root; commands run from `next/` unless another
+folder is named.
+
+## Folders
+
+| Folder | What it holds |
+| --- | --- |
+| `next/cmd/pluxy` | The `pluxy` program: `serve` runs core, every other command calls the management API |
+| `next/cmd/pluxy-pack` | Packs extensions into release archives and a registry index (`-out <dir>` writes `<dir>/bundled/index.json`) |
+| `next/cmd/pluxy-bench` | The latency and memory benchmark; `-check` is the CI budget check |
+| `next/internal/` | Core's packages (below) |
+| `next/llm` | The internal request and event model every format translates to and from |
+| `next/format/` | One package per client API format: `openaichat`, `openairesponses`, `anthropicmessages`, `geminigenerate` |
+| `next/protocol` | The extension protocol's frames, and secret redaction |
+| `next/sdk` | The Go SDK for writing an extension |
+| `next/extensions/` | The provider extensions: `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai` |
+| `next/management` | The management API's Go types and client |
+| `next/conformance` | The extension conformance kit |
+| `next/corpus` | The differential test corpus ([design/corpus.md](design/corpus.md)) |
+| `next/e2e` | End-to-end tests that build and run core and extensions |
+| `next/examples` | Example extensions (`oauth`, `scripted`) |
+| `next/ui` | The UI kit (`next/ui/kit`) and the web panel build (`next/ui/panel`) |
+| `next/app` | The desktop app: the UI kit in a Tauri 2 window, with Rust in `next/app/src-tauri` |
+| `next/app-tools` | A separate cargo workspace of native programs the desktop app runs on demand |
+| `next/archive` | Archived code that is not shipped (the Antigravity extension) |
+
+## Core
+
+Core is one Go process. Its packages under `next/internal/`:
+
+| Package | What it does |
+| --- | --- |
+| `server` | Client API handlers (`server.go`, `responses_ws.go` for Responses over WebSocket), client key checks and lockout, config parsing (`config.go`), request logs, keep-alive, usage metering, the management HTTP routes (`manage.go`) |
+| `core` | Wires everything together and implements the management API (`management.go` and `manage*.go`), setup and coding-tool connect (`setup*.go`), first config (`firstconfig.go`), config watching and reload (`watch.go`) |
+| `route` | Routing: account choice (`pick.go`, `route.go`), session affinity (`affinity.go`), fallback chains (`chain.go`), cooldowns and health (`health.go`, `exhausted.go`), model lists (`models.go`) |
+| `host` | Starts and supervises extension programs and talks to them over the protocol (`managed.go`, `host.go`); hands extensions their credentials (`credentials.go`) |
+| `cred` | Credential store and single-flight token renewal (`store.go`, `manager.go`, `login.go`) |
+| `packages` | Registries, package install and the install record |
+| `usage` | Usage events in memory and daily files on disk |
+| `logfile` | `main.log` rotation and the logs folder size cap |
+| `configdoc` | Edits the config file in place (JSON or YAML) and redacts its secrets |
+| `legacy` | Reads a CLIProxyAPI `config.yaml` and auth files into pluxy's config |
+| `ignite` | Window ignition: one small request that starts an account's usage window early |
+| `catalogue` | An embedded models.dev snapshot for context lengths |
+| `extconfig` | Extension settings: their schema and store |
+| `pages` | Serves extension pages on a separate origin |
+| `panel` | Embeds the built web panel (`next/internal/panel/dist`, built by `go generate ./internal/panel`) |
+| `home` | Finds pluxy's home folder |
+| `private` | Files and folders only the user can read, on Unix and Windows |
+| `secretshapes` | The table of secret shapes both redactors are tested against |
+| `tokenest` | Core's own token count estimate |
+| `proxyurl`, `upheader` | Validation of outbound proxy URLs and upstream headers |
+
+State lives beside `config.json`: `credentials/`, `packages/`, `usage/`, `logs/` and `state/`
+([config.md](config.md) lists them).
+
+## The path of one request
+
+1. `next/internal/server/server.go` receives the request, checks the client key, and parses the
+   body into an `llm.Request` (`next/llm/llm.go`) with the `ParseRequest` of the client's format in
+   `next/format/<format>/request.go`.
+2. `next/internal/server/route.go` hands it to `next/internal/route` (`Router.Generate`), which
+   picks an account, tracks cooldowns and decides every retry. Extensions never retry on their own.
+3. `next/internal/host/managed.go` makes sure the account's extension is running and sends a call
+   frame (`next/protocol/protocol.go`) over a local socket.
+4. The extension (`next/sdk/sdk.go` calls its handler, for example in
+   `next/extensions/openai-compatible/main.go`) sends the upstream request through `sdk.Upstream`
+   (`next/sdk/upstream.go`), which applies the account's proxy, headers and payload rules.
+5. The extension streams `llm.Event` frames back; core redacts secrets and writes the client reply
+   with the client format's `NewStreamWriter` or `NewAggregator`.
+
+Once any part of a reply has reached the client, nothing is retried.
+
+## Extensions
+
+An extension is a separate program core starts. Today every extension is a provider: it takes a
+model request, calls one kind of upstream, streams the reply back, and may sign in to accounts and
+renew their credentials. The protocol is [protocol.md](protocol.md). Core starts each extension with
+a cleared environment (`PATH`, the protocol's variables, and `SYSTEMROOT` on Windows) and gives it
+only its own accounts' credentials; it is not a sandbox. The extension's stderr goes to core's
+stderr, each line prefixed with the package ID, not to `main.log`.
+
+A package is a folder with `pluxy-extension.json` (for example
+`next/extensions/openai-compatible/pluxy-extension.json`). Core installs packages from a registry:
+`pluxy-pack` builds the bundled registry, and core never installs or fetches anything until asked.
+Before unpacking, core checks the archive against the size and SHA-256 its registry index pins, and
+it refuses to start a package whose files changed since install. A new release must start and answer
+its handshake before core switches to it; the old one finishes its requests. A crashing extension
+restarts with backoff and is quarantined after repeated crashes; an idle one is stopped
+([config.md](config.md) has the numbers). `pluxy serve -safe-mode` starts none.
+
+Each provider extension has its own folder in `next/extensions/`, with its upstream quirks in code
+and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold across providers:
+
+- Every upstream HTTP client, including login, refresh and WebSocket handshakes, is wrapped with
+  `sdk.Upstream`, created before `sdk.Serve` runs. `TestExtensionUpstreamClients`
+  (`next/sdk/upstream_clients_test.go`) enforces it.
+- `sdk.RetryAfter` reads an upstream's `Retry-After`. An error returned as `*llm.Error` sets its
+  code, `Retryable`, `Scope` and `RetryAfterMS`; any other error is sent as `internal`, or
+  `cancelled` when the context ended.
+- A `check` handler never generates, and a quota read never spends from the plan.
+- A login's identity must tell upstream accounts apart: core refuses a later sign-in to the same
+  account as someone else.
+- Claude's Anthropic-only features (token counting, service tier, web search and code execution
+  carried from other formats) apply only when `base_url` is exactly `https://api.anthropic.com`.
+- The Codex client catalog (`next/extensions/codex/client_models.json`) is refreshed by hand from
+  `codex_client_models.json` in the router-for-me/models repository; `TestClientModelTemplates`
+  counts its templates, and the desktop app's Codex setup tool embeds the same file
+  (`next/app-tools/codex/src/catalog.rs`). The routing list is `next/extensions/codex/models.json`.
+
+## Translation
+
+`next/llm/llm.go` is the internal model (`Request`, `Item`, `Part`, `Event`). Each format package in
+`next/format/` has `ParseRequest`, `EncodeRequest`, `NewStreamDecoder`, `NewStreamWriter` and
+`NewAggregator`. A field one format cannot carry is reported as an `llm.Loss`, never dropped
+silently; `drop_policy` decides whether a loss refuses the request. URL schemes, data URLs and media
+types are matched case-insensitively through `next/format/internal/media/media.go`. When parser
+output changes for an existing body, raise `ParserVersion` in `next/format/format.go`
+(`TestParserVersion` fails until you do): an extension that parses the body itself declares the
+parser version it was built with, and core sends it the client's body only while the versions
+match.
+
+## Routing, accounts and usage
+
+- A model name is served by one provider: the provider of its highest-`priority` account. Without a
+  fallback chain, a request falls back only to another account of the same provider and model.
+  Chains (at most 8 steps) are the only way to cross providers.
+- Session affinity keeps a conversation on one account (the first of `X-Claude-Code-Session-Id`,
+  `Session-Id`, `X-Session-Id`, `X-Session-Affinity`, or the body's `prompt_cache_key`), per client
+  key and model, for 1 hour after the last request. It is on by default in a JSON config.
+- Blocks on an account or model with more than 30 seconds left, and bans, are saved in
+  `state/routing.json` and read back at start; endpoint blocks are not saved. A ban ends only with a
+  new sign-in, removal or `pluxy account enable`.
+- A failure before the reply starts moves to another account only when the extension marks it
+  retry-safe. A 401 on a sign-in account first renews the credential and retries once. A prompt over
+  the context window fails that request alone and blocks nothing.
+- Replies carry `X-CPA-TRACE-ID` and, unless `routing.explain` is off, `X-Pluxy-Account`,
+  `X-Pluxy-Provider`, `X-Pluxy-Model` and `X-Pluxy-Attempts`; errors carry `tried` and `left_out`.
+- Credentials: `next/internal/cred`. Usage: `next/internal/usage` (events in memory, one
+  `usage/YYYY-MM-DD.jsonl` per UTC day, closed-day summaries in `usage/summary/`), metered in
+  `next/internal/server/usage.go`. Token counts and WebSocket warmups are not recorded.
+- Logs: `next/internal/logfile` and `next/internal/server/requestlog.go`. Request logs and every
+  error path that can carry upstream text are redacted by `next/protocol/redact.go`; a new such path
+  needs a redaction test against `next/internal/secretshapes/shapes.go`.
+
+## The management API, the CLI, the panel and the app
+
+The management API ([management-api.md](management-api.md)) is the one control surface. Routes are
+registered in `next/internal/server/manage.go` and `next/internal/core/management.go`; types and the
+Go client are in `next/management`. The CLI ([cli.md](cli.md)) is in `next/cmd/pluxy` (`cli.go`,
+with how a command finds core in `target.go`); `TestEveryRouteHasACommand` fails when a route has no
+command. Text from a client or an upstream printed to a terminal goes through `writeEscaped` or
+`writeEscapedText` (`TestForeignTextSitesTerminalEscaping`).
+
+The panel and the app are two builds of one UI kit, `next/ui/kit`, which calls the management API
+through `next/ui/kit/api`. The panel (`next/ui/panel`) runs in a browser with the management key;
+core embeds it and serves it at `/panel/`. The desktop app (`next/app`) runs the same kit in a Tauri
+window: its webview never holds the management key, and the Rust side (`core_call` in
+`next/app/src-tauri/src`) adds the key and sends only to `<core>/v0/management/...`. The app either
+runs a core it installed (`cores.rs`, `managed.rs`), connects to one on this computer, or connects to
+a remote core over `https://`, plain `http://` over Tailscale, or a network the user marked trusted
+(`conn.rs`). A new Tauri command goes in `command_names.rs`, `generate_handler!` in `lib.rs` and
+`capabilities/main.json`; unit tests check the three agree.
+
+Extension pages run in a sandboxed frame on a separate origin (`next/internal/pages`) and talk to
+the UI through the page channel in `next/ui/kit/extensions/channel.ts`; they never receive the
+management key. Themes are data (`next/ui/kit/theme/contract.ts` and `validate.ts`; built-in files
+in `next/ui/themes/`). The UI reads every colour from a theme token: `next/ui/tests/colours.test.ts`
+fails on a raw colour, and `next/ui/tests/terms.test.ts` fails on a term `next/ui/tests/terms.md`
+bans.
+
+The native programs in `next/app-tools` (coding-tool setup, session readers, usage parsers, file
+transactions) are started by the app per call over private pipes and stopped 30 seconds after the
+last call; the app never links them. The desktop app builds for use on Linux x86_64 only, and a
+plain build trusts no add-on publisher, so it cannot install the coding-tool add-ons;
+`make app-local` builds one that can ([next/app/README.md](../next/app/README.md)).
+
+## Tests
+
+The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests are:
+
+- Unit tests sit beside the code in each package.
+- `next/e2e`: builds `cmd/pluxy` and the extensions, runs them on random free ports in temporary
+  folders. The panel's e2e tests skip when the panel is not built (`PLUXY_REQUIRE_PANEL=1` makes them
+  fail instead).
+- `next/conformance`: `conformance.Run` checks an extension against the protocol (handshake,
+  streaming, media, errors); `conformance.BuildExtension` builds one for it.
+- `next/corpus`: replies compared with CLIProxyAPI's recordings ([next/corpus/README.md](../next/corpus/README.md)).
+- `next/cmd/pluxy/docs_test.go` (`TestDocs`) and `next/internal/core/management_errors_test.go`
+  check the docs against the code.
+- `go run ./cmd/pluxy-bench -check` fails when added latency or memory passes the budgets in
+  `next/cmd/pluxy-bench/budget.go`, which may be lowered but never raised. It reads `/proc`, so it
+  runs on Linux only.
+- UI: `next/ui/tests` (unit) and `next/ui/e2e` (Playwright). App: `next/app/tests`, the Rust tests
+  in `next/app/src-tauri`, and the native test in `next/app/native`.
+- A change that touches files, permissions, processes or paths needs the Windows and macOS runs:
+  label its PR `full-ci` ([ci.md](ci.md)).
+
+### Test fakes
+
+| Package | What it stands in for |
+| --- | --- |
+| `next/extensions/claude/claudetest` | Anthropic Messages, models, profile and usage, and OAuth |
+| `next/extensions/codex/codextest` | OpenAI PKCE, device and SIWC login, Codex Responses, and usage |
+| `next/extensions/devin/devintest` | Devin sign-in, token and self API, and the protobuf chat endpoint |
+| `next/extensions/gemini/geminitest` | Gemini API, Vertex AI, and Google service-account OAuth |
+| `next/extensions/kimi/kimitest` | Kimi device-code OAuth and the Kimi Code API |
+| `next/extensions/meta/metatest` | Meta device-code login, key minting, and Muse Responses |
+| `next/extensions/xai/xaitest` | xAI Responses, models, billing and profile, and Grok CLI sign-in |
+| `next/examples/oauth/oauthtest` | A generic OAuth 2.0 provider (device, PKCE, refresh rotation) with chat and quota |
+| `next/format/formattest` | Loads corpus and literal JSON client requests for format tests |
+| `next/sdk/sdktest` | A refused connection, a server that hangs up, and login error checks |
+| `next/sdk/testhost.go` | A host for running an extension in a test |
+| `next/e2e/panelcore` | A real core with fake extensions, for the panel's Playwright tests and the app's tests |
+| `next/e2e/testext` | An extension with no upstream that reports its version and PID and has gated and silent streams |

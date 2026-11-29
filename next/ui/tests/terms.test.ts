@@ -53,7 +53,8 @@ function termPattern(term: string): string {
 
 export function parseTerms(markdown: string): { rules: Rule[]; preferred: Preferred[]; skipped: string[] } {
   const start = markdown.indexOf("\n## English");
-  const end = markdown.indexOf("\n## ", start + 1);
+  const next = markdown.indexOf("\n## ", start + 1);
+  const end = next < 0 ? markdown.length : next;
   const rules: Rule[] = [];
   const preferred: Preferred[] = [];
   const skipped: string[] = [];
@@ -250,7 +251,7 @@ function sourceFiles(dir: string): string[] {
   return out;
 }
 
-const glossary = parseTerms(readFileSync(join(next, "..", "docs", "terms.md"), "utf8"));
+const glossary = parseTerms(readFileSync(join(import.meta.dir, "terms.md"), "utf8"));
 
 test("the glossary's English tables give banned terms to match", () => {
   expect(glossary.rules.length).toBeGreaterThan(30);
@@ -313,7 +314,7 @@ test("UI texts use the glossary's terms, apart from the ones on the baseline", (
   ).map((b) => `  ${b.file} ${b.key}: "${b.banned}" is no longer used`);
   const message = [
     added.length
-      ? `UI text uses terms docs/terms.md says not to use. Reword it with the term to use, or, if the glossary is wrong, change docs/terms.md first:\n${added.join("\n")}`
+      ? `UI text uses terms ui/tests/terms.md says not to use. Reword it with the term to use, or, if the glossary is wrong, change ui/tests/terms.md first:\n${added.join("\n")}`
       : "",
     gone.length
       ? `Delete these entries from the baseline in ui/tests/terms.test.ts:\n${gone.join("\n")}`

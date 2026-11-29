@@ -1,9 +1,9 @@
 # Management API
 
 The management API is the HTTP API that controls a running core. The web panel, the desktop app and
-the `pluxy` command are clients of it and can do nothing it cannot ([`docs/cli.md`](cli.md) lists the
-commands). This page is the reference for every call. The client API that coding tools use
-(`/v1/...`) is separate and is not described here.
+the `pluxy` command ([`docs/cli.md`](cli.md)) are clients of it and can do nothing it cannot. This
+page is the reference for every call. The client API that coding tools use (`/v1/...`) is separate
+and is not described here.
 
 The Go types of every request and reply, and a Go client, are in
 [`next/management/`](../next/management/README.md); core's handlers write the same types.
@@ -14,45 +14,49 @@ The Go types of every request and reply, and a Go client, are in
 | --- | --- |
 | Address | The `listen` address of the config (`server.host` and `server.port` in a `config.yaml`), with the path prefix `/v0/management`, for example `http://127.0.0.1:8317/v0/management/status`. With `tls.enable` on, use `https`. |
 | Key | `Authorization: Bearer <management_key>`, where `management_key` is the config's own key (`management.secret-key` in a `config.yaml`). `pluxy key management --show-key` prints it. |
-| Other machines | A call from another machine is refused with 403 `remote_disabled` before its key is read, unless the config sets `management_allow_remote` to `true`. The check covers the management API only: the client API and the panel's page (`/panel/`) are served to other machines whatever this setting says (the client API still needs a client key). The panel's own calls to the management API are management calls, so the check applies to them. |
+| Other machines | A call from another machine is refused with 403 `remote_disabled` before its key is read, unless the config sets `management_allow_remote` to `true`. The check covers the management API only: the client API (which needs a client key) and the panel's page (`/panel/`) are served to other machines whatever this setting says. The panel's own calls to the management API are management calls, so the check applies to them. |
 
 ```bash
 curl -H "Authorization: Bearer $MANAGEMENT_KEY" http://127.0.0.1:8317/v0/management/status
 ```
 
 A core always has a management key. A core started with no config file writes one, and so does
-`pluxy init` without starting core: it listens on `127.0.0.1` and has one client key and one
-management key. (When pluxy's home has no config and the desktop app keeps a pluxy of its own, a
-first start writes nothing and says so.) A config with no management key is refused at start, with a message that says how to
-add one; the API is never silently off.
+`pluxy init` without starting core: the config listens on `127.0.0.1` and has one client key and one
+management key. A first start writes nothing, and says so, when pluxy's home has no config and the
+desktop app keeps a pluxy of its own. A config with no management key is refused at start, with a
+message that says how to add one.
 
-**Where a call comes from.** A call counts as from this machine when it arrives from a loopback
-address (`127.0.0.1`, `::1`), or from the very address it arrived at (a program on this machine
-calling core at a network address core listens on; a source this machine's own network translation
-rewrites to that address, such as a Docker bridge on the host, counts too), and carries none of the headers `X-Forwarded-For`, `X-Real-IP` and
-`Forwarded` (unless core took the client from one of them, as below). The client address is the connection's, or,
-when the connection is from a proxy listed in `trusted_proxies`, the client that proxy names in
-`X-Forwarded-For` or `X-Real-IP`; a client a trusted proxy names counts as this machine only when it
-is a loopback address. A call that has any of those headers, where core did not take the client from that header (core
-never reads `Forwarded`), does not count as from this machine, whatever address the header names. So a proxy on this machine that forwards calls from elsewhere
-does not open the API to them.
+**Where a call comes from.** A call counts as from this machine when both hold:
+
+- It arrives from a loopback address (`127.0.0.1`, `::1`), or from the very address it arrived at (a
+  program on this machine calling core at a network address core listens on; a source that this
+  machine's own network translation rewrites to that address, such as a Docker bridge on the host,
+  counts too).
+- It carries none of the headers `X-Forwarded-For`, `X-Real-IP` and `Forwarded`, unless core took the
+  client from one of them.
+
+The client address is the connection's. When the connection is from a proxy listed in
+`trusted_proxies`, it is the client that proxy names in `X-Forwarded-For` or `X-Real-IP`, and that
+client counts as this machine only when it is a loopback address. A call with any of those headers,
+where core did not take the client from that header (core never reads `Forwarded`), does not count as
+from this machine, whatever address the header names. So a proxy on this machine that forwards calls
+from elsewhere does not open the API to them.
 
 **Wrong keys.** Five wrong keys in a row from one other-machine client block that client for 30
 minutes: every call, with any key, is 403 `blocked` with a `Retry-After` header, and core logs a line
-naming the client. A right key clears the count, and a count is forgotten after 2 hours without a
+naming the client. A right key clears the count. A count is forgotten after 2 hours without a
 failure. An IPv6 client is counted by its /64 block. A call with no key at all is 401 `unauthorized`
-and does not count. A call from this machine is never counted or blocked, so the person at the
-keyboard can always get back in. Behind a proxy on another machine that is not in `trusted_proxies`,
-every client has the proxy's address, so one client's wrong keys block all of them.
-
-The management key's rotation calls are under [Management key](#management-key).
+and does not count. A call from this machine is never counted or blocked. Behind a proxy on another
+machine that is not in `trusted_proxies`, every client has the proxy's address, so one client's wrong
+keys block all of them.
 
 ## Rules every call follows
 
 - **Bodies.** JSON in and JSON out, UTF-8. A body is read up to 1 MiB (4 MiB for
-  `POST /accounts/import`, 256 KiB for a stored theme); a larger one is 413 `invalid_request`.
-  A call that takes no body ignores one. Times are RFC 3339, in UTC except `desired.at` and `active.at` in `GET /status`, which carry the server's own offset. Durations are whole milliseconds in
-  fields ending `_ms`.
+  `POST /accounts/import`, 256 KiB for a stored theme); a larger one is 413 `invalid_request`. A call
+  that takes no body ignores one. Times are RFC 3339, in UTC except `desired.at` and `active.at` in
+  `GET /status`, which carry the server's own offset. Durations are whole milliseconds in fields
+  ending `_ms`.
 - **Unknown fields.** These calls refuse a field they do not know, and anything after the one JSON
   object, with 400 `invalid_request`: `POST /models/refresh`, `POST /config/validate`, `PUT /config`,
   `PATCH /settings`, `POST /setup/apply`, `POST /setup/import`, `PUT /chains/{name}`, `PUT /theme`,
@@ -89,13 +93,13 @@ The management key's rotation calls are under [Management key](#management-key).
   that creates a client key and the replies that create a management key. Account IDs and labels are
   shown.
 - **Changes are whole.** A call that changes the config is applied completely or not at all, through
-  the same steps as a config reload; requests already running finish on what they started with.
-  [Changing the config](#changing-the-config) says how.
+  the same steps as a config reload; requests already running finish on what they started with. See
+  [Changing the config](#changing-the-config).
 - **Compatibility.** `GET /status` has `management_api`, a number that goes up when a call changes in
-  a way an older client would misread. Fields are only added between such changes.
+  a way an older client would misread. Between such changes fields are only added.
 
-Below, `{id}` of a package is `publisher/name`, written as two path segments. A call's reply is the
-JSON object named in its row; `204` means an empty reply.
+In the tables, `{id}` of a package is `publisher/name`, written as two path segments. A call's reply
+is the JSON object named in its row; `204` means an empty reply.
 
 ## Core
 
@@ -103,38 +107,37 @@ JSON object named in its row; `204` means an empty reply.
 | --- | --- |
 | `GET /status` | Core's live state: `desired` (the newest config version core has seen, with `error` when it was refused) and `active` (the one serving), each with `revision`, `hash` and `at`; `extensions`, one entry per running generation with `id`, `version`, `generation`, `state` (`starting`, `active`, `idle`, `crashed`, `quarantined`, `draining`, `stopped`), `current`, `pid`, `restarts`, `crashes_in_a_row`, `last_error` and `active_requests`; `safe_mode`; `first_run`; `version`, `commit` and `built` (the build, as `pluxy -version` prints it); and `management_api` |
 | `POST /reload` | Reloads the config file now. 200 with the status when the new revision is active; 422 with the status when it was refused (`desired.error` says why), and the active revision stays |
-| `GET /ui` | The pages of the running extensions and where they are served; see [extension pages](extension-pages.md#how-core-serves-pages) |
-| `GET /extensions/{id}/config` | An extension's settings: the schema its manifest declares and their values. 404 `not_found` when the extension declares none or is not running |
-| `PATCH /extensions/{id}/config` | `{"values": {...}}`: changes those settings and replies as `GET` does. 422 `invalid_config` when a value fails the schema |
+| `GET /ui` | `{"pages_origin", "pages_error", "extensions": [...]}`. `extensions` lists each running extension that declares pages or settings, sorted by `id`: `id`, `version`, `permissions` (those its pages declare), `pages` (each `id`, `title`, `short`, `url`) and `config` (true when it declares settings). `pages_origin` is the origin of the separate listener that serves extension pages, and each page `url` is under it. It is `extension_pages.url` when set (refused when its host is on the same site as the call's `Host`); else `http://localhost:<pages port>` for a call made to `127.0.0.1` or `::1`, and `http://127.0.0.1:<pages port>` for a call made to `localhost`. For any other `Host` with no `extension_pages.url`, or a refused one, `pages_origin` is left out, the page `url`s are empty and `pages_error` says why |
+| `GET /extensions/{id}/config` | `{"schema": ..., ...}`: the settings schema the extension's manifest declares, and their stored values. 404 `not_found` when the extension is not running or declares no settings |
+| `PATCH /extensions/{id}/config` | `{"values": {...}}`: changes those settings and replies as `GET` does. 400 `invalid_request` when `values` is missing; 404 `not_found` as for `GET`; 422 `invalid_config` when a value fails the schema, and nothing is changed |
 
 ## Changing the config
 
-These calls read and change the config file core runs on, whether it is the JSON config
-([`docs/config.md`](config.md)) or a `config.yaml` ([`docs/config-yaml.md`](config-yaml.md)). A change goes through the same steps as a reload: core
-checks and prepares the new contents, and only when they are ready to serve does it write the file
-and switch to them. The file is replaced in one step (a new file renamed over it, through a symbolic
-link if the path is one), so nothing reads half of it. The new file keeps the old one's permissions:
-its mode, and on Windows its access list. A refused
-change leaves the file and the running config as they were, and `GET /status` keeps showing the file
-as it is. When another program writes the file while a change is being prepared, the change is
-dropped with 409 `conflict`, so that write is not lost.
+These calls read and change the config file core runs on: the JSON config
+([`docs/config.md`](config.md)) or a `config.yaml`. A change goes through the same steps as a reload:
+core checks and prepares the new contents, and only when they are ready to serve does it write the
+file and switch to them. The file is replaced in one step (a new file renamed over it, through a
+symbolic link if the path is one). The new file keeps the old one's permissions: its mode, and on
+Windows its access list. A refused change leaves the file and the running config as they were. When
+another program writes the file while a change is being prepared, the change is dropped with 409
+`conflict`, so that write is not lost.
 
 A change made with the structured calls (client keys, management key, settings, chains) writes the
 file out again. A `config.yaml` keeps its comments and the order of its keys, and is written with
 two-space indents and no blank lines; a JSON config keeps the order of its keys and its indent.
 `PUT /config` writes the document as sent.
 
-New client keys go to `access.api-keys` in a `config.yaml`, or to the older root `api-keys` list when
-the file has that list and no `access.api-keys`. A new management key goes to `management.secret-key`,
-or to `remote-management.secret-key` when only that is there.
+New client keys go to `access.api-keys` in a `config.yaml`, or to the root `api-keys` list when the
+file has that list and no `access.api-keys`. A new management key goes to `management.secret-key`, or
+to `remote-management.secret-key` when only that is there.
 
 | Call | What it does |
 | --- | --- |
 | `GET /config` | `{"format", "hash", "content"}`: `format` is `json` or `yaml`, `hash` is the SHA-256 of the file as `sha256:<hex>`, and `content` is the file with each secret replaced by a placeholder such as `pluxy-redacted-4f1c...`. 422 `invalid_config` when the file does not parse |
-| `POST /config/validate` | `{"content": "..."}`: checks a document as a reload would, without starting extensions or writing anything, with placeholders put back as `PUT /config` puts them. 200 with `{"valid": true, "notices": [...]}`, the `notices` being what a load logs (a `config.yaml`'s unsupported settings, a JSON config's unknown keys), or `{"valid": false, "error": "..."}` for a document core would refuse, including one with a placeholder where its secret is not (see [Placeholders](#placeholders)). A document that is refused is not a 4xx here; only a placeholder that matches no secret in the file now is 409 `conflict`. 400 `invalid_request` when `content` is missing |
-| `PUT /config` | `{"content": "...", "base_hash": "..."}`: replaces the file with the document and applies it. Replies 200 with the file as `GET /config` shows it. 409 `conflict` when `base_hash` is set and the file has changed since, or a placeholder's secret is no longer in the file; 422 `refused` when core refuses the document, naming the line where it can; a refused document writes nothing |
+| `POST /config/validate` | `{"content": "..."}`: checks a document as a reload would, without starting extensions or writing anything, with placeholders put back as `PUT /config` puts them. 200 with `{"valid": true, "notices": [...]}`, the `notices` being what a load logs (a `config.yaml`'s unsupported settings, a JSON config's unknown keys), or `{"valid": false, "error": "..."}` for a document core would refuse, including one with a placeholder where its secret is not (see [Placeholders](#placeholders)). A refused document is not a 4xx here; only a placeholder that matches no secret in the file now is 409 `conflict`. 400 `invalid_request` when `content` is missing |
+| `PUT /config` | `{"content": "...", "base_hash": "..."}`: replaces the file with the document and applies it. 200 with the file as `GET /config` shows it. 409 `conflict` when `base_hash` is set and the file has changed since, or a placeholder's secret is no longer in the file; 422 `refused` when core refuses the document, naming the line where it can; a refused document writes nothing |
 | `GET /settings` | The basic and routing settings by name (below), and `token_count_estimate` |
-| `PATCH /settings` | Changes the settings the body names, for example `{"routing": {"strategy": "fill-first"}}`, and replies with all settings as `GET` does. 400 `invalid_request` for a name or value it does not take |
+| `PATCH /settings` | Changes the settings the body names, for example `{"routing": {"strategy": "fill-first"}}`, and replies with all settings as `GET` does. A field left out stays as it is. 400 `invalid_request` for a name or value it does not take |
 
 ### Placeholders
 
@@ -160,7 +163,7 @@ JSON config, in a `config.yaml` and in an account's `settings`:
 - **Copies.** A string secret of 8 bytes or more written again as a whole value elsewhere in the
   file is a secret there too.
 - **Provider sections of a `config.yaml`.** The entries of the sections at the top of the file (the
-  v8 `api-keys` mapping, such as `codex`, and the older lists such as `codex-api-key`) are read by
+  v8 `api-keys` mapping, such as `codex`, and the list sections such as `codex-api-key`) are read by
   these rules, and any other key of the v8 `api-keys` mapping is a secret name. A secret header value
   there that is written as a number, or with spaces around it, gets the placeholder of the header
   core sends (the text without the spaces).
@@ -176,7 +179,7 @@ A document read with `GET /config`, edited and sent back with `PUT /config` keep
 puts each placeholder back from the file as it is now. To change a secret, write the new value in its
 place. A placeholder goes back only where its own secret is in the file now, so a secret is never
 copied into another account, entry, header or setting. Where it would go elsewhere, core refuses the
-document (422 `refused`), naming the line where it can; write the value there itself. The rules:
+document (422 `refused`), naming the line where it can. The rules:
 
 - A placeholder goes back at the same key. In a list it goes back in the same item: an item is
   matched by its `id`, else its `name`, else by the secrets it holds, so items can be reordered. An
@@ -197,8 +200,7 @@ when its address or its proxy changes (an account's `base_url` or `proxy_url`, i
 may change an account or an entry may point its kept secrets at another address.
 
 A placeholder is accepted only while the file still holds that secret and core has not restarted
-(placeholders are keyed hashes with a key core picks at start); otherwise the call answers 409
-`conflict`: read the config again.
+(placeholders are keyed hashes with a key core picks at start); otherwise the call is 409 `conflict`.
 
 ### Settings
 
@@ -228,18 +230,18 @@ A placeholder is accepted only while the file still holds that secret and core h
 | `payload` | `payload` | The payload rules, all five lists at once; absent when there are none. `null` or `{}` removes them |
 | `management_allow_remote` | `management_allow_remote` (`management.allow-remote` in a `config.yaml`) | `true` or `false`: whether the management API also answers computers other than the one core runs on. A change applies at once |
 | `listen` | `listen` (`server.host` and `server.port` in a `config.yaml`) | The address core serves on, as `host:port`; the host may be empty or `0.0.0.0` for every address. A new address must be an address and a port on a host this computer has (else 400); it is written to the file and used the next time core starts. Until then `GET` shows the running address as `listen` (the port core picked, for a config that listens on port 0) and the new one as `listen_after_restart` |
-| `from_this_computer` | | Read only: `true` when the call came from the computer core runs on. The panel uses it to warn before a change that would shut the caller out |
+| `from_this_computer` | | Read only: `true` when the call came from the computer core runs on |
 
-The settings calls have no name for `max_attempts`, `quota_refresh_ms` or `explain`: change those in
-the document with `PUT /config`.
+There is no setting name for `max_attempts`, `quota_refresh_ms` or `explain`: change those in the
+document with `PUT /config`.
 
 In a `config.yaml`, `payload` is at `requests.payload` (or at `payload` when the file has only that)
 and `proxy-url` at `requests.proxy-url` (or `proxy-url`). `routing.timeouts` and `routing.ignition`
-have no name in a `config.yaml`: a `PATCH` that sets either there is refused with 400 `invalid_request`, and
-`null` changes nothing there. A `config.yaml` that sets window ignition does so in
-`plugins.configs.lamplighter`, which core reads as `routing.ignition` but does not write.
+have no name in a `config.yaml`: a `PATCH` that sets either there is refused with 400
+`invalid_request`, and `null` changes nothing there. A `config.yaml` that sets window ignition does so
+in `plugins.configs.lamplighter`, which core reads as `routing.ignition` but does not write.
 
-What each setting does is in [`docs/config.md`](config.md) and [`docs/routing.md`](routing.md).
+What each setting does is in [`docs/config.md`](config.md).
 
 ## Client keys
 
@@ -251,7 +253,7 @@ optional `label`.
 | --- | --- |
 | `GET /client-keys` | `{"keys": [{"id", "masked", "label"?}]}`. `masked` keeps a key's first and last two characters; a key shorter than 8 characters is hidden whole |
 | `POST /client-keys` | Adds a random client key (`sk-` and 26 random characters). An optional body `{"label": "..."}` names it. 201 with `{"key": {...}, "value": "<the key>"}`; `value` is shown this once |
-| `PATCH /client-keys/{id}` | `{"label": "..."}` names a key, such as the tool it is for; `""` or `null` removes the name. 200 with the key as stored. 404 for an ID no key has; 422 `refused` when a `config.yaml` sets the label through a YAML alias or merge key (`<<`), which core cannot change in place |
+| `PATCH /client-keys/{id}` | `{"label": "..."}` names a key; `""` or `null` removes the name. 200 with the key as stored. 404 for an ID no key has; 422 `refused` when a `config.yaml` sets the label through a YAML alias or merge key (`<<`), which core cannot change in place |
 | `DELETE /client-keys/{id}` | Removes the key and its label: 204. 404 for an ID no key has; 409 for the last key, since core refuses a config without client keys |
 
 A label is trimmed, one line, at most 64 characters, and never a client key or the management key
@@ -267,28 +269,27 @@ file.
 | --- | --- |
 | `POST /management-key/rotate/stage` | Makes a new management key and keeps it in memory only: one at a time (another stage replaces it), for 10 minutes, and not across a restart. The old key keeps working and the config file is not touched. Replies `{"value": "<new key>", "config": "<absolute path of the config file core runs on>"}` |
 | `POST /management-key/rotate/commit` | `{"value": "<staged key>"}`: writes the staged key to the config file and puts it into use; the old key stops working. 204. The key already in use also answers 204 and changes nothing, so a commit sent again after a lost reply is safe. Any other value (wrong, replaced, older than 10 minutes, or staged before a restart) is 409 `conflict` and changes nothing |
-| `POST /management-key/rotate` | A new management key in one step, written to the config file at once: the old key stops working as the reply is sent. Replies `{"value": "<new key>"}`. A reply lost on its way leaves the caller with neither key, which is why a caller that can should use the two calls above |
+| `POST /management-key/rotate` | A new management key in one step, written to the config file at once: the old key stops working as the reply is sent. Replies `{"value": "<new key>"}`. A reply lost on its way leaves the caller with neither key, so a caller that can should use the two calls above |
 
 ## Setup
 
-Setup is what a new install shows first. Core looks at the machine it runs on, says what it found, and
-proposes what to install. Nothing is installed until asked.
+Core scans the machine it runs on and proposes what to install. Nothing is installed until asked.
 
 `first_run` starts true on a core with no `state/setup.json` that has no installed packages, no
 accounts and no credential files. Core keeps it in `state/setup.json`, and it stays true until
-`POST /setup/done`. Core scans on its own only at a first run's start with no kept scan; otherwise only
-on `POST /setup/scan`.
+`POST /setup/done`. Core scans on its own only at a first run's start with no kept scan; otherwise
+only on `POST /setup/scan`.
 
 | Call | What it does |
 | --- | --- |
 | `GET /setup` | The last scan, at once (it is kept on disk): `first_run`; `scanning`; `scanned_at`; `found`; `picks`; and `registries`, how many extension registries core reads (0 when it has neither a bundled registry nor any in `packages.registries`) |
 | `POST /setup/scan` | Looks again. Returns at once with `scanning: true`; read `GET /setup` until it is false (each probe has 4 seconds) |
 | `POST /setup/apply` | `{"picks": ["pluxy/claude", ...]}`: installs and enables each pick, as `POST /packages` does with `enable` set. At least one pick is required. Replies `{"results": [{"id", "status", "package", "error"}]}`, one result per pick, `status` being `done` or `error`; one failure does not undo the others |
-| `POST /setup/done` | Ends first run: `{"first_run": false}`. The panel and the app stop opening on setup |
+| `POST /setup/done` | Ends first run: `{"first_run": false}` |
 | `POST /setup/import` | Brings a CLIProxyAPI setup on core's machine across; see [Import](#import) |
 | `GET /setup/clients/{tool}/paste` | What to paste into a coding tool's config to point it at this core; see [Client paste text](#client-paste-text) |
-| `POST /setup/clients/{tool}/connect` | Points Claude Code or Codex on core's machine at core, writing its settings with a key made for it and keeping the file as it was; see [Connect and disconnect a coding tool](#connect-and-disconnect-a-coding-tool) |
-| `POST /setup/clients/{tool}/disconnect` | Puts back what `connect` changed in the tool's settings and removes the key it made; see [Connect and disconnect a coding tool](#connect-and-disconnect-a-coding-tool) |
+| `POST /setup/clients/{tool}/connect` | Points Claude Code or Codex on core's machine at core; see [Connect and disconnect a coding tool](#connect-and-disconnect-a-coding-tool) |
+| `POST /setup/clients/{tool}/disconnect` | Puts back what `connect` changed and removes the key it made; see [Connect and disconnect a coding tool](#connect-and-disconnect-a-coding-tool) |
 
 `found`:
 
@@ -309,20 +310,27 @@ on `POST /setup/scan`.
 }
 ```
 
-`GET /setup` adds to each client `can_connect` (core can write its settings itself: `claude-code` and `codex`, unless `refused`) and `connected_by_pluxy` (core connected it and keeps the file as it was); both are left out when false.
+`GET /setup` adds to each client `can_connect` (core can write its settings itself: `claude-code` and
+`codex`, unless `refused`) and `connected_by_pluxy` (core connected it and keeps the file as it was);
+both are left out when false.
 
 `clients` lists eight coding tools: `claude-code`, `codex`, `opencode`, `pi`, `omp`, `claude-desktop`,
-`grok-build` and `hermes`. A client's `state` is `not-configured`, `configured` (it points at this
-core: at core's address with its scheme and port, or, for a core listening on every interface such as
-`0.0.0.0`, at a loopback address or an address of core's machine on that port, such as the one the
-panel was reached by, of the listener's family (IPv4 for `0.0.0.0`, IPv6 for `::`) or of either family
-when the listener takes both, as Go's does where the system allows it; `localhost` counts only then;
-when core's own address is not known, no address counts), `needs-update`, `refused` (a file the
-desktop app's writer for that tool would refuse to change; the pick that would write that tool's config
-is not suggested) or `unchecked`. `claude-desktop`, `grok-build` and `hermes` are
-always `unchecked`: core does not read their settings, so it cannot say whether they point at this
-core, and it has no paste text for them. `sign_ins` only says a sign-in exists; core reads no token
-from it.
+`grok-build` and `hermes`. A client's `state` is:
+
+- `not-configured`.
+- `configured`: it points at this core, at core's address with its scheme and port. For a core
+  listening on every interface such as `0.0.0.0`, a loopback address or an address of core's machine
+  on that port also counts (such as the one the panel was reached by), of the listener's family (IPv4
+  for `0.0.0.0`, IPv6 for `::`) or of either family when the listener takes both, as Go's does where
+  the system allows it; `localhost` counts only then. When core's own address is not known, no address
+  counts.
+- `needs-update`.
+- `refused`: a file the desktop app's writer for that tool would refuse to change. The pick that would
+  write that tool's config is not suggested.
+- `unchecked`: always the state of `claude-desktop`, `grok-build` and `hermes`. Core does not read their
+  settings, so it cannot say whether they point at this core, and it has no paste text for them.
+
+`sign_ins` only says a sign-in exists; core reads no token from it.
 
 An import's `last_import` is there once core has brought that setup across (`POST /setup/import`
 without `dry_run`): `at`, the time the last such import ended, and `brought`, `changed` and
@@ -360,12 +368,16 @@ with nothing suggested.
 | `files` | Each file to write: `path` (from the home folder) and `content` |
 | `note` | What the files need besides themselves; left out when empty |
 | `model` | The model the files name for the tool to start with; left out when no model was asked for and core serves none (the files then hold `<model-id>`) |
-| `models` | The model names core serves now, for a person to choose `model` from |
+| `models` | The model names core serves now, to choose `model` from |
 
 `{tool}` is the tool's ID (`claude-code`, `codex`, `opencode`, `pi`, `omp`) or another name for it
 (`claude`, `oh-my-pi`, `codex-cli`, or a setup package's ID such as `pluxy/pi-setup`, with the `/`
-written `%2F`), in any letter case. A caller on another machine whose `Host` header core cannot use
-gets 400 `invalid_request`. Optional query parameters:
+written `%2F`), in any letter case. Every tool's text names a model: Claude Code's `model` and its
+three `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL` and
+`ANTHROPIC_DEFAULT_HAIKU_MODEL` settings, Codex's `model`, and the default model of OpenCode, Pi and
+Oh My Pi.
+
+Optional query parameters:
 
 - `key_id`: a client key ID from `GET /client-keys`; the placeholder then names that key.
 - `model`: the model the tool starts with (trimmed, at most 240 characters of valid UTF-8, no control
@@ -375,20 +387,14 @@ gets 400 `invalid_request`. Optional query parameters:
   `gpt-`), else the first chat model by name (not an embedding, image, audio, speech, moderation or
   realtime model). When core serves no chat model, `model` is left out and the files hold `<model-id>`.
 
-A coding tool asks for a model of its own unless told which one, and an account of another service
-serves none of those, so every tool's text names one: Claude Code's `model` and its three
-`ANTHROPIC_DEFAULT_*_MODEL` settings (`ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`
-and `ANTHROPIC_DEFAULT_HAIKU_MODEL`), Codex's `model`, and the default model of OpenCode, Pi and
-Oh My Pi.
-
+Errors: 400 `invalid_request` for a caller on another machine whose `Host` header core cannot use.
 404 `not_found` for a tool core has no text for, and for a `key_id` core does not hold.
 
 ### Connect and disconnect a coding tool
 
 `POST /setup/clients/{tool}/connect` points the tool, on core's machine, at core: core writes into the
 tool's settings file the settings `GET /setup/clients/{tool}/paste` shows, with core's own address, a
-client key made for the tool, and the model the tool starts with (the model settings left out when
-there is no model to name, below), and keeps the file as it was.
+client key made for the tool, and the model the tool starts with, and keeps the file as it was.
 
 - An optional JSON body takes `label` (names the key made for the tool, as `POST /client-keys` does;
   default: the tool's name) and `model` (checked like `paste`'s: trimmed, at most 240 characters of
@@ -402,9 +408,9 @@ there is no model to name, below), and keeps the file as it was.
 - A missing folder is made `0700` and a missing file `0600`; a file that holds a key afterwards is
   readable by its owner alone. When the file already holds a client key core holds, that key stays and
   none is made.
-- 404 `not_found` for a tool core does not connect; 422 `refused` for a file the tool's writer in the
-  desktop app would refuse, a link where the folder or the file is, anything but a file, a folder or
-  file another user owns, or a file over 2 MiB, and then nothing is written and no key made.
+- 404 `not_found` for a tool core does not connect. 422 `refused` for a file the tool's writer in the
+  desktop app would refuse: a link where the folder or the file is, anything but a file, a folder or
+  file another user owns, or a file over 2 MiB; then nothing is written and no key made.
 
 `POST /setup/clients/{tool}/disconnect` puts back what `connect` changed: the file as it was before
 the first connect when it still holds what the connect wrote, else (it changed since) each setting the
@@ -413,28 +419,31 @@ settings); a file or folder the connect made goes. The client key the connect ma
 another connected tool sends it or it is the last client key. 409 `conflict` when core did not connect
 the tool, so it keeps nothing to put back.
 
-The reply to connect and disconnect: `client` (the tool as `found.clients` lists it, read again),
-`files` (`path` from the home folder, and `change`: `created`, `changed` or `unchanged` for a connect;
-`restored`, `merged`, `removed` or `unchanged` for a disconnect), `key` (a connect's: the client key
-the tool sends, `id`, `masked` and `label`, never its value), `key_made`, `key_removed` and `model` (a
-connect's: the model written for the tool to start with; left out when core served no chat model and none
-was asked for, and on disconnect). Core keeps each connect's record, the files as they were among it,
-in `state/tools/<id>.json`, readable by core's user alone, and logs which files it changed, never a
-key.
+The reply to connect and disconnect has:
+
+| Member | Meaning |
+| --- | --- |
+| `client` | The tool as `found.clients` lists it, read again |
+| `files` | Each file: `path` from the home folder, and `change`: `created`, `changed` or `unchanged` for a connect; `restored`, `merged`, `removed` or `unchanged` for a disconnect |
+| `key` | A connect's: the client key the tool sends, with `id`, `masked` and `label`, never its value |
+| `key_made`, `key_removed` | Whether the call made or removed a client key |
+| `model` | A connect's: the model written for the tool to start with; left out when core served no chat model and none was asked for, and on disconnect |
+
+Core keeps each connect's record, the files as they were among it, in `state/tools/<id>.json`,
+readable by core's user alone, and logs which files it changed, never a key.
 
 ### Import
 
 `POST /setup/import` with `{"config": "<path>", "auth_dir": "<path>", "dry_run": true}` reads a
 CLIProxyAPI setup on core's machine and replies with the import report below.
-[`docs/moving-from-cpa.md`](moving-from-cpa.md) walks through the move.
 
 - `config` is an absolute path (or starts with `~`). `auth_dir` defaults to the config's
   `oauth.auth-dir`. With `dry_run` nothing is written.
 - The config's settings, client keys, API-key accounts, aliases and chains go into core's config
   file in one change, and the auth folder's accounts into its credential store. `listen` stays as it
-  is, since it cannot change while core runs, and so does the management key, which is not brought
-  (plain or a bcrypt hash): core keeps its own. A `management.allow-remote: true` is brought as `management_allow_remote`. An account or chain core already has, by ID or name,
-  stays as it is.
+  is, since it cannot change while core runs, and so does the management key (plain or a bcrypt
+  hash), which is not brought: core keeps its own. A `management.allow-remote: true` is brought as
+  `management_allow_remote`. An account or chain core already has, by ID or name, stays as it is.
 - 400 `invalid_request` for a path that is not absolute or a file that cannot be read; 422 `refused`
   for a file core refuses (the message has the file's secrets taken out) or a credential store inside
   the auth folder; 409 `conflict` for an import that is not a dry run into a core that runs on a
@@ -462,9 +471,9 @@ installs nothing by itself.
 
 ## Packages and registries
 
-A package is an extension (a provider or a client add-on) installed from a registry; see
-[`docs/extensions.md`](extensions.md). A first start installs nothing: every package, the bundled ones
-too, is installed by `POST /packages` or a setup pick.
+A package is an extension (a provider or a client add-on) installed from a registry. A first start
+installs nothing: every package, the bundled ones too, is installed by `POST /packages` or a setup
+pick.
 
 | Call | What it does |
 | --- | --- |
@@ -483,7 +492,7 @@ A package's `state` is `disabled`; the running extension's state (`active`, `idl
 Only `id` is required. Without `version`, core takes the first release listed that runs here; without
 `registry`, the first registry that lists the package.
 
-- **It installs the package but does not enable it, unless `enable` is `true`.** A package that is
+- It installs the package but does not enable it, unless `enable` is `true`. A package that is
   installed and not enabled has `state` `disabled` and serves nothing. Installing another version of a
   package that is already enabled keeps it enabled, whatever `enable` says.
 - When it enables the package and the package does not start, a package that was not installed before
@@ -505,12 +514,12 @@ load also refuses a package change. One package change runs at a time.
 
 ## Accounts
 
-An account is one way into a provider: a sign-in or an API key. See [`docs/providers.md`](providers.md).
+An account is one way into a provider: a sign-in or an API key.
 
 | Call | What it does |
 | --- | --- |
 | `GET /accounts` | `{"accounts": [...]}`: every account (see [Account fields](#account-fields)) |
-| `GET /login-methods` | `{"extensions": [{"extension", "methods"}]}`: how each running extension can add an account. A method has `method` (the name a sign-in call uses), `kind` (`browser`, `device` or `api_key`), `label` and `inputs`; each input has `name`, `label`, `secret` (hide it as it is typed) and `optional` |
+| `GET /login-methods` | `{"extensions": [{"extension", "methods"}]}`: how each running extension can add an account. A method has `method` (the name a sign-in call uses), `kind` (`browser`, `device` or `api_key`), `label` and `inputs`; each input has `name`, `label`, `secret` (the value is to be hidden as typed) and `optional` |
 | `POST /accounts` | Starts a sign-in that adds an account, and replies 202 with `{"login": {...}}`; see [Sign-ins](#sign-ins) |
 | `POST /accounts/{id}/login` | `{"method", "input"}`: signs in again to an account added by a login, followed as a new sign-in is, and checked to be the same upstream account (see [Sign-ins](#sign-ins)). 409 `conflict` for an account set in the config |
 | `PATCH /accounts/{id}` | Changes an account; see below |
@@ -526,7 +535,7 @@ An account is one way into a provider: a sign-in or an API key. See [`docs/provi
 Calls that name an account by `{id}` take its ID. Accounts set in the config are changed only in the
 config: the calls above that would change one answer 409 `conflict`, except that `PATCH` with only
 `"disabled": false` on a config account lifts its ban. The calls that change nothing about the
-account, `cooldown/reset`, `test`, `models` and `quota`, work on a config account as on any other.
+account (`cooldown/reset`, `test`, `models` and `quota`) work on a config account as on any other.
 
 An account's credential goes only to the extension the account belongs to, the one that created it.
 
@@ -541,8 +550,8 @@ An account's credential goes only to the extension the account belongs to, the o
 
 A name not in this table is 400 `invalid_request`. The change is checked as a whole first, so a bad
 member changes nothing. Placeholders in `headers` and `settings` go back as they do in the config
-([Placeholders](#placeholders)); one that stands for no secret the account holds is 409 or 400.
-An account's `proxy_url` sent back as `GET /accounts` shows it keeps its password.
+([Placeholders](#placeholders)); one that stands for no secret the account holds is 409 or 400. An
+account's `proxy_url` sent back as `GET /accounts` shows it keeps its password.
 
 ### Account fields
 
@@ -581,11 +590,11 @@ An account's `proxy_url` sent back as `GET /accounts` shows it keeps its passwor
 
 `source` is `provider` when `until` is the provider's own word, `backoff` when core chose it, and
 `unverified` when the provider named a time core does not believe (more than 8 days away, or when the
-provider named the usage window's length, more than an hour past it, whichever bound is longer; a window
-length over 31 days raises nothing); such a block is held 30
-minutes and checked within 15. When several blocks hold the account, an `exhausted` one decides, then
-the one that ends last. `next_check` is when core next reads the account's usage from its provider;
-absent when no check is due.
+provider named the usage window's length, more than an hour past it, whichever bound is longer; a
+window length over 31 days raises nothing); such a block is held 30 minutes and checked within 15.
+When several blocks hold the account, an `exhausted` one decides, then the one that ends last.
+`next_check` is when core next reads the account's usage from its provider; absent when no check is
+due.
 
 Each entry of `cooldowns` is one live block, latest end first: `scope` (`credential` for the whole
 account, `model` with its `model`, or `endpoint`, which covers every account that names the same
@@ -607,11 +616,12 @@ request, `PATCH` on it is 404, and `DELETE` removes the file.
 A sign-in is a login in progress, started by `POST /accounts` or `POST /accounts/{id}/login`.
 
 - `POST /accounts` takes `{"id", "extension", "method", "input", "label"}`, `settings` and the
-  account's routing fields by their config names. `method` is a method from `GET /login-methods`; `input` holds the values
-  the method asks for. Without `id`, core makes one (`acc_` and 8 hex digits). An `id` that, or whose
-  public ID, is another account's ID or public ID is 409 `conflict`; so is an account set in the
-  config. `extension` can be left out while only one runs. The call waits up to 10 seconds for the
-  provider's first prompt, so the reply usually carries it, and the sign-in goes on either way.
+  account's routing fields by their config names. `method` is a method from `GET /login-methods`;
+  `input` holds the values the method asks for. Without `id`, core makes one (`acc_` and 8 hex
+  digits). An `id` that, or whose public ID, is another account's ID or public ID is 409 `conflict`;
+  so is an account set in the config. `extension` can be left out while only one runs. The call waits
+  up to 10 seconds for the provider's first prompt, so the reply usually carries it, and the sign-in
+  goes on either way.
 - A sign-in's result may carry non-secret account settings (an object of at most 8192 bytes). They are
   defaults for the account that is added: a property of `settings` in the `POST /accounts` body wins
   over the same property there, a `null` too, and a nested object is replaced as a whole. A sign-in to
@@ -628,10 +638,12 @@ A sign-in is a login in progress, started by `POST /accounts` or `POST /accounts
 - A `login` is `{"id", "account", "extension", "method", "state", "prompt", "error"}`. `state` is
   `pending`, `done`, `failed` or `cancelled`. `prompt` is what the sign-in needs now: an address to
   open, a code to type, or fields to fill in.
-- `GET /logins/{id}` reads it: 200 with `{"login": {...}}`, 404 for an unknown login. A caller follows a
-  sign-in by reading it again until `state` is not `pending`.
-- `POST /logins/{id}/input` with `{"input": {"name": "value"}}` sends the values a prompt asks for: 204.
-- `DELETE /logins/{id}` cancels the sign-in: 204.
+
+| Call | What it does |
+| --- | --- |
+| `GET /logins/{id}` | 200 with `{"login": {...}}`; 404 for an unknown login. Read it again until `state` is not `pending` |
+| `POST /logins/{id}/input` | `{"input": {"name": "value"}}`: sends the values a prompt asks for. 204 |
+| `DELETE /logins/{id}` | Cancels the sign-in. 204 |
 
 ## Models
 
@@ -641,8 +653,8 @@ A sign-in is a login in progress, started by `POST /accounts` or `POST /accounts
 | `POST /models/refresh` | Asks the providers for their model lists again now. An optional body `{"account": "<id>"}` refreshes one account (404 for an unknown one). Replies `{"models": [...], "accounts": [{"account", "models", "kept", "error"}]}`. A read that fails, times out or comes back empty keeps the last good list, and one that falls back to the extension's built-in list keeps a list read from the provider |
 
 Core also refreshes every known list by itself: about every 30 minutes, plus up to 3 minutes of
-random delay so accounts do not all refresh together, and each read has 15 seconds.
-In safe mode `POST /models/refresh` reads nothing and `accounts` is empty.
+random delay, and each read has 15 seconds. In safe mode `POST /models/refresh` reads nothing and
+`accounts` is empty.
 
 ## Routing
 
@@ -653,15 +665,13 @@ In safe mode `POST /models/refresh` reads nothing and `accounts` is empty.
 | `DELETE /chains/{name}` | Removes the chain; the name goes back to the accounts of one provider, the same model. 204. 404 `not_found` when there is no such chain |
 | `GET /route?model=<name>` | Says what a request for the model would do now, and sends nothing: `{"model", "order", "left_out"}`. `order` lists each account in the order it would be tried (`id`, `account`, `provider`, `model`); `left_out` lists each account left out, with its `state` and `until`. `id` is the account's ID, which only this API shows, and `account` its public ID, which client replies use. For a model with a chain, `chain` holds its steps, each account has its `step` (from 1), and `left_out` entries name their `provider` and `model`. Under the `soonest-reset` strategy each `order` entry has `rank`: `reset` (its longest usage window's reset, rounded to the hour), `window_seconds` and `full_until` when a reading gives them, `{}` when no reading is known. 400 `invalid_request` without `model` |
 
-Chains are kept in the JSON config. See [`docs/routing.md`](routing.md) for what routing does with
-them.
+Chains are kept in the JSON config.
 
 ## Usage
 
-Usage statistics are described in [`docs/usage-and-logs.md`](usage-and-logs.md). Both calls take these
-filters as query parameters: `since` (an RFC 3339 time, or a duration back from now such as `24h` or
-`7d`), `until` (an RFC 3339 time), `model`, `provider`, `account`, `key` (or `key_id`: a client key's
-`id`) and `failed` (`true` or `false`). A bad value is 400 `invalid_request`.
+Both calls take these filters as query parameters: `since` (an RFC 3339 time, or a duration back from
+now such as `24h` or `7d`), `until` (an RFC 3339 time), `model`, `provider`, `account`, `key` (or
+`key_id`: a client key's `id`) and `failed` (`true` or `false`). A bad value is 400 `invalid_request`.
 
 | Call | What it does |
 | --- | --- |
@@ -670,19 +680,19 @@ filters as query parameters: `since` (an RFC 3339 time, or a duration back from 
 
 Usage reaches back across all usage files kept on disk (`usage.keep_days`, default 90). Closed UTC
 days are read from hourly `usage/summary/YYYY-MM-DD.json` files, which stay when the `.jsonl` files
-are pruned, and today from memory and `usage/YYYY-MM-DD.jsonl`. A closed day is counted in whole UTC
-hours, so a `since` or `until` inside an hour on a closed day counts that whole hour.
+are pruned, and the current UTC day from memory and `usage/YYYY-MM-DD.jsonl`. A closed day is counted
+in whole UTC hours, so a `since` or `until` inside an hour on a closed day counts that whole hour.
 
 An event holds `seq`, the trace `id`, `timestamp`, `endpoint`, `stream`, the requested `model`, the
 account's `upstream_model` when it differs, the `served_model` the upstream reply names, `provider`,
 `account`, `key_id` and `label`, `client_ip`, `failed`, `status`, `error_code`, `latency_ms` and
-`tokens`. It may also hold `chain_step`, `attempts` (how many accounts the request went to),
-`tried` and `left_out`. `tried` lists each attempt in order (`account` public ID, `provider`,
-`model`, `result`), the one that ended the request last; `result` is `ok` when it answered, else the
-error's code when it is one of core's own, and `error` otherwise. At most 16 entries are kept, the first
-15 and the last, so `attempts` can exceed the length of `tried`. It is absent for a request with one
-successful attempt. A failed request also has `left_out` (the first 8 accounts routing left out, as the
-client error's `pluxy.left_out` names them). They are recorded whatever `routing.explain` says.
+`tokens`. It may also hold `chain_step`, `attempts` (how many accounts the request went to), `tried`
+and `left_out`. `tried` lists each attempt in order (`account` public ID, `provider`, `model`,
+`result`), the one that ended the request last; `result` is `ok` when it answered, else the error's
+code when it is one of core's own, and `error` otherwise. At most 16 entries are kept, the first 15
+and the last, so `attempts` can exceed the length of `tried`. It is absent for a request with one
+successful attempt. A failed request also has `left_out` (the first 8 accounts routing left out, as
+the client error's `pluxy.left_out` names them). They are recorded whatever `routing.explain` says.
 
 ## Logs
 
@@ -707,9 +717,8 @@ way.
 
 ## Themes
 
-A theme is a JSON object the panel and the app apply. Core stores user-added themes and the selected
-theme's ID; the three built-in themes (`pluxy/default`, `pluxy/paper`, `pluxy/terminal`) are held by
-the UI, not by core.
+A theme is a JSON object. Core stores user-added themes and the selected theme's ID; the three
+built-in themes (`pluxy/default`, `pluxy/paper`, `pluxy/terminal`) are held by the UI, not by core.
 
 | Call | What it does |
 | --- | --- |
@@ -717,11 +726,11 @@ the UI, not by core.
 | `GET /themes/{publisher}/{name}` | One stored theme's JSON, unchanged. 404 `not_found` when none is stored |
 | `PUT /themes/{publisher}/{name}` | Stores the theme: the body is one JSON object, up to 256 KiB, and at most 64 themes are stored. Replies `{"id", "name", "bytes"}`. 422 `refused` for a built-in theme's ID, or past 64 themes |
 | `DELETE /themes/{publisher}/{name}` | Removes a stored theme and clears `current` if it was selected: 204. 404 `not_found` when none is stored |
-| `PUT /theme` | `{"id": "<id>"}` selects a theme; an empty `id` clears the selection. Core takes a stored theme, a built-in theme, and any other ID whose publisher is `pluxy`, since a newer panel or app may hold a built-in this core does not list. Any other ID is 404 `not_found` and the selection stays. Replies `{"id": "<id>"}` |
+| `PUT /theme` | `{"id": "<id>"}` selects a theme; an empty `id` clears the selection. Core takes a stored theme, a built-in theme, and any other ID whose publisher is `pluxy`, since a newer UI may hold a built-in this core does not list. Any other ID is 404 `not_found` and the selection stays. Replies `{"id": "<id>"}` |
 
 ## What client replies carry
 
-These are not management calls, but the names are the ones `GET /route` and `GET /usage/events` use.
+These are not management calls, but `GET /route` and `GET /usage/events` use the same names.
 
 - Every reply to a client request that passed the client key check has the trace ID
   (`X-CPA-TRACE-ID`): the time in UTC (`YYYYMMDDhhmmss`), a hyphen and 16 random hexadecimal digits,
@@ -753,10 +762,10 @@ turned off or waits for a sign-in is named in `left_out` only when it serves the
 provider the model's name goes to. The public IDs come from the key in `state/account-key`: when that
 file is deleted, core makes a new key and every account gets a new public ID, except an account whose
 ID is already `acc_` and 8 lower-case hexadecimal digits, which is its own public ID. Core writes the
-same lists in its own log line for the error (see [Log files](usage-and-logs.md#log-files)).
+same lists in its own log line for the error.
 
 - When no account that serves the model can take the request for more than 5 minutes, or none can until
   a person acts, the error says `X-Should-Retry: false` and has no `Retry-After`, so a client stops
   instead of retrying; a shorter wait keeps `Retry-After`.
-- `routing.explain: false` leaves out the `X-Pluxy-*` headers and `pluxy` (the trace ID header stays), for a core whose client keys are given to
-  people who should not see account IDs.
+- `routing.explain: false` leaves out the `X-Pluxy-*` headers and `pluxy` (the trace ID header
+  stays).

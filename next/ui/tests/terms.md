@@ -1,13 +1,6 @@
 # UI terms
 
-The desktop app (`next/app`) and the web panel, both built from the UI kit in `next/ui`, show the
-same things: quota cards, limits, resets, accounts, cooldowns and usage. This page lists the
-words both use for them, so every provider and every locale says the same thing the same way. When
-you add or change a UI string, use these terms. If a term here is wrong, change it here first, then
-in both UIs.
-
-Status: first version. Terms marked "owner to confirm" are a recommendation that the project owner
-has not confirmed yet. The non-English terms other than Chinese still need a native speaker's check.
+UI text must use the words in the Term column and avoid the ones in the "Do not use" column. `terms.test.ts` reads the English tables below.
 
 ## English
 
@@ -74,29 +67,3 @@ not `Claude OAuth` or `Anthropic OAuth`.
 
 Sentence case for quota and credential strings: `Weekly limit`, `Clear cooldown`. Apply it when a
 string is touched for another reason; there is no repo-wide casing pass.
-
-## Other languages
-
-The UI kit in `next/ui`, and so the panel and the desktop app, ships English only. Other locales
-come later as data files of texts ([Texts and locales](../next/ui/README.md#texts-and-locales)).
-The table below is the glossary for them: use its terms when a locale is added. It covers zh-CN,
-zh-TW, ja, ko, ru, tr and vi.
-
-| Concept | zh-CN | zh-TW | ja | ko | ru | tr | vi |
-|---|---|---|---|---|---|---|---|
-| Quota | 额度 | 額度 (owner to confirm; or 配額) | クォータ | 할당량 | квота | kota | quota |
-| Limit | 限额 | 限額 | 制限 | 한도 | лимит | sınır | giới hạn |
-| Weekly limit | 周限额 | 週限額 | 週間制限 | 주간 한도 | Недельный лимит | Haftalık Sınır | Giới hạn tuần |
-| Monthly limit | 月限额 | 月限額 | 月間制限 | 월간 한도 | Месячный лимит | Aylık Sınır | Giới hạn tháng |
-| Resets | 重置 | 重置 or 重設 (owner to decide) | リセット | 초기화 | сброс | sıfırlanır | đặt lại |
-| Refresh (reload data) | 刷新 | 重新整理 | 更新 | 새로 고침 | обновить | yenile | làm mới |
-| Auth file | 认证文件 | 驗證檔案 | 認証ファイル | 인증 파일 | файл аутентификации | kimlik dosyası | file xác thực |
-| Credential | 凭证 | 憑證 | 認証情報 | 자격 증명 | учётные данные | kimlik bilgisi | thông tin xác thực |
-| Account | 账号 | 帳號 | アカウント | 계정 | аккаунт | hesap | tài khoản |
-| Cooldown | 冷却 | 冷卻 | クールダウン | 쿨다운 | кулдаун | soğuma | thời gian chờ |
-| Available | 可用 | 可用 | 利用可能 | 사용 가능 | Доступны | Kullanılabilir | Khả dụng |
-| Disabled | 已停用 | 已停用 | 無効 | 비활성화됨 | Отключены | Devre Dışı | Đã tắt |
-| Manual resets | 主动重置次数 | 主動重置次數 | 手動リセット回数 | 수동 초기화 횟수 | Ручные сбросы | Elle Sıfırlamalar | Lượt đặt lại thủ công |
-
-zh-CN uses 周 and zh-TW uses 週. Labels for other window lengths are whole phrases per unit in every
-locale (for example `{count} 天限额`), never a number glued to an English unit.

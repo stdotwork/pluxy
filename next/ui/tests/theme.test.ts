@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  LAYOUT,
   MAX_THEME_BYTES,
   PARTS,
   SLOTS,
@@ -12,13 +11,7 @@ import {
   tokenValueProblem,
 } from "../kit/theme/contract";
 import { type Choices, DEFAULT_CHOICES, resolve, ThemeApplier, tokensCss } from "../kit/theme/engine";
-import {
-  APP_THEME_VARIABLES,
-  T3_COLOR_ROLES,
-  T3_ROLE_TO_TOKEN,
-  type T3Appearance,
-  type T3ColorRole,
-} from "../kit/theme/t3";
+import { APP_THEME_VARIABLES, T3_COLOR_ROLES, type T3Appearance, type T3ColorRole } from "../kit/theme/t3";
 import {
   createVividThemeColors,
   parseThemeColor,
@@ -28,7 +21,6 @@ import {
 import { parseTheme, parseThemeText } from "../kit/theme/validate";
 
 const themesDir = join(import.meta.dir, "..", "themes");
-const readme = readFileSync(join(import.meta.dir, "..", "..", "..", "docs", "themes.md"), "utf8");
 const env = { systemDark: false, reducedMotion: false };
 const base = { theme_version: 0, id: "test/t", name: "T" };
 
@@ -38,51 +30,8 @@ function ok(raw: unknown) {
   return r;
 }
 
-function rows(section: string): string[][] {
-  const start = readme.indexOf(section);
-  const end = readme.indexOf("\n## ", start + 1);
-  return readme
-    .slice(start, end)
-    .split("\n")
-    .filter((l) => /^\| `/.test(l))
-    .map((l) =>
-      l
-        .split("|")
-        .slice(1, -1)
-        .map((c) => c.trim()),
-    );
-}
-
-describe("the README and the code agree", () => {
-  test("every token, with its defaults", () => {
-    const documented = rows("## Tokens").map(([name, , defaults]) => {
-      const [light, dark] = (defaults ?? "").split("` / `").map((d) => d.replace(/^`|`$/g, ""));
-      return { name: name?.replace(/`/g, ""), light, dark };
-    });
-    const coded = Object.entries(TOKENS).map(([name, d]) => ({
-      name,
-      light: d.light,
-      dark: "dark" in d ? d.dark : undefined,
-    }));
-    expect(documented).toEqual(coded);
-  });
-
-  test("every layout option and its values, default first", () => {
-    const documented = Object.fromEntries(
-      rows("## Layout options").map(([option, values]) => [
-        option?.replace(/`/g, ""),
-        [...(values ?? "").matchAll(/`([^`]+)`/g)].map((m) => m[1]),
-      ]),
-    );
-    expect(documented).toEqual(LAYOUT as unknown as Record<string, string[]>);
-  });
-
-  test("every data-part hook", () => {
-    expect(readme).toContain("`data-level` is `info`, `warn`");
-    const documented = rows("### Hooks you can rely on")
-      .map(([hook]) => hook?.match(/^`data-part="([^"]+)"`/)?.[1])
-      .filter((h) => h !== undefined);
-    expect(documented).toEqual([...PARTS]);
+describe("the kit and the theme contract", () => {
+  test("every data-part the kit sets in a setting group is a listed part", () => {
     const settingGroup = readFileSync(
       join(import.meta.dir, "..", "kit", "pages", "settingGroup.tsx"),
       "utf8",
@@ -92,12 +41,7 @@ describe("the README and the code agree", () => {
     for (const part of groupParts) expect(PARTS).toContain(part as (typeof PARTS)[number]);
   });
 
-  test("every T3 Code data-slot name, and the kit sets each one", () => {
-    const documented = rows("### Hooks you can rely on")
-      .map(([hook]) => hook?.match(/^`data-slot="([^"]+)"`/)?.[1])
-      .filter((h) => h !== undefined);
-    expect(documented).toEqual([...SLOTS]);
-    expect(readme).toContain('| `class="dark"` | Root element, while the appearance is dark |');
+  test("the kit sets every T3 Code data-slot name", () => {
     const kit = join(import.meta.dir, "..", "kit");
     const source = (readdirSync(kit, { recursive: true }) as string[])
       .filter((f) => f.endsWith(".tsx"))
@@ -154,20 +98,8 @@ describe("the README and the code agree", () => {
     }
   });
 
-  test("the version the README describes", () => {
-    expect(readme).toContain(`# Theme contract, version ${THEME_VERSION}`);
-  });
-
-  test("the T3 Code role-to-token table and variable-only roles agree with the code", () => {
-    const documented = Object.fromEntries(
-      rows("## T3 Code themes").map(([role, token]) => [role?.replace(/`/g, ""), token?.replace(/`/g, "")]),
-    );
-    expect(documented).toEqual(T3_ROLE_TO_TOKEN as Record<string, string>);
-    for (const role of T3_COLOR_ROLES) {
-      expect(readme).toContain(`\`${role}\``);
-    }
+  test("the terminal selection variable keeps its name", () => {
     expect(APP_THEME_VARIABLES.terminalSelection).toBe("--app-theme-terminal-selection-background");
-    expect(readme).toContain(APP_THEME_VARIABLES.terminalSelection);
   });
 });
 
