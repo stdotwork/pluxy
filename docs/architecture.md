@@ -102,15 +102,19 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   (`next/sdk/upstream_clients_test.go`) enforces it.
 - `sdk.NewClient` builds that client: the standard transport wrapped by `sdk.Upstream`. It follows
   a redirect only to the same origin (scheme, host without regard to case, and port, with 80 and 443
-  as the defaults), at most 5 times, and returns the 3xx reply otherwise, which `sdk.StatusError`
-  reports. `sdk.NoRedirects()` makes it follow none, for login and token requests. Only
-  `next/examples/oauth` uses it so far: the provider extensions still build their own clients and
-  redirect checks.
+  as the defaults). A redirect to another origin is refused and the 3xx reply is returned, which
+  `sdk.StatusError` reports; going past 5 same-origin redirects is an error. `sdk.NoRedirects()`
+  makes it follow none, for login and token requests. Only `next/examples/oauth` uses it so far: the
+  provider extensions still build their own clients and redirect checks.
 - `sdktest.CrossOriginRedirects` runs a credentialed client against a server that redirects to
-  another origin and fails if the credential arrives there.
-- `sdk.Redact(ctx, secret)` registers a secret a handler derived during a call. The SDK removes
-  registered secrets and the call's credential from every `Stream` event and every error a handler
-  returns, with `protocol.NewRedactor`, before it writes the frame.
+  another port, to another host on the same port (127.0.0.2) and from https to http on one host and
+  port, and fails if the credential arrives there.
+- `sdk.Redact(ctx, secret)` registers a secret a handler derived during a call. Before it writes a
+  frame, the SDK removes the registered secrets and the call's credential (a session turn's also the
+  session's), with `protocol.NewRedactor`, from what core's redactor covers in every `Stream` event
+  (error text and codes, raw data, response and call IDs, usage and the like; generated deltas and
+  item names are left as they are), from every error a handler returns, and from `Stream.Body`
+  pieces, including a secret cut between two pieces.
 - `sdk.RetryAfter` reads an upstream's `Retry-After`: seconds, fractions of a second or an HTTP
   date, at most `sdk.MaxRetryAfter`.
 - `sdk.StatusError` turns an upstream's non-2xx reply into the `*llm.Error`, with an option to

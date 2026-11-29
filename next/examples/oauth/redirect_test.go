@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"net/http"
 	"net/url"
 	"testing"
 
@@ -9,6 +11,15 @@ import (
 	"github.com/stdotwork/pluxy/next/sdk"
 	"github.com/stdotwork/pluxy/next/sdk/sdktest"
 )
+
+func trusting(send func(context.Context, sdktest.RedirectProbe) error) func(context.Context, sdktest.RedirectProbe) error {
+	return func(ctx context.Context, p sdktest.RedirectProbe) error {
+		trust := sdk.TuneTransport(func(t *http.Transport) { t.TLSClientConfig = &tls.Config{RootCAs: p.RootCAs} })
+		defer func(u, tc *http.Client) { upstream, tokenClient = u, tc }(upstream, tokenClient)
+		upstream, tokenClient = sdk.NewClient(trust), sdk.NewClient(sdk.NoRedirects(), trust)
+		return send(ctx, p)
+	}
+}
 
 func TestCredentialStaysOnTheOriginAcrossRedirects(t *testing.T) {
 	signedIn := func(secret string) *protocol.Credential {
@@ -40,6 +51,6 @@ func TestCredentialStaysOnTheOriginAcrossRedirects(t *testing.T) {
 			return requestError(ctx, f)
 		},
 	} {
-		t.Run(name, func(t *testing.T) { sdktest.CrossOriginRedirects(t, send) })
+		t.Run(name, func(t *testing.T) { sdktest.CrossOriginRedirects(t, trusting(send)) })
 	}
 }

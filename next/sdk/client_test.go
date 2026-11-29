@@ -2,6 +2,7 @@ package sdk
 
 import (
 	"context"
+	"crypto/tls"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/sdk/sdktest"
 )
 
 func TestSameOrigin(t *testing.T) {
@@ -30,6 +32,8 @@ func TestSameOrigin(t *testing.T) {
 		{"https://user:pass@api.example.test/a", "https://api.example.test/b", true},
 		{"http://[::1]:8080/a", "http://[::1]:8080/b", true},
 		{"https://api.example.test/a", "http://api.example.test/b", false},
+		{"https://api.example.test:8443/a", "http://api.example.test:8443/b", false},
+		{"http://127.0.0.1:8080/a", "http://127.0.0.2:8080/b", false},
 		{"http://api.example.test/a", "http://api.example.test:443/b", false},
 		{"https://api.example.test/a", "https://api.example.test:80/b", false},
 		{"https://api.example.test/a", "https://api.example.test:8443/b", false},
@@ -115,6 +119,23 @@ func TestNewClientRedirects(t *testing.T) {
 		if resp.StatusCode != http.StatusTemporaryRedirect {
 			t.Errorf("got %d, want the 307", resp.StatusCode)
 		}
+	})
+	t.Run("a credentialed request keeps its credential from another host, port and scheme", func(t *testing.T) {
+		sdktest.CrossOriginRedirects(t, func(ctx context.Context, p sdktest.RedirectProbe) error {
+			client := NewClient(TuneTransport(func(t *http.Transport) { t.TLSClientConfig = &tls.Config{RootCAs: p.RootCAs} }))
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.URL+"/v1", strings.NewReader(p.Secret))
+			if err != nil {
+				return err
+			}
+			req.Header.Set("Authorization", "Bearer "+p.Secret)
+			req.Header.Set("X-Api-Key", p.Secret)
+			req.Header.Set("Cookie", "session="+p.Secret)
+			resp, err := client.Do(req)
+			if err != nil {
+				return err
+			}
+			return resp.Body.Close()
+		})
 	})
 	t.Run("a loop stops after 5 redirects", func(t *testing.T) {
 		_, err := post(NewClient(), "/loop")
