@@ -620,9 +620,6 @@ func (s *State) quotaOut(a *Account, model string, now time.Time) (until time.Ti
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	keys := keysFor(a, model)
-	if b, ok := s.quotaLast(keys[:1], now); ok {
-		return b.until, b.window, b.reason, true
-	}
 	if b, ok := s.quotaLast(keys[:], now); ok {
 		return b.until, b.window, b.reason, true
 	}

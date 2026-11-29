@@ -1247,29 +1247,99 @@ func TestNearQuotaResetIsToldWithoutTheUsageLimitReply(t *testing.T) {
 func TestUsageLimitOnlyWhenEveryAccountQualifies(t *testing.T) {
 	quotaNoReset := fail(llm.Error{Code: llm.CodeQuota, Status: 429, Retryable: true, Scope: llm.ScopeCredential})
 	for _, tc := range []struct {
-		name string
-		mode string
-		a, b script
+		name   string
+		mode   string
+		a, b   script
+		serves bool
+		resets time.Duration
 	}{
-		{"retryable mode", QuotaRetryable, usageLimited(2 * time.Hour), usageLimited(2 * time.Hour)},
-		{"near reset", QuotaUsageLimit, usageLimited(2 * time.Hour), usageLimited(5 * time.Minute)},
-		{"one only rate-limited", QuotaUsageLimit, usageLimited(2 * time.Hour), rateLimited(2 * time.Hour)},
-		{"quota without a reset", QuotaUsageLimit, usageLimited(2 * time.Hour), quotaNoReset},
-		{"one serves", QuotaUsageLimit, usageLimited(2 * time.Hour), ok()},
+		{"retryable mode", QuotaRetryable, usageLimited(2 * time.Hour), usageLimited(2 * time.Hour), false, 0},
+		{"near reset", QuotaUsageLimit, usageLimited(2 * time.Hour), usageLimited(5 * time.Minute), false, 5 * time.Minute},
+		{"one only rate-limited", QuotaUsageLimit, usageLimited(2 * time.Hour), rateLimited(2 * time.Hour), false, 0},
+		{"quota without a reset", QuotaUsageLimit, usageLimited(2 * time.Hour), quotaNoReset, false, 0},
+		{"one serves", QuotaUsageLimit, usageLimited(2 * time.Hour), ok(), true, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t, Config{QuotaResponseMode: tc.mode, Strategy: StrategyFillFirst}, accts("a", "b")...)
 			h.on("a", tc.a)
 			h.on("b", tc.b)
+			start := h.now
 			for i := range 2 {
 				evs := h.run(h.req("m"))
-				if e := evs[0].Error; e != nil && e.UsageLimit != nil {
+				e := evs[0].Error
+				switch {
+				case tc.serves:
+					if e != nil {
+						t.Fatalf("request %d failed: %+v", i, e)
+					}
+					continue
+				case e == nil:
+					t.Fatalf("request %d succeeded, want an error", i)
+				case e.UsageLimit != nil:
 					t.Fatalf("request %d got the usage-limit reply: %+v", i, e.UsageLimit)
-				} else if e != nil && !e.QuotaResetsAt.IsZero() != (tc.name == "near reset") {
-					t.Errorf("request %d: quota reset %v", i, e.QuotaResetsAt)
+				}
+				if want := start.Add(tc.resets); tc.resets == 0 && !e.QuotaResetsAt.IsZero() || tc.resets != 0 && !e.QuotaResetsAt.Equal(want) {
+					t.Errorf("request %d: quota reset %v, want %v", i, e.QuotaResetsAt, want)
 				}
 			}
 		})
+	}
+}
+
+func TestUsageLimitSkipsBannedAccounts(t *testing.T) {
+	closed := fail(llm.Error{Code: llm.CodeAccountClosed, Status: 403, Retryable: true, Scope: llm.ScopeCredential, Message: "Your account has been suspended."})
+	chain := map[string][]Step{"m": {{Model: "m", Provider: "pluxy/codex"}, {Model: "m", Provider: "pluxy/openai-compatible"}}}
+	for _, tc := range []struct {
+		name  string
+		reset time.Duration
+		near  bool
+	}{
+		{"far reset", 3 * time.Hour, false},
+		{"near reset", 4 * time.Minute, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, Config{Strategy: StrategyFillFirst, Chains: chain},
+				Account{ID: "banned", Extension: "pluxy/codex"}, Account{ID: "quota", Extension: "pluxy/openai-compatible"})
+			h.on("banned", closed)
+			h.on("quota", usageLimited(tc.reset))
+			reset := h.now.Add(tc.reset)
+			for i := range 2 {
+				e := h.run(h.req("m"))[0].Error
+				if e == nil || e.Code != llm.CodeQuota || e.Status != 429 || !e.QuotaResetsAt.Equal(reset) || e.RetryAfterMS != tc.reset.Milliseconds() || (e.UsageLimit == nil) != tc.near {
+					t.Fatalf("request %d: %+v, want the quota error with the reset of the account that can still serve, a usage-limit reply unless near", i, e)
+				}
+				if u := e.UsageLimit; u != nil && (u.Provider != "openai-compatible" || !u.ResetsAt.Equal(reset)) {
+					t.Errorf("request %d: usage limit = %+v, want provider openai-compatible and the reset of the account that serves", i, u)
+				}
+			}
+		})
+	}
+}
+
+func TestEveryAccountBannedIsNotAUsageLimit(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, accts("a")...)
+	h.on("a", fail(llm.Error{Code: llm.CodeAccountClosed, Status: 403, Retryable: true, Scope: llm.ScopeCredential, Message: "Your account has been suspended."}))
+	for i := range 2 {
+		if e := h.run(h.req("m"))[0].Error; e == nil || e.UsageLimit != nil || !e.QuotaResetsAt.IsZero() || e.Code != llm.CodeAccountClosed {
+			t.Errorf("request %d: %+v, want the account-closed error without a reset", i, e)
+		}
+	}
+}
+
+func TestUsageLimitNamesATimeTheAccountCanTakeTheModel(t *testing.T) {
+	quota := func(scope string, d time.Duration) *llm.Error {
+		return &llm.Error{Code: llm.CodeQuota, Status: 429, Scope: scope, RetryAfterMS: d.Milliseconds(), ProviderCode: "usage_limit_reached", Message: "The usage limit has been reached"}
+	}
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, Account{ID: "a", Extension: "pluxy/codex"})
+	a := h.r.accounts[0]
+	h.r.state.failure(a, "gpt-x", 0, quota(llm.ScopeCredential, 4*time.Minute), h.now, 0)
+	h.r.state.failure(a, "gpt-x", 0, quota(llm.ScopeModel, 3*time.Hour), h.now, 0)
+	reset := h.now.Add(3 * time.Hour)
+	for i := range 2 {
+		e := h.run(h.req("gpt-x"))[0].Error
+		if e == nil || e.UsageLimit == nil || !e.QuotaResetsAt.Equal(reset) || !e.UsageLimit.ResetsAt.Equal(reset) || e.RetryAfterMS != (3*time.Hour).Milliseconds() {
+			t.Fatalf("request %d: %+v, want the usage-limit reply at the model block's 3h, not the credential quota's 4m", i, e)
+		}
 	}
 }
 
@@ -1335,8 +1405,11 @@ func TestQuotaOutFollowsTodaysPrecedence(t *testing.T) {
 		{"rate limit ends as late", []*llm.Error{quota(llm.ScopeModel, 2*time.Hour), limit(llm.ScopeModel, 2*time.Hour)}, 0},
 		{"endpoint limit ends as late", []*llm.Error{quota(llm.ScopeModel, 2*time.Hour), limit(llm.ScopeEndpoint, 2*time.Hour)}, 0},
 		{"endpoint cooldown ends last", []*llm.Error{quota(llm.ScopeModel, 2*time.Hour), limit(llm.ScopeEndpoint, 3*time.Hour)}, 0},
-		{"credential quota over a later model limit", []*llm.Error{quota(llm.ScopeCredential, 2*time.Hour), limit(llm.ScopeModel, 3*time.Hour)}, 2 * time.Hour},
-		{"credential quota over a later model quota", []*llm.Error{quota(llm.ScopeCredential, 2*time.Hour), quota(llm.ScopeModel, 3*time.Hour)}, 2 * time.Hour},
+		{"credential quota under a later model limit", []*llm.Error{quota(llm.ScopeCredential, 2*time.Hour), limit(llm.ScopeModel, 3*time.Hour)}, 0},
+		{"credential quota under a later model quota", []*llm.Error{quota(llm.ScopeCredential, 2*time.Hour), quota(llm.ScopeModel, 3*time.Hour)}, 3 * time.Hour},
+		{"credential quota under a later endpoint limit", []*llm.Error{quota(llm.ScopeCredential, 2*time.Hour), limit(llm.ScopeEndpoint, 3*time.Hour)}, 0},
+		{"credential quota over an earlier model quota", []*llm.Error{quota(llm.ScopeCredential, 3*time.Hour), quota(llm.ScopeModel, 2*time.Hour)}, 3 * time.Hour},
+		{"credential quota over an earlier model limit", []*llm.Error{quota(llm.ScopeCredential, 3*time.Hour), limit(llm.ScopeModel, 2*time.Hour)}, 3 * time.Hour},
 		{"credential limit as late as credential quota", []*llm.Error{quota(llm.ScopeCredential, 2*time.Hour), limit(llm.ScopeCredential, 2*time.Hour)}, 0},
 		{"no reset named", []*llm.Error{{Code: llm.CodeQuota, Scope: llm.ScopeModel}}, 0},
 	} {

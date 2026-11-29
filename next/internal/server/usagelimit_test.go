@@ -101,11 +101,15 @@ func TestNearQuotaResetReplies(t *testing.T) {
 	}
 }
 
-func TestNearQuotaResetOnWebSocketKeepsTheUpstreamError(t *testing.T) {
-	reset := time.Now().Add(4 * time.Minute)
-	e := &llm.Error{Code: llm.CodeQuota, Status: 429, ProviderCode: "usage_limit_reached", Message: "used up",
-		RetryAfterMS: (4 * time.Minute).Milliseconds(), QuotaResetsAt: reset,
-		Raw: json.RawMessage(`{"error":{"type":"usage_limit_reached","message":"The usage limit has been reached","plan_type":"plus"}}`)}
+type wsErrorMessage struct {
+	Status  int               `json:"status"`
+	Headers map[string]string `json:"headers"`
+	Error   map[string]any    `json:"error"`
+	raw     []byte
+}
+
+func sendWebSocketError(t *testing.T, e *llm.Error) wsErrorMessage {
+	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, err := websocket.Accept(w, r, nil)
 		if err != nil {
@@ -127,16 +131,40 @@ func TestNearQuotaResetOnWebSocketKeepsTheUpstreamError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var m struct {
-		Status  int               `json:"status"`
-		Headers map[string]string `json:"headers"`
-		Error   map[string]any    `json:"error"`
-	}
+	var m wsErrorMessage
 	if err := json.Unmarshal(data, &m); err != nil {
 		t.Fatal(err)
 	}
+	m.raw = data
+	return m
+}
+
+func TestNearQuotaResetOnWebSocketKeepsTheUpstreamError(t *testing.T) {
+	reset := time.Now().Add(4 * time.Minute)
+	e := &llm.Error{Code: llm.CodeQuota, Status: 429, ProviderCode: "usage_limit_reached", Message: "used up",
+		RetryAfterMS: (4 * time.Minute).Milliseconds(), QuotaResetsAt: reset,
+		Raw: json.RawMessage(`{"error":{"type":"usage_limit_reached","message":"The usage limit has been reached","plan_type":"plus"}}`)}
+	m := sendWebSocketError(t, e)
 	if m.Status != 429 || m.Headers["Retry-After"] != "240" || m.Error["plan_type"] != "plus" ||
 		m.Error["resets_at"] != float64(reset.Unix()) || m.Error["reset_seconds"] != 240.0 {
-		t.Errorf("message = %s, want the upstream's error with the reset and Retry-After 240", data)
+		t.Errorf("message = %s, want the upstream's error with the reset and Retry-After 240", m.raw)
+	}
+}
+
+func TestQuotaResetOnWebSocketLeavesRetryAfterOutWhenWaitingCannotHelp(t *testing.T) {
+	at := time.Now()
+	reset := at.Add(4 * time.Minute)
+	e := &llm.Error{Code: llm.CodeQuota, Status: 429, ProviderCode: "usage_limit_reached", Message: "used up",
+		RetryAfterMS: (4 * time.Minute).Milliseconds(), QuotaResetsAt: reset,
+		Exhausted: &llm.Exhausted{At: at, Until: at.Add(3 * time.Hour)},
+		Raw:       json.RawMessage(`{"error":{"type":"usage_limit_reached","message":"The usage limit has been reached"}}`)}
+	m := sendWebSocketError(t, e)
+	if _, ok := m.Headers["Retry-After"]; ok || m.Headers["X-Should-Retry"] != "false" {
+		t.Errorf("message = %s, want no Retry-After and X-Should-Retry false, as over HTTP, when no account serves for hours", m.raw)
+	}
+	w := httptest.NewRecorder()
+	chatFormat.writeError(w, e)
+	if w.Header().Get("Retry-After") != "" || w.Header().Get("X-Should-Retry") != "false" {
+		t.Errorf("HTTP headers = %v, want the same rule as the WebSocket", w.Header())
 	}
 }
