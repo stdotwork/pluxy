@@ -524,7 +524,9 @@ const (
 	CodeExtensionProtocol    = "extension_protocol"
 	CodeExtensionUnavailable = "extension_unavailable"
 	// CodeExtensionTimeout: the extension sent core nothing at all on a call for longer than
-	// it promised to (as long as the account's timeouts let the upstream stay quiet, plus a minute).
+	// it promised to (as long as the account's timeouts let the upstream stay quiet, plus a minute),
+	// or it did not finish a login, refresh, models, check or quota call within core's own limit
+	// for that call (for a login, also within its caller's deadline).
 	CodeExtensionTimeout = "extension_timeout"
 )
 
