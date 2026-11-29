@@ -472,7 +472,8 @@ func (g *Managed) crashed(reason string, ran time.Duration) {
 	if ran >= g.policy.StableAfter {
 		g.ranStable()
 	}
-	g.crashes = append(slices.DeleteFunc(g.crashes, func(at time.Time) bool { return now.Sub(at) >= g.policy.StableAfter }), now)
+	g.forgetOldCrashes(now)
+	g.crashes = append(g.crashes, now)
 	g.lastErr = reason
 	if g.retired || g.draining {
 		g.state = StateStopped
@@ -490,6 +491,13 @@ func (g *Managed) crashed(reason string, ran time.Duration) {
 }
 
 func (g *Managed) ranStable() { g.crashes, g.cooldowns = nil, 0 }
+
+func (g *Managed) forgetOldCrashes(now time.Time) {
+	if g.ext != nil && now.Sub(g.startedAt) >= g.policy.StableAfter {
+		g.ranStable()
+	}
+	g.crashes = slices.DeleteFunc(g.crashes, func(at time.Time) bool { return now.Sub(at) >= g.policy.StableAfter })
+}
 
 func (g *Managed) quarantine(now time.Time) {
 	cooldown := doubled(g.policy.RestartBackoffMax, g.cooldowns, max(g.policy.StableAfter, g.policy.RestartBackoffMax))
@@ -645,6 +653,7 @@ type Status struct {
 func (g *Managed) Status() Status {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	g.forgetOldCrashes(time.Now())
 	s := Status{ID: g.manifest.ID, Version: g.manifest.Version, Generation: g.generation, State: g.state,
 		Restarts: g.restarts, Crashes: len(g.crashes), LastError: g.lastErr, ActiveRequests: g.calls}
 	if g.ext != nil {

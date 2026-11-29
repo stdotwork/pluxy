@@ -3,9 +3,6 @@
 package host
 
 import (
-	"errors"
-	"io/fs"
-	"os"
 	"os/exec"
 	"sync"
 	"syscall"
@@ -30,7 +27,7 @@ func (t *processTree) attach(cmd *exec.Cmd) error {
 func (t *processTree) kill() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.pgid > 0 {
+	if t.pgid > 1 && t.pgid != syscall.Getpgrp() {
 		_ = syscall.Kill(-t.pgid, syscall.SIGKILL)
 	}
 }
@@ -40,13 +37,4 @@ func (t *processTree) release() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.pgid = 0
-}
-
-func ownedByMe(fi fs.FileInfo) bool {
-	st, ok := fi.Sys().(*syscall.Stat_t)
-	return ok && int(st.Uid) == os.Getuid()
-}
-
-func refused(err error) bool {
-	return errors.Is(err, syscall.ECONNREFUSED)
 }

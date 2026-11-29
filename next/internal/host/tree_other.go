@@ -2,10 +2,7 @@
 
 package host
 
-import (
-	"io/fs"
-	"os/exec"
-)
+import "os/exec"
 
 type processTree struct{}
 
@@ -16,7 +13,3 @@ func (t *processTree) attach(*exec.Cmd) error { return nil }
 func (t *processTree) kill() {}
 
 func (t *processTree) release() {}
-
-func ownedByMe(fs.FileInfo) bool { return false }
-
-func refused(error) bool { return false }

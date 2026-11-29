@@ -246,9 +246,15 @@ Core closes the extension's stdin to ask it to stop. The extension stops accepti
 calls it is running and exits. Core starts each program in a process group of its own (on
 Windows, a job object) and kills the whole group if the program is still running 5 seconds later.
 Once the program has exited, for any reason, core also kills what is left in its group, so the
-processes it started end with it; one that moves itself to another process group or session does
-not. Stdin also closes when core itself dies, so an extension that follows this rule never outlives its
-core.
+processes it started end with it. On Unix a process that moves itself to another process group or
+session (`setsid`, `setpgid`) does not end with it; on Windows the job still holds it. Stdin also closes when
+core itself dies, so an extension that follows this rule never outlives its core.
+
+Core removes the folder of `PLUXY_SOCKET` when the program exits. When core itself is killed
+first, the folder stays. On Unix, the first time core starts an extension, it removes such
+folders from the temporary folder: those named `pluxy-ext-` and digits, owned by the same user,
+last changed more than an hour ago, and with no socket in them or a socket that refuses a
+connection. On Windows it removes none yet: it cannot check a folder's owner there.
 
 A program must not count on a long life. Core stops a program that has had no calls for a while
 and starts it again for the next call. When a new version of an extension is installed, core
