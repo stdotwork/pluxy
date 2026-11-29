@@ -21,6 +21,7 @@ folder is named.
 | `next/extensions/` | The provider extensions: `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai` |
 | `next/management` | The management API's Go types and client |
 | `next/wirecase` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names |
+| `next/bounded` | `bounded.ReadAll`: reads a body up to a limit and reports a larger one |
 | `next/secret` | `secret.Value`: a key or token that printing and logging show as `[redacted]` and that encoding refuses |
 | `next/conformance` | The extension conformance kit |
 | `next/corpus` | The differential test corpus ([design/corpus.md](design/corpus.md)) |
@@ -53,7 +54,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `pages` | Serves extension pages on a separate origin |
 | `panel` | Embeds the built web panel (`next/internal/panel/dist`, built by `go generate ./internal/panel`) |
 | `home` | Finds pluxy's home folder |
-| `private` | Files and folders only the user can read, on Unix and Windows |
+| `private` | Files and folders only the user can read, on Unix and Windows, and the atomic file write (`Write`, `WritePath`) |
 | `secretshapes` | The table of secret shapes both redactors are tested against |
 | `tokenest` | Core's own token count estimate |
 | `proxyurl`, `upheader` | Validation of outbound proxy URLs and upstream headers |
