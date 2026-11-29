@@ -1,0 +1,56 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/apt-install
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ci
+    groups:
+      github-actions:
+        patterns:
+          - '*'
+  - package-ecosystem: gomod
+    directory: /next
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore(next)
+    groups:
+      gomod:
+        patterns:
+          - '*'
+  - package-ecosystem: cargo
+    directories:
+      - /next/app/src-tauri
+      - /next/app-tools
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore(next)
+    groups:
+      cargo:
+        patterns:
+          - '*'
+  - package-ecosystem: bun
+    directories:
+      - /next/ui
+      - /next/app
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore(next)
+    groups:
+      bun:
+        patterns:
+          - '*'

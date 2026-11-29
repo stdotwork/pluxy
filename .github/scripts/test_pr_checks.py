@@ -237,6 +237,23 @@ class CommandTest(unittest.TestCase):
     def test_body_command_fails_on_a_missing_body(self):
         self.assertEqual(self.run_command("body", ["next/internal/cred/store.go"]).returncode, 1)
 
+    def test_body_command_skips_a_dependabot_pr_without_a_body(self):
+        done = self.run_command("body", ["next/go.mod"], PR_AUTHOR="dependabot[bot]", PR_BODY="Bumps x from 1 to 2.")
+        self.assertEqual(done.returncode, 0)
+        self.assertIn("not checked", done.stdout)
+
+    def test_body_command_still_checks_other_authors(self):
+        for author in ("someone", "dependabot", "dependabot[bot]-fork", "Dependabot[bot]", ""):
+            with self.subTest(author=author):
+                done = self.run_command("body", ["next/go.mod"], PR_AUTHOR=author, PR_BODY="Bumps x from 1 to 2.")
+                self.assertEqual(done.returncode, 1)
+
+    def test_review_command_still_applies_to_a_dependabot_pr(self):
+        files = ["next/protocol/frame.go"]
+        done = self.run_command("review", files, PR_AUTHOR="dependabot[bot]", PR_LABELS="[]")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("next/protocol/frame.go", done.stdout)
+
     def test_review_command_fails_without_label_and_passes_with_it(self):
         files = ["next/protocol/frame.go"]
         bad = self.run_command("review", files, PR_LABELS=json.dumps(["full-ci"]))
