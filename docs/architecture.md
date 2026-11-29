@@ -168,6 +168,14 @@ match.
 - A failure before the reply starts moves to another account only when the extension marks it
   retry-safe. A 401 on a sign-in account first renews the credential and retries once. A prompt over
   the context window fails that request alone and blocks nothing.
+- A silent upstream or extension does not hold a request while another account is free. Before the
+  first reply byte, each of these ends the attempt retry-safe, and a request moves on once after a
+  timeout: `header_ms` (for a request that is not streamed too, when it is set), `idle_ms` when no
+  body byte has arrived yet, `total_ms` when no response headers have arrived yet, and, for an
+  extension that reports protocol minor 38, `header_ms` plus 5 seconds without any frame from the
+  extension (`next/internal/host/watchdog.go`). The SDK sends the error of an attempt its own timer
+  cut as `extension_timeout`, whatever the handler returned, so route counts it as a timeout. After
+  the first byte nothing moves: the reply ends with the error.
 - Replies carry `X-CPA-TRACE-ID` and, unless `routing.explain` is off, `X-Pluxy-Account`,
   `X-Pluxy-Provider`, `X-Pluxy-Model` and `X-Pluxy-Attempts`; errors carry `tried` and `left_out`.
 - Credentials: `next/internal/cred`. One core holds a credentials folder at a time, through its
