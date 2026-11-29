@@ -21,7 +21,7 @@ var (
 	}
 	secretFieldSuffixes = []string{
 		"token", "secret", "secrets", "password", "passwords", "passwd", "apikey", "secretkey", "privatekey",
-		"secretaccesskey", "passphrase", "authorization", "cookie", "cookies", "credentials", "signature", "jwt",
+		"secretaccesskey", "passphrase", "authorization", "cookie", "cookies", "signature", "jwt",
 	}
 	spellingWords = []string{"value", "pem", "der", "data", "raw", "b64", "base64", "hex", "str", "string", "text", "bytes"}
 )
