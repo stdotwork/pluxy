@@ -99,3 +99,52 @@ func TestReaderLimitIsPerEvent(t *testing.T) {
 		t.Fatalf("data = %q, want %q", ev.Data, "ok")
 	}
 }
+
+func TestReaderSkipsALeadingByteOrderMark(t *testing.T) {
+	r := NewReader(iotest.OneByteReader(strings.NewReader("\ufeffdata: a\n\ndata: \ufeffb\n\n")))
+	for i, want := range []string{"a", "\ufeffb"} {
+		got, err := r.Next()
+		if err != nil {
+			t.Fatalf("event %d: %v", i, err)
+		}
+		if got.Data != want {
+			t.Fatalf("event %d data = %q, want %q", i, got.Data, want)
+		}
+	}
+}
+
+func TestReaderKeepsAnEventWhoseLinesEndedBeforeEOF(t *testing.T) {
+	for _, stream := range []string{"data: a\n", "data: a\r\n", "data: a\r"} {
+		r := NewReader(iotest.OneByteReader(strings.NewReader(stream)))
+		got, err := r.Next()
+		if err != nil || got.Data != "a" {
+			t.Fatalf("%q: event = %+v, %v; want data a", stream, got, err)
+		}
+		if _, err := r.Next(); err != io.EOF {
+			t.Fatalf("%q: after the event err = %v, want io.EOF", stream, err)
+		}
+	}
+}
+
+func TestWriteJSONRefusesANameThatWouldStartAnotherEvent(t *testing.T) {
+	for _, name := range []string{"ping\n\nevent: message_stop", "a\rb", "a b", "a:b", "é"} {
+		var out strings.Builder
+		if err := WriteJSON(&out, name, []byte(`{}`)); err == nil || out.Len() > 0 {
+			t.Errorf("WriteJSON(%q) wrote %q, err %v; want an error and nothing written", name, out.String(), err)
+		}
+	}
+	var out strings.Builder
+	if err := WriteJSON(&out, "response.output_text.delta", []byte("{\n  \"a\": 1\n}")); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := out.String(), "event: response.output_text.delta\ndata: {\"a\":1}\n\n"; got != want {
+		t.Errorf("wrote %q, want %q", got, want)
+	}
+	out.Reset()
+	if err := WriteJSON(&out, "", []byte(`{"a": 1}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := out.String(), "data: {\"a\":1}\n\n"; got != want {
+		t.Errorf("wrote %q, want %q", got, want)
+	}
+}

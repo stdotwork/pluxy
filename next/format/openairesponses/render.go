@@ -15,7 +15,9 @@ import (
 
 	"github.com/stdotwork/pluxy/next/format/internal/clienttools"
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
+	"github.com/stdotwork/pluxy/next/format/internal/replysize"
 	"github.com/stdotwork/pluxy/next/format/openaichat"
+	"github.com/stdotwork/pluxy/next/format/sse"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
@@ -51,20 +53,6 @@ func upstreamEvent(raw json.RawMessage) string {
 		return e.Type
 	}
 	return ""
-}
-
-func writeEvent(w io.Writer, typ string, data []byte) error {
-	var buf bytes.Buffer
-	buf.Grow(len(data) + len(typ) + 16)
-	buf.WriteString("event: ")
-	buf.WriteString(typ)
-	buf.WriteString("\ndata: ")
-	if err := json.Compact(&buf, data); err != nil {
-		return err
-	}
-	buf.WriteString("\n\n")
-	_, err := w.Write(buf.Bytes())
-	return err
 }
 
 type item struct {
@@ -459,7 +447,7 @@ func (s *StreamWriter) out(typ string, data []byte) error {
 		}
 		return s.send(typ, buf.Bytes())
 	}
-	return writeEvent(s.w, typ, data)
+	return sse.WriteJSON(s.w, typ, data)
 }
 
 func (s *StreamWriter) emit(typ string, fields obj) error {
@@ -552,6 +540,10 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 			raw = ev.Error.Raw
 		}
 		if typ := upstreamEvent(raw); typ != "" {
+			if !sse.ValidName(typ) {
+				s.b.lose("events", "an upstream event whose type is not an event name")
+				return nil
+			}
 			switch typ {
 			case "response.completed", "response.incomplete", "response.failed", "error":
 				s.ended = true
@@ -824,7 +816,7 @@ func (c *CustomCallCheck) Check(ev llm.Event) error {
 type Aggregator struct {
 	b     *builder
 	final json.RawMessage
-	size  int
+	meter replysize.Meter
 }
 
 func NewAggregator(req llm.Request) *Aggregator {
@@ -835,29 +827,35 @@ func (a *Aggregator) Losses() []llm.Loss { return a.b.losses }
 
 func (a *Aggregator) Add(ev llm.Event) {
 	b := a.b
-	a.size += len(ev.Delta)
+	a.meter.Built(replysize.Text(ev.Delta))
 	switch ev.Type {
 	case llm.EventResponseStart:
 		b.start(ev.Response)
-		a.size += len(b.id)
+		a.meter.Built(replysize.Text(b.id))
 		if b.upFormat == format {
-			a.final = finalResponse(ev.Raw)
+			a.setFinal(finalResponse(ev.Raw))
 		}
 	case llm.EventItemStart:
 		it := b.open(ev.Index, ev.Item)
-		a.size += len(it.id) + len(ev.Item.CallID) + len(ev.Item.Name) + itemOverhead
+		a.meter.Built(replysize.Text(it.id) + replysize.Text(ev.Item.CallID) + replysize.Text(ev.Item.Name) + itemOverhead)
 	case llm.EventTextDelta, llm.EventReasoningDelta, llm.EventToolInputDelta:
-		b.items[ev.Index].text.WriteString(ev.Delta)
+		if it := b.items[ev.Index]; it != nil {
+			it.text.WriteString(ev.Delta)
+		}
 	case llm.EventItemEnd:
-		b.items[ev.Index].done = b.deliverable(b.items[ev.Index])
+		it := b.items[ev.Index]
+		if it == nil {
+			return
+		}
+		it.done = b.deliverable(it)
 		if ev.Opaque != nil {
-			b.items[ev.Index].opaque = ev.Opaque.Data
-			a.size += len(ev.Opaque.Data)
+			it.opaque = ev.Opaque.Data
+			a.meter.Built(replysize.Text(ev.Opaque.Data))
 		}
 		if len(ev.Citations) > 0 {
-			b.items[ev.Index].citations = ev.Citations
+			it.citations = ev.Citations
 			for _, c := range ev.Citations {
-				a.size += len(c.URL) + len(c.Title) + 48
+				a.meter.Built(replysize.Text(c.URL) + replysize.Text(c.Title) + 48)
 			}
 		}
 	case llm.EventMedia:
@@ -871,9 +869,9 @@ func (a *Aggregator) Add(ev llm.Event) {
 	case llm.EventNative:
 		if it, added, consumed := b.searchEvent(ev.Raw); consumed {
 			if added {
-				a.size += len(it.id) + itemOverhead
+				a.meter.Built(replysize.Text(it.id) + itemOverhead)
 			}
-			a.size += len(ev.Raw)
+			a.meter.Built(replysize.JSON(ev.Raw))
 		} else if b.upFormat != format {
 			b.lose("choices", "reply data in "+b.upFormat+" with no place in a Response")
 		}
@@ -890,21 +888,28 @@ func (a *Aggregator) Add(ev llm.Event) {
 			}
 		}
 		b.endSearches()
-		if f := finalResponse(ev.Raw); b.upFormat == format && f != nil {
-			a.final = f
+		if b.upFormat == format {
+			a.setFinal(finalResponse(ev.Raw))
 		}
 		if ev.Finish != nil {
-			a.size += len(ev.Finish.RawReason)
+			a.meter.Built(replysize.Text(ev.Finish.RawReason))
 		}
 		if ev.Usage != nil {
-			a.size += len(ev.Usage.Raw)
+			a.meter.Built(replysize.JSON(ev.Usage.Raw))
 		}
+	}
+}
+
+func (a *Aggregator) setFinal(f json.RawMessage) {
+	if f != nil {
+		a.final = f
+		a.meter.Verbatim(len(f))
 	}
 }
 
 const itemOverhead = len(`{"id":"","type":"function_call","status":"completed","call_id":"","name":"","arguments":""},`)
 
-func (a *Aggregator) Size() int { return a.size + len(a.final) + a.b.lossSize }
+func (a *Aggregator) Size() int { return a.meter.Size() + a.b.lossSize }
 
 func finalResponse(raw json.RawMessage) json.RawMessage {
 	m := rawjson.Object(raw)
