@@ -3,12 +3,12 @@ package sdk
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -166,7 +166,7 @@ func APIKeyLogin(ctx context.Context, call LoginCall, probe KeyProbe, classify K
 		return nil, fail(&llm.Error{Code: llm.CodeUnavailable, Message: "could not reach " + cfg.service + ": " + err.Error(), Scope: llm.ScopeEndpoint}, !sent())
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxKeyReply))
+	body, err := bounded.ReadAll(resp.Body, maxKeyReply)
 	if err != nil {
 		if parent.Err() != nil {
 			return nil, parent.Err()

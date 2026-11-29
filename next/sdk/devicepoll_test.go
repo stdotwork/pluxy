@@ -651,3 +651,13 @@ func TestPollDeviceSendsThePollWithTheCallsContext(t *testing.T) {
 		}
 	})
 }
+
+func TestPollDeviceRefusesAnOversizeReply(t *testing.T) {
+	base, polls := pollServer(t, pollReply{status: 200, body: `{"access_token":"` + strings.Repeat("a", maxPollReply) + `"}`})
+	var w waitLog
+	g, err := PollDevice(context.Background(), devicePoll(base, &w))
+	var e *llm.Error
+	if g != nil || !errors.As(err, &e) || !strings.Contains(e.Message, "larger than 1048576 bytes") || e.Retryable || polls.Load() != 1 {
+		t.Errorf("grant %v, err %v after %d polls; want one poll ending with an error naming the size limit", g, err, polls.Load())
+	}
+}

@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -158,8 +158,11 @@ func PollDevice(ctx context.Context, p DevicePoll) (*protocol.Grant, error) {
 		resp, err := client.Do(req)
 		var body []byte
 		if err == nil {
-			body, err = io.ReadAll(io.LimitReader(resp.Body, maxPollReply))
+			body, err = bounded.ReadAll(resp.Body, maxPollReply)
 			resp.Body.Close()
+		}
+		if errors.Is(err, bounded.ErrTooLarge) {
+			return nil, fail(&llm.Error{Code: llm.CodeUnavailable, Message: service + "'s reply is " + err.Error(), Scope: llm.ScopeEndpoint})
 		}
 		if err != nil {
 			if ctx.Err() != nil {
