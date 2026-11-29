@@ -27,8 +27,6 @@ import (
 	"github.com/stdotwork/pluxy/next/sdk/payload"
 )
 
-// waitDelay bounds how long collecting an exited program waits for a child process of it that
-// holds its stdout or stderr open.
 const waitDelay = time.Second
 
 const maxHandshakeLine = 4096
@@ -60,10 +58,12 @@ type Extension struct {
 	dir      string
 	exited   chan struct{}
 	waitErr  error
+	tree     processTree
 	calls    atomic.Uint64
 	stopOnce sync.Once
 	held     held
 	out      output
+	redact   redactors
 
 	startTook time.Duration
 }
@@ -176,6 +176,50 @@ func (e *Extension) holdSettings(a protocol.Account) *protocol.Credential {
 	return c
 }
 
+type redactors struct {
+	mu sync.Mutex
+	by map[string]keyedRedactor
+}
+
+type keyedRedactor struct {
+	creds []*protocol.Credential
+	r     *protocol.Redactor
+}
+
+func (k keyedRedactor) holds(cs []*protocol.Credential) bool {
+	return slices.EqualFunc(k.creds, cs, func(a, b *protocol.Credential) bool {
+		return a == nil && b == nil || a != nil && b != nil && sameCredential(a, b)
+	})
+}
+
+func (e *Extension) redactorFor(slot string, cs ...*protocol.Credential) *protocol.Redactor {
+	e.redact.mu.Lock()
+	k, ok := e.redact.by[slot]
+	e.redact.mu.Unlock()
+	if ok && k.holds(cs) {
+		return k.r
+	}
+	k = keyedRedactor{creds: make([]*protocol.Credential, len(cs)), r: protocol.NewRedactor(cs...)}
+	for i, c := range cs {
+		if c != nil {
+			cc := *c
+			cc.Data = slices.Clone(c.Data)
+			k.creds[i] = &cc
+		}
+	}
+	e.redact.mu.Lock()
+	if e.redact.by == nil {
+		e.redact.by = map[string]keyedRedactor{}
+	}
+	e.redact.by[slot] = k
+	e.redact.mu.Unlock()
+	return k.r
+}
+
+func (e *Extension) accountRedactor(account protocol.Account, proxy *protocol.Credential) *protocol.Redactor {
+	return e.redactorFor("account "+account.ID, append(e.holdAccount(account), proxy)...)
+}
+
 func (h *held) String(s string) string {
 	h.mu.Lock()
 	r := h.redact
@@ -211,11 +255,12 @@ func Start(manifestPath string, opts Options) (*Extension, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir, err := os.MkdirTemp("", "pluxy-ext-")
+	sweepOnce(os.TempDir())
+	dir, err := os.MkdirTemp("", extDirPrefix)
 	if err != nil {
 		return nil, err
 	}
-	e := &Extension{manifest: m, opts: opts, dir: dir, socket: dir + string(os.PathSeparator) + "ext.sock", exited: make(chan struct{})}
+	e := &Extension{manifest: m, opts: opts, dir: dir, socket: dir + string(os.PathSeparator) + extSocket, exited: make(chan struct{})}
 	deadline, err := e.start(prog)
 	if err != nil {
 		os.RemoveAll(dir)
@@ -233,8 +278,6 @@ func (e *Extension) abort() {
 	<-e.exited
 }
 
-// A new program a virus scanner reads first can take longer than the limit to start, and the start
-// itself cannot be stopped.
 func (e *Extension) start(prog string) (time.Time, error) {
 	began := time.Now()
 	versions := make([]string, len(e.opts.Versions))
@@ -266,6 +309,7 @@ func (e *Extension) start(prog string) (time.Time, error) {
 	e.out = output{w: e.opts.Log, held: &e.held, prefix: "[" + e.manifest.ID + "] "}
 	cmd.Stderr = &lineLogger{out: &e.out, prefix: "[" + e.manifest.ID + "] "}
 	cmd.WaitDelay = waitDelay
+	e.tree.prepare(cmd)
 	if e.opts.beforeProgramStart != nil {
 		e.opts.beforeProgramStart()
 	}
@@ -273,6 +317,9 @@ func (e *Extension) start(prog string) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("starting extension %s: %w", e.manifest.ID, err)
 	}
 	e.cmd, e.stdin = cmd, stdin
+	if err := e.tree.attach(cmd); err != nil {
+		e.out.core(fmt.Sprintf("its child processes are not stopped with it: %v", err))
+	}
 	e.startTook = time.Since(began)
 	deadline := time.Now().Add(e.opts.StartTimeout)
 
@@ -289,6 +336,7 @@ func (e *Extension) start(prog string) (time.Time, error) {
 	}()
 	go func() {
 		e.waitErr = cmd.Wait()
+		e.tree.release()
 		close(e.exited)
 		os.RemoveAll(e.dir)
 	}()
@@ -334,7 +382,6 @@ func (e *Extension) start(prog string) (time.Time, error) {
 				handshake = "not readable, stdout closed"
 			}
 		default:
-			// The reader may hold part of a line it has read; only what is still in the pipe shows.
 			if f, ok := stdout.(*os.File); ok {
 				if n, ok := unreadBytes(f); ok && n > 0 {
 					handshake = fmt.Sprintf("not read, %d bytes waiting in its stdout", n)
@@ -447,6 +494,7 @@ func (e *Extension) PID() int {
 }
 
 func (e *Extension) Kill() {
+	e.tree.kill()
 	if e.cmd != nil && e.cmd.Process != nil {
 		_ = e.cmd.Process.Kill()
 	}
@@ -567,7 +615,7 @@ func (e *Extension) call(ctx context.Context, op string, account protocol.Accoun
 	lost = append(lost, candLost...)
 	req = downgradeWebSearch(e.info.ProtocolMinor, req)
 	req = downgradeCodeExecution(e.info.ProtocolMinor, req)
-	redact := protocol.NewRedactor(append(e.holdAccount(account), proxy)...)
+	redact := e.accountRedactor(account, proxy)
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, "unix", e.socket)
 	if err != nil {
@@ -743,6 +791,14 @@ func (s *Stream) readError(err error) *llm.Error {
 		return redacted(s.redact, &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("extension %s sent a bad frame: %v", s.ext.manifest.ID, err)})
 	}
 	return &llm.Error{Code: llm.CodeExtensionCrashed, Message: fmt.Sprintf("extension %s ended the call without finishing it", s.ext.manifest.ID)}
+}
+
+func (s *Stream) whenClosed(f func()) {
+	if s.closed.Load() {
+		f()
+		return
+	}
+	s.onClose = f
 }
 
 func (s *Stream) Close() {
