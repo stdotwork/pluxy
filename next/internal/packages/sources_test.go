@@ -107,21 +107,26 @@ func TestDownloadRefusesMoreThanListed(t *testing.T) {
 	arc := archive(t, good())
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/index.json":
+		case "/length/index.json", "/chunked/index.json":
 			_ = json.NewEncoder(w).Encode(indexFor(arc, "ext.tar.gz"))
-		case "/ext.tar.gz":
+		case "/length/ext.tar.gz":
 			w.Header().Set("Content-Length", strconv.Itoa(len(arc)+1))
+			_, _ = w.Write(append(arc, 0))
+		case "/chunked/ext.tar.gz":
+			w.(http.Flusher).Flush()
 			_, _ = w.Write(append(arc, 0))
 		}
 	}))
 	t.Cleanup(srv.Close)
-	in, root := installer(t, srv.URL+"/index.json")
-	in.Client = srv.Client()
-	_, err := in.Fetch(context.Background(), byName("test/ext"))
-	if !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "the archive is more than "+strconv.Itoa(len(arc))+" bytes") {
-		t.Errorf("error = %v; want a refusal naming the listed size", err)
+	for _, name := range []string{"length", "chunked"} {
+		in, root := installer(t, srv.URL+"/"+name+"/index.json")
+		in.Client = srv.Client()
+		_, err := in.Fetch(context.Background(), byName("test/ext"))
+		if !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "the archive is more than "+strconv.Itoa(len(arc))+" bytes") {
+			t.Errorf("%s: error = %v; want a refusal naming the listed size", name, err)
+		}
+		nothingInstalled(t, root)
 	}
-	nothingInstalled(t, root)
 }
 
 func TestUploadCapAndChecks(t *testing.T) {

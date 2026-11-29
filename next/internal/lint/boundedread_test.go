@@ -95,7 +95,6 @@ var boundedreadAllowed = map[string]int{
 	"internal/core/setupimport.go":                      1,
 	"internal/host/contributes.go":                      1,
 	"internal/legacy/auth.go":                           1,
-	"internal/packages/registry.go":                     1,
 	"internal/pages/pages.go":                           1,
 	"management/client.go":                              1,
 }
