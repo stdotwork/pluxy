@@ -22,13 +22,21 @@ type Manifest struct {
 	ManifestVersion int               `json:"manifest_version"`
 	ID              string            `json:"id"`
 	Version         string            `json:"version"`
+	Title           string            `json:"title,omitempty"`
+	Summary         string            `json:"summary,omitempty"`
+	Kind            string            `json:"kind,omitempty"`
 	Protocol        []int             `json:"protocol"`
 	Programs        map[string]string `json:"programs"`
+	Requires        json.RawMessage   `json:"requires,omitempty"`
+	Permissions     []string          `json:"permissions,omitempty"`
+	Contributes     json.RawMessage   `json:"contributes,omitempty"`
 	UI              *UI               `json:"ui,omitempty"`
 	Config          *ConfigSection    `json:"config,omitempty"`
 	App             json.RawMessage   `json:"app,omitempty"`
 
-	dir string
+	dir         string
+	requires    Requirements
+	contributes Contributions
 }
 
 const UIVersion = 0
@@ -147,14 +155,24 @@ func LoadManifest(path string) (*Manifest, error) {
 }
 
 func (m *Manifest) validate() error {
-	if m.ManifestVersion != 0 && m.ManifestVersion != 1 {
-		return fmt.Errorf("manifest_version %d is not supported", m.ManifestVersion)
+	if m.ManifestVersion < 0 || m.ManifestVersion > ManifestVersion {
+		return fmt.Errorf("manifest_version %d is not supported (this core reads 0 to %d)", m.ManifestVersion, ManifestVersion)
 	}
 	if !idPattern.MatchString(m.ID) {
 		return fmt.Errorf("id %q is not of the form publisher/name", m.ID)
 	}
 	if !ValidVersion(m.Version) {
 		return fmt.Errorf("version %q is not 1 to 64 letters, digits, '.', '+', '_' and '-' starting with a letter or digit", m.Version)
+	}
+	if m.ManifestVersion < 2 {
+		m.Requires, m.Permissions, m.Contributes = nil, nil, nil
+	} else {
+		if err := m.validateV2(); err != nil {
+			return err
+		}
+		if !m.Runs() {
+			return nil
+		}
 	}
 	if m.ManifestVersion == 1 && len(m.App) > 0 && string(m.App) != "null" {
 		var app AppContribution
@@ -243,6 +261,10 @@ func (m *Manifest) uiFiles() ([]string, error) {
 		}
 	}
 	return names, nil
+}
+
+func (m *Manifest) Runs() bool {
+	return m.ManifestVersion < 2 || len(m.Programs) > 0 || len(m.Protocol) > 0
 }
 
 func (m *Manifest) Program() (string, error) {

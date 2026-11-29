@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/stdotwork/pluxy/next/internal/buildinfo"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/server"
@@ -29,7 +30,8 @@ func (c *Core) loadPackages() (packages.State, error) {
 }
 
 func (c *Core) installer(cfg *server.Config) *packages.Installer {
-	in := &packages.Installer{Dir: c.pkgDir, Protocols: c.opts.Host.Versions, Client: c.registryClient}
+	version, _, _ := buildinfo.Get()
+	in := &packages.Installer{Dir: c.pkgDir, Protocols: c.opts.Host.Versions, CoreVersion: version, Client: c.registryClient}
 	if len(in.Protocols) == 0 {
 		in.Protocols = []int{protocol.Version}
 	}
@@ -56,18 +58,50 @@ func (c *Core) Packages() []PackageView {
 }
 
 func (c *Core) view(s *snapshot, p packages.Installed) PackageView {
-	v := PackageView{Installed: p, State: "disabled"}
+	v := PackageView{Installed: p, State: "disabled", Kinds: []string{}, Contributions: map[string]int{}}
 	v.URL = packages.RedactURL(p.URL)
+	if d, ok := c.describe(p); ok {
+		v.Title, v.Summary, v.Kinds, v.Contributions = d.Title, d.Summary, d.Kinds, d.Contributions
+	}
 	switch g := s.exts[p.ID]; {
 	case !p.Enabled:
 	case g != nil && g.Path() == p.Manifest(c.pkgDir):
 		v.State = g.State()
+	case s.loaded[p.ID] == p.Manifest(c.pkgDir):
+		v.State = host.StateActive
 	case s.failed[p.ID] != "":
 		v.State, v.Error = "failed", s.failed[p.ID]
 	default:
 		v.State = host.StateStopped
 	}
 	return v
+}
+
+type packageDescription struct {
+	Title, Summary string
+	Kinds          []string
+	Contributions  map[string]int
+}
+
+func (c *Core) describe(p packages.Installed) (packageDescription, bool) {
+	key := p.Manifest(c.pkgDir) + "\x00" + p.Fingerprint
+	if d, ok := c.described.Load(key); ok {
+		return d.(packageDescription), true
+	}
+	m, err := host.LoadManifest(p.Manifest(c.pkgDir))
+	if err != nil {
+		return packageDescription{}, false
+	}
+	counts, err := m.ContributionCounts()
+	if err != nil {
+		return packageDescription{}, false
+	}
+	d := packageDescription{Title: m.Title, Summary: m.Summary, Kinds: m.Kinds(), Contributions: counts}
+	if d.Kinds == nil {
+		d.Kinds = []string{}
+	}
+	c.described.Store(key, d)
+	return d, true
 }
 
 func (c *Core) packageView(id string) (PackageView, bool) {
@@ -258,7 +292,11 @@ func (c *Core) Registries(ctx context.Context) []RegistryView {
 		}
 		for _, id := range slices.Sorted(maps.Keys(ix.Packages)) {
 			ip := ix.Packages[id]
-			p := RegistryPackage{ID: id, Title: ip.Title, Summary: ip.Summary, Kind: ip.Kind, Tier: cmp.Or(ip.Tier, packages.TierUnverified),
+			kinds := slices.Clone(ip.Kinds)
+			if len(kinds) == 0 && ip.Kind != "" {
+				kinds = []string{ip.Kind}
+			}
+			p := RegistryPackage{ID: id, Title: ip.Title, Summary: ip.Summary, Kind: ip.Kind, Kinds: kinds, Tier: cmp.Or(ip.Tier, packages.TierUnverified),
 				Releases: []RegistryRelease{}}
 			for _, rel := range ip.Releases {
 				p.Releases = append(p.Releases, RegistryRelease{Version: rel.Version, Protocol: rel.Protocol,
