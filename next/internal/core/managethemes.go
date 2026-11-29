@@ -14,15 +14,15 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
 const (
-	maxThemeBytes       = 256 << 10
+	maxThemeBytes       = host.MaxThemeBytes
 	maxStoredThemes     = 64
 	maxThemePartLen     = 64
 	themeCurrentFile    = "current"
@@ -41,10 +41,52 @@ const builtInThemePublisher = "pluxy"
 
 var builtInThemeIDs = []string{"pluxy/default", "pluxy/paper", "pluxy/terminal"}
 
+const (
+	themeSourceStored  = "stored"
+	themeSourcePackage = "package"
+)
+
 type themeStore struct {
 	dir             string
 	mu              sync.Mutex
 	onSelectChecked func()
+	packaged        func() []packageTheme
+}
+
+type packageTheme struct {
+	ID      string
+	Package string
+	host.Theme
+}
+
+func packageThemes(pkg string, themes []host.Theme) []packageTheme {
+	out := make([]packageTheme, 0, len(themes))
+	for _, t := range themes {
+		out = append(out, packageTheme{ID: pkg + "/" + t.Name, Package: pkg, Theme: t})
+	}
+	return out
+}
+
+func goneThemes(before, after []packageTheme) []string {
+	var gone []string
+	for _, t := range before {
+		if !slices.ContainsFunc(after, func(a packageTheme) bool { return a.ID == t.ID }) {
+			gone = append(gone, t.ID)
+		}
+	}
+	return gone
+}
+
+func (s *themeStore) packageTheme(id string) (packageTheme, bool) {
+	if s.packaged == nil {
+		return packageTheme{}, false
+	}
+	themes := s.packaged()
+	i := slices.IndexFunc(themes, func(t packageTheme) bool { return t.ID == id })
+	if i < 0 {
+		return packageTheme{}, false
+	}
+	return themes[i], true
 }
 
 func newThemeStore(dir string) *themeStore { return &themeStore{dir: dir} }
@@ -79,6 +121,38 @@ func (c *Core) handleThemes(m *server.Management) {
 			_, _ = w.Write(raw)
 		}
 	})
+
+	m.Handle("GET /themes/{publisher}/{name}/{theme}", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := packageThemeID(w, r)
+		if !ok {
+			return
+		}
+		t, found := c.themes.packageTheme(id)
+		if !found {
+			writeError(w, http.StatusNotFound, "not_found", "no enabled package has a theme with this ID")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(t.Raw)
+	})
+
+	readOnly := func(w http.ResponseWriter, r *http.Request) {
+		id, ok := packageThemeID(w, r)
+		if !ok {
+			return
+		}
+		pkg := r.PathValue("publisher") + "/" + r.PathValue("name")
+		if _, found := c.themes.packageTheme(id); !found && r.Method == http.MethodDelete {
+			writeError(w, http.StatusNotFound, "not_found", "no enabled package has a theme with this ID")
+			return
+		}
+		writeError(w, http.StatusUnprocessableEntity, "refused", fmt.Sprintf(
+			"%s is a package's theme ID, and package themes are read only. Disable or remove package %s to take its themes away, or store a copy under an ID of your own, such as my/%s",
+			id, pkg, r.PathValue("theme")))
+	}
+	m.Handle("PUT /themes/{publisher}/{name}/{theme}", readOnly)
+	m.Handle("DELETE /themes/{publisher}/{name}/{theme}", readOnly)
 
 	m.Handle("PUT /themes/{publisher}/{name}", func(w http.ResponseWriter, r *http.Request) {
 		pub, name := r.PathValue("publisher"), r.PathValue("name")
@@ -149,7 +223,7 @@ func (c *Core) handleThemes(m *server.Management) {
 			writeError(w, http.StatusBadRequest, "invalid_request", "send the theme ID as id")
 			return
 		}
-		if *req.ID != "" && !validThemeID(*req.ID) {
+		if *req.ID != "" && !selectableThemeID(*req.ID) {
 			writeError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("theme ID %q is not valid", *req.ID))
 			return
 		}
@@ -165,6 +239,20 @@ func (c *Core) handleThemes(m *server.Management) {
 	})
 }
 
+func packageThemeID(w http.ResponseWriter, r *http.Request) (string, bool) {
+	id := r.PathValue("publisher") + "/" + r.PathValue("name") + "/" + r.PathValue("theme")
+	if !validPackageThemeID(id) {
+		writeError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("a package theme ID is the package ID and the theme's name, publisher/name/theme, with the theme's name matching ^[a-z0-9-]{1,%d}$", maxThemePartLen))
+		return "", false
+	}
+	return id, true
+}
+
+func validPackageThemeID(id string) bool {
+	i := strings.LastIndexByte(id, '/')
+	return i > 0 && host.ValidID(id[:i]) && validThemePart(id[i+1:])
+}
+
 func noSuchThemeMessage(id string) string {
 	last := len(builtInThemeIDs) - 1
 	builtIns := strings.Join(builtInThemeIDs[:last], ", ") + " and " + builtInThemeIDs[last]
@@ -172,7 +260,7 @@ func noSuchThemeMessage(id string) string {
 }
 
 func uiMayHoldTheme(id string) bool {
-	return slices.Contains(builtInThemeIDs, id) || strings.HasPrefix(id, builtInThemePublisher+"/")
+	return slices.Contains(builtInThemeIDs, id) || (strings.HasPrefix(id, builtInThemePublisher+"/") && strings.Count(id, "/") == 1)
 }
 
 func readStrictJSONComplete(w http.ResponseWriter, r *http.Request, v any) bool {
@@ -197,18 +285,7 @@ func readStrictJSONComplete(w http.ResponseWriter, r *http.Request, v any) bool 
 	return false
 }
 
-func validThemePart(s string) bool {
-	if len(s) == 0 || len(s) > maxThemePartLen {
-		return false
-	}
-	for i := range len(s) {
-		c := s[i]
-		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
-			return false
-		}
-	}
-	return true
-}
+func validThemePart(s string) bool { return host.ValidThemeName(s) }
 
 func parseThemeParts(pub, name string) (string, error) {
 	if !validThemePart(pub) || !validThemePart(name) {
@@ -220,6 +297,8 @@ func parseThemeParts(pub, name string) (string, error) {
 	return pub + "/" + name, nil
 }
 
+func selectableThemeID(id string) bool { return validThemeID(id) || validPackageThemeID(id) }
+
 func validThemeID(id string) bool {
 	pub, name, ok := strings.Cut(id, "/")
 	if !ok {
@@ -229,26 +308,7 @@ func validThemeID(id string) bool {
 	return err == nil
 }
 
-func parseThemeObject(b []byte) (name string, ok bool) {
-	if !utf8.Valid(b) {
-		return "", false
-	}
-	dec := json.NewDecoder(bytes.NewReader(b))
-	var obj map[string]json.RawMessage
-	if err := dec.Decode(&obj); err != nil || obj == nil {
-		return "", false
-	}
-	if err := dec.Decode(new(any)); err != io.EOF {
-		return "", false
-	}
-	if raw, has := obj["name"]; has {
-		var s string
-		if json.Unmarshal(raw, &s) == nil {
-			name = s
-		}
-	}
-	return name, true
-}
+func parseThemeObject(b []byte) (name string, ok bool) { return host.ParseTheme(b) }
 
 func (s *themeStore) openTop(create bool) (*os.Root, error) {
 	return private.Dir{Path: s.dir, Redo: "add the themes again"}.OpenRoot(create)
@@ -298,7 +358,7 @@ func (s *themeStore) readCurrentLocked(top *os.Root) string {
 		return ""
 	}
 	id := strings.TrimSpace(string(b))
-	if !validThemeID(id) {
+	if !selectableThemeID(id) {
 		return ""
 	}
 	return id
@@ -349,9 +409,10 @@ func (s *themeStore) listEntriesLocked(top *os.Root) ([]management.ThemeSummary,
 				continue
 			}
 			themes = append(themes, management.ThemeSummary{
-				ID:    pub + "/" + name,
-				Name:  themeName,
-				Bytes: len(raw),
+				ID:     pub + "/" + name,
+				Name:   themeName,
+				Bytes:  len(raw),
+				Source: themeSourceStored,
 			})
 		}
 		pubRoot.Close()
@@ -363,22 +424,51 @@ func (s *themeStore) listEntriesLocked(top *os.Root) ([]management.ThemeSummary,
 func (s *themeStore) list() (management.ThemesReply, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	reply := management.ThemesReply{Themes: []management.ThemeSummary{}}
 	top, err := s.openTop(false)
-	if errors.Is(err, fs.ErrNotExist) {
-		return management.ThemesReply{Themes: []management.ThemeSummary{}}, nil
-	}
-	if err != nil {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
 		return management.ThemesReply{}, err
+	default:
+		defer top.Close()
+		if reply.Themes, err = s.listEntriesLocked(top); err != nil {
+			return management.ThemesReply{}, err
+		}
+		reply.Current = s.readCurrentLocked(top)
+	}
+	if s.packaged != nil {
+		for _, t := range s.packaged() {
+			reply.Themes = append(reply.Themes, management.ThemeSummary{ID: t.ID, Name: t.Title, Bytes: len(t.Raw), Source: themeSourcePackage, Package: t.Package})
+		}
+	}
+	slices.SortFunc(reply.Themes, func(a, b management.ThemeSummary) int { return strings.Compare(a.ID, b.ID) })
+	return reply, nil
+}
+
+func (s *themeStore) dropCurrent(ids []string) {
+	if len(ids) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	top, err := s.openTop(false)
+	if err != nil {
+		return
 	}
 	defer top.Close()
-	themes, err := s.listEntriesLocked(top)
-	if err != nil {
-		return management.ThemesReply{}, err
+	cur := s.readCurrentLocked(top)
+	if !slices.Contains(ids, cur) {
+		return
 	}
-	return management.ThemesReply{
-		Current: s.readCurrentLocked(top),
-		Themes:  themes,
-	}, nil
+	if err := top.Remove(themeCurrentFile); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		log.Printf("themes: clearing the selected theme %s, whose package is gone: %v", cur, err)
+		return
+	}
+	if err := private.SyncDir(top); err != nil {
+		log.Printf("themes: clearing the selected theme %s: %v", cur, err)
+	}
+	log.Printf("themes: the selected theme %s came from a package that is gone; the default theme is selected", cur)
 }
 
 func (s *themeStore) get(pub, name string) ([]byte, error) {
@@ -546,7 +636,11 @@ func (s *themeStore) setCurrent(id string) error {
 		}
 		return private.SyncDir(top)
 	}
-	if !uiMayHoldTheme(id) {
+	if validPackageThemeID(id) {
+		if _, ok := s.packageTheme(id); !ok {
+			return errNoSuchTheme
+		}
+	} else if !uiMayHoldTheme(id) {
 		stored, err := s.storedLocked(id)
 		if err != nil {
 			return err

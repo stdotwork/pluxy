@@ -26,10 +26,11 @@ const Platform = runtime.GOOS + "/" + runtime.GOARCH
 const stagingDir = ".staging"
 
 type Installer struct {
-	Dir        string
-	Registries []Registry
-	Protocols  []int
-	Client     *http.Client
+	Dir         string
+	Registries  []Registry
+	Protocols   []int
+	CoreVersion string
+	Client      *http.Client
 }
 
 type Request struct {
@@ -248,15 +249,20 @@ func (s *Staged) check(dir string) error {
 	if m.ID != s.ID || m.Version != s.Version {
 		return fmt.Errorf("%w: the manifest is for %s %s, not the %s %s the registry lists", ErrRefused, m.ID, m.Version, s.ID, s.Version)
 	}
-	if !slices.ContainsFunc(m.Protocol, func(v int) bool { return slices.Contains(s.in.Protocols, v) }) {
-		return fmt.Errorf("%w: the program speaks protocol %v; this core speaks %v", ErrRefused, m.Protocol, s.in.Protocols)
+	if want := m.Requirements().Core; !host.CoreSatisfies(s.in.CoreVersion, want) {
+		return fmt.Errorf("%w: %s %s needs core %s or later; this core is %s", ErrRefused, m.ID, m.Version, want, s.in.CoreVersion)
 	}
-	prog, err := m.Program()
-	if err != nil {
-		return fmt.Errorf("%w: %v", ErrRefused, err)
-	}
-	if fi, err := os.Lstat(prog); err != nil || !fi.Mode().IsRegular() {
-		return fmt.Errorf("%w: the archive does not hold the program its manifest names for %s", ErrRefused, Platform)
+	if m.Runs() {
+		if !slices.ContainsFunc(m.Protocol, func(v int) bool { return slices.Contains(s.in.Protocols, v) }) {
+			return fmt.Errorf("%w: the program speaks protocol %v; this core speaks %v", ErrRefused, m.Protocol, s.in.Protocols)
+		}
+		prog, err := m.Program()
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrRefused, err)
+		}
+		if fi, err := os.Lstat(prog); err != nil || !fi.Mode().IsRegular() {
+			return fmt.Errorf("%w: the archive does not hold the program its manifest names for %s", ErrRefused, Platform)
+		}
 	}
 	if s.Fingerprint, err = host.Fingerprint(mpath); err != nil {
 		return fmt.Errorf("%w: %v", ErrRefused, err)
