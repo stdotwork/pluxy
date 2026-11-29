@@ -905,12 +905,12 @@ func (s *Stream) write(ev llm.Event) error {
 		return errors.New("sdk: connection to core is closed")
 	}
 	if ev.Type == llm.EventFinish && s.body != nil {
-		if rest := s.body.Flush(); rest != "" {
+		if rest := s.redactBody("") + s.body.Flush(); rest != "" {
 			raw, err := json.Marshal(rest)
 			if err != nil {
 				return err
 			}
-			if err := protocol.WriteFrame(s.w, protocol.Reply{Event: llm.Event{Type: llm.EventNative, Raw: raw}}); err != nil {
+			if err := protocol.WriteFrame(s.w, protocol.Reply{Event: s.red.event(llm.Event{Type: llm.EventNative, Raw: raw})}); err != nil {
 				s.broken = true
 				return err
 			}
