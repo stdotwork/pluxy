@@ -177,7 +177,7 @@ impl Handler for ClaudeDesktop {
         let input = &call.input;
         if call.op.starts_with("backup-") {
             let tx = Transactions::new(call, data_dir()?);
-            if let Some(r) = backup_call(call, &tx, SET, &json_leaves) {
+            if let Some(r) = backup_call(call, &tx, SET, &|_, b| json_leaves(b)) {
                 return r;
             }
         }

@@ -106,3 +106,14 @@ fn clear_of_a_file_the_person_emptied_removes_it() {
         Some(b" \n".to_vec())
     );
 }
+
+#[test]
+fn backup_leaves_follow_the_target_not_the_first_byte() {
+    assert!(crate::leaves(0, b"{\"a\": 1}").is_none());
+    assert_eq!(crate::leaves(1, b"[1]").unwrap().len(), 1);
+    assert!(crate::leaves(1, b"model = \"x\"").is_none());
+    assert_eq!(
+        crate::leaves(0, b"model = \"x\"").unwrap(),
+        vec![(vec!["model".to_string()], json!("x"))]
+    );
+}
