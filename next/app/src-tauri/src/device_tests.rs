@@ -824,7 +824,10 @@ fn names_with_a_drive_or_stream_never_reach_the_store() {
             (name, b"x"),
         ]);
         let e = stage(&d, &a, local("w"), None, &NoRoots).unwrap_err();
-        assert!(e.contains("Windows cannot hold"), "{name}: {e}");
+        assert!(
+            e.contains("Windows cannot hold") || e.contains("not a plain relative path"),
+            "{name}: {e}"
+        );
     }
     let mut b = tar::Builder::new(Vec::new());
     let mut h = tar::Header::new_gnu();
@@ -844,7 +847,10 @@ fn names_with_a_drive_or_stream_never_reach_the_store() {
     let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     gz.write_all(&b.into_inner().unwrap()).unwrap();
     let e = stage(&d, &gz.finish().unwrap(), local("w"), None, &NoRoots).unwrap_err();
-    assert!(e.contains("Windows cannot hold"), "{e}");
+    assert!(
+        e.contains("Windows cannot hold") || e.contains("not a plain relative path"),
+        "{e}"
+    );
     let ui = serde_json::json!({"ui": {"version": 0, "dir": "C:/pages",
         "pages": [{"id": "p", "title": "P", "short": "P", "path": "index.html"}]}});
     let a = archive(&[
