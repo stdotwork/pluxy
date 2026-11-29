@@ -20,6 +20,7 @@ folder is named.
 | `next/sdk` | The Go SDK for writing an extension |
 | `next/extensions/` | The provider extensions: `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai` |
 | `next/management` | The management API's Go types and client |
+| `next/wirecase` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names |
 | `next/conformance` | The extension conformance kit |
 | `next/corpus` | The differential test corpus ([design/corpus.md](design/corpus.md)) |
 | `next/e2e` | End-to-end tests that build and run core and extensions |
@@ -55,6 +56,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `secretshapes` | The table of secret shapes both redactors are tested against |
 | `tokenest` | Core's own token count estimate |
 | `proxyurl`, `upheader` | Validation of outbound proxy URLs and upstream headers |
+| `lint` | Source lints run as `go test` (`make lint`): each flags a hand-written form that has a shared helper, against an allowlist that may only shrink |
 
 State lives beside `config.json`: `credentials/`, `packages/`, `usage/`, `logs/` and `state/`
 ([config.md](config.md) lists them).
@@ -78,7 +80,7 @@ Once any part of a reply has reached the client, nothing is retried.
 
 ## Extensions
 
-An extension is a separate program core starts. Today every extension is a provider: it takes a
+An extension is a separate program core starts. Today every extension program is a provider: it takes a
 model request, calls one kind of upstream, streams the reply back, and may sign in to accounts and
 renew their credentials. The protocol is [protocol.md](protocol.md). Core starts each extension with
 a cleared environment (`PATH`, the protocol's variables, and `SYSTEMROOT` on Windows) and gives it
@@ -93,6 +95,13 @@ it refuses to start a package whose files changed since install. A new release m
 its handshake before core switches to it; the old one finishes its requests. A crashing extension
 restarts with backoff and is quarantined after repeated crashes; an idle one is stopped
 ([config.md](config.md) has the numbers). `pluxy serve -safe-mode` starts none.
+
+A package with manifest version 2 can also contribute data, today only themes, and a package with
+nothing but data contributions has no program: core reads and checks its contributions
+(`next/internal/host/contributes.go`), keeps them in the active snapshot while the package is enabled,
+and starts no process for it. Package themes are served beside the stored ones
+(`next/internal/core/managethemes.go`). The guide for package authors is
+[extensions.md](extensions.md).
 
 Each provider extension has its own folder in `next/extensions/`, with its upstream quirks in code
 and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold across providers:
@@ -234,6 +243,7 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
 | `next/examples/oauth/oauthtest` | A generic OAuth 2.0 provider (device, PKCE, refresh rotation) with chat and quota |
 | `next/format/formattest` | Loads corpus and literal JSON client requests for format tests |
 | `next/sdk/sdktest` | A refused connection, a server that hangs up, login error checks, and a server that redirects to another origin |
+| `next/wirecase/wirecasetest` | Re-cases the media types, encodings and auth schemes a fake upstream or test client sends |
 | `next/sdk/testhost.go` | A host for running an extension in a test |
 | `next/e2e/panelcore` | A real core with fake extensions, for the panel's Playwright tests and the app's tests |
 | `next/e2e/testext` | An extension with no upstream that reports its version and PID and has gated and silent streams |

@@ -62,8 +62,12 @@ type InstallRequest struct {
 
 type Package struct {
 	packages.Installed
-	State string `json:"state"`
-	Error string `json:"error,omitempty"`
+	Title         string         `json:"title,omitempty"`
+	Summary       string         `json:"summary,omitempty"`
+	Kinds         []string       `json:"kinds"`
+	Contributions map[string]int `json:"contributions"`
+	State         string         `json:"state"`
+	Error         string         `json:"error,omitempty"`
 }
 
 type PackagesReply struct {
@@ -85,6 +89,7 @@ type RegistryPackage struct {
 	Title    string            `json:"title,omitempty"`
 	Summary  string            `json:"summary,omitempty"`
 	Kind     string            `json:"kind,omitempty"`
+	Kinds    []string          `json:"kinds,omitempty"`
 	Tier     string            `json:"tier"`
 	Releases []RegistryRelease `json:"releases"`
 }
@@ -585,9 +590,11 @@ type ClientPasteFile struct {
 }
 
 type ThemeSummary struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Bytes int    `json:"bytes"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Bytes   int    `json:"bytes"`
+	Source  string `json:"source"`
+	Package string `json:"package,omitempty"`
 }
 
 type ThemesReply struct {
