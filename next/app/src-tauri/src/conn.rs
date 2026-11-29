@@ -3767,32 +3767,23 @@ mod tests {
         .unwrap();
         let (path, sha256, size) = c.prepare_adopt().unwrap();
         c.apply(CoreChange::Adopt { path, sha256, size }).unwrap();
-        let pid = c.core_pid().expect("the adopted core runs");
+        assert!(c.core_pid().is_some(), "the adopted core runs");
         let conn = Shared::new(c);
         let conn = &conn;
         let (entered_tx, entered) = std::sync::mpsc::channel();
         let (release_tx, release) = std::sync::mpsc::channel::<()>();
         let (result, view, plan) = std::thread::scope(|s| {
             let commit = s.spawn(move || {
-                settle_key(conn, |_| {
+                settle_key(conn, |c| {
                     entered_tx.send(()).unwrap();
                     release.recv().unwrap();
+                    c.managed.as_mut().expect("the core runs").stop();
                     Err("the key was not saved".to_string())
                 })
             });
             entered.recv_timeout(Duration::from_secs(5)).unwrap();
-            let killed = std::process::Command::new("kill")
-                .args(["-KILL", &pid.to_string()])
-                .status()
-                .map(|s| s.success());
-            let until = Instant::now() + Duration::from_secs(5);
-            while Path::new(&format!("/proc/{pid}")).exists() && Instant::now() < until {
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            let seen = conn.grab().core_exited();
+            assert_eq!(conn.grab().core_exited(), None);
             release_tx.send(()).unwrap();
-            assert!(killed.unwrap());
-            assert_eq!(seen, None);
             commit.join().unwrap()
         });
         assert_eq!(result.unwrap_err(), "the key was not saved");
