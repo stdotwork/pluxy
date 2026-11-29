@@ -410,6 +410,24 @@ impl Shared {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    pub(crate) fn when_idle(&self) -> Result<MutexGuard<'_, Connection>, String> {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let c = self.grab();
+            if !c.working {
+                return Ok(c);
+            }
+            drop(c);
+            if self.stopping() {
+                return Err(QUITTING.into());
+            }
+            if Instant::now() >= deadline {
+                return Err(BUSY.into());
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     pub fn read(&self) -> View {
         self.grab().view()
     }
@@ -1950,7 +1968,7 @@ pub(crate) fn enter_key_planned<K: AsRef<str>>(
     route: impl FnOnce(KeyTarget) -> Result<KeyTarget, String>,
     ask: impl FnOnce(String, bool) -> Result<Option<(K, bool)>, String>,
 ) -> (Entry, View, RecoveryPlan) {
-    let prepared = conn.grab().prepare_key(change);
+    let prepared = conn.when_idle().and_then(|c| c.prepare_key(change));
     let target = match prepared {
         Ok(t) => t,
         Err(why) => {
@@ -2309,6 +2327,56 @@ mod tests {
     ) -> impl FnOnce(KeyTarget) -> Result<KeyTarget, String> {
         let addr: SocketAddr = base.trim_start_matches("http://").parse().unwrap();
         move |t: KeyTarget| Ok(t.route_at(Some(addr), &locals))
+    }
+
+    #[test]
+    fn a_key_entry_started_during_a_sign_out_waits_for_it_and_is_not_refused_as_stale() {
+        use std::sync::atomic::AtomicBool;
+        let key = crate::managed::random_key();
+        let right = key.clone();
+        let (base, _) = status_pluxy(std::sync::Arc::new(AtomicBool::new(true)), move |k| {
+            if k == right {
+                "ok"
+            } else {
+                "wrong"
+            }
+        });
+        let (dir, conn) = unchosen();
+        let conn = &conn;
+        let held = Held::default();
+        let change = Some(Change {
+            mode: Some(Mode::Local),
+            url: Some(base),
+            ..Change::default()
+        });
+        let (entered_tx, entered) = std::sync::mpsc::channel();
+        let (release_tx, release) = std::sync::mpsc::channel::<()>();
+        let entry = std::thread::scope(|s| {
+            s.spawn(move || {
+                let _ = conn.long(|c| {
+                    let _ = c.sign_out();
+                    entered_tx.send(()).unwrap();
+                    release.recv().unwrap();
+                });
+            });
+            entered.recv_timeout(Duration::from_secs(5)).unwrap();
+            let entering = s.spawn(|| {
+                enter_key(conn, &held, change, KeyTarget::route, |_, _| {
+                    Ok(Some((key.clone(), false)))
+                })
+            });
+            std::thread::sleep(Duration::from_millis(300));
+            let early = entering.is_finished();
+            release_tx.send(()).unwrap();
+            assert!(
+                !early,
+                "the key entry took its snapshot of a busy connection"
+            );
+            entering.join().unwrap()
+        });
+        assert_eq!(entry.0, Entry::SignedIn);
+        assert!(entry.1.signed_in);
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
