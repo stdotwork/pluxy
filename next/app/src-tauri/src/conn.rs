@@ -431,7 +431,8 @@ impl Shared {
     ) -> Result<(R, RecoveryPlan), String> {
         let deadline = Instant::now() + Duration::from_secs(60);
         loop {
-            match self.grab().detach() {
+            let detached = self.grab().detach();
+            match detached {
                 Ok(real) => return Ok(self.run_detached(real, f)),
                 Err(busy) if Instant::now() >= deadline => return Err(busy),
                 Err(_) => std::thread::sleep(Duration::from_millis(50)),
@@ -3546,6 +3547,38 @@ mod tests {
             work.join().unwrap().unwrap();
         });
         conn.grab().sign_out().unwrap();
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_waiting_operation_runs_at_once_when_idle_and_after_the_running_one_otherwise() {
+        let (dir, conn) = unchosen();
+        let conn = &conn;
+        let (done_tx, done) = std::sync::mpsc::channel();
+        let (entered_tx, entered) = std::sync::mpsc::channel();
+        let (release_tx, release) = std::sync::mpsc::channel::<()>();
+        std::thread::scope(|s| {
+            let idle_tx = done_tx.clone();
+            s.spawn(move || {
+                let ran = conn.long_waiting(|_| 1).map(|(n, _)| n);
+                let _ = idle_tx.send(ran);
+            });
+            assert_eq!(done.recv_timeout(Duration::from_secs(5)), Ok(Ok(1)));
+            s.spawn(move || {
+                let _ = conn.long(|_| {
+                    entered_tx.send(()).unwrap();
+                    release.recv().unwrap();
+                });
+            });
+            entered.recv_timeout(Duration::from_secs(5)).unwrap();
+            s.spawn(move || {
+                let ran = conn.long_waiting(|_| 2).map(|(n, _)| n);
+                let _ = done_tx.send(ran);
+            });
+            assert!(done.recv_timeout(Duration::from_millis(300)).is_err());
+            release_tx.send(()).unwrap();
+            assert_eq!(done.recv_timeout(Duration::from_secs(5)), Ok(Ok(2)));
+        });
         let _ = fs::remove_dir_all(dir);
     }
 
