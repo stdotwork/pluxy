@@ -1571,7 +1571,7 @@ place (the old program finishes its running calls, as under [Shutdown](#shutdown
 settings). When the extension closes the connection, or sends a frame core cannot read (longer than
 the frame limit, or not JSON), core counts it as a crash: it kills the program and restarts it
 after the backoff, and the new program gets the current settings in its `attach`. A program that
-keeps crashing is no longer started.
+keeps crashing is quarantined, as under [Shutdown](#shutdown).
 
 Core does not stop a program that lists `attach` for having no calls (`idle_stop_ms` in
 [config.md](config.md#extensions)); it runs while its package is enabled.
