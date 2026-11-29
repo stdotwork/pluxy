@@ -4,10 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/host"
-	"github.com/stdotwork/pluxy/next/management"
 )
 
 func TestSwapClearsAPackageThemeThatIsNotLoaded(t *testing.T) {
@@ -52,15 +50,17 @@ func TestSwapHoldsListsUntilTheSelectionIsChecked(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := newThemeStore(dir)
-	seen := make(chan management.ThemesReply, 1)
 	st.swap(func() {
-		go func() {
-			r, _ := st.list()
-			seen <- r
-		}()
-		time.Sleep(50 * time.Millisecond)
+		if st.mu.TryLock() {
+			st.mu.Unlock()
+			t.Error("the snapshot was stored without the theme store's lock held, so a list could see the old selection with the new themes")
+		}
 	}, nil)
-	if r := <-seen; r.Current != "" {
-		t.Fatalf("a list during the swap saw current %q, a theme the new snapshot does not have", r.Current)
+	r, err := st.list()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Current != "" {
+		t.Fatalf("after the swap current is %q, a theme the new snapshot does not have", r.Current)
 	}
 }
