@@ -31,6 +31,7 @@ var laterCommands = []string{
 var noCommand = []string{
 	"GET /ui",
 	"POST /management-key/rotate",
+	"PUT /themes/{publisher}/{name}/{theme}",
 }
 
 func TestEveryRouteHasACommand(t *testing.T) {

@@ -9,9 +9,22 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
-const AliveMinor = 23
+const (
+	AliveMinor          = 23
+	AliveOnHeadersMinor = 38
+)
 
-var watchdogGrace = time.Minute
+var (
+	watchdogGrace   = time.Minute
+	firstFrameGrace = 5 * time.Second
+)
+
+func firstFrameLimit(t *protocol.Timeouts) time.Duration {
+	if t == nil || t.HeaderMS == nil || *t.HeaderMS <= 0 {
+		return 0
+	}
+	return time.Duration(*t.HeaderMS)*time.Millisecond + firstFrameGrace
+}
 
 func watchdog(t *protocol.Timeouts, stream bool) time.Duration {
 	if t == nil {

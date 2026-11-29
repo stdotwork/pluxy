@@ -1,0 +1,100 @@
+import { browserTimers, type Timers } from "./loading";
+
+export const SUCCESS_STAYS_MS = 4000;
+export const UNDO_STAYS_MS = 5000;
+
+export type ToastTone = "good" | "bad" | "info";
+
+export type ToastInput =
+  | { kind: "note"; tone: ToastTone; title: string; body?: string }
+  | { kind: "undo"; title: string; body?: string; undo: () => void };
+
+export type Toast = ToastInput & { id: number };
+
+interface Clock {
+  timer?: number;
+  left: number;
+  started: number;
+}
+
+export function staysFor(input: ToastInput): number | undefined {
+  if (input.kind === "undo") return UNDO_STAYS_MS;
+  return input.tone === "bad" ? undefined : SUCCESS_STAYS_MS;
+}
+
+export class Toasts {
+  private items: Toast[] = [];
+  private clocks = new Map<number, Clock>();
+  private listeners = new Set<() => void>();
+  private next = 1;
+  private paused = false;
+
+  constructor(private readonly timers: Timers = browserTimers) {}
+
+  get list(): readonly Toast[] {
+    return this.items;
+  }
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  show(input: ToastInput): number {
+    const id = this.next++;
+    this.items = [...this.items, { ...input, id }];
+    const stays = staysFor(input);
+    if (stays !== undefined) {
+      const clock: Clock = { left: stays, started: this.timers.now() };
+      this.clocks.set(id, clock);
+      if (!this.paused) this.start(id, clock);
+    }
+    this.emit();
+    return id;
+  }
+
+  dismiss(id: number) {
+    const clock = this.clocks.get(id);
+    if (clock?.timer !== undefined) this.timers.clear(clock.timer);
+    this.clocks.delete(id);
+    const before = this.items.length;
+    this.items = this.items.filter((t) => t.id !== id);
+    if (this.items.length !== before) this.emit();
+  }
+
+  undo(id: number) {
+    const toast = this.items.find((t) => t.id === id);
+    if (toast?.kind !== "undo") return;
+    this.dismiss(id);
+    toast.undo();
+  }
+
+  pause() {
+    if (this.paused) return;
+    this.paused = true;
+    const now = this.timers.now();
+    for (const clock of this.clocks.values()) {
+      if (clock.timer === undefined) continue;
+      this.timers.clear(clock.timer);
+      clock.timer = undefined;
+      clock.left = Math.max(0, clock.left - (now - clock.started));
+    }
+  }
+
+  resume() {
+    if (!this.paused) return;
+    this.paused = false;
+    for (const [id, clock] of this.clocks) this.start(id, clock);
+  }
+
+  private start(id: number, clock: Clock) {
+    clock.started = this.timers.now();
+    clock.timer = this.timers.set(() => this.dismiss(id), clock.left);
+  }
+
+  private emit() {
+    for (const listener of this.listeners) listener();
+  }
+}
