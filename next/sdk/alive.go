@@ -22,14 +22,14 @@ func (s *Stream) startAlive() {
 	s.last = aliveClock()
 }
 
-func (s *Stream) keepAlive() {
+func (s *Stream) keepAlive(headers bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.alive || s.broken || s.seq.Done() {
 		return
 	}
 	now := aliveClock()
-	if now.Sub(s.last) < aliveAfter {
+	if !(headers && !s.heard) && now.Sub(s.last) < aliveAfter {
 		return
 	}
 	if err := protocol.WriteFrame(s.w, protocol.Reply{Event: llm.Event{Type: protocol.TypeAlive}}); err != nil {
@@ -37,6 +37,7 @@ func (s *Stream) keepAlive() {
 		return
 	}
 	s.last = now
+	s.heard = true
 }
 
 type aliveSink struct {
@@ -50,12 +51,16 @@ func (k *aliveSink) set(out *Stream) {
 	k.mu.Unlock()
 }
 
-func (k *aliveSink) arrived() {
+func (k *aliveSink) arrived() { k.notify(false) }
+
+func (k *aliveSink) headersArrived() { k.notify(true) }
+
+func (k *aliveSink) notify(headers bool) {
 	k.mu.Lock()
 	out := k.out
 	k.mu.Unlock()
 	if out != nil {
-		out.keepAlive()
+		out.keepAlive(headers)
 	}
 }
 
@@ -80,7 +85,7 @@ func (t aliveTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err != nil {
 		return resp, err
 	}
-	t.sink.arrived()
+	t.sink.headersArrived()
 	if resp.Body == nil || resp.Body == http.NoBody {
 		return resp, nil
 	}

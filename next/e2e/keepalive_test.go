@@ -131,8 +131,12 @@ func TestWatchdogEndsSilentExtension(t *testing.T) {
 	}
 	for range 2 {
 		res := <-results
-		if res.took < 61*time.Second || res.took > 75*time.Second {
-			t.Errorf("%s: ended after %s, want just after 61s (1s limits plus a minute)", res.model, res.took)
+		low, high, want := 61*time.Second, 75*time.Second, "just after 61s (1s limits plus a minute)"
+		if res.model == "silent" {
+			low, high, want = 6*time.Second, 15*time.Second, "just after 6s (the 1s header limit plus 5s)"
+		}
+		if res.took < low || res.took > high {
+			t.Errorf("%s: ended after %s, want %s", res.model, res.took, want)
 		}
 		if !strings.Contains(res.body, "extension_timeout") {
 			t.Errorf("%s: reply does not name extension_timeout: %d %q", res.model, res.status, res.body)
