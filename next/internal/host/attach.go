@@ -23,6 +23,7 @@ func Attaches(info protocol.Info) bool {
 type Settings struct {
 	Values  json.RawMessage
 	Secrets []string
+	Rev     uint64
 }
 
 var noSettings = json.RawMessage(`{}`)
