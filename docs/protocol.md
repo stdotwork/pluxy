@@ -169,14 +169,19 @@ Core waits for the handshake line for 10 seconds by default, counted from when t
 running (the time the system takes to start it does not count). After the line, core sends a
 `describe` call, which keeps to the same deadline, and checks that the reply's `id` matches the
 manifest. These are the only limits on how long starting an extension may take; the work itself is
-bounded by an account's [timeouts](#timeouts) and by [alive frames](#alive-frames).
+bounded by an account's [timeouts](#timeouts), by [alive frames](#alive-frames) and by core's own
+limits on calls that are not streamed (also under [Timeouts](#timeouts)).
 
 Anything the extension writes to stderr goes to core's log, prefixed with the extension ID. Never
 write credentials there. Anything written to stdout after the handshake line is also logged.
 Core removes the credentials it knows of from these lines. While a `refresh` or `login` runs,
-core holds every line and logs them when it ends, so this also covers the credential it returns.
-Core ends a login after 15 minutes; a refresh has no deadline, so one that hangs holds the lines
-until the extension exits. At most 1 MiB is held, counting 64 bytes for each line besides its
+core holds each line that arrives and logs it once every refresh and login that was running when
+the line arrived has ended, so this also covers the credential it returns. A line that arrives when
+none runs is logged at once. When a refresh or login ends without a credential (it fails, times
+out, or the extension stops), the lines that arrived while it ran are left out instead, with notes
+saying so, since core cannot remove a credential it was never given. Core ends a login after 15
+minutes and a refresh after 1 minute (see [Timeouts](#timeouts)), so no line is held longer than 15
+minutes. At most 1 MiB is held, counting 64 bytes for each line besides its
 text; past that, the rest of the held lines are left out, with notes saying so. When more than
 256 credentials are replaced while lines are held, all of the held lines are left out, with notes.
 
@@ -824,6 +829,15 @@ A timeout that fires before any upstream response byte arrives is retry-safe so 
 request to another account, once (a second timeout ends the request, as with `extension_timeout` below); once response headers or reply bytes have arrived, it ends the
 stream or request with an error instead.
 
+Core also bounds the calls that are not streamed itself, for every extension and whatever the
+account's `timeouts` say (`0` does not turn these off): it ends a `refresh`, `models`, `check` or
+`quota` call that has not finished after 1 minute, and a `login` after 15 minutes. It closes the
+call's connection, logs a line that names the call and the account, and fails the call with
+`extension_timeout`. A caller in core may give a call less time, as it does a `check` (30 seconds);
+a `refresh`, `models`, `check` or `quota` call that runs out of that time fails with `cancelled`,
+while a `login` whose deadline runs out, core's or its caller's, fails with `extension_timeout` and
+logs the line.
+
 ## The request
 
 A request is an ordered list of typed items plus options, modelled on the prompt types of Vercel's
@@ -1157,7 +1171,8 @@ Codes an extension sends:
 Codes core produces itself: `extension_crashed` (the connection ended without a terminal event),
 `extension_protocol` (the extension broke a rule above), `extension_unavailable` (the extension is
 not running), `extension_timeout` (since 0.23, the extension sent nothing at all for longer than
-[alive frames](#alive-frames) allow).
+[alive frames](#alive-frames) allow; for any extension, a `login`, `refresh`, `models`, `check` or
+`quota` call ran past core's limit for it, see [Timeouts](#timeouts)).
 
 An error may come after other events, for example when the upstream stream breaks halfway. Core
 then reports it to the client in the client's stream format; it never retries once bytes have
@@ -1280,7 +1295,8 @@ credential renewed waits for that one call. It applies the result only if the st
 not changed since the refresh began (a new login, a removal); otherwise the result is discarded. A
 refresh call is never cancelled because a client stopped waiting (a provider that rotates refresh
 tokens, [RFC 9700 section 4.14](https://www.rfc-editor.org/rfc/rfc9700#section-4.14), may already
-have retired the old one): only core shutting down cancels it. Core renews a credential at its
+have retired the old one): only core shutting down cancels it, or core's 1-minute limit on a refresh
+(see [Timeouts](#timeouts)) ends it. Core renews a credential at its
 `refresh_at` (on the first request after it), before first use when it is an `oauth` credential with
 no `access_token` (core does not send one on a request while the extension can renew it; a renewal
 that returns one counts as giving a credential already due), and when the upstream refuses it with

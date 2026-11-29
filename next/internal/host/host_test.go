@@ -89,6 +89,10 @@ func fakeExtension(mode string) {
 		refreshOddReply()
 		return
 	}
+	if mode == "control-hang" {
+		controlHang()
+		return
+	}
 	if mode == "split-body" {
 		splitBody()
 		return
