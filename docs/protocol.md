@@ -272,6 +272,9 @@ An extension bounds what it adds beside an upstream body it passes on in `raw` (
 below) and what it collects over a reply (citations and sources, runs, media; see Events). It does
 not bound the body itself or the text of one event: a reply whose text alone is near this limit can
 still overflow a frame.
+An extension does not send an event that would overflow a frame: it ends the reply with an `error`
+instead, and the connection stays usable, so a session goes on to its next turn. The Go SDK does
+this itself, with code `internal` and a message that names the event's type and size.
 Unknown JSON fields must be ignored, so later versions can add fields.
 
 ## Calls
@@ -1444,7 +1447,9 @@ The extension answers with one frame:
 
 Core sends a turn and reads its reply as for a `generate` call: events under the same ordering
 rules, ending in one `finish` or `error`. Core sends the next turn only after the last one's
-terminal event. A turn's `error` ends that turn, not the session.
+terminal event. A `session.turn` that arrives before then breaks the protocol: the Go SDK ends the
+session, cancelling the running turn and closing the connection. A turn's `error` ends that turn,
+not the session.
 
 | Field | Meaning |
 | --- | --- |
@@ -1469,6 +1474,9 @@ While a turn runs, core may send `session.interrupt` with the client's own contr
 with the turn: whatever the upstream sends back (an acknowledgement, a `response.incomplete`)
 arrives as the turn's events. Nothing answers the frame itself. An extension whose upstream cannot
 be interrupted ignores it.
+An interrupt that arrives after the turn's terminal event (the turn ended as core sent it) targets
+no running turn, and the extension ignores it. The Go SDK passes every other interrupt to the
+session's `Interrupt`, once each and in the order core sent them, while the turn's `Turn` runs.
 
 ### Ending a session
 
