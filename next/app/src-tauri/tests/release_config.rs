@@ -116,7 +116,9 @@ fn release_config_clean_and_contamination_controls() {
     f.config(|v| {
         v["plugins"] = json!({"updater":{"pubkey":pluxy_app::artifact::hex(public.as_bytes())}})
     });
-    f.refused(pluxy_app::trust::PRODUCTION_TRUST_MUST_BE_EMPTY);
+    f.refused(pluxy_app::release_config::UPDATER_PLUGIN_MUST_BE_EMPTY);
+    f.config(|v| v["bundle"]["createUpdaterArtifacts"] = json!(true));
+    f.refused(pluxy_app::release_config::UPDATER_ARTIFACTS_MUST_BE_OFF);
     for feature in ["native-test", "artifact-test-trust", "local-build"] {
         fs::write(
             &f.inputs.features,

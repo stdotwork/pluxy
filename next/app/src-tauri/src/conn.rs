@@ -3708,6 +3708,29 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
+    fn the_view_does_not_follow_a_linked_state_file() {
+        let (dir, conn) = unchosen();
+        conn.grab().settings.mode = Some(Mode::Managed);
+        let cores = conn.grab().dirs.cores.clone();
+        let store = Store::open(&cores).unwrap();
+        let real = dir.join("elsewhere.json");
+        fs::write(&real, br#"{"selected":"1.0.0"}"#).unwrap();
+        std::os::unix::fs::symlink(&real, cores.join("state.json")).unwrap();
+        let core = conn.read().core.unwrap();
+        assert_eq!((core.state, core.version), ("missing", None));
+        fs::remove_file(cores.join("state.json")).unwrap();
+        fs::copy(&real, cores.join("state.json")).unwrap();
+        let core = conn.read().core.unwrap();
+        assert_eq!(
+            (core.state, core.version.as_deref()),
+            ("stopped", Some("1.0.0"))
+        );
+        drop(store);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn nothing_starts_once_the_app_is_quitting() {
         let (dir, conn) = unchosen();
         conn.stop_when_idle_within(Duration::from_millis(100));
