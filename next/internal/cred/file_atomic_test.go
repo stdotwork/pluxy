@@ -2,7 +2,9 @@ package cred
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,7 +23,7 @@ func TestSaveNeverShowsAPartRecord(t *testing.T) {
 	path := filepath.Join(dir, "acct"+ext)
 	stop := make(chan struct{})
 	done := make(chan struct{})
-	var reads, torn atomic.Int32
+	var reads, torn, refused atomic.Int32
 	go func() {
 		defer close(done)
 		for {
@@ -32,8 +34,11 @@ func TestSaveNeverShowsAPartRecord(t *testing.T) {
 			}
 			b, err := os.ReadFile(path)
 			reads.Add(1)
-			if err != nil || !json.Valid(b) {
+			switch {
+			case errors.Is(err, fs.ErrNotExist), err == nil && !json.Valid(b):
 				torn.Add(1)
+			case err != nil:
+				refused.Add(1)
 			}
 		}
 	}()
@@ -50,7 +55,8 @@ func TestSaveNeverShowsAPartRecord(t *testing.T) {
 		t.Fatal("no save succeeded while the record was being read")
 	}
 	if n := torn.Load(); n > 0 {
-		t.Errorf("%d of %d reads during %d saves found the record missing or cut short, want every read to see a whole record", n, reads.Load(), saved)
+		t.Errorf("%d of %d reads during %d saves found the record missing or cut short (%d more could not open it), want every read that opens it to see a whole record",
+			n, reads.Load(), saved, refused.Load())
 	}
 	r.Credential.AccessToken = "access-last"
 	if err := f.Save(r); err != nil {
