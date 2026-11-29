@@ -1,8 +1,9 @@
 mod settings;
 
 use pluxy_program::{run, Call, Error, Handler};
+use pluxy_setup::{one_target, pinned_read};
 use pluxy_transactions::{
-    backup_call, data_dir, json_leaves, sha256_of, Pin, Selection, Target, Transactions, Vault,
+    backup_call, data_dir, json_leaves, Pin, Selection, Target, Transactions, Vault,
 };
 use serde_json::{json, Map, Value};
 use settings::{Checked, Settings};
@@ -86,33 +87,14 @@ fn settings_of(bytes: Option<&[u8]>, base_url: Option<&str>) -> Value {
         .unwrap_or_else(|e| json!({"state": "refused", "reason": e.message}))
 }
 
-fn pinned_read(
-    mut read: impl FnMut() -> Result<(Value, Option<Vec<u8>>), Error>,
-) -> Result<(Value, Option<Vec<u8>>), Error> {
-    for _ in 0..2 {
-        let (v, bytes) = read()?;
-        if v["targets"][0]["sha256"] == json!(sha256_of(bytes.as_deref())) {
-            return Ok((v, bytes));
-        }
-    }
-    Err(Error::unavailable(
-        "the settings file changed while it was read: read it again",
-    ))
-}
+const CHANGED: &str = "the settings file";
 
-fn one<T>(input: &Value, f: fn(&Value) -> Result<T, Error>) -> Result<T, Error> {
-    match input["targets"].as_array().map(Vec::as_slice) {
-        Some([t]) => f(t),
-        _ => Err(Error::invalid_request(
-            "targets holds the one settings file",
-        )),
-    }
-}
+const TARGETS: &str = "targets holds the one settings file";
 
 fn selection(input: &Value, home: Option<OsString>) -> Result<Default, Error> {
     match input.get("targets") {
         None => default_selection(home),
-        Some(_) => one(input, Selection::from_json).map(Default::File),
+        Some(_) => one_target(input, TARGETS, Selection::from_json).map(Default::File),
     }
 }
 
@@ -137,7 +119,7 @@ fn preview(
         }
     };
     let tx = Transactions::new(vault, data);
-    let (mut v, bytes) = pinned_read(|| {
+    let (mut v, bytes) = pinned_read(CHANGED, || {
         let v = tx.preview(SET, std::slice::from_ref(&sel))?;
         let (_, bytes) = Target::resolve(&sel)?.read_now()?;
         Ok((v, bytes))
@@ -160,7 +142,7 @@ fn apply(
         .ok_or_else(|| Error::invalid_request("key names no secret the app delivered"))?;
     let s = Settings::from_input(input, key)?;
     let Some(asked) = input.get("create_folder") else {
-        let pin = one(input, Pin::from_json)?;
+        let pin = one_target(input, TARGETS, Pin::from_json)?;
         return write(vault, data, pin, &s);
     };
     let (folder, file) = default_file(home)?;
@@ -215,13 +197,13 @@ impl Handler for ClaudeCode {
             "apply" => apply(call, data_dir()?, input, &call.secrets, home()),
             "clear" => Transactions::new(call, data_dir()?).clear(
                 SET,
-                &[one(input, Pin::from_json)?],
+                &[one_target(input, TARGETS, Pin::from_json)?],
                 &Checked,
                 &mut |_| {},
             ),
             "restore" => Transactions::new(call, data_dir()?).restore(
                 SET,
-                &[one(input, Pin::from_json)?],
+                &[one_target(input, TARGETS, Pin::from_json)?],
                 &mut |_| {},
             ),
             "status" => Transactions::new(call, data_dir()?).status(),

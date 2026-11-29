@@ -1,5 +1,5 @@
 use crate::omp::{apply_config, apply_models, read_back, Settings};
-use crate::yaml::{leaves, parse, Yamls};
+use crate::YAML;
 use crate::{settings, unmigrated, Selection};
 use pluxy_transactions::Merge;
 use serde_json::json;
@@ -112,7 +112,7 @@ fn a_key_with_yaml_syntax_is_quoted_and_reads_back_as_itself() {
     let mut x = s("m");
     x.key = "k: #1".into();
     let out = apply_models(None, &x).unwrap();
-    let v = parse(Some(&out)).unwrap();
+    let v = YAML.parse(Some(&out)).unwrap();
     assert_eq!(v["providers"]["pluxy"]["apiKey"], "k: #1");
 }
 
@@ -123,7 +123,8 @@ fn clear_takes_out_pluxys_values_keeping_the_persons_edits_and_entries() {
         "      type: openai-models-list\n",
         "      type: openai-models-list\n    models:\n      - id: their-model\n        contextWindow: 65536\n",
     );
-    let out = Yamls
+    let out = YAML
+        .merge()
         .merge(
             0,
             Some(MODELS.as_bytes()),
@@ -149,7 +150,8 @@ fn clear_takes_out_pluxys_values_keeping_the_persons_edits_and_entries() {
             "smol: anthropic/claude-haiku-5-5",
             "smol: anthropic/claude-opus-5-5",
         );
-    let out = Yamls
+    let out = YAML
+        .merge()
         .merge(
             0,
             Some(CONFIG.as_bytes()),
@@ -173,14 +175,16 @@ fn clear_takes_out_pluxys_values_keeping_the_persons_edits_and_entries() {
 fn clear_of_a_created_file_removes_it_even_after_the_writers_values_were_reordered() {
     let applied = apply_config(None, &s("a")).unwrap();
     assert_eq!(
-        Yamls
+        YAML.merge()
             .merge(0, None, Some(&applied), Some(&applied))
             .unwrap(),
         None
     );
     let current = b"modelRoles: {default: pluxy/a}\n";
     assert_eq!(
-        Yamls.merge(0, None, Some(&applied), Some(current)).unwrap(),
+        YAML.merge()
+            .merge(0, None, Some(&applied), Some(current))
+            .unwrap(),
         None
     );
 }
@@ -286,7 +290,7 @@ fn a_legacy_file_oh_my_pi_has_not_migrated_refuses_making_its_yaml() {
 
 #[test]
 fn a_backup_diff_reads_settings_by_name() {
-    let l = leaves(CONFIG.as_bytes()).unwrap();
+    let l = YAML.leaves(CONFIG.as_bytes()).unwrap();
     let paths: Vec<Vec<String>> = l.into_iter().map(|(p, _)| p).collect();
     assert_eq!(
         paths,
@@ -298,7 +302,7 @@ fn a_backup_diff_reads_settings_by_name() {
         ]
         .map(|p| p.into_iter().map(String::from).collect::<Vec<_>>())
     );
-    assert_eq!(leaves(b"a: [1\n"), None);
+    assert_eq!(YAML.leaves(b"a: [1\n"), None);
 }
 
 #[test]
@@ -332,7 +336,7 @@ fn null_mappings_are_absent_as_oh_my_pi_reads_them() {
     ] {
         read_back(Some(models.as_bytes()), None, None).unwrap();
         let out = apply_models(Some(models.as_bytes()), &s("m")).unwrap();
-        let v = parse(Some(&out)).unwrap();
+        let v = YAML.parse(Some(&out)).unwrap();
         assert_eq!(
             v["providers"]["pluxy"]["discovery"]["type"], "openai-models-list",
             "{models:?}"
@@ -365,7 +369,8 @@ fn a_list_of_default_selectors_is_the_persons_model_and_clear_puts_it_back() {
     let applied = text(apply_config(Some(cfg.as_bytes()), &s("m")).unwrap());
     assert_eq!(applied, "modelRoles:\n  default: pluxy/m\n  smol: a\n");
     let current = applied.replace("smol: a", "smol: b");
-    let out = Yamls
+    let out = YAML
+        .merge()
         .merge(
             0,
             Some(cfg.as_bytes()),
@@ -375,7 +380,7 @@ fn a_list_of_default_selectors_is_the_persons_model_and_clear_puts_it_back() {
         .unwrap()
         .unwrap();
     assert_eq!(
-        parse(Some(&out)).unwrap(),
+        YAML.parse(Some(&out)).unwrap(),
         json!({"modelRoles": {"default": ["anthropic/claude-opus-5-5", "openai/gpt-6.1-sol"], "smol": "b"}})
     );
     assert!(read_back(None, Some(b"modelRoles:\n  default: [1]\n"), None).is_err());
