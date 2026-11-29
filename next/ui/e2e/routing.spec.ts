@@ -1,5 +1,3 @@
-// Order & fallback against a real core with fake providers: a provider's accounts in groups that an
-// arrow, a drag or a weight changes at once, the fallbacks an editor makes and removes, and the rules.
 import { expect, type Page, test } from "@playwright/test";
 import type { Account } from "../kit/api/accounts";
 import type { Chain } from "../kit/api/chains";
@@ -48,7 +46,6 @@ test.beforeAll(async () => {
     await seed(id, priority);
 });
 
-// The rules every test starts from, and no fallbacks left over from another test.
 test.beforeEach(async () => {
   await core.mgmt("PATCH", "/settings", {
     routing: {
@@ -60,10 +57,8 @@ test.beforeEach(async () => {
   for (const chain of await chains()) await core.mgmt("DELETE", `/chains/${encodeURIComponent(chain.name)}`);
 });
 
-/** The page is idle: nothing is being saved. */
 const settled = (page: Page) => expect(page.locator(".order")).not.toHaveAttribute("aria-busy", "true");
 
-/** Opens Order & fallback the way a person does, and waits until the accounts are drawn and idle. */
 async function open(page: Page) {
   await openPanel(page, core);
   await signIn(page, core);
@@ -82,7 +77,6 @@ const weightButton = (page: Page, id: string) =>
 const weightInput = (page: Page, id: string) =>
   page.getByRole("spinbutton", { name: `Change ${id}'s weight`, exact: true });
 
-/** The next read of the accounts, which follows a save: waited for, so a test never races it. */
 const accountsRead = (page: Page) =>
   page.waitForResponse((r) => r.url().endsWith("/v0/management/accounts") && r.request().method() === "GET");
 
@@ -98,7 +92,6 @@ test("an account moves up a group and back, keeps keyboard focus, and its priori
   await expect(group(page, 10)).toContainText("route-middle");
   await expect(group(page, 10)).toContainText("route-top");
   await expect(arrow(page, "route-middle", "up")).toBeFocused();
-  // Back down: it joins the group below, where the config account is, at priority 0.
   await arrow(page, "route-middle", "down").focus();
   await page.keyboard.press("Enter");
   await expect.poll(async () => priority("route-middle")).toBe(0);
@@ -148,7 +141,6 @@ test("weight shows only under Split by weight, saves on Enter once, and Escape c
     .selectOption("weighted-round-robin");
   await expect.poll(async () => (await settings()).routing.strategy).toBe("weighted-round-robin");
   await expect(weightButton(page, "route-edit")).toHaveText("Weight 1");
-  // Escape leaves the weight as it was and sends nothing.
   const patches: string[] = [];
   page.on("request", (r) => {
     if (r.method() === "PATCH" && r.url().includes("/accounts/")) patches.push(r.url());
@@ -164,7 +156,6 @@ test("weight shows only under Split by weight, saves on Enter once, and Escape c
   await page.waitForTimeout(300);
   expect(patches).toEqual([]);
   expect((await account("route-edit"))?.weight).toBeUndefined();
-  // Enter saves it, once.
   await weightButton(page, "route-once").click();
   await weightInput(page, "route-once").fill("2");
   await weightInput(page, "route-once").press("Enter");
@@ -172,13 +163,11 @@ test("weight shows only under Split by weight, saves on Enter once, and Escape c
   await expect(weightButton(page, "route-once")).toHaveText("Weight 2");
   await settled(page);
   expect(patches).toHaveLength(1);
-  // Leaving the field saves it too, and a click on another control is not lost.
   await weightButton(page, "route-edit").click();
   await weightInput(page, "route-edit").fill("4");
   await arrow(page, "route-edit", "down").click();
   await expect.poll(async () => (await account("route-edit"))?.weight).toBe(4);
   await expect.poll(async () => (await account("route-edit"))?.priority).toBeLessThan(600);
-  // Emptied, the weight goes back to its default.
   await weightButton(page, "route-edit").click();
   await weightInput(page, "route-edit").fill("");
   await weightInput(page, "route-edit").press("Enter");
@@ -195,7 +184,6 @@ test("keyboard focus stays on the same account's button after a move, and the we
   const read = accountsRead(page);
   await page.keyboard.press("Enter");
   await expect.poll(async () => (await account("route-focus"))?.priority).toBeLessThan(400);
-  // The row has moved to its new group and the page has read the accounts back: nothing is still on its way.
   await read;
   await settled(page);
   await expect(down).toBeEnabled();
@@ -225,13 +213,11 @@ test("a fallback is made with its own model first, steps reordered, saved, read 
   await page.getByLabel("When a tool asks for").fill("fake-model");
   await expect(page.getByRole("combobox", { name: "Model, step 1", exact: true })).toHaveValue("fake-model");
   await expect(page.getByRole("combobox", { name: "Provider, step 1", exact: true })).toHaveValue("");
-  // Picking a model from the list sets its provider.
   await page.getByRole("combobox", { name: "Model, step 2", exact: true }).fill("server-error");
   await expect(page.getByRole("combobox", { name: "Provider, step 2", exact: true })).toHaveValue(
     "test/alpha",
   );
   await expect(page.getByText("Only some accounts", { exact: true }).first()).toBeVisible();
-  // Reorder: step 2 goes first.
   await page.getByRole("button", { name: "Move step 2 up", exact: true }).click();
   await expect(page.getByRole("combobox", { name: "Model, step 1", exact: true })).toHaveValue(
     "server-error",
@@ -254,7 +240,6 @@ test("a fallback is made with its own model first, steps reordered, saved, read 
   await expect(page.locator('[data-part="fallback"][data-open] [data-part="fallback-editor"]')).toBeVisible();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(page.locator('[data-part="fallback-editor"]')).toHaveCount(0);
-  // Remove asks first, and saying no keeps it.
   await page.getByRole("button", { name: "Remove the fallback for fake-model…", exact: true }).click();
   await expect(
     page.getByText(
@@ -354,19 +339,16 @@ test("More rules is closed at first; a rule saves at once, and a refused one goe
     "soonest-reset",
   );
   await more.locator("summary").click();
-  // Resting is on while cooling is not disabled; turning it off disables cooling.
   const rest = page.getByRole("switch", { name: "Rest an account after it fails" });
   await expect(rest).toBeChecked();
   await rest.click();
   await expect.poll(async () => (await settings()).routing.cooldown["disable-cooling"]).toBe(true);
   await rest.click();
   await expect.poll(async () => (await settings()).routing.cooldown["disable-cooling"]).toBe(false);
-  // The limit message is on when the quota response is usage-limit.
   await page.getByRole("switch", { name: "Show tools when a limit resets" }).click();
   await expect
     .poll(async () => (await settings()).routing.cooldown["quota-response-mode"])
     .toBe("usage-limit");
-  // A refusal puts the switch back.
   await page.route("**/v0/management/settings", (route) =>
     route.request().method() === "PATCH"
       ? route.fulfill({
@@ -598,7 +580,6 @@ for (const size of [
       overflow.every((n) => n <= 0),
       `sideways overflow: ${overflow}`,
     ).toBe(true);
-    // The arrows stay at their size, and the long name is cut with its full text in the tooltip.
     const box = await arrow(page, LONG, "down").boundingBox();
     expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(24);
     await expect(row(page, LONG).locator(".account-name")).toHaveAttribute("title", LONG);
