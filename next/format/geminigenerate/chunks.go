@@ -36,7 +36,13 @@ func (m *chunkMerger) add(chunk json.RawMessage) {
 	}
 	fields := object(chunk)
 	for k, v := range fields {
-		if k != "candidates" && !isNull(v) {
+		switch {
+		case k == "candidates" || isNull(v):
+		case k == "usageMetadata":
+			if u := decodeUsage(v); u != nil && (m.top[k] == nil || reportsTokens(u)) {
+				m.top[k] = v
+			}
+		default:
 			m.top[k] = v
 		}
 	}
@@ -44,15 +50,21 @@ func (m *chunkMerger) add(chunk json.RawMessage) {
 	if isNull(fields["candidates"]) || json.Unmarshal(fields["candidates"], &list) != nil {
 		return
 	}
+	seenZero := false
 	for pos, raw := range list {
 		cf := object(raw)
 		if cf == nil {
 			continue
 		}
-		idx := pos
+		var explicit *int
 		if v := cf["index"]; !isNull(v) {
-			_ = json.Unmarshal(v, &idx)
+			var n int
+			if json.Unmarshal(v, &n) == nil {
+				explicit = &n
+			}
 		}
+		idx := candidateIndex(explicit, pos, seenZero)
+		seenZero = seenZero || idx == 0
 		c := m.cands[idx]
 		if c == nil {
 			c = &mergedCandidate{fields: map[string]json.RawMessage{}}
@@ -76,11 +88,31 @@ func (m *chunkMerger) add(chunk json.RawMessage) {
 			case "logprobsResult":
 				c.logprobs++
 				c.fields[k] = v
+			case "groundingMetadata":
+				c.fields[k] = mergeGrounding(c.fields[k], v)
 			default:
 				c.fields[k] = v
 			}
 		}
 	}
+}
+
+func mergeGrounding(old, add json.RawMessage) json.RawMessage {
+	next, prev := object(add), object(old)
+	if next == nil || prev == nil {
+		return add
+	}
+	for k, v := range next {
+		if isNull(v) || string(v) == "[]" {
+			continue
+		}
+		prev[k] = v
+	}
+	merged, err := json.Marshal(prev)
+	if err != nil {
+		return add
+	}
+	return merged
 }
 
 func (c *mergedCandidate) addContent(raw json.RawMessage) {
