@@ -2,15 +2,16 @@
 # Each target runs the same commands as AGENTS.md and CI; those stay the reference.
 
 .DEFAULT_GOAL := help
-.PHONY: help panel dev check go-check staticcheck rust-fmt test test-short ui ui-browser app-check app app-rust app-local tools all hooks
+.PHONY: help panel dev check go-check staticcheck rust-fmt comment-check test test-short ui ui-browser app-check app app-rust app-local tools all hooks
 
 STATICCHECK_VERSION := v0.8.2
 
 PORT ?= 8330
+BASE ?= origin/main
 LOCAL ?= app/local-build
 
 help: ## List the targets
-	@awk -F':.*## ' '/^[a-z-]+:.*## /{printf "  make %-11s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk -F':.*## ' '/^[a-z-]+:.*## /{printf "  make %-13s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 panel: ## Build the web panel core embeds (go generate ./internal/panel)
 	go generate ./internal/panel
@@ -18,7 +19,7 @@ panel: ## Build the web panel core embeds (go generate ./internal/panel)
 dev: ## Watch next/ui, rebuild the panel and serve it from a demo core (PORT=8330)
 	@cd ui && bun install --frozen-lockfile --silent && exec bun dev.ts --port $(PORT)
 
-check: go-check ui app-check rust-fmt ## The light checks CI's gate runs (clippy and the heavy runs: make tools, make test, the devbox)
+check: go-check ui app-check rust-fmt comment-check ## The light checks CI's gate runs (clippy and the heavy runs: make tools, make test, the devbox)
 
 go-check: staticcheck ## Go build, vet, gofmt and staticcheck (fails if gofmt lists a file)
 	go build ./...
@@ -34,6 +35,9 @@ staticcheck: ## Staticcheck at the version CI runs (STATICCHECK_VERSION, set her
 rust-fmt: ## cargo fmt --check in the desktop app and in app-tools
 	cd app/src-tauri && cargo fmt --check
 	cd app-tools && cargo fmt --check
+
+comment-check: ## Fail on a comment this branch adds that AGENTS.md does not allow (BASE=origin/main; HEAD=rev, else the working tree)
+	go run ./cmd/pluxy-commentcheck -base $(BASE) $(if $(HEAD),-head $(HEAD))
 
 test: ## Whole Go suite with -race, including e2e, corpus and conformance
 	CGO_ENABLED=1 go test -race -count=1 ./...
