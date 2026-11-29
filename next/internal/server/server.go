@@ -455,7 +455,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 			m.fail(e, f.writeError(w, e))
 			return
 		}
-		if len(out) > MaxResponseBody {
+		if len(out) > MaxResponseBody || agg.Size() > MaxResponseBody {
 			tooLarge()
 			return
 		}
