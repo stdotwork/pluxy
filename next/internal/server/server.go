@@ -87,8 +87,6 @@ type eventWriter interface{ Write(ev llm.Event) error }
 
 type aggregator interface {
 	Add(ev llm.Event)
-	// Size is about how many bytes of content the aggregator holds; core stops collecting a
-	// reply above MaxResponseBody.
 	Size() int
 	Response() ([]byte, error)
 }
@@ -457,10 +455,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 			m.fail(e, f.writeError(w, e))
 			return
 		}
-		// Rendering can add to what the reply holds, such as losses that name each tool call.
-		// shortcut: until then it can hold up to about twice the limit; record those losses as
-		// events arrive if that memory matters.
-		if agg.Size() > MaxResponseBody {
+		if len(out) > MaxResponseBody {
 			tooLarge()
 			return
 		}

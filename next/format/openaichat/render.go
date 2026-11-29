@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/next/format/internal/replysize"
 	"github.com/stdotwork/pluxy/next/format/sse"
 	"github.com/stdotwork/pluxy/next/llm"
 )
@@ -499,7 +500,7 @@ type Aggregator struct {
 	losses            []llm.Loss
 	lost              map[string]bool
 	lossSize          int
-	size              int
+	meter             replysize.Meter
 }
 
 type outCandAgg struct {
@@ -550,15 +551,15 @@ func (a *Aggregator) loseMedia(m *llm.OutputMedia) {
 }
 
 func (a *Aggregator) Add(ev llm.Event) {
-	a.size += len(ev.Delta)
+	a.meter.Built(replysize.Text(ev.Delta))
 	switch ev.Type {
 	case llm.EventResponseStart:
 		a.head.ID, a.head.Model, a.head.Created = ev.Response.ID, ev.Response.Model, created(ev.Response)
 		a.up = newUpstream(ev.Response)
-		a.size += len(a.head.ID) + len(a.head.Model) + len(a.up.fields)
+		a.meter.Built(replysize.Text(a.head.ID) + replysize.Text(a.head.Model) + len(a.up.fields))
 	case llm.EventMedia:
 		if a.up.native && ev.Media != nil && ev.Media.Kind == llm.MediaAudio {
-			a.size += len(ev.Media.Data) + len(ev.Raw)
+			a.meter.Built(replysize.Text(ev.Media.Data) + replysize.JSON(ev.Raw))
 			var m audioEventMeta
 			if len(ev.Raw) > 0 {
 				_ = json.Unmarshal(ev.Raw, &m)
@@ -586,14 +587,14 @@ func (a *Aggregator) Add(ev llm.Event) {
 			ca = &outCandAgg{toolIdx: map[int]int{}}
 			a.cands[c.Index] = ca
 		}
-		a.size += len(c.Delta)
+		a.meter.Built(replysize.Text(c.Delta))
 		switch c.Kind {
 		case llm.CandidateTextDelta:
 			ca.text.WriteString(c.Delta)
 		case llm.CandidateReasoningDelta:
 			ca.reasoning.WriteString(c.Delta)
 		case llm.CandidateToolCallStart:
-			a.size += len(c.CallID) + len(c.Name) + toolCallOverhead
+			a.meter.Built(replysize.Text(c.CallID) + replysize.Text(c.Name) + toolCallOverhead)
 			ca.toolIdx[c.Item] = len(ca.tools)
 			tc := outToolCall{ID: c.CallID, Type: "function"}
 			tc.Function.Name = c.Name
@@ -608,12 +609,12 @@ func (a *Aggregator) Add(ev llm.Event) {
 		case llm.CandidateFinish:
 			ca.finish = c.Finish
 			if c.Finish != nil {
-				a.size += len(c.Finish.RawReason)
+				a.meter.Built(replysize.Text(c.Finish.RawReason))
 			}
 		}
 	case llm.EventNative:
 		for _, c := range a.up.choices(ev) {
-			a.size += len(c)
+			a.meter.Built(replysize.JSON(c))
 			a.addOther(c)
 		}
 	case llm.EventItemStart:
@@ -621,7 +622,7 @@ func (a *Aggregator) Add(ev llm.Event) {
 			a.msgStart[ev.Index] = a.totalRunes
 		}
 		if ev.Item.Kind == llm.ItemToolCall {
-			a.size += len(ev.Item.CallID) + len(ev.Item.Name) + toolCallOverhead
+			a.meter.Built(replysize.Text(ev.Item.CallID) + replysize.Text(ev.Item.Name) + toolCallOverhead)
 			a.toolIdx[ev.Index] = len(a.tools)
 			tc := outToolCall{ID: ev.Item.CallID, Type: "function"}
 			tc.Function.Name = ev.Item.Name
@@ -644,7 +645,7 @@ func (a *Aggregator) Add(ev llm.Event) {
 		}
 		if len(meta.Logprobs) > 0 {
 			a.logprobs = append(a.logprobs, meta.Logprobs)
-			a.size += len(meta.Logprobs)
+			a.meter.Built(replysize.JSON(meta.Logprobs))
 		}
 	case llm.EventItemEnd:
 		if a.up.native && len(ev.Raw) > 0 {
@@ -652,7 +653,7 @@ func (a *Aggregator) Add(ev llm.Event) {
 			if json.Unmarshal(ev.Raw, &m) == nil {
 				if items := parseNonEmptyAnnotations(m.Annotations); len(items) > 0 {
 					a.nativeAnnotations = append(a.nativeAnnotations, items...)
-					a.size += len(m.Annotations)
+					a.meter.Built(replysize.JSON(m.Annotations))
 				}
 			}
 		}
@@ -672,7 +673,7 @@ func (a *Aggregator) Add(ev llm.Event) {
 					a.citedURLs = map[string]bool{}
 				}
 				a.citedURLs[c.URL] = true
-				a.size += len(c.URL) + len(c.Title) + 48
+				a.meter.Built(replysize.Text(c.URL) + replysize.Text(c.Title) + 48)
 			}
 		}
 	case llm.EventReasoningDelta:
@@ -688,14 +689,14 @@ func (a *Aggregator) Add(ev llm.Event) {
 			if json.Unmarshal(ev.Raw, &fm) == nil {
 				if items := parseNonEmptyAnnotations(fm.Annotations); len(items) > 0 {
 					a.nativeAnnotations = append(a.nativeAnnotations, items...)
-					a.size += len(fm.Annotations)
+					a.meter.Built(replysize.JSON(fm.Annotations))
 				}
 				if len(fm.Audio) > 0 {
 					if a.audio == nil {
 						a.audio = &audioAgg{}
 					}
 					a.audio.add(fm.Audio, "")
-					a.size += len(fm.Audio)
+					a.meter.Built(replysize.JSON(fm.Audio))
 				}
 			}
 		}
@@ -717,10 +718,10 @@ func (a *Aggregator) Add(ev llm.Event) {
 			}
 		}
 		if ev.Finish != nil {
-			a.size += len(ev.Finish.RawReason)
+			a.meter.Built(replysize.Text(ev.Finish.RawReason))
 		}
 		if ev.Usage != nil {
-			a.size += len(ev.Usage.Raw)
+			a.meter.Built(replysize.JSON(ev.Usage.Raw))
 		}
 	}
 }
@@ -1001,7 +1002,7 @@ func mergeLogprobs(parts []json.RawMessage) json.RawMessage {
 
 const toolCallOverhead = len(`{"id":"","type":"function","function":{"name":"","arguments":""}},`)
 
-func (a *Aggregator) Size() int { return a.size + a.lossSize }
+func (a *Aggregator) Size() int { return a.meter.Size() + a.lossSize }
 
 func (a *Aggregator) Response() ([]byte, error) {
 	for i := range a.tools {
