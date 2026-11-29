@@ -81,9 +81,13 @@ pub(crate) fn schedule(app: tauri::AppHandle, plan: Option<(u64, Instant)>) {
         if st.quitting.load(std::sync::atomic::Ordering::SeqCst) {
             return;
         }
-        let Ok(((next, view), after)) =
-            st.conn.long_waiting(|c| (c.recover_core(plan.0), c.view()))
+        let Ok((next, view, after)) = st
+            .conn
+            .long_viewed_waiting(Duration::from_secs(60), |c| c.recover_core(plan.0))
         else {
+            if st.conn.stopping() {
+                return;
+            }
             plan.1 = Instant::now() + Duration::from_secs(1);
             continue;
         };

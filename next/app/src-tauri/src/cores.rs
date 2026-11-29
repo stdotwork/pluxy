@@ -1146,7 +1146,8 @@ fn unpack(archive: impl Read, dir: &Path, limit: u64) -> Result<Vec<FileRecord>,
     let policy = archive::Policy {
         subject: "the core archive",
         max_entries: MAX_ENTRIES,
-        max_unpacked: limit,
+        max_stream: limit,
+        max_file_bytes: limit,
         windows_names: cfg!(windows),
         modes: archive::Modes::Private,
     };

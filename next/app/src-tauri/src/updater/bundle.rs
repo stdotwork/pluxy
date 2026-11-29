@@ -109,7 +109,8 @@ pub(super) fn unpack(gz: &[u8], into: &Path) -> Result<PathBuf, String> {
     let policy = crate::archive::Policy {
         subject: "the update's archive",
         max_entries: MAX_ENTRIES,
-        max_unpacked: MAX_BYTES,
+        max_stream: MAX_BYTES,
+        max_file_bytes: MAX_BYTES,
         windows_names: false,
         modes: crate::archive::Modes::FromArchive,
     };
