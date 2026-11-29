@@ -135,6 +135,7 @@ func Start(opts Options) (*Core, error) {
 		}
 		return nil
 	}
+	c.opts.Host.Settings = c.programSettings
 	c.opts.Host.Payload = func() *payload.Rules {
 		if s := c.cur.Load(); s != nil {
 			return s.Config.Payload

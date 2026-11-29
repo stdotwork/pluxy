@@ -1,0 +1,414 @@
+//go:build unix
+
+package host
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/sdk"
+)
+
+const attachSecret = "sk-attach-secret-4321"
+
+func attachFake(mode string) {
+	if behaviour, ok := strings.CutPrefix(mode, "attach-raw-"); ok {
+		rawAttach(behaviour)
+		return
+	}
+	_ = os.WriteFile("pid", []byte(strconv.Itoa(os.Getpid())), 0o644)
+	err := sdk.Serve(sdk.Extension{ID: os.Getenv(protocol.EnvExtensionID), Version: "0.0.0",
+		Generate: func(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
+			if err := out.Start(llm.ResponseInfo{ID: "r", Model: call.Request.Model}); err != nil {
+				return err
+			}
+			return out.Finish(llm.Finish{Reason: llm.FinishStop}, nil)
+		},
+		Configure: func(_ context.Context, settings json.RawMessage) error {
+			f, err := os.OpenFile("settings.log", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(f, "%d %s\n", os.Getpid(), settings)
+			f.Close()
+			fmt.Fprintf(os.Stderr, "configured %s\n", settings)
+			var s struct {
+				Refuse bool   `json:"refuse"`
+				Close  string `json:"close"`
+			}
+			_ = json.Unmarshal(settings, &s)
+			if s.Refuse {
+				return errors.New("refused settings holding " + attachSecret)
+			}
+			if _, err := os.Stat("closed"); err == nil {
+				if _, err := os.Stat("hold"); err == nil {
+					_ = os.WriteFile("holding", nil, 0o644)
+					for {
+						if _, err := os.Stat("go"); err == nil {
+							break
+						}
+						time.Sleep(5 * time.Millisecond)
+					}
+				}
+			}
+			if s.Close != "" {
+				if done, _ := os.ReadFile("closed"); string(done) != s.Close {
+					_ = os.WriteFile("closed", []byte(s.Close), 0o644)
+					return errors.New("closing on request")
+				}
+			}
+			return nil
+		},
+	})
+	if err != nil {
+		os.Exit(1)
+	}
+	syscall.Exit(0)
+}
+
+func rawAttach(behaviour string) {
+	exitWhenStdinCloses()
+	socket := os.Getenv(protocol.EnvSocket)
+	ln, err := net.Listen("unix", socket)
+	if err != nil {
+		os.Exit(1)
+	}
+	fmt.Print(protocol.HandshakeLine(protocol.Version, socket))
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		go func() {
+			var call protocol.Call
+			if protocol.ReadFrame(conn, &call) != nil {
+				return
+			}
+			switch call.Op {
+			case protocol.OpDescribe:
+				_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: protocol.TypeDescribeResult}, Info: &protocol.Info{
+					ID: os.Getenv(protocol.EnvExtensionID), Version: "0.0.0", Protocol: protocol.Version, ProtocolMinor: AttachMinor,
+					Operations: []string{protocol.OpGenerate, protocol.OpAttach}}})
+				conn.Close()
+			case protocol.OpAttach:
+				rawAttachConn(behaviour, conn)
+			}
+		}()
+	}
+}
+
+func rawAttachConn(behaviour string, conn net.Conn) {
+	switch behaviour {
+	case "silent":
+		return
+	case "wrong-reply":
+		_ = protocol.WriteFrame(conn, protocol.AttachFrame{Type: "session.ready"})
+		return
+	}
+	_ = protocol.WriteFrame(conn, protocol.AttachFrame{Type: protocol.TypeAttachReady})
+	switch behaviour {
+	case "bad-frame":
+		_, _ = conn.Write([]byte{0, 0, 0, 3, '{', 'x', '}'})
+	case "unknown":
+		_ = protocol.WriteFrame(conn, protocol.AttachFrame{Type: "host", ID: "x-1"})
+		_ = protocol.WriteFrame(conn, protocol.AttachFrame{Type: "host", ID: "x-2"})
+		for {
+			var f protocol.AttachFrame
+			line := "closed"
+			if protocol.ReadFrame(conn, &f) == nil {
+				b, _ := json.Marshal(f)
+				line = string(b)
+			}
+			lf, _ := os.OpenFile("frames.log", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+			fmt.Fprintf(lf, "%s\n", line)
+			lf.Close()
+			if line == "closed" {
+				return
+			}
+		}
+	}
+}
+
+type attachOpts struct {
+	log      io.Writer
+	settings string
+	secrets  []string
+	policy   *Policy
+}
+
+func prepareAttach(t *testing.T, mode string, o attachOpts) (*Managed, string) {
+	t.Helper()
+	dir := fakePackage(t, mode)
+	if o.log == nil {
+		o.log = io.Discard
+	}
+	if o.settings == "" {
+		o.settings = `{"n":0}`
+	}
+	p := DefaultPolicy()
+	p.RestartBackoff, p.RestartBackoffMax = 10*time.Millisecond, 20*time.Millisecond
+	p.IdleStop = 20 * time.Millisecond
+	if o.policy != nil {
+		p = *o.policy
+	}
+	loads := 0
+	g, err := Prepare(filepath.Join(dir, ManifestFile), 7, p, Options{Log: o.log, Settings: func(m *Manifest) (Settings, error) {
+		loads++
+		if m.ID != "hosttest/"+mode {
+			t.Errorf("settings asked for %s", m.ID)
+		}
+		return Settings{Values: json.RawMessage(o.settings), Secrets: o.secrets}, nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.logf = t.Logf
+	t.Cleanup(g.Stop)
+	t.Cleanup(func() {
+		if loads != 1 {
+			t.Errorf("settings were read %d times; want once, at the first start", loads)
+		}
+	})
+	return g, dir
+}
+
+func waitLines(t *testing.T, path string, n int) []string {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		b, _ := os.ReadFile(path)
+		lines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
+		if len(b) > 0 && len(lines) >= n {
+			return lines
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s holds %q; want %d lines", path, b, n)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func settingsOf(lines []string) []string {
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		_, out[i], _ = strings.Cut(l, " ")
+	}
+	return out
+}
+
+func TestAttachSendsSettingsAtStartAndOnEveryChange(t *testing.T) {
+	g, dir := prepareAttach(t, "attach", attachOpts{})
+	if !Attaches(g.Info()) {
+		t.Fatalf("operations %v: the fake does not attach", g.Info().Operations)
+	}
+	for i := 1; i <= 3; i++ {
+		g.Configure(Settings{Values: json.RawMessage(`{"n":` + strconv.Itoa(i) + `}`)})
+	}
+	var got []string
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		got = settingsOf(waitLines(t, filepath.Join(dir, "settings.log"), 1))
+		if got[len(got)-1] == `{"n":3}` || time.Now().After(deadline) {
+			break
+		}
+	}
+	if got[0] != `{"n":0}` || got[len(got)-1] != `{"n":3}` || !slices.IsSorted(got) || len(slices.Compact(slices.Clone(got))) != len(got) {
+		t.Fatalf("the program got %q; want the start's settings, then the changes in order, ending with the last", got)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if s := g.State(); s != StateActive {
+		t.Errorf("state %s 100ms past a 20ms idle stop; a package that attaches is not idle-stopped", s)
+	}
+}
+
+func TestAttachConnectionClosedByTheExtensionIsACrash(t *testing.T) {
+	g, dir := prepareAttach(t, "attach", attachOpts{})
+	first := readPID(t, filepath.Join(dir, "pid"))
+	g.Configure(Settings{Values: json.RawMessage(`{"close":"once"}`)})
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		st := g.Status()
+		if st.State == StateActive && st.PID != 0 && st.PID != first {
+			if st.Restarts != 1 || !strings.Contains(st.LastError, "closed its attach connection") {
+				t.Errorf("after the attach connection closed: %+v; want one restart naming it", st)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no restart after the attach connection closed: %+v", st)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	lines := waitLines(t, filepath.Join(dir, "settings.log"), 3)
+	if last := lines[len(lines)-1]; last != strconv.Itoa(g.Status().PID)+` {"close":"once"}` {
+		t.Errorf("the restarted program got %q; want the latest settings", lines)
+	}
+}
+
+func TestSettingsChangedDuringARestartReachTheNewProgram(t *testing.T) {
+	g, dir := prepareAttach(t, "attach", attachOpts{})
+	if err := os.WriteFile(filepath.Join(dir, "hold"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g.Configure(Settings{Values: json.RawMessage(`{"close":"once"}`)})
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(dir, "holding")); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the restarted program never took its attach settings")
+		}
+	}
+	g.Configure(Settings{Values: json.RawMessage(`{"n":5}`)})
+	if err := os.WriteFile(filepath.Join(dir, "go"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		lines := waitLines(t, filepath.Join(dir, "settings.log"), 1)
+		if last := lines[len(lines)-1]; strings.HasSuffix(last, ` {"n":5}`) {
+			if st := g.Status(); !strings.HasPrefix(last, strconv.Itoa(st.PID)+" ") || st.Restarts != 1 {
+				t.Errorf("settings %q reached another program than the restarted one: %+v", lines, st)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the program got %q; the settings changed during its restart never reached it", lines)
+		}
+	}
+}
+
+func TestBrokenAttachFrameIsACrash(t *testing.T) {
+	g, _ := prepareAttach(t, "attach-raw-bad-frame", attachOpts{policy: &Policy{QuarantineAfter: 1}})
+	waitState(t, g, StateQuarantined)
+	if st := g.Status(); !strings.Contains(st.LastError, "sent a bad frame on its attach connection") {
+		t.Errorf("status %+v; want the bad frame as the error", st)
+	}
+}
+
+func TestAttachSkipsFramesItDoesNotTake(t *testing.T) {
+	log := &syncBuffer{}
+	g, dir := prepareAttach(t, "attach-raw-unknown", attachOpts{log: log})
+	g.Configure(Settings{Values: json.RawMessage(`{"n":1}`)})
+	lines := waitLines(t, filepath.Join(dir, "frames.log"), 1)
+	var f protocol.AttachFrame
+	if err := json.Unmarshal([]byte(lines[0]), &f); err != nil || f.Type != protocol.TypeConfigure || string(f.Settings) != `{"n":1}` || !strings.HasPrefix(f.ID, "c-") {
+		t.Errorf("configure frame %s (%v)", lines[0], err)
+	}
+	log.waitFor(t, `"host" frame`)
+	if st := g.State(); st != StateActive {
+		t.Errorf("state %s after frames core does not take; want active", st)
+	}
+	if n := strings.Count(log.String(), "frame on its attach connection"); n != 1 {
+		t.Errorf("logged %d times, want once:\n%s", n, log.String())
+	}
+}
+
+func TestFailedAttachRefusesTheGeneration(t *testing.T) {
+	for _, tc := range []struct {
+		mode, settings, want string
+	}{
+		{"attach", `{"refuse":true}`, "refused attach: refused settings holding " + protocol.Redacted},
+		{"attach-raw-wrong-reply", "", `attach returned "session.ready"`},
+		{"attach-raw-silent", "", "did not answer attach within"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			dir := fakePackage(t, tc.mode)
+			settings := func(*Manifest) (Settings, error) {
+				return Settings{Values: json.RawMessage(tc.settings), Secrets: []string{attachSecret}}, nil
+			}
+			_, err := Prepare(filepath.Join(dir, ManifestFile), 1, DefaultPolicy(), Options{Log: io.Discard, StartTimeout: time.Second, Settings: settings})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Prepare error %v; want %q", err, tc.want)
+			}
+		})
+	}
+	dir := fakePackage(t, "attach")
+	_, err := Prepare(filepath.Join(dir, ManifestFile), 1, DefaultPolicy(), Options{Log: io.Discard, Settings: func(*Manifest) (Settings, error) {
+		return Settings{}, errors.New("disk gone")
+	}})
+	if err == nil || !strings.Contains(err.Error(), "reading its settings: disk gone") {
+		t.Fatalf("Prepare error %v; want the settings error", err)
+	}
+}
+
+func TestAttachSettingsSecretsAreRedactedFromTheLog(t *testing.T) {
+	log := &syncBuffer{}
+	const later = "sk-attach-later-8765"
+	g, _ := prepareAttach(t, "attach", attachOpts{log: log, settings: `{"token":"` + attachSecret + `"}`, secrets: []string{attachSecret}})
+	g.Configure(Settings{Values: json.RawMessage(`{"token":"` + later + `"}`), Secrets: []string{later}})
+	log.waitFor(t, `configured {"token":"`+protocol.Redacted+`"}`)
+	deadline := time.Now().Add(10 * time.Second)
+	for strings.Count(log.String(), "configured") < 2 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	out := log.String()
+	if strings.Count(out, `configured {"token":"`+protocol.Redacted+`"}`) != 2 {
+		t.Errorf("want both settings lines redacted:\n%s", out)
+	}
+	for _, s := range []string{attachSecret, later} {
+		if strings.Contains(out, s) {
+			t.Errorf("the log holds %q:\n%s", s, out)
+		}
+	}
+}
+
+func TestStopAndDrainCloseTheAttachConnectionWithoutACrash(t *testing.T) {
+	g, dir := prepareAttach(t, "attach", attachOpts{})
+	done := make(chan struct{})
+	g.Drain(func() { close(done) })
+	<-done
+	if st := g.Status(); st.State != StateStopped || st.LastError != "" {
+		t.Errorf("after drain: %+v; want stopped with no error", st)
+	}
+	if lines := waitLines(t, filepath.Join(dir, "settings.log"), 1); len(lines) != 1 {
+		t.Errorf("settings.log %q", lines)
+	}
+}
+
+func TestDrainingGenerationGetsNoSettings(t *testing.T) {
+	g, dir := prepareAttach(t, "attach", attachOpts{})
+	if !g.Acquire() {
+		t.Fatal("no lease")
+	}
+	g.Drain(func() {})
+	g.Configure(Settings{Values: json.RawMessage(`{"n":9}`)})
+	if ev := generateOnce(g); ev.Type == llm.EventError {
+		t.Errorf("a draining generation's model call: %+v", ev)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if lines := waitLines(t, filepath.Join(dir, "settings.log"), 1); len(lines) != 1 {
+		t.Errorf("a draining generation was sent settings: %q", lines)
+	}
+	if st := g.Status(); st.State != StateDraining || st.LastError != "" {
+		t.Errorf("a draining generation whose attach core closed: %+v", st)
+	}
+	g.Release()
+}
+
+func TestDrainClosesTheAttachConnection(t *testing.T) {
+	g, dir := prepareAttach(t, "attach-raw-unknown", attachOpts{})
+	if !g.Acquire() {
+		t.Fatal("no lease")
+	}
+	defer g.Release()
+	g.Drain(func() {})
+	if lines := waitLines(t, filepath.Join(dir, "frames.log"), 1); lines[0] != "closed" {
+		t.Errorf("the extension read %q; want its attach connection closed", lines)
+	}
+	if st := g.Status(); st.State != StateDraining || st.LastError != "" {
+		t.Errorf("after core closed the attach connection of a draining generation: %+v", st)
+	}
+}

@@ -27,8 +27,6 @@ import (
 	"github.com/stdotwork/pluxy/next/sdk/payload"
 )
 
-// waitDelay bounds how long collecting an exited program waits for a child process of it that
-// holds its stdout or stderr open.
 const waitDelay = time.Second
 
 const maxHandshakeLine = 4096
@@ -42,6 +40,9 @@ type Options struct {
 	Timeouts        func() *protocol.Timeouts
 	Payload         func() *payload.Rules
 	SettingsSecrets func(settings []byte) []string
+	Settings        func(m *Manifest) (Settings, error)
+
+	generation uint64
 
 	controlLimit time.Duration
 	loginLimit   time.Duration
@@ -64,6 +65,9 @@ type Extension struct {
 	stopOnce sync.Once
 	held     held
 	out      output
+	attach   *attachment
+	failOnce sync.Once
+	failure  atomic.Pointer[string]
 
 	startTook time.Duration
 }
@@ -224,6 +228,12 @@ func Start(manifestPath string, opts Options) (*Extension, error) {
 	if err := e.describe(deadline); err != nil {
 		e.abort()
 		return nil, err
+	}
+	if Attaches(e.info) {
+		if err := e.attachTo(deadline); err != nil {
+			e.abort()
+			return nil, err
+		}
 	}
 	return e, nil
 }
@@ -454,6 +464,7 @@ func (e *Extension) Kill() {
 
 func (e *Extension) Stop() {
 	e.stopOnce.Do(func() {
+		e.detach()
 		if e.stdin != nil {
 			e.stdin.Close()
 		}
