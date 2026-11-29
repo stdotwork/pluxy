@@ -316,7 +316,9 @@ fn drift(checked: &str, private_macos: &str, owned_unix: &str) -> Vec<String> {
 
 fn read(path: &str) -> String {
     let at = Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
-    fs::read_to_string(&at).unwrap_or_else(|e| panic!("{}: {e}", at.display()))
+    fs::read_to_string(&at)
+        .unwrap_or_else(|e| panic!("{}: {e}", at.display()))
+        .replace("\r\n", "\n")
 }
 
 fn sources() -> (String, String, String) {
