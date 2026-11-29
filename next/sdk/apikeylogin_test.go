@@ -504,3 +504,17 @@ func TestAPIKeyLoginSendsTheProbeWithTheCallsContext(t *testing.T) {
 		}
 	})
 }
+
+func TestAPIKeyLoginRefusesAnOversizeReply(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(strings.Repeat("m", maxKeyReply+1)))
+	}))
+	t.Cleanup(srv.Close)
+	classified := false
+	classify := func(KeyReply) error { classified = true; return nil }
+	g, err := APIKeyLogin(context.Background(), keyCall("sk-test-oversize-0123456789"), modelsProbe(srv.URL), classify)
+	var e *llm.Error
+	if g != nil || classified || !errors.As(err, &e) || !strings.Contains(e.Message, "larger than 1048576 bytes") || e.Retryable {
+		t.Errorf("grant %v, err %v, classified %v; want an error naming the size limit before the reply is classified", g, err, classified)
+	}
+}
