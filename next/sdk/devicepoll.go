@@ -93,10 +93,11 @@ type DevicePoll struct {
 // sent ends the login, with code unavailable and not retryable. The login also ends when the
 // code's lifetime (ExpiresIn, at most MaxWait) is over, as an expired code, and when ctx ends, with
 // ctx's error. Every error has Secrets removed in all the forms core removes a credential in; the
-// error Grant returns also has the access, refresh and ID tokens of the approving reply removed,
-// and the SDK removes those tokens from any later error of the handler. An *llm.Error is bounded as
-// LoginText bounds it, and any other error keeps its identity for errors.Is with its text cleaned
-// the same way. None of Failure's errors is retryable, because the provider answered.
+// error Grant returns also has the approving reply's tokens removed (its top-level access_token,
+// refresh_token and id_token strings), and the SDK removes those tokens from any later error of the
+// handler. An *llm.Error is bounded as LoginText bounds it. Any other error is returned as it is
+// when neither its text nor that of an error it wraps holds one of them; otherwise it is replaced by
+// one with its text cleaned the same way, which matches it for errors.Is and wraps nothing. None of Failure's errors is retryable, because the provider answered.
 func PollDevice(ctx context.Context, p DevicePoll) (*protocol.Grant, error) {
 	parent := ctx
 	Redact(ctx, p.Secrets...)

@@ -46,18 +46,37 @@ type redactedError struct {
 
 func (e *redactedError) Error() string { return e.text }
 
-func (e *redactedError) Unwrap() error { return e.err }
+func (e *redactedError) Is(target error) bool { return errors.Is(e.err, target) }
 
 func (c loginCleaner) cleanError(err error, retryable bool) error {
 	var e *llm.Error
 	if errors.As(err, &e) {
 		return c.clean(e, retryable)
 	}
-	text := err.Error()
-	if cleaned := boundText(c.redactor.String(text), MaxLoginText, c.secrets); cleaned != text {
-		return &redactedError{text: cleaned, err: err}
+	if !c.needsCleaning(err) {
+		return err
 	}
-	return err
+	return &redactedError{text: boundText(c.redactor.String(err.Error()), MaxLoginText, c.secrets), err: err}
+}
+
+func (c loginCleaner) needsCleaning(err error) bool {
+	if err == nil {
+		return false
+	}
+	if text := err.Error(); boundText(c.redactor.String(text), MaxLoginText, c.secrets) != text {
+		return true
+	}
+	switch u := err.(type) {
+	case interface{ Unwrap() error }:
+		return c.needsCleaning(u.Unwrap())
+	case interface{ Unwrap() []error }:
+		for _, inner := range u.Unwrap() {
+			if c.needsCleaning(inner) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (c loginCleaner) with(secrets ...string) loginCleaner {

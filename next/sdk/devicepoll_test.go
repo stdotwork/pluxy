@@ -560,8 +560,13 @@ func TestPollDeviceCleansPlainGrantErrors(t *testing.T) {
 			return nil, fmt.Errorf("%s: %w", token, context.Canceled)
 		}
 		_, err := PollDevice(context.Background(), devicePoll(base, &w, func(p *DevicePoll) { p.Grant = grant }))
-		if !errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "0123456789abcdef") {
-			t.Errorf("err = %v", err)
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("err = %v, want errors.Is to find the cause", err)
+		}
+		for _, text := range chainTexts(err) {
+			if strings.Contains(text, "0123456789abcdef") {
+				t.Errorf("the error or one it wraps holds the token: %s", text)
+			}
 		}
 	})
 	t.Run("the tokens are registered with Redact", func(t *testing.T) {
