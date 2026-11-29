@@ -469,15 +469,15 @@ func TestSecretNameUnicodeFolding(t *testing.T) {
 		"pa\u017f\u017fword",
 		"\u212aey",
 	} {
-		if !secretQueryName(name) {
-			t.Errorf("secretQueryName(%q) = false, want true", name)
+		if !SecretQueryName(name) {
+			t.Errorf("SecretQueryName(%q) = false, want true", name)
 		}
 	}
 	for _, name := range []string{
 		"model", "page", "limit", "format", "alt", "ba\u017fe", "\u212a", "a\u017f\u017fertion",
 	} {
-		if secretQueryName(name) {
-			t.Errorf("secretQueryName(%q) = true, want false", name)
+		if SecretQueryName(name) {
+			t.Errorf("SecretQueryName(%q) = true, want false", name)
 		}
 	}
 
@@ -516,8 +516,8 @@ func TestSecretNamesStaySecretUnderFolding(t *testing.T) {
 			if !SecretName(variant) {
 				t.Errorf("SecretName(%q) = false, want true", variant)
 			}
-			if !secretQueryName(variant) {
-				t.Errorf("secretQueryName(%q) = false, want true", variant)
+			if !SecretQueryName(variant) {
+				t.Errorf("SecretQueryName(%q) = false, want true", variant)
 			}
 		}
 		for i := 0; i < len(part); i++ {
@@ -531,22 +531,22 @@ func TestSecretNamesStaySecretUnderFolding(t *testing.T) {
 	}
 	for _, name := range queryNames {
 		for _, variant := range []string{name, strings.ToUpper(name), strings.ToUpper(name[:1]) + name[1:]} {
-			if !secretQueryName(variant) {
-				t.Errorf("secretQueryName(%q) = false, want true", variant)
+			if !SecretQueryName(variant) {
+				t.Errorf("SecretQueryName(%q) = false, want true", variant)
 			}
 		}
 		for i := 0; i < len(name); i++ {
 			for _, r := range byLower[name[i]] {
 				variant := name[:i] + string(r) + name[i+1:]
-				if !secretQueryName(variant) {
-					t.Errorf("secretQueryName(%q) (U+%04X) = false, want true", variant, r)
+				if !SecretQueryName(variant) {
+					t.Errorf("SecretQueryName(%q) (U+%04X) = false, want true", variant, r)
 				}
 			}
 		}
 	}
 	for _, sep := range []string{"code_verifier", "code-verifier", "code.verifier", "code verifier", "client_assertion", "client-assertion"} {
-		if !secretQueryName(sep) {
-			t.Errorf("secretQueryName(%q) = false, want true", sep)
+		if !SecretQueryName(sep) {
+			t.Errorf("SecretQueryName(%q) = false, want true", sep)
 		}
 	}
 }

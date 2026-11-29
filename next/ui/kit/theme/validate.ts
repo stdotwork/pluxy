@@ -58,6 +58,18 @@ const T3_KNOWN_FIELDS = new Set([
   "dark",
   "layout",
   "css",
+  "pluxy",
+]);
+
+const PLUXY_EXTRA_FIELDS = new Set([
+  "theme_version",
+  "id",
+  "appearance",
+  "description",
+  "tokens",
+  "dark",
+  "layout",
+  "css",
 ]);
 
 const bytes = (s: string) => new TextEncoder().encode(s).length;
@@ -324,6 +336,8 @@ function parseT3Theme(raw: Record<string, unknown>): ThemeResult {
   for (const field of Object.keys(raw)) {
     if (!T3_KNOWN_FIELDS.has(field)) warnings.push(`unknown field ${field}; ignored`);
   }
+  const extras = readPluxyExtras(raw.pluxy, warnings);
+  if (extras && "error" in extras) return { ok: false, error: extras.error };
 
   let slug: string;
   if (typeof raw.id === "string" && T3_ID_PATTERN.test(raw.id)) {
@@ -336,16 +350,58 @@ function parseT3Theme(raw: Record<string, unknown>): ThemeResult {
   const baseAppearance: T3Appearance = appearanceRaw;
   const t3 = readT3Data(raw, baseAppearance, warnings, "both");
   const otherAppearance: T3Appearance = baseAppearance === "light" ? "dark" : "light";
-  const appearance: ThemeAppearance = t3?.variants?.[otherAppearance] ? "both" : baseAppearance;
+  const appearance: ThemeAppearance =
+    extras?.appearance ?? (t3?.variants?.[otherAppearance] ? "both" : baseAppearance);
 
+  const own = extras?.fields ?? raw;
+  const prefix = extras ? "pluxy." : "";
   const theme: Theme = {
-    id: `t3/${slug}`,
+    id: extras?.id ?? `t3/${slug}`,
     name,
     appearance,
-    tokens: readTokens("tokens", raw.tokens, warnings),
-    layout: readLayout(raw.layout, warnings),
+    tokens: readTokens(`${prefix}tokens`, own.tokens, warnings),
+    layout: readLayout(own.layout, warnings),
   };
   if (t3) theme.t3 = t3;
-  readSharedOptionalFields(raw, theme, warnings);
+  readSharedOptionalFields(
+    { description: own.description, dark: own.dark, css: raw.css ?? extras?.fields.css },
+    theme,
+    warnings,
+  );
   return { ok: true, theme, warnings };
+}
+
+type PluxyExtrasRead =
+  | { error: string }
+  | { fields: Record<string, unknown>; id?: string; appearance?: ThemeAppearance };
+
+function readPluxyExtras(raw: unknown, warnings: string[]): PluxyExtrasRead | undefined {
+  if (raw === undefined) return undefined;
+  if (!isObject(raw)) {
+    warnings.push("pluxy is not an object; ignored");
+    return undefined;
+  }
+  const version = raw.theme_version;
+  if (version !== undefined) {
+    if (typeof version !== "number" || !Number.isInteger(version) || version < 0)
+      return { error: "pluxy.theme_version must be a whole number" };
+    if (version > THEME_VERSION)
+      return { error: `pluxy.theme_version ${version} is newer than this UI supports (${THEME_VERSION})` };
+  }
+  for (const field of Object.keys(raw)) {
+    if (!PLUXY_EXTRA_FIELDS.has(field)) warnings.push(`pluxy: unknown field ${field}; ignored`);
+  }
+  const read: { fields: Record<string, unknown>; id?: string; appearance?: ThemeAppearance } = {
+    fields: raw,
+  };
+  if (raw.id !== undefined) {
+    if (validId(raw.id)) read.id = raw.id;
+    else warnings.push("pluxy.id is not publisher/name; the T3 Code id is used");
+  }
+  if (raw.appearance !== undefined) {
+    if ((APPEARANCES as readonly unknown[]).includes(raw.appearance))
+      read.appearance = raw.appearance as ThemeAppearance;
+    else warnings.push(`pluxy.appearance has no value ${JSON.stringify(raw.appearance)}; ignored`);
+  }
+  return read;
 }

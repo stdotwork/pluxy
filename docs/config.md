@@ -79,7 +79,7 @@ Core makes these folders in the config file's folder:
 
 | Folder | Mode | What it holds |
 | --- | --- | --- |
-| `credentials` | 0700, files 0600 | Accounts added by sign-in and their credentials, as plain `.json` files, not encrypted. Named by `credentials_dir`. |
+| `credentials` | 0700, files 0600 | Accounts added by sign-in and their credentials, as plain `.json` files, not encrypted. Named by `credentials_dir`. On Linux, macOS, the BSDs and Windows, the core that uses the folder holds its `.lock` file while it runs; a second core on the same folder does not start, and names the first one's process. |
 | `packages` | 0755 | Installed extension packages. Named by `packages.dir`. |
 | `packages/.settings` | 0700, files 0600 | Each extension's own settings, as `<publisher>/<name>.json`. They are not in `config.json`. |
 | `logs` | 0700, files 0600 | `main.log` and its rotations, request logs and error logs. |
@@ -178,7 +178,7 @@ is not used. Otherwise it takes the connection's address.
 | `force_model_prefix` | bool | `false` | An account with a `prefix` serves its models only as `<prefix>/<model>` (a model named like the prefix is served under both names). |
 | `quota_response_mode` | string | `usage-limit` | Whether the client is told when quota returns, when every account for the request is out of quota until a reset the upstream named. `usage-limit`: the error says when, as `resets_at` (Unix seconds) and `reset_seconds`; with the reset more than 5 minutes away it is the final usage-limit reply, which tells the client to stop until then (see [What client replies carry](management-api.md#what-client-replies-carry)). `retryable`: the plain 429, without the reset. |
 | `explain` | bool | `true` | `false` leaves the `X-Pluxy-*` headers and the `pluxy` member of errors out of replies. The trace ID header stays. |
-| `timeouts` | object | `{"header_ms": 60000, "idle_ms": 300000, "total_ms": 600000}` | Upstream timeouts of every account: time to response headers, longest gap between body bytes, total time. `0` turns a limit off; a field left out keeps its default. Each is 0 to 30 days. An account's own `timeouts` win per field. |
+| `timeouts` | object | `{"header_ms": 60000, "idle_ms": 300000, "total_ms": 600000}` | Upstream timeouts of every account: time to response headers, longest gap between body bytes, total time. `0` turns a limit off; a field left out keeps its default. Each is 0 to 30 days. An account's own `timeouts` win per field. A request that is not streamed has no `header_ms` limit unless you set one, because the upstream sends its headers only after the whole answer (it keeps `total_ms`). A limit that fires before the first reply byte (no headers, or no body byte for `idle_ms`) moves the request to another account; after the first byte it ends the reply with an error. |
 | `chains` | object | none | Fallback chains by requested model name: a list of 1 to 8 steps `{"model": "...", "provider": "pluxy/claude", "accounts": ["id"]}`; `provider` and `accounts` are optional. A step names a model, never another chain, and no two steps are equal. |
 | `quota_refresh_ms` | whole number | `1800000` | How often `soonest-reset` reads every account's usage. `0`: no readings. |
 | `ignition` | object | off | Starts an account's next usage window right after the last one resets. See the next table. |
