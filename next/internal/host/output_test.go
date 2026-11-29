@@ -33,14 +33,14 @@ func TestOutputIsHeldWhileACredentialIsMade(t *testing.T) {
 	o.line("[x] ", "first made sk-first-1234")
 	o.line("[x] stdout] ", "no call's line")
 	h.add("a", apiKey("sk-first-1234"))
-	first()
-	first()
+	first(true)
+	first(true)
 	o.line("[x] ", "second made sk-second-1234")
 	if got, want := log.String(), "[x] before\n"; got != want {
 		t.Fatalf("while a call still runs, log = %q, want %q", got, want)
 	}
 	h.add("b", apiKey("sk-second-1234"))
-	second()
+	second(true)
 	o.line("[x] ", "after")
 	want := "[x] before\n[x] first made [redacted]\n[x] stdout] no call's line\n[x] second made [redacted]\n[x] after\n"
 	if got := log.String(); got != want {
@@ -57,7 +57,7 @@ func TestOutputIsHeldWhileACredentialIsMade(t *testing.T) {
 	if got := log.String(); got != note {
 		t.Fatalf("past the limit, log = %q, want only %q", got, note)
 	}
-	release()
+	release(true)
 	if got, want := log.String(), note+"[x] "+big+"\n[x] "+big+"\n[x] (2 lines of output left out)\n"; got != want {
 		t.Errorf("log = %.300q..., want the held lines and a count of those left out", got)
 	}
@@ -74,7 +74,7 @@ func TestHeldEmptyLinesAreBounded(t *testing.T) {
 	if n := len(o.queue); n != fits {
 		t.Errorf("%d empty lines held, want at most %d", n, fits)
 	}
-	release()
+	release(true)
 	if got := strings.Count(log.String(), "[x] \n"); got != fits {
 		t.Errorf("%d empty lines logged, want %d", got, fits)
 	}
@@ -91,7 +91,7 @@ func TestHeldOutputDropsTheRestAfterTheLimit(t *testing.T) {
 	o.line("[x] ", big)
 	o.line("[x] ", strings.Repeat("c", 200))
 	o.line("[x] ", "small")
-	release()
+	release(true)
 	note := wantSizeNote
 	if got, want := log.String(), note+"[x] "+big+"\n[x] (2 lines of output left out)\n"; got != want {
 		t.Errorf("log = %.200q...%q, want the first line and a count of the 2 left out", got, got[max(0, len(got)-100):])
@@ -111,9 +111,9 @@ func TestHeldOutputKeepsReplacedCredentials(t *testing.T) {
 			o.line("[x] ", "minted "+key)
 		}
 		h.add("a", apiKey(key))
-		refresh()
+		refresh(true)
 	}
-	login()
+	login(true)
 	if got, want := log.String(), "[x] using [redacted]\n[x] minted [redacted]\n"; got != want {
 		t.Errorf("log = %q, want %q", got, want)
 	}
@@ -139,7 +139,7 @@ func TestHeldOutputPastMaxReplacedIsLeftOut(t *testing.T) {
 		t.Fatalf("past the limit, %d replaced kept (overflow %v), want none and overflow", n, h.overflow)
 	}
 	o.line("[x] ", "later "+renewedKey(1))
-	release()
+	release(true)
 	if got, want := log.String(), wantOverflowNote+"[x] (2 lines of output left out)\n"; got != want {
 		t.Errorf("log = %q, want %q", got, want)
 	}
@@ -167,7 +167,7 @@ func TestHeldLinesPastMaxReplacedAreLeftOutAtRelease(t *testing.T) {
 	renew(0, 20)
 	o.line("[x] ", "minted "+renewedKey(0))
 	renew(20, 21+maxReplaced)
-	release()
+	release(true)
 	if got, want := log.String(), wantOverflowNote+"[x] (1 lines of output left out)\n"; got != want {
 		t.Errorf("log = %q, want %q", got, want)
 	}
@@ -181,7 +181,7 @@ func TestHeldLinesPastBothLimitsNameTheCap(t *testing.T) {
 	o.line("[x] ", strings.Repeat("b", maxHeldOutput-heldLineCost-10))
 	o.line("[x] ", "over the size limit")
 	renewer(h)(0, 21+maxReplaced)
-	release()
+	release(true)
 	if got, want := log.String(), wantSizeNote+wantOverflowNote+"[x] (2 lines of output left out)\n"; got != want {
 		t.Errorf("log = %.400q, want %q", got, want)
 	}
@@ -213,7 +213,7 @@ func TestHeldLinesAreRedactedWithOneRedactor(t *testing.T) {
 	renew(0, 20+maxReplaced)
 	o.line("[x] ", "first")
 	o.line("[x] ", "minted "+renewedKey(0))
-	release()
+	release(true)
 	if !passed {
 		t.Fatal("the renewal while the lines were written did not pass maxReplaced")
 	}
