@@ -89,6 +89,10 @@ func fakeExtension(mode string) {
 		refreshOddReply()
 		return
 	}
+	if mode == "control-hang" {
+		controlHang()
+		return
+	}
 	if mode == "split-body" {
 		splitBody()
 		return
@@ -112,6 +116,11 @@ func fakeExtension(mode string) {
 	if minor, ok := strings.CutPrefix(mode, "watch-"); ok {
 		n, _ := strconv.Atoi(minor)
 		watchFake(n)
+		return
+	}
+	if minor, ok := strings.CutPrefix(mode, "plan-tier-"); ok {
+		n, _ := strconv.Atoi(minor)
+		planTierFake(n)
 		return
 	}
 	if mode == "models-from-17" {

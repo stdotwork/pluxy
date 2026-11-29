@@ -8,6 +8,8 @@
 - [config.md](config.md): every config key and environment variable.
 - [management-api.md](management-api.md): every management API route.
 - [protocol.md](protocol.md): the extension protocol, the contract between core and an extension.
+- [extensions.md](extensions.md): for package authors: what a package is, its manifest, and how
+  to make a theme package.
 - [ci.md](ci.md): the CI workflows and where their jobs run.
 
 How to build, test and change pluxy is in [AGENTS.md](../AGENTS.md).
