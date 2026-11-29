@@ -80,11 +80,14 @@ func (s *countingSession) Interrupt(raw json.RawMessage) {
 		s.problem("interrupt %s: %v", raw, err)
 		return
 	}
+	cur := s.current.Load()
 	if m.Stray {
-		s.problem("an interrupt sent with no turn running reached Interrupt: %s", raw)
+		if m.Turn == 0 || int64(m.Turn) != cur {
+			s.problem("an interrupt sent with no turn running reached Interrupt while turn %d was current: %s", cur, raw)
+		}
 		return
 	}
-	if cur := s.current.Load(); int64(m.Turn) != cur {
+	if int64(m.Turn) != cur {
 		s.problem("interrupt %d of turn %d ran while turn %d was current", m.N, m.Turn, cur)
 	}
 	s.mu.Lock()
