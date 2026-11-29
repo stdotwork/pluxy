@@ -79,7 +79,7 @@ Core makes these folders in the config file's folder:
 
 | Folder | Mode | What it holds |
 | --- | --- | --- |
-| `credentials` | 0700, files 0600 | Accounts added by sign-in and their credentials, as plain `.json` files, not encrypted. Named by `credentials_dir`. |
+| `credentials` | 0700, files 0600 | Accounts added by sign-in and their credentials, as plain `.json` files, not encrypted. Named by `credentials_dir`. On Linux, macOS, the BSDs and Windows, the core that uses the folder holds its `.lock` file while it runs; a second core on the same folder does not start, and names the first one's process. |
 | `packages` | 0755 | Installed extension packages. Named by `packages.dir`. |
 | `packages/.settings` | 0700, files 0600 | Each extension's own settings, as `<publisher>/<name>.json`. They are not in `config.json`. |
 | `logs` | 0700, files 0600 | `main.log` and its rotations, request logs and error logs. |
