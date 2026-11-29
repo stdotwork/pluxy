@@ -100,6 +100,17 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
 - Every upstream HTTP client, including login, refresh and WebSocket handshakes, is wrapped with
   `sdk.Upstream`, created before `sdk.Serve` runs. `TestExtensionUpstreamClients`
   (`next/sdk/upstream_clients_test.go`) enforces it.
+- `sdk.NewClient` builds that client: the standard transport wrapped by `sdk.Upstream`. It follows
+  a redirect only to the same origin (scheme, host without regard to case, and port, with 80 and 443
+  as the defaults), at most 5 times, and returns the 3xx reply otherwise, which `sdk.StatusError`
+  reports. `sdk.NoRedirects()` makes it follow none, for login and token requests. Only
+  `next/examples/oauth` uses it so far: the provider extensions still build their own clients and
+  redirect checks.
+- `sdktest.CrossOriginRedirects` runs a credentialed client against a server that redirects to
+  another origin and fails if the credential arrives there.
+- `sdk.Redact(ctx, secret)` registers a secret a handler derived during a call. The SDK removes
+  registered secrets and the call's credential from every `Stream` event and every error a handler
+  returns, with `protocol.NewRedactor`, before it writes the frame.
 - `sdk.RetryAfter` reads an upstream's `Retry-After`: seconds, fractions of a second or an HTTP
   date, at most `sdk.MaxRetryAfter`.
 - `sdk.StatusError` turns an upstream's non-2xx reply into the `*llm.Error`, with an option to
@@ -217,7 +228,7 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
 | `next/extensions/xai/xaitest` | xAI Responses, models, billing and profile, and Grok CLI sign-in |
 | `next/examples/oauth/oauthtest` | A generic OAuth 2.0 provider (device, PKCE, refresh rotation) with chat and quota |
 | `next/format/formattest` | Loads corpus and literal JSON client requests for format tests |
-| `next/sdk/sdktest` | A refused connection, a server that hangs up, and login error checks |
+| `next/sdk/sdktest` | A refused connection, a server that hangs up, login error checks, and a server that redirects to another origin |
 | `next/sdk/testhost.go` | A host for running an extension in a test |
 | `next/e2e/panelcore` | A real core with fake extensions, for the panel's Playwright tests and the app's tests |
 | `next/e2e/testext` | An extension with no upstream that reports its version and PID and has gated and silent streams |
