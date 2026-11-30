@@ -113,6 +113,7 @@ type fakeCPAControl struct {
 	stopErr   error
 	startErr  error
 	afterStop func(r *cpa.Runner)
+	unitOff   bool
 }
 
 func (f *fakeCPAControl) stop(_ context.Context, _ cpa.Env, r *cpa.Runner) (cpaStart, error) {
@@ -124,7 +125,7 @@ func (f *fakeCPAControl) stop(_ context.Context, _ cpa.Env, r *cpa.Runner) (cpaS
 	}
 	s := cpaStart{Exe: r.Exe, Args: r.Args, Cwd: r.Cwd}
 	if r.Unit != "" {
-		s = cpaStart{Unit: r.Unit, WasEnabled: true}
+		s = cpaStart{Unit: r.Unit, WasEnabled: !f.unitOff}
 	}
 	f.stopped = append(f.stopped, s)
 	if f.afterStop != nil {
@@ -1215,7 +1216,7 @@ func TestSwitchBackHandsBackTheCodexSIWCPart(t *testing.T) {
 	expires := time.Now().Add(72 * time.Hour).Unix()
 	e.renewLogin("codex-c-siwc", "fake-access-siwc-new", "fake-refresh-siwc-new", expires)
 	rep := e.mustSwitchBack()
-	if s := stepOf(rep, "hand the sign-ins back to CLIProxyAPI"); s == nil || s.Status != management.SwitchStepDone || !strings.Contains(s.Detail, "1 of 4") {
+	if s := stepOf(rep, "hand the sign-ins back to CLIProxyAPI"); s == nil || s.Status != management.SwitchStepDone || !strings.Contains(s.Detail, "1 of 3") {
 		t.Errorf("step %+v", s)
 	}
 
@@ -1532,4 +1533,254 @@ func TestBoundOnPort(t *testing.T) {
 			}
 		})
 	}
+}
+
+func (e *switchEnv) turnedOff() map[string][]switchAccount {
+	e.t.Helper()
+	b, err := os.ReadFile(e.stateFile(switchBackName))
+	if errors.Is(err, os.ErrNotExist) {
+		return map[string][]switchAccount{}
+	}
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	var back map[string][]switchAccount
+	if err := json.Unmarshal(b, &back); err != nil {
+		e.t.Fatalf("%v: %s", err, b)
+	}
+	return back
+}
+
+func TestSwitchBackFailureAfterMovingPutsCoreBackOnTheCPAAddress(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	e.switchWith(4242)
+	e.renewLogin("claude-a", "fake-access-new", "fake-refresh-new", time.Now().Add(72*time.Hour).Unix())
+	blocker := e.stateFile(switchBackupDir)
+	writeTestFile(t, blocker, "not a folder")
+
+	code, rep, body := e.switchBack(false)
+	if code != http.StatusOK || rep.Done {
+		t.Fatalf("switch back: %d %s", code, body)
+	}
+	if s := stepOf(rep, "hand the sign-ins back to CLIProxyAPI"); s == nil || s.Status != management.SwitchStepFailed {
+		t.Errorf("steps %v", stepStatuses(rep))
+	}
+	again := "answer on " + displayAddress(e.cpaAddr) + " again"
+	if s := stepOf(rep, again); s == nil || s.Status != management.SwitchStepUndone {
+		t.Errorf("step %q: %v", again, stepStatuses(rep))
+	}
+	if rep.Address != e.cpaAddr {
+		t.Errorf("report address %q, want %q", rep.Address, e.cpaAddr)
+	}
+	if got := e.c.Config().Listen; got != e.cpaAddr {
+		t.Errorf("live listen %q, want %q", got, e.cpaAddr)
+	}
+	if got := e.fileListen(); got != e.cpaAddr {
+		t.Errorf("the config file's listen is %q, want %q", got, e.cpaAddr)
+	}
+	if !slices.Contains(e.ln.Addrs(), e.cpaAddr) {
+		t.Errorf("core answers on %v, want %s among them", e.ln.Addrs(), e.cpaAddr)
+	}
+	if conn, err := net.DialTimeout("tcp", e.cpaAddr, time.Second); err != nil {
+		t.Errorf("nothing answers on %s: %v", e.cpaAddr, err)
+	} else {
+		conn.Close()
+	}
+	if accountByID(t, e, "claude-a") || accountByID(t, e, "claude-b") {
+		t.Errorf("the accounts are still off")
+	}
+	if _, err := os.Stat(e.stateFile(switchFileName)); err != nil {
+		t.Errorf("the record is gone: %v", err)
+	}
+	if back := e.turnedOff(); len(back[e.authDir]) != 0 {
+		t.Errorf("accounts still listed as turned off: %v", back)
+	}
+	if calls := e.ctl.callList(); !slices.Equal(calls, []string{"stop"}) {
+		t.Errorf("calls %v", calls)
+	}
+
+	if err := os.Remove(blocker); err != nil {
+		t.Fatal(err)
+	}
+	e.mustSwitchBack()
+	if got := e.authFile("claude-a.json"); got["access_token"] != "fake-access-new" || got["refresh_token"] != "fake-refresh-new" {
+		t.Errorf("claude-a.json holds %v", got)
+	}
+	if got := e.c.Config().Listen; got != e.coreListen {
+		t.Errorf("live listen %q, want %q", got, e.coreListen)
+	}
+	if calls := e.ctl.callList(); !slices.Equal(calls, []string{"stop", "start"}) {
+		t.Errorf("calls %v", calls)
+	}
+}
+
+func TestSwitchBackFailureKeepsWhatItAlreadyWrittenAsSeen(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	e.switchWith(4242)
+	rec := e.record()
+	if len(rec.Accounts) != 2 {
+		t.Fatalf("record %+v", rec.Accounts)
+	}
+	first, second := rec.Accounts[0], rec.Accounts[1]
+	expires := time.Now().Add(72 * time.Hour).Unix()
+	for _, a := range rec.Accounts {
+		e.renewLogin(a.ID, "fake-access-new-"+a.ID, "fake-refresh-new-"+a.ID, expires)
+	}
+	secondOriginal := e.readAuth(second.File)
+	blocker := filepath.Join(e.stateFile(switchBackupDir), second.File)
+	if err := os.MkdirAll(blocker, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	code, rep, body := e.switchBack(false)
+	if code != http.StatusOK || rep.Done {
+		t.Fatalf("switch back: %d %s", code, body)
+	}
+	if s := stepOf(rep, "hand the sign-ins back to CLIProxyAPI"); s == nil || s.Status != management.SwitchStepFailed {
+		t.Fatalf("steps %v", stepStatuses(rep))
+	}
+	if got := e.authFile(first.File); got["access_token"] != "fake-access-new-"+first.ID {
+		t.Fatalf("%s was not written first: %v", first.File, got)
+	}
+	if got := e.readAuth(second.File); !bytes.Equal(got, secondOriginal) {
+		t.Errorf("%s changed though its backup failed", second.File)
+	}
+	saved := e.record()
+	for _, a := range saved.Accounts {
+		want := second.Seen
+		if a.File == first.File {
+			want = fingerprint("fake-access-new-"+first.ID, "fake-refresh-new-"+first.ID)
+		}
+		if a.Seen != want {
+			t.Errorf("the record's fingerprint of %s is %s, want %s", a.File, a.Seen, want)
+		}
+	}
+
+	if err := os.Remove(blocker); err != nil {
+		t.Fatal(err)
+	}
+	firstWritten := e.readAuth(first.File)
+	rep = e.mustSwitchBack()
+	s := stepOf(rep, "hand the sign-ins back to CLIProxyAPI")
+	if s == nil || strings.Contains(s.Detail, "changed since") || !strings.Contains(s.Detail, "1 of 2") {
+		t.Errorf("step %+v", s)
+	}
+	if got := e.authFile(second.File); got["access_token"] != "fake-access-new-"+second.ID {
+		t.Errorf("%s holds %v", second.File, got)
+	}
+	if got := e.readAuth(first.File); !bytes.Equal(got, firstWritten) {
+		t.Errorf("%s was written again", first.File)
+	}
+}
+
+func TestSwitchKeepsAnAccountWhoseAuthFileWasDeleted(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	e.switchWith(4242)
+	e.mustSwitchBack()
+	if err := os.Remove(filepath.Join(e.authDir, "claude-a.json")); err != nil {
+		t.Fatal(err)
+	}
+
+	rep := e.switchWith(4343)
+	if accountByID(t, e, "claude-b") {
+		t.Errorf("claude-b is still off")
+	}
+	if !accountByID(t, e, "claude-a") {
+		t.Errorf("claude-a was turned on")
+	}
+	if !slices.ContainsFunc(rep.Advice, func(a string) bool { return strings.Contains(a, "claude-a") && strings.Contains(a, "claude-a.json") }) {
+		t.Errorf("advice %q does not name claude-a and claude-a.json", rep.Advice)
+	}
+	back := e.turnedOff()
+	if got := accountIDs(back[e.authDir]); !slices.Equal(got, []string{"claude-a"}) {
+		t.Errorf("turned off: %v", back)
+	}
+}
+
+func TestSwitchFindsTheSameAuthFolderUnderAnotherSpelling(t *testing.T) {
+	for name, spell := range map[string]func(e *switchEnv) string{
+		"a trailing slash": func(e *switchEnv) string { return e.authDir + "/" },
+		"a symlink": func(e *switchEnv) string {
+			link := filepath.Join(e.home, "auths-link")
+			if err := os.Symlink(e.authDir, link); err != nil {
+				e.t.Fatal(err)
+			}
+			return link
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newSwitchEnv(t, "")
+			e.runner(4242)
+			e.ctl.afterStop = func(*cpa.Runner) { e.removeProcess(4242) }
+			code, rep, body := e.call("/setup/switch", management.SwitchRequest{Config: e.cpaConfig, AuthDir: spell(e)})
+			if code != http.StatusOK || !rep.Done {
+				t.Fatalf("switch: %d %s", code, body)
+			}
+			if got := e.record().AuthDir; got != e.authDir {
+				t.Errorf("the record's auth_dir is %q, want %q", got, e.authDir)
+			}
+			e.mustSwitchBack()
+			if got := e.turnedOff(); len(got[e.authDir]) != 2 || len(got) != 1 {
+				t.Fatalf("turned off: %v", got)
+			}
+
+			e.switchWith(4343)
+			if accountByID(t, e, "claude-a") || accountByID(t, e, "claude-b") {
+				t.Errorf("the shared accounts are still off")
+			}
+			if got := e.turnedOff(); len(got) != 0 {
+				t.Errorf("leftover entries: %v", got)
+			}
+		})
+	}
+}
+
+func TestSwitchStopsTheProcessAndTheUserServiceThatWouldStartItAgain(t *testing.T) {
+	unit := func(e *switchEnv) {
+		writeTestFile(e.t, filepath.Join(e.home, ".config", "systemd", "user", "cliproxyapi.service"),
+			"[Service]\nExecStart="+filepath.Join(e.cpaDir, "cli-proxy-api")+" -config "+e.cpaConfig+"\n")
+	}
+
+	t.Run("enabled", func(t *testing.T) {
+		e := newSwitchEnv(t, "")
+		unit(e)
+		rep := e.switchWith(4242)
+		if got := e.ctl.callList(); !slices.Equal(got, []string{"stop", "stop"}) {
+			t.Fatalf("calls %v", got)
+		}
+		if len(e.ctl.stopped) != 2 || e.ctl.stopped[0].Exe == "" || e.ctl.stopped[1].Unit != "cliproxyapi.service" {
+			t.Errorf("stopped %+v", e.ctl.stopped)
+		}
+		if s := stepOf(rep, "stop CLIProxyAPI"); s == nil || s.Status != management.SwitchStepDone || !strings.Contains(s.Detail, "cliproxyapi.service") {
+			t.Errorf("step %+v", s)
+		}
+		cpaRec := e.record().CPA
+		if cpaRec == nil || cpaRec.Exe != filepath.Join(e.cpaDir, "cli-proxy-api") || cpaRec.Unit != "cliproxyapi.service" || !cpaRec.WasEnabled || !cpaRec.Idle {
+			t.Fatalf("the record's CLIProxyAPI is %+v", cpaRec)
+		}
+		e.mustSwitchBack()
+		if len(e.ctl.started) != 1 || !equalStart(e.ctl.started[0], *cpaRec) || !e.ctl.started[0].Idle {
+			t.Errorf("started %+v, want %+v", e.ctl.started, *cpaRec)
+		}
+		if got := e.ctl.callList(); !slices.Equal(got, []string{"stop", "stop", "start"}) {
+			t.Errorf("calls %v", got)
+		}
+	})
+
+	t.Run("not enabled", func(t *testing.T) {
+		e := newSwitchEnv(t, "")
+		unit(e)
+		e.ctl.unitOff = true
+		rep := e.switchWith(4242)
+		if got := e.ctl.callList(); !slices.Equal(got, []string{"stop", "stop"}) {
+			t.Fatalf("calls %v", got)
+		}
+		cpaRec := e.record().CPA
+		if cpaRec == nil || cpaRec.Exe == "" || cpaRec.Unit != "" || cpaRec.WasEnabled || cpaRec.Idle {
+			t.Errorf("the record's CLIProxyAPI is %+v", cpaRec)
+		}
+		if s := stepOf(rep, "stop CLIProxyAPI"); s == nil || strings.Contains(s.Detail, "cliproxyapi.service") {
+			t.Errorf("step %+v", s)
+		}
+	})
 }

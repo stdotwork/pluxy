@@ -131,6 +131,44 @@ func TestSystemUnit(t *testing.T) {
 	}
 }
 
+func TestProcessInAServiceItWasNotStartedBy(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		chain  []proc
+		cgroup string
+		unit   string
+	}{
+		{"started by a program the service runs", []proc{
+			{pid: 50, ppid: 1, exe: "/usr/bin/hosted-agent", argv: []string{"hosted-agent"}},
+			{pid: 51, ppid: 50, exe: "/usr/bin/go-test", argv: []string{"go-test"}},
+		}, "0::/system.slice/hosted-agent.service\n", ""},
+		{"started from a terminal's service", []proc{
+			{pid: 60, ppid: 1, exe: "/usr/lib/systemd/systemd", argv: []string{"/usr/lib/systemd/systemd", "--user"}},
+			{pid: 61, ppid: 60, exe: "/usr/libexec/gnome-terminal-server", argv: []string{"gnome-terminal-server"}},
+			{pid: 62, ppid: 61, exe: "/usr/bin/bash", argv: []string{"bash"}},
+		}, "0::/user.slice/user-1000.slice/user@1000.service/app.slice/gnome-terminal-server.service\n", ""},
+		{"started by the user manager through a shell", []proc{
+			{pid: 70, ppid: 1, exe: "/usr/lib/systemd/systemd", argv: []string{"/usr/lib/systemd/systemd", "--user"}},
+			{pid: 71, ppid: 70, exe: "/usr/bin/bash", argv: []string{"/bin/sh", "-c", "cli-proxy-api"}},
+		}, "0::/user.slice/user-1000.slice/user@1000.service/app.slice/cliproxyapi.service\n", "cliproxyapi.service"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			config := f.write("cliproxyapi/config.yaml", "")
+			for _, p := range tc.chain {
+				p.cwd, p.cgroup = "/", tc.cgroup
+				f.process(p)
+			}
+			parent := tc.chain[len(tc.chain)-1].pid
+			f.process(proc{pid: parent + 100, ppid: parent, exe: "/usr/bin/cli-proxy-api", argv: []string{"cli-proxy-api", "-config", config}, cwd: "/", cgroup: tc.cgroup})
+			r := only(t, Find(f.env())).Runner
+			if r == nil || r.Unit != tc.unit || r.System {
+				t.Fatalf("runner %+v, want unit %q", r, tc.unit)
+			}
+		})
+	}
+}
+
 func TestProcessWithoutConfigFlagUsesCwd(t *testing.T) {
 	f := newFixture(t)
 	config := f.write("work/config.yaml", "")

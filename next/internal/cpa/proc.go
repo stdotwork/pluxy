@@ -78,7 +78,9 @@ func readProcess(procRoot string, pid int, dir string) (process, bool) {
 		config: filepath.Clean(config),
 		found:  foundProcess,
 	}
-	p.Unit, p.System = cgroupUnit(dir)
+	if startedBySystemd(procRoot, dir) {
+		p.Unit, p.System = cgroupUnit(dir)
+	}
 	if p.Unit != "" {
 		p.found = foundService
 	}
@@ -175,13 +177,39 @@ func Same(env Env, r *Runner) bool {
 	return r.Started != 0 && startTime(dir) == r.Started
 }
 
-func parentName(procRoot, dir string) string {
+func startedBySystemd(procRoot, dir string) bool {
+	for range 2 {
+		ppid := parentPID(dir)
+		if ppid == 1 {
+			return true
+		}
+		switch parentName(procRoot, dir) {
+		case "systemd", "init":
+			return true
+		case "sh", "bash", "dash", "zsh":
+			dir = filepath.Join(procRoot, strconv.Itoa(ppid))
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+func parentPID(dir string) int {
 	fields := statFields(dir)
 	if len(fields) < 2 {
-		return ""
+		return 0
 	}
 	ppid, err := strconv.Atoi(fields[1])
 	if err != nil || ppid <= 0 {
+		return 0
+	}
+	return ppid
+}
+
+func parentName(procRoot, dir string) string {
+	ppid := parentPID(dir)
+	if ppid == 0 {
 		return ""
 	}
 	parent := filepath.Join(procRoot, strconv.Itoa(ppid))

@@ -211,6 +211,7 @@ func (c *Core) SwitchFromCPA(ctx context.Context, req management.SwitchRequest) 
 			return management.SwitchReport{}, &editError{http.StatusBadRequest, "invalid_request", err.Error()}
 		}
 	}
+	authDir = canonicalDir(authDir)
 	answers := setup.Address
 	if c.boundFor(setup.Address) == "" && c.boundOnPort(setup.Address) != "" {
 		answers, _ = c.setupCoreTarget()
@@ -281,13 +282,14 @@ func (c *Core) SwitchFromCPA(ctx context.Context, req management.SwitchRequest) 
 	}
 
 	if !run.dry {
-		on, err := c.turnOnShared(ctx, authDir, linked)
+		on, notes, err := c.turnOnShared(ctx, authDir, known, linked)
 		if err != nil {
 			return run.fail(ctx, "turn the shared accounts on again", err), nil
 		}
 		if len(on) > 0 {
 			run.step("turn the shared accounts on again", management.SwitchStepDone, strings.Join(on, ", ")+": switching back had turned them off")
 		}
+		run.rep.Advice = append(run.rep.Advice, notes...)
 		rec := &switchRecord{Format: switchFileFormat, At: time.Now().UTC(), Config: path, AuthDir: authDir,
 			Address: run.rep.Address, Before: before, CPA: started, Accounts: linkedAccounts(linked)}
 		if err := c.saveSwitch(rec); err != nil {
@@ -344,9 +346,22 @@ func (c *Core) stopCPA(ctx context.Context, run *switchRun, env cpa.Env, setup c
 		run.fail(ctx, what, err)
 		return nil, true
 	}
-	run.onFail(func(ctx context.Context) { c.startCPAAgain(ctx, run, s, setup.Address) })
-	run.step(what, management.SwitchStepDone, describeRunner(runner))
-	return &s, false
+	st := &s
+	run.onFail(func(ctx context.Context) { c.startCPAAgain(ctx, run, *st, setup.Address) })
+	detail := describeRunner(runner)
+	if setup.Unit != "" && runner.Unit == "" {
+		u, err := c.cpaCtl.stop(ctx, env, &cpa.Runner{Unit: setup.Unit})
+		if err != nil {
+			run.fail(ctx, what, err)
+			return nil, true
+		}
+		if u.WasEnabled {
+			st.Unit, st.WasEnabled, st.Idle = u.Unit, true, true
+			detail += "; the user service " + setup.Unit + " no longer starts at login"
+		}
+	}
+	run.step(what, management.SwitchStepDone, detail)
+	return st, false
 }
 
 func (c *Core) takeAddress(ctx context.Context, run *switchRun, addr, before string) bool {
@@ -425,6 +440,14 @@ func (c *Core) SwitchBack(ctx context.Context, req management.SwitchBackRequest)
 		if err != nil {
 			return run.fail(ctx, move, err), nil
 		}
+		run.onFail(func(ctx context.Context) {
+			if err := c.moveBack(ctx, rec, to); err != nil {
+				run.step("answer on "+displayAddress(rec.Address)+" again", management.SwitchStepFailed, err.Error())
+				return
+			}
+			run.rep.Address = rec.Address
+			run.step("answer on "+displayAddress(rec.Address)+" again", management.SwitchStepUndone, "pluxy keeps CLIProxyAPI's place; switch back again once the failed step is fixed")
+		})
 		run.rep.Address = to
 		if to != rec.Before {
 			move = "answer on " + displayAddress(to)
@@ -437,7 +460,15 @@ func (c *Core) SwitchBack(ctx context.Context, req management.SwitchBackRequest)
 	} else {
 		const turnOff = "turn off the accounts that share a sign-in with CLIProxyAPI"
 		if !req.DryRun {
-			if _, err := c.turnOffShared(ctx, rec.AuthDir, rec.Accounts); err != nil {
+			off, err := c.turnOffShared(ctx, rec.AuthDir, rec.Accounts)
+			run.onFail(func(context.Context) {
+				if on, err := c.turnOnAgain(rec.AuthDir, off); err != nil {
+					run.step(turnOff, management.SwitchStepFailed, err.Error())
+				} else if len(on) > 0 {
+					run.step(turnOff, management.SwitchStepUndone, strings.Join(on, ", "))
+				}
+			})
+			if err != nil {
 				return run.fail(ctx, turnOff, err), nil
 			}
 		}
@@ -445,10 +476,13 @@ func (c *Core) SwitchBack(ctx context.Context, req management.SwitchBackRequest)
 		handed := plan.renewed()
 		if !req.DryRun {
 			if handed, err = c.handLoginsBack(rec, plan); err != nil {
+				if serr := c.saveSwitch(rec); serr != nil {
+					err = fmt.Errorf("%w; recording the files already written: %v", err, serr)
+				}
 				return run.fail(ctx, handBack, err), nil
 			}
 		}
-		detail := fmt.Sprintf("%d of %d auth files get the sign-in pluxy renewed since; the rest are as pluxy found them", handed, len(rec.Accounts))
+		detail := fmt.Sprintf("%d of %d auth files get the sign-in pluxy renewed since; the rest are as pluxy found them", handed, plan.files())
 		if n := plan.changedSince(); n > 0 {
 			detail += fmt.Sprintf(" (%d changed since the switch, so pluxy left them alone)", n)
 		}
@@ -474,7 +508,8 @@ func (c *Core) SwitchBack(ctx context.Context, req management.SwitchBackRequest)
 	}
 	if !req.DryRun {
 		if err := os.Remove(c.switchPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return run.fail(ctx, "forget the switch", err), nil
+			run.step("forget the switch", management.SwitchStepFailed, err.Error())
+			return run.rep, nil
 		}
 		run.rep.Done = !startFailed
 	}
@@ -526,6 +561,25 @@ func (c *Core) moveOff(rec *switchRecord) (string, error) {
 	return to, nil
 }
 
+func (c *Core) moveBack(ctx context.Context, rec *switchRecord, to string) error {
+	bound := c.boundFor(rec.Address)
+	if bound == "" {
+		var err error
+		if bound, err = c.listenWhenFree(ctx, rec.Address); err != nil {
+			return err
+		}
+	}
+	c.setTaken(rec.Address, bound)
+	if err := c.setListen(rec.Address); err != nil {
+		return err
+	}
+	if to != rec.Before && !sameAddress(to, rec.Address) {
+		c.setTaken(to, "")
+		_ = c.listeners.Close(to)
+	}
+	return nil
+}
+
 func (c *Core) startCPAAgain(ctx context.Context, run *switchRun, s cpaStart, addr string) {
 	if s.App != "" {
 		run.step("start CLIProxyAPI again", management.SwitchStepSkipped, "open "+s.App+" and start its core")
@@ -536,6 +590,14 @@ func (c *Core) startCPAAgain(ctx context.Context, run *switchRun, s cpaStart, ad
 		return
 	}
 	run.step("start CLIProxyAPI again", management.SwitchStepUndone, describeStart(s))
+}
+
+func canonicalDir(dir string) string {
+	dir = filepath.Clean(dir)
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		return resolved
+	}
+	return dir
 }
 
 func (c *Core) checkSameScheme(s cpa.Setup) error {
@@ -713,14 +775,16 @@ func describeRunner(r *cpa.Runner) string {
 
 func describeStart(s cpaStart) string {
 	switch {
+	case s.Exe != "" && s.Unit != "" && s.WasEnabled:
+		return s.Exe + " in " + s.Cwd + "; the user service " + s.Unit + " starts at login again"
+	case s.Exe != "":
+		return s.Exe + " in " + s.Cwd
 	case s.Unit != "" && s.Idle:
 		return "the user service " + s.Unit + ", which starts at login again; it was not running when pluxy took over"
 	case s.Unit != "" && s.WasEnabled:
 		return "the user service " + s.Unit + ", which starts at login again"
-	case s.Unit != "":
-		return "the user service " + s.Unit
 	}
-	return s.Exe + " in " + s.Cwd
+	return "the user service " + s.Unit
 }
 
 func (c *Core) switchAdvice(s cpa.Setup, r *cpa.Runner, answers string) []string {

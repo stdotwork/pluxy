@@ -19,8 +19,9 @@ import (
 )
 
 const (
-	cpaStopWait  = 10 * time.Second
-	cpaStartWait = 15 * time.Second
+	cpaStopWait    = 10 * time.Second
+	cpaStartWait   = 15 * time.Second
+	cpaStartSettle = time.Second
 )
 
 type systemCPA struct{}
@@ -88,23 +89,32 @@ func waitForExit(ctx context.Context, p *os.Process, pid int) error {
 }
 
 func (s systemCPA) start(ctx context.Context, st cpaStart, logs, addr string) error {
-	switch {
-	case st.App != "":
+	if st.App != "" {
 		return errAppStart
-	case st.Unit != "":
-		if st.WasEnabled {
-			if _, err := s.userSystemctl(ctx, "enable", st.Unit); err != nil {
-				return err
-			}
-		}
-		if st.Idle {
-			return nil
-		}
-		if _, err := s.userSystemctl(ctx, "start", st.Unit); err != nil {
+	}
+	if st.Unit != "" && st.WasEnabled {
+		if _, err := s.userSystemctl(ctx, "enable", st.Unit); err != nil {
 			return err
 		}
-		return waitForAnswer(ctx, addr, nil, "")
 	}
+	switch {
+	case st.Exe != "":
+		return startProcess(ctx, st, logs, addr)
+	case st.Unit == "" || st.Idle:
+		return nil
+	}
+	if _, err := s.userSystemctl(ctx, "start", st.Unit); err != nil {
+		return err
+	}
+	return waitForAnswer(ctx, addr, func() error {
+		if state, _ := s.userSystemctl(ctx, "is-active", st.Unit); state != "active" && state != "activating" && state != "reloading" {
+			return fmt.Errorf("the user service %s is %s; see: journalctl --user -u %s", st.Unit, state, st.Unit)
+		}
+		return nil
+	})
+}
+
+func startProcess(ctx context.Context, st cpaStart, logs, addr string) error {
 	if err := os.MkdirAll(logs, 0o700); err != nil {
 		return err
 	}
@@ -126,10 +136,18 @@ func (s systemCPA) start(ctx context.Context, st cpaStart, logs, addr string) er
 		_ = cmd.Wait()
 		close(exited)
 	}()
-	return waitForAnswer(ctx, addr, exited, logPath)
+	stopped := fmt.Errorf("CLIProxyAPI started and stopped again; see %s", logPath)
+	return waitForAnswer(ctx, addr, func() error {
+		select {
+		case <-exited:
+			return stopped
+		case <-time.After(cpaStartSettle):
+			return nil
+		}
+	})
 }
 
-func waitForAnswer(ctx context.Context, addr string, exited <-chan struct{}, logPath string) error {
+func waitForAnswer(ctx context.Context, addr string, alive func() error) error {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return err
@@ -140,21 +158,17 @@ func waitForAnswer(ctx context.Context, addr string, exited <-chan struct{}, log
 	target := net.JoinHostPort(host, port)
 	deadline := time.Now().Add(cpaStartWait)
 	for {
-		conn, err := net.DialTimeout("tcp", target, time.Second)
-		if err == nil {
+		if conn, err := net.DialTimeout("tcp", target, time.Second); err == nil {
 			conn.Close()
-			return nil
+			return alive()
 		}
-		where := ""
-		if logPath != "" {
-			where = "; see " + logPath
+		if err := alive(); err != nil {
+			return err
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("CLIProxyAPI started, but nothing answers on %s after %s%s", target, cpaStartWait, where)
+			return fmt.Errorf("CLIProxyAPI started, but nothing answers on %s after %s", target, cpaStartWait)
 		}
 		select {
-		case <-exited:
-			return fmt.Errorf("CLIProxyAPI started and stopped again%s", where)
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-time.After(200 * time.Millisecond):
