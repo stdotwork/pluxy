@@ -93,8 +93,8 @@ names start with that text; a name that starts none exits 2.
 ## Background service
 
 On Linux with systemd, pluxy can run as your own user's background service: it starts at boot,
-comes back within seconds if it stops, and keeps serving after you sign out. The service runs
-`pluxy serve -config <file>` with the program that installed it. These commands work on this
+comes back 2 seconds after it stops, however often that happens, and keeps serving after you sign
+out. The service runs `pluxy serve -config <file>` with the program that installed it. These commands work on this
 computer's own pluxy, found through its config file, so they take only `--config` and `--json`.
 With `--json` each prints the service's state as the object `pluxy service status --json` prints.
 
@@ -109,18 +109,18 @@ the system refuses, the service starts at sign-in instead and the command prints
 that turns lingering on. It waits until core answers at the config's `listen` address, or prints
 the service's last log lines and exits 3.
 
-It refuses, changing nothing, a config whose `listen` port is `0` (a service needs a port that stays
-the same), a port another program holds (such as `pluxy serve` in a terminal), and a program run
-from Go's build cache. Run again for the same config, it rewrites the unit when the program or
+It refuses with exit 1, changing nothing, a config whose `listen` port is `0` (a service needs a
+port that stays the same), a port another program holds (such as `pluxy serve` in a terminal), and
+a program run from Go's build cache. Run again for the same config, it rewrites the unit when the program or
 `PATH` changed and restarts the service; for another config it exits 6, since one service runs one
 pluxy: `pluxy service remove` it first.
 
 ### `pluxy service status`
 
 Whether the service is installed, running and answering: its address, process, when it starts,
-config, program, unit file and where its logs are (`journalctl --user -u pluxy.service`, and
-`pluxy logs` while it runs). It exits 0 when core answers, 3 when the service is installed but core
-does not answer (with its last log lines), and 5 when no service is installed.
+config, program, unit file and where its logs are (`journalctl --user -u pluxy.service`). It exits
+0 when core answers, 3 when the service is installed but core does not answer (with its last log
+lines), and 5 when no service is installed.
 
 | `--json` field | What it holds |
 | --- | --- |
@@ -131,7 +131,6 @@ does not answer (with its last log lines), and 5 when no service is installed.
 | `pid`, `since`, `restarts` | Core's process, when it started, and how many times systemd restarted it. |
 | `enabled`, `starts_at_boot` | Whether it starts by itself, and whether that is at boot (lingering is on) rather than at sign-in. |
 | `url`, `answering` | Core's address from the config, and whether `GET /healthz` answered there. |
-| `logs` | The folder of core's log files. |
 
 ### `pluxy service start`, `pluxy service stop`, `pluxy service restart`
 

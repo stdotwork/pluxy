@@ -71,7 +71,6 @@ type serviceStatus struct {
 	StartsAtBoot bool       `json:"starts_at_boot"`
 	URL          string     `json:"url,omitempty"`
 	Answering    bool       `json:"answering"`
-	Logs         string     `json:"logs,omitempty"`
 }
 
 func readServiceStatus(x *invocation, sd *service.Systemd) (serviceStatus, error) {
@@ -95,7 +94,6 @@ func readServiceStatus(x *invocation, sd *service.Systemd) (serviceStatus, error
 	}
 	s.Enabled = st.Enabled == "enabled"
 	s.StartsAtBoot = s.Enabled && sd.Linger()
-	s.Logs = core.LogsDir(u.Config)
 	fromConfigOnly := func(k string) string {
 		if k == "PLUXY_URL" || k == "PLUXY_MANAGEMENT_KEY" {
 			return ""
@@ -174,7 +172,7 @@ func printServiceStatus(x *invocation, s serviceStatus) error {
 		return x.emit("%s\n", b)
 	}
 	if !s.Installed {
-		return x.emit("pluxy's background service is not installed (pluxy service install sets it up)\n")
+		return nil
 	}
 	switch {
 	case s.Answering:
@@ -194,17 +192,21 @@ func printServiceStatus(x *invocation, s serviceStatus) error {
 	}
 	starts := "only when started by hand (pluxy service start)"
 	switch {
-	case s.StartsAtBoot:
+	case s.StartsAtBoot && s.Answering:
 		starts = "at boot, and again if it stops"
-	case s.Enabled:
+	case s.StartsAtBoot:
+		starts = "at the next boot, or with pluxy service start"
+	case s.Enabled && s.Answering:
 		starts = "when you sign in, and again if it stops"
+	case s.Enabled:
+		starts = "at your next sign-in, or with pluxy service start"
 	}
 	rows = append(rows,
 		[]string{"  starts", starts},
 		[]string{"  config", s.Config},
 		[]string{"  program", s.Program},
 		[]string{"  unit", s.Unit},
-		[]string{"  logs", "journalctl --user -u " + service.Name + ", or pluxy logs; files in " + s.Logs},
+		[]string{"  logs", "journalctl --user -u " + service.Name},
 	)
 	x.table(rows)
 	return nil
@@ -224,7 +226,7 @@ func runServiceStatus(x *invocation) error {
 	}
 	switch {
 	case !s.Installed:
-		return notFoundError{"pluxy's background service is not installed"}
+		return notFoundError{"pluxy's background service is not installed (pluxy service install sets it up)"}
 	case !s.Answering:
 		return serviceDownError{notAnswering(x, sd, s)}
 	}
@@ -318,7 +320,7 @@ func runServiceInstall(x *invocation) error {
 	}
 	x.table([][]string{
 		{"  config", path},
-		{"  logs", "journalctl --user -u " + service.Name + ", or pluxy logs"},
+		{"  logs", "journalctl --user -u " + service.Name},
 	})
 	x.printf("pluxy service status shows how it is doing; pluxy service remove takes it out.\n")
 	return nil
