@@ -163,6 +163,8 @@ type switchEnv struct {
 	ctl        *fakeCPAControl
 }
 
+var pickLoopbackAddr = freeLoopbackAddr
+
 func freeLoopbackAddr(t *testing.T) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -242,7 +244,7 @@ func newSwitchEnvOn(t *testing.T, cpaAddr, coreListen string) *switchEnv {
 		authDir: filepath.Join(home, "cpa-auths")}
 	e.cpaConfig = filepath.Join(e.cpaDir, "config.yaml")
 	if cpaAddr == "" {
-		cpaAddr = freeLoopbackAddr(t)
+		cpaAddr = pickLoopbackAddr(t)
 	}
 	e.cpaAddr = cpaAddr
 	host, port, _ := net.SplitHostPort(cpaAddr)
@@ -254,8 +256,8 @@ func newSwitchEnvOn(t *testing.T, cpaAddr, coreListen string) *switchEnv {
 	writeTestFile(t, filepath.Join(e.authDir, "claude-b.json"), claudeAuthFile(switchLoginOld+"-b", "fake-refresh-old-b"))
 
 	e.coreListen = coreListen
-	if e.coreListen == "" {
-		e.coreListen = freeLoopbackAddr(t)
+	for coreListen == "" && (e.coreListen == "" || samePort(e.coreListen, cpaAddr)) {
+		e.coreListen = pickLoopbackAddr(t)
 	}
 	e.coreConfig = filepath.Join(root, "core", "config.json")
 	writeTestFile(t, e.coreConfig, `{"listen":"`+e.coreListen+`","client_keys":["fake-client-key-1"],"management_key":"`+switchMgmtKey+`"}`)
@@ -1783,4 +1785,51 @@ func TestSwitchStopsTheProcessAndTheUserServiceThatWouldStartItAgain(t *testing.
 			t.Errorf("step %+v", s)
 		}
 	})
+}
+
+func TestSwitchEnvNeverGivesCoreTheCLIProxyAPIPort(t *testing.T) {
+	taken, other := freeLoopbackAddr(t), freeLoopbackAddr(t)
+	picks := []string{taken, taken, other}
+	previous := pickLoopbackAddr
+	pickLoopbackAddr = func(*testing.T) string {
+		next := picks[0]
+		picks = picks[1:]
+		return next
+	}
+	t.Cleanup(func() { pickLoopbackAddr = previous })
+	e := newSwitchEnv(t, "")
+	if e.cpaAddr != taken || e.coreListen != other {
+		t.Fatalf("CLIProxyAPI on %s and core on %s, want %s and %s", e.cpaAddr, e.coreListen, taken, other)
+	}
+}
+
+func TestSwitchWaitsForCLIProxyAPIToLetGoOfItsAddress(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	e.runner(4242)
+	var lingering net.Listener
+	e.ctl.afterStop = func(*cpa.Runner) {
+		e.removeProcess(4242)
+		ln, err := net.Listen("tcp", e.cpaAddr)
+		if err != nil {
+			t.Errorf("holding %s: %v", e.cpaAddr, err)
+			return
+		}
+		lingering = ln
+		time.AfterFunc(500*time.Millisecond, func() { ln.Close() })
+	}
+	rep := e.mustSwitch()
+	if lingering == nil {
+		t.Fatal("nothing held the address after the stop")
+	}
+	take := "answer on " + displayAddress(e.cpaAddr)
+	if s := stepOf(rep, take); s == nil || s.Status != management.SwitchStepDone {
+		t.Errorf("step %q: %+v (all: %v)", take, s, stepStatuses(rep))
+	}
+	got := e.ln.listened()
+	if len(got) < 2 || slices.ContainsFunc(got, func(a string) bool { return a != e.cpaAddr }) {
+		t.Errorf("core tried %v, want several tries on %s while it was held", got, e.cpaAddr)
+	}
+	if !slices.Contains(e.ln.Addrs(), e.cpaAddr) {
+		t.Errorf("core answers on %v, want %s among them", e.ln.Addrs(), e.cpaAddr)
+	}
 }
