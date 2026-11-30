@@ -69,6 +69,7 @@ type opts struct {
 	input                                          inputFlag
 	noWait                                         bool
 	showKey                                        bool
+	replace                                        bool
 }
 
 type invocation struct {
@@ -328,13 +329,13 @@ var commands = []command{
 		run: func(x *invocation) error {
 			var r management.PackagesReply
 			return x.call(http.MethodGet, "/packages", nil, nil, &r, func() {
-				rows := [][]string{{"ID", "VERSION", "TITLE", "KINDS", "ENABLED", "STATE", "REGISTRY"}}
+				rows := [][]string{{"ID", "VERSION", "TITLE", "KINDS", "ENABLED", "STATE", "SOURCE"}}
 				for _, p := range r.Packages {
 					state := p.State
 					if p.Error != "" {
 						state += ": " + p.Error
 					}
-					rows = append(rows, []string{p.ID, p.Version, dash(p.Title), dash(kindsText(p.Kinds, p.Contributions)), yesNo(p.Enabled), state, dash(p.Registry)})
+					rows = append(rows, []string{p.ID, p.Version, dash(p.Title), dash(kindsText(p.Kinds, p.Contributions)), yesNo(p.Enabled), state, dash(p.From().String())})
 				}
 				x.table(rows)
 			})
@@ -363,18 +364,14 @@ var commands = []command{
 				x.table(rows)
 			})
 		}},
-	{words: "ext install", args: []string{"id"}, routes: []string{"POST /packages"}, summary: "install a package and enable it",
+	{words: "ext install", args: []string{"source", "id"}, optional: true, routes: []string{"POST /packages", "POST /packages/upload"},
+		summary: "install a package and enable it, from: a name in the configured registries (publisher/name[@version]); a registry URL and a name; github:owner/repo[@tag]; git+https://...[#ref]; a folder on core's machine; or a package file (.tar.gz), which is uploaded to core",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.version, "version", "", "the release to install (default: the newest this core can run)")
 			fs.StringVar(&o.registry, "registry", "", "the registry to install from (default: the first that has it)")
+			fs.BoolVar(&o.replace, "replace", false, "replace the package when it is installed from another source, or with other files at the same version")
 		},
-		run: func(x *invocation) error {
-			var r management.PackageReply
-			req := management.InstallRequest{ID: x.args[0], Version: x.opts.version, Registry: x.opts.registry, Enable: true}
-			return x.call(http.MethodPost, "/packages", nil, req, &r, func() {
-				x.printf("%s %s installed: %s\n", x.cell(r.Package.ID), x.cell(r.Package.Version), x.cell(r.Package.State))
-			})
-		}},
+		run: runExtInstall},
 	packageVerb("enable", "start routing to an installed package"),
 	packageVerb("disable", "stop routing to an installed package"),
 	{words: "ext remove", args: []string{"id"}, routes: []string{"DELETE /packages/{publisher}/{name}"}, summary: "remove a package's files; its accounts stay",

@@ -873,7 +873,7 @@ func TestSetupStalledRegistry(t *testing.T) {
 	}
 	for _, r := range regs {
 		stalled := strings.HasPrefix(r.Name, "stalled")
-		if stalled && !strings.Contains(r.Error, "no answer within") {
+		if stalled && !strings.Contains(r.Error, "did not finish within") {
 			t.Errorf("%s: error = %q, want a timeout", r.Name, r.Error)
 		}
 		if !stalled && r.Error != "" {

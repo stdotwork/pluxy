@@ -387,13 +387,15 @@ fn second(c: &mut Checks, app: &AppHandle) {
             .is_some_and(|s| s.len() == 3 && !s.contains(&json!("open"))),
         format!("Setup has three steps, every one folded ({steps})"),
     );
-    let later = main_eval(
+    let frame = main_eval(
         app,
-        "[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Finish later') || document.querySelector('[data-part=nav]') === null",
+        "({ later: [...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Finish later'), \
+         close: document.querySelector('[data-part=flow-frame] a[aria-label=\"Close setup\"]') !== null, \
+         nav: document.querySelector('[data-part=nav]') !== null })",
     );
     c.check(
-        later == Some(json!(false)),
-        format!("Setup is in the frame and has no \"Finish later\" button ({later:?})"),
+        frame == Some(json!({"later": false, "close": true, "nav": false})),
+        format!("Setup, opened again, fills the window with \"Close setup\" and no \"Finish later\" button ({frame:?})"),
     );
     shot("finished");
     c.check(

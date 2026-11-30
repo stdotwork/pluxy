@@ -106,6 +106,7 @@ fn clear_after_the_persons_edits_keeps_them_and_brings_back_what_apply_took() {
         .replace("\"model\": \"opus\"", "\"model\": \"fable\"");
     let cleared = Checked
         .merge(
+            0,
             Some(ORIGINAL.as_bytes()),
             Some(applied().as_bytes()),
             Some(edited.as_bytes()),
@@ -143,7 +144,7 @@ fn settings_claude_code_would_not_take_are_refused() {
         assert!(e.contains(says), "{e} should say {says}");
         assert!(apply(Some(bytes), &settings(&input())).is_err());
         assert!(read_back(Some(bytes), None).is_err());
-        assert!(Checked.merge(None, None, Some(bytes)).is_err());
+        assert!(Checked.merge(0, None, None, Some(bytes)).is_err());
     }
     assert!(parse(Some(
         b"{\"$schema\": \"https://json.schemastore.org/claude-code-settings.json\"}"
@@ -214,4 +215,11 @@ fn inputs_out_of_range_are_refused() {
     }
     assert!(Settings::from_input(&input(), "").is_err());
     assert!(Settings::from_input(&input(), "a key").is_err());
+}
+
+#[test]
+fn printing_the_settings_never_shows_the_key() {
+    let shown = format!("{:?}", settings(&input()));
+    assert!(!shown.contains("the-key"), "{shown}");
+    assert!(shown.contains("[redacted]"), "{shown}");
 }

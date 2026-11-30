@@ -189,7 +189,7 @@ installs from an `any` archive. Core reads at most 8 MiB of an
 index. Unknown fields are ignored, so later versions of the format can add optional ones.
 
 Trust: the curated registry lists releases its maintainers reviewed, each pinned by digest; core
-uses a local or private registry only when its config names it. A digest pins the archive the
+uses a local or private registry only when its config names it or an install names its URL. A digest pins the archive the
 registry listed; it does not prove who built it. Version 0 has no signatures, so a registry, or
 whoever controls it, can list an older release or a changed digest; core refuses a changed digest
 only for a version it has installed.
@@ -276,6 +276,15 @@ An extension bounds what it adds beside an upstream body it passes on in `raw` (
 below) and what it collects over a reply (citations and sources, runs, media; see Events). It does
 not bound the body itself or the text of one event: a reply whose text alone is near this limit can
 still overflow a frame.
+An extension does not send a frame that would overflow: it sends a small `error` in its place.
+The Go SDK does this, with code `internal` and a message that names the frame's type and size, for
+every frame of a reply (an event, the `native` piece of a body held back until `finish`, and a
+`diagnostic`), for the frames of a login (`login.prompt` and `login.done`), and for the results of
+`refresh`, `models`, `check` and `quota`. The `error` ends the reply, the login or the call, and the
+connection stays usable, so a session goes on to its next turn. A handler whose own write
+overflowed (an event it sends, a prompt) gets the same error back, and later writes of that reply
+or login fail; a frame the SDK writes after the handler has returned (`login.done`, a
+result) is replaced by the `error` alone. An `alive` frame is too small to overflow.
 Unknown JSON fields must be ignored, so later versions can add fields.
 
 ## Calls
@@ -1450,7 +1459,12 @@ The extension answers with one frame:
 
 Core sends a turn and reads its reply as for a `generate` call: events under the same ordering
 rules, ending in one `finish` or `error`. Core sends the next turn only after the last one's
-terminal event. A turn's `error` ends that turn, not the session.
+terminal event: once it has read that event, a turn it sends is never refused. A `session.turn`
+that arrives before the extension has started to write that event breaks the protocol: the Go SDK
+ends the session, cancelling the running turn and closing the connection. One that arrives while
+the extension is writing that event is held as the next turn, and its `Turn` starts only once the
+write has finished and the previous `Turn` has returned. A turn's `error` ends that turn, not the
+session.
 
 | Field | Meaning |
 | --- | --- |
@@ -1475,6 +1489,14 @@ While a turn runs, core may send `session.interrupt` with the client's own contr
 with the turn: whatever the upstream sends back (an acknowledgement, a `response.incomplete`)
 arrives as the turn's events. Nothing answers the frame itself. An extension whose upstream cannot
 be interrupted ignores it.
+An interrupt that arrives after the turn's terminal event has been written (the turn ended as
+core sent it) targets no running turn, and the extension ignores it. The Go SDK passes every other
+interrupt, including one that arrives while the terminal event is being written, to the session's
+`Interrupt`, once each and in the order core sent them, while the turn's `Turn` runs. Interrupts
+still waiting when `Turn` returns target a response that has ended, and are dropped. It keeps
+reading the connection while interrupts wait, so it sees core close it; more than 16 MiB of
+waiting interrupts ends the session, and so does an `Interrupt` call still running 10 seconds after
+its turn's `Turn` returned.
 
 ### Ending a session
 

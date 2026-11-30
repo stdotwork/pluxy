@@ -272,6 +272,8 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream, reply string)
 	switch call.Request.Model {
 	case "crash":
 		os.Exit(2)
+	case "oversize":
+		return out.Text(item, strings.Repeat("a", protocol.MaxFrame))
 	case "stall":
 		<-ctx.Done()
 		return ctx.Err()

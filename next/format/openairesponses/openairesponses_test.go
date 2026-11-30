@@ -877,3 +877,75 @@ func TestRenderUsageUnknownStaysAbsent(t *testing.T) {
 	same(t, render(&llm.Usage{InputTokens: llm.Int64(0), OutputTokens: llm.Int64(0)}),
 		`{"input_tokens":0,"output_tokens":0,"total_tokens":0,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}}`)
 }
+
+func strayEvents() []llm.Event {
+	return []llm.Event{
+		{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Model: "m", Format: llm.FormatOpenAIChat}},
+		{Type: llm.EventTextDelta, Index: 3, Delta: "stray"},
+		{Type: llm.EventItemStart, Index: 0, Item: &llm.ItemStart{Kind: llm.ItemMessage}},
+		{Type: llm.EventTextDelta, Index: 0, Delta: "ok"},
+		{Type: llm.EventItemEnd, Index: 0},
+		{Type: llm.EventItemEnd, Index: 5},
+		{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}},
+	}
+}
+
+func wantStrayLosses(t *testing.T, losses []llm.Loss) {
+	t.Helper()
+	paths := map[string]bool{}
+	for _, l := range losses {
+		paths[l.Path] = true
+	}
+	if len(losses) != 2 || !paths["output[3]"] || !paths["output[5]"] {
+		t.Errorf("losses = %+v, want one each for the delta for item 3 and the end of item 5, neither of which started", losses)
+	}
+}
+
+func TestAggregatorReportsEventsForItemsThatNeverStarted(t *testing.T) {
+	req, err := ParseRequest([]byte(`{"model":"m","input":"hi"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := NewAggregator(req)
+	for _, ev := range strayEvents() {
+		a.Add(ev)
+	}
+	wantStrayLosses(t, a.Losses())
+	body, err := a.Response()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), `"text":"ok"`) || strings.Contains(string(body), "stray") {
+		t.Errorf("body = %s, want the started item's text only", body)
+	}
+	lossBytes := 0
+	for _, l := range a.Losses() {
+		lossBytes += len(l.Path) + len(l.Detail)
+	}
+	if a.Size() < lossBytes {
+		t.Errorf("Size() = %d, want at least the %d bytes of the losses", a.Size(), lossBytes)
+	}
+}
+
+func TestStreamWriterSkipsEventsForItemsThatNeverStarted(t *testing.T) {
+	req, err := ParseRequest([]byte(`{"model":"m","input":"hi"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	w := NewStreamWriter(&out, req)
+	for _, ev := range strayEvents() {
+		if err := w.Write(ev); err != nil {
+			t.Fatalf("Write(%s for item %d) = %v, want the stream to go on", ev.Type, ev.Index, err)
+		}
+	}
+	wantStrayLosses(t, w.Losses())
+	for _, want := range []string{"event: response.created", `"delta":"ok"`, "event: response.completed"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("stream lacks %q:\n%s", want, out.String())
+		}
+	}
+	if strings.Contains(out.String(), "stray") {
+		t.Errorf("stream carries the stray delta:\n%s", out.String())
+	}
+}

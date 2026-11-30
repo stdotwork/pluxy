@@ -1,5 +1,6 @@
-use crate::{config_of, pinned_read};
+use crate::config_of;
 use pluxy_program::Error;
+use pluxy_setup::pinned_read;
 use pluxy_transactions::sha256_of;
 use serde_json::{json, Value};
 use std::cell::Cell;
@@ -14,7 +15,7 @@ fn read_of(pinned: &[u8], read: &[u8]) -> (Value, Option<Vec<u8>>) {
 #[test]
 fn the_values_read_back_are_the_pinned_file_or_the_read_is_refused() {
     let n = Cell::new(0);
-    let (_, bytes) = pinned_read(|| {
+    let (_, bytes) = pinned_read(crate::CHANGED, || {
         n.set(n.get() + 1);
         Ok::<_, Error>(if n.get() == 1 {
             read_of(b"a: 1\n", b"a: 2\n")
@@ -24,9 +25,12 @@ fn the_values_read_back_are_the_pinned_file_or_the_read_is_refused() {
     })
     .unwrap();
     assert_eq!((n.get(), bytes.unwrap()), (2, b"a: 2\n".to_vec()));
-    let e = pinned_read(|| Ok(read_of(b"a: 1\n", b"a: 2\n"))).unwrap_err();
+    let e = pinned_read(crate::CHANGED, || Ok(read_of(b"a: 1\n", b"a: 2\n"))).unwrap_err();
     assert!(e.message.contains("changed while it was read"), "{e}");
-    let (_, b) = pinned_read(|| Ok((json!({"targets": [{"sha256": null}]}), None))).unwrap();
+    let (_, b) = pinned_read(crate::CHANGED, || {
+        Ok((json!({"targets": [{"sha256": null}]}), None))
+    })
+    .unwrap();
     assert_eq!(b, None);
 }
 

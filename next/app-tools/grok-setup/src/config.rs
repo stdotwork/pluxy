@@ -1,4 +1,5 @@
 use pluxy_program::Error;
+use pluxy_secret::Secret;
 use pluxy_transactions::toml::toml_edit::{DocumentMut, Item, Table};
 use pluxy_transactions::toml::{self, set, table_mut};
 use serde_json::{json, Value as Json};
@@ -16,7 +17,7 @@ pub struct Model {
 #[derive(Debug)]
 pub struct Settings {
     pub base_url: String,
-    pub key: String,
+    pub key: Secret,
     pub default: String,
     pub models: Vec<Model>,
 }
@@ -78,7 +79,7 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
         set(e, "model", m.model.as_str());
         set(e, "base_url", s.base_url.as_str());
         set(e, "name", m.name.as_str());
-        set(e, "api_key", s.key.as_str());
+        set(e, "api_key", s.key.expose());
         set(e, "api_backend", BACKEND);
         set(e, "context_window", m.context_window as i64);
     }
@@ -171,6 +172,7 @@ pub struct Checked;
 impl pluxy_transactions::Merge for Checked {
     fn merge(
         &self,
+        _target: usize,
         original: Option<&[u8]>,
         applied: Option<&[u8]>,
         current: Option<&[u8]>,

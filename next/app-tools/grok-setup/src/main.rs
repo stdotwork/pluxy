@@ -2,7 +2,9 @@ mod config;
 
 use config::{Checked, Model, Settings};
 use pluxy_program::{run, Call, Error, Handler};
-use pluxy_transactions::{backup_call, data_dir, sha256_of, Pin, Selection, Target, Transactions};
+use pluxy_secret::Secret;
+use pluxy_setup::{check_base_url, check_key, one_target, pinned_read};
+use pluxy_transactions::{backup_call, data_dir, Pin, Selection, Target, Transactions};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -19,37 +21,20 @@ fn default_file() -> Result<PathBuf, Error> {
         .ok_or_else(|| Error::unavailable("the app gave no home folder (HOME)"))
 }
 
-fn one<T>(input: &Value, f: fn(&Value) -> Result<T, Error>) -> Result<T, Error> {
-    match input["targets"].as_array().map(Vec::as_slice) {
-        Some([t]) => f(t),
-        _ => Err(Error::invalid_request("targets holds the one config file")),
-    }
-}
+const CHANGED: &str = "the config";
+
+const TARGETS: &str = "targets holds the one config file";
 
 fn selection(input: &Value) -> Result<Selection, Error> {
     match input.get("targets") {
         None => Ok(Selection::File(default_file()?)),
-        Some(_) => one(input, Selection::from_json),
+        Some(_) => one_target(input, TARGETS, Selection::from_json),
     }
 }
 
 fn settings_of(bytes: Option<&[u8]>, base_url: Option<&str>) -> Value {
     config::read_back(bytes, base_url)
         .unwrap_or_else(|e| json!({"state": "refused", "reason": e.message}))
-}
-
-fn pinned_read(
-    mut read: impl FnMut() -> Result<(Value, Option<Vec<u8>>), Error>,
-) -> Result<(Value, Option<Vec<u8>>), Error> {
-    for _ in 0..2 {
-        let (v, bytes) = read()?;
-        if v["targets"][0]["sha256"] == json!(sha256_of(bytes.as_deref())) {
-            return Ok((v, bytes));
-        }
-    }
-    Err(Error::unavailable(
-        "the config changed while it was read: read it again",
-    ))
 }
 
 fn text(v: &Value, field: &str, may_be_empty: bool, bare: bool) -> Result<String, Error> {
@@ -69,22 +54,8 @@ fn text(v: &Value, field: &str, may_be_empty: bool, bare: bool) -> Result<String
 
 fn settings(input: &Value, key: &str) -> Result<Settings, Error> {
     let base = input["base_url"].as_str().unwrap_or_default();
-    let url_ok = (base.starts_with("http://") || base.starts_with("https://"))
-        && base.len() <= 2048
-        && !base.chars().any(|c| c.is_whitespace() || c.is_control());
-    if !url_ok {
-        return Err(Error::invalid_request(
-            "base_url is the core's http:// or https:// address",
-        ));
-    }
-    if key.is_empty()
-        || key.len() > 4096
-        || key.chars().any(|c| c.is_whitespace() || c.is_control())
-    {
-        return Err(Error::invalid_request(
-            "the key is empty or not a usable key",
-        ));
-    }
+    check_base_url(base)?;
+    check_key(key)?;
     if key.contains('$') {
         return Err(Error::invalid_request(
             "the key holds a $, which Grok Build would read as a variable: use a key without one",
@@ -125,7 +96,7 @@ fn settings(input: &Value, key: &str) -> Result<Settings, Error> {
     }
     Ok(Settings {
         base_url: config::base_url_of(base),
-        key: key.to_string(),
+        key: Secret::new(key),
         default,
         models,
     })
@@ -146,7 +117,7 @@ impl Handler for Grok {
         let input = &call.input;
         if call.op.starts_with("backup-") {
             let tx = Transactions::new(call, data_dir()?);
-            if let Some(r) = backup_call(call, &tx, SET, &config::leaves) {
+            if let Some(r) = backup_call(call, &tx, SET, &|_, b| config::leaves(b)) {
                 return r;
             }
         }
@@ -154,7 +125,7 @@ impl Handler for Grok {
             "preview" => {
                 let sel = selection(input)?;
                 let tx = Transactions::new(call, data_dir()?);
-                let (mut v, bytes) = pinned_read(|| {
+                let (mut v, bytes) = pinned_read(CHANGED, || {
                     let v = tx.preview(SET, std::slice::from_ref(&sel))?;
                     let (_, bytes) = Target::resolve(&sel)?.read_now()?;
                     Ok((v, bytes))
@@ -163,7 +134,7 @@ impl Handler for Grok {
                 Ok(v)
             }
             "apply" => {
-                let pin = one(input, Pin::from_json)?;
+                let pin = one_target(input, TARGETS, Pin::from_json)?;
                 let key = input["key"]
                     .as_str()
                     .and_then(|r| call.secrets.get(r))
@@ -182,13 +153,13 @@ impl Handler for Grok {
             }
             "clear" => Transactions::new(call, data_dir()?).clear(
                 SET,
-                &[one(input, Pin::from_json)?],
+                &[one_target(input, TARGETS, Pin::from_json)?],
                 &Checked,
                 &mut |_| {},
             ),
             "restore" => Transactions::new(call, data_dir()?).restore(
                 SET,
-                &[one(input, Pin::from_json)?],
+                &[one_target(input, TARGETS, Pin::from_json)?],
                 &mut |_| {},
             ),
             "status" => Transactions::new(call, data_dir()?).status(),

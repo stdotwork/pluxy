@@ -22,6 +22,8 @@ folder is named.
 | `next/management` | The management API's Go types and client |
 | `next/wirecase` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names |
 | `next/bounded` | `bounded.ReadAll`: reads a body up to a limit and reports a larger one |
+| `next/errclass` | `errclass.Class`: an error's class as data that code sets and checks, never matched in message text |
+| `next/span` | Durations people set (`Millis`, `Seconds`, and `Setting`: default, off or a duration), range-checked when parsed |
 | `next/secret` | `secret.Value`: a key or token that printing and logging show as `[redacted]` and that encoding refuses |
 | `next/conformance` | The extension conformance kit |
 | `next/corpus` | The differential test corpus ([design/corpus.md](design/corpus.md)) |
@@ -90,10 +92,11 @@ only its own accounts' credentials; it is not a sandbox. The extension's stderr 
 stderr, each line prefixed with the package ID, not to `main.log`.
 
 A package is a folder with `pluxy-extension.json` (for example
-`next/extensions/openai-compatible/pluxy-extension.json`). Core installs packages from a registry:
-`pluxy-pack` builds the bundled registry, and core never installs or fetches anything until asked.
-Before unpacking, core checks the archive against the size and SHA-256 its registry index pins, and
-it refuses to start a package whose files changed since install. A new release must start and answer
+`next/extensions/openai-compatible/pluxy-extension.json`). Core installs packages from a registry, a
+registry URL, a GitHub release, a git repository, a folder or an uploaded package file, all through
+one pipeline in `next/internal/packages`: `pluxy-pack` builds the bundled registry, and core never
+installs or fetches anything until asked. Before unpacking, core checks a registry's archive against
+the size and SHA-256 its index pins, every download has a deadline and a size cap, and core refuses to start a package whose files changed since install. A new release must start and answer
 its handshake before core switches to it; the old one finishes its requests. A crashing extension
 restarts with backoff and is quarantined after repeated crashes; an idle one is stopped
 ([config.md](config.md) has the numbers), unless it takes its package's settings over its attach

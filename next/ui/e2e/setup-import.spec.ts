@@ -132,7 +132,8 @@ test("Finish later ends the first run and leaves a card on Home; Setup reopened 
   await expect(card).toContainText("Your coding tool");
   await card.getByRole("link", { name: "Continue setup" }).click();
   await expect(page).toHaveURL(/#\/setup$/);
-  await expect(nav(page)).toBeVisible();
+  await expect(page.locator('[data-part="flow-frame"]')).toBeVisible();
+  await expect(nav(page)).toHaveCount(0);
   await page.goto(`${core.base}/panel/#/`);
   await card.getByRole("button", { name: "Hide" }).click();
   await expect(card).toHaveCount(0);

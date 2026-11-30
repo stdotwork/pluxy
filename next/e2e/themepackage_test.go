@@ -81,7 +81,7 @@ func TestThemePackageInstallsAndGoesWithCoreRunning(t *testing.T) {
 		t.Fatalf("registry entry: %+v", p)
 	}
 
-	if r := runCLI(t, env, "ext", "install", "acme/themes"); r.code != 0 || !strings.Contains(r.stdout, "acme/themes 1.0.0 installed: active") {
+	if r := runCLI(t, env, "ext", "install", "acme/themes"); r.code != 0 || !strings.Contains(r.stdout, "acme/themes 1.0.0 installed from registry test: active") {
 		t.Fatalf("ext install: %s", r)
 	}
 	var pkgs mgmt.PackagesReply

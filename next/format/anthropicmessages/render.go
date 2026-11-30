@@ -12,26 +12,14 @@ import (
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
+	"github.com/stdotwork/pluxy/next/format/internal/replysize"
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
+	"github.com/stdotwork/pluxy/next/format/sse"
 	"github.com/stdotwork/pluxy/next/internal/jsonscan"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
 type obj = map[string]any
-
-func writeEvent(w io.Writer, typ string, data []byte) error {
-	var buf bytes.Buffer
-	buf.Grow(len(data) + len(typ) + 16)
-	buf.WriteString("event: ")
-	buf.WriteString(typ)
-	buf.WriteString("\ndata: ")
-	if err := json.Compact(&buf, data); err != nil {
-		return err
-	}
-	buf.WriteString("\n\n")
-	_, err := w.Write(buf.Bytes())
-	return err
-}
 
 func rawType(raw json.RawMessage) string {
 	raw = bytes.TrimLeft(raw, " \t\r\n")
@@ -293,7 +281,7 @@ func blockDelta(kind, delta string) obj {
 type streamBlock struct {
 	kind, callID, name string
 	index              int
-	held               []string
+	held               strings.Builder
 	signature          string
 	ended              bool
 }
@@ -322,7 +310,7 @@ func (s *StreamWriter) emit(typ string, fields obj) error {
 	if err != nil {
 		return err
 	}
-	return writeEvent(s.w, typ, data)
+	return sse.WriteJSON(s.w, typ, data)
 }
 
 func (s *StreamWriter) open(idx int) (bool, error) {
@@ -332,12 +320,12 @@ func (s *StreamWriter) open(idx int) (bool, error) {
 	if err := s.emit("content_block_start", obj{"index": blk.index, "content_block": contentBlockStart(blk.kind, blk.callID, blk.name)}); err != nil {
 		return false, err
 	}
-	for _, d := range blk.held {
-		if err := s.emit("content_block_delta", obj{"index": blk.index, "delta": blockDelta(blk.kind, d)}); err != nil {
+	if blk.held.Len() > 0 {
+		if err := s.emit("content_block_delta", obj{"index": blk.index, "delta": blockDelta(blk.kind, blk.held.String())}); err != nil {
 			return false, err
 		}
+		blk.held.Reset()
 	}
-	blk.held = nil
 	if blk.ended {
 		delete(s.blocks, idx)
 		return false, s.stop(blk)
@@ -380,10 +368,14 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 			raw = ev.Error.Raw
 		}
 		if typ := upstreamEvent(raw); typ != "" {
+			if !sse.ValidName(typ) {
+				s.b.lose("events", "an upstream event whose type is not an event name")
+				return nil
+			}
 			if typ == "message_stop" || typ == "error" {
 				s.ended = true
 			}
-			return writeEvent(s.w, typ, raw)
+			return sse.WriteJSON(s.w, typ, raw)
 		}
 		switch {
 		case ev.Type == llm.EventError && !s.ended:
@@ -418,13 +410,21 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		return nil
 	case llm.EventTextDelta, llm.EventReasoningDelta, llm.EventToolInputDelta:
 		blk := s.blocks[ev.Index]
+		if blk == nil {
+			b.loseUnstarted(ev)
+			return nil
+		}
 		if ev.Index != s.active {
-			blk.held = append(blk.held, ev.Delta)
+			blk.held.WriteString(ev.Delta)
 			return nil
 		}
 		return s.emit("content_block_delta", obj{"index": blk.index, "delta": blockDelta(blk.kind, ev.Delta)})
 	case llm.EventItemEnd:
 		blk := s.blocks[ev.Index]
+		if blk == nil {
+			b.loseUnstarted(ev)
+			return nil
+		}
 		blk.signature = b.upstreamData(ev)
 		if len(ev.Citations) > 0 {
 			b.lose("content.citations", "web search citations have no safe representation in a Message without an Anthropic encrypted_index")
@@ -447,6 +447,9 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		return nil
 	case llm.EventNative:
 		b.native()
+		return nil
+	case llm.EventCandidate:
+		b.lose("candidates", "Messages has no place for candidates after the first")
 		return nil
 	case llm.EventFinish:
 		b.upstreamData(ev)
@@ -473,6 +476,10 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 	return nil
 }
 
+func (b *builder) loseUnstarted(ev llm.Event) {
+	b.lose(fmt.Sprintf("content[%d]", ev.Index), fmt.Sprintf("a %s event for an item that never started", ev.Type))
+}
+
 type aggBlock struct {
 	kind, callID, name string
 	text               strings.Builder
@@ -485,7 +492,7 @@ type Aggregator struct {
 	order  []int
 	final  json.RawMessage
 	acc    accumulator
-	size   int
+	meter  replysize.Meter
 }
 
 func NewAggregator() *Aggregator { return &Aggregator{blocks: map[int]*aggBlock{}} }
@@ -494,30 +501,38 @@ func (a *Aggregator) Losses() []llm.Loss { return append(a.b.losses, a.acc.losse
 
 func (a *Aggregator) Add(ev llm.Event) {
 	b := &a.b
-	a.size += len(ev.Delta)
 	if ev.Type == llm.EventResponseStart {
 		b.start(ev.Response)
-		a.size += len(b.id) + len(b.model)
+		a.meter.Built(replysize.Text(b.id) + replysize.Text(b.model))
 		b.upstreamData(ev)
 	}
 	if b.upFormat == format {
 		if ev.Type == llm.EventFinish && rawType(ev.Raw) == "message" {
 			a.final = ev.Raw
+			a.meter.Verbatim(len(a.final))
 		} else if upstreamEvent(ev.Raw) != "" {
-			a.size += len(ev.Raw)
+			a.meter.Copied(replysize.JSON(ev.Raw))
 			a.acc.add(ev.Raw)
 		}
 	}
 	switch ev.Type {
 	case llm.EventItemStart:
-		a.size += len(ev.Item.CallID) + len(ev.Item.Name) + blockOverhead
+		a.meter.Built(replysize.Text(ev.Item.CallID) + replysize.Text(ev.Item.Name) + blockOverhead)
 		a.blocks[ev.Index] = &aggBlock{kind: ev.Item.Kind, callID: ev.Item.CallID, name: ev.Item.Name}
 		a.order = append(a.order, ev.Index)
 		if ev.Item.Kind == llm.ItemToolCall {
 			b.tools = true
 		}
-	case llm.EventTextDelta, llm.EventReasoningDelta, llm.EventToolInputDelta:
-		a.blocks[ev.Index].text.WriteString(ev.Delta)
+	case llm.EventTextDelta, llm.EventReasoningDelta:
+		a.meter.Built(replysize.Text(ev.Delta))
+		a.collect(ev)
+	case llm.EventToolInputDelta:
+		a.meter.Built(replysize.JSON(ev.Delta))
+		a.collect(ev)
+	case llm.EventCandidate:
+		if b.upFormat != format {
+			b.lose("candidates", "Messages has no place for candidates after the first")
+		}
 	case llm.EventItemEnd:
 		sig := b.upstreamData(ev)
 		if b.upFormat != format && len(ev.Citations) > 0 {
@@ -525,7 +540,9 @@ func (a *Aggregator) Add(ev llm.Event) {
 		}
 		if blk := a.blocks[ev.Index]; blk != nil {
 			blk.signature = sig
-			a.size += len(blk.signature)
+			a.meter.Built(replysize.Text(blk.signature))
+		} else {
+			b.loseUnstarted(ev)
 		}
 	case llm.EventMedia:
 		if b.upFormat != format && ev.Media != nil {
@@ -551,18 +568,29 @@ func (a *Aggregator) Add(ev llm.Event) {
 			}
 		}
 		if ev.Finish != nil {
-			a.size += len(ev.Finish.RawReason)
+			a.meter.Built(replysize.Text(ev.Finish.RawReason))
 		}
 		if ev.Usage != nil {
-			a.size += len(ev.Usage.Raw)
+			a.meter.Built(replysize.JSON(ev.Usage.Raw))
 		}
+	}
+}
+
+func (a *Aggregator) collect(ev llm.Event) {
+	blk := a.blocks[ev.Index]
+	if blk == nil {
+		a.b.loseUnstarted(ev)
+		return
+	}
+	if a.acc.message == nil {
+		blk.text.WriteString(ev.Delta)
 	}
 }
 
 const blockOverhead = len(`{"type":"tool_use","id":"","name":"","input":{}},`)
 
 func (a *Aggregator) Size() int {
-	return a.size + len(a.final) + a.b.lossSize + a.acc.lossSize
+	return a.meter.Size() + a.b.lossSize + a.acc.lossSize
 }
 
 func (a *Aggregator) Response() ([]byte, error) {
@@ -604,10 +632,11 @@ type accumulator struct {
 }
 
 type accBlock struct {
-	fields  map[string]json.RawMessage
-	texts   map[string]*strings.Builder
-	partial strings.Builder
-	inputs  bool
+	fields    map[string]json.RawMessage
+	texts     map[string]*strings.Builder
+	partial   strings.Builder
+	citations []json.RawMessage
+	inputs    bool
 }
 
 func (a *accumulator) lose(path, detail string) {
@@ -691,10 +720,7 @@ func (a *accumulator) add(raw json.RawMessage) {
 		case "signature_delta":
 			blk.fields["signature"] = d["signature"]
 		case "citations_delta":
-			var list []json.RawMessage
-			_ = json.Unmarshal(blk.fields["citations"], &list)
-			list = append(list, d["citation"])
-			blk.fields["citations"], _ = json.Marshal(list)
+			blk.citations = append(blk.citations, d["citation"])
 		default:
 			a.lose(fmt.Sprintf("content[%d].%s", ev.Index, typ), "a stream delta the Message could not be put together from")
 		}
@@ -725,6 +751,11 @@ func (a *accumulator) result() ([]byte, error) {
 		blk := a.blocks[i]
 		for k, t := range blk.texts {
 			blk.fields[k], _ = json.Marshal(t.String())
+		}
+		if len(blk.citations) > 0 {
+			var list []json.RawMessage
+			_ = json.Unmarshal(blk.fields["citations"], &list)
+			blk.fields["citations"], _ = json.Marshal(append(list, blk.citations...))
 		}
 		if blk.inputs && blk.partial.Len() > 0 {
 			in := json.RawMessage(blk.partial.String())
