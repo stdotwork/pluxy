@@ -10,6 +10,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/next/format/geminigenerate"
+	"github.com/stdotwork/pluxy/next/internal/contrib"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -79,6 +80,12 @@ func serveCount(w http.ResponseWriter, r *http.Request, g *Generation, f countFo
 		return
 	}
 	keepBody(r, body)
+	if g.Contributions != nil {
+		if body, e = g.bodyPhase(r, contrib.EntryCount, f.format, body); e != nil {
+			f.writeError(w, e)
+			return
+		}
+	}
 	req, err := f.parse(r, body)
 	if err != nil {
 		f.writeError(w, asLLMError(err))
@@ -88,6 +95,12 @@ func serveCount(w http.ResponseWriter, r *http.Request, g *Generation, f countFo
 	req.DropPolicy = g.Config.DropPolicy
 	takeThinkingSuffix(&req)
 	f.nativeHeaders(r, &req)
+	if g.Contributions != nil {
+		if e := g.requestPhase(r, contrib.EntryCount, f.format, &req); e != nil {
+			f.writeError(w, e)
+			return
+		}
+	}
 
 	r, t := requestTrace(r)
 	if cancelledBeforeRouting(w, r, f.clientFormat, nil) {

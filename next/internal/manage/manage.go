@@ -1,0 +1,150 @@
+package manage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+
+	"github.com/stdotwork/pluxy/next/internal/events"
+	"github.com/stdotwork/pluxy/next/internal/packages"
+	"github.com/stdotwork/pluxy/next/internal/route"
+	"github.com/stdotwork/pluxy/next/internal/server"
+	"github.com/stdotwork/pluxy/next/management"
+)
+
+type Core interface {
+	Status() management.Status
+	Reload(why string) error
+	Packages() []management.Package
+	Registries(ctx context.Context) []management.Registry
+	Install(ctx context.Context, req management.InstallRequest) (management.Package, error)
+	InstallUpload(ctx context.Context, body io.Reader, req management.InstallRequest) (management.Package, error)
+	SetEnabled(id string, enabled bool) (management.Package, error)
+	RemovePackage(id string) error
+	ServedModels(ctx context.Context) []route.ServedModel
+	RefreshModels(ctx context.Context, account string) (management.RefreshModelsReply, bool)
+	Events() *events.Bus
+}
+
+func Register(m *server.Management, c Core) {
+	m.Handle("GET /status", func(w http.ResponseWriter, r *http.Request) {
+		WriteJSON(w, http.StatusOK, c.Status())
+	})
+	m.Handle("POST /reload", func(w http.ResponseWriter, r *http.Request) {
+		code := http.StatusOK
+		if err := c.Reload("management API"); err != nil {
+			code = http.StatusUnprocessableEntity
+		}
+		WriteJSON(w, code, c.Status())
+	})
+	m.Handle("GET /packages", func(w http.ResponseWriter, r *http.Request) {
+		WriteJSON(w, http.StatusOK, management.PackagesReply{Packages: c.Packages()})
+	})
+	m.Handle("GET /registries", func(w http.ResponseWriter, r *http.Request) {
+		WriteJSON(w, http.StatusOK, management.RegistriesReply{Registries: c.Registries(r.Context())})
+	})
+	m.Handle("POST /packages", func(w http.ResponseWriter, r *http.Request) {
+		var req management.InstallRequest
+		if !ReadJSON(w, r, &req) {
+			return
+		}
+		src, err := InstallSource(req)
+		if err != nil {
+			WritePackage(w, management.Package{}, err)
+			return
+		}
+		if src.Local() && !server.FromThisMachine(r) {
+			WriteError(w, http.StatusForbidden, "local_only", fmt.Sprintf("a %s source is read on core's machine, so core takes it only from a client on that machine: build a package file with pluxy-pack and upload it (POST /packages/upload, or pluxy ext install <file>)", src.Kind))
+			return
+		}
+		v, err := c.Install(r.Context(), req)
+		WritePackage(w, v, err)
+	})
+	m.Handle("POST /packages/upload", func(w http.ResponseWriter, r *http.Request) {
+		req, err := uploadRequest(r.URL.Query())
+		if err != nil {
+			WriteError(w, http.StatusBadRequest, "invalid_request", err.Error())
+			return
+		}
+		if r.ContentLength > packages.MaxArchive {
+			WriteError(w, http.StatusRequestEntityTooLarge, "invalid_request", fmt.Sprintf("the package file is larger than the %d MiB core takes", packages.MaxArchive>>20))
+			return
+		}
+		v, err := c.InstallUpload(r.Context(), r.Body, req)
+		if errors.Is(err, packages.ErrTooLarge) {
+			WriteError(w, http.StatusRequestEntityTooLarge, "invalid_request", err.Error())
+			return
+		}
+		WritePackage(w, v, err)
+	})
+	for verb, enabled := range map[string]bool{"enable": true, "disable": false} {
+		m.Handle("POST /packages/{publisher}/{name}/"+verb, func(w http.ResponseWriter, r *http.Request) {
+			v, err := c.SetEnabled(PackageID(r), enabled)
+			WritePackage(w, v, err)
+		})
+	}
+	m.Handle("DELETE /packages/{publisher}/{name}", func(w http.ResponseWriter, r *http.Request) {
+		if err := c.RemovePackage(PackageID(r)); err != nil {
+			WritePackage(w, management.Package{}, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	m.Handle("GET /events", func(w http.ResponseWriter, r *http.Request) {
+		serveEvents(w, r, c.Events())
+	})
+	m.Handle("GET /models", func(w http.ResponseWriter, r *http.Request) {
+		WriteJSON(w, http.StatusOK, management.ModelsReply{Models: c.ServedModels(r.Context())})
+	})
+	m.Handle("POST /models/refresh", func(w http.ResponseWriter, r *http.Request) {
+		var req management.RefreshModelsRequest
+		if !ReadOptionalJSON(w, r, &req) {
+			return
+		}
+		reply, ok := c.RefreshModels(r.Context(), req.Account)
+		if !ok {
+			WriteError(w, http.StatusNotFound, "not_found", fmt.Sprintf("no account %q", req.Account))
+			return
+		}
+		WriteJSON(w, http.StatusOK, reply)
+	})
+}
+
+func InstallSource(req management.InstallRequest) (packages.Source, error) {
+	if req.Source == nil {
+		return packages.Source{Kind: packages.SourceRegistry, ID: req.ID, Registry: req.Registry}, nil
+	}
+	if req.ID != "" || req.Registry != "" {
+		return packages.Source{}, fmt.Errorf("%w: give the package in source, not in id or registry", ErrInvalidInstall)
+	}
+	if err := req.Source.Check(); err != nil {
+		return packages.Source{}, fmt.Errorf("%w: %v", ErrInvalidInstall, err)
+	}
+	return *req.Source, nil
+}
+
+func uploadRequest(q url.Values) (management.InstallRequest, error) {
+	req := management.InstallRequest{ID: q.Get("id"), Version: q.Get("version")}
+	for name := range q {
+		switch name {
+		case "id", "version":
+		case "enable", "replace":
+			v := q.Get(name)
+			if v != "true" && v != "false" {
+				return req, fmt.Errorf("%s=%q: give true or false", name, v)
+			}
+			on := v == "true"
+			if name == "enable" {
+				req.Enable = on
+			} else {
+				req.Replace = on
+			}
+		default:
+			return req, fmt.Errorf("POST /packages/upload takes no %s parameter", name)
+		}
+	}
+	return req, nil
+}

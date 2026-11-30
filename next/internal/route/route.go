@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/contrib"
 	"github.com/stdotwork/pluxy/next/internal/ignite"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -167,6 +168,7 @@ type Router struct {
 	catalog   CatalogFunc
 	catalogue CatalogueFunc
 	lists     catalogs
+	contrib   *contrib.Registry
 
 	now           func() time.Time
 	sleep         func(ctx context.Context, d time.Duration) error
@@ -263,6 +265,8 @@ func (r *Router) Accounts() []Account {
 	return out
 }
 
+func (r *Router) UseContributions(c *contrib.Registry) { r.contrib = c }
+
 func (r *Router) UseCredentials(c Credentials) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -346,6 +350,7 @@ type call struct {
 	creds   Credentials
 	renewed map[string]bool
 	fresh   bool
+	skipped bool
 	again   *target
 	why     string
 }
@@ -539,6 +544,10 @@ func (c *call) attempts() llm.Event {
 			}
 			if rounded && (last.Code == llm.CodeRateLimit || last.Code == llm.CodeQuota) {
 				limited[a.ID] = r.now()
+			}
+			if c.skipped {
+				c.skipped = false
+				continue
 			}
 			if c.fresh {
 				c.fresh = false
@@ -792,6 +801,14 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 	}
 	req := Renamed(c.req.LLM, t.model)
 	req.Caller = caller(a.Extension, c.req.Tenant)
+	if r.contrib != nil {
+		at := contrib.Attempt{Account: a.ID, Public: r.state.PublicID(a.ID), Extension: a.Extension, Model: t.model, LLM: &req}
+		if e := r.contrib.Attempt(c.ctx, &at); e != nil {
+			c.skipped = true
+			r.state.end(a, seq)
+			return errorEvent(e), false
+		}
+	}
 	s := attempt(c.ctx, a.Extension, call, req)
 	ev = s.Next()
 	if ev.Type == llm.EventError {

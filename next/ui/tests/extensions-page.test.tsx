@@ -9,6 +9,7 @@ import {
   type Settings,
   type Status,
 } from "../kit/api";
+import { type CoreEvent, createEventHub } from "../kit/events";
 import type { Feature, Host, Method, Reply } from "../kit/host";
 import { ExtensionsPage } from "../kit/pages/extensions";
 import { type Kit, KitContext } from "../kit/ui";
@@ -95,6 +96,7 @@ function world(
     fail?: (call: Call) => Reply<unknown> | undefined;
     settings?: Settings | "none";
     hold?: Promise<void>;
+    stream?: { on?: (event: CoreEvent) => void };
   } = {},
 ) {
   const calls: Call[] = [];
@@ -168,6 +170,15 @@ function world(
     prefs: { get: () => null, set: () => {} },
     features: new Set<Feature>(),
   };
+  const stream = init.stream;
+  if (stream) {
+    host.events = (_types, on) => {
+      stream.on = on;
+      return () => {
+        stream.on = undefined;
+      };
+    };
+  }
   const kit = {
     host,
     api: api(host),
@@ -175,6 +186,7 @@ function world(
     extensionsChanged: () => {
       changed++;
     },
+    events: createEventHub(host),
   } as Kit;
   const mount = async (tree: ComponentChildren) => {
     const m = await mountIn(<KitContext.Provider value={kit}>{tree}</KitContext.Provider>);
@@ -353,6 +365,59 @@ test("an extension that is starting is read again until it runs, and nothing is 
   const settled = reads(w);
   await advance(30_000);
   expect(reads(w)).toBe(settled);
+});
+
+test("with an event stream, a package change reads the list again, and a starting extension is not polled", async () => {
+  jest.useFakeTimers();
+  const stream: { on?: (event: CoreEvent) => void } = {};
+  const w = world({ stream, packages: [pkg("pluxy/claude", { state: "starting" })] });
+  const m = await w.mount(<ExtensionsPage />);
+  const emit = async (event: Omit<CoreEvent, "id" | "at">) => {
+    await act(async () => {
+      stream.on?.({ id: 1, at: "2026-12-01T10:00:00Z", ...event });
+    });
+    await settle();
+  };
+  await emit({ type: "ready" });
+  const reads = () => calls(w, "GET", "/packages").length;
+  const statuses = () => calls(w, "GET", "/status").length;
+  const before = { packages: reads(), statuses: statuses() };
+  await act(async () => {
+    jest.advanceTimersByTime(30_000);
+  });
+  await settle();
+  expect(reads()).toBe(before.packages);
+
+  w.packages.push(pkg("acme/sunset", { state: "active" }));
+  await emit({
+    type: "package.changed",
+    data: { id: "acme/sunset", old_state: "not_installed", state: "active" },
+  });
+  expect(reads()).toBe(before.packages + 1);
+  expect(statuses()).toBe(before.statuses + 1);
+  expect(rowOf(m.root, "acme/sunset").textContent).toContain("Running");
+
+  const p = w.packages[1] as Package;
+  p.enabled = false;
+  p.state = "disabled";
+  await emit({
+    type: "package.changed",
+    data: { id: "acme/sunset", old_state: "active", state: "disabled" },
+  });
+  expect(rowOf(m.root, "acme/sunset").textContent).toContain("Turned off");
+
+  w.packages.splice(1, 1);
+  await emit({
+    type: "package.changed",
+    data: { id: "acme/sunset", old_state: "disabled", state: "not_installed" },
+  });
+  expect(m.root.textContent).not.toContain("acme/sunset");
+
+  const afterRemoval = reads();
+  await emit({ type: "ready" });
+  expect(reads()).toBe(afterRemoval + 1);
+  await emit({ type: "package.changed", lost: 3, data: { id: "x", old_state: "a", state: "b" } });
+  expect(reads()).toBe(afterRemoval + 2);
 });
 
 test("a row opens its facts, with the running copy's requests from active_requests", async () => {

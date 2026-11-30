@@ -22,6 +22,7 @@ pub mod confirmation;
 pub mod conn;
 #[cfg(native_stack)]
 mod core_aliases;
+mod core_events;
 mod core_updates;
 pub mod cores;
 pub mod device;
@@ -1015,6 +1016,76 @@ async fn core_call(
     })
     .await
     .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn core_events_open(
+    webview: Webview,
+    state: tauri::State<'_, App>,
+    types: Vec<String>,
+    on: tauri::ipc::Channel<core_events::EventMessage>,
+) -> Result<u64, String> {
+    trusted(&webview)?;
+    let path = core_events::event_path(&types)?;
+    let caller = state.conn.grab().caller();
+    let (id, stop) = core_events::register_event_stream();
+    let app = webview.app_handle().clone();
+    let spawned = std::thread::Builder::new()
+        .name("pluxy-core-events".into())
+        .spawn(move || {
+            let mut source = caller.event_identity();
+            let opened = caller.open_event_stream_or_retry(&path, || {
+                let now = app.state::<App>().conn.grab().caller();
+                source = now.event_identity();
+                now
+            });
+            let (body, source) = match (opened, source) {
+                (Ok(body), Some(source)) => (body, source),
+                (Ok(_), None) => {
+                    let _ = on.send(core_events::EventMessage::Ended { why: None });
+                    core_events::forget_event_stream(id);
+                    return;
+                }
+                (Err(reply), _) => {
+                    let why = Some(core_events::ended_by_status(reply.status));
+                    if !stop.load(Ordering::SeqCst) {
+                        let _ = on.send(core_events::EventMessage::Ended { why });
+                    }
+                    core_events::forget_event_stream(id);
+                    return;
+                }
+            };
+            let moved = || {
+                app.state::<App>()
+                    .conn
+                    .try_lock()
+                    .is_ok_and(|c| !c.serves_events_of(&source))
+            };
+            let why = core_events::pump_event_stream(
+                body.into_reader(),
+                || stop.load(Ordering::SeqCst) || moved(),
+                |m| on.send(m).is_ok(),
+            );
+            if !stop.load(Ordering::SeqCst) {
+                let why = why.filter(|w| w != "stopped");
+                let _ = on.send(core_events::EventMessage::Ended { why });
+            }
+            core_events::forget_event_stream(id);
+        });
+    match spawned {
+        Ok(_) => Ok(id),
+        Err(e) => {
+            core_events::forget_event_stream(id);
+            Err(e.to_string())
+        }
+    }
+}
+
+#[tauri::command]
+fn core_events_close(webview: Webview, id: u64) -> Result<(), String> {
+    trusted(&webview)?;
+    core_events::stop_event_stream(id);
+    Ok(())
 }
 
 #[tauri::command]
@@ -3000,6 +3071,8 @@ pub fn run() {
             core_stop,
             core_restart,
             core_call,
+            core_events_open,
+            core_events_close,
             core_versions,
             core_install,
             core_rollback,

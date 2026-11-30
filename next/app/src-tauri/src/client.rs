@@ -579,6 +579,44 @@ impl Client {
         self.send(key, method, path, body, Some(limit))
     }
 
+    pub fn open_event_stream(&self, key: &str, path: &str) -> Result<ureq::Body, Reply> {
+        if let Some(p) = path_problem(path) {
+            return Err(Reply::failed(400, "invalid_request", p));
+        }
+        let before = self.tls_done.load(Ordering::SeqCst);
+        let request = self
+            .agent
+            .get(&format!("{}{MANAGEMENT}{path}", self.base))
+            .config()
+            .timeout_global(None)
+            .timeout_recv_response(Some(Duration::from_secs(30)))
+            .build()
+            .header("Authorization", &format!("Bearer {key}"))
+            .header("Accept", "text/event-stream");
+        let mut resp = request
+            .call()
+            .map_err(|e| Reply::failed(0, self.kind(&e, before), transport_message(&e)))?;
+        let status = resp.status().as_u16();
+        if (200..300).contains(&status) {
+            return Ok(resp.into_body());
+        }
+        let bytes = resp
+            .body_mut()
+            .with_config()
+            .limit(MAX_REPLY)
+            .read_to_vec()
+            .unwrap_or_default();
+        let error = serde_json::from_slice::<Value>(&bytes)
+            .ok()
+            .and_then(|j| j.get("error").cloned())
+            .and_then(|e| serde_json::from_value::<ApiError>(e).ok());
+        Err(Reply {
+            status,
+            body: None,
+            error,
+        })
+    }
+
     fn send(
         &self,
         key: &str,

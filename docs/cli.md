@@ -158,6 +158,22 @@ Reload the config file now.
 
 The requests core is serving now, oldest first.
 
+### `pluxy events`
+
+Follows core's [events](management-api.md#events) until you press Ctrl-C, which ends it with exit 0.
+When core ends the stream (because it stopped, for one) the command says so and exits 1. Without
+`--json` it prints one line per event: the local time, the event's type and what happened. For
+`package.changed` that is the package, its version and the states it went from and to, such as
+`acme/sunset 1.0.0  not_installed → active`, with the error after the new state when it failed.
+Another type prints its data as compact JSON. Once core has set the stream up, a line on standard
+error says it is listening; an event that comes after dropped ones adds a line there saying how many
+were lost. With `--json` it prints each event as it came from core, one JSON object per line, with no
+`ready` event and no line on standard error.
+
+| Flag | What it does |
+| --- | --- |
+| `--type <value>` | only events of this type, such as `package.changed` (repeat the flag or separate types with commas; default: every type) |
+
 ### `pluxy request cancel <trace>`
 
 Cancel a request core is serving, by its trace ID.

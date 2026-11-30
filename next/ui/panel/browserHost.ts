@@ -1,4 +1,6 @@
+import { type CoreEvent, isCoreEvent } from "../kit/events";
 import type { Feature, Host, Method, Reply } from "../kit/host";
+import { sseParser } from "./sse";
 
 const API = "/v0/management";
 const KEY = "pluxy.key";
@@ -99,7 +101,75 @@ export function browserHost(options?: { heard?: (answered: boolean) => void }): 
     return resp.ok ? { status: resp.status, body: json as T } : { status: resp.status, error: err };
   }
 
+  async function follow(
+    types: readonly string[],
+    on: (event: CoreEvent) => void,
+    ended: (why?: string) => void,
+    signal: AbortSignal,
+  ) {
+    const query = types.length > 0 ? `?types=${encodeURIComponent(types.join(","))}` : "";
+    let resp: Response | undefined;
+    let usedKey = key;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (!usedKey) return ended("unauthorized");
+      try {
+        resp = await fetch(`${API}/events${query}`, {
+          headers: { Authorization: `Bearer ${usedKey}`, Accept: "text/event-stream" },
+          credentials: "omit",
+          cache: "no-store",
+          redirect: "error",
+          referrerPolicy: "no-referrer",
+          signal,
+        });
+      } catch {
+        if (signal.aborted) return;
+        options?.heard?.(false);
+        return ended("unreachable");
+      }
+      options?.heard?.(true);
+      if (resp.status !== 401 || !key || key === usedKey) break;
+      await resp.body?.cancel().catch(() => {});
+      usedKey = key;
+    }
+    if (!resp) return ended("unreachable");
+    if (resp.status === 401) {
+      rejectedKey = usedKey ?? undefined;
+      await resp.body?.cancel().catch(() => {});
+      return ended("unauthorized");
+    }
+    if (resp.status === 404 || !resp.ok || !resp.body) {
+      await resp.body?.cancel().catch(() => {});
+      return ended(resp.status === 404 ? "unsupported" : `status ${resp.status}`);
+    }
+    const parser = sseParser((frame) => {
+      if (signal.aborted) return;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(frame.data);
+      } catch {
+        return;
+      }
+      if (isCoreEvent(parsed)) on(parsed);
+    });
+    const reader = resp.body.pipeThrough(new TextDecoderStream()).getReader();
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        parser.push(value);
+      }
+    } catch {
+      if (signal.aborted) return;
+    }
+    if (!signal.aborted) ended();
+  }
+
   const host: Host = {
+    events(types, on, ended) {
+      const control = new AbortController();
+      follow(types, on, ended, control.signal);
+      return () => control.abort();
+    },
     async call<T>(method: Method, path: string, body?: unknown) {
       if (!key) return { status: 401, error: { code: "unauthorized", message: "not signed in" } };
       let usedKey = key;
