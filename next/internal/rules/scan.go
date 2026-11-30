@@ -22,7 +22,13 @@ func (r *Rule) scan(in []byte, isJSON bool, deadline time.Time, stopAtMatch bool
 		}
 		end := min(len(in), pos+piece)
 		off := pos
-		for off < end {
+		for n := 1; off < end; n++ {
+			if n%checkEvery == 0 && !time.Now().Before(deadline) {
+				if buf == nil {
+					return in, 0, false, false
+				}
+				return append(buf, in[last:]...), matches, false, false
+			}
 			i := bytes.Index(in[off:min(len(in), end+len(r.literal)-1)], r.literal)
 			if i < 0 {
 				off = end
@@ -201,6 +207,8 @@ func (r *Rule) matchesAt(in []byte, s int, isJSON bool, tr *tracker) bool {
 
 const gateFrom = 4
 
+const checkEvery = 32
+
 type finder struct {
 	lits   [][]byte
 	next   []int
@@ -299,7 +307,10 @@ func (s *Set) anyMatch(in []byte, isJSON bool, deadline time.Time) (found, done 
 			return false, false
 		}
 		end := min(len(in), pos+piece)
-		for off := pos; off < end; {
+		for n, off := 1, pos; off < end; n++ {
+			if n%checkEvery == 0 && !time.Now().Before(deadline) {
+				return false, false
+			}
 			p, rs := f.find(in, off, end, hits[:0])
 			if p < 0 {
 				break

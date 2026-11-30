@@ -3,6 +3,7 @@ package rules
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -43,16 +44,22 @@ func (e *editor) edit(ev llm.Event, emit func(llm.Event)) {
 		return
 	}
 	if ev.Type != llm.EventTextDelta && ev.Type != llm.EventReasoningDelta {
-		if !e.flush(emit) {
-			return
+		e.flush(emit)
+		if !e.ended {
+			emit(ev)
 		}
-		emit(ev)
 		return
 	}
 	c := e.chain(ev.Type, ev.Index)
+	before := slices.Clone(c.held)
 	t := time.Now()
 	out := e.push(c, ev.Delta, false)
-	if !e.charge(time.Since(t), emit) {
+	if e.overran(time.Since(t), emit) {
+		if !e.ended {
+			c.held = before
+			e.release(emit)
+			emit(ev)
+		}
 		return
 	}
 	if out != "" {
@@ -72,53 +79,69 @@ func (e *editor) chain(typ string, index int) *chain {
 	return c
 }
 
-func (e *editor) flush(emit func(llm.Event)) bool {
+func (e *editor) flush(emit func(llm.Event)) {
+	before := make([][]string, len(e.chains))
+	for i, c := range e.chains {
+		before[i] = slices.Clone(c.held)
+	}
 	t := time.Now()
-	var outs []string
-	for _, c := range e.chains {
-		outs = append(outs, e.push(c, "", true))
+	outs := make([]string, len(e.chains))
+	for i, c := range e.chains {
+		outs[i] = e.push(c, "", true)
 	}
-	chains := e.chains
-	e.chains = nil
-	if !e.charge(time.Since(t), emit) {
-		return false
+	if e.overran(time.Since(t), emit) {
+		if !e.ended {
+			for i, c := range e.chains {
+				c.held = before[i]
+			}
+			e.release(emit)
+		}
+		return
 	}
-	for i, c := range chains {
+	for i, c := range e.chains {
 		if outs[i] != "" {
 			emit(llm.Event{Type: c.typ, Index: c.index, Delta: outs[i]})
 		}
 	}
-	return true
+	e.chains = nil
 }
 
-func (e *editor) charge(d time.Duration, emit func(llm.Event)) bool {
+func (e *editor) overran(d time.Duration, emit func(llm.Event)) bool {
 	e.spent += d
 	for _, r := range e.set.reply {
 		r.stats.timeNS.Add(int64(d) / int64(len(e.set.reply)))
 	}
 	if e.spent <= e.set.budget {
-		return true
+		return false
 	}
 	for _, r := range e.set.reply {
 		r.stats.overruns.Add(1)
 	}
+	e.off = true
 	for _, r := range e.set.reply {
 		if r.OnError == OnErrorRefuse {
 			r.stats.refused.Add(1)
 			e.ended = true
+			e.chains = nil
 			emit(llm.Event{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeUnavailable, RefusedBy: e.set.Package,
 				Message: fmt.Sprintf("%s could not check this reply within its %v budget (rule %s), and its rules refuse what they cannot check", e.set.name(), e.set.budget, r.ID)}})
-			return false
+			break
 		}
 	}
-	e.off = true
+	return true
+}
+
+func (e *editor) release(emit func(llm.Event)) {
 	for _, c := range e.chains {
-		if held := strings.Join(c.held, ""); held != "" {
-			emit(llm.Event{Type: c.typ, Index: c.index, Delta: held})
+		var b strings.Builder
+		for k := len(c.held) - 1; k >= 0; k-- {
+			b.WriteString(c.held[k])
+		}
+		if b.Len() > 0 {
+			emit(llm.Event{Type: c.typ, Index: c.index, Delta: b.String()})
 		}
 	}
 	e.chains = nil
-	return false
 }
 
 func (e *editor) push(c *chain, text string, final bool) string {
