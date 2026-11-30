@@ -352,11 +352,13 @@ func TestCancelledGitStopsItsChildren(t *testing.T) {
 
 func TestGitErrorRedactsAShortQueryNextToAUserName(t *testing.T) {
 	in, _ := installer(t, "")
-	_, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceGit, URL: "https://token@127.0.0.1:1/repo.git?token=abc"}})
-	if err == nil {
-		t.Fatal("cloned from a port nothing listens on")
-	}
-	if strings.Contains(err.Error(), "=abc") {
-		t.Errorf("the git error holds the URL's query: %v", err)
+	for _, loc := range []string{"https://token@127.0.0.1:1/repo.git?token=abc", "https://token@127.0.0.1:1/repo.git?token=abc'def"} {
+		_, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceGit, URL: loc}})
+		if err == nil {
+			t.Fatal("cloned from a port nothing listens on")
+		}
+		if strings.Contains(err.Error(), "abc") || strings.Contains(err.Error(), "def") {
+			t.Errorf("the git error for %s holds the URL's query: %v", loc, err)
+		}
 	}
 }

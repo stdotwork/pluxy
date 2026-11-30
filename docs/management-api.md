@@ -534,7 +534,8 @@ change does. A check that fails leaves nothing installed.
   40000 files and folders, `.git` included. The error names the package and the limit.
 - Archives: an entry with an absolute path, a `..` element or a backslash, a link of any kind,
   anything but a file or folder, or a folder entry that carries data is refused; so is an archive of
-  more than 10000 entries or 512 MiB unpacked (tar headers may add up to 4 KiB an entry on top).
+  more than 10000 entries or 512 MiB unpacked, with a further 40 MiB in all for the archive's own
+  tar headers.
 - Folders and clones: core copies files and folders, follows a link only when it stays inside the
   folder and points at a file, and refuses one that leaves it; it skips `.git` folders. The same entry
   and size limits apply. A folder without `pluxy-extension.json` at its top is refused.
