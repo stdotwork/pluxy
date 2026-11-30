@@ -71,6 +71,7 @@ func decodeStreamChunks(t *testing.T, d interface {
 }
 
 func TestCitationsAndSourcesAreCappedPerReply(t *testing.T) {
+	t.Parallel()
 	title := bigTitle()
 	t.Run("messages", func(t *testing.T) {
 		var cites, results []string
@@ -173,6 +174,7 @@ func TestCitationsAndSourcesAreCappedPerReply(t *testing.T) {
 }
 
 func TestFinishFitsOneFrameBesideItsRawBody(t *testing.T) {
+	t.Parallel()
 	check := func(t *testing.T, evs []llm.Event, losses []llm.Loss) {
 		t.Helper()
 		last := evs[len(evs)-1]
@@ -426,6 +428,7 @@ func TestSameFormatGeminiStreamKeepsLongCitedText(t *testing.T) {
 }
 
 func TestNativeGeminiReplySizeCountedOnce(t *testing.T) {
+	t.Parallel()
 	halfPlus := llm.MaxNonStreamedReplyBytes/2 + 4<<20
 	overLimit := llm.MaxNonStreamedReplyBytes + 1<<20
 
@@ -621,6 +624,7 @@ func upstreamReplies(t *testing.T, text string) map[string][]llm.Event {
 }
 
 func TestReplySizeIsTheRenderedReplyCountedOnce(t *testing.T) {
+	t.Parallel()
 	const slack = 64 << 10
 	sep := string(rune(0x2028))
 	texts := map[string]string{
