@@ -69,10 +69,14 @@ type Core struct {
 	pkgDir         string
 	registryClient *http.Client
 
-	settings   *extconfig.Store
-	pagesPort  atomic.Int64
-	listenAddr atomic.Value
-	setup      *setupManager
+	settings     *extconfig.Store
+	settingsMu   sync.Mutex
+	settingsRevs sync.Map
+	settingsRead func()
+	swapped      func()
+	pagesPort    atomic.Int64
+	listenAddr   atomic.Value
+	setup        *setupManager
 
 	redactor *configdoc.Redactor
 	keyIDs   *configdoc.Redactor
@@ -135,6 +139,7 @@ func Start(opts Options) (*Core, error) {
 		}
 		return nil
 	}
+	c.opts.Host.Settings = c.programSettings
 	c.opts.Host.Payload = func() *payload.Rules {
 		if s := c.cur.Load(); s != nil {
 			return s.Config.Payload
@@ -393,6 +398,7 @@ func (c *Core) transact(force bool, why string, change func(packages.State), str
 		return err
 	}
 	c.publish(next, prev, hash)
+	c.catchUpSettings(next)
 	log.Printf("config revision %d active (%s)", rev, why)
 	for _, n := range next.Config.Notices {
 		log.Print(n)
@@ -656,6 +662,7 @@ func (c *Core) publish(next, prev *snapshot, hash string) {
 	if err := c.logs.Configure(next.Config.Logs.ToFile, next.Config.Logs.MaxTotalSizeMB); err != nil {
 		log.Printf("logs: %v", err)
 	}
+	c.settingsMu.Lock()
 	c.mu.Lock()
 	c.themes.swap(func() { c.cur.Store(next) }, next.themes)
 	c.active = Revision{Revision: next.revision, Hash: hash, At: time.Now()}
@@ -670,6 +677,13 @@ func (c *Core) publish(next, prev *snapshot, hash string) {
 	}
 	c.draining = append(c.draining, old...)
 	c.mu.Unlock()
+	if c.swapped != nil {
+		c.swapped()
+	}
+	for _, g := range old {
+		g.Detach()
+	}
+	c.settingsMu.Unlock()
 	if prev == nil && c.routing != nil {
 		c.loadRouting(c.routing)
 	}

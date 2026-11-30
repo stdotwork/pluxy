@@ -3,11 +3,14 @@ package core
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"maps"
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 
+	"github.com/stdotwork/pluxy/next/internal/configdoc"
 	"github.com/stdotwork/pluxy/next/internal/extconfig"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/pages"
@@ -119,6 +122,8 @@ func (c *Core) Settings(id string) (SettingsView, error) {
 }
 
 func (c *Core) ChangeSettings(id string, change extconfig.Values) (SettingsView, error) {
+	c.settingsMu.Lock()
+	defer c.settingsMu.Unlock()
 	s, err := c.schema(id)
 	if err != nil {
 		return SettingsView{}, err
@@ -127,7 +132,66 @@ func (c *Core) ChangeSettings(id string, change extconfig.Values) (SettingsView,
 	if err != nil {
 		return SettingsView{}, err
 	}
+	rev := c.settingsRev(id).Add(1)
+	cur := c.cur.Load()
+	if c.settingsRead != nil {
+		c.settingsRead()
+	}
+	if cur != nil && cur.exts[id] != nil {
+		cur.exts[id].Configure(programSettings(s, next, rev))
+	}
 	return SettingsView{Schema: s.Raw(), View: s.View(next)}, nil
+}
+
+func (c *Core) settingsRev(id string) *atomic.Uint64 {
+	rev, _ := c.settingsRevs.LoadOrStore(id, new(atomic.Uint64))
+	return rev.(*atomic.Uint64)
+}
+
+func (c *Core) programSettings(m *host.Manifest) (host.Settings, error) {
+	s := m.Settings()
+	if s == nil {
+		return host.Settings{}, nil
+	}
+	rev := c.settingsRev(m.ID).Load()
+	stored, err := c.settings.Load(m.ID)
+	if err != nil {
+		return host.Settings{}, err
+	}
+	return programSettings(s, stored, rev), nil
+}
+
+func (c *Core) catchUpSettings(next *snapshot) {
+	c.settingsMu.Lock()
+	defer c.settingsMu.Unlock()
+	for id, g := range next.exts {
+		s := g.Manifest().Settings()
+		if s == nil || !host.Attaches(g.Info()) {
+			continue
+		}
+		rev := c.settingsRev(id).Load()
+		if g.SettingsRev() >= rev {
+			continue
+		}
+		stored, err := c.settings.Load(id)
+		if err != nil {
+			log.Printf("error: settings of %s: %v; its program keeps the settings it has", id, err)
+			continue
+		}
+		g.Configure(programSettings(s, stored, rev))
+	}
+}
+
+func programSettings(s *extconfig.Schema, stored extconfig.Stored, rev uint64) host.Settings {
+	values := s.Program(stored)
+	b, _ := json.Marshal(values)
+	secrets := configdoc.SettingsSecrets(b)
+	for _, v := range s.Secrets(values) {
+		if len(v) >= configdoc.MinTextSecret {
+			secrets = append(secrets, v)
+		}
+	}
+	return host.Settings{Values: b, Secrets: secrets, Rev: rev}
 }
 
 func (c *Core) handleUI(m *server.Management) {

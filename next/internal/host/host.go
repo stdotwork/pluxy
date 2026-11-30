@@ -40,6 +40,9 @@ type Options struct {
 	Timeouts        func() *protocol.Timeouts
 	Payload         func() *payload.Rules
 	SettingsSecrets func(settings []byte) []string
+	Settings        func(m *Manifest) (Settings, error)
+
+	generation uint64
 
 	controlLimit time.Duration
 	loginLimit   time.Duration
@@ -64,6 +67,9 @@ type Extension struct {
 	held     held
 	out      output
 	redact   redactors
+	attach   *attachment
+	failOnce sync.Once
+	failure  atomic.Pointer[string]
 
 	startTook time.Duration
 }
@@ -164,7 +170,7 @@ func (h *held) redactor() (*protocol.Redactor, bool) {
 
 func (e *Extension) holdAccount(a protocol.Account) []*protocol.Credential {
 	e.held.add(a.ID, a.Credential)
-	return []*protocol.Credential{a.Credential, e.holdSettings(a)}
+	return append([]*protocol.Credential{a.Credential, e.holdSettings(a)}, e.held.packageSecrets()...)
 }
 
 func (e *Extension) holdSettings(a protocol.Account) *protocol.Credential {
@@ -269,6 +275,12 @@ func Start(manifestPath string, opts Options) (*Extension, error) {
 	if err := e.describe(deadline); err != nil {
 		e.abort()
 		return nil, err
+	}
+	if Attaches(e.info) {
+		if err := e.attachTo(deadline); err != nil {
+			e.abort()
+			return nil, err
+		}
 	}
 	return e, nil
 }
@@ -502,6 +514,7 @@ func (e *Extension) Kill() {
 
 func (e *Extension) Stop() {
 	e.stopOnce.Do(func() {
+		e.detach()
 		if e.stdin != nil {
 			e.stdin.Close()
 		}

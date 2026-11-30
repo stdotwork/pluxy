@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/llm"
@@ -97,12 +99,18 @@ func main() {
 	}
 	reply := fmt.Sprintf("v=%s pid=%d", m.Version, os.Getpid())
 	_ = sdk.Upstream(&http.Transport{})
+	var configure func(context.Context, json.RawMessage) error
+	if _, err := os.Stat("serve-attach"); err == nil {
+		configured.version = m.Version
+		configure = configured.take
+	}
 	err = sdk.Serve(sdk.Extension{
 		ID:      os.Getenv(protocol.EnvExtensionID),
 		Version: m.Version,
 		Generate: func(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 			return generate(ctx, call, out, reply)
 		},
+		Configure:    configure,
 		LoginMethods: loginMethods,
 		Login:        login,
 		Refresh:      refresh,
@@ -116,9 +124,95 @@ func main() {
 	}
 }
 
+type packageSettings struct {
+	mu      sync.Mutex
+	last    string
+	version string
+	patched bool
+}
+
+func patchSettings(url, key, greeting string) error {
+	if configured.patched {
+		return nil
+	}
+	configured.patched = true
+	body, _ := json.Marshal(map[string]any{"values": map[string]any{"greeting": greeting, "patch_url": nil}})
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPatch, url, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("changing the settings through core: %w", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("changing the settings through core: status %d", resp.StatusCode)
+	}
+	return nil
+}
+
+var configured packageSettings
+
+func (p *packageSettings) take(_ context.Context, settings json.RawMessage) error {
+	p.mu.Lock()
+	p.last = string(settings)
+	p.mu.Unlock()
+	fmt.Fprintf(os.Stderr, "testext: configured %s\n", settings)
+	var s struct {
+		CloseAttach   string `json:"close_attach"`
+		PatchURL      string `json:"patch_url"`
+		PatchKey      string `json:"patch_key"`
+		PatchVersion  string `json:"patch_version"`
+		PatchGreeting string `json:"patch_greeting"`
+	}
+	_ = json.Unmarshal(settings, &s)
+	if s.PatchURL != "" && s.PatchVersion == p.version {
+		if err := patchSettings(s.PatchURL, s.PatchKey, s.PatchGreeting); err != nil {
+			return err
+		}
+	}
+	if s.CloseAttach == "" {
+		return nil
+	}
+	if done, _ := os.ReadFile("attach-closed"); string(done) == s.CloseAttach {
+		return nil
+	}
+	if err := os.WriteFile("attach-closed", []byte(s.CloseAttach), 0o644); err != nil {
+		return err
+	}
+	return fmt.Errorf("closing the attach connection for %s", s.CloseAttach)
+}
+
+func (p *packageSettings) echo() string {
+	p.mu.Lock()
+	last := p.last
+	p.mu.Unlock()
+	var m map[string]json.RawMessage
+	if json.Unmarshal([]byte(last), &m) != nil {
+		return last
+	}
+	for k, v := range m {
+		var text string
+		if json.Unmarshal(v, &text) == nil && strings.HasPrefix(text, "sk-") {
+			sum := sha256.Sum256([]byte(text))
+			m[k], _ = json.Marshal("sha256:" + hex.EncodeToString(sum[:]))
+		}
+	}
+	b, _ := json.Marshal(m)
+	return string(b)
+}
+
 func generate(ctx context.Context, call sdk.Call, out *sdk.Stream, reply string) error {
 	if call.Request.Model == "account-settings" {
 		reply = string(call.Account.Settings)
+	}
+	if call.Request.Model == "settings-echo" {
+		reply = configured.echo()
 	}
 	if call.Request.Model == "account-proxy" {
 		reply = "none"

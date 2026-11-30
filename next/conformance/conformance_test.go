@@ -33,6 +33,9 @@ func TestMain(m *testing.M) {
 	case "endpoint-36":
 		serveFakeEndpoint(36)
 		return
+	case "attach":
+		serveFakeAttach()
+		return
 	}
 	os.Exit(m.Run())
 }
