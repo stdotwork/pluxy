@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { accountRow, goTo, headerTabs, nav, openPanel, pageTitle, signIn, topics, useCore } from "./support";
+import { accountRow, goTo, nav, openPanel, pageTitle, settingsModal, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -37,8 +37,12 @@ test("panel shows core, switches layout and theme live, and recovers from custom
   await expect(nav(page).locator('[data-part="nav-item"]')).toHaveText([
     "Home",
     "Accounts",
-    "Activity",
+    "Usage",
+    "Requests",
     "Tools",
+    "Extensions",
+    "Alpha usage",
+    "Hostile",
     "Settings",
   ]);
   await expect(nav(page).getByRole("link", { name: "Home", exact: true })).toHaveAttribute(
@@ -75,13 +79,17 @@ test("panel shows core, switches layout and theme live, and recovers from custom
     (window as unknown as { marker: number }).marker = 1;
   });
   await expect(root(page)).toHaveAttribute("data-nav", "sidebar");
-  const sideBox = await nav(page).boundingBox();
+  const sideBox = await page.locator('[data-part="nav"]').boundingBox();
   expect(sideBox && sideBox.height > sideBox.width).toBe(true);
 
+  await page.getByRole("radiogroup", { name: "Navigation" }).getByRole("radio", { name: "Rail" }).check();
+  await expect(root(page)).toHaveAttribute("data-nav", "rail");
+  await expect(page.locator('[data-part="shell"]')).toHaveAttribute("data-frame", "rail");
+  const railBox = await page.locator('[data-part="nav"]').boundingBox();
+  expect(railBox && railBox.height > railBox.width && railBox.width < 80).toBe(true);
   await page.getByRole("radiogroup", { name: "Navigation" }).getByRole("radio", { name: "Top" }).check();
   await expect(root(page)).toHaveAttribute("data-nav", "top");
-  const topBox = await nav(page).boundingBox();
-  expect(topBox && topBox.width > topBox.height && topBox.y < 10).toBe(true);
+  await expect(page.locator('[data-part="shell"]')).toHaveAttribute("data-frame", "sidebar");
   expect(await page.evaluate(() => (window as unknown as { marker?: number }).marker)).toBe(1);
 
   await page.getByRole("radiogroup", { name: "Lists" }).getByRole("radio", { name: "Cards" }).check();
@@ -93,7 +101,7 @@ test("panel shows core, switches layout and theme live, and recovers from custom
   await expect.poll(bg).not.toBe(before);
   await expect(root(page)).toHaveAttribute("data-nav", "top");
 
-  const title = page.locator('[data-part="page-title"]');
+  const title = pageTitle(page);
   const titleColor = () => title.evaluate((e) => getComputedStyle(e).color);
   await page.getByLabel("Your CSS").fill('[data-part="page-title"] { color: rgb(255, 0, 0); }');
   await expect.poll(titleColor).toBe("rgb(255, 0, 0)");
@@ -195,7 +203,7 @@ test("themes are kept by core: added from a file and from pasted JSON, followed,
   expect(await variable("--px-color-bg")).toBe(dawnBg);
 
   await page.reload();
-  await expect(nav(page)).toBeVisible();
+  await expect(page.locator('[data-part="nav"]')).toBeVisible();
   await expect.poll(() => variable("--px-color-bg")).toBe(dawnBg);
   await goTo(page, "Themes");
   await expect(picker.getByRole("radio", { name: "Dawn and Dusk" })).toBeChecked();
@@ -312,106 +320,81 @@ test("the Themes page says what is still true, and what to do about a file it ca
   ]);
 });
 
-test("a narrow window shows the rail, then a bar of icons, whatever the theme says, and every entry keeps its name", async ({
+test("a narrow window shows the sidebar as a rail of icons, whatever the theme says, and every entry keeps its name", async ({
   page,
 }) => {
   await open(page);
   await signIn(page, core);
   const frame = page.locator('[data-part="shell"]');
   await expect(frame).toHaveAttribute("data-frame", "sidebar");
-  await goTo(page, "Themes");
-  await expect(topics(page).getByRole("link", { name: "Themes", exact: true })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
 
-  await page.setViewportSize({ width: 700, height: 800 });
-  await expect(frame).toHaveAttribute("data-frame", "rail");
-  await expect(root(page)).toHaveAttribute("data-nav", "sidebar");
-  const rail = await nav(page).boundingBox();
-  expect(rail && rail.width < 60 && rail.height > 700).toBe(true);
-  for (const name of ["Home", "Accounts", "Activity", "Tools", "Settings"]) {
-    const entry = nav(page).getByRole("link", { name, exact: true });
-    await expect(entry).toBeVisible();
-    await expect(entry).toHaveAttribute("title", name);
+  for (const width of [700, 500]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(frame).toHaveAttribute("data-frame", "rail");
+    await expect(root(page)).toHaveAttribute("data-nav", "sidebar");
+    const rail = await nav(page).boundingBox();
+    expect(rail && rail.width < 80 && rail.height > 700).toBe(true);
+    for (const [name, key] of [
+      ["Home", "H"],
+      ["Accounts", "A"],
+      ["Usage", "U"],
+      ["Requests", "R"],
+      ["Tools", "T"],
+      ["Extensions", "E"],
+      ["Settings", "S"],
+    ]) {
+      const entry = nav(page).getByRole("link", { name, exact: true });
+      await expect(entry).toBeVisible();
+      await expect(entry).toHaveAttribute("title", `${name} · G then ${key}`);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
   }
-  await expect(topics(page)).toHaveCount(0);
-  const select = page.getByRole("combobox", { name: "Settings topics" });
-  await expect(select.locator("option:checked")).toHaveText("Themes");
-  await select.selectOption({ label: "System" });
-  await expect(page).toHaveURL(/#\/system$/);
-  await expect(pageTitle(page)).toHaveText("System");
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
-
-  await page.setViewportSize({ width: 500, height: 800 });
-  await expect(frame).toHaveAttribute("data-frame", "bar");
-  const bar = await nav(page).boundingBox();
-  expect(bar && bar.width === 500 && bar.height < 70 && bar.y === 0).toBe(true);
-  await nav(page).getByRole("link", { name: "Accounts", exact: true }).click();
-  await expect(headerTabs(page).getByRole("link")).toHaveText(["All accounts", "Order & fallback"]);
+  await goTo(page, "Diagnostics");
+  await expect(page).toHaveURL(/#\/settings\/diagnostics$/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
 });
 
-test("the header strip names the page, shows a destination's tabs, and the way back from a page under another", async ({
+test("the header names the place, shows its one action, and the way back from a page under it", async ({
   page,
 }) => {
   await open(page);
   await signIn(page, core);
+  const header = page.locator('[data-part="page-header"]');
+  for (const name of ["Home", "Accounts", "Usage", "Requests", "Tools", "Extensions"]) {
+    await goTo(page, name);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+    await expect(header.getByRole("heading", { level: 1 })).toHaveText(name);
+    await expect(page).toHaveTitle(new RegExp(`^${name} · `));
+    await expect(nav(page).getByRole("link", { name, exact: true })).toHaveAttribute("aria-current", "page");
+  }
   await goTo(page, "Accounts");
-  const tabs = headerTabs(page);
-  await expect(tabs.getByRole("link")).toHaveText(["All accounts", "Order & fallback"]);
-  await expect(tabs.getByRole("link", { name: "All accounts", exact: true })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
-  await tabs.getByRole("link", { name: "Order & fallback", exact: true }).click();
-  await expect(page).toHaveURL(/#\/routing$/);
-  await expect(page).toHaveTitle(/^Order & fallback · /);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveAccessibleName("Accounts: Order & fallback");
-  await expect(tabs.getByRole("link", { name: "Order & fallback", exact: true })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
+  await expect(
+    header.locator('[data-part="header-actions"]').getByRole("link", { name: "Add an account" }),
+  ).toBeVisible();
+
+  await goTo(page, "Add an account");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveAccessibleName("Add an account");
   await expect(nav(page).getByRole("link", { name: "Accounts", exact: true })).toHaveAttribute(
     "aria-current",
     "page",
   );
-  const strip = page.locator('[data-part="header"]');
-  await expect(strip.getByRole("button", { name: "Refresh", exact: true })).toBeVisible();
-
-  await goTo(page, "Add an account");
-  await expect(tabs).toHaveCount(0);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveAccessibleName("Add an account");
-  await strip.getByRole("link", { name: "Accounts", exact: true }).click();
+  await header.getByRole("link", { name: "Back to Accounts", exact: true }).click();
   await expect(page).toHaveURL(/#\/accounts$/);
 
   await page.getByRole("link", { name: "alpha-1", exact: true }).click();
   await expect(page).toHaveURL(/#\/accounts\/alpha-1$/);
-  await expect(tabs).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 1 })).toHaveAccessibleName("alpha-1");
   await expect(nav(page).getByRole("link", { name: "Accounts", exact: true })).toHaveAttribute(
     "aria-current",
     "page",
   );
-  await strip.getByRole("link", { name: "Accounts", exact: true }).click();
+  await header.getByRole("link", { name: "Back to Accounts", exact: true }).click();
   await expect(page).toHaveURL(/#\/accounts$/);
-
-  await goTo(page, "Themes");
-  await page.getByRole("radiogroup", { name: "Tabs" }).getByRole("radio", { name: "Side" }).check();
-  await goTo(page, "Accounts");
-  await expect(tabs).toHaveCount(0);
-  const beside = page.getByRole("navigation", { name: "Accounts pages" });
-  await expect(beside.getByRole("link")).toHaveText(["All accounts", "Order & fallback"]);
-  await beside.getByRole("link", { name: "Order & fallback", exact: true }).click();
-  await expect(page).toHaveURL(/#\/routing$/);
 });
 
-test("the status block says where pluxy runs; its menu copies the address and closes on Escape and on a click outside", async ({
+test("the status row says where pluxy runs, shows its address on hover, and opens Remote access", async ({
   page,
-  context,
 }) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await open(page);
   await signIn(page, core);
   const status = page.locator('[data-part="status"]');
@@ -419,45 +402,11 @@ test("the status block says where pluxy runs; its menu copies the address and cl
   await expect(status).toHaveAttribute("data-state", "running");
   await expect(status).toContainText("Running");
   await expect(status).toContainText(host);
-  const block = status.getByRole("button", { name: `Running, ${host}. Open the menu` });
-  const menu = page.locator('[data-part="status-menu"]');
-  await expect(menu).toHaveCount(0);
-
-  await block.click();
-  await expect(block).toHaveAttribute("aria-expanded", "true");
-  await expect(menu).toContainText(core.base);
-  await menu.getByRole("button", { name: "Copy" }).click();
-  await expect(menu.getByRole("button", { name: "Copied" })).toBeVisible();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(core.base);
-
-  await page.keyboard.press("Escape");
-  await expect(menu).toHaveCount(0);
-  await expect(block).toBeFocused();
-  await expect(block).toHaveAttribute("aria-expanded", "false");
-
-  await page.keyboard.press("Enter");
-  await expect(menu).toBeVisible();
-  await page.locator("main").click({ position: { x: 5, y: 5 } });
-  await expect(menu).toHaveCount(0);
-});
-
-test("the status menu hears Escape as soon as it opens, before the next paint", async ({ page }) => {
-  await open(page);
-  await signIn(page, core);
-  await expect(page.locator('[data-part="status"]')).toHaveAttribute("data-state", "running");
-  const seen = await page.evaluate(async () => {
-    const shown = () => document.querySelector('[data-part="status-menu"]') !== null;
-    const settle = async () => {
-      for (let i = 0; i < 10; i++) await Promise.resolve();
-    };
-    document.querySelector<HTMLButtonElement>('[data-part="status"] button.status-block')?.click();
-    await settle();
-    const opened = shown();
-    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    await settle();
-    return { opened, closed: !shown() };
-  });
-  expect(seen).toEqual({ opened: true, closed: true });
+  const row = status.getByRole("link", { name: `Running, ${host}`, exact: true });
+  await expect(row).toHaveAttribute("title", `Running · ${host} · ${core.base}`);
+  await row.click();
+  await expect(page).toHaveURL(/#\/settings\/remote-access$/);
+  await expect(settingsModal(page).getByRole("heading", { level: 1 })).toHaveText("Remote access");
 });
 
 test("a change of page opens the new page at its top; a change inside a page keeps the place", async ({
@@ -469,46 +418,33 @@ test("a change of page opens the new page at its top; a change inside a page kee
   const pane = page.locator("main");
   const scrolled = () => pane.evaluate((m) => m.scrollTop);
   const scrollDown = async () => {
-    await pane.evaluate((m) => m.scrollTo(0, m.scrollHeight));
-    await expect.poll(scrolled).toBeGreaterThan(100);
+    await expect
+      .poll(async () => {
+        await pane.evaluate((m) => m.scrollTo(0, m.scrollHeight));
+        return scrolled();
+      })
+      .toBeGreaterThan(100);
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
-    await expect(page.locator('[data-part="header"]')).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('[data-part="page-header"]')).toBeInViewport({ ratio: 1 });
     await expect(nav(page)).toBeInViewport({ ratio: 1 });
     await expect(page.locator('[data-part="status"]')).toBeInViewport({ ratio: 1 });
   };
 
-  await page.evaluate(() => {
-    location.hash = "#/config";
-  });
-  await expect(page.getByRole("tab", { name: "Settings", exact: true })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
-  await expect(page.locator("#network h2")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
   await scrollDown();
   await page.evaluate(() => {
-    location.hash = "#/config/logging";
+    location.hash = "#/status";
   });
-  await expect(page.locator("#logging h2")).toBeInViewport();
-  await expect(page.getByRole("tab", { name: "Settings", exact: true })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
+  await expect(page).toHaveURL(/#\/home$/);
   expect(await scrolled()).toBeGreaterThan(0);
 
-  await scrollDown();
   await goTo(page, "Accounts");
   await expect(page.getByRole("heading", { name: "Accounts", level: 1 })).toBeInViewport();
   expect(await scrolled()).toBe(0);
-  await page.evaluate(() => {
-    location.hash = "#/themes";
-  });
-  await expect(page.getByRole("heading", { name: "Themes", level: 1 })).toBeVisible();
+  await goTo(page, "Home");
   await scrollDown();
-  await page.evaluate(() => {
-    location.hash = "#/system";
-  });
-  await expect(page.getByRole("heading", { name: "System", level: 1 })).toBeInViewport();
+  await goTo(page, "Tools");
+  await expect(page.getByRole("heading", { name: "Tools", level: 1 })).toBeInViewport();
   expect(await scrolled()).toBe(0);
 });
 
@@ -528,7 +464,7 @@ test("the sign-in page fills the window, says how to open the panel without cust
   await page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio", { name: "Terminal" }).check();
   await expect(root(page)).toHaveAttribute("data-nav", "rail");
   await expect(page.locator('[data-part="shell"]')).toHaveAttribute("data-frame", "rail");
-  await expect(page.locator('[data-part="header"] [data-part="sign-out"]')).toHaveCount(0);
+  await expect(page.locator('[data-part="page-header"] [data-part="sign-out"]')).toHaveCount(0);
   await goTo(page, "General");
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();

@@ -1,80 +1,10 @@
 @layer kit {
-  .nav-search {
-    flex: none;
-    display: flex;
-    align-items: center;
-    gap: calc(var(--s) * 2);
-    min-height: var(--px-size-control);
-    margin: calc(var(--s) * 1) calc(var(--s) * 2);
-    padding: 0 calc(var(--s) * 2);
-    border: var(--px-shape-border) solid var(--px-color-nav-border);
-    border-radius: var(--px-shape-radius);
-    background: var(--px-color-nav-control);
-    color: var(--px-color-nav-muted);
-    font: inherit;
-    font-size: var(--px-font-size-small);
-    text-align: start;
-    cursor: pointer;
-    transition:
-      background var(--t),
-      color var(--t);
-  }
-
-  .nav-search:hover {
-    background: var(--px-color-nav-hover);
-    color: var(--px-color-nav-text);
-  }
-
-  .nav-search:active {
-    background: var(--px-color-nav-active);
-  }
-
-  .nav-search .nav-label {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .nav-search-keys,
   .command kbd {
     font: inherit;
     font-size: var(--px-font-size-label);
     line-height: 1;
     color: var(--px-color-secondary-label);
     white-space: nowrap;
-  }
-
-  .nav-search-keys {
-    flex: none;
-    padding: calc(var(--s) * 0.5) calc(var(--s) * 1.5);
-    border: var(--px-shape-border) solid var(--px-color-nav-border);
-    border-radius: var(--r-chip);
-  }
-
-  .shell:is([data-frame="rail"], [data-frame="bar"], [data-frame="top"]) .nav-search {
-    justify-content: center;
-    gap: 0;
-    padding: 0;
-  }
-
-  .shell[data-frame="rail"] .nav-search {
-    width: calc(var(--s) * 6 + 16px);
-    margin-inline: auto;
-  }
-
-  .shell:is([data-frame="bar"], [data-frame="top"]) .nav-search {
-    width: calc(var(--s) * 6 + 16px);
-    margin: 0 calc(var(--s) * 1);
-  }
-
-  .shell:is([data-frame="rail"], [data-frame="bar"], [data-frame="top"]) .nav-search .nav-label,
-  .shell:is([data-frame="rail"], [data-frame="bar"], [data-frame="top"]) .nav-search-keys {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    border: 0;
-    padding: 0;
   }
 
   .command-backdrop {
@@ -84,20 +14,16 @@
     display: flex;
     justify-content: center;
     align-items: flex-start;
-    padding: min(14vh, 120px) calc(var(--s) * 4) calc(var(--s) * 4);
-    background: color-mix(in srgb, var(--px-color-bg) 55%, transparent);
-    backdrop-filter: blur(2px);
+    padding: max(10vh, calc(var(--s) * 4)) calc(var(--s) * 4) calc(var(--s) * 4);
   }
 
   .command {
-    width: min(640px, 100%);
-    max-height: min(520px, 100%);
+    width: min(576px, 100%);
+    max-height: min(420px, 100%);
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    border: var(--px-shape-border) solid var(--px-color-border);
-    border-radius: var(--r-dialog);
-    background: var(--px-color-overlay);
+    border-radius: var(--px-shape-radius-dialog);
     color: var(--px-color-text);
     box-shadow: var(--px-shadow-dialog);
   }
@@ -127,15 +53,11 @@
     flex: none;
     display: flex;
     align-items: center;
-    gap: calc(var(--s) * 3);
-    min-height: calc(var(--px-size-header) + var(--s) * 1);
+    gap: calc(var(--s) * 2.5);
+    min-height: var(--px-size-header);
     padding-inline: calc(var(--s) * 4);
-    border-bottom: var(--px-shape-border) solid var(--px-color-border);
-    color: var(--px-color-text-muted);
-  }
-
-  .command-field:focus-within {
-    border-bottom-color: var(--px-color-focus);
+    border-bottom: var(--px-shape-border) solid color-mix(in srgb, var(--px-color-text) 7%, transparent);
+    color: var(--px-color-icon-muted);
   }
 
   .command-field input {
@@ -155,16 +77,19 @@
   }
 
   .command kbd {
-    padding: calc(var(--s) * 0.5) calc(var(--s) * 1.5);
-    border: var(--px-shape-border) solid var(--px-color-border);
+    min-width: 18px;
+    padding: calc(var(--s) * 0.75) calc(var(--s) * 1.25);
     border-radius: var(--r-chip);
+    background: color-mix(in srgb, var(--px-color-text) 8%, transparent);
+    color: var(--px-color-text);
+    text-align: center;
   }
 
   .command-list {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: calc(var(--s) * 2);
+    padding: calc(var(--s) * 1.5) calc(var(--s) * 2);
   }
 
   .command-group + .command-group {
@@ -172,19 +97,17 @@
   }
 
   .command-heading {
-    padding: calc(var(--s) * 1) calc(var(--s) * 2);
-    color: var(--px-color-secondary-label);
-    font-size: var(--px-font-size-label);
+    padding: calc(var(--s) * 1.5) calc(var(--s) * 2) calc(var(--s) * 1);
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
     font-weight: var(--px-font-weight-medium);
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
   }
 
   .command-item {
     display: flex;
     align-items: center;
     gap: calc(var(--s) * 2.5);
-    min-height: var(--px-size-row);
+    min-height: 28px;
     padding: 0 calc(var(--s) * 2);
     border-radius: var(--px-shape-radius);
     cursor: pointer;
@@ -192,16 +115,15 @@
   }
 
   .command-item > .icon {
-    color: var(--px-color-text-muted);
+    color: var(--px-color-icon-muted);
   }
 
   .command-item[aria-selected="true"] {
-    background: var(--px-color-selected);
-    color: var(--px-color-selected-text);
+    background: color-mix(in srgb, var(--px-color-text) 9%, transparent);
   }
 
   .command-item[aria-selected="true"] > .icon {
-    color: var(--px-color-selected-text);
+    color: var(--px-color-text);
   }
 
   .command-label {
@@ -223,7 +145,7 @@
     font-size: var(--px-font-size-small);
   }
 
-  .command-item[data-kind="action"] .command-hint {
+  .command-item[data-kind="action"] .command-hint:not([data-part="command-alias"]) {
     font-family: var(--px-font-mono);
     font-size: var(--px-font-size-label);
   }
@@ -237,6 +159,14 @@
     margin-inline-start: auto;
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
+  }
+
+  .command-shortcut kbd {
+    background: none;
+    padding: 0;
+    min-width: 0;
+    color: var(--px-color-secondary-label);
+    letter-spacing: 0.1em;
   }
 
   .command-done {
@@ -314,10 +244,12 @@
     display: flex;
     align-items: center;
     gap: calc(var(--s) * 4);
-    padding: calc(var(--s) * 2) calc(var(--s) * 4);
-    border-top: var(--px-shape-border) solid var(--px-color-border);
+    padding: calc(var(--s) * 2.5) calc(var(--s) * 4);
+    border-top: var(--px-shape-border) solid color-mix(in srgb, var(--px-color-text) 7%, transparent);
+    background: color-mix(in srgb, var(--px-color-text) 2.5%, transparent);
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
+    font-weight: var(--px-font-weight-medium);
   }
 
   .command-foot kbd + kbd {

@@ -74,16 +74,21 @@ fn files_codex_would_not_take_are_reported_not_failed() {
 
 const APPLIED_CATALOG: &[u8] = br#"{"models": [{"slug": "gpt-6.1-sol"}]}"#;
 
-fn clear(original: Option<&[u8]>, applied: &[u8], current: &[u8]) -> Option<Vec<u8>> {
+fn clear(
+    target: usize,
+    original: Option<&[u8]>,
+    applied: &[u8],
+    current: &[u8],
+) -> Option<Vec<u8>> {
     Checked
-        .merge(original, Some(applied), Some(current))
+        .merge(target, original, Some(applied), Some(current))
         .unwrap_or_else(|e| panic!("{e}"))
 }
 
 #[test]
 fn clear_of_a_catalog_that_was_empty_keeps_the_persons_keys() {
     let current = br#"{"models": [{"slug": "gpt-6.1-sol"}], "mine": 1}"#;
-    let out = clear(Some(b""), APPLIED_CATALOG, current).unwrap();
+    let out = clear(1, Some(b""), APPLIED_CATALOG, current).unwrap();
     assert_eq!(
         serde_json::from_slice::<Value>(&out).unwrap(),
         json!({"mine": 1})
@@ -92,9 +97,23 @@ fn clear_of_a_catalog_that_was_empty_keeps_the_persons_keys() {
 
 #[test]
 fn clear_of_a_file_the_person_emptied_removes_it() {
-    assert_eq!(clear(None, APPLIED_CATALOG, b"\n"), None);
+    assert_eq!(clear(1, None, APPLIED_CATALOG, b"\n"), None);
     let original = b"model = \"gpt-6.1-sol\"\n";
     let applied = b"model = \"gpt-6.1-sol\"\nmodel_provider = \"pluxy\"\n";
-    assert_eq!(clear(Some(original), applied, b"  \n"), None);
-    assert_eq!(clear(Some(b" \n"), applied, applied), Some(b" \n".to_vec()));
+    assert_eq!(clear(0, Some(original), applied, b"  \n"), None);
+    assert_eq!(
+        clear(0, Some(b" \n"), applied, applied),
+        Some(b" \n".to_vec())
+    );
+}
+
+#[test]
+fn backup_leaves_follow_the_target_not_the_first_byte() {
+    assert!(crate::leaves(0, b"{\"a\": 1}").is_none());
+    assert_eq!(crate::leaves(1, b"[1]").unwrap().len(), 1);
+    assert!(crate::leaves(1, b"model = \"x\"").is_none());
+    assert_eq!(
+        crate::leaves(0, b"model = \"x\"").unwrap(),
+        vec![(vec!["model".to_string()], json!("x"))]
+    );
 }

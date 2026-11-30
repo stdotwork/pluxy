@@ -64,6 +64,41 @@
     --b-tier-ornament: var(--px-tier-top-ornament);
   }
 
+  .b-plan[data-tier="top"] {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--px-tier-hue) 10%, transparent);
+  }
+
+  .b-plan[data-tier="top"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(105deg, transparent 35%, var(--px-tier-top-sheen) 50%, transparent 65%);
+    background-size: 250% 100%;
+    background-position: 120% 0;
+    mix-blend-mode: soft-light;
+    pointer-events: none;
+    animation: b-tier-sheen 7s var(--px-motion-easing) infinite;
+  }
+
+  @keyframes b-tier-sheen {
+    0%,
+    70% {
+      background-position: 120% 0;
+    }
+    100% {
+      background-position: -20% 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .b-plan[data-tier="top"]::after {
+      animation: none;
+      background-position: 50% 0;
+      opacity: 0.6;
+    }
+  }
+
   .b-plan[data-tier="100"] {
     --b-tier-fg: var(--px-tier-100-fg);
     --b-tier-bg: var(--px-tier-100-bg);

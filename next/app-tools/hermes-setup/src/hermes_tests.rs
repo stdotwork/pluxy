@@ -111,6 +111,7 @@ fn clear_takes_out_pluxys_values_keeping_the_persons_edits() {
         );
     let out = Yamls
         .merge(
+            0,
             Some(CONFIG.as_bytes()),
             Some(APPLIED.as_bytes()),
             Some(current.as_bytes()),
@@ -127,6 +128,7 @@ fn clear_takes_out_pluxys_values_keeping_the_persons_edits() {
     assert_eq!(
         Yamls
             .merge(
+                0,
                 Some(CONFIG.as_bytes()),
                 Some(APPLIED.as_bytes()),
                 Some(APPLIED.as_bytes())
@@ -141,7 +143,9 @@ fn clear_takes_out_pluxys_values_keeping_the_persons_edits() {
 fn clear_of_a_created_file_removes_it() {
     let applied = apply(None, &s("a")).unwrap();
     assert_eq!(
-        Yamls.merge(None, Some(&applied), Some(&applied)).unwrap(),
+        Yamls
+            .merge(0, None, Some(&applied), Some(&applied))
+            .unwrap(),
         None
     );
 }

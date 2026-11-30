@@ -166,7 +166,10 @@ fn managed_runs_its_own_core_and_stops_it() {
         ..Change::default()
     })
     .unwrap();
-    let staged = c.prepare_install(&keys, "1.0.0").unwrap();
+    let staged = c
+        .install_target()
+        .and_then(|t| t.stage(&keys, "1.0.0"))
+        .unwrap();
     c.apply(CoreChange::Install(staged)).unwrap();
     let v = c.view();
     assert!(v.signed_in, "{v:?}");

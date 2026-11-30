@@ -393,5 +393,5 @@ test("with no list to install from, the page says why and leads to the settings 
     "A pluxy built from source has none until one is added to its settings file.",
   );
   await offers.getByRole("link", { name: "Open the settings file" }).click();
-  await expect(page).toHaveURL(/#\/config\/source/);
+  await expect(page).toHaveURL(/#\/settings\/config-file/);
 });

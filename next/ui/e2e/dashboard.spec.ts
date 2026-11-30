@@ -126,7 +126,7 @@ test.describe("a core with accounts and requests", () => {
     });
   }
 
-  test("shows the verdict, the accounts by provider with limits, a pool per provider, 7 bars and 10 latest rows, and All requests opens Activity", async ({
+  test("shows the verdict, the accounts by provider with limits, a pool per provider, 7 bars and 10 latest rows, and All requests opens Requests", async ({
     page,
   }) => {
     await withLimits(page);
@@ -173,30 +173,30 @@ test.describe("a core with accounts and requests", () => {
     for (const href of await rows.evaluateAll((els) => els.map((e) => e.getAttribute("href"))))
       expect(href).toMatch(/^#\/activity\?trace=/);
 
-    await expect(page.getByRole("link", { name: "Usage", exact: true })).toHaveAttribute(
+    await expect(page.getByRole("main").getByRole("link", { name: "Usage", exact: true })).toHaveAttribute(
       "href",
       "#/activity/usage",
     );
     await page.getByRole("link", { name: "All requests", exact: true }).click();
-    await expect(nav(page).getByRole("link", { name: "Activity", exact: true })).toHaveAttribute(
+    await expect(nav(page).getByRole("link", { name: "Requests", exact: true })).toHaveAttribute(
       "aria-current",
       "page",
     );
-    expect(await page.evaluate(() => location.hash)).toBe("#/activity");
+    expect(await page.evaluate(() => location.hash)).toBe("#/requests");
   });
 
-  test("a latest request is a link that opens Activity", async ({ page }) => {
+  test("a latest request is a link that opens Requests", async ({ page }) => {
     await openPanel(page, core, "/panel/#/status");
     await signIn(page, core);
     const first = page.locator('[data-part="request-row"]').first();
     await expect(first).toBeVisible();
     await first.focus();
     await page.keyboard.press("Enter");
-    await expect(nav(page).getByRole("link", { name: "Activity", exact: true })).toHaveAttribute(
+    await expect(nav(page).getByRole("link", { name: "Requests", exact: true })).toHaveAttribute(
       "aria-current",
       "page",
     );
-    expect(await page.evaluate(() => location.hash)).toMatch(/^#\/activity\?trace=/);
+    expect(await page.evaluate(() => location.hash)).toMatch(/^#\/requests\?trace=/);
   });
 
   test("with core stopped it shows one pane that says so, and Try again reads again", async ({ page }) => {
@@ -274,7 +274,7 @@ test.describe("a core with accounts and requests", () => {
     await expect(page.getByRole("heading", { name: "Latest requests" })).toHaveCount(0);
     await expect(page.locator(".home-counts")).not.toContainText("requests in 7 days");
     await page.getByRole("link", { name: "Turn it on in Config", exact: true }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Config" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Logging" })).toBeVisible();
     await expect(
       page.getByRole("switch", { name: "Keep a record of requests", exact: true }),
     ).toBeInViewport();

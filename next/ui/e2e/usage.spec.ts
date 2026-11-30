@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
-import { goTo, headerTabs, openPanel, signIn, useCore } from "./support";
+import { goTo, nav, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -63,22 +63,17 @@ test("Requests opens newest first; Failed, an account and a key filter it, and t
   await openPanel(page, core);
   await signIn(page, core);
   await page.goto(`${core.base}/panel/#/activity`);
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Activity: Requests", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Requests", exact: true })).toBeVisible();
   await expect(rows(page)).toHaveCount(3);
   await expect(rows(page).first()).toContainText("usage-second");
   await expect(rows(page).first()).toContainText("Claude Code");
   await expect(page.getByRole("heading", { level: 2, name: "Today" })).toBeVisible();
-  await expect(headerTabs(page).getByRole("link", { name: "Requests" })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
+  await expect(nav(page).getByRole("link", { name: "Requests" })).toHaveAttribute("aria-current", "page");
 
   await page.getByRole("radio", { name: "Failed", exact: true }).check();
   await expect(rows(page)).toHaveCount(1);
   await expect(rows(page).first()).toContainText("server-error");
-  expect(new URL(page.url()).hash).toBe("#/activity?failed=1");
+  expect(new URL(page.url()).hash).toBe("#/requests?failed=1");
 
   await openFilter(page);
   await page.getByLabel("Every account", { exact: true }).selectOption({ label: "usage-second" });
@@ -86,7 +81,7 @@ test("Requests opens newest first; Failed, an account and a key filter it, and t
   await expect(page.getByText("No requests match.")).toBeVisible();
   await page.getByRole("button", { name: "Clear filters", exact: true }).click();
   await expect(rows(page)).toHaveCount(3);
-  expect(new URL(page.url()).hash).toBe("#/activity");
+  expect(new URL(page.url()).hash).toBe("#/requests");
 
   await openFilter(page);
   await page.getByLabel("Every account", { exact: true }).selectOption({ label: "usage-second" });
@@ -94,7 +89,7 @@ test("Requests opens newest first; Failed, an account and a key filter it, and t
   await page.getByLabel("Every key", { exact: true }).selectOption({ label: "Claude Code" });
   await expect(rows(page)).toHaveCount(1);
   const hash = new URL(page.url()).hash;
-  expect(hash).toMatch(/^#\/activity\?account=usage-second&key=/);
+  expect(hash).toMatch(/^#\/requests\?account=usage-second&key=/);
 
   await page.reload();
   await expect(rows(page)).toHaveCount(1);
@@ -111,7 +106,7 @@ test("Requests opens newest first; Failed, an account and a key filter it, and t
   await expect(page.locator(".filter-panel")).toHaveCount(0);
   await page.getByRole("button", { name: /^Key: Claude Code/ }).click();
   await expect(page.getByRole("button", { name: /^Key: Claude Code/ })).toHaveCount(0);
-  expect(new URL(page.url()).hash).toBe("#/activity?account=usage-second");
+  expect(new URL(page.url()).hash).toBe("#/requests?account=usage-second");
 });
 
 test("a row opens in the side pane to why it went where it did, and its trace links to its log", async ({
@@ -184,10 +179,8 @@ test("Requests opens one request from an address, and says when it is no longer 
   await page.goto(`${core.base}/panel/#/activity?trace=no-such-request`);
   await expect(page.getByText("That request is no longer kept.")).toBeVisible();
   await expect(rows(page)).toHaveCount(3);
-  await page.goto(`${core.base}/panel/#/usage`);
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Activity: Requests", exact: true }),
-  ).toBeVisible();
+  await page.goto(`${core.base}/panel/#/requests`);
+  await expect(page.getByRole("heading", { level: 1, name: "Requests", exact: true })).toBeVisible();
   await expect(rows(page)).toHaveCount(3);
 });
 
@@ -250,9 +243,7 @@ test("Usage adds the requests up, by range and by name; a name filters, and its 
   await expect(chip).toBeVisible();
   await expect(page.locator(".usage-figures")).toContainText("1 request");
   await page.getByRole("link", { name: "See these requests" }).click();
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Activity: Requests", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Requests", exact: true })).toBeVisible();
   await expect(rows(page)).toHaveCount(1);
   await expect(page.getByRole("button", { name: /^Account: usage-second/ })).toBeVisible();
   await page.goto(`${core.base}/panel/#/activity/usage?account=nobody`);

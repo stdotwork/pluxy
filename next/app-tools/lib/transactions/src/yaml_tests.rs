@@ -155,6 +155,7 @@ const APPLIED: &str = "# kept by hand\nname: theirs # my name\ncount: 3\nlist:\n
 fn merge_of_an_untouched_apply_gives_the_original_bytes() {
     let out = Yamls(PRODUCT)
         .merge(
+            0,
             Some(ORIGINAL.as_bytes()),
             Some(APPLIED.as_bytes()),
             Some(APPLIED.as_bytes()),
@@ -170,6 +171,7 @@ fn merge_takes_out_only_untouched_values_keeping_the_persons_edits_and_comments(
         .replace("  added: 5\n", "  added: 5\n  mine: 7 # mine\n");
     let out = Yamls(PRODUCT)
         .merge(
+            0,
             Some(ORIGINAL.as_bytes()),
             Some(APPLIED.as_bytes()),
             Some(current.as_bytes()),
@@ -186,24 +188,24 @@ fn merge_of_a_file_apply_made_removes_it_but_keeps_what_the_person_added() {
     let made = "k:\n  v: 1\n  w: 2\n";
     let m = Yamls(PRODUCT);
     assert_eq!(
-        m.merge(None, Some(made.as_bytes()), Some(made.as_bytes()))
+        m.merge(0, None, Some(made.as_bytes()), Some(made.as_bytes()))
             .unwrap(),
         None
     );
     let reordered = "k:\n  w: 2\n  v: 1\n";
     assert_eq!(
-        m.merge(None, Some(made.as_bytes()), Some(reordered.as_bytes()))
+        m.merge(0, None, Some(made.as_bytes()), Some(reordered.as_bytes()))
             .unwrap(),
         None
     );
     assert_eq!(
-        m.merge(Some(b"a: 1\n"), Some(made.as_bytes()), None)
+        m.merge(0, Some(b"a: 1\n"), Some(made.as_bytes()), None)
             .unwrap(),
         None
     );
     let theirs = "k:\n  v: 1\n  w: 2\nmine: 2\n";
     let out = m
-        .merge(None, Some(made.as_bytes()), Some(theirs.as_bytes()))
+        .merge(0, None, Some(made.as_bytes()), Some(theirs.as_bytes()))
         .unwrap();
     assert_eq!(text(out.unwrap()), "mine: 2\n");
 }
@@ -212,6 +214,7 @@ fn merge_of_a_file_apply_made_removes_it_but_keeps_what_the_person_added() {
 fn merge_refuses_a_current_file_that_is_not_the_tools() {
     let e = Yamls(PRODUCT)
         .merge(
+            0,
             Some(ORIGINAL.as_bytes()),
             Some(APPLIED.as_bytes()),
             Some(b"- a\n"),

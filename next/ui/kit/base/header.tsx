@@ -2,15 +2,24 @@ import type { ComponentChildren } from "preact";
 
 export function PageHeader(props: {
   title: string;
+  lead?: ComponentChildren;
   scope?: ComponentChildren;
   freshness?: string;
   controls?: ComponentChildren;
   action?: ComponentChildren;
+  focusable?: boolean;
+  titleLabel?: string;
 }) {
   return (
     <header class="b-header" data-part="page-header">
       <div class="b-header-left">
-        <h1 class="b-header-title" data-part="page-title">
+        {props.lead}
+        <h1
+          class="b-header-title"
+          data-part="page-title"
+          tabIndex={props.focusable ? -1 : undefined}
+          aria-label={props.titleLabel}
+        >
           {props.title}
         </h1>
         {props.scope && (

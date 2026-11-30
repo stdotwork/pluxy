@@ -199,7 +199,7 @@ fn clear_takes_out_only_untouched_values() {
     let applied = apply(Some(ORIGINAL.as_bytes()), &settings()).unwrap();
     assert_eq!(
         Checked
-            .merge(Some(ORIGINAL.as_bytes()), Some(&applied), Some(&applied))
+            .merge(0, Some(ORIGINAL.as_bytes()), Some(&applied), Some(&applied))
             .unwrap()
             .unwrap(),
         ORIGINAL.as_bytes()
@@ -210,6 +210,7 @@ fn clear_takes_out_only_untouched_values() {
         .replace("model = \"qwen-coder\"", "model = \"qwen-coder-2\"");
     let out = Checked
         .merge(
+            0,
             Some(ORIGINAL.as_bytes()),
             Some(&applied),
             Some(current.as_bytes()),
@@ -235,9 +236,17 @@ future_flag = true
 "#
     );
     let made = apply(None, &settings()).unwrap();
-    assert_eq!(Checked.merge(None, Some(&made), Some(&made)).unwrap(), None);
+    assert_eq!(
+        Checked.merge(0, None, Some(&made), Some(&made)).unwrap(),
+        None
+    );
     assert!(Checked
-        .merge(Some(ORIGINAL.as_bytes()), Some(&applied), Some(b"[models"))
+        .merge(
+            0,
+            Some(ORIGINAL.as_bytes()),
+            Some(&applied),
+            Some(b"[models")
+        )
         .is_err());
 }
 
@@ -291,4 +300,11 @@ fn the_input_is_checked() {
     let e = crate::settings(&ok, "pluxy-$HOME-key").unwrap_err();
     assert!(e.message.contains("$"), "{e}");
     assert!(crate::settings(&ok, "a key").is_err());
+}
+
+#[test]
+fn printing_the_settings_never_shows_the_key() {
+    let shown = format!("{:?}", settings());
+    assert!(!shown.contains("the-key"), "{shown}");
+    assert!(shown.contains("[redacted]"), "{shown}");
 }

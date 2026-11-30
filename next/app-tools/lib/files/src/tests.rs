@@ -163,7 +163,7 @@ fn private_folders_and_files_are_private() {
         io::ErrorKind::AlreadyExists
     );
     let all = dir.join("a").join("b");
-    create_private_dir_all(&all).unwrap();
+    create_dir_all_private_on_unix(&all).unwrap();
     assert!(all.is_dir());
     #[cfg(unix)]
     assert!(is_private(&all).unwrap() && is_private(&dir.join("a")).unwrap());
@@ -545,6 +545,51 @@ fn a_lock_is_made_held_and_taken_only_once_released() {
     );
     drop(taken);
     assert!(!path.exists(), "a released lock stayed");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+#[test]
+fn a_locked_folder_is_taken_only_once_released_and_never_when_removed_or_swapped() {
+    let dir = temp("dir-lock");
+    let folder = dir.join("f");
+    fs::create_dir(&folder).unwrap();
+    let held = lock_dir(&folder)
+        .unwrap()
+        .expect("a free folder was not locked");
+    assert!(
+        lock_dir(&folder).unwrap().is_none(),
+        "a held folder was locked again"
+    );
+    drop(held);
+    assert!(folder.is_dir(), "releasing the lock removed the folder");
+    let again = lock_dir(&folder)
+        .unwrap()
+        .expect("a released folder was not locked");
+    drop(again);
+    assert!(lock_dir(&dir.join("missing")).unwrap().is_none());
+    fs::write(dir.join("file"), b"").unwrap();
+    assert!(lock_dir(&dir.join("file")).unwrap().is_none());
+    std::os::unix::fs::symlink(&folder, dir.join("link")).unwrap();
+    assert!(
+        lock_dir(&dir.join("link")).unwrap().is_none(),
+        "a link was followed"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+#[test]
+fn another_users_folder_is_never_locked() {
+    if unsafe { libc::geteuid() } != 0 {
+        eprintln!("skipped: only root can give a folder to another user");
+        return;
+    }
+    let dir = temp("dir-lock-other-user");
+    let folder = dir.join("f");
+    fs::create_dir(&folder).unwrap();
+    std::os::unix::fs::chown(&folder, Some(65534), None).unwrap();
+    assert!(lock_dir(&folder).unwrap().is_none());
     fs::remove_dir_all(dir).unwrap();
 }
 

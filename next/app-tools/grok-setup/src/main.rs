@@ -2,6 +2,7 @@ mod config;
 
 use config::{Checked, Model, Settings};
 use pluxy_program::{run, Call, Error, Handler};
+use pluxy_secret::Secret;
 use pluxy_transactions::{backup_call, data_dir, sha256_of, Pin, Selection, Target, Transactions};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -125,7 +126,7 @@ fn settings(input: &Value, key: &str) -> Result<Settings, Error> {
     }
     Ok(Settings {
         base_url: config::base_url_of(base),
-        key: key.to_string(),
+        key: Secret::new(key),
         default,
         models,
     })
@@ -146,7 +147,7 @@ impl Handler for Grok {
         let input = &call.input;
         if call.op.starts_with("backup-") {
             let tx = Transactions::new(call, data_dir()?);
-            if let Some(r) = backup_call(call, &tx, SET, &config::leaves) {
+            if let Some(r) = backup_call(call, &tx, SET, &|_, b| config::leaves(b)) {
                 return r;
             }
         }
