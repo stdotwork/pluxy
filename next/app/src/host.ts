@@ -1,5 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { flushSync } from "preact/compat";
+import { type CoreEvent, isCoreEvent } from "../../ui/kit/events";
 import type { Feature, Host, Method, Reply } from "../../ui/kit/host";
 
 export type Mode = "managed" | "local" | "remote";
@@ -87,6 +88,44 @@ export const coreStart = () => invoke<Connection>("core_start");
 export const coreStop = () => invoke<Connection>("core_stop");
 export const coreAction = (c: Connection) => (c.core?.state === "running" ? coreRestart : coreStart);
 
+type EventMessage = { kind: "event"; event: unknown } | { kind: "ended"; why: string | null };
+
+export function coreEvents(
+  types: readonly string[],
+  on: (event: CoreEvent) => void,
+  ended: (why?: string) => void,
+): () => void {
+  let id: number | undefined;
+  let finished = false;
+  const channel = new Channel<EventMessage>();
+  channel.onmessage = (message) => {
+    if (finished) return;
+    if (message.kind === "event") {
+      if (isCoreEvent(message.event)) on(message.event);
+      return;
+    }
+    finished = true;
+    ended(message.why ?? undefined);
+  };
+  const close = (opened: number) => invoke<void>("core_events_close", { id: opened }).catch(() => {});
+  invoke<number>("core_events_open", { types: [...types], on: channel }).then(
+    (opened) => {
+      id = opened;
+      if (finished) close(opened);
+    },
+    (e) => {
+      if (finished) return;
+      finished = true;
+      ended(String(e));
+    },
+  );
+  return () => {
+    if (finished) return;
+    finished = true;
+    if (id !== undefined) close(id);
+  };
+}
+
 const ROTATE = "/management-key/rotate";
 
 const ROTATION_REFUSALS = new Set([
@@ -159,6 +198,7 @@ export function appHost(
     features,
     address: conn.target?.replace(/\/+$/, "") || undefined,
     saveFile: (name, text) => invoke<string>("file_save", { name, text }),
+    events: coreEvents,
   };
 }
 

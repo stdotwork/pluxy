@@ -41,6 +41,7 @@ type Options struct {
 	Payload         func() *payload.Rules
 	SettingsSecrets func(settings []byte) []string
 	Settings        func(m *Manifest) (Settings, error)
+	StateChanged    func()
 
 	generation uint64
 

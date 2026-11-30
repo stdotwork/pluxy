@@ -772,6 +772,59 @@ impl Caller {
         }
     }
 
+    pub fn event_identity(&self) -> Option<(String, Option<String>)> {
+        Some((self.client.as_ref()?.base().to_string(), self.key.clone()))
+    }
+
+    pub fn open_event_stream(&self, path: &str) -> Result<ureq::Body, Reply> {
+        if self
+            .gone
+            .as_ref()
+            .is_some_and(|g| g.load(std::sync::atomic::Ordering::SeqCst))
+        {
+            return Err(Reply::failed(
+                0,
+                "unavailable",
+                "the app's core has stopped",
+            ));
+        }
+        match (&self.client, &self.key) {
+            (Some(c), Some(k)) => c.open_event_stream(k, path),
+            (None, _) => Err(Reply::failed(
+                0,
+                "unavailable",
+                "the app is not connected to a core",
+            )),
+            (_, None) => Err(Reply::failed(401, "unauthorized", "not signed in")),
+        }
+    }
+
+    pub fn open_event_stream_or_retry(
+        mut self,
+        path: &str,
+        current: impl FnOnce() -> Caller,
+    ) -> Result<ureq::Body, Reply> {
+        let r = match self.open_event_stream(path) {
+            Err(r) if r.status == 401 => r,
+            other => return other,
+        };
+        self._hold.take();
+        let now = current();
+        if now.client.is_none() {
+            return Err(Reply::failed(
+                0,
+                "unavailable",
+                "the app's connection is changing",
+            ));
+        }
+        let same_core =
+            now.client.as_ref().map(Client::base) == self.client.as_ref().map(Client::base);
+        if !same_core || now.key.is_none() || now.key == self.key {
+            return Err(r);
+        }
+        now.open_event_stream(path)
+    }
+
     pub fn call_or_retry(
         mut self,
         method: &str,
@@ -1925,6 +1978,11 @@ impl Connection {
             mode: self.settings.mode?,
             origin: self.client.as_ref()?.base().to_string(),
         })
+    }
+
+    pub fn serves_events_of(&self, was: &(String, Option<String>)) -> bool {
+        self.working
+            || (self.client.as_ref().is_some_and(|c| c.base() == was.0) && self.key == was.1)
     }
 
     pub fn caller(&self) -> Caller {
@@ -3269,6 +3327,25 @@ mod tests {
         });
         assert!(asked.get());
         assert_eq!(r.status, 401);
+    }
+
+    #[test]
+    fn an_event_stream_refused_while_the_connection_changes_can_be_opened_again() {
+        let signed_out = || Caller {
+            client: Some(Client::new("http://127.0.0.1:1", None)),
+            key: None,
+            gone: None,
+            _hold: None,
+        };
+        let changing = signed_out().open_event_stream_or_retry("/events", || Caller {
+            client: None,
+            key: None,
+            gone: None,
+            _hold: None,
+        });
+        assert_eq!(changing.err().map(|r| r.status), Some(0));
+        let still_signed_out = signed_out().open_event_stream_or_retry("/events", signed_out);
+        assert_eq!(still_signed_out.err().map(|r| r.status), Some(401));
     }
 
     #[test]

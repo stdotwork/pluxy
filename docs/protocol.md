@@ -117,6 +117,29 @@ Core reads manifest versions 0, 1 and 2. A core that does not know version 2 ref
 package, so a package never installs on a core that would drop what it contributes. Versions 0 and
 1 read as before; their `contributes`, `requires` and `permissions`, if present, are ignored.
 
+### Kinds
+
+A package's kinds say what it adds. Core works them out from the manifest, never from a field
+that names them: `GET /packages` lists them for each package
+([management-api.md](management-api.md#packages-and-registries)). The kinds that exist today:
+
+| Kind | Declared by | What runs |
+| --- | --- | --- |
+| `provider` | `protocol` and `programs` (a version 0 or 1 manifest may also say `"kind": "provider"`) | The package's program, which core [starts](#starting-and-the-handshake) and sends its calls |
+| `theme` | `contributes.themes` (version 2) | Nothing: core reads the files |
+
+The desktop app's tools (`"kind": "client"`, manifest version 1) are the app's, not core's: core
+refuses app-only packages. Two parts of a manifest belong to a package rather than to one kind: `config`, its settings, which
+core stores and sends over the [attach connection](#the-attach-connection), and `ui`, its pages.
+
+When a program runs: core starts it when it loads the package, to check its handshake, and again
+on the first call after it stopped; it stops a program that has had no call for the package's
+`idle_stop_ms` (10 minutes by default), closing its attach connection with it, and a later call
+starts it again with the current settings. A package that only contributes data runs no program.
+The kinds that must answer the moment a request or event arrives (hooks, routing strategies,
+virtual models and event listeners, which no manifest can declare yet) keep their program running
+while their package is enabled.
+
 ### Release archives
 
 A release of a package is published as one archive per platform: a gzip-compressed tar file
