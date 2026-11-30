@@ -40,10 +40,16 @@ func (r *Rule) scan(in []byte, isJSON bool, deadline time.Time, stopAtMatch bool
 				continue
 			}
 			e := s + r.matchEnd(in, s)
-			matches++
 			if stopAtMatch {
-				return in, matches, true, true
+				return in, matches + 1, true, true
 			}
+			if len(buf)+(s-last)+len(repl)+(len(in)-e) > max(MaxEditedBody, len(in)) {
+				if buf == nil {
+					return in, matches, false, false
+				}
+				return append(buf, in[last:]...), matches, false, false
+			}
+			matches++
 			if buf == nil {
 				buf = make([]byte, 0, len(in)+len(repl))
 			}
@@ -197,12 +203,21 @@ func (t *tracker) endsInValue(in []byte, e int) bool {
 	return true
 }
 
+const outsideJSONStrings = "0123456789+-.eEtrufalsn{}[]:, \t\r\n"
+
 func (r *Rule) matchesAt(in []byte, s int, isJSON bool, tr *tracker) bool {
-	if (r.wordStart && wordBefore(in, s, isJSON)) || (isJSON && !tr.inString(in, s)) {
+	if r.wordStart && wordBefore(in, s, isJSON) {
 		return false
 	}
+	asText := !isJSON
+	if isJSON && !tr.inString(in, s) {
+		if r.strayable || (tr.inStr && tr.strEnd >= 0) {
+			return false
+		}
+		asText = true
+	}
 	m := r.anchored.FindIndex(in[s:min(len(in), s+r.maxLen+1)])
-	return m != nil && m[1] > 0 && (!isJSON || tr.endsInValue(in, s+m[1]))
+	return m != nil && m[1] > 0 && (asText || tr.endsInValue(in, s+m[1]))
 }
 
 const gateFrom = 4
@@ -211,13 +226,12 @@ const checkEvery = 32
 
 type finder struct {
 	lits   [][]byte
-	next   []int
 	gate   *[1024]uint64
 	byPair map[uint16][]int
 }
 
 func newFinder(rules []*Rule) *finder {
-	f := &finder{next: make([]int, len(rules))}
+	f := &finder{}
 	for _, r := range rules {
 		f.lits = append(f.lits, r.literal)
 	}
@@ -233,15 +247,9 @@ func newFinder(rules []*Rule) *finder {
 	return f
 }
 
-func (f *finder) reset() {
-	for i := range f.next {
-		f.next[i] = -1
-	}
-}
-
-func (f *finder) find(in []byte, off, end int, hits []int) (int, []int) {
+func (f *finder) find(in []byte, off, end int, next, hits []int) (int, []int) {
 	if f.gate == nil {
-		return f.findEach(in, off, end, hits)
+		return f.findEach(in, off, end, next, hits)
 	}
 	stop := min(end+1, len(in))
 	if off+1 >= stop {
@@ -269,17 +277,17 @@ func (f *finder) find(in []byte, off, end int, hits []int) (int, []int) {
 	return -1, hits
 }
 
-func (f *finder) findEach(in []byte, off, end int, hits []int) (int, []int) {
+func (f *finder) findEach(in []byte, off, end int, next, hits []int) (int, []int) {
 	best := -1
 	for r, l := range f.lits {
-		if f.next[r] < off && f.next[r] != len(in) {
+		if next[r] < off && next[r] != len(in) {
 			i := bytes.Index(in[off:], l)
-			f.next[r] = len(in)
+			next[r] = len(in)
 			if i >= 0 {
-				f.next[r] = off + i
+				next[r] = off + i
 			}
 		}
-		if p := f.next[r]; p < end && (best < 0 || p < best) {
+		if p := next[r]; p < end && (best < 0 || p < best) {
 			best = p
 		}
 	}
@@ -287,7 +295,7 @@ func (f *finder) findEach(in []byte, off, end int, hits []int) (int, []int) {
 		return -1, hits
 	}
 	for r := range f.lits {
-		if f.next[r] == best {
+		if next[r] == best {
 			hits = append(hits, r)
 		}
 	}
@@ -299,7 +307,13 @@ func (s *Set) anyMatch(in []byte, isJSON bool, deadline time.Time) (found, done 
 	if f == nil {
 		return false, true
 	}
-	f.reset()
+	var next []int
+	if f.gate == nil {
+		next = make([]int, len(f.lits))
+		for i := range next {
+			next[i] = -1
+		}
+	}
 	var tr tracker
 	var hits [8]int
 	for pos := 0; pos < len(in); pos += piece {
@@ -311,7 +325,7 @@ func (s *Set) anyMatch(in []byte, isJSON bool, deadline time.Time) (found, done 
 			if n%checkEvery == 0 && !time.Now().Before(deadline) {
 				return false, false
 			}
-			p, rs := f.find(in, off, end, hits[:0])
+			p, rs := f.find(in, off, end, next, hits[:0])
 			if p < 0 {
 				break
 			}

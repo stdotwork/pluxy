@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"regexp"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/internal/contrib"
@@ -70,7 +72,7 @@ func TestBodyMatchesOnlyInsideStringValues(t *testing.T) {
 		{"a top-level array", `\bsk-[a-z]{6}`, `["sk-abcdef"]`, `["[R]"]`},
 		{"a value holding a colon", `\bsk-[a-z]{6}`, `{"a":"x: sk-abcdef"}`, `{"a":"x: [R]"}`},
 		{"two matches in one value", `\bsk-[a-z]{6}`, `{"a":"sk-abcdef sk-ghijkl"}`, `{"a":"[R] [R]"}`},
-		{"outside any string", `\bsk-[a-z]{6}`, `{"a":sk-abcdef}`, `{"a":sk-abcdef}`},
+		{"outside any string, so the body is not JSON", `\bsk-[a-z]{6}`, `{"a":sk-abcdef}`, `{"a":[R]}`},
 		{"across the closing quote", `sk-abcdef","b`, `{"a":"sk-abcdef","b":"c"}`, `{"a":"sk-abcdef","b":"c"}`},
 		{"across a value and the next key", `sk-abcdef"\s{0,3},\s{0,3}"[a-z]{3}`, `{"a":"sk-abcdef","bcd":"c"}`, `{"a":"sk-abcdef","bcd":"c"}`},
 		{"ending on the closing quote", `sk-abcdef"`, `{"a":"sk-abcdef"}`, `{"a":"sk-abcdef"}`},
@@ -564,5 +566,52 @@ func TestStatusListsEachRuleWithItsCounters(t *testing.T) {
 	}
 	if st.Rules[2].Rule != "reply" || st.Rules[2].Phase != PhaseReply {
 		t.Fatalf("reply rule = %+v", st.Rules[2])
+	}
+}
+
+func TestAKeyOutsideTheStringsOfABrokenJSONBodyIsStillReplaced(t *testing.T) {
+	eachPath(t, func(t *testing.T, _ []Decl, extra []Decl) {
+		s := mustSet(t, append([]Decl{request("key", `\bsk-[a-z]{8}`, "[x]")}, extra...)...)
+		for body, want := range map[string]string{
+			`{"a":"x"} sk-abcdefgh`:    `{"a":"x"} [x]`,
+			`{"a":"x sk-abcdefgh`:      `{"a":"x [x]`,
+			`[1, sk-abcdefgh]`:         `[1, [x]]`,
+			`{"a":"\tsk-abcdefgh"}`:    `{"a":"\t[x]"}`,
+			`{"sk-abcdefgh":"a name"}`: `{"sk-abcdefgh":"a name"}`,
+		} {
+			if got := mustApply(t, s, body); got != want {
+				t.Errorf("%s became %s, want %s", body, got, want)
+			}
+		}
+	})
+}
+
+func TestADigitRuleNeverEditsJSONOutsideItsStrings(t *testing.T) {
+	s := mustSet(t, request("num", `123[0-9]{3}`, "0"))
+	body := `{"n":123456,"s":"123456"}`
+	if got, want := mustApply(t, s, body), `{"n":123456,"s":"0"}`; got != want {
+		t.Errorf("%s became %s, want %s", body, got, want)
+	}
+}
+
+func TestConcurrentRequestsEachFindTheirOwnKeys(t *testing.T) {
+	for _, extra := range [][]Decl{nil, dummyRules(3)} {
+		s := mustSet(t, append([]Decl{request("key", `sk-[a-z]{8}`, "[x]")}, extra...)...)
+		var wg sync.WaitGroup
+		failed := atomic.Int32{}
+		for i := range 64 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				body := fmt.Sprintf(`{"messages":[{"content":"%s sk-abcdefgh"}]}`, strings.Repeat("x", i*37))
+				if got := mustApply(t, s, body); strings.Contains(got, "sk-abcdefgh") {
+					failed.Add(1)
+				}
+			}()
+		}
+		wg.Wait()
+		if n := failed.Load(); n > 0 {
+			t.Errorf("with %d other rules, %d of 64 concurrent requests kept their key", len(extra), n)
+		}
 	}
 }

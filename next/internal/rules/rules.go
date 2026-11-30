@@ -43,6 +43,7 @@ const (
 	DefaultBudgetMS  = 50
 	MaxBudgetMS      = 2000
 	piece            = 16 << 10
+	MaxEditedBody    = 24 << 20
 	filterSample     = 256 << 10
 	filterLimit      = 20 * time.Millisecond
 	filterFactor     = 16
@@ -85,6 +86,7 @@ type Rule struct {
 	re        *regexp.Regexp
 	anchored  *regexp.Regexp
 	literal   []byte
+	strayable bool
 	wordStart bool
 	maxLen    int
 	replace   []byte
@@ -250,6 +252,7 @@ func (r *Rule) compilePattern(pattern string) error {
 		return fmt.Errorf("match must start with at least %d fixed characters (optionally after \\b), such as sk- in sk-[A-Za-z0-9]{20,200}; it starts with %q. A pattern without a fixed start is checked at every byte of every request", MinLiteral, lit)
 	}
 	r.re, r.anchored, r.literal, r.maxLen = re, anchored, []byte(lit), n
+	r.strayable = !strings.ContainsFunc(lit, func(c rune) bool { return !strings.ContainsRune(outsideJSONStrings, c) })
 	return nil
 }
 

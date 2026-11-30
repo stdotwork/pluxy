@@ -15,7 +15,7 @@ type CORSConfig struct {
 
 var corsAllowHeaders = []string{"Authorization", "Content-Type", "X-Api-Key", "X-Goog-Api-Key", "Anthropic-Version", "Anthropic-Beta"}
 
-const corsExposeHeaders = TraceHeader + ", Retry-After"
+const corsExposeHeaders = TraceHeader + ", Retry-After, " + refusedByHeader
 
 const corsMethods = "GET, POST, OPTIONS"
 
