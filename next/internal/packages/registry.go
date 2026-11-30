@@ -60,11 +60,12 @@ const (
 	KindProvider = host.KindProvider
 	KindClient   = "client"
 	KindTheme    = host.KindTheme
+	KindRules    = host.KindRules
 )
 
 const AnyPlatform = "any"
 
-var dataKinds = []string{KindTheme}
+var dataKinds = []string{KindTheme, KindRules}
 
 func (p Package) dataOnly() bool {
 	return len(p.Kinds) > 0 && !slices.ContainsFunc(p.Kinds, func(k string) bool { return !slices.Contains(dataKinds, k) })
