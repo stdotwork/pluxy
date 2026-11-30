@@ -489,16 +489,16 @@ func (d *StreamDecoder) decode(c chunk, out []llm.Event) []llm.Event {
 	return out
 }
 
-// ProtoJSON leaves out a zero index. A candidate with none is candidate 0 while its chunk has
-// not shown one, and otherwise sits where it is listed.
-func candidateIndex(explicit *int, pos int, seenZero bool) int {
+const protoJSONOmittedIndex = 0
+
+func candidateIndex(listed *int, position int, chunkHasShownCandidateZero bool) int {
 	switch {
-	case explicit != nil:
-		return *explicit
-	case !seenZero:
-		return 0
+	case listed != nil:
+		return *listed
+	case !chunkHasShownCandidateZero:
+		return protoJSONOmittedIndex
 	}
-	return pos
+	return position
 }
 
 func (d *StreamDecoder) cand(idx int) *candState {
