@@ -312,6 +312,30 @@ test("the outbound proxy saves on Enter, keeps its password while its address st
   expect(await storedProxy()).toBeUndefined();
 });
 
+test("leaving a field before its Enter save is answered does not save it again", async ({ page }) => {
+  await core.mgmt("PATCH", "/settings", { "proxy-url": "" });
+  const sent = patches(page);
+  let answered = 0;
+  await page.route("**/v0/management/settings", async (route) => {
+    if (route.request().method() !== "PATCH") return route.continue();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await route.continue();
+    answered++;
+  });
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goToId(page, "config");
+  const proxy = page.getByRole("textbox", { name: "Outbound proxy", exact: true });
+  await proxy.fill("socks5://alice:s3cretpass@127.0.0.1:1080/");
+  await proxy.press("Enter");
+  await proxy.blur();
+  await expect(proxy).toHaveValue("socks5://127.0.0.1:1080");
+  await expect.poll(() => answered).toBe(sent.length);
+  expect(sent).toEqual([{ "proxy-url": "socks5://alice:s3cretpass@127.0.0.1:1080/" }]);
+  await page.unroute("**/v0/management/settings");
+  await core.mgmt("PATCH", "/settings", { "proxy-url": "" });
+});
+
 test("a settings file that does not parse turns every setting off, says so in every section, and Try again reads it again", async ({
   page,
 }) => {
