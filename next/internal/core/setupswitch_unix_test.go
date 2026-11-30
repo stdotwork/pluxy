@@ -144,3 +144,63 @@ func TestStartProcessLeavesCLIProxyAPIOutsideCoresService(t *testing.T) {
 		t.Errorf("CLIProxyAPI runs in %s, core in %s: want a scope of its own, so stopping core's service leaves it running", theirs, mine)
 	}
 }
+
+func needUserManager(t *testing.T) {
+	t.Helper()
+	sd, err := service.New(os.Getenv)
+	if err != nil {
+		t.Skip(err)
+	}
+	if err := sd.Check(context.Background()); err != nil {
+		t.Skip(err)
+	}
+}
+
+func startAndRead(t *testing.T, st cpaStart, out string) []string {
+	t.Helper()
+	pid, err := startProcess(context.Background(), st, t.TempDir(), holdAddress(t))
+	stopWhenDone(t, pid)
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	b, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSpace(string(b)), "\n")
+}
+
+func TestStartProcessPassesArgumentsAsTheyAre(t *testing.T) {
+	needProgram(t, "/bin/sh")
+	dir := t.TempDir()
+	out := filepath.Join(dir, "args")
+	st := cpaStart{Exe: "/bin/sh", Args: []string{"-c", `printf '%s\n' "$1" > "$2"; exec sleep 30`, "sh", "${VALUE}", out}, Cwd: dir,
+		Env: []string{"PATH=/usr/bin:/bin", "VALUE=expanded"}}
+	if got := startAndRead(t, st, out); !slices.Equal(got, []string{"${VALUE}"}) {
+		t.Errorf("CLIProxyAPI got the argument %q, want ${VALUE} as recorded", got)
+	}
+}
+
+func TestStartProcessReachesTheUserManagerWithAStaleRuntimeFolder(t *testing.T) {
+	needProgram(t, "/bin/sh")
+	needUserManager(t)
+	dir := t.TempDir()
+	out := filepath.Join(dir, "env")
+	st := cpaStart{Exe: "/bin/sh", Args: []string{"-c", "env > " + out + "; exec sleep 30"}, Cwd: dir,
+		Env: []string{"PATH=/usr/bin:/bin", "XDG_RUNTIME_DIR=" + filepath.Join(dir, "gone"), "DBUS_SESSION_BUS_ADDRESS=unix:path=" + filepath.Join(dir, "gone", "bus")}}
+	got := startAndRead(t, st, out)
+	if slices.ContainsFunc(got, func(kv string) bool { return strings.Contains(kv, filepath.Join(dir, "gone")) }) {
+		t.Errorf("CLIProxyAPI kept the stale session folder")
+	}
+}
+
+func TestStartProcessGivesAProgramWithNoRecordedEnvironmentOnlyTheSession(t *testing.T) {
+	needProgram(t, "/bin/sh")
+	t.Setenv("PLUXY_ONLY_IN_CORE", "1")
+	dir := t.TempDir()
+	out := filepath.Join(dir, "env")
+	got := startAndRead(t, cpaStart{Exe: "/bin/sh", Args: []string{"-c", "env > " + out + "; exec sleep 30"}, Cwd: dir}, out)
+	if slices.Contains(got, "PLUXY_ONLY_IN_CORE=1") || !slices.ContainsFunc(got, func(kv string) bool { return strings.HasPrefix(kv, "HOME=") }) {
+		t.Errorf("a CLIProxyAPI with no recorded environment got core's PLUXY_ONLY_IN_CORE, or no HOME")
+	}
+}

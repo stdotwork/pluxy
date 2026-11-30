@@ -129,11 +129,15 @@ func startProcess(ctx context.Context, st cpaStart, logs, addr string) (int, err
 		return 0, err
 	}
 	defer out.Close()
+	env := st.Env
+	if env == nil {
+		env = sessionEnv()
+	}
 	cmd := exec.Command(st.Exe, st.Args...)
-	cmd.Env = st.Env
+	cmd.Env = env
 	if scope := userScope(ctx); scope != nil {
 		cmd = exec.Command(scope[0], append(scope[1:], append([]string{st.Exe}, st.Args...)...)...)
-		cmd.Env = withRuntimeDir(st.Env)
+		cmd.Env = withCurrentSession(env)
 	}
 	cmd.Dir = st.Cwd
 	cmd.Stdout, cmd.Stderr = out, out
@@ -141,16 +145,13 @@ func startProcess(ctx context.Context, st cpaStart, logs, addr string) (int, err
 	if err := cmd.Start(); err != nil {
 		return 0, err
 	}
-	exited := make(chan struct{})
-	go func() {
-		_ = cmd.Wait()
-		close(exited)
-	}()
-	stopped := fmt.Errorf("CLIProxyAPI started and stopped again; see %s", logPath)
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
 	return cmd.Process.Pid, waitForAnswer(ctx, addr, func() error {
 		select {
-		case <-exited:
-			return stopped
+		case err := <-exited:
+			exited <- err
+			return fmt.Errorf("CLIProxyAPI started and stopped again (%v); see %s", err, logPath)
 		case <-time.After(cpaStartSettle):
 			return nil
 		}
@@ -166,18 +167,38 @@ func userScope(ctx context.Context) []string {
 	if err != nil {
 		return nil
 	}
-	return []string{run, "--user", "--scope", "--quiet", "--collect", "--description=CLIProxyAPI, started again by pluxy", "--"}
+	scope := []string{run, "--user", "--scope", "--quiet", "--collect", "--description=CLIProxyAPI, started again by pluxy"}
+	if help, _ := exec.CommandContext(ctx, run, "--help").Output(); strings.Contains(string(help), "--expand-environment") {
+		scope = append(scope, "--expand-environment=no")
+	}
+	return append(scope, "--")
 }
 
-func withRuntimeDir(env []string) []string {
-	if env == nil || slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, "XDG_RUNTIME_DIR=") }) {
-		return env
+var sessionKeys = []string{"HOME", "USER", "LOGNAME", "SHELL", "PATH", "LANG", "LC_ALL", "TZ", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"}
+
+func sessionEnv() []string {
+	env := []string{}
+	for _, k := range sessionKeys {
+		if v := os.Getenv(k); v != "" {
+			env = append(env, k+"="+v)
+		}
 	}
-	dir := os.Getenv("XDG_RUNTIME_DIR")
-	if dir == "" {
-		dir = "/run/user/" + strconv.Itoa(os.Getuid())
+	return env
+}
+
+func withCurrentSession(env []string) []string {
+	runtime := os.Getenv("XDG_RUNTIME_DIR")
+	if runtime == "" {
+		runtime = "/run/user/" + strconv.Itoa(os.Getuid())
 	}
-	return append(slices.Clip(env), "XDG_RUNTIME_DIR="+dir)
+	out := slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
+		return strings.HasPrefix(kv, "XDG_RUNTIME_DIR=") || strings.HasPrefix(kv, "DBUS_SESSION_BUS_ADDRESS=")
+	})
+	out = append(out, "XDG_RUNTIME_DIR="+runtime)
+	if bus := os.Getenv("DBUS_SESSION_BUS_ADDRESS"); bus != "" {
+		out = append(out, "DBUS_SESSION_BUS_ADDRESS="+bus)
+	}
+	return out
 }
 
 func waitForAnswer(ctx context.Context, addr string, alive func() error) error {
