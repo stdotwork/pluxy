@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -192,11 +193,16 @@ func TestCrashCountForgetsCrashesOlderThanTheWindow(t *testing.T) {
 	p := DefaultPolicy()
 	p.IdleStop, p.RestartBackoff, p.RestartBackoffMax, p.QuarantineAfter, p.StableAfter = 0, 5*time.Millisecond, 5*time.Millisecond, 3, 300*time.Millisecond
 	g, _, _ := prepareCrashy(t, p)
+	var clock atomic.Int64
+	clock.Store(time.Now().UnixNano())
+	g.mu.Lock()
+	g.clock = func() time.Time { return time.Unix(0, clock.Load()) }
+	g.mu.Unlock()
 	crashAndWait(t, g, StateActive)
 	if n := g.Status().Crashes; n != 1 {
 		t.Fatalf("right after a crash: %d crashes counted, want 1", n)
 	}
-	time.Sleep(400 * time.Millisecond)
+	clock.Add(int64(400 * time.Millisecond))
 	if s := g.Status(); s.Crashes != 0 || s.State != StateActive {
 		t.Errorf("a program that has run longer than its 300ms window since its crash: %+v; want 0 crashes counted", s)
 	}
