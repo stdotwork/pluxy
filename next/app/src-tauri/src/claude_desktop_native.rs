@@ -807,7 +807,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     step(
         "alias",
         (|| {
-            let caller = app.state::<App>().conn.lock().unwrap().caller();
+            let caller = app.state::<App>().conn.grab().caller();
             let body = json!({"id": ACCOUNT, "extension": "test/probe", "method": "api_key",
                 "input": {"api_key": account_key}});
             let r = caller.call("POST", "/accounts", Some(&body));

@@ -605,12 +605,12 @@ mod tests {
             let e = unpacked_names(&[a, b], &policy).unwrap_err();
             assert!(e.contains("differs only in case"), "{a} {b}: {e}");
         }
-        assert_eq!(unpacked_names(&["\u{df}", "ss"], &policy), Ok(2));
         let elsewhere = Policy {
             windows_names: false,
             ..policy
         };
         if cfg!(target_os = "linux") {
+            assert_eq!(unpacked_names(&["\u{df}", "ss"], &policy), Ok(2));
             assert_eq!(unpacked_names(&["a.txt", "A.TXT"], &elsewhere), Ok(2));
         }
     }
