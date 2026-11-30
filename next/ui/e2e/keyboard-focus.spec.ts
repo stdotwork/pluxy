@@ -66,12 +66,12 @@ test("the first Tab stop is a link that skips to the main content", async ({ pag
   expect(await page.evaluate(() => document.activeElement?.closest("main") !== null)).toBe(true);
 });
 
-test("Tab goes through the frame in reading order: the navigation, the status block, the header strip, then the page", async ({
+test("Tab goes through the frame in reading order: the places, the extension pages, the core's row, Settings, the sidebar's width, the header, then the page", async ({
   page,
 }) => {
-  await openPanel(page, core, "/panel/#/routing");
+  await openPanel(page, core, "/panel/#/accounts");
   await signIn(page, core);
-  await expect(page.getByRole("heading", { level: 1, name: "Order & fallback" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Accounts" })).toBeVisible();
   const host = new URL(core.base).host;
   const stops: string[] = [];
   for (let i = 0; i < 20; i++) {
@@ -90,13 +90,16 @@ test("Tab goes through the frame in reading order: the navigation, the status bl
     "Search",
     "Home",
     "Accounts",
-    "Activity",
+    "Usage",
+    "Requests",
     "Tools",
+    "Extensions",
+    "Alpha usage",
+    "Hostile",
+    `Running, ${host}`,
     "Settings",
-    `Running, ${host}. Open the menu`,
-    "All accounts",
-    "Order & fallback",
-    "Refresh",
+    "Sidebar width",
+    "Add an account",
   ]);
   expect(await page.evaluate(() => document.activeElement?.closest("main") !== null)).toBe(true);
 });
@@ -189,10 +192,10 @@ test("a page change moves focus to the page heading and announces the title", as
   await signIn(page, core);
   const link = page
     .getByRole("navigation", { name: "Main" })
-    .getByRole("link", { name: "Activity", exact: true });
+    .getByRole("link", { name: "Requests", exact: true });
   await link.focus();
   await page.keyboard.press("Enter");
-  const heading = page.getByRole("heading", { level: 1, name: "Activity: Requests", exact: true });
+  const heading = page.getByRole("heading", { level: 1, name: "Requests", exact: true });
   await expect(heading).toBeVisible();
   await expect(heading, `focus is on ${await focused(page)}`).toBeFocused();
   await expect(page.locator('[data-part="page-announcer"]')).toHaveText("Requests · pluxy");
@@ -205,6 +208,30 @@ test("a page change moves focus to the page heading and announces the title", as
   await expect(page.getByRole("heading", { level: 1, name: "Accounts", exact: true })).toBeFocused();
   await expect(page.locator('[data-part="page-announcer"]')).toHaveText("Accounts · pluxy");
   await expect(page.locator('[data-part="page-announcer"]')).toHaveAttribute("aria-live", "polite");
+});
+
+test("Settings opens over the frame, Tab stays in it, and Escape closes it with focus back on the place", async ({
+  page,
+}) => {
+  await openPanel(page, core, "/panel/#/accounts");
+  await signIn(page, core);
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Settings", exact: true })
+    .press("Enter");
+  const settings = page.getByRole("dialog", { name: "General" });
+  await expect(settings.getByRole("heading", { level: 1, name: "General" })).toBeFocused();
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.press("Tab");
+    expect(
+      await page.evaluate(() => document.activeElement?.closest(".frame") ?? null),
+      `Tab ${i + 1} reached the frame behind Settings`,
+    ).toBeNull();
+  }
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/accounts$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Accounts", exact: true })).toBeFocused();
 });
 
 test("opening the panel is not a page change, so it moves no focus", async ({ page }) => {

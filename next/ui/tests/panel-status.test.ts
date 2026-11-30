@@ -3,12 +3,13 @@ import { panelStatus, type Reach, ReachWatch } from "../panel/status";
 
 const at = { host: "127.0.0.1:8317", origin: "http://127.0.0.1:8317" };
 
-test("it names the address it was served from and offers it to copy", () => {
+test("it names the address it was served from, and a click opens Remote access", () => {
   expect(panelStatus("running", at)).toEqual({
     state: "running",
     word: "Running",
     where: "127.0.0.1:8317",
-    menu: [{ kind: "address", value: "http://127.0.0.1:8317" }],
+    address: "http://127.0.0.1:8317",
+    href: "#/settings/remote-access",
   });
 });
 

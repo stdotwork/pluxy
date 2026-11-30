@@ -82,59 +82,118 @@ export const setupFocus = (page: Page) => page.locator('[data-part="setup-focus"
 export async function signIn(page: Page, core: Core) {
   await page.getByLabel("Management key").fill(core.key);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(nav(page).or(setupFocus(page))).toBeVisible();
+  await expect(nav(page).or(setupFocus(page)).or(page.locator('[data-part="settings"]'))).toBeVisible();
 }
 
-export const headerTabs = (page: Page) => page.locator('[data-part="header-tabs"]');
+export const pageTitle = (page: Page) => page.locator('[data-part="page-title"]:not([inert] *)');
 
-export const topics = (page: Page) => page.locator('[data-part="topics"]');
+export const settingsModal = (page: Page) => page.locator('[data-part="settings"]');
 
-export const pageTitle = (page: Page) => page.locator('[data-part="page-title"]');
+export const viewTabs = (page: Page) =>
+  page.getByRole("tablist").filter({ has: page.locator('[data-part="view-tab"]') });
 
-const PLACES: Record<string, { dest: string; tab?: string; link?: string }> = {
-  Home: { dest: "Home" },
-  Accounts: { dest: "Accounts" },
-  "Add an account": { dest: "Accounts", link: "Add an account" },
-  "Order & fallback": { dest: "Accounts", tab: "Order & fallback" },
-  Requests: { dest: "Activity" },
-  Usage: { dest: "Activity", tab: "Usage" },
-  Tools: { dest: "Tools" },
+type Where =
+  | { place: string }
+  | { link: string }
+  | { section: string; view?: string }
+  | { flow: true }
+  | { extension: string };
+
+const PLACES = ["Home", "Accounts", "Usage", "Requests", "Tools", "Extensions"];
+
+const WHERE: Record<string, Where> = {
+  "Add an account": { link: "Add an account" },
+  Settings: { section: "General" },
+  "Order & fallback": { section: "Routing" },
+  Config: { section: "Remote access" },
+  Network: { section: "Remote access" },
+  Keys: { section: "Client keys" },
+  "Settings file": { section: "Config file" },
+  System: { section: "Diagnostics" },
+  Logs: { section: "Diagnostics", view: "Log" },
+  Log: { section: "Diagnostics", view: "Log" },
+  Setup: { flow: true },
 };
 
+const SECTIONS = [
+  "General",
+  "Themes",
+  "Routing",
+  "Client keys",
+  "Logging",
+  "Config file",
+  "Remote access",
+  "Where pluxy runs",
+  "Updates",
+  "Diagnostics",
+  "About",
+];
+
+function whereOf(name: string): Where {
+  if (PLACES.includes(name)) return { place: name };
+  if (SECTIONS.includes(name)) return { section: name };
+  return WHERE[name] ?? { extension: name };
+}
+
+export async function openSettings(page: Page, section: string, view?: string) {
+  const modal = settingsModal(page);
+  if (!new URL(page.url()).hash.startsWith("#/settings/"))
+    await nav(page).getByRole("link", { name: "Settings", exact: true }).click();
+  await expect(modal).toBeVisible();
+  const link = modal.locator('[data-part="settings-link"]').filter({ hasText: new RegExp(`^${section}$`) });
+  if ((await link.getAttribute("aria-current")) !== "page") await link.click();
+  await expect(modal.getByRole("heading", { level: 1 })).toHaveText(section);
+  if (view) {
+    await modal.getByRole("tab", { name: view, exact: true }).click();
+    await expect(modal.getByRole("tab", { name: view, exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  }
+}
+
+export async function closeSettings(page: Page) {
+  const modal = settingsModal(page);
+  if (!(await modal.isVisible())) return;
+  await modal.getByRole("button", { name: "Close settings", exact: true }).click();
+  await expect(modal).toHaveCount(0);
+}
+
 export async function goTo(page: Page, name: string) {
-  const place = PLACES[name] ?? { dest: "Settings" };
-  const destination = nav(page).getByRole("link", { name: place.dest, exact: true });
-  if (place.tab) {
-    const tab = headerTabs(page).getByRole("link", { name: place.tab, exact: true });
-    if (!(await tab.isVisible())) await destination.click();
-    await tab.click();
-  } else if (place.link) {
-    await destination.click();
-    await page.locator('[data-part="header-actions"]').getByRole("link", { name: place.link }).click();
-  } else if (place.dest === "Settings") {
-    const topic = topics(page).getByRole("link", { name, exact: true });
-    const select = page.locator('[data-part="topics-select"] select');
-    if (!(await topic.isVisible()) && !(await select.isVisible())) {
-      await destination.click();
-      await expect(topic.or(select)).toBeVisible();
-    }
-    if (await select.isVisible()) await select.selectOption({ label: name });
-    else await topic.click();
-  } else await destination.click();
-  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+  const where = whereOf(name);
+  if ("section" in where) return openSettings(page, where.section, where.view);
+  await closeSettings(page);
+  if ("place" in where) {
+    await nav(page).getByRole("link", { name: where.place, exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: where.place })).toBeVisible();
+  } else if ("link" in where) {
+    await nav(page).getByRole("link", { name: "Accounts", exact: true }).click();
+    await page.locator('[data-part="header-actions"]').getByRole("link", { name: where.link }).click();
+    await expect(page.getByRole("heading", { level: 1, name: where.link })).toBeVisible();
+  } else if ("flow" in where) {
+    await openSettings(page, "General");
+    await settingsModal(page).getByRole("button", { name: "Run setup", exact: true }).click();
+    await expect(page.locator('[data-part="flow-frame"], [data-part="setup-focus"]')).toBeVisible();
+  } else {
+    await nav(page)
+      .getByRole("group", { name: "From extensions" })
+      .getByRole("link", { name: where.extension, exact: true })
+      .click();
+    await expect(page.getByRole("heading", { level: 1, name: where.extension })).toBeVisible();
+  }
 }
 
 const TITLES: Record<string, string> = {
   status: "Home",
   accounts: "Accounts",
   "add-account": "Add an account",
-  routing: "Order & fallback",
+  routing: "Routing",
   usage: "Requests",
   "activity/usage": "Usage",
   settings: "General",
   setup: "Setup",
-  config: "Config",
-  system: "System",
+  config: "Remote access",
+  system: "Diagnostics",
   extensions: "Extensions",
   themes: "Themes",
   logs: "Logs",

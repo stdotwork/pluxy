@@ -214,7 +214,10 @@ test("a trace ID in the address opens that request's log, with file logging off"
   await expect(page.getByRole("complementary", { name: `Details: ${trace}` })).toContainText(
     `Trace ID: ${trace}`,
   );
-  await expect(page.locator('nav a[href="#/logs"]')).toHaveAttribute("aria-current", "page");
+  await expect(page.locator('[data-part="settings-link"][href="#/settings/diagnostics"]')).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
 });
 
 test("a trace with no log says what pluxy keeps and where to switch more on", async ({ page }) => {
@@ -225,7 +228,7 @@ test("a trace with no log says what pluxy keeps and where to switch more on", as
     "No log is kept for this request. pluxy keeps logs of its latest failed requests, and of every request only while Log every request is on.",
   );
   await detail.getByRole("link", { name: "Logging settings", exact: true }).click();
-  await expect(page).toHaveURL(/#\/config\/logging$/);
+  await expect(page).toHaveURL(/#\/settings\/logging$/);
   await expect(page.getByRole("switch", { name: "Log every request", exact: true })).toBeInViewport();
 });
 
