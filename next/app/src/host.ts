@@ -202,3 +202,85 @@ export const windowClose = (
   remember: boolean,
   kind: ClosePromptKind,
 ) => invoke<void>("window_close", { action, remember, kind });
+
+export type TailscaleState =
+  | "not_installed"
+  | "not_running"
+  | "logged_out"
+  | "needs_approval"
+  | "stopped"
+  | "starting"
+  | "running"
+  | "other_user"
+  | "unknown";
+export type TailscaleAction = "sign_in" | "reconnect" | "open_tailscale";
+export type TailscaleNext =
+  | { kind: "link"; label: string; url: string }
+  | { kind: "action"; label: string; action: TailscaleAction; consent: boolean }
+  | { kind: "command"; label: string; command: string }
+  | { kind: "refresh"; label: string };
+export interface TailscaleMachine {
+  name: string;
+  dns_name?: string;
+  ips: string[];
+  os: string;
+  online: boolean;
+}
+export interface TailscaleStatus {
+  state: TailscaleState;
+  message: string;
+  next?: TailscaleNext;
+  login_url?: string;
+  tailnet?: string;
+  magic_dns: boolean;
+  https: boolean;
+  this_machine?: TailscaleMachine;
+  peers: TailscaleMachine[];
+}
+export interface TailscaleWay {
+  url: string;
+  reach: "serve" | "direct";
+  remote_management: boolean;
+}
+export interface TailscalePluxy {
+  name: string;
+  dns_name?: string;
+  os: string;
+  ways: TailscaleWay[];
+}
+export interface TailscaleDiscovery {
+  state: TailscaleState;
+  message: string;
+  next?: TailscaleNext;
+  machines: TailscalePluxy[];
+  checked: number;
+  online: number;
+  complete: boolean;
+}
+export type TailscaleProblemCode =
+  | Exclude<TailscaleState, "running">
+  | "not_operator"
+  | "no_app"
+  | "changed"
+  | "no_answer"
+  | "tailscale_refused"
+  | "refused";
+export interface TailscaleProblem {
+  code: TailscaleProblemCode;
+  message: string;
+  next?: TailscaleNext;
+}
+export interface TailscaleActionPlan {
+  action: TailscaleAction;
+  plan?: string;
+  steps: string[];
+  commands: string[];
+  problem?: TailscaleProblem;
+  status: TailscaleStatus;
+}
+export const tailscaleStatus = () => invoke<TailscaleStatus>("tailscale_status");
+export const tailscalePluxyMachines = () => invoke<TailscaleDiscovery>("tailscale_pluxy_machines");
+export const tailscaleActionPreview = (action: TailscaleAction) =>
+  invoke<TailscaleActionPlan>("tailscale_action_preview", { action });
+export const tailscaleActionRun = (action: TailscaleAction, plan: string) =>
+  invoke<TailscaleStatus>("tailscale_action_run", { action, plan });
