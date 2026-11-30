@@ -10,7 +10,11 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	if strings.HasPrefix(os.Getenv(protocol.EnvExtensionID), "coretest/") {
+	switch id := os.Getenv(protocol.EnvExtensionID); {
+	case id == echoFakeID:
+		serveEchoFake()
+		return
+	case strings.HasPrefix(id, "coretest/"):
 		serveSettingsFake()
 		return
 	}

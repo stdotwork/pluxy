@@ -721,3 +721,62 @@ func TestApplyPayload(t *testing.T) {
 		t.Errorf("a message that is not an object or array: ApplyPayload = %s, want it as it is", got)
 	}
 }
+
+func TestUpstreamRemovesAHeaderWhoseCallValueIsEmpty(t *testing.T) {
+	for name, tc := range map[string]struct {
+		configured map[string]string
+		own        http.Header
+		want       http.Header
+	}{
+		"set by the extension": {
+			map[string]string{"anthropic-version": "", "X-Gateway-Key": "fake-gw"},
+			http.Header{"anthropic-version": {"own"}, "Anthropic-Version": {"own-too"}, "X-Own": {"kept"}},
+			http.Header{"X-Gateway-Key": {"fake-gw"}, "X-Own": {"kept"}},
+		},
+		"never set by the extension": {
+			map[string]string{"X-Trace": "", "X-Gateway-Key": "fake-gw"},
+			http.Header{"X-Own": {"kept"}},
+			http.Header{"X-Gateway-Key": {"fake-gw"}, "X-Own": {"kept"}},
+		},
+		"only removals": {
+			map[string]string{"X-Own": ""},
+			http.Header{"X-Own": {"kept?"}, "X-Other": {"kept"}},
+			http.Header{"X-Other": {"kept"}},
+		},
+		"removal in another case": {
+			map[string]string{"x-own": ""},
+			http.Header{"X-Own": {"drop"}, "X-Other": {"kept"}},
+			http.Header{"X-Other": {"kept"}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			base := &http.Transport{}
+			recorder := &recordUpstream{}
+			base.RegisterProtocol("record", recorder)
+			call := protocol.Call{Op: protocol.OpGenerate, Account: &protocol.Account{ID: "a", Headers: tc.configured}}
+			ctx, _ := withUpstreamInfo(context.Background(), call)
+			req, err := http.NewRequestWithContext(ctx, "POST", "record://upstream.test/v1/messages", strings.NewReader(`{}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header = tc.own
+			own := req.Header.Clone()
+			resp, err := Upstream(base).RoundTrip(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if got := recorder.request.Header; !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("upstream got headers %v, want %v", got, tc.want)
+			}
+			for k, v := range recorder.request.Header {
+				if len(v) == 1 && v[0] == "" {
+					t.Errorf("header %s was sent empty", k)
+				}
+			}
+			if !reflect.DeepEqual(req.Header, own) {
+				t.Errorf("the extension's request changed: %v", req.Header)
+			}
+		})
+	}
+}
