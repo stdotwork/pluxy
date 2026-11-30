@@ -60,7 +60,8 @@ keys block all of them.
   ending `_ms`.
 - **Unknown fields.** These calls refuse a field they do not know, and anything after the one JSON
   object, with 400 `invalid_request`: `POST /models/refresh`, `POST /config/validate`, `PUT /config`,
-  `PATCH /settings`, `POST /setup/apply`, `POST /setup/import`, `PUT /chains/{name}`, `PUT /theme`,
+  `PATCH /settings`, `POST /setup/apply`, `POST /setup/import`, `POST /setup/switch`,
+  `POST /setup/switch/back`, `PUT /chains/{name}`, `PUT /theme`,
   `POST /client-keys`, `PATCH /client-keys/{id}`, `POST /management-key/rotate/commit` and
   `PATCH /accounts/{id}`. The other calls that read a JSON body ignore the fields they do not know.
   `PUT /themes/{publisher}/{name}` stores any valid JSON object.
@@ -289,6 +290,8 @@ only on `POST /setup/scan`.
 | `POST /setup/apply` | `{"picks": ["pluxy/claude", ...]}`: installs and enables each pick, as `POST /packages` does with `enable` set. At least one pick is required. Replies `{"results": [{"id", "status", "package", "error"}]}`, one result per pick, `status` being `done` or `error`; one failure does not undo the others |
 | `POST /setup/done` | Ends first run: `{"first_run": false}` |
 | `POST /setup/import` | Brings a CLIProxyAPI setup on core's machine across; see [Import](#import) |
+| `POST /setup/switch` | Moves from a CLIProxyAPI setup on core's machine to pluxy: imports it, stops it and answers on its address; see [Switch from CLIProxyAPI](#switch-from-cliproxyapi) |
+| `POST /setup/switch/back` | Undoes the switch; see [Switch from CLIProxyAPI](#switch-from-cliproxyapi) |
 | `GET /setup/clients/{tool}/paste` | What to paste into a coding tool's config to point it at this core; see [Client paste text](#client-paste-text) |
 | `POST /setup/clients/{tool}/connect` | Points Claude Code or Codex on core's machine at core; see [Connect and disconnect a coding tool](#connect-and-disconnect-a-coding-tool) |
 | `POST /setup/clients/{tool}/disconnect` | Puts back what `connect` changed and removes the key it made; see [Connect and disconnect a coding tool](#connect-and-disconnect-a-coding-tool) |
@@ -305,7 +308,8 @@ only on `POST /setup/scan`.
     {"provider": "pluxy/codex", "from": "codex", "label": "Codex is signed in on this computer"}
   ],
   "imports": [
-    {"kind": "cliproxyapi", "config": "~/.cli-proxy-api/config.yaml", "auth_dir": "~/.cli-proxy-api", "accounts": 7,
+    {"kind": "cliproxyapi", "config": "~/cliproxyapi/config.yaml", "auth_dir": "~/.cli-proxy-api", "accounts": 7,
+     "address": "127.0.0.1:8317", "running": {"pid": 4242, "unit": "cliproxyapi.service"},
      "last_import": {"at": "2026-11-20T08:30:05Z", "brought": 31, "changed": 3, "not_brought": 6}}
   ],
   "core": {"listen": "127.0.0.1:8317", "reachable_from_network": false}
@@ -333,6 +337,16 @@ both are left out when false.
   settings, so it cannot say whether they point at this core, and it has no paste text for them.
 
 `sign_ins` only says a sign-in exists; core reads no token from it.
+
+`imports` lists the CLIProxyAPI setups of the user core runs as: those a running CLIProxyAPI program
+uses (its `-config`, or `config.yaml` in its working folder), those a user service in
+`~/.config/systemd/user` starts, EasyCLIProxyAPI's folder named by its start-at-login entry, and
+`~/cliproxyapi`, `~/CLIProxyAPI` and `~/.cli-proxy-api`. Only a config inside the user's home folder
+counts. `address` is where that setup answers by its config (`:8317` is every network address).
+`running` is there while a CLIProxyAPI program runs that setup, read again at each `GET /setup`:
+its `pid`, the systemd `unit` it runs in (`system` when that is a system service) or the desktop
+`app` that started it. `switched` is there while pluxy has taken that setup's place (`POST
+/setup/switch`): `at`, `address` and `before`, the address pluxy answered on before.
 
 An import's `last_import` is there once core has brought that setup across (`POST /setup/import`
 without `dry_run`): `at`, the time the last such import ended, and `brought`, `changed` and
@@ -470,6 +484,76 @@ A key is named by its path in the file (`server.port`); a list is one key; a pro
 is one key (`api-keys.codex[0]`) whose row names the accounts it became. Every `not_brought` row says
 why. `needs` lists the provider packages the imported accounts need that core has not installed; core
 installs nothing by itself.
+
+### Switch from CLIProxyAPI
+
+`POST /setup/switch` with `{"config": "<path>", "auth_dir": "<path>", "dry_run": true}` moves the
+tools set up for a CLIProxyAPI setup on core's machine to pluxy without changing them. The config
+must be inside the home folder of the user core runs as. In order, core:
+
+1. checks the setup, as a dry-run `POST /setup/import` does;
+2. installs and enables the provider packages the imported accounts need (a package no registry
+   offers is skipped, and its accounts stay unused);
+3. stops the CLIProxyAPI program that runs with that config: a user service is stopped and kept from
+   starting at login, any other program is sent SIGTERM (SIGKILL after 10 seconds) once core has
+   checked that the process ID still belongs to the program it found. Core stops nothing else. A
+   user service for the config that is not running is still kept from starting at login;
+4. imports the setup, as `POST /setup/import` does, now that CLIProxyAPI no longer renews its
+   sign-ins;
+5. starts answering on the setup's address, as its config says (an empty host is every network
+   address), without a restart: the address core answered on keeps working until core restarts. Core
+   writes the address to `listen` in its config file, so it answers there after a restart too;
+6. turns on again the accounts a switch back turned off, each first taking the sign-in from its auth
+   file when CLIProxyAPI renewed it in the meantime.
+
+An account shares a sign-in with CLIProxyAPI when it has the ID the import gives an auth file
+(Claude, Codex, xAI, Antigravity and Kimi logins, and a Codex file's sign-in with ChatGPT part) and
+the same tokens, or when a switch back turned it off. An account with the same ID but another
+sign-in is left alone, and `advice` says so; so is an account a switch back turned off whose auth
+file no longer holds its sign-in.
+
+The reply:
+
+```json
+{
+  "dry_run": false,
+  "done": true,
+  "address": "127.0.0.1:8317",
+  "import": {"dry_run": false, "brought": [], "changed": [], "not_brought": [], "needs": []},
+  "steps": [{"what": "import", "status": "done", "detail": "13 brought, 2 set differently, 3 left out"},
+            {"what": "stop CLIProxyAPI", "status": "done", "detail": "the user service cliproxyapi.service (PID 4242), which is also kept from starting at login"},
+            {"what": "answer on 127.0.0.1:8317", "status": "done", "detail": "where CLIProxyAPI answered, so tools set up for it reach pluxy"}],
+  "advice": ["pluxy stops when this computer restarts. To keep it running, turn on \"Keep pluxy running when the app is closed\" under Where pluxy runs in the desktop app, or run: pluxy service install"]
+}
+```
+
+A step's `status` is `done`, `would` (a dry run), `skipped`, `failed` or `undone`. When a step
+fails, core puts back what the switch changed (it starts CLIProxyAPI again, stops answering on its
+address and turns off the imported accounts that share a sign-in with it; the rest of the import
+stays), the reply is still 200 with `done` false, and the failed and undone steps say what
+happened. `advice` holds what the person should still do, such as turning off a desktop app's start
+at login. A dry run changes nothing and says what each step would do.
+
+Refused with 409 `conflict`: CLIProxyAPI runs as a system service (the message gives the command
+to stop it), several programs run the same config, another program answers on the address,
+CLIProxyAPI serves HTTPS and core plain HTTP or the other way round, or pluxy already took over a
+setup; with 400 for a path that is not absolute, not a file or not inside
+the home folder. Stopping and starting CLIProxyAPI works on Linux only.
+
+`POST /setup/switch/back` with `{"dry_run": true}` undoes the switch, with the same reply: core
+first reads the auth files it will write, and stops there if one cannot be read; answers on its old
+address again (or on a free port of the same host when that one is taken) and stops answering on
+CLIProxyAPI's; turns off its accounts that share a sign-in with CLIProxyAPI, so the two never renew
+the same sign-in, and waits for renewals under way; writes the sign-ins it renewed since the switch
+into CLIProxyAPI's auth files, keeping each file's other fields and a copy of the old file in
+`state/cpa-switch-backup/`, and leaves alone a file whose sign-in changed since the switch; and
+starts CLIProxyAPI the way it ran (a desktop app's is left for the person to start) and waits up to
+15 seconds for it to answer and stay up. When it does not, `done` is false and `advice` says to
+start it. When writing an auth file fails, core takes CLIProxyAPI's address back and turns the
+accounts on again, so pluxy keeps its place until the switch back is tried again. A panel loaded over CLIProxyAPI's address loses its connection; `address` is where core answers now.
+409 `conflict` when pluxy has not taken over a setup. Core keeps the switch in
+`state/cpa-switch.json` until it is undone, and the accounts a switch back turned off in
+`state/cpa-switch-back.json`.
 
 ## Packages and registries
 

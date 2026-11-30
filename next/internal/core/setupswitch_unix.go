@@ -1,0 +1,191 @@
+//go:build !windows
+
+package core
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/cpa"
+	"github.com/stdotwork/pluxy/next/internal/service"
+)
+
+const (
+	cpaStopWait    = 10 * time.Second
+	cpaStartWait   = 15 * time.Second
+	cpaStartSettle = time.Second
+)
+
+type systemCPA struct{}
+
+func (systemCPA) userSystemctl(ctx context.Context, args ...string) (string, error) {
+	sd, err := service.New(os.Getenv)
+	if err != nil {
+		return "", err
+	}
+	out, err := sd.Run(ctx, "systemctl", append([]string{"--user"}, args...)...)
+	return strings.TrimSpace(string(out)), err
+}
+
+func (s systemCPA) stop(ctx context.Context, env cpa.Env, r *cpa.Runner) (cpaStart, error) {
+	if r.Unit != "" {
+		enabled, _ := s.userSystemctl(ctx, "is-enabled", r.Unit)
+		if _, err := s.userSystemctl(ctx, "stop", r.Unit); err != nil {
+			return cpaStart{}, err
+		}
+		st := cpaStart{Unit: r.Unit}
+		if enabled == "enabled" {
+			if _, err := s.userSystemctl(ctx, "disable", r.Unit); err != nil {
+				_, _ = s.userSystemctl(ctx, "start", r.Unit)
+				return cpaStart{}, err
+			}
+			st.WasEnabled = true
+		}
+		return st, nil
+	}
+	p, err := os.FindProcess(r.PID)
+	if err != nil {
+		return cpaStart{}, err
+	}
+	defer p.Release()
+	if !cpa.Same(env, r) {
+		return cpaStart{}, fmt.Errorf("PID %d is no longer the CLIProxyAPI pluxy found; look again, then switch", r.PID)
+	}
+	st := cpaStart{Exe: r.Exe, Args: r.Args, Cwd: r.Cwd, App: r.App}
+	if err := p.Signal(syscall.SIGTERM); errors.Is(err, os.ErrProcessDone) {
+		return st, nil
+	} else if err != nil {
+		return cpaStart{}, fmt.Errorf("stopping PID %d: %w", r.PID, err)
+	}
+	return st, waitForExit(ctx, p, r.PID)
+}
+
+func waitForExit(ctx context.Context, p *os.Process, pid int) error {
+	for _, next := range []os.Signal{syscall.SIGKILL, nil} {
+		deadline := time.Now().Add(cpaStopWait)
+		for time.Now().Before(deadline) {
+			if errors.Is(p.Signal(syscall.Signal(0)), os.ErrProcessDone) {
+				return nil
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+		if next != nil {
+			_ = p.Signal(next)
+		}
+	}
+	return fmt.Errorf("PID %d did not stop", pid)
+}
+
+func (s systemCPA) start(ctx context.Context, st cpaStart, logs, addr string) error {
+	if st.App != "" {
+		return errAppStart
+	}
+	if st.Unit != "" && st.WasEnabled {
+		if _, err := s.userSystemctl(ctx, "enable", st.Unit); err != nil {
+			return err
+		}
+	}
+	switch {
+	case st.Exe != "":
+		return startProcess(ctx, st, logs, addr)
+	case st.Unit == "" || st.Idle:
+		return nil
+	}
+	if _, err := s.userSystemctl(ctx, "start", st.Unit); err != nil {
+		return err
+	}
+	return waitForAnswer(ctx, addr, func() error {
+		if state, _ := s.userSystemctl(ctx, "is-active", st.Unit); state != "active" && state != "activating" && state != "reloading" {
+			return fmt.Errorf("the user service %s is %s; see: journalctl --user -u %s", st.Unit, state, st.Unit)
+		}
+		return nil
+	})
+}
+
+func startProcess(ctx context.Context, st cpaStart, logs, addr string) error {
+	if err := os.MkdirAll(logs, 0o700); err != nil {
+		return err
+	}
+	logPath := filepath.Join(logs, "cliproxyapi.log")
+	out, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+	cmd := exec.Command(st.Exe, st.Args...)
+	cmd.Dir = st.Cwd
+	cmd.Stdout, cmd.Stderr = out, out
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	exited := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(exited)
+	}()
+	stopped := fmt.Errorf("CLIProxyAPI started and stopped again; see %s", logPath)
+	return waitForAnswer(ctx, addr, func() error {
+		select {
+		case <-exited:
+			return stopped
+		case <-time.After(cpaStartSettle):
+			return nil
+		}
+	})
+}
+
+func waitForAnswer(ctx context.Context, addr string, alive func() error) error {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return err
+	}
+	if everyHost(host) {
+		host = "127.0.0.1"
+	}
+	target := net.JoinHostPort(host, port)
+	deadline := time.Now().Add(cpaStartWait)
+	for {
+		if conn, err := net.DialTimeout("tcp", target, time.Second); err == nil {
+			conn.Close()
+			return alive()
+		}
+		if err := alive(); err != nil {
+			return err
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("CLIProxyAPI started, but nothing answers on %s after %s", target, cpaStartWait)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
+
+func (c *Core) runsAsService() bool {
+	sd, err := service.New(os.Getenv)
+	if err != nil {
+		return false
+	}
+	u, found, err := sd.ReadUnit()
+	if err != nil || !found {
+		return false
+	}
+	a, errA := filepath.Abs(u.Config)
+	b, errB := filepath.Abs(c.opts.ConfigPath)
+	return errA == nil && errB == nil && a == b
+}

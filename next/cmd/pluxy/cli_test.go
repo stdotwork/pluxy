@@ -304,7 +304,7 @@ func TestFindCore(t *testing.T) {
 
 func TestCLISetupImportsTable(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"first_run":false,"scanning":false,"scanned_at":"2026-11-19T12:00:00Z","found":{"clients":[],"sign_ins":[],"imports":[{"kind":"cliproxyapi","config":"~/.cli-proxy-api/config.yaml","auth_dir":"~/.cli-proxy-api","accounts":3,"last_import":{"at":"2026-11-20T08:30:05Z","brought":4,"changed":2,"not_brought":2}},{"kind":"cliproxyapi","config":"~/other/config.yaml","auth_dir":"~/other","accounts":1}],"core":{"listen":"127.0.0.1:8317","reachable_from_network":false}},"picks":[]}`))
+		w.Write([]byte(`{"first_run":false,"scanning":false,"scanned_at":"2026-11-19T12:00:00Z","found":{"clients":[],"sign_ins":[],"imports":[{"kind":"cliproxyapi","config":"~/.cli-proxy-api/config.yaml","auth_dir":"~/.cli-proxy-api","accounts":3,"address":"127.0.0.1:8317","last_import":{"at":"2026-11-20T08:30:05Z","brought":4,"changed":2,"not_brought":2},"switched":{"at":"2026-11-20T08:31:00Z","address":"127.0.0.1:8317","before":"127.0.0.1:8400"}},{"kind":"cliproxyapi","config":"~/other/config.yaml","auth_dir":"~/other","accounts":1,"address":":8318","running":{"pid":42,"unit":"cliproxyapi.service"}}],"core":{"listen":"127.0.0.1:8317","reachable_from_network":false}},"picks":[]}`))
 	}))
 	defer srv.Close()
 	env := func(k string) string {
@@ -315,9 +315,9 @@ func TestCLISetupImportsTable(t *testing.T) {
 		t.Fatalf("setup: code=%d err=%q", code, errOut.String())
 	}
 	want := "Imports:\n" +
-		"KIND         CONFIG                        AUTH DIR          ACCOUNTS  BROUGHT ACROSS\n" +
-		"cliproxyapi  ~/.cli-proxy-api/config.yaml  ~/.cli-proxy-api  3         2026-11-20T08:30:05Z\n" +
-		"cliproxyapi  ~/other/config.yaml           ~/other           1         no\n"
+		"KIND         CONFIG                        AUTH DIR          ACCOUNTS  ADDRESS         RUNNING                       BROUGHT ACROSS        SWITCHED\n" +
+		"cliproxyapi  ~/.cli-proxy-api/config.yaml  ~/.cli-proxy-api  3         127.0.0.1:8317  no                            2026-11-20T08:30:05Z  2026-11-20T08:31:00Z\n" +
+		"cliproxyapi  ~/other/config.yaml           ~/other           1         :8318           PID 42 (cliproxyapi.service)  no                    no\n"
 	if !strings.Contains(out.String(), want) {
 		t.Fatalf("setup printed:\n%s\nwant it to hold:\n%s", out.String(), want)
 	}
