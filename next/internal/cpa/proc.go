@@ -74,7 +74,7 @@ func readProcess(procRoot string, pid int, dir string) (process, bool) {
 		config = filepath.Join(cwd, config)
 	}
 	p := process{
-		Runner: Runner{PID: pid, Exe: exe, Args: argv[1:], Cwd: cwd},
+		Runner: Runner{PID: pid, Exe: exe, Args: argv[1:], Cwd: cwd, Started: startTime(dir)},
 		config: filepath.Clean(config),
 		found:  foundProcess,
 	}
@@ -144,17 +144,39 @@ func cgroupUnit(dir string) (unit string, system bool) {
 	return "", false
 }
 
-func parentName(procRoot, dir string) string {
+func statFields(dir string) []string {
 	b, err := os.ReadFile(filepath.Join(dir, "stat"))
 	if err != nil {
-		return ""
+		return nil
 	}
 	s := string(b)
 	end := strings.LastIndex(s, ")")
 	if end < 0 {
-		return ""
+		return nil
 	}
-	fields := strings.Fields(s[end+1:])
+	return strings.Fields(s[end+1:])
+}
+
+func startTime(dir string) uint64 {
+	fields := statFields(dir)
+	if len(fields) < 20 {
+		return 0
+	}
+	n, _ := strconv.ParseUint(fields[19], 10, 64)
+	return n
+}
+
+func Same(env Env, r *Runner) bool {
+	dir := filepath.Join(env.Proc, strconv.Itoa(r.PID))
+	exe, err := os.Readlink(filepath.Join(dir, "exe"))
+	if err != nil || strings.TrimSuffix(exe, " (deleted)") != r.Exe || !ownedBy(dir, env.UID) {
+		return false
+	}
+	return r.Started != 0 && startTime(dir) == r.Started
+}
+
+func parentName(procRoot, dir string) string {
+	fields := statFields(dir)
 	if len(fields) < 2 {
 		return ""
 	}

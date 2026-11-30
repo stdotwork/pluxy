@@ -90,16 +90,21 @@ func splitWords(s string) []string {
 	return words
 }
 
-func userUnitConfigs(home string) []string {
+type starter struct {
+	name   string
+	config string
+}
+
+func userUnitConfigs(home string) []starter {
 	files, _ := filepath.Glob(filepath.Join(home, ".config", "systemd", "user", "*.service"))
-	var out []string
+	var out []starter
 	for _, file := range files {
 		text, ok := readSmall(file)
 		if !ok {
 			continue
 		}
 		if path, ok := unitConfig(home, text); ok {
-			out = append(out, path)
+			out = append(out, starter{filepath.Base(file), path})
 		}
 	}
 	return out
@@ -156,9 +161,9 @@ func unitDir(home, value string) string {
 	}
 }
 
-func autostartConfigs(home string) []string {
+func autostartConfigs(home string) []starter {
 	files, _ := filepath.Glob(filepath.Join(home, ".config", "autostart", "*.desktop"))
-	var out []string
+	var out []starter
 	for _, file := range files {
 		text, ok := readSmall(file)
 		if !ok {
@@ -170,7 +175,7 @@ func autostartConfigs(home string) []string {
 			}
 			words := splitWords(kv.value)
 			if len(words) > 0 && filepath.IsAbs(words[0]) && strings.Contains(strings.ToLower(filepath.Base(words[0])), "easycli") {
-				out = append(out, filepath.Join(filepath.Dir(words[0]), "cpa-core", "config.yaml"))
+				out = append(out, starter{file, filepath.Join(filepath.Dir(words[0]), "cpa-core", "config.yaml")})
 			}
 			break
 		}
