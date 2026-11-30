@@ -503,13 +503,9 @@ func run(configPath string, byRule, safeMode bool, watch time.Duration, bundled 
 	}
 
 	errc := make(chan error, 2)
-	go func() {
-		if tlsConfig != nil {
-			errc <- srv.ServeTLS(ln, "", "")
-			return
-		}
-		errc <- srv.Serve(ln)
-	}()
+	listeners := newListenerSet(srv, tlsConfig != nil, errc)
+	listeners.serve(ln)
+	c.SetListeners(listeners)
 	go func() { errc <- pagesSrv.Serve(pagesLn) }()
 	select {
 	case err := <-errc:

@@ -257,6 +257,11 @@ func (x *invocation) nextStep(s management.Setup) {
 		return
 	}
 	line := func() string {
+		for _, im := range s.Found.Imports {
+			if im.Kind == "cliproxyapi" && im.Switched == nil && im.LastImport == nil {
+				return fmt.Sprintf("pluxy switch cpa %s brings that CLIProxyAPI setup across and takes its place on %s, so the tools set up for it keep working (add --dry-run to see the plan first).", im.Config, im.Address)
+			}
+		}
 		if todo := suggestedUninstalled(s.Picks); len(todo) > 0 {
 			return fmt.Sprintf("pluxy setup apply --yes installs what core suggests (%s).", strings.Join(todo, ", "))
 		}
@@ -361,13 +366,24 @@ func printSetup(x *invocation, s management.Setup) {
 	}
 	if len(s.Found.Imports) > 0 {
 		x.printf("\nImports:\n")
-		rows := [][]string{{"KIND", "CONFIG", "AUTH DIR", "ACCOUNTS", "BROUGHT ACROSS"}}
+		rows := [][]string{{"KIND", "CONFIG", "AUTH DIR", "ACCOUNTS", "ADDRESS", "RUNNING", "BROUGHT ACROSS", "SWITCHED"}}
 		for _, im := range s.Found.Imports {
-			brought := "no"
+			brought, switched, running := "no", "no", "no"
 			if im.LastImport != nil {
 				brought = im.LastImport.At.UTC().Format("2006-01-02T15:04:05Z")
 			}
-			rows = append(rows, []string{im.Kind, im.Config, im.AuthDir, fmt.Sprintf("%d", im.Accounts), brought})
+			if im.Switched != nil {
+				switched = im.Switched.At.UTC().Format("2006-01-02T15:04:05Z")
+			}
+			if r := im.Running; r != nil {
+				running = fmt.Sprintf("PID %d", r.PID)
+				if r.Unit != "" {
+					running += " (" + r.Unit + ")"
+				} else if r.App != "" {
+					running += " (" + r.App + ")"
+				}
+			}
+			rows = append(rows, []string{im.Kind, im.Config, im.AuthDir, fmt.Sprintf("%d", im.Accounts), dash(im.Address), running, brought, switched})
 		}
 		x.table(rows)
 	}
@@ -446,42 +462,45 @@ func runImportCPA(x *invocation) error {
 	}
 	var r management.ImportReport
 	req := management.SetupImportRequest{Config: cfg, AuthDir: dir, DryRun: x.opts.dryRun}
-	err = x.call(http.MethodPost, "/setup/import", nil, req, &r, func() {
-		if r.DryRun {
-			x.printf("Dry run: nothing was written.\n")
-		}
-		x.printf("\nBrought (%d):\n", len(r.Brought))
-		rows := [][]string{{"WHAT", "NAME", "AS"}}
-		for _, b := range r.Brought {
-			rows = append(rows, []string{b.What, dash(b.Name), dash(b.As)})
-		}
-		x.table(rows)
-		x.printf("\nChanged (%d):\n", len(r.Changed))
-		rows = [][]string{{"WHAT", "NAME", "AS", "FROM", "TO", "WHY", "KEEP WITH"}}
-		for _, c := range r.Changed {
-			rows = append(rows, []string{c.What, dash(c.Name), dash(c.As), dash(c.From), dash(c.To), dash(c.Why), dash(c.KeepWith)})
-		}
-		x.table(rows)
-		x.printf("\nNot brought (%d):\n", len(r.NotBrought))
-		rows = [][]string{{"WHAT", "NAME", "WHY"}}
-		for _, n := range r.NotBrought {
-			rows = append(rows, []string{n.What, dash(n.Name), dash(n.Why)})
-		}
-		x.table(rows)
-		if len(r.Needs) > 0 {
-			x.printf("\nNeeds (install with pluxy ext install <pick>):\n")
-			rows = [][]string{{"PICK", "WHY"}}
-			for _, n := range r.Needs {
-				rows = append(rows, []string{n.Pick, n.Why})
-			}
-			x.table(rows)
-		}
-	})
+	err = x.call(http.MethodPost, "/setup/import", nil, req, &r, func() { printImportReport(x, r) })
 	var ae *management.APIError
 	if errors.As(err, &ae) && ae.Status == http.StatusBadRequest && ae.Code != "" {
 		return unreadableError{api: ae}
 	}
 	return err
+}
+
+func printImportReport(x *invocation, r management.ImportReport) {
+	if r.DryRun {
+		x.printf("Dry run: nothing was written.\n")
+	}
+	x.printf("\nBrought (%d):\n", len(r.Brought))
+	rows := [][]string{{"WHAT", "NAME", "AS"}}
+	for _, b := range r.Brought {
+		rows = append(rows, []string{b.What, dash(b.Name), dash(b.As)})
+	}
+	x.table(rows)
+	x.printf("\nChanged (%d):\n", len(r.Changed))
+	rows = [][]string{{"WHAT", "NAME", "AS", "FROM", "TO", "WHY", "KEEP WITH"}}
+	for _, c := range r.Changed {
+		rows = append(rows, []string{c.What, dash(c.Name), dash(c.As), dash(c.From), dash(c.To), dash(c.Why), dash(c.KeepWith)})
+	}
+	x.table(rows)
+	x.printf("\nNot brought (%d):\n", len(r.NotBrought))
+	rows = [][]string{{"WHAT", "NAME", "WHY"}}
+	for _, n := range r.NotBrought {
+		rows = append(rows, []string{n.What, dash(n.Name), dash(n.Why)})
+	}
+	x.table(rows)
+	if len(r.Needs) > 0 {
+		x.printf("\nNeeds (install with pluxy ext install <pick>):\n")
+		rows = [][]string{{"PICK", "WHY"}}
+		for _, n := range r.Needs {
+			rows = append(rows, []string{n.Pick, n.Why})
+		}
+		x.table(rows)
+	}
+
 }
 
 type unreadableError struct {

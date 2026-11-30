@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -328,9 +329,13 @@ var probePackage = pkg{
 }
 
 func writeCPASetup(home string) error {
+	port, err := freeCPAPort()
+	if err != nil {
+		return err
+	}
 	dir := filepath.Join(home, ".cli-proxy-api")
 	files := map[string]string{
-		"config.yaml": "port: 8317\napi-keys: [fake-cpa-client-key]\nauth-dir: auths\ndebug: on\n",
+		"config.yaml": fmt.Sprintf("host: 127.0.0.1\nport: %d\napi-keys: [fake-cpa-client-key]\nauth-dir: auths\ndebug: on\n", port),
 		filepath.Join("auths", "claude-work.json"): `{"type": "claude", "access_token": "fake-claude-work"}`,
 		filepath.Join("auths", "claude-home.json"): `{"type": "claude", "access_token": "fake-claude-home"}`,
 		filepath.Join("auths", "qwen-a.json"):      `{"type": "qwen", "access_token": "fake-qwen"}`,
@@ -344,6 +349,23 @@ func writeCPASetup(home string) error {
 		}
 	}
 	return nil
+}
+
+func freeCPAPort() (int, error) {
+	for range 10 {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			return 0, err
+		}
+		port := ln.Addr().(*net.TCPAddr).Port
+		if err := ln.Close(); err != nil {
+			return 0, err
+		}
+		if port != 8317 {
+			return port, nil
+		}
+	}
+	return 0, errors.New("no free port for the CLIProxyAPI setup")
 }
 
 var firstRunPackage = pkg{

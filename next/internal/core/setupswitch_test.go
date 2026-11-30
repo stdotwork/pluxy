@@ -1,0 +1,1025 @@
+package core
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/cpa"
+	"github.com/stdotwork/pluxy/next/management"
+)
+
+const (
+	switchMgmtKey  = "fake-mgmt-key"
+	cpaClientKey   = "fake-cpa-client-key"
+	switchLoginOld = "fake-access-old"
+)
+
+type fakeListeners struct {
+	mu     sync.Mutex
+	addrs  []string
+	open   map[string]net.Listener
+	refuse error
+	health int
+	listen []string
+	closed []string
+}
+
+func newFakeListeners(t *testing.T, original string) *fakeListeners {
+	t.Helper()
+	l := &fakeListeners{addrs: []string{original}, open: map[string]net.Listener{}, health: http.StatusOK}
+	t.Cleanup(func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		for _, ln := range l.open {
+			ln.Close()
+		}
+	})
+	return l
+}
+
+func (l *fakeListeners) Listen(addr string) (string, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.listen = append(l.listen, addr)
+	if l.refuse != nil {
+		return "", l.refuse
+	}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return "", err
+	}
+	status := l.health
+	go func() {
+		_ = (&http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(status) })}).Serve(ln)
+	}()
+	bound := ln.Addr().String()
+	l.open[bound] = ln
+	l.addrs = append(l.addrs, bound)
+	return bound, nil
+}
+
+func (l *fakeListeners) Close(bound string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.closed = append(l.closed, bound)
+	if !slices.Contains(l.addrs, bound) {
+		return fmt.Errorf("not open: %s", bound)
+	}
+	l.addrs = slices.DeleteFunc(l.addrs, func(a string) bool { return a == bound })
+	if ln, ok := l.open[bound]; ok {
+		delete(l.open, bound)
+		return ln.Close()
+	}
+	return nil
+}
+
+func (l *fakeListeners) Addrs() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.addrs)
+}
+
+func (l *fakeListeners) listened() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.listen)
+}
+
+func (l *fakeListeners) closedAddrs() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.closed)
+}
+
+type fakeCPAControl struct {
+	mu        sync.Mutex
+	calls     []string
+	stopped   []cpaStart
+	started   []cpaStart
+	stopErr   error
+	afterStop func(r *cpa.Runner)
+}
+
+func (f *fakeCPAControl) stop(_ context.Context, r *cpa.Runner) (cpaStart, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, "stop")
+	if f.stopErr != nil {
+		return cpaStart{}, f.stopErr
+	}
+	s := cpaStart{Exe: r.Exe, Args: r.Args, Cwd: r.Cwd}
+	f.stopped = append(f.stopped, s)
+	if f.afterStop != nil {
+		f.afterStop(r)
+	}
+	return s, nil
+}
+
+func (f *fakeCPAControl) start(_ context.Context, s cpaStart, _ string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, "start")
+	f.started = append(f.started, s)
+	return nil
+}
+
+func (f *fakeCPAControl) callList() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.calls)
+}
+
+type switchEnv struct {
+	t          *testing.T
+	home       string
+	proc       string
+	cpaDir     string
+	cpaConfig  string
+	authDir    string
+	cpaAddr    string
+	coreConfig string
+	coreListen string
+	c          *Core
+	ln         *fakeListeners
+	ctl        *fakeCPAControl
+}
+
+func freeLoopbackAddr(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	return ln.Addr().String()
+}
+
+type fakeProcess struct {
+	pid    int
+	exe    string
+	argv   []string
+	cwd    string
+	cgroup string
+}
+
+func (e *switchEnv) addProcess(p fakeProcess) {
+	e.t.Helper()
+	dir := filepath.Join(e.proc, strconv.Itoa(p.pid))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		e.t.Fatal(err)
+	}
+	for name, target := range map[string]string{"exe": p.exe, "cwd": p.cwd} {
+		if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
+			e.t.Fatal(err)
+		}
+	}
+	uid := os.Getuid()
+	for name, body := range map[string]string{
+		"cmdline": strings.Join(p.argv, "\x00") + "\x00",
+		"cgroup":  p.cgroup,
+		"stat":    fmt.Sprintf("%d (cli-proxy-api) S 1 1 1 0 -1\n", p.pid),
+		"status":  fmt.Sprintf("Name:\tx\nUid:\t%d\t%d\t%d\t%d\n", uid, uid, uid, uid),
+	} {
+		writeTestFile(e.t, filepath.Join(dir, name), body)
+	}
+}
+
+func (e *switchEnv) runner(pid int) {
+	e.t.Helper()
+	e.addProcess(fakeProcess{pid: pid, exe: filepath.Join(e.cpaDir, "cli-proxy-api"),
+		argv: []string{filepath.Join(e.cpaDir, "cli-proxy-api"), "-config", e.cpaConfig}, cwd: e.cpaDir})
+}
+
+func (e *switchEnv) removeProcess(pid int) {
+	e.t.Helper()
+	if err := os.RemoveAll(filepath.Join(e.proc, strconv.Itoa(pid))); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func claudeAuthFile(access, refresh string) string {
+	b, _ := json.Marshal(map[string]any{"type": "claude", "access_token": access, "refresh_token": refresh,
+		"email": "user@example.com", "expired": time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339),
+		"custom_key": "keep-me", "last_refresh": "2020-01-01T00:00:00Z"})
+	return string(b)
+}
+
+func newSwitchEnv(t *testing.T, cpaAddr string) *switchEnv {
+	t.Helper()
+	return newSwitchEnvOn(t, cpaAddr, "")
+}
+
+func newSwitchEnvOn(t *testing.T, cpaAddr, coreListen string) *switchEnv {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(root, "home")
+	for k, v := range homeEnv(home) {
+		t.Setenv(k, v)
+	}
+	e := &switchEnv{t: t, home: home, proc: filepath.Join(root, "proc"), cpaDir: filepath.Join(home, "cliproxyapi"),
+		authDir: filepath.Join(home, "cpa-auths")}
+	e.cpaConfig = filepath.Join(e.cpaDir, "config.yaml")
+	if cpaAddr == "" {
+		cpaAddr = freeLoopbackAddr(t)
+	}
+	e.cpaAddr = cpaAddr
+	host, port, _ := net.SplitHostPort(cpaAddr)
+	if err := os.MkdirAll(e.proc, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, e.cpaConfig, fmt.Sprintf("host: %q\nport: %s\napi-keys: [%s]\nauth-dir: %q\n", host, port, cpaClientKey, e.authDir))
+	writeTestFile(t, filepath.Join(e.authDir, "claude-a.json"), claudeAuthFile(switchLoginOld+"-a", "fake-refresh-old-a"))
+	writeTestFile(t, filepath.Join(e.authDir, "claude-b.json"), claudeAuthFile(switchLoginOld+"-b", "fake-refresh-old-b"))
+
+	e.coreListen = coreListen
+	if e.coreListen == "" {
+		e.coreListen = freeLoopbackAddr(t)
+	}
+	e.coreConfig = filepath.Join(root, "core", "config.json")
+	writeTestFile(t, e.coreConfig, `{"listen":"`+e.coreListen+`","client_keys":["fake-client-key-1"],"management_key":"`+switchMgmtKey+`"}`)
+	c, err := Start(Options{ConfigPath: e.coreConfig, SafeMode: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Stop)
+	e.c = c
+	e.ln = newFakeListeners(t, e.coreListen)
+	e.ctl = &fakeCPAControl{}
+	c.SetListeners(e.ln)
+	c.cpaCtl = e.ctl
+	c.cpaEnv = func() cpa.Env { return cpa.Env{Home: home, Proc: e.proc, UID: os.Getuid()} }
+	previous := scanProcRoot
+	scanProcRoot = e.proc
+	t.Cleanup(func() { scanProcRoot = previous })
+	return e
+}
+
+func (e *switchEnv) call(path string, body any) (int, management.SwitchReport, string) {
+	e.t.Helper()
+	b, _ := json.Marshal(body)
+	req := httptest.NewRequest(http.MethodPost, "/v0/management"+path, bytes.NewReader(b))
+	req.Header.Set("Authorization", "Bearer "+switchMgmtKey)
+	req.RemoteAddr = "127.0.0.1:12345"
+	rec := httptest.NewRecorder()
+	e.c.Management().ServeHTTP(rec, req)
+	var rep management.SwitchReport
+	_ = json.Unmarshal(rec.Body.Bytes(), &rep)
+	return rec.Code, rep, rec.Body.String()
+}
+
+func (e *switchEnv) switchCPA(dry bool) (int, management.SwitchReport, string) {
+	e.t.Helper()
+	return e.call("/setup/switch", management.SwitchRequest{Config: e.cpaConfig, DryRun: dry})
+}
+
+func (e *switchEnv) switchBack(dry bool) (int, management.SwitchReport, string) {
+	e.t.Helper()
+	return e.call("/setup/switch/back", management.SwitchBackRequest{DryRun: dry})
+}
+
+func (e *switchEnv) mustSwitch() management.SwitchReport {
+	e.t.Helper()
+	code, rep, body := e.switchCPA(false)
+	if code != http.StatusOK || !rep.Done {
+		e.t.Fatalf("switch: %d %s", code, body)
+	}
+	return rep
+}
+
+func (e *switchEnv) mustSwitchBack() management.SwitchReport {
+	e.t.Helper()
+	code, rep, body := e.switchBack(false)
+	if code != http.StatusOK || !rep.Done {
+		e.t.Fatalf("switch back: %d %s", code, body)
+	}
+	return rep
+}
+
+func (e *switchEnv) stateFile(name string) string {
+	return filepath.Join(StateDir(e.coreConfig), name)
+}
+
+func (e *switchEnv) fileListen() string {
+	e.t.Helper()
+	b, err := os.ReadFile(e.coreConfig)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	var doc struct {
+		Listen string `json:"listen"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		e.t.Fatalf("%v: %s", err, b)
+	}
+	return doc.Listen
+}
+
+func (e *switchEnv) snapshot() map[string]string {
+	e.t.Helper()
+	out := folderState(e.t, filepath.Dir(e.coreConfig))
+	for k, v := range folderState(e.t, e.cpaDir) {
+		out[k] = v
+	}
+	for k, v := range folderState(e.t, e.authDir) {
+		out[k] = v
+	}
+	return out
+}
+
+func stepOf(rep management.SwitchReport, what string) *management.SwitchStep {
+	for i := range rep.Steps {
+		if rep.Steps[i].What == what {
+			return &rep.Steps[i]
+		}
+	}
+	return nil
+}
+
+func stepStatuses(rep management.SwitchReport) []string {
+	var out []string
+	for _, s := range rep.Steps {
+		out = append(out, s.What+"="+s.Status)
+	}
+	return out
+}
+
+func assertNothingTaken(t *testing.T, e *switchEnv, before map[string]string) {
+	t.Helper()
+	if after := e.snapshot(); !mapsEqual(before, after) {
+		t.Errorf("files changed:\nbefore %v\nafter  %v", before, after)
+	}
+	if _, err := os.Stat(e.stateFile(switchFileName)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the switch record exists: %v", err)
+	}
+	if calls := e.ctl.callList(); len(calls) != 0 {
+		t.Errorf("CLIProxyAPI was touched: %v", calls)
+	}
+	if got := e.ln.listened(); len(got) != 0 {
+		t.Errorf("core listened on %v", got)
+	}
+	if got := e.c.Config().Listen; got != e.coreListen {
+		t.Errorf("core listens on %s, want %s", got, e.coreListen)
+	}
+	if slices.Contains(e.c.Config().ClientKeys, cpaClientKey) {
+		t.Errorf("the CLIProxyAPI client key came across")
+	}
+}
+
+func TestSwitchFromCPATakesItsAddress(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	e.runner(4242)
+	e.ctl.afterStop = func(*cpa.Runner) { e.removeProcess(4242) }
+
+	before := scanSetup(t, e.c, switchMgmtKey)
+	if len(before.Found.Imports) != 1 || before.Found.Imports[0].Running == nil || before.Found.Imports[0].Running.PID != 4242 ||
+		before.Found.Imports[0].Address != e.cpaAddr || before.Found.Imports[0].Switched != nil {
+		t.Fatalf("the setup before: %+v", before.Found.Imports)
+	}
+
+	rep := e.mustSwitch()
+	if rep.DryRun || rep.Address != e.cpaAddr {
+		t.Errorf("report %+v", rep)
+	}
+	for what, want := range map[string]string{
+		"import":                                 management.SwitchStepDone,
+		"stop CLIProxyAPI":                       management.SwitchStepDone,
+		"answer on " + displayAddress(e.cpaAddr): management.SwitchStepDone,
+	} {
+		if s := stepOf(rep, what); s == nil || s.Status != want {
+			t.Errorf("step %q: %+v, want status %s (all: %v)", what, s, want, stepStatuses(rep))
+		}
+	}
+	for _, s := range rep.Steps {
+		if s.Status == management.SwitchStepFailed {
+			t.Errorf("step failed: %+v", s)
+		}
+	}
+	if rep.Import == nil || len(rep.Import.Brought) == 0 {
+		t.Errorf("no import report: %+v", rep.Import)
+	}
+
+	if got := e.fileListen(); got != e.cpaAddr {
+		t.Errorf("the config file's listen is %q, want %q", got, e.cpaAddr)
+	}
+	if got := e.c.Config().Listen; got != e.cpaAddr {
+		t.Errorf("core's live listen is %q, want %q", got, e.cpaAddr)
+	}
+	if !slices.Contains(e.c.Config().ClientKeys, cpaClientKey) {
+		t.Errorf("client keys %v lack CLIProxyAPI's", e.c.Config().ClientKeys)
+	}
+	if calls := e.ctl.callList(); !slices.Equal(calls, []string{"stop"}) {
+		t.Errorf("CLIProxyAPI calls %v", calls)
+	}
+	if got := e.ln.listened(); !slices.Equal(got, []string{e.cpaAddr}) {
+		t.Errorf("core listened on %v, want [%s]", got, e.cpaAddr)
+	}
+	if !slices.Contains(e.ln.Addrs(), e.cpaAddr) || !slices.Contains(e.ln.Addrs(), e.coreListen) {
+		t.Errorf("core answers on %v", e.ln.Addrs())
+	}
+
+	b, err := os.ReadFile(e.stateFile(switchFileName))
+	if err != nil {
+		t.Fatalf("no switch record: %v", err)
+	}
+	var rec switchRecord
+	if err := json.Unmarshal(b, &rec); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Config != e.cpaConfig || rec.Address != e.cpaAddr || rec.Before != e.coreListen || rec.CPA == nil ||
+		rec.CPA.Exe != filepath.Join(e.cpaDir, "cli-proxy-api") || len(rec.Accounts) != 2 {
+		t.Errorf("record %+v", rec)
+	}
+
+	after, body := getSetup(t, e.c, switchMgmtKey)
+	if len(after.Found.Imports) != 1 {
+		t.Fatalf("setup imports: %s", body)
+	}
+	im := after.Found.Imports[0]
+	if im.Switched == nil || im.Switched.Address != e.cpaAddr || im.Switched.Before != e.coreListen || im.Running != nil || im.Address != e.cpaAddr {
+		t.Errorf("the import after the switch: %+v switched %+v", im, im.Switched)
+	}
+	if strings.Contains(body, "fake-refresh-old") || strings.Contains(body, switchLoginOld) {
+		t.Errorf("GET /setup holds a secret: %s", body)
+	}
+}
+
+func TestSwitchFromCPADryRunChangesNothing(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	e.runner(4242)
+	before := e.snapshot()
+
+	code, rep, body := e.switchCPA(true)
+	if code != http.StatusOK || !rep.DryRun || rep.Done {
+		t.Fatalf("dry run: %d %s", code, body)
+	}
+	for _, what := range []string{"import", "stop CLIProxyAPI", "answer on " + displayAddress(e.cpaAddr)} {
+		if s := stepOf(rep, what); s == nil || s.Status != management.SwitchStepWould {
+			t.Errorf("step %q: %+v (all: %v)", what, s, stepStatuses(rep))
+		}
+	}
+	assertNothingTaken(t, e, before)
+	if len(e.c.creds.Records()) != 0 {
+		t.Errorf("the dry run imported accounts")
+	}
+	if s, _ := getSetup(t, e.c, switchMgmtKey); len(s.Found.Imports) > 0 && s.Found.Imports[0].Switched != nil {
+		t.Errorf("setup says switched")
+	}
+}
+
+func TestSwitchFromCPARollsBackWhenTheAddressCannotBeTaken(t *testing.T) {
+	t.Run("refused", func(t *testing.T) {
+		e := newSwitchEnv(t, "")
+		e.runner(4242)
+		e.ln.refuse = errors.New("permission denied")
+
+		code, rep, body := e.switchCPA(false)
+		if code != http.StatusOK || rep.Done {
+			t.Fatalf("switch: %d %s", code, body)
+		}
+		if got := e.ctl.callList(); !slices.Equal(got, []string{"stop", "start"}) {
+			t.Errorf("CLIProxyAPI calls %v, want stop then start", got)
+		}
+		if len(e.ctl.stopped) != 1 || len(e.ctl.started) != 1 || !equalStart(e.ctl.stopped[0], e.ctl.started[0]) {
+			t.Errorf("started %+v, want what stop returned: %+v", e.ctl.started, e.ctl.stopped)
+		}
+		take := "answer on " + displayAddress(e.cpaAddr)
+		if s := stepOf(rep, take); s == nil || s.Status != management.SwitchStepFailed || !strings.Contains(s.Detail, "permission denied") {
+			t.Errorf("step %q: %+v (all: %v)", take, s, stepStatuses(rep))
+		}
+		if s := stepOf(rep, "start CLIProxyAPI again"); s == nil || s.Status != management.SwitchStepUndone {
+			t.Errorf("no undone start: %v", stepStatuses(rep))
+		}
+		if got := e.fileListen(); got != e.coreListen {
+			t.Errorf("the config file's listen is %q, want %q", got, e.coreListen)
+		}
+		if got := e.c.Config().Listen; got != e.coreListen {
+			t.Errorf("live listen %q", got)
+		}
+		if _, err := os.Stat(e.stateFile(switchFileName)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("record exists: %v", err)
+		}
+		if got := e.ln.Addrs(); !slices.Equal(got, []string{e.coreListen}) {
+			t.Errorf("core answers on %v", got)
+		}
+	})
+
+	t.Run("a listener that does not answer is closed", func(t *testing.T) {
+		e := newSwitchEnv(t, "")
+		e.runner(4242)
+		e.ln.health = http.StatusInternalServerError
+
+		code, rep, body := e.switchCPA(false)
+		if code != http.StatusOK || rep.Done {
+			t.Fatalf("switch: %d %s", code, body)
+		}
+		if got := e.ctl.callList(); !slices.Equal(got, []string{"stop", "start"}) {
+			t.Errorf("CLIProxyAPI calls %v", got)
+		}
+		if got := e.ln.closedAddrs(); !slices.Equal(got, []string{e.cpaAddr}) {
+			t.Errorf("closed %v, want [%s]", got, e.cpaAddr)
+		}
+		if got := e.ln.Addrs(); !slices.Equal(got, []string{e.coreListen}) {
+			t.Errorf("core answers on %v", got)
+		}
+		take := "answer on " + displayAddress(e.cpaAddr)
+		if s := stepOf(rep, take); s == nil || s.Status != management.SwitchStepFailed {
+			t.Errorf("step %q: %+v", take, s)
+		}
+		if got := e.fileListen(); got != e.coreListen {
+			t.Errorf("the config file's listen is %q, want %q", got, e.coreListen)
+		}
+		if got := e.c.Config().Listen; got != e.coreListen {
+			t.Errorf("core's live listen stayed %q after the rollback, want %q", got, e.coreListen)
+		}
+		if _, err := os.Stat(e.stateFile(switchFileName)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("record exists: %v", err)
+		}
+	})
+}
+
+func equalStart(a, b cpaStart) bool {
+	return a.Unit == b.Unit && a.WasEnabled == b.WasEnabled && a.Exe == b.Exe && slices.Equal(a.Args, b.Args) && a.Cwd == b.Cwd && a.App == b.App
+}
+
+func TestSwitchFromCPAStopFailureTakesNothing(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	e.runner(4242)
+	e.ctl.stopErr = errors.New("PID 4242 did not stop")
+	code, rep, body := e.switchCPA(false)
+	if code != http.StatusOK || rep.Done {
+		t.Fatalf("switch: %d %s", code, body)
+	}
+	if s := stepOf(rep, "stop CLIProxyAPI"); s == nil || s.Status != management.SwitchStepFailed {
+		t.Errorf("steps %v", stepStatuses(rep))
+	}
+	if got := e.ctl.callList(); !slices.Equal(got, []string{"stop"}) {
+		t.Errorf("calls %v", got)
+	}
+	if got := e.ln.listened(); len(got) != 0 {
+		t.Errorf("core listened on %v", got)
+	}
+	if _, err := os.Stat(e.stateFile(switchFileName)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("record exists: %v", err)
+	}
+}
+
+func TestSwitchRefusals(t *testing.T) {
+	t.Run("a system service runs it", func(t *testing.T) {
+		e := newSwitchEnv(t, "")
+		e.addProcess(fakeProcess{pid: 300, exe: filepath.Join(e.cpaDir, "cli-proxy-api"),
+			argv: []string{filepath.Join(e.cpaDir, "cli-proxy-api"), "-config", e.cpaConfig}, cwd: e.cpaDir,
+			cgroup: "0::/system.slice/cliproxyapi.service\n"})
+		before := e.snapshot()
+		code, _, body := e.switchCPA(false)
+		if code != http.StatusConflict || !strings.Contains(body, "sudo systemctl disable --now cliproxyapi.service") {
+			t.Errorf("%d %s", code, body)
+		}
+		assertNothingTaken(t, e, before)
+	})
+	t.Run("two programs run it", func(t *testing.T) {
+		e := newSwitchEnv(t, "")
+		e.runner(300)
+		e.runner(301)
+		before := e.snapshot()
+		code, _, body := e.switchCPA(false)
+		if code != http.StatusConflict || !strings.Contains(body, "2 programs run CLIProxyAPI") {
+			t.Errorf("%d %s", code, body)
+		}
+		assertNothingTaken(t, e, before)
+	})
+	t.Run("already switched", func(t *testing.T) {
+		e := newSwitchEnv(t, "")
+		e.runner(4242)
+		e.ctl.afterStop = func(*cpa.Runner) { e.removeProcess(4242) }
+		e.mustSwitch()
+		record, _ := os.ReadFile(e.stateFile(switchFileName))
+		code, _, body := e.switchCPA(false)
+		if code != http.StatusConflict || !strings.Contains(body, "already took over") || !strings.Contains(body, "switch back first") {
+			t.Errorf("%d %s", code, body)
+		}
+		if again, _ := os.ReadFile(e.stateFile(switchFileName)); !bytes.Equal(record, again) {
+			t.Errorf("the record changed")
+		}
+		if got := e.ctl.callList(); !slices.Equal(got, []string{"stop"}) {
+			t.Errorf("calls %v", got)
+		}
+	})
+	t.Run("a config outside the home folder", func(t *testing.T) {
+		e := newSwitchEnv(t, "")
+		outside := filepath.Join(t.TempDir(), "config.yaml")
+		writeTestFile(t, outside, "port: 19999\n")
+		before := e.snapshot()
+		code, _, body := e.call("/setup/switch", management.SwitchRequest{Config: outside})
+		if code != http.StatusBadRequest || !strings.Contains(body, "not inside the home folder") {
+			t.Errorf("%d %s", code, body)
+		}
+		assertNothingTaken(t, e, before)
+	})
+	t.Run("a config that is not named", func(t *testing.T) {
+		e := newSwitchEnv(t, "")
+		code, _, body := e.call("/setup/switch", management.SwitchRequest{})
+		if code != http.StatusBadRequest {
+			t.Errorf("%d %s", code, body)
+		}
+	})
+	t.Run("switch back with nothing switched", func(t *testing.T) {
+		e := newSwitchEnv(t, "")
+		before := e.snapshot()
+		code, _, body := e.switchBack(false)
+		if code != http.StatusConflict || !strings.Contains(body, "has not taken over") {
+			t.Errorf("%d %s", code, body)
+		}
+		assertNothingTaken(t, e, before)
+	})
+	t.Run("a core that cannot take another address", func(t *testing.T) {
+		e := newSwitchEnv(t, "")
+		e.runner(4242)
+		e.c.SetListeners(nil)
+		before := e.snapshot()
+		code, _, body := e.switchCPA(false)
+		if code != http.StatusConflict || !strings.Contains(body, "cannot take another address") {
+			t.Errorf("%d %s", code, body)
+		}
+		if after := e.snapshot(); !mapsEqual(before, after) {
+			t.Errorf("files changed")
+		}
+		if calls := e.ctl.callList(); len(calls) != 0 {
+			t.Errorf("calls %v", calls)
+		}
+	})
+}
+
+func TestSwitchRefusesAnAddressAnotherProgramHolds(t *testing.T) {
+	held, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	e := newSwitchEnv(t, held.Addr().String())
+	before := e.snapshot()
+
+	code, _, body := e.switchCPA(false)
+	if code != http.StatusConflict || !strings.Contains(body, "another program") || !strings.Contains(body, held.Addr().String()) {
+		t.Errorf("%d %s", code, body)
+	}
+	assertNothingTaken(t, e, before)
+	if len(e.c.creds.Records()) != 0 {
+		t.Errorf("accounts were imported")
+	}
+
+	code, _, body = e.switchCPA(true)
+	if code != http.StatusConflict {
+		t.Errorf("dry run: %d %s", code, body)
+	}
+}
+
+func accountByID(t *testing.T, e *switchEnv, id string) (disabled bool) {
+	t.Helper()
+	for _, r := range e.c.creds.Records() {
+		if r.ID == id {
+			return r.Disabled
+		}
+	}
+	t.Fatalf("no account %s among %d", id, len(e.c.creds.Records()))
+	return false
+}
+
+func TestSwitchBack(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	e.runner(4242)
+	e.ctl.afterStop = func(*cpa.Runner) { e.removeProcess(4242) }
+	e.mustSwitch()
+
+	rep := e.mustSwitchBack()
+	if rep.DryRun || rep.Address != e.coreListen {
+		t.Errorf("report %+v", rep)
+	}
+	move := "answer on " + displayAddress(e.coreListen) + " again"
+	if s := stepOf(rep, move); s == nil || s.Status != management.SwitchStepDone {
+		t.Errorf("step %q: %v", move, stepStatuses(rep))
+	}
+	if s := stepOf(rep, "start CLIProxyAPI"); s == nil || s.Status != management.SwitchStepDone {
+		t.Errorf("start step: %v", stepStatuses(rep))
+	}
+	if got := e.fileListen(); got != e.coreListen {
+		t.Errorf("the config file's listen is %q, want %q", got, e.coreListen)
+	}
+	if got := e.c.Config().Listen; got != e.coreListen {
+		t.Errorf("live listen %q, want %q", got, e.coreListen)
+	}
+	if got := e.ln.Addrs(); !slices.Equal(got, []string{e.coreListen}) {
+		t.Errorf("core answers on %v, want only %s", got, e.coreListen)
+	}
+	if got := e.ln.closedAddrs(); !slices.Equal(got, []string{e.cpaAddr}) {
+		t.Errorf("closed %v, want [%s]", got, e.cpaAddr)
+	}
+	if conn, err := net.DialTimeout("tcp", e.cpaAddr, time.Second); err == nil {
+		conn.Close()
+		t.Errorf("something still answers on %s", e.cpaAddr)
+	}
+	if got := e.ctl.callList(); !slices.Equal(got, []string{"stop", "start"}) {
+		t.Errorf("calls %v", got)
+	}
+	if len(e.ctl.started) != 1 || !equalStart(e.ctl.started[0], e.ctl.stopped[0]) {
+		t.Errorf("started %+v, stopped %+v", e.ctl.started, e.ctl.stopped)
+	}
+	if _, err := os.Stat(e.stateFile(switchFileName)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the record is still there: %v", err)
+	}
+	if !accountByID(t, e, "claude-a") || !accountByID(t, e, "claude-b") {
+		t.Errorf("the shared accounts are not turned off")
+	}
+	var off []string
+	b, err := os.ReadFile(e.stateFile(switchBackName))
+	if err != nil || json.Unmarshal(b, &off) != nil {
+		t.Fatalf("%v: %s", err, b)
+	}
+	slices.Sort(off)
+	if !slices.Equal(off, []string{"claude-a", "claude-b"}) {
+		t.Errorf("turned off: %v", off)
+	}
+	if s, _ := getSetup(t, e.c, switchMgmtKey); len(s.Found.Imports) > 0 && s.Found.Imports[0].Switched != nil {
+		t.Errorf("setup still says switched")
+	}
+
+	e.runner(4343)
+	e.ctl.afterStop = func(*cpa.Runner) { e.removeProcess(4343) }
+	rep = e.mustSwitch()
+	s := stepOf(rep, "turn the shared accounts on again")
+	if s == nil || s.Status != management.SwitchStepDone || !strings.Contains(s.Detail, "claude-a") || !strings.Contains(s.Detail, "claude-b") {
+		t.Errorf("step: %+v (all: %v)", s, stepStatuses(rep))
+	}
+	if accountByID(t, e, "claude-a") || accountByID(t, e, "claude-b") {
+		t.Errorf("the shared accounts are still off")
+	}
+	if _, err := os.Stat(e.stateFile(switchBackName)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the turned-off list is still there: %v", err)
+	}
+	if got := e.c.Config().Listen; got != e.cpaAddr {
+		t.Errorf("live listen %q after switching again, want %q", got, e.cpaAddr)
+	}
+}
+
+func TestSwitchBackDryRunChangesNothing(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	e.runner(4242)
+	e.ctl.afterStop = func(*cpa.Runner) { e.removeProcess(4242) }
+	e.mustSwitch()
+	before := e.snapshot()
+	record, _ := os.ReadFile(e.stateFile(switchFileName))
+
+	code, rep, body := e.switchBack(true)
+	if code != http.StatusOK || !rep.DryRun || rep.Done {
+		t.Fatalf("%d %s", code, body)
+	}
+	for _, s := range rep.Steps {
+		if s.Status != management.SwitchStepWould {
+			t.Errorf("step %+v is not a would", s)
+		}
+	}
+	if after := e.snapshot(); !mapsEqual(before, after) {
+		t.Errorf("files changed")
+	}
+	if again, _ := os.ReadFile(e.stateFile(switchFileName)); !bytes.Equal(record, again) {
+		t.Errorf("the record changed")
+	}
+	if got := e.c.Config().Listen; got != e.cpaAddr {
+		t.Errorf("live listen %q", got)
+	}
+	if got := e.ctl.callList(); !slices.Equal(got, []string{"stop"}) {
+		t.Errorf("calls %v", got)
+	}
+	if accountByID(t, e, "claude-a") {
+		t.Errorf("the dry run turned an account off")
+	}
+}
+
+func (e *switchEnv) renewLogin(id, access, refresh string, expires int64) {
+	e.t.Helper()
+	var rec *struct{ found bool }
+	for _, r := range e.c.creds.Records() {
+		if r.ID != id {
+			continue
+		}
+		rec = &struct{ found bool }{true}
+		if err := e.c.creds.Remove(id); err != nil {
+			e.t.Fatal(err)
+		}
+		r.Credential.AccessToken, r.Credential.RefreshToken, r.Credential.ExpiresAt = access, refresh, expires
+		if _, err := e.c.creds.Create(r); err != nil {
+			e.t.Fatal(err)
+		}
+	}
+	if rec == nil {
+		e.t.Fatalf("no account %s", id)
+	}
+}
+
+func TestSwitchBackHandsRenewedLoginsBack(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	e.runner(4242)
+	e.ctl.afterStop = func(*cpa.Runner) { e.removeProcess(4242) }
+	e.mustSwitch()
+
+	pathA, pathB := filepath.Join(e.authDir, "claude-a.json"), filepath.Join(e.authDir, "claude-b.json")
+	originalA, _ := os.ReadFile(pathA)
+	originalB, _ := os.ReadFile(pathB)
+	infoB, _ := os.Stat(pathB)
+	time.Sleep(20 * time.Millisecond)
+
+	expires := time.Now().Add(72 * time.Hour).Unix()
+	e.renewLogin("claude-a", "fake-access-new", "fake-refresh-new", expires)
+
+	started := time.Now().UTC().Add(-time.Second)
+	rep := e.mustSwitchBack()
+	hand := stepOf(rep, "hand the sign-ins back to CLIProxyAPI")
+	if hand == nil || hand.Status != management.SwitchStepDone || !strings.Contains(hand.Detail, "1 of 2 auth files") {
+		t.Fatalf("step %+v (all: %v)", hand, stepStatuses(rep))
+	}
+
+	b, _ := os.ReadFile(pathA)
+	var got map[string]any
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatalf("%v: %s", err, b)
+	}
+	var old map[string]any
+	_ = json.Unmarshal(originalA, &old)
+	want := map[string]any{"access_token": "fake-access-new", "refresh_token": "fake-refresh-new",
+		"expired": time.Unix(expires, 0).UTC().Format(time.RFC3339)}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %v, want %v", k, got[k], v)
+		}
+	}
+	for k, v := range old {
+		if _, renewed := want[k]; renewed || k == "last_refresh" {
+			continue
+		}
+		if got[k] != v {
+			t.Errorf("the key %s became %v, was %v", k, got[k], v)
+		}
+	}
+	refreshed, err := time.Parse(time.RFC3339, fmt.Sprint(got["last_refresh"]))
+	if err != nil || refreshed.Before(started) {
+		t.Errorf("last_refresh %v: %v", got["last_refresh"], err)
+	}
+	if len(got) != len(old) {
+		t.Errorf("keys %v, were %v", got, old)
+	}
+
+	backup, err := os.ReadFile(filepath.Join(e.stateFile(switchBackupDir), "claude-a.json"))
+	if err != nil || !bytes.Equal(backup, originalA) {
+		t.Errorf("backup %q (%v), want the file as it was: %q", backup, err, originalA)
+	}
+	if _, err := os.Stat(filepath.Join(e.stateFile(switchBackupDir), "claude-b.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("an unchanged account was backed up: %v", err)
+	}
+	afterB, _ := os.ReadFile(pathB)
+	infoAfterB, _ := os.Stat(pathB)
+	if !bytes.Equal(afterB, originalB) || !infoAfterB.ModTime().Equal(infoB.ModTime()) {
+		t.Errorf("claude-b.json was rewritten")
+	}
+}
+
+func TestSwitchBackDryRunCountsRenewedLoginsWithoutWriting(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	e.runner(4242)
+	e.ctl.afterStop = func(*cpa.Runner) { e.removeProcess(4242) }
+	e.mustSwitch()
+	e.renewLogin("claude-a", "fake-access-new", "fake-refresh-new", time.Now().Add(time.Hour).Unix())
+	original, _ := os.ReadFile(filepath.Join(e.authDir, "claude-a.json"))
+
+	code, rep, body := e.switchBack(true)
+	if code != http.StatusOK {
+		t.Fatalf("%d %s", code, body)
+	}
+	if s := stepOf(rep, "hand the sign-ins back to CLIProxyAPI"); s == nil || s.Status != management.SwitchStepWould || !strings.Contains(s.Detail, "1 of 2") {
+		t.Errorf("step %+v", s)
+	}
+	if after, _ := os.ReadFile(filepath.Join(e.authDir, "claude-a.json")); !bytes.Equal(after, original) {
+		t.Errorf("the dry run wrote the auth file")
+	}
+	if _, err := os.Stat(e.stateFile(switchBackupDir)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the dry run made a backup: %v", err)
+	}
+}
+
+func TestSwitchBackMovesToAnotherPortWhenTheOldAddressIsTaken(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	e.runner(4242)
+	e.ctl.afterStop = func(*cpa.Runner) { e.removeProcess(4242) }
+	e.mustSwitch()
+	e.ln.mu.Lock()
+	e.ln.addrs = slices.DeleteFunc(e.ln.addrs, func(a string) bool { return a == e.coreListen })
+	e.ln.mu.Unlock()
+	held, err := net.Listen("tcp", e.coreListen)
+	if err != nil {
+		t.Fatalf("the old address cannot be held: %v", err)
+	}
+	defer held.Close()
+
+	rep := e.mustSwitchBack()
+	if rep.Address == e.coreListen || !strings.HasPrefix(rep.Address, "127.0.0.1:") {
+		t.Errorf("core answers on %s, want another port on 127.0.0.1 because %s is held", rep.Address, e.coreListen)
+	}
+	if s := stepOf(rep, "answer on "+rep.Address); s == nil || s.Status != management.SwitchStepDone {
+		t.Errorf("steps %v", stepStatuses(rep))
+	}
+	if got := e.c.Config().Listen; got != rep.Address {
+		t.Errorf("live listen %q, want %q", got, rep.Address)
+	}
+	if got := e.fileListen(); got != rep.Address {
+		t.Errorf("the config file's listen is %q, want %q", got, rep.Address)
+	}
+	if got := e.ln.Addrs(); !slices.Equal(got, []string{rep.Address}) {
+		t.Errorf("core answers on %v", got)
+	}
+}
+
+func TestSameAddress(t *testing.T) {
+	for _, tc := range []struct {
+		a, b string
+		want bool
+	}{
+		{"127.0.0.1:80", "127.0.0.1:80", true},
+		{"127.0.0.1:80", "127.0.0.1:81", false},
+		{"localhost:80", "127.0.0.1:80", true},
+		{"LOCALHOST:80", "localhost:80", true},
+		{"[::1]:80", "127.0.0.1:80", true},
+		{":80", "0.0.0.0:80", true},
+		{":80", "[::]:80", true},
+		{"0.0.0.0:80", "[::]:80", true},
+		{":80", ":81", false},
+		{":80", "127.0.0.1:80", false},
+		{"0.0.0.0:80", "127.0.0.1:80", false},
+		{"10.0.0.1:80", "10.0.0.2:80", false},
+		{"10.0.0.1:80", "10.0.0.1:80", true},
+		{"10.0.0.1:80", "127.0.0.1:80", false},
+		{"garbage", "garbage", false},
+		{"", "", false},
+		{"127.0.0.1:80", "garbage", false},
+	} {
+		if got := sameAddress(tc.a, tc.b); got != tc.want {
+			t.Errorf("sameAddress(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
+		}
+		if got := sameAddress(tc.b, tc.a); got != tc.want {
+			t.Errorf("sameAddress(%q, %q) = %v, want %v", tc.b, tc.a, got, tc.want)
+		}
+	}
+}
+
+func TestDisplayAddress(t *testing.T) {
+	for in, want := range map[string]string{
+		":8317":          "port 8317 on every network address",
+		"0.0.0.0:9000":   "port 9000 on every network address",
+		"[::]:9000":      "port 9000 on every network address",
+		"127.0.0.1:8317": "127.0.0.1:8317",
+		"10.1.2.3:80":    "10.1.2.3:80",
+		"[::1]:80":       "[::1]:80",
+		"nonsense":       "nonsense",
+		"":               "",
+	} {
+		if got := displayAddress(in); got != want {
+			t.Errorf("displayAddress(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestSwitchBackFromTheAddressCoreAlreadyHad(t *testing.T) {
+	addr := freeLoopbackAddr(t)
+	e := newSwitchEnvOn(t, addr, addr)
+	rep := e.mustSwitch()
+	if s := stepOf(rep, "answer on "+addr); s == nil || s.Status != management.SwitchStepSkipped {
+		t.Fatalf("steps %v, want the answer step skipped", stepStatuses(rep))
+	}
+	back := e.mustSwitchBack()
+	if back.Address == addr || !strings.HasPrefix(back.Address, "127.0.0.1:") {
+		t.Errorf("core answers on %s, want another port so CLIProxyAPI gets %s back", back.Address, addr)
+	}
+	if got := e.ln.Addrs(); !slices.Equal(got, []string{back.Address}) {
+		t.Errorf("core answers on %v, want only %s", got, back.Address)
+	}
+	if got := e.fileListen(); got != back.Address {
+		t.Errorf("the config file's listen is %q, want %q", got, back.Address)
+	}
+	if got := e.c.Config().Listen; got != back.Address {
+		t.Errorf("live listen %q, want %q", got, back.Address)
+	}
+}

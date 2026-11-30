@@ -295,7 +295,20 @@ export function SetupPage(props: { options?: SetupOptions }) {
     packages.reload();
   };
 
-  const importLine = useImportLine({ setup, onImported: imported, onRescan: tools.rescan });
+  const switched = () => {
+    loaded.reload();
+    accounts.reload();
+    packages.reload();
+    status.reload();
+    extensionsChanged();
+  };
+
+  const importLine = useImportLine({
+    setup,
+    onImported: imported,
+    onSwitched: switched,
+    onRescan: tools.rescan,
+  });
 
   const finish = async (later = false) => {
     if (finishing) return;

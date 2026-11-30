@@ -32,9 +32,86 @@
     gap: calc(var(--s) * 2) calc(var(--s) * 4);
   }
 
-  .setup-import-line > p {
+  .setup-import-line > p,
+  .setup-import-text {
     flex: 1 1 24em;
     min-width: 0;
+  }
+
+  .setup-import-text {
+    display: grid;
+    gap: calc(var(--s) * 1);
+  }
+
+  .setup-import p,
+  .setup-import .notice {
+    margin: 0;
+  }
+
+  .setup-import-title {
+    font-weight: 500;
+  }
+
+  .setup-switch-steps {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: calc(var(--s) * 2.5);
+  }
+
+  .setup-switch-steps > li {
+    display: grid;
+    grid-template-columns: calc(var(--s) * 4) minmax(0, 1fr);
+    gap: 0 calc(var(--s) * 2);
+    align-items: start;
+  }
+
+  .setup-switch-mark {
+    display: grid;
+    place-items: center;
+    width: calc(var(--s) * 4);
+    height: 1.5em;
+    color: var(--px-color-text-muted);
+  }
+
+  .setup-switch-steps > li[data-status="would"] > .setup-switch-mark::before {
+    content: "";
+    width: calc(var(--s) * 1.5);
+    height: calc(var(--s) * 1.5);
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  .setup-switch-steps > li[data-status="done"] > .setup-switch-mark,
+  .setup-switch-steps > li[data-status="undone"] > .setup-switch-mark {
+    color: var(--px-color-success);
+  }
+
+  .setup-switch-steps > li[data-status="failed"] > .setup-switch-mark {
+    color: var(--px-color-error);
+  }
+
+  .setup-switch-steps > li[data-status="skipped"] .setup-switch-what {
+    color: var(--px-color-text-muted);
+  }
+
+  .setup-switch-step {
+    display: grid;
+    gap: calc(var(--s) * 0.5);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .setup-switch-what {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--s) * 2);
+  }
+
+  .setup-switch-step > .setup-report-list:first-of-type {
+    margin-top: calc(var(--s) * 1);
   }
 
   .setup-import-path {

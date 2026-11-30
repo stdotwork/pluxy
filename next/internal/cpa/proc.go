@@ -1,0 +1,173 @@
+package cpa
+
+import (
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+var programNames = map[string]bool{
+	"cli-proxy-api":      true,
+	"cliproxyapi":        true,
+	"cli-proxy-api-plus": true,
+	"cliproxyapiplus":    true,
+	"cliproxy":           true,
+}
+
+func isProgram(base string) bool { return programNames[strings.ToLower(base)] }
+
+type process struct {
+	Runner
+	config string
+	found  string
+}
+
+func scanProcesses(env Env) []process {
+	entries, err := os.ReadDir(env.Proc)
+	if err != nil {
+		return nil
+	}
+	var out []process
+	for _, entry := range entries {
+		pid, err := strconv.Atoi(entry.Name())
+		if err != nil || pid <= 0 {
+			continue
+		}
+		dir := filepath.Join(env.Proc, entry.Name())
+		if !ownedBy(dir, env.UID) {
+			continue
+		}
+		if p, ok := readProcess(env.Proc, pid, dir); ok {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func readProcess(procRoot string, pid int, dir string) (process, bool) {
+	argv := readArgv(dir)
+	if len(argv) == 0 {
+		return process{}, false
+	}
+	exe, err := os.Readlink(filepath.Join(dir, "exe"))
+	exe = strings.TrimSuffix(exe, " (deleted)")
+	name := filepath.Base(argv[0])
+	if err == nil {
+		name = filepath.Base(exe)
+	}
+	if !isProgram(name) {
+		return process{}, false
+	}
+	cwd, cwdErr := os.Readlink(filepath.Join(dir, "cwd"))
+	config, _ := configFlag(argv[1:])
+	switch {
+	case config == "":
+		if cwdErr != nil {
+			return process{}, false
+		}
+		config = filepath.Join(cwd, "config.yaml")
+	case !filepath.IsAbs(config):
+		if cwdErr != nil {
+			return process{}, false
+		}
+		config = filepath.Join(cwd, config)
+	}
+	p := process{
+		Runner: Runner{PID: pid, Exe: exe, Args: argv[1:], Cwd: cwd},
+		config: filepath.Clean(config),
+		found:  foundProcess,
+	}
+	p.Unit, p.System = cgroupUnit(dir)
+	if p.Unit != "" {
+		p.found = foundService
+	}
+	if parent := parentName(procRoot, dir); strings.Contains(strings.ToLower(parent), "easycli") {
+		p.App = parent
+		p.found = foundApp
+	}
+	return p, true
+}
+
+func readArgv(dir string) []string {
+	b, err := os.ReadFile(filepath.Join(dir, "cmdline"))
+	if err != nil || len(b) == 0 {
+		return nil
+	}
+	return strings.Split(strings.TrimSuffix(string(b), "\x00"), "\x00")
+}
+
+func configFlag(args []string) (string, bool) {
+	value, found := "", false
+	for i := 0; i < len(args); i++ {
+		name, ok := strings.CutPrefix(args[i], "--")
+		if !ok {
+			if name, ok = strings.CutPrefix(args[i], "-"); !ok {
+				continue
+			}
+		}
+		name, inline, hasInline := strings.Cut(name, "=")
+		if name != "config" {
+			continue
+		}
+		found = true
+		switch {
+		case hasInline:
+			value = inline
+		case i+1 < len(args):
+			i++
+			value = args[i]
+		default:
+			value = ""
+		}
+	}
+	return value, found
+}
+
+func cgroupUnit(dir string) (unit string, system bool) {
+	b, err := os.ReadFile(filepath.Join(dir, "cgroup"))
+	if err != nil {
+		return "", false
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		path, ok := strings.CutPrefix(line, "0::")
+		if !ok {
+			continue
+		}
+		parts := strings.Split(path, "/")
+		for i := len(parts) - 1; i >= 0; i-- {
+			if strings.HasSuffix(parts[i], ".service") && !strings.HasPrefix(parts[i], "user@") {
+				return parts[i], !strings.Contains(path, "/user@")
+			}
+		}
+	}
+	return "", false
+}
+
+func parentName(procRoot, dir string) string {
+	b, err := os.ReadFile(filepath.Join(dir, "stat"))
+	if err != nil {
+		return ""
+	}
+	s := string(b)
+	end := strings.LastIndex(s, ")")
+	if end < 0 {
+		return ""
+	}
+	fields := strings.Fields(s[end+1:])
+	if len(fields) < 2 {
+		return ""
+	}
+	ppid, err := strconv.Atoi(fields[1])
+	if err != nil || ppid <= 0 {
+		return ""
+	}
+	parent := filepath.Join(procRoot, strconv.Itoa(ppid))
+	if exe, err := os.Readlink(filepath.Join(parent, "exe")); err == nil {
+		return filepath.Base(strings.TrimSuffix(exe, " (deleted)"))
+	}
+	if argv := readArgv(parent); len(argv) > 0 {
+		return filepath.Base(argv[0])
+	}
+	return ""
+}

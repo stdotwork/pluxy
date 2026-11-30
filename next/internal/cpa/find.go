@@ -1,0 +1,272 @@
+package cpa
+
+import (
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/stdotwork/pluxy/next/bounded"
+	"github.com/stdotwork/pluxy/next/internal/legacy"
+)
+
+const (
+	maxConfigBytes = 4 << 20
+	defaultPort    = 8317
+
+	foundProcess = "process"
+	foundService = "service"
+	foundApp     = "app"
+	foundFolder  = "folder"
+)
+
+type Env struct {
+	Home string
+	Proc string
+	UID  int
+}
+
+type Setup struct {
+	Config  string
+	AuthDir string
+	Address string
+	Found   string
+	Runner  *Runner
+}
+
+type Runner struct {
+	PID    int
+	Exe    string
+	Args   []string
+	Cwd    string
+	Unit   string
+	System bool
+	App    string
+}
+
+func Find(env Env) []Setup {
+	home, ok := resolveHome(env.Home)
+	if !ok {
+		return nil
+	}
+	byConfig := map[string]*Setup{}
+	add := func(path, found string, runner *Runner) {
+		config, ok := resolveConfig(home, path)
+		if !ok {
+			return
+		}
+		setup := byConfig[config]
+		if setup == nil {
+			setup = &Setup{Config: config, Found: found}
+			byConfig[config] = setup
+		}
+		if runner != nil && (setup.Runner == nil || runner.PID < setup.Runner.PID) {
+			setup.Runner = runner
+			setup.Found = found
+		}
+	}
+	for _, p := range scanProcesses(env) {
+		runner := p.Runner
+		add(p.config, p.found, &runner)
+	}
+	for _, path := range userUnitConfigs(env.Home) {
+		add(path, foundService, nil)
+	}
+	for _, path := range autostartConfigs(env.Home) {
+		add(path, foundApp, nil)
+	}
+	for _, name := range []string{".cli-proxy-api", "cliproxyapi", "CLIProxyAPI"} {
+		add(filepath.Join(env.Home, name, "config.yaml"), foundFolder, nil)
+	}
+	out := make([]Setup, 0, len(byConfig))
+	for _, setup := range byConfig {
+		setup.AuthDir, setup.Address = describe(filepath.Clean(env.Home), setup.Config)
+		out = append(out, *setup)
+	}
+	slices.SortFunc(out, func(a, b Setup) int {
+		if (a.Runner != nil) != (b.Runner != nil) {
+			if a.Runner != nil {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.Config, b.Config)
+	})
+	return out
+}
+
+func Load(env Env, config string) (Setup, error) {
+	home, ok := resolveHome(env.Home)
+	if !ok {
+		return Setup{}, fmt.Errorf("the home folder %q cannot be read", env.Home)
+	}
+	resolved, err := filepath.EvalSymlinks(config)
+	if err != nil {
+		return Setup{}, err
+	}
+	if !within(home, resolved) {
+		return Setup{}, fmt.Errorf("%s is not inside the home folder %s; pluxy switches only from a CLIProxyAPI setup of the user it runs as", config, home)
+	}
+	path, ok := resolveConfig(home, config)
+	if !ok {
+		return Setup{}, fmt.Errorf("%s is not a file", config)
+	}
+	s := Setup{Config: path, Found: foundFolder}
+	s.AuthDir, s.Address = describe(filepath.Clean(env.Home), path)
+	if rs := Runners(env, path); len(rs) > 0 {
+		s.Runner, s.Found = rs[0], foundProcess
+	}
+	return s, nil
+}
+
+func Runners(env Env, config string) []*Runner {
+	home, ok := resolveHome(env.Home)
+	if !ok {
+		return nil
+	}
+	want, ok := resolveConfig(home, config)
+	if !ok {
+		return nil
+	}
+	var out []*Runner
+	for _, p := range scanProcesses(env) {
+		if got, ok := resolveConfig(home, p.config); ok && got == want {
+			runner := p.Runner
+			out = append(out, &runner)
+		}
+	}
+	slices.SortFunc(out, func(a, b *Runner) int { return a.PID - b.PID })
+	return out
+}
+
+func resolveHome(home string) (string, bool) {
+	if !filepath.IsAbs(home) {
+		return "", false
+	}
+	resolved, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		return "", false
+	}
+	return resolved, true
+}
+
+func resolveConfig(home, path string) (string, bool) {
+	if !filepath.IsAbs(path) {
+		return "", false
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil || !within(home, resolved) {
+		return "", false
+	}
+	info, err := os.Stat(resolved)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", false
+	}
+	return resolved, true
+}
+
+func within(dir, path string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func describe(home, config string) (authDir, address string) {
+	authDir = filepath.Join(home, ".cli-proxy-api")
+	address = ":" + strconv.Itoa(defaultPort)
+	file, err := os.Open(config)
+	if err != nil {
+		return authDir, address
+	}
+	defer file.Close()
+	b, err := bounded.ReadAll(file, maxConfigBytes)
+	if err != nil {
+		return authDir, address
+	}
+	var doc map[string]any
+	if yaml.Unmarshal(b, &doc) != nil {
+		return authDir, address
+	}
+	address = addressOf(doc)
+	named := ""
+	if res, err := legacy.Translate(b); err == nil {
+		named = res.AuthDir
+	} else {
+		named = rawAuthDir(doc)
+	}
+	return authDirPath(home, filepath.Dir(config), named, authDir), address
+}
+
+func rawAuthDir(doc map[string]any) string {
+	if oauth, ok := doc["oauth"].(map[string]any); ok {
+		if dir, ok := oauth["auth-dir"].(string); ok {
+			return dir
+		}
+	}
+	dir, _ := doc["auth-dir"].(string)
+	return dir
+}
+
+func authDirPath(home, configDir, named, fallback string) string {
+	named = strings.TrimSpace(named)
+	switch {
+	case named == "":
+		return fallback
+	case named == "~":
+		return home
+	case strings.HasPrefix(named, "~/"):
+		return filepath.Join(home, named[2:])
+	case filepath.IsAbs(named):
+		return filepath.Clean(named)
+	default:
+		return filepath.Join(configDir, named)
+	}
+}
+
+func addressOf(doc map[string]any) string {
+	server, _ := doc["server"].(map[string]any)
+	host, port := "", 0
+	hostValue, hasHost := server["host"]
+	if !hasHost {
+		hostValue = doc["host"]
+	}
+	if s, ok := hostValue.(string); ok {
+		host = strings.Trim(strings.TrimSpace(s), "[]")
+	}
+	portValue, hasPort := server["port"]
+	if !hasPort {
+		portValue = doc["port"]
+	}
+	port = portOf(portValue)
+	if port == 0 {
+		port = defaultPort
+	}
+	if host == "" {
+		return ":" + strconv.Itoa(port)
+	}
+	return net.JoinHostPort(host, strconv.Itoa(port))
+}
+
+func portOf(v any) int {
+	n := 0
+	switch p := v.(type) {
+	case int:
+		n = p
+	case int64:
+		n = int(p)
+	case uint64:
+		if p <= 65535 {
+			n = int(p)
+		}
+	case string:
+		n, _ = strconv.Atoi(strings.TrimSpace(p))
+	}
+	if n < 1 || n > 65535 {
+		return 0
+	}
+	return n
+}

@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/cpa"
 	"github.com/stdotwork/pluxy/next/internal/legacy"
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/server"
@@ -302,6 +303,26 @@ func (c *Core) SetListenAddr(addr string) {
 	}
 }
 
+func (c *Core) liveImports(imports []management.SetupImport) {
+	switched, key := c.switchedTo()
+	env := c.cpaEnvironment()
+	for i := range imports {
+		im := &imports[i]
+		path, err := server.ExpandHome(im.Config)
+		if err != nil {
+			continue
+		}
+		im.Running = nil
+		if rs := cpa.Runners(env, path); len(rs) > 0 {
+			r := rs[0]
+			im.Running = &management.SetupRunning{PID: r.PID, Unit: r.Unit, System: r.System, App: r.App}
+		}
+		if switched != nil && importKey(im.Config) == key {
+			im.Switched = switched
+		}
+	}
+}
+
 func (c *Core) setupCoreTarget() (string, bool) {
 	cfg := c.Config()
 	listen := cfg.Listen
@@ -319,6 +340,7 @@ func (c *Core) setupCoreTarget() (string, bool) {
 
 func (c *Core) Setup(ctx context.Context) management.Setup {
 	firstRun, scanning, scannedAt, found := c.setup.snapshot()
+	c.liveImports(found.Imports)
 	listen, _ := c.setupCoreTarget()
 	if listen != "" {
 		found.Core = setupCoreInfo(listen)
@@ -957,38 +979,30 @@ func scanSignIns(home string) []management.SetupSignIn {
 	return out
 }
 
+var scanProcRoot = "/proc"
+
 func scanImports(home string) []management.SetupImport {
 	out := []management.SetupImport{}
 	if home == "" {
 		return out
 	}
-	cpaDir := filepath.Join(home, ".cli-proxy-api")
-	cfgPath := filepath.Join(cpaDir, "config.yaml")
-	info, err := os.Stat(cfgPath)
-	if err != nil || !info.Mode().IsRegular() {
-		return out
-	}
-	authDir := cpaDir
-	if b, err := readClientFile(cfgPath); err == nil {
-		if res, err := legacy.Translate(b); err == nil && res.AuthDir != "" {
-			if dir, err := server.ExpandHome(res.AuthDir); err == nil {
-				if !filepath.IsAbs(dir) {
-					dir = filepath.Join(cpaDir, dir)
-				}
-				authDir = dir
-			}
+	for _, f := range cpa.Find(cpa.Env{Home: home, Proc: scanProcRoot, UID: os.Getuid()}) {
+		accounts := 0
+		if files, err := legacy.AuthFiles(f.AuthDir); err == nil {
+			accounts = len(files)
 		}
+		im := management.SetupImport{
+			Kind:     "cliproxyapi",
+			Config:   shortenHome(f.Config, home),
+			AuthDir:  shortenHome(f.AuthDir, home),
+			Accounts: accounts,
+			Address:  f.Address,
+		}
+		if r := f.Runner; r != nil {
+			im.Running = &management.SetupRunning{PID: r.PID, Unit: r.Unit, System: r.System, App: r.App}
+		}
+		out = append(out, im)
 	}
-	accounts := 0
-	if files, err := legacy.AuthFiles(authDir); err == nil {
-		accounts = len(files)
-	}
-	out = append(out, management.SetupImport{
-		Kind:     "cliproxyapi",
-		Config:   "~/.cli-proxy-api/config.yaml",
-		AuthDir:  shortenHome(authDir, home),
-		Accounts: accounts,
-	})
 	return out
 }
 
