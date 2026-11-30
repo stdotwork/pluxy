@@ -19,7 +19,10 @@ fn listen(tx: mpsc::Sender<String>) -> String {
     addr
 }
 
-fn proxy_everything(proxy: &str) {
+static PROXY_ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn proxy_everything(proxy: &str) -> std::sync::MutexGuard<'static, ()> {
+    let held = PROXY_ENV.lock().unwrap_or_else(|e| e.into_inner());
     for var in [
         "ALL_PROXY",
         "all_proxy",
@@ -32,6 +35,7 @@ fn proxy_everything(proxy: &str) {
     }
     std::env::remove_var("NO_PROXY");
     std::env::remove_var("no_proxy");
+    held
 }
 
 #[test]
@@ -40,7 +44,7 @@ fn a_loopback_core_is_reached_directly() {
     let (proxy_tx, proxy_rx) = mpsc::channel();
     let core = listen(core_tx);
     let proxy = listen(proxy_tx);
-    proxy_everything(&proxy);
+    let _env = proxy_everything(&proxy);
 
     let client = pluxy_app::client::Client::new(&format!("http://{core}"), None);
     let r = client.call("secret-key-for-the-test", "GET", "/status", None);
@@ -56,28 +60,30 @@ fn a_loopback_core_is_reached_directly() {
 }
 
 #[test]
-fn a_pinned_tailnet_address_is_reached_without_the_proxy() {
-    let (peer_tx, peer_rx) = mpsc::channel();
+fn a_pinned_address_goes_through_the_proxy_unless_it_is_on_the_tailnet() {
     let (proxy_tx, proxy_rx) = mpsc::channel();
-    let peer = listen(peer_tx);
     let proxy = listen(proxy_tx);
-    proxy_everything(&proxy);
+    let _env = proxy_everything(&proxy);
+    let on =
+        |base: &str, pin: &str| pluxy_app::client::uses_proxy(base, Some(pin.parse().unwrap()));
+    assert!(!on("https://laptop.tail1234.ts.net", "100.101.102.103:443"));
+    assert!(!on(
+        "https://laptop.tail1234.ts.net",
+        "[fd7a:115c:a1e0::1]:443"
+    ));
+    assert!(on("https://core.example.com", "93.184.216.34:443"));
 
     let client = pluxy_app::client::Client::routed(
-        "https://laptop.tail1234.ts.net",
+        "https://core.example.com",
         None,
         pluxy_app::client::Route {
-            pin: Some(peer.parse().unwrap()),
+            pin: Some("93.184.216.34:443".parse().unwrap()),
             tailscale_only: false,
         },
     );
     let _ = client.call("", "GET", "/status", None);
-    let got = peer_rx
+    let got = proxy_rx
         .recv_timeout(Duration::from_secs(5))
-        .expect("the pinned address got nothing");
-    assert!(!got.starts_with("CONNECT"), "{got}");
-    assert!(
-        proxy_rx.recv_timeout(Duration::from_millis(500)).is_err(),
-        "the proxy got the request"
-    );
+        .expect("the proxy got nothing");
+    assert!(got.starts_with("CONNECT"), "{got}");
 }
