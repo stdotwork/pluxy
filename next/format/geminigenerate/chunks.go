@@ -1,6 +1,7 @@
 package geminigenerate
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -18,7 +19,7 @@ type mergedCandidate struct {
 	role      json.RawMessage
 	content   bool
 	parts     []*mergedPart
-	citations []json.RawMessage
+	citations map[string][]json.RawMessage
 	logprobs  int
 }
 
@@ -79,12 +80,7 @@ func (m *chunkMerger) add(chunk json.RawMessage) {
 			case "content":
 				c.addContent(v)
 			case "citationMetadata":
-				var cm struct {
-					Citations []json.RawMessage `json:"citations"`
-				}
-				if json.Unmarshal(v, &cm) == nil {
-					c.citations = append(c.citations, cm.Citations...)
-				}
+				c.addCitations(v)
 			case "logprobsResult":
 				c.logprobs++
 				c.fields[k] = v
@@ -103,7 +99,7 @@ func mergeGrounding(old, add json.RawMessage) json.RawMessage {
 		return add
 	}
 	for k, v := range next {
-		if isNull(v) || string(v) == "[]" {
+		if isNull(v) || isEmptyList(v) {
 			continue
 		}
 		prev[k] = v
@@ -113,6 +109,24 @@ func mergeGrounding(old, add json.RawMessage) json.RawMessage {
 		return add
 	}
 	return merged
+}
+
+func isEmptyList(v json.RawMessage) bool {
+	var list []json.RawMessage
+	return bytes.HasPrefix(bytes.TrimSpace(v), []byte("[")) && json.Unmarshal(v, &list) == nil && len(list) == 0
+}
+
+func (c *mergedCandidate) addCitations(raw json.RawMessage) {
+	for k, v := range object(raw) {
+		var list []json.RawMessage
+		if isNull(v) || json.Unmarshal(v, &list) != nil {
+			continue
+		}
+		if c.citations == nil {
+			c.citations = map[string][]json.RawMessage{}
+		}
+		c.citations[k] = append(c.citations[k], list...)
+	}
 }
 
 func (c *mergedCandidate) addContent(raw json.RawMessage) {
@@ -218,7 +232,11 @@ func (m *chunkMerger) response(b *builder) ([]byte, error) {
 			cand["content"] = content
 		}
 		if len(c.citations) > 0 {
-			cand["citationMetadata"] = obj{"citations": c.citations}
+			cm := obj{}
+			for k, list := range c.citations {
+				cm[k] = list
+			}
+			cand["citationMetadata"] = cm
 		}
 		if c.logprobs > 1 {
 			b.lose(fmt.Sprintf("candidates[%d].logprobsResult", idx), "the log probabilities of every streamed chunk but the last, which one GenerateContentResponse has no place for")
