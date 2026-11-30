@@ -96,7 +96,7 @@ func serveCount(w http.ResponseWriter, r *http.Request, g *Generation, f countFo
 	takeThinkingSuffix(&req)
 	f.nativeHeaders(r, &req)
 	if g.Contributions != nil {
-		if e := g.requestPhase(r.Context(), r, contrib.EntryCount, f.format, &req, false); e != nil {
+		if e := g.requestPhase(r.Context(), r, contrib.EntryCount, f.format, &req); e != nil {
 			f.writeError(w, e)
 			return
 		}

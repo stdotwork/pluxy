@@ -25,9 +25,9 @@ const planted = "sk-planted-0123456789"
 type editStep struct {
 	mu     sync.Mutex
 	refuse *llm.Error
+	gate   *llm.Error
 	bodies []contrib.Entry
 	parsed []contrib.Request
-	cap    int
 	tapped map[contrib.Entry]int
 }
 
@@ -43,11 +43,7 @@ func (s *editStep) Request(_ context.Context, r *contrib.Request) *llm.Error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.parsed = append(s.parsed, *r)
-	if s.cap > 0 {
-		r.LLM.Options.MaxOutputTokens = &s.cap
-		r.Changed = true
-	}
-	return nil
+	return s.gate
 }
 
 func (s *editStep) Reply(_ context.Context, r *contrib.Reply) func(llm.Event) {
@@ -187,6 +183,29 @@ func TestABodyRefusalAnswersTheClientAndSendsNothing(t *testing.T) {
 	}
 }
 
+func TestARequestRefusalSeesTheParsedRequestAndSendsNothing(t *testing.T) {
+	for _, tc := range []struct {
+		path  string
+		entry contrib.Entry
+	}{
+		{"/v1/chat/completions", contrib.EntryGenerate},
+		{"/v1/messages/count_tokens", contrib.EntryCount},
+	} {
+		step := &editStep{gate: &llm.Error{Code: llm.CodePermission, Status: http.StatusForbidden, Message: "refused by acme/gate"}}
+		h, seen, _ := contributionsHandler(t, step)
+		w := postEndpoint(h, tc.path, `{"model":"m","messages":[{"role":"user","content":"hi"}]}`, nil)
+		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "refused by acme/gate") {
+			t.Fatalf("%s: status %d: %s", tc.path, w.Code, w.Body)
+		}
+		if len(seen.reqs) != 0 {
+			t.Fatalf("%s: a refused request reached an extension", tc.path)
+		}
+		if len(step.parsed) != 1 || step.parsed[0].Entry != tc.entry || len(step.parsed[0].LLM.Items) == 0 {
+			t.Fatalf("%s: request phase saw %+v", tc.path, step.parsed)
+		}
+	}
+}
+
 func TestTheReplyTapSeesEveryEvent(t *testing.T) {
 	step := &editStep{}
 	h, _, _ := contributionsHandler(t, step)
@@ -204,36 +223,8 @@ func TestTheReplyTapSeesEveryEvent(t *testing.T) {
 	}
 }
 
-func TestAChangedRequestIsSentAsChanged(t *testing.T) {
-	step := &editStep{cap: 123}
-	h, seen, _ := contributionsHandler(t, step)
-	body := `{"model":"m","max_tokens":8,"messages":[{"role":"user","content":"hi"}]}`
-	headers := map[string]string{"anthropic-version": "2023-06-01", "anthropic-beta": "beta-x"}
-	if w := postEndpoint(h, "/v1/messages", body, headers); w.Code != http.StatusOK {
-		t.Fatalf("status %d: %s", w.Code, w.Body)
-	}
-	req := seen.last(t)
-	switch {
-	case req.Native == nil:
-		t.Fatal("a changed request lost its native format and headers")
-	case req.Native.Format != llm.FormatAnthropicMessages || req.Native.Headers["anthropic-beta"] != "beta-x":
-		t.Fatalf("native format %q, headers %v", req.Native.Format, req.Native.Headers)
-	case !bytes.Contains(req.Native.Body, []byte(`"max_tokens":123`)):
-		t.Fatalf("the native body does not carry the change: %s", req.Native.Body)
-	case req.Native.IsParsed() || len(req.Items) == 0:
-		t.Fatal("the changed request could still be sent as a body for the extension to parse again")
-	}
-	step.cap = 0
-	if w := postEndpoint(h, "/v1/messages", body, headers); w.Code != http.StatusOK {
-		t.Fatalf("status %d: %s", w.Code, w.Body)
-	}
-	if n := seen.last(t).Native; n == nil || !bytes.Equal(n.Body, []byte(body)) || !n.IsParsed() {
-		t.Fatalf("an unchanged request did not keep the client's body: %+v", n)
-	}
-}
-
 func TestAWebSocketTurnCarriesTheEditedBody(t *testing.T) {
-	step := &editStep{cap: 77}
+	step := &editStep{}
 	h, seen, logs := contributionsHandler(t, step)
 	srv := httptest.NewServer(h)
 	defer srv.Close()
@@ -259,9 +250,6 @@ func TestAWebSocketTurnCarriesTheEditedBody(t *testing.T) {
 	}
 	c.Close(websocket.StatusNormalClosure, "")
 	req := seen.last(t)
-	if req.Options.MaxOutputTokens == nil || *req.Options.MaxOutputTokens != 77 {
-		t.Fatalf("the turn's HTTP attempt lost the request phase's change: max tokens %v", req.Options.MaxOutputTokens)
-	}
 	if strings.Contains(requestText(req), planted) || !strings.Contains(requestText(req), "[removed]") {
 		t.Fatalf("turn reaching the extension was not parsed from the edited body: %s", requestText(req))
 	}
@@ -279,8 +267,8 @@ func TestAWebSocketTurnCarriesTheEditedBody(t *testing.T) {
 	if logged := loggedText(t, logs); strings.Contains(logged, planted) || !strings.Contains(logged, "[removed]") {
 		t.Fatalf("the turn's request log does not hold the edited body:\n%s", logged)
 	}
-	if len(step.bodies) != 1 || step.bodies[0] != contrib.EntryWebSocket || len(step.parsed) != 2 ||
-		step.parsed[0].Transcript || !step.parsed[1].Transcript {
+	if len(step.bodies) != 1 || step.bodies[0] != contrib.EntryWebSocket || len(step.parsed) != 1 ||
+		step.parsed[0].Entry != contrib.EntryWebSocket {
 		t.Fatalf("phases ran: body %v, request %+v", step.bodies, step.parsed)
 	}
 }

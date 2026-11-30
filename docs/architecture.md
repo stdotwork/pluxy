@@ -75,7 +75,8 @@ State lives beside `config.json`: `credentials/`, `packages/`, `usage/`, `logs/`
    `next/format/<format>/request.go`.
    Before parsing, and again after, the request passes the revision's contribution registry
    (`next/internal/server/contributions.go`): the body step may edit or refuse the body, so the parsed
-   request, the native body and the request log all come from the edited one. The same holds for
+   request, the native body and the request log all come from the edited one; the step after parsing
+   sees the parsed request and may refuse it, but does not change it. The same holds for
    `count_tokens`, the provider endpoints and each Responses WebSocket turn.
 2. `next/internal/server/route.go` hands it to `next/internal/route` (`Router.Generate`), which
    picks an account, tracks cooldowns and decides every retry. Extensions never retry on their own.

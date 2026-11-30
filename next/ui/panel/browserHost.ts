@@ -61,6 +61,10 @@ export function browserHost(options?: { heard?: (answered: boolean) => void }): 
     }
   });
 
+  function accepted(used: string | null) {
+    if (used !== null && used === key) rejectedKey = undefined;
+  }
+
   function keep(candidate: string) {
     useKey(candidate);
     rejectedKey = undefined;
@@ -161,6 +165,7 @@ export function browserHost(options?: { heard?: (answered: boolean) => void }): 
       if (await keyOtherThan(usedKey, signal)) ended("key_changed");
       return;
     }
+    if (resp.ok) accepted(usedKey);
     if (resp.status === 404 || !resp.ok || !resp.body) {
       await resp.body?.cancel().catch(() => {});
       return ended(resp.status === 404 ? "unsupported" : `status ${resp.status}`);
@@ -203,6 +208,7 @@ export function browserHost(options?: { heard?: (answered: boolean) => void }): 
         reply = await send<T>(method, path, body, usedKey);
       }
       if (reply.status === 401) rejectedKey = usedKey;
+      else if (reply.status !== 0) accepted(usedKey);
       if (method === "POST" && path === "/management-key/rotate" && reply.status === 200) {
         const value = (reply.body as { value?: unknown } | undefined)?.value;
         if (typeof value === "string" && value.length > 0) keep(value);

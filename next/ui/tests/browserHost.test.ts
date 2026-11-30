@@ -262,6 +262,44 @@ test("a key another tab stored wakes a waiting stream when the key is remembered
   expect(run.ends).toEqual(["key_changed"]);
 });
 
+test("after another tab's rotation, signing out removes the key that replaced the rejected one", async () => {
+  const local = new MemoryStorage();
+  local.setItem("pluxy.key", "A");
+  const { host, window } = tab(local);
+  globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) =>
+    new Headers(init?.headers).get("Authorization") === "Bearer B"
+      ? sse([eventLine("ready", 0)])
+      : response(401)) as unknown as typeof fetch;
+  const parked = await eventsOf(host);
+  await tick();
+  local.setItem("pluxy.key", "B");
+  storageEvent(window, local, "A", "B");
+  await parked.ended;
+  const reopened = await eventsOf(host);
+  await reopened.ended;
+  expect(reopened.got).toEqual(["ready"]);
+  host.signOut();
+  expect(local.getItem("pluxy.key")).toBeNull();
+  expect(tab(local).host.signedIn()).toBe(false);
+});
+
+test("a call that succeeds with an adopted key lets sign-out remove it", async () => {
+  const local = new MemoryStorage();
+  local.setItem("pluxy.key", "A");
+  const { host, window } = tab(local);
+  globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) =>
+    response(
+      new Headers(init?.headers).get("Authorization") === "Bearer B" ? 200 : 401,
+      {},
+    )) as unknown as typeof fetch;
+  expect((await host.call("GET", "/status")).status).toBe(401);
+  local.setItem("pluxy.key", "B");
+  storageEvent(window, local, "A", "B");
+  expect((await host.call("GET", "/status")).status).toBe(200);
+  host.signOut();
+  expect(local.getItem("pluxy.key")).toBeNull();
+});
+
 test("stopping a stream that waits for a new key reports nothing", async () => {
   const local = new MemoryStorage();
   local.setItem("pluxy.key", "old");

@@ -403,7 +403,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	takeThinkingSuffix(&req)
 	f.nativeHeaders(r, &req)
 	if g.Contributions != nil {
-		if e := g.requestPhase(r.Context(), r, contrib.EntryGenerate, f.format, &req, false); e != nil {
+		if e := g.requestPhase(r.Context(), r, contrib.EntryGenerate, f.format, &req); e != nil {
 			f.writeError(w, e)
 			return
 		}
