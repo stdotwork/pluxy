@@ -131,9 +131,9 @@ upstream attempt, with no program. A rule is an object with an `id` (1 to 64 cha
 
 | Phase | Fields | What core does |
 | --- | --- | --- |
-| `request` | `match`, then `replace` or `refuse`, and `on_error` | Runs on the client's request body after the client key check and before core parses it, at every place a body enters core: generation, token counting, provider endpoints and each turn of a Responses WebSocket. Core parses the edited body, so the parsed request, the body an extension passes through unchanged and the request log all hold the edit. With `replace`, each match is replaced by its text; with `refuse`, a request with a match is refused with status 400, code `invalid_request` and the `refuse` text. |
+| `request` | `match`, then `replace` or `refuse`, and `on_error` | Runs on the client's request body after the client key check and before core parses it, at every place a body enters core: generation, token counting, provider endpoints and each turn of a Responses WebSocket. Core parses the edited body, so the parsed request, the body an extension passes through unchanged and the request log all hold the edit. With `replace`, each match is replaced by its text, and the edited body may be at most 24 MiB (past that, the rules stop as at their budget, below); with `refuse`, a request with a match is refused with status 400, code `invalid_request` and the `refuse` text. The request log keeps no body for a request that rules or hooks refused. A provider endpoint that takes an upload (`multipart/form-data`) is matched in its JSON form: its fields are text, but its files are base64, which no rule matches inside. |
 | `reply` | `match`, `replace`, `on_error` | Runs on the text of the reply's `text.delta` and `reasoning.delta` events, streamed or not. A provider endpoint's raw reply body is not edited. |
-| `attempt` | `set_headers` (an object of name to value) and `remove_headers` (a list of names), at least one | Changes the upstream headers of every attempt on an account, as an account's [headers](#headers) do: a set header replaces the extension's own, and a removed one is not sent, whoever set it (an extension below 0.40 removes only headers the account itself configures). |
+| `attempt` | `set_headers` (an object of name to value) and `remove_headers` (a list of names), at least one | Changes the upstream headers of every attempt on an account, as an account's [headers](#headers) do: a set header replaces the extension's own, and a removed one is not sent, whoever set it (an extension below 0.40 removes only headers the account itself configures). A rule may neither set nor remove a header whose name carries credentials, such as `Authorization`, `Cookie` or `X-Api-Key`: those belong to the account's provider. |
 
 `match` is a Go regular expression ([RE2 syntax](https://github.com/google/re2/wiki/Syntax)). Core
 checks every rule when it loads the package and refuses the package, naming the rule, when its
@@ -155,7 +155,8 @@ there: such a rule would spend its budget on bodies that nearly match it.
 In a JSON body, a match counts only inside one string value: never in an object key, across two
 strings or inside an escape sequence, and the replacement is written as JSON. A rule sees the body
 as written, so `\n` is two characters and a character written as `\u0073` does not match `s`. A
-body that is not JSON is matched as text.
+body that is not JSON is matched as text, and so is a match outside every string of a body that
+starts like JSON when valid JSON could not hold its fixed start there (`sk-` in `{"a":1} sk-...`).
 
 A request's rules run in the package's order, each on the previous one's result, in pieces of 16
 KiB, and the package's `rules_budget_ms` bounds them: past it, the rest of the body is not checked,

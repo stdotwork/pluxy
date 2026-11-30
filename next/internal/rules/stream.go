@@ -53,8 +53,8 @@ func (e *editor) edit(ev llm.Event, emit func(llm.Event)) {
 	c := e.chain(ev.Type, ev.Index)
 	before := slices.Clone(c.held)
 	t := time.Now()
-	out := e.push(c, ev.Delta, false)
-	if e.overran(time.Since(t), emit) {
+	out, ok := e.push(c, ev.Delta, false, e.deadline(t))
+	if e.overran(e.took(t, ok), emit) {
 		if !e.ended {
 			c.held = before
 			e.release(emit)
@@ -86,10 +86,13 @@ func (e *editor) flush(emit func(llm.Event)) {
 	}
 	t := time.Now()
 	outs := make([]string, len(e.chains))
+	ok := true
 	for i, c := range e.chains {
-		outs[i] = e.push(c, "", true)
+		if outs[i], ok = e.push(c, "", true, e.deadline(t)); !ok {
+			break
+		}
 	}
-	if e.overran(time.Since(t), emit) {
+	if e.overran(e.took(t, ok), emit) {
 		if !e.ended {
 			for i, c := range e.chains {
 				c.held = before[i]
@@ -104,6 +107,18 @@ func (e *editor) flush(emit func(llm.Event)) {
 		}
 	}
 	e.chains = nil
+}
+
+func (e *editor) deadline(t time.Time) time.Time {
+	return t.Add(e.set.budget - e.spent)
+}
+
+func (e *editor) took(t time.Time, finished bool) time.Duration {
+	d := time.Since(t)
+	if !finished {
+		d = max(d, e.set.budget-e.spent+1)
+	}
+	return d
 }
 
 func (e *editor) overran(d time.Duration, emit func(llm.Event)) bool {
@@ -144,37 +159,47 @@ func (e *editor) release(emit func(llm.Event)) {
 	e.chains = nil
 }
 
-func (e *editor) push(c *chain, text string, final bool) string {
+func (e *editor) push(c *chain, text string, final bool, deadline time.Time) (string, bool) {
 	for k, r := range e.set.reply {
-		text = c.step(k, r, text, final)
+		var ok bool
+		if text, ok = c.step(k, r, text, final, deadline); !ok {
+			return "", false
+		}
 		if text == "" && !final {
-			return ""
+			return "", true
 		}
 	}
-	return text
+	return text, true
 }
 
-func (c *chain) step(k int, r *Rule, chunk string, final bool) string {
+func (c *chain) step(k int, r *Rule, chunk string, final bool, deadline time.Time) (string, bool) {
 	t := c.held[k] + chunk
 	cut := len(t)
 	if !final {
 		cut = holdFrom(r, t)
 	}
+	lit := string(r.literal)
 	var b strings.Builder
 	last, off := 0, 0
-	for off < cut {
-		m := r.re.FindStringIndex(t[off:])
-		if m == nil {
+	for n := 1; off < cut; n++ {
+		if n%checkEvery == 0 && !time.Now().Before(deadline) {
+			return "", false
+		}
+		i := strings.Index(t[off:min(len(t), cut+len(lit)-1)], lit)
+		if i < 0 {
 			break
 		}
-		s, end := off+m[0], off+m[1]
-		if s >= cut {
-			break
-		}
-		if end == s || (r.wordStart && c.wordBefore(k, t, s)) {
+		s := off + i
+		if r.wordStart && c.wordBefore(k, t, s) {
 			off = s + 1
 			continue
 		}
+		m := r.anchored.FindStringIndex(t[s:min(len(t), s+r.maxLen+1)])
+		if m == nil || m[1] == 0 {
+			off = s + 1
+			continue
+		}
+		end := s + m[1]
 		b.WriteString(t[last:s])
 		b.Write(r.replace)
 		r.stats.matches.Add(1)
@@ -187,7 +212,7 @@ func (c *chain) step(k int, r *Rule, chunk string, final bool) string {
 	if out != "" {
 		c.prev[k] = out[len(out)-1]
 	}
-	return out
+	return out, true
 }
 
 func (c *chain) wordBefore(k int, t string, s int) bool {

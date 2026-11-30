@@ -12,7 +12,10 @@ import (
 func (g *Generation) bodyPhase(r *http.Request, entry contrib.Entry, format string, body []byte) ([]byte, *llm.Error) {
 	b := contrib.Body{Entry: entry, Format: format, HTTP: r, Bytes: body}
 	e := g.Contributions.Body(r.Context(), &b)
-	if !bytes.Equal(b.Bytes, body) {
+	switch {
+	case e != nil && e.RefusedBy != "":
+		keepBody(r, nil)
+	case !bytes.Equal(b.Bytes, body):
 		keepBody(r, b.Bytes)
 	}
 	return b.Bytes, e

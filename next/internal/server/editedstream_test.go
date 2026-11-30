@@ -308,3 +308,15 @@ func TestAnErrorNamingAPackageFromTheRequestPhaseAnswersWithTheRefusedByHeader(t
 		t.Fatalf("status %d, X-Pluxy-Refused-By %q", w.Code, w.Header().Get("X-Pluxy-Refused-By"))
 	}
 }
+
+func TestTheRequestLogKeepsNoBodyOfARequestAPackageRefused(t *testing.T) {
+	step := &editStep{refuse: &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Message: "no", RefusedBy: "acme/guard"}}
+	h, _, logs := contributionsHandler(t, step)
+	w := postEndpoint(h, "/v1/chat/completions", `{"model":"m","messages":[{"role":"user","content":"the words-only-in-this-body"}]}`, nil)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	if text := loggedText(t, logs); strings.Contains(text, "words-only-in-this-body") {
+		t.Fatalf("the request log holds the refused body:\n%s", text)
+	}
+}

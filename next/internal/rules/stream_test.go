@@ -588,3 +588,21 @@ func TestEachReplyGetsItsOwnEditor(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestOneLargeDeltaStopsAtTheBudgetInsideTheDelta(t *testing.T) {
+	s := replySet(t, reply("slow", `sk-[0-9]{0,120}[0-9]{0,120}x`, "[x]"))
+	s.budget = 20 * time.Millisecond
+	c := newCollector(t, s)
+	delta := strings.Repeat("sk-"+strings.Repeat("1", 236)+" ", 8<<20/240)
+	start := time.Now()
+	c.push(textDelta(0, delta), finish())
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("one %d-byte delta took %v under a %v budget", len(delta), took, s.budget)
+	}
+	if got := c.emittedText(); got != delta {
+		t.Fatalf("the client got %d bytes, want the %d-byte delta unedited", len(got), len(delta))
+	}
+	if st := s.Status().Rules[0]; st.Overruns != 1 {
+		t.Errorf("status %+v, want one overrun", st)
+	}
+}

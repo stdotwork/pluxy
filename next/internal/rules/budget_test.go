@@ -406,3 +406,26 @@ func TestRequestsWithoutRulesToRunDoNotTouchTheBreaker(t *testing.T) {
 		t.Fatalf("status = %+v", st)
 	}
 }
+
+func TestEditsThatWouldGrowTheBodyPastTheLimitStopAsAtTheBudget(t *testing.T) {
+	long := strings.Repeat("x", MaxReplace)
+	for _, onError := range []string{OnErrorPass, OnErrorRefuse} {
+		d := request("grow", `aaaaa`, long)
+		d.OnError = onError
+		s := mustSet(t, d)
+		body := `{"t":"` + strings.Repeat("aaaaa ", MaxEditedBody/(6*20)) + `"}`
+		got, e := applyBody(s, body)
+		if len(got) > MaxEditedBody {
+			t.Fatalf("on_error %s: the body grew to %d bytes, past %d", onError, len(got), MaxEditedBody)
+		}
+		if onError == OnErrorRefuse && e == nil {
+			t.Errorf("on_error refuse: the request was not refused")
+		}
+		if onError == OnErrorPass && e != nil {
+			t.Errorf("on_error pass: the request was refused: %+v", e)
+		}
+		if st := s.Status().Rules[0]; st.Overruns != 1 {
+			t.Errorf("on_error %s: status %+v, want the stop counted as an overrun", onError, st)
+		}
+	}
+}
