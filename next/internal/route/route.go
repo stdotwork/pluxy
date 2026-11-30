@@ -605,7 +605,7 @@ func (c *call) attempts() llm.Event {
 
 func (c *call) usageLimit(e *llm.Error) *llm.Error {
 	r := c.r
-	if r.cfg.QuotaResponseMode != QuotaUsageLimit || e == nil || len(c.capable) == 0 ||
+	if r.cfg.QuotaResponseMode == QuotaRetryable || e == nil || len(c.capable) == 0 ||
 		e.Code != llm.CodeQuota && e.Code != llm.CodeRateLimit && e.Status != http.StatusTooManyRequests {
 		return nil
 	}
@@ -613,8 +613,11 @@ func (c *call) usageLimit(e *llm.Error) *llm.Error {
 	var reset time.Time
 	var window int64
 	var cause *llm.Error
-	provider := c.capable[0].a.Extension
+	provider, serving := "", false
 	for _, t := range c.capable {
+		if r.state.IsBanned(t.a.ID) {
+			continue
+		}
 		until, w, why, ok := r.state.quotaOut(t.a, t.model, now)
 		if !ok {
 			return nil
@@ -622,12 +625,20 @@ func (c *call) usageLimit(e *llm.Error) *llm.Error {
 		if reset.IsZero() || until.Before(reset) {
 			reset, window, cause = until, w, why
 		}
-		if t.a.Extension != provider {
+		if !serving {
+			provider, serving = t.a.Extension, true
+		} else if t.a.Extension != provider {
 			provider = ""
 		}
 	}
-	if reset.Sub(now) <= usageLimitMinReset {
+	if !serving {
 		return nil
+	}
+	wait := (reset.Sub(now) + time.Millisecond - 1).Milliseconds()
+	if reset.Sub(now) <= usageLimitMinReset {
+		x := *e
+		x.QuotaResetsAt, x.RetryAfterMS = reset, wait
+		return &x
 	}
 	if e.ProviderCode == "model_cooldown" && cause != nil {
 		e = cause
@@ -638,8 +649,7 @@ func (c *call) usageLimit(e *llm.Error) *llm.Error {
 	u := &llm.UsageLimit{Model: c.req.LLM.Model, Provider: provider, ResetsAt: reset, WindowMinutes: window,
 		LastError: errorSummary(e), At: now}
 	return &llm.Error{Code: llm.CodeQuota, Status: http.StatusTooManyRequests, ProviderCode: "usage_limit_reached",
-		Message: u.Message(), Scope: llm.ScopeCredential, RetryAfterMS: (reset.Sub(now) + time.Millisecond - 1).Milliseconds(),
-		UsageLimit: u}
+		Message: u.Message(), Scope: llm.ScopeCredential, RetryAfterMS: wait, QuotaResetsAt: reset, UsageLimit: u}
 }
 
 func errorSummary(e *llm.Error) string {

@@ -21,7 +21,7 @@ fn answer(
     std::thread::spawn(move || {
         ui::wait_shown(&app, text::MANAGEMENT_TITLE)?;
         *DIALOG_SHOWN.lock().unwrap() = Some(Instant::now());
-        let view = app.state::<App>().conn.lock().unwrap().view();
+        let view = app.state::<App>().conn.grab().view();
         let expected = format!("Key for {}", view.target.ok_or("no expected core")?);
         let ca = view.ca_file;
         let shown = ui::texts(&app, text::MANAGEMENT_TITLE)?.join("\n");
@@ -142,7 +142,7 @@ pub(super) fn enter(
 }
 
 pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<(), String> {
-    if app.state::<App>().conn.lock().unwrap().mode() == Some(crate::conn::Mode::Managed) {
+    if app.state::<App>().conn.grab().mode() == Some(crate::conn::Mode::Managed) {
         return Ok(());
     }
     let path = std::env::var("PLUXY_APP_TEST_KEY_FILE").map_err(|_| "no native test key file")?;
@@ -168,20 +168,18 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<(), String> {
     if ui::shown(app, text::MANAGEMENT_TITLE) {
         return Err("invalid destination opened a secret dialog".into());
     }
-    let before = app.state::<App>().conn.lock().unwrap().view();
-    let settings = app.state::<App>().conn.lock().unwrap().test_settings_path();
+    let before = app.state::<App>().conn.grab().view();
+    let settings = app.state::<App>().conn.grab().test_settings_path();
     let disk = std::fs::read(&settings).map_err(|_| "no settings")?;
     let bad = enter(app, main, wrong, true, false)?;
-    if bad["status"] != "wrong_key" || app.state::<App>().conn.lock().unwrap().view() != before {
+    if bad["status"] != "wrong_key" || app.state::<App>().conn.grab().view() != before {
         return Err("bad key did not preserve the old connection".into());
     }
     if std::fs::read(&settings).ok().as_ref() != Some(&disk) {
         return Err("bad key changed saved settings".into());
     }
     let cancelled = enter(app, main, key, true, true)?;
-    if cancelled["status"] != "cancelled"
-        || app.state::<App>().conn.lock().unwrap().view() != before
-    {
+    if cancelled["status"] != "cancelled" || app.state::<App>().conn.grab().view() != before {
         return Err("cancel changed the connection".into());
     }
     if std::fs::read(&settings).ok().as_ref() != Some(&disk) {
@@ -193,7 +191,7 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<(), String> {
     wait_for("native sign-out", || {
         eval(main, "window.__keySignedOut").filter(|v| v == true)
     })?;
-    if app.state::<App>().conn.lock().unwrap().view().signed_in {
+    if app.state::<App>().conn.grab().view().signed_in {
         return Err("positive control did not start signed out".into());
     }
     let good = enter(app, main, key, false, false)?;
@@ -201,7 +199,7 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<(), String> {
     if shown.saturating_duration_since(cancelled_at) < Duration::from_millis(900) {
         return Err("native key entry reopened without cancellation backoff".into());
     }
-    let view = app.state::<App>().conn.lock().unwrap().view();
+    let view = app.state::<App>().conn.grab().view();
     if good["status"] != "signed_in" || !view.signed_in || view.remembered {
         return Err("session-only key was not accepted".into());
     }
@@ -209,7 +207,7 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<(), String> {
         return Err("session key was persisted".into());
     }
     let good = enter(app, main, key, true, false)?;
-    let view = app.state::<App>().conn.lock().unwrap().view();
+    let view = app.state::<App>().conn.grab().view();
     if good["status"] != "signed_in" || !view.signed_in || !view.remembered {
         return Err("kept key was not accepted".into());
     }
@@ -272,11 +270,9 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<(), String> {
             eval(main, "window.__keyOutcome").filter(|v| !v.is_null())
         })
     }
-    let before_button = app.state::<App>().conn.lock().unwrap().view();
+    let before_button = app.state::<App>().conn.grab().view();
     let refused = button(app, main, wrong, false)?;
-    if refused["status"] != "wrong_key"
-        || app.state::<App>().conn.lock().unwrap().view() != before_button
-    {
+    if refused["status"] != "wrong_key" || app.state::<App>().conn.grab().view() != before_button {
         return Err("Connection button accepted a bad key or changed the connection".into());
     }
     main.eval("window.__keySignedOut = false; window.__TAURI_INTERNALS__.invoke('sign_out').then(v => window.__keySignedOut = !v.signed_in)")
@@ -287,7 +283,7 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<(), String> {
     let accepted = button(app, main, key, false)?;
     if accepted["status"] != "signed_in"
         || accepted["connection"]["signed_in"] != true
-        || !app.state::<App>().conn.lock().unwrap().view().signed_in
+        || !app.state::<App>().conn.grab().view().signed_in
     {
         return Err("Connection button did not establish sign-in".into());
     }
@@ -322,7 +318,7 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<(), String> {
         return Err("sign-out exposed a webview key field".into());
     }
     let again = button(app, main, key, false)?;
-    if again["status"] != "signed_in" || !app.state::<App>().conn.lock().unwrap().view().signed_in {
+    if again["status"] != "signed_in" || !app.state::<App>().conn.grab().view().signed_in {
         return Err("native sign-in after window sign-out failed".into());
     }
 
@@ -344,10 +340,10 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<(), String> {
 
 #[cfg(not(target_os = "linux"))]
 pub(super) fn owner_gone(app: &AppHandle, main: &Webview) -> Result<Webview, String> {
-    if app.state::<App>().conn.lock().unwrap().mode() == Some(crate::conn::Mode::Managed) {
+    if app.state::<App>().conn.grab().mode() == Some(crate::conn::Mode::Managed) {
         return Ok(main.clone());
     }
-    let before = app.state::<App>().conn.lock().unwrap().view();
+    let before = app.state::<App>().conn.grab().view();
     main.eval("window.__TAURI_INTERNALS__.invoke('key_entry', {change: null}).catch(() => {})")
         .map_err(|_| "could not request key entry")?;
     ui::wait_shown(app, text::MANAGEMENT_TITLE)?;
@@ -362,7 +358,7 @@ pub(super) fn owner_gone(app: &AppHandle, main: &Webview) -> Result<Webview, Str
         let open = app.state::<App>().key_entry_open.load(Ordering::SeqCst);
         (!open && ui::count(app, text::MANAGEMENT_TITLE) == 0).then_some(())
     })?;
-    let after = app.state::<App>().conn.lock().unwrap().view();
+    let after = app.state::<App>().conn.grab().view();
     let unchanged = after.signed_in == before.signed_in && after.remembered == before.remembered;
     let reopen = app.clone();
     app.run_on_main_thread(move || {
