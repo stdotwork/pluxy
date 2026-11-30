@@ -393,6 +393,21 @@ pub struct Connection {
     exit_during_work: bool,
 }
 
+pub struct InstallTarget {
+    source: String,
+    store: Store,
+}
+
+impl InstallTarget {
+    pub fn stage(&self, keys: &impl PublisherKeys, version: &str) -> Result<cores::Staged, String> {
+        self.store.stage(keys, &self.source, version)
+    }
+
+    pub fn store(&self) -> &Store {
+        &self.store
+    }
+}
+
 pub struct Shared(pub(crate) Mutex<Connection>, AtomicBool);
 
 pub type RecoveryPlan = Option<(u64, Instant)>;
@@ -1032,13 +1047,11 @@ impl Connection {
             .ok_or_else(|| "set a core source first".into())
     }
 
-    pub fn prepare_install(
-        &self,
-        keys: &impl PublisherKeys,
-        version: &str,
-    ) -> Result<cores::Staged, String> {
-        let source = self.core_source()?;
-        self.store()?.stage(keys, &source, version)
+    pub fn install_target(&self) -> Result<InstallTarget, String> {
+        Ok(InstallTarget {
+            source: self.core_source()?,
+            store: self.store()?,
+        })
     }
 
     pub fn prepare_rollback(&self, id: &str) -> Result<(), String> {
@@ -1740,9 +1753,7 @@ impl Connection {
                 stop_reason: None,
             })
         } else if self.settings.mode == Some(Mode::Managed) {
-            let selected = self
-                .store()
-                .and_then(|s| s.state())
+            let selected = Store::state_in(&self.dirs.cores)
                 .ok()
                 .and_then(|s| s.selected);
             let adopt = self.settings.core_path.clone();
@@ -3711,6 +3722,18 @@ mod tests {
     }
 
     #[test]
+    fn reading_the_view_does_not_open_the_store() {
+        let (dir, conn) = unchosen();
+        conn.grab().settings.mode = Some(Mode::Managed);
+        let cores = conn.grab().dirs.cores.clone();
+        fs::remove_dir_all(&cores).unwrap();
+        let core = conn.grab().view().core.unwrap();
+        assert_eq!(core.state, "missing");
+        assert!(!cores.exists());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn a_panic_while_the_lock_was_held_does_not_fail_every_command() {
         let (dir, conn) = unchosen();
         let held = std::thread::scope(|s| {
@@ -3765,6 +3788,29 @@ mod tests {
             assert_eq!(view.core.unwrap().detail.as_deref(), Some(BUSY));
             work.join().unwrap().unwrap();
         });
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn the_view_does_not_follow_a_linked_state_file() {
+        let (dir, conn) = unchosen();
+        conn.grab().settings.mode = Some(Mode::Managed);
+        let cores = conn.grab().dirs.cores.clone();
+        let store = Store::open(&cores).unwrap();
+        let real = dir.join("elsewhere.json");
+        fs::write(&real, br#"{"selected":"1.0.0"}"#).unwrap();
+        std::os::unix::fs::symlink(&real, cores.join("state.json")).unwrap();
+        let core = conn.read().core.unwrap();
+        assert_eq!((core.state, core.version), ("missing", None));
+        fs::remove_file(cores.join("state.json")).unwrap();
+        fs::copy(&real, cores.join("state.json")).unwrap();
+        let core = conn.read().core.unwrap();
+        assert_eq!(
+            (core.state, core.version.as_deref()),
+            ("stopped", Some("1.0.0"))
+        );
+        drop(store);
         let _ = fs::remove_dir_all(dir);
     }
 
