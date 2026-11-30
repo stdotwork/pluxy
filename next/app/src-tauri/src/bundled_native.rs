@@ -24,7 +24,7 @@ fn files(dir: &Path) -> Vec<String> {
 
 fn packages(app: &AppHandle, want: usize) -> Vec<String> {
     let ids = || -> Option<Vec<String>> {
-        let caller = app.state::<App>().conn.lock().unwrap().caller();
+        let caller = app.state::<App>().conn.grab().caller();
         let r = caller.call("GET", "/registries", None);
         let bundled = r.body.as_ref()?["registries"]
             .as_array()?
