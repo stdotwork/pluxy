@@ -71,6 +71,7 @@ pub mod savefile;
 pub mod spawn;
 mod startup;
 mod tailnet;
+pub mod tailscale;
 pub mod trust;
 #[cfg(feature = "native-test")]
 mod update_native;
@@ -738,6 +739,61 @@ async fn file_save(webview: Webview, name: String, text: String) -> Result<Strin
         .or_else(|_| paths.home_dir().map(|home| home.join("Downloads")))
         .map_err(|e| format!("no Downloads folder: {e}"))?;
     export::save(&folder, &name, text.as_bytes()).map(|path| path.display().to_string())
+}
+
+#[tauri::command]
+async fn tailscale_status(webview: Webview) -> Result<tailscale::Status, String> {
+    trusted(&webview)?;
+    tauri::async_runtime::spawn_blocking(|| tailscale::status(tailscale::Cli::find().as_ref()))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn tailscale_pluxy_machines(webview: Webview) -> Result<tailscale::Discovery, String> {
+    trusted(&webview)?;
+    tauri::async_runtime::spawn_blocking(|| {
+        let status = tailscale::status(tailscale::Cli::find().as_ref());
+        tailscale::discover(&status, &tailscale::Probing::standard())
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn tailscale_action_preview(
+    webview: Webview,
+    action: tailscale::Action,
+) -> Result<tailscale::ActionPlan, String> {
+    trusted(&webview)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        tailscale::action_preview(
+            tailscale::Cli::find().as_ref(),
+            &tailscale::Here::this(),
+            action,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn tailscale_action_run(
+    webview: Webview,
+    action: tailscale::Action,
+    plan: String,
+) -> Result<tailscale::Status, tailscale::Problem> {
+    trusted(&webview).map_err(tailscale::Problem::refused)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        tailscale::action_run(
+            tailscale::Cli::find().as_ref(),
+            &tailscale::Here::this(),
+            action,
+            &plan,
+        )
+    })
+    .await
+    .map_err(|e| tailscale::Problem::refused(e.to_string()))?
 }
 
 #[tauri::command]
@@ -3096,6 +3152,10 @@ pub fn run() {
             privacy_get,
             privacy_set,
             file_save,
+            tailscale_status,
+            tailscale_pluxy_machines,
+            tailscale_action_preview,
+            tailscale_action_run,
             updater::app_update_get,
             updater::app_update_start,
             updater::app_update_cancel,
