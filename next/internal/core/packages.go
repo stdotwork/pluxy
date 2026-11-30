@@ -208,8 +208,12 @@ func (c *Core) commit(staged *packages.Staged, req InstallRequest) (PackageView,
 	}
 	c.reloading.Unlock()
 	if !recorded {
-		if !staged.Undo() {
+		putBack, uerr := staged.Undo()
+		if !putBack {
 			c.retire(p)
+		}
+		if uerr != nil {
+			return PackageView{}, fmt.Errorf("%w: %v; %v", ErrNotStarted, err, uerr)
 		}
 		return PackageView{}, fmt.Errorf("%w: %v", ErrNotStarted, err)
 	}

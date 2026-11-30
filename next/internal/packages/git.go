@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -19,10 +20,15 @@ var GitTimeout = 5 * time.Minute
 var gitProgram = "git"
 
 var (
-	maxClone      int64 = 2 * maxUnpacked
-	cloneWatchGap       = 200 * time.Millisecond
-	errCloneSize        = errors.New("clone size cap")
+	maxClone        int64 = 2 * maxUnpacked
+	maxCloneEntries       = 4 * maxEntries
+	cloneWatchGap         = 200 * time.Millisecond
+	errCloneSize          = errors.New("clone size cap")
+	errCloneEntries       = errors.New("clone entry cap")
+	urlQuery              = regexp.MustCompile(`\?[^\s'"]+`)
 )
+
+const blockSize = 4 << 10
 
 func (in *Installer) clone(ctx context.Context, src Source, dst string) (string, error) {
 	u, err := url.Parse(src.URL)
@@ -59,13 +65,18 @@ func (in *Installer) clone(ctx context.Context, src Source, dst string) (string,
 	args = append(args, "--", src.URL, dst)
 	_, err = runGit(ctx, git, strings.Join(protocols, ":"), args...)
 	stopWatch()
-	if err == nil && treeSize(dst) > maxClone {
-		tooBig(errCloneSize)
-		err = errCloneSize
+	if err == nil {
+		if cause := cloneOverCap(dst); cause != nil {
+			tooBig(cause)
+			err = cause
+		}
 	}
 	if err != nil {
-		if context.Cause(ctx) == errCloneSize {
+		switch context.Cause(ctx) {
+		case errCloneSize:
 			return "", tooLarge{loc: "the git clone of " + redactAnyURL(src.URL), max: maxClone}
+		case errCloneEntries:
+			return "", fmt.Errorf("%w: the git clone of %s holds more than %d files and folders", ErrRefused, redactAnyURL(src.URL), maxCloneEntries)
 		}
 		if context.Cause(ctx) == errWhole {
 			return "", fmt.Errorf("%w: git clone %s did not finish within %s", ErrFetch, redactAnyURL(src.URL), GitTimeout)
@@ -93,8 +104,8 @@ func watchClone(ctx context.Context, cancel context.CancelCauseFunc, dst string)
 			case <-ctx.Done():
 				return
 			case <-tick.C:
-				if treeSize(dst) > maxClone {
-					cancel(errCloneSize)
+				if cause := cloneOverCap(dst); cause != nil {
+					cancel(cause)
 					return
 				}
 			}
@@ -106,18 +117,30 @@ func watchClone(ctx context.Context, cancel context.CancelCauseFunc, dst string)
 	}
 }
 
-func treeSize(dir string) int64 {
-	var total int64
+func cloneOverCap(dir string) error {
+	var used int64
+	entries := 0
+	var over error
 	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
-		if info, err := d.Info(); err == nil && info.Mode().IsRegular() {
-			total += info.Size()
+		entries++
+		used += blockSize
+		if info, err := d.Info(); err == nil {
+			used += (max(info.Size(), 0) + blockSize - 1) / blockSize * blockSize
 		}
-		return nil
+		switch {
+		case used > maxClone:
+			over = errCloneSize
+		case entries > maxCloneEntries:
+			over = errCloneEntries
+		default:
+			return nil
+		}
+		return filepath.SkipAll
 	})
-	return total
+	return over
 }
 
 func gitEnv(environ []string, protocols string) []string {
@@ -134,6 +157,7 @@ func gitEnv(environ []string, protocols string) []string {
 func runGit(ctx context.Context, git, protocols string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, git, args...)
 	cmd.Env = gitEnv(os.Environ(), protocols)
+	cancelWholeTree(cmd)
 	cmd.WaitDelay = 5 * time.Second
 	var out, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &stderr
@@ -152,26 +176,13 @@ func runGit(ctx context.Context, git, protocols string, args ...string) (string,
 
 func redactGit(msg, loc string) string {
 	msg = strings.ReplaceAll(msg, loc, redactAnyURL(loc))
+	msg = urlQuery.ReplaceAllString(msg, "?redacted")
 	u, err := url.Parse(loc)
-	if err != nil {
+	if err != nil || u.User == nil {
 		return msg
 	}
-	var secrets []string
-	if u.User != nil {
-		p, _ := u.User.Password()
-		secrets = append(secrets, p, u.User.Username())
-	}
-	if u.RawQuery != "" {
-		secrets = append(secrets, u.RawQuery)
-		for _, vs := range u.Query() {
-			for _, v := range vs {
-				if len(v) >= 4 {
-					secrets = append(secrets, v)
-				}
-			}
-		}
-	}
-	for _, v := range secrets {
+	p, _ := u.User.Password()
+	for _, v := range []string{p, u.User.Username()} {
 		if v != "" {
 			msg = strings.ReplaceAll(msg, v, "[redacted]")
 		}

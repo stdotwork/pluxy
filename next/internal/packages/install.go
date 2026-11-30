@@ -454,7 +454,9 @@ func (s *Staged) Commit() (Installed, error) {
 		err = root.Rename(staged, final)
 	}
 	if err != nil {
-		s.Undo()
+		if _, uerr := s.Undo(); uerr != nil {
+			err = fmt.Errorf("%w; %v", err, uerr)
+		}
 		return Installed{}, err
 	}
 	s.InstalledAt = time.Now().UTC()
@@ -463,26 +465,45 @@ func (s *Staged) Commit() (Installed, error) {
 
 func (s *Staged) Keep() { s.Discard() }
 
-func (s *Staged) Undo() (putBack bool) {
-	defer s.Discard()
+func (s *Staged) Undo() (putBack bool, err error) {
 	if s.replaced == "" {
-		return false
+		s.Discard()
+		return false, nil
 	}
+	if err := s.putBack(); err != nil {
+		kept := filepath.Join(s.in.Dir, s.replaced)
+		log.Printf("putting back package %s %s: %v; the copy installed before is in %s", s.ID, s.Version, err, kept)
+		return true, fmt.Errorf("putting back the copy of %s %s installed before failed (it is in %s): %w", s.ID, s.Version, kept, err)
+	}
+	s.Discard()
+	return true, nil
+}
+
+func (s *Staged) putBack() error {
 	root, err := os.OpenRoot(s.in.Dir)
 	if err != nil {
-		log.Printf("putting back package %s %s: %v", s.ID, s.Version, err)
-		return true
+		return err
 	}
 	defer root.Close()
 	final := s.Installed.rel()
-	err = root.RemoveAll(final)
-	if err == nil {
-		err = root.Rename(s.replaced, final)
+	failed := filepath.Join(filepath.Dir(s.replaced), "failed")
+	_, statErr := root.Lstat(final)
+	moved := statErr == nil
+	if moved {
+		if err := root.Rename(final, failed); err != nil {
+			return err
+		}
 	}
-	if err != nil {
-		log.Printf("putting back package %s %s: %v", s.ID, s.Version, err)
+	if err := root.MkdirAll(filepath.Dir(final), 0o755); err != nil {
+		return err
 	}
-	return true
+	if err := root.Rename(s.replaced, final); err != nil {
+		if moved {
+			_ = root.Rename(failed, final)
+		}
+		return err
+	}
+	return nil
 }
 
 func (s *Staged) Discard() {
