@@ -1121,6 +1121,7 @@ func ErrorResponse(e *llm.Error) (int, []byte) {
 	if p := upstreamParam(e.Raw); p != "" {
 		o["param"] = p
 	}
+	e.QuotaReset(o)
 	e.Pluxy(o)
 	body, _ := json.Marshal(map[string]any{"error": o})
 	return status, body

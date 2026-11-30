@@ -2,14 +2,20 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"github.com/stdotwork/pluxy/next/format/openaichat"
+	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 func usageLimitError() *llm.Error {
@@ -36,6 +42,9 @@ func TestUsageLimitReplies(t *testing.T) {
 		}
 		if err := json.Unmarshal(w.Body.Bytes(), &b); err != nil {
 			t.Fatalf("%s: %v", name, err)
+		}
+		if b.Error["resets_at"] != float64(usageLimitError().UsageLimit.ResetsAt.Unix()) || b.Error["reset_seconds"] != 7200.0 {
+			t.Errorf("%s: resets_at %v, reset_seconds %v, want the reset 2 hours away", name, b.Error["resets_at"], b.Error["reset_seconds"])
 		}
 		if name == "messages" {
 			msg, _ := b.Error["message"].(string)
@@ -66,5 +75,172 @@ func TestUsageLimitEndsChatStreamWithDone(t *testing.T) {
 		if done != (e.UsageLimit != nil) {
 			t.Errorf("usage limit %v: stream ends with [DONE] = %v:\n%s", e.UsageLimit != nil, done, buf.String())
 		}
+	}
+}
+
+func TestNearQuotaResetReplies(t *testing.T) {
+	for name, f := range map[string]clientFormat{"chat": chatFormat, "responses": responsesFormat, "gemini": geminiFormat, "messages": messagesFormat} {
+		reset := time.Now().Add(4 * time.Minute)
+		w := httptest.NewRecorder()
+		f.writeError(w, &llm.Error{Code: llm.CodeQuota, Status: 429, Message: "used up", RetryAfterMS: (4 * time.Minute).Milliseconds(), QuotaResetsAt: reset})
+		if w.Code != 429 || w.Header().Get("Retry-After") != "240" || w.Header().Get("X-Should-Retry") != "" {
+			t.Errorf("%s: status %d, headers %v", name, w.Code, w.Header())
+		}
+		var b struct {
+			Error map[string]any
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &b); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if b.Error["resets_at"] != float64(reset.Unix()) || b.Error["reset_seconds"] != 240.0 || b.Error["message"] != "used up" {
+			t.Errorf("%s body = %s", name, w.Body)
+		}
+	}
+	w := httptest.NewRecorder()
+	chatFormat.writeError(w, &llm.Error{Code: llm.CodeQuota, Status: 429, Message: "used up", RetryAfterMS: 1500})
+	if strings.Contains(w.Body.String(), "reset") {
+		t.Errorf("a quota error without a known reset names one: %s", w.Body)
+	}
+}
+
+type wsErrorMessage struct {
+	Status  int               `json:"status"`
+	Headers map[string]string `json:"headers"`
+	Error   map[string]any    `json:"error"`
+	raw     []byte
+}
+
+func sendWebSocketError(t *testing.T, e *llm.Error) wsErrorMessage {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer c.CloseNow()
+		_ = (&wsSocket{conn: c, ctx: r.Context()}).sendError(e)
+		_, _, _ = c.Read(r.Context())
+	}))
+	t.Cleanup(srv.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.CloseNow()
+	_, data, err := c.Read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m wsErrorMessage
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+	m.raw = data
+	return m
+}
+
+func TestNearQuotaResetOnWebSocketKeepsTheUpstreamError(t *testing.T) {
+	reset := time.Now().Add(4 * time.Minute)
+	e := &llm.Error{Code: llm.CodeQuota, Status: 429, ProviderCode: "usage_limit_reached", Message: "used up",
+		RetryAfterMS: (4 * time.Minute).Milliseconds(), QuotaResetsAt: reset,
+		Raw: json.RawMessage(`{"error":{"type":"usage_limit_reached","message":"The usage limit has been reached","plan_type":"plus"}}`)}
+	m := sendWebSocketError(t, e)
+	if m.Status != 429 || m.Headers["Retry-After"] != "240" || m.Error["plan_type"] != "plus" ||
+		m.Error["resets_at"] != float64(reset.Unix()) || m.Error["reset_seconds"] != 240.0 {
+		t.Errorf("message = %s, want the upstream's error with the reset and Retry-After 240", m.raw)
+	}
+}
+
+func TestQuotaResetOnWebSocketLeavesRetryAfterOutWhenWaitingCannotHelp(t *testing.T) {
+	at := time.Now()
+	reset := at.Add(4 * time.Minute)
+	e := &llm.Error{Code: llm.CodeQuota, Status: 429, ProviderCode: "usage_limit_reached", Message: "used up",
+		RetryAfterMS: (4 * time.Minute).Milliseconds(), QuotaResetsAt: reset,
+		Exhausted: &llm.Exhausted{At: at, Until: at.Add(3 * time.Hour)},
+		Raw:       json.RawMessage(`{"error":{"type":"usage_limit_reached","message":"The usage limit has been reached"}}`)}
+	m := sendWebSocketError(t, e)
+	if _, ok := m.Headers["Retry-After"]; ok || m.Headers["X-Should-Retry"] != "false" {
+		t.Errorf("message = %s, want no Retry-After and X-Should-Retry false, as over HTTP, when no account serves for hours", m.raw)
+	}
+	w := httptest.NewRecorder()
+	chatFormat.writeError(w, e)
+	if w.Header().Get("Retry-After") != "" || w.Header().Get("X-Should-Retry") != "false" {
+		t.Errorf("HTTP headers = %v, want the same rule as the WebSocket", w.Header())
+	}
+}
+
+func TestLongModelLimitOverShortQuotaStopsTheClientOnEveryTransport(t *testing.T) {
+	for _, tc := range []struct {
+		mode    string
+		message bool
+	}{{"", true}, {route.QuotaUsageLimit, true}, {route.QuotaRetryable, false}} {
+		t.Run("mode "+tc.mode, func(t *testing.T) {
+			attempt := func(_ context.Context, _ string, _ protocol.Account, req llm.Request) route.Stream {
+				e := llm.Error{Code: llm.CodeQuota, Status: 429, Retryable: true, Scope: llm.ScopeCredential, RetryAfterMS: (4 * time.Minute).Milliseconds(), Message: "used up"}
+				if req.Model == "m" {
+					e = llm.Error{Code: llm.CodeRateLimit, Status: 429, Retryable: true, Scope: llm.ScopeModel, RetryAfterMS: (3 * time.Hour).Milliseconds(), Message: "slow down"}
+				}
+				return &events{evs: []llm.Event{{Type: llm.EventError, Error: &e}}}
+			}
+			router, err := route.New(route.Config{QuotaResponseMode: tc.mode}, []route.Account{{ID: "a"}}, attempt, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg := &Config{ClientKeys: []string{"k"}, Routing: route.Config{QuotaResponseMode: tc.mode}}
+			if err := cfg.CORS.prepare(); err != nil {
+				t.Fatal(err)
+			}
+			src := &swapSource{}
+			src.g.Store(&Generation{Config: cfg, Router: router, Attempt: attempt})
+			srv := httptest.NewServer(NewHandler(src))
+			t.Cleanup(srv.Close)
+			chat := func(model string) *http.Response {
+				req, _ := http.NewRequest("POST", srv.URL+"/v1/chat/completions", strings.NewReader(`{"model":"`+model+`","messages":[{"role":"user","content":"hi"}]}`))
+				req.Header.Set("Authorization", "Bearer k")
+				resp, err := http.DefaultClient.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				resp.Body.Close()
+				return resp
+			}
+			chat("m")
+			chat("other")
+			resp := chat("m")
+			if resp.StatusCode != 429 || resp.Header.Get("X-Should-Retry") != "false" || resp.Header.Get("Retry-After") != "" {
+				t.Fatalf("HTTP: status %d, headers %v, want 429, X-Should-Retry false and no Retry-After", resp.StatusCode, resp.Header)
+			}
+
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/v1/responses", &websocket.DialOptions{
+				HTTPHeader: http.Header{"Authorization": {"Bearer k"}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.CloseNow()
+			if err := c.Write(ctx, websocket.MessageText, []byte(`{"type":"response.create","model":"m","input":[{"role":"user","content":"hi"}]}`)); err != nil {
+				t.Fatal(err)
+			}
+			_, data, err := c.Read(ctx)
+			if !tc.message {
+				if err == nil {
+					t.Fatalf("WebSocket message %s, want the socket closed without one", data)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("WebSocket: %v, want an error message as over HTTP", err)
+			}
+			var m wsErrorMessage
+			if err := json.Unmarshal(data, &m); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := m.Headers["Retry-After"]; m.Status != 429 || ok || m.Headers["X-Should-Retry"] != "false" {
+				t.Errorf("WebSocket message %s, want 429, X-Should-Retry false and no Retry-After", data)
+			}
+		})
 	}
 }

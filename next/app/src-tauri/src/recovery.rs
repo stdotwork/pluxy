@@ -81,10 +81,17 @@ pub(crate) fn schedule(app: tauri::AppHandle, plan: Option<(u64, Instant)>) {
         if st.quitting.load(std::sync::atomic::Ordering::SeqCst) {
             return;
         }
-        let mut c = st.conn.lock().unwrap();
-        let next = c.recover_core(plan.0);
-        let view = c.view();
-        drop(c);
+        let Ok((next, view, after)) = st
+            .conn
+            .long_viewed_waiting(Duration::from_secs(60), |c| c.recover_core(plan.0))
+        else {
+            if st.conn.stopping() {
+                return;
+            }
+            plan.1 = Instant::now() + Duration::from_secs(1);
+            continue;
+        };
+        let next = next.or(after);
         crate::show_status(&app, &view);
         let _ = app.emit_to(
             tauri::EventTarget::webview(crate::MAIN),
