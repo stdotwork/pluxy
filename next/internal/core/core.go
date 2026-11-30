@@ -534,6 +534,9 @@ func (c *Core) prepare(rev uint64, b []byte, prev *snapshot, pkgs packages.State
 			case spec.pkg != nil && !strict[id] && (prev == nil || (prev.exts[id] == nil && prev.loaded[id] == "")):
 				log.Printf("package %s %s not started: %v", id, spec.pkg.Version, err)
 				next.failed[id] = err.Error()
+				if pkg := stoppedHooks(id, spec.manifest, err); pkg != nil {
+					next.hooks = append(next.hooks, packageHooks{pkg: pkg})
+				}
 			default:
 				c.discard(next, prev)
 				return nil, err
@@ -680,7 +683,30 @@ func (c *Core) prepareHooks(next, prev *snapshot) error {
 		pkg.Pool = g.HookPool
 		next.hooks = append(next.hooks, packageHooks{g: g, pkg: pkg})
 	}
+	slices.SortFunc(next.hooks, func(a, b packageHooks) int { return strings.Compare(a.pkg.ID, b.pkg.ID) })
 	return nil
+}
+
+type notRunning struct{ cause error }
+
+func (n notRunning) Hook(context.Context, time.Duration, protocol.HookCall, []byte) (protocol.HookResult, []byte, *hooks.Error) {
+	return protocol.HookResult{}, nil, hooks.Errorf(hooks.Failed, "the package's program is not running: %v", n.cause)
+}
+
+func stoppedHooks(id, manifest string, cause error) *hooks.Package {
+	contents, err := host.ReadContents(manifest)
+	if err != nil || contents.Manifest.ID != id {
+		return nil
+	}
+	decls := contents.Manifest.Contributions().Hooks
+	if len(decls) == 0 {
+		return nil
+	}
+	pkg, err := hooks.New(id, contents.Manifest.Title, decls, notRunning{cause})
+	if err != nil {
+		return nil
+	}
+	return pkg
 }
 
 func packageRuleSet(contents *host.Contents, prev *snapshot) (packageRules, error) {
