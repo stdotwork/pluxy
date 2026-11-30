@@ -33,15 +33,19 @@ func New(getenv func(string) string) (*Systemd, error) {
 	if runtime.GOOS != "linux" {
 		return nil, ErrUnsupported
 	}
-	u, err := user.Current()
-	if err != nil {
-		return nil, fmt.Errorf("finding the current user: %w", err)
+	uid := strconv.Itoa(os.Getuid())
+	name, homeDir := getenv("USER"), ""
+	if u, err := user.Current(); err == nil {
+		name, homeDir = u.Username, u.HomeDir
+	}
+	if name == "" {
+		name = "user " + uid
 	}
 	config := getenv("XDG_CONFIG_HOME")
 	if config == "" || !filepath.IsAbs(config) {
 		h := getenv("HOME")
 		if h == "" || !filepath.IsAbs(h) {
-			h = u.HomeDir
+			h = homeDir
 		}
 		if h == "" || !filepath.IsAbs(h) {
 			return nil, errors.New("$HOME is not set to an absolute path, so there is no folder for user services")
@@ -49,10 +53,10 @@ func New(getenv func(string) string) (*Systemd, error) {
 		config = filepath.Join(h, ".config")
 	}
 	return &Systemd{
-		Run:       commandRunner(getenv, u.Uid),
+		Run:       commandRunner(getenv, uid),
 		UnitDir:   filepath.Join(config, "systemd", "user"),
 		LingerDir: "/var/lib/systemd/linger",
-		User:      u.Username,
+		User:      name,
 	}, nil
 }
 

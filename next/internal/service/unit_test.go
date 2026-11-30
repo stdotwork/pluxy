@@ -17,6 +17,7 @@ func TestUnitRoundTrips(t *testing.T) {
 		`ExecStart="/opt/my pluxy/pluxy" serve -config /home/a/100%%/$$HOME/config.json` + "\n",
 		`Environment=PATH=/usr/bin:/home/a/.local/bin` + "\n",
 		"Restart=always\n",
+		"StartLimitIntervalSec=0\n",
 		"WantedBy=default.target\n",
 	} {
 		if !strings.Contains(text, want) {
