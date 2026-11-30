@@ -172,22 +172,16 @@ unsafe fn judge(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Security::Authorization::{
         ConvertStringSecurityDescriptorToSecurityDescriptorW, ConvertStringSidToSidW,
         SDDL_REVISION_1,
     };
     use windows_sys::Win32::Security::{GetSecurityDescriptorDacl, GetSecurityDescriptorOwner};
 
+    use crate::wide::str as wide;
+
     const ME: &str = "S-1-5-21-1000-2000-3000-1001";
     const OTHER: &str = "S-1-5-21-1000-2000-3000-1002";
-
-    fn wide(s: &str) -> Vec<u16> {
-        std::ffi::OsStr::new(s)
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect()
-    }
 
     struct Local(*mut core::ffi::c_void);
     impl Drop for Local {
