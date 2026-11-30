@@ -235,6 +235,10 @@
     line-height: 1;
   }
 
+  .sb-glyph::before {
+    content: attr(data-mark);
+  }
+
   :is(a, button).sb-row:hover {
     background: var(--px-color-nav-hover);
     color: var(--px-color-nav-text);
