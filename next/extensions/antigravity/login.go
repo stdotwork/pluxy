@@ -9,13 +9,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -383,7 +383,7 @@ func findProject(ctx context.Context, set settings, token string) (string, error
 		"X-Goog-Api-Client": {"gl-node/22.21.1"},
 		"Accept":            {"*/*"},
 	}
-	onboard := map[string]any{"tier_id": tier, "metadata": map[string]any{"ide_type": "ANTIGRAVITY", "ide_version": appVersion, "ide_name": "antigravity"}}
+	onboard := map[string]any{"tier_id": tier, "metadata": map[string]any{"ide_type": "ANTIGRAVITY", "ide_version": set.AppVersion, "ide_name": "antigravity"}}
 	for attempt := 1; ; attempt++ {
 		status, body, err := cloudCode(ctx, set.BaseURL+"/v1internal:onboardUser", token, h, onboard)
 		if err != nil {
@@ -472,7 +472,7 @@ func do(req *http.Request) (int, []byte, error) {
 		return 0, nil, err
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	body, err := bounded.ReadAll(resp.Body, 1<<20)
 	if err != nil {
 		return 0, nil, sentError{err}
 	}
