@@ -158,6 +158,34 @@ func TestAttachRefusedByTheFirstConfigure(t *testing.T) {
 	}
 }
 
+func TestAConfigureFrameBeforeReadyDoesNotReplaceTheAttachSettings(t *testing.T) {
+	c := newConfigured()
+	c.fail = func(s string) error {
+		if s == `{"refuse":true}` {
+			return errors.New("refused")
+		}
+		return nil
+	}
+	socket, _, _ := startServe(t, Extension{ID: "test/sdk", Version: "0.0.0", Configure: c.configure})
+	conn := dial(t, socket)
+	t.Cleanup(func() { conn.Close() })
+	call := protocol.Call{Type: protocol.TypeCall, ID: "c-1", Op: protocol.OpAttach, Settings: json.RawMessage(`{"refuse":true}`)}
+	if err := protocol.WriteFrame(conn, call); err != nil {
+		t.Fatal(err)
+	}
+	if err := protocol.WriteFrame(conn, protocol.AttachFrame{Type: protocol.TypeConfigure, ID: "c-2", Settings: json.RawMessage(`{"ok":true}`)}); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	var reply protocol.AttachFrame
+	if err := protocol.ReadFrame(conn, &reply); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.wait(t, 1); reply.Type != llm.EventError || got[0] != `{"refuse":true}` {
+		t.Fatalf("reply %+v after Configure got %q; want the attach call's settings first, and their refusal", reply, got)
+	}
+}
+
 func TestLaterConfigureErrorClosesTheConnection(t *testing.T) {
 	var log lockedBuffer
 	configureLogMu.Lock()

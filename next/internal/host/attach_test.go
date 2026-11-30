@@ -410,11 +410,17 @@ func TestAttachProgramThatStopsReadingIsACrash(t *testing.T) {
 func TestAttachSettingsSecretsAreRedactedFromCallReplies(t *testing.T) {
 	const later = "sk-attach-later-8765"
 	g, dir := prepareAttach(t, "attach", attachOpts{settings: `{"token":"` + attachSecret + `"}`, secrets: []string{attachSecret}})
+	echo := func() llm.Event {
+		s := g.Generate(context.Background(), protocol.Account{ID: "a"}, llm.Request{Model: "echo-settings"})
+		defer s.Close()
+		return s.Next()
+	}
+	if ev := echo(); ev.Type != llm.EventError || strings.Contains(ev.Error.Message, attachSecret) {
+		t.Fatalf("event %+v before the change; want the fake's error with the secret redacted", ev)
+	}
 	g.Configure(Settings{Values: json.RawMessage(`{"token":"` + later + `"}`), Secrets: []string{later}})
 	waitLines(t, filepath.Join(dir, "settings.log"), 2)
-	s := g.Generate(context.Background(), protocol.Account{ID: "a"}, llm.Request{Model: "echo-settings"})
-	defer s.Close()
-	ev := s.Next()
+	ev := echo()
 	if ev.Type != llm.EventError || !strings.Contains(ev.Error.Message, "settings seen: ") {
 		t.Fatalf("event %+v; want the fake's error echoing its settings", ev)
 	}

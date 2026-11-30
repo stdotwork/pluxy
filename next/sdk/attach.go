@@ -37,11 +37,10 @@ func (s *server) attach(conn net.Conn, call protocol.Call) {
 	}}
 	s.mu.Unlock()
 	q := &settingsQueue{wake: make(chan struct{}, 1)}
-	q.put(call.Settings)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		s.configure(ctx, conn, q)
+		s.configure(ctx, conn, call.Settings, q)
 	}()
 	frames := protocol.NewFrameReader(conn)
 	for {
@@ -85,8 +84,20 @@ func (q *settingsQueue) take() (json.RawMessage, bool) {
 	return settings, true
 }
 
-func (s *server) configure(ctx context.Context, conn net.Conn, q *settingsQueue) {
-	ready := false
+func (s *server) configure(ctx context.Context, conn net.Conn, first json.RawMessage, q *settingsQueue) {
+	err := runConfigure(ctx, s.ext.Configure, first)
+	switch {
+	case ctx.Err() != nil:
+		return
+	case err != nil:
+		_ = protocol.WriteFrame(conn, protocol.AttachFrame{Type: llm.EventError, Error: asError(ctx, err)})
+		conn.Close()
+		return
+	}
+	if protocol.WriteFrame(conn, protocol.AttachFrame{Type: protocol.TypeAttachReady}) != nil {
+		conn.Close()
+		return
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -98,20 +109,10 @@ func (s *server) configure(ctx context.Context, conn net.Conn, q *settingsQueue)
 			switch {
 			case ctx.Err() != nil:
 				return
-			case !ready && err != nil:
-				_ = protocol.WriteFrame(conn, protocol.AttachFrame{Type: llm.EventError, Error: asError(ctx, err)})
-				conn.Close()
-				return
 			case err != nil:
 				logConfigure(err)
 				conn.Close()
 				return
-			case !ready:
-				if protocol.WriteFrame(conn, protocol.AttachFrame{Type: protocol.TypeAttachReady}) != nil {
-					conn.Close()
-					return
-				}
-				ready = true
 			}
 		}
 	}
