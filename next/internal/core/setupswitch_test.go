@@ -111,10 +111,11 @@ type fakeCPAControl struct {
 	stopped   []cpaStart
 	started   []cpaStart
 	stopErr   error
+	startErr  error
 	afterStop func(r *cpa.Runner)
 }
 
-func (f *fakeCPAControl) stop(_ context.Context, r *cpa.Runner) (cpaStart, error) {
+func (f *fakeCPAControl) stop(_ context.Context, _ cpa.Env, r *cpa.Runner) (cpaStart, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, "stop")
@@ -122,6 +123,9 @@ func (f *fakeCPAControl) stop(_ context.Context, r *cpa.Runner) (cpaStart, error
 		return cpaStart{}, f.stopErr
 	}
 	s := cpaStart{Exe: r.Exe, Args: r.Args, Cwd: r.Cwd}
+	if r.Unit != "" {
+		s = cpaStart{Unit: r.Unit, WasEnabled: true}
+	}
 	f.stopped = append(f.stopped, s)
 	if f.afterStop != nil {
 		f.afterStop(r)
@@ -129,12 +133,12 @@ func (f *fakeCPAControl) stop(_ context.Context, r *cpa.Runner) (cpaStart, error
 	return s, nil
 }
 
-func (f *fakeCPAControl) start(_ context.Context, s cpaStart, _ string) error {
+func (f *fakeCPAControl) start(_ context.Context, s cpaStart, _, _ string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, "start")
 	f.started = append(f.started, s)
-	return nil
+	return f.startErr
 }
 
 func (f *fakeCPAControl) callList() []string {
@@ -746,14 +750,15 @@ func TestSwitchBack(t *testing.T) {
 	if !accountByID(t, e, "claude-a") || !accountByID(t, e, "claude-b") {
 		t.Errorf("the shared accounts are not turned off")
 	}
-	var off []string
+	var back map[string][]switchAccount
 	b, err := os.ReadFile(e.stateFile(switchBackName))
-	if err != nil || json.Unmarshal(b, &off) != nil {
+	if err != nil || json.Unmarshal(b, &back) != nil {
 		t.Fatalf("%v: %s", err, b)
 	}
+	off := accountIDs(back[e.authDir])
 	slices.Sort(off)
-	if !slices.Equal(off, []string{"claude-a", "claude-b"}) {
-		t.Errorf("turned off: %v", off)
+	if len(back) != 1 || !slices.Equal(off, []string{"claude-a", "claude-b"}) {
+		t.Errorf("turned off: %v", back)
 	}
 	if s, _ := getSetup(t, e.c, switchMgmtKey); len(s.Found.Imports) > 0 && s.Found.Imports[0].Switched != nil {
 		t.Errorf("setup still says switched")
@@ -962,7 +967,9 @@ func TestSameAddress(t *testing.T) {
 		{"127.0.0.1:80", "127.0.0.1:81", false},
 		{"localhost:80", "127.0.0.1:80", true},
 		{"LOCALHOST:80", "localhost:80", true},
-		{"[::1]:80", "127.0.0.1:80", true},
+		{"[::1]:80", "127.0.0.1:80", false},
+		{"127.0.0.2:80", "127.0.0.1:80", false},
+		{"[::1]:80", "[0:0:0:0:0:0:0:1]:80", true},
 		{":80", "0.0.0.0:80", true},
 		{":80", "[::]:80", true},
 		{"0.0.0.0:80", "[::]:80", true},
@@ -1060,5 +1067,469 @@ func TestSwitchWhenCoreHoldsThePortOnLoopbackOnly(t *testing.T) {
 	}
 	if got := e.ln.Addrs(); len(got) != 1 || samePort(got[0], core) {
 		t.Errorf("core answers on %v, want one address off port %s", got, port)
+	}
+}
+
+func (e *switchEnv) switchWith(pid int) management.SwitchReport {
+	e.t.Helper()
+	e.runner(pid)
+	e.ctl.afterStop = func(*cpa.Runner) { e.removeProcess(pid) }
+	return e.mustSwitch()
+}
+
+func (e *switchEnv) record() switchRecord {
+	e.t.Helper()
+	b, err := os.ReadFile(e.stateFile(switchFileName))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	var rec switchRecord
+	if err := json.Unmarshal(b, &rec); err != nil {
+		e.t.Fatalf("%v: %s", err, b)
+	}
+	return rec
+}
+
+func (e *switchEnv) writeRecord(rec switchRecord) {
+	e.t.Helper()
+	b, err := json.MarshalIndent(rec, "", "  ")
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	if err := os.WriteFile(e.stateFile(switchFileName), b, 0o600); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *switchEnv) login(id string) (access, refresh string) {
+	e.t.Helper()
+	for _, r := range e.c.creds.Records() {
+		if r.ID == id {
+			return r.Credential.AccessToken, r.Credential.RefreshToken
+		}
+	}
+	e.t.Fatalf("no account %s", id)
+	return "", ""
+}
+
+func (e *switchEnv) authFile(name string) map[string]any {
+	e.t.Helper()
+	b, err := os.ReadFile(filepath.Join(e.authDir, name))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		e.t.Fatalf("%v: %s", err, b)
+	}
+	return m
+}
+
+func (e *switchEnv) readAuth(name string) []byte {
+	e.t.Helper()
+	b, err := os.ReadFile(filepath.Join(e.authDir, name))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return b
+}
+
+func (e *switchEnv) turnOnAgain(id string) {
+	e.t.Helper()
+	if _, err := e.c.creds.SetDisabled(id, false); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func TestSwitchLeavesAnAccountWithAnotherSignInAlone(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	e.switchWith(4242)
+	e.mustSwitchBack()
+	if err := os.Remove(e.stateFile(switchBackName)); err != nil {
+		t.Fatal(err)
+	}
+	e.renewLogin("claude-a", "fake-access-pluxy", "fake-refresh-pluxy", time.Now().Add(time.Hour).Unix())
+	e.turnOnAgain("claude-a")
+	file := e.readAuth("claude-a.json")
+
+	rep := e.switchWith(4343)
+	rec := e.record()
+	if got := accountIDs(rec.Accounts); !slices.Equal(got, []string{"claude-b"}) {
+		t.Errorf("the record holds %v, want only claude-b", got)
+	}
+	if !slices.ContainsFunc(rep.Advice, func(a string) bool { return strings.Contains(a, "claude-a") && strings.Contains(a, "claude-a.json") }) {
+		t.Errorf("advice %q does not name claude-a and claude-a.json", rep.Advice)
+	}
+	if accountByID(t, e, "claude-a") {
+		t.Errorf("claude-a was turned off")
+	}
+	if access, refresh := e.login("claude-a"); access != "fake-access-pluxy" || refresh != "fake-refresh-pluxy" {
+		t.Errorf("claude-a holds %s %s", access, refresh)
+	}
+
+	e.mustSwitchBack()
+	if accountByID(t, e, "claude-a") {
+		t.Errorf("switch back turned claude-a off")
+	}
+	if !accountByID(t, e, "claude-b") {
+		t.Errorf("claude-b is still on")
+	}
+	if got := e.readAuth("claude-a.json"); !bytes.Equal(got, file) {
+		t.Errorf("claude-a.json changed:\n%s\nwas\n%s", got, file)
+	}
+}
+
+func TestSwitchBackHandsBackTheCodexSIWCPart(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	expired := time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)
+	original := fmt.Sprintf(`{
+  "type": "codex",
+  "access_token": "fake-access-top",
+  "refresh_token": "fake-refresh-top",
+  "expired": %q,
+  "email": "user@example.com",
+  "use_siwc": true,
+  "quota": 12345678901234567890,
+  "ratio": 0.1,
+  "siwc": {
+    "access_token": "fake-access-siwc",
+    "refresh_token": "fake-refresh-siwc",
+    "expires_at": %q
+  }
+}
+`, expired, expired)
+	writeTestFile(t, filepath.Join(e.authDir, "codex-c.json"), original)
+	e.switchWith(4242)
+
+	var parts []string
+	for _, a := range e.record().Accounts {
+		if strings.HasPrefix(a.ID, "codex-c") {
+			parts = append(parts, a.ID+"/"+a.Part)
+		}
+	}
+	slices.Sort(parts)
+	if !slices.Equal(parts, []string{"codex-c-siwc/siwc", "codex-c/"}) {
+		t.Fatalf("linked accounts %v", parts)
+	}
+
+	expires := time.Now().Add(72 * time.Hour).Unix()
+	e.renewLogin("codex-c-siwc", "fake-access-siwc-new", "fake-refresh-siwc-new", expires)
+	rep := e.mustSwitchBack()
+	if s := stepOf(rep, "hand the sign-ins back to CLIProxyAPI"); s == nil || s.Status != management.SwitchStepDone || !strings.Contains(s.Detail, "1 of 4") {
+		t.Errorf("step %+v", s)
+	}
+
+	raw := string(e.readAuth("codex-c.json"))
+	for _, want := range []string{`"quota": 12345678901234567890`, `"ratio": 0.1`} {
+		if !strings.Contains(raw, want) {
+			t.Errorf("the file lost %s:\n%s", want, raw)
+		}
+	}
+	m := e.authFile("codex-c.json")
+	if m["access_token"] != "fake-access-top" || m["refresh_token"] != "fake-refresh-top" || m["expired"] != expired {
+		t.Errorf("the top-level sign-in changed: %v", m)
+	}
+	siwc, _ := m["siwc"].(map[string]any)
+	if siwc["access_token"] != "fake-access-siwc-new" || siwc["refresh_token"] != "fake-refresh-siwc-new" ||
+		siwc["expires_at"] != time.Unix(expires, 0).UTC().Format(time.RFC3339) {
+		t.Errorf("the siwc part: %v", siwc)
+	}
+	if !accountByID(t, e, "codex-c") || !accountByID(t, e, "codex-c-siwc") {
+		t.Errorf("the codex accounts are not both off")
+	}
+}
+
+func TestSwitchBackLeavesAFileChangedSinceTheSwitch(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	e.switchWith(4242)
+	e.renewLogin("claude-a", "fake-access-pluxy", "fake-refresh-pluxy", time.Now().Add(time.Hour).Unix())
+	rewritten := claudeAuthFile("fake-access-login-again", "fake-refresh-login-again")
+	writeTestFile(t, filepath.Join(e.authDir, "claude-a.json"), rewritten)
+
+	rep := e.mustSwitchBack()
+	if got := e.readAuth("claude-a.json"); string(got) != rewritten {
+		t.Errorf("claude-a.json was written:\n%s", got)
+	}
+	if s := stepOf(rep, "hand the sign-ins back to CLIProxyAPI"); s == nil || !strings.Contains(s.Detail, "changed since the switch") {
+		t.Errorf("step %+v", s)
+	}
+	if !accountByID(t, e, "claude-a") {
+		t.Errorf("claude-a is still on")
+	}
+	if _, err := os.Stat(e.stateFile(switchBackupDir)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a backup was made: %v", err)
+	}
+}
+
+func TestSwitchBackRefusesABadRecordBeforeMoving(t *testing.T) {
+	check := func(t *testing.T, e *switchEnv, outside, want string) {
+		t.Helper()
+		listened, closed := len(e.ln.listened()), len(e.ln.closedAddrs())
+		code, rep, body := e.switchBack(false)
+		if code != http.StatusOK || rep.Done {
+			t.Fatalf("switch back: %d %s", code, body)
+		}
+		if s := stepOf(rep, "hand the sign-ins back to CLIProxyAPI"); s == nil || s.Status != management.SwitchStepFailed {
+			t.Errorf("steps %v", stepStatuses(rep))
+		}
+		if got := e.c.Config().Listen; got != e.cpaAddr {
+			t.Errorf("live listen %q, want %q", got, e.cpaAddr)
+		}
+		if got := e.fileListen(); got != e.cpaAddr {
+			t.Errorf("the config file's listen is %q, want %q", got, e.cpaAddr)
+		}
+		if !slices.Contains(e.ln.Addrs(), e.cpaAddr) || len(e.ln.listened()) != listened || len(e.ln.closedAddrs()) != closed {
+			t.Errorf("core's listeners changed: %v, listened %v, closed %v", e.ln.Addrs(), e.ln.listened(), e.ln.closedAddrs())
+		}
+		if got, _ := os.ReadFile(outside); string(got) != want {
+			t.Errorf("the file outside the auth folder changed: %s", got)
+		}
+		if accountByID(t, e, "claude-a") || accountByID(t, e, "claude-b") {
+			t.Errorf("an account was turned off")
+		}
+		if _, err := os.Stat(e.stateFile(switchFileName)); err != nil {
+			t.Errorf("the record is gone: %v", err)
+		}
+		if _, err := os.Stat(e.stateFile(switchBackName)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("accounts were listed as turned off: %v", err)
+		}
+		if calls := e.ctl.callList(); !slices.Equal(calls, []string{"stop"}) {
+			t.Errorf("calls %v", calls)
+		}
+	}
+
+	t.Run("a file name that leaves the folder", func(t *testing.T) {
+		e := newSwitchEnv(t, "")
+		e.switchWith(4242)
+		outside := filepath.Join(e.home, "escape.json")
+		secret := claudeAuthFile("fake-access-outside", "fake-refresh-outside")
+		writeTestFile(t, outside, secret)
+		e.renewLogin("claude-a", "fake-access-pluxy", "fake-refresh-pluxy", time.Now().Add(time.Hour).Unix())
+		rec := e.record()
+		for i := range rec.Accounts {
+			if rec.Accounts[i].ID == "claude-a" {
+				rec.Accounts[i].File = "../escape.json"
+			}
+		}
+		e.writeRecord(rec)
+		check(t, e, outside, secret)
+	})
+
+	t.Run("a file that is a symlink", func(t *testing.T) {
+		e := newSwitchEnv(t, "")
+		e.switchWith(4242)
+		outside := filepath.Join(e.home, "outside.json")
+		secret := string(e.readAuth("claude-a.json"))
+		writeTestFile(t, outside, secret)
+		e.renewLogin("claude-a", "fake-access-pluxy", "fake-refresh-pluxy", time.Now().Add(time.Hour).Unix())
+		link := filepath.Join(e.authDir, "claude-a.json")
+		if err := os.Remove(link); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, link); err != nil {
+			t.Fatal(err)
+		}
+		check(t, e, outside, secret)
+		if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+			t.Errorf("the symlink was replaced: %v", err)
+		}
+	})
+}
+
+func TestSwitchAgainAdoptsTheSignInCLIProxyAPIRenewed(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	e.switchWith(4242)
+	e.mustSwitchBack()
+	writeTestFile(t, filepath.Join(e.authDir, "claude-a.json"), claudeAuthFile("fake-access-cpa-new", "fake-refresh-cpa-new"))
+
+	rep := e.switchWith(4343)
+	if accountByID(t, e, "claude-a") || accountByID(t, e, "claude-b") {
+		t.Errorf("the shared accounts are still off")
+	}
+	if access, refresh := e.login("claude-a"); access != "fake-access-cpa-new" || refresh != "fake-refresh-cpa-new" {
+		t.Errorf("claude-a holds %s %s, want what CLIProxyAPI renewed", access, refresh)
+	}
+	if access, refresh := e.login("claude-b"); access != switchLoginOld+"-b" || refresh != "fake-refresh-old-b" {
+		t.Errorf("claude-b holds %s %s", access, refresh)
+	}
+	if s := stepOf(rep, "turn the shared accounts on again"); s == nil || s.Status != management.SwitchStepDone {
+		t.Errorf("steps %v", stepStatuses(rep))
+	}
+	for _, a := range e.record().Accounts {
+		if a.ID == "claude-a" && a.Seen != fingerprint("fake-access-cpa-new", "fake-refresh-cpa-new") {
+			t.Errorf("the record's fingerprint of claude-a is %s", a.Seen)
+		}
+	}
+}
+
+func TestSwitchAgainKeepsAnAccountTheUserTurnedOff(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	e.switchWith(4242)
+	if _, err := e.c.creds.SetDisabled("claude-b", true); err != nil {
+		t.Fatal(err)
+	}
+	e.mustSwitchBack()
+	e.switchWith(4343)
+	if !accountByID(t, e, "claude-b") {
+		t.Errorf("claude-b was turned on")
+	}
+	if accountByID(t, e, "claude-a") {
+		t.Errorf("claude-a is still off")
+	}
+	var back map[string][]switchAccount
+	if b, err := os.ReadFile(e.stateFile(switchBackName)); err == nil {
+		if err := json.Unmarshal(b, &back); err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range back[e.authDir] {
+			if a.ID == "claude-b" {
+				t.Errorf("claude-b is listed as turned off by switch back: %v", back)
+			}
+		}
+	}
+}
+
+func TestSwitchRollbackAfterTheImportTurnsTheSharedAccountsOffUntilTheNextSwitch(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	e.runner(4242)
+	e.ln.refuse = errors.New("permission denied")
+
+	code, rep, body := e.switchCPA(false)
+	if code != http.StatusOK || rep.Done {
+		t.Fatalf("switch: %d %s", code, body)
+	}
+	if s := stepOf(rep, "turn off the accounts that share a sign-in with CLIProxyAPI"); s == nil || s.Status != management.SwitchStepUndone {
+		t.Errorf("steps %v", stepStatuses(rep))
+	}
+	if !accountByID(t, e, "claude-a") || !accountByID(t, e, "claude-b") {
+		t.Errorf("the shared accounts are still on after the rollback")
+	}
+	var back map[string][]switchAccount
+	b, err := os.ReadFile(e.stateFile(switchBackName))
+	if err != nil || json.Unmarshal(b, &back) != nil {
+		t.Fatalf("%v: %s", err, b)
+	}
+	off := accountIDs(back[e.authDir])
+	slices.Sort(off)
+	if !slices.Equal(off, []string{"claude-a", "claude-b"}) {
+		t.Errorf("turned off: %v", back)
+	}
+
+	e.ln.refuse = nil
+	e.ctl.afterStop = func(*cpa.Runner) { e.removeProcess(4242) }
+	rep = e.mustSwitch()
+	if s := stepOf(rep, "turn the shared accounts on again"); s == nil || s.Status != management.SwitchStepDone {
+		t.Errorf("steps %v", stepStatuses(rep))
+	}
+	if accountByID(t, e, "claude-a") || accountByID(t, e, "claude-b") {
+		t.Errorf("the shared accounts are still off")
+	}
+	if _, err := os.Stat(e.stateFile(switchBackName)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the turned-off list is still there: %v", err)
+	}
+}
+
+func TestSwitchBackReportsACLIProxyAPIThatDidNotStart(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	e.switchWith(4242)
+	e.ctl.startErr = errors.New("exec format error")
+
+	code, rep, body := e.switchBack(false)
+	if code != http.StatusOK || rep.Done {
+		t.Fatalf("switch back: %d %s", code, body)
+	}
+	if s := stepOf(rep, "start CLIProxyAPI"); s == nil || s.Status != management.SwitchStepFailed || !strings.Contains(s.Detail, "exec format error") {
+		t.Errorf("steps %v", stepStatuses(rep))
+	}
+	if !slices.ContainsFunc(rep.Advice, func(a string) bool { return strings.Contains(a, "yourself") }) {
+		t.Errorf("advice %q", rep.Advice)
+	}
+	if _, err := os.Stat(e.stateFile(switchFileName)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the record is still there: %v", err)
+	}
+	if got := e.c.Config().Listen; got != e.coreListen {
+		t.Errorf("live listen %q, want %q", got, e.coreListen)
+	}
+}
+
+func TestSwitchKeepsAStoppedUserServiceFromStartingAtLogin(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	writeTestFile(t, filepath.Join(e.home, ".config", "systemd", "user", "cliproxyapi.service"),
+		"[Service]\nExecStart="+filepath.Join(e.cpaDir, "cli-proxy-api")+" -config "+e.cpaConfig+"\n")
+
+	rep := e.mustSwitch()
+	if got := e.ctl.callList(); !slices.Equal(got, []string{"stop"}) {
+		t.Errorf("calls %v", got)
+	}
+	if s := stepOf(rep, "stop CLIProxyAPI"); s == nil || s.Status != management.SwitchStepDone || !strings.Contains(s.Detail, "cliproxyapi.service") {
+		t.Errorf("steps %v: %+v", stepStatuses(rep), s)
+	}
+	want := cpaStart{Unit: "cliproxyapi.service", WasEnabled: true, Idle: true}
+	if rec := e.record(); rec.CPA == nil || !equalStart(*rec.CPA, want) || !rec.CPA.Idle {
+		t.Errorf("the record's CLIProxyAPI is %+v, want %+v", rec.CPA, want)
+	}
+
+	e.mustSwitchBack()
+	if len(e.ctl.started) != 1 || !equalStart(e.ctl.started[0], want) || !e.ctl.started[0].Idle {
+		t.Errorf("started %+v, want %+v", e.ctl.started, want)
+	}
+}
+
+func TestSwitchRefusesHTTPSCLIProxyAPI(t *testing.T) {
+	for name, extra := range map[string]string{
+		"top level": "tls:\n  enable: true\n  cert: x\n  key: y\n",
+		"in server": "server:\n  tls:\n    enable: true\n    cert: x\n    key: y\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newSwitchEnv(t, "")
+			e.runner(4242)
+			config, err := os.ReadFile(e.cpaConfig)
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeTestFile(t, e.cpaConfig, string(config)+extra)
+			before := e.snapshot()
+			code, _, body := e.switchCPA(false)
+			if code != http.StatusConflict || !strings.Contains(body, "HTTPS") {
+				t.Errorf("%d %s", code, body)
+			}
+			assertNothingTaken(t, e, before)
+			if len(e.c.creds.Records()) != 0 {
+				t.Errorf("accounts were imported")
+			}
+		})
+	}
+}
+
+func TestBoundOnPort(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		core []string
+		addr string
+		want string
+	}{
+		{"the same address", []string{"127.0.0.1:9000"}, "127.0.0.1:9000", "127.0.0.1:9000"},
+		{"localhost is loopback", []string{"127.0.0.1:9000"}, "localhost:9000", "127.0.0.1:9000"},
+		{"another loopback address", []string{"127.0.0.1:9000"}, "127.0.0.2:9000", ""},
+		{"every address while core has loopback", []string{"127.0.0.1:9000"}, ":9000", "127.0.0.1:9000"},
+		{"0.0.0.0 while core has loopback", []string{"127.0.0.1:9000"}, "0.0.0.0:9000", "127.0.0.1:9000"},
+		{"[::] while core has loopback", []string{"127.0.0.1:9000"}, "[::]:9000", "127.0.0.1:9000"},
+		{"ipv6 loopback while core has ipv4", []string{"127.0.0.1:9000"}, "[::1]:9000", ""},
+		{"another port", []string{"127.0.0.1:9000"}, ":9001", ""},
+		{"every address while core has ipv6 loopback", []string{"[::1]:9000"}, ":9000", ""},
+		{"every address while core has a network address", []string{"10.0.0.1:9000"}, ":9000", ""},
+		{"loopback while core has every address", []string{"0.0.0.0:9000"}, "127.0.0.2:9000", "0.0.0.0:9000"},
+		{"ipv6 loopback while core has every address", []string{"0.0.0.0:9000"}, "[::1]:9000", "0.0.0.0:9000"},
+		{"a network address while core has every address", []string{":9000"}, "10.0.0.1:9000", ":9000"},
+		{"another port while core has every address", []string{"0.0.0.0:9000"}, "127.0.0.1:9001", ""},
+		{"nothing", nil, "127.0.0.1:9000", ""},
+		{"not an address", []string{"127.0.0.1:9000"}, "garbage", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := &Core{listeners: &fakeListeners{addrs: tc.core}}
+			if got := c.boundOnPort(tc.addr); got != tc.want {
+				t.Errorf("boundOnPort(%q) with core on %v = %q, want %q", tc.addr, tc.core, got, tc.want)
+			}
+		})
 	}
 }

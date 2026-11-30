@@ -32,21 +32,25 @@ type Env struct {
 }
 
 type Setup struct {
-	Config  string
-	AuthDir string
-	Address string
-	Found   string
-	Runner  *Runner
+	Config    string
+	AuthDir   string
+	Address   string
+	TLS       bool
+	Found     string
+	Runner    *Runner
+	Unit      string
+	Autostart string
 }
 
 type Runner struct {
-	PID    int
-	Exe    string
-	Args   []string
-	Cwd    string
-	Unit   string
-	System bool
-	App    string
+	PID     int
+	Exe     string
+	Args    []string
+	Cwd     string
+	Started uint64
+	Unit    string
+	System  bool
+	App     string
 }
 
 func Find(env Env) []Setup {
@@ -55,10 +59,10 @@ func Find(env Env) []Setup {
 		return nil
 	}
 	byConfig := map[string]*Setup{}
-	add := func(path, found string, runner *Runner) {
+	add := func(path, found string, runner *Runner) *Setup {
 		config, ok := resolveConfig(home, path)
 		if !ok {
-			return
+			return nil
 		}
 		setup := byConfig[config]
 		if setup == nil {
@@ -69,23 +73,28 @@ func Find(env Env) []Setup {
 			setup.Runner = runner
 			setup.Found = found
 		}
+		return setup
 	}
 	for _, p := range scanProcesses(env) {
 		runner := p.Runner
 		add(p.config, p.found, &runner)
 	}
-	for _, path := range userUnitConfigs(env.Home) {
-		add(path, foundService, nil)
+	for _, u := range userUnitConfigs(env.Home) {
+		if s := add(u.config, foundService, nil); s != nil && s.Unit == "" {
+			s.Unit = u.name
+		}
 	}
-	for _, path := range autostartConfigs(env.Home) {
-		add(path, foundApp, nil)
+	for _, a := range autostartConfigs(env.Home) {
+		if s := add(a.config, foundApp, nil); s != nil && s.Autostart == "" {
+			s.Autostart = a.name
+		}
 	}
 	for _, name := range []string{".cli-proxy-api", "cliproxyapi", "CLIProxyAPI"} {
 		add(filepath.Join(env.Home, name, "config.yaml"), foundFolder, nil)
 	}
 	out := make([]Setup, 0, len(byConfig))
 	for _, setup := range byConfig {
-		setup.AuthDir, setup.Address = describe(filepath.Clean(env.Home), setup.Config)
+		setup.AuthDir, setup.Address, setup.TLS = describe(filepath.Clean(env.Home), setup.Config)
 		out = append(out, *setup)
 	}
 	slices.SortFunc(out, func(a, b Setup) int {
@@ -117,7 +126,17 @@ func Load(env Env, config string) (Setup, error) {
 		return Setup{}, fmt.Errorf("%s is not a file", config)
 	}
 	s := Setup{Config: path, Found: foundFolder}
-	s.AuthDir, s.Address = describe(filepath.Clean(env.Home), path)
+	s.AuthDir, s.Address, s.TLS = describe(filepath.Clean(env.Home), path)
+	for _, u := range userUnitConfigs(env.Home) {
+		if got, ok := resolveConfig(home, u.config); ok && got == path && s.Unit == "" {
+			s.Unit, s.Found = u.name, foundService
+		}
+	}
+	for _, a := range autostartConfigs(env.Home) {
+		if got, ok := resolveConfig(home, a.config); ok && got == path && s.Autostart == "" {
+			s.Autostart, s.Found = a.name, foundApp
+		}
+	}
 	if rs := Runners(env, path); len(rs) > 0 {
 		s.Runner, s.Found = rs[0], foundProcess
 	}
@@ -175,30 +194,41 @@ func within(dir, path string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-func describe(home, config string) (authDir, address string) {
+func describe(home, config string) (authDir, address string, tls bool) {
 	authDir = filepath.Join(home, ".cli-proxy-api")
 	address = ":" + strconv.Itoa(defaultPort)
 	file, err := os.Open(config)
 	if err != nil {
-		return authDir, address
+		return authDir, address, false
 	}
 	defer file.Close()
 	b, err := bounded.ReadAll(file, maxConfigBytes)
 	if err != nil {
-		return authDir, address
+		return authDir, address, false
 	}
 	var doc map[string]any
 	if yaml.Unmarshal(b, &doc) != nil {
-		return authDir, address
+		return authDir, address, false
 	}
 	address = addressOf(doc)
+	tls = tlsOn(doc)
 	named := ""
 	if res, err := legacy.Translate(b); err == nil {
 		named = res.AuthDir
 	} else {
 		named = rawAuthDir(doc)
 	}
-	return authDirPath(home, filepath.Dir(config), named, authDir), address
+	return authDirPath(home, filepath.Dir(config), named, authDir), address, tls
+}
+
+func tlsOn(doc map[string]any) bool {
+	server, _ := doc["server"].(map[string]any)
+	t, ok := server["tls"].(map[string]any)
+	if !ok {
+		t, _ = doc["tls"].(map[string]any)
+	}
+	on, _ := t["enable"].(bool)
+	return on
 }
 
 func rawAuthDir(doc map[string]any) string {

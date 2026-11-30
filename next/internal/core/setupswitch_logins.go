@@ -1,0 +1,458 @@
+package core
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/bounded"
+	"github.com/stdotwork/pluxy/next/internal/cred"
+	"github.com/stdotwork/pluxy/next/internal/legacy"
+	"github.com/stdotwork/pluxy/next/internal/private"
+	"github.com/stdotwork/pluxy/next/protocol"
+)
+
+const siwcPart = "siwc"
+
+var sharedLoginTypes = []string{"claude", "codex", "xai", "antigravity", "kimi", "kimi-ai"}
+
+type switchAccount struct {
+	File string `json:"file"`
+	ID   string `json:"id"`
+	Part string `json:"part,omitempty"`
+	Seen string `json:"seen"`
+}
+
+func (a switchAccount) same(b switchAccount) bool {
+	return a.File == b.File && a.Part == b.Part && strings.EqualFold(a.ID, b.ID)
+}
+
+type linkedLogin struct {
+	switchAccount
+	known bool
+	file  protocol.Credential
+}
+
+func linkedAccounts(ls []linkedLogin) []switchAccount {
+	out := make([]switchAccount, len(ls))
+	for i, l := range ls {
+		out[i] = l.switchAccount
+	}
+	return out
+}
+
+func accountIDs(as []switchAccount) []string {
+	out := make([]string, len(as))
+	for i, a := range as {
+		out[i] = a.ID
+	}
+	return out
+}
+
+func (c *Core) credRecord(id string) (cred.Record, bool) {
+	for _, r := range c.creds.Records() {
+		if r.ID == id {
+			return r, true
+		}
+	}
+	return cred.Record{}, false
+}
+
+func (c *Core) linkLogins(dir string, known []switchAccount) ([]linkedLogin, []string, error) {
+	root, err := os.OpenRoot(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	defer root.Close()
+	names, err := legacy.AuthFiles(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	raw := map[string]map[string]any{}
+	data := map[string][]byte{}
+	for _, name := range names {
+		m, b, _, err := readAuthJSON(root, name)
+		if err != nil {
+			continue
+		}
+		typ, _ := m["type"].(string)
+		if slices.Contains(sharedLoginTypes, strings.ToLower(strings.TrimSpace(typ))) {
+			raw[name], data[name] = m, b
+		}
+	}
+	files, _, err := legacy.ReadAuthFiles(names, func(name string) ([]byte, error) {
+		if b, ok := data[name]; ok {
+			return b, nil
+		}
+		return nil, fs.ErrNotExist
+	}, legacy.ImportOptions{}, time.Now())
+	if err != nil {
+		return nil, nil, err
+	}
+	var out []linkedLogin
+	var notes []string
+	for _, f := range files {
+		r, ok := c.credRecord(f.Record.ID)
+		if !ok || r.Credential.Kind != protocol.CredentialOAuth {
+			continue
+		}
+		part := ""
+		if isSIWC(f.Record.Credential) {
+			part = siwcPart
+		}
+		access, refresh := fileLogin(raw[f.File], part)
+		a := switchAccount{File: f.File, ID: r.ID, Part: part, Seen: fingerprint(access, refresh)}
+		wasOurs := slices.ContainsFunc(known, a.same)
+		if !wasOurs && !sameLogin(r.Credential, f.Record.Credential) {
+			notes = append(notes, fmt.Sprintf("The account %s and the auth file %s hold different sign-ins, so pluxy leaves the file to CLIProxyAPI and the account as it is.", r.ID, f.File))
+			continue
+		}
+		out = append(out, linkedLogin{switchAccount: a, known: wasOurs, file: f.Record.Credential})
+	}
+	return out, notes, nil
+}
+
+func sameLogin(a, b protocol.Credential) bool {
+	return (a.AccessToken != "" || a.RefreshToken != "") && a.AccessToken == b.AccessToken && a.RefreshToken == b.RefreshToken
+}
+
+func isSIWC(c protocol.Credential) bool {
+	var d map[string]any
+	if len(c.Data) == 0 || json.Unmarshal(c.Data, &d) != nil {
+		return false
+	}
+	on, _ := d["siwc"].(bool)
+	return on
+}
+
+func fingerprint(access, refresh string) string {
+	sum := sha256.Sum256([]byte(access + "\x00" + refresh))
+	return hex.EncodeToString(sum[:])
+}
+
+func (c *Core) loadTurnedOff() map[string][]switchAccount {
+	out := map[string][]switchAccount{}
+	b, err := os.ReadFile(filepath.Join(StateDir(c.opts.ConfigPath), switchBackName))
+	if err != nil || json.Unmarshal(b, &out) != nil || out == nil {
+		return map[string][]switchAccount{}
+	}
+	return out
+}
+
+func (c *Core) saveTurnedOff(off map[string][]switchAccount) error {
+	path := filepath.Join(StateDir(c.opts.ConfigPath), switchBackName)
+	if len(off) == 0 {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	b, err := json.MarshalIndent(off, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(StateDir(c.opts.ConfigPath), 0o700); err != nil {
+		return err
+	}
+	return private.WritePath(path, append(b, '\n'), private.WriteOptions{Mode: 0o600})
+}
+
+func (c *Core) turnOffShared(ctx context.Context, authDir string, accounts []switchAccount) ([]string, error) {
+	var off []switchAccount
+	for _, a := range accounts {
+		cur, ok := c.credRecord(a.ID)
+		if !ok || cur.Disabled {
+			continue
+		}
+		if _, err := c.creds.SetDisabled(a.ID, true); errors.Is(err, cred.ErrNotFound) {
+			continue
+		} else if err != nil {
+			return accountIDs(off), err
+		}
+		off = append(off, a)
+	}
+	if len(off) > 0 {
+		back := c.loadTurnedOff()
+		list := back[authDir]
+		for _, a := range off {
+			if !slices.ContainsFunc(list, a.same) {
+				list = append(list, a)
+			}
+		}
+		back[authDir] = list
+		if err := c.saveTurnedOff(back); err != nil {
+			return accountIDs(off), err
+		}
+	}
+	for _, a := range accounts {
+		if err := c.creds.Settle(ctx, a.ID); err != nil {
+			return accountIDs(off), err
+		}
+	}
+	return accountIDs(off), nil
+}
+
+func (c *Core) turnOnShared(ctx context.Context, authDir string, linked []linkedLogin) ([]string, error) {
+	var on []string
+	for _, l := range linked {
+		if !l.known {
+			continue
+		}
+		cur, ok := c.credRecord(l.ID)
+		if !ok || !cur.Disabled {
+			continue
+		}
+		if err := c.creds.Settle(ctx, l.ID); err != nil {
+			return on, err
+		}
+		if !sameLogin(cur.Credential, l.file) {
+			if _, err := c.creds.Adopt(l.ID, l.file); err != nil {
+				return on, err
+			}
+		}
+		if _, err := c.creds.SetDisabled(l.ID, false); err != nil {
+			return on, err
+		}
+		on = append(on, l.ID)
+	}
+	back := c.loadTurnedOff()
+	if _, ok := back[authDir]; ok {
+		delete(back, authDir)
+		if err := c.saveTurnedOff(back); err != nil {
+			return on, err
+		}
+	}
+	return on, nil
+}
+
+type handBackItem struct {
+	switchAccount
+	changed bool
+	renewed bool
+}
+
+type handBackPlan []handBackItem
+
+func (p handBackPlan) renewed() int {
+	n := 0
+	for _, i := range p {
+		if i.renewed {
+			n++
+		}
+	}
+	return n
+}
+
+func (p handBackPlan) changedSince() int {
+	n := 0
+	for _, i := range p {
+		if i.changed {
+			n++
+		}
+	}
+	return n
+}
+
+func (c *Core) planHandBack(rec *switchRecord) (handBackPlan, error) {
+	if len(rec.Accounts) == 0 {
+		return nil, nil
+	}
+	plan := make(handBackPlan, len(rec.Accounts))
+	root, err := os.OpenRoot(rec.AuthDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		for i, a := range rec.Accounts {
+			plan[i] = handBackItem{switchAccount: a, changed: true}
+		}
+		return plan, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	for i, a := range rec.Accounts {
+		item := handBackItem{switchAccount: a}
+		m, _, _, err := readAuthJSON(root, a.File)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			item.changed = true
+		case err != nil:
+			return nil, fmt.Errorf("%s: %w", filepath.Join(rec.AuthDir, a.File), err)
+		default:
+			access, refresh := fileLogin(m, a.Part)
+			item.changed = fingerprint(access, refresh) != a.Seen
+			if cur, ok := c.credRecord(a.ID); ok && !item.changed {
+				item.renewed = access != cur.Credential.AccessToken || refresh != cur.Credential.RefreshToken
+			}
+		}
+		plan[i] = item
+	}
+	return plan, nil
+}
+
+func (c *Core) handLoginsBack(rec *switchRecord, plan handBackPlan) (int, error) {
+	root, err := os.OpenRoot(rec.AuthDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	defer root.Close()
+	backup := filepath.Join(StateDir(c.opts.ConfigPath), switchBackupDir)
+	saved := map[string]bool{}
+	handed := 0
+	for _, item := range plan {
+		if item.changed {
+			continue
+		}
+		cur, ok := c.credRecord(item.ID)
+		if !ok {
+			continue
+		}
+		path := filepath.Join(rec.AuthDir, item.File)
+		m, b, info, err := readAuthJSON(root, item.File)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return handed, fmt.Errorf("%s: %w", path, err)
+		}
+		access, refresh := fileLogin(m, item.Part)
+		if fingerprint(access, refresh) != item.Seen || access == cur.Credential.AccessToken && refresh == cur.Credential.RefreshToken {
+			continue
+		}
+		if !saved[item.File] {
+			if err := os.MkdirAll(backup, 0o700); err != nil {
+				return handed, err
+			}
+			if err := private.WritePath(filepath.Join(backup, item.File), b, private.WriteOptions{Mode: 0o600}); err != nil {
+				return handed, err
+			}
+			saved[item.File] = true
+		}
+		setLogin(m, item.Part, cur.Credential)
+		next, err := json.MarshalIndent(m, "", "  ")
+		if err != nil {
+			return handed, err
+		}
+		if err := private.Write(root, rec.AuthDir, "."+item.File+".", item.File, append(next, '\n'), private.WriteOptions{Mode: info.Mode().Perm()}); err != nil {
+			return handed, fmt.Errorf("%s: %w", path, err)
+		}
+		handed++
+	}
+	return handed, nil
+}
+
+func readAuthJSON(root *os.Root, name string) (map[string]any, []byte, fs.FileInfo, error) {
+	if name != filepath.Base(name) || !filepath.IsLocal(name) || !strings.HasSuffix(strings.ToLower(name), ".json") {
+		return nil, nil, nil, fmt.Errorf("%q is not an auth file name", name)
+	}
+	before, err := root.Lstat(name)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if !before.Mode().IsRegular() {
+		return nil, nil, nil, fmt.Errorf("%s is not a plain file", name)
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	defer f.Close()
+	after, err := f.Stat()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if !os.SameFile(before, after) {
+		return nil, nil, nil, fmt.Errorf("%s changed while pluxy read it", name)
+	}
+	b, err := bounded.ReadAll(f, legacy.MaxAuthFile)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.UseNumber()
+	var m map[string]any
+	if err := d.Decode(&m); err != nil {
+		return nil, nil, nil, err
+	}
+	if m == nil {
+		return nil, nil, nil, fmt.Errorf("%s is not a JSON object", name)
+	}
+	return m, b, before, nil
+}
+
+func loginSection(m map[string]any, part string) map[string]any {
+	if part != siwcPart {
+		return m
+	}
+	s, ok := m[siwcPart].(map[string]any)
+	if !ok {
+		s = map[string]any{}
+		m[siwcPart] = s
+	}
+	return s
+}
+
+func fileLogin(m map[string]any, part string) (access, refresh string) {
+	if part == siwcPart {
+		if _, ok := m[siwcPart].(map[string]any); !ok {
+			return "", ""
+		}
+	}
+	s := loginSection(m, part)
+	text := func(k string) string {
+		v, _ := s[k].(string)
+		return strings.TrimSpace(v)
+	}
+	access = text("access_token")
+	if access == "" && part == siwcPart {
+		access = text("access")
+	}
+	return access, text("refresh_token")
+}
+
+func setLogin(m map[string]any, part string, cur protocol.Credential) {
+	s := loginSection(m, part)
+	accessKey := "access_token"
+	if _, has := s[accessKey]; !has && part == siwcPart {
+		if _, old := s["access"]; old {
+			accessKey = "access"
+		}
+	}
+	s[accessKey] = cur.AccessToken
+	s["refresh_token"] = cur.RefreshToken
+	if cur.ExpiresAt > 0 {
+		expiresKey := "expired"
+		if _, has := s[expiresKey]; !has && part == siwcPart {
+			expiresKey = "expires_at"
+		}
+		s[expiresKey] = time.Unix(cur.ExpiresAt, 0).UTC().Format(time.RFC3339)
+	}
+	if part == "" {
+		s["last_refresh"] = time.Now().UTC().Format(time.RFC3339)
+	}
+	var data map[string]any
+	if len(cur.Data) > 0 && json.Unmarshal(cur.Data, &data) == nil {
+		for _, k := range []string{"id_token", "account_id"} {
+			if v, ok := data[k].(string); ok && v != "" {
+				if _, had := s[k]; had {
+					s[k] = v
+				}
+			}
+		}
+	}
+}

@@ -491,16 +491,25 @@ installs nothing by itself.
 tools set up for a CLIProxyAPI setup on core's machine to pluxy without changing them. The config
 must be inside the home folder of the user core runs as. In order, core:
 
-1. imports the setup, as `POST /setup/import` does, and turns on again the accounts a switch back
-   turned off;
+1. checks the setup, as a dry-run `POST /setup/import` does;
 2. installs and enables the provider packages the imported accounts need (a package no registry
    offers is skipped, and its accounts stay unused);
 3. stops the CLIProxyAPI program that runs with that config: a user service is stopped and kept from
-   starting at login, any other program is sent SIGTERM (SIGKILL after 10 seconds). Core stops
-   nothing else;
-4. starts answering on the setup's address, as its config says (an empty host is every network
+   starting at login, any other program is sent SIGTERM (SIGKILL after 10 seconds) once core has
+   checked that the process ID still belongs to the program it found. Core stops nothing else. A
+   user service for the config that is not running is still kept from starting at login;
+4. imports the setup, as `POST /setup/import` does, now that CLIProxyAPI no longer renews its
+   sign-ins;
+5. starts answering on the setup's address, as its config says (an empty host is every network
    address), without a restart: the address core answered on keeps working until core restarts. Core
-   writes the address to `listen` in its config file, so it answers there after a restart too.
+   writes the address to `listen` in its config file, so it answers there after a restart too;
+6. turns on again the accounts a switch back turned off, each first taking the sign-in from its auth
+   file when CLIProxyAPI renewed it in the meantime.
+
+An account shares a sign-in with CLIProxyAPI when it has the ID the import gives an auth file
+(Claude, Codex, xAI, Antigravity and Kimi logins, and a Codex file's sign-in with ChatGPT part) and
+the same tokens, or when a switch back turned it off. An account with the same ID but another
+sign-in is left alone, and `advice` says so.
 
 The reply:
 
@@ -518,26 +527,31 @@ The reply:
 ```
 
 A step's `status` is `done`, `would` (a dry run), `skipped`, `failed` or `undone`. When a step
-fails, core puts back what the switch changed (it starts CLIProxyAPI again and stops answering on
-its address), the reply is still 200 with `done` false, and the failed and undone steps say what
+fails, core puts back what the switch changed (it starts CLIProxyAPI again, stops answering on its
+address and turns off the imported accounts that share a sign-in with it; the rest of the import
+stays), the reply is still 200 with `done` false, and the failed and undone steps say what
 happened. `advice` holds what the person should still do, such as turning off a desktop app's start
 at login. A dry run changes nothing and says what each step would do.
 
 Refused with 409 `conflict`: CLIProxyAPI runs as a system service (the message gives the command
-to stop it), several programs run the same config, another program answers on the address, or
-pluxy already took over a setup; with 400 for a path that is not absolute, not a file or not inside
+to stop it), several programs run the same config, another program answers on the address,
+CLIProxyAPI serves HTTPS and core plain HTTP or the other way round, or pluxy already took over a
+setup; with 400 for a path that is not absolute, not a file or not inside
 the home folder. Stopping and starting CLIProxyAPI works on Linux only.
 
 `POST /setup/switch/back` with `{"dry_run": true}` undoes the switch, with the same reply: core
-answers on its old address again (or on a free port of the same host when that one is taken) and
-stops answering on CLIProxyAPI's; writes the sign-ins it renewed since the switch back into
-CLIProxyAPI's auth files, keeping each file's other fields and a copy of the old file in
-`state/cpa-switch-backup/`; turns off its accounts that share a sign-in with CLIProxyAPI (Claude,
-Codex, xAI, Antigravity and Kimi logins from the auth folder), so the two never renew the same
-sign-in; and starts CLIProxyAPI the way it ran (a desktop app's is left for the person to start). A
+first reads the auth files it will write, and stops there if one cannot be read; answers on its old
+address again (or on a free port of the same host when that one is taken) and stops answering on
+CLIProxyAPI's; turns off its accounts that share a sign-in with CLIProxyAPI, so the two never renew
+the same sign-in, and waits for renewals under way; writes the sign-ins it renewed since the switch
+into CLIProxyAPI's auth files, keeping each file's other fields and a copy of the old file in
+`state/cpa-switch-backup/`, and leaves alone a file whose sign-in changed since the switch; and
+starts CLIProxyAPI the way it ran (a desktop app's is left for the person to start) and waits up to
+15 seconds for it to answer. When it does not, `done` is false and `advice` says to start it. A
 panel loaded over CLIProxyAPI's address loses its connection; `address` is where core answers now.
 409 `conflict` when pluxy has not taken over a setup. Core keeps the switch in
-`state/cpa-switch.json` until it is undone.
+`state/cpa-switch.json` until it is undone, and the accounts a switch back turned off in
+`state/cpa-switch-back.json`.
 
 ## Packages and registries
 

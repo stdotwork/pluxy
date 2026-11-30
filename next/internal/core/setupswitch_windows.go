@@ -13,10 +13,10 @@ var errSwitchUnsupported = errors.New("pluxy stops and starts CLIProxyAPI on Lin
 
 type systemCPA struct{}
 
-func (systemCPA) stop(context.Context, *cpa.Runner) (cpaStart, error) {
+func (systemCPA) stop(context.Context, cpa.Env, *cpa.Runner) (cpaStart, error) {
 	return cpaStart{}, errSwitchUnsupported
 }
 
-func (systemCPA) start(context.Context, cpaStart, string) error { return errSwitchUnsupported }
+func (systemCPA) start(context.Context, cpaStart, string, string) error { return errSwitchUnsupported }
 
 func (c *Core) runsAsService() bool { return false }

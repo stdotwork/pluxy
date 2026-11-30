@@ -54,6 +54,7 @@ type proc struct {
 	argv   []string
 	cwd    string
 	cgroup string
+	start  uint64
 }
 
 func (f *fixture) process(p proc) {
@@ -74,7 +75,11 @@ func (f *fixture) process(p proc) {
 	}
 	f.write(filepath.Join(dir, "cmdline"), strings.Join(p.argv, "\x00")+"\x00")
 	f.write(filepath.Join(dir, "cgroup"), p.cgroup)
-	f.write(filepath.Join(dir, "stat"), fmt.Sprintf("%d (name with ) paren) S %d 1 1 0 -1\n", p.pid, p.ppid))
+	stat := fmt.Sprintf("%d (name with ) paren) S %d 1 1 0 -1\n", p.pid, p.ppid)
+	if p.start != 0 {
+		stat = fmt.Sprintf("%d (cli-proxy-api) S %d 1 1 0 -1 4194560 100 0 0 0 1 1 0 0 20 0 1 0 %d 1000 100\n", p.pid, p.ppid, p.start)
+	}
+	f.write(filepath.Join(dir, "stat"), stat)
 	f.write(filepath.Join(dir, "status"), fmt.Sprintf("Name:\tx\nUid:\t%d\t%d\t%d\t%d\n", os.Getuid(), os.Getuid(), os.Getuid(), os.Getuid()))
 }
 
@@ -364,5 +369,107 @@ func TestMissingPieces(t *testing.T) {
 	}
 	if got := Runners(f.env(), filepath.Join(f.home, "missing.yaml")); len(got) != 0 {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestRunnerCarriesItsStartTime(t *testing.T) {
+	f := newFixture(t)
+	config := f.write("work/config.yaml", "")
+	f.process(proc{pid: 1000, ppid: 1, exe: "/usr/bin/cliproxyapi", argv: []string{"cliproxyapi", "-config", config}, cwd: "/", start: 987654})
+	f.process(proc{pid: 1001, ppid: 1, exe: "/usr/bin/cliproxyapi", argv: []string{"cliproxyapi", "-config", config}, cwd: "/"})
+	got := Runners(f.env(), config)
+	if len(got) != 2 || got[0].Started != 987654 || got[1].Started != 0 {
+		t.Fatalf("runners %+v", got)
+	}
+	if s := only(t, Find(f.env())); s.Runner == nil || s.Runner.PID != 1000 || s.Runner.Started != 987654 {
+		t.Fatalf("setup %+v runner %+v", s, s.Runner)
+	}
+	s, err := Load(f.env(), config)
+	if err != nil || s.Runner == nil || s.Runner.Started != 987654 {
+		t.Fatalf("load %+v: %v", s, err)
+	}
+}
+
+func TestSame(t *testing.T) {
+	f := newFixture(t)
+	config := f.write("work/config.yaml", "")
+	exe := filepath.Join(f.home, "bin", "cli-proxy-api")
+	f.process(proc{pid: 1100, ppid: 1, exe: exe, argv: []string{exe, "-config", config}, cwd: "/", start: 5000})
+	r := Runners(f.env(), config)[0]
+
+	if !Same(f.env(), r) {
+		t.Fatalf("the same process is not the same: %+v", r)
+	}
+	t.Run("another start time", func(t *testing.T) {
+		other := *r
+		other.Started++
+		if Same(f.env(), &other) {
+			t.Error("a different start time counted as the same")
+		}
+	})
+	t.Run("no start time recorded", func(t *testing.T) {
+		other := *r
+		other.Started = 0
+		if Same(f.env(), &other) {
+			t.Error("a runner without a start time counted as the same")
+		}
+	})
+	t.Run("another program", func(t *testing.T) {
+		other := *r
+		other.Exe = "/usr/bin/other"
+		if Same(f.env(), &other) {
+			t.Error("a different exe counted as the same")
+		}
+	})
+	t.Run("another owner", func(t *testing.T) {
+		env := f.env()
+		env.UID++
+		if Same(env, r) {
+			t.Error("a process of another user counted as the same")
+		}
+	})
+	t.Run("the process is gone", func(t *testing.T) {
+		other := *r
+		other.PID = 1199
+		if Same(f.env(), &other) {
+			t.Error("a missing process counted as the same")
+		}
+	})
+	t.Run("the pid now runs another process", func(t *testing.T) {
+		g := newFixture(t)
+		g.process(proc{pid: 1100, ppid: 1, exe: exe, argv: []string{exe, "-config", config}, cwd: "/", start: 6000})
+		if Same(g.env(), r) {
+			t.Error("a pid reused later counted as the same")
+		}
+	})
+}
+
+func TestSetupFillsUnitAutostartAndTLS(t *testing.T) {
+	cases := map[string]struct {
+		yaml string
+		tls  bool
+	}{
+		"off":            {"port: 8317\n", false},
+		"top level on":   {"port: 8317\ntls:\n  enable: true\n  cert: x\n  key: y\n", true},
+		"server on":      {"server:\n  port: 8317\n  tls:\n    enable: true\n", true},
+		"explicitly off": {"tls:\n  enable: false\n", false},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			config := f.write("easy/cpa-core/config.yaml", tc.yaml)
+			f.write(".config/systemd/user/cliproxyapi.service", "[Service]\nExecStart="+filepath.Join(f.home, "easy/cpa-core/cli-proxy-api")+" -config "+config+"\n")
+			desktop := f.write(".config/autostart/easy.desktop", "[Desktop Entry]\nExec="+filepath.Join(f.home, "easy/EasyCLIProxyAPI")+" --hidden\n")
+			found := only(t, Find(f.env()))
+			loaded, err := Load(f.env(), config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for what, s := range map[string]Setup{"Find": found, "Load": loaded} {
+				if s.Config != config || s.Unit != "cliproxyapi.service" || s.TLS != tc.tls || s.Autostart != desktop {
+					t.Errorf("%s: %+v, want autostart %q", what, s, desktop)
+				}
+			}
+		})
 	}
 }

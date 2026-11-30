@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,7 +18,10 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/service"
 )
 
-const cpaStopWait = 10 * time.Second
+const (
+	cpaStopWait  = 10 * time.Second
+	cpaStartWait = 15 * time.Second
+)
 
 type systemCPA struct{}
 
@@ -30,7 +34,7 @@ func (systemCPA) userSystemctl(ctx context.Context, args ...string) (string, err
 	return strings.TrimSpace(string(out)), err
 }
 
-func (s systemCPA) stop(ctx context.Context, r *cpa.Runner) (cpaStart, error) {
+func (s systemCPA) stop(ctx context.Context, env cpa.Env, r *cpa.Runner) (cpaStart, error) {
 	if r.Unit != "" {
 		enabled, _ := s.userSystemctl(ctx, "is-enabled", r.Unit)
 		if _, err := s.userSystemctl(ctx, "stop", r.Unit); err != nil {
@@ -46,23 +50,28 @@ func (s systemCPA) stop(ctx context.Context, r *cpa.Runner) (cpaStart, error) {
 		}
 		return st, nil
 	}
-	if err := endProcess(ctx, r.PID); err != nil {
+	p, err := os.FindProcess(r.PID)
+	if err != nil {
 		return cpaStart{}, err
 	}
-	return cpaStart{Exe: r.Exe, Args: r.Args, Cwd: r.Cwd, App: r.App}, nil
+	defer p.Release()
+	if !cpa.Same(env, r) {
+		return cpaStart{}, fmt.Errorf("PID %d is no longer the CLIProxyAPI pluxy found; look again, then switch", r.PID)
+	}
+	st := cpaStart{Exe: r.Exe, Args: r.Args, Cwd: r.Cwd, App: r.App}
+	if err := p.Signal(syscall.SIGTERM); errors.Is(err, os.ErrProcessDone) {
+		return st, nil
+	} else if err != nil {
+		return cpaStart{}, fmt.Errorf("stopping PID %d: %w", r.PID, err)
+	}
+	return st, waitForExit(ctx, p, r.PID)
 }
 
-func endProcess(ctx context.Context, pid int) error {
-	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
-		if errors.Is(err, syscall.ESRCH) {
-			return nil
-		}
-		return fmt.Errorf("stopping PID %d: %w", pid, err)
-	}
-	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGKILL} {
+func waitForExit(ctx context.Context, p *os.Process, pid int) error {
+	for _, next := range []os.Signal{syscall.SIGKILL, nil} {
 		deadline := time.Now().Add(cpaStopWait)
 		for time.Now().Before(deadline) {
-			if syscall.Kill(pid, 0) != nil {
+			if errors.Is(p.Signal(syscall.Signal(0)), os.ErrProcessDone) {
 				return nil
 			}
 			select {
@@ -71,14 +80,14 @@ func endProcess(ctx context.Context, pid int) error {
 			case <-time.After(100 * time.Millisecond):
 			}
 		}
-		if sig == syscall.SIGTERM {
-			_ = syscall.Kill(pid, syscall.SIGKILL)
+		if next != nil {
+			_ = p.Signal(next)
 		}
 	}
 	return fmt.Errorf("PID %d did not stop", pid)
 }
 
-func (s systemCPA) start(ctx context.Context, st cpaStart, logs string) error {
+func (s systemCPA) start(ctx context.Context, st cpaStart, logs, addr string) error {
 	switch {
 	case st.App != "":
 		return errAppStart
@@ -88,13 +97,19 @@ func (s systemCPA) start(ctx context.Context, st cpaStart, logs string) error {
 				return err
 			}
 		}
-		_, err := s.userSystemctl(ctx, "start", st.Unit)
-		return err
+		if st.Idle {
+			return nil
+		}
+		if _, err := s.userSystemctl(ctx, "start", st.Unit); err != nil {
+			return err
+		}
+		return waitForAnswer(ctx, addr, nil, "")
 	}
 	if err := os.MkdirAll(logs, 0o700); err != nil {
 		return err
 	}
-	out, err := os.OpenFile(filepath.Join(logs, "cliproxyapi.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	logPath := filepath.Join(logs, "cliproxyapi.log")
+	out, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
 	}
@@ -106,8 +121,45 @@ func (s systemCPA) start(ctx context.Context, st cpaStart, logs string) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	go func() { _ = cmd.Wait() }()
-	return nil
+	exited := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(exited)
+	}()
+	return waitForAnswer(ctx, addr, exited, logPath)
+}
+
+func waitForAnswer(ctx context.Context, addr string, exited <-chan struct{}, logPath string) error {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return err
+	}
+	if everyHost(host) {
+		host = "127.0.0.1"
+	}
+	target := net.JoinHostPort(host, port)
+	deadline := time.Now().Add(cpaStartWait)
+	for {
+		conn, err := net.DialTimeout("tcp", target, time.Second)
+		if err == nil {
+			conn.Close()
+			return nil
+		}
+		where := ""
+		if logPath != "" {
+			where = "; see " + logPath
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("CLIProxyAPI started, but nothing answers on %s after %s%s", target, cpaStartWait, where)
+		}
+		select {
+		case <-exited:
+			return fmt.Errorf("CLIProxyAPI started and stopped again%s", where)
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
 }
 
 func (c *Core) runsAsService() bool {
