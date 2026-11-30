@@ -20,19 +20,17 @@ pub const PROBES_AT_ONCE: usize = 16;
 pub const PEERS_AT_MOST: usize = 100;
 pub const DISCOVERY_LIMIT: Duration = Duration::from_secs(15);
 pub const PROBE_REPLY_LIMIT: u64 = 4 << 10;
-pub const ADMIN_DNS: &str = "https://login.tailscale.com/admin/dns";
 pub const ADMIN_MACHINES: &str = "https://login.tailscale.com/admin/machines";
-pub const RECORD_FILE: &str = "tailscale-share.json";
 pub const OPERATOR_COMMAND: &str = "sudo tailscale set --operator=$USER";
 pub const START_SERVICE_COMMAND: &str = "sudo systemctl enable --now tailscaled";
 const DAEMON_SOCKET: &str = "/var/run/tailscale/tailscaled.sock";
 const MULLVAD_SUFFIX: &str = ".mullvad.ts.net";
 const STATUS_LIMIT: Duration = Duration::from_secs(5);
-const SERVE_LIMIT: Duration = Duration::from_secs(15);
 const ACTION_LIMIT: Duration = Duration::from_secs(20);
 const WATCH_EVERY: Duration = Duration::from_millis(250);
 const LEFTOVER_LIMIT: Duration = Duration::from_millis(500);
 const MAX_OUTPUT: u64 = 8 << 20;
+const SIGN_IN: [&str; 4] = ["debug", "localapi", "POST", "login-interactive"];
 
 static CHANGING: Mutex<()> = Mutex::new(());
 
@@ -403,10 +401,33 @@ impl Cli {
             if Instant::now() >= deadline {
                 child.stop();
                 let _ = child.reap();
-                return Err(Problem::new(
-                    "no_answer",
-                    "Tailscale did not finish in time. Look at Tailscale, then try again.",
-                ));
+                return Err(Problem::no_answer());
+            }
+            std::thread::sleep(WATCH_EVERY);
+        }
+    }
+
+    fn ask(
+        &self,
+        args: &[String],
+        here: &Here,
+        limit: Duration,
+        done: impl Fn(&Status) -> bool,
+    ) -> Result<Status, Problem> {
+        let deadline = Instant::now() + limit;
+        let r = self
+            .run(args, limit)
+            .map_err(|e| Problem::new("tailscale_refused", e))?;
+        if !r.ok {
+            return Err(refused(&text(&r.stdout), &r.stderr));
+        }
+        loop {
+            let now = status_on(Some(self), here);
+            if done(&now) {
+                return Ok(now);
+            }
+            if Instant::now() >= deadline {
+                return Err(Problem::no_answer());
             }
             std::thread::sleep(WATCH_EVERY);
         }
@@ -1127,6 +1148,13 @@ impl Problem {
         .then(Next::command(OPERATOR_COMMAND))
     }
 
+    fn no_answer() -> Problem {
+        Problem::new(
+            "no_answer",
+            "Tailscale did not finish in time. Look at Tailscale, then try again.",
+        )
+    }
+
     fn changed() -> Problem {
         Problem::new(
             "changed",
@@ -1142,516 +1170,6 @@ impl Problem {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct Share {
-    pub on: bool,
-    pub stale: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub address: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub core: Option<String>,
-    pub remote_management: bool,
-    pub on_internet: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub problem: Option<Problem>,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct Plan {
-    pub on: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub plan: Option<String>,
-    pub steps: Vec<String>,
-    pub commands: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub address: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub problem: Option<Problem>,
-    pub share: Share,
-    #[serde(skip)]
-    args: Vec<Vec<String>>,
-    #[serde(skip)]
-    port: Option<u16>,
-    #[serde(skip)]
-    ports: Vec<u16>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct OwnCore {
-    pub managed: bool,
-    pub base: Option<String>,
-    pub running: bool,
-    pub remote_management: bool,
-    pub record: Option<PathBuf>,
-}
-
-fn loopback(a: &SocketAddr) -> Option<String> {
-    (a.ip().is_loopback() && a.port() != 0).then(|| format!("http://{a}"))
-}
-
-impl OwnCore {
-    pub fn read(
-        managed: bool,
-        config: &Path,
-        live: Option<&str>,
-        record: Option<PathBuf>,
-    ) -> OwnCore {
-        let live = live
-            .and_then(|b| b.trim_end_matches('/').strip_prefix("http://"))
-            .and_then(|a| a.parse::<SocketAddr>().ok())
-            .and_then(|a| loopback(&a));
-        let configured = crate::managed::listen_addr(config)
-            .ok()
-            .and_then(|a| loopback(&a));
-        let remote_management = std::fs::read(config)
-            .ok()
-            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-            .and_then(|v| v.get("management_allow_remote").and_then(Value::as_bool))
-            .unwrap_or(false);
-        OwnCore {
-            managed,
-            running: live.is_some(),
-            base: live.or(configured),
-            remote_management,
-            record,
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Record {
-    pub host: String,
-    pub port: u16,
-    pub target: String,
-}
-
-pub fn read_record(path: &Path) -> Option<Record> {
-    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
-}
-
-fn write_record(path: &Path, r: &Record) {
-    let written = path
-        .parent()
-        .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|_| {
-            crate::managed::write_private(path, &serde_json::to_vec(r).expect("record JSON"))
-        });
-    if let Err(e) = written {
-        eprintln!(
-            "pluxy-app: cannot save what pluxy shares on Tailscale to {}: {e}",
-            path.display()
-        );
-    }
-}
-
-fn forget_record(path: &Path) {
-    match std::fs::remove_file(path) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => eprintln!("pluxy-app: cannot remove {}: {e}", path.display()),
-    }
-}
-
-#[derive(Deserialize, Default)]
-struct RawServe {
-    #[serde(rename = "TCP", default)]
-    tcp: Option<BTreeMap<String, Value>>,
-    #[serde(rename = "Web", default)]
-    web: Option<BTreeMap<String, RawWeb>>,
-    #[serde(rename = "AllowFunnel", default)]
-    funnel: Option<BTreeMap<String, bool>>,
-    #[serde(rename = "Foreground", default)]
-    foreground: Option<BTreeMap<String, RawServe>>,
-}
-
-#[derive(Deserialize, Default)]
-struct RawWeb {
-    #[serde(rename = "Handlers", default)]
-    handlers: Option<BTreeMap<String, RawHandler>>,
-}
-
-#[derive(Deserialize, Default)]
-struct RawHandler {
-    #[serde(rename = "Proxy", default)]
-    proxy: String,
-    #[serde(rename = "Path", default)]
-    path: String,
-    #[serde(rename = "Text", default)]
-    text: String,
-}
-
-fn parse_serve(json: &[u8]) -> Result<RawServe, String> {
-    let text = String::from_utf8_lossy(json);
-    if text.trim().is_empty() || text.trim() == "null" {
-        return Ok(RawServe::default());
-    }
-    serde_json::from_slice(json).map_err(|e| {
-        format!("Tailscale's sharing settings are not in a form pluxy understands: {e}")
-    })
-}
-
-fn port_of(host_port: &str) -> Option<(&str, u16)> {
-    let (host, port) = host_port.rsplit_once(':')?;
-    Some((host, port.parse().ok()?))
-}
-
-impl RawServe {
-    fn uses(&self, port: u16) -> bool {
-        self.tcp
-            .as_ref()
-            .is_some_and(|t| t.contains_key(&port.to_string()))
-            || self
-                .web
-                .iter()
-                .flatten()
-                .any(|(hp, _)| port_of(hp).is_some_and(|(_, p)| p == port))
-            || self.foreground.iter().flatten().any(|(_, f)| f.uses(port))
-    }
-
-    fn roots<'a>(&'a self, host: &'a str) -> impl Iterator<Item = (u16, &'a str)> + 'a {
-        self.web.iter().flatten().filter_map(move |(hp, w)| {
-            let (h, p) = port_of(hp)?;
-            let root = w.handlers.as_ref()?.get("/")?;
-            h.eq_ignore_ascii_case(host)
-                .then_some((p, root.proxy.trim_end_matches('/')))
-        })
-    }
-
-    fn root<'a>(&'a self, host: &'a str, port: u16) -> Option<&'a str> {
-        self.roots(host).find(|(p, _)| *p == port).map(|(_, t)| t)
-    }
-
-    fn ours(&self, host: &str, core: &str) -> Vec<u16> {
-        let mut ports: Vec<u16> = self
-            .roots(host)
-            .filter(|(_, t)| *t == core)
-            .map(|(p, _)| p)
-            .collect();
-        ports.sort_unstable();
-        ports
-    }
-
-    fn handlers(&self) -> BTreeSet<(String, String, String)> {
-        self.web
-            .iter()
-            .flatten()
-            .flat_map(|(hp, w)| {
-                w.handlers.iter().flatten().map(move |(mount, h)| {
-                    (
-                        hp.to_ascii_lowercase(),
-                        mount.clone(),
-                        format!("{}|{}|{}", h.proxy.trim_end_matches('/'), h.path, h.text),
-                    )
-                })
-            })
-            .collect()
-    }
-
-    fn anything(&self) -> bool {
-        self.tcp.as_ref().is_some_and(|t| !t.is_empty())
-            || self.web.as_ref().is_some_and(|w| !w.is_empty())
-            || self.foreground.as_ref().is_some_and(|f| !f.is_empty())
-    }
-
-    fn public(&self, host: &str, port: u16) -> bool {
-        self.funnel.iter().flatten().any(|(hp, on)| {
-            *on && port_of(hp).is_some_and(|(h, p)| p == port && h.eq_ignore_ascii_case(host))
-        })
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct Entry {
-    port: u16,
-    target: String,
-}
-
-struct Look {
-    status: Status,
-    serve: Result<RawServe, String>,
-    own: OwnCore,
-    record: Option<Record>,
-    program: Option<String>,
-}
-
-fn look(cli: Option<&Cli>, own: &OwnCore, here: &Here) -> Look {
-    let status = status_on(cli, here);
-    let read = match cli {
-        Some(cli) if status.state == State::Running => Some(
-            match cli.run(
-                &["serve".into(), "status".into(), "--json".into()],
-                STATUS_LIMIT,
-            ) {
-                Ok(r) if r.ok => parse_serve(&r.stdout),
-                Ok(r) => Err(format!(
-                    "Tailscale did not show its sharing settings: {}",
-                    first_line(&r.stderr)
-                )),
-                Err(e) => Err(e),
-            },
-        ),
-        _ => None,
-    };
-    let mut record = own.record.as_deref().and_then(read_record);
-    if let (Some(Ok(serve)), Some(r), Some(path)) = (&read, &record, &own.record) {
-        if serve.root(&r.host, r.port) != Some(r.target.as_str()) {
-            forget_record(path);
-            record = None;
-        }
-    }
-    Look {
-        status,
-        serve: read.unwrap_or_else(|| Ok(RawServe::default())),
-        own: own.clone(),
-        record,
-        program: cli.map(Cli::identity),
-    }
-}
-
-impl Look {
-    fn host(&self) -> Option<&str> {
-        self.status
-            .this_machine
-            .as_ref()
-            .and_then(|m| m.dns_name.as_deref())
-    }
-
-    fn entries(&self) -> Vec<Entry> {
-        let (Ok(serve), Some(host)) = (&self.serve, self.host()) else {
-            return Vec::new();
-        };
-        let mut out: Vec<Entry> = match &self.own.base {
-            Some(core) => serve
-                .ours(host, core)
-                .into_iter()
-                .map(|port| Entry {
-                    port,
-                    target: core.clone(),
-                })
-                .collect(),
-            None => Vec::new(),
-        };
-        if let Some(r) = &self.record {
-            if r.host.eq_ignore_ascii_case(host)
-                && !out.iter().any(|e| e.port == r.port)
-                && serve.root(host, r.port) == Some(r.target.as_str())
-            {
-                out.push(Entry {
-                    port: r.port,
-                    target: r.target.clone(),
-                });
-            }
-        }
-        out.sort_by_key(|e| (self.stale(e), e.port));
-        out
-    }
-
-    fn stale(&self, e: &Entry) -> bool {
-        self.own.base.as_deref() != Some(e.target.as_str())
-    }
-
-    fn not_ready(&self) -> Option<Problem> {
-        if self.status.state != State::Running {
-            return Some(Problem::of(&self.status));
-        }
-        if let Err(e) = &self.serve {
-            return Some(Problem::new("serve_unreadable", e.clone()));
-        }
-        if !self.status.may_change {
-            return Some(Problem::not_operator());
-        }
-        None
-    }
-
-    fn share(&self) -> Share {
-        let entries = self.entries();
-        let host = self.host().unwrap_or_default();
-        let stale = entries.iter().any(|e| self.stale(e));
-        Share {
-            on: !entries.is_empty(),
-            stale,
-            address: entries.first().map(|e| https_address(host, e.port)),
-            core: self.own.base.clone(),
-            remote_management: self.own.remote_management,
-            on_internet: match &self.serve {
-                Ok(s) => entries.iter().any(|e| s.public(host, e.port)),
-                Err(_) => false,
-            },
-            problem: if entries.is_empty() {
-                self.blocked(None)
-            } else if stale {
-                Some(Problem::new(
-                    "stale",
-                    "Sharing still points at an address this pluxy no longer uses, so devices on your tailnet can't reach it. Turn sharing on again to fix it.",
-                ))
-            } else {
-                None
-            },
-        }
-    }
-
-    fn blocked(&self, port: Option<u16>) -> Option<Problem> {
-        if let Some(p) = self.not_ready() {
-            return Some(p);
-        }
-        if !self.own.managed || self.own.base.is_none() {
-            return Some(Problem::new(
-                "no_own_core",
-                "Sharing works for the pluxy this app runs itself, and this app is connected to a pluxy it does not run.",
-            ));
-        }
-        if !self.own.running {
-            return Some(Problem::new(
-                "core_stopped",
-                "This pluxy is stopped. Start it first: Tailscale passes requests to it, so it has to be running.",
-            ));
-        }
-        if self.host().is_none() || !self.status.magic_dns {
-            return Some(
-                Problem::new(
-                    "no_magic_dns",
-                    "Turn on MagicDNS for your tailnet on the DNS page of Tailscale's admin console, then try again.",
-                )
-                .then(Next::link("Open DNS settings", ADMIN_DNS)),
-            );
-        }
-        if !self.status.https {
-            return Some(
-                Problem::new(
-                    "https_off",
-                    "Turn on HTTPS certificates for your tailnet on the DNS page of Tailscale's admin console, then try again.",
-                )
-                .then(Next::link("Open DNS settings", ADMIN_DNS)),
-            );
-        }
-        if port.or_else(|| self.free_port()).is_none() {
-            return Some(Problem::new(
-                "ports_taken",
-                format!(
-                    "Tailscale on this computer already shares something else on ports {}. pluxy leaves those alone.",
-                    SHARE_PORTS.map(|p| p.to_string()).join(" and ")
-                ),
-            ));
-        }
-        None
-    }
-
-    fn free_port(&self) -> Option<u16> {
-        let serve = self.serve.as_ref().ok()?;
-        SHARE_PORTS.into_iter().find(|p| !serve.uses(*p))
-    }
-
-    fn others(&self) -> bool {
-        self.serve.as_ref().is_ok_and(RawServe::anything)
-    }
-
-    fn plan(&self, on: bool) -> Plan {
-        let share = self.share();
-        let mut plan = Plan {
-            on,
-            plan: None,
-            steps: Vec::new(),
-            commands: Vec::new(),
-            address: share.address.clone(),
-            problem: None,
-            share: share.clone(),
-            args: Vec::new(),
-            port: None,
-            ports: Vec::new(),
-        };
-        let host = self.host().unwrap_or_default().to_string();
-        let tailnet = self
-            .status
-            .tailnet
-            .clone()
-            .unwrap_or_else(|| "your tailnet".into());
-        if on {
-            if share.on && !share.stale {
-                return plan;
-            }
-            let replacing = self.entries().into_iter().find(|e| self.stale(e));
-            if let Some(p) = self.blocked(replacing.as_ref().map(|e| e.port)) {
-                plan.problem = Some(p);
-                return plan;
-            }
-            let port = replacing.as_ref().map(|e| e.port).or(self.free_port());
-            let (Some(port), Some(core)) = (port, self.own.base.clone()) else {
-                return plan;
-            };
-            let address = https_address(&host, port);
-            plan.args = vec![vec![
-                "serve".into(),
-                "--bg".into(),
-                format!("--https={port}"),
-                core.clone(),
-            ]];
-            plan.steps.push(match &replacing {
-                Some(old) => format!("pluxy will ask Tailscale to point the sharing at {address} back at this pluxy. It now points at {}, an address this pluxy no longer uses.", old.target),
-                None => format!("pluxy will ask Tailscale to share this pluxy with the devices on {tailnet}, at {address}."),
-            });
-            plan.steps.push(if self.own.remote_management {
-                format!("Tailscale will pass their requests to this pluxy at {core}. They still need a client key to use it, and the management key to manage it.")
-            } else {
-                format!("Tailscale will pass their requests to this pluxy at {core}. They still need a client key to use it, and can't manage it from there until remote management is on in Settings.")
-            });
-            plan.steps.push(if share.on_internet {
-                "Tailscale Funnel is on for this address, so it stays reachable from the internet. Turn Funnel off in Tailscale to keep it inside your tailnet.".into()
-            } else {
-                "Nothing is shared outside your tailnet: Tailscale Funnel stays off.".into()
-            });
-            plan.steps.push(
-                "Sharing stays on when pluxy or this computer restarts, until you turn it off here."
-                    .into(),
-            );
-            plan.address = Some(address);
-            plan.port = Some(port);
-            plan.ports = vec![port];
-        } else {
-            if let Some(p) = self.not_ready() {
-                plan.problem = Some(p);
-                return plan;
-            }
-            let entries = self.entries();
-            if entries.is_empty() {
-                return plan;
-            }
-            plan.ports = entries.iter().map(|e| e.port).collect();
-            plan.args = entries
-                .iter()
-                .map(|e| {
-                    vec![
-                        "serve".into(),
-                        format!("--https={}", e.port),
-                        "--set-path=/".into(),
-                        "off".into(),
-                    ]
-                })
-                .collect();
-            for e in &entries {
-                plan.steps.push(format!(
-                    "pluxy will ask Tailscale to stop sharing this pluxy at {}. Devices on {tailnet} that use that address lose access.",
-                    https_address(&host, e.port)
-                ));
-            }
-        }
-        if self.others() {
-            plan.steps
-                .push("Everything else Tailscale shares from this computer stays as it is.".into());
-        }
-        plan.commands = plan.args.iter().map(|a| line(a)).collect();
-        plan.plan = Some(plan_id(&(
-            on,
-            &plan.steps,
-            &plan.commands,
-            &plan.address,
-            &plan.problem,
-            &plan.share,
-            &self.program,
-        )));
-        plan
-    }
-}
-
 fn plan_id(shown: &impl Serialize) -> String {
     let mut h = Sha256::new();
     h.update(serde_json::to_vec(shown).expect("plan JSON"));
@@ -1661,102 +1179,23 @@ fn plan_id(shown: &impl Serialize) -> String {
         .collect()
 }
 
-pub fn share(cli: Option<&Cli>, own: &OwnCore, here: &Here) -> Share {
-    let _one = one_change_at_a_time();
-    look(cli, own, here).share()
-}
-
-pub fn preview(cli: Option<&Cli>, own: &OwnCore, here: &Here, on: bool) -> Plan {
-    let _one = one_change_at_a_time();
-    look(cli, own, here).plan(on)
-}
-
-fn refused(stderr: &str, stdout: &str) -> Problem {
-    let said = if stderr.is_empty() { stdout } else { stderr };
-    if said.to_ascii_lowercase().contains("access denied") && cfg!(target_os = "linux") {
+fn refused(first: &str, then: &str) -> Problem {
+    let denied = [first, then]
+        .iter()
+        .any(|s| s.to_ascii_lowercase().contains("access denied"));
+    if denied && cfg!(target_os = "linux") {
         return Problem::not_operator();
     }
+    let said: String = [first, then]
+        .iter()
+        .flat_map(|s| s.lines())
+        .filter(|l| !l.trim_start().starts_with("# "))
+        .collect::<Vec<_>>()
+        .join("\n");
     Problem::new(
         "tailscale_refused",
-        format!("Tailscale did not make the change: {}", first_line(said)),
+        format!("Tailscale did not make the change: {}", first_line(&said)),
     )
-}
-
-pub fn apply(
-    cli: Option<&Cli>,
-    own: &OwnCore,
-    here: &Here,
-    on: bool,
-    consented: &str,
-) -> Result<Share, Problem> {
-    let _one = one_change_at_a_time();
-    let before = look(cli, own, here);
-    let plan = before.plan(on);
-    if let Some(p) = plan.problem {
-        return Err(p);
-    }
-    let Some(id) = plan.plan else {
-        return Ok(plan.share);
-    };
-    if id != consented {
-        return Err(Problem::changed());
-    }
-    let cli = cli.ok_or_else(Problem::not_installed)?;
-    for args in &plan.args {
-        let r = cli
-            .run(args, SERVE_LIMIT)
-            .map_err(|e| Problem::new("tailscale_refused", e))?;
-        if !r.ok {
-            return Err(refused(&r.stderr, &String::from_utf8_lossy(&r.stdout)));
-        }
-    }
-    if let Some(path) = &own.record {
-        match (on, before.host(), &own.base, plan.port) {
-            (true, Some(host), Some(core), Some(port)) => write_record(
-                path,
-                &Record {
-                    host: host.to_string(),
-                    port,
-                    target: core.clone(),
-                },
-            ),
-            (false, ..) => forget_record(path),
-            _ => {}
-        }
-    }
-    let seen = look(Some(cli), own, here);
-    let after = seen.share();
-    if after.on != on || after.stale {
-        return Err(Problem::new(
-            "not_changed",
-            if on {
-                "Tailscale took the request but is not sharing this pluxy. Open Tailscale and check its sharing settings."
-            } else {
-                "Tailscale took the request but still shares this pluxy. Open Tailscale and check its sharing settings."
-            },
-        ));
-    }
-    if let (Ok(was), Ok(now), Some(host)) = (&before.serve, &seen.serve, before.host()) {
-        let host = host.to_ascii_lowercase();
-        let ours = |hp: &str, mount: &str| {
-            mount == "/" && plan.ports.iter().any(|p| hp == format!("{host}:{p}"))
-        };
-        let mut expected: BTreeSet<(String, String, String)> = was
-            .handlers()
-            .into_iter()
-            .filter(|(hp, mount, _)| !ours(hp, mount))
-            .collect();
-        if let (true, Some(core), Some(port)) = (on, &own.base, plan.port) {
-            expected.insert((format!("{host}:{port}"), "/".into(), format!("{core}||")));
-        }
-        if now.handlers() != expected {
-            return Err(Problem::new(
-                "changed_elsewhere",
-                "pluxy made its change, but something else in what Tailscale shares from this computer changed at the same time. Check Tailscale's sharing settings.",
-            ));
-        }
-    }
-    Ok(after)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1831,15 +1270,20 @@ fn plan_action(status: Status, here: &Here, action: Action, program: Option<Stri
                 p.problem = Some(Problem::not_operator());
                 return p;
             }
-            let steps = if action == Action::SignIn {
-                vec![
-                    "pluxy will ask Tailscale to start signing this computer in.".into(),
-                    "Tailscale then gives a sign-in page to open in your browser. Sign in there to add this computer to your tailnet.".into(),
-                ]
+            if action == Action::SignIn {
+                (
+                    Run::Tailscale(SIGN_IN.map(String::from).to_vec()),
+                    vec![
+                        "pluxy will ask Tailscale to start signing this computer in. This changes none of Tailscale's settings.".into(),
+                        "Tailscale then gives a sign-in page to open in your browser. Sign in there to add this computer to your tailnet, and Tailscale connects it.".into(),
+                    ],
+                )
             } else {
-                vec!["pluxy will ask Tailscale to connect this computer to your tailnet again, with the settings it had before.".into()]
-            };
-            (Run::Tailscale(vec!["up".into()]), steps)
+                (
+                    Run::Tailscale(vec!["up".into()]),
+                    vec!["pluxy will ask Tailscale to connect this computer to your tailnet again, with the settings it had before.".into()],
+                )
+            }
         }
     };
     p.commands = vec![match &run {
@@ -1898,7 +1342,7 @@ pub fn action_run(
         Run::Tailscale(args) => {
             let cli = cli.ok_or_else(Problem::not_installed)?;
             match action {
-                Action::SignIn => cli.watch(&args, here, ACTION_LIMIT, |s| {
+                Action::SignIn => cli.ask(&args, here, ACTION_LIMIT, |s| {
                     s.login_url.is_some() || !matches!(s.state, State::LoggedOut | State::Starting)
                 }),
                 Action::Reconnect | Action::OpenTailscale => {

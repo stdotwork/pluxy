@@ -108,7 +108,6 @@ const LOGGED_OUT: &str = r#"{
 
 const NOT_RUNNING: &str = "failed to connect to local tailscaled; it doesn't appear to be running (sudo systemctl start tailscaled ?)";
 
-const CORE: &str = "http://127.0.0.1:18400";
 const HOST: &str = "desk.tail1234.ts.net";
 
 fn temp(name: &str) -> PathBuf {
@@ -120,16 +119,6 @@ fn temp(name: &str) -> PathBuf {
     d
 }
 
-fn own(managed: bool, remote_management: bool) -> OwnCore {
-    OwnCore {
-        managed,
-        base: Some(CORE.into()),
-        running: true,
-        remote_management,
-        record: None,
-    }
-}
-
 fn here() -> Here {
     Here {
         os: Os::this(),
@@ -139,40 +128,6 @@ fn here() -> Here {
 
 fn on(os: Os) -> Here {
     Here { os, app: None }
-}
-
-fn web(port: u16, handlers: &[(&str, &str)]) -> String {
-    let h: serde_json::Map<String, Value> = handlers
-        .iter()
-        .map(|(mount, proxy)| (mount.to_string(), serde_json::json!({ "Proxy": proxy })))
-        .collect();
-    serde_json::json!({
-        "TCP": { port.to_string(): { "HTTPS": true } },
-        "Web": { format!("{HOST}:{port}"): { "Handlers": h } },
-    })
-    .to_string()
-}
-
-fn merged(parts: &[String]) -> String {
-    let mut out = serde_json::json!({ "TCP": {}, "Web": {} });
-    for p in parts {
-        let v: Value = serde_json::from_str(p).unwrap();
-        for k in ["TCP", "Web", "AllowFunnel"] {
-            if let Some(m) = v.get(k).and_then(Value::as_object) {
-                let into = out
-                    .as_object_mut()
-                    .unwrap()
-                    .entry(k)
-                    .or_insert_with(|| serde_json::json!({}));
-                for (key, val) in m {
-                    into.as_object_mut()
-                        .unwrap()
-                        .insert(key.clone(), val.clone());
-                }
-            }
-        }
-    }
-    out.to_string()
 }
 
 #[test]
@@ -254,7 +209,7 @@ fn without_the_program_tailscale_is_not_installed() {
     let d = discover(&s, &Probing::standard());
     assert_eq!(d.state, State::NotInstalled);
     assert!(d.machines.is_empty());
-    let p = preview(None, &own(true, false), &here(), true);
+    let p = action_preview(None, &here(), Action::SignIn);
     assert_eq!(p.plan, None);
     assert_eq!(p.problem.unwrap().code, "not_installed");
     fs::remove_dir_all(empty).unwrap();
@@ -660,45 +615,7 @@ fn core_treats_a_request_tailscale_serve_forwards_as_remote() {
     );
     let (status, _) = raw_get(&base, "/v0/management/status", &with_key);
     assert_eq!(status, 200, "and the key lets it in");
-    assert_eq!(
-        OwnCore::read(true, &config, None, None),
-        OwnCore {
-            managed: true,
-            base: Some(base.clone()),
-            running: false,
-            remote_management: true,
-            record: None,
-        }
-    );
     core.stop();
-    fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
-fn the_own_core_is_shared_only_on_a_loopback_address() {
-    let dir = temp("own");
-    let config = dir.join("config.json");
-    fs::write(&config, r#"{"listen": "127.0.0.1:18400"}"#).unwrap();
-    assert_eq!(
-        OwnCore::read(false, &config, None, None),
-        OwnCore {
-            managed: false,
-            base: Some(CORE.into()),
-            running: false,
-            remote_management: false,
-            record: None,
-        }
-    );
-    fs::write(
-        &config,
-        r#"{"listen": "0.0.0.0:8317", "management_allow_remote": true}"#,
-    )
-    .unwrap();
-    assert_eq!(OwnCore::read(true, &config, None, None).base, None);
-    assert_eq!(
-        OwnCore::read(true, &dir.join("none.json"), None, None).base,
-        None
-    );
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -725,15 +642,16 @@ case "$*" in
     if [ -f '{d}/status.err' ]; then cat '{d}/status.err' >&2; exit 1; fi
     cat '{d}/status.json' ;;
   "debug prefs") cat '{d}/prefs.json' ;;
-  "serve status --json") cat '{d}/serve.json' ;;
+  "debug localapi POST login-interactive")
+    echo '# doing request POST /localapi/v0/login-interactive' >&2
+    if [ -f '{d}/login.err' ]; then cat '{d}/login.err'; echo '# Response status 403 Forbidden' >&2; echo '403 Forbidden' >&2; exit 1; fi
+    if [ -f '{d}/login.next' ]; then (sleep 0.3; cp '{d}/login.next' '{d}/status.tmp'; mv '{d}/status.tmp' '{d}/status.json') >/dev/null 2>&1 </dev/null & fi ;;
   up)
     echo $$ > '{d}/up.pid'
+    if [ -f '{d}/prefs.default' ] && grep -q '"BackendState": *"NeedsLogin"' '{d}/status.json'; then cp '{d}/prefs.default' '{d}/prefs.json'; fi
     if [ -f '{d}/up.err' ]; then cat '{d}/up.err' >&2; exit 1; fi
     if [ -f '{d}/up.next' ]; then cp '{d}/up.next' '{d}/status.tmp'; mv '{d}/status.tmp' '{d}/status.json'; fi
     if [ -f '{d}/up.wait' ]; then exec sleep 30; fi ;;
-  serve\ *)
-    if [ -f '{d}/serve.err' ]; then cat '{d}/serve.err' >&2; exit 1; fi
-    if [ -f '{d}/serve.next' ]; then cp '{d}/serve.next' '{d}/serve.json'; fi ;;
   *) echo "unexpected: $*" >&2; exit 2 ;;
 esac
 "#
@@ -746,16 +664,11 @@ esac
             dir,
         };
         f.put("status.json", LOGGED_IN);
-        f.put("serve.json", "{}\n");
         f.put(
             "prefs.json",
             &serde_json::json!({ "OperatorUser": me() }).to_string(),
         );
         f
-    }
-
-    fn record(&self) -> PathBuf {
-        self.dir.join("app").join(RECORD_FILE)
     }
 
     fn put(&self, name: &str, text: &str) {
@@ -767,13 +680,6 @@ esac
             .unwrap_or_default()
             .lines()
             .map(String::from)
-            .collect()
-    }
-
-    fn changes(&self) -> Vec<String> {
-        self.calls()
-            .into_iter()
-            .filter(|c| c.starts_with("serve ") && c != "serve status --json")
             .collect()
     }
 }
@@ -871,269 +777,6 @@ fn a_program_that_hangs_is_stopped() {
 }
 
 #[cfg(unix)]
-#[test]
-fn sharing_turns_on_only_after_consent_to_the_exact_plan() {
-    let f = Fake::new("share-on");
-    let own = own(true, false);
-    let before = share(Some(&f.cli), &own, &here());
-    assert!(!before.on);
-    assert_eq!(before.problem, None);
-    assert_eq!(before.core.as_deref(), Some(CORE));
-
-    let plan = preview(Some(&f.cli), &own, &here(), true);
-    assert_eq!(plan.problem, None);
-    assert_eq!(
-        plan.address.as_deref(),
-        Some("https://desk.tail1234.ts.net")
-    );
-    assert_eq!(
-        plan.commands,
-        ["tailscale serve --bg --https=443 http://127.0.0.1:18400"]
-    );
-    assert_eq!(
-        plan.steps[0],
-        "pluxy will ask Tailscale to share this pluxy with the devices on someone@example.com, at https://desk.tail1234.ts.net."
-    );
-    assert!(plan.steps[1].contains("until remote management is on in Settings"));
-    assert!(plan.steps.iter().any(|s| s.contains("Funnel stays off")));
-    let id = plan.plan.clone().unwrap();
-    assert_eq!(
-        preview(Some(&f.cli), &own, &here(), true).plan,
-        Some(id.clone())
-    );
-
-    let e = apply(Some(&f.cli), &own, &here(), true, "not-the-plan").unwrap_err();
-    assert_eq!(e.code, "changed");
-    assert!(f.changes().is_empty(), "{:?}", f.changes());
-
-    f.put("serve.next", &web(443, &[("/", CORE)]));
-    let after = apply(Some(&f.cli), &own, &here(), true, &id).unwrap();
-    assert_eq!(
-        f.changes(),
-        ["serve --bg --https=443 http://127.0.0.1:18400"]
-    );
-    assert!(after.on);
-    assert_eq!(
-        after.address.as_deref(),
-        Some("https://desk.tail1234.ts.net")
-    );
-    assert!(!after.on_internet);
-
-    let again = preview(Some(&f.cli), &own, &here(), true);
-    assert_eq!(again.plan, None, "already on: nothing to do");
-    assert!(again.share.on);
-    assert_eq!(
-        apply(Some(&f.cli), &own, &here(), true, &id).unwrap(),
-        after
-    );
-    assert_eq!(f.changes().len(), 1);
-}
-
-#[cfg(unix)]
-#[test]
-fn sharing_uses_another_port_when_443_serves_something_else() {
-    let f = Fake::new("share-8443");
-    let own = own(true, true);
-    f.put("serve.json", &web(443, &[("/", "http://127.0.0.1:3000")]));
-    let plan = preview(Some(&f.cli), &own, &here(), true);
-    assert_eq!(
-        plan.commands,
-        ["tailscale serve --bg --https=8443 http://127.0.0.1:18400"]
-    );
-    assert_eq!(
-        plan.address.as_deref(),
-        Some("https://desk.tail1234.ts.net:8443")
-    );
-    assert!(plan.steps[1].contains("and the management key to manage it"));
-    assert_eq!(
-        plan.steps.last().unwrap(),
-        "Everything else Tailscale shares from this computer stays as it is."
-    );
-
-    f.put(
-        "serve.json",
-        &merged(&[
-            web(443, &[("/", "http://127.0.0.1:3000")]),
-            web(8443, &[("/x", "http://127.0.0.1:4000")]),
-        ]),
-    );
-    let plan = preview(Some(&f.cli), &own, &here(), true);
-    assert_eq!(plan.plan, None);
-    assert_eq!(plan.problem.unwrap().code, "ports_taken");
-    assert_eq!(
-        apply(Some(&f.cli), &own, &here(), true, "anything")
-            .unwrap_err()
-            .code,
-        "ports_taken"
-    );
-    assert!(f.changes().is_empty());
-}
-
-#[cfg(unix)]
-#[test]
-fn a_foreground_serve_keeps_its_port() {
-    let f = Fake::new("share-foreground");
-    f.put(
-        "serve.json",
-        &serde_json::json!({ "Foreground": { "abc123": serde_json::from_str::<Value>(&web(443, &[("/", "http://127.0.0.1:3000")])).unwrap() } }).to_string(),
-    );
-    let plan = preview(Some(&f.cli), &own(true, false), &here(), true);
-    assert_eq!(
-        plan.commands,
-        ["tailscale serve --bg --https=8443 http://127.0.0.1:18400"]
-    );
-}
-
-#[cfg(unix)]
-#[test]
-fn turning_off_removes_only_what_points_at_this_pluxy() {
-    let f = Fake::new("share-off");
-    let own = own(true, false);
-    let mut cfg: Value = serde_json::from_str(&merged(&[
-        web(443, &[("/", CORE), ("/grafana", "http://127.0.0.1:3000")]),
-        web(8443, &[("/", "http://127.0.0.1:4000")]),
-    ]))
-    .unwrap();
-    cfg["AllowFunnel"] = serde_json::json!({ format!("{HOST}:443"): true });
-    f.put("serve.json", &cfg.to_string());
-    let now = share(Some(&f.cli), &own, &here());
-    assert!(now.on);
-    assert!(now.on_internet, "Funnel was turned on for this address");
-
-    let plan = preview(Some(&f.cli), &own, &here(), false);
-    assert_eq!(
-        plan.commands,
-        ["tailscale serve --https=443 --set-path=/ off"]
-    );
-    assert!(plan.steps[0].starts_with(
-        "pluxy will ask Tailscale to stop sharing this pluxy at https://desk.tail1234.ts.net."
-    ));
-    assert_eq!(
-        plan.steps.last().unwrap(),
-        "Everything else Tailscale shares from this computer stays as it is."
-    );
-    f.put(
-        "serve.next",
-        &merged(&[
-            web(443, &[("/grafana", "http://127.0.0.1:3000")]),
-            web(8443, &[("/", "http://127.0.0.1:4000")]),
-        ]),
-    );
-    let after = apply(
-        Some(&f.cli),
-        &own,
-        &here(),
-        false,
-        plan.plan.as_deref().unwrap(),
-    )
-    .unwrap();
-    assert!(!after.on);
-    assert_eq!(f.changes(), ["serve --https=443 --set-path=/ off"]);
-
-    let nothing = preview(Some(&f.cli), &own, &here(), false);
-    assert_eq!(nothing.plan, None);
-    assert!(nothing.commands.is_empty());
-}
-
-#[cfg(unix)]
-#[test]
-fn a_root_that_points_elsewhere_is_not_this_pluxy() {
-    let f = Fake::new("share-elsewhere");
-    f.put("serve.json", &web(443, &[("/", "http://127.0.0.1:18401")]));
-    let own = own(true, false);
-    assert!(!share(Some(&f.cli), &own, &here()).on);
-    assert_eq!(preview(Some(&f.cli), &own, &here(), false).plan, None);
-    f.put(
-        "serve.json",
-        &web(443, &[("/", CORE)]).replace(HOST, "other.tail1234.ts.net"),
-    );
-    assert!(!share(Some(&f.cli), &own, &here()).on, "another host name");
-}
-
-#[cfg(unix)]
-#[test]
-fn sharing_says_what_stands_in_its_way() {
-    let f = Fake::new("share-blocked");
-    let mut no_https: Value = serde_json::from_str(LOGGED_IN).unwrap();
-    no_https["Self"]["CapMap"] = serde_json::json!({ "funnel": null });
-    no_https["Self"]["Capabilities"] = serde_json::json!([]);
-    f.put("status.json", &no_https.to_string());
-    let p = preview(Some(&f.cli), &own(true, false), &here(), true)
-        .problem
-        .unwrap();
-    assert_eq!(p.code, "https_off");
-    assert_eq!(p.next, Some(Next::link("Open DNS settings", ADMIN_DNS)));
-
-    let mut no_dns: Value = serde_json::from_str(LOGGED_IN).unwrap();
-    no_dns["CurrentTailnet"]["MagicDNSEnabled"] = Value::Bool(false);
-    f.put("status.json", &no_dns.to_string());
-    assert_eq!(
-        preview(Some(&f.cli), &own(true, false), &here(), true)
-            .problem
-            .unwrap()
-            .code,
-        "no_magic_dns"
-    );
-
-    f.put("status.json", LOGGED_IN);
-    assert_eq!(
-        preview(Some(&f.cli), &own(false, false), &here(), true)
-            .problem
-            .unwrap()
-            .code,
-        "no_own_core"
-    );
-
-    f.put("status.json", LOGGED_OUT);
-    let p = preview(Some(&f.cli), &own(true, false), &here(), true)
-        .problem
-        .unwrap();
-    assert_eq!(p.code, "logged_out");
-    assert_eq!(
-        p.next,
-        Some(Next::link(
-            "Sign in",
-            "https://login.tailscale.com/a/1a2b3c4d5e6f"
-        ))
-    );
-
-    f.put("status.err", NOT_RUNNING);
-    assert_eq!(
-        share(Some(&f.cli), &own(true, false), &here())
-            .problem
-            .unwrap()
-            .code,
-        "not_running"
-    );
-    let off = preview(Some(&f.cli), &own(true, false), &here(), false);
-    assert_eq!(off.plan, None);
-    assert_eq!(off.problem.unwrap().code, "not_running");
-    assert!(f.changes().is_empty(), "{:?}", f.changes());
-}
-
-#[cfg(unix)]
-#[test]
-fn tailscale_refusing_the_change_is_reported() {
-    let f = Fake::new("share-refused");
-    let own = own(true, false);
-    let id = preview(Some(&f.cli), &own, &here(), true).plan.unwrap();
-    f.put(
-        "serve.err",
-        "Access denied: serve config denied\n\nUse 'sudo tailscale serve --bg --https=443 http://127.0.0.1:18400'.\nTo not require root, use 'sudo tailscale set --operator=$USER' once.",
-    );
-    let e = apply(Some(&f.cli), &own, &here(), true, &id).unwrap_err();
-    if cfg!(target_os = "linux") {
-        assert_eq!(e.code, "not_operator");
-        assert_eq!(e.next, Some(Next::command(OPERATOR_COMMAND)));
-    } else {
-        assert_eq!(e.code, "tailscale_refused");
-    }
-    fs::remove_file(f.dir.join("serve.err")).unwrap();
-    let e = apply(Some(&f.cli), &own, &here(), true, &id).unwrap_err();
-    assert_eq!(e.code, "not_changed", "the fake changed nothing: {e:?}");
-}
-
-#[cfg(unix)]
 fn me() -> String {
     let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
     let mut buf = vec![0 as libc::c_char; 16 << 10];
@@ -1185,7 +828,7 @@ fn on_a_mac_the_cli_comes_before_the_app_that_may_open_a_window() {
 fn every_run_asks_for_the_cli_and_never_the_app() {
     let f = Fake::new("be-cli");
     status_on(Some(&f.cli), &here());
-    share(Some(&f.cli), &own(true, false), &here());
+    action_preview(Some(&f.cli), &here(), Action::Reconnect);
     let env = fs::read_to_string(f.dir.join("env")).unwrap();
     assert!(!env.is_empty());
     assert!(env.lines().all(|l| l == "1"), "{env}");
@@ -1367,18 +1010,33 @@ fn every_state_gives_a_next_step_for_this_os() {
 
 #[cfg(unix)]
 #[test]
-fn signing_in_starts_a_login_and_hands_back_its_link_without_waiting_for_it() {
+fn signing_in_starts_a_login_and_keeps_every_setting() {
     let f = Fake::new("sign-in");
     let mut out: Value = serde_json::from_str(LOGGED_OUT).unwrap();
     out["AuthURL"] = Value::String(String::new());
     f.put("status.json", &out.to_string());
+    let prefs = serde_json::json!({
+        "OperatorUser": me(),
+        "ExitNodeID": "nExitNode1",
+        "AdvertiseRoutes": ["192.168.1.0/24"],
+        "RunSSH": true
+    })
+    .to_string();
+    f.put("prefs.json", &prefs);
+    f.put(
+        "prefs.default",
+        &serde_json::json!({ "OperatorUser": me() }).to_string(),
+    );
     let s = status_on(Some(&f.cli), &here());
     assert_eq!(s.login_url, None);
     assert_eq!(s.next, Some(Next::action("Sign in", Action::SignIn)));
 
     let plan = action_preview(Some(&f.cli), &here(), Action::SignIn);
     assert_eq!(plan.problem, None);
-    assert_eq!(plan.commands, ["tailscale up"]);
+    assert_eq!(
+        plan.commands,
+        ["tailscale debug localapi POST login-interactive"]
+    );
     let id = plan.plan.clone().unwrap();
     assert_eq!(
         action_run(Some(&f.cli), &here(), Action::SignIn, "not-the-plan")
@@ -1386,20 +1044,14 @@ fn signing_in_starts_a_login_and_hands_back_its_link_without_waiting_for_it() {
             .code,
         "changed"
     );
-    assert!(!f.calls().contains(&"up".to_string()));
+    assert!(!f.calls().iter().any(|c| c.contains("login-interactive")));
 
-    f.put("up.next", LOGGED_OUT);
-    f.put("up.wait", "");
-    let began = Instant::now();
+    f.put("login.next", LOGGED_OUT);
     let after = action_run(Some(&f.cli), &here(), Action::SignIn, &id).unwrap();
-    assert!(
-        began.elapsed() < Duration::from_secs(10),
-        "{:?}",
-        began.elapsed()
-    );
     assert_eq!(
-        after.login_url.as_deref(),
-        Some("https://login.tailscale.com/a/1a2b3c4d5e6f")
+        fs::read_to_string(f.dir.join("prefs.json")).unwrap(),
+        prefs,
+        "signing in changed Tailscale's settings"
     );
     assert_eq!(
         after.next,
@@ -1409,8 +1061,35 @@ fn signing_in_starts_a_login_and_hands_back_its_link_without_waiting_for_it() {
         ))
     );
     assert!(
-        gone(&f.dir.join("up.pid")),
-        "the waiting tailscale up was stopped"
+        !f.calls().iter().any(|c| c == "up" || c.starts_with("up ")),
+        "{:?}",
+        f.calls()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_sign_in_tailscale_refuses_says_why() {
+    let f = Fake::new("sign-in-refused");
+    let mut out: Value = serde_json::from_str(LOGGED_OUT).unwrap();
+    out["AuthURL"] = Value::String(String::new());
+    f.put("status.json", &out.to_string());
+    let id = action_preview(Some(&f.cli), &here(), Action::SignIn)
+        .plan
+        .unwrap();
+    f.put("login.err", "login access denied\n");
+    let e = action_run(Some(&f.cli), &here(), Action::SignIn, &id).unwrap_err();
+    if cfg!(target_os = "linux") {
+        assert_eq!(e.code, "not_operator");
+    } else {
+        assert_eq!(e.code, "tailscale_refused");
+    }
+    f.put("login.err", "backend not ready\n");
+    let e = action_run(Some(&f.cli), &here(), Action::SignIn, &id).unwrap_err();
+    assert_eq!(e.code, "tailscale_refused");
+    assert_eq!(
+        e.message,
+        "Tailscale did not make the change: backend not ready"
     );
 }
 
@@ -1456,14 +1135,6 @@ fn without_operator_rights_linux_says_so_before_asking_for_consent() {
     }
     let f = Fake::new("operator");
     f.put("prefs.json", "{}");
-    let own = own(true, false);
-    let p = share(Some(&f.cli), &own, &here()).problem.unwrap();
-    assert_eq!(p.code, "not_operator");
-    assert_eq!(p.next, Some(Next::command(OPERATOR_COMMAND)));
-    let plan = preview(Some(&f.cli), &own, &here(), true);
-    assert_eq!(plan.plan, None);
-    assert_eq!(plan.problem.unwrap().code, "not_operator");
-
     f.put("status.json", LOGGED_OUT);
     let s = status_on(Some(&f.cli), &here());
     assert_eq!(
@@ -1481,7 +1152,6 @@ fn without_operator_rights_linux_says_so_before_asking_for_consent() {
     let plan = action_preview(Some(&f.cli), &here(), Action::SignIn);
     assert_eq!(plan.plan, None);
     assert_eq!(plan.problem.unwrap().code, "not_operator");
-    assert!(f.changes().is_empty());
     assert!(!f.calls().contains(&"up".to_string()));
 
     f.put(
@@ -1491,141 +1161,6 @@ fn without_operator_rights_linux_says_so_before_asking_for_consent() {
     assert!(action_preview(Some(&f.cli), &here(), Action::SignIn)
         .plan
         .is_some());
-}
-
-#[cfg(unix)]
-#[test]
-fn the_consent_covers_everything_the_person_was_shown() {
-    let f = Fake::new("consent");
-    let id = preview(Some(&f.cli), &own(true, false), &here(), true)
-        .plan
-        .unwrap();
-    let now_remote = own(true, true);
-    assert_eq!(
-        preview(Some(&f.cli), &now_remote, &here(), true).commands,
-        preview(Some(&f.cli), &own(true, false), &here(), true).commands
-    );
-    let e = apply(Some(&f.cli), &now_remote, &here(), true, &id).unwrap_err();
-    assert_eq!(e.code, "changed");
-
-    let mut renamed: Value = serde_json::from_str(LOGGED_IN).unwrap();
-    renamed["CurrentTailnet"]["Name"] = Value::String("work.example".into());
-    f.put("status.json", &renamed.to_string());
-    let e = apply(Some(&f.cli), &own(true, false), &here(), true, &id).unwrap_err();
-    assert_eq!(e.code, "changed");
-    assert!(f.changes().is_empty(), "{:?}", f.changes());
-}
-
-#[cfg(unix)]
-fn recorded(f: &Fake, base: &str) -> OwnCore {
-    OwnCore {
-        managed: true,
-        base: Some(base.into()),
-        running: true,
-        remote_management: false,
-        record: Some(f.record()),
-    }
-}
-
-#[cfg(unix)]
-#[test]
-fn a_share_left_at_an_old_listen_port_stays_pluxys_until_fixed_or_removed() {
-    const MOVED: &str = "http://127.0.0.1:18500";
-    let f = Fake::new("stale");
-    let before = recorded(&f, CORE);
-    let id = preview(Some(&f.cli), &before, &here(), true).plan.unwrap();
-    f.put("serve.next", &web(443, &[("/", CORE)]));
-    apply(Some(&f.cli), &before, &here(), true, &id).unwrap();
-    assert_eq!(
-        read_record(&f.record()),
-        Some(Record {
-            host: HOST.into(),
-            port: 443,
-            target: CORE.into()
-        })
-    );
-
-    let moved = recorded(&f, MOVED);
-    let s = share(Some(&f.cli), &moved, &here());
-    assert!(s.on && s.stale, "{s:?}");
-    assert_eq!(s.address.as_deref(), Some("https://desk.tail1234.ts.net"));
-    assert_eq!(s.problem.as_ref().unwrap().code, "stale");
-    assert!(!share(Some(&f.cli), &own(true, false), &here()).stale);
-
-    let off = preview(Some(&f.cli), &moved, &here(), false);
-    assert_eq!(
-        off.commands,
-        ["tailscale serve --https=443 --set-path=/ off"]
-    );
-    let fix = preview(Some(&f.cli), &moved, &here(), true);
-    assert_eq!(fix.problem, None);
-    assert_eq!(
-        fix.commands,
-        ["tailscale serve --bg --https=443 http://127.0.0.1:18500"]
-    );
-    assert!(fix.steps[0].contains(CORE), "{}", fix.steps[0]);
-
-    f.put("serve.next", &web(443, &[("/", MOVED)]));
-    let fixed = apply(
-        Some(&f.cli),
-        &moved,
-        &here(),
-        true,
-        fix.plan.as_deref().unwrap(),
-    )
-    .unwrap();
-    assert!(fixed.on && !fixed.stale, "{fixed:?}");
-    assert_eq!(read_record(&f.record()).unwrap().target, MOVED);
-
-    let off = preview(Some(&f.cli), &moved, &here(), false);
-    f.put("serve.next", "{}");
-    let done = apply(
-        Some(&f.cli),
-        &moved,
-        &here(),
-        false,
-        off.plan.as_deref().unwrap(),
-    )
-    .unwrap();
-    assert!(!done.on);
-    assert!(!f.record().exists(), "the record goes with the entry");
-}
-
-#[cfg(unix)]
-#[test]
-fn a_record_whose_entry_is_gone_is_dropped_and_others_stay_untouched() {
-    let f = Fake::new("record-gone");
-    fs::create_dir_all(f.record().parent().unwrap()).unwrap();
-    fs::write(
-        f.record(),
-        serde_json::to_vec(&Record {
-            host: HOST.into(),
-            port: 443,
-            target: "http://127.0.0.1:18399".into(),
-        })
-        .unwrap(),
-    )
-    .unwrap();
-    f.put("serve.json", &web(443, &[("/", "http://127.0.0.1:3000")]));
-    let s = share(Some(&f.cli), &recorded(&f, CORE), &here());
-    assert!(!s.on && !s.stale);
-    assert!(!f.record().exists());
-    assert_eq!(
-        preview(Some(&f.cli), &recorded(&f, CORE), &here(), false).plan,
-        None
-    );
-
-    f.put("status.err", NOT_RUNNING);
-    fs::write(
-        f.record(),
-        b"{\"host\":\"desk.tail1234.ts.net\",\"port\":443,\"target\":\"x\"}",
-    )
-    .unwrap();
-    share(Some(&f.cli), &recorded(&f, CORE), &here());
-    assert!(
-        f.record().exists(),
-        "kept while Tailscale cannot show what it shares"
-    );
 }
 
 #[cfg(unix)]
@@ -1648,14 +1183,18 @@ fn a_known_install_place_wins_over_path() {
 fn the_consent_names_the_program_that_will_run() {
     use std::os::unix::fs::PermissionsExt;
     let f = Fake::new("program");
-    let own = own(true, false);
-    let id = preview(Some(&f.cli), &own, &here(), true).plan.unwrap();
+    let mut stopped: Value = serde_json::from_str(LOGGED_IN).unwrap();
+    stopped["BackendState"] = Value::String("Stopped".into());
+    f.put("status.json", &stopped.to_string());
+    let id = action_preview(Some(&f.cli), &here(), Action::Reconnect)
+        .plan
+        .unwrap();
     let copy = f.dir.join("bin").join("tailscale-copy");
     fs::copy(f.dir.join("bin").join("tailscale"), &copy).unwrap();
     fs::set_permissions(&copy, fs::Permissions::from_mode(0o755)).unwrap();
     let elsewhere = Cli::at(copy);
     assert_eq!(
-        apply(Some(&elsewhere), &own, &here(), true, &id)
+        action_run(Some(&elsewhere), &here(), Action::Reconnect, &id)
             .unwrap_err()
             .code,
         "changed"
@@ -1665,67 +1204,48 @@ fn the_consent_names_the_program_that_will_run() {
     text.push_str("\n# replaced\n");
     fs::write(&script, text).unwrap();
     assert_eq!(
-        apply(Some(&f.cli), &own, &here(), true, &id)
+        action_run(Some(&f.cli), &here(), Action::Reconnect, &id)
             .unwrap_err()
             .code,
         "changed"
     );
-    assert!(f.changes().is_empty(), "{:?}", f.changes());
+    assert!(
+        !f.calls().iter().any(|c| c.starts_with("up")),
+        "{:?}",
+        f.calls()
+    );
     let action = action_preview(Some(&f.cli), &here(), Action::OpenTailscale);
     assert_eq!(action.problem.unwrap().code, "no_app");
 }
 
 #[cfg(unix)]
 #[test]
-fn sharing_needs_this_pluxy_running_at_the_address_it_listens_on() {
-    let f = Fake::new("stopped-core");
-    let stopped = OwnCore {
-        running: false,
-        ..own(true, false)
-    };
-    let p = preview(Some(&f.cli), &stopped, &here(), true);
-    assert_eq!(p.plan, None);
-    assert_eq!(p.problem.unwrap().code, "core_stopped");
-    f.put("serve.json", &web(443, &[("/", CORE)]));
-    let off = preview(Some(&f.cli), &stopped, &here(), false);
-    assert_eq!(
-        off.commands,
-        ["tailscale serve --https=443 --set-path=/ off"]
+fn tailscale_refusing_an_action_is_reported() {
+    let f = Fake::new("action-refused");
+    let mut stopped: Value = serde_json::from_str(LOGGED_IN).unwrap();
+    stopped["BackendState"] = Value::String("Stopped".into());
+    f.put("status.json", &stopped.to_string());
+    let id = action_preview(Some(&f.cli), &here(), Action::Reconnect)
+        .plan
+        .unwrap();
+    f.put(
+        "up.err",
+        "Access denied: prefs write access denied\n\nUse 'sudo tailscale up'.\nTo not require root, use 'sudo tailscale set --operator=$USER' once.",
     );
-
-    let dir = temp("live");
-    let config = dir.join("config.json");
-    fs::write(&config, r#"{"listen": "127.0.0.1:18400"}"#).unwrap();
-    let live = OwnCore::read(true, &config, Some("http://127.0.0.1:18500"), None);
-    assert_eq!(live.base.as_deref(), Some("http://127.0.0.1:18500"));
-    assert!(live.running);
-    let not_loopback = OwnCore::read(true, &config, Some("http://192.168.1.5:18500"), None);
-    assert_eq!(not_loopback.base.as_deref(), Some(CORE));
-    assert!(!not_loopback.running);
-    fs::remove_dir_all(dir).unwrap();
-}
-
-#[cfg(unix)]
-#[test]
-fn a_change_made_beside_pluxys_own_is_reported() {
-    let f = Fake::new("beside");
-    let own = own(true, false);
-    f.put("serve.json", &web(8443, &[("/", "http://127.0.0.1:4000")]));
-    let plan = preview(Some(&f.cli), &own, &here(), true);
+    let e = action_run(Some(&f.cli), &here(), Action::Reconnect, &id).unwrap_err();
+    if cfg!(target_os = "linux") {
+        assert_eq!(e.code, "not_operator");
+        assert_eq!(e.next, Some(Next::command(OPERATOR_COMMAND)));
+    } else {
+        assert_eq!(e.code, "tailscale_refused");
+    }
+    f.put("up.err", "backend error: something broke\nmore detail");
+    let e = action_run(Some(&f.cli), &here(), Action::Reconnect, &id).unwrap_err();
+    assert_eq!(e.code, "tailscale_refused");
     assert_eq!(
-        plan.commands,
-        ["tailscale serve --bg --https=443 http://127.0.0.1:18400"]
+        e.message,
+        "Tailscale did not make the change: backend error: something broke"
     );
-    f.put("serve.next", &web(443, &[("/", CORE)]));
-    let e = apply(
-        Some(&f.cli),
-        &own,
-        &here(),
-        true,
-        plan.plan.as_deref().unwrap(),
-    )
-    .unwrap_err();
-    assert_eq!(e.code, "changed_elsewhere");
 }
 
 #[cfg(unix)]
