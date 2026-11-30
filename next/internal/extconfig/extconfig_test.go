@@ -239,3 +239,24 @@ func TestNumbersAreCheckedWithoutRounding(t *testing.T) {
 		}
 	}
 }
+
+func TestProgramGetsSecretsAndDefaults(t *testing.T) {
+	s := mustParse(t, schemaText)
+	v, err := s.Merge(Stored{}, values(t, `{"name": "n", "interval": 7, "token": "secret-value"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.Values["stale"] = json.RawMessage(`1`)
+	got := s.Program(v)
+	b, _ := json.Marshal(got)
+	if want := `{"greeting":"hi","interval":7,"name":"n","on":false,"token":"secret-value"}`; string(b) != want {
+		t.Fatalf("program settings %s, want %s", b, want)
+	}
+	if secrets := s.Secrets(got); !reflect.DeepEqual(secrets, []string{"secret-value"}) {
+		t.Fatalf("secrets %q, want the token", secrets)
+	}
+	plain := mustParse(t, `{"type": "object", "properties": {"token": {"type": "string", "default": "d"}}}`)
+	if b, _ := json.Marshal(plain.Program(v)); string(b) != `{"token":"d"}` {
+		t.Fatalf("a secret the schema no longer marks writeOnly reached the program: %s", b)
+	}
+}

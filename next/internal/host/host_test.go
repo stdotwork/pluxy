@@ -45,6 +45,10 @@ func exitWhenStdinCloses() {
 }
 
 func fakeExtension(mode string) {
+	if strings.HasPrefix(mode, "attach") {
+		attachFake(mode)
+		return
+	}
 	if m, ok := strings.CutPrefix(mode, "tool-result-passthrough-"); ok {
 		minor, _ := strconv.Atoi(m)
 		toolResultEcho(minor, true)

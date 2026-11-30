@@ -142,6 +142,11 @@ type Managed struct {
 	retired   bool
 	stopping  map[*Extension]bool
 	sessions  map[*Session]bool
+
+	loadSettings func(m *Manifest) (Settings, error)
+	settings     *Settings
+	settingsSeq  uint64
+	startSeq     uint64
 }
 
 func Prepare(manifestPath string, generation uint64, policy Policy, opts Options) (*Managed, error) {
@@ -150,8 +155,9 @@ func Prepare(manifestPath string, generation uint64, policy Policy, opts Options
 		return nil, err
 	}
 	g := &Managed{path: manifestPath, fingerprint: c.Fingerprint, uiFiles: c.UIFiles, manifest: c.Manifest, generation: generation, opts: opts,
-		logf: log.Printf, policy: policy, state: StateStarting, stopping: map[*Extension]bool{}}
-	ext, err := Start(manifestPath, opts)
+		logf: log.Printf, policy: policy, state: StateStarting, stopping: map[*Extension]bool{}, loadSettings: opts.Settings}
+	g.opts.Settings, g.opts.generation = g.programSettings, generation
+	ext, err := Start(manifestPath, g.opts)
 	if err != nil {
 		return nil, err
 	}
@@ -160,6 +166,50 @@ func Prepare(manifestPath string, generation uint64, policy Policy, opts Options
 	defer g.mu.Unlock()
 	g.running(ext, false)
 	return g, nil
+}
+
+func (g *Managed) programSettings(m *Manifest) (Settings, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.settings == nil {
+		s := Settings{Values: noSettings}
+		if g.loadSettings != nil {
+			var err error
+			if s, err = g.loadSettings(m); err != nil {
+				return Settings{}, err
+			}
+		}
+		g.settings = &s
+	}
+	g.startSeq = g.settingsSeq
+	return *g.settings, nil
+}
+
+func (g *Managed) Configure(s Settings) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.settings = &s
+	g.settingsSeq++
+	if g.ext != nil {
+		g.ext.configure(s)
+	}
+}
+
+func (g *Managed) Detach() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.ext != nil {
+		g.ext.detach()
+	}
+}
+
+func (g *Managed) SettingsRev() uint64 {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.settings == nil {
+		return 0
+	}
+	return g.settings.Rev
 }
 
 func (g *Managed) Path() string { return g.path }
@@ -454,6 +504,12 @@ func (g *Managed) running(ext *Extension, restart bool) {
 	if restart {
 		g.restarts++
 	}
+	switch {
+	case g.draining:
+		ext.detach()
+	case g.settings != nil && g.settingsSeq != g.startSeq:
+		ext.configure(*g.settings)
+	}
 	go func() {
 		<-ext.Exited()
 		g.exited(ext)
@@ -471,6 +527,9 @@ func (g *Managed) exited(ext *Extension) {
 	reason := "exited"
 	if err := ext.ExitError(); err != nil {
 		reason = "exited: " + err.Error()
+	}
+	if f := ext.Failure(); f != "" {
+		reason = f + "; " + reason
 	}
 	g.crashed(reason, g.now().Sub(g.startedAt))
 }
@@ -584,6 +643,9 @@ func (g *Managed) Drain(done func()) {
 	}
 	if g.ext != nil || g.leases > 0 {
 		g.state = StateDraining
+	}
+	if g.ext != nil {
+		g.ext.detach()
 	}
 	var drained chan struct{}
 	if g.leases > 0 {

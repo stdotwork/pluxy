@@ -138,7 +138,7 @@ func (l *LoginCall) add(input map[string]string, typed bool) {
 			l.secrets[fmt.Sprintf("%s.%d", k, len(l.secrets))] = s
 		}
 	}
-	l.redact = protocol.NewRedactor(inputCredential(l.secrets), l.settings)
+	l.redact = protocol.NewRedactor(append([]*protocol.Credential{inputCredential(l.secrets), l.settings}, l.ext.held.packageSecrets()...)...)
 	l.ext.held.add(l.account+" login input", inputCredential(l.secrets))
 }
 

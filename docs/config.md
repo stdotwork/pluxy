@@ -212,7 +212,7 @@ which only `extension` takes: `extension.accounts` needs `extension.manifest`, a
 | --- | --- | --- | --- |
 | `manifest` | string | none | `extension` only: path of the extension's manifest. |
 | `accounts` | list of accounts | none | The accounts this extension serves. See [Accounts](#accounts). |
-| `idle_stop_ms` | whole number | `600000` | Stops the extension's program after this long without requests; the next request starts it. `0`: keeps it running. |
+| `idle_stop_ms` | whole number | `600000` | Stops the extension's program after this long without requests; the next request starts it. `0`: keeps it running. A program that takes its package's settings over the [attach connection](protocol.md#the-attach-connection) is stopped the same way, and gets the settings as they are when it starts again. |
 | `drain_timeout_ms` | whole number | `600000` | Longest a replaced version may keep finishing its requests. |
 | `restart.backoff_ms` | whole number | `1000` | Wait before the first restart after a crash; it doubles with each further crash within `restart.stable_ms`. |
 | `restart.max_backoff_ms` | whole number | `60000` | Most that wait grows to. Also the wait before core tries to start a quarantined extension once more; that wait doubles after each such try that fails, up to `restart.stable_ms` or `restart.max_backoff_ms`, whichever is longer. |
