@@ -84,6 +84,7 @@ fn ids(db: &Db) -> Vec<String> {
 fn own_root(dir: &Path) -> CopyRoot {
     CopyRoot {
         dir: dir.join("tmp"),
+        unpruned: None,
     }
 }
 
@@ -249,9 +250,10 @@ fn the_copy_goes_to_the_tools_data_folder_when_there_is_one_and_else_to_the_temp
     std::env::remove_var("PLUXY_TOOL_DATA_DIR");
     let unset = copy_root();
     let own_temp = std::env::temp_dir().join(temp_folder_name());
-    assert_eq!(set.dir, tool.join("tmp"));
+    assert_eq!((set.dir, set.unpruned), (tool.join("tmp"), None));
     assert_eq!(empty.dir, own_temp);
     assert_eq!(unset.dir, own_temp);
+    assert_eq!(unset.unpruned, Some(std::env::temp_dir()));
     assert_ne!(own_temp, std::env::temp_dir());
 }
 
@@ -478,6 +480,7 @@ fn a_copy_prunes_stale_copies_in_its_folder_and_nothing_beside_it() {
     fs::write(temp.join(format!("wal-{dead}-0")).join("important"), b"").unwrap();
     let beside = CopyRoot {
         dir: temp.join(temp_folder_name()),
+        unpruned: None,
     };
     drop(open(&db, &beside).unwrap());
     assert!(
@@ -510,6 +513,7 @@ fn errors_name_no_path() {
     fs::write(&blocked, b"").unwrap();
     let root = CopyRoot {
         dir: blocked.join("tmp"),
+        unpruned: None,
     };
     errors.push(open(&live, &root).err().unwrap());
     let locked = d.join("locked.db");
@@ -866,6 +870,7 @@ fn a_copy_folder_that_is_a_link_is_refused_and_never_pruned_through_however_it_i
     for spelled in ["shared", "shared/"] {
         let root = CopyRoot {
             dir: d.join(spelled),
+            unpruned: None,
         };
         assert!(
             matches!(open(&db, &root), Err(Error::Copy(_))),
@@ -875,6 +880,41 @@ fn a_copy_folder_that_is_a_link_is_refused_and_never_pruned_through_however_it_i
             names(&elsewhere).contains(&format!("wal-{}-0", some_pid())),
             "the link's target lost a folder through {spelled:?}: {before:?} -> {:?}",
             names(&elsewhere)
+        );
+    }
+}
+
+#[test]
+fn a_temporary_copy_folder_someone_else_put_in_the_way_does_not_stop_the_copy() {
+    let d = Dir::new("in-the-way");
+    let db = d.join("live.db");
+    wal_with_rows_in_the_wal(&db);
+    let shared = Dir::new("in-the-way-shared");
+    let file = shared.join("a-file");
+    fs::write(&file, b"").unwrap();
+    let mut in_the_way = vec![file];
+    if links_allowed() {
+        let elsewhere = Dir::new("in-the-way-elsewhere");
+        make_link(&*elsewhere, shared.join("a-link")).unwrap();
+        in_the_way.push(shared.join("a-link"));
+    }
+    for blocked in in_the_way {
+        let root = CopyRoot {
+            dir: blocked.clone(),
+            unpruned: Some(shared.to_path_buf()),
+        };
+        let o = open(&db, &root).unwrap_or_else(|e| panic!("{blocked:?}: {e}"));
+        assert_eq!(ids(&o), ["a", "b"]);
+        assert!(
+            names(&shared).iter().any(|n| is_copy_name(n)),
+            "the copy is not in the shared folder: {:?}",
+            names(&shared)
+        );
+        drop(o);
+        assert!(
+            !names(&shared).iter().any(|n| is_copy_name(n)),
+            "the copy outlived its database: {:?}",
+            names(&shared)
         );
     }
 }

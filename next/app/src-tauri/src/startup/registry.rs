@@ -2,6 +2,7 @@
 //! same name under `...\Explorer\StartupApproved\Run` whose first byte is odd when off.
 
 use super::Registration;
+use crate::wide::str as wide;
 use std::path::Path;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
@@ -27,10 +28,6 @@ impl Keys {
 }
 
 pub type Snapshot = (Option<String>, Option<Vec<u8>>);
-
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
-}
 
 fn check(what: &str, code: u32) -> Result<(), String> {
     if code == ERROR_SUCCESS {

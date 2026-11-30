@@ -14,6 +14,8 @@ pub const PROFILE_TRUST: bool = cfg!(all(
 ));
 pub const NO_PROFILE: &str =
     "this build loads no test trust profile: only a local build or a native-test build does";
+pub const PRODUCTION_TRUST_MUST_BE_EMPTY: &str =
+    "this build takes no production trust: its publisher roots and updater key must stay empty";
 pub const PRODUCTION_TRUST: &str = include_str!("../trust/production.json");
 
 #[derive(Deserialize)]
@@ -47,7 +49,7 @@ impl TrustStore {
         let mut config: TrustConfig =
             serde_json::from_str(PRODUCTION_TRUST).map_err(|e| e.to_string())?;
         if !config.roots.is_empty() || config.updater.is_some() {
-            return Err("production trust is not configured".into());
+            return Err(PRODUCTION_TRUST_MUST_BE_EMPTY.into());
         }
         #[cfg(feature = "artifact-test-trust")]
         if home.join(MARKER_FILE).exists() {
