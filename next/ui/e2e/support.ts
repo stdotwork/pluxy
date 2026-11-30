@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, type Request, test } from "@playwright/test";
 
 export interface Core {
   base: string;
@@ -218,4 +218,26 @@ export async function openAccount(page: Page, id: string) {
   await accountRow(page, id).locator("a.account-name").click();
   await expect(page).toHaveURL(new RegExp(`#/accounts/${encodeURIComponent(id)}$`));
   await expect(page.locator('[data-part="account-page"]')).toBeVisible();
+}
+
+export function callsInFlight(page: Page): () => number {
+  let open = 0;
+  const counted = (url: string) => !new URL(url).pathname.endsWith("/v0/management/events");
+  const finished = (r: Request) => {
+    if (counted(r.url())) open--;
+  };
+  page.on("request", (r) => {
+    if (counted(r.url())) open++;
+  });
+  page.on("requestfinished", finished);
+  page.on("requestfailed", finished);
+  return () => open;
+}
+
+export async function settled(inFlight: () => number, quietMs = 500) {
+  let quietSince = Date.now();
+  while (Date.now() - quietSince < quietMs) {
+    if (inFlight() > 0) quietSince = Date.now();
+    await new Promise((r) => setTimeout(r, 50));
+  }
 }

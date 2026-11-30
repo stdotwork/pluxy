@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/json"
 	"errors"
+	"github.com/stdotwork/pluxy/next/internal/manage"
 	"log"
 	"maps"
 	"net/http"
@@ -196,24 +197,24 @@ func programSettings(s *extconfig.Schema, stored extconfig.Stored, rev uint64) h
 
 func (c *Core) handleUI(m *server.Management) {
 	m.Handle("GET /ui", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, c.UI(r.Host))
+		manage.WriteJSON(w, http.StatusOK, c.UI(r.Host))
 	})
 	m.Handle("GET /extensions/{publisher}/{name}/config", func(w http.ResponseWriter, r *http.Request) {
-		v, err := c.Settings(packageID(r))
+		v, err := c.Settings(manage.PackageID(r))
 		writeSettings(w, v, err)
 	})
 	m.Handle("PATCH /extensions/{publisher}/{name}/config", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Values extconfig.Values `json:"values"`
 		}
-		if !readJSON(w, r, &req) {
+		if !manage.ReadJSON(w, r, &req) {
 			return
 		}
 		if req.Values == nil {
-			writeError(w, http.StatusBadRequest, "invalid_request", `the body must be {"values": {...}}`)
+			manage.WriteError(w, http.StatusBadRequest, "invalid_request", `the body must be {"values": {...}}`)
 			return
 		}
-		v, err := c.ChangeSettings(packageID(r), req.Values)
+		v, err := c.ChangeSettings(manage.PackageID(r), req.Values)
 		writeSettings(w, v, err)
 	})
 }
@@ -222,16 +223,12 @@ func writeSettings(w http.ResponseWriter, v SettingsView, err error) {
 	var invalid *extconfig.Invalid
 	switch {
 	case err == nil:
-		writeJSON(w, http.StatusOK, v)
+		manage.WriteJSON(w, http.StatusOK, v)
 	case errors.Is(err, ErrNoSettings):
-		writeError(w, http.StatusNotFound, "not_found", err.Error())
+		manage.WriteError(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.As(err, &invalid):
-		writeError(w, http.StatusUnprocessableEntity, "invalid_config", invalid.Error())
+		manage.WriteError(w, http.StatusUnprocessableEntity, "invalid_config", invalid.Error())
 	default:
-		writeError(w, http.StatusInternalServerError, "internal", strings.TrimSpace(err.Error()))
+		manage.WriteError(w, http.StatusInternalServerError, "internal", strings.TrimSpace(err.Error()))
 	}
-}
-
-func writeError(w http.ResponseWriter, code int, kind, msg string) {
-	writeJSON(w, code, map[string]any{"error": map[string]string{"code": kind, "message": msg}})
 }

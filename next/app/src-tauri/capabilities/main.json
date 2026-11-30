@@ -19,6 +19,8 @@
     "allow-core-stop",
     "allow-core-restart",
     "allow-core-call",
+    "allow-core-events-open",
+    "allow-core-events-close",
     "allow-core-versions",
     "allow-core-install",
     "allow-core-rollback",

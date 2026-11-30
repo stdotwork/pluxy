@@ -862,6 +862,45 @@ way.
 | `GET /requests` | `{"requests": [...]}`: the client requests core is serving now, oldest first. Each has `id` (the trace ID, the `X-CPA-TRACE-ID` reply header), `started_at`, `endpoint`, `format`, `stream`, `model`, `key_id`, `client_ip` and, once routing has chosen, `account`, `provider`, `upstream_model` and `attempts` for the newest attempt. A Responses WebSocket is listed while one of its turns runs, under the socket's trace ID |
 | `POST /requests/{trace}/cancel` | Ends a request as its client going away does: the call to the extension is closed, the client gets the `cancelled` error (a WebSocket is closed), the usage record has the request as `cancelled`, and core's log says an operator cancelled it. Replies `{"request": {...}}`, the request as it was. Best effort: it answers 200 whenever the request is listed, and a reply core had already gathered may still reach the client whole. 404 `not_found` when no request with that trace ID is being served, also one that has just ended |
 
+## Events
+
+`GET /events` follows what core does as it happens, so a client need not poll. The reply is a
+stream of [server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html) that
+stays open: status 200, `Content-Type: text/event-stream`, and no JSON body. The call takes the key
+and the other-machine rule like every management call. Its one query parameter is `types`, a comma
+separated list of event types: only those are sent. With `types` absent or empty every type is sent,
+and a type this core does not know is accepted and simply never arrives.
+
+Each event is one frame:
+
+```
+id: 7
+event: package.changed
+data: {"id":7,"type":"package.changed","at":"2026-12-01T10:00:02.5Z","data":{"id":"acme/sunset","version":"1.0.0","old_state":"not_installed","state":"active"}}
+
+```
+
+`data` is always one line holding the whole event as a JSON object: `id` (a number that counts up
+from 1 while core runs, shared by all streams), `type`, `at` (UTC), `lost` (left out when 0) and
+`data`, the event's own members. The `id:` and `event:` lines repeat `id` and `type`.
+
+- **`ready`.** The first frame is always `ready`, with `id` 0 and no `data`, and `types` never hides
+  it. It means core has set the stream up: every event published after it reaches this stream.
+- **Keep-alive.** After 30 seconds with nothing sent, core sends the comment `: keep-alive` and a blank
+  line, then again every 30 seconds of quiet.
+- **`lost`.** A stream that is not read fast enough drops events rather than slow core down: at most
+  1024 wait for each reader. The next event it does get has `lost` set to how many were dropped before
+  it. A client that sees `lost`, or that reconnects, reads the state again with a normal call.
+- **The end.** The stream ends when the client goes away or core shuts down; the body just stops. A
+  client that wants to keep following connects again, after a pause that grows.
+
+| `type` | `data` |
+| --- | --- |
+| `package.changed` | A package's `state`, `version` or `error`, as `GET /packages` shows them, changed: `id`, `version` (left out when not known), `old_state`, `state`, and `error` when `state` is `failed`. The states are the ones `GET /packages` has (`active`, `idle`, `starting`, `crashed`, `quarantined`, `draining`, `stopped`, `disabled`, `failed`) and `not_installed`: the `old_state` of an install and the `state` of a removal. It is sent for an install, enable, disable, a new version, a removal, and a package's program starting, going idle, crashing or being quarantined. A package change that leaves everything `GET /packages` shows as it was sends nothing |
+
+A client should read again what it shows when it gets `package.changed`, rather than patch it from
+the event. More types will be added; a client ignores the ones it does not know.
+
 ## Themes
 
 A theme is a JSON object. Core stores user-added themes and the selected theme's ID; the three

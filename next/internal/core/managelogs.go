@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"fmt"
+	"github.com/stdotwork/pluxy/next/internal/manage"
 	"io"
 	"math"
 	"mime"
@@ -25,10 +26,10 @@ func (c *Core) handleLogs(m *server.Management) {
 	m.Handle("GET /request-error-logs", func(w http.ResponseWriter, r *http.Request) {
 		files, err := server.ErrorLogs(c.logs.Dir())
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": map[string]string{"code": "internal", "message": err.Error()}})
+			manage.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": map[string]string{"code": "internal", "message": err.Error()}})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"files": files})
+		manage.WriteJSON(w, http.StatusOK, map[string]any{"files": files})
 	})
 	m.Handle("GET /request-error-logs/{name}", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
@@ -41,7 +42,7 @@ func (c *Core) handleLogs(m *server.Management) {
 	m.Handle("GET /request-log-by-id/{id}", func(w http.ResponseWriter, r *http.Request) {
 		name := server.FindRequestLog(c.logs.Dir(), r.PathValue("id"))
 		if name == "" {
-			writeJSON(w, http.StatusNotFound, map[string]any{"error": map[string]string{"code": "not_found", "message": "no request log has this trace ID"}})
+			manage.WriteJSON(w, http.StatusNotFound, map[string]any{"error": map[string]string{"code": "not_found", "message": "no request log has this trace ID"}})
 			return
 		}
 		c.serveLogFile(w, r, name)
@@ -69,7 +70,7 @@ func (c *Core) handleLogs(m *server.Management) {
 			writeLogsError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, lines)
+		manage.WriteJSON(w, http.StatusOK, lines)
 	})
 	m.Handle("DELETE /logs", func(w http.ResponseWriter, r *http.Request) {
 		removed, err := c.logs.Clear()
@@ -83,10 +84,10 @@ func (c *Core) handleLogs(m *server.Management) {
 				rotated = "1 rotated log file deleted"
 			}
 			msg := fmt.Sprintf("could not clear all logs (%s): %s", rotated, err)
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": map[string]string{"code": "internal", "message": msg}})
+			manage.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": map[string]string{"code": "internal", "message": msg}})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"removed": removed})
+		manage.WriteJSON(w, http.StatusOK, map[string]any{"removed": removed})
 	})
 }
 
@@ -94,35 +95,35 @@ func (c *Core) serveLogFile(w http.ResponseWriter, r *http.Request, name string)
 	path := filepath.Join(c.logs.Dir(), name)
 	linfo, err := os.Lstat(path)
 	if err != nil || !linfo.Mode().IsRegular() {
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": map[string]string{"code": "not_found", "message": "no log file of that name"}})
+		manage.WriteJSON(w, http.StatusNotFound, map[string]any{"error": map[string]string{"code": "not_found", "message": "no log file of that name"}})
 		return
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": map[string]string{"code": "not_found", "message": "no log file of that name"}})
+		manage.WriteJSON(w, http.StatusNotFound, map[string]any{"error": map[string]string{"code": "not_found", "message": "no log file of that name"}})
 		return
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() || !os.SameFile(linfo, info) {
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": map[string]string{"code": "not_found", "message": "no log file of that name"}})
+		manage.WriteJSON(w, http.StatusNotFound, map[string]any{"error": map[string]string{"code": "not_found", "message": "no log file of that name"}})
 		return
 	}
 	if r.URL.Query().Get("format") == "json" {
 		if info.Size() > maxJSONLogBytes {
-			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": map[string]string{"code": "log_too_large", "message": "JSON log content exceeds 2 MiB; use the plain download"}})
+			manage.WriteJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": map[string]string{"code": "log_too_large", "message": "JSON log content exceeds 2 MiB; use the plain download"}})
 			return
 		}
 		content, err := io.ReadAll(io.LimitReader(f, maxJSONLogBytes+1))
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": map[string]string{"code": "internal", "message": "could not read log content"}})
+			manage.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": map[string]string{"code": "internal", "message": "could not read log content"}})
 			return
 		}
 		if len(content) > maxJSONLogBytes {
-			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": map[string]string{"code": "log_too_large", "message": "JSON log content exceeds 2 MiB; use the plain download"}})
+			manage.WriteJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": map[string]string{"code": "log_too_large", "message": "JSON log content exceeds 2 MiB; use the plain download"}})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"name": name, "size": len(content), "content": string(content)})
+		manage.WriteJSON(w, http.StatusOK, map[string]any{"name": name, "size": len(content), "content": string(content)})
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -132,5 +133,5 @@ func (c *Core) serveLogFile(w http.ResponseWriter, r *http.Request, name string)
 }
 
 func writeLogsError(w http.ResponseWriter, err error) {
-	writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "invalid_request", "message": err.Error()}})
+	manage.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "invalid_request", "message": err.Error()}})
 }

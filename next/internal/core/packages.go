@@ -3,7 +3,6 @@ package core
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -15,13 +14,12 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/buildinfo"
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/manage"
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
-
-var ErrNotStarted = errors.New("not applied")
 
 func (c *Core) loadPackages() (packages.State, error) {
 	if err := packages.ClearStaging(c.pkgDir); err != nil {
@@ -123,7 +121,7 @@ func (c *Core) packageView(id string) (PackageView, bool) {
 }
 
 func (c *Core) Install(ctx context.Context, req InstallRequest) (PackageView, error) {
-	src, err := InstallSource(req)
+	src, err := manage.InstallSource(req)
 	if err != nil {
 		return PackageView{}, err
 	}
@@ -136,24 +134,9 @@ func (c *Core) Install(ctx context.Context, req InstallRequest) (PackageView, er
 	return c.commit(staged, req)
 }
 
-func InstallSource(req InstallRequest) (packages.Source, error) {
-	if req.Source == nil {
-		return packages.Source{Kind: packages.SourceRegistry, ID: req.ID, Registry: req.Registry}, nil
-	}
-	if req.ID != "" || req.Registry != "" {
-		return packages.Source{}, fmt.Errorf("%w: give the package in source, not in id or registry", ErrInvalidInstall)
-	}
-	if err := req.Source.Check(); err != nil {
-		return packages.Source{}, fmt.Errorf("%w: %v", ErrInvalidInstall, err)
-	}
-	return *req.Source, nil
-}
-
-var ErrInvalidInstall = errors.New("invalid install request")
-
 func (c *Core) InstallUpload(ctx context.Context, body io.Reader, req InstallRequest) (PackageView, error) {
 	if req.Source != nil || req.Registry != "" || (req.ID != "" && !host.ValidID(req.ID)) {
-		return PackageView{}, fmt.Errorf("%w: an upload takes only id, version, enable and replace", ErrInvalidInstall)
+		return PackageView{}, fmt.Errorf("%w: an upload takes only id, version, enable and replace", manage.ErrInvalidInstall)
 	}
 	in := c.installer(c.Config())
 	up, err := in.Receive(body)
@@ -213,14 +196,14 @@ func (c *Core) commit(staged *packages.Staged, req InstallRequest) (PackageView,
 			c.retire(p)
 		}
 		if uerr != nil {
-			return PackageView{}, fmt.Errorf("%w: %v; %v", ErrNotStarted, err, uerr)
+			return PackageView{}, fmt.Errorf("%w: %v; %v", manage.ErrNotStarted, err, uerr)
 		}
-		return PackageView{}, fmt.Errorf("%w: %v", ErrNotStarted, err)
+		return PackageView{}, fmt.Errorf("%w: %v", manage.ErrNotStarted, err)
 	}
 	staged.Keep()
 	if disabled {
 		v, _ := c.packageView(id)
-		return v, fmt.Errorf("%w: %s %s is installed but did not start, so it stays disabled: %v", ErrNotStarted, id, p.Version, err)
+		return v, fmt.Errorf("%w: %s %s is installed but did not start, so it stays disabled: %v", manage.ErrNotStarted, id, p.Version, err)
 	}
 	if had && old.Version != p.Version {
 		c.retire(old)
@@ -248,7 +231,7 @@ func (c *Core) setEnabled(id string, enabled bool) (PackageView, error) {
 		err := c.transact(true, verb+id, func(st packages.State) { st[id] = p }, map[string]bool{id: enabled}, nil)
 		c.reloading.Unlock()
 		if err != nil {
-			return PackageView{}, fmt.Errorf("%w: %v", ErrNotStarted, err)
+			return PackageView{}, fmt.Errorf("%w: %v", manage.ErrNotStarted, err)
 		}
 	}
 	v, _ := c.packageView(id)
@@ -266,7 +249,7 @@ func (c *Core) RemovePackage(id string) error {
 	err := c.transact(true, "removing "+id, func(st packages.State) { delete(st, id) }, nil, nil)
 	c.reloading.Unlock()
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrNotStarted, err)
+		return fmt.Errorf("%w: %v", manage.ErrNotStarted, err)
 	}
 	c.retire(p)
 	log.Printf("package %s %s removed", id, p.Version)

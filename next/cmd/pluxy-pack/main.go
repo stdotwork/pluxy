@@ -33,7 +33,7 @@ const manifestFile = "pluxy-extension.json"
 const usage = `pluxy-pack builds the release archives of the extensions in ./extensions and the registry
 index that installs them. Run it from the next module (the folder with go.mod).
 
-usage: pluxy-pack -out <folder> [-platforms <goos>/<goarch>,...] [-extensions <name>,...] [-archived]
+usage: pluxy-pack -out <folder> [-platforms <goos>/<goarch>,...] [-extensions <name>,...]
        pluxy-pack -out <folder> -dir <packages> [-platforms ...] [-extensions ...]
        pluxy-pack -out <folder> -app-tools <programs> [-platforms ...] [-extensions ...]
 
@@ -44,9 +44,6 @@ the bundled folder beside the pluxy program) to install and enable them on its f
 
 A package with no programs (one that only contributes data, such as themes) gets one archive for
 every platform, <publisher>-<name>-<version>.tar.gz, listed under the platform "any".
-
-With -archived it also packs the extensions pluxy no longer ships, from ./archive, each built in
-its own module and listed with the tier "unverified". Nothing packs them by default.
 
 With -dir it packs the packages in that folder, one package per subfolder, instead of
 ./extensions: each is built in its own folder (as its own module) and listed with the tier
@@ -80,7 +77,6 @@ func run(args []string, stdout, stderr io.Writer) error {
 	out := flags.String("out", "", "output folder (required)")
 	platformsFlag := flags.String("platforms", runtime.GOOS+"/"+runtime.GOARCH, "comma-separated GOOS/GOARCH platforms (default: the host platform)")
 	extensionsFlag := flags.String("extensions", "", "comma-separated extension folder names to pack (default: all)")
-	archivedFlag := flags.Bool("archived", false, "also pack the archived extensions under archive/, which pluxy no longer ships (tier unverified)")
 	appToolsFlag := flags.String("app-tools", "", "pack the app's native tools from the programs built in this folder, as <folder>/<goos>-<goarch>/<program>")
 	dirFlag := flags.String("dir", "", "pack the packages in this folder's subfolders instead of ./extensions (tier unverified)")
 	flags.Usage = func() {
@@ -104,8 +100,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 	var root string
 	var extensions []extension
 	if *dirFlag != "" {
-		if *archivedFlag || *appToolsFlag != "" {
-			return errors.New("-dir cannot be used with -archived or -app-tools")
+		if *appToolsFlag != "" {
+			return errors.New("-dir cannot be used with -app-tools")
 		}
 		if extensions, err = readExtensions(*dirFlag, true); err != nil {
 			return fmt.Errorf("-dir: %w", err)
@@ -120,7 +116,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 		if *appToolsFlag != "" {
 			return packAppTools(root, *out, *appToolsFlag, platforms, *extensionsFlag, stdout)
 		}
-		if extensions, err = loadExtensions(root, *archivedFlag); err != nil {
+		if extensions, err = loadExtensions(root); err != nil {
 			return err
 		}
 	}
@@ -264,7 +260,7 @@ const anyPlatform = "any"
 
 func (e extension) runs() bool { return len(e.manifest.Programs) > 0 || len(e.manifest.Protocol) > 0 }
 
-func loadExtensions(root string, archived bool) ([]extension, error) {
+func loadExtensions(root string) ([]extension, error) {
 	dir := filepath.Join(root, "extensions")
 	extensions, err := readExtensions(dir, false)
 	if err != nil {
@@ -272,13 +268,6 @@ func loadExtensions(root string, archived bool) ([]extension, error) {
 	}
 	if len(extensions) == 0 {
 		return nil, fmt.Errorf("no extension with a %s under %s", manifestFile, dir)
-	}
-	if archived {
-		old, err := readExtensions(filepath.Join(root, "archive"), true)
-		if err != nil {
-			return nil, fmt.Errorf("archive folder: %w", err)
-		}
-		extensions = append(extensions, old...)
 	}
 	return extensions, nil
 }
@@ -547,7 +536,7 @@ const (
 )
 
 var picks = []string{
-	"pluxy/codex", "pluxy/claude", "pluxy/openai-compatible", "pluxy/gemini", "pluxy/xai", "pluxy/kimi",
+	"pluxy/codex", "pluxy/claude", "pluxy/openai-compatible", "pluxy/gemini", "pluxy/xai", "pluxy/kimi", "pluxy/antigravity",
 	"pluxy/claude-code", "pluxy/codex-setup", "pluxy/opencode", "pluxy/pi-setup", "pluxy/omp-setup",
 }
 
