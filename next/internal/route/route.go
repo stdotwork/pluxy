@@ -169,6 +169,7 @@ type Router struct {
 	catalogue CatalogueFunc
 	lists     catalogs
 	contrib   *contrib.Registry
+	running   func(extension string) bool
 
 	now           func() time.Time
 	sleep         func(ctx context.Context, d time.Duration) error
@@ -495,6 +496,7 @@ func (c *call) attempts() llm.Event {
 			case full:
 				busy = true
 			case !until.IsZero():
+				r.state.want(a.ID, now)
 				if next.IsZero() || until.Before(next) {
 					next, nextReason = until, reason
 				}

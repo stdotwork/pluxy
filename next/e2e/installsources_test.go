@@ -132,17 +132,18 @@ func TestInstallFromEverySourceWhileCoreRuns(t *testing.T) {
 		id, from string
 		args     []string
 		kind     string
+		state    string
 	}{
-		{"acme/themes", "registry test", []string{"acme/themes"}, "registry"},
-		{"acme/url-themes", "registry " + srv.URL + "/url/index.json", []string{srv.URL + "/url/index.json", "acme/url-themes"}, "url"},
-		{"acme/gh-themes", "github:acme/gh-themes@v1", []string{"github:acme/gh-themes@v1"}, "github"},
-		{"acme/git-themes", "git+file://" + filepath.ToSlash(bare) + "#v1", []string{"git+file://" + filepath.ToSlash(bare) + "#v1"}, "git"},
-		{"pluxy/codex", "folder " + filepath.Join(work, "codex"), []string{"./codex"}, "folder"},
-		{"acme/file-themes", "an uploaded package file", []string{"./file-themes.tar.gz"}, "file"},
+		{"acme/themes", "registry test", []string{"acme/themes"}, "registry", "active"},
+		{"acme/url-themes", "registry " + srv.URL + "/url/index.json", []string{srv.URL + "/url/index.json", "acme/url-themes"}, "url", "active"},
+		{"acme/gh-themes", "github:acme/gh-themes@v1", []string{"github:acme/gh-themes@v1"}, "github", "active"},
+		{"acme/git-themes", "git+file://" + filepath.ToSlash(bare) + "#v1", []string{"git+file://" + filepath.ToSlash(bare) + "#v1"}, "git", "active"},
+		{"pluxy/codex", "folder " + filepath.Join(work, "codex"), []string{"./codex"}, "folder", "idle"},
+		{"acme/file-themes", "an uploaded package file", []string{"./file-themes.tar.gz"}, "file", "active"},
 	}
 	for _, s := range sources {
 		r := runCLIIn(t, work, cliEnv, append([]string{"ext", "install"}, s.args...)...)
-		if r.code != 0 || !strings.Contains(r.stdout, s.id+" ") || !strings.Contains(r.stdout, "installed from "+s.from+": active") {
+		if r.code != 0 || !strings.Contains(r.stdout, s.id+" ") || !strings.Contains(r.stdout, "installed from "+s.from+": "+s.state) {
 			t.Fatalf("ext install %v: %s", s.args, r)
 		}
 	}
@@ -156,7 +157,7 @@ func TestInstallFromEverySourceWhileCoreRuns(t *testing.T) {
 		if i < 0 {
 			t.Fatalf("%s is not listed: %+v", s.id, pkgs.Packages)
 		}
-		if p := pkgs.Packages[i]; p.Source.Kind != s.kind || p.Source.ID != s.id || len(p.SHA256) != 64 || p.State != "active" || !p.Enabled {
+		if p := pkgs.Packages[i]; p.Source.Kind != s.kind || p.Source.ID != s.id || len(p.SHA256) != 64 || p.State != s.state || !p.Enabled {
 			t.Errorf("%s: %+v", s.id, p)
 		}
 	}
