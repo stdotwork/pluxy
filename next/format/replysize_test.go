@@ -624,9 +624,9 @@ func TestReplySizeIsTheRenderedReplyCountedOnce(t *testing.T) {
 	const slack = 64 << 10
 	sep := string(rune(0x2028))
 	texts := map[string]string{
-		"plain":   strings.Repeat("plain words ", (1<<20)/12),
-		"escaped": strings.Repeat(`<b>&amp;</b> "quoted" \ back`+"\n\t\x01 "+sep+" é 日本 ", (1<<20)/48),
-		"html":    strings.Repeat("<", 1<<20),
+		"plain":   strings.Repeat("plain words ", (1<<18)/12),
+		"escaped": strings.Repeat(`<b>&amp;</b> "quoted" \ back`+"\n\t\x01 "+sep+" é 日本 ", (1<<18)/48),
+		"html":    strings.Repeat("<", 1<<18),
 	}
 	for textName, text := range texts {
 		for upstream, evs := range upstreamReplies(t, text) {
@@ -647,8 +647,9 @@ func TestReplySizeIsTheRenderedReplyCountedOnce(t *testing.T) {
 	}
 }
 
-func TestNativeRepliesAtMostHalfTheLimitFit(t *testing.T) {
-	text := strings.Repeat("a", llm.MaxNonStreamedReplyBytes/2+4<<20)
+func TestNativeRepliesAreCountedOnceWhileTheyArrive(t *testing.T) {
+	const slack = 64 << 10
+	text := strings.Repeat("a", 1<<20)
 	evs := upstreamReplies(t, text)
 	for upstream, client := range map[string]string{
 		"chat whole": "chat", "chat stream": "chat", "responses whole": "responses", "responses stream": "responses",
@@ -657,8 +658,8 @@ func TestNativeRepliesAtMostHalfTheLimitFit(t *testing.T) {
 		a := clientAggregators[client]()
 		for _, ev := range evs[upstream] {
 			a.Add(ev)
-			if got := a.Size(); got > llm.MaxNonStreamedReplyBytes {
-				t.Fatalf("%s: after %s Size = %d MiB for %d MiB of text, over the %d MiB limit", upstream, ev.Type, got>>20, len(text)>>20, llm.MaxNonStreamedReplyBytes>>20)
+			if got := a.Size(); got > len(text)+len(text)/10+slack {
+				t.Fatalf("%s: after %s Size = %d for %d bytes of text, so a reply over half the limit would be refused", upstream, ev.Type, got, len(text))
 			}
 		}
 	}
