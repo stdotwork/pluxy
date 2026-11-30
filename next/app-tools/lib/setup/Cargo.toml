@@ -9,8 +9,7 @@ publish.workspace = true
 [dependencies]
 pluxy-program = { path = "../program" }
 pluxy-transactions = { path = "../transactions" }
-# Keys keep their order and numbers their digits in the files the tools rewrite.
-serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
+serde_json = "1"
 
 [features]
 yaml = ["pluxy-transactions/yaml"]
