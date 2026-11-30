@@ -473,12 +473,11 @@ fn empty(dir: &fs::File, depth: usize) -> std::io::Result<()> {
     Ok(())
 }
 
-fn wide(p: &Path) -> Vec<u16> {
-    p.as_os_str().encode_wide().chain([0]).collect()
-}
-
 pub(super) fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
-    let (f, t) = (wide(from), wide(to));
+    let (f, t) = (
+        crate::wide::os(from.as_os_str()),
+        crate::wide::os(to.as_os_str()),
+    );
     while_busy(|| {
         if unsafe { MoveFileExW(f.as_ptr(), t.as_ptr(), MOVEFILE_WRITE_THROUGH) } != 0 {
             Ok(())

@@ -1,4 +1,5 @@
 use super::*;
+use crate::log_lines::MAX_LOG_LINE;
 use crate::spawn::{Launch, Lifetime, Runtimes, Values};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
