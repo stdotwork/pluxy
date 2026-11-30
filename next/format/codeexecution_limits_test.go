@@ -13,6 +13,7 @@ import (
 )
 
 func TestCodeExecutionsFitOneFrame(t *testing.T) {
+	t.Parallel()
 	d := anthropicmessages.NewStreamDecoder()
 	feed := func(s string) []llm.Event {
 		t.Helper()
