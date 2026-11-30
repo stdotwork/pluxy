@@ -3,6 +3,7 @@ package format_test
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -357,16 +358,15 @@ func TestGeminiResultWithNoIDDoesNotTakeAnotherCode(t *testing.T) {
 	}
 }
 
-func TestRebuiltGeminiReplyKeepsItsRunsFirst(t *testing.T) {
+func TestMergedGeminiReplyKeepsItsPartOrder(t *testing.T) {
 	evs := decodeGeminiStream(t, []string{
 		`{"responseId":"g","modelVersion":"gemini-3.8-flash","candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"BEFORE"}]}}]}`,
 		`{"responseId":"g","modelVersion":"gemini-3.8-flash","candidates":[{"index":0,"content":{"role":"model","parts":[{"executableCode":{"language":"PYTHON","code":"print(1)"}},{"codeExecutionResult":{"outcome":"OUTCOME_OK","output":"1\n"}}]}}]}`,
 		`{"responseId":"g","modelVersion":"gemini-3.8-flash","candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"AFTER"}]},"finishReason":"STOP"}]}`,
 	})
 	agg, _ := renderGeminiAgg(t, evs)
-	got := geminiPartKinds(aggParts(agg))
-	if len(got) < 3 || got[0] != "code" || got[1] != "result" {
-		t.Errorf("parts = %v, want the code and its result first", got)
+	if got, want := geminiPartKinds(aggParts(agg)), []string{"text:BEFORE", "code", "result", "text:AFTER"}; !slices.Equal(got, want) {
+		t.Errorf("parts = %v, want the upstream's order %v", got, want)
 	}
 }
 

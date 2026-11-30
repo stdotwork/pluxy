@@ -1,7 +1,6 @@
 package geminigenerate
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -11,23 +10,13 @@ import (
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
+	"github.com/stdotwork/pluxy/next/format/internal/replysize"
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
+	"github.com/stdotwork/pluxy/next/format/sse"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
 type obj = map[string]any
-
-func writeData(w io.Writer, data []byte) error {
-	var buf bytes.Buffer
-	buf.Grow(len(data) + 8)
-	buf.WriteString("data: ")
-	if err := json.Compact(&buf, data); err != nil {
-		return err
-	}
-	buf.WriteString("\n\n")
-	_, err := w.Write(buf.Bytes())
-	return err
-}
 
 func finishReason(f *llm.Finish, upFormat string) string {
 	if f == nil {
@@ -415,17 +404,12 @@ func (s *StreamWriter) emit(v obj) error {
 	if err != nil {
 		return err
 	}
-	return writeData(s.w, data)
+	return sse.WriteJSON(s.w, "", data)
 }
 
 func (s *StreamWriter) errorEvent(e *llm.Error) error {
 	_, body := ErrorResponse(e)
-	var buf bytes.Buffer
-	buf.WriteString("event: error\ndata: ")
-	buf.Write(body)
-	buf.WriteString("\n\n")
-	_, err := s.w.Write(buf.Bytes())
-	return err
+	return sse.WriteJSON(s.w, "error", body)
 }
 
 func (s *StreamWriter) Write(ev llm.Event) error {
@@ -437,7 +421,7 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 			return s.errorEvent(ev.Error)
 		}
 		if len(ev.Raw) > 0 {
-			return writeData(s.w, ev.Raw)
+			return sse.WriteJSON(s.w, "", ev.Raw)
 		}
 		return nil
 	}
@@ -612,7 +596,7 @@ type Aggregator struct {
 	native         bool
 	firstRaw       json.RawMessage
 	rawCount       int
-	rawSize        int
+	chunks         chunkMerger
 	parts          map[int]*aggPart
 	order          []*aggPart
 	cands          map[int]*candAgg
@@ -620,7 +604,7 @@ type Aggregator struct {
 	usage          *llm.Usage
 	sources        []llm.Source
 	codeExecutions []llm.CodeExecution
-	size           int
+	meter          replysize.Meter
 	media          []*aggPart
 	segText        int
 	reserve        int
@@ -635,7 +619,7 @@ func (a *Aggregator) Add(ev llm.Event) {
 	for a.Size()+a.reserve > llm.MaxNonStreamedReplyBytes && len(a.media) > 0 {
 		p := a.media[len(a.media)-1]
 		a.media = a.media[:len(a.media)-1]
-		a.size -= len(p.media.MediaType) + len(p.media.Data) + partOverhead
+		a.meter.Built(-mediaSize(p.media))
 		a.b.lose("media."+p.media.Kind, fmt.Sprintf("left out: the reply would pass %d MiB, the limit for a non-streamed reply", llm.MaxNonStreamedReplyBytes>>20))
 		p.kind, p.media = "", nil
 	}
@@ -663,28 +647,24 @@ func (a *Aggregator) add(ev llm.Event) {
 	if !a.native {
 		a.b.eventLosses(ev)
 	}
-	a.size += len(ev.Delta)
+	if ev.Type == llm.EventToolInputDelta {
+		a.meter.Built(replysize.JSON(ev.Delta))
+	} else {
+		a.meter.Built(replysize.Text(ev.Delta))
+	}
 	if a.native && len(ev.Raw) > 0 {
-		a.rawSize += len(ev.Raw)
-		switch a.rawCount {
-		case 0:
-			a.firstRaw = ev.Raw
-			a.rawCount = 1
-		case 1:
-			a.firstRaw = nil
-			a.rawCount = 2
-		}
+		a.addRaw(ev.Raw)
 	}
 	switch ev.Type {
 	case llm.EventResponseStart:
 		a.b.id, a.b.model, a.b.upFormat = ev.Response.ID, ev.Response.Model, ev.Response.Format
-		a.size += len(a.b.id) + len(a.b.model)
+		a.meter.Built(replysize.Text(a.b.id) + replysize.Text(a.b.model))
 	case llm.EventItemStart:
-		a.size += len(ev.Item.CallID) + len(ev.Item.Name) + partOverhead
+		a.meter.Built(replysize.Text(ev.Item.CallID) + replysize.Text(ev.Item.Name) + partOverhead)
 		p := &aggPart{kind: ev.Item.Kind}
 		if ev.Item.Kind == llm.ItemToolCall {
 			p.call = a.b.newCall(ev)
-			a.size += len(p.call.signature)
+			a.meter.Built(replysize.JSON(p.call.signature))
 		}
 		a.parts[ev.Index] = p
 		a.order = append(a.order, p)
@@ -697,7 +677,7 @@ func (a *Aggregator) add(ev llm.Event) {
 			return
 		}
 		m := *ev.Media
-		a.size += len(m.MediaType) + len(m.Data) + partOverhead
+		a.meter.Built(mediaSize(&m))
 		p := &aggPart{kind: llm.EventMedia, media: &m}
 		a.order = append(a.order, p)
 		a.media = append(a.media, p)
@@ -714,7 +694,11 @@ func (a *Aggregator) add(ev llm.Event) {
 			ca = &candAgg{calls: map[int]*call{}}
 			a.cands[c.Index] = ca
 		}
-		a.size += len(c.Delta)
+		if c.Kind == llm.CandidateToolInputDelta {
+			a.meter.Built(replysize.JSON(c.Delta))
+		} else {
+			a.meter.Built(replysize.Text(c.Delta))
+		}
 		switch c.Kind {
 		case llm.CandidateTextDelta:
 			if c.Delta == "" {
@@ -726,7 +710,7 @@ func (a *Aggregator) add(ev llm.Event) {
 				p := &aggPart{kind: llm.ItemMessage}
 				p.text.WriteString(c.Delta)
 				ca.order = append(ca.order, p)
-				a.size += partOverhead
+				a.meter.Built(partOverhead)
 			}
 		case llm.CandidateReasoningDelta:
 			if c.Delta == "" {
@@ -738,10 +722,10 @@ func (a *Aggregator) add(ev llm.Event) {
 				p := &aggPart{kind: llm.ItemReasoning}
 				p.text.WriteString(c.Delta)
 				ca.order = append(ca.order, p)
-				a.size += partOverhead
+				a.meter.Built(partOverhead)
 			}
 		case llm.CandidateToolCallStart:
-			a.size += len(c.CallID) + len(c.Name) + partOverhead
+			a.meter.Built(replysize.Text(c.CallID) + replysize.Text(c.Name) + partOverhead)
 			fc := &call{id: c.CallID, name: c.Name}
 			ca.calls[c.Item] = fc
 			ca.order = append(ca.order, &aggPart{kind: llm.ItemToolCall, call: fc})
@@ -758,14 +742,14 @@ func (a *Aggregator) add(ev llm.Event) {
 				return
 			}
 			m := *c.Media
-			a.size += len(m.MediaType) + len(m.Data) + partOverhead
+			a.meter.Built(mediaSize(&m))
 			p := &aggPart{kind: llm.EventMedia, media: &m}
 			ca.order = append(ca.order, p)
 			a.media = append(a.media, p)
 		case llm.CandidateFinish:
 			ca.finish = c.Finish
 			if c.Finish != nil {
-				a.size += len(c.Finish.RawReason)
+				a.meter.Built(replysize.Text(c.Finish.RawReason))
 			}
 		}
 	case llm.EventTextDelta, llm.EventReasoningDelta:
@@ -785,43 +769,66 @@ func (a *Aggregator) add(ev llm.Event) {
 				p.citations = ev.Citations
 				if !a.native {
 					for _, c := range ev.Citations {
-						a.size += len(c.URL) + len(c.Title) + 48
+						a.meter.Built(replysize.Text(c.URL) + replysize.Text(c.Title) + 48)
 					}
-					a.size += a.segmentText(p.text.Len(), ev.Citations)
+					a.meter.Built(a.segmentText(p.text.Len(), ev.Citations))
 				}
 			}
 			if p.call != nil {
-				a.size -= len(p.call.signature)
+				a.meter.Built(-replysize.JSON(p.call.signature))
 				a.b.signature(p.call, ev)
-				a.size += len(p.call.signature)
+				a.meter.Built(replysize.JSON(p.call.signature))
 			}
 		}
 	case llm.EventFinish:
 		a.finish, a.usage, a.sources, a.codeExecutions = ev.Finish, ev.Usage, ev.Sources, ev.CodeExecutions
 		if !a.native {
 			for _, s := range ev.Sources {
-				a.size += len(s.URL) + len(s.Title) + 32
+				a.meter.Built(replysize.Text(s.URL) + replysize.Text(s.Title) + 32)
 			}
 			for _, ce := range ev.CodeExecutions {
-				a.size += len(ce.Code) + len(ce.Language) + len(ce.Output) + 64
+				a.meter.Built(replysize.Text(ce.Code) + replysize.Text(ce.Language) + replysize.Text(ce.Output) + 64)
 			}
 		}
 		if ev.Finish != nil {
-			a.size += len(ev.Finish.RawReason)
+			a.meter.Built(replysize.Text(ev.Finish.RawReason))
 		}
 		if ev.Usage != nil {
-			a.size += len(ev.Usage.Raw)
+			a.meter.Built(replysize.JSON(ev.Usage.Raw))
 		}
 	}
 }
 
 const partOverhead = len(`{"functionCall":{"id":"","name":"","args":{}}},`)
 
-func (a *Aggregator) Size() int { return max(a.size, a.rawSize) + a.b.lossSize }
+func (a *Aggregator) Size() int { return a.meter.Size() + a.b.lossSize }
+
+func mediaSize(m *llm.OutputMedia) int {
+	return replysize.Text(m.MediaType) + replysize.Text(m.Data) + partOverhead
+}
+
+func (a *Aggregator) addRaw(raw json.RawMessage) {
+	a.meter.Copied(replysize.JSON(raw))
+	a.rawCount++
+	switch a.rawCount {
+	case 1:
+		a.firstRaw = raw
+		a.meter.Verbatim(len(raw))
+		return
+	case 2:
+		a.meter.NotVerbatim()
+		a.chunks.add(a.firstRaw)
+		a.firstRaw = nil
+	}
+	a.chunks.add(raw)
+}
 
 func (a *Aggregator) Response() ([]byte, error) {
 	if a.native && a.rawCount == 1 {
 		return a.firstRaw, nil
+	}
+	if a.native && a.rawCount > 1 {
+		return a.chunks.response(&a.b)
 	}
 	b := &a.b
 	runParts := b.codeExecParts(a.codeExecutions)
