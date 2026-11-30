@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -88,10 +90,12 @@ func waitForExit(ctx context.Context, p *os.Process, pid int) error {
 	return fmt.Errorf("PID %d did not stop", pid)
 }
 
+func (s systemCPA) enabled(ctx context.Context, unit string) bool {
+	state, _ := s.userSystemctl(ctx, "is-enabled", unit)
+	return state == "enabled"
+}
+
 func (s systemCPA) start(ctx context.Context, st cpaStart, logs, addr string) error {
-	if st.App != "" {
-		return errAppStart
-	}
 	if st.Unit != "" && st.WasEnabled {
 		if _, err := s.userSystemctl(ctx, "enable", st.Unit); err != nil {
 			return err
@@ -99,7 +103,8 @@ func (s systemCPA) start(ctx context.Context, st cpaStart, logs, addr string) er
 	}
 	switch {
 	case st.Exe != "":
-		return startProcess(ctx, st, logs, addr)
+		_, err := startProcess(ctx, st, logs, addr)
+		return err
 	case st.Unit == "" || st.Idle:
 		return nil
 	}
@@ -114,22 +119,27 @@ func (s systemCPA) start(ctx context.Context, st cpaStart, logs, addr string) er
 	})
 }
 
-func startProcess(ctx context.Context, st cpaStart, logs, addr string) error {
+func startProcess(ctx context.Context, st cpaStart, logs, addr string) (int, error) {
 	if err := os.MkdirAll(logs, 0o700); err != nil {
-		return err
+		return 0, err
 	}
 	logPath := filepath.Join(logs, "cliproxyapi.log")
 	out, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer out.Close()
 	cmd := exec.Command(st.Exe, st.Args...)
+	cmd.Env = st.Env
+	if scope := userScope(ctx); scope != nil {
+		cmd = exec.Command(scope[0], append(scope[1:], append([]string{st.Exe}, st.Args...)...)...)
+		cmd.Env = withRuntimeDir(st.Env)
+	}
 	cmd.Dir = st.Cwd
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
-		return err
+		return 0, err
 	}
 	exited := make(chan struct{})
 	go func() {
@@ -137,7 +147,7 @@ func startProcess(ctx context.Context, st cpaStart, logs, addr string) error {
 		close(exited)
 	}()
 	stopped := fmt.Errorf("CLIProxyAPI started and stopped again; see %s", logPath)
-	return waitForAnswer(ctx, addr, func() error {
+	return cmd.Process.Pid, waitForAnswer(ctx, addr, func() error {
 		select {
 		case <-exited:
 			return stopped
@@ -145,6 +155,29 @@ func startProcess(ctx context.Context, st cpaStart, logs, addr string) error {
 			return nil
 		}
 	})
+}
+
+func userScope(ctx context.Context) []string {
+	sd, err := service.New(os.Getenv)
+	if err != nil || sd.Check(ctx) != nil {
+		return nil
+	}
+	run, err := exec.LookPath("systemd-run")
+	if err != nil {
+		return nil
+	}
+	return []string{run, "--user", "--scope", "--quiet", "--collect", "--description=CLIProxyAPI, started again by pluxy", "--"}
+}
+
+func withRuntimeDir(env []string) []string {
+	if env == nil || slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, "XDG_RUNTIME_DIR=") }) {
+		return env
+	}
+	dir := os.Getenv("XDG_RUNTIME_DIR")
+	if dir == "" {
+		dir = "/run/user/" + strconv.Itoa(os.Getuid())
+	}
+	return append(slices.Clip(env), "XDG_RUNTIME_DIR="+dir)
 }
 
 func waitForAnswer(ctx context.Context, addr string, alive func() error) error {

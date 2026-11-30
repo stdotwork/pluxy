@@ -7,9 +7,15 @@ import (
 	"errors"
 	"net"
 	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/service"
 )
 
 func needProgram(t *testing.T, path string) {
@@ -68,5 +74,73 @@ func TestStartProcessGivesUpWhenTheContextEndsBeforeAnythingAnswers(t *testing.T
 	err := systemCPA{}.start(ctx, cpaStart{Exe: "/bin/sleep", Args: []string{"5"}, Cwd: t.TempDir()}, t.TempDir(), addr)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("error %v, want the context's", err)
+	}
+}
+
+func stopWhenDone(t *testing.T, pid int) {
+	t.Helper()
+	t.Cleanup(func() {
+		if pid > 0 {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	})
+}
+
+func TestStartProcessGivesCLIProxyAPIItsOwnEnvironment(t *testing.T) {
+	needProgram(t, "/bin/sh")
+	t.Setenv("ONLY_IN_CORE", "1")
+	addr := holdAddress(t)
+	dir := t.TempDir()
+	out := filepath.Join(dir, "env")
+	st := cpaStart{Exe: "/bin/sh", Args: []string{"-c", "env > " + out + "; exec sleep 30"}, Cwd: dir,
+		Env: []string{"PATH=/usr/bin:/bin", "CPA_ONLY=kept"}}
+	pid, err := startProcess(context.Background(), st, t.TempDir(), addr)
+	stopWhenDone(t, pid)
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	b, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Split(strings.TrimSpace(string(b)), "\n")
+	if kept, leaked := slices.Contains(got, "CPA_ONLY=kept"), slices.Contains(got, "ONLY_IN_CORE=1"); !kept || leaked {
+		t.Errorf("CLIProxyAPI's environment has its own CPA_ONLY: %v, core's ONLY_IN_CORE: %v", kept, leaked)
+	}
+}
+
+func cgroupOf(t *testing.T, pid string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("/proc", pid, "cgroup"))
+	if err != nil {
+		t.Skipf("no cgroup to read: %v", err)
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if path, ok := strings.CutPrefix(line, "0::"); ok {
+			return path
+		}
+	}
+	t.Skipf("no unified cgroup in %q", b)
+	return ""
+}
+
+func TestStartProcessLeavesCLIProxyAPIOutsideCoresService(t *testing.T) {
+	needProgram(t, "/bin/sleep")
+	sd, err := service.New(os.Getenv)
+	if err != nil {
+		t.Skip(err)
+	}
+	if err := sd.Check(context.Background()); err != nil {
+		t.Skip(err)
+	}
+	addr := holdAddress(t)
+	pid, err := startProcess(context.Background(), cpaStart{Exe: "/bin/sleep", Args: []string{"30"}, Cwd: t.TempDir()}, t.TempDir(), addr)
+	stopWhenDone(t, pid)
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	mine, theirs := cgroupOf(t, "self"), cgroupOf(t, strconv.Itoa(pid))
+	if theirs == mine || !strings.HasSuffix(theirs, ".scope") {
+		t.Errorf("CLIProxyAPI runs in %s, core in %s: want a scope of its own, so stopping core's service leaves it running", theirs, mine)
 	}
 }
