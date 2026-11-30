@@ -11,6 +11,7 @@ pub static PLUXY_TEST_BUILD: [u8; 31] = *b"PLUXY_TEST_BUILD_DO_NOT_RELEASE";
 pub mod access;
 mod archive;
 pub mod artifact;
+pub mod background;
 pub mod bundled_core;
 pub mod bundled_manifest;
 pub mod client;
@@ -70,6 +71,7 @@ pub mod savefile;
 pub mod spawn;
 mod startup;
 mod tailnet;
+pub mod tailscale;
 pub mod trust;
 #[cfg(feature = "native-test")]
 mod update_native;
@@ -221,8 +223,8 @@ fn host_of(address: &str) -> String {
         .unwrap_or_else(|| address.to_string())
 }
 
-fn quit_text(mode: Option<Mode>) -> &'static str {
-    if mode == Some(Mode::Managed) {
+fn quit_text(v: &View) -> &'static str {
+    if v.mode == Some(Mode::Managed) && !v.core.as_ref().is_some_and(|c| c.background) {
         "Quit (stops pluxy)"
     } else {
         "Quit"
@@ -306,7 +308,7 @@ fn apply_tray(app: &AppHandle, shown: &Shown) {
     }
     let quit = st.quit_item.lock().unwrap();
     if let Some(item) = quit.as_ref() {
-        let _ = item.set_text(quit_text(v.mode));
+        let _ = item.set_text(quit_text(v));
     }
 }
 
@@ -569,7 +571,7 @@ fn close_requested(app: &AppHandle) {
                 "pluxy-app: no usable tray ({e}): closing the window quits (in managed mode it asks first)"
             );
         }
-        let managed = tray.is_err() && app.state::<App>().conn.grab().mode() == Some(Mode::Managed);
+        let managed = tray.is_err() && app.state::<App>().conn.grab().quit_stops_core();
         let prefs = app.state::<App>().window.lock().unwrap().prefs;
         let step = match window::closing(&prefs, tray.is_ok(), managed) {
             ask @ (window::Closing::Ask | window::Closing::AskWithoutTray) => {
@@ -616,7 +618,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         true,
         None::<&str>,
     )?;
-    let quit_item = MenuItem::with_id(app, "quit", quit_text(None), true, None::<&str>)?;
+    let quit_item =
+        MenuItem::with_id(app, "quit", quit_text(&View::default()), true, None::<&str>)?;
     let access = MenuItem::with_id(
         app,
         "launch-settings",
@@ -736,6 +739,61 @@ async fn file_save(webview: Webview, name: String, text: String) -> Result<Strin
         .or_else(|_| paths.home_dir().map(|home| home.join("Downloads")))
         .map_err(|e| format!("no Downloads folder: {e}"))?;
     export::save(&folder, &name, text.as_bytes()).map(|path| path.display().to_string())
+}
+
+#[tauri::command]
+async fn tailscale_status(webview: Webview) -> Result<tailscale::Status, String> {
+    trusted(&webview)?;
+    tauri::async_runtime::spawn_blocking(|| tailscale::status(tailscale::Cli::find().as_ref()))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn tailscale_pluxy_machines(webview: Webview) -> Result<tailscale::Discovery, String> {
+    trusted(&webview)?;
+    tauri::async_runtime::spawn_blocking(|| {
+        let status = tailscale::status(tailscale::Cli::find().as_ref());
+        tailscale::discover(&status, &tailscale::Probing::standard())
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn tailscale_action_preview(
+    webview: Webview,
+    action: tailscale::Action,
+) -> Result<tailscale::ActionPlan, String> {
+    trusted(&webview)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        tailscale::action_preview(
+            tailscale::Cli::find().as_ref(),
+            &tailscale::Here::this(),
+            action,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn tailscale_action_run(
+    webview: Webview,
+    action: tailscale::Action,
+    plan: String,
+) -> Result<tailscale::Status, tailscale::Problem> {
+    trusted(&webview).map_err(tailscale::Problem::refused)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        tailscale::action_run(
+            tailscale::Cli::find().as_ref(),
+            &tailscale::Here::this(),
+            action,
+            &plan,
+        )
+    })
+    .await
+    .map_err(|e| tailscale::Problem::refused(e.to_string()))?
 }
 
 #[tauri::command]
@@ -872,6 +930,38 @@ async fn connection_set(webview: Webview, change: Change) -> Result<View, String
     }
     app.state::<App>().held_key.drop_key();
     with_conn(&webview, move |c| c.change(change)).await
+}
+
+#[tauri::command]
+async fn background_get(
+    webview: Webview,
+    state: tauri::State<'_, App>,
+) -> Result<background::View, String> {
+    trusted(&webview)?;
+    let query = state.conn.grab().background_query();
+    tauri::async_runtime::spawn_blocking(move || query.background_row())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn background_set(webview: Webview, on: bool) -> Result<background::View, String> {
+    trusted(&webview)?;
+    let app = webview.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let st = app.state::<App>();
+        if st.quitting.load(Ordering::SeqCst) {
+            return Err("the app is quitting".to_string());
+        }
+        let (r, v) = long_conn_viewed(&app, |c| c.set_background(on))?;
+        show_status(&app, &v);
+        let _ = app.emit_to(EventTarget::webview(MAIN), "pluxy-connection", ());
+        r?;
+        let query = st.conn.grab().background_query();
+        Ok(query.background_row())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -2994,6 +3084,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             startup_get,
             startup_set,
+            background_get,
+            background_set,
             connection_get,
             connection_set,
             core_start,
@@ -3060,6 +3152,10 @@ pub fn run() {
             privacy_get,
             privacy_set,
             file_save,
+            tailscale_status,
+            tailscale_pluxy_machines,
+            tailscale_action_preview,
+            tailscale_action_run,
             updater::app_update_get,
             updater::app_update_start,
             updater::app_update_cancel,
@@ -3470,10 +3566,20 @@ mod tests {
                 adopt: None,
                 detail: None,
                 stop_reason: None,
+                background: false,
             }),
             version,
             ..View::default()
         }
+    }
+
+    fn in_background(state: &'static str) -> View {
+        let mut v = managed(state, 1);
+        v.target = Some("http://127.0.0.1:8317".into());
+        if let Some(c) = v.core.as_mut() {
+            c.background = true;
+        }
+        v
     }
 
     #[test]
@@ -3527,6 +3633,8 @@ mod tests {
                 managed_quit,
             ),
             (managed("missing", 1), "pluxy: Not installed", managed_quit),
+            (in_background("running"), "pluxy: Running", "Quit"),
+            (in_background("stopped"), "pluxy: Stopped", "Quit"),
             (
                 at(Some(Mode::Local), Some("http://127.0.0.1:8317"), true),
                 "pluxy: Connected to 127.0.0.1:8317",
@@ -3560,7 +3668,7 @@ mod tests {
             (at(None, None, false), "pluxy: Not connected", "Quit"),
         ] {
             assert_eq!(tray_presentation(&v, false).0, status, "{v:?}");
-            assert_eq!(quit_text(v.mode), quit, "{v:?}");
+            assert_eq!(quit_text(&v), quit, "{v:?}");
             words.extend([status.to_string(), quit.to_string()]);
         }
         assert_eq!(

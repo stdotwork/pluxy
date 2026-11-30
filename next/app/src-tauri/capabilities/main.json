@@ -9,6 +9,8 @@
   "permissions": [
     "allow-startup-get",
     "allow-startup-set",
+    "allow-background-get",
+    "allow-background-set",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "allow-connection-get",
@@ -80,6 +82,10 @@
     "allow-window-close",
     "allow-privacy-get",
     "allow-privacy-set",
-    "allow-file-save"
+    "allow-file-save",
+    "allow-tailscale-status",
+    "allow-tailscale-pluxy-machines",
+    "allow-tailscale-action-preview",
+    "allow-tailscale-action-run"
   ]
 }
