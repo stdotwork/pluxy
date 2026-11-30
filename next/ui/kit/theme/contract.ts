@@ -402,6 +402,7 @@ export const PARTS = [
   "core-switcher-menu",
   "places",
   "nav-item",
+  "sidebar-resize",
   "icon",
   "status",
   "page-title",
