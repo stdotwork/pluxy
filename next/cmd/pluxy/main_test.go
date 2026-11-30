@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -30,4 +31,36 @@ func TestMain(m *testing.M) {
 	code := m.Run()
 	os.RemoveAll(home)
 	os.Exit(code)
+}
+
+func TestInitListen(t *testing.T) {
+	t.Setenv("PLUXY_INIT_PORT", "18555")
+	for _, c := range []struct {
+		env, host string
+		port      int
+		bad       bool
+	}{
+		{"", "127.0.0.1", 18555, false},
+		{"0.0.0.0:8400", "0.0.0.0", 8400, false},
+		{"[::]:0", "::", 0, false},
+		{"8400", "", 0, true},
+		{"example.com:8400", "", 0, true},
+		{"0.0.0.0:70000", "", 0, true},
+	} {
+		host, port, err := initListen(func(k string) string {
+			if k == "PLUXY_INIT_LISTEN" {
+				return c.env
+			}
+			return ""
+		})
+		if c.bad {
+			if err == nil || !strings.Contains(err.Error(), "PLUXY_INIT_LISTEN") {
+				t.Errorf("%q: err = %v", c.env, err)
+			}
+			continue
+		}
+		if err != nil || host != c.host || port != c.port {
+			t.Errorf("%q: %q %d %v, want %q %d", c.env, host, port, err, c.host, c.port)
+		}
+	}
 }
