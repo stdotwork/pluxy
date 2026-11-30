@@ -27,8 +27,9 @@ func usageLimitError() *llm.Error {
 
 func TestUsageLimitReplies(t *testing.T) {
 	for name, f := range map[string]clientFormat{"chat": chatFormat, "responses": responsesFormat, "gemini": geminiFormat, "messages": messagesFormat} {
+		e := usageLimitError()
 		w := httptest.NewRecorder()
-		if st := f.writeError(w, usageLimitError()); st != 429 || w.Code != 429 {
+		if st := f.writeError(w, e); st != 429 || w.Code != 429 {
 			t.Errorf("%s: status %d", name, w.Code)
 		}
 		h := w.Header()
@@ -43,7 +44,7 @@ func TestUsageLimitReplies(t *testing.T) {
 		if err := json.Unmarshal(w.Body.Bytes(), &b); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if b.Error["resets_at"] != float64(usageLimitError().UsageLimit.ResetsAt.Unix()) || b.Error["reset_seconds"] != 7200.0 {
+		if b.Error["resets_at"] != float64(e.UsageLimit.ResetsAt.Unix()) || b.Error["reset_seconds"] != 7200.0 {
 			t.Errorf("%s: resets_at %v, reset_seconds %v, want the reset 2 hours away", name, b.Error["resets_at"], b.Error["reset_seconds"])
 		}
 		if name == "messages" {

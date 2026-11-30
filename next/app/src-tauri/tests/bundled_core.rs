@@ -117,7 +117,7 @@ fn start(root: &Path, bundled: &Bundled) -> Connection {
     let d = dirs(root);
     std::fs::create_dir_all(&d.config).unwrap();
     std::fs::write(d.settings(), r#"{"mode":"managed"}"#).unwrap();
-    Connection::open_with_bundled(d, None, true, Some(bundled.clone()))
+    releases::open_conn_bundled(d, bundled.clone())
 }
 
 fn state(root: &Path) -> State {
@@ -294,7 +294,7 @@ fn a_store_version_with_other_files_is_a_conflict_and_stays() {
         &[release(&other, &keys, "1.0.0", &pack(&program_only), true)],
     );
     let profile = root.join("profile");
-    let mut conn = Connection::open(dirs(&profile), None);
+    let mut conn = releases::open_conn(dirs(&profile), None);
     conn.change(pluxy_app::conn::Change {
         mode: Some(Mode::Managed),
         core_source: Some(index.display().to_string()),
@@ -310,7 +310,7 @@ fn a_store_version_with_other_files_is_a_conflict_and_stays() {
     drop(conn);
 
     let b = app(&root, &src, "1.0.0", "0.1.0");
-    let mut conn = Connection::open_with_bundled(dirs(&profile), None, true, Some(b));
+    let mut conn = releases::open_conn_bundled(dirs(&profile), b);
     assert_eq!(running(&mut conn).as_deref(), Some("1.0.0"));
     let v = conn.versions();
     let problem = v.bundled.unwrap().problem.unwrap();

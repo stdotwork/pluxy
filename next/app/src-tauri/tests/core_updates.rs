@@ -108,7 +108,7 @@ fn fixture(name: &str) -> Fixture {
         release(&src, &keys, "1.0.0.json", &pack(&b.join("1.0.0")), true),
     ];
     write_index(&index, &releases);
-    let mut conn = Connection::open(dirs(&root), None);
+    let mut conn = releases::open_conn(dirs(&root), None);
     conn.change(Change {
         mode: Some(Mode::Managed),
         core_source: Some(index.display().to_string()),
@@ -201,7 +201,7 @@ fn a_missing_core_is_installed_before_connecting_then_updated() {
     assert_eq!(f.installed(), ["1.0.0", "2.0.0"]);
 
     f.conn.stop_core();
-    let c = Connection::open(dirs(&f.root), None);
+    let c = releases::open_conn(dirs(&f.root), None);
     let r = c.caller().call("GET", "/status", None);
     assert_eq!(r.body.unwrap()["version"], "2.0.0");
 }
@@ -288,7 +288,7 @@ fn a_crash_while_a_candidate_starts_is_undone_at_the_next_start() {
     store.save_state(&st).unwrap();
     std::fs::write(f.root.join("core/config.json"), b"broken").unwrap();
 
-    let c = Connection::open(dirs(&f.root), None);
+    let c = releases::open_conn(dirs(&f.root), None);
     assert_eq!(
         std::fs::read(f.root.join("core/config.json")).unwrap(),
         config
@@ -319,7 +319,7 @@ fn a_crash_while_the_selected_version_is_repaired_runs_the_one_before() {
     let config = f.config();
     f.conn.stop_core();
     let store = crash_while_repairing(&f, "2.0.0");
-    let c = Connection::open(dirs(&f.root), None);
+    let c = releases::open_conn(dirs(&f.root), None);
     assert_eq!(f.config(), config, "the config was not put back");
     assert_eq!(
         c.caller().call("GET", "/status", None).body.unwrap()["version"],
@@ -331,7 +331,7 @@ fn a_crash_while_the_selected_version_is_repaired_runs_the_one_before() {
     assert_eq!(st.failed.unwrap().version, "2.0.0");
     assert!(st.candidate.is_none());
     drop(c);
-    let c = Connection::open(dirs(&f.root), None);
+    let c = releases::open_conn(dirs(&f.root), None);
     assert_eq!(
         c.caller().call("GET", "/status", None).body.unwrap()["version"],
         "1.0.0",
@@ -343,7 +343,7 @@ fn a_crash_while_the_selected_version_is_repaired_runs_the_one_before() {
     f.install("1.0.0").unwrap();
     f.conn.stop_core();
     crash_while_repairing(&f, "1.0.0");
-    let mut c = Connection::open(dirs(&f.root), None);
+    let mut c = releases::open_conn(dirs(&f.root), None);
     assert!(c.core_pid().is_none(), "the unfinished repair ran again");
     let err = c.view().error.unwrap_or_default();
     assert!(
@@ -386,7 +386,7 @@ fn a_fallback_selects_only_an_installed_version_that_ran() {
     std::fs::write(&program, bytes).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o500)).unwrap();
     let store = crash_while_repairing(&f, "2.0.0");
-    let mut c = Connection::open(dirs(&f.root), None);
+    let mut c = releases::open_conn(dirs(&f.root), None);
     assert!(c.core_pid().is_none());
     let st = store.state().unwrap();
     assert_eq!(
@@ -407,7 +407,7 @@ fn a_fallback_selects_only_an_installed_version_that_ran() {
     f.conn.stop_core();
     let store = crash_while_repairing(&f, "2.0.0");
     store.remove("1.0.0");
-    let c = Connection::open(dirs(&f.root), None);
+    let c = releases::open_conn(dirs(&f.root), None);
     assert!(c.core_pid().is_none());
     assert_eq!(store.state().unwrap().selected.as_deref(), Some("2.0.0"));
     drop(c);
@@ -444,7 +444,7 @@ fn refusals_change_nothing_and_the_same_routes_work() {
     let moved = f.root.join("source/moved.json");
     std::fs::copy(&f.index, &moved).unwrap();
     let other_root = temp("moved");
-    let mut c2 = Connection::open(dirs(&other_root), None);
+    let mut c2 = releases::open_conn(dirs(&other_root), None);
     c2.change(Change {
         mode: Some(Mode::Managed),
         core_source: Some(moved.display().to_string()),
@@ -483,7 +483,7 @@ fn a_changed_installed_core_does_not_start() {
     let mut f = fixture("tamper");
     f.install("1.0.0").unwrap();
     f.conn.stop_core();
-    let c = Connection::open(dirs(&f.root), None);
+    let c = releases::open_conn(dirs(&f.root), None);
     assert_eq!(c.caller().call("GET", "/status", None).status, 200);
     drop(c);
     let p = f.root.join("cores/versions/1.0.0/pluxy");
@@ -492,7 +492,7 @@ fn a_changed_installed_core_does_not_start() {
     bytes.push(0);
     std::fs::write(&p, bytes).unwrap();
     std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o500)).unwrap();
-    let mut c = Connection::open(dirs(&f.root), None);
+    let mut c = releases::open_conn(dirs(&f.root), None);
     let v = c.view();
     assert!(
         v.error
@@ -643,7 +643,7 @@ fn a_custom_program_runs_only_once_adopted() {
     bytes.push(0);
     std::fs::write(&copy, bytes).unwrap();
     std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o500)).unwrap();
-    let mut c = Connection::open(dirs(&f.root), None);
+    let mut c = releases::open_conn(dirs(&f.root), None);
     let err = c.view().error.unwrap_or_default();
     assert!(err.contains("adopt it again"), "{err}");
     assert!(c.core_pid().is_none());
@@ -977,7 +977,7 @@ fn a_failed_repair_of_the_selected_version_runs_the_one_before() {
     assert_eq!(f.reported(), (200, Some("1.0.0".into())));
     assert_eq!(f.config(), config);
     f.conn.stop_core();
-    let c = Connection::open(dirs(&f.root), None);
+    let c = releases::open_conn(dirs(&f.root), None);
     assert_eq!(
         c.caller().call("GET", "/status", None).body.unwrap()["version"],
         "1.0.0"
@@ -1042,7 +1042,7 @@ fn a_fallback_that_cannot_be_recorded_says_so() {
     );
     assert_eq!(f.reported(), (200, Some("1.0.0".into())));
     f.conn.stop_core();
-    let c = Connection::open(dirs(&f.root), None);
+    let c = releases::open_conn(dirs(&f.root), None);
     assert_eq!(
         c.caller().call("GET", "/status", None).body.unwrap()["version"],
         "1.0.0"
@@ -1074,7 +1074,7 @@ fn a_failed_repair_is_recorded_with_its_fallback_in_one_save() {
     std::fs::remove_file(f.root.join("lock-now")).unwrap();
     assert!(err.contains("core 1.0.0 runs again"), "{err}");
     f.conn.stop_core();
-    let c = Connection::open(dirs(&f.root), None);
+    let c = releases::open_conn(dirs(&f.root), None);
     assert_eq!(
         c.caller()
             .call("GET", "/status", None)
@@ -1103,7 +1103,7 @@ fn a_failed_config_restore_keeps_the_core_stopped_and_retries_at_start() {
     let store = Store::open(&f.root.join("cores")).unwrap();
     assert_eq!(store.state().unwrap().candidate.as_deref(), Some("3.1.0"));
     std::fs::write(core.join("config.json"), b"half written").unwrap();
-    let c = Connection::open(dirs(&f.root), None);
+    let c = releases::open_conn(dirs(&f.root), None);
     assert_eq!(std::fs::read(core.join("config.json")).unwrap(), config);
     assert_eq!(
         c.caller().call("GET", "/status", None).body.unwrap()["version"],
@@ -1127,7 +1127,7 @@ fn an_unrecordable_failure_still_runs_the_last_good_core() {
     assert_ne!(edited, f.config());
     std::fs::write(f.root.join("core/config.json"), &edited).unwrap();
     f.conn.stop_core();
-    let c = Connection::open(dirs(&f.root), None);
+    let c = releases::open_conn(dirs(&f.root), None);
     assert_eq!(f.config(), edited, "the next start put the old config back");
     assert_eq!(
         c.caller().call("GET", "/status", None).body.unwrap()["version"],
@@ -1152,7 +1152,7 @@ fn an_unreadable_kept_config_never_deletes_the_config() {
     store.save_state(&st).unwrap();
     let kept = f.root.join("cores/config-last-good.json");
     std::fs::set_permissions(&kept, std::fs::Permissions::from_mode(0o000)).unwrap();
-    let mut c = Connection::open(dirs(&f.root), None);
+    let mut c = releases::open_conn(dirs(&f.root), None);
     std::fs::set_permissions(&kept, std::fs::Permissions::from_mode(0o600)).unwrap();
     assert_eq!(f.config(), config, "the config was removed");
     assert!(c.core_pid().is_none());
