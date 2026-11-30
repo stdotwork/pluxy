@@ -308,7 +308,34 @@ const ACTING: &[&str] = &[
     "app_update_start",
     "app_update_cancel",
     "tailscale_share_set",
+    "tailscale_action_run",
+    "tailscale_pluxy_machines",
 ];
+
+fn window_calls() -> Vec<&'static str> {
+    COMMANDS
+        .iter()
+        .copied()
+        .filter(|c| !ACTING.contains(c))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_window_probe_stays_off_the_tailnet_and_changes_no_tailscale_setting() {
+        let calls = super::window_calls();
+        for reaching in [
+            "tailscale_pluxy_machines",
+            "tailscale_share_set",
+            "tailscale_action_run",
+        ] {
+            assert!(!calls.contains(&reaching), "{reaching}");
+        }
+        assert!(calls.contains(&"tailscale_status"));
+        assert!(calls.contains(&"tailscale_action_preview"));
+    }
+}
 
 #[path = "key_entry_test.rs"]
 mod key_entry_test;
@@ -807,12 +834,7 @@ fn run(app: &AppHandle) -> Result<(), String> {
         crate::quit(app);
         return Ok(());
     }
-    let calls: Vec<&str> = COMMANDS
-        .iter()
-        .copied()
-        .filter(|c| !ACTING.contains(c))
-        .collect();
-    log("main", probe(&main, &calls)?);
+    log("main", probe(&main, &window_calls())?);
     main.eval(
         "window.__TAURI_INTERNALS__.invoke('core_call', {method: 'GET', path: '/status', body: null})\
          .then((r) => { window.__pluxyStatus = {status: r.status}; }, (e) => { window.__pluxyStatus = {error: String(e)}; })",

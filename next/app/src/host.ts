@@ -204,6 +204,12 @@ export type TailscaleState =
   | "running"
   | "other_user"
   | "unknown";
+export type TailscaleAction = "sign_in" | "reconnect" | "open_tailscale";
+export type TailscaleNext =
+  | { kind: "link"; label: string; url: string }
+  | { kind: "action"; label: string; action: TailscaleAction; consent: boolean }
+  | { kind: "command"; label: string; command: string }
+  | { kind: "refresh"; label: string };
 export interface TailscaleMachine {
   name: string;
   dns_name?: string;
@@ -214,6 +220,7 @@ export interface TailscaleMachine {
 export interface TailscaleStatus {
   state: TailscaleState;
   message: string;
+  next?: TailscaleNext;
   login_url?: string;
   tailnet?: string;
   magic_dns: boolean;
@@ -235,16 +242,37 @@ export interface TailscalePluxy {
 export interface TailscaleDiscovery {
   state: TailscaleState;
   message: string;
+  next?: TailscaleNext;
   machines: TailscalePluxy[];
   checked: number;
+  online: number;
+  complete: boolean;
 }
+export type TailscaleProblemCode =
+  | Exclude<TailscaleState, "running">
+  | "no_own_core"
+  | "core_stopped"
+  | "no_magic_dns"
+  | "https_off"
+  | "ports_taken"
+  | "serve_unreadable"
+  | "stale"
+  | "not_operator"
+  | "no_app"
+  | "changed"
+  | "not_changed"
+  | "changed_elsewhere"
+  | "no_answer"
+  | "tailscale_refused"
+  | "refused";
 export interface TailscaleProblem {
-  code: string;
+  code: TailscaleProblemCode;
   message: string;
-  url?: string;
+  next?: TailscaleNext;
 }
 export interface TailscaleShare {
   on: boolean;
+  stale: boolean;
   address?: string;
   core?: string;
   remote_management: boolean;
@@ -260,6 +288,14 @@ export interface TailscalePlan {
   problem?: TailscaleProblem;
   share: TailscaleShare;
 }
+export interface TailscaleActionPlan {
+  action: TailscaleAction;
+  plan?: string;
+  steps: string[];
+  commands: string[];
+  problem?: TailscaleProblem;
+  status: TailscaleStatus;
+}
 export const tailscaleStatus = () => invoke<TailscaleStatus>("tailscale_status");
 export const tailscalePluxyMachines = () => invoke<TailscaleDiscovery>("tailscale_pluxy_machines");
 export const tailscaleShareGet = () => invoke<TailscaleShare>("tailscale_share_get");
@@ -267,3 +303,7 @@ export const tailscaleSharePreview = (on: boolean) =>
   invoke<TailscalePlan>("tailscale_share_preview", { on });
 export const tailscaleShareSet = (on: boolean, plan: string) =>
   invoke<TailscaleShare>("tailscale_share_set", { on, plan });
+export const tailscaleActionPreview = (action: TailscaleAction) =>
+  invoke<TailscaleActionPlan>("tailscale_action_preview", { action });
+export const tailscaleActionRun = (action: TailscaleAction, plan: string) =>
+  invoke<TailscaleStatus>("tailscale_action_run", { action, plan });
