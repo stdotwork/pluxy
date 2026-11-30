@@ -158,7 +158,7 @@ fn managed_runs_its_own_core_and_stops_it() {
     let release = releases::release(&source, &keys, "1.0.0", &releases::pack(&program), true);
     releases::write_index(&index, &[release]);
 
-    let mut c = Connection::open(dirs(&root), None);
+    let mut c = releases::open_conn(dirs(&root), None);
     assert_eq!(c.view().mode, None);
     c.change(Change {
         mode: Some(Mode::Managed),
@@ -192,7 +192,7 @@ fn managed_runs_its_own_core_and_stops_it() {
     c.stop_core();
     assert!(!alive(pid), "core {pid} still runs");
     drop(c);
-    let mut c = Connection::open(dirs(&root), None);
+    let mut c = releases::open_conn(dirs(&root), None);
     assert_eq!(c.view().target.as_deref(), Some(target.as_str()));
     assert_eq!(c.caller().call("GET", "/status", None).status, 200);
     let pid = c.core_pid().unwrap();
@@ -213,7 +213,7 @@ fn managed_runs_its_own_core_and_stops_it() {
 fn local_connects_to_a_running_core_and_leaves_it_running() {
     let core = Core::start(false);
     let root = temp("local");
-    let mut c = Connection::open(dirs(&root), None);
+    let mut c = releases::open_conn(dirs(&root), None);
     let refused = c.change(Change {
         mode: Some(Mode::Local),
         url: Some("http://192.0.2.1:8400".into()),
@@ -243,12 +243,12 @@ fn local_connects_to_a_running_core_and_leaves_it_running() {
     assert_eq!(c.core_pid(), None);
 
     drop(c);
-    let mut c = Connection::open(dirs(&root), None);
+    let mut c = releases::open_conn(dirs(&root), None);
     assert!(!c.view().signed_in);
     assert_eq!(c.caller().call("GET", "/status", None).status, 401);
     c.sign_in(&core.key, true).unwrap();
     drop(c);
-    let mut c = Connection::open(dirs(&root), None);
+    let mut c = releases::open_conn(dirs(&root), None);
     assert!(c.view().signed_in && c.view().remembered);
     c.sign_out().unwrap();
     assert!(!c.view().signed_in && !c.view().remembered);
@@ -264,7 +264,7 @@ fn remote_needs_https_and_trusts_the_given_authority_only() {
     let ca = core.ca.clone().unwrap();
     assert!(core.base.starts_with("https://"));
     let root = temp("remote");
-    let mut c = Connection::open(dirs(&root), None);
+    let mut c = releases::open_conn(dirs(&root), None);
 
     let http = core.base.replacen("https://", "http://", 1);
     let refused = c.change(Change {
@@ -298,7 +298,7 @@ fn remote_needs_https_and_trusts_the_given_authority_only() {
     assert_eq!(v.ca_file.as_deref(), Some(ca.as_str()));
     assert!(page_extensions(&c).contains(&"test/alpha".to_string()));
     drop(c);
-    let c = Connection::open(dirs(&root), None);
+    let c = releases::open_conn(dirs(&root), None);
     assert_eq!(c.caller().call("GET", "/status", None).status, 200);
     drop(c);
 }
@@ -307,7 +307,7 @@ fn remote_needs_https_and_trusts_the_given_authority_only() {
 fn local_rotation_keeps_the_new_key_as_the_old_one_was_kept() {
     let core = Core::start(false);
     let root = temp("rotate-local");
-    let mut c = Connection::open(dirs(&root), None);
+    let mut c = releases::open_conn(dirs(&root), None);
     c.change(Change {
         mode: Some(Mode::Local),
         url: Some(core.base.clone()),
@@ -338,7 +338,7 @@ fn local_rotation_keeps_the_new_key_as_the_old_one_was_kept() {
         200
     );
     drop(c);
-    let mut c = Connection::open(dirs(&root), None);
+    let mut c = releases::open_conn(dirs(&root), None);
     assert!(c.view().signed_in && c.view().remembered);
     assert_eq!(c.caller().call("GET", "/status", None).status, 200);
 
@@ -351,7 +351,7 @@ fn local_rotation_keeps_the_new_key_as_the_old_one_was_kept() {
     assert_eq!(c.caller().call("GET", "/status", None).status, 200);
     assert_eq!(Settings::load(&settings).unwrap().key, None);
     drop(c);
-    let mut c = Connection::open(dirs(&root), None);
+    let mut c = releases::open_conn(dirs(&root), None);
     assert!(!c.view().signed_in);
     assert_eq!(
         c.sign_in(&first.key, false).unwrap_err(),
@@ -382,12 +382,12 @@ fn local_rotation_keeps_the_new_key_as_the_old_one_was_kept() {
             Some(second.key.clone())
         );
         drop(c);
-        let mut c = Connection::open(dirs(&root), None);
+        let mut c = releases::open_conn(dirs(&root), None);
         assert_eq!(c.caller().call("GET", "/status", None).status, 401);
         c.sign_in(&third.key, true).unwrap();
         assert!(c.view().error.is_none());
         drop(c);
-        let c = Connection::open(dirs(&root), None);
+        let c = releases::open_conn(dirs(&root), None);
         assert_eq!(c.caller().call("GET", "/status", None).status, 200);
     }
 }
@@ -405,7 +405,7 @@ fn managed_rotation_survives_restarting_the_core() {
         .unwrap();
     assert!(out.status.success());
     let program: Value = serde_json::from_slice(&out.stdout).unwrap();
-    let mut c = Connection::open(dirs(&root), None);
+    let mut c = releases::open_conn(dirs(&root), None);
     adopt(&mut c, program["core"].as_str().unwrap());
     let config = dirs(&root).core.join("config.json");
     let old = config_key(&config);
@@ -420,7 +420,7 @@ fn managed_rotation_survives_restarting_the_core() {
     assert_eq!(Settings::load(&dirs(&root).settings()).unwrap().key, None);
     c.stop_core();
     drop(c);
-    let c = Connection::open(dirs(&root), None);
+    let c = releases::open_conn(dirs(&root), None);
     assert_eq!(c.caller().call("GET", "/status", None).status, 200);
     assert_eq!(direct.call(&old, "GET", "/status", None).status, 401);
     drop(c);
@@ -457,7 +457,7 @@ fn prepared_core(root: &Path) -> String {
 fn start_leaves_a_live_core_alone_and_restart_replaces_it() {
     let root = temp("start");
     let program = prepared_core(&root);
-    let mut c = Connection::open(dirs(&root), None);
+    let mut c = releases::open_conn(dirs(&root), None);
     adopt(&mut c, &program);
     let first = c.core_pid().expect("the adopted core runs");
     c.resume_core().unwrap();
@@ -479,7 +479,7 @@ fn a_core_that_exits_before_anyone_watches_is_recovered() {
     let on_exit: OnExit = std::sync::Arc::new(move || {
         let _ = exited.send(());
     });
-    let mut c = Connection::open(dirs(&root), Some(on_exit));
+    let mut c = releases::open_conn(dirs(&root), Some(on_exit));
     adopt(&mut c, &program);
     assert_eq!(c.view().error, None, "the adopted core started");
     let pid = c.core_pid().expect("the adopted core runs");
@@ -514,7 +514,7 @@ fn a_core_that_exits_before_anyone_watches_is_recovered() {
 fn remote_rotation_keeps_the_key_across_a_restart() {
     let core = Core::start(true);
     let root = temp("rotate-remote");
-    let mut c = Connection::open(dirs(&root), None);
+    let mut c = releases::open_conn(dirs(&root), None);
     c.change(Change {
         mode: Some(Mode::Remote),
         url: Some(core.base.clone()),
@@ -528,7 +528,7 @@ fn remote_rotation_keeps_the_key_across_a_restart() {
     assert_eq!(rotated.key, config_key(&core.config));
     assert_eq!(core.status(&core.key), 401);
     drop(c);
-    let mut c = Connection::open(dirs(&root), None);
+    let mut c = releases::open_conn(dirs(&root), None);
     assert!(c.view().signed_in && c.view().remembered);
     assert_eq!(c.caller().call("GET", "/status", None).status, 200);
     assert_eq!(core.status(&rotated.key), 200);
@@ -541,7 +541,7 @@ fn the_connection_answers_while_the_core_restarts() {
     use std::time::{Duration, Instant};
     let root = temp("restart-reads");
     let program = prepared_core(&root);
-    let mut c = Connection::open(dirs(&root), None);
+    let mut c = releases::open_conn(dirs(&root), None);
     adopt(&mut c, &program);
     let first = c.core_pid().expect("the adopted core runs");
     let conn = Shared::new(c);
@@ -582,7 +582,7 @@ fn a_quit_that_gives_up_waiting_still_stops_the_core_when_the_operation_ends() {
     use std::time::Duration;
     let root = temp("quit-busy");
     let program = prepared_core(&root);
-    let mut c = Connection::open(dirs(&root), None);
+    let mut c = releases::open_conn(dirs(&root), None);
     adopt(&mut c, &program);
     let pid = c.core_pid().expect("the adopted core runs");
     let conn = Shared::new(c);
@@ -616,7 +616,7 @@ fn the_view_of_a_long_operation_shows_a_core_exit_seen_during_it() {
     use std::time::Duration;
     let root = temp("exit-during-view");
     let program = prepared_core(&root);
-    let mut c = Connection::open(dirs(&root), None);
+    let mut c = releases::open_conn(dirs(&root), None);
     adopt(&mut c, &program);
     let pid = c.core_pid().expect("the adopted core runs");
     let conn = Shared::new(c);

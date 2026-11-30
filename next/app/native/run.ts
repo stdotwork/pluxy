@@ -2721,7 +2721,7 @@ func main() {
         run("go", ["build", "-o", standIn, standInSource], prepared);
         writeFileSync(
           early,
-          `#!/bin/sh\nif [ "$1" != init ] && [ ! -e '${early}.ran' ]; then\n  : > '${early}.ran'\n  exec '${standIn}' "$@"\nfi\nexec '${core}' "$@"\n`,
+          `#!/bin/sh\nif [ "$1" != init ] && [ "$1" != service ] && [ ! -e '${early}.ran' ]; then\n  : > '${early}.ran'\n  exec '${standIn}' "$@"\nfi\nexec '${core}' "$@"\n`,
           { mode: 0o755 },
         );
         const e = await runApp(

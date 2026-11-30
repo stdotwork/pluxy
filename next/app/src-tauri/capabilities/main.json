@@ -9,6 +9,8 @@
   "permissions": [
     "allow-startup-get",
     "allow-startup-set",
+    "allow-background-get",
+    "allow-background-set",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "allow-connection-get",

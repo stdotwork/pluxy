@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { SettingRow, useSetting } from "../../ui/kit/parts";
 import { Card, Choices, Notice, Switch } from "../../ui/kit/ui";
+import { quitStops } from "./connectionCopy";
 import {
   type CloseBehavior,
   type ClosePromptKind,
@@ -63,7 +64,7 @@ export function useWindowPrefs() {
   return { prefs, setPrefs, error, load };
 }
 
-export function CloseRow(props: { managed: boolean; window: ReturnType<typeof useWindowPrefs> }) {
+export function CloseRow(props: { quitStops: boolean; window: ReturnType<typeof useWindowPrefs> }) {
   const { prefs, setPrefs, error, load } = props.window;
   const setting = useSetting<CloseBehavior | undefined>(prefs?.close_behavior, async (choice) => {
     if (!choice) return undefined;
@@ -73,12 +74,12 @@ export function CloseRow(props: { managed: boolean; window: ReturnType<typeof us
   });
   const reason =
     prefs && !prefs.tray
-      ? CLOSING.noTray + (props.managed && prefs.ask_without_tray ? CLOSING.noTrayManaged : "")
+      ? CLOSING.noTray + (props.quitStops && prefs.ask_without_tray ? CLOSING.noTrayManaged : "")
       : undefined;
   const row = (
     <SettingRow
       name={CLOSING.setting}
-      description={props.managed ? CLOSING.aboutManaged : CLOSING.aboutOther}
+      description={props.quitStops ? CLOSING.aboutManaged : CLOSING.aboutOther}
       saving={setting.saving}
       error={error !== undefined ? CLOSING.notRead.replace("{error}", error) : setting.error}
       disabled={reason}
@@ -111,10 +112,10 @@ export function ClosePrompt() {
   const [remember, setRemember] = useState(false);
   const [busy, setBusy] = useState<CloseBehavior>();
   const [error, setError] = useState<string>();
-  const [managed, setManaged] = useState<boolean>();
+  const [stops, setStops] = useState<boolean>();
   const readMode = () =>
     connectionGet().then(
-      (c: Connection | null) => setManaged(c?.mode === "managed"),
+      (c: Connection | null) => setStops(c ? quitStops(c) : false),
       () => {},
     );
   useEffect(() => {
@@ -204,12 +205,12 @@ export function ClosePrompt() {
         </Card>
       ) : (
         <Card title={title}>
-          {managed !== undefined && <p>{managed ? CLOSING.aboutManaged : CLOSING.askAboutOther}</p>}
+          {stops !== undefined && <p>{stops ? CLOSING.aboutManaged : CLOSING.askAboutOther}</p>}
           {error && <Notice tone="danger">{error}</Notice>}
           <Switch label={CLOSING.remember} checked={remember} onChange={setRemember} />
           <p class="actions">
             {choice("minimize-to-tray", "primary", CLOSING.keep)}{" "}
-            {choice("exit", "danger", managed ? CLOSING.quitStops : CLOSING.quit)} {cancel(CLOSING.cancel)}
+            {choice("exit", "danger", stops ? CLOSING.quitStops : CLOSING.quit)} {cancel(CLOSING.cancel)}
           </p>
         </Card>
       )}
