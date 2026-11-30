@@ -1,5 +1,6 @@
 use crate::yaml::{edit, parse};
 use pluxy_program::Error;
+use pluxy_secret::Secret;
 use serde_json::{json, Map, Value};
 
 pub const PROVIDER: &str = "pluxy";
@@ -27,7 +28,7 @@ const STALE: [&str; 4] = ["base_url", "api_key", "key_env", "api_key_env"];
 
 pub struct Settings {
     pub base_url: String,
-    pub key: String,
+    pub key: Secret,
     pub model: String,
 }
 
@@ -260,7 +261,7 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
     let root = want.as_object_mut().expect("a parsed file is a mapping");
     let p = child(child(root, "providers"), PROVIDER);
     p.insert("api".into(), json!(s.base_url));
-    p.insert("api_key".into(), json!(s.key));
+    p.insert("api_key".into(), json!(s.key.expose()));
     p.insert("transport".into(), json!(TRANSPORT));
     p.insert("default_model".into(), json!(s.model));
     for k in OVERRIDES {

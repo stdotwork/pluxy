@@ -2,6 +2,7 @@ mod catalog;
 mod config;
 
 use pluxy_program::{run, Call, Error, Handler};
+use pluxy_secret::Secret;
 use pluxy_transactions::{
     backup_call, data_dir, json_leaves, sha256_of, Json, Merge, Pin, Selection, Target,
     Transactions,
@@ -10,6 +11,8 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
 const SET: &str = "codex";
+
+const CATALOG: usize = 1;
 
 struct Codex;
 
@@ -61,11 +64,6 @@ fn catalog_setting(config: &Selection, catalog: &Selection) -> String {
     m.to_string_lossy().into_owned()
 }
 
-/// TOML never starts with `{`.
-fn is_json(bytes: &[u8]) -> bool {
-    bytes.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'{')
-}
-
 fn present(image: Option<&[u8]>) -> Option<&[u8]> {
     image.filter(|b| !b.iter().all(u8::is_ascii_whitespace))
 }
@@ -75,6 +73,7 @@ pub(crate) struct Checked;
 impl Merge for Checked {
     fn merge(
         &self,
+        target: usize,
         original: Option<&[u8]>,
         applied: Option<&[u8]>,
         current: Option<&[u8]>,
@@ -82,14 +81,14 @@ impl Merge for Checked {
         if current == applied {
             return Ok(original.map(<[u8]>::to_vec));
         }
-        let catalog = applied.or(current).or(original).is_some_and(is_json);
+        let catalog = target == CATALOG;
         let (original, current) = (present(original), present(current));
         let Some(cur) = current else {
             return Ok(None);
         };
         if catalog {
             catalog::parse(current)?;
-            Json.merge(original, applied, current)
+            Json.merge(target, original, applied, current)
         } else {
             config::merge(original, applied, cur)
         }
@@ -123,8 +122,8 @@ fn pinned_read(mut read: impl FnMut() -> Result<Read, Error>) -> Result<Read, Er
     ))
 }
 
-fn leaves(bytes: &[u8]) -> Option<Vec<(Vec<String>, Value)>> {
-    if is_json(bytes) {
+fn leaves(target: usize, bytes: &[u8]) -> Option<Vec<(Vec<String>, Value)>> {
+    if target == CATALOG {
         json_leaves(bytes)
     } else {
         config::leaves(bytes)
@@ -230,7 +229,7 @@ fn settings(
     Ok((
         config::Settings {
             base_url: config::base_url_of(base),
-            key: key.to_string(),
+            key: Secret::new(key),
             model,
             catalog: catalog_setting(&sels[0], &sels[1]),
             remote_compaction: input["remote_compaction"].as_bool().unwrap_or(false),

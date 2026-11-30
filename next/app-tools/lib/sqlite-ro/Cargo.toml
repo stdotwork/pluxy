@@ -9,3 +9,6 @@ publish.workspace = true
 [dependencies]
 pluxy-files = { path = "../files" }
 rusqlite = { version = "=0.43.0", features = ["bundled"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "=0.2.191"

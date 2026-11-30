@@ -137,7 +137,7 @@ fn pinned_read(mut read: impl FnMut() -> Result<Read, Error>) -> Result<Read, Er
 
 fn make_library(library: &Path) -> std::io::Result<()> {
     if let Some(parent) = library.parent() {
-        pluxy_files::create_private_dir_all(parent)?;
+        pluxy_files::create_dir_all_private_on_unix(parent)?;
     }
     match pluxy_files::create_private_dir(library) {
         Err(e) if e.kind() == ErrorKind::AlreadyExists && library.is_dir() => Ok(()),
@@ -177,7 +177,7 @@ impl Handler for ClaudeDesktop {
         let input = &call.input;
         if call.op.starts_with("backup-") {
             let tx = Transactions::new(call, data_dir()?);
-            if let Some(r) = backup_call(call, &tx, SET, &json_leaves) {
+            if let Some(r) = backup_call(call, &tx, SET, &|_, b| json_leaves(b)) {
                 return r;
             }
         }

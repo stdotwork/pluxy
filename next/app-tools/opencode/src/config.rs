@@ -1,6 +1,7 @@
 use jsonc_parser::cst::{CstInputValue, CstNode, CstObject, CstRootNode};
 use jsonc_parser::ParseOptions;
 use pluxy_program::Error;
+use pluxy_secret::Secret;
 use pluxy_transactions::{json_leaves, merge_value, Merge};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
@@ -43,7 +44,7 @@ pub struct Model {
 #[derive(Debug)]
 pub struct Settings {
     pub base_url: String,
-    pub key: String,
+    pub key: Secret,
     pub model: String,
     pub models: Vec<Model>,
 }
@@ -123,7 +124,7 @@ impl Settings {
         }
         Ok(Settings {
             base_url: base_url.to_string(),
-            key: key.to_string(),
+            key: Secret::new(key),
             model,
             models,
         })
@@ -355,7 +356,7 @@ pub fn applied(now: &Map<String, Value>, s: &Settings) -> Map<String, Value> {
         .cloned()
         .unwrap_or_default();
     options.insert("baseURL".into(), json!(s.provider_url()));
-    options.insert("apiKey".into(), json!(s.key));
+    options.insert("apiKey".into(), json!(s.key.expose()));
     p.insert("options".into(), Value::Object(options));
     let empty = Map::new();
     let old_models = old
@@ -461,6 +462,7 @@ pub struct Checked;
 impl Merge for Checked {
     fn merge(
         &self,
+        _target: usize,
         original: Option<&[u8]>,
         applied: Option<&[u8]>,
         current: Option<&[u8]>,

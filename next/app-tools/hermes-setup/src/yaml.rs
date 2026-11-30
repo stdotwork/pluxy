@@ -21,10 +21,11 @@ pub struct Yamls;
 impl Merge for Yamls {
     fn merge(
         &self,
+        target: usize,
         original: Option<&[u8]>,
         applied: Option<&[u8]>,
         current: Option<&[u8]>,
     ) -> Result<Option<Vec<u8>>, Error> {
-        yaml::Yamls(PRODUCT).merge(original, applied, current)
+        yaml::Yamls(PRODUCT).merge(target, original, applied, current)
     }
 }

@@ -102,6 +102,7 @@ fn clear_takes_out_only_the_untouched_values() {
         .replace("\"pluxy/gpt-6.1-sol\"", "\"anthropic/claude-opus-5-5\"");
     let out = Checked
         .merge(
+            0,
             Some(PERSON.as_bytes()),
             Some(&applied),
             Some(edited.as_bytes()),
@@ -173,12 +174,14 @@ fn the_default_file_is_the_one_opencode_writes() {
 fn clear_of_a_file_apply_created_removes_it_and_keeps_the_persons_additions() {
     let applied = apply(None, &settings()).unwrap();
     assert_eq!(
-        Checked.merge(None, Some(&applied), Some(&applied)).unwrap(),
+        Checked
+            .merge(0, None, Some(&applied), Some(&applied))
+            .unwrap(),
         None
     );
     let edited = s(&applied).replacen("{\n", "{\n  // mine\n  \"theme\": \"nord\",\n", 1);
     let out = Checked
-        .merge(None, Some(&applied), Some(edited.as_bytes()))
+        .merge(0, None, Some(&applied), Some(edited.as_bytes()))
         .unwrap()
         .unwrap();
     assert_eq!(s(&out), "{\n  // mine\n  \"theme\": \"nord\"\n}\n");
@@ -225,7 +228,7 @@ fn an_object_form_default_model_is_taken_and_left_alone_unless_pluxys() {
     );
     let applied = apply(Some(theirs), &settings()).unwrap();
     let out = Checked
-        .merge(Some(theirs), Some(&applied), Some(&applied))
+        .merge(0, Some(theirs), Some(&applied), Some(&applied))
         .unwrap()
         .unwrap();
     assert_eq!(out, theirs.to_vec());
@@ -265,4 +268,11 @@ fn an_opencode_2_provider_entry_is_reported_and_apply_refuses_while_it_is_there(
 fn a_byte_order_mark_is_refused_with_a_plain_reason() {
     let e = parse(Some(b"\xEF\xBB\xBF{}")).err().unwrap();
     assert!(e.message.contains("byte order mark"), "{e}");
+}
+
+#[test]
+fn printing_the_settings_never_shows_the_key() {
+    let shown = format!("{:?}", settings());
+    assert!(!shown.contains("KEY"), "{shown}");
+    assert!(shown.contains("[redacted]"), "{shown}");
 }
