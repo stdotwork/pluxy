@@ -1,5 +1,6 @@
-use crate::yaml::{edit, parse};
+use crate::YAML;
 use pluxy_program::Error;
+use pluxy_secret::Secret;
 use serde_json::{json, Map, Value};
 
 pub const PROVIDER: &str = "pluxy";
@@ -27,7 +28,7 @@ const STALE: [&str; 4] = ["base_url", "api_key", "key_env", "api_key_env"];
 
 pub struct Settings {
     pub base_url: String,
-    pub key: String,
+    pub key: Secret,
     pub model: String,
 }
 
@@ -254,13 +255,13 @@ fn child<'a>(m: &'a mut Map<String, Value>, k: &str) -> &'a mut Map<String, Valu
 }
 
 pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
-    let cur = parse(before)?;
+    let cur = YAML.parse(before)?;
     check(&cur)?;
     let mut want = cur.clone();
     let root = want.as_object_mut().expect("a parsed file is a mapping");
     let p = child(child(root, "providers"), PROVIDER);
     p.insert("api".into(), json!(s.base_url));
-    p.insert("api_key".into(), json!(s.key));
+    p.insert("api_key".into(), json!(s.key.expose()));
     p.insert("transport".into(), json!(TRANSPORT));
     p.insert("default_model".into(), json!(s.model));
     for k in OVERRIDES {
@@ -280,7 +281,7 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
     for k in STALE {
         m.shift_remove(k);
     }
-    edit(before, &cur, &want)
+    YAML.edit(before, &cur, &want)
 }
 
 /// Hermes matches the key, its name and `custom:<key>`, case-insensitively.
@@ -290,7 +291,7 @@ fn selects_pluxy(p: &str) -> bool {
 }
 
 pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, Error> {
-    let cfg = parse(bytes)?;
+    let cfg = YAML.parse(bytes)?;
     let p = provider(&cfg)?;
     let (selected, default) = model(&cfg)?;
     let legacy = cfg

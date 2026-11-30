@@ -1,4 +1,6 @@
 use pluxy_program::Error;
+use pluxy_secret::Secret;
+use pluxy_setup::{check_base_url, check_key};
 use pluxy_transactions::{Json, Merge};
 use serde_json::{json, Map, Value};
 
@@ -30,7 +32,7 @@ impl Role {
 #[derive(Debug)]
 pub struct Settings {
     pub base_url: String,
-    pub key: String,
+    pub key: Secret,
     pub roles: [Role; 4],
     pub startup_model: String,
     pub subagent_model: String,
@@ -85,24 +87,8 @@ fn number(input: &Value, field: &str, min: u64, max: u64) -> Result<u64, Error> 
 impl Settings {
     pub fn from_input(input: &Value, key: &str) -> Result<Settings, Error> {
         let base_url = text(input, "base_url")?;
-        let url_ok = (base_url.starts_with("http://") || base_url.starts_with("https://"))
-            && base_url.len() <= 2048
-            && !base_url
-                .chars()
-                .any(|c| c.is_whitespace() || c.is_control());
-        if !url_ok {
-            return Err(Error::invalid_request(
-                "base_url is the core's http:// or https:// address",
-            ));
-        }
-        if key.is_empty()
-            || key.len() > 4096
-            || key.chars().any(|c| c.is_whitespace() || c.is_control())
-        {
-            return Err(Error::invalid_request(
-                "the key is empty or not a usable key",
-            ));
-        }
+        check_base_url(base_url)?;
+        check_key(key)?;
         let role = |name: &str| -> Result<Role, Error> {
             let (m, suffixed) = split_one_m(&model(input, name, name == "fable")?);
             let flag = input[format!("{name}_1m")].as_bool().unwrap_or(false);
@@ -113,7 +99,7 @@ impl Settings {
         };
         Ok(Settings {
             base_url: base_url.to_string(),
-            key: key.to_string(),
+            key: Secret::new(key),
             roles: [
                 role("opus")?,
                 role("sonnet")?,
@@ -206,7 +192,7 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
             env.insert(k.to_string(), Value::String(v));
         };
         set("ANTHROPIC_BASE_URL", s.base_url.clone());
-        set("ANTHROPIC_AUTH_TOKEN", s.key.clone());
+        set("ANTHROPIC_AUTH_TOKEN", s.key.expose().to_string());
         let upper = ["OPUS", "SONNET", "HAIKU", "FABLE"];
         for (i, u) in upper.iter().enumerate() {
             set(&format!("ANTHROPIC_DEFAULT_{u}_MODEL"), s.role(i).setting());
@@ -309,11 +295,12 @@ pub struct Checked;
 impl Merge for Checked {
     fn merge(
         &self,
+        target: usize,
         original: Option<&[u8]>,
         applied: Option<&[u8]>,
         current: Option<&[u8]>,
     ) -> Result<Option<Vec<u8>>, Error> {
         parse(current)?;
-        Json.merge(original, applied, current)
+        Json.merge(target, original, applied, current)
     }
 }

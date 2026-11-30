@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stdotwork/pluxy/next/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/next/format/geminigenerate"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -153,6 +154,51 @@ func TestGeminiNonStreamedReplySizeLimit(t *testing.T) {
 		}
 		if !strings.Contains(string(body), "larger than 64 MiB") {
 			t.Errorf("error body = %s, want size limit message", body)
+		}
+	})
+}
+
+func TestNonStreamedReplySizeIsCountedOnceAfterEscaping(t *testing.T) {
+	serve := func(t *testing.T, path, req string, evs []llm.Event) (int, []byte) {
+		t.Helper()
+		c := newRequestsCore(t)
+		f := func(_ context.Context, _ llm.Request) route.Stream { return &sliceStream{evs: evs} }
+		c.reply.Store(&f)
+		resp, err := c.post(context.Background(), path, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, body
+	}
+
+	t.Run("a native Messages reply above half the limit is sent", func(t *testing.T) {
+		raw := `{"id":"m","type":"message","role":"assistant","model":"m1","content":[{"type":"text","text":"` +
+			strings.Repeat("a", MaxResponseBody/2+4<<20) + `"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`
+		evs, err := anthropicmessages.DecodeResponse([]byte(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		status, body := serve(t, "/v1/messages", `{"model":"m1","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`, evs)
+		if status != http.StatusOK || string(body) != raw {
+			t.Fatalf("status = %d, %d-byte body, want 200 and the %d-byte upstream reply: %.300s", status, len(body), len(raw), body)
+		}
+	})
+
+	t.Run("a reply that escaping takes over the limit is refused", func(t *testing.T) {
+		raw := `{"responseId":"g","modelVersion":"m1","candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"` +
+			strings.Repeat("<", MaxResponseBody/5) + `"}]},"finishReason":"STOP"}]}`
+		evs, err := geminigenerate.DecodeResponse([]byte(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		status, body := serve(t, "/v1/chat/completions", `{"model":"m1","messages":[{"role":"user","content":"hi"}]}`, evs)
+		if status != http.StatusBadGateway || !strings.Contains(string(body), "larger than 64 MiB") {
+			t.Fatalf("status = %d, %d-byte body, want 502 and the size limit message: %.300s", status, len(body), body)
 		}
 	})
 }

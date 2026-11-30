@@ -1,23 +1,31 @@
 import { expect, test } from "bun:test";
-import { connectionStatus } from "../src/frameStatus";
+import { connectionMenu, connectionStatus, coreName } from "../src/frameStatus";
 import type { Connection } from "../src/host";
 
 const base: Connection = { signed_in: false, remembered: false };
 
-test("the app's own pluxy, signed in: Running, with its address, Restart and Where pluxy runs", () => {
+test("the app's own pluxy, signed in: Running, its address on hover, and the switcher offers Restart and Where pluxy runs", () => {
   const c: Connection = { ...base, mode: "managed", target: "http://127.0.0.1:35247", signed_in: true };
   const s = connectionStatus(c);
-  expect([s.state, s.word, s.where]).toEqual(["running", "Running", "this computer :35247"]);
-  expect(s.menu?.map((i) => [i.kind, i.kind === "address" ? i.value : i.label])).toEqual([
+  expect([s.state, s.word, s.where, s.address, s.href]).toEqual([
+    "running",
+    "Running",
+    "this computer :35247",
+    "http://127.0.0.1:35247",
+    "#/connection",
+  ]);
+  const menu = connectionMenu(c);
+  expect(menu.map((i) => [i.kind, i.kind === "address" ? i.value : i.label])).toEqual([
     ["address", "http://127.0.0.1:35247"],
     ["action", "Restart pluxy"],
     ["link", "Where pluxy runs"],
   ]);
-  const link = s.menu?.[2];
+  const link = menu[2];
   expect(link?.kind === "link" && link.href).toBe("#/connection");
+  expect(coreName(c)).toBe("This computer");
 });
 
-test("Restart in the menu restarts the app's own pluxy and hands the new connection over", async () => {
+test("Restart in the switcher restarts the app's own pluxy and hands the new connection over", async () => {
   const c: Connection = { ...base, mode: "managed", target: "http://127.0.0.1:35247", signed_in: true };
   const calls: string[] = [];
   const next: Connection = { ...c, error: "exited" };
@@ -31,8 +39,8 @@ test("Restart in the menu restarts the app's own pluxy and hands the new connect
     },
   };
   const got: Connection[] = [];
-  const action = connectionStatus(c, (n) => got.push(n)).menu?.find((i) => i.kind === "action");
-  await (action?.kind === "action" ? action.run() : Promise.reject("no restart in the menu"));
+  const action = connectionMenu(c, (n) => got.push(n)).find((i) => i.kind === "action");
+  await (action?.kind === "action" ? action.run() : Promise.reject("no restart in the switcher"));
   expect(calls).toEqual(["core_restart"]);
   expect(got).toEqual([next]);
   Reflect.deleteProperty(globalThis, "window");
@@ -42,17 +50,17 @@ test("a pluxy the app only connects to is Connected, not Running: the app does n
   const remote: Connection = { ...base, mode: "remote", target: "https://box.example:8317", signed_in: true };
   const r = connectionStatus(remote);
   expect([r.state, r.word, r.where]).toEqual(["unknown", "Connected", "box.example:8317"]);
-  expect(r.menu?.map((i) => i.kind)).toEqual(["address", "link"]);
+  expect(connectionMenu(remote).map((i) => i.kind)).toEqual(["address", "link"]);
+  expect(coreName(remote)).toBe("box.example:8317");
   const local: Connection = { ...base, mode: "local", target: "http://127.0.0.1:8317", signed_in: true };
   const l = connectionStatus(local);
   expect([l.word, l.where]).toEqual(["Connected", "this computer :8317"]);
-  expect(l.menu?.map((i) => i.kind)).toEqual(["address", "link"]);
+  expect(connectionMenu(local).map((i) => i.kind)).toEqual(["address", "link"]);
 });
 
 test("not running: each reason has its own word, and a click opens Where pluxy runs", () => {
   const says = (c: Connection) => {
     const s = connectionStatus(c);
-    expect(s.menu).toBeUndefined();
     return [s.state, s.word, s.where, s.href];
   };
   const open = "#/connection";

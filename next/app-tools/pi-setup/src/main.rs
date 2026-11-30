@@ -3,9 +3,10 @@ mod pi;
 
 use pi::{PiMerge, Settings};
 use pluxy_program::{run, Call, Error, Handler};
+use pluxy_secret::Secret;
+use pluxy_setup::{check_base_url, check_key, pinned_read, targets};
 use pluxy_transactions::{
-    backup_call, data_dir, json_leaves, sha256_of, Folder, Id, Pin, Selection, Target,
-    Transactions, Vault,
+    backup_call, data_dir, json_leaves, Folder, Id, Pin, Selection, Target, Transactions, Vault,
 };
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
@@ -155,21 +156,7 @@ fn unmade_refusal(op: &str) -> Error {
     }
 }
 
-type Read = (Value, [Option<Vec<u8>>; 2]);
-
-fn pinned_read(mut read: impl FnMut() -> Result<Read, Error>) -> Result<Read, Error> {
-    for _ in 0..2 {
-        let (v, bytes) = read()?;
-        let same =
-            (0..2).all(|i| v["targets"][i]["sha256"] == json!(sha256_of(bytes[i].as_deref())));
-        if same {
-            return Ok((v, bytes));
-        }
-    }
-    Err(Error::unavailable(
-        "a configuration file changed while it was read: read it again",
-    ))
-}
+const CHANGED: &str = "a configuration file";
 
 fn place(s: &Selection) -> (PathBuf, String) {
     match s {
@@ -207,14 +194,11 @@ fn checked(pins: &[Pin; 3]) -> Result<(), Error> {
 }
 
 fn pins(input: &Value) -> Result<([Pin; 3], PathBuf), Error> {
-    let p = match input["targets"].as_array().map(Vec::as_slice) {
-        Some([a, b, c]) => [Pin::from_json(a)?, Pin::from_json(b)?, Pin::from_json(c)?],
-        _ => {
-            return Err(Error::invalid_request(
-                "targets holds the three pinned files of the agent folder",
-            ))
-        }
-    };
+    let p: [Pin; 3] = targets(
+        input,
+        "targets holds the three pinned files of the agent folder",
+        Pin::from_json,
+    )?;
     let agent = agent_of(&[&p[0].selection, &p[1].selection, &p[2].selection])?;
     Ok((p, agent))
 }
@@ -245,22 +229,8 @@ fn plugin_folder(agent: &Path, plugin: Option<&Pin>) -> Result<Option<Folder>, E
 
 fn settings(input: &Value, key: &str) -> Result<Settings, Error> {
     let base = input["base_url"].as_str().unwrap_or_default();
-    let url_ok = (base.starts_with("http://") || base.starts_with("https://"))
-        && base.len() <= 2048
-        && !base.chars().any(|c| c.is_whitespace() || c.is_control());
-    if !url_ok {
-        return Err(Error::invalid_request(
-            "base_url is the core's http:// or https:// address",
-        ));
-    }
-    if key.is_empty()
-        || key.len() > 4096
-        || key.chars().any(|c| c.is_whitespace() || c.is_control())
-    {
-        return Err(Error::invalid_request(
-            "the key is empty or not a usable key",
-        ));
-    }
+    check_base_url(base)?;
+    check_key(key)?;
     let model = input["model"].as_str().unwrap_or_default();
     if model.is_empty()
         || model.chars().count() > 240
@@ -272,7 +242,7 @@ fn settings(input: &Value, key: &str) -> Result<Settings, Error> {
     }
     Ok(Settings {
         base_url: pi::base_url_of(base),
-        key: key.to_string(),
+        key: Secret::new(key),
         model: model.to_string(),
     })
 }
@@ -382,7 +352,7 @@ fn preview_in(vault: &dyn Vault, data: PathBuf, input: &Value, home: Home) -> Re
     };
     let agent = agent_of(&[&sels[0], &sels[1], &sels[2]])?;
     let tx = Transactions::new(vault, data);
-    let (mut v, [config, settings]) = pinned_read(|| {
+    let (mut v, [config, settings]) = pinned_read(CHANGED, || {
         let v = tx.preview(SET, &sels)?;
         let (_, a) = Target::resolve(&sels[0])?.read_now()?;
         let (_, b) = Target::resolve(&sels[1])?.read_now()?;
@@ -599,7 +569,7 @@ impl Handler for Pi {
         }
         if call.op.starts_with("backup-") {
             let tx = Transactions::new(call, data_dir()?);
-            if let Some(r) = backup_call(call, &tx, SET, &json_leaves) {
+            if let Some(r) = backup_call(call, &tx, SET, &|_, b| json_leaves(b)) {
                 return r;
             }
         }

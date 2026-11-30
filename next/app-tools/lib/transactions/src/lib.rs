@@ -15,14 +15,13 @@ mod toml_tests;
 #[cfg(all(test, feature = "yaml"))]
 mod yaml_tests;
 
-pub use backups::{backup_call, backup_operations, json_leaves, Leaves, KEEP_BACKUPS};
+pub use backups::{backup_call, backup_operations, json_leaves};
 pub use folder::Folder;
 #[cfg(any(test, feature = "test-hooks"))]
 pub use folder::{hook, Step};
 pub use merge::{merge_value, Json, Merge};
-pub use target::{
-    pin_schema, sha256, sha256_of, Failed, Id, Mode, Pin, Selection, Target, WriteMode, MAX_FILE,
-};
+pub use target::{pin_schema, sha256_of, Id, Pin, Selection, Target, MAX_FILE};
+use target::{Mode, WriteMode};
 
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
@@ -228,7 +227,9 @@ impl<'a> Transactions<'a> {
     fn put(&self, label: &str, bytes: &[u8]) -> Result<String, Error> {
         let v = self.vault.vault(
             "backup.put",
-            fields(json!({"label": format!("{LABEL}{label}"), "data": b64::encode(bytes)})),
+            fields(
+                json!({"label": format!("{LABEL}{label}"), "data": pluxy_program::base64(bytes)}),
+            ),
         )?;
         v["backup"]
             .as_str()
@@ -357,6 +358,7 @@ impl<'a> Transactions<'a> {
             } else {
                 let t = &rec["targets"][i];
                 let o = merge.merge(
+                    i,
                     self.get(&t["original"])?.as_deref(),
                     self.get(&t["applied"])?.as_deref(),
                     c.before.as_deref(),
@@ -437,6 +439,7 @@ impl<'a> Transactions<'a> {
                 c.after_mode = Mode::from_json(&t["original_mode"]);
                 c.after = match merge {
                     Some(m) => m.merge(
+                        i,
                         original.as_deref(),
                         self.get(&t["applied"])?.as_deref(),
                         c.before.as_deref(),

@@ -1,0 +1,16 @@
+[package]
+name = "pluxy-setup"
+version = "0.1.0"
+description = "What the setup tools share: pinned reads, target lists, the base URL and key checks, the YAML products, and the manifest shape test"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+pluxy-program = { path = "../program" }
+pluxy-transactions = { path = "../transactions" }
+serde_json = "1"
+
+[features]
+yaml = ["pluxy-transactions/yaml"]
+manifest-shape = []

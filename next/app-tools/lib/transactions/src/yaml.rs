@@ -265,6 +265,7 @@ pub struct Yamls(pub &'static str);
 impl Merge for Yamls {
     fn merge(
         &self,
+        _target: usize,
         original: Option<&[u8]>,
         applied: Option<&[u8]>,
         current: Option<&[u8]>,

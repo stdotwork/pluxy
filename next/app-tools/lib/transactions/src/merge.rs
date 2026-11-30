@@ -4,6 +4,7 @@ use serde_json::{Map, Value};
 pub trait Merge {
     fn merge(
         &self,
+        target: usize,
         original: Option<&[u8]>,
         applied: Option<&[u8]>,
         current: Option<&[u8]>,
@@ -65,6 +66,7 @@ impl Json {
 impl Merge for Json {
     fn merge(
         &self,
+        _target: usize,
         original: Option<&[u8]>,
         applied: Option<&[u8]>,
         current: Option<&[u8]>,

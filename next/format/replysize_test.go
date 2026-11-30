@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/next/format/geminigenerate"
@@ -537,4 +538,129 @@ func TestNativeGeminiReplySizeCountedOnce(t *testing.T) {
 			t.Errorf("Size = %d, want > %d for rawless native text over the limit", got, llm.MaxNonStreamedReplyBytes)
 		}
 	})
+}
+
+type replyAggregator interface {
+	Add(llm.Event)
+	Size() int
+	Response() ([]byte, error)
+}
+
+var clientAggregators = map[string]func() replyAggregator{
+	"chat":        func() replyAggregator { return openaichat.NewAggregator() },
+	"completions": func() replyAggregator { return openaichat.NewCompletionsAggregator() },
+	"responses":   func() replyAggregator { return openairesponses.NewAggregator(llm.Request{}) },
+	"messages":    func() replyAggregator { return anthropicmessages.NewAggregator() },
+	"gemini":      func() replyAggregator { return geminigenerate.NewAggregator() },
+}
+
+func literalJSON(t *testing.T, v any) string {
+	t.Helper()
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+func upstreamReplies(t *testing.T, text string) map[string][]llm.Event {
+	t.Helper()
+	half := len(text) / 2
+	for !utf8.RuneStart(text[half]) {
+		half++
+	}
+	a, b := literalJSON(t, text[:half]), literalJSON(t, text[half:])
+	whole := literalJSON(t, text)
+	decode := func(evs []llm.Event, err error) []llm.Event {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return evs
+	}
+	chatChunk := func(delta string) string {
+		return `{"id":"c","object":"chat.completion.chunk","created":1,"model":"gpt","choices":[{"index":0,"delta":{"content":` + delta + `},"finish_reason":null}]}`
+	}
+	return map[string][]llm.Event{
+		"chat whole": decode(openaichat.DecodeResponse([]byte(`{"id":"c","object":"chat.completion","created":1,"model":"gpt","choices":[{"index":0,"message":{"role":"assistant","content":` +
+			whole + `},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`))),
+		"chat stream": decodeStreamChunks(t, openaichat.NewStreamDecoder(), []string{chatChunk(a), chatChunk(b),
+			`{"id":"c","object":"chat.completion.chunk","created":1,"model":"gpt","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`}),
+		"responses whole": decode(openairesponses.DecodeResponse([]byte(`{"id":"r","object":"response","status":"completed","model":"gpt","output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":` +
+			whole + `,"annotations":[]}]}],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`))),
+		"responses stream": decodeStreamChunks(t, openairesponses.NewStreamDecoder(), []string{
+			`{"type":"response.created","response":{"id":"r","object":"response","status":"in_progress","model":"gpt","output":[]}}`,
+			`{"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_1","role":"assistant","status":"in_progress","content":[]}}`,
+			`{"type":"response.content_part.added","output_index":0,"content_index":0,"item_id":"msg_1","part":{"type":"output_text","text":""}}`,
+			`{"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_1","delta":` + a + `}`,
+			`{"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_1","delta":` + b + `}`,
+			`{"type":"response.output_text.done","output_index":0,"content_index":0,"item_id":"msg_1","text":` + whole + `}`,
+			`{"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":` + whole + `,"annotations":[]}]}}`,
+			`{"type":"response.completed","response":{"id":"r","object":"response","status":"completed","model":"gpt","output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":` + whole + `,"annotations":[]}]}],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}}`,
+		}),
+		"messages whole": decode(anthropicmessages.DecodeResponse([]byte(`{"id":"m","type":"message","role":"assistant","model":"claude","content":[{"type":"text","text":` +
+			whole + `}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`))),
+		"messages stream": decodeStreamChunks(t, anthropicmessages.NewStreamDecoder(), []string{
+			`{"type":"message_start","message":{"id":"m","type":"message","role":"assistant","model":"claude","content":[],"usage":{"input_tokens":1,"output_tokens":1}}}`,
+			`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":` + a + `}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":` + b + `}}`,
+			`{"type":"content_block_stop","index":0}`,
+			`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}`,
+			`{"type":"message_stop"}`,
+		}),
+		"gemini whole": decode(geminigenerate.DecodeResponse([]byte(`{"responseId":"g","modelVersion":"gemini","candidates":[{"index":0,"content":{"role":"model","parts":[{"text":` +
+			whole + `}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":1,"totalTokenCount":2}}`))),
+		"gemini stream": decodeGeminiStream(t, []string{
+			`{"responseId":"g","modelVersion":"gemini","candidates":[{"index":0,"content":{"role":"model","parts":[{"text":` + a + `}]}}]}`,
+			`{"responseId":"g","modelVersion":"gemini","candidates":[{"index":0,"content":{"role":"model","parts":[{"text":` + b + `}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":1,"totalTokenCount":2}}`,
+		}),
+	}
+}
+
+func TestReplySizeIsTheRenderedReplyCountedOnce(t *testing.T) {
+	const slack = 64 << 10
+	sep := string(rune(0x2028))
+	texts := map[string]string{
+		"plain":   strings.Repeat("plain words ", (1<<18)/12),
+		"escaped": strings.Repeat(`<b>&amp;</b> "quoted" \ back`+"\n\t\x01 "+sep+" é 日本 ", (1<<18)/48),
+		"html":    strings.Repeat("<", 1<<18),
+	}
+	for textName, text := range texts {
+		for upstream, evs := range upstreamReplies(t, text) {
+			for client, newAgg := range clientAggregators {
+				a := newAgg()
+				for _, ev := range evs {
+					a.Add(ev)
+				}
+				out, err := a.Response()
+				if err != nil {
+					t.Fatalf("%s text, %s upstream, %s client: %v", textName, upstream, client, err)
+				}
+				if size := a.Size(); len(out) > size+size/10+slack || size > len(out)+len(out)/10+slack {
+					t.Errorf("%s text, %s upstream, %s client: Size %d for a %d-byte reply", textName, upstream, client, size, len(out))
+				}
+			}
+		}
+	}
+}
+
+func TestNativeRepliesAreCountedOnceWhileTheyArrive(t *testing.T) {
+	const slack = 64 << 10
+	text := strings.Repeat("a", 1<<20)
+	evs := upstreamReplies(t, text)
+	for upstream, client := range map[string]string{
+		"chat whole": "chat", "chat stream": "chat", "responses whole": "responses", "responses stream": "responses",
+		"messages whole": "messages", "messages stream": "messages", "gemini whole": "gemini", "gemini stream": "gemini",
+	} {
+		a := clientAggregators[client]()
+		for _, ev := range evs[upstream] {
+			a.Add(ev)
+			if got := a.Size(); got > len(text)+len(text)/10+slack {
+				t.Fatalf("%s: after %s Size = %d for %d bytes of text, so a reply over half the limit would be refused", upstream, ev.Type, got, len(text))
+			}
+		}
+	}
 }
