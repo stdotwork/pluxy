@@ -116,7 +116,30 @@ func listen(addr string, fd int) (net.Listener, error) {
 	return ln, nil
 }
 
-const initPortEnv = "PLUXY_INIT_PORT"
+const (
+	initPortEnv   = "PLUXY_INIT_PORT"
+	initListenEnv = "PLUXY_INIT_LISTEN"
+)
+
+func initListen(getenv func(string) string) (host string, port int, err error) {
+	host, port = "127.0.0.1", -1
+	if v := getenv(initListenEnv); v != "" {
+		h, p, err := net.SplitHostPort(v)
+		n, perr := strconv.Atoi(p)
+		if err != nil || perr != nil || n < 0 || n > 65535 || net.ParseIP(h) == nil {
+			return "", 0, fmt.Errorf("%s=%q is not an IP address and port, such as 0.0.0.0:8400", initListenEnv, v)
+		}
+		return h, n, nil
+	}
+	if v, ok := os.LookupEnv(initPortEnv); ok {
+		p, err := strconv.Atoi(v)
+		if err != nil || p < 0 || p > 65535 {
+			return "", 0, fmt.Errorf("%s=%q is not a port", initPortEnv, v)
+		}
+		port = p
+	}
+	return host, port, nil
+}
 
 func firstStart(configPath string, inHome, inherited bool) error {
 	if _, err := os.Stat(configPath); !errors.Is(err, fs.ErrNotExist) {
@@ -130,15 +153,11 @@ func firstStart(configPath string, inHome, inherited bool) error {
 				configPath, app, quoteArg(app))
 		}
 	}
-	port := -1
-	if v, ok := os.LookupEnv(initPortEnv); ok {
-		p, err := strconv.Atoi(v)
-		if err != nil || p < 0 || p > 65535 {
-			return fmt.Errorf("%s=%q is not a port", initPortEnv, v)
-		}
-		port = p
+	host, port, err := initListen(os.Getenv)
+	if err != nil {
+		return err
 	}
-	fc, err := core.WriteFirstConfig(configPath, port)
+	fc, err := core.WriteFirstConfigOn(configPath, host, port)
 	if errors.Is(err, fs.ErrExist) {
 		return nil
 	}
@@ -151,10 +170,10 @@ func firstStart(configPath string, inHome, inherited bool) error {
 		return fmt.Errorf("no config at %s, and a first one could not be written: %s", show(configPath), show(err.Error()))
 	}
 	if inherited {
-		log.Printf("first start: wrote a new config, %s, serving on the inherited socket; its client key and management key are in that file", fc.Path)
+		log.Printf("first start: wrote a new config, %s, serving on the inherited socket; its client key and management key are in that file (pluxy key management --show-key --config %s prints the management key)", fc.Path, quoteArg(fc.Path))
 		return nil
 	}
-	log.Printf("first start: wrote a new config, %s, listening on %s; its client key and management key are in that file", fc.Path, fc.Listen)
+	log.Printf("first start: wrote a new config, %s, listening on %s; its client key and management key are in that file (pluxy key management --show-key --config %s prints the management key)", fc.Path, fc.Listen, quoteArg(fc.Path))
 	return nil
 }
 
