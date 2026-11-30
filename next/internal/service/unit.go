@@ -118,8 +118,9 @@ func cleanPath(dirs []string) string {
 
 func isControl(r rune) bool { return r < 0x20 || r == 0x7f }
 
-// systemd.service(5), "Command lines": % starts a specifier and $ a variable in ExecStart=, so
-// both are doubled there; Environment= expands specifiers only.
+// In ExecStart= % starts a specifier and $ a variable, so both are doubled there; Environment=
+// expands specifiers only:
+// https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html#Command%20lines
 func execArg(s string) string { return quote(s, true) }
 
 func quote(s string, exec bool) string {
