@@ -452,15 +452,7 @@ func (d *StreamDecoder) decode(c chunk, out []llm.Event) []llm.Event {
 			}
 			continue
 		}
-		// ProtoJSON leaves out a zero index. A candidate with none is candidate 0 while this
-		// chunk has not shown one, and otherwise sits where it is listed.
-		idx := i
-		switch {
-		case cand.Index != nil:
-			idx = *cand.Index
-		case !seenZero:
-			idx = 0
-		}
+		idx := candidateIndex(cand.Index, i, seenZero)
 		if idx < 0 {
 			d.losses = llm.AddLoss(d.losses, llm.Loss{Kind: llm.LossDropped, Path: fmt.Sprintf("candidates[%d]", i), Detail: "candidate with negative index"})
 			continue
@@ -495,6 +487,18 @@ func (d *StreamDecoder) decode(c chunk, out []llm.Event) []llm.Event {
 		d.finish = &llm.Finish{Reason: llm.FinishContentFilter, RawReason: c.PromptFeedback.BlockReason}
 	}
 	return out
+}
+
+const protoJSONOmittedIndex = 0
+
+func candidateIndex(listed *int, position int, chunkHasShownCandidateZero bool) int {
+	switch {
+	case listed != nil:
+		return *listed
+	case !chunkHasShownCandidateZero:
+		return protoJSONOmittedIndex
+	}
+	return position
 }
 
 func (d *StreamDecoder) cand(idx int) *candState {

@@ -3,6 +3,7 @@ package sse
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -23,6 +24,7 @@ type Reader struct {
 	r       *bufio.Reader
 	max     int
 	afterCR bool
+	started bool
 }
 
 func NewReader(r io.Reader) *Reader { return &Reader{r: bufio.NewReader(r), max: MaxEvent} }
@@ -34,8 +36,16 @@ func (r *Reader) Next() (Event, error) {
 	size := 0
 	for {
 		line, err := r.readLine(&size)
+		if err == io.EOF && hasData {
+			ev.Data = data.String()
+			return ev, nil
+		}
 		if err != nil {
 			return Event{}, err
+		}
+		if !r.started {
+			r.started = true
+			line = strings.TrimPrefix(line, "\ufeff")
 		}
 		if line == "" {
 			if !hasData {
@@ -115,5 +125,38 @@ func WriteData(w io.Writer, data []byte) error {
 	buf = append(buf, data...)
 	buf = append(buf, "\n\n"...)
 	_, err := w.Write(buf)
+	return err
+}
+
+func ValidName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if !('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '_' || c == '.' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+func WriteJSON(w io.Writer, name string, data []byte) error {
+	if name != "" && !ValidName(name) {
+		return fmt.Errorf("sse: event name %q is not a name", name)
+	}
+	var buf bytes.Buffer
+	buf.Grow(len(data) + len(name) + 16)
+	if name != "" {
+		buf.WriteString("event: ")
+		buf.WriteString(name)
+		buf.WriteByte('\n')
+	}
+	buf.WriteString("data: ")
+	if err := json.Compact(&buf, data); err != nil {
+		return err
+	}
+	buf.WriteString("\n\n")
+	_, err := w.Write(buf.Bytes())
 	return err
 }

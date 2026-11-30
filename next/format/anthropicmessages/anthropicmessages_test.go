@@ -2032,3 +2032,67 @@ func TestDecodeThinkingTokens(t *testing.T) {
 		t.Fatal("missing finish event")
 	})
 }
+
+func strayEvents() []llm.Event {
+	return []llm.Event{
+		{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Model: "m", Format: llm.FormatOpenAIChat}},
+		{Type: llm.EventTextDelta, Index: 3, Delta: "stray"},
+		{Type: llm.EventItemStart, Index: 0, Item: &llm.ItemStart{Kind: llm.ItemMessage}},
+		{Type: llm.EventTextDelta, Index: 0, Delta: "ok"},
+		{Type: llm.EventItemEnd, Index: 0},
+		{Type: llm.EventItemEnd, Index: 5},
+		{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}},
+	}
+}
+
+func wantStrayLosses(t *testing.T, losses []llm.Loss) {
+	t.Helper()
+	paths := map[string]bool{}
+	for _, l := range losses {
+		paths[l.Path] = true
+	}
+	if len(losses) != 2 || !paths["content[3]"] || !paths["content[5]"] {
+		t.Errorf("losses = %+v, want one each for the delta for item 3 and the end of item 5, neither of which started", losses)
+	}
+}
+
+func TestAggregatorReportsEventsForItemsThatNeverStarted(t *testing.T) {
+	a := NewAggregator()
+	for _, ev := range strayEvents() {
+		a.Add(ev)
+	}
+	wantStrayLosses(t, a.Losses())
+	body, err := a.Response()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), `"text":"ok"`) || strings.Contains(string(body), "stray") {
+		t.Errorf("body = %s, want the started block's text only", body)
+	}
+	lossBytes := 0
+	for _, l := range a.Losses() {
+		lossBytes += len(l.Path) + len(l.Detail)
+	}
+	if a.Size() < lossBytes {
+		t.Errorf("Size() = %d, want at least the %d bytes of the losses", a.Size(), lossBytes)
+	}
+}
+
+func TestStreamWriterSkipsEventsForItemsThatNeverStarted(t *testing.T) {
+	var out bytes.Buffer
+	w := NewStreamWriter(&out)
+	for _, ev := range strayEvents() {
+		if err := w.Write(ev); err != nil {
+			t.Fatalf("Write(%s for item %d) = %v, want the stream to go on", ev.Type, ev.Index, err)
+		}
+	}
+	wantStrayLosses(t, w.Losses())
+	for _, want := range []string{"event: message_start", `"text":"ok"`, "event: message_stop"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("stream lacks %q:\n%s", want, out.String())
+		}
+	}
+	if strings.Contains(out.String(), "stray") {
+		t.Errorf("stream carries the stray delta:\n%s", out.String())
+	}
+}
