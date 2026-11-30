@@ -291,10 +291,6 @@ func plural(n int, one, many string) string {
 	return many
 }
 
-var notShipped = map[string]string{
-	legacy.Antigravity: "pluxy does not ship it: build and install it by hand from next/archive/antigravity (its README says how)",
-}
-
 func (c *Core) importNeeds(p *importPlan, imported []legacy.AuthFile) []management.ImportNeed {
 	count := map[string]int{}
 	exts, _ := p.res.Config["extensions"].(map[string]any)
@@ -317,9 +313,6 @@ func (c *Core) importNeeds(p *importPlan, imported []legacy.AuthFile) []manageme
 			continue
 		}
 		why := fmt.Sprintf("%d %s", count[pkg], plural(count[pkg], "account needs it", "accounts need it"))
-		if hint := notShipped[pkg]; hint != "" {
-			why += ", and " + hint
-		}
 		out = append(out, management.ImportNeed{Pick: pkg, Why: why})
 	}
 	return out

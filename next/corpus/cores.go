@@ -372,6 +372,39 @@ var Providers = map[string]Provider{
 			return "kimi", accounts
 		},
 	},
+	"antigravity": {
+		CatalogModels: true,
+		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
+			var accounts []any
+			for i, k := range keys {
+				id := "corpus"
+				if i > 0 {
+					id = fmt.Sprintf("corpus-%d", i+1)
+				}
+				acct := map[string]any{
+					"id":       id,
+					"settings": map[string]any{"base_url": upstreamURL},
+					"credential": map[string]any{"kind": "oauth", "access_token": k, "refresh_token": k + "-refresh",
+						"expires_at": corpusTokenExpiry, "data": map[string]any{"project_id": corpusAntigravityProject}},
+				}
+				if len(models) > 0 {
+					acct["models"] = models
+				}
+				accounts = append(accounts, acct)
+			}
+			return "antigravity", accounts
+		},
+		Aside: func(r *http.Request) (Reply, bool) {
+			if r.URL.Path != "/v1internal:fetchAvailableModels" {
+				return Reply{}, false
+			}
+			return Reply{Status: http.StatusOK, Headers: map[string]string{"Content-Type": "application/json"},
+				Body: json.RawMessage(`{"models":{` +
+					`"gemini-3.8-flash-high":{"displayName":"Gemini 3.8 Flash (High)","maxTokens":1048576,"maxOutputTokens":65536,"supportsThinking":true},` +
+					`"claude-sonnet-5-5-high":{"displayName":"Claude Sonnet 5.5 (High)"},` +
+					`"tab_flash_lite_preview":{"isInternal":true}}}`)}, true
+		},
+	},
 	"meta": {
 		CatalogModels: true,
 		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
@@ -494,6 +527,7 @@ var NewCoreExtensions = map[string]string{
 	"gemini":            "./extensions/gemini",
 	"kimi":              "./extensions/kimi",
 	"meta":              "./extensions/meta",
+	"antigravity":       "./extensions/antigravity",
 	"xai":               "./extensions/xai",
 }
 
@@ -699,6 +733,8 @@ func (l *logBuffer) String() string {
 }
 
 const corpusTokenExpiry = 4102444800
+
+const corpusAntigravityProject = "corpus-project-0001"
 
 type fakeTokens struct {
 	access, id, refresh, accountID, email string

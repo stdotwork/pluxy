@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stdotwork/pluxy/next/archive/antigravity/agtest"
+	"github.com/stdotwork/pluxy/next/extensions/antigravity/agtest"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -52,7 +52,7 @@ func TestQuotaReadsSummaryAndPlan(t *testing.T) {
 		t.Fatalf("requests = %+v, want retrieveUserQuotaSummary and loadCodeAssist", reqs)
 	}
 	for _, r := range reqs {
-		if r.Header.Get("Authorization") != "Bearer "+access || r.Header.Get("User-Agent") != userAgent || r.Header.Get("Content-Type") != "application/json" {
+		if r.Header.Get("Authorization") != "Bearer "+access || r.Header.Get("User-Agent") != userAgentFor(fallbackVersion) || r.Header.Get("Content-Type") != "application/json" {
 			t.Errorf("%s headers = %v, want the bearer token, the Antigravity User-Agent and JSON", r.Path, r.Header)
 		}
 	}

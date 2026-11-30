@@ -1,5 +1,5 @@
 {
-  "description": "Antigravity: a 429 whose ErrorInfo reason is QUOTA_EXHAUSTED is a used-up quota; the client gets the 429.",
+  "description": "Antigravity: a 429 whose ErrorInfo reason is QUOTA_EXHAUSTED is a used-up quota; with no other account the client gets the final usage-limit reply naming the reset.",
   "source": ["core/internal/runtime/executor/antigravity_executor_credits.go"],
   "client": {
     "path": "/v1/chat/completions",
@@ -26,31 +26,37 @@
       }
     }
   ],
-  "volatile": ["client.body.created","client.events[*].data.created","upstream[*].body.requestId"],
+  "volatile": ["client.body.created","client.events[*].data.created","upstream[*].body.requestId","client.body.error.resets_at"],
   "exceptions": [
     {
-      "path": "client.body.error.code",
+      "path": "client.body.error",
       "kind": "intended",
-      "reason": "The new core answers the client with its own format's error body for a Gemini error, error.code holding Gemini's status (RESOURCE_EXHAUSTED); today's core passes Google's error envelope through.",
-      "want": "RESOURCE_EXHAUSTED"
+      "reason": "When every account for the request is out of quota until a reset the upstream named more than 5 minutes away, the new core sends the final usage-limit reply (quota_response_mode usage-limit, the default): a 429 with type usage_limit_reached, the reset, retryable false and X-Should-Retry false, and no Retry-After, so the client stops until then; today's core passes Google's error envelope through with Retry-After.",
+      "want": {
+        "code": "model_cooldown",
+        "last_upstream_error": "429: You have exhausted your capacity on this model. Your quota will reset after 3h0m0s.",
+        "message": "All credentials for model gemini-3.8-flash-high are cooling down via provider antigravity (last error: 429: You have exhausted your capacity on this model. Your quota will reset after 3h0m0s.)",
+        "model": "gemini-3.8-flash-high",
+        "pluxy": "(volatile)",
+        "provider": "antigravity",
+        "reset_seconds": 10800,
+        "reset_time": "3h0m0s",
+        "resets_at": "(volatile)",
+        "retryable": false,
+        "type": "usage_limit_reached"
+      }
     },
     {
-      "path": "client.body.error.status",
+      "path": "client.headers.Retry-After",
       "kind": "intended",
-      "reason": "The new core answers the client with its own format's error body for a Gemini error, error.code holding Gemini's status (RESOURCE_EXHAUSTED); today's core passes Google's error envelope through.",
+      "reason": "When every account for the request is out of quota until a reset the upstream named more than 5 minutes away, the new core sends the final usage-limit reply (quota_response_mode usage-limit, the default): a 429 with type usage_limit_reached, the reset, retryable false and X-Should-Retry false, and no Retry-After, so the client stops until then; today's core passes Google's error envelope through with Retry-After.",
       "absent": true
     },
     {
-      "path": "client.body.error.details",
+      "path": "client.headers.X-Should-Retry",
       "kind": "intended",
-      "reason": "The new core answers the client with its own format's error body for a Gemini error, error.code holding Gemini's status (RESOURCE_EXHAUSTED); today's core passes Google's error envelope through.",
-      "absent": true
-    },
-    {
-      "path": "client.body.error.type",
-      "kind": "intended",
-      "reason": "The new core answers the client with its own format's error body for a Gemini error, error.code holding Gemini's status (RESOURCE_EXHAUSTED); today's core passes Google's error envelope through. A used-up quota is a rate_limit_error to an OpenAI client, as OpenAI reports one.",
-      "want": "rate_limit_error"
+      "reason": "When every account for the request is out of quota until a reset the upstream named more than 5 minutes away, the new core sends the final usage-limit reply (quota_response_mode usage-limit, the default): a 429 with type usage_limit_reached, the reset, retryable false and X-Should-Retry false, and no Retry-After, so the client stops until then; today's core passes Google's error envelope through with Retry-After.",
+      "want": "false"
     }
   ],
   "recorded_old_core": {

@@ -143,6 +143,7 @@ var payloadChannels = map[string]struct{ channel, root string }{
 	"pluxy/kimi":              {"kimi", ""},
 	"pluxy/xai":               {"xai", ""},
 	"pluxy/meta":              {"meta", ""},
+	"pluxy/antigravity":       {"antigravity", "request"},
 }
 
 func TestPayloadEveryExtension(t *testing.T) {

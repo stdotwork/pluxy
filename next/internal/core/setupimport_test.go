@@ -124,7 +124,7 @@ claude-api-key:
 			}
 		}
 		wantNeeds := []management.ImportNeed{
-			{Pick: "pluxy/antigravity", Why: "1 account needs it, and pluxy does not ship it: build and install it by hand from next/archive/antigravity (its README says how)"},
+			{Pick: "pluxy/antigravity", Why: "1 account needs it"},
 			{Pick: "pluxy/claude", Why: "2 accounts need it"},
 		}
 		if !reflect.DeepEqual(rep.Needs, wantNeeds) {

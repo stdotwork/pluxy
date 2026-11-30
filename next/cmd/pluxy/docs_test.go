@@ -250,7 +250,7 @@ var undocumentedEnv = map[string]string{
 	"PLUXY_TEST_CHECK_INTERVAL_MS": "",
 }
 
-var envScanSkip = []string{".git", "node_modules", "target", "dist", ".private", "archive"}
+var envScanSkip = []string{".git", "node_modules", "target", "dist", ".private"}
 var envScanExt = []string{".go", ".rs", ".ts", ".tsx", ".js", ".mjs", ".cjs", ".yml", ".yaml"}
 
 var shippedEnvDirs = []string{"next/cmd", "next/internal", "next/sdk", "next/extensions"}
