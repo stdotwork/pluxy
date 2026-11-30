@@ -170,7 +170,7 @@ func (h *held) redactor() (*protocol.Redactor, bool) {
 
 func (e *Extension) holdAccount(a protocol.Account) []*protocol.Credential {
 	e.held.add(a.ID, a.Credential)
-	return []*protocol.Credential{a.Credential, e.holdSettings(a)}
+	return append([]*protocol.Credential{a.Credential, e.holdSettings(a)}, e.held.packageSecrets()...)
 }
 
 func (e *Extension) holdSettings(a protocol.Account) *protocol.Credential {
