@@ -813,7 +813,7 @@ func errorFields(e *llm.Error) obj {
 	if u := e.UsageLimit; u != nil {
 		o := obj{"type": "rate_limit_error",
 			"message":   fmt.Sprintf("%s (reset after %s)", u.Message(), u.ResetAfter()),
-			"resets_at": u.ResetsAt.Unix(), "retryable": false}
+			"resets_at": u.ResetsAt.Unix(), "reset_seconds": int64(u.ResetAfter().Seconds()), "retryable": false}
 		e.Pluxy(o)
 		return obj{"type": "error", "error": o}
 	}
@@ -840,6 +840,7 @@ func errorFields(e *llm.Error) obj {
 	if details != nil {
 		o["details"] = details
 	}
+	e.QuotaReset(o)
 	e.Pluxy(o)
 	return out
 }

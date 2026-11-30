@@ -71,8 +71,8 @@ mod linux {
     use std::time::{Duration, Instant};
 
     use gio::glib::variant::{Handle, ObjectPath};
-    use gio::glib::{timeout_future, MainContext, ToVariant, Variant, VariantTy};
-    use gio::prelude::UnixFDListExtManual;
+    use gio::glib::{timeout_future, MainContext, Variant, VariantTy};
+    use gio::prelude::{ToVariant, UnixFDListExtManual};
     use gio::{
         bus_get_sync, BusType, Cancellable, DBusCallFlags, DBusConnection, DBusMessage,
         DBusMessageType, DBusNodeInfo, DBusSendMessageFlags, UnixFDList,
@@ -427,13 +427,11 @@ mod linux {
             .lookup_interface(ITEM)
             .ok_or("the item interface is missing")?;
         let counted = Arc::clone(&reads);
-        conn.register_object(
-            ITEM_PATH,
-            &interface,
-            |_, _, _, _, _, _, call| {
+        conn.register_object(ITEM_PATH, &interface)
+            .method_call(|_, _, _, _, _, _, call| {
                 call.return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", "no methods")
-            },
-            move |_, _, _, _, property| {
+            })
+            .property(move |_, _, _, _, property| {
                 counted.fetch_add(1, Ordering::SeqCst);
                 match property {
                     "Category" => "ApplicationStatus".to_variant(),
@@ -447,10 +445,9 @@ mod linux {
                     "ItemIsMenu" => false.to_variant(),
                     _ => ().to_variant(),
                 }
-            },
-            |_, _, _, _, _, _| false,
-        )
-        .map_err(|e| format!("cannot export the item: {}", e.message()))?;
+            })
+            .build()
+            .map_err(|e| format!("cannot export the item: {}", e.message()))?;
 
         let name = format!("{ITEM}-{}-1", std::process::id());
         let (granted,) = bus_call(
