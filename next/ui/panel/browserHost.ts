@@ -50,14 +50,19 @@ export function browserHost(options?: { heard?: (answered: boolean) => void }): 
   let key = read(session, KEY) ?? read(local, KEY);
   let remember = read(session, KEY) === null && read(local, KEY) !== null;
   let rejectedKey: string | undefined;
+  const keyWatchers = new Set<() => void>();
+  function useKey(candidate: string) {
+    key = candidate;
+    for (const watcher of [...keyWatchers]) watcher();
+  }
   window.addEventListener("storage", (event) => {
     if (remember && event.storageArea === local && event.key === KEY && event.newValue) {
-      key = event.newValue;
+      useKey(event.newValue);
     }
   });
 
   function keep(candidate: string) {
-    key = candidate;
+    useKey(candidate);
     rejectedKey = undefined;
     write(remember ? local : session, KEY, candidate);
     write(remember ? session : local, KEY, null);
@@ -101,6 +106,24 @@ export function browserHost(options?: { heard?: (answered: boolean) => void }): 
     return resp.ok ? { status: resp.status, body: json as T } : { status: resp.status, error: err };
   }
 
+  function keyOtherThan(rejected: string | null, signal: AbortSignal): Promise<boolean> {
+    return new Promise((resolve) => {
+      const settle = (changed: boolean) => {
+        keyWatchers.delete(watcher);
+        signal.removeEventListener("abort", aborted);
+        resolve(changed);
+      };
+      const watcher = () => {
+        if (key !== null && key !== rejected) settle(true);
+      };
+      const aborted = () => settle(false);
+      if (signal.aborted) return resolve(false);
+      keyWatchers.add(watcher);
+      signal.addEventListener("abort", aborted);
+      watcher();
+    });
+  }
+
   async function follow(
     types: readonly string[],
     on: (event: CoreEvent) => void,
@@ -135,7 +158,8 @@ export function browserHost(options?: { heard?: (answered: boolean) => void }): 
     if (resp.status === 401) {
       rejectedKey = usedKey ?? undefined;
       await resp.body?.cancel().catch(() => {});
-      return ended("unauthorized");
+      if (await keyOtherThan(usedKey, signal)) ended("key_changed");
+      return;
     }
     if (resp.status === 404 || !resp.ok || !resp.body) {
       await resp.body?.cancel().catch(() => {});

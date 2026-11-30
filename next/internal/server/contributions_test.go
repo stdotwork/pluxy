@@ -204,22 +204,31 @@ func TestTheReplyTapSeesEveryEvent(t *testing.T) {
 	}
 }
 
-func TestAChangedRequestLeavesTheNativeBodyBehind(t *testing.T) {
+func TestAChangedRequestIsSentAsChanged(t *testing.T) {
 	step := &editStep{cap: 123}
 	h, seen, _ := contributionsHandler(t, step)
-	if w := postEndpoint(h, "/v1/chat/completions", chatBody, nil); w.Code != http.StatusOK {
+	body := `{"model":"m","max_tokens":8,"messages":[{"role":"user","content":"hi"}]}`
+	headers := map[string]string{"anthropic-version": "2023-06-01", "anthropic-beta": "beta-x"}
+	if w := postEndpoint(h, "/v1/messages", body, headers); w.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", w.Code, w.Body)
 	}
 	req := seen.last(t)
-	if req.Native != nil || req.Options.MaxOutputTokens == nil || *req.Options.MaxOutputTokens != 123 || len(req.Items) == 0 {
-		t.Fatalf("a changed request reached the extension as native %+v, max tokens %v, %d items", req.Native, req.Options.MaxOutputTokens, len(req.Items))
+	switch {
+	case req.Native == nil:
+		t.Fatal("a changed request lost its native format and headers")
+	case req.Native.Format != llm.FormatAnthropicMessages || req.Native.Headers["anthropic-beta"] != "beta-x":
+		t.Fatalf("native format %q, headers %v", req.Native.Format, req.Native.Headers)
+	case !bytes.Contains(req.Native.Body, []byte(`"max_tokens":123`)):
+		t.Fatalf("the native body does not carry the change: %s", req.Native.Body)
+	case req.Native.IsParsed() || len(req.Items) == 0:
+		t.Fatal("the changed request could still be sent as a body for the extension to parse again")
 	}
 	step.cap = 0
-	if w := postEndpoint(h, "/v1/chat/completions", chatBody, nil); w.Code != http.StatusOK {
+	if w := postEndpoint(h, "/v1/messages", body, headers); w.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", w.Code, w.Body)
 	}
-	if seen.last(t).Native == nil {
-		t.Fatal("an unchanged request lost its native body")
+	if n := seen.last(t).Native; n == nil || !bytes.Equal(n.Body, []byte(body)) || !n.IsParsed() {
+		t.Fatalf("an unchanged request did not keep the client's body: %+v", n)
 	}
 }
 
