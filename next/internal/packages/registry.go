@@ -23,10 +23,11 @@ import (
 const IndexVersion = 0
 
 const (
-	maxIndex       = 8 << 20
-	maxUnpacked    = 512 << 20
-	maxEntries     = 10000
-	maxArchiveSize = maxUnpacked
+	maxIndex         = 8 << 20
+	maxUnpacked      = 512 << 20
+	maxEntries       = 10000
+	tarEntryOverhead = 4 << 10
+	maxArchiveSize   = maxUnpacked
 )
 
 var (

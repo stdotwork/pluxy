@@ -8,13 +8,28 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
+const installTimeout = 15 * time.Minute
+
+func withInstallTimeout(c *management.Client) *management.Client {
+	if c.HTTP == nil || c.HTTP.Timeout == 0 || c.HTTP.Timeout >= installTimeout {
+		return c
+	}
+	h := *c.HTTP
+	h.Timeout = installTimeout
+	longer := *c
+	longer.HTTP = &h
+	return &longer
+}
+
 func runExtInstall(x *invocation) error {
+	x.client = withInstallTimeout(x.client)
 	arg, named := x.args[0], ""
 	if len(x.args) > 1 {
 		named = x.args[1]
@@ -68,12 +83,14 @@ func runExtInstall(x *invocation) error {
 }
 
 func isPathArg(arg string) bool {
-	if filepath.IsAbs(arg) || strings.HasPrefix(arg, ".") || strings.HasPrefix(arg, "~") ||
-		strings.HasSuffix(arg, ".tar.gz") || strings.HasSuffix(arg, ".tgz") {
+	if filepath.IsAbs(arg) || strings.HasPrefix(arg, ".") || strings.HasPrefix(arg, "~") {
 		return true
 	}
-	id, _, _ := strings.Cut(arg, "@")
-	return !host.ValidID(id)
+	if id, _, _ := strings.Cut(arg, "@"); !host.ValidID(id) {
+		return true
+	}
+	_, err := os.Stat(arg)
+	return err == nil
 }
 
 func installPath(x *invocation, arg, named string, req management.InstallRequest, withVersion func(string) (string, error)) error {
