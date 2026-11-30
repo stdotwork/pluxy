@@ -620,9 +620,6 @@ func (s *State) quotaOut(a *Account, model string, now time.Time) (until time.Ti
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	keys := keysFor(a, model)
-	if b, ok := s.quotaLast(keys[:1], now); ok {
-		return b.until, b.window, b.reason, true
-	}
 	if b, ok := s.quotaLast(keys[:], now); ok {
 		return b.until, b.window, b.reason, true
 	}
@@ -638,7 +635,7 @@ func (s *State) quotaLast(keys []scopeKey, now time.Time) (last block, ok bool) 
 		}
 		for i, b := range st.blocks {
 			switch {
-			case !b.until.After(now):
+			case !b.live(now):
 			case i == kindIndex(blockQuota) && b.told:
 				if b.until.After(last.until) {
 					last = b

@@ -14,7 +14,7 @@ const ARMED: Duration = Duration::from_millis(1300);
 
 pub(crate) fn run(app: &AppHandle, main: &Webview) -> Result<(), String> {
     let step = |name: &str, r: Result<(), String>| r.map_err(|e| format!("core alias {name}: {e}"));
-    let caller = app.state::<App>().conn.lock().unwrap().caller();
+    let caller = app.state::<App>().conn.grab().caller();
     let served = |name: &str| -> Option<Vec<Value>> {
         caller.call("GET", "/models", None).body?["models"]
             .as_array()?
