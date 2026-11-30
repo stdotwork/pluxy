@@ -66,11 +66,11 @@ func ReadAuthDir(dir string, opts ImportOptions, now time.Time) ([]AuthFile, []S
 	if err != nil {
 		return nil, nil, err
 	}
-	return readAuthFiles(files, func(name string) ([]byte, error) { return readLimited(filepath.Join(dir, name)) }, opts, now)
+	return ReadAuthFiles(files, func(name string) ([]byte, error) { return readLimited(filepath.Join(dir, name)) }, opts, now)
 }
 
 func ReadAuthFile(name string, b []byte, opts ImportOptions, now time.Time) ([]AuthFile, []Skipped) {
-	files, skipped, _ := readAuthFiles([]string{name}, func(string) ([]byte, error) {
+	files, skipped, _ := ReadAuthFiles([]string{name}, func(string) ([]byte, error) {
 		if len(b) > MaxAuthFile {
 			return nil, errTooLarge
 		}
@@ -79,7 +79,7 @@ func ReadAuthFile(name string, b []byte, opts ImportOptions, now time.Time) ([]A
 	return files, skipped
 }
 
-func readAuthFiles(files []string, read func(name string) ([]byte, error), opts ImportOptions, now time.Time) ([]AuthFile, []Skipped, error) {
+func ReadAuthFiles(files []string, read func(name string) ([]byte, error), opts ImportOptions, now time.Time) ([]AuthFile, []Skipped, error) {
 	var out, siwcs []AuthFile
 	var skipped []Skipped
 	for _, name := range files {

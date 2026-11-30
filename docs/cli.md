@@ -206,6 +206,25 @@ Bring a CLIProxyAPI setup (its config.yaml and auth folder) across and print wha
 | `--auth-dir <value>` | the auth folder (default: the config's oauth.auth-dir) |
 | `--dry-run` | report what the import would do, and write nothing |
 
+### `pluxy switch cpa [config.yaml]`
+
+Move from CLIProxyAPI to pluxy: import its setup, stop it, and answer on its address so the tools set up for it keep working (without a file named, the setup pluxy setup found). It shows the plan and asks first unless `--yes` is given.
+
+| Flag | What it does |
+| --- | --- |
+| `--auth-dir <value>` | the auth folder (default: the config's oauth.auth-dir) |
+| `--dry-run` | say what the switch would do, and change nothing |
+| `--yes` | switch without asking |
+
+### `pluxy switch back`
+
+Undo `pluxy switch cpa`: hand the sign-ins back to CLIProxyAPI, move pluxy to its old address and start CLIProxyAPI again.
+
+| Flag | What it does |
+| --- | --- |
+| `--dry-run` | say what switching back would do, and change nothing |
+| `--yes` | switch back without asking |
+
 ### `pluxy client show <tool>`
 
 Print what to paste into a client tool's config to point it at core.
