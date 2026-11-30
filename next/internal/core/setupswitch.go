@@ -218,7 +218,11 @@ func (c *Core) SwitchFromCPA(ctx context.Context, req management.SwitchRequest) 
 			return management.SwitchReport{}, &editError{http.StatusBadRequest, "invalid_request", err.Error()}
 		}
 	}
-	imp, err := c.ImportCPA(management.SetupImportRequest{Config: path, AuthDir: authDir, DryRun: req.DryRun})
+	answers := setup.Address
+	if c.boundFor(setup.Address) == "" && c.boundOnPort(setup.Address) != "" {
+		answers, _ = c.setupCoreTarget()
+	}
+	imp, err := c.importCPA(management.SetupImportRequest{Config: path, AuthDir: authDir, DryRun: req.DryRun}, answers)
 	if err != nil {
 		return management.SwitchReport{}, err
 	}
@@ -276,6 +280,10 @@ func (c *Core) SwitchFromCPA(ctx context.Context, req management.SwitchRequest) 
 	take := "answer on " + displayAddress(setup.Address)
 	if c.boundFor(setup.Address) != "" {
 		run.step(take, management.SwitchStepSkipped, "pluxy already answers there")
+	} else if held := c.boundOnPort(setup.Address); held != "" {
+		run.step(take, management.SwitchStepSkipped, "pluxy already answers on port "+portOf(held)+" of "+displayAddress(held))
+		run.rep.Address = before
+		run.rep.Advice = append(run.rep.Advice, "CLIProxyAPI answered on "+displayAddress(setup.Address)+"; pluxy answers on "+before+", so tools on this computer keep working. For tools on other computers, set \"listen\": \""+setup.Address+"\" in pluxy's config file and restart pluxy.")
 	} else if run.dry {
 		run.step(take, management.SwitchStepWould, "where CLIProxyAPI answered, so tools set up for it reach pluxy")
 	} else {
@@ -303,13 +311,13 @@ func (c *Core) SwitchFromCPA(ctx context.Context, req management.SwitchRequest) 
 
 	if !run.dry {
 		rec := &switchRecord{Format: switchFileFormat, At: time.Now().UTC(), Config: path, AuthDir: authDir,
-			Address: setup.Address, Before: before, CPA: started, Accounts: c.sharedLogins(setup.AuthDir)}
+			Address: run.rep.Address, Before: before, CPA: started, Accounts: c.sharedLogins(authDir)}
 		if err := c.saveSwitch(rec); err != nil {
 			return run.fail("record the switch", err), nil
 		}
 		run.rep.Done = true
 	}
-	run.rep.Advice = c.switchAdvice(setup, runner)
+	run.rep.Advice = append(run.rep.Advice, c.switchAdvice(setup, runner, run.rep.Address)...)
 	return run.rep, nil
 }
 
@@ -428,9 +436,9 @@ func (c *Core) saveTurnedOff(ids []string) error {
 }
 
 func (c *Core) moveOff(rec *switchRecord) (string, error) {
-	old := c.boundFor(rec.Address)
+	old := c.boundOnPort(rec.Address)
 	to, added := rec.Before, ""
-	if sameAddress(rec.Before, rec.Address) {
+	if samePort(rec.Before, rec.Address) {
 		host, _, _ := net.SplitHostPort(rec.Before)
 		if host == "" || host == "0.0.0.0" || host == "::" {
 			host = "127.0.0.1"
@@ -485,7 +493,7 @@ func (c *Core) startCPAAgain(ctx context.Context, run *switchRun, s cpaStart) {
 }
 
 func (c *Core) checkAddressFree(addr string, runner *cpa.Runner) error {
-	if runner != nil || c.listeners != nil && c.boundFor(addr) != "" {
+	if runner != nil || c.listeners != nil && c.boundOnPort(addr) != "" {
 		return nil
 	}
 	ln, err := net.Listen("tcp", addr)
@@ -544,6 +552,33 @@ func displayAddress(a string) string {
 		return "port " + port + " on every network address"
 	}
 	return a
+}
+
+func (c *Core) boundOnPort(addr string) string {
+	if b := c.boundFor(addr); b != "" {
+		return b
+	}
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return ""
+	}
+	for _, b := range c.listeners.Addrs() {
+		if _, p, err := net.SplitHostPort(b); err == nil && p == port {
+			return b
+		}
+	}
+	return ""
+}
+
+func portOf(addr string) string {
+	_, port, _ := net.SplitHostPort(addr)
+	return port
+}
+
+func samePort(a, b string) bool {
+	_, pa, errA := net.SplitHostPort(a)
+	_, pb, errB := net.SplitHostPort(b)
+	return errA == nil && errB == nil && pa == pb
 }
 
 func sameAddress(a, b string) bool {
@@ -611,12 +646,12 @@ func describeStart(s cpaStart) string {
 	return strings.Join(append([]string{s.Exe}, s.Args...), " ") + " in " + s.Cwd
 }
 
-func (c *Core) switchAdvice(s cpa.Setup, r *cpa.Runner) []string {
+func (c *Core) switchAdvice(s cpa.Setup, r *cpa.Runner, answers string) []string {
 	var out []string
 	if r != nil && r.App != "" {
 		out = append(out, r.App+" starts CLIProxyAPI again when it opens. Turn off its start at login, or quit it, so it does not try to take "+displayAddress(s.Address)+" back.")
 	}
-	if host, _, err := net.SplitHostPort(s.Address); err == nil && !server.IsLoopbackHost(host) {
+	if host, _, err := net.SplitHostPort(answers); err == nil && answers == s.Address && !server.IsLoopbackHost(host) {
 		out = append(out, "pluxy answers on "+displayAddress(s.Address)+" as CLIProxyAPI did, so tools on other computers keep working with the client keys they used.")
 	}
 	if !c.runsAsService() {
