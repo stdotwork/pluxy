@@ -66,7 +66,7 @@ test("the first Tab stop is a link that skips to the main content", async ({ pag
   expect(await page.evaluate(() => document.activeElement?.closest("main") !== null)).toBe(true);
 });
 
-test("Tab goes through the frame in reading order: the places, the extension pages, the core's row, Settings, the header, then the page", async ({
+test("Tab goes through the frame in reading order: the places, the extension pages, the core's row, Settings, the sidebar's width, the header, then the page", async ({
   page,
 }) => {
   await openPanel(page, core, "/panel/#/accounts");
@@ -98,6 +98,7 @@ test("Tab goes through the frame in reading order: the places, the extension pag
     "Hostile",
     `Running, ${host}`,
     "Settings",
+    "Sidebar width",
     "Add an account",
   ]);
   expect(await page.evaluate(() => document.activeElement?.closest("main") !== null)).toBe(true);

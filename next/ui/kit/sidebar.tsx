@@ -42,9 +42,7 @@ function Entry(props: { link: NavLink; icons: boolean }) {
   const body = (
     <>
       {link.mark ? (
-        <span class="icon sb-glyph" aria-hidden="true">
-          {link.mark}
-        </span>
+        <span class="icon sb-glyph" aria-hidden="true" data-mark={link.mark} />
       ) : (
         <Icon name={link.icon} />
       )}
