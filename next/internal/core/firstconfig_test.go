@@ -26,8 +26,8 @@ func TestWriteFirstConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Listen != fc.Listen || len(cfg.ClientKeys) != 1 || cfg.ManagementKey == "" || cfg.ManagementKey == cfg.ClientKeys[0] {
-		t.Errorf("config: listen %s, client keys %d, management key set %v", cfg.Listen, len(cfg.ClientKeys), cfg.ManagementKey != "")
+	if cfg.Listen != fc.Listen || len(cfg.ClientKeys) != 1 || cfg.ManagementKey == "" || cfg.ManagementKey == cfg.ClientKeys[0] || cfg.ManagementAllowRemote {
+		t.Errorf("config: listen %s, client keys %d, management key set %v, remote management %v", cfg.Listen, len(cfg.ClientKeys), cfg.ManagementKey != "", cfg.ManagementAllowRemote)
 	}
 	info, err := os.Stat(path)
 	if err != nil {
@@ -76,5 +76,20 @@ func TestPickPortFallsBackWhenTaken(t *testing.T) {
 	}
 	if got, err := pickPort(18556, free); err != nil || got != 18556 {
 		t.Errorf("a chosen port: picked %d, %v; want 18556", got, err)
+	}
+}
+
+func TestWriteFirstConfigOnEveryAddress(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	fc, err := WriteFirstConfigOn(path, "0.0.0.0", 8400)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := server.LoadConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fc.Listen != "0.0.0.0:8400" || cfg.Listen != "0.0.0.0:8400" || !cfg.ManagementAllowRemote {
+		t.Errorf("wrote %+v: listen %s, remote management %v", fc, cfg.Listen, cfg.ManagementAllowRemote)
 	}
 }

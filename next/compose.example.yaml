@@ -1,12 +1,8 @@
 # An example for running pluxy with Docker Compose. Copy it to compose.yaml, then:
 #
 #   docker compose up -d
-#
-# ./config must hold config.json with "listen": "0.0.0.0:8400" (the health check and the port
-# mapping use 8400) and "management_allow_remote": true (requests arrive through Docker's
-# network), and be writable by user 65532, the user the image runs as: chown -R 65532:65532 config
 services:
-  pluxy:
+  core:
     image: ghcr.io/stdotwork/pluxy:latest
     # To run a build of this folder instead of a published image:
     # build: .
@@ -16,7 +12,7 @@ services:
       # front of it or turn on tls.enable first.
       - "127.0.0.1:8400:8400"
     volumes:
-      - ./config:/config
+      - pluxy-config:/config
     # pluxy keeps its files in /config; /tmp is for its extensions' sockets and scratch files.
     read_only: true
     tmpfs:
@@ -25,3 +21,5 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+volumes:
+  pluxy-config:
