@@ -1,5 +1,5 @@
 {
-  "description": "Without quota-response-mode (retryable, the default), every account out of quota gives the retryable replies: the upstream's refusal on the request that used up the last account, and the cooldown reply with Retry-After on the next.",
+  "description": "With quota-response-mode retryable (the old core's default, which it ran without the setting; the new core's default is usage-limit), every account out of quota gives the retryable replies: the upstream's refusal on the request that used up the last account, and the cooldown reply with Retry-After on the next.",
   "source": [
     "core/sdk/cliproxy/auth/usage_limit_refusal.go",
     "core/sdk/cliproxy/auth/selector.go",
@@ -118,6 +118,7 @@
   "accounts": 2,
   "label_accounts": true,
   "old_core": {"config":{"routing":{"cooldown":{"disable-cooling":false}}}},
+  "new_core": {"config":{"routing":{"quota_response_mode":"retryable"}}},
   "volatile": [
     "client.body.error.resets_at",
     "then[*].body.error.resets_at",
