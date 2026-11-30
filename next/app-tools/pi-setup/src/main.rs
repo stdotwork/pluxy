@@ -3,6 +3,7 @@ mod pi;
 
 use pi::{PiMerge, Settings};
 use pluxy_program::{run, Call, Error, Handler};
+use pluxy_secret::Secret;
 use pluxy_transactions::{
     backup_call, data_dir, json_leaves, sha256_of, Folder, Id, Pin, Selection, Target,
     Transactions, Vault,
@@ -272,7 +273,7 @@ fn settings(input: &Value, key: &str) -> Result<Settings, Error> {
     }
     Ok(Settings {
         base_url: pi::base_url_of(base),
-        key: key.to_string(),
+        key: Secret::new(key),
         model: model.to_string(),
     })
 }
@@ -599,7 +600,7 @@ impl Handler for Pi {
         }
         if call.op.starts_with("backup-") {
             let tx = Transactions::new(call, data_dir()?);
-            if let Some(r) = backup_call(call, &tx, SET, &json_leaves) {
+            if let Some(r) = backup_call(call, &tx, SET, &|_, b| json_leaves(b)) {
                 return r;
             }
         }

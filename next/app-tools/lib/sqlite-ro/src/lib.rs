@@ -50,10 +50,15 @@ impl std::ops::Deref for Db {
     }
 }
 
+#[cfg(any(windows, target_os = "macos"))]
+type Held = pluxy_files::Lock;
+
+#[cfg(not(any(windows, target_os = "macos")))]
+type Held = pluxy_files::DirLock;
+
 struct Copy {
     dir: PathBuf,
-    #[cfg(any(windows, target_os = "macos"))]
-    _lock: pluxy_files::Lock,
+    _lock: Held,
 }
 
 impl Drop for Copy {
@@ -69,7 +74,7 @@ fn lock_path(root: &Path, name: &str) -> PathBuf {
 
 struct CopyRoot {
     dir: PathBuf,
-    own: bool,
+    unpruned: Option<PathBuf>,
 }
 
 pub fn open_read_only(path: &Path) -> Result<Db, Error> {
@@ -115,20 +120,33 @@ fn copy_root() -> CopyRoot {
     match std::env::var_os("PLUXY_TOOL_DATA_DIR").filter(|d| !d.is_empty()) {
         Some(d) => CopyRoot {
             dir: PathBuf::from(d).join("tmp"),
-            own: true,
+            unpruned: None,
         },
         None => CopyRoot {
-            dir: std::env::temp_dir(),
-            own: false,
+            dir: std::env::temp_dir().join(temp_folder_name()),
+            unpruned: Some(std::env::temp_dir()),
         },
     }
+}
+
+#[cfg(unix)]
+fn temp_folder_name() -> String {
+    format!("pluxy-sqlite-ro-{}", unsafe { libc::geteuid() })
+}
+
+#[cfg(not(unix))]
+fn temp_folder_name() -> String {
+    "pluxy-sqlite-ro".into()
 }
 
 fn private_copy(db: &Path, wal: &Path, root: &CopyRoot) -> std::io::Result<Copy> {
     let mut db_source = open_regular(db)?;
     let mut wal_source = open_regular(wal)?;
-    prepare_root(root)?;
-    let copy = new_copy(&root.dir)?;
+    let copy = match (prepare_root(root), &root.unpruned) {
+        (Ok(()), _) => new_copy(&root.dir)?,
+        (Err(_), Some(shared)) => new_copy(shared)?,
+        (Err(e), None) => return Err(e),
+    };
     for (source, name) in [(&mut db_source, "db"), (&mut wal_source, "db-wal")] {
         let mut dest = pluxy_files::create_new_private(&copy.dir.join(name))?;
         std::io::copy(source, &mut dest)?;
@@ -136,17 +154,37 @@ fn private_copy(db: &Path, wal: &Path, root: &CopyRoot) -> std::io::Result<Copy>
     Ok(copy)
 }
 
-fn new_copy(root: &Path) -> std::io::Result<Copy> {
-    use std::io::ErrorKind::AlreadyExists;
+fn next_name() -> String {
     use std::sync::atomic::{AtomicU64, Ordering};
     static N: AtomicU64 = AtomicU64::new(0);
+    format!(
+        "wal-{}-{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::SeqCst)
+    )
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn new_copy(root: &Path) -> std::io::Result<Copy> {
+    use std::io::ErrorKind::AlreadyExists;
     loop {
-        let name = format!(
-            "wal-{}-{}",
-            std::process::id(),
-            N.fetch_add(1, Ordering::SeqCst)
-        );
-        #[cfg(any(windows, target_os = "macos"))]
+        let dir = root.join(next_name());
+        match pluxy_files::create_private_dir(&dir) {
+            Ok(()) => {}
+            Err(e) if e.kind() == AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+        if let Some(lock) = pluxy_files::lock_dir(&dir)? {
+            return Ok(Copy { dir, _lock: lock });
+        }
+    }
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn new_copy(root: &Path) -> std::io::Result<Copy> {
+    use std::io::ErrorKind::AlreadyExists;
+    loop {
+        let name = next_name();
         let lock = match pluxy_files::create_locked(&lock_path(root, &name)) {
             Ok(lock) => lock,
             Err(e) if e.kind() == AlreadyExists => continue,
@@ -154,13 +192,7 @@ fn new_copy(root: &Path) -> std::io::Result<Copy> {
         };
         let dir = root.join(&name);
         match pluxy_files::create_private_dir(&dir) {
-            Ok(()) => {
-                return Ok(Copy {
-                    dir,
-                    #[cfg(any(windows, target_os = "macos"))]
-                    _lock: lock,
-                })
-            }
+            Ok(()) => return Ok(Copy { dir, _lock: lock }),
             Err(e) if e.kind() == AlreadyExists => continue,
             Err(e) => return Err(e),
         }
@@ -169,11 +201,9 @@ fn new_copy(root: &Path) -> std::io::Result<Copy> {
 
 fn prepare_root(root: &CopyRoot) -> std::io::Result<()> {
     use std::io::{Error as IoError, ErrorKind};
-    if !root.own {
-        return pluxy_files::create_private_dir_all(&root.dir);
-    }
+    let dir: PathBuf = root.dir.components().collect();
     let check = || -> std::io::Result<fs::Metadata> {
-        let m = fs::symlink_metadata(&root.dir)?;
+        let m = fs::symlink_metadata(&dir)?;
         if m.file_type().is_symlink() {
             return Err(IoError::new(
                 ErrorKind::InvalidInput,
@@ -190,15 +220,15 @@ fn prepare_root(root: &CopyRoot) -> std::io::Result<()> {
     };
     match check() {
         Err(e) if e.kind() == ErrorKind::NotFound => {
-            pluxy_files::create_private_dir_all(&root.dir)?;
+            pluxy_files::create_dir_all_private_on_unix(&dir)?;
             check()?
         }
         other => other?,
     };
-    if !pluxy_files::is_private(&root.dir)? {
-        pluxy_files::make_private(&root.dir)?;
+    if !pluxy_files::is_private(&dir)? {
+        pluxy_files::make_private(&dir)?;
     }
-    prune(&root.dir);
+    prune(&dir);
     Ok(())
 }
 
@@ -208,10 +238,11 @@ fn prune(root: &Path) {
         return;
     };
     for e in entries.flatten() {
-        let pid = e.file_name().to_str().and_then(copy_pid);
-        if let Some(pid) = pid {
-            if e.file_type().is_ok_and(|t| t.is_dir()) && stale(pid) {
+        let named_like_a_copy = e.file_name().to_str().is_some_and(is_copy_name);
+        if named_like_a_copy && e.file_type().is_ok_and(|t| t.is_dir()) {
+            if let Ok(Some(held)) = pluxy_files::lock_dir(&e.path()) {
                 let _ = fs::remove_dir_all(e.path());
+                drop(held);
             }
         }
     }
@@ -235,7 +266,7 @@ fn prune(root: &Path) {
             None if kind.is_dir() => &file_name,
             _ => continue,
         };
-        if copy_pid(name).is_none() {
+        if !is_copy_name(name) {
             continue;
         }
         let lock = lock_path(root, name);
@@ -254,19 +285,12 @@ fn prune(root: &Path) {
     }
 }
 
-fn copy_pid(name: &str) -> Option<u32> {
-    let (pid, n) = name.strip_prefix("wal-")?.split_once('-')?;
+fn is_copy_name(name: &str) -> bool {
+    let Some((pid, n)) = name.strip_prefix("wal-").and_then(|s| s.split_once('-')) else {
+        return false;
+    };
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    if !digits(pid) || !digits(n) {
-        return None;
-    }
-    pid.parse::<u32>().ok().filter(|p| *p > 0)
-}
-
-#[cfg(not(any(windows, target_os = "macos")))]
-fn stale(pid: u32) -> bool {
-    let proc = Path::new("/proc");
-    proc.join("self").exists() && !proc.join(pid.to_string()).exists()
+    digits(pid) && digits(n) && pid.parse::<u32>().is_ok_and(|p| p > 0)
 }
 
 /// On Windows the path must be a full one (SQLite would read any other against its own idea of the
