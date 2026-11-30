@@ -13,9 +13,11 @@ on:
   merge_group:
     types: [checks_requested]
 
+# A run joining a group cancels the run already pending there, whatever cancel-in-progress says
+# (https://docs.github.com/en/actions/writing-workflows/choosing-what-your-workflow-does/control-the-concurrency-of-workflows-and-jobs).
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && !(github.event.action == 'edited' && !github.event.changes.base || github.event.action == 'unlabeled' || github.event.action == 'labeled' && github.event.label.name != 'full-ci') }}
+  group: ci-${{ github.ref }}${{ github.event_name == 'pull_request' && (github.event.action == 'edited' && !github.event.changes.base || github.event.action == 'unlabeled' || github.event.action == 'labeled' && github.event.label.name != 'full-ci') && '-light' || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -264,6 +266,43 @@ jobs:
     if: github.event_name == 'pull_request'
     uses: ./.github/workflows/pr-checks.yml
 
+  last-full-run:
+    if: ${{ github.event_name == 'pull_request' && (github.event.action == 'edited' && !github.event.changes.base || github.event.action == 'unlabeled' || github.event.action == 'labeled' && github.event.label.name != 'full-ci') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Wait for the earlier runs of this commit, then check the last full one passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          mine=$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .created_at)
+          while :; do
+            gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$HEAD_SHA&event=pull_request&per_page=100" |
+              jq --argjson self "$RUN_ID" --arg mine "$mine" '[.workflow_runs[] | select(.id != $self and (.created_at < $mine or .created_at == $mine and .id < $self))]' > "$RUNNER_TEMP/earlier"
+            pending=$(jq -r '[.[] | select(.status != "completed") | .id] | join(" ")' "$RUNNER_TEMP/earlier")
+            [ -z "$pending" ] && break
+            echo "waiting for runs $pending"
+            sleep 30
+          done
+          jq -r 'sort_by(.created_at, .id) | reverse | .[].id' "$RUNNER_TEMP/earlier" > "$RUNNER_TEMP/runs"
+          while read -r id; do
+            jobs=$(gh api --paginate "repos/$REPO/actions/runs/$id/jobs?per_page=100" --jq '.jobs[] | select(.name == "changes" or .name == "gate")' | jq -s .)
+            changes=$(jq -r 'map(select(.name == "changes"))[0].conclusion // "none"' <<<"$jobs")
+            case "$changes" in skipped | cancelled | none) continue ;; esac
+            checked=$(jq -r 'map(select(.name == "gate"))[0].steps // [] | map(select(.name == "Every chosen workflow passed"))[0].conclusion // "none"' <<<"$jobs")
+            echo "last full run $id: changes $changes, workflows checked $checked"
+            [ "$checked" = success ]
+            exit
+          done < "$RUNNER_TEMP/runs"
+          echo "no full run of this commit found"
+          exit 1
+
   comment-check:
     name: Comment check
     needs: changes
@@ -287,6 +326,7 @@ jobs:
     needs:
       - changes
       - pr-checks
+      - last-full-run
       - next-ci
       - next-app
       - next-app-platforms
@@ -296,9 +336,6 @@ jobs:
       - workflow-lint
     # As changes: PLUXY_GATE_RUNNER in a merge group.
     runs-on: ${{ github.event_name == 'merge_group' && vars.PLUXY_GATE_RUNNER && fromJSON(vars.PLUXY_GATE_RUNNER) || 'ubuntu-latest' }}
-    permissions:
-      contents: read
-      actions: read
     steps:
       - name: Every chosen workflow passed
         if: needs.changes.result != 'skipped'
@@ -308,32 +345,15 @@ jobs:
           set -euo pipefail
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
           jq -e '.changes.result == "success" and (.changes.outputs as $run |
-            del(.changes, .["pr-checks"]) | to_entries | length > 0 and all(.[];
+            del(.changes, .["pr-checks"], .["last-full-run"]) | to_entries | length > 0 and all(.[];
               if $run[.key] == "true" then .value.result == "success"
               elif $run[.key] == "false" then .value.result == "skipped"
               else false end))' <<<"$NEEDS" > /dev/null
       - name: The last full run of this commit passed
         if: needs.changes.result == 'skipped'
         env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          set -euo pipefail
-          gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$HEAD_SHA&event=pull_request&per_page=100" |
-            jq -r --argjson self "$RUN_ID" '.workflow_runs | sort_by(.created_at) | reverse | .[] | select(.id != $self) | .id' > "$RUNNER_TEMP/runs"
-          while read -r id; do
-            jobs=$(gh api --paginate "repos/$REPO/actions/runs/$id/jobs?per_page=100" --jq '.jobs[] | select(.name == "changes" or .name == "gate")' | jq -s .)
-            changes=$(jq -r 'map(select(.name == "changes"))[0].conclusion // "none"' <<<"$jobs")
-            case "$changes" in skipped | cancelled | none) continue ;; esac
-            checked=$(jq -r 'map(select(.name == "gate"))[0].steps // [] | map(select(.name == "Every chosen workflow passed"))[0].conclusion // "none"' <<<"$jobs")
-            echo "last full run $id: changes $changes, workflows checked $checked"
-            [ "$checked" = success ]
-            exit
-          done < "$RUNNER_TEMP/runs"
-          echo "no full run of this commit found"
-          exit 1
+          RESULT: ${{ needs.last-full-run.result }}
+        run: '[ "$RESULT" = success ]'
       - name: PR checks passed
         if: ${{ !cancelled() }}
         env:
