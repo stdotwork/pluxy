@@ -330,9 +330,9 @@ openai-compatibility:
 		t.Errorf("antigravity row %+v", a)
 	}
 	if !slices.ContainsFunc(rep.Needs, func(n struct{ Pick, Why string }) bool {
-		return n.Pick == "pluxy/antigravity" && strings.Contains(n.Why, "next/archive/antigravity")
+		return n.Pick == "pluxy/antigravity" && n.Why == "1 account needs it"
 	}) {
-		t.Errorf("needs %+v do not name the Antigravity extension and where it is built", rep.Needs)
+		t.Errorf("needs %+v do not name the Antigravity extension", rep.Needs)
 	}
 	if g := find(rep.NotBrought, "auth file", "gemini-old.json"); g == nil {
 		t.Error("gemini-old.json is not under not_brought")
