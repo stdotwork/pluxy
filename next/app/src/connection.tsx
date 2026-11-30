@@ -8,6 +8,7 @@ import {
   leaves,
   paneOf,
   plainError,
+  quitStops,
   stateHeading,
   WHERE,
   whoRuns,
@@ -253,7 +254,7 @@ function ThisApp(props: { connection: Connection }) {
     <section class="where-section" aria-labelledby="where-app">
       <h2 id="where-app">{WHERE.thisApp}</h2>
       <StartupRows managed={managed} tray={window.prefs?.tray} />
-      <CloseRow managed={managed} window={window} />
+      <CloseRow quitStops={quitStops(props.connection)} window={window} />
     </section>
   );
 }

@@ -20,6 +20,7 @@ export interface Connection {
     adopt?: string;
     detail?: string;
     stop_reason?: "stopped_by_user" | "not_started";
+    background: boolean;
   };
   error?: string;
   link?: "https" | "here" | "tailscale" | "tailscale_off" | "plain";
@@ -177,6 +178,14 @@ export interface StartupView extends StartupPreferences {
 export const startupGet = () => invoke<StartupView>("startup_get");
 export const startupSet = (preferences: StartupPreferences) =>
   invoke<StartupView>("startup_set", { preferences });
+
+export type Background =
+  | { state: "hidden" }
+  | { state: "unavailable"; reason: string }
+  | { state: "off" }
+  | { state: "on"; logs: string };
+export const backgroundGet = () => invoke<Background>("background_get");
+export const backgroundSet = (on: boolean) => invoke<Background>("background_set", { on });
 
 export type CloseBehavior = "ask" | "exit" | "minimize-to-tray";
 export interface WindowPreferences {

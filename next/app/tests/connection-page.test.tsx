@@ -5,7 +5,14 @@ import { type Kit, KitContext } from "../../ui/kit/ui";
 import { ConnectionPage } from "../src/connection";
 import { addressKind, paneOf } from "../src/connectionCopy";
 import { FirstLaunch, NotRunningPane } from "../src/firstLaunch";
-import type { Connection, KeyEntryResult, StartupView, Versions, WindowPreferences } from "../src/host";
+import type {
+  Background,
+  Connection,
+  KeyEntryResult,
+  StartupView,
+  Versions,
+  WindowPreferences,
+} from "../src/host";
 import { all, type FakeNode, installDocument, restoreDom, settle } from "./fakeDom";
 
 afterEach(() => {
@@ -703,6 +710,7 @@ const remote = view({
 const page = (c: Connection) => <ConnectionPage connection={c} onChange={noop} />;
 const settings = (over: Handlers = {}): Handlers => ({
   startup_get: startup(),
+  background_get: { state: "off" } satisfies Background,
   window_get: windowPrefs(),
   core_versions: versions(),
   ...over,
@@ -745,6 +753,7 @@ test("Where pluxy runs for the app's own pluxy: its state, who runs it, one acti
     "Open at sign-in",
     "Start in the tray",
     "Start pluxy with the app",
+    "Keep pluxy running when the app is closed",
     "When you close the window",
   ]);
   for (const word of ["Core", "Silent launch", "Launch at startup", "Minimize to tray", "Exit app"])
@@ -826,6 +835,7 @@ test("Where pluxy runs keeps showing the native side's own message when signed i
 test("each row is disabled until the native side has answered, and none shows a value nobody read", async () => {
   const m = await mount(page(running), {
     startup_get: never,
+    background_get: never,
     window_get: never,
     core_versions: versions(),
   });
@@ -834,6 +844,7 @@ test("each row is disabled until the native side has answered, and none shows a 
     "Open at sign-in",
     "Start in the tray",
     "Start pluxy with the app",
+    "Keep pluxy running when the app is closed",
     "When you close the window",
   ]);
   for (const r of shown) {
@@ -956,6 +967,7 @@ test("a local build offers no Open at sign-in: one line says it opens with its s
   expect(rows(m).map((r) => r.name)).toEqual([
     "Open at sign-in",
     "Start pluxy with the app",
+    "Keep pluxy running when the app is closed",
     "When you close the window",
   ]);
   const signIn = row(m, "Open at sign-in");
@@ -965,6 +977,90 @@ test("a local build offers no Open at sign-in: one line says it opens with its s
   expect(signIn.node.textContent).not.toContain("Opens this app when you sign in to the computer.");
   expect(all(signIn.node, "input")).toEqual([]);
   expect(all(signIn.node, "button")).toEqual([]);
+});
+
+test("Keep pluxy running asks the native side to turn the service on or off, and shows where its log is while on", async () => {
+  let now: Background = { state: "off" };
+  const m = await mount(
+    page(running),
+    settings({
+      background_get: () => now,
+      background_set: (args: Record<string, unknown> | undefined) => {
+        now = args?.on ? { state: "on", logs: "journalctl --user -u pluxy.service" } : { state: "off" };
+        return now;
+      },
+    }),
+  );
+  const keep = () => row(m, "Keep pluxy running when the app is closed");
+  expect(keep().node.textContent).toContain(
+    "Runs pluxy as a background service of your user, so your coding tools keep working with the app closed. It starts when the computer starts and comes back if it stops.",
+  );
+  expect(keep().node.textContent).not.toContain("journalctl");
+  const box = () => all(keep().node, "input")[0] as FakeNode;
+  expect(box().checked).toBe(false);
+  box().checked = true;
+  await m.fire(box(), "change");
+  expect(m.commands("background_set")).toEqual([{ on: true }]);
+  expect(box().checked).toBe(true);
+  expect(keep().node.textContent).toContain("Its log: journalctl --user -u pluxy.service");
+  box().checked = false;
+  await m.fire(box(), "change");
+  expect(m.commands("background_set")).toEqual([{ on: true }, { on: false }]);
+  expect(box().checked).toBe(false);
+  expect(keep().node.textContent).not.toContain("journalctl");
+});
+
+test("a failed Keep pluxy running shows pluxy's reason and reads the setting again", async () => {
+  const m = await mount(
+    page(running),
+    settings({
+      background_set: () =>
+        Promise.reject("127.0.0.1:8400 is in use by another program, so the service could not listen there"),
+    }),
+  );
+  const keep = () => row(m, "Keep pluxy running when the app is closed");
+  const box = all(keep().node, "input")[0] as FakeNode;
+  box.checked = true;
+  await m.fire(box, "change");
+  expect(keep().node.textContent).toContain(
+    "127.0.0.1:8400 is in use by another program, so the service could not listen there",
+  );
+  expect((all(keep().node, "input")[0] as FakeNode).checked).toBe(false);
+  expect(m.commands("background_get").length).toBe(2);
+});
+
+test("Keep pluxy running is off with pluxy's reason where it cannot run, and not drawn where it does not apply", async () => {
+  const reason = "there is no systemd user manager for someone to run pluxy's service";
+  const m = await mount(page(running), settings({ background_get: { state: "unavailable", reason } }));
+  const keep = row(m, "Keep pluxy running when the app is closed");
+  expect(keep.node.textContent).toContain(reason);
+  expect(all(keep.node, "fieldset").some((f) => f.disabled)).toBe(true);
+  const hidden = await mount(page(running), settings({ background_get: { state: "hidden" } }));
+  expect(rows(hidden).map((r) => r.name)).not.toContain("Keep pluxy running when the app is closed");
+  const other = await mount(page(remote), settings());
+  expect(other.commands("background_get")).toEqual([]);
+});
+
+test("while pluxy runs in the background, the page says quitting leaves it running and switching takes it out", async () => {
+  const background = managed(
+    { state: "running", version: "0.1.0", background: true },
+    { target: "http://127.0.0.1:41000", signed_in: true },
+  );
+  const m = await mount(
+    page(background),
+    settings({ background_get: { state: "on", logs: "journalctl --user -u pluxy.service" } }),
+  );
+  expect(m.text()).toContain("pluxy runs in the background and keeps running when you quit the app.");
+  expect(m.text()).not.toContain("This app runs pluxy and stops it when you quit the app.");
+  expect(row(m, "When you close the window").node.textContent).toContain(
+    "pluxy keeps running either way; this only decides whether the app stays in the tray.",
+  );
+  const radios = whereRadios(m);
+  need(radios[1], "no radio").checked = true;
+  await m.fire(radios[1] as FakeNode, "change");
+  expect(m.text()).toContain(
+    "Switching stops the pluxy this app runs and takes it out of the background, so it no longer starts with the computer.",
+  );
 });
 
 test("another program owning the sign-in entry shows as a warning under Open at sign-in", async () => {

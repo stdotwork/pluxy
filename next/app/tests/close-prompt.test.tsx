@@ -178,7 +178,7 @@ async function settle() {
   }
 }
 
-async function mount(mode: "managed" | "local" | "remote" = "managed") {
+async function mount(mode: "managed" | "local" | "remote" = "managed", background = false) {
   const calls: { cmd: string; args: unknown }[] = [];
   const document = new FakeDocument();
   const win: { __TAURI_INTERNALS__: unknown; __pluxyClosePrompt?: (kind?: "no-tray") => boolean } = {
@@ -186,7 +186,14 @@ async function mount(mode: "managed" | "local" | "remote" = "managed") {
       invoke: (cmd: string, args?: unknown) => {
         calls.push({ cmd, args });
         return Promise.resolve(
-          cmd === "connection_get" ? { mode, signed_in: true, remembered: false } : null,
+          cmd === "connection_get"
+            ? {
+                mode,
+                signed_in: true,
+                remembered: false,
+                core: { state: "running", background },
+              }
+            : null,
         );
       },
       transformCallback: () => 1,
@@ -311,4 +318,12 @@ test("when the app only connects to a pluxy, Quit does not say it stops pluxy", 
       { action: "exit", remember: false, kind: "ask" },
     ]);
   }
+});
+
+test("when the app's pluxy runs in the background, Quit does not say it stops pluxy", async () => {
+  const p = await mount("managed", true);
+  await p.ask();
+  expect(p.text()).toContain("pluxy keeps running either way.");
+  expect(p.text()).not.toContain("Quit stops pluxy");
+  expect(p.labels()).toEqual(["Keep in the tray", "Quit", "Cancel"]);
 });

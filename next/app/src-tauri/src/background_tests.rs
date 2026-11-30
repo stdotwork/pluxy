@@ -1,0 +1,631 @@
+use super::*;
+use crate::background::Ran;
+use std::ffi::OsStr;
+use std::fs::File;
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::sync::atomic::AtomicBool;
+use std::thread::JoinHandle;
+
+struct FakeCore {
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl FakeCore {
+    fn start(config: &Path) -> Result<FakeCore, String> {
+        let addr = crate::managed::listen_addr(config)?;
+        let key = crate::managed::management_key(config)?;
+        let listener = TcpListener::bind(addr).map_err(|e| {
+            format!(
+                "{addr} is in use by another program, so the service could not listen there ({e})"
+            )
+        })?;
+        listener.set_nonblocking(true).unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopping = Arc::clone(&stop);
+        let thread = std::thread::spawn(move || {
+            while !stopping.load(Ordering::SeqCst) {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    std::thread::sleep(Duration::from_millis(5));
+                    continue;
+                };
+                let _ = stream.set_nonblocking(false);
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                let mut head = Vec::new();
+                let mut byte = [0];
+                while !head.ends_with(b"\r\n\r\n") && stream.read_exact(&mut byte).is_ok() {
+                    head.push(byte[0]);
+                }
+                let head = String::from_utf8_lossy(&head);
+                let keyed = head.lines().any(|l| {
+                    l.to_ascii_lowercase().starts_with("authorization: bearer ")
+                        && l.ends_with(key.as_str())
+                });
+                let (status, body) = if head.starts_with("GET /v0/management/status ") && keyed {
+                    ("200 OK", r#"{"version":"test"}"#)
+                } else {
+                    (
+                        "401 Unauthorized",
+                        r#"{"error":{"code":"unauthorized","message":"invalid management key"}}"#,
+                    )
+                };
+                let _ = stream.write_all(
+                    format!(
+                        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .as_bytes(),
+                );
+            }
+        });
+        Ok(FakeCore {
+            stop,
+            thread: Some(thread),
+        })
+    }
+}
+
+impl Drop for FakeCore {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+#[derive(Default)]
+struct Systemd {
+    unit: Option<(PathBuf, PathBuf)>,
+    core: Option<FakeCore>,
+    calls: Vec<(String, PathBuf)>,
+    refuse: Option<String>,
+    restarts: u32,
+}
+
+impl Systemd {
+    fn status(&self) -> String {
+        let (program, config) = match &self.unit {
+            Some((p, c)) => (
+                serde_json::json!(p.display().to_string()),
+                serde_json::json!(c.display().to_string()),
+            ),
+            None => (Value::Null, Value::Null),
+        };
+        serde_json::json!({
+            "installed": self.unit.is_some(),
+            "unit": "/home/someone/.config/systemd/user/pluxy.service",
+            "program": program,
+            "config": config,
+            "state": if self.core.is_some() { "active" } else if self.unit.is_some() { "inactive" } else { "not-installed" },
+            "pid": std::process::id(),
+            "restarts": self.restarts,
+            "enabled": self.unit.is_some(),
+            "starts_at_boot": self.unit.is_some(),
+            "answering": self.core.is_some(),
+        })
+        .to_string()
+    }
+
+    fn reply(&self, code: i32) -> Ran {
+        Ran {
+            code: Some(code),
+            stdout: self.status().into_bytes(),
+            stderr: Vec::new(),
+        }
+    }
+
+    fn other_config(&self, config: &Path) -> Option<Ran> {
+        let (_, have) = self.unit.as_ref()?;
+        (have != config).then(|| {
+            failed(
+                6,
+                &format!(
+                    "pluxy's service already runs the pluxy of {}",
+                    have.display()
+                ),
+            )
+        })
+    }
+
+    fn run(&mut self, name: &Path, args: &[&OsStr]) -> Ran {
+        let args: Vec<String> = args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            (args[0].as_str(), args[2].as_str(), args[4].as_str()),
+            ("service", "--config", "--json"),
+            "{args:?}"
+        );
+        let config = PathBuf::from(&args[3]);
+        self.calls.push((args[1].clone(), name.to_path_buf()));
+        match args[1].as_str() {
+            "status" => self.reply(match (&self.unit, &self.core) {
+                (None, _) => 5,
+                (Some(_), None) => 3,
+                _ => 0,
+            }),
+            "install" => {
+                if let Some(r) = self.other_config(&config) {
+                    return r;
+                }
+                if let Some(why) = self.refuse.take() {
+                    return failed(1, &why);
+                }
+                let moved = self.unit.as_ref().is_some_and(|(p, _)| p.as_path() != name);
+                self.unit = Some((name.to_path_buf(), config.clone()));
+                if moved {
+                    self.core = None;
+                    self.restarts += 1;
+                }
+                if self.core.is_none() {
+                    match FakeCore::start(&config) {
+                        Ok(c) => self.core = Some(c),
+                        Err(e) => return failed(1, &e),
+                    }
+                }
+                self.reply(0)
+            }
+            "stop" if self.unit.is_none() => {
+                failed(5, "pluxy's background service is not installed")
+            }
+            "stop" => {
+                self.core = None;
+                self.reply(0)
+            }
+            "restart" => {
+                let Some((_, cfg)) = self.unit.clone() else {
+                    return failed(5, "pluxy's background service is not installed");
+                };
+                self.core = None;
+                self.restarts += 1;
+                self.core = Some(FakeCore::start(&cfg).unwrap());
+                self.reply(0)
+            }
+            "remove" => {
+                if let Some(r) = self.other_config(&config) {
+                    return r;
+                }
+                self.core = None;
+                self.unit = None;
+                self.reply(0)
+            }
+            other => panic!("pluxy service {other}"),
+        }
+    }
+
+    fn verbs(&self) -> Vec<&str> {
+        self.calls.iter().map(|(v, _)| v.as_str()).collect()
+    }
+}
+
+fn failed(code: i32, message: &str) -> Ran {
+    Ran {
+        code: Some(code),
+        stdout: Vec::new(),
+        stderr: serde_json::json!({"error": {"code": "failed", "message": message}})
+            .to_string()
+            .into_bytes(),
+    }
+}
+
+type Fake = Arc<Mutex<Systemd>>;
+
+fn fake(sd: &Fake) -> Runner {
+    let sd = Arc::clone(sd);
+    Arc::new(move |_: &File, name: &Path, args: &[&OsStr]| Ok(sd.lock().unwrap().run(name, args)))
+}
+
+struct Place {
+    dir: PathBuf,
+    dirs: Dirs,
+    store: Store,
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        cores::remove_tree(&self.dir);
+    }
+}
+
+fn place() -> Place {
+    let dir = std::env::temp_dir().join(format!("pluxy-bg-{}", crate::managed::random_key()));
+    let dirs = Dirs {
+        config: dir.join("config"),
+        core: dir.join("core"),
+        cores: dir.join("cores"),
+    };
+    fs::create_dir_all(&dirs.config).unwrap();
+    Settings {
+        mode: Some(Mode::Managed),
+        ..Settings::default()
+    }
+    .save(&dirs.settings())
+    .unwrap();
+    crate::managed::ensure_config(&dirs.core).unwrap();
+    let store = Store::open(&dirs.cores).unwrap();
+    Place { dir, dirs, store }
+}
+
+impl Place {
+    fn adopt(&self, program: &Path) -> String {
+        let (sha, size) = Store::inspect(program).unwrap();
+        self.store.adopt(program, &sha, size).unwrap().0
+    }
+
+    fn version(&self, n: u32) -> String {
+        let p = self.dir.join(format!("program-{n}"));
+        fs::write(
+            &p,
+            format!("#!/bin/sh\necho 'version {n} only stands in' >&2\nexit 1\n"),
+        )
+        .unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        self.adopt(&p)
+    }
+
+    fn select(&self, id: &str) {
+        let mut st = self.store.state().unwrap();
+        st.selected = Some(id.to_string());
+        self.store.save_state(&st).unwrap();
+    }
+
+    fn program(&self, id: &str) -> PathBuf {
+        self.store.folder(id).join(cores::PROGRAM)
+    }
+
+    fn config(&self) -> PathBuf {
+        self.dirs.core.join("config.json")
+    }
+
+    fn open(&self, sd: &Fake, start: bool) -> Connection {
+        Connection::open_with_service(self.dirs.clone(), None, start, None, fake(sd))
+    }
+}
+
+fn answers(c: &Connection) -> u16 {
+    c.caller().call("GET", "/status", None).status
+}
+
+fn core_of(c: &mut Connection) -> CoreView {
+    c.view().core.expect("a managed view has a core")
+}
+
+#[test]
+fn turning_it_on_runs_the_selected_version_as_the_service_and_quitting_leaves_it_running() {
+    let p = place();
+    let a = p.version(1);
+    p.select(&a);
+    let sd = Fake::default();
+    let mut c = p.open(&sd, false);
+    assert_eq!(sd.lock().unwrap().verbs(), ["status"]);
+    assert!(!core_of(&mut c).background);
+    assert!(c.quit_stops_core());
+
+    c.set_background(true).unwrap();
+    {
+        let s = sd.lock().unwrap();
+        assert_eq!(s.verbs(), ["status", "install", "status", "install"]);
+        assert!(s.calls.iter().all(|(_, name)| *name == p.program(&a)));
+        assert_eq!(s.unit, Some((p.program(&a), p.config())));
+        assert_eq!(s.restarts, 0);
+    }
+    let core = core_of(&mut c);
+    assert_eq!(
+        (
+            core.state,
+            core.background,
+            core.version.as_deref(),
+            core.pid
+        ),
+        ("running", true, Some(a.as_str()), None)
+    );
+    assert!(c.view().signed_in);
+    assert_eq!(answers(&c), 200);
+    assert!(!c.quit_stops_core());
+
+    let shared = Shared::new(c);
+    shared.stop_when_idle_within(Duration::from_secs(5));
+    {
+        let s = sd.lock().unwrap();
+        assert_eq!(s.verbs().len(), 4, "quitting ran {:?}", s.verbs());
+        assert!(s.core.is_some(), "quitting stopped the service");
+    }
+    drop(shared);
+
+    let mut later = p.open(&sd, false);
+    assert_eq!(sd.lock().unwrap().verbs()[4..], ["status"]);
+    let core = core_of(&mut later);
+    assert_eq!((core.state, core.background), ("running", true));
+    assert_eq!(answers(&later), 200);
+    drop(later);
+
+    sd.lock().unwrap().core = None;
+    let mut stopped = p.open(&sd, false);
+    assert_eq!(sd.lock().unwrap().verbs()[5..], ["status"]);
+    let core = core_of(&mut stopped);
+    assert_eq!(
+        (core.state, core.background, core.stop_reason),
+        ("stopped", true, Some("not_started"))
+    );
+    assert!(sd.lock().unwrap().core.is_none(), "a launch started it");
+    drop(stopped);
+
+    let mut started = p.open(&sd, true);
+    assert_eq!(sd.lock().unwrap().verbs()[6..], ["status", "install"]);
+    assert_eq!(core_of(&mut started).state, "running");
+    assert_eq!(answers(&started), 200);
+}
+
+#[test]
+fn a_version_switch_while_on_moves_the_service_and_keeps_the_program_it_runs() {
+    let p = place();
+    let a = p.version(1);
+    p.select(&a);
+    let sd = Fake::default();
+    let mut c = p.open(&sd, false);
+    c.set_background(true).unwrap();
+
+    let b = p.version(2);
+    c.apply(CoreChange::Rollback(b.clone())).unwrap();
+    {
+        let s = sd.lock().unwrap();
+        assert_eq!(
+            s.calls.last(),
+            Some(&("install".to_string(), p.program(&b)))
+        );
+        assert_eq!(s.unit, Some((p.program(&b), p.config())));
+        assert_eq!(s.restarts, 1);
+    }
+    let st = p.store.state().unwrap();
+    assert_eq!(
+        (st.selected.as_deref(), st.previous.as_deref()),
+        (Some(b.as_str()), Some(a.as_str()))
+    );
+    assert_eq!(core_of(&mut c).version.as_deref(), Some(b.as_str()));
+
+    let d = p.version(3);
+    c.apply(CoreChange::Rollback(d.clone())).unwrap();
+    assert!(
+        !p.store.installed(&a),
+        "the version two switches back was kept"
+    );
+    let unit = sd.lock().unwrap().unit.clone().unwrap().0;
+    assert_eq!(unit, p.program(&d));
+    assert!(
+        unit.is_file(),
+        "pruning removed the program the service runs"
+    );
+
+    let e = p.version(4);
+    sd.lock().unwrap().refuse = Some("pluxy's service is failed: core stopped".into());
+    let err = c.apply(CoreChange::Rollback(e.clone())).unwrap_err();
+    assert!(
+        err.starts_with(&format!(
+            "core {e} did not start: pluxy's service is failed: core stopped"
+        )),
+        "{err}"
+    );
+    assert!(err.ends_with(&format!("; core {d} runs again")), "{err}");
+    let s = sd.lock().unwrap();
+    assert_eq!(
+        s.calls.last(),
+        Some(&("install".to_string(), p.program(&d)))
+    );
+    assert_eq!(s.unit.as_ref().map(|u| u.0.clone()), Some(p.program(&d)));
+    drop(s);
+    assert!(p.program(&d).is_file());
+    let core = core_of(&mut c);
+    assert_eq!(
+        (core.state, core.background, core.version.as_deref()),
+        ("running", true, Some(d.as_str()))
+    );
+}
+
+#[test]
+fn the_tray_stops_starts_and_restarts_the_service_itself() {
+    let p = place();
+    let a = p.version(1);
+    p.select(&a);
+    let sd = Fake::default();
+    let mut c = p.open(&sd, false);
+    c.set_background(true).unwrap();
+    let before = sd.lock().unwrap().calls.len();
+
+    c.stop_by_user().unwrap();
+    {
+        let s = sd.lock().unwrap();
+        assert_eq!(s.verbs()[before..], ["stop"]);
+        assert!(s.core.is_none() && s.unit.is_some());
+    }
+    let core = core_of(&mut c);
+    assert_eq!(
+        (core.state, core.background, core.stop_reason),
+        ("stopped", true, Some("stopped_by_user"))
+    );
+
+    c.resume_core().unwrap();
+    assert_eq!(
+        sd.lock().unwrap().verbs()[before + 1..],
+        ["status", "install"]
+    );
+    assert_eq!(core_of(&mut c).state, "running");
+    assert_eq!(answers(&c), 200);
+
+    c.restart_core().unwrap();
+    let s = sd.lock().unwrap();
+    assert_eq!(s.verbs()[before + 3..], ["restart", "status", "install"]);
+    assert_eq!(s.restarts, 1);
+    drop(s);
+    assert_eq!(core_of(&mut c).state, "running");
+}
+
+#[test]
+fn leaving_the_apps_own_pluxy_while_on_removes_the_service() {
+    let p = place();
+    let a = p.version(1);
+    p.select(&a);
+    let sd = Fake::default();
+    let mut c = p.open(&sd, false);
+    c.set_background(true).unwrap();
+    c.change(Change {
+        mode: Some(Mode::Local),
+        url: Some("http://127.0.0.1:1234".into()),
+        ..Change::default()
+    })
+    .unwrap();
+    let s = sd.lock().unwrap();
+    assert_eq!(s.calls.last(), Some(&("remove".to_string(), p.program(&a))));
+    assert!(s.unit.is_none() && s.core.is_none());
+    drop(s);
+    assert_eq!(c.mode(), Some(Mode::Local));
+    assert!(!c.background);
+    assert_eq!(
+        c.background_query().background_row(),
+        background::View::Hidden
+    );
+
+    let q = place();
+    let b = q.version(1);
+    q.select(&b);
+    let sd = Fake::default();
+    let mut c = q.open(&sd, false);
+    c.set_background(true).unwrap();
+    sd.lock().unwrap().unit.as_mut().unwrap().1 = PathBuf::from("/elsewhere/config.json");
+    let err = c
+        .change(Change {
+            mode: Some(Mode::Local),
+            url: Some("http://127.0.0.1:1234".into()),
+            ..Change::default()
+        })
+        .unwrap_err();
+    assert_eq!(
+        err,
+        "pluxy's service already runs the pluxy of /elsewhere/config.json"
+    );
+    assert_eq!(c.mode(), Some(Mode::Managed));
+    assert_eq!(
+        Settings::load(&q.dirs.settings()).unwrap().mode,
+        Some(Mode::Managed)
+    );
+}
+
+#[test]
+fn signing_in_to_another_pluxy_while_on_removes_the_service() {
+    let p = place();
+    let a = p.version(1);
+    p.select(&a);
+    let sd = Fake::default();
+    let mut c = p.open(&sd, false);
+    c.set_background(true).unwrap();
+    let target = c
+        .prepare_key(Some(Change {
+            mode: Some(Mode::Local),
+            url: Some("http://127.0.0.1:1234".into()),
+            ..Change::default()
+        }))
+        .unwrap();
+    c.commit_key(target, "another-key", false).unwrap();
+    let s = sd.lock().unwrap();
+    assert_eq!(s.calls.last(), Some(&("remove".to_string(), p.program(&a))));
+    assert!(s.unit.is_none() && s.core.is_none());
+    drop(s);
+    assert_eq!(c.mode(), Some(Mode::Local));
+    assert!(!c.background);
+}
+
+#[test]
+fn a_service_that_cannot_start_is_taken_out_again_and_pluxy_says_why() {
+    let p = place();
+    let a = p.version(1);
+    p.select(&a);
+    let sd = Fake::default();
+    let mut c = p.open(&sd, false);
+    let why = "127.0.0.1:8400 is in use by another program, so the service could not listen there";
+    sd.lock().unwrap().refuse = Some(why.into());
+    assert_eq!(c.set_background(true).unwrap_err(), why);
+    let s = sd.lock().unwrap();
+    assert_eq!(s.verbs()[1..], ["install", "remove", "status"]);
+    assert!(s.unit.is_none());
+    drop(s);
+    assert!(!c.background);
+    assert_eq!(c.background_query().background_row(), background::View::Off);
+}
+
+#[test]
+fn the_row_reads_systemd_for_the_apps_config() {
+    let p = place();
+    let sd = Fake::default();
+    let c = p.open(&sd, false);
+    assert_eq!(
+        c.background_query().background_row(),
+        background::View::Unavailable {
+            reason: background::NOTHING_INSTALLED.into()
+        }
+    );
+    let a = p.version(1);
+    p.select(&a);
+    assert_eq!(c.background_query().background_row(), background::View::Off);
+    sd.lock().unwrap().unit = Some((p.program(&a), p.config()));
+    assert_eq!(
+        c.background_query().background_row(),
+        background::View::On {
+            logs: background::LOGS
+        }
+    );
+    sd.lock().unwrap().unit = Some((p.program(&a), "/home/someone/.pluxy/config.json".into()));
+    assert!(matches!(
+        c.background_query().background_row(),
+        background::View::Unavailable { reason } if reason.contains("/home/someone/.pluxy/config.json")
+    ));
+
+    let no_systemd: Runner = Arc::new(|_: &File, _: &Path, _: &[&OsStr]| {
+        Ok(failed(
+            1,
+            "there is no systemd user manager for someone to run pluxy's service",
+        ))
+    });
+    let c = Connection::open_with_service(p.dirs.clone(), None, false, None, no_systemd);
+    assert_eq!(
+        c.background_query().background_row(),
+        background::View::Unavailable {
+            reason: "there is no systemd user manager for someone to run pluxy's service".into()
+        }
+    );
+}
+
+#[test]
+fn turning_it_on_lets_go_of_the_apps_socket_and_turning_it_off_runs_pluxy_in_the_app_again() {
+    let p = place();
+    let a = p.adopt(&crate::managed::real_core());
+    p.select(&a);
+    let sd = Fake::default();
+    let mut c = p.open(&sd, true);
+    let child = c.core_pid().expect("the app runs its pluxy");
+    assert_eq!(sd.lock().unwrap().verbs(), ["status"]);
+
+    c.set_background(true).unwrap();
+    assert_eq!(c.core_pid(), None);
+    assert!(
+        !std::path::Path::new(&format!("/proc/{child}")).exists(),
+        "the app's pluxy still runs"
+    );
+    let core = core_of(&mut c);
+    assert_eq!((core.state, core.background), ("running", true));
+    assert_eq!(answers(&c), 200);
+
+    c.set_background(false).unwrap();
+    assert_eq!(sd.lock().unwrap().verbs()[4..], ["remove", "status"]);
+    assert!(sd.lock().unwrap().unit.is_none());
+    assert!(c.core_pid().is_some(), "{:?}", c.view().error);
+    let core = core_of(&mut c);
+    assert_eq!((core.state, core.background), ("running", false));
+    assert_eq!(answers(&c), 200);
+    assert!(c.quit_stops_core());
+    c.stop_core();
+}
