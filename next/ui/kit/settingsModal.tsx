@@ -281,7 +281,7 @@ export function SettingsModal(props: {
               <Icon name="close" size={14} />
             </button>
           </header>
-          <div class="sm-body" ref={body} data-section={section.id} data-host-focus={view.focus}>
+          <div class="sm-body" ref={body} data-pane data-section={section.id} data-host-focus={view.focus}>
             <HeadContext.Provider value={slot.head}>
               <HostedContext.Provider value={{ focus: view.focus, query: route.query }}>
                 {props.children}

@@ -458,7 +458,7 @@ pub(crate) fn run(
     });
 
     let geometry = "(() => { const r = document.querySelector('[data-part=release-notes][data-product=app]').getBoundingClientRect(); \
-        const m = document.querySelector('[data-part=main]'); const p = m.getBoundingClientRect(); const v = document.documentElement; \
+        const m = document.querySelector('[data-part=release-notes][data-product=app]').closest('[data-pane]'); const p = m.getBoundingClientRect(); const v = document.documentElement; \
         return {left: r.left, top: r.top, right: r.right, bottom: r.bottom, nav: p.top, pane_left: p.left, \
         pane_right: p.right, pane_bottom: p.bottom, view_width: v.clientWidth, view_height: v.clientHeight, \
         scroll: m.scrollTop}; })()";
@@ -500,11 +500,11 @@ pub(crate) fn run(
         "area": first,
     });
 
-    main.eval("{ const m = document.querySelector('[data-part=main]'); m.style.paddingBottom = '3000px'; m.scrollTo(0, 0); }")
+    main.eval("{ const m = document.querySelector('[data-part=release-notes][data-product=app]').closest('[data-pane]'); m.style.paddingBottom = '3000px'; m.scrollTo(0, 0); }")
         .map_err(|e| e.to_string())?;
     let scrolled = |y: f64| -> Result<Value, String> {
         main.eval(format!(
-            "document.querySelector('[data-part=main]').scrollTo(0, {y})"
+            "document.querySelector('[data-part=release-notes][data-product=app]').closest('[data-pane]').scrollTo(0, {y})"
         ))
         .map_err(|e| e.to_string())?;
         std::thread::sleep(Duration::from_millis(300));
@@ -529,7 +529,7 @@ pub(crate) fn run(
     let partly = scrolled((top - nav + 100.0).max(0.0))?;
     let hidden = scrolled(top + 1000.0)?;
     let back = scrolled(0.0)?;
-    main.eval("{ const m = document.querySelector('[data-part=main]'); m.style.paddingBottom = ''; m.scrollTo(0, 0); }")
+    main.eval("{ const m = document.querySelector('[data-part=release-notes][data-product=app]').closest('[data-pane]'); m.style.paddingBottom = ''; m.scrollTo(0, 0); }")
         .map_err(|e| e.to_string())?;
     evidence["scrolled"] = json!({
         "unscrolled": unscrolled, "partly": partly, "hidden": hidden, "back": back,
@@ -542,7 +542,7 @@ pub(crate) fn run(
             .then_some(())
     })?;
     let shown = "(() => { const r = document.querySelector('[data-part=release-notes][data-product=app]').getBoundingClientRect(); \
-        const p = document.querySelector('[data-part=main]').getBoundingClientRect(); \
+        const p = document.querySelector('[data-part=release-notes][data-product=app]').closest('[data-pane]').getBoundingClientRect(); \
         const v = document.documentElement; const x = Math.max(r.left, p.left, 0), y = Math.max(r.top, p.top, 0); \
         const w = Math.min(r.right, p.right, v.clientWidth) - x, h = Math.min(r.bottom, p.bottom, v.clientHeight) - y; \
         return w >= 1 && h >= 1 ? {x, y, width: w, height: h} : null; })()";
