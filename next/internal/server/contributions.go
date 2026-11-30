@@ -9,7 +9,9 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
-func (g *Generation) bodyPhase(r *http.Request, entry contrib.Entry, format string, body []byte) ([]byte, *llm.Error) {
+func (g *Generation) bodyPhase(r *http.Request, entry contrib.Entry, format string, body []byte) (*http.Request, []byte, *llm.Error) {
+	r, t := requestTrace(r)
+	r = r.WithContext(contrib.WithInfo(r.Context(), &contrib.Info{ID: t.id, Entry: entry, Format: format, Size: len(body), Header: r.Header}))
 	b := contrib.Body{Entry: entry, Format: format, HTTP: r, Bytes: body}
 	e := g.Contributions.Body(r.Context(), &b)
 	switch {
@@ -18,16 +20,22 @@ func (g *Generation) bodyPhase(r *http.Request, entry contrib.Entry, format stri
 	case !bytes.Equal(b.Bytes, body):
 		keepBody(r, b.Bytes)
 	}
-	return b.Bytes, e
+	return r, b.Bytes, e
 }
 
 func (g *Generation) requestPhase(ctx context.Context, r *http.Request, entry contrib.Entry, format string, req *llm.Request) *llm.Error {
+	if in := contrib.InfoOf(ctx); in != nil {
+		in.Model, in.Stream = req.Model, req.Stream
+	}
 	return g.Contributions.Request(ctx, &contrib.Request{Entry: entry, Format: format, HTTP: r, LLM: req})
 }
 
 const refusedByHeader = "X-Pluxy-Refused-By"
 
 func (g *Generation) replyPhase(ctx context.Context, r *http.Request, entry contrib.Entry, model string, s Stream) Stream {
+	if in := contrib.InfoOf(ctx); in != nil && in.Model == "" {
+		in.Model = model
+	}
 	rep := &contrib.Reply{Entry: entry, HTTP: r, Model: model}
 	if edit := g.Contributions.ReplyEdit(ctx, rep); edit != nil {
 		s = &editedStream{Stream: s, edit: edit}

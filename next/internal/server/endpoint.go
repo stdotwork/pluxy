@@ -226,7 +226,7 @@ func serveEndpointWithModel(w http.ResponseWriter, r *http.Request, g *Generatio
 		}
 	}
 	if g.Contributions != nil {
-		if body, e = g.bodyPhase(r, contrib.EntryEndpoint, ep.format, body); e != nil {
+		if r, body, e = g.bodyPhase(r, contrib.EntryEndpoint, ep.format, body); e != nil {
 			f.writeError(w, e)
 			return
 		}

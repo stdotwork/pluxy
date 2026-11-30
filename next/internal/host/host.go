@@ -69,6 +69,7 @@ type Extension struct {
 	out      output
 	redact   redactors
 	attach   *attachment
+	hooks    *hookPool
 	failOnce sync.Once
 	failure  atomic.Pointer[string]
 
@@ -282,6 +283,18 @@ func Start(manifestPath string, opts Options) (*Extension, error) {
 			e.abort()
 			return nil, err
 		}
+	}
+	if len(m.Contributions().Hooks) > 0 {
+		if !ServesHooks(e.info) {
+			e.abort()
+			return nil, fmt.Errorf("extension %s declares hooks, but its program does not serve them: its describe must list %q and report protocol_minor %d or more", m.ID, protocol.OpHook, HookMinor)
+		}
+		e.hooks = newHookPool(e)
+		e.hooks.warm()
+		go func() {
+			<-e.exited
+			e.hooks.close()
+		}()
 	}
 	return e, nil
 }
