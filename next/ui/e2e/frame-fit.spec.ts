@@ -87,3 +87,43 @@ for (const [theme, appearance] of [
     });
   }
 }
+
+test("the sidebar resizes by drag and by keys, keeps its width, and resets on double-click", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openAt(page);
+  const sidebar = page.locator('[data-slot="sidebar"]');
+  const handle = page.getByRole("separator", { name: "Sidebar width" });
+  const width = async () => Math.round((await sidebar.boundingBox())?.width ?? 0);
+  const start = await width();
+
+  const box = await handle.boundingBox();
+  if (!box) throw new Error("no resize handle");
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + box.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 60, y, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(width).toBe(start + 60);
+
+  await page.reload();
+  await expect(sidebar).toBeVisible();
+  await expect.poll(width).toBe(start + 60);
+
+  await handle.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect.poll(width).toBe(start + 44);
+
+  const moved = await handle.boundingBox();
+  if (!moved) throw new Error("no resize handle");
+  await page.mouse.move(moved.x + moved.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(0, y, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(width).toBe(208);
+
+  await handle.dblclick();
+  await expect.poll(width).toBe(start);
+  await expect(handle).toHaveAttribute("aria-valuenow", String(start));
+});

@@ -25,6 +25,7 @@ export interface NavLink {
   id: string;
   label: string;
   icon: IconName;
+  mark?: string;
   href?: string;
   current?: boolean;
   tip?: string;
@@ -40,7 +41,13 @@ function Entry(props: { link: NavLink; icons: boolean }) {
   const { link } = props;
   const body = (
     <>
-      <Icon name={link.icon} />
+      {link.mark ? (
+        <span class="icon sb-glyph" aria-hidden="true">
+          {link.mark}
+        </span>
+      ) : (
+        <Icon name={link.icon} />
+      )}
       <span class="sb-label">{link.label}</span>
     </>
   );
