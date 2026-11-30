@@ -2,7 +2,8 @@
 // the handshake, framing, cancellation and shutdown. An extension supplies a Generate handler,
 // Login and Refresh handlers if it signs in to accounts, a Session handler if it holds
 // sessions, a Models handler if it lists its accounts' models, a Quota handler if it reads their
-// quota, a Configure handler if it takes its package's settings, and calls Serve from main.
+// quota, a Configure handler if it takes its package's settings, a Hooks map if it runs its
+// package's hooks, and calls Serve from main.
 package sdk
 
 import (
@@ -175,6 +176,10 @@ type Extension struct {
 	// the settings again in its first call. ctx ends when that connection closes, as it does when
 	// core stops the program or a new version replaces it.
 	Configure func(ctx context.Context, settings json.RawMessage) error
+	// Hooks, when not empty, runs the hooks the package's manifest declares in contributes.hooks
+	// (protocol minor version 41), by their ids. Core opens hook connections to the program and
+	// sends calls over them one at a time; a call for an id not in Hooks closes its connection.
+	Hooks map[string]HookHandler
 }
 
 func (ext Extension) operations() []string {
@@ -205,6 +210,9 @@ func (ext Extension) operations() []string {
 	}
 	if ext.Configure != nil {
 		ops = append(ops, protocol.OpAttach)
+	}
+	if len(ext.Hooks) > 0 {
+		ops = append(ops, protocol.OpHook)
 	}
 	return ops
 }
@@ -346,11 +354,21 @@ func (s *server) handle(conn net.Conn) {
 		s.quota(conn, call)
 	case protocol.OpAttach:
 		s.attach(conn, call)
+	case protocol.OpHook:
+		if len(s.ext.Hooks) == 0 {
+			unknownOp(conn, call.Op)
+			return
+		}
+		s.hook(conn)
 	default:
-		_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: llm.EventError, Error: &llm.Error{
-			Code: llm.CodeUnsupported, Message: fmt.Sprintf("unknown operation %q", call.Op), Scope: llm.ScopeRequest,
-		}}})
+		unknownOp(conn, call.Op)
 	}
+}
+
+func unknownOp(conn net.Conn, op string) {
+	_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: llm.EventError, Error: &llm.Error{
+		Code: llm.CodeUnsupported, Message: fmt.Sprintf("unknown operation %q", op), Scope: llm.ScopeRequest,
+	}}})
 }
 
 func (s *server) generate(conn net.Conn, call protocol.Call, h Handler, none string) {
