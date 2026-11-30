@@ -1,7 +1,6 @@
-use crate::{
-    default_selections, make_library, pinned_read, recipe, settings_of, threep_in, MISSING_LIBRARY,
-};
+use crate::{default_selections, make_library, recipe, settings_of, threep_in, MISSING_LIBRARY};
 use pluxy_program::Error;
+use pluxy_setup::pinned_read;
 use pluxy_transactions::{sha256_of, Selection};
 use serde_json::{json, Value};
 use std::cell::Cell;
@@ -78,7 +77,7 @@ fn read_of(pinned: &[&[u8]; 3], read: &[&[u8]; 3]) -> (Value, [Option<Vec<u8>>; 
 #[test]
 fn settings_read_back_are_the_pinned_files_or_the_read_is_refused() {
     let n = Cell::new(0);
-    let (_, bytes) = pinned_read(|| {
+    let (_, bytes) = pinned_read(crate::CHANGED, || {
         n.set(n.get() + 1);
         Ok::<_, Error>(if n.get() == 1 {
             read_of(&[b"{}", b"{}", b"{}"], &[b"{}", b"{}", b"{\"x\": 1}"])
@@ -92,8 +91,10 @@ fn settings_read_back_are_the_pinned_files_or_the_read_is_refused() {
     .unwrap();
     assert_eq!(n.get(), 2);
     assert_eq!(bytes[2].as_deref(), Some(&b"{\"x\": 1}"[..]));
-    let e =
-        pinned_read(|| Ok(read_of(&[b"{}", b"{}", b"{}"], &[b"[]", b"{}", b"{}"]))).unwrap_err();
+    let e = pinned_read(crate::CHANGED, || {
+        Ok(read_of(&[b"{}", b"{}", b"{}"], &[b"[]", b"{}", b"{}"]))
+    })
+    .unwrap_err();
     assert!(e.message.contains("changed while it was read"), "{e}");
 }
 

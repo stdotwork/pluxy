@@ -227,7 +227,9 @@ impl<'a> Transactions<'a> {
     fn put(&self, label: &str, bytes: &[u8]) -> Result<String, Error> {
         let v = self.vault.vault(
             "backup.put",
-            fields(json!({"label": format!("{LABEL}{label}"), "data": b64::encode(bytes)})),
+            fields(
+                json!({"label": format!("{LABEL}{label}"), "data": pluxy_program::base64(bytes)}),
+            ),
         )?;
         v["backup"]
             .as_str()

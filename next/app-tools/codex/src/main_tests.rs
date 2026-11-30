@@ -1,5 +1,6 @@
-use crate::{pinned_read, settings_of, Checked};
+use crate::{settings_of, Checked};
 use pluxy_program::Error;
+use pluxy_setup::pinned_read;
 use pluxy_transactions::{sha256_of, Merge};
 use serde_json::{json, Value};
 use std::cell::Cell;
@@ -17,7 +18,7 @@ fn read_of(pinned: [&[u8]; 2], read: [&[u8]; 2]) -> (Value, [Option<Vec<u8>>; 2]
 #[test]
 fn settings_read_back_are_the_pinned_files_or_the_read_is_refused() {
     let n = Cell::new(0);
-    let (_, [config, catalog]) = pinned_read(|| {
+    let (_, [config, catalog]) = pinned_read(crate::CHANGED, || {
         n.set(n.get() + 1);
         Ok::<_, Error>(if n.get() == 1 {
             read_of([b"a = 1", b"{}"], [b"a = 1", b"{\"x\": 1}"])
@@ -30,9 +31,12 @@ fn settings_read_back_are_the_pinned_files_or_the_read_is_refused() {
         (n.get(), config.unwrap(), catalog.unwrap()),
         (2, b"a = 1".to_vec(), b"{\"x\": 1}".to_vec())
     );
-    let e = pinned_read(|| Ok(read_of([b"a = 1", b"{}"], [b"a = 2", b"{}"]))).unwrap_err();
+    let e = pinned_read(crate::CHANGED, || {
+        Ok(read_of([b"a = 1", b"{}"], [b"a = 2", b"{}"]))
+    })
+    .unwrap_err();
     assert!(e.message.contains("changed while it was read"), "{e}");
-    let (v, b) = pinned_read(|| {
+    let (v, b) = pinned_read(crate::CHANGED, || {
         Ok((
             json!({"targets": [{"sha256": null}, {"sha256": null}]}),
             [None, None],

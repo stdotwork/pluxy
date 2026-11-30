@@ -1,5 +1,6 @@
 use pluxy_program::Error;
 use pluxy_secret::Secret;
+use pluxy_setup::{check_base_url, check_key};
 use pluxy_transactions::{Json, Merge};
 use serde_json::{json, Map, Value};
 
@@ -86,24 +87,8 @@ fn number(input: &Value, field: &str, min: u64, max: u64) -> Result<u64, Error> 
 impl Settings {
     pub fn from_input(input: &Value, key: &str) -> Result<Settings, Error> {
         let base_url = text(input, "base_url")?;
-        let url_ok = (base_url.starts_with("http://") || base_url.starts_with("https://"))
-            && base_url.len() <= 2048
-            && !base_url
-                .chars()
-                .any(|c| c.is_whitespace() || c.is_control());
-        if !url_ok {
-            return Err(Error::invalid_request(
-                "base_url is the core's http:// or https:// address",
-            ));
-        }
-        if key.is_empty()
-            || key.len() > 4096
-            || key.chars().any(|c| c.is_whitespace() || c.is_control())
-        {
-            return Err(Error::invalid_request(
-                "the key is empty or not a usable key",
-            ));
-        }
+        check_base_url(base_url)?;
+        check_key(key)?;
         let role = |name: &str| -> Result<Role, Error> {
             let (m, suffixed) = split_one_m(&model(input, name, name == "fable")?);
             let flag = input[format!("{name}_1m")].as_bool().unwrap_or(false);

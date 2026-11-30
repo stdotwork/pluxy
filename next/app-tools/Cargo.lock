@@ -98,6 +98,7 @@ version = "0.1.0"
 dependencies = [
  "pluxy-program",
  "pluxy-secret",
+ "pluxy-setup",
  "pluxy-transactions",
  "serde_json",
 ]
@@ -109,6 +110,7 @@ dependencies = [
  "pluxy-files",
  "pluxy-program",
  "pluxy-secret",
+ "pluxy-setup",
  "pluxy-transactions",
  "serde_json",
 ]
@@ -130,6 +132,7 @@ version = "0.1.0"
 dependencies = [
  "pluxy-program",
  "pluxy-secret",
+ "pluxy-setup",
  "pluxy-transactions",
  "serde_json",
 ]
@@ -275,6 +278,7 @@ dependencies = [
  "pluxy-files",
  "pluxy-program",
  "pluxy-secret",
+ "pluxy-setup",
  "pluxy-transactions",
  "serde_json",
 ]
@@ -310,6 +314,7 @@ dependencies = [
  "pluxy-files",
  "pluxy-program",
  "pluxy-secret",
+ "pluxy-setup",
  "pluxy-transactions",
  "serde_json",
 ]
@@ -433,6 +438,7 @@ dependencies = [
  "pluxy-files",
  "pluxy-program",
  "pluxy-secret",
+ "pluxy-setup",
  "pluxy-transactions",
  "serde_json",
 ]
@@ -451,6 +457,7 @@ dependencies = [
  "pluxy-files",
  "pluxy-program",
  "pluxy-secret",
+ "pluxy-setup",
  "pluxy-transactions",
  "serde_json",
 ]
@@ -471,6 +478,7 @@ dependencies = [
  "pluxy-files",
  "pluxy-program",
  "pluxy-secret",
+ "pluxy-setup",
  "pluxy-transactions",
  "serde_json",
 ]
@@ -511,6 +519,15 @@ name = "pluxy-secret"
 version = "0.1.0"
 dependencies = [
  "zeroize",
+]
+
+[[package]]
+name = "pluxy-setup"
+version = "0.1.0"
+dependencies = [
+ "pluxy-program",
+ "pluxy-transactions",
+ "serde_json",
 ]
 
 [[package]]

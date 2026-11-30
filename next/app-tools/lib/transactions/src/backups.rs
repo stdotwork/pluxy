@@ -1,5 +1,5 @@
-use crate::{b64, Mode, Pin, Selection, Target};
 use crate::{check_set, fields, remember_all, Change, Transactions, MAX_TARGETS};
+use crate::{Mode, Pin, Selection, Target};
 use pluxy_program::{Call, Error};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -135,7 +135,7 @@ impl Transactions<'_> {
                 let data = bytes.as_deref().unwrap_or_default();
                 let v = self.vault.vault(
                     "backup.put",
-                    fields(json!({"label": label, "data": b64::encode(data)})),
+                    fields(json!({"label": label, "data": pluxy_program::base64(data)})),
                 )?;
                 let id = v["backup"]
                     .as_str()
