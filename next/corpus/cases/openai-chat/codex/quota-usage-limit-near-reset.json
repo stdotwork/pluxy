@@ -70,19 +70,14 @@
     {
       "path": "client.body.error",
       "kind": "intended",
-      "reason": "The new core builds the client's error body itself, as for every upstream (decision in slice 1): a Codex usage_limit_reached refusal becomes a 429 with code usage_limit_reached and type rate_limit_error, and its reset time goes in Retry-After, which both cores send. Today's core passes the upstream's error object through, with its plan_type and resets_in_seconds.",
-      "want": {
-        "code": "usage_limit_reached",
-        "message": "The usage limit has been reached",
-        "type": "rate_limit_error",
-        "pluxy": "(volatile)"
-      }
+      "reason": "The new core builds the client's error body itself, as for every upstream (decision in slice 1): a Codex usage_limit_reached refusal becomes a 429 with code usage_limit_reached and type rate_limit_error, and its reset time goes in Retry-After, which both cores send. Today's core passes the upstream's error object through, with its plan_type and resets_in_seconds. When every account for the model is out of quota until a reset the upstream named, the new core's error says when quota returns, as resets_at (Unix seconds) and reset_seconds, by default (routing.quota_response_mode usage-limit); a reset 5 minutes away or closer keeps the retryable reply and its Retry-After. Today's core did not name the reset in the body.",
+      "want": {"code": "usage_limit_reached", "message": "The usage limit has been reached", "pluxy": "(volatile)", "reset_seconds": "(volatile)", "resets_at": "(volatile)", "type": "rate_limit_error"}
     },
     {
       "path": "then[0].body.error",
       "kind": "gap",
-      "reason": "When every account is cooling, today's core names the model, provider, reset time and last upstream error in its own fields; the new core says the same in its message and gives the wait as Retry-After.",
-      "want": {"code":"model_cooldown","message":"(volatile)","type":"rate_limit_error", "pluxy": "(volatile)"}
+      "reason": "When every account is cooling, today's core names the model, provider, reset time and last upstream error in its own fields; the new core says the same in its message and gives the wait as Retry-After. When every account for the model is out of quota until a reset the upstream named, the new core's error says when quota returns, as resets_at (Unix seconds) and reset_seconds, by default (routing.quota_response_mode usage-limit); a reset 5 minutes away or closer keeps the retryable reply and its Retry-After. Today's core did not name the reset in the body.",
+      "want": {"code": "model_cooldown", "message": "(volatile)", "pluxy": "(volatile)", "reset_seconds": "(volatile)", "resets_at": "(volatile)", "type": "rate_limit_error"}
     }
   ],
   "then": [

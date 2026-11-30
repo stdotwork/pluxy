@@ -134,6 +134,26 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   refine it for one upstream. An error returned as `*llm.Error` sets its
   code, `Retryable`, `Scope` and `RetryAfterMS`; any other error is sent as `internal`, or
   `cancelled` when the context ended.
+- `sdk.RelayStream` reads an upstream's SSE body, sends the events a format package's stream
+  decoder makes of it, and ends at the terminal event. A broken body, a decoder error and a prompt
+  too long for the model each end it with the error core expects. `sdk.ReportLosses` logs the
+  decoder's reply losses, and `sdk.StreamFailures` ends the stream with `sdk.StatusError`'s error
+  when an OpenAI Responses `error` or `response.failed` frame arrives, retryable only before any
+  event was sent.
+- `sdk.APIKeyLogin` signs in with an API key: it trims the key, probes the provider with a request
+  the extension builds, and returns the credential. The probe is sent with the call's context and a
+  30 second limit (`sdk.KeyTimeout`). Every error leaves with the key removed, including one the
+  extension's own screen or classifier returns, and is retryable only when the probe was never
+  sent.
+- `sdk.PollDevice` runs the polling half of a device-code login: it polls again after a 429, a 5xx
+  or `authorization_pending`, slows on `slow_down`, ends on a terminal OAuth error such as
+  `invalid_grant` whatever the status, on any other error reply, or when the code's lifetime is
+  over, and sends each poll with the call's context. It removes the device code from every error,
+  and the approving reply's `access_token`, `refresh_token` and `id_token` from the error the
+  extension's grant step returns. An error that held a secret, in its text or in an error it wraps,
+  is replaced by one that wraps nothing.
+  `next/examples/oauth` uses both logins; the provider extensions still carry their own copies of
+  these helpers.
 - A `check` handler never generates, and a quota read never spends from the plan.
 - A login's identity must tell upstream accounts apart: core refuses a later sign-in to the same
   account as someone else.

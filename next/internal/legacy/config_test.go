@@ -81,7 +81,7 @@ func TestExampleConfig(t *testing.T) {
 	equalJSON(t, r.Config, `{
 		"listen": ":8317",
 		"client_keys": ["your-api-key-1", "your-api-key-2", "your-api-key-3"],
-		"routing": {"request_retry": 3, "max_wait_ms": 30000, "session_affinity": {"enabled": false}},
+		"routing": {"request_retry": 3, "max_wait_ms": 30000, "session_affinity": {"enabled": false}, "quota_response_mode": "retryable"},
 		"usage": {"enabled": false}
 	}`)
 	if r.AuthDir != "~/.cli-proxy-api" {
@@ -949,7 +949,7 @@ func TestQuotaResponseMode(t *testing.T) {
 		"routing: {cooldown: {quota-response-mode: usage-limit}}":     "usage-limit",
 		"routing: {cooldown: {quota-response-mode: ' Usage-Limit '}}": "usage-limit",
 		"quota-cooldown-response-mode: usage-limit":                   "usage-limit",
-		"routing: {cooldown: {quota-response-mode: retryable}}":       nil,
+		"routing: {cooldown: {quota-response-mode: retryable}}":       "retryable",
 		"routing: {cooldown: {quota-response-mode: ''}}":              nil,
 	} {
 		r := translate(t, in)
