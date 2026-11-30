@@ -1,4 +1,5 @@
 use crate::environments::{Environment, Instance, Record};
+use crate::log_lines::LineSplitter;
 use crate::managed::{start_when_free, BUSY_PAUSE};
 use crate::owned::{
     kill_group, leader, read_some, Child, ChildStderr, ChildStdin, ChildStdout, Leader,
@@ -23,7 +24,6 @@ const MAX_FRAME: usize = 1 << 20;
 const MAX_INPUT: usize = 64 << 10;
 const MAX_PENDING: usize = 8;
 const MAX_QUEUED: usize = 64;
-use crate::log_lines::LineSplitter;
 const TAIL: usize = 20;
 const MAX_TICKET: usize = 64;
 const LOG_RATE: usize = 50;

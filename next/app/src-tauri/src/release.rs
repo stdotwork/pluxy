@@ -331,6 +331,12 @@ fn update_agent(roots: &Roots, https_only: bool, wait: Duration, total: Duration
         .into()
 }
 
+fn past_deadline(e: &std::io::Error) -> bool {
+    e.get_ref()
+        .and_then(|inner| inner.downcast_ref::<ureq::Error>())
+        .is_some_and(|inner| matches!(inner, ureq::Error::Timeout(ureq::Timeout::Global)))
+}
+
 fn download_with(
     agent: &ureq::Agent,
     url: &str,
@@ -376,6 +382,12 @@ fn download_with(
                 return Err(format!(
                     "The update is larger than the feed says ({size} bytes)."
                 ))
+            }
+            Err(e) if past_deadline(&e) => {
+                return Err(
+                    "The update took too long to download and was stopped. Try again on a faster connection."
+                        .into(),
+                )
             }
             Err(e) => return Err(format!("Could not read the update: {e}")),
         };
@@ -828,7 +840,7 @@ mod tests {
             &no,
         )
         .unwrap_err();
-        assert!(e.contains("Could not read the update"), "{e}");
+        assert!(e.contains("took too long to download"), "{e}");
         assert!(
             started.elapsed() < Duration::from_secs(5),
             "waited {:?}",
