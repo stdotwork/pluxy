@@ -25,6 +25,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/catalogue"
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
 	"github.com/stdotwork/pluxy/next/internal/cred"
+	"github.com/stdotwork/pluxy/next/internal/events"
 	"github.com/stdotwork/pluxy/next/internal/extconfig"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/ignite"
@@ -119,13 +120,16 @@ type Core struct {
 	retired  []packages.Installed
 
 	described sync.Map
+
+	events *events.Bus
+	views  packageViews
 }
 
 func Start(opts Options) (*Core, error) {
 	opts.Host.SettingsSecrets = configdoc.SettingsSecrets
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	c := &Core{opts: opts, state: route.NewState(), redactor: configdoc.NewRedactor(), requests: server.NewRequests(), checks: newChecks(), ignition: ignite.NewPlanner(),
-		bgCtx: bgCtx, bgCancel: bgCancel, catalogueNow: time.Now, keyNow: time.Now}
+		bgCtx: bgCtx, bgCancel: bgCancel, catalogueNow: time.Now, keyNow: time.Now, events: events.New(), views: packageViews{poke: make(chan struct{}, 1)}}
 	c.loadPublicKey()
 	c.opts.Host.ProxyURL = func() string {
 		if s := c.cur.Load(); s != nil {
@@ -140,6 +144,7 @@ func Start(opts Options) (*Core, error) {
 		return nil
 	}
 	c.opts.Host.Settings = c.programSettings
+	c.opts.Host.StateChanged = c.pokePackageEvents
 	c.opts.Host.Payload = func() *payload.Rules {
 		if s := c.cur.Load(); s != nil {
 			return s.Config.Payload
@@ -198,6 +203,7 @@ func Start(opts Options) (*Core, error) {
 		_ = c.usage.Close()
 		return nil, err
 	}
+	c.startPackageEvents()
 	c.creds.OnChange(c.accountsChanged)
 	snap := c.cur.Load()
 	inUse := len(snap.pkgs) > 0 || len(snap.Config.Accounts()) > 0 || len(c.creds.Records()) > 0 || len(c.creds.Broken()) > 0
@@ -250,6 +256,8 @@ func UsageDir(configPath string) string {
 func StateDir(configPath string) string {
 	return filepath.Join(configDir(configPath), "state")
 }
+
+func (c *Core) Events() *events.Bus { return c.events }
 
 func (c *Core) Config() *server.Config { return c.cur.Load().Config }
 
@@ -574,6 +582,7 @@ func (c *Core) prepare(rev uint64, b []byte, prev *snapshot, pkgs packages.State
 		c.creds = cred.NewManager(store, providers{c}, cred.Options{Reserved: c.reserved, PublicID: c.state.PublicID, Taken: c.takenByConfig,
 			OnReauth: func(id string) { c.state.Unban(id) }, OnRemove: func(id string) { c.state.Unban(id); c.state.ForgetQuota(id) }})
 	}
+	router.UseContributions(next.Contributions)
 	router.UseCredentials(c.creds)
 	router.UseReadings(readings{c})
 	pp, err := openPprof(cfg, prev)
@@ -701,6 +710,7 @@ func (c *Core) publish(next, prev *snapshot, hash string) {
 		})
 	}
 	c.sweep()
+	c.pokePackageEvents()
 }
 
 func (c *Core) logUnservedSteps(s *snapshot) {
@@ -847,6 +857,7 @@ func (c *Core) Stop() {
 	c.reloading.Lock()
 	defer c.reloading.Unlock()
 	c.stopped = true
+	c.events.Close()
 	c.bgCancel()
 	c.bgMu.Lock()
 	c.bgClosed = true

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/stdotwork/pluxy/next/internal/manage"
 	"io"
 	"net"
 	"net/http"
@@ -160,11 +161,11 @@ func (c *Core) writeChangeError(w http.ResponseWriter, err error, docs ...[]byte
 	var ee *editError
 	switch {
 	case errors.As(err, &ee):
-		writeError(w, ee.status, ee.code, c.scrub(ee.msg, docs...))
+		manage.WriteError(w, ee.status, ee.code, c.scrub(ee.msg, docs...))
 	case errors.Is(err, errWriteConfig):
-		writeError(w, http.StatusInternalServerError, "internal", c.scrub(err.Error(), docs...))
+		manage.WriteError(w, http.StatusInternalServerError, "internal", c.scrub(err.Error(), docs...))
 	default:
-		writeError(w, http.StatusUnprocessableEntity, "refused", c.scrub(err.Error(), docs...))
+		manage.WriteError(w, http.StatusUnprocessableEntity, "refused", c.scrub(err.Error(), docs...))
 	}
 }
 
@@ -182,18 +183,18 @@ func (c *Core) edit(change func(d *configdoc.Doc) error) func([]byte) ([]byte, e
 }
 
 func readStrictJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	b, ok := readManagementBody(w, r)
+	b, ok := manage.ReadBody(w, r)
 	if !ok {
 		return false
 	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_request", "request body: "+err.Error())
+		manage.WriteError(w, http.StatusBadRequest, "invalid_request", "request body: "+err.Error())
 		return false
 	}
 	if dec.Decode(new(any)) != io.EOF {
-		writeError(w, http.StatusBadRequest, "invalid_request", "request body must be one JSON object")
+		manage.WriteError(w, http.StatusBadRequest, "invalid_request", "request body must be one JSON object")
 		return false
 	}
 	return true
@@ -256,7 +257,7 @@ func (c *Core) checkKeyLabel(w http.ResponseWriter, sent string) (string, bool) 
 		err = server.ErrLabelIsKey
 	}
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		manage.WriteError(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return "", false
 	}
 	return label, true
@@ -352,11 +353,11 @@ func (c *Core) handleConfig(m *server.Management) {
 		v, err := c.configView()
 		switch {
 		case errors.Is(err, configdoc.ErrInvalid):
-			writeError(w, http.StatusUnprocessableEntity, "invalid_config", "the config file does not parse, so it cannot be shown with its secrets hidden: "+err.Error())
+			manage.WriteError(w, http.StatusUnprocessableEntity, "invalid_config", "the config file does not parse, so it cannot be shown with its secrets hidden: "+err.Error())
 		case err != nil:
-			writeError(w, http.StatusInternalServerError, "internal", err.Error())
+			manage.WriteError(w, http.StatusInternalServerError, "internal", err.Error())
 		default:
-			writeJSON(w, http.StatusOK, v)
+			manage.WriteJSON(w, http.StatusOK, v)
 		}
 	})
 
@@ -368,13 +369,13 @@ func (c *Core) handleConfig(m *server.Management) {
 			return
 		}
 		if req.Content == nil {
-			writeError(w, http.StatusBadRequest, "invalid_request", "send the document as content")
+			manage.WriteError(w, http.StatusBadRequest, "invalid_request", "send the document as content")
 			return
 		}
 		cur, _ := os.ReadFile(c.opts.ConfigPath)
 		b, err := c.redactor.Restore([]byte(*req.Content), cur, c.isYAML())
 		if errors.Is(err, configdoc.ErrStale) {
-			writeError(w, http.StatusConflict, "conflict", err.Error())
+			manage.WriteError(w, http.StatusConflict, "conflict", err.Error())
 			return
 		}
 		var cfg *server.Config
@@ -384,7 +385,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			}
 		}
 		if err != nil {
-			writeJSON(w, http.StatusOK, map[string]any{"valid": false, "error": c.scrub(err.Error(), cur, b)})
+			manage.WriteJSON(w, http.StatusOK, map[string]any{"valid": false, "error": c.scrub(err.Error(), cur, b)})
 			return
 		}
 		notices := []string{}
@@ -394,7 +395,7 @@ func (c *Core) handleConfig(m *server.Management) {
 		if now, _ := c.setupCoreTarget(); cfg.Listen != c.Config().Listen && cfg.Listen != now {
 			notices = append(notices, fmt.Sprintf("listen %q is used the next time pluxy starts; until then it keeps serving on %q", cfg.Listen, now))
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"valid": true, "notices": notices})
+		manage.WriteJSON(w, http.StatusOK, map[string]any{"valid": true, "notices": notices})
 	})
 
 	m.Handle("PUT /config", func(w http.ResponseWriter, r *http.Request) {
@@ -406,7 +407,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			return
 		}
 		if req.Content == nil {
-			writeError(w, http.StatusBadRequest, "invalid_request", "send the document as content")
+			manage.WriteError(w, http.StatusBadRequest, "invalid_request", "send the document as content")
 			return
 		}
 		var current, written []byte
@@ -428,10 +429,10 @@ func (c *Core) handleConfig(m *server.Management) {
 		}
 		v, err := c.configView()
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "internal", err.Error())
+			manage.WriteError(w, http.StatusInternalServerError, "internal", err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, v)
+		manage.WriteJSON(w, http.StatusOK, v)
 	})
 
 	m.Handle("GET /client-keys", func(w http.ResponseWriter, r *http.Request) {
@@ -439,14 +440,14 @@ func (c *Core) handleConfig(m *server.Management) {
 		for _, k := range c.Config().ClientKeys {
 			keys = append(keys, c.keyView(k))
 		}
-		writeJSON(w, http.StatusOK, management.ClientKeysReply{Keys: keys})
+		manage.WriteJSON(w, http.StatusOK, management.ClientKeysReply{Keys: keys})
 	})
 
 	m.Handle("POST /client-keys", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Label string `json:"label"`
 		}
-		if !readOptionalJSON(w, r, &req) {
+		if !manage.ReadOptionalJSON(w, r, &req) {
 			return
 		}
 		label, ok := c.checkKeyLabel(w, req.Label)
@@ -467,7 +468,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			c.writeChangeError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusCreated, management.NewClientKeyReply{Key: c.keyView(key), Value: key})
+		manage.WriteJSON(w, http.StatusCreated, management.NewClientKeyReply{Key: c.keyView(key), Value: key})
 	})
 
 	m.Handle("PATCH /client-keys/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -480,7 +481,7 @@ func (c *Core) handleConfig(m *server.Management) {
 		}
 		var sent *string
 		if req.Label == nil || json.Unmarshal(req.Label, &sent) != nil {
-			writeError(w, http.StatusBadRequest, "invalid_request", "send label as a string, or null for none")
+			manage.WriteError(w, http.StatusBadRequest, "invalid_request", "send label as a string, or null for none")
 			return
 		}
 		label := ""
@@ -507,7 +508,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			c.writeChangeError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, clientKeyView{ID: id, Masked: masked, Label: c.Config().ClientKeyLabels[id]})
+		manage.WriteJSON(w, http.StatusOK, clientKeyView{ID: id, Masked: masked, Label: c.Config().ClientKeyLabels[id]})
 	})
 
 	m.Handle("DELETE /client-keys/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -544,7 +545,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			c.writeChangeError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"value": key})
+		manage.WriteJSON(w, http.StatusOK, map[string]any{"value": key})
 	})
 
 	m.Handle("POST /management-key/rotate/stage", func(w http.ResponseWriter, r *http.Request) {
@@ -556,7 +557,7 @@ func (c *Core) handleConfig(m *server.Management) {
 		if err != nil {
 			config = c.opts.ConfigPath
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"value": key, "config": config})
+		manage.WriteJSON(w, http.StatusOK, map[string]any{"value": key, "config": config})
 	})
 
 	m.Handle("POST /management-key/rotate/commit", func(w http.ResponseWriter, r *http.Request) {
@@ -595,7 +596,7 @@ func (c *Core) handleConfig(m *server.Management) {
 	})
 
 	m.Handle("GET /settings", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, c.settingsFor(r))
+		manage.WriteJSON(w, http.StatusOK, c.settingsFor(r))
 	})
 
 	m.Handle("PATCH /settings", func(w http.ResponseWriter, r *http.Request) {
@@ -608,7 +609,7 @@ func (c *Core) handleConfig(m *server.Management) {
 		}
 		if p.Listen != nil && strings.TrimSpace(*p.Listen) != c.Config().Listen {
 			if err := checkListenAddress(*p.Listen); err != nil {
-				writeError(w, http.StatusBadRequest, "invalid_request", strings.TrimPrefix(err.Error(), configdoc.ErrInvalid.Error()+": "))
+				manage.WriteError(w, http.StatusBadRequest, "invalid_request", strings.TrimPrefix(err.Error(), configdoc.ErrInvalid.Error()+": "))
 				return
 			}
 		}
@@ -622,6 +623,6 @@ func (c *Core) handleConfig(m *server.Management) {
 			c.writeChangeError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, c.settingsFor(r))
+		manage.WriteJSON(w, http.StatusOK, c.settingsFor(r))
 	})
 }

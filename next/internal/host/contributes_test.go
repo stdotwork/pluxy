@@ -223,3 +223,28 @@ func TestCoreSatisfies(t *testing.T) {
 		}
 	}
 }
+
+func TestResidentKinds(t *testing.T) {
+	for _, tc := range []struct {
+		kind string
+		want bool
+	}{
+		{KindProvider, false},
+		{KindTheme, false},
+		{"", false},
+		{KindHook, true},
+		{KindStrategy, true},
+		{KindVirtualModel, true},
+		{KindListener, true},
+	} {
+		if got := resident([]string{KindProvider, tc.kind}); got != tc.want {
+			t.Errorf("kinds provider and %q: resident = %v, want %v", tc.kind, got, tc.want)
+		}
+	}
+	if m := (&Manifest{}); m.Resident() {
+		t.Error("a manifest with no program and no contributions is resident")
+	}
+	if m := (&Manifest{ManifestVersion: 1, Kind: KindHook, Protocol: []int{0}, Programs: map[string]string{"linux/amd64": "x"}}); m.Resident() {
+		t.Error("a version 1 manifest's free-text kind made its program resident")
+	}
+}

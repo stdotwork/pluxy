@@ -2,6 +2,7 @@ import { type ComponentChildren, createContext, type Ref } from "preact";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type Api, problem } from "./api";
 import type { Toasts } from "./base/toasts";
+import type { EventHub, EventSignal } from "./events";
 import type { Host, Reply } from "./host";
 import type { PrivacyState } from "./privacy";
 import { type StateOf, stateText, stateTone } from "./states";
@@ -33,6 +34,7 @@ export interface Kit {
   extensionsChanged(): void;
   setupFirstRun?(first: boolean): void;
   toasts?: Toasts;
+  events?: EventHub;
 }
 
 export const KitContext = createContext<Kit | null>(null);
@@ -86,6 +88,18 @@ export function useLoad<T>(load: () => Promise<Reply<T>>): Loaded<T> {
     };
   }, [n, unauthorized]);
   return { ...state, reload: useCallback(() => setN((x) => x + 1), []) };
+}
+
+export function useCoreEvents(types: readonly string[], handler: (signal: EventSignal) => void): boolean {
+  const { events } = useKit();
+  const handlerRef = useRef(handler);
+  handlerRef.current = handler;
+  const key = types.join(",");
+  useEffect(
+    () => events?.subscribe(key === "" ? [] : key.split(","), (signal) => handlerRef.current(signal)),
+    [events, key],
+  );
+  return events?.available ?? false;
 }
 
 export function usePoll(tick: () => unknown, ms: number, active = true): void {

@@ -6,6 +6,7 @@ import { Tabs, ToastStack, Toasts } from "./base";
 import { CommandMenu, canRefresh } from "./command";
 import { isApple, openKeys, opensMenu, pageCommands } from "./commands";
 import type { PageDef } from "./destinations";
+import { createEventHub } from "./events";
 import { ExtensionPage, type ExtensionPageProps } from "./extensions/page";
 import { Focus, FocusBarContext, FocusedContext, FocusGround } from "./focus";
 import type { Host, Reply } from "./host";
@@ -366,6 +367,7 @@ export function Shell(props: {
   const [reason, setReason] = useState<string>();
   const [uiVersion, setUiVersion] = useState(0);
   const [toasts] = useState(() => new Toasts());
+  const events = useMemo(() => createEventHub(host), [host]);
 
   const unauthorized = useCallback(() => {
     host.signOut();
@@ -373,6 +375,10 @@ export function Shell(props: {
     setSignedIn(false);
   }, [host]);
   const extensionsChanged = useCallback(() => setUiVersion((n) => n + 1), []);
+  useEffect(
+    () => (signedIn ? events.subscribe(["package.changed"], () => extensionsChanged()) : undefined),
+    [signedIn, events, extensionsChanged],
+  );
   const [gate, setGate] = useState<{ answered: boolean; first?: boolean }>({ answered: false });
   const [gateLate, setGateLate] = useState(false);
   const [hash, setHash] = useState(() => location.hash);
@@ -382,8 +388,18 @@ export function Shell(props: {
   }, []);
   useEffect(() => (signedIn ? themes.connect(unauthorized) : undefined), [signedIn, themes, unauthorized]);
   const kit = useMemo(
-    () => ({ host, api: api(host), themes, privacy, unauthorized, extensionsChanged, setupFirstRun, toasts }),
-    [host, themes, privacy, unauthorized, extensionsChanged, setupFirstRun, toasts],
+    () => ({
+      host,
+      api: api(host),
+      themes,
+      privacy,
+      unauthorized,
+      extensionsChanged,
+      setupFirstRun,
+      toasts,
+      events,
+    }),
+    [host, themes, privacy, unauthorized, extensionsChanged, setupFirstRun, toasts, events],
   );
   const extPages = useExtensionPages(
     signedIn && props.extensionPages === true,

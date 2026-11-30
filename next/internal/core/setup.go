@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/stdotwork/pluxy/next/internal/manage"
 	"io/fs"
 	"log"
 	"maps"
@@ -377,10 +378,10 @@ func (c *Core) DoneSetup() (management.SetupDoneReply, error) {
 
 func (c *Core) handleSetup(m *server.Management) {
 	m.Handle("GET /setup", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, c.Setup(r.Context()))
+		manage.WriteJSON(w, http.StatusOK, c.Setup(r.Context()))
 	})
 	m.Handle("POST /setup/scan", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, c.StartSetupScan(r.Context()))
+		manage.WriteJSON(w, http.StatusOK, c.StartSetupScan(r.Context()))
 	})
 	m.Handle("POST /setup/apply", func(w http.ResponseWriter, r *http.Request) {
 		var req management.SetupApplyRequest
@@ -388,30 +389,30 @@ func (c *Core) handleSetup(m *server.Management) {
 			return
 		}
 		if len(req.Picks) == 0 {
-			writeError(w, http.StatusBadRequest, "invalid_request", "picks must name at least one package")
+			manage.WriteError(w, http.StatusBadRequest, "invalid_request", "picks must name at least one package")
 			return
 		}
-		writeJSON(w, http.StatusOK, c.ApplySetup(r.Context(), req.Picks))
+		manage.WriteJSON(w, http.StatusOK, c.ApplySetup(r.Context(), req.Picks))
 	})
 	m.Handle("POST /setup/done", func(w http.ResponseWriter, r *http.Request) {
 		reply, err := c.DoneSetup()
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "internal", err.Error())
+			manage.WriteError(w, http.StatusInternalServerError, "internal", err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, reply)
+		manage.WriteJSON(w, http.StatusOK, reply)
 	})
 	m.Handle("GET /setup/clients/{id}/paste", func(w http.ResponseWriter, r *http.Request) {
 		rawID := r.PathValue("id")
 		id, ok := clientSnippetID(rawID)
 		if !ok {
-			writeError(w, http.StatusNotFound, "not_found",
+			manage.WriteError(w, http.StatusNotFound, "not_found",
 				fmt.Sprintf("no settings to paste for client tool %q (supported: %s)", rawID, strings.Join(ClientSnippetTools, ", ")))
 			return
 		}
 		model, err := checkClientModel(r.URL.Query().Get("model"))
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+			manage.WriteError(w, http.StatusBadRequest, "invalid_request", err.Error())
 			return
 		}
 		key := "<client-key>"
@@ -419,7 +420,7 @@ func (c *Core) handleSetup(m *server.Management) {
 			keys := c.Config().ClientKeys
 			i := slices.IndexFunc(keys, func(k string) bool { return c.keyView(k).ID == keyID })
 			if i < 0 {
-				writeError(w, http.StatusNotFound, "not_found", fmt.Sprintf("no client key with id %q", keyID))
+				manage.WriteError(w, http.StatusNotFound, "not_found", fmt.Sprintf("no client key with id %q", keyID))
 				return
 			}
 			v := c.keyView(keys[i])
@@ -428,13 +429,13 @@ func (c *Core) handleSetup(m *server.Management) {
 		listen, tlsEnable := c.setupCoreTarget()
 		baseURL, err := server.LocalURL(listen, tlsEnable)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "internal", "core's own address is not known: "+err.Error())
+			manage.WriteError(w, http.StatusInternalServerError, "internal", "core's own address is not known: "+err.Error())
 			return
 		}
 		if !server.FromThisMachine(r) {
 			baseURL, err = server.ReachedURL(r)
 			if err != nil {
-				writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+				manage.WriteError(w, http.StatusBadRequest, "invalid_request", err.Error())
 				return
 			}
 		}
@@ -445,7 +446,7 @@ func (c *Core) handleSetup(m *server.Management) {
 		for _, f := range snip.Files {
 			reply.Files = append(reply.Files, management.ClientPasteFile{Path: f.Path, Content: f.Content})
 		}
-		writeJSON(w, http.StatusOK, reply)
+		manage.WriteJSON(w, http.StatusOK, reply)
 	})
 }
 

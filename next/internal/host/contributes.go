@@ -23,9 +23,15 @@ import (
 const ManifestVersion = 2
 
 const (
-	KindProvider = "provider"
-	KindTheme    = "theme"
+	KindProvider     = "provider"
+	KindTheme        = "theme"
+	KindHook         = "hook"
+	KindStrategy     = "strategy"
+	KindVirtualModel = "virtual_model"
+	KindListener     = "listener"
 )
+
+var residentKinds = []string{KindHook, KindStrategy, KindVirtualModel, KindListener}
 
 const (
 	MaxThemes      = 32
@@ -153,6 +159,14 @@ func (m *Manifest) Kinds() []string {
 		kinds = append(kinds, KindTheme)
 	}
 	return kinds
+}
+
+func (m *Manifest) Resident() bool {
+	return m.ManifestVersion >= 2 && resident(m.Kinds())
+}
+
+func resident(kinds []string) bool {
+	return slices.ContainsFunc(kinds, func(kind string) bool { return slices.Contains(residentKinds, kind) })
 }
 
 func (m *Manifest) ContributionCounts() (map[string]int, error) {

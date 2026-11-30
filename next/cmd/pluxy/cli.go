@@ -72,6 +72,7 @@ type opts struct {
 	noWait                                         bool
 	showKey                                        bool
 	replace                                        bool
+	eventTypes                                     eventTypesFlag
 }
 
 type invocation struct {
@@ -240,6 +241,7 @@ var commands = []command{
 				x.table(rows)
 			})
 		}},
+	eventsCommand,
 	{words: "request cancel", args: []string{"trace"}, routes: []string{"POST /requests/{trace}/cancel"}, summary: "cancel a request core is serving, by its trace ID",
 		run: func(x *invocation) error {
 			var r management.RequestReply
