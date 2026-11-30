@@ -534,6 +534,7 @@ dependencies = [
 name = "pluxy-sqlite-ro"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "pluxy-files",
  "rusqlite",
 ]

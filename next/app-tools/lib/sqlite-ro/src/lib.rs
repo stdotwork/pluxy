@@ -74,7 +74,6 @@ fn lock_path(root: &Path, name: &str) -> PathBuf {
 
 struct CopyRoot {
     dir: PathBuf,
-    own: bool,
 }
 
 pub fn open_read_only(path: &Path) -> Result<Db, Error> {
@@ -117,16 +116,21 @@ fn open(path: &Path, root: &CopyRoot) -> Result<Db, Error> {
 }
 
 fn copy_root() -> CopyRoot {
-    match std::env::var_os("PLUXY_TOOL_DATA_DIR").filter(|d| !d.is_empty()) {
-        Some(d) => CopyRoot {
-            dir: PathBuf::from(d).join("tmp"),
-            own: true,
-        },
-        None => CopyRoot {
-            dir: std::env::temp_dir(),
-            own: false,
-        },
-    }
+    let dir = match std::env::var_os("PLUXY_TOOL_DATA_DIR").filter(|d| !d.is_empty()) {
+        Some(d) => PathBuf::from(d).join("tmp"),
+        None => std::env::temp_dir().join(temp_folder_name()),
+    };
+    CopyRoot { dir }
+}
+
+#[cfg(unix)]
+fn temp_folder_name() -> String {
+    format!("pluxy-sqlite-ro-{}", unsafe { libc::geteuid() })
+}
+
+#[cfg(not(unix))]
+fn temp_folder_name() -> String {
+    "pluxy-sqlite-ro".into()
 }
 
 fn private_copy(db: &Path, wal: &Path, root: &CopyRoot) -> std::io::Result<Copy> {
@@ -188,16 +192,9 @@ fn new_copy(root: &Path) -> std::io::Result<Copy> {
 
 fn prepare_root(root: &CopyRoot) -> std::io::Result<()> {
     use std::io::{Error as IoError, ErrorKind};
-    if !root.own {
-        pluxy_files::create_dir_all_private_on_unix(&root.dir)?;
-        let dir: std::path::PathBuf = root.dir.components().collect();
-        if fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
-            prune(&dir);
-        }
-        return Ok(());
-    }
+    let dir: PathBuf = root.dir.components().collect();
     let check = || -> std::io::Result<fs::Metadata> {
-        let m = fs::symlink_metadata(&root.dir)?;
+        let m = fs::symlink_metadata(&dir)?;
         if m.file_type().is_symlink() {
             return Err(IoError::new(
                 ErrorKind::InvalidInput,
@@ -214,15 +211,15 @@ fn prepare_root(root: &CopyRoot) -> std::io::Result<()> {
     };
     match check() {
         Err(e) if e.kind() == ErrorKind::NotFound => {
-            pluxy_files::create_dir_all_private_on_unix(&root.dir)?;
+            pluxy_files::create_dir_all_private_on_unix(&dir)?;
             check()?
         }
         other => other?,
     };
-    if !pluxy_files::is_private(&root.dir)? {
-        pluxy_files::make_private(&root.dir)?;
+    if !pluxy_files::is_private(&dir)? {
+        pluxy_files::make_private(&dir)?;
     }
-    prune(&root.dir);
+    prune(&dir);
     Ok(())
 }
 
