@@ -199,12 +199,11 @@ test("events reads the stream with the key in the header, across split chunks an
   expect(run.ends).toEqual([undefined]);
 });
 
-test("events ends as unauthorized on a 401 without reading, and as unsupported on a 404", async () => {
+test("events ends as unsupported on a 404 and with the status otherwise, without reading", async () => {
   const local = new MemoryStorage();
   local.setItem("pluxy.key", "k1");
   const { host } = tab(local);
   for (const [status, why] of [
-    [401, "unauthorized"],
     [404, "unsupported"],
     [502, "status 502"],
   ] as const) {
@@ -218,6 +217,67 @@ test("events ends as unauthorized on a 401 without reading, and as unsupported o
     expect(run.ends).toEqual([why]);
     expect(calls).toBe(1);
   }
+});
+
+const tick = () => new Promise((r) => setTimeout(r, 5));
+
+test("a 401 stream waits for a new key, then ends so it can reopen with it", async () => {
+  const local = new MemoryStorage();
+  local.setItem("pluxy.key", "old");
+  const { host } = tab(local);
+  const auth: (string | null)[] = [];
+  globalThis.fetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
+    auth.push(new Headers(init?.headers).get("Authorization"));
+    if (String(url).endsWith("/management-key/rotate")) return response(200, { value: "rotated" });
+    if (String(url).endsWith("/status")) return response(200, {});
+    return response(401);
+  }) as unknown as typeof fetch;
+  const run = await eventsOf(host);
+  await tick();
+  expect(run.ends).toEqual([]);
+  await host.call("POST", "/management-key/rotate");
+  await run.ended;
+  expect(run.ends).toEqual(["key_changed"]);
+  expect(auth).toEqual(["Bearer old", "Bearer old"]);
+
+  const other = await eventsOf(host);
+  await tick();
+  host.signOut();
+  await tick();
+  expect(other.ends).toEqual([]);
+  await host.signIn("signed-in-again", true);
+  await other.ended;
+  expect(other.ends).toEqual(["key_changed"]);
+});
+
+test("a key another tab stored wakes a waiting stream when the key is remembered", async () => {
+  const local = new MemoryStorage();
+  local.setItem("pluxy.key", "old");
+  const { host, window } = tab(local);
+  globalThis.fetch = (async () => response(401)) as unknown as typeof fetch;
+  const run = await eventsOf(host);
+  await tick();
+  storageEvent(window, local, "old", "new");
+  await run.ended;
+  expect(run.ends).toEqual(["key_changed"]);
+});
+
+test("stopping a stream that waits for a new key reports nothing", async () => {
+  const local = new MemoryStorage();
+  local.setItem("pluxy.key", "old");
+  const { host, window } = tab(local);
+  globalThis.fetch = (async () => response(401)) as unknown as typeof fetch;
+  const ends: (string | undefined)[] = [];
+  const stop = host.events?.(
+    [],
+    () => {},
+    (why) => ends.push(why),
+  );
+  await tick();
+  stop?.();
+  storageEvent(window, local, "old", "new");
+  await tick();
+  expect(ends).toEqual([]);
 });
 
 test("events without a key ends as unauthorized and sends nothing", async () => {
