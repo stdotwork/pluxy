@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/hooks"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -284,6 +285,26 @@ func (g *Managed) Generate(ctx context.Context, account protocol.Account, req ll
 	s := ext.Generate(ctx, account, req)
 	s.whenClosed(end)
 	return s
+}
+
+func (g *Managed) Hook(ctx context.Context, budget time.Duration, call protocol.HookCall, body []byte) (protocol.HookResult, []byte, *hooks.Error) {
+	end := g.beginCall()
+	defer end()
+	ext, e := g.ensure(ctx)
+	if e != nil {
+		return protocol.HookResult{}, nil, hooks.Errorf(hooks.Failed, "%s", e.Message)
+	}
+	return ext.Hook(ctx, budget, call, body)
+}
+
+func (g *Managed) HookPool() (open, idle, waiting int) {
+	g.mu.Lock()
+	ext := g.ext
+	g.mu.Unlock()
+	if ext == nil || ext.hooks == nil {
+		return 0, 0, 0
+	}
+	return ext.hooks.stats()
 }
 
 func (g *Managed) CountTokens(ctx context.Context, account protocol.Account, req llm.Request) *Stream {

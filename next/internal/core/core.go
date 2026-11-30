@@ -29,6 +29,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/events"
 	"github.com/stdotwork/pluxy/next/internal/extconfig"
+	"github.com/stdotwork/pluxy/next/internal/hooks"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/ignite"
 	"github.com/stdotwork/pluxy/next/internal/logfile"
@@ -65,6 +66,12 @@ type snapshot struct {
 	failed   map[string]string
 	pprof    *pprofListener
 	rules    []packageRules
+	hooks    []packageHooks
+}
+
+type packageHooks struct {
+	g   *host.Managed
+	pkg *hooks.Package
 }
 
 type packageRules struct {
@@ -609,6 +616,13 @@ func (c *Core) prepare(rev uint64, b []byte, prev *snapshot, pkgs packages.State
 	for _, r := range next.rules {
 		steps.Add(r.set.Steps())
 	}
+	if err := c.prepareHooks(next, prev); err != nil {
+		c.discard(next, prev)
+		return nil, err
+	}
+	for _, h := range next.hooks {
+		steps.Add(h.pkg.Steps())
+	}
 	next.Contributions = contrib.New(steps)
 	router.UseContributions(next.Contributions)
 	router.UseCredentials(c.creds)
@@ -643,6 +657,30 @@ func (c *Core) preparePackage(id string, spec extensionSpec, rev uint64, prev *s
 	}
 	g, err := c.prepareExtension(id, spec, rev, prev, contents.Fingerprint)
 	return g, themes, rs, err
+}
+
+func (c *Core) prepareHooks(next, prev *snapshot) error {
+	for _, id := range slices.Sorted(maps.Keys(next.exts)) {
+		g := next.exts[id]
+		m := g.Manifest()
+		decls := m.Contributions().Hooks
+		if len(decls) == 0 {
+			continue
+		}
+		if prev != nil {
+			if i := slices.IndexFunc(prev.hooks, func(h packageHooks) bool { return h.g == g }); i >= 0 {
+				next.hooks = append(next.hooks, prev.hooks[i])
+				continue
+			}
+		}
+		pkg, err := hooks.New(id, m.Title, decls, g)
+		if err != nil {
+			return err
+		}
+		pkg.Pool = g.HookPool
+		next.hooks = append(next.hooks, packageHooks{g: g, pkg: pkg})
+	}
+	return nil
 }
 
 func packageRuleSet(contents *host.Contents, prev *snapshot) (packageRules, error) {
@@ -967,6 +1005,9 @@ func (c *Core) Status() Status {
 		}
 		for _, r := range cur.rules {
 			s.Rules = append(s.Rules, r.set.Status())
+		}
+		for _, h := range cur.hooks {
+			s.Hooks = append(s.Hooks, h.pkg.Status())
 		}
 	}
 	for _, g := range draining {

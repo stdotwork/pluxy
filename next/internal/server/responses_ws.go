@@ -352,9 +352,15 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 				trace: turnTrace, reply: turnLog, replyTitle: "WEBSOCKET MESSAGES"})
 		}()
 	}
+	turnCtx := s.ctx
 	if g.Contributions != nil {
+		id := newTrace().id
+		if turnTrace != nil {
+			id = turnTrace.id
+		}
+		turnCtx = contrib.WithInfo(s.ctx, &contrib.Info{ID: id, Entry: contrib.EntryWebSocket, Format: llm.FormatOpenAIResponses, Size: len(nativeBody), Header: s.r.Header})
 		b := contrib.Body{Entry: contrib.EntryWebSocket, Format: llm.FormatOpenAIResponses, HTTP: s.r, Bytes: nativeBody}
-		e := g.Contributions.Body(s.ctx, &b)
+		e := g.Contributions.Body(turnCtx, &b)
 		nativeBody = b.Bytes
 		if e != nil {
 			return s.refuseTurn(turnTrace, e)
@@ -392,7 +398,7 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 		if mode == wsModeSession {
 			whole = &sessReq
 		}
-		if e := g.requestPhase(s.ctx, s.r, contrib.EntryWebSocket, llm.FormatOpenAIResponses, whole); e != nil {
+		if e := g.requestPhase(turnCtx, s.r, contrib.EntryWebSocket, llm.FormatOpenAIResponses, whole); e != nil {
 			return s.refuseTurn(turnTrace, e)
 		}
 	}
