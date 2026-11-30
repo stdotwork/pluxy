@@ -659,7 +659,7 @@ func (c *Core) switchAdvice(s cpa.Setup, r *cpa.Runner, answers string) []string
 		if r != nil && r.Unit != "" {
 			why = "CLIProxyAPI ran as a service, but pluxy stops when this computer restarts."
 		}
-		out = append(out, why+" To keep it running, run: pluxy service install")
+		out = append(out, why+" To keep it running, turn on \"Keep pluxy running when the app is closed\" under Where pluxy runs in the desktop app, or run: pluxy service install")
 	}
 	return out
 }
