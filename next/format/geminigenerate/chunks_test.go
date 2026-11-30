@@ -194,3 +194,33 @@ func TestMergedChunksKeepGroundingAgainstLaterPartialGrounding(t *testing.T) {
 		t.Errorf("webSearchQueries = %v, want the later value", gm["webSearchQueries"])
 	}
 }
+
+func TestMergedChunksKeepGroundingAgainstALaterEmptyList(t *testing.T) {
+	first := `{"candidates":[{"content":{"parts":[{"text":"a"}]},"index":0,"groundingMetadata":{"groundingChunks":[{"web":{"uri":"https://example.com/a"}}]}}]}`
+	later := `{"candidates":[{"content":{"parts":[{"text":"b"}]},"index":0,"finishReason":"STOP","groundingMetadata":{"groundingChunks": [ ]}}]}`
+	cands, _ := mergedBody(t, first, later)["candidates"].([]any)
+	cand, _ := cands[0].(map[string]any)
+	gm, _ := cand["groundingMetadata"].(map[string]any)
+	if chunks, _ := gm["groundingChunks"].([]any); len(chunks) != 1 {
+		t.Errorf("groundingChunks = %v, want the earlier chunk kept", gm["groundingChunks"])
+	}
+}
+
+func TestMergedChunksJoinCitationsUnderTheUpstreamsOwnNames(t *testing.T) {
+	for _, list := range []string{"citationSources", "citations"} {
+		t.Run(list, func(t *testing.T) {
+			body := mergedBody(t,
+				`{"candidates":[{"content":{"parts":[{"text":"a"}]},"index":0,"citationMetadata":{"`+list+`":[{"startIndex":0,"endIndex":1,"uri":"https://example.com/1"}]}}]}`,
+				`{"candidates":[{"content":{"parts":[{"text":"b"}]},"index":0,"finishReason":"STOP","citationMetadata":{"`+list+`":[{"startIndex":1,"endIndex":2,"uri":"https://example.com/2"}]}}]}`)
+			cands, _ := body["candidates"].([]any)
+			cand, _ := cands[0].(map[string]any)
+			want := map[string]any{list: []any{
+				map[string]any{"startIndex": 0.0, "endIndex": 1.0, "uri": "https://example.com/1"},
+				map[string]any{"startIndex": 1.0, "endIndex": 2.0, "uri": "https://example.com/2"},
+			}}
+			if !reflect.DeepEqual(cand["citationMetadata"], want) {
+				t.Errorf("citationMetadata = %v, want %v", cand["citationMetadata"], want)
+			}
+		})
+	}
+}
