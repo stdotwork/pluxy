@@ -62,6 +62,42 @@
     grid-template-rows: minmax(0, 1fr);
     height: 100%;
     min-height: 0;
+    position: relative;
+  }
+
+  .sb-resize {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: calc(var(--px-size-nav) - 8px);
+    z-index: 3;
+    width: 16px;
+    cursor: col-resize;
+    touch-action: none;
+  }
+
+  .sb-resize::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 7px;
+    width: 2px;
+    background: var(--px-color-nav-border);
+    opacity: 0;
+    transition: opacity var(--t);
+  }
+
+  .sb-resize:hover::after,
+  .sb-resize[data-dragging]::after,
+  .sb-resize:focus-visible::after {
+    opacity: 1;
+  }
+
+  .sb-resize:focus-visible {
+    outline: none;
+  }
+
+  .sb-resize:focus-visible::after {
+    background: var(--px-color-focus);
   }
 
   .shell[data-frame="rail"] .frame {
@@ -184,6 +220,19 @@
 
   .sb-row > .icon {
     color: var(--px-color-icon-muted);
+  }
+
+  .sb-glyph {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    border: var(--px-shape-border) solid currentColor;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: var(--px-font-weight-strong);
+    line-height: 1;
   }
 
   :is(a, button).sb-row:hover {

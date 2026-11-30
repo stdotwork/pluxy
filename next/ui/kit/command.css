@@ -145,7 +145,7 @@
     font-size: var(--px-font-size-small);
   }
 
-  .command-item[data-kind="action"] .command-hint {
+  .command-item[data-kind="action"] .command-hint:not([data-part="command-alias"]) {
     font-family: var(--px-font-mono);
     font-size: var(--px-font-size-label);
   }

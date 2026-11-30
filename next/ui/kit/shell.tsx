@@ -2,7 +2,7 @@ import { type ComponentChildren, Fragment, type VNode } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api } from "./api";
 import { AppFrame, FlowFrame, type FrameHead } from "./appFrame";
-import { Button, Group, SettingRow, Tabs, ToastStack, Toasts } from "./base";
+import { Tabs, ToastStack, Toasts } from "./base";
 import { CommandMenu, canRefresh } from "./command";
 import { isApple, openKeys, opensMenu, pageCommands } from "./commands";
 import type { PageDef } from "./destinations";
@@ -27,6 +27,8 @@ import {
   SETUP_PAGE,
   settingsLabel,
 } from "./nav";
+import { SettingGroup, SettingsColumn } from "./pages/settingGroup";
+import { SettingRow } from "./parts";
 import { expireWindows } from "./parts/hooks";
 import { PrivacyContext, type PrivacyState, privacyMasks, usePrivacyOn } from "./privacy";
 import { SettingsModal } from "./settingsModal";
@@ -216,6 +218,7 @@ function extensionLinks(nav: Nav, current?: string): NavLink[] {
     id: e.page.id,
     label: e.label,
     icon: "extensions",
+    mark: e.from.charAt(0).toUpperCase(),
     href: `#/${e.address}`,
     current: e.page.id === current,
     tip: t("fromExtension", { name: e.from }),
@@ -224,23 +227,19 @@ function extensionLinks(nav: Nav, current?: string): NavLink[] {
 
 function SetupAgain() {
   return (
-    <div class="settings-column">
-      <Group title={t("setupGroup")}>
-        <SettingRow
-          title={t("setupAgain")}
-          description={t("setupAgainAbout")}
-          control={() => (
-            <Button
-              onClick={() => {
-                location.hash = `#/${SETUP_PAGE}`;
-              }}
-            >
-              {t("setupOpen")}
-            </Button>
-          )}
-        />
-      </Group>
-    </div>
+    <SettingsColumn>
+      <SettingGroup title={t("setupGroup")}>
+        <SettingRow name={t("setupAgain")} description={t("setupAgainAbout")}>
+          <OldButton
+            onClick={() => {
+              location.hash = `#/${SETUP_PAGE}`;
+            }}
+          >
+            {t("setupOpen")}
+          </OldButton>
+        </SettingRow>
+      </SettingGroup>
+    </SettingsColumn>
   );
 }
 

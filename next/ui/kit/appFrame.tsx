@@ -9,7 +9,95 @@ import { HeadContext, type HeadSlot } from "./ui";
 const t = strings("appFrame", {
   skip: "Skip to main content",
   viewHeading: "{place}: {view}",
+  resize: "Sidebar width",
+  resizeTip: "Drag to resize, double-click to reset",
 });
+
+const WIDTH_KEY = "pluxy.sidebar-width";
+const MIN_WIDTH = 208;
+const ROOM_FOR_CONTENT = 640;
+const KEY_STEP = 16;
+
+export function clampWidth(width: number, viewport: number): number {
+  const max = Math.max(MIN_WIDTH, viewport - ROOM_FOR_CONTENT);
+  return Math.round(Math.min(max, Math.max(MIN_WIDTH, width)));
+}
+
+const viewport = (): number => (typeof innerWidth === "number" ? innerWidth : Number.POSITIVE_INFINITY);
+
+function readWidth(): number | undefined {
+  try {
+    const n = Number(localStorage.getItem(WIDTH_KEY));
+    return Number.isFinite(n) && n > 0 ? n : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function keepWidth(width: number | undefined) {
+  try {
+    if (width === undefined) localStorage.removeItem(WIDTH_KEY);
+    else localStorage.setItem(WIDTH_KEY, String(width));
+  } catch {}
+}
+
+function SidebarResize(props: {
+  width: number | undefined;
+  onWidth: (width: number | undefined) => void;
+  sidebar: () => HTMLElement | null;
+}) {
+  const current = () => props.width ?? props.sidebar()?.getBoundingClientRect().width ?? MIN_WIDTH;
+  const set = (width: number | undefined) => {
+    const next = width === undefined ? undefined : clampWidth(width, viewport());
+    props.onWidth(next);
+    keepWidth(next);
+  };
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: an <hr> cannot take focus or be dragged; a focusable separator is the ARIA splitter pattern
+    <div
+      class="sb-resize"
+      data-part="sidebar-resize"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={t("resize")}
+      aria-valuemin={MIN_WIDTH}
+      aria-valuemax={clampWidth(Number.POSITIVE_INFINITY, viewport())}
+      aria-valuenow={Math.round(current())}
+      tabIndex={0}
+      title={t("resizeTip")}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        const handle = e.currentTarget;
+        const from = e.clientX;
+        const start = current();
+        handle.setPointerCapture(e.pointerId);
+        handle.dataset.dragging = "";
+        const move = (m: PointerEvent) => set(start + (m.clientX - from) * (document.dir === "rtl" ? -1 : 1));
+        const up = () => {
+          delete handle.dataset.dragging;
+          handle.removeEventListener("pointermove", move);
+          handle.removeEventListener("pointerup", up);
+          handle.removeEventListener("pointercancel", up);
+        };
+        handle.addEventListener("pointermove", move);
+        handle.addEventListener("pointerup", up);
+        handle.addEventListener("pointercancel", up);
+      }}
+      onDblClick={() => set(undefined)}
+      onKeyDown={(e) => {
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          e.preventDefault();
+          const grow = (e.key === "ArrowRight") !== (document.dir === "rtl");
+          set(current() + (grow ? KEY_STEP : -KEY_STEP));
+        } else if (e.key === "Home" || e.key === "Enter") {
+          e.preventDefault();
+          set(undefined);
+        }
+      }}
+    />
+  );
+}
 
 const NARROW = "(max-width: 819.98px)";
 
@@ -93,6 +181,9 @@ export function AppFrame(props: {
   useEffect(() => themes.subscribe(() => bump((n) => n + 1)), [themes]);
   const narrow = useMedia(NARROW);
   const rail = narrow || themes.resolved.layout.nav === "rail";
+  const [width, setWidth] = useState(readWidth);
+  const frame = useRef<HTMLDivElement>(null);
+  const fitted = width === undefined ? undefined : clampWidth(width, viewport());
 
   const pane = useRef<HTMLElement>(null);
   const shownPage = useRef(props.page);
@@ -109,7 +200,13 @@ export function AppFrame(props: {
 
   return (
     <div class="shell" data-part="shell" data-frame={rail ? "rail" : "sidebar"} ref={props.rootRef}>
-      <div class="frame" inert={covered} aria-hidden={covered ? "true" : undefined}>
+      <div
+        class="frame"
+        ref={frame}
+        inert={covered}
+        aria-hidden={covered ? "true" : undefined}
+        style={!rail && fitted !== undefined ? { "--px-size-nav": `${fitted}px` } : undefined}
+      >
         <a
           class="skip-link"
           href={`#/${props.page}`}
@@ -132,6 +229,13 @@ export function AppFrame(props: {
           settings={props.settings}
           icons={rail}
         />
+        {!rail && (
+          <SidebarResize
+            width={fitted}
+            onWidth={setWidth}
+            sidebar={() => frame.current?.querySelector<HTMLElement>("[data-slot=sidebar]") ?? null}
+          />
+        )}
         <div class="frame-body">
           <PageHeader
             title={title}
