@@ -758,6 +758,18 @@ fn status_comes_from_the_tailscale_program() {
 
 #[cfg(unix)]
 #[test]
+fn a_daemon_that_is_not_running_is_reported_after_the_cli_gives_up_on_it() {
+    let (dir, cli) = script(
+        "slow-not-running",
+        "sleep 5.5\necho 'failed to connect to local tailscaled; it doesn'\\''t appear to be running (sudo systemctl start tailscaled ?)' >&2\nexit 1\n",
+    );
+    let s = status_on(Some(&cli), &on(Os::Linux));
+    assert_eq!(s.state, State::NotRunning, "{}", s.message);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
 fn a_program_that_hangs_is_stopped() {
     use std::os::unix::fs::PermissionsExt;
     let dir = temp("hang");

@@ -25,7 +25,7 @@ pub const OPERATOR_COMMAND: &str = "sudo tailscale set --operator=$USER";
 pub const START_SERVICE_COMMAND: &str = "sudo systemctl enable --now tailscaled";
 const DAEMON_SOCKET: &str = "/var/run/tailscale/tailscaled.sock";
 const MULLVAD_SUFFIX: &str = ".mullvad.ts.net";
-const STATUS_LIMIT: Duration = Duration::from_secs(5);
+const STATUS_LIMIT: Duration = Duration::from_secs(10);
 const ACTION_LIMIT: Duration = Duration::from_secs(20);
 const WATCH_EVERY: Duration = Duration::from_millis(250);
 const LEFTOVER_LIMIT: Duration = Duration::from_millis(500);
