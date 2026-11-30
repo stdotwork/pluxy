@@ -626,11 +626,9 @@ type tap struct {
 func (t *tap) add(ev llm.Event) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.held >= tapHeld {
+	if t.held >= tapHeld && !ev.Terminal() {
 		t.h.stats.dropped.Add(1)
-		if !ev.Terminal() {
-			return
-		}
+		return
 	}
 	t.batch = append(t.batch, ev)
 	t.held++
@@ -662,8 +660,9 @@ func (t *tap) cut() {
 	select {
 	case t.p.async <- struct{}{}:
 	default:
-		t.h.stats.dropped.Add(int64(len(t.queue)))
-		t.held -= countEvents(t.queue)
+		n := countEvents(t.queue)
+		t.h.stats.dropped.Add(int64(n))
+		t.held -= n
 		t.queue = nil
 		return
 	}

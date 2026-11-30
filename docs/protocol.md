@@ -1813,7 +1813,8 @@ call waits up to its budget for a free connection, behind at most 256 others, an
 frees up; once sent, it has its full budget for the answer. Core closes a connection whose call ran
 past its budget, whose answer it cannot read, or whose answer is for another call, and opens a new
 one when it needs it. The program may close a connection to say a call failed; it should log why
-on stderr. Core removes the package's secret settings from a refusal's message, as from any reply.
+on stderr. A call core could not send, because the program had closed that connection, is sent once
+more on another. Core removes the package's secret settings from a refusal's message, as from any reply.
 
 In Go, set `sdk.Extension.Hooks` to a handler for each hook id. The SDK lists `hook`, serves each
 connection's calls in order and connections at once, and ends a handler's context when the call's
