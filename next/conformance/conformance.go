@@ -4,8 +4,11 @@
 // choice naming the tools the model may call are accepted and the call still finishes,
 // cancellation, a crash, shutdown and structured errors; for an extension that signs in to
 // accounts, login and credential refresh; for one that lists models, its model list; and, when
-// its fixture arranges a quiet upstream, its alive frames; and for one that takes settings, its
-// attach connection.
+// its fixture arranges a quiet upstream, its alive frames; for one that takes settings, its
+// attach connection; and for a package that declares hooks, each hook: a representative call on a
+// hook connection, an answer its phase and mode allow, and a second call on the same connection.
+// A package whose manifest declares hooks and no provider is checked on its handshake, attach
+// connection and hooks only, and needs no fixture.
 //
 // The kit cannot know how to make an extension's upstream behave, so the extension's test gives
 // it a fixture: for each Scenario, the account that makes the extension act it out.
@@ -123,7 +126,8 @@ type Setup struct {
 type Target struct {
 	// Manifest is the path of the extension's manifest; its program must be built.
 	Manifest string
-	// Prepare returns the setup for a scenario. It is called once per check.
+	// Prepare returns the setup for a scenario. It is called once per check. Required for a
+	// provider.
 	Prepare func(t *testing.T, s Scenario) Setup
 	// PrepareLogin returns the setup for a login scenario and login method (empty for refresh
 	// scenarios). Required when the extension's describe lists login or refresh; called once
@@ -189,6 +193,11 @@ func Run(t *testing.T, target Target) {
 	}
 	k := &kit{target: target, manifest: m}
 	t.Run("handshake", k.handshake)
+	if !k.provider() {
+		t.Run("attach", k.attach)
+		t.Run("hooks", k.hooks)
+		return
+	}
 	t.Run("stream", func(t *testing.T) { k.text(t, true) })
 	t.Run("no_stream", func(t *testing.T) { k.text(t, false) })
 	t.Run("tool_result", k.toolResult)
@@ -215,12 +224,15 @@ func Run(t *testing.T, target Target) {
 	t.Run("quota", k.quota)
 	t.Run("alive", k.alive)
 	t.Run("attach", k.attach)
+	t.Run("hooks", k.hooks)
 }
 
 type kit struct {
 	target   Target
 	manifest *host.Manifest
 }
+
+func (k *kit) provider() bool { return slices.Contains(k.manifest.Kinds(), host.KindProvider) }
 
 func (k *kit) options(t *testing.T) host.Options {
 	return host.Options{Log: logWriter{t}, Settings: func(*host.Manifest) (host.Settings, error) {
@@ -436,7 +448,7 @@ func (k *kit) handshake(t *testing.T) {
 		if info.Protocol != protocol.Version {
 			t.Errorf("describe says protocol %d, want %d", info.Protocol, protocol.Version)
 		}
-		if !slices.Contains(info.Operations, protocol.OpGenerate) {
+		if k.provider() && !slices.Contains(info.Operations, protocol.OpGenerate) {
 			t.Errorf("operations %v do not include %q", info.Operations, protocol.OpGenerate)
 		}
 	})
@@ -1251,6 +1263,10 @@ func (k *kit) prepareAttached(t *testing.T) *host.Managed {
 
 func (k *kit) generatesAttached(t *testing.T, g *host.Managed) {
 	t.Helper()
+	if !k.provider() {
+		k.servesAttached(t, g)
+		return
+	}
 	setup := k.target.Prepare(t, ScenarioText)
 	s := g.Generate(context.Background(), setup.Account, request(false))
 	defer s.Close()
