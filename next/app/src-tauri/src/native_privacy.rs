@@ -196,7 +196,7 @@ fn masked(c: &mut Checks, app: &AppHandle, key: Option<&str>, when: &str) {
 }
 
 fn add(c: &mut Checks, app: &AppHandle, id: &str, label: &str, key: &str) {
-    let caller = app.state::<App>().conn.lock().unwrap().caller();
+    let caller = app.state::<App>().conn.grab().caller();
     let body = json!({"id": id, "extension": "test/probe", "method": "api_key", "input": {"api_key": key, "label": label}});
     let r = caller.call("POST", "/accounts", Some(&body));
     c.check(
@@ -232,7 +232,7 @@ fn first(c: &mut Checks, app: &AppHandle) {
     add(c, app, "privacy-amp", AMP, &key);
     add(c, app, "privacy-at", AT, &key);
     add(c, app, EMAIL_ID, EMAIL, &key);
-    let caller = app.state::<App>().conn.lock().unwrap().caller();
+    let caller = app.state::<App>().conn.grab().caller();
     let labelled = within(30, || {
         let r = caller.call("GET", "/accounts", None);
         let accounts = r.body?["accounts"].as_array()?.clone();

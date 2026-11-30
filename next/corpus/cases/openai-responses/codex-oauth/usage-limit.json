@@ -47,13 +47,8 @@
     {
       "path": "client.body.error",
       "kind": "intended",
-      "reason": "The new core builds the client's error body itself, as for every upstream (decision in slice 1): a Codex usage_limit_reached refusal becomes a 429 with code usage_limit_reached and type rate_limit_error, and its reset time goes in Retry-After, which both cores send. Today's core passes the upstream's error object through, with its plan_type and resets_in_seconds.",
-      "want": {
-        "code": "usage_limit_reached",
-        "message": "The usage limit has been reached",
-        "type": "rate_limit_error",
-        "pluxy": "(volatile)"
-      }
+      "reason": "By default (routing.quota_response_mode usage-limit) the new core answers a request that every account for the model is out of quota for, until a reset more than 5 minutes away, with its usage-limit reply, which it builds itself: code model_cooldown and type usage_limit_reached, naming the model, provider and last upstream error, with when quota returns as resets_at (Unix seconds), reset_seconds and reset_time, so Codex shows when quota returns and a tool such as T3 Code can resume then. Today's core sent its retryable reply by default and passed the upstream's error object through, with its plan_type and resets_in_seconds.",
+      "want": {"code": "model_cooldown", "last_upstream_error": "usage_limit_reached: The usage limit has been reached", "message": "All credentials for model gpt-6.1-sol are cooling down via provider codex (last error: usage_limit_reached: The usage limit has been reached)", "model": "gpt-6.1-sol", "pluxy": "(volatile)", "provider": "codex", "reset_seconds": "(volatile)", "reset_time": "(volatile)", "resets_at": "(volatile)", "retryable": false, "type": "usage_limit_reached"}
     },
     {
       "path": "client.headers.Retry-After",
@@ -68,6 +63,7 @@
       "want": "false"
     }
   ],
+  "volatile": ["client.body.error.resets_at", "then[*].body.error.resets_at", "client.body.error.reset_seconds", "then[*].body.error.reset_seconds", "client.body.error.reset_time", "then[*].body.error.reset_time", "client.headers.X-Codex-Primary-Reset-At", "then[*].headers.X-Codex-Primary-Reset-At"],
   "recorded_old_core": {
     "client": {
       "body": {

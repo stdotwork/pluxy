@@ -66,7 +66,7 @@ jobs:
     steps:
       # Full history for the merge base, without file contents: the diff needs only trees.
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           filter: blob:none
@@ -139,16 +139,17 @@ jobs:
             esac
             # What the WSL jobs build and run: pluxy/wsl, pluxy-program, pluxy-transactions (with its
             # fixture writer) and pluxy-files, which it depends on, the workspace's manifest and lock,
-            # pluxy/claude-code, and the desktop app's files its real-WSL tests (`wsl_real_*`) run:
-            # its environments module and wsl-named files, the program host (program.rs, and
-            # program_tests.rs, which holds those tests' helpers), the spawn service (spawn.rs), the
-            # vault (vault.rs, vault_windows.rs), the Windows process code they start wsl.exe with
-            # (owned/mod.rs, owned/windows.rs), the start-when-free wait and private writes the
-            # program host and spawn service use (managed.rs) and the private folders and files the
-            # vault and environments module make (private_windows.rs). The launcher, the router and
-            # the Linux build's admission are left out: no real-WSL test runs them.
+            # pluxy/claude-code and pluxy-secret, which it depends on, and the desktop app's files its
+            # real-WSL tests (`wsl_real_*`) run: its environments module and wsl-named files, the
+            # program host (program.rs, and program_tests.rs, which holds those tests' helpers), the
+            # spawn service (spawn.rs), the vault (vault.rs, vault_windows.rs), the Windows process
+            # code they start wsl.exe with (owned/mod.rs, owned/windows.rs), the start-when-free wait
+            # and private writes the program host and spawn service use (managed.rs) and the private
+            # folders and files the vault and environments module make (private_windows.rs). The
+            # launcher, the router and the Linux build's admission are left out: no real-WSL test
+            # runs them.
             case $path in
-              next/app-tools/wsl/* | next/app-tools/lib/program/* | next/app-tools/lib/transactions/* | next/app-tools/lib/files/* | next/app-tools/Cargo.toml | next/app-tools/Cargo.lock | next/app-tools/claude-code/* | next/app/src-tauri/src/environments*.rs | next/app/src-tauri/src/*wsl* | \
+              next/app-tools/wsl/* | next/app-tools/lib/program/* | next/app-tools/lib/transactions/* | next/app-tools/lib/files/* | next/app-tools/Cargo.toml | next/app-tools/Cargo.lock | next/app-tools/claude-code/* | next/app-tools/lib/secret/* | next/app/src-tauri/src/environments*.rs | next/app/src-tauri/src/*wsl* | \
                 next/app/src-tauri/src/program.rs | next/app/src-tauri/src/program_tests.rs | \
                 next/app/src-tauri/src/spawn.rs | next/app/src-tauri/src/vault.rs | \
                 next/app/src-tauri/src/vault_windows.rs | next/app/src-tauri/src/owned/mod.rs | \
@@ -183,7 +184,7 @@ jobs:
         run: git sparse-checkout add next
       - name: Set up Go
         if: steps.paths.outputs.next-app-platforms == ''
-        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: next/go.mod
           cache: false

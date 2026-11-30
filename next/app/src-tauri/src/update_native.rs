@@ -203,11 +203,9 @@ pub(crate) fn run_id() -> &'static str {
 
 fn report(app: &AppHandle, main: &Webview, dir: &Path, stage: &str) -> Result<Value, String> {
     check(main, dir, "good", "0.2.0")?;
-    let core = if app.state::<crate::App>().conn.lock().unwrap().mode()
-        == Some(crate::conn::Mode::Managed)
-    {
+    let core = if app.state::<crate::App>().conn.grab().mode() == Some(crate::conn::Mode::Managed) {
         json!(wait_for("the app's own core", || {
-            app.state::<crate::App>().conn.lock().unwrap().core_pid()
+            app.state::<crate::App>().conn.grab().core_pid()
         })?)
     } else {
         Value::Null

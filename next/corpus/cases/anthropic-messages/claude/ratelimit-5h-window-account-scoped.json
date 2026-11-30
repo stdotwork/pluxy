@@ -78,7 +78,11 @@
   "volatile": [
     "client.headers.Retry-After",
     "then[*].headers.Retry-After",
-    "then[*].body.error.message"
+    "then[*].body.error.message",
+    "client.body.error.resets_at",
+    "then[*].body.error.resets_at",
+    "client.body.error.reset_seconds",
+    "then[*].body.error.reset_seconds"
   ],
   "exceptions": [
     {
@@ -109,7 +113,11 @@
       "kind": "intended",
       "reason": "The Claude extension sends an API key in x-api-key, as Anthropic's API defines it; today's core sends it as a bearer token whenever the base URL is not api.anthropic.com (it uses x-api-key only there).",
       "want": "sk-Cq7Vx2Np9Lw4Zr8"
-    }
+    },
+    {"path": "client.body.error.reset_seconds", "kind": "intended", "reason": "When every account for the model is out of quota until a reset the upstream named, the new core's error says when quota returns, as resets_at (Unix seconds) and reset_seconds, by default (routing.quota_response_mode usage-limit); a reset 5 minutes away or closer keeps the retryable reply and its Retry-After. Today's core did not name the reset in the body.", "want": "(volatile)"},
+    {"path": "client.body.error.resets_at", "kind": "intended", "reason": "When every account for the model is out of quota until a reset the upstream named, the new core's error says when quota returns, as resets_at (Unix seconds) and reset_seconds, by default (routing.quota_response_mode usage-limit); a reset 5 minutes away or closer keeps the retryable reply and its Retry-After. Today's core did not name the reset in the body.", "want": "(volatile)"},
+    {"path": "then[0].body.error.reset_seconds", "kind": "intended", "reason": "When every account for the model is out of quota until a reset the upstream named, the new core's error says when quota returns, as resets_at (Unix seconds) and reset_seconds, by default (routing.quota_response_mode usage-limit); a reset 5 minutes away or closer keeps the retryable reply and its Retry-After. Today's core did not name the reset in the body.", "want": "(volatile)"},
+    {"path": "then[0].body.error.resets_at", "kind": "intended", "reason": "When every account for the model is out of quota until a reset the upstream named, the new core's error says when quota returns, as resets_at (Unix seconds) and reset_seconds, by default (routing.quota_response_mode usage-limit); a reset 5 minutes away or closer keeps the retryable reply and its Retry-After. Today's core did not name the reset in the body.", "want": "(volatile)"}
   ],
   "recorded_old_core": {
     "client": {

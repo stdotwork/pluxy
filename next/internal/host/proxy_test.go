@@ -1,3 +1,5 @@
+//go:build unix
+
 package host
 
 import (
@@ -399,9 +401,37 @@ func TestResolveTimeouts(t *testing.T) {
 	}
 
 	acct := protocol.Account{ID: "a", Timeouts: &protocol.Timeouts{HeaderMS: ms(0)}}
-	e.resolveTimeouts(&acct)
+	e.resolveTimeouts(&acct, true)
 	if acct.Timeouts == nil || *acct.Timeouts.HeaderMS != 0 || *acct.Timeouts.IdleMS != 2000 || *acct.Timeouts.TotalMS != defaultTotalTimeoutMS {
 		t.Fatalf("resolved = %+v, want header=0 idle=2000 total=%d", acct.Timeouts, defaultTotalTimeoutMS)
+	}
+
+	for _, tc := range []struct {
+		name   string
+		own    *protocol.Timeouts
+		global *protocol.Timeouts
+		stream bool
+		header int64
+	}{
+		{"streamed keeps the header default", nil, &protocol.Timeouts{TotalMS: ms(90_000)}, true, defaultHeaderTimeoutMS},
+		{"not streamed with no header limit set waits as long as the total", nil, &protocol.Timeouts{TotalMS: ms(90_000)}, false, 90_000},
+		{"not streamed with the default total", nil, nil, false, defaultTotalTimeoutMS},
+		{"not streamed, header set in routing", nil, &protocol.Timeouts{HeaderMS: ms(7_000)}, false, 7_000},
+		{"not streamed, header set on the account", &protocol.Timeouts{HeaderMS: ms(8_000)}, nil, false, 8_000},
+		{"not streamed, header turned off", &protocol.Timeouts{HeaderMS: ms(0)}, nil, false, 0},
+	} {
+		ext := &Extension{
+			info: protocol.Info{ProtocolMinor: protocol.Minor},
+			opts: Options{Timeouts: func() *protocol.Timeouts { return tc.global }},
+		}
+		a := protocol.Account{ID: "a", Timeouts: tc.own}
+		ext.resolveTimeouts(&a, tc.stream)
+		if *a.Timeouts.HeaderMS != tc.header {
+			t.Errorf("%s: header_ms = %d, want %d", tc.name, *a.Timeouts.HeaderMS, tc.header)
+		}
+		if tc.global != nil && tc.global.TotalMS != nil && a.Timeouts.HeaderMS == tc.global.TotalMS {
+			t.Errorf("%s: header_ms shares the routing config's total_ms", tc.name)
+		}
 	}
 
 	old := &Extension{
@@ -409,7 +439,7 @@ func TestResolveTimeouts(t *testing.T) {
 		opts: Options{Timeouts: func() *protocol.Timeouts { return global }},
 	}
 	acctOld := protocol.Account{ID: "a", Timeouts: &protocol.Timeouts{HeaderMS: ms(100)}}
-	old.resolveTimeouts(&acctOld)
+	old.resolveTimeouts(&acctOld, true)
 	if acctOld.Timeouts != nil {
 		t.Errorf("old extension got timeouts %+v, want nil", acctOld.Timeouts)
 	}

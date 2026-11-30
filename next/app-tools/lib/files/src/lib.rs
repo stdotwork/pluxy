@@ -181,8 +181,9 @@ pub struct DirLock {
     _folder: File,
 }
 
-/// Locks the folder itself: `Ok(None)` when another holder has it, or when `path` no longer names
-/// the folder that was opened, so the lock is never on a folder that was removed or swapped.
+/// Locks the folder itself: `Ok(None)` when another holder has it, when another user owns it, or
+/// when `path` no longer names the folder that was opened, so the lock is never on a folder that
+/// was removed or swapped.
 #[cfg(all(unix, not(target_os = "macos")))]
 pub fn lock_dir(path: &Path) -> io::Result<Option<DirLock>> {
     imp::lock_dir(path)
@@ -355,7 +356,11 @@ mod imp {
         }
         let held = folder.metadata()?;
         match fs::symlink_metadata(path) {
-            Ok(named) if named.dev() == held.dev() && named.ino() == held.ino() => {
+            Ok(named)
+                if named.dev() == held.dev()
+                    && named.ino() == held.ino()
+                    && held.uid() == unsafe { libc::geteuid() } =>
+            {
                 Ok(Some(DirLock { _folder: folder }))
             }
             _ => Ok(None),
