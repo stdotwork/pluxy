@@ -256,7 +256,7 @@ export function AppFrame(props: {
               </div>
             }
           />
-          <main class="main" data-part="main" tabIndex={-1} ref={pane}>
+          <main class="main" data-part="main" data-pane tabIndex={-1} ref={pane}>
             <HeadContext.Provider value={slot.head}>
               <div class="content">{props.children}</div>
             </HeadContext.Provider>
@@ -288,7 +288,7 @@ export function FlowFrame(props: {
           </span>
           {props.end && <div class="flow-bar-end">{props.end}</div>}
         </header>
-        <main class="main flow-main" data-part="main" tabIndex={-1}>
+        <main class="main flow-main" data-part="main" data-pane tabIndex={-1}>
           <HeadContext.Provider value={undefined}>
             <div class="content flow-content">{props.children}</div>
           </HeadContext.Provider>
