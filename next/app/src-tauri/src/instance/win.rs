@@ -91,7 +91,6 @@ pub mod ipc {
     use crate::instance::{MAX_CONNECTIONS, MAX_MESSAGE, MESSAGE, OK, READ_BOUND};
     use std::ffi::OsStr;
     use std::io;
-    use std::os::windows::ffi::OsStrExt;
     use std::path::{Path, PathBuf};
     use std::ptr::{null, null_mut};
     use std::sync::Arc;
@@ -137,9 +136,7 @@ pub mod ipc {
         }
     }
 
-    fn wide(s: &OsStr) -> Vec<u16> {
-        s.encode_wide().chain(std::iter::once(0)).collect()
-    }
+    use crate::wide::os as wide;
 
     fn os_error(code: u32) -> io::Error {
         io::Error::from_raw_os_error(code as i32)

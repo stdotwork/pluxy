@@ -195,6 +195,45 @@ fn private_dir(path: &Path) -> io::Result<()> {
     crate::private_windows::create_private_dir_all(path)
 }
 
+const LINKED: &str = "a link or other reparse point, not a file";
+
+#[cfg(unix)]
+fn read_without_following(path: &Path) -> io::Result<Vec<u8>> {
+    let mut f = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(path)
+        .map_err(|e| match e.raw_os_error() {
+            Some(libc::ELOOP) => io::Error::new(io::ErrorKind::InvalidData, LINKED),
+            _ => e,
+        })?;
+    if !f.metadata()?.is_file() {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, LINKED));
+    }
+    let mut bytes = Vec::new();
+    f.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+#[cfg(windows)]
+fn read_without_following(path: &Path) -> io::Result<Vec<u8>> {
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT,
+    };
+    let mut f = OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    let m = f.metadata()?;
+    if m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 || !m.is_file() {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, LINKED));
+    }
+    let mut bytes = Vec::new();
+    f.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
 #[cfg(unix)]
 fn exclusive_dir(path: &Path) -> io::Result<()> {
     fs::DirBuilder::new().mode(0o700).create(path)
@@ -504,8 +543,12 @@ impl Store {
     }
 
     pub fn state(&self) -> Result<State, String> {
-        let path = self.dir.join("state.json");
-        match fs::read(&path) {
+        Store::state_in(&self.dir)
+    }
+
+    pub fn state_in(dir: &Path) -> Result<State, String> {
+        let path = dir.join("state.json");
+        match read_without_following(&path) {
             Ok(b) => serde_json::from_slice(&b).map_err(|e| format!("{}: {e}", path.display())),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(State::default()),
             Err(e) => Err(format!("{}: {e}", path.display())),
@@ -1431,6 +1474,52 @@ mod tests {
         std::os::unix::fs::symlink(target, link).unwrap();
         #[cfg(windows)]
         crate::private_windows::tests::junction(target, link);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_state_file_that_is_a_link_is_not_read() {
+        let dir = temp("state-link");
+        let store = Store::open(&dir).unwrap();
+        store
+            .save_state(&State {
+                selected: Some("1.0.0".into()),
+                ..State::default()
+            })
+            .unwrap();
+        assert_eq!(
+            Store::state_in(&dir).unwrap().selected.as_deref(),
+            Some("1.0.0")
+        );
+        let elsewhere = temp("state-link-target");
+        fs::create_dir_all(&elsewhere).unwrap();
+        fs::write(elsewhere.join("state.json"), br#"{"selected":"9.9.9"}"#).unwrap();
+        fs::remove_file(dir.join("state.json")).unwrap();
+        std::os::unix::fs::symlink(elsewhere.join("state.json"), dir.join("state.json")).unwrap();
+        let e = Store::state_in(&dir).unwrap_err();
+        assert!(e.contains("a link"), "{e}");
+        assert_eq!(
+            fs::read(elsewhere.join("state.json")).unwrap(),
+            br#"{"selected":"9.9.9"}"#
+        );
+        remove_tree(&dir);
+        remove_tree(&elsewhere);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_state_file_that_is_a_pipe_does_not_block_the_read() {
+        let dir = temp("state-pipe");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.json");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let e = Store::state_in(&dir).unwrap_err();
+        assert!(e.contains("not a file"), "{e}");
+        remove_tree(&dir);
     }
 
     #[test]

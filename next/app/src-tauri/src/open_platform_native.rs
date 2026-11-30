@@ -735,9 +735,7 @@ mod win {
         output(c).map(|_| ())
     }
 
-    fn wide(s: &str) -> Vec<u16> {
-        s.encode_utf16().chain([0]).collect()
-    }
+    use crate::wide::str as wide;
 
     const JSONL: &str = r"Software\Classes\.jsonl";
     const CLASS: &str = r"Software\Classes\PluxyTest.jsonl";
