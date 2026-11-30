@@ -5,6 +5,7 @@ import { strings } from "../strings";
 const t = strings("routing.words", {
   first: "First",
   backup: "Backup {count}",
+  fallbackOnly: "Only through a fallback",
   priority: "Priority {priority}",
   noName: "Enter the model a tool asks for.",
   noStep: "Add at least one step.",
@@ -34,6 +35,21 @@ export function groupTiers(accounts: Account[]): Tier[] {
 
 export const tierName = (index: number) => (index === 0 ? t("first") : t("backup", { count: index }));
 
+export const fallbackOnlyWord = () => t("fallbackOnly");
+
+export function tierNames(tiers: Tier[], kind?: string): string[] {
+  let n = 0;
+  return tiers.map((tier) =>
+    tier.accounts.some((a) => a.kind === kind) ? tierName(n++) : t("fallbackOnly"),
+  );
+}
+
+export function servingKind(accounts: Account[]): string | undefined {
+  const top = Math.max(...accounts.map((a) => a.priority ?? 0));
+  const first = accounts.filter((a) => (a.priority ?? 0) === top);
+  return (first.find((a) => a.kind !== "api_key") ?? first[0])?.kind;
+}
+
 export const priorityWord = (priority: number) => t("priority", { priority });
 
 export function movePriority(tiers: Tier[], priority: number, direction: "up" | "down"): number {
@@ -52,6 +68,7 @@ export function canMove(tiers: Tier[], priority: number, direction: "up" | "down
 export interface ProviderOrder {
   extension: string;
   name: string;
+  kind?: string;
   tiers: Tier[];
 }
 
@@ -68,7 +85,12 @@ export function orderOf(accounts: Account[]): { sections: ProviderOrder[]; singl
   return {
     sections: named
       .filter((p) => p.list.length > 1)
-      .map((p) => ({ extension: p.extension, name: p.name, tiers: groupTiers(p.list) })),
+      .map((p) => ({
+        extension: p.extension,
+        name: p.name,
+        kind: servingKind(p.list),
+        tiers: groupTiers(p.list),
+      })),
     single: named.filter((p) => p.list.length === 1).map((p) => p.name),
   };
 }
