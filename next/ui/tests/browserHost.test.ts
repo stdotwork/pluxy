@@ -22,14 +22,14 @@ afterEach(() => {
 });
 const response = (status: number, body?: unknown) =>
   new Response(body === undefined ? null : JSON.stringify(body), { status });
-function tab(localStorage = new MemoryStorage()) {
+function tab(localStorage = new MemoryStorage(), rotationWaitMs?: number) {
   const window = Object.assign(new EventTarget(), {
     localStorage,
     sessionStorage: new MemoryStorage(),
     location: { origin: "http://core.test:8400" },
   });
   Object.defineProperty(globalThis, "window", { configurable: true, value: window });
-  return { window, host: browserHost() };
+  return { window, host: browserHost({ rotationWaitMs }) };
 }
 function storageEvent(window: EventTarget, storage: MemoryStorage, oldValue: string, newValue: string) {
   window.dispatchEvent(
@@ -112,6 +112,20 @@ test("an old-key 401 during a rotation that fails stays a 401", async () => {
   rotated(response(500, { error: { code: "internal", message: "no" } }));
   expect((await rotation).status).toBe(500);
   expect((await pending).status).toBe(401);
+});
+
+test("an old-key 401 waits for a rotation that does not answer only so long", async () => {
+  const local = new MemoryStorage();
+  local.setItem("pluxy.key", crypto.randomUUID());
+  const { host } = tab(local, 50);
+  globalThis.fetch = (async (url: RequestInfo | URL) => {
+    if (String(url).endsWith("/management-key/rotate")) return new Promise<Response>(() => {});
+    return response(401);
+  }) as typeof fetch;
+  void host.call("POST", "/management-key/rotate");
+  const started = Date.now();
+  expect((await host.call("GET", "/status")).status).toBe(401);
+  expect(Date.now() - started).toBeLessThan(5000);
 });
 
 test("another remembered tab adopts rotation and retries its in-flight old-key call", async () => {
