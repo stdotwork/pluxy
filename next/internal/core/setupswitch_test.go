@@ -123,7 +123,7 @@ func (f *fakeCPAControl) stop(_ context.Context, _ cpa.Env, r *cpa.Runner) (cpaS
 	if f.stopErr != nil {
 		return cpaStart{}, f.stopErr
 	}
-	s := cpaStart{Exe: r.Exe, Args: r.Args, Cwd: r.Cwd}
+	s := cpaStart{Exe: r.Exe, Args: r.Args, Cwd: r.Cwd, App: r.App}
 	if r.Unit != "" {
 		s = cpaStart{Unit: r.Unit, WasEnabled: !f.unitOff}
 	}
@@ -132,6 +132,12 @@ func (f *fakeCPAControl) stop(_ context.Context, _ cpa.Env, r *cpa.Runner) (cpaS
 		f.afterStop(r)
 	}
 	return s, nil
+}
+
+func (f *fakeCPAControl) enabled(context.Context, string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return !f.unitOff
 }
 
 func (f *fakeCPAControl) start(_ context.Context, s cpaStart, _, _ string) error {
@@ -176,11 +182,13 @@ func freeLoopbackAddr(t *testing.T) string {
 }
 
 type fakeProcess struct {
-	pid    int
-	exe    string
-	argv   []string
-	cwd    string
-	cgroup string
+	pid     int
+	ppid    int
+	exe     string
+	argv    []string
+	cwd     string
+	cgroup  string
+	environ []string
 }
 
 func (e *switchEnv) addProcess(p fakeProcess) {
@@ -198,10 +206,13 @@ func (e *switchEnv) addProcess(p fakeProcess) {
 	for name, body := range map[string]string{
 		"cmdline": strings.Join(p.argv, "\x00") + "\x00",
 		"cgroup":  p.cgroup,
-		"stat":    fmt.Sprintf("%d (cli-proxy-api) S 1 1 1 0 -1\n", p.pid),
+		"stat":    fmt.Sprintf("%d (cli-proxy-api) S %d 1 1 0 -1\n", p.pid, max(p.ppid, 1)),
 		"status":  fmt.Sprintf("Name:\tx\nUid:\t%d\t%d\t%d\t%d\n", uid, uid, uid, uid),
 	} {
 		writeTestFile(e.t, filepath.Join(dir, name), body)
+	}
+	if p.environ != nil {
+		writeTestFile(e.t, filepath.Join(dir, "environ"), strings.Join(p.environ, "\x00")+"\x00")
 	}
 }
 
@@ -494,6 +505,7 @@ func TestSwitchFromCPARollsBackWhenTheAddressCannotBeTaken(t *testing.T) {
 	t.Run("refused", func(t *testing.T) {
 		e := newSwitchEnv(t, "")
 		e.runner(4242)
+		e.ctl.afterStop = func(*cpa.Runner) { e.removeProcess(4242) }
 		e.ln.refuse = errors.New("permission denied")
 
 		code, rep, body := e.switchCPA(false)
@@ -530,6 +542,7 @@ func TestSwitchFromCPARollsBackWhenTheAddressCannotBeTaken(t *testing.T) {
 	t.Run("a listener that does not answer is closed", func(t *testing.T) {
 		e := newSwitchEnv(t, "")
 		e.runner(4242)
+		e.ctl.afterStop = func(*cpa.Runner) { e.removeProcess(4242) }
 		e.ln.health = http.StatusInternalServerError
 
 		code, rep, body := e.switchCPA(false)
@@ -1774,8 +1787,8 @@ func TestSwitchStopsTheProcessAndTheUserServiceThatWouldStartItAgain(t *testing.
 		unit(e)
 		e.ctl.unitOff = true
 		rep := e.switchWith(4242)
-		if got := e.ctl.callList(); !slices.Equal(got, []string{"stop", "stop"}) {
-			t.Fatalf("calls %v", got)
+		if got := e.ctl.callList(); !slices.Equal(got, []string{"stop"}) {
+			t.Fatalf("calls %v, want only the program stopped", got)
 		}
 		cpaRec := e.record().CPA
 		if cpaRec == nil || cpaRec.Exe == "" || cpaRec.Unit != "" || cpaRec.WasEnabled || cpaRec.Idle {
@@ -1831,5 +1844,209 @@ func TestSwitchWaitsForCLIProxyAPIToLetGoOfItsAddress(t *testing.T) {
 	}
 	if !slices.Contains(e.ln.Addrs(), e.cpaAddr) {
 		t.Errorf("core answers on %v, want %s among them", e.ln.Addrs(), e.cpaAddr)
+	}
+}
+
+func plannedSteps(rep management.SwitchReport) []string {
+	var out []string
+	for _, s := range rep.Steps {
+		status := s.Status
+		if status == management.SwitchStepWould {
+			status = management.SwitchStepDone
+		}
+		out = append(out, s.What+" | "+status+" | "+s.Detail)
+	}
+	return out
+}
+
+func TestSwitchDryRunSaysWhatTheSwitchDoes(t *testing.T) {
+	unit := func(e *switchEnv) {
+		writeTestFile(e.t, filepath.Join(e.home, ".config", "systemd", "user", "cliproxyapi.service"),
+			"[Service]\nExecStart="+filepath.Join(e.cpaDir, "cli-proxy-api")+" -config "+e.cpaConfig+"\n")
+	}
+	running := func(e *switchEnv, pid int) {
+		e.runner(pid)
+		e.ctl.afterStop = func(*cpa.Runner) { e.removeProcess(pid) }
+	}
+	for _, tc := range []struct {
+		name    string
+		prepare func(e *switchEnv)
+	}{
+		{"a running program", func(e *switchEnv) { running(e, 4242) }},
+		{"a program started by hand beside its enabled user service", func(e *switchEnv) {
+			unit(e)
+			running(e, 4242)
+		}},
+		{"a program started by hand beside a user service that is not enabled", func(e *switchEnv) {
+			unit(e)
+			e.ctl.unitOff = true
+			running(e, 4242)
+		}},
+		{"an enabled user service that is not running", unit},
+		{"a user service that is neither running nor enabled", func(e *switchEnv) {
+			unit(e)
+			e.ctl.unitOff = true
+		}},
+		{"an auth file deleted since switching back", func(e *switchEnv) {
+			e.switchWith(4242)
+			e.mustSwitchBack()
+			if err := os.Remove(filepath.Join(e.authDir, "claude-a.json")); err != nil {
+				e.t.Fatal(err)
+			}
+			running(e, 4343)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newSwitchEnv(t, "")
+			tc.prepare(e)
+			code, dry, body := e.switchCPA(true)
+			if code != http.StatusOK || !dry.DryRun {
+				t.Fatalf("dry run: %d %s", code, body)
+			}
+			rep := e.mustSwitch()
+			if got, want := plannedSteps(rep), plannedSteps(dry); !slices.Equal(got, want) {
+				t.Errorf("the switch did\n  %s\nthe dry run said\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+			}
+			if !slices.Equal(rep.Advice, dry.Advice) {
+				t.Errorf("advice\n  %q\nthe dry run's\n  %q", rep.Advice, dry.Advice)
+			}
+			if rep.Address != dry.Address {
+				t.Errorf("address %s, the dry run's %s", rep.Address, dry.Address)
+			}
+		})
+	}
+}
+
+func TestSwitchBackStartsCLIProxyAPIWithItsOwnEnvironment(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	env := []string{"PATH=/usr/bin:/bin", "HOME=" + e.home, "CPA_ONLY=kept"}
+	e.addProcess(fakeProcess{pid: 4242, exe: filepath.Join(e.cpaDir, "cli-proxy-api"),
+		argv: []string{filepath.Join(e.cpaDir, "cli-proxy-api"), "-config", e.cpaConfig}, cwd: e.cpaDir, environ: env})
+	e.ctl.afterStop = func(*cpa.Runner) { e.removeProcess(4242) }
+	e.mustSwitch()
+	if rec := e.record(); rec.CPA == nil || !slices.Equal(rec.CPA.Env, env) {
+		t.Fatalf("the record's CLIProxyAPI is %+v, want the environment %q", rec.CPA, env)
+	}
+	if info, err := os.Stat(e.stateFile(switchFileName)); err != nil {
+		t.Error(err)
+	} else if info.Mode().Perm() != 0o600 {
+		t.Errorf("the record has mode %v, want 0600", info.Mode().Perm())
+	}
+	e.mustSwitchBack()
+	if len(e.ctl.started) != 1 || !slices.Equal(e.ctl.started[0].Env, env) {
+		t.Errorf("started %+v, want the environment %q", e.ctl.started, env)
+	}
+}
+
+func TestSwitchBackLeavesACLIProxyAPIThatAlreadyRuns(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	e.switchWith(4242)
+	e.runner(4343)
+	for _, dry := range []bool{true, false} {
+		code, rep, body := e.switchBack(dry)
+		if code != http.StatusOK {
+			t.Fatalf("switch back: %d %s", code, body)
+		}
+		if s := stepOf(rep, "start CLIProxyAPI"); s == nil || s.Status != management.SwitchStepSkipped || !strings.Contains(s.Detail, "PID 4343") {
+			t.Errorf("dry run %v: start step %+v (all: %v)", dry, s, stepStatuses(rep))
+		}
+	}
+	if len(e.ctl.started) != 0 {
+		t.Errorf("started %+v while CLIProxyAPI already ran", e.ctl.started)
+	}
+}
+
+func TestSwitchBackStartsEasyCLIProxyAPIsCoreItself(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	app := filepath.Join(e.home, "Apps", "EasyCLIProxyAPI", "EasyCLIProxyAPI")
+	e.addProcess(fakeProcess{pid: 4000, exe: app, argv: []string{app}, cwd: filepath.Dir(app)})
+	e.addProcess(fakeProcess{pid: 4242, ppid: 4000, exe: filepath.Join(e.cpaDir, "cli-proxy-api"),
+		argv: []string{filepath.Join(e.cpaDir, "cli-proxy-api"), "-config", e.cpaConfig}, cwd: e.cpaDir, environ: []string{"HOME=" + e.home}})
+	e.ctl.afterStop = func(*cpa.Runner) { e.removeProcess(4242) }
+	rep := e.mustSwitch()
+	if !slices.ContainsFunc(rep.Advice, func(a string) bool { return strings.Contains(a, "EasyCLIProxyAPI") }) {
+		t.Errorf("advice %q does not name EasyCLIProxyAPI", rep.Advice)
+	}
+	rec := e.record()
+	if rec.CPA == nil || rec.CPA.App != "EasyCLIProxyAPI" {
+		t.Fatalf("the record's CLIProxyAPI is %+v", rec.CPA)
+	}
+
+	rep = e.mustSwitchBack()
+	if len(e.ctl.started) != 1 || !equalStart(e.ctl.started[0], *rec.CPA) || !slices.Equal(e.ctl.started[0].Env, []string{"HOME=" + e.home}) {
+		t.Errorf("started %+v, want EasyCLIProxyAPI's core as it ran: %+v", e.ctl.started, *rec.CPA)
+	}
+	if s := stepOf(rep, "start CLIProxyAPI"); s == nil || s.Status != management.SwitchStepDone || !strings.Contains(s.Detail, "EasyCLIProxyAPI") {
+		t.Errorf("start step %+v (all: %v)", s, stepStatuses(rep))
+	}
+}
+
+func TestSwitchBackStartsTheUserServiceAtLoginAgainWhenCLIProxyAPIAlreadyRuns(t *testing.T) {
+	const again = "start the user service cliproxyapi.service at login again"
+	for _, failing := range []bool{false, true} {
+		t.Run(fmt.Sprintf("enable fails %v", failing), func(t *testing.T) {
+			e := newSwitchEnv(t, "")
+			writeTestFile(t, filepath.Join(e.home, ".config", "systemd", "user", "cliproxyapi.service"),
+				"[Service]\nExecStart="+filepath.Join(e.cpaDir, "cli-proxy-api")+" -config "+e.cpaConfig+"\n")
+			e.switchWith(4242)
+			e.runner(4343)
+			if _, dry, _ := e.switchBack(true); stepOf(dry, again) == nil || stepOf(dry, again).Status != management.SwitchStepWould {
+				t.Errorf("dry run steps %v", stepStatuses(dry))
+			}
+			if failing {
+				e.ctl.startErr = errors.New("systemctl --user enable cliproxyapi.service: refused")
+			}
+			code, rep, body := e.switchBack(false)
+			if code != http.StatusOK {
+				t.Fatalf("switch back: %d %s", code, body)
+			}
+			want := cpaStart{Unit: "cliproxyapi.service", WasEnabled: true, Idle: true}
+			if len(e.ctl.started) != 1 || !equalStart(e.ctl.started[0], want) || !e.ctl.started[0].Idle {
+				t.Errorf("started %+v, want only %+v", e.ctl.started, want)
+			}
+			if s := stepOf(rep, "start CLIProxyAPI"); s == nil || s.Status != management.SwitchStepSkipped || !strings.Contains(s.Detail, "PID 4343") {
+				t.Errorf("start step %+v", s)
+			}
+			wantStatus := management.SwitchStepDone
+			if failing {
+				wantStatus = management.SwitchStepFailed
+			}
+			if s := stepOf(rep, again); s == nil || s.Status != wantStatus || rep.Done == failing {
+				t.Errorf("done %v, steps %v", rep.Done, stepStatuses(rep))
+			}
+			advised := slices.ContainsFunc(rep.Advice, func(a string) bool { return strings.Contains(a, "systemctl --user enable cliproxyapi.service") })
+			if advised != failing || slices.ContainsFunc(rep.Advice, func(a string) bool { return strings.Contains(a, "did not start") }) {
+				t.Errorf("advice %q", rep.Advice)
+			}
+		})
+	}
+}
+
+func TestSwitchTurnsOnAnAccountWhoseAuthFileCLIProxyAPIWroteAsItStopped(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	e.switchWith(4242)
+	e.mustSwitchBack()
+	path := filepath.Join(e.authDir, "claude-a.json")
+	saved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	e.runner(4343)
+	e.ctl.afterStop = func(*cpa.Runner) {
+		e.removeProcess(4343)
+		writeTestFile(t, path, string(saved))
+	}
+	rep := e.mustSwitch()
+	if accountByID(t, e, "claude-a") {
+		t.Errorf("claude-a stayed off although its auth file holds its sign-in again")
+	}
+	if s := stepOf(rep, "turn the shared accounts on again"); s == nil || s.Status != management.SwitchStepDone || !strings.Contains(s.Detail, "claude-a") {
+		t.Errorf("steps %v", stepStatuses(rep))
+	}
+	if slices.ContainsFunc(rep.Advice, func(a string) bool { return strings.Contains(a, "stays off") }) {
+		t.Errorf("advice %q still says an account stays off", rep.Advice)
 	}
 }

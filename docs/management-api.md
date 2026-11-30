@@ -496,8 +496,9 @@ must be inside the home folder of the user core runs as. In order, core:
    offers is skipped, and its accounts stay unused);
 3. stops the CLIProxyAPI program that runs with that config: a user service is stopped and kept from
    starting at login, any other program is sent SIGTERM (SIGKILL after 10 seconds) once core has
-   checked that the process ID still belongs to the program it found. Core stops nothing else. A
-   user service for the config that is not running is still kept from starting at login;
+   checked that the process ID still belongs to the program it found, and keeps that program's
+   environment to start it again with. Core stops nothing else. A user service for the config that
+   is not running is still kept from starting at login when it is enabled;
 4. imports the setup, as `POST /setup/import` does, now that CLIProxyAPI no longer renews its
    sign-ins;
 5. starts answering on the setup's address, as its config says (an empty host is every network
@@ -520,8 +521,8 @@ The reply:
   "done": true,
   "address": "127.0.0.1:8317",
   "import": {"dry_run": false, "brought": [], "changed": [], "not_brought": [], "needs": []},
-  "steps": [{"what": "import", "status": "done", "detail": "13 brought, 2 set differently, 3 left out"},
-            {"what": "stop CLIProxyAPI", "status": "done", "detail": "the user service cliproxyapi.service (PID 4242), which is also kept from starting at login"},
+  "steps": [{"what": "stop CLIProxyAPI", "status": "done", "detail": "the user service cliproxyapi.service (PID 4242), which is also kept from starting at login"},
+            {"what": "import", "status": "done", "detail": "13 brought, 2 set differently, 3 left out"},
             {"what": "answer on 127.0.0.1:8317", "status": "done", "detail": "where CLIProxyAPI answered, so tools set up for it reach pluxy"}],
   "advice": ["pluxy stops when this computer restarts. To keep it running, turn on \"Keep pluxy running when the app is closed\" under Where pluxy runs in the desktop app, or run: pluxy service install"]
 }
@@ -532,7 +533,9 @@ fails, core puts back what the switch changed (it starts CLIProxyAPI again, stop
 address and turns off the imported accounts that share a sign-in with it; the rest of the import
 stays), the reply is still 200 with `done` false, and the failed and undone steps say what
 happened. `advice` holds what the person should still do, such as turning off a desktop app's start
-at login. A dry run changes nothing and says what each step would do.
+at login. A dry run changes nothing and reports the same steps, details and advice the switch
+would, from the same plan: only what changes between the two calls (a registry that stops answering,
+a program that stops on its own) can make the switch differ.
 
 Refused with 409 `conflict`: CLIProxyAPI runs as a system service (the message gives the command
 to stop it), several programs run the same config, another program answers on the address,
@@ -547,8 +550,15 @@ CLIProxyAPI's; turns off its accounts that share a sign-in with CLIProxyAPI, so 
 the same sign-in, and waits for renewals under way; writes the sign-ins it renewed since the switch
 into CLIProxyAPI's auth files, keeping each file's other fields and a copy of the old file in
 `state/cpa-switch-backup/`, and leaves alone a file whose sign-in changed since the switch; and
-starts CLIProxyAPI the way it ran (a desktop app's is left for the person to start) and waits up to
-15 seconds for it to answer and stay up. When it does not, `done` is false and `advice` says to
+starts CLIProxyAPI the way it ran and waits up to 15 seconds for it to answer and stay up. A user
+service is started through systemd; a program, EasyCLIProxyAPI's core included, is started again
+with the environment it had (with this session's `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS`;
+a switch recorded before pluxy kept that environment starts it with only the session's basic
+variables, such as `HOME` and `PATH`), in a systemd scope of its own when a user manager runs, so that
+it keeps running when pluxy stops or its service restarts. EasyCLIProxyAPI shows a core at its own
+path as running and takes it over when the person presses Start or opens the app. A CLIProxyAPI
+already running with that config is left as it is, and a user service the switch kept from starting
+at login starts at login again. When it does not, `done` is false and `advice` says to
 start it. When writing an auth file fails, core takes CLIProxyAPI's address back and turns the
 accounts on again, so pluxy keeps its place until the switch back is tried again. A panel loaded over CLIProxyAPI's address loses its connection; `address` is where core answers now.
 409 `conflict` when pluxy has not taken over a setup. Core keeps the switch in

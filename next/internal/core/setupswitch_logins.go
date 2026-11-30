@@ -205,25 +205,39 @@ func (c *Core) turnOffShared(ctx context.Context, authDir string, accounts []swi
 	return accountIDs(off), nil
 }
 
-func (c *Core) turnOnShared(ctx context.Context, authDir string, known []switchAccount, linked []linkedLogin) ([]string, []string, error) {
-	var on, notes []string
-	var keep []switchAccount
+func (c *Core) sharedToTurnOn(known []switchAccount, linked []linkedLogin) (on, stayOff []switchAccount) {
 	for _, k := range known {
 		cur, ok := c.credRecord(k.ID)
 		if !ok || !cur.Disabled {
 			continue
 		}
-		i := slices.IndexFunc(linked, func(l linkedLogin) bool { return l.known && l.same(k) })
-		if i < 0 {
-			keep = append(keep, k)
-			notes = append(notes, fmt.Sprintf("The account %s stays off: CLIProxyAPI's auth file %s no longer holds its sign-in. Turn it on in pluxy if its sign-in still works.", k.ID, k.File))
-			continue
+		if slices.ContainsFunc(linked, func(l linkedLogin) bool { return l.known && l.same(k) }) {
+			on = append(on, k)
+		} else {
+			stayOff = append(stayOff, k)
 		}
-		l := linked[i]
+	}
+	return on, stayOff
+}
+
+func stayOffNotes(stayOff []switchAccount) []string {
+	var notes []string
+	for _, k := range stayOff {
+		notes = append(notes, fmt.Sprintf("The account %s stays off: CLIProxyAPI's auth file %s no longer holds its sign-in. Turn it on in pluxy if its sign-in still works.", k.ID, k.File))
+	}
+	return notes
+}
+
+func (c *Core) turnOnShared(ctx context.Context, authDir string, known []switchAccount, linked []linkedLogin) ([]string, []string, error) {
+	turnOn, keep := c.sharedToTurnOn(known, linked)
+	notes := stayOffNotes(keep)
+	var on []string
+	for _, k := range turnOn {
+		l := linked[slices.IndexFunc(linked, func(l linkedLogin) bool { return l.known && l.same(k) })]
 		if err := c.creds.Settle(ctx, l.ID); err != nil {
 			return on, notes, err
 		}
-		if !sameLogin(cur.Credential, l.file) {
+		if cur, ok := c.credRecord(l.ID); ok && !sameLogin(cur.Credential, l.file) {
 			if _, err := c.creds.Adopt(l.ID, l.file); err != nil {
 				return on, notes, err
 			}

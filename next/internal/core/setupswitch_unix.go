@@ -3,13 +3,17 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -88,10 +92,12 @@ func waitForExit(ctx context.Context, p *os.Process, pid int) error {
 	return fmt.Errorf("PID %d did not stop", pid)
 }
 
+func (s systemCPA) enabled(ctx context.Context, unit string) bool {
+	state, _ := s.userSystemctl(ctx, "is-enabled", unit)
+	return state == "enabled"
+}
+
 func (s systemCPA) start(ctx context.Context, st cpaStart, logs, addr string) error {
-	if st.App != "" {
-		return errAppStart
-	}
 	if st.Unit != "" && st.WasEnabled {
 		if _, err := s.userSystemctl(ctx, "enable", st.Unit); err != nil {
 			return err
@@ -99,7 +105,8 @@ func (s systemCPA) start(ctx context.Context, st cpaStart, logs, addr string) er
 	}
 	switch {
 	case st.Exe != "":
-		return startProcess(ctx, st, logs, addr)
+		_, err := startProcess(ctx, st, logs, addr)
+		return err
 	case st.Unit == "" || st.Idle:
 		return nil
 	}
@@ -114,37 +121,91 @@ func (s systemCPA) start(ctx context.Context, st cpaStart, logs, addr string) er
 	})
 }
 
-func startProcess(ctx context.Context, st cpaStart, logs, addr string) error {
+func startProcess(ctx context.Context, st cpaStart, logs, addr string) (int, error) {
 	if err := os.MkdirAll(logs, 0o700); err != nil {
-		return err
+		return 0, err
 	}
 	logPath := filepath.Join(logs, "cliproxyapi.log")
 	out, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer out.Close()
+	env := st.Env
+	if env == nil {
+		env = sessionEnv()
+	}
 	cmd := exec.Command(st.Exe, st.Args...)
+	cmd.Env = withCurrentSession(env, os.Getenv("XDG_RUNTIME_DIR"))
+	if scope := userScope(ctx); scope != nil {
+		cmd = exec.Command(scope[0], append(scope[1:], append([]string{st.Exe}, st.Args...)...)...)
+		cmd.Env = withCurrentSession(env, cmp.Or(os.Getenv("XDG_RUNTIME_DIR"), "/run/user/"+strconv.Itoa(os.Getuid())))
+	}
 	cmd.Dir = st.Cwd
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
-		return err
+		return 0, err
 	}
-	exited := make(chan struct{})
-	go func() {
-		_ = cmd.Wait()
-		close(exited)
-	}()
-	stopped := fmt.Errorf("CLIProxyAPI started and stopped again; see %s", logPath)
-	return waitForAnswer(ctx, addr, func() error {
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	return cmd.Process.Pid, waitForAnswer(ctx, addr, func() error {
 		select {
-		case <-exited:
-			return stopped
+		case err := <-exited:
+			exited <- err
+			return fmt.Errorf("CLIProxyAPI started and stopped again (%v); see %s", err, logPath)
 		case <-time.After(cpaStartSettle):
 			return nil
 		}
 	})
+}
+
+func userScope(ctx context.Context) []string {
+	sd, err := service.New(os.Getenv)
+	if err != nil || sd.Check(ctx) != nil {
+		return nil
+	}
+	run, err := exec.LookPath("systemd-run")
+	if err != nil {
+		return nil
+	}
+	scope := []string{run, "--user", "--scope", "--quiet", "--collect", "--description=CLIProxyAPI, started again by pluxy"}
+	if help, _ := exec.CommandContext(ctx, run, "--help").Output(); strings.Contains(string(help), "--expand-environment") {
+		scope = append(scope, "--expand-environment=no")
+	}
+	return append(scope, "--")
+}
+
+var sessionKeys = []string{"HOME", "USER", "LOGNAME", "SHELL", "PATH", "LANG", "LC_ALL", "TZ", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"}
+
+func sessionEnv() []string {
+	env := []string{}
+	for _, k := range sessionKeys {
+		if v := os.Getenv(k); v != "" {
+			env = append(env, k+"="+v)
+		}
+	}
+	return env
+}
+
+func withCurrentSession(env []string, runtime string) []string {
+	bus := os.Getenv("DBUS_SESSION_BUS_ADDRESS")
+	if bus == "" && runtime != "" {
+		if fi, err := os.Stat(filepath.Join(runtime, "bus")); err == nil && fi.Mode().Type() == fs.ModeSocket {
+			bus = "unix:path=" + filepath.Join(runtime, "bus")
+		}
+	}
+	out := slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
+		return runtime != "" && (strings.HasPrefix(kv, "XDG_RUNTIME_DIR=") || strings.HasPrefix(kv, "DBUS_SESSION_BUS_ADDRESS=")) ||
+			bus != "" && strings.HasPrefix(kv, "DBUS_SESSION_BUS_ADDRESS=")
+	})
+	if runtime != "" {
+		out = append(out, "XDG_RUNTIME_DIR="+runtime)
+	}
+	if bus != "" {
+		out = append(out, "DBUS_SESSION_BUS_ADDRESS="+bus)
+	}
+	return out
 }
 
 func waitForAnswer(ctx context.Context, addr string, alive func() error) error {
