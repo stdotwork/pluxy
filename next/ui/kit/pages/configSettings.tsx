@@ -102,6 +102,7 @@ function FieldRow(props: RowProps) {
   draftNow.current = draft;
   const base = useRef<string | null>(shownValue);
   const pending = useRef(0);
+  const unanswered = useRef<string | undefined>(undefined);
   const [lost, setLost] = useState(false);
   const [refused, setRefused] = useState<string>();
   const [round, setRound] = useState(0);
@@ -109,12 +110,15 @@ function FieldRow(props: RowProps) {
   useEffect(() => {
     if (shown.current.value === shownValue && shown.current.round === round) return;
     shown.current = { value: shownValue, round };
-    if (pending.current > 0 || draftNow.current !== base.current) return;
+    if (pending.current > 0) return;
+    unanswered.current = undefined;
+    if (draftNow.current !== base.current) return;
     base.current = shownValue;
     setDraft(shownValue);
   }, [shownValue, round]);
   const commit = () => {
     const text = draft;
+    if (text === unanswered.current) return;
     if (text === shownValue && base.current !== null) return;
     setRefused(undefined);
     const typed = text.trim();
@@ -128,6 +132,7 @@ function FieldRow(props: RowProps) {
     }
     const send = () => {
       base.current = text;
+      unanswered.current = text;
       pending.current++;
       setLost(false);
       void s.set(text).then(() => {

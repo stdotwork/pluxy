@@ -22,14 +22,14 @@ afterEach(() => {
 });
 const response = (status: number, body?: unknown) =>
   new Response(body === undefined ? null : JSON.stringify(body), { status });
-function tab(localStorage = new MemoryStorage()) {
+function tab(localStorage = new MemoryStorage(), rotationWaitMs?: number) {
   const window = Object.assign(new EventTarget(), {
     localStorage,
     sessionStorage: new MemoryStorage(),
     location: { origin: "http://core.test:8400" },
   });
   Object.defineProperty(globalThis, "window", { configurable: true, value: window });
-  return { window, host: browserHost() };
+  return { window, host: browserHost({ rotationWaitMs }) };
 }
 function storageEvent(window: EventTarget, storage: MemoryStorage, oldValue: string, newValue: string) {
   window.dispatchEvent(
@@ -65,6 +65,67 @@ test("an old-key 401 after rotation retries with the new key", async () => {
   expect(authorizations.at(-1) === `Bearer ${next}`).toBe(true);
   expect(host.signedIn()).toBe(true);
   expect(local.getItem("pluxy.key") === next).toBe(true);
+});
+
+test("an old-key 401 that comes back before the rotation's reply waits for it and retries with the new key", async () => {
+  const old = crypto.randomUUID();
+  const next = crypto.randomUUID();
+  const local = new MemoryStorage();
+  local.setItem("pluxy.key", old);
+  const { host } = tab(local);
+  let rotated!: (response: Response) => void;
+  const authorizations: string[] = [];
+  globalThis.fetch = (async (url, init) => {
+    const authorization = new Headers(init?.headers).get("Authorization") ?? "";
+    if (String(url).endsWith("/management-key/rotate"))
+      return new Promise<Response>((resolve) => {
+        rotated = resolve;
+      });
+    authorizations.push(authorization);
+    return response(authorization === `Bearer ${next}` ? 200 : 401, {});
+  }) as typeof fetch;
+  const rotation = host.call("POST", "/management-key/rotate");
+  const pending = host.call("GET", "/status");
+  await Bun.sleep(10);
+  rotated(response(200, { value: next }));
+  expect((await rotation).status).toBe(200);
+  expect((await pending).status).toBe(200);
+  expect(authorizations).toEqual([`Bearer ${old}`, `Bearer ${next}`]);
+  expect(host.signedIn()).toBe(true);
+});
+
+test("an old-key 401 during a rotation that fails stays a 401", async () => {
+  const local = new MemoryStorage();
+  local.setItem("pluxy.key", crypto.randomUUID());
+  const { host } = tab(local);
+  let rotated!: (response: Response) => void;
+  globalThis.fetch = (async (url: RequestInfo | URL) => {
+    if (String(url).endsWith("/management-key/rotate"))
+      return new Promise<Response>((resolve) => {
+        rotated = resolve;
+      });
+    return response(401);
+  }) as typeof fetch;
+  const rotation = host.call("POST", "/management-key/rotate");
+  const pending = host.call("GET", "/status");
+  await Bun.sleep(10);
+  rotated(response(500, { error: { code: "internal", message: "no" } }));
+  expect((await rotation).status).toBe(500);
+  expect((await pending).status).toBe(401);
+});
+
+test("an old-key 401 waits for a rotation that does not answer only so long", async () => {
+  const local = new MemoryStorage();
+  local.setItem("pluxy.key", crypto.randomUUID());
+  const { host } = tab(local, 50);
+  globalThis.fetch = (async (url: RequestInfo | URL) => {
+    if (String(url).endsWith("/management-key/rotate")) return new Promise<Response>(() => {});
+    return response(401);
+  }) as typeof fetch;
+  void host.call("POST", "/management-key/rotate");
+  const started = Date.now();
+  expect((await host.call("GET", "/status")).status).toBe(401);
+  expect(Date.now() - started).toBeLessThan(5000);
 });
 
 test("another remembered tab adopts rotation and retries its in-flight old-key call", async () => {
