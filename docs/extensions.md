@@ -14,10 +14,12 @@ package and says what it adds. A package can add:
 
 - a provider: a program core starts, which takes model requests and calls one kind of upstream
   service ([protocol.md](protocol.md) describes the program's side);
-- themes: theme files, listed beside the themes you store yourself with `pluxy theme add`.
+- themes: theme files, listed beside the themes you store yourself with `pluxy theme add`;
+- rules: edits core makes itself on requests, replies and upstream headers, such as removing API
+  keys from what you send ([Make a rules package](#make-a-rules-package)).
 
-One package can do both. A package that only adds themes has no program, so installing it starts
-no process.
+One package can add several of these. A package that only adds themes or rules has no program, so
+installing it starts no process.
 
 Core installs packages from a registry: an index file that lists each package's releases, each
 pinned to its archive's size and SHA-256 digest. `pluxy-pack` builds archives and an index from
@@ -191,6 +193,49 @@ pluxy ext remove acme/themes
 Disabling the package takes its themes out of `pluxy theme list`, and `pluxy ext enable` brings
 them back. Removing it deletes its files. Either way, when the selected theme was one of the
 package's, core clears the selection and the default theme is used.
+
+## Make a rules package
+
+Rules are patterns core looks for in requests and replies, with what to do about a match. pluxy's
+own Secret guard (`next/extensions/secret-guard/pluxy-extension.json`) is a rules package that
+removes API keys and access tokens from requests before they leave the computer. Here is a smaller
+one that stops any request holding a private key, and tells the upstream which client sent it:
+
+```json
+{
+  "manifest_version": 2,
+  "id": "acme/key-stop",
+  "version": "1.0.0",
+  "title": "Private key stop",
+  "summary": "Refuses requests that hold a private key.",
+  "contributes": {
+    "rules": [
+      {"id": "pem", "phase": "request", "match": "-----BEGIN [A-Z ]{0,20}PRIVATE KEY-----",
+       "refuse": "the request holds a private key; remove it and send again", "on_error": "refuse"},
+      {"id": "tag", "phase": "attempt", "set_headers": {"X-Acme-Client": "pluxy"}}
+    ]
+  }
+}
+```
+
+Put it in a folder of its own and install it straight from there:
+
+```bash
+pluxy ext install ./key-stop
+pluxy status
+```
+
+From then on, a request whose text holds a PEM private key is refused with status 400 and the
+message above, in every client format, before it reaches any account, and the reply names the
+package in its `X-Pluxy-Refused-By` header. Every upstream request carries `X-Acme-Client: pluxy`.
+`pluxy status` lists each rule with how often it ran and matched.
+
+What a rule must be is in [protocol.md](protocol.md#rules). In short: it starts with at least 3
+fixed characters, so core can find candidates fast; every repeat has an upper bound, so a match is
+at most 256 bytes; and it says with `on_error` what happens to a request when the package's rules
+cannot finish within their time budget (`rules_budget_ms`, 50 milliseconds unless the manifest
+says otherwise): `pass` lets it through with the edits made so far, `refuse` refuses it. Core
+refuses a package whose rule breaks these limits, at install, with the reason.
 
 ## Ways to install a package
 

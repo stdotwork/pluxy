@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.39
+# pluxy extension protocol, version 0.40
 
 This is the contract between the pluxy core and an extension program. Version 0 covers one kind
 of extension, a **provider**: a program that takes a model request from core, calls an upstream
@@ -72,8 +72,8 @@ refuses app-only packages, and uses only the provider part of a mixed package.
 
 Version 2 lets a package bring more than a provider. A package declares what it adds under
 `contributes`, so core can check it, and show it, before anything runs. Today the one kind of
-contribution is themes. A package may contribute themes and have a provider program too, or
-contribute themes alone, with no program: core then starts no process for it.
+contributions are themes and [rules](#rules). A package may contribute them and have a provider
+program too, or contribute them alone, with no program: core then starts no process for it.
 
 ```json
 {
@@ -95,12 +95,14 @@ from what it declares) and leaves out version 1's `app`, and adds:
 | `title`, `summary` | Required, as described above. |
 | `requires` | Optional: what the package needs of core. `core` is the oldest core version it runs on, as `1.2.3`; a core older than that refuses to install it (a build with no release version, such as a source build, does not check). Core refuses a `requires` key it does not know. |
 | `permissions` | Optional: the host calls the package will ask for, from `accounts.read`, `quota.read`, `usage.read`, `notify`, `generate` and `routing.write`. Core refuses any other name. No call uses them yet. |
-| `contributes` | What the package adds, by kind. Core refuses a key it does not know, so a misspelled or newer kind is never ignored: `contributes.hooks: this core does not know this kind of contribution (it reads: themes)`. |
+| `contributes` | What the package adds, by kind. Core refuses a key it does not know, so a misspelled or newer kind is never ignored: `contributes.hooks: this core does not know this kind of contribution (it reads: rules, themes)`. |
 | `protocol`, `programs` | Optional in version 2: a package with neither runs no program and must contribute something. Such a package may not have `ui` or `config`, which need a program. |
 
 | Contribution | Kind | Meaning |
 | --- | --- | --- |
 | `themes` | `theme` | File patterns inside the package folder, such as `themes/*.json`, at most 32 patterns. Every pattern must match at least one file. |
+| `rules` | `rules` | Since 0.40: at most 64 [rules](#rules), each an object. |
+| `rules_budget_ms` | | Since 0.40: the time a request may spend in the package's rules, 1 to 2000 milliseconds (50 when left out). Only with `rules`. |
 
 A pattern uses Go's `path.Match` syntax on paths relative to the package folder, with `/` between
 folders; `*` does not cross a `/`. Each file it matches is one theme, named after the file without
@@ -117,6 +119,66 @@ Core reads manifest versions 0, 1 and 2. A core that does not know version 2 ref
 package, so a package never installs on a core that would drop what it contributes. Versions 0 and
 1 read as before; their `contributes`, `requires` and `permissions`, if present, are ignored.
 
+### Rules
+
+Since 0.40 a package can bring rules: edits that core makes itself on each request, reply and
+upstream attempt, with no program. A rule is an object with an `id` (1 to 64 characters from
+`a-z`, `0-9`, `_` and `-`, unique in the package) and a `phase`:
+
+```json
+{"id": "sk-keys", "phase": "request", "match": "\\bsk-[A-Za-z0-9_-]{20,250}", "replace": "[key removed]", "on_error": "refuse"}
+```
+
+| Phase | Fields | What core does |
+| --- | --- | --- |
+| `request` | `match`, then `replace` or `refuse`, and `on_error` | Runs on the client's request body after the client key check and before core parses it, at every place a body enters core: generation, token counting, provider endpoints and each turn of a Responses WebSocket. Core parses the edited body, so the parsed request, the body an extension passes through unchanged and the request log all hold the edit. With `replace`, each match is replaced by its text; with `refuse`, a request with a match is refused with status 400, code `invalid_request` and the `refuse` text. |
+| `reply` | `match`, `replace`, `on_error` | Runs on the text of the reply's `text.delta` and `reasoning.delta` events, streamed or not. A provider endpoint's raw reply body is not edited. |
+| `attempt` | `set_headers` (an object of name to value) and `remove_headers` (a list of names), at least one | Changes the upstream headers of every attempt on an account, as an account's [headers](#headers) do: a set header replaces the extension's own, and a removed one is not sent, whoever set it (an extension below 0.40 removes only headers the account itself configures). |
+
+`match` is a Go regular expression ([RE2 syntax](https://github.com/google/re2/wiki/Syntax)). Core
+checks every rule when it loads the package and refuses the package, naming the rule, when its
+pattern:
+
+- does not start with at least 3 fixed characters, optionally after `\b` (core looks for those
+  characters first, so the cost of a rule grows with how often they appear, not with every byte of
+  every body; a case-insensitive pattern has no fixed start);
+- can match more than 256 bytes, or any length (give every repeat an upper bound: `{20,250}`, not
+  `{20,}`, `+` or `*`);
+- compiles to more than 512 instructions;
+- uses `^`, `$`, `\A` or `\z`.
+
+A `\b` at the start is checked by core: the character before a match must not be an ASCII letter,
+digit or `_`. At install, core also times each `request` and `reply` rule on text made of its fixed
+start repeated, and refuses one that takes more than four times as long as a typical key pattern
+there: such a rule would spend its budget on bodies that nearly match it.
+
+In a JSON body, a match counts only inside one string value: never in an object key, across two
+strings or inside an escape sequence, and the replacement is written as JSON. A rule sees the body
+as written, so `\n` is two characters and a character written as `\u0073` does not match `s`. A
+body that is not JSON is matched as text.
+
+A request's rules run in the package's order, each on the previous one's result, in pieces of 16
+KiB, and the package's `rules_budget_ms` bounds them: past it, the rest of the body is not checked,
+and each rule not yet finished applies its `on_error`. `pass` sends the request on with the edits
+made so far; `refuse` refuses it with status 400 and code `invalid_request`. A request therefore
+spends at most the budget and one piece in a package's rules. When requests run past the budget
+5 times within a minute, core pauses the package's request rules for 30 seconds: meanwhile each
+request goes on unchecked when every rule says `pass`, and is refused with status 503, code
+`unavailable` and a `Retry-After` otherwise; then one request is checked as a trial, which ends the
+pause if it finishes in time. A reply's rules share the same budget over the whole reply: past it,
+`pass` sends the rest of the reply unedited, and `refuse` ends the reply with an `unavailable`
+error. Every refusal from rules names the package in the reply header `X-Pluxy-Refused-By`, when
+headers have not been sent yet.
+
+A match can be cut between two reply events, so a `reply` rule holds back text from where a match
+could still be in progress: from the first occurrence of its fixed start within its longest match
+from the end, or otherwise only the last few bytes, in case the fixed start itself is cut. Held
+text goes out with the next text of the same item, before any other event, or at the end. Ordinary
+text is held by at most two bytes.
+
+Core counts each rule's runs, matches, refusals, budget overruns and time, and shows them in
+`GET /status` ([management-api.md](management-api.md)) and `pluxy status`.
+
 ### Kinds
 
 A package's kinds say what it adds. Core works them out from the manifest, never from a field
@@ -127,6 +189,7 @@ that names them: `GET /packages` lists them for each package
 | --- | --- | --- |
 | `provider` | `protocol` and `programs` (a version 0 or 1 manifest may also say `"kind": "provider"`) | The package's program, which core [starts](#starting-and-the-handshake) and sends its calls |
 | `theme` | `contributes.themes` (version 2) | Nothing: core reads the files |
+| `rules` | `contributes.rules` (version 2, since 0.40) | Nothing: core runs the [rules](#rules) itself |
 
 The desktop app's tools (`"kind": "client"`, manifest version 1) are the app's, not core's: core
 refuses app-only packages. Two parts of a manifest belong to a package rather than to one kind: `config`, its settings, which
@@ -888,6 +951,11 @@ sends. A configured header replaces the extension's own value for that name, let
 the extension's other headers stay. Core never sends `Host`, `Content-Length`,
 `Transfer-Encoding` or `Connection`, two names that differ only in letter case, an empty value,
 or a value with a line break or another control character: its config load refuses them.
+
+Since 0.40 a header with an empty value means the opposite: the extension sends no header of that
+name, letter case aside, including one it would set itself. Such entries come from an `attempt`
+[rule](#rules), never from an account's config; core sends them only to an extension whose
+describe reports `protocol_minor` 40 or more, and leaves them out for any other.
 
 An account header configured to copy a header from the client's request (`$` and its name) is
 filled in by core before each call, so an extension never sees the setting: a `generate`,
@@ -1851,7 +1919,7 @@ extension below 0.23 gets no deadline: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.39. An extension reports the minor version it
+raise the minor version: this document is version 0.40. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while.
@@ -1898,4 +1966,5 @@ a new major version, and core keeps speaking old versions for a while.
 | 0.37 | The quota result's `plan_tier` ([`quota`](#quota)); [manifest version 2](#manifest-version-2) with `requires`, `permissions` and `contributes` (themes), and a [registry index](#registry-index) package's `kinds` and the `any` platform. Only `plan_tier` changes a frame. |
 | 0.38 | [Alive frames](#alive-frames) at the first response headers, and core's first-frame limit. |
 | 0.39 | [The attach connection](#the-attach-connection): the `attach` operation, the call's `settings` and `generation`, and the `attach.ready` and `configure` frames. |
+| 0.40 | An account [header](#headers) with an empty value, which removes that header; [rules](#rules) (`contributes.rules` and `contributes.rules_budget_ms`, kind `rules`), which core runs itself and which change no call. |
 
