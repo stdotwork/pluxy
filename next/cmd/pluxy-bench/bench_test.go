@@ -290,6 +290,34 @@ func TestCheckGatesUnsampledFootprint(t *testing.T) {
 	}
 }
 
+func TestChunkGatesHoldTheProxyToItsRunner(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		direct, proxy float64
+		pass          bool
+	}{
+		{"a usual runner", 0.10, 0.33, true},
+		{"a slow runner, as one queue run measured", 0.814, 3.338, true},
+		{"a slower proxy on a usual runner", 0.10, 1.25, false},
+		{"a slower proxy on a slow runner", 0.814, 5.5, false},
+		{"no direct chunks", 0, 1.25, false},
+	} {
+		rep := gateReport()
+		for i := range rep.Scenarios {
+			for j := range rep.Scenarios[i].Runs {
+				rep.Scenarios[i].Runs[j].Direct.ChunkDelayP99MS = tc.direct
+				rep.Scenarios[i].Runs[j].Proxy.ChunkDelayP99MS = tc.proxy
+			}
+		}
+		gates := EvaluateCheckGates(rep)
+		for _, name := range []string{"stream-pass chunk delay p99 fraction", "stream-translate chunk delay p99 fraction"} {
+			if g := gateByName(t, gates, name); g.Passed != tc.pass {
+				t.Errorf("%s: %q Passed = %v, want %v (%s against %s)", tc.name, name, g.Passed, tc.pass, g.Value, g.Budget)
+			}
+		}
+	}
+}
+
 func TestCheckGatesNoChunksRecorded(t *testing.T) {
 	rep := gateReport()
 	for i := range rep.Scenarios {
