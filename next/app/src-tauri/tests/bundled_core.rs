@@ -301,7 +301,10 @@ fn a_store_version_with_other_files_is_a_conflict_and_stays() {
         ..Default::default()
     })
     .unwrap();
-    let staged = conn.prepare_install(&keys, "1.0.0").unwrap();
+    let staged = conn
+        .install_target()
+        .and_then(|t| t.stage(&keys, "1.0.0"))
+        .unwrap();
     conn.apply(CoreChange::Install(staged)).unwrap();
     conn.stop_core();
     drop(conn);

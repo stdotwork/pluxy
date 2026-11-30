@@ -1,20 +1,15 @@
+#[cfg(windows)]
+use crate::archive::win;
+use crate::archive::{self, parent_beneath, parent_beneath_read, Dir, HashingWriter};
 use crate::artifact::{self, PublisherKeys, Tier, VerifiedArchive};
 use crate::managed::{random_key, write_private};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::cell::Cell;
-#[cfg(unix)]
-use std::ffi::CString;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Seek, SeekFrom, Write};
-#[cfg(unix)]
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-#[cfg(unix)]
-use std::os::unix::ffi::OsStrExt;
+use std::io::{self, Read, Seek, SeekFrom};
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
-use std::rc::Rc;
 
 pub const CORE_ID: &str = "pluxy/core";
 pub const PROGRAM: &str = if cfg!(windows) { "pluxy.exe" } else { "pluxy" };
@@ -200,6 +195,45 @@ fn private_dir(path: &Path) -> io::Result<()> {
     crate::private_windows::create_private_dir_all(path)
 }
 
+const LINKED: &str = "a link or other reparse point, not a file";
+
+#[cfg(unix)]
+fn read_without_following(path: &Path) -> io::Result<Vec<u8>> {
+    let mut f = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(path)
+        .map_err(|e| match e.raw_os_error() {
+            Some(libc::ELOOP) => io::Error::new(io::ErrorKind::InvalidData, LINKED),
+            _ => e,
+        })?;
+    if !f.metadata()?.is_file() {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, LINKED));
+    }
+    let mut bytes = Vec::new();
+    f.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+#[cfg(windows)]
+fn read_without_following(path: &Path) -> io::Result<Vec<u8>> {
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT,
+    };
+    let mut f = OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    let m = f.metadata()?;
+    if m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 || !m.is_file() {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, LINKED));
+    }
+    let mut bytes = Vec::new();
+    f.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
 #[cfg(unix)]
 fn exclusive_dir(path: &Path) -> io::Result<()> {
     fs::DirBuilder::new().mode(0o700).create(path)
@@ -262,227 +296,6 @@ fn local_fixed(path: &Path) -> Result<(), String> {
         return Err(refused());
     }
     Ok(())
-}
-
-#[cfg(unix)]
-fn c_string(bytes: &[u8]) -> io::Result<CString> {
-    CString::new(bytes).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "a name holds NUL"))
-}
-
-#[cfg(unix)]
-fn owned(fd: libc::c_int) -> io::Result<OwnedFd> {
-    if fd < 0 {
-        Err(io::Error::last_os_error())
-    } else {
-        Ok(unsafe { OwnedFd::from_raw_fd(fd) })
-    }
-}
-
-#[cfg(unix)]
-struct Dir(OwnedFd);
-
-#[cfg(windows)]
-struct Dir(File);
-
-#[cfg(unix)]
-impl Dir {
-    fn open(path: &Path) -> io::Result<Dir> {
-        let c = c_string(path.as_os_str().as_bytes())?;
-        owned(unsafe {
-            libc::open(
-                c.as_ptr(),
-                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-            )
-        })
-        .map(Dir)
-    }
-
-    fn try_clone(&self) -> io::Result<Dir> {
-        self.0.try_clone().map(Dir)
-    }
-
-    fn open_read(path: &Path) -> io::Result<Dir> {
-        Dir::open(path)
-    }
-
-    fn sub_read(&self, name: &str) -> io::Result<Dir> {
-        self.sub(name)
-    }
-
-    fn at(&self, name: &str, flags: libc::c_int, mode: u32) -> io::Result<OwnedFd> {
-        let c = c_string(name.as_bytes())?;
-        owned(unsafe {
-            libc::openat(
-                self.0.as_raw_fd(),
-                c.as_ptr(),
-                flags | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-                mode as libc::c_uint,
-            )
-        })
-    }
-
-    fn sub(&self, name: &str) -> io::Result<Dir> {
-        self.at(name, libc::O_RDONLY | libc::O_DIRECTORY, 0)
-            .map(Dir)
-    }
-
-    fn make(&self, name: &str) -> io::Result<()> {
-        let c = c_string(name.as_bytes())?;
-        if unsafe { libc::mkdirat(self.0.as_raw_fd(), c.as_ptr(), 0o700) } != 0 {
-            let e = io::Error::last_os_error();
-            if e.kind() != io::ErrorKind::AlreadyExists {
-                return Err(e);
-            }
-        }
-        Ok(())
-    }
-
-    fn create(&self, name: &str, executable: bool) -> io::Result<File> {
-        self.at(
-            name,
-            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL,
-            if executable { 0o700 } else { 0o600 },
-        )
-        .map(File::from)
-    }
-
-    fn read(&self, name: &str) -> io::Result<File> {
-        self.at(name, libc::O_RDONLY | libc::O_NONBLOCK, 0)
-            .map(File::from)
-    }
-}
-
-#[cfg(windows)]
-mod win {
-    pub use windows_sys::Win32::Storage::FileSystem::{
-        FILE_ADD_FILE, FILE_ADD_SUBDIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
-        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ,
-        FILE_GENERIC_WRITE, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_READ,
-        FILE_SHARE_WRITE, FILE_TRAVERSE,
-    };
-    pub const FOLDER: u32 = FILE_LIST_DIRECTORY
-        | FILE_TRAVERSE
-        | FILE_ADD_FILE
-        | FILE_ADD_SUBDIRECTORY
-        | FILE_READ_ATTRIBUTES;
-    pub const READ_FOLDER: u32 = FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_READ_ATTRIBUTES;
-    pub const SHARE: u32 = FILE_SHARE_READ | FILE_SHARE_WRITE;
-}
-
-#[cfg(windows)]
-impl Dir {
-    fn open(path: &Path) -> io::Result<Dir> {
-        use std::os::windows::fs::OpenOptionsExt;
-        OpenOptions::new()
-            .access_mode(win::FOLDER)
-            .share_mode(win::SHARE)
-            .custom_flags(win::FILE_FLAG_BACKUP_SEMANTICS | win::FILE_FLAG_OPEN_REPARSE_POINT)
-            .open(path)
-            .and_then(Dir::checked)
-    }
-
-    fn open_read(path: &Path) -> io::Result<Dir> {
-        use std::os::windows::fs::OpenOptionsExt;
-        OpenOptions::new()
-            .access_mode(win::READ_FOLDER)
-            .share_mode(win::SHARE)
-            .custom_flags(win::FILE_FLAG_BACKUP_SEMANTICS | win::FILE_FLAG_OPEN_REPARSE_POINT)
-            .open(path)
-            .and_then(Dir::checked)
-    }
-
-    fn sub_read(&self, name: &str) -> io::Result<Dir> {
-        crate::vault::at(&self.0, name, win::READ_FOLDER, win::SHARE, true, None)
-            .and_then(Dir::checked)
-    }
-
-    fn checked(f: File) -> io::Result<Dir> {
-        let m = f.metadata()?;
-        if is_link(&m) || !m.is_dir() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "not a folder: a link or other reparse point",
-            ));
-        }
-        Ok(Dir(f))
-    }
-
-    fn try_clone(&self) -> io::Result<Dir> {
-        self.0.try_clone().map(Dir)
-    }
-
-    fn sub(&self, name: &str) -> io::Result<Dir> {
-        crate::vault::at(&self.0, name, win::FOLDER, win::SHARE, true, None).and_then(Dir::checked)
-    }
-
-    fn make_new(&self, name: &str) -> io::Result<()> {
-        let private = crate::private_windows::Private::new(true)?;
-        crate::vault::at(
-            &self.0,
-            name,
-            win::FILE_READ_ATTRIBUTES,
-            win::SHARE,
-            true,
-            Some(&private),
-        )
-        .map(drop)
-    }
-
-    fn make(&self, name: &str) -> io::Result<()> {
-        match self.make_new(name) {
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
-            r => r,
-        }
-    }
-
-    fn create(&self, name: &str, _executable: bool) -> io::Result<File> {
-        let private = crate::private_windows::Private::new(false)?;
-        crate::vault::at(
-            &self.0,
-            name,
-            win::FILE_GENERIC_WRITE,
-            0,
-            false,
-            Some(&private),
-        )
-    }
-
-    fn read(&self, name: &str) -> io::Result<File> {
-        let f = crate::vault::at(
-            &self.0,
-            name,
-            win::FILE_GENERIC_READ,
-            win::FILE_SHARE_READ,
-            false,
-            None,
-        )?;
-        if is_link(&f.metadata()?) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "a link or other reparse point",
-            ));
-        }
-        Ok(f)
-    }
-}
-
-#[cfg(windows)]
-fn is_link(m: &fs::Metadata) -> bool {
-    use std::os::windows::fs::MetadataExt;
-    m.file_attributes() & win::FILE_ATTRIBUTE_REPARSE_POINT != 0
-}
-
-fn parent_beneath(root: &Dir, rel: &str, create: bool) -> io::Result<(Dir, String)> {
-    let parts: Vec<&str> = rel.split('/').collect();
-    let (last, folders) = parts.split_last().expect("split gives one part");
-    let mut cur = root.try_clone()?;
-    for f in folders {
-        if create {
-            cur.make(f)?;
-        }
-        cur = cur.sub(f)?;
-    }
-    Ok((cur, last.to_string()))
 }
 
 fn plain_relative(path: &str) -> bool {
@@ -730,8 +543,12 @@ impl Store {
     }
 
     pub fn state(&self) -> Result<State, String> {
-        let path = self.dir.join("state.json");
-        match fs::read(&path) {
+        Store::state_in(&self.dir)
+    }
+
+    pub fn state_in(dir: &Path) -> Result<State, String> {
+        let path = dir.join("state.json");
+        match read_without_following(&path) {
             Ok(b) => serde_json::from_slice(&b).map_err(|e| format!("{}: {e}", path.display())),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(State::default()),
             Err(e) => Err(format!("{}: {e}", path.display())),
@@ -1258,16 +1075,6 @@ impl Store {
     }
 }
 
-fn parent_beneath_read(root: &Dir, rel: &str) -> io::Result<(Dir, String)> {
-    let parts: Vec<&str> = rel.split('/').collect();
-    let (last, folders) = parts.split_last().expect("split gives one part");
-    let mut cur = root.try_clone()?;
-    for f in folders {
-        cur = cur.sub_read(f)?;
-    }
-    Ok((cur, last.to_string()))
-}
-
 #[cfg(unix)]
 fn open_program(path: &Path) -> Result<File, String> {
     let f = OpenOptions::new()
@@ -1302,39 +1109,6 @@ fn open_program(path: &Path) -> Result<File, String> {
     // Reading its first bytes moved the file's position (Windows' positional reads do).
     (&f).seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
     Ok(f)
-}
-
-/// The spelling Windows compares a name by: each character uppercased where that gives one
-/// character, as the file system's table maps them one to one (so `ς` and `σ` match, while `ß`
-/// stays apart from `ss`).
-fn windows_name_key(name: &str) -> String {
-    name.chars()
-        .map(|c| {
-            let mut upper = c.to_uppercase();
-            match (upper.next(), upper.next()) {
-                (Some(u), None) => u,
-                _ => c,
-            }
-        })
-        .collect()
-}
-
-struct HashingWriter<'a, W> {
-    inner: &'a mut W,
-    hash: Sha256,
-    size: u64,
-}
-
-impl<W: Write> Write for HashingWriter<'_, W> {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        let n = self.inner.write(buf)?;
-        self.hash.update(&buf[..n]);
-        self.size += n as u64;
-        Ok(n)
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        self.inner.flush()
-    }
 }
 
 fn count_files(dir: &Path) -> usize {
@@ -1407,116 +1181,25 @@ fn entry_path(raw: &Path) -> Result<Option<String>, String> {
     Ok((!parts.is_empty()).then(|| parts.join("/")))
 }
 
-struct Bounded<R> {
-    inner: R,
-    count: u64,
-    limit: u64,
-    over: Rc<Cell<bool>>,
-}
-
-impl<R: Read> Read for Bounded<R> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let n = self.inner.read(buf)?;
-        self.count += n as u64;
-        if self.count > self.limit {
-            self.over.set(true);
-            return Err(io::Error::other("the core archive is too large"));
-        }
-        Ok(n)
-    }
-}
-
 fn unpack(archive: impl Read, dir: &Path, limit: u64) -> Result<Vec<FileRecord>, String> {
-    let over = Rc::new(Cell::new(false));
-    let bounded = Bounded {
-        inner: flate2::read::GzDecoder::new(archive),
-        count: 0,
-        limit,
-        over: over.clone(),
+    let policy = archive::Policy {
+        subject: "the core archive",
+        max_entries: MAX_ENTRIES,
+        max_stream: limit,
+        max_file_bytes: limit,
+        windows_names: cfg!(windows),
+        modes: archive::Modes::Private,
     };
-    let too_large = || format!("the core archive unpacks to more than {} MiB", limit >> 20);
-    let read_err = |e: io::Error| {
-        if over.get() {
-            too_large()
-        } else {
-            format!("reading the core archive: {e}")
-        }
-    };
-    let root = Dir::open(dir).map_err(|e| e.to_string())?;
-    let mut tar = tar::Archive::new(bounded);
-    let mut files = Vec::new();
-    let mut spelled: std::collections::HashMap<String, String> = Default::default();
-    let entries = tar.entries().map_err(read_err)?;
-    for (n, entry) in entries.enumerate() {
-        if n >= MAX_ENTRIES {
-            return Err("the core archive has more than 10,000 entries".into());
-        }
-        let mut entry = entry.map_err(read_err)?;
-        let raw = entry.path().map_err(read_err)?.into_owned();
-        let Some(path) = entry_path(&raw)? else {
-            continue;
-        };
-        let mut end = 0;
-        for part in path.split('/').filter(|_| cfg!(windows)) {
-            end += part.len();
-            let prefix = &path[..end];
-            let first = spelled
-                .entry(windows_name_key(prefix))
-                .or_insert_with(|| prefix.to_string());
-            if first != prefix {
-                return Err(format!(
-                    "archive entry {path} differs only in case from {first}, the same name on Windows"
-                ));
-            }
-            end += 1;
-        }
-        let kind = entry.header().entry_type();
-        if kind.is_dir() {
-            let (parent, name) =
-                parent_beneath(&root, &path, true).map_err(|e| format!("unpacking {path}: {e}"))?;
-            parent
-                .make(&name)
-                .and_then(|()| parent.sub(&name))
-                .map_err(|e| format!("unpacking {path}: {e}"))?;
-            continue;
-        }
-        if !kind.is_file() {
-            return Err(format!(
-                "the core archive holds {path}, which is not a regular file or folder"
-            ));
-        }
-        let mode = entry.header().mode().map_err(|e| e.to_string())?;
-        let executable = mode & 0o111 != 0;
-        let (parent, name) =
-            parent_beneath(&root, &path, true).map_err(|e| format!("unpacking {path}: {e}"))?;
-        let mut out = parent
-            .create(&name, executable)
-            .map_err(|e| format!("unpacking {path}: {e}"))?;
-        let mut h = HashingWriter {
-            inner: &mut out,
-            hash: Sha256::new(),
-            size: 0,
-        };
-        let copied = io::copy(&mut entry, &mut h).map_err(|e| {
-            if over.get() {
-                too_large()
-            } else {
-                format!("unpacking {path}: {e}")
-            }
-        })?;
-        let sha256 = artifact::hex(&h.hash.finalize());
-        out.sync_all().map_err(|e| e.to_string())?;
-        files.push(FileRecord {
-            path,
-            size: copied,
-            executable,
-            sha256,
-        });
-    }
-    if over.get() {
-        return Err(too_large());
-    }
-    Ok(files)
+    let files = archive::unpack(archive, dir, &policy, |_, _| Ok(()))?;
+    Ok(files
+        .into_iter()
+        .map(|f| FileRecord {
+            path: f.path,
+            size: f.size,
+            executable: f.executable,
+            sha256: f.sha256,
+        })
+        .collect())
 }
 
 pub struct ConfigSnapshot {
@@ -1794,6 +1477,52 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
+    fn a_state_file_that_is_a_link_is_not_read() {
+        let dir = temp("state-link");
+        let store = Store::open(&dir).unwrap();
+        store
+            .save_state(&State {
+                selected: Some("1.0.0".into()),
+                ..State::default()
+            })
+            .unwrap();
+        assert_eq!(
+            Store::state_in(&dir).unwrap().selected.as_deref(),
+            Some("1.0.0")
+        );
+        let elsewhere = temp("state-link-target");
+        fs::create_dir_all(&elsewhere).unwrap();
+        fs::write(elsewhere.join("state.json"), br#"{"selected":"9.9.9"}"#).unwrap();
+        fs::remove_file(dir.join("state.json")).unwrap();
+        std::os::unix::fs::symlink(elsewhere.join("state.json"), dir.join("state.json")).unwrap();
+        let e = Store::state_in(&dir).unwrap_err();
+        assert!(e.contains("a link"), "{e}");
+        assert_eq!(
+            fs::read(elsewhere.join("state.json")).unwrap(),
+            br#"{"selected":"9.9.9"}"#
+        );
+        remove_tree(&dir);
+        remove_tree(&elsewhere);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_state_file_that_is_a_pipe_does_not_block_the_read() {
+        let dir = temp("state-pipe");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.json");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let e = Store::state_in(&dir).unwrap_err();
+        assert!(e.contains("not a file"), "{e}");
+        remove_tree(&dir);
+    }
+
+    #[test]
     fn an_installed_version_starts_only_as_installed() {
         let dir = temp("check");
         let store = Store::open(&dir).unwrap();
@@ -1975,15 +1704,6 @@ mod tests {
             }
             remove_tree(&dir);
         }
-        for (a, b) in [
-            ("\u{3c3}", "\u{3c2}"),
-            ("s", "\u{17f}"),
-            ("i", "\u{131}"),
-            ("\u{3bc}", "\u{b5}"),
-        ] {
-            assert_eq!(windows_name_key(a), windows_name_key(b), "{a} {b}");
-        }
-        assert_ne!(windows_name_key("\u{df}"), windows_name_key("ss"));
         let dir = temp("case");
         fs::create_dir_all(&dir).unwrap();
         let entries = [
@@ -1997,6 +1717,26 @@ mod tests {
             2
         );
         remove_tree(&dir);
+    }
+
+    #[test]
+    fn a_file_with_a_setuid_setgid_or_sticky_bit_is_refused() {
+        for mode in [0o4755, 0o2755, 0o1755] {
+            let mut b = tar::Builder::new(Vec::new());
+            let mut h = tar::Header::new_gnu();
+            h.set_path(PROGRAM).unwrap();
+            h.set_size(1);
+            h.set_mode(mode);
+            h.set_cksum();
+            b.append(&h, &b"x"[..]).unwrap();
+            let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+            io::Write::write_all(&mut gz, &b.into_inner().unwrap()).unwrap();
+            let dir = temp("special-bits");
+            fs::create_dir_all(&dir).unwrap();
+            let e = unpack(&gz.finish().unwrap()[..], &dir, MAX_UNPACKED).unwrap_err();
+            assert!(e.contains("setuid, setgid or sticky"), "{mode:o}: {e}");
+            remove_tree(&dir);
+        }
     }
 
     #[cfg(windows)]

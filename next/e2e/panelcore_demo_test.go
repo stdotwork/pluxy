@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -33,58 +34,77 @@ func TestPanelcoreDemo(t *testing.T) {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("go build ./panelcore: %v\n%s", err, out)
 	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	listen := ln.Addr().String()
-	ln.Close()
-
 	home := t.TempDir()
 	ctx, cancel := context.WithCancel(context.Background())
-	cmd := exec.CommandContext(ctx, bin, "-demo", "-listen", listen)
-	cmd.Env = append(os.Environ(), testHomeEnv(home)...)
-	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
-	cmd.WaitDelay = 15 * time.Second
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	stopped := false
+	var (
+		cmd     *exec.Cmd
+		stdin   io.WriteCloser
+		stderr  *bytes.Buffer
+		lines   chan string
+		listen  string
+		line    string
+		stopped bool
+	)
 	t.Cleanup(func() {
-		if !stopped {
-			stdin.Close()
-			_ = cmd.Wait()
-		}
 		cancel()
 		if t.Failed() {
 			t.Logf("panelcore's stderr:\n%s", stderr.String())
 		}
 	})
-
-	lines := make(chan string, 1)
-	go func() {
-		sc := bufio.NewScanner(stdout)
-		for sc.Scan() {
-			lines <- sc.Text()
+	for attempt := 1; ; attempt++ {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
 		}
-		close(lines)
-	}()
-	var line string
-	select {
-	case line = <-lines:
-	case <-time.After(3 * time.Minute):
-		t.Fatal("panelcore -demo printed no line within 3 minutes")
+		listen = ln.Addr().String()
+		ln.Close()
+
+		cmd = exec.CommandContext(ctx, bin, "-demo", "-listen", listen)
+		cmd.Env = append(os.Environ(), testHomeEnv(home)...)
+		cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+		cmd.WaitDelay = 15 * time.Second
+		if stdin, err = cmd.StdinPipe(); err != nil {
+			t.Fatal(err)
+		}
+		stdout, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		stderr = &bytes.Buffer{}
+		cmd.Stderr = stderr
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		lines = make(chan string, 1)
+		go func() {
+			sc := bufio.NewScanner(stdout)
+			for sc.Scan() {
+				lines <- sc.Text()
+			}
+			close(lines)
+		}()
+		select {
+		case line = <-lines:
+		case <-time.After(3 * time.Minute):
+			stdin.Close()
+			_ = cmd.Wait()
+			t.Fatal("panelcore -demo printed no line within 3 minutes")
+		}
+		if line != "" || attempt == 5 {
+			break
+		}
+		_ = cmd.Wait()
+		if !strings.Contains(stderr.String(), "address already in use") {
+			break
+		}
+		t.Logf("attempt %d: %s was taken between the free-port probe and panelcore's bind; trying another", attempt, listen)
 	}
+	t.Cleanup(func() {
+		if !stopped {
+			stdin.Close()
+			_ = cmd.Wait()
+		}
+	})
 	var ready map[string]string
 	if err := json.Unmarshal([]byte(line), &ready); err != nil {
 		t.Fatalf("panelcore's first line is not JSON: %v: %s", err, line)
@@ -289,7 +309,7 @@ func TestPanelcoreDemo(t *testing.T) {
 
 	stopAt := time.Now()
 	stdin.Close()
-	err = cmd.Wait()
+	err := cmd.Wait()
 	stopped = true
 	if err != nil {
 		t.Errorf("panelcore -demo exited with error on stdin close: %v", err)

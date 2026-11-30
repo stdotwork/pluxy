@@ -9,6 +9,7 @@ include!(concat!(env!("OUT_DIR"), "/build_receipt.rs"));
 pub static PLUXY_TEST_BUILD: [u8; 31] = *b"PLUXY_TEST_BUILD_DO_NOT_RELEASE";
 
 pub mod access;
+mod archive;
 pub mod artifact;
 pub mod bundled_core;
 pub mod bundled_manifest;
@@ -37,6 +38,7 @@ pub mod instance;
 mod key_entry;
 #[cfg(native_stack)]
 pub mod launcher;
+mod log_lines;
 pub mod managed;
 #[cfg(feature = "native-test")]
 mod native_test;
@@ -76,12 +78,14 @@ mod updater;
 mod updates;
 pub mod vault;
 #[cfg(windows)]
+mod wide;
+#[cfg(windows)]
 mod win_acl;
 pub mod window;
 
 pub use command_names::COMMANDS;
 
-use conn::{Change, Connection, Dirs, Mode, View};
+use conn::{Change, Connection, Dirs, Mode, Shared, View};
 use core_updates::{core_adopt, core_install, core_rollback, core_versions};
 use pages::{Binding, Pages};
 use serde::Deserialize;
@@ -104,7 +108,7 @@ pub const MAIN: &str = "main";
 
 struct App {
     startup: Mutex<(startup::Store, startup::Preferences)>,
-    conn: Mutex<Connection>,
+    conn: Shared,
     core_change: Mutex<Option<core_updates::Pending>>,
     #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     confirmations: Mutex<confirmation::Confirmations>,
@@ -327,8 +331,7 @@ fn tray_action(app: &AppHandle, action: &str) {
         #[cfg(feature = "native-test")]
         native_test::tray_hold(&action);
         let st = app.state::<App>();
-        let mut c = st.conn.lock().unwrap();
-        let before = c.view();
+        let before = st.conn.grab().view();
         if st.quitting.load(Ordering::SeqCst) {
             tray_refused(&action, before.mode, "quitting");
         } else if !tray_presentation(&before, false).1[index] {
@@ -339,20 +342,13 @@ fn tray_action(app: &AppHandle, action: &str) {
                 "tray-action",
                 serde_json::json!({"action": action, "mode": before.mode}),
             );
-            match index {
-                0 => {
-                    let _ = c.resume_core();
-                }
-                1 => {
-                    let _ = c.stop_by_user();
-                }
-                _ => {
-                    let _ = c.restart_core();
-                }
-            }
+            let _ = long_conn(&app, |c| match index {
+                0 => c.resume_core(),
+                1 => c.stop_by_user(),
+                _ => c.restart_core(),
+            });
         }
-        let v = c.view();
-        drop(c);
+        let v = st.conn.grab().view();
         st.busy.store(false, Ordering::SeqCst);
         show_status(&app, &v);
         refresh_tray(&app);
@@ -534,7 +530,7 @@ fn stop_owned(st: &App) {
     st.programs.stop_all();
     #[cfg(native_stack)]
     st.runtimes.stop_all();
-    st.conn.lock().unwrap().stop_core();
+    st.conn.stop_when_idle();
 }
 
 fn remember_window(app: &AppHandle) {
@@ -574,8 +570,7 @@ fn close_requested(app: &AppHandle) {
                 "pluxy-app: no usable tray ({e}): closing the window quits (in managed mode it asks first)"
             );
         }
-        let managed =
-            tray.is_err() && app.state::<App>().conn.lock().unwrap().mode() == Some(Mode::Managed);
+        let managed = tray.is_err() && app.state::<App>().conn.grab().mode() == Some(Mode::Managed);
         let prefs = app.state::<App>().window.lock().unwrap().prefs;
         let step = match window::closing(&prefs, tray.is_ok(), managed) {
             ask @ (window::Closing::Ask | window::Closing::AskWithoutTray) => {
@@ -746,7 +741,7 @@ async fn file_save(webview: Webview, name: String, text: String) -> Result<Strin
 
 fn own_core(app: &AppHandle) -> tailscale::OwnCore {
     let st = app.state::<App>();
-    let c = st.conn.lock().unwrap();
+    let c = st.conn.grab();
     let managed = c.mode() == Some(Mode::Managed);
     let config = c.own_core_config();
     let live = c.own_core_base();
@@ -826,7 +821,9 @@ async fn tailscale_share_set(
             &plan,
         )?;
         if !share.on {
-            app.state::<App>().conn.lock().unwrap().release_kept_port();
+            if let Ok(mut c) = app.state::<App>().conn.when_idle() {
+                c.release_kept_port();
+            }
         }
         Ok(share)
     })
@@ -925,9 +922,24 @@ async fn window_close(
 }
 
 #[tauri::command]
-fn connection_get(webview: Webview, state: tauri::State<App>) -> Result<View, String> {
+async fn connection_get(webview: Webview, state: tauri::State<'_, App>) -> Result<View, String> {
     trusted(&webview)?;
-    Ok(state.conn.lock().unwrap().view())
+    Ok(state.conn.read())
+}
+
+fn long_conn<R>(app: &AppHandle, f: impl FnOnce(&mut Connection) -> R) -> Result<R, String> {
+    let (value, plan) = app.state::<App>().conn.long(f)?;
+    recovery::schedule(app.clone(), plan);
+    Ok(value)
+}
+
+fn long_conn_viewed<R>(
+    app: &AppHandle,
+    f: impl FnOnce(&mut Connection) -> R,
+) -> Result<(R, View), String> {
+    let (value, view, plan) = app.state::<App>().conn.long_viewed(f)?;
+    recovery::schedule(app.clone(), plan);
+    Ok((value, view))
 }
 
 #[tauri::command]
@@ -965,17 +977,14 @@ async fn with_conn(
     let app = webview.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let st = app.state::<App>();
-        let mut c = st.conn.lock().unwrap();
-        let r = if st.quitting.load(Ordering::SeqCst) {
-            Err("the app is quitting".to_string())
+        let (r, mut v) = if st.quitting.load(Ordering::SeqCst) {
+            (Err("the app is quitting".to_string()), st.conn.read())
         } else {
-            f(&mut c)
+            long_conn_viewed(&app, f).unwrap_or_else(|busy| (Err(busy), st.conn.read()))
         };
-        let mut v = c.view();
         if let Err(e) = r {
             v.error = Some(e);
         }
-        drop(c);
         show_status(&app, &v);
         v
     })
@@ -1039,8 +1048,8 @@ async fn key_entry(webview: Webview, change: Option<Change>) -> Result<KeyEntryR
         let _pending = Pending(app.clone());
         let st = app.state::<App>();
         let route = conn::KeyTarget::route;
-        let (entry, mut connection) =
-            conn::enter_key(&st.conn, &st.held_key, change, route, |summary, trust| {
+        let (entry, mut connection, plan) =
+            conn::enter_key_planned(&st.conn, &st.held_key, change, route, |summary, trust| {
                 if let Some(after) = *st.key_entry_after.lock().unwrap() {
                     std::thread::sleep(after.saturating_duration_since(std::time::Instant::now()));
                 }
@@ -1051,6 +1060,7 @@ async fn key_entry(webview: Webview, change: Option<Change>) -> Result<KeyEntryR
                 }
                 Ok(input.map(|i| (i.key.as_str().to_owned(), i.remember)))
             });
+        recovery::schedule(app.clone(), plan);
         let status = match entry {
             conn::Entry::SignedIn => "signed_in",
             conn::Entry::Cancelled => "cancelled",
@@ -1125,11 +1135,11 @@ async fn core_call(
             "the management key is rotated only by the app itself: use Replace key on the Config page",
         ));
     }
-    let caller = state.conn.lock().unwrap().caller();
+    let caller = state.conn.grab().caller();
     let app = webview.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
         caller.call_or_retry(&method, &path, body.as_ref(), || {
-            app.state::<App>().conn.lock().unwrap().caller()
+            app.state::<App>().conn.grab().caller()
         })
     })
     .await
@@ -1168,7 +1178,7 @@ async fn management_key_rotate(webview: Webview) -> Result<client::Reply, String
 #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
 fn rotate(app: &AppHandle) -> client::Reply {
     let st = app.state::<App>();
-    let prepared = st.conn.lock().unwrap().prepare_rotation();
+    let prepared = st.conn.grab().prepare_rotation();
     let target = match prepared {
         Ok(target) => target,
         Err(reply) => return reply,
@@ -1189,10 +1199,13 @@ fn rotate(app: &AppHandle) -> client::Reply {
         }
         Err(e) => return client::Reply::failed(409, "not_confirmed", e),
     }
-    let mut c = st.conn.lock().unwrap();
-    let result = c.finish_rotation(target);
-    let view = c.view();
-    drop(c);
+    let (result, view) =
+        long_conn_viewed(app, |c| c.finish_rotation(target)).unwrap_or_else(|busy| {
+            (
+                Err(client::Reply::failed(409, "busy", busy)),
+                st.conn.read(),
+            )
+        });
     show_status(app, &view);
     match result {
         Err(reply) => reply,
@@ -3284,7 +3297,7 @@ pub fn run() {
                 let app = handle.clone();
                 std::thread::spawn(move || {
                     if let Some(st) = app.try_state::<App>() {
-                        let mut c = st.conn.lock().unwrap();
+                        let mut c = st.conn.grab();
                         let plan = c.core_exited();
                         let v = c.view();
                         drop(c);
@@ -3335,7 +3348,7 @@ pub fn run() {
             );
             app.manage(App {
                 startup: Mutex::new((startup_store, preferences)),
-                conn: Mutex::new(conn),
+                conn: Shared::new(conn),
                 core_change: Mutex::new(None),
                 #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
                 confirmations: Mutex::new(confirmations),
@@ -3436,15 +3449,15 @@ pub fn run() {
             }
             let (plan, v) = {
                 let st = handle.state::<App>();
-                let mut c = st.conn.lock().unwrap();
+                let mut c = st.conn.grab();
                 (c.core_exited(), c.view())
             };
             show_status(&handle, &v);
             recovery::schedule(handle.clone(), plan);
-            if let Some(pid) = handle.state::<App>().conn.lock().unwrap().core_pid() {
+            if let Some(pid) = handle.state::<App>().conn.grab().core_pid() {
                 eprintln!("pluxy-app: core started, pid {pid}");
             }
-            let managed = handle.state::<App>().conn.lock().unwrap().mode() == Some(Mode::Managed);
+            let managed = handle.state::<App>().conn.grab().mode() == Some(Mode::Managed);
             let silent = startup::wants_silent(
                 preferences,
                 std::env::args_os().any(|a| a == "--autostart"),

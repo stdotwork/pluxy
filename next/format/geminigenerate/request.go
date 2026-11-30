@@ -73,6 +73,9 @@ func ParseRequest(model string, stream bool, body []byte) (llm.Request, error) {
 		err := json.Unmarshal(body, &v)
 		return llm.Request{}, invalid("request body is not valid JSON: %v", err)
 	}
+	if path, found := cloudStorageFileURI(body); found {
+		return llm.Request{}, invalid("%s: %s", path, cloudStorageRefused)
+	}
 	top := object(body)
 	if top == nil {
 		return llm.Request{}, invalid("request body must be a JSON object")

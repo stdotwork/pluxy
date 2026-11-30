@@ -306,7 +306,7 @@ fn refused(main: &Webview, cmd: &str, args: Value) -> Result<String, String> {
 }
 
 fn status_version(app: &AppHandle) -> (u16, Option<String>) {
-    let caller = app.state::<crate::App>().conn.lock().unwrap().caller();
+    let caller = app.state::<crate::App>().conn.grab().caller();
     let r = caller.call("GET", "/status", None);
     let version = r
         .body

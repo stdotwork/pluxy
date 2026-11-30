@@ -11,6 +11,14 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::OnceLock;
 
+fn prepare_install(
+    conn: &Connection,
+    keys: &impl pluxy_app::artifact::PublisherKeys,
+    version: &str,
+) -> Result<pluxy_app::cores::Staged, String> {
+    conn.install_target()?.stage(keys, version)
+}
+
 struct Temp(PathBuf);
 impl std::ops::Deref for Temp {
     type Target = Path;
@@ -117,7 +125,7 @@ fn fixture(name: &str) -> Fixture {
 
 impl Fixture {
     fn install(&mut self, version: &str) -> Result<(), String> {
-        let staged = self.conn.prepare_install(&self.keys, version)?;
+        let staged = prepare_install(&self.conn, &self.keys, version)?;
         self.conn.apply(CoreChange::Install(staged))
     }
     fn reported(&self) -> (u16, Option<String>) {
@@ -172,7 +180,7 @@ fn a_missing_core_is_installed_before_connecting_then_updated() {
         "connected with no core: {v:?}"
     );
 
-    let staged = f.conn.prepare_install(&f.keys, "1.0.0").unwrap();
+    let staged = prepare_install(&f.conn, &f.keys, "1.0.0").unwrap();
     let _ = (f.conn.view(), f.conn.versions());
     assert!(
         staged.path().exists(),
@@ -410,7 +418,7 @@ fn a_fallback_selects_only_an_installed_version_that_ran() {
     let keys = use_source(&mut f, "bad-source", &[("2.0.0", built().join("3.0.0"))]);
     f.conn.stop_core();
     std::fs::remove_dir_all(f.root.join("cores/versions/2.0.0")).unwrap();
-    let staged = f.conn.prepare_install(&keys, "2.0.0").unwrap();
+    let staged = prepare_install(&f.conn, &keys, "2.0.0").unwrap();
     let err = f.conn.apply(CoreChange::Install(staged)).unwrap_err();
     assert!(err.contains("core 1.0.0 runs again"), "{err}");
     let st = Store::open(&f.root.join("cores")).unwrap().state().unwrap();
@@ -426,12 +434,12 @@ fn refusals_change_nothing_and_the_same_routes_work() {
     let mut f = fixture("refuse");
     let home = temp("home");
     let none = pluxy_app::trust::TrustStore::load(&home).unwrap();
-    let err = f.conn.prepare_install(&none, "1.0.0").err().unwrap();
+    let err = prepare_install(&f.conn, &none, "1.0.0").err().unwrap();
     assert!(err.contains("trust not configured"), "{err}");
-    let err = f.conn.prepare_install(&f.keys, "2.1.0").err().unwrap();
+    let err = prepare_install(&f.conn, &f.keys, "2.1.0").err().unwrap();
     assert!(err.contains("signature"), "{err}");
     let other = Keys::new(&f.index);
-    let err = f.conn.prepare_install(&other, "1.0.0").err().unwrap();
+    let err = prepare_install(&f.conn, &other, "1.0.0").err().unwrap();
     assert!(err.contains("unknown publisher key"), "{err}");
     let moved = f.root.join("source/moved.json");
     std::fs::copy(&f.index, &moved).unwrap();
@@ -443,11 +451,9 @@ fn refusals_change_nothing_and_the_same_routes_work() {
         ..Change::default()
     })
     .unwrap();
-    let err = c2.prepare_install(&f.keys, "1.0.0").err().unwrap();
+    let err = prepare_install(&c2, &f.keys, "1.0.0").err().unwrap();
     assert!(err.contains("changed source"), "{err}");
-    assert!(f
-        .conn
-        .prepare_install(&f.keys, "9.9.9")
+    assert!(prepare_install(&f.conn, &f.keys, "9.9.9")
         .err()
         .unwrap()
         .contains("offers no core"));
@@ -496,7 +502,7 @@ fn a_changed_installed_core_does_not_start() {
         "{v:?}"
     );
     assert!(c.core_pid().is_none());
-    let staged = c.prepare_install(&f.keys, "1.0.0").unwrap();
+    let staged = prepare_install(&c, &f.keys, "1.0.0").unwrap();
     c.apply(CoreChange::Install(staged)).unwrap();
     assert_eq!(
         c.caller().call("GET", "/status", None).body.unwrap()["version"],
@@ -556,7 +562,7 @@ fn archives_with_links_or_escaping_names_are_refused() {
         let staged = store.stage(&keys, &source, v).unwrap();
         let err = store.install(staged).unwrap_err();
         assert!(
-            err.contains("leaves its folder") || err.contains("not a regular file"),
+            err.contains("not a plain relative path") || err.contains("another kind of entry"),
             "{}: {err}",
             String::from_utf8_lossy(name)
         );
@@ -965,7 +971,7 @@ fn a_failed_repair_of_the_selected_version_runs_the_one_before() {
         .unwrap();
     assert_eq!(f.reported(), (200, Some("2.0.0".into())));
     let config = f.config();
-    let staged = f.conn.prepare_install(&keys, "2.0.0").unwrap();
+    let staged = prepare_install(&f.conn, &keys, "2.0.0").unwrap();
     let err = f.conn.apply(CoreChange::Install(staged)).unwrap_err();
     assert!(err.contains("core 1.0.0 runs again"), "{err}");
     assert_eq!(f.reported(), (200, Some("1.0.0".into())));
@@ -1027,7 +1033,7 @@ fn a_fallback_that_cannot_be_recorded_says_so() {
             ..Change::default()
         })
         .unwrap();
-    let staged = f.conn.prepare_install(&keys, "2.0.0").unwrap();
+    let staged = prepare_install(&f.conn, &keys, "2.0.0").unwrap();
     let err = f.conn.apply(CoreChange::Install(staged)).unwrap_err();
     std::fs::set_permissions(f.root.join("cores"), std::fs::Permissions::from_mode(0o700)).unwrap();
     assert!(
@@ -1057,12 +1063,12 @@ fn a_failed_repair_is_recorded_with_its_fallback_in_one_save() {
         ],
     );
     for v in ["1.0.0", "2.0.0"] {
-        let staged = f.conn.prepare_install(&keys, v).unwrap();
+        let staged = prepare_install(&f.conn, &keys, v).unwrap();
         f.conn.apply(CoreChange::Install(staged)).unwrap();
     }
     let bad = use_source(&mut f, "bad-source", &[("2.0.0", b.join("3.0.0"))]);
     std::fs::write(f.root.join("lock-now"), b"").unwrap();
-    let staged = f.conn.prepare_install(&bad, "2.0.0").unwrap();
+    let staged = prepare_install(&f.conn, &bad, "2.0.0").unwrap();
     let err = f.conn.apply(CoreChange::Install(staged)).unwrap_err();
     std::fs::set_permissions(f.root.join("cores"), std::fs::Permissions::from_mode(0o700)).unwrap();
     std::fs::remove_file(f.root.join("lock-now")).unwrap();
@@ -1158,7 +1164,8 @@ fn adopted_and_released_names_stay_apart() {
     let mut f = fixture("names");
     let err = f
         .conn
-        .prepare_install(&f.keys, "custom-0123456789ab")
+        .install_target()
+        .and_then(|t| t.stage(&f.keys, "custom-0123456789ab"))
         .err()
         .unwrap();
     assert!(err.contains("reserved"), "{err}");

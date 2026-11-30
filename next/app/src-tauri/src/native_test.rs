@@ -410,7 +410,7 @@ fn watch_stalls(app: AppHandle) {
                 json!({
                     "idle_s": at.elapsed().as_secs(), "last": what, "main_thread_answers": main_answers,
                     "locks": {
-                        "conn": lock(&st.conn), "pages": lock(&st.pages),
+                        "conn": lock(&st.conn.0), "pages": lock(&st.pages),
                         "confirmations": lock(&st.confirmations), "closing": lock(&st.closing),
                         "device": lock(&st.device), "core_change": lock(&st.core_change),
                     },
@@ -888,7 +888,7 @@ fn run(app: &AppHandle) -> Result<(), String> {
             .rsplit_once('/')
             .map_or("", |(ext, _)| ext)
             .to_string();
-        let caller = app.state::<App>().conn.lock().unwrap().caller();
+        let caller = app.state::<App>().conn.grab().caller();
         let report = wait_for("the page's report", || {
             let r = caller.call("GET", &format!("/extensions/{ext}/config"), None);
             r.body?["values"]["report"]
@@ -988,7 +988,7 @@ fn run(app: &AppHandle) -> Result<(), String> {
         json!({
             "webviews": left,
             "tray": app.state::<App>().has_tray.load(std::sync::atomic::Ordering::SeqCst),
-            "core_pid": app.state::<App>().conn.lock().unwrap().core_pid(),
+            "core_pid": app.state::<App>().conn.grab().core_pid(),
         }),
     );
 
@@ -1013,7 +1013,7 @@ fn run(app: &AppHandle) -> Result<(), String> {
 fn install_bundled(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<App>();
     let (managed, caller) = {
-        let mut conn = state.conn.lock().unwrap();
+        let mut conn = state.conn.grab();
         let managed =
             conn.view().mode == Some(crate::conn::Mode::Managed) && conn.core_pid().is_some();
         (managed, conn.caller())
@@ -1101,7 +1101,7 @@ fn instances(app: &AppHandle) -> Result<(), String> {
         json!({
             "window": window_state(app),
             "tray": app.state::<App>().has_tray.load(std::sync::atomic::Ordering::SeqCst),
-            "core_pid": app.state::<App>().conn.lock().unwrap().core_pid(),
+            "core_pid": app.state::<App>().conn.grab().core_pid(),
         }),
     );
     for line in std::io::stdin().lines() {
@@ -1174,7 +1174,7 @@ fn startup(app: &AppHandle, stage: &str) -> Result<(), String> {
             eval(&main, ready).filter(|v| v == true)
         })?;
     }
-    let connection = app.state::<App>().conn.lock().unwrap().view();
+    let connection = app.state::<App>().conn.grab().view();
     log(
         "startup",
         json!({
@@ -1200,7 +1200,7 @@ fn write_state(app: &AppHandle) {
     let Ok(path) = std::env::var("PLUXY_APP_TEST_STATE") else {
         return;
     };
-    let view = app.state::<App>().conn.lock().unwrap().view();
+    let view = app.state::<App>().conn.grab().view();
     let snapshot = json!({"app_pid": std::process::id(), "view": view,
         "webviews": app.webviews().len(), "window": app.get_window(WINDOW).is_some()});
     crate::managed::write_private(
@@ -1244,7 +1244,7 @@ pub(crate) fn hold_for_early_exit() {
 fn early_exit(app: &AppHandle) -> Result<(), String> {
     let deadline = Instant::now() + Duration::from_secs(20);
     let view = loop {
-        let v = app.state::<App>().conn.lock().unwrap().view();
+        let v = app.state::<App>().conn.grab().view();
         let running = v
             .core
             .as_ref()
