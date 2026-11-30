@@ -84,7 +84,6 @@ fn ids(db: &Db) -> Vec<String> {
 fn own_root(dir: &Path) -> CopyRoot {
     CopyRoot {
         dir: dir.join("tmp"),
-        own: true,
     }
 }
 
@@ -249,9 +248,11 @@ fn the_copy_goes_to_the_tools_data_folder_when_there_is_one_and_else_to_the_temp
     let empty = copy_root();
     std::env::remove_var("PLUXY_TOOL_DATA_DIR");
     let unset = copy_root();
-    assert_eq!((set.dir, set.own), (tool.join("tmp"), true));
-    assert_eq!((empty.dir, empty.own), (std::env::temp_dir(), false));
-    assert_eq!((unset.dir, unset.own), (std::env::temp_dir(), false));
+    let own_temp = std::env::temp_dir().join(temp_folder_name());
+    assert_eq!(set.dir, tool.join("tmp"));
+    assert_eq!(empty.dir, own_temp);
+    assert_eq!(unset.dir, own_temp);
+    assert_ne!(own_temp, std::env::temp_dir());
 }
 
 #[test]
@@ -458,7 +459,7 @@ fn on_windows_a_relative_path_is_refused_and_a_long_or_verbatim_one_opens() {
 }
 
 #[test]
-fn a_copy_prunes_stale_copies_in_the_tools_own_folder_and_in_the_shared_one() {
+fn a_copy_prunes_stale_copies_in_its_folder_and_nothing_beside_it() {
     let d = Dir::new("prune-on-copy");
     let tool = Dir::new("prune-on-copy-tool");
     let db = d.join("live.db");
@@ -472,15 +473,19 @@ fn a_copy_prunes_stale_copies_in_the_tools_own_folder_and_in_the_shared_one() {
     assert!(own.dir.join(running).exists());
     assert!(!own.dir.join(format!("wal-{dead}-0")).exists());
     drop(o);
-    let shared = CopyRoot {
-        dir: tool.join("shared"),
-        own: false,
+    let temp = Dir::new("prune-on-copy-temp");
+    stale_copy(&temp, &format!("wal-{dead}-0"));
+    fs::write(temp.join(format!("wal-{dead}-0")).join("important"), b"").unwrap();
+    let beside = CopyRoot {
+        dir: temp.join(temp_folder_name()),
     };
-    stale_copy(&shared.dir, &format!("wal-{dead}-0"));
-    let (running, _held) = running_copy(&shared.dir);
-    drop(open(&db, &shared).unwrap());
-    assert!(!shared.dir.join(format!("wal-{dead}-0")).exists());
-    assert!(shared.dir.join(running).exists());
+    drop(open(&db, &beside).unwrap());
+    assert!(
+        temp.join(format!("wal-{dead}-0"))
+            .join("important")
+            .exists(),
+        "a folder beside the copy folder was pruned"
+    );
 }
 
 #[test]
@@ -505,7 +510,6 @@ fn errors_name_no_path() {
     fs::write(&blocked, b"").unwrap();
     let root = CopyRoot {
         dir: blocked.join("tmp"),
-        own: true,
     };
     errors.push(open(&live, &root).err().unwrap());
     let locked = d.join("locked.db");
@@ -848,7 +852,7 @@ fn copies_made_while_another_thread_prunes_are_never_removed_under_their_holder(
 }
 
 #[test]
-fn a_shared_folder_that_is_a_link_is_not_pruned_through_but_still_takes_a_copy() {
+fn a_copy_folder_that_is_a_link_is_refused_and_never_pruned_through_however_it_is_spelled() {
     if !links_allowed() {
         return;
     }
@@ -862,10 +866,11 @@ fn a_shared_folder_that_is_a_link_is_not_pruned_through_but_still_takes_a_copy()
     for spelled in ["shared", "shared/"] {
         let root = CopyRoot {
             dir: d.join(spelled),
-            own: false,
         };
-        let o = open(&db, &root).unwrap();
-        assert_eq!(ids(&o), ["a", "b"]);
+        assert!(
+            matches!(open(&db, &root), Err(Error::Copy(_))),
+            "{spelled:?}"
+        );
         assert!(
             names(&elsewhere).contains(&format!("wal-{}-0", some_pid())),
             "the link's target lost a folder through {spelled:?}: {before:?} -> {:?}",
