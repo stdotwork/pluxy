@@ -137,7 +137,7 @@ function whereOf(name: string): Where {
 
 export async function openSettings(page: Page, section: string, view?: string) {
   const modal = settingsModal(page);
-  if (!(await modal.isVisible()))
+  if (!new URL(page.url()).hash.startsWith("#/settings/"))
     await nav(page).getByRole("link", { name: "Settings", exact: true }).click();
   await expect(modal).toBeVisible();
   const link = modal.locator('[data-part="settings-link"]').filter({ hasText: new RegExp(`^${section}$`) });
