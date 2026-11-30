@@ -578,6 +578,21 @@ fn a_locked_folder_is_taken_only_once_released_and_never_when_removed_or_swapped
     fs::remove_dir_all(dir).unwrap();
 }
 
+#[cfg(all(unix, not(target_os = "macos")))]
+#[test]
+fn another_users_folder_is_never_locked() {
+    if unsafe { libc::geteuid() } != 0 {
+        eprintln!("skipped: only root can give a folder to another user");
+        return;
+    }
+    let dir = temp("dir-lock-other-user");
+    let folder = dir.join("f");
+    fs::create_dir(&folder).unwrap();
+    std::os::unix::fs::chown(&folder, Some(65534), None).unwrap();
+    assert!(lock_dir(&folder).unwrap().is_none());
+    fs::remove_dir_all(dir).unwrap();
+}
+
 #[cfg(windows)]
 fn junction(target: &Path, path: &Path) {
     let out = std::process::Command::new("cmd")

@@ -46,7 +46,7 @@ struct Core {
 
 impl Core {
     fn of(app: &AppHandle) -> Result<Core, String> {
-        let view = app.state::<App>().conn.lock().unwrap().view();
+        let view = app.state::<App>().conn.grab().view();
         let target = view.target.ok_or("no connected core")?;
         let certs = match &view.ca_file {
             Some(f) => Some(certificates(
@@ -100,7 +100,7 @@ fn record(key: &str) -> Result<(), String> {
 }
 
 fn app_status(app: &AppHandle) -> u16 {
-    let caller = app.state::<App>().conn.lock().unwrap().caller();
+    let caller = app.state::<App>().conn.grab().caller();
     caller.call("GET", "/status", None).status
 }
 
@@ -205,7 +205,7 @@ fn sign_out(main: &Webview) -> Result<(), String> {
 fn sign_in(app: &AppHandle, main: &Webview, key: &str, keep: bool) -> Result<(), String> {
     sign_out(main)?;
     let r = enter(app, main, key, keep, false)?;
-    let view = app.state::<App>().conn.lock().unwrap().view();
+    let view = app.state::<App>().conn.grab().view();
     require(
         r["status"] == "signed_in" && view.signed_in && view.remembered == keep,
         "native sign-in with the rotated key failed",
@@ -317,10 +317,10 @@ fn press_rotate(main: &Webview) -> Result<(), String> {
 
 pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> {
     let core = Core::of(app)?;
-    let view = app.state::<App>().conn.lock().unwrap().view();
+    let view = app.state::<App>().conn.grab().view();
     let managed = view.mode == Some(Mode::Managed);
     let target = view.target.clone().ok_or("no connected core")?;
-    let settings = app.state::<App>().conn.lock().unwrap().test_settings_path();
+    let settings = app.state::<App>().conn.grab().test_settings_path();
     let old = core.key()?;
     record(&old)?;
     require(
@@ -530,7 +530,7 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
             ) == Some(json!(true)),
             "the Config page showed a key",
         )?;
-        let view = app.state::<App>().conn.lock().unwrap().view();
+        let view = app.state::<App>().conn.grab().view();
         require(
             view.error
                 .as_deref()
@@ -597,8 +597,8 @@ pub(super) fn after_restart(app: &AppHandle) -> Result<(), String> {
     wait_for("the window", || app.get_webview(MAIN))?;
     let core = Core::of(app)?;
     let key = core.key()?;
-    let view = app.state::<App>().conn.lock().unwrap().view();
-    let settings = app.state::<App>().conn.lock().unwrap().test_settings_path();
+    let view = app.state::<App>().conn.grab().view();
+    let settings = app.state::<App>().conn.grab().test_settings_path();
     require(
         view.signed_in && view.remembered,
         "the kept rotated key did not sign in after a restart",

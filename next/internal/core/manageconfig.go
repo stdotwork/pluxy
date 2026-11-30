@@ -296,7 +296,7 @@ func settings(cfg *server.Config) settingsView {
 	v := routingView{Strategy: r.Strategy, ForceModelPrefix: r.ForceModelPrefix,
 		Retry: retryView{RequestRetry: r.RequestRetry, MaxRetryCredentials: r.MaxAccounts, MaxRetryInterval: float64(r.MaxWaitMS) / 1000},
 		Cooldown: cooldownView{DisableCooling: r.DisableCooling, TransientErrorCooldownSeconds: transientCooldownSeconds(r.TransientErrorCooldownMS),
-			QuotaResponseMode: cmp.Or(r.QuotaResponseMode, route.QuotaRetryable)},
+			QuotaResponseMode: cmp.Or(r.QuotaResponseMode, route.QuotaUsageLimit)},
 		Timeouts: r.Timeouts, Ignition: r.Ignition}
 	switch r.Strategy {
 	case "":

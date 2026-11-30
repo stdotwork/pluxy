@@ -1202,23 +1202,43 @@ func usageLimited(reset time.Duration) script {
 }
 
 func TestUsageLimitWhenEveryAccountIsOutOfQuota(t *testing.T) {
-	h := newHarness(t, Config{QuotaResponseMode: QuotaUsageLimit},
-		Account{ID: "a", Extension: "pluxy/codex"}, Account{ID: "b", Extension: "pluxy/codex"})
-	h.on("a", usageLimited(3*time.Hour))
-	h.on("b", usageLimited(2*time.Hour))
+	for _, mode := range []string{"", QuotaUsageLimit} {
+		t.Run("mode "+mode, func(t *testing.T) {
+			h := newHarness(t, Config{QuotaResponseMode: mode},
+				Account{ID: "a", Extension: "pluxy/codex"}, Account{ID: "b", Extension: "pluxy/codex"})
+			h.on("a", usageLimited(3*time.Hour))
+			h.on("b", usageLimited(2*time.Hour))
+			reset := h.now.Add(2 * time.Hour)
+			for i := range 2 {
+				evs := h.run(h.req("gpt-x"))
+				e := evs[0].Error
+				if e == nil || e.UsageLimit == nil {
+					t.Fatalf("request %d: %+v, want the usage-limit reply", i, evs[0])
+				}
+				u := e.UsageLimit
+				if !u.ResetsAt.Equal(reset) || u.WindowMinutes != 300 || u.Provider != "codex" || u.Model != "gpt-x" ||
+					u.LastError != "usage_limit_reached: The usage limit has been reached" {
+					t.Errorf("request %d: usage limit = %+v, want the first reset (b's), its window, provider codex and the last error", i, u)
+				}
+				if e.Retryable || e.Status != 429 || e.Code != llm.CodeQuota || e.RetryAfterMS != (2*time.Hour).Milliseconds() || !e.QuotaResetsAt.Equal(reset) {
+					t.Errorf("request %d: error = %+v", i, e)
+				}
+			}
+			h.wantAttempts("a", "b")
+		})
+	}
+}
+
+func TestNearQuotaResetIsToldWithoutTheUsageLimitReply(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, accts("a", "b")...)
+	h.on("a", usageLimited(4*time.Minute))
+	h.on("b", usageLimited(5*time.Minute))
+	reset := h.now.Add(4 * time.Minute)
 	for i := range 2 {
-		evs := h.run(h.req("gpt-x"))
+		evs := h.run(h.req("m"))
 		e := evs[0].Error
-		if e == nil || e.UsageLimit == nil {
-			t.Fatalf("request %d: %+v, want the usage-limit reply", i, evs[0])
-		}
-		u := e.UsageLimit
-		if !u.ResetsAt.Equal(h.now.Add(2*time.Hour)) || u.WindowMinutes != 300 || u.Provider != "codex" || u.Model != "gpt-x" ||
-			u.LastError != "usage_limit_reached: The usage limit has been reached" {
-			t.Errorf("request %d: usage limit = %+v, want the first reset (b's), its window, provider codex and the last error", i, u)
-		}
-		if e.Retryable || e.Status != 429 || e.Code != llm.CodeQuota || e.RetryAfterMS != (2*time.Hour).Milliseconds() {
-			t.Errorf("request %d: error = %+v", i, e)
+		if e == nil || e.UsageLimit != nil || !e.QuotaResetsAt.Equal(reset) || e.RetryAfterMS != (4*time.Minute).Milliseconds() || e.Code != llm.CodeQuota {
+			t.Fatalf("request %d: %+v, want the retryable quota error naming a's reset, the soonest", i, e)
 		}
 	}
 	h.wantAttempts("a", "b")
@@ -1227,29 +1247,168 @@ func TestUsageLimitWhenEveryAccountIsOutOfQuota(t *testing.T) {
 func TestUsageLimitOnlyWhenEveryAccountQualifies(t *testing.T) {
 	quotaNoReset := fail(llm.Error{Code: llm.CodeQuota, Status: 429, Retryable: true, Scope: llm.ScopeCredential})
 	for _, tc := range []struct {
-		name string
-		mode string
-		a, b script
+		name   string
+		mode   string
+		a, b   script
+		serves bool
+		resets time.Duration
 	}{
-		{"retryable mode", QuotaRetryable, usageLimited(2 * time.Hour), usageLimited(2 * time.Hour)},
-		{"default mode", "", usageLimited(2 * time.Hour), usageLimited(2 * time.Hour)},
-		{"near reset", QuotaUsageLimit, usageLimited(2 * time.Hour), usageLimited(5 * time.Minute)},
-		{"one only rate-limited", QuotaUsageLimit, usageLimited(2 * time.Hour), rateLimited(2 * time.Hour)},
-		{"quota without a reset", QuotaUsageLimit, usageLimited(2 * time.Hour), quotaNoReset},
-		{"one serves", QuotaUsageLimit, usageLimited(2 * time.Hour), ok()},
+		{"retryable mode", QuotaRetryable, usageLimited(2 * time.Hour), usageLimited(2 * time.Hour), false, 0},
+		{"near reset", QuotaUsageLimit, usageLimited(2 * time.Hour), usageLimited(5 * time.Minute), false, 5 * time.Minute},
+		{"one only rate-limited", QuotaUsageLimit, usageLimited(2 * time.Hour), rateLimited(2 * time.Hour), false, 0},
+		{"quota without a reset", QuotaUsageLimit, usageLimited(2 * time.Hour), quotaNoReset, false, 0},
+		{"one serves", QuotaUsageLimit, usageLimited(2 * time.Hour), ok(), true, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t, Config{QuotaResponseMode: tc.mode, Strategy: StrategyFillFirst}, accts("a", "b")...)
 			h.on("a", tc.a)
 			h.on("b", tc.b)
+			start := h.now
 			for i := range 2 {
 				evs := h.run(h.req("m"))
-				if e := evs[0].Error; e != nil && e.UsageLimit != nil {
+				e := evs[0].Error
+				switch {
+				case tc.serves:
+					if e != nil {
+						t.Fatalf("request %d failed: %+v", i, e)
+					}
+					continue
+				case e == nil:
+					t.Fatalf("request %d succeeded, want an error", i)
+				case e.UsageLimit != nil:
 					t.Fatalf("request %d got the usage-limit reply: %+v", i, e.UsageLimit)
+				}
+				if want := start.Add(tc.resets); tc.resets == 0 && !e.QuotaResetsAt.IsZero() || tc.resets != 0 && !e.QuotaResetsAt.Equal(want) {
+					t.Errorf("request %d: quota reset %v, want %v", i, e.QuotaResetsAt, want)
 				}
 			}
 		})
 	}
+}
+
+func TestUsageLimitSkipsBannedAccounts(t *testing.T) {
+	closed := fail(llm.Error{Code: llm.CodeAccountClosed, Status: 403, Retryable: true, Scope: llm.ScopeCredential, Message: "Your account has been suspended."})
+	chain := map[string][]Step{"m": {{Model: "m", Provider: "pluxy/codex"}, {Model: "m", Provider: "pluxy/openai-compatible"}}}
+	for _, tc := range []struct {
+		name  string
+		reset time.Duration
+		near  bool
+	}{
+		{"far reset", 3 * time.Hour, false},
+		{"near reset", 4 * time.Minute, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, Config{Strategy: StrategyFillFirst, Chains: chain},
+				Account{ID: "banned", Extension: "pluxy/codex"}, Account{ID: "quota", Extension: "pluxy/openai-compatible"})
+			h.on("banned", closed)
+			h.on("quota", usageLimited(tc.reset))
+			reset := h.now.Add(tc.reset)
+			for i := range 2 {
+				e := h.run(h.req("m"))[0].Error
+				if e == nil || e.Code != llm.CodeQuota || e.Status != 429 || !e.QuotaResetsAt.Equal(reset) || e.RetryAfterMS != tc.reset.Milliseconds() || (e.UsageLimit == nil) != tc.near {
+					t.Fatalf("request %d: %+v, want the quota error with the reset of the account that can still serve, a usage-limit reply unless near", i, e)
+				}
+				if u := e.UsageLimit; u != nil && (u.Provider != "openai-compatible" || !u.ResetsAt.Equal(reset)) {
+					t.Errorf("request %d: usage limit = %+v, want provider openai-compatible and the reset of the account that serves", i, u)
+				}
+			}
+		})
+	}
+}
+
+func TestUsageLimitIgnoresABannedAccountsLeftoverEndpointBlock(t *testing.T) {
+	chain := map[string][]Step{"m": {{Model: "m", Provider: "pluxy/codex"}, {Model: "m", Provider: "pluxy/openai-compatible"}}}
+	h := newHarness(t, Config{Strategy: StrategyFillFirst, Chains: chain},
+		Account{ID: "banned", Extension: "pluxy/codex"}, Account{ID: "quota", Extension: "pluxy/openai-compatible"})
+	banned := h.r.accounts[0]
+	h.r.state.failure(banned, "m", 0, &llm.Error{Code: llm.CodeQuota, Scope: llm.ScopeEndpoint, RetryAfterMS: time.Minute.Milliseconds()}, h.now, 0)
+	h.r.state.failure(banned, "m", 0, &llm.Error{Code: llm.CodeAccountClosed, Message: "suspended"}, h.now, 0)
+	if !h.r.state.IsBanned("banned") {
+		t.Fatal("the account is not banned")
+	}
+	if until, _, _, ok := h.r.state.quotaOut(banned, "m", h.now); !ok || !until.Equal(h.now.Add(time.Minute)) {
+		t.Fatalf("the banned account's endpoint quota: %v, %v, want it kept for 1m", until, ok)
+	}
+	h.on("quota", usageLimited(2*time.Hour))
+	reset := h.now.Add(2 * time.Hour)
+	for i := range 2 {
+		e := h.run(h.req("m"))[0].Error
+		if e == nil || e.UsageLimit == nil || !e.UsageLimit.ResetsAt.Equal(reset) || !e.QuotaResetsAt.Equal(reset) {
+			t.Fatalf("request %d: %+v, want the usage-limit reply at 2h, not the banned account's 1m", i, e)
+		}
+	}
+}
+
+func TestUsageLimitNeedsAnAccountThatCanServe(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, accts("a")...)
+	a := h.r.accounts[0]
+	h.onAttempt = func(string) {
+		h.r.state.failure(a, "m", 0, &llm.Error{Code: llm.CodeAccountClosed, Message: "suspended"}, h.now, 0)
+	}
+	h.on("a", script{start(), usageLimited(3 * time.Hour)[0]})
+	evs := h.run(h.req("m"))
+	e := evs[len(evs)-1].Error
+	if e == nil || e.Code != llm.CodeQuota || e.UsageLimit != nil || !e.QuotaResetsAt.IsZero() || e.RetryAfterMS != (3*time.Hour).Milliseconds() {
+		t.Errorf("got %+v, want the upstream's quota error unchanged when no account can serve", e)
+	}
+}
+
+func TestUsageLimitNamesATimeTheAccountCanTakeTheModel(t *testing.T) {
+	quota := func(scope string, d time.Duration) *llm.Error {
+		return &llm.Error{Code: llm.CodeQuota, Status: 429, Scope: scope, RetryAfterMS: d.Milliseconds(), ProviderCode: "usage_limit_reached", Message: "The usage limit has been reached"}
+	}
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, Account{ID: "a", Extension: "pluxy/codex"})
+	a := h.r.accounts[0]
+	h.r.state.failure(a, "gpt-x", 0, quota(llm.ScopeCredential, 4*time.Minute), h.now, 0)
+	h.r.state.failure(a, "gpt-x", 0, quota(llm.ScopeModel, 3*time.Hour), h.now, 0)
+	reset := h.now.Add(3 * time.Hour)
+	for i := range 2 {
+		e := h.run(h.req("gpt-x"))[0].Error
+		if e == nil || e.UsageLimit == nil || !e.QuotaResetsAt.Equal(reset) || !e.UsageLimit.ResetsAt.Equal(reset) || e.RetryAfterMS != (3*time.Hour).Milliseconds() {
+			t.Fatalf("request %d: %+v, want the usage-limit reply at the model block's 3h, not the credential quota's 4m", i, e)
+		}
+	}
+}
+
+func TestUsageLimitIgnoresBlocksAStatusCheckLetThrough(t *testing.T) {
+	limit := func(code, scope string, d time.Duration) *llm.Error {
+		return &llm.Error{Code: code, Status: 429, Scope: scope, RetryAfterMS: d.Milliseconds(), ProviderCode: "usage_limit_reached", Message: "The usage limit has been reached"}
+	}
+	passed := func(t *testing.T, h *harness, a *Account, model string, kind string) {
+		t.Helper()
+		h.now = h.now.Add(15 * time.Minute)
+		h.r.Check(context.Background())
+		st := h.r.state.scopes[scopeKey{kind: scopeModel, id: a.ID, model: model}]
+		if st == nil || !st.blocks[kindIndex(kind)].pass {
+			t.Fatalf("the check did not let the %s block of %s through", kind, model)
+		}
+	}
+	t.Run("a passed model quota does not hide a shorter live credential quota", func(t *testing.T) {
+		h := newHarness(t, Config{Strategy: StrategyFillFirst}, Account{ID: "a", Extension: "pluxy/codex"})
+		h.r.state.SetCheckInterval(15 * time.Minute)
+		a := h.r.accounts[0]
+		h.r.state.failure(a, "gpt-x", 0, limit(llm.CodeQuota, llm.ScopeModel, 3*time.Hour), h.now, 0)
+		passed(t, h, a, "gpt-x", blockQuota)
+		h.r.state.failure(a, "gpt-y", 0, limit(llm.CodeQuota, llm.ScopeCredential, 4*time.Minute), h.now, 0)
+		reset := h.now.Add(4 * time.Minute)
+		e := h.run(h.req("gpt-x"))[0].Error
+		if e == nil || e.UsageLimit != nil || !e.QuotaResetsAt.Equal(reset) || e.RetryAfterMS != (4*time.Minute).Milliseconds() {
+			t.Errorf("got %+v, want the near reset of the live credential quota, 4m away", e)
+		}
+	})
+	t.Run("a passed model limit does not hide a live credential quota", func(t *testing.T) {
+		h := newHarness(t, Config{Strategy: StrategyFillFirst}, Account{ID: "a", Extension: "pluxy/codex"})
+		h.r.state.SetCheckInterval(15 * time.Minute)
+		a := h.r.accounts[0]
+		h.r.state.failure(a, "gpt-x", 0, limit(llm.CodeRateLimit, llm.ScopeModel, 4*time.Hour), h.now, 0)
+		passed(t, h, a, "gpt-x", blockRateLimit)
+		h.r.state.failure(a, "gpt-y", 0, limit(llm.CodeQuota, llm.ScopeCredential, 3*time.Hour), h.now, 0)
+		reset := h.now.Add(3 * time.Hour)
+		e := h.run(h.req("gpt-x"))[0].Error
+		if e == nil || e.UsageLimit == nil || !e.UsageLimit.ResetsAt.Equal(reset) || !e.QuotaResetsAt.Equal(reset) {
+			t.Errorf("got %+v, want the usage-limit reply at the live credential quota's end, 3h away", e)
+		}
+	})
 }
 
 func TestUsageLimitAfterTheReplyStarted(t *testing.T) {
@@ -1314,8 +1473,12 @@ func TestQuotaOutFollowsTodaysPrecedence(t *testing.T) {
 		{"rate limit ends as late", []*llm.Error{quota(llm.ScopeModel, 2*time.Hour), limit(llm.ScopeModel, 2*time.Hour)}, 0},
 		{"endpoint limit ends as late", []*llm.Error{quota(llm.ScopeModel, 2*time.Hour), limit(llm.ScopeEndpoint, 2*time.Hour)}, 0},
 		{"endpoint cooldown ends last", []*llm.Error{quota(llm.ScopeModel, 2*time.Hour), limit(llm.ScopeEndpoint, 3*time.Hour)}, 0},
-		{"credential quota over a later model limit", []*llm.Error{quota(llm.ScopeCredential, 2*time.Hour), limit(llm.ScopeModel, 3*time.Hour)}, 2 * time.Hour},
-		{"credential quota over a later model quota", []*llm.Error{quota(llm.ScopeCredential, 2*time.Hour), quota(llm.ScopeModel, 3*time.Hour)}, 2 * time.Hour},
+		{"credential quota under a later model limit", []*llm.Error{quota(llm.ScopeCredential, 2*time.Hour), limit(llm.ScopeModel, 3*time.Hour)}, 0},
+		{"credential quota under a later model quota", []*llm.Error{quota(llm.ScopeCredential, 2*time.Hour), quota(llm.ScopeModel, 3*time.Hour)}, 3 * time.Hour},
+		{"credential quota under a later endpoint limit", []*llm.Error{quota(llm.ScopeCredential, 2*time.Hour), limit(llm.ScopeEndpoint, 3*time.Hour)}, 0},
+		{"credential quota over an earlier model quota", []*llm.Error{quota(llm.ScopeCredential, 3*time.Hour), quota(llm.ScopeModel, 2*time.Hour)}, 3 * time.Hour},
+		{"credential quota over an earlier model limit", []*llm.Error{quota(llm.ScopeCredential, 3*time.Hour), limit(llm.ScopeModel, 2*time.Hour)}, 3 * time.Hour},
+		{"credential quota as late as a model limit", []*llm.Error{quota(llm.ScopeCredential, 2*time.Hour), limit(llm.ScopeModel, 2*time.Hour)}, 0},
 		{"credential limit as late as credential quota", []*llm.Error{quota(llm.ScopeCredential, 2*time.Hour), limit(llm.ScopeCredential, 2*time.Hour)}, 0},
 		{"no reset named", []*llm.Error{{Code: llm.CodeQuota, Scope: llm.ScopeModel}}, 0},
 	} {

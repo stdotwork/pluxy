@@ -1112,9 +1112,9 @@ func (x *translator) routing() error {
 	}
 	if s, err := str(x.t, "routing.cooldown.quota-response-mode"); err != nil {
 		return err
-	} else if mode := strings.ToLower(strings.TrimSpace(s)); mode == "usage-limit" {
+	} else if mode := strings.ToLower(strings.TrimSpace(s)); mode == "usage-limit" || mode == "retryable" {
 		r["quota_response_mode"] = mode
-	} else if mode != "" && mode != "retryable" {
+	} else if mode != "" {
 		return fmt.Errorf("invalid routing.cooldown.quota-response-mode %q: want \"retryable\" or \"usage-limit\"", s)
 	}
 	if len(r) > 0 {
