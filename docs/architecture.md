@@ -108,12 +108,14 @@ the size and SHA-256 its index pins, every download has a deadline and a size ca
 its handshake before core switches to it; the old one finishes its requests.
 Core checks a package when it is installed, upgraded, turned on or its files change: it hashes the
 files, starts the program for its handshake and `describe`, stops it, and keeps the result with
-each file's size, modification time and inode in `state/extensions.json`
-(`next/internal/host/checked.go`). A core that starts with that record starts no provider and
-hashes no program: it runs a provider on the first call that needs it, and hashes its files again
-only when one of the three changed. Background work never starts a stopped provider: account
+each file's size, modification time, inode and (on Linux and macOS) change time in
+`state/extensions.json` (`next/internal/host/checked.go`). A core that starts with that record
+starts no provider and hashes no program: it runs a provider on the first call that needs it, and
+hashes its files again only when one of those changed. A first-use start that finds changed files
+or another `describe` is refused until the config changes and core checks the package again. Background work never starts a stopped provider: account
 checks keep their results in `state/checks.json` and run again only for a new or changed account,
-model lists are kept in `state/models.json` and refreshed while their provider runs, and quota
+model lists are kept in `state/models.json` and refreshed while their provider runs (a request for
+a model no list names reads the due lists of stopped providers once first), and quota
 readings are taken while it runs; a block on an account is checked while its provider runs or a
 request met the block within the last check interval. The kinds that must answer at once (hooks,
 routing strategies, virtual models and listeners, which no manifest can declare yet) start with

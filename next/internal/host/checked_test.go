@@ -141,4 +141,47 @@ func TestALazyStartRefusesAProgramThatDescribesItselfDifferently(t *testing.T) {
 	if ev := generateOnce(g); ev.Type != llm.EventError || !strings.Contains(ev.Error.Message, "describes itself differently") {
 		t.Fatalf("first event = %+v; want an error saying the program describes itself differently", ev)
 	}
+	time.Sleep(2 * DefaultPolicy().RestartBackoff)
+	if s := g.Status(); s.RetryAt != nil || s.Restarts != 0 || s.PID != 0 || !g.Refused() {
+		t.Fatalf("after the refusal = %+v; want no program and no start scheduled", s)
+	}
+	if ev := generateOnce(g); ev.Type != llm.EventError || !strings.Contains(ev.Error.Message, "describes itself differently") {
+		t.Fatalf("a later call = %+v; want the same refusal, with no new start", ev)
+	}
+}
+
+func TestAnEditThatKeepsSizeModTimeAndInodeIsStillHashed(t *testing.T) {
+	manifest, known := checkedFake(t)
+	if known.Stamps[0].Changed == 0 {
+		t.Skip("this platform gives no change time")
+	}
+	before, err := os.Stat(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := strings.Replace(string(b), `"version":"0.0.0"`, `"version":"0.0.1"`, 1)
+	if edited == string(b) {
+		t.Fatalf("the fake manifest has no version to edit: %s", b)
+	}
+	time.Sleep(10 * time.Millisecond)
+	if err := os.WriteFile(manifest, []byte(edited), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(manifest, before.ModTime(), before.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Inspect(manifest, known)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Stamps[0]; got.Size != known.Stamps[0].Size || got.ModTime != known.Stamps[0].ModTime || got.Inode != known.Stamps[0].Inode {
+		t.Fatalf("the edit changed size, mtime or inode (%+v, was %+v); the test needs all three kept", got, known.Stamps[0])
+	}
+	if c.Fingerprint == known.Fingerprint {
+		t.Fatal("Inspect kept the old fingerprint for a manifest edited with its size, mtime and inode restored")
+	}
 }

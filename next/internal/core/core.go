@@ -639,8 +639,12 @@ func (c *Core) preparePackage(id string, spec extensionSpec, rev uint64, prev *s
 
 func (c *Core) prepareExtension(spec extensionSpec, rev uint64, prev *snapshot, contents *host.Contents, known *host.Checked) (*host.Managed, error) {
 	if prev != nil {
-		if g := prev.exts[contents.Manifest.ID]; g != nil && g.Path() == spec.manifest && g.Fingerprint() == contents.Fingerprint && g.State() != host.StateQuarantined {
-			return g, nil
+		if g := prev.exts[contents.Manifest.ID]; g != nil && g.Path() == spec.manifest && g.Fingerprint() == contents.Fingerprint {
+			if g.Refused() {
+				known = nil
+			} else if g.State() != host.StateQuarantined {
+				return g, nil
+			}
 		}
 	}
 	p := policy(spec.cfg)

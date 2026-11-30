@@ -1,6 +1,10 @@
 package route
 
-import "time"
+import (
+	"context"
+	"sync"
+	"time"
+)
 
 func (r *Router) UseRunning(f func(extension string) bool) {
 	r.mu.Lock()
@@ -64,4 +68,29 @@ func (s *State) forgetWanted(now time.Time) {
 			delete(s.wanted, id)
 		}
 	}
+}
+
+func (r *Router) refreshStopped(ctx context.Context, accounts []*Account, creds Credentials, catalog CatalogFunc) bool {
+	if catalog == nil {
+		return false
+	}
+	now := r.now()
+	r.mu.RLock()
+	running := r.running
+	r.mu.RUnlock()
+	var stale []*Account
+	r.lists.mu.Lock()
+	for _, a := range accounts {
+		e := r.lists.entries[a.ID]
+		if e != nil && isClosed(e.done) && e.list != nil && !now.Before(e.refreshAt) && e.refreshing == nil && running != nil && !running(a.Extension) {
+			stale = append(stale, a)
+		}
+	}
+	r.lists.mu.Unlock()
+	var wg sync.WaitGroup
+	for _, a := range stale {
+		wg.Go(func() { r.refreshOne(ctx, a, creds, catalog) })
+	}
+	wg.Wait()
+	return len(stale) > 0
 }

@@ -151,6 +151,7 @@ type Managed struct {
 	lastErr   string
 	retryAt   time.Time
 	startedAt time.Time
+	refused   bool
 	draining  bool
 	drained   chan struct{}
 	retired   bool
@@ -213,6 +214,12 @@ func (g *Managed) Checked() *Checked {
 	g.mu.Unlock()
 	info := g.info
 	return &Checked{Fingerprint: g.fingerprint, Stamps: stamps, UIFiles: g.uiFiles, Versions: offered(g.opts), Info: &info}
+}
+
+func (g *Managed) Refused() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.refused
 }
 
 func (g *Managed) Running() bool {
@@ -486,6 +493,10 @@ func (g *Managed) ensure(ctx context.Context) (*Extension, *llm.Error) {
 		case g.retired || g.state == StateStopped:
 			g.mu.Unlock()
 			return nil, g.unavailable("this generation has stopped")
+		case g.refused:
+			e := g.unavailable("could not start: %s", g.lastErr)
+			g.mu.Unlock()
+			return nil, e
 		case g.state == StateQuarantined:
 			wait := max(g.retryAt.Sub(g.now()), 0)
 			e := g.unavailable("quarantined after repeated crashes (last: %s); core tries to start it again in %s, and a config reload starts it now",
@@ -533,7 +544,7 @@ func (g *Managed) start(restart, probe bool) bool {
 		defer g.mu.Unlock()
 		return g.ext != nil
 	}
-	if g.retired || g.state == StateStopped || g.state == StateQuarantined && !probe {
+	if g.retired || g.refused || g.state == StateStopped || g.state == StateQuarantined && !probe {
 		g.mu.Unlock()
 		return false
 	}
@@ -547,17 +558,18 @@ func (g *Managed) start(restart, probe bool) bool {
 	g.mu.Unlock()
 
 	var ext *Extension
-	err := g.unchanged()
-	if err == nil {
+	var err error
+	refusal := g.unchanged()
+	if refusal == nil {
 		ext, err = Start(g.path, g.opts)
 	}
-	if err == nil && !sameInfo(ext.Info(), g.info) {
+	if err == nil && refusal == nil && !sameInfo(ext.Info(), g.info) {
 		ext.Stop()
-		ext, err = nil, fmt.Errorf("extension %s: it describes itself differently from when it was checked; reload the config to check it again", g.manifest.ID)
+		ext, refusal = nil, fmt.Errorf("extension %s: it describes itself differently from when it was checked; reload the config to check it again", g.manifest.ID)
 	}
 
 	g.mu.Lock()
-	if err == nil && g.retired {
+	if err == nil && refusal == nil && g.retired {
 		g.mu.Unlock()
 		ext.Stop()
 		g.mu.Lock()
@@ -566,6 +578,11 @@ func (g *Managed) start(restart, probe bool) bool {
 	close(ch)
 	defer g.mu.Unlock()
 	switch {
+	case refusal != nil:
+		g.refused, g.lastErr = true, refusal.Error()
+		g.setState(StateCrashed)
+		g.logf("error: extension %s %s not started: %s", g.manifest.ID, g.manifest.Version, g.lastErr)
+		return false
 	case err != nil:
 		g.crashed(err.Error(), 0)
 		return false
