@@ -27,7 +27,7 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 40
+const Minor = 41
 
 // MaxFrame is the largest frame either side may send.
 const MaxFrame = 64 << 20

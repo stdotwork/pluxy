@@ -63,6 +63,9 @@ type HookCall struct {
 	// Events are a reply's events, in order, for a reply hook; a reply's events arrive over one
 	// or more calls, the last ending with its terminal event.
 	Events []llm.Event `json:"events,omitempty"`
+	// BudgetMS is how long core waits for the result, from when it sent the call; past it core
+	// closes the connection and the call fails.
+	BudgetMS int64 `json:"budget_ms"`
 	// BodyBytes is the size of the raw frame that follows: the client's request body, in
 	// Request.Format, for a request transform hook.
 	BodyBytes int `json:"body_bytes,omitempty"`

@@ -226,7 +226,7 @@ func (e *Extension) hookOn(ctx context.Context, c *hookConn, budget time.Duratio
 	_ = c.conn.SetDeadline(time.Now().Add(budget))
 	stop := context.AfterFunc(ctx, func() { _ = c.conn.SetDeadline(time.Unix(1, 0)) })
 	defer stop()
-	call.Type, call.ID, call.BodyBytes = protocol.TypeHookCall, e.nextID(), len(body)
+	call.Type, call.ID, call.BodyBytes, call.BudgetMS = protocol.TypeHookCall, e.nextID(), len(body), budget.Milliseconds()
 	if err := protocol.WriteFrame(c.conn, call); err != nil {
 		return protocol.HookResult{}, nil, err
 	}
