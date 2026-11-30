@@ -1,6 +1,7 @@
 package host
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,6 +47,17 @@ func (e *Extension) settings() (Settings, error) {
 
 func (e *Extension) holdPackageSettings(s Settings) {
 	e.held.addSettings(packageSettings, secretsCredential(s.Secrets))
+}
+
+func (h *held) packageSecrets() []*protocol.Credential {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	list := h.settings[packageSettings]
+	out := make([]*protocol.Credential, len(list))
+	for i, hc := range list {
+		out[i] = hc.c
+	}
+	return out
 }
 
 func (e *Extension) attachTo(deadline time.Time) error {
@@ -172,8 +184,15 @@ func (a *attachment) write() {
 			return
 		}
 		for f, ok := a.next(); ok; f, ok = a.next() {
+			limit := cmp.Or(a.ext.opts.controlLimit, defaultControlLimit)
+			_ = a.conn.SetWriteDeadline(time.Now().Add(limit))
 			if err := protocol.WriteFrame(a.conn, f); err != nil {
-				a.broken(fmt.Sprintf("could not be sent a %s frame on its attach connection: %v", f.Type, err))
+				var ne net.Error
+				if errors.As(err, &ne) && ne.Timeout() {
+					a.broken(fmt.Sprintf("did not take a %s frame on its attach connection within %s", f.Type, limit))
+				} else {
+					a.broken(fmt.Sprintf("could not be sent a %s frame on its attach connection: %v", f.Type, err))
+				}
 				return
 			}
 		}

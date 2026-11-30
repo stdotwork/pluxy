@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -31,8 +32,15 @@ func attachFake(mode string) {
 		return
 	}
 	_ = os.WriteFile("pid", []byte(strconv.Itoa(os.Getpid())), 0o644)
+	var seenMu sync.Mutex
+	var seen []string
 	err := sdk.Serve(sdk.Extension{ID: os.Getenv(protocol.EnvExtensionID), Version: "0.0.0",
 		Generate: func(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
+			if call.Request.Model == "echo-settings" {
+				seenMu.Lock()
+				defer seenMu.Unlock()
+				return errors.New("settings seen: " + strings.Join(seen, " "))
+			}
 			if err := out.Start(llm.ResponseInfo{ID: "r", Model: call.Request.Model}); err != nil {
 				return err
 			}
@@ -43,6 +51,9 @@ func attachFake(mode string) {
 				<-ctx.Done()
 				return os.WriteFile("unblocked", nil, 0o644)
 			}
+			seenMu.Lock()
+			seen = append(seen, string(settings))
+			seenMu.Unlock()
 			f, err := os.OpenFile("settings.log", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 			if err != nil {
 				return err
@@ -120,6 +131,8 @@ func rawAttach(behaviour string) {
 	}
 }
 
+var deafConns sync.Map
+
 func rawAttachConn(behaviour string, conn net.Conn) {
 	switch behaviour {
 	case "silent":
@@ -130,6 +143,8 @@ func rawAttachConn(behaviour string, conn net.Conn) {
 	}
 	_ = protocol.WriteFrame(conn, protocol.AttachFrame{Type: protocol.TypeAttachReady})
 	switch behaviour {
+	case "deaf":
+		deafConns.Store(conn, true)
 	case "bad-frame":
 		_, _ = conn.Write([]byte{0, 0, 0, 3, '{', 'x', '}'})
 	case "unknown":
@@ -153,10 +168,11 @@ func rawAttachConn(behaviour string, conn net.Conn) {
 }
 
 type attachOpts struct {
-	log      io.Writer
-	settings string
-	secrets  []string
-	policy   *Policy
+	log          io.Writer
+	settings     string
+	secrets      []string
+	policy       *Policy
+	controlLimit time.Duration
 }
 
 func prepareAttach(t *testing.T, mode string, o attachOpts) (*Managed, string) {
@@ -174,7 +190,7 @@ func prepareAttach(t *testing.T, mode string, o attachOpts) (*Managed, string) {
 		p = *o.policy
 	}
 	loads := 0
-	g, err := Prepare(filepath.Join(dir, ManifestFile), 7, p, Options{Log: o.log, Settings: func(m *Manifest) (Settings, error) {
+	g, err := Prepare(filepath.Join(dir, ManifestFile), 7, p, Options{Log: o.log, controlLimit: o.controlLimit, Settings: func(m *Manifest) (Settings, error) {
 		loads++
 		if m.ID != "hosttest/"+mode {
 			t.Errorf("settings asked for %s", m.ID)
@@ -371,6 +387,44 @@ func TestFailedAttachRefusesTheGeneration(t *testing.T) {
 	}})
 	if err == nil || !strings.Contains(err.Error(), "reading its settings: disk gone") {
 		t.Fatalf("Prepare error %v; want the settings error", err)
+	}
+}
+
+func TestAttachProgramThatStopsReadingIsACrash(t *testing.T) {
+	g, _ := prepareAttach(t, "attach-raw-deaf", attachOpts{controlLimit: 200 * time.Millisecond})
+	g.Configure(Settings{Values: json.RawMessage(`{"pad":"` + strings.Repeat("x", 4<<20) + `"}`)})
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		st := g.Status()
+		if st.Restarts >= 1 && st.State == StateActive {
+			if !strings.Contains(st.LastError, "did not take a configure frame on its attach connection within 200ms") {
+				t.Errorf("after the program stopped reading its attach connection: %+v; want a restart naming it", st)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no restart 10s after a program stopped reading its attach connection: %+v", st)
+		}
+	}
+}
+
+func TestAttachSettingsSecretsAreRedactedFromCallReplies(t *testing.T) {
+	const later = "sk-attach-later-8765"
+	g, dir := prepareAttach(t, "attach", attachOpts{settings: `{"token":"` + attachSecret + `"}`, secrets: []string{attachSecret}})
+	g.Configure(Settings{Values: json.RawMessage(`{"token":"` + later + `"}`), Secrets: []string{later}})
+	waitLines(t, filepath.Join(dir, "settings.log"), 2)
+	s := g.Generate(context.Background(), protocol.Account{ID: "a"}, llm.Request{Model: "echo-settings"})
+	defer s.Close()
+	ev := s.Next()
+	if ev.Type != llm.EventError || !strings.Contains(ev.Error.Message, "settings seen: ") {
+		t.Fatalf("event %+v; want the fake's error echoing its settings", ev)
+	}
+	for _, secret := range []string{attachSecret, later} {
+		if strings.Contains(ev.Error.Message, secret) {
+			t.Errorf("the call's error holds the package setting %q: %s", secret, ev.Error.Message)
+		}
+	}
+	if strings.Count(ev.Error.Message, protocol.Redacted) != 2 {
+		t.Errorf("error %q; want both settings' secrets redacted", ev.Error.Message)
 	}
 }
 

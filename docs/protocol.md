@@ -296,7 +296,7 @@ Core opens a connection and writes one call frame:
 
 | Field | Meaning |
 | --- | --- |
-| `id` | Call ID for logs and traces. Unique per core process. |
+| `id` | Call ID for logs and traces. Unique among the calls core sends one program. |
 | `op` | The operation: `describe`, `generate`, `login` and `refresh`; since 0.1 `session`, since 0.2 `count_tokens`, since 0.3 `models`, since 0.4 `check`, since 0.5 `quota`, since 0.7 `endpoint`, and since 0.39 `attach`. |
 | `account` | For `generate`, `count_tokens`, `endpoint`, `refresh`, `session`, `models`, `check` and `quota`: the account to use (below). For `login`: the account being signed in to, with its `id`, `settings`, `proxy_url` and `headers` but no `credential`. |
 | `request` | For `generate`, `count_tokens` and `endpoint`: the model request (below). |
@@ -1574,9 +1574,9 @@ then does not use the program: a new package or config revision is refused, as w
 fails, and the version that runs keeps serving; a restart that fails this way counts as a crash.
 
 The connection stays open while the program runs. Every frame on it carries a `type`, and every
-frame core sends carries an `id`, unique per core process, so that later versions can send calls
-both ways on the one connection and match each reply to its call. In 0.39 core sends one kind of
-frame, each time the package's settings change:
+frame core sends carries an `id`, unique among the frames and calls core sends that program, so
+that later versions can send calls both ways on the one connection and match each reply to its
+call. In 0.39 core sends one kind of frame, each time the package's settings change:
 
 ```json
 {"type": "configure", "id": "c-9", "settings": {"greeting": "bonjour", "token": "sk-..."}}
@@ -1591,8 +1591,10 @@ Core closes the connection when it stops the program, and when a new version tak
 place (the old program finishes its running calls, as under [Shutdown](#shutdown), but gets no more
 settings). When the extension closes the connection, or sends a frame core cannot read (longer than
 the frame limit, or not JSON), core counts it as a crash: it kills the program and restarts it
-after the backoff, and the new program gets the current settings in its `attach`. A program that
-keeps crashing is quarantined, as under [Shutdown](#shutdown).
+after the backoff, and the new program gets the current settings in its `attach`. The same happens
+when the extension does not take a frame core sends within 1 minute, the limit of a `check` or
+`quota` call (see [Timeouts](#timeouts)). A program that keeps crashing is quarantined, as under
+[Shutdown](#shutdown).
 
 A program that lists `attach` is stopped for having no calls like any other (`idle_stop_ms` in
 [config.md](config.md#extensions)), and core closes its connection then; that is not a crash. A
@@ -1601,13 +1603,14 @@ holds the settings as they are then.
 
 Core never logs settings. It removes the values of `writeOnly` settings that are 8 bytes or longer,
 and the secrets its rules find in settings by their names (as in an account's `settings`, see
-[Secrets](#secrets)), from the extension's stderr and stdout lines, also after a change replaced
-them. Still never write them there.
+[Secrets](#secrets)), from the extension's stderr and stdout lines and from its replies to calls,
+also after a change replaced them. Still never write them there.
 
 In Go, set `sdk.Extension.Configure`: the SDK then lists `attach`, calls `Configure` with the
-settings of the `attach` call and of each `configure` frame, one at a time, and answers
-`attach.ready`. It keeps reading the connection while `Configure` runs, and ends `Configure`'s
-context when the connection closes. An error from the first call is sent as the error event; an
+settings of the `attach` call and then of the `configure` frames, one at a time, and answers
+`attach.ready`. When several frames arrive while `Configure` runs, it next gets only the newest.
+It keeps reading the connection while `Configure` runs, and ends `Configure`'s context when the
+connection closes. An error from the first call is sent as the error event; an
 error from a later call is logged and closes the connection, so core restarts the program.
 
 ## Payload rules

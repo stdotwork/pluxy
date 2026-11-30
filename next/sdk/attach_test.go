@@ -96,8 +96,55 @@ func TestAttachDeliversSettingsInOrder(t *testing.T) {
 			}
 		}
 	}
-	if got := c.wait(t, 4); !slices.Equal(got, []string{big, `{"n":1}`, `{"n":2}`, `{"n":3}`}) {
-		t.Fatalf("Configure got %q", got)
+	for got := c.wait(t, 2); ; got = c.wait(t, len(got)+1) {
+		if got[len(got)-1] != `{"n":3}` {
+			continue
+		}
+		if got[0] != big || !slices.IsSorted(got[1:]) || len(slices.Compact(slices.Clone(got))) != len(got) {
+			t.Fatalf("Configure got %q; want the attach call's settings, then the changes in order, ending with the last", got)
+		}
+		return
+	}
+}
+
+func TestSettingsChangedWhileConfigureRunsAreMergedIntoTheLatest(t *testing.T) {
+	c := newConfigured()
+	release := make(chan struct{})
+	calls := 0
+	c.fail = func(string) error {
+		if calls++; calls == 2 {
+			<-release
+		}
+		return nil
+	}
+	socket, _, _ := startServe(t, Extension{ID: "test/sdk", Version: "0.0.0", Configure: c.configure})
+	conn, reply := attachConn(t, socket, `{"n":0}`)
+	if reply.Type != protocol.TypeAttachReady {
+		t.Fatalf("attach reply %+v, want attach.ready", reply)
+	}
+	const changes = 2000
+	for i := 1; i <= changes; i++ {
+		if i == 2 {
+			c.wait(t, 2)
+		}
+		f := protocol.AttachFrame{Type: protocol.TypeConfigure, ID: "c-" + strconv.Itoa(i+1), Settings: json.RawMessage(`{"n":` + strconv.Itoa(i) + `}`)}
+		if err := protocol.WriteFrame(conn, f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := protocol.WriteFrame(conn, protocol.AttachFrame{Type: "event", ID: "c-sync"}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	close(release)
+	c.wait(t, 3)
+	time.Sleep(100 * time.Millisecond)
+	c.mu.Lock()
+	got := slices.Clone(c.got)
+	c.mu.Unlock()
+	want := []string{`{"n":0}`, `{"n":1}`, `{"n":` + strconv.Itoa(changes) + `}`}
+	if !slices.Equal(got, want) {
+		t.Fatalf("Configure got %d calls, ending %q; want %q: the changes sent while it ran merged into the last", len(got), got[max(0, len(got)-3):], want)
 	}
 }
 

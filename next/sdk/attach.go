@@ -59,13 +59,14 @@ func (s *server) attach(conn net.Conn, call protocol.Call) {
 
 type settingsQueue struct {
 	mu      sync.Mutex
-	pending []json.RawMessage
+	next    json.RawMessage
+	pending bool
 	wake    chan struct{}
 }
 
 func (q *settingsQueue) put(settings json.RawMessage) {
 	q.mu.Lock()
-	q.pending = append(q.pending, settings)
+	q.next, q.pending = settings, true
 	q.mu.Unlock()
 	select {
 	case q.wake <- struct{}{}:
@@ -76,11 +77,11 @@ func (q *settingsQueue) put(settings json.RawMessage) {
 func (q *settingsQueue) take() (json.RawMessage, bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if len(q.pending) == 0 {
+	if !q.pending {
 		return nil, false
 	}
-	settings := q.pending[0]
-	q.pending = q.pending[1:]
+	settings := q.next
+	q.next, q.pending = nil, false
 	return settings, true
 }
 
