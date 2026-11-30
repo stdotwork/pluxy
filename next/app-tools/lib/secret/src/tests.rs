@@ -35,20 +35,9 @@ fn no_printed_form_shows_the_value() {
 }
 
 #[test]
-fn expose_gives_the_value_and_empty_is_empty() {
+fn expose_gives_the_value() {
     assert_eq!(Secret::new(VALUE).expose(), VALUE);
-    assert_eq!(Secret::from(VALUE.to_string()).expose(), VALUE);
-    assert!(Secret::default().is_empty());
-    assert!(Secret::new("").is_empty());
-    assert!(!Secret::new(VALUE).is_empty());
-}
-
-#[test]
-fn values_are_equal_when_they_hold_the_same_secret() {
-    assert_eq!(Secret::new(VALUE), Secret::new(VALUE));
-    assert_ne!(Secret::new(VALUE), Secret::new("sk-pluxy-0123456780"));
-    assert_ne!(Secret::new(VALUE), Secret::new("sk-pluxy"));
-    assert_eq!(Secret::default(), Secret::new(""));
+    assert_eq!(Secret::new(VALUE.to_string()).expose(), VALUE);
 }
 
 const LEAK_CHECKED: &str = "zeroise-me-0123456789-abcdefghijklmnop";

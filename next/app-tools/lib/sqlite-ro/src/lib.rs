@@ -190,8 +190,9 @@ fn prepare_root(root: &CopyRoot) -> std::io::Result<()> {
     use std::io::{Error as IoError, ErrorKind};
     if !root.own {
         pluxy_files::create_dir_all_private_on_unix(&root.dir)?;
-        if fs::symlink_metadata(&root.dir).is_ok_and(|m| m.is_dir()) {
-            prune(&root.dir);
+        let dir: std::path::PathBuf = root.dir.components().collect();
+        if fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+            prune(&dir);
         }
         return Ok(());
     }
