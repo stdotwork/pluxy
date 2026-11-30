@@ -1,0 +1,141 @@
+use super::*;
+use pluxy_program::Error;
+use pluxy_transactions::sha256_of;
+use serde_json::{json, Value};
+use std::cell::Cell;
+
+fn preview_of(images: &[Option<&[u8]>]) -> Value {
+    json!({"targets": images.iter().map(|i| json!({"sha256": sha256_of(*i)})).collect::<Vec<_>>()})
+}
+
+#[test]
+fn a_read_whose_files_changed_is_made_again_once_and_then_refused() {
+    let tries = Cell::new(0);
+    let out = pinned_read("the settings file", || {
+        tries.set(tries.get() + 1);
+        Ok((preview_of(&[Some(b"old")]), Some(b"new".to_vec())))
+    });
+    let e = out.err().unwrap();
+    assert_eq!(tries.get(), 2);
+    assert_eq!(e.code, "unavailable");
+    assert_eq!(
+        e.message,
+        "the settings file changed while it was read: read it again"
+    );
+    let tries = Cell::new(0);
+    let (_, bytes) = pinned_read("the config", || {
+        tries.set(tries.get() + 1);
+        let now: &[u8] = if tries.get() == 1 { b"old" } else { b"new" };
+        Ok((preview_of(&[Some(b"new")]), Some(now.to_vec())))
+    })
+    .unwrap();
+    assert_eq!((tries.get(), bytes), (2, Some(b"new".to_vec())));
+}
+
+#[test]
+fn every_file_of_a_set_must_match_its_pin() {
+    let same: [Option<Vec<u8>>; 2] = [Some(b"a".to_vec()), None];
+    let ok = pinned_read("a file", || {
+        Ok((preview_of(&[Some(b"a"), None]), same.clone()))
+    });
+    assert!(ok.is_ok());
+    let second_changed: [Option<Vec<u8>>; 2] = [Some(b"a".to_vec()), Some(b"b".to_vec())];
+    let refused = pinned_read("a file", || {
+        Ok((preview_of(&[Some(b"a"), None]), second_changed.clone()))
+    });
+    assert!(refused.is_err());
+}
+
+#[test]
+fn a_read_that_fails_is_not_made_again() {
+    let tries = Cell::new(0);
+    let out: Result<(Value, Option<Vec<u8>>), Error> = pinned_read("a file", || {
+        tries.set(tries.get() + 1);
+        Err(Error::not_found("gone"))
+    });
+    assert_eq!(
+        (tries.get(), out.err().unwrap().code.as_str()),
+        (1, "not_found")
+    );
+}
+
+fn index(v: &Value) -> Result<usize, Error> {
+    v.as_u64()
+        .map(|n| n as usize)
+        .ok_or_else(|| Error::invalid_request("not an index"))
+}
+
+#[test]
+fn a_target_list_has_exactly_the_files_expected_and_each_is_read_in_order() {
+    let two = |v: Value| targets::<usize, 2>(&v, "two files", index);
+    assert_eq!(two(json!({"targets": [3, 4]})).unwrap(), [3, 4]);
+    for bad in [
+        json!({}),
+        json!({"targets": "x"}),
+        json!({"targets": []}),
+        json!({"targets": [1]}),
+        json!({"targets": [1, 2, 3]}),
+    ] {
+        let e = two(bad).err().unwrap();
+        assert_eq!(
+            (e.code.as_str(), e.message.as_str()),
+            ("invalid_request", "two files")
+        );
+    }
+    let e = two(json!({"targets": [1, "x"]})).err().unwrap();
+    assert_eq!(e.message, "not an index");
+    assert_eq!(
+        one_target(&json!({"targets": [7]}), "one file", index).unwrap(),
+        7
+    );
+    assert!(one_target(&json!({"targets": [7, 8]}), "one file", index).is_err());
+}
+
+#[test]
+fn the_base_url_is_an_http_or_https_address_whatever_the_case_of_its_scheme() {
+    for ok in [
+        "http://127.0.0.1:8317",
+        "https://core.example",
+        "HTTP://127.0.0.1:8317",
+        "Https://core.example/v1",
+    ] {
+        assert!(check_base_url(ok).is_ok(), "{ok}");
+    }
+    let long = format!("http://{}", "a".repeat(2048));
+    for bad in [
+        "",
+        "ftp://core",
+        "127.0.0.1:8317",
+        "http:/core",
+        "htt",
+        "http://a b",
+        "http://a\nb",
+        "xhttp://core",
+        long.as_str(),
+    ] {
+        let e = check_base_url(bad).err().unwrap();
+        assert_eq!(
+            e.message, "base_url is the core's http:// or https:// address",
+            "{bad}"
+        );
+    }
+    assert!(check_base_url_with("http://core/${x}", |b| !b.contains("${")).is_err());
+    assert!(check_base_url_with("http://core/x", |b| !b.contains("${")).is_ok());
+    assert!(check_base_url("é").is_err());
+}
+
+#[test]
+fn a_key_is_one_word_of_at_most_4096_bytes() {
+    assert!(check_key("sk-test").is_ok());
+    assert!(check_key(&"k".repeat(4096)).is_ok());
+    for bad in ["", "a key", "a\tb", "a\nb", "a\u{7f}b"] {
+        assert_eq!(
+            check_key(bad).err().unwrap().message,
+            "the key is empty or not a usable key",
+            "{bad:?}"
+        );
+    }
+    assert!(check_key(&"k".repeat(4097)).is_err());
+    assert!(check_key_with("!cmd", |k| !k.starts_with('!')).is_err());
+    assert!(check_key_with("cmd", |k| !k.starts_with('!')).is_ok());
+}

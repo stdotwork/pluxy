@@ -101,7 +101,7 @@ func TestResponsesUpstreamErrorDoesNotLeakCredential(t *testing.T) {
 	}
 }
 
-func TestNonStreamingReplyCountsTheFinalEvent(t *testing.T) {
+func TestNonStreamingReplyIsSizedByTheFinalResponseItSends(t *testing.T) {
 	t.Parallel()
 	u := newUpstream(t)
 	u.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -122,9 +122,9 @@ func TestNonStreamingReplyCountsTheFinalEvent(t *testing.T) {
 	})
 	resp := postPath(t, context.Background(), base, "/v1/responses", clientKey, `{"model":"gpt-test","input":"hi"}`)
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(raw), "64 MiB") {
-		t.Fatalf("status %d, want 502 naming the 64 MiB limit; body starts %.200s", resp.StatusCode, raw)
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), strings.Repeat("y", 8<<20)) || strings.Contains(string(raw), "xxxx") {
+		t.Fatalf("status %d, %d bytes, want 200 and the upstream's 8 MiB final Response, not its 60 MiB of deltas as well; body starts %.200s", resp.StatusCode, len(raw), raw)
 	}
 }
 

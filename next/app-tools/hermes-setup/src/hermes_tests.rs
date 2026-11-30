@@ -1,5 +1,5 @@
 use crate::hermes::{apply, read_back, yaml11_not_text, Settings};
-use crate::yaml::{leaves, Yamls};
+use crate::YAML;
 use crate::{default_home, recipe, settings};
 use pluxy_transactions::Merge;
 use serde_json::json;
@@ -109,8 +109,10 @@ fn clear_takes_out_pluxys_values_keeping_the_persons_edits() {
             "    default_model: gpt-6.1-sol\n",
             "    default_model: gpt-6.1-sol\n    models:\n      gpt-6.1-sol:\n        context_length: 400000\n",
         );
-    let out = Yamls
+    let out = YAML
+        .merge()
         .merge(
+            0,
             Some(CONFIG.as_bytes()),
             Some(APPLIED.as_bytes()),
             Some(current.as_bytes()),
@@ -125,8 +127,9 @@ fn clear_takes_out_pluxys_values_keeping_the_persons_edits() {
         )
     );
     assert_eq!(
-        Yamls
+        YAML.merge()
             .merge(
+                0,
                 Some(CONFIG.as_bytes()),
                 Some(APPLIED.as_bytes()),
                 Some(APPLIED.as_bytes())
@@ -141,7 +144,9 @@ fn clear_takes_out_pluxys_values_keeping_the_persons_edits() {
 fn clear_of_a_created_file_removes_it() {
     let applied = apply(None, &s("a")).unwrap();
     assert_eq!(
-        Yamls.merge(None, Some(&applied), Some(&applied)).unwrap(),
+        YAML.merge()
+            .merge(0, None, Some(&applied), Some(&applied))
+            .unwrap(),
         None
     );
 }
@@ -263,7 +268,7 @@ fn a_key_with_yaml_syntax_is_quoted_and_reads_back_as_itself() {
     let mut x = s("m");
     x.key = "k:#1".into();
     let out = apply(None, &x).unwrap();
-    let v = crate::yaml::parse(Some(&out)).unwrap();
+    let v = YAML.parse(Some(&out)).unwrap();
     assert_eq!(v["providers"]["pluxy"]["api_key"], "k:#1");
 }
 
@@ -366,7 +371,9 @@ fn the_recipe_starts_the_installers_hermes_or_the_one_on_path() {
 
 #[test]
 fn a_backup_diff_reads_settings_by_name() {
-    let l = leaves(b"model:\n  default: a\nproviders:\n  pluxy:\n    api_key: k\n").unwrap();
+    let l = YAML
+        .leaves(b"model:\n  default: a\nproviders:\n  pluxy:\n    api_key: k\n")
+        .unwrap();
     let paths: Vec<Vec<String>> = l.into_iter().map(|(p, _)| p).collect();
     assert_eq!(
         paths,
@@ -376,7 +383,7 @@ fn a_backup_diff_reads_settings_by_name() {
         ]
         .map(|p| p.into_iter().map(String::from).collect::<Vec<_>>())
     );
-    assert_eq!(leaves(b"a: [1\n"), None);
+    assert_eq!(YAML.leaves(b"a: [1\n"), None);
 }
 
 #[test]
@@ -469,7 +476,7 @@ fn the_yaml_1_1_check_refuses_only_what_yaml_1_1_reads_as_something_else() {
 fn apply_replaces_a_document_that_is_only_null_with_a_mapping() {
     for doc in ["~\n", "null\n", "# my settings\n---\n~\n"] {
         let out = text(apply(Some(doc.as_bytes()), &s("m")).unwrap());
-        let v = crate::yaml::parse(Some(out.as_bytes())).unwrap();
+        let v = YAML.parse(Some(out.as_bytes())).unwrap();
         assert_eq!(v["model"]["provider"], "custom:pluxy", "{doc:?}: {out}");
         assert_eq!(v["providers"]["pluxy"]["api_key"], "k-1", "{doc:?}: {out}");
     }

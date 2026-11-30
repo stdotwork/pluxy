@@ -200,7 +200,7 @@ fn clear_takes_out_a_key_claude_desktop_sealed_and_pluxys_entry_but_keeps_the_pe
         .unwrap()
         .replace("\"the-key\"", "\"sealed-v1:AAAA\"");
     let out = Checked
-        .merge(None, Some(&applied), Some(sealed.as_bytes()))
+        .merge(1, None, Some(&applied), Some(sealed.as_bytes()))
         .unwrap();
     assert_eq!(out, None);
     let original = br#"{"appliedId": "a", "entries": [{"id": "a", "name": "Mine"}], "hybridPointer": {"u": 1}}"#;
@@ -212,7 +212,7 @@ fn clear_takes_out_a_key_claude_desktop_sealed_and_pluxys_entry_but_keeps_the_pe
         .push(json!({"id": "b", "name": "New"}));
     let now = serde_json::to_vec(&now).unwrap();
     let out = Checked
-        .merge(Some(original), Some(&applied), Some(&now))
+        .merge(2, Some(original), Some(&applied), Some(&now))
         .unwrap()
         .unwrap();
     assert_eq!(
@@ -225,7 +225,7 @@ fn clear_takes_out_a_key_claude_desktop_sealed_and_pluxys_entry_but_keeps_the_pe
         .unwrap()
         .replace("\"x\": 1", "\"x\": 2");
     let out = Checked
-        .merge(Some(original), Some(&applied), Some(now.as_bytes()))
+        .merge(0, Some(original), Some(&applied), Some(now.as_bytes()))
         .unwrap()
         .unwrap();
     assert_eq!(
@@ -234,7 +234,7 @@ fn clear_takes_out_a_key_claude_desktop_sealed_and_pluxys_entry_but_keeps_the_pe
     );
     let applied_meta = apply(File::Meta, None, &s).unwrap();
     assert!(Checked
-        .merge(None, Some(&applied_meta), Some(b"{\"entries\": {}}"))
+        .merge(2, None, Some(&applied_meta), Some(b"{\"entries\": {}}"))
         .is_err());
 }
 
@@ -246,14 +246,14 @@ fn white_space_alone_is_an_empty_object_in_clear_as_in_apply() {
         .unwrap()
         .replace("\"3p\"", "\"3p\",\n  \"x\": 1");
     let out = Checked
-        .merge(Some(b"  \n"), Some(&applied), Some(now.as_bytes()))
+        .merge(0, Some(b"  \n"), Some(&applied), Some(now.as_bytes()))
         .unwrap()
         .unwrap();
     assert_eq!(String::from_utf8(out).unwrap(), "{\n  \"x\": 1\n}\n");
     let original = b"{\"deploymentMode\": \"1p\"}";
     let applied = apply(File::Deployment, Some(original), &s).unwrap();
     let out = Checked
-        .merge(Some(original), Some(&applied), Some(b" \n"))
+        .merge(0, Some(original), Some(&applied), Some(b" \n"))
         .unwrap()
         .unwrap();
     assert_eq!(String::from_utf8(out).unwrap(), "{}\n");
@@ -290,11 +290,35 @@ fn a_deployment_file_holding_a_key_of_the_persons_is_not_taken_for_the_profile()
         .unwrap()
         .replace("\"theirs\"", "\"theirs-2\"");
     let out = Checked
-        .merge(Some(original), Some(&applied), Some(now.as_bytes()))
+        .merge(0, Some(original), Some(&applied), Some(now.as_bytes()))
         .unwrap()
         .unwrap();
     assert_eq!(
         String::from_utf8(out).unwrap(),
         "{\n  \"deploymentMode\": \"1p\",\n  \"inferenceGatewayApiKey\": \"theirs-2\"\n}\n"
     );
+}
+
+#[test]
+fn merge_validates_the_profile_by_its_target_not_by_the_applied_keys() {
+    let applied =
+        json!({"inferenceProvider": "gateway", "inferenceGatewayBaseUrl": "http://127.0.0.1:1"});
+    let current = json!({"inferenceProvider": "gateway", "inferenceModels": "not-a-list"});
+    let merged = Checked.merge(
+        1,
+        None,
+        Some(serde_json::to_vec(&applied).unwrap().as_slice()),
+        Some(serde_json::to_vec(&current).unwrap().as_slice()),
+    );
+    assert!(
+        merged.is_err(),
+        "the profile file was not validated as a profile"
+    );
+}
+
+#[test]
+fn printing_the_settings_never_shows_the_key() {
+    let shown = format!("{:?}", settings());
+    assert!(!shown.contains("the-key"), "{shown}");
+    assert!(shown.contains("[redacted]"), "{shown}");
 }

@@ -1,9 +1,9 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useState } from "preact/hooks";
-import { DESTINATIONS } from "../../ui/kit/destinations";
+import { AppFrame } from "../../ui/kit/appFrame";
 import { Focus } from "../../ui/kit/focus";
-import { Frame } from "../../ui/kit/frame";
 import { Icon } from "../../ui/kit/icons";
+import { extensionPagesLabel, PLACE_ICONS, PLACES, placeLabel } from "../../ui/kit/nav";
 import { StatePane } from "../../ui/kit/parts";
 import { rich } from "../../ui/kit/strings";
 import type { ThemeState } from "../../ui/kit/theme/state";
@@ -256,15 +256,25 @@ export function NotRunning(props: {
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
-  const status = connectionStatus(c, props.onChange);
+  const status = connectionStatus(c);
   return (
-    <Frame
+    <AppFrame
       themes={props.themes}
       brand={props.brand}
-      destinations={DESTINATIONS.map((id) => ({ id }))}
+      places={PLACES.map((place) => ({ id: place, label: placeLabel(place), icon: PLACE_ICONS[place] }))}
+      extensions={[]}
+      extensionsLabel={extensionPagesLabel()}
       status={status}
-      title={route === "connection" ? WHERE.title : route === "device" ? "Add-ons" : status.word}
-      above={route === "state" ? undefined : [{ label: status.word, href: "#/" }]}
+      head={{
+        title: route === "connection" ? WHERE.title : route === "device" ? "Add-ons" : status.word,
+        lead:
+          route === "state" ? undefined : (
+            <span class="frame-crumb">
+              <a href="#/">{status.word}</a>
+              <span aria-hidden="true">/</span>
+            </span>
+          ),
+      }}
       page={route}
     >
       {route === "connection" ? (
@@ -274,6 +284,6 @@ export function NotRunning(props: {
       ) : (
         <NotRunningPane connection={c} onChange={props.onChange} safeMode={props.safeMode} />
       )}
-    </Frame>
+    </AppFrame>
   );
 }

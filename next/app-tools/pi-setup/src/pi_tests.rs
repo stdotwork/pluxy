@@ -1,5 +1,6 @@
 use crate::adapter::{self, State};
 use crate::pi::{self, PiMerge, Settings};
+use pluxy_setup::pinned_read;
 use pluxy_transactions::{hook, Merge, Selection, Step, Transactions};
 use std::path::{Path, PathBuf};
 
@@ -198,6 +199,7 @@ fn clear_keeps_the_persons_edits_and_brings_back_what_apply_replaced() {
     let m = PiMerge;
     let merged = m
         .merge(
+            0,
             Some(ORIGINAL.as_bytes()),
             Some(APPLIED.as_bytes()),
             Some(EDITED.as_bytes()),
@@ -207,6 +209,7 @@ fn clear_keeps_the_persons_edits_and_brings_back_what_apply_replaced() {
     assert_eq!(text(merged), CLEARED);
     assert_eq!(
         m.merge(
+            0,
             Some(CONFIG.as_bytes()),
             Some(CONFIG_APPLIED.as_bytes()),
             Some(CONFIG_APPLIED.as_bytes())
@@ -217,6 +220,7 @@ fn clear_keeps_the_persons_edits_and_brings_back_what_apply_replaced() {
     );
     assert_eq!(
         m.merge(
+            0,
             Some(ORIGINAL.as_bytes()),
             Some(UNINSTALLED.as_bytes()),
             Some(UNINSTALLED.as_bytes())
@@ -231,18 +235,21 @@ fn clear_keeps_the_persons_edits_and_brings_back_what_apply_replaced() {
 fn clear_of_the_cache_apply_removed() {
     let m = PiMerge;
     assert_eq!(
-        m.merge(Some(CACHE.as_bytes()), None, None)
+        m.merge(0, Some(CACHE.as_bytes()), None, None)
             .unwrap()
             .unwrap(),
         CACHE.as_bytes()
     );
     assert_eq!(
-        m.merge(Some(CACHE.as_bytes()), None, Some(b"not json"))
+        m.merge(0, Some(CACHE.as_bytes()), None, Some(b"not json"))
             .unwrap()
             .unwrap(),
         b"not json".to_vec()
     );
-    assert_eq!(m.merge(None, None, Some(CACHE.as_bytes())).unwrap(), None);
+    assert_eq!(
+        m.merge(0, None, None, Some(CACHE.as_bytes())).unwrap(),
+        None
+    );
 }
 
 #[test]
@@ -540,7 +547,7 @@ fn a_preview_reads_again_once_when_a_file_changed_between_its_reads() {
         ]})
     };
     let mut n = 0;
-    let (_, [a, _]) = crate::pinned_read(|| {
+    let (_, [a, _]) = pinned_read(crate::CHANGED, || {
         n += 1;
         let bytes = if n == 1 {
             b"other".to_vec()
@@ -551,7 +558,7 @@ fn a_preview_reads_again_once_when_a_file_changed_between_its_reads() {
     })
     .unwrap();
     assert_eq!(a.as_deref(), Some(&b"now"[..]));
-    let e = crate::pinned_read(|| {
+    let e = pinned_read(crate::CHANGED, || {
         Ok((
             pinned(b"x", b"s"),
             [Some(b"y".to_vec()), Some(b"s".to_vec())],

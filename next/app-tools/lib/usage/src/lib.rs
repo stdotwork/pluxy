@@ -76,10 +76,6 @@ impl Tokens {
         }));
     }
 
-    pub fn is_zero(&self) -> bool {
-        self.values() == [0; 7]
-    }
-
     pub fn put(&self, o: &mut Map<String, Value>) {
         for (k, v) in FIELDS.iter().zip(self.values()) {
             o.insert((*k).into(), json!(v));

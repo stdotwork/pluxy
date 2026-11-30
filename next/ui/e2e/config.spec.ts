@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, type Route, test } from "@playwright/test";
 import type { CoreSettings } from "../kit/api/settings";
-import { goToId, openPanel, pageTitle, signIn, topics, useCore } from "./support";
+import { goTo, goToId, openPanel, pageTitle, settingsModal, signIn, useCore } from "./support";
 
 const core = useCore();
 test.use({ trace: "off", screenshot: "off", video: "off" });
@@ -16,7 +16,6 @@ const SIZES = [
 const SHOTS = process.env.PANEL_SHOTS_DIR;
 
 const settings = async () => (await core.mgmt<CoreSettings>("GET", "/settings")).body;
-const tab = (page: Page, name: string) => page.getByRole("tab", { name, exact: true });
 const editor = (page: Page) => page.getByRole("textbox", { name: "Settings file", exact: true });
 const row = (page: Page, name: string) =>
   page.locator('[data-part="setting-row"]').filter({
@@ -88,9 +87,8 @@ test("the settings file: edit, check, review and save; a save over a newer file 
   await prettyFile();
   await openPanel(page, core);
   await signIn(page, core);
-  await goToId(page, "config");
-  await tab(page, "Settings file").click();
-  await expect(page).toHaveURL(/#\/config\/source$/);
+  await goTo(page, "Config file");
+  await expect(page).toHaveURL(/#\/settings\/config-file$/);
   await expect(editor(page)).not.toHaveValue("");
   await expect(page.getByRole("button", { name: "Review and save", exact: true })).toHaveCount(0);
   const before = await editor(page).inputValue();
@@ -114,11 +112,11 @@ test("the settings file: edit, check, review and save; a save over a newer file 
   expect((await core.mgmt<{ active: { revision: number } }>("GET", "/status")).body.active.revision).toBe(
     revision + 1,
   );
-  await tab(page, "Settings").click();
+  await goTo(page, "Logging");
   await expect(page.getByRole("spinbutton", { name: "Failed requests to keep", exact: true })).toHaveValue(
     "12",
   );
-  await tab(page, "Settings file").click();
+  await goTo(page, "Config file");
   await expect(editor(page)).toHaveValue(edited);
 
   const draft = edited.replace(newLine, newLine.replace("12", "13"));
@@ -143,34 +141,34 @@ test("the settings file: edit, check, review and save; a save over a newer file 
   await expect(editor(page)).toHaveValue(edited);
 });
 
-test("leaving with edits in the file asks on a link, Back, a typed address and the other tab", async ({
+test("leaving with edits in the file asks on a link, Back, a typed address and another section", async ({
   page,
 }) => {
   await openPanel(page, core, "/panel/#/status");
   await signIn(page, core);
-  await goToId(page, "config");
-  await tab(page, "Settings file").click();
-  await tab(page, "Settings").click();
-  await tab(page, "Settings file").click();
+  await goTo(page, "Config file");
+  await goTo(page, "Logging");
+  await goTo(page, "Config file");
   await expect(leaveQuestion(page)).toHaveCount(0);
   await expect(editor(page)).not.toHaveValue("");
   const original = await editor(page).inputValue();
   await editor(page).fill(`${original} `);
 
-  await topics(page).getByRole("link", { name: "Themes", exact: true }).click();
+  await settingsModal(page).getByRole("link", { name: "Themes", exact: true }).click();
   await expect(leaveQuestion(page)).toBeVisible();
   await page.getByRole("button", { name: "Stay", exact: true }).click();
   await expect(editor(page)).toHaveValue(`${original} `);
 
   await page.goBack();
   await expect(leaveQuestion(page)).toBeVisible();
-  await expect(page).toHaveURL(/#\/config\/source$/);
+  await expect(page).toHaveURL(/#\/settings\/config-file$/);
   await page.getByRole("button", { name: "Stay", exact: true }).click();
 
-  await tab(page, "Settings").click();
+  await settingsModal(page).getByRole("link", { name: "Logging", exact: true }).click();
   await expect(leaveQuestion(page)).toBeVisible();
   await page.getByRole("button", { name: "Stay", exact: true }).click();
-  await expect(tab(page, "Settings file")).toHaveAttribute("aria-selected", "true");
+  await expect(pageTitle(page)).toHaveText("Config file");
+  await expect(editor(page)).toHaveValue(`${original} `);
 
   await page.evaluate(() => {
     location.hash = "#/themes";
@@ -178,34 +176,45 @@ test("leaving with edits in the file asks on a link, Back, a typed address and t
   await expect(leaveQuestion(page)).toBeVisible();
   await page.getByRole("button", { name: "Leave", exact: true }).click();
   await expect(pageTitle(page)).toHaveText("Themes");
-  await expect(page).toHaveURL(/#\/themes$/);
+  await expect(page).toHaveURL(/#\/settings\/themes$/);
 });
 
-test("the old tabs' addresses open the Settings tab at their section", async ({ page }) => {
+test("the old Config addresses open the settings section that holds what they showed", async ({ page }) => {
   await page.setViewportSize({ width: 640, height: 480 });
   await openPanel(page, core, "/panel/#/config/connectivity");
   await signIn(page, core);
-  await expect(tab(page, "Settings")).toHaveAttribute("aria-selected", "true");
+  await expect(pageTitle(page)).toHaveText("Client keys");
+  await expect(page).toHaveURL(/#\/settings\/client-keys$/);
   await expect(page.getByRole("button", { name: "Replace key", exact: true })).toBeInViewport();
   await page.evaluate(() => {
     location.hash = "#/config/logging";
   });
+  await expect(pageTitle(page)).toHaveText("Logging");
   await expect(page.locator("#logging h2")).toBeInViewport();
   await page.evaluate(() => {
     location.hash = "#/config/source";
   });
-  await expect(tab(page, "Settings file")).toHaveAttribute("aria-selected", "true");
+  await expect(pageTitle(page)).toHaveText("Config file");
   await expect(editor(page)).not.toHaveValue("");
-  for (const old of ["common", "network", "advanced", "nope"]) {
+  const sections: [string, string][] = [
+    ["common", "Remote access"],
+    ["network", "Remote access"],
+    ["advanced", "Client keys"],
+    ["keys", "Client keys"],
+    ["nope", "Remote access"],
+  ];
+  for (const [old, section] of sections) {
     await page.evaluate((t) => {
       location.hash = `#/config/${t}`;
     }, old);
-    await expect(tab(page, "Settings")).toHaveAttribute("aria-selected", "true");
+    await expect(pageTitle(page)).toHaveText(section);
   }
-  await tab(page, "Settings file").click();
-  await expect(page).toHaveURL(/#\/config\/source$/);
-  await tab(page, "Settings").click();
-  await expect(page).toHaveURL(/#\/config$/);
+  await page.evaluate(() => {
+    location.hash = "#/config";
+  });
+  await expect(pageTitle(page)).toHaveText("Remote access");
+  await expect(page.locator("#network h2")).toBeVisible();
+  await expect(page.locator("#logging h2")).toBeHidden();
 });
 
 test("the outbound proxy saves on Enter, keeps its password while its address stays, refuses a new address without one, and clears", async ({
@@ -232,6 +241,7 @@ test("the outbound proxy saves on Enter, keeps its password while its address st
 
   await proxy.press("Enter");
   await proxy.blur();
+  await goTo(page, "Logging");
   const usage = page.getByRole("switch", { name: "Keep a record of requests", exact: true });
   const usageOn = await usage.isChecked();
   await usage.setChecked(!usageOn);
@@ -248,7 +258,7 @@ test("the outbound proxy saves on Enter, keeps its password while its address st
     .poll(async () => (await settings()).observability.usage["usage-statistics-enabled"])
     .toBe(usageOn);
 
-  await tab(page, "Settings file").click();
+  await goTo(page, "Config file");
   const text = await editor(page).inputValue();
   expect(text).toContain(held);
   await editor(page).fill(text.replace(/("error_logs_max_files":\s*)\d+/, "$17"));
@@ -256,7 +266,7 @@ test("the outbound proxy saves on Enter, keeps its password while its address st
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
   expect(await storedProxy()).toBe(held);
-  await tab(page, "Settings").click();
+  await goTo(page, "Remote access");
 
   const sentBefore = sent.length;
   await proxy.fill("socks5://127.0.0.2:1080");
@@ -302,7 +312,7 @@ test("the outbound proxy saves on Enter, keeps its password while its address st
   expect(await storedProxy()).toBeUndefined();
 });
 
-test("a settings file that does not parse turns every setting off, says so on both tabs, and Try again reads it again", async ({
+test("a settings file that does not parse turns every setting off, says so in every section, and Try again reads it again", async ({
   page,
 }) => {
   await page.route("**/v0/management/config", unparsed);
@@ -313,17 +323,19 @@ test("a settings file that does not parse turns every setting off, says so on bo
     "pluxy's settings file has a mistake, so it cannot be shown or changed here: line 3: unexpected }. pluxy keeps working with the settings it read before.",
   );
   await expect(message).toBeVisible();
-  await expect(page.getByRole("switch", { name: "Log every request", exact: true })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Replace key", exact: true })).toBeDisabled();
   await expect(page.getByText("Fix the settings file first.", { exact: true })).toHaveCount(9);
-  await tab(page, "Settings file").click();
+  await goTo(page, "Logging");
+  await expect(page.getByRole("switch", { name: "Log every request", exact: true })).toBeDisabled();
+  await goTo(page, "Client keys");
+  await expect(page.getByRole("button", { name: "Replace key", exact: true })).toBeDisabled();
+  await goTo(page, "Config file");
   await expect(message).toBeVisible();
   await expect(editor(page)).toHaveCount(0);
   await page.unroute("**/v0/management/config");
   await page.getByRole("button", { name: "Try again", exact: true }).click();
   await expect(editor(page)).not.toHaveValue("");
   await expect(message).toHaveCount(0);
-  await tab(page, "Settings").click();
+  await goTo(page, "Logging");
   await expect(page.getByRole("switch", { name: "Log every request", exact: true })).toBeEnabled();
 });
 
@@ -374,7 +386,7 @@ test.describe("Replace key", () => {
       await openPanel(page, core);
       if (remember) await page.getByLabel("Remember on this device").check();
       await signIn(page, core);
-      await goToId(page, "config");
+      await goTo(page, "Client keys");
       let calls = 0;
       page.on("request", (r) => {
         if (r.url().endsWith("/management-key/rotate")) calls++;
@@ -412,8 +424,8 @@ test.describe("Replace key", () => {
       expect(old.status).toBe(401);
       await notice.getByRole("button", { name: "Copy", exact: true }).click();
       expect((await page.evaluate(() => navigator.clipboard.readText())) === newKey).toBe(true);
-      await tab(page, "Settings file").click();
-      await tab(page, "Settings").click();
+      await goTo(page, "Config file");
+      await goTo(page, "Client keys");
       await expect(page.locator('[data-part="key-value"]')).toHaveCount(0);
       await goToId(page, "status");
       await page.reload();
@@ -421,10 +433,10 @@ test.describe("Replace key", () => {
     });
   }
 
-  test("a reply that comes after leaving the tab is shown on coming back", async ({ page }) => {
+  test("a reply that comes after leaving the section is shown on coming back", async ({ page }) => {
     await openPanel(page, core);
     await signIn(page, core);
-    await goToId(page, "config");
+    await goTo(page, "Client keys");
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -443,18 +455,18 @@ test.describe("Replace key", () => {
     await page.getByRole("button", { name: "Replace key", exact: true }).click();
     await page.getByRole("button", { name: "Yes, replace key", exact: true }).click();
     await responseReady;
-    await tab(page, "Settings file").click();
+    await goTo(page, "Config file");
     release();
-    await tab(page, "Settings").click();
+    await goTo(page, "Client keys");
     const notice = page.locator('[data-part="key-notice"]');
     await expect(notice).toBeVisible();
     expect((await notice.locator('[data-part="key-value"]').textContent()) === core.key).toBe(true);
   });
 
-  test("a reply that comes after leaving Config is shown on coming back", async ({ page }) => {
+  test("a reply that comes after leaving Settings is shown on coming back", async ({ page }) => {
     await openPanel(page, core);
     await signIn(page, core);
-    await goToId(page, "config");
+    await goTo(page, "Client keys");
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -484,19 +496,19 @@ test.describe("Replace key", () => {
     release();
     await fulfilled;
     await reply;
-    await goToId(page, "config");
+    await goTo(page, "Client keys");
     const notice = page.locator('[data-part="key-notice"]');
     await expect(notice).toBeVisible();
     expect((await notice.locator('[data-part="key-value"]').textContent()) === core.key).toBe(true);
     await goToId(page, "status");
-    await goToId(page, "config");
+    await goTo(page, "Client keys");
     await expect(page.locator('[data-part="key-value"]')).toHaveCount(0);
   });
 
   test("a lost reply says how to find the key, and Replace key stays off", async ({ page }) => {
     await openPanel(page, core);
     await signIn(page, core);
-    await goToId(page, "config");
+    await goTo(page, "Client keys");
     await page.route("**/management-key/rotate", async (route) => {
       const response = await route.fetch();
       core.key = (await response.json()).value;
@@ -523,13 +535,13 @@ for (const theme of THEMES) {
         "pluxy/",
         "",
       );
-      const open = async (page: Page, path = "/panel/#/config") => {
+      const open = async (page: Page, path: string, title: string) => {
         await core.mgmt("PUT", "/theme", { id: theme });
         await page.setViewportSize(size);
         await page.emulateMedia({ colorScheme: appearance });
         await openPanel(page, core, path);
         await signIn(page, core);
-        await expect(pageTitle(page)).toHaveText("Config");
+        await expect(pageTitle(page)).toHaveText(title);
       };
       const shot = async (page: Page, file: string) => {
         if (!SHOTS) return;
@@ -548,9 +560,12 @@ for (const theme of THEMES) {
           const control = Number.parseFloat(
             getComputedStyle(document.documentElement).getPropertyValue("--px-size-control"),
           );
-          const main = document.querySelector("main");
+          const main =
+            document.querySelector('[data-part="settings"] .sm-body') ?? document.querySelector("main");
           return [
-            ...document.querySelectorAll<HTMLElement>("main .btn, main select, main input, dialog .btn"),
+            ...document.querySelectorAll<HTMLElement>(
+              ".sm-body .btn, .sm-body select, .sm-body input, main .btn, main select, main input, dialog .btn",
+            ),
           ]
             .filter((b) => b.getBoundingClientRect().height > 0)
             .filter((b) => b.getBoundingClientRect().height < control - 0.5)
@@ -564,13 +579,14 @@ for (const theme of THEMES) {
         expect(wrong).toEqual([]);
       };
 
-      test(`Config's Settings tab and its states fit: ${where}`, async ({ page }) => {
-        await open(page);
+      test(`Config's settings sections and their states fit: ${where}`, async ({ page }) => {
+        await open(page, "/panel/#/config", "Remote access");
+        await fits(page);
+        await shot(page, "config-remote-access");
+        await goTo(page, "Logging");
         await expect(page.getByRole("switch", { name: "Log every request", exact: true })).toBeVisible();
         await fits(page);
         await shot(page, "config-settings");
-        await page.locator("#keys").scrollIntoViewIfNeeded();
-        await shot(page, "config-settings-keys");
         let refuse!: () => void;
         const refused = new Promise<void>((resolve) => {
           refuse = resolve;
@@ -595,6 +611,8 @@ for (const theme of THEMES) {
         await expect(logToFile).toBeChecked({ checked: was });
         await fits(page);
         await shot(page, "config-refused");
+        await goTo(page, "Client keys");
+        await shot(page, "config-settings-keys");
         const keys = page.getByRole("region", { name: "Keys", exact: true });
         await keys.getByRole("button", { name: "Replace key", exact: true }).click();
         await fits(page);
@@ -623,8 +641,8 @@ for (const theme of THEMES) {
         await shot(page, "config-no-answer");
       });
 
-      test(`Config's Settings file tab and its states fit: ${where}`, async ({ page }) => {
-        await open(page, "/panel/#/config/source");
+      test(`Config's settings file and its states fit: ${where}`, async ({ page }) => {
+        await open(page, "/panel/#/config/source", "Config file");
         await expect(editor(page)).not.toHaveValue("");
         await fits(page);
         await shot(page, "config-file");
@@ -645,7 +663,7 @@ for (const theme of THEMES) {
         await fits(page);
         await shot(page, "config-refresh-ask");
         await page.getByRole("button", { name: "Cancel", exact: true }).click();
-        await tab(page, "Settings").click();
+        await settingsModal(page).getByRole("link", { name: "Logging", exact: true }).click();
         await expect(leaveQuestion(page)).toBeVisible();
         await shot(page, "config-leave-ask");
         await page.getByRole("button", { name: "Stay", exact: true }).click();
@@ -669,21 +687,22 @@ for (const theme of THEMES) {
           };
           await route.fulfill({ response, json: status });
         });
-        await open(page);
-        await expect(page.getByText("Fix the settings file first.").first()).toBeVisible();
+        await open(page, "/panel/#/config/logging", "Logging");
+        await expect(
+          page.getByText("Fix the settings file first.").filter({ visible: true }).first(),
+        ).toBeVisible();
         await fits(page);
         await shot(page, "config-broken-settings");
-        await tab(page, "Settings file").click();
+        await goTo(page, "Config file");
         await fits(page);
         await shot(page, "config-broken-file");
-        await page.unroute("**/v0/management/config");
-        await page.unroute("**/v0/management/status");
+        await page.unrouteAll({ behavior: "wait" });
         await page.route("**/v0/management/settings", (route) =>
           route.request().method() === "GET" ? route.abort("failed") : route.continue(),
         );
         await page.reload();
-        await expect(pageTitle(page)).toHaveText("Config");
-        await tab(page, "Settings").click();
+        await expect(pageTitle(page)).toHaveText("Config file");
+        await goTo(page, "Logging");
         await expect(page.getByText("Could not read pluxy's settings")).toBeVisible();
         await fits(page);
         await shot(page, "config-settings-failed");
@@ -694,7 +713,7 @@ for (const theme of THEMES) {
         await expect(page.getByText("Loading settings…")).toBeVisible();
         await page.waitForTimeout(300);
         await shot(page, "config-loading");
-        await tab(page, "Settings file").click();
+        await goTo(page, "Config file");
         await expect(page.getByText("Loading the settings file…")).toBeVisible();
         await page.waitForTimeout(300);
         await shot(page, "config-file-loading");
@@ -712,7 +731,7 @@ async function asAnotherComputer(page: Page) {
   });
 }
 
-test("remote management and the listen address save from the Settings tab, and a new address waits for a restart", async ({
+test("remote management and the listen address save from Remote access, and a new address waits for a restart", async ({
   page,
 }) => {
   const active = (await settings()).listen;
@@ -727,7 +746,7 @@ test("remote management and the listen address save from the Settings tab, and a
 
   await remote.check();
   await expect.poll(async () => (await settings()).management_allow_remote).toBe(true);
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
   await expect(row(page, "Address pluxy listens on")).not.toContainText("cannot sign in");
 
   await listen.fill("everywhere");
@@ -835,34 +854,7 @@ test("Check for mistakes names the line and column of a mistake in the file", as
 });
 
 test("the log size row says that 0 means no limit", async ({ page }) => {
-  await openPanel(page, core, "/panel/#/config");
+  await openPanel(page, core, "/panel/#/config/logging");
   await signIn(page, core);
   await expect(row(page, "Largest log size (MB)")).toContainText("0 means no limit");
-});
-
-test("Config search narrows setting rows while keeping a newly created management key visible", async ({
-  page,
-}) => {
-  await openPanel(page, core, "/panel/#/config");
-  await signIn(page, core);
-  const keys = page.getByRole("region", { name: "Keys", exact: true });
-  await keys.getByRole("button", { name: "Replace key", exact: true }).click();
-  await keys.getByRole("button", { name: "Yes, replace key", exact: true }).click();
-  const notice = keys.locator('[data-part="key-notice"]');
-  await expect(notice).toBeVisible();
-  const newKey = (await notice.locator('[data-part="key-value"]').textContent()) ?? "";
-  expect(newKey.length).toBeGreaterThan(16);
-  core.key = newKey;
-
-  const search = page.getByRole("searchbox", { name: "Search settings", exact: true });
-  await search.fill("proxy");
-  await expect(row(page, "Outbound proxy")).toBeVisible();
-  await expect(page.getByRole("region", { name: "Logging", exact: true })).toBeHidden();
-  await expect(keys).toBeVisible();
-  await expect(notice).toBeVisible();
-  await expect(notice.locator('[data-part="key-value"]')).toHaveText(newKey);
-
-  await notice.getByRole("button", { name: "Close", exact: true }).click();
-  await expect(notice).toHaveCount(0);
-  await expect(keys).toBeHidden();
 });

@@ -9,6 +9,11 @@ publish.workspace = true
 [dependencies]
 pluxy-files = { path = "../lib/files" }
 pluxy-program = { path = "../lib/program" }
-pluxy-transactions = { path = "../lib/transactions", features = ["yaml"] }
+pluxy-secret = { path = "../lib/secret" }
+pluxy-setup = { path = "../lib/setup", features = ["yaml"] }
+pluxy-transactions = { path = "../lib/transactions" }
 # Keys keep their order in the values it compares and writes.
 serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
+
+[dev-dependencies]
+pluxy-setup = { path = "../lib/setup", features = ["manifest-shape"] }
