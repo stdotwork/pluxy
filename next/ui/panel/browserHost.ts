@@ -2,6 +2,7 @@ import type { Feature, Host, Method, Reply } from "../kit/host";
 
 const API = "/v0/management";
 const ROTATE = "/management-key/rotate";
+const ROTATION_WAIT_MS = 10_000;
 const KEY = "pluxy.key";
 const PREFS = "pluxy.";
 
@@ -43,7 +44,10 @@ export function watchPref(name: string, fn: (value: string | null) => void) {
   });
 }
 
-export function browserHost(options?: { heard?: (answered: boolean) => void }): Host {
+export function browserHost(options?: {
+  heard?: (answered: boolean) => void;
+  rotationWaitMs?: number;
+}): Host {
   const local = store("localStorage");
   const session = store("sessionStorage");
   let key = read(session, KEY) ?? read(local, KEY);
@@ -101,6 +105,16 @@ export function browserHost(options?: { heard?: (answered: boolean) => void }): 
   }
 
   const rotations = new Set<Promise<unknown>>();
+  const rotationWait = options?.rotationWaitMs ?? ROTATION_WAIT_MS;
+
+  async function rotationsSettled(others: Iterable<Promise<unknown>>) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, rotationWait);
+    });
+    await Promise.race([Promise.all(others), late]);
+    clearTimeout(timer);
+  }
 
   async function call<T>(
     method: Method,
@@ -110,7 +124,7 @@ export function browserHost(options?: { heard?: (answered: boolean) => void }): 
     others: Iterable<Promise<unknown>>,
   ): Promise<Reply<T>> {
     let reply = await send<T>(method, path, body, usedKey);
-    if (reply.status === 401 && key === usedKey) await Promise.all(others);
+    if (reply.status === 401 && key === usedKey) await rotationsSettled(others);
     if (reply.status === 401 && key && key !== usedKey) {
       usedKey = key;
       reply = await send<T>(method, path, body, usedKey);
