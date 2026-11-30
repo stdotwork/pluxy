@@ -24,10 +24,12 @@ type Body struct {
 }
 
 type Request struct {
-	Entry  Entry
-	Format string
-	HTTP   *http.Request
-	LLM    *llm.Request
+	Entry      Entry
+	Format     string
+	HTTP       *http.Request
+	LLM        *llm.Request
+	Transcript bool
+	Changed    bool
 }
 
 type Attempt struct {

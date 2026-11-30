@@ -96,7 +96,7 @@ function world(
     fail?: (call: Call) => Reply<unknown> | undefined;
     settings?: Settings | "none";
     hold?: Promise<void>;
-    stream?: { on?: (event: CoreEvent) => void };
+    stream?: Stream;
   } = {},
 ) {
   const calls: Call[] = [];
@@ -172,10 +172,12 @@ function world(
   };
   const stream = init.stream;
   if (stream) {
-    host.events = (_types, on) => {
+    host.events = (_types, on, ended) => {
       stream.on = on;
+      stream.ended = ended;
       return () => {
         stream.on = undefined;
+        stream.ended = undefined;
       };
     };
   }
@@ -194,6 +196,11 @@ function world(
     return m;
   };
   return { calls, packages, mount, changed: () => changed };
+}
+
+interface Stream {
+  on?: (event: CoreEvent) => void;
+  ended?: (why?: string) => void;
 }
 
 const attribute = (node: FakeNode, name: string) => node.attributes.find((a) => a.name === name)?.value;
@@ -369,7 +376,7 @@ test("an extension that is starting is read again until it runs, and nothing is 
 
 test("with an event stream, a package change reads the list again, and a starting extension is not polled", async () => {
   jest.useFakeTimers();
-  const stream: { on?: (event: CoreEvent) => void } = {};
+  const stream: Stream = {};
   const w = world({ stream, packages: [pkg("pluxy/claude", { state: "starting" })] });
   const m = await w.mount(<ExtensionsPage />);
   const emit = async (event: Omit<CoreEvent, "id" | "at">) => {
@@ -678,4 +685,61 @@ test("a turned-off extension shows no settings, and one without settings shows n
   await open(n.root, "pluxy/claude");
   expect(all(n.root, "form")).toHaveLength(0);
   expect(n.text()).not.toContain("Settings");
+});
+
+async function startingWithStream() {
+  jest.useFakeTimers();
+  const stream: Stream = {};
+  const w = world({ stream, packages: [pkg("pluxy/claude", { state: "starting" })] });
+  const m = await w.mount(<ExtensionsPage />);
+  const advance = async (ms: number) => {
+    await act(async () => {
+      jest.advanceTimersByTime(ms);
+    });
+    await settle();
+  };
+  const emit = async (event: Omit<CoreEvent, "id" | "at">) => {
+    await act(async () => {
+      stream.on?.({ id: 1, at: "2026-12-01T10:00:00Z", ...event });
+    });
+    await settle();
+  };
+  const end = async (why?: string) => {
+    await act(async () => {
+      stream.ended?.(why);
+    });
+    await settle();
+  };
+  const reads = () => calls(w, "GET", "/packages").length;
+  return { w, m, advance, emit, end, reads };
+}
+
+test("a host with events whose stream is refused as unsupported still reads a starting extension again", async () => {
+  const { w, m, advance, end, reads } = await startingWithStream();
+  await end("unsupported");
+  (w.packages[0] as Package).state = "active";
+  const before = reads();
+  await advance(2_000);
+  expect(reads()).toBeGreaterThan(before);
+  expect(rowOf(m.root, "pluxy/claude").textContent).toContain("Running");
+});
+
+test("a stream that ends and is not live again is polled meanwhile, and polling stops at the next ready", async () => {
+  const { advance, emit, end, reads } = await startingWithStream();
+  await emit({ type: "ready" });
+  const live = reads();
+  await advance(10_000);
+  expect(reads()).toBe(live);
+
+  await end("status 502");
+  const ended = reads();
+  await advance(1_400);
+  expect(reads()).toBe(ended);
+  await advance(200);
+  expect(reads()).toBeGreaterThan(ended);
+
+  await emit({ type: "ready" });
+  const again = reads();
+  await advance(10_000);
+  expect(reads()).toBe(again);
 });

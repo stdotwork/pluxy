@@ -110,7 +110,7 @@ pub fn pump_event_stream(
     loop {
         let line = match next_line(&mut reader) {
             Ok(l) => l,
-            Err(_) => return None,
+            Err(e) => return Some(e.to_string()),
         };
         if stopped() {
             return Some("stopped".into());
@@ -217,6 +217,21 @@ mod tests {
         );
         assert_eq!(sent, 1);
         assert_eq!(why.as_deref(), Some("stopped"));
+    }
+
+    #[test]
+    fn a_source_that_fails_ends_the_stream_with_its_reason() {
+        struct Broken;
+        impl Read for Broken {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "went quiet",
+                ))
+            }
+        }
+        let why = pump_event_stream(Broken, || false, |_| true);
+        assert_eq!(why.as_deref(), Some("went quiet"));
     }
 
     #[test]

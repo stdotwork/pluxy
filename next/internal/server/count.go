@@ -96,7 +96,7 @@ func serveCount(w http.ResponseWriter, r *http.Request, g *Generation, f countFo
 	takeThinkingSuffix(&req)
 	f.nativeHeaders(r, &req)
 	if g.Contributions != nil {
-		if e := g.requestPhase(r, contrib.EntryCount, f.format, &req); e != nil {
+		if e := g.requestPhase(r.Context(), r, contrib.EntryCount, f.format, &req, false); e != nil {
 			f.writeError(w, e)
 			return
 		}
@@ -112,7 +112,10 @@ func serveCount(w http.ResponseWriter, r *http.Request, g *Generation, f countFo
 		return &countWatch{Stream: g.Count(ctx, ext, a, req), cannot: &cannot}
 	}
 	rr.Attempting = t.attempt
-	stream := g.Router.Generate(host.WithPayloadClient(r.Context(), req.Model, r.Header), rr)
+	var stream Stream = g.Router.Generate(host.WithPayloadClient(r.Context(), req.Model, r.Header), rr)
+	if g.Contributions != nil {
+		stream = g.replyPhase(r.Context(), r, contrib.EntryCount, req.Model, stream)
+	}
 	defer stream.Close()
 	ev := stream.Next()
 	t.setHeaders(w, g.Config.Routing.ExplainOn())

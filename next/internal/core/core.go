@@ -711,6 +711,9 @@ func (c *Core) publish(next, prev *snapshot, hash string) {
 	}
 	c.sweep()
 	c.pokePackageEvents()
+	if prev != nil && prev.Config.ManagementKey != next.Config.ManagementKey {
+		c.events.Disconnect()
+	}
 }
 
 func (c *Core) logUnservedSteps(s *snapshot) {

@@ -95,11 +95,16 @@ export function useCoreEvents(types: readonly string[], handler: (signal: EventS
   const handlerRef = useRef(handler);
   handlerRef.current = handler;
   const key = types.join(",");
-  useEffect(
-    () => events?.subscribe(key === "" ? [] : key.split(","), (signal) => handlerRef.current(signal)),
-    [events, key],
-  );
-  return events?.available ?? false;
+  const [following, setFollowing] = useState(false);
+  useEffect(() => {
+    setFollowing(false);
+    return events?.subscribe(
+      key === "" ? [] : key.split(","),
+      (signal) => handlerRef.current(signal),
+      setFollowing,
+    );
+  }, [events, key]);
+  return following;
 }
 
 export function usePoll(tick: () => unknown, ms: number, active = true): void {

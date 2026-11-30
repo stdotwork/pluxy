@@ -141,3 +141,42 @@ func mustView(t *testing.T) func(PackageView, error) {
 		}
 	}
 }
+
+func TestAChangedManagementKeyEndsOpenStreams(t *testing.T) {
+	c := startEventsCore(t)
+	sub := c.Events().Subscribe(nil)
+	defer sub.Close()
+	if err := c.Reload("test"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case _, open := <-sub.Events():
+		if !open {
+			t.Fatal("a reload that kept the key ended the stream")
+		}
+	case <-time.After(200 * time.Millisecond):
+	}
+	b, err := os.ReadFile(c.opts.ConfigPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(c.opts.ConfigPath, []byte(strings.Replace(string(b), "mgmt-key", "mgmt-key-rotated", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Reload("test"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case _, open := <-sub.Events():
+		if open {
+			t.Fatal("an event arrived instead of the stream ending")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the stream opened with the old key is still open")
+	}
+	later := c.Events().Subscribe(nil)
+	defer later.Close()
+	if !c.Events().Listening() {
+		t.Fatal("the bus stopped taking subscriptions after the key changed")
+	}
+}

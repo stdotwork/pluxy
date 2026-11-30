@@ -18,8 +18,13 @@ func (g *Generation) bodyPhase(r *http.Request, entry contrib.Entry, format stri
 	return b.Bytes, e
 }
 
-func (g *Generation) requestPhase(r *http.Request, entry contrib.Entry, format string, req *llm.Request) *llm.Error {
-	return g.Contributions.Request(r.Context(), &contrib.Request{Entry: entry, Format: format, HTTP: r, LLM: req})
+func (g *Generation) requestPhase(ctx context.Context, r *http.Request, entry contrib.Entry, format string, req *llm.Request, transcript bool) *llm.Error {
+	rq := contrib.Request{Entry: entry, Format: format, HTTP: r, LLM: req, Transcript: transcript}
+	e := g.Contributions.Request(ctx, &rq)
+	if rq.Changed {
+		req.Native = nil
+	}
+	return e
 }
 
 func (g *Generation) replyPhase(ctx context.Context, r *http.Request, entry contrib.Entry, model string, s Stream) Stream {

@@ -8,6 +8,7 @@ use ureq::tls::{Certificate, RootCerts, TlsConfig};
 pub const MANAGEMENT: &str = "/v0/management";
 
 const MAX_REPLY: u64 = 16 << 20;
+const EVENT_STREAM_STALL: Duration = Duration::from_secs(75);
 pub const MAX_BODY: usize = 4 << 20;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -580,6 +581,15 @@ impl Client {
     }
 
     pub fn open_event_stream(&self, key: &str, path: &str) -> Result<ureq::Body, Reply> {
+        self.open_event_stream_within(key, path, EVENT_STREAM_STALL)
+    }
+
+    fn open_event_stream_within(
+        &self,
+        key: &str,
+        path: &str,
+        stall: Duration,
+    ) -> Result<ureq::Body, Reply> {
         if let Some(p) = path_problem(path) {
             return Err(Reply::failed(400, "invalid_request", p));
         }
@@ -590,6 +600,7 @@ impl Client {
             .config()
             .timeout_global(None)
             .timeout_recv_response(Some(Duration::from_secs(30)))
+            .timeout_per_read(Some(stall))
             .build()
             .header("Authorization", &format!("Bearer {key}"))
             .header("Accept", "text/event-stream");
@@ -802,6 +813,48 @@ mod tests {
             assert_eq!(transport_kind(&io(kind), true), "io", "{kind:?}");
         }
         assert_eq!(transport_kind(&io(ErrorKind::InvalidData), false), "tls");
+    }
+
+    #[test]
+    fn an_event_stream_that_goes_quiet_ends_instead_of_blocking_the_reader() {
+        use std::io::Write;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\
+                      Transfer-Encoding: chunked\r\n\r\n",
+                )
+                .unwrap();
+            let frame = b"data: {\"id\":0}\n\n";
+            write!(stream, "{:x}\r\n", frame.len()).unwrap();
+            stream.write_all(frame).unwrap();
+            stream.write_all(b"\r\n").unwrap();
+            let _ = held.recv();
+        });
+        let body = Client::new(&format!("http://{addr}"), None)
+            .open_event_stream_within("k", "/events", Duration::from_millis(300))
+            .unwrap();
+        let started = std::time::Instant::now();
+        let mut seen = 0;
+        let why = crate::core_events::pump_event_stream(
+            body.into_reader(),
+            || false,
+            |_| {
+                seen += 1;
+                true
+            },
+        );
+        let waited = started.elapsed();
+        drop(release);
+        server.join().unwrap();
+        assert_eq!(seen, 1);
+        assert!(why.is_some_and(|w| w != "stopped"));
+        assert!(waited >= Duration::from_millis(250), "{waited:?}");
+        assert!(waited < Duration::from_secs(5), "{waited:?}");
     }
 
     #[test]

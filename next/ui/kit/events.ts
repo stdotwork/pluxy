@@ -19,8 +19,11 @@ export interface PackageChanged {
 export type EventSignal = { kind: "event"; event: CoreEvent } | { kind: "resync" };
 
 export interface EventHub {
-  readonly available: boolean;
-  subscribe(types: readonly string[], on: (signal: EventSignal) => void): () => void;
+  subscribe(
+    types: readonly string[],
+    on: (signal: EventSignal) => void,
+    following?: (live: boolean) => void,
+  ): () => void;
 }
 
 export const NO_RETRY = new Set(["unauthorized", "unsupported"]);
@@ -32,6 +35,7 @@ export const STABLE_MS = 10_000;
 interface Listener {
   types: ReadonlySet<string> | undefined;
   on: (signal: EventSignal) => void;
+  following?: (live: boolean) => void;
 }
 
 export function isCoreEvent(value: unknown): value is CoreEvent {
@@ -52,6 +56,13 @@ export function createEventHub(host: Host): EventHub {
   let stable: ReturnType<typeof setTimeout> | undefined;
   let delay = FIRST_RETRY_MS;
   let run = 0;
+  let live = false;
+
+  const setLive = (next: boolean) => {
+    if (live === next) return;
+    live = next;
+    for (const l of [...listeners]) l.following?.(next);
+  };
 
   const tell = (signal: EventSignal, type?: string) => {
     for (const l of [...listeners]) {
@@ -68,6 +79,7 @@ export function createEventHub(host: Host): EventHub {
     stable = undefined;
     const s = stop;
     stop = undefined;
+    live = false;
     s?.();
   };
 
@@ -84,6 +96,7 @@ export function createEventHub(host: Host): EventHub {
           stable = setTimeout(() => {
             delay = FIRST_RETRY_MS;
           }, STABLE_MS);
+          setLive(true);
           tell({ kind: "resync" });
           return;
         }
@@ -95,6 +108,7 @@ export function createEventHub(host: Host): EventHub {
         clearTimeout(stable);
         stable = undefined;
         stop = undefined;
+        setLive(false);
         if (listeners.size === 0 || (why !== undefined && NO_RETRY.has(why))) return;
         retry = setTimeout(open, delay);
         delay = Math.min(delay * 2, LAST_RETRY_MS);
@@ -103,10 +117,10 @@ export function createEventHub(host: Host): EventHub {
   };
 
   return {
-    available: host.events !== undefined,
-    subscribe(types, on) {
-      const listener: Listener = { types: types.length > 0 ? new Set(types) : undefined, on };
+    subscribe(types, on, following) {
+      const listener: Listener = { types: types.length > 0 ? new Set(types) : undefined, on, following };
       listeners.add(listener);
+      following?.(live);
       if (listeners.size === 1) {
         delay = FIRST_RETRY_MS;
         open();

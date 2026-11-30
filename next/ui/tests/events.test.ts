@@ -44,17 +44,21 @@ function listen(hub: ReturnType<typeof createEventHub>, types: string[] = []) {
   return { got, off };
 }
 
-test("a host without events is not available, and subscribing opens nothing", () => {
+test("a host without events never follows, and subscribing opens nothing", () => {
   const hub = createEventHub({} as Host);
-  expect(hub.available).toBe(false);
-  const { off } = listen(hub);
+  const states: boolean[] = [];
+  const off = hub.subscribe(
+    [],
+    () => {},
+    (live) => states.push(live),
+  );
+  expect(states).toEqual([false]);
   off();
 });
 
 test("every listener shares one stream, opened by the first and stopped by the last to leave", () => {
   const { host, opens } = fakeHost();
   const hub = createEventHub(host);
-  expect(hub.available).toBe(true);
   const a = listen(hub);
   const b = listen(hub);
   expect(opens).toHaveLength(1);
@@ -161,4 +165,53 @@ test("when the last listener leaves, a waiting reconnect is cancelled and a late
   jest.advanceTimersByTime(60_000);
   expect(opens).toHaveLength(2);
   expect(again.got).toEqual([]);
+});
+
+test("a listener is told it follows only from ready until the stream ends, and again after the next ready", () => {
+  const { host, opens } = fakeHost();
+  const hub = createEventHub(host);
+  const states: boolean[] = [];
+  hub.subscribe(
+    [],
+    () => {},
+    (live) => states.push(live),
+  );
+  expect(states).toEqual([false]);
+  (opens[0] as Open).on(event("other", { id: 3 }));
+  expect(states).toEqual([false]);
+  (opens[0] as Open).on(event("ready", { id: 0 }));
+  (opens[0] as Open).on(event("ready", { id: 0 }));
+  expect(states).toEqual([false, true]);
+  (opens[0] as Open).ended("status 502");
+  expect(states).toEqual([false, true, false]);
+  jest.advanceTimersByTime(1_000);
+  (opens[1] as Open).on(event("ready", { id: 0 }));
+  expect(states).toEqual([false, true, false, true]);
+});
+
+test("a stream refused as unsupported never follows", () => {
+  const { host, opens } = fakeHost();
+  const hub = createEventHub(host);
+  const states: boolean[] = [];
+  hub.subscribe(
+    [],
+    () => {},
+    (live) => states.push(live),
+  );
+  (opens[0] as Open).ended("unsupported");
+  expect(states).toEqual([false]);
+});
+
+test("a listener that joins a live stream is told at once", () => {
+  const { host, opens } = fakeHost();
+  const hub = createEventHub(host);
+  listen(hub);
+  (opens[0] as Open).on(event("ready", { id: 0 }));
+  const states: boolean[] = [];
+  hub.subscribe(
+    [],
+    () => {},
+    (live) => states.push(live),
+  );
+  expect(states).toEqual([true]);
 });

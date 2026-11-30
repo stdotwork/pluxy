@@ -26,7 +26,8 @@ type editStep struct {
 	mu     sync.Mutex
 	refuse *llm.Error
 	bodies []contrib.Entry
-	parsed []contrib.Entry
+	parsed []contrib.Request
+	cap    int
 	tapped map[contrib.Entry]int
 }
 
@@ -41,7 +42,11 @@ func (s *editStep) Body(_ context.Context, b *contrib.Body) *llm.Error {
 func (s *editStep) Request(_ context.Context, r *contrib.Request) *llm.Error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.parsed = append(s.parsed, r.Entry)
+	s.parsed = append(s.parsed, *r)
+	if s.cap > 0 {
+		r.LLM.Options.MaxOutputTokens = &s.cap
+		r.Changed = true
+	}
 	return nil
 }
 
@@ -160,7 +165,7 @@ func TestEveryBodyEntryCarriesTheEditedBody(t *testing.T) {
 			if len(step.bodies) != 1 || step.bodies[0] != tc.entry {
 				t.Fatalf("body phase ran at %v, want once at %s", step.bodies, tc.entry)
 			}
-			if tc.parsed != (len(step.parsed) == 1) {
+			if tc.parsed != (len(step.parsed) == 1) || tc.parsed && step.parsed[0].Entry != tc.entry {
 				t.Fatalf("request phase ran at %v", step.parsed)
 			}
 		})
@@ -191,10 +196,35 @@ func TestTheReplyTapSeesEveryEvent(t *testing.T) {
 	if got := step.tapped[contrib.EntryGenerate]; got != len(hello(llm.Request{})) {
 		t.Fatalf("tap saw %d events, want %d", got, len(hello(llm.Request{})))
 	}
+	if w := postEndpoint(h, "/v1/messages/count_tokens", `{"model":"m","messages":[{"role":"user","content":"hi"}]}`, nil); w.Code != http.StatusOK {
+		t.Fatalf("count status %d: %s", w.Code, w.Body)
+	}
+	if got := step.tapped[contrib.EntryCount]; got != 1 {
+		t.Fatalf("count tap saw %d events, want 1", got)
+	}
+}
+
+func TestAChangedRequestLeavesTheNativeBodyBehind(t *testing.T) {
+	step := &editStep{cap: 123}
+	h, seen, _ := contributionsHandler(t, step)
+	if w := postEndpoint(h, "/v1/chat/completions", chatBody, nil); w.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	req := seen.last(t)
+	if req.Native != nil || req.Options.MaxOutputTokens == nil || *req.Options.MaxOutputTokens != 123 || len(req.Items) == 0 {
+		t.Fatalf("a changed request reached the extension as native %+v, max tokens %v, %d items", req.Native, req.Options.MaxOutputTokens, len(req.Items))
+	}
+	step.cap = 0
+	if w := postEndpoint(h, "/v1/chat/completions", chatBody, nil); w.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	if seen.last(t).Native == nil {
+		t.Fatal("an unchanged request lost its native body")
+	}
 }
 
 func TestAWebSocketTurnCarriesTheEditedBody(t *testing.T) {
-	step := &editStep{}
+	step := &editStep{cap: 77}
 	h, seen, logs := contributionsHandler(t, step)
 	srv := httptest.NewServer(h)
 	defer srv.Close()
@@ -220,6 +250,9 @@ func TestAWebSocketTurnCarriesTheEditedBody(t *testing.T) {
 	}
 	c.Close(websocket.StatusNormalClosure, "")
 	req := seen.last(t)
+	if req.Options.MaxOutputTokens == nil || *req.Options.MaxOutputTokens != 77 {
+		t.Fatalf("the turn's HTTP attempt lost the request phase's change: max tokens %v", req.Options.MaxOutputTokens)
+	}
 	if strings.Contains(requestText(req), planted) || !strings.Contains(requestText(req), "[removed]") {
 		t.Fatalf("turn reaching the extension was not parsed from the edited body: %s", requestText(req))
 	}
@@ -237,7 +270,8 @@ func TestAWebSocketTurnCarriesTheEditedBody(t *testing.T) {
 	if logged := loggedText(t, logs); strings.Contains(logged, planted) || !strings.Contains(logged, "[removed]") {
 		t.Fatalf("the turn's request log does not hold the edited body:\n%s", logged)
 	}
-	if len(step.bodies) != 1 || step.bodies[0] != contrib.EntryWebSocket || len(step.parsed) != 1 {
-		t.Fatalf("phases ran: body %v, request %v", step.bodies, step.parsed)
+	if len(step.bodies) != 1 || step.bodies[0] != contrib.EntryWebSocket || len(step.parsed) != 2 ||
+		step.parsed[0].Transcript || !step.parsed[1].Transcript {
+		t.Fatalf("phases ran: body %v, request %+v", step.bodies, step.parsed)
 	}
 }
