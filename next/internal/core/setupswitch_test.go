@@ -1023,3 +1023,42 @@ func TestSwitchBackFromTheAddressCoreAlreadyHad(t *testing.T) {
 		t.Errorf("live listen %q, want %q", got, back.Address)
 	}
 }
+
+func TestSwitchWhenCoreHoldsThePortOnLoopbackOnly(t *testing.T) {
+	core := freeLoopbackAddr(t)
+	_, port, _ := net.SplitHostPort(core)
+	e := newSwitchEnvOn(t, ":"+port, core)
+	held, err := net.Listen("tcp", core)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	rep := e.mustSwitch()
+	if rep.Address != core {
+		t.Errorf("address %q, want %q: core keeps answering where it did", rep.Address, core)
+	}
+	var take *management.SwitchStep
+	for i, s := range rep.Steps {
+		if strings.HasPrefix(s.What, "answer on ") {
+			take = &rep.Steps[i]
+		}
+	}
+	if take == nil || take.Status != management.SwitchStepSkipped {
+		t.Fatalf("steps %v, want the answer step skipped", stepStatuses(rep))
+	}
+	if !slices.ContainsFunc(rep.Advice, func(a string) bool { return strings.Contains(a, `"listen": ":`+port+`"`) }) {
+		t.Errorf("advice %q does not say how to answer on every network address", rep.Advice)
+	}
+	for _, r := range rep.Import.Changed {
+		if strings.Contains(r.Why, "listen cannot change") {
+			t.Errorf("import row %+v says the listen cannot change, though the switch handles it", r)
+		}
+	}
+	back := e.mustSwitchBack()
+	if samePort(back.Address, core) {
+		t.Errorf("after switching back core answers on %s, want another port so CLIProxyAPI gets %s", back.Address, port)
+	}
+	if got := e.ln.Addrs(); len(got) != 1 || samePort(got[0], core) {
+		t.Errorf("core answers on %v, want one address off port %s", got, port)
+	}
+}
