@@ -998,6 +998,7 @@ func ErrorResponse(e *llm.Error) (int, []byte) {
 			}
 		}
 	}
+	e.QuotaReset(body)
 	e.Pluxy(body)
 	b, _ := json.Marshal(obj{"error": body})
 	return st, b

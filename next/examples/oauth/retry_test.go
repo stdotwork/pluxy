@@ -110,6 +110,6 @@ func TestAPIKeyLoginRetryOnlyWhenNotSent(t *testing.T) {
 func TestChatErrorStaysRetryable(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	_, err := chat(ctx, hangUpURL(t), "token", "model", false, false)
+	_, err := chat(ctx, hangUpURL(t), "token", "model", false)
 	wantLLMError(t, err, llm.CodeUnavailable, true)
 }

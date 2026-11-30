@@ -363,11 +363,15 @@ func (f clientFormat) writeError(w http.ResponseWriter, e *llm.Error) int {
 	case (status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable || status == 529) && e.RetryAfterMS > 0:
 		// Tell a rate-limited or overloaded client when to try again, in whole seconds rounded up
 		// (RFC 9110 section 10.2.3, RFC 6585 section 4).
-		w.Header().Set("Retry-After", strconv.FormatInt(int64(llm.WholeSeconds(time.Duration(e.RetryAfterMS)*time.Millisecond)/time.Second), 10))
+		w.Header().Set("Retry-After", retryAfter(e.RetryAfterMS))
 	}
 	w.WriteHeader(status)
 	_, _ = w.Write(body)
 	return status
+}
+
+func retryAfter(ms int64) string {
+	return strconv.FormatInt(int64(llm.WholeSeconds(time.Duration(ms)*time.Millisecond)/time.Second), 10)
 }
 
 func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat) {

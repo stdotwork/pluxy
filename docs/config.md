@@ -79,7 +79,7 @@ Core makes these folders in the config file's folder:
 
 | Folder | Mode | What it holds |
 | --- | --- | --- |
-| `credentials` | 0700, files 0600 | Accounts added by sign-in and their credentials, as plain `.json` files, not encrypted. Named by `credentials_dir`. |
+| `credentials` | 0700, files 0600 | Accounts added by sign-in and their credentials, as plain `.json` files, not encrypted. Named by `credentials_dir`. On Linux, macOS, the BSDs and Windows, the core that uses the folder holds its `.lock` file while it runs; a second core on the same folder does not start, and names the first one's process. |
 | `packages` | 0755 | Installed extension packages. Named by `packages.dir`. |
 | `packages/.settings` | 0700, files 0600 | Each extension's own settings, as `<publisher>/<name>.json`. They are not in `config.json`. |
 | `logs` | 0700, files 0600 | `main.log` and its rotations, request logs and error logs. |
@@ -176,9 +176,9 @@ is not used. Otherwise it takes the connection's address.
 | `transient_error_cooldown_ms` | whole number | `0` | Block time of an upstream that failed with a 5xx or timeout and sent no `Retry-After`. `0`: back off from 1 second to 1 minute, doubling. Above `0`: block that long. Below `0`: no block. |
 | `session_affinity` | object | on | `{"enabled": false}` turns it off. `ttl_ms` (default `3600000`) is how long a session stays on its account after its last request. |
 | `force_model_prefix` | bool | `false` | An account with a `prefix` serves its models only as `<prefix>/<model>` (a model named like the prefix is served under both names). |
-| `quota_response_mode` | string | `retryable` | When every account is out of quota until a reset more than 5 minutes away: `retryable` (429 with `Retry-After`) or `usage-limit` (the final usage-limit reply). |
+| `quota_response_mode` | string | `usage-limit` | Whether the client is told when quota returns, when every account for the request is out of quota until a reset the upstream named. `usage-limit`: the error says when, as `resets_at` (Unix seconds) and `reset_seconds`; with the reset more than 5 minutes away it is the final usage-limit reply, which tells the client to stop until then (see [What client replies carry](management-api.md#what-client-replies-carry)). `retryable`: the plain 429, without the reset. |
 | `explain` | bool | `true` | `false` leaves the `X-Pluxy-*` headers and the `pluxy` member of errors out of replies. The trace ID header stays. |
-| `timeouts` | object | `{"header_ms": 60000, "idle_ms": 300000, "total_ms": 600000}` | Upstream timeouts of every account: time to response headers, longest gap between body bytes, total time. `0` turns a limit off; a field left out keeps its default. Each is 0 to 30 days. An account's own `timeouts` win per field. |
+| `timeouts` | object | `{"header_ms": 60000, "idle_ms": 300000, "total_ms": 600000}` | Upstream timeouts of every account: time to response headers, longest gap between body bytes, total time. `0` turns a limit off; a field left out keeps its default. With a limit off, core still ends a call on which the extension has sent nothing for the longest of the limits it waits on, an off limit counting as one hour, plus a minute ([alive frames](protocol.md#alive-frames)). Each is 0 to 30 days. An account's own `timeouts` win per field. A request that is not streamed has no `header_ms` limit unless you set one, because the upstream sends its headers only after the whole answer (it keeps `total_ms`). A limit that fires before the first reply byte (no headers, or no body byte for `idle_ms`) moves the request to another account; after the first byte it ends the reply with an error. |
 | `chains` | object | none | Fallback chains by requested model name: a list of 1 to 8 steps `{"model": "...", "provider": "pluxy/claude", "accounts": ["id"]}`; `provider` and `accounts` are optional. A step names a model, never another chain, and no two steps are equal. |
 | `quota_refresh_ms` | whole number | `1800000` | How often `soonest-reset` reads every account's usage. `0`: no readings. |
 | `ignition` | object | off | Starts an account's next usage window right after the last one resets. See the next table. |
@@ -213,10 +213,10 @@ which only `extension` takes: `extension.accounts` needs `extension.manifest`, a
 | `accounts` | list of accounts | none | The accounts this extension serves. See [Accounts](#accounts). |
 | `idle_stop_ms` | whole number | `600000` | Stops the extension's program after this long without requests; the next request starts it. `0`: keeps it running. |
 | `drain_timeout_ms` | whole number | `600000` | Longest a replaced version may keep finishing its requests. |
-| `restart.backoff_ms` | whole number | `1000` | Wait before the first restart after a crash; it doubles with each crash in a row. |
-| `restart.max_backoff_ms` | whole number | `60000` | Most that wait grows to. |
-| `restart.quarantine_after` | whole number | `5` | Crashes in a row after which the extension is quarantined: its requests fail with a 503 until a reload starts it again. |
-| `restart.stable_ms` | whole number | `600000` | A program that ran this long before a crash starts a new crash count. |
+| `restart.backoff_ms` | whole number | `1000` | Wait before the first restart after a crash; it doubles with each further crash within `restart.stable_ms`. |
+| `restart.max_backoff_ms` | whole number | `60000` | Most that wait grows to. Also the wait before core tries to start a quarantined extension once more; that wait doubles after each such try that fails, up to `restart.stable_ms` or `restart.max_backoff_ms`, whichever is longer. |
+| `restart.quarantine_after` | whole number | `5` | Crashes within `restart.stable_ms` after which the extension is quarantined: its requests fail with a 503 until core tries to start it once more after a wait (see `restart.max_backoff_ms`), or a reload starts it again at once. A start that fails counts as a crash. A crash after such a try, before the program has run for `restart.stable_ms`, quarantines it again with the wait doubled. |
+| `restart.stable_ms` | whole number | `600000` | How long a crash counts toward `restart.quarantine_after`: crashes older than this are dropped from the count. A program that ran this long, up to a crash or an idle stop, starts a new count and ends the doubling of the quarantine wait. |
 | `model_alias` | list | none | Renames models for every sign-in account of the extension (not API-key accounts), after the account's own `model_alias`. Same entries as an account's. |
 | `excluded_models` | list of strings | none | Model name patterns no sign-in account of the extension serves, unless the account has its own `excluded_models`. |
 

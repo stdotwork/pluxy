@@ -54,12 +54,12 @@ jobs:
         os: ${{ fromJSON(vars.PLUXY_MACOS_CI == 'on' && '["windows-latest","macos-latest"]' || '["windows-latest"]') }}
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # The Rust tests start real cores with `go run`.
       - name: Set up Go
-        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: next/go.mod
           cache: true
@@ -324,13 +324,13 @@ jobs:
           - update
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # The tools, open and update shards' sessions start a test core with `go run ./e2e/panelcore`.
       - name: Set up Go
         if: matrix.shard == 'tools' || matrix.shard == 'open' || matrix.shard == 'update'
-        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: next/go.mod
           cache: true
@@ -359,7 +359,7 @@ jobs:
       # The cores the test package comes with are test releases built here with Go (package.ts).
       - name: Set up Go
         if: matrix.shard == 'package'
-        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: next/go.mod
           cache: true
@@ -424,11 +424,11 @@ jobs:
         os: ${{ fromJSON(vars.PLUXY_MACOS_CI == 'on' && '["windows-latest","macos-latest"]' || '["windows-latest"]') }}
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Set up Go
-        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: next/go.mod
           cache: true
@@ -460,7 +460,7 @@ jobs:
         run: bun native/dialogs.ts 2>&1 | tee "$RUNNER_TEMP/dialogs.log"
       - name: Keep the session's log
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dialogs-${{ matrix.os }}
           path: ${{ runner.temp }}/dialogs.log

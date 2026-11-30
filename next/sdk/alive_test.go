@@ -125,6 +125,47 @@ func TestAliveTimer(t *testing.T) {
 	}
 }
 
+func TestAliveWhenResponseHeadersArrive(t *testing.T) {
+	advance := fakeAliveClock(t)
+	w := &frameWriter{}
+	s := &Stream{w: w}
+	s.startAlive()
+	sink := &aliveSink{}
+	sink.set(s)
+
+	advance(time.Second)
+	sink.arrived()
+	if n := w.count(protocol.TypeAlive); n != 0 {
+		t.Fatalf("%d alive frames for body bytes a second after the start, want none", n)
+	}
+	sink.headersArrived()
+	if n := w.count(protocol.TypeAlive); n != 1 {
+		t.Fatalf("%d alive frames for the first response headers, want 1", n)
+	}
+	advance(time.Second)
+	sink.headersArrived()
+	if n := w.count(protocol.TypeAlive); n != 1 {
+		t.Fatalf("%d alive frames for later headers a second on, want still 1", n)
+	}
+	advance(aliveAfter)
+	sink.headersArrived()
+	if n := w.count(protocol.TypeAlive); n != 2 {
+		t.Fatalf("%d alive frames for headers after the interval, want 2", n)
+	}
+
+	w2 := &frameWriter{}
+	s2 := &Stream{w: w2}
+	s2.startAlive()
+	if err := s2.Start(llm.ResponseInfo{ID: "r"}); err != nil {
+		t.Fatal(err)
+	}
+	sink.set(s2)
+	sink.headersArrived()
+	if n := w2.count(protocol.TypeAlive); n != 0 {
+		t.Fatalf("%d alive frames for headers after an event, want none", n)
+	}
+}
+
 func TestAliveFromUpstreamBytes(t *testing.T) {
 	advance := fakeAliveClock(t)
 	next := make(chan struct{})
@@ -364,3 +405,39 @@ func (s *upgradedSession) Turn(ctx context.Context, c Call, out *Stream) error {
 }
 func (*upgradedSession) Interrupt(json.RawMessage) {}
 func (s *upgradedSession) Close()                  { s.body.Close() }
+
+type stubTransport func(*http.Request) (*http.Response, error)
+
+func (f stubTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func TestAliveIsSentAtResponseHeadersBeforeTheInterval(t *testing.T) {
+	fakeAliveClock(t)
+	w := &frameWriter{}
+	s := &Stream{w: w}
+	s.startAlive()
+	sink := &aliveSink{}
+	sink.set(s)
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	rt := aliveTransport{sink: sink, next: stubTransport(func(req *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Body: blockingBody{release: release}, Request: req}, nil
+	})}
+	req, _ := http.NewRequest(http.MethodGet, "http://upstream.test", nil)
+	resp, err := rt.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if n := w.count(protocol.TypeAlive); n != 1 {
+		t.Fatalf("%d alive frames when the headers arrived with no time passed and no body, want 1", n)
+	}
+}
+
+type blockingBody struct{ release chan struct{} }
+
+func (b blockingBody) Read([]byte) (int, error) {
+	<-b.release
+	return 0, io.EOF
+}
+
+func (blockingBody) Close() error { return nil }

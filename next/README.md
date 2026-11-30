@@ -20,6 +20,7 @@ module, `github.com/stdotwork/pluxy/next`. [docs/README.md](../docs/README.md) l
 | `archive/` | Extensions pluxy no longer ships ([README](archive/README.md)). |
 | `management/` | Management API types and client ([API](../docs/management-api.md)). |
 | `wirecase/` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names. |
+| `bounded/` | `bounded.ReadAll`, which reads a body up to a limit and reports a larger one. |
 | `secret/` | `secret.Value`, a key or token that never prints, logs or encodes as itself. |
 | `internal/` | Core's packages: `core`, `route`, `host`, `server`, `legacy`, `catalogue`, `cred`, `private`, `packages`, `panel`, `pages`, `logfile`, `usage`, `extconfig`. |
 | `ui/` | The UI kit and the web panel's browser build ([README](ui/README.md)). |

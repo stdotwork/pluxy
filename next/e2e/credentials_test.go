@@ -163,6 +163,7 @@ func TestLoginAndConcurrentRefresh(t *testing.T) {
 		t.Fatalf("credential file: %v, mode %v; want 0600", err, st.Mode().Perm())
 	}
 
+	time.Sleep(1200 * time.Millisecond)
 	release := srv.BlockRefresh()
 	defer release()
 	front := frontCore(t, base)

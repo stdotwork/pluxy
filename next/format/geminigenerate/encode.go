@@ -427,7 +427,11 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 	if err != nil {
 		return nil, nil, err
 	}
-	return rawjson.Merge(b, e.kept(req.Origin)), e.losses, nil
+	body := rawjson.Merge(b, e.kept(req.Origin))
+	if path, found := cloudStorageFileURI(body); found {
+		return nil, nil, invalid("%s: %s", path, cloudStorageRefused)
+	}
+	return body, e.losses, nil
 }
 
 func (e *encoder) functionCalling(tc *llm.ToolChoice, parallel *bool, names map[string]string) map[string]any {
@@ -560,6 +564,9 @@ func media(p llm.Part) (map[string]any, string) {
 		}
 		return map[string]any{"inlineData": map[string]any{"mimeType": mediaType, "data": data}}, ""
 	}
+	if cloudStorageURI(url) {
+		return nil, cloudStorageRefused
+	}
 	if url != "" && p.Origin != nil && p.Origin.Format == format {
 		return map[string]any{"fileData": map[string]any{"fileUri": url}}, ""
 	}
@@ -569,8 +576,6 @@ func media(p llm.Part) (map[string]any, string) {
 	return map[string]any{"fileData": map[string]any{"fileUri": url}}, ""
 }
 
-// A Cloud Storage (gs://) URI is refused because Vertex AI would read that object with the
-// account's own permissions on behalf of whoever holds the client key.
 func geminiFileURI(raw string) bool {
 	if strings.ContainsAny(raw, "?#") {
 		return false
