@@ -163,13 +163,22 @@ func (c *Core) checkAccounts(s *snapshot, accounts []route.Account) {
 				return
 			}
 			defer func() { <-k.sem }()
-			if !g.Acquire() {
+			cur, release := c.lease(a.Extension)
+			if cur == nil || cur.Fingerprint() != g.Fingerprint() {
+				if release != nil {
+					release()
+				}
+				k.mu.Lock()
+				if k.entries[a.ID] == e {
+					delete(k.entries, a.ID)
+				}
+				k.mu.Unlock()
 				return
 			}
 			ctx, cancel := context.WithTimeout(k.ctx, checkTimeout)
-			res, err := g.Check(ctx, call)
+			res, err := cur.Check(ctx, call)
 			cancel()
-			g.Release()
+			release()
 			if k.ctx.Err() != nil {
 				return
 			}

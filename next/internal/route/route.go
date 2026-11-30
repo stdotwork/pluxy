@@ -438,6 +438,10 @@ func (c *call) attempts() llm.Event {
 		served := r.served(c.ctx, eligible, creds, r.catalogFunc())
 		c.steps, c.chain = r.stepsFor(model)
 		c.capable, c.held = split(r.targets(c.steps, eligible, served))
+		if len(c.capable) == 0 && len(c.held) == 0 && r.refreshStopped(c.ctx, eligible, creds, r.catalogFunc()) {
+			served = r.served(c.ctx, eligible, creds, r.catalogFunc())
+			c.capable, c.held = split(r.targets(c.steps, eligible, served))
+		}
 	}
 	capable := c.capable
 	if len(capable) == 0 {

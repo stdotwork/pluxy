@@ -364,3 +364,27 @@ func TestAFreshWantWakesTheBlockCheckOnce(t *testing.T) {
 		t.Fatal("a want after the interval did not wake the block check")
 	}
 }
+
+func TestARequestForAModelMissingFromAStoppedProvidersDueListReadsItAgain(t *testing.T) {
+	h := newHarness(t, Config{}, extAccts("a", "x")...)
+	cat := newCountingCatalog()
+	h.r.UseCatalog(cat.read)
+	rs := &runningSet{on: map[string]bool{"x": true}}
+	h.r.UseRunning(rs.runs)
+	if got := h.listIDs("a"); !slices.Equal(got, []string{"m-a"}) {
+		t.Fatalf("first list = %v", got)
+	}
+	cat.ids["a"] = "added-upstream"
+	rs.on["x"] = false
+	if evs := h.run(h.req("added-upstream")); evs[len(evs)-1].Type != llm.EventError {
+		t.Fatalf("a request for a model missing from a fresh list = %+v, want refused", evs[len(evs)-1])
+	}
+	if got := cat.calls.Load(); got != 1 {
+		t.Fatalf("catalog reads after a request for a model missing from a fresh list = %d, want 1", got)
+	}
+	h.now = h.now.Add(catalogRefresh + catalogRefreshJitter)
+	h.runOK("added-upstream")
+	if got := cat.calls.Load(); got != 2 {
+		t.Fatalf("catalog reads = %d, want 2: the due list read once more for the request", got)
+	}
+}

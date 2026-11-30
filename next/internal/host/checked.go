@@ -13,6 +13,7 @@ type Stamp struct {
 	Size    int64  `json:"size"`
 	ModTime int64  `json:"mtime_ns"`
 	Inode   uint64 `json:"inode,omitempty"`
+	Changed int64  `json:"ctime_ns,omitempty"`
 }
 
 type Checked struct {
@@ -48,7 +49,8 @@ func stampFiles(manifestPath string, m *Manifest, ui, themes []string) ([]Stamp,
 		if err != nil {
 			return nil, err
 		}
-		stamps = append(stamps, Stamp{Path: p, Size: fi.Size(), ModTime: fi.ModTime().UnixNano(), Inode: inode(fi)})
+		inode, changed := fileIdentity(fi)
+		stamps = append(stamps, Stamp{Path: p, Size: fi.Size(), ModTime: fi.ModTime().UnixNano(), Inode: inode, Changed: changed})
 	}
 	return stamps, nil
 }
