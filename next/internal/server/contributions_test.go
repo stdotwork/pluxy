@@ -272,3 +272,44 @@ func TestAWebSocketTurnCarriesTheEditedBody(t *testing.T) {
 		t.Fatalf("phases ran: body %v, request %+v", step.bodies, step.parsed)
 	}
 }
+
+func TestAWebSocketTurnsRequestPhaseSeesTheWholeConversation(t *testing.T) {
+	step := &editStep{}
+	h, seen, _ := contributionsHandler(t, step)
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/v1/responses", &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer k"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.CloseNow()
+	for _, msg := range []string{
+		`{"type":"response.create","model":"m","input":[{"role":"user","content":[{"type":"input_text","text":"first-turn"}]}]}`,
+		`{"type":"response.create","model":"m","previous_response_id":"r1","input":[{"role":"user","content":[{"type":"input_text","text":"second-turn"}]}]}`,
+	} {
+		if err := c.Write(ctx, websocket.MessageText, []byte(msg)); err != nil {
+			t.Fatal(err)
+		}
+		for {
+			_, b, err := c.Read(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(b), `"response.completed"`) {
+				break
+			}
+		}
+	}
+	c.Close(websocket.StatusNormalClosure, "")
+	step.mu.Lock()
+	defer step.mu.Unlock()
+	if len(step.parsed) != 2 {
+		t.Fatalf("request phase ran %d times, want once per turn", len(step.parsed))
+	}
+	checked, sent := requestText(*step.parsed[1].LLM), requestText(seen.last(t))
+	if !strings.Contains(sent, "first-turn") || checked != sent {
+		t.Fatalf("the second turn's request phase saw %s, the extension got %s", checked, sent)
+	}
+}
