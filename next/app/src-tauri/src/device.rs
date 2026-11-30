@@ -1,3 +1,4 @@
+use crate::artifact::hex;
 #[cfg(native_stack)]
 pub use admission::main_window;
 pub use admission::{
@@ -939,10 +940,6 @@ fn content_type(file: &str) -> Option<&'static str> {
         "txt" => "text/plain; charset=utf-8",
         _ => return None,
     })
-}
-
-fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 fn regular(f: &fs::File) -> bool {

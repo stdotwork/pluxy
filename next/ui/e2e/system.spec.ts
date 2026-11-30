@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { goToId, openPanel, signIn, useCore } from "./support";
+import { goTo, goToId, openPanel, pageTitle, signIn, useCore } from "./support";
 
 test.setTimeout(300_000);
 const core = useCore();
@@ -16,11 +16,13 @@ const SHOTS = process.env.PANEL_SHOTS_DIR;
 
 const addresses = (page: Page) => page.getByRole("region", { name: "Addresses for other programs" });
 
-test("System shows the build, the served models and the addresses for other programs", async ({ page }) => {
+test("About shows the build, and Diagnostics the served models and the addresses for other programs", async ({
+  page,
+}) => {
   await openPanel(page, core);
   await signIn(page, core);
-  await goToId(page, "system");
-  await expect(page.locator('[data-part="page-title"]')).toHaveText("System");
+  await goTo(page, "About");
+  await expect(pageTitle(page)).toHaveText("About");
 
   const status = await core.mgmt<{ version: string; commit: string }>("GET", "/status");
   const about = page.getByRole("region", { name: "About" });
@@ -30,7 +32,11 @@ test("System shows the build, the served models and the addresses for other prog
   await expect(about).toContainText("Settings file");
   await expect(about).toContainText("pluxy is using it as it is saved.");
   await expect(about).toContainText(core.base);
+  await expect(page.getByRole("region", { name: "Models your tools can ask for" })).toBeHidden();
 
+  await goToId(page, "system");
+  await expect(pageTitle(page)).toHaveText("Diagnostics");
+  await expect(page.getByRole("region", { name: "About" })).toBeHidden();
   const models = page.getByRole("region", { name: "Models your tools can ask for" });
   const alpha = models.locator('[data-part="model-group"]').filter({ hasText: "test/alpha" });
   await expect(alpha.getByText("alpha-model", { exact: true })).toBeVisible();
@@ -55,7 +61,7 @@ test("System shows the build, the served models and the addresses for other prog
   ]);
   await expect(page.getByText("chatgpt_base_url")).toHaveCount(0);
   await addresses(page).getByRole("link", { name: "Tools", exact: true }).click();
-  await expect(page.locator('[data-part="page-title"]')).toHaveText("Tools");
+  await expect(pageTitle(page)).toHaveText("Tools");
 });
 
 test("Copy puts an address and a model's name on the clipboard", async ({ page, context }) => {
@@ -119,8 +125,9 @@ for (const theme of THEMES) {
           const control = Number.parseFloat(
             getComputedStyle(document.documentElement).getPropertyValue("--px-size-control"),
           );
-          const main = document.querySelector("main");
-          const small = [...document.querySelectorAll<HTMLElement>("main .btn, header .btn")]
+          const main =
+            document.querySelector('[data-part="settings"] .sm-body') ?? document.querySelector("main");
+          const small = [...document.querySelectorAll<HTMLElement>(".sm-body .btn, main .btn, header .btn")]
             .filter((b) => b.getBoundingClientRect().height > 0)
             .filter((b) => b.getBoundingClientRect().height < control - 0.5)
             .map((b) => `${b.textContent}: ${b.getBoundingClientRect().height} < ${control}`);

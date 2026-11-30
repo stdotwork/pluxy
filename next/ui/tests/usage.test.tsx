@@ -364,13 +364,14 @@ const at = (hash: string) => {
   return currentId(pages);
 };
 
-test("the shell opens the page an address names, ignoring its query, and a destination's first page for its name", () => {
+test("Requests and Usage are two places, and the old Activity addresses open them", () => {
   const had = (globalThis as { location?: unknown }).location;
   try {
-    expect(at("#/usage")).toBe("usage");
-    expect(at("#/usage?failed=1")).toBe("usage");
+    expect(at("#/requests")).toBe("usage");
+    expect(at("#/requests?failed=1")).toBe("usage");
     expect(at("#/activity")).toBe("usage");
     expect(at("#/activity?trace=abc")).toBe("usage");
+    expect(at("#/usage")).toBe("activity/usage");
     expect(at("#/activity/usage")).toBe("activity/usage");
     expect(at("#/activity/usage?account=acc_1")).toBe("activity/usage");
     expect(at("#/nowhere")).toBe("status");

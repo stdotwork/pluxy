@@ -84,7 +84,7 @@ fn ids(db: &Db) -> Vec<String> {
 fn own_root(dir: &Path) -> CopyRoot {
     CopyRoot {
         dir: dir.join("tmp"),
-        own: true,
+        unpruned: None,
     }
 }
 
@@ -100,15 +100,7 @@ fn names(root: &Path) -> Vec<String> {
     n
 }
 
-fn dead_pid() -> u32 {
-    #[cfg(not(any(windows, target_os = "macos")))]
-    {
-        let mut child = std::process::Command::new("true").spawn().unwrap();
-        let pid = child.id();
-        child.wait().unwrap();
-        pid
-    }
-    #[cfg(any(windows, target_os = "macos"))]
+fn some_pid() -> u32 {
     4_294_967_294
 }
 
@@ -116,18 +108,13 @@ fn stale_copy(root: &Path, name: &str) {
     fs::create_dir_all(root.join(name)).unwrap();
 }
 
-#[cfg(any(windows, target_os = "macos"))]
-type Held = pluxy_files::Lock;
-#[cfg(not(any(windows, target_os = "macos")))]
-struct Held;
-
 fn running_copy(root: &Path) -> (String, Held) {
     let name = "wal-1-0".to_string();
     fs::create_dir_all(root.join(&name)).unwrap();
     #[cfg(any(windows, target_os = "macos"))]
     let held = pluxy_files::create_locked(&lock_path(root, &name)).unwrap();
     #[cfg(not(any(windows, target_os = "macos")))]
-    let held = Held;
+    let held = pluxy_files::lock_dir(&root.join(&name)).unwrap().unwrap();
     (name, held)
 }
 
@@ -224,12 +211,19 @@ fn a_wal_with_changes_and_no_shm_is_read_from_a_private_copy_removed_when_closed
         let lock = lock_path(&root.dir, &copies[0]);
         assert_eq!(names(&root.dir).len(), 2, "{:?}", names(&root.dir));
         assert!(pluxy_files::take_lock(&lock).unwrap().is_none());
-        prune(&root.dir);
-        assert!(
-            root.dir.join(&copies[0]).is_dir(),
-            "an open copy was pruned"
-        );
     }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        assert_eq!(names(&root.dir).len(), 1, "{:?}", names(&root.dir));
+        assert!(pluxy_files::lock_dir(&root.dir.join(&copies[0]))
+            .unwrap()
+            .is_none());
+    }
+    prune(&root.dir);
+    assert!(
+        root.dir.join(&copies[0]).is_dir(),
+        "an open copy was pruned"
+    );
     for dir in [&root.dir, &root.dir.join(&copies[0])] {
         assert!(pluxy_files::is_private(dir).unwrap(), "{dir:?}");
         #[cfg(unix)]
@@ -255,9 +249,12 @@ fn the_copy_goes_to_the_tools_data_folder_when_there_is_one_and_else_to_the_temp
     let empty = copy_root();
     std::env::remove_var("PLUXY_TOOL_DATA_DIR");
     let unset = copy_root();
-    assert_eq!((set.dir, set.own), (tool.join("tmp"), true));
-    assert_eq!((empty.dir, empty.own), (std::env::temp_dir(), false));
-    assert_eq!((unset.dir, unset.own), (std::env::temp_dir(), false));
+    let own_temp = std::env::temp_dir().join(temp_folder_name());
+    assert_eq!((set.dir, set.unpruned), (tool.join("tmp"), None));
+    assert_eq!(empty.dir, own_temp);
+    assert_eq!(unset.dir, own_temp);
+    assert_eq!(unset.unpruned, Some(std::env::temp_dir()));
+    assert_ne!(own_temp, std::env::temp_dir());
 }
 
 #[test]
@@ -387,9 +384,9 @@ fn a_wal_shm_or_journal_that_is_not_a_regular_file_is_not_read() {
 }
 
 #[test]
-fn only_copies_left_by_processes_no_longer_running_are_pruned() {
+fn only_copies_nobody_holds_are_pruned() {
     let d = Dir::new("prune");
-    let dead = dead_pid();
+    let dead = some_pid();
     let own = format!("wal-{}-9", std::process::id());
     let stale = format!("wal-{dead}-0");
     stale_copy(&d, &stale);
@@ -414,9 +411,6 @@ fn only_copies_left_by_processes_no_longer_running_are_pruned() {
         .collect();
     kept.sort();
     let mut want = vec![running, "wal-x-0".into(), "wal-".into(), "other".into()];
-    if cfg!(target_os = "linux") {
-        want.push(own);
-    }
     want.sort();
     assert_eq!(kept, want);
 }
@@ -435,9 +429,7 @@ fn a_copy_is_made_past_folders_left_with_this_processs_pid() {
     let o = open(&db, &root).unwrap();
     assert_eq!(ids(&o), ["a", "b"]);
     drop(o);
-    if !cfg!(target_os = "linux") {
-        assert!(names(&root.dir).is_empty(), "{:?}", names(&root.dir));
-    }
+    assert!(names(&root.dir).is_empty(), "{:?}", names(&root.dir));
 }
 
 #[cfg(windows)]
@@ -469,12 +461,12 @@ fn on_windows_a_relative_path_is_refused_and_a_long_or_verbatim_one_opens() {
 }
 
 #[test]
-fn a_copy_prunes_stale_copies_only_in_the_tools_own_folder() {
+fn a_copy_prunes_stale_copies_in_its_folder_and_nothing_beside_it() {
     let d = Dir::new("prune-on-copy");
     let tool = Dir::new("prune-on-copy-tool");
     let db = d.join("live.db");
     wal_with_rows_in_the_wal(&db);
-    let dead = dead_pid();
+    let dead = some_pid();
     let own = own_root(&tool);
     stale_copy(&own.dir, &format!("wal-{dead}-0"));
     let (running, _held) = running_copy(&own.dir);
@@ -483,13 +475,20 @@ fn a_copy_prunes_stale_copies_only_in_the_tools_own_folder() {
     assert!(own.dir.join(running).exists());
     assert!(!own.dir.join(format!("wal-{dead}-0")).exists());
     drop(o);
-    let shared = CopyRoot {
-        dir: tool.join("shared"),
-        own: false,
+    let temp = Dir::new("prune-on-copy-temp");
+    stale_copy(&temp, &format!("wal-{dead}-0"));
+    fs::write(temp.join(format!("wal-{dead}-0")).join("important"), b"").unwrap();
+    let beside = CopyRoot {
+        dir: temp.join(temp_folder_name()),
+        unpruned: None,
     };
-    stale_copy(&shared.dir, &format!("wal-{dead}-0"));
-    drop(open(&db, &shared).unwrap());
-    assert!(shared.dir.join(format!("wal-{dead}-0")).exists());
+    drop(open(&db, &beside).unwrap());
+    assert!(
+        temp.join(format!("wal-{dead}-0"))
+            .join("important")
+            .exists(),
+        "a folder beside the copy folder was pruned"
+    );
 }
 
 #[test]
@@ -514,7 +513,7 @@ fn errors_name_no_path() {
     fs::write(&blocked, b"").unwrap();
     let root = CopyRoot {
         dir: blocked.join("tmp"),
-        own: true,
+        unpruned: None,
     };
     errors.push(open(&live, &root).err().unwrap());
     let locked = d.join("locked.db");
@@ -632,7 +631,7 @@ fn a_tmp_folder_that_is_a_link_is_refused_and_nothing_is_made_or_pruned_through_
     let elsewhere = Dir::new("tmp-link-elsewhere");
     let db = d.join("live.db");
     wal_with_rows_in_the_wal(&db);
-    let dead = dead_pid();
+    let dead = some_pid();
     stale_copy(&elsewhere, &format!("wal-{dead}-0"));
     let before = names(&elsewhere);
     make_link(&*elsewhere, tool.join("tmp")).unwrap();
@@ -750,12 +749,24 @@ fn a_fifo_or_link_in_place_of_the_database_is_caught_when_it_is_opened_and_never
 }
 
 #[test]
-fn prune_removes_only_directories_named_wal_pid_counter_of_a_stopped_process() {
+fn prune_removes_a_copy_whose_pid_is_live_again_when_its_lock_is_free() {
+    let d = Dir::new("prune-pid-reuse");
+    let name = format!("wal-{}-0", std::process::id());
+    stale_copy(&d, &name);
+    prune(&d);
+    assert!(
+        !d.join(&name).exists(),
+        "a stale copy stayed because its pid is live again"
+    );
+}
+
+#[test]
+fn prune_removes_only_unheld_directories_named_wal_pid_counter() {
     if !links_allowed() {
         return;
     }
     let d = Dir::new("prune-names");
-    let dead = dead_pid();
+    let dead = some_pid();
     let gone = format!("wal-{dead}-0");
     stale_copy(&d, &gone);
     let kept = [
@@ -773,7 +784,7 @@ fn prune_removes_only_directories_named_wal_pid_counter_of_a_stopped_process() {
     fs::write(d.join(format!("wal-{dead}-2")), b"").unwrap();
     make_link(&*d, d.join(format!("wal-{dead}-3"))).unwrap();
     prune(&d);
-    assert!(!d.join(&gone).exists(), "the stopped process's copy stayed");
+    assert!(!d.join(&gone).exists(), "an unheld copy stayed");
     for n in &kept {
         assert!(d.join(n).exists(), "{n} was removed");
     }
@@ -787,11 +798,132 @@ fn prune_removes_only_directories_named_wal_pid_counter_of_a_stopped_process() {
     );
 }
 
+#[cfg(not(any(windows, target_os = "macos")))]
+#[test]
+fn a_copy_whose_folder_lock_is_held_is_never_pruned_and_one_whose_lock_is_free_is() {
+    let d = Dir::new("prune-locks");
+    let name = format!("wal-{}-0", some_pid());
+    fs::create_dir(d.join(&name)).unwrap();
+    let held = pluxy_files::lock_dir(&d.join(&name)).unwrap().unwrap();
+    prune(&d);
+    assert!(
+        d.join(&name).is_dir(),
+        "a copy whose lock is held was pruned"
+    );
+    drop(held);
+    prune(&d);
+    assert!(names(&d).is_empty(), "{:?}", names(&d));
+    fs::write(d.join("wal-7-1.lock"), b"").unwrap();
+    prune(&d);
+    assert_eq!(
+        names(&d),
+        ["wal-7-1.lock"],
+        "a file nobody locks was removed"
+    );
+}
+
+#[test]
+fn copies_made_while_another_thread_prunes_are_never_removed_under_their_holder() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let d = Dir::new("prune-race");
+    let root = d.to_path_buf();
+    let stop = std::sync::Arc::new(AtomicBool::new(false));
+    let pruner = {
+        let (root, stop) = (root.clone(), stop.clone());
+        std::thread::spawn(move || {
+            while !stop.load(Ordering::SeqCst) {
+                prune(&root);
+            }
+        })
+    };
+    let mut held = Vec::new();
+    for round in 0..400 {
+        let copy = new_copy(&root).unwrap();
+        assert!(copy.dir.is_dir(), "round {round}: a new copy was pruned");
+        held.push(copy);
+        if held.len() > 8 {
+            held.remove(0);
+        }
+        for copy in &held {
+            assert!(copy.dir.is_dir(), "round {round}: a held copy was pruned");
+        }
+    }
+    stop.store(true, Ordering::SeqCst);
+    pruner.join().unwrap();
+    drop(held);
+    prune(&root);
+    assert!(names(&d).is_empty(), "{:?}", names(&d));
+}
+
+#[test]
+fn a_copy_folder_that_is_a_link_is_refused_and_never_pruned_through_however_it_is_spelled() {
+    if !links_allowed() {
+        return;
+    }
+    let d = Dir::new("shared-link");
+    let elsewhere = Dir::new("shared-link-elsewhere");
+    let db = d.join("live.db");
+    wal_with_rows_in_the_wal(&db);
+    stale_copy(&elsewhere, &format!("wal-{}-0", some_pid()));
+    make_link(&*elsewhere, d.join("shared")).unwrap();
+    let before = names(&elsewhere);
+    for spelled in ["shared", "shared/"] {
+        let root = CopyRoot {
+            dir: d.join(spelled),
+            unpruned: None,
+        };
+        assert!(
+            matches!(open(&db, &root), Err(Error::Copy(_))),
+            "{spelled:?}"
+        );
+        assert!(
+            names(&elsewhere).contains(&format!("wal-{}-0", some_pid())),
+            "the link's target lost a folder through {spelled:?}: {before:?} -> {:?}",
+            names(&elsewhere)
+        );
+    }
+}
+
+#[test]
+fn a_temporary_copy_folder_someone_else_put_in_the_way_does_not_stop_the_copy() {
+    let d = Dir::new("in-the-way");
+    let db = d.join("live.db");
+    wal_with_rows_in_the_wal(&db);
+    let shared = Dir::new("in-the-way-shared");
+    let file = shared.join("a-file");
+    fs::write(&file, b"").unwrap();
+    let mut in_the_way = vec![file];
+    if links_allowed() {
+        let elsewhere = Dir::new("in-the-way-elsewhere");
+        make_link(&*elsewhere, shared.join("a-link")).unwrap();
+        in_the_way.push(shared.join("a-link"));
+    }
+    for blocked in in_the_way {
+        let root = CopyRoot {
+            dir: blocked.clone(),
+            unpruned: Some(shared.to_path_buf()),
+        };
+        let o = open(&db, &root).unwrap_or_else(|e| panic!("{blocked:?}: {e}"));
+        assert_eq!(ids(&o), ["a", "b"]);
+        assert!(
+            names(&shared).iter().any(|n| is_copy_name(n)),
+            "the copy is not in the shared folder: {:?}",
+            names(&shared)
+        );
+        drop(o);
+        assert!(
+            !names(&shared).iter().any(|n| is_copy_name(n)),
+            "the copy outlived its database: {:?}",
+            names(&shared)
+        );
+    }
+}
+
 #[cfg(any(windows, target_os = "macos"))]
 #[test]
 fn a_copy_whose_lock_is_held_is_never_pruned_and_one_whose_lock_is_free_is() {
     let d = Dir::new("prune-locks");
-    let name = format!("wal-{}-0", dead_pid());
+    let name = format!("wal-{}-0", some_pid());
     let lock = lock_path(&d, &name);
     let held = pluxy_files::create_locked(&lock).unwrap();
     fs::create_dir(d.join(&name)).unwrap();
@@ -817,7 +949,7 @@ fn a_tmp_folder_that_is_a_junction_is_refused() {
     let elsewhere = Dir::new("tmp-junction-elsewhere");
     let db = d.join("live.db");
     wal_with_rows_in_the_wal(&db);
-    stale_copy(&elsewhere, &format!("wal-{}-0", dead_pid()));
+    stale_copy(&elsewhere, &format!("wal-{}-0", some_pid()));
     let before = names(&elsewhere);
     let out = std::process::Command::new("cmd")
         .args(["/C", "mklink", "/J"])

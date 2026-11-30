@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { goTo, openAccount, openPanel, signIn, useCore } from "./support";
+import { goTo, openAccount, openPanel, pageTitle, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -47,7 +47,13 @@ const event = (n: number) => ({
   tokens: { total_tokens: 1000 * n },
 });
 
-for (const navLayout of ["sidebar", "rail", "top"]) {
+const NAV_LAYOUTS: [string, string][] = [
+  ["sidebar", "sidebar"],
+  ["rail", "rail"],
+  ["top", "sidebar"],
+];
+
+for (const [navLayout, shownFrame] of NAV_LAYOUTS) {
   test(`a long table keeps its header in view under the ${navLayout} navigation`, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 600 });
     await errorLogsAre(page, 25);
@@ -58,7 +64,7 @@ for (const navLayout of ["sidebar", "rail", "top"]) {
       .getByRole("radiogroup", { name: "Navigation" })
       .getByRole("radio", { name: navLayout, exact: false })
       .check();
-    await expect(page.locator('[data-part="shell"]')).toHaveAttribute("data-frame", navLayout);
+    await expect(page.locator('[data-part="shell"]')).toHaveAttribute("data-frame", shownFrame);
     await goTo(page, "Logs");
     await page.getByRole("tab", { name: "Failed requests", exact: true }).click();
     const rows = page.locator('[data-part="list"] tbody tr');
@@ -104,7 +110,7 @@ test("numbers line up: digits of one width, and a numeric column set against the
   await expect(cell).toContainText("7");
   expect(await cell.evaluate(style)).toEqual(["end", "tabular-nums"]);
   expect((await table.locator("thead th").nth(0).evaluate(style))[0]).toBe("start");
-  expect((await page.locator('[data-part="page-title"]').evaluate(style))[1]).toBe("tabular-nums");
+  expect((await pageTitle(page).evaluate(style))[1]).toBe("tabular-nums");
 });
 
 async function openOwnAccount(page: Page, id: string) {
@@ -307,13 +313,13 @@ test("Requests: no request leads to a tool, filters with no match can be cleared
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("trace-2");
   await expect(row.getByRole("button", { expanded: true })).toBeVisible();
 
-  await page.goto(`${core.base}/panel/#/usage?model=no-such-model`);
+  await page.goto(`${core.base}/panel/#/requests?model=no-such-model`);
   const empty = page.getByRole("main").locator('[data-part="empty"]');
   await expect(empty).toHaveAttribute("data-variant", "filter");
   await expect(empty).toContainText("No requests match.");
   await empty.getByRole("button", { name: "Clear filters", exact: true }).click();
   await expect(rows).toHaveCount(2);
-  expect(new URL(page.url()).hash).toBe("#/usage");
+  expect(new URL(page.url()).hash).toBe("#/requests");
 
   await page.unroute("**/v0/management/usage/events?*");
   await page.route("**/v0/management/usage/events?*", (route) =>

@@ -1,4 +1,5 @@
 use pluxy_program::Error;
+use pluxy_secret::Secret;
 use pluxy_transactions::{merge_value, Json, Merge};
 use serde_json::{json, Map, Value};
 
@@ -11,7 +12,7 @@ pub const PROVIDER: &str = "cliproxyapi";
 
 pub struct Settings {
     pub base_url: String,
-    pub key: String,
+    pub key: Secret,
     pub model: String,
 }
 
@@ -114,7 +115,7 @@ pub fn base_url_of(base: &str) -> String {
 pub fn apply_config(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
     let mut m = config_object(before)?;
     m.insert("baseUrl".into(), json!(s.base_url));
-    m.insert("apiKey".into(), json!(s.key));
+    m.insert("apiKey".into(), json!(s.key.expose()));
     Json::render(&Value::Object(m))
 }
 
@@ -213,6 +214,7 @@ pub struct PiMerge;
 impl Merge for PiMerge {
     fn merge(
         &self,
+        _target: usize,
         original: Option<&[u8]>,
         applied: Option<&[u8]>,
         current: Option<&[u8]>,

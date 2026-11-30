@@ -1,5 +1,6 @@
 use crate::yaml::{edit, parse};
 use pluxy_program::Error;
+use pluxy_secret::Secret;
 use serde_json::{json, Map, Value};
 
 pub const PROVIDER: &str = "pluxy";
@@ -9,7 +10,7 @@ pub const DISCOVERY: &str = "openai-models-list";
 
 pub struct Settings {
     pub base_url: String,
-    pub key: String,
+    pub key: Secret,
     pub model: String,
 }
 
@@ -90,7 +91,7 @@ pub fn apply_models(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Erro
     let mut want = cur.clone();
     let p = child(child(&mut want, "providers"), PROVIDER);
     p["baseUrl"] = json!(s.base_url);
-    p["apiKey"] = json!(s.key);
+    p["apiKey"] = json!(s.key.expose());
     p["api"] = json!(API);
     child(p, "discovery")["type"] = json!(DISCOVERY);
     edit(before, &cur, &want)

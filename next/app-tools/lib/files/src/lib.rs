@@ -49,8 +49,10 @@ pub fn create_private_dir(path: &Path) -> io::Result<()> {
     imp::create_private_dir(path)
 }
 
-pub fn create_private_dir_all(path: &Path) -> io::Result<()> {
-    imp::create_private_dir_all(path)
+/// Makes the folder and the parents it lacks, with mode 0700 on Unix. On Windows they take up their
+/// parent's access list: nothing makes them private to the account.
+pub fn create_dir_all_private_on_unix(path: &Path) -> io::Result<()> {
+    imp::create_dir_all_private_on_unix(path)
 }
 
 /// On Windows, in a folder whose inherited entries deny OWNER RIGHTS the right to change an access
@@ -174,6 +176,19 @@ pub fn take_lock(path: &Path) -> io::Result<Option<Lock>> {
     imp::take_lock(path)
 }
 
+#[cfg(all(unix, not(target_os = "macos")))]
+pub struct DirLock {
+    _folder: File,
+}
+
+/// Locks the folder itself: `Ok(None)` when another holder has it, when another user owns it, or
+/// when `path` no longer names the folder that was opened, so the lock is never on a folder that
+/// was removed or swapped.
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn lock_dir(path: &Path) -> io::Result<Option<DirLock>> {
+    imp::lock_dir(path)
+}
+
 pub fn executable(path: &Path) -> bool {
     let Ok(m) = fs::metadata(path) else {
         return false;
@@ -247,7 +262,7 @@ mod imp {
         fs::DirBuilder::new().mode(0o700).create(path)
     }
 
-    pub fn create_private_dir_all(path: &Path) -> io::Result<()> {
+    pub fn create_dir_all_private_on_unix(path: &Path) -> io::Result<()> {
         fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
@@ -310,6 +325,46 @@ mod imp {
     pub fn is_private(path: &Path) -> io::Result<bool> {
         let m = fs::symlink_metadata(path)?;
         Ok(m.uid() == unsafe { libc::geteuid() } && m.permissions().mode() & 0o077 == 0)
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn lock_dir(path: &Path) -> io::Result<Option<DirLock>> {
+        use std::os::fd::AsRawFd;
+        let folder = match fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+            .open(path)
+        {
+            Ok(f) => f,
+            Err(e)
+                if matches!(
+                    e.raw_os_error(),
+                    Some(libc::ENOENT | libc::ENOTDIR | libc::ELOOP)
+                ) =>
+            {
+                return Ok(None)
+            }
+            Err(e) => return Err(e),
+        };
+        if unsafe { libc::flock(folder.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+            let e = io::Error::last_os_error();
+            return if e.raw_os_error() == Some(libc::EWOULDBLOCK) {
+                Ok(None)
+            } else {
+                Err(e)
+            };
+        }
+        let held = folder.metadata()?;
+        match fs::symlink_metadata(path) {
+            Ok(named)
+                if named.dev() == held.dev()
+                    && named.ino() == held.ino()
+                    && held.uid() == unsafe { libc::geteuid() } =>
+            {
+                Ok(Some(DirLock { _folder: folder }))
+            }
+            _ => Ok(None),
+        }
     }
 
     #[cfg(target_os = "macos")]
@@ -501,7 +556,7 @@ mod imp {
     }
 
     /// On Windows a new folder inherits its parent's access list
-    pub fn create_private_dir_all(path: &Path) -> io::Result<()> {
+    pub fn create_dir_all_private_on_unix(path: &Path) -> io::Result<()> {
         fs::create_dir_all(path)
     }
 

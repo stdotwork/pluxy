@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { DESTINATIONS, destinationHome, place } from "../../ui/kit/destinations";
+import { buildNav, routeOf } from "../../ui/kit/nav";
 import { corePages } from "../../ui/kit/pages/core";
 import { agentPages, toolAction } from "../src/agentPages";
 import type { DeviceCatalog, DevicePackage } from "../src/device";
@@ -359,23 +359,29 @@ describe("the window's pages", () => {
   });
   const pages = [...corePages({ general: { signOut: false }, ...hooks }), ...agents];
 
-  test("the navigation has five entries, and no tool page is one of them or a topic", () => {
-    expect(DESTINATIONS).toEqual(["home", "accounts", "activity", "tools", "settings"]);
-    for (const dest of DESTINATIONS) expect(destinationHome(pages, dest)).toBeDefined();
-    expect(destinationHome(pages, "tools")?.id).toBe("tools");
-    const tools = place(pages, "tools");
-    expect(tools?.topics).toEqual([]);
-    for (const a of agents)
-      expect(tools?.topics.flatMap((g) => g.pages.map((p) => p.id))).not.toContain(a.id);
+  test("the navigation has the six places, and no tool page is one of them or a view", () => {
+    const nav = buildNav(pages);
+    expect(nav.places.map((p) => p.place)).toEqual([
+      "home",
+      "accounts",
+      "usage",
+      "requests",
+      "tools",
+      "extensions",
+    ]);
+    expect(nav.places.find((p) => p.place === "tools")?.page.id).toBe("tools");
+    const views = nav.places.flatMap((p) => p.views.map((v) => v.page.id));
+    for (const a of agents) expect(views).not.toContain(a.id);
+    expect(nav.sections.flatMap((s) => s.views.map((v) => v.page.id))).not.toContain("claude-code");
   });
 
-  test("all eight tool pages open as Tools / {Tool}, whatever GET /setup said", () => {
+  test("all eight tool pages open under Tools, whatever GET /setup said", () => {
     expect(agents).toHaveLength(8);
+    const nav = buildNav(pages);
     for (const a of agents) {
       expect(pages.filter((p) => p.id === a.id)).toHaveLength(1);
-      const at = place(pages, a.id);
-      expect(at?.above.map((p) => p.id)).toEqual(["tools"]);
-      expect(at?.dest).toBe("tools");
+      const at = routeOf(nav, `#/${a.id}`);
+      expect(at?.kind === "under" && [at.place.place, at.page.id]).toEqual(["tools", a.id]);
     }
   });
 

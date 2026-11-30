@@ -64,9 +64,7 @@ test("requests keep object-like model names and nanosecond timestamps", async ({
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Requests");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Activity: Requests", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Requests", exact: true })).toBeVisible();
 
   const rows = page.locator('[data-page="usage"] [data-part="request-row"]');
   await expect(rows).toHaveCount(events.length);
