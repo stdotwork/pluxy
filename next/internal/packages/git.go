@@ -176,8 +176,11 @@ func runGit(ctx context.Context, git, protocols string, args ...string) (string,
 
 func redactGit(msg, loc string) string {
 	msg = strings.ReplaceAll(msg, loc, redactAnyURL(loc))
-	msg = urlQuery.ReplaceAllString(msg, "?redacted")
 	u, err := url.Parse(loc)
+	if err == nil && u.RawQuery != "" {
+		msg = strings.ReplaceAll(msg, "?"+u.RawQuery, "?redacted")
+	}
+	msg = urlQuery.ReplaceAllString(msg, "?redacted")
 	if err != nil || u.User == nil {
 		return msg
 	}
