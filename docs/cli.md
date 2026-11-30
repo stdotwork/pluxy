@@ -150,7 +150,9 @@ changes nothing.
 
 Core's state: config versions, extensions, build, and each package rule with how often it ran,
 matched, refused a request and ran past its package's time budget, and whether core has paused the
-package's rules after repeated overruns.
+package's rules after repeated overruns. Each program hook follows: its phase and mode, how often it
+was called, refused, ran past its budget, found no free connection in time, failed and, for a reply
+tap, dropped events, its p50 and p99 time, and whether its breaker is open.
 
 ### `pluxy reload`
 
