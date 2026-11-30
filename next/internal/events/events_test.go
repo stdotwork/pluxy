@@ -78,6 +78,23 @@ func TestNoSubscriberMeansNothingIsBuilt(t *testing.T) {
 	}
 }
 
+func TestDisconnectEndsTheStreamsButNotTheBus(t *testing.T) {
+	b := New()
+	s := b.Subscribe(nil)
+	b.Disconnect()
+	if _, ok := <-s.Events(); ok {
+		t.Fatal("subscription still open after a disconnect")
+	}
+	s.Close()
+	again := b.Subscribe(nil)
+	if err := b.Publish("x", struct{}{}); err != nil {
+		t.Fatal(err)
+	}
+	if ev := next(t, again); ev.Type != "x" {
+		t.Fatalf("event after reconnecting = %+v", ev)
+	}
+}
+
 func TestCloseEndsEverySubscription(t *testing.T) {
 	b := New()
 	s := b.Subscribe(nil)

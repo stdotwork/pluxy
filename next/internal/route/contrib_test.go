@@ -72,3 +72,28 @@ func TestEveryAccountSkippedEndsWithTheRefusal(t *testing.T) {
 		t.Fatalf("event %+v, want an error", ev)
 	}
 }
+
+func TestASkippedAccountDoesNotSpendTheRequestsBudgets(t *testing.T) {
+	for _, cfg := range []Config{{MaxAccounts: 1}, {MaxAttempts: 1}} {
+		var served []string
+		attempt := func(_ context.Context, _ string, a protocol.Account, _ llm.Request) Stream {
+			served = append(served, a.ID)
+			return &fakeStream{events: ok()}
+		}
+		models := []ModelEntry{{Name: "m"}}
+		r, err := New(cfg, []Account{{ID: "first", Priority: 2, Models: models}, {ID: "second", Priority: 1, Models: models}}, attempt, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.UseContributions(contrib.New(contrib.Steps{Attempt: []contrib.AttemptStep{&skipAccount{account: "first"}}}))
+		s := r.Generate(context.Background(), Request{LLM: llm.Request{Model: "m"}})
+		ev := s.Next()
+		for !ev.Terminal() {
+			ev = s.Next()
+		}
+		s.Close()
+		if ev.Type == llm.EventError || len(served) != 1 || served[0] != "second" {
+			t.Errorf("config %+v: served %v, last event %+v", cfg, served, ev)
+		}
+	}
+}

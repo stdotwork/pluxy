@@ -81,10 +81,17 @@ func (b *Bus) Subscribe(types []string) *Subscription {
 func (b *Bus) Close() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.closed {
-		return
-	}
 	b.closed = true
+	b.endAll()
+}
+
+func (b *Bus) Disconnect() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.endAll()
+}
+
+func (b *Bus) endAll() {
 	for s := range b.subs {
 		close(s.c)
 	}

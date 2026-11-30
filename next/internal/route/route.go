@@ -530,6 +530,7 @@ func (c *call) attempts() llm.Event {
 			if !ok {
 				continue
 			}
+			usedBefore := used[a.ID]
 			attempts++
 			tried[t.key()], used[a.ID] = true, true
 			ev, started := c.try(t, seq)
@@ -542,12 +543,16 @@ func (c *call) attempts() llm.Event {
 			if c.req.AttemptFailed != nil {
 				c.req.AttemptFailed(failed)
 			}
-			if rounded && (last.Code == llm.CodeRateLimit || last.Code == llm.CodeQuota) {
-				limited[a.ID] = r.now()
-			}
 			if c.skipped {
 				c.skipped = false
+				attempts--
+				if !usedBefore {
+					delete(used, a.ID)
+				}
 				continue
+			}
+			if rounded && (last.Code == llm.CodeRateLimit || last.Code == llm.CodeQuota) {
+				limited[a.ID] = r.now()
 			}
 			if c.fresh {
 				c.fresh = false
