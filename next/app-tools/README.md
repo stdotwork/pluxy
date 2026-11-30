@@ -5,7 +5,7 @@ folder is a Cargo workspace of its own (its own `Cargo.lock`) and is never linke
 
 - Setup tools: `claude-code`, `codex`, `claude-desktop`, `opencode`, `omp-setup`, `grok-setup`, `hermes-setup`, `pi-setup`.
 - Session, launch, usage and WSL tools: `execution`, `codex-sessions`, `agent-usage` ([README](agent-usage/README.md)), `usage-*`, `wsl`.
-- Shared libraries in `lib/`: `files`, `program`, `transactions`, `usage`, `sqlite-ro`, `pi-sessions`, `secret`.
+- Shared libraries in `lib/`: `files`, `program`, `transactions`, `usage`, `sqlite-ro`, `pi-sessions`, `secret`, `setup`.
 
 Each tool's manifest is its `pluxy-extension.json`. The contract between the app and a tool is
 defined by the app's native side (see [`../app/app-host/README.md`](../app/app-host/README.md)).

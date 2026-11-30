@@ -140,7 +140,7 @@ jobs:
                 run[next-app-tools-platforms]=true ;;
             esac
             case $path in
-              next/app-tools/wsl/* | next/app-tools/lib/program/* | next/app-tools/lib/transactions/* | next/app-tools/lib/files/* | next/app-tools/Cargo.toml | next/app-tools/Cargo.lock | next/app-tools/claude-code/* | next/app-tools/lib/secret/* | next/app/src-tauri/src/environments*.rs | next/app/src-tauri/src/*wsl* | \
+              next/app-tools/wsl/* | next/app-tools/lib/program/* | next/app-tools/lib/transactions/* | next/app-tools/lib/files/* | next/app-tools/Cargo.toml | next/app-tools/Cargo.lock | next/app-tools/claude-code/* | next/app-tools/lib/secret/* | next/app-tools/lib/setup/* | next/app/src-tauri/src/environments*.rs | next/app/src-tauri/src/*wsl* | \
                 next/app/src-tauri/src/program.rs | next/app/src-tauri/src/program_tests.rs | \
                 next/app/src-tauri/src/spawn.rs | next/app/src-tauri/src/vault.rs | \
                 next/app/src-tauri/src/vault_windows.rs | next/app/src-tauri/src/owned/mod.rs | \

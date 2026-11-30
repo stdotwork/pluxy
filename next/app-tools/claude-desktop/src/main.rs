@@ -2,8 +2,9 @@ mod files;
 
 use files::{Checked, File, Settings, PROFILE_ID};
 use pluxy_program::{run, Call, Error, Handler};
+use pluxy_setup::{pinned_read, targets};
 use pluxy_transactions::{
-    backup_call, data_dir, json_leaves, sha256_of, Pin, Selection, Target, Transactions,
+    backup_call, data_dir, json_leaves, Pin, Selection, Target, Transactions,
 };
 use serde_json::{json, Value};
 use std::ffi::OsString;
@@ -79,14 +80,10 @@ fn paths() -> [String; 3] {
     ]
 }
 
-fn three<T>(input: &Value, f: fn(&Value) -> Result<T, Error>) -> Result<[T; 3], Error> {
-    match input["targets"].as_array().map(Vec::as_slice) {
-        Some([d, p, m]) => Ok([f(d)?, f(p)?, f(m)?]),
-        _ => Err(Error::invalid_request(
-            "targets holds claude_desktop_config.json, the gateway profile and configLibrary/_meta.json",
-        )),
-    }
-}
+const CHANGED: &str = "a configuration file";
+
+const TARGETS: &str =
+    "targets holds claude_desktop_config.json, the gateway profile and configLibrary/_meta.json";
 
 fn default_selections(os: &str, var: Var) -> Result<[Selection; 3], Error> {
     let dir = threep_in(os, var)?;
@@ -105,7 +102,7 @@ fn default_selections(os: &str, var: Var) -> Result<[Selection; 3], Error> {
 fn selections(input: &Value) -> Result<[Selection; 3], Error> {
     match input.get("targets") {
         None => default_selections(std::env::consts::OS, &|k| std::env::var_os(k)),
-        Some(_) => three(input, Selection::from_json),
+        Some(_) => targets::<_, 3>(input, TARGETS, Selection::from_json),
     }
 }
 
@@ -117,22 +114,6 @@ fn settings_of(files: &[Option<Vec<u8>>; 3], base_url: Option<&str>) -> Value {
         base_url,
     )
     .unwrap_or_else(|e| json!({"state": "refused", "reason": e.message}))
-}
-
-type Read = (Value, [Option<Vec<u8>>; 3]);
-
-fn pinned_read(mut read: impl FnMut() -> Result<Read, Error>) -> Result<Read, Error> {
-    for _ in 0..2 {
-        let (v, bytes) = read()?;
-        let same =
-            (0..3).all(|i| v["targets"][i]["sha256"] == json!(sha256_of(bytes[i].as_deref())));
-        if same {
-            return Ok((v, bytes));
-        }
-    }
-    Err(Error::unavailable(
-        "a configuration file changed while it was read: read it again",
-    ))
 }
 
 fn make_library(library: &Path) -> std::io::Result<()> {
@@ -185,7 +166,7 @@ impl Handler for ClaudeDesktop {
             "preview" => {
                 let sels = selections(input)?;
                 let tx = Transactions::new(call, data_dir()?);
-                let (mut v, bytes) = pinned_read(|| {
+                let (mut v, bytes) = pinned_read(CHANGED, || {
                     let v = tx.preview(SET, &sels)?;
                     let mut bytes: [Option<Vec<u8>>; 3] = Default::default();
                     for (b, sel) in bytes.iter_mut().zip(&sels) {
@@ -206,7 +187,7 @@ impl Handler for ClaudeDesktop {
                 Ok(json!({"created": true, "folder": library}))
             }
             "apply" => {
-                let pins = three(input, Pin::from_json)?;
+                let pins = targets::<_, 3>(input, TARGETS, Pin::from_json)?;
                 let key = input["key"]
                     .as_str()
                     .and_then(|r| call.secrets.get(r))
@@ -225,13 +206,13 @@ impl Handler for ClaudeDesktop {
             }
             "clear" => Transactions::new(call, data_dir()?).clear(
                 SET,
-                &three(input, Pin::from_json)?,
+                &targets::<_, 3>(input, TARGETS, Pin::from_json)?,
                 &Checked,
                 &mut |_| {},
             ),
             "restore" => Transactions::new(call, data_dir()?).restore(
                 SET,
-                &three(input, Pin::from_json)?,
+                &targets::<_, 3>(input, TARGETS, Pin::from_json)?,
                 &mut |_| {},
             ),
             "status" => Transactions::new(call, data_dir()?).status(),

@@ -1,5 +1,6 @@
 use crate::adapter::{self, State};
 use crate::pi::{self, PiMerge, Settings};
+use pluxy_setup::pinned_read;
 use pluxy_transactions::{hook, Merge, Selection, Step, Transactions};
 use std::path::{Path, PathBuf};
 
@@ -546,7 +547,7 @@ fn a_preview_reads_again_once_when_a_file_changed_between_its_reads() {
         ]})
     };
     let mut n = 0;
-    let (_, [a, _]) = crate::pinned_read(|| {
+    let (_, [a, _]) = pinned_read(crate::CHANGED, || {
         n += 1;
         let bytes = if n == 1 {
             b"other".to_vec()
@@ -557,7 +558,7 @@ fn a_preview_reads_again_once_when_a_file_changed_between_its_reads() {
     })
     .unwrap();
     assert_eq!(a.as_deref(), Some(&b"now"[..]));
-    let e = crate::pinned_read(|| {
+    let e = pinned_read(crate::CHANGED, || {
         Ok((
             pinned(b"x", b"s"),
             [Some(b"y".to_vec()), Some(b"s".to_vec())],
