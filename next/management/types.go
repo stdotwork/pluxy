@@ -502,8 +502,57 @@ type SetupImport struct {
 	Config     string           `json:"config"`
 	AuthDir    string           `json:"auth_dir"`
 	Accounts   int              `json:"accounts"`
+	Address    string           `json:"address,omitempty"`
+	Running    *SetupRunning    `json:"running,omitempty"`
 	LastImport *SetupLastImport `json:"last_import,omitempty"`
+	Switched   *SetupSwitched   `json:"switched,omitempty"`
 }
+
+type SetupRunning struct {
+	PID    int    `json:"pid"`
+	Unit   string `json:"unit,omitempty"`
+	System bool   `json:"system,omitempty"`
+	App    string `json:"app,omitempty"`
+}
+
+type SetupSwitched struct {
+	At      time.Time `json:"at"`
+	Address string    `json:"address"`
+	Before  string    `json:"before"`
+}
+
+type SwitchRequest struct {
+	Config  string `json:"config"`
+	AuthDir string `json:"auth_dir,omitempty"`
+	DryRun  bool   `json:"dry_run,omitempty"`
+}
+
+type SwitchBackRequest struct {
+	DryRun bool `json:"dry_run,omitempty"`
+}
+
+type SwitchReport struct {
+	DryRun  bool          `json:"dry_run"`
+	Done    bool          `json:"done"`
+	Address string        `json:"address"`
+	Import  *ImportReport `json:"import,omitempty"`
+	Steps   []SwitchStep  `json:"steps"`
+	Advice  []string      `json:"advice"`
+}
+
+type SwitchStep struct {
+	What   string `json:"what"`
+	Status string `json:"status"`
+	Detail string `json:"detail,omitempty"`
+}
+
+const (
+	SwitchStepDone    = "done"
+	SwitchStepWould   = "would"
+	SwitchStepSkipped = "skipped"
+	SwitchStepFailed  = "failed"
+	SwitchStepUndone  = "undone"
+)
 
 type SetupLastImport struct {
 	At         time.Time `json:"at"`
