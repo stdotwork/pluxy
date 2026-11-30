@@ -509,7 +509,8 @@ must be inside the home folder of the user core runs as. In order, core:
 An account shares a sign-in with CLIProxyAPI when it has the ID the import gives an auth file
 (Claude, Codex, xAI, Antigravity and Kimi logins, and a Codex file's sign-in with ChatGPT part) and
 the same tokens, or when a switch back turned it off. An account with the same ID but another
-sign-in is left alone, and `advice` says so.
+sign-in is left alone, and `advice` says so; so is an account a switch back turned off whose auth
+file no longer holds its sign-in.
 
 The reply:
 
@@ -547,8 +548,9 @@ the same sign-in, and waits for renewals under way; writes the sign-ins it renew
 into CLIProxyAPI's auth files, keeping each file's other fields and a copy of the old file in
 `state/cpa-switch-backup/`, and leaves alone a file whose sign-in changed since the switch; and
 starts CLIProxyAPI the way it ran (a desktop app's is left for the person to start) and waits up to
-15 seconds for it to answer. When it does not, `done` is false and `advice` says to start it. A
-panel loaded over CLIProxyAPI's address loses its connection; `address` is where core answers now.
+15 seconds for it to answer and stay up. When it does not, `done` is false and `advice` says to
+start it. When writing an auth file fails, core takes CLIProxyAPI's address back and turns the
+accounts on again, so pluxy keeps its place until the switch back is tried again. A panel loaded over CLIProxyAPI's address loses its connection; `address` is where core answers now.
 409 `conflict` when pluxy has not taken over a setup. Core keeps the switch in
 `state/cpa-switch.json` until it is undone, and the accounts a switch back turned off in
 `state/cpa-switch-back.json`.

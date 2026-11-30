@@ -205,37 +205,64 @@ func (c *Core) turnOffShared(ctx context.Context, authDir string, accounts []swi
 	return accountIDs(off), nil
 }
 
-func (c *Core) turnOnShared(ctx context.Context, authDir string, linked []linkedLogin) ([]string, error) {
-	var on []string
-	for _, l := range linked {
-		if !l.known {
-			continue
-		}
-		cur, ok := c.credRecord(l.ID)
+func (c *Core) turnOnShared(ctx context.Context, authDir string, known []switchAccount, linked []linkedLogin) ([]string, []string, error) {
+	var on, notes []string
+	var keep []switchAccount
+	for _, k := range known {
+		cur, ok := c.credRecord(k.ID)
 		if !ok || !cur.Disabled {
 			continue
 		}
+		i := slices.IndexFunc(linked, func(l linkedLogin) bool { return l.known && l.same(k) })
+		if i < 0 {
+			keep = append(keep, k)
+			notes = append(notes, fmt.Sprintf("The account %s stays off: CLIProxyAPI's auth file %s no longer holds its sign-in. Turn it on in pluxy if its sign-in still works.", k.ID, k.File))
+			continue
+		}
+		l := linked[i]
 		if err := c.creds.Settle(ctx, l.ID); err != nil {
-			return on, err
+			return on, notes, err
 		}
 		if !sameLogin(cur.Credential, l.file) {
 			if _, err := c.creds.Adopt(l.ID, l.file); err != nil {
-				return on, err
+				return on, notes, err
 			}
 		}
 		if _, err := c.creds.SetDisabled(l.ID, false); err != nil {
-			return on, err
+			return on, notes, err
 		}
 		on = append(on, l.ID)
 	}
 	back := c.loadTurnedOff()
-	if _, ok := back[authDir]; ok {
+	if _, ok := back[authDir]; ok || len(keep) > 0 {
 		delete(back, authDir)
+		if len(keep) > 0 {
+			back[authDir] = keep
+		}
 		if err := c.saveTurnedOff(back); err != nil {
-			return on, err
+			return on, notes, err
 		}
 	}
-	return on, nil
+	return on, notes, nil
+}
+
+func (c *Core) turnOnAgain(authDir string, ids []string) ([]string, error) {
+	var on []string
+	for _, id := range ids {
+		if _, err := c.creds.SetDisabled(id, false); errors.Is(err, cred.ErrNotFound) {
+			continue
+		} else if err != nil {
+			return on, err
+		}
+		on = append(on, id)
+	}
+	back := c.loadTurnedOff()
+	list := slices.DeleteFunc(back[authDir], func(a switchAccount) bool { return slices.Contains(on, a.ID) })
+	delete(back, authDir)
+	if len(list) > 0 {
+		back[authDir] = list
+	}
+	return on, c.saveTurnedOff(back)
 }
 
 type handBackItem struct {
@@ -246,24 +273,22 @@ type handBackItem struct {
 
 type handBackPlan []handBackItem
 
-func (p handBackPlan) renewed() int {
-	n := 0
+func (p handBackPlan) count(pick func(handBackItem) bool) int {
+	files := map[string]bool{}
 	for _, i := range p {
-		if i.renewed {
-			n++
+		if pick(i) {
+			files[i.File] = true
 		}
 	}
-	return n
+	return len(files)
 }
 
+func (p handBackPlan) files() int { return p.count(func(handBackItem) bool { return true }) }
+
+func (p handBackPlan) renewed() int { return p.count(func(i handBackItem) bool { return i.renewed }) }
+
 func (p handBackPlan) changedSince() int {
-	n := 0
-	for _, i := range p {
-		if i.changed {
-			n++
-		}
-	}
-	return n
+	return p.count(func(i handBackItem) bool { return i.changed })
 }
 
 func (c *Core) planHandBack(rec *switchRecord) (handBackPlan, error) {
@@ -312,8 +337,7 @@ func (c *Core) handLoginsBack(rec *switchRecord, plan handBackPlan) (int, error)
 	}
 	defer root.Close()
 	backup := filepath.Join(StateDir(c.opts.ConfigPath), switchBackupDir)
-	saved := map[string]bool{}
-	handed := 0
+	saved, written := map[string]bool{}, map[string]bool{}
 	for _, item := range plan {
 		if item.changed {
 			continue
@@ -328,7 +352,7 @@ func (c *Core) handLoginsBack(rec *switchRecord, plan handBackPlan) (int, error)
 			continue
 		}
 		if err != nil {
-			return handed, fmt.Errorf("%s: %w", path, err)
+			return len(written), fmt.Errorf("%s: %w", path, err)
 		}
 		access, refresh := fileLogin(m, item.Part)
 		if fingerprint(access, refresh) != item.Seen || access == cur.Credential.AccessToken && refresh == cur.Credential.RefreshToken {
@@ -336,24 +360,29 @@ func (c *Core) handLoginsBack(rec *switchRecord, plan handBackPlan) (int, error)
 		}
 		if !saved[item.File] {
 			if err := os.MkdirAll(backup, 0o700); err != nil {
-				return handed, err
+				return len(written), err
 			}
 			if err := private.WritePath(filepath.Join(backup, item.File), b, private.WriteOptions{Mode: 0o600}); err != nil {
-				return handed, err
+				return len(written), err
 			}
 			saved[item.File] = true
 		}
 		setLogin(m, item.Part, cur.Credential)
 		next, err := json.MarshalIndent(m, "", "  ")
 		if err != nil {
-			return handed, err
+			return len(written), err
 		}
 		if err := private.Write(root, rec.AuthDir, "."+item.File+".", item.File, append(next, '\n'), private.WriteOptions{Mode: info.Mode().Perm()}); err != nil {
-			return handed, fmt.Errorf("%s: %w", path, err)
+			return len(written), fmt.Errorf("%s: %w", path, err)
 		}
-		handed++
+		written[item.File] = true
+		for i := range rec.Accounts {
+			if rec.Accounts[i].same(item.switchAccount) {
+				rec.Accounts[i].Seen = fingerprint(fileLogin(m, item.Part))
+			}
+		}
 	}
-	return handed, nil
+	return len(written), nil
 }
 
 func readAuthJSON(root *os.Root, name string) (map[string]any, []byte, fs.FileInfo, error) {
