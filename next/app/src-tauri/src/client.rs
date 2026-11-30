@@ -105,6 +105,10 @@ impl ureq::unversioned::resolver::Resolver for Routed {
     }
 }
 
+pub fn uses_proxy(base: &str, pin: Option<std::net::SocketAddr>) -> bool {
+    proxied(base) && !pin.is_some_and(|p| crate::tailnet::in_range(p.ip()))
+}
+
 pub fn proxied(base: &str) -> bool {
     let direct =
         url::Url::parse(base).is_ok_and(|u| crate::conn::is_loopback(&u) || u.scheme() == "http");
@@ -464,16 +468,24 @@ impl Client {
         }
     }
 
-    pub fn routed(base: &str, certs: Option<Vec<Certificate<'static>>>, route: Route) -> Client {
+    pub fn routed(
+        base: &str,
+        certs: Option<Vec<Certificate<'static>>>,
+        mut route: Route,
+    ) -> Client {
         if route == Route::default() {
             return Client::build(base, certs);
+        }
+        let through_proxy = uses_proxy(base, route.pin);
+        if through_proxy {
+            route.pin = None;
         }
         let seen = Arc::new(Mutex::new(None));
         let tls_done = Arc::<AtomicUsize>::default();
         Client {
             base: base.trim_end_matches('/').to_string(),
             agent: ureq::Agent::with_parts(
-                Client::config(certs, false),
+                Client::config(certs, through_proxy),
                 Client::connector(&tls_done),
                 Routed(route, seen.clone()),
             ),
