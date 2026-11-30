@@ -192,7 +192,7 @@ func (c *Core) commit(staged *packages.Staged, req InstallRequest) (PackageView,
 			return v, nil
 		}
 	}
-	p, err := staged.Commit(c.inUse)
+	p, err := staged.Commit()
 	if err != nil {
 		return PackageView{}, err
 	}
@@ -208,9 +208,12 @@ func (c *Core) commit(staged *packages.Staged, req InstallRequest) (PackageView,
 	}
 	c.reloading.Unlock()
 	if !recorded {
-		c.retire(p)
+		if !staged.Undo() {
+			c.retire(p)
+		}
 		return PackageView{}, fmt.Errorf("%w: %v", ErrNotStarted, err)
 	}
+	staged.Keep()
 	if disabled {
 		v, _ := c.packageView(id)
 		return v, fmt.Errorf("%w: %s %s is installed but did not start, so it stays disabled: %v", ErrNotStarted, id, p.Version, err)
@@ -291,12 +294,6 @@ func (c *Core) sweep() {
 		}
 	}
 	c.retired = keep
-}
-
-func (c *Core) inUse(dir string) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.inUseLocked(dir)
 }
 
 func (c *Core) inUseLocked(dir string) bool {

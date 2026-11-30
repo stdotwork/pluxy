@@ -199,7 +199,7 @@ func TestFolderSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := s.Commit(nil)
+	p, err := s.Commit()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +285,7 @@ func TestFolderSourceFollowsLinksInsideThePackage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := s.Commit(nil)
+	p, err := s.Commit()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,7 +347,7 @@ func TestGitSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := s.Commit(nil)
+	p, err := s.Commit()
 	if err != nil {
 		t.Fatal(err)
 	}

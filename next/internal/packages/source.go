@@ -34,8 +34,12 @@ type Source struct {
 
 var (
 	repoPattern = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$`)
-	refPattern  = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._/+-]{0,199}$`)
+	refPattern  = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._/+@-]{0,199}$`)
 )
+
+func validRef(ref string) bool {
+	return refPattern.MatchString(ref) && !strings.Contains(ref, "..") && !strings.Contains(ref, "@{")
+}
 
 func (s Source) Check() error {
 	if s.ID != "" && !host.ValidID(s.ID) {
@@ -75,7 +79,7 @@ func (s Source) Check() error {
 		if !repoPattern.MatchString(s.Repo) {
 			return fmt.Errorf("repo %q is not a GitHub repository of the form owner/name", s.Repo)
 		}
-		if s.Tag != "" && (!refPattern.MatchString(s.Tag) || strings.Contains(s.Tag, "..")) {
+		if s.Tag != "" && !validRef(s.Tag) {
 			return fmt.Errorf("tag %q is not a release tag", s.Tag)
 		}
 	case SourceGit:
@@ -83,7 +87,7 @@ func (s Source) Check() error {
 		if err != nil || u.Scheme == "" {
 			return fmt.Errorf("git URL %q is not a URL", RedactURL(s.URL))
 		}
-		if s.Ref != "" && (!refPattern.MatchString(s.Ref) || strings.Contains(s.Ref, "..")) {
+		if s.Ref != "" && !validRef(s.Ref) {
 			return fmt.Errorf("ref %q is not a branch or tag name", s.Ref)
 		}
 	case SourceFolder:

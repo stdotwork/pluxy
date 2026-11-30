@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -47,8 +48,9 @@ type Request struct {
 
 type Staged struct {
 	Installed
-	in  *Installer
-	dir string
+	in       *Installer
+	dir      string
+	replaced string
 }
 
 type listing struct {
@@ -314,15 +316,23 @@ func unpack(path, dir string) error {
 	if err != nil {
 		return fmt.Errorf("%w: the archive is not gzip-compressed: %v", ErrRefused, err)
 	}
-	tr := tar.NewReader(gz)
+	stream := &io.LimitedReader{R: gz, N: maxUnpacked + maxEntries*tarEntryOverhead}
+	tooBig := fmt.Errorf("%w: the archive unpacks to more than %d bytes", ErrRefused, maxUnpacked)
+	tr := tar.NewReader(stream)
 	var total int64
 	for entries := 0; ; entries++ {
 		h, err := tr.Next()
+		if stream.N <= 0 {
+			return tooBig
+		}
 		if errors.Is(err, io.EOF) {
 			return nil
 		}
 		if err != nil {
 			return fmt.Errorf("%w: the archive is not a valid tar file: %v", ErrRefused, err)
+		}
+		if h.Typeflag != tar.TypeReg && h.Size != 0 {
+			return fmt.Errorf("%w: the archive entry %q is not a file but carries %d bytes", ErrRefused, h.Name, h.Size)
 		}
 		if entries >= maxEntries {
 			return fmt.Errorf("%w: the archive has more than %d entries", ErrRefused, maxEntries)
@@ -343,7 +353,7 @@ func unpack(path, dir string) error {
 		case tar.TypeReg:
 			total += h.Size
 			if h.Size < 0 || total > maxUnpacked {
-				return fmt.Errorf("%w: the archive unpacks to more than %d bytes", ErrRefused, maxUnpacked)
+				return tooBig
 			}
 			if err := root.MkdirAll(filepath.Dir(local), 0o755); err != nil {
 				return fmt.Errorf("%w: the archive entry %q: %v", ErrRefused, h.Name, err)
@@ -361,6 +371,9 @@ func unpack(path, dir string) error {
 			n, err := io.Copy(out, io.LimitReader(tr, h.Size))
 			if cerr := out.Close(); err == nil {
 				err = cerr
+			}
+			if stream.N <= 0 {
+				return tooBig
 			}
 			if err != nil || n != h.Size {
 				return fmt.Errorf("%w: the archive entry %q is cut short: %v", ErrRefused, h.Name, err)
@@ -415,34 +428,61 @@ func (s *Staged) check(dir string, l *listing) error {
 	return nil
 }
 
-func (s *Staged) Commit(inUse func(dir string) bool) (Installed, error) {
-	defer s.Discard()
+func (s *Staged) Commit() (Installed, error) {
 	root, err := os.OpenRoot(s.in.Dir)
 	if err != nil {
+		s.Discard()
 		return Installed{}, err
 	}
 	defer root.Close()
 	staged, err := filepath.Rel(s.in.Dir, filepath.Join(s.dir, "pkg"))
 	if err != nil {
+		s.Discard()
 		return Installed{}, err
 	}
 	final := s.Installed.rel()
 	if _, err := root.Lstat(final); err == nil {
-		if inUse != nil && inUse(s.Installed.Dir(s.in.Dir)) {
-			return Installed{}, fmt.Errorf("%w: %s %s is still in use by a removed copy that is finishing its requests; try again once it has stopped", ErrConflict, s.ID, s.Version)
+		aside := filepath.Join(filepath.Dir(staged), "replaced")
+		if err := root.Rename(final, aside); err != nil {
+			s.Discard()
+			return Installed{}, fmt.Errorf("setting aside the installed copy of %s %s: %w", s.ID, s.Version, err)
 		}
-		if err := root.RemoveAll(final); err != nil {
-			return Installed{}, err
-		}
+		s.replaced = aside
 	}
-	if err := root.MkdirAll(filepath.Dir(final), 0o755); err != nil {
-		return Installed{}, err
+	err = root.MkdirAll(filepath.Dir(final), 0o755)
+	if err == nil {
+		err = root.Rename(staged, final)
 	}
-	if err := root.Rename(staged, final); err != nil {
+	if err != nil {
+		s.Undo()
 		return Installed{}, err
 	}
 	s.InstalledAt = time.Now().UTC()
 	return s.Installed, nil
+}
+
+func (s *Staged) Keep() { s.Discard() }
+
+func (s *Staged) Undo() (putBack bool) {
+	defer s.Discard()
+	if s.replaced == "" {
+		return false
+	}
+	root, err := os.OpenRoot(s.in.Dir)
+	if err != nil {
+		log.Printf("putting back package %s %s: %v", s.ID, s.Version, err)
+		return true
+	}
+	defer root.Close()
+	final := s.Installed.rel()
+	err = root.RemoveAll(final)
+	if err == nil {
+		err = root.Rename(s.replaced, final)
+	}
+	if err != nil {
+		log.Printf("putting back package %s %s: %v", s.ID, s.Version, err)
+	}
+	return true
 }
 
 func (s *Staged) Discard() {

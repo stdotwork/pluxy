@@ -53,7 +53,8 @@ keys block all of them.
 ## Rules every call follows
 
 - **Bodies.** JSON in and JSON out, UTF-8. A body is read up to 1 MiB (4 MiB for
-  `POST /accounts/import`, 256 KiB for a stored theme); a larger one is 413 `invalid_request`. A call
+  `POST /accounts/import`, 256 KiB for a stored theme, and 512 MiB for the package file of
+  `POST /packages/upload`); a larger one is 413 `invalid_request`. A call
   that takes no body ignores one. Times are RFC 3339, in UTC except `desired.at` and `active.at` in
   `GET /status`, which carry the server's own offset. Durations are whole milliseconds in fields
   ending `_ms`.
@@ -529,11 +530,11 @@ change does. A check that fails leaves nothing installed.
 
 - Downloads: an index must arrive within 30 s and be at most 8 MiB. An archive must arrive within
   10 minutes and have exactly the size its index lists, at most 512 MiB. Any download that sends no
-  data for 30 s is stopped. A clone must finish within 5 minutes. The error names the package and
-  the limit.
-- Archives: an entry with an absolute path, a `..` element or a backslash, a link of any kind, or
-  anything but a file or folder is refused; so is an archive of more than 10000 entries or 512 MiB
-  unpacked.
+  data for 30 s is stopped. A clone must finish within 5 minutes and stay under 1 GiB, `.git`
+  included. The error names the package and the limit.
+- Archives: an entry with an absolute path, a `..` element or a backslash, a link of any kind,
+  anything but a file or folder, or a folder entry that carries data is refused; so is an archive of
+  more than 10000 entries or 512 MiB unpacked.
 - Folders and clones: core copies files and folders, follows a link only when it stays inside the
   folder and points at a file, and refuses one that leaves it; it skips `.git` folders. The same entry
   and size limits apply. A folder without `pluxy-extension.json` at its top is refused.
@@ -553,15 +554,15 @@ change does. A check that fails leaves nothing installed.
 - 200 with `{"package": {...}}`. 400 `invalid_request` for a `source` that is not one of the kinds
   above or lacks a member it needs; 403 `local_only` as above; 404 `not_found` when no registry has the
   package, or the version or registry named is unknown; 409 `conflict` when the package is installed
-  from another source, or that version is still in use by a removed copy that is finishing its
-  requests; 422 `refused` for an invalid `id` or `version`, a package with no release for this
+  from another source; 422 `refused` for an invalid `id` or `version`, a package with no release for this
   platform, a missing `git` program, or an archive, folder or manifest that fails a check (nothing is
   installed); 502 `fetch_failed` when the index, archive or repository could not be fetched, or
   not within its time limit.
 
 Package changes go through the same steps as a config change: core reads the config file, prepares
 everything with the package change applied, and switches in one step, so a config file that does not
-load also refuses a package change. One package change runs at a time.
+load also refuses a package change. One package change runs at a time. Replacing a version that is
+installed keeps its files aside until the change has gone through, and puts them back when it fails.
 
 ## Accounts
 

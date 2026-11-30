@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
@@ -140,10 +139,11 @@ func uploadRequest(q url.Values) (InstallRequest, error) {
 		switch name {
 		case "id", "version":
 		case "enable", "replace":
-			on, err := strconv.ParseBool(q.Get(name))
-			if err != nil {
-				return req, fmt.Errorf("%s=%q: give true or false", name, q.Get(name))
+			v := q.Get(name)
+			if v != "true" && v != "false" {
+				return req, fmt.Errorf("%s=%q: give true or false", name, v)
 			}
+			on := v == "true"
 			if name == "enable" {
 				req.Enable = on
 			} else {

@@ -304,7 +304,9 @@ Install a package and enable it. `<source>` is one of:
 | a folder, such as `./<folder>` | a copy of the folder |
 | a package file, such as `./<file>.tar.gz` | the file, uploaded to core, so it works with a core on another machine |
 
-A path is told from a package name by starting with `.` or `/` (or ending in `.tar.gz` or `.tgz`).
+An argument is a path when it starts with `.`, `/` or `~`, when it is not of the form
+`publisher/name[@version]`, or when a file or folder of that name exists in the current folder;
+otherwise it is a package name. Start a path with `./` to make it plain, as in `./<folder>/<file>.tar.gz`.
 A folder and a git source are read on core's machine, so core takes them only from a `pluxy` on that
 machine; from another one, pack the folder with `pluxy-pack` and install the file. `[id]` is the
 package's ID, needed after a registry URL; for the other sources, core then checks the manifest has

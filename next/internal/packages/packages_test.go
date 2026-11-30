@@ -180,7 +180,7 @@ func TestFetchAndCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := s.Commit(nil)
+	p, err := s.Commit()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +283,7 @@ func TestCommitAndRemoveStayInsideThePackagesFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Commit(nil); err == nil {
+	if _, err := s.Commit(); err == nil {
 		t.Error("installed through a link")
 	}
 	if err := Remove(root, "test/ext", "1.0.0"); err == nil {

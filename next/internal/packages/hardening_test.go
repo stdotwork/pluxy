@@ -1,0 +1,246 @@
+package packages
+
+import (
+	"archive/tar"
+	"compress/gzip"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func folderHeaderWithBody(name string, size int64) []byte {
+	h := make([]byte, 512)
+	octal := func(field []byte, n int64) {
+		copy(field, fmt.Sprintf("%0*o", len(field)-1, n))
+	}
+	copy(h[0:100], name)
+	octal(h[100:108], 0o755)
+	octal(h[108:116], 0)
+	octal(h[116:124], 0)
+	octal(h[124:136], size)
+	octal(h[136:148], 0)
+	copy(h[148:156], "        ")
+	h[156] = tar.TypeDir
+	copy(h[257:263], "ustar\x00")
+	copy(h[263:265], "00")
+	var sum int64
+	for _, b := range h {
+		sum += int64(b)
+	}
+	copy(h[148:156], fmt.Sprintf("%06o\x00 ", sum))
+	return h
+}
+
+func TestUnpackRefusesAFolderEntryThatCarriesABody(t *testing.T) {
+	dir := t.TempDir()
+	arc := filepath.Join(dir, "body.tar.gz")
+	f, err := os.Create(arc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gz := gzip.NewWriter(f)
+	if _, err := gz.Write(folderHeaderWithBody("huge/", 1<<10)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gz.Write(make([]byte, 1<<10+1024)); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "pkg")
+	if err := os.Mkdir(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := unpack(arc, out); err == nil || !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "carries 1024 bytes") {
+		t.Errorf("unpack of a folder entry with a 1024-byte body: error = %v, want it refused", err)
+	}
+}
+
+func TestSameVersionCommitSetsTheOldCopyAside(t *testing.T) {
+	in, root := installer(t, "")
+	folder := goodFolder(t)
+	fetch := func() *Staged {
+		t.Helper()
+		s, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceFolder, Path: folder}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	first := fetch()
+	p, err := first.Commit()
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.Keep()
+	program := filepath.Join(p.Dir(root), "bin", "ext")
+	write := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(folder, "bin", "ext"), []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func() string {
+		t.Helper()
+		b, err := os.ReadFile(program)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+
+	write("#!/bin/sh\necho two\n")
+	second := fetch()
+	if _, err := second.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); got != "#!/bin/sh\necho two\n" {
+		t.Errorf("after Commit the program is %q, want the new one", got)
+	}
+	if !second.Undo() {
+		t.Error("Undo reported no copy to put back")
+	}
+	if got := read(); got != "#!/bin/sh\n" {
+		t.Errorf("after Undo the program is %q, want the copy installed before", got)
+	}
+	nothingInstalledBesides(t, root)
+
+	write("#!/bin/sh\necho three\n")
+	third := fetch()
+	if _, err := third.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	third.Keep()
+	if got := read(); got != "#!/bin/sh\necho three\n" {
+		t.Errorf("after Keep the program is %q, want the new one", got)
+	}
+	nothingInstalledBesides(t, root)
+}
+
+func nothingInstalledBesides(t *testing.T, root string) {
+	t.Helper()
+	if left, _ := os.ReadDir(filepath.Join(root, stagingDir)); len(left) != 0 {
+		t.Errorf("staging folder not cleaned: %v", left)
+	}
+}
+
+func gitRepoWith(t *testing.T, files map[string]string) string {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git program")
+	}
+	work := goodFolder(t)
+	if err := os.RemoveAll(filepath.Join(work, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(work, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bare := filepath.Join(t.TempDir(), "ext.git")
+	for _, args := range [][]string{
+		{"-C", work, "init", "-q", "-b", "main"},
+		{"-C", work, "add", "."},
+		{"-C", work, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "one"},
+		{"-C", work, "tag", "v1"},
+		{"clone", "-q", "--bare", work, bare},
+	} {
+		cmd := exec.Command("git", args...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	return bare
+}
+
+func TestGitCloneRunsNoFilterFromTheUsersConfig(t *testing.T) {
+	bare := gitRepoWith(t, map[string]string{".gitattributes": "* filter=probe\n"})
+	marker := filepath.Join(t.TempDir(), "filter-ran")
+	probe := filepath.Join(t.TempDir(), "probe")
+	if err := os.WriteFile(probe, []byte("#!/bin/sh\ntouch '"+marker+"'\nexec cat\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	global := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(global, []byte("[filter \"probe\"]\n\tsmudge = "+probe+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	in, _ := installer(t, "")
+	in.GitFile = true
+	s, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceGit, URL: "file://" + filepath.ToSlash(bare), Ref: "v1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Discard()
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Errorf("a filter from the user's git config ran during the clone: %v", err)
+	}
+}
+
+func TestGitRunsWithoutTheUsersGitSettings(t *testing.T) {
+	env := gitEnv([]string{"PATH=/bin", "GIT_ASKPASS=/usr/bin/ksshaskpass", "git_config_parameters='x.y=z'", "GIT_CONFIG_COUNT=1", "HOME=/home/u"}, "https")
+	var git []string
+	for _, kv := range env {
+		if strings.HasPrefix(strings.ToUpper(kv), "GIT_") {
+			git = append(git, kv)
+		}
+	}
+	want := []string{"GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_ALLOW_PROTOCOL=https"}
+	if !slices.Equal(git, want) {
+		t.Errorf("git's GIT_ variables = %q, want only %q", git, want)
+	}
+	if !slices.Contains(env, "PATH=/bin") || !slices.Contains(env, "HOME=/home/u") {
+		t.Errorf("git's environment %q lost PATH or HOME", env)
+	}
+}
+
+func TestGitCloneSizeCap(t *testing.T) {
+	bare := gitRepoWith(t, map[string]string{"big.bin": strings.Repeat("x", 256<<10)})
+	setFor(t, &maxClone, 64<<10)
+	setFor(t, &cloneWatchGap, 5*time.Millisecond)
+	in, root := installer(t, "")
+	in.GitFile = true
+	s, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceGit, URL: "file://" + filepath.ToSlash(bare), Ref: "v1"}})
+	if err == nil {
+		s.Discard()
+		t.Fatal("installed a clone larger than the cap")
+	}
+	if !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "the git clone of") || !strings.Contains(err.Error(), "larger than") {
+		t.Errorf("error = %v, want the clone refused as too large", err)
+	}
+	nothingInstalled(t, root)
+}
+
+func TestGitErrorRedactsTheURLsQuery(t *testing.T) {
+	in, root := installer(t, "")
+	_, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceGit, URL: "https://127.0.0.1:1/repo.git?token=s3cr3t-value"}})
+	if err == nil {
+		t.Fatal("cloned from a port nothing listens on")
+	}
+	nothingInstalled(t, root)
+	if strings.Contains(err.Error(), "s3cr3t-value") {
+		t.Errorf("the git error holds the URL's query token: %v", err)
+	}
+}
+
+func TestRefsMayHoldAnAtSign(t *testing.T) {
+	for ref, ok := range map[string]bool{"release@1": true, "v1.0.0": true, "a@{1}": false, "-x": false, "a..b": false} {
+		err := Source{Kind: SourceGit, URL: "https://git.example.com/acme/x.git", Ref: ref}.Check()
+		if (err == nil) != ok {
+			t.Errorf("ref %q: error = %v, want accepted %v", ref, err, ok)
+		}
+	}
+}

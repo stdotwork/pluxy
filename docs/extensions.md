@@ -180,9 +180,10 @@ pluxy ext install ./acme-themes-1.0.0.tar.gz                    # a package file
   `https://github.com/<owner>/<repo>/releases/download/<tag>/index.json` (the latest release when
   no tag is given) and needs no GitHub API or token. Give the package's ID after the source when the
   index lists more than one package.
-- **A git repository** is cloned with the `git` program on core's machine (`--depth 1`, with no hooks
-  and no prompts), from an `https://` URL only, at the branch or tag after `#`, and the clone's top
-  folder is installed as a folder. Without `git`, the install is refused with a message that says
+- **A git repository** is cloned with the `git` program on core's machine (`--depth 1`, with no hooks,
+  no prompts, and none of the machine's own git settings, such as credential helpers or filters),
+  from an `https://` URL only, at the branch or tag after `#`, and the clone's top folder is
+  installed as a folder. A clone larger than 1 GiB is stopped. Without `git`, the install is refused with a message that says
   so.
 - **A folder** is copied into core's packages folder, so later edits to it change nothing until
   you install it again. Its `.git` folder is left out. A link that leaves the folder is refused.

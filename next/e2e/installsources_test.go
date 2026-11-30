@@ -181,6 +181,23 @@ func TestInstallFromEverySourceWhileCoreRuns(t *testing.T) {
 		}
 	}
 
+	if err := os.WriteFile(filepath.Join(work, "codex", "NOTES"), []byte("changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if r := runCLIIn(t, work, cliEnv, "ext", "install", "./codex"); r.code == 0 {
+		t.Fatalf("ext install of a changed folder at the same version, without --replace: %s", r)
+	}
+	if r := runCLIIn(t, work, cliEnv, "ext", "install", "--replace", "./codex"); r.code != 0 || !strings.Contains(r.stdout, "pluxy/codex 0.1.0 installed from folder") {
+		t.Fatalf("ext install --replace of the running provider at the same version: %s", r)
+	}
+	if _, err := os.Stat(filepath.Join(pkgDir, "pluxy", "codex", "0.1.0", "NOTES")); err != nil {
+		t.Errorf("the replaced copy lacks the changed folder's file: %v", err)
+	}
+	waitStatus(t, base, "codex running", codexRunning)
+	if code, body := askCodex(t, base); code != http.StatusOK || !strings.Contains(body, "Hello from the conformance kit.") {
+		t.Fatalf("the Codex model after replacing its package: %d %s", code, body)
+	}
+
 	for _, s := range sources {
 		if r := runCLI(t, env, "ext", "remove", s.id); r.code != 0 {
 			t.Fatalf("ext remove %s: %s", s.id, r)
