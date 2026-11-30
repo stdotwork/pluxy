@@ -106,6 +106,7 @@ const LOGGED_OUT: &str = r#"{
   "ClientVersion": null
 }"#;
 
+#[cfg(unix)]
 const NOT_RUNNING: &str = "failed to connect to local tailscaled; it doesn't appear to be running (sudo systemctl start tailscaled ?)";
 
 const HOST: &str = "desk.tail1234.ts.net";
