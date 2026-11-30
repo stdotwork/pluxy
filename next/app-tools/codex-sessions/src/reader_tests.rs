@@ -631,8 +631,8 @@ fn only_private_copies_nobody_holds_are_removed() {
     let db = root.join("sqlite/live.db");
     wal_with_uncheckpointed_rows(&db);
     let tmp = data.join("tmp");
-    let dead = 4_294_967_294u32;
-    for left in ["wal-1-0".to_string(), format!("wal-{dead}-0")] {
+    let pid = 4_294_967_294u32;
+    for left in ["wal-1-0".to_string(), format!("wal-{pid}-0")] {
         fs::create_dir_all(tmp.join(left)).unwrap();
     }
     #[cfg(any(windows, target_os = "macos"))]
@@ -648,7 +648,7 @@ fn only_private_copies_nobody_holds_are_removed() {
     assert_eq!(ids, ["b", "a"], "{:?}", page.warnings);
     assert!(tmp.join("wal-1-0").exists(), "a held copy was removed");
     assert!(
-        !tmp.join(format!("wal-{dead}-0")).exists(),
+        !tmp.join(format!("wal-{pid}-0")).exists(),
         "an unheld copy stayed"
     );
 }

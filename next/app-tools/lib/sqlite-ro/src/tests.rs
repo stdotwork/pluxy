@@ -100,7 +100,7 @@ fn names(root: &Path) -> Vec<String> {
     n
 }
 
-fn dead_pid() -> u32 {
+fn some_pid() -> u32 {
     4_294_967_294
 }
 
@@ -383,7 +383,7 @@ fn a_wal_shm_or_journal_that_is_not_a_regular_file_is_not_read() {
 #[test]
 fn only_copies_nobody_holds_are_pruned() {
     let d = Dir::new("prune");
-    let dead = dead_pid();
+    let dead = some_pid();
     let own = format!("wal-{}-9", std::process::id());
     let stale = format!("wal-{dead}-0");
     stale_copy(&d, &stale);
@@ -463,7 +463,7 @@ fn a_copy_prunes_stale_copies_in_the_tools_own_folder_and_in_the_shared_one() {
     let tool = Dir::new("prune-on-copy-tool");
     let db = d.join("live.db");
     wal_with_rows_in_the_wal(&db);
-    let dead = dead_pid();
+    let dead = some_pid();
     let own = own_root(&tool);
     stale_copy(&own.dir, &format!("wal-{dead}-0"));
     let (running, _held) = running_copy(&own.dir);
@@ -623,7 +623,7 @@ fn a_tmp_folder_that_is_a_link_is_refused_and_nothing_is_made_or_pruned_through_
     let elsewhere = Dir::new("tmp-link-elsewhere");
     let db = d.join("live.db");
     wal_with_rows_in_the_wal(&db);
-    let dead = dead_pid();
+    let dead = some_pid();
     stale_copy(&elsewhere, &format!("wal-{dead}-0"));
     let before = names(&elsewhere);
     make_link(&*elsewhere, tool.join("tmp")).unwrap();
@@ -758,7 +758,7 @@ fn prune_removes_only_unheld_directories_named_wal_pid_counter() {
         return;
     }
     let d = Dir::new("prune-names");
-    let dead = dead_pid();
+    let dead = some_pid();
     let gone = format!("wal-{dead}-0");
     stale_copy(&d, &gone);
     let kept = [
@@ -794,7 +794,7 @@ fn prune_removes_only_unheld_directories_named_wal_pid_counter() {
 #[test]
 fn a_copy_whose_folder_lock_is_held_is_never_pruned_and_one_whose_lock_is_free_is() {
     let d = Dir::new("prune-locks");
-    let name = format!("wal-{}-0", dead_pid());
+    let name = format!("wal-{}-0", some_pid());
     fs::create_dir(d.join(&name)).unwrap();
     let held = pluxy_files::lock_dir(&d.join(&name)).unwrap().unwrap();
     prune(&d);
@@ -856,27 +856,29 @@ fn a_shared_folder_that_is_a_link_is_not_pruned_through_but_still_takes_a_copy()
     let elsewhere = Dir::new("shared-link-elsewhere");
     let db = d.join("live.db");
     wal_with_rows_in_the_wal(&db);
-    stale_copy(&elsewhere, &format!("wal-{}-0", dead_pid()));
+    stale_copy(&elsewhere, &format!("wal-{}-0", some_pid()));
     make_link(&*elsewhere, d.join("shared")).unwrap();
-    let root = CopyRoot {
-        dir: d.join("shared"),
-        own: false,
-    };
     let before = names(&elsewhere);
-    let o = open(&db, &root).unwrap();
-    assert_eq!(ids(&o), ["a", "b"]);
-    assert!(
-        names(&elsewhere).contains(&format!("wal-{}-0", dead_pid())),
-        "the link's target lost a folder: {before:?} -> {:?}",
-        names(&elsewhere)
-    );
+    for spelled in ["shared", "shared/"] {
+        let root = CopyRoot {
+            dir: d.join(spelled),
+            own: false,
+        };
+        let o = open(&db, &root).unwrap();
+        assert_eq!(ids(&o), ["a", "b"]);
+        assert!(
+            names(&elsewhere).contains(&format!("wal-{}-0", some_pid())),
+            "the link's target lost a folder through {spelled:?}: {before:?} -> {:?}",
+            names(&elsewhere)
+        );
+    }
 }
 
 #[cfg(any(windows, target_os = "macos"))]
 #[test]
 fn a_copy_whose_lock_is_held_is_never_pruned_and_one_whose_lock_is_free_is() {
     let d = Dir::new("prune-locks");
-    let name = format!("wal-{}-0", dead_pid());
+    let name = format!("wal-{}-0", some_pid());
     let lock = lock_path(&d, &name);
     let held = pluxy_files::create_locked(&lock).unwrap();
     fs::create_dir(d.join(&name)).unwrap();
@@ -902,7 +904,7 @@ fn a_tmp_folder_that_is_a_junction_is_refused() {
     let elsewhere = Dir::new("tmp-junction-elsewhere");
     let db = d.join("live.db");
     wal_with_rows_in_the_wal(&db);
-    stale_copy(&elsewhere, &format!("wal-{}-0", dead_pid()));
+    stale_copy(&elsewhere, &format!("wal-{}-0", some_pid()));
     let before = names(&elsewhere);
     let out = std::process::Command::new("cmd")
         .args(["/C", "mklink", "/J"])
