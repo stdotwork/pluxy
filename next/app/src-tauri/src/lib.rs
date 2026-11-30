@@ -749,8 +749,14 @@ fn own_core(app: &AppHandle) -> tailscale::OwnCore {
     let c = st.conn.lock().unwrap();
     let managed = c.mode() == Some(Mode::Managed);
     let config = c.own_core_config();
+    let live = c.own_core_base();
     drop(c);
-    tailscale::OwnCore::read(managed, &config)
+    let record = app
+        .path()
+        .app_config_dir()
+        .ok()
+        .map(|d| d.join(tailscale::RECORD_FILE));
+    tailscale::OwnCore::read(managed, &config, live.as_deref(), record)
 }
 
 #[tauri::command]
@@ -777,7 +783,11 @@ async fn tailscale_share_get(webview: Webview) -> Result<tailscale::Share, Strin
     trusted(&webview)?;
     let app = webview.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        tailscale::share(tailscale::Cli::find().as_ref(), &own_core(&app))
+        tailscale::share(
+            tailscale::Cli::find().as_ref(),
+            &own_core(&app),
+            &tailscale::Here::this(),
+        )
     })
     .await
     .map_err(|e| e.to_string())
@@ -788,7 +798,12 @@ async fn tailscale_share_preview(webview: Webview, on: bool) -> Result<tailscale
     trusted(&webview)?;
     let app = webview.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        tailscale::preview(tailscale::Cli::find().as_ref(), &own_core(&app), on)
+        tailscale::preview(
+            tailscale::Cli::find().as_ref(),
+            &own_core(&app),
+            &tailscale::Here::this(),
+            on,
+        )
     })
     .await
     .map_err(|e| e.to_string())
@@ -803,7 +818,53 @@ async fn tailscale_share_set(
     trusted(&webview).map_err(tailscale::Problem::refused)?;
     let app = webview.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        tailscale::apply(tailscale::Cli::find().as_ref(), &own_core(&app), on, &plan)
+        let share = tailscale::apply(
+            tailscale::Cli::find().as_ref(),
+            &own_core(&app),
+            &tailscale::Here::this(),
+            on,
+            &plan,
+        )?;
+        if !share.on {
+            app.state::<App>().conn.lock().unwrap().release_kept_port();
+        }
+        Ok(share)
+    })
+    .await
+    .map_err(|e| tailscale::Problem::refused(e.to_string()))?
+}
+
+#[tauri::command]
+async fn tailscale_action_preview(
+    webview: Webview,
+    action: tailscale::Action,
+) -> Result<tailscale::ActionPlan, String> {
+    trusted(&webview)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        tailscale::action_preview(
+            tailscale::Cli::find().as_ref(),
+            &tailscale::Here::this(),
+            action,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn tailscale_action_run(
+    webview: Webview,
+    action: tailscale::Action,
+    plan: String,
+) -> Result<tailscale::Status, tailscale::Problem> {
+    trusted(&webview).map_err(tailscale::Problem::refused)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        tailscale::action_run(
+            tailscale::Cli::find().as_ref(),
+            &tailscale::Here::this(),
+            action,
+            &plan,
+        )
     })
     .await
     .map_err(|e| tailscale::Problem::refused(e.to_string()))?
@@ -3120,6 +3181,8 @@ pub fn run() {
             tailscale_share_get,
             tailscale_share_preview,
             tailscale_share_set,
+            tailscale_action_preview,
+            tailscale_action_run,
             updater::app_update_get,
             updater::app_update_start,
             updater::app_update_cancel,
@@ -3243,7 +3306,7 @@ pub fn run() {
                     app_version: app.package_info().version.to_string(),
                 })
             });
-            let conn = Connection::open_with_bundled(
+            let mut conn = Connection::open_with_bundled(
                 Dirs {
                     config: secrets,
                     core,
@@ -3253,6 +3316,7 @@ pub fn run() {
                 preferences.start_core_on_launch,
                 bundled,
             );
+            conn.keep_port_while_shared(config.join(tailscale::RECORD_FILE));
             #[cfg(feature = "native-test")]
             native_test::hold_for_early_exit();
             #[cfg(native_stack)]

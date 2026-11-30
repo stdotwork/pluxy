@@ -76,4 +76,6 @@ pub const COMMANDS: &[&str] = &[
     "tailscale_share_get",
     "tailscale_share_preview",
     "tailscale_share_set",
+    "tailscale_action_preview",
+    "tailscale_action_run",
 ];

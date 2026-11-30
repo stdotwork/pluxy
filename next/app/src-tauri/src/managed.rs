@@ -411,12 +411,35 @@ impl ManagedCore {
         dir: &Path,
         on_exit: Option<OnExit>,
     ) -> Result<ManagedCore, String> {
+        ManagedCore::start_holding(program, name, dir, on_exit, None)
+    }
+
+    pub fn start_holding(
+        program: File,
+        name: &Path,
+        dir: &Path,
+        on_exit: Option<OnExit>,
+        held: Option<Hold>,
+    ) -> Result<ManagedCore, String> {
         let cfg = prepare_config(dir, |path| init_config(&program, name, path))?;
         let key = management_key(&cfg)?;
         #[cfg(unix)]
-        let hold: Option<Hold> = Some(Arc::new(bind(listen_addr(&cfg)?)?));
+        let hold: Option<Hold> = {
+            let addr = listen_addr(&cfg)?;
+            match held.filter(|l| l.local_addr().ok() == Some(addr)) {
+                Some(l) => {
+                    Some(Arc::new(l.try_clone().map_err(|e| {
+                        format!("keeping {addr} for the app's core: {e}")
+                    })?))
+                }
+                None => Some(Arc::new(bind(addr)?)),
+            }
+        };
         #[cfg(not(unix))]
-        let hold: Option<Hold> = None;
+        let hold: Option<Hold> = {
+            drop(held);
+            None
+        };
         let mut cmd = core_command(&program, name)?;
         cmd.args([std::ffi::OsStr::new("-config"), cfg.as_os_str()]);
         #[cfg(unix)]

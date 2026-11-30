@@ -389,6 +389,8 @@ pub struct Connection {
     bundled: Option<Bundled>,
     bundled_refusal: Option<cores::BundledRefusal>,
     stopped_by_user: bool,
+    share_record: Option<PathBuf>,
+    parked: Option<Hold>,
 }
 
 pub(crate) struct KeyTarget {
@@ -646,6 +648,8 @@ impl Connection {
             bundled,
             bundled_refusal: None,
             stopped_by_user: false,
+            share_record: None,
+            parked: None,
         };
         if let Ok(store) = c.store() {
             store.clear_staging();
@@ -792,7 +796,13 @@ impl Connection {
         let program = store.program(id)?;
         let expected = store.version(id)?;
         let name = store.folder(id).join(cores::PROGRAM);
-        let core = ManagedCore::start(program, &name, &self.dirs.core, self.on_core_exit.clone())?;
+        let core = ManagedCore::start_holding(
+            program,
+            &name,
+            &self.dirs.core,
+            self.on_core_exit.clone(),
+            self.parked.take(),
+        )?;
         ready(&core, expected.as_deref())?;
         self.gone = Some(core.gone());
         self.client = Some(Client::for_core(core.base(), &core)?);
@@ -813,11 +823,36 @@ impl Connection {
             self.error = None;
         }
         if let Some(mut core) = self.managed.take() {
+            if self.shared_on_tailscale(core.base()) {
+                self.parked = core.hold();
+            }
             core.stop();
             self.client = None;
             self.key = None;
         }
         self.running = None;
+    }
+
+    pub fn keep_port_while_shared(&mut self, record: PathBuf) {
+        self.share_record = Some(record);
+    }
+
+    fn shared_on_tailscale(&self, base: &str) -> bool {
+        self.share_record
+            .as_deref()
+            .and_then(crate::tailscale::read_record)
+            .is_some_and(|r| r.target == base.trim_end_matches('/'))
+    }
+
+    pub fn release_kept_port(&mut self) {
+        self.parked = None;
+    }
+
+    pub fn own_core_base(&self) -> Option<String> {
+        self.managed
+            .as_ref()
+            .filter(|m| m.exited().is_none())
+            .map(|m| m.base().to_string())
     }
 
     pub fn stop_by_user(&mut self) -> Result<(), String> {
@@ -1178,7 +1213,11 @@ impl Connection {
         }
         #[cfg(feature = "native-test")]
         eprintln!("native-test: recovery-attempt {{\"generation\":{generation}}}");
-        self.managed.take();
+        if let Some(core) = self.managed.take() {
+            if self.shared_on_tailscale(core.base()) {
+                self.parked = core.hold();
+            }
+        }
         self.running = None;
         if let Err(e) = self.start_core() {
             self.error = Some(e.clone());
@@ -2623,6 +2662,88 @@ mod tests {
         );
         assert!(!managed.contains("core"));
         fs::remove_dir_all(dir).ok();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_stopped_core_keeps_its_port_while_tailscale_shares_it() {
+        let dir = std::env::temp_dir().join(format!("pluxy-kept-{}", crate::managed::random_key()));
+        let dirs = Dirs {
+            config: dir.join("config"),
+            core: dir.join("core"),
+            cores: dir.join("cores"),
+        };
+        fs::create_dir_all(&dirs.core).unwrap();
+        let addr = crate::managed::listen_addr(&crate::managed::ensure_config(&dirs.core).unwrap())
+            .unwrap();
+        let program = dir.join("core.sh");
+        fs::write(
+            &program,
+            format!("#!/bin/sh\necho 'pluxy: listening on http://{addr}' >&2\nwhile :; do sleep 0.1; done\n"),
+        )
+        .unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let start = |held| {
+            ManagedCore::start_holding(
+                fs::File::open(&program).unwrap(),
+                &program,
+                &dirs.core,
+                None,
+                held,
+            )
+            .unwrap()
+        };
+        let record = dir.join("tailscale-share.json");
+        let mut c = Connection::open(dirs.clone(), None);
+        c.keep_port_while_shared(record.clone());
+        let free = || {
+            let until = Instant::now() + Duration::from_secs(3);
+            loop {
+                if std::net::TcpListener::bind(addr).is_ok() {
+                    return true;
+                }
+                if Instant::now() > until {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        };
+
+        c.managed = Some(start(None));
+        c.stop_core();
+        assert!(free(), "nothing shared: the port goes with the core");
+
+        c.managed = Some(start(None));
+        fs::write(
+            &record,
+            serde_json::to_vec(&crate::tailscale::Record {
+                host: "desk.tail1234.ts.net".into(),
+                port: 443,
+                target: format!("http://{addr}"),
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        c.stop_core();
+        let watched = Instant::now() + Duration::from_secs(1);
+        while Instant::now() < watched {
+            assert!(
+                std::net::TcpListener::bind(addr).is_err(),
+                "another program could take the port Tailscale still forwards to"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let again = start(c.parked.take());
+        assert_eq!(again.base(), format!("http://{addr}"));
+        c.managed = Some(again);
+        c.stop_core();
+        assert!(std::net::TcpListener::bind(addr).is_err());
+        c.release_kept_port();
+        assert!(free(), "turning sharing off lets the port go");
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[cfg(target_os = "linux")]
