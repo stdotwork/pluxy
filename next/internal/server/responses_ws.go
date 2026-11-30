@@ -372,7 +372,7 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 	takeThinkingSuffix(&sessReq)
 	s.nativeHeaders(&sessReq)
 	if g.Contributions != nil {
-		if e := g.requestPhase(s.ctx, s.r, contrib.EntryWebSocket, llm.FormatOpenAIResponses, &sessReq, false); e != nil {
+		if e := g.requestPhase(s.ctx, s.r, contrib.EntryWebSocket, llm.FormatOpenAIResponses, &sessReq); e != nil {
 			return s.refuseTurn(turnTrace, e)
 		}
 	}
@@ -391,11 +391,6 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 		httpReq.DropPolicy = g.Config.DropPolicy
 		takeThinkingSuffix(&httpReq)
 		s.nativeHeaders(&httpReq)
-		if g.Contributions != nil {
-			if e := g.requestPhase(s.ctx, s.r, contrib.EntryWebSocket, llm.FormatOpenAIResponses, &httpReq, true); e != nil {
-				return s.refuseTurn(turnTrace, e)
-			}
-		}
 	}
 
 	ctx, cancel := context.WithCancel(s.ctx)

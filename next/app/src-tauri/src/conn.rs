@@ -787,6 +787,13 @@ impl Caller {
         };
         self._hold.take();
         let now = current();
+        if now.client.is_none() {
+            return Err(Reply::failed(
+                0,
+                "unavailable",
+                "the app's connection is changing",
+            ));
+        }
         let same_core =
             now.client.as_ref().map(Client::base) == self.client.as_ref().map(Client::base);
         if !same_core || now.key.is_none() || now.key == self.key {
@@ -3033,6 +3040,25 @@ mod tests {
         });
         assert!(asked.get());
         assert_eq!(r.status, 401);
+    }
+
+    #[test]
+    fn an_event_stream_refused_while_the_connection_changes_can_be_opened_again() {
+        let signed_out = || Caller {
+            client: Some(Client::new("http://127.0.0.1:1", None)),
+            key: None,
+            gone: None,
+            _hold: None,
+        };
+        let changing = signed_out().open_event_stream_or_retry("/events", || Caller {
+            client: None,
+            key: None,
+            gone: None,
+            _hold: None,
+        });
+        assert_eq!(changing.err().map(|r| r.status), Some(0));
+        let still_signed_out = signed_out().open_event_stream_or_retry("/events", signed_out);
+        assert_eq!(still_signed_out.err().map(|r| r.status), Some(401));
     }
 
     #[test]
