@@ -14,6 +14,7 @@ import (
 	"github.com/stdotwork/pluxy/next/format/geminigenerate"
 	"github.com/stdotwork/pluxy/next/format/openaichat"
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
+	"github.com/stdotwork/pluxy/next/internal/contrib"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -224,6 +225,12 @@ func serveEndpointWithModel(w http.ResponseWriter, r *http.Request, g *Generatio
 			return
 		}
 	}
+	if g.Contributions != nil {
+		if body, e = g.bodyPhase(r, contrib.EntryEndpoint, ep.format, body); e != nil {
+			f.writeError(w, e)
+			return
+		}
+	}
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(body, &fields) != nil || fields == nil {
 		msg := cmp.Or(ep.notJSON, "the request body is not a JSON object")
@@ -268,6 +275,9 @@ func serveEndpointWithModel(w http.ResponseWriter, r *http.Request, g *Generatio
 	}
 	rr.AttemptFailed = m.attemptFailed
 	stream := meterStream(g.Router.Generate(host.WithPayloadClient(r.Context(), req.Model, r.Header), rr), m)
+	if g.Contributions != nil {
+		stream = g.replyPhase(r.Context(), r, contrib.EntryEndpoint, req.Model, stream)
+	}
 	writeEndpointReplyFor(w, r, stream, ep, f, m, body, &cannot, g.Config.TokenCountEstimateOn(), g.Config.Routing.ExplainOn())
 }
 

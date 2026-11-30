@@ -10,6 +10,7 @@ const ADDRESS = "http://127.0.0.1:39703";
 async function openAt(page: Page) {
   await page.route(`${ADDRESS}/**`, async (route) => {
     const url = new URL(route.request().url());
+    if (url.pathname === "/v0/management/events") return route.abort();
     const response = await route.fetch({ url: core.base + url.pathname + url.search });
     await route.fulfill({ response });
   });

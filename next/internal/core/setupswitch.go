@@ -18,6 +18,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
 	"github.com/stdotwork/pluxy/next/internal/cpa"
+	"github.com/stdotwork/pluxy/next/internal/manage"
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/server"
@@ -949,7 +950,7 @@ func (c *Core) handleSetupSwitch(m *server.Management) {
 			c.writeChangeError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, rep)
+		manage.WriteJSON(w, http.StatusOK, rep)
 	})
 	m.Handle("POST /setup/switch/back", func(w http.ResponseWriter, r *http.Request) {
 		var req management.SwitchBackRequest
@@ -961,6 +962,6 @@ func (c *Core) handleSetupSwitch(m *server.Management) {
 			c.writeChangeError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, rep)
+		manage.WriteJSON(w, http.StatusOK, rep)
 	})
 }

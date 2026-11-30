@@ -83,6 +83,7 @@ func build(dir string) error {
 		{filepath.Join("gemini", "gemini"), "../extensions/gemini"},
 		{filepath.Join("devin", "devin"), "../extensions/devin"},
 		{filepath.Join("meta", "meta"), "../extensions/meta"},
+		{filepath.Join("antigravity", "antigravity"), "../extensions/antigravity"},
 		{"testext", "./testext"},
 		{"frametap", "./frametap"},
 		{"cli-proxy-api", "./fakecpa"},
@@ -105,7 +106,7 @@ func build(dir string) error {
 		return err
 	}
 	for id, name := range map[string]string{"example/oauth": "oauth", "pluxy/codex": "codex", "pluxy/claude": "claude", "pluxy/gemini": "gemini", "pluxy/kimi": "kimi", "pluxy/xai": "xai",
-		"pluxy/devin": "devin", "pluxy/meta": "meta"} {
+		"pluxy/devin": "devin", "pluxy/meta": "meta", "pluxy/antigravity": "antigravity"} {
 		manifest["id"] = id
 		manifest["programs"] = map[string]string{runtime.GOOS + "/" + runtime.GOARCH: name}
 		b, _ = json.Marshal(manifest)

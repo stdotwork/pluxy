@@ -115,6 +115,7 @@ type Managed struct {
 	fingerprint string
 	uiFiles     map[string]string
 	manifest    *Manifest
+	resident    bool
 	info        protocol.Info
 	generation  uint64
 	opts        Options
@@ -154,7 +155,7 @@ func Prepare(manifestPath string, generation uint64, policy Policy, opts Options
 	if err != nil {
 		return nil, err
 	}
-	g := &Managed{path: manifestPath, fingerprint: c.Fingerprint, uiFiles: c.UIFiles, manifest: c.Manifest, generation: generation, opts: opts,
+	g := &Managed{path: manifestPath, fingerprint: c.Fingerprint, uiFiles: c.UIFiles, manifest: c.Manifest, resident: c.Manifest.Resident(), generation: generation, opts: opts,
 		logf: log.Printf, policy: policy, state: StateStarting, stopping: map[*Extension]bool{}, loadSettings: opts.Settings}
 	g.opts.Settings, g.opts.generation = g.programSettings, generation
 	ext, err := Start(manifestPath, g.opts)
@@ -457,7 +458,8 @@ func (g *Managed) start(restart, probe bool) bool {
 		g.restart = nil
 	}
 	ch := make(chan struct{})
-	g.starting, g.state = ch, StateStarting
+	g.starting = ch
+	g.setState(StateStarting)
 	g.mu.Unlock()
 
 	var ext *Extension
@@ -489,6 +491,16 @@ func (g *Managed) start(restart, probe bool) bool {
 	return true
 }
 
+func (g *Managed) setState(state string) {
+	if g.state == state {
+		return
+	}
+	g.state = state
+	if g.opts.StateChanged != nil {
+		go g.opts.StateChanged()
+	}
+}
+
 func (g *Managed) now() time.Time {
 	if g.clock != nil {
 		return g.clock()
@@ -497,9 +509,11 @@ func (g *Managed) now() time.Time {
 }
 
 func (g *Managed) running(ext *Extension, restart bool) {
-	g.ext, g.state, g.startedAt = ext, StateActive, g.now()
+	g.ext, g.startedAt = ext, g.now()
 	if g.draining {
-		g.state = StateDraining
+		g.setState(StateDraining)
+	} else {
+		g.setState(StateActive)
 	}
 	if restart {
 		g.restarts++
@@ -543,7 +557,7 @@ func (g *Managed) crashed(reason string, ran time.Duration) {
 	g.crashes = append(g.crashes, now)
 	g.lastErr = reason
 	if g.retired || g.draining {
-		g.state = StateStopped
+		g.setState(StateStopped)
 		g.logf("extension %s %s (generation %d) %s while draining", g.manifest.ID, g.manifest.Version, g.generation, reason)
 		return
 	}
@@ -552,7 +566,8 @@ func (g *Managed) crashed(reason string, ran time.Duration) {
 		return
 	}
 	backoff := doubled(g.policy.RestartBackoff, len(g.crashes)-1, g.policy.RestartBackoffMax)
-	g.state, g.retryAt = StateCrashed, now.Add(backoff)
+	g.retryAt = now.Add(backoff)
+	g.setState(StateCrashed)
 	g.logf("error: extension %s %s %s; restarting in %s", g.manifest.ID, g.manifest.Version, reason, backoff)
 	g.restart = time.AfterFunc(backoff, func() { g.start(true, false) })
 }
@@ -576,7 +591,8 @@ func (g *Managed) quarantine(now time.Time) {
 			g.manifest.ID, g.manifest.Version, g.policy.StableAfter, g.lastErr, cooldown)
 	}
 	g.cooldowns++
-	g.state, g.retryAt = StateQuarantined, now.Add(cooldown)
+	g.retryAt = now.Add(cooldown)
+	g.setState(StateQuarantined)
 	g.restart = time.AfterFunc(cooldown, func() { g.start(true, true) })
 }
 
@@ -596,7 +612,7 @@ func (g *Managed) armIdle() {
 		g.idle.Stop()
 		g.idle = nil
 	}
-	if g.policy.IdleStop <= 0 || g.ext == nil || g.calls > 0 || g.draining || g.retired {
+	if g.policy.IdleStop <= 0 || g.ext == nil || g.calls > 0 || g.draining || g.retired || g.resident {
 		return
 	}
 	seq := g.idleSeq
@@ -610,7 +626,8 @@ func (g *Managed) idleStop(seq uint64) {
 		return
 	}
 	ext := g.ext
-	g.ext, g.state = nil, StateIdle
+	g.ext = nil
+	g.setState(StateIdle)
 	if g.now().Sub(g.startedAt) >= g.policy.StableAfter {
 		g.ranStable()
 	}
@@ -642,7 +659,7 @@ func (g *Managed) Drain(done func()) {
 		sessions = append(sessions, s)
 	}
 	if g.ext != nil || g.leases > 0 {
-		g.state = StateDraining
+		g.setState(StateDraining)
 	}
 	if g.ext != nil {
 		g.ext.detach()
@@ -692,7 +709,7 @@ func (g *Managed) Stop() {
 		g.stopping[g.ext] = true
 		g.ext = nil
 	}
-	g.state = StateStopped
+	g.setState(StateStopped)
 	exts := make([]*Extension, 0, len(g.stopping))
 	for e := range g.stopping {
 		exts = append(exts, e)

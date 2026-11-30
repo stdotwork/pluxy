@@ -16,6 +16,7 @@ import {
   PageHead,
   StateBadge,
   useAction,
+  useCoreEvents,
   useKit,
   useLoad,
   usePoll,
@@ -335,13 +336,17 @@ export function ExtensionsPage() {
   };
   const loading = packages.loading || status.loading || registries.loading;
   const starting = (packages.data?.packages ?? []).some((p) => p.state === "starting");
+  const followed = useCoreEvents(["package.changed"], () => {
+    packages.reload();
+    status.reload();
+  });
   usePoll(
     () => {
       packages.reload();
       status.reload();
     },
     STARTING_POLL_MS,
-    starting,
+    starting && !followed,
   );
   return (
     <>

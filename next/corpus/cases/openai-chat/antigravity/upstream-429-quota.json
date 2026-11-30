@@ -1,0 +1,114 @@
+{
+  "description": "Antigravity: a 429 whose ErrorInfo reason is QUOTA_EXHAUSTED is a used-up quota; with no other account the client gets the final usage-limit reply naming the reset.",
+  "source": ["core/internal/runtime/executor/antigravity_executor_credits.go"],
+  "client": {
+    "path": "/v1/chat/completions",
+    "body": {"model":"gemini-3.8-flash-high","messages":[{"role":"user","content":"Say hello"}]}
+  },
+  "upstream": [
+    {
+      "status": 429,
+      "headers": {"Content-Type":"application/json"},
+      "body": {
+        "error": {
+          "code": 429,
+          "message": "You have exhausted your capacity on this model. Your quota will reset after 3h0m0s.",
+          "status": "RESOURCE_EXHAUSTED",
+          "details": [
+            {
+              "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+              "reason": "QUOTA_EXHAUSTED",
+              "domain": "cloudcode-pa.googleapis.com",
+              "metadata": {"quotaResetDelay":"3h0m0s","model":"gemini-3.8-flash-high"}
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "volatile": ["client.body.created","client.events[*].data.created","upstream[*].body.requestId","client.body.error.resets_at"],
+  "exceptions": [
+    {
+      "path": "client.body.error",
+      "kind": "intended",
+      "reason": "When every account for the request is out of quota until a reset the upstream named more than 5 minutes away, the new core sends the final usage-limit reply (quota_response_mode usage-limit, the default): a 429 with type usage_limit_reached, the reset, retryable false and X-Should-Retry false, and no Retry-After, so the client stops until then; today's core passes Google's error envelope through with Retry-After.",
+      "want": {
+        "code": "model_cooldown",
+        "last_upstream_error": "429: You have exhausted your capacity on this model. Your quota will reset after 3h0m0s.",
+        "message": "All credentials for model gemini-3.8-flash-high are cooling down via provider antigravity (last error: 429: You have exhausted your capacity on this model. Your quota will reset after 3h0m0s.)",
+        "model": "gemini-3.8-flash-high",
+        "pluxy": "(volatile)",
+        "provider": "antigravity",
+        "reset_seconds": 10800,
+        "reset_time": "3h0m0s",
+        "resets_at": "(volatile)",
+        "retryable": false,
+        "type": "usage_limit_reached"
+      }
+    },
+    {
+      "path": "client.headers.Retry-After",
+      "kind": "intended",
+      "reason": "When every account for the request is out of quota until a reset the upstream named more than 5 minutes away, the new core sends the final usage-limit reply (quota_response_mode usage-limit, the default): a 429 with type usage_limit_reached, the reset, retryable false and X-Should-Retry false, and no Retry-After, so the client stops until then; today's core passes Google's error envelope through with Retry-After.",
+      "absent": true
+    },
+    {
+      "path": "client.headers.X-Should-Retry",
+      "kind": "intended",
+      "reason": "When every account for the request is out of quota until a reset the upstream named more than 5 minutes away, the new core sends the final usage-limit reply (quota_response_mode usage-limit, the default): a 429 with type usage_limit_reached, the reset, retryable false and X-Should-Retry false, and no Retry-After, so the client stops until then; today's core passes Google's error envelope through with Retry-After.",
+      "want": "false"
+    }
+  ],
+  "recorded_old_core": {
+    "client": {
+      "body": {
+        "error": {
+          "code": 429,
+          "details": [
+            {
+              "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+              "domain": "cloudcode-pa.googleapis.com",
+              "metadata": {"model":"gemini-3.8-flash-high","quotaResetDelay":"3h0m0s"},
+              "reason": "QUOTA_EXHAUSTED"
+            }
+          ],
+          "message": "You have exhausted your capacity on this model. Your quota will reset after 3h0m0s.",
+          "status": "RESOURCE_EXHAUSTED"
+        }
+      },
+      "headers": {
+        "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Api-Key, X-Goog-Api-Key, Anthropic-Version, Anthropic-Beta",
+        "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Expose-Headers": "X-CPA-TRACE-ID, X-CPA-VERSION, X-CPA-COMMIT, X-CPA-BUILD-DATE, X-CPA-SUPPORT-PLUGIN, X-CPA-HOME-VERSION, X-CPA-HOME-BUILD-DATE, X-SERVER-VERSION, X-SERVER-BUILD-DATE, Location, Retry-After, ETag, X-Request-Id, OpenAI-Request-Id",
+        "Content-Type": "application/json",
+        "Retry-After": "10800",
+        "X-Cpa-Trace-Id": "(volatile)"
+      },
+      "status": 429
+    },
+    "upstream": [
+      {
+        "body": {
+          "model": "gemini-3.8-flash-high",
+          "project": "corpus-project-0001",
+          "request": {
+            "contents": [{"parts":[{"text":"Say hello"}],"role":"user"}],
+            "sessionId": "-4914845515845078199"
+          },
+          "requestId": "(volatile)",
+          "requestType": "agent",
+          "userAgent": "antigravity"
+        },
+        "headers": {
+          "Accept-Encoding": "gzip",
+          "Authorization": "Bearer sk-Cq7Vx2Np9Lw4Zr8",
+          "Content-Type": "application/json",
+          "User-Agent": "antigravity/hub/2.29.0 (aidev_client; os_type=darwin; arch=arm64; cl=1013060670)"
+        },
+        "method": "POST",
+        "path": "/v1internal:generateContent"
+      }
+    ]
+  }
+}

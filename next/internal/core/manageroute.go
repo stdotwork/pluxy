@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/hex"
+	"github.com/stdotwork/pluxy/next/internal/manage"
 	"log"
 	"net/http"
 	"os"
@@ -35,11 +36,11 @@ func (c *Core) handleRoute(m *server.Management) {
 	m.Handle("GET /route", func(w http.ResponseWriter, r *http.Request) {
 		model := strings.TrimSpace(r.URL.Query().Get("model"))
 		if model == "" {
-			writeError(w, http.StatusBadRequest, "invalid_request", "model is required")
+			manage.WriteError(w, http.StatusBadRequest, "invalid_request", "model is required")
 			return
 		}
 		s, release := c.acquire()
 		defer release()
-		writeJSON(w, http.StatusOK, management.RouteReply(s.Router.Plan(r.Context(), model)))
+		manage.WriteJSON(w, http.StatusOK, management.RouteReply(s.Router.Plan(r.Context(), model)))
 	})
 }

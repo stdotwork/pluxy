@@ -19,6 +19,7 @@ import (
 	"github.com/stdotwork/pluxy/next/format/geminigenerate"
 	"github.com/stdotwork/pluxy/next/format/openaichat"
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
+	"github.com/stdotwork/pluxy/next/internal/contrib"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/usage"
@@ -179,6 +180,8 @@ type Generation struct {
 	// Requests lists the requests being served; nil: none are listed. Every generation of one
 	// core has the same one.
 	Requests *Requests
+
+	Contributions *contrib.Registry
 }
 
 // Source hands out the current generation. The request holds it until release is called.
@@ -384,6 +387,12 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		return
 	}
 	keepBody(r, body)
+	if g.Contributions != nil {
+		if body, e = g.bodyPhase(r, contrib.EntryGenerate, f.format, body); e != nil {
+			f.writeError(w, e)
+			return
+		}
+	}
 	req, err := f.parse(r, body)
 	if err != nil {
 		f.writeError(w, asLLMError(err))
@@ -393,6 +402,12 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	req.DropPolicy = g.Config.DropPolicy
 	takeThinkingSuffix(&req)
 	f.nativeHeaders(r, &req)
+	if g.Contributions != nil {
+		if e := g.requestPhase(r.Context(), r, contrib.EntryGenerate, f.format, &req); e != nil {
+			f.writeError(w, e)
+			return
+		}
+	}
 	r, t := requestTrace(r)
 	m := g.newMeter(r, arrived, req, clientToken(r, f.googleKeys))
 	if cancelledBeforeRouting(w, r, f, m) {
@@ -405,6 +420,9 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	}
 	rr.AttemptFailed = m.attemptFailed
 	stream := meterStream(g.Router.Generate(host.WithPayloadClient(r.Context(), req.Model, r.Header), rr), m)
+	if g.Contributions != nil {
+		stream = g.replyPhase(r.Context(), r, contrib.EntryGenerate, req.Model, stream)
+	}
 	defer stream.Close()
 	fail := func(e *llm.Error) {
 		logFailure(r, e)

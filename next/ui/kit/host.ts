@@ -1,3 +1,5 @@
+import type { CoreEvent } from "./events";
+
 export type Method = "GET" | "POST" | "PATCH" | "DELETE" | "PUT";
 
 export interface Reply<T> {
@@ -20,4 +22,9 @@ export interface Host {
   features: ReadonlySet<Feature>;
   address?: string;
   saveFile?(name: string, text: string): Promise<string>;
+  events?(
+    types: readonly string[],
+    on: (event: CoreEvent) => void,
+    ended: (why?: string) => void,
+  ): () => void;
 }

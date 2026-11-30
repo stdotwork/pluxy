@@ -28,7 +28,7 @@ func TestManagementErrorTable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	given, err := handlerErrorCodes(t, llmConsts, ".", "../server")
+	given, err := handlerErrorCodes(t, llmConsts, ".", "../server", "../manage")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func handlerErrorCodes(t *testing.T, llmConsts map[string]string, dirs ...string
 						continue
 					}
 					switch fd.Name.Name {
-					case "writeError", "writeManagementError":
+					case "writeError", "writeManagementError", "WriteError":
 						continue
 					}
 					vars, maps := assignedLiterals(fd.Body)
@@ -225,14 +225,14 @@ func (c *handlerCodes) walk(t *testing.T, body *ast.BlockStmt, consts, llmConsts
 	ast.Inspect(body, func(n ast.Node) bool {
 		switch x := n.(type) {
 		case *ast.CallExpr:
-			fn, ok := x.Fun.(*ast.Ident)
-			if !ok || len(x.Args) < 3 {
+			name := calledName(x.Fun)
+			if name == "" || len(x.Args) < 3 {
 				return true
 			}
-			switch fn.Name {
-			case "writeError", "writeManagementError":
+			switch name {
+			case "writeError", "writeManagementError", "WriteError":
 				c.add(t, x.Args[2], consts, llmConsts, vars)
-			case "writeJSON":
+			case "writeJSON", "WriteJSON":
 				arg := x.Args[2]
 				if id, ok := arg.(*ast.Ident); ok && maps[id.Name] != nil {
 					arg = maps[id.Name]
@@ -252,6 +252,18 @@ func (c *handlerCodes) walk(t *testing.T, body *ast.BlockStmt, consts, llmConsts
 		}
 		return true
 	})
+}
+
+func calledName(fun ast.Expr) string {
+	switch f := fun.(type) {
+	case *ast.Ident:
+		return f.Name
+	case *ast.SelectorExpr:
+		if pkg, ok := f.X.(*ast.Ident); ok && pkg.Name == "manage" {
+			return f.Sel.Name
+		}
+	}
+	return ""
 }
 
 func errorValue(lit *ast.CompositeLit) (ast.Expr, bool) {
