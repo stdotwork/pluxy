@@ -85,7 +85,7 @@ Core makes these folders in the config file's folder:
 | `packages/.settings` | 0700, files 0600 | Each extension's own settings, as `<publisher>/<name>.json`. They are not in `config.json`. |
 | `logs` | 0700, files 0600 | `main.log` and its rotations, request logs and error logs. |
 | `usage` | 0700, files 0600 | The usage record's day files and summaries. |
-| `state` | 0700, files 0600 | `routing.json` (routing blocks), `account-key` and `key-id.key` (the keys that make account public IDs and client key IDs), `themes`, `setup.json`, `catalogue.json` (the model catalogue), and while pluxy has taken a CLIProxyAPI setup's place `cpa-switch.json`, with `cpa-switch-back.json` and `cpa-switch-backup/` after switching back ([management-api.md](management-api.md#switch-from-cliproxyapi)). |
+| `state` | 0700, files 0600 | `routing.json` (routing blocks), `account-key` and `key-id.key` (the keys that make account public IDs and client key IDs), `themes`, `setup.json`, `catalogue.json` (the model catalogue), `extensions.json` (each package's check), `checks.json` (account check results), `models.json` (each account's last model list), and while pluxy has taken a CLIProxyAPI setup's place `cpa-switch.json`, with `cpa-switch-back.json` and `cpa-switch-backup/` after switching back ([management-api.md](management-api.md#switch-from-cliproxyapi)). |
 
 ## Format
 

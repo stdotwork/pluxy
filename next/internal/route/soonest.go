@@ -115,15 +115,6 @@ func (r *Router) Refresh(ctx context.Context) {
 	if r.picker.strategy != StrategySoonestReset || every <= 0 {
 		return
 	}
-	now := r.now()
-	s := r.state
-	s.mu.Lock()
-	if !s.refreshed.IsZero() && now.Sub(s.refreshed) < every {
-		s.mu.Unlock()
-		return
-	}
-	s.refreshed = now
-	s.mu.Unlock()
 	accounts, _ := r.snapshot()
 	r.mu.RLock()
 	rd := r.readings
@@ -131,10 +122,11 @@ func (r *Router) Refresh(ctx context.Context) {
 	if rd == nil {
 		return
 	}
+	s := r.state
 	routes := map[string]bool{}
 	for _, a := range accounts {
 		routes[a.ID] = true
-		if s.IsBanned(a.ID) || ctx.Err() != nil {
+		if s.IsBanned(a.ID) || ctx.Err() != nil || !r.runs(a) || !s.readDue(a.ID, r.now(), every) {
 			continue
 		}
 		q, e := rd.Reading(ctx, *a)
@@ -144,6 +136,11 @@ func (r *Router) Refresh(ctx context.Context) {
 	for id := range s.usage {
 		if !routes[id] {
 			delete(s.usage, id)
+		}
+	}
+	for id := range s.read {
+		if !routes[id] {
+			delete(s.read, id)
 		}
 	}
 	s.mu.Unlock()
