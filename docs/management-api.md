@@ -513,7 +513,7 @@ The reply:
   "steps": [{"what": "import", "status": "done", "detail": "13 brought, 2 set differently, 3 left out"},
             {"what": "stop CLIProxyAPI", "status": "done", "detail": "the user service cliproxyapi.service (PID 4242), which is also kept from starting at login"},
             {"what": "answer on 127.0.0.1:8317", "status": "done", "detail": "where CLIProxyAPI answered, so tools set up for it reach pluxy"}],
-  "advice": ["pluxy stops when this computer restarts. To keep it running, run: pluxy service install"]
+  "advice": ["pluxy stops when this computer restarts. To keep it running, turn on \"Keep pluxy running when the app is closed\" under Where pluxy runs in the desktop app, or run: pluxy service install"]
 }
 ```
 
