@@ -45,7 +45,7 @@ const (
 	piece            = 16 << 10
 	filterSample     = 256 << 10
 	filterLimit      = 20 * time.Millisecond
-	filterFactor     = 4
+	filterFactor     = 16
 	breakerFailures  = 5
 	breakerWindow    = time.Minute
 	breakerOpenFor   = 30 * time.Second

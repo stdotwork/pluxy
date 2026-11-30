@@ -149,7 +149,7 @@ pattern:
 
 A `\b` at the start is checked by core: the character before a match must not be an ASCII letter,
 digit or `_`. At install, core also times each `request` and `reply` rule on text made of its fixed
-start repeated, and refuses one that takes more than four times as long as a typical key pattern
+start repeated, and refuses one that takes more than 16 times as long as a typical key pattern
 there: such a rule would spend its budget on bodies that nearly match it.
 
 In a JSON body, a match counts only inside one string value: never in an object key, across two
