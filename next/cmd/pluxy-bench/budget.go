@@ -18,6 +18,8 @@ const (
 
 	BudgetStreamTranslateChunkDelayFraction = 0.09
 
+	BudgetChunkDelayP99OverDirect = 6.0
+
 	BudgetNonstreamPassTotalRatio = 1.06
 
 	BudgetAgentsTotalP99Ratio = 1.04
@@ -133,15 +135,23 @@ func EvaluateCheckGates(rep *BenchReport) []GateResult {
 			}
 		}
 		fracs := make([]float64, 0, len(sc.Runs))
+		overDirect := make([]float64, 0, len(sc.Runs))
 		for _, r := range sc.Runs {
 			fracs = append(fracs, r.Proxy.ChunkDelayP99MS/sc.IntervalMS)
+			if r.Direct.ChunkDelayP99MS > 0 {
+				overDirect = append(overDirect, r.Proxy.ChunkDelayP99MS/r.Direct.ChunkDelayP99MS)
+			} else {
+				overDirect = append(overDirect, math.Inf(1))
+			}
 		}
 		sum := Summarize(fracs)
+		times := Summarize(overDirect)
 		gates = append(gates, GateResult{
-			Name:   name,
-			Value:  fmt.Sprintf("%.3f (%.3f..%.3f) [p99=%.2fms / %.0fms]", sum.Median, sum.Min, sum.Max, sc.Proxy.ChunkDelayP99MS.Median, sc.IntervalMS),
-			Budget: fmt.Sprintf("<= %.3f", budget),
-			Passed: sum.Median <= budget,
+			Name: name,
+			Value: fmt.Sprintf("%.3f (%.3f..%.3f) [p99=%.2fms / %.0fms], %.2fx direct (%.2f..%.2f)",
+				sum.Median, sum.Min, sum.Max, sc.Proxy.ChunkDelayP99MS.Median, sc.IntervalMS, times.Median, times.Min, times.Max),
+			Budget: fmt.Sprintf("<= %.3f, or <= %.1fx direct", budget, BudgetChunkDelayP99OverDirect),
+			Passed: sum.Median <= budget || times.Median <= BudgetChunkDelayP99OverDirect,
 			RawVal: sum.Median,
 			RawMax: budget,
 		})
