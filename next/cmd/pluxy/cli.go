@@ -26,6 +26,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/core"
 	"github.com/stdotwork/pluxy/next/internal/home"
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/rules"
 	"github.com/stdotwork/pluxy/next/internal/service"
 	"github.com/stdotwork/pluxy/next/management"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -1134,16 +1135,35 @@ func printStatus(x *invocation, s management.Status) {
 	if s.SafeMode {
 		x.printf("safe mode: no extension runs\n")
 	}
-	if len(s.Extensions) == 0 {
+	if len(s.Extensions) > 0 {
+		rows := [][]string{{"EXTENSION", "VERSION", "STATE", "GENERATION", "CURRENT", "ACTIVE REQUESTS"}}
+		for _, e := range s.Extensions {
+			state := e.State
+			if e.LastError != "" {
+				state += ": " + e.LastError
+			}
+			rows = append(rows, []string{e.ID, e.Version, state, strconv.FormatUint(e.Generation, 10), yesNo(e.Current), strconv.Itoa(e.ActiveRequests)})
+		}
+		x.table(rows)
+	}
+	printRules(x, s.Rules)
+}
+
+func printRules(x *invocation, sets []rules.SetStatus) {
+	if len(sets) == 0 {
 		return
 	}
-	rows := [][]string{{"EXTENSION", "VERSION", "STATE", "GENERATION", "CURRENT", "ACTIVE REQUESTS"}}
-	for _, e := range s.Extensions {
-		state := e.State
-		if e.LastError != "" {
-			state += ": " + e.LastError
+	x.printf("\n")
+	rows := [][]string{{"PACKAGE", "RULE", "PHASE", "RUNS", "MATCHES", "REFUSED", "OVER BUDGET", "TIME", "PAUSED"}}
+	for _, set := range sets {
+		paused := "no"
+		if set.Breaker == rules.BreakerOpen {
+			paused = "yes"
 		}
-		rows = append(rows, []string{e.ID, e.Version, state, strconv.FormatUint(e.Generation, 10), yesNo(e.Current), strconv.Itoa(e.ActiveRequests)})
+		for _, r := range set.Rules {
+			rows = append(rows, []string{set.Package, r.Rule, r.Phase, strconv.FormatInt(r.Runs, 10), strconv.FormatInt(r.Matches, 10),
+				strconv.FormatInt(r.Refused, 10), strconv.FormatInt(r.Overruns, 10), strconv.FormatFloat(r.TimeMS, 'f', 1, 64) + " ms", paused})
+		}
 	}
 	x.table(rows)
 }
