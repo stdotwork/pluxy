@@ -54,10 +54,12 @@ type Status struct {
 }
 
 type InstallRequest struct {
-	ID       string `json:"id"`
-	Version  string `json:"version,omitempty"`
-	Registry string `json:"registry,omitempty"`
-	Enable   bool   `json:"enable,omitempty"`
+	ID       string           `json:"id,omitempty"`
+	Version  string           `json:"version,omitempty"`
+	Registry string           `json:"registry,omitempty"`
+	Source   *packages.Source `json:"source,omitempty"`
+	Enable   bool             `json:"enable,omitempty"`
+	Replace  bool             `json:"replace,omitempty"`
 }
 
 type Package struct {

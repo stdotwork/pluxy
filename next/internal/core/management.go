@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
@@ -45,7 +46,33 @@ func (c *Core) Management() *server.Management {
 		if !readJSON(w, r, &req) {
 			return
 		}
+		src, err := InstallSource(req)
+		if err != nil {
+			writePackage(w, PackageView{}, err)
+			return
+		}
+		if src.Local() && !server.FromThisMachine(r) {
+			writeError(w, http.StatusForbidden, "local_only", fmt.Sprintf("a %s source is read on core's machine, so core takes it only from a client on that machine: build a package file with pluxy-pack and upload it (POST /packages/upload, or pluxy ext install <file>)", src.Kind))
+			return
+		}
 		v, err := c.Install(r.Context(), req)
+		writePackage(w, v, err)
+	})
+	m.Handle("POST /packages/upload", func(w http.ResponseWriter, r *http.Request) {
+		req, err := uploadRequest(r.URL.Query())
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+			return
+		}
+		if r.ContentLength > packages.MaxArchive {
+			writeError(w, http.StatusRequestEntityTooLarge, "invalid_request", fmt.Sprintf("the package file is larger than the %d MiB core takes", packages.MaxArchive>>20))
+			return
+		}
+		v, err := c.InstallUpload(r.Context(), r.Body, req)
+		if errors.Is(err, packages.ErrTooLarge) {
+			writeError(w, http.StatusRequestEntityTooLarge, "invalid_request", err.Error())
+			return
+		}
 		writePackage(w, v, err)
 	})
 	for verb, enabled := range map[string]bool{"enable": true, "disable": false} {
@@ -106,6 +133,29 @@ func (c *Core) Management() *server.Management {
 	return m
 }
 
+func uploadRequest(q url.Values) (InstallRequest, error) {
+	req := InstallRequest{ID: q.Get("id"), Version: q.Get("version")}
+	for name := range q {
+		switch name {
+		case "id", "version":
+		case "enable", "replace":
+			v := q.Get(name)
+			if v != "true" && v != "false" {
+				return req, fmt.Errorf("%s=%q: give true or false", name, v)
+			}
+			on := v == "true"
+			if name == "enable" {
+				req.Enable = on
+			} else {
+				req.Replace = on
+			}
+		default:
+			return req, fmt.Errorf("POST /packages/upload takes no %s parameter", name)
+		}
+	}
+	return req, nil
+}
+
 func packageID(r *http.Request) string { return r.PathValue("publisher") + "/" + r.PathValue("name") }
 
 func writePackage(w http.ResponseWriter, v PackageView, err error) {
@@ -115,6 +165,8 @@ func writePackage(w http.ResponseWriter, v PackageView, err error) {
 	}
 	code, kind := http.StatusInternalServerError, "internal"
 	switch {
+	case errors.Is(err, ErrInvalidInstall):
+		code, kind = http.StatusBadRequest, "invalid_request"
 	case errors.Is(err, packages.ErrNotFound):
 		code, kind = http.StatusNotFound, "not_found"
 	case errors.Is(err, packages.ErrRefused), errors.Is(err, ErrNotStarted):

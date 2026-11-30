@@ -186,7 +186,7 @@ installs from an `any` archive. Core reads at most 8 MiB of an
 index. Unknown fields are ignored, so later versions of the format can add optional ones.
 
 Trust: the curated registry lists releases its maintainers reviewed, each pinned by digest; core
-uses a local or private registry only when its config names it. A digest pins the archive the
+uses a local or private registry only when its config names it or an install names its URL. A digest pins the archive the
 registry listed; it does not prove who built it. Version 0 has no signatures, so a registry, or
 whoever controls it, can list an older release or a changed digest; core refuses a changed digest
 only for a version it has installed.
