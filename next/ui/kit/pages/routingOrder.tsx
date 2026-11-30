@@ -18,11 +18,12 @@ import { Button, Empty } from "../ui";
 import {
   type DropTarget,
   dropOf,
+  fallbackOnlyWord,
   moveOf,
   orderOf,
   type ProviderOrder,
   priorityWord,
-  tierName,
+  tierNames,
 } from "./routing.helpers";
 
 const t = strings("routing.order", {
@@ -95,6 +96,7 @@ function Row(props: {
   allConfig: boolean;
   quietFix: boolean;
   moved: boolean;
+  fallbackOnly: boolean;
   name: string;
   accounts: Account[];
   weighted: boolean;
@@ -151,6 +153,7 @@ function Row(props: {
             onTurnOn={props.onTurnOn}
             onClearCooldown={props.onClearCooldown}
           />
+          {props.fallbackOnly && <p class="order-fallback-only">{fallbackOnlyWord()}</p>}
         </div>
         {!props.allConfig && (
           <div class="order-controls">
@@ -385,8 +388,9 @@ export function AccountOrder(props: OrderProps) {
                     {t("newFirst")}
                   </div>
                 </header>
-                {section.tiers.map((tier, index) => {
+                {section.tiers.map((tier, index, tiers) => {
                   const tierKey = `${section.extension}:${tier.priority}`;
+                  const tierName = tierNames(tiers, section.kind)[index];
                   return (
                     // biome-ignore lint/a11y/noStaticElementInteractions: a drop target for the pointer; the arrows do the same for the keyboard
                     <div
@@ -401,10 +405,10 @@ export function AccountOrder(props: OrderProps) {
                       onDrop={() => dropOn({ group: tier.priority })}
                     >
                       <div class="order-tier-head">
-                        <h4>{tierName(index)}</h4>
+                        <h4>{tierName}</h4>
                         <span class="order-tier-priority num">{priorityWord(tier.priority)}</span>
                       </div>
-                      <ul class="order-rows" aria-label={tierName(index)}>
+                      <ul class="order-rows" aria-label={tierName}>
                         {tier.accounts.map((a) => {
                           const c = accountCondition(a, running);
                           const name = naming.of(a);
@@ -419,6 +423,7 @@ export function AccountOrder(props: OrderProps) {
                               allConfig={allConfig}
                               quietFix={a.id !== firstRepairId}
                               moved={movedId === a.id}
+                              fallbackOnly={a.kind !== section.kind}
                               name={name}
                               accounts={props.accounts}
                               weighted={props.weighted}
