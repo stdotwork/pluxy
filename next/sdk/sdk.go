@@ -405,6 +405,7 @@ func (s *server) session(conn net.Conn, call protocol.Call) {
 		refuse(&llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeRequest, Message: "this extension holds no sessions"})
 		return
 	}
+	grace := interruptGrace
 	open := &openTurn{}
 	turns := make(chan *sessionTurn, 1)
 	go func() {
@@ -485,7 +486,7 @@ func (s *server) session(conn net.Conn, call protocol.Call) {
 			out.startAlive()
 			sink.set(out)
 		}
-		stop := deliverInterrupts(ctx, cancel, sess, t)
+		stop := deliverInterrupts(ctx, cancel, grace, sess, t)
 		err := runTurn(turnCtx, sess, c, out)
 		stop()
 		sink.set(nil)
@@ -632,7 +633,7 @@ func (o *openTurn) terminalWritten(t *sessionTurn) {
 
 var interruptGrace = 10 * time.Second
 
-func deliverInterrupts(ctx context.Context, endSession context.CancelFunc, sess Session, t *sessionTurn) (stop func()) {
+func deliverInterrupts(ctx context.Context, endSession context.CancelFunc, grace time.Duration, sess Session, t *sessionTurn) (stop func()) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -666,12 +667,12 @@ func deliverInterrupts(ctx context.Context, endSession context.CancelFunc, sess 
 	}()
 	return func() {
 		t.over.Store(true)
-		grace := time.NewTimer(interruptGrace)
-		defer grace.Stop()
+		outlasted := time.NewTimer(grace)
+		defer outlasted.Stop()
 		select {
 		case t.calling <- struct{}{}:
 			<-t.calling
-		case <-grace.C:
+		case <-outlasted.C:
 			endSession()
 		case <-ctx.Done():
 		}
