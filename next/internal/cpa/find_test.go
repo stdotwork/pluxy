@@ -92,17 +92,34 @@ func only(t *testing.T, got []Setup) Setup {
 }
 
 func TestEasyCLILayout(t *testing.T) {
-	f := newFixture(t)
-	config := f.write("apps/EasyCLIProxyAPI/cpa-core/config.yaml", "port: 8317\nauth-dir: ~/auths\n")
-	f.process(proc{pid: 100, ppid: 1, exe: "/opt/EasyCLIProxyAPI/EasyCLIProxyAPI", argv: []string{"/opt/EasyCLIProxyAPI/EasyCLIProxyAPI"}, cwd: "/", cgroup: "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-easycli-1.scope\n"})
-	f.process(proc{pid: 101, ppid: 100, exe: "/x/cpa-core/cli-proxy-api", argv: []string{"./cli-proxy-api", "-config", config}, cwd: filepath.Dir(config), cgroup: "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-easycli-1.scope\n"})
-	setup := only(t, Find(f.env()))
-	want := Setup{
-		Config: config, AuthDir: filepath.Join(f.home, "auths"), Address: ":8317", Found: "app",
-		Runner: &Runner{PID: 101, Exe: "/x/cpa-core/cli-proxy-api", Args: []string{"-config", config}, Cwd: filepath.Dir(config), App: "EasyCLIProxyAPI"},
+	for _, app := range []string{"EasyCLIProxyAPI", "cpa-gui"} {
+		t.Run(app, func(t *testing.T) {
+			f := newFixture(t)
+			config := f.write("apps/EasyCLIProxyAPI/cpa-core/config.yaml", "port: 8317\nauth-dir: ~/auths\n")
+			f.process(proc{pid: 100, ppid: 1, exe: "/opt/EasyCLIProxyAPI/" + app, argv: []string{"/opt/EasyCLIProxyAPI/" + app}, cwd: "/", cgroup: "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-easycli-1.scope\n"})
+			f.process(proc{pid: 101, ppid: 100, exe: "/x/cpa-core/cli-proxy-api", argv: []string{"./cli-proxy-api", "-config", config}, cwd: filepath.Dir(config), cgroup: "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-easycli-1.scope\n"})
+			setup := only(t, Find(f.env()))
+			want := Setup{
+				Config: config, AuthDir: filepath.Join(f.home, "auths"), Address: ":8317", Found: "app",
+				Runner: &Runner{PID: 101, Exe: "/x/cpa-core/cli-proxy-api", Args: []string{"-config", config}, Cwd: filepath.Dir(config), App: app},
+			}
+			if !reflect.DeepEqual(setup, want) {
+				t.Fatalf("got %+v runner %+v\nwant %+v runner %+v", setup, setup.Runner, want, want.Runner)
+			}
+		})
 	}
-	if !reflect.DeepEqual(setup, want) {
-		t.Fatalf("got %+v runner %+v\nwant %+v runner %+v", setup, setup.Runner, want, want.Runner)
+}
+
+func TestEnvironReadsTheProgramsOwnEnvironment(t *testing.T) {
+	f := newFixture(t)
+	f.process(proc{pid: 101, ppid: 1, exe: "/x/cli-proxy-api", argv: []string{"/x/cli-proxy-api"}, cwd: "/"})
+	f.write(filepath.Join(f.proc, "101", "environ"), "HOME=/home/a\x00HTTPS_PROXY=http://proxy:3128\x00")
+	got := Environ(f.env(), &Runner{PID: 101})
+	if want := []string{"HOME=/home/a", "HTTPS_PROXY=http://proxy:3128"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Environ = %q, want %q", got, want)
+	}
+	if got := Environ(f.env(), &Runner{PID: 102}); got != nil {
+		t.Errorf("Environ of a gone program = %q, want nothing", got)
 	}
 }
 
