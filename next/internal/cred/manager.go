@@ -164,7 +164,7 @@ func (m *Manager) Accounts() []route.Account {
 	for _, r := range m.store.List() {
 		if r.Usable() {
 			a := r.Account
-			a.ID, a.Credential, a.Managed, a.Extension = r.ID, nil, true, r.Extension
+			a.ID, a.Credential, a.Managed, a.Kind, a.Extension = r.ID, nil, true, r.Credential.Kind, r.Extension
 			out = append(out, a)
 		}
 	}

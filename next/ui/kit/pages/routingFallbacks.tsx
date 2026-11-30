@@ -26,7 +26,8 @@ import {
 
 const t = strings("routing.fallbacks", {
   heading: "Fallbacks",
-  intro: "When no account can serve a model, pluxy can try another model instead.",
+  intro:
+    "When no account can serve a model, pluxy can try another model, or the same model on accounts you pick, such as your API keys once your subscriptions are out.",
   add: "+ Add a fallback",
   none: "No fallbacks yet. When every account for a model is out, its requests wait or fail until one is back.",
   loading: "Loading fallbacks…",

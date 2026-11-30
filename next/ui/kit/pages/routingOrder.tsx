@@ -28,7 +28,7 @@ import {
 const t = strings("routing.order", {
   heading: "Account order",
   intro:
-    "pluxy tries the first group of a provider's accounts first, and a backup only when every account above it is busy, cooling down or out.",
+    "pluxy tries the first group of a provider's accounts first, and a backup only when every account above it is busy, cooling down or out. Subscriptions and API keys never back each other up: the kind at the top serves alone, subscriptions first when both share the first group. To use API keys once subscriptions run out, add a fallback.",
   providerCount: { one: "1 account · {serving} serving", other: "{count} accounts · {serving} serving" },
   single: "One account each, so nothing to order: {providers}.",
   nothing:

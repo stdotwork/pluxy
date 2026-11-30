@@ -189,9 +189,15 @@ match.
 
 ## Routing, accounts and usage
 
-- A model name is served by one provider: the provider of its highest-`priority` account. Without a
-  fallback chain, a request falls back only to another account of the same provider and model.
-  Chains (at most 8 steps) are the only way to cross providers.
+- A model name is served by one pool: one provider, and one kind of credential within it. The
+  provider is that of the model's highest-`priority` account. The kind is the account's
+  `credential.kind` (`oauth` for a sign-in, `api_key`, or an extension's own): the kind of the
+  provider's highest-priority account, a sign-in before an API key at equal priority. Without a
+  fallback chain, a request falls back only to another account of the same pool, so a subscription
+  out of quota never moves a request to an API key. A chain step that names no accounts picks its
+  pool the same way; chains (at most 8 steps) are the only way to cross providers, and a step that
+  names accounts the only way to cross kinds. A request that names no model (Codex's search, a
+  Gemini Interactions agent) may go to any provider, but to one kind of each.
 - Session affinity keeps a conversation on one account (the first of `X-Claude-Code-Session-Id`,
   `Session-Id`, `X-Session-Id`, `X-Session-Affinity`, or the body's `prompt_cache_key`), per client
   key and model, for 1 hour after the last request. It is on by default in a JSON config.

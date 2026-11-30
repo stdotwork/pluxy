@@ -180,9 +180,25 @@ is not used. Otherwise it takes the connection's address.
 | `quota_response_mode` | string | `usage-limit` | Whether the client is told when quota returns, when every account for the request is out of quota until a reset the upstream named. `usage-limit`: the error says when, as `resets_at` (Unix seconds) and `reset_seconds`; with the reset more than 5 minutes away it is the final usage-limit reply, which tells the client to stop until then (see [What client replies carry](management-api.md#what-client-replies-carry)). `retryable`: the plain 429, without the reset. |
 | `explain` | bool | `true` | `false` leaves the `X-Pluxy-*` headers and the `pluxy` member of errors out of replies. The trace ID header stays. |
 | `timeouts` | object | `{"header_ms": 60000, "idle_ms": 300000, "total_ms": 600000}` | Upstream timeouts of every account: time to response headers, longest gap between body bytes, total time. `0` turns a limit off; a field left out keeps its default. With a limit off, core still ends a call on which the extension has sent nothing for the longest of the limits it waits on, an off limit counting as one hour, plus a minute ([alive frames](protocol.md#alive-frames)). Each is 0 to 30 days. An account's own `timeouts` win per field. A request that is not streamed has no `header_ms` limit unless you set one, because the upstream sends its headers only after the whole answer (it keeps `total_ms`). A limit that fires before the first reply byte (no headers, or no body byte for `idle_ms`) moves the request to another account; after the first byte it ends the reply with an error. |
-| `chains` | object | none | Fallback chains by requested model name: a list of 1 to 8 steps `{"model": "...", "provider": "pluxy/claude", "accounts": ["id"]}`; `provider` and `accounts` are optional. A step names a model, never another chain, and no two steps are equal. |
+| `chains` | object | none | Fallback chains by requested model name: a list of 1 to 8 steps `{"model": "...", "provider": "pluxy/claude", "accounts": ["id"]}`; `provider` and `accounts` are optional. A step names a model, never another chain, and no two steps are equal. A step without `accounts` uses one provider's accounts of one kind, as a request without a chain does (below); name accounts in a step to use the other kind. |
 | `quota_refresh_ms` | whole number | `1800000` | How often `soonest-reset` reads every account's usage. `0`: no readings. |
 | `ignition` | object | off | Starts an account's next usage window right after the last one resets. See the next table. |
+
+Without a chain, a model is served by one provider's accounts of one kind of access, never a mix:
+accounts signed in to a subscription (`credential.kind` `oauth`), API keys (`api_key`), or a kind of
+the extension's own. The kind is that of the highest-`priority` account serving the model, and any
+other kind comes before `api_key` at equal priority. When every account of that kind is out, the
+request fails with the time quota comes back (`quota_response_mode`); it does not move to the other
+kind, so a subscription running out never starts spending from an API key. pluxy itself never turns
+on paid credits or extra usage. To use API keys once subscriptions are out, add a chain whose last
+step names them:
+
+```json
+"chains": {"claude-sonnet-4-6": [
+  {"model": "claude-sonnet-4-6"},
+  {"model": "claude-sonnet-4-6", "accounts": ["anthropic-key"]}
+]}
+```
 
 `routing.ignition` (off unless `enabled` is `true`; the other keys take their defaults when it is):
 
@@ -239,7 +255,7 @@ config: they are in the credential store. Account IDs are unique across the whol
 | `excluded_models` | list of strings | none | Model name patterns the account does not serve. |
 | `model_alias` | list | none | `{"name": "...", "alias": "...", "fork": false, "display_name": "..."}`; `name` and `alias` are required. With `fork` the model is served under both names. |
 | `prefix` | string | none | Clients name the account's models `<prefix>/<model>`, and also without the prefix unless `routing.force_model_prefix` is on. No `/`, no surrounding spaces. |
-| `priority` | whole number | `0` | Only eligible accounts with the highest priority are used; lower ones take over while every higher one is blocked. |
+| `priority` | whole number | `0` | Only eligible accounts with the highest priority are used; lower ones of the same kind take over while every higher one is blocked. The highest-priority account also decides whether a model is served by sign-ins or by API keys (see `routing`). |
 | `weight` | whole number | `1` | Share under the `weighted` strategy. `0` leaves the account out of weighted routing. |
 | `disable_cooling` | bool | the `routing` value | Overrides `routing.disable_cooling`. |
 | `max_concurrency` | whole number | `0` | Most requests on the account at once. `0`: no limit. Not negative. |

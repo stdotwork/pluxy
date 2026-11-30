@@ -353,7 +353,7 @@ Set a model name's fallback chain; a step is model[@provider][:account,account] 
 
 ### `pluxy chain remove <name>`
 
-Remove a fallback chain: the name goes back to one provider's accounts.
+Remove a fallback chain: the name goes back to one provider's accounts of one kind, sign-ins or API keys.
 
 ### `pluxy model list`
 

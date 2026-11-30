@@ -724,7 +724,7 @@ A credential has a `kind` and the fields that kind uses:
 
 | Field | Meaning |
 | --- | --- |
-| `kind` | `api_key`, `oauth`, or a kind of the extension's own. |
+| `kind` | `api_key`, `oauth`, or a kind of the extension's own. Core routes by it: without a fallback chain, a request moves only between accounts of one provider and one kind, so give a subscription's credential `oauth` (or a kind of your own) and a pay-per-use key `api_key`, whichever way the person signed in. |
 | `api_key` | For `api_key`: the key. |
 | `access_token`, `refresh_token` | For `oauth`: the tokens. |
 | `expires_at` | When the access token stops working, in Unix seconds; absent when it does not expire or is not known. |
