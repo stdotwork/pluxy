@@ -172,6 +172,7 @@ func startAndRead(t *testing.T, st cpaStart, out string) []string {
 
 func TestStartProcessPassesArgumentsAsTheyAre(t *testing.T) {
 	needProgram(t, "/bin/sh")
+	needUserManager(t)
 	dir := t.TempDir()
 	out := filepath.Join(dir, "args")
 	st := cpaStart{Exe: "/bin/sh", Args: []string{"-c", `printf '%s\n' "$1" > "$2"; exec sleep 30`, "sh", "${VALUE}", out}, Cwd: dir,

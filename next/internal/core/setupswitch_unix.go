@@ -3,6 +3,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -134,10 +135,10 @@ func startProcess(ctx context.Context, st cpaStart, logs, addr string) (int, err
 		env = sessionEnv()
 	}
 	cmd := exec.Command(st.Exe, st.Args...)
-	cmd.Env = env
+	cmd.Env = withCurrentSession(env, os.Getenv("XDG_RUNTIME_DIR"))
 	if scope := userScope(ctx); scope != nil {
 		cmd = exec.Command(scope[0], append(scope[1:], append([]string{st.Exe}, st.Args...)...)...)
-		cmd.Env = withCurrentSession(env)
+		cmd.Env = withCurrentSession(env, cmp.Or(os.Getenv("XDG_RUNTIME_DIR"), "/run/user/"+strconv.Itoa(os.Getuid())))
 	}
 	cmd.Dir = st.Cwd
 	cmd.Stdout, cmd.Stderr = out, out
@@ -186,16 +187,15 @@ func sessionEnv() []string {
 	return env
 }
 
-func withCurrentSession(env []string) []string {
-	runtime := os.Getenv("XDG_RUNTIME_DIR")
-	if runtime == "" {
-		runtime = "/run/user/" + strconv.Itoa(os.Getuid())
-	}
+func withCurrentSession(env []string, runtime string) []string {
+	bus := os.Getenv("DBUS_SESSION_BUS_ADDRESS")
 	out := slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
-		return strings.HasPrefix(kv, "XDG_RUNTIME_DIR=") || strings.HasPrefix(kv, "DBUS_SESSION_BUS_ADDRESS=")
+		return runtime != "" && strings.HasPrefix(kv, "XDG_RUNTIME_DIR=") || bus != "" && strings.HasPrefix(kv, "DBUS_SESSION_BUS_ADDRESS=")
 	})
-	out = append(out, "XDG_RUNTIME_DIR="+runtime)
-	if bus := os.Getenv("DBUS_SESSION_BUS_ADDRESS"); bus != "" {
+	if runtime != "" {
+		out = append(out, "XDG_RUNTIME_DIR="+runtime)
+	}
+	if bus != "" {
 		out = append(out, "DBUS_SESSION_BUS_ADDRESS="+bus)
 	}
 	return out

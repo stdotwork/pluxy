@@ -1982,18 +1982,43 @@ func TestSwitchBackStartsEasyCLIProxyAPIsCoreItself(t *testing.T) {
 }
 
 func TestSwitchBackStartsTheUserServiceAtLoginAgainWhenCLIProxyAPIAlreadyRuns(t *testing.T) {
-	e := newSwitchEnv(t, "")
-	writeTestFile(t, filepath.Join(e.home, ".config", "systemd", "user", "cliproxyapi.service"),
-		"[Service]\nExecStart="+filepath.Join(e.cpaDir, "cli-proxy-api")+" -config "+e.cpaConfig+"\n")
-	e.switchWith(4242)
-	e.runner(4343)
-	rep := e.mustSwitchBack()
-	want := cpaStart{Unit: "cliproxyapi.service", WasEnabled: true, Idle: true}
-	if len(e.ctl.started) != 1 || !equalStart(e.ctl.started[0], want) || !e.ctl.started[0].Idle {
-		t.Errorf("started %+v, want only %+v", e.ctl.started, want)
-	}
-	if s := stepOf(rep, "start CLIProxyAPI"); s == nil || s.Status != management.SwitchStepSkipped || !strings.Contains(s.Detail, "starts at login again") {
-		t.Errorf("start step %+v", s)
+	const again = "start the user service cliproxyapi.service at login again"
+	for _, failing := range []bool{false, true} {
+		t.Run(fmt.Sprintf("enable fails %v", failing), func(t *testing.T) {
+			e := newSwitchEnv(t, "")
+			writeTestFile(t, filepath.Join(e.home, ".config", "systemd", "user", "cliproxyapi.service"),
+				"[Service]\nExecStart="+filepath.Join(e.cpaDir, "cli-proxy-api")+" -config "+e.cpaConfig+"\n")
+			e.switchWith(4242)
+			e.runner(4343)
+			if _, dry, _ := e.switchBack(true); stepOf(dry, again) == nil || stepOf(dry, again).Status != management.SwitchStepWould {
+				t.Errorf("dry run steps %v", stepStatuses(dry))
+			}
+			if failing {
+				e.ctl.startErr = errors.New("systemctl --user enable cliproxyapi.service: refused")
+			}
+			code, rep, body := e.switchBack(false)
+			if code != http.StatusOK {
+				t.Fatalf("switch back: %d %s", code, body)
+			}
+			want := cpaStart{Unit: "cliproxyapi.service", WasEnabled: true, Idle: true}
+			if len(e.ctl.started) != 1 || !equalStart(e.ctl.started[0], want) || !e.ctl.started[0].Idle {
+				t.Errorf("started %+v, want only %+v", e.ctl.started, want)
+			}
+			if s := stepOf(rep, "start CLIProxyAPI"); s == nil || s.Status != management.SwitchStepSkipped || !strings.Contains(s.Detail, "PID 4343") {
+				t.Errorf("start step %+v", s)
+			}
+			wantStatus := management.SwitchStepDone
+			if failing {
+				wantStatus = management.SwitchStepFailed
+			}
+			if s := stepOf(rep, again); s == nil || s.Status != wantStatus || rep.Done == failing {
+				t.Errorf("done %v, steps %v", rep.Done, stepStatuses(rep))
+			}
+			advised := slices.ContainsFunc(rep.Advice, func(a string) bool { return strings.Contains(a, "systemctl --user enable cliproxyapi.service") })
+			if advised != failing || slices.ContainsFunc(rep.Advice, func(a string) bool { return strings.Contains(a, "did not start") }) {
+				t.Errorf("advice %q", rep.Advice)
+			}
+		})
 	}
 }
 
