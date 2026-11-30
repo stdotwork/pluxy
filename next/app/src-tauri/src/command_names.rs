@@ -73,9 +73,6 @@ pub const COMMANDS: &[&str] = &[
     "file_save",
     "tailscale_status",
     "tailscale_pluxy_machines",
-    "tailscale_share_get",
-    "tailscale_share_preview",
-    "tailscale_share_set",
     "tailscale_action_preview",
     "tailscale_action_run",
 ];

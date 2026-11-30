@@ -307,7 +307,6 @@ const ACTING: &[&str] = &[
     "device_install_file",
     "app_update_start",
     "app_update_cancel",
-    "tailscale_share_set",
     "tailscale_action_run",
     "tailscale_pluxy_machines",
 ];
@@ -325,11 +324,7 @@ mod tests {
     #[test]
     fn the_window_probe_stays_off_the_tailnet_and_changes_no_tailscale_setting() {
         let calls = super::window_calls();
-        for reaching in [
-            "tailscale_pluxy_machines",
-            "tailscale_share_set",
-            "tailscale_action_run",
-        ] {
+        for reaching in ["tailscale_pluxy_machines", "tailscale_action_run"] {
             assert!(!calls.contains(&reaching), "{reaching}");
         }
         assert!(calls.contains(&"tailscale_status"));

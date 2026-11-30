@@ -739,21 +739,6 @@ async fn file_save(webview: Webview, name: String, text: String) -> Result<Strin
     export::save(&folder, &name, text.as_bytes()).map(|path| path.display().to_string())
 }
 
-fn own_core(app: &AppHandle) -> tailscale::OwnCore {
-    let st = app.state::<App>();
-    let c = st.conn.grab();
-    let managed = c.mode() == Some(Mode::Managed);
-    let config = c.own_core_config();
-    let live = c.own_core_base();
-    drop(c);
-    let record = app
-        .path()
-        .app_config_dir()
-        .ok()
-        .map(|d| d.join(tailscale::RECORD_FILE));
-    tailscale::OwnCore::read(managed, &config, live.as_deref(), record)
-}
-
 #[tauri::command]
 async fn tailscale_status(webview: Webview) -> Result<tailscale::Status, String> {
     trusted(&webview)?;
@@ -771,64 +756,6 @@ async fn tailscale_pluxy_machines(webview: Webview) -> Result<tailscale::Discove
     })
     .await
     .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-async fn tailscale_share_get(webview: Webview) -> Result<tailscale::Share, String> {
-    trusted(&webview)?;
-    let app = webview.app_handle().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        tailscale::share(
-            tailscale::Cli::find().as_ref(),
-            &own_core(&app),
-            &tailscale::Here::this(),
-        )
-    })
-    .await
-    .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-async fn tailscale_share_preview(webview: Webview, on: bool) -> Result<tailscale::Plan, String> {
-    trusted(&webview)?;
-    let app = webview.app_handle().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        tailscale::preview(
-            tailscale::Cli::find().as_ref(),
-            &own_core(&app),
-            &tailscale::Here::this(),
-            on,
-        )
-    })
-    .await
-    .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-async fn tailscale_share_set(
-    webview: Webview,
-    on: bool,
-    plan: String,
-) -> Result<tailscale::Share, tailscale::Problem> {
-    trusted(&webview).map_err(tailscale::Problem::refused)?;
-    let app = webview.app_handle().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let share = tailscale::apply(
-            tailscale::Cli::find().as_ref(),
-            &own_core(&app),
-            &tailscale::Here::this(),
-            on,
-            &plan,
-        )?;
-        if !share.on {
-            if let Ok(mut c) = app.state::<App>().conn.when_idle() {
-                c.release_kept_port();
-            }
-        }
-        Ok(share)
-    })
-    .await
-    .map_err(|e| tailscale::Problem::refused(e.to_string()))?
 }
 
 #[tauri::command]
@@ -3191,9 +3118,6 @@ pub fn run() {
             file_save,
             tailscale_status,
             tailscale_pluxy_machines,
-            tailscale_share_get,
-            tailscale_share_preview,
-            tailscale_share_set,
             tailscale_action_preview,
             tailscale_action_run,
             updater::app_update_get,
@@ -3319,7 +3243,7 @@ pub fn run() {
                     app_version: app.package_info().version.to_string(),
                 })
             });
-            let mut conn = Connection::open_with_bundled(
+            let conn = Connection::open_with_bundled(
                 Dirs {
                     config: secrets,
                     core,
@@ -3329,7 +3253,6 @@ pub fn run() {
                 preferences.start_core_on_launch,
                 bundled,
             );
-            conn.keep_port_while_shared(config.join(tailscale::RECORD_FILE));
             #[cfg(feature = "native-test")]
             native_test::hold_for_early_exit();
             #[cfg(native_stack)]

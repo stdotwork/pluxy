@@ -83,9 +83,6 @@
     "allow-file-save",
     "allow-tailscale-status",
     "allow-tailscale-pluxy-machines",
-    "allow-tailscale-share-get",
-    "allow-tailscale-share-preview",
-    "allow-tailscale-share-set",
     "allow-tailscale-action-preview",
     "allow-tailscale-action-run"
   ]
