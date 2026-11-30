@@ -530,11 +530,11 @@ change does. A check that fails leaves nothing installed.
 
 - Downloads: an index must arrive within 30 s and be at most 8 MiB. An archive must arrive within
   10 minutes and have exactly the size its index lists, at most 512 MiB. Any download that sends no
-  data for 30 s is stopped. A clone must finish within 5 minutes and stay under 1 GiB, `.git`
-  included. The error names the package and the limit.
+  data for 30 s is stopped. A clone must finish within 5 minutes and stay under 1 GiB on disk and
+  40000 files and folders, `.git` included. The error names the package and the limit.
 - Archives: an entry with an absolute path, a `..` element or a backslash, a link of any kind,
   anything but a file or folder, or a folder entry that carries data is refused; so is an archive of
-  more than 10000 entries or 512 MiB unpacked.
+  more than 10000 entries or 512 MiB unpacked (tar headers may add up to 4 KiB an entry on top).
 - Folders and clones: core copies files and folders, follows a link only when it stays inside the
   folder and points at a file, and refuses one that leaves it; it skips `.git` folders. The same entry
   and size limits apply. A folder without `pluxy-extension.json` at its top is refused.

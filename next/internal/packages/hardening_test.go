@@ -9,8 +9,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -108,8 +111,8 @@ func TestSameVersionCommitSetsTheOldCopyAside(t *testing.T) {
 	if got := read(); got != "#!/bin/sh\necho two\n" {
 		t.Errorf("after Commit the program is %q, want the new one", got)
 	}
-	if !second.Undo() {
-		t.Error("Undo reported no copy to put back")
+	if putBack, err := second.Undo(); err != nil || !putBack {
+		t.Errorf("Undo = %v, %v; want the copy put back", putBack, err)
 	}
 	if got := read(); got != "#!/bin/sh\n" {
 		t.Errorf("after Undo the program is %q, want the copy installed before", got)
@@ -242,5 +245,118 @@ func TestRefsMayHoldAnAtSign(t *testing.T) {
 		if (err == nil) != ok {
 			t.Errorf("ref %q: error = %v, want accepted %v", ref, err, ok)
 		}
+	}
+}
+
+func TestUndoThatCannotPutTheOldCopyBackKeepsIt(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("folder permissions do not stop a rename on Windows")
+	}
+	in, root := installer(t, "")
+	folder := goodFolder(t)
+	fetch := func() *Staged {
+		t.Helper()
+		s, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceFolder, Path: folder}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	first := fetch()
+	p, err := first.Commit()
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.Keep()
+	if err := os.WriteFile(filepath.Join(folder, "bin", "ext"), []byte("#!/bin/sh\necho two\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	second := fetch()
+	if _, err := second.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	parent := filepath.Dir(p.Dir(root))
+	if err := os.Chmod(parent, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(parent, 0o755) })
+	putBack, err := second.Undo()
+	if err == nil || !putBack {
+		t.Fatalf("Undo with the package's folder read-only = %v, %v; want an error", putBack, err)
+	}
+	kept, _ := filepath.Glob(filepath.Join(root, stagingDir, "*", "replaced", "bin", "ext"))
+	if len(kept) != 1 {
+		t.Fatalf("after a failed Undo the copy installed before is gone from staging: %v", kept)
+	}
+	if b, _ := os.ReadFile(kept[0]); string(b) != "#!/bin/sh\n" {
+		t.Errorf("the kept copy's program is %q, want the one installed before", b)
+	}
+	if b, _ := os.ReadFile(filepath.Join(p.Dir(root), "bin", "ext")); string(b) != "#!/bin/sh\necho two\n" {
+		t.Errorf("the installed program is %q, want the new one left in place", b)
+	}
+}
+
+func TestCloneCapCountsLinksAndFolders(t *testing.T) {
+	dir := t.TempDir()
+	for i := range 100 {
+		if err := os.Symlink(strings.Repeat("t", 200), filepath.Join(dir, fmt.Sprintf("l%03d", i))); err != nil {
+			t.Skip("no symbolic links here:", err)
+		}
+	}
+	setFor(t, &maxClone, 100*blockSize)
+	if err := cloneOverCap(dir); !errors.Is(err, errCloneSize) {
+		t.Errorf("100 links against a cap of 100 blocks: %v, want the size cap", err)
+	}
+	setFor(t, &maxClone, 1<<30)
+	setFor(t, &maxCloneEntries, 50)
+	if err := cloneOverCap(dir); !errors.Is(err, errCloneEntries) {
+		t.Errorf("100 links against a cap of 50 entries: %v, want the entry cap", err)
+	}
+}
+
+func TestCancelledGitStopsItsChildren(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a shell script stands in for git")
+	}
+	dir := t.TempDir()
+	pidFile := filepath.Join(dir, "child.pid")
+	fake := filepath.Join(dir, "git")
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\nsleep 30 &\necho $! > '"+pidFile+"'\nwait\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	setFor(t, &gitProgram, fake)
+	setFor(t, &GitTimeout, 300*time.Millisecond)
+	in, _ := installer(t, "")
+	if s, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceGit, URL: "https://git.example.com/acme/x.git"}}); err == nil {
+		s.Discard()
+		t.Fatal("the fake git that never finishes installed something")
+	}
+	b, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, _ := os.FindProcess(pid)
+	t.Cleanup(func() { _ = child.Kill() })
+	deadline := time.Now().Add(3 * time.Second)
+	for child.Signal(syscall.Signal(0)) == nil {
+		if time.Now().After(deadline) {
+			t.Fatalf("git's child %d still runs after the clone was cancelled", pid)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestGitErrorRedactsAShortQueryNextToAUserName(t *testing.T) {
+	in, _ := installer(t, "")
+	_, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceGit, URL: "https://token@127.0.0.1:1/repo.git?token=abc"}})
+	if err == nil {
+		t.Fatal("cloned from a port nothing listens on")
+	}
+	if strings.Contains(err.Error(), "=abc") {
+		t.Errorf("the git error holds the URL's query: %v", err)
 	}
 }
