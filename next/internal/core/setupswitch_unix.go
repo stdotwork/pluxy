@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"os"
 	"os/exec"
@@ -189,8 +190,14 @@ func sessionEnv() []string {
 
 func withCurrentSession(env []string, runtime string) []string {
 	bus := os.Getenv("DBUS_SESSION_BUS_ADDRESS")
+	if bus == "" && runtime != "" {
+		if fi, err := os.Stat(filepath.Join(runtime, "bus")); err == nil && fi.Mode().Type() == fs.ModeSocket {
+			bus = "unix:path=" + filepath.Join(runtime, "bus")
+		}
+	}
 	out := slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
-		return runtime != "" && strings.HasPrefix(kv, "XDG_RUNTIME_DIR=") || bus != "" && strings.HasPrefix(kv, "DBUS_SESSION_BUS_ADDRESS=")
+		return runtime != "" && (strings.HasPrefix(kv, "XDG_RUNTIME_DIR=") || strings.HasPrefix(kv, "DBUS_SESSION_BUS_ADDRESS=")) ||
+			bus != "" && strings.HasPrefix(kv, "DBUS_SESSION_BUS_ADDRESS=")
 	})
 	if runtime != "" {
 		out = append(out, "XDG_RUNTIME_DIR="+runtime)

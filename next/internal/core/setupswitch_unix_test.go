@@ -14,8 +14,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/stdotwork/pluxy/next/internal/service"
 )
 
 func needProgram(t *testing.T, path string) {
@@ -126,13 +124,7 @@ func cgroupOf(t *testing.T, pid string) string {
 
 func TestStartProcessLeavesCLIProxyAPIOutsideCoresService(t *testing.T) {
 	needProgram(t, "/bin/sleep")
-	sd, err := service.New(os.Getenv)
-	if err != nil {
-		t.Skip(err)
-	}
-	if err := sd.Check(context.Background()); err != nil {
-		t.Skip(err)
-	}
+	needUserScope(t)
 	addr := holdAddress(t)
 	pid, err := startProcess(context.Background(), cpaStart{Exe: "/bin/sleep", Args: []string{"30"}, Cwd: t.TempDir()}, t.TempDir(), addr)
 	stopWhenDone(t, pid)
@@ -145,14 +137,10 @@ func TestStartProcessLeavesCLIProxyAPIOutsideCoresService(t *testing.T) {
 	}
 }
 
-func needUserManager(t *testing.T) {
+func needUserScope(t *testing.T) {
 	t.Helper()
-	sd, err := service.New(os.Getenv)
-	if err != nil {
-		t.Skip(err)
-	}
-	if err := sd.Check(context.Background()); err != nil {
-		t.Skip(err)
+	if userScope(context.Background()) == nil {
+		t.Skip("no systemd user manager with systemd-run to start a scope")
 	}
 }
 
@@ -172,7 +160,7 @@ func startAndRead(t *testing.T, st cpaStart, out string) []string {
 
 func TestStartProcessPassesArgumentsAsTheyAre(t *testing.T) {
 	needProgram(t, "/bin/sh")
-	needUserManager(t)
+	needUserScope(t)
 	dir := t.TempDir()
 	out := filepath.Join(dir, "args")
 	st := cpaStart{Exe: "/bin/sh", Args: []string{"-c", `printf '%s\n' "$1" > "$2"; exec sleep 30`, "sh", "${VALUE}", out}, Cwd: dir,
@@ -184,7 +172,7 @@ func TestStartProcessPassesArgumentsAsTheyAre(t *testing.T) {
 
 func TestStartProcessReachesTheUserManagerWithAStaleRuntimeFolder(t *testing.T) {
 	needProgram(t, "/bin/sh")
-	needUserManager(t)
+	needUserScope(t)
 	dir := t.TempDir()
 	out := filepath.Join(dir, "env")
 	st := cpaStart{Exe: "/bin/sh", Args: []string{"-c", "env > " + out + "; exec sleep 30"}, Cwd: dir,
@@ -203,5 +191,18 @@ func TestStartProcessGivesAProgramWithNoRecordedEnvironmentOnlyTheSession(t *tes
 	got := startAndRead(t, cpaStart{Exe: "/bin/sh", Args: []string{"-c", "env > " + out + "; exec sleep 30"}, Cwd: dir}, out)
 	if slices.Contains(got, "PLUXY_ONLY_IN_CORE=1") || !slices.ContainsFunc(got, func(kv string) bool { return strings.HasPrefix(kv, "HOME=") }) {
 		t.Errorf("a CLIProxyAPI with no recorded environment got core's PLUXY_ONLY_IN_CORE, or no HOME")
+	}
+}
+
+func TestWithCurrentSessionDropsABusAddressFromAnotherSession(t *testing.T) {
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
+	runtime := t.TempDir()
+	got := withCurrentSession([]string{"A=1", "XDG_RUNTIME_DIR=/run/user/old", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/old/bus"}, runtime)
+	if want := []string{"A=1", "XDG_RUNTIME_DIR=" + runtime}; !slices.Equal(got, want) {
+		t.Errorf("environment %q, want %q", got, want)
+	}
+	got = withCurrentSession([]string{"DBUS_SESSION_BUS_ADDRESS=unix:path=/x"}, "")
+	if want := []string{"DBUS_SESSION_BUS_ADDRESS=unix:path=/x"}; !slices.Equal(got, want) {
+		t.Errorf("without a session of its own, core changed the environment to %q", got)
 	}
 }
