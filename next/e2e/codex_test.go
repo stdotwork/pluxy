@@ -17,10 +17,12 @@ func TestCodexSubscriptionLoginAndConcurrentRefresh(t *testing.T) {
 	srv := codextest.New(t)
 	srv.AccessTTL = func(n int) time.Duration {
 		if n == 1 {
-			return time.Second
+			return 0
 		}
 		return time.Hour
 	}
+	release := srv.BlockRefresh()
+	defer release()
 	base := runCore(t, map[string]any{
 		"listen":          "127.0.0.1:0",
 		"client_keys":     []string{clientKey},
@@ -50,8 +52,6 @@ func TestCodexSubscriptionLoginAndConcurrentRefresh(t *testing.T) {
 		t.Fatalf("login ended %s: %+v", l.Login.State, l.Login.Error)
 	}
 
-	release := srv.BlockRefresh()
-	defer release()
 	front := frontCore(t, base)
 	const n = 10
 	var wg sync.WaitGroup
