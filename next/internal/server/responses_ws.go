@@ -14,6 +14,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/stdotwork/pluxy/next/format/openaichat"
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
+	"github.com/stdotwork/pluxy/next/internal/contrib"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/legacy"
 	"github.com/stdotwork/pluxy/next/internal/route"
@@ -351,6 +352,18 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 				trace: turnTrace, reply: turnLog, replyTitle: "WEBSOCKET MESSAGES"})
 		}()
 	}
+	if g.Contributions != nil {
+		b := contrib.Body{Entry: contrib.EntryWebSocket, Format: llm.FormatOpenAIResponses, HTTP: s.r, Bytes: nativeBody}
+		e := g.Contributions.Body(s.ctx, &b)
+		nativeBody = b.Bytes
+		if e != nil {
+			return s.refuseTurn(turnTrace, e)
+		}
+		clear(native)
+		if err := json.Unmarshal(nativeBody, &native); err != nil {
+			return s.refuseTurn(turnTrace, clientError(http.StatusBadRequest, "the request is not a JSON object after the extensions' edits: "+err.Error()))
+		}
+	}
 	sessReq, err := openairesponses.ParseRequest(nativeBody)
 	if err != nil {
 		return s.refuseTurn(turnTrace, asLLMError(err))
@@ -373,6 +386,15 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 		httpReq.DropPolicy = g.Config.DropPolicy
 		takeThinkingSuffix(&httpReq)
 		s.nativeHeaders(&httpReq)
+	}
+	if g.Contributions != nil {
+		whole := &httpReq
+		if mode == wsModeSession {
+			whole = &sessReq
+		}
+		if e := g.requestPhase(s.ctx, s.r, contrib.EntryWebSocket, llm.FormatOpenAIResponses, whole); e != nil {
+			return s.refuseTurn(turnTrace, e)
+		}
 	}
 
 	ctx, cancel := context.WithCancel(s.ctx)
@@ -473,6 +495,9 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 	}
 	rr.AttemptFailed = m.attemptFailed
 	stream := meterStream(g.Router.Generate(host.WithPayloadClient(ctx, sessReq.Model, s.r.Header), rr), m)
+	if g.Contributions != nil {
+		stream = g.replyPhase(ctx, s.r, contrib.EntryWebSocket, sessReq.Model, stream)
+	}
 	defer stream.Close()
 	ev := stream.Next()
 	if sess != nil && sess != s.session {

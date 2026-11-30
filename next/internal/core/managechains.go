@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/stdotwork/pluxy/next/internal/manage"
 	"maps"
 	"net/http"
 	"slices"
@@ -16,7 +17,7 @@ import (
 
 func (c *Core) handleChains(m *server.Management) {
 	m.Handle("GET /chains", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, chainsReply(c.Config().Routing.Chains))
+		manage.WriteJSON(w, http.StatusOK, chainsReply(c.Config().Routing.Chains))
 	})
 
 	m.Handle("PUT /chains/{name}", func(w http.ResponseWriter, r *http.Request) {
@@ -26,7 +27,7 @@ func (c *Core) handleChains(m *server.Management) {
 			return
 		}
 		if c.isYAML() {
-			writeError(w, http.StatusConflict, "conflict", "a config.yaml cannot hold fallback chains, since it uses CLIProxyAPI's key names; they are kept in pluxy's JSON config")
+			manage.WriteError(w, http.StatusConflict, "conflict", "a config.yaml cannot hold fallback chains, since it uses CLIProxyAPI's key names; they are kept in pluxy's JSON config")
 			return
 		}
 		chains := maps.Clone(c.Config().Routing.Chains)
@@ -36,24 +37,24 @@ func (c *Core) handleChains(m *server.Management) {
 		chains[name] = req.Steps
 		for i, st := range req.Steps {
 			if st.Provider != "" && !host.ValidID(st.Provider) {
-				writeError(w, http.StatusUnprocessableEntity, "refused", fmt.Sprintf("chain %s: step %d names the provider %q; a provider is an extension's ID, publisher/name", name, i+1, st.Provider))
+				manage.WriteError(w, http.StatusUnprocessableEntity, "refused", fmt.Sprintf("chain %s: step %d names the provider %q; a provider is an extension's ID, publisher/name", name, i+1, st.Provider))
 				return
 			}
 		}
 		if err := route.ValidateChains(chains); err != nil {
-			writeError(w, http.StatusUnprocessableEntity, "refused", err.Error())
+			manage.WriteError(w, http.StatusUnprocessableEntity, "refused", err.Error())
 			return
 		}
 		s, release := c.acquire()
 		err := s.Router.CheckSteps(r.Context(), req.Steps)
 		release()
 		if err != nil {
-			writeError(w, http.StatusUnprocessableEntity, "refused", fmt.Sprintf("chain %s: %v", name, err))
+			manage.WriteError(w, http.StatusUnprocessableEntity, "refused", fmt.Sprintf("chain %s: %v", name, err))
 			return
 		}
 		steps, err := json.Marshal(req.Steps)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "internal", err.Error())
+			manage.WriteError(w, http.StatusInternalServerError, "internal", err.Error())
 			return
 		}
 		err = c.WriteConfig("management API: chain "+name+" set", c.edit(func(d *configdoc.Doc) error { return d.SetChain(name, steps) }))
@@ -61,7 +62,7 @@ func (c *Core) handleChains(m *server.Management) {
 			c.writeChangeError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, management.Chain{Name: name, Steps: req.Steps})
+		manage.WriteJSON(w, http.StatusOK, management.Chain{Name: name, Steps: req.Steps})
 	})
 
 	m.Handle("DELETE /chains/{name}", func(w http.ResponseWriter, r *http.Request) {

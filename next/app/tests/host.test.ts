@@ -53,3 +53,113 @@ test("a rotation the native side refused before starting comes back with its own
   expect((await host.call("POST", "/management-key/rotate")).status).toBe(0);
   Reflect.deleteProperty(globalThis, "window");
 });
+
+function streamWorld(open: () => Promise<unknown> = async () => 7) {
+  const callbacks = new Map<number, (m: unknown) => void>();
+  const calls: { cmd: string; args?: Record<string, unknown> }[] = [];
+  let next = 1;
+  (globalThis as unknown as { window: unknown }).window = {
+    __TAURI_INTERNALS__: {
+      invoke: async (cmd: string, args?: Record<string, unknown>) => {
+        calls.push({ cmd, args });
+        return cmd === "core_events_open" ? open() : undefined;
+      },
+      transformCallback: (callback: (m: unknown) => void) => {
+        callbacks.set(next, callback);
+        return next++;
+      },
+      unregisterCallback: (id: number) => callbacks.delete(id),
+    },
+  };
+  let index = 0;
+  const send = (message: unknown) => {
+    const channel = calls.find((c) => c.cmd === "core_events_open")?.args?.on as { id: number };
+    callbacks.get(channel.id)?.({ index: index++, message });
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  return { calls, send, settle };
+}
+
+const wire = (type: string, id: number) => ({ id, type, at: "2026-12-01T10:00:00Z" });
+
+test("the app host streams core's events through a channel, and says why it ended", async () => {
+  const w = streamWorld();
+  const host = appHost(connection({ mode: "managed" }), () => {});
+  const got: string[] = [];
+  const ends: (string | undefined)[] = [];
+  host.events?.(
+    ["package.changed"],
+    (e) => got.push(e.type),
+    (why) => ends.push(why),
+  );
+  await w.settle();
+  expect(w.calls[0]?.cmd).toBe("core_events_open");
+  expect(w.calls[0]?.args?.types).toEqual(["package.changed"]);
+  w.send({ kind: "event", event: wire("ready", 0) });
+  w.send({ kind: "event", event: { nonsense: true } });
+  w.send({ kind: "event", event: wire("package.changed", 7) });
+  w.send({ kind: "ended", why: "unauthorized" });
+  w.send({ kind: "event", event: wire("package.changed", 8) });
+  expect(got).toEqual(["ready", "package.changed"]);
+  expect(ends).toEqual(["unauthorized"]);
+  Reflect.deleteProperty(globalThis, "window");
+});
+
+test("stopping closes the native stream by its id, also when stopped before the id came back, and reports nothing", async () => {
+  let answer!: (id: number) => void;
+  const w = streamWorld(() => new Promise((resolve) => (answer = resolve as (id: number) => void)));
+  const host = appHost(connection({ mode: "managed" }), () => {});
+  const got: string[] = [];
+  const ends: (string | undefined)[] = [];
+  const stop = host.events?.(
+    [],
+    (e) => got.push(e.type),
+    (why) => ends.push(why),
+  );
+  stop?.();
+  answer(41);
+  await w.settle();
+  expect(w.calls.map((c) => c.cmd)).toEqual(["core_events_open", "core_events_close"]);
+  expect(w.calls[1]?.args).toEqual({ id: 41 });
+  w.send({ kind: "event", event: wire("package.changed", 1) });
+  w.send({ kind: "ended", why: null });
+  expect(got).toEqual([]);
+  expect(ends).toEqual([]);
+
+  const open = streamWorld();
+  const again = host.events?.(
+    [],
+    () => {},
+    () => {},
+  );
+  await open.settle();
+  again?.();
+  again?.();
+  expect(open.calls.map((c) => c.cmd)).toEqual(["core_events_open", "core_events_close"]);
+  Reflect.deleteProperty(globalThis, "window");
+});
+
+test("a native refusal to open the stream ends it with the refusal's words, and a normal end has no reason", async () => {
+  const refused = streamWorld(() => Promise.reject("only the app's window may call this"));
+  const host = appHost(connection({ mode: "managed" }), () => {});
+  const ends: (string | undefined)[] = [];
+  host.events?.(
+    [],
+    () => {},
+    (why) => ends.push(why),
+  );
+  await refused.settle();
+  expect(ends).toEqual(["only the app's window may call this"]);
+
+  const normal = streamWorld();
+  const more: (string | undefined)[] = [];
+  host.events?.(
+    [],
+    () => {},
+    (why) => more.push(why),
+  );
+  await normal.settle();
+  normal.send({ kind: "ended", why: null });
+  expect(more).toEqual([undefined]);
+  Reflect.deleteProperty(globalThis, "window");
+});

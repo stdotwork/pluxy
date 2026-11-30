@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/stdotwork/pluxy/next/internal/manage"
 	"io"
 	"io/fs"
 	"log"
@@ -562,6 +563,6 @@ func (c *Core) handleSetupImport(m *server.Management) {
 			c.writeChangeError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, rep)
+		manage.WriteJSON(w, http.StatusOK, rep)
 	})
 }

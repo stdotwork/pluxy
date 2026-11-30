@@ -452,6 +452,7 @@ func run(configPath string, byRule, safeMode bool, watch time.Duration, bundled 
 		ReadHeaderTimeout: 30 * time.Second,
 		TLSConfig:         tlsConfig,
 	}
+	srv.RegisterOnShutdown(c.Events().Close)
 	pagesSrv := &http.Server{
 		Handler:           pages.Handler(c.PagesFolder),
 		ReadHeaderTimeout: 30 * time.Second,

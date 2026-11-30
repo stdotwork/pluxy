@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"fmt"
+	"github.com/stdotwork/pluxy/next/internal/manage"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -60,7 +61,7 @@ func (c *Core) handleUsage(m *server.Management) {
 		case "key":
 			sum.By, sum.Breakdown = by, sum.Keys
 		}
-		writeJSON(w, http.StatusOK, management.UsageReply{Enabled: c.Config().Usage.On(), Summary: sum})
+		manage.WriteJSON(w, http.StatusOK, management.UsageReply{Enabled: c.Config().Usage.On(), Summary: sum})
 	})
 	m.Handle("GET /usage/events", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -101,7 +102,7 @@ func (c *Core) handleUsage(m *server.Management) {
 		} else {
 			page = c.usage.Events(f, after, limit)
 		}
-		writeJSON(w, http.StatusOK, management.UsageEventsReply{Enabled: c.Config().Usage.On(), Page: page})
+		manage.WriteJSON(w, http.StatusOK, management.UsageEventsReply{Enabled: c.Config().Usage.On(), Page: page})
 	})
 }
 
@@ -161,5 +162,5 @@ func parseSinceDuration(v string) (time.Duration, bool) {
 }
 
 func writeUsageError(w http.ResponseWriter, err error) {
-	writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "invalid_request", "message": err.Error()}})
+	manage.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "invalid_request", "message": err.Error()}})
 }

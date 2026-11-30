@@ -41,7 +41,10 @@ Core is one Go process. Its packages under `next/internal/`:
 | Package | What it does |
 | --- | --- |
 | `server` | Client API handlers (`server.go`, `responses_ws.go` for Responses over WebSocket), client key checks and lockout, config parsing (`config.go`), request logs, keep-alive, usage metering, the management HTTP routes (`manage.go`) |
-| `core` | Wires everything together and implements the management API (`management.go` and `manage*.go`), setup and coding-tool connect (`setup*.go`), first config (`firstconfig.go`), config watching and reload (`watch.go`) |
+| `manage` | The management API's routes for core's state, packages, models and the event stream (`manage.go`, `events.go`), and the helpers every management handler uses to read a request and write a reply (`http.go`). It reaches core through the `Core` interface it declares, and does not import `core` |
+| `events` | Core's event bus: `Publish` hands an event to every subscribed stream, each with a queue of 1024; an event a full queue cannot take is dropped and counted in the `lost` of the next one the stream gets |
+| `core` | Wires everything together and implements the management API: it builds the `manage` routes (`management.go`) and adds the other groups itself (`manage*.go`), publishes `package.changed` on the bus (`packageevents.go`), setup and coding-tool connect (`setup*.go`), first config (`firstconfig.go`), config watching and reload (`watch.go`) |
+| `contrib` | The contribution registry each config revision carries: the steps extension contributions add on the request path, by phase (the body as it arrives, the parsed request, each attempt on an account, the reply's events). With nothing contributed it is nil, and the request path does one nil check per phase |
 | `route` | Routing: account choice (`pick.go`, `route.go`), session affinity (`affinity.go`), fallback chains (`chain.go`), cooldowns and health (`health.go`, `exhausted.go`), model lists (`models.go`) |
 | `host` | Starts and supervises extension programs and talks to them over the protocol (`managed.go`, `host.go`); hands extensions their credentials (`credentials.go`) |
 | `cred` | Credential store and single-flight token renewal (`store.go`, `manager.go`, `login.go`) |
@@ -71,6 +74,11 @@ State lives beside `config.json`: `credentials/`, `packages/`, `usage/`, `logs/`
 1. `next/internal/server/server.go` receives the request, checks the client key, and parses the
    body into an `llm.Request` (`next/llm/llm.go`) with the `ParseRequest` of the client's format in
    `next/format/<format>/request.go`.
+   Before parsing, and again after, the request passes the revision's contribution registry
+   (`next/internal/server/contributions.go`): the body step may edit or refuse the body, so the parsed
+   request, the native body and the request log all come from the edited one; the step after parsing
+   sees the parsed request and may refuse it, but does not change it. The same holds for
+   `count_tokens`, the provider endpoints and each Responses WebSocket turn.
 2. `next/internal/server/route.go` hands it to `next/internal/route` (`Router.Generate`), which
    picks an account, tracks cooldowns and decides every retry. Extensions never retry on their own.
 3. `next/internal/host/managed.go` makes sure the account's extension is running and sends a call
@@ -218,8 +226,10 @@ match.
 ## The management API, the CLI, the panel and the app
 
 The management API ([management-api.md](management-api.md)) is the one control surface. Routes are
-registered in `next/internal/server/manage.go` and `next/internal/core/management.go`; types and the
-Go client are in `next/management`. The CLI ([cli.md](cli.md)) is in `next/cmd/pluxy` (`cli.go`,
+registered in `next/internal/server/manage.go` (accounts and logins), `next/internal/manage` (core's
+state, packages, models and the event stream) and `next/internal/core` (`management.go`, which builds
+the `manage` routes and calls the `manage*.go` files for the rest); types and the Go client are in
+`next/management`. The CLI ([cli.md](cli.md)) is in `next/cmd/pluxy` (`cli.go`,
 with how a command finds core in `target.go`); `TestEveryRouteHasACommand` fails when a route has no
 command. Text from a client or an upstream printed to a terminal goes through `writeEscaped` or
 `writeEscapedText` (`TestForeignTextSitesTerminalEscaping`).
@@ -231,7 +241,11 @@ window: its webview never holds the management key, and the Rust side (`core_cal
 `next/app/src-tauri/src`) adds the key and sends only to `<core>/v0/management/...`. The app either
 runs a core it installed (`cores.rs`, `managed.rs`), connects to one on this computer, or connects to
 a remote core over `https://`, plain `http://` over Tailscale, or a network the user marked trusted
-(`conn.rs`). A new Tauri command goes in `command_names.rs`, `generate_handler!` in `lib.rs` and
+(`conn.rs`). The kit follows core's event stream (`GET /v0/management/events`) through one
+subscription per window (`next/ui/kit/events.ts`), so pages reload when core reports a change
+instead of polling: the panel reads the stream with `fetch` (`next/ui/panel/sse.ts`), the app through
+`core_events_open` (`next/app/src-tauri/src/core_events.rs`), which adds the key as `core_call` does.
+A new Tauri command goes in `command_names.rs`, `generate_handler!` in `lib.rs` and
 `capabilities/main.json`; unit tests check the three agree.
 
 Extension pages run in a sandboxed frame on a separate origin (`next/internal/pages`) and talk to

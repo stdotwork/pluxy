@@ -130,41 +130,11 @@ func apiError(resp *http.Response, b []byte) *APIError {
 }
 
 func (c *Client) Stream(ctx context.Context, method, path string, query url.Values, w io.Writer) error {
-	u := strings.TrimSuffix(c.URL, "/") + Prefix + path
-	if len(query) > 0 {
-		u += "?" + query.Encode()
-	}
-	hc := defaultHTTP
-	if c.HTTP != nil {
-		hc = c.HTTP
-	}
-	wait := hc.Timeout
-	whole := *hc
-	whole.Timeout = 0
-	callerCtx := ctx
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, method, u, nil)
+	resp, done, err := c.open(ctx, method, path, query)
 	if err != nil {
 		return err
 	}
-	if c.Key != "" {
-		req.Header.Set("Authorization", "Bearer "+c.Key)
-	}
-	var timer *time.Timer
-	if wait > 0 {
-		timer = time.AfterFunc(wait, cancel)
-	}
-	resp, err := whole.Do(req)
-	if timer != nil {
-		timer.Stop()
-	}
-	if err != nil {
-		if callerCtx.Err() != nil {
-			return callerCtx.Err()
-		}
-		return &UnreachableError{URL: c.URL, Err: err}
-	}
+	defer done()
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		b, err := c.readReply(resp.Body, method, path)
@@ -185,12 +155,51 @@ func (c *Client) Stream(ctx context.Context, method, path string, query url.Valu
 			return nil
 		}
 		if rerr != nil {
-			if callerCtx.Err() != nil {
-				return callerCtx.Err()
+			if ctx.Err() != nil {
+				return ctx.Err()
 			}
 			return &UnreachableError{URL: c.URL, Err: rerr}
 		}
 	}
+}
+
+func (c *Client) open(ctx context.Context, method, path string, query url.Values) (*http.Response, func(), error) {
+	u := strings.TrimSuffix(c.URL, "/") + Prefix + path
+	if len(query) > 0 {
+		u += "?" + query.Encode()
+	}
+	hc := defaultHTTP
+	if c.HTTP != nil {
+		hc = c.HTTP
+	}
+	wait := hc.Timeout
+	whole := *hc
+	whole.Timeout = 0
+	reqCtx, cancel := context.WithCancel(ctx)
+	req, err := http.NewRequestWithContext(reqCtx, method, u, nil)
+	if err != nil {
+		cancel()
+		return nil, nil, err
+	}
+	if c.Key != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Key)
+	}
+	var timer *time.Timer
+	if wait > 0 {
+		timer = time.AfterFunc(wait, cancel)
+	}
+	resp, err := whole.Do(req)
+	if timer != nil {
+		timer.Stop()
+	}
+	if err != nil {
+		cancel()
+		if ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
+		return nil, nil, &UnreachableError{URL: c.URL, Err: err}
+	}
+	return resp, cancel, nil
 }
 
 func IsUnreachable(err error) bool {
