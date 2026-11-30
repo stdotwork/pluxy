@@ -260,8 +260,7 @@ last changed more than an hour ago, and with no socket in them or a socket that 
 connection. On Windows it removes none yet: it cannot check a folder's owner there.
 
 A program must not count on a long life. Core stops a program that has had no calls for a while
-and starts it again for the next call, unless it lists `attach`: that one runs while its package is
-enabled. When a new version of an extension is installed, core
+and starts it again for the next call. When a new version of an extension is installed, core
 starts the new program next to the old one, sends new calls to the new one, and asks the old one to
 stop once its calls have ended (or at a deadline). A program that exits on its own is restarted
 after a backoff; one that keeps crashing is quarantined, and core then tries one start after a wait
@@ -1595,8 +1594,10 @@ the frame limit, or not JSON), core counts it as a crash: it kills the program a
 after the backoff, and the new program gets the current settings in its `attach`. A program that
 keeps crashing is quarantined, as under [Shutdown](#shutdown).
 
-Core does not stop a program that lists `attach` for having no calls (`idle_stop_ms` in
-[config.md](config.md#extensions)); it runs while its package is enabled.
+A program that lists `attach` is stopped for having no calls like any other (`idle_stop_ms` in
+[config.md](config.md#extensions)), and core closes its connection then; that is not a crash. A
+settings change while it is stopped does not start it: the next call starts it, and its `attach`
+holds the settings as they are then.
 
 Core never logs settings. It removes the values of `writeOnly` settings that are 8 bytes or longer,
 and the secrets its rules find in settings by their names (as in an account's `settings`, see

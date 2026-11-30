@@ -82,7 +82,8 @@ settings each time someone changes them, while the program keeps running. The ob
 setting's stored value, or its `default` when none is stored. Values the schema marks `writeOnly`,
 such as a key, are in it too: keep them out of what the program prints. When `Configure` returns
 an error at the start, core does not use the program; when it returns one later, core restarts the
-program. A program that takes settings is not stopped when it has no requests. The protocol side
+program. Like any program, it is stopped when it has had no requests for a while
+(`idle_stop_ms`); a change made while it is stopped reaches it when it next starts. The protocol side
 is in [protocol.md](protocol.md#the-attach-connection).
 
 ## Make a theme package

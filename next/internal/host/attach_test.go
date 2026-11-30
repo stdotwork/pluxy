@@ -170,7 +170,6 @@ func prepareAttach(t *testing.T, mode string, o attachOpts) (*Managed, string) {
 	}
 	p := DefaultPolicy()
 	p.RestartBackoff, p.RestartBackoffMax = 10*time.Millisecond, 20*time.Millisecond
-	p.IdleStop = 20 * time.Millisecond
 	if o.policy != nil {
 		p = *o.policy
 	}
@@ -237,9 +236,29 @@ func TestAttachSendsSettingsAtStartAndOnEveryChange(t *testing.T) {
 	if got[0] != `{"n":0}` || got[len(got)-1] != `{"n":3}` || !slices.IsSorted(got) || len(slices.Compact(slices.Clone(got))) != len(got) {
 		t.Fatalf("the program got %q; want the start's settings, then the changes in order, ending with the last", got)
 	}
+}
+
+func TestIdleStopEndsTheAttachAndTheNextCallGetsTheCurrentSettings(t *testing.T) {
+	p := DefaultPolicy()
+	p.IdleStop = 20 * time.Millisecond
+	g, dir := prepareAttach(t, "attach", attachOpts{policy: &p})
+	first := readPID(t, filepath.Join(dir, "pid"))
+	waitState(t, g, StateIdle)
+	if st := g.Status(); st.Restarts != 0 || st.Crashes != 0 || st.LastError != "" {
+		t.Errorf("after an idle stop: %+v; want no crash", st)
+	}
+	g.Configure(Settings{Values: json.RawMessage(`{"n":4}`)})
 	time.Sleep(100 * time.Millisecond)
-	if s := g.State(); s != StateActive {
-		t.Errorf("state %s 100ms past a 20ms idle stop; a package that attaches is not idle-stopped", s)
+	if s := g.State(); s != StateIdle {
+		t.Errorf("state %s after the settings of a stopped program changed; want it stopped until a call needs it", s)
+	}
+	if ev := generateOnce(g); ev.Type == llm.EventError {
+		t.Fatalf("the call after the idle stop failed: %+v", ev)
+	}
+	second := readPID(t, filepath.Join(dir, "pid"))
+	want := []string{strconv.Itoa(first) + ` {"n":0}`, strconv.Itoa(second) + ` {"n":4}`}
+	if lines := waitLines(t, filepath.Join(dir, "settings.log"), 2); second == first || !slices.Equal(lines, want) {
+		t.Errorf("the program got %q; want %q: the settings at the first start, then the changed ones at the start the call made", lines, want)
 	}
 }
 
