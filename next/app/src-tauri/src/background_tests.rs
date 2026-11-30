@@ -485,7 +485,10 @@ fn leaving_the_apps_own_pluxy_while_on_removes_the_service() {
     drop(s);
     assert_eq!(c.mode(), Some(Mode::Local));
     assert!(!c.background);
-    assert_eq!(c.background_query().view(), background::View::Hidden);
+    assert_eq!(
+        c.background_query().background_row(),
+        background::View::Hidden
+    );
 
     let q = place();
     let b = q.version(1);
@@ -513,6 +516,30 @@ fn leaving_the_apps_own_pluxy_while_on_removes_the_service() {
 }
 
 #[test]
+fn signing_in_to_another_pluxy_while_on_removes_the_service() {
+    let p = place();
+    let a = p.version(1);
+    p.select(&a);
+    let sd = Fake::default();
+    let mut c = p.open(&sd, false);
+    c.set_background(true).unwrap();
+    let target = c
+        .prepare_key(Some(Change {
+            mode: Some(Mode::Local),
+            url: Some("http://127.0.0.1:1234".into()),
+            ..Change::default()
+        }))
+        .unwrap();
+    c.commit_key(target, "another-key", false).unwrap();
+    let s = sd.lock().unwrap();
+    assert_eq!(s.calls.last(), Some(&("remove".to_string(), p.program(&a))));
+    assert!(s.unit.is_none() && s.core.is_none());
+    drop(s);
+    assert_eq!(c.mode(), Some(Mode::Local));
+    assert!(!c.background);
+}
+
+#[test]
 fn a_service_that_cannot_start_is_taken_out_again_and_pluxy_says_why() {
     let p = place();
     let a = p.version(1);
@@ -527,7 +554,7 @@ fn a_service_that_cannot_start_is_taken_out_again_and_pluxy_says_why() {
     assert!(s.unit.is_none());
     drop(s);
     assert!(!c.background);
-    assert_eq!(c.background_query().view(), background::View::Off);
+    assert_eq!(c.background_query().background_row(), background::View::Off);
 }
 
 #[test]
@@ -536,24 +563,24 @@ fn the_row_reads_systemd_for_the_apps_config() {
     let sd = Fake::default();
     let c = p.open(&sd, false);
     assert_eq!(
-        c.background_query().view(),
+        c.background_query().background_row(),
         background::View::Unavailable {
             reason: background::NOTHING_INSTALLED.into()
         }
     );
     let a = p.version(1);
     p.select(&a);
-    assert_eq!(c.background_query().view(), background::View::Off);
+    assert_eq!(c.background_query().background_row(), background::View::Off);
     sd.lock().unwrap().unit = Some((p.program(&a), p.config()));
     assert_eq!(
-        c.background_query().view(),
+        c.background_query().background_row(),
         background::View::On {
             logs: background::LOGS
         }
     );
     sd.lock().unwrap().unit = Some((p.program(&a), "/home/someone/.pluxy/config.json".into()));
     assert!(matches!(
-        c.background_query().view(),
+        c.background_query().background_row(),
         background::View::Unavailable { reason } if reason.contains("/home/someone/.pluxy/config.json")
     ));
 
@@ -565,7 +592,7 @@ fn the_row_reads_systemd_for_the_apps_config() {
     });
     let c = Connection::open_with_service(p.dirs.clone(), None, false, None, no_systemd);
     assert_eq!(
-        c.background_query().view(),
+        c.background_query().background_row(),
         background::View::Unavailable {
             reason: "there is no systemd user manager for someone to run pluxy's service".into()
         }

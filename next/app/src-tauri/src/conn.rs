@@ -405,7 +405,7 @@ pub struct BackgroundQuery {
 }
 
 impl BackgroundQuery {
-    pub fn view(&self) -> background::View {
+    pub fn background_row(&self) -> background::View {
         if !background::SUPPORTED || !self.managed {
             return background::View::Hidden;
         }
@@ -878,7 +878,7 @@ impl Connection {
         };
         self.background = true;
         if status.answering {
-            if let Err(e) = self.attach(&store, &id, &status) {
+            if let Err(e) = self.attach_service(&store, &id, &status) {
                 self.error = Some(e);
             }
         }
@@ -1088,12 +1088,12 @@ impl Connection {
         let program = store.program(id)?;
         let name = store.folder(id).join(cores::PROGRAM);
         let cfg = crate::managed::core_config(&program, &name, &self.dirs.core)?;
-        let status = background::call(&self.service, &program, &name, Verb::Install, &cfg)
+        let status = background::service_call(&self.service, &program, &name, Verb::Install, &cfg)
             .map_err(|f| f.message)?;
-        self.attach(store, id, &status)
+        self.attach_service(store, id, &status)
     }
 
-    fn attach(
+    fn attach_service(
         &mut self,
         store: &Store,
         id: &str,
@@ -1121,7 +1121,7 @@ impl Connection {
         };
         let program = store.program(&id)?;
         let name = store.folder(&id).join(cores::PROGRAM);
-        background::call(&self.service, &program, &name, verb, &self.config_path())
+        background::service_call(&self.service, &program, &name, verb, &self.config_path())
             .map_err(|f| f.message)
     }
 
@@ -1170,8 +1170,10 @@ impl Connection {
         let program = store.program(&id)?;
         let name = store.folder(&id).join(cores::PROGRAM);
         let cfg = crate::managed::core_config(&program, &name, &self.dirs.core)?;
-        if let Err(f) = background::call(&self.service, &program, &name, Verb::Install, &cfg) {
-            let _ = background::call(&self.service, &program, &name, Verb::Remove, &cfg);
+        if let Err(f) =
+            background::service_call(&self.service, &program, &name, Verb::Install, &cfg)
+        {
+            let _ = background::service_call(&self.service, &program, &name, Verb::Remove, &cfg);
             self.background = false;
             self.connect();
             return Err(f.message);
@@ -1675,7 +1677,17 @@ impl Connection {
     ) -> Result<(), String> {
         self.ensure_current(&target)?;
         target.settings.key = remember.then(|| key.to_owned());
-        target.settings.save(&self.dirs.settings())?;
+        let removed = self.background;
+        if removed {
+            self.control(Verb::Remove)?;
+            self.background = false;
+        }
+        if let Err(e) = target.settings.save(&self.dirs.settings()) {
+            if removed {
+                self.connect();
+            }
+            return Err(e);
+        }
         self.stop_core();
         self.gone = None;
         self.revision += 1;
@@ -2351,7 +2363,7 @@ fn service_status(
         .ok_or(background::NOTHING_INSTALLED)?;
     let program = store.program(&id)?;
     let name = store.folder(&id).join(cores::PROGRAM);
-    background::call(service, &program, &name, Verb::Status, config)
+    background::service_call(service, &program, &name, Verb::Status, config)
         .map(|s| (id, s))
         .map_err(|f| f.message)
 }

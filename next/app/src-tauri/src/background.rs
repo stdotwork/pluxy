@@ -77,7 +77,7 @@ pub struct Failure {
     pub message: String,
 }
 
-pub fn call(
+pub fn service_call(
     run: &Runner,
     program: &File,
     name: &Path,
@@ -95,10 +95,10 @@ pub fn call(
         code: None,
         message,
     })?;
-    reply(verb, ran)
+    service_reply(verb, ran)
 }
 
-pub fn reply(verb: Verb, ran: Ran) -> Result<Status, Failure> {
+pub fn service_reply(verb: Verb, ran: Ran) -> Result<Status, Failure> {
     let status = serde_json::from_slice::<Status>(&ran.stdout).ok();
     match (ran.code, status) {
         (Some(0), Some(s)) => Ok(s),
@@ -206,7 +206,7 @@ mod tests {
 
     #[test]
     fn the_status_object_pluxy_prints_is_read() {
-        let s = reply(Verb::Status, ran(0, RUNNING, "")).unwrap();
+        let s = service_reply(Verb::Status, ran(0, RUNNING, "")).unwrap();
         assert_eq!(
             s,
             Status {
@@ -220,7 +220,7 @@ mod tests {
         );
         assert!(s.runs(Path::new("/home/a/.config/pluxy/core/config.json")));
         assert!(!s.runs(Path::new("/home/a/.pluxy/config.json")));
-        let none = reply(
+        let none = service_reply(
             Verb::Status,
             ran(
                 5,
@@ -231,7 +231,7 @@ mod tests {
         .unwrap();
         assert!(!none.installed);
         assert!(!none.runs(Path::new("/u")));
-        let down = reply(
+        let down = service_reply(
             Verb::Status,
             ran(
                 3,
@@ -245,7 +245,7 @@ mod tests {
 
     #[test]
     fn a_failed_command_says_what_pluxy_said() {
-        let refused = reply(
+        let refused = service_reply(
             Verb::Install,
             ran(
                 1,
@@ -261,11 +261,11 @@ mod tests {
                 message: "127.0.0.1:8400 is in use by another program".into()
             }
         );
-        let down = reply(Verb::Install, ran(3, RUNNING, "{\"error\":{\"code\":\"failed\",\"message\":\"pluxy's service is failed: core stopped\"}}")).unwrap_err();
+        let down = service_reply(Verb::Install, ran(3, RUNNING, "{\"error\":{\"code\":\"failed\",\"message\":\"pluxy's service is failed: core stopped\"}}")).unwrap_err();
         assert_eq!(down.message, "pluxy's service is failed: core stopped");
-        let not_installed = reply(Verb::Stop, ran(5, "", "{\"error\":{\"code\":\"not_found\",\"message\":\"pluxy's background service is not installed (pluxy service install sets it up)\"}}")).unwrap_err();
+        let not_installed = service_reply(Verb::Stop, ran(5, "", "{\"error\":{\"code\":\"not_found\",\"message\":\"pluxy's background service is not installed (pluxy service install sets it up)\"}}")).unwrap_err();
         assert_eq!(not_installed.code, Some(5));
-        let old = reply(
+        let old = service_reply(
             Verb::Status,
             ran(
                 2,
@@ -279,17 +279,19 @@ mod tests {
             "This version of pluxy cannot run in the background: switch to a newer one first."
         );
         assert_eq!(
-            reply(Verb::Remove, ran(1, "", "pluxy: something broke\nmore\n"))
+            service_reply(Verb::Remove, ran(1, "", "pluxy: something broke\nmore\n"))
                 .unwrap_err()
                 .message,
             "something broke"
         );
         assert_eq!(
-            reply(Verb::Restart, ran(7, "", "")).unwrap_err().message,
+            service_reply(Verb::Restart, ran(7, "", ""))
+                .unwrap_err()
+                .message,
             "pluxy service restart ended with exit code 7"
         );
         assert_eq!(
-            reply(Verb::Install, ran(0, "not json", ""))
+            service_reply(Verb::Install, ran(0, "not json", ""))
                 .unwrap_err()
                 .message,
             "pluxy service install ended with exit code 0"
@@ -299,7 +301,7 @@ mod tests {
     #[test]
     fn the_row_follows_what_systemd_says_about_the_apps_config() {
         let ours = Path::new("/home/a/.config/pluxy/core/config.json");
-        let running = reply(Verb::Status, ran(0, RUNNING, "")).unwrap();
+        let running = service_reply(Verb::Status, ran(0, RUNNING, "")).unwrap();
         assert_eq!(view_of(Ok(running.clone()), ours), View::On { logs: LOGS });
         let elsewhere = view_of(Ok(running), Path::new("/home/a/.pluxy/config.json"));
         assert_eq!(
