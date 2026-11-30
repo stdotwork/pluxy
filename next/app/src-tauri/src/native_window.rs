@@ -412,7 +412,7 @@ fn polling(c: &mut Checks, app: &AppHandle) {
 }
 
 fn last_close(c: &mut Checks, app: &AppHandle, stage: &str, close: impl FnOnce() -> bool) {
-    let core = app.state::<App>().conn.lock().unwrap().core_pid();
+    let core = app.state::<App>().conn.grab().core_pid();
     log(
         "window_report",
         json!({"stage": stage, "failed": c.failed, "core_pid": core}),
@@ -617,7 +617,7 @@ fn click_shown(app: &AppHandle, text: &str) -> bool {
 
 fn no_tray_ask(c: &mut Checks, app: &AppHandle) {
     c.check(shell_ready(app, 60), "the window shows the app's shell");
-    let core = || app.state::<App>().conn.lock().unwrap().core_pid();
+    let core = || app.state::<App>().conn.grab().core_pid();
     let pid = core();
     let held = main_eval(
         app,

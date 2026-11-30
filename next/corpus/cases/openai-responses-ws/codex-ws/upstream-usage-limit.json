@@ -1,5 +1,5 @@
 {
-  "description": "An upstream usage-limit error message (429 usage_limit_reached) on the only account ends the turn, and the client socket closes without a message.",
+  "description": "An upstream usage-limit error message (429 usage_limit_reached) on the only account ends the turn; the client gets the error message, with when quota returns, and the socket closes.",
   "source": [
     "core/sdk/api/handlers/openai/openai_responses_websocket_usage_limit_codex_test.go"
   ],
@@ -61,6 +61,9 @@
     "client.messages[*].error.message",
     "client.messages[*].error.reset_seconds",
     "client.messages[*].error.last_upstream_error"
+  ],
+  "exceptions": [
+    {"path": "client.messages[0]", "kind": "intended", "reason": "When every account for the model is out of quota until a reset the upstream named, the new core sends the error message (status 429, with when quota returns as resets_at and reset_seconds) and then closes the socket, as current CLIProxyAPI does for a quota or cooldown error (sdk/api/handlers/openai/openai_responses_websocket_forward.go, isResponsesWebsocketQuotaOrCooldownError); Codex reads the message as it reads the HTTP reply. Today's core closed the socket without a message.", "want": {"error": {"code": "model_cooldown", "last_upstream_error": "(volatile)", "message": "(volatile)", "model": "gpt-test", "pluxy": "(volatile)", "provider": "codex", "reset_seconds": "(volatile)", "reset_time": "(volatile)", "resets_at": "(volatile)", "retryable": false, "type": "usage_limit_reached"}, "headers": {"X-Should-Retry": "false"}, "status": 429, "type": "error"}}
   ],
   "recorded_old_core": {
     "client": {
