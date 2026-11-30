@@ -596,7 +596,7 @@ func (g *Managed) armIdle() {
 		g.idle.Stop()
 		g.idle = nil
 	}
-	if g.policy.IdleStop <= 0 || g.ext == nil || g.calls > 0 || g.draining || g.retired || Attaches(g.info) {
+	if g.policy.IdleStop <= 0 || g.ext == nil || g.calls > 0 || g.draining || g.retired {
 		return
 	}
 	seq := g.idleSeq

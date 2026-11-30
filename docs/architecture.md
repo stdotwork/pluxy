@@ -99,8 +99,8 @@ installs or fetches anything until asked. Before unpacking, core checks a regist
 the size and SHA-256 its index pins, every download has a deadline and a size cap, and core refuses to start a package whose files changed since install. A new release must start and answer
 its handshake before core switches to it; the old one finishes its requests. A crashing extension
 restarts with backoff and is quarantined after repeated crashes; an idle one is stopped
-([config.md](config.md) has the numbers), unless it takes its package's settings over its attach
-connection (`next/internal/host/attach.go`), which sends them when it starts and on each change. `pluxy serve -safe-mode` starts none.
+([config.md](config.md) has the numbers). A program that takes its package's settings gets them over
+its attach connection (`next/internal/host/attach.go`) when it starts and on each change. `pluxy serve -safe-mode` starts none.
 
 A package with manifest version 2 can also contribute data, today only themes, and a package with
 nothing but data contributions has no program: core reads and checks its contributions

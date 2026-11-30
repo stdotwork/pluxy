@@ -135,7 +135,7 @@ func patchSettings(t *testing.T, base string, values map[string]any) {
 	}
 }
 
-func settingsCore(t *testing.T, versions ...string) (string, []string, *coreLog) {
+func settingsCore(t *testing.T, idleStopMs int, versions ...string) (string, []string, *coreLog) {
 	t.Helper()
 	pkgDir := filepath.Join(t.TempDir(), "packages")
 	cfg := map[string]any{
@@ -146,7 +146,7 @@ func settingsCore(t *testing.T, versions ...string) (string, []string, *coreLog)
 		"packages":        map[string]any{"dir": pkgDir, "registries": []any{map[string]any{"name": "test", "url": settingsRegistry(t, versions...)}}},
 		"extensions": map[string]any{settingsPackage: map[string]any{
 			"accounts":     []any{map[string]any{"id": "settings-1", "models": []string{"settings-echo"}}},
-			"idle_stop_ms": 200,
+			"idle_stop_ms": idleStopMs,
 			"restart":      map[string]any{"backoff_ms": 50, "max_backoff_ms": 100, "quarantine_after": 3, "stable_ms": 60000},
 		}},
 	}
@@ -155,7 +155,7 @@ func settingsCore(t *testing.T, versions ...string) (string, []string, *coreLog)
 }
 
 func TestAttachedPackageGetsItsSettingsWithoutARestart(t *testing.T) {
-	base, env, logs := settingsCore(t, "0.1.0")
+	base, env, logs := settingsCore(t, 60000, "0.1.0")
 	if r := runCLI(t, env, "ext", "install", settingsPackage); r.code != 0 {
 		t.Fatalf("ext install: %s", r)
 	}
@@ -171,9 +171,8 @@ func TestAttachedPackageGetsItsSettingsWithoutARestart(t *testing.T) {
 	if !strings.Contains(got, `"unlock_phrase":"sha256:`+hex.EncodeToString(sum[:])+`"`) {
 		t.Errorf("the program's settings %s lack the writeOnly phrase", got)
 	}
-	time.Sleep(500 * time.Millisecond)
 	if s := settingsStatus(status(t, base)); s.State != "active" || s.PID != pid || s.Restarts != 0 {
-		t.Fatalf("after the change and 500ms past the 200ms idle stop: %+v; want the same process, still active", s)
+		t.Fatalf("after the change: %+v; want the same process, still active", s)
 	}
 	all := logs.waitFor(t, `testext: configured {"greeting":"bonjour"`)
 	if strings.Contains(all, settingsPhrase) || !strings.Contains(all, `"unlock_phrase":"[redacted]"`) {
@@ -193,8 +192,38 @@ func TestAttachedPackageGetsItsSettingsWithoutARestart(t *testing.T) {
 	}
 }
 
+func TestIdleAttachedPackageStopsAndStartsAgainWithItsCurrentSettings(t *testing.T) {
+	base, env, logs := settingsCore(t, 1000, "0.1.0")
+	if r := runCLI(t, env, "ext", "install", settingsPackage); r.code != 0 {
+		t.Fatalf("ext install: %s", r)
+	}
+	first := waitStatus(t, base, "the package running", func(s coreStatus) bool { return settingsStatus(s).State == "active" })
+	pid := settingsStatus(first).PID
+	if got := echoedSettings(t, base); got != `{"greeting":"hello"}` {
+		t.Fatalf("settings at the start: %s; want the schema's default", got)
+	}
+	idle := waitStatus(t, base, "the package stopped when idle", func(s coreStatus) bool { return settingsStatus(s).State == "idle" })
+	if c := settingsStatus(idle); c.PID != 0 || c.Restarts != 0 || c.LastError != "" {
+		t.Errorf("after the idle stop: %+v; want no process and no crash", c)
+	}
+	logs.waitFor(t, "idle for 1s; stopped until a request needs it")
+
+	patchSettings(t, base, map[string]any{"greeting": "hola"})
+	time.Sleep(500 * time.Millisecond)
+	if c := settingsStatus(status(t, base)); c.State != "idle" || c.PID != 0 {
+		t.Errorf("500ms after a settings change to the stopped package: %+v; want it still stopped", c)
+	}
+
+	if got := echoedSettings(t, base); got != `{"greeting":"hola"}` {
+		t.Fatalf("settings after the request started the package again: %s; want the changed ones", got)
+	}
+	if c := settingsStatus(status(t, base)); c.PID == 0 || c.PID == pid || c.Restarts != 0 || c.LastError != "" {
+		t.Errorf("after the request: %+v; want a new process, started without a crash", c)
+	}
+}
+
 func TestPatchFromConfigureDoesNotStallTheStart(t *testing.T) {
-	base, env, _ := settingsCore(t, "0.1.0", "0.2.0")
+	base, env, _ := settingsCore(t, 60000, "0.1.0", "0.2.0")
 	if r := runCLI(t, env, "ext", "install", settingsPackage, "--version", "0.1.0"); r.code != 0 {
 		t.Fatalf("ext install 0.1.0: %s", r)
 	}
