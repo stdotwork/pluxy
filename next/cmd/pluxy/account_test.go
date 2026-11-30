@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1083,16 +1084,34 @@ func TestCLIAccountAddBraceSecretIsOneLine(t *testing.T) {
 	}
 }
 
+type countingDocument struct {
+	size int64
+	read atomic.Int64
+}
+
+func (d *countingDocument) Read(p []byte) (int, error) {
+	const unit = "1,\n"
+	at := d.read.Load()
+	if at >= d.size {
+		return 0, io.EOF
+	}
+	n := int(min(int64(len(p)), d.size-at))
+	for i := range n {
+		p[i] = unit[(at+int64(i))%int64(len(unit))]
+	}
+	d.read.Add(int64(n))
+	return n, nil
+}
+
 func TestCLIAccountAddRefusesOversizedDocumentPromptly(t *testing.T) {
 	f := newFakeAccountCore(t)
-	doc := "{\"a\": [\n" + strings.Repeat("1,\n", (maxInputValue/3)+10)
-	began := time.Now()
-	_, errOut, code := f.runBounded(t, strings.NewReader(doc), 30*time.Second, "account", "add", "test/ext", "--method", "service_account", "--id", "big-1")
-	if took := time.Since(began); took > 15*time.Second {
-		t.Fatalf("a document over 1 MiB took %s to refuse", took)
-	}
+	doc := &countingDocument{size: 16 * maxInputValue}
+	_, errOut, code := f.runBounded(t, io.MultiReader(strings.NewReader("{\"a\": [\n"), doc), 30*time.Second, "account", "add", "test/ext", "--method", "service_account", "--id", "big-1")
 	if code != 2 || !strings.Contains(errOut, "KiB") {
 		t.Fatalf("a document over 1 MiB: code=%d err=%q, want 2 and the limit", code, errOut)
+	}
+	if read := doc.read.Load(); read > 2*maxInputValue {
+		t.Fatalf("the command read %d bytes of a %d byte document before refusing it, want it to stop soon after %d", read, doc.size, maxInputValue)
 	}
 	if starts, _ := f.start(); len(starts) != 0 {
 		t.Errorf("a sign-in was started with it: %d", len(starts))
