@@ -524,7 +524,9 @@ const (
 	CodeExtensionProtocol    = "extension_protocol"
 	CodeExtensionUnavailable = "extension_unavailable"
 	// CodeExtensionTimeout: the extension sent core nothing at all on a call for longer than
-	// it promised to (as long as the account's timeouts let the upstream stay quiet, plus a minute).
+	// it promised to (as long as the account's timeouts let the upstream stay quiet, plus a minute),
+	// or it did not finish a login, refresh, models, check or quota call within core's own limit
+	// for that call (for a login, also within its caller's deadline).
 	CodeExtensionTimeout = "extension_timeout"
 )
 
@@ -569,6 +571,11 @@ type Error struct {
 	// its model could take: when the soonest of them can take one again. It never travels over
 	// the protocol.
 	Exhausted *Exhausted `json:"-"`
+	// QuotaResetsAt, set only by core, is when the soonest account for the request gets its quota
+	// back, on an error that ends a request every account for which is out of quota until a reset
+	// the upstream named (routing's usage-limit quota response mode). It never travels over the
+	// protocol.
+	QuotaResetsAt time.Time `json:"-"`
 	// Explain, set only by core, says what routing tried for the request and which accounts it
 	// left out, for the `pluxy` member of the error a client gets. It never travels over the
 	// protocol.
@@ -626,6 +633,16 @@ type LeftOut struct {
 	Model    string     `json:"model,omitempty"`
 	State    string     `json:"state"`
 	Until    *time.Time `json:"until,omitempty"`
+}
+
+// QuotaReset adds resets_at (Unix seconds) and reset_seconds (whole seconds from now, rounded
+// up) to o, an error object of a client's reply, when e names when quota returns.
+func (e *Error) QuotaReset(o map[string]any) {
+	if e.QuotaResetsAt.IsZero() {
+		return
+	}
+	o["resets_at"] = e.QuotaResetsAt.Unix()
+	o["reset_seconds"] = int64(WholeSeconds(time.Until(e.QuotaResetsAt)) / time.Second)
 }
 
 func (e *Error) Pluxy(o map[string]any) {

@@ -1,8 +1,9 @@
+use crate::log_lines::LineSplitter;
 use crate::owned::Child;
 use serde_json::Value;
 use std::collections::VecDeque;
 use std::fs::{self, File};
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
@@ -531,23 +532,7 @@ impl ManagedCore {
         let tail = Arc::new(Mutex::new(VecDeque::with_capacity(TAIL)));
         let (tx, rx) = mpsc::channel::<String>();
         let lines = Arc::clone(&tail);
-        std::thread::spawn(move || {
-            let mut tx = Some(tx);
-            for line in BufReader::new(stderr).lines() {
-                let Ok(line) = line else { break };
-                eprintln!("core: {line}");
-                if let Some(addr) = line.strip_prefix("pluxy: listening on ") {
-                    if let Some(tx) = tx.take() {
-                        let _ = tx.send(addr.to_string());
-                    }
-                }
-                let mut t = lines.lock().unwrap();
-                if t.len() == TAIL {
-                    t.pop_front();
-                }
-                t.push_back(line);
-            }
-        });
+        std::thread::spawn(move || pump_stderr(stderr, &lines, tx));
         let mut core = ManagedCore {
             child,
             pid,
@@ -687,6 +672,37 @@ impl ManagedCore {
             self.kill();
         }
     }
+}
+
+fn pump_stderr(
+    mut stderr: impl Read,
+    tail: &Mutex<VecDeque<String>>,
+    listening: mpsc::Sender<String>,
+) {
+    let mut tx = Some(listening);
+    let mut lines = LineSplitter::new();
+    let mut chunk = vec![0u8; 8 << 10];
+    let mut on_line = |line: &str| {
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        eprintln!("core: {line}");
+        if let Some(addr) = line.strip_prefix("pluxy: listening on ") {
+            if let Some(tx) = tx.take() {
+                let _ = tx.send(addr.to_string());
+            }
+        }
+        let mut t = tail.lock().unwrap();
+        if t.len() == TAIL {
+            t.pop_front();
+        }
+        t.push_back(line.to_string());
+    };
+    loop {
+        match stderr.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => lines.push(&chunk[..n], &mut on_line),
+        }
+    }
+    lines.finish(&mut on_line);
 }
 
 fn refuse_waiting(socket: Weak<TcpListener>) {
@@ -1490,5 +1506,35 @@ mod tests {
         core.stop();
         assert!(core.exited().is_some());
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_core_that_prints_a_huge_line_cannot_make_the_app_hold_it() {
+        let mut stderr = vec![b'x'; 8 << 20];
+        stderr.extend_from_slice(b"\npluxy: listening on http://127.0.0.1:1\n");
+        let tail = Mutex::new(VecDeque::new());
+        let (tx, rx) = mpsc::channel();
+        pump_stderr(io::Cursor::new(stderr), &tail, tx);
+        assert_eq!(rx.recv().unwrap(), "http://127.0.0.1:1");
+        let tail = tail.lock().unwrap();
+        assert_eq!(tail.len(), 2);
+        assert!(tail.iter().all(|l| l.len() < 1 << 14), "{}", tail[0].len());
+        assert_eq!(tail[1], "pluxy: listening on http://127.0.0.1:1");
+    }
+
+    #[test]
+    fn a_listening_line_ending_in_crlf_is_still_the_address() {
+        let tail = Mutex::new(VecDeque::new());
+        let (tx, rx) = mpsc::channel();
+        pump_stderr(
+            io::Cursor::new(&b"starting\r\npluxy: listening on http://127.0.0.1:2\r\n"[..]),
+            &tail,
+            tx,
+        );
+        assert_eq!(rx.recv().unwrap(), "http://127.0.0.1:2");
+        assert_eq!(
+            tail.lock().unwrap().iter().collect::<Vec<_>>(),
+            ["starting", "pluxy: listening on http://127.0.0.1:2"]
+        );
     }
 }

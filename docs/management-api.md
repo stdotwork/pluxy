@@ -105,7 +105,7 @@ is the JSON object named in its row; `204` means an empty reply.
 
 | Call | What it does |
 | --- | --- |
-| `GET /status` | Core's live state: `desired` (the newest config version core has seen, with `error` when it was refused) and `active` (the one serving), each with `revision`, `hash` and `at`; `extensions`, one entry per running generation with `id`, `version`, `generation`, `state` (`starting`, `active`, `idle`, `crashed`, `quarantined`, `draining`, `stopped`), `current`, `pid`, `restarts`, `crashes_in_a_row`, `last_error` and `active_requests`; `safe_mode`; `first_run`; `version`, `commit` and `built` (the build, as `pluxy -version` prints it); and `management_api` |
+| `GET /status` | Core's live state: `desired` (the newest config version core has seen, with `error` when it was refused) and `active` (the one serving), each with `revision`, `hash` and `at`; `extensions`, one entry per running generation with `id`, `version`, `generation`, `state` (`starting`, `active`, `idle`, `crashed`, `quarantined`, `draining`, `stopped`), `current`, `pid`, `restarts`, `crashes_in_a_row` (the crashes within the extension's `restart.stable_ms`), `last_error`, `retry_at` (when `state` is `crashed` or `quarantined`: the time core next tries to start it) and `active_requests`; `safe_mode`; `first_run`; `version`, `commit` and `built` (the build, as `pluxy -version` prints it); and `management_api` |
 | `POST /reload` | Reloads the config file now. 200 with the status when the new revision is active; 422 with the status when it was refused (`desired.error` says why), and the active revision stays |
 | `GET /ui` | `{"pages_origin", "pages_error", "extensions": [...]}`. `extensions` lists each running extension that declares pages or settings, sorted by `id`: `id`, `version`, `permissions` (those its pages declare), `pages` (each `id`, `title`, `short`, `url`) and `config` (true when it declares settings). `pages_origin` is the origin of the separate listener that serves extension pages, and each page `url` is under it. It is `extension_pages.url` when set (refused when its host is on the same site as the call's `Host`); else `http://localhost:<pages port>` for a call made to `127.0.0.1` or `::1`, and `http://127.0.0.1:<pages port>` for a call made to `localhost`. For any other `Host` with no `extension_pages.url`, or a refused one, `pages_origin` is left out, the page `url`s are empty and `pages_error` says why |
 | `GET /extensions/{id}/config` | `{"schema": ..., ...}`: the settings schema the extension's manifest declares, and their stored values. 404 `not_found` when the extension is not running or declares no settings |
@@ -217,8 +217,8 @@ A placeholder is accepted only while the file still holds that secret and core h
 | `routing.retry.request-retry` | `routing.request_retry` | Rounds a request may run after its first, 0 to 1000. `GET` shows `null` while the config leaves rounds to core's own rules; a `PATCH` cannot set it back to `null` |
 | `routing.cooldown.disable-cooling` | `routing.disable_cooling` | `true`: failures leave no cooldown |
 | `routing.cooldown.transient-error-cooldown-seconds` | `routing.transient_error_cooldown_ms` | Seconds a failing upstream cools down: 0 for core's own backoff, -1 for none, up to 2592000 |
-| `routing.cooldown.quota-response-mode` | `routing.quota_response_mode` | `retryable` (default) or `usage-limit` |
-| `routing.timeouts` | `routing.timeouts` | Default upstream timeouts of every account in milliseconds: `header_ms`, `idle_ms`, `total_ms`. `0` turns a limit off, a field left out stays, `null` removes them |
+| `routing.cooldown.quota-response-mode` | `routing.quota_response_mode` | `usage-limit` (default) or `retryable` |
+| `routing.timeouts` | `routing.timeouts` | Default upstream timeouts of every account in milliseconds: `header_ms`, `idle_ms`, `total_ms`. `0` turns a limit off, a field left out stays, `null` removes them. A request that is not streamed has no `header_ms` limit unless one is set |
 | `routing.ignition` | `routing.ignition` | Window ignition's settings, replaced whole; `null` removes them, which turns ignition off. Absent from `GET` when the config sets none |
 | `observability.logs.logging-to-file` | `logs.to_file` | `true` or `false` |
 | `observability.logs.logs-max-total-size-mb` | `logs.max_total_size_mb` | Megabytes the log files may take; 0 is no cap |
@@ -471,22 +471,24 @@ installs nothing by itself.
 
 ## Packages and registries
 
-A package is an extension (a provider or a client add-on) installed from a registry. A first start
-installs nothing: every package, the bundled ones too, is installed by `POST /packages` or a setup
-pick.
+A package is an extension (a provider or a client add-on) or a set of contributions, such as
+themes, installed from a registry. A package with no program runs no process: enabling it makes its
+contributions available, and disabling or removing it takes them away. A first start installs
+nothing: every package, the bundled ones too, is installed by `POST /packages` or a setup pick.
 
 | Call | What it does |
 | --- | --- |
-| `GET /packages` | `{"packages": [...]}`: the installed packages with `id`, `version`, `registry`, `url`, `sha256`, `enabled`, `installed_at`, `fingerprint` and `state` (see below), and `error` when `state` is `failed` |
-| `GET /registries` | `{"registries": [...]}`: each registry's `name`, `url` and what it offers, `packages`, or `error` when it could not be read. A package has `id`, `title`, `summary`, `kind` (`provider`, `client`) when its registry says them, `tier` (`pick`, `verified`, `unverified`; `unverified` when the registry does not say) and `releases` (`version`, `protocol`, `platforms`). Core enforces nothing by tier |
+| `GET /packages` | `{"packages": [...]}`: the installed packages with `id`, `version`, `registry`, `url`, `sha256`, `enabled`, `installed_at`, `fingerprint` and `state` (see below), and `error` when `state` is `failed`. From the installed manifest: `title` and `summary` when it has them, `kinds` (what the package adds: `provider` for a package with a program, `theme` for one with themes; `[]` when the manifest cannot be read) and `contributions`, the number of each kind of contribution, such as `{"theme": 2}` |
+| `GET /registries` | `{"registries": [...]}`: each registry's `name`, `url` and what it offers, `packages`, or `error` when it could not be read. A package has `id`, `title`, `summary`, `kind` (`provider`, `client`, `theme`) and `kinds` (every kind it adds; from `kind` when the registry lists no `kinds`) when its registry says them, `tier` (`pick`, `verified`, `unverified`; `unverified` when the registry does not say) and `releases` (`version`, `protocol`, `platforms`; `platforms` is `["any"]` for a package with no program). Core enforces nothing by tier |
 | `POST /packages` | Installs a package; see below |
 | `POST /packages/{id}/enable` | Starts the package and routes to its accounts. 200 with `{"package": {...}}`; 404 when it is not installed; 422 `refused` when it did not start (it stays disabled) |
 | `POST /packages/{id}/disable` | Stops routing to it; requests already running on it finish, up to its drain timeout. Its files stay. 200 with the package |
 | `DELETE /packages/{id}` | Disables the package and removes its files once its requests have finished. Its accounts stay. 204 |
 
 A package's `state` is `disabled`; the running extension's state (`active`, `idle`, `starting`,
-`crashed`, `quarantined`); `failed`, with `error`, when it is enabled but could not start; or
-`stopped` when it is enabled in safe mode.
+`crashed`, `quarantined`); `active` for an enabled package with no program whose contributions are
+loaded; `failed`, with `error`, when it is enabled but could not start or its contributions could not
+be loaded; or `stopped` when it is enabled in safe mode, which loads no package.
 
 **`POST /packages`** takes `{"id": "pluxy/codex", "version": "...", "registry": "mine", "enable": true}`.
 Only `id` is required. Without `version`, core takes the first release listed that runs here; without
@@ -527,7 +529,7 @@ An account is one way into a provider: a sign-in or an API key.
 | `POST /accounts/{id}/refresh` | Renews the account's credential now. 200 with `{"account": {...}}`. 409 `conflict` when the credential cannot be renewed (an API key) or the account is disabled; 404 for a broken account |
 | `POST /accounts/{id}/cooldown/reset` | Forgets the cooldowns routing holds against the account; a ban stays. Replies `{"account": {...}, "cleared": n}` |
 | `POST /accounts/{id}/test` | Sends the account one small request, straight to its extension, leaving routing and cooldowns as they are. Optional `{"model": "..."}`, named by its upstream name (what `GET /accounts/{id}/models` shows as the model's own ID), not by a name clients use; without one core takes the first model the account serves (422 `invalid_request` when it lists none). The request is `Hi`, with at most 16 output tokens. Replies `{"result": {"ok", "model", "served_model", "latency_ms", "reply", "finish_reason", "usage", "error"}}`; `ok` is false, with `error`, when the upstream refused |
-| `GET /accounts/{id}/quota` | The account's plan and usage windows as its provider reports them: `{"fetched_at", "quota"}`. `quota` has `plan`, `plan_ends_at` (Unix seconds), `limits` and `raw` (the provider's own replies, for what `limits` has no place for). Each limit has `id` and `label`, and of these what the provider gives: `used_percent`, `used`, `limit`, `remaining`, `unit`, `unlimited`, `resets_at` (Unix seconds), `window_seconds`, `models` (when the limit covers only some of the account's models) and `feature` (true for a limit on one feature of the plan, which core never holds the account or a model on). 422 `unsupported` for an account with no plan or balance to read (such as an API key of a provider that has plans, or an upstream with no quota endpoint) or whose extension reads no quota; 502, with the provider's code, when the provider refuses |
+| `GET /accounts/{id}/quota` | The account's plan and usage windows as its provider reports them: `{"fetched_at", "quota"}`. `quota` has `plan`, `plan_tier` (where the plan sits on a fixed ladder: `500`, `200`, `api`, `100`, `80`, `50`, `30`, `10`, `3` or `free`; absent when the provider does not say), `plan_ends_at` (Unix seconds), `limits` and `raw` (the provider's own replies, for what `limits` has no place for). Each limit has `id` and `label`, and of these what the provider gives: `used_percent`, `used`, `limit`, `remaining`, `unit`, `unlimited`, `resets_at` (Unix seconds), `window_seconds`, `models` (when the limit covers only some of the account's models) and `feature` (true for a limit on one feature of the plan, which core never holds the account or a model on). 422 `unsupported` for an account with no plan or balance to read (such as an API key of a provider that has plans, or an upstream with no quota endpoint) or whose extension reads no quota; 502, with the provider's code, when the provider refuses |
 | `GET /accounts/{id}/models` | `{"models": [...], "from"}`: the models the account serves, each with `names` (what clients ask for it by after the account's exclusions, aliases and prefix) and `excluded`. `from` is `account` (read from the provider), `extension` (the extension's built-in list), or left out when the config lists them |
 | `POST /accounts/import` | Adds the accounts of one CLIProxyAPI credential file: `{"name": "<file>.json", "content": "<its text>"}`. Core reads no file of its own machine for it. `name` is a `.json` file name with no folder, and gives the account its ID. Replies `{"imported": [{"id", "extension", "ignored"}], "skipped": [...]}`: `ignored` lists the file's settings core does not support yet, and `skipped` says why another account of the file was not added (a Codex file can hold two). 400 when nothing could be added: a `name` that is not a `.json` file name, a file that is not a JSON object, of a type the import does not take, with no token, or with routing fields the router refuses. 409 when every account was one core already has: the store or the config has the ID, a running sign-in will take it (letter case aside), or the ID or its public ID is another account's. 413 for a file over 1 MiB. Neither the reply nor core's log holds anything of the file but the account IDs, the extension and the names of the settings it ignored |
 | `POST /vertex/import` | Adds a Google service account key as a Vertex account: multipart form data with the key in the field `file` and an optional `location` (a form field or a query parameter; a new account gets `us-central1` without one). Importing a key whose account `vertex-<project>` exists keeps that account's location, and a different `location` is 409 `conflict`, as is an ID that a config account or a non-Vertex account holds. Replies `{"status": "ok", "account", "project_id", "email", "location"}` |
@@ -719,14 +721,22 @@ way.
 
 A theme is a JSON object. Core stores user-added themes and the selected theme's ID; the three
 built-in themes (`pluxy/default`, `pluxy/paper`, `pluxy/terminal`) are held by the UI, not by core.
+An enabled package can also bring themes ([`docs/extensions.md`](extensions.md)). A package theme's
+ID is the package's ID and the theme's name, `<publisher>/<name>/<theme>`, such as
+`acme/themes/dusk`; it is read only, and it is gone once the package is disabled or removed, or
+fails to load at a start or reload. Whenever core switches to a new config revision, a selected
+package theme that is no longer listed is cleared, so the default theme is used.
 
 | Call | What it does |
 | --- | --- |
-| `GET /themes` | `{"current": "<id>", "themes": [{"id", "name", "bytes"}]}`: the selected theme and the stored themes |
+| `GET /themes` | `{"current": "<id>", "themes": [{"id", "name", "bytes", "source", "package"}]}`: the selected theme, the stored themes (`source` `stored`) and the themes of enabled packages (`source` `package`, with the package's ID in `package`), sorted by ID |
 | `GET /themes/{publisher}/{name}` | One stored theme's JSON, unchanged. 404 `not_found` when none is stored |
-| `PUT /themes/{publisher}/{name}` | Stores the theme: the body is one JSON object, up to 256 KiB, and at most 64 themes are stored. Replies `{"id", "name", "bytes"}`. 422 `refused` for a built-in theme's ID, or past 64 themes |
+| `PUT /themes/{publisher}/{name}` | Stores the theme: the body is one JSON object, up to 256 KiB, and at most 64 themes are stored. Replies `{"id", "name", "bytes", "source"}`. 422 `refused` for a built-in theme's ID, or past 64 themes |
 | `DELETE /themes/{publisher}/{name}` | Removes a stored theme and clears `current` if it was selected: 204. 404 `not_found` when none is stored |
-| `PUT /theme` | `{"id": "<id>"}` selects a theme; an empty `id` clears the selection. Core takes a stored theme, a built-in theme, and any other ID whose publisher is `pluxy`, since a newer UI may hold a built-in this core does not list. Any other ID is 404 `not_found` and the selection stays. Replies `{"id": "<id>"}` |
+| `GET /themes/{publisher}/{name}/{theme}` | One package theme's JSON, as the package holds it. 404 `not_found` when no enabled package has it |
+| `PUT /themes/{publisher}/{name}/{theme}` | 422 `refused`: package themes are read only. The message says how to take them away or keep a copy |
+| `DELETE /themes/{publisher}/{name}/{theme}` | 422 `refused` for a theme of an enabled package, which is read only; 404 `not_found` when no enabled package has it |
+| `PUT /theme` | `{"id": "<id>"}` selects a theme; an empty `id` clears the selection. Core takes a stored theme, a theme of an enabled package, a built-in theme, and any other two-part ID whose publisher is `pluxy`, since a newer UI may hold a built-in this core does not list. Any other ID is 404 `not_found` and the selection stays. Replies `{"id": "<id>"}` |
 
 ## What client replies carry
 
@@ -767,5 +777,22 @@ same lists in its own log line for the error.
 - When no account that serves the model can take the request for more than 5 minutes, or none can until
   a person acts, the error says `X-Should-Retry: false` and has no `Retry-After`, so a client stops
   instead of retrying; a shorter wait keeps `Retry-After`.
+- When every account for the request is out of quota until a reset the upstream named, the error says
+  when quota returns, unless `routing.quota_response_mode` is `retryable`: `resets_at` (Unix seconds)
+  and `reset_seconds` in the error object, in every client format. An account the provider closed
+  does not count. The time told is when an account can take the model again: a quota reset is not
+  told while a rate limit or cooldown on the account, the model or its endpoint ends at the same time
+  or later (one that a usage check has let through does not count), and the reply stays the plain
+  429. A later quota with a reset the upstream named is told instead. With the reset more than 5
+  minutes away the error is the usage-limit reply: a 429 with `X-Should-Retry: false`, code `model_cooldown`,
+  type `usage_limit_reached` and `reset_time` (`2h0m0s`); an Anthropic client gets type
+  `rate_limit_error` with a message that ends `(reset after 2h0m0s)`. When the upstream named the
+  usage window, Codex's `X-Codex-Primary-*` (a window under a day) or `X-Codex-Secondary-*` headers
+  come with it. Codex shows the reset from this reply, and a tool such as T3 Code can resume the work
+  then. A reset 5 minutes away or closer keeps the plain 429 with `Retry-After`. On a Responses
+  WebSocket the same error comes as an `error` message, with `Retry-After` or `X-Should-Retry` in its
+  `headers`, before the socket closes, and so does a plain 429 that stops the client, as over HTTP;
+  with `retryable` the socket closes without a message. While any account can still serve the
+  request, nothing here applies.
 - `routing.explain: false` leaves out the `X-Pluxy-*` headers and `pluxy` (the trace ID header
   stays).

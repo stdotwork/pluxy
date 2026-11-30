@@ -24,7 +24,7 @@ permissions:
 
 env:
   # The platforms the tools are packed for: each tool is packed for those its manifest names.
-  PLATFORMS: linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64
+  PLATFORMS: ${{ vars.PLUXY_MACOS_CI == 'on' && 'linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64' || 'linux/amd64,linux/arm64,windows/amd64' }}
 
 jobs:
   # Builds, for each platform of the entry (one, except on macOS, where both darwin platforms
@@ -39,21 +39,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-24.04, platform: linux/amd64, target: x86_64-unknown-linux-gnu }
-          - { os: ubuntu-24.04-arm, platform: linux/arm64, target: aarch64-unknown-linux-gnu }
-          # One macOS job builds both darwin targets: macOS runner minutes are the scarce ones, and
-          # a second job would repeat the checkout and the toolchain set-up. platform and target
-          # are lists here, in the same order.
-          - { os: macos-latest, platform: 'darwin/arm64,darwin/amd64', target: 'aarch64-apple-darwin,x86_64-apple-darwin', artifact: darwin }
-          - { os: windows-latest, platform: windows/amd64, target: x86_64-pc-windows-msvc }
+        include: ${{ fromJSON(vars.PLUXY_MACOS_CI == 'on' && '[{"os":"ubuntu-24.04","platform":"linux/amd64","target":"x86_64-unknown-linux-gnu"},{"os":"ubuntu-24.04-arm","platform":"linux/arm64","target":"aarch64-unknown-linux-gnu"},{"os":"macos-latest","platform":"darwin/arm64,darwin/amd64","target":"aarch64-apple-darwin,x86_64-apple-darwin","artifact":"darwin"},{"os":"windows-latest","platform":"windows/amd64","target":"x86_64-pc-windows-msvc"}]' || '[{"os":"ubuntu-24.04","platform":"linux/amd64","target":"x86_64-unknown-linux-gnu"},{"os":"ubuntu-24.04-arm","platform":"linux/arm64","target":"aarch64-unknown-linux-gnu"},{"os":"windows-latest","platform":"windows/amd64","target":"x86_64-pc-windows-msvc"}]') }}
     defaults:
       run:
         shell: bash
         working-directory: next/app-tools
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Set up Rust
@@ -88,7 +81,7 @@ jobs:
             ls -l "$out"
           done
       - name: Keep the programs for the pack
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: programs-${{ matrix.artifact || matrix.target }}
           path: programs
@@ -102,17 +95,17 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Set up Go
-        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: next/go.mod
           cache: ${{ github.event_name == 'pull_request' }}
           cache-dependency-path: next/go.mod
       - name: Get the programs
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: programs-*
           path: programs

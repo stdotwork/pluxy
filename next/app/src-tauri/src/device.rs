@@ -1,3 +1,4 @@
+use crate::artifact::hex;
 #[cfg(native_stack)]
 pub use admission::main_window;
 pub use admission::{
@@ -941,10 +942,6 @@ fn content_type(file: &str) -> Option<&'static str> {
     })
 }
 
-fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
-}
-
 fn regular(f: &fs::File) -> bool {
     #[cfg(windows)]
     {
@@ -1142,7 +1139,7 @@ fn local_path(p: &str) -> bool {
 }
 
 fn store_path(p: &str) -> bool {
-    local_path(p) && !p.contains(':') && !p.split('/').any(crate::vault::windows_device)
+    local_path(p) && !p.split('/').any(crate::vault::windows_refuses)
 }
 
 impl Ui {
@@ -1426,71 +1423,26 @@ fn reserved(id: &str, roots: &dyn Roots) -> Option<String> {
     })
 }
 
+fn archive_policy() -> crate::archive::Policy {
+    crate::archive::Policy {
+        subject: "the package archive",
+        max_entries: MAX_ENTRIES,
+        max_stream: MAX_UNPACKED + (MAX_ENTRIES as u64 + 16) * 1536,
+        max_file_bytes: MAX_UNPACKED,
+        windows_names: true,
+        modes: crate::archive::Modes::ReadOnly,
+    }
+}
+
 fn unpack(archive: &[u8], dest: &Path) -> Result<BTreeSet<String>, String> {
     private_dir(dest)?;
-    let mut executables = BTreeSet::new();
-    let cap = MAX_UNPACKED + (MAX_ENTRIES as u64 + 16) * 1536;
-    let gz = flate2::read::GzDecoder::new(archive).take(cap);
-    let mut ar = tar::Archive::new(gz);
-    let mut total = 0u64;
-    let mut count = 0usize;
-    for entry in ar.entries().map_err(|e| format!("archive: {e}"))? {
-        let mut e = entry.map_err(|e| format!("archive: {e}"))?;
-        count += 1;
-        if count > MAX_ENTRIES {
-            return Err(format!("archive holds more than {MAX_ENTRIES} entries"));
-        }
-        let raw = e.path_bytes().into_owned();
-        let name = std::str::from_utf8(&raw).map_err(|_| "archive: a name is not UTF-8")?;
-        let kind = e.header().entry_type();
-        if kind.is_pax_global_extensions() {
-            continue;
-        }
-        let rel = name.trim_start_matches("./").trim_end_matches('/');
-        if kind.is_dir() && (rel.is_empty() || rel == ".") {
-            continue;
-        }
-        let path = dest.join(rel);
-        if !store_path(rel) || !path.starts_with(dest) {
-            return Err(format!("archive: {name:?} leaves the package folder"));
-        }
-        if kind.is_dir() {
-            private_dir(&path)?;
-            continue;
-        }
-        if !kind.is_file() {
-            return Err(format!("archive: {name:?} is not a regular file or folder"));
-        }
-        let size = e.size();
-        total = total.saturating_add(size);
-        if total > MAX_UNPACKED {
-            return Err(format!("archive unpacks to more than {MAX_UNPACKED} bytes"));
-        }
-        if let Some(parent) = path.parent() {
-            private_dir(parent)?;
-        }
-        let exec = e.header().mode().map(|m| m & 0o111 != 0).unwrap_or(false);
-        if exec {
-            executables.insert(rel.to_string());
-        }
-        let mut o = fs::OpenOptions::new();
-        o.write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut o, if exec { 0o555 } else { 0o444 });
-        let mut f = o
-            .open(&path)
-            .map_err(|err| format!("archive: {name:?}: {err}"))?;
-        let copied = std::io::copy(&mut (&mut e).take(size), &mut f)
-            .map_err(|err| format!("archive: {name:?}: {err}"))?;
-        if copied != size {
-            return Err(format!("archive: {name:?} is cut short"));
-        }
-        f.sync_all()
-            .map_err(|err| format!("archive: {name:?}: {err}"))?;
-    }
-    // Moving a folder into the store needs write access to it (its `..` changes).
+    let files = crate::archive::unpack(archive, dest, &archive_policy(), |_, _| Ok(()))?;
     freeze(dest, false)?;
-    Ok(executables)
+    Ok(files
+        .into_iter()
+        .filter(|f| f.executable)
+        .map(|f| f.path)
+        .collect())
 }
 
 fn hash_tree(dir: &Path) -> Result<BTreeMap<String, String>, String> {

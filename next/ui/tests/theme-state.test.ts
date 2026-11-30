@@ -91,7 +91,14 @@ test("adds a theme as it was given, turns it on, exports it and removes it", asy
 
   expect(await themes.select("pluxy/terminal")).toBeUndefined();
   expect(s.core.current).toBe("pluxy/terminal");
-  expect(JSON.parse(themes.exportFile().text)).toEqual(terminal);
+  expect(JSON.parse(themes.exportFile().text)).toMatchObject({
+    version: 1,
+    id: "terminal",
+    name: terminal.name,
+    appearance: "dark",
+    css: terminal.css,
+    pluxy: { id: "pluxy/terminal", tokens: terminal.tokens, layout: terminal.layout },
+  });
 
   expect(await themes.select("t3/nightfall")).toBeUndefined();
   expect(await themes.removeTheme("t3/nightfall")).toBeUndefined();

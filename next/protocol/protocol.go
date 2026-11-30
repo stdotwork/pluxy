@@ -14,7 +14,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/stdotwork/pluxy/next/internal/casefold"
 	"github.com/stdotwork/pluxy/next/internal/jsonscan"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/sdk/payload"
@@ -28,7 +27,7 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 36
+const Minor = 38
 
 // MaxFrame is the largest frame either side may send.
 const MaxFrame = 64 << 20
@@ -193,18 +192,6 @@ func ParseProxyURL(s string) (*url.URL, error) {
 		}
 	}
 	return u, nil
-}
-
-// SecretName reports whether a header or query parameter name is about authentication
-// (Authorization, X-Api-Key, Cookie, key, ...).
-func SecretName(name string) bool {
-	n := casefold.String(name)
-	for _, part := range []string{"auth", "key", "token", "secret", "cookie", "session", "password", "passphrase", "signature"} {
-		if strings.Contains(n, part) {
-			return true
-		}
-	}
-	return false
 }
 
 // Credential kinds core knows. Extensions may use other kinds; core stores them as they are.
@@ -391,6 +378,9 @@ type CheckResult struct {
 
 type Quota struct {
 	Plan string `json:"plan,omitempty"`
+	// PlanTier places the plan on a fixed ladder, one of PlanTiers (minor version 37). Core drops
+	// any other value, and the value from an extension below minor version 37.
+	PlanTier string `json:"plan_tier,omitempty"`
 	// PlanEndsAt is when the subscription ends, in Unix seconds; zero means unknown (0.10).
 	PlanEndsAt int64        `json:"plan_ends_at,omitempty"`
 	Limits     []QuotaLimit `json:"limits"`
@@ -399,6 +389,10 @@ type Quota struct {
 }
 
 const MaxQuotaLimits = 1000
+
+// PlanTiers are the values of Quota.PlanTier, highest first: a subscription by its monthly price
+// in US dollars, "api" for pay-per-use keys, and "free".
+var PlanTiers = []string{"500", "200", "api", "100", "80", "50", "30", "10", "3", "free"}
 
 // Every amount is optional: a provider reports a share used, amounts, or both.
 type QuotaLimit struct {

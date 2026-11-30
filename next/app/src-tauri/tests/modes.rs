@@ -166,7 +166,10 @@ fn managed_runs_its_own_core_and_stops_it() {
         ..Change::default()
     })
     .unwrap();
-    let staged = c.prepare_install(&keys, "1.0.0").unwrap();
+    let staged = c
+        .install_target()
+        .and_then(|t| t.stage(&keys, "1.0.0"))
+        .unwrap();
     c.apply(CoreChange::Install(staged)).unwrap();
     let v = c.view();
     assert!(v.signed_in, "{v:?}");
@@ -529,4 +532,123 @@ fn remote_rotation_keeps_the_key_across_a_restart() {
     assert!(c.view().signed_in && c.view().remembered);
     assert_eq!(c.caller().call("GET", "/status", None).status, 200);
     assert_eq!(core.status(&rotated.key), 200);
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn the_connection_answers_while_the_core_restarts() {
+    use pluxy_app::conn::Shared;
+    use std::time::{Duration, Instant};
+    let root = temp("restart-reads");
+    let program = prepared_core(&root);
+    let mut c = Connection::open(dirs(&root), None);
+    adopt(&mut c, &program);
+    let first = c.core_pid().expect("the adopted core runs");
+    let conn = Shared::new(c);
+    let (mut slowest, mut seen_busy) = (Duration::ZERO, false);
+    std::thread::scope(|s| {
+        let restart = s.spawn(|| conn.long(|c| c.restart_core()));
+        while !restart.is_finished() {
+            let asked = Instant::now();
+            let view = conn.grab().view();
+            slowest = slowest.max(asked.elapsed());
+            seen_busy |= view.core.is_some_and(|core| core.state == "recovering");
+        }
+        restart.join().unwrap().unwrap().0.unwrap();
+    });
+    assert!(seen_busy, "no read saw the restart under way");
+    assert!(slowest < Duration::from_millis(500), "{slowest:?}");
+    let second = conn.grab().core_pid().expect("Restart runs a core");
+    assert_ne!(second, first);
+    conn.grab().stop_core();
+}
+
+#[cfg(target_os = "linux")]
+fn gone(pid: u32) -> bool {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while std::time::Instant::now() < until {
+        if !Path::new(&format!("/proc/{pid}")).exists() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    false
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn a_quit_that_gives_up_waiting_still_stops_the_core_when_the_operation_ends() {
+    use pluxy_app::conn::Shared;
+    use std::time::Duration;
+    let root = temp("quit-busy");
+    let program = prepared_core(&root);
+    let mut c = Connection::open(dirs(&root), None);
+    adopt(&mut c, &program);
+    let pid = c.core_pid().expect("the adopted core runs");
+    let conn = Shared::new(c);
+    let conn = &conn;
+    let (entered_tx, entered) = std::sync::mpsc::channel();
+    let (release_tx, release) = std::sync::mpsc::channel::<()>();
+    std::thread::scope(|s| {
+        let operation = s.spawn(move || {
+            conn.long(|_| {
+                entered_tx.send(()).unwrap();
+                release.recv().unwrap();
+            })
+        });
+        entered.recv_timeout(Duration::from_secs(5)).unwrap();
+        conn.stop_when_idle_within(Duration::from_millis(100));
+        let owned = Path::new(&format!("/proc/{pid}")).exists();
+        let refused = conn.long(|_| ()).is_err();
+        release_tx.send(()).unwrap();
+        assert!(owned, "the quit stopped a core the operation still owned");
+        assert!(refused, "a new operation started during the quit");
+        operation.join().unwrap().unwrap();
+    });
+    assert_eq!(conn.grab().core_pid(), None, "the core outlived the quit");
+    assert!(gone(pid), "the core {pid} still runs");
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn the_view_of_a_long_operation_shows_a_core_exit_seen_during_it() {
+    use pluxy_app::conn::Shared;
+    use std::time::Duration;
+    let root = temp("exit-during-view");
+    let program = prepared_core(&root);
+    let mut c = Connection::open(dirs(&root), None);
+    adopt(&mut c, &program);
+    let pid = c.core_pid().expect("the adopted core runs");
+    let conn = Shared::new(c);
+    let conn = &conn;
+    let (entered_tx, entered) = std::sync::mpsc::channel();
+    let (release_tx, release) = std::sync::mpsc::channel::<()>();
+    let view = std::thread::scope(|s| {
+        let operation = s.spawn(move || {
+            conn.long_viewed(|_| {
+                entered_tx.send(()).unwrap();
+                release.recv().unwrap();
+            })
+        });
+        entered.recv_timeout(Duration::from_secs(5)).unwrap();
+        let killed = Command::new("kill")
+            .args(["-KILL", &pid.to_string()])
+            .status()
+            .map(|s| s.success());
+        let died = gone(pid);
+        let seen = conn.grab().core_exited();
+        release_tx.send(()).unwrap();
+        assert!(killed.unwrap());
+        assert!(died);
+        assert_eq!(seen, None);
+        operation.join().unwrap().unwrap()
+    });
+    let (_, view, plan) = view;
+    assert!(
+        plan.is_some(),
+        "the exit seen during the operation was not recovered"
+    );
+    let core = view.core.expect("a managed core view");
+    assert_eq!(core.state, "recovering");
+    conn.grab().stop_core();
 }
