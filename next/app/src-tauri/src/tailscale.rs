@@ -415,9 +415,13 @@ impl Cli {
         done: impl Fn(&Status) -> bool,
     ) -> Result<Status, Problem> {
         let deadline = Instant::now() + limit;
-        let r = self
-            .run(args, limit)
-            .map_err(|e| Problem::new("tailscale_refused", e))?;
+        let r = self.run(args, limit).map_err(|e| {
+            if Instant::now() >= deadline {
+                Problem::no_answer()
+            } else {
+                Problem::new("tailscale_refused", e)
+            }
+        })?;
         if !r.ok {
             return Err(refused(&text(&r.stdout), &r.stderr));
         }
@@ -1274,7 +1278,7 @@ fn plan_action(status: Status, here: &Here, action: Action, program: Option<Stri
                 (
                     Run::Tailscale(SIGN_IN.map(String::from).to_vec()),
                     vec![
-                        "pluxy will ask Tailscale to start signing this computer in. This changes none of Tailscale's settings.".into(),
+                        "pluxy will ask Tailscale to start signing this computer in. pluxy changes none of your Tailscale settings; Tailscale itself notes its usual sign-in server if none is set.".into(),
                         "Tailscale then gives a sign-in page to open in your browser. Sign in there to add this computer to your tailnet, and Tailscale connects it.".into(),
                     ],
                 )

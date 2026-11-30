@@ -770,6 +770,18 @@ fn a_daemon_that_is_not_running_is_reported_after_the_cli_gives_up_on_it() {
 
 #[cfg(unix)]
 #[test]
+fn a_sign_in_that_never_answers_says_so() {
+    let (dir, cli) = script("sign-in-hangs", "exec sleep 30\n");
+    let args: Vec<String> = SIGN_IN.map(String::from).to_vec();
+    let e = cli
+        .ask(&args, &here(), Duration::from_millis(300), |_| true)
+        .unwrap_err();
+    assert_eq!(e.code, "no_answer", "{}", e.message);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
 fn a_program_that_hangs_is_stopped() {
     use std::os::unix::fs::PermissionsExt;
     let dir = temp("hang");
@@ -1022,7 +1034,7 @@ fn every_state_gives_a_next_step_for_this_os() {
 
 #[cfg(unix)]
 #[test]
-fn signing_in_starts_a_login_and_keeps_every_setting() {
+fn signing_in_asks_for_a_login_and_never_runs_tailscale_up() {
     let f = Fake::new("sign-in");
     let mut out: Value = serde_json::from_str(LOGGED_OUT).unwrap();
     out["AuthURL"] = Value::String(String::new());
