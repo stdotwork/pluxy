@@ -96,7 +96,9 @@ func TestEmbedding404DoesNotBlockGeneration(t *testing.T) {
 				io.WriteString(w, notEmbeddable)
 				return
 			}
-			generates.Add(1)
+			if strings.HasSuffix(r.URL.Path, ":generateContent") {
+				generates.Add(1)
+			}
 			io.WriteString(w, generated)
 		})
 		serving := newFakeGemini(t, func(w http.ResponseWriter, r *http.Request) {
