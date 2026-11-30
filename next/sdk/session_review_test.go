@@ -193,7 +193,11 @@ func TestOversizeDiagnosticEndsTheReplyWithAnError(t *testing.T) {
 		t.Error("the stream is marked broken after an oversize diagnostic")
 	}
 	ext.Close()
-	wantTooLargeError(t, <-got, protocol.TypeDiagnostic)
+	replies := <-got
+	wantTooLargeError(t, replies, protocol.TypeDiagnostic)
+	if last := replies[len(replies)-1]; last.Error != nil && !strings.Contains(last.Error.Message, "diagnostic frame takes") {
+		t.Errorf("error %q, want it to call the diagnostic a frame, not an event", last.Error.Message)
+	}
 }
 
 func TestOversizeLoginPromptEndsTheLoginWithAnError(t *testing.T) {

@@ -123,9 +123,11 @@ type Session interface {
 	// Interrupt passes the client's control message for the running turn upstream. It is
 	// called from another goroutine while Turn runs, from the turn's first event on, once for
 	// each session.interrupt that arrives before the turn's terminal event has been written, in
-	// the order core sent them; an interrupt that arrives with no turn running is ignored. No call
-	// starts once the SDK has seen Turn return (interrupts still waiting then are not passed on),
-	// and the next turn and Close wait for a call in progress unless core has closed the session.
+	// the order core sent them; an interrupt that arrives with no turn running is ignored. Once
+	// Turn has returned the SDK takes no more interrupts for that turn: those still waiting target
+	// a response that has ended and are dropped, and only a call already taken may still start.
+	// The next turn and Close wait up to 10 seconds for a call in progress; past that the SDK ends
+	// the session and calls Close while the call runs, so Close must make Interrupt return.
 	// Interrupts wait for the call before them; more than 16 MiB of them waiting ends the
 	// session.
 	Interrupt(raw json.RawMessage)
@@ -483,7 +485,7 @@ func (s *server) session(conn net.Conn, call protocol.Call) {
 			out.startAlive()
 			sink.set(out)
 		}
-		stop := deliverInterrupts(ctx, sess, t)
+		stop := deliverInterrupts(ctx, cancel, sess, t)
 		err := runTurn(turnCtx, sess, c, out)
 		stop()
 		sink.set(nil)
@@ -628,7 +630,9 @@ func (o *openTurn) terminalWritten(t *sessionTurn) {
 	}
 }
 
-func deliverInterrupts(ctx context.Context, sess Session, t *sessionTurn) (stop func()) {
+var interruptGrace = 10 * time.Second
+
+func deliverInterrupts(ctx context.Context, endSession context.CancelFunc, sess Session, t *sessionTurn) (stop func()) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -662,9 +666,13 @@ func deliverInterrupts(ctx context.Context, sess Session, t *sessionTurn) (stop 
 	}()
 	return func() {
 		t.over.Store(true)
+		grace := time.NewTimer(interruptGrace)
+		defer grace.Stop()
 		select {
 		case t.calling <- struct{}{}:
 			<-t.calling
+		case <-grace.C:
+			endSession()
 		case <-ctx.Done():
 		}
 		close(t.returned)
@@ -776,10 +784,10 @@ func (s *server) login(conn net.Conn, call protocol.Call) {
 		err = &llm.Error{Code: llm.CodeInternal, Message: "the extension's login returned no credential"}
 	}
 	if err != nil {
-		sess.end(protocol.Reply{Event: errorEvent(ctx, err)})
+		_ = sess.write(protocol.Reply{Event: errorEvent(ctx, err)})
 		return
 	}
-	sess.end(protocol.Reply{Event: llm.Event{Type: protocol.TypeLoginDone}, Grant: grant})
+	_ = sess.write(protocol.Reply{Event: llm.Event{Type: protocol.TypeLoginDone}, Grant: grant})
 }
 
 func runLogin(ctx context.Context, h LoginHandler, c LoginCall, s *LoginSession) (g *protocol.Grant, err error) {
@@ -821,7 +829,7 @@ func (s *server) refresh(conn net.Conn, call protocol.Call) {
 	if err != nil {
 		reply = protocol.Reply{Event: errorEvent(ctx, err)}
 	}
-	_ = protocol.WriteFrame(conn, reply)
+	writeResult(conn, reply)
 }
 
 func (s *server) models(conn net.Conn, call protocol.Call) {
@@ -857,7 +865,7 @@ func (s *server) models(conn net.Conn, call protocol.Call) {
 	if err != nil {
 		reply = protocol.Reply{Event: errorEvent(ctx, err)}
 	}
-	_ = protocol.WriteFrame(conn, reply)
+	writeResult(conn, reply)
 }
 
 func (s *server) check(conn net.Conn, call protocol.Call) {
@@ -890,7 +898,7 @@ func (s *server) check(conn net.Conn, call protocol.Call) {
 	if err != nil {
 		reply = protocol.Reply{Event: errorEvent(ctx, err)}
 	}
-	_ = protocol.WriteFrame(conn, reply)
+	writeResult(conn, reply)
 }
 
 func runCheck(ctx context.Context, h CheckHandler, c CheckCall) (res *protocol.CheckResult, err error) {
@@ -935,7 +943,7 @@ func (s *server) quota(conn net.Conn, call protocol.Call) {
 	if err != nil {
 		reply = protocol.Reply{Event: errorEvent(ctx, err)}
 	}
-	_ = protocol.WriteFrame(conn, reply)
+	writeResult(conn, reply)
 }
 
 func runQuota(ctx context.Context, h QuotaHandler, c QuotaCall) (q *protocol.Quota, err error) {
@@ -966,10 +974,11 @@ func runRefresh(ctx context.Context, h RefreshHandler, c RefreshCall) (cred *pro
 }
 
 type LoginSession struct {
-	inputs chan map[string]string
-	mu     sync.Mutex
-	w      io.Writer
-	broken bool
+	inputs   chan map[string]string
+	mu       sync.Mutex
+	w        io.Writer
+	broken   bool
+	tooLarge *llm.Error
 }
 
 // Prompt tells the user what to do next. A later prompt replaces an earlier one.
@@ -991,24 +1000,24 @@ func (s *LoginSession) Input(ctx context.Context) (map[string]string, error) {
 func (s *LoginSession) write(r protocol.Reply) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.broken {
+	switch {
+	case s.broken:
 		return errors.New("sdk: connection to core is closed")
+	case s.tooLarge != nil:
+		return s.tooLarge
 	}
-	if err := protocol.WriteFrame(s.w, r); err != nil {
-		if errors.Is(err, protocol.ErrFrameTooLarge) {
-			return tooLarge(r, "frame")
+	err := protocol.WriteFrame(s.w, r)
+	if errors.Is(err, protocol.ErrFrameTooLarge) {
+		s.tooLarge = tooLarge(r, "frame")
+		err = protocol.WriteFrame(s.w, protocol.Reply{Event: llm.Event{Type: llm.EventError, Error: s.tooLarge}})
+		if err == nil {
+			return s.tooLarge
 		}
+	}
+	if err != nil {
 		s.broken = true
-		return err
 	}
-	return nil
-}
-
-func (s *LoginSession) end(r protocol.Reply) {
-	var e *llm.Error
-	if err := s.write(r); errors.As(err, &e) {
-		_ = s.write(protocol.Reply{Event: llm.Event{Type: llm.EventError, Error: e}})
-	}
+	return err
 }
 
 func runHandler(ctx context.Context, h Handler, c Call, out *Stream) (err error) {
@@ -1139,13 +1148,23 @@ func (s *Stream) writeFrame(reply protocol.Reply) error {
 }
 
 func (s *Stream) writeTooLarge(reply protocol.Reply) error {
-	e := tooLarge(reply, "event")
+	noun := "event"
+	if reply.Type == protocol.TypeDiagnostic {
+		noun = "frame"
+	}
+	e := tooLarge(reply, noun)
 	ev := llm.Event{Type: llm.EventError, Error: e}
 	_ = s.seq.Check(ev)
 	if err := s.write(ev); err != nil {
 		return err
 	}
 	return e
+}
+
+func writeResult(w io.Writer, reply protocol.Reply) {
+	if err := protocol.WriteFrame(w, reply); errors.Is(err, protocol.ErrFrameTooLarge) {
+		_ = protocol.WriteFrame(w, protocol.Reply{Event: llm.Event{Type: llm.EventError, Error: tooLarge(reply, "frame")}})
+	}
 }
 
 func tooLarge(reply protocol.Reply, noun string) *llm.Error {
