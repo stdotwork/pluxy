@@ -133,7 +133,8 @@ func (s *Systemd) State(ctx context.Context) (State, error) {
 	props := "--property=LoadState,ActiveState,SubState,Result,UnitFileState,FragmentPath,MainPID,NRestarts,ExecMainStartTimestamp"
 	out, err := s.ctl(ctx, "show", Name, "--timestamp=unix", props)
 	if err != nil {
-		// --timestamp came with systemd 248; older ones print the start time in local words.
+		// systemctl took --timestamp in systemd 248; older ones print the start time in local words:
+		// https://github.com/systemd/systemd/blob/v248/NEWS
 		if out, err = s.ctl(ctx, "show", Name, props); err != nil {
 			return State{}, err
 		}
