@@ -40,7 +40,23 @@ export interface SetupImport {
   config: string;
   auth_dir: string;
   accounts: number;
+  address?: string;
+  running?: SetupRunning;
   last_import?: SetupLastImport;
+  switched?: SetupSwitched;
+}
+
+export interface SetupRunning {
+  pid: number;
+  unit?: string;
+  system?: boolean;
+  app?: string;
+}
+
+export interface SetupSwitched {
+  at: string;
+  address: string;
+  before: string;
 }
 
 export interface SetupLastImport {
@@ -112,6 +128,23 @@ export interface ImportReport {
   needs: { pick: string; why: string }[];
 }
 
+export type SwitchStepStatus = "done" | "would" | "skipped" | "failed" | "undone";
+
+export interface SwitchStep {
+  what: string;
+  status: SwitchStepStatus;
+  detail?: string;
+}
+
+export interface SwitchReport {
+  dry_run: boolean;
+  done: boolean;
+  address: string;
+  import?: ImportReport;
+  steps: SwitchStep[];
+  advice: string[];
+}
+
 export const setupApi = (host: Host) => ({
   setup: () => host.call<Setup>("GET", "/setup"),
   scanSetup: () => host.call<Setup>("POST", "/setup/scan"),
@@ -119,6 +152,9 @@ export const setupApi = (host: Host) => ({
     host.call<{ results: SetupApplyResult[] }>("POST", "/setup/apply", { picks }),
   importSetup: (config: string, authDir: string | undefined, dryRun: boolean) =>
     host.call<ImportReport>("POST", "/setup/import", { config, auth_dir: authDir, dry_run: dryRun }),
+  switchSetup: (config: string, authDir: string | undefined, dryRun: boolean) =>
+    host.call<SwitchReport>("POST", "/setup/switch", { config, auth_dir: authDir, dry_run: dryRun }),
+  switchBack: (dryRun: boolean) => host.call<SwitchReport>("POST", "/setup/switch/back", { dry_run: dryRun }),
   finishSetup: () => host.call<{ first_run: boolean }>("POST", "/setup/done"),
   clientPaste: (id: string, keyId?: string, model?: string) => {
     const query = [keyId && `key_id=${one(keyId)}`, model && `model=${one(model)}`].filter(Boolean).join("&");

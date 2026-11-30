@@ -1,13 +1,63 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { dirname, join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { goTo, nav, openPanel, signIn, useCore } from "./support";
 
-const core = useCore({ firstRun: true, cpa: true });
+const corePort = execFileSync(process.execPath, [
+  "-e",
+  "const s=require('net').createServer().listen(0,'127.0.0.1',()=>{process.stdout.write(String(s.address().port));s.close()})",
+])
+  .toString()
+  .trim();
+const core = useCore({ firstRun: true, cpa: true, listen: `127.0.0.1:${corePort}` });
 
 interface Accounts {
-  accounts: { id: string; extension: string }[];
+  accounts: { id: string; extension: string; disabled?: boolean }[];
 }
+
+interface SetupBody {
+  found: {
+    imports: {
+      config: string;
+      address?: string;
+      switched?: { at: string; address: string; before: string };
+    }[];
+  };
+}
+
+const found = async () => {
+  const cpa = (await core.mgmt<SetupBody>("GET", "/setup")).body.found.imports[0];
+  if (!cpa?.address) throw new Error("core found no CLIProxyAPI setup with an address");
+  return { ...cpa, address: cpa.address };
+};
+
+const answersAt = async (address: string, key: string) => {
+  try {
+    const r = await fetch(`http://${address}/v1/models`, { headers: { Authorization: `Bearer ${key}` } });
+    return r.status;
+  } catch {
+    return 0;
+  }
+};
+
+const freeToTake = (address: string) => {
+  const [host, port] = address.split(":");
+  return new Promise<boolean>((resolve) => {
+    const server = createServer();
+    server.once("error", () => resolve(false));
+    server.listen(Number(port), host, () => server.close(() => resolve(true)));
+  });
+};
+
+const importLine = (page: Page) => page.locator('[data-part="setup-import"]');
+
+const openAccountsStep = (page: Page) =>
+  page
+    .locator('[data-part="setup-stepper"]')
+    .getByRole("button", { name: /Your AI accounts/ })
+    .click();
 
 test("a setup core refuses or can no longer read says why, and changes nothing", async ({ page }) => {
   await openPanel(page, core);
@@ -19,13 +69,13 @@ test("a setup core refuses or can no longer read says why, and changes nothing",
   const text = readFileSync(file, "utf8");
 
   writeFileSync(file, "port: [8317\n");
-  await line.getByRole("button", { name: "Preview import", exact: true }).click();
+  await line.getByRole("button", { name: "Only import", exact: true }).click();
   await expect(line.getByRole("alert")).toContainText("This setup cannot be imported:");
   await expect(line.getByRole("alert")).toContainText("Nothing changed.");
   await expect(line.locator('[data-part="setup-report"]')).toBeHidden();
 
   rmSync(file);
-  await line.getByRole("button", { name: "Preview import", exact: true }).click();
+  await line.getByRole("button", { name: "Only import", exact: true }).click();
   await expect(line.getByRole("alert")).toContainText("Could not read the CLIProxyAPI setup:");
   await expect(line.getByRole("alert")).toContainText(`there is no file at ${file}`);
   await expect(line.getByRole("button", { name: "Try again", exact: true })).toBeVisible();
@@ -58,12 +108,14 @@ test("a found CLIProxyAPI setup is previewed, imported, and the kind its account
   await openingScanDone;
 
   const line = page.locator('[data-part="setup-import"]');
-  await expect(line).toContainText("Found a CLIProxyAPI setup with 3 account files.");
+  await expect(line).toContainText(
+    "Found a CLIProxyAPI setup on this computer, with 3 account files. It is not running.",
+  );
   await expect(line).toContainText("~/.cli-proxy-api/config.yaml");
   const kind = page.locator('[data-part="setup-pick"]').filter({ hasText: "Claude" });
   await kind.getByRole("checkbox").uncheck();
 
-  await line.getByRole("button", { name: "Preview import", exact: true }).click();
+  await line.getByRole("button", { name: "Only import", exact: true }).click();
   const report = line.locator('[data-part="setup-report"]');
   await expect(report).toHaveAttribute("data-state", "preview");
   await expect(report).toContainText(
@@ -81,7 +133,7 @@ test("a found CLIProxyAPI setup is previewed, imported, and the kind its account
 
   await line.getByRole("button", { name: "Cancel" }).click();
   await expect(report).toBeHidden();
-  await line.getByRole("button", { name: "Preview import", exact: true }).click();
+  await line.getByRole("button", { name: "Only import", exact: true }).click();
   await line.getByRole("button", { name: "Import now" }).click();
   await expect(report).toHaveAttribute("data-state", "done");
   await expect(line).toContainText("Imported.");
@@ -112,6 +164,118 @@ test("a found CLIProxyAPI setup is previewed, imported, and the kind its account
     await expect(line).toContainText("Imported a CLIProxyAPI setup");
     await expect(line.getByRole("button", { name: "Import again" })).toBeVisible();
   }
+});
+
+test("Switch to pluxy previews, takes CLIProxyAPI's address for real, stays switched, and Switch back gives it back", async ({
+  page,
+}) => {
+  await openPanel(page, core);
+  await signIn(page, core);
+  await page.goto(`${core.base}/panel/#/setup`);
+  await openAccountsStep(page);
+  const line = importLine(page);
+  const cpa = await found();
+  expect(cpa.address).toMatch(/^127\.0\.0\.1:\d+$/);
+  expect(cpa.address).not.toBe("127.0.0.1:8317");
+  expect(cpa.switched).toBeUndefined();
+  await expect(line).toContainText(`has pluxy answer at ${cpa.address}, where CLIProxyAPI did`);
+  expect(await answersAt(cpa.address, core.clientKey)).toBe(0);
+
+  await line.getByRole("button", { name: "Preview switch", exact: true }).click();
+  await expect(line).toHaveAttribute("data-state", "switch-plan");
+  await expect(line).toContainText("Switching to pluxy would do this. Nothing has changed yet.");
+  await expect(line).toContainText("Bring across CLIProxyAPI's accounts, keys and settings");
+  const stop = line.locator("li[data-status]").filter({ hasText: "Stop CLIProxyAPI" });
+  await expect(stop).toHaveAttribute("data-status", "skipped");
+  await expect(stop).toContainText("it is not running");
+  await expect(
+    line.locator("li[data-status]").filter({ hasText: `Answer on ${cpa.address}` }),
+  ).toHaveAttribute("data-status", "would");
+  await expect(page.locator("body")).not.toContainText("fake-c");
+  expect((await found()).switched).toBeUndefined();
+  expect(await answersAt(cpa.address, core.clientKey)).toBe(0);
+
+  await line.getByRole("button", { name: "Switch to pluxy", exact: true }).click();
+  await expect(line).toHaveAttribute("data-state", "switch-result", { timeout: 45_000 });
+  await expect(line).toContainText(
+    `Switched. pluxy answers at ${cpa.address}, so tools set up for CLIProxyAPI now reach pluxy with no change.`,
+  );
+  await expect(
+    line.locator("li[data-status]").filter({ hasText: `Answer on ${cpa.address}` }),
+  ).toHaveAttribute("data-status", "done");
+  const switched = (await found()).switched;
+  expect(switched?.address).toBe(cpa.address);
+  expect(switched?.before).toBe(`127.0.0.1:${corePort}`);
+  expect(await answersAt(cpa.address, core.clientKey)).toBe(200);
+  expect(await answersAt(cpa.address, "fake-cpa-client-key")).toBe(200);
+
+  await line.getByRole("button", { name: "Close", exact: true }).click();
+  for (const reload of [false, true]) {
+    if (reload) {
+      await page.reload();
+      await openAccountsStep(page);
+    }
+    await expect(line).toHaveAttribute("data-state", "switched");
+    await expect(line).toContainText(`pluxy answers at ${cpa.address} in CLIProxyAPI's place, since`);
+    await expect(line.getByRole("button", { name: "Only import" })).toHaveCount(0);
+  }
+
+  await line.getByRole("button", { name: "Switch back", exact: true }).click();
+  await expect(line).toHaveAttribute("data-state", "back-plan");
+  await expect(line).toContainText("Switching back would do this. Nothing has changed yet.");
+  await expect(line).toContainText(`Answer on 127.0.0.1:${corePort} again`);
+  await expect(line).not.toContainText("This page is open at");
+  expect((await found()).switched).toBeDefined();
+  await line.getByRole("button", { name: "Switch back now", exact: true }).click();
+  await expect(line).toHaveAttribute("data-state", "back-result", { timeout: 45_000 });
+  await expect(line).toContainText(
+    `Switched back. pluxy answers at 127.0.0.1:${corePort}, and ${cpa.address} is CLIProxyAPI's again.`,
+  );
+  expect((await found()).switched).toBeUndefined();
+  expect(await freeToTake(cpa.address)).toBe(true);
+  const accounts = (await core.mgmt<Accounts>("GET", "/accounts")).body.accounts;
+  expect(
+    accounts
+      .filter((a) => a.disabled)
+      .map((a) => a.id)
+      .sort(),
+  ).toEqual(["claude-home", "claude-work"]);
+  await line.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(line).toHaveAttribute("data-state", "imported");
+  await expect(line.getByRole("button", { name: "Preview switch" })).toBeVisible();
+});
+
+test("a page open at CLIProxyAPI's address is sent to pluxy's own address when it switches back", async ({
+  page,
+}) => {
+  const cpa = await found();
+  const taken = await core.mgmt<{ done: boolean }>("POST", "/setup/switch", { config: cpa.config });
+  expect(taken.status).toBe(200);
+  expect(taken.body.done).toBe(true);
+  const there = { ...core, base: `http://${cpa.address}` };
+  await openPanel(page, there);
+  await signIn(page, there);
+  await page.goto(`${there.base}/panel/#/setup`);
+  await openAccountsStep(page);
+  const line = importLine(page);
+  await expect(line).toHaveAttribute("data-state", "switched");
+  await line.getByRole("button", { name: "Switch back", exact: true }).click();
+  const own = `${core.base}/panel/`;
+  await expect(line).toContainText(
+    `This page is open at ${cpa.address}. Once pluxy leaves it, open pluxy at ${own}.`,
+  );
+  await line.getByRole("button", { name: "Switch back now", exact: true }).click();
+  const link = line.getByRole("link", { name: own, exact: true });
+  await expect(line).toHaveAttribute("data-state", /^back-(result|lost)$/, { timeout: 45_000 });
+  await expect(link).toBeVisible();
+  expect((await found()).switched).toBeUndefined();
+  expect(await freeToTake(cpa.address)).toBe(true);
+  await link.click();
+  await expect(page).toHaveURL(own);
+  await signIn(page, core);
+  await page.goto(`${core.base}/panel/#/setup`);
+  await openAccountsStep(page);
+  await expect(importLine(page)).toHaveAttribute("data-state", "imported");
 });
 
 test("Finish later ends the first run and leaves a card on Home; Setup reopened has every step folded", async ({

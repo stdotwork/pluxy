@@ -96,6 +96,7 @@ func (c *Core) Management() *server.Management {
 	c.handleSetup(m)
 	c.handleConnect(m)
 	c.handleSetupImport(m)
+	c.handleSetupSwitch(m)
 	m.Handle("POST /models/refresh", func(w http.ResponseWriter, r *http.Request) {
 		var req management.RefreshModelsRequest
 		if !readOptionalJSON(w, r, &req) {

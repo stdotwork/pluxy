@@ -210,6 +210,7 @@ func accountPath(id string) string { return "/accounts/" + url.PathEscape(id) }
 
 func init() {
 	commands = append(commands, setupCommands()...)
+	commands = append(commands, switchCommands()...)
 }
 
 var commands = []command{

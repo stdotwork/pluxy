@@ -596,6 +596,56 @@ func describeState(r Record) string {
 	return r.State
 }
 
+func (m *Manager) Settle(ctx context.Context, id string) error {
+	for {
+		m.mu.Lock()
+		f := m.flights[id]
+		m.mu.Unlock()
+		if f == nil {
+			return nil
+		}
+		select {
+		case <-f.done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+func (m *Manager) Adopt(id string, c protocol.Credential) (Record, error) {
+	for {
+		cur, ok := m.store.Get(id)
+		if !ok {
+			return Record{}, ErrNotFound
+		}
+		if !cur.Disabled {
+			return cur, fmt.Errorf("%w: account %q is in use; turn it off before replacing its credential", ErrConflict, id)
+		}
+		m.mu.Lock()
+		busy := m.flights[id] != nil
+		m.mu.Unlock()
+		if busy {
+			return cur, fmt.Errorf("%w: account %q's credential is being renewed", ErrConflict, id)
+		}
+		next, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) {
+			r.Credential = c
+			r.State, r.Reason = StateActive, ""
+		})
+		if errors.Is(err, ErrStale) {
+			continue
+		}
+		if err != nil {
+			return next, err
+		}
+		m.mu.Lock()
+		delete(m.renewals, id)
+		m.mu.Unlock()
+		m.changed()
+		m.credentialChanged(id)
+		return next, nil
+	}
+}
+
 func (m *Manager) SetDisabled(id string, disabled bool) (Record, error) {
 	return m.SetAccount(id, nil, &disabled, nil)
 }
