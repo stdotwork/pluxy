@@ -1,0 +1,96 @@
+package events
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/stdotwork/pluxy/next/management"
+)
+
+func next(t *testing.T, s *Subscription) management.Event {
+	t.Helper()
+	select {
+	case ev, ok := <-s.Events():
+		if !ok {
+			t.Fatal("the subscription ended")
+		}
+		return ev
+	default:
+		t.Fatal("no event waiting")
+	}
+	return management.Event{}
+}
+
+func TestPublishReachesOnlySubscribersOfTheType(t *testing.T) {
+	b := New()
+	all := b.Subscribe(nil)
+	pkgs := b.Subscribe([]string{management.EventPackageChanged})
+	other := b.Subscribe([]string{"account.changed"})
+	if err := b.Publish(management.EventPackageChanged, management.PackageChanged{ID: "acme/sunset", OldState: management.PackageNotInstalled, State: "active"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []*Subscription{all, pkgs} {
+		ev := next(t, s)
+		var d management.PackageChanged
+		if err := json.Unmarshal(ev.Data, &d); err != nil {
+			t.Fatal(err)
+		}
+		if ev.ID != 1 || ev.Type != management.EventPackageChanged || d.ID != "acme/sunset" || d.State != "active" || ev.At.IsZero() {
+			t.Fatalf("event = %+v, data %+v", ev, d)
+		}
+	}
+	if len(other.Events()) != 0 {
+		t.Fatal("a subscriber of another type got the event")
+	}
+}
+
+func TestAFullQueueDropsAndTheNextEventCountsTheLoss(t *testing.T) {
+	b := New()
+	s := b.Subscribe(nil)
+	for range QueueSize + 3 {
+		_ = b.Publish("x", struct{}{})
+	}
+	for range QueueSize {
+		next(t, s)
+	}
+	_ = b.Publish("x", struct{}{})
+	if ev := next(t, s); ev.Lost != 3 || ev.ID != QueueSize+4 {
+		t.Fatalf("event after the drops = id %d lost %d, want id %d lost 3", ev.ID, ev.Lost, QueueSize+4)
+	}
+	_ = b.Publish("x", struct{}{})
+	if ev := next(t, s); ev.Lost != 0 {
+		t.Fatalf("lost = %d after a delivered event, want 0", ev.Lost)
+	}
+}
+
+func TestNoSubscriberMeansNothingIsBuilt(t *testing.T) {
+	b := New()
+	if err := b.Publish("x", func() {}); err != nil {
+		t.Fatalf("publish with no subscriber = %v, want nothing marshalled", err)
+	}
+	s := b.Subscribe(nil)
+	if err := b.Publish("x", func() {}); err == nil {
+		t.Fatal("an unmarshallable event published without an error")
+	}
+	s.Close()
+	if b.Listening() {
+		t.Fatal("still listening after the only subscription closed")
+	}
+}
+
+func TestCloseEndsEverySubscription(t *testing.T) {
+	b := New()
+	s := b.Subscribe(nil)
+	b.Close()
+	if _, ok := <-s.Events(); ok {
+		t.Fatal("subscription still open after the bus closed")
+	}
+	s.Close()
+	late := b.Subscribe(nil)
+	if _, ok := <-late.Events(); ok {
+		t.Fatal("a subscription made after close is open")
+	}
+	if err := b.Publish("x", struct{}{}); err != nil || b.Listening() {
+		t.Fatalf("publish after close = %v, listening %v", err, b.Listening())
+	}
+}
