@@ -170,10 +170,14 @@ func TestAConfigureFrameBeforeReadyDoesNotReplaceTheAttachSettings(t *testing.T)
 	conn := dial(t, socket)
 	t.Cleanup(func() { conn.Close() })
 	call := protocol.Call{Type: protocol.TypeCall, ID: "c-1", Op: protocol.OpAttach, Settings: json.RawMessage(`{"refuse":true}`)}
-	if err := protocol.WriteFrame(conn, call); err != nil {
+	var both bytes.Buffer
+	if err := protocol.WriteFrame(&both, call); err != nil {
 		t.Fatal(err)
 	}
-	if err := protocol.WriteFrame(conn, protocol.AttachFrame{Type: protocol.TypeConfigure, ID: "c-2", Settings: json.RawMessage(`{"ok":true}`)}); err != nil {
+	if err := protocol.WriteFrame(&both, protocol.AttachFrame{Type: protocol.TypeConfigure, ID: "c-2", Settings: json.RawMessage(`{"ok":true}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Write(both.Bytes()); err != nil {
 		t.Fatal(err)
 	}
 	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
