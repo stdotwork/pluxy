@@ -624,39 +624,32 @@ fn the_opener_refuses_a_database_that_is_not_a_regular_file() {
 }
 
 #[test]
-fn only_private_copies_of_processes_no_longer_running_are_removed() {
+fn only_private_copies_nobody_holds_are_removed() {
     let _lock = COPY_ROOT.lock().unwrap_or_else(|e| e.into_inner());
     let root = Root::new("prune-root");
     let data = Root::new("prune-data");
     let db = root.join("sqlite/live.db");
     wal_with_uncheckpointed_rows(&db);
     let tmp = data.join("tmp");
-    #[cfg(not(any(windows, target_os = "macos")))]
-    let dead = {
-        let mut child = std::process::Command::new("true").spawn().unwrap();
-        let dead = child.id();
-        child.wait().unwrap();
-        dead
-    };
-    #[cfg(any(windows, target_os = "macos"))]
-    let dead = 4_294_967_294u32;
-    for left in ["wal-1-0".to_string(), format!("wal-{dead}-0")] {
+    let pid = 4_294_967_294u32;
+    for left in ["wal-1-0".to_string(), format!("wal-{pid}-0")] {
         fs::create_dir_all(tmp.join(left)).unwrap();
     }
     #[cfg(any(windows, target_os = "macos"))]
     let _held = pluxy_files::create_locked(&tmp.join("wal-1-0.lock")).unwrap();
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let _held = pluxy_files::lock_dir(&tmp.join("wal-1-0"))
+        .unwrap()
+        .unwrap();
     std::env::set_var("PLUXY_TOOL_DATA_DIR", &*data);
     let page = list(&root, 0, 50);
     std::env::remove_var("PLUXY_TOOL_DATA_DIR");
     let ids: Vec<&str> = page.sessions.iter().map(|s| s.id.as_str()).collect();
     assert_eq!(ids, ["b", "a"], "{:?}", page.warnings);
+    assert!(tmp.join("wal-1-0").exists(), "a held copy was removed");
     assert!(
-        tmp.join("wal-1-0").exists(),
-        "a running process's copy was removed"
-    );
-    assert!(
-        !tmp.join(format!("wal-{dead}-0")).exists(),
-        "a stopped process's copy stayed"
+        !tmp.join(format!("wal-{pid}-0")).exists(),
+        "an unheld copy stayed"
     );
 }
 

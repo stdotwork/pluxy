@@ -1,6 +1,8 @@
 use jsonc_parser::cst::{CstInputValue, CstNode, CstObject, CstRootNode};
 use jsonc_parser::ParseOptions;
 use pluxy_program::Error;
+use pluxy_secret::Secret;
+use pluxy_setup::{check_base_url, check_key};
 use pluxy_transactions::{json_leaves, merge_value, Merge};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
@@ -43,7 +45,7 @@ pub struct Model {
 #[derive(Debug)]
 pub struct Settings {
     pub base_url: String,
-    pub key: String,
+    pub key: Secret,
     pub model: String,
     pub models: Vec<Model>,
 }
@@ -69,24 +71,8 @@ fn model_id(v: &Value, field: &str) -> Result<String, Error> {
 impl Settings {
     pub fn from_input(input: &Value, key: &str) -> Result<Settings, Error> {
         let base_url = text(input, "base_url")?;
-        let url_ok = (base_url.starts_with("http://") || base_url.starts_with("https://"))
-            && base_url.len() <= 2048
-            && !base_url
-                .chars()
-                .any(|c| c.is_whitespace() || c.is_control());
-        if !url_ok {
-            return Err(Error::invalid_request(
-                "base_url is the core's http:// or https:// address",
-            ));
-        }
-        if key.is_empty()
-            || key.len() > 4096
-            || key.chars().any(|c| c.is_whitespace() || c.is_control())
-        {
-            return Err(Error::invalid_request(
-                "the key is empty or not a usable key",
-            ));
-        }
+        check_base_url(base_url)?;
+        check_key(key)?;
         let list = input["models"]
             .as_array()
             .filter(|l| (1..=MODELS_MAX).contains(&l.len()))
@@ -123,7 +109,7 @@ impl Settings {
         }
         Ok(Settings {
             base_url: base_url.to_string(),
-            key: key.to_string(),
+            key: Secret::new(key),
             model,
             models,
         })
@@ -355,7 +341,7 @@ pub fn applied(now: &Map<String, Value>, s: &Settings) -> Map<String, Value> {
         .cloned()
         .unwrap_or_default();
     options.insert("baseURL".into(), json!(s.provider_url()));
-    options.insert("apiKey".into(), json!(s.key));
+    options.insert("apiKey".into(), json!(s.key.expose()));
     p.insert("options".into(), Value::Object(options));
     let empty = Map::new();
     let old_models = old
@@ -461,6 +447,7 @@ pub struct Checked;
 impl Merge for Checked {
     fn merge(
         &self,
+        _target: usize,
         original: Option<&[u8]>,
         applied: Option<&[u8]>,
         current: Option<&[u8]>,

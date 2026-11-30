@@ -109,5 +109,5 @@ test("a Setup answer that arrives after SETUP_GATE_WAIT_MS leaves Home on screen
   expect(place.hash).toBe("");
   expect(m.text()).toContain("Home body");
   expect(m.text()).not.toContain("Setup body");
-  expect(m.text()).toContain("Settings");
+  expect(withPart(m.root, "nav")).toHaveLength(1);
 });

@@ -1,6 +1,7 @@
 import { type ComponentChildren, createContext, type Ref } from "preact";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type Api, problem } from "./api";
+import type { Toasts } from "./base/toasts";
 import type { Host, Reply } from "./host";
 import type { PrivacyState } from "./privacy";
 import { type StateOf, stateText, stateTone } from "./states";
@@ -31,6 +32,7 @@ export interface Kit {
   unauthorized(): void;
   extensionsChanged(): void;
   setupFirstRun?(first: boolean): void;
+  toasts?: Toasts;
 }
 
 export const KitContext = createContext<Kit | null>(null);
@@ -641,6 +643,7 @@ export function Detail(props: { title: string; onClose: () => void; children: Co
       onKeyDown={(e) => {
         if (e.key !== "Escape" || e.defaultPrevented) return;
         if (e.target instanceof Element && e.target.closest("dialog")) return;
+        e.preventDefault();
         props.onClose();
       }}
     >

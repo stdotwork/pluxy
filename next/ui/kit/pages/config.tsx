@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { problem } from "../api";
 import type { ConfigDocument } from "../api/config";
 import type { CoreSettings } from "../api/settings";
+import { type Hosted, useHosted } from "../hosted";
 import { StaleNotice, StatePane } from "../parts";
 import { usePrivacy } from "../privacy";
 import { guardLeave, type PageDef } from "../shell";
@@ -12,6 +13,7 @@ import { useReplaceKey } from "./configKeys";
 import { type ChangeSetting, ConfigSettings } from "./configSettings";
 import { ConfigSource } from "./configSource";
 import {
+  type ConfigAddress,
   type ConfigSection,
   type ConfigTab,
   configAddress,
@@ -50,10 +52,19 @@ function withSetting(settings: CoreSettings, key: string, value: unknown): CoreS
   return { ...at, [first as string]: inner } as unknown as CoreSettings;
 }
 
+export function hostedAddress(hosted: Hosted): ConfigAddress | undefined {
+  if (hosted.focus === undefined) return undefined;
+  const account = new URLSearchParams(hosted.query.replace(/^\?/, "")).get("account") ?? undefined;
+  if (hosted.focus === "source") return { tab: "source", ...(account ? { account } : {}) };
+  const section = hosted.focus === "logging" || hosted.focus === "keys" ? hosted.focus : "network";
+  return { tab: "settings", section };
+}
+
 export function ConfigPage() {
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
-  const [opened] = useState(() => parseConfigAddress(location.hash));
+  const hosted = useHosted();
+  const [opened] = useState(() => hostedAddress(hosted) ?? parseConfigAddress(location.hash));
   const [tab, setTab] = useState<ConfigTab>(opened?.tab ?? "settings");
   const [account, setAccount] = useState(opened?.account);
   const [scrollTo, setScrollTo] = useState<{ section?: ConfigSection; n: number }>({

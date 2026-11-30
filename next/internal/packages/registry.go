@@ -1,15 +1,14 @@
 package packages
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -24,10 +23,11 @@ import (
 const IndexVersion = 0
 
 const (
-	maxIndex       = 8 << 20
-	maxUnpacked    = 512 << 20
-	maxEntries     = 10000
-	maxArchiveSize = maxUnpacked
+	maxIndex         = 8 << 20
+	maxUnpacked      = 512 << 20
+	maxEntries       = 10000
+	tarEntryOverhead = 4 << 10
+	maxArchiveSize   = maxUnpacked
 )
 
 var (
@@ -280,46 +280,6 @@ func httpsRedirectsOnly(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
-func open(ctx context.Context, client *http.Client, loc string, limit int64) (io.ReadCloser, error) {
-	if !isHTTPS(loc) {
-		f, err := os.Open(loc)
-		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrFetch, err)
-		}
-		return f, nil
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, loc, nil)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %s is not a valid URL", ErrFetch, RedactURL(loc))
-	}
-	req.Header.Set("Accept-Encoding", "identity")
-	if client.CheckRedirect == nil {
-		c := *client
-		c.CheckRedirect = httpsRedirectsOnly
-		client = &c
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		// A *url.Error names the whole URL, query included.
-		var ue *url.Error
-		if errors.As(err, &ue) {
-			err = ue.Err
-		}
-		return nil, fmt.Errorf("%w: GET %s: %v", ErrFetch, RedactURL(loc), err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		resp.Body.Close()
-		return nil, fmt.Errorf("%w: GET %s: %s", ErrFetch, RedactURL(loc), resp.Status)
-	}
-	if resp.ContentLength > limit {
-		resp.Body.Close()
-		return nil, fmt.Errorf("%w: %s is %d bytes, more than the %d allowed", ErrRefused, RedactURL(loc), resp.ContentLength, limit)
-	}
-	return resp.Body, nil
-}
-
-var IndexTimeout = 30 * time.Second
-
 func ReadIndex(ctx context.Context, client *http.Client, r Registry) (*Index, error) {
 	if client == nil {
 		client = DefaultClient()
@@ -327,29 +287,12 @@ func ReadIndex(ctx context.Context, client *http.Client, r Registry) (*Index, er
 	if err := CheckLocation(r.URL); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrRefused, err)
 	}
-	parent := ctx
-	ctx, cancel := context.WithTimeout(ctx, IndexTimeout)
-	defer cancel()
-	timedOut := func(err error) error {
-		if parent.Err() == nil && ctx.Err() != nil {
-			return fmt.Errorf("registry %s: %w: GET %s: no answer within %s", r.Name, ErrFetch, RedactURL(r.URL), IndexTimeout)
-		}
-		return err
-	}
-	body, err := open(ctx, client, r.URL, maxIndex)
-	if err != nil {
-		return nil, timedOut(fmt.Errorf("registry %s: %w", r.Name, err))
-	}
-	defer body.Close()
-	b, err := io.ReadAll(io.LimitReader(body, maxIndex+1))
-	if err != nil {
-		return nil, timedOut(fmt.Errorf("registry %s: %w: %v", r.Name, ErrFetch, err))
-	}
-	if len(b) > maxIndex {
-		return nil, fmt.Errorf("registry %s: %w: the index is larger than %d bytes", r.Name, ErrRefused, maxIndex)
+	var buf bytes.Buffer
+	if _, err := fetchTo(ctx, client, r.URL, limits{whole: IndexTimeout, max: maxIndex}, &buf); err != nil {
+		return nil, fmt.Errorf("registry %s: %w", r.Name, err)
 	}
 	var ix Index
-	if err := json.Unmarshal(b, &ix); err != nil {
+	if err := json.Unmarshal(buf.Bytes(), &ix); err != nil {
 		return nil, fmt.Errorf("registry %s: %w: the index is not valid JSON: %v", r.Name, ErrRefused, err)
 	}
 	if err := ix.validate(); err != nil {

@@ -1,12 +1,15 @@
 mod omp;
-mod yaml;
 
 use omp::Settings;
 use pluxy_program::{run, Call, Error, Handler};
-use pluxy_transactions::{backup_call, data_dir, sha256_of, Pin, Selection, Target, Transactions};
+use pluxy_secret::Secret;
+use pluxy_setup::yaml::Product;
+use pluxy_setup::{check_base_url, check_key_with, pinned_read, targets};
+use pluxy_transactions::{backup_call, data_dir, Pin, Selection, Target, Transactions};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use yaml::Yamls;
+
+const YAML: Product = Product("Oh My Pi");
 
 const SET: &str = "omp";
 
@@ -30,18 +33,13 @@ fn pick(dir: &Path, names: [&str; 2]) -> String {
         .to_string()
 }
 
-fn two<T>(input: &Value, f: fn(&Value) -> Result<T, Error>) -> Result<[T; 2], Error> {
-    match input["targets"].as_array().map(Vec::as_slice) {
-        Some([m, c]) => Ok([f(m)?, f(c)?]),
-        _ => Err(Error::invalid_request(
-            "targets holds the models file and the settings file",
-        )),
-    }
-}
+const CHANGED: &str = "a configuration file";
+
+const TARGETS: &str = "targets holds the models file and the settings file";
 
 fn selections(input: &Value) -> Result<[Selection; 2], Error> {
     if input.get("targets").is_some() {
-        return two(input, Selection::from_json);
+        return targets::<_, 2>(input, TARGETS, Selection::from_json);
     }
     if let Some(folder) = input.get("folder") {
         let root = PathBuf::from(folder.as_str().unwrap_or_default());
@@ -93,22 +91,6 @@ fn unmigrated(sels: &[Selection; 2]) -> Result<(), Error> {
     Ok(())
 }
 
-type Read = (Value, [Option<Vec<u8>>; 2]);
-
-fn pinned_read(mut read: impl FnMut() -> Result<Read, Error>) -> Result<Read, Error> {
-    for _ in 0..2 {
-        let (v, bytes) = read()?;
-        let same =
-            (0..2).all(|i| v["targets"][i]["sha256"] == json!(sha256_of(bytes[i].as_deref())));
-        if same {
-            return Ok((v, bytes));
-        }
-    }
-    Err(Error::unavailable(
-        "a configuration file changed while it was read: read it again",
-    ))
-}
-
 fn config_of(
     sels: &[Selection; 2],
     models: Option<&[u8]>,
@@ -122,24 +104,9 @@ fn config_of(
 
 fn settings(input: &Value, key: &str) -> Result<Settings, Error> {
     let base = input["base_url"].as_str().unwrap_or_default();
-    let url_ok = (base.starts_with("http://") || base.starts_with("https://"))
-        && base.len() <= 2048
-        && !base.chars().any(|c| c.is_whitespace() || c.is_control());
-    if !url_ok {
-        return Err(Error::invalid_request(
-            "base_url is the core's http:// or https:// address",
-        ));
-    }
+    check_base_url(base)?;
     // Oh My Pi runs a key starting with `!` as a command.
-    if key.is_empty()
-        || key.len() > 4096
-        || key.starts_with('!')
-        || key.chars().any(|c| c.is_whitespace() || c.is_control())
-    {
-        return Err(Error::invalid_request(
-            "the key is empty or not a usable key",
-        ));
-    }
+    check_key_with(key, |k| !k.starts_with('!'))?;
     // A role's value is a selector: `,` separates fallbacks, `@` names a role, `*` the default.
     let model = input["model"].as_str().unwrap_or_default();
     if model.is_empty()
@@ -155,7 +122,7 @@ fn settings(input: &Value, key: &str) -> Result<Settings, Error> {
     }
     Ok(Settings {
         base_url: omp::base_url_of(base),
-        key: key.to_string(),
+        key: Secret::new(key),
         model: model.to_string(),
     })
 }
@@ -187,7 +154,7 @@ impl Handler for Omp {
         let input = &call.input;
         if call.op.starts_with("backup-") {
             let tx = Transactions::new(call, data_dir()?);
-            if let Some(r) = backup_call(call, &tx, SET, &yaml::leaves) {
+            if let Some(r) = backup_call(call, &tx, SET, &|_, b| YAML.leaves(b)) {
                 return r;
             }
         }
@@ -195,7 +162,7 @@ impl Handler for Omp {
             "preview" => {
                 let sels = selections(input)?;
                 let tx = Transactions::new(call, data_dir()?);
-                let (mut v, [models, config]) = pinned_read(|| {
+                let (mut v, [models, config]) = pinned_read(CHANGED, || {
                     let v = tx.preview(SET, &sels)?;
                     let (_, a) = Target::resolve(&sels[0])?.read_now()?;
                     let (_, b) = Target::resolve(&sels[1])?.read_now()?;
@@ -210,7 +177,7 @@ impl Handler for Omp {
                 Ok(v)
             }
             "apply" => {
-                let pins = two(input, Pin::from_json)?;
+                let pins = targets::<_, 2>(input, TARGETS, Pin::from_json)?;
                 unmigrated(&[pins[0].selection.clone(), pins[1].selection.clone()])?;
                 let key = input["key"]
                     .as_str()
@@ -230,21 +197,21 @@ impl Handler for Omp {
                             omp::apply_config(before, &s).map(Some)
                         }
                     },
-                    &Yamls,
+                    &YAML.merge(),
                     &mut |_| {},
                 )
             }
             "clear" => {
-                let pins = two(input, Pin::from_json)?;
+                let pins = targets::<_, 2>(input, TARGETS, Pin::from_json)?;
                 let now = |p: &Pin| Target::place(p).and_then(|t| t.read_now()).ok();
                 if let (Some((_, m)), Some((_, c))) = (now(&pins[0]), now(&pins[1])) {
                     omp::check(m.as_deref(), c.as_deref())?;
                 }
-                Transactions::new(call, data_dir()?).clear(SET, &pins, &Yamls, &mut |_| {})
+                Transactions::new(call, data_dir()?).clear(SET, &pins, &YAML.merge(), &mut |_| {})
             }
             "restore" => Transactions::new(call, data_dir()?).restore(
                 SET,
-                &two(input, Pin::from_json)?,
+                &targets::<_, 2>(input, TARGETS, Pin::from_json)?,
                 &mut |_| {},
             ),
             "status" => Transactions::new(call, data_dir()?).status(),

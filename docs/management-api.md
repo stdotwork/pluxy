@@ -53,7 +53,8 @@ keys block all of them.
 ## Rules every call follows
 
 - **Bodies.** JSON in and JSON out, UTF-8. A body is read up to 1 MiB (4 MiB for
-  `POST /accounts/import`, 256 KiB for a stored theme); a larger one is 413 `invalid_request`. A call
+  `POST /accounts/import`, 256 KiB for a stored theme, and 512 MiB for the package file of
+  `POST /packages/upload`); a larger one is 413 `invalid_request`. A call
   that takes no body ignores one. Times are RFC 3339, in UTC except `desired.at` and `active.at` in
   `GET /status`, which carry the server's own offset. Durations are whole milliseconds in fields
   ending `_ms`.
@@ -74,6 +75,7 @@ keys block all of them.
   | 400 | `file_required`, `invalid_json`, `invalid_service_account`, `project_id_missing` | `POST /vertex/import` did not get a usable service account key |
   | 401 | `unauthorized` | No key, or the wrong key |
   | 403 | `remote_disabled` | The call came from another machine while `management_allow_remote` is off |
+  | 403 | `local_only` | A package source that core reads on its own machine (a folder, a path or a git URL) came from another machine |
   | 403 | `blocked` | Too many wrong keys came from the caller's address; `Retry-After` says for how long |
   | 404 | `not_found` | No such account, package, chain, key, log, theme, login or request |
   | 409 | `conflict` | The thing changed since it was read, or the change would leave core unusable (the last client key) |
@@ -472,15 +474,16 @@ installs nothing by itself.
 ## Packages and registries
 
 A package is an extension (a provider or a client add-on) or a set of contributions, such as
-themes, installed from a registry. A package with no program runs no process: enabling it makes its
+themes, installed from a registry, a GitHub release, a git repository, a folder or a package file. A package with no program runs no process: enabling it makes its
 contributions available, and disabling or removing it takes them away. A first start installs
 nothing: every package, the bundled ones too, is installed by `POST /packages` or a setup pick.
 
 | Call | What it does |
 | --- | --- |
-| `GET /packages` | `{"packages": [...]}`: the installed packages with `id`, `version`, `registry`, `url`, `sha256`, `enabled`, `installed_at`, `fingerprint` and `state` (see below), and `error` when `state` is `failed`. From the installed manifest: `title` and `summary` when it has them, `kinds` (what the package adds: `provider` for a package with a program, `theme` for one with themes; `[]` when the manifest cannot be read) and `contributions`, the number of each kind of contribution, such as `{"theme": 2}` |
+| `GET /packages` | `{"packages": [...]}`: the installed packages with `id`, `version`, `source` (where it was installed from: the `source` of its install, see below, with `kind` `file` for an upload and `commit` for a git clone; a URL's user name, password and query are hidden), `registry` and `url` (the registry and archive URL, for a registry install), `sha256` (of the archive, or of the copied folder's files), `enabled`, `installed_at`, `fingerprint` and `state` (see below), and `error` when `state` is `failed`. From the installed manifest: `title` and `summary` when it has them, `kinds` (what the package adds: `provider` for a package with a program, `theme` for one with themes; `[]` when the manifest cannot be read) and `contributions`, the number of each kind of contribution, such as `{"theme": 2}` |
 | `GET /registries` | `{"registries": [...]}`: each registry's `name`, `url` and what it offers, `packages`, or `error` when it could not be read. A package has `id`, `title`, `summary`, `kind` (`provider`, `client`, `theme`) and `kinds` (every kind it adds; from `kind` when the registry lists no `kinds`) when its registry says them, `tier` (`pick`, `verified`, `unverified`; `unverified` when the registry does not say) and `releases` (`version`, `protocol`, `platforms`; `platforms` is `["any"]` for a package with no program). Core enforces nothing by tier |
 | `POST /packages` | Installs a package; see below |
+| `POST /packages/upload` | Installs a package file sent as the body; see below |
 | `POST /packages/{id}/enable` | Starts the package and routes to its accounts. 200 with `{"package": {...}}`; 404 when it is not installed; 422 `refused` when it did not start (it stays disabled) |
 | `POST /packages/{id}/disable` | Stops routing to it; requests already running on it finish, up to its drain timeout. Its files stay. 200 with the package |
 | `DELETE /packages/{id}` | Disables the package and removes its files once its requests have finished. Its accounts stay. 204 |
@@ -490,10 +493,52 @@ A package's `state` is `disabled`; the running extension's state (`active`, `idl
 loaded; `failed`, with `error`, when it is enabled but could not start or its contributions could not
 be loaded; or `stopped` when it is enabled in safe mode, which loads no package.
 
-**`POST /packages`** takes `{"id": "pluxy/codex", "version": "...", "registry": "mine", "enable": true}`.
-Only `id` is required. Without `version`, core takes the first release listed that runs here; without
-`registry`, the first registry that lists the package.
+**`POST /packages`** takes `{"source": {...}, "version": "...", "enable": true, "replace": false}`.
+`source` says where the package comes from; its `kind` is one of these:
 
+| `kind` | Other members | Where core gets the package |
+| --- | --- | --- |
+| `registry` | `id` (required), `registry` | A configured registry: the one `registry` names, or else the first that lists `id`. |
+| `url` | `url` and `id` (both required) | The registry index at `url`, once; the URL is not added to the config. An `https://` URL, or an absolute path on core's machine. |
+| `github` | `repo` (`owner/name`, required), `tag`, `id` | The `index.json` asset of the GitHub release `tag` of `repo` (the latest release without `tag`), as `pluxy-pack` writes it, read from the release's download URL, with the archives it lists beside it. No GitHub API is used. `id` is needed only when the index lists more than one package. |
+| `git` | `url` (required), `ref`, `id` | A shallow clone (`--depth 1`) of the git repository at `url`, of the branch or tag `ref` or the default branch, installed as a folder. Only `https://` URLs. |
+| `folder` | `path` (required), `id` | The folder at `path`, an absolute path on core's machine, copied into the packages folder. |
+
+The older form, `{"id": "pluxy/codex", "version": "...", "registry": "mine", "enable": true}`, is a
+`registry` source and still works; a request gives either `source` or `id`, not both. Without
+`version`, core takes the first release listed that runs here; for a `git`, `folder` or uploaded
+package, `version` must match the manifest when it is given. When `source` has an `id`, the
+manifest's `id` must be that one.
+
+**`POST /packages/upload`** installs a package file: the body is the archive (`.tar.gz`, as
+`pluxy-pack` writes it), at most 512 MiB, and the query takes `id`, `version`, `enable` and
+`replace` (`true` or `false`) with the same meaning as above. Core checks the archive as it checks a
+registry's, except that no index pins its digest. A larger body is 413 `invalid_request`; an
+unknown query parameter or a value that is not `true` or `false` is 400 `invalid_request`.
+
+**Sources read on core's machine.** A `folder` source and a `url` source that is a path make core
+read its own disk, and a `git` source makes it run the `git` program. Core takes these only from a
+call that comes from its own machine ([Where a call comes from](#where-a-call-comes-from)), whatever
+`management_allow_remote` says; from another machine they are 403 `local_only`, and the message
+says to upload a package file instead. Registry, `https://` URL, `github` and upload installs work
+from any machine the management API answers.
+
+**Every source goes through the same steps.** Core resolves the source, fetches it, checks the
+digest when the source pins one (a registry index does), unpacks the archive or copies the folder,
+checks the manifest, stages the files in the packages folder and then switches to them as a config
+change does. A check that fails leaves nothing installed.
+
+- Downloads: an index must arrive within 30 s and be at most 8 MiB. An archive must arrive within
+  10 minutes and have exactly the size its index lists, at most 512 MiB. Any download that sends no
+  data for 30 s is stopped. A clone must finish within 5 minutes and stay under 1 GiB on disk and
+  40000 files and folders, `.git` included. The error names the package and the limit.
+- Archives: an entry with an absolute path, a `..` element or a backslash, a link of any kind,
+  anything but a file or folder, or a folder entry that carries data is refused; so is an archive of
+  more than 10000 entries or 512 MiB unpacked, with a further 40 MiB in all for the archive's own
+  tar headers.
+- Folders and clones: core copies files and folders, follows a link only when it stays inside the
+  folder and points at a file, and refuses one that leaves it; it skips `.git` folders. The same entry
+  and size limits apply. A folder without `pluxy-extension.json` at its top is refused.
 - It installs the package but does not enable it, unless `enable` is `true`. A package that is
   installed and not enabled has `state` `disabled` and serves nothing. Installing another version of a
   package that is already enabled keeps it enabled, whatever `enable` says.
@@ -501,18 +546,24 @@ Only `id` is required. Without `version`, core takes the first release listed th
   stays installed, disabled, and the call replies 422 `refused` with the package in the body.
 - Installing another version of an installed package replaces it. When it is enabled, the new version
   starts before the old one drains, and when the new one fails to start the old one stays.
+- Installing a package that is installed from another source (another registry, URL, repository or
+  folder, or an upload over any of them) is 409 `conflict` unless `replace` is `true`.
 - Installing the same version again changes nothing when its files are intact; with `enable` it
-  enables a disabled package. When the registry now pins another archive for an installed version, the
-  call is refused (422 `refused`); remove the package first.
-- 200 with `{"package": {...}}`. 404 `not_found` when no registry has the package, or the version or
-  registry named is unknown; 409 `conflict` when that version is still in use by a removed copy that is
-  finishing its requests; 422 `refused` for an invalid `id` or `version`, a package with no release
-  for this platform, or an archive or manifest that fails a check (nothing is installed); 502
-  `fetch_failed` when the registry or archive could not be fetched.
+  enables a disabled package. When the source now gives other files for an installed version (another
+  digest), the call is refused (422 `refused`) unless `replace` is `true`; remove the package first,
+  or replace it.
+- 200 with `{"package": {...}}`. 400 `invalid_request` for a `source` that is not one of the kinds
+  above or lacks a member it needs; 403 `local_only` as above; 404 `not_found` when no registry has the
+  package, or the version or registry named is unknown; 409 `conflict` when the package is installed
+  from another source; 422 `refused` for an invalid `id` or `version`, a package with no release for this
+  platform, a missing `git` program, or an archive, folder or manifest that fails a check (nothing is
+  installed); 502 `fetch_failed` when the index, archive or repository could not be fetched, or
+  not within its time limit.
 
 Package changes go through the same steps as a config change: core reads the config file, prepares
 everything with the package change applied, and switches in one step, so a config file that does not
-load also refuses a package change. One package change runs at a time.
+load also refuses a package change. One package change runs at a time. Replacing a version that is
+installed keeps its files aside until the change has gone through, and puts them back when it fails.
 
 ## Accounts
 

@@ -23,7 +23,7 @@ func TestForeignTextSitesTerminalEscaping(t *testing.T) {
 		`,"reachable_from_network":false}},"picks":[{"id":` + q + `,"kind":"provider","title":"T","summary":"S","installed":false,"suggested":true}]}`
 	paste := `{"tool":"pi","name":` + q + `,"base_url":` + q + `,"key":"<client-key:1d2e (\u001bc******89)>","files":[{"path":` + q +
 		`,"content":` + q + `}],"note":` + q + `}`
-	pkg := `{"package":{"id":` + q + `,"version":` + q + `,"state":` + q + `}}`
+	pkg := `{"package":{"id":` + q + `,"version":` + q + `,"state":` + q + `,"source":{"kind":"folder","path":` + q + `}}}`
 
 	cases := []struct {
 		name    string
@@ -85,7 +85,7 @@ func TestForeignTextSitesTerminalEscaping(t *testing.T) {
 			name:    "ext install",
 			args:    []string{"ext", "install", "pluxy/x"},
 			routes:  map[string]string{"POST /packages": pkg},
-			wantOut: []string{"{cell} {cell} installed: {cell}\n"},
+			wantOut: []string{"{cell} {cell} installed from folder {cell}: {cell}\n"},
 		},
 		{
 			name:    "ext enable",

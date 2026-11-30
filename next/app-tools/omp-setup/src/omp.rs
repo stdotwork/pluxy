@@ -1,5 +1,6 @@
-use crate::yaml::{edit, parse};
+use crate::YAML;
 use pluxy_program::Error;
+use pluxy_secret::Secret;
 use serde_json::{json, Map, Value};
 
 pub const PROVIDER: &str = "pluxy";
@@ -9,7 +10,7 @@ pub const DISCOVERY: &str = "openai-models-list";
 
 pub struct Settings {
     pub base_url: String,
-    pub key: String,
+    pub key: Secret,
     pub model: String,
 }
 
@@ -85,28 +86,28 @@ fn child<'a>(v: &'a mut Value, k: &str) -> &'a mut Value {
 }
 
 pub fn apply_models(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
-    let cur = parse(before)?;
+    let cur = YAML.parse(before)?;
     provider(&cur)?;
     let mut want = cur.clone();
     let p = child(child(&mut want, "providers"), PROVIDER);
     p["baseUrl"] = json!(s.base_url);
-    p["apiKey"] = json!(s.key);
+    p["apiKey"] = json!(s.key.expose());
     p["api"] = json!(API);
     child(p, "discovery")["type"] = json!(DISCOVERY);
-    edit(before, &cur, &want)
+    YAML.edit(before, &cur, &want)
 }
 
 pub fn apply_config(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
-    let cur = parse(before)?;
+    let cur = YAML.parse(before)?;
     default_role(&cur)?;
     let mut want = cur.clone();
     child(&mut want, "modelRoles")["default"] = json!(format!("{PROVIDER}/{}", s.model));
-    edit(before, &cur, &want)
+    YAML.edit(before, &cur, &want)
 }
 
 pub fn check(models: Option<&[u8]>, config: Option<&[u8]>) -> Result<(), Error> {
-    provider(&parse(models)?)?;
-    default_role(&parse(config)?)?;
+    provider(&YAML.parse(models)?)?;
+    default_role(&YAML.parse(config)?)?;
     Ok(())
 }
 
@@ -115,7 +116,7 @@ pub fn read_back(
     config: Option<&[u8]>,
     base_url: Option<&str>,
 ) -> Result<Value, Error> {
-    let (m, c) = (parse(models)?, parse(config)?);
+    let (m, c) = (YAML.parse(models)?, YAML.parse(config)?);
     let p = provider(&m)?;
     let role = default_role(&c)?;
     let legacy = mapping(&m, "providers", "the models file's providers")?

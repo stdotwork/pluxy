@@ -1,4 +1,5 @@
 use super::*;
+use crate::backups::KEEP_BACKUPS;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 #[cfg(unix)]
@@ -305,11 +306,11 @@ fn none(_: usize) {}
 #[test]
 fn base64_round_trips() {
     for s in ["", "f", "fo", "foo", "foob", "fooba", "foobar"] {
-        let e = b64::encode(s.as_bytes());
+        let e = pluxy_program::base64(s.as_bytes());
         assert_eq!(b64::decode(&e).unwrap(), s.as_bytes(), "{e}");
     }
-    assert_eq!(b64::encode(b"foobar"), "Zm9vYmFy");
-    assert_eq!(b64::encode(b"fo"), "Zm8=");
+    assert_eq!(pluxy_program::base64(b"foobar"), "Zm9vYmFy");
+    assert_eq!(pluxy_program::base64(b"fo"), "Zm8=");
     assert!(
         b64::decode("Zm9=v").is_none()
             && b64::decode("Z=9v").is_none()
@@ -329,11 +330,12 @@ fn merge_keeps_the_persons_edits() {
     );
     assert_eq!(merge_value(None, Some(&a), Some(&a)), None);
     assert_eq!(
-        Json.merge(Some(b"x"), Some(b"y"), Some(b"y")).unwrap(),
+        Json.merge(0, Some(b"x"), Some(b"y"), Some(b"y")).unwrap(),
         Some(b"x".to_vec())
     );
     assert_eq!(
-        Json.merge(Some(b"{}"), Some(b"{\"a\":1}"), None).unwrap(),
+        Json.merge(0, Some(b"{}"), Some(b"{\"a\":1}"), None)
+            .unwrap(),
         None
     );
 }
@@ -1160,7 +1162,7 @@ fn a_manual_backup_lists_diffs_by_name_restores_and_deletes() {
     );
     assert_eq!(tx.backup_list("other").unwrap()["backups"], json!([]));
     assert_eq!(
-        tx.backup_diff("s", &id, &json_leaves).unwrap()["same"],
+        tx.backup_diff("s", &id, &|_, b| json_leaves(b)).unwrap()["same"],
         true
     );
     std::fs::write(
@@ -1168,7 +1170,7 @@ fn a_manual_backup_lists_diffs_by_name_restores_and_deletes() {
         "{\"theme\": \"dark\", \"token\": \"sekrit-value\", \"editor\": \"vim\"}\n",
     )
     .unwrap();
-    let d = tx.backup_diff("s", &id, &json_leaves).unwrap();
+    let d = tx.backup_diff("s", &id, &|_, b| json_leaves(b)).unwrap();
     assert_eq!(
         d,
         json!({"backup": id, "same": false, "files": [{"target": f, "exists": true,
@@ -1214,7 +1216,7 @@ fn a_backup_of_an_absent_file_removes_it_on_restore() {
     assert_eq!(l["backups"][0]["files"][0]["exists"], false);
     assert_eq!(l["backups"][0]["files"][0]["size"], 0);
     std::fs::write(&f, "{\"a\": {\"b\": 1}}").unwrap();
-    let d = tx.backup_diff("s", &id, &json_leaves).unwrap();
+    let d = tx.backup_diff("s", &id, &|_, b| json_leaves(b)).unwrap();
     assert_eq!(d["files"][0]["exists"], false);
     assert_eq!(d["files"][0]["now_exists"], true);
     assert_eq!(
@@ -1225,7 +1227,7 @@ fn a_backup_of_an_absent_file_removes_it_on_restore() {
         .unwrap();
     assert!(!f.exists());
     std::fs::write(&f, "not json").unwrap();
-    let d = tx.backup_diff("s", &id, &json_leaves).unwrap();
+    let d = tx.backup_diff("s", &id, &|_, b| json_leaves(b)).unwrap();
     assert_eq!(d["files"][0]["readable"], false);
     assert_eq!(d["files"][0]["changes"], json!([]));
 }
@@ -1309,7 +1311,7 @@ fn foreign_ids_other_sets_and_other_files_are_refused() {
         .to_string();
     let p = pins(&tx, "s", &sel);
     for (set, b) in [("s", theirs.as_str()), ("t", id.as_str())] {
-        let e = tx.backup_diff(set, b, &json_leaves).unwrap_err();
+        let e = tx.backup_diff(set, b, &|_, b| json_leaves(b)).unwrap_err();
         assert!(
             e.code == "not_found" && e.message.contains("no manual backup"),
             "{e:?}"
@@ -1385,7 +1387,7 @@ fn an_empty_root_object_has_no_settings() {
         .unwrap()
         .to_string();
     std::fs::write(&f, "{\"a\": 1}\n").unwrap();
-    let d = tx.backup_diff("s", &id, &json_leaves).unwrap();
+    let d = tx.backup_diff("s", &id, &|_, b| json_leaves(b)).unwrap();
     assert_eq!(
         d["files"][0]["changes"],
         json!([{"path": ["a"], "restore": "removes"}])
@@ -2770,4 +2772,75 @@ fn a_new_copy_that_cannot_be_removed_keeps_its_journal_open_for_the_next_start()
         assert!(v.open().is_empty());
         assert!(root.join("plug").is_dir());
     }
+}
+
+#[test]
+fn a_backup_diff_names_what_restoring_adds_changes_and_removes() {
+    let before = vec![
+        (vec!["kept".to_string()], json!(1)),
+        (vec!["edited".to_string()], json!(1)),
+        (vec!["gone".to_string()], json!(1)),
+    ];
+    let now = vec![
+        (vec!["kept".to_string()], json!(1)),
+        (vec!["edited".to_string()], json!(2)),
+        (vec!["new".to_string()], json!(1)),
+    ];
+    let (all, more) = backups::changes(&before, &now);
+    assert_eq!(more, 0);
+    assert_eq!(
+        all,
+        [
+            json!({"path": ["edited"], "restore": "changes"}),
+            json!({"path": ["gone"], "restore": "adds"}),
+            json!({"path": ["new"], "restore": "removes"}),
+        ]
+    );
+}
+
+thread_local! {
+    static COMPARED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+struct Counted(usize);
+
+impl std::hash::Hash for Counted {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.0.hash(state);
+    }
+}
+
+impl PartialEq for Counted {
+    fn eq(&self, other: &Counted) -> bool {
+        COMPARED.with(|c| c.set(c.get() + 1));
+        self.0 == other.0
+    }
+}
+
+impl Eq for Counted {}
+
+#[test]
+fn a_backup_diff_compares_each_path_a_bounded_number_of_times() {
+    let n = 20_000;
+    let before: Vec<(Counted, Value)> = (0..n).map(|i| (Counted(i), json!(i))).collect();
+    let mut now: Vec<(Counted, Value)> = (0..n).rev().map(|i| (Counted(i), json!(i))).collect();
+    now[0].1 = json!("changed");
+    now.push((Counted(n), json!(1)));
+    COMPARED.with(|c| c.set(0));
+    let all = backups::difference(&before, &now);
+    let compared = COMPARED.with(|c| c.get());
+    assert!(compared < 8 * n, "{compared} comparisons for {n} paths");
+    let found: Vec<(usize, &str)> = all.iter().map(|(k, what)| (k.0, *what)).collect();
+    assert_eq!(found, [(n - 1, "changes"), (n, "removes")]);
+}
+
+#[test]
+fn a_backup_diff_is_cut_at_its_limit_and_says_how_many_more() {
+    let before: Vec<(Vec<String>, Value)> = Vec::new();
+    let now: Vec<(Vec<String>, Value)> = (0..250)
+        .map(|i| (vec![format!("key-{i}")], json!(i)))
+        .collect();
+    let (all, more) = backups::changes(&before, &now);
+    assert_eq!((all.len(), more), (200, 50));
+    assert_eq!(all[0], json!({"path": ["key-0"], "restore": "removes"}));
 }
