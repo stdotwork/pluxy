@@ -74,6 +74,7 @@ fn lock_path(root: &Path, name: &str) -> PathBuf {
 
 struct CopyRoot {
     dir: PathBuf,
+    unpruned: Option<PathBuf>,
 }
 
 pub fn open_read_only(path: &Path) -> Result<Db, Error> {
@@ -116,11 +117,16 @@ fn open(path: &Path, root: &CopyRoot) -> Result<Db, Error> {
 }
 
 fn copy_root() -> CopyRoot {
-    let dir = match std::env::var_os("PLUXY_TOOL_DATA_DIR").filter(|d| !d.is_empty()) {
-        Some(d) => PathBuf::from(d).join("tmp"),
-        None => std::env::temp_dir().join(temp_folder_name()),
-    };
-    CopyRoot { dir }
+    match std::env::var_os("PLUXY_TOOL_DATA_DIR").filter(|d| !d.is_empty()) {
+        Some(d) => CopyRoot {
+            dir: PathBuf::from(d).join("tmp"),
+            unpruned: None,
+        },
+        None => CopyRoot {
+            dir: std::env::temp_dir().join(temp_folder_name()),
+            unpruned: Some(std::env::temp_dir()),
+        },
+    }
 }
 
 #[cfg(unix)]
@@ -136,8 +142,11 @@ fn temp_folder_name() -> String {
 fn private_copy(db: &Path, wal: &Path, root: &CopyRoot) -> std::io::Result<Copy> {
     let mut db_source = open_regular(db)?;
     let mut wal_source = open_regular(wal)?;
-    prepare_root(root)?;
-    let copy = new_copy(&root.dir)?;
+    let copy = match (prepare_root(root), &root.unpruned) {
+        (Ok(()), _) => new_copy(&root.dir)?,
+        (Err(_), Some(shared)) => new_copy(shared)?,
+        (Err(e), None) => return Err(e),
+    };
     for (source, name) in [(&mut db_source, "db"), (&mut wal_source, "db-wal")] {
         let mut dest = pluxy_files::create_new_private(&copy.dir.join(name))?;
         std::io::copy(source, &mut dest)?;
