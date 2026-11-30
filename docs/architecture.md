@@ -18,7 +18,7 @@ folder is named.
 | `next/format/` | One package per client API format: `openaichat`, `openairesponses`, `anthropicmessages`, `geminigenerate` |
 | `next/protocol` | The extension protocol's frames, and secret redaction |
 | `next/sdk` | The Go SDK for writing an extension |
-| `next/extensions/` | The provider extensions (`claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai`) and Secret guard (`secret-guard`), a package of rules with no program |
+| `next/extensions/` | The provider extensions (`antigravity`, `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai`) and Secret guard (`secret-guard`), a package of rules with no program |
 | `next/management` | The management API's Go types and client |
 | `next/wirecase` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names |
 | `next/bounded` | `bounded.ReadAll`: reads a body up to a limit and reports a larger one |
@@ -32,7 +32,6 @@ folder is named.
 | `next/ui` | The UI kit (`next/ui/kit`) and the web panel build (`next/ui/panel`) |
 | `next/app` | The desktop app: the UI kit in a Tauri 2 window, with Rust in `next/app/src-tauri` |
 | `next/app-tools` | A separate cargo workspace of native programs the desktop app runs on demand |
-| `next/archive` | Archived code that is not shipped (the Antigravity extension) |
 
 ## Core
 
@@ -289,6 +288,7 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
 
 | Package | What it stands in for |
 | --- | --- |
+| `next/extensions/antigravity/agtest` | Google sign-in, Cloud Code's project, model, quota and generate endpoints |
 | `next/extensions/claude/claudetest` | Anthropic Messages, models, profile and usage, and OAuth |
 | `next/extensions/codex/codextest` | OpenAI PKCE, device and SIWC login, Codex Responses, and usage |
 | `next/extensions/devin/devintest` | Devin sign-in, token and self API, and the protobuf chat endpoint |

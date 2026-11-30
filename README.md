@@ -18,8 +18,8 @@ scripts; a **web panel** that core serves, for a core on a machine without a scr
 
 Core and the provider extensions work: a fresh checkout builds, serves OpenAI- and Anthropic-style
 requests (streamed or not) through a pooled account, counts usage, and imports a CLIProxyAPI setup.
-Extensions can only be providers so far: Claude, Codex, Gemini, xAI, Kimi, Meta Muse, Devin and
-any OpenAI-compatible API. The web panel and the desktop app UI are placeholders that will be
+Extensions can only be providers so far: Claude, Codex, Gemini, xAI, Antigravity, Kimi, Meta Muse,
+Devin and any OpenAI-compatible API. The web panel and the desktop app UI are placeholders that will be
 rebuilt. There is no release yet. [docs/design/product.md](docs/design/product.md) says where
 pluxy is going; [docs/architecture.md](docs/architecture.md) describes the code as it is.
 

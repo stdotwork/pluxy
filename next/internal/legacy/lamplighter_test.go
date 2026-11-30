@@ -125,7 +125,7 @@ func TestImportLamplighterIgnition(t *testing.T) {
 	if r := rows["plugins.configs.lamplighter.bark_url"][1]; !strings.Contains(r, "nothing is lost") {
 		t.Errorf("bark_url row: %s", r)
 	}
-	if r := rows["plugins.configs.lamplighter.providers.antigravity.ignite"][1]; !strings.Contains(r, "archived") {
+	if r := rows["plugins.configs.lamplighter.providers.antigravity.ignite"][1]; !strings.Contains(r, "pluxy/antigravity's five-hour window") {
 		t.Errorf("antigravity row: %s", r)
 	}
 	all, _ := json.Marshal(res)

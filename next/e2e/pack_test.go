@@ -154,7 +154,7 @@ func TestPackToolBundlesEveryExtension(t *testing.T) {
 	for id := range manifests {
 		picked[id] = "verified"
 	}
-	for _, id := range []string{"pluxy/codex", "pluxy/claude", "pluxy/openai-compatible", "pluxy/gemini", "pluxy/xai", "pluxy/kimi"} {
+	for _, id := range []string{"pluxy/codex", "pluxy/claude", "pluxy/openai-compatible", "pluxy/gemini", "pluxy/xai", "pluxy/kimi", "pluxy/antigravity"} {
 		picked[id] = "pick"
 	}
 	bin := buildPackTool(t)
