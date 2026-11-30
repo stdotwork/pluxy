@@ -66,7 +66,9 @@
       "kind": "intended",
       "reason": "The new core sends the reasoning effort the client asked for (reasoning_effort, a Messages thinking budget's effort or a model-name suffix) whatever the model, and gives a translated request that names none the medium effort today's core gives it; today's core checks the effort against its model catalog and drops it for a model it does not list, such as gpt-test. The *-catalog-model cases and the codex-oauth cases show both cores sending it for a model today's core lists.",
       "want": {"effort":"medium"}
-    }
+    },
+    {"path": "client.body.error.reset_seconds", "kind": "intended", "reason": "The new core's usage-limit reply to an Anthropic client gives reset_seconds beside resets_at, as its replies in the other formats do; today's core gave only resets_at.", "want": "(volatile)"},
+    {"path": "then[0].body.error.reset_seconds", "kind": "intended", "reason": "The new core's usage-limit reply to an Anthropic client gives reset_seconds beside resets_at, as its replies in the other formats do; today's core gave only resets_at.", "want": "(volatile)"}
   ],
   "then": [
     {

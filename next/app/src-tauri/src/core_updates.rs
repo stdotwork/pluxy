@@ -1,6 +1,7 @@
-use crate::conn::{CoreChange, Versions};
+use crate::conn::{CoreChange, RecoveryPlan, Shared, Versions, View};
 use crate::MAIN;
 use crate::{trusted, App};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Webview};
 
 pub(crate) struct Pending {
@@ -34,7 +35,7 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 pub async fn core_versions(webview: Webview) -> Result<Versions, String> {
     trusted(&webview)?;
     let app = webview.app_handle().clone();
-    blocking(move || app.state::<App>().conn.lock().unwrap().versions()).await
+    blocking(move || app.state::<App>().conn.grab().versions()).await
 }
 
 #[tauri::command]
@@ -83,7 +84,7 @@ fn ask(app: &AppHandle, ask: Ask) -> Result<(), String> {
         match ask {
             Ask::Install(version) => {
                 let trust = crate::trust::TrustStore::load(&home)?;
-                let conn = st.conn.lock().unwrap();
+                let conn = st.conn.grab();
                 let source = conn.core_source()?;
                 let store = conn.store()?;
                 drop(conn);
@@ -111,7 +112,7 @@ fn ask(app: &AppHandle, ask: Ask) -> Result<(), String> {
                 Ok((what, executor, files, CoreChange::Install(staged)))
             }
             Ask::Rollback(version) => {
-                let mut conn = st.conn.lock().unwrap();
+                let mut conn = st.conn.grab();
                 conn.prepare_rollback(&version)?;
                 let folder = conn.store()?.folder(&version);
                 let from = conn.view().core.and_then(|c| c.version);
@@ -132,7 +133,7 @@ fn ask(app: &AppHandle, ask: Ask) -> Result<(), String> {
                 Ok((what, executor, files, CoreChange::Rollback(version)))
             }
             Ask::Adopt => {
-                let (path, sha256, size) = st.conn.lock().unwrap().prepare_adopt()?;
+                let (path, sha256, size) = st.conn.grab().prepare_adopt()?;
                 let what = adopt_what(&path, size, &sha256);
                 let executor = Package {
                     id: "custom core".into(),
@@ -210,8 +211,38 @@ fn size_text(bytes: u64) -> String {
     }
 }
 
+fn apply_settled(
+    conn: &Shared,
+    wait: Duration,
+    pending: &mut Option<CoreChange>,
+    authorized: bool,
+    name: &'static str,
+    version: &str,
+) -> Option<(View, RecoveryPlan)> {
+    loop {
+        let attempt = conn.long_viewed_waiting(wait, |conn| match pending.take() {
+            Some(change) if authorized => match conn.apply(change) {
+                Ok(()) => {
+                    let running = conn
+                        .view()
+                        .core
+                        .and_then(|c| c.version)
+                        .unwrap_or_else(|| version.to_string());
+                    conn.record_outcome(name, &running, "done", None);
+                }
+                Err(e) => conn.record_outcome(name, version, "failed", Some(e)),
+            },
+            _ => conn.record_outcome(name, version, "cancelled", None),
+        });
+        match attempt {
+            Ok(((), view, plan)) => return Some((view, plan)),
+            Err(_) if conn.stopping() => return None,
+            Err(_) => {}
+        }
+    }
+}
+
 fn settle(app: &AppHandle, id: &str, name: &'static str) {
-    use std::time::{Duration, Instant};
     let st = app.state::<App>();
     let deadline = Instant::now() + crate::confirmation::WAIT;
     let result = loop {
@@ -227,7 +258,7 @@ fn settle(app: &AppHandle, id: &str, name: &'static str) {
         Some(Ok(Some(token))) => st.confirmations.lock().unwrap().consume(id, &token).is_ok(),
         _ => false,
     };
-    let pending = st
+    let mut pending = st
         .core_change
         .lock()
         .unwrap()
@@ -239,19 +270,100 @@ fn settle(app: &AppHandle, id: &str, name: &'static str) {
         Some(CoreChange::Adopt { sha256, .. }) => crate::cores::Store::adopted_id(sha256),
         None => String::new(),
     };
-    let mut conn = st.conn.lock().unwrap();
-    match pending {
-        Some(change) if authorized => match conn.apply(change) {
-            Ok(()) => {
-                let running = conn.view().core.and_then(|c| c.version).unwrap_or(version);
-                conn.record_outcome(name, &running, "done", None);
-            }
-            Err(e) => conn.record_outcome(name, &version, "failed", Some(e)),
-        },
-        _ => conn.record_outcome(name, &version, "cancelled", None),
-    }
-    let v = conn.view();
-    drop(conn);
+    let settled = apply_settled(
+        &st.conn,
+        Duration::from_secs(60),
+        &mut pending,
+        authorized,
+        name,
+        &version,
+    );
+    let v = match settled {
+        Some((v, plan)) => {
+            crate::recovery::schedule(app.clone(), plan);
+            v
+        }
+        None => st.conn.read(),
+    };
     crate::show_status(app, &v);
     let _ = app.emit_to(EventTarget::webview(MAIN), "pluxy-connection", ());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::conn::{Connection, Dirs};
+
+    #[test]
+    fn a_confirmed_change_waits_for_a_busy_connection_instead_of_being_dropped() {
+        let dir =
+            std::env::temp_dir().join(format!("pluxy-settle-{}", crate::managed::random_key()));
+        let dirs = Dirs {
+            config: dir.join("config"),
+            core: dir.join("core"),
+            cores: dir.join("cores"),
+        };
+        let conn = Shared::new(Connection::open(dirs, None));
+        let conn = &conn;
+        let (entered_tx, entered) = std::sync::mpsc::channel();
+        let (release_tx, release) = std::sync::mpsc::channel::<()>();
+        let mut pending = Some(CoreChange::Rollback("1.0.0".into()));
+        std::thread::scope(|s| {
+            s.spawn(move || {
+                let _ = conn.long(|_| {
+                    entered_tx.send(()).unwrap();
+                    release.recv().unwrap();
+                });
+            });
+            entered.recv_timeout(Duration::from_secs(5)).unwrap();
+            let settling = s.spawn(|| {
+                apply_settled(
+                    conn,
+                    Duration::from_millis(100),
+                    &mut pending,
+                    true,
+                    "rollback",
+                    "1.0.0",
+                )
+            });
+            std::thread::sleep(Duration::from_millis(400));
+            let gave_up = settling.is_finished();
+            release_tx.send(()).unwrap();
+            assert!(!gave_up, "the change gave up on a busy connection");
+            assert!(settling.join().unwrap().is_some());
+        });
+        assert!(pending.is_none());
+        let outcome = conn.grab().versions().outcome.expect("an outcome");
+        assert_eq!(
+            (outcome.action, outcome.version.as_str()),
+            ("rollback", "1.0.0")
+        );
+        assert_eq!(outcome.result, "failed");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_change_is_given_up_only_when_the_app_is_quitting() {
+        let dir =
+            std::env::temp_dir().join(format!("pluxy-settle-{}", crate::managed::random_key()));
+        let dirs = Dirs {
+            config: dir.join("config"),
+            core: dir.join("core"),
+            cores: dir.join("cores"),
+        };
+        let conn = Shared::new(Connection::open(dirs, None));
+        conn.stop_when_idle_within(Duration::from_millis(50));
+        let mut pending = Some(CoreChange::Rollback("1.0.0".into()));
+        let settled = apply_settled(
+            &conn,
+            Duration::from_millis(100),
+            &mut pending,
+            true,
+            "rollback",
+            "1.0.0",
+        );
+        assert!(settled.is_none());
+        assert!(pending.is_some());
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

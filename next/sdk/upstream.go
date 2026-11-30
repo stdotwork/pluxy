@@ -155,8 +155,7 @@ func redirectedAway(req *http.Request) bool {
 	if first.Request == nil || first.Request.URL == nil {
 		return true
 	}
-	from, to := first.Request.URL, req.URL
-	return !strings.EqualFold(from.Scheme, to.Scheme) || !strings.EqualFold(from.Host, to.Host)
+	return !sameOrigin(first.Request.URL, req.URL)
 }
 
 // A body that is not JSON (by its Content-Type), or is encoded (Content-Encoding), is sent as it
@@ -471,5 +470,6 @@ func withUpstreamInfo(ctx context.Context, call protocol.Call) (context.Context,
 			info.Format = call.Request.Native.Format
 		}
 	}
+	ctx = context.WithValue(ctx, timeoutRecordKey{}, &timeoutRecord{})
 	return context.WithValue(ctx, upstreamInfoKey{}, info), info.capture
 }

@@ -1,3 +1,5 @@
+//go:build unix
+
 package host
 
 import (
@@ -37,6 +39,13 @@ func watchFake(minor int) {
 		case "silent":
 		case "stall":
 			start()
+		case "alive-first":
+			for range 12 {
+				time.Sleep(50 * time.Millisecond)
+				_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: protocol.TypeAlive}})
+			}
+			start()
+			finish()
 		case "alive":
 			start()
 			for range 12 {
@@ -153,6 +162,27 @@ func TestWatchdogEndsSilentCall(t *testing.T) {
 	}
 }
 
+func TestWatchdogEndsSilentCallWithTimeoutsOff(t *testing.T) {
+	opts := shortWatchdog(t)
+	old := watchdogCeiling
+	watchdogCeiling = 100 * time.Millisecond
+	t.Cleanup(func() { watchdogCeiling = old })
+	zero := int64(0)
+	opts.Timeouts = func() *protocol.Timeouts { return &protocol.Timeouts{HeaderMS: &zero, IdleMS: &zero, TotalMS: &zero} }
+	ext := startWatchFake(t, AliveMinor, opts)
+	for _, stream := range []bool{true, false} {
+		s := ext.Generate(context.Background(), protocol.Account{ID: "acct-off"}, llm.Request{Model: "silent", Stream: stream})
+		ev, took := drain(t, s.Next, 5*time.Second)
+		s.Close()
+		if ev.Type != llm.EventError || ev.Error.Code != llm.CodeExtensionTimeout {
+			t.Fatalf("stream %t: event %+v, want extension_timeout with every timeout off", stream, ev.Error)
+		}
+		if took < 300*time.Millisecond {
+			t.Errorf("stream %t: ended after %s, before the ceiling and grace", stream, took)
+		}
+	}
+}
+
 func TestWatchdogAliveKeepsCallOpen(t *testing.T) {
 	ext := startWatchFake(t, AliveMinor, shortWatchdog(t))
 	s := ext.Generate(context.Background(), protocol.Account{ID: "a"}, llm.Request{Model: "alive", Stream: true})
@@ -236,6 +266,83 @@ func TestWatchdogSessionTurn(t *testing.T) {
 	}
 }
 
+func TestFirstFrameLimit(t *testing.T) {
+	ms := func(v int64) *int64 { return &v }
+	for _, tc := range []struct {
+		name string
+		t    *protocol.Timeouts
+		want time.Duration
+	}{
+		{"header limit", &protocol.Timeouts{HeaderMS: ms(60_000)}, time.Minute + firstFrameGrace},
+		{"header limit off", &protocol.Timeouts{HeaderMS: ms(0)}, 0},
+		{"header limit unset", &protocol.Timeouts{IdleMS: ms(1_000)}, 0},
+		{"no timeouts", nil, 0},
+	} {
+		if got := firstFrameLimit(tc.t); got != tc.want {
+			t.Errorf("%s: firstFrameLimit = %s, want %s", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestFirstFrameDeadline(t *testing.T) {
+	old := firstFrameGrace
+	firstFrameGrace = 100 * time.Millisecond
+	t.Cleanup(func() { firstFrameGrace = old })
+	ms := func(v int64) *int64 { return &v }
+	slowSteady := func() Options {
+		return Options{Log: &syncBuffer{}, Timeouts: func() *protocol.Timeouts {
+			return &protocol.Timeouts{HeaderMS: ms(100), IdleMS: ms(3_600_000), TotalMS: ms(3_600_000)}
+		}}
+	}
+	t.Run("an extension that sends nothing is ended retry-safe", func(t *testing.T) {
+		ext := startWatchFake(t, AliveOnHeadersMinor, slowSteady())
+		s := ext.Generate(context.Background(), protocol.Account{ID: "acct-f"}, llm.Request{Model: "silent", Stream: true})
+		defer s.Close()
+		ev, took := drain(t, s.Next, 5*time.Second)
+		if ev.Type != llm.EventError || ev.Error.Code != llm.CodeExtensionTimeout || !ev.Error.Retryable {
+			t.Fatalf("event %+v, want a retry-safe extension_timeout", ev.Error)
+		}
+		if took < 200*time.Millisecond || took > 3*time.Second {
+			t.Errorf("ended after %s, want about the header limit plus the grace (200ms)", took)
+		}
+	})
+	t.Run("an extension that has started is held to its idle limit", func(t *testing.T) {
+		ext := startWatchFake(t, AliveOnHeadersMinor, slowSteady())
+		s := ext.Generate(context.Background(), protocol.Account{ID: "acct-f"}, llm.Request{Model: "stall", Stream: true})
+		defer s.Close()
+		if ev := s.Next(); ev.Type != llm.EventResponseStart {
+			t.Fatalf("first event %+v, want response.start", ev)
+		}
+		done := make(chan llm.Event, 1)
+		go func() { done <- s.Next() }()
+		select {
+		case ev := <-done:
+			t.Fatalf("the call ended after its first event, within its idle limit: %+v", ev.Error)
+		case <-time.After(600 * time.Millisecond):
+		}
+	})
+	t.Run("an extension that sends alive frames first is held to its idle limit", func(t *testing.T) {
+		ext := startWatchFake(t, AliveOnHeadersMinor, slowSteady())
+		s := ext.Generate(context.Background(), protocol.Account{ID: "acct-f"}, llm.Request{Model: "alive-first", Stream: true})
+		defer s.Close()
+		if ev, _ := drain(t, s.Next, 5*time.Second); ev.Type != llm.EventFinish {
+			t.Fatalf("ended with %+v, want finish", ev.Error)
+		}
+	})
+	t.Run("an older extension gets no first-frame deadline", func(t *testing.T) {
+		ext := startWatchFake(t, AliveOnHeadersMinor-1, slowSteady())
+		s := ext.Generate(context.Background(), protocol.Account{ID: "acct-f"}, llm.Request{Model: "silent", Stream: true})
+		defer s.Close()
+		done := make(chan llm.Event, 1)
+		go func() { done <- s.Next() }()
+		select {
+		case ev := <-done:
+			t.Fatalf("the call ended within its idle limit: %+v", ev.Error)
+		case <-time.After(600 * time.Millisecond):
+		}
+	})
+}
+
 func TestWatchdogLimit(t *testing.T) {
 	ms := func(v int64) *int64 { return &v }
 	tm := func(header, idle, total int64) *protocol.Timeouts {
@@ -250,17 +357,18 @@ func TestWatchdogLimit(t *testing.T) {
 	}{
 		{"streamed defaults", tm(60_000, 300_000, 600_000), true, 5*time.Minute + time.Minute},
 		{"streamed header over idle", tm(600_000, 300_000, 0), true, 10*time.Minute + time.Minute},
-		{"streamed header off", tm(0, 300_000, 600_000), true, 0},
-		{"streamed idle off", tm(60_000, 0, 600_000), true, 0},
+		{"streamed header off", tm(0, 300_000, 600_000), true, time.Hour + time.Minute},
+		{"streamed idle off", tm(60_000, 0, 600_000), true, time.Hour + time.Minute},
+		{"an explicit limit over the ceiling wins", tm(0, 7_200_000, 0), true, 2*time.Hour + time.Minute},
 		{"streamed total is not waited on", tm(1_000, 2_000, 0), true, 2*s + time.Minute},
 		{"not streamed defaults", tm(60_000, 300_000, 600_000), false, 10*time.Minute + time.Minute},
 		{"not streamed header longest", tm(900_000, 300_000, 600_000), false, 15*time.Minute + time.Minute},
 		{"not streamed idle longest", tm(1_000, 700_000, 600_000), false, 700*s + time.Minute},
-		{"not streamed header off", tm(0, 300_000, 600_000), false, 0},
-		{"not streamed idle off", tm(60_000, 0, 600_000), false, 0},
-		{"not streamed total off", tm(60_000, 300_000, 0), false, 0},
-		{"no timeouts", nil, true, 0},
-		{"a limit unset", &protocol.Timeouts{IdleMS: ms(1_000)}, true, 0},
+		{"not streamed header off", tm(0, 300_000, 600_000), false, time.Hour + time.Minute},
+		{"not streamed idle off", tm(60_000, 0, 600_000), false, time.Hour + time.Minute},
+		{"not streamed total off", tm(60_000, 300_000, 0), false, time.Hour + time.Minute},
+		{"no timeouts", nil, true, time.Hour + time.Minute},
+		{"a limit unset", &protocol.Timeouts{IdleMS: ms(1_000)}, true, time.Hour + time.Minute},
 	} {
 		if got := watchdog(tc.t, tc.stream); got != tc.want {
 			t.Errorf("%s: watchdog = %s, want %s", tc.name, got, tc.want)

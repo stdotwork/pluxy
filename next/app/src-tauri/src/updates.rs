@@ -25,7 +25,7 @@ fn app_version(app: &AppHandle) -> String {
 }
 
 fn view(app: &AppHandle) -> View {
-    let caller = app.state::<App>().conn.lock().unwrap().caller();
+    let caller = app.state::<App>().conn.grab().caller();
     let status = caller.call("GET", "/status", None);
     let core = release::core_version(status.body.as_ref().filter(|_| status.status == 200));
     app.state::<App>()

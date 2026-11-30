@@ -40,23 +40,23 @@ path = "examples/program_fixture/main.rs"
 
 [build-dependencies]
 serde_json = "1"
-json-patch = "4"
-sha2 = { version = "=0.10.9", default-features = false }
-tauri-utils = { version = "=2.10.2", default-features = false }
-tauri-build = { version = "=2.7.3", features = [] }
+json-patch = "5"
+sha2 = { version = "=0.11.1", default-features = false }
+tauri-utils = { version = "=2.10.4", default-features = false }
+tauri-build = { version = "=2.7.6", features = [] }
 
 [dependencies]
 tauri = { version = "=2.12.4", features = ["tray-icon", "unstable"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
-ed25519-dalek = { version = "=2.2.0", default-features = false }
+ed25519-dalek = { version = "=3.0.0", default-features = false }
 url = "2"
 # ~3.5: the Windows client for the app's core (client.rs, `core_tcp::CoreConnector`, which checks
 # the core's own process accepted each connection) is written against ureq's unversioned transport
 # API, which changes in minor releases.
 ureq = { version = "~3.5", default-features = false, features = ["rustls"] }
-getrandom = "0.3"
-sha2 = "=0.10.9"
+getrandom = "0.4"
+sha2 = "=0.11.1"
 # Release versions compare by semantic version precedence (src/release.rs).
 semver = "1"
 # Release notes: Markdown to HTML, with raw HTML and images dropped (src/notes.rs).
@@ -199,12 +199,12 @@ gtk = "0.18"
 webkit2gtk = "=2.0.2"
 
 [dev-dependencies]
-json-patch = "4"
-tauri-utils = { version = "=2.10.2", default-features = false }
+json-patch = "5"
+tauri-utils = { version = "=2.10.4", default-features = false }
 
 # GTK's D-Bus layer, for the native test's probe (examples/session_probe.rs) only.
 [target.'cfg(target_os = "linux")'.dev-dependencies]
-gio = "0.18"
+gio = "0.22"
 
 # SHA-256 unoptimized runs at about 16 MB/s, and the program host hashes a tool's program at each
 # start: in the unit tests that tool is the test binary itself, of a hundred megabytes and more.
