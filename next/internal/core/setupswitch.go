@@ -581,7 +581,10 @@ func (c *Core) SwitchBack(ctx context.Context, req management.SwitchBackRequest)
 		run.step("start CLIProxyAPI", management.SwitchStepSkipped, "it was not running when pluxy took over")
 	case req.DryRun:
 		if rs := cpa.Runners(c.cpaEnvironment(), rec.Config); len(rs) > 0 {
-			run.step("start CLIProxyAPI", management.SwitchStepSkipped, alreadyRuns(rs[0].PID, *rec.CPA))
+			run.step("start CLIProxyAPI", management.SwitchStepSkipped, alreadyRuns(rs[0].PID))
+			if keptFromLogin(*rec.CPA) {
+				run.step(atLoginAgain(*rec.CPA), management.SwitchStepWould, keptByTheSwitch)
+			}
 		} else {
 			run.step("start CLIProxyAPI", management.SwitchStepWould, describeStart(*rec.CPA))
 		}
@@ -591,7 +594,10 @@ func (c *Core) SwitchBack(ctx context.Context, req management.SwitchBackRequest)
 			run.step("start CLIProxyAPI", management.SwitchStepFailed, err.Error())
 			run.rep.Advice = append(run.rep.Advice, "pluxy left "+displayAddress(rec.Address)+" and the shared sign-ins to CLIProxyAPI, but CLIProxyAPI did not start: start "+describeStart(*rec.CPA)+" yourself.")
 		} else if pid != 0 {
-			run.step("start CLIProxyAPI", management.SwitchStepSkipped, alreadyRuns(pid, *rec.CPA))
+			run.step("start CLIProxyAPI", management.SwitchStepSkipped, alreadyRuns(pid))
+			if !c.startAtLoginAgain(ctx, run, *rec.CPA, rec.Address, management.SwitchStepDone) {
+				startFailed = true
+			}
 		} else {
 			run.step("start CLIProxyAPI", management.SwitchStepDone, describeStart(*rec.CPA))
 		}
@@ -672,20 +678,30 @@ func (c *Core) moveBack(ctx context.Context, rec *switchRecord, to string) error
 
 func (c *Core) startCPA(ctx context.Context, s cpaStart, config, addr string) (running int, err error) {
 	if rs := cpa.Runners(c.cpaEnvironment(), config); len(rs) > 0 {
-		if s.Unit != "" && s.WasEnabled {
-			return rs[0].PID, c.cpaCtl.start(ctx, cpaStart{Unit: s.Unit, WasEnabled: true, Idle: true}, LogsDir(c.opts.ConfigPath), addr)
-		}
 		return rs[0].PID, nil
 	}
 	return 0, c.cpaCtl.start(ctx, s, LogsDir(c.opts.ConfigPath), addr)
 }
 
-func alreadyRuns(pid int, s cpaStart) string {
-	out := fmt.Sprintf("it already runs (PID %d)", pid)
-	if s.Unit != "" && s.WasEnabled {
-		out += "; the user service " + s.Unit + " starts at login again"
+const keptByTheSwitch = "the switch kept it from starting at login"
+
+func alreadyRuns(pid int) string { return fmt.Sprintf("it already runs (PID %d)", pid) }
+
+func keptFromLogin(s cpaStart) bool { return s.Unit != "" && s.WasEnabled }
+
+func atLoginAgain(s cpaStart) string { return "start the user service " + s.Unit + " at login again" }
+
+func (c *Core) startAtLoginAgain(ctx context.Context, run *switchRun, s cpaStart, addr, status string) bool {
+	if !keptFromLogin(s) {
+		return true
 	}
-	return out
+	if err := c.cpaCtl.start(ctx, cpaStart{Unit: s.Unit, WasEnabled: true, Idle: true}, LogsDir(c.opts.ConfigPath), addr); err != nil {
+		run.step(atLoginAgain(s), management.SwitchStepFailed, err.Error())
+		run.rep.Advice = append(run.rep.Advice, "CLIProxyAPI runs, but its user service does not start at login: run systemctl --user enable "+s.Unit)
+		return false
+	}
+	run.step(atLoginAgain(s), status, keptByTheSwitch)
+	return true
 }
 
 func (c *Core) startCPAAgain(ctx context.Context, run *switchRun, s cpaStart, config, addr string) {
@@ -695,7 +711,8 @@ func (c *Core) startCPAAgain(ctx context.Context, run *switchRun, s cpaStart, co
 	case err != nil:
 		run.step(what, management.SwitchStepFailed, err.Error())
 	case pid != 0:
-		run.step(what, management.SwitchStepSkipped, alreadyRuns(pid, s))
+		run.step(what, management.SwitchStepSkipped, alreadyRuns(pid))
+		c.startAtLoginAgain(ctx, run, s, addr, management.SwitchStepUndone)
 	default:
 		run.step(what, management.SwitchStepUndone, describeStart(s))
 	}
