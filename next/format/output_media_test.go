@@ -505,6 +505,7 @@ func TestUnsafeAndMalformedMediaDroppedWithLoss(t *testing.T) {
 }
 
 func TestOutputMediaFrameAndReplyLimits(t *testing.T) {
+	t.Parallel()
 	part22 := strings.Repeat("A", 22<<20)
 	d := geminigenerate.NewStreamDecoder()
 	mediaCount := 0

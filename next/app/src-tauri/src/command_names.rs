@@ -1,6 +1,8 @@
 pub const COMMANDS: &[&str] = &[
     "startup_get",
     "startup_set",
+    "background_get",
+    "background_set",
     "connection_get",
     "connection_set",
     "core_start",
@@ -73,4 +75,8 @@ pub const COMMANDS: &[&str] = &[
     "privacy_get",
     "privacy_set",
     "file_save",
+    "tailscale_status",
+    "tailscale_pluxy_machines",
+    "tailscale_action_preview",
+    "tailscale_action_run",
 ];

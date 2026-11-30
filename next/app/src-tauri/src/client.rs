@@ -47,6 +47,7 @@ pub struct Client {
     pin: Option<std::net::SocketAddr>,
     seen: Arc<Mutex<Option<std::net::IpAddr>>>,
     tls_done: Arc<AtomicUsize>,
+    reply_limit: u64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -103,6 +104,10 @@ impl ureq::unversioned::resolver::Resolver for Routed {
         }
         Ok(carried)
     }
+}
+
+pub fn uses_proxy(base: &str, pin: Option<std::net::SocketAddr>) -> bool {
+    proxied(base) && !pin.is_some_and(|p| crate::tailnet::in_range(p.ip()))
 }
 
 pub fn proxied(base: &str) -> bool {
@@ -452,7 +457,7 @@ impl Client {
         Client {
             base: base.trim_end_matches('/').to_string(),
             agent: ureq::Agent::with_parts(
-                Client::config(base, None),
+                Client::config(None, proxied(base)),
                 core_tcp::CoreConnector(Arc::new(pin)),
                 DefaultResolver::default(),
             ),
@@ -460,6 +465,7 @@ impl Client {
             pin: None,
             seen: Arc::default(),
             tls_done: Arc::default(),
+            reply_limit: MAX_REPLY,
         }
     }
 
@@ -471,7 +477,8 @@ impl Client {
         if route == Route::default() {
             return Client::build(base, certs);
         }
-        if proxied(base) {
+        let through_proxy = uses_proxy(base, route.pin);
+        if through_proxy {
             route.pin = None;
         }
         let seen = Arc::new(Mutex::new(None));
@@ -479,7 +486,7 @@ impl Client {
         Client {
             base: base.trim_end_matches('/').to_string(),
             agent: ureq::Agent::with_parts(
-                Client::config(base, certs),
+                Client::config(certs, through_proxy),
                 Client::connector(&tls_done),
                 Routed(route, seen.clone()),
             ),
@@ -487,6 +494,7 @@ impl Client {
             pin: route.pin,
             seen,
             tls_done,
+            reply_limit: MAX_REPLY,
         }
     }
 
@@ -495,7 +503,7 @@ impl Client {
         Client {
             base: base.trim_end_matches('/').to_string(),
             agent: ureq::Agent::with_parts(
-                Client::config(base, certs),
+                Client::config(certs, proxied(base)),
                 Client::connector(&tls_done),
                 ureq::unversioned::resolver::DefaultResolver::default(),
             ),
@@ -503,6 +511,7 @@ impl Client {
             pin: None,
             seen: Arc::default(),
             tls_done,
+            reply_limit: MAX_REPLY,
         }
     }
 
@@ -517,12 +526,15 @@ impl Client {
         transport_kind(error, handshaking)
     }
 
-    fn config(base: &str, certs: Option<Vec<Certificate<'static>>>) -> ureq::config::Config {
+    fn config(
+        certs: Option<Vec<Certificate<'static>>>,
+        through_proxy: bool,
+    ) -> ureq::config::Config {
         let roots = match certs {
             Some(c) => RootCerts::Specific(Arc::new(c)),
             None => RootCerts::WebPki,
         };
-        let proxy = if proxied(base) {
+        let proxy = if through_proxy {
             ureq::Proxy::try_from_env()
         } else {
             None
@@ -536,6 +548,11 @@ impl Client {
             .user_agent("pluxy-app")
             .tls_config(TlsConfig::builder().root_certs(roots).build())
             .build()
+    }
+
+    pub fn reply_limit(mut self, bytes: u64) -> Client {
+        self.reply_limit = bytes.min(MAX_REPLY);
+        self
     }
 
     pub fn base(&self) -> &str {
@@ -698,7 +715,12 @@ impl Client {
             Err(e) => return Reply::failed(0, self.kind(&e, before), transport_message(&e)),
         };
         let status = resp.status().as_u16();
-        let bytes = match resp.body_mut().with_config().limit(MAX_REPLY).read_to_vec() {
+        let bytes = match resp
+            .body_mut()
+            .with_config()
+            .limit(self.reply_limit)
+            .read_to_vec()
+        {
             Ok(b) => b,
             Err(e) => return Reply::failed(0, "unavailable", format!("reading core's reply: {e}")),
         };

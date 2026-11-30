@@ -1,4 +1,5 @@
 use crate::artifact::PublisherKeys;
+use crate::background::{self, Runner, Verb};
 use crate::bundled_core::Bundled;
 use crate::client::{certificates, Client, Reply, Route, ROTATE};
 use crate::cores::{self, Chooser, ConfigSnapshot, Store};
@@ -182,6 +183,7 @@ pub struct CoreView {
     pub detail: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stop_reason: Option<&'static str>,
+    pub background: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -391,6 +393,27 @@ pub struct Connection {
     stopped_by_user: bool,
     working: bool,
     exit_during_work: bool,
+    service: Runner,
+    background: bool,
+}
+
+pub struct BackgroundQuery {
+    service: Runner,
+    cores: PathBuf,
+    config: PathBuf,
+    managed: bool,
+}
+
+impl BackgroundQuery {
+    pub fn background_row(&self) -> background::View {
+        if !background::SUPPORTED || !self.managed {
+            return background::View::Hidden;
+        }
+        let status = Store::open(&self.cores)
+            .and_then(|store| service_status(&self.service, &store, &self.config))
+            .map(|(_, s)| s);
+        background::view_of(status, &self.config)
+    }
 }
 
 pub struct InstallTarget {
@@ -843,6 +866,22 @@ impl Connection {
         start_core: bool,
         bundled: Option<Bundled>,
     ) -> Connection {
+        Self::open_with_service(
+            dirs,
+            on_core_exit,
+            start_core,
+            bundled,
+            background::runner(),
+        )
+    }
+
+    pub fn open_with_service(
+        dirs: Dirs,
+        on_core_exit: Option<OnExit>,
+        start_core: bool,
+        bundled: Option<Bundled>,
+        service: Runner,
+    ) -> Connection {
         Settings::remove_stale_temps(&dirs.settings());
         let (settings, error) = match Settings::load(&dirs.settings()) {
             Ok(s) => (s, None),
@@ -867,14 +906,49 @@ impl Connection {
             stopped_by_user: false,
             working: false,
             exit_during_work: false,
+            service,
+            background: false,
         };
         if let Ok(store) = c.store() {
             store.clear_staging();
         }
-        if c.error.is_none() && (start_core || c.settings.mode != Some(Mode::Managed)) {
-            c.connect();
+        if c.error.is_none() {
+            if start_core || c.settings.mode != Some(Mode::Managed) {
+                c.connect();
+            } else {
+                c.join_background();
+            }
         }
         c
+    }
+
+    fn join_background(&mut self) {
+        let Ok(store) = self.store() else {
+            return;
+        };
+        let Some((id, status)) = self.probe(&store) else {
+            return;
+        };
+        self.background = true;
+        if status.answering {
+            if let Err(e) = self.attach_service(&store, &id, &status) {
+                self.error = Some(e);
+            }
+        }
+    }
+
+    fn probe(&self, store: &Store) -> Option<(String, background::Status)> {
+        if !background::SUPPORTED || self.settings.mode != Some(Mode::Managed) {
+            return None;
+        }
+        match service_status(&self.service, store, &self.config_path()) {
+            Ok((id, s)) if s.runs(&self.config_path()) => Some((id, s)),
+            Ok(_) => None,
+            Err(e) => {
+                eprintln!("pluxy-app: reading pluxy's background service: {e}");
+                None
+            }
+        }
     }
 
     fn connect(&mut self) {
@@ -949,6 +1023,8 @@ impl Connection {
             stopped_by_user: false,
             working: true,
             exit_during_work: false,
+            service: self.service.clone(),
+            background: self.background,
         };
         Ok(std::mem::replace(self, placeholder))
     }
@@ -980,6 +1056,7 @@ impl Connection {
             }
         });
         let st = store.state()?;
+        self.background = self.probe(&store).is_some();
         if let Some(c) = st.candidate.clone() {
             if let Some(kept) = ConfigSnapshot::kept(&store, &self.config_path())? {
                 kept.restore()?;
@@ -1042,6 +1119,9 @@ impl Connection {
     }
 
     fn run_version(&mut self, store: &Store, id: &str) -> Result<(), String> {
+        if self.background {
+            return self.run_background(store, id);
+        }
         let program = store.program(id)?;
         let expected = store.version(id)?;
         let name = store.folder(id).join(cores::PROGRAM);
@@ -1055,6 +1135,105 @@ impl Connection {
         self.recovery.running();
         self.error = None;
         Ok(())
+    }
+
+    fn run_background(&mut self, store: &Store, id: &str) -> Result<(), String> {
+        let program = store.program(id)?;
+        let name = store.folder(id).join(cores::PROGRAM);
+        let cfg = crate::managed::core_config(&program, &name, &self.dirs.core)?;
+        let status = background::service_call(&self.service, &program, &name, Verb::Install, &cfg)
+            .map_err(|f| f.message)?;
+        self.attach_service(store, id, &status)
+    }
+
+    fn attach_service(
+        &mut self,
+        store: &Store,
+        id: &str,
+        status: &background::Status,
+    ) -> Result<(), String> {
+        let expected = store.version(id)?;
+        let cfg = self.config_path();
+        let base = format!("http://{}", crate::managed::listen_addr(&cfg)?);
+        let key = crate::managed::management_key(&cfg)?;
+        let client = ready_background(&base, &key, status.pid, expected.as_deref())?;
+        self.gone = None;
+        self.client = Some(client);
+        self.key = Some(key);
+        self.running = Some(id.to_string());
+        self.recovery.running();
+        self.error = None;
+        Ok(())
+    }
+
+    fn control(&self, verb: Verb) -> Result<background::Status, String> {
+        let store = self.store()?;
+        let id = match &self.running {
+            Some(id) => id.clone(),
+            None => store.state()?.selected.ok_or(MISSING)?,
+        };
+        let program = store.program(&id)?;
+        let name = store.folder(&id).join(cores::PROGRAM);
+        background::service_call(&self.service, &program, &name, verb, &self.config_path())
+            .map_err(|f| f.message)
+    }
+
+    fn runs_core(&self) -> bool {
+        self.managed.is_some() || (self.background && self.client.is_some())
+    }
+
+    pub fn quit_stops_core(&self) -> bool {
+        self.settings.mode == Some(Mode::Managed) && !self.background
+    }
+
+    pub fn background_query(&self) -> BackgroundQuery {
+        BackgroundQuery {
+            service: self.service.clone(),
+            cores: self.dirs.cores.clone(),
+            config: self.config_path(),
+            managed: self.settings.mode == Some(Mode::Managed),
+        }
+    }
+
+    pub fn set_background(&mut self, on: bool) -> Result<(), String> {
+        self.ensure_idle()?;
+        self.require_managed()?;
+        if !background::SUPPORTED {
+            return Err(background::UNSUPPORTED.into());
+        }
+        self.revision += 1;
+        if !on {
+            self.control(Verb::Remove)?;
+            self.background = false;
+            self.connect();
+            return self.error.clone().map_or(Ok(()), Err);
+        }
+        let store = self.store()?;
+        let id = store
+            .state()?
+            .selected
+            .ok_or(background::NOTHING_INSTALLED)?;
+        let held = self
+            .managed
+            .as_ref()
+            .and_then(ManagedCore::hold)
+            .map(|h| Arc::downgrade(&h));
+        self.stop_core();
+        released(held);
+        let program = store.program(&id)?;
+        let name = store.folder(&id).join(cores::PROGRAM);
+        let cfg = crate::managed::core_config(&program, &name, &self.dirs.core)?;
+        if let Err(f) =
+            background::service_call(&self.service, &program, &name, Verb::Install, &cfg)
+        {
+            let _ = background::service_call(&self.service, &program, &name, Verb::Remove, &cfg);
+            self.background = false;
+            self.connect();
+            return Err(f.message);
+        }
+        self.background = true;
+        self.connect();
+        self.error.clone().map_or(Ok(()), Err)
     }
 
     pub fn stop_core(&mut self) {
@@ -1079,6 +1258,9 @@ impl Connection {
             return Err(
                 "the app stops only the pluxy it runs itself, and it runs none here".into(),
             );
+        }
+        if self.background {
+            self.control(Verb::Stop)?;
         }
         self.stop_core();
         self.stopped_by_user = true;
@@ -1396,7 +1578,9 @@ impl Connection {
         if self.settings.mode != Some(Mode::Managed) {
             return Err("the app runs no core of its own in this mode".into());
         }
-        if self.managed.as_ref().is_some_and(|m| m.exited().is_none()) {
+        if self.managed.as_ref().is_some_and(|m| m.exited().is_none())
+            || (self.background && self.client.is_some())
+        {
             return Ok(());
         }
         self.stop_core();
@@ -1405,7 +1589,7 @@ impl Connection {
             self.error = Some(e.clone());
         }
         result?;
-        if self.managed.is_none() {
+        if !self.runs_core() {
             return Err(MISSING.into());
         }
         Ok(())
@@ -1451,8 +1635,15 @@ impl Connection {
         self.ensure_idle()?;
         self.revision += 1;
         self.require_managed()?;
+        if self.background {
+            if let Err(e) = self.control(Verb::Restart) {
+                self.stop_core();
+                self.error = Some(e.clone());
+                return Err(e);
+            }
+        }
         self.connect();
-        if self.error.is_none() && self.managed.is_none() {
+        if self.error.is_none() && !self.runs_core() {
             return Err(MISSING.into());
         }
         self.error.clone().map_or(Ok(()), Err)
@@ -1539,7 +1730,17 @@ impl Connection {
     ) -> Result<(), String> {
         self.ensure_current(&target)?;
         target.settings.key = remember.then(|| key.to_owned());
-        target.settings.save(&self.dirs.settings())?;
+        let removed = self.background;
+        if removed {
+            self.control(Verb::Remove)?;
+            self.background = false;
+        }
+        if let Err(e) = target.settings.save(&self.dirs.settings()) {
+            if removed {
+                self.connect();
+            }
+            return Err(e);
+        }
         self.stop_core();
         self.gone = None;
         self.revision += 1;
@@ -1613,7 +1814,17 @@ impl Connection {
                 } else {
                     None
                 };
-                next.save(&self.dirs.settings())?;
+                let removed = self.background;
+                if removed {
+                    self.control(Verb::Remove)?;
+                    self.background = false;
+                }
+                if let Err(e) = next.save(&self.dirs.settings()) {
+                    if removed {
+                        self.connect();
+                    }
+                    return Err(e);
+                }
                 self.stop_core();
                 self.gone = None;
                 self.revision += 1;
@@ -1809,6 +2020,7 @@ impl Connection {
                 adopt: self.settings.core_path.clone(),
                 detail: Some(BUSY.into()),
                 stop_reason: None,
+                background: self.background,
             })
         } else if self.settings.mode == Some(Mode::Managed) {
             let selected = Store::state_in(&self.dirs.cores)
@@ -1823,6 +2035,7 @@ impl Connection {
                     adopt,
                     detail: Some(detail),
                     stop_reason: None,
+                    background: self.background,
                 }
             } else {
                 match self.managed.as_ref() {
@@ -1834,6 +2047,7 @@ impl Connection {
                             adopt,
                             detail: None,
                             stop_reason: None,
+                            background: false,
                         },
                         Some(why) => CoreView {
                             state: "stopped",
@@ -1842,7 +2056,17 @@ impl Connection {
                             adopt,
                             detail: Some(why),
                             stop_reason: None,
+                            background: false,
                         },
+                    },
+                    None if self.background && self.client.is_some() => CoreView {
+                        state: "running",
+                        pid: None,
+                        version: self.running.clone(),
+                        adopt,
+                        detail: None,
+                        stop_reason: None,
+                        background: true,
                     },
                     None if selected.is_none() => CoreView {
                         state: "missing",
@@ -1851,6 +2075,7 @@ impl Connection {
                         adopt,
                         detail: Some(self.error.clone().unwrap_or_else(|| MISSING.into())),
                         stop_reason: None,
+                        background: self.background,
                     },
                     None => CoreView {
                         state: "stopped",
@@ -1863,6 +2088,7 @@ impl Connection {
                         } else {
                             "not_started"
                         }),
+                        background: self.background,
                     },
                 }
             })
@@ -2155,12 +2381,73 @@ fn ready(core: &ManagedCore, expected: Option<&str>) -> Result<(), String> {
         .map_err(|e| format!("core said it listens on {}: {e}", core.base()))?;
     crate::managed::owns_listener(core, &base)?;
     let client = Client::for_core(&base, core)?;
+    reports(&client, core.key(), expected, || core.exited())
+}
+
+fn ready_background(
+    base: &str,
+    key: &str,
+    pid: Option<u32>,
+    expected: Option<&str>,
+) -> Result<Client, String> {
+    let base =
+        local_origin(base).map_err(|e| format!("the core's config listens on {base}: {e}"))?;
+    #[cfg(target_os = "linux")]
+    {
+        let pid = pid.ok_or("pluxy's background service has no process running")?;
+        if !crate::managed::listens_alone(pid, &base)? {
+            return Err(format!(
+                "pluxy's background service is not the one listening on {base}"
+            ));
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = pid;
+    let client = Client::new(&base, None);
+    reports(&client, key, expected, || None)?;
+    Ok(client)
+}
+
+fn service_status(
+    service: &Runner,
+    store: &Store,
+    config: &Path,
+) -> Result<(String, background::Status), String> {
+    let st = store.state()?;
+    let id = [st.selected, st.previous]
+        .into_iter()
+        .flatten()
+        .find(|v| store.installed(v))
+        .ok_or(background::NOTHING_INSTALLED)?;
+    let program = store.program(&id)?;
+    let name = store.folder(&id).join(cores::PROGRAM);
+    background::service_call(service, &program, &name, Verb::Status, config)
+        .map(|s| (id, s))
+        .map_err(|f| f.message)
+}
+
+fn released(held: Option<std::sync::Weak<std::net::TcpListener>>) {
+    let Some(held) = held else {
+        return;
+    };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while held.strong_count() > 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn reports(
+    client: &Client,
+    key: &str,
+    expected: Option<&str>,
+    exited: impl Fn() -> Option<String>,
+) -> Result<(), String> {
     let deadline = Instant::now() + READY_TIMEOUT;
     loop {
-        if let Some(why) = core.exited() {
+        if let Some(why) = exited() {
             return Err(why);
         }
-        let r = client.call(core.key(), "GET", "/status", None);
+        let r = client.call(key, "GET", "/status", None);
         match r.status {
             200 => {
                 let got = r.body.as_ref().and_then(|b| b["version"].as_str());
@@ -4407,3 +4694,7 @@ mod shown_path_tests {
         );
     }
 }
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "background_tests.rs"]
+mod background_tests;

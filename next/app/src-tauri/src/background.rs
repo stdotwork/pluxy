@@ -1,0 +1,329 @@
+use serde::{Deserialize, Serialize};
+use std::ffi::OsStr;
+use std::fs::File;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+pub const SUPPORTED: bool = cfg!(target_os = "linux");
+
+pub const LOGS: &str = "journalctl --user -u pluxy.service";
+
+pub const UNSUPPORTED: &str =
+    "Keeping pluxy running with the app closed works on Linux only for now.";
+
+pub const NOTHING_INSTALLED: &str = "Install a version of pluxy first.";
+
+pub struct Ran {
+    pub code: Option<i32>,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+}
+
+pub type Runner = Arc<dyn Fn(&File, &Path, &[&OsStr]) -> Result<Ran, String> + Send + Sync>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verb {
+    Status,
+    Install,
+    Stop,
+    Restart,
+    Remove,
+}
+
+impl Verb {
+    pub fn word(self) -> &'static str {
+        match self {
+            Verb::Status => "status",
+            Verb::Install => "install",
+            Verb::Stop => "stop",
+            Verb::Restart => "restart",
+            Verb::Remove => "remove",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct Status {
+    pub installed: bool,
+    #[serde(default)]
+    pub config: Option<PathBuf>,
+    #[serde(default)]
+    pub program: Option<PathBuf>,
+    #[serde(default)]
+    pub state: String,
+    #[serde(default)]
+    pub pid: Option<u32>,
+    #[serde(default)]
+    pub answering: bool,
+}
+
+impl Status {
+    pub fn runs(&self, config: &Path) -> bool {
+        self.installed && self.config.as_deref().is_some_and(|c| same_file(c, config))
+    }
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    a == b
+        || matches!(
+            (std::fs::canonicalize(a), std::fs::canonicalize(b)),
+            (Ok(x), Ok(y)) if x == y
+        )
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Failure {
+    pub code: Option<i32>,
+    pub message: String,
+}
+
+pub fn service_call(
+    run: &Runner,
+    program: &File,
+    name: &Path,
+    verb: Verb,
+    config: &Path,
+) -> Result<Status, Failure> {
+    let args = [
+        OsStr::new("service"),
+        OsStr::new(verb.word()),
+        OsStr::new("--config"),
+        config.as_os_str(),
+        OsStr::new("--json"),
+    ];
+    let ran = run(program, name, &args).map_err(|message| Failure {
+        code: None,
+        message,
+    })?;
+    service_reply(verb, ran)
+}
+
+pub fn service_reply(verb: Verb, ran: Ran) -> Result<Status, Failure> {
+    let status = serde_json::from_slice::<Status>(&ran.stdout).ok();
+    match (ran.code, status) {
+        (Some(0), Some(s)) => Ok(s),
+        (Some(3 | 5), Some(s)) if verb == Verb::Status => Ok(s),
+        (code, _) => Err(Failure {
+            code,
+            message: said(verb, code, &ran.stderr),
+        }),
+    }
+}
+
+fn said(verb: Verb, code: Option<i32>, stderr: &[u8]) -> String {
+    #[derive(Deserialize)]
+    struct Said {
+        error: Message,
+    }
+    #[derive(Deserialize)]
+    struct Message {
+        message: String,
+    }
+    if let Ok(s) = serde_json::from_slice::<Said>(stderr) {
+        return s.error.message;
+    }
+    let text = String::from_utf8_lossy(stderr);
+    let text = text.trim();
+    if code == Some(2) && text.contains("unknown command") {
+        return "This version of pluxy cannot run in the background: switch to a newer one first."
+            .into();
+    }
+    let first = text.lines().next().unwrap_or("").trim();
+    let first = first.strip_prefix("pluxy: ").unwrap_or(first);
+    if !first.is_empty() {
+        return first.to_string();
+    }
+    match code {
+        Some(c) => format!("pluxy service {} ended with exit code {c}", verb.word()),
+        None => format!("pluxy service {} was stopped by a signal", verb.word()),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum View {
+    Hidden,
+    Unavailable { reason: String },
+    Off,
+    On { logs: &'static str },
+}
+
+pub fn view_of(status: Result<Status, String>, config: &Path) -> View {
+    match status {
+        Ok(s) if s.runs(config) => View::On { logs: LOGS },
+        Ok(Status {
+            installed: true,
+            config: other,
+            ..
+        }) => View::Unavailable {
+            reason: format!(
+                "Another pluxy already runs in the background on this computer{}. Only one can: remove that one first (pluxy service remove).",
+                other
+                    .map(|c| format!(", with the config {}", c.display()))
+                    .unwrap_or_default()
+            ),
+        },
+        Ok(_) => View::Off,
+        Err(reason) => View::Unavailable { reason },
+    }
+}
+
+#[cfg(test)]
+pub fn runner() -> Runner {
+    Arc::new(|_, _, _| {
+        Ok(Ran {
+            code: Some(5),
+            stdout: br#"{"installed":false,"unit":"","state":"not-installed","restarts":0,"enabled":false,"starts_at_boot":false,"answering":false}"#.to_vec(),
+            stderr: Vec::new(),
+        })
+    })
+}
+
+#[cfg(all(not(test), unix))]
+pub fn runner() -> Runner {
+    Arc::new(crate::managed::run_core)
+}
+
+#[cfg(all(not(test), not(unix)))]
+pub fn runner() -> Runner {
+    Arc::new(|_, _, _| Err(UNSUPPORTED.into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ran(code: i32, stdout: &str, stderr: &str) -> Ran {
+        Ran {
+            code: Some(code),
+            stdout: stdout.as_bytes().to_vec(),
+            stderr: stderr.as_bytes().to_vec(),
+        }
+    }
+
+    const RUNNING: &str = r#"{"installed":true,"unit":"/home/a/.config/systemd/user/pluxy.service","program":"/home/a/.local/share/pluxy/cores/versions/0.4.0/pluxy","config":"/home/a/.config/pluxy/core/config.json","state":"active","detail":"running","pid":4321,"since":"2026-11-30T10:00:00.123456789+01:00","restarts":2,"enabled":true,"starts_at_boot":true,"url":"http://127.0.0.1:8400","answering":true,"logs":"/home/a/.config/pluxy/core/logs"}
+"#;
+
+    #[test]
+    fn the_status_object_pluxy_prints_is_read() {
+        let s = service_reply(Verb::Status, ran(0, RUNNING, "")).unwrap();
+        assert_eq!(
+            s,
+            Status {
+                installed: true,
+                config: Some("/home/a/.config/pluxy/core/config.json".into()),
+                program: Some("/home/a/.local/share/pluxy/cores/versions/0.4.0/pluxy".into()),
+                state: "active".into(),
+                pid: Some(4321),
+                answering: true,
+            }
+        );
+        assert!(s.runs(Path::new("/home/a/.config/pluxy/core/config.json")));
+        assert!(!s.runs(Path::new("/home/a/.pluxy/config.json")));
+        let none = service_reply(
+            Verb::Status,
+            ran(
+                5,
+                r#"{"installed":false,"unit":"/u","state":"not-installed","restarts":0,"enabled":false,"starts_at_boot":false,"answering":false}"#,
+                r#"{"error":{"code":"not_found","message":"pluxy's background service is not installed"}}"#,
+            ),
+        )
+        .unwrap();
+        assert!(!none.installed);
+        assert!(!none.runs(Path::new("/u")));
+        let down = service_reply(
+            Verb::Status,
+            ran(
+                3,
+                &RUNNING.replace("\"answering\":true", "\"answering\":false"),
+                "{\"error\":{\"code\":\"failed\",\"message\":\"down\"}}",
+            ),
+        )
+        .unwrap();
+        assert!(down.installed && !down.answering);
+    }
+
+    #[test]
+    fn a_failed_command_says_what_pluxy_said() {
+        let refused = service_reply(
+            Verb::Install,
+            ran(
+                1,
+                "",
+                "{\"error\":{\"code\":\"failed\",\"message\":\"127.0.0.1:8400 is in use by another program\"}}\n",
+            ),
+        )
+        .unwrap_err();
+        assert_eq!(
+            refused,
+            Failure {
+                code: Some(1),
+                message: "127.0.0.1:8400 is in use by another program".into()
+            }
+        );
+        let down = service_reply(Verb::Install, ran(3, RUNNING, "{\"error\":{\"code\":\"failed\",\"message\":\"pluxy's service is failed: core stopped\"}}")).unwrap_err();
+        assert_eq!(down.message, "pluxy's service is failed: core stopped");
+        let not_installed = service_reply(Verb::Stop, ran(5, "", "{\"error\":{\"code\":\"not_found\",\"message\":\"pluxy's background service is not installed (pluxy service install sets it up)\"}}")).unwrap_err();
+        assert_eq!(not_installed.code, Some(5));
+        let old = service_reply(
+            Verb::Status,
+            ran(
+                2,
+                "",
+                "pluxy: unknown command \"service\"\nusage: pluxy [command]\n  serve ...\n",
+            ),
+        )
+        .unwrap_err();
+        assert_eq!(
+            old.message,
+            "This version of pluxy cannot run in the background: switch to a newer one first."
+        );
+        assert_eq!(
+            service_reply(Verb::Remove, ran(1, "", "pluxy: something broke\nmore\n"))
+                .unwrap_err()
+                .message,
+            "something broke"
+        );
+        assert_eq!(
+            service_reply(Verb::Restart, ran(7, "", ""))
+                .unwrap_err()
+                .message,
+            "pluxy service restart ended with exit code 7"
+        );
+        assert_eq!(
+            service_reply(Verb::Install, ran(0, "not json", ""))
+                .unwrap_err()
+                .message,
+            "pluxy service install ended with exit code 0"
+        );
+    }
+
+    #[test]
+    fn the_row_follows_what_systemd_says_about_the_apps_config() {
+        let ours = Path::new("/home/a/.config/pluxy/core/config.json");
+        let running = service_reply(Verb::Status, ran(0, RUNNING, "")).unwrap();
+        assert_eq!(view_of(Ok(running.clone()), ours), View::On { logs: LOGS });
+        let elsewhere = view_of(Ok(running), Path::new("/home/a/.pluxy/config.json"));
+        assert_eq!(
+            elsewhere,
+            View::Unavailable {
+                reason: "Another pluxy already runs in the background on this computer, with the config /home/a/.config/pluxy/core/config.json. Only one can: remove that one first (pluxy service remove).".into()
+            }
+        );
+        assert_eq!(view_of(Ok(Status::default()), ours), View::Off);
+        assert_eq!(
+            view_of(Err("no systemd".into()), ours),
+            View::Unavailable {
+                reason: "no systemd".into()
+            }
+        );
+        assert_eq!(
+            serde_json::to_value(View::On { logs: LOGS }).unwrap(),
+            serde_json::json!({"state": "on", "logs": "journalctl --user -u pluxy.service"})
+        );
+        assert_eq!(
+            serde_json::to_value(View::Hidden).unwrap(),
+            serde_json::json!({"state": "hidden"})
+        );
+    }
+}

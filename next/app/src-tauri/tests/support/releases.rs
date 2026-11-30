@@ -7,6 +7,32 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+const NOT_INSTALLED: &[u8] = br#"{"installed":false,"unit":"","state":"not-installed","restarts":0,"enabled":false,"starts_at_boot":false,"answering":false}"#;
+
+pub fn no_service() -> pluxy_app::background::Runner {
+    std::sync::Arc::new(|_: &std::fs::File, _: &Path, _: &[&std::ffi::OsStr]| {
+        Ok(pluxy_app::background::Ran {
+            code: Some(5),
+            stdout: NOT_INSTALLED.to_vec(),
+            stderr: Vec::new(),
+        })
+    })
+}
+
+pub fn open_conn(
+    dirs: pluxy_app::conn::Dirs,
+    on_exit: Option<pluxy_app::managed::OnExit>,
+) -> pluxy_app::conn::Connection {
+    pluxy_app::conn::Connection::open_with_service(dirs, on_exit, true, None, no_service())
+}
+
+pub fn open_conn_bundled(
+    dirs: pluxy_app::conn::Dirs,
+    bundled: pluxy_app::bundled_core::Bundled,
+) -> pluxy_app::conn::Connection {
+    pluxy_app::conn::Connection::open_with_service(dirs, None, true, Some(bundled), no_service())
+}
+
 pub fn next_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }

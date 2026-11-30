@@ -381,7 +381,12 @@ export function Shell(props: {
   );
   const [gate, setGate] = useState<{ answered: boolean; first?: boolean }>({ answered: false });
   const [gateLate, setGateLate] = useState(false);
-  const [hash, setHash] = useState(() => location.hash);
+  const [hash, setShownHash] = useState(() => location.hash);
+  const focusedAtMove = useRef<Element | null>(null);
+  const setHash = useCallback((next: string) => {
+    focusedAtMove.current = document.activeElement;
+    setShownHash(next);
+  }, []);
   const setupFirstRun = useCallback((first: boolean) => {
     setGate((g) => (g.answered && g.first === first ? g : { answered: true, first }));
     setHash(location.hash);
@@ -500,7 +505,9 @@ export function Shell(props: {
     shownKey.current = key;
     shownPage.current = pageId;
     if (!signedIn || first || !changed) return;
-    if (moved) {
+    const at = document.activeElement;
+    const placed = at !== null && at !== document.body && at !== focusedAtMove.current && at.isConnected;
+    if (moved && !placed) {
       const root = rootRef.current;
       const heading =
         root?.querySelector<HTMLElement>('[data-part="settings"] h1') ??
