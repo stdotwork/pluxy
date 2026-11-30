@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { accountRow, goTo, openPanel, pageTitle, signIn, useCore } from "./support";
+import { accountRow, callsInFlight, goTo, openPanel, pageTitle, settled, signIn, useCore } from "./support";
 
 const core = useCore();
 const MIN = 24;
@@ -106,11 +106,12 @@ const PAGES = [
 
 for (const name of PAGES) {
   test(`the controls on ${name} are at least ${MIN}x${MIN} to hit`, async ({ page }) => {
+    const inFlight = callsInFlight(page);
     await openPanel(page, core);
     await signIn(page, core);
     await goTo(page, name);
     await expect(pageTitle(page)).toBeVisible();
-    await page.waitForLoadState("networkidle");
+    await settled(inFlight);
     if (name === "Accounts") {
       await expect(accountRow(page, "target-a")).toBeVisible();
       await expectLargeEnough(page);
@@ -123,7 +124,7 @@ for (const name of PAGES) {
     for (let i = 1; i < (await tabs.count()); i++) {
       await tabs.nth(i).click();
       await expect(tabs.nth(i)).toHaveAttribute("aria-selected", "true");
-      await page.waitForLoadState("networkidle");
+      await settled(inFlight);
       await expectLargeEnough(page);
     }
   });
