@@ -57,6 +57,7 @@ export function browserHost(options?: { heard?: (answered: boolean) => void }): 
   }
   window.addEventListener("storage", (event) => {
     if (remember && event.storageArea === local && event.key === KEY && event.newValue) {
+      if (event.newValue !== rejectedKey) rejectedKey = undefined;
       useKey(event.newValue);
     }
   });

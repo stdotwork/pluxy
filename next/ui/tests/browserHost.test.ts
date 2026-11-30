@@ -300,6 +300,18 @@ test("a call that succeeds with an adopted key lets sign-out remove it", async (
   expect(local.getItem("pluxy.key")).toBeNull();
 });
 
+test("signing out right after adopting another tab's key removes that key", async () => {
+  const local = new MemoryStorage();
+  local.setItem("pluxy.key", "A");
+  const { host, window } = tab(local);
+  globalThis.fetch = (async () => response(401)) as unknown as typeof fetch;
+  expect((await host.call("GET", "/status")).status).toBe(401);
+  local.setItem("pluxy.key", "B");
+  storageEvent(window, local, "A", "B");
+  host.signOut();
+  expect(local.getItem("pluxy.key")).toBeNull();
+});
+
 test("stopping a stream that waits for a new key reports nothing", async () => {
   const local = new MemoryStorage();
   local.setItem("pluxy.key", "old");
