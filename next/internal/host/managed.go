@@ -119,6 +119,7 @@ type Managed struct {
 	generation  uint64
 	opts        Options
 	logf        func(format string, args ...any)
+	clock       func() time.Time
 
 	mu        sync.Mutex
 	policy    Policy
@@ -351,7 +352,7 @@ func (g *Managed) ensure(ctx context.Context) (*Extension, *llm.Error) {
 			g.mu.Unlock()
 			return nil, g.unavailable("this generation has stopped")
 		case g.state == StateQuarantined:
-			wait := max(time.Until(g.retryAt), 0)
+			wait := max(g.retryAt.Sub(g.now()), 0)
 			e := g.unavailable("quarantined after repeated crashes (last: %s); core tries to start it again in %s, and a config reload starts it now",
 				g.lastErr, wait.Round(time.Millisecond))
 			e.RetryAfterMS = wait.Milliseconds() + 1
@@ -366,8 +367,8 @@ func (g *Managed) ensure(ctx context.Context) (*Extension, *llm.Error) {
 			case <-ctx.Done():
 				return nil, &llm.Error{Code: llm.CodeCancelled, Message: "the request was cancelled"}
 			}
-		case g.state == StateCrashed && time.Now().Before(g.retryAt):
-			wait := time.Until(g.retryAt)
+		case g.state == StateCrashed && g.now().Before(g.retryAt):
+			wait := g.retryAt.Sub(g.now())
 			e := g.unavailable("crashed (%s); restarting in %s", g.lastErr, wait.Round(time.Millisecond))
 			e.RetryAfterMS = wait.Milliseconds() + 1
 			g.mu.Unlock()
@@ -438,8 +439,15 @@ func (g *Managed) start(restart, probe bool) bool {
 	return true
 }
 
+func (g *Managed) now() time.Time {
+	if g.clock != nil {
+		return g.clock()
+	}
+	return time.Now()
+}
+
 func (g *Managed) running(ext *Extension, restart bool) {
-	g.ext, g.state, g.startedAt = ext, StateActive, time.Now()
+	g.ext, g.state, g.startedAt = ext, StateActive, g.now()
 	if g.draining {
 		g.state = StateDraining
 	}
@@ -464,11 +472,11 @@ func (g *Managed) exited(ext *Extension) {
 	if err := ext.ExitError(); err != nil {
 		reason = "exited: " + err.Error()
 	}
-	g.crashed(reason, time.Since(g.startedAt))
+	g.crashed(reason, g.now().Sub(g.startedAt))
 }
 
 func (g *Managed) crashed(reason string, ran time.Duration) {
-	now := time.Now()
+	now := g.now()
 	if ran >= g.policy.StableAfter {
 		g.ranStable()
 	}
@@ -544,7 +552,7 @@ func (g *Managed) idleStop(seq uint64) {
 	}
 	ext := g.ext
 	g.ext, g.state = nil, StateIdle
-	if time.Since(g.startedAt) >= g.policy.StableAfter {
+	if g.now().Sub(g.startedAt) >= g.policy.StableAfter {
 		g.ranStable()
 	}
 	g.stopping[ext] = true
@@ -653,7 +661,7 @@ type Status struct {
 func (g *Managed) Status() Status {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.forgetOldCrashes(time.Now())
+	g.forgetOldCrashes(g.now())
 	s := Status{ID: g.manifest.ID, Version: g.manifest.Version, Generation: g.generation, State: g.state,
 		Restarts: g.restarts, Crashes: len(g.crashes), LastError: g.lastErr, ActiveRequests: g.calls}
 	if g.ext != nil {
