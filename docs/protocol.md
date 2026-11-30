@@ -275,11 +275,12 @@ still overflow a frame.
 An extension does not send a frame that would overflow: it sends a small `error` in its place.
 The Go SDK does this, with code `internal` and a message that names the frame's type and size, for
 every frame of a reply (an event, the `native` piece of a body held back until `finish`, and a
-`diagnostic`) and for the frames of a login (`login.prompt` and `login.done`). The `error` ends the
-reply or the login, the handler's call gets the same error back, and the connection stays usable,
-so a session goes on to its next turn. An `alive` frame is too small to overflow. The one-frame
-results of `refresh`, `models`, `check` and `quota` are not covered: the SDK sends nothing in place
-of one that would overflow, and closes the connection.
+`diagnostic`), for the frames of a login (`login.prompt` and `login.done`), and for the results of
+`refresh`, `models`, `check` and `quota`. The `error` ends the reply, the login or the call, and the
+connection stays usable, so a session goes on to its next turn. A handler whose own write
+overflowed (an event it sends, a prompt) gets the same error back, and later writes of that reply
+or login fail; a frame the SDK writes after the handler has returned (`login.done`, a
+result) is replaced by the `error` alone. An `alive` frame is too small to overflow.
 Unknown JSON fields must be ignored, so later versions can add fields.
 
 ## Calls
@@ -1485,9 +1486,11 @@ be interrupted ignores it.
 An interrupt that arrives after the turn's terminal event has been written (the turn ended as
 core sent it) targets no running turn, and the extension ignores it. The Go SDK passes every other
 interrupt, including one that arrives while the terminal event is being written, to the session's
-`Interrupt`, once each and in the order core sent them, while the turn's `Turn` runs. It keeps
+`Interrupt`, once each and in the order core sent them, while the turn's `Turn` runs. Interrupts
+still waiting when `Turn` returns target a response that has ended, and are dropped. It keeps
 reading the connection while interrupts wait, so it sees core close it; more than 16 MiB of
-waiting interrupts ends the session.
+waiting interrupts ends the session, and so does an `Interrupt` call still running 10 seconds after
+its turn's `Turn` returned.
 
 ### Ending a session
 
