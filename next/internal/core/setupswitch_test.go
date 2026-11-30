@@ -1980,3 +1980,48 @@ func TestSwitchBackStartsEasyCLIProxyAPIsCoreItself(t *testing.T) {
 		t.Errorf("start step %+v (all: %v)", s, stepStatuses(rep))
 	}
 }
+
+func TestSwitchBackStartsTheUserServiceAtLoginAgainWhenCLIProxyAPIAlreadyRuns(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	writeTestFile(t, filepath.Join(e.home, ".config", "systemd", "user", "cliproxyapi.service"),
+		"[Service]\nExecStart="+filepath.Join(e.cpaDir, "cli-proxy-api")+" -config "+e.cpaConfig+"\n")
+	e.switchWith(4242)
+	e.runner(4343)
+	rep := e.mustSwitchBack()
+	want := cpaStart{Unit: "cliproxyapi.service", WasEnabled: true, Idle: true}
+	if len(e.ctl.started) != 1 || !equalStart(e.ctl.started[0], want) || !e.ctl.started[0].Idle {
+		t.Errorf("started %+v, want only %+v", e.ctl.started, want)
+	}
+	if s := stepOf(rep, "start CLIProxyAPI"); s == nil || s.Status != management.SwitchStepSkipped || !strings.Contains(s.Detail, "starts at login again") {
+		t.Errorf("start step %+v", s)
+	}
+}
+
+func TestSwitchTurnsOnAnAccountWhoseAuthFileCLIProxyAPIWroteAsItStopped(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	e.switchWith(4242)
+	e.mustSwitchBack()
+	path := filepath.Join(e.authDir, "claude-a.json")
+	saved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	e.runner(4343)
+	e.ctl.afterStop = func(*cpa.Runner) {
+		e.removeProcess(4343)
+		writeTestFile(t, path, string(saved))
+	}
+	rep := e.mustSwitch()
+	if accountByID(t, e, "claude-a") {
+		t.Errorf("claude-a stayed off although its auth file holds its sign-in again")
+	}
+	if s := stepOf(rep, "turn the shared accounts on again"); s == nil || s.Status != management.SwitchStepDone || !strings.Contains(s.Detail, "claude-a") {
+		t.Errorf("steps %v", stepStatuses(rep))
+	}
+	if slices.ContainsFunc(rep.Advice, func(a string) bool { return strings.Contains(a, "stays off") }) {
+		t.Errorf("advice %q still says an account stays off", rep.Advice)
+	}
+}

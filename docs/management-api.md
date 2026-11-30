@@ -552,10 +552,13 @@ into CLIProxyAPI's auth files, keeping each file's other fields and a copy of th
 `state/cpa-switch-backup/`, and leaves alone a file whose sign-in changed since the switch; and
 starts CLIProxyAPI the way it ran and waits up to 15 seconds for it to answer and stay up. A user
 service is started through systemd; a program, EasyCLIProxyAPI's core included, is started again
-with the environment it had, in a systemd scope of its own when a user manager runs, so that it
-keeps running when pluxy stops or its service restarts. EasyCLIProxyAPI shows a core at its own path
-as running and takes it over when the person presses Start or opens the app. A CLIProxyAPI already
-running with that config is left as it is. When it does not, `done` is false and `advice` says to
+with the environment it had (with this session's `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS`;
+a switch recorded before pluxy kept that environment starts it with only the session's basic
+variables, such as `HOME` and `PATH`), in a systemd scope of its own when a user manager runs, so that
+it keeps running when pluxy stops or its service restarts. EasyCLIProxyAPI shows a core at its own
+path as running and takes it over when the person presses Start or opens the app. A CLIProxyAPI
+already running with that config is left as it is, and a user service the switch kept from starting
+at login starts at login again. When it does not, `done` is false and `advice` says to
 start it. When writing an auth file fails, core takes CLIProxyAPI's address back and turns the
 accounts on again, so pluxy keeps its place until the switch back is tried again. A panel loaded over CLIProxyAPI's address loses its connection; `address` is where core answers now.
 409 `conflict` when pluxy has not taken over a setup. Core keeps the switch in

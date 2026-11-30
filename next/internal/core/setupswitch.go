@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -162,15 +163,22 @@ func (r *switchRun) fail(ctx context.Context, what string, err error) management
 
 type switchStep struct {
 	what, detail string
-	skip         bool
+	skip, hidden bool
 	act          func(ctx context.Context, s *switchStep) error
 }
 
 type switchPlan struct {
-	steps   []*switchStep
-	address string
-	advice  []string
-	imp     management.ImportReport
+	steps      []*switchStep
+	address    string
+	linkNotes  []string
+	takeAdvice []string
+	stayOff    []string
+	cpaAdvice  []string
+	imp        management.ImportReport
+}
+
+func (p *switchPlan) advice() []string {
+	return slices.Concat(p.linkNotes, p.takeAdvice, p.stayOff, p.cpaAdvice)
 }
 
 type switchState struct {
@@ -248,6 +256,8 @@ func (c *Core) SwitchFromCPA(ctx context.Context, req management.SwitchRequest) 
 	}
 	for _, s := range plan.steps {
 		switch {
+		case run.dry && s.hidden:
+			continue
 		case s.skip:
 			run.step(s.what, management.SwitchStepSkipped, s.detail)
 			continue
@@ -258,11 +268,13 @@ func (c *Core) SwitchFromCPA(ctx context.Context, req management.SwitchRequest) 
 		if err := s.act(ctx, s); err != nil {
 			return run.fail(ctx, s.what, err), nil
 		}
-		status := management.SwitchStepDone
-		if s.skip {
-			status = management.SwitchStepSkipped
+		switch {
+		case s.hidden:
+		case s.skip:
+			run.step(s.what, management.SwitchStepSkipped, s.detail)
+		default:
+			run.step(s.what, management.SwitchStepDone, s.detail)
 		}
-		run.step(s.what, status, s.detail)
 	}
 	if !run.dry {
 		rec := &switchRecord{Format: switchFileFormat, At: time.Now().UTC(), Config: st.setup.Config, AuthDir: st.authDir,
@@ -272,7 +284,7 @@ func (c *Core) SwitchFromCPA(ctx context.Context, req management.SwitchRequest) 
 		}
 		run.rep.Done = true
 	}
-	run.rep.Advice = append(run.rep.Advice, plan.advice...)
+	run.rep.Advice = append(run.rep.Advice, plan.advice()...)
 	return run.rep, nil
 }
 
@@ -290,11 +302,12 @@ func (c *Core) planSwitch(ctx context.Context, run *switchRun, st *switchState) 
 	if err != nil {
 		return nil, &editError{http.StatusConflict, "conflict", "reading CLIProxyAPI's auth folder: " + err.Error()}
 	}
-	p := &switchPlan{imp: imp, address: st.setup.Address, advice: notes}
+	p := &switchPlan{imp: imp, address: st.setup.Address, linkNotes: notes}
 
+	offered := c.registryOffers(ctx)
 	for _, need := range imp.Needs {
 		unused := "no registry of this core offers it, so " + need.Why + " and stay unused"
-		if !c.mayOffer(ctx, need.Pick) {
+		if !offered(need.Pick) {
 			p.steps = append(p.steps, &switchStep{what: "install " + need.Pick, skip: true, detail: unused})
 			continue
 		}
@@ -317,56 +330,77 @@ func (c *Core) planSwitch(ctx context.Context, run *switchRun, st *switchState) 
 			return err
 		}
 		run.rep.Import, s.detail = &got, importCounts(got)
+		const turnOff = "turn off the accounts that share a sign-in with CLIProxyAPI"
+		run.onFail(func(ctx context.Context) {
+			linked := st.linked
+			if linked == nil {
+				var err error
+				if linked, _, err = c.linkLogins(st.authDir, st.known); err != nil {
+					run.step(turnOff, management.SwitchStepFailed, "pluxy could not tell which accounts share a sign-in with CLIProxyAPI, so they stay on: "+err.Error())
+					return
+				}
+			}
+			if off, err := c.turnOffShared(ctx, st.authDir, linkedAccounts(linked)); err != nil {
+				run.step(turnOff, management.SwitchStepFailed, err.Error())
+			} else if len(off) > 0 {
+				run.step(turnOff, management.SwitchStepUndone, strings.Join(off, ", ")+": so pluxy and CLIProxyAPI never renew the same sign-in")
+			}
+		})
 		if st.linked, _, err = c.linkLogins(st.authDir, st.known); err != nil {
 			return fmt.Errorf("finding the accounts that share a sign-in with CLIProxyAPI: %w", err)
 		}
-		accounts := linkedAccounts(st.linked)
-		run.onFail(func(ctx context.Context) {
-			if off, err := c.turnOffShared(ctx, st.authDir, accounts); err != nil {
-				run.step("turn off the accounts that share a sign-in with CLIProxyAPI", management.SwitchStepFailed, err.Error())
-			} else if len(off) > 0 {
-				run.step("turn off the accounts that share a sign-in with CLIProxyAPI", management.SwitchStepUndone,
-					strings.Join(off, ", ")+": so pluxy and CLIProxyAPI never renew the same sign-in")
-			}
-		})
 		return nil
 	}})
 
 	p.steps = append(p.steps, c.planTake(run, p, st))
 
 	on, stayOff := c.sharedToTurnOn(st.known, linked)
-	p.advice = append(p.advice, stayOffNotes(stayOff)...)
-	if len(on) > 0 {
-		p.steps = append(p.steps, &switchStep{what: "turn the shared accounts on again", detail: turnedOnDetail(accountIDs(on)),
+	p.stayOff = stayOffNotes(stayOff)
+	if len(st.known) > 0 {
+		turnOn := &switchStep{what: "turn the shared accounts on again", detail: turnedOnDetail(accountIDs(on)), hidden: len(on) == 0,
 			act: func(ctx context.Context, s *switchStep) error {
-				ids, _, err := c.turnOnShared(ctx, st.authDir, st.known, st.linked)
+				ids, notes, err := c.turnOnShared(ctx, st.authDir, st.known, st.linked)
 				if err != nil {
 					return err
 				}
-				if len(ids) == 0 {
+				p.stayOff = notes
+				switch {
+				case len(ids) > 0:
+					s.hidden, s.skip, s.detail = false, false, turnedOnDetail(ids)
+				case !s.hidden:
 					s.skip, s.detail = true, "no account switching back turned off still shares a sign-in with CLIProxyAPI"
-				} else {
-					s.detail = turnedOnDetail(ids)
 				}
 				return nil
-			}})
+			}}
+		p.steps = append(p.steps, turnOn)
 	}
-	p.advice = append(p.advice, c.switchAdvice(st.setup, st.runner, p.address)...)
+	p.cpaAdvice = c.switchAdvice(st.setup, st.runner, p.address)
 	return p, nil
 }
 
-func (c *Core) mayOffer(ctx context.Context, id string) bool {
+func (c *Core) registryOffers(ctx context.Context) func(id string) bool {
 	in := c.installer(c.Config())
-	for _, r := range in.Registries {
-		ix, err := packages.ReadIndex(ctx, in.Client, r)
-		if err != nil {
-			return true
+	var indexes []*packages.Index
+	read, unreadable := false, false
+	return func(id string) bool {
+		if !read {
+			read = true
+			for _, r := range in.Registries {
+				ix, err := packages.ReadIndex(ctx, in.Client, r)
+				if err != nil {
+					unreadable = true
+					continue
+				}
+				indexes = append(indexes, ix)
+			}
 		}
-		if _, ok := ix.Packages[id]; ok {
-			return true
+		for _, ix := range indexes {
+			if _, ok := ix.Packages[id]; ok {
+				return true
+			}
 		}
+		return unreadable
 	}
-	return false
 }
 
 func turnedOnDetail(ids []string) string {
@@ -434,7 +468,7 @@ func (c *Core) planTake(run *switchRun, p *switchPlan, st *switchState) *switchS
 	}
 	if held := c.boundOnPort(addr); held != "" {
 		p.address = st.before
-		p.advice = append(p.advice, "CLIProxyAPI answered on "+displayAddress(addr)+"; pluxy answers on "+st.before+", so tools on this computer keep working. For tools on other computers, set \"listen\": \""+addr+"\" in pluxy's config file and restart pluxy.")
+		p.takeAdvice = append(p.takeAdvice, "CLIProxyAPI answered on "+displayAddress(addr)+"; pluxy answers on "+st.before+", so tools on this computer keep working. For tools on other computers, set \"listen\": \""+addr+"\" in pluxy's config file and restart pluxy.")
 		return &switchStep{what: take, skip: true, detail: "pluxy already answers on port " + portOf(held) + " of " + displayAddress(held)}
 	}
 	return &switchStep{what: take, detail: "where CLIProxyAPI answered, so tools set up for it reach pluxy", act: func(ctx context.Context, _ *switchStep) error {
@@ -547,7 +581,7 @@ func (c *Core) SwitchBack(ctx context.Context, req management.SwitchBackRequest)
 		run.step("start CLIProxyAPI", management.SwitchStepSkipped, "it was not running when pluxy took over")
 	case req.DryRun:
 		if rs := cpa.Runners(c.cpaEnvironment(), rec.Config); len(rs) > 0 {
-			run.step("start CLIProxyAPI", management.SwitchStepSkipped, fmt.Sprintf("it already runs (PID %d)", rs[0].PID))
+			run.step("start CLIProxyAPI", management.SwitchStepSkipped, alreadyRuns(rs[0].PID, *rec.CPA))
 		} else {
 			run.step("start CLIProxyAPI", management.SwitchStepWould, describeStart(*rec.CPA))
 		}
@@ -557,7 +591,7 @@ func (c *Core) SwitchBack(ctx context.Context, req management.SwitchBackRequest)
 			run.step("start CLIProxyAPI", management.SwitchStepFailed, err.Error())
 			run.rep.Advice = append(run.rep.Advice, "pluxy left "+displayAddress(rec.Address)+" and the shared sign-ins to CLIProxyAPI, but CLIProxyAPI did not start: start "+describeStart(*rec.CPA)+" yourself.")
 		} else if pid != 0 {
-			run.step("start CLIProxyAPI", management.SwitchStepSkipped, fmt.Sprintf("it already runs (PID %d)", pid))
+			run.step("start CLIProxyAPI", management.SwitchStepSkipped, alreadyRuns(pid, *rec.CPA))
 		} else {
 			run.step("start CLIProxyAPI", management.SwitchStepDone, describeStart(*rec.CPA))
 		}
@@ -638,9 +672,20 @@ func (c *Core) moveBack(ctx context.Context, rec *switchRecord, to string) error
 
 func (c *Core) startCPA(ctx context.Context, s cpaStart, config, addr string) (running int, err error) {
 	if rs := cpa.Runners(c.cpaEnvironment(), config); len(rs) > 0 {
+		if s.Unit != "" && s.WasEnabled {
+			return rs[0].PID, c.cpaCtl.start(ctx, cpaStart{Unit: s.Unit, WasEnabled: true, Idle: true}, LogsDir(c.opts.ConfigPath), addr)
+		}
 		return rs[0].PID, nil
 	}
 	return 0, c.cpaCtl.start(ctx, s, LogsDir(c.opts.ConfigPath), addr)
+}
+
+func alreadyRuns(pid int, s cpaStart) string {
+	out := fmt.Sprintf("it already runs (PID %d)", pid)
+	if s.Unit != "" && s.WasEnabled {
+		out += "; the user service " + s.Unit + " starts at login again"
+	}
+	return out
 }
 
 func (c *Core) startCPAAgain(ctx context.Context, run *switchRun, s cpaStart, config, addr string) {
@@ -650,7 +695,7 @@ func (c *Core) startCPAAgain(ctx context.Context, run *switchRun, s cpaStart, co
 	case err != nil:
 		run.step(what, management.SwitchStepFailed, err.Error())
 	case pid != 0:
-		run.step(what, management.SwitchStepSkipped, fmt.Sprintf("it already runs (PID %d)", pid))
+		run.step(what, management.SwitchStepSkipped, alreadyRuns(pid, s))
 	default:
 		run.step(what, management.SwitchStepUndone, describeStart(s))
 	}
