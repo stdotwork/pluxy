@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { accountRow, goTo, openPanel, signIn, useCore } from "./support";
+import { accountRow, goTo, openPanel, pageTitle, signIn, useCore } from "./support";
 
 const core = useCore();
 const MIN = 24;
@@ -40,7 +40,7 @@ async function measure(page: Page): Promise<{ controls: number; small: string[] 
     let controls = 0;
     const selector = 'a[href], button, input:not([type="hidden"]), select, textarea, [role="tab"], summary';
     for (const el of document.querySelectorAll<HTMLElement>(selector)) {
-      if (el.closest(".skip-link") || (el as HTMLButtonElement).disabled) continue;
+      if (el.closest(".skip-link, [inert]") || (el as HTMLButtonElement).disabled) continue;
       const style = getComputedStyle(el);
       if (style.visibility === "hidden" || style.display === "none") continue;
       if (el.tagName !== "SUMMARY" && el.closest("details:not([open])")) continue;
@@ -109,7 +109,7 @@ for (const name of PAGES) {
     await openPanel(page, core);
     await signIn(page, core);
     await goTo(page, name);
-    await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+    await expect(pageTitle(page)).toBeVisible();
     await page.waitForLoadState("networkidle");
     if (name === "Accounts") {
       await expect(accountRow(page, "target-a")).toBeVisible();

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page, test } from "@playwright/test";
 import type { Account } from "../kit/api/accounts";
-import { accountRow, goTo, openPanel, pageTitle, signIn, useCore } from "./support";
+import { accountRow, closeSettings, goTo, openPanel, pageTitle, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -76,6 +76,7 @@ async function hideNames(page: Page, on: boolean) {
   const hide = page.getByRole("switch", { name: "Hide names" });
   if (on) await hide.check();
   else await hide.uncheck();
+  await closeSettings(page);
 }
 
 const names = (page: Page) =>
@@ -246,12 +247,12 @@ test("with names hidden, Requests and Logs say that a saved file holds the real 
   await signIn(page, core);
   const requests = page.getByText("Names are hidden on screen only. The saved file has them.");
   const logs = page.getByText("A download has the log as pluxy wrote it.");
-  await page.goto(`${core.base}/panel/#/usage`);
+  await page.goto(`${core.base}/panel/#/requests`);
   const save = page.getByRole("button", { name: "Save as spreadsheet", exact: true });
   await expect(save).toBeVisible();
   await expect(requests).toHaveCount(0);
   await hideNames(page, true);
-  await page.goto(`${core.base}/panel/#/usage`);
+  await page.goto(`${core.base}/panel/#/requests`);
   await expect(requests).toHaveCount(0);
   const download = page.waitForEvent("download");
   await save.click();

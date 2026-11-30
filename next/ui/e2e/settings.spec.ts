@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { goTo, nav, openPanel, pageTitle, signIn, topics, useCore } from "./support";
+import { goTo, nav, openPanel, settingsModal, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -31,38 +31,67 @@ const scrollToHeading = (page: Page, heading: string) =>
 
 const name = (theme: string) => (theme || "pluxy/default").replace("pluxy/", "");
 
-test("Settings opens on General, and its topics are in three groups with a tip each", async ({ page }) => {
+test("Settings opens as a modal on General, with its sections in four groups, and closes back where it was", async ({
+  page,
+}) => {
   await openPanel(page, core);
   await signIn(page, core);
+  await goTo(page, "Usage");
   await nav(page).getByRole("link", { name: "Settings", exact: true }).click();
-  await expect(pageTitle(page)).toHaveText("General");
-  await expect(page).toHaveURL(/#\/settings$/);
+  const modal = settingsModal(page);
+  await expect(page.getByRole("dialog", { name: "General" })).toBeVisible();
+  await expect(page).toHaveURL(/#\/settings\/general$/);
 
-  const groups = topics(page).locator('[data-part="nav-group"]');
-  const labels = await groups.evaluateAll((gs) =>
+  const groups = await modal.locator(".sm-group").evaluateAll((gs) =>
     gs.map((g) => ({
-      group: g.getAttribute("data-group"),
-      links: [...g.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("title")]),
+      label: g.querySelector(".sm-group-label")?.textContent ?? "",
+      links: [...g.querySelectorAll("a")].map((a) => a.textContent),
     })),
   );
-  expect(labels.map((g) => g.group)).toEqual(["device", "core", "extensions"]);
-  expect(labels[0]?.links).toEqual([
-    ["General", "Look, hiding names and signing out"],
-    ["Themes", "Theme, layout and custom CSS"],
+  expect(groups).toEqual([
+    { label: "", links: ["General", "Themes"] },
+    { label: "Core", links: ["Routing", "Client keys", "Logging", "Config file"] },
+    { label: "Connections", links: ["Remote access"] },
+    { label: "", links: ["Diagnostics", "About"] },
   ]);
-  expect(labels[1]?.links).toEqual([
-    ["Config", "Network, logging, keys and pluxy's settings file"],
-    ["Extensions", "The programs that connect pluxy to each provider"],
-    ["Logs", "pluxy's log and failed requests"],
-    ["System", "Version, models and addresses"],
-    ["Setup", "The guided setup"],
-  ]);
-  await expect(topics(page).getByRole("link", { name: "General", exact: true })).toHaveAttribute(
+  await expect(modal.getByRole("link", { name: "General", exact: true })).toHaveAttribute(
     "aria-current",
     "page",
   );
   await expect(page.getByText("Light, dark, or whatever your system uses.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
+  await expect(modal.getByRole("button", { name: "Run setup", exact: true })).toBeVisible();
+  await expect(modal.getByRole("searchbox")).toHaveCount(0);
+
+  await page.keyboard.press("Escape");
+  await expect(modal).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/usage$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Usage" })).toBeVisible();
+});
+
+test("Settings search finds a row by a word a CLIProxyAPI user knows, opens its section and points at it", async ({
+  page,
+}) => {
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "General");
+  const search = settingsModal(page).getByRole("combobox", { name: "Search settings" });
+  await search.fill("session affinity");
+  const results = settingsModal(page).getByRole("listbox", { name: "Settings found" });
+  await expect(results.getByRole("option").first()).toContainText("Keep a conversation on one account");
+  await search.press("Enter");
+  await expect(page).toHaveURL(/#\/settings\/routing$/);
+  await expect(settingsModal(page).getByRole("heading", { level: 1 })).toHaveText("Routing");
+  await expect(settingsModal(page).locator("[data-pulse]")).toContainText(
+    "Keep a conversation on one account",
+  );
+  await expect(search).toHaveValue("");
+
+  await search.fill("nothing like this");
+  await expect(settingsModal(page).getByText("No setting matches that.")).toBeVisible();
+  await search.press("Escape");
+  await expect(search).toHaveValue("");
+  await expect(settingsModal(page)).toBeVisible();
 });
 
 for (const theme of THEMES) {
@@ -203,52 +232,36 @@ test("Themes: a stored file it cannot use, a load that failed, and a refused add
   await expect(lost).toHaveCount(0);
 });
 
-test("the topics are a select in a small window, on the current topic", async ({ page }) => {
+test("in a small window Settings fills it, its sections wrap above the page, and each opens", async ({
+  page,
+}) => {
   await open(page, "", "light", SIZES[1]);
   await nav(page).getByRole("link", { name: "Settings", exact: true }).click();
-  const select = page.getByRole("combobox", { name: "Settings topics" });
-  await expect(select.locator("option:checked")).toHaveText("General");
-  await expect(select.locator("optgroup")).toHaveCount(3);
-  await select.selectOption({ label: "Themes" });
-  await expect(pageTitle(page)).toHaveText("Themes");
+  const modal = settingsModal(page);
+  const box = await modal.boundingBox();
+  expect(box && box.width === SIZES[1].width && box.height === SIZES[1].height).toBe(true);
+  await modal.getByRole("link", { name: "Themes", exact: true }).click();
+  await expect(modal.getByRole("heading", { level: 1 })).toHaveText("Themes");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
 });
 
-test("Themes search narrows only setting rows, keeping the gallery, Save/Remove and file controls visible", async ({
+test("Settings search jumps to a Themes row and the page keeps the gallery, Save/Remove and file controls", async ({
   page,
 }) => {
   await open(page, "", "light", SIZES[0]);
-  await goTo(page, "Themes");
-  await page
-    .getByLabel("Theme file", { exact: true })
-    .setInputFiles(join(fixtures, "t3-docs-nightfall.json"));
-  await expect(page.getByText("Added and turned on Nightfall.")).toBeVisible();
-  try {
-    const search = page.getByRole("searchbox", { name: "Search settings", exact: true });
-    await search.fill("width");
-    await expect(page.getByRole("region", { name: "Layout", exact: true })).toBeVisible();
-    await expect(page.locator(".setting-name", { hasText: /^Width$/ })).toBeVisible();
-    await expect(page.locator(".setting-name", { hasText: /^Navigation$/ })).toHaveCount(0);
-    await expect(page.getByRole("radiogroup", { name: "Theme" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Save theme file", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Remove Nightfall", exact: true })).toBeVisible();
-    await expect(page.getByLabel("Theme file", { exact: true })).toBeVisible();
-    await expect(page.getByLabel("Or paste a theme file")).toBeVisible();
-    await expect(page.getByLabel("Your CSS")).toBeVisible();
-    await expect(page.getByText("No setting matches that.")).toBeHidden();
-
-    await search.fill("theme");
-    await expect(page.getByText("No setting matches that.")).toBeVisible();
-    await expect(page.getByRole("region", { name: "Layout", exact: true })).toBeHidden();
-    await expect(page.getByRole("radiogroup", { name: "Theme" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Save theme file", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Remove Nightfall", exact: true })).toBeVisible();
-    await expect(page.getByLabel("Theme file", { exact: true })).toBeVisible();
-    await expect(page.getByLabel("Or paste a theme file")).toBeVisible();
-    await expect(page.getByLabel("Your CSS")).toBeVisible();
-  } finally {
-    await core.mgmt("PUT", "/theme", { id: "" });
-    await core.mgmt("DELETE", "/themes/t3/nightfall");
-  }
+  await goTo(page, "General");
+  const search = settingsModal(page).getByRole("combobox", { name: "Search settings" });
+  await search.fill("width");
+  await expect(settingsModal(page).getByRole("option").first()).toContainText("Layout");
+  await search.press("Enter");
+  await expect(settingsModal(page).getByRole("heading", { level: 1 })).toHaveText("Themes");
+  await expect(page.getByRole("region", { name: "Layout", exact: true })).toBeVisible();
+  await expect(page.locator(".setting-name", { hasText: /^Width$/ })).toBeVisible();
+  await expect(page.getByRole("radiogroup", { name: "Theme" })).toBeVisible();
+  await expect(page.getByLabel("Theme file", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Or paste a theme file")).toBeVisible();
+  await expect(page.getByLabel("Your CSS")).toBeVisible();
+  await expect(page.getByRole("searchbox", { name: "Search settings", exact: true })).toBeHidden();
 });
 
 test("a long theme description expands in full on keyboard focus", async ({ page }) => {

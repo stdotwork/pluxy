@@ -275,7 +275,7 @@ interface Rect {
 function visibleRect(el: Element): Rect | null {
   const r = el.getBoundingClientRect();
   const view = document.documentElement;
-  const pane = el.closest("[data-part=main]")?.getBoundingClientRect();
+  const pane = el.closest("[data-pane]")?.getBoundingClientRect();
   const x = Math.max(r.left, pane?.left ?? 0, 0);
   const y = Math.max(r.top, pane?.top ?? 0, 0);
   const width = Math.min(r.right, pane?.right ?? Infinity, view.clientWidth) - x;

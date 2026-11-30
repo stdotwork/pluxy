@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Account } from "../kit/api";
 import {
   accountCommands,
+  aliasOf,
   arrange,
   type Command,
   fold,
@@ -16,11 +17,12 @@ import {
   readRecents,
   step,
 } from "../kit/commands";
-import { DEST_ICONS, destinationLabel } from "../kit/frame";
+import { buildNav } from "../kit/nav";
 import { corePages } from "../kit/pages/core";
+import { ADD_ACCOUNT_WORDS } from "../kit/searchWords";
 
 const NOW = Date.parse("2026-11-27T12:00:00Z");
-const pages = pageCommands(corePages(), DEST_ICONS, destinationLabel);
+const pages = pageCommands(buildNav(corePages()));
 const account = (id: string, more: Partial<Account> = {}): Account => ({
   id,
   source: "login",
@@ -42,43 +44,79 @@ const everything = [...pages, ...accounts];
 const labels = (list: Command[]) => list.map((c) => c.label);
 
 describe("what it lists", () => {
-  test("every destination opens its first page, and every tab and topic is listed with where it is", () => {
-    const own = pages.filter((c) => c.hint === undefined);
-    expect(labels(own)).toEqual(["Home", "Accounts", "Activity", "Tools", "Settings"]);
-    expect(own.map((c) => c.href)).toEqual(["#/status", "#/accounts", "#/usage", "#/tools", "#/settings"]);
-    const tab = pages.find((c) => c.id === "page:routing");
-    expect(tab).toMatchObject({
-      label: "Order & fallback",
-      hint: "Accounts",
-      kind: "page",
-      href: "#/routing",
+  test("every place opens with its G shortcut, then Settings, its sections and its views", () => {
+    const places = pages.filter((c) => c.id.startsWith("place:"));
+    expect(labels(places)).toEqual(["Home", "Accounts", "Usage", "Requests", "Tools", "Extensions"]);
+    expect(places.map((c) => c.href)).toEqual([
+      "#/home",
+      "#/accounts",
+      "#/usage",
+      "#/requests",
+      "#/tools",
+      "#/extensions",
+    ]);
+    expect(places.map((c) => c.shortcut?.join(" "))).toEqual(["G H", "G A", "G U", "G R", "G T", "G E"]);
+    expect(pages.find((c) => c.id === "settings")).toMatchObject({
+      label: "Settings",
+      href: "#/settings/general",
+      shortcut: ["G", "S"],
+      suggested: true,
     });
-  });
-
-  test("a topic of Settings is a settings command, every other tab or topic is a page", () => {
-    const settings = pages.filter((c) => c.kind === "setting");
-    expect(labels(settings)).toEqual([
+    const sections = pages.filter((c) => c.id.startsWith("section:"));
+    expect(labels(sections)).toEqual([
       "General",
       "Themes",
-      "Config",
-      "Extensions",
-      "Logs",
-      "System",
-      "Setup",
+      "Routing",
+      "Client keys",
+      "Logging",
+      "Config file",
+      "Remote access",
+      "Diagnostics",
+      "Log",
+      "About",
     ]);
-    expect(settings.every((c) => c.hint === "Settings" && c.icon === "settings")).toBe(true);
-    expect(labels(pages.filter((c) => c.kind === "page" && c.hint !== undefined))).toEqual([
-      "All accounts",
-      "Order & fallback",
-      "Requests",
-      "Usage",
-    ]);
+    expect(sections.find((c) => c.label === "Log")).toMatchObject({
+      hint: "Diagnostics",
+      href: "#/settings/diagnostics/log",
+    });
+    expect(sections.every((c) => c.kind === "setting")).toBe(true);
+  });
+
+  test("a setting's row is listed under its section, and opens the section pointed at the row", () => {
+    const row = pages.find((c) => c.label === "Keep a conversation on one account");
+    expect(row).toMatchObject({
+      kind: "setting",
+      hint: "Settings › Routing",
+      href: "#/settings/routing",
+      target: "Keep a conversation on one account",
+    });
   });
 
   test("a page reached from another page is not listed: accounts are by name, adding is an action", () => {
     const hrefs = pages.map((c) => c.href);
     expect(hrefs).not.toContain("#/account");
     expect(hrefs).not.toContain("#/add-account");
+    expect(hrefs).not.toContain("#/setup");
+  });
+
+  test("an extension's page is listed with the extension it comes from", () => {
+    const withPage = pageCommands(
+      buildNav([
+        ...corePages(),
+        {
+          id: "ext/test/probe/probe",
+          title: "Probe",
+          dest: "settings",
+          group: "test/probe",
+          render: () => null as never,
+        },
+      ]),
+    );
+    expect(withPage.find((c) => c.id === "extension:ext/test/probe/probe")).toMatchObject({
+      label: "Probe",
+      hint: "Probe",
+      href: "#/ext/test/probe/probe",
+    });
   });
 
   test("an account is listed by the name pages show, opens its page, and says its provider and condition", () => {
@@ -136,44 +174,92 @@ describe("what the menu shows", () => {
   });
   const all = [
     ...everything,
-    act("add-account", "Add an account"),
+    act("add-account", "Add an account", { keywords: ["new", ...ADD_ACCOUNT_WORDS] }),
     act("appearance", "Switch to dark appearance"),
   ];
 
-  test("with nothing typed: the destinations and the actions, not the tabs, the settings or the accounts", () => {
+  test("with nothing typed: the places, Settings and the actions, not the sections, the rows or the accounts", () => {
     const groups = arrange("", all, []);
     expect(groups.map((g) => g.id)).toEqual(["pages", "actions"]);
-    expect(labels(groups[0]?.items ?? [])).toEqual(["Home", "Accounts", "Activity", "Tools", "Settings"]);
+    expect(labels(groups[0]?.items ?? [])).toEqual([
+      "Home",
+      "Accounts",
+      "Usage",
+      "Requests",
+      "Tools",
+      "Extensions",
+      "Settings",
+    ]);
     expect(labels(groups[1]?.items ?? [])).toEqual(["Add an account", "Switch to dark appearance"]);
     expect(arrange("   ", all, [])).toEqual(groups);
   });
 
   test("with nothing typed, the recents come first, once, in the order they were last used", () => {
-    const groups = arrange("", all, ["account:studio-max", "page:routing", "page:gone", "page:status:home"]);
+    const groups = arrange("", all, ["account:studio-max", "section:routing", "page:gone", "place:home"]);
     expect(groups.map((g) => g.id)).toEqual(["recent", "pages", "actions"]);
-    expect(labels(groups[0]?.items ?? [])).toEqual(["Studio Max", "Order & fallback", "Home"]);
-    expect(labels(groups[1]?.items ?? [])).toEqual(["Accounts", "Activity", "Tools", "Settings"]);
+    expect(labels(groups[0]?.items ?? [])).toEqual(["Studio Max", "Routing", "Home"]);
+    expect(labels(groups[1]?.items ?? [])).toEqual([
+      "Accounts",
+      "Usage",
+      "Requests",
+      "Tools",
+      "Extensions",
+      "Settings",
+    ]);
   });
 
   test("a query shows each group's matches, and the group with the best match comes first", () => {
     const groups = arrange("acc", all, []);
-    expect(groups.map((g) => g.id)).toEqual(["pages", "actions"]);
-    expect(labels(groups[0]?.items ?? [])).toEqual(["Accounts", "All accounts", "Order & fallback"]);
-    expect(labels(groups[1]?.items ?? [])).toEqual(["Add an account"]);
+    expect(groups.map((g) => g.id)).toEqual(["pages", "settings", "actions"]);
+    expect(labels(groups[0]?.items ?? [])).toEqual(["Accounts"]);
+    expect(labels(groups[1]?.items ?? [])[0]).toBe("Account order");
+    expect(labels(groups[2]?.items ?? [])).toEqual(["Add an account"]);
     const both = [...all, ...accountCommands([account("accra")], (a) => a.id, NOW)];
-    expect(arrange("acc", both, []).map((g) => g.id)).toEqual(["pages", "accounts", "actions"]);
+    expect(arrange("acc", both, []).map((g) => g.id)).toEqual(["pages", "accounts", "settings", "actions"]);
     const lead = [
       { id: "page:a", kind: "page" as const, label: "Open the dark room", icon: "home" as const },
       act("dark-mode", "Dark mode"),
     ];
     expect(arrange("dark", lead, []).map((g) => g.id)).toEqual(["actions", "pages"]);
-    expect(arrange("dark", all, []).map((g) => g.id)).toEqual(["actions"]);
+  });
+
+  test("the names CLIProxyAPI and EasyCLIProxyAPI use find pluxy's place, section or action first", () => {
+    const first = (query: string) => arrange(query, all, []).flatMap((g) => g.items)[0];
+    const firstLabel = (query: string) => first(query)?.label;
+    expect(firstLabel("auth files")).toBe("Accounts");
+    expect(firstLabel("oauth login")).toBe("Add an account");
+    expect(firstLabel("plugin store")).toBe("Extensions");
+    expect(firstLabel("agent configuration")).toBe("Tools");
+    expect(firstLabel("client api keys")).toBe("Client keys");
+    expect(firstLabel("logs viewer")).toBe("Diagnostics");
+    for (const query of [
+      "routing strategy",
+      "round-robin",
+      "fill first",
+      "session affinity",
+      "disable cooling",
+      "retry",
+    ])
+      expect(first(query)?.href).toBe("#/settings/routing");
+    const quota = arrange("quota management", all, []).flatMap((g) => g.items);
+    expect(labels(quota).slice(0, 2)).toEqual(["Home", "Accounts"]);
+  });
+
+  test("a match on a synonym shows the synonym beside the name, and a match on the name shows none", () => {
+    const accounts = pages.find((c) => c.id === "place:accounts");
+    expect(accounts && aliasOf("auth files", accounts)).toBe("auth files");
+    expect(accounts && aliasOf("acc", accounts)).toBeUndefined();
+    expect(accounts && aliasOf("", accounts)).toBeUndefined();
   });
 
   test("an account is found by the name it shows, and by the real name behind a masked one", () => {
     expect(labels(arrange("studio", all, []).flatMap((g) => g.items))).toEqual(["Studio Max"]);
-    expect(labels(arrange("work@example", all, []).flatMap((g) => g.items))).toEqual(["wo***@e***.com"]);
-    expect(labels(arrange("codex", all, []).flatMap((g) => g.items))).toEqual(["pro-main"]);
+    const masked = arrange("work@example", all, []).flatMap((g) => g.items);
+    expect(labels(masked)).toEqual(["wo***@e***.com"]);
+    expect(masked.map((c) => aliasOf("work@example", c))).toEqual([undefined]);
+    const codex = arrange("codex", all, []);
+    expect(labels(codex.find((g) => g.id === "accounts")?.items ?? [])).toEqual(["pro-main"]);
+    expect(labels(codex.find((g) => g.id === "pages")?.items ?? [])).toEqual(["Tools"]);
   });
 
   test("a group shows at most a few matches and says how many more there are", () => {
