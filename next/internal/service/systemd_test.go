@@ -1,0 +1,185 @@
+package service_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stdotwork/pluxy/next/internal/service"
+	"github.com/stdotwork/pluxy/next/internal/service/servicetest"
+)
+
+func lingerOn(f *servicetest.Fake) bool {
+	_, err := os.Stat(filepath.Join(f.LingerDir, f.User))
+	return err == nil
+}
+
+func TestInstallStartsAndLingers(t *testing.T) {
+	ctx := context.Background()
+	f := servicetest.New(t.TempDir())
+	sd := f.Systemd()
+	want := service.Unit{Program: "/opt/pluxy/pluxy", Config: "/home/someone/.local/share/pluxy/config.json"}
+	res, err := sd.Install(ctx, want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Written || !res.Started || res.Restarted || res.Unit.Linger != service.LingerByPluxy {
+		t.Errorf("first install: %+v", res)
+	}
+	if f.Active() != "active" || !f.Enabled() || !lingerOn(f) {
+		t.Errorf("after install: active %q, enabled %v, linger %v", f.Active(), f.Enabled(), lingerOn(f))
+	}
+	got, found, err := sd.ReadUnit()
+	if err != nil || !found || got.Config != want.Config || got.Program != want.Program {
+		t.Fatalf("ReadUnit = %+v, %v, %v", got, found, err)
+	}
+
+	res, err = sd.Install(ctx, want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Written || res.Started || res.Restarted || res.Unit.Linger != service.LingerByPluxy {
+		t.Errorf("same install again changed something: %+v", res)
+	}
+
+	want.Program = "/opt/pluxy-2/pluxy"
+	res, err = sd.Install(ctx, want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Written || !res.Restarted {
+		t.Errorf("a new program did not restart the service: %+v", res)
+	}
+}
+
+func TestInstallRefusesAnotherConfig(t *testing.T) {
+	ctx := context.Background()
+	f := servicetest.New(t.TempDir())
+	sd := f.Systemd()
+	if _, err := sd.Install(ctx, service.Unit{Program: "/p", Config: "/a/config.json"}); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(sd.UnitPath())
+	_, err := sd.Install(ctx, service.Unit{Program: "/p", Config: "/b/config.json"})
+	var other *service.OtherConfigError
+	if !errors.As(err, &other) || other.Config != "/a/config.json" {
+		t.Fatalf("err = %v, want OtherConfigError for /a/config.json", err)
+	}
+	after, _ := os.ReadFile(sd.UnitPath())
+	if string(before) != string(after) {
+		t.Error("the refused install changed the unit file")
+	}
+	if _, err := sd.Remove(ctx, "/b/config.json"); !errors.As(err, &other) {
+		t.Fatalf("Remove for another config: err = %v", err)
+	}
+	if _, err := os.Stat(sd.UnitPath()); err != nil {
+		t.Error("the refused remove took the unit file out")
+	}
+}
+
+func TestLingerTurnedOnBeforeStaysOn(t *testing.T) {
+	ctx := context.Background()
+	f := servicetest.New(t.TempDir())
+	if err := os.MkdirAll(f.LingerDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.LingerDir, f.User), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sd := f.Systemd()
+	res, err := sd.Install(ctx, service.Unit{Program: "/p", Config: "/c.json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Unit.Linger != service.LingerBefore {
+		t.Errorf("linger owner %q, want %q", res.Unit.Linger, service.LingerBefore)
+	}
+	rem, err := sd.Remove(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rem.LingerOff || !lingerOn(f) {
+		t.Error("remove turned off lingering that was on before pluxy")
+	}
+}
+
+func TestLingerRefusedStillInstalls(t *testing.T) {
+	ctx := context.Background()
+	f := servicetest.New(t.TempDir())
+	f.LingerFails = errors.New("Access denied")
+	res, err := f.Systemd().Install(ctx, service.Unit{Program: "/p", Config: "/c.json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Unit.Linger != service.LingerOff || res.LingerErr == nil || !strings.Contains(res.LingerErr.Error(), "Access denied") {
+		t.Errorf("install with lingering refused: %+v", res)
+	}
+	if f.Active() != "active" {
+		t.Error("the service did not start")
+	}
+}
+
+func TestRemoveLeavesNothing(t *testing.T) {
+	ctx := context.Background()
+	f := servicetest.New(t.TempDir())
+	sd := f.Systemd()
+	if _, err := sd.Install(ctx, service.Unit{Program: "/p", Config: "/c.json"}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := sd.Remove(ctx, "/c.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Found || !res.LingerOff {
+		t.Errorf("remove: %+v", res)
+	}
+	if _, err := os.Stat(sd.UnitPath()); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("unit file still there: %v", err)
+	}
+	st, err := sd.State(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Loaded() || f.Active() != "inactive" || f.Enabled() || lingerOn(f) {
+		t.Errorf("after remove: state %+v, active %q, enabled %v, linger %v", st, f.Active(), f.Enabled(), lingerOn(f))
+	}
+
+	res, err = sd.Remove(ctx, "")
+	if err != nil || res.Found {
+		t.Errorf("second remove: %+v, %v", res, err)
+	}
+}
+
+func TestInstallSaysWhenSystemdReadsAnotherFile(t *testing.T) {
+	f := servicetest.New(t.TempDir())
+	f.Fragment = "/etc/systemd/user/pluxy.service"
+	_, err := f.Systemd().Install(context.Background(), service.Unit{Program: "/p", Config: "/c.json"})
+	if err == nil || !strings.Contains(err.Error(), "/etc/systemd/user/pluxy.service") {
+		t.Fatalf("err = %v", err)
+	}
+	if slices.ContainsFunc(f.Calls(), func(c string) bool {
+		return strings.Contains(c, " start ") || strings.HasSuffix(c, " enable pluxy.service")
+	}) {
+		t.Errorf("enabled or started a unit systemd does not read from pluxy's file: %q", f.Calls())
+	}
+}
+
+func TestCheckWithoutUserManager(t *testing.T) {
+	f := servicetest.New(t.TempDir())
+	f.NoManager = true
+	err := f.Systemd().Check(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "no systemd user manager") || !strings.Contains(err.Error(), "No medium found") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestControlNeedsAnInstall(t *testing.T) {
+	f := servicetest.New(t.TempDir())
+	if err := f.Systemd().Control(context.Background(), "start"); !errors.Is(err, service.ErrNotInstalled) {
+		t.Fatalf("err = %v", err)
+	}
+}

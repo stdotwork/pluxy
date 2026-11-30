@@ -1,0 +1,427 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/core"
+	"github.com/stdotwork/pluxy/next/internal/home"
+	"github.com/stdotwork/pluxy/next/internal/server"
+	"github.com/stdotwork/pluxy/next/internal/service"
+)
+
+var serviceCommands = []command{
+	{words: "service install", noCore: true,
+		summary: "keep this pluxy running in the background: it starts at boot and again if it stops (Linux, systemd)",
+		run:     runServiceInstall},
+	{words: "service status", noCore: true, readOnly: true,
+		summary: "whether pluxy's background service is installed, running and answering",
+		run:     runServiceStatus},
+	{words: "service start", noCore: true, summary: "start pluxy's background service", run: serviceControl("start")},
+	{words: "service stop", noCore: true, summary: "stop pluxy's background service until the next start or boot", run: serviceControl("stop")},
+	{words: "service restart", noCore: true, summary: "restart pluxy's background service", run: serviceControl("restart")},
+	{words: "service remove", noCore: true,
+		summary: "stop pluxy's background service and take it out; the config, accounts and logs stay",
+		run:     runServiceRemove},
+}
+
+func init() {
+	commands = append(commands, serviceCommands...)
+}
+
+type serviceDownError struct{ msg string }
+
+func (e serviceDownError) Error() string { return e.msg }
+
+const serviceWait = 30 * time.Second
+
+var (
+	newSystemd = service.New
+	executable = os.Executable
+)
+
+func openSystemd(x *invocation) (*service.Systemd, error) {
+	sd, err := newSystemd(x.getenv)
+	if err != nil {
+		return nil, err
+	}
+	return sd, sd.Check(x.ctx)
+}
+
+type serviceStatus struct {
+	Installed    bool       `json:"installed"`
+	Unit         string     `json:"unit"`
+	Program      string     `json:"program,omitempty"`
+	Config       string     `json:"config,omitempty"`
+	State        string     `json:"state"`
+	Detail       string     `json:"detail,omitempty"`
+	PID          int        `json:"pid,omitempty"`
+	Since        *time.Time `json:"since,omitempty"`
+	Restarts     int        `json:"restarts"`
+	Enabled      bool       `json:"enabled"`
+	StartsAtBoot bool       `json:"starts_at_boot"`
+	URL          string     `json:"url,omitempty"`
+	Answering    bool       `json:"answering"`
+	Logs         string     `json:"logs,omitempty"`
+}
+
+func readServiceStatus(x *invocation, sd *service.Systemd) (serviceStatus, error) {
+	s := serviceStatus{Unit: sd.UnitPath(), State: "not-installed"}
+	u, found, err := sd.ReadUnit()
+	if err != nil {
+		return s, err
+	}
+	st, err := sd.State(x.ctx)
+	if err != nil {
+		return s, err
+	}
+	if !found {
+		return s, nil
+	}
+	s.Installed, s.Program, s.Config = true, u.Program, u.Config
+	s.State, s.Detail, s.PID, s.Restarts = st.Active, st.Sub, st.PID, st.Restarts
+	if !st.Since.IsZero() && st.Running() {
+		since := st.Since
+		s.Since = &since
+	}
+	s.Enabled = st.Enabled == "enabled"
+	s.StartsAtBoot = s.Enabled && sd.Linger()
+	s.Logs = core.LogsDir(u.Config)
+	fromConfigOnly := func(k string) string {
+		if k == "PLUXY_URL" || k == "PLUXY_MANAGEMENT_KEY" {
+			return ""
+		}
+		return x.getenv(k)
+	}
+	if t, err := findCore(where{configFlag: u.Config, getenv: fromConfigOnly}); err == nil {
+		s.URL = t.url
+		s.Answering = st.Running() && answers(x.ctx, t)
+	}
+	return s, nil
+}
+
+func answers(ctx context.Context, t target) bool {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, t.url+"/healthz", nil)
+	if err != nil {
+		return false
+	}
+	resp, err := t.http.Do(req)
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
+}
+
+func waitAnswering(x *invocation, sd *service.Systemd) (serviceStatus, error) {
+	deadline := time.Now().Add(serviceWait)
+	for {
+		s, err := readServiceStatus(x, sd)
+		if err != nil || s.Answering {
+			return s, err
+		}
+		if s.State == "failed" || time.Now().After(deadline) {
+			return s, serviceDownError{notAnswering(x, sd, s)}
+		}
+		select {
+		case <-x.ctx.Done():
+			return s, x.ctx.Err()
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+}
+
+func notAnswering(x *invocation, sd *service.Systemd, s serviceStatus) string {
+	var b strings.Builder
+	switch {
+	case s.URL == "":
+		fmt.Fprintf(&b, "pluxy's service is %s, and its config %s names no address to check", s.State, s.Config)
+	case s.State == "failed" || !strings.HasPrefix(s.State, "activ"):
+		fmt.Fprintf(&b, "pluxy's service is %s: core stopped", s.State)
+	default:
+		fmt.Fprintf(&b, "pluxy's service is %s, but nothing answers at %s", s.State, s.URL)
+	}
+	if j := sd.Journal(x.ctx, 15); j != "" {
+		fmt.Fprintf(&b, ". Its last log lines:\n%s\n", indent(j))
+	} else {
+		b.WriteString(". ")
+	}
+	fmt.Fprintf(&b, "See journalctl --user -u %s; after fixing it run pluxy service restart", service.Name)
+	return b.String()
+}
+
+func indent(s string) string {
+	return "  " + strings.ReplaceAll(s, "\n", "\n  ")
+}
+
+func printServiceStatus(x *invocation, s serviceStatus) error {
+	if x.json {
+		b, err := json.Marshal(s)
+		if err != nil {
+			return err
+		}
+		return x.emit("%s\n", b)
+	}
+	if !s.Installed {
+		return x.emit("pluxy's background service is not installed (pluxy service install sets it up)\n")
+	}
+	switch {
+	case s.Answering:
+		x.printf("pluxy is running in the background at %s\n", x.cell(s.URL))
+	case s.State == "active" || s.State == "activating":
+		x.printf("pluxy's background service is %s but not answering yet\n", s.State)
+	default:
+		x.printf("pluxy's background service is %s (%s)\n", s.State, s.Detail)
+	}
+	rows := [][]string{}
+	if s.PID > 0 {
+		since := ""
+		if s.Since != nil {
+			since = ", since " + s.Since.Local().Format("2006-01-02 15:04:05")
+		}
+		rows = append(rows, []string{"  process", fmt.Sprintf("%d%s, restarted %d times", s.PID, since, s.Restarts)})
+	}
+	starts := "only when started by hand (pluxy service start)"
+	switch {
+	case s.StartsAtBoot:
+		starts = "at boot, and again if it stops"
+	case s.Enabled:
+		starts = "when you sign in, and again if it stops"
+	}
+	rows = append(rows,
+		[]string{"  starts", starts},
+		[]string{"  config", s.Config},
+		[]string{"  program", s.Program},
+		[]string{"  unit", s.Unit},
+		[]string{"  logs", "journalctl --user -u " + service.Name + ", or pluxy logs; files in " + s.Logs},
+	)
+	x.table(rows)
+	return nil
+}
+
+func runServiceStatus(x *invocation) error {
+	sd, err := openSystemd(x)
+	if err != nil {
+		return err
+	}
+	s, err := readServiceStatus(x, sd)
+	if err != nil {
+		return err
+	}
+	if err := printServiceStatus(x, s); err != nil {
+		return err
+	}
+	switch {
+	case !s.Installed:
+		return notFoundError{"pluxy's background service is not installed"}
+	case !s.Answering:
+		return serviceDownError{notAnswering(x, sd, s)}
+	}
+	return nil
+}
+
+func serviceConfig(x *invocation) (string, configSource, error) {
+	if x.configFlag != "" {
+		return absPath(x.configFlag), fromFlag, nil
+	}
+	p, src, err := defaultConfig(x.getenv)
+	if err != nil {
+		return "", src, err
+	}
+	return absPath(p), src, nil
+}
+
+func serviceProgram() (string, error) {
+	p, err := executable()
+	if err != nil {
+		return "", fmt.Errorf("finding this program's path: %w", err)
+	}
+	if strings.Contains(p, string(filepath.Separator)+"go-build") {
+		return "", fmt.Errorf("this pluxy runs from Go's build cache (%s), which Go removes: build it to a lasting place, such as go build -o ~/.local/bin/pluxy ./cmd/pluxy, and run that one", p)
+	}
+	return p, nil
+}
+
+func runServiceInstall(x *invocation) error {
+	sd, err := openSystemd(x)
+	if err != nil {
+		return err
+	}
+	program, err := serviceProgram()
+	if err != nil {
+		return err
+	}
+	path, src, err := serviceConfig(x)
+	if err != nil {
+		return err
+	}
+	have, found, err := sd.ReadUnit()
+	if err != nil {
+		return err
+	}
+	if found && have.Config != path {
+		return &service.OtherConfigError{Config: have.Config}
+	}
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		if err := firstServiceConfig(x, path, src); err != nil {
+			return err
+		}
+	}
+	cfg, err := server.LoadConfig(path)
+	if err != nil {
+		return core.ScrubConfigError(path, err)
+	}
+	if _, port, err := net.SplitHostPort(cfg.Listen); err != nil || port == "0" {
+		return fmt.Errorf("%s listens on %q: a background service needs a fixed port, so coding tools find it after every start. Set \"listen\" to an address with a port, such as 127.0.0.1:8317", path, cfg.Listen)
+	}
+	st, err := sd.State(x.ctx)
+	if err != nil {
+		return err
+	}
+	if !(found && st.Running()) {
+		if err := portFree(cfg.Listen); err != nil {
+			return err
+		}
+	}
+	res, err := sd.Install(x.ctx, service.Unit{Program: program, Config: path, Path: filepath.SplitList(x.getenv("PATH"))})
+	if err != nil {
+		return err
+	}
+	s, err := waitAnswering(x, sd)
+	if err != nil {
+		if x.json {
+			_ = printServiceStatus(x, s)
+		}
+		return err
+	}
+	if x.json {
+		return printServiceStatus(x, s)
+	}
+	x.printf("pluxy is running in the background at %s\n", x.cell(s.URL))
+	switch {
+	case res.Unit.Linger != service.LingerOff:
+		x.printf("It starts at boot, before anyone signs in, and again within seconds if it stops.\n")
+	default:
+		x.printf("It starts when you sign in, and again within seconds if it stops.\n")
+		x.eprintf("To start it at boot, before anyone signs in: sudo loginctl enable-linger %s (%v)\n", sd.User, res.LingerErr)
+	}
+	x.table([][]string{
+		{"  config", path},
+		{"  logs", "journalctl --user -u " + service.Name + ", or pluxy logs"},
+	})
+	x.printf("pluxy service status shows how it is doing; pluxy service remove takes it out.\n")
+	return nil
+}
+
+func firstServiceConfig(x *invocation, path string, src configSource) error {
+	if src == fromHome {
+		if app, err := home.AppCoreConfig(x.getenv); err == nil && exists(app) {
+			return fmt.Errorf("there is no config in pluxy's home, %s, and the desktop app keeps a pluxy of its own at %s. "+
+				"To keep the app's pluxy running in the background: pluxy service install --config %s. To make a new, separate pluxy for the service: pluxy init, then pluxy service install",
+				path, app, quoteArg(app))
+		}
+	}
+	fc, err := core.WriteFirstConfig(path, -1)
+	if errors.Is(err, fs.ErrExist) {
+		return nil
+	}
+	var refused *home.Refusal
+	if errors.As(err, &refused) {
+		return errors.New(refused.Text(stderrShows(x.stderr)))
+	}
+	if err != nil {
+		return fmt.Errorf("no config at %s, and a first one could not be written: %v", path, err)
+	}
+	x.eprintf("wrote a first config, %s: core listens on %s; its client key and management key are in that file\n", fc.Path, fc.Listen)
+	return nil
+}
+
+func portFree(listen string) error {
+	ln, err := net.Listen("tcp", listen)
+	if err != nil {
+		return fmt.Errorf("%s is in use by another program, so the service could not listen there (%v). Is pluxy serve running in a terminal? Stop it, then run pluxy service install again", listen, err)
+	}
+	return ln.Close()
+}
+
+func serviceControl(verb string) func(x *invocation) error {
+	return func(x *invocation) error {
+		sd, err := openSystemd(x)
+		if err != nil {
+			return err
+		}
+		if err := sd.Control(x.ctx, verb); errors.Is(err, service.ErrNotInstalled) {
+			return notFoundError{"pluxy's background service is not installed (pluxy service install sets it up)"}
+		} else if err != nil {
+			return err
+		}
+		if verb == "stop" {
+			s, err := readServiceStatus(x, sd)
+			if err != nil {
+				return err
+			}
+			if x.json {
+				return printServiceStatus(x, s)
+			}
+			x.printf("pluxy's background service is stopped. It starts again at the next boot or sign-in, or with pluxy service start.\n")
+			return nil
+		}
+		s, err := waitAnswering(x, sd)
+		if err != nil {
+			if x.json {
+				_ = printServiceStatus(x, s)
+			}
+			return err
+		}
+		if x.json {
+			return printServiceStatus(x, s)
+		}
+		x.printf("pluxy is running in the background at %s\n", x.cell(s.URL))
+		return nil
+	}
+}
+
+func runServiceRemove(x *invocation) error {
+	sd, err := openSystemd(x)
+	if err != nil {
+		return err
+	}
+	config := ""
+	if x.configFlag != "" {
+		config = absPath(x.configFlag)
+	}
+	res, err := sd.Remove(x.ctx, config)
+	if err != nil {
+		return err
+	}
+	if x.json {
+		s, err := readServiceStatus(x, sd)
+		if err != nil {
+			return err
+		}
+		return printServiceStatus(x, s)
+	}
+	if !res.Found {
+		x.printf("pluxy's background service is not installed: nothing to remove\n")
+		return nil
+	}
+	x.printf("pluxy's background service is stopped and removed. Its config, accounts and logs stay in %s.\n", filepath.Dir(res.Unit.Config))
+	switch {
+	case res.LingerOff:
+		x.printf("pluxy had turned on starting your services at boot (lingering); it is off again.\n")
+	case res.LingerErr != nil:
+		x.eprintf("pluxy had turned on starting your services at boot (lingering) and could not turn it off: %v. To turn it off: loginctl disable-linger\n", res.LingerErr)
+	}
+	return nil
+}

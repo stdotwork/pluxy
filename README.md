@@ -77,6 +77,14 @@ curl http://127.0.0.1:8317/v1/chat/completions \
 ./pluxy usage
 ```
 
+To keep pluxy running without a terminal on Linux, stop the `./pluxy serve` above (Ctrl-C) and
+install it as your background service, which starts at boot and comes back if it stops:
+
+```bash
+./pluxy service install
+./pluxy service status
+```
+
 `./pluxy help` lists every command; [docs/cli.md](docs/cli.md) is the reference.
 
 ## Read more
