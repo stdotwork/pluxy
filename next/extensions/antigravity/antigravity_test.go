@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stdotwork/pluxy/next/archive/antigravity/agtest"
+	"github.com/stdotwork/pluxy/next/extensions/antigravity/agtest"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -539,5 +539,55 @@ func TestForwardInputsStops(t *testing.T) {
 			t.Fatal("the input forwarder still runs after the login was cancelled")
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestUpstreamErrorBounds(t *testing.T) {
+	for _, c := range []struct {
+		name, body string
+		status     int
+		code       string
+		scope      string
+	}{
+		{"suspended account", `{"error":{"code":403,"message":"Your account has been suspended.","status":"PERMISSION_DENIED"}}`, http.StatusForbidden, llm.CodeAccountClosed, llm.ScopeCredential},
+		{"disabled organization", `{"error":{"code":400,"message":"This organization has been disabled.","status":"INVALID_ARGUMENT"}}`, http.StatusBadRequest, llm.CodeAccountClosed, llm.ScopeCredential},
+		{"disabled account", `{"error":{"code":401,"message":"Account has been disabled.","status":"UNAUTHENTICATED"}}`, http.StatusUnauthorized, llm.CodeAccountClosed, llm.ScopeCredential},
+		{"other 403", `{"error":{"code":403,"message":"The caller does not have permission","status":"PERMISSION_DENIED"}}`, http.StatusForbidden, llm.CodePermission, llm.ScopeCredential},
+	} {
+		var g googleError
+		_ = json.Unmarshal([]byte(c.body), &g)
+		if e := classify(c.status, &g, []byte(c.body), "m", nil); e.Code != c.code || e.Scope != c.scope {
+			t.Errorf("%s: %s on the %s, want %s on the %s", c.name, e.Code, e.Scope, c.code, c.scope)
+		}
+	}
+
+	long := `{"error":{"code":500,"message":"` + strings.Repeat("x", 5000) + `","status":"INTERNAL"}}`
+	var g googleError
+	_ = json.Unmarshal([]byte(long), &g)
+	if e := classify(http.StatusInternalServerError, &g, []byte(long), "m", nil); len(e.Message) > sdk.MaxUpstreamText+8 {
+		t.Errorf("a 5000-byte upstream message kept %d bytes, want at most about %d", len(e.Message), sdk.MaxUpstreamText)
+	}
+
+	most := sdk.MaxRetryAfter.Milliseconds()
+	h := http.Header{"Retry-After": {"9223372036854776"}}
+	body := `{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"Rate limited."}}`
+	_ = json.Unmarshal([]byte(body), &g)
+	if e := classify(http.StatusTooManyRequests, &g, []byte(body), "m", h); e.RetryAfterMS != most {
+		t.Errorf("Retry-After of 2^63 ms gave a wait of %d ms, want the most a wait can be, %d", e.RetryAfterMS, most)
+	}
+	body = `{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"Quota.","details":[{"reason":"QUOTA_EXHAUSTED","metadata":{"quotaResetDelay":"100000h"}}]}}`
+	g = googleError{}
+	_ = json.Unmarshal([]byte(body), &g)
+	if e := classify(http.StatusTooManyRequests, &g, []byte(body), "m", nil); e.RetryAfterMS != most || e.Code != llm.CodeQuota {
+		t.Errorf("a reset 100000 hours away gave %s after %d ms, want quota after %d ms", e.Code, e.RetryAfterMS, most)
+	}
+}
+
+func TestSessionIDIsTheFirstUserText(t *testing.T) {
+	textFirst := json.RawMessage(`[{"role":"user","parts":[{"text":"stable prompt"}]}]`)
+	imageFirst := json.RawMessage(`[{"role":"user","parts":[{"inlineData":{"mimeType":"image/png","data":"AAAA"}},{"text":"stable prompt"}]},{"role":"model","parts":[{"text":"ok"}]}]`)
+	a, b := sessionID(imageFirst), sessionID(imageFirst)
+	if a != b || a != sessionID(textFirst) {
+		t.Errorf("session IDs %s, %s and %s, want the same ID from the same first user text", a, b, sessionID(textFirst))
 	}
 }

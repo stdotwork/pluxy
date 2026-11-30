@@ -39,6 +39,8 @@ type Server struct {
 	PaidTier      string
 	ProfileStatus int
 	Answer        func(w http.ResponseWriter, r *http.Request) bool
+	Models        map[string]map[string]any
+	TotalTokens   int64
 
 	mu       sync.Mutex
 	n        int
@@ -233,7 +235,13 @@ func (s *Server) cloudCode(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"name": "operations/onboard", "done": true,
 			"response": map[string]any{"cloudaicompanionProject": map[string]string{"id": Project}}})
 	case "/v1internal:fetchAvailableModels":
-		writeJSON(w, http.StatusOK, map[string]any{"models": map[string]any{"gemini-3.8-flash-high": map[string]any{}, "claude-sonnet-5-5-high": map[string]any{}}})
+		models := s.Models
+		if models == nil {
+			models = map[string]map[string]any{"gemini-3.8-flash-high": {}, "claude-sonnet-5-5-high": {}}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"models": models})
+	case "/v1internal:countTokens":
+		writeJSON(w, http.StatusOK, map[string]any{"totalTokens": s.TotalTokens})
 	case "/v1internal:generateContent", "/v1internal:streamGenerateContent":
 		if s.Generate != nil {
 			s.Generate(w, r, req)

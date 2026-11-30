@@ -118,11 +118,16 @@ func sessionID(contents json.RawMessage) string {
 	}
 	_ = json.Unmarshal(contents, &turns)
 	for _, t := range turns {
-		if t.Role != "user" || len(t.Parts) == 0 || t.Parts[0].Text == "" {
+		if t.Role != "user" {
 			continue
 		}
-		sum := sha256.Sum256([]byte(t.Parts[0].Text))
-		return "-" + strconv.FormatInt(int64(binary.BigEndian.Uint64(sum[:8])&0x7FFFFFFFFFFFFFFF), 10)
+		for _, p := range t.Parts {
+			if p.Text == "" {
+				continue
+			}
+			sum := sha256.Sum256([]byte(p.Text))
+			return "-" + strconv.FormatInt(int64(binary.BigEndian.Uint64(sum[:8])&0x7FFFFFFFFFFFFFFF), 10)
+		}
 	}
 	n, _ := rand.Int(rand.Reader, big.NewInt(9_000_000_000_000_000_000))
 	return "-" + n.String()

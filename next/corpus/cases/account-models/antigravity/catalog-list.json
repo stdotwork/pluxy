@@ -49,6 +49,18 @@
   },
   "exceptions": [
     {
+      "path": "client.body.from",
+      "kind": "intended",
+      "want": "account",
+      "reason": "The new management API reports whether each account model list came from the provider account or the extension fallback; the corpus answers Cloud Code's model list (fetchAvailableModels) aside, so the list comes from the account."
+    },
+    {
+      "path": "client.body.models[1].display_name",
+      "kind": "intended",
+      "want": "Gemini 3.8 Flash (High)",
+      "reason": "The new core's Antigravity extension takes each model's name and limits from Cloud Code's model list (fetchAvailableModels), so a new model or a changed limit needs no release; today's core lists the account's models with the names in its own catalog."
+    },
+    {
       "path": "client.headers.Content-Type",
       "kind": "intended",
       "want": "application/json",

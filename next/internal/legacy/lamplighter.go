@@ -14,12 +14,10 @@ const lampPath = "plugins.configs.lamplighter"
 
 const lampOffWhy = "the Lamplighter plugin's settings; its window ignition is routing.ignition in pluxy"
 
-const lampAntigravity = "pluxy/antigravity"
-
 var lampProviders = []struct {
 	id, ext string
 	ignite  bool
-}{{"claude", Claude, true}, {"codex", Codex, true}, {"antigravity", lampAntigravity, false}}
+}{{"claude", Claude, true}, {"codex", Codex, true}, {"antigravity", Antigravity, false}}
 
 var lampNoIgnition = map[string]string{"kimi": "kimi", "kimi-ai": "kimi", "kimi.ai": "kimi", "kimi.com": "kimi",
 	"xai": "xai", "x-ai": "xai", "x.ai": "xai", "grok": "xai"}
@@ -225,9 +223,9 @@ func (x *translator) lamplighter() {
 		if model != "" {
 			ext["model"] = model
 		}
-		archived := ""
-		if p.ext == lampAntigravity {
-			archived = "pluxy/antigravity is an archived extension that serves only once it is installed by hand; each group the plugin starts is that extension's five-hour window of the group (Gemini is gemini_models_five_hour, Claude / GPT claude_and_gpt_models_five_hour)"
+		windowsWhy := ""
+		if p.ext == Antigravity {
+			windowsWhy = "each group the plugin starts is pluxy/antigravity's five-hour window of that group (Gemini is gemini_models_five_hour, Claude / GPT claude_and_gpt_models_five_hour)"
 			groups := lampDefaultGroups
 			if raw, has := block["groups"]; has {
 				list, err := stringList(raw, "")
@@ -238,7 +236,7 @@ func (x *translator) lamplighter() {
 					row(base+"groups", NotBrought, Row{Why: "the plugin starts no windows for this provider here, so nothing is lost"})
 				default:
 					groups = list
-					row(base+"groups", Changed, Row{As: as + ".windows", Why: archived})
+					row(base+"groups", Changed, Row{As: as + ".windows", Why: windowsWhy})
 				}
 			}
 			models := map[string]string{}
@@ -296,8 +294,8 @@ func (x *translator) lamplighter() {
 			switch {
 			case !on:
 				row(base+"ignite", Brought, Row{As: "no " + as})
-			case archived != "":
-				row(base+"ignite", Changed, Row{As: as, Why: archived})
+			case windowsWhy != "":
+				row(base+"ignite", Changed, Row{As: as, Why: windowsWhy})
 			default:
 				row(base+"ignite", Brought, Row{As: as})
 			}

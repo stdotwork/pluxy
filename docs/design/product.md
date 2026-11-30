@@ -44,11 +44,11 @@ The first full product covers:
 Later, not now: LiteLLM-style teams, keys, budgets and admin management, and richer logs. Any
 project can still be mined for single ideas at any time.
 
-Providers are supported fully, through extensions. Claude, Codex, Gemini and OpenAI-compatible APIs
-come first and get every feature they offer: complete translation, image, video and speech
-endpoints, compaction and quota. Kimi, xAI, Meta and Devin keep working as they do. More providers
-come once those four are complete. Model lists are pulled from the providers, not hardcoded.
-Antigravity is not shipped.
+Providers are supported fully, through extensions. The base providers are Claude, Codex, Gemini,
+OpenAI-compatible APIs, xAI and Antigravity, and each gets every feature it offers: complete
+translation, image, video and speech endpoints, compaction and quota. Kimi, Meta and Devin keep
+working as they do. More providers come once the base ones are complete. Model lists are pulled
+from the providers, not hardcoded.
 
 ## What is core and what is an extension
 
