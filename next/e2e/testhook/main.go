@@ -32,6 +32,8 @@ type settings struct {
 
 	HeaderName  string `json:"header_name"`
 	HeaderValue string `json:"header_value"`
+
+	TapSleepMS int `json:"tap_sleep_ms"`
 }
 
 type entry struct {
@@ -59,6 +61,9 @@ func main() {
 				return err
 			}
 			current.Store(&s)
+			if line, err := json.Marshal(s); err == nil {
+				fmt.Fprintf(os.Stderr, "testhook: configured %s\n", line)
+			}
 			return nil
 		},
 		Hooks: map[string]sdk.HookHandler{
@@ -70,7 +75,7 @@ func main() {
 			"rewrite":      record(rewrite),
 			"skip-account": record(skipAccount),
 			"set-header":   record(setHeader),
-			"tap-reply":    record(nil),
+			"tap-reply":    record(tap),
 		},
 	})
 	if err != nil {
@@ -80,20 +85,25 @@ func main() {
 }
 
 func gate(read func(*settings) (sleepMS, status int, message string)) sdk.HookHandler {
-	return record(func(ctx context.Context, s *settings, _ *sdk.HookCall) (*sdk.HookResult, error) {
+	return record(func(_ context.Context, s *settings, _ *sdk.HookCall) (*sdk.HookResult, error) {
 		sleepMS, status, message := read(s)
-		if sleepMS > 0 {
-			select {
-			case <-time.After(time.Duration(sleepMS) * time.Millisecond):
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			}
-		}
+		sleep(sleepMS)
 		if status > 0 {
 			return sdk.Refuse(status, "test_hook", message), nil
 		}
 		return sdk.Continue(), nil
 	})
+}
+
+func sleep(ms int) {
+	if ms > 0 {
+		time.Sleep(time.Duration(ms) * time.Millisecond)
+	}
+}
+
+func tap(_ context.Context, s *settings, _ *sdk.HookCall) (*sdk.HookResult, error) {
+	sleep(s.TapSleepMS)
+	return sdk.Continue(), nil
 }
 
 func rewrite(_ context.Context, s *settings, call *sdk.HookCall) (*sdk.HookResult, error) {

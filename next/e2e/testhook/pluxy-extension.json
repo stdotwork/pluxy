@@ -28,7 +28,8 @@
         "replace_to": {"type": "string"},
         "skip_account": {"type": "string"},
         "header_name": {"type": "string"},
-        "header_value": {"type": "string"}
+        "header_value": {"type": "string"},
+        "tap_sleep_ms": {"type": "integer", "minimum": 0}
       }
     }
   },
@@ -40,7 +41,7 @@
       {"id": "rewrite", "phase": "request", "mode": "transform", "formats": ["anthropic.messages", "openai.chat", "openai.responses"]},
       {"id": "skip-account", "phase": "attempt", "mode": "gate", "on_error": "pass"},
       {"id": "set-header", "phase": "attempt", "mode": "transform"},
-      {"id": "tap-reply", "phase": "reply", "mode": "observe"}
+      {"id": "tap-reply", "phase": "reply", "mode": "observe", "budget_ms": 2000}
     ]
   }
 }
