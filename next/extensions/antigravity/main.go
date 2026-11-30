@@ -11,15 +11,16 @@ import (
 	"net/http"
 	"os"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/format/geminigenerate"
 	"github.com/stdotwork/pluxy/next/format/sse"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 const (
@@ -29,18 +30,12 @@ const (
 
 const defaultBaseURL = "https://daily-cloudcode-pa.googleapis.com"
 
-const (
-	appVersion    = "2.29.0"
-	appChangelist = "1013060670"
-)
-
-var userAgent = "antigravity/hub/" + appVersion + " (aidev_client; os_type=darwin; arch=arm64; cl=" + appChangelist + ")"
-
 func main() {
 	err := sdk.Serve(sdk.Extension{
 		ID:           id,
 		Version:      version,
 		Generate:     generate,
+		CountTokens:  countTokens,
 		LoginMethods: loginMethods,
 		Login:        login,
 		Refresh:      refresh,
@@ -58,6 +53,8 @@ type settings struct {
 	UserAgent      string `json:"user_agent"`
 	AuthBaseURL    string `json:"auth_base_url"`
 	CallbackListen *bool  `json:"callback_listen"`
+
+	AppVersion string `json:"-"`
 }
 
 func readSettings(raw json.RawMessage) (settings, error) {
@@ -72,8 +69,9 @@ func readSettings(raw json.RawMessage) (settings, error) {
 		s.BaseURL = defaultBaseURL
 	}
 	s.AuthBaseURL = strings.TrimRight(sdk.TestLoginHost(s.AuthBaseURL), "/")
+	s.AppVersion = appVersion(s.BaseURL)
 	if s.UserAgent == "" {
-		s.UserAgent = userAgent
+		s.UserAgent = userAgentFor(s.AppVersion)
 	}
 	return s, nil
 }
@@ -99,7 +97,7 @@ var client = &http.Client{
 		IdleConnTimeout:     90 * time.Second,
 	}),
 	CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if req.URL.Scheme != via[0].URL.Scheme || req.URL.Host != via[0].URL.Host {
+		if !wirecase.SameOrigin(req.URL, via[0].URL) {
 			return http.ErrUseLastResponse
 		}
 		if len(via) >= 10 {
@@ -119,18 +117,26 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	return generateTo(ctx, call, out)
 }
 
-func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Event) error }) error {
+func signedInAccount(ctx context.Context, call sdk.Call) (settings, *protocol.Credential, credentialData, error) {
 	s, err := readSettings(call.Account.Settings)
 	if err != nil {
-		return err
+		return s, nil, credentialData{}, err
 	}
 	c := call.Account.Credential
 	if c == nil || c.Kind != protocol.CredentialOAuth || c.AccessToken == "" {
-		return &llm.Error{Code: llm.CodeAuth, Message: "the account has no Antigravity login", Scope: llm.ScopeCredential}
+		return s, nil, credentialData{}, &llm.Error{Code: llm.CodeAuth, Message: "the account has no Antigravity login", Scope: llm.ScopeCredential}
 	}
 	data := readData(c)
 	if data.ProjectID == "" {
-		return &llm.Error{Code: llm.CodeAuth, Message: "the account's login names no Google Cloud project; log in again", Scope: llm.ScopeCredential}
+		return s, nil, data, &llm.Error{Code: llm.CodeAuth, Message: "the account's login names no Google Cloud project; log in again", Scope: llm.ScopeCredential}
+	}
+	return s, c, data, nil
+}
+
+func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Event) error }) error {
+	s, c, data, err := signedInAccount(ctx, call)
+	if err != nil {
+		return err
 	}
 	inner, tr, added, err := buildBody(call.Request)
 	if err != nil {
@@ -165,10 +171,10 @@ func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Even
 		return upstreamError(resp, call.Request.Model)
 	}
 	send := &reporting{out: out, tr: tr}
-	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		return relayStream(ctx, resp.Body, send, added)
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, protocol.MaxFrame))
+	raw, err := bounded.ReadAll(resp.Body, protocol.MaxFrame)
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -297,6 +303,10 @@ func (g *googleError) reason() string {
 var afterSeconds = regexp.MustCompile(`after\s+((?:\d+h)?(?:\d+m)?(?:\d+(?:\.\d+)?s))`)
 
 func (g *googleError) retryDelay() int64 {
+	return min(g.parsedDelay(), sdk.MaxRetryAfter.Milliseconds())
+}
+
+func (g *googleError) parsedDelay() int64 {
 	for _, d := range g.Error.Details {
 		if dur, err := time.ParseDuration(d.RetryDelay); d.RetryDelay != "" && err == nil && dur > 0 {
 			return dur.Milliseconds()
@@ -320,58 +330,34 @@ func (g *googleError) retryDelay() int64 {
 const longWait = 5 * time.Minute
 
 func upstreamError(resp *http.Response, model string) *llm.Error {
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	raw, _ := bounded.ReadAll(resp.Body, 1<<20)
 	var parsed googleError
 	_ = json.Unmarshal(raw, &parsed)
 	return classify(resp.StatusCode, &parsed, raw, model, resp.Header)
 }
 
 func classify(status int, parsed *googleError, raw []byte, model string, h http.Header) *llm.Error {
-	e := &llm.Error{Status: status, Message: parsed.Error.Message, ProviderCode: parsed.Error.Status}
-	if e.Message == "" {
-		e.Message = fmt.Sprintf("upstream returned %d %s", status, http.StatusText(status))
+	if h == nil {
+		h = http.Header{}
 	}
-	if json.Valid(raw) {
-		e.Raw = raw
-	}
-	switch {
-	case status >= 300 && status < 400:
-		e.Code, e.Scope, e.Status = llm.CodeUpstream, llm.ScopeEndpoint, http.StatusBadGateway
-		e.Message = fmt.Sprintf("upstream redirected (%d) to another host; not followed", status)
-	case status == http.StatusUnauthorized:
-		e.Code, e.Scope, e.Retryable = llm.CodeAuth, llm.ScopeCredential, true
-	case status == http.StatusForbidden:
-		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeCredential, true
-	case status == http.StatusNotFound:
-		e.Code, e.Scope = llm.CodeNotFound, llm.ScopeModel
-		e.Retryable = model != "" && strings.Contains(e.Message, model)
-	case status == http.StatusTooManyRequests:
-		// Cloud Code limits each model on its own; a used-up credit balance is the account's.
-		e.Code, e.Scope, e.Retryable = llm.CodeRateLimit, llm.ScopeModel, true
-		if parsed.reason() == "INSUFFICIENT_G1_CREDITS_BALANCE" {
-			e.Scope = llm.ScopeCredential
+	return sdk.StatusError(status, h, raw, sdk.StatusOptions{Model: model, Refine: func(e *llm.Error, _ sdk.StatusBody) {
+		switch e.Code {
+		case llm.CodeNotFound:
+			e.Retryable = model != ""
+		case llm.CodeRateLimit:
+			// Cloud Code limits each model on its own; a used-up credit balance is the account's.
+			e.Scope = llm.ScopeModel
+			if parsed.reason() == "INSUFFICIENT_G1_CREDITS_BALANCE" {
+				e.Scope = llm.ScopeCredential
+			}
+			if e.RetryAfterMS == 0 {
+				e.RetryAfterMS = parsed.retryDelay()
+			}
+			if quotaUsedUp(parsed, raw, e.RetryAfterMS) {
+				e.Code = llm.CodeQuota
+			}
 		}
-		if h != nil {
-			e.RetryAfterMS = retryAfter(h.Get("Retry-After"), time.Now())
-		}
-		if e.RetryAfterMS == 0 {
-			e.RetryAfterMS = parsed.retryDelay()
-		}
-		if quotaUsedUp(parsed, raw, e.RetryAfterMS) {
-			e.Code = llm.CodeQuota
-		}
-	case status == http.StatusServiceUnavailable:
-		// Google answers 503 for an overloaded model, which may have started.
-		e.Code, e.Scope = llm.CodeUnavailable, llm.ScopeEndpoint
-		if h != nil {
-			e.RetryAfterMS = retryAfter(h.Get("Retry-After"), time.Now())
-		}
-	case status >= 500:
-		e.Code, e.Scope = llm.CodeUpstream, llm.ScopeEndpoint
-	default:
-		e.Code, e.Scope = llm.CodeInvalidRequest, llm.ScopeRequest
-	}
-	return e
+	}})
 }
 
 func quotaUsedUp(g *googleError, raw []byte, waitMS int64) bool {
@@ -388,19 +374,4 @@ func quotaUsedUp(g *googleError, raw []byte, waitMS int64) bool {
 		return strings.Contains(low, "quota_exhausted") || strings.Contains(low, "quota exhausted")
 	}
 	return false
-}
-
-func retryAfter(v string, now time.Time) int64 {
-	if v == "" {
-		return 0
-	}
-	if secs, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil && secs >= 0 {
-		return secs * 1000
-	}
-	if t, err := http.ParseTime(v); err == nil {
-		if d := t.Sub(now); d > 0 {
-			return d.Milliseconds()
-		}
-	}
-	return 0
 }

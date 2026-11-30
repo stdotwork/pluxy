@@ -33,7 +33,7 @@
       "want": [
         {
           "context_length": 1000000,
-          "from": "extension",
+          "from": "account",
           "id": "claude-sonnet-5-5-high",
           "max_output_tokens": 128000,
           "object": "model",
@@ -41,7 +41,7 @@
         },
         {
           "context_length": 1048576,
-          "from": "extension",
+          "from": "account",
           "id": "gemini-3.8-flash-high",
           "max_output_tokens": 65536,
           "object": "model",
