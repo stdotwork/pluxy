@@ -125,6 +125,11 @@ func TestServiceCommands(t *testing.T) {
 	if code, s := statusJSON(t, config); code != exitUnreachable || s.State != "inactive" || s.Answering {
 		t.Errorf("status after stop: exit %d, %+v", code, s)
 	}
+	code, out, errOut = runService(t, "service", "status")
+	if code != exitUnreachable || !strings.Contains(out, "service is stopped") || !strings.Contains(out, "at the next boot") ||
+		!strings.Contains(errOut, "pluxy service start starts it") || strings.Contains(errOut, "core said") {
+		t.Errorf("status after stop: exit %d\n%s%s", code, out, errOut)
+	}
 	if code, out, errOut := runService(t, "service", "start"); code != exitOK || !strings.Contains(out, "running in the background") {
 		t.Errorf("start: exit %d, %s %s", code, out, errOut)
 	}

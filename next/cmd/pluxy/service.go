@@ -141,12 +141,17 @@ func waitAnswering(x *invocation, sd *service.Systemd) (serviceStatus, error) {
 }
 
 func notAnswering(x *invocation, sd *service.Systemd, s serviceStatus) string {
+	if s.State == "inactive" {
+		return "pluxy's background service is stopped: pluxy service start starts it"
+	}
 	var b strings.Builder
 	switch {
+	case s.Detail == "auto-restart":
+		b.WriteString("core keeps stopping, and systemd starts it again every 2 seconds")
 	case s.URL == "":
-		fmt.Fprintf(&b, "pluxy's service is %s, and its config %s names no address to check", s.State, s.Config)
-	case s.State == "failed" || !strings.HasPrefix(s.State, "activ"):
-		fmt.Fprintf(&b, "pluxy's service is %s: core stopped", s.State)
+		fmt.Fprintf(&b, "pluxy's service is %s, and its config %s could not be read", s.State, s.Config)
+	case s.State == "failed":
+		b.WriteString("pluxy's service failed: core stopped")
 	default:
 		fmt.Fprintf(&b, "pluxy's service is %s, but nothing answers at %s", s.State, s.URL)
 	}
@@ -174,11 +179,16 @@ func printServiceStatus(x *invocation, s serviceStatus) error {
 	if !s.Installed {
 		return nil
 	}
+	kept := s.State != "inactive" && s.State != "failed"
 	switch {
 	case s.Answering:
 		x.printf("pluxy is running in the background at %s\n", x.cell(s.URL))
-	case s.State == "active" || s.State == "activating":
-		x.printf("pluxy's background service is %s but not answering yet\n", s.State)
+	case s.Detail == "auto-restart":
+		x.printf("pluxy's background service keeps stopping; systemd starts it again every 2 seconds\n")
+	case kept:
+		x.printf("pluxy's background service is starting but not answering yet\n")
+	case s.State == "inactive":
+		x.printf("pluxy's background service is stopped\n")
 	default:
 		x.printf("pluxy's background service is %s (%s)\n", s.State, s.Detail)
 	}
@@ -192,11 +202,11 @@ func printServiceStatus(x *invocation, s serviceStatus) error {
 	}
 	starts := "only when started by hand (pluxy service start)"
 	switch {
-	case s.StartsAtBoot && s.Answering:
+	case s.StartsAtBoot && kept:
 		starts = "at boot, and again if it stops"
 	case s.StartsAtBoot:
 		starts = "at the next boot, or with pluxy service start"
-	case s.Enabled && s.Answering:
+	case s.Enabled && kept:
 		starts = "when you sign in, and again if it stops"
 	case s.Enabled:
 		starts = "at your next sign-in, or with pluxy service start"
