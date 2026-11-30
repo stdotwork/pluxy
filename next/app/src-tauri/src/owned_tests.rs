@@ -120,6 +120,13 @@ const ALLOWED: &[(&str, Part, &str, usize, &str)] = &[
         2,
         "test: signal 0 to see whether a process runs, and the cleanup of processes /proc shows run as this test's",
     ),
+    (
+        "tailscale_tests.rs",
+        Part::Code,
+        "libc::kill",
+        1,
+        "test: signal 0, which only asks whether a process the test's fake tailscale started still exists",
+    ),
 ];
 
 fn count(line: &str, word: &str) -> usize {
