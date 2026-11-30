@@ -24,6 +24,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/buildinfo"
 	"github.com/stdotwork/pluxy/next/internal/catalogue"
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
+	"github.com/stdotwork/pluxy/next/internal/cpa"
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/events"
 	"github.com/stdotwork/pluxy/next/internal/extconfig"
@@ -78,6 +79,13 @@ type Core struct {
 	pagesPort    atomic.Int64
 	listenAddr   atomic.Value
 	setup        *setupManager
+
+	switchMu  sync.Mutex
+	listeners Listeners
+	takenMu   sync.Mutex
+	taken     map[string]string
+	cpaEnv    func() cpa.Env
+	cpaCtl    cpaControl
 
 	redactor *configdoc.Redactor
 	keyIDs   *configdoc.Redactor
@@ -208,6 +216,7 @@ func Start(opts Options) (*Core, error) {
 	snap := c.cur.Load()
 	inUse := len(snap.pkgs) > 0 || len(snap.Config.Accounts()) > 0 || len(c.creds.Records()) > 0 || len(c.creds.Broken()) > 0
 	c.setup = newSetupManager(filepath.Join(StateDir(opts.ConfigPath), setupFileName), c.setupCoreTarget, inUse)
+	c.cpaCtl = systemCPA{}
 	c.creds.OnCredentialChange(c.credentialChanged)
 	c.startModelRefresh()
 	c.startRouting()
@@ -414,11 +423,10 @@ func (c *Core) transact(force bool, why string, change func(packages.State), str
 	return nil
 }
 
-func keepListen(cfg *server.Config, prev *snapshot) {
+func (c *Core) keepListen(cfg *server.Config, prev *snapshot) {
 	if prev == nil || cfg.Listen == prev.Config.Listen {
 		return
 	}
-	log.Printf("config: listen %q waits for a restart; core keeps serving on %q", cfg.Listen, prev.Config.Listen)
 	followed := func(listen, pages string) bool {
 		host, _, err := net.SplitHostPort(listen)
 		return err == nil && pages == net.JoinHostPort(host, "0")
@@ -426,6 +434,10 @@ func keepListen(cfg *server.Config, prev *snapshot) {
 	if followed(cfg.Listen, cfg.ExtensionPages.Listen) && followed(prev.Config.Listen, prev.Config.ExtensionPages.Listen) {
 		cfg.ExtensionPages.Listen = prev.Config.ExtensionPages.Listen
 	}
+	if c.takenAddress(cfg.Listen) {
+		return
+	}
+	log.Printf("config: listen %q waits for a restart; core keeps serving on %q", cfg.Listen, prev.Config.Listen)
 	cfg.Listen = prev.Config.Listen
 }
 
@@ -456,7 +468,7 @@ func (c *Core) prepare(rev uint64, b []byte, prev *snapshot, pkgs packages.State
 	if err != nil {
 		return nil, err
 	}
-	keepListen(cfg, prev)
+	c.keepListen(cfg, prev)
 	if err := c.fixed(cfg, prev); err != nil {
 		return nil, err
 	}

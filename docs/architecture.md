@@ -53,6 +53,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `logfile` | `main.log` rotation and the logs folder size cap |
 | `configdoc` | Edits the config file in place (JSON or YAML) and redacts its secrets |
 | `legacy` | Reads a CLIProxyAPI `config.yaml` and auth files into pluxy's config |
+| `cpa` | Finds CLIProxyAPI setups on this machine and the program running each (processes, user services, EasyCLIProxyAPI's folder), for setup and the switch from CLIProxyAPI (`core/setupswitch.go`) |
 | `ignite` | Window ignition: one small request that starts an account's usage window early |
 | `catalogue` | An embedded models.dev snapshot for context lengths |
 | `extconfig` | Extension settings: their schema and store |

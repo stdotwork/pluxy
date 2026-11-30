@@ -28,6 +28,7 @@ import (
 const maxImportConfig = 4 << 20
 
 type importPlan struct {
+	taking     string
 	res        *legacy.Result
 	folder     *legacy.AuthFolder
 	skipped    map[string]bool
@@ -42,6 +43,10 @@ type extBlock struct {
 }
 
 func (c *Core) ImportCPA(req management.SetupImportRequest) (management.ImportReport, error) {
+	return c.importCPA(req, "")
+}
+
+func (c *Core) importCPA(req management.SetupImportRequest, taking string) (management.ImportReport, error) {
 	path, err := importPath(req.Config, "config")
 	if err != nil {
 		return management.ImportReport{}, err
@@ -64,7 +69,7 @@ func (c *Core) ImportCPA(req management.SetupImportRequest) (management.ImportRe
 	if err != nil {
 		return management.ImportReport{}, &editError{http.StatusUnprocessableEntity, "refused", scrub(fmt.Sprintf("%s: %v", path, err))}
 	}
-	p := &importPlan{res: res, skipped: map[string]bool{}}
+	p := &importPlan{res: res, skipped: map[string]bool{}, taking: taking}
 
 	dir, fromConfig := req.AuthDir, false
 	if dir == "" && res.AuthDir != "" {
@@ -117,7 +122,7 @@ func (c *Core) ImportCPA(req management.SetupImportRequest) (management.ImportRe
 		if err != nil {
 			return nil, err
 		}
-		*p = importPlan{res: p.res, folder: p.folder, skipped: map[string]bool{}}
+		*p = importPlan{res: p.res, folder: p.folder, skipped: map[string]bool{}, taking: p.taking}
 		if err := c.mergeImport(d, p); err != nil {
 			return nil, &editError{http.StatusUnprocessableEntity, "refused", scrub(err.Error())}
 		}
@@ -221,6 +226,12 @@ func (c *Core) importRows(led *legacy.Ledger, p *importPlan) {
 	have := c.Config().Listen
 	for _, it := range p.res.ListenKeys {
 		led.Update(it, func(list *int, row *legacy.Row) {
+			if p.taking != "" {
+				*list = legacy.Brought
+				row.From, row.To, row.KeepWith, row.Why = "", "", "", ""
+				row.As = "pluxy answers on " + displayAddress(p.taking) + " in CLIProxyAPI's place"
+				return
+			}
 			*list = legacy.Changed
 			if row.From == "" {
 				row.From = p.res.OldListen

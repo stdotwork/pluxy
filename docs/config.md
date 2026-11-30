@@ -85,7 +85,7 @@ Core makes these folders in the config file's folder:
 | `packages/.settings` | 0700, files 0600 | Each extension's own settings, as `<publisher>/<name>.json`. They are not in `config.json`. |
 | `logs` | 0700, files 0600 | `main.log` and its rotations, request logs and error logs. |
 | `usage` | 0700, files 0600 | The usage record's day files and summaries. |
-| `state` | 0700, files 0600 | `routing.json` (routing blocks), `account-key` and `key-id.key` (the keys that make account public IDs and client key IDs), `themes`, `setup.json`, `catalogue.json` (the model catalogue). |
+| `state` | 0700, files 0600 | `routing.json` (routing blocks), `account-key` and `key-id.key` (the keys that make account public IDs and client key IDs), `themes`, `setup.json`, `catalogue.json` (the model catalogue), and while pluxy has taken a CLIProxyAPI setup's place `cpa-switch.json`, with `cpa-switch-back.json` and `cpa-switch-backup/` after switching back ([management-api.md](management-api.md#switch-from-cliproxyapi)). |
 
 ## Format
 
@@ -131,7 +131,7 @@ Minimal config with one API-key account:
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `listen` | string | required | `host:port` of the client API, the management API and the web panel. Needs a restart to change. |
+| `listen` | string | required | `host:port` of the client API, the management API and the web panel. Needs a restart to change, except when the [switch from CLIProxyAPI](management-api.md#switch-from-cliproxyapi) moves it, which core applies at once. |
 | `client_keys` | list of strings | at least one required | Keys clients send as a bearer token or in `x-api-key`; Gemini clients may also use `x-goog-api-key` or the `key` query parameter. A request with a missing or wrong key gets a 401 with `X-Should-Retry: false`. A reload or management change that would leave the list empty is refused. |
 | `client_key_labels` | object | none | A label per client key, by key ID as `pluxy key list` shows it. One line, at most 64 characters, not equal to any client key or the management key. |
 | `management_key` | string | required | The key of the management API and the web panel. |
