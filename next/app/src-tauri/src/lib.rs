@@ -883,7 +883,7 @@ async fn background_get(
 ) -> Result<background::View, String> {
     trusted(&webview)?;
     let query = state.conn.grab().background_query();
-    tauri::async_runtime::spawn_blocking(move || query.view())
+    tauri::async_runtime::spawn_blocking(move || query.background_row())
         .await
         .map_err(|e| e.to_string())
 }
@@ -902,7 +902,7 @@ async fn background_set(webview: Webview, on: bool) -> Result<background::View, 
         let _ = app.emit_to(EventTarget::webview(MAIN), "pluxy-connection", ());
         r?;
         let query = st.conn.grab().background_query();
-        Ok(query.view())
+        Ok(query.background_row())
     })
     .await
     .map_err(|e| e.to_string())?
