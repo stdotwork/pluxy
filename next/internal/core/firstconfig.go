@@ -23,6 +23,10 @@ type FirstConfig struct {
 }
 
 func WriteFirstConfig(path string, port int) (FirstConfig, error) {
+	return WriteFirstConfigOn(path, "127.0.0.1", port)
+}
+
+func WriteFirstConfigOn(path, host string, port int) (FirstConfig, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return FirstConfig{}, err
@@ -36,12 +40,13 @@ func WriteFirstConfig(path string, port int) (FirstConfig, error) {
 	if port, err = pickPort(port, DefaultPort); err != nil {
 		return FirstConfig{}, fmt.Errorf("finding a free port: %w", err)
 	}
-	listen := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	listen := net.JoinHostPort(host, strconv.Itoa(port))
 	b, err := json.MarshalIndent(struct {
-		Listen        string   `json:"listen"`
-		ClientKeys    []string `json:"client_keys"`
-		ManagementKey string   `json:"management_key"`
-	}{listen, []string{rand.Text()}, rand.Text()}, "", "  ")
+		Listen                string   `json:"listen"`
+		ClientKeys            []string `json:"client_keys"`
+		ManagementKey         string   `json:"management_key"`
+		ManagementAllowRemote bool     `json:"management_allow_remote,omitempty"`
+	}{listen, []string{rand.Text()}, rand.Text(), !server.IsLoopbackHost(host)}, "", "  ")
 	if err != nil {
 		return FirstConfig{}, err
 	}
