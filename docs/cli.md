@@ -90,6 +90,60 @@ prints `pluxy dev (no commit or build date recorded)`.
 Lists the commands and the folder that is pluxy's home. `pluxy help <name>` lists the commands whose
 names start with that text; a name that starts none exits 2.
 
+## Background service
+
+On Linux with systemd, pluxy can run as your own user's background service: it starts at boot,
+comes back 2 seconds after it stops, however often that happens, and keeps serving after you sign
+out. The service runs `pluxy serve -config <file>` with the program that installed it. These commands work on this
+computer's own pluxy, found through its config file, so they take only `--config` and `--json`.
+With `--json` each prints the service's state as the object `pluxy service status --json` prints.
+
+### `pluxy service install`
+
+Installs the service for the config file (`--config`, else `config.json` in the current folder, else
+in pluxy's home), writing a first config when there is none, and starts it. It writes the systemd
+user unit `pluxy.service` in `~/.config/systemd/user/` (`$XDG_CONFIG_HOME/systemd/user/` when that
+is set), with the `PATH` the command ran with, so the coding tools setup looks for are found. To
+start before anyone signs in it turns on lingering for your user (`loginctl enable-linger`); when
+the system refuses, the service starts at sign-in instead and the command prints the `sudo` command
+that turns lingering on. It waits until core answers at the config's `listen` address, or prints
+the service's last log lines and exits 3.
+
+It refuses with exit 1, changing nothing, a config whose `listen` port is `0` (a service needs a
+port that stays the same), a port another program holds (such as `pluxy serve` in a terminal), and
+a program run from Go's build cache. Run again for the same config, it rewrites the unit when the program or
+`PATH` changed and restarts the service; for another config it exits 6, since one service runs one
+pluxy: `pluxy service remove` it first.
+
+### `pluxy service status`
+
+Whether the service is installed, running and answering: its address, process, when it starts,
+config, program, unit file and where its logs are (`journalctl --user -u pluxy.service`). It exits
+0 when core answers, 3 when the service is installed but core does not answer (with its last log
+lines), and 5 when no service is installed.
+
+| `--json` field | What it holds |
+| --- | --- |
+| `installed` | Whether `pluxy.service` is installed. |
+| `unit` | The unit file's path. |
+| `program`, `config` | The program the service runs and its config file. |
+| `state`, `detail` | systemd's state of the unit (`active`, `activating`, `inactive`, `failed`; `not-installed`) and its detail (`running`, `dead`, `auto-restart`). |
+| `pid`, `since`, `restarts` | Core's process, when it started, and how many times systemd restarted it. |
+| `enabled`, `starts_at_boot` | Whether it starts by itself, and whether that is at boot (lingering is on) rather than at sign-in. |
+| `url`, `answering` | Core's address from the config, and whether `GET /healthz` answered there. |
+
+### `pluxy service start`, `pluxy service stop`, `pluxy service restart`
+
+Start, stop or restart the installed service; start and restart wait until core answers. A stopped
+service starts again at the next boot or sign-in. With no service installed they exit 5.
+
+### `pluxy service remove`
+
+Stops the service, disables it, deletes its unit file and turns lingering off again when `pluxy
+service install` turned it on. The config, accounts, usage and logs stay. With no service installed
+it exits 0 and says so; with `--config` naming another config than the service's it exits 6 and
+changes nothing.
+
 ## Status and control
 
 ### `pluxy status`

@@ -26,6 +26,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/core"
 	"github.com/stdotwork/pluxy/next/internal/home"
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/service"
 	"github.com/stdotwork/pluxy/next/management"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -50,6 +51,7 @@ type command struct {
 	summary  string
 	readOnly bool
 	local    bool
+	noCore   bool
 	flags    func(fs *flag.FlagSet, o *opts)
 	run      func(x *invocation) error
 }
@@ -84,6 +86,8 @@ type invocation struct {
 	tty         bool
 	restoreEcho func()
 	target      target
+	configFlag  string
+	getenv      func(string) string
 }
 
 func (x *invocation) call(method, path string, q url.Values, in, out any, show func()) error {
@@ -1383,11 +1387,19 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 	fs := flag.NewFlagSet("pluxy "+cmd.words, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	var o opts
-	jsonOut := fs.Bool("json", false, "print the API's reply body unchanged")
-	configPath := fs.String("config", "", "the config file to read core's address and management key from (default: config.json in this folder, else in pluxy's home)")
-	verbose := fs.Bool("verbose", false, "say on standard error which core is called and where its address and key came from")
-	addr := fs.String("url", "", "core's address, such as http://127.0.0.1:8317 (default: $PLUXY_URL, else from the config)")
-	key := fs.String("key", "", "the management key (default: $PLUXY_MANAGEMENT_KEY, else from the config)")
+	var jsonOut, verbose *bool
+	var configPath, addr, key *string
+	if cmd.noCore {
+		jsonOut = fs.Bool("json", false, "print the service's state as JSON")
+		configPath = fs.String("config", "", "the config file of the pluxy the service runs (default: config.json in this folder, else in pluxy's home)")
+		verbose, addr, key = new(bool), new(string), new(string)
+	} else {
+		jsonOut = fs.Bool("json", false, "print the API's reply body unchanged")
+		configPath = fs.String("config", "", "the config file to read core's address and management key from (default: config.json in this folder, else in pluxy's home)")
+		verbose = fs.Bool("verbose", false, "say on standard error which core is called and where its address and key came from")
+		addr = fs.String("url", "", "core's address, such as http://127.0.0.1:8317 (default: $PLUXY_URL, else from the config)")
+		key = fs.String("key", "", "the management key (default: $PLUXY_MANAGEMENT_KEY, else from the config)")
+	}
 	if cmd.flags != nil {
 		cmd.flags(fs, &o)
 	}
@@ -1444,7 +1456,11 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 		printError(stderr, *jsonOut, usageError{"--input: " + o.input.bad.Error()})
 		return exitUsage
 	}
-	t, err := findCore(where{configFlag: *configPath, urlFlag: *addr, keyFlag: *key, getenv: getenv, local: cmd.local})
+	var t target
+	var err error
+	if !cmd.noCore {
+		t, err = findCore(where{configFlag: *configPath, urlFlag: *addr, keyFlag: *key, getenv: getenv, local: cmd.local})
+	}
 	if *verbose && err == nil && !cmd.local {
 		printError(stderr, false, errors.New(t.describe()))
 	}
@@ -1454,7 +1470,8 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
-	x := &invocation{ctx: ctx, client: &management.Client{URL: t.url, Key: t.key, HTTP: t.http}, args: pos, opts: o, json: *jsonOut, stdin: stdin, stdout: stdout, stderr: stderr, tty: tty, target: t}
+	x := &invocation{ctx: ctx, client: &management.Client{URL: t.url, Key: t.key, HTTP: t.http}, args: pos, opts: o, json: *jsonOut, stdin: stdin, stdout: stdout, stderr: stderr, tty: tty, target: t,
+		configFlag: *configPath, getenv: getenv}
 	err = cmd.run(x)
 	if err == nil {
 		return exitOK
@@ -1591,6 +1608,8 @@ func exitCode(err error, readOnly bool) int {
 	var ue usageError
 	var nfe notFoundError
 	var we waitingError
+	var sde serviceDownError
+	var oce *service.OtherConfigError
 	var ae *management.APIError
 	switch {
 	case errors.As(err, &ue):
@@ -1599,8 +1618,10 @@ func exitCode(err error, readOnly bool) int {
 		return exitNotFound
 	case errors.As(err, &we):
 		return exitWaiting
-	case management.IsUnreachable(err):
+	case management.IsUnreachable(err), errors.As(err, &sde):
 		return exitUnreachable
+	case errors.As(err, &oce):
+		return exitChange
 	case errors.As(err, &ae):
 		switch ae.Status {
 		case http.StatusBadRequest:
