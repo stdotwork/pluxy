@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/rand"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -524,9 +525,9 @@ func TestAFlushOverBudgetWithPassStillDeliversTheHeldTextAndTheEvent(t *testing.
 	if got, want := c.emittedText(), "hello sk-ab sk-abcdefgh"; got != want {
 		t.Errorf("the client has %q, want the unedited %q", got, want)
 	}
-	types := c.types()
-	if n := len(types); n < 3 || types[n-2] != llm.EventItemEnd || types[n-1] != llm.EventFinish {
-		t.Fatalf("event types = %v, want the item.end and the finish to arrive", types)
+	want := []string{llm.EventTextDelta, llm.EventTextDelta, llm.EventItemEnd, llm.EventTextDelta, llm.EventFinish}
+	if types := c.types(); !slices.Equal(types, want) {
+		t.Fatalf("event types = %v, want %v: the held text before the item.end, then the rest in order", types, want)
 	}
 }
 

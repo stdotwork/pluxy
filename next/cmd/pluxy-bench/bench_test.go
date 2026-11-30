@@ -236,7 +236,7 @@ func gateReport() *BenchReport {
 		Proxy:  SideRunResult{TTFTP50MS: 100, TotalP50MS: 100, TotalP99MS: 100, ChunkSamples: 50, ChunkDelayP99MS: 0.1},
 	}
 	var rep BenchReport
-	for _, name := range []string{"stream-pass", "stream-translate", "nonstream-pass", "agents"} {
+	for _, name := range []string{"stream-pass", "stream-guard", "stream-translate", "nonstream-pass", "agents"} {
 		sc := ScenarioSummary{Name: name, IntervalMS: 10, Concurrency: 80, Runs: []RunPair{pair, pair, pair}}
 		if name == "agents" {
 			sc.PeakTotalRSSMB = MetricSummary{Median: 60}
