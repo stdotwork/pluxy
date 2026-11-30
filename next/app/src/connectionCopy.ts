@@ -342,6 +342,7 @@ export const WHERE = {
   copy: "Copy",
   copied: "Copied",
   runsManaged: "This app runs pluxy and stops it when you quit the app.",
+  runsInBackground: "pluxy runs in the background and keeps running when you quit the app.",
   runsLocal: "It runs on its own; the app only connects to it.",
   runsRemote: "Over https.",
   runsRemoteWithCertificate: "Over https, trusting your certificate authority file.",
@@ -353,6 +354,8 @@ export const WHERE = {
   switching: "Switching…",
   leaves: "Switching stops using {host}. Tools set up for it stop getting answers until you switch back.",
   leavesManaged: "Switching stops the pluxy this app runs.",
+  leavesBackground:
+    "Switching stops the pluxy this app runs and takes it out of the background, so it no longer starts with the computer.",
 };
 
 export function stateHeading(c: Connection): string {
@@ -363,7 +366,12 @@ export function stateHeading(c: Connection): string {
   return fill(WHERE.connectedTo, { host: hostOf(c.target ?? c.url) ?? "another computer" });
 }
 
+const inBackground = (c: Connection) => c.mode === "managed" && c.core?.background === true;
+
+export const quitStops = (c: Connection) => c.mode === "managed" && !inBackground(c);
+
 export function whoRuns(c: Connection): string | undefined {
+  if (inBackground(c)) return WHERE.runsInBackground;
   if (c.mode === "managed") return WHERE.runsManaged;
   if (c.mode === "local") return WHERE.runsLocal;
   if (c.mode === "remote") {
@@ -376,6 +384,7 @@ export function whoRuns(c: Connection): string | undefined {
 }
 
 export function leaves(c: Connection): string | undefined {
+  if (inBackground(c)) return WHERE.leavesBackground;
   if (c.mode === "managed") return WHERE.leavesManaged;
   const host = hostOf(c.target ?? c.url);
   return host ? fill(WHERE.leaves, { host }) : undefined;

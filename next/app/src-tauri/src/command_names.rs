@@ -1,6 +1,8 @@
 pub const COMMANDS: &[&str] = &[
     "startup_get",
     "startup_set",
+    "background_get",
+    "background_set",
     "connection_get",
     "connection_set",
     "core_start",

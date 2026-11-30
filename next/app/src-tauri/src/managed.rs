@@ -230,6 +230,27 @@ fn core_command(program: &File, name: &Path) -> Result<crate::owned::windows::Co
     Ok(c)
 }
 
+pub fn core_config(program: &File, name: &Path, dir: &Path) -> Result<PathBuf, String> {
+    prepare_config(dir, |path| init_config(program, name, path))
+}
+
+#[cfg(unix)]
+pub fn run_core(
+    program: &File,
+    name: &Path,
+    args: &[&std::ffi::OsStr],
+) -> Result<crate::background::Ran, String> {
+    let mut cmd = core_command(program, name)?;
+    cmd.args(args).stdin(Stdio::null());
+    let out = start_when_free(BUSY_PAUSE, || cmd.output())
+        .map_err(|e| format!("starting {}: {e}", name.display()))?;
+    Ok(crate::background::Ran {
+        code: out.status.code(),
+        stdout: out.stdout,
+        stderr: out.stderr,
+    })
+}
+
 fn init_config(program: &File, name: &Path, path: &Path) -> Result<(), String> {
     let mut cmd = core_command(program, name)?;
     cmd.args(["init", "-port", "0", "-config"].map(std::ffi::OsStr::new))
@@ -729,20 +750,26 @@ fn exited_fd(fd: &std::os::fd::OwnedFd) -> bool {
 
 #[cfg(target_os = "linux")]
 pub fn owns_listener(core: &ManagedCore, base: &str) -> Result<(), String> {
-    let not = || format!("the started core is not listening on {base} itself");
-    let port = url::Url::parse(base)
-        .ok()
-        .and_then(|u| u.port_or_known_default())
-        .ok_or_else(not)?;
-    let listening =
-        listening_inodes(port).map_err(|e| format!("reading this computer's sockets: {e}"))?;
-    let own =
-        socket_inodes(core.pid()).map_err(|e| format!("reading the core's open files: {e}"))?;
-    if core.exited().is_some() || listening.is_empty() || !listening.iter().all(|i| own.contains(i))
-    {
-        return Err(not());
+    if !listens_alone(core.pid(), base)? || core.exited().is_some() {
+        return Err(format!(
+            "the started core is not listening on {base} itself"
+        ));
     }
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+pub fn listens_alone(pid: u32, base: &str) -> Result<bool, String> {
+    let Some(port) = url::Url::parse(base)
+        .ok()
+        .and_then(|u| u.port_or_known_default())
+    else {
+        return Ok(false);
+    };
+    let listening =
+        listening_inodes(port).map_err(|e| format!("reading this computer's sockets: {e}"))?;
+    let own = socket_inodes(pid).map_err(|e| format!("reading the core's open files: {e}"))?;
+    Ok(!listening.is_empty() && listening.iter().all(|i| own.contains(i)))
 }
 
 #[cfg(windows)]
