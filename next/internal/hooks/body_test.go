@@ -58,14 +58,14 @@ func TestRequestTransformSkipsFormatsItDoesNotDeclare(t *testing.T) {
 	}
 }
 
-func TestRequestTransformCountsAnOtherFormatAsSkipped(t *testing.T) {
+func TestRequestTransformIsNotCalledForAnotherFormat(t *testing.T) {
 	fc := &fakeCaller{}
 	p, _ := newPackage(t, fc, requestTransform(llm.FormatAnthropicMessages))
 	runBody(t, context.Background(), p, llm.FormatOpenAIChat, []byte(`{}`))
 	runBody(t, context.Background(), p, llm.FormatGeminiGenerate, []byte(`{}`))
 	st := statusOf(p, "edit")
-	if st.Skipped != 2 || st.Calls != 0 {
-		t.Errorf("status %+v, want 2 skipped and no calls", st)
+	if st.Skipped != 0 || st.Calls != 0 || len(fc.calls()) != 0 {
+		t.Errorf("status %+v, want no calls and nothing counted as skipped, which is for an open breaker", st)
 	}
 }
 

@@ -28,6 +28,12 @@ type hookConn struct {
 	conn net.Conn
 }
 
+type unsent struct{ err error }
+
+func (u unsent) Error() string { return u.err.Error() }
+
+func (u unsent) Unwrap() error { return u.err }
+
 type grant struct {
 	c    *hookConn
 	dial bool
@@ -203,17 +209,29 @@ func (e *Extension) Hook(ctx context.Context, budget time.Duration, call protoco
 	if e.hooks == nil {
 		return protocol.HookResult{}, nil, hooks.Errorf(hooks.Failed, "extension %s serves no hooks", e.manifest.ID)
 	}
-	c, herr := e.hooks.get(ctx, budget)
-	if herr != nil {
-		return protocol.HookResult{}, nil, herr
+	var (
+		res  protocol.HookResult
+		out  []byte
+		err  error
+		sent time.Time
+	)
+	for try := 0; try < 2; try++ {
+		c, herr := e.hooks.get(ctx, budget)
+		if herr != nil {
+			return protocol.HookResult{}, nil, herr
+		}
+		sent = time.Now()
+		res, out, err = e.hookOn(ctx, c, budget, call, body)
+		e.hooks.put(c, err == nil)
+		if !errors.As(err, new(unsent)) {
+			break
+		}
 	}
-	res, out, err := e.hookOn(ctx, c, budget, call, body)
-	e.hooks.put(c, err == nil)
 	if err == nil {
 		return res, out, nil
 	}
 	var ne net.Error
-	if errors.As(err, &ne) && ne.Timeout() && ctx.Err() == nil {
+	if ctx.Err() == nil && (errors.As(err, &ne) && ne.Timeout() || time.Since(sent) >= budget) {
 		return protocol.HookResult{}, nil, hooks.Errorf(hooks.TimedOut, "the hook did not answer within %v", budget)
 	}
 	if ctx.Err() != nil {
@@ -228,7 +246,7 @@ func (e *Extension) hookOn(ctx context.Context, c *hookConn, budget time.Duratio
 	defer stop()
 	call.Type, call.ID, call.BodyBytes, call.BudgetMS = protocol.TypeHookCall, e.nextID(), len(body), budget.Milliseconds()
 	if err := protocol.WriteFrame(c.conn, call); err != nil {
-		return protocol.HookResult{}, nil, err
+		return protocol.HookResult{}, nil, unsent{err}
 	}
 	if len(body) > 0 {
 		if err := protocol.WriteRaw(c.conn, body); err != nil {

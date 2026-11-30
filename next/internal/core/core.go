@@ -694,15 +694,15 @@ func (n notRunning) Hook(context.Context, time.Duration, protocol.HookCall, []by
 }
 
 func stoppedHooks(id, manifest string, cause error) *hooks.Package {
-	contents, err := host.ReadContents(manifest)
-	if err != nil || contents.Manifest.ID != id {
+	m, err := host.LoadManifest(manifest)
+	if err != nil || m.ID != id {
 		return nil
 	}
-	decls := contents.Manifest.Contributions().Hooks
+	decls := m.Contributions().Hooks
 	if len(decls) == 0 {
 		return nil
 	}
-	pkg, err := hooks.New(id, contents.Manifest.Title, decls, notRunning{cause})
+	pkg, err := hooks.New(id, m.Title, decls, notRunning{cause})
 	if err != nil {
 		return nil
 	}
