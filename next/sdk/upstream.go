@@ -30,7 +30,8 @@ import (
 // setting. A call whose account has a proxy (Info.ProxyURL) goes through a copy of base that sends
 // every request through that proxy, one copy per proxy, kept for reuse. A call whose account has
 // headers (Info.Headers) sends each of them on every request, in place of any value the extension
-// set for the same name. A call with payload rules (Info.Payload, protocol minor version 14) has
+// set for the same name, and sends none for a header whose value is empty (protocol minor version
+// 40). A call with payload rules (Info.Payload, protocol minor version 14) has
 // them applied to each request whose body is JSON, after everything else changed it (see
 // WithPayloadRoot); a session turn's upstream message is not such a request, so the extension
 // passes it to ApplyPayload (protocol minor version 15). A call core asks to capture (protocol
@@ -136,7 +137,7 @@ func withHeaders(req *http.Request, headers map[string]string) *http.Request {
 				delete(r.Header, k)
 			}
 		}
-		if away && upheader.Secret(name) {
+		if value == "" || (away && upheader.Secret(name)) {
 			continue
 		}
 		r.Header.Set(name, value)

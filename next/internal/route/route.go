@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"net/http"
 	"slices"
@@ -807,12 +808,13 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 	req := Renamed(c.req.LLM, t.model)
 	req.Caller = caller(a.Extension, c.req.Tenant)
 	if r.contrib != nil {
-		at := contrib.Attempt{Account: a.ID, Public: r.state.PublicID(a.ID), Extension: a.Extension, Model: t.model, LLM: &req}
+		at := contrib.Attempt{Account: a.ID, Public: r.state.PublicID(a.ID), Extension: a.Extension, Model: t.model, LLM: &req, Headers: maps.Clone(call.Headers)}
 		if e := r.contrib.Attempt(c.ctx, &at); e != nil {
 			c.skipped = true
 			r.state.end(a, seq)
 			return errorEvent(e), false
 		}
+		call.Headers = at.Headers
 	}
 	s := attempt(c.ctx, a.Extension, call, req)
 	ev = s.Next()
