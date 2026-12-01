@@ -284,6 +284,9 @@ var commands = []command{
 			var s management.Settings
 			return x.call(http.MethodGet, "/settings", nil, nil, &s, func() { printFlat(x, s) })
 		}},
+	{words: "settings set", args: []string{"name=value"}, more: true, routes: []string{"PATCH /settings"},
+		summary: "change settings by the names pluxy settings prints, such as observability.logs.logging-to-file=true; a value is read as JSON when it is JSON (true, 3, null, {...}), else as text",
+		run:     runSettingsSet},
 	{words: "key list", routes: []string{"GET /client-keys"}, summary: "the client keys, masked",
 		run: func(x *invocation) error {
 			var r management.ClientKeysReply
@@ -1254,6 +1257,54 @@ func printHooks(x *invocation, pkgs []hooks.PackageStatus) {
 	x.table(rows)
 }
 
+func runSettingsSet(x *invocation) error {
+	body := map[string]any{}
+	for _, pair := range x.args {
+		name, value, ok := strings.Cut(pair, "=")
+		if !ok || name == "" {
+			return usageError{fmt.Sprintf("%q is not name=value: name a setting as pluxy settings prints it, such as observability.logs.logging-to-file=true", pair)}
+		}
+		var raw json.RawMessage
+		if json.Valid([]byte(value)) {
+			raw = json.RawMessage(value)
+		} else {
+			raw, _ = json.Marshal(value)
+		}
+		if err := nestSetting(body, name, raw); err != nil {
+			return err
+		}
+	}
+	var s management.Settings
+	return x.call(http.MethodPatch, "/settings", nil, body, &s, func() { printFlat(x, s) })
+}
+
+func nestSetting(body map[string]any, name string, value json.RawMessage) error {
+	parts := strings.Split(name, ".")
+	node := body
+	for i, part := range parts {
+		if part == "" {
+			return usageError{fmt.Sprintf("%q is not a setting's name: its parts between dots cannot be empty", name)}
+		}
+		if i == len(parts)-1 {
+			if _, taken := node[part]; taken {
+				return usageError{fmt.Sprintf("%q is given twice, or also as a part of another name", name)}
+			}
+			node[part] = value
+			return nil
+		}
+		next, ok := node[part].(map[string]any)
+		if !ok {
+			if _, taken := node[part]; taken {
+				return usageError{fmt.Sprintf("%q is given twice, or also as a part of another name", name)}
+			}
+			next = map[string]any{}
+			node[part] = next
+		}
+		node = next
+	}
+	return nil
+}
+
 func printFlat(x *invocation, v any) {
 	b, _ := json.Marshal(v)
 	d := json.NewDecoder(bytes.NewReader(b))
@@ -1659,6 +1710,8 @@ func formatHumanError(cmd *command, pos []string, t target, err error) string {
 				return fmt.Sprintf("%s. Edit %s, then run pluxy reload", ae.Message, configPath)
 			}
 			return fmt.Sprintf("%s. Edit core's config file, then run pluxy reload", ae.Message)
+		case ae.Status == http.StatusConflict && ae.Code == "logging_off":
+			return "core is not writing its log to a file. Turn it on with: pluxy settings set observability.logs.logging-to-file=true"
 		case ae.Status == http.StatusNotFound && ae.Code == "not_found" && cmd != nil && cmd.words == "key remove" && len(pos) > 0 && ae.Message == "no client key in the config file has this ID":
 			return fmt.Sprintf("no client key has ID %q. Run pluxy key list to see the configured keys", pos[0])
 		}
