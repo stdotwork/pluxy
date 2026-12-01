@@ -222,7 +222,7 @@ func (m *Manager) finishLogin(l *login, g *protocol.Grant) error {
 				return fmt.Errorf("account %q was removed during the login", l.account)
 			}
 			if err := sameIdentity(cur, g); err != nil {
-				log.Printf("credentials: new login to account %q refused: %v", l.account, err)
+				log.Printf("credentials: new login to account %s refused: %v", route.LogName(cur.ID, cur.Name()), err)
 				return err
 			}
 			_, err := m.store.Update(l.account, cur.Registration, cur.Version, func(r *Record) {

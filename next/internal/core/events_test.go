@@ -88,7 +88,7 @@ func TestRequestFinishedIsTheUsageRecordGETShows(t *testing.T) {
 	defer sub.Close()
 	r.chat()
 	got, _ := awaitEvent[usage.Event](t, sub, management.EventRequestFinished)
-	if got.Seq == 0 || got.Model != "m" || got.Endpoint != "/v1/chat/completions" || got.Account != "a" || got.Provider != echoFakeID || got.Failed || got.Status != http.StatusOK {
+	if got.Seq == 0 || got.Model != "m" || got.Endpoint != "/v1/chat/completions" || got.Account != "a" || got.AccountName != "a" || got.Provider != echoFakeID || got.Failed || got.Status != http.StatusOK {
 		t.Fatalf("event = %+v", got)
 	}
 	rec := manageCall(t, r.core.Management(), http.MethodGet, "/usage/events", "")
