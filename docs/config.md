@@ -37,10 +37,14 @@ Without `-config` (or `--config`), every `pluxy` command uses the first of these
   folder has a `config.json`, that file is the path, so `pluxy init` reports that it exists.
 - The client commands (every other command; see [cli.md](cli.md)) take core's address and
   management key, each, from the first of: `--url` and `--key`; `PLUXY_URL` and
-  `PLUXY_MANAGEMENT_KEY`; the config file. `--verbose` prints where each came from.
+  `PLUXY_MANAGEMENT_KEY`; the config file. From the config file, the key is the config's own while it
+  is still in clear (core has not loaded the file since), and otherwise core's local key,
+  `state/local-management-key` beside the config, which core writes at each start
+  ([management-api.md](management-api.md#where-the-key-is-kept)). The local key is not sent to a
+  `--url` or `PLUXY_URL` that is not a loopback address. `--verbose` prints where each came from.
 - A key from `--key` or `PLUXY_MANAGEMENT_KEY` is not sent to an address that only the current
-  folder's `config.json` names, unless that file holds the same key. The command exits 2 and calls
-  nothing.
+  folder's `config.json` names, unless that file is set up with the same key (its clear key, or a hash
+  of that key). The command exits 2 and calls nothing.
 - Nothing is moved or copied into pluxy's home. A core started with `-config` keeps its files
   beside that config.
 - The desktop app runs a core of its own, with its config at `core/config.json` in the app's data
@@ -58,9 +62,14 @@ write this file as JSON, mode 0600:
 {
   "listen": "127.0.0.1:8317",
   "client_keys": ["<a new random key>"],
-  "management_key": "<a new random key>"
+  "management_key": "<a bcrypt hash of a new random key>"
 }
 ```
+
+The management key itself is written nowhere. `pluxy init` shows it once when its standard output is
+a terminal, and otherwise names `pluxy key rotate-management --show-key`, which makes a new key and
+shows it once; `pluxy serve`, whose output goes to logs, never shows it. The `pluxy` commands on this
+computer need no key while core runs: they use core's local key.
 
 The port is 8317, or a free port when 8317 is taken; `-port 0` always picks a free port, and
 `PLUXY_INIT_PORT` sets the port of the file `pluxy serve` writes (`PLUXY_INIT_LISTEN` its address and
@@ -86,7 +95,7 @@ Core makes these folders in the config file's folder:
 | `packages/.state` | 0700, files 0600 | Each package's own state, written with its program's `state.*` host calls ([protocol.md](protocol.md#host-calls)): one file per key in `<publisher>/<name>/`, named by the SHA-256 of the key. It stays while the package is turned off and across upgrades, and is deleted when the package is removed: core first moves the package's folder aside, to `.removed-<random>` in its publisher's folder, so a package installed again never reads it, then deletes it; whatever it cannot delete then, it deletes when it next starts or removes another package. Core reads and writes no state through a symbolic link: not the folder itself, a publisher's or package's folder in it, nor a key's file. |
 | `logs` | 0700, files 0600 | `main.log` and its rotations, request logs and error logs. |
 | `usage` | 0700, files 0600 | The usage record's day files and summaries. |
-| `state` | 0700, files 0600 | `routing.json` (routing blocks), `account-key` and `key-id.key` (the keys that make account public IDs and client key IDs), `themes`, `setup.json`, `catalogue.json` (the model catalogue), `extensions.json` (each package's check, kept while it is turned off), `updates.json` (the last check for package updates), `counters.json` (each package's daily counts behind its UI pieces, for 8 days), `checks.json` (account check results), `models.json` (each account's last model list), `turned-off.json` (the accounts set in this config that a person turned off, with `pluxy account disable`, the panel or `PATCH /accounts/{id}`; an account turned off here stays off across a reload and a restart, and `pluxy account enable` turns it on), and while pluxy has taken a CLIProxyAPI setup's place `cpa-switch.json`, with `cpa-switch-back.json` and `cpa-switch-backup/` after switching back ([management-api.md](management-api.md#switch-from-cliproxyapi)). |
+| `state` | 0700, files 0600 | `local-management-key` (core's local key, written anew at each start and removed at a clean stop; see [management-api.md](management-api.md#where-the-key-is-kept)), `routing.json` (routing blocks), `account-key` and `key-id.key` (the keys that make account public IDs and client key IDs), `themes`, `setup.json`, `catalogue.json` (the model catalogue), `extensions.json` (each package's check, kept while it is turned off), `updates.json` (the last check for package updates), `counters.json` (each package's daily counts behind its UI pieces, for 8 days), `checks.json` (account check results), `models.json` (each account's last model list), `turned-off.json` (the accounts set in this config that a person turned off, with `pluxy account disable`, the panel or `PATCH /accounts/{id}`; an account turned off here stays off across a reload and a restart, and `pluxy account enable` turns it on), and while pluxy has taken a CLIProxyAPI setup's place `cpa-switch.json`, with `cpa-switch-back.json` and `cpa-switch-backup/` after switching back ([management-api.md](management-api.md#switch-from-cliproxyapi)). |
 
 ## Format
 
@@ -134,8 +143,8 @@ Minimal config with one API-key account:
 | --- | --- | --- | --- |
 | `listen` | string | required | `host:port` of the client API, the management API and the web panel. Needs a restart to change, except when the [switch from CLIProxyAPI](management-api.md#switch-from-cliproxyapi) moves it, which core applies at once. |
 | `client_keys` | list of strings | at least one required | Keys clients send as a bearer token or in `x-api-key`; Gemini clients may also use `x-goog-api-key` or the `key` query parameter. A request with a missing or wrong key gets a 401 with `X-Should-Retry: false`. A reload or management change that would leave the list empty is refused. |
-| `client_key_labels` | object | none | A label per client key, by key ID as `pluxy key list` shows it. One line, at most 64 characters, not equal to any client key or the management key. |
-| `management_key` | string | required | The key of the management API and the web panel. |
+| `client_key_labels` | object | none | A label per client key, by key ID as `pluxy key list` shows it. One line, at most 64 characters, not equal to any client key or the management key (checked against its hash). |
+| `management_key` | string | required | A bcrypt hash of the key of the management API and the web panel. A key in clear also works: core replaces it with its hash when it loads the file (a key longer than 72 bytes stays in clear). See [management-api.md](management-api.md#where-the-key-is-kept). |
 | `management_allow_remote` | bool | `false` | Serves the management API to clients on other machines. Off, a caller that is not on this machine gets a 403 `remote_disabled`. |
 | `credentials_dir` | string | `credentials` | Folder of the credential store. Refused on reload when changed. |
 | `extension` | object | none | One extension run from a manifest file. See [Extensions](#extensions). |
@@ -400,7 +409,7 @@ Core's settings are in the config file, not the environment. `pluxy` reads these
 | --- | --- | --- |
 | `PLUXY_HOME` | the folder in [pluxy's home](#pluxys-home) | Folder of the `config.json` that `pluxy serve`, `pluxy init` and the client commands use when given no config file and the current folder has none. Absolute path. |
 | `PLUXY_URL` | read from the config file | Core's base URL for the client commands; `--url` overrides it. |
-| `PLUXY_MANAGEMENT_KEY` | read from the config file | Management key for the client commands; `--key` overrides it. |
+| `PLUXY_MANAGEMENT_KEY` | the config's key while it is in clear, else core's local key | Management key for the client commands; `--key` overrides it. |
 | `PLUXY_INIT_PORT` | unset: 8317, or a free port when taken | Port of the first config `pluxy serve` writes; `0` is a free port. A value that is not a port stops core. For tests. |
 | `PLUXY_INIT_LISTEN` | unset: `127.0.0.1` and the port above | IP address and port of the first config `pluxy serve` writes, such as `0.0.0.0:8400`; it wins over `PLUXY_INIT_PORT`. An address that is not loopback also sets `"management_allow_remote": true`. A value that is not an IP address and port stops core. The container image sets it. |
 | `PLUXY_TEST_LOGIN_HOSTS` | unset | For tests: core passes it to every extension program, and when it is exactly `1`, extensions let account settings such as `auth_base_url` or `token_url` point sign-in, token and quota endpoints at a test server. |
@@ -474,8 +483,9 @@ is a copy of CLIProxyAPI's example config.
 Each load logs the settings the file uses that are not supported yet, the ones ignored for good, and
 unknown keys; none of these stops core. Rules that differ from the JSON form:
 
-- `management.secret-key` is `management_key`, as written. A bcrypt hash (which CLIProxyAPI writes
-  over the key) is refused, as is a file with no management key.
+- `management.secret-key` is `management_key`, as written: a bcrypt hash, as CLIProxyAPI writes it
+  over the key, or a key in clear, which core replaces with its hash in the file. A file with no
+  management key is refused.
 - `access.api-keys` is `client_keys` and must hold at least one key (CLIProxyAPI serves anyone when
   it is empty).
 - Session affinity is off unless the file has `routing.session-affinity: true`; in JSON it is on by
@@ -518,10 +528,10 @@ On a first start with an empty `/config`, core writes a config that listens on `
 
 ```bash
 docker compose up -d
-docker compose exec core pluxy key management --show-key
+docker compose exec core pluxy key rotate-management --yes --show-key
 ```
 
-The second command prints the management key; the panel is at `http://127.0.0.1:8400/panel/`, and
+The second command makes a management key and prints it once (core keeps only its hash); the panel is at `http://127.0.0.1:8400/panel/`, and
 `docker compose exec core pluxy <command>` runs any other command against it. The example keeps
 `/config` in the named volume `pluxy-config` and publishes the port on this machine only. To keep
 the files in a folder of the host instead, mount it at `/config` and make it writable by user
