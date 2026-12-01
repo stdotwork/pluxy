@@ -99,7 +99,7 @@ func TestNewRulesPackagePassesCoresInstallChecks(t *testing.T) {
 		t.Fatalf("core's install refuses the new rules package: %v", err)
 	}
 	staged.Discard()
-	for _, want := range []string{"pluxy ext dev .", "-----BEGIN PRIVATE KEY-----", "pluxy status lists each rule of local/key-stop"} {
+	for _, want := range []string{"with core running on this computer (pluxy serve starts it)", "pluxy ext dev .", "-----BEGIN PRIVATE KEY-----", "pluxy status lists each rule of local/key-stop"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("next steps lack %q:\n%s", want, out)
 		}
