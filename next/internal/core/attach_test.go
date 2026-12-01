@@ -21,6 +21,7 @@ import (
 const settingsFakeID = "coretest/settings"
 
 func serveSettingsFake() {
+	fmt.Fprintf(os.Stderr, "%s started\n", os.Getenv(protocol.EnvExtensionID))
 	err := sdk.Serve(sdk.Extension{ID: os.Getenv(protocol.EnvExtensionID), Version: "0.0.0",
 		Generate: func(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 			if err := out.Start(llm.ResponseInfo{ID: "r", Model: call.Request.Model}); err != nil {

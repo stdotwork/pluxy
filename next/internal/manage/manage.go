@@ -23,7 +23,8 @@ type Core interface {
 	Install(ctx context.Context, req management.InstallRequest) (management.Package, error)
 	InstallUpload(ctx context.Context, body io.Reader, req management.InstallRequest) (management.Package, error)
 	SetEnabled(id string, enabled bool) (management.Package, error)
-	RemovePackage(id string) error
+	Keep(id string) (management.Package, error)
+	RemovePackage(id string, onlyTrial bool) error
 	ServedModels(ctx context.Context) []route.ServedModel
 	RefreshModels(ctx context.Context, account string) (management.RefreshModelsReply, bool)
 	Events() *events.Bus
@@ -87,8 +88,12 @@ func Register(m *server.Management, c Core) {
 			WritePackage(w, v, err)
 		})
 	}
+	m.Handle("POST /packages/{publisher}/{name}/keep", func(w http.ResponseWriter, r *http.Request) {
+		v, err := c.Keep(PackageID(r))
+		WritePackage(w, v, err)
+	})
 	m.Handle("DELETE /packages/{publisher}/{name}", func(w http.ResponseWriter, r *http.Request) {
-		if err := c.RemovePackage(PackageID(r)); err != nil {
+		if err := c.RemovePackage(PackageID(r), r.URL.Query().Get("trial") == "true"); err != nil {
 			WritePackage(w, management.Package{}, err)
 			return
 		}
@@ -135,7 +140,7 @@ func uploadRequest(q url.Values) (management.InstallRequest, error) {
 	for name := range q {
 		switch name {
 		case "id", "version":
-		case "enable", "replace", "allow_unverified":
+		case "enable", "replace", "allow_unverified", "trial":
 			v := q.Get(name)
 			if v != "true" && v != "false" {
 				return req, fmt.Errorf("%s=%q: give true or false", name, v)
@@ -146,6 +151,8 @@ func uploadRequest(q url.Values) (management.InstallRequest, error) {
 				req.Enable = on
 			case "replace":
 				req.Replace = on
+			case "trial":
+				req.Trial = on
 			default:
 				req.AllowUnverified = on
 			}
