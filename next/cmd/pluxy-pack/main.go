@@ -27,6 +27,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/packages"
+	"github.com/stdotwork/pluxy/next/internal/uipiece"
 )
 
 const manifestFile = "pluxy-extension.json"
@@ -301,6 +302,7 @@ type extension struct {
 
 	permissions []string
 	needsCore   string
+	pieceSlots  []string
 }
 
 type manifest struct {
@@ -371,6 +373,7 @@ func readExtensions(dir string, standalone bool) ([]extension, error) {
 			ext.kinds = hm.Kinds()
 			ext.permissions = slices.Concat(hm.Permissions, hm.UIPermissions())
 			ext.needsCore = hm.Requirements().Core
+			ext.pieceSlots = pieceSlots(hm.Contributions().Pieces)
 		}
 		extensions = append(extensions, ext)
 	}
@@ -618,6 +621,17 @@ func (e extension) registryTier(signed bool) string {
 	return packages.TierVerified
 }
 
+func pieceSlots(decls []uipiece.Decl) []string {
+	var slots []string
+	for _, d := range decls {
+		if d.Slot != uipiece.SlotExtensionDetail && !slices.Contains(slots, d.Slot) {
+			slots = append(slots, d.Slot)
+		}
+	}
+	slices.Sort(slots)
+	return slots
+}
+
 func (e extension) suggest() []string {
 	if !e.standalone && slices.Contains(picks, e.manifest.ID) {
 		return []string{packages.SuggestSetup}
@@ -640,7 +654,7 @@ func (e extension) registryPackage(release registryRelease, signed bool) registr
 		}
 	}
 	return registryPackage{Title: e.manifest.Title, Summary: e.manifest.Summary, Kind: e.kinds[0], Kinds: slices.Clone(e.kinds), Tier: e.registryTier(signed),
-		Suggest: e.suggest(), Permissions: permissions, Releases: []registryRelease{release}}
+		Suggest: e.suggest(), Slots: slices.Clone(e.pieceSlots), Permissions: permissions, Releases: []registryRelease{release}}
 }
 
 func checkDescription(title, summary string) error {
@@ -668,6 +682,7 @@ type registryPackage struct {
 	Kinds       []string          `json:"kinds,omitempty"`
 	Tier        string            `json:"tier"`
 	Suggest     []string          `json:"suggest,omitempty"`
+	Slots       []string          `json:"slots,omitempty"`
 	Permissions []string          `json:"permissions"`
 	Releases    []registryRelease `json:"releases"`
 }

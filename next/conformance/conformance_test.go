@@ -39,6 +39,8 @@ func TestMain(m *testing.M) {
 	case "hooks":
 		serveFakeHooks()
 		return
+	case "pieces":
+		serveFakePieces()
 	case "routes":
 		serveFakeRoutes()
 		return

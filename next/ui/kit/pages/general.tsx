@@ -1,3 +1,4 @@
+import { useSuggestionsShown } from "../extensions/slot";
 import { SettingRow, useSavedTick } from "../parts";
 import { usePrivacyOn } from "../privacy";
 import type { PageDef } from "../shell";
@@ -21,6 +22,10 @@ const t = strings("general", {
   themes: "Themes",
   hideNames: "Hide names",
   hideNamesAbout: "Hides account e-mail addresses and names on every page, for sharing your screen.",
+  pages: "Pages",
+  suggest: "Suggest extensions",
+  suggestAbout:
+    "Shows greyed cards on pages for extensions that could add to them, each with an Install button.",
   signOut: "Sign out",
   signOutAbout: "This browser forgets the management key. You need it to sign in again.",
 });
@@ -65,6 +70,7 @@ export function GeneralPage(props: { options?: GeneralOptions }) {
   const { host, privacy } = useKit();
   const hidden = usePrivacyOn(privacy);
   const saved = useSavedTick();
+  const [suggest, setSuggest] = useSuggestionsShown();
   return (
     <>
       <PageHead title={t("title")} />
@@ -79,6 +85,18 @@ export function GeneralPage(props: { options?: GeneralOptions }) {
               checked={hidden}
               onChange={(on) => {
                 privacy.set(on);
+                saved.flash();
+              }}
+            />
+          </SettingRow>
+        </SettingGroup>
+        <SettingGroup title={t("pages")}>
+          <SettingRow name={t("suggest")} description={t("suggestAbout")} saved={saved.saved}>
+            <Switch
+              label={t("suggest")}
+              checked={suggest}
+              onChange={(on) => {
+                setSuggest(on);
                 saved.flash();
               }}
             />

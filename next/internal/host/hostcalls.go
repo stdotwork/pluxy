@@ -70,12 +70,22 @@ func frameWeight(f protocol.AttachFrame) int {
 }
 
 func (a *attachment) sendWait(f protocol.AttachFrame) bool {
+	return a.sendWhile(context.Background(), f)
+}
+
+func (a *attachment) sendWhile(ctx context.Context, f protocol.AttachFrame) bool {
+	stop := context.AfterFunc(ctx, func() {
+		a.mu.Lock()
+		a.room.Broadcast()
+		a.mu.Unlock()
+	})
+	defer stop()
 	w := frameWeight(f)
 	a.mu.Lock()
-	for !a.closed && len(a.queue) > 0 && (len(a.queue) >= maxQueuedFrames || a.queued+w > maxQueuedBytes) {
+	for !a.closed && ctx.Err() == nil && len(a.queue) > 0 && (len(a.queue) >= maxQueuedFrames || a.queued+w > maxQueuedBytes) {
 		a.room.Wait()
 	}
-	if a.closed {
+	if a.closed || ctx.Err() != nil {
 		a.mu.Unlock()
 		return false
 	}

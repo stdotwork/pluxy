@@ -109,7 +109,7 @@ func TestManifestVersion2Refusals(t *testing.T) {
 		"no title":                   {set("title", ""), "title must be"},
 		"summary on two lines":       {set("summary", "one\ntwo"), "summary must be"},
 		"unknown contribution":       {set("contributes", map[string]any{"themes": []string{"themes/*.json"}, "theme": []string{"x"}}), "contributes.theme: this core does not know"},
-		"kind this core lacks":       {set("contributes", map[string]any{"themes": []string{"themes/*.json"}, "widgets": []any{}}), "contributes.widgets: this core does not know this kind of contribution (it reads: events, hooks, routing, rules, themes)"},
+		"kind this core lacks":       {set("contributes", map[string]any{"themes": []string{"themes/*.json"}, "widgets": []any{}}), "contributes.widgets: this core does not know this kind of contribution (it reads: events, hooks, pieces, routing, rules, themes)"},
 		"contributes not an object":  {set("contributes", []string{"themes"}), "contributes must be a JSON object"},
 		"unknown requirement":        {set("requires", map[string]any{"core": "1.0.0", "protocol": []int{0}}), "requires.protocol: this core cannot check this requirement"},
 		"core not a version":         {set("requires", map[string]any{"core": "latest"}), "requires.core \"latest\" is not a version"},
@@ -139,6 +139,93 @@ func TestManifestVersion2Refusals(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := ReadContents(themePackage(t, tc.edit, twoThemes))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want one containing %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func piece(edit func(p map[string]any)) map[string]any {
+	p := map[string]any{"slot": "home.card", "id": "today", "title": "Today", "shape": "stat"}
+	if edit != nil {
+		edit(p)
+	}
+	return p
+}
+
+func withPieces(runs bool, contributes map[string]any) func(map[string]any) {
+	return func(m map[string]any) {
+		if runs {
+			m["protocol"] = []int{0}
+			m["programs"] = map[string]string{runtime.GOOS + "/" + runtime.GOARCH: "prog"}
+		}
+		m["contributes"] = contributes
+	}
+}
+
+func TestPiecesPackage(t *testing.T) {
+	path := themePackage(t, withPieces(true, map[string]any{"pieces_version": 0, "pieces": []any{
+		piece(nil),
+		piece(func(p map[string]any) {
+			p["id"], p["slot"], p["shape"], p["source"] = "quota", "account.detail", "meters", "quota.account"
+		}),
+	}}), map[string]string{"prog": "program"})
+	c, err := ReadContents(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := c.Manifest
+	if !slices.Equal(m.Kinds(), []string{KindPiece}) || m.Resident() || len(m.Contributions().Pieces) != 2 {
+		t.Fatalf("kinds %v, resident %v, pieces %+v", m.Kinds(), m.Resident(), m.Contributions().Pieces)
+	}
+	if counts, err := m.ContributionCounts(); err != nil || counts[KindPiece] != 2 {
+		t.Fatalf("counts = %v, %v", counts, err)
+	}
+}
+
+func TestAProviderWhosePiecesComeFromCoreIsStillAProvider(t *testing.T) {
+	path := themePackage(t, withPieces(true, map[string]any{"pieces": []any{
+		piece(func(p map[string]any) {
+			p["slot"], p["shape"], p["source"] = "account.detail", "meters", "quota.account"
+		}),
+	}}), map[string]string{"prog": "program"})
+	c, err := ReadContents(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Manifest.Kinds(); !slices.Equal(got, []string{KindProvider, KindPiece}) {
+		t.Fatalf("kinds %v, want provider and piece", got)
+	}
+}
+
+func TestPieceRefusals(t *testing.T) {
+	pieces := func(list ...any) map[string]any { return map[string]any{"pieces": list} }
+	for name, tc := range map[string]struct {
+		edit func(map[string]any)
+		want string
+	}{
+		"bad slot":                {withPieces(true, pieces(piece(func(p map[string]any) { p["slot"] = "sidebar" }))), "slot \"sidebar\" is not a slot that takes pieces"},
+		"tray slot":               {withPieces(true, pieces(piece(func(p map[string]any) { p["slot"] = "tray" }))), "slot \"tray\" is not a slot that takes pieces"},
+		"bad shape":               {withPieces(true, pieces(piece(func(p map[string]any) { p["shape"] = "table" }))), "shape \"table\" is not a piece shape"},
+		"program without program": {withPieces(false, pieces(piece(nil))), "its data comes from the package's program, and the package has none"},
+		"counter without rules": {withPieces(true, pieces(piece(func(p map[string]any) { p["source"], p["counter"] = "counter", "rule_matches" }))),
+			"counter \"rule_matches\" counts the package's rules, and it has none"},
+		"quota.account elsewhere": {withPieces(true, pieces(piece(func(p map[string]any) { p["shape"], p["source"] = "meters", "quota.account" }))),
+			"source \"quota.account\" gives meters in the account.detail slot"},
+		"pieces_version 1": {withPieces(true, map[string]any{"pieces_version": 1, "pieces": []any{piece(nil)}}), "contributes.pieces_version 1 needs a newer pluxy"},
+		"duplicate id":     {withPieces(true, pieces(piece(nil), piece(func(p map[string]any) { p["slot"] = "usage.chart" }))), "the id \"today\" is used twice"},
+		"more than 32": {withPieces(true, map[string]any{"pieces": func() []any {
+			var list []any
+			for i := range 33 {
+				list = append(list, piece(func(p map[string]any) { p["id"] = "p" + strconv.Itoa(i) }))
+			}
+			return list
+		}()}), "contributes.pieces lists more than 32 pieces"},
+		"unknown field": {withPieces(true, pieces(piece(func(p map[string]any) { p["colour"] = "red" }))), "unknown field \"colour\""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := ReadContents(themePackage(t, tc.edit, map[string]string{"prog": "program"}))
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("error = %v, want one containing %q", err, tc.want)
 			}

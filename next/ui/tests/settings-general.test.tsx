@@ -175,7 +175,7 @@ test("the search field narrows the rows to what matches, and says when nothing d
     all(m.root, "span")
       .filter((s) => attribute(s, "class") === "setting-name")
       .map((s) => s.textContent);
-  expect(names()).toEqual(["Appearance", "Hide names", "Sign out"]);
+  expect(names()).toEqual(["Appearance", "Hide names", "Suggest extensions", "Sign out"]);
   const type = async (text: string) => {
     search.value = text;
     await act(async () => {
@@ -187,10 +187,12 @@ test("the search field narrows the rows to what matches, and says when nothing d
   expect(names()).toEqual(["Hide names"]);
   await type("browser forgets");
   expect(names()).toEqual(["Sign out"]);
+  await type("install button");
+  expect(names()).toEqual(["Suggest extensions"]);
   await type("zzzz");
   expect(names()).toEqual([]);
   expect(m.text()).toContain("No setting matches that.");
   await type("");
-  expect(names()).toEqual(["Appearance", "Hide names", "Sign out"]);
+  expect(names()).toEqual(["Appearance", "Hide names", "Suggest extensions", "Sign out"]);
   expect(m.text()).not.toContain("No setting matches that.");
 });

@@ -17,6 +17,9 @@ func (c *Core) requestFinished(ev usage.Event) {
 }
 
 func (c *Core) publishQuota(a route.Account, at time.Time, q *protocol.Quota) {
+	if q != nil {
+		c.pokeQuotaPieces()
+	}
 	if q == nil || !c.events.Listening() {
 		return
 	}
