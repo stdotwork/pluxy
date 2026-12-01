@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -34,6 +35,33 @@ var eventsCommand = command{words: "events", routes: []string{"GET /events"},
 		fs.Var(&o.eventTypes, "type", "only events of this type, such as package.changed (repeat the flag or separate types with commas; default: every type)")
 	},
 	run: runEvents}
+
+var notificationsCommand = command{words: "notifications", routes: []string{"GET /notifications"},
+	summary: "the last notifications packages raised, newest first",
+	run: func(x *invocation) error {
+		var r management.NotificationsReply
+		return x.call(http.MethodGet, "/notifications", nil, nil, &r, func() {
+			if len(r.Notifications) == 0 {
+				x.printf("no notifications\n")
+				return
+			}
+			for i, n := range r.Notifications {
+				if i > 0 {
+					x.printf("\n")
+				}
+				x.printf("%s  %s  %s  %s\n", n.At.Local().Format(time.DateTime), x.cell(n.Package), x.cell(n.Tone), x.cell(n.Title))
+				if n.Body == "" {
+					continue
+				}
+				if stdoutIsTerminal(x.stdout) {
+					_ = writeEscapedText(x.stdout, []byte(n.Body))
+				} else {
+					x.printf("%s", n.Body)
+				}
+				x.printf("\n")
+			}
+		})
+	}}
 
 func runEvents(x *invocation) error {
 	err := x.client.Events(x.ctx, x.opts.eventTypes, x.printEvent)
@@ -117,6 +145,11 @@ func (x *invocation) eventDetail(ev management.Event) string {
 				line += " (" + x.cell(c.Reason) + ")"
 			}
 			return line
+		}
+	case management.EventNotification:
+		var n management.Notification
+		if json.Unmarshal(ev.Data, &n) == nil {
+			return fmt.Sprintf("%s  %s  %s", x.cell(n.Package), x.cell(n.Tone), x.cell(n.Title))
 		}
 	case management.EventCoreStarted:
 		var c management.CoreStarted

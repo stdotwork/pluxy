@@ -169,7 +169,7 @@ When core ends the stream (because it stopped, for one) the command says so and 
 `--json` it prints one line per event: the local time, the event's type and what happened. For
 `package.changed` that is the package, its version and the states it went from and to, such as
 `acme/sunset 1.0.0  not_installed → active`, with the error after the new state when it failed.
-The other types print one line too: `request.finished` the model (and the model that served it when it differs), the account, the status or error code, the latency and the input and output tokens; `account.changed` the account and the states it went from and to, with `until` and the reason when there are any; `quota.updated` the account and each limit's share used and reset time; `config.changed` the revision and the sections that changed; `core.started` the version, why and the revision. A type this command does not know prints its data as compact JSON. Once core has set the stream up, a line on standard
+The other types print one line too: `request.finished` the model (and the model that served it when it differs), the account, the status or error code, the latency and the input and output tokens; `account.changed` the account and the states it went from and to, with `until` and the reason when there are any; `quota.updated` the account and each limit's share used and reset time; `config.changed` the revision and the sections that changed; `notification` the package, the tone and the title; `core.started` the version, why and the revision. A type this command does not know prints its data as compact JSON. Once core has set the stream up, a line on standard
 error says it is listening; an event that comes after dropped ones adds a line there saying how many
 were lost. With `--json` it prints each event as it came from core, one JSON object per line, with no
 `ready` event and no line on standard error.
@@ -177,6 +177,13 @@ were lost. With `--json` it prints each event as it came from core, one JSON obj
 | Flag | What it does |
 | --- | --- |
 | `--type <value>` | only events of this type, such as `package.changed` (repeat the flag or separate types with commas; default: every type) |
+
+### `pluxy notifications`
+
+The last notifications packages raised ([management-api.md](management-api.md#notifications)),
+newest first. Each is a line with the local time, the package, the tone and the title, then the body
+on the lines after it when there is one, with a blank line between notifications. `no
+notifications` when there are none. With `--json` it prints core's reply.
 
 ### `pluxy request cancel <trace>`
 
