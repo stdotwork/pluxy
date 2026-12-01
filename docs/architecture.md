@@ -122,7 +122,8 @@ A package can also be installed as a trial (`next/internal/core/trial.go`): its 
 packages folder's `.trial`, its record lives only in memory and is never written to
 `packages.json`, and core deletes `.trial` when it stops and when it starts. Keeping a trial copies
 its files out of `.trial` and saves its record. A trial's stderr lines are also published on the
-event bus as `package.log`; a package that is not on trial pays nothing for this. Reinstalling one package swaps only that package: every other extension whose
+event bus as `package.log`, which `pluxy ext dev` follows; a package that is not on trial pays
+nothing for this. Reinstalling one package swaps only that package: every other extension whose
 files are unchanged keeps its process.
 Core checks a package when it is installed, upgraded, turned on or its files change: it hashes the
 files, starts the program for its handshake and `describe`, stops it, and keeps the result with
