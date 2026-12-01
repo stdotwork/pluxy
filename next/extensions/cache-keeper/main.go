@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	version     = "0.1.0"
+	version     = "0.2.0"
 	captureHook = "capture"
 	keptPiece   = "kept-chats"
 	tick        = 30 * time.Second
