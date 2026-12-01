@@ -113,7 +113,7 @@ function Editor(props: {
       <ol class="fallback-steps">
         {d.steps.map((s, i) => {
           const n = i + 1;
-          const accounts = s.provider ? accountsOf(props.accounts, s.provider) : [];
+          const accounts = s.provider ? accountsOf(props.accounts, s.provider, s.accounts) : [];
           const providers =
             props.providers.includes(s.provider) || !s.provider
               ? props.providers

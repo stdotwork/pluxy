@@ -311,7 +311,7 @@ export function providersOf(input: {
     by.set(key, [...(by.get(key) ?? []), a]);
   }
   return [...by].map(([extension, list]) => {
-    const kind = servingKind(list.filter((a) => !isQuotaOnly(a)));
+    const kind = servingKind(list);
     const byAccess = new Map<Access, Member[]>();
     const watched: Member[] = [];
     for (const a of list) {
