@@ -1,0 +1,50 @@
+{
+  "manifest_version": 2,
+  "id": "pluxy/quota-alerts",
+  "version": "0.1.0",
+  "title": "Quota alerts",
+  "summary": "Tells you when an account's limit is running low, when it is used up, and when it is back.",
+  "protocol": [0],
+  "programs": {
+    "linux/amd64": "quota-alerts",
+    "linux/arm64": "quota-alerts",
+    "darwin/amd64": "quota-alerts",
+    "darwin/arm64": "quota-alerts",
+    "windows/amd64": "quota-alerts.exe"
+  },
+  "permissions": ["quota.read", "notify"],
+  "config": {
+    "version": 0,
+    "schema": {
+      "type": "object",
+      "properties": {
+        "low_percent": {
+          "type": "integer",
+          "title": "Warn when this percent or less of a limit is left",
+          "minimum": 1,
+          "maximum": 99,
+          "default": 20
+        },
+        "notify_back": {
+          "type": "boolean",
+          "title": "Tell me when a used-up limit is back",
+          "default": true
+        }
+      }
+    }
+  },
+  "contributes": {
+    "events": ["quota.updated"],
+    "pieces_version": 0,
+    "pieces": [
+      {
+        "slot": "home.card",
+        "id": "running-low",
+        "title": "Running low",
+        "summary": "Accounts whose limits are at or below your warning level.",
+        "shape": "list",
+        "refresh_seconds": 30
+      }
+    ]
+  }
+}

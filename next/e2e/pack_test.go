@@ -35,6 +35,9 @@ func (m packManifest) hasProgram() bool { return len(m.Programs) > 0 || len(m.Pr
 
 func (m packManifest) wantKind(t *testing.T) string {
 	t.Helper()
+	if _, ok := m.Contributes["events"]; ok && m.hasProgram() {
+		return "listener"
+	}
 	if m.hasProgram() {
 		return "provider"
 	}
