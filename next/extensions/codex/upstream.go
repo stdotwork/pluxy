@@ -226,6 +226,7 @@ func (r renamer) Send(ev llm.Event) error {
 type eventSender interface{ Send(llm.Event) error }
 
 func relay(ctx context.Context, resp *http.Response, out eventSender, rep *repairs) error {
+	rep.limit = activeLimit(resp.Header)
 	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
 		raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 		if err != nil {
@@ -239,7 +240,7 @@ func relay(ctx context.Context, resp *http.Response, out eventSender, rep *repai
 			fmt.Fprintf(os.Stderr, "reply loss: %s %s (%s)\n", l.Kind, l.Path, l.Detail)
 		}
 		if err != nil {
-			return classify(err, rep.model, rep.modelLevelCooling)
+			return classify(err, rep.model, rep.modelLevelCooling, rep.limit)
 		}
 		for _, ev := range events {
 			if err := out.Send(ev); err != nil {
@@ -263,7 +264,7 @@ func relay(ctx context.Context, resp *http.Response, out eventSender, rep *repai
 		case eof:
 			events, err = dec.Close()
 			if err != nil {
-				return classify(err, rep.model, rep.modelLevelCooling)
+				return classify(err, rep.model, rep.modelLevelCooling, rep.limit)
 			}
 		case err != nil:
 			if ctx.Err() != nil {
@@ -277,7 +278,7 @@ func relay(ctx context.Context, resp *http.Response, out eventSender, rep *repai
 			}
 			events, err = dec.Decode(data)
 			if err != nil {
-				return classify(failedFirst(events, err), rep.model, rep.modelLevelCooling)
+				return classify(failedFirst(events, err), rep.model, rep.modelLevelCooling, rep.limit)
 			}
 		}
 		for _, ev := range events {
@@ -306,6 +307,7 @@ type repairs struct {
 	req               *llm.Request
 	model             string
 	modelLevelCooling bool
+	limit             string
 }
 
 func newRepairs() *repairs { return &repairs{done: map[int]json.RawMessage{}} }
@@ -541,7 +543,7 @@ func failedFirst(events []llm.Event, err error) error {
 	return err
 }
 
-func classify(err error, model string, modelLevelCooling bool) error {
+func classify(err error, model string, modelLevelCooling bool, limit string) error {
 	var e *llm.Error
 	if !errors.As(err, &e) || len(e.Raw) == 0 {
 		return err
@@ -551,7 +553,7 @@ func classify(err error, model string, modelLevelCooling bool) error {
 	switch {
 	case ce.Type == "usage_limit_reached" || code == "usage_limit_reached":
 		e.Code, e.Scope, e.Status, e.Retryable = llm.CodeQuota, llm.ScopeCredential, http.StatusTooManyRequests, true
-		if model != "" && modelLevelCooling {
+		if model != "" && (modelLevelCooling || limit != "" && limit != sharedLimit) {
 			e.Scope = llm.ScopeModel
 		}
 		e.RetryAfterMS = resetMS(ce, "")
@@ -689,6 +691,9 @@ func cloudflareChallenge(status int, h http.Header, body []byte) bool {
 	}
 	if strings.EqualFold(strings.TrimSpace(h.Get("Cf-Mitigated")), "challenge") {
 		return true
+	}
+	if json.Valid(body) {
+		return false
 	}
 	text := strings.ToLower(string(body))
 	for _, marker := range []string{"challenge-platform", "cf-mitigated", "cloudflare challenge"} {
