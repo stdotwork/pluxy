@@ -326,7 +326,7 @@ func (m *Management) View(id string) (AccountView, bool) {
 	return AccountView{}, false
 }
 
-func (m *Management) list(w http.ResponseWriter, r *http.Request) {
+func (m *Management) Views() []AccountView {
 	cfg := m.cfg()
 	views := []AccountView{}
 	for _, a := range cfg.Accounts() {
@@ -342,7 +342,11 @@ func (m *Management) list(w http.ResponseWriter, r *http.Request) {
 			views = append(views, m.brokenView(b))
 		}
 	}
-	writeJSON(w, http.StatusOK, management.AccountsReply{Accounts: views})
+	return views
+}
+
+func (m *Management) list(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, management.AccountsReply{Accounts: m.Views()})
 }
 
 type addRequest struct {

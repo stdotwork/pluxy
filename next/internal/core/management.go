@@ -15,11 +15,16 @@ import (
 
 const ManagementPrefix = server.ManagementPrefix + "/"
 
-func (c *Core) Management() *server.Management {
+func (c *Core) newManagement() *server.Management {
 	m := server.NewManagement(c.Config, c.creds, c.state)
 	m.Check = c.checks.result
 	m.Ignition = c.ignition.View
 	m.Redactor = accountRedactor{c.redactor}
+	return m
+}
+
+func (c *Core) Management() *server.Management {
+	m := c.newManagement()
 	manage.Register(m, c)
 	c.handleSetup(m)
 	c.handleTrust(m)
