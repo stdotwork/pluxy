@@ -458,8 +458,8 @@ func TestAProgramPieceCarriesTheErrorOfItsProgram(t *testing.T) {
 	c := startHostCore(t, path)
 	installProgram(t, c.Core, programPackageWith(t, livePieces("Serves pieces.")))
 	p := readOnePiece(t, c.Core, livePackage, "live", "")
-	if p.Error == nil || p.Error.Code != llm.CodeUnsupported || p.Data != nil || p.Bad != "" {
-		t.Errorf("the piece = %+v, want the error ui.data gave", p)
+	if p.Error == nil || p.Error.Code != llm.CodeNotFound || !strings.Contains(p.Error.Message, `no piece "live"`) || p.Data != nil || p.Bad != "" {
+		t.Errorf("the piece = %+v, error %+v, want the error ui.data gave", p, p.Error)
 	}
 }
 
