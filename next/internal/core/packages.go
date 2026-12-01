@@ -176,7 +176,7 @@ func (c *Core) commit(staged *packages.Staged, req InstallRequest) (PackageView,
 	old, had := c.cur.Load().pkgs[id]
 	if had && req.Trial && !old.Trial {
 		staged.Discard()
-		return PackageView{}, fmt.Errorf("%w: %s %s is installed from %s, so it cannot be tried: a trial would stand in for the installed copy until core stops. Remove it first, or install the new copy with replace",
+		return PackageView{}, fmt.Errorf("%w: %s %s is installed from %s, so it cannot be tried: a trial would stand in for the installed copy until core stops. Remove it first to try another copy, or install that copy with replace to keep it",
 			packages.ErrConflict, id, old.Version, old.From().String())
 	}
 	if had && !req.Replace && !old.From().Same(staged.Source) {
