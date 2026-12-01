@@ -48,8 +48,8 @@ test("Home with every account out says so and leads to each fix", async ({ page 
   const entry = (id: string) =>
     band.getByRole("listitem").filter({ has: page.getByRole("link", { name: id, exact: true }) });
   await expect(page.locator('[data-part="home-quota"]')).toContainText("0 of 2 serving");
-  await expect(entry("a").getByRole("button", { name: "Turn on", exact: true })).toBeVisible();
-  const signInAgain = entry("b").getByRole("link", { name: "Sign in again", exact: true });
+  await expect(entry("a").getByRole("button", { name: "Turn on: a", exact: true })).toBeVisible();
+  const signInAgain = entry("b").getByRole("link", { name: "Sign in again: b", exact: true });
   await expect(signInAgain).toHaveAttribute("href", "#/accounts/b/sign-in");
   await signInAgain.click();
   await expect(page.getByRole("heading", { level: 1, name: "b", exact: true })).toBeVisible();

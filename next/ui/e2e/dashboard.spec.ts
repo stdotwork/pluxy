@@ -272,8 +272,10 @@ test.describe("a core with accounts and requests", () => {
     await expect(band.getByRole("listitem")).toHaveCount(2);
     const entry = (id: string) =>
       band.getByRole("listitem").filter({ has: page.getByRole("link", { name: id, exact: true }) });
-    await expect(entry("shut-out").getByRole("button", { name: "Turn on", exact: true })).toBeVisible();
-    const signInAgain = entry("lapsed").getByRole("link", { name: "Sign in again", exact: true });
+    await expect(
+      entry("shut-out").getByRole("button", { name: "Turn on: shut-out", exact: true }),
+    ).toBeVisible();
+    const signInAgain = entry("lapsed").getByRole("link", { name: "Sign in again: lapsed", exact: true });
     await expect(signInAgain).toHaveAttribute("href", "#/accounts/lapsed/sign-in");
     await signInAgain.click();
     await expect(page.getByRole("heading", { level: 1, name: "lapsed", exact: true })).toBeVisible();

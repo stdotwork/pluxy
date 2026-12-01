@@ -17,6 +17,7 @@ import {
   StatePane,
   tryAgainWord,
   useNaming,
+  useOutcome,
   useShownAfter,
   useWindows,
 } from "../parts";
@@ -237,6 +238,55 @@ function StatusLine(props: { verdict: Verdict; facts: string }) {
   );
 }
 
+function NeedFix(props: {
+  account: Account;
+  fix: NonNullable<ReturnType<typeof accountFix>>;
+  name: string;
+  onTurnOn: (id: string) => Promise<Outcome>;
+}) {
+  const { fix } = props;
+  const p = usePrivacy();
+  const outcome = useOutcome();
+  const [error, setError] = useState<string>();
+  const label = `${fix.label}: ${props.name}`;
+  if (fix.href)
+    return (
+      <LinkButton
+        href={fix.href}
+        variant={fix.variant === "primary" ? "primary" : "secondary"}
+        size="small"
+        label={label}
+      >
+        {fix.label}
+      </LinkButton>
+    );
+  if (fix.run !== "turnOn") return null;
+  const ids = [...accountIdentities(props.account), props.account.id];
+  return (
+    <span class="home-need-fix">
+      <Button
+        size="small"
+        label={label}
+        onClick={async () => {
+          setError(undefined);
+          try {
+            setError(outcome(await props.onTurnOn(props.account.id)));
+          } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+          }
+        }}
+      >
+        {fix.label}
+      </Button>
+      {error && (
+        <span class="home-need-error" role="alert">
+          {p.text(error, ids)}
+        </span>
+      )}
+    </span>
+  );
+}
+
 function NeedsYou(props: {
   accounts: Account[];
   running?: ReadonlySet<string>;
@@ -264,19 +314,7 @@ function NeedsYou(props: {
                 </a>
                 <span class="home-need-why">{p.text(accountReason(a, c, props.now))}</span>
               </span>
-              {fix?.href ? (
-                <LinkButton
-                  href={fix.href}
-                  variant={fix.variant === "primary" ? "primary" : "secondary"}
-                  size="small"
-                >
-                  {fix.label}
-                </LinkButton>
-              ) : fix?.run === "turnOn" ? (
-                <Button size="small" onClick={() => props.onTurnOn(a.id)}>
-                  {fix.label}
-                </Button>
-              ) : null}
+              {fix && <NeedFix account={a} fix={fix} name={naming.of(a)} onTurnOn={props.onTurnOn} />}
             </li>
           );
         })}
@@ -533,6 +571,7 @@ export function HomePage() {
           week={record}
           weekFailed={week.phase === "failed" && !record ? week.error : undefined}
           failed={failed.data}
+          failedRead={FAILED_READ}
           accounts={list}
           keys={keys}
           clients={setup?.found.clients}

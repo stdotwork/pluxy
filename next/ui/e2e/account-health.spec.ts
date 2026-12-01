@@ -75,7 +75,7 @@ test("an account its provider closed waits in Needs you with its reason, and Tur
     .getByRole("listitem")
     .filter({ has: page.getByRole("link", { name: "shut-out-1", exact: true }) });
   await expect(entry).toBeVisible();
-  await expect(entry.getByRole("button", { name: "Turn on", exact: true })).toBeVisible();
+  await expect(entry.getByRole("button", { name: "Turn on: shut-out-1", exact: true })).toBeVisible();
 });
 
 test("a closed account set in the settings file can be turned on from its row, its page and Select", async ({

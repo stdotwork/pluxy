@@ -2,7 +2,7 @@ import type { Choice } from "../base";
 import { clockText, PlanPill, poolMaths, resetText, StateChip, TIER_STEPS, WindowMeter } from "../base";
 import type { PoolMember } from "../base/meter";
 import { Icon } from "../icons";
-import { accountHref, accountReason, conditionWord, ProviderMark, providerId } from "../parts";
+import { accountHref, accountReason, conditionWord, type Group, ProviderMark, providerId } from "../parts";
 import { strings } from "../strings";
 import { shortDuration } from "../time";
 import { type Access, type Comeback, comebacks, type Member, type Pool, type Provider } from "./home.helpers";
@@ -16,15 +16,13 @@ const t = strings("home.quota", {
   subscriptions: { one: "Subscription", other: "Subscriptions" },
   keys: { one: "API key, paid per use", other: "API keys, paid per use" },
   others: { one: "Other account", other: "Other accounts" },
-  standsBySub: {
-    one: "Kept aside: {provider} requests use your subscriptions, never this key.",
-    other: "Kept aside: {provider} requests use your subscriptions, never these keys.",
-  },
-  standsByKey: {
-    one: "Kept aside: {provider} requests use your API keys, never this subscription.",
-    other: "Kept aside: {provider} requests use your API keys, never these subscriptions.",
-  },
-  standsByOther: "Kept aside: {provider} requests go to its other accounts.",
+  keptAside: "Kept aside: {provider} requests use {serving}, never {kept}.",
+  usesSubs: "your subscriptions",
+  usesKeys: "your API keys",
+  usesOther: "its other accounts",
+  keptSub: { one: "this subscription", other: "these subscriptions" },
+  keptKey: { one: "this key", other: "these keys" },
+  keptOther: { one: "this account", other: "these accounts" },
   routing: "Change in Routing",
   noWindows: "{provider} reports no limits for these accounts.",
   requestsWeek: { one: "1 request in 7 days", other: "{n} requests in 7 days" },
@@ -34,9 +32,7 @@ const t = strings("home.quota", {
   acrossOne: "{n}% of {window} left",
   across: "{n}% of {window} left across {count}",
   backAt: "Back at {when}, in {duration}.",
-  standsByShortKey: "Kept aside: requests use the subscriptions.",
-  standsByShortSub: "Kept aside: requests use the API keys.",
-  standsByShortOther: "Kept aside.",
+  keptAsideShort: "Kept aside: requests use {serving}.",
   back: "Back {when}",
   backIn: "back in {duration}",
   more: { one: "and 1 more", other: "and {count} more" },
@@ -82,16 +78,19 @@ function accessWord(access: Access, count: number): string {
   return t("others", { count });
 }
 
-function standsBy(serving: Access | undefined, provider: string, count: number): string {
-  if (serving === "key") return t("standsByKey", { provider, count });
-  if (serving === "other") return t("standsByOther", { provider });
-  return t("standsBySub", { provider, count });
+function standsBy(serving: Access | undefined, kept: Access, provider: string, count: number): string {
+  const uses = usesWord(serving);
+  const aside =
+    kept === "key"
+      ? t("keptKey", { count })
+      : kept === "subscription"
+        ? t("keptSub", { count })
+        : t("keptOther", { count });
+  return t("keptAside", { provider, serving: uses, kept: aside });
 }
 
-function standsByShort(access: Access): string {
-  if (access === "key") return t("standsByShortKey");
-  if (access === "subscription") return t("standsByShortSub");
-  return t("standsByShortOther");
+function usesWord(serving: Access | undefined): string {
+  return serving === "key" ? t("usesKeys") : serving === "other" ? t("usesOther") : t("usesSubs");
 }
 
 const PLANS_SHOWN = 4;
@@ -180,7 +179,7 @@ function StandingBy(props: { provider: Provider; pool: Pool; serving?: Access })
         {accessWord(pool.access, pool.members.length)} <Plans members={pool.members} />
       </span>
       <span class="hq-quiet">
-        {standsBy(props.serving, provider.name, pool.members.length)}{" "}
+        {standsBy(props.serving, pool.access, provider.name, pool.members.length)}{" "}
         <a href="#/settings/routing">{t("routing")}</a>
       </span>
     </p>
@@ -258,7 +257,7 @@ function MiniBar(props: { member: PoolMember; label: string; now: number }) {
   );
 }
 
-const ORDER: Record<string, number> = { serving: 0, waiting: 1, needs: 2, off: 3 };
+const ORDER: Record<Group, number> = { serving: 0, waiting: 1, needs: 2, off: 3 };
 
 function leastLeft(m: Member, windows: Pool["windows"]): number {
   let least = Number.POSITIVE_INFINITY;
@@ -272,6 +271,7 @@ function leastLeft(m: Member, windows: Pool["windows"]): number {
 function AccountCard(props: {
   member: Member;
   pool: Pool;
+  serving?: Access;
   now: number;
   requests: ReadonlyMap<string, number>;
 }) {
@@ -312,7 +312,7 @@ function AccountCard(props: {
           {reason && <p class="hq-quiet">{reason}</p>}
         </div>
       )}
-      {!pool.serves && <p class="hq-quiet">{standsByShort(pool.access)}</p>}
+      {!pool.serves && <p class="hq-quiet">{t("keptAsideShort", { serving: usesWord(props.serving) })}</p>}
     </li>
   );
 }
@@ -326,13 +326,13 @@ function ByAccount(props: { providers: Provider[]; now: number; requests: Readon
           .sort(
             (a, b) =>
               Number(b.pool.serves) - Number(a.pool.serves) ||
-              (ORDER[a.member.condition.group] ?? 9) - (ORDER[b.member.condition.group] ?? 9) ||
+              ORDER[a.member.condition.group] - ORDER[b.member.condition.group] ||
               leastLeft(a.member, a.pool.windows) - leastLeft(b.member, b.pool.windows),
           );
         const main = p.pools.find((x) => x.serves);
         const first = main?.windows[0];
         const maths = first ? poolMaths(first.members, props.now) : undefined;
-        const live = first?.members.length ?? 0;
+        const live = maths?.segments.filter((x) => x.left !== undefined).length ?? 0;
         return (
           <section key={p.extension} class="hq-group" data-part="home-provider" aria-label={p.name}>
             <header class="hq-group-head">
@@ -352,6 +352,7 @@ function ByAccount(props: { providers: Provider[]; now: number; requests: Readon
                   key={member.account.id}
                   member={member}
                   pool={pool}
+                  serving={p.pools.find((x) => x.serves)?.access}
                   now={props.now}
                   requests={props.requests}
                 />

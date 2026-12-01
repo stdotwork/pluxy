@@ -5,7 +5,7 @@ import type { SetupClient } from "../kit/api/setup";
 import type { UsageEvent } from "../kit/api/usageEvents";
 import { poolMaths } from "../kit/base";
 import type { Host, Method, Reply } from "../kit/host";
-import { HomePage } from "../kit/pages/home";
+import { FAILED_READ, HomePage } from "../kit/pages/home";
 import {
   byAccount,
   byTool,
@@ -182,6 +182,21 @@ describe("pools by provider and kind of access", () => {
     });
     expect(c?.out).toBe(false);
   });
+
+  test("a provider whose subscriptions are all turned off is out, though its API key is kept aside", () => {
+    const providers = providersOf({
+      accounts: [
+        account("sub", { extension: claude, kind: "oauth", priority: 10, disabled: true }),
+        account("key", { extension: claude, kind: "api_key", priority: 0 }),
+      ],
+      windows: new Map(),
+      running,
+      now: NOW,
+    });
+    expect(providers[0]?.out).toBe(true);
+    const v = verdictOf({ counts: counts({ serving: 1, off: 1 }), providers, now: NOW });
+    expect(v.headline).toBe("Claude has nothing serving.");
+  });
 });
 
 describe("the status line", () => {
@@ -192,7 +207,7 @@ describe("the status line", () => {
     expect(verdictOf({ counts: counts({ waiting: 1 }), now: NOW }).kind).toBe("nothing-serving");
     const v = verdictOf({ counts: counts({ serving: 3, needs: 1 }), providers: out, now: NOW });
     expect(v.kind).toBe("provider-out");
-    expect(v.headline).toMatch(/^Claude is out until at \d\d:\d\d\.$/);
+    expect(v.headline).toMatch(/^Claude is out\. Back at \d\d:\d\d\.$/);
     expect(v.tone).toBe("warn");
     expect(verdictOf({ counts: counts({ serving: 3, needs: 1 }), providers, now: NOW }).headline).toBe(
       "1 account needs you.",
@@ -251,6 +266,32 @@ describe("what comes back when", () => {
     );
     expect(fiveHour?.names).toEqual(["Work", "Home"]);
     expect(Math.round(fiveHour?.gain ?? 0)).toBe(Math.round((38 + 81) / 3));
+  });
+
+  test("an account out of quota that reports one window is not made up in the other, and is back once", () => {
+    const until = NOW + HOUR;
+    const out = read("Pro", 100, undefined, HOUR);
+    const providers = providersOf({
+      accounts: [
+        account("x", {
+          label: "X",
+          extension: codex,
+          kind: "oauth",
+          health: { state: "exhausted", until: new Date(until).toISOString() },
+        }),
+        account("y", { label: "Y", extension: codex, kind: "oauth" }),
+      ],
+      windows: new Map([
+        ["x", out],
+        ["y", read("Pro", 40, 20)],
+      ]),
+      running,
+      now: NOW,
+    });
+    const weekly = providers[0]?.pools[0]?.windows.find((w) => w.seconds === 604_800);
+    expect(weekly?.members.find((m) => m.id === "x")?.usedPercent).toBeUndefined();
+    const backs = comebacks(providers, NOW).filter((i) => i.what === "back");
+    expect(backs.map((i) => i.names)).toEqual([["X"]]);
   });
 
   test("they come in time order, and accounts of a kind that does not serve are left out", () => {
@@ -401,7 +442,7 @@ interface Round {
 
 async function mount(
   rounds: Round[],
-  once: { keys?: unknown[]; clients?: unknown[]; prefs?: Map<string, string> } = {},
+  once: { keys?: unknown[]; clients?: unknown[]; prefs?: Map<string, string>; patch?: Reply<unknown> } = {},
 ) {
   let round = -1;
   const calls: string[] = [];
@@ -416,7 +457,7 @@ async function mount(
       if (method === "GET" && path.startsWith("/usage/events")) return now?.events ?? hiccup;
       if (method === "GET" && path.startsWith("/usage")) return now?.usage ?? hiccup;
       if (path.endsWith("/quota")) return { status: 422 };
-      if (method === "PATCH") return ok({});
+      if (method === "PATCH") return once.patch ?? ok({});
       if (path === "/login-methods") return ok({ extensions: [{ extension: claude, methods: [] }] });
       if (path === "/client-keys") return once.keys ? ok({ keys: once.keys }) : hiccup;
       return ok({ found: { clients: once.clients ?? [] } });
@@ -616,12 +657,19 @@ describe("the page", () => {
     const fixes = [...all(band, "a"), ...all(band, "button")].filter(
       (n) => attr(n, "data-part") === "button",
     );
-    expect(fixes.map((f) => [f.textContent, attr(f, "href")])).toEqual([
-      ["Sign in again", "#/accounts/gone/sign-in"],
-      ["Turn on", undefined],
+    expect(fixes.map((f) => [f.textContent, attr(f, "href"), attr(f, "aria-label")])).toEqual([
+      ["Sign in again", "#/accounts/gone/sign-in", "Sign in again: Gone"],
+      ["Turn on", undefined, "Turn on: Closed"],
     ]);
     await page.click(button(band, "Turn on"));
     expect(page.calls).toContain("PATCH /accounts/closed");
+    await page.unmount();
+    const refused = await mount([{ ...good, accounts }], {
+      patch: { status: 409 },
+    });
+    const refusedBand = parts(refused.root, "needs-band")[0] as FakeNode;
+    await refused.click(button(refusedBand, "Turn on"));
+    expect(refusedBand.textContent).toContain("pluxy returned HTTP 409");
   });
 
   test("the week names tools by their keys, links every failed request and says when reasons are partial", async () => {
@@ -691,6 +739,49 @@ describe("the page", () => {
     expect(all(others as FakeNode, "a")[0] && attr(all(others as FakeNode, "a")[0] as FakeNode, "href")).toBe(
       "#/accounts",
     );
+  });
+
+  test("when Home read only its limit of failures, it says the reasons are from those and links them all", async () => {
+    const failure = (seq: number) => ({
+      seq,
+      timestamp: new Date().toISOString(),
+      model: "m",
+      failed: true,
+      status: 429,
+      error_code: "rate_limit",
+      account: "work-1",
+      latency_ms: 1,
+      tokens: {},
+    });
+    const usage = ok(usageBody(600, { success_count: 100, failure_count: 500 }));
+    const events = ok({
+      events: Array.from({ length: FAILED_READ }, (_, i) => failure(i + 1)),
+      next: 0,
+      more: true,
+      lost: false,
+    });
+    const page = await mount([{ ...good, usage, events }]);
+    const week = parts(page.root, "home-activity")[0]?.textContent ?? "";
+    expect(week).toContain(`500 failed in 7 days. The reasons above are from the latest ${FAILED_READ}.`);
+    expect(week).toContain("All 500 failed requests");
+    expect(week).not.toContain("pluxy keeps the details");
+  });
+
+  test("a kind that does not serve is kept aside, named by both kinds, with a way to Routing", async () => {
+    const accounts = list(
+      account("sub", { extension: claude, kind: "oauth", priority: 10 }),
+      account("key-1", { extension: claude, kind: "api_key", priority: 0 }),
+      account("key-2", { extension: claude, kind: "api_key", priority: 0 }),
+    );
+    const page = await mount([{ ...good, accounts }]);
+    const aside = parts(page.root, "home-standby")[0];
+    expect(aside?.textContent).toContain(
+      "Kept aside: Claude requests use your subscriptions, never these keys.",
+    );
+    expect(all(aside as FakeNode, "a").map((a) => attr(a, "href"))).toEqual(["#/settings/routing"]);
+    await page.unmount();
+    const byAccount = await mount([{ ...good, accounts }], { prefs: new Map([["home-view", "account"]]) });
+    expect(byAccount.text()).toContain("Kept aside: requests use your subscriptions.");
   });
 
   test("with the record off it says so, with a link to the setting", async () => {

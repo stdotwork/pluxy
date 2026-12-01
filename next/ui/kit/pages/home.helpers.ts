@@ -33,7 +33,7 @@ const t = strings("home.logic", {
   nothingServing: "Nothing is serving.",
   nothingServingNote: "Requests from your coding tools fail until an account serves again.",
   firstBack: " The first is back {when}.",
-  outUntil: "{provider} is out until {when}.",
+  outUntil: "{provider} is out. Back {when}.",
   outNoTime: "{provider} has nothing serving.",
   outMany: {
     one: "{first} and {count} other provider are out.",
@@ -257,7 +257,13 @@ function poolMember(m: Member, seconds: number, now: number): PoolMember {
   }
   if (out || (m.condition.group === "waiting" && left === undefined))
     member.note = conditionWord(m.condition);
-  if (m.condition.group === "waiting" && left === undefined && m.condition.until && m.condition.until > now) {
+  if (
+    m.condition.group === "waiting" &&
+    limit !== undefined &&
+    left === undefined &&
+    m.condition.until &&
+    m.condition.until > now
+  ) {
     member.usedPercent = 100;
     member.resetsAt = m.condition.until;
   }
@@ -317,7 +323,8 @@ export function providersOf(input: {
       .sort((a, b) => Number(b.serves) - Number(a.serves));
     const main = pools.filter((p) => p.serves);
     const live = main.flatMap((p) => p.members).filter((m) => m.condition.group !== "off" && !m.unchecked);
-    const out = live.length > 0 && main.every((p) => p.serving === 0);
+    const asideLive = pools.some((p) => !p.serves && p.members.some((m) => m.condition.group !== "off"));
+    const out = (live.length > 0 || (main.length > 0 && asideLive)) && main.every((p) => p.serving === 0);
     return {
       extension,
       name: providerName(extension || undefined),
@@ -469,6 +476,7 @@ export function comebacks(providers: Provider[], now: number): Comeback[] {
             continue;
           const until = back.get(x.id);
           const returns = until !== undefined && minuteOf(until) === minuteOf(x.resetsAt);
+          if (returns && covered.has(x.id)) continue;
           if (returns) covered.add(x.id);
           const what = returns ? "back" : "reset";
           add(`${what} ${p.extension} ${pool.access} ${w.seconds} ${minuteOf(x.resetsAt)}`, {
