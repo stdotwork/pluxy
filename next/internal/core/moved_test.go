@@ -344,6 +344,30 @@ func TestAnIgnitionChangedWhileItIsMovedStaysAndMovesNextTime(t *testing.T) {
 	}
 }
 
+func TestAnIgnitionEditedAfterTheMovedSettingsAreWrittenStaysAndTheSettingsArePutBack(t *testing.T) {
+	k := newMovingKeeper(t, true, true, map[string]any{"end_hour": 20})
+	k.writeIgnition(t, map[string]any{"enabled": true, "start_hour": 6})
+	edited := false
+	k.c.settingsRead = func() {
+		if !edited {
+			edited = true
+			k.writeIgnition(t, map[string]any{"enabled": true, "start_hour": 9})
+		}
+	}
+	k.c.moveSettings(context.Background())
+	k.c.settingsRead = nil
+	if raw, left := k.ignition(t); !left || !strings.Contains(string(raw), `"start_hour":9`) {
+		t.Fatalf("routing.ignition after an edit made while it moved: %s (left %v); want the edit kept", raw, left)
+	}
+	if got := mustJSON(t, k.settings(t)); got != `{"end_hour":20}` {
+		t.Fatalf("settings %s; want only end_hour 20, the moved values put back", got)
+	}
+	k.c.moveSettings(context.Background())
+	if got := k.settings(t); string(got["start_windows"]) != "true" || string(got["start_hour"]) != "9" {
+		t.Fatalf("after the next load, settings %s; want start_windows true and the edited start_hour 9", mustJSON(t, got))
+	}
+}
+
 func TestAMovedIgnitionKeepsSettingsChangedAfterItReadThem(t *testing.T) {
 	m := settingsMovedToPackages[0]
 	values := extconfig.Values{"start_windows": json.RawMessage("true"), "start_hour": json.RawMessage("6"), "end_hour": json.RawMessage("21")}
@@ -353,7 +377,7 @@ func TestAMovedIgnitionKeepsSettingsChangedAfterItReadThem(t *testing.T) {
 	if _, err := k.c.ChangeSettings(k.pkg, extconfig.Values{"start_hour": json.RawMessage("9"), "max_chats": json.RawMessage("8")}); err != nil {
 		t.Fatal(err)
 	}
-	if merged, err := k.c.mergeMovedSettings(m, read, values); err != nil || !merged {
+	if _, merged, err := k.c.mergeMovedSettings(m, read, values); err != nil || !merged {
 		t.Fatalf("merged %v, %v", merged, err)
 	}
 	if got := mustJSON(t, k.settings(t)); got != `{"end_hour":21,"max_chats":8,"start_hour":9,"start_windows":true}` {
@@ -365,7 +389,7 @@ func TestAMovedIgnitionKeepsSettingsChangedAfterItReadThem(t *testing.T) {
 	if _, err := k.c.ChangeSettings(k.pkg, extconfig.Values{"start_windows": json.RawMessage("false")}); err != nil {
 		t.Fatal(err)
 	}
-	if merged, err := k.c.mergeMovedSettings(m, read, values); err != nil || merged {
+	if _, merged, err := k.c.mergeMovedSettings(m, read, values); err != nil || merged {
 		t.Fatalf("merged %v, %v; want nothing written over window settings set after the read", merged, err)
 	}
 	if got := mustJSON(t, k.settings(t)); got != `{"start_windows":false}` {
