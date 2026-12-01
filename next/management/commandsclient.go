@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"unicode/utf8"
 )
 
 // Commands lists the commands of the packages that are turned on (GET /extensions/commands).
@@ -24,6 +25,11 @@ func (c *Client) Commands(ctx context.Context) ([]Command, error) {
 // CommandExit or CommandError. Cancelling ctx closes the request, which cancels the run. A
 // refusal before the run starts is an *APIError.
 func (c *Client) RunCommand(ctx context.Context, req CommandRunRequest, each func(CommandOutput) error) error {
+	for i, a := range req.Args {
+		if !utf8.ValidString(a) {
+			return fmt.Errorf("argument %d is not valid UTF-8, which a command cannot take", i+1)
+		}
+	}
 	req.Stream = true
 	resp, done, err := c.openWith(ctx, http.MethodPost, "/extensions/commands/run", nil, req)
 	if err != nil {

@@ -293,7 +293,7 @@ func TestClosingTheRequestCancelsASlowRun(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("RunCommand did not return after the request was closed")
 	}
-	logged := r.logs.waitFor(t, "cancelled after")
+	logged := r.logs.waitFor(t, "] example-count: cancelled after")
 	if took := time.Since(began); took > 5*time.Second {
 		t.Errorf("the program saw the cancel after %s", took)
 	}

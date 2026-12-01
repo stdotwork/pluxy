@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -144,4 +145,15 @@ func TestCancellingRunCommandClosesTheRequest(t *testing.T) {
 		t.Fatal("RunCommand did not return after its context was cancelled")
 	}
 	close(gone)
+}
+
+func TestRunCommandRefusesArgumentsThatAreNotUTF8BeforeSending(t *testing.T) {
+	called := false
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true }))
+	defer srv.Close()
+	c := &Client{URL: srv.URL}
+	err := c.RunCommand(context.Background(), CommandRunRequest{Command: "count", Args: []string{"ok", "\xff"}}, func(CommandOutput) error { return nil })
+	if err == nil || !strings.Contains(err.Error(), "argument 2 is not valid UTF-8") || called {
+		t.Fatalf("RunCommand = %v, core called %v: want a refusal before sending", err, called)
+	}
 }
