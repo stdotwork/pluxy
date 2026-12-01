@@ -691,8 +691,8 @@ command that counts:
 
 A command's `name` is 1 to 64 characters from `a-z`, `0-9` and `-`, starting with a letter; the
 `summary` is one line, and `usage` is the arguments after the name, which lists show beside it.
-`timeout_seconds` (1 to 3600, 600 when left out) is how long a run may take: core ends a run that
-passes it and tells the caller. Core starts your program on the first run and stops it when it has
+`timeout_seconds` (1 to 3600, 600 when left out) is how long a run may take once core has sent it to
+your program: core ends a run that passes it and tells the caller. Core starts your program on the first run and stops it when it has
 been idle, so a package with commands costs nothing while nobody runs one.
 
 The program gets the arguments exactly as the caller wrote them, flags included, so it reads

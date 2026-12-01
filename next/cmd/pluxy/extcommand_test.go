@@ -506,7 +506,7 @@ func TestNoConfigSaysItCouldNotLookForTheCommand(t *testing.T) {
 	var out, errOut bytes.Buffer
 	t.Chdir(t.TempDir())
 	code := runCLI([]string{"count"}, &out, &errOut, func(string) string { return "" })
-	if code == exitOK || out.Len() != 0 || !strings.Contains(errOut.String(), `"count" is not a pluxy command`) || !strings.Contains(errOut.String(), "no core to call") {
+	if code != exitUsage || out.Len() != 0 || !strings.Contains(errOut.String(), `"count" is not a pluxy command`) || !strings.Contains(errOut.String(), "no core to call") {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, out.String(), errOut.String())
 	}
 }
@@ -726,5 +726,16 @@ func TestHelpWithNoConfigStillExitsZero(t *testing.T) {
 	if code := runCLI([]string{"help"}, &out, &errOut, func(string) string { return "" }); code != exitOK || errOut.Len() != 0 ||
 		!strings.Contains(out.String(), "Extension commands could not be listed: no core to call") {
 		t.Errorf("exit %d, stderr %q, stdout:\n%s", code, errOut.String(), out.String())
+	}
+}
+
+func TestArgumentsThatAreNotUTF8AreRefusedBeforeCoreIsCalled(t *testing.T) {
+	c := newCommandCore(t)
+	_, errOut, code := runExt(c, false, "count", "ok", "\xff")
+	c.mu.Lock()
+	runs := len(c.runs)
+	c.mu.Unlock()
+	if code != exitUsage || runs != 0 || !strings.Contains(errOut, "argument 2 of count is not valid UTF-8") {
+		t.Fatalf("exit %d, %d runs sent, stderr %q", code, runs, errOut)
 	}
 }

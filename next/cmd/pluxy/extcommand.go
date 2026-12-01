@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"text/tabwriter"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
@@ -91,6 +92,11 @@ var extRunCommand = command{words: "ext run", args: []string{"package", "command
 func (x *invocation) runExtension(pkg, name string, args []string, byName bool) error {
 	if args == nil {
 		args = []string{}
+	}
+	for i, a := range args {
+		if !utf8.ValidString(a) {
+			return usageError{fmt.Sprintf("argument %d of %s is not valid UTF-8, which a command cannot take", i+1, name)}
+		}
 	}
 	req := management.CommandRunRequest{
 		Package: pkg,

@@ -2347,7 +2347,7 @@ work. A package declares them in `contributes.commands`:
 | `name` | 1 to 64 characters from `a-z`, `0-9` and `-`, starting with a letter and not ending with `-`; unique in the package. |
 | `summary` | Required: one line, at most 300 characters. |
 | `usage` | Optional: one line, at most 200 characters: the arguments that follow the name. |
-| `timeout_seconds` | Optional, 1 to 3600 (600 when left out): how long a run may take. Core ends a run that passes it. |
+| `timeout_seconds` | Optional, 1 to 3600 (600 when left out): how long a run may take, counted from when core sends the call. Core ends a run that passes it. Starting an idle program before the call has its own limit, as for any first call. |
 
 At most 32 commands a package. A package with commands is not resident: core starts its program on
 the first run, keeps it running while any run lasts, and stops it when it has been idle, as it does
