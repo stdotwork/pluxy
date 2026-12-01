@@ -695,13 +695,20 @@ func TestLongOutputLineIsNotSplit(t *testing.T) {
 	}
 }
 
-func TestStartPassesOnlyTheTestLoginHostsVariable(t *testing.T) {
+func TestStartPassesOnlyTheTestLoginHostsAndTimeZoneVariables(t *testing.T) {
 	t.Setenv("PLUXY_HOSTTEST_OTHER", "leaks")
+	t.Setenv("TZ", "")
 	for _, tc := range []struct {
 		value string
 		want  bool
-	}{{"1", true}, {"", false}} {
+		tz    *string
+	}{{"1", true, new("Pacific/Chatham")}, {"", false, nil}, {"", false, new("")}} {
 		t.Setenv(protocol.EnvTestLoginHosts, tc.value)
+		if tc.tz == nil {
+			os.Unsetenv("TZ")
+		} else {
+			os.Setenv("TZ", *tc.tz)
+		}
 		dir := fakePackage(t, "serve")
 		ext, err := Start(filepath.Join(dir, ManifestFile), Options{})
 		if err != nil {
@@ -718,6 +725,13 @@ func TestStartPassesOnlyTheTestLoginHostsVariable(t *testing.T) {
 		}
 		if strings.Contains(env, "PLUXY_HOSTTEST_OTHER") {
 			t.Errorf("another variable of core's reached the extension:\n%s", b)
+		}
+		gotTZ := strings.Contains(env, "\nTZ=")
+		switch {
+		case tc.tz == nil && gotTZ:
+			t.Errorf("with no TZ in core's environment, the extension has one:\n%s", b)
+		case tc.tz != nil && !strings.Contains(env, "\nTZ="+*tc.tz+"\n"):
+			t.Errorf("with TZ=%q in core's environment, the extension's environment is:\n%s", *tc.tz, b)
 		}
 	}
 }

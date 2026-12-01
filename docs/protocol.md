@@ -481,6 +481,7 @@ Windows) and these variables:
 | `PLUXY_PROTOCOL_VERSIONS` | Protocol versions core speaks, comma-separated, for example `0`. |
 | `PLUXY_SOCKET` | Path of the Unix socket the extension must listen on. Its folder is private to this extension process. |
 | `PLUXY_EXTENSION_ID` | The manifest `id`, for logs. |
+| `TZ` | Passed on only when core's own environment holds it, empty too, so the program reads local time in the same time zone as core. |
 | `PLUXY_TEST_LOGIN_HOSTS` | Passed on only when core's own environment holds it; only tests set it. With `1`, an extension may take the address of its provider's login or token endpoint from an account's settings, so a test can point it at a fake provider. Without it the extension must use the provider's own hosts: an account's settings must not decide where a login's codes or a refresh token are sent. The Go SDK's `sdk.TestLoginHost` applies the rule. |
 
 The extension then:
