@@ -237,13 +237,18 @@ func gateOf(err error) (packages.Gate, bool) {
 type consentError struct {
 	gate     packages.Gate
 	declined bool
+	trial    bool
 }
 
 func (e consentError) Error() string {
-	if e.declined {
-		return fmt.Sprintf("%s was not installed", gateName(e.gate))
+	done, verb := "installed", "install"
+	if e.trial {
+		done, verb = "tried", "try"
 	}
-	return fmt.Sprintf("%s is unverified and was not installed: run again with --unverified to install it anyway", gateName(e.gate))
+	if e.declined {
+		return fmt.Sprintf("%s was not %s", gateName(e.gate), done)
+	}
+	return fmt.Sprintf("%s is unverified and was not %s: run again with --unverified to %s it anyway", gateName(e.gate), done, verb)
 }
 
 func gateName(g packages.Gate) string {
@@ -285,14 +290,14 @@ func (x *invocation) showGate(g packages.Gate) {
 func (x *invocation) consent(g packages.Gate, trial bool) error {
 	x.showGate(g)
 	if !x.prompts() {
-		return consentError{gate: g}
+		return consentError{gate: g, trial: trial}
 	}
 	question := "Install it? [y/N]: "
 	if trial {
 		question = "Try it until core stops? [y/N]: "
 	}
 	if !confirm(x.stdin, x.stderr, question) {
-		return consentError{gate: g, declined: true}
+		return consentError{gate: g, declined: true, trial: trial}
 	}
 	return nil
 }
