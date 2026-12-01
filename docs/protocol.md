@@ -201,7 +201,7 @@ object:
 | `on_error` | For `transform` and `gate`, what happens to the request when the hook fails: `pass` lets it on unchecked, `refuse` refuses it. Required for a gate, `pass` when a transform leaves it out; an observe hook takes none. |
 | `budget_ms` | How long core waits for the hook, 1 to 2000 milliseconds (200 when left out). |
 | `fields` | For a `request` or `attempt` hook that is not a request transform: the parts of the parsed request it is sent, from `system`, `messages`, `messages.last`, `tools`, `tool_results`, `params` (model, stream and options), `request` (the whole request without its native body) and, since 0.45, `native` (the request's `native`: its `format`, `body` and `headers`, or `null` when the request has none), each as core's [request](#the-request) model's JSON. None when left out: the hook then gets only the request's description. |
-| `formats` | The client formats of the requests the hook is about, such as `anthropic.messages`, `openai.chat` and `openai.responses` (the `format` of [the request](#the-request), or of an [endpoint](#endpoint)). Core skips the hook for a request in any other format, and for a package's own [`generate`](#host-calls), which comes in no client format. Required for a `request` transform, which edits bodies in these formats; since 0.45 optional for every other hook, which runs for requests in every format when it is left out. |
+| `formats` | The client formats of the requests the hook is about, such as `anthropic.messages`, `openai.chat` and `openai.responses` (the `format` of [the request](#the-request), or of an [endpoint](#endpoint)). Core skips the hook for a request in any other format, and no hook runs for a package's own [`generate`](#host-calls), whatever its formats. Required for a `request` transform, which edits bodies in these formats; since 0.45 optional for every other hook, which runs for requests in every format when it is left out. |
 
 When each phase runs:
 
@@ -2018,8 +2018,8 @@ for its calls' results until core has started.
 - **`generate`** goes through core's routing like a client request: to the model's accounts, or
   only the named one, with retries and cooldowns as usual; it is not streamed to the program, and a
   failure comes back as the request's own error (such as `quota`). Its usage record names the
-  package in `package`. Of `request.native.headers`, with or without `items`, core keeps only
-  those it would take from a client's request in the native body's format (the ones
+  package in `package`. No [hook](#hooks) runs for it, of any package and in any phase. Of
+  `request.native.headers`, with or without `items`, core keeps only those it would take from a client's request in the native body's format (the ones
   [`native`](#the-request) lists; none for other formats), drops one whose value holds a control
   character other than tab, and of two spellings of one name keeps the one that sorts first byte by
   byte (`Anthropic-Beta` before `anthropic-beta`).

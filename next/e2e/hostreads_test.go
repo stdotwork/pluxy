@@ -3,6 +3,8 @@ package e2e
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -75,7 +77,12 @@ func TestAPackageRefreshesQuotaListsModelsAndSendsANativeRequest(t *testing.T) {
 	if res := runCLIIn(t, binDir, env, "ext", "install", "--unverified", "./testreader"); res.code != 0 || !strings.Contains(res.stdout, "pluxy-test/reader ") {
 		t.Fatalf("installing the reader: %s", res)
 	}
-	got := readerReports(t, logs, "quota.refresh", "quota.refresh nope", "accounts.models", "generate native")
+	got := readerReports(t, logs, "quota.refresh", "quota.refresh nope", "accounts.models")
+	status, text := clientPost(t, base, "/v1/chat/completions", `{"model":"native-echo","messages":[{"role":"user","content":"hi"}]}`, nil)
+	if status != http.StatusForbidden || !strings.Contains(text, "refuses every client request") {
+		t.Fatalf("a client request past the reader's attempt gate: %d %s, want its refusal", status, text)
+	}
+	maps.Copy(got, readerReports(t, logs, "generate native"))
 
 	refresh := got["quota.refresh"]
 	var reading protocol.QuotaReading
@@ -98,7 +105,7 @@ func TestAPackageRefreshesQuotaListsModelsAndSendsANativeRequest(t *testing.T) {
 	generated := got["generate native"]
 	var reply protocol.Generated
 	if generated.Error != nil || json.Unmarshal(generated.Result, &reply) != nil {
-		t.Fatalf("generate: %+v", generated)
+		t.Fatalf("generate, which none of the package's own hooks may see: %+v", generated)
 	}
 	if reply.Account != "quota-1" || reply.Provider != "test/local" || reply.Model != "native-echo" {
 		t.Errorf("generate was served by %+v", reply)

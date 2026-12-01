@@ -1,7 +1,6 @@
 package hooks
 
 import (
-	"context"
 	"maps"
 	"sync"
 	"testing"
@@ -17,15 +16,15 @@ func TestHooksFeedTheDailyCountersOfTheirPackage(t *testing.T) {
 		defer mu.Unlock()
 		got[counter] += n
 	}
-	runRequest(t, context.Background(), p, simpleRequest())
+	runRequest(t, clientRequest(), p, simpleRequest())
 	fc.answer(refusal(403, "", "not today"), nil)
-	runRequest(t, context.Background(), p, simpleRequest())
+	runRequest(t, clientRequest(), p, simpleRequest())
 	fc.fail(Overloaded)
-	runRequest(t, context.Background(), p, simpleRequest())
+	runRequest(t, clientRequest(), p, simpleRequest())
 	fc.fail(TimedOut)
-	runRequest(t, context.Background(), p, simpleRequest())
+	runRequest(t, clientRequest(), p, simpleRequest())
 	fc.fail(Failed)
-	runRequest(t, context.Background(), p, simpleRequest())
+	runRequest(t, clientRequest(), p, simpleRequest())
 	mu.Lock()
 	defer mu.Unlock()
 	if want := map[string]int64{"hook_refusals": 1, "hook_overloads": 1, "hook_timeouts": 1}; !maps.Equal(got, want) {
