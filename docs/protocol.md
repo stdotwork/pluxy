@@ -2038,8 +2038,9 @@ for its calls' results until core has started.
   is the prompt. A body that does not parse fails with `invalid_request` and the parser's message.
 - **`quota.refresh`** reads the account's quota as `GET /accounts/{id}/quota` does: core starts
   the account's provider when it is not running, waits at most 30 seconds for the reading, records
-  it for routing and publishes it as `quota.updated`. The provider's own error comes back as it is;
-  an account whose provider reads no quota fails with `unsupported`.
+  it for routing and publishes it as `quota.updated`. The provider's error comes back with its code
+  and message but without its raw data, as `generate`'s does; an account whose provider reads no
+  quota fails with `unsupported`.
 - **`routing.reset`** lifts an account's cooldowns, as `pluxy account clear` does. It does not
   turn on an account a person turned off, nor one its provider closed.
 - **`events.emit`** publishes `ext.<package>.<event>` with the package's ID, to listeners that list
