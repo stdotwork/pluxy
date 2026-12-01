@@ -41,62 +41,53 @@ test("warnings and failures stay until dismissed; other notes leave by themselve
   expect(staysFor({ kind: "note", tone: "info", title: "Hello" })).toBeNumber();
 });
 
-const SIGNED_IN = Date.parse("2026-12-01T10:00:00Z");
-
 function raised(n: number, at: string, title = `Note ${n}`) {
   return { id: `n-${n}`, package: "acme/quota-alerts", title, tone: "warn", at };
 }
 
-function feedWith(kept: () => unknown[], status = 200) {
+function feedWith(kept: () => unknown[], status = () => 200) {
   const shown: string[] = [];
   const reads: string[] = [];
   const host = {
     call: async <T>(_: string, path: string): Promise<Reply<T>> => {
       reads.push(path);
-      return { status, body: { notifications: kept() } as T };
+      return { status: status(), body: { notifications: kept() } as T };
     },
   } as unknown as Host;
-  const feed = createNotificationFeed({
-    host,
-    now: () => SIGNED_IN,
-    show: (n: CoreNotification) => shown.push(n.title),
-  });
+  const feed = createNotificationFeed({ host, show: (n: CoreNotification) => shown.push(n.title) });
   return { feed, shown, reads };
 }
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-test("a resync shows, oldest first, what was raised since sign-in and not yet shown, and replays nothing older", async () => {
-  const kept = [
-    raised(4, "2026-12-01T10:03:00Z"),
-    raised(3, "2026-12-01T10:02:00Z"),
-    raised(2, "2026-12-01T10:01:00Z"),
-    raised(1, "2026-12-01T09:00:00Z"),
-  ];
+test("the first read after sign-in replays nothing, and a later resync shows, oldest first, what is new", async () => {
+  let kept = [raised(1, "2026-12-01T09:00:00Z")];
   const { feed, shown, reads } = feedWith(() => kept);
   feed.handle({ kind: "resync" });
   await settled();
-  expect(reads).toEqual(["/notifications"]);
-  expect(shown).toEqual(["Note 2", "Note 3", "Note 4"]);
+  expect(shown).toEqual([]);
+  kept = [raised(3, "2026-12-01T10:02:00Z"), raised(2, "2026-12-01T10:01:00Z"), ...kept];
+  feed.handle({ kind: "resync" });
+  await settled();
+  expect(reads).toEqual(["/notifications", "/notifications"]);
+  expect(shown).toEqual(["Note 2", "Note 3"]);
 });
 
 test("a notification shown live, or by an earlier resync, does not show again", async () => {
-  const kept = [raised(2, "2026-12-01T10:02:00Z"), raised(1, "2026-12-01T10:01:00Z")];
+  let kept: unknown[] = [];
   const { feed, shown } = feedWith(() => kept);
-  feed.handle({
-    kind: "event",
-    event: { id: 1, type: "notification", at: kept[1]?.at ?? "", data: kept[1] },
-  });
   feed.handle({ kind: "resync" });
   await settled();
-  expect(shown).toEqual(["Note 1", "Note 2"]);
+  const second = raised(2, "2026-12-01T10:02:00Z");
+  feed.handle({ kind: "event", event: { id: 1, type: "notification", at: second.at, data: second } });
+  kept = [raised(3, "2026-12-01T10:03:00Z"), second];
   feed.handle({ kind: "resync" });
-  feed.handle({
-    kind: "event",
-    event: { id: 2, type: "notification", at: kept[0]?.at ?? "", data: kept[0] },
-  });
   await settled();
-  expect(shown).toEqual(["Note 1", "Note 2"]);
+  expect(shown).toEqual(["Note 2", "Note 3"]);
+  feed.handle({ kind: "resync" });
+  feed.handle({ kind: "event", event: { id: 2, type: "notification", at: second.at, data: second } });
+  await settled();
+  expect(shown).toEqual(["Note 2", "Note 3"]);
 });
 
 test("after core restarts its ids begin again, and a new notification with a used id still shows", async () => {
@@ -107,17 +98,33 @@ test("after core restarts its ids begin again, and a new notification with a use
   kept = [raised(1, "2026-12-01T11:00:00Z", "After the restart"), ...kept];
   feed.handle({ kind: "resync" });
   await settled();
-  expect(shown).toEqual(["Before the restart", "After the restart"]);
+  expect(shown).toEqual(["After the restart"]);
 });
 
-test("a failed read, a malformed list or a stopped feed shows nothing", async () => {
+test("a failed read, a malformed list or a stopped feed shows nothing, and a failed first read sets no baseline", async () => {
   const kept = [raised(1, "2026-12-01T10:01:00Z")];
-  const failed = feedWith(() => kept, 500);
+  let status = 500;
+  const failed = feedWith(
+    () => kept,
+    () => status,
+  );
   failed.feed.handle({ kind: "resync" });
-  const stopped = feedWith(() => kept);
+  await settled();
+  status = 200;
+  failed.feed.handle({ kind: "resync" });
+  await settled();
+  let stoppedKept: unknown[] = [];
+  const stopped = feedWith(() => stoppedKept);
+  stopped.feed.handle({ kind: "resync" });
+  await settled();
+  stoppedKept = kept;
   stopped.feed.handle({ kind: "resync" });
   stopped.feed.stop();
-  const malformed = feedWith(() => [{ id: "n-1", title: "" }, "x", { ...raised(2, "nonsense"), id: "n-2" }]);
+  let malformedKept: unknown[] = [];
+  const malformed = feedWith(() => malformedKept);
+  malformed.feed.handle({ kind: "resync" });
+  await settled();
+  malformedKept = [{ id: "n-1", title: "" }, "x"];
   malformed.feed.handle({ kind: "resync" });
   await settled();
   expect([failed.shown, stopped.shown, malformed.shown]).toEqual([[], [], []]);
