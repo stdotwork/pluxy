@@ -645,14 +645,14 @@ Ctrl-C, `SIGTERM` and `SIGHUP` cancel the run on core, and pluxy exits 130 with 
 | --- | --- |
 | the command's own, 0 to 255 | the command ended with an exit code |
 | 1 | the command ended with an error and no exit code (it ran past its time limit or its program crashed): `pluxy: <command>: <message>`; also core could not start it (503) or has too many runs of it going (429) |
-| 2 | no enabled package has the command (`pluxy: unknown command "<name>"`, and the help of pluxy's own commands); the name is in more than one package; or core refused the request as invalid |
+| 2 | no enabled package has the command (`pluxy: unknown command "<name>"`, and the help of pluxy's own commands); the name is in more than one package; an argument is not valid UTF-8; no config or address says where core is; or core refused the request as invalid |
 | 3 | no core answered: the message says no core is listening and so pluxy could not look for an extension command of that name; or the connection to core ended before the command did |
 | 4 | the management key is missing or wrong (the same message as for any command) |
 | 130 | Ctrl-C, `SIGTERM` or `SIGHUP` |
 
 When `--json` is among the words, pluxy's own errors go to standard error as the error object
 other commands print, `{"error":{"code":"...","message":"..."}}`; the command's output is still its own.
-If no config or address can be found, pluxy says it could not look for an extension command and exits 1.
+If no config or address can be found, pluxy says it could not look for an extension command and exits 2.
 
 ### `pluxy ext run <package> <command> [args]...`
 

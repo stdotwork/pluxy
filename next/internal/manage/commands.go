@@ -1,11 +1,14 @@
 package manage
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"strconv"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -29,6 +32,15 @@ type CommandError struct {
 func (e *CommandError) Error() string { return e.Message }
 
 func serveCommandRun(w http.ResponseWriter, r *http.Request, c Core) {
+	body, ok := ReadBody(w, r)
+	if !ok {
+		return
+	}
+	if !utf8.Valid(body) {
+		WriteError(w, http.StatusBadRequest, "invalid_request", "request body is not valid UTF-8")
+		return
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
 	var req management.CommandRunRequest
 	if !ReadOptionalJSON(w, r, &req) {
 		return

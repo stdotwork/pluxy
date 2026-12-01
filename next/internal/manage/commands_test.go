@@ -300,3 +300,14 @@ func TestAClientThatStopsReadingDoesNotHoldTheRun(t *testing.T) {
 		t.Fatal("the run is still open while its client has stopped reading")
 	}
 }
+
+func TestACommandRunWithArgumentsThatAreNotUTF8IsRefused(t *testing.T) {
+	c := &fakeCore{run: newFakeRun()}
+	srv := commandServer(t, c)
+	resp := post(t, context.Background(), srv, "{\"command\":\"count\",\"args\":[\"\xff\"]}")
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(b), "not valid UTF-8") || c.got.Command != "" {
+		t.Fatalf("status %d, body %s, request passed on %+v: want 400 before the run", resp.StatusCode, b, c.got)
+	}
+}
