@@ -1254,11 +1254,11 @@ func printStatus(x *invocation, s management.Status) {
 			if e.LastError != "" {
 				state += ": " + e.LastError
 			}
-			pid, restarts := "-", "-"
+			pid := "-"
 			if e.PID > 0 {
-				pid, restarts = strconv.Itoa(e.PID), strconv.Itoa(e.Restarts)
+				pid = strconv.Itoa(e.PID)
 			}
-			rows = append(rows, []string{e.ID, e.Version, state, strconv.FormatUint(e.Generation, 10), yesNo(e.Current), strconv.Itoa(e.ActiveRequests), pid, restarts})
+			rows = append(rows, []string{e.ID, e.Version, state, strconv.FormatUint(e.Generation, 10), yesNo(e.Current), strconv.Itoa(e.ActiveRequests), pid, strconv.Itoa(e.Restarts)})
 		}
 		x.table(rows)
 	}
