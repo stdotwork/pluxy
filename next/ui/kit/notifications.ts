@@ -60,16 +60,15 @@ export interface NotificationFeed {
 export function createNotificationFeed(options: {
   host: Host;
   show: (notification: CoreNotification) => void;
-  now?: () => number;
 }): NotificationFeed {
-  const since = (options.now ?? Date.now)();
   const shown = new Set<string>();
+  let baseline = true;
   let live = true;
 
+  const key = (n: CoreNotification) => `${n.id}@${n.at}`;
   const showOnce = (n: CoreNotification) => {
-    const key = `${n.id}@${n.at}`;
-    if (shown.has(key)) return;
-    shown.add(key);
+    if (shown.has(key(n))) return;
+    shown.add(key(n));
     options.show(n);
   };
 
@@ -77,10 +76,13 @@ export function createNotificationFeed(options: {
     const reply = await options.host.call<{ notifications?: unknown }>("GET", "/notifications");
     const kept = reply.body?.notifications;
     if (!live || reply.status !== 200 || !Array.isArray(kept)) return;
-    const missed = kept
-      .flatMap((data) => parseNotification(data) ?? [])
-      .filter((n) => Date.parse(n.at) >= since);
-    for (const n of missed.reverse()) showOnce(n);
+    const notifications = kept.flatMap((data) => parseNotification(data) ?? []);
+    if (baseline) {
+      baseline = false;
+      for (const n of notifications) shown.add(key(n));
+      return;
+    }
+    for (const n of notifications.reverse()) showOnce(n);
   };
 
   return {
