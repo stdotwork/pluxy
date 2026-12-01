@@ -13,7 +13,7 @@ The Go types of every request and reply, and a Go client, are in
 | | |
 | --- | --- |
 | Address | The `listen` address of the config (`server.host` and `server.port` in a `config.yaml`), with the path prefix `/v0/management`, for example `http://127.0.0.1:8317/v0/management/status`. With `tls.enable` on, use `https`. |
-| Key | `Authorization: Bearer <management_key>`, where `management_key` is the config's own key (`management.secret-key` in a `config.yaml`). `pluxy key management --show-key` prints it. |
+| Key | `Authorization: Bearer <key>`, where the key is the management key, or core's local key in a call from this machine (see [Where the key is kept](#where-the-key-is-kept)). The config's `management_key` (`management.secret-key` in a `config.yaml`) holds only a bcrypt hash of the key, which is not the key to send. `pluxy init` on a terminal shows a new key once, and `pluxy key rotate-management --show-key` makes one and shows it once. |
 | Other machines | A call from another machine is refused with 403 `remote_disabled` before its key is read, unless the config sets `management_allow_remote` to `true`. The check covers the management API only: the client API (which needs a client key) and the panel's page (`/panel/`) are served to other machines whatever this setting says. The panel's own calls to the management API are management calls, so the check applies to them. |
 
 ```bash
@@ -49,6 +49,34 @@ failure. An IPv6 client is counted by its /64 block. A call with no key at all i
 and does not count. A call from this machine is never counted or blocked. Behind a proxy on another
 machine that is not in `trusted_proxies`, every client has the proxy's address, so one client's wrong
 keys block all of them.
+
+### Where the key is kept
+
+- **Only a hash in the config.** Core keeps a bcrypt hash (cost 10) of the management key in
+  `management_key`, never the key itself. A key in clear in the file (from an older pluxy, from a
+  `config.yaml`, or typed in by hand to get back in) still works: when core starts, or reloads the
+  file, it writes the key's hash in its place, leaves the rest of the file as it was, and runs on the
+  hash. When it cannot write the file, it logs a warning naming the file and the error, and runs on
+  the clear key. A key longer than 72 bytes, the most bcrypt reads, stays in clear, with a warning.
+  A `config.yaml` whose `remote-management.secret-key` is already a bcrypt hash (`$2a$`, `$2b$` or
+  `$2y$`), as CLIProxyAPI writes it, is used as it is.
+- **Checking a key.** Core checks a key against the hash with bcrypt once, then remembers a SHA-256
+  digest of each key that matched, up to 64, until the hash changes; it never keeps the key itself.
+  At most two bcrypt checks run at a time, so a burst of wrong keys cannot take every CPU.
+- **Core's local key.** At each start, before it serves, core writes a new random key to
+  `state/local-management-key` beside its config, readable by your user only, and removes it at a
+  clean stop. Core takes it as a management key only in a call from this machine, as above; from
+  another machine it is a wrong key, counted like any other. It is never written into the config or
+  logged, and a new management key does not change it. The `pluxy` command uses it when it is given
+  no key and the config holds only a hash.
+- **What this protects.** No lasting key sits in clear on disk: a config that is copied, shared,
+  synced, backed up or read by an AI agent does not let anyone in, and the local key stops working
+  when core stops and works only from this computer. It does not stop a program that runs as you,
+  such as the program of an unverified extension: that program can read the local key, or write a
+  new key in clear into the config. Only an operating system sandbox would stop it.
+- **Getting a key to type in.** `pluxy init` on a terminal shows the new key once. Otherwise
+  `pluxy key rotate-management --show-key` on core's computer makes a new key and shows it once; it
+  needs no old key, since it uses the local key.
 
 ## Rules every call follows
 
@@ -95,9 +123,9 @@ keys block all of them.
   | 503 | `extension_unavailable` | The extension that would answer an account's models or quota call, or an account test that must list models first, is not running |
   | 504 | `unavailable` | The service account login in `POST /vertex/import` did not finish in time |
 
-- **Secrets.** No reply holds a credential, a client key or the management key, except the reply
-  that creates a client key, `POST /client-keys/{id}/reveal`, and the replies that create a
-  management key. Account IDs and labels are
+- **Secrets.** No reply holds a credential, a client key, the management key or core's local key,
+  except the reply that creates a client key, `POST /client-keys/{id}/reveal`, and the replies that
+  create a management key. Account IDs and labels are
   shown.
 - **Changes are whole.** A call that changes the config is applied completely or not at all, through
   the same steps as a config reload; requests already running finish on what they started with. See
@@ -280,9 +308,9 @@ file.
 
 | Call | What it does |
 | --- | --- |
-| `POST /management-key/rotate/stage` | Makes a new management key and keeps it in memory only: one at a time (another stage replaces it), for 10 minutes, and not across a restart. The old key keeps working and the config file is not touched. Replies `{"value": "<new key>", "config": "<absolute path of the config file core runs on>"}` |
-| `POST /management-key/rotate/commit` | `{"value": "<staged key>"}`: writes the staged key to the config file and puts it into use; the old key stops working. 204. The key already in use also answers 204 and changes nothing, so a commit sent again after a lost reply is safe. Any other value (wrong, replaced, older than 10 minutes, or staged before a restart) is 409 `conflict` and changes nothing |
-| `POST /management-key/rotate` | A new management key in one step, written to the config file at once: the old key stops working as the reply is sent. Replies `{"value": "<new key>"}`. A reply lost on its way leaves the caller with neither key, so a caller that can should use the two calls above |
+| `POST /management-key/rotate/stage` | Makes a new management key and keeps it in memory only: one at a time (another stage replaces it), for 10 minutes, and not across a restart. The old key keeps working and the config file is not touched. The reply is the only place the new key is shown. Replies `{"value": "<new key>", "config": "<absolute path of the config file core runs on>"}` |
+| `POST /management-key/rotate/commit` | `{"value": "<staged key>"}`: writes a bcrypt hash of the staged key to the config file and puts the key into use; the old key stops working. 204. The key already in use also answers 204 and changes nothing, so a commit sent again after a lost reply is safe. Any other value (wrong, replaced, older than 10 minutes, or staged before a restart) is 409 `conflict` and changes nothing |
+| `POST /management-key/rotate` | A new management key in one step, its bcrypt hash written to the config file at once: the old key stops working as the reply is sent. Replies `{"value": "<new key>"}`. A reply lost on its way leaves the caller with neither key, so a caller that can should use the two calls above |
 
 ## Setup
 
@@ -658,8 +686,8 @@ downloaded or installed. `gate` has what core knows before downloading: `id`, `v
 the archive core would install (for a `git`, `folder` or uploaded package, only what the call gave),
 `tier`, `key_id` when the index is signed by a key core does not trust, `signed_by` when a key core
 trusts signed the index but its entry does not mark the package as verified, and `notice`, the text to
-show, which says the program runs as the person and can read pluxy's management key and every
-account's sign-in. To install what the person saw, send the call again with `allow_unverified`, the
+show, which says the program runs as the person and can read every account's sign-in and pluxy's
+local key, which lets it manage pluxy. To install what the person saw, send the call again with `allow_unverified`, the
 gate's `version` and `"expect_sha256"` set to its `sha256`: if the registry now offers other files,
 the call is 409 `conflict` and nothing is installed. Core also refuses a package whose manifest adds
 other kinds, or asks for other permissions, than its version 1 registry entry lists. A `git`, `folder` or uploaded package is

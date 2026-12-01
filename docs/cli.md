@@ -12,7 +12,7 @@ prints a command's flags and exits 0.
 | --- | --- |
 | `--url <address>` | Core's address, such as `http://127.0.0.1:8317`. It must start with `http://` or `https://`, or the command exits 2. |
 | `--key <key>` | The management key. |
-| `--config <file>` | The config file to read core's address and management key from. |
+| `--config <file>` | The config file to read core's address from, and the management key: the config's while it is in clear, else core's local key beside it. |
 | `--json` | Print the API's reply body unchanged on standard output (`{}` for an empty reply). Errors go to standard error as the API's error object. |
 | `--verbose` | Say on standard error which core is called and where its address and key came from. |
 
@@ -21,10 +21,18 @@ Flags may come before, between or after a command's arguments, with one dash or 
 The address and the key each come from the first of: `--url` and `--key`; the environment variables
 `PLUXY_URL` and `PLUXY_MANAGEMENT_KEY`; the config file (`--config <file>`, else `config.json` in the
 current folder, else `config.json` in pluxy's home; see [config.md](config.md)). From the config come
-its `listen` address and its `management_key`.
+its `listen` address and the management key: its `management_key` while that is still in clear, and
+otherwise core's local key, which core writes at each start to `state/local-management-key` beside
+the config and takes only from this computer
+([management-api.md](management-api.md#where-the-key-is-kept)). The local key is not sent to a
+`--url` or `PLUXY_URL` that is not a loopback address. When core refuses the local key, the command
+reads the file once more and tries again, in case core restarted. When the config holds only a hash
+and the local key file is missing, core is not running on that config, or has not started since this
+version of pluxy: the command exits 5 and says to start core or to give a key with `--key` or
+`PLUXY_MANAGEMENT_KEY`.
 
 When the key comes from `--key` or `PLUXY_MANAGEMENT_KEY` and the address only from a `config.json`
-in the current folder that holds a different `management_key`, the command sends nothing and exits 2,
+in the current folder that is set up with a different key, the command sends nothing and exits 2,
 so a stray file in a folder cannot steer the key to another machine.
 
 ## Output and prompts
@@ -53,7 +61,7 @@ so a stray file in a folder cannot steer the key to another machine.
 | 2 | The command line or the request is invalid (unknown command or flag, missing argument, malformed `--url`, a 400 from core), or the key was not sent to a folder's address. |
 | 3 | No core answered at the address. |
 | 4 | Refused: no key, a wrong key, a call from another machine, or a lockout (401 or 403). |
-| 5 | Not found: a 404, `route` for a model no account serves, or `key management` with no config file to read. |
+| 5 | Not found: a 404, `route` for a model no account serves, or a command with no key to send: no config file to read, or a config that holds only a hash of the key and no local key beside it. |
 | 6 | Core refused a change (409 or 422). Nothing was changed. |
 | 7 | Waiting for a person: a sign-in needs a browser or a code and `--no-wait` was given. |
 | 130 | Ctrl-C, `SIGTERM` or `SIGHUP` ended an extension command, with no message. |
@@ -82,7 +90,10 @@ core after running requests finish (at most 10 seconds).
 ### `pluxy init`
 
 Writes a first config without starting core: listening on `127.0.0.1`, with a new client key and a
-new management key. It never replaces a file and refuses a `.yaml` path.
+new management key, of which the file holds only a bcrypt hash. When standard output is a terminal it
+shows the management key once; otherwise it shows no key and names
+`pluxy key rotate-management --show-key`, which makes a new one and shows it once. It never replaces a
+file and refuses a `.yaml` path.
 
 | Flag | What it does |
 | --- | --- |
@@ -793,19 +804,19 @@ Remove a client key.
 
 ### `pluxy key management`
 
-Where the management key the pluxy commands use is kept; --show-key prints the key itself.
+Where the management key the pluxy commands use comes from; --show-key prints it when they hold it.
 
 | Flag | What it does |
 | --- | --- |
-| `--show-key` | print the management key on standard output |
+| `--show-key` | print the management key on standard output, when this command holds it (rotate-management: the new key, once) |
 
 ### `pluxy key rotate-management`
 
-Replace the management key with a new one, which pluxy writes to its config file; --show-key prints it.
+Replace the management key with a new one, of which pluxy keeps only a hash; --show-key prints it once.
 
 | Flag | What it does |
 | --- | --- |
-| `--show-key` | print the management key on standard output |
+| `--show-key` | print the management key on standard output, when this command holds it (rotate-management: the new key, once) |
 | `--yes` | rotate without asking |
 
 ## Themes
