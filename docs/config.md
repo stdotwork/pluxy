@@ -239,8 +239,9 @@ and on each reload, it moves it:
 - With `enabled` `true` and no window settings in the package yet (no `start_windows`), core
   installs the package from the bundled registry if it is missing, turns it on, writes the key's
   values into the package's settings (table below), and removes the key from a JSON config. A
-  package that had no settings at all also gets `keep_chats_warm` `false`, so it does only what
-  the key did.
+  package that core installs or turns on for this also gets `keep_chats_warm` `false` unless it
+  already has a value for it, so it does only what the key did; a package that was already on
+  keeps its chat warming.
 - When the package already has its window settings, core removes the key from a JSON config and
   leaves the package's settings as they are.
 - A `config.yaml` (CLIProxyAPI's, whose `plugins.configs.lamplighter` core reads as

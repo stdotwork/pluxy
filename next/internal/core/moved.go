@@ -257,16 +257,19 @@ func (c *Core) moveSetting(ctx context.Context, m movedSetting, raw json.RawMess
 		log.Printf("config: %s is removed from the config: package %s already has its own %s settings, which stay as they are", m.key(), m.pkg, m.what)
 		return nil
 	}
-	if err := c.readyMovedPackage(ctx, m, hash); err != nil {
+	started, err := c.readyMovedPackage(ctx, m, hash)
+	if err != nil {
 		return err
 	}
 	values, err := m.mapped(old)
 	if err != nil {
 		return err
 	}
-	if len(stored.Values) == 0 {
+	if started {
 		for k, v := range m.fresh {
-			values[k] = v
+			if _, set := stored.Values[k]; !set {
+				values[k] = v
+			}
 		}
 	}
 	if _, err := c.ChangeSettings(m.pkg, values); err != nil {
@@ -301,27 +304,27 @@ func (c *Core) keepMovedOff(m movedSetting) error {
 	return nil
 }
 
-func (c *Core) readyMovedPackage(ctx context.Context, m movedSetting, hash string) error {
+func (c *Core) readyMovedPackage(ctx context.Context, m movedSetting, hash string) (started bool, err error) {
 	p, installed := c.cur.Load().pkgs[m.pkg]
 	switch {
 	case installed && p.Enabled:
-		return nil
+		return false, nil
 	case installed:
 		if _, err := c.SetEnabled(m.pkg, true); err != nil {
-			return fmt.Errorf("turning on package %s: %w; %s stays in the config", m.pkg, err, m.key())
+			return false, fmt.Errorf("turning on package %s: %w; %s stays in the config", m.pkg, err, m.key())
 		}
 		log.Printf("config: turned on package %s to run %s", m.pkg, m.what)
-		return nil
+		return true, nil
 	case c.opts.Bundled == "":
 		c.logMoveOnce(m, hash, "config: %s is kept but not read: %s now comes in package %s, which this pluxy does not bundle; install it with pluxy ext install %s, and core moves the setting into it",
 			m.key(), m.what, m.pkg, m.pkg)
-		return errMoveWaits
+		return false, errMoveWaits
 	}
 	if _, err := c.Install(ctx, InstallRequest{ID: m.pkg, Registry: server.BundledRegistry, Enable: true}); err != nil {
-		return fmt.Errorf("installing package %s from the bundled registry: %w; %s stays in the config until the package is installed (pluxy ext install %s)", m.pkg, err, m.key(), m.pkg)
+		return false, fmt.Errorf("installing package %s from the bundled registry: %w; %s stays in the config until the package is installed (pluxy ext install %s)", m.pkg, err, m.key(), m.pkg)
 	}
 	log.Printf("config: installed package %s from the bundled registry to run %s", m.pkg, m.what)
-	return nil
+	return true, nil
 }
 
 func (c *Core) dropMovedSetting(m movedSetting) error {
