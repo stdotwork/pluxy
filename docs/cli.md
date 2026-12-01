@@ -156,7 +156,8 @@ was called, refused, ran past its budget, found no free connection in time, fail
 tap, dropped events, its p50 and p99 time, and whether its breaker is open.
 Then each routing strategy and virtual model packages add: whether it is in use, how often it was
 asked, decided, fell back to core's own routing, ran past its budget, found no free connection in
-time and failed, its p50 and p99 time, whether its breaker is open, and its last failure. When
+time and failed, how often core did not ask it while its breaker was open (those requests fell back
+too), its p50 and p99 time, whether its breaker is open, and its last failure. When
 `routing.strategy` names a package's strategy that no package that is turned on offers, it says so
 and which built-in strategy routes meanwhile.
 
