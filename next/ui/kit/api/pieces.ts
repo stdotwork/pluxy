@@ -91,6 +91,7 @@ export interface SlotReply {
   suggestions?: SlotSuggestion[];
   more?: number;
   suggestions_error?: string;
+  registries_read?: number;
 }
 
 export interface PieceContext {

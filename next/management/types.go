@@ -807,4 +807,5 @@ type PiecesReply struct {
 	Suggestions      []PieceSuggestion `json:"suggestions"`
 	More             int               `json:"more"`
 	SuggestionsError string            `json:"suggestions_error,omitempty"`
+	RegistriesRead   int               `json:"registries_read"`
 }

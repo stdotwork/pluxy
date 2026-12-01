@@ -227,6 +227,73 @@ function dayText(seconds: number): string {
   return new Date(seconds * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 
+const MAX_COLUMNS = 14;
+const WEEKDAY_COLUMNS = 7;
+
+function columnDay(seconds: number, count: number): string {
+  const at = new Date(seconds * 1000);
+  return count <= WEEKDAY_COLUMNS
+    ? at.toLocaleDateString(undefined, { weekday: "short" })
+    : at.toLocaleDateString(undefined, { day: "numeric" });
+}
+
+function ChartKeys(props: { series: ChartData["series"] }) {
+  if (props.series.length < 2) return null;
+  return (
+    <span class="pc-chart-keys">
+      {props.series.map((s, i) => (
+        <span key={s.label} class="pc-chart-key" style={{ "--pc-key": `var(--px-color-chart-${i + 1})` }}>
+          {s.label}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function Columns(props: { data: ChartData; times: number[]; label: string; unit: string }) {
+  const { data, times, unit } = props;
+  const valueAt = (i: number, at: number) => data.series[i]?.points.find((p) => p[0] === at)?.[1] ?? 0;
+  const top = Math.max(0, ...data.series.flatMap((s) => s.points.map((p) => p[1])));
+  const single = data.series.length === 1;
+  return (
+    <figure class="pc-chart" data-kind="columns">
+      <div class="pc-cols" role="img" aria-label={props.label}>
+        {times.map((at) => (
+          <div
+            key={at}
+            class="pc-col"
+            title={`${dayText(at)}: ${data.series.map((_, i) => `${number(valueAt(i, at))}${unit}`).join(", ")}`}
+          >
+            {single && <span class="pc-col-value">{number(valueAt(0, at))}</span>}
+            <span class="pc-col-bars">
+              {data.series.map((s, i) => {
+                const v = Math.max(0, valueAt(i, at));
+                return (
+                  <span
+                    key={s.label}
+                    class="pc-col-bar"
+                    data-zero={v === 0 ? "" : undefined}
+                    style={{
+                      height: `${top > 0 ? (v / top) * 100 : 0}%`,
+                      "--pc-key": `var(--px-color-chart-${i + 1})`,
+                    }}
+                  />
+                );
+              })}
+            </span>
+            <span class="pc-col-day">{columnDay(at, times.length)}</span>
+          </div>
+        ))}
+      </div>
+      {!single && (
+        <figcaption class="pc-chart-axis">
+          <ChartKeys series={data.series} />
+        </figcaption>
+      )}
+    </figure>
+  );
+}
+
 function Chart(props: { data: ChartData; title: string }) {
   const { data } = props;
   const points = data.series.flatMap((s) => s.points);
@@ -251,6 +318,10 @@ function Chart(props: { data: ChartData; title: string }) {
       )
       .join("; "),
   });
+  const columns = [...new Set(times)].sort((a, b) => a - b);
+  if (data.kind === "bar" && columns.length <= MAX_COLUMNS) {
+    return <Columns data={data} times={columns} label={label} unit={unit} />;
+  }
   const slots = Math.max(...data.series.map((s) => s.points.length));
   const barW =
     data.kind === "bar" ? Math.max(2, CHART_W / Math.max(1, slots) / (data.series.length + 0.6)) : 0;
@@ -299,19 +370,7 @@ function Chart(props: { data: ChartData; title: string }) {
       </svg>
       <figcaption class="pc-chart-axis">
         <span>{dayText(t0)}</span>
-        {data.series.length > 1 && (
-          <span class="pc-chart-keys">
-            {data.series.map((s, i) => (
-              <span
-                key={s.label}
-                class="pc-chart-key"
-                style={{ "--pc-key": `var(--px-color-chart-${i + 1})` }}
-              >
-                {s.label}
-              </span>
-            ))}
-          </span>
-        )}
+        <ChartKeys series={data.series} />
         <span>{dayText(t1)}</span>
       </figcaption>
     </figure>
@@ -366,10 +425,11 @@ function viewOf(piece: Piece): View {
   return { kind: "failed", reason: piece.error?.message ?? "" };
 }
 
-export function PieceCard(props: { piece: Piece; now: number }) {
+export function PieceCard(props: { piece: Piece; now: number; showPackage?: boolean }) {
   const { piece } = props;
   const view = viewOf(piece);
-  const showFrom = piece.package_title !== "" && piece.package_title !== piece.title;
+  const showFrom =
+    props.showPackage !== false && piece.package_title !== "" && piece.package_title !== piece.title;
   return (
     <article
       class="pc"

@@ -122,6 +122,7 @@ type suggestions struct {
 	list []management.PieceSuggestion
 	more int
 	err  string
+	read int
 }
 
 func (c *Core) suggestions(ctx context.Context, s *snapshot, slot, pkg string) suggestions {
@@ -146,6 +147,7 @@ func (c *Core) suggestions(ctx context.Context, s *snapshot, slot, pkg string) s
 			errs = append(errs, r.err.Error())
 			continue
 		}
+		out.read++
 		for _, id := range slices.Sorted(maps.Keys(r.ix.Packages)) {
 			p := r.ix.Packages[id]
 			if seen[id] || !p.Suggests(slot) || (pkg != "" && id != pkg) || installed(id) {

@@ -23,6 +23,10 @@ func (c *Core) handlePieces(m *server.Management) {
 			return
 		}
 		slot := q.Get("slot")
+		if slot == "" {
+			manage.WriteError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("slot is required: one of %s", strings.Join(uipiece.SuggestSlots, ", ")))
+			return
+		}
 		if !slices.Contains(uipiece.SuggestSlots, slot) {
 			manage.WriteError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("slot must be one of %s", strings.Join(uipiece.SuggestSlots, ", ")))
 			return
@@ -43,7 +47,7 @@ func (c *Core) handlePieces(m *server.Management) {
 		wg.Go(func() { sg = c.suggestions(r.Context(), s, slot, pkg) })
 		reply.Pieces = c.readPieces(r.Context(), s, slot, pkg, params)
 		wg.Wait()
-		reply.Suggestions, reply.More, reply.SuggestionsError = sg.list, sg.more, sg.err
+		reply.Suggestions, reply.More, reply.SuggestionsError, reply.RegistriesRead = sg.list, sg.more, sg.err, sg.read
 		manage.WriteJSON(w, http.StatusOK, reply)
 	})
 

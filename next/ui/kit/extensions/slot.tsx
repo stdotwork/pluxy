@@ -24,8 +24,8 @@ const t = strings("extensions.slot", {
   unverified: "Unverified",
   consentTitle: "Install {name}?",
   consentLead: "No key pluxy trusts has vouched for this package.",
-  consentCan: "It can: {what}.",
-  consentNothing: "It asks for no permissions.",
+  consentCan: "It asks for: {what}.",
+  offline: "pluxy could not read its extension lists, so these are only ideas to look for in Extensions.",
   consentConfirm: "Install anyway",
   cancel: "Cancel",
   failed: "Could not install {name}: {reason}",
@@ -78,22 +78,30 @@ export type Offer =
   | { kind: "registry"; suggestion: SlotSuggestion }
   | { kind: "offline"; suggestion: Suggestion };
 
-export function offersOf(slot: SlotId, reply: SlotReply | undefined): { offers: Offer[]; more: number } {
-  const fromRegistry = reply?.suggestions ?? [];
-  if (fromRegistry.length > 0 || (reply !== undefined && reply.suggestions_error === undefined)) {
+export interface Offers {
+  offers: Offer[];
+  more: number;
+  offline: boolean;
+}
+
+const NO_OFFERS: Offers = { offers: [], more: 0, offline: false };
+
+export function offersOf(slot: SlotId, reply: SlotReply | undefined): Offers {
+  if (reply === undefined) return NO_OFFERS;
+  const fromRegistry = reply.suggestions ?? [];
+  if (fromRegistry.length === 0 && reply.registries_read === 0) {
     return {
-      offers: fromRegistry
+      offers: offlineSuggestions(slot)
         .slice(0, SUGGESTIONS_SHOWN)
-        .map((suggestion) => ({ kind: "registry", suggestion })),
-      more: (reply?.more ?? 0) + Math.max(0, fromRegistry.length - SUGGESTIONS_SHOWN),
+        .map((suggestion) => ({ kind: "offline", suggestion })),
+      more: 0,
+      offline: true,
     };
   }
-  if (reply === undefined) return { offers: [], more: 0 };
   return {
-    offers: offlineSuggestions(slot)
-      .slice(0, SUGGESTIONS_SHOWN)
-      .map((suggestion) => ({ kind: "offline", suggestion })),
-    more: 0,
+    offers: fromRegistry.slice(0, SUGGESTIONS_SHOWN).map((suggestion) => ({ kind: "registry", suggestion })),
+    more: (reply.more ?? 0) + Math.max(0, fromRegistry.length - SUGGESTIONS_SHOWN),
+    offline: false,
   };
 }
 
@@ -105,7 +113,7 @@ function Consent(props: { suggestion: SlotSuggestion; onCancel: () => void; onCo
       open
       onClose={props.onCancel}
       title={t("consentTitle", { name: s.title })}
-      description={t("consentLead")}
+      description={s.notice ?? t("consentLead")}
       actions={
         <>
           <Button variant="ghost" onClick={props.onCancel}>
@@ -117,10 +125,7 @@ function Consent(props: { suggestion: SlotSuggestion; onCancel: () => void; onCo
         </>
       }
     >
-      {s.notice && <p class="slot-consent-notice">{s.notice}</p>}
-      <p class="slot-consent-can">
-        {can.length > 0 ? t("consentCan", { what: can.join(", ") }) : t("consentNothing")}
-      </p>
+      {can.length > 0 && <p class="slot-consent-can">{t("consentCan", { what: can.join(", ") })}</p>}
     </Dialog>
   );
 }
@@ -155,7 +160,7 @@ function RegistryOffer(props: { suggestion: SlotSuggestion; onInstalled: () => v
       <span class="slot-offer-title">{s.title}</span>
       <span class="slot-offer-line">{s.summary}</span>
       <Button
-        variant="ghost"
+        variant="secondary"
         size="small"
         busy={busy}
         disabled={busy}
@@ -209,7 +214,7 @@ export function useSlot(slot: SlotId, context: PieceContext = {}) {
   return loaded;
 }
 
-export type SlotLayout = "cards" | "stack";
+export type SlotLayout = "cards" | "stack" | "rows";
 
 export function Slot(props: {
   slot: SlotId;
@@ -226,8 +231,8 @@ export function Slot(props: {
   usePoll(() => setNow(Date.now()), 30_000);
   const reply = loaded.data;
   const pieces = reply?.pieces ?? [];
-  const { offers, more } =
-    shown && props.suggest !== false ? offersOf(props.slot, reply) : { offers: [], more: 0 };
+  const { offers, more, offline } =
+    shown && props.suggest !== false ? offersOf(props.slot, reply) : NO_OFFERS;
   if (pieces.length === 0 && offers.length === 0) return null;
   const title = pieces.length > 0 ? props.title : (props.offerTitle ?? props.title);
   return (
@@ -249,10 +254,11 @@ export function Slot(props: {
           )}
         </header>
       )}
+      {offline && offers.length > 0 && <p class="slot-offline">{t("offline")}</p>}
       <ul class="slot-grid">
         {pieces.map((p) => (
           <li key={`${p.package}/${p.id}`} class="slot-piece">
-            <PieceCard piece={p} now={now} />
+            <PieceCard piece={p} now={now} showPackage={props.context?.package === undefined} />
           </li>
         ))}
         {offers.map((o) =>

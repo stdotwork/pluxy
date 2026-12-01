@@ -42,8 +42,6 @@ const t = strings("extensions.suggest", {
   costByModelLine: "What each model costs you, from its published prices.",
   latency: "Latency",
   latencyLine: "How long each provider takes to start answering.",
-  secretGuard: "Secret guard",
-  secretGuardLine: "Removes API keys and tokens from requests before they leave this computer.",
   tokenSaver: "Token saver",
   tokenSaverLine: "Trims long tool output before it is sent.",
   quotaPacing: "Quota pacing",
@@ -73,10 +71,7 @@ export function offlineSuggestions(slot: Slot): Suggestion[] {
         { id: "latency", title: t("latency"), line: t("latencyLine"), shape: "chart" },
       ];
     case "request.detail":
-      return [
-        { id: "secret-guard", title: t("secretGuard"), line: t("secretGuardLine"), shape: "annotations" },
-        { id: "token-saver", title: t("tokenSaver"), line: t("tokenSaverLine"), shape: "annotations" },
-      ];
+      return [{ id: "token-saver", title: t("tokenSaver"), line: t("tokenSaverLine"), shape: "annotations" }];
     case "routing.strategy":
       return [
         { id: "quota-pacing", title: t("quotaPacing"), line: t("quotaPacingLine"), shape: "list" },

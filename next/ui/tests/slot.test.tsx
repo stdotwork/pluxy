@@ -203,7 +203,8 @@ test("each shape draws", async () => {
                 label: "Keys removed",
                 points: [
                   [1_764_633_600, 2],
-                  [1_764_720_000, 5],
+                  [1_764_720_000, 0],
+                  [1_764_806_400, 5],
                 ],
               },
             ],
@@ -220,7 +221,9 @@ test("each shape draws", async () => {
   expect(attr(all(m.root, "a").find((a) => a.textContent === "Running low") as FakeNode, "href")).toBe(
     "#/accounts",
   );
-  expect(all(m.root, "rect")).toHaveLength(2);
+  const spans = (cls: string) => all(m.root, "span").filter((n) => attr(n, "class") === cls);
+  expect(spans("pc-col-value").map((n) => n.textContent)).toEqual(["2", "0", "5"]);
+  expect(spans("pc-col-bar").map((n) => attr(n, "data-zero") !== undefined)).toEqual([false, true, false]);
   expect(m.text()).toContain("2 keys");
 });
 
@@ -258,6 +261,8 @@ test("an unverified suggestion asks first, and installs bound to the release it 
   expect(w.calls.filter((c) => c.method === "POST")).toHaveLength(0);
   expect(m.text()).toContain("Install Secret guard?");
   expect(m.text()).toContain("It runs as you.");
+  expect(m.text()).not.toContain("No key pluxy trusts has vouched");
+  expect(m.text()).not.toContain("It asks for");
   await w.click(button(m.root, "Install anyway"));
   expect(w.calls.find((c) => c.method === "POST")?.body).toEqual({
     id: "pluxy/secret-guard",
@@ -269,12 +274,24 @@ test("an unverified suggestion asks first, and installs bound to the release it 
   });
 });
 
-test("when no registry can be read, the kit's own list stands in, pointing to Extensions", async () => {
-  const w = world([{ slot: "home.card", pieces: [], suggestions_error: "bundled: no such file" }]);
+test("when no registry can be read, the kit's own list stands in, says so, and points to Extensions", async () => {
+  const w = world([
+    { slot: "home.card", pieces: [], suggestions_error: "bundled: no such file", registries_read: 0 },
+  ]);
   const m = await w.mount();
   expect(parts(m.root, "slot-suggestion")).toHaveLength(3);
   expect(all(m.root, "button").filter((b) => b.textContent === "Install")).toHaveLength(0);
   expect(m.text()).toContain("Find in Extensions");
+  expect(m.text()).toContain("pluxy could not read its extension lists");
+});
+
+test("when one registry fails but another was read, nothing made up stands in", async () => {
+  const w = world([
+    { slot: "home.card", pieces: [], suggestions_error: "other: no such file", registries_read: 1 },
+  ]);
+  const m = await w.mount();
+  expect(parts(m.root, "slot-suggestion")).toHaveLength(0);
+  expect(m.text()).not.toContain("Find in Extensions");
 });
 
 test("pieces.changed for this slot reads it again; for another slot it does not", async () => {
