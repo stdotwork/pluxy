@@ -142,3 +142,73 @@ test("a notification from core shows as a toast naming its package, and a malfor
   expect(toast?.textContent).toContain("Running low");
   expect(toast?.textContent).toContain("alpha-1: 15% of the 5-hour limit left.");
 });
+
+test("the shell shows the notifications it missed while its stream resynced, and none from before it signed in", async () => {
+  let deliver: ((e: CoreEvent) => void) | undefined;
+  const hour = 3_600_000;
+  const raisedAt = (ms: number) => new Date(Date.now() + ms).toISOString();
+  const kept = [
+    { id: "n-3", package: "acme/q", title: "Third", tone: "bad", at: raisedAt(3_000) },
+    {
+      id: "n-2",
+      package: "acme/q",
+      title: "Second",
+      body: "line one\nline two",
+      tone: "warn",
+      at: raisedAt(2_000),
+    },
+    { id: "n-1", package: "acme/q", title: "Before sign-in", tone: "warn", at: raisedAt(-hour) },
+  ];
+  let reads = 0;
+  const host: Host = {
+    call: async <T,>(_: string, path: string): Promise<Reply<T>> => {
+      if (path === "/notifications") {
+        reads++;
+        return { status: 200, body: { notifications: kept } as T };
+      }
+      if (path === "/setup") return { status: 200, body: { first_run: false } as T };
+      if (path === "/ui") return { status: 200, body: { extensions: [] } as T };
+      return { status: 200, body: {} as T };
+    },
+    events(_types, on) {
+      deliver = on;
+      return () => {
+        deliver = undefined;
+      };
+    },
+    signedIn: () => true,
+    signIn: async () => undefined,
+    signOut: () => {},
+    prefs: { get: () => null, set: () => {} },
+    features: new Set(),
+  };
+  const themes = {
+    resolved: { layout: { nav: "sidebar", tabs: "top" } },
+    connect: () => () => {},
+    subscribe: () => () => {},
+  } as unknown as ThemeState;
+  const privacy = { on: false, set: () => {}, subscribe: () => () => {} } as unknown as PrivacyState;
+  const pages: PageDef[] = [{ id: "status", dest: "home", title: "Home", render: () => <p>Home body</p> }];
+  const titles = (root: FakeNode) =>
+    parts(root, "toast").map((toast) => parts(toast, "toast-title")[0]?.textContent ?? toast.textContent);
+
+  const { root } = await mountIn(<Shell host={host} themes={themes} privacy={privacy} pages={pages} />);
+  await settle();
+  await act(async () => {
+    deliver?.({ id: 0, type: "ready", at: raisedAt(0) });
+  });
+  await settle();
+  expect(reads).toBe(1);
+  expect(parts(root, "toast").map((toast) => toast.textContent)).toEqual([
+    expect.stringContaining("Second"),
+    expect.stringContaining("Third"),
+  ]);
+  expect(titles(root)).toHaveLength(2);
+
+  await act(async () => {
+    deliver?.({ id: 9, type: "notification", at: raisedAt(0), lost: 4 });
+  });
+  await settle();
+  expect(reads).toBe(2);
+  expect(parts(root, "toast")).toHaveLength(2);
+});

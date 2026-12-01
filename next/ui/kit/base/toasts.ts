@@ -2,6 +2,7 @@ import { browserTimers, type Timers } from "./loading";
 
 export const SUCCESS_STAYS_MS = 4000;
 export const UNDO_STAYS_MS = 5000;
+export const MAX_TOASTS = 5;
 
 export type ToastTone = "good" | "warn" | "bad" | "info";
 
@@ -45,6 +46,7 @@ export class Toasts {
   show(input: ToastInput): number {
     const id = this.next++;
     this.items = [...this.items, { ...input, id }];
+    this.evict();
     const stays = staysFor(input);
     if (stays !== undefined) {
       const clock: Clock = { left: stays, started: this.timers.now() };
@@ -56,12 +58,7 @@ export class Toasts {
   }
 
   dismiss(id: number) {
-    const clock = this.clocks.get(id);
-    if (clock?.timer !== undefined) this.timers.clear(clock.timer);
-    this.clocks.delete(id);
-    const before = this.items.length;
-    this.items = this.items.filter((t) => t.id !== id);
-    if (this.items.length !== before) this.emit();
+    if (this.remove(id)) this.emit();
   }
 
   undo(id: number) {
@@ -87,6 +84,23 @@ export class Toasts {
     if (!this.paused) return;
     this.paused = false;
     for (const [id, clock] of this.clocks) this.start(id, clock);
+  }
+
+  private remove(id: number): boolean {
+    const clock = this.clocks.get(id);
+    if (clock?.timer !== undefined) this.timers.clear(clock.timer);
+    this.clocks.delete(id);
+    const before = this.items.length;
+    this.items = this.items.filter((t) => t.id !== id);
+    return this.items.length !== before;
+  }
+
+  private evict() {
+    while (this.items.length > MAX_TOASTS) {
+      const oldest = this.items.slice(0, -1).find((t) => t.kind === "note");
+      if (!oldest) return;
+      this.remove(oldest.id);
+    }
   }
 
   private start(id: number, clock: Clock) {
