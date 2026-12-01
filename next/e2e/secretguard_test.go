@@ -82,9 +82,9 @@ func secretGuardCore(t *testing.T, index string, extension map[string]any) (stri
 
 func installSecretGuard(t *testing.T, env []string) {
 	t.Helper()
-	r := runCLI(t, env, "ext", "install", "pluxy/secret-guard")
+	r := runCLI(t, env, "ext", "install", "--unverified", "pluxy/secret-guard")
 	if r.code != 0 || !strings.Contains(r.stdout, "pluxy/secret-guard ") || !strings.Contains(r.stdout, "active") {
-		t.Fatalf("installing Secret guard from the bundled registry: %s", r)
+		t.Fatalf("installing Secret guard from a packed registry: %s", r)
 	}
 }
 
@@ -266,7 +266,7 @@ func TestSecretGuardRefusesRulesWithoutAFixedStartOrALimit(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "pluxy-extension.json"), manifest, 0o644); err != nil {
 				t.Fatal(err)
 			}
-			r := runCLIIn(t, packagesDir, env, "ext", "install", "./"+filepath.Base(dir))
+			r := runCLIIn(t, packagesDir, env, "ext", "install", "--unverified", "./"+filepath.Base(dir))
 			out := r.stdout + r.stderr
 			if r.code == 0 {
 				t.Fatalf("installing a package whose rule is %s succeeded: %s", c.match, r)

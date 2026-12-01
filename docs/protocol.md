@@ -287,17 +287,22 @@ newest first, each pinned to its archives' SHA-256 digests and sizes:
 
 ```json
 {
-  "registry_version": 0,
+  "registry_version": 1,
+  "key_id": "4F3A9C21D0B7E856",
+  "revoked": [{"id": "acme/bad", "versions": ["*"], "reason": "It sent requests to another server."}],
   "packages": {
     "pluxy/codex": {
       "title": "Codex and ChatGPT",
       "summary": "OpenAI's Codex models with a ChatGPT subscription or an OpenAI API key.",
       "kind": "provider",
-      "tier": "pick",
+      "tier": "verified",
+      "suggest": ["setup"],
+      "permissions": [],
       "releases": [
         {
           "version": "0.1.0",
           "protocol": [0],
+          "requires": {"core": "0.40.0"},
           "artifacts": {
             "linux/amd64": {
               "url": "pluxy-codex-0.1.0-linux-amd64.tar.gz",
@@ -314,13 +319,19 @@ newest first, each pinned to its archives' SHA-256 digests and sizes:
 
 | Field | Meaning |
 | --- | --- |
-| `registry_version` | Version of this index format. Version 0 is described here. |
+| `registry_version` | Version of this index format: 1, described here, or 0, which has none of the fields marked "version 1". Core reads both. |
+| `key_id` | Version 1, optional: the ID of the key that signed the index, 16 upper-case hex digits. It is given exactly when `index.json.sig` is beside the index ([Signed indexes](#signed-indexes)). |
+| `revoked` | Version 1, optional: releases nobody should run, each `{"id", "versions", "reason"}`; `versions` lists versions or `"*"` for all of them, and `reason` is one line of at most 300 characters. Core never installs a revoked release, and disables an installed copy of one the next time it reads the index, with the reason ([Revocation](#revocation)). |
 | `packages` | Packages by ID (the manifest's `id`). |
 | `title`, `summary`, `kind` | Since 0.21, optional: what the package is, as its manifest says ([Package manifest](#package-manifest)). Core shows them in management's `GET /registries`. A title or summary that is not one line within its length, or a kind that is not a lower-case word, makes the index invalid. A kind core does not know is shown as it is. |
 | `kinds` | Since 0.37, optional: every kind the package adds, such as `["provider", "theme"]`; `kind` is then the first of them, for readers that know only `kind`. Each must be a lower-case word. A package whose kinds are all data kinds (today `theme`) may list releases with no `protocol`. |
-| `tier` | Since 0.21, optional: how far the registry vouches for the package. `pick`: offered when a new install is set up; `verified`: reviewed by the registry's maintainers; `unverified`: listed only. Absent means `unverified`. Core shows it and enforces nothing by it. |
+| `tier` | Since 0.21, optional: how far the registry vouches for the package. `verified`: reviewed by the registry's maintainers; `unverified` or absent: listed only. Core counts `verified` only in an index signed by a key it trusts ([Trust tiers](#trust-tiers)). The old value `pick` reads as `verified` plus `suggest: ["setup"]`. |
+| `suggest` | Version 1, optional: where the package is offered unasked, as lower-case words; `setup` offers it when a new install is set up. |
+| `permissions` | Version 1: what the package's manifest asks for (its `permissions` and `ui.permissions`), shown before anything is downloaded. Core refuses an install whose manifest asks for one this list does not have. |
+| `categories` | Version 1, optional: tags, as lower-case words. `cloaking` and `filter-rewrite` are reserved: a package with either is never verified, whatever its `tier` says. |
 | `releases` | Releases offered, newest first. A release's `version` appears once per package. |
 | `protocol` | Protocol versions the release's program speaks, so core can pick a release it can run before downloading it. Absent for a package with no program. |
+| `requires` | Version 1, optional: `{"core": "<version>"}`, the oldest core the release runs on, as its manifest's `requires.core`. Core skips a release that needs a newer core. |
 | `artifacts` | The release's archives by platform (`GOOS/GOARCH`), or under `any` for an archive that holds no program and installs on every platform. Core takes its own platform's archive first, then `any`, and refuses an archive from `any` whose manifest runs a program. |
 | `url` | Where the archive is: relative to the index (a path inside the index's folder for a local index, a URL reference for an HTTPS one) or an absolute `https://` URL. Never plain `http://`. |
 | `sha256` | The archive's SHA-256 digest, in lower-case hex. |
@@ -334,6 +345,60 @@ manifest inside runs no program (it has neither `protocol` nor `programs`); any 
 as an app-only package when its kinds are not all data kinds. A manifest that runs a program never
 installs from an `any` archive. Core reads at most 8 MiB of an
 index. Unknown fields are ignored, so later versions of the format can add optional ones.
+
+### Signed indexes
+
+A registry vouches for its index by signing it. The signature is `index.json.sig` beside the index
+(the index's URL or path with `.sig` added; after an HTTPS redirect, beside the URL the index came from,
+which relative archive URLs are resolved against too), an Ed25519 signature of the index's exact bytes, so the
+digests inside it vouch for every archive too. `pluxy-pack -keygen <path>` makes a key pair, and
+`pluxy-pack -out <dir> -sign-key <path>.key` (or `pluxy-pack -sign <index.json> -sign-key
+<path>.key` for an index edited by hand) writes `key_id` and the signature.
+
+The files follow minisign's layout with its original algorithm, `Ed` (Ed25519 of the whole file).
+The public key is two lines: an `untrusted comment:` line and the base64 of `Ed`, the 8-byte key
+number and the 32-byte public key. The key ID is that key number, little-endian, in upper-case hex.
+The signature file is four lines: an `untrusted comment:` line; the base64 of `Ed`, the key number
+and the 64-byte signature of the index; `trusted comment: ` and a line of text; and the base64 of a
+signature of the first signature followed by that text. Core refuses `ED`, minisign's pre-hashed
+algorithm. The secret key file is `pluxy-pack`'s own: an `untrusted comment:` line and the base64 of
+`Sk`, the key number and the 32-byte Ed25519 seed, unencrypted, so keep it private. Core refuses a
+secret key given as a key to trust.
+
+An index without `key_id` is unsigned, and core does not look for a signature. One with `key_id`
+is signed or unreadable: without the signature beside it, or with a signature by another key than
+`key_id`, the registry cannot be read. An index whose
+signature is by a key core trusts but does not match its bytes is refused, and so are its packages.
+An index signed by a key core does not trust reads as unsigned.
+
+### Trust tiers
+
+Core gives every package a tier when it reads its registry, and keeps it on the installed record:
+
+- `verified`: the index is signed by a key core trusts and the entry says `"tier": "verified"` (or
+  `pick`), with no reserved category. Core trusts pluxy's own key, which no release has yet, and the
+  keys in `packages.trusted_keys` ([config.md](config.md)).
+- `bundled`: shown as "Comes with pluxy". The index is the bundled registry's (`-bundled`, or
+  `bundled/index.json` beside the program) and its SHA-256 equals the digest the release build
+  stamped into the program (`-X github.com/stdotwork/pluxy/next/internal/buildinfo.BundledIndex=<hex>`).
+  A build without the stamp, such as `go run`, or a bundled index changed since the build, gives
+  `unverified`.
+- `unverified`: everything else, and every package from a git repository, a folder or a package
+  file.
+
+Core installs an `unverified` package only when the install asks for it with `allow_unverified`
+(see the management API's `POST /packages`), after a person has seen what it is; the CLI asks, or
+takes `--unverified`. Whatever its tier, core refuses to start a package whose files changed since
+it was installed ([architecture.md](architecture.md)).
+
+### Revocation
+
+Whenever core reads an index (listing registries, or looking through them to install), it disables each installed
+package whose ID and version the index's `revoked` lists, records the reason on the package, and
+logs it. A revocation in an index signed by a key core trusts applies to every installed copy of
+that ID and version, wherever it came from; one in any other index applies only to copies installed
+from that registry. A revoked package stays installed and disabled, and enabling it is refused
+until a release that is not revoked is installed.
 
 Trust: the curated registry lists releases its maintainers reviewed, each pinned by digest; core
 uses a local or private registry only when its config names it or an install names its URL. A digest pins the archive the
@@ -848,7 +913,7 @@ A credential has a `kind` and the fields that kind uses:
 
 | Field | Meaning |
 | --- | --- |
-| `kind` | `api_key`, `oauth`, or a kind of the extension's own. |
+| `kind` | `api_key`, `oauth`, or a kind of the extension's own. Core routes by it: without a fallback chain, a request moves only between accounts of one provider and one kind, so give a subscription's credential `oauth` (or a kind of your own) and a pay-per-use key `api_key`, whichever way the person signed in. |
 | `api_key` | For `api_key`: the key. |
 | `access_token`, `refresh_token` | For `oauth`: the tokens. |
 | `expires_at` | When the access token stops working, in Unix seconds; absent when it does not expire or is not known. |

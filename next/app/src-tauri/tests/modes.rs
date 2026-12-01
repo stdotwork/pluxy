@@ -181,7 +181,7 @@ fn managed_runs_its_own_core_and_stops_it() {
     let r = c.caller().call(
         "POST",
         "/packages",
-        Some(&serde_json::json!({"id": "test/alpha", "registry": "bundled", "enable": true})),
+        Some(&serde_json::json!({"id": "test/alpha", "registry": "bundled", "enable": true, "allow_unverified": true})),
     );
     assert_eq!(r.status, 200, "{r:?}");
     assert!(page_extensions(&c).contains(&"test/alpha".to_string()));

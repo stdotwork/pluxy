@@ -1088,3 +1088,28 @@ func TestOnCredentialChangeOnRenewalAndRelogin(t *testing.T) {
 		t.Fatal("OnCredentialChange did not fire on reauth")
 	}
 }
+
+func TestTokenOnlySignInIsNotRenewed(t *testing.T) {
+	p := &fakeProvider{}
+	m, store := newManager(t, p, time.Hour)
+	r, err := store.Create(Record{ID: "token", Extension: provID, State: StateActive,
+		Credential: protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "token-only"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Refreshable(r) {
+		t.Error("a sign-in with only an access token is refreshable; nothing can renew it")
+	}
+	if rec, _ := store.Get("acct"); !m.Refreshable(rec) {
+		t.Error("a sign-in with a refresh token is not refreshable")
+	}
+	if m.Rejected(context.Background(), "token", r.Version) {
+		t.Error("a refused token-only sign-in was reported renewed")
+	}
+	if _, err := m.Refresh(context.Background(), "token"); !errors.Is(err, ErrConflict) {
+		t.Errorf("refresh = %v, want a conflict: the credential cannot be refreshed", err)
+	}
+	if n := p.refreshCalls(); n != 0 {
+		t.Errorf("the provider was asked to refresh %d times, want none", n)
+	}
+}

@@ -27,6 +27,7 @@ type Account struct {
 	Timeouts       *protocol.Timeouts   `json:"timeouts,omitempty"`
 	Credential     *protocol.Credential `json:"credential,omitempty"`
 	Managed        bool                 `json:"-"`
+	Kind           string               `json:"-"`
 	Extension      string               `json:"-"`
 	Held           string               `json:"-"`
 
@@ -58,6 +59,23 @@ func (a *Account) weight() int {
 		return 1
 	}
 	return max(*a.Weight, 0)
+}
+
+func (a *Account) kind() string {
+	if a.Kind == "" && a.Credential != nil {
+		return a.Credential.Kind
+	}
+	return a.Kind
+}
+
+func (a *Account) kindRank() int {
+	switch a.kind() {
+	case "":
+		return 0
+	case protocol.CredentialAPIKey:
+		return 1
+	}
+	return 2
 }
 
 func (a *Account) endpoint() string {

@@ -95,13 +95,14 @@ func prepareOnly(dir string) error {
 	}
 	pluxy := filepath.Join(dir, "pluxy"+exe)
 	testext := filepath.Join(dir, "testext"+exe)
-	if err := buildBinary(root, pluxy, "./cmd/pluxy"); err != nil {
-		return err
-	}
 	if err := buildBinary(root, testext, "./e2e/testext"); err != nil {
 		return err
 	}
-	if _, err := writeRegistry(dir, "bundled", testext, filepath.Join(root, "ui")); err != nil {
+	index, err := writeRegistry(dir, "bundled", testext, filepath.Join(root, "ui"))
+	if err != nil {
+		return err
+	}
+	if err := buildCore(root, pluxy, index); err != nil {
 		return err
 	}
 	out, err := json.Marshal(map[string]string{"core": pluxy})
@@ -128,9 +129,6 @@ func serve(withTLS, firstRun, cpa, demo bool, listen, keyFile string) error {
 
 	pluxy := filepath.Join(dir, "pluxy"+exe)
 	testext := filepath.Join(dir, "testext"+exe)
-	if err := buildBinary(root, pluxy, "./cmd/pluxy"); err != nil {
-		return err
-	}
 	if err := buildBinary(root, testext, "./e2e/testext"); err != nil {
 		return err
 	}
@@ -141,6 +139,9 @@ func serve(withTLS, firstRun, cpa, demo bool, listen, keyFile string) error {
 	}
 	index, err := writeRegistry(dir, "registry", testext, filepath.Join(root, "ui"))
 	if err != nil {
+		return err
+	}
+	if err := buildCore(root, pluxy, index); err != nil {
 		return err
 	}
 	mgmtKey, err := managementKey(keyFile)
@@ -251,8 +252,17 @@ func moduleRoot() (string, error) {
 	return filepath.Dir(mod), nil
 }
 
-func buildBinary(root, out, pkg string) error {
-	cmd := exec.Command("go", "build", "-buildvcs=false", "-o", out, pkg)
+func buildCore(root, out, index string) error {
+	b, err := os.ReadFile(index)
+	if err != nil {
+		return err
+	}
+	sum := sha256.Sum256(b)
+	return buildBinary(root, out, "./cmd/pluxy", "-ldflags", "-X github.com/stdotwork/pluxy/next/internal/buildinfo.BundledIndex="+hex.EncodeToString(sum[:]))
+}
+
+func buildBinary(root, out, pkg string, flags ...string) error {
+	cmd := exec.Command("go", append(append([]string{"build", "-buildvcs=false"}, flags...), "-o", out, pkg)...)
 	cmd.Dir = root
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	if err := cmd.Run(); err != nil {

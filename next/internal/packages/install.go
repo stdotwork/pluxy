@@ -36,14 +36,24 @@ type Installer struct {
 	Client      *http.Client
 	GitHubURL   string
 	GitFile     bool
+	Verifier    Verifier
+	Seen        func(from Source, ix *Index)
+}
+
+func (in *Installer) seen(from Source, ix *Index) {
+	if in.Seen != nil && ix != nil {
+		in.Seen(from, ix)
+	}
 }
 
 const GitHubURL = "https://github.com"
 
 type Request struct {
-	Source  Source
-	Version string
-	Upload  *Upload
+	Source          Source
+	Version         string
+	Upload          *Upload
+	AllowUnverified bool
+	ExpectSHA256    string
 }
 
 type Staged struct {
@@ -51,11 +61,19 @@ type Staged struct {
 	in       *Installer
 	dir      string
 	replaced string
+	allow    bool
+	expect   string
+	index    *Index
 }
 
+func (s *Staged) Index() *Index { return s.index }
+
 type listing struct {
-	protocols []int
-	platform  string
+	protocols   []int
+	platform    string
+	permissions []string
+	kinds       []string
+	versioned   bool
 }
 
 func (in *Installer) Fetch(ctx context.Context, req Request) (*Staged, error) {
@@ -69,6 +87,10 @@ func (in *Installer) Fetch(ctx context.Context, req Request) (*Staged, error) {
 		req.Upload.Discard()
 		return nil, fmt.Errorf("%w: %q is not a valid version", ErrRefused, req.Version)
 	}
+	if !src.FromIndex() && !req.AllowUnverified {
+		req.Upload.Discard()
+		return nil, unverified(src, src.ID, req.Version)
+	}
 	dir := ""
 	if req.Upload != nil {
 		dir = req.Upload.dir
@@ -78,7 +100,7 @@ func (in *Installer) Fetch(ctx context.Context, req Request) (*Staged, error) {
 			return nil, err
 		}
 	}
-	s := &Staged{in: in, dir: dir, Installed: Installed{ID: src.ID, Version: req.Version, Source: src}}
+	s := &Staged{in: in, dir: dir, allow: req.AllowUnverified, expect: req.ExpectSHA256, Installed: Installed{ID: src.ID, Version: req.Version, Source: src, Tier: TierUnverified}}
 	if err := s.fetch(ctx, req); err != nil {
 		s.Discard()
 		return nil, fmt.Errorf("%s: %w", s.what(), err)
@@ -155,11 +177,31 @@ func (s *Staged) fromIndex(ctx context.Context, version, pkg string) error {
 	if s.Source.Kind == SourceRegistry {
 		s.Source.Registry, s.Registry = reg.Name, reg.Name
 	}
-	rel, art, platform, err := ix.pick(s.ID, version, s.in.Protocols, Platform)
+	s.index = ix
+	rel, art, platform, err := ix.pick(s.ID, version, s.in.Protocols, Platform, s.in.CoreVersion)
 	if err != nil {
 		return fmt.Errorf("registry %s: %w", reg.Name, err)
 	}
-	loc, err := resolve(reg.URL, art.URL)
+	entry := ix.Packages[s.ID]
+	if s.expect != "" && art.SHA256 != s.expect {
+		return fmt.Errorf("%w: %s now offers %s %s with the digest %s, not the %s that was agreed to; look at it again before installing", ErrConflict, reg.Name, s.ID, rel.Version, art.SHA256, s.expect)
+	}
+	s.Tier, s.Signer = ix.TierOf(s.ID)
+	if s.Tier == TierUnverified && !s.allow {
+		u := unverified(s.Source, s.ID, rel.Version)
+		u.Gate.Title, u.Gate.Summary, u.Gate.Kinds = entry.Title, entry.Summary, entry.kinds()
+		u.Gate.SHA256, u.Gate.Size = art.SHA256, art.Size
+		if ix.trust.Signer == "" {
+			u.Gate.KeyID = ix.trust.KeyID
+		} else {
+			u.Gate.SignedBy = ix.trust.Signer
+		}
+		if entry.Permissions != nil {
+			u.Gate.Permissions = slices.Clone(entry.Permissions)
+		}
+		return u
+	}
+	loc, err := resolve(ix.Base(), art.URL)
 	if err != nil {
 		return fmt.Errorf("registry %s: %w", reg.Name, err)
 	}
@@ -168,14 +210,15 @@ func (s *Staged) fromIndex(ctx context.Context, version, pkg string) error {
 	if err := download(ctx, client, loc, art, archive); err != nil {
 		return err
 	}
-	return s.fromArchive(archive, pkg, &listing{protocols: rel.Protocol, platform: platform})
+	return s.fromArchive(archive, pkg, &listing{protocols: rel.Protocol, platform: platform, permissions: entry.Permissions, kinds: entry.Kinds, versioned: ix.RegistryVersion >= IndexVersion})
 }
 
 func (in *Installer) index(ctx context.Context, client *http.Client, src Source) (Registry, *Index, error) {
 	switch src.Kind {
 	case SourceURL:
 		r := Registry{Name: RedactURL(src.URL), URL: src.URL}
-		ix, err := ReadIndex(ctx, client, r)
+		ix, err := ReadIndex(ctx, client, r, in.Verifier)
+		in.seen(Source{Kind: SourceURL, URL: src.URL}, ix)
 		return r, ix, err
 	case SourceGitHub:
 		base := cmp.Or(in.GitHubURL, GitHubURL)
@@ -184,7 +227,8 @@ func (in *Installer) index(ctx context.Context, client *http.Client, src Source)
 			release = "download/" + url.PathEscape(src.Tag)
 		}
 		r := Registry{Name: "github:" + src.Repo, URL: strings.TrimSuffix(base, "/") + "/" + src.Repo + "/releases/" + release + "/index.json"}
-		ix, err := ReadIndex(ctx, client, r)
+		ix, err := ReadIndex(ctx, client, r, in.Verifier)
+		in.seen(Source{Kind: SourceGitHub, Repo: src.Repo}, ix)
 		return r, ix, err
 	}
 	if src.Registry != "" {
@@ -192,7 +236,8 @@ func (in *Installer) index(ctx context.Context, client *http.Client, src Source)
 		if i < 0 {
 			return Registry{}, nil, fmt.Errorf("%w: no registry named %q", ErrNotFound, src.Registry)
 		}
-		ix, err := ReadIndex(ctx, client, in.Registries[i])
+		ix, err := ReadIndex(ctx, client, in.Registries[i], in.Verifier)
+		in.seen(Source{Kind: SourceRegistry, Registry: in.Registries[i].Name}, ix)
 		return in.Registries[i], ix, err
 	}
 	if len(in.Registries) == 0 {
@@ -200,11 +245,12 @@ func (in *Installer) index(ctx context.Context, client *http.Client, src Source)
 	}
 	var errs []error
 	for _, r := range in.Registries {
-		ix, err := ReadIndex(ctx, client, r)
+		ix, err := ReadIndex(ctx, client, r, in.Verifier)
 		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
+		in.seen(Source{Kind: SourceRegistry, Registry: r.Name}, ix)
 		if _, ok := ix.Packages[src.ID]; ok {
 			return r, ix, nil
 		}
@@ -421,12 +467,21 @@ func (s *Staged) check(dir string, l *listing) error {
 		if !slices.ContainsFunc(m.Protocol, func(v int) bool { return slices.Contains(s.in.Protocols, v) }) {
 			return fmt.Errorf("%w: the program speaks protocol %v; this core speaks %v", ErrRefused, m.Protocol, s.in.Protocols)
 		}
+
 		prog, err := m.Program()
 		if err != nil {
 			return fmt.Errorf("%w: %v", ErrRefused, err)
 		}
 		if fi, err := os.Lstat(prog); err != nil || !fi.Mode().IsRegular() {
 			return fmt.Errorf("%w: the package does not hold the program its manifest names for %s", ErrRefused, Platform)
+		}
+	}
+	if l != nil && l.versioned {
+		if extra := missingPermissions(append(slices.Clone(m.Permissions), m.UIPermissions()...), l.permissions); len(extra) > 0 {
+			return fmt.Errorf("%w: %s %s asks for the permissions %v, which its registry entry does not list", ErrRefused, m.ID, m.Version, extra)
+		}
+		if got := m.Kinds(); len(l.kinds) > 0 && !sameWords(got, l.kinds) {
+			return fmt.Errorf("%w: %s %s adds %v, but its registry entry says %v", ErrRefused, m.ID, m.Version, got, l.kinds)
 		}
 	}
 	if s.Fingerprint, err = host.Fingerprint(mpath); err != nil {

@@ -135,7 +135,7 @@ func setupTokenLogin(token string) (*protocol.Grant, error) {
 	case !isOAuthToken(token):
 		return nil, refused("this is not a setup token (a setup token contains sk-ant-oat); add an API key with the api_key method")
 	}
-	return &protocol.Grant{Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: token}}, nil
+	return &protocol.Grant{Credential: &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: token}}, nil
 }
 
 func apiKeyLogin(ctx context.Context, set settings, key string) (*protocol.Grant, error) {
