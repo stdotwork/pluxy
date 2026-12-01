@@ -109,7 +109,7 @@ func TestManifestVersion2Refusals(t *testing.T) {
 		"no title":                   {set("title", ""), "title must be"},
 		"summary on two lines":       {set("summary", "one\ntwo"), "summary must be"},
 		"unknown contribution":       {set("contributes", map[string]any{"themes": []string{"themes/*.json"}, "theme": []string{"x"}}), "contributes.theme: this core does not know"},
-		"kind this core lacks":       {set("contributes", map[string]any{"themes": []string{"themes/*.json"}, "hooks": []any{}}), "contributes.hooks: this core does not know this kind of contribution (it reads: rules, themes)"},
+		"kind this core lacks":       {set("contributes", map[string]any{"themes": []string{"themes/*.json"}, "widgets": []any{}}), "contributes.widgets: this core does not know this kind of contribution (it reads: hooks, rules, themes)"},
 		"contributes not an object":  {set("contributes", []string{"themes"}), "contributes must be a JSON object"},
 		"unknown requirement":        {set("requires", map[string]any{"core": "1.0.0", "protocol": []int{0}}), "requires.protocol: this core cannot check this requirement"},
 		"core not a version":         {set("requires", map[string]any{"core": "latest"}), "requires.core \"latest\" is not a version"},
@@ -123,6 +123,10 @@ func TestManifestVersion2Refusals(t *testing.T) {
 		"too many patterns":          {set("contributes", map[string]any{"themes": slices.Repeat([]string{"themes/*.json"}, MaxThemes+1)}), "more than 32 patterns"},
 		"pages without a program":    {set("ui", map[string]any{"version": 0, "dir": "ui", "pages": []any{map[string]any{"id": "a", "title": "A", "short": "A", "path": "a.html"}}}), "ui and config need a program"},
 		"protocol without programs":  {set("protocol", []int{0}), "has no program for"},
+		"hooks with protocol only": {func(m map[string]any) {
+			m["protocol"] = []int{0}
+			m["contributes"] = map[string]any{"hooks": []any{map[string]any{"id": "g", "phase": "request", "mode": "gate", "on_error": "pass"}}}
+		}, "contributes.hooks needs a program to run the hooks"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := ReadContents(themePackage(t, tc.edit, twoThemes))

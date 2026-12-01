@@ -29,6 +29,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/events"
 	"github.com/stdotwork/pluxy/next/internal/extconfig"
+	"github.com/stdotwork/pluxy/next/internal/hooks"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/ignite"
 	"github.com/stdotwork/pluxy/next/internal/logfile"
@@ -67,6 +68,12 @@ type snapshot struct {
 	failed   map[string]string
 	pprof    *pprofListener
 	rules    []packageRules
+	hooks    []packageHooks
+}
+
+type packageHooks struct {
+	g   *host.Managed
+	pkg *hooks.Package
 }
 
 type packageRules struct {
@@ -536,6 +543,9 @@ func (c *Core) prepare(rev uint64, b []byte, prev *snapshot, pkgs packages.State
 			case spec.pkg != nil && !strict[id] && (prev == nil || (prev.exts[id] == nil && prev.loaded[id] == "")):
 				log.Printf("package %s %s not started: %v", id, spec.pkg.Version, err)
 				next.failed[id] = err.Error()
+				if pkg := stoppedHooks(id, spec.manifest, err); pkg != nil {
+					next.hooks = append(next.hooks, packageHooks{pkg: pkg})
+				}
 			default:
 				c.discard(next, prev)
 				return nil, err
@@ -618,6 +628,13 @@ func (c *Core) prepare(rev uint64, b []byte, prev *snapshot, pkgs packages.State
 	for _, r := range next.rules {
 		steps.Add(r.set.Steps())
 	}
+	if err := c.prepareHooks(next, prev); err != nil {
+		c.discard(next, prev)
+		return nil, err
+	}
+	for _, h := range next.hooks {
+		steps.Add(h.pkg.Steps())
+	}
 	next.Contributions = contrib.New(steps)
 	router.UseRunning(func(ext string) bool {
 		g := next.exts[ext]
@@ -657,6 +674,53 @@ func (c *Core) preparePackage(id string, spec extensionSpec, rev uint64, prev *s
 	}
 	g, err := c.prepareExtension(spec, rev, prev, contents, known)
 	return g, themes, rs, err
+}
+
+func (c *Core) prepareHooks(next, prev *snapshot) error {
+	for _, id := range slices.Sorted(maps.Keys(next.exts)) {
+		g := next.exts[id]
+		m := g.Manifest()
+		decls := m.Contributions().Hooks
+		if len(decls) == 0 {
+			continue
+		}
+		if prev != nil {
+			if i := slices.IndexFunc(prev.hooks, func(h packageHooks) bool { return h.g == g }); i >= 0 {
+				next.hooks = append(next.hooks, prev.hooks[i])
+				continue
+			}
+		}
+		pkg, err := hooks.New(id, m.Title, decls, g)
+		if err != nil {
+			return err
+		}
+		pkg.Pool = g.HookPool
+		next.hooks = append(next.hooks, packageHooks{g: g, pkg: pkg})
+	}
+	slices.SortFunc(next.hooks, func(a, b packageHooks) int { return strings.Compare(a.pkg.ID, b.pkg.ID) })
+	return nil
+}
+
+type notRunning struct{ cause error }
+
+func (n notRunning) Hook(context.Context, time.Duration, protocol.HookCall, []byte) (protocol.HookResult, []byte, *hooks.Error) {
+	return protocol.HookResult{}, nil, hooks.Errorf(hooks.Failed, "the package's program is not running: %v", n.cause)
+}
+
+func stoppedHooks(id, manifest string, cause error) *hooks.Package {
+	m, err := host.LoadManifest(manifest)
+	if err != nil || m.ID != id {
+		return nil
+	}
+	decls := m.Contributions().Hooks
+	if len(decls) == 0 {
+		return nil
+	}
+	pkg, err := hooks.New(id, m.Title, decls, notRunning{cause})
+	if err != nil {
+		return nil
+	}
+	return pkg
 }
 
 func packageRuleSet(contents *host.Contents, prev *snapshot) (packageRules, error) {
@@ -988,6 +1052,9 @@ func (c *Core) Status() Status {
 		}
 		for _, r := range cur.rules {
 			s.Rules = append(s.Rules, r.set.Status())
+		}
+		for _, h := range cur.hooks {
+			s.Hooks = append(s.Hooks, h.pkg.Status())
 		}
 	}
 	for _, g := range draining {

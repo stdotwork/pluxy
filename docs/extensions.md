@@ -232,8 +232,9 @@ pluxy status
 
 A package from a folder is unverified, so `pluxy ext install` asks `Install it? [y/N]` first; answer
 `y`. From then on, a request whose text holds a PEM private key is refused with status 400 and the
-message above, in every client format, before it reaches any account, and the reply names the
-package in its `X-Pluxy-Refused-By` header. Every upstream request carries `X-Acme-Client: pluxy`.
+message `Private key stop refused this request: the request holds a private key; remove it and send
+again`, in every client format, before it reaches any account, and the reply names the package in
+its `X-Pluxy-Refused-By` header. Every upstream request carries `X-Acme-Client: pluxy`.
 `pluxy status` lists each rule with how often it ran and matched.
 
 What a rule must be is in [protocol.md](protocol.md#rules). In short: it starts with at least 3
@@ -242,6 +243,108 @@ at most 256 bytes; and it says with `on_error` what happens to a request when th
 cannot finish within their time budget (`rules_budget_ms`, 50 milliseconds unless the manifest
 says otherwise): `pass` lets it through with the edits made so far, `refuse` refuses it. Core
 refuses a package whose rule breaks these limits, at install, with the reason.
+
+## Make a hooks package
+
+A rule can only match a pattern. When deciding needs code, the package brings a program, and core
+calls it at the points the manifest names: a hook. Here is a package that refuses any request whose
+last message names a production database host:
+
+```json
+{
+  "manifest_version": 2,
+  "id": "acme/prod-stop",
+  "version": "1.0.0",
+  "title": "Production stop",
+  "summary": "Refuses requests that name the production database.",
+  "protocol": [0],
+  "programs": {"linux/amd64": "prod-stop", "darwin/arm64": "prod-stop"},
+  "contributes": {
+    "hooks": [
+      {"id": "no-prod", "phase": "request", "mode": "gate", "fields": ["messages.last"],
+       "budget_ms": 100, "on_error": "pass"}
+    ]
+  }
+}
+```
+
+The program is a Go module that requires `github.com/stdotwork/pluxy/next`, with a handler for each
+hook:
+
+```go
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/sdk"
+)
+
+func noProd(ctx context.Context, call *sdk.HookCall) (*sdk.HookResult, error) {
+	var last struct {
+		Content []struct {
+			Text string `json:"text"`
+		} `json:"content"`
+	}
+	if err := json.Unmarshal(call.Fields["messages.last"], &last); err != nil {
+		return nil, err
+	}
+	for _, part := range last.Content {
+		if strings.Contains(part.Text, "db.prod.acme.internal") {
+			return sdk.Refuse(403, "prod_host", "this request names the production database; use staging"), nil
+		}
+	}
+	return sdk.Continue(), nil
+}
+
+func main() {
+	err := sdk.Serve(sdk.Extension{
+		ID:      os.Getenv(protocol.EnvExtensionID),
+		Version: "1.0.0",
+		Hooks:   map[string]sdk.HookHandler{"no-prod": noProd},
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+```
+
+In the package folder, build the program next to the manifest, install the folder, and look at it:
+
+```bash
+go build -o prod-stop .
+pluxy ext install .
+pluxy status
+```
+
+A package from a folder is unverified, so `pluxy ext install` asks `Install it? [y/N]` first; answer
+`y`. From then on, a request whose last message holds `db.prod.acme.internal` is refused with status 403
+and the message `Production stop refused this request: this request names the production database;
+use staging`, in every client format, before it reaches any account; the reply names the package in
+its `X-Pluxy-Refused-By` header. Core keeps the program running while the package is
+enabled, and `pluxy status` lists the hook with its calls, refusals, timeouts and p50 and p99 time.
+
+The manifest says what the hook gets and what happens when it fails:
+
+- `phase` and `mode` say when core calls it and what it may answer: a `request` gate runs after core
+  has read the request and may refuse it; a `request` transform gets the client's body before core
+  reads it and may replace it; an `attempt` hook runs before each try on an account and may skip the
+  account or set upstream headers; a `reply` hook sees the reply's events without holding them up;
+  an `observe` hook is never waited on.
+- `fields` names the parts of the request it is sent (here only the last message); a hook gets
+  nothing it does not ask for.
+- `budget_ms` is how long core waits (200 milliseconds unless the manifest says otherwise), and
+  `on_error` what happens to the request when the hook does not answer in time, fails, or the
+  program is not running: `pass` lets it through unchecked, `refuse` refuses it. When the hook fails
+  5 times within a minute, core stops calling it for 30 seconds and applies `on_error` straight away.
+
+The phases, modes, fields and frames are in [protocol.md](protocol.md#hooks).
 
 ## Ways to install a package
 

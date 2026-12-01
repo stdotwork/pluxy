@@ -223,6 +223,7 @@ func runMain() error {
 		providerIdle  *ProviderIdleSummary
 		coreProc      *coreProcess
 		managementKey string
+		packageDirs   map[string]string
 		buildCleanup  func()
 		idleSettle    = 10 * time.Second
 	)
@@ -243,6 +244,9 @@ func runMain() error {
 			return err
 		}
 		if err := writeExtensionManifest(binDir); err != nil {
+			return err
+		}
+		if packageDirs, err = writeHookPackages(nextRoot, binDir); err != nil {
 			return err
 		}
 		sizes, err := measureBinarySizes(nextRoot, coreBin, extBin, !*checkFlag)
@@ -307,7 +311,7 @@ func runMain() error {
 			}
 			var remove func()
 			if len(spec.Packages) > 0 {
-				if remove, err = installPackages(ctx, proxyURL, managementKey, nextRoot, spec.Packages); err != nil {
+				if remove, err = installPackages(ctx, proxyURL, managementKey, nextRoot, packageDirs, spec.Packages); err != nil {
 					return fmt.Errorf("run %d %s: %w", r+1, spec.Name, err)
 				}
 			}
@@ -497,6 +501,39 @@ func buildScenarios(
 				Packages:    []string{"extensions/secret-guard"},
 			},
 			{
+				Name:        "stream-hook-gate",
+				Stream:      true,
+				Concurrency: 1,
+				Requests:    20,
+				BodyKB:      bodyKB,
+				TTFT:        100 * time.Millisecond,
+				Chunks:      50,
+				Interval:    10 * time.Millisecond,
+				Packages:    []string{hookGatePackage},
+			},
+			{
+				Name:        "stream-hook-transform",
+				Stream:      true,
+				Concurrency: 1,
+				Requests:    20,
+				BodyKB:      bodyKB,
+				TTFT:        100 * time.Millisecond,
+				Chunks:      50,
+				Interval:    10 * time.Millisecond,
+				Packages:    []string{hookTransformPackage},
+			},
+			{
+				Name:        "stream-hook-tap",
+				Stream:      true,
+				Concurrency: 1,
+				Requests:    20,
+				BodyKB:      bodyKB,
+				TTFT:        100 * time.Millisecond,
+				Chunks:      50,
+				Interval:    10 * time.Millisecond,
+				Packages:    []string{hookTapPackage},
+			},
+			{
 				Name:        "agents",
 				Stream:      true,
 				Concurrency: 80,
@@ -505,6 +542,17 @@ func buildScenarios(
 				TTFT:        300 * time.Millisecond,
 				Chunks:      100,
 				Interval:    30 * time.Millisecond,
+			},
+			{
+				Name:        "agents-hook-gate",
+				Stream:      true,
+				Concurrency: 80,
+				Duration:    8 * time.Second,
+				BodyKB:      bodyKB,
+				TTFT:        300 * time.Millisecond,
+				Chunks:      100,
+				Interval:    30 * time.Millisecond,
+				Packages:    []string{hookGatePackage},
 			},
 		}
 	} else {
@@ -947,6 +995,60 @@ func writeExtensionManifest(binDir string) error {
 	return os.WriteFile(filepath.Join(binDir, "pluxy-extension.json"), b, 0o644)
 }
 
+var hookPackages = map[string]map[string]any{
+	hookGatePackage:      {"id": "gate", "phase": "request", "mode": "gate", "on_error": "pass"},
+	hookTransformPackage: {"id": "transform", "phase": "request", "mode": "transform", "on_error": "pass", "formats": []string{"anthropic.messages", "openai.chat"}},
+	hookTapPackage:       {"id": "tap", "phase": "reply", "mode": "observe"},
+}
+
+const (
+	hookGatePackage      = "bench/hook-gate"
+	hookTransformPackage = "bench/hook-transform"
+	hookTapPackage       = "bench/hook-tap"
+)
+
+func writeHookPackages(nextRoot, binDir string) (map[string]string, error) {
+	program := filepath.Join(binDir, binaryName("benchhook"))
+	cmd := exec.Command("go", "build", "-buildvcs=false", "-o", program, "./cmd/pluxy-bench/benchhook")
+	cmd.Dir = nextRoot
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("building the bench hook program: %w\n%s", err, out)
+	}
+	bin, err := os.ReadFile(program)
+	if err != nil {
+		return nil, err
+	}
+	dirs := map[string]string{}
+	for id, hook := range hookPackages {
+		dir := filepath.Join(binDir, strings.ReplaceAll(id, "/", "-"))
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(filepath.Join(dir, binaryName("benchhook")), bin, 0o755); err != nil {
+			return nil, err
+		}
+		manifest := map[string]any{
+			"manifest_version": 2,
+			"id":               id,
+			"version":          "0.1.0",
+			"title":            "Bench " + hook["id"].(string),
+			"summary":          "A hook that does nothing, for pluxy-bench.",
+			"protocol":         []int{0},
+			"programs":         map[string]string{runtime.GOOS + "/" + runtime.GOARCH: binaryName("benchhook")},
+			"contributes":      map[string]any{"hooks": []any{hook}},
+		}
+		b, err := json.Marshal(manifest)
+		if err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(filepath.Join(dir, "pluxy-extension.json"), b, 0o644); err != nil {
+			return nil, err
+		}
+		dirs[id] = dir
+	}
+	return dirs, nil
+}
+
 func writeCoreConfig(cfgPath, manifestPath, mockBaseURL string) (string, error) {
 	mgmt := make([]byte, 16)
 	if _, err := rand.Read(mgmt); err != nil {
@@ -1136,7 +1238,7 @@ func measureColdStart(ctx context.Context, coreBin, cfgPath string, mock *MockSe
 	}, nil
 }
 
-func installPackages(ctx context.Context, base, key, nextRoot string, folders []string) (func(), error) {
+func installPackages(ctx context.Context, base, key, nextRoot string, dirs map[string]string, folders []string) (func(), error) {
 	var ids []string
 	remove := func() {
 		for _, id := range ids {
@@ -1144,10 +1246,13 @@ func installPackages(ctx context.Context, base, key, nextRoot string, folders []
 		}
 	}
 	for _, f := range folders {
-		dir, err := filepath.Abs(filepath.Join(nextRoot, f))
-		if err != nil {
-			remove()
-			return nil, err
+		dir, ok := dirs[f]
+		if !ok {
+			var err error
+			if dir, err = filepath.Abs(filepath.Join(nextRoot, f)); err != nil {
+				remove()
+				return nil, err
+			}
 		}
 		var reply struct {
 			Package struct {

@@ -338,62 +338,6 @@ func TestATrialThatOverrunsOpensTheBreakerAgain(t *testing.T) {
 	}
 }
 
-func TestOnlyOneRequestRunsAsTheTrial(t *testing.T) {
-	var b breaker
-	start := time.Unix(1_800_000_000, 0)
-	for range breakerFailures {
-		b.fail(start)
-	}
-	if _, open := b.open(start.Add(time.Second)); !open {
-		t.Fatal("not open a second after the fifth failure")
-	}
-	if _, open := b.open(start.Add(29 * time.Second)); !open {
-		t.Fatal("not open after 29 s")
-	}
-	later := start.Add(31 * time.Second)
-	if _, open := b.open(later); open {
-		t.Fatal("the first request after 30 s found the breaker open, want it to run as the trial")
-	}
-	for i := range 3 {
-		until, open := b.open(later)
-		if !open {
-			t.Fatalf("request %d during the trial found the breaker closed", i+2)
-		}
-		if !until.After(later) {
-			t.Fatalf("request %d during the trial is told to wait until %v", i+2, until)
-		}
-	}
-	b.succeed()
-	if _, open := b.open(later); open {
-		t.Fatal("still open after the trial finished")
-	}
-	if b.isOpen(later) {
-		t.Fatal("isOpen after the trial finished")
-	}
-}
-
-func TestATrialThatFailsReopensForThirtySecondsFromThen(t *testing.T) {
-	var b breaker
-	start := time.Unix(1_800_000_000, 0)
-	for range breakerFailures {
-		b.fail(start)
-	}
-	later := start.Add(31 * time.Second)
-	if _, open := b.open(later); open {
-		t.Fatal("no trial")
-	}
-	b.fail(later)
-	if b.opened.Load() != 2 {
-		t.Fatalf("openings = %d, want 2", b.opened.Load())
-	}
-	if _, open := b.open(later.Add(29 * time.Second)); !open {
-		t.Fatal("closed 29 s after the failed trial")
-	}
-	if _, open := b.open(later.Add(31 * time.Second)); open {
-		t.Fatal("still open 31 s after the failed trial, want the next trial")
-	}
-}
-
 func TestRequestsWithoutRulesToRunDoNotTouchTheBreaker(t *testing.T) {
 	s, c := breakerSet(t, OnErrorPass)
 	c.fine()

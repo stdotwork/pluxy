@@ -25,6 +25,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/buildinfo"
 	"github.com/stdotwork/pluxy/next/internal/core"
 	"github.com/stdotwork/pluxy/next/internal/home"
+	"github.com/stdotwork/pluxy/next/internal/hooks"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/rules"
 	"github.com/stdotwork/pluxy/next/internal/service"
@@ -1184,6 +1185,7 @@ func printStatus(x *invocation, s management.Status) {
 		x.table(rows)
 	}
 	printRules(x, s.Rules)
+	printHooks(x, s.Hooks)
 }
 
 func printRules(x *invocation, sets []rules.SetStatus) {
@@ -1200,6 +1202,23 @@ func printRules(x *invocation, sets []rules.SetStatus) {
 		for _, r := range set.Rules {
 			rows = append(rows, []string{set.Package, r.Rule, r.Phase, strconv.FormatInt(r.Runs, 10), strconv.FormatInt(r.Matches, 10),
 				strconv.FormatInt(r.Refused, 10), strconv.FormatInt(r.Overruns, 10), strconv.FormatFloat(r.TimeMS, 'f', 1, 64) + " ms", paused})
+		}
+	}
+	x.table(rows)
+}
+
+func printHooks(x *invocation, pkgs []hooks.PackageStatus) {
+	if len(pkgs) == 0 {
+		return
+	}
+	x.printf("\n")
+	rows := [][]string{{"PACKAGE", "HOOK", "PHASE", "MODE", "CALLS", "REFUSED", "TIMEOUTS", "OVERLOADS", "ERRORS", "DROPPED", "P50", "P99", "BREAKER"}}
+	n := func(v int64) string { return strconv.FormatInt(v, 10) }
+	ms := func(v float64) string { return strconv.FormatFloat(v, 'f', 2, 64) + " ms" }
+	for _, p := range pkgs {
+		for _, h := range p.Hooks {
+			rows = append(rows, []string{p.Package, h.Hook, h.Phase, h.Mode, n(h.Calls), n(h.Refused), n(h.Timeouts), n(h.Overloads),
+				n(h.Errors), n(h.Dropped), ms(h.P50MS), ms(h.P99MS), h.Breaker})
 		}
 	}
 	x.table(rows)

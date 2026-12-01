@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/cred"
+	"github.com/stdotwork/pluxy/next/internal/hooks"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/ignite"
 	"github.com/stdotwork/pluxy/next/internal/logfile"
@@ -43,16 +44,17 @@ type ExtensionStatus struct {
 }
 
 type Status struct {
-	SafeMode      bool              `json:"safe_mode"`
-	FirstRun      bool              `json:"first_run"`
-	Desired       Revision          `json:"desired"`
-	Active        Revision          `json:"active"`
-	Extensions    []ExtensionStatus `json:"extensions"`
-	Rules         []rules.SetStatus `json:"rules,omitempty"`
-	Version       string            `json:"version"`
-	Commit        string            `json:"commit"`
-	Built         string            `json:"built"`
-	ManagementAPI int               `json:"management_api"`
+	SafeMode      bool                  `json:"safe_mode"`
+	FirstRun      bool                  `json:"first_run"`
+	Desired       Revision              `json:"desired"`
+	Active        Revision              `json:"active"`
+	Extensions    []ExtensionStatus     `json:"extensions"`
+	Rules         []rules.SetStatus     `json:"rules,omitempty"`
+	Hooks         []hooks.PackageStatus `json:"hooks,omitempty"`
+	Version       string                `json:"version"`
+	Commit        string                `json:"commit"`
+	Built         string                `json:"built"`
+	ManagementAPI int                   `json:"management_api"`
 }
 
 type InstallRequest struct {

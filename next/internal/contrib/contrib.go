@@ -159,3 +159,24 @@ func (r *Registry) Reply(ctx context.Context, rep *Reply) func(llm.Event) {
 		}
 	}
 }
+
+type Info struct {
+	ID     string
+	Entry  Entry
+	Format string
+	Model  string
+	Stream bool
+	Size   int
+	Header http.Header
+}
+
+type infoKey struct{}
+
+func WithInfo(ctx context.Context, in *Info) context.Context {
+	return context.WithValue(ctx, infoKey{}, in)
+}
+
+func InfoOf(ctx context.Context) *Info {
+	in, _ := ctx.Value(infoKey{}).(*Info)
+	return in
+}

@@ -81,6 +81,10 @@ State lives beside `config.json`: `credentials/`, `packages/`, `usage/`, `logs/`
    `count_tokens`, the provider endpoints and each Responses WebSocket turn. Packages' request
    rules (`next/internal/rules`) are body steps; their reply rules edit the reply's text events
    before any tap sees them, and their attempt rules change each attempt's upstream headers.
+   Packages' program hooks (`next/internal/hooks`) are steps too: a request transform is a body
+   step after the rules, gates and observers run after parsing, attempt hooks before each attempt,
+   and the reply tap after the reply's edits. Core calls them over the program's pool of hook
+   connections (`next/internal/host/hookpool.go`).
 2. `next/internal/server/route.go` hands it to `next/internal/route` (`Router.Generate`), which
    picks an account, tracks cooldowns and decides every retry. Extensions never retry on their own.
 3. `next/internal/host/managed.go` makes sure the account's extension is running and sends a call
