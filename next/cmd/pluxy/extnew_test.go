@@ -3,9 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"go/format"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -111,7 +114,7 @@ func TestExtNewUsageListsEveryKind(t *testing.T) {
 	if code := runCLI([]string{"ext", "new", "-h"}, &out, &errOut, func(string) string { return "" }); code != exitOK {
 		t.Fatalf("pluxy ext new -h: exit %d\n%s%s", code, out.String(), errOut.String())
 	}
-	if want := "what the package adds: provider, theme, rules, hook, router"; !strings.Contains(out.String()+errOut.String(), want) {
+	if want := "what the package adds: provider, theme, rules, hook, router, command"; !strings.Contains(out.String()+errOut.String(), want) {
 		t.Errorf("usage lacks %q:\n%s%s", want, out.String(), errOut.String())
 	}
 }
@@ -126,7 +129,7 @@ func TestExtNewRefusesWhatItCannotWrite(t *testing.T) {
 		want string
 	}{
 		{[]string{full, "--kind", "theme"}, "is not empty"},
-		{[]string{filepath.Join(full, "x"), "--kind", "widget"}, "--kind must be one of: provider, theme, rules, hook, router"},
+		{[]string{filepath.Join(full, "x"), "--kind", "widget"}, "--kind must be one of: provider, theme, rules, hook, router, command"},
 		{[]string{filepath.Join(full, "y"), "--kind", "theme", "--id", "Acme Themes"}, "is not a package ID"},
 		{[]string{filepath.Join(full, "z"), "--kind", "provider", "--sdk", full}, "is not pluxy's next folder"},
 	} {
@@ -294,4 +297,115 @@ func TestNewRouterPackageBuildsPassesItsTestsAndCoresInstallChecks(t *testing.T)
 			t.Errorf("next steps lack %q:\n%s", want, out)
 		}
 	}
+}
+
+func TestCommandNameFollowsTheCommandNameRule(t *testing.T) {
+	rule := regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
+	for name, want := range map[string]string{
+		"quiet-command":                "quiet-command",
+		"acme.tools":                   "acme-tools",
+		"2fa":                          "run-2fa",
+		"---":                          "run",
+		"-x-":                          "x",
+		"Ünï":                          "n",
+		strings.Repeat("a", 80):        strings.Repeat("a", 64),
+		strings.Repeat("a", 63) + "-b": strings.Repeat("a", 63),
+	} {
+		got := commandName(name)
+		if got != want || !rule.MatchString(got) || strings.HasSuffix(got, "-") {
+			t.Errorf("commandName(%q) = %q, want %q (a valid command name)", name, got, want)
+		}
+	}
+}
+
+func TestNewCommandPackageWritesItsFiles(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs go mod tidy")
+	}
+	next := goModuleEnv(t)
+	dir := filepath.Join(t.TempDir(), "Quiet Command")
+	out, _ := newPackageIn(t, dir, "--kind", "command", "--sdk", next)
+	for _, name := range []string{"go.mod", "main.go", "main_test.go", host.ManifestFile, ".gitignore"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Errorf("the new command package lacks %s: %v", name, err)
+		}
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, host.ManifestFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m struct {
+		ID, Summary string
+		Programs    map[string]string
+		Contributes struct {
+			Commands []struct{ Name, Summary, Usage string }
+		}
+	}
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatalf("the manifest is not JSON: %v\n%s", err, raw)
+	}
+	cmds := m.Contributes.Commands
+	if m.ID != "local/quiet-command" || len(cmds) != 1 || cmds[0].Name != "quiet-command" || cmds[0].Summary == "" || cmds[0].Usage != "[--json] [name...]" ||
+		m.Programs["linux/amd64"] != "bin/quiet-command" || m.Programs["windows/arm64"] != "bin/quiet-command.exe" || !strings.Contains(m.Summary, "quiet-command") {
+		t.Errorf("manifest = %+v", m)
+	}
+	for _, name := range []string{"main.go", "main_test.go"} {
+		src, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if formatted, err := format.Source(src); err != nil || !bytes.Equal(formatted, src) {
+			t.Errorf("%s is not gofmt-clean: %v", name, err)
+		}
+		if strings.Contains(string(src), "//") {
+			t.Errorf("%s has a comment", name)
+		}
+	}
+	main, _ := os.ReadFile(filepath.Join(dir, "main.go"))
+	for _, want := range []string{`const commandName = "quiet-command"`, "Commands: map[string]sdk.CommandHandler{commandName: greet}", "sdk.Exit(2)", `"json"`} {
+		if !strings.Contains(string(main), want) {
+			t.Errorf("main.go lacks %q", want)
+		}
+	}
+	for _, want := range []string{"pluxy ext dev .", "run pluxy quiet-command, or pluxy quiet-command --json", "pluxy ext commands lists it", "pluxy ext run local/quiet-command quiet-command"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("next steps lack %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "one of pluxy's own commands") {
+		t.Errorf("next steps warn about a name that is free:\n%s", out)
+	}
+	hidden, _ := newPackageIn(t, filepath.Join(t.TempDir(), "status"), "--kind", "command", "--sdk", next, "--id", "acme/status")
+	if want := "pluxy status is one of pluxy's own commands, so the command is run with pluxy ext run acme/status status."; !strings.Contains(hidden, want) {
+		t.Errorf("next steps lack %q:\n%s", want, hidden)
+	}
+}
+
+func TestNewCommandPackageBuildsPassesItsTestsAndCoresInstallChecks(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a Go module")
+	}
+	next := goModuleEnv(t)
+	dir := filepath.Join(t.TempDir(), "Quiet Command")
+	newPackageIn(t, dir, "--kind", "command", "--sdk", next)
+	m, err := host.LoadManifest(filepath.Join(dir, host.ManifestFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.ID != "local/quiet-command" || m.Version != "0.1.0" || m.ManifestVersion != 2 || !m.Runs() || strings.Join(m.Kinds(), ",") != "command" ||
+		m.Programs["linux/amd64"] != "bin/quiet-command" || m.Programs["windows/arm64"] != "bin/quiet-command.exe" {
+		t.Fatalf("manifest = %+v, kinds %v", m, m.Kinds())
+	}
+	checkGoPackage(t, dir)
+	build := exec.Command("go", "build", "-o", filepath.FromSlash(m.Programs[runtime.GOOS+"/"+runtime.GOARCH]), ".")
+	build.Dir = dir
+	if b, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build in the new command package: %v\n%s", err, b)
+	}
+	in := &packages.Installer{Dir: t.TempDir(), Protocols: []int{protocol.Version}}
+	staged, err := in.Fetch(context.Background(), packages.Request{AllowUnverified: true, Source: packages.Source{Kind: packages.SourceFolder, Path: dir}})
+	if err != nil {
+		t.Fatalf("core's install refuses the new command package: %v", err)
+	}
+	staged.Discard()
 }

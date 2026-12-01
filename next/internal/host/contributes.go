@@ -19,6 +19,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/next/internal/commands"
 	"github.com/stdotwork/pluxy/next/internal/hooks"
 	"github.com/stdotwork/pluxy/next/internal/routers"
 	"github.com/stdotwork/pluxy/next/internal/rules"
@@ -36,6 +37,7 @@ const (
 	KindStrategy     = "strategy"
 	KindVirtualModel = "virtual_model"
 	KindListener     = "listener"
+	KindCommand      = "command"
 	KindPiece        = "piece"
 	KindQuotaReader  = "quota_reader"
 )
@@ -58,17 +60,18 @@ type Requirements struct {
 }
 
 type Contributions struct {
-	Themes        []string       `json:"themes,omitempty"`
-	Rules         []rules.Decl   `json:"rules,omitempty"`
-	Hooks         []hooks.Decl   `json:"hooks,omitempty"`
-	Events        []string       `json:"events,omitempty"`
-	Routing       routers.Decls  `json:"routing,omitempty"`
-	RulesBudgetMS *int           `json:"rules_budget_ms,omitempty"`
-	Pieces        []uipiece.Decl `json:"pieces,omitempty"`
-	PiecesVersion *int           `json:"pieces_version,omitempty"`
+	Themes        []string        `json:"themes,omitempty"`
+	Rules         []rules.Decl    `json:"rules,omitempty"`
+	Hooks         []hooks.Decl    `json:"hooks,omitempty"`
+	Events        []string        `json:"events,omitempty"`
+	Routing       routers.Decls   `json:"routing,omitempty"`
+	RulesBudgetMS *int            `json:"rules_budget_ms,omitempty"`
+	Pieces        []uipiece.Decl  `json:"pieces,omitempty"`
+	PiecesVersion *int            `json:"pieces_version,omitempty"`
+	Commands      []commands.Decl `json:"commands,omitempty"`
 }
 
-var contributionKinds = map[string]string{"themes": KindTheme, "rules": KindRules, "hooks": KindHook, "events": KindListener, "routing": KindStrategy, "pieces": KindPiece}
+var contributionKinds = map[string]string{"themes": KindTheme, "rules": KindRules, "hooks": KindHook, "events": KindListener, "routing": KindStrategy, "pieces": KindPiece, "commands": KindCommand}
 
 var contributionSettings = []string{"rules_budget_ms", "pieces_version"}
 
@@ -130,6 +133,9 @@ func (m *Manifest) validateV2() error {
 	if len(m.contributes.Events) > 0 && (len(m.Programs) == 0 || len(m.Protocol) == 0) {
 		return errors.New("contributes.events needs a program to send the events to: declare programs and protocol")
 	}
+	if len(m.contributes.Commands) > 0 && (len(m.Programs) == 0 || len(m.Protocol) == 0) {
+		return errors.New("contributes.commands needs a program to run the commands: declare programs and protocol")
+	}
 	if err := checkEvents(m.contributes.Events, m.Permissions); err != nil {
 		return err
 	}
@@ -186,7 +192,10 @@ func (c Contributions) validate() error {
 	if err := hooks.Check(c.Hooks); err != nil {
 		return err
 	}
-	return routers.Check(c.Routing)
+	if err := routers.Check(c.Routing); err != nil {
+		return err
+	}
+	return commands.Check(c.Commands)
 }
 
 func checkEvents(types, permissions []string) error {
@@ -222,7 +231,7 @@ func (m *Manifest) RuleSet() (*rules.Set, error) {
 
 func (m *Manifest) Kinds() []string {
 	var kinds []string
-	if m.Runs() && len(m.contributes.Hooks) == 0 && len(m.contributes.Events) == 0 && m.contributes.Routing.Empty() && !m.programPieces() {
+	if m.Runs() && len(m.contributes.Hooks) == 0 && len(m.contributes.Events) == 0 && m.contributes.Routing.Empty() && !m.programPieces() && len(m.contributes.Commands) == 0 {
 		kind := KindProvider
 		if m.ManifestVersion < 2 {
 			kind = cmp.Or(m.Kind, KindProvider)
@@ -240,6 +249,9 @@ func (m *Manifest) Kinds() []string {
 	}
 	if len(m.contributes.Events) > 0 {
 		kinds = append(kinds, KindListener)
+	}
+	if len(m.contributes.Commands) > 0 {
+		kinds = append(kinds, KindCommand)
 	}
 	if len(m.contributes.Themes) > 0 {
 		kinds = append(kinds, KindTheme)
@@ -299,6 +311,9 @@ func (m *Manifest) ContributionCounts() (map[string]int, error) {
 	}
 	if n := len(m.contributes.Pieces); n > 0 {
 		counts[KindPiece] = n
+	}
+	if n := len(m.contributes.Commands); n > 0 {
+		counts[KindCommand] = n
 	}
 	return counts, nil
 }

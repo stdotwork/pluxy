@@ -37,6 +37,9 @@ const foreignSample = "x\x1b]0;title\x07\x1b[31m\n\t\u009by"
 const foreignCellEscaped = `x\x1b]0;title\x07\x1b[31m\x0a\x09\u009by`
 const foreignMultiEscaped = "x\\x1b]0;title\\x07\\x1b[31m\n\t\\u009by"
 
+const foreignLiveSample = "x\x1b]0;title\x07\x1b[2J\n\t\u009by"
+const foreignLiveEscaped = "x\\x1b]0;title\\x07\\x1b[2J\n\t\\u009by"
+
 func mustJSONString(t *testing.T, s string) string {
 	t.Helper()
 	b, err := json.Marshal(s)
