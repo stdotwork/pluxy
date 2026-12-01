@@ -63,8 +63,8 @@ func cacheKeeperCore(t *testing.T, extension map[string]any) (string, []string) 
 	t.Helper()
 	out := t.TempDir()
 	runPack(t, buildPackTool(t), out, "-extensions", "cache-keeper")
-	if p, ok := readPackIndex(t, out).Packages["pluxy/cache-keeper"]; !ok || p.Title != "Keep the prompt cache warm" || p.Kind != "hook" {
-		t.Fatalf("the packed index lists the cache keeper as %+v; want it titled and a hook", p)
+	if p, ok := readPackIndex(t, out).Packages["pluxy/cache-keeper"]; !ok || p.Title != "Keep the prompt cache warm" || p.Kind != "hook" || !slices.Equal(p.Suggest, []string{"setup"}) {
+		t.Fatalf("the packed index lists the cache keeper as %+v; want it titled, a hook, suggested at setup", p)
 	}
 	base, env := secretGuardCore(t, filepath.Join(out, "bundled", "index.json"), extension)
 	r := runCLI(t, env, "ext", "install", "--unverified", "pluxy/cache-keeper")
