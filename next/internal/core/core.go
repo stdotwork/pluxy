@@ -994,11 +994,14 @@ func policy(x server.ExtensionConfig) host.Policy {
 }
 
 func (c *Core) Stop() {
+	c.bgCancel()
+	if c.upkeep != nil {
+		c.upkeep.running.Wait()
+	}
 	c.reloading.Lock()
 	defer c.reloading.Unlock()
 	c.stopped = true
 	c.events.Close()
-	c.bgCancel()
 	c.bgMu.Lock()
 	c.bgClosed = true
 	c.bgMu.Unlock()

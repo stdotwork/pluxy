@@ -563,6 +563,44 @@ func TestAutoUpdateRunsAfterTheDailyCheckOnlyWhenOn(t *testing.T) {
 	}
 }
 
+func TestStopReturnsWhileTheDailyCheckWaitsToRevokeAPackage(t *testing.T) {
+	shortChecks(t, time.Hour)
+	reg := newVersionedRegistry(t)
+	reg.publish("1.0.0")
+	cfgPath, pkgDir := upkeepConfig(t, homeRegistry(reg), nil)
+	c, err := Start(Options{ConfigPath: cfgPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := trustHarness{c: c, h: c.Management(), cfgPath: cfgPath, pkgDir: pkgDir}
+	h.installThemes(t, "1.0.0")
+	reg.revoked = []map[string]any{{"id": "acme/themes", "versions": []string{"1.0.0"}, "reason": "eats themes"}}
+	reg.publish("1.0.0")
+
+	c.pkgOps.Lock()
+	h.setPackagesKey(t, "update_check", true)
+	waitUntil(t, "the daily check to start", func() bool {
+		if c.upkeep.checking.TryLock() {
+			c.upkeep.checking.Unlock()
+			return false
+		}
+		return true
+	})
+	time.Sleep(200 * time.Millisecond)
+	stopped := make(chan struct{})
+	go func() {
+		c.Stop()
+		close(stopped)
+	}()
+	<-c.bgCtx.Done()
+	c.pkgOps.Unlock()
+	select {
+	case <-stopped:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Stop did not return while the daily check was revoking a package")
+	}
+}
+
 func TestSetupRecordsTheUpdateCheckAnswer(t *testing.T) {
 	cfgPath, pkgDir := upkeepConfig(t, map[string]any{}, nil)
 	c, err := Start(Options{ConfigPath: cfgPath, SafeMode: true})
