@@ -75,6 +75,7 @@ function world(
       core: { listen: "127.0.0.1:8317", reachable_from_network: false },
     },
     picks: [],
+    pools: [],
   });
   const answer = (call: Call): Reply<unknown> => {
     calls.push(call);

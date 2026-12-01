@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -17,7 +19,9 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/packages"
+	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/management"
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 func homeEnv(home string) map[string]string {
@@ -491,7 +495,7 @@ func TestBuildSetupPicksOrderAndNothingFound(t *testing.T) {
 	}}
 	installed := packages.State{"pluxy/claude": {ID: "pluxy/claude", Version: "0.1.0"}}
 
-	picks := buildSetupPicks(regs, installed, management.SetupFound{})
+	picks := buildSetupPicks(regs, installed, management.SetupFound{}, nil)
 	wantIDs := []string{"pluxy/codex", "pluxy/claude", "pluxy/kimi", "pluxy/claude-code", "pluxy/omp-setup"}
 	if len(picks) != len(wantIDs) {
 		t.Fatalf("got %d picks, want %d: %+v", len(picks), len(wantIDs), picks)
@@ -510,14 +514,14 @@ func TestBuildSetupPicksOrderAndNothingFound(t *testing.T) {
 
 	picks = buildSetupPicks(regs, installed, management.SetupFound{
 		Clients: []management.SetupClient{{ID: "claude-code", Installed: true}},
-	})
+	}, nil)
 	if !picks[1].Suggested || !picks[3].Suggested || picks[0].Suggested {
 		t.Errorf("picks suggestions = %+v", picks)
 	}
 
 	picks = buildSetupPicks(regs, installed, management.SetupFound{
 		Clients: []management.SetupClient{{ID: "claude-code", Installed: true, State: management.ClientStateRefused}},
-	})
+	}, nil)
 	if !picks[1].Suggested || picks[3].Suggested || picks[3].Because != "" {
 		t.Errorf("refused settings: picks suggestions = %+v", picks)
 	}
@@ -962,5 +966,183 @@ func TestUnreadToolsAreUnchecked(t *testing.T) {
 		if c.State != management.ClientStateUnchecked {
 			t.Errorf("%s: refreshed state %q, want %q", c.ID, c.State, management.ClientStateUnchecked)
 		}
+	}
+}
+
+func providerIndex(t *testing.T) string {
+	t.Helper()
+	entry := func(kind string) map[string]any {
+		return map[string]any{"title": kind, "summary": kind, "kind": kind, "kinds": []string{kind}, "suggest": []string{"setup"},
+			"releases": []any{map[string]any{"version": "1.0.0", "artifacts": map[string]any{"any": map[string]any{
+				"url": "missing.tar.gz", "sha256": strings.Repeat("0", 64), "size": 1}}}}}
+	}
+	body, err := json.Marshal(map[string]any{"registry_version": 1, "packages": map[string]any{
+		"pluxy/codex":    entry("provider"),
+		"pluxy/claude":   entry("provider"),
+		"pluxy/gemini":   entry("provider"),
+		"pluxy/opencode": entry("client"),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "index.json")
+	writeTestFile(t, path, string(body))
+	return path
+}
+
+type declinedHarness struct {
+	trustHarness
+	t *testing.T
+}
+
+func startDeclinedHarness(t *testing.T) declinedHarness {
+	t.Helper()
+	h := startTrustCore(t, Options{Bundled: providerIndex(t)})
+	h.c.setup.mu.Lock()
+	h.c.setup.found.Clients = []management.SetupClient{{ID: "opencode", Installed: true}}
+	h.c.setup.found.SignIns = []management.SetupSignIn{
+		{Provider: "pluxy/codex", From: "codex", Label: "Codex is signed in on this computer"},
+		{Provider: "pluxy/claude", From: "claude-code", Label: "Claude Code is signed in on this computer"},
+	}
+	h.c.setup.mu.Unlock()
+	return declinedHarness{h, t}
+}
+
+func (h declinedHarness) setup() management.Setup {
+	h.t.Helper()
+	var s management.Setup
+	decodeReply(h.t, h.call(h.t, http.MethodGet, "/setup", nil), &s)
+	return s
+}
+
+func (h declinedHarness) apply(body map[string]any) {
+	h.t.Helper()
+	if rec := h.call(h.t, http.MethodPost, "/setup/apply", body); rec.Code != http.StatusOK {
+		h.t.Fatalf("POST /setup/apply %v: %d %s", body, rec.Code, rec.Body)
+	}
+}
+
+func pickStates(s management.Setup) map[string]string {
+	out := map[string]string{}
+	for _, p := range s.Picks {
+		state := "plain"
+		switch {
+		case p.Declined && p.Suggested:
+			state = "declined and suggested"
+		case p.Declined:
+			state = "declined"
+		case p.Suggested:
+			state = "suggested"
+		}
+		out[p.ID] = state
+	}
+	return out
+}
+
+func TestSetupStopsSuggestingProvidersThePersonPassedOver(t *testing.T) {
+	t.Run("a provider pick declines the suggested providers it left out", func(t *testing.T) {
+		h := startDeclinedHarness(t)
+		before := h.setup()
+		want := map[string]string{"pluxy/codex": "suggested", "pluxy/claude": "suggested", "pluxy/gemini": "plain", "pluxy/opencode": "suggested"}
+		if got := pickStates(before); !maps.Equal(got, want) {
+			t.Fatalf("before: %v, want %v", got, want)
+		}
+
+		h.apply(map[string]any{"picks": []string{"pluxy/gemini"}})
+		after := h.setup()
+		want = map[string]string{"pluxy/codex": "declined", "pluxy/claude": "declined", "pluxy/gemini": "plain", "pluxy/opencode": "suggested"}
+		if got := pickStates(after); !maps.Equal(got, want) {
+			t.Fatalf("after: %v, want %v", got, want)
+		}
+		for i, p := range after.Picks {
+			if p.ID != before.Picks[i].ID {
+				t.Errorf("picks[%d] moved from %s to %s", i, before.Picks[i].ID, p.ID)
+			}
+			if p.Declined && p.Because != "" {
+				t.Errorf("%s is declined and still says %q", p.ID, p.Because)
+			}
+		}
+	})
+
+	t.Run("a later request for a declined pick takes it off the list", func(t *testing.T) {
+		h := startDeclinedHarness(t)
+		h.apply(map[string]any{"picks": []string{"pluxy/gemini"}})
+		h.apply(map[string]any{"picks": []string{"pluxy/codex"}})
+		want := map[string]string{"pluxy/codex": "suggested", "pluxy/claude": "declined", "pluxy/gemini": "plain", "pluxy/opencode": "suggested"}
+		if got := pickStates(h.setup()); !maps.Equal(got, want) {
+			t.Fatalf("after asking for codex: %v, want %v", got, want)
+		}
+	})
+
+	t.Run("a tool pick declines nothing", func(t *testing.T) {
+		h := startDeclinedHarness(t)
+		h.apply(map[string]any{"picks": []string{"pluxy/opencode"}})
+		for id, state := range pickStates(h.setup()) {
+			if state == "declined" {
+				t.Errorf("%s is declined after a tool pick", id)
+			}
+		}
+	})
+
+	t.Run("the update check alone declines nothing", func(t *testing.T) {
+		h := startDeclinedHarness(t)
+		h.apply(map[string]any{"picks": []string{}, "update_check": true})
+		for id, state := range pickStates(h.setup()) {
+			if state == "declined" {
+				t.Errorf("%s is declined after the update check", id)
+			}
+		}
+	})
+
+	t.Run("the list is kept across a restart in setup.json", func(t *testing.T) {
+		h := startDeclinedHarness(t)
+		h.apply(map[string]any{"picks": []string{"pluxy/gemini"}})
+		raw, err := os.ReadFile(filepath.Join(StateDir(h.cfgPath), setupFileName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var f setupStateFile
+		if err := json.Unmarshal(raw, &f); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(f.Declined, []string{"pluxy/claude", "pluxy/codex"}) || f.Format != setupFileFormat {
+			t.Errorf("setup.json declined %v format %d", f.Declined, f.Format)
+		}
+		m := newSetupManager(filepath.Join(StateDir(h.cfgPath), setupFileName), h.c.setupCoreTarget, false)
+		if got := m.declinedSet(); !maps.Equal(got, map[string]bool{"pluxy/claude": true, "pluxy/codex": true}) {
+			t.Errorf("reloaded declined = %v", got)
+		}
+	})
+
+	t.Run("a declined pick that got installed another way is not declined", func(t *testing.T) {
+		picks := buildSetupPicks([]management.Registry{{Packages: []management.RegistryPackage{
+			{ID: "pluxy/codex", Kind: "provider", Suggest: []string{"setup"}},
+		}}}, packages.State{"pluxy/codex": {ID: "pluxy/codex"}}, management.SetupFound{}, map[string]bool{"pluxy/codex": true})
+		if len(picks) != 1 || picks[0].Declined || !picks[0].Installed {
+			t.Errorf("picks = %+v", picks)
+		}
+	})
+}
+
+func TestSetupPools(t *testing.T) {
+	oauth := &protocol.Credential{Kind: "oauth"}
+	key := &protocol.Credential{Kind: protocol.CredentialAPIKey}
+	accounts := []route.Account{
+		{ID: "claude-key", Extension: "pluxy/claude", Credential: key},
+		{ID: "codex-b", Extension: "pluxy/codex", Kind: "oauth", Priority: 0},
+		{ID: "claude-a", Extension: "pluxy/claude", Kind: "oauth", Priority: 1},
+		{ID: "codex-a", Extension: "pluxy/codex", Kind: "oauth", Priority: 5},
+		{ID: "claude-b", Extension: "pluxy/claude", Credential: oauth},
+	}
+	want := []management.SetupPool{
+		{Provider: "pluxy/claude", Kind: "api_key", Accounts: []string{"claude-key"}},
+		{Provider: "pluxy/claude", Kind: "oauth", Accounts: []string{"claude-a", "claude-b"}},
+		{Provider: "pluxy/codex", Kind: "oauth", Accounts: []string{"codex-a", "codex-b"}},
+	}
+	if got := setupPools(accounts); !reflect.DeepEqual(got, want) {
+		t.Errorf("pools = %+v, want %+v", got, want)
+	}
+	if got := setupPools(nil); got == nil || len(got) != 0 {
+		t.Errorf("no accounts: pools = %#v, want an empty list", got)
 	}
 }

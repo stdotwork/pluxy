@@ -81,6 +81,13 @@ export interface SetupPick {
   installed: boolean;
   suggested: boolean;
   because?: string;
+  declined?: boolean;
+}
+
+export interface SetupPool {
+  provider: string;
+  kind: string;
+  accounts: string[];
 }
 
 export interface Setup {
@@ -89,6 +96,7 @@ export interface Setup {
   scanned_at?: string;
   found: SetupFound;
   picks: SetupPick[];
+  pools: SetupPool[];
   registries?: number;
 }
 
