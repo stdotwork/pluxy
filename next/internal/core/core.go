@@ -691,6 +691,7 @@ func (c *Core) preparePackage(id string, spec extensionSpec, rev uint64, prev *s
 		return nil, nil, packageRules{}, err
 	}
 	themes := packageThemes(id, contents.Themes)
+	c.calls.prepared(contents.Manifest)
 	if !contents.Manifest.Runs() {
 		return nil, themes, rs, nil
 	}

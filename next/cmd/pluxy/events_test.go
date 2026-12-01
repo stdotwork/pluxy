@@ -113,7 +113,9 @@ func TestEventsPrintsOneReadableLineForEachOtherType(t *testing.T) {
 		eventFrame("account.changed", `{"id":"b","old_state":"ok","state":"none"}`)+
 		eventFrame("quota.updated", `{"account":"a","fetched_at":"2026-12-01T10:00:00Z","quota":{"limits":[{"id":"five_hour","label":"5 hours","used_percent":42,"resets_at":1798797600},{"id":"weekly","unlimited":true}]}}`)+
 		eventFrame("config.changed", `{"revision":4,"sections":["client_keys","routing"],"reason":"management API"}`)+
-		eventFrame("core.started", `{"version":"1.2.3","revision":4,"reason":"reload"}`), nil)
+		eventFrame("core.started", `{"version":"1.2.3","revision":4,"reason":"reload"}`)+
+		eventFrame("notification", `{"id":"n-1","package":"example/quota-alerts","package_title":"Quota alerts","title":"Running low","body":"alpha-1: 15% left.","tone":"warn","at":"2026-12-01T10:00:00Z"}`)+
+		eventFrame("notification", `{"id":"n-2","package":"example/untitled","title":"Hello","tone":"info","at":"2026-12-01T10:00:00Z"}`), nil)
 	out, _, _ := runWithTerminals(srv, false, false, nil, "events")
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	want := []string{
@@ -124,6 +126,8 @@ func TestEventsPrintsOneReadableLineForEachOtherType(t *testing.T) {
 		"  quota.updated  a  5 hours 42% used, resets " + resets + "; weekly unlimited",
 		"  config.changed  revision 4: client_keys, routing (management API)",
 		"  core.started  1.2.3 reload revision 4",
+		"  notification  Quota alerts  warn  Running low: alpha-1: 15% left.",
+		"  notification  example/untitled  info  Hello",
 	}
 	if len(lines) != len(want) {
 		t.Fatalf("stdout has %d lines, want %d:\n%s", len(lines), len(want), out)
@@ -159,5 +163,21 @@ func TestEventsEscapesTextFromCoreInTheOtherTypes(t *testing.T) {
 				t.Errorf("terminal=%v: stdout lacks %q:\n%q", terminal, want, out)
 			}
 		}
+	}
+}
+
+func TestNotificationsNamesEachPackageByItsTitle(t *testing.T) {
+	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"notifications":[{"id":"n-2","package":"example/untitled","title":"Hello","tone":"info","at":"2026-12-01T10:00:00Z"},` +
+			`{"id":"n-1","package":"example/quota-alerts","package_title":"Quota alerts","title":"Running low","body":"alpha-1: 15% left.","tone":"warn","at":"2026-12-01T10:00:00Z"}]}`))
+	}))
+	t.Cleanup(srv.Close)
+	out, _, code := runWithTerminals(srv, false, false, nil, "notifications")
+	local := at.Local().Format(time.DateTime)
+	want := local + "  example/untitled  info  Hello\n\n" + local + "  Quota alerts  warn  Running low\nalpha-1: 15% left.\n"
+	if code != 0 || out != want {
+		t.Fatalf("exit %d, stdout:\n%s\nwant:\n%s", code, out, want)
 	}
 }

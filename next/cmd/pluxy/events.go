@@ -50,7 +50,7 @@ var notificationsCommand = command{words: "notifications", routes: []string{"GET
 				if i > 0 {
 					x.printf("\n")
 				}
-				x.printf("%s  %s  %s  %s\n", n.At.Local().Format(time.DateTime), x.cell(n.Package), x.cell(n.Tone), x.cell(n.Title))
+				x.printf("%s  %s  %s  %s\n", n.At.Local().Format(time.DateTime), x.cell(cmp.Or(n.PackageTitle, n.Package)), x.cell(n.Tone), x.cell(n.Title))
 				if n.Body == "" {
 					continue
 				}

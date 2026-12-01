@@ -44,6 +44,7 @@ type hostCalls struct {
 	views     *server.Management
 
 	removed sync.Map
+	titles  sync.Map
 }
 
 func newHostCalls(c *Core) *hostCalls {
@@ -59,7 +60,12 @@ func (h *hostCalls) running(pkg string) bool {
 
 func (h *hostCalls) forget(pkg string) error {
 	h.removed.Store(pkg, struct{}{})
+	h.titles.Delete(pkg)
 	return h.state.Remove(pkg)
+}
+
+func (h *hostCalls) prepared(m *host.Manifest) {
+	h.titles.Store(m.ID, m.Title)
 }
 
 func (h *hostCalls) published(s *snapshot) {
@@ -376,8 +382,8 @@ func (h *hostCalls) notify(pkg string, params json.RawMessage) (any, *llm.Error)
 		return nil, e
 	}
 	n := management.Notification{Package: pkg, Title: p.Title, Body: p.Body, Tone: tone, Account: p.Account, At: time.Now().UTC()}
-	if s := h.c.cur.Load(); s != nil && s.exts[pkg] != nil {
-		n.PackageTitle = s.exts[pkg].Manifest().Title
+	if title, ok := h.titles.Load(pkg); ok {
+		n.PackageTitle = title.(string)
 	}
 	n = h.notes.add(n, func(n management.Notification) {
 		if err := h.c.events.Publish(management.EventNotification, n); err != nil {
