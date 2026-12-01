@@ -234,7 +234,7 @@ export function CommandMenu(props: CommandMenuProps) {
     }
     if (outcome && "failed" in outcome) return setFailed(outcome.failed);
     if (outcome && "stay" in outcome) return;
-    if (c.id !== RETRY) {
+    if (c.id !== RETRY && !c.extension) {
       const next = pushRecent(recents, c.id);
       setRecents(next);
       host.prefs.set(RECENTS_PREF, JSON.stringify(next));
