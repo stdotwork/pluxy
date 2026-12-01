@@ -22,14 +22,22 @@ import (
 )
 
 func (c *Core) loadPackages() (packages.State, error) {
-	if err := packages.ClearStaging(c.pkgDir); err != nil {
+	st, _, err := packages.LoadState(c.pkgDir)
+	if err != nil {
 		return nil, err
 	}
 	if err := packages.ClearTrials(c.pkgDir); err != nil {
 		return nil, err
 	}
-	st, _, err := packages.LoadState(c.pkgDir)
-	return st, err
+	repairs, err := packages.ReplayStaging(c.pkgDir, st)
+	for _, r := range repairs {
+		log.Print(r)
+	}
+	if err != nil {
+		log.Printf("error: %v; the staging folder %s is kept", err, filepath.Join(c.pkgDir, ".staging"))
+		return st, nil
+	}
+	return st, packages.ClearStaging(c.pkgDir)
 }
 
 func (c *Core) installer(cfg *server.Config) *packages.Installer {
