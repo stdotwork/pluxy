@@ -113,8 +113,8 @@ func TestGateOfATrustedKeysRegistryDoesNotSayTheKeyIsUntrusted(t *testing.T) {
 		gate      packages.Gate
 		want, not string
 	}{
-		"trusted key, entry not vouched for": {packages.Gate{SignedBy: "acme"}, "signed by the key acme, which this core trusts, but does not vouch for this package", "does not trust"},
-		"untrusted key":                      {packages.Gate{KeyID: "k1abc"}, "Signed by the key k1abc, which this core does not trust", "does not vouch"},
+		"trusted key, entry not vouched for": {packages.Gate{SignedBy: "acme"}, "signed by the key acme, which this core trusts, but the registry does not mark this package as verified", "does not trust"},
+		"untrusted key":                      {packages.Gate{KeyID: "k1abc"}, "Signed by the key k1abc, which this core does not trust", "does not mark"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := c.gate

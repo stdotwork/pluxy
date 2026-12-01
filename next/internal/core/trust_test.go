@@ -460,19 +460,19 @@ func TestARevokedPackageIsDisabledAndCannotBeEnabled(t *testing.T) {
 		t.Fatalf("before the revocation: enabled %v revoked %q", p.Enabled, p.Revoked)
 	}
 
-	ix.revoke("steals sign-ins")
+	ix.revoke("steals sign-ins.")
 	h.registries(t)
 	p := h.packages(t)[0]
 	if p.Enabled || !strings.Contains(p.Revoked, "steals sign-ins") || !strings.Contains(p.Revoked, "home") {
 		t.Errorf("after the revocation: enabled %v revoked %q, want disabled with the reason and the registry", p.Enabled, p.Revoked)
 	}
-	if got := h.registries(t)[0].Packages[0].Releases[0].Revoked; got != "steals sign-ins" {
+	if got := h.registries(t)[0].Packages[0].Releases[0].Revoked; got != "steals sign-ins." {
 		t.Errorf("the registry view's release revoked = %q", got)
 	}
 
 	rec = h.call(t, http.MethodPost, "/packages/acme/themes/enable", nil)
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "steals sign-ins") {
-		t.Errorf("enabling a revoked package: %d %s, want 409 with the reason", rec.Code, rec.Body)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "steals sign-ins; install a release") {
+		t.Errorf("enabling a revoked package: %d %s, want 409 with the reason, its full stop dropped before the advice", rec.Code, rec.Body)
 	}
 	if p := h.packages(t)[0]; p.Enabled {
 		t.Errorf("the revoked package was enabled")
