@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -328,5 +329,25 @@ func TestLoginGrantsCarryIdentity(t *testing.T) {
 	}
 	if len(k.Identity) != 0 {
 		t.Errorf("an API key login names an identity: %v", k.Identity)
+	}
+}
+
+func TestAnAdditionalLimitNamedAfterAModelHoldsOnlyThatModel(t *testing.T) {
+	window := func(reset int64) *rateLimit {
+		return &rateLimit{PrimaryWindow: &usageWindow{UsedPercent: number{100, true}, ResetAt: number{float64(reset), true}, LimitWindowSeconds: number{fiveHourSeconds, true}}}
+	}
+	u := usagePayload{Additional: []extraRate{
+		{LimitName: "GPT-6.1-Terra", RateLimit: window(1794260000)},
+		{LimitName: "Something else", RateLimit: window(1794270000)},
+	}}
+	limits := u.limits(time.Unix(1794000000, 0))
+	if len(limits) != 2 {
+		t.Fatalf("limits = %+v, want two", limits)
+	}
+	if l := limits[0]; l.Feature || !slices.Equal(l.Models, []string{"gpt-6.1-terra"}) {
+		t.Errorf("the model's own limit = %+v, want it held to gpt-6.1-terra and not a feature", l)
+	}
+	if l := limits[1]; !l.Feature || len(l.Models) != 0 {
+		t.Errorf("an unnamed limit = %+v, want a feature limit for no model", l)
 	}
 }
