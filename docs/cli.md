@@ -243,7 +243,7 @@ Show what core found on this machine and suggested packages. When standard input
 
 After the picks, `pluxy setup` prints a `Pools:` table (PROVIDER, KIND, ACCOUNTS: how many) of the accounts in service. A provider pick the person passed over by installing another provider shows `no (passed over)` under SUGGESTED, and is not named in `Next:` or applied by `--yes`. In a first run with accounts, when one provider has only one account of a kind, an `Also:` line after `Next:` says how to add a second (`pluxy account add <provider>`): pluxy then shares the work between them and moves on when one runs out.
 
-On a terminal, after the picks (in the walk: at Done, also after setup is finished), `pluxy setup` asks once `Check for updates and revoked packages once a day? [y/N]` when `packages.update_check` is off and setup has not recorded an answer. The answer is kept, so it is not asked again, and a yes turns on `packages.update_check`. It does not ask with `--yes` or `--json`.
+On a terminal, after the picks (in the walk: at Done, also after setup is finished), `pluxy setup` asks once `Check for updates once a day? This also turns off any package withdrawn for safety. [y/N]` when `packages.update_check` is off and setup has not recorded an answer. The answer is kept, so it is not asked again, and a yes turns on `packages.update_check`. It does not ask with `--yes` or `--json`.
 
 ### `pluxy setup skip <step>`
 

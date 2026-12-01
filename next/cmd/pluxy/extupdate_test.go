@@ -60,7 +60,7 @@ func runUpdatesCLI(srv *httptest.Server, stdin string, tty bool, args ...string)
 	return out.String(), errOut.String(), code
 }
 
-const updateQuestion = "Check for updates and revoked packages once a day? [y/N]: "
+const updateQuestion = "Check for updates once a day? This also turns off any package withdrawn for safety. [y/N]: "
 
 func setupReply(check, asked bool) string {
 	b, _ := json.Marshal(management.Setup{Found: management.SetupFound{Clients: []management.SetupClient{}, SignIns: []management.SetupSignIn{}, Imports: []management.SetupImport{}},

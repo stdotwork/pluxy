@@ -35,7 +35,7 @@ const t = strings("setupInstall", {
   noReason: "no reason given",
   unverified: "pluxy cannot check who made {title}. Install it only if you trust where it came from.",
   installAnyway: "Install anyway",
-  none: "This copy of pluxy has nothing to install. Extensions lists where pluxy looks for add-ons.",
+  none: "This copy of pluxy has nothing to install. The Extensions page lists where pluxy looks for extensions.",
   openExtensions: "Open Extensions",
   promise: "Nothing else is added, and no coding tool is changed in this step.",
   needed: {
