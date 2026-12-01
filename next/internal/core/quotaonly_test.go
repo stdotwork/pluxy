@@ -1,7 +1,9 @@
 package core
 
 import (
+	"reflect"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -29,4 +31,22 @@ func TestHostCallsSeeAQuotaOnlyAccountAndNeverGenerateOnIt(t *testing.T) {
 	}
 	_, e := hostCall[protocol.Generated](t, c, statePackage, protocol.HostGenerate, generateCall("m", "q"))
 	wantCode(t, e, llm.CodeNotFound, `account "q" only shows its quota`)
+}
+
+func TestThePooledQuotaLeavesOutQuotaOnlyAccounts(t *testing.T) {
+	r := startEchoCore(t, func(doc map[string]any) {
+		ext := doc["extension"].(map[string]any)
+		ext["accounts"] = append(ext["accounts"].([]any), map[string]any{"id": "q", "quota_only": true, "models": []string{"m"},
+			"credential": map[string]any{"kind": "api_key", "api_key": "sk-fake-quota-only-1"}})
+	})
+	installFolder(t, r.core, packageFolder(t, quotaManifest), false)
+	num := func(v float64) *float64 { return &v }
+	r.core.state.NoteQuota("a", &protocol.Quota{Limits: []protocol.QuotaLimit{{ID: "five_hour", Label: "5 hours", UsedPercent: num(10)}}}, time.Now(), time.Now())
+	r.core.state.NoteQuota("q", &protocol.Quota{Limits: []protocol.QuotaLimit{{ID: "five_hour", Label: "5 hours", UsedPercent: num(90)}}}, time.Now(), time.Now())
+
+	pool := corePieceData[protocol.Meters](t, readPiecesReply(t, r.core, "slot=home.card").Pieces[0])
+	want := []protocol.Meter{{Label: echoFakeID + " · 5 hours", UsedPercent: num(10)}}
+	if !reflect.DeepEqual(pool.Items, want) {
+		t.Errorf("the pool = %s, want %s", mustJSON(t, pool.Items), mustJSON(t, want))
+	}
 }
