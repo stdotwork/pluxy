@@ -1043,7 +1043,13 @@ func (x *translator) routing() error {
 		return err
 	}
 	switch strings.ToLower(strings.TrimSpace(s)) {
-	case "", "round-robin":
+	case "":
+	case "round-robin":
+		if !x.importing {
+			r["strategy"] = "round-robin"
+			break
+		}
+		x.mark(Changed, "routing.strategy", Row{From: s, To: route.DefaultStrategy, Why: "pluxy's default spends the account whose usage window resets soonest first; set routing.strategy to round-robin in pluxy to take turns as CLIProxyAPI does"})
 	case "weighted-round-robin", "weightedroundrobin", "wrr", "weighted":
 		r["strategy"] = "weighted"
 	case "fill-first", "fillfirst", "ff":
@@ -1053,8 +1059,8 @@ func (x *translator) routing() error {
 	case "soonest-reset":
 		r["strategy"] = "soonest-reset"
 	default:
-		x.notes = append(x.notes, fmt.Sprintf("config.yaml: routing.strategy %q is not known: using round-robin", s))
-		x.mark(Changed, "routing.strategy", Row{From: s, To: "round-robin", Why: "CLIProxyAPI does not know the name either, and uses round-robin"})
+		x.notes = append(x.notes, fmt.Sprintf("config.yaml: routing.strategy %q is not known: using pluxy's default, %s", s, route.DefaultStrategy))
+		x.mark(Changed, "routing.strategy", Row{From: s, To: route.DefaultStrategy, Why: "CLIProxyAPI does not know the name either, and takes turns (round-robin); pluxy uses its default"})
 	}
 	if on, err := flag(x.t, "routing.session-affinity"); err != nil {
 		return err

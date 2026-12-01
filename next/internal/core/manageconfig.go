@@ -302,7 +302,7 @@ func settings(cfg *server.Config) settingsView {
 		Timeouts: r.Timeouts, Ignition: r.Ignition}
 	switch r.Strategy {
 	case "":
-		v.Strategy = route.StrategyRoundRobin
+		v.Strategy = route.DefaultStrategy
 	case route.StrategyWeighted:
 		v.Strategy = "weighted-round-robin"
 	}

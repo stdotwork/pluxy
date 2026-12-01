@@ -40,20 +40,19 @@ func (r Rank) order() (class int, key int64) {
 	return rankUnknown, 0
 }
 
-func rankOf(limits []protocol.QuotaLimit, now time.Time) Rank {
+func rankOf(limits []protocol.QuotaLimit, model string, now time.Time) Rank {
 	var r Rank
 	var longest *protocol.QuotaLimit
 	var fullUntil int64
 	for i := range limits {
 		l := &limits[i]
-		if l.Feature || l.Unlimited || len(l.Models) > 0 || l.ResetsAt <= now.Unix() {
+		if l.Feature || l.Unlimited || l.ResetsAt <= now.Unix() || len(l.Models) > 0 && !slices.Contains(l.Models, model) {
 			continue
 		}
 		if l.UsedPercent != nil && *l.UsedPercent >= 100 || l.Remaining != nil && *l.Remaining <= 0 {
 			fullUntil = max(fullUntil, l.ResetsAt)
 		}
-		if longest == nil || l.WindowSeconds > longest.WindowSeconds ||
-			l.WindowSeconds == longest.WindowSeconds && l.ResetsAt > longest.ResetsAt {
+		if longest == nil || spentFirst(l, longest) {
 			longest = l
 		}
 	}
@@ -68,12 +67,22 @@ func rankOf(limits []protocol.QuotaLimit, now time.Time) Rank {
 	return r
 }
 
+func spentFirst(l, than *protocol.QuotaLimit) bool {
+	if l.WindowSeconds != than.WindowSeconds {
+		return l.WindowSeconds > than.WindowSeconds
+	}
+	if own, theirs := len(l.Models) > 0, len(than.Models) > 0; own != theirs {
+		return own
+	}
+	return l.ResetsAt > than.ResetsAt
+}
+
 type usageReading struct {
 	limits []protocol.QuotaLimit
 	at     time.Time
 }
 
-func (s *State) noteReading(id string, q *protocol.Quota, e *llm.Error, now time.Time) {
+func (s *State) noteReading(id string, q *protocol.Quota, e *llm.Error, asked, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {
@@ -82,17 +91,22 @@ func (s *State) noteReading(id string, q *protocol.Quota, e *llm.Error, now time
 	case e != nil || q == nil:
 	default:
 		s.usage[id] = usageReading{limits: slices.Clone(q.Limits), at: now}
+		s.applyReading(id, q, asked, now)
 	}
 }
 
-func (s *State) rank(a *Account, now time.Time) Rank {
+func (s *State) rank(a *Account, model string, now time.Time) Rank {
 	s.mu.Lock()
 	u, ok := s.usage[a.ID]
 	s.mu.Unlock()
 	if !ok {
 		return Rank{}
 	}
-	return rankOf(u.limits, now)
+	return rankOf(u.limits, model, now)
+}
+
+func (s *State) ranker(models map[*Account]string) func(*Account, time.Time) Rank {
+	return func(a *Account, now time.Time) Rank { return s.rank(a, models[a], now) }
 }
 
 func soonest(cands []*Account, rank func(*Account, time.Time) Rank, now time.Time) []*Account {
@@ -129,8 +143,9 @@ func (r *Router) Refresh(ctx context.Context) {
 		if s.IsBanned(a.ID) || ctx.Err() != nil || !r.runs(a) || !s.readDue(a.ID, r.now(), every) {
 			continue
 		}
+		asked := r.now()
 		q, e := rd.Reading(ctx, *a)
-		s.noteReading(a.ID, q, e, r.now())
+		s.noteReading(a.ID, q, e, asked, r.now())
 	}
 	s.mu.Lock()
 	for id := range s.usage {
