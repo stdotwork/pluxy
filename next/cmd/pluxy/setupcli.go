@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/internal/core"
@@ -31,6 +32,33 @@ func (s *stringSliceFlag) Set(v string) error {
 	}
 	*s = append(*s, v)
 	return nil
+}
+
+type optionalBool struct{ set, on bool }
+
+func (b *optionalBool) String() string {
+	if b == nil || !b.set {
+		return ""
+	}
+	return strconv.FormatBool(b.on)
+}
+
+func (b *optionalBool) Set(v string) error {
+	on, err := strconv.ParseBool(v)
+	if err != nil {
+		return errors.New("give true or false")
+	}
+	b.set, b.on = true, on
+	return nil
+}
+
+func (b *optionalBool) IsBoolFlag() bool { return true }
+
+func (b optionalBool) value() *bool {
+	if !b.set {
+		return nil
+	}
+	return &b.on
 }
 
 var isInteractive = func(r io.Reader) bool {
@@ -72,6 +100,7 @@ func setupCommands() []command {
 				fs.Var(&o.picks, "pick", "package ID to install and enable (may be repeated)")
 				fs.BoolVar(&o.yes, "yes", false, "apply suggested picks without asking when --pick is not given")
 				fs.BoolVar(&o.unverified, "unverified", false, "install picks even when they are unverified (a build whose bundled packages do not match the digest it was built with)")
+				fs.Var(&o.updateCheck, "update-check", "check for updates and revoked packages once a day (--update-check=false turns it off); with no --pick, only this is set")
 			},
 			run: runSetupApply,
 		},
@@ -179,12 +208,42 @@ func runSetup(x *invocation) error {
 	if !x.tty || len(todo) == 0 ||
 		!confirm(x.stdin, x.stderr, fmt.Sprintf("Apply suggested picks (%s)? [y/N]: ", x.errCell(strings.Join(todo, ", ")))) {
 		x.nextStep(s)
+		return askUpdateCheck(x, s)
+	}
+	if err := applySetupPicks(x, todo); err != nil {
+		return err
+	}
+	return askUpdateCheck(x, s)
+}
+
+func askUpdateCheck(x *invocation, s management.Setup) error {
+	if !x.prompts() || s.UpdateCheck || s.UpdateCheckAsked {
 		return nil
 	}
-	return applySetupPicks(x, todo)
+	return setUpdateCheck(x, confirm(x.stdin, x.stderr, "Check for updates and revoked packages once a day? [y/N]: "))
+}
+
+func setUpdateCheck(x *invocation, on bool) error {
+	var r management.SetupApplyReply
+	return x.call(http.MethodPost, "/setup/apply", nil, management.SetupApplyRequest{Picks: []string{}, UpdateCheck: &on}, &r, func() {
+		printUpdateCheck(x, r.UpdateCheck)
+	})
+}
+
+func printUpdateCheck(x *invocation, on *bool) {
+	switch {
+	case on == nil:
+	case *on:
+		x.printf("Core checks for updates and revoked packages once a day.\n")
+	default:
+		x.printf("Core does not check for updates on its own; pluxy ext update --check checks now.\n")
+	}
 }
 
 func runSetupApply(x *invocation) error {
+	if len(x.opts.picks) == 0 && x.opts.updateCheck.set {
+		return setUpdateCheck(x, x.opts.updateCheck.on)
+	}
 	if picks := []string(x.opts.picks); len(picks) > 0 {
 		return applySetupPicks(x, picks)
 	}
@@ -221,7 +280,7 @@ func applySuggested(x *invocation, s management.Setup) error {
 
 func applySetupPicks(x *invocation, picks []string) error {
 	var r management.SetupApplyReply
-	err := x.call(http.MethodPost, "/setup/apply", nil, management.SetupApplyRequest{Picks: picks, AllowUnverified: x.opts.unverified}, &r, func() {
+	err := x.call(http.MethodPost, "/setup/apply", nil, management.SetupApplyRequest{Picks: picks, AllowUnverified: x.opts.unverified, UpdateCheck: x.opts.updateCheck.value()}, &r, func() {
 		rows := [][]string{{"PICK", "STATUS", "DETAIL"}}
 		for _, res := range r.Results {
 			detail := "-"
@@ -235,6 +294,7 @@ func applySetupPicks(x *invocation, picks []string) error {
 			rows = append(rows, []string{res.ID, res.Status, detail})
 		}
 		x.table(rows)
+		printUpdateCheck(x, r.UpdateCheck)
 	})
 	if err != nil {
 		return err
