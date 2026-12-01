@@ -112,7 +112,25 @@ test("a provider's accounts are served by one kind: the first group's, sign-ins 
   const { sections } = orderOf([key("k", 1), sub("s1", 1), key("k2", 0), sub("s2", -1)]);
   const [claude] = sections;
   expect(claude?.kind).toBe("oauth");
-  expect(tierNames(claude?.tiers ?? [], claude?.kind)).toEqual(["First", "Not a backup", "Backup 1"]);
+  expect(tierNames(claude?.tiers ?? [], claude?.kind)).toEqual(["First", "API keys", "Backup 1"]);
+});
+
+test("under weighted routing a group of weight 0 takes no requests and is not counted", () => {
+  const idle = { ...sub("idle", 10), weight: 0 };
+  const accounts = [idle, sub("s", 0), key("k", -1)];
+  const kind = servingKind(accounts, true);
+  expect(kind).toBe("oauth");
+  expect(tierNames(orderOf(accounts, true).sections[0]?.tiers ?? [], kind, true)).toEqual([
+    "Takes no requests",
+    "First",
+    "API keys",
+  ]);
+  const none = [idle, { ...key("k0", 0), weight: 0 }];
+  expect(servingKind(none, true)).toBeNull();
+  expect(tierNames(orderOf(none, true).sections[0]?.tiers ?? [], null, true)).toEqual([
+    "Takes no requests",
+    "Takes no requests",
+  ]);
 });
 
 test("an arrow sets the priority within the account's provider and ignores another provider's", () => {
