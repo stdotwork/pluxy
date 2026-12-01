@@ -18,6 +18,7 @@ export interface Account {
   state: string;
   disabled?: boolean;
   reason?: string;
+  name?: string;
   label?: string;
   version?: number;
   expires_at?: number;

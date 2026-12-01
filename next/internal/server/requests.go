@@ -32,14 +32,15 @@ type running struct {
 
 	stopped atomic.Bool
 
-	mu       sync.Mutex
-	format   string
-	model    string
-	stream   bool
-	account  string
-	provider string
-	upstream string
-	attempts int
+	mu          sync.Mutex
+	format      string
+	model       string
+	stream      bool
+	account     string
+	accountName string
+	provider    string
+	upstream    string
+	attempts    int
 }
 
 func (q *Requests) begin(r *http.Request, g *Generation, f clientFormat) (*http.Request, *trace, *running) {
@@ -109,7 +110,7 @@ func (e *running) attempt(a route.Attempt) {
 		return
 	}
 	e.mu.Lock()
-	e.account, e.provider, e.upstream = a.Account, a.Extension, a.Model
+	e.account, e.accountName, e.provider, e.upstream = a.Account, a.Name, a.Extension, a.Model
 	e.attempts++
 	e.mu.Unlock()
 }
@@ -123,7 +124,7 @@ func (e *running) view() management.RunningRequest {
 	}
 	e.mu.Lock()
 	v.Format, v.Model, v.Stream = e.format, e.model, e.stream
-	v.Account, v.Provider, v.UpstreamModel, v.Attempts = e.account, e.provider, e.upstream, e.attempts
+	v.Account, v.AccountName, v.Provider, v.UpstreamModel, v.Attempts = e.account, e.accountName, e.provider, e.upstream, e.attempts
 	e.mu.Unlock()
 	return v
 }

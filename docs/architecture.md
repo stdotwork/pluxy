@@ -45,7 +45,8 @@ Core is one Go process. Its packages under `next/internal/`:
 | `core` | Wires everything together and implements the management API: it builds the `manage` routes (`management.go`) and adds the other groups itself (`manage*.go`), publishes `package.changed`, `account.changed`, `quota.updated`, `config.changed`, `core.started`, `request.finished` and `pieces.changed` on the bus (`packageevents.go`, `accountevents.go`, `configevents.go`, `requestevents.go`, `pieceevents.go`), UI pieces: the pieces routes (`managepieces.go`), the cached program answers and core's own sources (`pieces.go`) and the suggestions from registries (`suggestions.go`), setup and coding-tool connect (`setup*.go`), first config (`firstconfig.go`), package updates and rollback (`updates.go`, `rollback.go`), config watching and reload (`watch.go`), and the host calls of package programs, with their rate limits and the kept notifications (`hostcalls.go`) |
 | `contrib` | The contribution registry each config revision carries: the steps extension contributions add on the request path, by phase (the body as it arrives, the parsed request, each attempt on an account, the reply's events). With nothing contributed it is nil, and the request path does one nil check per phase |
 | `rules` | Packages' rules ([protocol.md](protocol.md#rules)): checks and compiles them, runs request rules on a body in pieces under the package's time budget with a breaker, reply rules on text deltas with hold-back, and attempt rules on upstream headers; one pass finds the candidates of all of a package's request rules |
-| `route` | Routing: account choice (`pick.go`, `route.go`), session affinity (`affinity.go`), fallback chains (`chain.go`), cooldowns and health (`health.go`, `exhausted.go`), model lists (`models.go`) |
+| `route` | Routing: account choice (`pick.go`, `route.go`), session affinity (`affinity.go`), fallback chains (`chain.go`), cooldowns and health (`health.go`, `exhausted.go`), model lists (`models.go`), packages' strategies and virtual models (`routers.go`) |
+| `routers` | Packages' routing strategies and virtual models: their manifest entries, budgets, breakers and counters |
 | `host` | Starts and supervises extension programs and talks to them over the protocol (`managed.go`, `host.go`); hands extensions their credentials (`credentials.go`) |
 | `cred` | Credential store and single-flight token renewal (`store.go`, `manager.go`, `login.go`) |
 | `packages` | Registries, package install and the install record, with the version kept for rollback (`previous.go`), update offers (`update.go`) and the staging journal that repairs an install that did not finish (`journal.go`) |
@@ -140,9 +141,12 @@ checks keep their results in `state/checks.json` and run again only for a new or
 model lists are kept in `state/models.json` and refreshed while their provider runs (a request for
 a model no list names reads the due lists of stopped providers once first), and quota
 readings are taken while it runs; a block on an account is checked while its provider runs or a
-request met the block within the last check interval. The kinds that must answer at once (hooks and listeners, and
-routing strategies and virtual models, which no manifest can declare yet) start with
-core. A listener's program gets the events its manifest lists and makes host calls into core over
+request met the block within the last check interval. The kinds that must answer at once (hooks, listeners, routing strategies and virtual models) start
+with core. Routing strategies and virtual models answer route calls on the same hook connections as
+hooks (`next/internal/host/hookpool.go`); `next/internal/routers` holds their budgets, breakers and
+counters, and `next/internal/route/routers.go` asks them: a strategy for the pick among the free
+accounts of the highest priority (after session affinity), a virtual model for the real models a
+request runs through as its fallback chain, with what it returned kept per conversation. A listener's program gets the events its manifest lists and makes host calls into core over
 its attach connection (`next/internal/host/hostcalls.go`, [protocol.md](protocol.md#events-and-host-calls));
 core answers them in `next/internal/core/hostcalls.go`. A crashing extension
 restarts with backoff and is quarantined after repeated crashes; an idle one is stopped

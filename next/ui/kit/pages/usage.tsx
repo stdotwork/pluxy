@@ -201,11 +201,11 @@ export function UsagePage() {
   const summary = useSummary(`since=${encodeURIComponent(usageSince(range))}&bucket=1h${filterQuery}`);
   const u = summary.data;
 
-  const nameOf = (filter: Picked, name: string) =>
+  const nameOf = (filter: Picked, name: string, label?: string) =>
     filter === "provider"
       ? providerName(name)
       : filter === "account"
-        ? naming.byId(name)
+        ? naming.byId(name, label)
         : filter === "key"
           ? (keyName(name, keys.data?.keys) ?? name)
           : name;
@@ -363,10 +363,10 @@ export function UsagePage() {
                             <button
                               type="button"
                               class="usage-name"
-                              title={nameOf(group.filter, g.name)}
+                              title={nameOf(group.filter, g.name, g.label)}
                               onClick={() => filterTo(group.filter, g.name)}
                             >
-                              {nameOf(group.filter, g.name)}
+                              {nameOf(group.filter, g.name, g.label)}
                             </button>
                           </th>
                           <td class="num">{g.total_requests.toLocaleString()}</td>

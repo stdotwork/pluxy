@@ -126,7 +126,7 @@ func soonest(cands []*Account, rank func(*Account, time.Time) Rank, now time.Tim
 
 func (r *Router) Refresh(ctx context.Context) {
 	every := r.cfg.QuotaRefresh()
-	if r.picker.strategy != StrategySoonestReset || every <= 0 {
+	if r.picker.strategy != StrategySoonestReset && !ExtensionStrategy(r.cfg.Strategy) || every <= 0 {
 		return
 	}
 	accounts, _ := r.snapshot()

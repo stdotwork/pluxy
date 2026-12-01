@@ -95,9 +95,17 @@ var (
 )
 
 type hookWork struct {
-	call protocol.HookCall
-	body []byte
-	at   time.Time
+	call  protocol.HookCall
+	route *protocol.RouteCall
+	body  []byte
+	at    time.Time
+}
+
+func (w hookWork) name() string {
+	if w.route != nil {
+		return w.route.Router
+	}
+	return w.call.Hook
 }
 
 func (s *server) hook(conn net.Conn) {
@@ -125,7 +133,7 @@ func (s *server) hook(conn net.Conn) {
 		}
 		if err := s.runHook(ctx, w, next); err != nil {
 			if ctx.Err() == nil {
-				logHook(next.call.Hook, err)
+				logHook(next.name(), err)
 			}
 			return
 		}
@@ -135,17 +143,42 @@ func (s *server) hook(conn net.Conn) {
 func readHookCalls(ctx context.Context, r *bufio.Reader, work chan<- hookWork, end context.CancelFunc) {
 	defer end()
 	for {
-		var c protocol.HookCall
-		if err := protocol.ReadFrame(r, &c); err != nil {
+		var raw json.RawMessage
+		if err := protocol.ReadFrame(r, &raw); err != nil {
 			if !errors.Is(err, io.EOF) && ctx.Err() == nil {
 				logHook("", err)
 			}
 			return
 		}
+		var head struct {
+			Type string `json:"type"`
+		}
+		if err := json.Unmarshal(raw, &head); err != nil {
+			logHook("", err)
+			return
+		}
+		if head.Type == protocol.TypeRouteCall {
+			var rc protocol.RouteCall
+			if err := json.Unmarshal(raw, &rc); err != nil {
+				logHook("", err)
+				return
+			}
+			select {
+			case work <- hookWork{route: &rc, at: time.Now()}:
+				continue
+			case <-ctx.Done():
+				return
+			}
+		}
+		var c protocol.HookCall
+		if err := json.Unmarshal(raw, &c); err != nil {
+			logHook("", err)
+			return
+		}
 		w := hookWork{call: c, at: time.Now()}
 		switch {
 		case c.Type != protocol.TypeHookCall:
-			logHook(c.Hook, fmt.Errorf("a %q frame where a %q call was expected", c.Type, protocol.TypeHookCall))
+			logHook(c.Hook, fmt.Errorf("a %q frame where a %q or %q call was expected", c.Type, protocol.TypeHookCall, protocol.TypeRouteCall))
 			return
 		case c.BodyBytes < 0:
 			logHook(c.Hook, errors.New("a call with a negative body_bytes"))
@@ -167,6 +200,9 @@ func readHookCalls(ctx context.Context, r *bufio.Reader, work chan<- hookWork, e
 }
 
 func (s *server) runHook(ctx context.Context, w *bufio.Writer, work hookWork) error {
+	if work.route != nil {
+		return s.runRoute(ctx, w, work)
+	}
 	h := s.ext.Hooks[work.call.Hook]
 	if h == nil {
 		return fmt.Errorf("no handler for hook %q", work.call.Hook)

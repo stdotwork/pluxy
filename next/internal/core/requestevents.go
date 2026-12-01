@@ -23,9 +23,9 @@ func (c *Core) publishQuota(a route.Account, at time.Time, q *protocol.Quota) {
 	if q == nil || !c.events.Listening() {
 		return
 	}
-	updated := management.QuotaUpdated{Account: a.ID, PublicID: c.state.PublicID(a.ID), Provider: a.Extension, FetchedAt: at, Quota: q}
-	if r, ok := c.creds.Record(a.ID); ok {
-		updated.Label = r.Label
+	updated := management.QuotaUpdated{Account: a.ID, PublicID: c.state.PublicID(a.ID), Name: a.ID, Provider: a.Extension, FetchedAt: at, Quota: q}
+	if r, ok := c.loginRecord(a.ID); ok {
+		updated.Name, updated.Label = r.Name(), r.Label
 	}
 	if err := c.events.Publish(management.EventQuotaUpdated, updated); err != nil {
 		log.Printf("events: %v", err)

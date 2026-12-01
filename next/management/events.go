@@ -50,6 +50,7 @@ type PackageChanged struct {
 type AccountChanged struct {
 	ID       string     `json:"id"`
 	PublicID string     `json:"public_id,omitempty"`
+	Name     string     `json:"name,omitempty"`
 	Label    string     `json:"label,omitempty"`
 	Provider string     `json:"provider,omitempty"`
 	OldState string     `json:"old_state"`
@@ -61,6 +62,7 @@ type AccountChanged struct {
 type QuotaUpdated struct {
 	Account   string          `json:"account"`
 	PublicID  string          `json:"public_id,omitempty"`
+	Name      string          `json:"name,omitempty"`
 	Label     string          `json:"label,omitempty"`
 	Provider  string          `json:"provider,omitempty"`
 	FetchedAt time.Time       `json:"fetched_at"`

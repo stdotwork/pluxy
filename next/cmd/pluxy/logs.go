@@ -235,7 +235,7 @@ var usageExportCommand = command{words: "usage export", routes: []string{"GET /u
 			eol = "\n"
 		}
 		var out bytes.Buffer
-		writeCSVRow(&out, eol, "Time", "Model", "Provider", "Account", "Client key", "Failed", "Status", "Latency", "Tokens", "Trace ID")
+		writeCSVRow(&out, eol, "Time", "Model", "Provider", "Account", "Account name", "Client key", "Failed", "Status", "Latency", "Tokens", "Trace ID")
 		for i := len(events) - 1; i >= 0; i-- {
 			e := events[i]
 			status, tokens := "", ""
@@ -245,7 +245,7 @@ var usageExportCommand = command{words: "usage export", routes: []string{"GET /u
 			if e.Tokens.Total != nil {
 				tokens = strconv.FormatInt(*e.Tokens.Total, 10)
 			}
-			writeCSVRow(&out, eol, e.Timestamp.Format(time.RFC3339Nano), e.Model, e.Provider, e.Account, e.KeyID,
+			writeCSVRow(&out, eol, e.Timestamp.Format(time.RFC3339Nano), e.Model, e.Provider, e.Account, e.AccountName, e.KeyID,
 				strconv.FormatBool(e.Failed), status, strconv.FormatInt(e.LatencyMS, 10), tokens, e.ID)
 		}
 		if !terminal {

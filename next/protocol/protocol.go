@@ -27,7 +27,7 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 43
+const Minor = 44
 
 // MaxFrame is the largest frame either side may send.
 const MaxFrame = 64 << 20
@@ -167,9 +167,9 @@ type AttachFrame struct {
 	Method string          `json:"method,omitempty"`
 	Params json.RawMessage `json:"params,omitempty"`
 	// Result is a host.result's answer when the call succeeded (minor version 42), and a
-	// ui.data.result's PieceReply (minor version 43).
+	// ui.data.result's PieceReply (minor version 44).
 	Result json.RawMessage `json:"result,omitempty"`
-	// Piece is the piece a ui.data frame asks for (minor version 43); its Params are PieceParams.
+	// Piece is the piece a ui.data frame asks for (minor version 44); its Params are PieceParams.
 	Piece string `json:"piece,omitempty"`
 }
 
@@ -634,7 +634,11 @@ func writeSplicedCall(w io.Writer, c *Call) (done bool, err error) {
 
 // ReadFrame reads one frame into v. It returns io.EOF only when the stream ends cleanly between
 // frames.
-func ReadFrame(r io.Reader, v any) error {
+func ReadFrame(r io.Reader, v any) error { return ReadFrameLimit(r, v, MaxFrame) }
+
+// ReadFrameLimit reads one frame into v as ReadFrame does, and returns ErrFrameTooLarge without
+// reading the frame's body when it is longer than limit bytes.
+func ReadFrameLimit(r io.Reader, v any, limit int) error {
 	var head [4]byte
 	if _, err := io.ReadFull(r, head[:]); err != nil {
 		if err == io.ErrUnexpectedEOF {
@@ -643,7 +647,7 @@ func ReadFrame(r io.Reader, v any) error {
 		return err
 	}
 	n := binary.BigEndian.Uint32(head[:])
-	if n > MaxFrame {
+	if n > MaxFrame || int64(n) > int64(limit) {
 		return ErrFrameTooLarge
 	}
 	body := make([]byte, n)

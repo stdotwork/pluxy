@@ -432,7 +432,7 @@ func TestAProgramThatCannotServeItsPiecesIsRefusedAtItsCheck(t *testing.T) {
 				g.Stop()
 				t.Fatal("the package was accepted with a program that cannot serve its pieces")
 			}
-			for _, want := range []string{"hosttest/" + mode, "declares pieces whose data its program gives", `"attach"`, "protocol_minor 43"} {
+			for _, want := range []string{"hosttest/" + mode, "declares pieces whose data its program gives", `"attach"`, "protocol_minor 44"} {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("the error %q lacks %q", err, want)
 				}

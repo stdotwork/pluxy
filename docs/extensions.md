@@ -21,6 +21,9 @@ package and says what it adds. A package can add:
   ([Make a hooks package](#make-a-hooks-package));
 - a listener: a program that gets the events core publishes and calls core back, such as one that
   warns when a limit runs low ([Make a listener package](#make-a-listener-package));
+- routing: a program that chooses which account takes a request (a strategy), or a model name such
+  as `auto` whose program chooses the real model for each request (a virtual model)
+  ([Make a routing package](#make-a-routing-package));
 - pieces: cards, meters, lists and charts on the panel's and the app's pages, with data from core
   or from the package's program ([Add a piece](#add-a-piece)).
 
@@ -517,6 +520,103 @@ in `Calls`; that it keeps running through a burst of more events than the SDK qu
 type it did not list, and a `permission_denied` answer to every host call, and still handles the
 next event after each. The example's own tests use `conformance.Core` to start the real program,
 feed it readings and check the notifications it raises, across a restart.
+
+## Make a routing package
+
+Core already routes: it keeps a conversation on its account, spends the limit that resets soonest
+first, cools down an account that fails and moves on to the next. A routing package changes one
+decision in that, and nothing else. It can add two kinds of router.
+
+**A strategy** chooses which account takes a request. Here is one that paces each account's week, so
+that the account furthest ahead of its plan is used first (`next/examples/weekly-pacing` in pluxy's
+repository is the whole package):
+
+```json
+{
+  "manifest_version": 2,
+  "id": "acme/weekly-pacing",
+  "version": "1.0.0",
+  "title": "Weekly pacing",
+  "summary": "Spends each account's weekly limit on schedule.",
+  "protocol": [0],
+  "programs": {"linux/amd64": "weekly-pacing", "darwin/arm64": "weekly-pacing"},
+  "contributes": {
+    "routing": {
+      "strategies": [{"id": "weekly", "title": "Weekly pacing", "summary": "Uses first the account furthest ahead of its weekly plan."}]
+    }
+  }
+}
+```
+
+The program gets the accounts core would choose between, each with its last quota reading, and
+answers their IDs, best first:
+
+```go
+err := sdk.Serve(sdk.Extension{
+	ID:      os.Getenv(protocol.EnvExtensionID),
+	Version: "1.0.0",
+	Strategies: map[string]sdk.StrategyHandler{
+		"weekly": func(ctx context.Context, call *sdk.StrategyCall) (*sdk.StrategyResult, error) {
+			order := make([]string, 0, len(call.Candidates))
+			for _, c := range byHeadroom(call.Candidates) {
+				order = append(order, c.ID)
+			}
+			return &sdk.StrategyResult{Order: order, Valid: time.Second}, nil
+		},
+	},
+})
+```
+
+`Valid` lets core reuse the order for a second without asking again, while the same accounts are
+free. Install the package, then pick the strategy, as a person would in Settings › Routing:
+
+```sh
+pluxy ext install ./weekly-pacing
+pluxy strategy list
+pluxy settings set routing.strategy=acme/weekly-pacing/weekly
+```
+
+Core asks the strategy only when there is a choice to make: two or more free accounts of the highest
+priority, for a request whose conversation is not already kept on one account. When the program
+fails or answers too late (its `budget_ms`, 200 ms by default), core routes that request its own way
+and counts it; `pluxy status` shows how often.
+
+**A virtual model** is a model name that clients see in their model lists, such as `auto`. For each
+request to it, your program names the real models to try, in order:
+
+```json
+"contributes": {
+  "routing": {
+    "models": [{"id": "auto", "title": "Auto", "summary": "Picks a strong or a fast model.", "needs": ["prompt"]}]
+  }
+}
+```
+
+```go
+VirtualModels: map[string]sdk.VirtualModelHandler{
+	"auto": func(ctx context.Context, call *sdk.VirtualModelCall) (*sdk.VirtualModelResult, error) {
+		pick := "claude-sonnet-5-5"
+		if call.Reason == protocol.RouteUser && strings.Contains(strings.ToLower(call.Prompt), "refactor") {
+			pick = "claude-opus-5-5"
+		}
+		if call.Reason != protocol.RouteUser && call.Previous != "" {
+			pick = call.Previous
+		}
+		return &sdk.VirtualModelResult{Targets: []string{pick, "claude-sonnet-5-5"}}, nil
+	},
+},
+```
+
+Core tries the targets as that request's fallback chain. `call.Reason` is `continuation` when the
+same conversation asks again and `retry` when its last request failed, so a router can stay on one
+model for a conversation (its prompt cache belongs to that model) and switch after a failure.
+`State` in the result comes back in the conversation's next call. `needs: ["prompt"]` sends the
+program the text of the last user message; without it the program sees nothing of what is asked.
+When the program fails, the request fails with `router_failed` and your package's name, unless the
+model declares a `fallback` model. `next/examples/auto` is a whole package.
+
+`pluxy ext new --kind router` writes a package with one of each to start from, and
+`conformance.Run` checks both routers' answers.
 
 ## Add a piece
 

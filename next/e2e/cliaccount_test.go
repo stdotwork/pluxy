@@ -54,18 +54,29 @@ func TestCLIAccountCommands(t *testing.T) {
 	const id = "e2e-account"
 	r := runCLIStdin(t, env, "", "account", "add", "test/account", "--id", id, "--method", "browser",
 		"--input", "redirect_url=https://localhost:1455/auth/callback?code=ok")
-	if r.code != 0 || !strings.Contains(r.stdout, "account "+id+" added") ||
+	if r.code != 0 || !strings.Contains(r.stdout, "account Test account ("+id+") added") ||
 		!strings.Contains(r.stderr, "https://login.example.test/authorize") {
 		t.Fatalf("account add: %s", r)
 	}
 
 	r = runCLI(t, env, "account", "list")
-	if r.code != 0 || !strings.Contains(r.stdout, id) || !strings.Contains(r.stdout, "Test account") || !strings.Contains(r.stdout, "LABEL") {
+	if r.code != 0 || !strings.Contains(r.stdout, id) || !strings.Contains(r.stdout, "Test account") || !strings.Contains(r.stdout, "NAME") {
 		t.Fatalf("account list after adding: %s", r)
 	}
 
-	if r := runCLI(t, env, "account", "refresh", id); r.code != 0 || !strings.Contains(r.stdout, "account "+id+" refreshed") {
+	if r := runCLI(t, env, "account", "set", id, "label=Jane's laptop"); r.code != 0 || !strings.Contains(r.stdout, "account Jane's laptop ("+id+") changed") {
+		t.Fatalf("account set label: %s", r)
+	}
+	if r := runCLI(t, env, "account", "list"); r.code != 0 || !strings.Contains(r.stdout, "Jane's laptop") {
+		t.Fatalf("account list after renaming: %s", r)
+	}
+
+	if r := runCLI(t, env, "account", "refresh", id); r.code != 0 || !strings.Contains(r.stdout, "account Jane's laptop ("+id+") refreshed") {
 		t.Fatalf("account refresh: %s", r)
+	}
+
+	if r := runCLI(t, env, "account", "clear", id); r.code != 0 || !strings.Contains(r.stdout, "account Jane's laptop ("+id+"): 0 cooldowns cleared") {
+		t.Fatalf("account clear: %s", r)
 	}
 
 	r = runCLI(t, env, "account", "quota", id)

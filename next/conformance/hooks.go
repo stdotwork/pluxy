@@ -44,6 +44,12 @@ func (k *kit) hooks(t *testing.T) {
 func (k *kit) servesAttached(t *testing.T, g *host.Managed) {
 	t.Helper()
 	decls := k.manifest.Contributions().Hooks
+	if route, ok := firstRouter(k.manifest.Contributions().Routing); ok && len(decls) == 0 {
+		if err := route(g); err != nil {
+			t.Error(err)
+		}
+		return
+	}
 	if pieces := k.programPieces(); len(decls) == 0 && len(pieces) > 0 {
 		if g.State() == host.StateDraining {
 			return
@@ -57,7 +63,7 @@ func (k *kit) servesAttached(t *testing.T, g *host.Managed) {
 		return
 	}
 	if len(decls) == 0 {
-		t.Skip("the extension is not a provider and declares no hooks, events or pieces, so it has nothing to call")
+		t.Skip("the extension is not a provider and declares no hooks, routers, events or pieces, so it has nothing to call")
 	}
 	if err := checkHook(g, decls[0]); err != nil {
 		t.Error(err)

@@ -694,9 +694,9 @@ func (x *invocation) loginEnded(l management.Login, body []byte, again bool) err
 	case management.LoginDone:
 		if !x.json {
 			if again {
-				x.printf("account %s signed in again\n", l.Account)
+				x.printf("account %s signed in again\n", x.cell(accountShown(l.Account, l.Name)))
 			} else {
-				x.printf("account %s added\n", l.Account)
+				x.printf("account %s added\n", x.cell(accountShown(l.Account, l.Name)))
 			}
 		}
 		return nil
@@ -1013,7 +1013,7 @@ func runAccountRemove(x *invocation) error {
 func runAccountRefresh(x *invocation) error {
 	var r management.AccountReply
 	return x.call(http.MethodPost, accountPath(x.args[0])+"/refresh", nil, nil, &r, func() {
-		line := fmt.Sprintf("account %s refreshed", r.Account.ID)
+		line := fmt.Sprintf("account %s refreshed", x.cell(accountShown(r.Account.ID, r.Account.Name)))
 		if r.Account.ExpiresAt > 0 {
 			line += ": its credential expires " + time.Unix(r.Account.ExpiresAt, 0).Local().Format(time.DateTime)
 		}
@@ -1021,8 +1021,16 @@ func runAccountRefresh(x *invocation) error {
 	})
 }
 
+func accountShown(id, name string) string {
+	if name == "" || name == id {
+		return id
+	}
+	return name + " (" + id + ")"
+}
+
 var accountSetJSON = map[string]bool{
 	"disabled":        true,
+	"label":           false,
 	"priority":        true,
 	"weight":          true,
 	"disable_cooling": true,
@@ -1057,7 +1065,7 @@ func runAccountSet(x *invocation) error {
 	}
 	var r management.AccountReply
 	return x.call(http.MethodPatch, accountPath(x.args[0]), nil, body, &r, func() {
-		x.printf("account %s changed\n", r.Account.ID)
+		x.printf("account %s changed\n", x.cell(accountShown(r.Account.ID, r.Account.Name)))
 	})
 }
 

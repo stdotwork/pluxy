@@ -16,9 +16,9 @@ import (
 )
 
 // UIMinor is the minor version that adds UI pieces: the ui.data frame on the attach connection.
-const UIMinor = 43
+const UIMinor = 44
 
-// Frame types on the attach connection since minor version 43.
+// Frame types on the attach connection since minor version 44.
 const (
 	// TypeUIData asks the program for one of its pieces' data: Piece names a piece its manifest
 	// declares, Params the place it is shown for (PieceParams), under an ID of core's.
