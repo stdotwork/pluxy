@@ -27,7 +27,7 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 42
+const Minor = 43
 
 // MaxFrame is the largest frame either side may send.
 const MaxFrame = 64 << 20
@@ -166,8 +166,11 @@ type AttachFrame struct {
 	// Method and Params are a host call's (minor version 42).
 	Method string          `json:"method,omitempty"`
 	Params json.RawMessage `json:"params,omitempty"`
-	// Result is a host.result's answer when the call succeeded (minor version 42).
+	// Result is a host.result's answer when the call succeeded (minor version 42), and a
+	// ui.data.result's PieceReply (minor version 43).
 	Result json.RawMessage `json:"result,omitempty"`
+	// Piece is the piece a ui.data frame asks for (minor version 43); its Params are PieceParams.
+	Piece string `json:"piece,omitempty"`
 }
 
 type Login struct {

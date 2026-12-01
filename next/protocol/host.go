@@ -116,6 +116,7 @@ var eventPermissions = map[string]string{
 	EventConfigChanged:   "",
 	EventCoreStarted:     "",
 	EventNotification:    PermAccountsRead,
+	EventPiecesChanged:   "",
 }
 
 var (
