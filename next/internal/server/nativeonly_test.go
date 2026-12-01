@@ -149,7 +149,7 @@ func readAsCore(t *testing.T, c nativeOnlyRequest) (llm.Request, bool) {
 	}
 	markParsed(&req)
 	req.DropPolicy = llm.DropReport
-	takeThinkingSuffix(&req)
+	TakeThinkingSuffix(&req)
 	f.nativeHeaders(r, &req)
 	req.Caller = "caller-1"
 	return req, true

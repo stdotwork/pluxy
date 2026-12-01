@@ -6,6 +6,7 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -710,19 +711,7 @@ func TestHostAccountsModelsListsAnAccountsModelsAsTheManagementAPIDoes(t *testin
 
 func nativeLines(t *testing.T, r *rulesCore) []llm.Native {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(r.dir, nativesLog))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out []llm.Native
-	for line := range strings.Lines(string(b)) {
-		var n llm.Native
-		if err := json.Unmarshal([]byte(line), &n); err != nil {
-			t.Fatalf("%s: %v", line, err)
-		}
-		out = append(out, n)
-	}
-	return out
+	return loggedLines[llm.Native](t, r, nativesLog)
 }
 
 func TestHostGenerateTakesARequestWithOnlyANativeBody(t *testing.T) {
@@ -808,5 +797,71 @@ func TestAllowedNativeHeaders(t *testing.T) {
 	}
 	if got := allowedNativeHeaders(llm.FormatOpenAIChat, map[string]string{"user-agent": "x"}); got != nil {
 		t.Errorf("openai.chat kept headers %q, want none", got)
+	}
+}
+
+func loggedLines[T any](t *testing.T, r *rulesCore, name string) []T {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(r.dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []T
+	for line := range strings.Lines(string(b)) {
+		var v T
+		if err := json.Unmarshal([]byte(line), &v); err != nil {
+			t.Fatalf("%s: %v", line, err)
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+func TestHostGenerateParsesANativeBodyAsTheClientRouteDoes(t *testing.T) {
+	cases := []struct {
+		name, path, format, body, model string
+		want                            modelOptions
+		item                            string
+	}{
+		{"a chat model with a thinking suffix", "/v1/chat/completions", llm.FormatOpenAIChat, `{"model":"m(high)","messages":[{"role":"user","content":"think hard"}]}`, "",
+			modelOptions{Model: "m", Options: llm.Options{ThinkingSuffix: "high", ReasoningEffort: "high"}}, "think hard"},
+		{"a messages model with a thinking suffix", "/v1/messages", llm.FormatAnthropicMessages, `{"model":"m(low)","max_tokens":16,"messages":[{"role":"user","content":"think less"}]}`, "",
+			modelOptions{Model: "m", Options: llm.Options{ThinkingSuffix: "low", ReasoningEffort: "low", MaxOutputTokens: new(16)}}, "think less"},
+		{"a Gemini model with a thinking suffix", "/v1beta/models/m(medium):generateContent", llm.FormatGeminiGenerate, `{"contents":[{"role":"user","parts":[{"text":"think gemini"}]}]}`, "m(medium)",
+			modelOptions{Model: "m", Options: llm.Options{ThinkingSuffix: "medium", ReasoningEffort: "medium"}}, "think gemini"},
+		{"a completions body", "/v1/completions", llm.FormatOpenAIChat, `{"model":"m","prompt":"say hi","max_tokens":5}`, "",
+			modelOptions{Model: "m", Options: llm.Options{MaxOutputTokens: new(5)}}, "say hi"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := startRulesCore(t)
+			req := httptest.NewRequest(http.MethodPost, c.path, strings.NewReader(c.body))
+			req.Header.Set("Authorization", "Bearer fake-client-key-1")
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			r.handler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("POST %s: %d %s", c.path, rec.Code, rec.Body)
+			}
+			got := mustHost[protocol.Generated](t, r.core, statePackage, protocol.HostGenerate, protocol.GenerateCall{Request: llm.Request{Model: c.model, Native: &llm.Native{Format: c.format, Body: json.RawMessage(c.body)}}})
+			if got.Model != c.want.Model {
+				t.Errorf("generate was served by model %q, want %q", got.Model, c.want.Model)
+			}
+			options := loggedLines[modelOptions](t, r, optionsLog)
+			natives := nativeLines(t, r)
+			items := r.upstreamRequests()
+			if len(options) != 2 || len(natives) != 2 || len(items) != 2 {
+				t.Fatalf("the provider got %d, %d and %d calls, want 2", len(options), len(natives), len(items))
+			}
+			if !reflect.DeepEqual(options[1], options[0]) || !reflect.DeepEqual(options[1], c.want) {
+				t.Errorf("generate's model and options %+v, the client's %+v, want %+v", options[1], options[0], c.want)
+			}
+			if string(natives[1].Body) != string(natives[0].Body) || natives[1].Format != natives[0].Format {
+				t.Errorf("generate's native body %s %s, the client's %s %s", natives[1].Format, natives[1].Body, natives[0].Format, natives[0].Body)
+			}
+			if items[1] != items[0] || !strings.Contains(items[1], c.item) {
+				t.Errorf("generate's items %s, the client's %s, want them to hold %q", items[1], items[0], c.item)
+			}
+		})
 	}
 }

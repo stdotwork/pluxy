@@ -93,7 +93,7 @@ func serveCount(w http.ResponseWriter, r *http.Request, g *Generation, f countFo
 	}
 	req.Stream = false
 	req.DropPolicy = g.Config.DropPolicy
-	takeThinkingSuffix(&req)
+	TakeThinkingSuffix(&req)
 	f.nativeHeaders(r, &req)
 	if g.Contributions != nil {
 		if e := g.requestPhase(r.Context(), r, contrib.EntryCount, f.format, &req); e != nil {

@@ -2031,8 +2031,11 @@ for its calls' results until core has started.
   and `model` is required). It keeps `native`, with its headers kept as above, so a provider that
   speaks the format sends the body upstream unchanged ([native-only calls](#native-only-calls) apply
   as to a client's request). A `request.model` given with the body wins over the body's, as the model of a
-  client's request does: core routes by it and puts it in the body's `model`. A body that does not
-  parse fails with `invalid_request` and the parser's message.
+  client's request does: core routes by it and puts it in the body's `model`. A thinking suffix on
+  the model, as in `m(high)`, comes off the model and the body's `model` and sets the request's
+  thinking, as for a client's request. An `openai.chat` body with a `prompt` and no `messages` is
+  a `/v1/completions` body: core parses it as that route does, into a chat whose one user message
+  is the prompt. A body that does not parse fails with `invalid_request` and the parser's message.
 - **`quota.refresh`** reads the account's quota as `GET /accounts/{id}/quota` does: core starts
   the account's provider when it is not running, waits at most 30 seconds for the reading, records
   it for routing and publishes it as `quota.updated`. The provider's own error comes back as it is;
