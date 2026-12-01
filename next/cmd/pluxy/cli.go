@@ -891,7 +891,7 @@ var commands = []command{
 						ev.Timestamp.Local().Format(time.DateTime),
 						dash(ev.Model),
 						dash(accountShown(ev.Account, ev.AccountName)),
-						dash(ev.KeyID),
+						dash(sourceShown(ev.KeyID, ev.Package)),
 						status,
 						tries,
 						dash(ev.Why),
