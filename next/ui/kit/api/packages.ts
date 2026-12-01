@@ -3,6 +3,7 @@ import { seg } from "./path";
 
 export interface Package {
   id: string;
+  title?: string;
   version: string;
   registry: string;
   url: string;
