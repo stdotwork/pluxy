@@ -34,7 +34,7 @@ const t = strings("setupDone", {
     other:
       "{tools} use pluxy. Start them again if they are open, so they read the new settings; their requests then show on Home.",
   },
-  left: "Not done yet: {steps}. Home shows a reminder in this browser until you finish them or hide it.",
+  left: "Not done yet: {steps}. Home shows a reminder on this device until you finish them or hide it.",
   "step.switch": "the switch from CLIProxyAPI",
   "step.install": "installing a kind of AI account",
   "step.accounts": "signing in to an account",
@@ -48,7 +48,7 @@ const t = strings("setupDone", {
   noModels: "{account} lists no models, so there is nothing to test it with.",
   signInAgain: "Sign in again",
   updates: "Check for updates once a day",
-  updatesAbout: "pluxy also turns off any extension withdrawn for safety. It installs nothing on its own.",
+  updatesAbout: "pluxy also turns off any extension withdrawn for safety.",
   updatesFailed: "Could not change this: {error}.",
   home: "Go to Home",
 });

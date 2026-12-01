@@ -35,7 +35,7 @@ var openStepPhrases = map[string]string{
 	"tools":    "connecting a coding tool",
 }
 
-const updateCheckQuestion = "Check for updates once a day? This also turns off any package withdrawn for safety. [y/N]: "
+const updateCheckQuestion = "Check for updates once a day? This also turns off any extension withdrawn for safety. [y/N]: "
 
 func (x *invocation) walksSetup() bool {
 	return x.prompts() && stdoutIsTerminal(x.stdout) && stdoutIsTerminal(x.stderr)
