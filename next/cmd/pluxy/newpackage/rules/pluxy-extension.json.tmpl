@@ -1,0 +1,19 @@
+{
+  "manifest_version": 2,
+  "id": {{json .ID}},
+  "version": "0.1.0",
+  "title": {{json .Title}},
+  "summary": "Refuses requests that hold a private key.",
+  "contributes": {
+    "rules": [
+      {
+        "id": "private-key",
+        "phase": "request",
+        "match": "-----BEGIN [A-Z ]{0,20}PRIVATE KEY-----",
+        "refuse": "the request holds a private key; remove it and send again",
+        "on_error": "refuse"
+      }
+    ],
+    "rules_budget_ms": 50
+  }
+}

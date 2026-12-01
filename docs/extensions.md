@@ -350,7 +350,7 @@ The phases, modes, fields and frames are in [protocol.md](protocol.md#hooks).
 
 `pluxy ext new` writes a package to start from, and `pluxy ext dev` runs it in your core while you
 work on it, reloading it each time you save. You need a core running on this computer, and Go for a
-provider.
+provider or a hook.
 
 ```bash
 pluxy ext new ./my-provider --kind provider
@@ -361,7 +361,11 @@ pluxy ext dev .
 `--kind provider` writes a Go module: a provider on pluxy's SDK (`main.go`) that answers one model,
 `my-provider-model`, with a fixed reply, its manifest, and a test that runs pluxy's conformance kit
 (`go test`). The package's ID is `local/my-provider`; `--id acme/my-provider` gives it another.
-`--kind theme` writes a theme package instead.
+`--kind theme` writes a theme package instead. `--kind rules` writes a rules package: only its
+manifest, with a rule that refuses a request holding a private key. Edit the rules, and `pluxy ext
+dev` reinstalls the package on each save. `--kind hook` writes a Go module like the provider's, with a
+`request` gate hook (`main.go`) that refuses a request whose last message holds the word `stopword`;
+`pluxy ext dev .` rebuilds it on each save, and `pluxy status` lists the hook's calls.
 
 `pluxy ext dev .` builds the program, installs the folder as a trial and prints the program's log
 lines as it writes them. Give the provider an account to send it requests, in core's config:
