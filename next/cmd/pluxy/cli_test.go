@@ -745,7 +745,7 @@ func TestCLIImportCPAUnreadable(t *testing.T) {
 	}
 }
 
-func TestStatusShowsEachRunningExtensionsPIDAndRestarts(t *testing.T) {
+func TestStatusShowsEachExtensionsPIDAndRestarts(t *testing.T) {
 	var out bytes.Buffer
 	printStatus(&invocation{stdout: &out}, management.Status{Version: "1.2.3", Extensions: []management.ExtensionStatus{
 		{Status: host.Status{ID: "pluxy/claude", Version: "0.1.0", Generation: 2, State: "active", PID: 4242, Restarts: 3, ActiveRequests: 1}, Current: true},
@@ -759,8 +759,8 @@ func TestStatusShowsEachRunningExtensionsPIDAndRestarts(t *testing.T) {
 	want := [][]string{
 		{"EXTENSION", "VERSION", "STATE", "GENERATION", "CURRENT", "ACTIVE", "REQUESTS", "PID", "RESTARTS"},
 		{"pluxy/claude", "0.1.0", "active", "2", "yes", "1", "4242", "3"},
-		{"pluxy/codex", "0.2.0", "idle", "1", "yes", "0", "-", "-"},
-		{"pluxy/gemini", "0.3.0", "crashed:", "exit", "1", "1", "yes", "0", "-", "-"},
+		{"pluxy/codex", "0.2.0", "idle", "1", "yes", "0", "-", "5"},
+		{"pluxy/gemini", "0.3.0", "crashed:", "exit", "1", "1", "yes", "0", "-", "2"},
 	}
 	if !reflect.DeepEqual(rows, want) {
 		t.Errorf("status extension rows %q, want %q", rows, want)
