@@ -72,6 +72,12 @@ func (c *Core) view(s *snapshot, p packages.Installed) PackageView {
 	v.Tier = p.Trust()
 	v.URL = packages.RedactURL(p.URL)
 	v.Source = p.From().Redacted()
+	if p.Previous != nil {
+		prev := *p.Previous
+		prev.URL, prev.Source = packages.RedactURL(prev.URL), prev.Source.Redacted()
+		v.Previous = &prev
+	}
+	v.Update = c.offered(p)
 	if d, ok := c.describe(p); ok {
 		v.Title, v.Summary, v.Kinds, v.Contributions = d.Title, d.Summary, d.Kinds, d.Contributions
 	}
@@ -213,6 +219,14 @@ func (c *Core) commit(staged *packages.Staged, req InstallRequest) (PackageView,
 		return PackageView{}, err
 	}
 	p.Enabled = req.Enable || (had && old.Enabled)
+	var before *packages.Previous
+	if had {
+		p.Pinned = old.Pinned
+		p.Previous, before = old.AsPrevious(), old.Previous
+		if old.Version == p.Version || p.Trial {
+			p.Previous, before = old.Previous, nil
+		}
+	}
 	strict := map[string]bool{id: p.Enabled}
 	c.reloading.Lock()
 	err = c.transact(true, "installing "+id+" "+p.Version, func(st packages.State) { st[id] = p }, strict, nil)
@@ -238,7 +252,10 @@ func (c *Core) commit(staged *packages.Staged, req InstallRequest) (PackageView,
 		v, _ := c.packageView(id)
 		return v, fmt.Errorf("%w: %s %s is installed but did not start, so it stays disabled: %v", manage.ErrNotStarted, id, p.Version, err)
 	}
-	if had && old.Dir(c.pkgDir) != p.Dir(c.pkgDir) {
+	if before != nil && before.Version != p.Version {
+		c.retire(before.Restore(id))
+	}
+	if had && p.Trial && old.Dir(c.pkgDir) != p.Dir(c.pkgDir) {
 		c.retire(old)
 	}
 	if p.Trial {
@@ -334,6 +351,9 @@ func (c *Core) RemovePackage(id string, onlyTrial bool) error {
 		return fmt.Errorf("%w: %v", manage.ErrNotStarted, err)
 	}
 	c.retire(p)
+	if p.Previous != nil {
+		c.retire(p.Previous.Restore(id))
+	}
 	log.Printf("package %s %s removed", id, p.Version)
 	return nil
 }
@@ -351,7 +371,7 @@ func (c *Core) sweep() {
 	s := c.cur.Load()
 	keep := c.retired[:0]
 	for _, p := range c.retired {
-		if cur, ok := s.pkgs[p.ID]; ok && cur.Dir(c.pkgDir) == p.Dir(c.pkgDir) {
+		if cur, ok := s.pkgs[p.ID]; ok && (cur.Dir(c.pkgDir) == p.Dir(c.pkgDir) || cur.Previous != nil && cur.Previous.Restore(p.ID).Dir(c.pkgDir) == p.Dir(c.pkgDir)) {
 			continue
 		}
 		if c.inUseLocked(p.Dir(c.pkgDir)) {

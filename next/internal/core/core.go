@@ -147,6 +147,7 @@ type Core struct {
 	retired  []packages.Installed
 
 	described sync.Map
+	upkeep    *upkeep
 
 	events *events.Bus
 	views  packageViews
@@ -173,6 +174,7 @@ func Start(opts Options) (*Core, error) {
 	c.opts.Host.Settings = c.programSettings
 	c.opts.Host.StateChanged = func() {
 		c.pokePackageEvents()
+		c.pokeRollbacks()
 		c.state.Wake()
 	}
 	c.opts.Host.Payload = func() *payload.Rules {
@@ -218,6 +220,7 @@ func Start(opts Options) (*Core, error) {
 	})
 	c.checked = newCheckedStore(StateDir(opts.ConfigPath))
 	c.lists = newListsFile(StateDir(opts.ConfigPath))
+	c.upkeep = newUpkeep(StateDir(opts.ConfigPath))
 	c.pkgDir = cfg.Packages.Dir
 	c.settings = extconfig.NewStore(filepath.Join(c.pkgDir, ".settings"))
 	if c.initial, err = c.loadPackages(); err != nil {
@@ -236,6 +239,7 @@ func Start(opts Options) (*Core, error) {
 		return nil, err
 	}
 	c.startPackageEvents()
+	c.startUpkeep()
 	c.creds.OnChange(c.accountsChanged)
 	snap := c.cur.Load()
 	inUse := len(snap.pkgs) > 0 || len(snap.Config.Accounts()) > 0 || len(c.creds.Records()) > 0 || len(c.creds.Broken()) > 0
