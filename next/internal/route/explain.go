@@ -66,8 +66,9 @@ func ResultCode(e *llm.Error) string {
 }
 
 const (
-	LeftBusy    = "busy"
-	LeftSkipped = "skipped"
+	LeftBusy      = "busy"
+	LeftSkipped   = "skipped"
+	LeftQuotaOnly = "quota_only"
 )
 
 type leftEntry struct {
@@ -118,10 +119,31 @@ func stepTargetsOf(targets []target, i int) []target {
 
 func (r *Router) heldLeftOut(t target, named bool) llm.LeftOut {
 	l := llm.LeftOut{Account: r.state.PublicID(t.a.ID), State: t.a.Held}
+	if t.a.QuotaOnly {
+		l.State = LeftQuotaOnly
+	}
 	if named {
 		l.Provider, l.Model = t.a.Extension, t.model
 	}
 	return l
+}
+
+func (r *Router) quotaOnlyTargets(steps []Step, accounts []*Account, served map[string][]string, namedOnly bool) []target {
+	var out []target
+	for i, s := range steps {
+		if namedOnly && len(s.Accounts) == 0 {
+			continue
+		}
+		for _, a := range accounts {
+			if s.Provider != "" && a.Extension != s.Provider || len(s.Accounts) > 0 && !slices.Contains(s.Accounts, a.ID) {
+				continue
+			}
+			if up, ok := a.resolve(s.Model, r.cfg.ForceModelPrefix, served[a.ID]); ok {
+				out = append(out, target{a: a, model: up, step: i})
+			}
+		}
+	}
+	return out
 }
 
 func (c *call) explain() *llm.Explain {
@@ -140,7 +162,7 @@ func (c *call) explain() *llm.Explain {
 		l.LeftOut.ID = l.t.a.ID
 		e.LeftOut = append(e.LeftOut, l.LeftOut)
 	}
-	for _, t := range c.held {
+	for _, t := range slices.Concat(c.held, c.quotaOnly) {
 		l := r.heldLeftOut(t, c.chain)
 		l.ID = t.a.ID
 		e.LeftOut = append(e.LeftOut, l)
@@ -213,6 +235,8 @@ func (r *Router) Plan(ctx context.Context, model string) Plan {
 		return p
 	}
 	capable, held := split(r.targets(steps, eligible, served))
+	quotaOnlyAccounts := quotaOnly(accounts)
+	held = append(held, r.quotaOnlyTargets(steps, quotaOnlyAccounts, r.served(ctx, quotaOnlyAccounts, creds, r.catalogFunc()), false)...)
 	now := r.now()
 	if chain {
 		p.Chain = slices.Clone(steps)
