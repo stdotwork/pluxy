@@ -526,7 +526,7 @@ Remove a package's files, those of its previous version too; its accounts stay.
 
 ### `pluxy ext update [id...]`
 
-Check the registries for updates now, then install every update offered, or only those of the packages named. A package is checked when it came from a registry, a registry URL or a GitHub release, and is not pinned; one installed from git, a folder or a package file never is. Core offers the first release the index lists above the installed version that runs here and is not revoked, and nothing when the index no longer lists the installed version.
+Check the registries for updates now, then install every update offered, or only those of the packages named. A package is checked when it came from a registry, a registry URL or a GitHub release, and is not pinned; one installed from git, a folder or a package file never is. Core offers the first release the index lists above the installed version that runs here and is not revoked, and nothing when the index no longer lists the installed version. A package that was rolled back is not offered the version it was rolled back from again.
 
 | Flag | What it does |
 | --- | --- |

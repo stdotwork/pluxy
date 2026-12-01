@@ -277,9 +277,15 @@ func TestUpdateRollbackAndRemoveKeepOnlyTheVersionBefore(t *testing.T) {
 	waitUntil(t, "1.2.0's files to go", func() bool { return strings.Join(h.installedVersions(t), " ") == "1.1.0" })
 	h.expect(t, http.MethodPost, "/packages/acme/themes/rollback", nil, http.StatusConflict)
 
-	h.check(t)
+	if r := h.check(t); len(r.Updates) != 0 || h.themes(t).Update != "" {
+		t.Fatalf("the version rolled back from is offered again: %q", offers(r))
+	}
+	reg.publish("1.3.0", "1.2.0", "1.1.0", "1.0.0")
+	if got := offers(h.check(t)); got != "acme/themes 1.1.0->1.3.0 unverified " {
+		t.Fatalf("after publishing 1.3.0: offers %q", got)
+	}
 	h.expect(t, http.MethodPost, "/packages/acme/themes/update", map[string]any{"allow_unverified": true}, http.StatusOK)
-	if p := h.themes(t); p.Version != "1.2.0" || p.RolledBack != nil || p.Previous == nil || p.Previous.Version != "1.1.0" {
+	if p := h.themes(t); p.Version != "1.3.0" || p.RolledBack != nil || p.Previous == nil || p.Previous.Version != "1.1.0" {
 		t.Fatalf("updated again after the rollback: %s rolled back %+v previous %+v", p.Version, p.RolledBack, p.Previous)
 	}
 	h.expect(t, http.MethodDelete, "/packages/acme/themes", nil, http.StatusNoContent)

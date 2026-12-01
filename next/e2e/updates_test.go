@@ -160,6 +160,12 @@ func TestUpdateFromASignedRegistryAndRollBackAfterACrash(t *testing.T) {
 			t.Errorf("ext list after the crash: %q, want it to say %q", row, want)
 		}
 	}
+	if strings.Contains(row, "update: 3.0.0") {
+		t.Errorf("ext list after the rollback offers the version that crashed again: %q", row)
+	}
+	if r := runCLI(t, env, "ext", "update", "--check"); r.code != 0 || lineWith(r.stdout, updaterID) != "" {
+		t.Errorf("ext update --check after the rollback: %s", r)
+	}
 	if body := askOK(t, base, "fake-model"); !strings.Contains(body, "v=2.0.0") {
 		t.Errorf("after the rollback the provider answered %s", body)
 	}
