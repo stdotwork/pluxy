@@ -185,27 +185,9 @@ func (s *starter) start(ctx context.Context, h windowHost, a protocol.HostAccoun
 func (s *starter) fire(ctx context.Context, h windowHost, account string, f windowstart.Fire) (string, *windowstart.Failure) {
 	ctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
-	model := f.Model
-	if model == "" {
-		models, err := h.AccountModels(ctx, account)
-		if err != nil {
-			logf("account %s: window %s: its models cannot be listed: %s", account, f.Window.ID, errText(err))
-			return "", &windowstart.Failure{Message: "the account's models cannot be listed: " + errText(err)}
-		}
-		var ids []string
-		served := map[string]string{}
-		for _, m := range models {
-			if !m.Excluded {
-				ids = append(ids, m.ID)
-				served[m.ID] = servedName(m)
-			}
-		}
-		chosen := windowstart.ChooseModel(ids, f.Window.Models)
-		if chosen == "" {
-			logf("account %s: window %s: the account lists no model to start it with; set one in window_choices", account, f.Window.ID)
-			return "", &windowstart.Failure{Message: "the account lists no model to start the window with; set one in window_choices", Hard: true}
-		}
-		model = served[chosen]
+	model, fail := startModel(ctx, h, account, f)
+	if fail != nil {
+		return "", fail
 	}
 	maxTokens := startMaxTokens
 	req := llm.Request{Model: model, Items: []llm.Item{{Type: llm.ItemMessage, Role: llm.RoleUser,
@@ -216,6 +198,44 @@ func (s *starter) fire(ctx context.Context, h windowHost, account string, f wind
 	}
 	logf("account %s: sent the request that starts window %s, with %s", account, f.Window.ID, model)
 	return model, nil
+}
+
+func startModel(ctx context.Context, h windowHost, account string, f windowstart.Fire) (string, *windowstart.Failure) {
+	models, err := h.AccountModels(ctx, account)
+	if f.Model != "" {
+		if err != nil {
+			return f.Model, nil
+		}
+		return servedAs(models, f.Model), nil
+	}
+	if err != nil {
+		logf("account %s: window %s: its models cannot be listed: %s", account, f.Window.ID, errText(err))
+		return "", &windowstart.Failure{Message: "the account's models cannot be listed: " + errText(err)}
+	}
+	var ids []string
+	served := map[string]string{}
+	for _, m := range models {
+		if !m.Excluded {
+			ids = append(ids, m.ID)
+			served[m.ID] = servedName(m)
+		}
+	}
+	chosen := windowstart.ChooseModel(ids, f.Window.Models)
+	if chosen == "" {
+		logf("account %s: window %s: the account lists no model to start it with; set one in window_choices", account, f.Window.ID)
+		return "", &windowstart.Failure{Message: "the account lists no model to start the window with; set one in window_choices", Hard: true}
+	}
+	return served[chosen], nil
+}
+
+func servedAs(models []protocol.AccountModel, model string) string {
+	if slices.ContainsFunc(models, func(m protocol.AccountModel) bool { return slices.Contains(m.Names, model) }) {
+		return model
+	}
+	if i := slices.IndexFunc(models, func(m protocol.AccountModel) bool { return m.ID == model }); i >= 0 {
+		return servedName(models[i])
+	}
+	return model
 }
 
 func servedName(m protocol.AccountModel) string {
