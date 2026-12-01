@@ -22,6 +22,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/core"
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/home"
+	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/logfile"
 	"github.com/stdotwork/pluxy/next/internal/pages"
 	"github.com/stdotwork/pluxy/next/internal/panel"
@@ -413,7 +414,11 @@ func run(configPath string, byRule, safeMode bool, watch time.Duration, bundled 
 		log.Print("safe mode: no extension runs")
 	}
 	for _, e := range c.Status().Extensions {
-		log.Printf("extension %s %s started", e.ID, e.Version)
+		if e.State == host.StateIdle {
+			log.Printf("extension %s %s ready; it starts when a request needs it", e.ID, e.Version)
+		} else {
+			log.Printf("extension %s %s started", e.ID, e.Version)
+		}
 	}
 
 	if ln == nil {

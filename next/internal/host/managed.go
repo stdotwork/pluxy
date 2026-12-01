@@ -1,9 +1,11 @@
 package host
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
@@ -55,10 +57,12 @@ func Fingerprint(manifestPath string) (string, error) {
 }
 
 type Contents struct {
+	Path        string
 	Manifest    *Manifest
 	Fingerprint string
 	UIFiles     map[string]string
 	Themes      []Theme
+	Stamps      []Stamp
 }
 
 func ReadContents(manifestPath string) (*Contents, error) {
@@ -75,6 +79,14 @@ func ReadContents(manifestPath string) (*Contents, error) {
 		paths = append(paths, prog)
 	}
 	ui, err := m.uiFiles()
+	if err != nil {
+		return nil, err
+	}
+	themeFiles, err := m.ThemeFiles()
+	if err != nil {
+		return nil, err
+	}
+	stamps, err := stampFiles(manifestPath, m, ui, themeFiles)
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +110,7 @@ func ReadContents(manifestPath string) (*Contents, error) {
 		fmt.Fprintf(h, "ui %d:%s %d:", len(name), name, len(b))
 		h.Write(b)
 	}
-	themeFiles, themes, err := m.Themes()
+	themes, err := m.readThemes(themeFiles)
 	if err != nil {
 		return nil, err
 	}
@@ -107,12 +119,13 @@ func ReadContents(manifestPath string) (*Contents, error) {
 		fmt.Fprintf(h, "theme %d:%s %d:", len(name), name, len(t.Raw))
 		h.Write(t.Raw)
 	}
-	return &Contents{Manifest: m, Fingerprint: "sha256:" + hex.EncodeToString(h.Sum(nil)), UIFiles: files, Themes: themes}, nil
+	return &Contents{Path: manifestPath, Manifest: m, Fingerprint: "sha256:" + hex.EncodeToString(h.Sum(nil)), UIFiles: files, Themes: themes, Stamps: stamps}, nil
 }
 
 type Managed struct {
 	path        string
 	fingerprint string
+	stamps      []Stamp
 	uiFiles     map[string]string
 	manifest    *Manifest
 	resident    bool
@@ -138,6 +151,7 @@ type Managed struct {
 	lastErr   string
 	retryAt   time.Time
 	startedAt time.Time
+	refused   bool
 	draining  bool
 	drained   chan struct{}
 	retired   bool
@@ -155,10 +169,12 @@ func Prepare(manifestPath string, generation uint64, policy Policy, opts Options
 	if err != nil {
 		return nil, err
 	}
-	g := &Managed{path: manifestPath, fingerprint: c.Fingerprint, uiFiles: c.UIFiles, manifest: c.Manifest, resident: c.Manifest.Resident(), generation: generation, opts: opts,
-		logf: log.Printf, policy: policy, state: StateStarting, stopping: map[*Extension]bool{}, loadSettings: opts.Settings}
-	g.opts.Settings, g.opts.generation = g.programSettings, generation
-	ext, err := Start(manifestPath, g.opts)
+	return Check(c, generation, policy, opts)
+}
+
+func Check(c *Contents, generation uint64, policy Policy, opts Options) (*Managed, error) {
+	g := newManaged(c, generation, policy, opts)
+	ext, err := Start(c.Path, g.opts)
 	if err != nil {
 		return nil, err
 	}
@@ -167,6 +183,81 @@ func Prepare(manifestPath string, generation uint64, policy Policy, opts Options
 	defer g.mu.Unlock()
 	g.running(ext, false)
 	return g, nil
+}
+
+func Ready(c *Contents, known *Checked, generation uint64, policy Policy, opts Options) (*Managed, bool) {
+	if c.Manifest.Resident() || !known.describes(c, offered(opts)) {
+		return nil, false
+	}
+	g := newManaged(c, generation, policy, opts)
+	g.info, g.state = *known.Info, StateIdle
+	return g, true
+}
+
+func newManaged(c *Contents, generation uint64, policy Policy, opts Options) *Managed {
+	g := &Managed{path: c.Path, fingerprint: c.Fingerprint, stamps: c.Stamps, uiFiles: c.UIFiles, manifest: c.Manifest, resident: c.Manifest.Resident(),
+		generation: generation, opts: opts, logf: log.Printf, policy: policy, state: StateStarting, stopping: map[*Extension]bool{}, loadSettings: opts.Settings}
+	g.opts.Settings, g.opts.generation = g.programSettings, generation
+	return g
+}
+
+func offered(opts Options) []int {
+	if len(opts.Versions) == 0 {
+		return []int{protocol.Version}
+	}
+	return opts.Versions
+}
+
+func (g *Managed) Checked() *Checked {
+	g.mu.Lock()
+	stamps := g.stamps
+	g.mu.Unlock()
+	info := g.info
+	return &Checked{Fingerprint: g.fingerprint, Stamps: stamps, UIFiles: g.uiFiles, Versions: offered(g.opts), Info: &info}
+}
+
+func (g *Managed) Refused() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.refused
+}
+
+func (g *Managed) Running() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.ext != nil || g.starting != nil
+}
+
+func (g *Managed) Park() {
+	g.mu.Lock()
+	if g.resident || g.ext == nil || g.calls > 0 || g.draining || g.retired {
+		g.mu.Unlock()
+		return
+	}
+	g.stopRunning(StateIdle, "")
+}
+
+func (g *Managed) unchanged() error {
+	g.mu.Lock()
+	known := &Checked{Fingerprint: g.fingerprint, Stamps: g.stamps, UIFiles: g.uiFiles}
+	g.mu.Unlock()
+	c, err := Inspect(g.path, known)
+	if err != nil {
+		return err
+	}
+	if c.Fingerprint != g.fingerprint {
+		return fmt.Errorf("extension %s: its files changed since generation %d was prepared; reload the config to use them", g.manifest.ID, g.generation)
+	}
+	g.mu.Lock()
+	g.stamps = c.Stamps
+	g.mu.Unlock()
+	return nil
+}
+
+func sameInfo(a, b protocol.Info) bool {
+	x, errA := json.Marshal(a)
+	y, errB := json.Marshal(b)
+	return errA == nil && errB == nil && bytes.Equal(x, y)
 }
 
 func (g *Managed) programSettings(m *Manifest) (Settings, error) {
@@ -402,6 +493,10 @@ func (g *Managed) ensure(ctx context.Context) (*Extension, *llm.Error) {
 		case g.retired || g.state == StateStopped:
 			g.mu.Unlock()
 			return nil, g.unavailable("this generation has stopped")
+		case g.refused:
+			e := g.unavailable("could not start: %s", g.lastErr)
+			g.mu.Unlock()
+			return nil, e
 		case g.state == StateQuarantined:
 			wait := max(g.retryAt.Sub(g.now()), 0)
 			e := g.unavailable("quarantined after repeated crashes (last: %s); core tries to start it again in %s, and a config reload starts it now",
@@ -449,7 +544,7 @@ func (g *Managed) start(restart, probe bool) bool {
 		defer g.mu.Unlock()
 		return g.ext != nil
 	}
-	if g.retired || g.state == StateStopped || g.state == StateQuarantined && !probe {
+	if g.retired || g.refused || g.state == StateStopped || g.state == StateQuarantined && !probe {
 		g.mu.Unlock()
 		return false
 	}
@@ -463,16 +558,18 @@ func (g *Managed) start(restart, probe bool) bool {
 	g.mu.Unlock()
 
 	var ext *Extension
-	fp, err := Fingerprint(g.path)
-	if err == nil && fp != g.fingerprint {
-		err = fmt.Errorf("extension %s: its files changed since generation %d was prepared; reload the config to use them", g.manifest.ID, g.generation)
-	}
-	if err == nil {
+	var err error
+	refusal := g.unchanged()
+	if refusal == nil {
 		ext, err = Start(g.path, g.opts)
+	}
+	if err == nil && refusal == nil && !sameInfo(ext.Info(), g.info) {
+		ext.Stop()
+		ext, refusal = nil, fmt.Errorf("extension %s: it describes itself differently from when it was checked; reload the config to check it again", g.manifest.ID)
 	}
 
 	g.mu.Lock()
-	if err == nil && g.retired {
+	if err == nil && refusal == nil && g.retired {
 		g.mu.Unlock()
 		ext.Stop()
 		g.mu.Lock()
@@ -481,6 +578,11 @@ func (g *Managed) start(restart, probe bool) bool {
 	close(ch)
 	defer g.mu.Unlock()
 	switch {
+	case refusal != nil:
+		g.refused, g.lastErr = true, refusal.Error()
+		g.setState(StateCrashed)
+		g.logf("error: extension %s %s not started: %s", g.manifest.ID, g.manifest.Version, g.lastErr)
+		return false
 	case err != nil:
 		g.crashed(err.Error(), 0)
 		return false
@@ -625,16 +727,26 @@ func (g *Managed) idleStop(seq uint64) {
 		g.mu.Unlock()
 		return
 	}
-	ext := g.ext
-	g.ext = nil
-	g.setState(StateIdle)
 	if g.now().Sub(g.startedAt) >= g.policy.StableAfter {
 		g.ranStable()
 	}
+	g.stopRunning(StateIdle, fmt.Sprintf("extension %s %s idle for %s; stopped until a request needs it", g.manifest.ID, g.manifest.Version, g.policy.IdleStop))
+}
+
+func (g *Managed) stopRunning(state, note string) {
+	ext := g.ext
+	g.ext = nil
+	g.idleSeq++
+	if g.idle != nil {
+		g.idle.Stop()
+		g.idle = nil
+	}
+	g.setState(state)
 	g.stopping[ext] = true
-	idle := g.policy.IdleStop
 	g.mu.Unlock()
-	g.logf("extension %s %s idle for %s; stopped until a request needs it", g.manifest.ID, g.manifest.Version, idle)
+	if note != "" {
+		g.logf("%s", note)
+	}
 	ext.Stop()
 	g.mu.Lock()
 	delete(g.stopping, ext)

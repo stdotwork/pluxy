@@ -36,7 +36,7 @@ test("the Extensions list follows a package being removed, installed, turned off
 
   const install = await core.mgmt("POST", "/packages", { id: "test/beta", registry, enable: true });
   expect(install.status).toBe(200);
-  await expect(row).toContainText("Running");
+  await expect(row).toContainText("Idle");
   await expect(offers.getByRole("button", { name: "Install test/beta" })).toHaveCount(0);
 
   expect((await core.mgmt("POST", "/packages/test/beta/disable")).status).toBe(200);
