@@ -18,5 +18,5 @@ test("the clock shows the time today, the weekday this week, and the date after"
 
 test("a pooled refill says what comes back and when", () => {
   const now = at(30, 12, 0);
-  expect(backText(18, at(30, 14, 0), now)).toBe("+18% back in 2h");
+  expect(backText(18, at(30, 14, 0), now, "en-GB")).toBe("18% more comes back in 2h · 14:00");
 });

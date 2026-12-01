@@ -385,7 +385,7 @@
 
   .hq-mini {
     display: grid;
-    grid-template-columns: 3.6em minmax(0, 1fr) 2.8em 4.6em;
+    grid-template-columns: 3.6em minmax(0, 1fr) 2.8em 6.4em;
     align-items: center;
     gap: calc(var(--b-s) * 2);
     font-size: var(--px-font-size-small);
@@ -399,7 +399,10 @@
   }
 
   .hq-mini-reset {
-    text-align: end;
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: calc(var(--b-s) * 0.75);
   }
 
   .hq-mini-track {
@@ -617,6 +620,12 @@
     min-width: 0;
     color: var(--px-color-text);
     text-decoration: none;
+  }
+
+  .ha-share-failed {
+    flex: none;
+    color: var(--px-tone-bad-text);
+    font-size: var(--px-font-size-small);
   }
 
   .ha-share-name {

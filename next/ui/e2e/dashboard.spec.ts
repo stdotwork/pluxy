@@ -219,13 +219,13 @@ test.describe("a core with accounts and requests", () => {
     );
     await expect(card.getByRole("link", { name: "Usage", exact: true })).toHaveAttribute("href", "#/usage");
 
-    const tools = card.getByRole("region", { name: "Tools", exact: true });
+    const tools = card.getByRole("region", { name: "Requests by tool", exact: true });
     await expect(tools).toContainText(
       "pluxy tells your tools apart when each one is connected from Tools, with a key of its own.",
     );
     await expect(tools.getByRole("link", { name: "Tools", exact: true })).toHaveAttribute("href", "#/tools");
 
-    const accounts = card.getByRole("region", { name: "Accounts", exact: true });
+    const accounts = card.getByRole("region", { name: "Requests by account", exact: true });
     await expect(accounts.getByRole("link").first()).toHaveAttribute("href", /^#\/(accounts|requests)/);
 
     const why = card.getByRole("region", { name: "Why requests failed", exact: true });
@@ -398,7 +398,7 @@ test.describe("a core with accounts and requests", () => {
     await expect(page.getByText("Base URL", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Copy", exact: true })).toHaveCount(0);
     await week(page)
-      .getByRole("region", { name: "Tools", exact: true })
+      .getByRole("region", { name: "Requests by tool", exact: true })
       .getByRole("link", { name: "Tools", exact: true })
       .click();
     await expect(page.getByRole("heading", { level: 1, name: "Tools" })).toBeVisible();

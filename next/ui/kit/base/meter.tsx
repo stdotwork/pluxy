@@ -9,7 +9,10 @@ import { backText, resetText } from "./when";
 
 const t = strings("base.meter", {
   left: "left",
-  aheadOfPace: "Ahead of pace",
+  aheadOfPace: "Running out fast",
+  aheadOfPaceWhy:
+    "Used faster than time is passing: at this rate it runs out before it resets. The line on the bar is where an even pace would be.",
+  leftAcross: "left across {count} accounts",
   percentLeft: "{n}% left",
   notRead: "Not read",
   segment: "{name}: {n}% left",
@@ -245,8 +248,14 @@ export function WindowMeter(props: {
           ) : (
             <span class="b-meter-big">
               <span class="b-meter-number">{left}%</span>
-              <span class="b-meter-left">{t("left")}</span>
-              {maths.pace === "ahead" && <span class="b-meter-pace">{t("aheadOfPace")}</span>}
+              <span class="b-meter-left">
+                {members.length > 1 ? t("leftAcross", { count: members.length }) : t("left")}
+              </span>
+              {maths.pace === "ahead" && (
+                <span class="b-meter-pace" title={t("aheadOfPaceWhy")}>
+                  {t("aheadOfPace")}
+                </span>
+              )}
             </span>
           )}
           {!unreported && line && <span class="b-meter-line">{line}</span>}

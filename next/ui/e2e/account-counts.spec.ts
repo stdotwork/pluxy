@@ -37,7 +37,7 @@ test("Accounts and Home give the same accounts the same numbers", async ({ page 
   await goTo(page, "Home");
   await expect(page.getByRole("heading", { level: 2, name: "Gone has nothing serving." })).toBeVisible();
   await expect(page.locator('[data-part="home-status"]')).toContainText(
-    "2 serving · 1 waiting · 2 need you · 1 turned off",
+    /2 serving · 1 waiting until .+ · 2 need you · 1 turned off/,
   );
   const band = page.locator('[data-part="needs-band"]');
   await expect(band).toHaveAttribute("aria-label", "Needs you");

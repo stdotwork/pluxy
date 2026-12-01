@@ -3,7 +3,7 @@ import { type Account, type ClientKey, problem, runningExtensions, type Status }
 import type { Setup } from "../api/setup";
 import type { UsageSummary } from "../api/usage";
 import type { UsageEvent } from "../api/usageEvents";
-import { Button, Empty, LinkButton, SegmentedControl } from "../base";
+import { Button, clockText, Empty, LinkButton, SegmentedControl } from "../base";
 import { offlineSuggestions, SUGGESTIONS_SHOWN, type Suggestion } from "../extensions/slots";
 import type { Reply } from "../host";
 import { Icon } from "../icons";
@@ -481,11 +481,12 @@ export function HomePage() {
     now,
   });
   const lastAt = last.data?.[0]?.timestamp;
-  const facts = countsLine(
-    grouped.counts,
-    lastAt ? relativeTime(new Date(lastAt), Math.max(now, Date.parse(lastAt))) : undefined,
-    verdict.kind,
-  );
+  const facts = countsLine({
+    counts: grouped.counts,
+    last: lastAt ? relativeTime(new Date(lastAt), Math.max(now, Date.parse(lastAt))) : undefined,
+    verdict: verdict.kind,
+    back: grouped.firstBack === undefined ? undefined : clockText(grouped.firstBack, now),
+  });
   const stale = staleOf([accounts, status, week, failed, last]);
   const config = status.data;
   const refusedConfig =

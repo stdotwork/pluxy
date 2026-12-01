@@ -1,6 +1,7 @@
 import type { Choice } from "../base";
-import { clockText, PlanPill, poolMaths, StateChip, TIER_STEPS, WindowMeter } from "../base";
+import { clockText, PlanPill, poolMaths, resetText, StateChip, TIER_STEPS, WindowMeter } from "../base";
 import type { PoolMember } from "../base/meter";
+import { Icon } from "../icons";
 import { accountHref, accountReason, conditionWord, ProviderMark, providerId } from "../parts";
 import { strings } from "../strings";
 import { shortDuration } from "../time";
@@ -13,11 +14,18 @@ const t = strings("home.quota", {
   show: "Show quota",
   servingOf: "{serving} of {total} serving",
   subscriptions: { one: "Subscription", other: "Subscriptions" },
-  keys: { one: "API key", other: "API keys" },
+  keys: { one: "API key, paid per use", other: "API keys, paid per use" },
   others: { one: "Other account", other: "Other accounts" },
-  standsBySub: "Not used by default: {provider} requests go to your subscriptions.",
-  standsByKey: "Not used by default: {provider} requests go to your API keys.",
-  standsByOther: "Not used by default: {provider} requests go to its other accounts.",
+  standsBySub: {
+    one: "Kept aside: {provider} requests use your subscriptions, never this key.",
+    other: "Kept aside: {provider} requests use your subscriptions, never these keys.",
+  },
+  standsByKey: {
+    one: "Kept aside: {provider} requests use your API keys, never this subscription.",
+    other: "Kept aside: {provider} requests use your API keys, never these subscriptions.",
+  },
+  standsByOther: "Kept aside: {provider} requests go to its other accounts.",
+  routing: "Change in Routing",
   noWindows: "{provider} reports no limits for these accounts.",
   requestsWeek: { one: "1 request in 7 days", other: "{n} requests in 7 days" },
   noRequestsWeek: "No requests in 7 days",
@@ -26,7 +34,9 @@ const t = strings("home.quota", {
   acrossOne: "{n}% of {window} left",
   across: "{n}% of {window} left across {count}",
   backAt: "Back at {when}, in {duration}.",
-  standsByShort: "Not used by default.",
+  standsByShortKey: "Kept aside: requests use the subscriptions.",
+  standsByShortSub: "Kept aside: requests use the API keys.",
+  standsByShortOther: "Kept aside.",
   back: "Back {when}",
   backIn: "back in {duration}",
   more: { one: "and 1 more", other: "and {count} more" },
@@ -45,6 +55,8 @@ const t = strings("home.quota", {
   nowLeft: "{n}% left",
   allOut: "All out",
   plansMore: "+{count}",
+  resetsAt: "resets",
+  resetsTitle: "This limit {when}",
 });
 
 export type QuotaView = "provider" | "account" | "time";
@@ -70,10 +82,16 @@ function accessWord(access: Access, count: number): string {
   return t("others", { count });
 }
 
-function standsBy(serving: Access | undefined, provider: string): string {
-  if (serving === "key") return t("standsByKey", { provider });
+function standsBy(serving: Access | undefined, provider: string, count: number): string {
+  if (serving === "key") return t("standsByKey", { provider, count });
   if (serving === "other") return t("standsByOther", { provider });
-  return t("standsBySub", { provider });
+  return t("standsBySub", { provider, count });
+}
+
+function standsByShort(access: Access): string {
+  if (access === "key") return t("standsByShortKey");
+  if (access === "subscription") return t("standsByShortSub");
+  return t("standsByShortOther");
 }
 
 const PLANS_SHOWN = 4;
@@ -161,7 +179,10 @@ function StandingBy(props: { provider: Provider; pool: Pool; serving?: Access })
       <span class="hq-standby-what">
         {accessWord(pool.access, pool.members.length)} <Plans members={pool.members} />
       </span>
-      <span class="hq-quiet">{standsBy(props.serving, provider.name)}</span>
+      <span class="hq-quiet">
+        {standsBy(props.serving, provider.name, pool.members.length)}{" "}
+        <a href="#/settings/routing">{t("routing")}</a>
+      </span>
     </p>
   );
 }
@@ -224,9 +245,15 @@ function MiniBar(props: { member: PoolMember; label: string; now: number }) {
         {left !== undefined && left > 0 && <span class="hq-mini-fill" style={{ width: `${left}%` }} />}
       </span>
       <span class="hq-mini-left num">{left === undefined ? "—" : `${left}%`}</span>
-      <span class="hq-mini-reset">
-        {member.resetsAt !== undefined && member.resetsAt > now ? clockText(member.resetsAt, now) : ""}
-      </span>
+      {member.resetsAt !== undefined && member.resetsAt > now ? (
+        <span class="hq-mini-reset" title={t("resetsTitle", { when: resetText(member.resetsAt, now) })}>
+          <Icon name="refresh" size={11} />
+          <span class="sr-only">{t("resetsAt")} </span>
+          {clockText(member.resetsAt, now)}
+        </span>
+      ) : (
+        <span class="hq-mini-reset" />
+      )}
     </div>
   );
 }
@@ -285,7 +312,7 @@ function AccountCard(props: {
           {reason && <p class="hq-quiet">{reason}</p>}
         </div>
       )}
-      {!pool.serves && <p class="hq-quiet">{t("standsByShort")}</p>}
+      {!pool.serves && <p class="hq-quiet">{standsByShort(pool.access)}</p>}
     </li>
   );
 }
