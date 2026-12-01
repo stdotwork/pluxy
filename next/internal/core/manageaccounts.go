@@ -130,7 +130,7 @@ func (c *Core) account(s *snapshot, id string) (route.Account, bool) {
 	for _, rec := range c.creds.Records() {
 		if rec.ID == id {
 			a := rec.Account
-			a.ID, a.Extension, a.Managed, a.Credential = rec.ID, rec.Extension, true, nil
+			a.ID, a.Extension, a.Managed, a.Kind, a.Credential = rec.ID, rec.Extension, true, rec.Credential.Kind, nil
 			return c.extensionConfig(s, a.Extension).LoginDefaults(a, rec.Credential.Kind), true
 		}
 	}

@@ -134,20 +134,43 @@ func (r *Router) stepTargets(s Step, i int, accounts []*Account, served map[stri
 			out = append(out, target{a: a, model: up, step: i})
 		}
 	}
-	if s.Provider == "" && len(s.Accounts) == 0 && len(out) > 1 {
-		cands := out
-		if slices.ContainsFunc(out, listed) {
-			cands = slices.DeleteFunc(slices.Clone(out), func(t target) bool { return !listed(t) })
-		}
-		first := cands[0]
-		for _, t := range cands[1:] {
-			if t.a.Priority > first.a.Priority {
-				first = t
-			}
-		}
-		out = slices.DeleteFunc(out, func(t target) bool { return t.a.Extension != first.a.Extension })
+	if len(s.Accounts) == 0 && len(out) > 1 {
+		extension, kind := pool(out, listed)
+		out = slices.DeleteFunc(out, func(t target) bool { return t.a.Extension != extension || t.a.kind() != kind })
 	}
 	return out
+}
+
+func pool(targets []target, listed func(target) bool) (extension, kind string) {
+	cands := targets
+	if listed != nil && slices.ContainsFunc(cands, listed) {
+		cands = slices.DeleteFunc(slices.Clone(cands), func(t target) bool { return !listed(t) })
+	}
+	first := cands[0]
+	for _, t := range cands[1:] {
+		if t.a.Priority > first.a.Priority {
+			first = t
+		}
+	}
+	chosen := first
+	for _, t := range cands {
+		if t.a.Extension == first.a.Extension && t.a.Priority == first.a.Priority && t.a.kindRank() > chosen.a.kindRank() {
+			chosen = t
+		}
+	}
+	return first.a.Extension, chosen.a.kind()
+}
+
+func onePoolEach(targets []target) []target {
+	byExtension := map[string][]target{}
+	for _, t := range targets {
+		byExtension[t.a.Extension] = append(byExtension[t.a.Extension], t)
+	}
+	kinds := map[string]string{}
+	for extension, ts := range byExtension {
+		_, kinds[extension] = pool(ts, nil)
+	}
+	return slices.DeleteFunc(targets, func(t target) bool { return t.a.kind() != kinds[t.a.Extension] })
 }
 
 func rotationKey(model string, chain bool, step int) string {

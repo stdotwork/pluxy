@@ -19,10 +19,12 @@ import {
   orderOf,
   providerOfModel,
   removeStep,
+  servingKind,
   skipsItself,
   stepParts,
   stepsOf,
   stepWords,
+  tierNames,
   withName,
 } from "../kit/pages/routing.helpers";
 
@@ -94,6 +96,41 @@ test("the order is per provider: a provider's groups come from its own accounts 
   ]);
   expect(single).toEqual(["Devin"]);
   expect(orderOf([account("a"), account("b", 1, "pluxy/gemini")]).sections).toEqual([]);
+});
+
+const sub = (id: string, priority?: number): Account => ({ ...account(id, priority), kind: "oauth" });
+const key = (id: string, priority?: number): Account => ({ ...account(id, priority), kind: "api_key" });
+
+test("a provider's accounts are served by one kind: the first group's, sign-ins before API keys", () => {
+  expect(servingKind([key("k", 0), sub("s", 0)])).toBe("oauth");
+  expect(servingKind([sub("s", 0), key("k", 1)])).toBe("api_key");
+  expect(servingKind([key("k1"), key("k2")])).toBe("api_key");
+  expect(servingKind([account("bare"), key("k")])).toBe("api_key");
+  const unweighted = { ...sub("s", 10), weight: 0 };
+  expect(servingKind([unweighted, key("k", 0)], true)).toBe("api_key");
+  expect(servingKind([unweighted, key("k", 0)])).toBe("oauth");
+  const { sections } = orderOf([key("k", 1), sub("s1", 1), key("k2", 0), sub("s2", -1)]);
+  const [claude] = sections;
+  expect(claude?.kind).toBe("oauth");
+  expect(tierNames(claude?.tiers ?? [], claude?.kind)).toEqual(["First", "API keys", "Backup 1"]);
+});
+
+test("under weighted routing a group of weight 0 takes no requests and is not counted", () => {
+  const idle = { ...sub("idle", 10), weight: 0 };
+  const accounts = [idle, sub("s", 0), key("k", -1)];
+  const kind = servingKind(accounts, true);
+  expect(kind).toBe("oauth");
+  expect(tierNames(orderOf(accounts, true).sections[0]?.tiers ?? [], kind, true)).toEqual([
+    "Takes no requests",
+    "First",
+    "API keys",
+  ]);
+  const none = [idle, { ...key("k0", 0), weight: 0 }];
+  expect(servingKind(none, true)).toBeNull();
+  expect(tierNames(orderOf(none, true).sections[0]?.tiers ?? [], null, true)).toEqual([
+    "Takes no requests",
+    "Takes no requests",
+  ]);
 });
 
 test("an arrow sets the priority within the account's provider and ignores another provider's", () => {
