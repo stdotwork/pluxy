@@ -18,6 +18,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/next/internal/breaker"
 	"github.com/stdotwork/pluxy/next/internal/contrib"
 	"github.com/stdotwork/pluxy/next/internal/upheader"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -47,9 +48,6 @@ const (
 	filterSample     = 256 << 10
 	filterLimit      = 20 * time.Millisecond
 	filterFactor     = 16
-	breakerFailures  = 5
-	breakerWindow    = time.Minute
-	breakerOpenFor   = 30 * time.Second
 	maxRuleID        = 64
 	refusedStatus    = http.StatusBadRequest
 	uncheckedStatus  = http.StatusServiceUnavailable
@@ -108,7 +106,7 @@ type Set struct {
 	request []*Rule
 	reply   []*Rule
 	attempt []*Rule
-	breaker breaker
+	breaker breaker.Breaker
 	now     func() time.Time
 	finder  *finder
 }
@@ -481,14 +479,14 @@ func (s *Set) refusal(status int, code, msg string) *llm.Error {
 
 func (s *Set) Body(ctx context.Context, b *contrib.Body) *llm.Error {
 	start := s.now()
-	if until, open := s.breaker.open(start); open {
+	if until, open := s.breaker.Open(start); open {
 		return s.unchecked(s.request, until.Sub(start))
 	}
 	out, e, overran := s.runRequest(b.Bytes, start.Add(s.budget))
 	if overran {
-		s.breaker.fail(s.now())
+		s.breaker.Fail(s.now())
 	} else {
-		s.breaker.succeed()
+		s.breaker.Succeed()
 	}
 	if e == nil {
 		b.Bytes = out
@@ -612,8 +610,8 @@ const (
 )
 
 func (s *Set) Status() SetStatus {
-	st := SetStatus{Package: s.Package, BudgetMS: s.budget.Milliseconds(), Breaker: BreakerClosed, BreakerOpen: s.breaker.opened.Load(), Rules: []RuleStatus{}}
-	if s.breaker.isOpen(s.now()) {
+	st := SetStatus{Package: s.Package, BudgetMS: s.budget.Milliseconds(), Breaker: BreakerClosed, BreakerOpen: s.breaker.Opened(), Rules: []RuleStatus{}}
+	if s.breaker.IsOpen(s.now()) {
 		st.Breaker = BreakerOpen
 	}
 	for _, r := range slices.Concat(s.request, s.reply, s.attempt) {
