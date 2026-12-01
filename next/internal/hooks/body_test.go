@@ -196,7 +196,8 @@ func richRequest() *llm.Request {
 		},
 		Tools:   []llm.Tool{{Name: "lookup", Description: "looks things up"}},
 		Options: llm.Options{Temperature: &temp},
-		Native:  &llm.Native{Format: llm.FormatOpenAIChat, Body: json.RawMessage(`{"native":"native-body-marker"}`)},
+		Native: &llm.Native{Format: llm.FormatOpenAIChat, Body: json.RawMessage(`{"native":"native-body-marker"}`),
+			Headers: map[string]string{"anthropic-beta": "beta-marker"}, Parsed: json.RawMessage(`{"parsed":"parsed-marker"}`)},
 	}
 }
 
@@ -271,6 +272,12 @@ func TestEveryDeclaredFieldHoldsItsPartOfTheRequest(t *testing.T) {
 				t.Errorf("request holds the client's native body: %s", raw)
 			}
 		},
+		FieldNative: func(t *testing.T, raw json.RawMessage) {
+			want := `{"format":"openai.chat","body":{"native":"native-body-marker"},"headers":{"anthropic-beta":"beta-marker"}}`
+			if string(raw) != want {
+				t.Errorf("native is %s, want %s", raw, want)
+			}
+		},
 	}
 	if len(check) != len(Fields) {
 		t.Fatalf("the test knows %d fields, the package %d", len(check), len(Fields))
@@ -287,13 +294,13 @@ func TestEveryDeclaredFieldHoldsItsPartOfTheRequest(t *testing.T) {
 			d := requestGate(OnErrorPass)
 			d.Fields = fields
 			p, _ := newPackage(t, fc, d)
-			runRequest(t, context.Background(), p, richRequest())
+			runRequest(t, clientRequest(), p, richRequest())
 			return fc.calls()[0]
 		},
 		"request observe": func(t *testing.T, fields []string) seen {
 			fc := &fakeCaller{}
 			p, _ := newPackage(t, fc, requestObserve(fields...))
-			runRequest(t, context.Background(), p, richRequest())
+			runRequest(t, clientRequest(), p, richRequest())
 			eventually(t, "the observe call", func() bool { return fc.count() == 1 })
 			return fc.calls()[0]
 		},
@@ -302,20 +309,20 @@ func TestEveryDeclaredFieldHoldsItsPartOfTheRequest(t *testing.T) {
 			d := attemptGate(OnErrorPass)
 			d.Fields = fields
 			p, _ := newPackage(t, fc, d)
-			runAttempt(t, context.Background(), p, &contrib.Attempt{Account: "a", Public: "a", LLM: richRequest()})
+			runAttempt(t, clientRequest(), p, &contrib.Attempt{Account: "a", Public: "a", LLM: richRequest()})
 			return fc.calls()[0]
 		},
 		"attempt observe": func(t *testing.T, fields []string) seen {
 			fc := &fakeCaller{}
 			p, _ := newPackage(t, fc, Decl{ID: "o", Phase: "attempt", Mode: "observe", Fields: fields})
-			runAttempt(t, context.Background(), p, &contrib.Attempt{Account: "a", Public: "a", LLM: richRequest()})
+			runAttempt(t, clientRequest(), p, &contrib.Attempt{Account: "a", Public: "a", LLM: richRequest()})
 			eventually(t, "the observe call", func() bool { return fc.count() == 1 })
 			return fc.calls()[0]
 		},
 		"attempt transform": func(t *testing.T, fields []string) seen {
 			fc := &fakeCaller{}
 			p, _ := newPackage(t, fc, Decl{ID: "t", Phase: "attempt", Mode: "transform", Fields: fields})
-			runAttempt(t, context.Background(), p, &contrib.Attempt{Account: "a", Public: "a", LLM: richRequest()})
+			runAttempt(t, clientRequest(), p, &contrib.Attempt{Account: "a", Public: "a", LLM: richRequest()})
 			return fc.calls()[0]
 		},
 	}
@@ -345,7 +352,7 @@ func TestEachHookGetsOnlyItsOwnFields(t *testing.T) {
 	one.ID, one.Fields = "one", []string{FieldSystem, FieldTools}
 	two.ID, two.Fields = "two", []string{FieldSystem, FieldLast}
 	p, _ := newPackage(t, fc, one, two)
-	runRequest(t, context.Background(), p, richRequest())
+	runRequest(t, clientRequest(), p, richRequest())
 	calls := fc.calls()
 	if len(calls) != 2 {
 		t.Fatalf("%d calls", len(calls))
@@ -363,7 +370,7 @@ func TestFieldsOfARequestWithoutItemsAreEmptyNotMissing(t *testing.T) {
 	d := requestGate(OnErrorPass)
 	d.Fields = []string{FieldSystem, FieldMessages, FieldLast, FieldTools}
 	p, _ := newPackage(t, fc, d)
-	runRequest(t, context.Background(), p, &llm.Request{Model: "m"})
+	runRequest(t, clientRequest(), p, &llm.Request{Model: "m"})
 	c := fc.calls()[0]
 	if string(c.call.Fields[FieldSystem]) != "[]" || string(c.call.Fields[FieldMessages]) != "[]" || string(c.call.Fields[FieldLast]) != "null" {
 		t.Errorf("fields %v", c.call.Fields)

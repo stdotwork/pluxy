@@ -20,7 +20,7 @@ func refusal(status int, code, message string) protocol.HookResult {
 func TestGateContinueLetsTheRequestOn(t *testing.T) {
 	fc := &fakeCaller{}
 	p, _ := newPackage(t, fc, requestGate(OnErrorRefuse))
-	if e := runRequest(t, context.Background(), p, simpleRequest()); e != nil {
+	if e := runRequest(t, clientRequest(), p, simpleRequest()); e != nil {
 		t.Fatalf("a gate that answered continue refused: %+v", e)
 	}
 	calls := fc.calls()
@@ -41,7 +41,7 @@ func TestGateUsesItsDeclaredBudget(t *testing.T) {
 	d := requestGate(OnErrorPass)
 	d.BudgetMS = ptr(75)
 	p, _ := newPackage(t, fc, d)
-	runRequest(t, context.Background(), p, simpleRequest())
+	runRequest(t, clientRequest(), p, simpleRequest())
 	if c := fc.calls(); len(c) != 1 || c[0].budget != 75*time.Millisecond || c[0].call.BudgetMS != 0 {
 		t.Errorf("calls %+v, want one with the 75ms budget", c)
 	}
@@ -71,7 +71,7 @@ func TestGateRefusalCarriesTheHooksStatusCodeAndMessage(t *testing.T) {
 			fc := &fakeCaller{}
 			fc.answer(refusal(c.status, "no_keys", "keys are not allowed here"), nil)
 			p, _ := newPackage(t, fc, requestGate(onError))
-			e := runRequest(t, context.Background(), p, simpleRequest())
+			e := runRequest(t, clientRequest(), p, simpleRequest())
 			if e == nil {
 				t.Fatalf("on_error %s, status %d: the request went on", onError, c.status)
 			}
@@ -95,7 +95,7 @@ func TestGateRefusalAtTheLimitsOfWhatIsValid(t *testing.T) {
 		fc := &fakeCaller{}
 		fc.answer(r, nil)
 		p, _ := newPackage(t, fc, requestGate(OnErrorRefuse))
-		e := runRequest(t, context.Background(), p, simpleRequest())
+		e := runRequest(t, clientRequest(), p, simpleRequest())
 		if e == nil || e.Status != r.Status || !strings.Contains(e.Message, r.Message) || e.RefusedBy != "acme/guard" {
 			t.Errorf("refusal %d with %d characters: %+v", r.Status, len([]rune(r.Message)), e)
 		}
@@ -131,7 +131,7 @@ func TestGateInvalidAnswerCountsAsAnError(t *testing.T) {
 			fc := &fakeCaller{}
 			fc.answer(c.res, c.body)
 			p, _ := newPackage(t, fc, requestGate(OnErrorPass))
-			if e := runRequest(t, context.Background(), p, simpleRequest()); e != nil {
+			if e := runRequest(t, clientRequest(), p, simpleRequest()); e != nil {
 				t.Errorf("on_error pass refused the request: %+v", e)
 			}
 			if st := statusOf(p, "check"); st.Errors != 1 || st.Refused != 0 || st.Passed != 0 || st.Calls != 1 {
@@ -142,7 +142,7 @@ func TestGateInvalidAnswerCountsAsAnError(t *testing.T) {
 			fc := &fakeCaller{}
 			fc.answer(c.res, c.body)
 			p, _ := newPackage(t, fc, requestGate(OnErrorRefuse))
-			e := runRequest(t, context.Background(), p, simpleRequest())
+			e := runRequest(t, clientRequest(), p, simpleRequest())
 			if e == nil || e.Status != http.StatusServiceUnavailable || e.Code != llm.CodeUnavailable || e.RefusedBy != "acme/guard" {
 				t.Fatalf("on_error refuse: %+v", e)
 			}
@@ -167,7 +167,7 @@ func TestGateFailureFollowsOnError(t *testing.T) {
 			fc := &fakeCaller{}
 			fc.fail(k.kind)
 			p, _ := newPackage(t, fc, requestGate(OnErrorPass))
-			if e := runRequest(t, context.Background(), p, simpleRequest()); e != nil {
+			if e := runRequest(t, clientRequest(), p, simpleRequest()); e != nil {
 				t.Fatalf("on_error pass refused the request: %+v", e)
 			}
 			checkFailureCounted(t, statusOf(p, "check"), k.kind)
@@ -176,7 +176,7 @@ func TestGateFailureFollowsOnError(t *testing.T) {
 			fc := &fakeCaller{}
 			fc.fail(k.kind)
 			p, _ := newPackage(t, fc, requestGate(OnErrorRefuse))
-			e := runRequest(t, context.Background(), p, simpleRequest())
+			e := runRequest(t, clientRequest(), p, simpleRequest())
 			if e == nil {
 				t.Fatal("on_error refuse let the request on")
 			}
@@ -214,7 +214,7 @@ func TestRefusalNamesThePackageByIDWhenItHasNoTitle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := runRequest(t, context.Background(), p, simpleRequest())
+	e := runRequest(t, clientRequest(), p, simpleRequest())
 	if e == nil || !strings.Contains(e.Message, "acme/untitled") || e.RefusedBy != "acme/untitled" {
 		t.Fatalf("refusal %+v", e)
 	}
@@ -262,7 +262,7 @@ func TestGatesRunInOrderAndTheFirstRefusalEndsIt(t *testing.T) {
 	first, second := requestGate(OnErrorPass), requestGate(OnErrorPass)
 	first.ID, second.ID = "first", "second"
 	p, _ := newPackage(t, fc, first, second)
-	e := runRequest(t, context.Background(), p, simpleRequest())
+	e := runRequest(t, clientRequest(), p, simpleRequest())
 	if e == nil || !strings.Contains(e.Message, "first says no") {
 		t.Fatalf("refusal %+v", e)
 	}
@@ -271,7 +271,7 @@ func TestGatesRunInOrderAndTheFirstRefusalEndsIt(t *testing.T) {
 	}
 
 	fc.answer(protocol.HookResult{Action: protocol.HookContinue}, nil)
-	if e := runRequest(t, context.Background(), p, simpleRequest()); e != nil {
+	if e := runRequest(t, clientRequest(), p, simpleRequest()); e != nil {
 		t.Fatalf("both gates continue: %+v", e)
 	}
 	calls := fc.calls()
@@ -299,7 +299,7 @@ func TestObserveHookNeverHoldsTheRequest(t *testing.T) {
 	defer release()
 	p, _ := newPackage(t, fc, requestObserve("messages.last"))
 	done := make(chan *llm.Error)
-	go func() { done <- runRequest(t, context.Background(), p, simpleRequest()) }()
+	go func() { done <- runRequest(t, clientRequest(), p, simpleRequest()) }()
 	select {
 	case e := <-done:
 		if e != nil {
@@ -325,7 +325,7 @@ func TestObserveHookFailureNeverRefusesTheRequest(t *testing.T) {
 		fc := &fakeCaller{}
 		fc.fail(kind)
 		p, _ := newPackage(t, fc, requestObserve())
-		if e := runRequest(t, context.Background(), p, simpleRequest()); e != nil {
+		if e := runRequest(t, clientRequest(), p, simpleRequest()); e != nil {
 			t.Fatalf("kind %d: %+v", kind, e)
 		}
 		eventually(t, "the failed call to be counted", func() bool {
@@ -344,7 +344,7 @@ func TestObserveCallsRunUnderASemaphoreAndTheRestAreDropped(t *testing.T) {
 	p, _ := newPackage(t, fc, requestObserve())
 	extra := 10
 	for range AsyncQueue + extra {
-		if e := runRequest(t, context.Background(), p, simpleRequest()); e != nil {
+		if e := runRequest(t, clientRequest(), p, simpleRequest()); e != nil {
 			t.Fatalf("an observe hook refused: %+v", e)
 		}
 	}
@@ -358,7 +358,7 @@ func TestObserveCallsRunUnderASemaphoreAndTheRestAreDropped(t *testing.T) {
 	}
 	release()
 	eventually(t, "the calls to end", func() bool { return statusOf(p, "watch").Passed == AsyncQueue && len(p.async) == 0 })
-	runRequest(t, context.Background(), p, simpleRequest())
+	runRequest(t, clientRequest(), p, simpleRequest())
 	eventually(t, "a call after the semaphore freed", func() bool { return fc.count() == AsyncQueue+1 })
 	if st := statusOf(p, "watch"); st.Dropped != int64(extra) {
 		t.Errorf("dropped %d after the semaphore freed, want it unchanged at %d", st.Dropped, extra)
@@ -369,7 +369,7 @@ func TestObserveCallOutlivesTheRequestThatStartedIt(t *testing.T) {
 	fc, _, release := blockingCaller()
 	defer release()
 	p, _ := newPackage(t, fc, requestObserve())
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(clientRequest())
 	runRequest(t, ctx, p, simpleRequest())
 	eventually(t, "the call to start", func() bool { return fc.count() == 1 })
 	cancel()
@@ -385,7 +385,7 @@ func TestObserveHookAnswersThatAreNotContinueCountAsErrorsAndOpenTheBreaker(t *t
 	fc.answer(refusal(403, "c", "m"), nil)
 	p, _ := newPackage(t, fc, requestObserve())
 	for range 5 {
-		if e := runRequest(t, context.Background(), p, simpleRequest()); e != nil {
+		if e := runRequest(t, clientRequest(), p, simpleRequest()); e != nil {
 			t.Fatalf("an observe hook refused the request: %+v", e)
 		}
 	}

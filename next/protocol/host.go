@@ -14,6 +14,11 @@ import (
 // HostMinor is the minor version that adds events and host calls on the attach connection.
 const HostMinor = 42
 
+// NativeMinor is the minor version that adds the host calls quota.refresh and accounts.models,
+// generate with a request that has only a native body, the hook field native, and formats on
+// every request, attempt and reply hook.
+const NativeMinor = 46
+
 // Frame types on the attach connection since minor version 42.
 const (
 	// TypeEvent carries one event core published (Event) to a program whose package listens to
@@ -52,17 +57,19 @@ const (
 
 // Host call methods.
 const (
-	HostStateGet     = "state.get"
-	HostStatePut     = "state.put"
-	HostStateDelete  = "state.delete"
-	HostStateList    = "state.list"
-	HostAccountsList = "accounts.list"
-	HostQuotaGet     = "quota.get"
-	HostUsageQuery   = "usage.query"
-	HostNotify       = "notify"
-	HostGenerate     = "generate"
-	HostRoutingReset = "routing.reset"
-	HostEventsEmit   = "events.emit"
+	HostStateGet       = "state.get"
+	HostStatePut       = "state.put"
+	HostStateDelete    = "state.delete"
+	HostStateList      = "state.list"
+	HostAccountsList   = "accounts.list"
+	HostQuotaGet       = "quota.get"
+	HostUsageQuery     = "usage.query"
+	HostNotify         = "notify"
+	HostGenerate       = "generate"
+	HostRoutingReset   = "routing.reset"
+	HostEventsEmit     = "events.emit"
+	HostQuotaRefresh   = "quota.refresh"
+	HostAccountsModels = "accounts.models"
 )
 
 // Error codes of host calls besides the llm codes they share with error events.
@@ -88,17 +95,19 @@ const (
 )
 
 var hostPermissions = map[string]string{
-	HostStateGet:     "",
-	HostStatePut:     "",
-	HostStateDelete:  "",
-	HostStateList:    "",
-	HostAccountsList: PermAccountsRead,
-	HostQuotaGet:     PermQuotaRead,
-	HostUsageQuery:   PermUsageRead,
-	HostNotify:       PermNotify,
-	HostGenerate:     PermGenerate,
-	HostRoutingReset: PermRoutingWrite,
-	HostEventsEmit:   "",
+	HostStateGet:       "",
+	HostStatePut:       "",
+	HostStateDelete:    "",
+	HostStateList:      "",
+	HostAccountsList:   PermAccountsRead,
+	HostQuotaGet:       PermQuotaRead,
+	HostUsageQuery:     PermUsageRead,
+	HostNotify:         PermNotify,
+	HostGenerate:       PermGenerate,
+	HostRoutingReset:   PermRoutingWrite,
+	HostEventsEmit:     "",
+	HostQuotaRefresh:   PermQuotaRead,
+	HostAccountsModels: PermAccountsRead,
 }
 
 // HostPermission returns the permission a host call method needs ("" for none), and whether
@@ -227,6 +236,18 @@ type QuotaReading struct {
 	Provider  string    `json:"provider,omitempty"`
 	FetchedAt time.Time `json:"fetched_at"`
 	Quota     *Quota    `json:"quota"`
+}
+
+// AccountModel is one model of an account as accounts.models shows it: the model as its provider
+// lists it, the names core serves it under, and whether the account's settings leave it out.
+type AccountModel struct {
+	Model
+	Names    []string `json:"names"`
+	Excluded bool     `json:"excluded,omitempty"`
+}
+
+type AccountModels struct {
+	Models []AccountModel `json:"models"`
 }
 
 type QuotaReadings struct {

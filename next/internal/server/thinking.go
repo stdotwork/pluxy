@@ -7,7 +7,7 @@ import (
 )
 
 // Gemini's model is in the path, not the body.
-func takeThinkingSuffix(req *llm.Request) {
+func TakeThinkingSuffix(req *llm.Request) {
 	model, suffix := llm.SplitThinkingSuffix(req.Model)
 	if suffix == "" {
 		return

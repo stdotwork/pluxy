@@ -6,6 +6,7 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -630,5 +631,268 @@ func TestAPackageHearsAccountEventsWithoutAccountNames(t *testing.T) {
 	}
 	if got := withoutAccountNames(protocol.Event{Type: management.EventQuotaUpdated, Data: json.RawMessage(`not json`)}); got.Data != nil {
 		t.Errorf("unreadable data reached a package as %s", got.Data)
+	}
+}
+
+func TestHostQuotaRefreshReadsTheProviderNowAndRecordsTheReading(t *testing.T) {
+	r := startRulesCore(t)
+	c := r.core
+	sub := c.Events().Subscribe([]string{management.EventQuotaUpdated}, "")
+	defer sub.Close()
+	before := time.Now().UTC()
+	got := mustHost[protocol.QuotaReading](t, c, echoFakeID, protocol.HostQuotaRefresh, protocol.AccountRef{Account: "a"})
+	shown := r.account("a")
+	if got.Account != "a" || got.PublicID != shown.PublicID || got.Provider != echoFakeID || got.FetchedAt.Before(before) || got.Quota == nil ||
+		got.Quota.Plan != "fake" || len(got.Quota.Limits) != 1 || got.Quota.Limits[0].ID != "five_hour" || *got.Quota.Limits[0].UsedPercent != 42 {
+		t.Fatalf("quota.refresh = %+v", got)
+	}
+	updated, _ := awaitEvent[management.QuotaUpdated](t, sub, management.EventQuotaUpdated)
+	if updated.Account != "a" || !updated.FetchedAt.Equal(got.FetchedAt) {
+		t.Errorf("quota.updated = %+v, want the reading of a at %v", updated, got.FetchedAt)
+	}
+	held := mustHost[protocol.QuotaReadings](t, c, echoFakeID, protocol.HostQuotaGet, protocol.AccountRef{Account: "a"})
+	if len(held.Readings) != 1 || !held.Readings[0].FetchedAt.Equal(got.FetchedAt) {
+		t.Errorf("quota.get after quota.refresh = %+v, want the refreshed reading", held.Readings)
+	}
+
+	_, e := hostCall[protocol.QuotaReading](t, c, echoFakeID, protocol.HostQuotaRefresh, protocol.AccountRef{Account: "nope"})
+	wantCode(t, e, llm.CodeNotFound, "nope")
+	_, e = hostCall[protocol.QuotaReading](t, c, echoFakeID, protocol.HostQuotaRefresh, nil)
+	wantCode(t, e, llm.CodeInvalidRequest, "account is missing")
+}
+
+func TestHostQuotaRefreshAndAccountsModelsHaveTheirOwnRateLimits(t *testing.T) {
+	r := startRulesCore(t)
+	c := r.core
+	clock := time.Now()
+	c.calls.limits.now = func() time.Time { return clock }
+	for _, l := range []struct {
+		method, rate string
+		burst        int
+		retryAfterMS int64
+	}{
+		{protocol.HostQuotaRefresh, "60 times a minute, in bursts of 10", 10, 1000},
+		{protocol.HostAccountsModels, "600 times a minute, in bursts of 20", 20, 100},
+	} {
+		for i := range l.burst {
+			_, e := hostCall[json.RawMessage](t, c, echoFakeID, l.method, protocol.AccountRef{Account: "nope"})
+			if e == nil || e.Code != llm.CodeNotFound {
+				t.Fatalf("%s %d of the burst: %+v, want not_found", l.method, i+1, e)
+			}
+		}
+		_, e := hostCall[json.RawMessage](t, c, echoFakeID, l.method, protocol.AccountRef{Account: "a"})
+		wantCode(t, e, llm.CodeRateLimit, l.method+" "+l.rate)
+		if e == nil || e.RetryAfterMS != l.retryAfterMS {
+			t.Errorf("retry_after_ms of the %s call past the burst = %+v, want %d", l.method, e, l.retryAfterMS)
+		}
+		if _, e := hostCall[json.RawMessage](t, c, "acme/other", l.method, protocol.AccountRef{Account: "nope"}); e == nil || e.Code != llm.CodeNotFound {
+			t.Errorf("another package's %s: %+v, want not_found, not limited by this one's calls", l.method, e)
+		}
+	}
+}
+
+func TestHostQuotaRefreshOfAProviderWithoutQuotaIsUnsupported(t *testing.T) {
+	r := startEchoCore(t, func(doc map[string]any) {
+		manifest := doc["extension"].(map[string]any)["manifest"].(string)
+		if err := os.WriteFile(filepath.Join(filepath.Dir(manifest), noQuotaFile), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	})
+	_, e := hostCall[protocol.QuotaReading](t, r.core, echoFakeID, protocol.HostQuotaRefresh, protocol.AccountRef{Account: "a"})
+	wantCode(t, e, llm.CodeUnsupported, echoFakeID)
+}
+
+func TestHostAccountsModelsListsAnAccountsModelsAsTheManagementAPIDoes(t *testing.T) {
+	r := startRulesCore(t)
+	c := r.core
+	raw, e := c.calls.Call(context.Background(), echoFakeID, protocol.HostAccountsModels, json.RawMessage(`{"account":"a"}`))
+	if e != nil {
+		t.Fatal(e)
+	}
+	if strings.Contains(string(raw), "sk-fake-0123456789") {
+		t.Fatalf("accounts.models holds the credential: %s", raw)
+	}
+	if want := `{"models":[{"id":"m","names":["m"]},{"id":"limited","names":["limited"]}]}`; string(raw) != want {
+		t.Fatalf("accounts.models = %s, want %s", raw, want)
+	}
+	rec := manageCall(t, c.Management(), http.MethodGet, "/accounts/a/models", "")
+	var shown management.AccountModelsReply
+	if err := json.Unmarshal(rec.Body.Bytes(), &shown); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("GET /accounts/a/models: %d %s", rec.Code, rec.Body)
+	}
+	var got protocol.AccountModels
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Models) != len(shown.Models) {
+		t.Fatalf("accounts.models %+v, the management API %+v", got.Models, shown.Models)
+	}
+	for i, m := range shown.Models {
+		if !reflect.DeepEqual(got.Models[i], protocol.AccountModel{Model: m.Model, Names: m.Names, Excluded: m.Excluded}) {
+			t.Errorf("model %d: accounts.models %+v, the management API %+v", i, got.Models[i], m)
+		}
+	}
+
+	_, e = hostCall[protocol.AccountModels](t, c, echoFakeID, protocol.HostAccountsModels, protocol.AccountRef{Account: "nope"})
+	wantCode(t, e, llm.CodeNotFound, "nope")
+	_, e = hostCall[protocol.AccountModels](t, c, echoFakeID, protocol.HostAccountsModels, nil)
+	wantCode(t, e, llm.CodeInvalidRequest, "account is missing")
+}
+
+func nativeLines(t *testing.T, r *rulesCore) []llm.Native {
+	t.Helper()
+	return loggedLines[llm.Native](t, r, nativesLog)
+}
+
+func TestHostGenerateTakesARequestWithOnlyANativeBody(t *testing.T) {
+	r := startRulesCore(t)
+	c := r.core
+	body := `{"model":"m","max_tokens":16,"messages":[{"role":"user","content":"native hello"}]}`
+	call := protocol.GenerateCall{Request: llm.Request{Native: &llm.Native{Format: llm.FormatAnthropicMessages, Body: json.RawMessage(body),
+		Headers: map[string]string{"Anthropic-Beta": "warm-1", "x-api-key": "sk-from-a-package", "authorization": "Bearer x"}}}}
+	got := mustHost[protocol.Generated](t, c, statePackage, protocol.HostGenerate, call)
+	if got.Account != "a" || got.Model != "m" || got.Text != "your key is "+repliedKey+" ok" {
+		t.Fatalf("generated %+v", got)
+	}
+	natives := nativeLines(t, r)
+	if len(natives) != 1 || string(natives[0].Body) != body || natives[0].Format != llm.FormatAnthropicMessages || natives[0].Headers["anthropic-beta"] != "warm-1" || len(natives[0].Headers) != 1 {
+		t.Fatalf("the provider got native %+v, want the body as sent, byte for byte, with its headers", natives)
+	}
+	if items := r.upstreamRequests(); len(items) != 1 || !strings.Contains(items[0], "native hello") {
+		t.Fatalf("the provider got items %q, want the body's message parsed", items)
+	}
+
+	call.Request.Model = "m"
+	call.Request.Native.Body = json.RawMessage(`{"model":"unserved","max_tokens":16,"messages":[{"role":"user","content":"native hello"}]}`)
+	if got := mustHost[protocol.Generated](t, c, statePackage, protocol.HostGenerate, call); got.Model != "m" {
+		t.Fatalf("generated %+v, want request.model m to win over the body's", got)
+	}
+	if natives := nativeLines(t, r); len(natives) != 2 || string(natives[1].Body) != `{"model":"m","max_tokens":16,"messages":[{"role":"user","content":"native hello"}]}` {
+		t.Fatalf("the provider got native %+v, want the body with request.model as its model", natives)
+	}
+
+	for _, tc := range []struct {
+		name     string
+		native   llm.Native
+		model    string
+		mentions string
+	}{
+		{"a body that does not parse", llm.Native{Format: llm.FormatAnthropicMessages, Body: json.RawMessage(`{"messages":[]}`)}, "", "request.native.body: model is required"},
+		{"a format core does not parse", llm.Native{Format: llm.FormatOpenAIResponsesCompact, Body: json.RawMessage(`{"model":"m","input":"hi"}`)}, "", "request.native.format must be"},
+		{"a Gemini body without request.model", llm.Native{Format: llm.FormatGeminiGenerate, Body: json.RawMessage(`{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`)}, "", "request.model is missing"},
+		{"a chat body with no messages", llm.Native{Format: llm.FormatOpenAIChat, Body: json.RawMessage(`{"model":"m","messages":[]}`)}, "", "request.native.body: messages must not be empty"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, e := hostCall[protocol.Generated](t, c, "coretest/"+strings.ReplaceAll(tc.name, " ", "-"), protocol.HostGenerate, protocol.GenerateCall{Request: llm.Request{Model: tc.model, Native: &tc.native}})
+			wantCode(t, e, llm.CodeInvalidRequest, tc.mentions)
+		})
+	}
+}
+
+func TestHostGenerateWithItemsCarriesOnlyTheNativeHeadersAClientsRequestMay(t *testing.T) {
+	r := startRulesCore(t)
+	body := `{"model":"m","max_tokens":16,"messages":[{"role":"user","content":"hello"}]}`
+	call := protocol.GenerateCall{Request: llm.Request{Model: "m", Items: []llm.Item{{Type: llm.ItemTypeMessage, Role: llm.RoleUser, Content: []llm.Part{{Type: llm.PartText, Text: "hello"}}}},
+		Native: &llm.Native{Format: llm.FormatAnthropicMessages, Body: json.RawMessage(body), Headers: map[string]string{
+			"authorization": "Bearer x", "x-api-key": "sk-from-a-package", "anthropic-beta": "warm-1\r\nx-injected: 1", "anthropic-version": "2023-06-01"}}}}
+	mustHost[protocol.Generated](t, r.core, statePackage, protocol.HostGenerate, call)
+	natives := nativeLines(t, r)
+	if len(natives) != 1 || !maps.Equal(natives[0].Headers, map[string]string{"anthropic-version": "2023-06-01"}) {
+		t.Fatalf("the provider got native %+v, want only anthropic-version of its headers", natives)
+	}
+}
+
+func TestAllowedNativeHeaders(t *testing.T) {
+	cases := []struct {
+		name  string
+		given map[string]string
+		want  map[string]string
+	}{
+		{"credentials", map[string]string{"authorization": "Bearer x", "X-Api-Key": "k", "anthropic-beta": "b"}, map[string]string{"anthropic-beta": "b"}},
+		{"a tab", map[string]string{"anthropic-beta": "a\tb"}, map[string]string{"anthropic-beta": "a\tb"}},
+		{"CR", map[string]string{"anthropic-beta": "a\rb"}, nil},
+		{"LF", map[string]string{"anthropic-beta": "a\nb"}, nil},
+		{"NUL", map[string]string{"anthropic-beta": "a\x00b"}, nil},
+		{"unit separator", map[string]string{"anthropic-beta": "a\x1fb"}, nil},
+		{"DEL", map[string]string{"anthropic-beta": "a\x7fb"}, nil},
+		{"two spellings", map[string]string{"anthropic-beta": "lower", "Anthropic-Beta": "upper", "ANTHROPIC-BETA": "caps"}, map[string]string{"anthropic-beta": "caps"}},
+		{"a name that only folds to an allowed one", map[string]string{"x-ſtainless-os": "linux"}, map[string]string{"x-stainless-os": "linux"}},
+		{"two spellings, the first with a control character", map[string]string{"ANTHROPIC-BETA": "caps\n", "anthropic-beta": "lower"}, map[string]string{"anthropic-beta": "lower"}},
+	}
+	for _, c := range cases {
+		for range 20 {
+			if got := allowedNativeHeaders(llm.FormatAnthropicMessages, c.given); !maps.Equal(got, c.want) {
+				t.Fatalf("%s: allowedNativeHeaders(%q) = %q, want %q", c.name, c.given, got, c.want)
+			}
+		}
+	}
+	if got := allowedNativeHeaders(llm.FormatOpenAIChat, map[string]string{"user-agent": "x"}); got != nil {
+		t.Errorf("openai.chat kept headers %q, want none", got)
+	}
+}
+
+func loggedLines[T any](t *testing.T, r *rulesCore, name string) []T {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(r.dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []T
+	for line := range strings.Lines(string(b)) {
+		var v T
+		if err := json.Unmarshal([]byte(line), &v); err != nil {
+			t.Fatalf("%s: %v", line, err)
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+func TestHostGenerateParsesANativeBodyAsTheClientRouteDoes(t *testing.T) {
+	cases := []struct {
+		name, path, format, body, model string
+		want                            modelOptions
+		item                            string
+	}{
+		{"a chat model with a thinking suffix", "/v1/chat/completions", llm.FormatOpenAIChat, `{"model":"m(high)","messages":[{"role":"user","content":"think hard"}]}`, "",
+			modelOptions{Model: "m", Options: llm.Options{ThinkingSuffix: "high", ReasoningEffort: "high"}}, "think hard"},
+		{"a messages model with a thinking suffix", "/v1/messages", llm.FormatAnthropicMessages, `{"model":"m(low)","max_tokens":16,"messages":[{"role":"user","content":"think less"}]}`, "",
+			modelOptions{Model: "m", Options: llm.Options{ThinkingSuffix: "low", ReasoningEffort: "low", MaxOutputTokens: new(16)}}, "think less"},
+		{"a Gemini model with a thinking suffix", "/v1beta/models/m(medium):generateContent", llm.FormatGeminiGenerate, `{"contents":[{"role":"user","parts":[{"text":"think gemini"}]}]}`, "m(medium)",
+			modelOptions{Model: "m", Options: llm.Options{ThinkingSuffix: "medium", ReasoningEffort: "medium"}}, "think gemini"},
+		{"a completions body", "/v1/completions", llm.FormatOpenAIChat, `{"model":"m","prompt":"say hi","max_tokens":5}`, "",
+			modelOptions{Model: "m", Options: llm.Options{MaxOutputTokens: new(5)}}, "say hi"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := startRulesCore(t)
+			req := httptest.NewRequest(http.MethodPost, c.path, strings.NewReader(c.body))
+			req.Header.Set("Authorization", "Bearer fake-client-key-1")
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			r.handler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("POST %s: %d %s", c.path, rec.Code, rec.Body)
+			}
+			got := mustHost[protocol.Generated](t, r.core, statePackage, protocol.HostGenerate, protocol.GenerateCall{Request: llm.Request{Model: c.model, Native: &llm.Native{Format: c.format, Body: json.RawMessage(c.body)}}})
+			if got.Model != c.want.Model {
+				t.Errorf("generate was served by model %q, want %q", got.Model, c.want.Model)
+			}
+			options := loggedLines[modelOptions](t, r, optionsLog)
+			natives := nativeLines(t, r)
+			items := r.upstreamRequests()
+			if len(options) != 2 || len(natives) != 2 || len(items) != 2 {
+				t.Fatalf("the provider got %d, %d and %d calls, want 2", len(options), len(natives), len(items))
+			}
+			if !reflect.DeepEqual(options[1], options[0]) || !reflect.DeepEqual(options[1], c.want) {
+				t.Errorf("generate's model and options %+v, the client's %+v, want %+v", options[1], options[0], c.want)
+			}
+			if string(natives[1].Body) != string(natives[0].Body) || natives[1].Format != natives[0].Format {
+				t.Errorf("generate's native body %s %s, the client's %s %s", natives[1].Format, natives[1].Body, natives[0].Format, natives[0].Body)
+			}
+			if items[1] != items[0] || !strings.Contains(items[1], c.item) {
+				t.Errorf("generate's items %s, the client's %s, want them to hold %q", items[1], items[0], c.item)
+			}
+		})
 	}
 }

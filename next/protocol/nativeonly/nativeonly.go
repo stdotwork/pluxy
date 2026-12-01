@@ -2,6 +2,8 @@ package nativeonly
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/format/anthropicmessages"
@@ -22,6 +24,23 @@ var nativeParsers = map[string]func(req llm.Request) (llm.Request, error){
 	},
 }
 
+// ParseBody parses req's native body as core parses a client request in its format, into a whole
+// request: model, stream, items, tools, options, origin and native come from the body, except that
+// for gemini.generate_content, whose model and stream are not in the body, they come from req.
+func ParseBody(req llm.Request) (llm.Request, error) {
+	if req.Native == nil {
+		return llm.Request{}, fmt.Errorf("a native-only request has no native body")
+	}
+	parse := nativeParsers[req.Native.Format]
+	if parse == nil {
+		return llm.Request{}, fmt.Errorf("a native-only request has native format %q, which has no parser", req.Native.Format)
+	}
+	return parse(req)
+}
+
+// Formats lists the native formats ParseBody parses.
+func Formats() []string { return slices.Sorted(maps.Keys(nativeParsers)) }
+
 func Can(req llm.Request) bool {
 	n := req.Native
 	return n != nil && nativeParsers[n.Format] != nil && n.IsParsed() && utf8.Valid(n.Body)
@@ -33,14 +52,7 @@ func Strip(req llm.Request) llm.Request {
 }
 
 func Parse(req *llm.Request) error {
-	if req.Native == nil {
-		return fmt.Errorf("a native-only request has no native body")
-	}
-	parse := nativeParsers[req.Native.Format]
-	if parse == nil {
-		return fmt.Errorf("a native-only request has native format %q, which has no parser", req.Native.Format)
-	}
-	parsed, err := parse(*req)
+	parsed, err := ParseBody(*req)
 	if err != nil {
 		return err
 	}
