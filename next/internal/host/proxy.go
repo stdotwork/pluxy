@@ -3,7 +3,9 @@ package host
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 
 	"github.com/stdotwork/pluxy/next/internal/proxyurl"
 	"github.com/stdotwork/pluxy/next/internal/upheader"
@@ -14,6 +16,8 @@ import (
 const proxyMinor = 11
 
 const headersMinor = 12
+
+const RemoveHeadersMinor = 40
 
 const timeoutsMinor = 22
 
@@ -37,6 +41,9 @@ func (e *Extension) outbound(account *protocol.Account, client http.Header) (*pr
 	copies := upheader.Copies(account.Headers)
 	configured := account.Headers
 	account.Headers = upheader.Fill(account.Headers, client)
+	if e.info.ProtocolMinor < RemoveHeadersMinor {
+		account.Headers = withoutRemovals(account.Headers)
+	}
 	if len(account.Headers) > 0 && e.info.ProtocolMinor < headersMinor {
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true,
 			Message: fmt.Sprintf("extension %s implements protocol 0.%d, which cannot send an account's headers (0.%d adds headers); the account has some, so it is not sent there",
@@ -112,4 +119,17 @@ func (e *Extension) resolveTimeouts(account *protocol.Account, stream bool) {
 		total := *account.Timeouts.TotalMS
 		account.Timeouts.HeaderMS = &total
 	}
+}
+
+func withoutRemovals(h map[string]string) map[string]string {
+	if !slices.Contains(slices.Collect(maps.Values(h)), "") {
+		return h
+	}
+	out := map[string]string{}
+	for k, v := range h {
+		if v != "" {
+			out[k] = v
+		}
+	}
+	return out
 }

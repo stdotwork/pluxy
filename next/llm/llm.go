@@ -580,6 +580,9 @@ type Error struct {
 	// left out, for the `pluxy` member of the error a client gets. It never travels over the
 	// protocol.
 	Explain *Explain `json:"-"`
+	// RefusedBy, set only by core, is the ID of the package whose rule or hook refused the request
+	// or ended its reply. It never travels over the protocol.
+	RefusedBy string `json:"-"`
 	// Routed, set only by core, is the same explanation for core's own log: routing sets it on
 	// every error that ends a request, also when routing.explain keeps Explain from the client.
 	// It never travels over the protocol or reaches a client.

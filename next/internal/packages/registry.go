@@ -97,11 +97,12 @@ const (
 	KindProvider = host.KindProvider
 	KindClient   = "client"
 	KindTheme    = host.KindTheme
+	KindRules    = host.KindRules
 )
 
 const AnyPlatform = "any"
 
-var dataKinds = []string{KindTheme}
+var dataKinds = []string{KindTheme, KindRules}
 
 func (p Package) kinds() []string {
 	if len(p.Kinds) > 0 {

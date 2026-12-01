@@ -148,7 +148,9 @@ changes nothing.
 
 ### `pluxy status`
 
-Core's state: config versions, extensions, build.
+Core's state: config versions, extensions, build, and each package rule with how often it ran,
+matched, refused a request and ran past its package's time budget, and whether core has paused the
+package's rules after repeated overruns.
 
 ### `pluxy reload`
 

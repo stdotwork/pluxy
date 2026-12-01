@@ -447,6 +447,13 @@ func (s *Staged) check(dir string, l *listing) error {
 		return fmt.Errorf("%w: the manifest is for %s %s, not the %s %s %s", ErrRefused, m.ID, m.Version, cmp.Or(s.ID, m.ID), cmp.Or(s.Version, m.Version), names)
 	}
 	s.ID, s.Version = m.ID, m.Version
+	if set, err := m.RuleSet(); err != nil {
+		return fmt.Errorf("%w: %v", ErrRefused, err)
+	} else if set != nil {
+		if err := set.Filter(); err != nil {
+			return fmt.Errorf("%w: %v", ErrRefused, err)
+		}
+	}
 	if want := m.Requirements().Core; !host.CoreSatisfies(s.in.CoreVersion, want) {
 		return fmt.Errorf("%w: %s %s needs core %s or later; this core is %s", ErrRefused, m.ID, m.Version, want, s.in.CoreVersion)
 	}

@@ -205,7 +205,7 @@ func RunProfileMode(ctx context.Context, nextRoot, dir string, specs []ScenarioS
 			return nil, err
 		}
 		cfgPath := filepath.Join(cfgDir, "config.json")
-		if err := writeCoreConfig(cfgPath, filepath.Join(binDir, "pluxy-extension.json"), mock.BaseURL()); err != nil {
+		if _, err := writeCoreConfig(cfgPath, filepath.Join(binDir, "pluxy-extension.json"), mock.BaseURL()); err != nil {
 			os.RemoveAll(cfgDir)
 			return nil, err
 		}

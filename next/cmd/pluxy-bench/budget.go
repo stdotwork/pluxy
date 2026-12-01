@@ -14,6 +14,8 @@ const (
 
 	BudgetStreamTranslateTTFTRatio = 1.06
 
+	BudgetStreamGuardTTFTRatio = 1.04
+
 	BudgetStreamPassChunkDelayFraction = 0.12
 
 	BudgetStreamTranslateChunkDelayFraction = 0.09
@@ -112,6 +114,9 @@ func EvaluateCheckGates(rep *BenchReport) []GateResult {
 	}
 
 	ratioGate("stream-pass TTFT p50 ratio (proxy/direct)", "stream-pass", BudgetStreamPassTTFTRatio, func(r RunPair) (float64, float64) {
+		return r.Proxy.TTFTP50MS, r.Direct.TTFTP50MS
+	})
+	ratioGate("stream-guard TTFT p50 ratio (proxy/direct)", "stream-guard", BudgetStreamGuardTTFTRatio, func(r RunPair) (float64, float64) {
 		return r.Proxy.TTFTP50MS, r.Direct.TTFTP50MS
 	})
 	ratioGate("stream-translate TTFT p50 ratio (proxy/direct)", "stream-translate", BudgetStreamTranslateTTFTRatio, func(r RunPair) (float64, float64) {
