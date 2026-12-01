@@ -63,6 +63,13 @@ var newKinds = []newKind{
 			"go test runs pluxy's conformance kit on it and tries the handler.",
 		}
 	}},
+	{name: "router", goModule: true, next: func(p newPackage) []string {
+		return []string{
+			"Then ask for the model auto: core sends the request to the model named in the package's settings, claude-sonnet-5-5 until you change it.",
+			"To pick accounts with its strategy: pluxy settings set routing.strategy=" + p.ID + "/least-busy (pluxy strategy list shows it, pluxy status shows its calls).",
+			"go test runs pluxy's conformance kit on it and tries both routers.",
+		}
+	}},
 }
 
 func newKindNames() []string {

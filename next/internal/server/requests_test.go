@@ -262,7 +262,7 @@ func TestRequestsListsEveryClientRoute(t *testing.T) {
 			id := got.ID
 			got.ID, got.StartedAt = "", time.Time{}
 			want := management.RunningRequest{Endpoint: rt.path, Format: rt.format, Stream: rt.stream, Model: rt.model, KeyID: "id-of-k", ClientIP: "127.0.0.1",
-				Account: "work", Provider: "test-ext", UpstreamModel: rt.model, Attempts: 1}
+				Account: "work", AccountName: "work", Provider: "test-ext", UpstreamModel: rt.model, Attempts: 1}
 			if got != want {
 				t.Errorf("listed as\n %+v\nwant\n %+v", got, want)
 			}
@@ -517,7 +517,7 @@ func TestRequestsWebSocketTurn(t *testing.T) {
 		got := c.onlyRequest(t)
 		got.StartedAt = time.Time{}
 		want := management.RunningRequest{ID: trace, Endpoint: "/v1/responses", Format: llm.FormatOpenAIResponses, Stream: true, Model: "m1",
-			KeyID: "id-of-k", ClientIP: "127.0.0.1", Account: "work", Provider: "test-ext", UpstreamModel: "m1", Attempts: 1}
+			KeyID: "id-of-k", ClientIP: "127.0.0.1", Account: "work", AccountName: "work", Provider: "test-ext", UpstreamModel: "m1", Attempts: 1}
 		if got != want {
 			t.Errorf("listed as\n %+v\nwant\n %+v", got, want)
 		}

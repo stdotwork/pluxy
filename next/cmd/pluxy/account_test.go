@@ -643,6 +643,17 @@ func TestCLIAccountChangeCommands(t *testing.T) {
 	if weight, present := patched[0]["weight"]; !present || weight != nil {
 		t.Errorf("PATCH body %v, want weight null", patched[0])
 	}
+	for value, want := range map[string]any{"Jane's laptop": "Jane's laptop", "null": nil} {
+		if _, errOut, code := f.run("account", "set", "work", "label="+value); code != 0 {
+			t.Fatalf("account set label=%s: %d %q", value, code, errOut)
+		}
+		f.mu.Lock()
+		patched, f.patched = f.patched, nil
+		f.mu.Unlock()
+		if label, present := patched[0]["label"]; len(patched) != 1 || !present || label != want {
+			t.Errorf("account set label=%s sent %v, want label %v", value, patched, want)
+		}
+	}
 	if _, errOut, code := f.run("account", "set", "work", "nonsense=1"); code != 2 || !strings.Contains(errOut, "prefix") {
 		t.Errorf("account set of a field core does not take: %d %q, want 2 and the names", code, errOut)
 	}
@@ -1323,9 +1334,9 @@ func TestCLIAccountMethodsAndList(t *testing.T) {
 		t.Fatalf("account methods: code=%d out=%q err=%q", code, out, errOut)
 	}
 	out, errOut, code = f.run("account", "list")
-	if code != 0 || !strings.Contains(out, "LABEL") || !strings.Contains(out, "Work account") ||
+	if code != 0 || !strings.Contains(out, "NAME") || !strings.Contains(out, "Work account") ||
 		!strings.Contains(out, "cooling") || !strings.Contains(out, "rate limited") {
-		t.Fatalf("account list: code=%d out=%q err=%q, want the label column", code, out, errOut)
+		t.Fatalf("account list: code=%d out=%q err=%q, want the name column", code, out, errOut)
 	}
 }
 

@@ -1,0 +1,31 @@
+{
+  "manifest_version": 2,
+  "id": "pluxy-test/router",
+  "version": "0.1.0",
+  "title": "Test router",
+  "summary": "A routing strategy for pluxy's tests, whose answering time the package's settings control.",
+  "protocol": [0],
+  "programs": {
+    "linux/amd64": "testrouter",
+    "linux/arm64": "testrouter",
+    "darwin/amd64": "testrouter",
+    "darwin/arm64": "testrouter",
+    "windows/amd64": "testrouter.exe"
+  },
+  "config": {
+    "version": 0,
+    "schema": {
+      "type": "object",
+      "properties": {
+        "sleep_ms": {"type": "integer", "minimum": 0}
+      }
+    }
+  },
+  "contributes": {
+    "routing": {
+      "strategies": [
+        {"id": "slow", "title": "Slow", "summary": "Puts the last account first after sleeping for sleep_ms.", "budget_ms": 50}
+      ]
+    }
+  }
+}

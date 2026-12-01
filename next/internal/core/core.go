@@ -74,6 +74,7 @@ type snapshot struct {
 	rules    []packageRules
 	hooks    []packageHooks
 	pieces   []packagePieces
+	routers  []packageRouters
 }
 
 type packageHooks struct {
@@ -584,6 +585,9 @@ func (c *Core) prepare(rev uint64, b []byte, prev *snapshot, pkgs packages.State
 				if pkg := stoppedHooks(id, spec.manifest, err); pkg != nil {
 					next.hooks = append(next.hooks, packageHooks{pkg: pkg})
 				}
+				if pkg := stoppedRouters(id, spec.manifest, err); pkg != nil {
+					next.routers = append(next.routers, packageRouters{pkg: pkg})
+				}
 			default:
 				c.discard(next, prev)
 				return nil, err
@@ -675,6 +679,11 @@ func (c *Core) prepare(rev uint64, b []byte, prev *snapshot, pkgs packages.State
 		steps.Add(h.pkg.Steps())
 	}
 	next.Contributions = contrib.New(steps)
+	if err := c.prepareRouters(next, prev); err != nil {
+		c.discard(next, prev)
+		return nil, err
+	}
+	router.UseRouters(routerSet(cfg.Routing.Strategy, next.routers))
 	router.UseRunning(func(ext string) bool {
 		g := next.exts[ext]
 		return g != nil && g.Running()
@@ -754,6 +763,10 @@ type notRunning struct{ cause error }
 
 func (n notRunning) Hook(context.Context, time.Duration, protocol.HookCall, []byte) (protocol.HookResult, []byte, *hooks.Error) {
 	return protocol.HookResult{}, nil, hooks.Errorf(hooks.Failed, "the package's program is not running: %v", n.cause)
+}
+
+func (n notRunning) Route(context.Context, time.Duration, protocol.RouteCall) (protocol.RouteResult, *hooks.Error) {
+	return protocol.RouteResult{}, hooks.Errorf(hooks.Failed, "the package's program is not running: %v", n.cause)
 }
 
 func stoppedHooks(id, manifest string, cause error) *hooks.Package {
@@ -972,12 +985,12 @@ func (c *Core) routed(s *snapshot) []route.Account {
 		}
 		if slices.ContainsFunc(all, func(x route.Account) bool { return x.ID == r.ID }) {
 			if held == "" {
-				log.Printf("account %q is both in the config and added by login; using the config's", r.ID)
+				log.Printf("account %s is both in the config and added by login; using the config's", route.LogName(r.ID, r.Name()))
 			}
 			continue
 		}
 		a := r.Account
-		a.ID, a.Credential, a.Managed, a.Kind, a.Extension, a.Held = r.ID, nil, true, r.Credential.Kind, r.Extension, held
+		a.ID, a.Credential, a.Managed, a.Kind, a.Extension, a.Held, a.Name = r.ID, nil, true, r.Credential.Kind, r.Extension, held, r.Name()
 		accounts = append(accounts, c.extensionConfig(s, r.Extension).LoginDefaults(a, r.Credential.Kind))
 	}
 	return accounts
@@ -1144,6 +1157,7 @@ func (c *Core) Status() Status {
 		for _, h := range cur.hooks {
 			s.Hooks = append(s.Hooks, h.pkg.Status())
 		}
+		s.Routers, s.Strategy = routerStatus(cur.Config.Routing.Strategy, cur.routers)
 	}
 	for _, g := range draining {
 		s.Extensions = append(s.Extensions, ExtensionStatus{Status: g.Status()})

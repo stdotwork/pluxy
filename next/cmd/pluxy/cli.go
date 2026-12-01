@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -27,6 +28,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/home"
 	"github.com/stdotwork/pluxy/next/internal/hooks"
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/routers"
 	"github.com/stdotwork/pluxy/next/internal/rules"
 	"github.com/stdotwork/pluxy/next/internal/service"
 	"github.com/stdotwork/pluxy/next/management"
@@ -252,7 +254,7 @@ var commands = []command{
 				now := time.Now()
 				rows := [][]string{{"AGE", "MODEL", "ACCOUNT", "KEY", "ENDPOINT", "TRACE"}}
 				for _, q := range r.Requests {
-					rows = append(rows, []string{requestAge(now.Sub(q.StartedAt)), dash(q.Model), dash(q.Account), dash(q.KeyID), q.Endpoint, q.ID})
+					rows = append(rows, []string{requestAge(now.Sub(q.StartedAt)), dash(q.Model), dash(accountShown(q.Account, q.AccountName)), dash(q.KeyID), q.Endpoint, q.ID})
 				}
 				x.table(rows)
 			})
@@ -422,11 +424,11 @@ var commands = []command{
 		},
 		run: runExtSearch},
 	{words: "ext new", args: []string{"folder"}, alone: true,
-		summary: "write a new package into an empty folder, ready for ext dev: a provider or a hook (Go programs on pluxy's SDK), a theme or rules",
+		summary: "write a new package into an empty folder, ready for ext dev: a provider, a hook or a router (Go programs on pluxy's SDK), a theme or rules",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.kind, "kind", "", "what the package adds: "+strings.Join(newKindNames(), ", "))
 			fs.StringVar(&o.id, "id", "", "the package's ID, publisher/name (default: local/ and the folder's name)")
-			fs.StringVar(&o.sdk, "sdk", "", "pluxy's next folder, for a provider or hook to build against instead of this build's commit")
+			fs.StringVar(&o.sdk, "sdk", "", "pluxy's next folder, for a provider, hook or router to build against instead of this build's commit")
 		},
 		run: runExtNew},
 	{words: "ext dev", args: []string{"folder"}, routes: []string{"POST /packages", "GET /events", "GET /packages", "DELETE /packages/{publisher}/{name}"},
@@ -486,7 +488,7 @@ var commands = []command{
 	{words: "account refresh", args: []string{"id"}, routes: []string{"POST /accounts/{id}/refresh"}, summary: "renew an account's credential now",
 		run: runAccountRefresh},
 	{words: "account set", args: []string{"id", "name=value"}, more: true, routes: []string{"PATCH /accounts/{id}"},
-		summary: "change an account: disabled (true or false), priority, weight, disable_cooling, max_concurrency, request_retry, prefix, models, excluded_models, model_alias, proxy_url, headers, timeouts or settings (null sets any but disabled back)",
+		summary: "change an account: disabled (true or false), label (its name), priority, weight, disable_cooling, max_concurrency, request_retry, prefix, models, excluded_models, model_alias, proxy_url, headers, timeouts or settings (null sets any but disabled back)",
 		run:     runAccountSet},
 	{words: "account import", args: []string{"file"}, routes: []string{"POST /accounts/import", "POST /vertex/import"},
 		summary: "add an account from a credential file: a Google service account key (a JSON object with a private_key and a project_id) is imported as a Vertex account, any other file as a CLIProxyAPI credential file (- reads a service account key from standard input)",
@@ -495,7 +497,7 @@ var commands = []command{
 		run: func(x *invocation) error {
 			var r management.AccountsReply
 			return x.call(http.MethodGet, "/accounts", nil, nil, &r, func() {
-				rows := [][]string{{"ID", "PUBLIC ID", "LABEL", "EXTENSION", "SOURCE", "HEALTH", "UNTIL", "WHY"}}
+				rows := [][]string{{"ID", "NAME", "PUBLIC ID", "EXTENSION", "SOURCE", "HEALTH", "UNTIL", "WHY"}}
 				for _, a := range r.Accounts {
 					health := dash(a.Health.State)
 					if a.Health.Source == management.SourceUnverified {
@@ -505,7 +507,7 @@ var commands = []command{
 					if a.Health.Until != nil {
 						until = a.Health.Until.Local().Format(time.DateTime)
 					}
-					rows = append(rows, []string{a.ID, a.PublicID, dash(a.Label), dash(a.Extension), a.Source, health, until, dash(a.Health.Why)})
+					rows = append(rows, []string{a.ID, cmp.Or(a.Name, a.Label, a.ID), a.PublicID, dash(a.Extension), a.Source, health, until, dash(a.Health.Why)})
 				}
 				x.table(rows)
 			})
@@ -513,9 +515,13 @@ var commands = []command{
 	{words: "route", args: []string{"model"}, routes: []string{"GET /route"}, summary: "the accounts a request for a model would try now, in order, and those it would leave out",
 		run: func(x *invocation) error {
 			var r management.RouteReply
-			noAccount := func() bool { return len(r.Order) == 0 && len(r.LeftOut) == 0 && len(r.Chain) == 0 }
+			noAccount := func() bool { return len(r.Order) == 0 && len(r.LeftOut) == 0 && len(r.Chain) == 0 && r.Virtual == "" }
 			err := x.call(http.MethodGet, "/route", url.Values{"model": {x.args[0]}}, nil, &r, func() {
 				if noAccount() {
+					return
+				}
+				if r.Virtual != "" {
+					x.printf("%s is a virtual model: %s chooses the real model for each request when it arrives\n", x.cell(r.Model), r.Virtual)
 					return
 				}
 				chain := len(r.Chain) > 0
@@ -535,13 +541,13 @@ var commands = []command{
 					for _, s := range r.Order {
 						ranked = ranked || s.Rank != nil
 					}
-					head := row("STEP", "TRY", "PUBLIC ID", "ID", "PROVIDER", "MODEL")
+					head := row("STEP", "TRY", "NAME", "PUBLIC ID", "ID", "PROVIDER", "MODEL")
 					if ranked {
 						head = append(head, "RESET")
 					}
 					rows := [][]string{head}
 					for i, s := range r.Order {
-						cells := row(strconv.Itoa(s.Step), strconv.Itoa(i+1), s.Account, s.ID, s.Provider, s.Model)
+						cells := row(strconv.Itoa(s.Step), strconv.Itoa(i+1), cmp.Or(s.Name, s.ID), s.Account, s.ID, s.Provider, s.Model)
 						if ranked {
 							reset := "none known"
 							switch k := s.Rank; {
@@ -564,13 +570,13 @@ var commands = []command{
 					return
 				}
 				x.printf("\nleft out:\n")
-				rows := [][]string{row("STEP", "PUBLIC ID", "ID", "STATE", "UNTIL")}
+				rows := [][]string{row("STEP", "NAME", "PUBLIC ID", "ID", "STATE", "UNTIL")}
 				for _, l := range r.LeftOut {
 					until := "-"
 					if l.Until != nil {
 						until = l.Until.Local().Format(time.DateTime)
 					}
-					rows = append(rows, row(strconv.Itoa(l.Step), l.Account, l.ID, l.State, until))
+					rows = append(rows, row(strconv.Itoa(l.Step), cmp.Or(l.Name, l.ID), l.Account, l.ID, l.State, until))
 				}
 				x.table(rows)
 			})
@@ -625,7 +631,7 @@ var commands = []command{
 		run: func(x *invocation) error {
 			var r management.CooldownResetReply
 			return x.call(http.MethodPost, accountPath(x.args[0])+"/cooldown/reset", nil, nil, &r, func() {
-				x.printf("account %s: %d cooldowns cleared\n", x.args[0], r.Cleared)
+				x.printf("account %s: %d cooldowns cleared\n", accountShown(x.args[0], r.Account.Name), r.Cleared)
 			})
 		}},
 	{words: "account test", args: []string{"id"}, routes: []string{"POST /accounts/{id}/test"}, summary: "send one small request through an account", readOnly: true,
@@ -701,9 +707,28 @@ var commands = []command{
 					if maxOut > 0 {
 						outStr = strconv.Itoa(maxOut)
 					}
-					rows = append(rows, []string{m.ID, dash(m.Extension), dash(m.Upstream), ctxStr, outStr, formatCapabilities(m.Capabilities), dash(m.From), strings.Join(m.Accounts, ",")})
+					rows = append(rows, []string{m.ID, dash(m.Extension), dash(m.Upstream), ctxStr, outStr, formatCapabilities(m.Capabilities), dash(m.From), dash(strings.Join(m.Accounts, ","))})
 				}
 				x.table(rows)
+			})
+		}},
+	{words: "strategy list", routes: []string{"GET /routing/strategies"}, summary: "the routing strategies: core's own and those installed packages add",
+		run: func(x *invocation) error {
+			var r management.StrategiesReply
+			return x.call(http.MethodGet, "/routing/strategies", nil, nil, &r, func() {
+				rows := [][]string{{"STRATEGY", "TITLE", "FROM", "SELECTED", "ABOUT"}}
+				for _, st := range r.Strategies {
+					from := "core"
+					if !st.BuiltIn {
+						from = st.Package
+					}
+					rows = append(rows, []string{st.ID, x.cell(st.Title), from, yesNo(st.Selected), x.cell(st.Summary)})
+				}
+				x.table(rows)
+				if r.InUse != r.Selected {
+					x.printf("\n%s is not installed or turned off: requests are routed with %s until it is back\n", r.Selected, r.InUse)
+				}
+				x.printf("\nchange it with: pluxy settings set routing.strategy=<strategy>\n")
 			})
 		}},
 	{words: "model refresh", routes: []string{"POST /models/refresh"}, summary: "ask providers for their model lists again now",
@@ -790,7 +815,7 @@ var commands = []command{
 				if header == "ACCOUNT" {
 					rows = [][]string{{"ACCOUNT", "PROVIDER", "REQUESTS", "FAILED", "INPUT", "OUTPUT"}}
 					for _, g := range groups {
-						rows = append(rows, []string{g.Name, dash(g.Provider), strconv.FormatInt(g.Requests, 10), strconv.FormatInt(g.Failure, 10),
+						rows = append(rows, []string{accountShown(g.Name, g.Label), dash(g.Provider), strconv.FormatInt(g.Requests, 10), strconv.FormatInt(g.Failure, 10),
 							strconv.FormatInt(g.Tokens.Input, 10), strconv.FormatInt(g.Tokens.Output, 10)})
 					}
 				} else {
@@ -858,7 +883,7 @@ var commands = []command{
 						strconv.FormatUint(ev.Seq, 10),
 						ev.Timestamp.Local().Format(time.DateTime),
 						dash(ev.Model),
-						dash(ev.Account),
+						dash(accountShown(ev.Account, ev.AccountName)),
 						dash(ev.KeyID),
 						status,
 						tries,
@@ -1197,7 +1222,7 @@ func accountSwitch(verb string, disabled bool, summary string) command {
 		run: func(x *invocation) error {
 			var r management.AccountReply
 			return x.call(http.MethodPatch, accountPath(x.args[0]), nil, management.AccountPatch{Disabled: &disabled}, &r, func() {
-				x.printf("account %s %sd\n", r.Account.ID, verb)
+				x.printf("account %s %sd\n", x.cell(accountShown(r.Account.ID, r.Account.Name)), verb)
 			})
 		}}
 }
@@ -1228,6 +1253,38 @@ func printStatus(x *invocation, s management.Status) {
 	}
 	printRules(x, s.Rules)
 	printHooks(x, s.Hooks)
+	printRouters(x, s.Routers, s.Strategy)
+}
+
+func printRouters(x *invocation, pkgs []routers.PackageStatus, strategy *management.StrategyStatus) {
+	if strategy != nil && !strategy.Installed {
+		x.printf("\nrouting strategy %s: no package that is turned on offers it, so requests are routed with %s\n", strategy.Name, strategy.Default)
+	}
+	if len(pkgs) == 0 {
+		return
+	}
+	x.printf("\n")
+	rows := [][]string{{"PACKAGE", "ROUTER", "KIND", "IN USE", "CALLS", "DECIDED", "FELL BACK", "TIMEOUTS", "OVERLOADS", "ERRORS", "SKIPPED", "P50", "P99", "BREAKER"}}
+	n := func(v int64) string { return strconv.FormatInt(v, 10) }
+	ms := func(v float64) string { return strconv.FormatFloat(v, 'f', 2, 64) + " ms" }
+	var notes []string
+	for _, p := range pkgs {
+		for _, r := range p.Routers {
+			inUse := yesNo(r.InUse)
+			if r.Shadowed != "" {
+				inUse = "no: " + x.cell(r.Shadowed)
+			}
+			rows = append(rows, []string{p.Package, r.Router, r.Kind, inUse, n(r.Calls), n(r.Decided), n(r.Fallbacks), n(r.Timeouts),
+				n(r.Overloads), n(r.Errors), n(r.Skipped), ms(r.P50MS), ms(r.P99MS), r.Breaker})
+			if r.LastError != "" {
+				notes = append(notes, fmt.Sprintf("%s/%s last failed: %s", p.Package, r.Router, x.cell(r.LastError)))
+			}
+		}
+	}
+	x.table(rows)
+	for _, line := range notes {
+		x.printf("%s\n", line)
+	}
 }
 
 func printRules(x *invocation, sets []rules.SetStatus) {

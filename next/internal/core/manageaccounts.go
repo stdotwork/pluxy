@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -119,6 +120,33 @@ func writeAccountError(w http.ResponseWriter, err error) {
 	default:
 		manage.WriteError(w, http.StatusInternalServerError, "internal", err.Error())
 	}
+}
+
+func (c *Core) accountNames() map[string]string {
+	names := map[string]string{}
+	for _, r := range c.creds.Records() {
+		names[r.ID] = r.Name()
+	}
+	if s := c.cur.Load(); s != nil {
+		for _, a := range s.Config.Accounts() {
+			names[a.ID] = a.ID
+		}
+	}
+	return names
+}
+
+func (c *Core) logName(id string) string {
+	if r, ok := c.loginRecord(id); ok {
+		return route.LogName(id, r.Name())
+	}
+	return route.LogName(id, "")
+}
+
+func (c *Core) loginRecord(id string) (cred.Record, bool) {
+	if c.reserved(id) {
+		return cred.Record{}, false
+	}
+	return c.creds.Record(id)
 }
 
 func (c *Core) account(s *snapshot, id string) (route.Account, bool) {

@@ -300,7 +300,12 @@ func Start(manifestPath string, opts Options) (*Extension, error) {
 			return nil, err
 		}
 	}
-	if len(m.Contributions().Hooks) > 0 {
+	routes := !m.Contributions().Routing.Empty()
+	if routes && !ServesRoutes(e.info) {
+		e.abort()
+		return nil, fmt.Errorf("extension %s declares routing strategies or virtual models, but its program does not serve them: its describe must list %q and %q and report protocol_minor %d or more", m.ID, protocol.OpHook, protocol.OpRoute, protocol.RouteMinor)
+	}
+	if len(m.Contributions().Hooks) > 0 || routes {
 		if !ServesHooks(e.info) {
 			e.abort()
 			return nil, fmt.Errorf("extension %s declares hooks, but its program does not serve them: its describe must list %q and report protocol_minor %d or more", m.ID, protocol.OpHook, HookMinor)

@@ -1,6 +1,7 @@
 package route
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -178,6 +179,7 @@ func public(x *llm.Explain) *llm.Explain {
 
 type Plan struct {
 	Model   string        `json:"model"`
+	Virtual string        `json:"virtual,omitempty"`
 	Chain   []Step        `json:"chain,omitempty"`
 	Order   []PlanStep    `json:"order"`
 	LeftOut []PlanLeftOut `json:"left_out"`
@@ -185,6 +187,7 @@ type Plan struct {
 
 type PlanStep struct {
 	ID       string `json:"id"`
+	Name     string `json:"name,omitempty"`
 	Step     int    `json:"step,omitempty"`
 	Account  string `json:"account"`
 	Provider string `json:"provider"`
@@ -194,6 +197,7 @@ type PlanStep struct {
 
 type PlanLeftOut struct {
 	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
 	Step int    `json:"step,omitempty"`
 	llm.LeftOut
 }
@@ -203,9 +207,13 @@ func (r *Router) Plan(ctx context.Context, model string) Plan {
 	eligible := r.routed(accounts)
 	served := r.served(ctx, eligible, creds, r.catalogFunc())
 	steps, chain := r.stepsFor(model)
+	p := Plan{Model: model, Order: []PlanStep{}, LeftOut: []PlanLeftOut{}}
+	if vm := r.virtual(model); !chain && vm != nil && len(r.targets(steps, eligible, served)) == 0 {
+		p.Virtual = vm.Name()
+		return p
+	}
 	capable, held := split(r.targets(steps, eligible, served))
 	now := r.now()
-	p := Plan{Model: model, Order: []PlanStep{}, LeftOut: []PlanLeftOut{}}
 	if chain {
 		p.Chain = slices.Clone(steps)
 	}
@@ -245,7 +253,7 @@ func (r *Router) Plan(ctx context.Context, model string) Plan {
 			}
 			a := preview.pick(key, best, r.state.activeCount, rank, now)
 			t := capable[slices.IndexFunc(capable, func(t target) bool { return t.step == i && t.a == a })]
-			ps := PlanStep{ID: a.ID, Step: number(t), Account: r.state.PublicID(a.ID), Provider: a.Extension, Model: t.model}
+			ps := PlanStep{ID: a.ID, Name: cmp.Or(a.Name, a.ID), Step: number(t), Account: r.state.PublicID(a.ID), Provider: a.Extension, Model: t.model}
 			if r.picker.strategy == StrategySoonestReset {
 				known := rank(a, now)
 				ps.Rank = &known
@@ -256,10 +264,10 @@ func (r *Router) Plan(ctx context.Context, model string) Plan {
 		}
 	}
 	for _, l := range r.leftOut(capable, func(t target) bool { return ordered[t.key()] }, chain, now) {
-		p.LeftOut = append(p.LeftOut, PlanLeftOut{ID: l.t.a.ID, Step: number(l.t), LeftOut: l.LeftOut})
+		p.LeftOut = append(p.LeftOut, PlanLeftOut{ID: l.t.a.ID, Name: cmp.Or(l.t.a.Name, l.t.a.ID), Step: number(l.t), LeftOut: l.LeftOut})
 	}
 	for _, t := range held {
-		p.LeftOut = append(p.LeftOut, PlanLeftOut{ID: t.a.ID, Step: number(t), LeftOut: r.heldLeftOut(t, chain)})
+		p.LeftOut = append(p.LeftOut, PlanLeftOut{ID: t.a.ID, Name: cmp.Or(t.a.Name, t.a.ID), Step: number(t), LeftOut: r.heldLeftOut(t, chain)})
 	}
 	return p
 }

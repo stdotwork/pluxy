@@ -643,13 +643,22 @@ func TestApplySettingsJSON(t *testing.T) {
 		}
 	})
 	t.Run("strategy names", func(t *testing.T) {
-		for in, want := range map[string]string{"round-robin": "round-robin", "fill-first": "fill-first", " FF ": "fill-first", "wrr": "weighted", "Weighted": "weighted", "least-active": "least-active", "soonest-reset": "soonest-reset"} {
+		for in, want := range map[string]string{"round-robin": "round-robin", "fill-first": "fill-first", " FF ": "fill-first", "wrr": "weighted", "Weighted": "weighted", "least-active": "least-active", "soonest-reset": "soonest-reset", " acme/pace/weekly ": "acme/pace/weekly"} {
 			got := edited(t, editJSON, false, func(d *Doc) error {
 				return d.ApplySettings(SettingsPatch{Routing: &RoutingPatch{Strategy: str(in)}})
 			})
 			if s := loads(t, got, false).Routing.Strategy; s != want {
 				t.Errorf("strategy %q gives %q, want %q", in, s, want)
 			}
+		}
+		got := edited(t, editYAMLV8, true, func(d *Doc) error {
+			return d.ApplySettings(SettingsPatch{Routing: &RoutingPatch{Strategy: str("acme/pace/weekly")}})
+		})
+		if s := loads(t, got, true).Routing.Strategy; s != "acme/pace/weekly" {
+			t.Errorf("a config.yaml's package strategy loads as %q", s)
+		}
+		if _, err := apply(editJSON, SettingsPatch{Routing: &RoutingPatch{Strategy: str("acme/weekly")}}); err == nil {
+			t.Error("a name that is neither built in nor <package>/<strategy> was taken")
 		}
 	})
 	t.Run("affinity off is said in the file, ttl then needs it on", func(t *testing.T) {

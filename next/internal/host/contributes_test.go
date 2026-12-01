@@ -109,7 +109,7 @@ func TestManifestVersion2Refusals(t *testing.T) {
 		"no title":                   {set("title", ""), "title must be"},
 		"summary on two lines":       {set("summary", "one\ntwo"), "summary must be"},
 		"unknown contribution":       {set("contributes", map[string]any{"themes": []string{"themes/*.json"}, "theme": []string{"x"}}), "contributes.theme: this core does not know"},
-		"kind this core lacks":       {set("contributes", map[string]any{"themes": []string{"themes/*.json"}, "widgets": []any{}}), "contributes.widgets: this core does not know this kind of contribution (it reads: events, hooks, pieces, rules, themes)"},
+		"kind this core lacks":       {set("contributes", map[string]any{"themes": []string{"themes/*.json"}, "widgets": []any{}}), "contributes.widgets: this core does not know this kind of contribution (it reads: events, hooks, pieces, routing, rules, themes)"},
 		"contributes not an object":  {set("contributes", []string{"themes"}), "contributes must be a JSON object"},
 		"unknown requirement":        {set("requires", map[string]any{"core": "1.0.0", "protocol": []int{0}}), "requires.protocol: this core cannot check this requirement"},
 		"core not a version":         {set("requires", map[string]any{"core": "latest"}), "requires.core \"latest\" is not a version"},

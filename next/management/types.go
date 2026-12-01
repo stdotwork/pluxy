@@ -11,6 +11,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/logfile"
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/route"
+	"github.com/stdotwork/pluxy/next/internal/routers"
 	"github.com/stdotwork/pluxy/next/internal/rules"
 	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -44,17 +45,40 @@ type ExtensionStatus struct {
 }
 
 type Status struct {
-	SafeMode      bool                  `json:"safe_mode"`
-	FirstRun      bool                  `json:"first_run"`
-	Desired       Revision              `json:"desired"`
-	Active        Revision              `json:"active"`
-	Extensions    []ExtensionStatus     `json:"extensions"`
-	Rules         []rules.SetStatus     `json:"rules,omitempty"`
-	Hooks         []hooks.PackageStatus `json:"hooks,omitempty"`
-	Version       string                `json:"version"`
-	Commit        string                `json:"commit"`
-	Built         string                `json:"built"`
-	ManagementAPI int                   `json:"management_api"`
+	SafeMode      bool                    `json:"safe_mode"`
+	FirstRun      bool                    `json:"first_run"`
+	Desired       Revision                `json:"desired"`
+	Active        Revision                `json:"active"`
+	Extensions    []ExtensionStatus       `json:"extensions"`
+	Rules         []rules.SetStatus       `json:"rules,omitempty"`
+	Hooks         []hooks.PackageStatus   `json:"hooks,omitempty"`
+	Routers       []routers.PackageStatus `json:"routers,omitempty"`
+	Strategy      *StrategyStatus         `json:"strategy,omitempty"`
+	Version       string                  `json:"version"`
+	Commit        string                  `json:"commit"`
+	Built         string                  `json:"built"`
+	ManagementAPI int                     `json:"management_api"`
+}
+
+type StrategyStatus struct {
+	Name      string `json:"name"`
+	Installed bool   `json:"installed"`
+	Default   string `json:"default"`
+}
+
+type Strategy struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Summary  string `json:"summary"`
+	Package  string `json:"package,omitempty"`
+	BuiltIn  bool   `json:"built_in,omitempty"`
+	Selected bool   `json:"selected,omitempty"`
+}
+
+type StrategiesReply struct {
+	Strategies []Strategy `json:"strategies"`
+	Selected   string     `json:"selected"`
+	InUse      string     `json:"in_use"`
 }
 
 type InstallRequest struct {
@@ -197,6 +221,7 @@ type Account struct {
 	State           string             `json:"state"`
 	Disabled        bool               `json:"disabled,omitempty"`
 	Reason          string             `json:"reason,omitempty"`
+	Name            string             `json:"name"`
 	Label           string             `json:"label,omitempty"`
 	Version         uint64             `json:"version,omitempty"`
 	ExpiresAt       int64              `json:"expires_at,omitempty"`
@@ -750,6 +775,7 @@ type RunningRequest struct {
 	KeyID         string    `json:"key_id,omitempty"`
 	ClientIP      string    `json:"client_ip,omitempty"`
 	Account       string    `json:"account,omitempty"`
+	AccountName   string    `json:"account_name,omitempty"`
 	Provider      string    `json:"provider,omitempty"`
 	UpstreamModel string    `json:"upstream_model,omitempty"`
 	Attempts      int       `json:"attempts,omitempty"`

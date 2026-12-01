@@ -1042,7 +1042,7 @@ func (x *translator) routing() error {
 	if err != nil {
 		return err
 	}
-	switch strings.ToLower(strings.TrimSpace(s)) {
+	switch name := strings.TrimSpace(s); strings.ToLower(name) {
 	case "":
 	case "round-robin":
 		if !x.importing {
@@ -1059,6 +1059,10 @@ func (x *translator) routing() error {
 	case "soonest-reset":
 		r["strategy"] = "soonest-reset"
 	default:
+		if route.ExtensionStrategy(name) && !x.importing {
+			r["strategy"] = name
+			break
+		}
 		x.notes = append(x.notes, fmt.Sprintf("config.yaml: routing.strategy %q is not known: using pluxy's default, %s", s, route.DefaultStrategy))
 		x.mark(Changed, "routing.strategy", Row{From: s, To: route.DefaultStrategy, Why: "CLIProxyAPI does not know the name either, and takes turns (round-robin); pluxy uses its default"})
 	}

@@ -123,6 +123,7 @@ type Request struct {
 	Session       string
 	Pin           string
 	Endpoint      bool
+	Count         bool
 	AnyModel      bool
 	Attempt       AttemptFunc
 	Attempting    func(Attempt)
@@ -131,6 +132,7 @@ type Request struct {
 
 type Attempt struct {
 	Account, Extension string
+	Name               string
 	Public             string
 	Model              string
 	Step               int
@@ -170,6 +172,8 @@ type Router struct {
 	catalogue CatalogueFunc
 	lists     catalogs
 	contrib   *contrib.Registry
+	routers   *Routers
+	orders    orders
 	running   func(extension string) bool
 
 	now           func() time.Time
@@ -355,6 +359,8 @@ type call struct {
 	skipped bool
 	again   *target
 	why     string
+	vm      VirtualModel
+	vmName  string
 }
 
 func (c *call) Next() llm.Event {
@@ -371,6 +377,7 @@ func (c *call) Next() llm.Event {
 	}
 	ev := c.cur.Next()
 	if ev.Terminal() && !c.ended {
+		c.virtualEnded(ev.Error)
 		if ev.Type == llm.EventFinish {
 			c.r.state.success(c.at.a, c.at.model, c.seq, c.r.now())
 		} else {
@@ -404,6 +411,9 @@ func (c *call) anyModel() bool {
 
 func (c *call) route() llm.Event {
 	ev := c.attempts()
+	if c.cur == nil {
+		c.virtualEnded(ev.Error)
+	}
 	if ev.Type == llm.EventError && c.cur == nil {
 		if u := c.usageLimit(ev.Error); u != nil {
 			ev.Error = u
@@ -439,6 +449,15 @@ func (c *call) attempts() llm.Event {
 	} else {
 		served := r.served(c.ctx, eligible, creds, r.catalogFunc())
 		c.steps, c.chain = r.stepsFor(model)
+		if !c.chain {
+			if vm := c.virtualModel(model, eligible, served); vm != nil {
+				steps, e := c.virtualSteps(vm, eligible, served)
+				if e != nil {
+					return errorEvent(e)
+				}
+				c.steps, c.chain, c.vm = steps, true, vm
+			}
+		}
 		c.capable, c.held = split(r.targets(c.steps, eligible, served))
 		if len(c.capable) == 0 && len(c.held) == 0 && r.refreshStopped(c.ctx, eligible, creds, r.catalogFunc()) {
 			served = r.served(c.ctx, eligible, creds, r.catalogFunc())
@@ -752,9 +771,23 @@ func (c *call) choose(cands []target, now time.Time) (chosen target, why string)
 			models[t.a] = t.model
 		}
 	}
-	a := r.picker.pick(rotationKey(c.req.LLM.Model, c.chain, step), best, r.state.activeCount, r.state.ranker(models), now)
+	key := c.rotationKey(step)
+	var a *Account
+	decided := ""
+	if s := r.strategy(); s != nil && len(best) > 1 {
+		if a = c.strategyPick(s, key, step, best, now); a != nil {
+			decided = s.Name()
+		}
+	}
+	if a == nil {
+		a = r.picker.pick(key, best, r.state.activeCount, r.state.ranker(models), now)
+	}
 	i := slices.IndexFunc(cands, func(t target) bool { return t.step == step && t.a == a })
-	return cands[i], cmp.Or(why, c.whyChosen(step, top, len(best)))
+	w := c.whyChosen(step, top, len(best))
+	if decided != "" && w == r.picker.strategy {
+		w = decided
+	}
+	return cands[i], cmp.Or(why, w)
 }
 
 func (c *call) whyChosen(step, chosen, n int) string {
@@ -782,6 +815,13 @@ func (c *call) whyChosen(step, chosen, n int) string {
 	return c.r.picker.strategy
 }
 
+func (c *call) rotationKey(step int) string {
+	if c.vm != nil {
+		return c.steps[step].Model
+	}
+	return rotationKey(c.req.LLM.Model, c.chain, step)
+}
+
 func (c *call) pinned(a *Account) bool {
 	return a.ID == c.req.Pin || c.r.state.PublicID(a.ID) == c.req.Pin
 }
@@ -793,7 +833,7 @@ func (c *call) affinityKey() affinityKey {
 func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 	r, a := c.r, t.a
 	if c.req.Attempting != nil {
-		c.req.Attempting(Attempt{Account: a.ID, Extension: a.Extension, Public: r.state.PublicID(a.ID), Model: t.model, Step: c.stepNumber(t), Why: c.why})
+		c.req.Attempting(Attempt{Account: a.ID, Name: cmp.Or(a.Name, a.ID), Extension: a.Extension, Public: r.state.PublicID(a.ID), Model: t.model, Step: c.stepNumber(t), Why: c.why})
 	}
 	call := a.call()
 	var version uint64

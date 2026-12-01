@@ -178,7 +178,10 @@ export function Activity(props: {
     );
   }
   const tools = byTool(week.keys, props.keys, (l) => p.text(l) ?? l);
-  const accounts = byAccount(week.accounts, props.accounts).map((s) => ({ ...s, name: naming.byId(s.id) }));
+  const accounts = byAccount(week.accounts, props.accounts).map((s) => ({
+    ...s,
+    name: naming.byId(s.id, s.name),
+  }));
   const kept = props.failed ?? [];
   const failures = failureGroups(kept).slice(0, FAILURES_SHOWN);
   const partial = kept.length > 0 && kept.length < week.failure_count;

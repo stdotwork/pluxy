@@ -390,8 +390,11 @@ func (d *Doc) applyRouting(r *RoutingPatch) error {
 	}
 	if r.Strategy != nil {
 		s, ok := strategies[strings.ToLower(strings.TrimSpace(*r.Strategy))]
+		if name := strings.TrimSpace(*r.Strategy); !ok && route.ExtensionStrategy(name) {
+			s, ok = name, true
+		}
 		if !ok {
-			return fmt.Errorf("%w: routing.strategy %q: use round-robin, fill-first, weighted-round-robin, least-active or soonest-reset", ErrInvalid, *r.Strategy)
+			return fmt.Errorf("%w: routing.strategy %q: use round-robin, fill-first, weighted-round-robin, least-active, soonest-reset, or a package's strategy as <package>/<strategy> (pluxy strategy list shows them)", ErrInvalid, *r.Strategy)
 		}
 		if !d.YAML && s == "weighted-round-robin" {
 			s = "weighted"
