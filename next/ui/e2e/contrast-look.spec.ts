@@ -396,7 +396,7 @@ for (const theme of THEMES) {
       expect(ratio).toBeGreaterThanOrEqual(GRAPHIC);
     });
 
-    test(`the Setup rail marks that say where the person is clear 3:1 against the focused ground: ${name}`, async ({
+    test(`the Setup rail's marks, including steps not reached yet, and its connectors clear 3:1 against the focused ground: ${name}`, async ({
       page,
     }) => {
       await open(page, theme, appearance);
@@ -405,7 +405,7 @@ for (const theme of THEMES) {
         focus.id = "rail-sample";
         focus.className = "focus";
         focus.innerHTML =
-          '<nav class="setup-rail"><ol><li data-state="done"><button type="button" class="setup-rail-item"><span class="setup-rail-mark"></span>Found</button></li><li data-state="now"><button type="button" class="setup-rail-item"><span class="setup-rail-mark"></span>Install</button></li><li data-state="skipped"><button type="button" class="setup-rail-item"><span class="setup-rail-mark"></span>Accounts</button></li></ol></nav>';
+          '<nav class="setup-rail"><ol><li data-state="done"><button type="button" class="setup-rail-item"><span class="setup-rail-mark"></span>Found</button></li><li data-state="now"><button type="button" class="setup-rail-item"><span class="setup-rail-mark"></span>Install</button></li><li data-state="skipped"><button type="button" class="setup-rail-item"><span class="setup-rail-mark"></span>Accounts</button></li><li data-state="todo"><button type="button" class="setup-rail-item"><span class="setup-rail-mark"></span>Tools</button></li></ol></nav>';
         document.querySelector("main")?.prepend(focus);
       });
       const results = await page.evaluate(`(() => {
@@ -417,11 +417,23 @@ for (const theme of THEMES) {
           const mark = getComputedStyle(li.querySelector(".setup-rail-mark"));
           const paint = li.dataset.state === "done" ? mark.backgroundColor : mark.borderTopColor;
           out.push({ state: li.dataset.state, ratio: ratio(over(rgb(paint), ground), ground) });
+          if (li.previousElementSibling) {
+            const line = getComputedStyle(li, "::before");
+            out.push({ state: "connector before " + li.dataset.state, ratio: ratio(over(rgb(line.backgroundColor), ground), ground) });
+          }
         }
         return out;
       })()`);
       const list = results as { state: string; ratio: number }[];
-      expect(list.map((r) => r.state)).toEqual(["done", "now", "skipped"]);
+      expect(list.map((r) => r.state)).toEqual([
+        "done",
+        "now",
+        "connector before now",
+        "skipped",
+        "connector before skipped",
+        "todo",
+        "connector before todo",
+      ]);
       const low = list.filter((r) => r.ratio < GRAPHIC).map((r) => `${r.state}: ${r.ratio.toFixed(2)}:1`);
       expect(low).toEqual([]);
     });

@@ -2,6 +2,7 @@ import { useState } from "preact/hooks";
 import { problem } from "../api";
 import { Icon } from "../icons";
 import { accountHref, ProviderMark, providerName, timeTaken, useNaming } from "../parts";
+import { accountIdentities, usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
 import { Button, Notice, Switch, useKit } from "../ui";
@@ -39,7 +40,6 @@ const t = strings("setupDone", {
   "step.accounts": "signing in to an account",
   "step.tools": "connecting a coding tool",
   test: "Send a test message",
-  testing: "Sending…",
   testAgain: "Test again",
   testAbout:
     "Sends one short message through {account}. It counts against that account's limits, and does not show in Requests.",
@@ -63,6 +63,7 @@ function TryIt() {
   const s = useSetupState();
   const { api, unauthorized } = useKit();
   const naming = useNaming(s.accounts);
+  const p = usePrivacy();
   const [outcome, setOutcome] = useState<Outcome>();
   const account = defaultTestAccount(s.accounts, s.running, s.added);
   if (!account) return null;
@@ -107,7 +108,11 @@ function TryIt() {
       )}
       {outcome?.kind === "failed" && (
         <Notice tone="danger">
-          {t("failed", { account: name, word: outcome.word, message: outcome.message })}
+          {t("failed", {
+            account: name,
+            word: outcome.word,
+            message: p.text(outcome.message, accountIdentities(account)) ?? "",
+          })}
           {signIn && (
             <>
               {" "}
@@ -155,7 +160,12 @@ export function DoneStep(props: { nav: SetupNav }) {
     packages: s.packages,
     tools: s.connected,
   };
-  const kinds = runningKinds(s.setup, s.results, s.packages);
+  const serving = runningKinds(s.setup, s.results, s.packages)
+    .map((kind) => ({
+      kind,
+      count: s.accounts.filter((a) => a.extension === kind.id && canServe(a, s.running)).length,
+    }))
+    .filter(({ count }) => count > 0);
   const working = s.accounts.some((a) => canServe(a, s.running));
   const left = stepsFor(s.setup).filter(
     (step): step is Exclude<StepId, "found" | "done"> =>
@@ -176,23 +186,17 @@ export function DoneStep(props: { nav: SetupNav }) {
     >
       <section class="setup-summary" aria-label={t("accounts")}>
         <h3>{t("accounts")}</h3>
-        {kinds.length === 0 || s.accounts.length === 0 ? (
+        {serving.length === 0 ? (
           <p class="setup-quiet">{t("noAccounts")}</p>
         ) : (
           <ul class="setup-summary-list">
-            {kinds.map((kind) => {
-              const count = s.accounts.filter(
-                (a) => a.extension === kind.id && canServe(a, s.running),
-              ).length;
-              if (count === 0) return null;
-              return (
-                <li key={kind.id}>
-                  <ProviderMark extension={kind.id} size="small" />
-                  <span>{kind.title ?? providerName(kind.id)}</span>
-                  <span class="setup-quiet">{t("pool", { count })}</span>
-                </li>
-              );
-            })}
+            {serving.map(({ kind, count }) => (
+              <li key={kind.id}>
+                <ProviderMark extension={kind.id} size="small" />
+                <span>{kind.title ?? providerName(kind.id)}</span>
+                <span class="setup-quiet">{t("pool", { count })}</span>
+              </li>
+            ))}
           </ul>
         )}
       </section>

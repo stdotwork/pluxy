@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { ImportReport, SetupImport, SwitchReport } from "../kit/api";
+import { FocusedContext } from "../kit/focus";
 import type { Reply } from "../kit/host";
 import { SetupPage } from "../kit/pages/setup";
 import { across, addressWords, localTime, needCounts, panelAt, servesPage } from "../kit/pages/setupImport";
@@ -777,19 +778,80 @@ test("a 401 during a preview or a run signs out instead of showing a message", a
   expect(w.signedOut.times).toBe(1);
 });
 
-test("with privacy on, account names in the steps are masked", async () => {
-  const w = switching(SWITCHED, () => ({ status: 200, body: backPlan(true) }));
+test("with privacy on, the names in the list of every setting are masked, and shown with it off", async () => {
+  const names = ["claude-a", "claude-b", "qwen-a"];
+  const every = async (privacy: boolean) => {
+    const w = switching(CPA, (_, dry) => ({ status: 200, body: plan(dry) }));
+    const m = await w.mount(
+      <PrivacyContext.Provider value={privacyMasks(privacy)}>
+        <SetupPage />
+      </PrivacyContext.Provider>,
+    );
+    await openSwitch(m.root);
+    await pickSwitch(m);
+    const list = must(withPart(step(m.root), "setup-switch-every")[0]).textContent;
+    restoreDom();
+    Object.defineProperty(globalThis, "location", { configurable: true, value: place });
+    return list;
+  };
+  const open = await every(false);
+  expect(open).toContain("Sign-in file");
+  for (const name of names) expect(open).toContain(name);
+  const hidden = await every(true);
+  expect(hidden).toContain("Sign-in file");
+  for (const name of names) expect(hidden).not.toContain(name);
+});
+
+const railButtons = (root: Root) => all(must(withPart(root, "setup-rail")[0]), "button");
+
+test("while pluxy is asked for the switch preview or runs the switch, the rail and Finish later are off; after the reply they work", async () => {
+  let release: (() => void) | undefined;
+  let hold = true;
+  let ran = false;
+  const w = switching(CPA, async (_, dry) => {
+    if (hold) {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    }
+    if (!dry) {
+      ran = true;
+      w.state.setup.found.imports = [SWITCHED];
+    }
+    return { status: 200, body: plan(dry) };
+  });
   const m = await w.mount(
-    <PrivacyContext.Provider value={privacyMasks(true)}>
+    <FocusedContext.Provider value={true}>
       <SetupPage />
-    </PrivacyContext.Provider>,
+    </FocusedContext.Provider>,
   );
   await openSwitch(m.root);
-  await press(buttonIn(step(m.root), "Switch back"));
-  expect(step(m.root).textContent).toContain(
-    "Turn off 1 account in pluxy that shares a sign-in with CLIProxyAPI",
-  );
-  expect(step(m.root).textContent).not.toContain("claude-work");
+  expect(railButtons(m.root).every((b) => !b.disabled)).toBe(true);
+  const asking = tick(radio(m.root, "switch"), true);
+  await flush();
+  expect(state(m.root)).toBe("asking");
+  expect(railButtons(m.root).length).toBeGreaterThan(1);
+  expect(railButtons(m.root).every((b) => b.disabled)).toBe(true);
+  expect(buttonIn(m.root, "Finish later").disabled).toBe(true);
+  release?.();
+  await asking;
+  await flush();
+  expect(state(m.root)).toBe("preview");
+  expect(railButtons(m.root).every((b) => !b.disabled)).toBe(true);
+  expect(buttonIn(m.root, "Finish later").disabled).toBe(false);
+  const running = press(buttonIn(foot(m.root), "Switch now"));
+  await flush();
+  expect(state(m.root)).toBe("running");
+  expect(railButtons(m.root).every((b) => b.disabled)).toBe(true);
+  expect(buttonIn(m.root, "Finish later").disabled).toBe(true);
+  hold = false;
+  release?.();
+  await running;
+  await flush();
+  expect(ran).toBe(true);
+  expect(state(m.root)).toBe("done");
+  expect(railButtons(m.root).every((b) => !b.disabled)).toBe(true);
+  expect(buttonIn(m.root, "Finish later").disabled).toBe(false);
 });
 
 test("addresses read as people say them, and the page link follows the page's own scheme and host", () => {

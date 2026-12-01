@@ -3,7 +3,7 @@ import { createContext } from "preact";
 import { useContext, useEffect, useRef } from "preact/hooks";
 import type { Account, Package, Setup, SetupClient } from "../api";
 import { strings } from "../strings";
-import { Button, type Loaded } from "../ui";
+import { Button } from "../ui";
 import type { Choices, Results, StepId } from "./setup.helpers";
 import type { ToolsState } from "./tools";
 
@@ -37,9 +37,9 @@ export interface SetupState {
   added?: string;
   setAdded: (id?: string) => void;
   reload(): void;
-  reloadAccounts(): void;
-  packagesLoad: Loaded<{ packages: Package[] }>;
   finishing: boolean;
+  switchBusy: boolean;
+  setSwitchBusy: (busy: boolean) => void;
 }
 
 export const SetupStateContext = createContext<SetupState | null>(null);
@@ -95,5 +95,3 @@ export function StepScreen(props: {
     </section>
   );
 }
-
-export const continueWord = () => t("continue");

@@ -7,7 +7,6 @@ import type {
   SetupClient,
   SetupImport,
   SetupPick,
-  SetupSignIn,
 } from "../api";
 import type { Reply } from "../host";
 import { accountCondition } from "../parts";
@@ -44,12 +43,9 @@ export function providerPicks(setup: Setup): SetupPick[] {
   return setup.picks.filter((pick) => pick.kind === "provider");
 }
 
-export function kindGroups(
-  setup: Setup,
-  needed: ReadonlySet<string> = new Set(),
-): { found: SetupPick[]; main: SetupPick[]; more: SetupPick[] } {
+export function kindGroups(setup: Setup): { found: SetupPick[]; main: SetupPick[]; more: SetupPick[] } {
   const picks = providerPicks(setup);
-  const found = picks.filter((pick) => pick.suggested || needed.has(pick.id));
+  const found = picks.filter((pick) => pick.suggested);
   const shown = new Set(found.map((pick) => pick.id));
   const main = MAIN_KINDS.flatMap((kind) =>
     picks.filter((pick) => pick.id === kind.id && !shown.has(pick.id)),
@@ -58,8 +54,8 @@ export function kindGroups(
   return { found, main, more: picks.filter((pick) => !shown.has(pick.id)) };
 }
 
-export function orderedKinds(setup: Setup, needed?: ReadonlySet<string>): SetupPick[] {
-  const { found, main, more } = kindGroups(setup, needed);
+export function orderedKinds(setup: Setup): SetupPick[] {
+  const { found, main, more } = kindGroups(setup);
   return [...found, ...main, ...more];
 }
 
@@ -69,12 +65,6 @@ export function isInstalled(pick: SetupPick, results: Results): boolean {
 
 export function isTicked(pick: SetupPick, choices: Choices, results: Results): boolean {
   return !isInstalled(pick, results) && (choices[pick.id] ?? pick.suggested);
-}
-
-export function toInstall(setup: Setup, choices: Choices, results: Results): string[] {
-  return providerPicks(setup)
-    .filter((pick) => isTicked(pick, choices, results))
-    .map((pick) => pick.id);
 }
 
 export function withResults(results: Results, reply: SetupApplyResult[]): Results {
@@ -145,12 +135,11 @@ export function runningKinds(
   setup: Setup,
   results: Results,
   packages: Package[] = [],
-  needed?: ReadonlySet<string>,
 ): { id: string; title?: string; phrase?: string; account?: string }[] {
   const picked = new Set(setup.picks.map((pick) => pick.id));
   const statuses = new Map(pickStatuses(setup, results, packages).map((s) => [s.pick.id, s.status]));
   return [
-    ...orderedKinds(setup, needed)
+    ...orderedKinds(setup)
       .filter((pick) => statuses.get(pick.id)?.state === "running")
       .map((pick) => ({
         id: pick.id,
@@ -164,11 +153,6 @@ export function runningKinds(
 
 export function hasProvider(setup: Setup, results: Results, packages: Package[] = []): boolean {
   return runningKinds(setup, results, packages).length > 0;
-}
-
-export function signInsToName(setup: Setup, running: { id: string }[]): SetupSignIn[] {
-  const ids = new Set(running.map((kind) => kind.id));
-  return setup.found.sign_ins.filter((signIn) => ids.has(signIn.provider));
 }
 
 export function connectedTools(setup: Setup | undefined, extra: SetupClient[] = []): SetupClient[] {
@@ -279,10 +263,8 @@ export function resumeStep(facts: SetupFacts): StepId {
   const steps = stepsFor(facts.setup).filter((s) => s !== "found" && s !== "done");
   const touched = steps.some((s) => stepDone(s, facts) || stepSkipped(s, facts.setup));
   if (!touched) return "found";
-  const open = steps.find((s) => !stepDone(s, facts) && !stepSkipped(s, facts.setup));
-  if (open) return open;
-  if (facts.setup.first_run) return "done";
-  return steps.find((s) => !stepDone(s, facts)) ?? "found";
+  if (!facts.setup.first_run) return steps.find((s) => !stepDone(s, facts)) ?? "found";
+  return steps.find((s) => !stepDone(s, facts) && !stepSkipped(s, facts.setup)) ?? "done";
 }
 
 const INSTALL_ORDER = [

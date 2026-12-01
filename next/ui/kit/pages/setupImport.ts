@@ -12,7 +12,6 @@ const t = strings("setupImport", {
     "This pluxy keeps its settings in a file called config.yaml, which copying cannot change. Nothing changed.",
   "refused.404": "This pluxy is too old to copy from here.",
   "refused.0.preview": "pluxy did not answer, so nothing was read or changed.",
-  "refused.0.run": "pluxy did not answer, so it is not known whether the copy ran. Press Refresh to see.",
   refusedOther: "pluxy could not copy the setup: {message}.",
   "lost.preview": "pluxy did not answer, so nothing changed.",
   "refused.old": "This pluxy is too old to switch from here. Only copying still works.",
@@ -30,14 +29,13 @@ export function authDir(found: SetupImport): string | undefined {
 export interface Refusal {
   status: number;
   message: string;
-  preview: boolean;
 }
 
 export function refusalWords(r: Refusal): string {
   const message = r.message.replace(/\.$/, "");
   switch (r.status) {
     case 0:
-      return t(r.preview ? "refused.0.preview" : "refused.0.run");
+      return t("refused.0.preview");
     case 400:
       return t("refused.400", { message });
     case 404:
@@ -130,7 +128,7 @@ const MADE_AS = /^(\S+) (accounts?) (.+)$/;
 const CLIENT_KEYS_AS = /^(\d+) client keys?$/;
 const API_KEY_ENTRY = /^(?:api-keys\.[\w-]+|[\w-]+-api-key|openai-compatibility)\[\d+\]/;
 
-export type RowKind = "sign-in" | "api-key" | "client-keys" | "setting";
+type RowKind = "sign-in" | "api-key" | "client-keys" | "setting";
 
 export function rowKind(row: ImportRow): RowKind {
   if (row.what === "auth file") return "sign-in";
@@ -139,7 +137,7 @@ export function rowKind(row: ImportRow): RowKind {
   return "setting";
 }
 
-export function madeAs(row: ImportRow): { provider: string; count: number } | undefined {
+function madeAs(row: ImportRow): { provider: string; count: number } | undefined {
   const m = MADE_AS.exec(row.as ?? "");
   if (!m?.[1] || !m[3]) return undefined;
   return { provider: m[1], count: m[3].split(", ").length };
@@ -150,7 +148,7 @@ export function asWords(as: string): string {
   return m?.[1] && m[2] && m[3] ? `${providerName(m[1])} ${m[2]} ${m[3]}` : as;
 }
 
-export type Tally = [provider: string, count: number][];
+type Tally = [provider: string, count: number][];
 
 export interface Across {
   signIns: Tally;
@@ -187,7 +185,7 @@ export function across(report: ImportReport): Across {
   return out;
 }
 
-export interface NeedCounts {
+interface NeedCounts {
   signIns: number;
   apiKeys: number;
   total: number;

@@ -192,6 +192,23 @@ test("On this computer starts again after a refusal, and clears the reason while
   expect(m.text()).toContain("Setting up pluxy on this computer…");
 });
 
+test("opening On another computer after a refused start shows that form's own message, not the start's", async () => {
+  const m = await mount(<FirstLaunch connection={view()} onChange={noop} />, {
+    connection_set: () => Promise.reject("the app is quitting"),
+    key_entry: (): KeyEntryResult => ({ status: "wrong_key", connection: view() }),
+  });
+  await m.click("On this computer");
+  expect(m.text()).toContain("The app is quitting.");
+  await m.click("On another computer");
+  expect(m.text()).not.toContain("The app is quitting.");
+  await m.input("Address", "https://pluxy.example");
+  await m.submit();
+  expect(m.text()).toContain("That pluxy refused the key. Check it and try again.");
+  expect(m.text()).not.toContain("The app is quitting.");
+  await m.click("On another computer");
+  expect(m.text()).not.toContain("The app is quitting.");
+});
+
 test("the address decides the mode the native side holds it to, and anything it would refuse is refused first", () => {
   const kind = (text: string, file?: string) => {
     const k = addressKind(text, file);
