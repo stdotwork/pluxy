@@ -162,13 +162,15 @@ func TestQuotaReadsUsage(t *testing.T) {
 		resets    int64
 		window    int64
 		feature   bool
+		models    []string
 	}
+	spark := []string{"gpt-5.3-codex-spark"}
 	wants := []want{
-		{"five_hour", "5-hour limit", pct(42), 1794268800, 18000, false},
-		{"weekly", "Weekly limit", pct(7.5), 1794668800, 604800, false},
-		{"code_review_weekly", "Code review weekly limit", pct(0), 1794768800, 604800, true},
-		{"gpt_5_3_codex_spark_five_hour", "GPT-5.3-Codex-Spark 5-hour limit", pct(10), 1794260000, 18000, true},
-		{"gpt_5_3_codex_spark_weekly", "GPT-5.3-Codex-Spark weekly limit", pct(3), 1794270000, 604800, true},
+		{"five_hour", "5-hour limit", pct(42), 1794268800, 18000, false, nil},
+		{"weekly", "Weekly limit", pct(7.5), 1794668800, 604800, false, nil},
+		{"code_review_weekly", "Code review weekly limit", pct(0), 1794768800, 604800, true, nil},
+		{"gpt_5_3_codex_spark_five_hour", "GPT-5.3-Codex-Spark 5-hour limit", pct(10), 1794260000, 18000, false, spark},
+		{"gpt_5_3_codex_spark_weekly", "GPT-5.3-Codex-Spark weekly limit", pct(3), 1794270000, 604800, false, spark},
 	}
 	if len(q.Limits) != len(wants)+1 {
 		t.Fatalf("limits = %+v, want %d windows and the credit balance", q.Limits, len(wants))
@@ -176,7 +178,7 @@ func TestQuotaReadsUsage(t *testing.T) {
 	for i, w := range wants {
 		l := q.Limits[i]
 		if l.ID != w.id || l.Label != w.label || l.UsedPercent == nil || *l.UsedPercent != *w.used || l.ResetsAt != w.resets || l.WindowSeconds != w.window ||
-			l.Feature != w.feature || len(l.Models) != 0 {
+			l.Feature != w.feature || !slices.Equal(l.Models, w.models) {
 			t.Errorf("limits[%d] = %+v, want %+v", i, l, w)
 		}
 	}
@@ -339,10 +341,18 @@ func TestAnAdditionalLimitNamedAfterAModelHoldsOnlyThatModel(t *testing.T) {
 	u := usagePayload{Additional: []extraRate{
 		{LimitName: "GPT-6.1-Terra", RateLimit: window(1794260000)},
 		{LimitName: "Something else", RateLimit: window(1794270000)},
+		{LimitName: "GPT-6.1-Codex-Spark", MeteredFeature: "codex_bengalfox", RateLimit: window(1794280000)},
+		{MeteredFeature: "codex_bengalfox", RateLimit: window(1794290000)},
 	}}
 	limits := u.limits(time.Unix(1794000000, 0))
-	if len(limits) != 2 {
-		t.Fatalf("limits = %+v, want two", limits)
+	if len(limits) != 4 {
+		t.Fatalf("limits = %+v, want four", limits)
+	}
+	if l := limits[2]; l.Feature || !slices.Equal(l.Models, []string{"gpt-6.1-codex-spark"}) {
+		t.Errorf("a limit named like a model the plan list lacks = %+v, want it held to that model's ID", l)
+	}
+	if l := limits[3]; !l.Feature || len(l.Models) != 0 {
+		t.Errorf("a limit with only a metered feature = %+v, want a feature limit for no model", l)
 	}
 	if l := limits[0]; l.Feature || !slices.Equal(l.Models, []string{"gpt-6.1-terra"}) {
 		t.Errorf("the model's own limit = %+v, want it held to gpt-6.1-terra and not a feature", l)

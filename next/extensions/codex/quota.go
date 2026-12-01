@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -286,7 +287,7 @@ func (u *usagePayload) limits(now time.Time) []protocol.QuotaLimit {
 		if name == "" {
 			name = "Additional"
 		}
-		models := modelsNamed(name)
+		models := modelsNamed(name, strings.TrimSpace(x.LimitName) != "")
 		group(x.RateLimit, prefix+"_", [3]string{name + " 5-hour limit", name + " weekly limit", name + " monthly limit"}, len(models) == 0, models)
 	}
 	if c := u.Credits; c != nil {
@@ -334,7 +335,7 @@ func unixSeconds(v float64) int64 {
 
 func clampPercent(v float64) float64 { return math.Min(100, math.Max(0, v)) }
 
-func modelsNamed(name string) []string {
+func modelsNamed(name string, isLimitName bool) []string {
 	var out []string
 	for _, list := range planModels {
 		for _, m := range list {
@@ -342,6 +343,9 @@ func modelsNamed(name string) []string {
 				out = append(out, m.ID)
 			}
 		}
+	}
+	if len(out) == 0 && isLimitName && !strings.ContainsFunc(name, unicode.IsSpace) {
+		return []string{strings.ToLower(name)}
 	}
 	slices.Sort(out)
 	return out
