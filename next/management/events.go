@@ -8,6 +8,7 @@ import (
 const (
 	EventReady          = "ready"
 	EventPackageChanged = "package.changed"
+	EventPackageLog     = "package.log"
 )
 
 const PackageNotInstalled = "not_installed"
@@ -18,6 +19,12 @@ type Event struct {
 	At   time.Time       `json:"at"`
 	Lost uint64          `json:"lost,omitempty"`
 	Data json.RawMessage `json:"data,omitempty"`
+}
+
+type PackageLog struct {
+	ID      string `json:"id"`
+	Version string `json:"version"`
+	Line    string `json:"line"`
 }
 
 type PackageChanged struct {

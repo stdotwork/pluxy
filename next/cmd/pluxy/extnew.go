@@ -1,0 +1,241 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"text/template"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/buildinfo"
+	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/private"
+	"github.com/stdotwork/pluxy/next/protocol"
+)
+
+//go:embed newpackage
+var newPackageFiles embed.FS
+
+const sdkModule = "github.com/stdotwork/pluxy/next"
+
+type newKind struct {
+	name     string
+	goModule bool
+	next     func(p newPackage) []string
+}
+
+var newKinds = []newKind{
+	{name: host.KindProvider, goModule: true, next: func(p newPackage) []string {
+		return []string{
+			fmt.Sprintf("To send it requests, give it an account in core's config, \"extensions\": {%q: {\"accounts\": [{\"id\": %q}]}}, and ask for the model %s.", p.ID, p.Name, p.Model),
+			"go test runs pluxy's conformance kit on it.",
+		}
+	}},
+	{name: host.KindTheme, next: func(p newPackage) []string {
+		return []string{fmt.Sprintf("Then pluxy theme set %s/%s uses its theme.", p.ID, p.Theme)}
+	}},
+}
+
+func newKindNames() []string {
+	names := make([]string, len(newKinds))
+	for i, k := range newKinds {
+		names[i] = k.name
+	}
+	return names
+}
+
+type newPackage struct {
+	ID, Name, Title, Summary string
+	Model, Reply             string
+	Theme, ThemeID           string
+	Protocol                 int
+	Programs                 string
+	Module, GoVersion        string
+	SDKVersion, Replace      string
+}
+
+var notInID = regexp.MustCompile(`[^a-z0-9.-]+`)
+
+func defaultPackageID(dir string) string {
+	name := notInID.ReplaceAllString(strings.ToLower(filepath.Base(dir)), "-")
+	name = strings.TrimLeft(name, ".-")
+	if name == "" {
+		name = "package"
+	}
+	return "local/" + name
+}
+
+func runExtNew(x *invocation) error {
+	i := slices.IndexFunc(newKinds, func(k newKind) bool { return k.name == x.opts.kind })
+	if i < 0 {
+		return usageError{fmt.Sprintf("--kind must be one of: %s", strings.Join(newKindNames(), ", "))}
+	}
+	kind := newKinds[i]
+	dir := x.args[0]
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return err
+	}
+	if entries, err := os.ReadDir(abs); err == nil && len(entries) > 0 {
+		return usageError{fmt.Sprintf("%s is not empty: pluxy ext new writes only into a new or empty folder", dir)}
+	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	id := x.opts.id
+	if id == "" {
+		id = defaultPackageID(abs)
+	} else if !host.ValidID(id) {
+		return usageError{fmt.Sprintf("--id %q is not a package ID: write publisher/name in lower-case letters, digits, '-' and '.'", id)}
+	}
+	p := packageData(id)
+	if kind.goModule {
+		if err := p.useSDK(x.opts.sdk); err != nil {
+			return err
+		}
+	}
+	if err := writePackage(kind, p, abs); err != nil {
+		return err
+	}
+	x.printf("Wrote the %s package %s into %s.\n", kind.name, p.ID, dir)
+	if kind.goModule {
+		if err := tidy(x.ctx, abs); err != nil {
+			x.eprintf("pluxy: %v\n", err)
+			x.eprintf("pluxy: run go mod tidy in %s once Go can reach %s, or remove the folder and run pluxy ext new again with --sdk <pluxy's next folder>\n", dir, sdkModule)
+		}
+	}
+	x.printf("Next:\n  cd %s\n  pluxy ext dev .\n", quoteArg(dir))
+	for _, line := range kind.next(p) {
+		x.printf("%s\n", line)
+	}
+	return nil
+}
+
+func packageData(id string) newPackage {
+	publisher, name, _ := strings.Cut(id, "/")
+	theme := strings.Trim(notInID.ReplaceAllString(strings.ReplaceAll(name, ".", "-"), "-"), "-")
+	if theme == "" {
+		theme = "theme"
+	}
+	title := strings.ToUpper(name[:1]) + strings.ReplaceAll(name[1:], "-", " ")
+	p := newPackage{ID: id, Name: name, Title: title, Theme: theme, ThemeID: publisher + "/" + theme,
+		Model: name + "-model", Reply: "Hello from " + id + ".", Protocol: protocol.Version, Module: id, GoVersion: goVersion()}
+	p.Summary = fmt.Sprintf("Answers %s with a fixed reply.", p.Model)
+	programs := map[string]string{}
+	for _, platform := range append([]string{runtime.GOOS + "/" + runtime.GOARCH}, "linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64", "windows/amd64", "windows/arm64") {
+		prog := "bin/" + name
+		if strings.HasPrefix(platform, "windows/") {
+			prog += ".exe"
+		}
+		programs[platform] = prog
+	}
+	b, _ := json.MarshalIndent(programs, "  ", "  ")
+	p.Programs = string(b)
+	return p
+}
+
+func goVersion() string {
+	v := strings.TrimPrefix(runtime.Version(), "go")
+	if i := strings.IndexAny(v, " -"); i >= 0 {
+		v = v[:i]
+	}
+	if !regexp.MustCompile(`^1\.\d+(\.\d+)?$`).MatchString(v) {
+		return "1.26"
+	}
+	return v
+}
+
+func (p *newPackage) useSDK(sdk string) error {
+	if sdk == "" {
+		_, commit, date := buildinfo.Get()
+		v, ok := pseudoVersion(commit, date)
+		if !ok {
+			return usageError{"this pluxy does not know the commit it was built from, so it cannot name the SDK version to build against: pass --sdk <pluxy's next folder>"}
+		}
+		p.SDKVersion = v
+		return nil
+	}
+	abs, err := filepath.Abs(sdk)
+	if err != nil {
+		return err
+	}
+	b, err := os.ReadFile(filepath.Join(abs, "go.mod"))
+	if err != nil || !bytes.HasPrefix(bytes.TrimSpace(b), []byte("module "+sdkModule+"\n")) {
+		return usageError{fmt.Sprintf("--sdk %s is not pluxy's next folder: it has no go.mod for %s", sdk, sdkModule)}
+	}
+	p.SDKVersion = "v0.0.0-00010101000000-000000000000"
+	p.Replace = abs
+	if strings.ContainsAny(abs, " \t\"\\") {
+		p.Replace = strconv.Quote(abs)
+	}
+	return nil
+}
+
+var commitPattern = regexp.MustCompile(`^[0-9a-f]{12,}$`)
+
+func pseudoVersion(commit, date string) (string, bool) {
+	at, err := time.Parse(time.RFC3339, date)
+	if err != nil || !commitPattern.MatchString(commit) {
+		return "", false
+	}
+	return "v0.0.0-" + at.UTC().Format("20060102150405") + "-" + commit[:12], true
+}
+
+func writePackage(kind newKind, p newPackage, dir string) error {
+	root := path.Join("newpackage", kind.name)
+	funcs := template.FuncMap{"json": func(s string) (string, error) {
+		b, err := json.Marshal(s)
+		return string(b), err
+	}}
+	return fs.WalkDir(newPackageFiles, root, func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel := strings.TrimSuffix(strings.TrimPrefix(name, root+"/"), ".tmpl")
+		rel = strings.ReplaceAll(rel, "THEME", p.Theme)
+		if rel == "gitignore" {
+			rel = ".gitignore"
+		}
+		src, err := newPackageFiles.ReadFile(name)
+		if err != nil {
+			return err
+		}
+		t, err := template.New(rel).Funcs(funcs).Option("missingkey=error").Parse(string(src))
+		if err != nil {
+			return err
+		}
+		var out bytes.Buffer
+		if err := t.Execute(&out, p); err != nil {
+			return err
+		}
+		dst := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return err
+		}
+		return private.WritePath(dst, out.Bytes(), private.WriteOptions{Mode: 0o644})
+	})
+}
+
+func tidy(ctx context.Context, dir string) error {
+	if _, err := exec.LookPath("go"); err != nil {
+		return errors.New("go is not on PATH, so the provider's go.sum was not written")
+	}
+	cmd := exec.CommandContext(ctx, "go", "mod", "tidy")
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("go mod tidy failed: %v\n%s", err, bytes.TrimSpace(out))
+	}
+	return nil
+}

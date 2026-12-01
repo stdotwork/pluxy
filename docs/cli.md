@@ -68,6 +68,7 @@ core after running requests finish (at most 10 seconds).
 | `-watch-interval <duration>` | How often to look for config file changes (default `1s`; `0` does not watch). |
 | `-bundled <index.json>` | The index of the registry of bundled packages (default: `bundled/index.json` beside the program, when it exists). |
 | `-listen-fd <n>` | Serve on the listening TCP socket inherited at this file descriptor instead of binding `listen`; for a program that starts core and keeps the socket. |
+| `-ext <source>` | Try a package for this run of core, as `pluxy ext try` does: once core listens, it installs the package as a trial and enables it, without asking, since typing the flag is the consent. `<source>` is any source `pluxy ext install` takes; after a registry URL, put the package's ID after a space, as in `-ext 'https://example.com/index.json acme/themes'`. May be repeated. A package that fails to install is logged, and core keeps running. |
 | `-version` | Print the build's version, commit and build date, then exit. |
 
 ### `pluxy init`
@@ -383,7 +384,7 @@ Ask providers for their model lists again now.
 
 Installed extension packages and their state: each package's ID, version, title, kinds (what it
 adds, such as `provider` or `theme`, with the number of each contribution, as in `theme (2)`),
-whether it is enabled, its state, its trust and the source it came from, such as `registry bundled`,
+whether it is enabled, its state (with `(on trial until core stops)` for a [trial](#pluxy-ext-try-source-id)), its trust and the source it came from, such as `registry bundled`,
 `github:acme/pluxy-alerts@v0.3.0` or `folder /home/you/my-extension`. Trust is `Verified by <key>`
 (a key core trusts signed its registry's index), `Comes with pluxy` (from the registry this build
 shipped with), `Unverified`, or `Revoked`, with why in `STATE`.
@@ -427,6 +428,69 @@ one, `pluxy` shows what it is, what it asks for and what an unverified program c
 `Install it? [y/N]`. When standard input is not a terminal it shows the same and exits 6 unless
 `--unverified` is given; with `--json` it prints core's refusal, whose `gate` holds the same
 details.
+
+### `pluxy ext try <source> [id]`
+
+Install a package for this run of core only: it is enabled and runs like an installed package, but
+it is gone when core stops, unless `pluxy ext keep` keeps it. It takes the same sources and flags as
+`pluxy ext install`, and asks the same way before trying an unverified package (`Try it until core
+stops? [y/N]`). It prints that the trial lasts until core stops and that `pluxy ext keep <id>` keeps
+it. Core refuses (exit 6) to try a package whose ID is installed already.
+
+| Flag | What it does |
+| --- | --- |
+| `--registry <value>` | the registry to install from (default: the first that has it) |
+| `--replace` | replace the package when it is installed from another source, or with other files at the same version |
+| `--unverified` | install it even when no key core trusts vouches for it, without asking (it runs as you and can read pluxy's keys and every account's sign-in) |
+| `--version <value>` | the release to install (default: the newest this core can run) |
+
+### `pluxy ext keep <id>`
+
+Keep a package on trial: core copies it out of its trial folder and records it, so it stays
+installed when core stops. A package that is not on trial stays as it is.
+
+### `pluxy ext search <words>...`
+
+Search every configured registry for packages whose ID, publisher (the part before `/`), title or
+summary holds every word, ignoring case. It prints the same columns as `pluxy ext available`, says on
+standard error which registries could not be read, and exits 5 when nothing matches.
+
+| Flag | What it does |
+| --- | --- |
+| `--kind <value>` | only packages that add this kind, such as `provider` or `theme` |
+
+### `pluxy ext new <folder>`
+
+Write a new package into `<folder>`, which must be empty or not exist yet, and print the next steps.
+It needs no core. `--kind` says what the package adds:
+
+- `provider`: a Go module with `pluxy-extension.json` (programs under `bin/` for this platform and
+  the other common ones, the protocol this core speaks), `main.go` (a provider on pluxy's SDK that
+  answers its one model, `<name>-model`, with a fixed reply and calls no upstream) and `main_test.go`
+  (pluxy's conformance kit; `go test` runs it). Its `go.mod` requires pluxy's SDK at the commit this
+  `pluxy` was built from; with `--sdk`, or when the build does not know its commit, it builds against
+  a pluxy checkout instead (without `--sdk` it then refuses, exit 2). It then runs `go mod tidy`; when
+  that fails, it says why and how to go on, and the files stay.
+- `theme`: a package with one theme, `themes/<name>.json`, that installs as it is.
+
+| Flag | What it does |
+| --- | --- |
+| `--id <value>` | the package's ID, publisher/name (default: `local/` and the folder's name, in lower case) |
+| `--kind <value>` | what the package adds: `provider` or `theme` |
+| `--sdk <value>` | pluxy's `next` folder, for a provider to build against instead of this build's commit |
+
+### `pluxy ext dev <folder>`
+
+Try a package folder in a core on this machine and reload it each time a file in it changes, the
+loop for working on a package. It builds the folder first when it has a `go.mod` (`go build`, to the
+manifest's program for this platform), installs it as a trial from the folder, and then looks for
+changes every quarter second, leaving out `.git`, the built program and editor temporary files. A
+change, once the files have been still for 300 ms, rebuilds and reinstalls only that package: other
+packages keep running. A failed build prints the compiler's output, and the copy installed before
+keeps running. The package's log lines (its stderr) are printed as they come, and standard error says
+when it reloads and when its program fails. Ctrl-C (or `SIGTERM`) removes the trial and exits 0; a
+trial kept meanwhile with `pluxy ext keep` stays. A core on another machine cannot read the folder:
+the command says so, and `pluxy ext try <file>` with a package file from `pluxy-pack` works there.
 
 ### `pluxy ext keys`
 
