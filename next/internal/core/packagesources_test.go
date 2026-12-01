@@ -98,7 +98,7 @@ func TestLocalSourcesOnlyFromThisMachine(t *testing.T) {
 	if rec.Code == http.StatusForbidden {
 		t.Errorf("an https registry URL from another machine: %d %s, want it tried", rec.Code, rec.Body)
 	}
-	rec = manageFrom(h, remote, http.MethodPost, "/packages/upload?enable=true", themeArchive(t))
+	rec = manageFrom(h, remote, http.MethodPost, "/packages/upload?enable=true&allow_unverified=true", themeArchive(t))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("upload from another machine: %d %s", rec.Code, rec.Body)
 	}
@@ -110,11 +110,11 @@ func TestLocalSourcesOnlyFromThisMachine(t *testing.T) {
 		t.Errorf("uploaded package = %+v", p)
 	}
 
-	rec = manageFrom(h, local, http.MethodPost, "/packages", installBody(t, map[string]any{"source": map[string]any{"kind": "folder", "path": folder}, "enable": true}))
+	rec = manageFrom(h, local, http.MethodPost, "/packages", installBody(t, map[string]any{"source": map[string]any{"kind": "folder", "path": folder}, "enable": true, "allow_unverified": true}))
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "installed from an uploaded package file") {
 		t.Errorf("a folder over an uploaded package: %d %s, want 409 naming the other source", rec.Code, rec.Body)
 	}
-	rec = manageFrom(h, local, http.MethodPost, "/packages", installBody(t, map[string]any{"source": map[string]any{"kind": "folder", "path": folder}, "enable": true, "replace": true}))
+	rec = manageFrom(h, local, http.MethodPost, "/packages", installBody(t, map[string]any{"source": map[string]any{"kind": "folder", "path": folder}, "enable": true, "replace": true, "allow_unverified": true}))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("a folder replacing an uploaded package, from this machine: %d %s", rec.Code, rec.Body)
 	}

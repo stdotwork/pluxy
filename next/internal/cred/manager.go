@@ -164,7 +164,7 @@ func (m *Manager) Accounts() []route.Account {
 	for _, r := range m.store.List() {
 		if r.Usable() {
 			a := r.Account
-			a.ID, a.Credential, a.Managed, a.Extension = r.ID, nil, true, r.Extension
+			a.ID, a.Credential, a.Managed, a.Kind, a.Extension = r.ID, nil, true, r.Credential.Kind, r.Extension
 			out = append(out, a)
 		}
 	}
@@ -201,7 +201,7 @@ func (m *Manager) renewalFor(r Record) *renewal {
 }
 
 func (m *Manager) Refreshable(r Record) bool {
-	if r.Credential.Kind == protocol.CredentialAPIKey {
+	if r.Credential.Kind == protocol.CredentialAPIKey || tokenOnly(r.Credential) {
 		return false
 	}
 	p := m.provs.Provider(r.Extension)
@@ -320,6 +320,11 @@ func renewAt(c protocol.Credential) int64 {
 		return c.ExpiresAt - int64(refreshLead/time.Second)
 	}
 	return 0
+}
+
+func tokenOnly(c protocol.Credential) bool {
+	return c.Kind == protocol.CredentialOAuth && c.AccessToken != "" && c.RefreshToken == "" &&
+		(len(c.Data) == 0 || string(c.Data) == "null")
 }
 
 func keyless(c protocol.Credential) bool {

@@ -25,6 +25,11 @@ func WritePackage(w http.ResponseWriter, v management.Package, err error) {
 		WriteJSON(w, http.StatusOK, management.PackageReply{Package: v})
 		return
 	}
+	var gate *packages.UnverifiedError
+	if errors.As(err, &gate) {
+		WriteJSON(w, http.StatusConflict, management.GateReply{Error: map[string]string{"code": "unverified", "message": err.Error()}, Gate: gate.Gate})
+		return
+	}
 	code, kind := http.StatusInternalServerError, "internal"
 	switch {
 	case errors.Is(err, ErrInvalidInstall):

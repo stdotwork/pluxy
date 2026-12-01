@@ -1469,7 +1469,12 @@ func field(g, k tree, name string) any {
 
 func (x *translator) account(f family, g, k tree, id, path string) (map[string]any, error) {
 	key, _ := scalar(field(g, k, "api-key"), path)
-	a := map[string]any{"id": id, "credential": map[string]any{"kind": "api_key", "api_key": strings.TrimSpace(key)}}
+	key = strings.TrimSpace(key)
+	cred := map[string]any{"kind": "api_key", "api_key": key}
+	if f.extension == Claude && strings.Contains(key, "sk-ant-oat") {
+		cred = map[string]any{"kind": "oauth", "access_token": key}
+	}
+	a := map[string]any{"id": id, "credential": cred}
 	if p := field(g, k, "priority"); p != nil {
 		n, ok := value(p).(int)
 		if !ok {

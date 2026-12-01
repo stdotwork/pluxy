@@ -129,13 +129,16 @@ The theme's ID in pluxy is the package's ID and the file's name: `acme/themes/du
 From the `next` folder of the pluxy checkout:
 
 ```bash
-go run ./cmd/pluxy-pack -dir ~/my-packages -out ~/my-registry
+go run ./cmd/pluxy-pack -keygen ~/my-key
+go run ./cmd/pluxy-pack -dir ~/my-packages -out ~/my-registry -sign-key ~/my-key.key
 ```
 
-`-dir` packs every package folder in `~/my-packages`. A package with no program gets one archive
-for every platform, `acme-themes-1.0.0.tar.gz`, and the index, `~/my-registry/bundled/index.json`,
-lists it with the kind `theme`. If a pattern matches no file, or a theme file is not a JSON object,
-`pluxy-pack` stops and says which.
+`-keygen` makes your key pair once: `~/my-key.key`, the secret key (keep it private), and
+`~/my-key.pub`, the public key. `-dir` packs every package folder in `~/my-packages`. A package with
+no program gets one archive for every platform, `acme-themes-1.0.0.tar.gz`, and the index,
+`~/my-registry/bundled/index.json`, lists it with the kind `theme`. `-sign-key` signs the index,
+writing `index.json.sig` beside it. If a pattern matches no file, or a theme file is not a JSON
+object, `pluxy-pack` stops and says which.
 
 ### 3. Add the registry to core
 
@@ -149,15 +152,17 @@ Add the index to `packages.registries` in core's config file, with its absolute 
 }
 ```
 
-Core reloads its config when the file changes ([config.md](config.md#reloading)). Check that it
-sees the package:
+Core reloads its config when the file changes ([config.md](config.md#reloading)). Then tell core to
+trust your key, and check that it sees the package:
 
 ```bash
+pluxy ext keys add mine ~/my-key.pub
 pluxy ext available
 ```
 
-The list has `acme/themes` from the registry `mine`, with the title `Acme themes` and the kind
-`theme`.
+The list has `acme/themes` from the registry `mine`, with the title `Acme themes`, the kind
+`theme` and the trust `Verified by mine`. Without the key, or without `-sign-key`, it is
+`Unverified`, and `pluxy ext install` asks before installing it.
 
 ### 4. Install it and use a theme
 
@@ -167,7 +172,7 @@ pluxy theme list
 pluxy theme set acme/themes/dusk
 ```
 
-`pluxy ext install` replies `acme/themes 1.0.0 installed from registry mine: active`. `pluxy theme list` shows
+`pluxy ext install` replies `acme/themes 1.0.0 installed from registry mine: active, Verified by mine`. `pluxy theme list` shows
 `acme/themes/dusk` with the source `package`, and `pluxy ext list` shows the package with the kinds
 `theme (1)`. A package's themes are read only: `pluxy theme remove acme/themes/dusk` is refused.
 
@@ -374,6 +379,21 @@ pluxy ext install ./acme-themes-1.0.0.tar.gz                    # a package file
 A folder and a git repository are read on core's machine, so core takes them only from a `pluxy`
 (or another management client) on that machine. From another machine, pack the folder with
 `pluxy-pack -dir` and install the file.
+
+## Trust
+
+Every package has a trust tier ([protocol.md](protocol.md#trust-tiers)): **verified** when a key core
+trusts signed its registry's index, **comes with pluxy** when it is from the registry this build of
+pluxy shipped with, and **unverified** otherwise, which includes every git repository, folder and
+package file. An unverified package's program runs on your computer as you: it can read your files,
+including pluxy's management key and every account's sign-in. So core installs one only when the
+install says a person agreed: `pluxy ext install` shows what the package is and asks, or takes
+`--unverified`; the management API needs `allow_unverified`. Sign your own registries with your
+own key and trust it with `pluxy ext keys add` to have your packages show as verified.
+
+A registry can revoke a release by listing it under `revoked` in its index and signing it again
+(`pluxy-pack -sign <index.json> -sign-key <key>`). Core disables an installed copy of a revoked
+release the next time it reads that index, and `pluxy ext list` says why.
 
 A package installed from one source stays tied to it: installing the same ID from another source is
 refused until you remove the package or add `--replace`. Installing the same version again with
