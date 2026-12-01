@@ -252,3 +252,26 @@ func TestAnOldIgnitionThatIsOffKeepsAnInstalledKeepersWindowsOff(t *testing.T) {
 		})
 	}
 }
+
+func TestAMovedIgnitionTurnsChatWarmingOffOnlyInAKeeperItStarted(t *testing.T) {
+	for name, tc := range map[string]struct {
+		enabled bool
+		want    string
+	}{
+		"installed and on":  {enabled: true, want: ""},
+		"installed and off": {enabled: false, want: "false"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			k := newMovingKeeper(t, true, tc.enabled, nil)
+			k.writeIgnition(t, map[string]any{"enabled": true, "start_hour": 6})
+			k.c.moveSettings(context.Background())
+			if raw, left := k.ignition(t); left {
+				t.Fatalf("routing.ignition stays in the config: %s", raw)
+			}
+			got := k.settings(t)
+			if string(got["start_windows"]) != "true" || string(got["start_hour"]) != "6" || string(got["keep_chats_warm"]) != tc.want {
+				t.Fatalf("settings %s; want start_windows true, start_hour 6 and keep_chats_warm %q", mustJSON(t, got), tc.want)
+			}
+		})
+	}
+}
