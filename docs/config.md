@@ -251,7 +251,9 @@ and on each reload, it moves it:
   and logs that `pluxy ext install pluxy/cache-keeper` installs the package; the next load after
   that moves the key.
 
-A failure is logged and does not stop core; the key then stays in the config. `PATCH /settings`
+A failure is logged and does not stop core; the key then stays in the config. When the key changes
+while core moves it, core leaves it as it is now, logs that, and moves it on the next load; a
+package setting changed while core moved the key keeps its new value. `PATCH /settings`
 refuses `routing.ignition` ([management-api.md](management-api.md)).
 
 | `routing.ignition` key | Package setting |

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"reflect"
 	"strings"
 	"sync"
 
@@ -230,13 +231,10 @@ func (c *Core) moveSetting(ctx context.Context, m movedSetting, raw json.RawMess
 		return errors.New("it is not an object, so it is left as it is")
 	}
 	if !bytes.Equal(bytes.TrimSpace(old[m.on]), []byte("true")) {
-		if err := c.keepMovedOff(m); err != nil {
-			return err
-		}
 		if isYAML {
-			return nil
+			return c.keepMovedOff(m)
 		}
-		if err := c.dropMovedSetting(m); err != nil {
+		if err := c.dropMovedSetting(m, raw, func() error { return c.keepMovedOff(m) }); err != nil {
 			return err
 		}
 		log.Printf("config: %s was off, so it is removed from the config; %s now comes in package %s", m.key(), m.what, m.pkg)
@@ -251,7 +249,7 @@ func (c *Core) moveSetting(ctx context.Context, m movedSetting, raw json.RawMess
 			c.logMoveOnce(m, hash, "config: %s is not read: %s is set in the settings of package %s", m.key(), m.what, m.pkg)
 			return nil
 		}
-		if err := c.dropMovedSetting(m); err != nil {
+		if err := c.dropMovedSetting(m, raw, nil); err != nil {
 			return err
 		}
 		log.Printf("config: %s is removed from the config: package %s already has its own %s settings, which stay as they are", m.key(), m.pkg, m.what)
@@ -261,44 +259,94 @@ func (c *Core) moveSetting(ctx context.Context, m movedSetting, raw json.RawMess
 	if err != nil {
 		return err
 	}
+	if started {
+		if _, err := c.changeSettingsWith(m.pkg, func(now extconfig.Values) extconfig.Values {
+			fresh := extconfig.Values{}
+			for k, v := range m.fresh {
+				if _, set := now[k]; !set {
+					fresh[k] = v
+				}
+			}
+			return fresh
+		}); err != nil {
+			return fmt.Errorf("writing the settings of package %s: %w; %s stays in the config", m.pkg, err, m.key())
+		}
+	}
 	values, err := m.mapped(old)
 	if err != nil {
 		return err
 	}
-	if started {
-		for k, v := range m.fresh {
-			if _, set := stored.Values[k]; !set {
-				values[k] = v
-			}
-		}
-	}
-	if _, err := c.ChangeSettings(m.pkg, values); err != nil {
-		return fmt.Errorf("writing the settings of package %s: %w; %s stays in the config", m.pkg, err, m.key())
-	}
 	if isYAML {
+		merged, err := c.mergeMovedSettings(m, stored.Values, values)
+		if err != nil {
+			return fmt.Errorf("writing the settings of package %s: %w; %s stays in the config", m.pkg, err, m.key())
+		}
+		if !merged {
+			c.logMoveOnce(m, hash, "config: %s is not read: %s is set in the settings of package %s", m.key(), m.what, m.pkg)
+			return nil
+		}
 		log.Printf("config: %s is moved into the settings of package %s, which now runs %s; the config file is left as it is and core reads %s from the package's settings", m.key(), m.pkg, m.what, m.what)
 		return nil
 	}
-	if err := c.dropMovedSetting(m); err != nil {
-		return fmt.Errorf("the settings of package %s are written, but %s stays in the config: %w", m.pkg, m.key(), err)
+	merged := false
+	if err := c.dropMovedSetting(m, raw, func() error {
+		var err error
+		if merged, err = c.mergeMovedSettings(m, stored.Values, values); err != nil {
+			return fmt.Errorf("writing the settings of package %s: %w; %s stays in the config", m.pkg, err, m.key())
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if !merged {
+		log.Printf("config: %s is removed from the config: package %s got its own %s settings while it was being moved, which stay as they are", m.key(), m.pkg, m.what)
+		return nil
 	}
 	log.Printf("config: %s is moved into the settings of package %s, which now runs %s, and removed from the config", m.key(), m.pkg, m.what)
 	return nil
+}
+
+var errMovedValueChanged = errors.New("the setting changed while it was being moved")
+
+func sameMovedValue(doc []byte, path []string, read json.RawMessage) bool {
+	now, ok := valueAt(doc, path)
+	if !ok {
+		return false
+	}
+	var a, b any
+	return json.Unmarshal(now, &a) == nil && json.Unmarshal(read, &b) == nil && reflect.DeepEqual(a, b)
+}
+
+func (c *Core) mergeMovedSettings(m movedSetting, read, values extconfig.Values) (bool, error) {
+	return c.changeSettingsWith(m.pkg, func(now extconfig.Values) extconfig.Values {
+		if _, set := now[m.marker()]; set {
+			return nil
+		}
+		change := extconfig.Values{}
+		for k, v := range values {
+			if bytes.Equal(now[k], read[k]) {
+				change[k] = v
+			}
+		}
+		return change
+	})
 }
 
 func (c *Core) keepMovedOff(m movedSetting) error {
 	if _, installed := c.cur.Load().pkgs[m.pkg]; !installed {
 		return nil
 	}
-	stored, err := c.settings.Load(m.pkg)
+	wrote, err := c.changeSettingsWith(m.pkg, func(now extconfig.Values) extconfig.Values {
+		if _, set := now[m.marker()]; set {
+			return nil
+		}
+		return extconfig.Values{m.marker(): json.RawMessage("false")}
+	})
 	if err != nil {
-		return err
-	}
-	if _, set := stored.Values[m.marker()]; set {
-		return nil
-	}
-	if _, err := c.ChangeSettings(m.pkg, extconfig.Values{m.marker(): json.RawMessage("false")}); err != nil {
 		return fmt.Errorf("writing the settings of package %s: %w; %s stays in the config", m.pkg, err, m.key())
+	}
+	if !wrote {
+		return nil
 	}
 	log.Printf("config: %s was off, so %s stays off in package %s (%s false)", m.key(), m.what, m.pkg, m.marker())
 	return nil
@@ -327,9 +375,24 @@ func (c *Core) readyMovedPackage(ctx context.Context, m movedSetting, hash strin
 	return true, nil
 }
 
-func (c *Core) dropMovedSetting(m movedSetting) error {
-	return c.WriteConfig("moving "+m.key()+" into package "+m.pkg, c.edit(func(d *configdoc.Doc) error {
-		d.Delete(m.path...)
-		return nil
-	}))
+func (c *Core) dropMovedSetting(m movedSetting, read json.RawMessage, first func() error) error {
+	err := c.WriteConfig("moving "+m.key()+" into package "+m.pkg, func(cur []byte) ([]byte, error) {
+		if !sameMovedValue(cur, m.path, read) {
+			return nil, errMovedValueChanged
+		}
+		if first != nil {
+			if err := first(); err != nil {
+				return nil, err
+			}
+		}
+		return c.edit(func(d *configdoc.Doc) error {
+			d.Delete(m.path...)
+			return nil
+		})(cur)
+	})
+	if errors.Is(err, errMovedValueChanged) {
+		log.Printf("config: %s changed while it was being moved into package %s, so it stays in the config; the next load moves it as it is now", m.key(), m.pkg)
+		return errMoveWaits
+	}
+	return err
 }
