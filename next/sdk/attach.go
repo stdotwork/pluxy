@@ -19,7 +19,7 @@ var (
 )
 
 func (s *server) attach(conn net.Conn, call protocol.Call) {
-	if s.ext.Configure == nil {
+	if !s.ext.attaches() {
 		_ = protocol.WriteFrame(conn, protocol.AttachFrame{Type: llm.EventError, Error: &llm.Error{
 			Code: llm.CodeUnsupported, Message: "this extension takes no settings", Scope: llm.ScopeRequest}})
 		return
@@ -36,24 +36,118 @@ func (s *server) attach(conn net.Conn, call protocol.Call) {
 		conn.Close()
 	}}
 	s.mu.Unlock()
+	h := newHost(conn)
+	defer h.close()
+	ctx = withHost(ctx, h)
 	q := &settingsQueue{wake: make(chan struct{}, 1)}
-	done := make(chan struct{})
+	events := &eventQueue{wake: make(chan struct{}, 1)}
+	var running sync.WaitGroup
+	running.Add(1)
 	go func() {
-		defer close(done)
-		s.configure(ctx, conn, call.Settings, q)
+		defer running.Done()
+		s.configure(ctx, h, call.Settings, q, func() {
+			if s.ext.Attached == nil {
+				return
+			}
+			running.Add(1)
+			go func() {
+				defer running.Done()
+				runListener("attached", func() { s.ext.Attached(ctx, h) })
+			}()
+		})
 	}()
+	if s.ext.Events != nil {
+		running.Add(1)
+		go func() {
+			defer running.Done()
+			s.deliverEvents(ctx, events)
+		}()
+	}
 	frames := protocol.NewFrameReader(conn)
 	for {
 		var f protocol.AttachFrame
 		if err := frames.Read(&f); err != nil {
 			break
 		}
-		if f.Type == protocol.TypeConfigure {
-			q.put(f.Settings)
+		switch f.Type {
+		case protocol.TypeConfigure:
+			if s.ext.Configure != nil {
+				q.put(f.Settings)
+			}
+		case protocol.TypeEvent:
+			if s.ext.Events != nil && f.Event != nil {
+				events.put(*f.Event)
+			}
+		case protocol.TypeHostResult:
+			h.deliver(f)
 		}
 	}
 	cancel()
-	<-done
+	h.close()
+	running.Wait()
+}
+
+const maxQueuedEvents = 1024
+
+type eventQueue struct {
+	mu    sync.Mutex
+	items []protocol.Event
+	lost  uint64
+	wake  chan struct{}
+}
+
+func (q *eventQueue) put(ev protocol.Event) {
+	q.mu.Lock()
+	if len(q.items) >= maxQueuedEvents {
+		q.lost++
+		q.mu.Unlock()
+		return
+	}
+	ev.Lost += q.lost
+	q.lost = 0
+	q.items = append(q.items, ev)
+	q.mu.Unlock()
+	select {
+	case q.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (q *eventQueue) take() (protocol.Event, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.items) == 0 {
+		return protocol.Event{}, false
+	}
+	ev := q.items[0]
+	q.items[0] = protocol.Event{}
+	q.items = q.items[1:]
+	return ev, true
+}
+
+func (s *server) deliverEvents(ctx context.Context, q *eventQueue) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-q.wake:
+		}
+		for ev, ok := q.take(); ok; ev, ok = q.take() {
+			if ctx.Err() != nil {
+				return
+			}
+			runListener("events", func() { s.ext.Events(ctx, ev) })
+		}
+	}
+}
+
+func runListener(name string, h func()) {
+	defer func() {
+		if r := recover(); r != nil {
+			logHandler(name, fmt.Sprintf("the extension panicked: %v", r))
+		}
+	}()
+	h()
 }
 
 type settingsQueue struct {
@@ -84,18 +178,24 @@ func (q *settingsQueue) take() (json.RawMessage, bool) {
 	return settings, true
 }
 
-func (s *server) configure(ctx context.Context, conn net.Conn, first json.RawMessage, q *settingsQueue) {
-	err := runConfigure(ctx, s.ext.Configure, first)
-	switch {
-	case ctx.Err() != nil:
-		return
-	case err != nil:
-		_ = protocol.WriteFrame(conn, protocol.AttachFrame{Type: llm.EventError, Error: asError(ctx, err)})
-		conn.Close()
+func (s *server) configure(ctx context.Context, h *Host, first json.RawMessage, q *settingsQueue, ready func()) {
+	if s.ext.Configure != nil {
+		err := runConfigure(ctx, s.ext.Configure, first)
+		switch {
+		case ctx.Err() != nil:
+			return
+		case err != nil:
+			_ = h.write(protocol.AttachFrame{Type: llm.EventError, Error: asError(ctx, err)})
+			h.conn.Close()
+			return
+		}
+	}
+	if h.markReady() != nil {
+		h.conn.Close()
 		return
 	}
-	if protocol.WriteFrame(conn, protocol.AttachFrame{Type: protocol.TypeAttachReady}) != nil {
-		conn.Close()
+	ready()
+	if s.ext.Configure == nil {
 		return
 	}
 	for {
@@ -111,7 +211,7 @@ func (s *server) configure(ctx context.Context, conn net.Conn, first json.RawMes
 				return
 			case err != nil:
 				logConfigure(err)
-				conn.Close()
+				h.conn.Close()
 				return
 			}
 		}
@@ -119,9 +219,13 @@ func (s *server) configure(ctx context.Context, conn net.Conn, first json.RawMes
 }
 
 func logConfigure(err error) {
+	logHandler("configure", err.Error()+"; closing the settings connection")
+}
+
+func logHandler(name, message string) {
 	configureLogMu.Lock()
 	defer configureLogMu.Unlock()
-	fmt.Fprintf(configureLog, "configure: %v; closing the settings connection\n", err)
+	fmt.Fprintf(configureLog, "%s: %s\n", name, message)
 }
 
 func runConfigure(ctx context.Context, h func(context.Context, json.RawMessage) error, settings json.RawMessage) (err error) {
