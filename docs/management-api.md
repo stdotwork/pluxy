@@ -792,9 +792,9 @@ account's `proxy_url` sent back as `GET /accounts` shows it keeps its password.
 | --- | --- | --- |
 | `ok` | Serving | |
 | `cooling` | A short block: a rate limit or a failing endpoint | When `until` passes, or a request succeeds |
-| `exhausted` | A usage window ran out | At its reset (`until`), or sooner when a check finds it has room |
+| `exhausted` | A usage window ran out | At its reset (`until`), or sooner when a check or any usage reading finds it has room |
 | `needs_login` | The provider refused the sign-in | When the account signs in again |
-| `banned` | The provider closed or suspended the account | Only when a person enables it or signs in again |
+| `banned` | The provider closed or suspended the account | When a check at `next_check` finds it works again, or when a person enables it or signs in again |
 | `disabled` | Turned off by a person | When a person enables it |
 | `broken` | Its credential file cannot be read; `why` names the file | When the file is fixed or replaced and core restarts, or the account is removed |
 
@@ -804,7 +804,9 @@ provider named the usage window's length, more than an hour past it, whichever b
 window length over 31 days raises nothing); such a block is held 30 minutes and checked within 15.
 When several blocks hold the account, an `exhausted` one decides, then the one that ends last.
 `next_check` is when core next reads the account's usage from its provider; absent when no check is
-due.
+due. For a `banned` account it is when core next checks whether the provider took the account back
+(an hour after the ban, then 2, 4, 8, 16 and 24 hours after each failed check, see
+[config.md](config.md#routing)); absent while the account waits for a request to try it.
 
 Each entry of `cooldowns` is one live block, latest end first: `scope` (`credential` for the whole
 account, `model` with its `model`, or `endpoint`, which covers every account that names the same
@@ -873,7 +875,7 @@ random delay, and each read has 15 seconds. In safe mode `POST /models/refresh` 
 | `GET /chains` | `{"chains": [{"name", "steps"}]}`, sorted by name: the fallback chains |
 | `PUT /chains/{name}` | `{"steps": [{"model": "...", "provider": "pluxy/claude", "accounts": ["..."]}]}`: sets the chain of a model name. Replies with the chain, `{"name", "steps"}`. 422 `refused` for a step no account can serve, a step naming an account core does not know or one that does not serve it, a `provider` that is not an extension's ID (`publisher/name`), more than 8 steps, a step naming another chain, or a step that repeats another. 409 `conflict` for a `config.yaml`, which cannot hold chains |
 | `DELETE /chains/{name}` | Removes the chain; the name goes back to the accounts of one provider, the same model. 204. 404 `not_found` when there is no such chain |
-| `GET /route?model=<name>` | Says what a request for the model would do now, and sends nothing: `{"model", "order", "left_out"}`. `order` lists each account in the order it would be tried (`id`, `account`, `provider`, `model`); `left_out` lists each account left out, with its `state` and `until`. `id` is the account's ID, which only this API shows, and `account` its public ID, which client replies use. For a model with a chain, `chain` holds its steps, each account has its `step` (from 1), and `left_out` entries name their `provider` and `model`. Under the `soonest-reset` strategy each `order` entry has `rank`: `reset` (its longest usage window's reset, rounded to the hour), `window_seconds` and `full_until` when a reading gives them, `{}` when no reading is known. 400 `invalid_request` without `model` |
+| `GET /route?model=<name>` | Says what a request for the model would do now, and sends nothing: `{"model", "order", "left_out"}`. `order` lists each account in the order it would be tried (`id`, `account`, `provider`, `model`); `left_out` lists each account left out, with its `state` and `until`. `id` is the account's ID, which only this API shows, and `account` its public ID, which client replies use. For a model with a chain, `chain` holds its steps, each account has its `step` (from 1), and `left_out` entries name their `provider` and `model`. Under the `soonest-reset` strategy each `order` entry has `rank`: `reset` (the reset of its longest usage window that applies to the model, rounded to the hour), `window_seconds` and `full_until` when a reading gives them, `{}` when no reading is known. 400 `invalid_request` without `model` |
 
 Chains are kept in the JSON config.
 

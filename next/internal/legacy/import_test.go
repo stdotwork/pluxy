@@ -596,7 +596,7 @@ totally-unknown-key: 1
 	if row, list := rowOf(t, res, "host"); list != NotBrought || row.Why != "the file sets server.host too, and CLIProxyAPI reads that one" {
 		t.Errorf("host: %d %+v", list, row)
 	}
-	if row, list := rowOf(t, res, "routing.strategy"); list != Changed || row.Why != "CLIProxyAPI does not know the name either, and uses round-robin" {
+	if row, list := rowOf(t, res, "routing.strategy"); list != Changed || row.To != "soonest-reset" || row.Why != "CLIProxyAPI does not know the name either, and takes turns (round-robin); pluxy uses its default" {
 		t.Errorf("routing.strategy: %d %+v", list, row)
 	}
 	if row, list := rowOf(t, res, "codex-api-key[0]"); list != NotBrought || row.Why != "the file sets api-keys.codex too, and CLIProxyAPI reads that one" {
@@ -653,5 +653,15 @@ claude-api-key:
 	}
 	if !reflect.DeepEqual(creds, want) {
 		t.Errorf("credentials = %v, want the setup token as a sign-in and the key as an API key", creds)
+	}
+}
+
+func TestImportedRoundRobinShowsPluxysDefault(t *testing.T) {
+	res := importYAML(t, "routing: {strategy: round-robin}\n")
+	if row, list := rowOf(t, res, "routing.strategy"); list != Changed || row.From != "round-robin" || row.To != "soonest-reset" {
+		t.Errorf("routing.strategy: %d %+v, want changed from round-robin to soonest-reset", list, row)
+	}
+	if r, ok := res.Config["routing"].(map[string]any); ok && r["strategy"] != nil {
+		t.Errorf("routing.strategy written as %v, want it left to pluxy's default", r["strategy"])
 	}
 }

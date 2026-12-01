@@ -12,7 +12,7 @@ type QuotaReading struct {
 	Quota *protocol.Quota
 }
 
-func (s *State) NoteQuota(id string, q *protocol.Quota, at time.Time) {
+func (s *State) NoteQuota(id string, q *protocol.Quota, asked, at time.Time) {
 	if q == nil {
 		return
 	}
@@ -21,6 +21,9 @@ func (s *State) NoteQuota(id string, q *protocol.Quota, at time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.quotas[id] = QuotaReading{At: at, Quota: &kept}
+	if _, banned := s.bans[id]; !banned {
+		s.applyReading(id, &kept, asked, at)
+	}
 }
 
 func (s *State) LastQuota(id string) (QuotaReading, bool) {

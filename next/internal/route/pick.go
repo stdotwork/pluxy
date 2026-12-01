@@ -18,6 +18,8 @@ const (
 
 var Strategies = []string{StrategyRoundRobin, StrategyWeighted, StrategyFillFirst, StrategyLeastActive, StrategySoonestReset}
 
+const DefaultStrategy = StrategySoonestReset
+
 type picker struct {
 	strategy string
 	order    map[string]int
@@ -41,7 +43,7 @@ func newRotation() *rotation {
 
 func newPicker(strategy string, accounts []*Account, mem *rotation, gen uint64) (*picker, error) {
 	if strategy == "" {
-		strategy = StrategyRoundRobin
+		strategy = DefaultStrategy
 	}
 	if !slices.Contains(Strategies, strategy) {
 		return nil, fmt.Errorf("unknown routing strategy %q (want one of %v)", strategy, Strategies)

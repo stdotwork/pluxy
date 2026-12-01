@@ -31,18 +31,22 @@ func (r *Router) Check(ctx context.Context) {
 	for _, a := range accounts {
 		probe[a.ID] = r.runs(a) || r.state.wantedRecently(a.ID, now)
 	}
-	due := r.state.due(now, probe)
+	due, bans := r.state.due(now, probe)
 	for _, a := range accounts {
 		claims := due[a.ID]
-		if len(claims) == 0 {
+		mark, banned := bans[a.ID]
+		if len(claims) == 0 && !banned {
 			continue
 		}
-		q, e := (*protocol.Quota)(nil), noReading
+		q, e, asked := (*protocol.Quota)(nil), noReading, r.now()
 		if rd != nil {
 			q, e = rd.Reading(ctx, *a)
 		}
+		if banned {
+			r.state.checkedBan(a.ID, mark, q, e, r.now())
+		}
 		r.state.checked(claims, q, e, r.now())
-		r.state.noteReading(a.ID, q, e, r.now())
+		r.state.noteReading(a.ID, q, e, asked, r.now())
 	}
 	r.state.forgetWanted(now)
 }
@@ -61,7 +65,7 @@ type claim struct {
 	until time.Time
 }
 
-func (s *State) due(now time.Time, routes map[string]bool) map[string][]claim {
+func (s *State) due(now time.Time, routes map[string]bool) (map[string][]claim, map[string]uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := map[string][]claim{}
@@ -81,7 +85,7 @@ func (s *State) due(now time.Time, routes map[string]bool) map[string][]claim {
 			out[k.id] = append(out[k.id], claim{key: k, i: i, mark: b.mark, until: b.until})
 		}
 	}
-	return out
+	return out, s.dueBans(now, routes)
 }
 
 func (s *State) checked(claims []claim, q *protocol.Quota, e *llm.Error, now time.Time) {
@@ -96,25 +100,41 @@ func (s *State) checked(claims []claim, q *protocol.Quota, e *llm.Error, now tim
 		if b.mark != c.mark || !b.until.Equal(c.until) || !b.until.After(now) {
 			continue
 		}
-		switch {
-		case e != nil && e.Code == llm.CodeUnsupported:
+		if e != nil && e.Code == llm.CodeUnsupported {
 			b.pass, b.check = true, time.Time{}
-		case e != nil || q == nil:
-		default:
-			reset, window, full := fullWindow(q, c.key, now)
+			s.notify()
+		}
+	}
+}
+
+func (s *State) applyReading(id string, q *protocol.Quota, asked, now time.Time) {
+	for k, st := range s.scopes {
+		if k.kind == scopeEndpoint || k.id != id {
+			continue
+		}
+		for i := range st.blocks {
+			b := &st.blocks[i]
+			if !s.checkable(b, k, blockKinds[i]) || b.since.After(asked) || !b.until.After(now) {
+				continue
+			}
+			reset, window, full := fullWindow(q, k, now)
 			if !full {
 				*b = block{mark: b.mark, reason: b.reason}
-				break
+				s.notify()
+				continue
 			}
 			d, source := s.resetFor(reset.Sub(now).Milliseconds(), window)
+			if until := now.Add(d); until.Equal(b.until) && source == b.source {
+				continue
+			}
 			why := ""
 			if source == SourceUnverified {
 				why = unverifiedWhy
 			}
-			s.set(b, c.key, blockKinds[c.i], now.Add(d), source, why, now)
+			s.set(b, k, blockKinds[i], now.Add(d), source, why, now)
 			b.window = window
+			s.notify()
 		}
-		s.notify()
 	}
 }
 

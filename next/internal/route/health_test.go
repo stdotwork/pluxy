@@ -684,8 +684,9 @@ func TestBannedAccountScenario6AndPersistence(t *testing.T) {
 	sBan.Close()
 
 	got := h.healthOf("a")
-	if got.State != HealthBanned || got.Why != "Your account has been suspended." || got.Source != SourceProvider || got.Until != nil || got.NextCheck != nil {
-		t.Fatalf("after account_closed: %+v, want banned with provider words and source provider", got)
+	if got.State != HealthBanned || got.Why != "Your account has been suspended." || got.Source != SourceProvider || got.Until != nil ||
+		got.NextCheck == nil || !got.NextCheck.Equal(h.now.Add(banCheckFirst)) {
+		t.Fatalf("after account_closed: %+v, want banned with provider words, source provider and a check in an hour", got)
 	}
 
 	for ev := sOK.Next(); !ev.Terminal(); ev = sOK.Next() {
@@ -721,7 +722,7 @@ func TestBannedAccountScenario6AndPersistence(t *testing.T) {
 	}
 	h2 := newHarness(t, Config{}, accts("a", "b")...)
 	h2.now = h.now.Add(time.Hour)
-	h2.r.state.LoadBans(append(bans, SavedBan{Account: "gone", Why: "gone"}), func(id string) bool { return id != "gone" })
+	h2.r.state.LoadBans(append(bans, SavedBan{Account: "gone", Why: "gone"}), h2.now, func(id string) bool { return id != "gone" })
 	if got := h2.healthOf("a"); got.State != HealthBanned || got.Why != "Your account has been suspended." || got.Source != SourceProvider {
 		t.Fatalf("after LoadBans: %+v", got)
 	}
