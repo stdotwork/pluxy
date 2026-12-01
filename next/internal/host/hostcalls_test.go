@@ -453,3 +453,30 @@ func TestAHostCallPastItsTimeLimitIsAnsweredThoughCoreHasNotReturned(t *testing.
 		t.Fatalf("a call core never returned from: %+v, want unavailable once its time limit passed", r)
 	}
 }
+
+func TestAnErrorFrameWeighsWhatItCarries(t *testing.T) {
+	big := strings.Repeat("m", 1<<20)
+	f := protocol.AttachFrame{Type: protocol.TypeHostResult, ID: "h", Error: &llm.Error{Code: llm.CodeUnsupported, Message: big}}
+	if w := frameWeight(f); w < len(big) {
+		t.Errorf("an error frame with a %d-byte message weighs %d", len(big), w)
+	}
+}
+
+func TestOversizedNotifyAndEmitParamsAreRefusedUnread(t *testing.T) {
+	fake := &fakeHostCalls{feed: make(chan protocol.Event)}
+	pad := strings.Repeat(" ", protocol.MaxEmitData+32<<10)
+	calls := []protocol.AttachFrame{
+		{Type: protocol.TypeHost, ID: "n", Method: protocol.HostNotify, Params: json.RawMessage(`{"title":"t","pad":"` + pad + `"}`)},
+		{Type: protocol.TypeHost, ID: "e", Method: protocol.HostEventsEmit, Params: json.RawMessage(`{"event":"e","pad":"` + pad + `"}`)},
+	}
+	_, dir := startListener(t, listener{mode: "listen", events: []string{protocol.EventCoreStarted}, permissions: []string{protocol.PermNotify}, calls: calls}, fake)
+	results := waitResults(t, dir, 2)
+	for _, id := range []string{"n", "e"} {
+		if e := results[id].Error; e == nil || e.Code != protocol.CodeTooLarge {
+			t.Errorf("%s with oversized params: %+v, want too_large", id, results[id])
+		}
+	}
+	if got := fake.recorded(); len(got) != 0 {
+		t.Errorf("core was called with %d oversized calls", len(got))
+	}
+}

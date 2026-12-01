@@ -1897,8 +1897,8 @@ Events come in the order core published them. Core never waits for a listener: i
 events for each program, and drops what does not fit, counting it in the next event's `lost`; it
 sends nothing while the program is not running, so a program that starts reads what it needs with
 host calls. Credentials and the text of requests are never in an event. An account's `reason` (in
-`account.changed` and `accounts.list`) is the message of the provider's last error, as `GET /accounts`
-shows it, with the account's credentials removed.
+`account.changed` and `accounts.list`) is its health's `why` as `GET /accounts` shows it: for a
+provider's error, the error's message with the account's credentials removed.
 
 ### Host calls
 
@@ -1918,12 +1918,14 @@ Core answers each call with one frame that repeats its `id`, holding either `res
 
 The `id` is the program's own: 1 to 64 bytes of UTF-8, different from every other call of the
 program's that has not been answered; core skips a call with any other `id`, noting it in its log.
-Results may come in any order. A program may have 16 calls waiting for their results, counted until
-core has queued the result to send; core answers a 17th at once with `rate_limit`. Core sends
+Results may come in any order. A program may have 16 calls waiting, each counted until core has
+queued its result and finished its work on it; core answers a 17th at once with `rate_limit`. Core sends
 results as the program reads them: while the program does not read, core queues at most 64 events
 and results (4 MiB, or one larger frame) and stops reading the program's calls. Core gives each call a time
 limit (one minute; five minutes for `generate`), after which it answers `unavailable`, and when the
-connection closes it abandons the calls it has not answered. A program that starts with core waits
+connection closes it abandons the calls it has not answered. Core refuses `notify` params over
+16 KiB, and `events.emit` params over 16 KiB more than the data's limit, with `too_large` without
+reading them. A program that starts with core waits
 for its calls' results until core has started.
 
 | Method | Permission | Params | Result |
@@ -1966,8 +1968,8 @@ Errors have the shape of an [error event's](#errors) `error`, with these codes:
 | `permission_denied` | The package's `permissions` do not list what the method needs. |
 | `invalid_request` | A parameter is missing, of the wrong type, or out of its range. |
 | `not_found` | The `account` names no account. |
-| `too_large` | A state value, the package's state, or an event's data is over its limit. |
-| `rate_limit` | More calls than the method allows (below), counting refused ones, or 16 calls waiting; `retry_after_ms` says when to try again when core knows. |
+| `too_large` | A state value, the package's state, an event's data, or a call's params are over their limit. |
+| `rate_limit` | More calls than the method allows (below), counting the calls core refuses for their params or account, or 16 calls waiting; `retry_after_ms` says when to try again when core knows. |
 | `unsupported` | Core does not know the method. |
 | `unavailable` | Core cannot answer now: usage statistics are off (`usage.query`), or the call passed its time limit before core started or answered. |
 | `internal` | Anything else. |

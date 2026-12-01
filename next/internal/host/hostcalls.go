@@ -60,10 +60,18 @@ func (e *Extension) listen() {
 	}()
 }
 
+var paramsLimit = map[string]int{
+	protocol.HostNotify:     16 << 10,
+	protocol.HostEventsEmit: protocol.MaxEmitData + 16<<10,
+}
+
 func frameWeight(f protocol.AttachFrame) int {
 	n := len(f.Result) + len(f.Params) + len(f.Settings)
 	if f.Event != nil {
 		n += len(f.Event.Data)
+	}
+	if e := f.Error; e != nil {
+		n += len(e.Code) + len(e.Message) + len(e.ProviderCode) + len(e.Scope) + len(e.Raw)
 	}
 	return n
 }
@@ -108,6 +116,9 @@ func (a *attachment) hostCall(f protocol.AttachFrame) {
 		return
 	case e.opts.Host == nil:
 		reply(nil, &llm.Error{Code: llm.CodeUnavailable, Message: "this core takes no host calls"})
+		return
+	case paramsLimit[f.Method] > 0 && len(f.Params) > paramsLimit[f.Method]:
+		reply(nil, &llm.Error{Code: protocol.CodeTooLarge, Message: fmt.Sprintf("the params of %s are %d bytes, more than the %d core reads", f.Method, len(f.Params), paramsLimit[f.Method])})
 		return
 	}
 	a.mu.Lock()
