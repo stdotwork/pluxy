@@ -48,6 +48,7 @@ func main() {
 	probe := flag.Bool("probe", false, "also offer test/probe, the desktop app's native test page")
 	firstRun := flag.Bool("first-run", false, "start core as a new install: nothing installed, no accounts, a PATH of its own")
 	cpa := flag.Bool("cpa", false, "with -first-run: put a CLIProxyAPI setup (a config.yaml and three auth files, all made up) in the home folder")
+	pool := flag.Bool("pool", false, "fill core with a realistic pool: three providers, plan tiers, subscriptions and API keys, a week of usage from three coding tools (not with -demo, -first-run or -prepare)")
 	demoMode := flag.Bool("demo", false, "fill core with accounts in every state, usage and request logs (not with -first-run or -prepare)")
 	listen := flag.String("listen", "127.0.0.1:0", "the address core listens on (default: a random free port on loopback)")
 	keyFile := flag.String("key-file", "", "read core's management key from this file when non-empty, or write the generated key to it (mode 0600)")
@@ -56,9 +57,15 @@ func main() {
 		return
 	}
 	flag.Parse()
-	if *demoMode && (*firstRun || *prepare != "") {
-		fmt.Fprintln(os.Stderr, "panelcore: -demo fills a running core with data: it does not go with -first-run or -prepare")
+	if *demoMode && *pool {
+		fmt.Fprintln(os.Stderr, "panelcore: -demo and -pool each fill core with data of their own: use one")
 		os.Exit(2)
+	}
+	for name, on := range map[string]bool{"-demo": *demoMode, "-pool": *pool} {
+		if on && (*firstRun || *prepare != "") {
+			fmt.Fprintf(os.Stderr, "panelcore: %s fills a running core with data: it does not go with -first-run or -prepare\n", name)
+			os.Exit(2)
+		}
 	}
 	if *probe {
 		testPackages = append(testPackages, probePackage)
@@ -66,15 +73,18 @@ func main() {
 	if *demoMode {
 		testPackages = append(testPackages, demoPackages...)
 	}
+	if *pool {
+		testPackages = append(testPackages, poolPackages...)
+	}
 	var err error
 	switch {
 	case *prepare != "":
 		err = prepareOnly(*prepare)
 	case *firstRun:
 		testPackages = []pkg{firstRunPackage}
-		err = serve(*withTLS, true, *cpa, false, *listen, *keyFile)
+		err = serve(*withTLS, true, *cpa, false, false, *listen, *keyFile)
 	default:
-		err = serve(*withTLS, false, false, *demoMode, *listen, *keyFile)
+		err = serve(*withTLS, false, false, *demoMode, *pool, *listen, *keyFile)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "panelcore:", err)
@@ -112,7 +122,7 @@ func prepareOnly(dir string) error {
 	return err
 }
 
-func serve(withTLS, firstRun, cpa, demo bool, listen, keyFile string) error {
+func serve(withTLS, firstRun, cpa, demo, pool bool, listen, keyFile string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -152,7 +162,7 @@ func serve(withTLS, firstRun, cpa, demo bool, listen, keyFile string) error {
 		return err
 	}
 	var setup *demoSetup
-	if demo {
+	if demo || pool {
 		keys := []string{clientKey}
 		for range 2 {
 			k, err := randomKey()
@@ -161,14 +171,18 @@ func serve(withTLS, firstRun, cpa, demo bool, listen, keyFile string) error {
 			}
 			keys = append(keys, k)
 		}
-		setup = &demoSetup{now: time.Now(), keys: keys}
+		setup = &demoSetup{now: time.Now(), keys: keys, pool: pool}
 	}
 	cfgPath, err := writeConfig(dir, clientKey, mgmtKey, listen, withTLS, firstRun, setup)
 	if err != nil {
 		return err
 	}
 	if setup != nil {
-		if err := writeDemoUsage(dir, setup); err != nil {
+		write := writeDemoUsage
+		if setup.pool {
+			write = writePoolUsage
+		}
+		if err := write(dir, setup); err != nil {
 			return err
 		}
 	}
@@ -201,7 +215,12 @@ func serve(withTLS, firstRun, cpa, demo bool, listen, keyFile string) error {
 			return err
 		}
 	}
-	if setup != nil {
+	switch {
+	case setup != nil && setup.pool:
+		if err := seedPool(base, mgmtKey, setup); err != nil {
+			return err
+		}
+	case setup != nil:
 		if err := seedDemo(base, mgmtKey, setup); err != nil {
 			return err
 		}
@@ -608,7 +627,12 @@ func writeConfig(dir, clientKey, mgmtKey, listen string, remote, firstRun bool, 
 		delete(cfg, "extension")
 		delete(cfg, "extensions")
 	}
-	if demo != nil {
+	switch {
+	case demo != nil && demo.pool:
+		if err := poolConfig(cfg, demo, dir); err != nil {
+			return "", err
+		}
+	case demo != nil:
 		demoConfig(cfg, demo)
 	}
 	if remote {

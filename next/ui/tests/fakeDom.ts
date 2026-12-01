@@ -10,7 +10,14 @@ export class FakeNode {
   parentNode: FakeNode | null = null;
   childNodes: FakeNode[] = [];
   attributes: { name: string; value: string }[] = [];
-  style: Record<string, string> = {};
+  style: Record<string, string> & { setProperty(name: string, value: string): void } = Object.assign(
+    Object.create({
+      setProperty(this: Record<string, string>, name: string, value: string) {
+        this[name] = value;
+      },
+    }),
+    {},
+  );
   checked = false;
   disabled = false;
   value = "";
