@@ -212,7 +212,7 @@ it.
 Without a chain, a model is served by one provider's accounts of one kind of access, never a mix:
 accounts signed in to a subscription (`credential.kind` `oauth`), API keys (`api_key`), or a kind of
 the extension's own. The kind is that of the highest-`priority` account serving the model (under
-`weighted`, an account of `weight` 0 does not count); at equal priority a sign-in or an extension's own
+`weighted`, an account of `weight` 0 does not count, and a `quota_only` account never does); at equal priority a sign-in or an extension's own
 kind comes before `api_key`, and an account with no credential comes last. When every account of that kind is out, the
 request fails with the time quota comes back (`quota_response_mode`); it does not move to the other
 kind, so a subscription running out never starts spending from an API key. pluxy itself never turns
@@ -284,6 +284,7 @@ config: they are in the credential store. Account IDs are unique across the whol
 | `prefix` | string | none | Clients name the account's models `<prefix>/<model>`, and also without the prefix unless `routing.force_model_prefix` is on. No `/`, no surrounding spaces. |
 | `priority` | whole number | `0` | Only eligible accounts with the highest priority are used; lower ones of the same kind take over while every higher one is blocked. The highest-priority account also decides whether a model is served by sign-ins or by API keys (see `routing`). |
 | `weight` | whole number | `1` | Share under the `weighted` strategy. `0` leaves the account out of weighted routing. |
+| `quota_only` | bool | `false` | Only show the account's quota: pluxy reads its quota and checks it, but never sends it a request. Its models are listed only when another account serves them too, and it plays no part in which accounts serve a model. An account of a [quota reader](protocol.md#kinds) is always quota-only. |
 | `disable_cooling` | bool | the `routing` value | Overrides `routing.disable_cooling`. |
 | `max_concurrency` | whole number | `0` | Most requests on the account at once. `0`: no limit. Not negative. |
 | `request_retry` | whole number | the `routing` value | Replaces `routing.request_retry` for this account. Not negative. |

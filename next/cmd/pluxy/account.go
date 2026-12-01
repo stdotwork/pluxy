@@ -1033,6 +1033,7 @@ var accountSetJSON = map[string]bool{
 	"label":           false,
 	"priority":        true,
 	"weight":          true,
+	"quota_only":      true,
 	"disable_cooling": true,
 	"max_concurrency": true,
 	"request_retry":   true,

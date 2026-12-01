@@ -242,6 +242,11 @@ match.
   pool the same way; chains (at most 8 steps) are the only way to cross providers, and a step that
   names accounts the only way to cross kinds. A request that names no model (Codex's search, a
   Gemini Interactions agent) may go to any provider, but to one kind of each.
+- A `quota_only` account (and every account of a quota reader, a provider package whose program
+  reads quota and does not generate) is never a candidate: `Router.routed` and `inService` in
+  `next/internal/route/route.go` leave it out of every pick, chain step, strategy, model list and
+  background quota read, while quota reads on demand and account checks still reach it. `GET /route`
+  and a chain step that names it show it in `left_out` as `quota_only`.
 - Session affinity keeps a conversation on one account (the first of `X-Claude-Code-Session-Id`,
   `Session-Id`, `X-Session-Id`, `X-Session-Affinity`, or the body's `prompt_cache_key`), per client
   key and model, for 1 hour after the last request. It is on by default in a JSON config.

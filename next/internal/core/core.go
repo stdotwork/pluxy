@@ -961,6 +961,7 @@ func (c *Core) configured(s *snapshot) []route.Account {
 			if c.off.has(a.ID) {
 				a.Held = route.HealthDisabled
 			}
+			a.QuotaOnly = a.QuotaOnly || readsOnlyQuota(s, a.Extension)
 			out = append(out, a)
 		}
 	}
@@ -991,9 +992,20 @@ func (c *Core) routed(s *snapshot) []route.Account {
 		}
 		a := r.Account
 		a.ID, a.Credential, a.Managed, a.Kind, a.Extension, a.Held, a.Name = r.ID, nil, true, r.Credential.Kind, r.Extension, held, r.Name()
+		a.QuotaOnly = a.QuotaOnly || readsOnlyQuota(s, r.Extension)
 		accounts = append(accounts, c.extensionConfig(s, r.Extension).LoginDefaults(a, r.Credential.Kind))
 	}
 	return accounts
+}
+
+func readsOnlyQuota(s *snapshot, extension string) bool {
+	g := s.exts[extension]
+	return g != nil && host.ReadsOnlyQuota(g.Info())
+}
+
+func (c *Core) readsOnlyQuota(extension string) bool {
+	s := c.cur.Load()
+	return s != nil && readsOnlyQuota(s, extension)
 }
 
 func inService(accounts []route.Account) []route.Account {

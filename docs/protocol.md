@@ -303,6 +303,7 @@ that names them: `GET /packages` lists them for each package
 | Kind | Declared by | What runs |
 | --- | --- | --- |
 | `provider` | `protocol` and `programs` (a version 0 or 1 manifest may also say `"kind": "provider"`) | The package's program, which core [starts](#starting-and-the-handshake) and sends its calls |
+| `quota_reader` | A `provider` whose program's `describe` lists `quota` and not `generate` (worked out from the `describe` reply core keeps, so a registry index and the manifest still say `provider`) | The same as a provider's, but core sends it no requests: it signs in to accounts and reads their [quota](#quota), and every account of it only shows its quota (`quota_only`, [config.md](config.md#accounts)) |
 | `theme` | `contributes.themes` (version 2) | Nothing: core reads the files |
 | `rules` | `contributes.rules` (version 2, since 0.40) | Nothing: core runs the [rules](#rules) itself |
 | `hook` | `contributes.hooks` (version 2, since 0.41) | The package's program, which core keeps running and sends [hook calls](#hook-connections); such a package is not a `provider` |
@@ -594,7 +595,7 @@ The reply is one frame, then the extension closes the connection:
 
 `protocol` is the version from the handshake; `protocol_minor` is the revision of that version
 the extension implements (absent means 0; see [Versioning](#versioning)). `operations` lists the
-operations the extension serves: always `generate`, plus `login` and `refresh` when it signs in to
+operations the extension serves: `generate` (left out only by a quota reader, which core sends no requests), plus `login` and `refresh` when it signs in to
 accounts, `session` when it holds [sessions](#sessions), `count_tokens` when it
 [counts tokens](#count_tokens), `models` when it lists its accounts' [models](#models), and
 `check` when it [checks](#check) its accounts, `quota` when it reads their [quota](#quota),
@@ -1998,11 +1999,11 @@ for its calls' results until core has started.
 | `state.put` | none | `key`, `value` (any JSON) | nothing (`{}`) |
 | `state.delete` | none | `key` | `found` |
 | `state.list` | none | `prefix` (optional) | `keys`, sorted |
-| `accounts.list` | `accounts.read` | `provider` (optional, a package ID) | `accounts`: each with `id`, `public_id`, `label`, `provider`, `kind`, `state`, `until`, `reason`, `disabled` and `priority`, as `GET /accounts` shows them, and never a credential |
+| `accounts.list` | `accounts.read` | `provider` (optional, a package ID) | `accounts`: each with `id`, `public_id`, `label`, `provider`, `kind`, `state`, `until`, `reason`, `disabled`, `priority` and `quota_only` (`true` for an account core never sends a request to), as `GET /accounts` shows them, and never a credential |
 | `quota.get` | `quota.read` | `account` (optional) | `readings`: the last quota reading core holds of each account (or the one), each with `account`, `public_id`, `label`, `provider`, `fetched_at` and `quota` as in [`quota`](#quota); core reads nothing new for the call |
 | `usage.query` | `usage.read` | `since`, `until` (RFC 3339 times), `model`, `provider`, `account`, `key_id`, `failed`, `after` and `limit` (up to 1000, 100 when left out or 0), each optional | `events` (usage records, as `request.finished` carries them but without `account_name`, which can be an e-mail address), `next` and `more`, as `GET /usage/events` pages them |
 | `notify` | `notify` | `title` (one line, 1 to 120 characters), `body` (up to 1000 characters), `tone` (`info`, `good`, `warn` or `bad`; `info` when left out), `account` (optional, the account it is about) | `id` |
-| `generate` | `generate` | `request`, a [request](#the-request) in core's model; `account` (optional) to send it to that account only | `account`, `provider` and `model` that served it, `text` (the reply's text), `finish` (its finish reason) and `usage` |
+| `generate` | `generate` | `request`, a [request](#the-request) in core's model; `account` (optional) to send it to that account only (an account that only shows its quota fails with code `not_found`) | `account`, `provider` and `model` that served it, `text` (the reply's text), `finish` (its finish reason) and `usage` |
 | `routing.reset` | `routing.write` | `account` | `cleared`: how many cooldowns core lifted |
 | `events.emit` | none | `event` (1 to 64 characters from `a-z`, `0-9`, `_` and `-`, starting with a letter), `data` (any JSON, up to 64 KiB) | nothing (`{}`) |
 

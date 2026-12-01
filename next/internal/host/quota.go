@@ -20,6 +20,10 @@ func ReportsQuota(info protocol.Info) bool {
 	return info.ProtocolMinor >= 5 && slices.Contains(info.Operations, protocol.OpQuota)
 }
 
+func ReadsOnlyQuota(info protocol.Info) bool {
+	return ReportsQuota(info) && !slices.Contains(info.Operations, protocol.OpGenerate)
+}
+
 func (e *Extension) Quota(ctx context.Context, account protocol.Account) (*protocol.Quota, *llm.Error) {
 	proxy, perr := e.outbound(&account, nil)
 	if perr != nil {
