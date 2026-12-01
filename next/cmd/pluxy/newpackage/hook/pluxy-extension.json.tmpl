@@ -1,0 +1,21 @@
+{
+  "manifest_version": 2,
+  "id": {{json .ID}},
+  "version": "0.1.0",
+  "title": {{json .Title}},
+  "summary": "Refuses requests whose last message holds a fixed word.",
+  "protocol": [{{.Protocol}}],
+  "programs": {{.Programs}},
+  "contributes": {
+    "hooks": [
+      {
+        "id": "blocked-word",
+        "phase": "request",
+        "mode": "gate",
+        "fields": ["messages.last"],
+        "budget_ms": 100,
+        "on_error": "pass"
+      }
+    ]
+  }
+}

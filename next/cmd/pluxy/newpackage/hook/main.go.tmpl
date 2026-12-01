@@ -1,0 +1,53 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/sdk"
+)
+
+const (
+	blockedWord = {{printf "%q" .Word}}
+	refusal     = "the last message holds the word \"" + blockedWord + "\"; take it out and send again"
+)
+
+func main() {
+	err := sdk.Serve(sdk.Extension{
+		ID:      os.Getenv(protocol.EnvExtensionID),
+		Version: manifestVersion(),
+		Hooks:   map[string]sdk.HookHandler{"blocked-word": blockedWordHook},
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, {{printf "%q" .Name}}+":", err)
+		os.Exit(1)
+	}
+}
+
+func manifestVersion() string {
+	var m struct {
+		Version string `json:"version"`
+	}
+	if b, err := os.ReadFile("pluxy-extension.json"); err == nil {
+		_ = json.Unmarshal(b, &m)
+	}
+	return m.Version
+}
+
+func blockedWordHook(ctx context.Context, call *sdk.HookCall) (*sdk.HookResult, error) {
+	var last llm.Item
+	if err := json.Unmarshal(call.Fields["messages.last"], &last); err != nil {
+		return nil, err
+	}
+	for _, part := range last.Content {
+		if strings.Contains(strings.ToLower(part.Text), blockedWord) {
+			return sdk.Refuse(403, "blocked_word", refusal), nil
+		}
+	}
+	return sdk.Continue(), nil
+}
