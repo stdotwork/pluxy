@@ -1,0 +1,59 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/sdk"
+)
+
+const commandName = {{printf "%q" .Command}}
+
+func main() {
+	err := sdk.Serve(sdk.Extension{
+		ID:       os.Getenv(protocol.EnvExtensionID),
+		Version:  manifestVersion(),
+		Commands: map[string]sdk.CommandHandler{commandName: greet},
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, {{printf "%q" .Name}}+":", err)
+		os.Exit(1)
+	}
+}
+
+func manifestVersion() string {
+	var m struct {
+		Version string `json:"version"`
+	}
+	if b, err := os.ReadFile("pluxy-extension.json"); err == nil {
+		_ = json.Unmarshal(b, &m)
+	}
+	return m.Version
+}
+
+func greet(_ context.Context, cmd *sdk.Command) error {
+	fs := flag.NewFlagSet(cmd.Name, flag.ContinueOnError)
+	fs.SetOutput(cmd.Stderr)
+	asJSON := fs.Bool("json", false, "print the greeting as JSON")
+	if err := fs.Parse(cmd.Args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return sdk.Exit(2)
+	}
+	who := "world"
+	if fs.NArg() > 0 {
+		who = strings.Join(fs.Args(), " ")
+	}
+	if *asJSON {
+		return json.NewEncoder(cmd.Stdout).Encode(map[string]string{"greeting": "Hello, " + who + "!"})
+	}
+	_, err := fmt.Fprintf(cmd.Stdout, "Hello, %s!\n", who)
+	return err
+}

@@ -70,6 +70,28 @@ var newKinds = []newKind{
 			"go test runs pluxy's conformance kit on it and tries both routers.",
 		}
 	}},
+	{name: "command", goModule: true, next: func(p newPackage) []string {
+		lines := []string{
+			fmt.Sprintf("Then, in another terminal, run pluxy %s, or pluxy %s --json, or pluxy %s Ada: core runs the package's program and pluxy prints what it writes.", p.Command, p.Command, p.Command),
+			"pluxy ext commands lists it, and pluxy ext run " + p.ID + " " + p.Command + " runs it by its package.",
+			"go test tries the handler.",
+		}
+		if isBuiltinWord(p.Command) {
+			lines = append([]string{fmt.Sprintf("pluxy %s is one of pluxy's own commands, so the command is run with pluxy ext run %s %s.", p.Command, p.ID, p.Command)}, lines...)
+		}
+		return lines
+	}},
+}
+
+func commandName(name string) string {
+	n := strings.Trim(notInID.ReplaceAllString(strings.ReplaceAll(name, ".", "-"), "-"), "-")
+	if n == "" || n[0] < 'a' || n[0] > 'z' {
+		n = "run-" + n
+	}
+	if len(n) > 64 {
+		n = n[:64]
+	}
+	return strings.TrimRight(n, "-")
 }
 
 func newKindNames() []string {
@@ -83,7 +105,7 @@ func newKindNames() []string {
 type newPackage struct {
 	ID, Name, Title, Summary string
 	Model, Reply, Word       string
-	Theme, ThemeID           string
+	Theme, ThemeID, Command  string
 	Protocol                 int
 	Programs                 string
 	Module, GoVersion        string
@@ -153,7 +175,7 @@ func packageData(id string) newPackage {
 		theme = "theme"
 	}
 	title := strings.ToUpper(name[:1]) + strings.ReplaceAll(name[1:], "-", " ")
-	p := newPackage{ID: id, Name: name, Title: title, Theme: theme, ThemeID: publisher + "/" + theme,
+	p := newPackage{ID: id, Name: name, Title: title, Theme: theme, ThemeID: publisher + "/" + theme, Command: commandName(name),
 		Model: name + "-model", Reply: "Hello from " + id + ".", Word: "stopword", Protocol: protocol.Version, Module: id, GoVersion: goVersion()}
 	p.Summary = fmt.Sprintf("Answers %s with a fixed reply.", p.Model)
 	programs := map[string]string{}
