@@ -459,8 +459,8 @@ both go through `apply`.
 ### Host calls
 
 `*sdk.Host` has one method for each host call (`StateGet`, `StatePut`, `StateDelete`,
-`StateList`, `Accounts`, `Quota`, `Usage`, `Notify`, `Generate`, `ResetRouting`, `Emit`) and
-`Call` for any other method by name. The methods, their permissions, limits and errors are in
+`StateList`, `Accounts`, `AccountModels`, `Quota`, `RefreshQuota`, `Usage`, `Notify`, `Generate`,
+`ResetRouting`, `Emit`) and `Call` for any other method by name. The methods, their permissions, limits and errors are in
 [protocol.md](protocol.md#host-calls).
 
 - A call fails with an `*llm.Error`. Its `Code` is `permission_denied` when the manifest does not

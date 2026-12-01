@@ -16,6 +16,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/management"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
@@ -211,9 +212,16 @@ const readingTimeout = 30 * time.Second
 type readings struct{ c *Core }
 
 func (rd readings) Reading(ctx context.Context, a route.Account) (*protocol.Quota, *llm.Error) {
-	c := rd.c
-	s, release := c.acquire()
+	s, release := rd.c.acquire()
 	defer release()
+	reply, e := rd.c.readQuota(ctx, s, a)
+	if e != nil {
+		return nil, e
+	}
+	return reply.Quota, nil
+}
+
+func (c *Core) readQuota(ctx context.Context, s *snapshot, a route.Account) (*management.QuotaReply, *llm.Error) {
 	g := s.exts[a.Extension]
 	if g == nil {
 		return nil, &llm.Error{Code: llm.CodeExtensionUnavailable, Message: fmt.Sprintf("extension %s does not run", a.Extension)}
@@ -225,7 +233,7 @@ func (rd readings) Reading(ctx context.Context, a route.Account) (*protocol.Quot
 	defer cancel()
 	reply, err := c.accountQuota(ctx, s, a.ID)
 	if err == nil {
-		return reply.Quota, nil
+		return reply, nil
 	}
 	var le *llm.Error
 	if errors.As(err, &le) {

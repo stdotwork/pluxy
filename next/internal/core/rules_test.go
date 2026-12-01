@@ -24,6 +24,8 @@ const (
 	repliedKey    = "sk-reply-0123456789"
 	rulesPackage  = "acme/rules"
 	requestsLog   = "requests.log"
+	nativesLog    = "natives.log"
+	noQuotaFile   = "no-quota"
 	rulesManifest = `{"manifest_version": 2, "id": "acme/rules", "version": "1.0.0", "title": "Acme rules", "summary": "Hides keys.",
 	"contributes": {"rules": [
 		{"id": "mask-request", "phase": "request", "match": "sk-planted-[0-9]{10}", "replace": "[removed]", "on_error": "pass"},
@@ -31,7 +33,7 @@ const (
 )
 
 func serveEchoFake() {
-	err := sdk.Serve(sdk.Extension{ID: echoFakeID, Version: "0.0.0",
+	ext := sdk.Extension{ID: echoFakeID, Version: "0.0.0",
 		Quota: func(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 			used := 42.0
 			return &protocol.Quota{Plan: "fake", Limits: []protocol.QuotaLimit{{ID: "five_hour", UsedPercent: &used, ResetsAt: 1798797600}}}, nil
@@ -41,14 +43,14 @@ func serveEchoFake() {
 				return &llm.Error{Code: llm.CodeRateLimit, Message: "slow down", Status: 429, Scope: llm.ScopeCredential, RetryAfterMS: 1500}
 			}
 			seen, _ := json.Marshal(call.Request.Items)
-			f, err := os.OpenFile(requestsLog, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-			if err != nil {
+			if err := appendLine(requestsLog, seen); err != nil {
 				return err
 			}
-			_, err = f.Write(append(seen, '\n'))
-			f.Close()
-			if err != nil {
-				return err
+			if call.Request.Native != nil {
+				native, _ := json.Marshal(call.Request.Native)
+				if err := appendLine(nativesLog, native); err != nil {
+					return err
+				}
 			}
 			if err := out.Start(llm.ResponseInfo{ID: "r", Model: call.Request.Model}); err != nil {
 				return err
@@ -65,11 +67,26 @@ func serveEchoFake() {
 			}
 			return out.Finish(llm.Finish{Reason: llm.FinishStop}, nil)
 		},
-	})
-	if err != nil {
+	}
+	if _, err := os.Stat(noQuotaFile); err == nil {
+		ext.Quota = nil
+	}
+	if err := sdk.Serve(ext); err != nil {
 		os.Exit(1)
 	}
 	os.Exit(0)
+}
+
+func appendLine(name string, line []byte) error {
+	f, err := os.OpenFile(name, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(append(line, '\n'))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 type rulesCore struct {
