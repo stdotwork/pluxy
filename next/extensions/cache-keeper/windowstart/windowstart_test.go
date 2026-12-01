@@ -421,14 +421,17 @@ func TestParseChoices(t *testing.T) {
 		t.Fatalf("no choices = %+v, %v", c, err)
 	}
 	for text, want := range map[string]string{
-		`{"extensions": {"": {}}}`:                                 "an extension ID must not be empty",
-		`{"extensions": {"pluxy/claude": {"windows": {"": "m"}}}}`: "a window ID must not be empty",
-		`{"accounts": {"": {}}}`:                                   "an account ID must not be empty",
-		`{"extensions": {"pluxy/claude": {"model": 1}}}`:           "extensions.model must be text",
-		`{"accounts": {"a": {"enabled": "yes"}}}`:                  "accounts.enabled must be true or false",
-		`[1]`:                   "one JSON object",
-		`{"extensions": {}} {}`: "one JSON object",
-		`{"extensions":`:        "one JSON object",
+		`{"extensions": {"": {}}}`:                                  "an extension ID must not be empty",
+		`{"extensions": {"pluxy/claude": {"windows": {"": "m"}}}}`:  "a window ID must not be empty",
+		`{"accounts": {"": {}}}`:                                    "an account ID must not be empty",
+		`{"extensions": {"pluxy/claude": {"model": 1}}}`:            "extensions.pluxy/claude.model must be text",
+		`{"extensions": {"pluxy/claude": {"windows": {"w~1": 2}}}}`: "extensions.pluxy/claude.windows.w~1 must be text",
+		`{"extensions": {"pluxy/claude": []}}`:                      "extensions.pluxy/claude must be an object",
+		`{"accounts": {"a": {"enabled": "yes"}}}`:                   "accounts.a.enabled must be true or false",
+		`{"accounts": []}`:                                          "accounts must be an object",
+		`[1]`:                                                       "one JSON object",
+		`{"extensions": {}} {}`:                                     "one JSON object",
+		`{"extensions":`:                                            "one JSON object",
 	} {
 		if _, err := ParseChoices(text); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: err = %v, want it to say %q", text, err, want)

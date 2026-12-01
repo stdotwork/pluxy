@@ -53,34 +53,89 @@ const (
 
 const day = 24 * time.Hour
 
+const choicesShape = `it must be one JSON object such as {"extensions": {"pluxy/claude": {}}, "accounts": {"my-account": {"enabled": false}}}`
+
 func ParseChoices(text string) (Choices, error) {
 	var c Choices
 	if strings.TrimSpace(text) == "" {
 		return c, nil
 	}
-	if err := json.Unmarshal([]byte(text), &c); err != nil {
-		var te *json.UnmarshalTypeError
-		if errors.As(err, &te) && te.Field != "" {
-			return Choices{}, fmt.Errorf("%s must be %s", te.Field, kind(te.Type))
-		}
-		return Choices{}, errors.New(`it must be one JSON object such as {"extensions": {"pluxy/claude": {}}, "accounts": {"my-account": {"enabled": false}}}`)
+	var top struct {
+		Extensions map[string]json.RawMessage `json:"extensions"`
+		Accounts   map[string]json.RawMessage `json:"accounts"`
 	}
-	for id, e := range c.Extensions {
+	if err := decodeAt([]byte(text), "", &top); err != nil {
+		return Choices{}, err
+	}
+	for id, raw := range top.Extensions {
 		if id == "" {
 			return Choices{}, errors.New("extensions: an extension ID must not be empty")
 		}
-		for w := range e.Windows {
-			if w == "" {
-				return Choices{}, fmt.Errorf("extensions.%s.windows: a window ID must not be empty", id)
-			}
+		var e struct {
+			Enabled *bool                      `json:"enabled"`
+			Model   string                     `json:"model"`
+			Windows map[string]json.RawMessage `json:"windows"`
 		}
+		at := "extensions." + id
+		if err := decodeAt(raw, at, &e); err != nil {
+			return Choices{}, err
+		}
+		ext := Extension{Enabled: e.Enabled, Model: e.Model}
+		for w, rawModel := range e.Windows {
+			if w == "" {
+				return Choices{}, fmt.Errorf("%s.windows: a window ID must not be empty", at)
+			}
+			var model string
+			if err := decodeAt(rawModel, at+".windows."+w, &model); err != nil {
+				return Choices{}, err
+			}
+			if ext.Windows == nil {
+				ext.Windows = map[string]string{}
+			}
+			ext.Windows[w] = model
+		}
+		if c.Extensions == nil {
+			c.Extensions = map[string]Extension{}
+		}
+		c.Extensions[id] = ext
 	}
-	for id := range c.Accounts {
+	for id, raw := range top.Accounts {
 		if id == "" {
 			return Choices{}, errors.New("accounts: an account ID must not be empty")
 		}
+		var a Account
+		if err := decodeAt(raw, "accounts."+id, &a); err != nil {
+			return Choices{}, err
+		}
+		if c.Accounts == nil {
+			c.Accounts = map[string]Account{}
+		}
+		c.Accounts[id] = a
 	}
 	return c, nil
+}
+
+func decodeAt(raw []byte, at string, v any) error {
+	err := json.Unmarshal(raw, v)
+	if err == nil {
+		return nil
+	}
+	var te *json.UnmarshalTypeError
+	if !errors.As(err, &te) {
+		return errors.New(choicesShape)
+	}
+	path := at
+	switch {
+	case te.Field == "":
+	case path == "":
+		path = te.Field
+	default:
+		path += "." + te.Field
+	}
+	if path == "" {
+		return errors.New(choicesShape)
+	}
+	return fmt.Errorf("%s must be %s", path, kind(te.Type))
 }
 
 func kind(t reflect.Type) string {
