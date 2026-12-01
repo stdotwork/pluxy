@@ -427,7 +427,7 @@ func wantNoCutSecretPart(t *testing.T, text string) {
 		}
 		for i := 0; i+4 <= len(cutSecret); i++ {
 			if j := strings.Index(r, cutSecret[i:i+4]); j >= 0 {
-				t.Errorf("the upstream request keeps part of the management key beside its cut: %q",
+				t.Errorf("the upstream request keeps part of the config's client key beside its cut: %q",
 					r[max(0, j-40):min(len(r), j+40)])
 				break
 			}
@@ -443,8 +443,8 @@ func TestUpstreamCaptureCutKeepsNoConfigSecretPart(t *testing.T) {
 		cfgPath := filepath.Join(dir, "config.json")
 		b, _ := json.Marshal(map[string]any{
 			"listen":         "127.0.0.1:0",
-			"client_keys":    []string{clientKey},
-			"management_key": cutSecret,
+			"client_keys":    []string{clientKey, cutSecret},
+			"management_key": managementKey,
 			"logs":           map[string]any{"request_log": true},
 			"extension": map[string]any{
 				"manifest": filepath.Join(binDir, "pluxy-extension.json"),
@@ -474,8 +474,8 @@ func TestUpstreamCaptureCutKeepsNoConfigSecretPart(t *testing.T) {
 		cfgPath := filepath.Join(dir, "config.json")
 		b, _ := json.Marshal(map[string]any{
 			"listen":         "127.0.0.1:0",
-			"client_keys":    []string{clientKey},
-			"management_key": cutSecret,
+			"client_keys":    []string{clientKey, cutSecret},
+			"management_key": managementKey,
 			"logs":           map[string]any{"request_log": true},
 			"extension": map[string]any{
 				"manifest": filepath.Join(binDir, "codex", "pluxy-extension.json"),
@@ -500,8 +500,8 @@ func TestUpstreamCaptureCutKeepsNoConfigSecretPart(t *testing.T) {
 func TestUpstreamCaptureStoppedReadKeepsNoSecretStart(t *testing.T) {
 	const umlautKey = `p\u00e4sswort!Geheim-2024-xyz`
 	for _, tc := range []struct {
-		name, managementKey, secret, spelled string
-		in                                   int
+		name, configKey, secret, spelled string
+		in                               int
 	}{
 		{"credential", cutSecret, captureKeyB, captureKeyB, 10},
 		{"config secret", cutSecret, cutSecret, cutSecret, 10},
@@ -522,8 +522,8 @@ func TestUpstreamCaptureStoppedReadKeepsNoSecretStart(t *testing.T) {
 			cfgPath := filepath.Join(dir, "config.json")
 			b, _ := json.Marshal(map[string]any{
 				"listen":         "127.0.0.1:0",
-				"client_keys":    []string{clientKey},
-				"management_key": tc.managementKey,
+				"client_keys":    []string{clientKey, tc.configKey},
+				"management_key": managementKey,
 				"logs":           map[string]any{"request_log": true},
 				"extension": map[string]any{
 					"manifest": filepath.Join(binDir, "pluxy-extension.json"),
