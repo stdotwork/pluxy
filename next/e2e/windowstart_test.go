@@ -260,6 +260,45 @@ func TestAnOldConfigsWindowIgnitionMovesIntoTheBundledCacheKeeper(t *testing.T) 
 	checkWindowStarted(t, base, w)
 }
 
+func TestAnOldConfigsWindowIgnitionThatIsOffIsRemovedAndInstallsNothing(t *testing.T) {
+	t.Parallel()
+	index, bin := bundledKeeper(t)
+	for name, ignition := range map[string]map[string]any{
+		"enabled false":   {"enabled": false, "start_hour": 6, "hold_ms": 15000},
+		"enabled missing": {"start_hour": 6, "extensions": map[string]any{"test/ignition": map[string]any{"model": "fake-model"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			cfgPath := filepath.Join(dir, "config.json")
+			b, _ := json.Marshal(map[string]any{
+				"listen":         "127.0.0.1:0",
+				"client_keys":    []string{clientKey},
+				"management_key": managementKey,
+				"packages":       map[string]any{"dir": filepath.Join(dir, "packages")},
+				"routing":        map[string]any{"strategy": "fill-first", "ignition": ignition},
+			})
+			if err := os.WriteFile(cfgPath, b, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			base, logs := runCoreBin(t, bin, cfgPath, "-bundled", index)
+			logs.waitFor(t, "config: routing.ignition was off, so it is removed from the config; window ignition now comes in package pluxy/cache-keeper")
+			var file struct {
+				Routing map[string]any `json:"routing"`
+			}
+			if b, err := os.ReadFile(cfgPath); err != nil || json.Unmarshal(b, &file) != nil {
+				t.Fatalf("reading the config back: %v\n%s", err, b)
+			}
+			if _, has := file.Routing["ignition"]; has || file.Routing["strategy"] != "fill-first" {
+				t.Fatalf("routing in the config: %v; want only strategy left", file.Routing)
+			}
+			if pkgs := installedPackages(t, base); len(pkgs) != 0 {
+				t.Fatalf("installed packages: %+v; want none", pkgs)
+			}
+		})
+	}
+}
+
 func jsonEqual(a, b any) bool {
 	x, _ := json.Marshal(a)
 	y, _ := json.Marshal(b)
