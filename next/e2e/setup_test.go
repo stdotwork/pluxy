@@ -197,7 +197,7 @@ func TestSetupRestartApplyAndDone(t *testing.T) {
 	first := waitForSetupScan(t, client1)
 	stop1()
 
-	_, client, _ := startSetupCore(t, env, cfgPath, bundledIndex)
+	base, client, _ := startSetupCore(t, env, cfgPath, bundledIndex)
 	start := time.Now()
 	kept, err := client.Setup(context.Background())
 	if err != nil {
@@ -222,9 +222,10 @@ func TestSetupRestartApplyAndDone(t *testing.T) {
 		t.Errorf("POST /setup/scan: scanned_at %v, not after %v", rescanned.ScannedAt, first.ScannedAt)
 	}
 
-	applied, err := client.SetupApply(context.Background(), []string{"pluxy/claude", "nobody/missing"})
-	if err != nil || len(applied.Results) != 2 {
-		t.Fatalf("POST /setup/apply = %+v (%v)", applied, err)
+	var applied mgmt.SetupApplyReply
+	code := manage(t, base, "POST", "/setup/apply", mgmt.SetupApplyRequest{Picks: []string{"pluxy/claude", "nobody/missing"}, AllowUnverified: true}, &applied)
+	if code != http.StatusOK || len(applied.Results) != 2 {
+		t.Fatalf("POST /setup/apply = %d %+v", code, applied)
 	}
 	if r := applied.Results[0]; r.ID != "pluxy/claude" || r.Status != "done" {
 		t.Errorf("result[0] = %+v", r)
@@ -314,7 +315,7 @@ func TestCLISetupAndClientShow(t *testing.T) {
 		t.Errorf("client show --key-id stderr: %q, want it to start %q", r.stderr, want)
 	}
 
-	r = runCLI(t, cliEnv, "setup", "--yes", "--json")
+	r = runCLI(t, cliEnv, "setup", "--yes", "--unverified", "--json")
 	var reply mgmt.SetupApplyReply
 	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &reply) != nil || len(reply.Results) == 0 || reply.Results[0].ID != "pluxy/claude" || reply.Results[0].Status != "done" {
 		t.Errorf("pluxy setup --yes --json: %s", r)
@@ -326,7 +327,7 @@ func TestCLISetupAndClientShow(t *testing.T) {
 	if r = runCLI(t, cliEnv, "setup", "apply", "--yes"); r.code != 0 || r.stdout != "no suggested picks to apply\n" || r.stderr != addAccount {
 		t.Errorf("pluxy setup apply --yes with nothing suggested: %s", r)
 	}
-	if r = runCLI(t, cliEnv, "setup", "apply", "--pick", "pluxy/openai-compatible"); r.code != 0 || !strings.Contains(r.stdout, "pluxy/openai-compatible  done") ||
+	if r = runCLI(t, cliEnv, "setup", "apply", "--unverified", "--pick", "pluxy/openai-compatible"); r.code != 0 || !strings.Contains(r.stdout, "pluxy/openai-compatible  done") ||
 		r.stderr != "Next: add an account with pluxy account add <provider> (pluxy account methods lists the providers and their ways to sign in).\n" {
 		t.Errorf("pluxy setup apply --pick: %s", r)
 	}

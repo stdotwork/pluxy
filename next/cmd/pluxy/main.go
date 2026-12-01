@@ -396,7 +396,7 @@ func run(configPath string, byRule, safeMode bool, watch time.Duration, bundled 
 		}
 		return err
 	}
-	c, err := core.Start(core.Options{ConfigPath: configPath, SafeMode: safeMode, Bundled: bundled, Logs: logs})
+	c, err := core.Start(core.Options{ConfigPath: configPath, SafeMode: safeMode, Bundled: bundled, BundledDigest: buildinfo.BundledIndex, Logs: logs})
 	if err != nil {
 		if ln != nil {
 			ln.Close()

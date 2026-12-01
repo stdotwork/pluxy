@@ -26,8 +26,18 @@ type Installed struct {
 	URL         string    `json:"url"`
 	SHA256      string    `json:"sha256"`
 	Fingerprint string    `json:"fingerprint"`
+	Tier        string    `json:"tier,omitempty"`
+	Signer      string    `json:"signer,omitempty"`
+	Revoked     string    `json:"revoked,omitempty"`
 	Enabled     bool      `json:"enabled"`
 	InstalledAt time.Time `json:"installed_at"`
+}
+
+func (in Installed) Trust() string {
+	if in.Tier == TierVerified || in.Tier == TierBundled {
+		return in.Tier
+	}
+	return TierUnverified
 }
 
 func (in Installed) Dir(root string) string { return filepath.Join(root, in.rel()) }

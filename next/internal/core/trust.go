@@ -1,0 +1,180 @@
+package core
+
+import (
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"slices"
+
+	"github.com/stdotwork/pluxy/next/internal/configdoc"
+	"github.com/stdotwork/pluxy/next/internal/manage"
+	"github.com/stdotwork/pluxy/next/internal/packages"
+	"github.com/stdotwork/pluxy/next/internal/server"
+	"github.com/stdotwork/pluxy/next/management"
+	"gopkg.in/yaml.v3"
+)
+
+func (c *Core) verifier(cfg *server.Config) packages.Verifier {
+	v := packages.Verifier{BundledDigest: c.opts.BundledDigest}
+	if cfg != nil {
+		keys, err := cfg.Packages.Keys()
+		if err != nil {
+			log.Printf("trusted keys: %v", err)
+		}
+		v.Keys = keys
+	}
+	return v
+}
+
+func trustedKeyView(k packages.PublicKey, text string) management.TrustedKey {
+	return management.TrustedKey{Name: k.Name, Key: text, KeyID: k.ID(), Official: k.Official}
+}
+
+func (c *Core) trustedKeys() []management.TrustedKey {
+	out := []management.TrustedKey{}
+	cfg := c.Config()
+	if cfg == nil {
+		return out
+	}
+	keys, _ := cfg.Packages.Keys()
+	for _, k := range keys {
+		text := packages.OfficialKey
+		if i := slices.IndexFunc(cfg.Packages.TrustedKeys, func(t packages.TrustedKey) bool { return t.Name == k.Name }); i >= 0 && !k.Official {
+			text = cfg.Packages.TrustedKeys[i].Key
+		}
+		out = append(out, trustedKeyView(k, text))
+	}
+	return out
+}
+
+func setTrustedKeys(d *configdoc.Doc, keys []packages.TrustedKey) error {
+	if len(keys) == 0 {
+		d.Delete("packages", "trusted_keys")
+		return nil
+	}
+	b, err := json.Marshal(keys)
+	if err != nil {
+		return err
+	}
+	var n yaml.Node
+	if err := yaml.Unmarshal(b, &n); err != nil || n.Kind != yaml.DocumentNode || len(n.Content) != 1 {
+		return fmt.Errorf("encoding packages.trusted_keys: %v", err)
+	}
+	return d.Set(n.Content[0], "packages", "trusted_keys")
+}
+
+func (c *Core) handleTrust(m *server.Management) {
+	m.Handle("GET /trusted-keys", func(w http.ResponseWriter, r *http.Request) {
+		manage.WriteJSON(w, http.StatusOK, management.TrustedKeysReply{Keys: c.trustedKeys()})
+	})
+	m.Handle("POST /trusted-keys", func(w http.ResponseWriter, r *http.Request) {
+		var req packages.TrustedKey
+		if !readStrictJSON(w, r, &req) {
+			return
+		}
+		if req.Name == packages.OfficialKeyName {
+			manage.WriteError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("the name %q is pluxy's own key's: give the key another name", req.Name))
+			return
+		}
+		k, err := packages.ParsePublicKey(req.Name, req.Key)
+		if err != nil {
+			manage.WriteError(w, http.StatusBadRequest, "invalid_request", err.Error())
+			return
+		}
+		for _, o := range c.trustedKeys() {
+			if o.Name == k.Name || o.KeyID == k.ID() {
+				manage.WriteError(w, http.StatusConflict, "conflict", fmt.Sprintf("core already trusts the key %s (%s)", o.Name, o.KeyID))
+				return
+			}
+		}
+		entry := packages.TrustedKey{Name: k.Name, Key: packages.FormatPublicKey(k)}
+		err = c.WriteConfig("management API: trusted key "+k.Name+" added", c.edit(func(d *configdoc.Doc) error {
+			return setTrustedKeys(d, append(slices.Clone(c.Config().Packages.TrustedKeys), entry))
+		}))
+		if err != nil {
+			c.writeChangeError(w, err)
+			return
+		}
+		log.Printf("trusted key %s (%s) added", k.Name, k.ID())
+		manage.WriteJSON(w, http.StatusOK, management.TrustedKeyReply{Key: trustedKeyView(k, entry.Key)})
+	})
+	m.Handle("DELETE /trusted-keys/{name}", func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("name")
+		if name == packages.OfficialKeyName && packages.OfficialKey != "" {
+			manage.WriteError(w, http.StatusConflict, "conflict", "pluxy's own key is built into core and cannot be removed")
+			return
+		}
+		keys := slices.Clone(c.Config().Packages.TrustedKeys)
+		i := slices.IndexFunc(keys, func(t packages.TrustedKey) bool { return t.Name == name })
+		if i < 0 {
+			manage.WriteError(w, http.StatusNotFound, "not_found", fmt.Sprintf("no trusted key named %q", name))
+			return
+		}
+		keys = slices.Delete(keys, i, i+1)
+		if err := c.WriteConfig("management API: trusted key "+name+" removed", c.edit(func(d *configdoc.Doc) error { return setTrustedKeys(d, keys) })); err != nil {
+			c.writeChangeError(w, err)
+			return
+		}
+		log.Printf("trusted key %s removed", name)
+		w.WriteHeader(http.StatusNoContent)
+	})
+}
+
+func revocationSource(r packages.Registry) packages.Source {
+	return packages.Source{Kind: packages.SourceRegistry, Registry: r.Name}
+}
+
+func (c *Core) revocations(from packages.Source, ix *packages.Index) map[string]string {
+	if ix == nil || len(ix.Revoked) == 0 {
+		return nil
+	}
+	out := map[string]string{}
+	for _, p := range c.cur.Load().pkgs {
+		if p.Revoked != "" {
+			continue
+		}
+		reason, ok := ix.Revocation(p.ID, p.Version)
+		if !ok || !(ix.Verified() || p.From().Same(from)) {
+			continue
+		}
+		out[p.ID] = fmt.Sprintf("%s %s was revoked by %s: %s", p.ID, p.Version, from.String(), reason)
+	}
+	return out
+}
+
+func (c *Core) applyRevocations(from packages.Source, ix *packages.Index) {
+	if len(c.revocations(from, ix)) == 0 {
+		return
+	}
+	c.pkgOps.Lock()
+	defer c.pkgOps.Unlock()
+	c.revokeLocked(from, ix)
+}
+
+func (c *Core) revokeLocked(from packages.Source, ix *packages.Index) {
+	revoked := c.revocations(from, ix)
+	if len(revoked) == 0 {
+		return
+	}
+	cur := c.cur.Load().pkgs
+	c.reloading.Lock()
+	err := c.transact(true, "revoking packages", func(st packages.State) {
+		for id, why := range revoked {
+			p := st[id]
+			if p.Version != cur[id].Version {
+				continue
+			}
+			p.Enabled, p.Revoked = false, why
+			st[id] = p
+		}
+	}, nil, nil)
+	c.reloading.Unlock()
+	for _, why := range revoked {
+		if err != nil {
+			log.Printf("%s; disabling it failed: %v", why, err)
+			continue
+		}
+		log.Printf("%s; it is disabled", why)
+	}
+}

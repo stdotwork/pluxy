@@ -41,7 +41,7 @@ func TestFailedSameVersionReplaceKeepsTheInstalledCopy(t *testing.T) {
 		string(installBody(t, filepath.Join(dir, "packages"))) + `}}`
 	h, cfgPath := startManagementCore(t, cfg)
 	const local = "127.0.0.1:1"
-	if rec := manageFrom(h, local, http.MethodPost, "/packages/upload?enable=false", themeArchive(t)); rec.Code != http.StatusOK {
+	if rec := manageFrom(h, local, http.MethodPost, "/packages/upload?enable=false&allow_unverified=true", themeArchive(t)); rec.Code != http.StatusOK {
 		t.Fatalf("first upload: %d %s", rec.Code, rec.Body)
 	}
 	dawn := archiveOf(t, []struct {
@@ -65,7 +65,7 @@ func TestFailedSameVersionReplaceKeepsTheInstalledCopy(t *testing.T) {
 	if err := os.WriteFile(cfgPath, []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	rec := manageFrom(h, local, http.MethodPost, "/packages/upload?enable=false&replace=true", dawn)
+	rec := manageFrom(h, local, http.MethodPost, "/packages/upload?enable=false&replace=true&allow_unverified=true", dawn)
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("replacing it while the config file does not load: %d %s, want 422", rec.Code, rec.Body)
 	}
@@ -82,7 +82,7 @@ func TestFailedSameVersionReplaceKeepsTheInstalledCopy(t *testing.T) {
 	if err := os.WriteFile(cfgPath, []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if rec := manageFrom(h, local, http.MethodPost, "/packages/upload?enable=false&replace=true", dawn); rec.Code != http.StatusOK {
+	if rec := manageFrom(h, local, http.MethodPost, "/packages/upload?enable=false&replace=true&allow_unverified=true", dawn); rec.Code != http.StatusOK {
 		t.Fatalf("replacing it: %d %s", rec.Code, rec.Body)
 	}
 	if got := themeName(); got != `{"name": "Dawn"}` {

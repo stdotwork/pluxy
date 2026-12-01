@@ -51,6 +51,8 @@ type Options struct {
 	Host       host.Options
 	Logs       *logfile.Files
 	Bundled    string
+
+	BundledDigest string
 }
 
 type Revision = management.Revision

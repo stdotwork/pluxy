@@ -43,20 +43,20 @@ func fakeModule(t *testing.T) string {
 	return root
 }
 
-func packed(t *testing.T, root string, args ...string) (index, string, error) {
+func packed(t *testing.T, root string, args ...string) (registryIndex, string, error) {
 	t.Helper()
 	t.Chdir(root)
 	out := t.TempDir()
 	var stdout, stderr bytes.Buffer
 	err := run(append([]string{"-out", out}, args...), &stdout, &stderr)
 	if err != nil {
-		return index{}, out, err
+		return registryIndex{}, out, err
 	}
 	b, err := os.ReadFile(filepath.Join(out, "bundled", "index.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var ix index
+	var ix registryIndex
 	if err := json.Unmarshal(b, &ix); err != nil {
 		t.Fatal(err)
 	}
@@ -70,6 +70,40 @@ func TestPackKinds(t *testing.T) {
 	}
 	if p := ix.Packages["fake/current"]; p.Kind != "provider" || len(p.Kinds) != 1 || p.Kinds[0] != "provider" {
 		t.Errorf("a provider's kinds: %+v", p)
+	}
+	if ix.RegistryVersion != 1 || ix.KeyID != "" {
+		t.Errorf("index version %d, key_id %q; want 1 and none", ix.RegistryVersion, ix.KeyID)
+	}
+	if p := ix.Packages["fake/current"]; p.Tier != "verified" || len(p.Suggest) != 0 || p.Permissions == nil || len(p.Permissions) != 0 || p.Releases[0].Requires != nil {
+		t.Errorf("a first-party provider with a version 0 manifest: %+v", p)
+	}
+}
+
+func TestPackSuggestsSetupForPicks(t *testing.T) {
+	root := fakeModule(t)
+	body, err := os.ReadFile(filepath.Join(root, "extensions", "current", manifestFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	picked := strings.ReplaceAll(string(body), "fake/current", "pluxy/codex")
+	if err := os.MkdirAll(filepath.Join(root, "extensions", "codex"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "extensions", "codex", manifestFile), []byte(strings.ReplaceAll(picked, `"current"`, `"codex"`)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "extensions", "codex", "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ix, _, err := packed(t, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := ix.Packages["pluxy/codex"]; p.Tier != "verified" || len(p.Suggest) != 1 || p.Suggest[0] != "setup" {
+		t.Errorf("a pick: %+v", p)
+	}
+	if p := ix.Packages["fake/current"]; p.Tier != "verified" || len(p.Suggest) != 0 {
+		t.Errorf("a package that is not a pick: %+v", p)
 	}
 }
 
