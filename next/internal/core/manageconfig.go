@@ -132,7 +132,13 @@ func (c *Core) scrub(msg string, docs ...[]byte) string {
 		}
 	}
 	if cur := c.cur.Load(); cur != nil {
-		secrets = append(append(secrets, cur.Config.ManagementKey), cur.Config.ClientKeys...)
+		secrets = append(secrets, cur.Config.ClientKeys...)
+		if !server.IsKeyHash(cur.Config.ManagementKey) {
+			secrets = append(secrets, cur.Config.ManagementKey)
+		}
+	}
+	if c.localKey != "" {
+		secrets = append(secrets, c.localKey)
 	}
 	return c.redactor.Scrub(msg, secrets)
 }
@@ -554,11 +560,15 @@ func (c *Core) handleConfig(m *server.Management) {
 
 	m.Handle("POST /management-key/rotate", func(w http.ResponseWriter, r *http.Request) {
 		key := newKey()
-		err := c.WriteConfig("management API: management key rotated", c.edit(func(d *configdoc.Doc) error { return d.SetManagementKey(key) }))
+		hash, err := hashKey(key)
+		if err == nil {
+			err = c.WriteConfig("management API: management key rotated", c.edit(func(d *configdoc.Doc) error { return d.SetManagementKey(hash) }))
+		}
 		if err != nil {
 			c.writeChangeError(w, err)
 			return
 		}
+		c.keys.Remember(hash, key)
 		manage.WriteJSON(w, http.StatusOK, map[string]any{"value": key})
 	})
 
@@ -581,13 +591,13 @@ func (c *Core) handleConfig(m *server.Management) {
 		if !readStrictJSON(w, r, &req) {
 			return
 		}
-		set := c.edit(func(d *configdoc.Doc) error { return d.SetManagementKey(req.Value) })
+		var hash string
 		err := func() error {
 			c.staged.lock()
 			defer c.staged.mu.Unlock()
 			err := c.WriteConfig("management API: management key changed", func(cur []byte) ([]byte, error) {
 				switch {
-				case sameSecret(req.Value, c.Config().ManagementKey):
+				case c.keys.Matches(c.Config().ManagementKey, req.Value):
 					return nil, errKeyInUse
 				case !c.staged.holds(req.Value, c.keyNow()):
 					return nil, &editError{http.StatusConflict, "conflict", "this is not the staged management key: none was staged, a later stage replaced it, it is more than 10 minutes old, or pluxy restarted since. Nothing changed"}
@@ -595,10 +605,15 @@ func (c *Core) handleConfig(m *server.Management) {
 				if c.staged.checked != nil {
 					c.staged.checked()
 				}
-				return set(cur)
+				var err error
+				if hash, err = hashKey(req.Value); err != nil {
+					return nil, err
+				}
+				return c.edit(func(d *configdoc.Doc) error { return d.SetManagementKey(hash) })(cur)
 			})
 			if err == nil {
 				c.staged.drop(req.Value)
+				c.keys.Remember(hash, req.Value)
 			}
 			return err
 		}()
