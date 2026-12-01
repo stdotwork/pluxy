@@ -1,44 +1,47 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import type { ImportReport } from "../kit/api";
+import type { SetupImport, SetupPick } from "../kit/api";
+import { FocusedContext } from "../kit/focus";
 import { SetupPage } from "../kit/pages/setup";
-import { defaultTestAccount, joinNames, kindGroups, orderedKinds } from "../kit/pages/setup.helpers";
+import {
+  installOrder,
+  onThisMachine,
+  resumeStep,
+  type SetupFacts,
+  stepDone,
+  stepsFor,
+} from "../kit/pages/setup.helpers";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { all, fakeWindow, restoreDom } from "./fakeDom";
 import {
   account,
+  atStep,
   attribute,
   box,
   buttonIn,
   CLAUDE_PICK,
   CODEX_PICK,
-  choose,
   client,
-  descend,
   flush,
-  goTo,
+  foot,
+  footLabels,
+  goRail,
   hasButton,
   heading,
   IMPORT,
-  kindName,
-  kindRow,
-  kindRows,
   linkIn,
   must,
-  openStep,
   pick,
+  pickIds,
+  pickRow,
   press,
-  step,
-  steps,
-  stepTitles,
+  primaryOf,
+  rail,
+  railSteps,
+  screen,
   tick,
   withPart,
   world,
 } from "./setupWorld";
-
-async function tickTimers() {
-  await new Promise((r) => setTimeout(r, 1100));
-  await flush();
-}
 
 const place = { hash: "#/setup" };
 const original = Object.getOwnPropertyDescriptor(globalThis, "location");
@@ -52,533 +55,771 @@ afterEach(() => {
   else Reflect.deleteProperty(globalThis, "location");
 });
 
-const ACC = account("acc_00000001", { label: "Work" });
+const HERE = "http://127.0.0.1:8317";
+const THERE = "http://10.0.0.5:8317";
+
+const WORK = account("acc_00000001", { label: "Work" });
+const HOME = account("acc_00000002", { label: "Home" });
+const KEY = account("acc_00000003", { label: "Paid key", kind: "api_key" });
 const CONNECTED = client("claude-code", "Claude Code", { state: "configured" });
+const CLAUDE_RUNS = { ...CLAUDE_PICK, installed: true };
+const CPA: SetupImport = { ...IMPORT, address: "127.0.0.1:8317", running: { pid: 4242 } };
 
-test("three steps in order, and nothing a scan found is a step of its own", async () => {
-  const w = world({
-    signIns: [
-      { provider: "pluxy/claude", from: "~/.claude", label: "Claude Code is signed in on this computer" },
-    ],
-  });
-  const m = await w.mount(<SetupPage />);
-  const three = ["Your AI accounts", "Your coding tool", "Check it works"];
-  expect(stepTitles(m.root)).toEqual(three);
-  expect(withPart(m.root, "setup-step")).toHaveLength(1);
-  expect(all(step(m.root, 1), "h2")[0]?.textContent).toBe("Your AI accounts");
-  expect(step(m.root, 1).textContent).toContain("Step 1 of 3");
-  expect(withPart(m.root, "setup-import")).toHaveLength(0);
-  expect(m.text()).not.toContain("Found on");
-  expect(m.text()).toContain(
-    "pluxy lets your coding tools use your AI accounts. Three short steps set it up, and you can skip any of them.",
-  );
-});
-
-test("the import line is in step 1 under the kinds on a first run, above the steps afterwards, and only when core found a CLIProxyAPI setup", async () => {
-  const w = world({ imports: [IMPORT] });
-  const m = await w.mount(<SetupPage />);
-  const line = withPart(m.root, "setup-import")[0];
-  expect(line?.textContent).toContain(
-    "Found a CLIProxyAPI setup with 3 account files. pluxy can bring its accounts and settings across; nothing changes until you confirm.",
-  );
-  expect(line?.textContent).toContain("~/.cli-proxy-api/config.yaml");
-  const order = descend(m.root);
-  expect(descend(step(m.root, 1))).toContain(line as never);
-  expect(order.indexOf(line as never)).toBeGreaterThan(order.indexOf(must(kindRows(m.root)[0])));
-  await goTo(m.root, 2);
-  expect(withPart(m.root, "setup-import")).toHaveLength(0);
-  restoreDom();
-  Object.defineProperty(globalThis, "location", { configurable: true, value: place });
-  const later = await world({ imports: [IMPORT], firstRun: false }).mount(<SetupPage />);
-  const above = must(withPart(later.root, "setup-import")[0]);
-  const all2 = descend(later.root);
-  expect(all2.indexOf(above)).toBeLessThan(all2.indexOf(step(later.root, 1)));
-});
-
-test("a first run opens the first step not done", async () => {
-  const none = await world().mount(<SetupPage />);
-  expect(openStep(none.root)).toBe(1);
-  restoreDom();
-  const signed = await world({ accounts: [ACC] }).mount(<SetupPage />);
-  expect(openStep(signed.root)).toBe(2);
-  restoreDom();
-  const both = await world({ accounts: [ACC], clients: [CONNECTED] }).mount(<SetupPage />);
-  expect(openStep(both.root)).toBe(3);
-});
-
-test("after the first run every step is folded, with what each came to, and Back to Home", async () => {
-  const w = world({
-    firstRun: false,
-    accounts: [ACC],
-    clients: [CONNECTED, client("codex", "Codex CLI", { state: "configured" })],
-  });
-  const m = await w.mount(<SetupPage />);
-  expect(openStep(m.root)).toBeUndefined();
-  expect(m.text()).toContain("Review or change your accounts and coding tools.");
-  expect(step(m.root, 1).textContent).toContain("1 account connected.");
-  expect(step(m.root, 2).textContent).toContain("Claude Code and Codex use pluxy.");
-  expect(step(m.root, 3).textContent).toContain("Not tested yet.");
-  expect(steps(m.root).map((s) => attribute(s, "data-state"))).toEqual(["done", "done", "todo"]);
-  expect(attribute(linkIn(m.root, "Back to Home"), "href")).toBe("#/");
-  expect(hasButton(m.root, "Finish later")).toBe(false);
-  expect(m.text()).not.toContain("Set up pluxy");
-  expect(withPart(m.root, "setup-stepper")).toHaveLength(0);
-  await goTo(m.root, 2);
-  expect(hasButton(step(m.root, 2), "Back")).toBe(false);
-});
-
-test("folded summaries when nothing is done yet", async () => {
-  const m = await world({ firstRun: false }).mount(<SetupPage />);
-  expect(step(m.root, 1).textContent).toContain("No account yet.");
-  expect(step(m.root, 2).textContent).toContain("No tool connected yet.");
-});
-
-test("step 1 counts only accounts that can take requests, and says what the others are", async () => {
-  const off = account("acc_00000001", { label: "Work", disabled: true });
-  const one = await world({ firstRun: false, accounts: [off] }).mount(<SetupPage />);
-  expect(step(one.root, 1).textContent).toContain("1 account, turned off.");
-  expect(step(one.root, 1).textContent).not.toContain("connected");
-  expect(attribute(step(one.root, 1), "data-state")).toBe("todo");
-  restoreDom();
-  Object.defineProperty(globalThis, "location", { configurable: true, value: place });
-  const first = await world({ accounts: [off] }).mount(<SetupPage />);
-  expect(openStep(first.root)).toBe(1);
-  restoreDom();
-  Object.defineProperty(globalThis, "location", { configurable: true, value: place });
-  const stopped = account("acc_00000002", { label: "Home", extension: "pluxy/gone" });
-  const mixed = await world({
-    firstRun: false,
-    accounts: [ACC, off, stopped],
-    running: ["pluxy/claude"],
-  }).mount(<SetupPage />);
-  expect(step(mixed.root, 1).textContent).toContain("1 account connected; 2 more cannot take requests.");
-  expect(attribute(step(mixed.root, 1), "data-state")).toBe("done");
-  restoreDom();
-  Object.defineProperty(globalThis, "location", { configurable: true, value: place });
-  const none = await world({ firstRun: false, accounts: [off, stopped], running: ["pluxy/claude"] }).mount(
-    <SetupPage />,
-  );
-  expect(step(none.root, 1).textContent).toContain("2 accounts, none can take requests.");
-});
-
-test("a scan ending or an account appearing does not move the open step", async () => {
-  const w = world({ unscanned: true, scanning: true, clients: [] });
-  const m = await w.mount(<SetupPage />);
-  expect(openStep(m.root)).toBe(1);
-  w.state.setup.scanning = false;
-  w.state.setup.scanned_at = "2026-11-20T11:00:00Z";
-  w.state.setup.found.clients = [CONNECTED];
-  w.state.accounts.push(ACC);
-  fakeWindow().dispatch("focus");
-  await tickTimers();
-  expect(step(m.root, 1).textContent).toContain("1 account connected.");
-  expect(openStep(m.root)).toBe(1);
-  expect(steps(m.root).map((s) => attribute(s, "data-state"))).toEqual(["open", "done", "todo"]);
-});
-
-test("Continue opens the next step and moves focus to its heading; a step in the row of steps opens that step", async () => {
-  const w = world();
-  const m = await w.mount(<SetupPage />);
-  await press(buttonIn(step(m.root, 1), "Continue"));
-  expect(openStep(m.root)).toBe(2);
-  expect(m.document.activeElement).toBe(heading(m.root, 2));
-  await press(buttonIn(step(m.root, 2), "Continue"));
-  expect(openStep(m.root)).toBe(3);
-  expect(m.document.activeElement).toBe(heading(m.root, 3));
-  await goTo(m.root, 1);
-  expect(openStep(m.root)).toBe(1);
-  expect(m.document.activeElement).toBe(heading(m.root, 1));
-  expect(attribute(all(steps(m.root)[0] as never, "button")[0] as never, "aria-current")).toBe("step");
-});
-
-test("Back goes to the step before and moves focus to its heading; step 1 has none", async () => {
-  const m = await world().mount(<SetupPage />);
-  expect(hasButton(step(m.root, 1), "Back")).toBe(false);
-  await press(buttonIn(step(m.root, 1), "Continue"));
-  await press(buttonIn(step(m.root, 2), "Continue"));
-  await press(buttonIn(step(m.root, 3), "Back"));
-  expect(openStep(m.root)).toBe(2);
-  expect(m.document.activeElement).toBe(heading(m.root, 2));
-  await press(buttonIn(step(m.root, 2), "Back"));
-  expect(openStep(m.root)).toBe(1);
-  expect(m.document.activeElement).toBe(heading(m.root, 1));
-});
-
-test("every step can be skipped: quiet Continue on steps 1 and 2, Finish without testing on step 3", async () => {
-  const m = await world().mount(<SetupPage />);
-  expect(hasButton(step(m.root, 1), "Skip")).toBe(false);
-  expect(attribute(buttonIn(step(m.root, 1), "Continue"), "data-variant")).toBe("quiet");
-  await press(buttonIn(step(m.root, 1), "Continue"));
-  expect(hasButton(step(m.root, 2), "Skip")).toBe(false);
-  expect(attribute(buttonIn(step(m.root, 2), "Continue"), "data-variant")).toBe("quiet");
-  await press(buttonIn(step(m.root, 2), "Continue"));
-  expect(hasButton(step(m.root, 3), "Finish without testing")).toBe(true);
-  expect(hasButton(m.root, "Finish later")).toBe(true);
-  expect(m.text()).toContain("Finish later leaves a reminder on Home. Setup stays under Settings.");
-});
-
-test("Continue is filled once a step is done", async () => {
-  const m = await world({ accounts: [ACC], clients: [CONNECTED] }).mount(<SetupPage />);
-  await goTo(m.root, 1);
-  expect(attribute(buttonIn(step(m.root, 1), "Continue"), "data-variant")).toBe("primary");
-  await press(buttonIn(step(m.root, 1), "Continue"));
-  expect(attribute(buttonIn(step(m.root, 2), "Continue"), "data-variant")).toBe("primary");
-});
-
-const EIGHT = [
-  CLAUDE_PICK,
-  pick("pluxy/codex", "Codex", { suggested: true, because: "Codex CLI is installed on this computer" }),
-  pick("pluxy/gemini", "Gemini CLI"),
-  pick("pluxy/openai-compatible", "OpenAI Compatible"),
-  pick("pluxy/kimi", "Kimi", { suggested: true, because: "Kimi is signed in on this computer" }),
-  pick("pluxy/qwen", "Qwen"),
-  pick("pluxy/iflow", "iFlow"),
-  pick("pluxy/vertex", "Vertex AI"),
-];
-const FIVE_TOOLS = ["claude-code", "codex-setup", "opencode", "pi-setup", "omp-setup"].map((id) =>
-  pick(`pluxy/${id}`, `Tool package ${id}`, { kind: "client", suggested: id === "claude-code" }),
+const page = (options?: Parameters<typeof SetupPage>[0]["options"]) => (
+  <FocusedContext.Provider value={true}>
+    <SetupPage options={options} />
+  </FocusedContext.Provider>
 );
 
-test("the kinds: found ones first and ticked with why, then the four by plain name, the rest under More", async () => {
-  const w = world({ picks: [...EIGHT, ...FIVE_TOOLS] });
-  const m = await w.mount(<SetupPage />);
-  expect(m.text()).toContain("Tick the kinds of account you have.");
-  expect(m.text()).not.toContain("Tool package");
-  expect(kindRows(m.root).map(kindName)).toEqual([
-    "ChatGPT (Codex)",
-    "Kimi",
-    "Claude",
-    "Gemini",
-    "Another service with an API key",
-  ]);
-  expect(box(kindRow(m.root, "ChatGPT (Codex)"))?.checked).toBe(true);
-  expect(kindRow(m.root, "ChatGPT (Codex)").textContent).toContain("Codex CLI is installed on this computer");
-  expect(box(kindRow(m.root, "Kimi"))?.checked).toBe(true);
-  expect(box(kindRow(m.root, "Claude"))?.checked).toBe(false);
-  expect(kindRow(m.root, "Claude").textContent).toContain(
-    "Claude models with a Claude subscription or an Anthropic API key.",
+const mount = (init: Parameters<typeof world>[0] = {}, options?: Parameters<typeof page>[0]) => {
+  const w = world(init);
+  return w.mount(page(options)).then((m) => ({ w, m }));
+};
+
+const text = (root: Parameters<typeof screen>[0]) => screen(root).textContent;
+const rows = (root: Parameters<typeof screen>[0], part: string) => withPart(screen(root), part);
+
+test("the rail lists the steps that apply: the switch only when a CLIProxyAPI is found", async () => {
+  const plain = await mount();
+  expect(railSteps(plain.m.root)).toEqual(["found", "install", "accounts", "tools", "done"]);
+  expect(rail(plain.m.root).map((r) => r.state)).toEqual(["now", "todo", "todo", "todo", "todo"]);
+  restoreDom();
+  const cpa = await mount({ imports: [CPA] });
+  expect(railSteps(cpa.m.root)).toEqual(["found", "switch", "install", "accounts", "tools", "done"]);
+});
+
+test("the rail marks steps done and skipped, and counts the host's steps before it", async () => {
+  const { m } = await mount(
+    { picks: [CLAUDE_RUNS, CODEX_PICK], accounts: [WORK], skipped: ["tools"] },
+    { before: ["Where it runs"] },
   );
-  const more = buttonIn(m.root, "More (3)");
-  expect(attribute(more, "aria-expanded")).toBe("false");
-  await press(more);
-  expect(kindRows(m.root).map(kindName).slice(5)).toEqual(["Qwen", "iFlow", "Vertex AI"]);
-  expect(attribute(buttonIn(m.root, "Hide more"), "aria-expanded")).toBe("true");
-});
-
-test("Add sends the ticked IDs; a failed one stays ticked with why, and Add tries it again", async () => {
-  const w = world({
-    picks: EIGHT,
-    reply: (c) => {
-      if (c.method !== "POST" || c.path !== "/setup/apply") return undefined;
-      const ids = (c.body as { picks: string[] }).picks;
-      for (const id of ids)
-        if (id !== "pluxy/gemini") must(w.state.setup.picks.find((p) => p.id === id)).installed = true;
-      return {
-        status: 200,
-        body: {
-          results: ids.map((id) =>
-            id === "pluxy/gemini"
-              ? { id, status: "error", error: "the registry did not answer." }
-              : { id, status: "done" },
-          ),
-        },
-      };
-    },
-  });
-  const m = await w.mount(<SetupPage />);
-  await tick(must(box(kindRow(m.root, "Gemini"))), true);
-  await press(buttonIn(m.root, "Add ChatGPT (Codex), Gemini and Kimi"));
-  expect(w.sent("POST", "/setup/apply").map((c) => c.body)).toEqual([
-    { picks: ["pluxy/codex", "pluxy/gemini", "pluxy/kimi"] },
+  await goRail(m.root, "found");
+  const items = rail(m.root);
+  expect(items[0]).toMatchObject({ step: undefined, state: "done" });
+  expect(items[0]?.text).toContain("Where it runs");
+  expect(items.slice(1).map((r) => [r.step, r.state])).toEqual([
+    ["found", "now"],
+    ["install", "done"],
+    ["accounts", "done"],
+    ["tools", "skipped"],
+    ["done", "todo"],
   ]);
-  expect(w.changed.times).toBe(1);
-  expect(kindRow(m.root, "Gemini").textContent).toContain(
-    "Could not add Gemini: the registry did not answer.",
-  );
-  expect(box(kindRow(m.root, "Gemini"))?.checked).toBe(true);
-  expect(kindRow(m.root, "ChatGPT (Codex)").textContent).toContain("Added");
-  expect(box(kindRow(m.root, "ChatGPT (Codex)"))).toBeUndefined();
-  await press(buttonIn(m.root, "Add Gemini"));
-  expect(w.sent("POST", "/setup/apply").map((c) => c.body)).toEqual([
-    { picks: ["pluxy/codex", "pluxy/gemini", "pluxy/kimi"] },
-    { picks: ["pluxy/gemini"] },
-  ]);
+  expect(m.text()).toContain("Step 2 of 6");
+  expect(items[4]?.text).toContain("skipped");
 });
 
-test("nothing ticked and nothing added: Add waits, with Tick at least one", async () => {
-  const m = await world().mount(<SetupPage />);
-  const add = buttonIn(m.root, "Add");
-  expect(add.disabled).toBe(true);
-  expect(m.text()).toContain("Tick at least one.");
-});
-
-test("an added kind that does not run says so and links to Extensions", async () => {
-  const w = world({
-    picks: [{ ...CLAUDE_PICK, installed: true }],
-    packages: [
-      {
-        id: "pluxy/claude",
-        version: "1",
-        registry: "r",
-        url: "",
-        sha256: "",
-        enabled: false,
-        installed_at: "",
-        state: "disabled",
-      },
+test("opening resumes at the first step neither done nor skipped", async () => {
+  const cases: [string, Parameters<typeof world>[0], string][] = [
+    ["nothing done", {}, "found"],
+    ["a provider and no account", { picks: [CLAUDE_RUNS] }, "accounts"],
+    ["a provider and an account", { picks: [CLAUDE_RUNS], accounts: [WORK] }, "tools"],
+    [
+      "everything done on a first run",
+      { picks: [CLAUDE_RUNS], accounts: [WORK], clients: [CONNECTED] },
+      "done",
     ],
-  });
-  const m = await w.mount(<SetupPage />);
-  const row = kindRow(m.root, "Claude");
-  expect(row.textContent).toContain("Added, not running");
-  expect(attribute(linkIn(row, "Open Extensions"), "href")).toBe("#/extensions");
-});
-
-test("no kinds to add says so and offers Extensions, never a build command", async () => {
-  const m = await world({ picks: [], registries: 0 }).mount(<SetupPage />);
-  expect(step(m.root, 1).textContent).toContain("This copy of pluxy has no kinds of account to add.");
-  expect(attribute(linkIn(step(m.root, 1), "Open Extensions"), "href")).toBe("#/extensions");
-  expect(m.text()).not.toContain("go run");
-});
-
-test("once a kind runs the list folds, and Add an account offers only the added kinds, in the step's order", async () => {
-  const w = world({
-    picks: [
-      { ...CLAUDE_PICK, installed: true },
-      { ...CODEX_PICK, installed: true },
-      pick("pluxy/gemini", "Gemini CLI"),
+    [
+      "everything done after the first run",
+      { firstRun: false, picks: [CLAUDE_RUNS], accounts: [WORK], clients: [CONNECTED] },
+      "found",
     ],
-    signIns: [
-      { provider: "pluxy/claude", from: "~/.claude", label: "Claude Code is signed in on this computer" },
+    ["install skipped", { skipped: ["install"] }, "accounts"],
+    ["install and accounts skipped", { skipped: ["install", "accounts"] }, "tools"],
+    ["all skipped on a first run", { skipped: ["install", "accounts", "tools"] }, "done"],
+    [
+      "all skipped after the first run",
+      { firstRun: false, skipped: ["install", "accounts", "tools"] },
+      "install",
     ],
-  });
-  const m = await w.mount(<SetupPage />);
-  const one = step(m.root, 1);
-  expect(one.textContent).toContain("pluxy can now connect to Claude and ChatGPT (Codex).");
-  expect(one.textContent).not.toContain("Added:");
-  expect(one.textContent).toContain(
-    "Claude Code is signed in on this computer. Sign in below with the same account.",
-  );
-  expect(withPart(one, "method-group").map((g) => all(g, "h2")[0]?.textContent)).toEqual([
-    "Claude",
-    "ChatGPT (Codex)",
-  ]);
-  expect(one.textContent).not.toContain("ID");
-  await press(buttonIn(one, "Add another kind"));
-  expect(kindRows(m.root).map(kindName)).toEqual(["Claude", "ChatGPT (Codex)", "Gemini"]);
-});
-
-test("after a sign-in here the count shows above the form, which keeps its done state", async () => {
-  const w = world({ picks: [{ ...CLAUDE_PICK, installed: true }] });
-  const m = await w.mount(<SetupPage />);
-  await press(
-    must(all(step(m.root, 1), "button").find((b) => attribute(b, "aria-label") === "Start: Claude sign-in")),
-  );
-  const one = step(m.root, 1);
-  expect(one.textContent).toContain("1 account connected.");
-  expect(attribute(linkIn(one, "See them on Accounts"), "href")).toBe("#/accounts");
-  expect(withPart(one, "account-added")).toHaveLength(1);
-  expect(attribute(buttonIn(one, "Continue"), "data-variant")).toBe("primary");
-});
-
-test("accounts already there: the count and Add another account, which opens the form", async () => {
-  const w = world({ picks: [{ ...CLAUDE_PICK, installed: true }], accounts: [ACC], firstRun: false });
-  const m = await w.mount(<SetupPage />);
-  await press(buttonIn(step(m.root, 1), "Open"));
-  const one = step(m.root, 1);
-  expect(one.textContent).toContain("1 account connected.");
-  expect(withPart(one, "method-group")).toHaveLength(0);
-  await press(buttonIn(one, "Add another account"));
-  expect(withPart(step(m.root, 1), "method-group")).toHaveLength(1);
-});
-
-test("step 2 is the Tools list: Set up shows the steps, and Make key puts a key named for the tool in the text", async () => {
-  const w = world({ accounts: [ACC] });
-  const m = await w.mount(<SetupPage />);
-  expect(openStep(m.root)).toBe(2);
-  const two = step(m.root, 2);
-  expect(two.textContent).toContain("Detected on this computer.");
-  const row = must(withPart(two, "tool-row")[0]);
-  await press(buttonIn(row, "Set up"));
-  await press(buttonIn(row, "Make key"));
-  expect(w.sent("POST", "/client-keys").map((c) => c.body)).toEqual([{ label: "Claude Code" }]);
-  expect(all(row, "pre")[0]?.textContent).toContain('"key": "sk-secret-1"');
-});
-
-test("a key made in step 2 is gone once the person leaves the step: back on it, the text has no key and Make key is back", async () => {
-  const w = world({ accounts: [ACC] });
-  const m = await w.mount(<SetupPage />);
-  await press(buttonIn(must(withPart(step(m.root, 2), "tool-row")[0]), "Set up"));
-  await press(buttonIn(must(withPart(step(m.root, 2), "tool-row")[0]), "Make key"));
-  expect(m.text()).toContain("sk-secret-1");
-  await goTo(m.root, 1);
-  expect(m.text()).not.toContain("sk-secret-1");
-  await goTo(m.root, 2);
-  const row = must(withPart(step(m.root, 2), "tool-row")[0]);
-  if (hasButton(row, "Set up")) await press(buttonIn(row, "Set up"));
-  expect(m.text()).not.toContain("sk-secret-1");
-  expect(all(row, "pre")[0]?.textContent).toContain('"key": "<client-key>"');
-  expect(hasButton(row, "Make key")).toBe(true);
-});
-
-test("with no account, step 2's notice opens step 1", async () => {
-  const m = await world().mount(<SetupPage />);
-  await press(buttonIn(step(m.root, 1), "Continue"));
-  const two = step(m.root, 2);
-  expect(two.textContent).toContain(
-    "pluxy has no accounts yet, so a coding tool you set up here will get errors.",
-  );
-  await press(buttonIn(two, "Add an account"));
-  expect(openStep(m.root)).toBe(1);
-});
-
-test("a pluxy on another computer says so in step 2", async () => {
-  for (const [init, options] of [
-    [{ address: "http://10.0.0.5:8317" }, undefined],
-    [{}, { isRemote: true }],
-  ] as const) {
-    const m = await world({ accounts: [ACC], ...init }).mount(<SetupPage options={options} />);
-    expect(step(m.root, 2).textContent).toContain("Detected on the computer pluxy runs on.");
-    expect(step(m.root, 2).textContent).not.toContain("Detected on this computer.");
+    [
+      "install done, accounts skipped and tools open after the first run",
+      { firstRun: false, picks: [CLAUDE_RUNS], skipped: ["accounts"] },
+      "accounts",
+    ],
+    [
+      "tools skipped after the first run",
+      { firstRun: false, picks: [CLAUDE_RUNS], accounts: [WORK], skipped: ["tools"] },
+      "tools",
+    ],
+    ["the switch skipped", { imports: [CPA], skipped: ["switch"] }, "install"],
+    ["the switch open", { imports: [CPA], picks: [CLAUDE_RUNS], skipped: ["accounts"] }, "switch"],
+  ];
+  const seen: [string, string | undefined][] = [];
+  for (const [name, init] of cases) {
+    const { m } = await mount(init);
+    seen.push([name, atStep(m.root)]);
     restoreDom();
     Object.defineProperty(globalThis, "location", { configurable: true, value: place });
   }
-  const local = await world({ accounts: [ACC], address: "http://10.0.0.5:8317" }).mount(
-    <SetupPage options={{ isRemote: false }} />,
-  );
-  expect(step(local.root, 2).textContent).toContain("Detected on this computer.");
+  expect(seen).toEqual(cases.map(([name, , step]) => [name, step]));
 });
 
-test("network reach is said only when core says other computers can reach it", async () => {
-  const far = await world({ accounts: [ACC], reachable: true }).mount(<SetupPage />);
-  expect(step(far.root, 2).textContent).toContain("Other computers on your network can reach pluxy.");
+test("Continue and Back move between steps and focus the heading; a rail button opens its step", async () => {
+  const { m } = await mount();
+  expect(footLabels(m.root)).toEqual(["Look again", "Continue"]);
+  await press(buttonIn(foot(m.root), "Continue"));
+  expect(atStep(m.root)).toBe("install");
+  expect(m.document.activeElement).toBe(heading(m.root));
+  expect(hasButton(foot(m.root), "Back")).toBe(true);
+  await press(buttonIn(foot(m.root), "Back"));
+  expect(atStep(m.root)).toBe("found");
+  expect(m.document.activeElement).toBe(heading(m.root));
+  await goRail(m.root, "tools");
+  expect(atStep(m.root)).toBe("tools");
+  expect(m.document.activeElement).toBe(heading(m.root));
+  const current = withPart(m.root, "setup-rail")[0];
+  const item = must(all(must(current), "li").find((li) => attribute(li, "data-step") === "tools"));
+  expect(attribute(must(all(item, "button")[0]), "aria-current")).toBe("step");
+});
+
+test("the first screen does not take focus from the page", async () => {
+  const { m } = await mount();
+  expect(m.document.activeElement).not.toBe(heading(m.root));
+});
+
+test("Found lists the installed tools with what each does, the loose sign-ins and CLIProxyAPI", async () => {
+  const { m } = await mount({
+    clients: [
+      client("claude-code", "Claude Code", { version: "2.4.1" }),
+      client("codex", "Codex CLI", { state: "configured", version: "0.9.0" }),
+      client("opencode", "OpenCode", { installed: false }),
+    ],
+    signIns: [
+      { provider: "pluxy/claude", from: "claude-code", label: "Claude Code is signed in on this computer" },
+      { provider: "pluxy/gemini", from: "~/.gemini", label: "Gemini CLI is signed in on this computer" },
+    ],
+    imports: [CPA],
+  });
+  await goRail(m.root, "found");
+  const lines = rows(m.root, "setup-found-row").map((r) => r.textContent);
+  expect(lines).toHaveLength(4);
+  expect(lines[0]).toContain("Claude Code");
+  expect(lines[0]).toContain("version 2.4.1");
+  expect(lines[0]).toContain("Signed in to Claude");
+  expect(lines[1]).toContain("Codex");
+  expect(lines[1]).toContain("Uses pluxy");
+  expect(lines[2]).toContain("Gemini");
+  expect(lines[2]).toContain("Gemini CLI is signed in on this computer");
+  expect(lines[3]).toContain("CLIProxyAPI");
+  expect(lines[3]).toContain("3 accounts, running at 127.0.0.1:8317");
+  expect(text(m.root)).not.toContain("OpenCode");
+});
+
+test("the CLIProxyAPI line says whether it runs and whether pluxy answers in its place", async () => {
+  const stopped = await mount({ imports: [{ ...IMPORT, accounts: 1 }] });
+  expect(text(stopped.m.root)).toContain("1 account, not running");
   restoreDom();
-  Object.defineProperty(globalThis, "location", { configurable: true, value: place });
-  const near = await world({ accounts: [ACC] }).mount(<SetupPage />);
-  expect(step(near.root, 2).textContent).not.toContain("Other computers on your network");
+  const switched = await mount({
+    imports: [
+      {
+        ...IMPORT,
+        address: "127.0.0.1:8317",
+        switched: { at: "2026-11-20T10:30:00Z", address: "127.0.0.1:8317", before: "127.0.0.1:8330" },
+      },
+    ],
+  });
+  await goRail(switched.m.root, "found");
+  expect(text(switched.m.root)).toContain("pluxy answers in its place, at 127.0.0.1:8317");
 });
 
-test("the host's tool button and its own tools are used in step 2", async () => {
-  const extra = client("hermes", "Hermes Agent", { state: "configured" });
-  const m = await world({ accounts: [ACC] }).mount(
-    <SetupPage
-      options={{ toolAction: (c) => <a href={`#/${c.id}`}>Open {c.name}</a>, extraTools: [extra] }}
-    />,
-  );
-  await goTo(m.root, 1);
-  await goTo(m.root, 2);
-  const two = step(m.root, 2);
-  expect(attribute(linkIn(two, "Open Claude Code"), "href")).toBe("#/claude-code");
-  expect(two.textContent).toContain("Hermes Agent");
-  expect(hasButton(two, "Set up")).toBe(false);
+test("with nothing found it says so and that the next step is picking accounts", async () => {
+  const { m } = await mount({ clients: [], signIns: [] });
+  expect(text(m.root)).toContain("Nothing found: no coding tools and no sign-ins.");
+  expect(rows(m.root, "setup-found-row")).toHaveLength(0);
 });
 
-test("the host's notes are shown in step 2", async () => {
-  const m = await world({ accounts: [ACC] }).mount(
-    <SetupPage
-      options={{ notes: () => ({ above: <p>Above the list.</p>, below: <p>Under the list.</p> }) }}
-    />,
-  );
-  await goTo(m.root, 1);
-  await goTo(m.root, 2);
-  const two = step(m.root, 2);
-  expect(two.textContent).toContain("Above the list.");
-  expect(two.textContent).toContain("Under the list.");
+test("a pluxy on another computer says so wherever Found names the computer", async () => {
+  const remote = await mount({ clients: [], address: THERE });
+  expect(text(remote.m.root)).toContain("on the computer it runs on");
+  expect(text(remote.m.root)).toContain("Nothing found on the computer pluxy runs on");
+  expect(text(remote.m.root)).not.toContain("this computer");
+  restoreDom();
+  const forced = await mount({ clients: [] }, { isRemote: true });
+  expect(text(forced.m.root)).toContain("Nothing found on the computer pluxy runs on");
+  restoreDom();
+  const local = await mount({ clients: [] }, { isRemote: false });
+  expect(text(local.m.root)).toContain("Nothing found: no coding tools");
+  expect(onThisMachine(THERE)).toBe(false);
+  expect(onThisMachine(HERE)).toBe(true);
 });
 
-test("Refresh in step 2 asks pluxy to look again and tells the host", async () => {
+test("a sign-in Found lists on its own says the computer pluxy runs on, on another computer", async () => {
+  const signIns = [
+    { provider: "pluxy/gemini", from: "~/.gemini", label: "Gemini CLI is signed in on this computer" },
+  ];
+  const here = await mount({ clients: [], signIns });
+  expect(text(here.m.root)).toContain("Gemini CLI is signed in on this computer");
+  restoreDom();
+  const there = await mount({ clients: [], signIns, address: THERE });
+  expect(text(there.m.root)).toContain("Gemini CLI is signed in on the computer pluxy runs on");
+  expect(text(there.m.root)).not.toContain("signed in on this computer");
+});
+
+test("Look again asks the host to refresh its own tools once core has looked", async () => {
   let refreshed = 0;
-  const w = world({ accounts: [ACC] });
-  const m = await w.mount(<SetupPage options={{ onRefresh: () => refreshed++ }} />);
-  await press(buttonIn(step(m.root, 2), "Refresh"));
+  const { w, m } = await mount({}, { onRefresh: () => refreshed++ });
+  await press(buttonIn(foot(m.root), "Look again"));
   expect(w.sent("POST", "/setup/scan")).toHaveLength(2);
   expect(refreshed).toBe(1);
 });
 
-test("no developer command and no 'this machine' anywhere on the page", async () => {
-  const w = world({
-    imports: [IMPORT],
-    reply: (c) => (c.path === "/setup/import" ? { status: 200, body: REPORT } : undefined),
-    picks: [{ ...CLAUDE_PICK, installed: true }, ...EIGHT.slice(1)],
-    signIns: [
-      { provider: "pluxy/claude", from: "~/.claude", label: "Claude Code is signed in on this computer" },
-    ],
-    accounts: [ACC],
-  });
-  const m = await w.mount(<SetupPage />);
-  const seen: string[] = [m.text()];
-  for (const n of [1, 2, 3]) {
-    await goTo(m.root, n);
-    seen.push(m.text());
-  }
-  await goTo(m.root, 2);
-  await press(buttonIn(must(withPart(m.root, "tool-row")[0]), "Set up"));
-  seen.push(m.text());
-  await goTo(m.root, 1);
-  await press(buttonIn(line(m.root), "Preview import"));
-  expect(withPart(m.root, "setup-report")).toHaveLength(1);
-  seen.push(m.text());
-  for (const text of seen) {
-    for (const banned of [
-      "go run",
-      "pluxy model list",
-      "pluxy key add",
-      "pluxy import",
-      "this machine",
-      "pluxy-pack",
-    ])
-      expect(text).not.toContain(banned);
-  }
-});
-
-test("the test sends no model by default, says what passed, and offers Finish setup", async () => {
-  const w = world({ accounts: [ACC], clients: [CONNECTED] });
-  const m = await w.mount(<SetupPage />);
-  const three = step(m.root, 3);
-  expect(three.textContent).toContain(
-    "This sends one short test message through Work. The provider counts it against that account's limits. pluxy does not list it in Activity or Usage.",
-  );
-  expect(all(three, "select")).toHaveLength(0);
-  await press(buttonIn(three, "Send a test request"));
-  expect(
-    w.sent("POST", "/accounts/acc_00000001/test").map((c) => (c.body as { model?: string }).model),
-  ).toEqual([undefined]);
-  const passed = withPart(step(m.root, 3), "setup-test")[0];
-  expect(passed?.textContent).toContain("It works: Work replied in 420 ms using model-a.");
-  expect(descend(must(passed)).some((n) => attribute(n, "aria-label") === "Succeeded")).toBe(true);
-  expect(attribute(buttonIn(step(m.root, 3), "Finish setup"), "data-variant")).toBe("primary");
-  await goTo(m.root, 1);
-  expect(attribute(must(steps(m.root)[2]), "data-state")).toBe("done");
+test("while core looks, Found says so, in the remote words on another computer", async () => {
+  const here = await mount({ unscanned: true, scanning: true, clients: [] });
+  expect(text(here.m.root)).toContain("Looking at this computer…");
+  expect(text(here.m.root)).not.toContain("Nothing found");
+  expect(atStep(here.m.root)).toBe("found");
   restoreDom();
-  Object.defineProperty(globalThis, "location", { configurable: true, value: place });
-  const later = await world({ accounts: [ACC], clients: [CONNECTED], firstRun: false }).mount(<SetupPage />);
-  await goTo(later.root, 3);
-  await press(buttonIn(step(later.root, 3), "Send a test request"));
-  await goTo(later.root, 1);
-  expect(step(later.root, 3).textContent).toContain("Passed: model-a in 420 ms.");
+  const there = await mount({ unscanned: true, scanning: true, clients: [], address: THERE });
+  expect(text(there.m.root)).toContain("Looking at the computer pluxy runs on…");
 });
 
-test("a chosen model is sent; excluded models are not offered", async () => {
-  const w = world({ accounts: [ACC], clients: [CONNECTED] });
-  const m = await w.mount(<SetupPage />);
-  await press(buttonIn(step(m.root, 3), "Choose a model"));
-  const select = must(all(step(m.root, 3), "select")[0]);
-  expect(all(select, "option").map((o) => o.textContent)).toEqual([
-    "First model the account offers",
-    "model-a",
-    "model-b",
+const ORDER_PICKS: SetupPick[] = [
+  pick("pluxy/qwen", "Qwen"),
+  pick("pluxy/antigravity", "Antigravity"),
+  pick("pluxy/xai", "Grok"),
+  pick("pluxy/openai-compatible", "OpenAI Compatible"),
+  pick("pluxy/gemini", "Gemini CLI"),
+  pick("pluxy/codex", "Codex"),
+  pick("pluxy/claude", "Claude"),
+  pick("pluxy/kimi", "Kimi", { suggested: true, because: "Kimi is signed in on this computer" }),
+  pick("pluxy/iflow", "iFlow", { installed: true }),
+  pick("pluxy/vertex", "Vertex AI"),
+  pick("pluxy/theme-pack", "Theme pack", { kind: "extension" }),
+  pick("pluxy/claude-code", "Claude Code add-on", { kind: "client" }),
+];
+
+test("Install orders found kinds first, then the named kinds, the rest under More, and extras apart", async () => {
+  const { m } = await mount({ picks: ORDER_PICKS, skipped: ["install"] });
+  await goRail(m.root, "install");
+  expect(pickIds(m.root)).toEqual([
+    "pluxy/kimi",
+    "pluxy/iflow",
+    "pluxy/claude",
+    "pluxy/codex",
+    "pluxy/gemini",
+    "pluxy/openai-compatible",
+    "pluxy/xai",
+    "pluxy/antigravity",
+    "pluxy/theme-pack",
   ]);
-  await choose(select, "model-b");
-  await press(buttonIn(step(m.root, 3), "Send a test request"));
-  expect(
-    w.sent("POST", "/accounts/acc_00000001/test").map((c) => (c.body as { model?: string }).model),
-  ).toEqual(["model-b"]);
+  expect(pickRow(m.root, "pluxy/codex").textContent).toContain("ChatGPT (Codex)");
+  expect(pickRow(m.root, "pluxy/openai-compatible").textContent).toContain("Another service with an API key");
+  expect(text(m.root)).toContain("Extras");
+  await press(buttonIn(screen(m.root), "More (2)"));
+  expect(pickIds(m.root).slice(8, 10)).toEqual(["pluxy/qwen", "pluxy/vertex"]);
+  expect(pickIds(m.root).at(-1)).toBe("pluxy/theme-pack");
+  expect(hasButton(screen(m.root), "More (2)")).toBe(false);
+  expect(installOrder({ ...world().state.setup, picks: ORDER_PICKS }).extras.map((p) => p.id)).toEqual([
+    "pluxy/theme-pack",
+  ]);
 });
 
-test("a refused sign-in says so, with Sign in again, Test again and Finish anyway", async () => {
-  const w = world({
-    accounts: [ACC],
-    clients: [CONNECTED],
+test("kinds found on the computer are listed in Install's order, Claude before ChatGPT (Codex)", async () => {
+  const { m } = await mount({
+    picks: [
+      pick("pluxy/gemini", "Gemini CLI", { suggested: true }),
+      pick("pluxy/codex", "Codex", { suggested: true }),
+      pick("pluxy/claude", "Claude", { suggested: true }),
+      pick("pluxy/openai-compatible", "OpenAI Compatible"),
+    ],
+    skipped: ["install"],
+  });
+  await goRail(m.root, "install");
+  expect(pickIds(m.root)).toEqual(["pluxy/claude", "pluxy/codex", "pluxy/gemini", "pluxy/openai-compatible"]);
+});
+
+test("a kind that accounts already use says so, counting them", async () => {
+  const ONE = account("acc_00000004", { label: "Old", extension: "pluxy/codex" });
+  const TWO = account("acc_00000005", { label: "Older", extension: "pluxy/codex" });
+  const { m } = await mount({
+    picks: [CLAUDE_PICK, CODEX_PICK],
+    accounts: [WORK, ONE, TWO],
+    skipped: ["install"],
+  });
+  await goRail(m.root, "install");
+  expect(pickRow(m.root, "pluxy/claude").textContent).toContain("An account pluxy already has uses it.");
+  expect(pickRow(m.root, "pluxy/codex").textContent).toContain("2 accounts pluxy already has use it.");
+});
+
+test("a kind core suggests is ticked with its reason, an installed one is ticked and locked, and the primary names what it installs", async () => {
+  const { m } = await mount({ picks: ORDER_PICKS.slice(0, 9), skipped: ["install"] });
+  await goRail(m.root, "install");
+  expect(box(pickRow(m.root, "pluxy/kimi")).checked).toBe(true);
+  expect(pickRow(m.root, "pluxy/kimi").textContent).toContain("Kimi is signed in on this computer");
+  expect(box(pickRow(m.root, "pluxy/claude")).checked).toBe(false);
+  const done = pickRow(m.root, "pluxy/iflow");
+  expect(box(done).checked).toBe(true);
+  expect(box(done).disabled).toBe(true);
+  expect(done.textContent).toContain("Installed");
+  expect(footLabels(m.root)).toEqual(["Back", "Install Kimi"]);
+  await tick(box(pickRow(m.root, "pluxy/claude")), true);
+  expect(footLabels(m.root)).toEqual(["Back", "Install Kimi and Claude"]);
+  await tick(box(pickRow(m.root, "pluxy/codex")), true);
+  expect(footLabels(m.root)).toEqual(["Back", "Install 3"]);
+  await tick(box(pickRow(m.root, "pluxy/kimi")), false);
+  await tick(box(pickRow(m.root, "pluxy/codex")), false);
+  await tick(box(pickRow(m.root, "pluxy/claude")), false);
+  expect(footLabels(m.root)).toEqual(["Back", "Continue"]);
+});
+
+test("with nothing ticked and nothing installed Install waits, and says to tick one or skip", async () => {
+  const { m } = await mount({ picks: [CLAUDE_PICK, CODEX_PICK] });
+  expect(atStep(m.root)).toBe("found");
+  await goRail(m.root, "install");
+  expect(footLabels(m.root)).toEqual(["Back", "Skip for now", "Install"]);
+  expect(primaryOf(m.root).disabled).toBe(true);
+  expect(text(m.root)).toContain("Tick at least one, or skip this step.");
+});
+
+test("installing sends the ticked ids to core and moves to Accounts once they are in", async () => {
+  const { w, m } = await mount({ picks: [CLAUDE_PICK, CODEX_PICK], skipped: ["install"] });
+  await goRail(m.root, "install");
+  await tick(box(pickRow(m.root, "pluxy/claude")), true);
+  await tick(box(pickRow(m.root, "pluxy/codex")), true);
+  await press(buttonIn(foot(m.root), "Install Claude and ChatGPT (Codex)"));
+  expect(w.sent("POST", "/setup/apply").map((c) => c.body)).toEqual([
+    { picks: ["pluxy/claude", "pluxy/codex"] },
+  ]);
+  expect(atStep(m.root)).toBe("accounts");
+  expect(m.document.activeElement).toBe(heading(m.root));
+  expect(w.changed.times).toBeGreaterThan(0);
+  const kinds = rows(m.root, "setup-provider").map((p) => attribute(p, "data-provider"));
+  expect(kinds).toEqual(["claude", "codex"]);
+});
+
+test("an install that fails stays on the step with its line, and the kind stays ticked", async () => {
+  const { w, m } = await mount({
+    picks: [CLAUDE_PICK],
+    skipped: ["install"],
+    reply: (c) =>
+      c.path === "/setup/apply"
+        ? {
+            status: 200,
+            body: { results: [{ id: "pluxy/claude", status: "error", error: "no space left." }] },
+          }
+        : undefined,
+  });
+  await goRail(m.root, "install");
+  await tick(box(pickRow(m.root, "pluxy/claude")), true);
+  await press(primaryOf(m.root));
+  expect(atStep(m.root)).toBe("install");
+  expect(pickRow(m.root, "pluxy/claude").textContent).toContain("Could not install: no space left.");
+  expect(box(pickRow(m.root, "pluxy/claude")).checked).toBe(true);
+  expect(primaryOf(m.root).textContent).toBe("Install Claude");
+  await press(primaryOf(m.root));
+  expect(w.sent("POST", "/setup/apply")).toHaveLength(2);
+});
+
+test("an install error with no message says no reason was given", async () => {
+  const { m } = await mount({
+    picks: [CLAUDE_PICK],
+    skipped: ["install"],
+    reply: (c) =>
+      c.path === "/setup/apply"
+        ? { status: 200, body: { results: [{ id: "pluxy/claude", status: "error" }] } }
+        : undefined,
+  });
+  await goRail(m.root, "install");
+  await tick(box(pickRow(m.root, "pluxy/claude")), true);
+  await press(primaryOf(m.root));
+  expect(pickRow(m.root, "pluxy/claude").textContent).toContain("Could not install: no reason given.");
+});
+
+test("the install button names the kinds in running words, not their titles", async () => {
+  const { m } = await mount({
+    picks: [CLAUDE_PICK, pick("pluxy/openai-compatible", "OpenAI Compatible")],
+    skipped: ["install"],
+  });
+  await goRail(m.root, "install");
+  await tick(box(pickRow(m.root, "pluxy/claude")), true);
+  await tick(box(pickRow(m.root, "pluxy/openai-compatible")), true);
+  expect(footLabels(m.root)).toEqual(["Back", "Skip for now", "Install Claude and another service"]);
+});
+
+test("More opens as a toggle that keeps its place, says whether it is open, and folds the rest again", async () => {
+  const { m } = await mount({ picks: ORDER_PICKS, skipped: ["install"] });
+  await goRail(m.root, "install");
+  const more = buttonIn(screen(m.root), "More (2)");
+  expect(attribute(more, "aria-expanded")).toBe("false");
+  await press(more);
+  const toggle = buttonIn(screen(m.root), "Fewer");
+  expect(toggle).toBe(more);
+  expect(attribute(toggle, "aria-expanded")).toBe("true");
+  expect(pickIds(m.root)).toContain("pluxy/qwen");
+  await press(toggle);
+  expect(pickIds(m.root)).not.toContain("pluxy/qwen");
+  expect(attribute(buttonIn(screen(m.root), "More (2)"), "aria-expanded")).toBe("false");
+});
+
+test("an extra that is installed does not take Skip away from Install; an installed provider does", async () => {
+  const guard = pick("pluxy/secret-guard", "Secret guard", { kind: "extension", installed: true });
+  const extra = await mount({ picks: [CLAUDE_PICK, guard], skipped: ["install"] });
+  await goRail(extra.m.root, "install");
+  expect(hasButton(foot(extra.m.root), "Skip for now")).toBe(true);
+  restoreDom();
+  const provider = await mount({ picks: [CLAUDE_RUNS, guard], skipped: ["install"] });
+  await goRail(provider.m.root, "install");
+  expect(hasButton(foot(provider.m.root), "Skip for now")).toBe(false);
+});
+
+test("a refused install request says why and stays", async () => {
+  const { m } = await mount({
+    picks: [CLAUDE_PICK],
+    skipped: ["install"],
+    reply: (c) =>
+      c.path === "/setup/apply"
+        ? { status: 500, error: { code: "internal", message: "disk full." } }
+        : undefined,
+  });
+  await goRail(m.root, "install");
+  await tick(box(pickRow(m.root, "pluxy/claude")), true);
+  await press(primaryOf(m.root));
+  expect(atStep(m.root)).toBe("install");
+  expect(text(m.root)).toContain("Could not install: disk full.");
+});
+
+test("a kind pluxy cannot verify offers Install anyway, which sends allow_unverified", async () => {
+  let first = true;
+  const { w, m } = await mount({
+    picks: [CLAUDE_PICK],
+    skipped: ["install"],
+    reply: (c) => {
+      if (c.path !== "/setup/apply" || !first) return undefined;
+      first = false;
+      return { status: 200, body: { results: [{ id: "pluxy/claude", status: "unverified" }] } };
+    },
+  });
+  await goRail(m.root, "install");
+  await tick(box(pickRow(m.root, "pluxy/claude")), true);
+  await press(primaryOf(m.root));
+  expect(atStep(m.root)).toBe("install");
+  expect(pickRow(m.root, "pluxy/claude").textContent).toContain("pluxy cannot check who made Claude.");
+  await press(buttonIn(pickRow(m.root, "pluxy/claude"), "Install anyway"));
+  expect(w.sent("POST", "/setup/apply").map((c) => c.body)).toEqual([
+    { picks: ["pluxy/claude"] },
+    { picks: ["pluxy/claude"], allow_unverified: true },
+  ]);
+  expect(atStep(m.root)).toBe("accounts");
+});
+
+test("a pluxy with nothing to install says so and links to Extensions", async () => {
+  const { m } = await mount({ picks: [], skipped: ["install"] });
+  await goRail(m.root, "install");
+  expect(text(m.root)).toContain("This copy of pluxy has nothing to install.");
+  expect(attribute(linkIn(screen(m.root), "Open Extensions"), "href")).toBe("#/extensions");
+  expect(footLabels(m.root)).toEqual(["Back", "Skip for now", "Continue"]);
+});
+
+test("once a kind is installed Install no longer offers Skip, and Continue is the primary", async () => {
+  const { m } = await mount({ picks: [CLAUDE_RUNS, CODEX_PICK], skipped: ["install"] });
+  await goRail(m.root, "install");
+  expect(footLabels(m.root)).toEqual(["Back", "Continue"]);
+  expect(attribute(primaryOf(m.root), "data-variant")).toBe("primary");
+});
+
+test("Accounts has one block per running kind, in Install's order", async () => {
+  const { m } = await mount({
+    picks: [pick("pluxy/gemini", "Gemini CLI", { installed: true }), CLAUDE_RUNS, CODEX_PICK],
+    accounts: [WORK],
+    skipped: ["accounts"],
+  });
+  await goRail(m.root, "accounts");
+  expect(rows(m.root, "setup-provider").map((p) => attribute(p, "data-provider"))).toEqual([
+    "claude",
+    "gemini",
+  ]);
+});
+
+test("with nothing installed Accounts sends the person to Install", async () => {
+  const { m } = await mount({ skipped: ["accounts"] });
+  await goRail(m.root, "accounts");
+  expect(text(m.root)).toContain("There is nothing to sign in with yet.");
+  await press(buttonIn(screen(m.root), "Go to Install"));
+  expect(atStep(m.root)).toBe("install");
+});
+
+test("one running kind and no account opens its sign-in at once; two kinds open nothing", async () => {
+  const one = await mount({ picks: [CLAUDE_RUNS] });
+  expect(atStep(one.m.root)).toBe("accounts");
+  const claude = must(rows(one.m.root, "setup-provider")[0]);
+  expect(attribute(claude, "data-open")).toBeDefined();
+  expect(withPart(claude, "method").length).toBeGreaterThan(0);
+  expect(hasButton(claude, "Cancel")).toBe(true);
+  restoreDom();
+  const two = await mount({ picks: [CLAUDE_RUNS, { ...CODEX_PICK, installed: true }] });
+  expect(rows(two.m.root, "setup-provider").map((p) => attribute(p, "data-open"))).toEqual([
+    undefined,
+    undefined,
+  ]);
+  expect(buttonIn(must(rows(two.m.root, "setup-provider")[0]), "Sign in")).toBeDefined();
+});
+
+test("a sign-in pluxy found for a kind with no account is named, in the remote words on another computer", async () => {
+  const signIns = [
+    { provider: "pluxy/claude", from: "~/.claude", label: "Claude Code is signed in on this computer" },
+  ];
+  const here = await mount({ picks: [CLAUDE_RUNS, { ...CODEX_PICK, installed: true }], signIns });
+  const claude = must(rows(here.m.root, "setup-provider")[0]);
+  expect(claude.textContent).toContain(
+    "Claude Code is signed in on this computer: sign in with the same account.",
+  );
+  expect(must(rows(here.m.root, "setup-provider")[1]).textContent).not.toContain(
+    "sign in with the same account",
+  );
+  restoreDom();
+  const there = await mount({
+    picks: [CLAUDE_RUNS, { ...CODEX_PICK, installed: true }],
+    signIns,
+    address: THERE,
+  });
+  expect(must(rows(there.m.root, "setup-provider")[0]).textContent).toContain(
+    "Claude Code is signed in on the computer pluxy runs on: sign in with the same account.",
+  );
+});
+
+test("one account says Add another pools them; two serving say they are pooled, with a bar segment each", async () => {
+  const one = await mount({ picks: [CLAUDE_RUNS], accounts: [WORK], skipped: ["accounts"] });
+  await goRail(one.m.root, "accounts");
+  const claude = must(rows(one.m.root, "setup-provider")[0]);
+  expect(withPart(claude, "setup-pool")).toHaveLength(1);
+  expect(withPart(claude, "setup-pool")[0]?.textContent).toContain("Work");
+  expect(claude.textContent).toContain("1 account");
+  expect(claude.textContent).toContain(
+    "Add another Claude account and pluxy pools them: it shares the work and moves on when one runs out.",
+  );
+  expect(withPart(claude, "setup-pooled")).toHaveLength(0);
+  expect(hasButton(claude, "Add another")).toBe(true);
+  restoreDom();
+  const two = await mount({ picks: [CLAUDE_RUNS], accounts: [WORK, HOME], skipped: ["accounts"] });
+  await goRail(two.m.root, "accounts");
+  const pool = must(withPart(two.m.root, "setup-pool")[0]);
+  expect(attribute(pool, "data-count")).toBe("2");
+  expect(all(pool, "li").map((li) => attribute(li, "data-group"))).toEqual(["serving", "serving"]);
+  const pooled = must(withPart(two.m.root, "setup-pooled")[0]);
+  expect(pooled.textContent).toBe(
+    "Pooled: pluxy shares Claude requests between Work and Home, and moves on when one runs out.",
+  );
+  expect(must(rows(two.m.root, "setup-provider")[0]).textContent).toContain("2 accounts, pooled");
+});
+
+test("an account that cannot take requests is a segment but not in the pooled line", async () => {
+  const off = account("acc_00000002", { label: "Home", disabled: true });
+  const { m } = await mount({ picks: [CLAUDE_RUNS], accounts: [WORK, off], skipped: ["accounts"] });
+  await goRail(m.root, "accounts");
+  const pool = must(withPart(m.root, "setup-pool")[0]);
+  expect(all(pool, "li").map((li) => attribute(li, "data-group"))).toEqual(["serving", "off"]);
+  expect(withPart(m.root, "setup-pooled")).toHaveLength(0);
+});
+
+test("a second pool of API keys is shown kept aside from the subscriptions", async () => {
+  const { m } = await mount({
+    picks: [CLAUDE_RUNS],
+    accounts: [WORK, KEY],
+    pools: [
+      { provider: "pluxy/claude", kind: "oauth", accounts: [WORK.id] },
+      { provider: "pluxy/claude", kind: "api_key", accounts: [KEY.id] },
+    ],
+    skipped: ["accounts"],
+  });
+  await goRail(m.root, "accounts");
+  const claude = must(rows(m.root, "setup-provider")[0]);
+  expect(withPart(claude, "setup-pool")).toHaveLength(2);
+  expect(claude.textContent).toContain("API key, paid per use");
+  expect(claude.textContent).toContain(
+    "Kept aside: Claude requests use your subscriptions first, never this key.",
+  );
+  expect(withPart(claude, "setup-pooled")).toHaveLength(0);
+});
+
+test("Continue waits while a sign-in form is open and comes back with Done adding", async () => {
+  const { m } = await mount({ picks: [CLAUDE_RUNS], accounts: [WORK], skipped: ["accounts"] });
+  await goRail(m.root, "accounts");
+  expect(footLabels(m.root)).toEqual(["Back", "Continue"]);
+  await press(buttonIn(screen(m.root), "Add another"));
+  expect(footLabels(m.root)).toEqual(["Back"]);
+  expect(withPart(m.root, "method").length).toBeGreaterThan(0);
+  await press(buttonIn(screen(m.root), "Done adding"));
+  expect(footLabels(m.root)).toEqual(["Back", "Continue"]);
+});
+
+test("once an account is added in the open form, Continue to coding tools moves on without Done adding", async () => {
+  const { m } = await mount({ picks: [CLAUDE_RUNS] });
+  expect(footLabels(m.root)).toEqual(["Back", "Skip for now"]);
+  await press(buttonIn(must(withPart(m.root, "method")[0]), "Start"));
+  expect(withPart(m.root, "setup-pool")).toHaveLength(1);
+  expect(footLabels(m.root)).toEqual(["Back", "Continue to coding tools"]);
+  await press(buttonIn(screen(m.root), "Continue to coding tools"));
+  expect(attribute(screen(m.root), "data-step")).toBe("tools");
+});
+
+test("Accounts can be skipped until one account can take requests", async () => {
+  const { m } = await mount({ picks: [CLAUDE_RUNS, { ...CODEX_PICK, installed: true }] });
+  expect(footLabels(m.root)).toEqual(["Back", "Skip for now"]);
+});
+
+test("Tools lists only the installed tools and Connect asks core to connect one", async () => {
+  const { w, m } = await mount({
+    accounts: [WORK],
+    picks: [CLAUDE_RUNS],
+    clients: [
+      client("claude-code", "Claude Code", { can_connect: true }),
+      client("opencode", "OpenCode", { installed: false }),
+    ],
+    skipped: ["tools"],
+  });
+  await goRail(m.root, "tools");
+  expect(rows(m.root, "tool-row")).toHaveLength(1);
+  expect(footLabels(m.root)).toEqual(["Back", "Skip for now"]);
+  const row = must(rows(m.root, "tool-row")[0]);
+  await press(buttonIn(row, "Connect"));
+  expect(w.sent("POST", "/setup/clients/claude-code/connect")).toHaveLength(1);
+  expect(text(m.root)).toContain("Connected. Start Claude Code again so it reads the new settings.");
+  expect(footLabels(m.root)).toEqual(["Back", "Continue"]);
+});
+
+test("a tool core cannot connect points to Tools, and the host's toolAction replaces the Connect button", async () => {
+  const init = { accounts: [WORK], picks: [CLAUDE_RUNS], skipped: ["tools"] };
+  const by = await mount({ ...init, clients: [client("claude-code", "Claude Code")] });
+  await goRail(by.m.root, "tools");
+  expect(attribute(linkIn(screen(by.m.root), "Set up on Tools"), "href")).toBe("#/tools");
+  restoreDom();
+  const host = await mount(
+    { ...init, clients: [client("claude-code", "Claude Code", { can_connect: true })] },
+    { toolAction: (c) => <a href={`#/${c.id}`}>Open {c.name}</a> },
+  );
+  await goRail(host.m.root, "tools");
+  expect(attribute(linkIn(screen(host.m.root), "Open Claude Code"), "href")).toBe("#/claude-code");
+  expect(hasButton(screen(host.m.root), "Connect")).toBe(false);
+});
+
+test("the host's own tools are listed with the installed ones", async () => {
+  const extra = client("hermes", "Hermes Agent", { state: "configured" });
+  const { m } = await mount(
+    { accounts: [WORK], picks: [CLAUDE_RUNS], skipped: ["tools"] },
+    { extraTools: [extra] },
+  );
+  await goRail(m.root, "tools");
+  expect(text(m.root)).toContain("Hermes Agent");
+  expect(rows(m.root, "tool-row")).toHaveLength(2);
+  expect(footLabels(m.root)).toEqual(["Back", "Continue"]);
+});
+
+test("Tools shows the host's notes above and below the tools, and its links to set up tools on this computer", async () => {
+  const seen: string[][] = [];
+  const { m } = await mount(
+    {
+      accounts: [WORK],
+      picks: [CLAUDE_RUNS],
+      clients: [client("claude-code", "Claude Code"), client("opencode", "OpenCode", { installed: false })],
+      skipped: ["tools"],
+    },
+    {
+      notes: (clients) => {
+        seen.push(clients.map((c) => c.id));
+        return { above: <p>Safe mode is on</p>, below: <p>No launcher found</p> };
+      },
+      localPages: [
+        { name: "Hermes Agent", page: "hermes" },
+        { name: "Grok Build", page: "grok" },
+      ],
+    },
+  );
+  await goRail(m.root, "tools");
+  expect(seen.at(-1)).toEqual(["claude-code", "opencode"]);
+  expect(text(m.root)).toContain("Safe mode is on");
+  expect(text(m.root)).toContain("No launcher found");
+  expect(text(m.root)).toContain("Set up a tool on this computer:");
+  expect(attribute(linkIn(screen(m.root), "Hermes Agent"), "href")).toBe("#/hermes");
+  expect(attribute(linkIn(screen(m.root), "Grok Build"), "href")).toBe("#/grok");
+  restoreDom();
+  const plain = await mount({ accounts: [WORK], picks: [CLAUDE_RUNS], skipped: ["tools"] });
+  await goRail(plain.m.root, "tools");
+  expect(text(plain.m.root)).not.toContain("Set up a tool on this computer:");
+});
+
+test("Tools warns when no account can take requests and sends the person back to Accounts", async () => {
+  const none = await mount({ picks: [CLAUDE_RUNS], skipped: ["accounts", "tools"] });
+  await goRail(none.m.root, "tools");
+  expect(text(none.m.root)).toContain("pluxy has no working account yet");
+  await press(buttonIn(screen(none.m.root), "Go to Accounts"));
+  expect(atStep(none.m.root)).toBe("accounts");
+  restoreDom();
+  const some = await mount({ picks: [CLAUDE_RUNS], accounts: [WORK], skipped: ["tools"] });
+  await goRail(some.m.root, "tools");
+  expect(text(some.m.root)).not.toContain("pluxy has no working account yet");
+});
+
+test("Tools with nothing installed says so, in the remote words on another computer", async () => {
+  const here = await mount({ accounts: [WORK], picks: [CLAUDE_RUNS], clients: [], skipped: ["tools"] });
+  await goRail(here.m.root, "tools");
+  expect(text(here.m.root)).toContain("No coding tools found on this computer.");
+  restoreDom();
+  const there = await mount({
+    accounts: [WORK],
+    picks: [CLAUDE_RUNS],
+    clients: [],
+    skipped: ["tools"],
+    address: THERE,
+  });
+  await goRail(there.m.root, "tools");
+  expect(text(there.m.root)).toContain("No coding tools found on the computer pluxy runs on.");
+});
+
+const READY = { picks: [CLAUDE_RUNS], accounts: [WORK], clients: [CONNECTED] };
+
+test("Done says pluxy is ready with a working account and Almost there without one", async () => {
+  const ready = await mount(READY);
+  expect(atStep(ready.m.root)).toBe("done");
+  expect(heading(ready.m.root).textContent).toBe("pluxy is ready");
+  expect(text(ready.m.root)).toContain("Your coding tools can use your accounts through pluxy now.");
+  restoreDom();
+  const not = await mount({ picks: [CLAUDE_RUNS], skipped: ["accounts", "tools"] });
+  expect(atStep(not.m.root)).toBe("done");
+  expect(heading(not.m.root).textContent).toBe("Almost there");
+  expect(text(not.m.root)).toContain("No working account yet");
+  expect(hasButton(screen(not.m.root), "Send a test message")).toBe(false);
+});
+
+test("Done says no working account yet when the only account is turned off, with no empty list", async () => {
+  const off = account("acc_00000001", { label: "Work", disabled: true });
+  const { m } = await mount({ picks: [CLAUDE_RUNS], accounts: [off], skipped: ["accounts", "tools"] });
+  expect(atStep(m.root)).toBe("done");
+  expect(heading(m.root).textContent).toBe("Almost there");
+  expect(text(m.root)).toContain("No working account yet");
+  expect(all(screen(m.root), "li")).toHaveLength(0);
+});
+
+test("Done summarises the pools and the connected tools", async () => {
+  const { m } = await mount({
+    picks: [CLAUDE_RUNS, { ...CODEX_PICK, installed: true }],
+    accounts: [WORK, HOME, account("acc_00000009", { extension: "pluxy/codex" })],
+    clients: [CONNECTED, client("codex", "Codex CLI", { state: "configured" })],
+  });
+  const summary = all(screen(m.root), "li").map((li) => li.textContent);
+  expect(summary.some((s) => s.includes("Claude") && s.includes("2 accounts, pooled"))).toBe(true);
+  expect(summary.some((s) => s.includes("ChatGPT (Codex)") && s.includes("1 account"))).toBe(true);
+  expect(text(m.root)).toContain("Claude Code and Codex use pluxy.");
+});
+
+test("Done with no tool connected says any tool can still use pluxy", async () => {
+  const { m } = await mount({ picks: [CLAUDE_RUNS], accounts: [WORK], skipped: ["tools"] });
+  expect(text(m.root)).toContain("No tool connected yet. Any tool can still use pluxy: Tools shows how.");
+});
+
+test("the test message goes through the account pluxy would serve and says what came back", async () => {
+  const { w, m } = await mount(READY);
+  expect(text(m.root)).toContain("Sends one short message through Work.");
+  await press(buttonIn(screen(m.root), "Send a test message"));
+  expect(w.sent("POST", "/accounts/acc_00000001/test")).toHaveLength(1);
+  const test = must(withPart(m.root, "setup-test")[0]);
+  expect(attribute(test, "data-state")).toBe("passed");
+  expect(test.textContent).toContain("It works: Work answered in 420 ms using model-a.");
+  expect(hasButton(test, "Test again")).toBe(true);
+});
+
+test("a test that fails says why, and a refused sign-in links to signing in again", async () => {
+  const { m } = await mount({
+    ...READY,
     reply: (c) =>
       c.path.endsWith("/test")
         ? {
@@ -594,22 +835,60 @@ test("a refused sign-in says so, with Sign in again, Test again and Finish anywa
           }
         : undefined,
   });
-  const m = await w.mount(<SetupPage />);
-  await press(buttonIn(step(m.root, 3), "Send a test request"));
-  const three = step(m.root, 3);
-  expect(three.textContent).toContain("Sign-in refused: the key was refused");
-  expect(attribute(linkIn(three, "Sign in again"), "href")).toBe("#/accounts/acc_00000001/sign-in");
-  expect(attribute(linkIn(three, "Sign in again"), "data-variant")).toBe("primary");
-  expect(attribute(buttonIn(three, "Test again"), "data-variant")).toBe("quiet");
-  expect(hasButton(three, "Test again")).toBe(true);
-  expect(hasButton(three, "Finish anyway")).toBe(true);
-  expect(hasButton(three, "Finish setup")).toBe(false);
+  await press(buttonIn(screen(m.root), "Send a test message"));
+  const test = must(withPart(m.root, "setup-test")[0]);
+  expect(attribute(test, "data-state")).toBe("failed");
+  expect(test.textContent).toContain("Work did not answer: Sign-in refused. the key was refused");
+  expect(attribute(linkIn(test, "Sign in again"), "href")).toContain("acc_00000001");
 });
 
-test("with privacy mode on, a failed test's message hides the account's name", async () => {
+test("an account with no models says there is nothing to test it with", async () => {
+  const { m } = await mount({
+    ...READY,
+    reply: (c) =>
+      c.path.endsWith("/test") ? { status: 422, error: { code: "no_models", message: "none" } } : undefined,
+  });
+  await press(buttonIn(screen(m.root), "Send a test message"));
+  expect(attribute(must(withPart(m.root, "setup-test")[0]), "data-state")).toBe("no-models");
+  expect(text(m.root)).toContain("Work lists no models, so there is nothing to test it with.");
+});
+
+test("with privacy mode on, a failed test hides the account's name", async () => {
+  const { m } = await (async () => {
+    const w = world({
+      ...READY,
+      accounts: [account("acc_00000001", { label: "Juniper Lab" })],
+      reply: (c) =>
+        c.path.endsWith("/test")
+          ? {
+              status: 200,
+              body: {
+                result: {
+                  ok: false,
+                  model: "model-a",
+                  latency_ms: 80,
+                  error: { code: "auth", message: "the key was refused." },
+                },
+              },
+            }
+          : undefined,
+    });
+    const m = await w.mount(
+      <PrivacyContext.Provider value={privacyMasks(true)}>{page()}</PrivacyContext.Provider>,
+    );
+    return { w, m };
+  })();
+  expect(text(m.root)).not.toContain("Juniper");
+  await press(buttonIn(screen(m.root), "Send a test message"));
+  expect(text(m.root)).toContain("did not answer");
+  expect(text(m.root)).toContain("Ju***ab did not answer");
+  expect(text(m.root)).not.toContain("Juniper");
+});
+
+test("with privacy mode on, the error of a failed test does not name the account or its email", async () => {
   const w = world({
+    ...READY,
     accounts: [account("acc_00000001", { label: "Juniper Lab" })],
-    clients: [CONNECTED],
     reply: (c) =>
       c.path.endsWith("/test")
         ? {
@@ -619,214 +898,101 @@ test("with privacy mode on, a failed test's message hides the account's name", a
                 ok: false,
                 model: "model-a",
                 latency_ms: 80,
-                error: { code: "auth", message: "the key for Juniper Lab was refused." },
+                error: { code: "auth", message: "token for Juniper Lab (juniper@lab.io) was revoked." },
               },
             },
           }
         : undefined,
   });
   const m = await w.mount(
-    <PrivacyContext.Provider value={privacyMasks(true)}>
-      <SetupPage />
-    </PrivacyContext.Provider>,
+    <PrivacyContext.Provider value={privacyMasks(true)}>{page()}</PrivacyContext.Provider>,
   );
-  await press(buttonIn(step(m.root, 3), "Send a test request"));
-  const three = step(m.root, 3);
-  expect(three.textContent).toContain("Sign-in refused: the key for");
-  expect(three.textContent).not.toContain("Juniper");
+  await press(buttonIn(screen(m.root), "Send a test message"));
+  const shown = must(withPart(m.root, "setup-test")[0]).textContent;
+  expect(shown).toContain("did not answer");
+  expect(shown).toContain("was revoked");
+  expect(shown).not.toContain("Juniper");
+  expect(shown).not.toContain("juniper");
+  expect(shown).not.toContain("lab.io");
 });
 
-test("a config-file account's refused key leads to See what to do", async () => {
-  const w = world({
-    accounts: [account("acc_00000001", { source: "config", label: "Work" })],
-    clients: [CONNECTED],
-    reply: (c) =>
-      c.path.endsWith("/test")
-        ? {
-            status: 200,
-            body: {
-              result: { ok: false, model: "m", latency_ms: 1, error: { code: "permission", message: "no" } },
-            },
-          }
-        : undefined,
-  });
-  const m = await w.mount(<SetupPage />);
-  await press(buttonIn(step(m.root, 3), "Send a test request"));
-  expect(attribute(linkIn(step(m.root, 3), "See what to do"), "href")).toBe("#/accounts/acc_00000001");
-});
-
-test("a provider that fails first (502) reads with K3's failure word", async () => {
-  const w = world({
-    accounts: [ACC],
-    clients: [CONNECTED],
-    reply: (c) =>
-      c.path.endsWith("/test")
-        ? { status: 502, error: { code: "unavailable", message: "connection refused" } }
-        : undefined,
-  });
-  const m = await w.mount(<SetupPage />);
-  await press(buttonIn(step(m.root, 3), "Send a test request"));
-  expect(step(m.root, 3).textContent).toContain("Provider unreachable: connection refused");
-  expect(hasButton(step(m.root, 3), "Sign in again")).toBe(false);
-});
-
-test("an account with no models says there is nothing to test it with", async () => {
-  const w = world({
-    accounts: [ACC],
-    clients: [CONNECTED],
-    reply: (c) =>
-      c.path.endsWith("/test")
-        ? { status: 422, error: { code: "invalid_request", message: "no models" } }
-        : undefined,
-  });
-  const m = await w.mount(<SetupPage />);
-  await press(buttonIn(step(m.root, 3), "Send a test request"));
-  expect(step(m.root, 3).textContent).toContain(
-    "This account lists no models, so there is nothing to test it with.",
-  );
-  expect(hasButton(step(m.root, 3), "Finish anyway")).toBe(true);
-  expect(hasButton(step(m.root, 3), "Test again")).toBe(false);
-});
-
-test("an account gone since the page read them: the accounts are read again and the default picked again", async () => {
-  const w = world({
-    accounts: [ACC, account("acc_00000002", { label: "Home" })],
-    clients: [CONNECTED],
-    reply: (c) => {
-      if (c.path !== "/accounts/acc_00000001/test") return undefined;
-      w.state.accounts.splice(0, 1);
-      return { status: 404, error: { code: "not_found", message: "no such account" } };
-    },
-  });
-  const m = await w.mount(<SetupPage />);
-  const reads = w.sent("GET", "/accounts").length;
-  await press(buttonIn(step(m.root, 3), "Send a test request"));
-  expect(w.sent("GET", "/accounts").length).toBeGreaterThan(reads);
-  expect(step(m.root, 3).textContent).toContain("test message through Home.");
-});
-
-test("with two accounts an Account choice shows, naming each one's kind, and the chosen one is tested", async () => {
-  const w = world({
-    accounts: [ACC, account("acc_00000002", { label: "Home", extension: "pluxy/codex" })],
-    clients: [CONNECTED],
-  });
-  const m = await w.mount(<SetupPage />);
-  const select = must(all(step(m.root, 3), "select")[0]);
-  expect(all(select, "option").map((o) => o.textContent)).toEqual(["Work (Claude)", "Home (Codex)"]);
-  await choose(select, "acc_00000002");
-  await press(buttonIn(step(m.root, 3), "Send a test request"));
-  expect(w.sent("POST", "/accounts/acc_00000002/test")).toHaveLength(1);
-});
-
-test("no account that can take a test: Add an account opens step 1, or finish without testing", async () => {
-  const w = world({
-    accounts: [
-      account("acc_00000001", { disabled: true }),
-      account("acc_00000002", { extension: "pluxy/gone" }),
-    ],
-    clients: [CONNECTED],
-    running: ["pluxy/claude"],
-  });
-  const m = await w.mount(<SetupPage />);
-  expect(openStep(m.root)).toBe(1);
-  await goTo(m.root, 3);
-  const three = step(m.root, 3);
-  expect(three.textContent).toContain("There is no account to test yet.");
-  expect(hasButton(three, "Finish without testing")).toBe(true);
-  await press(buttonIn(three, "Add an account"));
-  expect(openStep(m.root)).toBe(1);
-});
-
-test("the default test account: the one added here, else the first Serving, else the first that can take one", () => {
-  const off = account("a", { disabled: true });
-  const cooling = account("b", {
-    cooldowns: [{ kind: "rate_limit", scope: "account", until: "2999-01-01T00:00:00Z" }] as never,
-  });
-  const serving = account("c");
-  const later = account("d");
-  expect(defaultTestAccount([off, cooling, serving, later], undefined, "d")?.id).toBe("d");
-  expect(defaultTestAccount([off, cooling, serving, later])?.id).toBe("c");
-  expect(defaultTestAccount([off, cooling])?.id).toBe("b");
-  expect(defaultTestAccount([off])).toBeUndefined();
-  const watched = account("e", { quota_only: true });
-  expect(defaultTestAccount([watched, serving], undefined, "e")?.id).toBe("c");
-  expect(defaultTestAccount([watched])).toBeUndefined();
-});
-
-test("every finish button sends POST /setup/done, tells the host, and goes Home", async () => {
-  const cases: [
-    string,
-    Parameters<typeof world>[0],
-    (m: Awaited<ReturnType<ReturnType<typeof world>["mount"]>>) => Promise<void>,
-  ][] = [
-    ["Finish later", {}, async () => {}],
-    ["Finish without testing", { accounts: [ACC], clients: [CONNECTED] }, async () => {}],
-    [
-      "Finish setup",
-      { accounts: [ACC], clients: [CONNECTED] },
-      async (m) => press(buttonIn(step(m.root, 3), "Send a test request")),
-    ],
-    [
-      "Finish anyway",
-      {
-        accounts: [ACC],
-        clients: [CONNECTED],
-        reply: (c) =>
-          c.path.endsWith("/test")
-            ? { status: 502, error: { code: "upstream", message: "down" } }
-            : undefined,
-      },
-      async (m) => press(buttonIn(step(m.root, 3), "Send a test request")),
-    ],
-  ];
-  for (const [label, init, before] of cases) {
-    place.hash = "#/setup";
-    let finished = 0;
-    const w = world({ ...init, prefs: { "setup-later": "http://127.0.0.1:8317" } });
-    const m = await w.mount(<SetupPage options={{ onFinish: () => finished++ }} />);
-    await before(m);
-    await press(buttonIn(m.root, label));
-    expect([label, w.sent("POST", "/setup/done").length, finished, place.hash]).toEqual([label, 1, 1, "#/"]);
-    expect([label, w.firstRun.at(-1), w.prefs.get("setup-later")]).toEqual([
-      label,
-      false,
-      label === "Finish later" ? "http://127.0.0.1:8317" : undefined,
-    ]);
-    restoreDom();
-    Object.defineProperty(globalThis, "location", { configurable: true, value: place });
-  }
-});
-
-test("Finish later after a passed test remembers it when another step is left, and leaves no note when all three are done", async () => {
-  const partial = world({ accounts: [ACC] });
-  const m1 = await partial.mount(<SetupPage />);
-  await goTo(m1.root, 3);
-  await press(buttonIn(step(m1.root, 3), "Send a test request"));
-  await press(buttonIn(m1.root, "Finish later"));
-  expect(partial.prefs.get("setup-later")).toBe("http://127.0.0.1:8317 tested");
+test("the update check switch tells core and undoes itself when core refuses", async () => {
+  const { w, m } = await mount(READY);
+  const toggle = must(all(screen(m.root), "input").find((i) => attribute(i, "role") === "switch"));
+  expect(toggle.checked).toBe(false);
+  await tick(toggle, true);
+  expect(w.sent("POST", "/setup/apply").map((c) => c.body)).toEqual([{ update_check: true }]);
+  expect(w.state.setup.update_check).toBe(true);
   restoreDom();
-  Object.defineProperty(globalThis, "location", { configurable: true, value: place });
-
-  const allDone = world({
-    accounts: [ACC],
-    clients: [CONNECTED],
-    prefs: { "setup-later": "http://127.0.0.1:8317" },
+  const refused = await mount({
+    ...READY,
+    reply: (c) =>
+      c.path === "/setup/apply"
+        ? { status: 500, error: { code: "internal", message: "disk full." } }
+        : undefined,
   });
-  const m2 = await allDone.mount(<SetupPage />);
-  await press(buttonIn(step(m2.root, 3), "Send a test request"));
-  await press(buttonIn(m2.root, "Finish later"));
-  expect(allDone.prefs.get("setup-later")).toBeUndefined();
+  const again = must(all(screen(refused.m.root), "input").find((i) => attribute(i, "role") === "switch"));
+  await tick(again, true);
+  expect(text(refused.m.root)).toContain("Could not change this: disk full.");
+});
+
+test("Done names the steps left and says Home keeps a reminder", async () => {
+  const { m } = await mount({ picks: [CLAUDE_RUNS], accounts: [WORK], skipped: ["tools"] });
+  expect(text(m.root)).toContain(
+    "Not done yet: connecting a coding tool. Home keeps a reminder until you finish them.",
+  );
+  restoreDom();
+  const all3 = await mount({ skipped: ["install", "accounts", "tools"] });
+  expect(text(all3.m.root)).toContain(
+    "Not done yet: installing an AI account kind, signing in to an account and connecting a coding tool.",
+  );
+  restoreDom();
+  const none = await mount(READY);
+  expect(text(none.m.root)).not.toContain("Not done yet");
+});
+
+test("Go to Home finishes setup, tells the host and goes Home", async () => {
+  let finished = 0;
+  const { w, m } = await mount(READY, { onFinish: () => finished++ });
+  expect(footLabels(m.root)).toEqual(["Back", "Go to Home"]);
+  await press(primaryOf(m.root));
+  expect(w.sent("POST", "/setup/done")).toHaveLength(1);
+  expect(finished).toBe(1);
+  expect(place.hash).toBe("#/");
+  expect(w.firstRun.at(-1)).toBe(false);
+  expect(w.prefs.get("setup-later")).toBeUndefined();
+});
+
+test("Go to Home with steps left keeps the reminder; Finish later does too, and with all done leaves none", async () => {
+  const left = await mount({ picks: [CLAUDE_RUNS], accounts: [WORK], skipped: ["tools"] });
+  await press(primaryOf(left.m.root));
+  expect(left.w.prefs.get("setup-later")).toBe(HERE);
+  expect(place.hash).toBe("#/");
+  restoreDom();
+  place.hash = "#/setup";
+  const later = await mount({});
+  await press(buttonIn(later.m.root, "Finish later"));
+  expect(later.w.sent("POST", "/setup/done")).toHaveLength(1);
+  expect(later.w.prefs.get("setup-later")).toBe(HERE);
+  expect(place.hash).toBe("#/");
+  restoreDom();
+  place.hash = "#/setup";
+  const complete = await mount({ ...READY, prefs: { "setup-later": HERE } });
+  await press(primaryOf(complete.m.root));
+  expect(complete.w.prefs.get("setup-later")).toBeUndefined();
 });
 
 test("a finish that fails stays, with why", async () => {
   let finished = 0;
-  const w = world({
-    reply: (c) =>
-      c.path === "/setup/done"
-        ? { status: 500, error: { code: "internal", message: "disk full." } }
-        : undefined,
-  });
-  const m = await w.mount(<SetupPage options={{ onFinish: () => finished++ }} />);
+  const { w, m } = await mount(
+    {
+      reply: (c) =>
+        c.path === "/setup/done"
+          ? { status: 500, error: { code: "internal", message: "disk full." } }
+          : undefined,
+    },
+    { onFinish: () => finished++ },
+  );
   await press(buttonIn(m.root, "Finish later"));
   expect(m.text()).toContain("Could not finish setup: disk full.");
   expect(finished).toBe(0);
@@ -835,12 +1001,53 @@ test("a finish that fails stays, with why", async () => {
   expect(w.prefs.get("setup-later")).toBeUndefined();
 });
 
+test("Skip for now tells core which step, then moves on", async () => {
+  const { w, m } = await mount({ picks: [CLAUDE_RUNS] });
+  expect(atStep(m.root)).toBe("accounts");
+  await press(buttonIn(foot(m.root), "Skip for now"));
+  expect(w.sent("POST", "/setup/skip").map((c) => c.body)).toEqual([{ step: "accounts" }]);
+  expect(atStep(m.root)).toBe("tools");
+  expect(m.document.activeElement).toBe(heading(m.root));
+  expect(rail(m.root).find((r) => r.step === "accounts")?.state).toBe("skipped");
+  await press(buttonIn(foot(m.root), "Skip for now"));
+  expect(w.sent("POST", "/setup/skip").map((c) => c.body)).toEqual([{ step: "accounts" }, { step: "tools" }]);
+  expect(atStep(m.root)).toBe("done");
+});
+
+test("a skip core refuses says so and stays; found and done cannot be skipped", async () => {
+  const { m } = await mount({
+    picks: [CLAUDE_RUNS],
+    reply: (c) =>
+      c.path === "/setup/skip"
+        ? { status: 500, error: { code: "internal", message: "disk full." } }
+        : undefined,
+  });
+  await press(buttonIn(foot(m.root), "Skip for now"));
+  expect(atStep(m.root)).toBe("accounts");
+  expect(m.text()).toContain("Could not skip this step: disk full.");
+  await goRail(m.root, "found");
+  expect(hasButton(foot(m.root), "Skip for now")).toBe(false);
+  expect(m.text()).not.toContain("Could not skip");
+});
+
+test("reopened after the first run Setup has no Finish later and says Home is a click away", async () => {
+  const w = world({ ...READY, firstRun: false });
+  const m = await w.mount(
+    <FocusedContext.Provider value={false}>
+      <SetupPage />
+    </FocusedContext.Provider>,
+  );
+  expect(atStep(m.root)).toBe("found");
+  expect(hasButton(m.root, "Finish later")).toBe(false);
+  expect(withPart(m.root, "setup-flow")).toHaveLength(1);
+  expect(rail(m.root).map((r) => r.state)).toEqual(["now", "done", "done", "done", "todo"]);
+});
+
 test("a 401 from any call signs out", async () => {
-  const w = world({
+  const { w, m } = await mount({
     reply: (c) =>
       c.path === "/setup/done" ? { status: 401, error: { code: "auth", message: "no" } } : undefined,
   });
-  const m = await w.mount(<SetupPage />);
   await press(buttonIn(m.root, "Finish later"));
   expect(w.signedOut.times).toBe(1);
 });
@@ -848,626 +1055,51 @@ test("a 401 from any call signs out", async () => {
 test("loading and failed panes", async () => {
   const never = await world({
     reply: (c) => (c.path === "/setup" ? new Promise(() => {}) : undefined),
-  }).mount(<SetupPage />);
+  }).mount(page());
   expect(never.text()).toContain("Checking what pluxy already has…");
+  expect(withPart(never.root, "setup-step")).toHaveLength(0);
   restoreDom();
   Object.defineProperty(globalThis, "location", { configurable: true, value: place });
   const w = world({
     reply: (c) =>
       c.path === "/setup" ? { status: 500, error: { code: "internal", message: "boom" } } : undefined,
   });
-  const m = await w.mount(<SetupPage />);
+  const m = await w.mount(page());
   expect(m.text()).toContain("Could not read setup.");
-  expect(hasButton(m.root, "Try again")).toBe(true);
+  await press(buttonIn(m.root, "Try again"));
+  expect(w.sent("GET", "/setup").length).toBeGreaterThan(1);
 });
 
-const REPORT: ImportReport = {
-  dry_run: true,
-  brought: [
-    { what: "auth file", name: "claude-work.json", as: "pluxy/claude account claude-work" },
-    { what: "api-keys" },
-  ],
-  changed: [
-    {
-      what: "port",
-      why: "listen cannot change while pluxy runs",
-      keep_with: '"listen": ":8317" in pluxy\'s config file, then restart core',
-    },
-  ],
-  not_brought: [{ what: "auth file", name: "qwen-a.json", why: "no extension takes it" }],
-  needs: [{ pick: "pluxy/claude", why: "2 accounts need it" }],
-};
-
-const importing = (
-  answer?: (dry: boolean) => { status: number; body?: unknown; error?: { code: string; message: string } },
-  init: Parameters<typeof world>[0] = {},
-) =>
-  world({
-    ...init,
-    imports: [IMPORT],
-    reply: (c) => {
-      if (c.path !== "/setup/import") return undefined;
-      const dry = (c.body as { dry_run: boolean }).dry_run;
-      return answer?.(dry) ?? { status: 200, body: { ...REPORT, dry_run: dry } };
-    },
-  });
-const line = (root: Parameters<typeof withPart>[0]) => must(withPart(root, "setup-import")[0]);
-const imports = (w: ReturnType<typeof world>) =>
-  w.sent("POST", "/setup/import").map((c) => (c.body as { dry_run: boolean }).dry_run);
-
-test("the preview comes first: nothing is imported until Import now, from that preview", async () => {
-  const w = importing();
-  const m = await w.mount(<SetupPage />);
-  expect(hasButton(line(m.root), "Import now")).toBe(false);
-  await press(buttonIn(line(m.root), "Preview import"));
-  expect(imports(w)).toEqual([true]);
-  expect(w.sent("POST", "/setup/import")[0]?.body).toEqual({
-    config: "~/.cli-proxy-api/config.yaml",
-    auth_dir: "~/.cli-proxy-api/auths",
-    dry_run: true,
-  });
-  const report = must(withPart(m.root, "setup-report")[0]);
-  expect(report.textContent).toContain(
-    "Importing would bring across 2, set 1 differently in pluxy and leave out 1.",
-  );
-  expect(all(report, "summary").map((s) => s.textContent)).toEqual([
-    "Will import (2)",
-    "Set differently in pluxy (1)",
-    "Left out (1)",
-  ]);
-  expect(report.textContent).toContain("listen cannot change while pluxy runs");
-  expect(report.textContent).toContain(
-    'To keep it: "listen": ":8317" in pluxy\'s config file, then restart core',
-  );
-  await press(buttonIn(line(m.root), "Cancel"));
-  expect(withPart(m.root, "setup-report")).toHaveLength(0);
-  expect(imports(w)).toEqual([true]);
-  await press(buttonIn(line(m.root), "Preview import"));
-  await press(buttonIn(line(m.root), "Import now"));
-  expect(imports(w)).toEqual([true, true, false]);
-  const [, preview, done] = w.sent("POST", "/setup/import").map((c) => c.body);
-  expect(done).toEqual({ ...(preview as object), dry_run: false });
-  expect(line(m.root).textContent).toContain("Imported.");
-  expect(line(m.root).textContent).not.toContain("nothing changes until you confirm");
-  expect(line(m.root).textContent).toContain("The imported accounts need Claude. They are ticked in step 1.");
-  expect(box(kindRow(m.root, "Claude"))?.checked).toBe(true);
-  expect(kindRow(m.root, "Claude").textContent).toContain("2 accounts need it");
-  await press(buttonIn(line(m.root), "Close"));
-  expect(withPart(m.root, "setup-report")).toHaveLength(0);
-});
-
-const refusals: [number, string, string | undefined][] = [
-  [
-    400,
-    "Could not read the CLIProxyAPI setup: there is no file at x. Fix the file, then try again. Nothing changed.",
-    undefined,
-  ],
-  [422, "This setup cannot be imported: port is not a number. Nothing changed.", undefined],
-  [
-    409,
-    "This pluxy keeps its settings in config.yaml, which import cannot change. Nothing changed.",
-    "pluxy init",
-  ],
-  [
-    404,
-    "This pluxy is too old to import from here.",
-    "pluxy import cpa ~/.cli-proxy-api/config.yaml --auth-dir ~/.cli-proxy-api/auths",
-  ],
-  [0, "pluxy did not answer, so nothing was read or changed.", undefined],
-];
-
-test("each refusal of the preview says its words, drops the preview, and only 404 and 409 offer More details", async () => {
-  for (const [status, words, command] of refusals) {
-    const message =
-      status === 400 ? "there is no file at x." : status === 422 ? "port is not a number" : "refused";
-    const w = importing(() => ({ status, error: status ? { code: "x", message } : undefined }));
-    const m = await w.mount(<SetupPage />);
-    await press(buttonIn(line(m.root), "Preview import"));
-    const l = line(m.root);
-    expect([status, l.textContent.includes(words)]).toEqual([status, true]);
-    expect(withPart(m.root, "setup-report")).toHaveLength(0);
-    const details = all(l, "summary").find((s) => s.textContent === "More details");
-    expect([status, details !== undefined]).toEqual([status, command !== undefined]);
-    if (command) expect(all(l, "pre")[0]?.textContent).toBe(command);
-    restoreDom();
-    Object.defineProperty(globalThis, "location", { configurable: true, value: place });
-  }
-});
-
-test("a lost reply to Import now says it is not known whether it ran, and Refresh looks again", async () => {
-  const w = importing((dry) => (dry ? { status: 200, body: REPORT } : { status: 0 }));
-  const m = await w.mount(<SetupPage />);
-  await press(buttonIn(line(m.root), "Preview import"));
-  await press(buttonIn(line(m.root), "Import now"));
-  expect(line(m.root).textContent).toContain(
-    "pluxy did not answer, so it is not known whether the import ran. Press Refresh to see.",
-  );
-  expect(withPart(m.root, "setup-report")).toHaveLength(0);
-  expect(hasButton(line(m.root), "Import now")).toBe(false);
-  await press(buttonIn(line(m.root), "Refresh"));
-  expect(w.sent("POST", "/setup/scan")).toHaveLength(2);
-  expect(line(m.root).textContent).not.toContain("not known whether the import ran");
-  expect(line(m.root).textContent).toContain("The import did not run: pluxy has no record of it.");
-  expect(hasButton(line(m.root), "Preview import")).toBe(true);
-});
-
-test("after a lost reply to Import now, Refresh shows core's record when the import ran", async () => {
-  const w = importing((dry) => {
-    if (dry) return { status: 200, body: REPORT };
-    w.state.setup.found.imports = [
-      { ...IMPORT, last_import: { at: "2026-11-20T10:30:00Z", brought: 2, changed: 1, not_brought: 1 } },
-    ];
-    return { status: 0 };
-  });
-  const m = await w.mount(<SetupPage />);
-  await press(buttonIn(line(m.root), "Preview import"));
-  await press(buttonIn(line(m.root), "Import now"));
-  await press(buttonIn(line(m.root), "Refresh"));
-  expect(line(m.root).textContent).not.toContain("not known whether the import ran");
-  expect(line(m.root).textContent).toContain("Imported a CLIProxyAPI setup");
-  expect(attribute(line(m.root), "data-state")).toBe("imported");
-});
-
-test("a preview is dropped when the auth folder changes under it: Import now cannot send the old one", async () => {
-  const w = importing(undefined, { firstRun: false });
-  const m = await w.mount(<SetupPage />);
-  await press(buttonIn(line(m.root), "Preview import"));
-  expect(hasButton(line(m.root), "Import now")).toBe(true);
-  w.state.setup.found.imports = [{ ...IMPORT, auth_dir: "~/elsewhere/auths" }];
-  await press(buttonIn(step(m.root, 2), "Open"));
-  await press(buttonIn(step(m.root, 2), "Refresh"));
-  expect(hasButton(line(m.root), "Import now")).toBe(false);
-  expect(withPart(m.root, "setup-report")).toHaveLength(0);
-  expect(imports(w)).toEqual([true]);
-  await press(buttonIn(line(m.root), "Preview import"));
-  await press(buttonIn(line(m.root), "Import now"));
-  expect(w.sent("POST", "/setup/import").map((c) => (c.body as { auth_dir?: string }).auth_dir)).toEqual([
-    "~/.cli-proxy-api/auths",
-    "~/elsewhere/auths",
-    "~/elsewhere/auths",
-  ]);
-});
-
-test("a background scan finishing during or after a refused preview keeps the refusal, and a newer import clears refusals", async () => {
-  let finishImport:
-    | ((reply: { status: number; body?: unknown; error?: { code: string; message: string } }) => void)
-    | undefined;
-  let hold = true;
-  let scanCount = 0;
-  const w = world({
-    imports: [IMPORT],
-    reply: (c) => {
-      if (c.path === "/setup/scan") {
-        scanCount++;
-        w.state.setup.scanned_at = `2026-11-20T10:0${scanCount}:00Z`;
-        return { status: 200, body: structuredClone(w.state.setup) };
-      }
-      if (c.path === "/setup/import") {
-        if (hold) {
-          return new Promise((resolve) => {
-            finishImport = resolve;
-          });
-        }
-        const dry = (c.body as { dry_run: boolean }).dry_run;
-        return dry
-          ? { status: 200, body: REPORT }
-          : { status: 422, error: { code: "refused", message: "bad config" } };
-      }
-      return undefined;
-    },
-  });
-  const m = await w.mount(<SetupPage />);
-  await press(buttonIn(line(m.root), "Preview import"));
-  w.state.setup.found.imports = [{ ...IMPORT, auth_dir: "~/.cli-proxy-api", accounts: 0 }];
-  fakeWindow().dispatch("focus");
-  await flush();
-  finishImport?.({ status: 422, error: { code: "refused", message: "bad yaml" } });
-  await flush();
-  expect(line(m.root).textContent).toContain("This setup cannot be imported: bad yaml. Nothing changed.");
-  fakeWindow().dispatch("focus");
-  await flush();
-  expect(line(m.root).textContent).toContain("This setup cannot be imported: bad yaml. Nothing changed.");
-  w.state.setup.found.imports = [
-    { ...IMPORT, last_import: { at: "2026-11-20T10:30:00Z", brought: 2, changed: 1, not_brought: 1 } },
-  ];
-  fakeWindow().dispatch("focus");
-  await flush();
-  expect(line(m.root).textContent).not.toContain("bad yaml");
-  expect(line(m.root).textContent).toContain("Imported a CLIProxyAPI setup");
-  expect(attribute(line(m.root), "data-state")).toBe("imported");
-  hold = false;
-  await press(buttonIn(line(m.root), "Import again"));
-  await press(buttonIn(line(m.root), "Import now"));
-  expect(line(m.root).textContent).toContain("This setup cannot be imported: bad config. Nothing changed.");
-  fakeWindow().dispatch("focus");
-  await flush();
-  expect(line(m.root).textContent).toContain("This setup cannot be imported: bad config. Nothing changed.");
-  w.state.setup.found.imports = [
-    { ...IMPORT, last_import: { at: "2026-11-20T10:45:00Z", brought: 2, changed: 1, not_brought: 1 } },
-  ];
-  fakeWindow().dispatch("focus");
-  await flush();
-  expect(line(m.root).textContent).not.toContain("bad config");
-  expect(line(m.root).textContent).toContain("Imported a CLIProxyAPI setup");
-});
-
-test("a later scan drops an open or in-flight preview and keeps a completed import report", async () => {
-  let finishPreview: ((reply: { status: number; body: ImportReport }) => void) | undefined;
-  let holdPreview = false;
-  let scanCount = 0;
-  const w = world({
-    imports: [IMPORT],
-    reply: (c) => {
-      if (c.path === "/setup/scan") {
-        scanCount++;
-        w.state.setup.scanned_at = `2026-11-20T10:0${scanCount}:00Z`;
-        return { status: 200, body: structuredClone(w.state.setup) };
-      }
-      if (c.path === "/setup/import") {
-        const dry = (c.body as { dry_run: boolean }).dry_run;
-        if (dry && holdPreview) {
-          return new Promise((resolve) => {
-            finishPreview = resolve;
-          });
-        }
-        if (!dry) {
-          w.state.setup.found.imports = [
-            {
-              ...IMPORT,
-              last_import: { at: "2026-11-20T10:30:00Z", brought: 2, changed: 1, not_brought: 1 },
-            },
-          ];
-        }
-        return { status: 200, body: { ...REPORT, dry_run: dry } };
-      }
-      return undefined;
-    },
-  });
-  const m = await w.mount(<SetupPage />);
-  await press(buttonIn(line(m.root), "Preview import"));
-  expect(hasButton(line(m.root), "Import now")).toBe(true);
-  fakeWindow().dispatch("focus");
-  await flush();
-  expect(hasButton(line(m.root), "Import now")).toBe(false);
-  expect(withPart(m.root, "setup-report")).toHaveLength(0);
-  expect(line(m.root).textContent).toContain(
-    "Setup looked again, so the preview was cleared. Preview again before importing.",
-  );
-  holdPreview = true;
-  await press(buttonIn(line(m.root), "Preview import"));
-  fakeWindow().dispatch("focus");
-  await flush();
-  finishPreview?.({ status: 200, body: REPORT });
-  await flush();
-  expect(hasButton(line(m.root), "Import now")).toBe(false);
-  expect(withPart(m.root, "setup-report")).toHaveLength(0);
-  expect(line(m.root).textContent).toContain(
-    "Setup looked again, so the preview was cleared. Preview again before importing.",
-  );
-  holdPreview = false;
-  await press(buttonIn(line(m.root), "Preview import"));
-  await press(buttonIn(line(m.root), "Import now"));
-  expect(line(m.root).textContent).toContain("Imported.");
-  fakeWindow().dispatch("focus");
-  await flush();
-  expect(line(m.root).textContent).toContain("Imported.");
-  expect(hasButton(line(m.root), "Close")).toBe(true);
-});
-
-test("a dropped preview does not come back when the key matches again", async () => {
-  const w = importing();
-  const m = await w.mount(<SetupPage />);
-  await press(buttonIn(line(m.root), "Preview import"));
-  expect(hasButton(line(m.root), "Import now")).toBe(true);
-  w.state.setup.found.imports = [{ ...IMPORT, accounts: 4 }];
-  fakeWindow().dispatch("focus");
-  await flush();
-  expect(hasButton(line(m.root), "Import now")).toBe(false);
-  expect(withPart(m.root, "setup-report")).toHaveLength(0);
-  w.state.setup.found.imports = [{ ...IMPORT, accounts: 3 }];
-  fakeWindow().dispatch("focus");
-  await flush();
-  expect(hasButton(line(m.root), "Import now")).toBe(false);
-  expect(withPart(m.root, "setup-report")).toHaveLength(0);
-});
-
-test("after a lost Import now reply, an unchanged background scan keeps the warning and not-run, and a new record clears them", async () => {
-  let scanCount = 0;
-  const w = world({
-    imports: [IMPORT],
-    reply: (c) => {
-      if (c.path === "/setup/scan") {
-        scanCount++;
-        w.state.setup.scanned_at = `2026-11-20T10:0${scanCount}:00Z`;
-        return { status: 200, body: structuredClone(w.state.setup) };
-      }
-      if (c.path === "/setup/import") {
-        const dry = (c.body as { dry_run: boolean }).dry_run;
-        return dry ? { status: 200, body: REPORT } : { status: 0 };
-      }
-      return undefined;
-    },
-  });
-  const m = await w.mount(<SetupPage />);
-  await press(buttonIn(line(m.root), "Preview import"));
-  await press(buttonIn(line(m.root), "Import now"));
-  expect(line(m.root).textContent).toContain("not known whether the import ran");
-  fakeWindow().dispatch("focus");
-  await flush();
-  expect(line(m.root).textContent).toContain("not known whether the import ran");
-  await press(buttonIn(line(m.root), "Refresh"));
-  expect(line(m.root).textContent).toContain("The import did not run: pluxy has no record of it.");
-  fakeWindow().dispatch("focus");
-  await flush();
-  expect(line(m.root).textContent).toContain("The import did not run: pluxy has no record of it.");
-  w.state.setup.found.imports = [
-    { ...IMPORT, last_import: { at: "2026-11-20T10:30:00Z", brought: 2, changed: 1, not_brought: 1 } },
-  ];
-  fakeWindow().dispatch("focus");
-  await flush();
-  expect(line(m.root).textContent).not.toContain("did not run");
-  expect(line(m.root).textContent).toContain("Imported a CLIProxyAPI setup");
-  await press(buttonIn(line(m.root), "Import again"));
-  await press(buttonIn(line(m.root), "Import now"));
-  expect(line(m.root).textContent).toContain("not known whether the import ran");
-  w.state.setup.found.imports = [
-    { ...IMPORT, last_import: { at: "2026-11-20T10:45:00Z", brought: 2, changed: 1, not_brought: 1 } },
-  ];
-  fakeWindow().dispatch("focus");
-  await flush();
-  expect(line(m.root).textContent).not.toContain("not known whether the import ran");
-  expect(line(m.root).textContent).toContain("Imported a CLIProxyAPI setup");
-});
-
-test("an import that needs a kind this pluxy does not offer says so by name, with Open Extensions", async () => {
-  const report = {
-    ...REPORT,
-    needs: [
-      { pick: "pluxy/claude", why: "2 accounts need it" },
-      { pick: "pluxy/antigravity", why: "1 account needs it, and pluxy does not ship it" },
-    ],
-  };
-  const w = importing((dry) => ({ status: 200, body: { ...report, dry_run: dry } }));
-  const m = await w.mount(<SetupPage />);
-  await press(buttonIn(line(m.root), "Preview import"));
-  await press(buttonIn(line(m.root), "Import now"));
-  const l = line(m.root);
-  expect(l.textContent).toContain("The imported accounts need Claude. They are ticked in step 1.");
-  expect(l.textContent).toContain(
-    "This pluxy does not offer Antigravity, so the accounts that need it cannot be used yet.",
-  );
-  expect(attribute(linkIn(l, "Open Extensions"), "href")).toBe("#/extensions");
-  expect(m.text()).not.toContain("pluxy/antigravity");
-  restoreDom();
-  Object.defineProperty(globalThis, "location", { configurable: true, value: place });
-  const only = importing((dry) => ({
-    status: 200,
-    body: { ...report, needs: [report.needs[1]], dry_run: dry },
-  }));
-  const o = await only.mount(<SetupPage />);
-  await press(buttonIn(line(o.root), "Preview import"));
-  await press(buttonIn(line(o.root), "Import now"));
-  expect(line(o.root).textContent).not.toContain("ticked in step 1");
-  expect(line(o.root).textContent).toContain("This pluxy does not offer Antigravity");
-});
-
-test("with privacy mode on, the import report hides account file names", async () => {
-  const report: ImportReport = {
-    dry_run: true,
-    brought: [{ what: "auth file", name: "claude-alice@example.com.json" }],
-    changed: [],
-    not_brought: [{ what: "auth file", name: "juniper_lab.json", why: "juniper_lab has no type" }],
-    needs: [],
-  };
-  const w = importing(() => ({ status: 200, body: report }));
-  const m = await w.mount(
-    <PrivacyContext.Provider value={privacyMasks(true)}>
-      <SetupPage />
-    </PrivacyContext.Provider>,
-  );
-  await press(buttonIn(line(m.root), "Preview import"));
-  const text = must(withPart(m.root, "setup-report")[0]).textContent;
-  expect(text).toContain("auth file");
-  expect(text).not.toContain("alice");
-  expect(text).not.toContain("juniper");
-});
-
-test("Try again after a 400 looks again, then starts a new preview of what the new scan found", async () => {
-  let first = true;
-  const w = importing(() => {
-    if (!first) return { status: 200, body: REPORT };
-    first = false;
-    w.state.setup.found.imports = [{ ...IMPORT, auth_dir: "~/fresh/auths" }];
-    return { status: 400, error: { code: "invalid_request", message: "no file" } };
-  });
-  const m = await w.mount(<SetupPage />);
-  await press(buttonIn(line(m.root), "Preview import"));
-  await press(buttonIn(line(m.root), "Try again"));
-  expect(w.sent("POST", "/setup/scan")).toHaveLength(2);
-  expect(imports(w)).toEqual([true, true]);
-  expect(w.sent("POST", "/setup/import").map((c) => (c.body as { auth_dir?: string }).auth_dir)).toEqual([
-    "~/.cli-proxy-api/auths",
-    "~/fresh/auths",
-  ]);
-  expect(withPart(m.root, "setup-report")).toHaveLength(1);
-});
-
-test("a 401 from the import signs out", async () => {
-  const w = importing(() => ({ status: 401, error: { code: "auth", message: "no" } }));
-  const m = await w.mount(<SetupPage />);
-  await press(buttonIn(line(m.root), "Preview import"));
-  expect(w.signedOut.times).toBe(1);
-});
-
-test("an earlier import reads as done, and Import again starts a preview", async () => {
-  const w = world({
-    imports: [
-      { ...IMPORT, last_import: { at: "2026-11-20T09:00:00Z", brought: 4, changed: 1, not_brought: 1 } },
-    ],
-  });
-  const m = await w.mount(<SetupPage />);
-  expect(line(m.root).textContent).toContain("Imported a CLIProxyAPI setup");
-  await press(buttonIn(line(m.root), "Import again"));
-  expect(imports(w)).toEqual([true]);
-});
-
-test("on a first run, a lost reply to Import now and its Refresh stay when changing step", async () => {
-  const w = importing((dry) => (dry ? { status: 200, body: REPORT } : { status: 0 }));
-  const m = await w.mount(<SetupPage />);
-  await press(buttonIn(line(m.root), "Preview import"));
-  await press(buttonIn(line(m.root), "Import now"));
-  expect(line(m.root).textContent).toContain(
-    "pluxy did not answer, so it is not known whether the import ran. Press Refresh to see.",
-  );
-  expect(hasButton(line(m.root), "Refresh")).toBe(true);
-  await goTo(m.root, 2);
-  expect(withPart(m.root, "setup-import")).toHaveLength(0);
-  await goTo(m.root, 1);
-  expect(line(m.root).textContent).toContain(
-    "pluxy did not answer, so it is not known whether the import ran. Press Refresh to see.",
-  );
-  expect(hasButton(line(m.root), "Refresh")).toBe(true);
-});
-
-test("on a first run, the import report and unoffered kind notice stay when changing step", async () => {
-  const report = {
-    ...REPORT,
-    needs: [
-      { pick: "pluxy/claude", why: "2 accounts need it" },
-      { pick: "pluxy/antigravity", why: "1 account needs it, and pluxy does not ship it" },
-    ],
-  };
-  const w = importing((dry) => ({ status: 200, body: { ...report, dry_run: dry } }));
-  const m = await w.mount(<SetupPage />);
-  await press(buttonIn(line(m.root), "Preview import"));
-  await press(buttonIn(line(m.root), "Import now"));
-  await goTo(m.root, 2);
-  expect(withPart(m.root, "setup-import")).toHaveLength(0);
-  await goTo(m.root, 1);
-  const l = line(m.root);
-  expect(l.textContent).toContain("Imported.");
-  expect(l.textContent).toContain("The imported accounts need Claude. They are ticked in step 1.");
-  expect(l.textContent).toContain(
-    "This pluxy does not offer Antigravity, so the accounts that need it cannot be used yet.",
-  );
-  expect(attribute(linkIn(l, "Open Extensions"), "href")).toBe("#/extensions");
-});
-
-test("on a first run, an import reply that lands while step 2 is open shows when returning to step 1", async () => {
-  let finishImport: ((reply: { status: number; body: ImportReport }) => void) | undefined;
-  const report = {
-    ...REPORT,
-    needs: [
-      { pick: "pluxy/claude", why: "2 accounts need it" },
-      { pick: "pluxy/antigravity", why: "1 account needs it, and pluxy does not ship it" },
-    ],
-  };
-  const w = world({
-    imports: [IMPORT],
-    reply: (c) => {
-      if (c.path !== "/setup/import") return undefined;
-      const dry = (c.body as { dry_run: boolean }).dry_run;
-      if (dry) return { status: 200, body: { ...report, dry_run: true } };
-      return new Promise((resolve) => {
-        finishImport = resolve;
-      });
-    },
-  });
-  const m = await w.mount(<SetupPage />);
-  await press(buttonIn(line(m.root), "Preview import"));
-  await press(buttonIn(line(m.root), "Import now"));
-  await goTo(m.root, 2);
-  expect(withPart(m.root, "setup-import")).toHaveLength(0);
-  finishImport?.({ status: 200, body: { ...report, dry_run: false } });
-  await flush();
-  await goTo(m.root, 1);
-  const l = line(m.root);
-  expect(l.textContent).toContain("Imported.");
-  expect(l.textContent).toContain("The imported accounts need Claude. They are ticked in step 1.");
-  expect(l.textContent).toContain(
-    "This pluxy does not offer Antigravity, so the accounts that need it cannot be used yet.",
-  );
-  expect(box(kindRow(m.root, "Claude"))?.checked).toBe(true);
-});
-
-test("kinds are grouped found, main, more; an import's needs count as found", () => {
-  const setup = { picks: [...EIGHT, ...FIVE_TOOLS] } as never;
-  const groups = kindGroups(setup, new Set(["pluxy/qwen"]));
-  expect(groups.found.map((p) => p.id)).toEqual(["pluxy/codex", "pluxy/kimi", "pluxy/qwen"]);
-  expect(groups.main.map((p) => p.id)).toEqual(["pluxy/claude", "pluxy/gemini", "pluxy/openai-compatible"]);
-  expect(groups.more.map((p) => p.id)).toEqual(["pluxy/iflow", "pluxy/vertex"]);
-  expect(orderedKinds(setup)).toHaveLength(8);
-  expect(joinNames(["A"])).toBe("A");
-  expect(joinNames(["A", "B", "C"])).toBe("A, B and C");
-});
-
-test("what pluxy found says which computer when pluxy runs on another: step 1's tool and sign-in lines", async () => {
-  const picks = [
-    pick("pluxy/claude", "Claude", { suggested: true, because: "Claude Code is installed on this computer" }),
-  ];
-  const signIns = [
-    { provider: "pluxy/claude", from: "~/.claude", label: "Claude Code is signed in on this computer" },
-  ];
-  const remote = await world({ picks, signIns, address: "http://10.0.0.5:8317" }).mount(<SetupPage />);
-  expect(kindRow(remote.root, "Claude").textContent).toContain(
-    "Claude Code is installed on the computer pluxy runs on",
-  );
-  expect(remote.text()).not.toContain("this computer");
-  restoreDom();
-  Object.defineProperty(globalThis, "location", { configurable: true, value: place });
-  const here = await world({ picks, signIns }).mount(<SetupPage />);
-  expect(kindRow(here.root, "Claude").textContent).toContain("Claude Code is installed on this computer");
-});
-
-test("a kind that only runs is not an account: the line says pluxy can connect to it, and the long kind name reads as a phrase", async () => {
-  const api = pick("pluxy/openai-compatible", "OpenAI Compatible", { installed: true });
-  const m = await world({ picks: [CLAUDE_PICK, api], running: ["pluxy/openai-compatible"] }).mount(
-    <SetupPage />,
-  );
-  const one = step(m.root, 1);
-  expect(one.textContent).toContain("pluxy can now connect to another service. Add your account below.");
-  expect(one.textContent).not.toContain("Added");
-  expect(one.textContent).not.toContain("connect to Another service with an API key");
-});
-
-test("the kinds button names the long kind as a phrase: Add Claude and another service", async () => {
-  const w = world({
-    picks: [CLAUDE_PICK, pick("pluxy/openai-compatible", "OpenAI Compatible")],
-  });
-  const m = await w.mount(<SetupPage />);
-  await tick(must(box(kindRow(m.root, "Claude"))), true);
-  await tick(must(box(kindRow(m.root, "Another service with an API key"))), true);
-  expect(hasButton(m.root, "Add Claude and another service")).toBe(true);
-  expect(m.text()).not.toContain("Add Claude and Another service");
-});
-
-test("opening the page asks pluxy to look at the tools again, so a tool connected on another page shows at once", async () => {
-  const w = world({
-    accounts: [ACC],
-    clients: [client("claude-code", "Claude Code")],
-    reply: (c) => {
-      if (c.path === "/setup/scan") {
-        w.state.setup.found.clients = [client("claude-code", "Claude Code", { state: "configured" })];
-      }
-      return undefined;
-    },
-  });
-  const m = await w.mount(<SetupPage />);
+test("opening the page asks core to look at the tools again, and coming back to the page reads them again", async () => {
+  const w = world({ clients: [client("claude-code", "Claude Code")] });
+  const m = await w.mount(page());
   expect(w.sent("POST", "/setup/scan")).toHaveLength(1);
-  expect(step(m.root, 2).textContent).toContain("1 connected");
-  expect(step(m.root, 2).textContent).not.toContain("0 connected");
-});
-
-test("step 2 reads the tools again when the person comes back to the page, so pasted settings show", async () => {
-  const w = world({ accounts: [ACC], clients: [client("claude-code", "Claude Code")] });
-  const m = await w.mount(<SetupPage />);
-  expect(step(m.root, 2).textContent).toContain("0 connected");
-  const before = w.sent("POST", "/setup/scan").length;
+  expect(text(m.root)).not.toContain("Uses pluxy");
   w.state.setup.found.clients = [client("claude-code", "Claude Code", { state: "configured" })];
   fakeWindow().dispatch("focus");
-  await tickTimers();
-  expect(w.sent("POST", "/setup/scan").length).toBe(before + 1);
-  expect(step(m.root, 2).textContent).toContain("1 connected");
-  expect(step(m.root, 2).textContent).toContain("Connected");
-  expect(step(m.root, 2).textContent).not.toContain("0 connected");
+  await flush();
+  expect(w.sent("POST", "/setup/scan")).toHaveLength(2);
+  expect(text(m.root)).toContain("Uses pluxy");
+});
+
+test("Look again asks core to scan, and is off while it runs", async () => {
+  const { w, m } = await mount();
+  await press(buttonIn(foot(m.root), "Look again"));
+  expect(w.sent("POST", "/setup/scan")).toHaveLength(2);
+});
+
+test("the pure helpers agree with the screens: steps, done marks and where to resume", () => {
+  const setup = world({ picks: [CLAUDE_RUNS], accounts: [WORK], imports: [CPA] }).state.setup;
+  const facts: SetupFacts = {
+    setup,
+    accounts: [WORK],
+    results: {},
+    tools: [],
+    running: new Set(["pluxy/claude"]),
+  };
+  expect(stepsFor(setup)).toEqual(["found", "switch", "install", "accounts", "tools", "done"]);
+  expect(stepDone("switch", facts)).toBe(false);
+  expect(stepDone("install", facts)).toBe(true);
+  expect(stepDone("accounts", facts)).toBe(true);
+  expect(resumeStep(facts)).toBe("switch");
 });

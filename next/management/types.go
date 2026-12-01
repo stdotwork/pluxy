@@ -535,6 +535,8 @@ const (
 	SetupApplyUnverified = "unverified"
 )
 
+var SetupSteps = []string{"switch", "install", "accounts", "tools"}
+
 type Setup struct {
 	FirstRun   bool        `json:"first_run"`
 	Scanning   bool        `json:"scanning"`
@@ -546,6 +548,8 @@ type Setup struct {
 
 	UpdateCheck      bool `json:"update_check"`
 	UpdateCheckAsked bool `json:"update_check_asked"`
+
+	Skipped []string `json:"skipped"`
 }
 
 type SetupFound struct {
@@ -685,6 +689,10 @@ type SetupApplyRequest struct {
 	Picks           []string `json:"picks"`
 	AllowUnverified bool     `json:"allow_unverified,omitempty"`
 	UpdateCheck     *bool    `json:"update_check,omitempty"`
+}
+
+type SetupSkipRequest struct {
+	Step string `json:"step"`
 }
 
 type SetupApplyResult struct {

@@ -309,6 +309,12 @@ func (c *Client) SetupApply(ctx context.Context, picks []string) (SetupApplyRepl
 	return v, err
 }
 
+func (c *Client) SetupSkip(ctx context.Context, step string) (Setup, error) {
+	var v Setup
+	_, err := c.Call(ctx, http.MethodPost, "/setup/skip", nil, SetupSkipRequest{Step: step}, &v)
+	return v, err
+}
+
 func (c *Client) ClientPaste(ctx context.Context, id, keyID, model string) (ClientPaste, error) {
 	q := url.Values{}
 	if keyID != "" {

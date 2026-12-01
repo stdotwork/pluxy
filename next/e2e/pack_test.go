@@ -35,6 +35,9 @@ func (m packManifest) hasProgram() bool { return len(m.Programs) > 0 || len(m.Pr
 
 func (m packManifest) wantKind(t *testing.T) string {
 	t.Helper()
+	if _, ok := m.Contributes["events"]; ok && m.hasProgram() {
+		return "listener"
+	}
 	if m.hasProgram() {
 		return "provider"
 	}
@@ -152,7 +155,7 @@ func TestPackToolBundlesEveryExtension(t *testing.T) {
 	t.Parallel()
 	manifests := extensionManifests(t)
 	offered := map[string]bool{}
-	for _, id := range []string{"pluxy/codex", "pluxy/claude", "pluxy/openai-compatible", "pluxy/gemini", "pluxy/xai", "pluxy/kimi", "pluxy/antigravity"} {
+	for _, id := range []string{"pluxy/codex", "pluxy/claude", "pluxy/openai-compatible", "pluxy/gemini", "pluxy/xai", "pluxy/kimi", "pluxy/antigravity", "pluxy/secret-guard"} {
 		offered[id] = true
 	}
 	bin := buildPackTool(t)

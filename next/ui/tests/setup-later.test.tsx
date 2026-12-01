@@ -2,7 +2,19 @@ import { afterEach, expect, test } from "bun:test";
 import { HomePage } from "../kit/pages/home";
 import { SetupLaterCard } from "../kit/pages/setupLater";
 import { all, restoreDom } from "./fakeDom";
-import { account, attribute, buttonIn, client, linkIn, press, withPart, world } from "./setupWorld";
+import {
+  account,
+  attribute,
+  buttonIn,
+  CLAUDE_PICK,
+  client,
+  IMPORT,
+  linkIn,
+  must,
+  press,
+  withPart,
+  world,
+} from "./setupWorld";
 
 afterEach(restoreDom);
 
@@ -19,59 +31,82 @@ test("no note, or a note about another pluxy: no card, and nothing is read", asy
   }
 });
 
-test("after Finish later: the three steps, which are done, how many are left, and Continue setup", async () => {
-  const w = world({ firstRun: false, prefs: { "setup-later": HERE }, accounts: [account("acc_00000001")] });
-  const m = await w.mount(<SetupLaterCard />);
-  const card = withPart(m.root, "setup-later")[0];
-  expect(card?.textContent).toContain("Finish setting up pluxy");
-  expect(card?.textContent).toContain("2 steps left.");
-  expect(
-    all(card as never, "li").map((li) => [li.childNodes[1]?.textContent, attribute(li, "data-state")]),
-  ).toEqual([
-    ["Your AI accounts", "done"],
-    ["Your coding tool", "todo"],
-    ["Check it works", "todo"],
-  ]);
-  expect(attribute(linkIn(card as never, "Continue setup"), "href")).toBe("#/setup");
-});
+const steps = (card: Parameters<typeof all>[0]) =>
+  all(card, "li").map((li) => [li.childNodes[1]?.textContent, attribute(li, "data-state")]);
 
-test("a tool that uses pluxy counts; without a passed test recorded, Check it works is still left", async () => {
+test("after Finish later: the steps, which are done, how many are left, and Continue setup", async () => {
   const w = world({
     firstRun: false,
     prefs: { "setup-later": HERE },
+    picks: [{ ...CLAUDE_PICK, installed: true }],
+    accounts: [account("acc_00000001")],
+  });
+  const m = await w.mount(<SetupLaterCard />);
+  const card = must(withPart(m.root, "setup-later")[0]);
+  expect(card.textContent).toContain("Finish setting up pluxy");
+  expect(card.textContent).toContain("1 step left.");
+  expect(steps(card)).toEqual([
+    ["Install", "done"],
+    ["Accounts", "done"],
+    ["Coding tools", "todo"],
+  ]);
+  expect(attribute(linkIn(card, "Continue setup"), "href")).toBe("#/setup");
+});
+
+test("with a CLIProxyAPI found the switch is the first step, and done once pluxy switched or imported", async () => {
+  const pending = world({ firstRun: false, prefs: { "setup-later": HERE }, imports: [IMPORT] });
+  const m = await pending.mount(<SetupLaterCard />);
+  const card = must(withPart(m.root, "setup-later")[0]);
+  expect(card.textContent).toContain("4 steps left.");
+  expect(steps(card)).toEqual([
+    ["Switch from CLIProxyAPI", "todo"],
+    ["Install", "todo"],
+    ["Accounts", "todo"],
+    ["Coding tools", "todo"],
+  ]);
+  restoreDom();
+  const imported = world({
+    firstRun: false,
+    prefs: { "setup-later": HERE },
+    imports: [
+      { ...IMPORT, last_import: { at: "2026-11-20T10:30:00Z", brought: 3, changed: 0, not_brought: 0 } },
+    ],
+  });
+  const m2 = await imported.mount(<SetupLaterCard />);
+  const card2 = must(withPart(m2.root, "setup-later")[0]);
+  expect(card2.textContent).toContain("3 steps left.");
+  expect(steps(card2)[0]).toEqual(["Switch from CLIProxyAPI", "done"]);
+});
+
+test("a tool that uses pluxy counts as done, and the card goes once every step is", async () => {
+  const w = world({
+    firstRun: false,
+    prefs: { "setup-later": HERE },
+    picks: [{ ...CLAUDE_PICK, installed: true }],
     accounts: [account("acc_00000001")],
     clients: [client("claude-code", "Claude Code", { state: "configured" })],
   });
   const m = await w.mount(<SetupLaterCard />);
-  expect(m.text()).toContain("1 step left.");
-});
-
-test("a passed test recorded on the note marks Check it works done, and hides the card once all three are done", async () => {
+  expect(withPart(m.root, "setup-later")).toHaveLength(0);
+  restoreDom();
   const partial = world({
     firstRun: false,
-    prefs: { "setup-later": `${HERE} tested` },
-    accounts: [account("acc_00000001")],
-  });
-  const m = await partial.mount(<SetupLaterCard />);
-  const card = withPart(m.root, "setup-later")[0];
-  expect(card?.textContent).toContain("1 step left.");
-  expect(
-    all(card as never, "li").map((li) => [li.childNodes[1]?.textContent, attribute(li, "data-state")]),
-  ).toEqual([
-    ["Your AI accounts", "done"],
-    ["Your coding tool", "todo"],
-    ["Check it works", "done"],
-  ]);
-  restoreDom();
-
-  const complete = world({
-    firstRun: false,
-    prefs: { "setup-later": `${HERE} tested` },
-    accounts: [account("acc_00000001")],
+    prefs: { "setup-later": HERE },
+    picks: [{ ...CLAUDE_PICK, installed: true }],
     clients: [client("claude-code", "Claude Code", { state: "configured" })],
   });
-  const m2 = await complete.mount(<SetupLaterCard />);
-  expect(withPart(m2.root, "setup-later")).toHaveLength(0);
+  const m2 = await partial.mount(<SetupLaterCard />);
+  expect(steps(must(withPart(m2.root, "setup-later")[0]))).toEqual([
+    ["Install", "done"],
+    ["Accounts", "todo"],
+    ["Coding tools", "done"],
+  ]);
+});
+
+test("a note written by the older setup, with its ' tested' ending, still counts as pending", async () => {
+  const w = world({ firstRun: false, prefs: { "setup-later": `${HERE} tested` } });
+  const m = await w.mount(<SetupLaterCard />);
+  expect(must(withPart(m.root, "setup-later")[0]).textContent).toContain("3 steps left.");
 });
 
 test("Hide takes the card and the note away", async () => {

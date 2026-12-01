@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useId, useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { AppFrame } from "../../ui/kit/appFrame";
 import { Focus } from "../../ui/kit/focus";
 import { Icon } from "../../ui/kit/icons";
@@ -24,50 +24,71 @@ import {
 import { connectionStatus } from "./frameStatus";
 import { type Connection, connectionSet, coreAdopt, coreRestart, coreStart, keyEntry } from "./host";
 
-function Choice(props: {
-  name: string;
-  picked: boolean;
-  disabled: boolean;
+function Option(props: {
   icon: "computer" | "globe";
   title: string;
-  tag?: string;
   about: string;
+  tag?: string;
+  picked?: boolean;
+  expands?: boolean;
+  disabled: boolean;
   onPick: () => void;
-  children: ComponentChildren;
 }) {
   return (
-    <div class="first-choice" data-part="first-choice" data-picked={props.picked ? "" : undefined}>
-      <label class="first-choice-head">
-        <input
-          type="radio"
-          name={props.name}
-          checked={props.picked}
-          disabled={props.disabled}
-          onChange={props.onPick}
-        />
-        <span class="first-choice-icon" aria-hidden="true">
-          <Icon name={props.icon} size={18} />
+    <button
+      type="button"
+      class="first-option"
+      data-part="first-choice"
+      data-picked={props.picked ? "" : undefined}
+      aria-expanded={props.expands ? (props.picked ? "true" : "false") : undefined}
+      disabled={props.disabled}
+      onClick={props.onPick}
+    >
+      <span class="first-option-icon" aria-hidden="true">
+        <Icon name={props.icon} size={18} />
+      </span>
+      <span class="first-option-text">
+        <span class="first-option-title">
+          <b>{props.title}</b>
+          {props.tag && <span class="first-option-tag">{props.tag}</span>}
         </span>
-        <span class="first-choice-text">
-          <span class="first-choice-title">
-            <b>{props.title}</b>
-            {props.tag && <span class="first-choice-tag">{props.tag}</span>}
-          </span>
-          <small>{props.about}</small>
+        <small>{props.about}</small>
+      </span>
+      {!props.expands && (
+        <span class="first-option-go" aria-hidden="true">
+          <Icon name="arrow" size={14} />
         </span>
-      </label>
-      {props.picked && <div class="first-choice-more">{props.children}</div>}
+      )}
+    </button>
+  );
+}
+
+function FirstRail() {
+  return (
+    <div class="focus-above setup-top">
+      <nav class="setup-rail" aria-label={FIRST.steps}>
+        <ol>
+          {FIRST.rail.map((label, i) => (
+            <li key={label} data-state={i === 0 ? "now" : "todo"}>
+              <span class="setup-rail-item" aria-current={i === 0 ? "step" : undefined}>
+                <span class="setup-rail-mark" aria-hidden="true" />
+                <span>{label}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+      </nav>
     </div>
   );
 }
 
 export function FirstLaunch(props: { connection: Connection; onChange: (c: Connection) => void }) {
-  const [pick, setPick] = useState<"here" | "there">("here");
+  const [there, setThere] = useState(false);
   const [starting, setStarting] = useState(false);
   const [problem, setProblem] = useState<string>();
-  const there = useConnect(props.connection, props.onChange);
-  const name = useId();
+  const connect = useConnect(props.connection, props.onChange);
   async function here() {
+    setThere(false);
     setStarting(true);
     setProblem(undefined);
     try {
@@ -79,11 +100,11 @@ export function FirstLaunch(props: { connection: Connection; onChange: (c: Conne
   }
   if (starting) {
     return (
-      <Focus part="first-launch">
+      <Focus part="first-launch" width="wide" above={<FirstRail />}>
         <section class="first-progress" role="status" aria-live="polite">
-          <div class="focus-head">
+          <div class="setup-head">
             <h1>{FIRST.startingHeading}</h1>
-            <p class="focus-lead">{FIRST.startingAbout}</p>
+            <p class="setup-lead">{FIRST.startingAbout}</p>
           </div>
           <div class="first-progress-bar" aria-hidden="true">
             <span />
@@ -92,57 +113,60 @@ export function FirstLaunch(props: { connection: Connection; onChange: (c: Conne
       </Focus>
     );
   }
-  const busy = there.busy;
-  const said = pick === "here" ? problem : there.problem;
+  const busy = connect.busy;
+  const said = there ? connect.problem : problem;
   return (
-    <Focus part="first-launch" below={<p>{FIRST.later}</p>}>
-      <form
-        class="first-form"
-        aria-label={FIRST.heading}
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (pick === "here") void here();
-          else void there.submit();
-        }}
-      >
-        <div class="focus-head">
-          <h1>{FIRST.heading}</h1>
-          <p class="focus-lead">{FIRST.lead}</p>
+    <Focus part="first-launch" width="wide" above={<FirstRail />} below={<p>{FIRST.later}</p>}>
+      <section class="first-form setup-screen" aria-labelledby="first-heading">
+        <div class="setup-head">
+          <h1 id="first-heading">{FIRST.heading}</h1>
+          <p class="setup-lead">{FIRST.lead}</p>
         </div>
         {props.connection.error && <p class="first-quiet">{FIRST.damaged}</p>}
-        <div class="first-choices" role="radiogroup" aria-label={FIRST.heading}>
-          <Choice
-            name={name}
-            picked={pick === "here"}
-            disabled={busy}
+        <div class="first-options">
+          <Option
             icon="computer"
             title={FIRST.here.title}
             tag={FIRST.recommended}
             about={FIRST.here.about}
-            onPick={() => setPick("here")}
-          >
-            <p class="first-note">{FIRST.here.note}</p>
-          </Choice>
-          <Choice
-            name={name}
-            picked={pick === "there"}
             disabled={busy}
-            icon="globe"
-            title={FIRST.there.title}
-            about={FIRST.there.about}
-            onPick={() => setPick("there")}
-          >
-            {there.fields}
-            <p class="first-note">{FORM.note}</p>
-          </Choice>
+            onPick={() => void here()}
+          />
+          <div class="first-option-group" data-picked={there ? "" : undefined}>
+            <Option
+              icon="globe"
+              title={FIRST.there.title}
+              about={FIRST.there.about}
+              picked={there}
+              expands
+              disabled={busy}
+              onPick={() => {
+                if (!there) setProblem(undefined);
+                setThere(!there);
+              }}
+            />
+            {there && (
+              <form
+                class="first-there"
+                aria-label={FIRST.there.title}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void connect.submit();
+                }}
+              >
+                {connect.fields}
+                <p class="first-note">{FORM.note}</p>
+                <div class="first-there-foot">
+                  <Button type="submit" variant="primary" disabled={busy || !connect.ready}>
+                    {busy ? FORM.waiting : FORM.connect}
+                  </Button>
+                </div>
+              </form>
+            )}
+          </div>
         </div>
         {said && <Notice tone="danger">{said}</Notice>}
-        <div class="focus-foot">
-          <Button type="submit" variant="primary" disabled={busy || (pick === "there" && !there.ready)}>
-            {busy ? FORM.waiting : FORM.continue}
-          </Button>
-        </div>
-      </form>
+      </section>
     </Focus>
   );
 }
