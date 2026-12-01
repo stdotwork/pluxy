@@ -29,7 +29,7 @@ func (c *Core) loadPackages() (packages.State, error) {
 	if err := packages.ClearTrials(c.pkgDir); err != nil {
 		return nil, err
 	}
-	repairs, err := packages.ReplayStaging(c.pkgDir, st)
+	repairs, kept, err := packages.ReplayStaging(c.pkgDir, st)
 	for _, r := range repairs {
 		log.Print(r)
 	}
@@ -37,7 +37,7 @@ func (c *Core) loadPackages() (packages.State, error) {
 		log.Printf("error: %v; the staging folder %s is kept", err, filepath.Join(c.pkgDir, ".staging"))
 		return st, nil
 	}
-	return st, packages.ClearStaging(c.pkgDir)
+	return st, packages.ClearStaging(c.pkgDir, kept...)
 }
 
 func (c *Core) installer(cfg *server.Config) *packages.Installer {

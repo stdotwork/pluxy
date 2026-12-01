@@ -523,6 +523,9 @@ func (s *Staged) Commit() (Installed, error) {
 	if err == nil {
 		err = root.Rename(staged, final)
 	}
+	if err == nil && s.replaced != "" {
+		err = syncFolders(root, filepath.Dir(final), filepath.Dir(staged))
+	}
 	if err != nil {
 		if _, uerr := s.Undo(); uerr != nil {
 			err = fmt.Errorf("%w; %v", err, uerr)
@@ -582,8 +585,23 @@ func (s *Staged) Discard() {
 	}
 }
 
-func ClearStaging(dir string) error {
-	return os.RemoveAll(filepath.Join(dir, stagingDir))
+func ClearStaging(dir string, keep ...string) error {
+	staging := filepath.Join(dir, stagingDir)
+	if len(keep) == 0 {
+		return os.RemoveAll(staging)
+	}
+	entries, err := os.ReadDir(staging)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if path := filepath.Join(staging, e.Name()); !slices.Contains(keep, path) {
+			if err := os.RemoveAll(path); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func ClearTrials(dir string) error {

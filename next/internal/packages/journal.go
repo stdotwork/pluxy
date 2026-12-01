@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/private"
 )
 
 const journalFile = "journal.json"
@@ -36,49 +37,96 @@ func writeJournal(root *os.Root, folder string, j journal) error {
 		f.Close()
 		return err
 	}
-	return f.Close()
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return syncFolders(root, folder, stagingDir)
 }
 
-func ReplayStaging(dir string, st State) ([]string, error) {
+func syncFolders(root *os.Root, folders ...string) error {
+	for _, folder := range folders {
+		sub, err := root.OpenRoot(folder)
+		if err != nil {
+			return err
+		}
+		err = private.SyncDir(sub)
+		sub.Close()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func ReplayStaging(dir string, st State) (repairs, kept []string, err error) {
 	entries, err := os.ReadDir(filepath.Join(dir, stagingDir))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer root.Close()
-	var repairs []string
 	for _, e := range entries {
 		if !e.IsDir() {
 			continue
 		}
 		folder := filepath.Join(stagingDir, e.Name())
+		aside := filepath.Join(folder, "replaced")
 		b, err := root.ReadFile(filepath.Join(folder, journalFile))
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return repairs, err
+		missing := errors.Is(err, fs.ErrNotExist)
+		if err != nil && !missing {
+			return repairs, kept, err
 		}
 		var j journal
-		if err := json.Unmarshal(b, &j); err != nil || !host.ValidID(j.ID) || !host.ValidVersion(j.Version) || j.Aside != filepath.Join(folder, "replaced") {
-			repairs = append(repairs, fmt.Sprintf("the install journal %s is not valid; its folder is cleared", filepath.Join(dir, folder, journalFile)))
-			continue
+		if missing || json.Unmarshal(b, &j) != nil || !host.ValidID(j.ID) || !host.ValidVersion(j.Version) || j.Aside != aside {
+			if _, err := root.Lstat(aside); errors.Is(err, fs.ErrNotExist) {
+				if !missing {
+					repairs = append(repairs, fmt.Sprintf("the install journal %s is not valid; its folder is cleared", filepath.Join(dir, folder, journalFile)))
+				}
+				continue
+			} else if err != nil {
+				return repairs, kept, err
+			}
+			var ok bool
+			if j, ok = asideJournal(dir, aside, st); !ok {
+				kept = append(kept, filepath.Join(dir, folder))
+				repairs = append(repairs, fmt.Sprintf("the install journal in %s is missing or not valid, and the copy an install set aside in %s cannot be matched to the install record to put it back; the folder is kept", filepath.Join(dir, folder), filepath.Join(dir, aside)))
+				continue
+			}
 		}
 		repair, err := replay(root, dir, folder, j, st)
 		if err != nil {
-			return repairs, fmt.Errorf("putting back package %s %s from %s: %w", j.ID, j.Version, filepath.Join(dir, j.Aside), err)
+			return repairs, kept, fmt.Errorf("putting back package %s %s from %s: %w", j.ID, j.Version, filepath.Join(dir, j.Aside), err)
 		}
 		if repair != "" {
 			repairs = append(repairs, repair)
 		}
 	}
-	return repairs, nil
+	return repairs, kept, nil
+}
+
+func asideJournal(dir, aside string, st State) (journal, bool) {
+	m, err := host.LoadManifest(filepath.Join(dir, aside, host.ManifestFile))
+	if err != nil {
+		return journal{}, false
+	}
+	want, ok := recorded(st, m.ID, m.Version)
+	if !ok {
+		return journal{}, false
+	}
+	if fp, err := host.Fingerprint(filepath.Join(dir, aside, host.ManifestFile)); err != nil || fp != want {
+		return journal{}, false
+	}
+	final := Installed{ID: m.ID, Version: m.Version}.rel()
+	if fp, err := host.Fingerprint(filepath.Join(dir, final, host.ManifestFile)); err == nil && fp == want {
+		return journal{}, false
+	}
+	return journal{ID: m.ID, Version: m.Version, Aside: aside}, true
 }
 
 func recorded(st State, id, version string) (string, bool) {
