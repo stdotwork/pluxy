@@ -280,6 +280,38 @@ func TestAMovedIgnitionTurnsChatWarmingOffOnlyInAKeeperItStarted(t *testing.T) {
 	}
 }
 
+func TestAMoveWhoseSettingsWriteFailsLeavesTheKeeperOffAndTurnsChatWarmingOffNextTime(t *testing.T) {
+	k := newMovingKeeper(t, true, false, nil)
+	k.writeIgnition(t, map[string]any{"enabled": true, "start_hour": 6})
+	if os.Geteuid() == 0 {
+		t.Skip("root writes into a read-only folder, so the settings write cannot be made to fail")
+	}
+	publisher := filepath.Join(k.c.pkgDir, ".settings", strings.Split(k.pkg, "/")[0])
+	if err := os.MkdirAll(publisher, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(publisher, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	k.c.moveSettings(context.Background())
+	if err := os.Chmod(publisher, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if p := k.c.cur.Load().pkgs[k.pkg]; p.Enabled {
+		t.Fatal("the package was turned on although its settings could not be written")
+	}
+	if _, left := k.ignition(t); !left {
+		t.Fatal("routing.ignition left the config although the move failed")
+	}
+	k.c.moveSettings(context.Background())
+	if p := k.c.cur.Load().pkgs[k.pkg]; !p.Enabled {
+		t.Fatal("the next load did not turn the package on")
+	}
+	if got := k.settings(t); string(got["keep_chats_warm"]) != "false" || string(got["start_windows"]) != "true" {
+		t.Fatalf("settings after the next load %s; want keep_chats_warm false and start_windows true", mustJSON(t, got))
+	}
+}
+
 func TestAnIgnitionChangedWhileItIsMovedStaysAndMovesNextTime(t *testing.T) {
 	k := newMovingKeeper(t, true, true, nil)
 	k.writeIgnition(t, map[string]any{"enabled": true, "start_hour": 9})

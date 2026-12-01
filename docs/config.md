@@ -254,7 +254,8 @@ and on each reload, it moves it:
   and logs that `pluxy ext install pluxy/cache-keeper` installs the package; the next load after
   that moves the key.
 
-A failure is logged and does not stop core; the key then stays in the config. When the key changes
+A failure is logged and does not stop core; the key then stays in the config, and a package core
+turned on for the move but could not write the settings of is turned off again. When the key changes
 while core moves it, core leaves it as it is now, logs that, and moves it on the next load; a
 package setting changed while core moved the key keeps its new value. `PATCH /settings`
 refuses `routing.ignition` ([management-api.md](management-api.md)).
@@ -410,7 +411,7 @@ and `LOCALAPPDATA` (Windows). Package registry downloads and the model catalogue
 follow `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`.
 
 An extension program starts with a cleared environment: `PATH` (and `SYSTEMROOT` on Windows),
-`PLUXY_TEST_LOGIN_HOSTS` when core has it, and these three, which core sets:
+`TZ` and `PLUXY_TEST_LOGIN_HOSTS` when core has them, and these three, which core sets:
 
 | Variable | What it holds |
 | --- | --- |

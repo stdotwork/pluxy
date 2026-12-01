@@ -287,7 +287,10 @@ func (c *Core) moveSetting(ctx context.Context, m movedSetting, raw json.RawMess
 			}
 			return fresh
 		}); err != nil {
-			return fmt.Errorf("writing the settings of package %s: %w; %s stays in the config", m.pkg, err, m.key())
+			if _, offErr := c.SetEnabled(m.pkg, false); offErr != nil {
+				return fmt.Errorf("writing the settings of package %s: %w; turning it off again: %v; %s stays in the config", m.pkg, err, offErr, m.key())
+			}
+			return fmt.Errorf("writing the settings of package %s: %w; it is turned off again, and %s stays in the config", m.pkg, err, m.key())
 		}
 	}
 	if isYAML {
