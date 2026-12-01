@@ -1,0 +1,87 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/sdk"
+)
+
+const (
+	version     = "0.1.0"
+	captureHook = "capture"
+	keptPiece   = "kept-chats"
+	tick        = 30 * time.Second
+)
+
+func main() {
+	k := newKeeper(time.Now)
+	err := sdk.Serve(sdk.Extension{
+		ID:        os.Getenv(protocol.EnvExtensionID),
+		Version:   version,
+		Configure: k.configure,
+		Hooks:     map[string]sdk.HookHandler{captureHook: k.hook},
+		Events:    k.event,
+		Attached:  k.attached,
+		Pieces:    map[string]sdk.PieceHandler{keptPiece: k.piece},
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "cache-keeper:", err)
+		os.Exit(1)
+	}
+}
+
+func (k *keeper) configure(_ context.Context, raw json.RawMessage) error {
+	s, err := parseSettings(raw)
+	if err != nil {
+		return err
+	}
+	k.apply(s)
+	return nil
+}
+
+func (k *keeper) hook(_ context.Context, call *sdk.HookCall) (*sdk.HookResult, error) {
+	if call.Account != nil && k.on() {
+		if a, ok := captured(call.Request, call.Fields[fieldNative]); ok {
+			k.capture(call.Request.ID, call.Account.ID, a)
+		}
+	}
+	return sdk.Continue(), nil
+}
+
+func (k *keeper) event(_ context.Context, ev protocol.Event) {
+	if ev.Type != protocol.EventRequestFinished {
+		return
+	}
+	var rec protocol.UsageRecord
+	if err := json.Unmarshal(ev.Data, &rec); err != nil {
+		logf("event %d: %v", ev.ID, err)
+		return
+	}
+	k.finish(rec)
+}
+
+func (k *keeper) attached(ctx context.Context, h *sdk.Host) {
+	t := time.NewTicker(tick)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			k.warm(ctx, h.Generate)
+		}
+	}
+}
+
+func (k *keeper) piece(context.Context, *sdk.PieceCall) (protocol.PieceData, error) {
+	return k.card(), nil
+}
+
+func logf(format string, args ...any) {
+	fmt.Fprintf(os.Stderr, "cache-keeper: "+format+"\n", args...)
+}

@@ -37,6 +37,29 @@ pinned to its archive's size and SHA-256 digest. `pluxy-pack` builds archives an
 package folders. Core also installs straight from a folder, a package file, a git repository or a
 GitHub release ([Ways to install a package](#ways-to-install-a-package)).
 
+## Packages that come with pluxy
+
+Besides the providers, pluxy's bundled registry carries packages of its own, in
+`next/extensions/`. Core installs none of them until you ask; setup offers the ones marked so.
+
+| Package | What it adds | Setup offers it |
+| --- | --- | --- |
+| Secret guard (`pluxy/secret-guard`) | Rules that remove API keys and access tokens from requests before they leave the computer | no |
+| Keep the prompt cache warm (`pluxy/cache-keeper`) | A hook, a listener and a Home card that keep Claude chats' prompt cache from running out while you are away | no |
+
+Keep the prompt cache warm watches Claude requests (`anthropic.messages`) that mark their prompt
+cache with the 1-hour lifetime (`"cache_control": {"type": "ephemeral", "ttl": "1h"}`) and have
+`max_tokens`. Its attempt hook reads each one's `native` body and headers, leaving out Claude
+Code's subagent and background requests; when `request.finished` says the request worked, it keeps
+that request as its chat's latest. While a chat's last message is less than `keep_hours` old, every
+`interval_minutes` the program sends that request again to the same account through the
+`generate` host call, with `max_tokens` 1 and `stream` false and nothing else changed, so the
+cached prompt is read and its hour starts again. A warm-up that writes more to the cache than it
+reads, twice in a row, or two failed warm-ups in a row, pause the chat until its next message. Chats
+are kept in the program's memory only (`max_chats` of them at most), so a restart starts with none;
+`keep_chats_warm` off keeps nothing. Its Home card, Chats kept warm, lists each chat by model with
+its account, last message and next warm-up, and never its prompt.
+
 ## The manifest
 
 A theme package's manifest looks like this:
