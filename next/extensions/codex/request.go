@@ -22,11 +22,14 @@ type upstreamRequest struct {
 	names              map[string]string
 	keepOutput         bool
 	encryptedReasoning []string
+	modelLevelCooling  bool
 }
 
 func (u *upstreamRequest) repairs() *repairs {
 	p := newRepairs()
 	p.keepOutput = u.keepOutput
+	p.model = u.model
+	p.modelLevelCooling = u.modelLevelCooling
 	return p
 }
 
@@ -93,7 +96,7 @@ func buildRequest(req llm.Request, accountID string, s settings, a account, ws b
 		return nil, err
 	}
 	return &upstreamRequest{body: out, tr: tr, model: model, sessionID: sh.sessionID, names: sh.names,
-		keepOutput: nativeLite && (ws || req.Stream), encryptedReasoning: sh.encryptedReasoning}, nil
+		keepOutput: nativeLite && (ws || req.Stream), encryptedReasoning: sh.encryptedReasoning, modelLevelCooling: s.ModelLevelCooling}, nil
 }
 
 // takesTier reports whether the account's upstream is known to take a service tier and a verbosity

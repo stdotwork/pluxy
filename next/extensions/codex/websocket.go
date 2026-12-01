@@ -223,7 +223,7 @@ func (s *wsSession) relay(ctx context.Context, c *wsConn, out eventSender, rep *
 		}
 		events, err := dec.Decode(repaired)
 		if err != nil {
-			return frameError(data, classify(failedFirst(events, err)))
+			return frameError(data, classify(failedFirst(events, err), rep.model, rep.modelLevelCooling), rep.model, rep.modelLevelCooling)
 		}
 		for _, ev := range events {
 			if err := out.Send(ev); err != nil {
@@ -251,7 +251,7 @@ func lostError(err error) error {
 	return openairesponses.UpstreamWebsocketLost()
 }
 
-func frameError(data []byte, err error) error {
+func frameError(data []byte, err error, model string, modelLevelCooling bool) error {
 	var e *llm.Error
 	if !errors.As(err, &e) {
 		return err
@@ -291,7 +291,7 @@ func frameError(data []byte, err error) error {
 		h.Set(k, s)
 	}
 	return statusError(&http.Response{StatusCode: status, Status: fmt.Sprintf("%d %s", status, http.StatusText(status)),
-		Header: h, Body: io.NopCloser(bytes.NewReader(body))}, "")
+		Header: h, Body: io.NopCloser(bytes.NewReader(body))}, model, modelLevelCooling)
 }
 
 func (s *wsSession) dial(ctx context.Context, req llm.Request, ur *upstreamRequest, a account) (*wsConn, error) {
@@ -341,7 +341,7 @@ func (s *wsSession) dial(ctx context.Context, req llm.Request, ur *upstreamReque
 		CompressionMode: websocket.CompressionNoContextTakeover})
 	if err != nil {
 		if resp != nil && resp.StatusCode != http.StatusSwitchingProtocols {
-			return nil, statusError(resp, ur.model)
+			return nil, statusError(resp, ur.model, s.set.ModelLevelCooling)
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
