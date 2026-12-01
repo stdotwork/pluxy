@@ -15,7 +15,7 @@ const t = strings("setupTools", {
     "These tools are on the computer pluxy runs on. A connected tool sends its requests through pluxy, so it uses your accounts.",
   none: "No coding tools found on this computer.",
   noneThere: "No coding tools found on the computer pluxy runs on.",
-  other: "Using a tool not listed here? Tools shows how to point any tool at pluxy.",
+  other: "Using a tool not listed here? The Tools page shows how to point any tool at pluxy.",
   openTools: "Open Tools",
   byHand: "Set up on Tools",
   noAccount: "pluxy has no working account yet, so a tool you connect gets errors until you add one.",

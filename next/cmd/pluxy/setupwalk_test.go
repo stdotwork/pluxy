@@ -232,7 +232,7 @@ func TestSetupWalkFullFreshSetup(t *testing.T) {
 	wantAll(t, "stdout", out,
 		"1/5 Found", "Claude Code 2.1.0: signed in to Claude",
 		"2/5 Install", "1. [x] Claude: Claude Code is signed in on this computer", "2. [ ] ChatGPT (Codex)",
-		"3/5 Accounts", "Add another Claude account and pluxy pools them.",
+		"3/5 Accounts", "Add another Claude account and pluxy pools them: it shares the work and moves on when one runs out.",
 		"4/5 Tools", "Connected Claude Code.",
 		"5/5 Done", "Claude: 1 account (Work)", "Tools using pluxy: Claude Code.", "Setup is finished.",
 		"Start Claude Code again if it is open, so it reads the new settings.")
@@ -337,7 +337,7 @@ func TestSetupWalkSkipsAreRecorded(t *testing.T) {
 	if !slices.Equal(steps, []string{"accounts", "tools"}) {
 		t.Errorf("skips recorded %v", steps)
 	}
-	wantAll(t, "stdout", out, "2/5 Install: done already", "Not done: accounts (skipped), tools (skipped).")
+	wantAll(t, "stdout", out, "2/5 Install: done already", "Not done yet: signing in to an account (skipped), connecting a coding tool (skipped).")
 }
 
 func TestSetupWalkSkipAtInstallEndsThatStepOnly(t *testing.T) {
@@ -352,7 +352,7 @@ func TestSetupWalkSkipAtInstallEndsThatStepOnly(t *testing.T) {
 	wantAll(t, "stdout", out,
 		"No kind of AI account is installed yet, so there is nothing to sign in to.",
 		"pluxy has no working account yet, so a tool you connect gets errors until you add one.",
-		"Not done: install (skipped), accounts (not done)",
+		"Not done yet: installing a kind of AI account (skipped), signing in to an account",
 		"pluxy cannot take requests until it has a working account: pluxy account add <provider> adds one.")
 }
 
@@ -365,7 +365,7 @@ func TestSetupWalkResumeSkipsStepsThatAreDoneOrSkipped(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
 	}
-	wantAll(t, "stdout", out, "1/5 Found", "2/5 Install: done already", "3/5 Accounts: done already", "4/5 Tools: skipped earlier", "5/5 Done", "Not done: tools (skipped).", "Setup is finished.")
+	wantAll(t, "stdout", out, "1/5 Found", "2/5 Install: done already", "3/5 Accounts: done already", "4/5 Tools: skipped earlier", "5/5 Done", "Not done yet: connecting a coding tool (skipped).", "Setup is finished.")
 	wantNone(t, "stderr", errOut, "Install ", "Sign in to", "Connect ")
 	for _, call := range []string{"POST /setup/apply", "POST /accounts", "POST /setup/skip"} {
 		if n := f.called(call); n != 0 {
@@ -396,7 +396,7 @@ func TestSetupWalkInstallIsNotDoneWhileTheProviderIsNotRunning(t *testing.T) {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
 	}
 	wantNone(t, "stdout", out, "2/5 Install: done already")
-	wantAll(t, "stdout", out, "Not done: install (not done)")
+	wantAll(t, "stdout", out, "Not done yet: installing a kind of AI account")
 }
 
 func TestSetupWalkOffersSignInAgainWhenNoAccountCanServe(t *testing.T) {
@@ -426,7 +426,7 @@ func TestSetupWalkAsksTheUpdateQuestionAfterSetupIsFinished(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
 	}
-	wantAll(t, "stderr", errOut, "Check for updates and revoked packages once a day? [y/N]: ")
+	wantAll(t, "stderr", errOut, "Check for updates once a day? This also turns off any package withdrawn for safety. [y/N]: ")
 	wantAll(t, "stdout", out, "Setup is finished already.")
 }
 
@@ -655,14 +655,15 @@ func TestSetupWalkSaysWhenAProviderCannotSignInYet(t *testing.T) {
 	wantAll(t, "stdout", out, "Claude is installed but cannot sign in yet")
 }
 
-func TestSetupWalkFinishedSetupSaysSo(t *testing.T) {
+func TestSetupWalkClosedEarlierWithStepsLeftListsThemAndDoesNotCallSetupFinished(t *testing.T) {
 	f := freshWalk(t)
 	f.firstRun = false
 	out, errOut, code := f.walk("s\ns\n")
 	if code != 0 {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
 	}
-	wantAll(t, "stdout", out, "Setup is finished already.")
+	wantAll(t, "stdout", out, "Not done yet: installing a kind of AI account (skipped), signing in to an account, connecting a coding tool (skipped).")
+	wantNone(t, "stdout", out, "Setup is finished already.")
 	wantNone(t, "stderr", errOut, "Finish setup?")
 }
 

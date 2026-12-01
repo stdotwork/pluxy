@@ -54,7 +54,7 @@ const t = strings("shell", {
   key: "Management key",
   remember: "Remember on this device",
   signIn: "Sign in",
-  refused: "Core refused the management key. Sign in again.",
+  refused: "pluxy no longer accepts the management key this page was using. Sign in with the current one.",
   safeAddress: "If custom CSS hides the panel, add ?safe to the URL to disable it.",
   namesHidden: "Names hidden",
   showNames: "Show names again",

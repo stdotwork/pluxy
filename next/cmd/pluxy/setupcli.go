@@ -255,9 +255,9 @@ func printUpdateCheck(x *invocation, on *bool) {
 	switch {
 	case on == nil:
 	case *on:
-		x.printf("Core checks for updates and revoked packages once a day.\n")
+		x.printf("pluxy checks for updates once a day, and turns off any package withdrawn for safety.\n")
 	default:
-		x.printf("Core does not check for updates on its own; pluxy ext update --check checks now.\n")
+		x.printf("pluxy does not check for updates on its own; pluxy ext update --check checks now.\n")
 	}
 }
 

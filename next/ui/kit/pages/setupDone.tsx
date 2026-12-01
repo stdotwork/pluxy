@@ -28,15 +28,15 @@ const t = strings("setupDone", {
   tools: "Coding tools",
   pool: { one: "{count} account", other: "{count} accounts, pooled" },
   noAccounts: "No working account yet",
-  noTools: "No tool connected yet. Any tool can still use pluxy: Tools shows how.",
+  noTools: "No tool connected yet. Any tool can still use pluxy: the Tools page shows how.",
   toolsUse: {
     one: "{tools} uses pluxy. Start it again if it is open, so it reads the new settings; its requests then show on Home.",
     other:
       "{tools} use pluxy. Start them again if they are open, so they read the new settings; their requests then show on Home.",
   },
-  left: "Not done yet: {steps}. Home keeps a reminder until you finish them.",
+  left: "Not done yet: {steps}. Home shows a reminder in this browser until you finish them or hide it.",
   "step.switch": "the switch from CLIProxyAPI",
-  "step.install": "installing an AI account kind",
+  "step.install": "installing a kind of AI account",
   "step.accounts": "signing in to an account",
   "step.tools": "connecting a coding tool",
   test: "Send a test message",
@@ -48,8 +48,7 @@ const t = strings("setupDone", {
   noModels: "{account} lists no models, so there is nothing to test it with.",
   signInAgain: "Sign in again",
   updates: "Check for updates once a day",
-  updatesAbout:
-    "pluxy also hears about add-ons that were withdrawn for safety. It installs nothing on its own.",
+  updatesAbout: "pluxy also turns off any extension withdrawn for safety. It installs nothing on its own.",
   updatesFailed: "Could not change this: {error}.",
   home: "Go to Home",
 });
