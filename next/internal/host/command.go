@@ -223,9 +223,25 @@ func (s *CommandStream) read() (CommandEvent, bool) {
 			return s.end(s.protocolError("sent an error frame without an error")), true
 		}
 		ev := s.redact.Event(llm.Event{Type: llm.EventError, Error: f.Error})
+		ev.Error.Code, ev.Error.Message = clipText(ev.Error.Code, maxCommandErrorCode), clipText(ev.Error.Message, maxCommandErrorMessage)
 		return s.end(CommandEvent{Type: llm.EventError, Error: ev.Error}), true
 	}
-	return s.end(s.protocolError("sent %q during a command run", s.redact.String(f.Type))), true
+	return s.end(s.protocolError("sent %q during a command run", s.redact.String(clipText(f.Type, maxCommandErrorCode)))), true
+}
+
+const (
+	maxCommandErrorCode    = 64
+	maxCommandErrorMessage = 4 << 10
+)
+
+func clipText(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n] + "…"
 }
 
 func (s *CommandStream) end(last CommandEvent) CommandEvent {

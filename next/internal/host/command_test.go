@@ -136,6 +136,8 @@ func commandsFake(mode string) {
 				case "commands-raw-error":
 					out(protocol.TypeCommandOut, "before ")
 					_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeUnsupported, Message: "no such command, " + commandSecret}}})
+				case "commands-raw-error-long":
+					_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: llm.EventError, Error: &llm.Error{Code: strings.Repeat("c", 300), Message: strings.Repeat("<", 300000)}}})
 				case "commands-raw-error-nil":
 					_ = protocol.WriteFrame(conn, protocol.CommandFrame{Type: llm.EventError})
 				case "commands-raw-garbage":
@@ -551,4 +553,18 @@ func TestSeveralRunsOfOneProgramGoOnAtOnce(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+func TestACommandsErrorFrameIsClippedSoItsLineStaysSmall(t *testing.T) {
+	dir := commandsPackage(t, "commands-raw-error-long", map[string]any{"name": "echo", "summary": "Echoes."})
+	ext, err := Start(filepath.Join(dir, ManifestFile), Options{Log: io.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(ext.Stop)
+	res := runCommand(t, ext, "echo")
+	if res.failure == nil || len(res.failure.Code) > maxCommandErrorCode+len("…") || len(res.failure.Message) > maxCommandErrorMessage+len("…") ||
+		!strings.HasPrefix(res.failure.Message, "<<<") || !strings.HasSuffix(res.failure.Message, "…") {
+		t.Fatalf("failure code %d bytes, message %d bytes, want them clipped", len(res.failure.Code), len(res.failure.Message))
+	}
 }
