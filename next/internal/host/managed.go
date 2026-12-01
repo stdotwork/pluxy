@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/hooks"
@@ -117,6 +118,7 @@ type Managed struct {
 	uiFiles     map[string]string
 	manifest    *Manifest
 	resident    bool
+	hookStart   atomic.Bool
 	info        protocol.Info
 	generation  uint64
 	opts        Options
@@ -290,9 +292,17 @@ func (g *Managed) Generate(ctx context.Context, account protocol.Account, req ll
 func (g *Managed) Hook(ctx context.Context, budget time.Duration, call protocol.HookCall, body []byte) (protocol.HookResult, []byte, *hooks.Error) {
 	end := g.beginCall()
 	defer end()
-	ext, e := g.ensure(ctx)
-	if e != nil {
-		return protocol.HookResult{}, nil, hooks.Errorf(hooks.Failed, "%s", e.Message)
+	g.mu.Lock()
+	ext, starting := g.ext, g.starting != nil
+	g.mu.Unlock()
+	if ext == nil {
+		if !starting && g.hookStart.CompareAndSwap(false, true) {
+			go func() {
+				defer g.hookStart.Store(false)
+				_, _ = g.ensure(context.Background())
+			}()
+		}
+		return protocol.HookResult{}, nil, hooks.Errorf(hooks.Failed, "the package's program is not running")
 	}
 	return ext.Hook(ctx, budget, call, body)
 }

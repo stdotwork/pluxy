@@ -200,6 +200,8 @@ func TestAttemptTransformRefusesHeadersItMustNotSet(t *testing.T) {
 		{"a value with a line break", map[string]string{"X-A": "a\r\nX-B: c"}, "control character"},
 		{"a copy form", map[string]string{"X-A": "$X-B"}, "fixed value"},
 		{"the same header twice", map[string]string{"X-A": "1", "x-a": "2"}, "same header"},
+		{"a header set and removed", map[string]string{"X-A": "1", "x-a": ""}, "same header"},
+		{"a header removed twice", map[string]string{"X-A": "", "x-a": ""}, "same header"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

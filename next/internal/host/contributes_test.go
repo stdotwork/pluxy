@@ -123,6 +123,10 @@ func TestManifestVersion2Refusals(t *testing.T) {
 		"too many patterns":          {set("contributes", map[string]any{"themes": slices.Repeat([]string{"themes/*.json"}, MaxThemes+1)}), "more than 32 patterns"},
 		"pages without a program":    {set("ui", map[string]any{"version": 0, "dir": "ui", "pages": []any{map[string]any{"id": "a", "title": "A", "short": "A", "path": "a.html"}}}), "ui and config need a program"},
 		"protocol without programs":  {set("protocol", []int{0}), "has no program for"},
+		"hooks with protocol only": {func(m map[string]any) {
+			m["protocol"] = []int{0}
+			m["contributes"] = map[string]any{"hooks": []any{map[string]any{"id": "g", "phase": "request", "mode": "gate", "on_error": "pass"}}}
+		}, "contributes.hooks needs a program to run the hooks"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := ReadContents(themePackage(t, tc.edit, twoThemes))

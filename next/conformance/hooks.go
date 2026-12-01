@@ -1,13 +1,10 @@
 package conformance
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"mime/multipart"
-	"net/textproto"
 	"strings"
 	"testing"
 	"time"
@@ -167,6 +164,8 @@ func hookFields(names []string) map[string]json.RawMessage {
 	return out
 }
 
+const uploadType = "multipart/form-data; boundary=pluxy-conformance"
+
 func hookBody(format string) (body []byte, contentType string, ok bool) {
 	const say = "Say hello."
 	jsonBody := func(s string) ([]byte, string, bool) { return []byte(s), "application/json", true }
@@ -190,14 +189,9 @@ func hookBody(format string) (body []byte, contentType string, ok bool) {
 	case llm.FormatCodexAlphaSearch:
 		return jsonBody(`{"model":"` + hookModel + `","query":"hello"}`)
 	case llm.FormatOpenAIImagesEdits:
-		var buf bytes.Buffer
-		w := multipart.NewWriter(&buf)
-		_ = w.WriteField("model", hookModel)
-		_ = w.WriteField("prompt", "Make it blue.")
-		part, _ := w.CreatePart(textproto.MIMEHeader{"Content-Disposition": {`form-data; name="image"; filename="square.png"`}, "Content-Type": {"image/png"}})
-		_, _ = part.Write([]byte("\x89PNG\r\n\x1a\n"))
-		_ = w.Close()
-		return buf.Bytes(), w.FormDataContentType(), true
+		return []byte(`{"model":"` + hookModel + `","prompt":"Make it blue.","images":[{"image_url":"data:image/png;base64,iVBORw0KGgo="}]}`), uploadType, true
+	case llm.FormatOpenAIAudioTranscriptions, llm.FormatOpenAIAudioTranslations:
+		return []byte(`{"model":"` + hookModel + `","file":{"filename":"hello.wav","content_type":"audio/wav","data":"UklGRg=="}}`), uploadType, true
 	}
 	return nil, "", false
 }
