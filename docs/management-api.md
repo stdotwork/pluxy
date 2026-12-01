@@ -771,7 +771,10 @@ An account is one way into a provider: a sign-in or an API key.
 
 Calls that name an account by `{id}` take its ID. Accounts set in the config are changed only in the
 config: the calls above that would change one answer 409 `conflict`, except that `PATCH` with only
-`"disabled": false` on a config account lifts its ban. The calls that change nothing about the
+`"disabled"` on a config account turns it off (`true`) or on (`false`, which also lifts its ban),
+as it does for any account. Core keeps the config accounts a person turned off in
+`state/turned-off.json` beside the config, so they stay off across a reload and a restart; the file
+drops an ID the config no longer has the next time it is written. The calls that change nothing about the
 account (`cooldown/reset`, `test`, `models` and `quota`) work on a config account as on any other.
 
 An account's credential goes only to the extension the account belongs to, the one that created it.
@@ -780,7 +783,7 @@ An account's credential goes only to the extension the account belongs to, the o
 
 | Member | Meaning |
 | --- | --- |
-| `disabled` | `true` or `false` |
+| `disabled` | `true` or `false`. For an account set in the config it is the only member accepted, alone; any other member sent for one is 409 `conflict` |
 | `label` | The account's name for people: trimmed, one line, at most 64 characters (400 otherwise). `""` or `null` takes it away, which leaves the last label the provider gave the account (an imported credential file's e-mail address, for example), or none when it never gave one. An account with no provider's label on record treats its label as the provider's |
 | `settings` | The extension's settings for the account, an object that replaces all of its settings (core passes them to the extension as they are); `null` removes them. A placeholder as `GET /accounts` shows it is accepted only where that secret is now: a list item may move within its list, a placeholder anywhere else is 400 `invalid_request`, and one that matches no secret the account's settings hold now (or that was made before core restarted) is 409 `conflict` |
 | `priority`, `weight`, `disable_cooling`, `max_concurrency`, `request_retry`, `prefix`, `models`, `excluded_models`, `model_alias`, `proxy_url`, `headers`, `timeouts` | The account's routing fields, by their config names; `null` sets one back to its default |
@@ -798,7 +801,7 @@ account's `proxy_url` sent back as `GET /accounts` shows it keeps its password.
 | `public_id` | The short stable ID client replies name the account by, never an email address or a label: `acc_` and 8 hex digits, a keyed digest of the ID. An ID of that shape is its own `public_id`. The key is made at the first start and kept in `state/account-key` beside the config. `X-Pluxy-Account`, the header a request pins an account by, takes either ID |
 | `source` | `config` for an account set in the config, `login` for one added by a login |
 | `extension`, `kind`, `state`, `label` | The provider's extension, the credential's kind (such as `api_key` or `oauth`), `state` of its credential (`active`, or `reauth_required` when the provider refused the grant itself, so only a new sign-in brings the account back), and its label |
-| `disabled`, `reason` | Whether a person turned it off; why it needs a new sign-in |
+| `disabled`, `reason` | Whether a person turned it off (an account set in the config too: see `PATCH /accounts/{id}`); why it needs a new sign-in |
 | `health` | The account's state in one word (below) |
 | `priority`, `weight`, `disable_cooling`, `max_concurrency`, `request_retry`, `prefix`, `models`, `excluded_models`, `model_alias`, `endpoint`, `proxy_url`, `headers`, `timeouts` | Its routing fields. `proxy_url` and secret header values are shown with placeholders |
 | `settings`, `settings_inexact` | An account added by a login shows its `settings`, each secret replaced by a placeholder, by the rule that everything below a secret key is a secret. `settings_inexact` is true when they hold a number a client that reads numbers as float64 would change when writing it back (such as `9007199254740993`) |

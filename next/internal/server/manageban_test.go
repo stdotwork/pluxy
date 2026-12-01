@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -78,5 +79,51 @@ func TestPatchConfigAccountUnban(t *testing.T) {
 	}
 	if reply.Account.Health.State != mgmt.HealthOK || state.IsBanned("cfg-acct") {
 		t.Fatalf("after PATCH disabled:false: account=%+v isBanned=%v, want ok and unbanned", reply.Account.Health, state.IsBanned("cfg-acct"))
+	}
+}
+
+func TestPatchConfigAccountTurnOffAndOn(t *testing.T) {
+	cfg := &Config{Extension: ExtensionConfig{ID: "ext", Accounts: []route.Account{{ID: "cfg-acct", Extension: "ext"}}}}
+	state := route.NewState()
+	off := map[string]bool{}
+	m := NewManagement(func() *Config { return cfg }, nil, state)
+	m.TurnedOff = func(id string) bool { return off[id] }
+	m.TurnOff = func(id string, v bool) error { off[id] = v; return nil }
+	patch := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPatch, "/accounts/cfg-acct", strings.NewReader(body))
+		req.SetPathValue("id", "cfg-acct")
+		rec := httptest.NewRecorder()
+		m.patch(rec, req)
+		return rec
+	}
+	account := func(rec *httptest.ResponseRecorder) mgmt.Account {
+		t.Helper()
+		var reply mgmt.AccountReply
+		if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil {
+			t.Fatal(err)
+		}
+		return reply.Account
+	}
+
+	rec := patch(`{"disabled": true}`)
+	if a := account(rec); rec.Code != http.StatusOK || !off["cfg-acct"] || !a.Disabled || a.Health.State != mgmt.HealthDisabled {
+		t.Fatalf("PATCH disabled:true: %d %s, off=%v", rec.Code, rec.Body, off)
+	}
+	if v, _ := m.View("cfg-acct"); !v.Disabled || v.Health.State != mgmt.HealthDisabled || v.Source != "config" {
+		t.Fatalf("GET shows %+v, health %+v", v, v.Health)
+	}
+	for _, body := range []string{`{"disabled": true, "priority": 2}`, `{"disabled": null}`, `{"disabled": "yes"}`, `{"priority": 2}`, `{}`} {
+		if rec := patch(body); rec.Code != http.StatusConflict || !off["cfg-acct"] {
+			t.Errorf("PATCH %s: %d %s, want 409 and the account left as it was", body, rec.Code, rec.Body)
+		}
+	}
+	rec = patch(`{"disabled": false}`)
+	if a := account(rec); rec.Code != http.StatusOK || off["cfg-acct"] || a.Disabled || a.Health.State != mgmt.HealthOK {
+		t.Fatalf("PATCH disabled:false: %d %s, off=%v", rec.Code, rec.Body, off)
+	}
+
+	m.TurnOff = func(string, bool) error { return errors.New("disk full") }
+	if rec := patch(`{"disabled": true}`); rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "disk full") {
+		t.Fatalf("PATCH when the change cannot be saved: %d %s, want 500 with the reason", rec.Code, rec.Body)
 	}
 }

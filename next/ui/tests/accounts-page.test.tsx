@@ -218,7 +218,7 @@ test("Find an account matches a public ID and a provider's name, and says when n
   expect(rowNames(page.root)).toHaveLength(7);
 });
 
-test("Select's Turn off and Remove… skip accounts set in the settings file and say so", async () => {
+test("Select's Remove… skips accounts set in the settings file and says so; Turn off reaches them", async () => {
   const page = await mount([
     reply(account("mine"), account("from-file", { source: "config" }), account("other")),
   ]);
@@ -232,19 +232,24 @@ test("Select's Turn off and Remove… skip accounts set in the settings file and
   });
   expect(page.text()).toContain("2 selected");
   await click(button(page.root, "Turn off"));
-  expect(page.changes()).toEqual(["PATCH /accounts/mine"]);
+  expect(page.changes()).toEqual(["PATCH /accounts/mine", "PATCH /accounts/from-file"]);
   expect(page.calls.find((c) => c.method === "PATCH")?.body).toEqual({ disabled: true });
-  expect(page.text()).toContain("Skipped 1 account set in pluxy's settings file.");
+  expect(page.text()).not.toContain("Skipped");
 
   await click(button(page.root, "Remove…"));
   expect(page.text()).toContain("Remove 2 accounts?");
   expect(page.text()).toContain("pluxy deletes its saved sign-in. To use it again, add it again.");
-  expect(page.changes()).toEqual(["PATCH /accounts/mine"]);
+  expect(page.changes()).toEqual(["PATCH /accounts/mine", "PATCH /accounts/from-file"]);
   await click(button(page.root, "Remove"));
-  expect(page.changes()).toEqual(["PATCH /accounts/mine", "DELETE /accounts/mine"]);
+  expect(page.changes()).toEqual([
+    "PATCH /accounts/mine",
+    "PATCH /accounts/from-file",
+    "DELETE /accounts/mine",
+  ]);
+  expect(page.text()).toContain("Skipped 1 account set in pluxy's settings file.");
 
   await click(button(page.root, "Turn on"));
-  expect(page.changes().slice(2)).toEqual(["PATCH /accounts/from-file"]);
+  expect(page.changes().slice(3)).toEqual(["PATCH /accounts/from-file"]);
 });
 
 test("the list is read every 10 seconds, but not while Select is on", async () => {
