@@ -220,8 +220,8 @@ func TestAnInstallOverATrialReplacesIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, err := c.Install(context.Background(), folderRequest(folder, false))
-	if err != nil || p.Trial || p.State != "active" {
-		t.Fatalf("installing over the trial: %+v %v", p, err)
+	if err != nil || p.Trial || p.State != "active" || p.Previous != nil {
+		t.Fatalf("installing over the trial: %+v %v, want an active install with no previous version", p, err)
 	}
 	waitGone(t, filepath.Join(pkgDir, ".trial", "acme"))
 	if ids := savedIDs(t, pkgDir); strings.Join(ids, ",") != "acme/themes" {

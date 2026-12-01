@@ -509,6 +509,10 @@ func (s *Staged) Commit() (Installed, error) {
 	final := s.Installed.rel()
 	if _, err := root.Lstat(final); err == nil {
 		aside := filepath.Join(filepath.Dir(staged), "replaced")
+		if err := writeJournal(root, filepath.Dir(staged), journal{ID: s.ID, Version: s.Version, Aside: aside}); err != nil {
+			s.Discard()
+			return Installed{}, fmt.Errorf("recording the install of %s %s before setting aside the installed copy: %w", s.ID, s.Version, err)
+		}
 		if err := root.Rename(final, aside); err != nil {
 			s.Discard()
 			return Installed{}, fmt.Errorf("setting aside the installed copy of %s %s: %w", s.ID, s.Version, err)
@@ -518,6 +522,9 @@ func (s *Staged) Commit() (Installed, error) {
 	err = root.MkdirAll(filepath.Dir(final), 0o755)
 	if err == nil {
 		err = root.Rename(staged, final)
+	}
+	if err == nil && s.replaced != "" {
+		err = syncFolders(root, filepath.Dir(final), filepath.Dir(staged))
 	}
 	if err != nil {
 		if _, uerr := s.Undo(); uerr != nil {
@@ -578,8 +585,23 @@ func (s *Staged) Discard() {
 	}
 }
 
-func ClearStaging(dir string) error {
-	return os.RemoveAll(filepath.Join(dir, stagingDir))
+func ClearStaging(dir string, keep ...string) error {
+	staging := filepath.Join(dir, stagingDir)
+	if len(keep) == 0 {
+		return os.RemoveAll(staging)
+	}
+	entries, err := os.ReadDir(staging)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if path := filepath.Join(staging, e.Name()); !slices.Contains(keep, path) {
+			if err := os.RemoveAll(path); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func ClearTrials(dir string) error {
