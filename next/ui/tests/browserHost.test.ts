@@ -90,7 +90,7 @@ test("an old-key 401 that comes back before the rotation's reply waits for it an
   rotated(response(200, { value: next }));
   expect((await rotation).status).toBe(200);
   expect((await pending).status).toBe(200);
-  expect(authorizations).toEqual([`Bearer ${old}`, `Bearer ${next}`]);
+  expect(authorizations).toEqual([`Bearer ${old}`, `Bearer ${next}`, `Bearer ${next}`]);
   expect(host.signedIn()).toBe(true);
 });
 
@@ -299,7 +299,7 @@ test("a 401 stream waits for a new key, then ends so it can reopen with it", asy
   await host.call("POST", "/management-key/rotate");
   await run.ended;
   expect(run.ends).toEqual(["key_changed"]);
-  expect(auth).toEqual(["Bearer old", "Bearer old"]);
+  expect(auth).toEqual(["Bearer old", "Bearer old", "Bearer rotated"]);
 
   const other = await eventsOf(host);
   await tick();
@@ -476,4 +476,177 @@ test("a stream cut by the network ends without a reason, and an unreachable core
   const down = await eventsOf(host);
   await down.ended;
   expect(down.ends).toEqual(["unreachable"]);
+});
+
+class LinkedStorage extends MemoryStorage {
+  constructor(
+    shared: Map<string, string>,
+    private readonly announce: (
+      from: LinkedStorage,
+      name: string,
+      was: string | null,
+      now: string | null,
+    ) => void,
+  ) {
+    super();
+    this.values = shared;
+  }
+  override setItem(name: string, value: string) {
+    const was = this.getItem(name);
+    super.setItem(name, value);
+    this.announce(this, name, was, value);
+  }
+  override removeItem(name: string) {
+    const was = this.getItem(name);
+    super.removeItem(name);
+    this.announce(this, name, was, null);
+  }
+}
+
+function device() {
+  const shared = new Map<string, string>();
+  const windows = new Map<LinkedStorage, EventTarget>();
+  const announce = (from: LinkedStorage, key: string, oldValue: string | null, newValue: string | null) => {
+    for (const [area, window] of windows) {
+      if (area !== from)
+        window.dispatchEvent(
+          Object.assign(new Event("storage"), { key, storageArea: area, oldValue, newValue }),
+        );
+    }
+  };
+  return {
+    shared,
+    open() {
+      const local = new LinkedStorage(shared, announce);
+      const opened = tab(local);
+      windows.set(local, opened.window);
+      return { host: opened.host, local };
+    },
+  };
+}
+
+function core(first: string) {
+  const state = { current: first, issued: 0, delays: [] as Promise<void>[], checked: [] as string[] };
+  const fetcher = (async (url: RequestInfo | URL, init?: RequestInit) => {
+    const bearer = new Headers(init?.headers).get("Authorization") ?? "";
+    const accepted = bearer === `Bearer ${state.current}`;
+    if (String(url).endsWith("/management-key/rotate")) {
+      if (!accepted) return response(401);
+      state.current = `K${++state.issued}`;
+      const reply = response(200, { value: state.current });
+      await state.delays.shift();
+      return reply;
+    }
+    state.checked.push(bearer);
+    if (String(url).endsWith("/events")) return accepted ? sse([eventLine("ready", 0)]) : response(401);
+    return response(accepted ? 200 : 401, {});
+  }) as unknown as typeof fetch;
+  return { state, fetcher };
+}
+
+test("two tabs replacing the key at once, with the replies out of order, end on the key core accepts", async () => {
+  const world = device();
+  world.shared.set("pluxy.key", "K0");
+  const first = world.open().host;
+  const second = world.open().host;
+  const fake = core("K0");
+  globalThis.fetch = fake.fetcher;
+  let release!: () => void;
+  fake.state.delays.push(
+    new Promise<void>((resolve) => {
+      release = resolve;
+    }),
+  );
+  const slow = first.call<{ value?: string }>("POST", "/management-key/rotate");
+  await tick();
+  expect(fake.state.current).toBe("K1");
+  expect(await second.signIn("K1", true)).toBeUndefined();
+  const quick = await second.call<{ value?: string }>("POST", "/management-key/rotate");
+  expect(quick.status).toBe(200);
+  expect(fake.state.current).toBe("K2");
+  release();
+  const late = await slow;
+  expect(late.status).toBe(409);
+  expect(late.body).toBeUndefined();
+  expect(late.error?.code).toBe("key_replaced");
+  expect(late.error?.message).toContain("replaced again");
+  expect(world.shared.get("pluxy.key")).toBe("K2");
+  for (const host of [first, second]) {
+    expect(host.signedIn()).toBe(true);
+    expect((await host.call("GET", "/status")).status).toBe(200);
+  }
+});
+
+test("a replaced key is checked with core before a tab keeps it", async () => {
+  const world = device();
+  world.shared.set("pluxy.key", "K0");
+  const { host } = world.open();
+  const fake = core("K0");
+  globalThis.fetch = fake.fetcher;
+  const reply = await host.call<{ value?: string }>("POST", "/management-key/rotate");
+  expect(reply.status).toBe(200);
+  expect(reply.body?.value).toBe("K1");
+  expect(fake.state.checked).toEqual(["Bearer K1"]);
+  expect(world.shared.get("pluxy.key")).toBe("K1");
+});
+
+test("a rotation whose new key cannot be checked is not kept and is reported as no answer", async () => {
+  const world = device();
+  world.shared.set("pluxy.key", "K0");
+  const { host } = world.open();
+  globalThis.fetch = (async (url: RequestInfo | URL) => {
+    if (String(url).endsWith("/management-key/rotate")) return response(200, { value: "K1" });
+    throw new TypeError("offline");
+  }) as unknown as typeof fetch;
+  expect((await host.call("POST", "/management-key/rotate")).status).toBe(0);
+  expect(world.shared.get("pluxy.key")).toBe("K0");
+});
+
+test("a tab that adopted a key core refuses goes back to the key it rotated to and checked", async () => {
+  const world = device();
+  world.shared.set("pluxy.key", "K0");
+  const first = world.open();
+  const second = world.open();
+  const fake = core("K0");
+  globalThis.fetch = fake.fetcher;
+  expect((await first.host.call("POST", "/management-key/rotate")).status).toBe(200);
+  second.local.setItem("pluxy.key", "stale");
+  expect(world.shared.get("pluxy.key")).toBe("stale");
+  expect((await first.host.call("GET", "/status")).status).toBe(200);
+  expect(world.shared.get("pluxy.key")).toBe("K1");
+  expect(first.host.signedIn()).toBe(true);
+  expect((await second.host.call("GET", "/status")).status).toBe(200);
+});
+
+test("a stream that the adopted key does not open ends so it can reopen with the key this tab checked", async () => {
+  const world = device();
+  world.shared.set("pluxy.key", "K0");
+  const first = world.open();
+  const second = world.open();
+  globalThis.fetch = core("K0").fetcher;
+  expect((await first.host.call("POST", "/management-key/rotate")).status).toBe(200);
+  second.local.setItem("pluxy.key", "stale");
+  const run = await eventsOf(first.host);
+  await run.ended;
+  expect(run.ends).toEqual(["key_changed"]);
+  expect(world.shared.get("pluxy.key")).toBe("K1");
+  const reopened = await eventsOf(first.host);
+  await reopened.ended;
+  expect(reopened.got).toEqual(["ready"]);
+});
+
+test("a tab whose own checked key core has replaced since still ends up signed out", async () => {
+  const world = device();
+  world.shared.set("pluxy.key", "K0");
+  const first = world.open();
+  const fake = core("K0");
+  globalThis.fetch = fake.fetcher;
+  expect((await first.host.call("POST", "/management-key/rotate")).status).toBe(200);
+  fake.state.current = "program";
+  expect((await first.host.call("GET", "/status")).status).toBe(401);
+  expect((await first.host.call("GET", "/status")).status).toBe(401);
+  expect(fake.state.checked).toEqual(["Bearer K1", "Bearer K1", "Bearer K1"]);
+  first.host.signOut();
+  expect(first.host.signedIn()).toBe(false);
+  expect(world.shared.has("pluxy.key")).toBe(false);
 });
