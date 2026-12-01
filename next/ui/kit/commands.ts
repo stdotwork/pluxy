@@ -1,10 +1,11 @@
 import type { Account } from "./api/accounts";
+import type { Command as ExtensionCommand } from "./api/extensions";
 import type { IconName } from "./icons";
 import { GO_KEY_OF, type Nav, settingsLabel } from "./nav";
 import { accountCondition, accountHref, accountName, conditionWord, providerName } from "./parts/account";
 import { PLACE_WORDS, SECTION_WORDS, SETTING_ROWS } from "./searchWords";
 
-export type CommandKind = "page" | "account" | "action" | "setting";
+export type CommandKind = "page" | "account" | "action" | "setting" | "extension";
 
 export type Outcome = { done: string } | { failed: string } | { stay: true } | undefined;
 
@@ -19,17 +20,19 @@ export interface Command {
   shortcut?: string[];
   href?: string;
   target?: string;
+  extension?: ExtensionCommand;
   run?: () => Promise<Outcome> | Outcome;
 }
 
-export type GroupId = "recent" | "actions" | "pages" | "accounts" | "settings";
+export type GroupId = "recent" | "actions" | "pages" | "accounts" | "settings" | "extensions";
 const GROUP_OF: Record<CommandKind, GroupId> = {
   page: "pages",
   account: "accounts",
   action: "actions",
   setting: "settings",
+  extension: "extensions",
 };
-const TIE_ORDER: GroupId[] = ["pages", "accounts", "actions", "settings"];
+const TIE_ORDER: GroupId[] = ["pages", "accounts", "actions", "settings", "extensions"];
 
 export interface Group {
   id: GroupId;
@@ -140,6 +143,18 @@ export function accountCommands(
     keywords: [accountName(a)],
     icon: "accounts" as const,
     href: accountHref(a.id),
+  }));
+}
+
+export function extensionCommands(list: ExtensionCommand[]): Command[] {
+  return list.map((c) => ({
+    id: `extension-command:${c.package}/${c.name}`,
+    kind: "extension" as const,
+    label: c.name,
+    hint: `${c.package_title} · ${c.summary}`,
+    keywords: [c.package, c.package_title],
+    icon: "log" as const,
+    extension: c,
   }));
 }
 
