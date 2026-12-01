@@ -24,6 +24,8 @@ package and says what it adds. A package can add:
 - routing: a program that chooses which account takes a request (a strategy), or a model name such
   as `auto` whose program chooses the real model for each request (a virtual model)
   ([Make a routing package](#make-a-routing-package)).
+- commands: a program that runs named commands for people and for agents, on core's machine, such
+  as one that counts, reports or tidies something ([Make a commands package](#make-a-commands-package)).
 
 One package can add several of these. A package that only adds themes or rules has no program, so
 installing it starts no process.
@@ -615,6 +617,86 @@ model declares a `fallback` model. `next/examples/auto` is a whole package.
 
 `pluxy ext new --kind router` writes a package with one of each to start from, and
 `conformance.Run` checks both routers' answers.
+
+## Make a commands package
+
+A commands package adds named commands that run on the computer core runs on. Each has a name, a
+one-line summary and a usage line, and your program does the work, so the same package serves a
+person and an agent: output goes to the caller as you write it, and a command never waits for an
+answer. Here is the manifest of `next/examples/count` in pluxy's repository, a package with one
+command that counts:
+
+```json
+{
+  "manifest_version": 2,
+  "id": "pluxy/example-count",
+  "version": "0.1.0",
+  "title": "Example count",
+  "summary": "A command that counts to a number, one line at a time.",
+  "protocol": [0],
+  "programs": {"linux/amd64": "count", "darwin/arm64": "count"},
+  "contributes": {
+    "commands": [
+      {"name": "example-count", "summary": "Counts to a number, one line at a time.", "usage": "[--slow] [--json] [n]"}
+    ]
+  }
+}
+```
+
+A command's `name` is 1 to 64 characters from `a-z`, `0-9` and `-`, starting with a letter; the
+`summary` is one line, and `usage` is the arguments after the name, which lists show beside it.
+`timeout_seconds` (1 to 3600, 600 when left out) is how long a run may take: core ends a run that
+passes it and tells the caller. Core starts your program on the first run and stops it when it has
+been idle, so a package with commands costs nothing while nobody runs one.
+
+The program gets the arguments exactly as the caller wrote them, flags included, so it reads
+`--json` and `--help` itself, here with Go's `flag` package:
+
+```go
+err := sdk.Serve(sdk.Extension{
+	ID:      os.Getenv(protocol.EnvExtensionID),
+	Version: "0.1.0",
+	Commands: map[string]sdk.CommandHandler{
+		"example-count": func(ctx context.Context, cmd *sdk.Command) error {
+			flags := flag.NewFlagSet(cmd.Name, flag.ContinueOnError)
+			flags.SetOutput(cmd.Stderr)
+			asJSON := flags.Bool("json", false, "print each count as a JSON object")
+			if err := flags.Parse(cmd.Args); err != nil {
+				return sdk.Exit(2)
+			}
+			for i := 1; i <= 5; i++ {
+				if *asJSON {
+					fmt.Fprintf(cmd.Stdout, "{\"count\":%d}\n", i)
+				} else {
+					fmt.Fprintln(cmd.Stdout, i)
+				}
+			}
+			return nil
+		},
+	},
+})
+```
+
+- Write to `cmd.Stdout` and `cmd.Stderr`; core passes each write on as it comes and removes the
+  secrets it gave your program (its accounts' credentials and your write-only settings) from the
+  text. `cmd.TTY` says the output reaches a person's terminal, which may show colour and progress.
+  It is false for `--json` runs and for output that goes to a file or a pipe.
+- Return nil to exit 0, `sdk.Exit(code)` to exit with a code and no message, and any other error to
+  exit 1 with `<name>: <error>` on standard error. Agents read the exit code, so give a failure a
+  code other than 0, and use 2 for a bad argument.
+- There is no input. Do not ask a question: take the answer from a flag (`--yes`) and refuse
+  without it.
+- `ctx` ends when the caller cancels the run or the run passes its limit. Stop at once; the
+  example prints `example-count: cancelled after 1 of 30` on its own standard error, which core
+  writes to its log with the package's ID in front.
+- Print what a program would parse with `--json`, one JSON object a line, and keep progress and
+  hints to standard error.
+
+A caller runs a command, and lists the commands of the packages that are turned on, through the
+management API ([management-api.md](management-api.md#commands)). `conformance.Run` checks that
+describe lists the commands the manifest declares, that the program refuses a name it does not run,
+and that it still answers after runs cancelled by closing the connection; it does not run your
+commands, which may have effects, so test them yourself, as `next/examples/count/main_test.go` does.
 
 ## Develop a package
 
