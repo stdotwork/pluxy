@@ -1,0 +1,49 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/stdotwork/pluxy/next/sdk"
+)
+
+func run(args ...string) (stdout, stderr string, err error) {
+	var out, errOut bytes.Buffer
+	err = greet(context.Background(), &sdk.Command{Name: commandName, Args: args, Stdout: &out, Stderr: &errOut})
+	return out.String(), errOut.String(), err
+}
+
+func TestGreetsTheWorldWithNoName(t *testing.T) {
+	out, _, err := run()
+	if err != nil || out != "Hello, world!\n" {
+		t.Errorf("output %q, error %v; want the greeting", out, err)
+	}
+}
+
+func TestGreetsTheNamesItIsGiven(t *testing.T) {
+	out, _, err := run("Ada", "Lovelace")
+	if err != nil || out != "Hello, Ada Lovelace!\n" {
+		t.Errorf("output %q, error %v; want the greeting", out, err)
+	}
+}
+
+func TestJSONFlagPrintsOneObject(t *testing.T) {
+	out, _, err := run("--json", "Ada")
+	if err != nil || out != "{\"greeting\":\"Hello, Ada!\"}\n" {
+		t.Errorf("output %q, error %v; want the greeting as JSON", out, err)
+	}
+}
+
+func TestBadFlagExitsWithTwoAndSaysWhy(t *testing.T) {
+	out, errOut, err := run("--nope")
+	var exit *sdk.ExitError
+	if !errors.As(err, &exit) || exit.Code != 2 {
+		t.Errorf("error %v; want exit code 2", err)
+	}
+	if out != "" || !strings.Contains(errOut, "nope") {
+		t.Errorf("output %q, errors %q; want only a complaint about the flag", out, errOut)
+	}
+}

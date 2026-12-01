@@ -10,11 +10,11 @@ import (
 )
 
 func expandForeign(s string, terminal bool) string {
-	cell, multi, key := foreignSample, foreignSample, "\x1bc"
+	cell, multi, key, live := foreignSample, foreignSample, "\x1bc", foreignLiveSample
 	if terminal {
-		cell, multi, key = foreignCellEscaped, foreignMultiEscaped, `\x1bc`
+		cell, multi, key, live = foreignCellEscaped, foreignMultiEscaped, `\x1bc`, foreignLiveEscaped
 	}
-	return strings.NewReplacer("{cell}", cell, "{multi}", multi, "{key}", key).Replace(s)
+	return strings.NewReplacer("{cell}", cell, "{multi}", multi, "{key}", key, "{live}", live).Replace(s)
 }
 
 func TestForeignTextSitesTerminalEscaping(t *testing.T) {
@@ -23,6 +23,8 @@ func TestForeignTextSitesTerminalEscaping(t *testing.T) {
 		`,"reachable_from_network":false}},"picks":[{"id":` + q + `,"kind":"provider","title":"T","summary":"S","installed":false,"suggested":true}],"update_check_asked":true}`
 	paste := `{"tool":"pi","name":` + q + `,"base_url":` + q + `,"key":"<client-key:1d2e (\u001bc******89)>","files":[{"path":` + q +
 		`,"content":` + q + `}],"note":` + q + `}`
+	live := mustJSONString(t, foreignLiveSample)
+	extCommands := `{"commands":[{"name":"count","summary":` + q + `,"usage":` + q + `,"package":"acme/count","package_title":` + q + `,"timeout_seconds":600}]}`
 	pkg := `{"package":{"id":` + q + `,"version":` + q + `,"state":` + q + `,"source":{"kind":"folder","path":` + q + `}}}`
 
 	cases := []struct {
@@ -32,6 +34,9 @@ func TestForeignTextSitesTerminalEscaping(t *testing.T) {
 		routes  map[string]string
 		wantOut []string
 		wantErr []string
+		code    int
+
+		terminalOnly bool
 	}{
 		{
 			name:   "setup: listen address, confirm prompt and next step",
@@ -107,6 +112,42 @@ func TestForeignTextSitesTerminalEscaping(t *testing.T) {
 			wantOut: []string{"  {cell}  {cell}  {cell}\n{multi}\n\n", "  acme/alerts  warn  Running low\n"},
 		},
 		{
+			name:    "an extension command's output on each stream",
+			args:    []string{"count"},
+			routes:  map[string]string{"POST /extensions/commands/run": `{"type":"out","text":` + live + "}\n" + `{"type":"err","text":` + live + "}\n" + `{"type":"exit","code":0}`},
+			wantOut: []string{"{live}"},
+			wantErr: []string{"{live}"},
+		},
+		{
+			name:    "an extension command's last line, an error",
+			args:    []string{"count"},
+			routes:  map[string]string{"POST /extensions/commands/run": `{"type":"error","error":{"code":"extension_crashed","message":` + q + `}}`},
+			wantErr: []string{"pluxy: count: {multi}\n"},
+			code:    exitFailed,
+		},
+		{
+			name:    "ext commands: name, usage, package title and summary",
+			args:    []string{"ext", "commands"},
+			routes:  map[string]string{"GET /extensions/commands": extCommands},
+			wantOut: []string{"count {cell}", "{cell}\n"},
+
+			terminalOnly: true,
+		},
+		{
+			name:    "help: an extension command's usage, summary and package title",
+			args:    []string{"help"},
+			routes:  map[string]string{"GET /extensions/commands": extCommands},
+			wantOut: []string{"\nFrom extensions:\n  count {cell}", "{cell} ({cell})\n"},
+
+			terminalOnly: true,
+		},
+		{
+			name:    "help of an extension command: usage, summary and package title",
+			args:    []string{"help", "count"},
+			routes:  map[string]string{"GET /extensions/commands": extCommands},
+			wantOut: []string{"usage: pluxy count {cell}\n", "  {cell}\n", "  from the package {cell} (acme/count)\n"},
+		},
+		{
 			name:    "account import: skipped line",
 			args:    []string{"account", "import", "{file}"},
 			routes:  map[string]string{"POST /accounts/import": `{"imported":[],"skipped":[` + q + `]}`},
@@ -137,12 +178,15 @@ func TestForeignTextSitesTerminalEscaping(t *testing.T) {
 
 			for _, terminal := range []bool{true, false} {
 				out, errOut, code := runWithTerminalsTTY(srv, terminal, terminal, true, strings.NewReader(tc.stdin), args...)
-				if code != 0 {
+				if code != tc.code {
 					t.Fatalf("terminal=%v: code=%d out=%q err=%q", terminal, code, out, errOut)
 				}
 				if terminal {
 					assertNoRawControls(t, "stdout", out)
 					assertNoRawControls(t, "stderr", errOut)
+				}
+				if tc.terminalOnly && !terminal {
+					continue
 				}
 				for _, want := range tc.wantOut {
 					if want = expandForeign(want, terminal); !strings.Contains(out, want) {
