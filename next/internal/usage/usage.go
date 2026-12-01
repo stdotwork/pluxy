@@ -61,6 +61,7 @@ type Event struct {
 	ServedModel   string        `json:"served_model,omitempty"`
 	Provider      string        `json:"provider,omitempty"`
 	Account       string        `json:"account,omitempty"`
+	AccountName   string        `json:"account_name,omitempty"`
 	ChainStep     int           `json:"chain_step,omitempty"`
 	Why           string        `json:"why,omitempty"`
 	Attempts      int           `json:"attempts,omitempty"`
@@ -366,6 +367,7 @@ func (t *Totals) finish() {
 
 type Group struct {
 	Name     string `json:"name"`
+	Label    string `json:"label,omitempty"`
 	Provider string `json:"provider,omitempty"`
 	Totals
 }

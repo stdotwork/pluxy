@@ -13,13 +13,13 @@ import (
 const accountTimerSlack = 20 * time.Millisecond
 
 type accountSeen struct {
-	publicID, label, provider, state, reason string
-	until                                    time.Time
-	disabled                                 bool
+	publicID, name, label, provider, state, reason string
+	until                                          time.Time
+	disabled                                       bool
 }
 
 func (a accountSeen) shown() accountSeen {
-	return accountSeen{label: a.label, state: a.state, reason: a.reason, until: a.until, disabled: a.disabled}
+	return accountSeen{name: a.name, label: a.label, state: a.state, reason: a.reason, until: a.until, disabled: a.disabled}
 }
 
 type accountViews struct {
@@ -65,7 +65,7 @@ func accountsSeen(m *server.Management) (map[string]accountSeen, time.Time) {
 	var earliest time.Time
 	now := time.Now()
 	for _, v := range m.Views() {
-		a := accountSeen{publicID: v.PublicID, label: v.Label, provider: v.Extension, state: v.Health.State, reason: v.Health.Why, disabled: v.Disabled}
+		a := accountSeen{publicID: v.PublicID, name: v.Name, label: v.Label, provider: v.Extension, state: v.Health.State, reason: v.Health.Why, disabled: v.Disabled}
 		if v.Health.Until != nil {
 			a.until = v.Health.Until.UTC()
 			if a.until.After(now) && (earliest.IsZero() || a.until.Before(earliest)) {
@@ -93,13 +93,13 @@ func (c *Core) publishAccountChanges(m *server.Management) time.Time {
 		if had && has && was.shown() == is.shown() {
 			continue
 		}
-		change := management.AccountChanged{ID: id, PublicID: is.publicID, Label: is.label, Provider: is.provider,
+		change := management.AccountChanged{ID: id, PublicID: is.publicID, Name: is.name, Label: is.label, Provider: is.provider,
 			OldState: was.state, State: is.state, Reason: is.reason}
 		if !had {
 			change.OldState = management.AccountNone
 		}
 		if !has {
-			change = management.AccountChanged{ID: id, PublicID: was.publicID, Label: was.label, Provider: was.provider,
+			change = management.AccountChanged{ID: id, PublicID: was.publicID, Name: was.name, Label: was.label, Provider: was.provider,
 				OldState: was.state, State: management.AccountNone}
 		}
 		if has && !is.until.IsZero() {

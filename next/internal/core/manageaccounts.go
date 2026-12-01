@@ -121,6 +121,26 @@ func writeAccountError(w http.ResponseWriter, err error) {
 	}
 }
 
+func (c *Core) accountNames() map[string]string {
+	names := map[string]string{}
+	for _, r := range c.creds.Records() {
+		names[r.ID] = r.Name()
+	}
+	if s := c.cur.Load(); s != nil {
+		for _, a := range s.Config.Accounts() {
+			names[a.ID] = a.ID
+		}
+	}
+	return names
+}
+
+func (c *Core) logName(id string) string {
+	if r, ok := c.creds.Record(id); ok {
+		return route.LogName(id, r.Name())
+	}
+	return route.LogName(id, "")
+}
+
 func (c *Core) account(s *snapshot, id string) (route.Account, bool) {
 	for _, a := range s.Config.Accounts() {
 		if a.ID == id {

@@ -501,7 +501,7 @@ func (m *Manager) apply(cur Record, cred *protocol.Credential, perr *llm.Error) 
 			m.setRenewal(cur, &renewal{at: now, until: now.Add(failedBackoff), err: perr, refused: true})
 			return cur, perr
 		}
-		log.Printf("error: credentials: account %q needs a new login: %s", cur.ID, perr.Message)
+		log.Printf("error: credentials: account %s needs a new login: %s", route.LogName(cur.ID, cur.Name()), perr.Message)
 		m.setRenewal(next, &renewal{at: now, err: perr})
 		m.changed()
 		return next, perr
@@ -518,7 +518,7 @@ func (m *Manager) apply(cur Record, cred *protocol.Credential, perr *llm.Error) 
 		if perr.RetryAfterMS > 0 {
 			wait = time.Duration(perr.RetryAfterMS) * time.Millisecond
 		}
-		log.Printf("credentials: account %q: renewing the credential failed (next try in %s): %s", cur.ID, llm.WholeSeconds(wait), perr.Message)
+		log.Printf("credentials: account %s: renewing the credential failed (next try in %s): %s", route.LogName(cur.ID, cur.Name()), llm.WholeSeconds(wait), perr.Message)
 		m.setRenewal(cur, &renewal{at: now, until: now.Add(wait), err: perr})
 		return cur, perr
 	}
@@ -718,7 +718,7 @@ func (m *Manager) Create(r Record) (Record, error) {
 	if err != nil {
 		return Record{}, err
 	}
-	log.Printf("credentials: account %q added", rec.ID)
+	log.Printf("credentials: account %s added", route.LogName(rec.ID, rec.Name()))
 	m.changed()
 	return rec, nil
 }

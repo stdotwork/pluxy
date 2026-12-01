@@ -20,6 +20,7 @@ export interface UsageEvent {
   served_model?: string;
   provider?: string;
   account?: string;
+  account_name?: string;
   key_id?: string;
   label?: string;
   failed: boolean;

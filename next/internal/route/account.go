@@ -3,6 +3,7 @@ package route
 import (
 	"encoding/json"
 	"errors"
+	"strconv"
 
 	"github.com/stdotwork/pluxy/next/internal/proxyurl"
 	"github.com/stdotwork/pluxy/next/internal/upheader"
@@ -27,6 +28,7 @@ type Account struct {
 	Timeouts       *protocol.Timeouts   `json:"timeouts,omitempty"`
 	Credential     *protocol.Credential `json:"credential,omitempty"`
 	Managed        bool                 `json:"-"`
+	Name           string               `json:"-"`
 	Kind           string               `json:"-"`
 	Extension      string               `json:"-"`
 	Held           string               `json:"-"`
@@ -87,4 +89,11 @@ func (a *Account) endpoint() string {
 
 func (a *Account) call() protocol.Account {
 	return protocol.Account{ID: a.ID, Settings: a.Settings, Credential: a.Credential, ProxyURL: a.ProxyURL, Headers: a.Headers, Timeouts: a.Timeouts}
+}
+
+func LogName(id, name string) string {
+	if name == "" || name == id {
+		return strconv.Quote(id)
+	}
+	return strconv.Quote(name) + " (" + strconv.Quote(id) + ")"
 }

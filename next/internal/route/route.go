@@ -131,6 +131,7 @@ type Request struct {
 
 type Attempt struct {
 	Account, Extension string
+	Name               string
 	Public             string
 	Model              string
 	Step               int
@@ -793,7 +794,7 @@ func (c *call) affinityKey() affinityKey {
 func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 	r, a := c.r, t.a
 	if c.req.Attempting != nil {
-		c.req.Attempting(Attempt{Account: a.ID, Extension: a.Extension, Public: r.state.PublicID(a.ID), Model: t.model, Step: c.stepNumber(t), Why: c.why})
+		c.req.Attempting(Attempt{Account: a.ID, Name: cmp.Or(a.Name, a.ID), Extension: a.Extension, Public: r.state.PublicID(a.ID), Model: t.model, Step: c.stepNumber(t), Why: c.why})
 	}
 	call := a.call()
 	var version uint64
