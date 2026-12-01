@@ -99,7 +99,7 @@ type eventQueue struct {
 func (q *eventQueue) put(ev protocol.Event) {
 	q.mu.Lock()
 	if len(q.items) >= maxQueuedEvents {
-		q.lost++
+		q.lost += 1 + ev.Lost
 		q.mu.Unlock()
 		return
 	}

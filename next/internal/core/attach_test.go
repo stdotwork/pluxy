@@ -45,7 +45,12 @@ func serveSettingsFake() {
 			if os.Getenv(protocol.EnvExtensionID) != notifierPackage {
 				return
 			}
-			if _, err := h.Notify(ctx, protocol.Notify{Title: "Started"}); err != nil {
+			accounts, err := h.Accounts(ctx, "")
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return
+			}
+			if _, err := h.Notify(ctx, protocol.Notify{Title: "Started", Body: fmt.Sprintf("%d accounts", len(accounts))}); err != nil {
 				fmt.Fprintln(os.Stderr, err)
 			}
 		},

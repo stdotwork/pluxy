@@ -46,8 +46,9 @@ type Options struct {
 
 	generation uint64
 
-	controlLimit time.Duration
-	loginLimit   time.Duration
+	controlLimit  time.Duration
+	loginLimit    time.Duration
+	hostCallLimit time.Duration
 
 	beforeHandshakeWait func(deadline time.Time)
 	beforeProgramStart  func()

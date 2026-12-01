@@ -45,10 +45,13 @@ type hostCalls struct {
 
 	removed sync.Map
 	titles  sync.Map
+
+	ready     chan struct{}
+	readyOnce sync.Once
 }
 
 func newHostCalls(c *Core) *hostCalls {
-	h := &hostCalls{c: c, limits: limiter{now: time.Now, buckets: map[limitKey]time.Time{}}}
+	h := &hostCalls{c: c, limits: limiter{now: time.Now, buckets: map[limitKey]time.Time{}}, ready: make(chan struct{})}
 	h.state = pkgstate.New(filepath.Join(c.pkgDir, ".state"), h.running)
 	return h
 }
@@ -69,6 +72,7 @@ func (h *hostCalls) prepared(m *host.Manifest) {
 }
 
 func (h *hostCalls) published(s *snapshot) {
+	h.readyOnce.Do(func() { close(h.ready) })
 	for id := range s.exts {
 		h.removed.Delete(id)
 	}
@@ -79,6 +83,14 @@ func (h *hostCalls) Listen(pkg string, types []string) host.Feed {
 }
 
 func (h *hostCalls) Call(ctx context.Context, pkg, method string, params json.RawMessage) (json.RawMessage, *llm.Error) {
+	select {
+	case <-h.ready:
+	case <-ctx.Done():
+		return nil, &llm.Error{Code: llm.CodeUnavailable, Message: "core is still starting"}
+	}
+	if e := h.limits.take(pkg, method); e != nil {
+		return nil, e
+	}
 	var result any
 	var e *llm.Error
 	switch method {
@@ -170,21 +182,11 @@ func stateError(pkg string, err error) *llm.Error {
 	return &llm.Error{Code: llm.CodeInternal, Message: "core could not read or write the package's state"}
 }
 
-func (h *hostCalls) plainCall(pkg, method string, params json.RawMessage, p any) *llm.Error {
+func keyedParams(params json.RawMessage, p any, key *string) *llm.Error {
 	if e := decodeParams(params, p); e != nil {
 		return e
 	}
-	return h.limits.take(pkg, method)
-}
-
-func (h *hostCalls) keyCall(pkg, method string, params json.RawMessage, p any, key *string) *llm.Error {
-	if e := decodeParams(params, p); e != nil {
-		return e
-	}
-	if e := checkedKey(*key); e != nil {
-		return e
-	}
-	return h.limits.take(pkg, method)
+	return checkedKey(*key)
 }
 
 func checkedKey(key string) *llm.Error {
@@ -196,7 +198,7 @@ func checkedKey(key string) *llm.Error {
 
 func (h *hostCalls) stateGet(pkg string, params json.RawMessage) (any, *llm.Error) {
 	var p protocol.StateKey
-	if e := h.keyCall(pkg, protocol.HostStateGet, params, &p, &p.Key); e != nil {
+	if e := keyedParams(params, &p, &p.Key); e != nil {
 		return nil, e
 	}
 	v, found, err := h.state.Get(pkg, p.Key)
@@ -220,9 +222,6 @@ func (h *hostCalls) statePut(pkg string, params json.RawMessage) (any, *llm.Erro
 	if len(p.Value) > protocol.MaxStateValue {
 		return nil, &llm.Error{Code: protocol.CodeTooLarge, Message: fmt.Sprintf("the value is %d bytes, more than the %d a value may hold", len(p.Value), protocol.MaxStateValue)}
 	}
-	if e := h.limits.take(pkg, protocol.HostStatePut); e != nil {
-		return nil, e
-	}
 	if err := h.state.Put(pkg, p.Key, p.Value); err != nil {
 		return nil, stateError(pkg, err)
 	}
@@ -231,7 +230,7 @@ func (h *hostCalls) statePut(pkg string, params json.RawMessage) (any, *llm.Erro
 
 func (h *hostCalls) stateDelete(pkg string, params json.RawMessage) (any, *llm.Error) {
 	var p protocol.StateKey
-	if e := h.keyCall(pkg, protocol.HostStateDelete, params, &p, &p.Key); e != nil {
+	if e := keyedParams(params, &p, &p.Key); e != nil {
 		return nil, e
 	}
 	found, err := h.state.Delete(pkg, p.Key)
@@ -243,7 +242,7 @@ func (h *hostCalls) stateDelete(pkg string, params json.RawMessage) (any, *llm.E
 
 func (h *hostCalls) stateList(pkg string, params json.RawMessage) (any, *llm.Error) {
 	var p protocol.StateList
-	if e := h.plainCall(pkg, protocol.HostStateList, params, &p); e != nil {
+	if e := decodeParams(params, &p); e != nil {
 		return nil, e
 	}
 	keys, err := h.state.List(pkg, p.Prefix)
@@ -269,7 +268,7 @@ func (h *hostCalls) accountView(id string) (management.Account, bool) {
 
 func (h *hostCalls) accountsList(pkg string, params json.RawMessage) (any, *llm.Error) {
 	var p protocol.AccountsQuery
-	if e := h.plainCall(pkg, protocol.HostAccountsList, params, &p); e != nil {
+	if e := decodeParams(params, &p); e != nil {
 		return nil, e
 	}
 	out := protocol.HostAccounts{Accounts: []protocol.HostAccount{}}
@@ -295,9 +294,6 @@ func (h *hostCalls) quotaGet(pkg string, params json.RawMessage) (any, *llm.Erro
 			return nil, notFound(p.Account)
 		}
 		views = []management.Account{v}
-	}
-	if e := h.limits.take(pkg, protocol.HostQuotaGet); e != nil {
-		return nil, e
 	}
 	out := protocol.QuotaReadings{Readings: []protocol.QuotaReading{}}
 	for _, v := range views {
@@ -333,9 +329,6 @@ func (h *hostCalls) usageQuery(pkg string, params json.RawMessage) (any, *llm.Er
 	}
 	if !h.c.Config().Usage.On() {
 		return nil, &llm.Error{Code: llm.CodeUnavailable, Message: "usage statistics are off in core's config, so core keeps no usage records"}
-	}
-	if e := h.limits.take(pkg, protocol.HostUsageQuery); e != nil {
-		return nil, e
 	}
 	page := h.c.usage.Events(f, p.After, limit)
 	out := protocol.UsagePage{Events: make([]protocol.UsageRecord, len(page.Events)), Next: page.Next, More: page.More}
@@ -378,9 +371,6 @@ func (h *hostCalls) notify(pkg string, params json.RawMessage) (any, *llm.Error)
 			return nil, notFound(p.Account)
 		}
 	}
-	if e := h.limits.take(pkg, protocol.HostNotify); e != nil {
-		return nil, e
-	}
 	n := management.Notification{Package: pkg, Title: p.Title, Body: p.Body, Tone: tone, Account: p.Account, At: time.Now().UTC()}
 	if title, ok := h.titles.Load(pkg); ok {
 		n.PackageTitle = title.(string)
@@ -407,9 +397,6 @@ func (h *hostCalls) routingReset(pkg string, params json.RawMessage) (any, *llm.
 	if !ok {
 		return nil, notFound(p.Account)
 	}
-	if e := h.limits.take(pkg, protocol.HostRoutingReset); e != nil {
-		return nil, e
-	}
 	return protocol.RoutingReset{Cleared: h.c.state.Reset(a, time.Now())}, nil
 }
 
@@ -423,9 +410,6 @@ func (h *hostCalls) emit(pkg string, params json.RawMessage) (any, *llm.Error) {
 	}
 	if len(p.Data) > protocol.MaxEmitData {
 		return nil, &llm.Error{Code: protocol.CodeTooLarge, Message: fmt.Sprintf("data is %d bytes, more than the %d an event may hold", len(p.Data), protocol.MaxEmitData)}
-	}
-	if e := h.limits.take(pkg, protocol.HostEventsEmit); e != nil {
-		return nil, e
 	}
 	var data any
 	if len(p.Data) > 0 {
@@ -455,9 +439,6 @@ func (h *hostCalls) generate(ctx context.Context, pkg string, params json.RawMes
 		if _, ok := h.c.account(s, p.Account); !ok {
 			return nil, notFound(p.Account)
 		}
-	}
-	if e := h.limits.take(pkg, protocol.HostGenerate); e != nil {
-		return nil, e
 	}
 	req.Caller = ""
 	start := time.Now()
