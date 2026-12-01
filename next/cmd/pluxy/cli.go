@@ -54,6 +54,7 @@ type command struct {
 	readOnly bool
 	local    bool
 	noCore   bool
+	alone    bool
 	flags    func(fs *flag.FlagSet, o *opts)
 	run      func(x *invocation) error
 }
@@ -76,6 +77,14 @@ type opts struct {
 	replace                                        bool
 	unverified                                     bool
 	eventTypes                                     eventTypesFlag
+	kind, sdk                                      string
+}
+
+func installSourceFlags(fs *flag.FlagSet, o *opts) {
+	fs.StringVar(&o.version, "version", "", "the release to install (default: the newest this core can run)")
+	fs.StringVar(&o.registry, "registry", "", "the registry to install from (default: the first that has it)")
+	fs.BoolVar(&o.replace, "replace", false, "replace the package when it is installed from another source, or with other files at the same version")
+	fs.BoolVar(&o.unverified, "unverified", false, "install it even when no key core trusts vouches for it, without asking (it runs as you and can read pluxy's keys and every account's sign-in)")
 }
 
 type invocation struct {
@@ -348,6 +357,9 @@ var commands = []command{
 					if p.Revoked != "" {
 						state += ": " + p.Revoked
 					}
+					if p.Trial {
+						state += " (on trial until core stops)"
+					}
 					rows = append(rows, []string{p.ID, p.Version, dash(p.Title), dash(kindsText(p.Kinds, p.Contributions)), yesNo(p.Enabled), state, trustText(p.Installed), dash(p.From().String())})
 				}
 				x.table(rows)
@@ -361,21 +373,13 @@ var commands = []command{
 					x.printf("This build has no extension registry.\nFrom next/ in the source tree, run: go run ./cmd/pluxy-pack -out <dir>\nThen put the bundled folder beside pluxy, or start core with -bundled <dir>/bundled/index.json.\n")
 					return
 				}
-				rows := [][]string{{"REGISTRY", "PACKAGE", "TITLE", "KIND", "TRUST", "VERSIONS"}}
+				rows := [][]string{availableHeader}
 				for _, reg := range r.Registries {
 					if reg.Error != "" {
 						rows = append(rows, []string{reg.Name, "-", "-", "-", "-", "error: " + reg.Error})
 					}
 					for _, p := range reg.Packages {
-						var versions []string
-						for _, rel := range p.Releases {
-							v := rel.Version
-							if rel.Revoked != "" {
-								v += " (revoked: " + rel.Revoked + ")"
-							}
-							versions = append(versions, v)
-						}
-						rows = append(rows, []string{reg.Name, p.ID, dash(p.Title), dash(p.Kind), tierText(p.Tier, p.Signer), strings.Join(versions, ", ")})
+						rows = append(rows, availableRow(reg.Name, p))
 					}
 				}
 				x.table(rows)
@@ -383,13 +387,32 @@ var commands = []command{
 		}},
 	{words: "ext install", args: []string{"source", "id"}, optional: true, routes: []string{"POST /packages", "POST /packages/upload"},
 		summary: "install a package and enable it, from: a name in the configured registries (publisher/name[@version]); a registry URL and a name; github:owner/repo[@tag]; git+https://...[#ref]; a folder on core's machine; or a package file (.tar.gz), which is uploaded to core",
+		flags:   installSourceFlags,
+		run:     runExtInstall},
+	{words: "ext try", args: []string{"source", "id"}, optional: true, routes: []string{"POST /packages", "POST /packages/upload"},
+		summary: "install a package for this run of core only, from the same sources as ext install: it is gone when core stops, unless ext keep keeps it",
+		flags:   installSourceFlags,
+		run:     runExtTry},
+	{words: "ext keep", args: []string{"id"}, routes: []string{"POST /packages/{publisher}/{name}/keep"},
+		summary: "keep a package on trial: it stays installed when core stops",
+		run:     runExtKeep},
+	{words: "ext search", args: []string{"words"}, more: true, routes: []string{"GET /registries"},
+		summary: "search every configured registry for packages whose ID, publisher, title or summary has every word",
 		flags: func(fs *flag.FlagSet, o *opts) {
-			fs.StringVar(&o.version, "version", "", "the release to install (default: the newest this core can run)")
-			fs.StringVar(&o.registry, "registry", "", "the registry to install from (default: the first that has it)")
-			fs.BoolVar(&o.replace, "replace", false, "replace the package when it is installed from another source, or with other files at the same version")
-			fs.BoolVar(&o.unverified, "unverified", false, "install it even when no key core trusts vouches for it, without asking (it runs as you and can read pluxy's keys and every account's sign-in)")
+			fs.StringVar(&o.kind, "kind", "", "only packages that add this kind, such as provider or theme")
 		},
-		run: runExtInstall},
+		run: runExtSearch},
+	{words: "ext new", args: []string{"folder"}, alone: true,
+		summary: "write a new package into an empty folder, ready for ext dev: a provider (a Go program on pluxy's SDK) or a theme",
+		flags: func(fs *flag.FlagSet, o *opts) {
+			fs.StringVar(&o.kind, "kind", "", "what the package adds: "+strings.Join(newKindNames(), " or "))
+			fs.StringVar(&o.id, "id", "", "the package's ID, publisher/name (default: local/ and the folder's name)")
+			fs.StringVar(&o.sdk, "sdk", "", "pluxy's next folder, for a provider to build against instead of this build's commit")
+		},
+		run: runExtNew},
+	{words: "ext dev", args: []string{"folder"}, routes: []string{"POST /packages", "GET /events", "GET /packages", "DELETE /packages/{publisher}/{name}"},
+		summary: "try a package folder in the core on this machine and reload it on each save: builds it first when it has a go.mod, shows its log lines, and removes it on Ctrl-C",
+		run:     runExtDev},
 	{words: "ext keys", routes: []string{"GET /trusted-keys"}, summary: "the keys core trusts to vouch for packages: a registry whose index one of them signed shows its packages as verified",
 		run: func(x *invocation) error {
 			var r management.TrustedKeysReply
@@ -1468,11 +1491,14 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 	var o opts
 	var jsonOut, verbose *bool
 	var configPath, addr, key *string
-	if cmd.noCore {
+	switch {
+	case cmd.alone:
+		jsonOut, verbose, configPath, addr, key = new(bool), new(bool), new(string), new(string), new(string)
+	case cmd.noCore:
 		jsonOut = fs.Bool("json", false, "print the service's state as JSON")
 		configPath = fs.String("config", "", "the config file of the pluxy the service runs (default: config.json in this folder, else in pluxy's home)")
 		verbose, addr, key = new(bool), new(string), new(string)
-	} else {
+	default:
 		jsonOut = fs.Bool("json", false, "print the API's reply body unchanged")
 		configPath = fs.String("config", "", "the config file to read core's address and management key from (default: config.json in this folder, else in pluxy's home)")
 		verbose = fs.Bool("verbose", false, "say on standard error which core is called and where its address and key came from")
@@ -1537,7 +1563,7 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 	}
 	var t target
 	var err error
-	if !cmd.noCore {
+	if !cmd.noCore && !cmd.alone {
 		t, err = findCore(where{configFlag: *configPath, urlFlag: *addr, keyFlag: *key, getenv: getenv, local: cmd.local})
 	}
 	if *verbose && err == nil && !cmd.local {

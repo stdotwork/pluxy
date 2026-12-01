@@ -71,7 +71,7 @@ func (c *Core) publishPackageChanges() {
 			continue
 		}
 		change := management.PackageChanged{ID: id, Version: is.version, OldState: was.state, State: is.state, Error: is.err}
-		if err := c.events.Publish(management.EventPackageChanged, change); err != nil {
+		if err := c.events.PublishAbout(management.EventPackageChanged, id, change); err != nil {
 			log.Printf("events: %v", err)
 		}
 	}
