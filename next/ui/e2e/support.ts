@@ -11,7 +11,9 @@ export interface Core {
   mgmt<T = unknown>(method: string, path: string, body?: unknown): Promise<{ status: number; body: T }>;
 }
 
-export function useCore(options: { firstRun?: boolean; cpa?: boolean; listen?: string } = {}): Core {
+export function useCore(
+  options: { firstRun?: boolean; cpa?: boolean; commands?: boolean; listen?: string } = {},
+): Core {
   let proc: ChildProcess | undefined;
   const core: Core = {
     base: "",
@@ -33,6 +35,7 @@ export function useCore(options: { firstRun?: boolean; cpa?: boolean; listen?: s
     const flags = [
       ...(options.firstRun ? ["-first-run"] : []),
       ...(options.cpa ? ["-cpa"] : []),
+      ...(options.commands ? ["-commands"] : []),
       ...(options.listen ? ["-listen", options.listen] : []),
     ];
     const p = spawn("go", ["run", "./e2e/panelcore", ...flags], {
