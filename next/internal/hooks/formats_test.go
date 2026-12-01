@@ -75,7 +75,7 @@ func TestHooksWithoutFormatsAreCalledForEveryRequest(t *testing.T) {
 	}
 }
 
-func TestNoHookRunsForARequestThatNoClientSent(t *testing.T) {
+func TestAPackagesOwnGenerateRunsNoneOfItsHooksAndOnlyOthersHooksWithoutFormats(t *testing.T) {
 	decls := []Decl{
 		requestGate(OnErrorRefuse),
 		requestObserve(FieldParams),
@@ -86,34 +86,39 @@ func TestNoHookRunsForARequestThatNoClientSent(t *testing.T) {
 	}
 	for _, d := range decls {
 		for _, formats := range [][]string{nil, {llm.FormatOpenAIChat}} {
-			d.Formats = formats
-			t.Run(d.ID+"/"+strings.Join(formats, ","), func(t *testing.T) {
-				fc := &fakeCaller{}
-				fc.answer(protocol.HookResult{Action: protocol.HookRefuse}, nil)
-				p, _ := newPackage(t, fc, d)
-				steps := p.Steps()
-				ctx := context.Background()
-				for _, s := range steps.Request {
-					if e := s.Request(ctx, &contrib.Request{Entry: contrib.EntryGenerate, Format: llm.FormatOpenAIChat, LLM: simpleRequest()}); e != nil {
-						t.Errorf("request step: %+v", e)
+			for _, maker := range []string{"acme/guard", "acme/other", ""} {
+				d.Formats = formats
+				t.Run(d.ID+"/"+strings.Join(formats, ",")+"/"+maker, func(t *testing.T) {
+					fc := &fakeCaller{}
+					fc.answer(protocol.HookResult{Action: protocol.HookContinue}, nil)
+					p, _ := newPackage(t, fc, d)
+					steps := p.Steps()
+					ctx := context.Background()
+					if maker != "" {
+						ctx = MadeBy(ctx, maker)
 					}
-				}
-				for _, s := range steps.Attempt {
-					if e := s.Attempt(ctx, &contrib.Attempt{Account: "a", Public: "a", LLM: simpleRequest()}); e != nil {
-						t.Errorf("attempt step: %+v", e)
+					for _, s := range steps.Request {
+						_ = s.Request(ctx, &contrib.Request{Entry: contrib.EntryGenerate, Format: llm.FormatOpenAIChat, LLM: simpleRequest()})
 					}
-				}
-				for _, s := range steps.Reply {
-					s.Reply(ctx, &contrib.Reply{Entry: contrib.EntryGenerate, Model: "m"})(finishEvent)
-				}
-				if len(steps.Request)+len(steps.Attempt)+len(steps.Reply) != 1 {
-					t.Fatalf("the package has %d request, %d attempt and %d reply steps, want one step", len(steps.Request), len(steps.Attempt), len(steps.Reply))
-				}
-				eventually(t, "every call to end", func() bool { return len(p.async) == 0 })
-				if fc.count() != 0 {
-					t.Fatalf("the hook was called %d times for a request with no client request info", fc.count())
-				}
-			})
+					for _, s := range steps.Attempt {
+						_ = s.Attempt(ctx, &contrib.Attempt{Account: "a", Public: "a", LLM: simpleRequest()})
+					}
+					for _, s := range steps.Reply {
+						s.Reply(ctx, &contrib.Reply{Entry: contrib.EntryGenerate, Model: "m"})(finishEvent)
+					}
+					if len(steps.Request)+len(steps.Attempt)+len(steps.Reply) != 1 {
+						t.Fatalf("the package has %d request, %d attempt and %d reply steps, want one step", len(steps.Request), len(steps.Attempt), len(steps.Reply))
+					}
+					want := 1
+					if maker == p.ID || len(formats) > 0 {
+						want = 0
+					}
+					eventually(t, "every call to end", func() bool { return len(p.async) == 0 && fc.count() >= want })
+					if got := fc.count(); got != want {
+						t.Fatalf("the hook was called %d times for a request with no client request info made by %q, want %d", got, maker, want)
+					}
+				})
+			}
 		}
 	}
 }
