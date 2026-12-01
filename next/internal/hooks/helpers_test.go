@@ -118,6 +118,10 @@ func replyTap() Decl {
 	return Decl{ID: "tap", Phase: protocol.HookPhaseReply, Mode: protocol.HookObserve}
 }
 
+func clientRequest() context.Context {
+	return contrib.WithInfo(context.Background(), &contrib.Info{ID: "req-1", Entry: contrib.EntryGenerate, Format: llm.FormatOpenAIChat})
+}
+
 func runRequest(t *testing.T, ctx context.Context, p *Package, req *llm.Request) *llm.Error {
 	t.Helper()
 	steps := p.Steps()

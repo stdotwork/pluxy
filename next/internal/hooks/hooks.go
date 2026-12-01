@@ -44,9 +44,10 @@ const (
 	FieldToolResults = "tool_results"
 	FieldParams      = "params"
 	FieldRequest     = "request"
+	FieldNative      = "native"
 )
 
-var Fields = []string{FieldSystem, FieldMessages, FieldLast, FieldTools, FieldToolResults, FieldParams, FieldRequest}
+var Fields = []string{FieldSystem, FieldMessages, FieldLast, FieldTools, FieldToolResults, FieldParams, FieldRequest, FieldNative}
 
 var Formats = []string{llm.FormatOpenAIChat, llm.FormatOpenAIResponses, llm.FormatAnthropicMessages, llm.FormatGeminiGenerate,
 	llm.FormatOpenAIResponsesCompact, llm.FormatGeminiInteractions, llm.FormatOpenAIEmbeddings, llm.FormatGeminiEmbedContent,
@@ -137,8 +138,6 @@ func check(d Decl) error {
 		if len(d.Fields) > 0 {
 			return errors.New("a request transform hook gets the client's whole body; fields are for observe and gate hooks")
 		}
-	} else if len(d.Formats) > 0 {
-		return errors.New("formats belong to request transform hooks")
 	}
 	for i, f := range d.Formats {
 		if !slices.Contains(Formats, f) {
@@ -157,6 +156,13 @@ func check(d Decl) error {
 		}
 	}
 	return nil
+}
+
+func NeedsNativeMinor(decls []Decl) bool {
+	return slices.ContainsFunc(decls, func(d Decl) bool {
+		transformsBody := d.Phase == protocol.HookPhaseRequest && d.Mode == protocol.HookTransform
+		return slices.Contains(d.Fields, FieldNative) || (len(d.Formats) > 0 && !transformsBody)
+	})
 }
 
 func ReadsRequests(decls []Decl) bool {
@@ -253,6 +259,32 @@ func (p *Package) of(phase string, modes ...string) []*Hook {
 		}
 	}
 	return out
+}
+
+func (h *Hook) takes(format string) bool {
+	return len(h.decl.Formats) == 0 || slices.Contains(h.decl.Formats, format)
+}
+
+type madeByKey struct{}
+
+func MadeBy(ctx context.Context, pkg string) context.Context {
+	return context.WithValue(ctx, madeByKey{}, pkg)
+}
+
+func madeBy(ctx context.Context) string {
+	pkg, _ := ctx.Value(madeByKey{}).(string)
+	return pkg
+}
+
+func (p *Package) forRequest(ctx context.Context, phase string, modes ...string) []*Hook {
+	if pkg := madeBy(ctx); pkg != "" && pkg == p.ID {
+		return nil
+	}
+	format := ""
+	if in := contrib.InfoOf(ctx); in != nil {
+		format = in.Format
+	}
+	return slices.DeleteFunc(p.of(phase, modes...), func(h *Hook) bool { return !h.takes(format) })
 }
 
 func (p *Package) Steps() contrib.Steps {
@@ -511,6 +543,8 @@ func field(r *llm.Request, name string) json.RawMessage {
 		c := *r
 		c.Native = nil
 		v = c
+	case FieldNative:
+		v = r.Native
 	}
 	b, err := json.Marshal(v)
 	if err != nil {
@@ -534,7 +568,7 @@ type bodyStep struct{ p *Package }
 func (s bodyStep) Body(ctx context.Context, b *contrib.Body) *llm.Error {
 	p := s.p
 	for _, h := range p.of(protocol.HookPhaseRequest, protocol.HookTransform) {
-		if !slices.Contains(h.decl.Formats, b.Format) {
+		if !h.takes(b.Format) {
 			continue
 		}
 		call := protocol.HookCall{Request: Meta(ctx)}
@@ -558,7 +592,7 @@ type requestStep struct{ p *Package }
 func (s requestStep) Request(ctx context.Context, r *contrib.Request) *llm.Error {
 	p := s.p
 	fields := fieldSet{req: r.LLM}
-	for _, h := range p.of(protocol.HookPhaseRequest, protocol.HookGate, protocol.HookObserve) {
+	for _, h := range p.forRequest(ctx, protocol.HookPhaseRequest, protocol.HookGate, protocol.HookObserve) {
 		call := protocol.HookCall{Request: Meta(ctx), Fields: fields.get(h.decl.Fields)}
 		if h.decl.Mode == protocol.HookObserve {
 			p.observe(ctx, h, call)
@@ -583,7 +617,7 @@ type attemptStep struct{ p *Package }
 func (s attemptStep) Attempt(ctx context.Context, a *contrib.Attempt) *llm.Error {
 	p := s.p
 	fields := fieldSet{req: a.LLM}
-	for _, h := range p.of(protocol.HookPhaseAttempt, protocol.HookObserve, protocol.HookTransform, protocol.HookGate) {
+	for _, h := range p.forRequest(ctx, protocol.HookPhaseAttempt, protocol.HookObserve, protocol.HookTransform, protocol.HookGate) {
 		call := protocol.HookCall{Request: Meta(ctx), Account: &protocol.HookAccount{ID: a.Public, Provider: a.Extension, Model: a.Model}, Fields: fields.get(h.decl.Fields)}
 		if h.decl.Mode == protocol.HookObserve {
 			p.observe(ctx, h, call)
@@ -619,7 +653,7 @@ type replyStep struct{ p *Package }
 func (s replyStep) Reply(ctx context.Context, _ *contrib.Reply) func(llm.Event) {
 	p := s.p
 	var taps []*tap
-	for _, h := range p.of(protocol.HookPhaseReply, protocol.HookObserve) {
+	for _, h := range p.forRequest(ctx, protocol.HookPhaseReply, protocol.HookObserve) {
 		taps = append(taps, &tap{p: p, h: h, ctx: context.WithoutCancel(ctx), req: Meta(ctx)})
 	}
 	return func(ev llm.Event) {

@@ -383,7 +383,7 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 		return s.refuseTurn(turnTrace, asLLMError(err))
 	}
 	sessReq.DropPolicy = g.Config.DropPolicy
-	takeThinkingSuffix(&sessReq)
+	TakeThinkingSuffix(&sessReq)
 	s.nativeHeaders(&sessReq)
 
 	var httpTurn openairesponses.TranscriptTurn
@@ -398,7 +398,7 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 		}
 		markParsed(&httpReq)
 		httpReq.DropPolicy = g.Config.DropPolicy
-		takeThinkingSuffix(&httpReq)
+		TakeThinkingSuffix(&httpReq)
 		s.nativeHeaders(&httpReq)
 	}
 	if g.Contributions != nil {

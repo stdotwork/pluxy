@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net/url"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,6 +20,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/next/format/anthropicmessages"
+	"github.com/stdotwork/pluxy/next/format/openaichat"
+	"github.com/stdotwork/pluxy/next/format/openairesponses"
+	"github.com/stdotwork/pluxy/next/internal/hooks"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/pkgstate"
 	"github.com/stdotwork/pluxy/next/internal/route"
@@ -26,6 +32,7 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/management"
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/protocol/nativeonly"
 )
 
 const (
@@ -165,6 +172,10 @@ func (h *hostCalls) Call(ctx context.Context, pkg, method string, params json.Ra
 		result, e = h.accountsList(pkg, params)
 	case protocol.HostQuotaGet:
 		result, e = h.quotaGet(pkg, params)
+	case protocol.HostQuotaRefresh:
+		result, e = h.quotaRefresh(ctx, params)
+	case protocol.HostAccountsModels:
+		result, e = h.accountModels(ctx, params)
 	case protocol.HostUsageQuery:
 		result, e = h.usageQuery(pkg, params)
 	case protocol.HostNotify:
@@ -364,6 +375,63 @@ func (h *hostCalls) quotaGet(pkg string, params json.RawMessage) (any, *llm.Erro
 	return out, nil
 }
 
+func requiredAccount(params json.RawMessage) (string, *llm.Error) {
+	var p protocol.AccountRef
+	if e := decodeParams(params, &p); e != nil {
+		return "", e
+	}
+	if p.Account == "" {
+		return "", invalid("account is missing")
+	}
+	return p.Account, nil
+}
+
+func (h *hostCalls) quotaRefresh(ctx context.Context, params json.RawMessage) (any, *llm.Error) {
+	id, e := requiredAccount(params)
+	if e != nil {
+		return nil, e
+	}
+	v, ok := h.accountView(id)
+	if !ok {
+		return nil, notFound(id)
+	}
+	s, release := h.c.acquire()
+	defer release()
+	a, ok := h.c.account(s, id)
+	if !ok {
+		return nil, notFound(id)
+	}
+	reply, e := h.c.readQuota(ctx, s, a)
+	if e != nil {
+		return nil, route.Brief(e)
+	}
+	return protocol.QuotaReading{Account: v.ID, PublicID: v.PublicID, Label: v.Label, Provider: v.Extension, FetchedAt: reply.FetchedAt.UTC(), Quota: reply.Quota}, nil
+}
+
+func (h *hostCalls) accountModels(ctx context.Context, params json.RawMessage) (any, *llm.Error) {
+	id, e := requiredAccount(params)
+	if e != nil {
+		return nil, e
+	}
+	s, release := h.c.acquire()
+	defer release()
+	reply, err := h.c.accountModels(ctx, s, id)
+	var le *llm.Error
+	switch {
+	case errors.Is(err, errNoAccount):
+		return nil, notFound(id)
+	case errors.As(err, &le):
+		return nil, route.Brief(le)
+	case err != nil:
+		return nil, &llm.Error{Code: llm.CodeInternal, Message: err.Error()}
+	}
+	out := protocol.AccountModels{Models: make([]protocol.AccountModel, len(reply.Models))}
+	for i, m := range reply.Models {
+		out.Models[i] = protocol.AccountModel{Model: m.Model, Names: m.Names, Excluded: m.Excluded}
+	}
+	return out, nil
+}
+
 func (h *hostCalls) usageQuery(pkg string, params json.RawMessage) (any, *llm.Error) {
 	var p protocol.UsageQuery
 	if e := decodeParams(params, &p); e != nil {
@@ -486,6 +554,17 @@ func (h *hostCalls) generate(ctx context.Context, pkg string, params json.RawMes
 		return nil, e
 	}
 	req := p.Request
+	if req.Native != nil {
+		native := *req.Native
+		native.Headers = allowedNativeHeaders(native.Format, native.Headers)
+		req.Native = &native
+		if len(req.Items) == 0 {
+			var e *llm.Error
+			if req, e = nativeRequest(req); e != nil {
+				return nil, e
+			}
+		}
+	}
 	switch {
 	case strings.TrimSpace(req.Model) == "":
 		return nil, invalid("request.model is missing")
@@ -503,7 +582,7 @@ func (h *hostCalls) generate(ctx context.Context, pkg string, params json.RawMes
 	start := time.Now()
 	g := generation{rec: usage.Event{Timestamp: start.UTC(), Endpoint: PackageEndpoint, Stream: req.Stream, Model: req.Model, Package: pkg}}
 	rr := route.Request{LLM: req, Pin: p.Account, Attempting: g.attempt, AttemptFailed: g.failed}
-	stream := s.Router.Generate(ctx, rr)
+	stream := s.Router.Generate(hooks.MadeBy(ctx, pkg), rr)
 	defer stream.Close()
 	out, e := g.collect(stream)
 	rec := g.record(start, out, e)
@@ -516,6 +595,73 @@ func (h *hostCalls) generate(ctx context.Context, pkg string, params json.RawMes
 	}
 	return out, nil
 }
+
+func nativeRequest(req llm.Request) (llm.Request, *llm.Error) {
+	format := req.Native.Format
+	switch {
+	case !slices.Contains(nativeonly.Formats(), format):
+		return req, invalid("request.native.format must be %s for a request without items", strings.Join(nativeonly.Formats(), ", "))
+	case format == llm.FormatGeminiGenerate && strings.TrimSpace(req.Model) == "":
+		return req, invalid("request.model is missing: a %s body does not hold its model", format)
+	}
+	parsed, err := parseNativeBody(req)
+	if err != nil {
+		var le *llm.Error
+		if errors.As(err, &le) {
+			return req, invalid("request.native.body: %s", le.Message)
+		}
+		return req, invalid("request.native.body: %v", err)
+	}
+	parsed.Native.Headers = req.Native.Headers
+	parsed.Native.Parsed = parsed.Native.Body
+	if format != llm.FormatGeminiGenerate {
+		parsed = route.Renamed(parsed, strings.TrimSpace(req.Model))
+	}
+	server.TakeThinkingSuffix(&parsed)
+	parsed.DropPolicy = req.DropPolicy
+	return parsed, nil
+}
+
+func parseNativeBody(req llm.Request) (llm.Request, error) {
+	if req.Native.Format == llm.FormatOpenAIChat {
+		var m map[string]json.RawMessage
+		if json.Unmarshal(req.Native.Body, &m) == nil {
+			_, messages := m["messages"]
+			_, prompt := m["prompt"]
+			if prompt && !messages {
+				return openaichat.ParseCompletionsRequest(req.Native.Body)
+			}
+		}
+	}
+	return nativeonly.ParseBody(req)
+}
+
+var nativeHeaderNames = map[string][]string{
+	llm.FormatAnthropicMessages: slices.Concat(anthropicmessages.Headers, anthropicmessages.ClientHeaders, anthropicmessages.ClaudeCodeHeaders),
+	llm.FormatOpenAIResponses:   openairesponses.Headers,
+}
+
+func allowedNativeHeaders(format string, given map[string]string) map[string]string {
+	var out map[string]string
+	for _, k := range slices.Sorted(maps.Keys(given)) {
+		v := given[k]
+		i := slices.IndexFunc(nativeHeaderNames[format], func(n string) bool { return strings.EqualFold(n, k) })
+		if i < 0 || strings.ContainsFunc(v, isControl) {
+			continue
+		}
+		name := strings.ToLower(nativeHeaderNames[format][i])
+		if _, kept := out[name]; kept {
+			continue
+		}
+		if out == nil {
+			out = map[string]string{}
+		}
+		out[name] = v
+	}
+	return out
+}
+
+func isControl(r rune) bool { return (r < 0x20 && r != '\t') || r == 0x7f }
 
 type generation struct {
 	rec      usage.Event
@@ -642,17 +788,19 @@ func (c *Core) Notifications() []management.Notification { return c.calls.notes.
 type hostRate struct{ perMinute, burst int }
 
 var hostRates = map[string]hostRate{
-	protocol.HostStateGet:     {6000, 200},
-	protocol.HostStatePut:     {6000, 200},
-	protocol.HostStateDelete:  {6000, 200},
-	protocol.HostStateList:    {6000, 200},
-	protocol.HostAccountsList: {600, 20},
-	protocol.HostQuotaGet:     {600, 20},
-	protocol.HostUsageQuery:   {600, 20},
-	protocol.HostNotify:       {10, 10},
-	protocol.HostGenerate:     {30, 5},
-	protocol.HostRoutingReset: {6, 5},
-	protocol.HostEventsEmit:   {3000, 100},
+	protocol.HostStateGet:       {6000, 200},
+	protocol.HostStatePut:       {6000, 200},
+	protocol.HostStateDelete:    {6000, 200},
+	protocol.HostStateList:      {6000, 200},
+	protocol.HostAccountsList:   {600, 20},
+	protocol.HostQuotaGet:       {600, 20},
+	protocol.HostUsageQuery:     {600, 20},
+	protocol.HostNotify:         {10, 10},
+	protocol.HostGenerate:       {30, 5},
+	protocol.HostRoutingReset:   {6, 5},
+	protocol.HostEventsEmit:     {3000, 100},
+	protocol.HostQuotaRefresh:   {60, 10},
+	protocol.HostAccountsModels: {600, 20},
 }
 
 type limitKey struct{ pkg, method string }

@@ -627,6 +627,31 @@ func TestStartRefusesAProgramThatDeclaresHooksButDoesNotServeThem(t *testing.T) 
 	}
 }
 
+func TestStartTakesHooksOfProtocol46OnlyFromAProgramThatReportsIt(t *testing.T) {
+	for name, decl := range map[string]map[string]any{
+		"the field native":  {"id": "gate", "phase": "request", "mode": "gate", "on_error": "pass", "fields": []string{"native"}},
+		"formats on a gate": {"id": "gate", "phase": "request", "mode": "gate", "on_error": "pass", "formats": []string{"anthropic.messages"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ext, err := Start(filepath.Join(hooksPackage(t, "hooks-count", decl), ManifestFile), Options{Log: io.Discard})
+			if err == nil {
+				ext.Stop()
+				t.Fatal("Start accepted a program of protocol 0.41 whose hook needs 0.46")
+			}
+			for _, want := range []string{"hosttest/hooks-count", "protocol_minor 46"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("the error %q lacks %q", err, want)
+				}
+			}
+			ext, err = Start(filepath.Join(hooksPackage(t, "hooks-sdk", decl), ManifestFile), Options{Log: io.Discard})
+			if err != nil {
+				t.Fatalf("a program of protocol 0.%d: %v", protocol.Minor, err)
+			}
+			ext.Stop()
+		})
+	}
+}
+
 func TestStartAcceptsAProgramWithoutHooksWhenNoneAreDeclared(t *testing.T) {
 	dir := fakePackage(t, "serve")
 	ext, err := Start(filepath.Join(dir, ManifestFile), Options{Log: io.Discard})
