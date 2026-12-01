@@ -52,6 +52,10 @@ so a stray file in a folder cannot steer the key to another machine.
 | 5 | Not found: a 404, `route` for a model no account serves, or `key management` with no config file to read. |
 | 6 | Core refused a change (409 or 422). Nothing was changed. |
 | 7 | Waiting for a person: a sign-in needs a browser or a code and `--no-wait` was given. |
+| 130 | Ctrl-C, `SIGTERM` or `SIGHUP` ended an extension command, with no message. |
+
+An extension command's own exit code (0 to 255) is the code pluxy exits with, so it can be any of the
+numbers above; see [Extension commands](#extension-commands).
 
 ## Running core
 
@@ -88,8 +92,18 @@ prints `pluxy dev (no commit or build date recorded)`.
 
 ### `pluxy help`
 
-Lists the commands and the folder that is pluxy's home. `pluxy help <name>` lists the commands whose
-names start with that text; a name that starts none exits 2.
+Lists the commands and the folder that is pluxy's home, then a `From extensions` block with the
+commands installed packages add (see [Extension commands](#extension-commands)): each one's name and
+usage, then its summary and the title of its package. The block comes from core: pluxy asks the core
+it finds as any command with no flags does, waits at most 3 seconds, and never prompts. When core
+cannot be asked (no config, nothing listening, a wrong key, no answer in time) the block is one line
+that says extension commands could not be listed and why, and the exit code is still 0. When core's
+address is not on this computer (not `localhost`, `127.0.0.0/8` or `::1`) the heading adds `(they run on the core at <address>)`. An
+extension command that has the name of one of pluxy's own is marked `(hidden by pluxy's own; run: pluxy ext run <package> <name>)`.
+
+`pluxy help <name>` lists the commands whose names start with that text. When the name starts none, pluxy
+asks core for an extension command of that name and prints its usage, its summary, its package (title and
+ID) and, for a core on another computer, where it runs; a name that is nobody's exits 2.
 
 ## Background service
 
@@ -513,6 +527,11 @@ It needs no core. `--kind` says what the package adds:
   the model its settings name (`claude-sonnet-5-5` until changed) and a strategy `least-busy` that
   puts the account serving the fewest requests first, and `main_test.go` (the conformance kit and the
   routers' own tests).
+- `command`: a Go module like `provider`'s, with one command named after the package (`<name>`, made a
+  valid command name: lower case, digits and `-`, starting with a letter) that prints a greeting, takes
+  `--json` and exits 2 on a flag it does not know, and `main_test.go` (the handler's own tests). After
+  `pluxy ext dev <folder>`, `pluxy <name>` runs it. When the name is one of pluxy's own commands, the
+  next steps say to run it with `pluxy ext run`.
 - `rules`: a package with no program, only `pluxy-extension.json`, holding one `request` rule that
   refuses a request holding a PEM private key and installs as it is. Add or change rules in
   `contributes.rules`; `pluxy ext dev` reinstalls the package on each save.
@@ -520,8 +539,8 @@ It needs no core. `--kind` says what the package adds:
 | Flag | What it does |
 | --- | --- |
 | `--id <value>` | the package's ID, publisher/name (default: `local/` and the folder's name, in lower case) |
-| `--kind <value>` | what the package adds: `provider`, `theme`, `rules`, `hook` or `router` |
-| `--sdk <value>` | pluxy's `next` folder, for a provider, hook or router to build against instead of this build's commit |
+| `--kind <value>` | what the package adds: `provider`, `theme`, `rules`, `hook`, `router` or `command` |
+| `--sdk <value>` | pluxy's `next` folder, for a provider, hook, router or command to build against instead of this build's commit |
 
 ### `pluxy ext dev <folder>`
 
@@ -589,6 +608,69 @@ Keep a package at its version: core never offers it an update and never installs
 ### `pluxy ext unpin <id>`
 
 Let a pinned package be offered updates again.
+
+## Extension commands
+
+An installed package that is turned on can add commands. They run in the package's program on
+core's machine, never in `pluxy` itself, and they have no standard input: a command never waits for
+an answer, so what it would ask comes as a flag. `pluxy ext commands` lists them and
+`pluxy help` shows them after pluxy's own.
+
+### `pluxy <name> [args]...`
+
+Run the extension command `<name>`, when `<name>` is not one of pluxy's own commands or groups
+(these always win: `pluxy help` marks an extension command they hide). Every word after `<name>`
+goes to the command unchanged, including `--json`, `--help`, `--` and flags that look like
+pluxy's own such as `--url`; the command's flags are its own. Because no word is pluxy's, the core is
+found as a command with no flags finds it: `PLUXY_URL` and `PLUXY_MANAGEMENT_KEY`, else the config file.
+To pass `--url`, `--key` or `--config`, use `pluxy ext run`.
+
+If two packages have a command of this name, pluxy exits 2 and the message names the packages; run
+the one you want with `pluxy ext run <package> <name>`.
+
+What the command prints reaches the same streams as it wrote to, as it writes it, and pluxy exits with the
+command's exit code. The command is told whether its output goes to a terminal (so it can use colour or
+a progress line); it is not when standard output is not a terminal or `--json` is among the words
+(before a `--`).
+
+When standard output is a terminal, pluxy shows the command's text as it shows other text from
+outside: a control character is shown escaped (such as `\x1b`), except newline, tab, carriage return,
+the colour sequences (`ESC [` digits and `;` then `m`) and erase-line (`ESC [` digits then `K`). A
+sequence that arrives in two pieces is still recognised. When standard output or standard error is not a
+terminal, its bytes are the command's, unchanged.
+
+Ctrl-C, `SIGTERM` and `SIGHUP` cancel the run on core, and pluxy exits 130 with no message.
+
+| Exit | When |
+| --- | --- |
+| the command's own, 0 to 255 | the command ended with an exit code |
+| 1 | the command ended with an error and no exit code (it ran past its time limit or its program crashed): `pluxy: <command>: <message>`; also core could not start it (503) or has too many runs of it going (429) |
+| 2 | no enabled package has the command (`pluxy: unknown command "<name>"`, and the help of pluxy's own commands); the name is in more than one package; or core refused the request as invalid |
+| 3 | no core answered: the message says no core is listening and so pluxy could not look for an extension command of that name; or the connection to core ended before the command did |
+| 4 | the management key is missing or wrong (the same message as for any command) |
+| 130 | Ctrl-C, `SIGTERM` or `SIGHUP` |
+
+When `--json` is among the words, pluxy's own errors go to standard error as the error object
+other commands print, `{"error":{"code":"...","message":"..."}}`; the command's output is still its own.
+If no config or address can be found, pluxy says it could not look for an extension command and exits 1.
+
+### `pluxy ext run <package> <command> [args]...`
+
+Run `<command>` of the package with this ID, the way `pluxy <name>` does, but naming the package.
+Use it when two packages have the same command name, when a package's command has the name of one of
+pluxy's own, or to pass pluxy's flags. pluxy's own flags (`--url`, `--key`, `--config`, `--verbose`,
+`--json`) go before `<package>`; every word after `<command>` goes to the command unchanged, including a
+`--` and flags with pluxy's names. With `--json` before the package, or among the command's words, pluxy's
+own errors are JSON.
+
+Exit codes and output are those of `pluxy <name>`. A package or command that does not exist exits 2
+with core's message.
+
+### `pluxy ext commands`
+
+The commands of the packages that are turned on, from `GET /extensions/commands`, sorted by name:
+`NAME` (the name and its usage), `PACKAGE` (its ID) and `SUMMARY`. With none, it prints
+`No extension commands.`. `--json` prints core's reply.
 
 ## Usage
 
