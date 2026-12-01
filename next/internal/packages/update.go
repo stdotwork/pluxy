@@ -46,6 +46,13 @@ func (in *Installer) ReadSource(ctx context.Context, src Source) (Registry, *Ind
 	return in.index(ctx, in.client(), src)
 }
 
-func (in *Installer) Update(ix *Index, p Installed) (string, bool) {
-	return ix.Newer(p.ID, p.Version, in.Protocols, Platform, in.CoreVersion)
+func (in *Installer) Update(ix *Index, p Installed) (version, sha256 string, ok bool) {
+	if version, ok = ix.Newer(p.ID, p.Version, in.Protocols, Platform, in.CoreVersion); !ok {
+		return "", "", false
+	}
+	_, art, _, err := ix.pick(p.ID, version, in.Protocols, Platform, in.CoreVersion)
+	if err != nil {
+		return "", "", false
+	}
+	return version, art.SHA256, true
 }

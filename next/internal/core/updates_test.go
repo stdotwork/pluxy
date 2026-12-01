@@ -1,8 +1,10 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"log"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -29,10 +32,15 @@ func themeManifestAt(version string) string {
 
 func themeArchiveAt(t *testing.T, version string) []byte {
 	t.Helper()
+	return themeArchiveNamed(t, version, "Dusk")
+}
+
+func themeArchiveNamed(t *testing.T, version, theme string) []byte {
+	t.Helper()
 	return archiveOf(t, []struct {
 		name, body string
 		mode       int64
-	}{{"pluxy-extension.json", themeManifestAt(version), 0o644}, {"themes/dusk.json", `{"name": "Dusk"}`, 0o644}})
+	}{{"pluxy-extension.json", themeManifestAt(version), 0o644}, {"themes/dusk.json", `{"name": "` + theme + `"}`, 0o644}})
 }
 
 type versionedRegistry struct {
@@ -42,6 +50,7 @@ type versionedRegistry struct {
 	key     *packages.KeyPair
 	tier    string
 	revoked []map[string]any
+	theme   string
 }
 
 func newVersionedRegistry(t *testing.T) *versionedRegistry {
@@ -53,7 +62,7 @@ func (r *versionedRegistry) publish(versions ...string) {
 	r.t.Helper()
 	releases := []any{}
 	for _, v := range versions {
-		arc := themeArchiveAt(r.t, v)
+		arc := themeArchiveNamed(r.t, v, cmp.Or(r.theme, "Dusk"))
 		name := "themes-" + v + ".tar.gz"
 		writeTestFile(r.t, filepath.Join(r.dir, name), string(arc))
 		releases = append(releases, map[string]any{"version": v, "artifacts": map[string]any{"any": map[string]any{"url": name, "sha256": sha256Of(arc), "size": len(arc)}}})
@@ -631,6 +640,93 @@ func TestStopReturnsWhileTheDailyCheckWaitsToRevokeAPackage(t *testing.T) {
 	case <-stopped:
 	case <-time.After(10 * time.Second):
 		t.Fatal("Stop did not return while the daily check was revoking a package")
+	}
+}
+
+type logLines struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *logLines) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *logLines) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+func captureLog(t *testing.T) *logLines {
+	l := &logLines{}
+	log.SetOutput(l)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	return l
+}
+
+func TestAutoUpdateInstallsOnlyTheReleaseItsCheckOffered(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		change   func(t *testing.T, h trustHarness, reg *versionedRegistry, other *packages.KeyPair)
+		installs bool
+	}{
+		{"as offered", nil, true},
+		{"signed by another trusted key since", func(t *testing.T, h trustHarness, reg *versionedRegistry, other *packages.KeyPair) {
+			reg.key = other
+			reg.publish("1.1.0", "1.0.0")
+		}, false},
+		{"another archive since", func(t *testing.T, h trustHarness, reg *versionedRegistry, other *packages.KeyPair) {
+			reg.theme = "Night"
+			reg.publish("1.1.0", "1.0.0")
+		}, false},
+		{"auto_update turned off since", func(t *testing.T, h trustHarness, reg *versionedRegistry, other *packages.KeyPair) {
+			h.setPackagesKey(t, "auto_update", false)
+		}, false},
+		{"update_check turned off since", func(t *testing.T, h trustHarness, reg *versionedRegistry, other *packages.KeyPair) {
+			h.setPackagesKey(t, "update_check", false)
+		}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			acme, other := newKeyPair(t), newKeyPair(t)
+			reg := newVersionedRegistry(t)
+			reg.key, reg.tier = &acme, packages.TierVerified
+			reg.publish("1.0.0")
+			h := startUpkeepCore(t, homeRegistry(reg), nil)
+			for name, kp := range map[string]packages.KeyPair{"acme": acme, "other": other} {
+				h.expect(t, http.MethodPost, "/trusted-keys", map[string]string{"name": name, "key": kp.Public}, http.StatusOK)
+			}
+			if p := h.installThemes(t, ""); p.Tier != packages.TierVerified || p.Signer != "acme" {
+				t.Fatalf("installed as %s by %q, want verified by acme", p.Tier, p.Signer)
+			}
+			now := time.Now().UTC()
+			h.c.upkeep.record(updateCheck{CheckedAt: &now})
+			h.setPackagesKey(t, "update_check", true)
+			h.setPackagesKey(t, "auto_update", true)
+
+			reg.publish("1.1.0", "1.0.0")
+			check, _ := h.c.checkUpdates(context.Background())
+			if o := check.Packages["acme/themes"]; o.Version != "1.1.0" || o.Signer != "acme" || o.SHA256 != sha256Of(themeArchiveAt(t, "1.1.0")) {
+				t.Fatalf("the check offered %+v", o)
+			}
+			if c.change != nil {
+				c.change(t, h, reg, &other)
+			}
+			logs := captureLog(t)
+			h.c.autoUpdate(context.Background(), check)
+			p := h.themes(t)
+			if !c.installs {
+				if p.Version != "1.0.0" || strings.Join(h.installedVersions(t), " ") != "1.0.0" {
+					t.Errorf("core installed %s on its own (files %v); log: %s", p.Version, h.installedVersions(t), logs)
+				}
+				return
+			}
+			if p.Version != "1.1.0" || p.Signer != "acme" || !strings.Contains(logs.String(), "updated on its own from 1.0.0 to 1.1.0 (verified by acme)") {
+				t.Errorf("after the automatic update: %s by %q; log: %s", p.Version, p.Signer, logs)
+			}
+		})
 	}
 }
 
