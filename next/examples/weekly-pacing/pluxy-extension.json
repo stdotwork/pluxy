@@ -1,0 +1,25 @@
+{
+  "manifest_version": 2,
+  "id": "pluxy/example-weekly-pacing",
+  "version": "0.1.0",
+  "title": "Weekly pacing",
+  "summary": "Spends the account that is furthest ahead of its weekly plan first.",
+  "protocol": [0],
+  "programs": {
+    "linux/amd64": "weekly-pacing",
+    "linux/arm64": "weekly-pacing",
+    "darwin/amd64": "weekly-pacing",
+    "darwin/arm64": "weekly-pacing"
+  },
+  "contributes": {
+    "routing": {
+      "strategies": [
+        {
+          "id": "weekly",
+          "title": "Weekly pacing",
+          "summary": "Puts first the account with the most of its week's allowance left compared with the time left in the week."
+        }
+      ]
+    }
+  }
+}

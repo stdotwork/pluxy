@@ -1,0 +1,41 @@
+{
+  "manifest_version": 2,
+  "id": {{json .ID}},
+  "version": "0.1.0",
+  "title": {{json .Title}},
+  "summary": "Adds a model called auto that sends requests to one model, and a strategy that tries the least busy account first.",
+  "protocol": [{{.Protocol}}],
+  "programs": {{.Programs}},
+  "config": {
+    "version": 0,
+    "schema": {
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": "string",
+          "title": "The model that auto sends every request to",
+          "minLength": 1,
+          "default": "claude-sonnet-5-5"
+        }
+      }
+    }
+  },
+  "contributes": {
+    "routing": {
+      "strategies": [
+        {
+          "id": "least-busy",
+          "title": "Least busy",
+          "summary": "Tries the account serving the fewest requests first."
+        }
+      ],
+      "models": [
+        {
+          "id": "auto",
+          "title": "Auto",
+          "summary": "Sends every request to the model named in this package's settings."
+        }
+      ]
+    }
+  }
+}

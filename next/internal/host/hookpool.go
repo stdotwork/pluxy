@@ -24,6 +24,11 @@ func ServesHooks(info protocol.Info) bool {
 	return info.ProtocolMinor >= HookMinor && slices.Contains(info.Operations, protocol.OpHook)
 }
 
+func ServesRoutes(info protocol.Info) bool {
+	return info.ProtocolMinor >= protocol.RouteMinor && slices.Contains(info.Operations, protocol.OpHook) &&
+		slices.Contains(info.Operations, protocol.OpRoute)
+}
+
 type hookConn struct {
 	conn net.Conn
 }
@@ -274,4 +279,58 @@ func (e *Extension) hookOn(ctx context.Context, c *hookConn, budget time.Duratio
 	_ = c.conn.SetDeadline(time.Time{})
 	res.Message = e.held.String(res.Message)
 	return res, out, nil
+}
+
+func (e *Extension) Route(ctx context.Context, budget time.Duration, call protocol.RouteCall) (protocol.RouteResult, *hooks.Error) {
+	if e.hooks == nil {
+		return protocol.RouteResult{}, hooks.Errorf(hooks.Failed, "extension %s serves no routing", e.manifest.ID)
+	}
+	var (
+		res  protocol.RouteResult
+		err  error
+		sent time.Time
+	)
+	for try := 0; try < 2; try++ {
+		c, herr := e.hooks.get(ctx, budget)
+		if herr != nil {
+			return protocol.RouteResult{}, herr
+		}
+		sent = time.Now()
+		res, err = e.routeOn(ctx, c, budget, call)
+		e.hooks.put(c, err == nil)
+		if !errors.As(err, new(unsent)) {
+			break
+		}
+	}
+	if err == nil {
+		return res, nil
+	}
+	var ne net.Error
+	if ctx.Err() == nil && (errors.As(err, &ne) && ne.Timeout() || time.Since(sent) >= budget) {
+		return protocol.RouteResult{}, hooks.Errorf(hooks.TimedOut, "it did not answer within %v", budget)
+	}
+	if ctx.Err() != nil {
+		return protocol.RouteResult{}, hooks.Errorf(hooks.Failed, "the request ended")
+	}
+	return protocol.RouteResult{}, hooks.Errorf(hooks.Failed, "%s", e.held.String(err.Error()))
+}
+
+func (e *Extension) routeOn(ctx context.Context, c *hookConn, budget time.Duration, call protocol.RouteCall) (protocol.RouteResult, error) {
+	_ = c.conn.SetDeadline(time.Now().Add(budget))
+	stop := context.AfterFunc(ctx, func() { _ = c.conn.SetDeadline(time.Unix(1, 0)) })
+	defer stop()
+	call.Type, call.ID, call.BudgetMS = protocol.TypeRouteCall, e.nextID(), budget.Milliseconds()
+	if err := protocol.WriteFrame(c.conn, call); err != nil {
+		return protocol.RouteResult{}, unsent{err}
+	}
+	var res protocol.RouteResult
+	if err := protocol.ReadFrame(c.conn, &res); err != nil {
+		return res, err
+	}
+	if res.Type != protocol.TypeRouteResult || res.ID != call.ID {
+		return res, fmt.Errorf("the program answered a route call with a %q frame for call %q", res.Type, res.ID)
+	}
+	_ = c.conn.SetDeadline(time.Time{})
+	res.Error = e.held.String(res.Error)
+	return res, nil
 }

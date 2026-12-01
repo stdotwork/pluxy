@@ -430,7 +430,7 @@ func (p *Package) observe(ctx context.Context, h *Hook, call protocol.HookCall) 
 	}()
 }
 
-func meta(ctx context.Context) protocol.HookRequest {
+func Meta(ctx context.Context) protocol.HookRequest {
 	in := contrib.InfoOf(ctx)
 	if in == nil {
 		return protocol.HookRequest{}
@@ -526,7 +526,7 @@ func (s bodyStep) Body(ctx context.Context, b *contrib.Body) *llm.Error {
 		if !slices.Contains(h.decl.Formats, b.Format) {
 			continue
 		}
-		call := protocol.HookCall{Request: meta(ctx)}
+		call := protocol.HookCall{Request: Meta(ctx)}
 		call.Request.Size = len(b.Bytes)
 		o := p.call(ctx, h, call, b.Bytes)
 		if !o.ok {
@@ -548,7 +548,7 @@ func (s requestStep) Request(ctx context.Context, r *contrib.Request) *llm.Error
 	p := s.p
 	fields := fieldSet{req: r.LLM}
 	for _, h := range p.of(protocol.HookPhaseRequest, protocol.HookGate, protocol.HookObserve) {
-		call := protocol.HookCall{Request: meta(ctx), Fields: fields.get(h.decl.Fields)}
+		call := protocol.HookCall{Request: Meta(ctx), Fields: fields.get(h.decl.Fields)}
 		if h.decl.Mode == protocol.HookObserve {
 			p.observe(ctx, h, call)
 			continue
@@ -573,7 +573,7 @@ func (s attemptStep) Attempt(ctx context.Context, a *contrib.Attempt) *llm.Error
 	p := s.p
 	fields := fieldSet{req: a.LLM}
 	for _, h := range p.of(protocol.HookPhaseAttempt, protocol.HookObserve, protocol.HookTransform, protocol.HookGate) {
-		call := protocol.HookCall{Request: meta(ctx), Account: &protocol.HookAccount{ID: a.Public, Provider: a.Extension, Model: a.Model}, Fields: fields.get(h.decl.Fields)}
+		call := protocol.HookCall{Request: Meta(ctx), Account: &protocol.HookAccount{ID: a.Public, Provider: a.Extension, Model: a.Model}, Fields: fields.get(h.decl.Fields)}
 		if h.decl.Mode == protocol.HookObserve {
 			p.observe(ctx, h, call)
 			continue
@@ -609,7 +609,7 @@ func (s replyStep) Reply(ctx context.Context, _ *contrib.Reply) func(llm.Event) 
 	p := s.p
 	var taps []*tap
 	for _, h := range p.of(protocol.HookPhaseReply, protocol.HookObserve) {
-		taps = append(taps, &tap{p: p, h: h, ctx: context.WithoutCancel(ctx), req: meta(ctx)})
+		taps = append(taps, &tap{p: p, h: h, ctx: context.WithoutCancel(ctx), req: Meta(ctx)})
 	}
 	return func(ev llm.Event) {
 		for _, t := range taps {

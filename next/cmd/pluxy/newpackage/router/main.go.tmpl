@@ -1,0 +1,83 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"unicode"
+
+	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/sdk"
+)
+
+const defaultModel = "claude-sonnet-5-5"
+
+type router struct {
+	mu    sync.RWMutex
+	model string
+}
+
+func main() {
+	r := &router{model: defaultModel}
+	err := sdk.Serve(sdk.Extension{
+		ID:            os.Getenv(protocol.EnvExtensionID),
+		Version:       manifestVersion(),
+		Configure:     r.configure,
+		VirtualModels: map[string]sdk.VirtualModelHandler{"auto": r.auto},
+		Strategies:    map[string]sdk.StrategyHandler{"least-busy": leastBusy},
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, {{printf "%q" .Name}}+":", err)
+		os.Exit(1)
+	}
+}
+
+func manifestVersion() string {
+	var m struct {
+		Version string `json:"version"`
+	}
+	if b, err := os.ReadFile("pluxy-extension.json"); err == nil {
+		_ = json.Unmarshal(b, &m)
+	}
+	return m.Version
+}
+
+func (r *router) configure(_ context.Context, raw json.RawMessage) error {
+	var s struct {
+		Model *string `json:"model"`
+	}
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return err
+	}
+	model := defaultModel
+	if s.Model != nil {
+		model = *s.Model
+	}
+	if model == "" || strings.TrimSpace(model) != model || strings.ContainsFunc(model, unicode.IsControl) {
+		return fmt.Errorf("model is %q; want a model's name", model)
+	}
+	r.mu.Lock()
+	r.model = model
+	r.mu.Unlock()
+	return nil
+}
+
+func (r *router) auto(_ context.Context, _ *sdk.VirtualModelCall) (*sdk.VirtualModelResult, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return &sdk.VirtualModelResult{Targets: []string{r.model}}, nil
+}
+
+func leastBusy(_ context.Context, call *sdk.StrategyCall) (*sdk.StrategyResult, error) {
+	candidates := slices.Clone(call.Candidates)
+	slices.SortStableFunc(candidates, func(a, b protocol.RouteCandidate) int { return a.Active - b.Active })
+	order := make([]string, 0, len(candidates))
+	for _, c := range candidates {
+		order = append(order, c.ID)
+	}
+	return &sdk.StrategyResult{Order: order}, nil
+}
