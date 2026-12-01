@@ -244,6 +244,9 @@ match.
   sign-in, removal or `pluxy account enable`, or when a scheduled check finds the account works
   (`next/internal/route/bancheck.go`); a usage reading with room ends a quota block early
   (`applyReading` in `next/internal/route/check.go`).
+- A person turns an account set in the config off and on through the same `PATCH /accounts/{id}` as any
+  account; core keeps those IDs in `state/turned-off.json` (`next/internal/core/turnedoff.go`) and
+  holds each as a login account's turned-off record is held.
 - A failure before the reply starts moves to another account only when the extension marks it
   retry-safe. A 401 on a sign-in account first renews the credential and retries once. A prompt over
   the context window fails that request alone and blocks nothing.

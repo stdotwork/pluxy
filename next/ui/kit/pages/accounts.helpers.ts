@@ -142,7 +142,7 @@ export function matchesSearch(a: Account, c: Condition, query: string): boolean 
 export type BatchAction = "turnOn" | "turnOff" | "clearCooldown" | "remove";
 
 export function batchTargets(selected: Account[], action: BatchAction): Account[] {
-  if (action === "turnOn" || action === "clearCooldown") return selected;
+  if (action !== "remove") return selected;
   return selected.filter((a) => a.source !== "config");
 }
 

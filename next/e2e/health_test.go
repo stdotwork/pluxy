@@ -759,9 +759,9 @@ func TestBannedConfigAccountEnable(t *testing.T) {
 	}
 
 	closed.Store(false)
-	code, _ := mcall(t, base, managementKey, http.MethodPatch, "/accounts/cfg-a", `{"disabled":true}`)
+	code, _ := mcall(t, base, managementKey, http.MethodPatch, "/accounts/cfg-a", `{"priority":2}`)
 	if code != http.StatusConflict {
-		t.Fatalf("PATCH disabled:true on config account: %d, want 409", code)
+		t.Fatalf("PATCH priority on config account: %d, want 409", code)
 	}
 	if r := runCLI(t, nil, "account", "enable", "cfg-a", "--url", base, "--key", managementKey); r.code != 0 {
 		t.Fatalf("pluxy account enable cfg-a: %s", r)

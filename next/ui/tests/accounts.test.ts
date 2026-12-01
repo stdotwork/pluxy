@@ -99,10 +99,10 @@ test("Find an account matches the public ID, the provider's name, the name and t
   expect(matchesSearch(failing, accountCondition(failing, undefined, NOW), "needs sign-in")).toBe(true);
 });
 
-test("Turn off and Remove leave out accounts set in the settings file; Turn on and Clear cooldown reach every one", () => {
+test("Remove leaves out accounts set in the settings file; Turn off, Turn on and Clear cooldown reach every one", () => {
   const selected = [account("login-1"), account("config-1", { source: "config" }), account("login-2")];
   const ids = (list: Account[]) => list.map((a) => a.id);
-  expect(ids(batchTargets(selected, "turnOff"))).toEqual(["login-1", "login-2"]);
+  expect(ids(batchTargets(selected, "turnOff"))).toEqual(["login-1", "config-1", "login-2"]);
   expect(ids(batchTargets(selected, "remove"))).toEqual(["login-1", "login-2"]);
   expect(ids(batchTargets(selected, "turnOn"))).toEqual(["login-1", "config-1", "login-2"]);
   expect(ids(batchTargets(selected, "clearCooldown"))).toEqual(["login-1", "config-1", "login-2"]);
