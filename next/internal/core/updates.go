@@ -25,10 +25,15 @@ var (
 	autoRollbackWithin = 10 * time.Minute
 )
 
+type offer struct {
+	management.PackageUpdate
+	SHA256 string `json:"sha256,omitempty"`
+}
+
 type updateCheck struct {
-	CheckedAt *time.Time                          `json:"checked_at,omitempty"`
-	Packages  map[string]management.PackageUpdate `json:"packages,omitempty"`
-	Errors    []string                            `json:"errors,omitempty"`
+	CheckedAt *time.Time       `json:"checked_at,omitempty"`
+	Packages  map[string]offer `json:"packages,omitempty"`
+	Errors    []string         `json:"errors,omitempty"`
 }
 
 type upkeep struct {
@@ -62,15 +67,19 @@ func (u *upkeep) record(last updateCheck) {
 	u.file.save(last)
 }
 
-func (c *Core) offer(p packages.Installed) (management.PackageUpdate, bool) {
-	if p.Pinned || c.upkeep == nil {
-		return management.PackageUpdate{}, false
+func stillOffered(p packages.Installed, o offer) bool {
+	rejected := p.RolledBack != nil && p.RolledBack.From == o.Version
+	return !p.Pinned && o.Installed == p.Version && !rejected
+}
+
+func (c *Core) offer(p packages.Installed) (offer, bool) {
+	if c.upkeep == nil {
+		return offer{}, false
 	}
 	c.upkeep.mu.Lock()
 	o, ok := c.upkeep.last.Packages[p.ID]
 	c.upkeep.mu.Unlock()
-	rejected := p.RolledBack != nil && p.RolledBack.From == o.Version
-	return o, ok && o.Installed == p.Version && !rejected
+	return o, ok && stillOffered(p, o)
 }
 
 func (c *Core) offered(p packages.Installed) string {
@@ -88,7 +97,7 @@ func (c *Core) Updates() management.UpdatesReply {
 	}
 	for _, p := range c.cur.Load().pkgs.Sorted() {
 		if o, ok := c.offer(p); ok {
-			reply.Updates = append(reply.Updates, o)
+			reply.Updates = append(reply.Updates, o.PackageUpdate)
 		}
 	}
 	return reply
@@ -109,6 +118,11 @@ func sourceKey(p packages.Installed) string {
 }
 
 func (c *Core) CheckUpdates(ctx context.Context) management.UpdatesReply {
+	_, reply := c.checkUpdates(ctx)
+	return reply
+}
+
+func (c *Core) checkUpdates(ctx context.Context) (updateCheck, management.UpdatesReply) {
 	c.upkeep.checking.Lock()
 	defer c.upkeep.checking.Unlock()
 	in := c.installer(c.Config())
@@ -134,7 +148,7 @@ func (c *Core) CheckUpdates(ctx context.Context) management.UpdatesReply {
 		indexes[key] = reads[i].ix
 	}
 	now := time.Now().UTC()
-	check := updateCheck{CheckedAt: &now, Packages: map[string]management.PackageUpdate{}}
+	check := updateCheck{CheckedAt: &now, Packages: map[string]offer{}}
 	for _, p := range c.cur.Load().pkgs.Sorted() {
 		src := p.From()
 		if !src.Updates() || p.Pinned {
@@ -154,12 +168,12 @@ func (c *Core) CheckUpdates(ctx context.Context) management.UpdatesReply {
 		if ix == nil {
 			continue
 		}
-		version, ok := in.Update(ix, p)
+		version, sha256, ok := in.Update(ix, p)
 		if !ok {
 			continue
 		}
 		tier, signer := ix.TierOf(p.ID)
-		check.Packages[p.ID] = management.PackageUpdate{ID: p.ID, Installed: p.Version, Version: version, Tier: tier, Signer: signer}
+		check.Packages[p.ID] = offer{PackageUpdate: management.PackageUpdate{ID: p.ID, Installed: p.Version, Version: version, Tier: tier, Signer: signer}, SHA256: sha256}
 	}
 	check.Errors = errs
 	c.upkeep.record(check)
@@ -168,7 +182,7 @@ func (c *Core) CheckUpdates(ctx context.Context) management.UpdatesReply {
 		log.Printf("package %s: %s is offered as an update of %s", o.ID, o.Version, o.Installed)
 	}
 	c.pokePackageEvents()
-	return reply
+	return check, reply
 }
 
 func sourceOf(p packages.Installed) packages.Source {
@@ -210,19 +224,47 @@ func autoUpdates(p packages.Installed, o management.PackageUpdate) bool {
 	return !p.Pinned && o.Installed == p.Version && p.Tier == packages.TierVerified && o.Tier == packages.TierVerified && p.Signer != "" && o.Signer == p.Signer
 }
 
-func (c *Core) autoUpdate(ctx context.Context) {
-	for _, p := range c.cur.Load().pkgs.Sorted() {
-		o, ok := c.offer(p)
-		if !ok || !autoUpdates(p, o) {
-			continue
-		}
-		v, err := c.InstallUpdate(ctx, p.ID, management.UpdateRequest{})
-		if err != nil {
-			log.Printf("error: updating package %s from %s to %s on its own: %v", p.ID, p.Version, o.Version, err)
-			continue
-		}
-		log.Printf("package %s updated on its own from %s to %s (verified by %s)", p.ID, p.Version, v.Version, o.Signer)
+func (c *Core) autoUpdateOn() bool {
+	cfg := c.Config()
+	return cfg != nil && cfg.Packages.UpdateCheck && cfg.Packages.AutoUpdate
+}
+
+func (c *Core) autoUpdate(ctx context.Context, check updateCheck) {
+	for _, id := range slices.Sorted(maps.Keys(check.Packages)) {
+		c.autoInstall(ctx, check.Packages[id])
 	}
+}
+
+func (c *Core) autoInstall(ctx context.Context, o offer) {
+	c.pkgOps.Lock()
+	defer c.pkgOps.Unlock()
+	p, ok := c.cur.Load().pkgs[o.ID]
+	if !ok || !stillOffered(p, o) || !autoUpdates(p, o.PackageUpdate) || !c.autoUpdateOn() {
+		return
+	}
+	fail := func(err error) {
+		log.Printf("error: updating package %s from %s to %s on its own: %v", p.ID, p.Version, o.Version, err)
+	}
+	staged, err := c.fetch(ctx, packages.Request{Source: sourceOf(p), Version: o.Version, ExpectSHA256: o.SHA256})
+	if err != nil {
+		fail(err)
+		return
+	}
+	if staged.Tier != packages.TierVerified || staged.Signer != p.Signer {
+		staged.Discard()
+		fail(fmt.Errorf("%w: the release is now %s by %q, not verified by %s as the installed version is, so it waits for a person", packages.ErrRefused, staged.Tier, staged.Signer, p.Signer))
+		return
+	}
+	if !c.autoUpdateOn() {
+		staged.Discard()
+		return
+	}
+	v, err := c.commit(staged, InstallRequest{})
+	if err != nil {
+		fail(err)
+		return
+	}
+	log.Printf("package %s updated on its own from %s to %s (verified by %s)", p.ID, p.Version, v.Version, v.Signer)
 }
 
 func (c *Core) checkWhenDue() {
@@ -233,10 +275,8 @@ func (c *Core) checkWhenDue() {
 	if last := c.upkeep.snapshot().CheckedAt; last != nil && time.Since(*last) < updateCheckEvery {
 		return
 	}
-	c.CheckUpdates(c.bgCtx)
-	if cfg := c.Config(); cfg != nil && cfg.Packages.AutoUpdate {
-		c.autoUpdate(c.bgCtx)
-	}
+	check, _ := c.checkUpdates(c.bgCtx)
+	c.autoUpdate(c.bgCtx, check)
 }
 
 func (c *Core) startUpkeep() {
