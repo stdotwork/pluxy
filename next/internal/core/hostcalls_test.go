@@ -632,3 +632,140 @@ func TestAPackageHearsAccountEventsWithoutAccountNames(t *testing.T) {
 		t.Errorf("unreadable data reached a package as %s", got.Data)
 	}
 }
+
+func TestHostQuotaRefreshReadsTheProviderNowAndRecordsTheReading(t *testing.T) {
+	r := startRulesCore(t)
+	c := r.core
+	sub := c.Events().Subscribe([]string{management.EventQuotaUpdated}, "")
+	defer sub.Close()
+	before := time.Now().UTC()
+	got := mustHost[protocol.QuotaReading](t, c, echoFakeID, protocol.HostQuotaRefresh, protocol.AccountRef{Account: "a"})
+	shown := r.account("a")
+	if got.Account != "a" || got.PublicID != shown.PublicID || got.Provider != echoFakeID || got.FetchedAt.Before(before) || got.Quota == nil ||
+		got.Quota.Plan != "fake" || len(got.Quota.Limits) != 1 || got.Quota.Limits[0].ID != "five_hour" || *got.Quota.Limits[0].UsedPercent != 42 {
+		t.Fatalf("quota.refresh = %+v", got)
+	}
+	updated, _ := awaitEvent[management.QuotaUpdated](t, sub, management.EventQuotaUpdated)
+	if updated.Account != "a" || !updated.FetchedAt.Equal(got.FetchedAt) {
+		t.Errorf("quota.updated = %+v, want the reading of a at %v", updated, got.FetchedAt)
+	}
+	held := mustHost[protocol.QuotaReadings](t, c, echoFakeID, protocol.HostQuotaGet, protocol.AccountRef{Account: "a"})
+	if len(held.Readings) != 1 || !held.Readings[0].FetchedAt.Equal(got.FetchedAt) {
+		t.Errorf("quota.get after quota.refresh = %+v, want the refreshed reading", held.Readings)
+	}
+
+	_, e := hostCall[protocol.QuotaReading](t, c, echoFakeID, protocol.HostQuotaRefresh, protocol.AccountRef{Account: "nope"})
+	wantCode(t, e, llm.CodeNotFound, "nope")
+	_, e = hostCall[protocol.QuotaReading](t, c, echoFakeID, protocol.HostQuotaRefresh, nil)
+	wantCode(t, e, llm.CodeInvalidRequest, "account is missing")
+}
+
+func TestHostQuotaRefreshOfAProviderWithoutQuotaIsUnsupported(t *testing.T) {
+	r := startEchoCore(t, func(doc map[string]any) {
+		manifest := doc["extension"].(map[string]any)["manifest"].(string)
+		if err := os.WriteFile(filepath.Join(filepath.Dir(manifest), noQuotaFile), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	})
+	_, e := hostCall[protocol.QuotaReading](t, r.core, echoFakeID, protocol.HostQuotaRefresh, protocol.AccountRef{Account: "a"})
+	wantCode(t, e, llm.CodeUnsupported, echoFakeID)
+}
+
+func TestHostAccountsModelsListsAnAccountsModelsAsTheManagementAPIDoes(t *testing.T) {
+	r := startRulesCore(t)
+	c := r.core
+	raw, e := c.calls.Call(context.Background(), echoFakeID, protocol.HostAccountsModels, json.RawMessage(`{"account":"a"}`))
+	if e != nil {
+		t.Fatal(e)
+	}
+	if strings.Contains(string(raw), "sk-fake-0123456789") {
+		t.Fatalf("accounts.models holds the credential: %s", raw)
+	}
+	if want := `{"models":[{"id":"m","names":["m"]},{"id":"limited","names":["limited"]}]}`; string(raw) != want {
+		t.Fatalf("accounts.models = %s, want %s", raw, want)
+	}
+	rec := manageCall(t, c.Management(), http.MethodGet, "/accounts/a/models", "")
+	var shown management.AccountModelsReply
+	if err := json.Unmarshal(rec.Body.Bytes(), &shown); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("GET /accounts/a/models: %d %s", rec.Code, rec.Body)
+	}
+	var got protocol.AccountModels
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Models) != len(shown.Models) {
+		t.Fatalf("accounts.models %+v, the management API %+v", got.Models, shown.Models)
+	}
+	for i, m := range shown.Models {
+		if !reflect.DeepEqual(got.Models[i], protocol.AccountModel{Model: m.Model, Names: m.Names, Excluded: m.Excluded}) {
+			t.Errorf("model %d: accounts.models %+v, the management API %+v", i, got.Models[i], m)
+		}
+	}
+
+	_, e = hostCall[protocol.AccountModels](t, c, echoFakeID, protocol.HostAccountsModels, protocol.AccountRef{Account: "nope"})
+	wantCode(t, e, llm.CodeNotFound, "nope")
+	_, e = hostCall[protocol.AccountModels](t, c, echoFakeID, protocol.HostAccountsModels, nil)
+	wantCode(t, e, llm.CodeInvalidRequest, "account is missing")
+}
+
+func nativeLines(t *testing.T, r *rulesCore) []llm.Native {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(r.dir, nativesLog))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []llm.Native
+	for line := range strings.Lines(string(b)) {
+		var n llm.Native
+		if err := json.Unmarshal([]byte(line), &n); err != nil {
+			t.Fatalf("%s: %v", line, err)
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
+func TestHostGenerateTakesARequestWithOnlyANativeBody(t *testing.T) {
+	r := startRulesCore(t)
+	c := r.core
+	body := `{"model":"m","max_tokens":16,"messages":[{"role":"user","content":"native hello"}]}`
+	call := protocol.GenerateCall{Request: llm.Request{Native: &llm.Native{Format: llm.FormatAnthropicMessages, Body: json.RawMessage(body),
+		Headers: map[string]string{"anthropic-beta": "warm-1"}}}}
+	got := mustHost[protocol.Generated](t, c, statePackage, protocol.HostGenerate, call)
+	if got.Account != "a" || got.Model != "m" || got.Text != "your key is "+repliedKey+" ok" {
+		t.Fatalf("generated %+v", got)
+	}
+	natives := nativeLines(t, r)
+	if len(natives) != 1 || string(natives[0].Body) != body || natives[0].Format != llm.FormatAnthropicMessages || natives[0].Headers["anthropic-beta"] != "warm-1" {
+		t.Fatalf("the provider got native %+v, want the body as sent, byte for byte, with its headers", natives)
+	}
+	if items := r.upstreamRequests(); len(items) != 1 || !strings.Contains(items[0], "native hello") {
+		t.Fatalf("the provider got items %q, want the body's message parsed", items)
+	}
+
+	call.Request.Model = "m"
+	call.Request.Native.Body = json.RawMessage(`{"model":"unserved","max_tokens":16,"messages":[{"role":"user","content":"native hello"}]}`)
+	if got := mustHost[protocol.Generated](t, c, statePackage, protocol.HostGenerate, call); got.Model != "m" {
+		t.Fatalf("generated %+v, want request.model m to win over the body's", got)
+	}
+	if natives := nativeLines(t, r); len(natives) != 2 || string(natives[1].Body) != `{"model":"m","max_tokens":16,"messages":[{"role":"user","content":"native hello"}]}` {
+		t.Fatalf("the provider got native %+v, want the body with request.model as its model", natives)
+	}
+
+	for _, tc := range []struct {
+		name     string
+		native   llm.Native
+		model    string
+		mentions string
+	}{
+		{"a body that does not parse", llm.Native{Format: llm.FormatAnthropicMessages, Body: json.RawMessage(`{"messages":[]}`)}, "", "request.native.body: model is required"},
+		{"a format core does not parse", llm.Native{Format: llm.FormatOpenAIResponsesCompact, Body: json.RawMessage(`{"model":"m","input":"hi"}`)}, "", "request.native.format must be"},
+		{"a Gemini body without request.model", llm.Native{Format: llm.FormatGeminiGenerate, Body: json.RawMessage(`{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`)}, "", "request.model is missing"},
+		{"a chat body with no messages", llm.Native{Format: llm.FormatOpenAIChat, Body: json.RawMessage(`{"model":"m","messages":[]}`)}, "", "request.native.body: messages must not be empty"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, e := hostCall[protocol.Generated](t, c, "coretest/"+strings.ReplaceAll(tc.name, " ", "-"), protocol.HostGenerate, protocol.GenerateCall{Request: llm.Request{Model: tc.model, Native: &tc.native}})
+			wantCode(t, e, llm.CodeInvalidRequest, tc.mentions)
+		})
+	}
+}

@@ -1,0 +1,17 @@
+{
+  "manifest_version": 2,
+  "id": "pluxy-test/reader",
+  "version": "0.1.0",
+  "title": "Test reader",
+  "summary": "Refreshes a quota, lists an account's models and sends a native request once it starts, for pluxy's tests.",
+  "protocol": [0],
+  "programs": {
+    "linux/amd64": "testreader",
+    "linux/arm64": "testreader",
+    "darwin/amd64": "testreader",
+    "darwin/arm64": "testreader",
+    "windows/amd64": "testreader.exe"
+  },
+  "permissions": ["quota.read", "accounts.read", "generate"],
+  "contributes": {"events": ["quota.updated"]}
+}

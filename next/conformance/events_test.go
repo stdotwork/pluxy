@@ -35,6 +35,13 @@ func serveFakeEvents() {
 			if flaw == "no-calls" || ev.Type != protocol.EventQuotaUpdated {
 				return
 			}
+			if flaw == "reads-0.45" {
+				var q protocol.QuotaReading
+				if json.Unmarshal(ev.Data, &q) == nil {
+					_, _ = sdk.HostFrom(ctx).RefreshQuota(ctx, q.Account)
+					_, _ = sdk.HostFrom(ctx).AccountModels(ctx, q.Account)
+				}
+			}
 			err := sdk.HostFrom(ctx).StatePut(ctx, "last", ev.ID)
 			var le *llm.Error
 			if flaw == "exits-on-denied" && errors.As(err, &le) && le.Code == protocol.CodePermissionDenied {
@@ -60,7 +67,7 @@ func fakeEventsManifest(t *testing.T, flaw string) string {
 		t.Fatal(err)
 	}
 	manifest := fmt.Sprintf(`{"manifest_version":2,"id":"test/listener","version":"0.1.0","title":"Fake listener","summary":"A listener for the conformance kit's tests.",
-		"protocol":[0],"programs":{%q:"ext.sh"},"permissions":["quota.read"],"contributes":{"events":["quota.updated"]}}`, runtime.GOOS+"/"+runtime.GOARCH)
+		"protocol":[0],"programs":{%q:"ext.sh"},"permissions":["quota.read","accounts.read"],"contributes":{"events":["quota.updated"]}}`, runtime.GOOS+"/"+runtime.GOARCH)
 	mpath := filepath.Join(dir, host.ManifestFile)
 	if err := os.WriteFile(mpath, []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
@@ -150,6 +157,22 @@ func TestFakeCoreAnswersStateFromItsStoreAndTheRestFromAnswer(t *testing.T) {
 	c.Deny(true)
 	if _, err := c.Call(context.Background(), "x/y", protocol.HostStateGet, json.RawMessage(`{"key":"a"}`)); err == nil || err.Code != protocol.CodePermissionDenied {
 		t.Errorf("a call while denying answered %v; want permission_denied", err)
+	}
+}
+
+func TestFakeCoreAnswersTheReadsOfProtocol45(t *testing.T) {
+	k := fakeEventsKit(t, "reads-0.45", false, protocol.HostQuotaRefresh, protocol.HostAccountsModels)
+	r := startEventRun(t, k)
+	if err := r.deliver(k.target.Events[0], wait); err != nil {
+		t.Fatal(err)
+	}
+	if errs := r.checkCalls(); len(errs) > 0 {
+		t.Fatal(errors.Join(errs...))
+	}
+	for _, method := range []string{protocol.HostQuotaRefresh, protocol.HostAccountsModels} {
+		if got := r.core.CallsOf(method); len(got) != 1 || string(got[0].Params) != `{"account":"alpha-1"}` {
+			t.Errorf("%s calls %+v; want one for alpha-1", method, got)
+		}
 	}
 }
 

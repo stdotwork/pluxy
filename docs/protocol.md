@@ -2000,9 +2000,11 @@ for its calls' results until core has started.
 | `state.list` | none | `prefix` (optional) | `keys`, sorted |
 | `accounts.list` | `accounts.read` | `provider` (optional, a package ID) | `accounts`: each with `id`, `public_id`, `label`, `provider`, `kind`, `state`, `until`, `reason`, `disabled` and `priority`, as `GET /accounts` shows them, and never a credential |
 | `quota.get` | `quota.read` | `account` (optional) | `readings`: the last quota reading core holds of each account (or the one), each with `account`, `public_id`, `label`, `provider`, `fetched_at` and `quota` as in [`quota`](#quota); core reads nothing new for the call |
+| `quota.refresh` | `quota.read` | `account` | Since 0.45. One reading, read from the account's provider for the call, with the fields of a reading of `quota.get` |
+| `accounts.models` | `accounts.read` | `account` | Since 0.45. `models`: the account's models as `GET /accounts/{id}/models` lists them, each with the provider's fields of a [model](#models) (`id` and those the provider gives), `names` (the names core serves it under) and `excluded` (true when the account's settings leave it out), and never a credential |
 | `usage.query` | `usage.read` | `since`, `until` (RFC 3339 times), `model`, `provider`, `account`, `key_id`, `failed`, `after` and `limit` (up to 1000, 100 when left out or 0), each optional | `events` (usage records, as `request.finished` carries them but without `account_name`, which can be an e-mail address), `next` and `more`, as `GET /usage/events` pages them |
 | `notify` | `notify` | `title` (one line, 1 to 120 characters), `body` (up to 1000 characters), `tone` (`info`, `good`, `warn` or `bad`; `info` when left out), `account` (optional, the account it is about) | `id` |
-| `generate` | `generate` | `request`, a [request](#the-request) in core's model; `account` (optional) to send it to that account only | `account`, `provider` and `model` that served it, `text` (the reply's text), `finish` (its finish reason) and `usage` |
+| `generate` | `generate` | `request`, a [request](#the-request) in core's model, or since 0.45 one with only a native body (below); `account` (optional) to send it to that account only | `account`, `provider` and `model` that served it, `text` (the reply's text), `finish` (its finish reason) and `usage` |
 | `routing.reset` | `routing.write` | `account` | `cleared`: how many cooldowns core lifted |
 | `events.emit` | none | `event` (1 to 64 characters from `a-z`, `0-9`, `_` and `-`, starting with a letter), `data` (any JSON, up to 64 KiB) | nothing (`{}`) |
 
@@ -2016,6 +2018,20 @@ for its calls' results until core has started.
   only the named one, with retries and cooldowns as usual; it is not streamed to the program, and a
   failure comes back as the request's own error (such as `quota`). Its usage record names the
   package in `package`.
+- **`generate` with a native body**: since 0.45 `request.items` may be empty when `request.native`
+  holds a client body in `openai.chat`, `openai.responses`, `anthropic.messages` or
+  `gemini.generate_content`. Core parses `native.body` as it parses a client's request in that
+  format: `model`, `stream`, `items`, `tools`, `options` and `origin` come from the body (for
+  `gemini.generate_content`, whose body holds neither, `model` and `stream` come from the request,
+  and `model` is required). It keeps `native` with its `headers`, so a provider that speaks the
+  format sends the body upstream unchanged ([native-only calls](#native-only-calls) apply as to a
+  client's request). A `request.model` given with the body wins over the body's, as the model of a
+  client's request does: core routes by it and puts it in the body's `model`. A body that does not
+  parse fails with `invalid_request` and the parser's message.
+- **`quota.refresh`** reads the account's quota as `GET /accounts/{id}/quota` does: core starts
+  the account's provider when it is not running, waits at most 30 seconds for the reading, records
+  it for routing and publishes it as `quota.updated`. The provider's own error comes back as it is;
+  an account whose provider reads no quota fails with `unsupported`.
 - **`routing.reset`** lifts an account's cooldowns, as `pluxy account clear` does. It does not
   turn on an account a person turned off, nor one its provider closed.
 - **`events.emit`** publishes `ext.<package>.<event>` with the package's ID, to listeners that list
@@ -2034,18 +2050,20 @@ Errors have the shape of an [error event's](#errors) `error`, with these codes:
 | `not_found` | The `account` names no account. |
 | `too_large` | A state value, the package's state, an event's data, or a call's params are over their limit. |
 | `rate_limit` | More calls than the method allows (below), counting the calls core refuses for their params' values or their account, or 16 calls waiting; `retry_after_ms` says when to try again when core knows. |
-| `unsupported` | Core does not know the method. |
+| `unsupported` | Core does not know the method, or, for `quota.refresh`, the account's provider reads no quota. |
 | `unavailable` | Core cannot answer now: usage statistics are off (`usage.query`), or the call passed its time limit before core started or answered. |
 | `internal` | Anything else. |
 
-`generate` also fails with the codes of a client request's errors.
+`generate` also fails with the codes of a client request's errors, and `quota.refresh` and
+`accounts.models` with those of the provider's.
 
 Each package may call each method this often, with bursts of the second number:
 
 | Methods | Calls per minute | Burst |
 | --- | --- | --- |
 | `state.*` | 6000 | 200 |
-| `accounts.list`, `quota.get`, `usage.query` | 600 | 20 |
+| `accounts.list`, `accounts.models`, `quota.get`, `usage.query` | 600 | 20 |
+| `quota.refresh` | 60 | 10 |
 | `notify` | 10 | 10 |
 | `generate` | 30 | 5 |
 | `routing.reset` | 6 | 5 |

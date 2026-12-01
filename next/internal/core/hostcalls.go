@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,6 +27,7 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/management"
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/protocol/nativeonly"
 )
 
 const (
@@ -165,6 +167,10 @@ func (h *hostCalls) Call(ctx context.Context, pkg, method string, params json.Ra
 		result, e = h.accountsList(pkg, params)
 	case protocol.HostQuotaGet:
 		result, e = h.quotaGet(pkg, params)
+	case protocol.HostQuotaRefresh:
+		result, e = h.quotaRefresh(ctx, params)
+	case protocol.HostAccountsModels:
+		result, e = h.accountModels(ctx, params)
 	case protocol.HostUsageQuery:
 		result, e = h.usageQuery(pkg, params)
 	case protocol.HostNotify:
@@ -364,6 +370,63 @@ func (h *hostCalls) quotaGet(pkg string, params json.RawMessage) (any, *llm.Erro
 	return out, nil
 }
 
+func requiredAccount(params json.RawMessage) (string, *llm.Error) {
+	var p protocol.AccountRef
+	if e := decodeParams(params, &p); e != nil {
+		return "", e
+	}
+	if p.Account == "" {
+		return "", invalid("account is missing")
+	}
+	return p.Account, nil
+}
+
+func (h *hostCalls) quotaRefresh(ctx context.Context, params json.RawMessage) (any, *llm.Error) {
+	id, e := requiredAccount(params)
+	if e != nil {
+		return nil, e
+	}
+	v, ok := h.accountView(id)
+	if !ok {
+		return nil, notFound(id)
+	}
+	s, release := h.c.acquire()
+	defer release()
+	a, ok := h.c.account(s, id)
+	if !ok {
+		return nil, notFound(id)
+	}
+	reply, e := h.c.readQuota(ctx, s, a)
+	if e != nil {
+		return nil, route.Brief(e)
+	}
+	return protocol.QuotaReading{Account: v.ID, PublicID: v.PublicID, Label: v.Label, Provider: v.Extension, FetchedAt: reply.FetchedAt.UTC(), Quota: reply.Quota}, nil
+}
+
+func (h *hostCalls) accountModels(ctx context.Context, params json.RawMessage) (any, *llm.Error) {
+	id, e := requiredAccount(params)
+	if e != nil {
+		return nil, e
+	}
+	s, release := h.c.acquire()
+	defer release()
+	reply, err := h.c.accountModels(ctx, s, id)
+	var le *llm.Error
+	switch {
+	case errors.Is(err, errNoAccount):
+		return nil, notFound(id)
+	case errors.As(err, &le):
+		return nil, route.Brief(le)
+	case err != nil:
+		return nil, &llm.Error{Code: llm.CodeInternal, Message: err.Error()}
+	}
+	out := protocol.AccountModels{Models: make([]protocol.AccountModel, len(reply.Models))}
+	for i, m := range reply.Models {
+		out.Models[i] = protocol.AccountModel{Model: m.Model, Names: m.Names, Excluded: m.Excluded}
+	}
+	return out, nil
+}
+
 func (h *hostCalls) usageQuery(pkg string, params json.RawMessage) (any, *llm.Error) {
 	var p protocol.UsageQuery
 	if e := decodeParams(params, &p); e != nil {
@@ -486,6 +549,12 @@ func (h *hostCalls) generate(ctx context.Context, pkg string, params json.RawMes
 		return nil, e
 	}
 	req := p.Request
+	if len(req.Items) == 0 && req.Native != nil {
+		var e *llm.Error
+		if req, e = nativeRequest(req); e != nil {
+			return nil, e
+		}
+	}
 	switch {
 	case strings.TrimSpace(req.Model) == "":
 		return nil, invalid("request.model is missing")
@@ -515,6 +584,31 @@ func (h *hostCalls) generate(ctx context.Context, pkg string, params json.RawMes
 		return nil, route.Brief(e)
 	}
 	return out, nil
+}
+
+func nativeRequest(req llm.Request) (llm.Request, *llm.Error) {
+	format := req.Native.Format
+	switch {
+	case !slices.Contains(nativeonly.Formats(), format):
+		return req, invalid("request.native.format must be %s for a request without items", strings.Join(nativeonly.Formats(), ", "))
+	case format == llm.FormatGeminiGenerate && strings.TrimSpace(req.Model) == "":
+		return req, invalid("request.model is missing: a %s body does not hold its model", format)
+	}
+	parsed, err := nativeonly.ParseBody(req)
+	if err != nil {
+		var le *llm.Error
+		if errors.As(err, &le) {
+			return req, invalid("request.native.body: %s", le.Message)
+		}
+		return req, invalid("request.native.body: %v", err)
+	}
+	parsed.Native.Headers = req.Native.Headers
+	parsed.Native.Parsed = parsed.Native.Body
+	if format != llm.FormatGeminiGenerate {
+		parsed = route.Renamed(parsed, strings.TrimSpace(req.Model))
+	}
+	parsed.DropPolicy = req.DropPolicy
+	return parsed, nil
 }
 
 type generation struct {
@@ -642,17 +736,19 @@ func (c *Core) Notifications() []management.Notification { return c.calls.notes.
 type hostRate struct{ perMinute, burst int }
 
 var hostRates = map[string]hostRate{
-	protocol.HostStateGet:     {6000, 200},
-	protocol.HostStatePut:     {6000, 200},
-	protocol.HostStateDelete:  {6000, 200},
-	protocol.HostStateList:    {6000, 200},
-	protocol.HostAccountsList: {600, 20},
-	protocol.HostQuotaGet:     {600, 20},
-	protocol.HostUsageQuery:   {600, 20},
-	protocol.HostNotify:       {10, 10},
-	protocol.HostGenerate:     {30, 5},
-	protocol.HostRoutingReset: {6, 5},
-	protocol.HostEventsEmit:   {3000, 100},
+	protocol.HostStateGet:       {6000, 200},
+	protocol.HostStatePut:       {6000, 200},
+	protocol.HostStateDelete:    {6000, 200},
+	protocol.HostStateList:      {6000, 200},
+	protocol.HostAccountsList:   {600, 20},
+	protocol.HostQuotaGet:       {600, 20},
+	protocol.HostUsageQuery:     {600, 20},
+	protocol.HostNotify:         {10, 10},
+	protocol.HostGenerate:       {30, 5},
+	protocol.HostRoutingReset:   {6, 5},
+	protocol.HostEventsEmit:     {3000, 100},
+	protocol.HostQuotaRefresh:   {60, 10},
+	protocol.HostAccountsModels: {600, 20},
 }
 
 type limitKey struct{ pkg, method string }
