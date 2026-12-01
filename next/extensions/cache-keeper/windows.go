@@ -1,0 +1,341 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/stdotwork/pluxy/next/extensions/cache-keeper/windowstart"
+	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/protocol"
+)
+
+const (
+	windowPiece    = "window-starts"
+	windowTick     = time.Second
+	accountsEvery  = 30 * time.Second
+	startTimeout   = 2 * time.Minute
+	startPrompt    = "Hi"
+	startMaxTokens = 16
+	healthOK       = "ok"
+)
+
+type windowHost interface {
+	Accounts(ctx context.Context, provider string) ([]protocol.HostAccount, error)
+	RefreshQuota(ctx context.Context, account string) (protocol.QuotaReading, error)
+	AccountModels(ctx context.Context, account string) ([]protocol.AccountModel, error)
+	Generate(ctx context.Context, c protocol.GenerateCall) (protocol.Generated, error)
+}
+
+type starter struct {
+	now     func() time.Time
+	planner *windowstart.Planner
+
+	mu       sync.Mutex
+	cfg      windowstart.Config
+	accounts []protocol.HostAccount
+	listed   time.Time
+	stale    bool
+}
+
+func newStarter(now func() time.Time) *starter {
+	return &starter{now: now, planner: windowstart.NewPlanner(), cfg: defaultSettings.windows}
+}
+
+func (s *starter) configure(c windowstart.Config) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cfg = c
+}
+
+func (s *starter) accountsChanged() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stale = true
+}
+
+func (s *starter) config() windowstart.Config {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cfg
+}
+
+func (s *starter) run(ctx context.Context, h windowHost) {
+	t := time.NewTicker(windowTick)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.round(ctx, h)
+		}
+	}
+}
+
+func (s *starter) round(ctx context.Context, h windowHost) {
+	cfg := s.config()
+	if !cfg.On() {
+		s.planner.Set(nil, nil, s.now())
+		return
+	}
+	if s.listDue(s.now()) && !s.list(ctx, h) {
+		return
+	}
+	s.planner.Set(&cfg, s.refs(), s.now())
+	if len(s.planner.Due(s.now())) == 0 {
+		return
+	}
+	if !s.list(ctx, h) {
+		return
+	}
+	s.planner.Set(&cfg, s.refs(), s.now())
+	for _, id := range s.planner.Due(s.now()) {
+		a, ok := s.account(id)
+		if !ok {
+			continue
+		}
+		if ctx.Err() != nil || !s.start(ctx, h, a) {
+			return
+		}
+	}
+}
+
+func (s *starter) listDue(now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.stale || s.listed.IsZero() || now.Sub(s.listed) >= accountsEvery
+}
+
+func (s *starter) list(ctx context.Context, h windowHost) bool {
+	accounts, err := h.Accounts(ctx, "")
+	if err != nil {
+		if ctx.Err() == nil {
+			logf("listing the accounts to start usage windows on: %v", err)
+		}
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.accounts, s.listed, s.stale = accounts, s.now(), false
+	return true
+}
+
+func (s *starter) refs() []windowstart.Ref {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var refs []windowstart.Ref
+	for _, a := range s.accounts {
+		if !a.Disabled {
+			refs = append(refs, windowstart.Ref{ID: a.ID, Extension: a.Provider})
+		}
+	}
+	return refs
+}
+
+func (s *starter) account(id string) (protocol.HostAccount, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, a := range s.accounts {
+		if a.ID == id || a.PublicID != "" && a.PublicID == id {
+			return a, true
+		}
+	}
+	return protocol.HostAccount{}, false
+}
+
+func (s *starter) start(ctx context.Context, h windowHost, a protocol.HostAccount) bool {
+	reading, err := h.RefreshQuota(ctx, a.ID)
+	now := s.now()
+	switch {
+	case ctx.Err() != nil:
+		return false
+	case hostCode(err) == llm.CodeUnsupported:
+		s.planner.NoReading(a.ID, errText(err))
+		return true
+	case hostCode(err) == llm.CodeRateLimit:
+		return false
+	case err != nil:
+		s.planner.ReadFailed(a.ID, errText(err), now)
+		return true
+	case reading.Quota == nil:
+		s.planner.ReadFailed(a.ID, "the provider gave no usage reading", now)
+		return true
+	}
+	health := windowstart.Health{OK: a.State == healthOK, Why: a.Reason}
+	if a.Until != nil {
+		health.Until = *a.Until
+	}
+	for _, f := range s.planner.Plan(a.ID, reading.Quota, health, now) {
+		if ctx.Err() != nil {
+			return false
+		}
+		model, fail := s.fire(ctx, h, a.ID, f)
+		s.planner.Done(a.ID, f.Window.ID, model, fail, s.now())
+	}
+	return true
+}
+
+func (s *starter) fire(ctx context.Context, h windowHost, account string, f windowstart.Fire) (string, *windowstart.Failure) {
+	ctx, cancel := context.WithTimeout(ctx, startTimeout)
+	defer cancel()
+	model := f.Model
+	if model == "" {
+		models, err := h.AccountModels(ctx, account)
+		if err != nil {
+			logf("account %s: window %s: its models cannot be listed: %s", account, f.Window.ID, errText(err))
+			return "", &windowstart.Failure{Message: "the account's models cannot be listed: " + errText(err)}
+		}
+		var ids []string
+		served := map[string]string{}
+		for _, m := range models {
+			if !m.Excluded {
+				ids = append(ids, m.ID)
+				served[m.ID] = servedName(m)
+			}
+		}
+		chosen := windowstart.ChooseModel(ids, f.Window.Models)
+		if chosen == "" {
+			logf("account %s: window %s: the account lists no model to start it with; set one in window_choices", account, f.Window.ID)
+			return "", &windowstart.Failure{Message: "the account lists no model to start the window with; set one in window_choices", Hard: true}
+		}
+		model = served[chosen]
+	}
+	maxTokens := startMaxTokens
+	req := llm.Request{Model: model, Items: []llm.Item{{Type: llm.ItemMessage, Role: llm.RoleUser,
+		Content: []llm.Part{{Type: llm.PartText, Text: startPrompt}}}}, Options: llm.Options{MaxOutputTokens: &maxTokens}}
+	if _, err := h.Generate(ctx, protocol.GenerateCall{Account: account, Request: req}); err != nil {
+		logf("account %s: window %s: the request with %s failed: %s", account, f.Window.ID, model, errText(err))
+		return model, &windowstart.Failure{Message: errText(err), Hard: hardFailure(err)}
+	}
+	logf("account %s: sent the request that starts window %s, with %s", account, f.Window.ID, model)
+	return model, nil
+}
+
+func servedName(m protocol.AccountModel) string {
+	if len(m.Names) == 0 || slices.Contains(m.Names, m.ID) {
+		return m.ID
+	}
+	return m.Names[0]
+}
+
+func hostCode(err error) string {
+	var le *llm.Error
+	if errors.As(err, &le) {
+		return le.Code
+	}
+	return ""
+}
+
+func errText(err error) string {
+	var le *llm.Error
+	if errors.As(err, &le) {
+		return le.Message
+	}
+	return err.Error()
+}
+
+func hardFailure(err error) bool {
+	switch hostCode(err) {
+	case llm.CodeAuth, llm.CodePermission, llm.CodeAccountClosed, llm.CodeNotFound, llm.CodeInvalidRequest, llm.CodeUnsupported, protocol.CodePermissionDenied:
+		return true
+	}
+	return false
+}
+
+func (s *starter) piece(account string) protocol.List {
+	now := s.now()
+	cfg := s.config()
+	one := func(title, detail, tone string) protocol.List {
+		return protocol.List{Items: []protocol.ListItem{{Title: title, Detail: clip(detail, protocol.MaxPieceDetail), Tone: tone}}}
+	}
+	if !cfg.On() {
+		return one("Starting usage windows is off", "Turn on \"Start usage windows early\" in this package's settings to start them.", protocol.ToneNeutral)
+	}
+	a, known := s.account(account)
+	switch {
+	case !known:
+		return one("Waiting for the account list", "The account is not in the list this package read last; it is read again within 30 seconds.", protocol.ToneNeutral)
+	case a.Disabled:
+		return one("The account is turned off", "No usage window is started on an account that is turned off.", protocol.ToneNeutral)
+	case !cfg.AccountOn(a.ID, a.Provider):
+		return one("Not in scope", "\"Providers and accounts to start windows for\" names neither this account nor its provider, so none of its windows is started early.", protocol.ToneNeutral)
+	}
+	v := s.planner.View(a.ID)
+	switch {
+	case v == nil || len(v.Windows) == 0 && v.Error == "" && !v.Read:
+		return one("Waiting for the first usage reading", "Its usage windows show here once this package has read the account's usage.", protocol.ToneNeutral)
+	case len(v.Windows) == 0 && v.Error != "":
+		return one("No usage reading", v.Error, protocol.ToneWarn)
+	case len(v.Windows) == 0 && cfg.Chosen:
+		return one("No usage window to start", "The account's last usage reading shows no usage window this package starts.", protocol.ToneNeutral)
+	case len(v.Windows) == 0:
+		return one("No 5-hour usage window", "The account's last usage reading shows no 5-hour window, so none is started early.", protocol.ToneNeutral)
+	}
+	items := make([]protocol.ListItem, 0, len(v.Windows))
+	for _, w := range v.Windows {
+		items = append(items, windowItem(w, now))
+	}
+	return protocol.List{Items: items}
+}
+
+func windowItem(w windowstart.WindowView, now time.Time) protocol.ListItem {
+	it := protocol.ListItem{Title: clip(cmp.Or(w.Label, w.ID), protocol.MaxPieceLabel)}
+	next := func(prefix, suffix string) string {
+		if w.Next == nil {
+			return ""
+		}
+		return prefix + clock(*w.Next, now) + suffix
+	}
+	var parts []string
+	switch w.State {
+	case windowstart.StateRunning:
+		it.Badge, it.Tone = "Running", protocol.ToneGood
+		parts = append(parts, next("next start ", ", once this window resets"))
+	case windowstart.StateWaiting:
+		it.Badge, it.Tone = "Waiting", protocol.ToneInfo
+		why := ""
+		if w.Why != "" {
+			why = ", waiting for " + w.Why
+		}
+		parts = append(parts, next("next start ", why))
+	case windowstart.StateStarting:
+		it.Badge, it.Tone = "Starting", protocol.ToneInfo
+		parts = append(parts, "the request that starts it is sent; the next usage reading shows whether it started")
+	case windowstart.StatePaused:
+		it.Badge, it.Tone = "Paused", protocol.ToneWarn
+		parts = append(parts, next("paused after failures until ", ", the next start of the hours"))
+	}
+	if w.Last != nil && w.Model != "" {
+		parts = append(parts, "last start "+clock(*w.Last, now)+" with "+w.Model)
+	}
+	if w.Error != "" {
+		parts = append(parts, "last error: "+w.Error)
+	}
+	it.Detail = clip(sentence(strings.Join(nonEmpty(parts), " · ")), protocol.MaxPieceDetail)
+	return it
+}
+
+func nonEmpty(parts []string) []string {
+	out := parts[:0]
+	for _, p := range parts {
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func sentence(s string) string {
+	r, n := utf8.DecodeRuneInString(s)
+	if n == 0 {
+		return s
+	}
+	return string(unicode.ToUpper(r)) + s[n:]
+}
