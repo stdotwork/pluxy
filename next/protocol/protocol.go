@@ -434,7 +434,7 @@ const MaxQuotaLimits = 1000
 
 // PlanTiers are the values of Quota.PlanTier, highest first: a subscription by its monthly price
 // in US dollars, "api" for pay-per-use keys, and "free".
-var PlanTiers = []string{"500", "200", "api", "100", "80", "50", "30", "10", "3", "free"}
+var PlanTiers = []string{"500", "200", "api", "100", "80", "50", "30", "20", "10", "3", "free"}
 
 // Every amount is optional: a provider reports a share used, amounts, or both.
 type QuotaLimit struct {
