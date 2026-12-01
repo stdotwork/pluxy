@@ -495,28 +495,43 @@ func (e *Extension) describe(deadline time.Time) error {
 }
 
 func (e *Extension) describeCall(deadline time.Time) error {
+	info, err := e.askDescribe(deadline)
+	if err != nil {
+		return err
+	}
+	e.info = info
+	return nil
+}
+
+// Describe asks the program to describe itself again, as the check at start does, and returns
+// what it answers without replacing what core holds. The conformance kit uses it to see that a
+// program still answers.
+func (e *Extension) Describe(timeout time.Duration) (protocol.Info, error) {
+	return e.askDescribe(time.Now().Add(timeout))
+}
+
+func (e *Extension) askDescribe(deadline time.Time) (protocol.Info, error) {
 	d := net.Dialer{Deadline: deadline}
 	conn, err := d.Dial("unix", e.socket)
 	if err != nil {
-		return fmt.Errorf("extension %s: describe: %w", e.manifest.ID, err)
+		return protocol.Info{}, fmt.Errorf("extension %s: describe: %w", e.manifest.ID, err)
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(deadline)
 	if err := protocol.WriteFrame(conn, protocol.Call{Type: protocol.TypeCall, ID: e.nextID(), Op: protocol.OpDescribe}); err != nil {
-		return fmt.Errorf("extension %s: describe: %w", e.manifest.ID, err)
+		return protocol.Info{}, fmt.Errorf("extension %s: describe: %w", e.manifest.ID, err)
 	}
 	var reply protocol.Reply
 	if err := protocol.ReadFrame(conn, &reply); err != nil {
-		return fmt.Errorf("extension %s: describe: %w", e.manifest.ID, err)
+		return protocol.Info{}, fmt.Errorf("extension %s: describe: %w", e.manifest.ID, err)
 	}
 	if reply.Type != protocol.TypeDescribeResult || reply.Info == nil {
-		return fmt.Errorf("extension %s: describe returned %q", e.manifest.ID, reply.Type)
+		return protocol.Info{}, fmt.Errorf("extension %s: describe returned %q", e.manifest.ID, reply.Type)
 	}
 	if reply.Info.ID != e.manifest.ID {
-		return fmt.Errorf("extension %s describes itself as %q", e.manifest.ID, reply.Info.ID)
+		return protocol.Info{}, fmt.Errorf("extension %s describes itself as %q", e.manifest.ID, reply.Info.ID)
 	}
-	e.info = *reply.Info
-	return nil
+	return *reply.Info, nil
 }
 
 func (e *Extension) nextID() string {
