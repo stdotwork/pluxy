@@ -1885,7 +1885,7 @@ A program that lists `attach` is stopped for having no calls like any other (`id
 settings change while it is stopped does not start it: the next call starts it, and its `attach`
 holds the settings as they are then.
 
-Core never logs settings. It removes the values of `writeOnly` settings (every one is 8 bytes or longer, as a change must give at least that),
+Core never logs settings. It removes the values of `writeOnly` settings that are 8 bytes or longer (a change must give at least 8 bytes; a shorter value stored before that rule is not removed),
 and the secrets its rules find in settings by their names (as in an account's `settings`, see
 [Secrets](#secrets)), from the extension's stderr and stdout lines and from its replies to calls,
 also after a change replaced them. A call's replies, a session turn's and a login's are cleaned of
