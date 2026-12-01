@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -135,5 +136,119 @@ func TestMovedInFindsAMovedKeyInASettingsPatch(t *testing.T) {
 	}
 	if !slices.Contains(settingsMovedToPackages[0].settingNames(), "window_choices") {
 		t.Error("window_choices is not among the moved settings")
+	}
+}
+
+func keeperFolder(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", "extensions", "cache-keeper", "pluxy-extension.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	return programPackageWith(t, map[string]any{"id": settingsMovedToPackages[0].pkg, "title": "Keeper settings", "config": m["config"]})
+}
+
+type movingKeeper struct {
+	c    *Core
+	path string
+	pkg  string
+}
+
+func newMovingKeeper(t *testing.T, installed, enabled bool, stored map[string]any) movingKeeper {
+	t.Helper()
+	dir := t.TempDir()
+	c := trialCore(t, dir)
+	k := movingKeeper{c: c, path: filepath.Join(dir, "config.json"), pkg: settingsMovedToPackages[0].pkg}
+	if !installed {
+		return k
+	}
+	installFolder(t, c, keeperFolder(t), false)
+	if !enabled {
+		if _, err := c.SetEnabled(k.pkg, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(stored) > 0 {
+		values := extconfig.Values{}
+		for name, v := range stored {
+			values[name] = json.RawMessage(mustJSON(t, v))
+		}
+		if _, err := c.ChangeSettings(k.pkg, values); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return k
+}
+
+func (k movingKeeper) writeIgnition(t *testing.T, ignition any) {
+	t.Helper()
+	b, err := os.ReadFile(k.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["routing"] = map[string]any{"strategy": "fill-first", "ignition": ignition}
+	if err := os.WriteFile(k.path, []byte(mustJSON(t, doc)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (k movingKeeper) ignition(t *testing.T) (json.RawMessage, bool) {
+	t.Helper()
+	b, err := os.ReadFile(k.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return valueAt(b, []string{"routing", "ignition"})
+}
+
+func (k movingKeeper) settings(t *testing.T) extconfig.Values {
+	t.Helper()
+	s, err := k.c.settings.Load(k.pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s.Values
+}
+
+func TestAnOldIgnitionThatIsOffKeepsAnInstalledKeepersWindowsOff(t *testing.T) {
+	for name, tc := range map[string]struct {
+		installed bool
+		stored    map[string]any
+		want      string
+	}{
+		"installed, no window settings":  {installed: true, want: "false"},
+		"installed, start_windows set":   {installed: true, stored: map[string]any{"start_windows": true}, want: "true"},
+		"installed, other settings only": {installed: true, stored: map[string]any{"max_chats": 8}, want: "false"},
+		"not installed":                  {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			k := newMovingKeeper(t, tc.installed, true, tc.stored)
+			k.writeIgnition(t, map[string]any{"enabled": false, "start_hour": 6})
+			k.c.moveSettings(context.Background())
+			if raw, left := k.ignition(t); left {
+				t.Fatalf("routing.ignition stays in the config: %s", raw)
+			}
+			if !tc.installed {
+				if _, ok := k.c.cur.Load().pkgs[k.pkg]; ok {
+					t.Fatal("the move installed the package")
+				}
+				return
+			}
+			got := k.settings(t)
+			if string(got["start_windows"]) != tc.want {
+				t.Fatalf("start_windows = %s, want %s (settings %v)", got["start_windows"], tc.want, got)
+			}
+			if _, ok := got["start_hour"]; ok {
+				t.Fatalf("an old ignition that is off moved its hours: %v", got)
+			}
+		})
 	}
 }

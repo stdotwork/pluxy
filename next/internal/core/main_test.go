@@ -14,7 +14,7 @@ func TestMain(m *testing.M) {
 	case id == echoFakeID:
 		serveEchoFake()
 		return
-	case strings.HasPrefix(id, "coretest/"):
+	case strings.HasPrefix(id, "coretest/"), id == settingsMovedToPackages[0].pkg:
 		serveSettingsFake()
 		return
 	}

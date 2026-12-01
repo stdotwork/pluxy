@@ -45,7 +45,7 @@ Besides the providers, pluxy's bundled registry carries packages of its own, in
 | Package | What it adds | Setup offers it |
 | --- | --- | --- |
 | Secret guard (`pluxy/secret-guard`) | Rules that remove API keys and access tokens from requests before they leave the computer | no |
-| Keep the prompt cache warm (`pluxy/cache-keeper`) | A hook, a listener and a Home card that keep Claude chats' prompt cache from running out while you are away, and a program that starts accounts' 5-hour usage windows early, with a list on each account's page | yes |
+| Keep the prompt cache warm (`pluxy/cache-keeper`) | A hook, a listener and a Home card that keep Claude chats' prompt cache from running out while you are away, and a program that, once turned on in its settings, starts accounts' 5-hour usage windows early, with a list on each account's page | yes |
 
 Keep the prompt cache warm watches Claude requests (`anthropic.messages`) that mark their prompt
 cache with the 1-hour lifetime (`"cache_control": {"type": "ephemeral", "ttl": "1h"}`) and have
@@ -60,7 +60,7 @@ are kept in the program's memory only (`max_chats` of them at most), so a restar
 `keep_chats_warm` off keeps nothing. Its Home card, Chats kept warm, lists each chat by model with
 its account, last message and next warm-up, and never its prompt.
 
-The same package starts usage windows early. Once an account's 5-hour usage window resets, the
+With `start_windows` on, the same package starts usage windows early. Once an account's 5-hour usage window resets, the
 program sends one small request (the prompt `Hi`, at most 16 output tokens) through `generate`,
 pinned to that account, so the next window starts then instead of at the account's next real
 request. It reads the account's usage with `quota.refresh` and its state with `accounts.list`,
@@ -76,7 +76,7 @@ or why the account has none.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `start_windows` | `true` | Turns starting usage windows early on. |
+| `start_windows` | `false` | Turns starting usage windows early on. |
 | `start_hour`, `end_hour` | `7`, `22` | The hours, 0 to 23, between which windows are started. |
 | `end_grace_minutes` | `30` | Minutes after `end_hour` a window may still start, 0 to 1440. |
 | `grace_seconds` | `3` | Wait after a window resets before reading it and starting the next, 0 to 86400. |

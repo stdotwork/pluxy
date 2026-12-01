@@ -3,7 +3,7 @@
   "id": "pluxy/cache-keeper",
   "version": "0.1.0",
   "title": "Keep the prompt cache warm",
-  "summary": "Keeps your Claude chats' prompt cache from running out while you step away, so the next message costs less, and starts your accounts' 5-hour usage windows early, as soon as each resets within the hours you set.",
+  "summary": "Keeps your Claude chats' prompt cache from running out while you step away, so the next message costs less. Turned on in its settings, it also starts your accounts' 5-hour usage windows early, as soon as each resets within the hours you set.",
   "protocol": [
     0
   ],
@@ -54,7 +54,7 @@
         "start_windows": {
           "type": "boolean",
           "title": "Start usage windows early",
-          "default": true
+          "default": false
         },
         "start_hour": {
           "type": "integer",
