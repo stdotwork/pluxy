@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -22,6 +23,13 @@ const (
 	// TypeUIDataResult is the program's answer to a ui.data frame, with its ID and either Result
 	// (a PieceReply) or Error.
 	TypeUIDataResult = "ui.data.result"
+)
+
+// Limits of ui.data calls: core waits for at most MaxPieceCallsWaiting of a program's ui.data
+// calls at once, and for each call's answer at most PieceCallLimit.
+const (
+	MaxPieceCallsWaiting = 16
+	PieceCallLimit       = 10 * time.Second
 )
 
 // EventPiecesChanged says the pieces of some slots changed: data is PiecesChanged.
@@ -165,43 +173,36 @@ func CheckPiece(shape string, data json.RawMessage) error {
 	if len(data) > MaxPieceBytes {
 		return fmt.Errorf("the data is larger than %d KiB", MaxPieceBytes>>10)
 	}
-	var check func() error
 	switch shape {
 	case ShapeStat:
-		var v Stat
-		check = func() error { return decodePiece(data, &v, v.check) }
+		return decodePiece[Stat](data)
 	case ShapeMeters:
-		var v Meters
-		check = func() error { return decodePiece(data, &v, v.check) }
+		return decodePiece[Meters](data)
 	case ShapeList:
-		var v List
-		check = func() error { return decodePiece(data, &v, v.check) }
+		return decodePiece[List](data)
 	case ShapeChart:
-		var v Chart
-		check = func() error { return decodePiece(data, &v, v.check) }
+		return decodePiece[Chart](data)
 	case ShapeAnnotations:
-		var v Annotations
-		check = func() error { return decodePiece(data, &v, v.check) }
-	default:
-		return fmt.Errorf("%q is not a piece shape (%s)", shape, strings.Join(Shapes, ", "))
+		return decodePiece[Annotations](data)
 	}
-	return check()
+	return fmt.Errorf("%q is not a piece shape (%s)", shape, strings.Join(Shapes, ", "))
 }
 
-func decodePiece(data json.RawMessage, v any, check func() error) error {
+func decodePiece[T interface{ check() error }](data json.RawMessage) error {
 	trimmed := bytes.TrimSpace(data)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
 		return errors.New("the data is not a JSON object")
 	}
 	dec := json.NewDecoder(bytes.NewReader(trimmed))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
+	var v T
+	if err := dec.Decode(&v); err != nil {
 		return fmt.Errorf("the data does not fit the shape: %w", err)
 	}
 	if dec.More() {
 		return errors.New("the data has more after its JSON object")
 	}
-	return check()
+	return v.check()
 }
 
 func (s Stat) check() error {

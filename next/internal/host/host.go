@@ -49,6 +49,7 @@ type Options struct {
 	controlLimit  time.Duration
 	loginLimit    time.Duration
 	hostCallLimit time.Duration
+	uiDataLimit   time.Duration
 
 	beforeHandshakeWait func(deadline time.Time)
 	beforeProgramStart  func()

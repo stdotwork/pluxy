@@ -20,7 +20,9 @@ package and says what it adds. A package can add:
 - hooks: a program core calls at points in a request, to refuse it, change it or watch it
   ([Make a hooks package](#make-a-hooks-package));
 - a listener: a program that gets the events core publishes and calls core back, such as one that
-  warns when a limit runs low ([Make a listener package](#make-a-listener-package)).
+  warns when a limit runs low ([Make a listener package](#make-a-listener-package));
+- pieces: cards, meters, lists and charts on the panel's and the app's pages, with data from core
+  or from the package's program ([Add a piece](#add-a-piece)).
 
 One package can add several of these. A package that only adds themes or rules has no program, so
 installing it starts no process.
@@ -515,6 +517,48 @@ in `Calls`; that it keeps running through a burst of more events than the SDK qu
 type it did not list, and a `permission_denied` answer to every host call, and still handles the
 next event after each. The example's own tests use `conformance.Core` to start the real program,
 feed it readings and check the notifications it raises, across a restart.
+
+## Add a piece
+
+A piece is a small part of a page, such as a card on Home, that the panel and the app draw for your
+package with their own components and theme. You declare it in the manifest and say where its data
+comes from: core, for numbers core already has (your rules' and hooks' counts, quota), or your
+program. [`next/examples/pieces`](../next/examples/pieces) is a program with one card on Home:
+
+```json
+"contributes": {
+  "pieces_version": 0,
+  "pieces": [
+    {"slot": "home.card", "id": "draws", "title": "Card draws",
+     "summary": "How many times pluxy asked this program for the card's data.", "shape": "stat"}
+  ]
+}
+```
+
+- `slot` is where it goes (`home.card`, `account.detail`, `usage.chart`, `request.detail`,
+  `extension.detail`, `tools.connection` or `tray`), and `shape` how it is drawn (`stat`,
+  `meters`, `list`, `chart` or `annotations`).
+- With no `source`, the data comes from the program. A rules package with no program can show its
+  own counts instead, with `"source": "counter"` and a `counter` such as `rule_matches`.
+
+The program gives the data with `Pieces`, by the piece's `id`, in the declared shape:
+
+```go
+err := sdk.Serve(sdk.Extension{
+	ID:      os.Getenv(protocol.EnvExtensionID),
+	Version: "0.1.0",
+	Pieces: map[string]sdk.PieceHandler{
+		"draws": func(context.Context, *sdk.PieceCall) (protocol.PieceData, error) {
+			return draw(draws.Add(1)), nil
+		},
+	},
+})
+```
+
+Core asks when a page shows the piece, waits up to 10 seconds, and shows nothing of data that does
+not fit the shape. `conformance.Run` checks each piece the program gives:
+`conformance.Run(t, conformance.Target{Manifest: conformance.BuildExtension(t, "pluxy-extension.json", ".")})`.
+The slots, sources, shapes and their limits are in [protocol.md](protocol.md#ui-pieces).
 
 ## Develop a package
 

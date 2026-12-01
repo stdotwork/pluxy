@@ -3,7 +3,8 @@
 // Login and Refresh handlers if it signs in to accounts, a Session handler if it holds
 // sessions, a Models handler if it lists its accounts' models, a Quota handler if it reads their
 // quota, a Configure handler if it takes its package's settings, a Hooks map if it runs its
-// package's hooks, and calls Serve from main.
+// package's hooks, a Pieces map if it gives the data of its package's UI pieces, and calls Serve
+// from main.
 package sdk
 
 import (
@@ -195,10 +196,18 @@ type Extension struct {
 	// host calls work from then on. ctx ends when the attach connection closes, as it does when
 	// core stops the program or a new version replaces it. A panic is logged.
 	Attached func(ctx context.Context, h *Host)
+	// Pieces, when not empty, gives the data of the pieces the package's manifest declares in
+	// contributes.pieces with source program (protocol minor version 43), by their ids. Core asks
+	// for a piece's data with a ui.data frame on the attach connection, and the SDK runs its
+	// handler on a goroutine of its own, so several run at once and none stops the connection from
+	// reading. It answers with the data and the shape data.PieceShape() names; a piece not in
+	// Pieces is answered with code llm.CodeNotFound, and a handler that returns an error or panics
+	// with that error (an *llm.Error as it is, any other with code llm.CodeInternal and its text).
+	Pieces map[string]PieceHandler
 }
 
 func (ext Extension) attaches() bool {
-	return ext.Configure != nil || ext.Events != nil || ext.Attached != nil
+	return ext.Configure != nil || ext.Events != nil || ext.Attached != nil || len(ext.Pieces) > 0
 }
 
 func (ext Extension) operations() []string {

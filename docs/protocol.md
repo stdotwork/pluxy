@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.42
+# pluxy extension protocol, version 0.43
 
 This is the contract between the pluxy core and an extension program. Version 0 covers one kind
 of extension, a **provider**: a program that takes a model request from core, calls an upstream
@@ -97,7 +97,7 @@ from what it declares) and leaves out version 1's `app`, and adds:
 | `title`, `summary` | Required, as described above. |
 | `requires` | Optional: what the package needs of core. `core` is the oldest core version it runs on, as `1.2.3`; a core older than that refuses to install it (a build with no release version, such as a source build, does not check). Core refuses a `requires` key it does not know. |
 | `permissions` | Optional: what the package may read and do through [host calls](#host-calls) and [events](#events-and-host-calls), from `accounts.read`, `quota.read`, `usage.read`, `notify`, `generate` and `routing.write`. Core refuses any other name, shows them before an install, and refuses a call or an event the package did not list the permission for. |
-| `contributes` | What the package adds, by kind. Core refuses a key it does not know, so a misspelled or newer kind is never ignored: `contributes.strategies: this core does not know this kind of contribution (it reads: events, hooks, rules, themes)`. |
+| `contributes` | What the package adds, by kind. Core refuses a key it does not know, so a misspelled or newer kind is never ignored: `contributes.strategies: this core does not know this kind of contribution (it reads: events, hooks, pieces, rules, themes)`. |
 | `protocol`, `programs` | Optional in version 2: a package with neither runs no program and must contribute something. Such a package may not have `ui` or `config`, which need a program. |
 
 | Contribution | Kind | Meaning |
@@ -107,6 +107,8 @@ from what it declares) and leaves out version 1's `app`, and adds:
 | `rules_budget_ms` | | Since 0.40: the time a request may spend in the package's rules, 1 to 2000 milliseconds (50 when left out). Only with `rules`. |
 | `hooks` | `hook` | Since 0.41: at most 32 [hooks](#hooks), each an object, which the package's program runs. Needs `protocol` and `programs`. |
 | `events` | `listener` | Since 0.42: at most 32 [event types](#events-and-host-calls) the package's program is sent, each a string. Needs `protocol` and `programs`, and the permission each type needs. |
+| `pieces` | `piece` | Since 0.43: at most 32 [UI pieces](#ui-pieces), each an object. A piece whose data the package's program gives needs `protocol` and `programs`. |
+| `pieces_version` | | Since 0.43: the version of the pieces' format, `0`, the only one this core reads; core refuses a package that names another. Only with `pieces`. |
 
 A pattern uses Go's `path.Match` syntax on paths relative to the package folder, with `/` between
 folders; `*` does not cross a `/`. Each file it matches is one theme, named after the file without
@@ -251,6 +253,7 @@ that names them: `GET /packages` lists them for each package
 | `rules` | `contributes.rules` (version 2, since 0.40) | Nothing: core runs the [rules](#rules) itself |
 | `hook` | `contributes.hooks` (version 2, since 0.41) | The package's program, which core keeps running and sends [hook calls](#hook-connections); such a package is not a `provider` |
 | `listener` | `contributes.events` (version 2, since 0.42) | The package's program, which core keeps running and sends [events](#events-and-host-calls) over its attach connection; such a package is not a `provider` |
+| `piece` | `contributes.pieces` (version 2, since 0.43) | For a [piece](#ui-pieces) whose data core gives, nothing; for one whose data the program gives, the package's program, which core starts on the first [`ui.data`](#uidata) call and stops when it has had no call for a while; such a package is not a `provider` |
 
 The desktop app's tools (`"kind": "client"`, manifest version 1) are the app's, not core's: core
 refuses app-only packages. Two parts of a manifest belong to a package rather than to one kind: `config`, its settings, which
@@ -1805,7 +1808,8 @@ It holds all of the settings, as in `attach`, and has no reply. Core sends these
 and leaves out one that a newer one replaced before it was sent, so the last frame the extension
 has read always holds the current settings. An extension skips a frame whose `type` it does not
 know; core does the same with frames from the extension, and logs the first one.
-Since 0.42 the connection also carries [events and host calls](#events-and-host-calls).
+Since 0.42 the connection also carries [events and host calls](#events-and-host-calls), and since
+0.43 core's [`ui.data`](#uidata) calls for a piece's data.
 
 Core closes the connection when it stops the program, and when a new version takes the program's
 place (the old program finishes its running calls, as under [Shutdown](#shutdown), but gets no more
@@ -1840,8 +1844,8 @@ settings of the `attach` call and then of the `configure` frames, one at a time,
 It keeps reading the connection while `Configure` runs, and ends `Configure`'s context when the
 connection closes. An error from the first call is sent as the error event; an
 error from a later call is logged and closes the connection, so core restarts the program. The SDK
-also lists `attach` when `Events` or `Attached` is set ([below](#events-and-host-calls)); without
-`Configure` it answers `attach.ready` at once.
+also lists `attach` when `Events` or `Attached` is set ([below](#events-and-host-calls)), or
+`Pieces` ([UI pieces](#uidata)); without `Configure` it answers `attach.ready` at once.
 
 ## Events and host calls
 
@@ -1872,6 +1876,7 @@ A package lists the event types its program wants in `contributes.events`:
 | `config.changed` | A new config revision changes a part of the config | none |
 | `core.started` | Core starts, or reloads because a person asked it to | none |
 | `notification` | A package raises a [notification](#host-calls) | `accounts.read` (a notification may name an account) |
+| `pieces.changed` | The [pieces](#ui-pieces) in some slots change; `slots` lists those slots | none |
 | `ext.<package>.<event>` | A package emits one of its own events with `events.emit`, such as `ext.acme/quota-alerts.running_low` | none |
 
 The data of each type is the same as on the management event stream
@@ -1993,6 +1998,136 @@ In Go, `sdk.Extension.Events` receives the events, one at a time and in order, a
 make these calls; `sdk.HostFrom(ctx)` returns the same host inside `Configure`, `Events` and
 `Attached`. `conformance.Run` checks a program against a fake core, `conformance.Core`, that sends it events
 and answers its calls (`Target.Events`, `Target.Calls`).
+
+## UI pieces
+
+Since 0.43 a package can add pieces to the pages of the panel and the desktop app: a number, meters,
+a list, a chart or labelled values, which the UI draws with its own components and theme in named
+places on its pages, called slots. A piece declares its slot and the shape of its data, and its data
+comes from core or from the package's program. Core checks the data against the declared shape and
+its limits before the UI shows any of it, so a piece cannot break a page.
+
+### Declaring pieces
+
+A package lists its pieces in `contributes.pieces`:
+
+```json
+{
+  "manifest_version": 2,
+  "id": "acme/secret-guard",
+  "contributes": {
+    "rules": ["..."],
+    "pieces_version": 0,
+    "pieces": [
+      {"slot": "home.card", "id": "removed-today", "title": "Secret guard", "summary": "Keys and tokens removed from your requests today.",
+       "shape": "stat", "source": "counter", "counter": "rule_matches", "label": "keys removed today"}
+    ]
+  },
+  "...": "..."
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `slot` | Where the piece goes, from the [slots](#slots) below. |
+| `id` | 1 to 64 characters from `a-z`, `0-9`, `_` and `-`, starting with a letter or digit, unique in the package. |
+| `title` | One line of at most 80 characters. Required. |
+| `summary` | Optional: one line of at most 300 characters. |
+| `shape` | `stat`, `meters`, `list`, `chart` or `annotations` ([shapes](#shapes)). |
+| `source` | Where the data comes from: `program` (when left out), `counter`, `quota.account` or `quota.pool` ([sources](#sources)). |
+| `counter` | With source `counter` only, and required with it: which of the package's counters. |
+| `label` | With source `counter` only: the label core gives the counter's numbers, at most 80 characters (`today` when left out). |
+| `refresh_seconds` | How long core keeps the piece's data before it reads it again, 5 to 86400 (60 when left out). |
+
+Core refuses a package with more than 32 pieces, a field it does not know, two pieces with the same
+`id`, a piece whose fields do not fit the table above or its source's rules, and a
+`pieces_version` other than `0` or with no pieces.
+
+### Slots
+
+| Slot | Where | Params |
+| --- | --- | --- |
+| `home.card` | Home | none |
+| `account.detail` | One account's view | `account`: the account it shows |
+| `usage.chart` | Usage | none |
+| `request.detail` | One request's view | `request`: the request it shows |
+| `extension.detail` | The package's own view under Extensions | none |
+| `tools.connection` | Tools | none |
+| `tray` | The desktop app's tray menu | none |
+
+The params say which account or request a piece is shown for; a program gets them in
+[`ui.data`](#uidata).
+
+### Sources
+
+| Source | Shapes | Data |
+| --- | --- | --- |
+| `program` | any | The package's program answers a [`ui.data`](#uidata) call. Needs `protocol` and `programs`. |
+| `counter` | `stat`, `chart` | Core's count of what the package's own rules or hooks did: as a `stat`, today's count; as a `chart`, one point a day for the last 7 days. `counter` is `rule_matches` (rule matches) or `rule_refusals` (requests its rules refused), which need `contributes.rules`, or `hook_refusals` (requests its hooks refused), `hook_timeouts` (hook calls past their budget) or `hook_overloads` (hook calls that found no free connection), which need `contributes.hooks`. |
+| `quota.account` | `meters`, in `account.detail` only | The account's quota windows, from the last quota reading core holds. |
+| `quota.pool` | `meters` | The pooled quota totals across accounts. |
+
+A package with only core-sourced pieces runs no program for them.
+
+### Shapes
+
+A piece's data is one JSON object with the fields of its shape and no others, at most 256 KiB. Text
+is one line (no control characters). A `tone` is `neutral`, `good`, `warn`, `bad` or `info`;
+themes give tones their colours, and data never carries colours.
+
+| Shape | Fields |
+| --- | --- |
+| `stat` | One number: `value` (a number, 0 when left out), `label` (required, at most 80 characters), and optionally `unit` (at most 16), `delta` (a number, the change to show beside the value) and `tone`. |
+| `meters` | `items`: at most 200 bars that fill toward a limit, with the fields of a quota window. Each has `label` (required, at most 80 characters), and `used_percent` (0 to 100) or `used` (0 or more) with `limit` (above 0); `unit` (at most 16), `resets_at` (when it empties, in Unix seconds) and `tone` are optional. |
+| `list` | `items`: at most 200 entries, each with `title` (required, at most 80 characters), `detail` (at most 300), `badge` (at most 32), `tone` and `href`, a place in pluxy's UI starting with `#/`, at most 512 bytes with no spaces. |
+| `chart` | `kind` (`line`, `bar` or `area`), `unit` (at most 16 characters), and `series`: 1 to 4, each with `label` (required, at most 80) and `points`, at most 500 pairs `[t, v]` with `t` in whole Unix seconds and `v` a number. |
+| `annotations` | `items`: at most 200 labelled values about one thing, such as a request, each with `label` (required, at most 80 characters), `value` (required, at most 300) and `tone`. |
+
+### `ui.data`
+
+Core asks a program for the data of a piece it gives with a `ui.data` frame on its
+[attach connection](#the-attach-connection), carrying an `id` of core's, the piece, and the params
+of its slot (left out in a slot with none):
+
+```json
+{"type": "ui.data", "id": "c-14", "piece": "remaining", "params": {"account": "alpha-1"}}
+```
+
+The program answers each with one frame that repeats its `id`, holding either `result`, the piece's
+shape and data, or `error`, with the shape of an [error event's](#errors) `error`:
+
+```json
+{"type": "ui.data.result", "id": "c-14", "result": {"shape": "meters", "data": {"items": [{"label": "5-hour limit", "used_percent": 85, "resets_at": 1764590400}]}}}
+{"type": "ui.data.result", "id": "c-15", "error": {"code": "unavailable", "message": "the store is not open yet"}}
+```
+
+- Core sends `ui.data` only to a program that lists `attach` and reports `protocol_minor` 43 or
+  more, and only for a piece its manifest declares with source `program`. For any other program
+  the call fails in core with `unsupported`, saying the program does not serve piece data; for
+  any other piece, with `not_found`. A program answers `not_found` for a piece it does not have.
+- A stopped program is started for the call, as for any other, and is not stopped for having no
+  calls while one waits.
+- Answers may come in any order. Core waits at most 10 seconds for each and then fails the call
+  with `unavailable`; it keeps at most 16 `ui.data` calls waiting for one program, and fails
+  the next at once with `rate_limit` without sending it; when the connection closes, every waiting
+  call fails with `unavailable`. Core skips an answer whose `id` it is not waiting for (one it
+  never sent, one it already has, or one past its limit), noting the first in its log; such an
+  answer is not a crash.
+- A `result` that is not an object of `shape` and `data` fails the call with
+  `extension_protocol`. Core removes the secrets it holds for the program, as from a host call's
+  params, from the data and the error's message.
+- Core checks `shape` against the declared shape and the data against the [shapes](#shapes) and
+  their limits; it does not show data that fails.
+
+In Go, `sdk.Extension.Pieces` maps each piece's `id` to a handler that returns a
+`protocol.Stat`, `Meters`, `List`, `Chart` or `Annotations`; the SDK then lists `attach`, runs
+each call's handler on a goroutine of its own, fills in `shape`, answers `not_found` for a piece
+not in the map, and answers a handler's error or panic as an error (code `internal` unless it is an
+`*llm.Error`). `protocol.CheckPiece` checks data against a shape. `conformance.Run`'s `pieces`
+check asks the program for each piece the manifest says it gives, with the params of its slot, and
+checks each answer comes within the limit, in the declared shape, and passes `protocol.CheckPiece`,
+and that a piece the manifest does not declare is answered `not_found`.
+[`next/examples/pieces`](../next/examples/pieces) is a program with one `home.card` piece.
 
 ## Hook connections
 
@@ -2266,7 +2401,7 @@ extension below 0.23 gets no deadline: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.42. An extension reports the minor version it
+raise the minor version: this document is version 0.43. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while.
@@ -2316,4 +2451,5 @@ a new major version, and core keeps speaking old versions for a while.
 | 0.40 | An account [header](#headers) with an empty value, which removes that header; [rules](#rules) (`contributes.rules` and `contributes.rules_budget_ms`, kind `rules`), which core runs itself and which change no call. |
 | 0.41 | [Hooks](#hooks) (`contributes.hooks`, kind `hook`) and [hook connections](#hook-connections): the `hook` operation, the `hook.call` and `hook.result` frames, and raw frames. |
 | 0.42 | [Events and host calls](#events-and-host-calls): `contributes.events` (kind `listener`), the attach connection's `event`, `host` and `host.result` frames, and the permissions they check. |
+| 0.43 | [UI pieces](#ui-pieces): `contributes.pieces` and `contributes.pieces_version` (kind `piece`), the attach connection's `ui.data` and `ui.data.result` frames, and the `pieces.changed` event. |
 
