@@ -229,3 +229,28 @@ func TestAnExplicitModelGivenAsTheUpstreamIDIsSentAsTheNameCoreServes(t *testing
 		}
 	}
 }
+
+func TestAccountsCoreDoesNotRouteToAreLeftOut(t *testing.T) {
+	s, now := noonStarter(t, `{"start_windows":true}`)
+	core := &fakeCore{
+		accounts: []protocol.HostAccount{{ID: "c1", Provider: "pluxy/claude", State: "ok"},
+			{ID: "out", Provider: "pluxy/claude", State: "needs_login", Reason: "the provider refused the sign-in"},
+			{ID: "bad", Provider: "pluxy/claude", State: "broken", Reason: "its credential file cannot be read"}},
+		quota:  map[string]*protocol.Quota{"c1": fiveHourQuota(0, 0), "out": fiveHourQuota(0, 0), "bad": fiveHourQuota(0, 0)},
+		models: []protocol.AccountModel{{Model: protocol.Model{ID: "claude-haiku-5-5"}}},
+	}
+	for range 3 {
+		s.round(context.Background(), core)
+		*now = now.Add(10 * time.Minute)
+	}
+	if slices.Contains(core.refreshed, "out") || slices.Contains(core.refreshed, "bad") || len(core.calls) == 0 ||
+		slices.ContainsFunc(core.calls, func(c protocol.GenerateCall) bool { return c.Account != "c1" }) {
+		t.Fatalf("read %v, sent %+v; want only c1", core.refreshed, core.calls)
+	}
+	if items := s.piece("out").Items; len(items) != 1 || items[0].Title != "Not started: the account needs a new sign-in" || !strings.Contains(items[0].Detail, "the provider refused the sign-in") {
+		t.Fatalf("the piece for a signed-out account shows %+v", items)
+	}
+	if items := s.piece("bad").Items; len(items) != 1 || items[0].Title != "Not started: the account cannot be used" || !strings.Contains(items[0].Detail, "its credential file cannot be read") {
+		t.Fatalf("the piece for a broken account shows %+v", items)
+	}
+}
