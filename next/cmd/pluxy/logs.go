@@ -118,9 +118,6 @@ const (
 	csiKept
 )
 
-// csiAt reads a colour (ESC [ digits and ; m) or erase-line (ESC [ digits K) sequence at the start
-// of b, which starts with ESC: how many bytes it takes when csiKept, or csiPartial when b ends
-// before the sequence does.
 func csiAt(b []byte) (int, csiMatch) {
 	if len(b) < 2 {
 		return 0, csiPartial
