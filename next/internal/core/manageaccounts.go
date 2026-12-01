@@ -233,10 +233,11 @@ func (c *Core) accountQuota(ctx context.Context, s *snapshot, id string) (*manag
 		if err != nil {
 			return nil, err
 		}
+		asked := time.Now().UTC()
 		q, e := g.Quota(ctx, protocol.Account{ID: a.ID, Settings: a.Settings, Credential: cr, ProxyURL: a.ProxyURL, Headers: a.Headers})
 		if e == nil {
 			at := time.Now().UTC()
-			c.state.NoteQuota(a.ID, q, at)
+			c.state.NoteQuota(a.ID, q, asked, at)
 			c.publishQuota(a, at, q)
 			return &management.QuotaReply{FetchedAt: at, Quota: q}, nil
 		}

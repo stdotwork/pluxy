@@ -69,7 +69,7 @@ func TestLastErrorClearedBySuccess(t *testing.T) {
 	newer, _ := s.reserve(&a, "m", now)
 	s.failure(&a, "m", newer, &llm.Error{Code: llm.CodeRateLimit, Message: "slow down"}, now, 0)
 	s.end(&a, newer)
-	s.success(&a, "m", early)
+	s.success(&a, "m", early, time.Time{})
 	s.end(&a, early)
 	if rt := s.Runtime(a, now); rt.LastError == nil {
 		t.Fatal("an older success cleared the last error")
@@ -77,7 +77,7 @@ func TestLastErrorClearedBySuccess(t *testing.T) {
 	s.Reset(a, now)
 	s.failure(&a, "m", 0, &llm.Error{Code: llm.CodeRateLimit, Message: "slow down"}, now, 0)
 	late, _ := s.reserve(&a, "m", now.Add(time.Hour))
-	s.success(&a, "m", late)
+	s.success(&a, "m", late, time.Time{})
 	s.end(&a, late)
 	if rt := s.Runtime(a, now); rt.LastError != nil || len(rt.Cooldowns) != 0 {
 		t.Fatalf("a later success left %+v", rt)

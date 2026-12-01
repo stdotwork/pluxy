@@ -94,7 +94,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		return err
 	}
 	if failed(resp) {
-		e := statusError(resp, ur.model)
+		e := statusError(resp, ur.model, s.ModelLevelCooling)
 		resp.Body.Close()
 		if !foreignReasoning(e) || call.Request.DropPolicy == llm.DropReject {
 			return e
@@ -108,7 +108,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		}
 		if failed(resp) {
 			defer resp.Body.Close()
-			return statusError(resp, ur.model)
+			return statusError(resp, ur.model, s.ModelLevelCooling)
 		}
 	}
 	defer resp.Body.Close()
@@ -226,6 +226,7 @@ func (r renamer) Send(ev llm.Event) error {
 type eventSender interface{ Send(llm.Event) error }
 
 func relay(ctx context.Context, resp *http.Response, out eventSender, rep *repairs) error {
+	rep.limit = activeLimit(resp.Header)
 	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
 		raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 		if err != nil {
@@ -239,7 +240,7 @@ func relay(ctx context.Context, resp *http.Response, out eventSender, rep *repai
 			fmt.Fprintf(os.Stderr, "reply loss: %s %s (%s)\n", l.Kind, l.Path, l.Detail)
 		}
 		if err != nil {
-			return classify(err)
+			return classify(err, rep.model, rep.modelLevelCooling, rep.limit)
 		}
 		for _, ev := range events {
 			if err := out.Send(ev); err != nil {
@@ -263,7 +264,7 @@ func relay(ctx context.Context, resp *http.Response, out eventSender, rep *repai
 		case eof:
 			events, err = dec.Close()
 			if err != nil {
-				return classify(err)
+				return classify(err, rep.model, rep.modelLevelCooling, rep.limit)
 			}
 		case err != nil:
 			if ctx.Err() != nil {
@@ -277,7 +278,7 @@ func relay(ctx context.Context, resp *http.Response, out eventSender, rep *repai
 			}
 			events, err = dec.Decode(data)
 			if err != nil {
-				return classify(failedFirst(events, err))
+				return classify(failedFirst(events, err), rep.model, rep.modelLevelCooling, rep.limit)
 			}
 		}
 		for _, ev := range events {
@@ -300,10 +301,13 @@ func emptyIncomplete() *llm.Error {
 }
 
 type repairs struct {
-	done       map[int]json.RawMessage
-	produced   bool
-	keepOutput bool
-	req        *llm.Request
+	done              map[int]json.RawMessage
+	produced          bool
+	keepOutput        bool
+	req               *llm.Request
+	model             string
+	modelLevelCooling bool
+	limit             string
 }
 
 func newRepairs() *repairs { return &repairs{done: map[int]json.RawMessage{}} }
@@ -421,6 +425,7 @@ func errorObject(raw []byte) codexError {
 		Response *struct {
 			Error *codexError `json:"error"`
 		} `json:"response"`
+		Detail json.RawMessage `json:"detail"`
 	}
 	_ = json.Unmarshal(raw, &b)
 	switch {
@@ -429,10 +434,31 @@ func errorObject(raw []byte) codexError {
 	case b.Response != nil && b.Response.Error != nil:
 		return *b.Response.Error
 	}
-	return b.codexError
+	top := b.codexError
+	d := detailObject(b.Detail)
+	if top.Message == "" {
+		top.Message = d.Message
+	}
+	if top.Code == nil {
+		top.Code = d.Code
+	}
+	if top.Type == "" {
+		top.Type = d.Type
+	}
+	return top
 }
 
-func statusError(resp *http.Response, model string) *llm.Error {
+func detailObject(raw json.RawMessage) codexError {
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		return codexError{Message: text}
+	}
+	var obj codexError
+	_ = json.Unmarshal(raw, &obj)
+	return obj
+}
+
+func statusError(resp *http.Response, model string, modelLevelCooling bool) *llm.Error {
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	ce := errorObject(raw)
 	e := &llm.Error{
@@ -451,14 +477,24 @@ func statusError(resp *http.Response, model string) *llm.Error {
 		e.Raw = raw
 	}
 	switch s := resp.StatusCode; {
+	case cloudflareChallenge(s, resp.Header, raw):
+		e.Code, e.Scope, e.Retryable, e.Status = llm.CodeUnavailable, llm.ScopeCredential, true, http.StatusServiceUnavailable
+		e.Message = cloudflareChallengeMessage
 	case ce.Type == "usage_limit_reached":
+		limit := activeLimit(resp.Header)
 		e.Code, e.Scope, e.Retryable, e.Status = llm.CodeQuota, llm.ScopeCredential, true, http.StatusTooManyRequests
+		if model != "" && (modelLevelCooling || limit != sharedLimit) {
+			e.Scope = llm.ScopeModel
+		}
 		e.RetryAfterMS = resetMS(ce, resp.Header.Get("Retry-After"))
 		var windowReset int64
-		e.QuotaWindowMinutes, windowReset = exhaustedWindow(resp.Header, time.Now())
+		e.QuotaWindowMinutes, windowReset = exhaustedWindow(resp.Header, limitHeaderFamily(limit), time.Now())
 		if e.RetryAfterMS == 0 {
 			e.RetryAfterMS = windowReset
 		}
+	case e.ProviderCode == creditBalanceExhausted:
+		e.Code, e.Scope, e.Retryable = llm.CodeQuota, llm.ScopeCredential, true
+		e.RetryAfterMS = resetMS(ce, resp.Header.Get("Retry-After"))
 	case capacityRefusal(raw):
 		e.Code, e.Scope, e.Retryable, e.Status = llm.CodeRateLimit, llm.ScopeModel, true, http.StatusTooManyRequests
 		e.RetryAfterMS = sdk.RetryAfter(resp.Header.Get("Retry-After"), time.Now())
@@ -469,7 +505,7 @@ func statusError(resp *http.Response, model string) *llm.Error {
 		e.Code, e.Scope, e.Retryable = llm.CodeAccountClosed, llm.ScopeCredential, true
 	case s == http.StatusUnauthorized:
 		e.Code, e.Scope, e.Retryable = llm.CodeAuth, llm.ScopeCredential, true
-	case s == http.StatusForbidden:
+	case s == http.StatusForbidden || s == http.StatusPaymentRequired:
 		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeCredential, true
 	case s == http.StatusNotFound:
 		e.Code, e.Scope = llm.CodeNotFound, llm.ScopeModel
@@ -507,7 +543,7 @@ func failedFirst(events []llm.Event, err error) error {
 	return err
 }
 
-func classify(err error) error {
+func classify(err error, model string, modelLevelCooling bool, limit string) error {
 	var e *llm.Error
 	if !errors.As(err, &e) || len(e.Raw) == 0 {
 		return err
@@ -517,6 +553,12 @@ func classify(err error) error {
 	switch {
 	case ce.Type == "usage_limit_reached" || code == "usage_limit_reached":
 		e.Code, e.Scope, e.Status, e.Retryable = llm.CodeQuota, llm.ScopeCredential, http.StatusTooManyRequests, true
+		if model != "" && (modelLevelCooling || limit != "" && limit != sharedLimit) {
+			e.Scope = llm.ScopeModel
+		}
+		e.RetryAfterMS = resetMS(ce, "")
+	case code == creditBalanceExhausted:
+		e.Code, e.Scope, e.Retryable = llm.CodeQuota, llm.ScopeCredential, true
 		e.RetryAfterMS = resetMS(ce, "")
 	case code == "context_length_exceeded" || ce.Type == "context_length_exceeded":
 		e.Code, e.Scope, e.Status = llm.CodeInvalidRequest, llm.ScopeRequest, http.StatusBadRequest
@@ -591,7 +633,7 @@ func resetMS(ce codexError, retryAfterHeader string) int64 {
 	return sdk.RetryAfter(retryAfterHeader, time.Now())
 }
 
-func exhaustedWindow(h http.Header, now time.Time) (minutes, resetMS int64) {
+func exhaustedWindow(h http.Header, family string, now time.Time) (minutes, resetMS int64) {
 	num := func(name string) (float64, bool) {
 		v, err := strconv.ParseFloat(strings.TrimSpace(h.Get(name)), 64)
 		return v, err == nil
@@ -600,7 +642,7 @@ func exhaustedWindow(h http.Header, now time.Time) (minutes, resetMS int64) {
 	var best, bestReset float64
 	var explicit bool
 	for _, slot := range []string{"primary", "secondary"} {
-		prefix := "X-Codex-" + slot + "-"
+		prefix := family + "-" + slot + "-"
 		used, okUsed := num(prefix + "used-percent")
 		length, okLength := num(prefix + "window-minutes")
 		if !okUsed || used < 100 || !okLength || length <= 0 {
@@ -623,6 +665,43 @@ func exhaustedWindow(h http.Header, now time.Time) (minutes, resetMS int64) {
 		resetMS = int64((bestReset - at) * 1000)
 	}
 	return int64(best), resetMS
+}
+
+const (
+	creditBalanceExhausted     = "credit_balance_exhausted"
+	cloudflareChallengeMessage = "the provider's site answered with a Cloudflare challenge"
+	sharedLimit                = "codex"
+)
+
+func activeLimit(h http.Header) string {
+	limit := strings.ToLower(strings.TrimSpace(h.Get("X-Codex-Active-Limit")))
+	if limit == "" {
+		return sharedLimit
+	}
+	return limit
+}
+
+func limitHeaderFamily(limit string) string {
+	return "x-" + strings.ReplaceAll(limit, "_", "-")
+}
+
+func cloudflareChallenge(status int, h http.Header, body []byte) bool {
+	if status >= 500 {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(h.Get("Cf-Mitigated")), "challenge") {
+		return true
+	}
+	if json.Valid(body) {
+		return false
+	}
+	text := strings.ToLower(string(body))
+	for _, marker := range []string{"challenge-platform", "cf-mitigated", "cloudflare challenge"} {
+		if strings.Contains(text, marker) {
+			return true
+		}
+	}
+	return strings.Contains(text, "just a moment") && strings.Contains(text, "cloudflare")
 }
 
 func isAccountClosed(status int, ce codexError) bool {

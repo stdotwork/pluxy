@@ -186,7 +186,7 @@ func TestQuotaRefreshInterval(t *testing.T) {
 		t.Fatalf("quota_refresh_ms 0: %d readings, want none", len(rd3.calls))
 	}
 
-	h4 := newHarness(t, Config{}, accts("a")...)
+	h4 := newHarness(t, Config{Strategy: StrategyRoundRobin}, accts("a")...)
 	rd4 := &fakeReadings{}
 	h4.r.UseReadings(rd4)
 	h4.r.Refresh(context.Background())
