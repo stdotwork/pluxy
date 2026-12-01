@@ -562,8 +562,8 @@ func TestCLISetupNextStep(t *testing.T) {
 	lone.pools, pair.pools, mixed.pools = lonePool, pairPool, pairPool+","+keyPool
 	declined := state{firstRun: true, picks: `{"id":"pluxy/claude","kind":"provider","title":"Claude","summary":"Claude","installed":false,"suggested":false,"declined":true}`}
 	const (
-		secondLine  = "Next: pluxy account add pluxy/claude adds a second claude sign-in: pluxy then shares the work between them and moves on when one runs out.\n"
-		secondKey   = "Next: pluxy account add pluxy/codex adds a second codex API key: pluxy then shares the work between them and moves on when one runs out.\n"
+		secondLine  = "Also: pluxy account add pluxy/claude adds a second claude sign-in: pluxy then shares the work between them and moves on when one runs out.\n"
+		secondKey   = "Also: pluxy account add pluxy/codex adds a second codex API key: pluxy then shares the work between them and moves on when one runs out.\n"
 		applyLine   = "Next: pluxy setup apply --yes installs what core suggests (pluxy/claude).\n"
 		accountLine = "Next: add an account with pluxy account add pluxy/claude (pluxy account methods lists the ways to sign in).\n"
 		clientLine  = "Next: pluxy client show claude-code prints what to paste into Claude Code's config; then pluxy setup done ends first-run setup.\n"
@@ -586,9 +586,9 @@ func TestCLISetupNextStep(t *testing.T) {
 		{"two providers running, no account", state{firstRun: true, picks: fmt.Sprintf(claude, true, true), methods: fmt.Sprintf(method, "pluxy/claude") + "," + fmt.Sprintf(method, "pluxy/codex")},
 			"Next: add an account with pluxy account add <provider> (pluxy account methods lists the providers and their ways to sign in).\n"},
 		{"an account, a client to point at core", withAccount, clientLine},
-		{"an account alone in its pool", lone, secondLine},
+		{"an account alone in its pool", lone, clientLine + secondLine},
 		{"two accounts in the pool", pair, clientLine},
-		{"a pool of two beside a lone key pool", mixed, secondKey},
+		{"a pool of two beside a lone key pool", mixed, clientLine + secondKey},
 		{"a passed-over provider is not pushed", declined,
 			"Next: install a provider with pluxy setup apply --pick <id>, an ID from the picks pluxy setup lists.\n"},
 		{"an account, the found client configured", state{firstRun: true, clients: fmt.Sprintf(client, "configured") + "," + absent, picks: fmt.Sprintf(claude, true, true), accounts: account},

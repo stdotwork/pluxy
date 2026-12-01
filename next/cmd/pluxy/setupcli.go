@@ -320,6 +320,7 @@ func (x *invocation) nextStep(s management.Setup) {
 	if !s.FirstRun {
 		return
 	}
+	also := ""
 	line := func() string {
 		for _, im := range s.Found.Imports {
 			if im.Kind == "cliproxyapi" && im.Switched == nil && im.LastImport == nil {
@@ -338,7 +339,7 @@ func (x *invocation) nextStep(s management.Setup) {
 		}
 		if len(accounts) > 0 {
 			if p, ok := lonePool(s.Pools); ok {
-				return fmt.Sprintf("pluxy account add %s adds a second %s: pluxy then shares the work between them and moves on when one runs out.", p.Provider, poolWhat(p))
+				also = fmt.Sprintf("pluxy account add %s adds a second %s: pluxy then shares the work between them and moves on when one runs out.", p.Provider, poolWhat(p))
 			}
 			for _, c := range s.Found.Clients {
 				if c.Installed && c.State != "configured" && slices.Contains(core.ClientSnippetTools, c.ID) {
@@ -370,11 +371,14 @@ func (x *invocation) nextStep(s management.Setup) {
 		}
 		return "add an account with pluxy account add <provider> (pluxy account methods lists the providers and their ways to sign in)."
 	}()
-	if line != "" {
+	for _, l := range []struct{ head, text string }{{"Next", line}, {"Also", also}} {
+		if l.text == "" {
+			continue
+		}
 		if stderrIsTerminal(x.stderr) {
-			_ = writeEscaped(x.stderr, []byte("Next: "+line+"\n"))
+			_ = writeEscaped(x.stderr, []byte(l.head+": "+l.text+"\n"))
 		} else {
-			x.eprintf("Next: %s\n", line)
+			x.eprintf("%s: %s\n", l.head, l.text)
 		}
 	}
 }
