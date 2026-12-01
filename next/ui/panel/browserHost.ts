@@ -11,7 +11,7 @@ const PREFS = "pluxy.";
 const REPLACED_AGAIN = {
   code: "key_replaced",
   message:
-    "The key was replaced again, by another window or program, before this window could start using the new one, so that key no longer works. Sign in with the newest key: run pluxy key management --show-key on the computer pluxy runs on to see it.",
+    "The key was replaced again, by another window or program, before this window could start using the new one, so that key no longer works. Sign in again with the newest key.",
 };
 
 export function refusal(status: number, error?: { code: string; message: string }): string {
