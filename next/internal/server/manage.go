@@ -84,15 +84,17 @@ func setFields(v *AccountView, a route.Account, state *route.State, hold route.H
 }
 
 type Management struct {
-	mux      *http.ServeMux
-	cfg      func() *Config
-	creds    *cred.Manager
-	Check    func(id string) *AccountCheck
-	Ignition func(id string) *management.AccountIgnition
-	state    *route.State
-	lockout  *lockout
-	routes   []string
-	Redactor AccountRedactor
+	mux       *http.ServeMux
+	cfg       func() *Config
+	creds     *cred.Manager
+	Check     func(id string) *AccountCheck
+	Ignition  func(id string) *management.AccountIgnition
+	TurnedOff func(id string) bool
+	TurnOff   func(id string, off bool) error
+	state     *route.State
+	lockout   *lockout
+	routes    []string
+	Redactor  AccountRedactor
 }
 
 type AccountRedactor interface {
@@ -303,7 +305,11 @@ func (m *Management) configView(a route.Account) AccountView {
 	if a.Credential != nil {
 		v.Kind = a.Credential.Kind
 	}
-	setFields(&v, a, m.state, route.Hold{}, m.Redactor)
+	var hold route.Hold
+	if m.TurnedOff != nil && m.TurnedOff(a.ID) {
+		v.Disabled, hold.Disabled = true, true
+	}
+	setFields(&v, a, m.state, hold, m.Redactor)
 	v.Check = m.check(a.ID)
 	v.Ignition = m.ignition(a.ID)
 	return v
@@ -560,17 +566,7 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if cfgAcct, ok := m.configured(id); ok {
-		var disabled *bool
-		if len(req) == 1 {
-			if raw, has := req["disabled"]; has && json.Unmarshal(raw, &disabled) == nil && disabled != nil && !*disabled {
-				if m.state != nil {
-					m.state.Unban(id)
-				}
-				writeJSON(w, http.StatusOK, management.AccountReply{Account: m.configView(cfgAcct)})
-				return
-			}
-		}
-		m.stored(w, id)
+		m.patchConfigured(w, id, cfgAcct, req)
 		return
 	}
 	var disabled *bool
@@ -667,6 +663,25 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 		m.state.Unban(id)
 	}
 	writeJSON(w, http.StatusOK, management.AccountReply{Account: m.view(rec)})
+}
+
+func (m *Management) patchConfigured(w http.ResponseWriter, id string, a route.Account, req map[string]json.RawMessage) {
+	var disabled *bool
+	raw, has := req["disabled"]
+	if len(req) != 1 || !has || json.Unmarshal(raw, &disabled) != nil || disabled == nil || (*disabled && m.TurnOff == nil) {
+		m.stored(w, id)
+		return
+	}
+	if !*disabled && m.state != nil {
+		m.state.Unban(id)
+	}
+	if m.TurnOff != nil {
+		if err := m.TurnOff(id, *disabled); err != nil {
+			writeManagementError(w, http.StatusInternalServerError, "internal", fmt.Sprintf("account %q could not be changed: %v", id, err))
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, management.AccountReply{Account: m.configView(a)})
 }
 
 func (m *Management) restoreSettings(a *route.Account, sent json.RawMessage) error {

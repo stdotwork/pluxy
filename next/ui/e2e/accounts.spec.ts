@@ -54,7 +54,6 @@ for (const theme of ["default", "terminal"]) {
       await page.getByRole("checkbox", { name: `Select ${id}`, exact: true }).check();
     await expect(bar).toContainText("3 selected");
     await bar.getByRole("button", { name: "Turn off", exact: true }).click();
-    await expect(page.getByText("Skipped 1 account set in pluxy's settings file.")).toBeVisible();
     await expect
       .poll(async () =>
         (await listed())
@@ -62,15 +61,15 @@ for (const theme of ["default", "terminal"]) {
           .map((a) => a.id)
           .sort(),
       )
-      .toEqual(["bulk-01", "bulk-02"]);
+      .toEqual(["alpha-1", "bulk-01", "bulk-02"]);
     await bar.getByRole("button", { name: "Done", exact: true }).click();
     const off = page.getByRole("region", { name: "Turned off" });
-    await expect(off.locator('[data-part="account-row"]')).toHaveCount(2);
+    await expect(off.locator('[data-part="account-row"]')).toHaveCount(3);
     if (process.env.P2A_SHOTS)
       await page.screenshot({ path: `${process.env.P2A_SHOTS}/${theme}-list.png`, fullPage: true });
 
     await page.getByRole("button", { name: "Select", exact: true }).click();
-    for (const id of ["bulk-01", "bulk-02"])
+    for (const id of ["bulk-01", "bulk-02", "alpha-1"])
       await page.getByRole("checkbox", { name: `Select ${id}`, exact: true }).check();
     await bar.getByRole("button", { name: "Turn on", exact: true }).click();
     await expect.poll(async () => (await listed()).filter((a) => a.disabled).length).toBe(0);
@@ -78,7 +77,7 @@ for (const theme of ["default", "terminal"]) {
     for (const id of ["bulk-03", "alpha-2"])
       await page.getByRole("checkbox", { name: `Select ${id}`, exact: true }).check();
     await bar.getByRole("button", { name: "Remove…", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "Remove 4 accounts?" });
+    const dialog = page.getByRole("dialog", { name: "Remove 5 accounts?" });
     await expect(dialog).toContainText("pluxy deletes its saved sign-in. To use it again, add it again.");
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(dialog).toHaveCount(0);
@@ -90,7 +89,7 @@ for (const theme of ["default", "terminal"]) {
       .toEqual(
         ["alpha-1", "alpha-2", "local-1", ...["04", "05", "06", "07", "08"].map((n) => `bulk-${n}`)].sort(),
       );
-    await expect(page.getByText("Skipped 1 account set in pluxy's settings file.")).toBeVisible();
+    await expect(page.getByText("Skipped 2 accounts set in pluxy's settings file.")).toBeVisible();
     await bar.getByRole("button", { name: "Done", exact: true }).click();
     for (const n of ["04", "05", "06", "07", "08"])
       expect((await core.mgmt("DELETE", `/accounts/bulk-${n}`)).status).toBe(204);
