@@ -43,18 +43,18 @@ func TestWhyAccountChosen(t *testing.T) {
 			{req: plain, want: []chosen{{"low", WhyBackup}}},
 		}},
 		{"turns in one group", Config{}, accts("a", "b"), []run{
-			{req: plain, want: []chosen{{"a", StrategyRoundRobin}}},
-			{req: plain, want: []chosen{{"b", StrategyRoundRobin}}},
+			{req: plain, want: []chosen{{"a", DefaultStrategy}}},
+			{req: plain, want: []chosen{{"b", DefaultStrategy}}},
 		}},
 		{"the only one of its group left", Config{}, accts("a", "b"), []run{
 			{setup: func(h *harness) { h.on("a", rateLimited(time.Minute)) }, req: plain,
-				want: []chosen{{"a", StrategyRoundRobin}, {"b", WhyOnlyFree}}},
+				want: []chosen{{"a", DefaultStrategy}, {"b", WhyOnlyFree}}},
 		}},
 		{"fill first", Config{Strategy: StrategyFillFirst}, accts("a", "b"), []run{
 			{req: plain, want: []chosen{{"a", StrategyFillFirst}}},
 		}},
 		{"the conversation's account", Config{}, accts("a", "b"), []run{
-			{req: session, want: []chosen{{"a", StrategyRoundRobin}}},
+			{req: session, want: []chosen{{"a", DefaultStrategy}}},
 			{req: session, want: []chosen{{"a", WhySession}}},
 		}},
 		{"pinned", Config{}, accts("a", "b"), []run{

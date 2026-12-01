@@ -237,8 +237,10 @@ match.
   `Session-Id`, `X-Session-Id`, `X-Session-Affinity`, or the body's `prompt_cache_key`), per client
   key and model, for 1 hour after the last request. It is on by default in a JSON config.
 - Blocks on an account or model with more than 30 seconds left, and bans, are saved in
-  `state/routing.json` and read back at start; endpoint blocks are not saved. A ban ends only with a
-  new sign-in, removal or `pluxy account enable`.
+  `state/routing.json` and read back at start; endpoint blocks are not saved. A ban ends with a new
+  sign-in, removal or `pluxy account enable`, or when a scheduled check finds the account works
+  (`next/internal/route/bancheck.go`); a usage reading with room ends a quota block early
+  (`applyReading` in `next/internal/route/check.go`).
 - A failure before the reply starts moves to another account only when the extension marks it
   retry-safe. A 401 on a sign-in account first renews the credential and retries once. A prompt over
   the context window fails that request alone and blocks nothing.

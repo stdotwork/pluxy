@@ -54,6 +54,7 @@ type block struct {
 	check     time.Time
 	pass      bool
 	why       string
+	since     time.Time
 }
 
 func (b *block) live(now time.Time) bool { return b.until.After(now) && !b.pass }
@@ -99,6 +100,7 @@ type State struct {
 	rand        func() float64
 	checkEvery  time.Duration
 	bans        map[string]banState
+	banLevels   map[string]banLevel
 	unbannedSeq map[string]uint64
 	changes     chan struct{}
 	observer    atomic.Pointer[func()]
@@ -114,6 +116,10 @@ type banState struct {
 	mark   uint64
 	at     time.Time
 	reason *llm.Error
+	check  time.Time
+	level  int
+	pass   bool
+	probe  uint64
 }
 
 type seqHeap []uint64
@@ -196,7 +202,8 @@ func (s *State) maybeSweep(now time.Time) {
 func (s *State) reserve(a *Account, model string, now time.Time) (uint64, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, banned := s.bans[a.ID]; banned {
+	ban, banned := s.bans[a.ID]
+	if banned && !ban.pass {
 		return 0, false
 	}
 	s.maybeSweep(now)
@@ -223,6 +230,10 @@ func (s *State) reserve(a *Account, model string, now time.Time) (uint64, bool) 
 		}
 	}
 	s.seq++
+	if banned {
+		ban.pass, ban.probe = false, s.seq
+		s.bans[a.ID] = ban
+	}
 	s.active[a.ID]++
 	s.running[s.seq] = struct{}{}
 	heap.Push(&s.order, s.seq)
@@ -232,7 +243,7 @@ func (s *State) reserve(a *Account, model string, now time.Time) (uint64, bool) 
 func NewState() *State {
 	return &State{scopes: map[scopeKey]*scopeState{}, active: map[string]int{}, affinity: newAffinity(), rotation: newRotation(),
 		since: map[scopeKey]uint64{}, revs: map[string]uint64{}, last: map[string]lastFailure{}, running: map[uint64]struct{}{}, rand: rand.Float64,
-		bans: map[string]banState{}, unbannedSeq: map[string]uint64{}, usage: map[string]usageReading{},
+		bans: map[string]banState{}, banLevels: map[string]banLevel{}, unbannedSeq: map[string]uint64{}, usage: map[string]usageReading{},
 		quotas: map[string]QuotaReading{}, checkEvery: defaultCheckEvery, changes: make(chan struct{}, 1), wakes: make(chan struct{}, 1), pubKey: NewPublicKey()}
 }
 
@@ -278,8 +289,8 @@ func (s *State) RetainBans(known func(id string) bool) {
 func (s *State) IsBanned(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, ok := s.bans[id]
-	return ok
+	ban, ok := s.bans[id]
+	return ok && !ban.pass
 }
 
 func (s *State) banReason(id string) *llm.Error {
@@ -296,6 +307,7 @@ func (s *State) Unban(id string) bool {
 		return false
 	}
 	delete(s.bans, id)
+	delete(s.banLevels, id)
 	delete(s.last, id)
 	for k := range s.scopes {
 		if k.kind != scopeEndpoint && k.id == id {
@@ -502,7 +514,10 @@ func (s *State) failure(a *Account, model string, seq uint64, e *llm.Error, now 
 			s.mu.Unlock()
 			return
 		}
-		if _, banned := s.bans[a.ID]; banned {
+		if ban, banned := s.bans[a.ID]; banned {
+			if seq > 0 && ban.probe == seq {
+				s.rearmBan(a.ID, ban, ban.level+1, now)
+			}
 			s.mu.Unlock()
 			return
 		}
@@ -510,7 +525,8 @@ func (s *State) failure(a *Account, model string, seq uint64, e *llm.Error, now 
 		if why == "" {
 			why = "the provider closed or suspended the account"
 		}
-		s.bans[a.ID] = banState{why: why, mark: seq, at: now.UTC(), reason: e}
+		level := s.banLevelFor(a.ID, now)
+		s.bans[a.ID] = banState{why: why, mark: seq, at: now.UTC(), reason: e, level: level, check: now.Add(s.banCheckAfter(level))}
 		s.last[a.ID] = lastFailure{at: now, mark: seq, err: e}
 		for k := range s.scopes {
 			if k.kind != scopeEndpoint && k.id == a.ID {
@@ -550,7 +566,10 @@ func (s *State) failure(a *Account, model string, seq uint64, e *llm.Error, now 
 	if s.stale(key, a) || (seq > 0 && seq <= s.unbannedSeq[a.ID]) {
 		return
 	}
-	if _, banned := s.bans[a.ID]; banned {
+	if ban, banned := s.bans[a.ID]; banned {
+		if seq > 0 && ban.probe == seq {
+			s.rearmBan(a.ID, ban, ban.level, now)
+		}
 		return
 	}
 	st := s.scopes[key]
@@ -652,11 +671,14 @@ func (s *State) quotaLast(keys []scopeKey, now time.Time) (last block, ok bool) 
 	return last, !last.until.IsZero() && last.until.After(other)
 }
 
-func (s *State) success(a *Account, model string, seq uint64) {
+func (s *State) success(a *Account, model string, seq uint64, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, banned := s.bans[a.ID]; banned {
-		return
+	if ban, banned := s.bans[a.ID]; banned {
+		if seq == 0 || ban.probe != seq {
+			return
+		}
+		s.autoUnban(a.ID, ban, "a request it was let try succeeded", now)
 	}
 	if l, ok := s.last[a.ID]; ok && l.mark < seq && !s.stale(scopeKey{kind: scopeCredential, id: a.ID}, a) {
 		delete(s.last, a.ID)

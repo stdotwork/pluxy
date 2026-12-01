@@ -81,7 +81,7 @@ func TestExampleConfig(t *testing.T) {
 	equalJSON(t, r.Config, `{
 		"listen": ":8317",
 		"client_keys": ["your-api-key-1", "your-api-key-2", "your-api-key-3"],
-		"routing": {"request_retry": 3, "max_wait_ms": 30000, "session_affinity": {"enabled": false}, "quota_response_mode": "retryable"},
+		"routing": {"strategy": "round-robin", "request_retry": 3, "max_wait_ms": 30000, "session_affinity": {"enabled": false}, "quota_response_mode": "retryable"},
 		"usage": {"enabled": false}
 	}`)
 	if r.AuthDir != "~/.cli-proxy-api" {
@@ -472,7 +472,7 @@ func TestHashedManagementKey(t *testing.T) {
 
 func TestStrategyNames(t *testing.T) {
 	for in, want := range map[string]any{
-		"round-robin": nil, "fillfirst": "fill-first", "ff": "fill-first", "wrr": "weighted",
+		"round-robin": "round-robin", "fillfirst": "fill-first", "ff": "fill-first", "wrr": "weighted",
 		"weighted": "weighted", "least-active": "least-active", "soonest-reset": "soonest-reset", "nonsense": nil,
 	} {
 		r := translate(t, "routing: {strategy: "+in+"}")

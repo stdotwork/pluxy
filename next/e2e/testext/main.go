@@ -37,6 +37,11 @@ type settings struct {
 	HoldPrompt       string   `json:"hold_prompt"`
 	WindowStarts     bool     `json:"window_starts"`
 	Plan             string   `json:"plan"`
+	ModelWindow      *struct {
+		Models   []string `json:"models"`
+		ResetsAt int64    `json:"resets_at"`
+		Percent  float64  `json:"percent"`
+	} `json:"model_window"`
 }
 
 const (
@@ -501,6 +506,10 @@ func quota(_ context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	limits := []protocol.QuotaLimit{
 		{ID: "five_hour", Label: "5-hour limit", UsedPercent: pct(fiveHourUsed), ResetsAt: fiveHourReset, WindowSeconds: fiveHourWindowSec},
 		{ID: "weekly", Label: "Weekly limit", UsedPercent: pct(weeklyUsed), ResetsAt: weeklyReset, WindowSeconds: weeklyWindowSec},
+	}
+	if w := s.ModelWindow; w != nil {
+		limits = append(limits, protocol.QuotaLimit{ID: "model_weekly", Label: "Model weekly limit", UsedPercent: pct(w.Percent), ResetsAt: w.ResetsAt,
+			WindowSeconds: weeklyWindowSec, Models: w.Models})
 	}
 	if s.ManualResets != nil {
 		n := float64(*s.ManualResets)

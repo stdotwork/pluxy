@@ -218,6 +218,7 @@ func (r *Router) Plan(ctx context.Context, model string) Plan {
 	ordered := map[targetKey]bool{}
 	for i := range steps {
 		var cands []*Account
+		models := map[*Account]string{}
 		for _, t := range stepTargetsOf(capable, i) {
 			if ordered[t.key()] {
 				continue
@@ -225,8 +226,10 @@ func (r *Router) Plan(ctx context.Context, model string) Plan {
 			until, _, busy := r.state.availability(t.a, t.model, now)
 			if !r.state.IsBanned(t.a.ID) && until.IsZero() && !busy {
 				cands = append(cands, t.a)
+				models[t.a] = t.model
 			}
 		}
+		rank := r.state.ranker(models)
 		key := rotationKey(model, chain, i)
 		preview := r.picker.preview(key)
 		for len(cands) > 0 {
@@ -240,12 +243,12 @@ func (r *Router) Plan(ctx context.Context, model string) Plan {
 					best = append(best, a)
 				}
 			}
-			a := preview.pick(key, best, r.state.activeCount, r.state.rank, now)
+			a := preview.pick(key, best, r.state.activeCount, rank, now)
 			t := capable[slices.IndexFunc(capable, func(t target) bool { return t.step == i && t.a == a })]
 			ps := PlanStep{ID: a.ID, Step: number(t), Account: r.state.PublicID(a.ID), Provider: a.Extension, Model: t.model}
 			if r.picker.strategy == StrategySoonestReset {
-				rank := r.state.rank(a, now)
-				ps.Rank = &rank
+				known := rank(a, now)
+				ps.Rank = &known
 			}
 			p.Order = append(p.Order, ps)
 			ordered[t.key()] = true
