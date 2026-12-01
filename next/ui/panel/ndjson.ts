@@ -1,4 +1,4 @@
-export const MAX_NDJSON_LINE = 2 << 20;
+export const MAX_NDJSON_LINE = 1 << 20;
 
 export interface NdjsonParser {
   push(chunk: string): boolean;
