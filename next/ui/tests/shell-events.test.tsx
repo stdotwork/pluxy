@@ -5,7 +5,14 @@ import type { Host, Reply } from "../kit/host";
 import type { PrivacyState } from "../kit/privacy";
 import { type PageDef, Shell } from "../kit/shell";
 import type { ThemeState } from "../kit/theme/state";
-import { mountIn, restoreDom, settle } from "./fakeDom";
+import { type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
+
+function parts(root: FakeNode, name: string): FakeNode[] {
+  return [
+    ...(root.attributes?.some((a) => a.name === "data-part" && a.value === name) ? [root] : []),
+    ...root.childNodes.flatMap((child) => parts(child, name)),
+  ];
+}
 
 const originalLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
 
@@ -71,4 +78,67 @@ test("the shell reads the extensions' pages again when a package changes", async
   });
   await settle();
   expect(uiReads.length).toBe(before + 1);
+});
+
+test("a notification from core shows as a toast naming its package, and a malformed one shows nothing", async () => {
+  let deliver: ((e: CoreEvent) => void) | undefined;
+  const host: Host = {
+    call: async <T,>(_: string, path: string): Promise<Reply<T>> => {
+      if (path === "/setup") return { status: 200, body: { first_run: false } as T };
+      if (path === "/ui") return { status: 200, body: { extensions: [] } as T };
+      return { status: 200, body: {} as T };
+    },
+    events(_types, on) {
+      deliver = on;
+      return () => {
+        deliver = undefined;
+      };
+    },
+    signedIn: () => true,
+    signIn: async () => undefined,
+    signOut: () => {},
+    prefs: { get: () => null, set: () => {} },
+    features: new Set(),
+  };
+  const themes = {
+    resolved: { layout: { nav: "sidebar", tabs: "top" } },
+    connect: () => () => {},
+    subscribe: () => () => {},
+  } as unknown as ThemeState;
+  const privacy = { on: false, set: () => {}, subscribe: () => () => {} } as unknown as PrivacyState;
+  const pages: PageDef[] = [{ id: "status", dest: "home", title: "Home", render: () => <p>Home body</p> }];
+
+  const { root } = await mountIn(<Shell host={host} themes={themes} privacy={privacy} pages={pages} />);
+  await settle();
+  expect(deliver).toBeDefined();
+  await act(async () => {
+    deliver?.({ id: 1, type: "notification", at: "2026-12-01T10:00:00Z", data: { id: "n-1", title: "" } });
+  });
+  await settle();
+  expect(parts(root, "toast").length).toBe(0);
+
+  await act(async () => {
+    deliver?.({
+      id: 2,
+      type: "notification",
+      at: "2026-12-01T10:00:01Z",
+      data: {
+        id: "n-2",
+        package: "acme/quota-alerts",
+        package_title: "Quota alerts",
+        title: "Running low",
+        body: "alpha-1: 15% of the 5-hour limit left.",
+        tone: "warn",
+        at: "2026-12-01T10:00:01Z",
+      },
+    });
+  });
+  await settle();
+  const toasts = parts(root, "toast");
+  expect(toasts.length).toBe(1);
+  const toast = toasts[0];
+  expect(toast?.attributes.find((a) => a.name === "data-tone")?.value).toBe("warn");
+  expect(toast && parts(toast, "toast-source")[0]?.textContent).toBe("Quota alerts");
+  expect(toast?.textContent).toContain("Running low");
+  expect(toast?.textContent).toContain("alpha-1: 15% of the 5-hour limit left.");
 });

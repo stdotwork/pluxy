@@ -151,6 +151,10 @@
     --b-mark: var(--px-tone-good);
   }
 
+  .b-toast[data-tone="warn"] {
+    --b-mark: var(--px-tone-warn);
+  }
+
   .b-toast[data-tone="bad"] {
     --b-mark: var(--px-tone-bad);
   }
@@ -179,10 +183,17 @@
     min-width: 0;
   }
 
+  .b-toast-source,
   .b-toast-title,
   .b-toast-body {
     margin: 0;
     overflow-wrap: anywhere;
+  }
+
+  .b-toast-source {
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+    line-height: 1.35;
   }
 
   .b-toast-title {
