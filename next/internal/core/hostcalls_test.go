@@ -816,6 +816,7 @@ func TestAllowedNativeHeaders(t *testing.T) {
 		{"unit separator", map[string]string{"anthropic-beta": "a\x1fb"}, nil},
 		{"DEL", map[string]string{"anthropic-beta": "a\x7fb"}, nil},
 		{"two spellings", map[string]string{"anthropic-beta": "lower", "Anthropic-Beta": "upper", "ANTHROPIC-BETA": "caps"}, map[string]string{"anthropic-beta": "caps"}},
+		{"a name that only folds to an allowed one", map[string]string{"x-ſtainless-os": "linux"}, map[string]string{"x-stainless-os": "linux"}},
 		{"two spellings, the first with a control character", map[string]string{"ANTHROPIC-BETA": "caps\n", "anthropic-beta": "lower"}, map[string]string{"anthropic-beta": "lower"}},
 	}
 	for _, c := range cases {
