@@ -476,6 +476,7 @@ var commands = []command{
 				x.printf("%s removed\n", x.args[0])
 			})
 		}},
+	extSettingsCommand,
 	{words: "account methods", routes: []string{"GET /login-methods"}, summary: "how each running extension can add an account: its sign-in methods and what each asks for",
 		run: runAccountMethods},
 	{words: "account add", args: []string{"provider"}, routes: []string{"POST /accounts", "GET /logins/{id}", "POST /logins/{id}/input", "DELETE /logins/{id}"},
