@@ -150,6 +150,23 @@ type Target struct {
 	// attach check's close check waits for it while a drained extension still serves its calls,
 	// and is skipped without it.
 	Closed func(t *testing.T) bool
+	// Events are events of the types the manifest lists in contributes.events, for a package
+	// that listens (protocol minor version 42): one of each type is enough. The events check
+	// sends them to the program through a fake core, with ids and times of its own, as core
+	// does, and checks the program handles each, keeps working through a burst of more events than
+	// the SDK queues, an event of a type it does not list, and permission_denied answers to its
+	// host calls, and makes the calls in Calls. The check needs Events, and Handled or Calls.
+	Events []protocol.Event
+	// Handled returns the ids of the events the program has handled, as the fixture can read it.
+	// Without it the check sees an event handled when the program makes one of the calls in
+	// Calls after the event was sent.
+	Handled func(t *testing.T) []uint64
+	// Calls are the host methods the program calls on every event in Events (used when Handled
+	// is not set), and the calls the check expects to see from it while it handles them.
+	Calls []string
+	// Answer gives the results of the program's host calls besides state.*, which the fake core
+	// keeps itself. Without it every such call is answered with an empty object.
+	Answer func(method string, params json.RawMessage) (json.RawMessage, *llm.Error)
 }
 
 const wait = 10 * time.Second
@@ -196,6 +213,7 @@ func Run(t *testing.T, target Target) {
 	if !k.provider() {
 		t.Run("attach", k.attach)
 		t.Run("hooks", k.hooks)
+		t.Run("events", k.events)
 		return
 	}
 	t.Run("stream", func(t *testing.T) { k.text(t, true) })
@@ -225,6 +243,7 @@ func Run(t *testing.T, target Target) {
 	t.Run("alive", k.alive)
 	t.Run("attach", k.attach)
 	t.Run("hooks", k.hooks)
+	t.Run("events", k.events)
 }
 
 type kit struct {
@@ -243,7 +262,7 @@ func (k *kit) options(t *testing.T) host.Options {
 	}}
 }
 
-type logWriter struct{ t *testing.T }
+type logWriter struct{ t testing.TB }
 
 func (w logWriter) Write(p []byte) (int, error) {
 	w.t.Log(strings.TrimRight(string(p), "\n"))
