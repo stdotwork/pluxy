@@ -730,7 +730,7 @@
   }
 
   .home[data-empty] {
-    max-width: 40rem;
+    max-width: 48rem;
     padding-top: calc(var(--b-s) * 8);
   }
 
@@ -741,13 +741,19 @@
 
   .home-empty .b-empty {
     align-items: flex-start;
-    text-align: start;
+    max-width: 36rem;
+    margin: 0;
     padding: 0;
+    text-align: start;
+  }
+
+  .home-empty .b-empty-actions {
+    justify-content: flex-start;
   }
 
   .home-kinds {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
     gap: calc(var(--b-s) * 2);
     margin: 0;
     padding: 0;

@@ -219,6 +219,13 @@ function poolWindows(members: Member[], now: number): PoolWindow[] {
   }));
 }
 
+export function believableReset(l: QuotaLimit, now: number): number | undefined {
+  if (!l.resets_at) return undefined;
+  const at = l.resets_at * 1000;
+  const window = (l.window_seconds ?? 0) * 1000;
+  return window > 0 && at - now > window * 1.05 ? undefined : at;
+}
+
 function poolMember(m: Member, seconds: number, now: number): PoolMember {
   const limits = readLimits(m);
   const limit = limits.find((l) => l.window_seconds === seconds);
@@ -232,7 +239,7 @@ function poolMember(m: Member, seconds: number, now: number): PoolMember {
         label: windowLabel(l.window_seconds ?? 0, l),
         reading: {
           usedPercent: leftPercent(l) === undefined ? undefined : 100 - (leftPercent(l) ?? 0),
-          resetsAt: l.resets_at ? l.resets_at * 1000 : undefined,
+          resetsAt: believableReset(l, now),
           windowMs: (l.window_seconds ?? 0) * 1000,
         },
       }),
@@ -240,8 +247,11 @@ function poolMember(m: Member, seconds: number, now: number): PoolMember {
   };
   if (m.plan) member.plan = m.plan;
   if (left !== undefined) member.usedPercent = 100 - left;
-  if (limit?.resets_at && !out) member.resetsAt = limit.resets_at * 1000;
-  if (limit && !out) member.windowMs = seconds * 1000;
+  const resetsAt = limit && !out ? believableReset(limit, now) : undefined;
+  if (resetsAt !== undefined) {
+    member.resetsAt = resetsAt;
+    member.windowMs = seconds * 1000;
+  }
   if (out || (m.condition.group === "waiting" && left === undefined))
     member.note = conditionWord(m.condition);
   if (m.condition.group === "waiting" && left === undefined && m.condition.until && m.condition.until > now) {
