@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -85,6 +86,30 @@ func TestStartHashesAClearKey(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTheWatcherSettlesAfterTheKeyIsHashed(t *testing.T) {
+	c, path := safeCore(t, safeConfig)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go c.Watch(ctx, 5*time.Millisecond)
+	typed := `{"listen": "127.0.0.1:0", "client_keys": ["fake-client-key-1"], "management_key": "fake-typed-key"}`
+	writeTestFile(t, path, typed)
+	deadline := time.Now().Add(10 * time.Second)
+	for !keyWorks(c, "fake-typed-key") || !server.IsKeyHash(c.Config().ManagementKey) {
+		if time.Now().After(deadline) {
+			t.Fatal("the watcher did not load the typed key and hash it")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	hashedInPlace(t, path, typed, "fake-typed-key")
+	time.Sleep(100 * time.Millisecond)
+	settled := c.Status().Active.Revision
+	time.Sleep(300 * time.Millisecond)
+	if now := c.Status().Active.Revision; now != settled {
+		t.Errorf("the config kept being reloaded after the hash was written: revision %d, then %d", settled, now)
+	}
+	hashedInPlace(t, path, typed, "fake-typed-key")
 }
 
 func TestStartKeepsHashedCPAKey(t *testing.T) {
