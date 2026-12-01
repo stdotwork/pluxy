@@ -28,7 +28,7 @@ folder is named.
 | `next/conformance` | The extension conformance kit |
 | `next/corpus` | The differential test corpus ([design/corpus.md](design/corpus.md)) |
 | `next/e2e` | End-to-end tests that build and run core and extensions |
-| `next/examples` | Example extensions (`oauth`, `scripted`) |
+| `next/examples` | Example extensions (`oauth`, `scripted`, `quota-alerts`) |
 | `next/ui` | The UI kit (`next/ui/kit`) and the web panel build (`next/ui/panel`) |
 | `next/app` | The desktop app: the UI kit in a Tauri 2 window, with Rust in `next/app/src-tauri` |
 | `next/app-tools` | A separate cargo workspace of native programs the desktop app runs on demand |

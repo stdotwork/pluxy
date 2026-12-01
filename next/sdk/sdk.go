@@ -174,12 +174,31 @@ type Extension struct {
 	// reports its message and does not use the program. An error from a later call is logged, and
 	// closes the connection that carries the settings: core then restarts the program, which gets
 	// the settings again in its first call. ctx ends when that connection closes, as it does when
-	// core stops the program or a new version replaces it.
+	// core stops the program or a new version replaces it. HostFrom(ctx) returns the connection's
+	// Host; its calls fail with code unavailable in the first call, which runs before core has
+	// attach.ready.
 	Configure func(ctx context.Context, settings json.RawMessage) error
 	// Hooks, when not empty, runs the hooks the package's manifest declares in contributes.hooks
 	// (protocol minor version 41), by their ids. Core opens hook connections to the program and
 	// sends calls over them one at a time; a call for an id not in Hooks closes its connection.
 	Hooks map[string]HookHandler
+	// Events, when set, receives the events core publishes of the types the package lists in
+	// contributes.events (protocol minor version 42): one call at a time, in the order core sent
+	// them, on a goroutine of its own, so a handler that waits on a host call (HostFrom(ctx)) does
+	// not stop the attach connection from reading. At most 1024 events wait for the handler; core
+	// sends more only while the handler is slow, and the SDK drops those that do not fit and adds
+	// their number to the Lost of the next event it queues. ctx ends when the attach connection
+	// closes. A panic in the handler is logged, and the next event is delivered.
+	Events func(ctx context.Context, ev protocol.Event)
+	// Attached, when set, runs once, on a goroutine of its own, after the SDK has sent
+	// attach.ready (protocol minor version 42), for reads at startup and for background loops;
+	// host calls work from then on. ctx ends when the attach connection closes, as it does when
+	// core stops the program or a new version replaces it. A panic is logged.
+	Attached func(ctx context.Context, h *Host)
+}
+
+func (ext Extension) attaches() bool {
+	return ext.Configure != nil || ext.Events != nil || ext.Attached != nil
 }
 
 func (ext Extension) operations() []string {
@@ -208,7 +227,7 @@ func (ext Extension) operations() []string {
 	if ext.Endpoint != nil {
 		ops = append(ops, protocol.OpEndpoint)
 	}
-	if ext.Configure != nil {
+	if ext.attaches() {
 		ops = append(ops, protocol.OpAttach)
 	}
 	if len(ext.Hooks) > 0 {
