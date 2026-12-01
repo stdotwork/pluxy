@@ -1823,9 +1823,12 @@ and the secrets its rules find in settings by their names (as in an account's `s
 [Secrets](#secrets)), from the extension's stderr and stdout lines and from its replies to calls,
 also after a change replaced them. A call's replies, a session turn's and a login's are cleaned of
 every secret core has sent the program, also one sent while the call runs, from the moment core
-sends it: in events, error text and diagnostics, and in the pieces of a body passed through. A
-body piece that core has already sent on to the client before the change cannot be taken back, and
-the bytes core still held back of a secret cut across pieces go through the new secret's check.
+sends it, in the same places core cleans of an account's secrets (see [Secrets](#secrets)): the
+events' error text and upstream fields, a login's prompts, diagnostics, and the pieces of a body
+passed through. Generated text and tool names are the reply itself and are passed on as they are,
+as are a login grant's label and identity. A body piece that core has already sent on to the
+client before the change cannot be taken back, and the bytes core still held back of a secret cut
+across pieces go through the new secret's check.
 Still never write them in either.
 
 In Go, set `sdk.Extension.Configure`: the SDK then lists `attach`, calls `Configure` with the
