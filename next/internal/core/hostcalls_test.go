@@ -730,13 +730,13 @@ func TestHostGenerateTakesARequestWithOnlyANativeBody(t *testing.T) {
 	c := r.core
 	body := `{"model":"m","max_tokens":16,"messages":[{"role":"user","content":"native hello"}]}`
 	call := protocol.GenerateCall{Request: llm.Request{Native: &llm.Native{Format: llm.FormatAnthropicMessages, Body: json.RawMessage(body),
-		Headers: map[string]string{"anthropic-beta": "warm-1"}}}}
+		Headers: map[string]string{"Anthropic-Beta": "warm-1", "x-api-key": "sk-from-a-package", "authorization": "Bearer x"}}}}
 	got := mustHost[protocol.Generated](t, c, statePackage, protocol.HostGenerate, call)
 	if got.Account != "a" || got.Model != "m" || got.Text != "your key is "+repliedKey+" ok" {
 		t.Fatalf("generated %+v", got)
 	}
 	natives := nativeLines(t, r)
-	if len(natives) != 1 || string(natives[0].Body) != body || natives[0].Format != llm.FormatAnthropicMessages || natives[0].Headers["anthropic-beta"] != "warm-1" {
+	if len(natives) != 1 || string(natives[0].Body) != body || natives[0].Format != llm.FormatAnthropicMessages || natives[0].Headers["anthropic-beta"] != "warm-1" || len(natives[0].Headers) != 1 {
 		t.Fatalf("the provider got native %+v, want the body as sent, byte for byte, with its headers", natives)
 	}
 	if items := r.upstreamRequests(); len(items) != 1 || !strings.Contains(items[0], "native hello") {
