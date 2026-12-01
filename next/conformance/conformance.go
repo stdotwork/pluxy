@@ -1321,6 +1321,14 @@ func (k *kit) generatesAttached(t *testing.T, g *host.Managed) {
 		return
 	}
 	setup := k.target.Prepare(t, ScenarioText)
+	if host.ReadsOnlyQuota(g.Info()) {
+		ctx, cancel := context.WithTimeout(context.Background(), wait)
+		defer cancel()
+		if _, e := g.Quota(ctx, setup.Account); e != nil && (e.Code == "" || e.Message == "") {
+			t.Errorf("a quota read failed with an error without a code or message: %s", jsonString(e))
+		}
+		return
+	}
 	s := g.Generate(context.Background(), setup.Account, request(false))
 	defer s.Close()
 	evs := collect(t, s)
