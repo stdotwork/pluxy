@@ -284,3 +284,30 @@ func TestAPackagesStateIsNotReadWhileItCannotBeSetAside(t *testing.T) {
 		t.Fatal("the state of a removed package came back once it could be set aside")
 	}
 }
+
+func TestNothingFollowsTheStateFolderItselfBeingASymlink(t *testing.T) {
+	base := t.TempDir()
+	outside := filepath.Join(base, "outside")
+	keep := filepath.Join(outside, "acme", ".removed-victim", "keep")
+	if err := os.MkdirAll(filepath.Dir(keep), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keep, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(base, ".state")
+	if err := os.Symlink(outside, dir); err != nil {
+		t.Fatal(err)
+	}
+	s := New(dir, nil)
+	if err := s.Put("acme/a", "k", json.RawMessage(`true`)); err == nil {
+		t.Error("a put went through a symlinked state folder")
+	}
+	_ = s.Purge()
+	if _, err := os.Stat(keep); err != nil {
+		t.Errorf("purging reached a file outside the state folder: %v", err)
+	}
+	if entries, _ := os.ReadDir(outside); len(entries) != 1 {
+		t.Errorf("the folder outside holds %v, want only what was there", entries)
+	}
+}

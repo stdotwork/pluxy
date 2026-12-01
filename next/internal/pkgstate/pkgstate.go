@@ -90,7 +90,26 @@ func (s *Store) folder(pkg string) string {
 }
 
 func (s *Store) top(create bool) (*os.Root, error) {
-	return private.Dir{Path: s.dir, Redo: "the packages' state is lost"}.OpenRoot(create)
+	if link, err := os.Lstat(s.dir); err == nil && link.Mode().Type() != fs.ModeDir {
+		return nil, &os.PathError{Op: "open", Path: s.dir, Err: errNotFolder}
+	}
+	root, err := private.Dir{Path: s.dir, Redo: "the packages' state is lost"}.OpenRoot(create)
+	if err != nil {
+		return nil, err
+	}
+	link, err := os.Lstat(s.dir)
+	if err == nil {
+		var opened os.FileInfo
+		opened, err = root.Stat(".")
+		if err == nil && (link.Mode().Type() != fs.ModeDir || !os.SameFile(link, opened)) {
+			err = replaced(s.dir)
+		}
+	}
+	if err != nil {
+		root.Close()
+		return nil, err
+	}
+	return root, nil
 }
 
 func (s *Store) root(pkg string, create bool) (*os.Root, error) {

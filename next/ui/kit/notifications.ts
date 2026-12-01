@@ -57,6 +57,8 @@ export interface NotificationFeed {
   stop(): void;
 }
 
+export const REMEMBERED_NOTIFICATIONS = 1000;
+
 export function createNotificationFeed(options: {
   host: Host;
   show: (notification: CoreNotification) => void;
@@ -64,25 +66,50 @@ export function createNotificationFeed(options: {
   const shown = new Set<string>();
   let baseline = true;
   let live = true;
+  let reading = false;
+  let again = false;
 
   const key = (n: CoreNotification) => `${n.id}@${n.at}`;
+  const remember = (n: CoreNotification) => {
+    shown.add(key(n));
+    for (const old of shown) {
+      if (shown.size <= REMEMBERED_NOTIFICATIONS) break;
+      shown.delete(old);
+    }
+  };
   const showOnce = (n: CoreNotification) => {
     if (shown.has(key(n))) return;
-    shown.add(key(n));
+    remember(n);
     options.show(n);
   };
 
-  const catchUp = async () => {
+  const readOnce = async () => {
     const reply = await options.host.call<{ notifications?: unknown }>("GET", "/notifications");
     const kept = reply.body?.notifications;
     if (!live || reply.status !== 200 || !Array.isArray(kept)) return;
     const notifications = kept.flatMap((data) => parseNotification(data) ?? []);
     if (baseline) {
       baseline = false;
-      for (const n of notifications) shown.add(key(n));
+      for (const n of notifications) remember(n);
       return;
     }
     for (const n of notifications.reverse()) showOnce(n);
+  };
+
+  const catchUp = async () => {
+    if (reading) {
+      again = true;
+      return;
+    }
+    reading = true;
+    try {
+      do {
+        again = false;
+        await readOnce();
+      } while (again && live);
+    } finally {
+      reading = false;
+    }
   };
 
   return {

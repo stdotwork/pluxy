@@ -6,6 +6,7 @@ import {
   createNotificationFeed,
   notificationToast,
   parseNotification,
+  REMEMBERED_NOTIFICATIONS,
 } from "../kit/notifications";
 
 test("a notification event's data becomes a toast that names its package", () => {
@@ -128,6 +129,42 @@ test("a failed read, a malformed list or a stopped feed shows nothing, and a fai
   malformed.feed.handle({ kind: "resync" });
   await settled();
   expect([failed.shown, stopped.shown, malformed.shown]).toEqual([[], [], []]);
+});
+
+test("a resync during a read waits for it, so an older read cannot replay what the baseline holds", async () => {
+  const replies: Array<(kept: unknown[]) => void> = [];
+  const shown: string[] = [];
+  const host = {
+    call: <T>(): Promise<Reply<T>> =>
+      new Promise((resolve) => {
+        replies.push((kept) => resolve({ status: 200, body: { notifications: kept } as T }));
+      }),
+  } as unknown as Host;
+  const feed = createNotificationFeed({ host, show: (n: CoreNotification) => shown.push(n.title) });
+  feed.handle({ kind: "resync" });
+  feed.handle({ kind: "resync" });
+  expect(replies).toHaveLength(1);
+  replies[0]?.([raised(1, "2026-12-01T09:00:00Z", "Before sign-in")]);
+  await settled();
+  expect(replies).toHaveLength(2);
+  replies[1]?.([raised(2, "2026-12-01T10:01:00Z", "New")]);
+  await settled();
+  expect(shown).toEqual(["New"]);
+});
+
+test("the feed remembers a bounded number of notifications", async () => {
+  const kept: unknown[] = [];
+  const { feed, shown } = feedWith(() => kept);
+  feed.handle({ kind: "resync" });
+  await settled();
+  const first = raised(0, "2026-12-01T10:00:00Z", "First");
+  feed.handle({ kind: "event", event: { id: 0, type: "notification", at: first.at, data: first } });
+  for (let i = 1; i <= REMEMBERED_NOTIFICATIONS; i++) {
+    const n = raised(i, "2026-12-01T10:00:00Z");
+    feed.handle({ kind: "event", event: { id: i, type: "notification", at: n.at, data: n } });
+  }
+  feed.handle({ kind: "event", event: { id: 0, type: "notification", at: first.at, data: first } });
+  expect(shown.filter((t) => t === "First")).toHaveLength(2);
 });
 
 test("a toast body keeps its line breaks, and the toast stack scrolls instead of outgrowing the viewport", async () => {
