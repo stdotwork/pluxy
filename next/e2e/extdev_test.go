@@ -119,6 +119,7 @@ func TestExtDevReloadsOnlyTheFolderItWatches(t *testing.T) {
 	if err := os.WriteFile(src, []byte(edited), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	waitLine(t, errs, "building local/my-provider")
 	waitLine(t, errs, "reloaded local/my-provider 0.1.0")
 	if code, body := ask(t, base, "my-provider-model"); code != 200 || !strings.Contains(body, "Edited while it ran.") {
 		t.Fatalf("after the edit: %d %s", code, body)

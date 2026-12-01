@@ -29,7 +29,10 @@ import (
 //go:embed newpackage
 var newPackageFiles embed.FS
 
-const sdkModule = "github.com/stdotwork/pluxy/next"
+const (
+	sdkModule   = "github.com/stdotwork/pluxy/next"
+	goModuleDir = "gomodule"
+)
 
 type newKind struct {
 	name     string
@@ -47,6 +50,19 @@ var newKinds = []newKind{
 	{name: host.KindTheme, next: func(p newPackage) []string {
 		return []string{fmt.Sprintf("Then pluxy theme set %s/%s uses its theme.", p.ID, p.Theme)}
 	}},
+	{name: host.KindRules, next: func(p newPackage) []string {
+		return []string{
+			"Then send a request whose text holds -----BEGIN PRIVATE KEY-----: core refuses it with status 400.",
+			fmt.Sprintf("pluxy status lists each rule of %s with how often it ran and matched.", p.ID),
+		}
+	}},
+	{name: host.KindHook, goModule: true, next: func(p newPackage) []string {
+		return []string{
+			fmt.Sprintf("Then send a request whose last message holds the word %s: core refuses it with status 403.", p.Word),
+			fmt.Sprintf("pluxy status lists the hook of %s with its calls, refusals and timeouts.", p.ID),
+			"go test runs pluxy's conformance kit on it and tries the handler.",
+		}
+	}},
 }
 
 func newKindNames() []string {
@@ -59,7 +75,7 @@ func newKindNames() []string {
 
 type newPackage struct {
 	ID, Name, Title, Summary string
-	Model, Reply             string
+	Model, Reply, Word       string
 	Theme, ThemeID           string
 	Protocol                 int
 	Programs                 string
@@ -116,7 +132,7 @@ func runExtNew(x *invocation) error {
 			x.eprintf("pluxy: run go mod tidy in %s once Go can reach %s, or remove the folder and run pluxy ext new again with --sdk <pluxy's next folder>\n", dir, sdkModule)
 		}
 	}
-	x.printf("Next:\n  cd %s\n  pluxy ext dev .\n", quoteArg(dir))
+	x.printf("Next, with core running on this computer (pluxy serve starts it):\n  cd %s\n  pluxy ext dev .\n", quoteArg(dir))
 	for _, line := range kind.next(p) {
 		x.printf("%s\n", line)
 	}
@@ -131,7 +147,7 @@ func packageData(id string) newPackage {
 	}
 	title := strings.ToUpper(name[:1]) + strings.ReplaceAll(name[1:], "-", " ")
 	p := newPackage{ID: id, Name: name, Title: title, Theme: theme, ThemeID: publisher + "/" + theme,
-		Model: name + "-model", Reply: "Hello from " + id + ".", Protocol: protocol.Version, Module: id, GoVersion: goVersion()}
+		Model: name + "-model", Reply: "Hello from " + id + ".", Word: "stopword", Protocol: protocol.Version, Module: id, GoVersion: goVersion()}
 	p.Summary = fmt.Sprintf("Answers %s with a fixed reply.", p.Model)
 	programs := map[string]string{}
 	for _, platform := range append([]string{runtime.GOOS + "/" + runtime.GOARCH}, "linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64", "windows/amd64", "windows/arm64") {
@@ -194,7 +210,19 @@ func pseudoVersion(commit, date string) (string, bool) {
 }
 
 func writePackage(kind newKind, p newPackage, dir string) error {
-	root := path.Join("newpackage", kind.name)
+	roots := []string{kind.name}
+	if kind.goModule {
+		roots = append(roots, goModuleDir)
+	}
+	for _, root := range roots {
+		if err := writeTree(path.Join("newpackage", root), p, dir); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeTree(root string, p newPackage, dir string) error {
 	funcs := template.FuncMap{"json": func(s string) (string, error) {
 		b, err := json.Marshal(s)
 		return string(b), err
@@ -230,7 +258,7 @@ func writePackage(kind newKind, p newPackage, dir string) error {
 
 func tidy(ctx context.Context, dir string) error {
 	if _, err := exec.LookPath("go"); err != nil {
-		return errors.New("go is not on PATH, so the provider's go.sum was not written")
+		return errors.New("go is not on PATH, so the package's go.sum was not written")
 	}
 	cmd := exec.CommandContext(ctx, "go", "mod", "tidy")
 	cmd.Dir = dir
