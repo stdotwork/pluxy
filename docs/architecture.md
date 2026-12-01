@@ -42,13 +42,13 @@ Core is one Go process. Its packages under `next/internal/`:
 | `server` | Client API handlers (`server.go`, `responses_ws.go` for Responses over WebSocket), client key checks and lockout, config parsing (`config.go`), request logs, keep-alive, usage metering, the management HTTP routes (`manage.go`) |
 | `manage` | The management API's routes for core's state, packages, models and the event stream (`manage.go`, `events.go`), and the helpers every management handler uses to read a request and write a reply (`http.go`). It reaches core through the `Core` interface it declares, and does not import `core` |
 | `events` | Core's event bus: `Publish` hands an event to every subscribed stream, each with a queue of 1024; an event a full queue cannot take is dropped and counted in the `lost` of the next one the stream gets |
-| `core` | Wires everything together and implements the management API: it builds the `manage` routes (`management.go`) and adds the other groups itself (`manage*.go`), publishes `package.changed` on the bus (`packageevents.go`), setup and coding-tool connect (`setup*.go`), first config (`firstconfig.go`), config watching and reload (`watch.go`) |
+| `core` | Wires everything together and implements the management API: it builds the `manage` routes (`management.go`) and adds the other groups itself (`manage*.go`), publishes `package.changed` on the bus (`packageevents.go`), setup and coding-tool connect (`setup*.go`), first config (`firstconfig.go`), package updates and rollback (`updates.go`, `rollback.go`), config watching and reload (`watch.go`) |
 | `contrib` | The contribution registry each config revision carries: the steps extension contributions add on the request path, by phase (the body as it arrives, the parsed request, each attempt on an account, the reply's events). With nothing contributed it is nil, and the request path does one nil check per phase |
 | `rules` | Packages' rules ([protocol.md](protocol.md#rules)): checks and compiles them, runs request rules on a body in pieces under the package's time budget with a breaker, reply rules on text deltas with hold-back, and attempt rules on upstream headers; one pass finds the candidates of all of a package's request rules |
 | `route` | Routing: account choice (`pick.go`, `route.go`), session affinity (`affinity.go`), fallback chains (`chain.go`), cooldowns and health (`health.go`, `exhausted.go`), model lists (`models.go`) |
 | `host` | Starts and supervises extension programs and talks to them over the protocol (`managed.go`, `host.go`); hands extensions their credentials (`credentials.go`) |
 | `cred` | Credential store and single-flight token renewal (`store.go`, `manager.go`, `login.go`) |
-| `packages` | Registries, package install and the install record |
+| `packages` | Registries, package install and the install record, with the version kept for rollback (`previous.go`), update offers (`update.go`) and the staging journal that repairs an install that did not finish (`journal.go`) |
 | `usage` | Usage events in memory and daily files on disk |
 | `logfile` | `main.log` rotation and the logs folder size cap |
 | `configdoc` | Edits the config file in place (JSON or YAML) and redacts its secrets |
@@ -110,14 +110,15 @@ A package is a folder with `pluxy-extension.json` (for example
 `next/extensions/openai-compatible/pluxy-extension.json`). Core installs packages from a registry, a
 registry URL, a GitHub release, a git repository, a folder or an uploaded package file, all through
 one pipeline in `next/internal/packages`: `pluxy-pack` builds the bundled registry, and core never
-installs or fetches anything until asked. Before unpacking, core checks a registry's archive against
+installs or fetches anything until asked, except that with `packages.update_check` on it reads the registries once a day and, with `packages.auto_update` also on, installs the updates a verified signer vouches for. Before unpacking, core checks a registry's archive against
 the size and SHA-256 its index pins, every download has a deadline and a size cap, and core refuses to start a package whose files changed since install.
 A registry's index may be signed (`index.json.sig`, Ed25519); core gives each package a trust tier
 from the signature, the keys it trusts and the bundled registry's digest stamped into the build
 (`next/internal/packages/sign.go`, `registry.go`), keeps the tier on the install record, installs an
 unverified package only when the request says a person agreed, and disables installed packages an
 index revokes ([protocol.md](protocol.md#trust-tiers)). A new release must start and answer
-its handshake before core switches to it; the old one finishes its requests.
+its handshake before core switches to it; the old one finishes its requests, and its files stay as the package's previous version.
+Core keeps one previous version per package. `pluxy ext rollback` and a rollback after a quarantine within 10 minutes of an install switch back to it through the same steps as an install (`next/internal/core/rollback.go`); a revocation is recorded on it (`next/internal/core/trust.go`). `state/updates.json` holds the last update check (`next/internal/core/updates.go`). Before an install sets the installed copy aside, it writes a journal beside it, and core's start reads the journals to put a copy back that an install left aside (`next/internal/packages/journal.go`).
 A package can also be installed as a trial (`next/internal/core/trial.go`): its files go under the
 packages folder's `.trial`, its record lives only in memory and is never written to
 `packages.json`, and core deletes `.trial` when it stops and when it starts. Keeping a trial copies
