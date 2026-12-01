@@ -343,6 +343,9 @@ var commands = []command{
 					if p.Error != "" {
 						state += ": " + p.Error
 					}
+					if p.Revoked != "" {
+						state += ": " + p.Revoked
+					}
 					rows = append(rows, []string{p.ID, p.Version, dash(p.Title), dash(kindsText(p.Kinds, p.Contributions)), yesNo(p.Enabled), state, trustText(p.Installed), dash(p.From().String())})
 				}
 				x.table(rows)

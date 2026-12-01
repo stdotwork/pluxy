@@ -382,7 +382,7 @@ adds, such as `provider` or `theme`, with the number of each contribution, as in
 whether it is enabled, its state, its trust and the source it came from, such as `registry bundled`,
 `github:acme/pluxy-alerts@v0.3.0` or `folder /home/you/my-extension`. Trust is `Verified by <key>`
 (a key core trusts signed its registry's index), `Comes with pluxy` (from the registry this build
-shipped with), `Unverified`, or `revoked:` and why.
+shipped with), `Unverified`, or `Revoked`, with why in `STATE`.
 
 ### `pluxy ext available`
 
@@ -420,8 +420,9 @@ it.
 A package no key core trusts vouches for is unverified: everything from a git repository, a folder or
 a package file, and from a registry whose index is not signed by a trusted key. Before installing
 one, `pluxy` shows what it is, what it asks for and what an unverified program can do, and asks
-`Install it? [y/N]`. When standard input is not a terminal, or with `--json`, it asks nothing and
-exits 6 unless `--unverified` is given.
+`Install it? [y/N]`. When standard input is not a terminal it shows the same and exits 6 unless
+`--unverified` is given; with `--json` it prints core's refusal, whose `gate` holds the same
+details.
 
 ### `pluxy ext keys`
 

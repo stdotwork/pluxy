@@ -115,10 +115,10 @@ func installPath(x *invocation, arg, named string, req management.InstallRequest
 		req.Source = &packages.Source{Kind: packages.SourceFolder, Path: abs, ID: id}
 		return sendInstall(x, req)
 	}
-	if !req.AllowUnverified {
+	if !req.AllowUnverified && !x.json {
 		gate := packages.Gate{ID: id, Version: req.Version, Source: packages.Source{Kind: packages.SourceFile}, Tier: packages.TierUnverified, Notice: packages.UnverifiedNotice}
-		if !x.consents(gate) {
-			return unverifiedError(gate)
+		if err := x.consent(gate); err != nil {
+			return err
 		}
 		req.AllowUnverified = true
 	}
@@ -143,7 +143,7 @@ func installPath(x *invocation, arg, named string, req management.InstallRequest
 	if req.Replace {
 		q.Set("replace", strconv.FormatBool(true))
 	}
-	q.Set("allow_unverified", strconv.FormatBool(true))
+	q.Set("allow_unverified", strconv.FormatBool(req.AllowUnverified))
 	var r management.PackageReply
 	body, err := x.client.CallBody(x.ctx, http.MethodPost, "/packages/upload", q, "application/gzip", f, &r)
 	if err != nil {
@@ -157,21 +157,21 @@ func installPath(x *invocation, arg, named string, req management.InstallRequest
 }
 
 func sendInstall(x *invocation, req management.InstallRequest) error {
-	if src := req.Source; src != nil && !src.FromIndex() && !req.AllowUnverified {
+	if src := req.Source; src != nil && !src.FromIndex() && !req.AllowUnverified && !x.json {
 		gate := packages.Gate{ID: src.ID, Version: req.Version, Source: src.Redacted(), Tier: packages.TierUnverified, Notice: packages.UnverifiedNotice}
-		if !x.consents(gate) {
-			return unverifiedError(gate)
+		if err := x.consent(gate); err != nil {
+			return err
 		}
 		req.AllowUnverified = true
 	}
 	var r management.PackageReply
 	err := x.call(http.MethodPost, "/packages", nil, req, &r, func() { printInstalled(x, r) })
 	gate, ok := gateOf(err)
-	if !ok || req.AllowUnverified {
+	if !ok || req.AllowUnverified || x.json {
 		return err
 	}
-	if !x.consents(gate) {
-		return unverifiedError(gate)
+	if err := x.consent(gate); err != nil {
+		return err
 	}
 	req.AllowUnverified = true
 	return x.call(http.MethodPost, "/packages", nil, req, &r, func() { printInstalled(x, r) })
@@ -189,13 +189,17 @@ func gateOf(err error) (packages.Gate, bool) {
 	return reply.Gate, true
 }
 
-type consentError struct{ gate packages.Gate }
-
-func (e consentError) Error() string {
-	return fmt.Sprintf("%s is unverified and was not installed: run again with --unverified to install it anyway", gateName(e.gate))
+type consentError struct {
+	gate     packages.Gate
+	declined bool
 }
 
-func unverifiedError(g packages.Gate) error { return consentError{gate: g} }
+func (e consentError) Error() string {
+	if e.declined {
+		return fmt.Sprintf("%s was not installed", gateName(e.gate))
+	}
+	return fmt.Sprintf("%s is unverified and was not installed: run again with --unverified to install it anyway", gateName(e.gate))
+}
 
 func gateName(g packages.Gate) string {
 	name := g.ID
@@ -230,12 +234,15 @@ func (x *invocation) showGate(g packages.Gate) {
 	fmt.Fprintf(w, "%s\n", x.errCell(g.Notice))
 }
 
-func (x *invocation) consents(g packages.Gate) bool {
-	if !x.prompts() {
-		return false
-	}
+func (x *invocation) consent(g packages.Gate) error {
 	x.showGate(g)
-	return confirm(x.stdin, x.stderr, "Install it? [y/N]: ")
+	if !x.prompts() {
+		return consentError{gate: g}
+	}
+	if !confirm(x.stdin, x.stderr, "Install it? [y/N]: ") {
+		return consentError{gate: g, declined: true}
+	}
+	return nil
 }
 
 func printInstalled(x *invocation, r management.PackageReply) {
@@ -244,7 +251,7 @@ func printInstalled(x *invocation, r management.PackageReply) {
 
 func trustText(p packages.Installed) string {
 	if p.Revoked != "" {
-		return "revoked: " + p.Revoked
+		return "Revoked"
 	}
 	return tierText(p.Trust(), p.Signer)
 }

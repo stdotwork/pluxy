@@ -483,7 +483,7 @@ func (ix *Index) checkSignature(ctx context.Context, client *http.Client, r Regi
 		return nil
 	}
 	if err := sig.verify(v.Keys[i], body); err != nil {
-		return fmt.Errorf("%w: %w: it names the key %s (%s), which core trusts", ErrRefused, err, v.Keys[i].Name, sig.keyID())
+		return fmt.Errorf("%w: %w: it was changed after the key %s (%s) signed it, or the signature is damaged", ErrRefused, err, v.Keys[i].Name, sig.keyID())
 	}
 	ix.trust.Signer, ix.trust.Official = v.Keys[i].Name, v.Keys[i].Official
 	return nil
