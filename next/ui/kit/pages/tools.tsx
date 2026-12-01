@@ -95,8 +95,9 @@ const t = strings("tools", {
   step1: "Make a key for {tool}.",
   makeKey: "Make key",
   step1Done: "Done. The key is in the text below.",
-  step1Again:
-    "pluxy already has a key named {name}, but a key is shown only once, when it is made, so its value cannot be shown again. You can make a new one for the text below. The old one keeps working until you delete it in Keys on the Tools page.",
+  step1Again: "pluxy already has a key named {name}. Use it in the text below, or make a new one.",
+  useKey: "Use {name}",
+  useFailed: "Could not read the key. {reason}",
   makeAnother: "Make another key",
   step2: "Put this in {path}:",
   keepFile: "If the file already has settings, add these lines to them instead of replacing the file.",
@@ -130,7 +131,7 @@ const t = strings("tools", {
   namePlaceholder: "e.g. Script on my laptop",
   cancel: "Cancel",
   makeFailed: "Could not make the key. {reason}",
-  fresh: "Copy this key now. pluxy shows it only this once.",
+  fresh: "Copy this key into your tool's settings.",
   close: "Close",
   loadingKeys: "Loading keys…",
   keysFailed: "Could not read the keys.",
@@ -139,6 +140,8 @@ const t = strings("tools", {
   unused: "Not used this week",
   keyActions: "Actions for {name}",
   rename: "Rename",
+  show: "Show key",
+  showFailed: "Could not show the key. {reason}",
   save: "Save",
   delete: "Delete",
   confirmDelete: "Yes, delete",
@@ -148,7 +151,7 @@ const t = strings("tools", {
   deleteFailed: "Could not delete the key. {reason}",
   noRename: "This pluxy cannot rename keys.",
   renameFailed: "Could not rename the key. {reason}",
-  once: "A key is shown only once, when it is made.",
+  once: "Show key, in a key's menu, shows it again.",
 });
 
 export interface ToolsOptions {
@@ -395,6 +398,23 @@ function Steps(props: {
   useEffect(() => {
     if (key && justMade.current) done.current?.focus();
   }, [key?.id]);
+  const reuse = async () => {
+    const existing = (keys.data?.keys ?? []).find((k) => k.label?.trim() === tool);
+    if (!existing) return;
+    setError(undefined);
+    const reply = await api.revealClientKey(existing.id);
+    if (reply.status === 401) return unauthorized();
+    const why = problem(reply);
+    if (why) return setError(t("useFailed", { reason: why }));
+    if (!reply.body) return;
+    justMade.current = true;
+    props.made.add({
+      id: reply.body.key.id,
+      value: reply.body.value,
+      label: reply.body.key.label ?? tool,
+      tool: props.client.id,
+    });
+  };
   const make = async () => {
     setError(undefined);
     const reply = await api.addClientKey(tool);
@@ -441,6 +461,7 @@ function Steps(props: {
               {earlier > 0 && <p class="muted">{t("step1Again", { name: tool })}</p>}
               {error && <Notice tone="danger">{error}</Notice>}
               <div class="actions">
+                {earlier > 0 && <Button onClick={reuse}>{t("useKey", { name: tool })}</Button>}
                 <Button onClick={make}>{earlier > 0 ? t("makeAnother") : t("makeKey")}</Button>
               </div>
             </>
@@ -988,8 +1009,13 @@ function ConnectionSection(props: { state: ToolsState; keys?: ClientKey[]; remot
 
 function FreshKey(props: { value: string; name?: string; onClose: () => void }) {
   const { state, copy } = useCopy(props.value);
+  const notice = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const now = document.activeElement;
+    if (!now || now === document.body) notice.current?.focus();
+  }, []);
   return (
-    <div class="tools-fresh" data-part="key-notice">
+    <div class="tools-fresh" data-part="key-notice" ref={notice} tabIndex={-1}>
       <Notice tone="ok">
         <span class="tools-fresh-text">
           {props.name && <strong>{props.name}. </strong>}
@@ -1062,6 +1088,7 @@ function KeyRow(props: {
   onNoRename: () => void;
   onDeleted: (id: string) => void;
   onStale: () => void;
+  onShown: (key: MadeKey) => void;
 }) {
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
@@ -1075,7 +1102,9 @@ function KeyRow(props: {
   const [renameError, setRenameError] = useState<string>();
   const [deleteError, setDeleteError] = useState<string>();
   const [lastKey, setLastKey] = useState(false);
+  const [showError, setShowError] = useState<string>();
   const menuList = useRef<HTMLDivElement>(null);
+  const showItemRef = useRef<HTMLButtonElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const renameItemRef = useRef<HTMLButtonElement>(null);
   const deleteItemRef = useRef<HTMLButtonElement>(null);
@@ -1091,8 +1120,8 @@ function KeyRow(props: {
     Boolean(triggerRef.current?.contains(target) || menuList.current?.contains(target));
 
   const enabledMenuItems = (): HTMLButtonElement[] =>
-    [renameItemRef.current, deleteItemRef.current].filter((el): el is HTMLButtonElement =>
-      Boolean(el && !el.disabled),
+    [showItemRef.current, renameItemRef.current, deleteItemRef.current].filter(
+      (el): el is HTMLButtonElement => Boolean(el && !el.disabled),
     );
 
   const focusMenuItem = (which: "first" | "last") => {
@@ -1163,6 +1192,18 @@ function KeyRow(props: {
     returnFocus.current = true;
     setRenaming(false);
     props.onRenamed();
+  };
+
+  const show = async () => {
+    setMenuOpen(false);
+    setShowError(undefined);
+    const reply = await api.revealClientKey(key.id);
+    if (reply.status === 401) return unauthorized();
+    if (reply.status === 404) return props.onStale();
+    const why = problem(reply);
+    if (why) return setShowError(t("showFailed", { reason: why }));
+    if (reply.body)
+      props.onShown({ id: reply.body.key.id, value: reply.body.value, label: reply.body.key.label });
   };
 
   const remove = async () => {
@@ -1271,6 +1312,9 @@ function KeyRow(props: {
             aria-label={t("keyActions", { name: name.text })}
             onKeyDown={onMenuKeyDown}
           >
+            <button ref={showItemRef} type="button" role="menuitem" class="tool-key-menu-item" onClick={show}>
+              {t("show")}
+            </button>
             {props.canRename && (
               <button
                 ref={renameItemRef}
@@ -1359,6 +1403,7 @@ function KeyRow(props: {
       )}
       {renameError && <Notice tone="danger">{renameError}</Notice>}
       {deleteError && <Notice tone="danger">{deleteError}</Notice>}
+      {showError && <Notice tone="danger">{showError}</Notice>}
     </li>
   );
 }
@@ -1460,6 +1505,7 @@ function KeysSection(props: {
                     props.onChanged();
                   }}
                   onStale={props.onChanged}
+                  onShown={props.made.add}
                 />
               ))}
             </ul>
