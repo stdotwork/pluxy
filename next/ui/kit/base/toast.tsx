@@ -26,6 +26,11 @@ function ToastCard(props: { toast: Toast; store: Toasts }) {
     >
       <span class="b-toast-mark" aria-hidden="true" />
       <div class="b-toast-text">
+        {toast.kind === "note" && toast.source && (
+          <p class="b-toast-source" data-part="toast-source">
+            {toast.source}
+          </p>
+        )}
         <p class="b-toast-title">{toast.title}</p>
         {toast.body && <p class="b-toast-body">{toast.body}</p>}
       </div>

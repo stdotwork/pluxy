@@ -3,10 +3,10 @@ import { browserTimers, type Timers } from "./loading";
 export const SUCCESS_STAYS_MS = 4000;
 export const UNDO_STAYS_MS = 5000;
 
-export type ToastTone = "good" | "bad" | "info";
+export type ToastTone = "good" | "warn" | "bad" | "info";
 
 export type ToastInput =
-  | { kind: "note"; tone: ToastTone; title: string; body?: string }
+  | { kind: "note"; tone: ToastTone; title: string; body?: string; source?: string }
   | { kind: "undo"; title: string; body?: string; undo: () => void };
 
 export type Toast = ToastInput & { id: number };
@@ -19,7 +19,7 @@ interface Clock {
 
 export function staysFor(input: ToastInput): number | undefined {
   if (input.kind === "undo") return UNDO_STAYS_MS;
-  return input.tone === "bad" ? undefined : SUCCESS_STAYS_MS;
+  return input.tone === "bad" || input.tone === "warn" ? undefined : SUCCESS_STAYS_MS;
 }
 
 export class Toasts {
