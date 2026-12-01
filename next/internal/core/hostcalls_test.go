@@ -486,3 +486,12 @@ func TestHostEmitPublishesThePackagesOwnEvent(t *testing.T) {
 	_, e = hostCall[struct{}](t, c, echoFakeID, "files.read", nil)
 	wantCode(t, e, llm.CodeUnsupported, "files.read")
 }
+
+func TestHostStateServesAProgramStartingBeforeItsRevisionIsPublished(t *testing.T) {
+	path, _ := hostCoreConfig(t)
+	c := startHostCore(t, path)
+	mustHost[struct{}](t, c.Core, statePackage, protocol.HostStatePut, protocol.StatePut{Key: "seen", Value: json.RawMessage(`true`)})
+	if got := mustHost[protocol.StateValue](t, c.Core, statePackage, protocol.HostStateGet, protocol.StateKey{Key: "seen"}); !got.Found {
+		t.Fatal("a package whose program starts before core publishes it lost its state put")
+	}
+}

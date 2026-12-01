@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -149,7 +150,11 @@ func (x *invocation) eventDetail(ev management.Event) string {
 	case management.EventNotification:
 		var n management.Notification
 		if json.Unmarshal(ev.Data, &n) == nil {
-			return fmt.Sprintf("%s  %s  %s", x.cell(n.Package), x.cell(n.Tone), x.cell(n.Title))
+			line := fmt.Sprintf("%s  %s  %s", x.cell(cmp.Or(n.PackageTitle, n.Package)), x.cell(n.Tone), x.cell(n.Title))
+			if n.Body != "" {
+				line += ": " + x.cell(n.Body)
+			}
+			return line
 		}
 	case management.EventCoreStarted:
 		var c management.CoreStarted

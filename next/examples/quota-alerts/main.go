@@ -35,7 +35,7 @@ func main() {
 	a := &alerts{}
 	a.lowPercent.Store(defaultLowPercent)
 	err := sdk.Serve(sdk.Extension{
-		ID:        "example/quota-alerts",
+		ID:        os.Getenv(protocol.EnvExtensionID),
 		Version:   "0.1.0",
 		Configure: a.configure,
 		Events:    a.event,

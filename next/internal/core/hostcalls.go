@@ -42,6 +42,8 @@ type hostCalls struct {
 
 	viewsOnce sync.Once
 	views     *server.Management
+
+	removed sync.Map
 }
 
 func newHostCalls(c *Core) *hostCalls {
@@ -51,8 +53,19 @@ func newHostCalls(c *Core) *hostCalls {
 }
 
 func (h *hostCalls) running(pkg string) bool {
-	s := h.c.cur.Load()
-	return s != nil && s.exts[pkg] != nil
+	_, gone := h.removed.Load(pkg)
+	return !gone
+}
+
+func (h *hostCalls) forget(pkg string) error {
+	h.removed.Store(pkg, struct{}{})
+	return h.state.Remove(pkg)
+}
+
+func (h *hostCalls) published(s *snapshot) {
+	for id := range s.exts {
+		h.removed.Delete(id)
+	}
 }
 
 func (h *hostCalls) Listen(pkg string, types []string) host.Feed {
