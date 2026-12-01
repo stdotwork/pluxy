@@ -28,6 +28,7 @@ import {
   SETUP_PAGE,
   settingsLabel,
 } from "./nav";
+import { createNotificationFeed, NOTIFICATION_EVENT, notificationToast } from "./notifications";
 import { SettingGroup, SettingsColumn } from "./pages/settingGroup";
 import { SettingRow } from "./parts";
 import { expireWindows } from "./parts/hooks";
@@ -379,6 +380,15 @@ export function Shell(props: {
     () => (signedIn ? events.subscribe(["package.changed"], () => extensionsChanged()) : undefined),
     [signedIn, events, extensionsChanged],
   );
+  useEffect(() => {
+    if (!signedIn) return;
+    const feed = createNotificationFeed({ host, show: (n) => toasts.show(notificationToast(n)) });
+    const unsubscribe = events.subscribe([NOTIFICATION_EVENT], feed.handle);
+    return () => {
+      unsubscribe();
+      feed.stop();
+    };
+  }, [signedIn, host, events, toasts]);
   const [gate, setGate] = useState<{ answered: boolean; first?: boolean }>({ answered: false });
   const [gateLate, setGateLate] = useState(false);
   const [hash, setShownHash] = useState(() => location.hash);

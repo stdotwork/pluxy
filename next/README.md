@@ -16,7 +16,7 @@ module, `github.com/stdotwork/pluxy/next`. [docs/README.md](../docs/README.md) l
 | `llm/`, `format/` | The internal request and streamed-reply model, and the client and upstream formats built on it. |
 | `sdk/`, `conformance/` | Go SDK for extensions, and the conformance kit their tests run. |
 | `extensions/` | Provider extensions: `openai-compatible`, `codex`, `claude`, `gemini`, `xai`, `antigravity`, `kimi`, `meta`, `devin`. Each `*test` package is a fake of its upstream. |
-| `examples/` | `scripted` and `oauth`: example extensions. |
+| `examples/` | `scripted`, `oauth` and `quota-alerts`: example extensions. |
 | `management/` | Management API types and client ([API](../docs/management-api.md)). |
 | `wirecase/` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names. |
 | `bounded/` | `bounded.ReadAll`, which reads a body up to a limit and reports a larger one. |

@@ -42,11 +42,13 @@ type Options struct {
 	SettingsSecrets func(settings []byte) []string
 	Settings        func(m *Manifest) (Settings, error)
 	StateChanged    func()
+	Host            HostCalls
 
 	generation uint64
 
-	controlLimit time.Duration
-	loginLimit   time.Duration
+	controlLimit  time.Duration
+	loginLimit    time.Duration
+	hostCallLimit time.Duration
 
 	beforeHandshakeWait func(deadline time.Time)
 	beforeProgramStart  func()
@@ -282,6 +284,10 @@ func Start(manifestPath string, opts Options) (*Extension, error) {
 	if err := e.describe(deadline); err != nil {
 		e.abort()
 		return nil, err
+	}
+	if len(m.Listens()) > 0 && !ServesHostCalls(e.info) {
+		e.abort()
+		return nil, fmt.Errorf("extension %s listens to events, but its program does not take them: its describe must list %q and report protocol_minor %d or more", m.ID, protocol.OpAttach, protocol.HostMinor)
 	}
 	if Attaches(e.info) {
 		if err := e.attachTo(deadline); err != nil {

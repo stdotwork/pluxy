@@ -39,6 +39,9 @@ func TestMain(m *testing.M) {
 	case "hooks":
 		serveFakeHooks()
 		return
+	case "events":
+		serveFakeEvents()
+		return
 	}
 	os.Exit(m.Run())
 }

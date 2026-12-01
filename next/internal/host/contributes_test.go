@@ -109,7 +109,7 @@ func TestManifestVersion2Refusals(t *testing.T) {
 		"no title":                   {set("title", ""), "title must be"},
 		"summary on two lines":       {set("summary", "one\ntwo"), "summary must be"},
 		"unknown contribution":       {set("contributes", map[string]any{"themes": []string{"themes/*.json"}, "theme": []string{"x"}}), "contributes.theme: this core does not know"},
-		"kind this core lacks":       {set("contributes", map[string]any{"themes": []string{"themes/*.json"}, "widgets": []any{}}), "contributes.widgets: this core does not know this kind of contribution (it reads: hooks, rules, themes)"},
+		"kind this core lacks":       {set("contributes", map[string]any{"themes": []string{"themes/*.json"}, "widgets": []any{}}), "contributes.widgets: this core does not know this kind of contribution (it reads: events, hooks, rules, themes)"},
 		"contributes not an object":  {set("contributes", []string{"themes"}), "contributes must be a JSON object"},
 		"unknown requirement":        {set("requires", map[string]any{"core": "1.0.0", "protocol": []int{0}}), "requires.protocol: this core cannot check this requirement"},
 		"core not a version":         {set("requires", map[string]any{"core": "latest"}), "requires.core \"latest\" is not a version"},
@@ -123,6 +123,15 @@ func TestManifestVersion2Refusals(t *testing.T) {
 		"too many patterns":          {set("contributes", map[string]any{"themes": slices.Repeat([]string{"themes/*.json"}, MaxThemes+1)}), "more than 32 patterns"},
 		"pages without a program":    {set("ui", map[string]any{"version": 0, "dir": "ui", "pages": []any{map[string]any{"id": "a", "title": "A", "short": "A", "path": "a.html"}}}), "ui and config need a program"},
 		"protocol without programs":  {set("protocol", []int{0}), "has no program for"},
+		"events with protocol only": {func(m map[string]any) {
+			m["protocol"] = []int{0}
+			m["contributes"] = map[string]any{"events": []string{"core.started"}}
+		}, "contributes.events needs a program"},
+		"unknown event":            {listens([]string{"quota.changed"}, nil), "\"quota.changed\" is not an event type a package can listen to"},
+		"event twice":              {listens([]string{"core.started", "core.started"}, nil), "\"core.started\" is listed twice"},
+		"event without permission": {listens([]string{"quota.updated"}, []string{"notify"}), "listening to quota.updated needs the permission quota.read"},
+		"ext event without name":   {listens([]string{"ext.acme/other"}, nil), "is not an event type"},
+		"too many events":          {listens(slices.Repeat([]string{"core.started"}, 33), nil), "more than 32 event types"},
 		"hooks with protocol only": {func(m map[string]any) {
 			m["protocol"] = []int{0}
 			m["contributes"] = map[string]any{"hooks": []any{map[string]any{"id": "g", "phase": "request", "mode": "gate", "on_error": "pass"}}}
@@ -134,6 +143,33 @@ func TestManifestVersion2Refusals(t *testing.T) {
 				t.Fatalf("error = %v, want one containing %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func listens(types, permissions []string) func(map[string]any) {
+	return func(m map[string]any) {
+		m["protocol"] = []int{0}
+		m["programs"] = map[string]string{runtime.GOOS + "/" + runtime.GOARCH: "prog"}
+		m["contributes"] = map[string]any{"events": types}
+		if permissions != nil {
+			m["permissions"] = permissions
+		}
+	}
+}
+
+func TestListenerPackage(t *testing.T) {
+	path := themePackage(t, listens([]string{"quota.updated", "core.started", "ext.acme/other.fired"}, []string{"quota.read", "notify"}),
+		map[string]string{"prog": "program"})
+	c, err := ReadContents(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := c.Manifest
+	if !slices.Equal(m.Kinds(), []string{KindListener}) || !m.Resident() || !slices.Equal(m.Listens(), []string{"quota.updated", "core.started", "ext.acme/other.fired"}) {
+		t.Fatalf("kinds %v, resident %v, listens %v", m.Kinds(), m.Resident(), m.Listens())
+	}
+	if counts, err := m.ContributionCounts(); err != nil || counts[KindListener] != 3 {
+		t.Fatalf("counts = %v, %v", counts, err)
 	}
 }
 

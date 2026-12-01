@@ -154,6 +154,7 @@ type Core struct {
 	upkeep    *upkeep
 
 	events       *events.Bus
+	calls        *hostCalls
 	views        packageViews
 	accountViews accountViews
 }
@@ -229,6 +230,8 @@ func Start(opts Options) (*Core, error) {
 	c.upkeep = newUpkeep(StateDir(opts.ConfigPath))
 	c.pkgDir = cfg.Packages.Dir
 	c.settings = extconfig.NewStore(filepath.Join(c.pkgDir, ".settings"))
+	c.calls = newHostCalls(c)
+	c.opts.Host.Host = c.calls
 	if c.initial, err = c.loadPackages(); err != nil {
 		_ = c.usage.Close()
 		bgCancel()
@@ -688,6 +691,7 @@ func (c *Core) preparePackage(id string, spec extensionSpec, rev uint64, prev *s
 		return nil, nil, packageRules{}, err
 	}
 	themes := packageThemes(id, contents.Themes)
+	c.calls.prepared(contents.Manifest)
 	if !contents.Manifest.Runs() {
 		return nil, themes, rs, nil
 	}
@@ -865,6 +869,7 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 	if prev != nil && prev.Config.ManagementKey != next.Config.ManagementKey {
 		c.events.Disconnect()
 	}
+	c.calls.published(next)
 	c.pokeAccountEvents()
 	c.publishConfigChange(next, prev, why)
 }

@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -16,6 +17,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/manage"
 	"github.com/stdotwork/pluxy/next/internal/packages"
+	"github.com/stdotwork/pluxy/next/internal/pkgstate"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -376,7 +378,14 @@ func (c *Core) RemovePackage(id string, onlyTrial bool) error {
 	if p.Previous != nil {
 		c.retire(p.Previous.Restore(id))
 	}
+	forgetErr := c.calls.forget(id)
+	if forgetErr != nil {
+		log.Printf("removing the state of package %s: %v", id, forgetErr)
+	}
 	log.Printf("package %s %s removed", id, p.Version)
+	if forgetErr != nil && !errors.Is(forgetErr, pkgstate.ErrSetAside) {
+		return fmt.Errorf("package %s is removed, but its state is not: %w", id, forgetErr)
+	}
 	return nil
 }
 
