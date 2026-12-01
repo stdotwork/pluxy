@@ -50,6 +50,23 @@ export async function settingsOutcome(
   };
 }
 
+export async function pieceOutcome(
+  call: ReturnType<Api["piece"]>,
+  unauthorized: () => void,
+): Promise<Outcome> {
+  const r = await call;
+  if (r.status === 200 && r.body) return { result: r.body };
+  if (r.status === 401) unauthorized();
+  if (r.status === 404)
+    return { error: { code: "not_found", message: "the package declares no such piece" } };
+  return {
+    error: {
+      code: "unavailable",
+      message: r.status === 0 ? "core could not be reached" : `core answered ${r.status}`,
+    },
+  };
+}
+
 type Phase = "loading" | "connected" | "closed";
 
 export interface ExtensionPageProps {
@@ -97,6 +114,7 @@ export function ExtensionPage(props: ExtensionPageProps) {
           theme: () => themeSnapshot(themes.resolved, privacy.on),
           configGet: () => settingsOutcome(api.settings(ext.id), unauthorized),
           configSet: (values) => settingsOutcome(api.changeSettings(ext.id, values), unauthorized),
+          dataGet: (piece) => pieceOutcome(api.piece(ext.id, piece), unauthorized),
         },
       );
       // The page's origin is opaque, so the target is "*".

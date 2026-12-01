@@ -11,6 +11,7 @@ export type ErrorCode =
   | "forbidden"
   | "rate_limited"
   | "invalid_config"
+  | "not_found"
   | "unavailable";
 
 export interface CallError {
@@ -24,6 +25,7 @@ export interface Services {
   theme(): unknown;
   configGet(): Promise<Outcome>;
   configSet(values: Record<string, unknown>): Promise<Outcome>;
+  dataGet(piece: string): Promise<Outcome>;
 }
 
 export interface Binding {
@@ -40,7 +42,7 @@ export interface Port {
 
 interface Method {
   permission?: string;
-  params: "none" | "values";
+  params: "none" | "values" | "piece";
   run(s: Services, params: Record<string, unknown> | null): Outcome | Promise<Outcome>;
 }
 
@@ -52,7 +54,36 @@ const METHODS: Record<string, Method> = {
     params: "values",
     run: (s, p) => s.configSet((p as { values: Record<string, unknown> }).values),
   },
+  "data.get": { params: "piece", run: (s, p) => s.dataGet(String(p?.piece)) },
 };
+
+const PIECE_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+
+const PARAMS_HELP: Record<Method["params"], string> = {
+  none: "params must be null",
+  values: "params must be {values: {...}}",
+  piece: 'params must be {piece: "<id of one of the package\'s pieces>"}',
+};
+
+function paramsFit(kind: Method["params"], params: Record<string, unknown> | null): boolean {
+  switch (kind) {
+    case "none":
+      return params === null;
+    case "values":
+      return params !== null && sameKeys(params, ["values"]) && isPlainObject(params.values);
+    case "piece":
+      return (
+        params !== null &&
+        sameKeys(params, ["piece"]) &&
+        typeof params.piece === "string" &&
+        PIECE_ID.test(params.piece)
+      );
+    default: {
+      const _exhaustive: never = kind;
+      return _exhaustive;
+    }
+  }
+}
 
 export function isPlainObject(v: unknown): v is Record<string, unknown> {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
@@ -134,16 +165,8 @@ export function serve(port: Port, binding: Binding, services: Services, now = ()
       return;
     }
     const params = m.params as Record<string, unknown> | null;
-    const paramsOk =
-      method.params === "none"
-        ? params === null
-        : params !== null && sameKeys(params, ["values"]) && isPlainObject(params.values);
-    if (!paramsOk) {
-      fail(
-        id,
-        "bad_request",
-        method.params === "none" ? "params must be null" : "params must be {values: {...}}",
-      );
+    if (!paramsFit(method.params, params)) {
+      fail(id, "bad_request", PARAMS_HELP[method.params]);
       return;
     }
     let out: Outcome | Promise<Outcome>;
