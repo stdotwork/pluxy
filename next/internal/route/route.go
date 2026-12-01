@@ -359,6 +359,7 @@ type call struct {
 	again   *target
 	why     string
 	vm      VirtualModel
+	vmName  string
 }
 
 func (c *call) Next() llm.Event {

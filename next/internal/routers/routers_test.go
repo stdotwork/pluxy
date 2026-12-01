@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/internal/contrib"
 	"github.com/stdotwork/pluxy/next/internal/hooks"
@@ -424,6 +425,10 @@ func TestTargetsAcceptsTheLimits(t *testing.T) {
 	if err != nil || !slices.Equal(targets, eight) || len(got) != protocol.MaxRouteState {
 		t.Fatalf("Targets = %v, %d bytes, %v", targets, len(got), err)
 	}
+	if st := statusOf(p, r); st.Decided != 0 {
+		t.Errorf("decided before the route engine accepted the targets: %+v", st)
+	}
+	r.Accepted()
 	if st := statusOf(p, r); st.Decided != 1 || st.Errors != 0 {
 		t.Errorf("status = %+v", st)
 	}
@@ -703,7 +708,7 @@ func TestStatusReportsCountersAndDeclarations(t *testing.T) {
 		t.Errorf("weekly = %+v", w)
 	}
 	a := byID["auto"]
-	if a.Kind != protocol.RouterModel || a.BudgetMS != 900 || a.Calls != 1 || a.Decided != 1 || a.Fallbacks != 1 || a.Errors != 1 || !a.ReadsPrompt || a.Fallback != "gpt-fast" ||
+	if a.Kind != protocol.RouterModel || a.BudgetMS != 900 || a.Calls != 1 || a.Decided != 0 || a.Fallbacks != 1 || a.Errors != 1 || !a.ReadsPrompt || a.Fallback != "gpt-fast" ||
 		!a.InUse || a.Shadowed != "" || a.LastError != "it named \"zzz\", which no account serves" {
 		t.Errorf("auto = %+v", a)
 	}
@@ -777,5 +782,16 @@ func TestAPausedRouterKeepsItsRealLastFailure(t *testing.T) {
 	st := p.Status(nil).Routers[0]
 	if st.Skipped != 1 || st.Breaker != hooks.BreakerOpen || st.LastError != "it did not answer within 200ms" {
 		t.Errorf("skipped %d breaker %s last %q", st.Skipped, st.Breaker, st.LastError)
+	}
+}
+
+func TestClipKeepsTheFirstCharacters(t *testing.T) {
+	long := strings.Repeat("é", 1<<20)
+	got := clip(long)
+	if utf8.RuneCountInString(got) != 301 || !strings.HasSuffix(got, "…") || !strings.HasPrefix(long, strings.TrimSuffix(got, "…")) {
+		t.Errorf("clip gave %d characters", utf8.RuneCountInString(got))
+	}
+	if clip("short") != "short" {
+		t.Error("a short text changed")
 	}
 }

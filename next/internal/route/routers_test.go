@@ -30,6 +30,8 @@ func (s *fakeStrategy) Order(_ context.Context, req protocol.RouteStrategyReques
 func (s *fakeStrategy) Fallback(string) { s.fallbacks++ }
 
 type fakeVirtual struct {
+	name     string
+	accepted int
 	calls    []protocol.RouteModelRequest
 	answer   func(protocol.RouteModelRequest) ([]string, json.RawMessage, error)
 	fallback string
@@ -38,7 +40,12 @@ type fakeVirtual struct {
 	rejected []string
 }
 
-func (v *fakeVirtual) Name() string          { return "acme/auto/auto" }
+func (v *fakeVirtual) Name() string {
+	if v.name != "" {
+		return v.name
+	}
+	return "acme/auto/auto"
+}
 func (v *fakeVirtual) Title() string         { return "Auto" }
 func (v *fakeVirtual) Summary() string       { return "Picks a model." }
 func (v *fakeVirtual) Package() string       { return "acme/auto" }
@@ -47,6 +54,7 @@ func (v *fakeVirtual) FallbackModel() string { return v.fallback }
 func (v *fakeVirtual) NeedsPrompt() bool     { return v.prompt }
 func (v *fakeVirtual) Fallback(why string)   { v.fellBack = append(v.fellBack, why) }
 func (v *fakeVirtual) Rejected(why string)   { v.rejected = append(v.rejected, why) }
+func (v *fakeVirtual) Accepted()             { v.accepted++ }
 func (v *fakeVirtual) Targets(_ context.Context, req protocol.RouteModelRequest) ([]string, json.RawMessage, error) {
 	v.calls = append(v.calls, req)
 	return v.answer(req)
@@ -353,5 +361,57 @@ func TestLastUserTextIsClipped(t *testing.T) {
 	got := lastUserText(llm.Request{Items: []llm.Item{{Type: llm.ItemMessage, Role: llm.RoleUser, Content: []llm.Part{{Type: llm.PartText, Text: long}}}}})
 	if len(got) > protocol.MaxRoutePrompt || !strings.HasPrefix(long, got) || len(got) < protocol.MaxRoutePrompt-1 {
 		t.Errorf("clipped to %d bytes", len(got))
+	}
+}
+
+func TestOneTargetThatIsAChainOrVirtualFailsTheWholeAnswer(t *testing.T) {
+	for _, bad := range []string{"auto", "fast"} {
+		h := newHarness(t, Config{Chains: map[string][]Step{"fast": {{Model: "small"}}}}, modelAccounts()...)
+		v := &fakeVirtual{answer: func(protocol.RouteModelRequest) ([]string, json.RawMessage, error) {
+			return []string{"small", bad}, nil, nil
+		}}
+		h.r.UseRouters(&Routers{Models: map[string]VirtualModel{"auto": v}})
+		evs := h.run(h.req("auto"))
+		if e := evs[len(evs)-1].Error; e == nil || e.ProviderCode != routerFailed || len(v.rejected) != 1 || v.accepted != 0 {
+			t.Fatalf("%s: error %+v rejected %v accepted %d", bad, e, v.rejected, v.accepted)
+		}
+		if len(h.attempts) != 0 {
+			t.Errorf("%s: attempts %v", bad, h.attempts)
+		}
+	}
+}
+
+func TestAnUnservedTargetIsDroppedWhenAnotherIsServed(t *testing.T) {
+	h := newHarness(t, Config{}, modelAccounts()...)
+	v := &fakeVirtual{answer: func(protocol.RouteModelRequest) ([]string, json.RawMessage, error) {
+		return []string{"nope", "big"}, nil, nil
+	}}
+	h.r.UseRouters(&Routers{Models: map[string]VirtualModel{"auto": v}})
+	h.runOK("auto")
+	h.wantAttempts("big-1")
+	if v.accepted != 1 || len(v.rejected) != 0 {
+		t.Errorf("accepted %d rejected %v", v.accepted, v.rejected)
+	}
+}
+
+func TestSessionStateStaysWithTheRouterThatWroteIt(t *testing.T) {
+	h := newHarness(t, Config{}, modelAccounts()...)
+	answer := func(protocol.RouteModelRequest) ([]string, json.RawMessage, error) {
+		return []string{"small"}, json.RawMessage(`{"prompt":"private task"}`), nil
+	}
+	old := &fakeVirtual{name: "z/old/auto", prompt: true, answer: answer}
+	h.r.UseRouters(&Routers{Models: map[string]VirtualModel{"auto": old}})
+	req := Request{LLM: llm.Request{Model: "auto"}, Tenant: "t", Session: strings.Repeat("s", 1<<20)}
+	h.run(req)
+	taker := &fakeVirtual{name: "a/new/auto", answer: answer}
+	h.r.UseRouters(&Routers{Models: map[string]VirtualModel{"auto": taker}})
+	h.run(req)
+	if got := taker.calls[0]; len(got.State) != 0 || got.Reason != protocol.RouteUser || got.Previous != "" {
+		t.Errorf("the new package got %+v state %s", got, got.State)
+	}
+	for k := range h.r.state.routerSessions().m {
+		if len(k.tenant)+len(k.router)+len(k.model) > 64 {
+			t.Errorf("a session key holds %d bytes of text", len(k.tenant)+len(k.router)+len(k.model))
+		}
 	}
 }

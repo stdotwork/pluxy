@@ -309,6 +309,7 @@ func (r *Router) fail(why string) {
 }
 
 func (r *Router) note(why string) {
+	why = clip(why)
 	r.lastMu.Lock()
 	r.last = why
 	r.lastMu.Unlock()
@@ -316,10 +317,14 @@ func (r *Router) note(why string) {
 
 func clip(s string) string {
 	const max = 300
-	if utf8.RuneCountInString(s) <= max {
-		return s
+	n := 0
+	for i := range s {
+		if n == max {
+			return s[:i] + "…"
+		}
+		n++
 	}
-	return string([]rune(s)[:max]) + "…"
+	return s
 }
 
 func (r *Router) Order(ctx context.Context, req protocol.RouteStrategyRequest) ([]string, time.Duration, error) {
@@ -376,6 +381,9 @@ func (r *Router) Targets(ctx context.Context, req protocol.RouteModelRequest) ([
 		why = "its state is not JSON"
 	}
 	for _, t := range res.Targets {
+		if why == "" && len(t) > protocol.MaxRouteName {
+			why = fmt.Sprintf("it named a model of %d bytes; a name has at most %d", len(t), protocol.MaxRouteName)
+		}
 		if why == "" && (t == "" || strings.TrimSpace(t) != t || strings.ContainsFunc(t, unicode.IsControl)) {
 			why = fmt.Sprintf("it named %q, which is not a model's name", t)
 		}
@@ -384,9 +392,12 @@ func (r *Router) Targets(ctx context.Context, req protocol.RouteModelRequest) ([
 		r.fail(why)
 		return nil, nil, errors.New(why)
 	}
+	return res.Targets, res.State, nil
+}
+
+func (r *Router) Accepted() {
 	r.breaker.Succeed()
 	r.stats.decided.Add(1)
-	return res.Targets, res.State, nil
 }
 
 func (r *Router) Fallback(why string) {
