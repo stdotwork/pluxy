@@ -666,7 +666,7 @@ An account is one way into a provider: a sign-in or an API key.
 | Call | What it does |
 | --- | --- |
 | `GET /accounts` | `{"accounts": [...]}`: every account (see [Account fields](#account-fields)) |
-| `GET /login-methods` | `{"extensions": [{"extension", "methods"}]}`: how each running extension can add an account. A method has `method` (the name a sign-in call uses), `kind` (`browser`, `device` or `api_key`), `label` and `inputs`; each input has `name`, `label`, `secret` (the value is to be hidden as typed) and `optional` |
+| `GET /login-methods` | `{"extensions": [{"extension", "methods"}]}`: how each extension core has loaded can add an account, from its kept `describe` reply, so its program need not run. A method has `method` (the name a sign-in call uses), `kind` (`browser`, `device` or `api_key`), `label` and `inputs`; each input has `name`, `label`, `secret` (the value is to be hidden as typed) and `optional` |
 | `POST /accounts` | Starts a sign-in that adds an account, and replies 202 with `{"login": {...}}`; see [Sign-ins](#sign-ins) |
 | `POST /accounts/{id}/login` | `{"method", "input"}`: signs in again to an account added by a login, followed as a new sign-in is, and checked to be the same upstream account (see [Sign-ins](#sign-ins)). 409 `conflict` for an account set in the config |
 | `PATCH /accounts/{id}` | Changes an account; see below |
