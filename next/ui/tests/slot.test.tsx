@@ -1,0 +1,303 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { act } from "preact/test-utils";
+import { api, type Piece, type SlotReply, type SlotSuggestion } from "../kit/api";
+import { type CoreEvent, createEventHub } from "../kit/events";
+import { Slot } from "../kit/extensions/slot";
+import type { Feature, Host, Method, Reply } from "../kit/host";
+import { type Kit, KitContext } from "../kit/ui";
+import { all, button, FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
+
+const hadHTMLElement = Object.getOwnPropertyDescriptor(globalThis, "HTMLElement");
+const unmounts: (() => Promise<void>)[] = [];
+beforeEach(() => {
+  Object.defineProperty(globalThis, "HTMLElement", { configurable: true, value: FakeNode });
+});
+afterEach(async () => {
+  for (const u of unmounts.splice(0)) await u();
+  restoreDom();
+  if (hadHTMLElement) Object.defineProperty(globalThis, "HTMLElement", hadHTMLElement);
+  else Reflect.deleteProperty(globalThis, "HTMLElement");
+});
+
+interface Call {
+  method: Method;
+  path: string;
+  body?: unknown;
+}
+
+const piece = (over: Partial<Piece> = {}): Piece => ({
+  package: "pluxy/secret-guard",
+  package_title: "Secret guard",
+  id: "removed-today",
+  title: "Secret guard",
+  shape: "stat",
+  source: "counter",
+  refresh_seconds: 60,
+  data: { value: 3, label: "keys removed today" },
+  ...over,
+});
+
+const guard: SlotSuggestion = {
+  id: "pluxy/secret-guard",
+  title: "Secret guard",
+  summary: "Removes API keys and access tokens from your requests before they leave this computer.",
+  registry: "bundled",
+  version: "0.1.0",
+  sha256: "ab".repeat(32),
+  tier: "bundled",
+  permissions: [],
+};
+
+function world(replies: SlotReply[], prefs = new Map<string, string>()) {
+  const calls: Call[] = [];
+  let read = 0;
+  const stream: { on?: (e: CoreEvent) => void } = {};
+  const host: Host = {
+    call: async <T,>(method: Method, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      if (method === "GET" && path.startsWith("/pieces?")) {
+        const r = replies[Math.min(read, replies.length - 1)];
+        read++;
+        return { status: 200, body: r } as Reply<T>;
+      }
+      if (method === "POST" && path === "/packages") return { status: 201, body: {} } as Reply<T>;
+      return { status: 404, error: { code: "not_found", message: "no such call" } } as Reply<T>;
+    },
+    signedIn: () => true,
+    signIn: async () => undefined,
+    signOut: () => {},
+    prefs: {
+      get: (n) => prefs.get(n) ?? null,
+      set: (n, v) => {
+        if (v === null) prefs.delete(n);
+        else prefs.set(n, v);
+      },
+    },
+    features: new Set<Feature>(),
+    events: (_types, on) => {
+      stream.on = on;
+      return () => {
+        stream.on = undefined;
+      };
+    },
+  };
+  let changed = 0;
+  const kit = {
+    host,
+    api: api(host),
+    unauthorized: () => {},
+    extensionsChanged: () => {
+      changed++;
+    },
+    events: createEventHub(host),
+  } as Kit;
+  const mount = async () => {
+    const m = await mountIn(
+      <KitContext.Provider value={kit}>
+        <Slot slot="home.card" title="From extensions" offerTitle="Add to Home" />
+      </KitContext.Provider>,
+    );
+    unmounts.push(m.unmount);
+    return m;
+  };
+  const emit = async (event: Omit<CoreEvent, "id" | "at">) => {
+    await act(async () => {
+      stream.on?.({ id: 1, at: "2026-12-02T10:00:00Z", ...event });
+    });
+    await settle();
+  };
+  const click = async (node: FakeNode) => {
+    await act(async () => {
+      node.dispatchEvent(new Event("click"));
+    });
+    await settle();
+  };
+  return { calls, mount, emit, click, prefs, changed: () => changed, reads: () => read };
+}
+
+const parts = (root: FakeNode, name: string) => descend(root).filter((n) => attr(n, "data-part") === name);
+const descend = (n: FakeNode): FakeNode[] => [n, ...n.childNodes.flatMap(descend)];
+const attr = (n: FakeNode, name: string) => n.attributes.find((a) => a.name === name)?.value;
+
+test("draws a piece's stat with its title, and no suggestions when the registry offers none", async () => {
+  const w = world([{ slot: "home.card", pieces: [piece()], suggestions: [] }]);
+  const m = await w.mount();
+  expect(w.calls[0]?.path).toBe("/pieces?slot=home.card");
+  const cards = parts(m.root, "piece");
+  expect(cards).toHaveLength(1);
+  expect(attr(cards[0] as FakeNode, "data-state")).toBe("ok");
+  expect(m.text()).toContain("From extensions");
+  expect(m.text()).toContain("3");
+  expect(m.text()).toContain("keys removed today");
+  expect(parts(m.root, "slot-suggestion")).toHaveLength(0);
+});
+
+test("a piece that sent bad data says so, and the other pieces still draw", async () => {
+  const w = world([
+    {
+      slot: "home.card",
+      pieces: [
+        piece({
+          package: "test/pieces",
+          id: "broken",
+          title: "Broken",
+          bad: "items[0].tone must be one of …",
+        }),
+        piece({ id: "odd", data: { value: "three", label: "x" } }),
+        piece(),
+      ],
+      suggestions: [],
+    },
+  ]);
+  const m = await w.mount();
+  const states = parts(m.root, "piece").map((n) => attr(n, "data-state"));
+  expect(states).toEqual(["bad", "bad", "ok"]);
+  expect(m.text()).toContain("This piece sent bad data.");
+  expect(m.text()).toContain("items[0].tone must be one of");
+});
+
+test("a piece whose program failed shows why, and keeps its last reading when it has one", async () => {
+  const w = world([
+    {
+      slot: "home.card",
+      pieces: [
+        piece({
+          id: "down",
+          data: undefined,
+          error: { code: "unavailable", message: "the program did not answer" },
+        }),
+        piece({ id: "late", error: { code: "unavailable", message: "timed out" }, stale: true }),
+      ],
+      suggestions: [],
+    },
+  ]);
+  const m = await w.mount();
+  expect(parts(m.root, "piece").map((n) => attr(n, "data-state"))).toEqual(["failed", "ok"]);
+  expect(m.text()).toContain("pluxy could not read this piece: the program did not answer");
+  expect(m.text()).toContain("Showing the last reading. timed out");
+});
+
+test("each shape draws", async () => {
+  const w = world([
+    {
+      slot: "home.card",
+      pieces: [
+        piece({
+          id: "m",
+          shape: "meters",
+          data: { items: [{ label: "5 hours", used_percent: 40, resets_at: 2_000_000_000 }] },
+        }),
+        piece({
+          id: "l",
+          shape: "list",
+          data: { items: [{ title: "Running low", tone: "warn", href: "#/accounts" }] },
+        }),
+        piece({
+          id: "c",
+          shape: "chart",
+          data: {
+            kind: "bar",
+            unit: "",
+            series: [
+              {
+                label: "Keys removed",
+                points: [
+                  [1_764_633_600, 2],
+                  [1_764_720_000, 5],
+                ],
+              },
+            ],
+          },
+        }),
+        piece({ id: "a", shape: "annotations", data: { items: [{ label: "Removed", value: "2 keys" }] } }),
+      ],
+      suggestions: [],
+    },
+  ]);
+  const m = await w.mount();
+  expect(parts(m.root, "piece").map((n) => attr(n, "data-state"))).toEqual(["ok", "ok", "ok", "ok"]);
+  expect(m.text()).toContain("40% used");
+  expect(attr(all(m.root, "a").find((a) => a.textContent === "Running low") as FakeNode, "href")).toBe(
+    "#/accounts",
+  );
+  expect(all(m.root, "rect")).toHaveLength(2);
+  expect(m.text()).toContain("2 keys");
+});
+
+test("a suggestion installs from its registry at the version shown, and the slot reads again", async () => {
+  const w = world([
+    { slot: "home.card", pieces: [], suggestions: [guard], more: 2 },
+    { slot: "home.card", pieces: [piece()], suggestions: [] },
+  ]);
+  const m = await w.mount();
+  expect(m.text()).toContain("Add to Home");
+  expect(m.text()).toContain("Comes with pluxy");
+  expect(m.text()).toContain("2 more in Extensions");
+  await w.click(button(m.root, "Install"));
+  expect(w.calls.find((c) => c.method === "POST")?.body).toEqual({
+    id: "pluxy/secret-guard",
+    registry: "bundled",
+    version: "0.1.0",
+    enable: true,
+  });
+  expect(w.changed()).toBe(1);
+  expect(parts(m.root, "piece")).toHaveLength(1);
+  expect(parts(m.root, "slot-suggestion")).toHaveLength(0);
+});
+
+test("an unverified suggestion asks first, and installs bound to the release it showed", async () => {
+  const w = world([
+    {
+      slot: "home.card",
+      pieces: [],
+      suggestions: [{ ...guard, tier: "unverified", notice: "It runs as you." }],
+    },
+  ]);
+  const m = await w.mount();
+  await w.click(button(m.root, "Install"));
+  expect(w.calls.filter((c) => c.method === "POST")).toHaveLength(0);
+  expect(m.text()).toContain("Install Secret guard?");
+  expect(m.text()).toContain("It runs as you.");
+  await w.click(button(m.root, "Install anyway"));
+  expect(w.calls.find((c) => c.method === "POST")?.body).toEqual({
+    id: "pluxy/secret-guard",
+    registry: "bundled",
+    version: "0.1.0",
+    enable: true,
+    allow_unverified: true,
+    expect_sha256: "ab".repeat(32),
+  });
+});
+
+test("when no registry can be read, the kit's own list stands in, pointing to Extensions", async () => {
+  const w = world([{ slot: "home.card", pieces: [], suggestions_error: "bundled: no such file" }]);
+  const m = await w.mount();
+  expect(parts(m.root, "slot-suggestion")).toHaveLength(3);
+  expect(all(m.root, "button").filter((b) => b.textContent === "Install")).toHaveLength(0);
+  expect(m.text()).toContain("Find in Extensions");
+});
+
+test("pieces.changed for this slot reads it again; for another slot it does not", async () => {
+  const w = world([
+    { slot: "home.card", pieces: [], suggestions: [guard] },
+    { slot: "home.card", pieces: [piece()], suggestions: [] },
+  ]);
+  const m = await w.mount();
+  await w.emit({ type: "ready" });
+  const before = w.reads();
+  await w.emit({ type: "pieces.changed", data: { slots: ["usage.chart"] } });
+  expect(w.reads()).toBe(before);
+  await w.emit({ type: "pieces.changed", data: { slots: ["home.card", "extension.detail"] } });
+  expect(w.reads()).toBe(before + 1);
+  expect(parts(m.root, "piece")).toHaveLength(1);
+});
+
+test("hiding suggestions keeps the pieces and drops the greyed cards", async () => {
+  const w = world([{ slot: "home.card", pieces: [piece()], suggestions: [guard] }]);
+  const m = await w.mount();
+  expect(parts(m.root, "slot-suggestion")).toHaveLength(1);
+  await w.click(button(m.root, "Hide suggestions"));
+  expect(parts(m.root, "slot-suggestion")).toHaveLength(0);
+  expect(parts(m.root, "piece")).toHaveLength(1);
+  expect(w.prefs.get("extension-suggestions")).toBe("hidden");
+});
