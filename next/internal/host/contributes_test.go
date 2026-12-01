@@ -109,7 +109,7 @@ func TestManifestVersion2Refusals(t *testing.T) {
 		"no title":                   {set("title", ""), "title must be"},
 		"summary on two lines":       {set("summary", "one\ntwo"), "summary must be"},
 		"unknown contribution":       {set("contributes", map[string]any{"themes": []string{"themes/*.json"}, "theme": []string{"x"}}), "contributes.theme: this core does not know"},
-		"kind this core lacks":       {set("contributes", map[string]any{"themes": []string{"themes/*.json"}, "widgets": []any{}}), "contributes.widgets: this core does not know this kind of contribution (it reads: events, hooks, routing, rules, themes)"},
+		"kind this core lacks":       {set("contributes", map[string]any{"themes": []string{"themes/*.json"}, "widgets": []any{}}), "contributes.widgets: this core does not know this kind of contribution (it reads: commands, events, hooks, routing, rules, themes)"},
 		"contributes not an object":  {set("contributes", []string{"themes"}), "contributes must be a JSON object"},
 		"unknown requirement":        {set("requires", map[string]any{"core": "1.0.0", "protocol": []int{0}}), "requires.protocol: this core cannot check this requirement"},
 		"core not a version":         {set("requires", map[string]any{"core": "latest"}), "requires.core \"latest\" is not a version"},
@@ -136,6 +136,14 @@ func TestManifestVersion2Refusals(t *testing.T) {
 			m["protocol"] = []int{0}
 			m["contributes"] = map[string]any{"hooks": []any{map[string]any{"id": "g", "phase": "request", "mode": "gate", "on_error": "pass"}}}
 		}, "contributes.hooks needs a program to run the hooks"},
+		"commands with protocol only": {func(m map[string]any) {
+			m["protocol"] = []int{0}
+			m["contributes"] = map[string]any{"commands": []any{map[string]any{"name": "go", "summary": "Goes."}}}
+		}, "contributes.commands needs a program to run the commands"},
+		"command with a bad name":       {commandsManifest(map[string]any{"name": "Go", "summary": "Goes."}), "contributes.commands[0] (Go): name must be"},
+		"command with an unknown field": {commandsManifest(map[string]any{"name": "go", "summary": "Goes.", "args": 1}), "unknown field"},
+		"two commands of one name":      {commandsManifest(map[string]any{"name": "go", "summary": "Goes."}, map[string]any{"name": "go", "summary": "Again."}), "the name \"go\" is used twice"},
+		"too many commands":             {commandsManifest(slices.Repeat([]any{map[string]any{"name": "go", "summary": "Goes."}}, 33)...), "more than 32 commands"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := ReadContents(themePackage(t, tc.edit, twoThemes))
@@ -276,6 +284,7 @@ func TestResidentKinds(t *testing.T) {
 		{KindStrategy, true},
 		{KindVirtualModel, true},
 		{KindListener, true},
+		{KindCommand, false},
 	} {
 		if got := resident([]string{KindProvider, tc.kind}); got != tc.want {
 			t.Errorf("kinds provider and %q: resident = %v, want %v", tc.kind, got, tc.want)
@@ -424,5 +433,35 @@ func TestInvalidRulesAreRefusedNamingTheRule(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func commandsManifest(decls ...any) func(map[string]any) {
+	return func(m map[string]any) {
+		m["protocol"] = []int{0}
+		m["programs"] = map[string]string{runtime.GOOS + "/" + runtime.GOARCH: "prog"}
+		m["contributes"] = map[string]any{"commands": decls}
+	}
+}
+
+func TestCommandsPackage(t *testing.T) {
+	path := themePackage(t, commandsManifest(
+		map[string]any{"name": "count", "summary": "Counts.", "usage": "[n]", "timeout_seconds": 5},
+		map[string]any{"name": "other", "summary": "Does another thing."},
+	), map[string]string{"prog": "program"})
+	c, err := ReadContents(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := c.Manifest
+	if !slices.Equal(m.Kinds(), []string{KindCommand}) || m.Resident() {
+		t.Fatalf("kinds %v, resident %v; want only %s, not resident", m.Kinds(), m.Resident(), KindCommand)
+	}
+	if counts, err := m.ContributionCounts(); err != nil || counts[KindCommand] != 2 || len(counts) != 1 {
+		t.Fatalf("counts = %v, %v", counts, err)
+	}
+	decls := m.Contributions().Commands
+	if len(decls) != 2 || decls[0].Name != "count" || decls[0].Usage != "[n]" || decls[0].Timeout().Seconds() != 5 || decls[1].Timeout().Seconds() != 600 {
+		t.Fatalf("declarations = %+v", decls)
 	}
 }
