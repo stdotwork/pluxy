@@ -24,9 +24,16 @@ import (
 var (
 	ErrTooLarge = errors.New("too large")
 	ErrGone     = errors.New("the package is not installed")
+	ErrSetAside = errors.New("the state is set aside, and deleting it is tried again when core starts or another package is removed")
+
+	errNotFolder = fmt.Errorf("not a folder: %w", fs.ErrNotExist)
+	errNotFile   = errors.New("not a regular file")
 )
 
-const tempPrefix = ".put-"
+const (
+	tempPrefix    = ".put-"
+	removedPrefix = ".removed-"
+)
 
 type Store struct {
 	dir      string
@@ -36,11 +43,14 @@ type Store struct {
 
 	mu   sync.Mutex
 	pkgs map[string]*held
+
+	purging sync.Mutex
 }
 
 type held struct {
 	mu     sync.Mutex
 	loaded bool
+	stale  bool
 	sizes  map[string]int64
 	total  int64
 }
@@ -68,7 +78,7 @@ func fileName(key string) string {
 
 func split(pkg string) (pub, name string, err error) {
 	pub, name, ok := strings.Cut(pkg, "/")
-	if !ok || pub == "" || name == "" || strings.ContainsAny(name, `/\`) || !filepath.IsLocal(pub) || !filepath.IsLocal(name) || strings.HasPrefix(pub, ".") {
+	if !ok || pub == "" || name == "" || strings.ContainsAny(name, `/\`) || !filepath.IsLocal(pub) || !filepath.IsLocal(name) || strings.HasPrefix(pub, ".") || strings.HasPrefix(name, ".") {
 		return "", "", fmt.Errorf("package ID %q is not publisher/name", pkg)
 	}
 	return pub, name, nil
@@ -79,25 +89,81 @@ func (s *Store) folder(pkg string) string {
 	return filepath.Join(s.dir, pub, name)
 }
 
+func (s *Store) top(create bool) (*os.Root, error) {
+	return private.Dir{Path: s.dir, Redo: "the packages' state is lost"}.OpenRoot(create)
+}
+
 func (s *Store) root(pkg string, create bool) (*os.Root, error) {
 	pub, name, err := split(pkg)
 	if err != nil {
 		return nil, err
 	}
-	top, err := private.Dir{Path: s.dir, Redo: "the packages' state is lost"}.OpenRoot(create)
+	top, err := s.top(create)
 	if err != nil {
 		return nil, err
 	}
 	defer top.Close()
+	publisher, err := openFolder(top, pub, create)
+	if err != nil {
+		return nil, err
+	}
+	defer publisher.Close()
+	return openFolder(publisher, name, create)
+}
+
+func openFolder(parent *os.Root, name string, create bool) (*os.Root, error) {
 	if create {
-		if err := top.Mkdir(pub, private.DirMode); err != nil && !errors.Is(err, fs.ErrExist) {
-			return nil, err
-		}
-		if err := top.Mkdir(filepath.Join(pub, name), private.DirMode); err != nil && !errors.Is(err, fs.ErrExist) {
+		if err := parent.Mkdir(name, private.DirMode); err != nil && !errors.Is(err, fs.ErrExist) {
 			return nil, err
 		}
 	}
-	return top.OpenRoot(filepath.Join(pub, name))
+	link, err := parent.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if link.Mode().Type() != fs.ModeDir {
+		return nil, &os.PathError{Op: "open", Path: name, Err: errNotFolder}
+	}
+	root, err := parent.OpenRoot(name)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := root.Stat(".")
+	if err == nil && !os.SameFile(link, opened) {
+		err = replaced(name)
+	}
+	if err != nil {
+		root.Close()
+		return nil, err
+	}
+	return root, nil
+}
+
+func openFile(root *os.Root, name string) (*os.File, error) {
+	link, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !link.Mode().IsRegular() {
+		return nil, &os.PathError{Op: "open", Path: name, Err: errNotFile}
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := f.Stat()
+	if err == nil && !os.SameFile(link, opened) {
+		err = replaced(name)
+	}
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+func replaced(name string) error {
+	return &os.PathError{Op: "open", Path: name, Err: errors.New("replaced while it was being opened")}
 }
 
 func (s *Store) lock(pkg string) (*held, error) {
@@ -124,6 +190,13 @@ func (s *Store) open(pkg string) (*held, error) {
 		h.mu.Unlock()
 		return nil, ErrGone
 	}
+	if h.stale {
+		if err := s.setAside(pkg); err != nil {
+			h.mu.Unlock()
+			return nil, err
+		}
+		h.stale = false
+	}
 	if !h.loaded {
 		if err := s.load(pkg, h); err != nil {
 			h.mu.Unlock()
@@ -144,12 +217,7 @@ func (s *Store) load(pkg string, h *held) error {
 		return err
 	}
 	defer root.Close()
-	d, err := root.Open(".")
-	if err != nil {
-		return err
-	}
-	entries, err := d.ReadDir(-1)
-	d.Close()
+	entries, err := readDir(root)
 	if err != nil {
 		return err
 	}
@@ -177,7 +245,7 @@ func (s *Store) load(pkg string, h *held) error {
 func size(key string, value json.RawMessage) int64 { return int64(len(key) + len(value)) }
 
 func readRecord(root *os.Root, name string) (record, error) {
-	f, err := root.Open(name)
+	f, err := openFile(root, name)
 	if err != nil {
 		return record{}, err
 	}
@@ -302,9 +370,115 @@ func (s *Store) Remove(pkg string) error {
 	}
 	defer h.mu.Unlock()
 	h.loaded, h.sizes, h.total = false, nil, 0
-	if err := os.RemoveAll(s.folder(pkg)); err != nil {
+	if err := s.setAside(pkg); err != nil {
+		h.stale = true
 		return err
 	}
-	_ = os.Remove(filepath.Dir(s.folder(pkg)))
+	h.stale = false
+	if err := s.purge(false); err != nil {
+		return fmt.Errorf("deleting the state of %s: %w: %w", pkg, ErrSetAside, err)
+	}
+	pub, _, _ := split(pkg)
+	if top, err := s.top(false); err == nil {
+		_ = top.Remove(pub)
+		top.Close()
+	}
 	return nil
+}
+
+func (s *Store) setAside(pkg string) error {
+	pub, name, err := split(pkg)
+	if err != nil {
+		return err
+	}
+	top, err := s.top(false)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer top.Close()
+	publisher, err := openFolder(top, pub, false)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer publisher.Close()
+	aside, err := private.TempName(removedPrefix)
+	if err != nil {
+		return err
+	}
+	if err := publisher.Rename(name, aside); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("setting aside the state of %s: %w", pkg, err)
+	}
+	return private.SyncDir(publisher)
+}
+
+func (s *Store) Purge() error { return s.purge(true) }
+
+func (s *Store) purge(dropEmpty bool) error {
+	s.purging.Lock()
+	defer s.purging.Unlock()
+	top, err := s.top(false)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer top.Close()
+	pubs, err := readDir(top)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, p := range pubs {
+		if p.Type() != fs.ModeDir || strings.HasPrefix(p.Name(), ".") {
+			continue
+		}
+		errs = append(errs, purgePublisher(top, p.Name()))
+		if dropEmpty {
+			_ = top.Remove(p.Name())
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func purgePublisher(top *os.Root, pub string) error {
+	publisher, err := openFolder(top, pub, false)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer publisher.Close()
+	entries, err := readDir(publisher)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), removedPrefix) {
+			if err := publisher.RemoveAll(e.Name()); err != nil {
+				errs = append(errs, err)
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func readDir(root *os.Root) ([]fs.DirEntry, error) {
+	d, err := root.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	defer d.Close()
+	return d.ReadDir(-1)
 }

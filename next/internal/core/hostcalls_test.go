@@ -174,6 +174,54 @@ func TestHostStateSurvivesARestartAndGoesWithThePackage(t *testing.T) {
 	}
 }
 
+func TestHostStateOfARemovedPackageStaysGoneWhenItsFilesCannotBeDeleted(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes to a folder it has no write permission on")
+	}
+	path, pkgDir := hostCoreConfig(t)
+	folder := programPackage(t)
+	c := startHostCore(t, path)
+	installProgram(t, c.Core, folder)
+	mustHost[struct{}](t, c.Core, statePackage, protocol.HostStatePut, protocol.StatePut{Key: "k", Value: json.RawMessage(`"old"`)})
+	publisher := filepath.Join(pkgDir, ".state", "coretest")
+	if err := os.Chmod(filepath.Join(publisher, "state"), 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = filepath.WalkDir(publisher, func(p string, d os.DirEntry, err error) error {
+			if err == nil && d.IsDir() {
+				_ = os.Chmod(p, 0o700)
+			}
+			return nil
+		})
+	})
+	if err := c.RemovePackage(statePackage, false); err != nil {
+		t.Fatal(err)
+	}
+	installProgram(t, c.Core, folder)
+	if got := mustHost[protocol.StateValue](t, c.Core, statePackage, protocol.HostStateGet, protocol.StateKey{Key: "k"}); got.Found {
+		t.Fatalf("a package installed again found the state of the one removed: %+v", got)
+	}
+	c.stop()
+
+	entries, err := os.ReadDir(publisher)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if err := os.Chmod(filepath.Join(publisher, e.Name()), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c = startHostCore(t, path)
+	if got := mustHost[protocol.StateValue](t, c.Core, statePackage, protocol.HostStateGet, protocol.StateKey{Key: "k"}); got.Found {
+		t.Fatalf("after a restart the package found the state of the one removed: %+v", got)
+	}
+	if entries, err := os.ReadDir(publisher); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("after a restart the publisher's state folder holds %v, %v; want what was set aside deleted and the empty folder with it", entries, err)
+	}
+}
+
 func TestHostStateParams(t *testing.T) {
 	r := startRulesCore(t)
 	c := r.core

@@ -53,6 +53,9 @@ type hostCalls struct {
 func newHostCalls(c *Core) *hostCalls {
 	h := &hostCalls{c: c, limits: limiter{now: time.Now, buckets: map[limitKey]time.Time{}}, ready: make(chan struct{})}
 	h.state = pkgstate.New(filepath.Join(c.pkgDir, ".state"), h.running)
+	if err := h.state.Purge(); err != nil {
+		log.Printf("deleting the state of removed packages: %v", err)
+	}
 	return h
 }
 
