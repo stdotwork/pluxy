@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -142,7 +143,7 @@ claude-api-key:
 	}
 	check(rep)
 	got := c.Config()
-	if got.ManagementKey != "fake-mgmt-key" {
+	if !server.KeyMatches(got.ManagementKey, "fake-mgmt-key") {
 		t.Errorf("core's management key became %q, want the one it had", got.ManagementKey)
 	}
 	if !slices.Contains(got.ClientKeys, "fake-cpa-client-key") || !slices.Contains(got.ClientKeys, "fake-client-key-1") {
@@ -163,7 +164,7 @@ claude-api-key:
 	}
 
 	req.DryRun = false
-	code, rep, body = importCall(t, c, got.ManagementKey, req)
+	code, rep, body = importCall(t, c, "fake-mgmt-key", req)
 	if code != http.StatusOK {
 		t.Fatalf("second import: %d %s", code, body)
 	}
@@ -191,19 +192,20 @@ func TestSetupImportKeepsManagementKey(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer c.Stop()
+			had := c.Config().ManagementKey
 
 			code, rep, body := importCall(t, c, "fake-mgmt-key", management.SetupImportRequest{Config: filepath.Join(cpa, "config.yaml")})
 			if code != http.StatusOK || rep.DryRun {
 				t.Fatalf("import: %d %s", code, body)
 			}
-			if got := c.Config().ManagementKey; got != "fake-mgmt-key" {
+			if got := c.Config().ManagementKey; got != had {
 				t.Errorf("core's management key became %q, want the one it had", got)
 			}
 			b, err := os.ReadFile(cfgPath)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(string(b), `"management_key":"fake-mgmt-key"`) {
+			if !strings.Contains(string(b), `"management_key":"`+had+`"`) {
 				t.Errorf("the config file wrote another management key: %s", b)
 			}
 			i := slices.IndexFunc(rep.NotBrought, func(r management.ImportRow) bool { return r.What == "remote-management.secret-key" })
@@ -746,6 +748,10 @@ func TestSetupImportRefusesYAMLCore(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Stop()
+	started, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	code, rep, body := importCall(t, c, "fake-mgmt-key", management.SetupImportRequest{Config: cpaCfg, DryRun: true})
 	if code != http.StatusOK || !rep.DryRun {
@@ -759,7 +765,7 @@ func TestSetupImportRefusesYAMLCore(t *testing.T) {
 		reply.Error.Code != "conflict" || reply.Error.Message != want {
 		t.Errorf("import on yaml core: %d %s, want 409 conflict %q", code, body, want)
 	}
-	if after, err := os.ReadFile(cfgPath); err != nil || string(after) != yamlCfg {
+	if after, err := os.ReadFile(cfgPath); err != nil || string(after) != string(started) {
 		t.Errorf("config.yaml changed after refused import: err=%v content=%q", err, after)
 	}
 }

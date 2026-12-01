@@ -22,6 +22,7 @@ func (c *Core) newManagement() *server.Management {
 	m.TurnOff = c.setConfigAccountOff
 	m.ReadsOnlyQuota = c.readsOnlyQuota
 	m.Redactor = accountRedactor{c.redactor}
+	m.Keys, m.LocalKey = c.keys, c.localKey
 	return m
 }
 

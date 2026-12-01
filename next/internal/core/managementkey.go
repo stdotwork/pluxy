@@ -1,0 +1,94 @@
+package core
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/stdotwork/pluxy/next/internal/configdoc"
+	"github.com/stdotwork/pluxy/next/internal/private"
+	"github.com/stdotwork/pluxy/next/internal/server"
+)
+
+const LocalKeyFile = "local-management-key"
+
+var hashKey = server.HashKey
+
+func LocalKeyPath(configPath string) string {
+	return filepath.Join(StateDir(configPath), LocalKeyFile)
+}
+
+func (c *Core) writeLocalKey() {
+	path := LocalKeyPath(c.opts.ConfigPath)
+	if err := private.WritePath(path, []byte(c.localKey+"\n"), private.WriteOptions{}); err != nil {
+		log.Printf("warning: core's local key could not be written to %s, so pluxy commands on this computer need --key or PLUXY_MANAGEMENT_KEY: %v", path, err)
+	}
+}
+
+func (c *Core) removeLocalKey() {
+	if c.localKey == "" {
+		return
+	}
+	path := LocalKeyPath(c.opts.ConfigPath)
+	if b, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(b)) == c.localKey {
+		_ = os.Remove(path)
+	}
+}
+
+func (c *Core) hashKeyInFile() {
+	if c.stopped {
+		return
+	}
+	path := c.opts.ConfigPath
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	cfg, err := server.ParseConfig(b, path)
+	if err != nil || server.IsKeyHash(cfg.ManagementKey) {
+		return
+	}
+	key := cfg.ManagementKey
+	if !server.CanHashKey(key) {
+		c.keepClear(key, fmt.Sprintf("it is longer than %d bytes, the most bcrypt can hash; replace it with a shorter key (pluxy key rotate-management --show-key makes one)", server.MaxHashedKey))
+		return
+	}
+	hash, err := hashKey(key)
+	if err != nil {
+		c.keepClear(key, fmt.Sprintf("hashing it failed: %v", err))
+		return
+	}
+	next, err := c.edit(func(d *configdoc.Doc) error { return d.SetManagementKey(hash) })(b)
+	if err == nil {
+		var written *server.Config
+		if written, err = server.ParseConfig(next, path); err == nil && written.ManagementKey != hash {
+			err = fmt.Errorf("the edit did not reach the key core reads")
+		}
+	}
+	if err != nil {
+		c.keepClear(key, fmt.Sprintf("its hash could not be put in its place: %s", c.scrub(err.Error(), b)))
+		return
+	}
+	if now, err := os.ReadFile(path); err != nil || !bytes.Equal(now, b) {
+		return
+	}
+	if err := writeFileAtomic(path, next); err != nil {
+		c.keepClear(key, fmt.Sprintf("writing its hash there failed: %v", err))
+		return
+	}
+	c.keys.Remember(hash, key)
+	log.Printf("config: %s now holds a bcrypt hash of the management key in place of the key itself", path)
+}
+
+func (c *Core) keepClear(key, why string) {
+	d := sha256.Sum256([]byte(key))
+	if c.clearWarned == d {
+		return
+	}
+	c.clearWarned = d
+	log.Printf("warning: the management key in %s stays in clear: %s; core runs on it as it is", c.opts.ConfigPath, why)
+}

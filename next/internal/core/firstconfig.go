@@ -18,8 +18,9 @@ import (
 const DefaultPort = 8317
 
 type FirstConfig struct {
-	Path   string
-	Listen string
+	Path          string
+	Listen        string
+	ManagementKey string
 }
 
 func WriteFirstConfig(path string, port int) (FirstConfig, error) {
@@ -41,12 +42,17 @@ func WriteFirstConfigOn(path, host string, port int) (FirstConfig, error) {
 		return FirstConfig{}, fmt.Errorf("finding a free port: %w", err)
 	}
 	listen := net.JoinHostPort(host, strconv.Itoa(port))
+	key := rand.Text()
+	hash, err := hashKey(key)
+	if err != nil {
+		return FirstConfig{}, err
+	}
 	b, err := json.MarshalIndent(struct {
 		Listen                string   `json:"listen"`
 		ClientKeys            []string `json:"client_keys"`
 		ManagementKey         string   `json:"management_key"`
 		ManagementAllowRemote bool     `json:"management_allow_remote,omitempty"`
-	}{listen, []string{rand.Text()}, rand.Text(), !server.IsLoopbackHost(host)}, "", "  ")
+	}{listen, []string{rand.Text()}, hash, !server.IsLoopbackHost(host)}, "", "  ")
 	if err != nil {
 		return FirstConfig{}, err
 	}
@@ -62,7 +68,7 @@ func WriteFirstConfigOn(path, host string, port int) (FirstConfig, error) {
 		}
 		return FirstConfig{}, fmt.Errorf("writing %s: %w", abs, err)
 	}
-	return FirstConfig{Path: abs, Listen: listen}, nil
+	return FirstConfig{Path: abs, Listen: listen, ManagementKey: key}, nil
 }
 
 func pickPort(port, preferred int) (int, error) {

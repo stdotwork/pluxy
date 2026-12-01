@@ -61,6 +61,11 @@ func TestManagementKeyTwoSteps(t *testing.T) {
 		}
 		return cfg.ManagementKey
 	}
+	fileHolds := func(t *testing.T, path, key string) bool {
+		t.Helper()
+		stored := fileKey(t, path)
+		return server.IsKeyHash(stored) && server.KeyMatches(stored, key)
+	}
 	unchanged := func(t *testing.T, c *Core, path string, before []byte) {
 		t.Helper()
 		if now, err := os.ReadFile(path); err != nil || !bytes.Equal(now, before) {
@@ -90,8 +95,8 @@ func TestManagementKeyTwoSteps(t *testing.T) {
 		if code, b := commitKey(c, oldKey, value); code != http.StatusNoContent {
 			t.Fatalf("commit: %d %s", code, b)
 		}
-		if got := fileKey(t, path); got != value {
-			t.Errorf("the config file holds %q, want the staged key", got)
+		if got := fileKey(t, path); !fileHolds(t, path, value) {
+			t.Errorf("the config file holds %q, want the hash of the staged key", got)
 		}
 		if keyWorks(c, oldKey) || !keyWorks(c, value) {
 			t.Errorf("after the commit: old key works %v, new key works %v", keyWorks(c, oldKey), keyWorks(c, value))
@@ -144,7 +149,7 @@ func TestManagementKeyTwoSteps(t *testing.T) {
 			t.Errorf("commit of the replaced key: %d %s, want 409", code, b)
 		}
 		unchanged(t, c, path, before)
-		if code, b := commitKey(c, oldKey, second); code != http.StatusNoContent || fileKey(t, path) != second {
+		if code, b := commitKey(c, oldKey, second); code != http.StatusNoContent || !fileHolds(t, path, second) {
 			t.Errorf("commit of the second key: %d %s", code, b)
 		}
 	})
@@ -162,7 +167,7 @@ func TestManagementKeyTwoSteps(t *testing.T) {
 		unchanged(t, c, path, before)
 		value, _ = stageKey(t, c, oldKey)
 		now = now.Add(10*time.Minute - time.Second)
-		if code, b := commitKey(c, oldKey, value); code != http.StatusNoContent || fileKey(t, path) != value {
+		if code, b := commitKey(c, oldKey, value); code != http.StatusNoContent || !fileHolds(t, path, value) {
 			t.Errorf("commit within 10 minutes of the stage: %d %s", code, b)
 		}
 	})
@@ -197,7 +202,7 @@ func TestManagementKeyTwoSteps(t *testing.T) {
 		if codes[0] != http.StatusNoContent || codes[1] != http.StatusNoContent {
 			t.Errorf("the two commits answered %v, want 204 and 204", codes)
 		}
-		if fileKey(t, path) != value || !keyWorks(c, value) {
+		if !fileHolds(t, path, value) || !keyWorks(c, value) {
 			t.Error("the staged key is not in use")
 		}
 	})
@@ -230,11 +235,11 @@ func TestManagementKeyTwoSteps(t *testing.T) {
 		if code, b := commitKey(c, oldKey, first); code != http.StatusNoContent {
 			t.Fatalf("commit: %d %s", code, b)
 		}
-		if got := fileKey(t, path); got != first || !keyWorks(c, first) {
-			t.Errorf("the config file holds %q, want the committed key", got)
+		if got := fileKey(t, path); !fileHolds(t, path, first) || !keyWorks(c, first) {
+			t.Errorf("the config file holds %q, want the hash of the committed key", got)
 		}
 		next := <-second
-		if code, b := commitKey(c, first, next); code != http.StatusNoContent || fileKey(t, path) != next {
+		if code, b := commitKey(c, first, next); code != http.StatusNoContent || !fileHolds(t, path, next) {
 			t.Errorf("commit of the second stage's key: %d %s", code, b)
 		}
 	})
