@@ -8,6 +8,11 @@ const ROTATE = "/management-key/rotate";
 const ROTATION_WAIT_MS = 10_000;
 const KEY = "pluxy.key";
 const PREFS = "pluxy.";
+const REPLACED_AGAIN = {
+  code: "key_replaced",
+  message:
+    "The key was replaced again, by another window or program, before this window could start using the new one, so that key no longer works. Sign in with the newest key: run pluxy key management --show-key on the computer pluxy runs on to see it.",
+};
 
 export function refusal(status: number, error?: { code: string; message: string }): string {
   if (status === 403 && error?.code === "remote_disabled") {
@@ -56,6 +61,7 @@ export function browserHost(options?: {
   let key = read(session, KEY) ?? read(local, KEY);
   let remember = read(session, KEY) === null && read(local, KEY) !== null;
   let rejectedKey: string | undefined;
+  let rotatedKey: string | undefined;
   const keyWatchers = new Set<() => void>();
   function useKey(candidate: string) {
     key = candidate;
@@ -77,6 +83,18 @@ export function browserHost(options?: {
     rejectedKey = undefined;
     write(remember ? local : session, KEY, candidate);
     write(remember ? session : local, KEY, null);
+  }
+
+  async function restore(rejected: string): Promise<string | undefined> {
+    const own = rotatedKey;
+    if (own === undefined || own === rejected) return undefined;
+    if (key !== own) {
+      const checked = await send("GET", "/status", undefined, own);
+      if (checked.status === 401) rotatedKey = undefined;
+      if (checked.status !== 200) return undefined;
+      keep(own);
+    }
+    return own;
   }
 
   const badPath = (path: string) => !path.startsWith("/") || path.split("/").includes("..");
@@ -169,8 +187,9 @@ export function browserHost(options?: {
     }
     if (!resp) return ended("unreachable");
     if (resp.status === 401) {
-      rejectedKey = usedKey ?? undefined;
       await resp.body?.cancel().catch(() => {});
+      if (usedKey && (await restore(usedKey))) return signal.aborted ? undefined : ended("key_changed");
+      rejectedKey = usedKey ?? undefined;
       if (await keyOtherThan(usedKey, signal)) ended("key_changed");
       return;
     }
@@ -226,6 +245,13 @@ export function browserHost(options?: {
     if (reply.status === 401 && key && key !== usedKey) {
       usedKey = key;
       reply = await send<T>(method, path, body, usedKey);
+    }
+    if (reply.status === 401) {
+      const own = await restore(usedKey);
+      if (own) {
+        usedKey = own;
+        reply = await send<T>(method, path, body, usedKey);
+      }
     }
     if (reply.status === 401) rejectedKey = usedKey;
     else if (reply.status !== 0) accepted(usedKey);
@@ -290,6 +316,14 @@ export function browserHost(options?: {
       usedKey = key;
       resp = await begin(path, body, usedKey, signal);
     }
+    if (resp?.status === 401) {
+      const own = await restore(usedKey);
+      if (own) {
+        await resp.body?.cancel().catch(() => {});
+        usedKey = own;
+        resp = await begin(path, body, usedKey, signal);
+      }
+    }
     if (!resp) return { status: 0 };
     if (resp.status === 401) rejectedKey = usedKey;
     else accepted(usedKey);
@@ -321,11 +355,17 @@ export function browserHost(options?: {
 
   async function rotate<T>(usedKey: string): Promise<Reply<T>> {
     const reply = await call<T>("POST", ROTATE, undefined, usedKey, []);
-    if (reply.status === 200) {
-      const value = (reply.body as { value?: unknown } | undefined)?.value;
-      if (typeof value === "string" && value.length > 0) keep(value);
+    if (reply.status !== 200) return reply;
+    const value = (reply.body as { value?: unknown } | undefined)?.value;
+    if (typeof value !== "string" || value.length === 0) return reply;
+    const checked = await send("GET", "/status", undefined, value);
+    if (checked.status === 200) {
+      keep(value);
+      rotatedKey = value;
+      return reply;
     }
-    return reply;
+    if (checked.status === 401) return { status: 409, error: REPLACED_AGAIN };
+    return { status: 0 };
   }
 
   const host: Host = {
@@ -353,6 +393,7 @@ export function browserHost(options?: {
       if (r.status === 404) return "No pluxy answered at this address.";
       if (r.status !== 200) return r.status === 0 ? "Could not reach pluxy." : refusal(r.status, r.error);
       remember = keepOnDevice;
+      rotatedKey = undefined;
       keep(candidate);
       return undefined;
     },
@@ -360,6 +401,7 @@ export function browserHost(options?: {
       const failed = rejectedKey ?? key;
       key = null;
       rejectedKey = undefined;
+      rotatedKey = undefined;
       if (read(session, KEY) === failed) write(session, KEY, null);
       if (read(local, KEY) === failed) write(local, KEY, null);
     },
