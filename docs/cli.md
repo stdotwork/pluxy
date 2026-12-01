@@ -637,7 +637,11 @@ The client keys, masked.
 
 ### `pluxy key add`
 
-Add a new client key and print it once.
+Add a new client key and print it.
+
+### `pluxy key show <id>`
+
+Print a client key, to point a tool at core with it.
 
 ### `pluxy key remove <id>`
 

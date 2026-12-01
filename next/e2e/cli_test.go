@@ -121,6 +121,12 @@ func TestCLIExitCodes(t *testing.T) {
 	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &keys) != nil || len(keys.Keys) != 1 {
 		t.Fatalf("key list --json: %s", r)
 	}
+	if r := runCLI(t, env, "key", "show", keys.Keys[0].ID); r.code != 0 || r.stdout != clientKey+"\n" || r.stderr != "" {
+		t.Errorf("key show: %s; want the client key on standard output", r)
+	}
+	if r := runCLI(t, env, "key", "show", "no-such-key"); r.code != 5 || r.stdout != "" || strings.Contains(r.stderr, clientKey) {
+		t.Errorf("key show of an ID no key has: %s; want exit 5 and no key", r)
+	}
 	if r := runCLI(t, env, "key", "remove", keys.Keys[0].ID); r.code != 6 || !strings.Contains(r.stderr, "last client key") {
 		t.Errorf("removing the last client key: %s; want exit 6", r)
 	}
