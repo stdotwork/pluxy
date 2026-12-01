@@ -303,7 +303,7 @@ test("a host that cannot stream runs it buffered: no Stop, a waiting line, then 
       },
     },
   ]);
-  expect(state(m.root)).toBe("Running… the output shows when it ends");
+  expect(state(m.root)).toBe("Running… the output shows when it ends. Closing this does not stop it.");
   expect(buttons(m.root)).not.toContain("Stop");
   expect(buttons(m.root)).toContain("Run");
   await act(async () => {

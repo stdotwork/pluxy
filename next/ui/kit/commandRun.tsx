@@ -14,7 +14,7 @@ const t = strings("commandRun", {
   output: "Output",
   errorLine: "Error output:",
   running: "Running…",
-  runningBuffered: "Running… the output shows when it ends",
+  runningBuffered: "Running… the output shows when it ends. Closing this does not stop it.",
   finished: "Finished",
   exitCode: "Ended with exit code {code}",
   stopped: "Stopped",
