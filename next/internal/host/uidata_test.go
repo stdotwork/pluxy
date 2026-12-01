@@ -1,0 +1,314 @@
+//go:build unix
+
+package host
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/protocol"
+)
+
+func piecesFake(mode string) {
+	minor, ops := protocol.Minor, []string{protocol.OpAttach}
+	switch mode {
+	case "pieces-old":
+		minor = protocol.UIMinor - 1
+	case "pieces-noattach":
+		ops = []string{protocol.OpGenerate}
+	}
+	exitWhenStdinCloses()
+	socket := os.Getenv(protocol.EnvSocket)
+	ln, err := net.Listen("unix", socket)
+	if err != nil {
+		os.Exit(1)
+	}
+	fmt.Print(protocol.HandshakeLine(protocol.Version, socket))
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		go func() {
+			var call protocol.Call
+			if protocol.ReadFrame(conn, &call) != nil {
+				return
+			}
+			switch call.Op {
+			case protocol.OpDescribe:
+				_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: protocol.TypeDescribeResult}, Info: &protocol.Info{
+					ID: os.Getenv(protocol.EnvExtensionID), Version: "0.0.0", Protocol: protocol.Version, ProtocolMinor: minor, Operations: ops}})
+				conn.Close()
+			case protocol.OpAttach:
+				_ = protocol.WriteFrame(conn, protocol.AttachFrame{Type: protocol.TypeAttachReady})
+				piecesConn(conn)
+			}
+		}()
+	}
+}
+
+func piecesConn(conn net.Conn) {
+	var wmu sync.Mutex
+	write := func(f protocol.AttachFrame) {
+		wmu.Lock()
+		defer wmu.Unlock()
+		_ = protocol.WriteFrame(conn, f)
+	}
+	stat := func(id, data string) protocol.AttachFrame {
+		return protocol.AttachFrame{Type: protocol.TypeUIDataResult, ID: id, Result: json.RawMessage(`{"shape":"stat","data":` + data + `}`)}
+	}
+	asked, _ := os.OpenFile("uidata.log", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	defer asked.Close()
+	frames := protocol.NewFrameReader(conn)
+	for {
+		var f protocol.AttachFrame
+		if frames.Read(&f) != nil {
+			return
+		}
+		if f.Type != protocol.TypeUIData {
+			continue
+		}
+		fmt.Fprintln(asked, f.Piece)
+		var params protocol.PieceParams
+		_ = json.Unmarshal(f.Params, &params)
+		switch f.Piece {
+		case "stat":
+			write(stat(f.ID, `{"value":3,"label":"for `+params.Account+`"}`))
+		case "leak":
+			write(stat(f.ID, `{"value":1,"label":"key `+listenSecret+`"}`))
+		case "fail":
+			write(protocol.AttachFrame{Type: protocol.TypeUIDataResult, ID: f.ID, Error: &llm.Error{Code: llm.CodeUpstream, Message: "upstream refused key " + listenSecret}})
+		case "garbled":
+			write(protocol.AttachFrame{Type: protocol.TypeUIDataResult, ID: f.ID, Result: json.RawMessage(`[1]`)})
+		case "twice":
+			answer := stat(f.ID, `{"value":2,"label":"twice"}`)
+			write(answer)
+			write(answer)
+			write(stat("c-unknown", `{"value":0,"label":"unasked"}`))
+		case "slow":
+			go func() {
+				time.Sleep(300 * time.Millisecond)
+				write(stat(f.ID, `{"value":4,"label":"slow"}`))
+			}()
+		}
+	}
+}
+
+type piecesSetup struct {
+	mode   string
+	limit  time.Duration
+	policy *Policy
+	log    io.Writer
+}
+
+func startPieces(t *testing.T, s piecesSetup) (*Managed, string) {
+	t.Helper()
+	dir := t.TempDir()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(self, filepath.Join(dir, "ext")); err != nil {
+		t.Fatal(err)
+	}
+	var pieces []any
+	for _, id := range []string{"leak", "fail", "garbled", "twice", "slow", "silent"} {
+		pieces = append(pieces, map[string]any{"slot": "home.card", "id": id, "title": id, "shape": "stat"})
+	}
+	pieces = append(pieces,
+		map[string]any{"slot": "account.detail", "id": "stat", "title": "Stat", "shape": "stat", "source": "program"},
+		map[string]any{"slot": "tray", "id": "pool", "title": "Pool", "shape": "meters", "source": "quota.pool"})
+	m := map[string]any{"manifest_version": 2, "id": "hosttest/" + s.mode, "version": "0.0.0", "title": "Pieces", "summary": "Gives pieces.",
+		"protocol": []int{protocol.Version}, "programs": map[string]string{runtime.GOOS + "/" + runtime.GOARCH: "ext"},
+		"contributes": map[string]any{"pieces": pieces}}
+	b, _ := json.Marshal(m)
+	if err := os.WriteFile(filepath.Join(dir, ManifestFile), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if s.log == nil {
+		s.log = io.Discard
+	}
+	policy := DefaultPolicy()
+	if s.policy != nil {
+		policy = *s.policy
+	}
+	g, err := Prepare(filepath.Join(dir, ManifestFile), 1, policy, Options{Log: s.log, uiDataLimit: s.limit,
+		Settings: func(*Manifest) (Settings, error) {
+			return Settings{Values: json.RawMessage(`{}`), Secrets: []string{listenSecret}}, nil
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.logf = t.Logf
+	t.Cleanup(g.Stop)
+	return g, dir
+}
+
+func askedPieces(dir string) []string {
+	b, _ := os.ReadFile(filepath.Join(dir, "uidata.log"))
+	return strings.Fields(string(b))
+}
+
+func waitAsked(t *testing.T, dir string, n int) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); len(askedPieces(dir)) < n; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the program was asked for %v, want %d pieces", askedPieces(dir), n)
+		}
+	}
+}
+
+func uiData(g *Managed, piece string, params protocol.PieceParams) (protocol.PieceReply, *llm.Error) {
+	return g.UIData(context.Background(), piece, params)
+}
+
+func TestUIDataReturnsTheProgramsAnswer(t *testing.T) {
+	g, _ := startPieces(t, piecesSetup{mode: "pieces"})
+	reply, e := uiData(g, "stat", protocol.PieceParams{Account: "alpha"})
+	if e != nil || reply.Shape != protocol.ShapeStat || string(reply.Data) != `{"value":3,"label":"for alpha"}` {
+		t.Fatalf("stat: %+v %s, %v; want the program's stat for account alpha", reply, reply.Data, e)
+	}
+	if reply, e := uiData(g, "leak", protocol.PieceParams{}); e != nil || strings.Contains(string(reply.Data), listenSecret) || !strings.Contains(string(reply.Data), protocol.Redacted) {
+		t.Errorf("a piece carrying the package's secret: %s, %v; want the secret redacted", reply.Data, e)
+	}
+	if _, e := uiData(g, "fail", protocol.PieceParams{}); e == nil || e.Code != llm.CodeUpstream || strings.Contains(e.Message, listenSecret) {
+		t.Errorf("a failing piece: %+v; want the program's upstream error with the secret redacted", e)
+	}
+	if _, e := uiData(g, "garbled", protocol.PieceParams{}); e == nil || e.Code != llm.CodeExtensionProtocol {
+		t.Errorf("a result that is not a piece reply: %+v; want extension_protocol", e)
+	}
+}
+
+func TestUIDataIsOnlyForPiecesTheProgramGives(t *testing.T) {
+	g, dir := startPieces(t, piecesSetup{mode: "pieces"})
+	for _, id := range []string{"nope", "pool"} {
+		if _, e := uiData(g, id, protocol.PieceParams{}); e == nil || e.Code != llm.CodeNotFound {
+			t.Errorf("piece %s: %+v; want not_found", id, e)
+		}
+	}
+	if asked := askedPieces(dir); len(asked) != 0 {
+		t.Errorf("the program was asked for %v", asked)
+	}
+}
+
+func TestUIDataPastItsTimeLimitIsUnavailable(t *testing.T) {
+	g, _ := startPieces(t, piecesSetup{mode: "pieces", limit: 100 * time.Millisecond})
+	start := time.Now()
+	_, e := uiData(g, "silent", protocol.PieceParams{})
+	if e == nil || e.Code != llm.CodeUnavailable || !strings.Contains(e.Message, "within 100ms") {
+		t.Fatalf("a piece the program never answers: %+v; want unavailable naming the limit", e)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("the call took %s", took)
+	}
+	if _, e := uiData(g, "stat", protocol.PieceParams{}); e != nil {
+		t.Errorf("after a call passed its limit: %+v", e)
+	}
+}
+
+func TestUIDataWaitersFailWhenTheAttachConnectionCloses(t *testing.T) {
+	g, dir := startPieces(t, piecesSetup{mode: "pieces"})
+	done := make(chan *llm.Error, 1)
+	go func() {
+		_, e := uiData(g, "silent", protocol.PieceParams{})
+		done <- e
+	}()
+	waitAsked(t, dir, 1)
+	g.Detach()
+	select {
+	case e := <-done:
+		if e == nil || e.Code != llm.CodeUnavailable || !strings.Contains(e.Message, "closed") {
+			t.Fatalf("a waiting call when the connection closed: %+v; want unavailable", e)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a waiting call did not end when the attach connection closed")
+	}
+}
+
+func TestTheSeventeenthWaitingUIDataCallIsRateLimited(t *testing.T) {
+	g, dir := startPieces(t, piecesSetup{mode: "pieces"})
+	ended := make(chan *llm.Error, protocol.MaxPieceCallsWaiting)
+	for range protocol.MaxPieceCallsWaiting {
+		go func() {
+			_, e := uiData(g, "silent", protocol.PieceParams{})
+			ended <- e
+		}()
+	}
+	waitAsked(t, dir, protocol.MaxPieceCallsWaiting)
+	start := time.Now()
+	if _, e := uiData(g, "stat", protocol.PieceParams{}); e == nil || e.Code != llm.CodeRateLimit {
+		t.Fatalf("the 17th call while 16 wait: %+v; want rate_limit", e)
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Errorf("the refusal took %s; want it at once", took)
+	}
+	if asked := askedPieces(dir); len(asked) != protocol.MaxPieceCallsWaiting {
+		t.Errorf("the program was asked for %d pieces, want 16", len(asked))
+	}
+	g.Detach()
+	for range protocol.MaxPieceCallsWaiting {
+		if e := <-ended; e == nil || e.Code != llm.CodeUnavailable {
+			t.Errorf("a waiting call after the connection closed: %+v", e)
+		}
+	}
+}
+
+func TestAnUnknownOrRepeatedUIDataAnswerIsSkippedAndLoggedOnce(t *testing.T) {
+	log := &syncBuffer{}
+	g, _ := startPieces(t, piecesSetup{mode: "pieces", log: log})
+	reply, e := uiData(g, "twice", protocol.PieceParams{})
+	if e != nil || string(reply.Data) != `{"value":2,"label":"twice"}` {
+		t.Fatalf("twice: %s, %+v", reply.Data, e)
+	}
+	const note = "answered a ui.data call core is not waiting for"
+	log.waitFor(t, note)
+	if _, e := uiData(g, "stat", protocol.PieceParams{}); e != nil {
+		t.Fatalf("after the stray answers: %+v", e)
+	}
+	if n := strings.Count(log.String(), note); n != 1 {
+		t.Errorf("two stray answers were logged %d times, want once:\n%s", n, log.String())
+	}
+	if st := g.Status(); st.State != StateActive || st.Crashes != 0 {
+		t.Errorf("after stray answers: %+v", st)
+	}
+}
+
+func TestUIDataStartsAStoppedProgramAndKeepsItWhileItWaits(t *testing.T) {
+	policy := DefaultPolicy()
+	policy.IdleStop = 50 * time.Millisecond
+	g, _ := startPieces(t, piecesSetup{mode: "pieces", policy: &policy})
+	g.Park()
+	if g.Running() || g.State() != StateIdle {
+		t.Fatalf("after Park: running %v, state %s", g.Running(), g.State())
+	}
+	reply, e := uiData(g, "slow", protocol.PieceParams{})
+	if e != nil || string(reply.Data) != `{"value":4,"label":"slow"}` {
+		t.Fatalf("a stopped program's slow piece: %s, %+v; want it started and kept running for the answer", reply.Data, e)
+	}
+}
+
+func TestUIDataNeedsAProgramOfMinor43WithAttach(t *testing.T) {
+	for _, mode := range []string{"pieces-old", "pieces-noattach"} {
+		t.Run(mode, func(t *testing.T) {
+			g, dir := startPieces(t, piecesSetup{mode: mode})
+			_, e := uiData(g, "stat", protocol.PieceParams{})
+			if e == nil || e.Code != llm.CodeUnsupported || !strings.Contains(e.Message, "does not serve piece data") || !strings.Contains(e.Message, "0.43") {
+				t.Fatalf("%s: %+v; want unsupported saying the program needs protocol 0.43", mode, e)
+			}
+			if asked := askedPieces(dir); len(asked) != 0 {
+				t.Errorf("the program was asked for %v", asked)
+			}
+		})
+	}
+}
