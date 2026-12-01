@@ -18,6 +18,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/stdotwork/pluxy/next/internal/rules"
 )
 
 const ManifestVersion = 2
@@ -25,6 +27,7 @@ const ManifestVersion = 2
 const (
 	KindProvider     = "provider"
 	KindTheme        = "theme"
+	KindRules        = "rules"
 	KindHook         = "hook"
 	KindStrategy     = "strategy"
 	KindVirtualModel = "virtual_model"
@@ -49,10 +52,14 @@ type Requirements struct {
 }
 
 type Contributions struct {
-	Themes []string `json:"themes,omitempty"`
+	Themes        []string     `json:"themes,omitempty"`
+	Rules         []rules.Decl `json:"rules,omitempty"`
+	RulesBudgetMS *int         `json:"rules_budget_ms,omitempty"`
 }
 
-var contributionKinds = map[string]string{"themes": KindTheme}
+var contributionKinds = map[string]string{"themes": KindTheme, "rules": KindRules}
+
+var contributionSettings = []string{"rules_budget_ms"}
 
 type Theme struct {
 	Name  string
@@ -95,7 +102,7 @@ func (m *Manifest) validateV2() error {
 		}
 	}
 	known := slices.Sorted(maps.Keys(contributionKinds))
-	if err := strictObject("contributes", m.Contributes, &m.contributes, known, func(key string) string {
+	if err := strictObject("contributes", m.Contributes, &m.contributes, slices.Concat(known, contributionSettings), func(key string) string {
 		return fmt.Sprintf("contributes.%s: this core does not know this kind of contribution (it reads: %s)", key, strings.Join(known, ", "))
 	}); err != nil {
 		return err
@@ -106,7 +113,7 @@ func (m *Manifest) validateV2() error {
 	if m.Runs() {
 		return nil
 	}
-	if len(m.contributes.Themes) == 0 {
+	if len(m.contributes.Themes) == 0 && len(m.contributes.Rules) == 0 {
 		return errors.New("a package with no programs must contribute something: contributes lists nothing")
 	}
 	if m.UI != nil || m.Config != nil {
@@ -143,7 +150,17 @@ func (c Contributions) validate() error {
 			return fmt.Errorf("contributes.themes[%d] %q is not a file pattern inside the package folder", i, p)
 		}
 	}
-	return nil
+	if c.RulesBudgetMS != nil && len(c.Rules) == 0 {
+		return errors.New("contributes.rules_budget_ms is the budget of the package's rules, and it has none")
+	}
+	return rules.Check(c.Rules, c.RulesBudgetMS)
+}
+
+func (m *Manifest) RuleSet() (*rules.Set, error) {
+	if len(m.contributes.Rules) == 0 {
+		return nil, nil
+	}
+	return rules.Compile(m.ID, m.Title, m.contributes.Rules, m.contributes.RulesBudgetMS)
 }
 
 func (m *Manifest) Kinds() []string {
@@ -157,6 +174,9 @@ func (m *Manifest) Kinds() []string {
 	}
 	if len(m.contributes.Themes) > 0 {
 		kinds = append(kinds, KindTheme)
+	}
+	if len(m.contributes.Rules) > 0 {
+		kinds = append(kinds, KindRules)
 	}
 	return kinds
 }
@@ -177,6 +197,9 @@ func (m *Manifest) ContributionCounts() (map[string]int, error) {
 	}
 	if len(files) > 0 {
 		counts[KindTheme] = len(files)
+	}
+	if n := len(m.contributes.Rules); n > 0 {
+		counts[KindRules] = n
 	}
 	return counts, nil
 }

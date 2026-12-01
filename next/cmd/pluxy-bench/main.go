@@ -209,18 +209,22 @@ func runMain() error {
 			return err
 		}
 	}
+	if *proxyURLFlag != "" {
+		specs = slices.DeleteFunc(specs, func(s ScenarioSpec) bool { return len(s.Packages) > 0 })
+	}
 
 	host := CollectHostInfo(repoRoot)
 
 	var (
-		proxyURL     = strings.TrimRight(*proxyURLFlag, "/")
-		proxyKey     = *proxyKeyFlag
-		proxyPID     = *proxyPIDFlag
-		footprint    FootprintSummary
-		providerIdle *ProviderIdleSummary
-		coreProc     *coreProcess
-		buildCleanup func()
-		idleSettle   = 10 * time.Second
+		proxyURL      = strings.TrimRight(*proxyURLFlag, "/")
+		proxyKey      = *proxyKeyFlag
+		proxyPID      = *proxyPIDFlag
+		footprint     FootprintSummary
+		providerIdle  *ProviderIdleSummary
+		coreProc      *coreProcess
+		managementKey string
+		buildCleanup  func()
+		idleSettle    = 10 * time.Second
 	)
 	if *checkFlag {
 		idleSettle = 2 * time.Second
@@ -253,7 +257,7 @@ func runMain() error {
 		}
 		defer os.RemoveAll(cfgDir)
 		cfgPath := filepath.Join(cfgDir, "config.json")
-		if err := writeCoreConfig(cfgPath, filepath.Join(binDir, "pluxy-extension.json"), mock.BaseURL()); err != nil {
+		if managementKey, err = writeCoreConfig(cfgPath, filepath.Join(binDir, "pluxy-extension.json"), mock.BaseURL()); err != nil {
 			return err
 		}
 
@@ -301,6 +305,12 @@ func runMain() error {
 			if spec.Translate {
 				model = *proxyChatModelFlag
 			}
+			var remove func()
+			if len(spec.Packages) > 0 {
+				if remove, err = installPackages(ctx, proxyURL, managementKey, nextRoot, spec.Packages); err != nil {
+					return fmt.Errorf("run %d %s: %w", r+1, spec.Name, err)
+				}
+			}
 			var directRes, proxyRes SideRunResult
 			runSide := func(isProxy bool) error {
 				if isProxy {
@@ -338,6 +348,9 @@ func runMain() error {
 				}
 			}
 
+			if remove != nil {
+				remove()
+			}
 			pair := RunPair{
 				RunIndex:     r + 1,
 				FirstSide:    firstSide,
@@ -471,6 +484,17 @@ func buildScenarios(
 				Requests:    5,
 				BodyKB:      bodyKB,
 				Latency:     100 * time.Millisecond,
+			},
+			{
+				Name:        "stream-guard",
+				Stream:      true,
+				Concurrency: 1,
+				Requests:    20,
+				BodyKB:      bodyKB,
+				TTFT:        100 * time.Millisecond,
+				Chunks:      50,
+				Interval:    10 * time.Millisecond,
+				Packages:    []string{"extensions/secret-guard"},
 			},
 			{
 				Name:        "agents",
@@ -923,15 +947,17 @@ func writeExtensionManifest(binDir string) error {
 	return os.WriteFile(filepath.Join(binDir, "pluxy-extension.json"), b, 0o644)
 }
 
-func writeCoreConfig(cfgPath, manifestPath, mockBaseURL string) error {
+func writeCoreConfig(cfgPath, manifestPath, mockBaseURL string) (string, error) {
 	mgmt := make([]byte, 16)
 	if _, err := rand.Read(mgmt); err != nil {
-		return err
+		return "", err
 	}
+	key := hex.EncodeToString(mgmt)
 	cfg := map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{benchClientKey},
-		"management_key": hex.EncodeToString(mgmt),
+		"management_key": key,
+		"packages":       map[string]any{"dir": filepath.Join(filepath.Dir(cfgPath), "packages")},
 		"extension": map[string]any{
 			"manifest": manifestPath,
 			"accounts": []any{
@@ -964,9 +990,9 @@ func writeCoreConfig(cfgPath, manifestPath, mockBaseURL string) error {
 	}
 	b, err := json.Marshal(cfg)
 	if err != nil {
-		return err
+		return "", err
 	}
-	return os.WriteFile(cfgPath, b, 0o600)
+	return key, os.WriteFile(cfgPath, b, 0o600)
 }
 
 type coreProcess struct {
@@ -1108,4 +1134,68 @@ func measureColdStart(ctx context.Context, coreBin, cfgPath string, mock *MockSe
 		ExecToListenMS:   float64(proc.ListenAt.Sub(proc.ExecAt)) / float64(time.Millisecond),
 		ExecToFirstReqMS: float64(firstReqAt.Sub(proc.ExecAt)) / float64(time.Millisecond),
 	}, nil
+}
+
+func installPackages(ctx context.Context, base, key, nextRoot string, folders []string) (func(), error) {
+	var ids []string
+	remove := func() {
+		for _, id := range ids {
+			_ = manageCall(ctx, base, key, http.MethodDelete, "/packages/"+id, nil, nil)
+		}
+	}
+	for _, f := range folders {
+		dir, err := filepath.Abs(filepath.Join(nextRoot, f))
+		if err != nil {
+			remove()
+			return nil, err
+		}
+		var reply struct {
+			Package struct {
+				ID    string `json:"id"`
+				State string `json:"state"`
+				Error string `json:"error"`
+			} `json:"package"`
+		}
+		body := map[string]any{"source": map[string]any{"kind": "folder", "path": dir}, "enable": true, "replace": true, "allow_unverified": true}
+		if err := manageCall(ctx, base, key, http.MethodPost, "/packages", body, &reply); err != nil {
+			remove()
+			return nil, fmt.Errorf("installing %s: %w", f, err)
+		}
+		ids = append(ids, reply.Package.ID)
+		if reply.Package.State != "active" {
+			remove()
+			return nil, fmt.Errorf("installing %s: the package is %s: %s", f, reply.Package.State, reply.Package.Error)
+		}
+	}
+	return remove, nil
+}
+
+func manageCall(ctx context.Context, base, key, method, path string, body, out any) error {
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		rd = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, base+"/v0/management"+path, rd)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode/100 != 2 {
+		return fmt.Errorf("%s %s: %d %s", method, path, resp.StatusCode, b)
+	}
+	if out != nil {
+		return json.Unmarshal(b, out)
+	}
+	return nil
 }

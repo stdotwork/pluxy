@@ -27,7 +27,7 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 39
+const Minor = 40
 
 // MaxFrame is the largest frame either side may send.
 const MaxFrame = 64 << 20
@@ -181,7 +181,8 @@ type Account struct {
 	ProxyURL string `json:"proxy_url,omitempty"`
 	// Headers are extra HTTP headers every upstream request of the call carries (minor version
 	// 12), set over the extension's own headers of the same names. Values of headers whose names
-	// are about authentication are secret.
+	// are about authentication are secret. A header with an empty value (minor version 40) is
+	// removed from every upstream request of the call instead, whoever set it.
 	Headers map[string]string `json:"headers,omitempty"`
 	// Timeouts bounds how long an upstream request waits for response headers, gaps between
 	// raw body bytes or completion (minor version 22). Nil fields use core's defaults; 0 turns a

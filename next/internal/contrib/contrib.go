@@ -36,6 +36,7 @@ type Attempt struct {
 	Extension string
 	Model     string
 	LLM       *llm.Request
+	Headers   map[string]string
 }
 
 type Reply struct {
@@ -60,11 +61,26 @@ type ReplyStep interface {
 	Reply(ctx context.Context, r *Reply) func(llm.Event)
 }
 
+type Edit func(ev llm.Event, emit func(llm.Event))
+
+type ReplyEditStep interface {
+	ReplyEdit(ctx context.Context, r *Reply) Edit
+}
+
 type Steps struct {
-	Body    []BodyStep
-	Request []RequestStep
-	Attempt []AttemptStep
-	Reply   []ReplyStep
+	Body      []BodyStep
+	Request   []RequestStep
+	Attempt   []AttemptStep
+	ReplyEdit []ReplyEditStep
+	Reply     []ReplyStep
+}
+
+func (s *Steps) Add(o Steps) {
+	s.Body = append(s.Body, o.Body...)
+	s.Request = append(s.Request, o.Request...)
+	s.Attempt = append(s.Attempt, o.Attempt...)
+	s.ReplyEdit = append(s.ReplyEdit, o.ReplyEdit...)
+	s.Reply = append(s.Reply, o.Reply...)
 }
 
 type Registry struct {
@@ -72,7 +88,7 @@ type Registry struct {
 }
 
 func New(s Steps) *Registry {
-	if len(s.Body)+len(s.Request)+len(s.Attempt)+len(s.Reply) == 0 {
+	if len(s.Body)+len(s.Request)+len(s.Attempt)+len(s.ReplyEdit)+len(s.Reply) == 0 {
 		return nil
 	}
 	return &Registry{steps: s}
@@ -103,6 +119,25 @@ func (r *Registry) Attempt(ctx context.Context, a *Attempt) *llm.Error {
 		}
 	}
 	return nil
+}
+
+func (r *Registry) ReplyEdit(ctx context.Context, rep *Reply) Edit {
+	var edit Edit
+	for i := len(r.steps.ReplyEdit) - 1; i >= 0; i-- {
+		e := r.steps.ReplyEdit[i].ReplyEdit(ctx, rep)
+		if e == nil {
+			continue
+		}
+		if edit == nil {
+			edit = e
+			continue
+		}
+		next := edit
+		edit = func(ev llm.Event, emit func(llm.Event)) {
+			e(ev, func(out llm.Event) { next(out, emit) })
+		}
+	}
+	return edit
 }
 
 func (r *Registry) Reply(ctx context.Context, rep *Reply) func(llm.Event) {

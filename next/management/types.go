@@ -10,6 +10,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/logfile"
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/route"
+	"github.com/stdotwork/pluxy/next/internal/rules"
 	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -47,6 +48,7 @@ type Status struct {
 	Desired       Revision          `json:"desired"`
 	Active        Revision          `json:"active"`
 	Extensions    []ExtensionStatus `json:"extensions"`
+	Rules         []rules.SetStatus `json:"rules,omitempty"`
 	Version       string            `json:"version"`
 	Commit        string            `json:"commit"`
 	Built         string            `json:"built"`
