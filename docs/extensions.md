@@ -66,7 +66,7 @@ pinned to that account, so the next window starts then instead of at the account
 request. It reads the account's usage with `quota.refresh` and its state with `accounts.list`,
 and, when no model is set, picks a small model the account lists (`accounts.models`). It starts
 windows only between `start_hour` and `end_hour`, plus `end_grace_minutes`, in the local time
-of the computer pluxy runs on; it waits while an account cannot serve or another full window of the
+of the computer pluxy runs on, or of the time zone in core's `TZ` when it is set; it waits while an account cannot serve or another full window of the
 account covers the same requests; after a failure it waits `retry_minutes`, longer after each
 further failure, and after `max_failures` in a row it pauses that window until the next
 `start_hour`. The requests show in Requests and usage with `package` `pluxy/cache-keeper`. On
