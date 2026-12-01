@@ -3,6 +3,8 @@ package packages
 import (
 	"context"
 	"slices"
+
+	"github.com/stdotwork/pluxy/next/internal/host"
 )
 
 func (ix *Index) Newer(id, installed string, protocols []int, platform, core string) (string, bool) {
@@ -15,6 +17,9 @@ func (ix *Index) Newer(id, installed string, protocols []int, platform, core str
 		return "", false
 	}
 	for _, r := range p.Releases[:at] {
+		if order, ok := host.CompareVersions(r.Version, installed); !ok || order <= 0 {
+			continue
+		}
 		if ix.fits(id, p, r, protocols, platform, core) == nil {
 			return r.Version, true
 		}
