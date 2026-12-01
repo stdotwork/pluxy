@@ -449,6 +449,16 @@ it. Core refuses (exit 6) to try a package whose ID is installed already.
 Keep a package on trial: core copies it out of its trial folder and records it, so it stays
 installed when core stops. A package that is not on trial stays as it is.
 
+### `pluxy ext search <words>...`
+
+Search every configured registry for packages whose ID, publisher (the part before `/`), title or
+summary holds every word, ignoring case. It prints the same columns as `pluxy ext available`, says on
+standard error which registries could not be read, and exits 5 when nothing matches.
+
+| Flag | What it does |
+| --- | --- |
+| `--kind <value>` | only packages that add this kind, such as `provider` or `theme` |
+
 ### `pluxy ext keys`
 
 The keys core trusts to vouch for packages: a registry whose index one of them signed shows its

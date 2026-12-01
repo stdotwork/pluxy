@@ -76,6 +76,7 @@ type opts struct {
 	replace                                        bool
 	unverified                                     bool
 	eventTypes                                     eventTypesFlag
+	kind                                           string
 }
 
 func installSourceFlags(fs *flag.FlagSet, o *opts) {
@@ -371,21 +372,13 @@ var commands = []command{
 					x.printf("This build has no extension registry.\nFrom next/ in the source tree, run: go run ./cmd/pluxy-pack -out <dir>\nThen put the bundled folder beside pluxy, or start core with -bundled <dir>/bundled/index.json.\n")
 					return
 				}
-				rows := [][]string{{"REGISTRY", "PACKAGE", "TITLE", "KIND", "TRUST", "VERSIONS"}}
+				rows := [][]string{availableHeader}
 				for _, reg := range r.Registries {
 					if reg.Error != "" {
 						rows = append(rows, []string{reg.Name, "-", "-", "-", "-", "error: " + reg.Error})
 					}
 					for _, p := range reg.Packages {
-						var versions []string
-						for _, rel := range p.Releases {
-							v := rel.Version
-							if rel.Revoked != "" {
-								v += " (revoked: " + rel.Revoked + ")"
-							}
-							versions = append(versions, v)
-						}
-						rows = append(rows, []string{reg.Name, p.ID, dash(p.Title), dash(p.Kind), tierText(p.Tier, p.Signer), strings.Join(versions, ", ")})
+						rows = append(rows, availableRow(reg.Name, p))
 					}
 				}
 				x.table(rows)
@@ -402,6 +395,12 @@ var commands = []command{
 	{words: "ext keep", args: []string{"id"}, routes: []string{"POST /packages/{publisher}/{name}/keep"},
 		summary: "keep a package on trial: it stays installed when core stops",
 		run:     runExtKeep},
+	{words: "ext search", args: []string{"words"}, more: true, routes: []string{"GET /registries"},
+		summary: "search every configured registry for packages whose ID, publisher, title or summary has every word",
+		flags: func(fs *flag.FlagSet, o *opts) {
+			fs.StringVar(&o.kind, "kind", "", "only packages that add this kind, such as provider or theme")
+		},
+		run: runExtSearch},
 	{words: "ext keys", routes: []string{"GET /trusted-keys"}, summary: "the keys core trusts to vouch for packages: a registry whose index one of them signed shows its packages as verified",
 		run: func(x *invocation) error {
 			var r management.TrustedKeysReply
