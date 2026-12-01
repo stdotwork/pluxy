@@ -213,7 +213,7 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
 - A login's identity must tell upstream accounts apart: core refuses a later sign-in to the same
   account as someone else.
 - Claude's Anthropic-only features (token counting, service tier, web search and code execution
-  carried from other formats) apply only when `base_url` is exactly `https://api.anthropic.com`.
+  carried from other formats) apply only when `base_url` is an `https` URL on `api.anthropic.com`: the scheme and host in any letter case, port 443 or none, any path, and no user name or password.
 - The Codex client catalog (`next/extensions/codex/client_models.json`) is refreshed by hand from
   `codex_client_models.json` in the router-for-me/models repository; `TestClientModelTemplates`
   counts its templates, and the desktop app's Codex setup tool embeds the same file
