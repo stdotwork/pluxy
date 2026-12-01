@@ -237,6 +237,7 @@ func (c *Core) accountQuota(ctx context.Context, s *snapshot, id string) (*manag
 		if e == nil {
 			at := time.Now().UTC()
 			c.state.NoteQuota(a.ID, q, at)
+			c.publishQuota(a, at, q)
 			return &management.QuotaReply{FetchedAt: at, Quota: q}, nil
 		}
 		if e.Code == llm.CodeAuth && a.Managed && try == 0 && c.creds.Rejected(ctx, a.ID, version) {

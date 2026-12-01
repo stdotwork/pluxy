@@ -107,7 +107,7 @@ func TestPackageChangedFollowsInstallEnableDisableUpgradeAndRemoval(t *testing.T
 
 func TestPackageChangedStaysQuietWhenNothingShownChanged(t *testing.T) {
 	c := startEventsCore(t)
-	sub := c.Events().Subscribe(nil)
+	sub := c.Events().Subscribe([]string{management.EventPackageChanged})
 	defer sub.Close()
 	if _, err := c.Install(context.Background(), InstallRequest{Source: &packages.Source{Kind: packages.SourceFolder, Path: themeFolder(t)}, AllowUnverified: true, Enable: true}); err != nil {
 		t.Fatal(err)
@@ -125,7 +125,7 @@ func TestPackageViewsStayCurrentWithNoListener(t *testing.T) {
 		t.Fatal(err)
 	}
 	time.Sleep(300 * time.Millisecond)
-	sub := c.Events().Subscribe(nil)
+	sub := c.Events().Subscribe([]string{management.EventPackageChanged})
 	defer sub.Close()
 	if err := c.Reload("test"); err != nil {
 		t.Fatal(err)

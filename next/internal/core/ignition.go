@@ -116,7 +116,7 @@ func (c *Core) ignite(ctx context.Context, a route.Account, f ignite.Fire) (stri
 		log.Printf("ignition: account %q: window %s: %v", a.ID, f.Window.ID, err)
 		return model, &ignite.Failure{Message: err.Error(), Hard: errors.Is(err, errNoAccount) || errors.Is(err, errNoModel)}
 	}
-	if s.Usage != nil {
+	if s.Usage != nil || c.events.Listening() {
 		ev := usage.Event{Timestamp: start.UTC(), Endpoint: IgnitionEndpoint, Model: model, ServedModel: res.Served,
 			Provider: a.Extension, Account: a.ID, Attempts: 1, LatencyMS: res.LatencyMS, Tokens: usage.TokensOf(res.Usage)}
 		if res.Served == model {
@@ -127,7 +127,10 @@ func (c *Core) ignite(ctx context.Context, a route.Account, f ignite.Fire) (stri
 		} else {
 			ev.Failed, ev.ErrorCode = true, res.Error.Code
 		}
-		s.Usage.Add(ev)
+		if s.Usage != nil {
+			ev.Seq = s.Usage.Add(ev)
+		}
+		c.requestFinished(ev)
 	}
 	if res.OK {
 		log.Printf("ignition: account %q: sent the request that starts window %s, with %s", a.ID, f.Window.ID, model)

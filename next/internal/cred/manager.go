@@ -173,6 +173,8 @@ func (m *Manager) Accounts() []route.Account {
 
 func (m *Manager) Records() []Record { return m.store.List() }
 
+func (m *Manager) Record(id string) (Record, bool) { return m.store.Get(id) }
+
 func (m *Manager) Broken() []Broken { return m.store.Broken() }
 
 func (m *Manager) StoredCredential(extension, id string) (*protocol.Credential, *llm.Error) {
