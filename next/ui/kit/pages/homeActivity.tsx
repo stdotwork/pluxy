@@ -16,16 +16,22 @@ const t = strings("home.activity", {
   requests: { one: "request", other: "requests" },
   wentThrough: "went through",
   tokens: "tokens",
-  byTool: "Tools",
-  byAccount: "Accounts",
+  byTool: "Requests by tool",
+  byAccount: "Requests by account",
+  shareFailed: "{n} failed",
+  others: { one: "1 other", other: "{n} others" },
   failed: "Why requests failed",
   noFailures: "No request failed.",
-  noDetails: "pluxy no longer has the details of these requests.",
+  noDetails: {
+    one: "1 failed in 7 days. pluxy no longer keeps its details.",
+    other: "{n} failed in 7 days. pluxy no longer keeps their details.",
+  },
   fromKept: {
-    one: "From the 1 failed request pluxy still has details of.",
-    other: "From the {n} failed requests pluxy still has details of.",
+    one: "{total} failed in 7 days. pluxy keeps the details of the last one, above.",
+    other: "{total} failed in 7 days. pluxy keeps the details of the last {n}, above.",
   },
   allFailed: { one: "The 1 failed request", other: "All {n} failed requests" },
+  keptFailed: { one: "The last one", other: "The last {n}" },
   unnamedTools: "pluxy tells your tools apart when each one is connected from Tools, with a key of its own.",
   tools: "Tools",
   recordOff: "pluxy is not keeping a record of requests, so there is nothing to show here.",
@@ -47,9 +53,11 @@ const compact = (n: number) =>
     ? n.toLocaleString(undefined, { notation: "compact", maximumFractionDigits: 1 })
     : n.toLocaleString();
 
-function Shares(props: { shares: Share[]; marks?: boolean }) {
+function Shares(props: { shares: Share[]; marks?: boolean; othersHref: string }) {
   const top = props.shares.slice(0, SHARES_SHOWN);
-  const most = Math.max(1, ...top.map((s) => s.requests));
+  const rest = props.shares.slice(SHARES_SHOWN);
+  const restRequests = rest.reduce((n, s) => n + s.requests, 0);
+  const most = Math.max(1, ...top.map((s) => s.requests), restRequests);
   return (
     <ol class="ha-shares">
       {top.map((s) => (
@@ -65,6 +73,9 @@ function Shares(props: { shares: Share[]; marks?: boolean }) {
           >
             {props.marks && <ProviderMark extension={s.extension} size="small" />}
             <span class="ha-share-name">{s.name}</span>
+            {s.failed > 0 && (
+              <span class="ha-share-failed">{t("shareFailed", { n: compact(s.failed) })}</span>
+            )}
             <span class="ha-share-count num">{compact(s.requests)}</span>
           </a>
           <span class="ha-share-track" aria-hidden="true">
@@ -72,6 +83,19 @@ function Shares(props: { shares: Share[]; marks?: boolean }) {
           </span>
         </li>
       ))}
+      {rest.length > 0 && (
+        <li class="ha-share" data-others="">
+          <a class="ha-share-row" href={props.othersHref}>
+            <span class="ha-share-name">
+              {t("others", { count: rest.length, n: rest.length.toLocaleString() })}
+            </span>
+            <span class="ha-share-count num">{compact(restRequests)}</span>
+          </a>
+          <span class="ha-share-track" aria-hidden="true">
+            <span class="ha-share-fill" style={{ width: `${(restRequests / most) * 100}%` }} />
+          </span>
+        </li>
+      )}
     </ol>
   );
 }
@@ -155,6 +179,7 @@ export function Activity(props: {
   const accounts = byAccount(week.accounts, props.accounts).map((s) => ({ ...s, name: naming.byId(s.id) }));
   const kept = props.failed ?? [];
   const failures = failureGroups(kept).slice(0, FAILURES_SHOWN);
+  const partial = kept.length > 0 && kept.length < week.failure_count;
   const tokens = week.tokens?.total_tokens;
   return (
     <section class="ha" data-part="home-activity" aria-label={t("title")}>
@@ -178,7 +203,7 @@ export function Activity(props: {
       <div class="ha-cols">
         <Column title={t("byTool")}>
           {tools.named ? (
-            <Shares shares={tools.shares} />
+            <Shares shares={tools.shares} othersHref="#/usage" />
           ) : (
             <p class="ha-quiet">
               {t("unnamedTools")} <a href="#/tools">{t("tools")}</a>
@@ -186,11 +211,13 @@ export function Activity(props: {
           )}
         </Column>
         <Column title={t("byAccount")}>
-          <Shares shares={accounts} marks />
+          <Shares shares={accounts} marks othersHref="#/accounts" />
         </Column>
         <Column title={t("failed")}>
           {failures.length === 0 && week.failure_count > 0 ? (
-            <p class="ha-quiet">{t("noDetails")}</p>
+            <p class="ha-quiet">
+              {t("noDetails", { count: week.failure_count, n: week.failure_count.toLocaleString() })}
+            </p>
           ) : failures.length === 0 ? (
             <p class="ha-quiet">
               <Icon name="check" size={14} /> {t("noFailures")}
@@ -210,12 +237,20 @@ export function Activity(props: {
               ))}
             </ol>
           )}
-          {kept.length > 0 && kept.length < week.failure_count && (
-            <p class="ha-quiet">{t("fromKept", { count: kept.length, n: kept.length.toLocaleString() })}</p>
+          {partial && (
+            <p class="ha-quiet">
+              {t("fromKept", {
+                count: kept.length,
+                n: kept.length.toLocaleString(),
+                total: week.failure_count.toLocaleString(),
+              })}
+            </p>
           )}
-          {week.failure_count > 0 && (
+          {kept.length > 0 && (
             <a class="ha-link" href="#/requests?failed=1">
-              {t("allFailed", { count: week.failure_count, n: week.failure_count.toLocaleString() })}
+              {partial
+                ? t("keptFailed", { count: kept.length, n: kept.length.toLocaleString() })
+                : t("allFailed", { count: week.failure_count, n: week.failure_count.toLocaleString() })}
               <Icon name="chevron" size={12} />
             </a>
           )}

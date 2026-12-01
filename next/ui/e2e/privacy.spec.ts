@@ -237,7 +237,9 @@ test("Home hides account names and the failed request's names while names are hi
       .getByRole("button", { name: exactly(`${name}: `) })
       .first();
   const inWeek = (name: string) =>
-    page.getByRole("region", { name: "Accounts", exact: true }).getByRole("link", { name: exactly(name) });
+    page
+      .getByRole("region", { name: "Requests by account", exact: true })
+      .getByRole("link", { name: exactly(name) });
   await expect(inQuota(EMAIL)).toBeVisible();
   await expect(inWeek(TWIN)).toBeVisible();
   await expect(page.getByRole("link", { name: /server-error/ }).first()).toBeVisible();

@@ -210,11 +210,11 @@ describe("the status line", () => {
 
   test("the facts line leaves out what the headline already says and ends with the last request", () => {
     const c = counts({ serving: 7, waiting: 1, needs: 1, off: 1 });
-    expect(countsLine(c, "2 min ago", "needs-you")).toBe(
+    expect(countsLine({ counts: c, last: "2 min ago", verdict: "needs-you" })).toBe(
       "7 serving · 1 waiting · 1 turned off · last request 2 min ago",
     );
-    expect(countsLine(c, undefined, "provider-out")).toBe(
-      "7 serving · 1 waiting · 1 needs you · 1 turned off · no requests yet",
+    expect(countsLine({ counts: c, verdict: "provider-out", back: "7:29 PM" })).toBe(
+      "7 serving · 1 waiting until 7:29 PM · 1 needs you · 1 turned off · no requests yet",
     );
   });
 });
@@ -658,17 +658,39 @@ describe("the page", () => {
     });
     const week = parts(page.root, "home-activity")[0];
     if (!week) throw new Error("no week");
-    expect(week.textContent).toContain("Claude Code");
+    expect(week.textContent).toContain("Claude Code2 failed10");
     expect(week.textContent).toContain("80%");
-    const allFailed = all(week, "a").find((a) => a.textContent === "All 2 failed requests");
-    expect(allFailed && attr(allFailed, "href")).toBe("#/requests?failed=1");
-    expect(week.textContent).toContain("From the 1 failed request pluxy still has details of.");
+    const lastOne = all(week, "a").find((a) => a.textContent === "The last one");
+    expect(lastOne && attr(lastOne, "href")).toBe("#/requests?failed=1");
+    expect(week.textContent).toContain("2 failed in 7 days. pluxy keeps the details of the last one, above.");
+    expect(week.textContent).not.toContain("All 2 failed requests");
     expect(page.text()).toContain("last request");
     await page.unmount();
     const gone = await mount([{ ...good, usage, events: noEvents }]);
     const text = parts(gone.root, "home-activity")[0]?.textContent ?? "";
-    expect(text).toContain("pluxy no longer has the details of these requests.");
+    expect(text).toContain("2 failed in 7 days. pluxy no longer keeps their details.");
     expect(text).not.toContain("No request failed.");
+  });
+
+  test("the week's accounts past the first four are one others row with their requests", async () => {
+    const group = (name: string, n: number) => ({
+      name,
+      total_requests: n,
+      success_count: n,
+      failure_count: 0,
+      success_rate: 1,
+    });
+    const usage = ok(
+      usageBody(21, {
+        accounts: [group("a", 6), group("b", 5), group("c", 4), group("d", 3), group("e", 2), group("f", 1)],
+      }),
+    );
+    const page = await mount([{ ...good, usage }]);
+    const others = parts(page.root, "ha-share", "class").find((n) => attr(n, "data-others") !== undefined);
+    expect(others?.textContent).toBe("2 others3");
+    expect(all(others as FakeNode, "a")[0] && attr(all(others as FakeNode, "a")[0] as FakeNode, "href")).toBe(
+      "#/accounts",
+    );
   });
 
   test("with the record off it says so, with a link to the setting", async () => {

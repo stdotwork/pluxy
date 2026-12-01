@@ -50,6 +50,8 @@ const t = strings("home.logic", {
   noAccounts: "pluxy has no accounts yet.",
   serving: "{count} serving",
   waiting: "{count} waiting",
+  waitingUntil: "{count} waiting until {when}",
+  waitingFirst: "{count} waiting, the first until {when}",
   needs: "{count} needs you",
   needsMany: "{count} need you",
   notChecked: "{count} not checked",
@@ -399,10 +401,21 @@ export function verdictOf(input: {
   return { kind: "serving", tone: "good", headline: t("everythingServing") };
 }
 
-export function countsLine(counts: Counts, last: string | undefined, verdict?: VerdictKind): string {
+export function countsLine(input: {
+  counts: Counts;
+  last?: string;
+  verdict?: VerdictKind;
+  back?: string;
+}): string {
+  const { counts, last, verdict, back } = input;
   const parts: string[] = [];
   if (counts.serving > 0) parts.push(t("serving", { count: counts.serving }));
-  if (counts.waiting > 0) parts.push(t("waiting", { count: counts.waiting }));
+  if (counts.waiting > 0)
+    parts.push(
+      back === undefined
+        ? t("waiting", { count: counts.waiting })
+        : t(counts.waiting === 1 ? "waitingUntil" : "waitingFirst", { count: counts.waiting, when: back }),
+    );
   if (counts.needs > 0 && verdict !== "needs-you")
     parts.push(t(counts.needs === 1 ? "needs" : "needsMany", { count: counts.needs }));
   if (counts.unchecked && counts.unchecked > 0) parts.push(t("notChecked", { count: counts.unchecked }));
