@@ -196,7 +196,8 @@ func richRequest() *llm.Request {
 		},
 		Tools:   []llm.Tool{{Name: "lookup", Description: "looks things up"}},
 		Options: llm.Options{Temperature: &temp},
-		Native:  &llm.Native{Format: llm.FormatOpenAIChat, Body: json.RawMessage(`{"native":"native-body-marker"}`)},
+		Native: &llm.Native{Format: llm.FormatOpenAIChat, Body: json.RawMessage(`{"native":"native-body-marker"}`),
+			Headers: map[string]string{"anthropic-beta": "beta-marker"}, Parsed: json.RawMessage(`{"parsed":"parsed-marker"}`)},
 	}
 }
 
@@ -269,6 +270,12 @@ func TestEveryDeclaredFieldHoldsItsPartOfTheRequest(t *testing.T) {
 			}
 			if r.Native != nil || strings.Contains(string(raw), "native-body-marker") {
 				t.Errorf("request holds the client's native body: %s", raw)
+			}
+		},
+		FieldNative: func(t *testing.T, raw json.RawMessage) {
+			want := `{"format":"openai.chat","body":{"native":"native-body-marker"},"headers":{"anthropic-beta":"beta-marker"}}`
+			if string(raw) != want {
+				t.Errorf("native is %s, want %s", raw, want)
 			}
 		},
 	}

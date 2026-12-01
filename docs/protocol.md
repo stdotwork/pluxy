@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.44
+# pluxy extension protocol, version 0.45
 
 This is the contract between the pluxy core and an extension program. Version 0 covers one kind
 of extension, a **provider**: a program that takes a model request from core, calls an upstream
@@ -200,8 +200,8 @@ object:
 | `mode` | `observe`, `transform` or `gate`; a `reply` hook is `observe` only. |
 | `on_error` | For `transform` and `gate`, what happens to the request when the hook fails: `pass` lets it on unchecked, `refuse` refuses it. Required for a gate, `pass` when a transform leaves it out; an observe hook takes none. |
 | `budget_ms` | How long core waits for the hook, 1 to 2000 milliseconds (200 when left out). |
-| `fields` | For a `request` or `attempt` hook that is not a request transform: the parts of the parsed request it is sent, from `system`, `messages`, `messages.last`, `tools`, `tool_results`, `params` (model, stream and options) and `request` (the whole request without its native body), each as core's [request](#the-request) model's JSON. None when left out: the hook then gets only the request's description. |
-| `formats` | For a `request` transform, required: the client formats whose body it edits, such as `anthropic.messages`, `openai.chat` and `openai.responses` (the `format` of [the request](#the-request), or of an [endpoint](#endpoint)). Core skips the hook for a request in any other format. |
+| `fields` | For a `request` or `attempt` hook that is not a request transform: the parts of the parsed request it is sent, from `system`, `messages`, `messages.last`, `tools`, `tool_results`, `params` (model, stream and options), `request` (the whole request without its native body) and, since 0.45, `native` (the request's `native`: its `format`, `body` and `headers`, or `null` when the request has none), each as core's [request](#the-request) model's JSON. None when left out: the hook then gets only the request's description. |
+| `formats` | The client formats of the requests the hook is about, such as `anthropic.messages`, `openai.chat` and `openai.responses` (the `format` of [the request](#the-request), or of an [endpoint](#endpoint)). Core skips the hook for a request in any other format, and for a package's own [`generate`](#host-calls), which comes in no client format. Required for a `request` transform, which edits bodies in these formats; since 0.45 optional for every other hook, which runs for requests in every format when it is left out. |
 
 When each phase runs:
 
@@ -232,7 +232,8 @@ opened, the `error` event's `headers` carry it.
 
 A program whose package declares hooks keeps running while the package is enabled (it is not
 stopped for having no calls), and must serve them: core refuses to load a package whose program's
-describe does not list `hook` or reports a `protocol_minor` below 41. When the program does not run
+describe does not list `hook` or reports a `protocol_minor` below 41, or below 45 when a hook lists
+the field `native`, or lists `formats` and is not a request transform. When the program does not run
 (it fails to start, or crashed and waits for its restart), its hooks fail and their `on_error`
 applies.
 
@@ -2557,7 +2558,7 @@ extension below 0.23 gets no deadline: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.44. An extension reports the minor version it
+raise the minor version: this document is version 0.45. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while.
@@ -2609,4 +2610,5 @@ a new major version, and core keeps speaking old versions for a while.
 | 0.42 | [Events and host calls](#events-and-host-calls): `contributes.events` (kind `listener`), the attach connection's `event`, `host` and `host.result` frames, and the permissions they check. |
 | 0.43 | [Routing strategies and virtual models](#routing-strategies-and-virtual-models) (`contributes.routing`, kinds `strategy` and `virtual_model`) and [route calls](#route-calls): the `route` operation and the `route.call` and `route.result` frames on hook connections. |
 | 0.44 | [UI pieces](#ui-pieces): `contributes.pieces` and `contributes.pieces_version` (kind `piece`), the attach connection's `ui.data` and `ui.data.result` frames, and the `pieces.changed` event. |
+| 0.45 | The [host calls](#host-calls) `quota.refresh` and `accounts.models`, `generate` with a request that has only a native body, the [hook](#hooks) field `native`, and `formats` on every hook. |
 
