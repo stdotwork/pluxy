@@ -191,3 +191,105 @@ func TestQuotaOnlyAccountsShowQuotaAndTakeNoRequests(t *testing.T) {
 		t.Errorf("requests went to %v, want later, the top priority, once it takes requests", got)
 	}
 }
+
+func TestATurnedOffQuotaReaderStaysAQuotaReader(t *testing.T) {
+	reader := quotaReaderPackage(t, "test/reader")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	writeConfig(t, path, map[string]any{
+		"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKey,
+		"credentials_dir": filepath.Join(dir, "credentials"),
+	})
+	bin := filepath.Join(binDir, "pluxy")
+	base, _, stop, err := startCoreStoppable(t, bin, "-config", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := manage(t, base, http.MethodPost, "/packages", map[string]any{"source": map[string]any{"kind": "folder", "path": reader},
+		"enable": true, "allow_unverified": true}, nil); code != http.StatusOK {
+		t.Fatalf("installing the quota reader: %d", code)
+	}
+	signIn := []string{"--method", "browser", "--input", "redirect_url=https://localhost:1455/auth/callback?code=ok"}
+	if r := runCLIStdin(t, []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}, "",
+		append([]string{"account", "add", "test/reader", "--id", "read-1"}, signIn...)...); r.code != 0 {
+		t.Fatalf("account add for the quota reader: %s", r)
+	}
+	waitListedAccount(t, base, "read-1")
+	if code := manage(t, base, http.MethodPost, "/packages/test/reader/disable", nil, nil); code != http.StatusOK {
+		t.Fatalf("turning the quota reader off: %d", code)
+	}
+	wantReader := func(when string) {
+		t.Helper()
+		var pkgs struct {
+			Packages []struct {
+				ID    string   `json:"id"`
+				Kinds []string `json:"kinds"`
+			} `json:"packages"`
+		}
+		if code := manage(t, base, http.MethodGet, "/packages", nil, &pkgs); code != http.StatusOK {
+			t.Fatalf("GET /packages: %d", code)
+		}
+		if i := slices.IndexFunc(pkgs.Packages, func(p struct {
+			ID    string   `json:"id"`
+			Kinds []string `json:"kinds"`
+		}) bool {
+			return p.ID == "test/reader"
+		}); i < 0 || !slices.Equal(pkgs.Packages[i].Kinds, []string{"quota_reader"}) {
+			t.Errorf("%s: GET /packages = %+v, want test/reader as a quota_reader", when, pkgs.Packages)
+		}
+		if a, ok := accountListed(t, base, "read-1"); !ok || !a.QuotaOnly {
+			t.Errorf("%s: read-1 is listed as %+v, want quota_only", when, a)
+		}
+		var refused mgmt.ErrorBody
+		if code := manage(t, base, http.MethodPatch, "/accounts/read-1", map[string]any{"quota_only": false}, &refused); code != http.StatusBadRequest ||
+			!strings.Contains(refused.Error.Message, "only reads quota") {
+			t.Errorf("%s: PATCH quota_only=false: %d %+v", when, code, refused)
+		}
+		env := []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}
+		if r := runCLI(t, env, "account", "set", "read-1", "quota_only=false"); r.code == 0 || !strings.Contains(r.stderr, "only reads quota") {
+			t.Errorf("%s: account set quota_only=false: %s", when, r)
+		}
+	}
+	wantReader("turned off")
+	stop()
+	base, _, _, err = startCoreStoppable(t, bin, "-config", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantReader("turned off, after a restart")
+}
+
+func TestTurningAQuotaReaderOnChecksItAgain(t *testing.T) {
+	reader := quotaReaderPackage(t, "test/reader")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	writeConfig(t, path, map[string]any{
+		"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKey,
+		"credentials_dir": filepath.Join(dir, "credentials"),
+	})
+	base, _, _, err := startCoreStoppable(t, filepath.Join(binDir, "pluxy"), "-config", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := manage(t, base, http.MethodPost, "/packages", map[string]any{"source": map[string]any{"kind": "folder", "path": reader},
+		"enable": true, "allow_unverified": true}, nil); code != http.StatusOK {
+		t.Fatalf("installing the quota reader: %d", code)
+	}
+	if code := manage(t, base, http.MethodPost, "/packages/test/reader/disable", nil, nil); code != http.StatusOK {
+		t.Fatalf("turning the quota reader off: %d", code)
+	}
+	if err := os.Remove(filepath.Join(dir, "packages", "test", "reader", "0.1.0", "quota-reader")); err != nil {
+		t.Fatal(err)
+	}
+	var turnedOn struct {
+		Package struct {
+			Kinds []string `json:"kinds"`
+		} `json:"package"`
+	}
+	if code := manage(t, base, http.MethodPost, "/packages/test/reader/enable", nil, &turnedOn); code != http.StatusOK {
+		t.Fatalf("turning the package on: %d", code)
+	}
+	if !slices.Equal(turnedOn.Package.Kinds, []string{"provider"}) {
+		t.Errorf("the package turned on after its program began to generate has kinds %v, want [provider]", turnedOn.Package.Kinds)
+	}
+}

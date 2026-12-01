@@ -709,6 +709,9 @@ type preparedPackage struct {
 
 func (c *Core) preparePackage(id string, spec extensionSpec, rev uint64, prev *snapshot) (preparedPackage, error) {
 	known := c.checked.get(spec.manifest)
+	if prev != nil && prev.exts[id] == nil {
+		known = nil
+	}
 	contents, err := host.Inspect(spec.manifest, known)
 	if err != nil {
 		return preparedPackage{}, err
@@ -864,7 +867,13 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 		g.SetPolicy(policy(c.extensionConfig(next, id)))
 	}
 	if !c.opts.SafeMode {
-		c.checked.keep(next.exts)
+		var off []string
+		for _, p := range next.pkgs {
+			if !p.Enabled {
+				off = append(off, p.Manifest(c.pkgDir))
+			}
+		}
+		c.checked.keep(next.exts, off)
 	}
 	u := next.Config.Usage
 	c.usage.SetLimits(u.MaxEvents, time.Duration(u.MaxAgeMS)*time.Millisecond)
@@ -961,7 +970,7 @@ func (c *Core) configured(s *snapshot) []route.Account {
 			if c.off.has(a.ID) {
 				a.Held = route.HealthDisabled
 			}
-			a.QuotaOnly = a.QuotaOnly || readsOnlyQuota(s, a.Extension)
+			a.QuotaOnly = a.QuotaOnly || c.quotaReader(s, a.Extension)
 			out = append(out, a)
 		}
 	}
@@ -992,20 +1001,27 @@ func (c *Core) routed(s *snapshot) []route.Account {
 		}
 		a := r.Account
 		a.ID, a.Credential, a.Managed, a.Kind, a.Extension, a.Held, a.Name = r.ID, nil, true, r.Credential.Kind, r.Extension, held, r.Name()
-		a.QuotaOnly = a.QuotaOnly || readsOnlyQuota(s, r.Extension)
+		a.QuotaOnly = a.QuotaOnly || c.quotaReader(s, r.Extension)
 		accounts = append(accounts, c.extensionConfig(s, r.Extension).LoginDefaults(a, r.Credential.Kind))
 	}
 	return accounts
 }
 
-func readsOnlyQuota(s *snapshot, extension string) bool {
-	g := s.exts[extension]
-	return g != nil && host.ReadsOnlyQuota(g.Info())
+func (c *Core) quotaReader(s *snapshot, extension string) bool {
+	if g := s.exts[extension]; g != nil {
+		return host.ReadsOnlyQuota(g.Info())
+	}
+	p, ok := s.pkgs[extension]
+	if !ok {
+		return false
+	}
+	k := c.checked.get(p.Manifest(c.pkgDir))
+	return k != nil && k.Info != nil && k.Fingerprint == p.Fingerprint && host.ReadsOnlyQuota(*k.Info)
 }
 
 func (c *Core) readsOnlyQuota(extension string) bool {
 	s := c.cur.Load()
-	return s != nil && readsOnlyQuota(s, extension)
+	return s != nil && c.quotaReader(s, extension)
 }
 
 func inService(accounts []route.Account) []route.Account {
