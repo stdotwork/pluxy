@@ -1,0 +1,9 @@
+module {{.Module}}
+
+go {{.GoVersion}}
+
+require github.com/stdotwork/pluxy/next {{.SDKVersion}}
+{{- if .Replace}}
+
+replace github.com/stdotwork/pluxy/next => {{.Replace}}
+{{- end}}

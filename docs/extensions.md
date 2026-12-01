@@ -346,6 +346,44 @@ The manifest says what the hook gets and what happens when it fails:
 
 The phases, modes, fields and frames are in [protocol.md](protocol.md#hooks).
 
+## Develop a package
+
+`pluxy ext new` writes a package to start from, and `pluxy ext dev` runs it in your core while you
+work on it, reloading it each time you save. You need a core running on this computer, and Go for a
+provider.
+
+```bash
+pluxy ext new ./my-provider --kind provider
+cd my-provider
+pluxy ext dev .
+```
+
+`--kind provider` writes a Go module: a provider on pluxy's SDK (`main.go`) that answers one model,
+`my-provider-model`, with a fixed reply, its manifest, and a test that runs pluxy's conformance kit
+(`go test`). The package's ID is `local/my-provider`; `--id acme/my-provider` gives it another.
+`--kind theme` writes a theme package instead.
+
+`pluxy ext dev .` builds the program, installs the folder as a trial and prints the program's log
+lines as it writes them. Give the provider an account to send it requests, in core's config:
+
+```json
+{"extensions": {"local/my-provider": {"accounts": [{"id": "my-provider"}]}}}
+```
+
+Then change the reply in `main.go` and save: `pluxy ext dev` rebuilds it and reloads only that
+package, and the next request for `my-provider-model` gets the new reply. Other packages keep
+running. When the build fails, it prints the compiler's errors and the last good build keeps
+running. Ctrl-C removes the package from core.
+
+Two more ways to try a package without installing it for good, the way `pi -e` loads an extension
+for one run:
+
+- `pluxy ext try <source>` installs a package from any source `pluxy ext install` takes for as long
+  as core runs. `pluxy ext keep <id>` keeps it.
+- `pluxy serve -ext <source>` starts core with the package on trial; repeat the flag for more.
+
+A trial is never written to the packages record, so a restart of core forgets it.
+
 ## Ways to install a package
 
 `pluxy ext install` takes the package's source as its first argument. Every source goes through the
