@@ -190,6 +190,9 @@ func runExtensionName(args []string, stdout, stderr io.Writer, getenv func(strin
 	name, rest := args[0], args[1:]
 	asJSON := wantsJSON(rest)
 	t, err := findCore(where{getenv: getenv})
+	if err == nil {
+		err = t.missingKey()
+	}
 	if err != nil {
 		var ue usageError
 		if !errors.As(err, &ue) {
@@ -248,6 +251,9 @@ type extensionLookup struct {
 
 func lookUpExtensionCommands(ctx context.Context, getenv func(string) string) extensionLookup {
 	t, err := findCore(where{getenv: getenv})
+	if err == nil {
+		err = t.missingKey()
+	}
 	if err != nil {
 		return extensionLookup{why: err.Error()}
 	}
