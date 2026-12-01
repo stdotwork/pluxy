@@ -595,12 +595,13 @@ The reply is one frame, then the extension closes the connection:
 
 `protocol` is the version from the handshake; `protocol_minor` is the revision of that version
 the extension implements (absent means 0; see [Versioning](#versioning)). `operations` lists the
-operations the extension serves: `generate` (left out only by a quota reader, which core sends no requests), plus `login` and `refresh` when it signs in to
+operations the extension serves: `generate` when it serves requests, `login` and `refresh` when it signs in to
 accounts, `session` when it holds [sessions](#sessions), `count_tokens` when it
 [counts tokens](#count_tokens), `models` when it lists its accounts' [models](#models), and
 `check` when it [checks](#check) its accounts, `quota` when it reads their [quota](#quota),
 `endpoint` when it serves [endpoint calls](#endpoint), and `attach` when it takes its package's
-settings over the [attach connection](#the-attach-connection). An extension that lists `login` also lists
+settings over the [attach connection](#the-attach-connection). A provider whose program lists `quota` and not
+`generate` is a [quota reader](#kinds): core sends it no requests. An extension that lists `login` also lists
 its `login_methods` (see [Login and refresh](#login-and-refresh)). Since 0.27, a
 `native_parser` above 0 says the extension takes [native-only calls](#native-only-calls), and
 which version of core's parsers it parses them with.
