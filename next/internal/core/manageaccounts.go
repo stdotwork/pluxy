@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -135,10 +136,17 @@ func (c *Core) accountNames() map[string]string {
 }
 
 func (c *Core) logName(id string) string {
-	if r, ok := c.creds.Record(id); ok {
+	if r, ok := c.loginRecord(id); ok {
 		return route.LogName(id, r.Name())
 	}
 	return route.LogName(id, "")
+}
+
+func (c *Core) loginRecord(id string) (cred.Record, bool) {
+	if c.reserved(id) {
+		return cred.Record{}, false
+	}
+	return c.creds.Record(id)
 }
 
 func (c *Core) account(s *snapshot, id string) (route.Account, bool) {

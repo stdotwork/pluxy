@@ -75,6 +75,10 @@ func TestCLIAccountCommands(t *testing.T) {
 		t.Fatalf("account refresh: %s", r)
 	}
 
+	if r := runCLI(t, env, "account", "clear", id); r.code != 0 || !strings.Contains(r.stdout, "account Jane's laptop ("+id+"): 0 cooldowns cleared") {
+		t.Fatalf("account clear: %s", r)
+	}
+
 	r = runCLI(t, env, "account", "quota", id)
 	if r.code != 0 || !strings.Contains(r.stdout, "42%") || !strings.Contains(r.stdout, "Test plan") ||
 		strings.Contains(r.stdout, "used_percent") {
