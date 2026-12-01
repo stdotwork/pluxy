@@ -24,6 +24,7 @@ const (
 	startPrompt    = "Hi"
 	startMaxTokens = 16
 	healthOK       = "ok"
+	rateLimitWait  = time.Minute
 )
 
 var notRouted = map[string]string{
@@ -165,7 +166,8 @@ func (s *starter) start(ctx context.Context, h windowHost, a protocol.HostAccoun
 		s.planner.NoReading(a.ID, errText(err))
 		return true
 	case hostCode(err) == llm.CodeRateLimit:
-		return false
+		s.planner.Wait(a.ID, now.Add(retryAfter(err)))
+		return true
 	case err != nil:
 		s.planner.ReadFailed(a.ID, errText(err), now)
 		return true
@@ -256,6 +258,14 @@ func hostCode(err error) string {
 		return le.Code
 	}
 	return ""
+}
+
+func retryAfter(err error) time.Duration {
+	var le *llm.Error
+	if errors.As(err, &le) && le.RetryAfterMS > 0 {
+		return time.Duration(le.RetryAfterMS) * time.Millisecond
+	}
+	return rateLimitWait
 }
 
 func errText(err error) string {
