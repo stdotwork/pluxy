@@ -1,4 +1,4 @@
-export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from "./button";
+export { Button, type ButtonProps, type ButtonSize, type ButtonVariant, LinkButton } from "./button";
 export { Dialog } from "./dialog";
 export { Empty } from "./empty";
 export { PageHeader } from "./header";

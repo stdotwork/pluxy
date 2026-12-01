@@ -241,19 +241,24 @@ test("opening the panel is not a page change, so it moves no focus", async ({ pa
   await expect(page.getByRole("link", { name: "Skip to main content", exact: true })).toBeFocused();
 });
 
-test("Home's day bars take focus and say their day, and the log text scrolls from the keyboard", async ({
+test("Home's quota switch and pooled bars take focus, and the log text scrolls from the keyboard", async ({
   page,
 }) => {
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Home");
-  const bars = page.locator('[data-part="days"] .day');
-  await expect(bars).toHaveCount(7);
-  await bars.last().focus();
-  await expect(bars.last()).toBeFocused();
-  await expect(page.locator(".days-readout")).toContainText("1 request, 0 failed");
-  await bars.first().focus();
-  await expect(page.locator(".days-readout")).toContainText(": 0 requests, 0 failed");
+  const views = page.getByRole("group", { name: "Show quota" });
+  const byProvider = views.getByRole("radio", { name: "By provider", exact: true });
+  await byProvider.focus();
+  await expect(byProvider).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(views.getByRole("radio", { name: "By account", exact: true })).toBeChecked();
+  await expect(page.locator('[data-part="home-quota"]')).toHaveAttribute("data-view", "account");
+  await byProvider.check();
+  const segment = page.locator('[data-part="home-quota"] [data-part="pool-segment"]').first();
+  await segment.focus();
+  await expect(segment).toBeFocused();
+  await expect(segment).toHaveAccessibleName(/: \d+% left$/);
 
   await goTo(page, "Logs");
   const coreLog = page.getByRole("region", { name: "pluxy's log", exact: true });
