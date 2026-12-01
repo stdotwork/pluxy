@@ -60,13 +60,18 @@ func (in *walkInput) pump(src io.Reader) {
 	buf := make([]byte, 4096)
 	for {
 		in.mu.Lock()
-		for !in.wanted {
+		for !in.wanted && in.ctx.Err() == nil {
 			in.cond.Wait()
+		}
+		if in.ctx.Err() != nil {
+			in.mu.Unlock()
+			return
 		}
 		in.wanted = false
 		in.mu.Unlock()
 		n, err := src.Read(buf)
 		in.mu.Lock()
+		in.wanted = false
 		in.pending = append(in.pending, buf[:n]...)
 		if err != nil {
 			in.eof = true
@@ -888,7 +893,7 @@ func (w *setupWalk) toolsStep(f walkFacts) error {
 		}
 	}
 	for _, c := range byHand {
-		w.say("pluxy cannot connect %s itself: pluxy client show %s prints what to paste into its settings.\n", w.x.cell(cmpOr(c.Name, c.ID)), c.ID)
+		w.say("pluxy cannot connect %s itself: pluxy client show %s prints what to paste into its settings.\n", w.x.cell(cmpOr(c.Name, c.ID)), w.x.cell(c.ID))
 	}
 	return nil
 }

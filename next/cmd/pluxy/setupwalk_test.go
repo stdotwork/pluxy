@@ -781,6 +781,27 @@ func TestWalkInputReadsOnlyWhenAPromptWaits(t *testing.T) {
 	}
 }
 
+func TestWalkInputStartsNoReadAfterAClosedViewsReadAnswersTheNextPrompt(t *testing.T) {
+	r, w := io.Pipe()
+	defer w.Close()
+	src := &countedReader{Reader: r}
+	in := newWalkInput(t.Context(), src, nil)
+	flow := in.flow()
+	go func() { _, _ = flow.Read(make([]byte, 64)) }()
+	for src.calls.Load() == 0 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	flow.close()
+	go w.Write([]byte("answer\n"))
+	if got, err := in.line(); err != nil || got != "answer" {
+		t.Fatalf("the next prompt read %q, %v", got, err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if n := src.calls.Load(); n != 1 {
+		t.Fatalf("standard input was read %d times; a read started with no prompt waiting", n)
+	}
+}
+
 func TestWalkFlowGivesOneLineAtATime(t *testing.T) {
 	in := newWalkInput(t.Context(), strings.NewReader("one\ntwo\nthree\n"), nil)
 	flow := in.flow()
