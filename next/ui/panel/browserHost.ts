@@ -1,5 +1,6 @@
 import { type CoreEvent, isCoreEvent } from "../kit/events";
-import type { Feature, Host, Method, Reply } from "../kit/host";
+import type { Feature, Host, Method, Reply, StreamEnd } from "../kit/host";
+import { ndjsonParser } from "./ndjson";
 import { sseParser } from "./sse";
 
 const API = "/v0/management";
@@ -78,8 +79,10 @@ export function browserHost(options?: {
     write(remember ? session : local, KEY, null);
   }
 
+  const badPath = (path: string) => !path.startsWith("/") || path.split("/").includes("..");
+
   async function send<T>(method: Method, path: string, body: unknown, withKey: string): Promise<Reply<T>> {
-    if (!path.startsWith("/") || path.split("/").includes("..")) {
+    if (badPath(path)) {
       return { status: 400, error: { code: "invalid_request", message: `bad management path ${path}` } };
     }
     const headers: Record<string, string> = { Authorization: `Bearer ${withKey}` };
@@ -229,6 +232,93 @@ export function browserHost(options?: {
     return reply;
   }
 
+  async function begin(
+    path: string,
+    body: unknown,
+    usedKey: string,
+    signal: AbortSignal,
+  ): Promise<Response | undefined> {
+    try {
+      const resp = await fetch(API + path, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${usedKey}`,
+          "Content-Type": "application/json",
+          Accept: "application/x-ndjson",
+        },
+        body: JSON.stringify(body),
+        credentials: "omit",
+        cache: "no-store",
+        redirect: "error",
+        referrerPolicy: "no-referrer",
+        signal,
+      });
+      options?.heard?.(true);
+      return resp;
+    } catch {
+      if (!signal.aborted) options?.heard?.(false);
+      return undefined;
+    }
+  }
+
+  async function refused(resp: Response): Promise<StreamEnd> {
+    let error: { code: string; message: string } | undefined;
+    try {
+      const json: unknown = JSON.parse(await resp.text());
+      error = (json as { error?: { code: string; message: string } } | undefined)?.error;
+    } catch {
+      error = undefined;
+    }
+    return { status: resp.status, error };
+  }
+
+  async function stream(
+    path: string,
+    body: unknown,
+    on: (line: unknown) => void,
+    signal: AbortSignal,
+  ): Promise<StreamEnd> {
+    if (!key) return { status: 401, error: { code: "unauthorized", message: "not signed in" } };
+    if (badPath(path)) {
+      return { status: 400, error: { code: "invalid_request", message: `bad management path ${path}` } };
+    }
+    let usedKey = key;
+    let resp = await begin(path, body, usedKey, signal);
+    if (resp?.status === 401 && key === usedKey) await rotationsSettled(rotations);
+    if (resp?.status === 401 && key && key !== usedKey) {
+      await resp.body?.cancel().catch(() => {});
+      usedKey = key;
+      resp = await begin(path, body, usedKey, signal);
+    }
+    if (!resp) return { status: 0 };
+    if (resp.status === 401) rejectedKey = usedKey;
+    else accepted(usedKey);
+    if (!resp.ok) return refused(resp);
+    if (!resp.body) return { status: 0 };
+    const lines = ndjsonParser((line) => {
+      if (!signal.aborted) on(line);
+    });
+    const reader = resp.body.pipeThrough(new TextDecoderStream()).getReader();
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!lines.push(value)) {
+          await reader.cancel().catch(() => {});
+          return {
+            status: 502,
+            error: { code: "invalid_reply", message: "pluxy sent a line too long to read." },
+          };
+        }
+      }
+    } catch {
+      if (!signal.aborted) options?.heard?.(false);
+      return { status: 0 };
+    }
+    lines.end();
+    return { status: resp.status };
+  }
+
   async function rotate<T>(usedKey: string): Promise<Reply<T>> {
     const reply = await call<T>("POST", ROTATE, undefined, usedKey, []);
     if (reply.status === 200) {
@@ -255,6 +345,7 @@ export function browserHost(options?: {
         rotations.delete(rotation);
       }
     },
+    stream,
     signedIn: () => key !== null,
     async signIn(candidate, keepOnDevice) {
       const r = await send("GET", "/status", undefined, candidate);

@@ -8,6 +8,11 @@ export interface Reply<T> {
   error?: { code: string; message: string };
 }
 
+export interface StreamEnd {
+  status: number;
+  error?: { code: string; message: string };
+}
+
 export type Feature = "signOut" | "rotateManagementKey" | "confirmsKeyReplacement";
 
 export interface Host {
@@ -22,6 +27,7 @@ export interface Host {
   features: ReadonlySet<Feature>;
   address?: string;
   saveFile?(name: string, text: string): Promise<string>;
+  stream?(path: string, body: unknown, on: (line: unknown) => void, signal: AbortSignal): Promise<StreamEnd>;
   events?(
     types: readonly string[],
     on: (event: CoreEvent) => void,
