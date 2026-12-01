@@ -213,3 +213,19 @@ func TestWindowsAreNotStartedUnlessTurnedOn(t *testing.T) {
 		t.Fatalf("with the default settings, the piece shows %+v", items)
 	}
 }
+
+func TestAnExplicitModelGivenAsTheUpstreamIDIsSentAsTheNameCoreServes(t *testing.T) {
+	for model, want := range map[string]string{"up-a": "pub-a", "pub-a": "pub-a", "up-b": "up-b", "elsewhere": "elsewhere"} {
+		s, _ := noonStarter(t, `{"start_windows":true,"window_choices":"{\"extensions\":{\"pluxy/claude\":{\"model\":\"`+model+`\"}}}"}`)
+		core := &fakeCore{accounts: []protocol.HostAccount{{ID: "c1", Provider: "pluxy/claude", State: "ok"}},
+			quota: map[string]*protocol.Quota{"c1": fiveHourQuota(0, 0)},
+			models: []protocol.AccountModel{
+				{Model: protocol.Model{ID: "up-a"}, Names: []string{"pub-a"}},
+				{Model: protocol.Model{ID: "up-b"}, Names: []string{"up-b", "alias-b"}},
+			}}
+		s.round(context.Background(), core)
+		if len(core.calls) != 1 || core.calls[0].Request.Model != want {
+			t.Errorf("model %s: calls %+v; want one with %s", model, core.calls, want)
+		}
+	}
+}

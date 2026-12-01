@@ -64,7 +64,9 @@ With `start_windows` on, the same package starts usage windows early. Once an ac
 program sends one small request (the prompt `Hi`, at most 16 output tokens) through `generate`,
 pinned to that account, so the next window starts then instead of at the account's next real
 request. It reads the account's usage with `quota.refresh` and its state with `accounts.list`,
-and, when no model is set, picks a small model the account lists (`accounts.models`). It starts
+and, when no model is set, picks a small model the account lists (`accounts.models`). A model set
+in `window_choices` as the provider's own ID, which the account serves under another name (a
+`model_alias` or a forced prefix), is sent under the name core serves it as. It starts
 windows only between `start_hour` and `end_hour`, plus `end_grace_minutes`, in the local time
 of the computer pluxy runs on, or of the time zone in core's `TZ` when it is set; it waits while an account cannot serve or another full window of the
 account covers the same requests; after a failure it waits `retry_minutes`, longer after each
