@@ -331,7 +331,8 @@ newest first, each pinned to its archives' SHA-256 digests and sizes:
 | `title`, `summary`, `kind` | Since 0.21, optional: what the package is, as its manifest says ([Package manifest](#package-manifest)). Core shows them in management's `GET /registries`. A title or summary that is not one line within its length, or a kind that is not a lower-case word, makes the index invalid. A kind core does not know is shown as it is. |
 | `kinds` | Since 0.37, optional: every kind the package adds, such as `["provider", "theme"]`; `kind` is then the first of them, for readers that know only `kind`. Each must be a lower-case word. A package whose kinds are all data kinds (today `theme`) may list releases with no `protocol`. |
 | `tier` | Since 0.21, optional: how far the registry vouches for the package. `verified`: reviewed by the registry's maintainers; `unverified` or absent: listed only. Core counts `verified` only in an index signed by a key it trusts ([Trust tiers](#trust-tiers)). The old value `pick` reads as `verified` plus `suggest: ["setup"]`. |
-| `suggest` | Version 1, optional: where the package is offered unasked, as lower-case words; `setup` offers it when a new install is set up. |
+| `suggest` | Version 1, optional: where the package is offered unasked, as lower-case words; `setup` offers it when a new install is set up. Slots go in `slots`, never here: cores before 0.43 refuse an index whose `suggest` holds anything but lower-case words. |
+| `slots` | Since 0.43, optional: the [slots](#slots) whose pages suggest the package while it is not installed, usually those its pieces go in, such as `home.card`; each is a lower-case word, or two joined by a dot. Core skips a slot it does not know. Cores before 0.43 ignore the field. |
 | `permissions` | Version 1: what the package's manifest asks for (its `permissions` and `ui.permissions`), shown before anything is downloaded. Core refuses an install whose manifest asks for one this list does not have. |
 | `categories` | Version 1, optional: tags, as lower-case words. `cloaking` and `filter-rewrite` are reserved: a package with either is never verified, whatever its `tier` says. |
 | `releases` | Releases offered, newest first. A release's `version` appears once per package. The order matters for updates: core offers the first release that runs here and is listed before the installed version, and nothing when the index no longer lists the installed version. |
@@ -2053,7 +2054,6 @@ Core refuses a package with more than 32 pieces, a field it does not know, two p
 | `request.detail` | One request's view | `request`: the request it shows |
 | `extension.detail` | The package's own view under Extensions | none |
 | `tools.connection` | Tools | none |
-| `tray` | The desktop app's tray menu | none |
 
 The params say which account or request a piece is shown for; a program gets them in
 [`ui.data`](#uidata).
@@ -2071,17 +2071,18 @@ A package with only core-sourced pieces runs no program for them.
 
 ### Shapes
 
-A piece's data is one JSON object with the fields of its shape and no others, at most 256 KiB. Text
+A piece's data is one JSON object with the fields of its shape and no others, at most 256 KiB. A
+field is either left out or of its type: `null` is refused anywhere, also for an optional field. Text
 is one line (no control characters). A `tone` is `neutral`, `good`, `warn`, `bad` or `info`;
 themes give tones their colours, and data never carries colours.
 
 | Shape | Fields |
 | --- | --- |
 | `stat` | One number: `value` (a number, required), `label` (required, at most 80 characters), and optionally `unit` (at most 16), `delta` (a number, the change to show beside the value) and `tone`. |
-| `meters` | `items`: at most 200 bars that fill toward a limit, with the fields of a quota window. Each has `label` (required, at most 80 characters), and `used_percent` (0 to 100) or `used` (0 or more) with `limit` (above 0); `unit` (at most 16), `resets_at` (when it empties, in Unix seconds) and `tone` are optional. |
-| `list` | `items`: at most 200 entries, each with `title` (required, at most 80 characters), `detail` (at most 300), `badge` (at most 32), `tone` and `href`, a place in pluxy's UI starting with `#/`, at most 512 bytes with no spaces. |
-| `chart` | `kind` (`line`, `bar` or `area`), `unit` (at most 16 characters), and `series`: 1 to 4, each with `label` (required, at most 80) and `points`, at most 500 pairs `[t, v]` with `t` in whole Unix seconds and `v` a number. |
-| `annotations` | `items`: at most 200 labelled values about one thing, such as a request, each with `label` (required, at most 80 characters), `value` (required, at most 300) and `tone`. |
+| `meters` | `items` (required, and may be empty): at most 200 bars that fill toward a limit, with the fields of a quota window. Each has `label` (required, at most 80 characters), and `used_percent` (0 to 100) or `used` (0 or more) with `limit` (above 0); `unit` (at most 16), `resets_at` (when it empties, in Unix seconds) and `tone` are optional. |
+| `list` | `items` (required, and may be empty): at most 200 entries, each with `title` (required, at most 80 characters), `detail` (at most 300), `badge` (at most 32), `tone` and `href`, a place in pluxy's UI starting with `#/`, at most 512 bytes with no spaces. |
+| `chart` | `kind` (`line`, `bar` or `area`), optionally `unit` (at most 16 characters), and `series`: 1 to 4, each with `label` (required, at most 80) and `points`, at most 500 pairs `[t, v]` of exactly two numbers, `t` in whole Unix seconds. |
+| `annotations` | `items` (required, and may be empty): at most 200 labelled values about one thing, such as a request, each with `label` (required, at most 80 characters), `value` (required, at most 300) and `tone`. |
 
 ### `ui.data`
 
@@ -2107,15 +2108,16 @@ shape and data, or `error`, with the shape of an [error event's](#errors) `error
   any other piece, with `not_found`. A program answers `not_found` for a piece it does not have.
 - A stopped program is started for the call, as for any other, and is not stopped for having no
   calls while one waits.
-- Answers may come in any order. Core waits at most 10 seconds for each and then fails the call
-  with `unavailable`; it keeps at most 16 `ui.data` calls waiting for one program, and fails
+- Answers may come in any order. Core waits at most 10 seconds for each, the program's start
+  included, and then fails the call with `unavailable`; it keeps at most 16 `ui.data` calls waiting for one program, and fails
   the next at once with `rate_limit` without sending it; when the connection closes, every waiting
   call fails with `unavailable`. Core skips an answer whose `id` it is not waiting for (one it
   never sent, one it already has, or one past its limit), noting the first in its log; such an
   answer is not a crash.
-- A `result` that is not an object of `shape` and `data` fails the call with
-  `extension_protocol`. Core removes the secrets it holds for the program, as from a host call's
-  params, from the data and the error's message.
+- A `result` that is not an object of exactly `shape` and `data` (`null`, a field missing or one
+  more) fails the call with `extension_protocol`. Core removes the secrets it holds for the program,
+  as from a host call's params, from the data and the error's message, and cuts the message to 300
+  characters.
 - Core checks `shape` against the declared shape and the data against the [shapes](#shapes) and
   their limits; it does not show data that fails.
 

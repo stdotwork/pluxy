@@ -633,11 +633,10 @@ func pieceSlots(decls []uipiece.Decl) []string {
 }
 
 func (e extension) suggest() []string {
-	suggest := slices.Clone(e.pieceSlots)
 	if !e.standalone && slices.Contains(picks, e.manifest.ID) {
-		suggest = append(suggest, packages.SuggestSetup)
+		return []string{packages.SuggestSetup}
 	}
-	return suggest
+	return nil
 }
 
 func (e extension) requires() *packages.Requires {
@@ -655,7 +654,7 @@ func (e extension) registryPackage(release registryRelease, signed bool) registr
 		}
 	}
 	return registryPackage{Title: e.manifest.Title, Summary: e.manifest.Summary, Kind: e.kinds[0], Kinds: slices.Clone(e.kinds), Tier: e.registryTier(signed),
-		Suggest: e.suggest(), Permissions: permissions, Releases: []registryRelease{release}}
+		Suggest: e.suggest(), Slots: slices.Clone(e.pieceSlots), Permissions: permissions, Releases: []registryRelease{release}}
 }
 
 func checkDescription(title, summary string) error {
@@ -683,6 +682,7 @@ type registryPackage struct {
 	Kinds       []string          `json:"kinds,omitempty"`
 	Tier        string            `json:"tier"`
 	Suggest     []string          `json:"suggest,omitempty"`
+	Slots       []string          `json:"slots,omitempty"`
 	Permissions []string          `json:"permissions"`
 	Releases    []registryRelease `json:"releases"`
 }

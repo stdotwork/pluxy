@@ -602,7 +602,7 @@ nothing: every package, the bundled ones too, is installed by `POST /packages` o
 | Call | What it does |
 | --- | --- |
 | `GET /packages` | `{"packages": [...]}`: the installed packages with `id`, `version`, `source` (where it was installed from: the `source` of its install, see below, with `kind` `file` for an upload and `commit` for a git clone; a URL's user name, password and query are hidden), `registry` and `url` (the registry and archive URL, for a registry install), `sha256` (of the archive, or of the copied folder's files), `enabled`, `installed_at`, `fingerprint` and `state` (see below), and `error` when `state` is `failed`; `trial` (`true` for a package on trial, see [Trials](#trials); left out otherwise); `tier` (`verified`, `bundled` or `unverified`, as it was when installed; [protocol.md](protocol.md#trust-tiers)), `signer` (the name of the key that vouched for a `verified` package) and `revoked` (why, when a registry revoked it; it is then disabled). From the installed manifest: `title` and `summary` when it has them, `kinds` (what the package adds: `provider` for a package with a program, `theme` for one with themes; `[]` when the manifest cannot be read) and `contributions`, the number of each kind of contribution, such as `{"theme": 2}`. A package also has `pinned` (`true` when it is pinned; left out otherwise), `previous` (the version kept for rollback), `rolled_back` and `update`; see [Updates, pins and rollback](#updates-pins-and-rollback) |
-| `GET /registries` | `{"registries": [...]}`: each registry's `name`, `url`, `signer` and `official` (the key core trusts that signed its index, and whether it is pluxy's own), `key_id` (the key that signed it, trusted or not), `bundled` (its index is the one this build shipped with), and what it offers, `packages`, or `error` when it could not be read (a signature that does not match is such an error). A package has `id`, `title`, `summary`, `kind` (`provider`, `client`, `theme`) and `kinds` (every kind it adds; from `kind` when the registry lists no `kinds`) when its registry says them, `tier` (`verified`, `bundled` or `unverified`, as core works it out; [protocol.md](protocol.md#trust-tiers)) and `signer`, `suggest` (`setup` when setup offers it), `permissions`, `categories`, and `releases` (`version`, `protocol`, `platforms`, `requires_core`, and `revoked` with the reason for a revoked release; `platforms` is `["any"]` for a package with no program). Reading a registry applies its revocations ([protocol.md](protocol.md#revocation)) |
+| `GET /registries` | `{"registries": [...]}`: each registry's `name`, `url`, `signer` and `official` (the key core trusts that signed its index, and whether it is pluxy's own), `key_id` (the key that signed it, trusted or not), `bundled` (its index is the one this build shipped with), and what it offers, `packages`, or `error` when it could not be read (a signature that does not match is such an error). A package has `id`, `title`, `summary`, `kind` (`provider`, `client`, `theme`) and `kinds` (every kind it adds; from `kind` when the registry lists no `kinds`) when its registry says them, `tier` (`verified`, `bundled` or `unverified`, as core works it out; [protocol.md](protocol.md#trust-tiers)) and `signer`, `suggest` (`setup` when setup offers it; the slots a registry suggests a package for show in `GET /pieces`), `permissions`, `categories`, and `releases` (`version`, `protocol`, `platforms`, `requires_core`, and `revoked` with the reason for a revoked release; `platforms` is `["any"]` for a package with no program). Reading a registry applies its revocations ([protocol.md](protocol.md#revocation)) |
 | `GET /trusted-keys` | `{"keys": [...]}`: the keys core trusts to vouch for packages, each `name`, `key` (the public key line), `key_id` and `official` (pluxy's own, built in) |
 | `POST /trusted-keys` | Trusts a key: `{"name": "home", "key": "<public key line>"}`, the line `pluxy-pack -keygen` prints (the `.pub` file's two lines work too). Writes `packages.trusted_keys`. 200 with `{"key": {...}}`; 400 for a key that does not parse or a name that is not 1 to 32 lower-case letters, digits, `.`, `_` or `-`, or is `pluxy`; 409 when the name or the key is already trusted |
 | `DELETE /trusted-keys/{name}` | Stops trusting a key. Packages already installed keep the tier they were installed with. 204; 404 for an unknown name |
@@ -1026,13 +1026,13 @@ charts or annotations that the panel and the app draw in named slots of their pa
 comes from the package's program (`source` `program`, the default), or core computes it with no
 program: `counter` (one of the package's daily counters), `quota.account` (the account's last quota
 reading) or `quota.pool` (each provider's quota pooled across its accounts). The slots are
-`home.card`, `account.detail`, `usage.chart`, `request.detail`, `extension.detail`,
-`tools.connection` and `tray`; `routing.strategy` takes no pieces yet, and shows only
+`home.card`, `account.detail`, `usage.chart`, `request.detail`, `extension.detail` and
+`tools.connection`; `routing.strategy` takes no pieces yet, and shows only
 suggestions. Only enabled packages that started show their pieces.
 
 | Call | What it does |
 | --- | --- |
-| `GET /pieces?slot=<slot>` | The slot's pieces and what to install to fill it: `{"slot", "pieces": [...], "suggestions": [...], "more", "suggestions_error"}`. `account` (the account's `id`) is required with `account.detail` and `request` (the request's trace ID) with `request.detail`; no other slot takes either. `package`, a package ID, keeps to that package's pieces and suggestions, on any slot. Any other query parameter, a parameter given twice, a missing or unknown `slot`, or a parameter the slot does not take is 400 `invalid_request`; an `account` core does not know is 404 `not_found` |
+| `GET /pieces?slot=<slot>` | The slot's pieces and what to install to fill it: `{"slot", "pieces": [...], "suggestions": [...], "more", "suggestions_error"}`. `account` (the account's `id`) is required with `account.detail` and `request` (the request's trace ID, as core gives it: 14 digits, `-` and 16 lower-case hex digits, such as `20261202093000-0123456789abcdef`) with `request.detail`; no other slot takes either. `package`, a package ID, keeps to that package's pieces and suggestions, on any slot. Any other query parameter, a parameter given twice, a missing or unknown `slot`, or a parameter the slot does not take, or a `request` that is not a trace ID, is 400 `invalid_request`; an `account` core does not know is 404 `not_found` |
 | `GET /extensions/{publisher}/{name}/pieces/{piece}` | One piece of an enabled package, as one entry of `pieces` (below), for the page channel's `data.get`. It takes `account` and `request` as `GET /pieces` does for the piece's slot. 404 `not_found` when no enabled package with pieces has this ID, or the package declares no such piece |
 
 Each entry of `pieces` has `package`, `package_title`, `id`, `title`, `summary` (left out when
@@ -1040,10 +1040,10 @@ empty), `shape` (`stat`, `meters`, `list`, `chart` or `annotations`), `source`,
 `refresh_seconds` and `fetched_at` (UTC), and exactly one of:
 
 - `data`: the piece's data, an object of its `shape` that passed core's check of that shape;
-- `bad`: one line saying why the data the program sent is not a piece of the declared shape. Core
-  logs it once per package version and piece, not on every read;
+- `bad`: one line of at most 300 characters saying why the data the program sent is not a piece of
+  the declared shape. Core logs it once per package version and piece, not on every read;
 - `error`: `{"code", "message"}` when the program could not answer (it is not running, timed out
-  after 10 seconds, or answered with an error). The last good `data` may come with it, with
+  after 10 seconds, or answered with an error); `message` is at most 300 characters. The last good `data` may come with it, with
   `"stale": true`.
 
 Pieces come by package ID, then in the order the manifest lists them. Core asks a program for a
@@ -1067,7 +1067,8 @@ turned off, removed, or its files change. Core's own sources are computed at eac
   left, and `resets_at` the soonest reset among the accounts that will get quota back.
 
 `suggestions` lists packages that a registry core reads (each configured registry, then the one
-that comes with pluxy) suggests for the slot and that are not installed, in any state: `id`,
+that comes with pluxy) suggests for the slot (its index lists the slot in the package's `slots`;
+[protocol.md](protocol.md#registry-index)) and that are not installed, in any state: `id`,
 `title`, `summary`, `registry`, `version` (the release an install would take; a package with no
 release that runs here, or only revoked ones, is not suggested), `sha256` (that release's archive
 for this core's platform), `tier`, `signer`, `kinds`, `permissions`, and for an unverified package

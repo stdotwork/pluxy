@@ -87,7 +87,7 @@ function isChart(v: unknown): v is ChartData {
   return (
     isObject(v) &&
     (v.kind === "line" || v.kind === "bar" || v.kind === "area") &&
-    isText(v.unit) &&
+    optional(v.unit, isText) &&
     Array.isArray(v.series) &&
     v.series.length > 0 &&
     v.series.every(isSeries)

@@ -110,7 +110,7 @@ func (c *Core) readPiece(ctx context.Context, s *snapshot, p *packagePieces, d u
 }
 
 func (c *Core) askProgram(p *packagePieces, d uipiece.Decl, params protocol.PieceParams) pieceAnswer {
-	ctx, cancel := context.WithTimeout(c.bgCtx, pieceTimeout)
+	ctx, cancel := context.WithTimeout(c.bgCtx, cmp.Or(c.pieceTimeout, pieceTimeout))
 	defer cancel()
 	g := p.g
 	if g == nil || !g.Acquire() {
@@ -121,12 +121,18 @@ func (c *Core) askProgram(p *packagePieces, d uipiece.Decl, params protocol.Piec
 	at := time.Now().UTC()
 	switch {
 	case le != nil:
-		return pieceAnswer{at: at, err: le}
+		shown := *le
+		shown.Message = pieceText(le.Message, protocol.MaxPieceDetail)
+		return pieceAnswer{at: at, err: &shown}
 	case reply.Shape != d.Shape:
-		return c.pieces.bad(p, d, at, fmt.Sprintf("the program answered with a %q piece, and the manifest declares %q", reply.Shape, d.Shape))
+		answered := "an unknown shape"
+		if slices.Contains(protocol.Shapes, reply.Shape) {
+			answered = fmt.Sprintf("a %q piece", reply.Shape)
+		}
+		return c.pieces.bad(p, d, at, fmt.Sprintf("the program answered with %s, and the manifest declares %q", answered, d.Shape))
 	}
 	if err := protocol.CheckPiece(d.Shape, reply.Data); err != nil {
-		return c.pieces.bad(p, d, at, err.Error())
+		return c.pieces.bad(p, d, at, pieceText(err.Error(), protocol.MaxPieceDetail))
 	}
 	return pieceAnswer{at: at, data: reply.Data}
 }

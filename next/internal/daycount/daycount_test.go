@@ -1,10 +1,14 @@
 package daycount
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -130,6 +134,97 @@ func TestACorruptFileIsIgnoredAndWrittenAgain(t *testing.T) {
 	s = open(t, path, clk)
 	if got := s.Today("acme/guard", "rule_matches"); got != 1 {
 		t.Errorf("after the corrupt file was written again, today = %d, want 1", got)
+	}
+}
+
+type syncLog struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (l *syncLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+
+func (l *syncLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
+}
+
+func blockedPath(t *testing.T) (path string, unblock func()) {
+	t.Helper()
+	folder := filepath.Join(t.TempDir(), "state")
+	if err := os.WriteFile(folder, []byte("a file where the folder should be"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(folder, "counters.json"), func() {
+		if err := os.Remove(folder); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func savedCount(path string) (int64, bool) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return 0, false
+	}
+	var doc fileDoc
+	if json.Unmarshal(b, &doc) != nil {
+		return 0, false
+	}
+	return doc.Packages["acme/guard"]["rule_matches"]["2026-12-02"], true
+}
+
+func TestAFailedSaveIsTriedAgain(t *testing.T) {
+	logged := &syncLog{}
+	log.SetOutput(logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	path, unblock := blockedPath(t)
+	clk := &clock{t: local(2, 10, 0)}
+	s := Open(Options{Path: path, Now: clk.now, SaveEvery: 50 * time.Millisecond})
+	t.Cleanup(s.Close)
+	s.Add("acme/guard", "rule_matches", 3)
+	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(logged.String(), "saving"); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the save into a missing folder did not fail")
+		}
+	}
+	unblock()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if n, ok := savedCount(path); ok && n == 3 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the counts were not saved again after the failed save")
+		}
+	}
+	if n := strings.Count(logged.String(), "saving"); n != 1 {
+		t.Errorf("the failure was logged %d times, want once:\n%s", n, logged.String())
+	}
+}
+
+func TestCloseSavesWhatAFailedSaveLeft(t *testing.T) {
+	log.SetOutput(io.Discard)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	path, unblock := blockedPath(t)
+	clk := &clock{t: local(2, 10, 0)}
+	s := Open(Options{Path: path, Now: clk.now, SaveEvery: time.Hour})
+	s.Add("acme/guard", "rule_matches", 3)
+	s.flush()
+	if _, ok := savedCount(path); ok {
+		t.Fatal("the save into a missing folder did not fail")
+	}
+	unblock()
+	s.Close()
+	if n, ok := savedCount(path); !ok || n != 3 {
+		t.Errorf("after Close the file holds %d (%v), want the count the failed save left", n, ok)
 	}
 }
 

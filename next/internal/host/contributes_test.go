@@ -206,6 +206,7 @@ func TestPieceRefusals(t *testing.T) {
 		want string
 	}{
 		"bad slot":                {withPieces(true, pieces(piece(func(p map[string]any) { p["slot"] = "sidebar" }))), "slot \"sidebar\" is not a slot that takes pieces"},
+		"tray slot":               {withPieces(true, pieces(piece(func(p map[string]any) { p["slot"] = "tray" }))), "slot \"tray\" is not a slot that takes pieces"},
 		"bad shape":               {withPieces(true, pieces(piece(func(p map[string]any) { p["shape"] = "table" }))), "shape \"table\" is not a piece shape"},
 		"program without program": {withPieces(false, pieces(piece(nil))), "its data comes from the package's program, and the package has none"},
 		"counter without rules": {withPieces(true, pieces(piece(func(p map[string]any) { p["source"], p["counter"] = "counter", "rule_matches" }))),
@@ -213,7 +214,7 @@ func TestPieceRefusals(t *testing.T) {
 		"quota.account elsewhere": {withPieces(true, pieces(piece(func(p map[string]any) { p["shape"], p["source"] = "meters", "quota.account" }))),
 			"source \"quota.account\" gives meters in the account.detail slot"},
 		"pieces_version 1": {withPieces(true, map[string]any{"pieces_version": 1, "pieces": []any{piece(nil)}}), "contributes.pieces_version 1 needs a newer pluxy"},
-		"duplicate id":     {withPieces(true, pieces(piece(nil), piece(func(p map[string]any) { p["slot"] = "tray" }))), "the id \"today\" is used twice"},
+		"duplicate id":     {withPieces(true, pieces(piece(nil), piece(func(p map[string]any) { p["slot"] = "usage.chart" }))), "the id \"today\" is used twice"},
 		"more than 32": {withPieces(true, map[string]any{"pieces": func() []any {
 			var list []any
 			for i := range 33 {

@@ -19,7 +19,7 @@ func writeIndex(t *testing.T, path string, pkgs map[string][2]any, revoked ...st
 	t.Helper()
 	out := map[string]any{}
 	for id, p := range pkgs {
-		out[id] = map[string]any{"title": p[0], "summary": "About " + p[0].(string) + ".", "kinds": []string{"rules"}, "suggest": p[1],
+		out[id] = map[string]any{"title": p[0], "summary": "About " + p[0].(string) + ".", "kinds": []string{"rules"}, "slots": p[1],
 			"releases": []any{map[string]any{"version": "1.0.0", "artifacts": map[string]any{"any": map[string]any{"url": "x.tar.gz", "sha256": strings.Repeat("a", 64), "size": 10}}}}}
 	}
 	doc := map[string]any{"registry_version": 1, "packages": out, "revoked": []any{}}
