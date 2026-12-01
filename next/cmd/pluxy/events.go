@@ -120,7 +120,7 @@ func (x *invocation) eventDetail(ev management.Event) string {
 	case management.EventAccountChanged:
 		var a management.AccountChanged
 		if json.Unmarshal(ev.Data, &a) == nil {
-			line := fmt.Sprintf("%s  %s → %s", x.cell(a.ID), x.cell(a.OldState), x.cell(a.State))
+			line := fmt.Sprintf("%s  %s → %s", x.cell(accountShown(a.ID, a.Name)), x.cell(a.OldState), x.cell(a.State))
 			if a.Until != nil {
 				line += " until " + a.Until.Local().Format(time.DateTime)
 			}
@@ -172,7 +172,7 @@ func (x *invocation) requestDetail(u usage.Event) string {
 	}
 	account := "-"
 	if u.Account != "" {
-		account = x.cell(u.Account)
+		account = x.cell(accountShown(u.Account, u.AccountName))
 	}
 	result := strconv.Itoa(u.Status)
 	if u.Failed {
@@ -211,5 +211,5 @@ func (x *invocation) quotaDetail(q management.QuotaUpdated) string {
 	if len(limits) == 0 {
 		limits = []string{"no limits"}
 	}
-	return x.cell(q.Account) + "  " + strings.Join(limits, "; ")
+	return x.cell(accountShown(q.Account, q.Name)) + "  " + strings.Join(limits, "; ")
 }

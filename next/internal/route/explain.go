@@ -1,6 +1,7 @@
 package route
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -186,6 +187,7 @@ type Plan struct {
 
 type PlanStep struct {
 	ID       string `json:"id"`
+	Name     string `json:"name,omitempty"`
 	Step     int    `json:"step,omitempty"`
 	Account  string `json:"account"`
 	Provider string `json:"provider"`
@@ -195,6 +197,7 @@ type PlanStep struct {
 
 type PlanLeftOut struct {
 	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
 	Step int    `json:"step,omitempty"`
 	llm.LeftOut
 }
@@ -250,7 +253,7 @@ func (r *Router) Plan(ctx context.Context, model string) Plan {
 			}
 			a := preview.pick(key, best, r.state.activeCount, rank, now)
 			t := capable[slices.IndexFunc(capable, func(t target) bool { return t.step == i && t.a == a })]
-			ps := PlanStep{ID: a.ID, Step: number(t), Account: r.state.PublicID(a.ID), Provider: a.Extension, Model: t.model}
+			ps := PlanStep{ID: a.ID, Name: cmp.Or(a.Name, a.ID), Step: number(t), Account: r.state.PublicID(a.ID), Provider: a.Extension, Model: t.model}
 			if r.picker.strategy == StrategySoonestReset {
 				known := rank(a, now)
 				ps.Rank = &known
@@ -261,10 +264,10 @@ func (r *Router) Plan(ctx context.Context, model string) Plan {
 		}
 	}
 	for _, l := range r.leftOut(capable, func(t target) bool { return ordered[t.key()] }, chain, now) {
-		p.LeftOut = append(p.LeftOut, PlanLeftOut{ID: l.t.a.ID, Step: number(l.t), LeftOut: l.LeftOut})
+		p.LeftOut = append(p.LeftOut, PlanLeftOut{ID: l.t.a.ID, Name: cmp.Or(l.t.a.Name, l.t.a.ID), Step: number(l.t), LeftOut: l.LeftOut})
 	}
 	for _, t := range held {
-		p.LeftOut = append(p.LeftOut, PlanLeftOut{ID: t.a.ID, Step: number(t), LeftOut: r.heldLeftOut(t, chain)})
+		p.LeftOut = append(p.LeftOut, PlanLeftOut{ID: t.a.ID, Name: cmp.Or(t.a.Name, t.a.ID), Step: number(t), LeftOut: r.heldLeftOut(t, chain)})
 	}
 	return p
 }

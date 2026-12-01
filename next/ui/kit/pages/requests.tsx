@@ -494,14 +494,14 @@ export function RequestsPage() {
 
 function RequestLine(props: {
   event: UsageEvent;
-  name: (account: string) => string;
+  name: (account: string, stored?: string) => string;
   keys?: ClientKey[];
   open: boolean;
   onToggle: (open: boolean) => void;
 }) {
   const p = usePrivacy();
   const e = props.event;
-  const account = e.account ? props.name(e.account) : undefined;
+  const account = e.account ? props.name(e.account, e.account_name) : undefined;
   const model = p.text(e.model);
   const key = keyName(e.key_id, props.keys, e.label, p.id);
   const detour = detourOf(e);

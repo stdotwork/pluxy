@@ -543,7 +543,7 @@ func (s *State) failure(a *Account, model string, seq uint64, e *llm.Error, now 
 		}
 		s.notify()
 		s.mu.Unlock()
-		log.Printf("error: routing: account %q banned: %s", a.ID, singleLine(why))
+		log.Printf("error: routing: account %s banned: %s", LogName(a.ID, a.Name), singleLine(why))
 		return
 	}
 	kind, scope, fixed, base, max := classify(e)

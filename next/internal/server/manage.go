@@ -193,7 +193,7 @@ func configured(cfg *Config, id string) (route.Account, bool) {
 }
 
 func (m *Management) view(r cred.Record) AccountView {
-	v := AccountView{ID: r.ID, Source: "login", Extension: r.Extension, Kind: r.Credential.Kind, State: r.State,
+	v := AccountView{ID: r.ID, Name: r.Name(), Source: "login", Extension: r.Extension, Kind: r.Credential.Kind, State: r.State,
 		Disabled: r.Disabled, Reason: r.Reason, Label: r.Label, Version: r.Version, ExpiresAt: r.Credential.ExpiresAt,
 		Refreshable: m.creds.Refreshable(r), RenewalError: m.creds.LastRenewalError(r)}
 	created, updated := r.CreatedAt, r.UpdatedAt
@@ -204,7 +204,7 @@ func (m *Management) view(r cred.Record) AccountView {
 	if len(a.Settings) > 0 && m.Redactor != nil {
 		s, err := m.Redactor.RedactSettings(a.Settings)
 		if err != nil {
-			log.Printf("management: account %q: its settings cannot be shown with their secrets hidden", r.ID)
+			log.Printf("management: account %s: its settings cannot be shown with their secrets hidden", route.LogName(r.ID, r.Name()))
 		} else {
 			v.Settings, v.SettingsInexact = s, inexact(s)
 		}
@@ -215,7 +215,7 @@ func (m *Management) view(r cred.Record) AccountView {
 }
 
 func (m *Management) brokenView(b cred.Broken) AccountView {
-	v := AccountView{ID: b.ID, Source: "login", Health: route.Health{State: route.HealthBroken, Why: b.Why()}}
+	v := AccountView{ID: b.ID, Name: b.ID, Source: "login", Health: route.Health{State: route.HealthBroken, Why: b.Why()}}
 	if m.state != nil {
 		v.PublicID = m.state.PublicID(b.ID)
 	}
@@ -301,7 +301,7 @@ func (m *Management) ignition(id string) *management.AccountIgnition {
 }
 
 func (m *Management) configView(a route.Account) AccountView {
-	v := AccountView{ID: a.ID, Source: "config", Extension: a.Extension, State: cred.StateActive}
+	v := AccountView{ID: a.ID, Name: a.ID, Source: "config", Extension: a.Extension, State: cred.StateActive}
 	if a.Credential != nil {
 		v.Kind = a.Credential.Kind
 	}
