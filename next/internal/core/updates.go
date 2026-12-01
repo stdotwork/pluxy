@@ -176,20 +176,19 @@ func sourceOf(p packages.Installed) packages.Source {
 	return src
 }
 
-func (c *Core) installVersion(ctx context.Context, cur packages.Installed, version string, allowUnverified bool) (PackageView, error) {
+func (c *Core) installVersion(ctx context.Context, cur packages.Installed, version string, allowUnverified bool, expectSHA256 string) (PackageView, error) {
 	src := cur.From()
 	if !src.Updates() {
 		return PackageView{}, fmt.Errorf("%w: %s is installed from %s, which has only the version it holds; install it from there again", packages.ErrRefused, cur.ID, src.String())
 	}
-	staged, err := c.installer(c.Config()).Fetch(ctx, packages.Request{Source: sourceOf(cur), Version: version, AllowUnverified: allowUnverified})
+	staged, err := c.fetch(ctx, packages.Request{Source: sourceOf(cur), Version: version, AllowUnverified: allowUnverified, ExpectSHA256: expectSHA256})
 	if err != nil {
 		return PackageView{}, err
 	}
-	c.revokeLocked(staged.Source, staged.Index())
 	return c.commit(staged, InstallRequest{})
 }
 
-func (c *Core) InstallUpdate(ctx context.Context, id string, allowUnverified bool) (PackageView, error) {
+func (c *Core) InstallUpdate(ctx context.Context, id string, req management.UpdateRequest) (PackageView, error) {
 	c.pkgOps.Lock()
 	defer c.pkgOps.Unlock()
 	cur, ok := c.cur.Load().pkgs[id]
@@ -203,7 +202,7 @@ func (c *Core) InstallUpdate(ctx context.Context, id string, allowUnverified boo
 	if !ok {
 		return PackageView{}, fmt.Errorf("%w: no update is offered for %s %s; check for updates first", packages.ErrConflict, id, cur.Version)
 	}
-	return c.installVersion(ctx, cur, o.Version, allowUnverified)
+	return c.installVersion(ctx, cur, o.Version, req.AllowUnverified, req.ExpectSHA256)
 }
 
 func autoUpdates(p packages.Installed, o management.PackageUpdate) bool {
@@ -216,7 +215,7 @@ func (c *Core) autoUpdate(ctx context.Context) {
 		if !ok || !autoUpdates(p, o) {
 			continue
 		}
-		v, err := c.InstallUpdate(ctx, p.ID, false)
+		v, err := c.InstallUpdate(ctx, p.ID, management.UpdateRequest{})
 		if err != nil {
 			log.Printf("error: updating package %s from %s to %s on its own: %v", p.ID, p.Version, o.Version, err)
 			continue
@@ -282,7 +281,7 @@ func (c *Core) handleUpdates(m *server.Management) {
 		if !manage.ReadOptionalJSON(w, r, &req) {
 			return
 		}
-		v, err := c.InstallUpdate(r.Context(), manage.PackageID(r), req.AllowUnverified)
+		v, err := c.InstallUpdate(r.Context(), manage.PackageID(r), req)
 		manage.WritePackage(w, v, err)
 	})
 	m.Handle("POST /packages/{publisher}/{name}/rollback", func(w http.ResponseWriter, r *http.Request) {
