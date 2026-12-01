@@ -162,11 +162,12 @@ func (c *Core) CheckUpdates(ctx context.Context) management.UpdatesReply {
 	}
 	check.Errors = errs
 	c.upkeep.record(check)
-	for _, o := range check.Packages {
+	reply := c.Updates()
+	for _, o := range reply.Updates {
 		log.Printf("package %s: %s is offered as an update of %s", o.ID, o.Version, o.Installed)
 	}
 	c.pokePackageEvents()
-	return c.Updates()
+	return reply
 }
 
 func sourceOf(p packages.Installed) packages.Source {
