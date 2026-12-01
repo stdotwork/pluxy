@@ -555,8 +555,10 @@ err := sdk.Serve(sdk.Extension{
 })
 ```
 
-Core asks when a page shows the piece, waits up to 10 seconds, and shows nothing of data that does
-not fit the shape. `conformance.Run` checks each piece the program gives:
+Core asks when a page shows the piece, waits up to 10 seconds, and keeps the answer for the piece's
+`refresh_seconds` (60 unless set, at least 5). Data that does not fit the shape is never drawn: the
+page shows "This piece sent bad data" with the reason, and the rest of the page works. A page of your
+package reads its own pieces' data through the page channel with `data.get` (`{"piece": "<id>"}`). `conformance.Run` checks each piece the program gives:
 `conformance.Run(t, conformance.Target{Manifest: conformance.BuildExtension(t, "pluxy-extension.json", ".")})`.
 The slots, sources, shapes and their limits are in [protocol.md](protocol.md#ui-pieces).
 
