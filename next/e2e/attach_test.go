@@ -156,7 +156,7 @@ func settingsCore(t *testing.T, idleStopMs int, versions ...string) (string, []s
 
 func TestAttachedPackageGetsItsSettingsWithoutARestart(t *testing.T) {
 	base, env, logs := settingsCore(t, 60000, "0.1.0")
-	if r := runCLI(t, env, "ext", "install", settingsPackage); r.code != 0 {
+	if r := runCLI(t, env, "ext", "install", "--unverified", settingsPackage); r.code != 0 {
 		t.Fatalf("ext install: %s", r)
 	}
 	first := waitStatus(t, base, "the package running", func(s coreStatus) bool { return settingsStatus(s).State == "active" })
@@ -194,7 +194,7 @@ func TestAttachedPackageGetsItsSettingsWithoutARestart(t *testing.T) {
 
 func TestIdleAttachedPackageStopsAndStartsAgainWithItsCurrentSettings(t *testing.T) {
 	base, env, logs := settingsCore(t, 1000, "0.1.0")
-	if r := runCLI(t, env, "ext", "install", settingsPackage); r.code != 0 {
+	if r := runCLI(t, env, "ext", "install", "--unverified", settingsPackage); r.code != 0 {
 		t.Fatalf("ext install: %s", r)
 	}
 	first := waitStatus(t, base, "the package running", func(s coreStatus) bool { return settingsStatus(s).State == "active" })
@@ -224,7 +224,7 @@ func TestIdleAttachedPackageStopsAndStartsAgainWithItsCurrentSettings(t *testing
 
 func TestPatchFromConfigureDoesNotStallTheStart(t *testing.T) {
 	base, env, _ := settingsCore(t, 60000, "0.1.0", "0.2.0")
-	if r := runCLI(t, env, "ext", "install", settingsPackage, "--version", "0.1.0"); r.code != 0 {
+	if r := runCLI(t, env, "ext", "install", "--unverified", settingsPackage, "--version", "0.1.0"); r.code != 0 {
 		t.Fatalf("ext install 0.1.0: %s", r)
 	}
 	patchSettings(t, base, map[string]any{
@@ -233,7 +233,7 @@ func TestPatchFromConfigureDoesNotStallTheStart(t *testing.T) {
 		"patch_version": "0.2.0", "patch_greeting": "from-configure",
 	})
 	start := time.Now()
-	r := runCLI(t, env, "ext", "install", settingsPackage, "--version", "0.2.0")
+	r := runCLI(t, env, "ext", "install", "--unverified", settingsPackage, "--version", "0.2.0")
 	if took := time.Since(start); r.code != 0 || took > 5*time.Second {
 		t.Fatalf("ext install 0.2.0, whose first Configure changes the settings through core, took %s: %s", took.Round(time.Millisecond), r)
 	}

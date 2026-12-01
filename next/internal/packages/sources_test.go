@@ -41,6 +41,11 @@ func indexFor(arc []byte, url string) Index {
 
 func byName(id string) Request { return Request{Source: Source{Kind: SourceRegistry, ID: id}} }
 
+func consented(r Request) Request {
+	r.AllowUnverified = true
+	return r
+}
+
 func TestDownloadDeadlines(t *testing.T) {
 	setFor(t, &StallTimeout, 300*time.Millisecond)
 	setFor(t, &DownloadTimeout, 1500*time.Millisecond)
@@ -87,7 +92,7 @@ func TestDownloadDeadlines(t *testing.T) {
 			in, root := installer(t, srv.URL+"/"+c.name+"/index.json")
 			in.Client = srv.Client()
 			start := time.Now()
-			s, err := in.Fetch(context.Background(), byName("test/ext"))
+			s, err := in.Fetch(context.Background(), consented(byName("test/ext")))
 			if err == nil {
 				s.Discard()
 				t.Fatal("installed")
@@ -121,7 +126,7 @@ func TestDownloadRefusesMoreThanListed(t *testing.T) {
 	for _, name := range []string{"length", "chunked"} {
 		in, root := installer(t, srv.URL+"/"+name+"/index.json")
 		in.Client = srv.Client()
-		_, err := in.Fetch(context.Background(), byName("test/ext"))
+		_, err := in.Fetch(context.Background(), consented(byName("test/ext")))
 		if !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "the archive is more than "+strconv.Itoa(len(arc))+" bytes") {
 			t.Errorf("%s: error = %v; want a refusal naming the listed size", name, err)
 		}
@@ -142,7 +147,7 @@ func TestUploadCapAndChecks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := in.Fetch(context.Background(), Request{Upload: up}); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "leaves the package folder") {
+	if _, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Upload: up}); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "leaves the package folder") {
 		t.Errorf("an upload with an entry leaving the folder: error = %v", err)
 	}
 	nothingInstalled(t, root)
@@ -155,7 +160,7 @@ func TestUploadCapAndChecks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		s, err := in.Fetch(context.Background(), Request{Source: Source{ID: c.id}, Upload: up})
+		s, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{ID: c.id}, Upload: up})
 		if c.want != "" {
 			if !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), c.want) {
 				t.Errorf("id %s: error = %v, want %q", c.id, err, c.want)
@@ -195,7 +200,7 @@ func goodFolder(t *testing.T) string {
 func TestFolderSource(t *testing.T) {
 	in, root := installer(t, "")
 	dir := goodFolder(t)
-	s, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceFolder, Path: dir}})
+	s, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceFolder, Path: dir}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +217,7 @@ func TestFolderSource(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "test", "ext", "1.0.0", ".git")); !os.IsNotExist(err) {
 		t.Errorf("the .git folder was copied: %v", err)
 	}
-	again, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceFolder, Path: dir}})
+	again, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceFolder, Path: dir}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +228,7 @@ func TestFolderSource(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "bin", "ext"), []byte("#!/bin/sh\necho changed\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	changed, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceFolder, Path: dir}})
+	changed, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceFolder, Path: dir}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +267,7 @@ func TestFolderSourceRefusals(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			in, root := installer(t, "")
-			s, err := in.Fetch(context.Background(), Request{Source: c.src(t)})
+			s, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: c.src(t)})
 			if err == nil {
 				s.Discard()
 				t.Fatal("installed")
@@ -281,7 +286,7 @@ func TestFolderSourceFollowsLinksInsideThePackage(t *testing.T) {
 	if err := os.Symlink(filepath.Join("bin", "ext"), filepath.Join(dir, "alias")); err != nil {
 		t.Fatal(err)
 	}
-	s, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceFolder, Path: dir}})
+	s, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceFolder, Path: dir}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -334,7 +339,7 @@ func TestGitSource(t *testing.T) {
 
 	in, root := installer(t, "")
 	src := Source{Kind: SourceGit, URL: "file://" + filepath.ToSlash(bare), Ref: "v1"}
-	if s, err := in.Fetch(context.Background(), Request{Source: src}); err == nil {
+	if s, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: src}); err == nil {
 		s.Discard()
 		t.Fatal("cloned a file:// URL without the test switch")
 	} else if !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "only https://") {
@@ -343,7 +348,7 @@ func TestGitSource(t *testing.T) {
 	nothingInstalled(t, root)
 
 	in.GitFile = true
-	s, err := in.Fetch(context.Background(), Request{Source: src})
+	s, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: src})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -362,7 +367,7 @@ func TestGitSource(t *testing.T) {
 	}
 
 	setFor(t, &gitProgram, "pluxy-test-no-such-git")
-	if s, err := in.Fetch(context.Background(), Request{Source: src}); err == nil {
+	if s, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: src}); err == nil {
 		s.Discard()
 		t.Fatal("installed without git")
 	} else if !strings.Contains(err.Error(), "needs the git program") {
@@ -375,7 +380,7 @@ func TestGitSourceDeadline(t *testing.T) {
 	setFor(t, &GitTimeout, time.Nanosecond)
 	in, root := installer(t, "")
 	in.GitFile = true
-	_, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceGit, URL: "file://" + filepath.ToSlash(bare)}})
+	_, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceGit, URL: "file://" + filepath.ToSlash(bare)}})
 	if !errors.Is(err, ErrFetch) || !strings.Contains(err.Error(), "did not finish within") {
 		t.Errorf("error = %v; want the git deadline", err)
 	}
@@ -405,7 +410,7 @@ func TestGitHubAndURLSources(t *testing.T) {
 	} {
 		in, _ := installer(t, "")
 		in.Client, in.GitHubURL = srv.Client(), srv.URL
-		s, err := in.Fetch(context.Background(), Request{Source: c.src})
+		s, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: c.src})
 		if err != nil {
 			t.Fatalf("%s: %v", c.src, err)
 		}
@@ -416,7 +421,7 @@ func TestGitHubAndURLSources(t *testing.T) {
 	}
 	in, _ := installer(t, "")
 	in.Client, in.GitHubURL = srv.Client(), srv.URL
-	if _, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceGitHub, Repo: "acme/ext", ID: "test/other"}}); !errors.Is(err, ErrNotFound) {
+	if _, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceGitHub, Repo: "acme/ext", ID: "test/other"}}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("a github release without the named package: error = %v", err)
 	}
 }

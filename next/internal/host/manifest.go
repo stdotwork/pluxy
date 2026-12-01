@@ -279,3 +279,10 @@ func (m *Manifest) Program() (string, error) {
 	}
 	return filepath.Join(m.dir, filepath.FromSlash(prog)), nil
 }
+
+func (m *Manifest) UIPermissions() []string {
+	if m.UI == nil {
+		return nil
+	}
+	return m.UI.Permissions
+}

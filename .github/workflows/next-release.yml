@@ -126,7 +126,7 @@ jobs:
           registries="$(curl -fsS -H "$auth" "$api/registries")"
           echo "$registries" | jq -c '.registries[] | {name, packages: [.packages[]? | {id, title, kind, tier}]}'
           echo "$registries" | jq -e --argjson n "$expected" \
-            '[.registries[] | select(.name == "bundled") | .packages[] | select(.title != null and .title != "")] | length == $n' > /dev/null
+            '[.registries[] | select(.name == "bundled") | .packages[] | select(.title != null and .title != "" and .tier == "bundled")] | length == $n' > /dev/null
           for id in $(echo "$registries" | jq -r '.registries[] | select(.name == "bundled") | .packages[].id'); do
             curl -fsS -H "$auth" -H 'Content-Type: application/json' -o /dev/null \
               -d "{\"id\": \"$id\", \"registry\": \"bundled\", \"enable\": true}" "$api/packages"

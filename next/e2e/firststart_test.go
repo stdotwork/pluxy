@@ -21,11 +21,12 @@ type registriesView struct {
 		Name     string `json:"name"`
 		Error    string `json:"error"`
 		Packages []struct {
-			ID      string `json:"id"`
-			Title   string `json:"title"`
-			Summary string `json:"summary"`
-			Kind    string `json:"kind"`
-			Tier    string `json:"tier"`
+			ID      string   `json:"id"`
+			Title   string   `json:"title"`
+			Summary string   `json:"summary"`
+			Kind    string   `json:"kind"`
+			Tier    string   `json:"tier"`
+			Suggest []string `json:"suggest"`
 		} `json:"packages"`
 	} `json:"registries"`
 }
@@ -125,9 +126,9 @@ func TestFirstStartWritesConfigAndInstallsNothing(t *testing.T) {
 		if p.Title == "" || p.Summary == "" {
 			t.Errorf("%s has no title or summary: %+v", p.ID, p)
 		}
-		got[p.ID] = p.Kind + " " + p.Tier
+		got[p.ID] = p.Kind + " " + p.Tier + " " + strings.Join(p.Suggest, ",")
 	}
-	if regs.Registries[0].Name != "bundled" || len(got) != 2 || got["pluxy/claude"] != "provider pick" || got["pluxy/openai-compatible"] != "provider pick" {
+	if regs.Registries[0].Name != "bundled" || len(got) != 2 || got["pluxy/claude"] != "provider unverified setup" || got["pluxy/openai-compatible"] != "provider unverified setup" {
 		t.Errorf("bundled registry: %s", body)
 	}
 }

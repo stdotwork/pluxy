@@ -104,7 +104,12 @@ A package is a folder with `pluxy-extension.json` (for example
 registry URL, a GitHub release, a git repository, a folder or an uploaded package file, all through
 one pipeline in `next/internal/packages`: `pluxy-pack` builds the bundled registry, and core never
 installs or fetches anything until asked. Before unpacking, core checks a registry's archive against
-the size and SHA-256 its index pins, every download has a deadline and a size cap, and core refuses to start a package whose files changed since install. A new release must start and answer
+the size and SHA-256 its index pins, every download has a deadline and a size cap, and core refuses to start a package whose files changed since install.
+A registry's index may be signed (`index.json.sig`, Ed25519); core gives each package a trust tier
+from the signature, the keys it trusts and the bundled registry's digest stamped into the build
+(`next/internal/packages/sign.go`, `registry.go`), keeps the tier on the install record, installs an
+unverified package only when the request says a person agreed, and disables installed packages an
+index revokes ([protocol.md](protocol.md#trust-tiers)). A new release must start and answer
 its handshake before core switches to it; the old one finishes its requests.
 Core checks a package when it is installed, upgraded, turned on or its files change: it hashes the
 files, starts the program for its handshake and `describe`, stops it, and keeps the result with

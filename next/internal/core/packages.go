@@ -1,7 +1,6 @@
 package core
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -40,8 +39,9 @@ func (c *Core) installer(cfg *server.Config) *packages.Installer {
 		in.Registries = slices.Clone(cfg.Packages.Registries)
 	}
 	if c.opts.Bundled != "" {
-		in.Registries = append(in.Registries, packages.Registry{Name: server.BundledRegistry, URL: c.opts.Bundled})
+		in.Registries = append(in.Registries, packages.Registry{Name: server.BundledRegistry, URL: c.opts.Bundled, Bundled: true})
 	}
+	in.Verifier = c.verifier(cfg)
 	return in
 }
 
@@ -65,6 +65,7 @@ func (c *Core) Packages() []PackageView {
 
 func (c *Core) view(s *snapshot, p packages.Installed) PackageView {
 	v := PackageView{Installed: p, State: "disabled", Kinds: []string{}, Contributions: map[string]int{}}
+	v.Tier = p.Trust()
 	v.URL = packages.RedactURL(p.URL)
 	v.Source = p.From().Redacted()
 	if d, ok := c.describe(p); ok {
@@ -127,16 +128,21 @@ func (c *Core) Install(ctx context.Context, req InstallRequest) (PackageView, er
 	}
 	c.pkgOps.Lock()
 	defer c.pkgOps.Unlock()
-	staged, err := c.installer(c.Config()).Fetch(ctx, packages.Request{Source: src, Version: req.Version})
+	staged, err := c.installer(c.Config()).Fetch(ctx, packages.Request{Source: src, Version: req.Version, AllowUnverified: req.AllowUnverified})
 	if err != nil {
 		return PackageView{}, err
 	}
+	c.revokeLocked(staged.Source, staged.Index())
 	return c.commit(staged, req)
 }
 
 func (c *Core) InstallUpload(ctx context.Context, body io.Reader, req InstallRequest) (PackageView, error) {
 	if req.Source != nil || req.Registry != "" || (req.ID != "" && !host.ValidID(req.ID)) {
-		return PackageView{}, fmt.Errorf("%w: an upload takes only id, version, enable and replace", manage.ErrInvalidInstall)
+		return PackageView{}, fmt.Errorf("%w: an upload takes only id, version, enable, replace and allow_unverified", manage.ErrInvalidInstall)
+	}
+	if !req.AllowUnverified {
+		return PackageView{}, &packages.UnverifiedError{Gate: packages.Gate{ID: req.ID, Version: req.Version, Source: packages.Source{Kind: packages.SourceFile, ID: req.ID},
+			Permissions: []string{}, Tier: packages.TierUnverified, Notice: packages.UnverifiedNotice}}
 	}
 	in := c.installer(c.Config())
 	up, err := in.Receive(body)
@@ -145,7 +151,7 @@ func (c *Core) InstallUpload(ctx context.Context, body io.Reader, req InstallReq
 	}
 	c.pkgOps.Lock()
 	defer c.pkgOps.Unlock()
-	staged, err := in.Fetch(ctx, packages.Request{Source: packages.Source{ID: req.ID}, Version: req.Version, Upload: up})
+	staged, err := in.Fetch(ctx, packages.Request{Source: packages.Source{ID: req.ID}, Version: req.Version, Upload: up, AllowUnverified: req.AllowUnverified})
 	if err != nil {
 		return PackageView{}, err
 	}
@@ -168,6 +174,15 @@ func (c *Core) commit(staged *packages.Staged, req InstallRequest) (PackageView,
 		}
 		if fp, err := host.Fingerprint(old.Manifest(c.pkgDir)); err == nil && fp == old.Fingerprint && old.SHA256 == staged.SHA256 && old.From().Same(staged.Source) {
 			staged.Discard()
+			if old.Tier != staged.Tier || old.Signer != staged.Signer {
+				old.Tier, old.Signer = staged.Tier, staged.Signer
+				c.reloading.Lock()
+				err := c.transact(true, "recording the trust of "+id, func(st packages.State) { st[id] = old }, nil, nil)
+				c.reloading.Unlock()
+				if err != nil {
+					return PackageView{}, fmt.Errorf("%w: %v", manage.ErrNotStarted, err)
+				}
+			}
 			if req.Enable && !old.Enabled {
 				return c.setEnabled(id, true)
 			}
@@ -223,6 +238,9 @@ func (c *Core) setEnabled(id string, enabled bool) (PackageView, error) {
 	p, ok := c.cur.Load().pkgs[id]
 	if !ok {
 		return PackageView{}, fmt.Errorf("%w: package %s is not installed", packages.ErrNotFound, id)
+	}
+	if enabled && p.Revoked != "" {
+		return PackageView{}, fmt.Errorf("%w: %s; install a release that is not revoked to use it again", packages.ErrConflict, p.Revoked)
 	}
 	if p.Enabled != enabled {
 		p.Enabled = enabled
@@ -316,7 +334,7 @@ func (c *Core) Registries(ctx context.Context) []RegistryView {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			reads[i].ix, reads[i].err = packages.ReadIndex(ctx, in.Client, r)
+			reads[i].ix, reads[i].err = packages.ReadIndex(ctx, in.Client, r, in.Verifier)
 		}()
 	}
 	wg.Wait()
@@ -330,21 +348,41 @@ func (c *Core) Registries(ctx context.Context) []RegistryView {
 			out = append(out, v)
 			continue
 		}
+		c.applyRevocations(revocationSource(r), ix)
+		t := ix.Trust()
+		v.Signer, v.Official, v.KeyID, v.Bundled = t.Signer, t.Official, t.KeyID, t.Bundled
 		for _, id := range slices.Sorted(maps.Keys(ix.Packages)) {
-			ip := ix.Packages[id]
-			kinds := slices.Clone(ip.Kinds)
-			if len(kinds) == 0 && ip.Kind != "" {
-				kinds = []string{ip.Kind}
-			}
-			p := RegistryPackage{ID: id, Title: ip.Title, Summary: ip.Summary, Kind: ip.Kind, Kinds: kinds, Tier: cmp.Or(ip.Tier, packages.TierUnverified),
-				Releases: []RegistryRelease{}}
-			for _, rel := range ip.Releases {
-				p.Releases = append(p.Releases, RegistryRelease{Version: rel.Version, Protocol: rel.Protocol,
-					Platforms: slices.Sorted(maps.Keys(rel.Artifacts))})
-			}
-			v.Packages = append(v.Packages, p)
+			v.Packages = append(v.Packages, registryPackage(ix, id))
 		}
 		out = append(out, v)
 	}
 	return out
+}
+
+func orEmpty(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return slices.Clone(s)
+}
+
+func registryPackage(ix *packages.Index, id string) RegistryPackage {
+	ip := ix.Packages[id]
+	kinds := slices.Clone(ip.Kinds)
+	if len(kinds) == 0 && ip.Kind != "" {
+		kinds = []string{ip.Kind}
+	}
+	suggest := orEmpty(ip.Suggest)
+	if ip.Suggests(packages.SuggestSetup) && !slices.Contains(suggest, packages.SuggestSetup) {
+		suggest = append(suggest, packages.SuggestSetup)
+	}
+	p := RegistryPackage{ID: id, Title: ip.Title, Summary: ip.Summary, Kind: ip.Kind, Kinds: kinds,
+		Suggest: suggest, Permissions: orEmpty(ip.Permissions), Categories: orEmpty(ip.Categories), Releases: []RegistryRelease{}}
+	p.Tier, p.Signer = ix.TierOf(id)
+	for _, rel := range ip.Releases {
+		reason, _ := ix.Revocation(id, rel.Version)
+		p.Releases = append(p.Releases, RegistryRelease{Version: rel.Version, Protocol: rel.Protocol,
+			Platforms: slices.Sorted(maps.Keys(rel.Artifacts)), RequiresCore: rel.NeedsCore(), Revoked: reason})
+	}
+	return p
 }

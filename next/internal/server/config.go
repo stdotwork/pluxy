@@ -184,8 +184,37 @@ func (p *PprofConfig) prepare() error {
 }
 
 type PackagesConfig struct {
-	Dir        string              `json:"dir,omitempty"`
-	Registries []packages.Registry `json:"registries,omitempty"`
+	Dir         string                `json:"dir,omitempty"`
+	Registries  []packages.Registry   `json:"registries,omitempty"`
+	TrustedKeys []packages.TrustedKey `json:"trusted_keys,omitempty"`
+}
+
+func (p PackagesConfig) Keys() ([]packages.PublicKey, error) {
+	var keys []packages.PublicKey
+	if packages.OfficialKey != "" {
+		k, err := packages.ParsePublicKey(packages.OfficialKeyName, packages.OfficialKey)
+		if err != nil {
+			return nil, err
+		}
+		k.Official = true
+		keys = append(keys, k)
+	}
+	for i, t := range p.TrustedKeys {
+		if t.Name == packages.OfficialKeyName {
+			return nil, fmt.Errorf("packages.trusted_keys[%d]: the name %q is pluxy's own key's", i, t.Name)
+		}
+		k, err := packages.ParsePublicKey(t.Name, t.Key)
+		if err != nil {
+			return nil, fmt.Errorf("packages.trusted_keys[%d]: %w", i, err)
+		}
+		for _, o := range keys {
+			if o.Name == k.Name || o.ID() == k.ID() {
+				return nil, fmt.Errorf("packages.trusted_keys[%d]: the key %s (%s) is listed twice", i, k.Name, k.ID())
+			}
+		}
+		keys = append(keys, k)
+	}
+	return keys, nil
 }
 
 const BundledRegistry = "bundled"
@@ -437,6 +466,9 @@ func ParseConfig(b []byte, path string) (*Config, error) {
 		if err := packages.CheckLocation(r.URL); err != nil {
 			return nil, fmt.Errorf("config: packages.registries[%d]: %w", i, err)
 		}
+	}
+	if _, err := c.Packages.Keys(); err != nil {
+		return nil, fmt.Errorf("config: %w", err)
 	}
 	if err := c.CORS.prepare(); err != nil {
 		return nil, err

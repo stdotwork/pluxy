@@ -387,7 +387,7 @@ func (c *Core) registryOffers(ctx context.Context) func(id string) bool {
 		if !read {
 			read = true
 			for _, r := range in.Registries {
-				ix, err := packages.ReadIndex(ctx, in.Client, r)
+				ix, err := packages.ReadIndex(ctx, in.Client, r, in.Verifier)
 				if err != nil {
 					unreadable = true
 					continue
