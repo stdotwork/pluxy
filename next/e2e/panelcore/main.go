@@ -49,6 +49,7 @@ func main() {
 	firstRun := flag.Bool("first-run", false, "start core as a new install: nothing installed, no accounts, a PATH of its own")
 	cpa := flag.Bool("cpa", false, "with -first-run: put a CLIProxyAPI setup (a config.yaml and three auth files, all made up) in the home folder")
 	pool := flag.Bool("pool", false, "fill core with a realistic pool: three providers, plan tiers, subscriptions and API keys, a week of usage from three coding tools (not with -demo, -first-run or -prepare)")
+	commands := flag.Bool("commands", false, "also install pluxy/example-count, whose command example-count the panel's command palette lists and runs (not with -first-run or -prepare)")
 	demoMode := flag.Bool("demo", false, "fill core with accounts in every state, usage and request logs (not with -first-run or -prepare)")
 	listen := flag.String("listen", "127.0.0.1:0", "the address core listens on (default: a random free port on loopback)")
 	keyFile := flag.String("key-file", "", "read core's management key from this file when non-empty, or write the generated key to it (mode 0600)")
@@ -59,6 +60,10 @@ func main() {
 	flag.Parse()
 	if *demoMode && *pool {
 		fmt.Fprintln(os.Stderr, "panelcore: -demo and -pool each fill core with data of their own: use one")
+		os.Exit(2)
+	}
+	if *commands && (*firstRun || *prepare != "") {
+		fmt.Fprintln(os.Stderr, "panelcore: -commands installs a package into a running core: it does not go with -first-run or -prepare")
 		os.Exit(2)
 	}
 	for name, on := range map[string]bool{"-demo": *demoMode, "-pool": *pool} {
@@ -82,9 +87,9 @@ func main() {
 		err = prepareOnly(*prepare)
 	case *firstRun:
 		testPackages = []pkg{firstRunPackage}
-		err = serve(*withTLS, true, *cpa, false, false, *listen, *keyFile)
+		err = serve(*withTLS, true, *cpa, false, false, false, *listen, *keyFile)
 	default:
-		err = serve(*withTLS, false, false, *demoMode, *pool, *listen, *keyFile)
+		err = serve(*withTLS, false, false, *demoMode, *pool, *commands, *listen, *keyFile)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "panelcore:", err)
@@ -123,7 +128,7 @@ func prepareOnly(dir string) error {
 	return err
 }
 
-func serve(withTLS, firstRun, cpa, demo, pool bool, listen, keyFile string) error {
+func serve(withTLS, firstRun, cpa, demo, pool, commands bool, listen, keyFile string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -146,6 +151,13 @@ func serve(withTLS, firstRun, cpa, demo, pool bool, listen, keyFile string) erro
 		if _, err := writeLocal(dir, testext); err != nil {
 			return err
 		}
+	}
+	if commands {
+		count, err := countPackage(root, dir)
+		if err != nil {
+			return err
+		}
+		testPackages = append(testPackages, count)
 	}
 	index, err := writeRegistry(dir, "registry", testext, filepath.Join(root, "ui"))
 	if err != nil {
@@ -301,6 +313,7 @@ type manifest struct {
 }
 
 type pkg struct {
+	program, manifestFile      string
 	id, version, file          string
 	ui, config                 any
 	fixture                    string
@@ -355,6 +368,26 @@ var probePackage = pkg{
 			"report": map[string]any{"type": "string", "title": "Report", "maxLength": 4096},
 		},
 	}},
+}
+
+func countPackage(root, dir string) (pkg, error) {
+	program := filepath.Join(dir, "count"+exe)
+	if err := buildBinary(root, program, "./examples/count"); err != nil {
+		return pkg{}, err
+	}
+	manifestFile := filepath.Join(root, "examples", "count", "pluxy-extension.json")
+	raw, err := os.ReadFile(manifestFile)
+	if err != nil {
+		return pkg{}, err
+	}
+	var m struct {
+		ID      string `json:"id"`
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return pkg{}, err
+	}
+	return pkg{id: m.ID, version: m.Version, file: "count.tar.gz", program: program, manifestFile: manifestFile}, nil
 }
 
 func writeCPASetup(home string) error {
@@ -533,11 +566,22 @@ func pageFiles(uiRoot, fixture string) (map[string][]byte, error) {
 }
 
 func packageArchive(p pkg, prog []byte, ui map[string][]byte) ([]byte, error) {
-	m, err := json.Marshal(manifest{
-		ID: p.id, Version: p.version, Protocol: []int{0},
-		Programs: map[string]string{platform: "bin/testext" + exe},
-		UI:       p.ui, Config: p.config,
-	})
+	programName := "testext" + exe
+	var m []byte
+	var err error
+	if p.program != "" {
+		programName = filepath.Base(p.program)
+		if prog, err = os.ReadFile(p.program); err != nil {
+			return nil, err
+		}
+		m, err = programManifest(p.manifestFile, programName)
+	} else {
+		m, err = json.Marshal(manifest{
+			ID: p.id, Version: p.version, Protocol: []int{0},
+			Programs: map[string]string{platform: "bin/" + programName},
+			UI:       p.ui, Config: p.config,
+		})
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -549,7 +593,7 @@ func packageArchive(p pkg, prog []byte, ui map[string][]byte) ([]byte, error) {
 		mode int64
 		body []byte
 	}
-	entries := []entry{{"pluxy-extension.json", 0o644, m}, {"bin/", 0o755, nil}, {"bin/testext" + exe, 0o755, prog}}
+	entries := []entry{{"pluxy-extension.json", 0o644, m}, {"bin/", 0o755, nil}, {"bin/" + programName, 0o755, prog}}
 	if len(ui) > 0 {
 		entries = append(entries, entry{"ui/", 0o755, nil})
 		for _, name := range slices.Sorted(maps.Keys(ui)) {
@@ -575,6 +619,19 @@ func packageArchive(p pkg, prog []byte, ui map[string][]byte) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+func programManifest(file, program string) ([]byte, error) {
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, err
+	}
+	m["programs"] = map[string]string{platform: "bin/" + program}
+	return json.Marshal(m)
 }
 
 func managementKey(path string) (string, error) {
