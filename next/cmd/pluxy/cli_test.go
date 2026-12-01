@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/core"
+	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
 )
@@ -742,6 +743,28 @@ func TestCLIImportCPAUnreadable(t *testing.T) {
 	status = http.StatusUnprocessableEntity
 	if _, errOut, code := run("import", "cpa", "/srv/cpa/config.yaml"); code != 6 || errOut != "pluxy: there is no file at /srv/cpa/config.yaml (invalid_request)\n" {
 		t.Errorf("import cpa refused with 422: code=%d stderr=%q", code, errOut)
+	}
+}
+
+func TestStatusShowsEachRunningExtensionsPIDAndRestarts(t *testing.T) {
+	var out bytes.Buffer
+	printStatus(&invocation{stdout: &out}, management.Status{Version: "1.2.3", Extensions: []management.ExtensionStatus{
+		{Status: host.Status{ID: "pluxy/claude", Version: "0.1.0", Generation: 2, State: "active", PID: 4242, Restarts: 3, ActiveRequests: 1}, Current: true},
+		{Status: host.Status{ID: "pluxy/codex", Version: "0.2.0", Generation: 1, State: "idle", Restarts: 5}, Current: true},
+		{Status: host.Status{ID: "pluxy/gemini", Version: "0.3.0", Generation: 1, State: "crashed", Restarts: 2, LastError: "exit 1"}, Current: true},
+	}})
+	var rows [][]string
+	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n")[2:] {
+		rows = append(rows, strings.Fields(line))
+	}
+	want := [][]string{
+		{"EXTENSION", "VERSION", "STATE", "GENERATION", "CURRENT", "ACTIVE", "REQUESTS", "PID", "RESTARTS"},
+		{"pluxy/claude", "0.1.0", "active", "2", "yes", "1", "4242", "3"},
+		{"pluxy/codex", "0.2.0", "idle", "1", "yes", "0", "-", "-"},
+		{"pluxy/gemini", "0.3.0", "crashed:", "exit", "1", "1", "yes", "0", "-", "-"},
+	}
+	if !reflect.DeepEqual(rows, want) {
+		t.Errorf("status extension rows %q, want %q", rows, want)
 	}
 }
 

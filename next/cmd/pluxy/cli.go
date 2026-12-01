@@ -1247,13 +1247,17 @@ func printStatus(x *invocation, s management.Status) {
 		x.printf("safe mode: no extension runs\n")
 	}
 	if len(s.Extensions) > 0 {
-		rows := [][]string{{"EXTENSION", "VERSION", "STATE", "GENERATION", "CURRENT", "ACTIVE REQUESTS"}}
+		rows := [][]string{{"EXTENSION", "VERSION", "STATE", "GENERATION", "CURRENT", "ACTIVE REQUESTS", "PID", "RESTARTS"}}
 		for _, e := range s.Extensions {
 			state := e.State
 			if e.LastError != "" {
 				state += ": " + e.LastError
 			}
-			rows = append(rows, []string{e.ID, e.Version, state, strconv.FormatUint(e.Generation, 10), yesNo(e.Current), strconv.Itoa(e.ActiveRequests)})
+			pid, restarts := "-", "-"
+			if e.PID > 0 {
+				pid, restarts = strconv.Itoa(e.PID), strconv.Itoa(e.Restarts)
+			}
+			rows = append(rows, []string{e.ID, e.Version, state, strconv.FormatUint(e.Generation, 10), yesNo(e.Current), strconv.Itoa(e.ActiveRequests), pid, restarts})
 		}
 		x.table(rows)
 	}
