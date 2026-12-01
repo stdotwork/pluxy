@@ -672,14 +672,14 @@ func (m *Management) patchConfigured(w http.ResponseWriter, id string, a route.A
 		m.stored(w, id)
 		return
 	}
-	if !*disabled && m.state != nil {
-		m.state.Unban(id)
-	}
 	if m.TurnOff != nil {
 		if err := m.TurnOff(id, *disabled); err != nil {
 			writeManagementError(w, http.StatusInternalServerError, "internal", fmt.Sprintf("account %q could not be changed: %v", id, err))
 			return
 		}
+	}
+	if !*disabled && m.state != nil {
+		m.state.Unban(id)
 	}
 	writeJSON(w, http.StatusOK, management.AccountReply{Account: m.configView(a)})
 }

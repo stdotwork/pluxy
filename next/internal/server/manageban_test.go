@@ -66,9 +66,19 @@ func TestPatchConfigAccountUnban(t *testing.T) {
 		}
 	}
 
+	m.TurnOff = func(string, bool) error { return errors.New("disk full") }
 	req := httptest.NewRequest(http.MethodPatch, "/accounts/cfg-acct", strings.NewReader(`{"disabled": false}`))
 	req.SetPathValue("id", "cfg-acct")
 	rec := httptest.NewRecorder()
+	m.patch(rec, req)
+	if rec.Code != http.StatusInternalServerError || !state.IsBanned("cfg-acct") {
+		t.Fatalf("PATCH disabled:false that cannot be saved: %d %s, banned=%v, want 500 and still banned", rec.Code, rec.Body, state.IsBanned("cfg-acct"))
+	}
+	m.TurnOff = nil
+
+	req = httptest.NewRequest(http.MethodPatch, "/accounts/cfg-acct", strings.NewReader(`{"disabled": false}`))
+	req.SetPathValue("id", "cfg-acct")
+	rec = httptest.NewRecorder()
 	m.patch(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PATCH disabled:false on cfg-acct: status = %d %s, want 200", rec.Code, rec.Body.String())

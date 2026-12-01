@@ -125,7 +125,7 @@ func TestAnAccountTurnedOffStaysOffAcrossReloadAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	var saved turnedOffFile
-	if err := json.Unmarshal(b, &saved); err != nil || saved.Format != 0 || len(saved.Accounts) != 1 || saved.Accounts[0] != "a" {
+	if err := json.Unmarshal(b, &saved); err != nil || saved.Format == nil || *saved.Format != 0 || len(saved.Accounts) != 1 || saved.Accounts[0] != "a" {
 		t.Fatalf("%s holds %s (%v), want format 0 and [a]", file, b, err)
 	}
 	if info, err := os.Stat(file); err != nil || info.Mode().Perm() != 0o600 {
@@ -163,14 +163,52 @@ func TestTheTurnedOffFileDropsAnAccountTheConfigNoLongerHas(t *testing.T) {
 	if err := r.core.Reload("test"); err != nil {
 		t.Fatal(err)
 	}
-	r.turn("a", true)
 	b, err := os.ReadFile(filepath.Join(StateDir(r.core.opts.ConfigPath), turnedOffFileName))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var saved turnedOffFile
-	if err := json.Unmarshal(b, &saved); err != nil || len(saved.Accounts) != 1 || saved.Accounts[0] != "a" {
-		t.Fatalf("file holds %s (%v), want only a", b, err)
+	if err := json.Unmarshal(b, &saved); err != nil || len(saved.Accounts) != 0 {
+		t.Fatalf("after b left the config the file holds %s (%v), want no accounts", b, err)
+	}
+
+	r.editConfig(twoConfigAccounts)
+	if err := r.core.Reload("test"); err != nil {
+		t.Fatal(err)
+	}
+	if a := r.account("b"); a.Disabled || a.Health.State != "ok" {
+		t.Fatalf("b added to the config again is %+v, want on", a)
+	}
+}
+
+func TestTurningOffAnAccountTheConfigDoesNotHaveIsRefused(t *testing.T) {
+	off := newTurnedOff(t.TempDir())
+	if err := off.set("gone", true, func(string) bool { return false }); err == nil || off.has("gone") {
+		t.Fatalf("set(gone) = %v, has = %v, want an error and nothing turned off", err, off.has("gone"))
+	}
+}
+
+func TestAnUnreadableTurnedOffFileLeavesEveryAccountOn(t *testing.T) {
+	for name, content := range map[string]string{
+		"not JSON":       `{"accounts": ["a"`,
+		"no format":      `{"accounts": ["a"]}`,
+		"null format":    `{"format": null, "accounts": ["a"]}`,
+		"a later format": `{"format": 1, "accounts": ["a"]}`,
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, turnedOffFileName), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if newTurnedOff(dir).has("a") {
+			t.Errorf("%s: %s turned a off", name, content)
+		}
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, turnedOffFileName), []byte(`{"format": 0, "accounts": ["a"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !newTurnedOff(dir).has("a") {
+		t.Error("format 0 did not turn a off")
 	}
 }
 
