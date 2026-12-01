@@ -84,7 +84,7 @@ func (r *rulesCore) account(id string) management.Account {
 
 func TestRequestFinishedIsTheUsageRecordGETShows(t *testing.T) {
 	r := startRulesCore(t)
-	sub := r.core.Events().Subscribe([]string{management.EventRequestFinished})
+	sub := r.core.Events().Subscribe([]string{management.EventRequestFinished}, "")
 	defer sub.Close()
 	r.chat()
 	got, _ := awaitEvent[usage.Event](t, sub, management.EventRequestFinished)
@@ -103,7 +103,7 @@ func TestRequestFinishedIsTheUsageRecordGETShows(t *testing.T) {
 
 func TestRequestFinishedIsPublishedAlsoWithUsageStatisticsOff(t *testing.T) {
 	r := startEchoCore(t, func(doc map[string]any) { doc["usage"] = map[string]any{"enabled": false} })
-	sub := r.core.Events().Subscribe([]string{management.EventRequestFinished})
+	sub := r.core.Events().Subscribe([]string{management.EventRequestFinished}, "")
 	defer sub.Close()
 	r.chat()
 	got, _ := awaitEvent[usage.Event](t, sub, management.EventRequestFinished)
@@ -122,7 +122,7 @@ func TestRequestFinishedIsPublishedAlsoWithUsageStatisticsOff(t *testing.T) {
 
 func TestRequestFinishedForAFailedRequest(t *testing.T) {
 	r := startRulesCore(t)
-	sub := r.core.Events().Subscribe([]string{management.EventRequestFinished})
+	sub := r.core.Events().Subscribe([]string{management.EventRequestFinished}, "")
 	defer sub.Close()
 	if code := r.chatModel("limited"); code != http.StatusTooManyRequests {
 		t.Fatalf("status %d, want 429", code)
@@ -135,7 +135,7 @@ func TestRequestFinishedForAFailedRequest(t *testing.T) {
 
 func TestAccountChangedFollowsACooldownThatEndsByItself(t *testing.T) {
 	r := startRulesCore(t)
-	sub := r.core.Events().Subscribe([]string{management.EventAccountChanged})
+	sub := r.core.Events().Subscribe([]string{management.EventAccountChanged}, "")
 	defer sub.Close()
 	r.chatModel("limited")
 	cooling, _ := awaitEvent[management.AccountChanged](t, sub, management.EventAccountChanged)
@@ -157,7 +157,7 @@ func TestAccountViewsStayCurrentWithNoListener(t *testing.T) {
 	r := startRulesCore(t)
 	r.chatModel("limited")
 	time.Sleep(300 * time.Millisecond)
-	sub := r.core.Events().Subscribe([]string{management.EventAccountChanged})
+	sub := r.core.Events().Subscribe([]string{management.EventAccountChanged}, "")
 	defer sub.Close()
 	back, _ := awaitEvent[management.AccountChanged](t, sub, management.EventAccountChanged)
 	if back.OldState != "cooling" || back.State != "ok" {
@@ -167,7 +167,7 @@ func TestAccountViewsStayCurrentWithNoListener(t *testing.T) {
 
 func TestAccountChangedForAnAddedAndARemovedAccount(t *testing.T) {
 	r := startRulesCore(t)
-	sub := r.core.Events().Subscribe([]string{management.EventAccountChanged})
+	sub := r.core.Events().Subscribe([]string{management.EventAccountChanged}, "")
 	defer sub.Close()
 	accounts := func(doc map[string]any) *[]any {
 		ext := doc["extension"].(map[string]any)
@@ -200,7 +200,7 @@ func TestAccountChangedForAnAddedAndARemovedAccount(t *testing.T) {
 
 func TestQuotaUpdatedFollowsEachReading(t *testing.T) {
 	r := startRulesCore(t)
-	sub := r.core.Events().Subscribe([]string{management.EventQuotaUpdated})
+	sub := r.core.Events().Subscribe([]string{management.EventQuotaUpdated}, "")
 	defer sub.Close()
 	rec := manageCall(t, r.core.Management(), http.MethodGet, "/accounts/a/quota", "")
 	var reply management.QuotaReply
@@ -216,7 +216,7 @@ func TestQuotaUpdatedFollowsEachReading(t *testing.T) {
 
 func TestConfigChangedNamesOnlyTheSectionsThatChanged(t *testing.T) {
 	r := startRulesCore(t)
-	sub := r.core.Events().Subscribe([]string{management.EventConfigChanged})
+	sub := r.core.Events().Subscribe([]string{management.EventConfigChanged}, "")
 	defer sub.Close()
 	reload := func(why string) {
 		t.Helper()
@@ -252,7 +252,7 @@ func TestConfigChangedNamesOnlyTheSectionsThatChanged(t *testing.T) {
 
 func TestCoreStartedAtStartAndAfterAReload(t *testing.T) {
 	bus := events.New()
-	sub := bus.Subscribe([]string{management.EventCoreStarted})
+	sub := bus.Subscribe([]string{management.EventCoreStarted}, "")
 	defer sub.Close()
 	cfg, _ := json.Marshal(map[string]any{
 		"listen": "127.0.0.1:0", "client_keys": []string{"fake-client-key-1"}, "management_key": "mgmt-key",

@@ -20,7 +20,7 @@ func expandForeign(s string, terminal bool) string {
 func TestForeignTextSitesTerminalEscaping(t *testing.T) {
 	q := mustJSONString(t, foreignSample)
 	setup := `{"first_run":true,"scanning":false,"found":{"clients":[],"sign_ins":[],"imports":[],"core":{"listen":` + q +
-		`,"reachable_from_network":false}},"picks":[{"id":` + q + `,"kind":"provider","title":"T","summary":"S","installed":false,"suggested":true}]}`
+		`,"reachable_from_network":false}},"picks":[{"id":` + q + `,"kind":"provider","title":"T","summary":"S","installed":false,"suggested":true}],"update_check_asked":true}`
 	paste := `{"tool":"pi","name":` + q + `,"base_url":` + q + `,"key":"<client-key:1d2e (\u001bc******89)>","files":[{"path":` + q +
 		`,"content":` + q + `}],"note":` + q + `}`
 	pkg := `{"package":{"id":` + q + `,"version":` + q + `,"state":` + q + `,"source":{"kind":"folder","path":` + q + `}}}`

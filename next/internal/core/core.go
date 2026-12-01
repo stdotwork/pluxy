@@ -143,13 +143,15 @@ type Core struct {
 
 	pkgOps sync.Mutex
 
-	mu       sync.Mutex
-	desired  Revision
-	active   Revision
-	draining []*host.Managed
-	retired  []packages.Installed
+	mu         sync.Mutex
+	desired    Revision
+	active     Revision
+	draining   []*host.Managed
+	retired    []packages.Installed
+	installing map[string]bool
 
 	described sync.Map
+	upkeep    *upkeep
 
 	events       *events.Bus
 	calls        *hostCalls
@@ -179,6 +181,7 @@ func Start(opts Options) (*Core, error) {
 	c.opts.Host.Settings = c.programSettings
 	c.opts.Host.StateChanged = func() {
 		c.pokePackageEvents()
+		c.pokeRollbacks()
 		c.state.Wake()
 	}
 	c.opts.Host.Payload = func() *payload.Rules {
@@ -224,6 +227,7 @@ func Start(opts Options) (*Core, error) {
 	})
 	c.checked = newCheckedStore(StateDir(opts.ConfigPath))
 	c.lists = newListsFile(StateDir(opts.ConfigPath))
+	c.upkeep = newUpkeep(StateDir(opts.ConfigPath))
 	c.pkgDir = cfg.Packages.Dir
 	c.settings = extconfig.NewStore(filepath.Join(c.pkgDir, ".settings"))
 	c.calls = newHostCalls(c)
@@ -245,6 +249,7 @@ func Start(opts Options) (*Core, error) {
 	}
 	c.startPackageEvents()
 	c.startAccountEvents()
+	c.startUpkeep()
 	c.creds.OnChange(c.accountsChanged)
 	snap := c.cur.Load()
 	inUse := len(snap.pkgs) > 0 || len(snap.Config.Accounts()) > 0 || len(c.creds.Records()) > 0 || len(c.creds.Broken()) > 0
@@ -1009,11 +1014,14 @@ func policy(x server.ExtensionConfig) host.Policy {
 }
 
 func (c *Core) Stop() {
+	c.bgCancel()
+	if c.upkeep != nil {
+		c.upkeep.running.Wait()
+	}
 	c.reloading.Lock()
 	defer c.reloading.Unlock()
 	c.stopped = true
 	c.events.Close()
-	c.bgCancel()
 	c.bgMu.Lock()
 	c.bgClosed = true
 	c.bgMu.Unlock()

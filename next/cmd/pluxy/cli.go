@@ -78,6 +78,8 @@ type opts struct {
 	unverified                                     bool
 	eventTypes                                     eventTypesFlag
 	kind, sdk                                      string
+	check                                          bool
+	updateCheck                                    optionalBool
 }
 
 func installSourceFlags(fs *flag.FlagSet, o *opts) {
@@ -224,6 +226,7 @@ func accountPath(id string) string { return "/accounts/" + url.PathEscape(id) }
 func init() {
 	commands = append(commands, setupCommands()...)
 	commands = append(commands, switchCommands()...)
+	commands = append(commands, updateCommands()...)
 }
 
 var commands = []command{
@@ -345,10 +348,11 @@ var commands = []command{
 			})
 		}},
 	logsErrorsCommand, logsRequestCommand, logsClearCommand,
-	{words: "ext list", routes: []string{"GET /packages"}, summary: "installed extension packages and their state",
+	{words: "ext list", routes: []string{"GET /packages", "GET /packages/updates"}, summary: "installed extension packages and their state",
 		run: func(x *invocation) error {
 			var r management.PackagesReply
 			return x.call(http.MethodGet, "/packages", nil, nil, &r, func() {
+				defer x.printLastCheck()
 				rows := [][]string{{"ID", "VERSION", "TITLE", "KINDS", "ENABLED", "STATE", "TRUST", "SOURCE"}}
 				for _, p := range r.Packages {
 					state := p.State
@@ -361,7 +365,10 @@ var commands = []command{
 					if p.Trial {
 						state += " (on trial until core stops)"
 					}
-					rows = append(rows, []string{p.ID, p.Version, dash(p.Title), dash(kindsText(p.Kinds, p.Contributions)), yesNo(p.Enabled), state, trustText(p.Installed), dash(p.From().String())})
+					if p.RolledBack != nil {
+						state += ": " + rolledBackText(p.RolledBack)
+					}
+					rows = append(rows, []string{p.ID, versionCell(p), dash(p.Title), dash(kindsText(p.Kinds, p.Contributions)), yesNo(p.Enabled), state, trustText(p.Installed), dash(p.From().String())})
 				}
 				x.table(rows)
 			})

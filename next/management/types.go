@@ -99,6 +99,32 @@ type Package struct {
 	Contributions map[string]int `json:"contributions"`
 	State         string         `json:"state"`
 	Error         string         `json:"error,omitempty"`
+	Update        string         `json:"update,omitempty"`
+}
+
+type PackageUpdate struct {
+	ID        string `json:"id"`
+	Installed string `json:"installed"`
+	Version   string `json:"version"`
+	Tier      string `json:"tier"`
+	Signer    string `json:"signer,omitempty"`
+}
+
+type UpdatesReply struct {
+	CheckedAt *time.Time      `json:"checked_at"`
+	Updates   []PackageUpdate `json:"updates"`
+	Errors    []string        `json:"errors"`
+}
+
+type UpdateRequest struct {
+	AllowUnverified bool   `json:"allow_unverified,omitempty"`
+	ExpectSHA256    string `json:"expect_sha256,omitempty"`
+}
+
+type PinRequest struct {
+	Version         string `json:"version,omitempty"`
+	AllowUnverified bool   `json:"allow_unverified,omitempty"`
+	ExpectSHA256    string `json:"expect_sha256,omitempty"`
 }
 
 type PackagesReply struct {
@@ -107,6 +133,7 @@ type PackagesReply struct {
 
 type PackageReply struct {
 	Package Package `json:"package"`
+	Notice  string  `json:"notice,omitempty"`
 }
 
 type Registry struct {
@@ -489,6 +516,9 @@ type Setup struct {
 	Found      SetupFound  `json:"found"`
 	Picks      []SetupPick `json:"picks"`
 	Registries int         `json:"registries"`
+
+	UpdateCheck      bool `json:"update_check"`
+	UpdateCheckAsked bool `json:"update_check_asked"`
 }
 
 type SetupFound struct {
@@ -620,6 +650,7 @@ type SetupPick struct {
 type SetupApplyRequest struct {
 	Picks           []string `json:"picks"`
 	AllowUnverified bool     `json:"allow_unverified,omitempty"`
+	UpdateCheck     *bool    `json:"update_check,omitempty"`
 }
 
 type SetupApplyResult struct {
@@ -631,7 +662,8 @@ type SetupApplyResult struct {
 }
 
 type SetupApplyReply struct {
-	Results []SetupApplyResult `json:"results"`
+	Results     []SetupApplyResult `json:"results"`
+	UpdateCheck *bool              `json:"update_check,omitempty"`
 }
 
 type SetupImportRequest struct {
