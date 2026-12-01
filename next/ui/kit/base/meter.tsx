@@ -14,6 +14,7 @@ const t = strings("base.meter", {
   notRead: "Not read",
   segment: "{name}: {n}% left",
   segmentNotRead: "{name}: not read",
+  segmentNote: "{name}: {note}",
   showEmail: "Show email",
   hideEmail: "Hide email",
   plan: "Plan",
@@ -31,6 +32,7 @@ export interface PoolMember extends PoolInput {
   plan?: { name: string; step?: TierStep };
   email?: string;
   windows?: MemberWindow[];
+  note?: string;
 }
 
 export type MeterSource = { kind: "one"; reading: WindowReading } | { kind: "pool"; members: PoolMember[] };
@@ -94,6 +96,7 @@ function MemberCard(props: { member: PoolMember; label: string; now: number }) {
         <span class="b-member-name">{member.name}</span>
         {member.plan && <PlanPill name={member.plan.name} step={member.plan.step} />}
       </div>
+      {member.note && <p class="b-member-note">{member.note}</p>}
       {member.email && (
         <div class="b-member-facts">
           <span class="b-member-key">{t("email")}</span>
@@ -131,7 +134,9 @@ function Segment(props: {
   const known = segment.left !== undefined;
   const name = known
     ? t("segment", { name: member.name, n: segment.left ?? 0 })
-    : t("segmentNotRead", { name: member.name });
+    : member.note
+      ? t("segmentNote", { name: member.name, note: member.note })
+      : t("segmentNotRead", { name: member.name });
   const reset = known && member.resetsAt !== undefined ? resetText(member.resetsAt, props.now) : undefined;
   return (
     <>
@@ -141,6 +146,7 @@ function Segment(props: {
         class="b-segment-bar"
         data-part="pool-segment"
         data-unread={known ? undefined : ""}
+        data-out={!known && member.note ? "" : undefined}
         aria-label={reset ? `${name}, ${reset}` : name}
         aria-haspopup="dialog"
         aria-expanded={hover.open ? "true" : "false"}
@@ -159,7 +165,7 @@ function Segment(props: {
         </span>
         <span class="b-segment-wide" aria-hidden="true">
           <span class="b-segment-name">{member.name}</span>
-          <span class="b-segment-left">{known ? `${segment.left}%` : t("notRead")}</span>
+          <span class="b-segment-left">{known ? `${segment.left}%` : (member.note ?? t("notRead"))}</span>
         </span>
       </button>
       <Popover

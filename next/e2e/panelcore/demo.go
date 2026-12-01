@@ -49,6 +49,7 @@ type demoAccount struct {
 type demoSetup struct {
 	now  time.Time
 	keys []string
+	pool bool
 }
 
 func demoSettings(now time.Time, extra map[string]any) map[string]any {
@@ -68,11 +69,15 @@ func aliased(upstream, alias string) map[string]string {
 	return map[string]string{"name": upstream, "alias": alias}
 }
 
+func demoKey(id string) string {
+	return fmt.Sprintf("demo-%08x", crc32.ChecksumIEEE([]byte(id)))
+}
+
 func demoConfigAccounts(now time.Time) []demoAccount {
 	account := func(id string, priority int, models []any, settings map[string]any) map[string]any {
 		return map[string]any{
 			"id": id, "priority": priority, "models": models, "settings": demoSettings(now, settings),
-			"credential": map[string]any{"kind": "api_key", "api_key": fmt.Sprintf("demo-%08x", crc32.ChecksumIEEE([]byte(id)))},
+			"credential": map[string]any{"kind": "api_key", "api_key": demoKey(id)},
 		}
 	}
 	return []demoAccount{
@@ -241,36 +246,42 @@ func (d *demo) call(method, path string, body, out any) error {
 	return nil
 }
 
-func (d *demo) loginAccounts() error {
-	add := func(id, extension, method string, input map[string]string, fields map[string]any) (string, error) {
-		body := map[string]any{"id": id, "extension": extension, "method": method, "input": input, "settings": demoSettings(d.now, nil)}
-		for k, v := range fields {
-			body[k] = v
-		}
-		var reply struct {
-			Login struct{ ID string } `json:"login"`
-		}
-		if err := d.call(http.MethodPost, "/accounts", body, &reply); err != nil {
-			return "", fmt.Errorf("demo account %s: %w", id, err)
-		}
-		return reply.Login.ID, nil
+func (d *demo) addLogin(id, extension, method string, input map[string]string, fields map[string]any) (string, error) {
+	body := map[string]any{"id": id, "extension": extension, "method": method, "input": input, "settings": demoSettings(d.now, nil)}
+	for k, v := range fields {
+		body[k] = v
 	}
-	login, err := add("aurora-old-login", "demo/aurora", "browser", nil, map[string]any{"priority": 10, "models": []any{modelMini}})
+	var reply struct {
+		Login struct{ ID string } `json:"login"`
+	}
+	if err := d.call(http.MethodPost, "/accounts", body, &reply); err != nil {
+		return "", fmt.Errorf("demo account %s: %w", id, err)
+	}
+	return reply.Login.ID, nil
+}
+
+func (d *demo) browserLogin(id, extension, code string, fields map[string]any) error {
+	login, err := d.addLogin(id, extension, "browser", nil, fields)
 	if err != nil {
 		return err
 	}
 	if err := d.waitLogin(login, "pending"); err != nil {
 		return err
 	}
-	if err := d.call(http.MethodPost, "/logins/"+login+"/input", map[string]any{"input": map[string]string{"redirect_url": "https://login.example.test/callback?code=revoked"}}, nil); err != nil {
-		return fmt.Errorf("demo account aurora-old-login: %w", err)
+	redirect := map[string]string{"redirect_url": "https://login.example.test/callback?code=" + code}
+	if err := d.call(http.MethodPost, "/logins/"+login+"/input", map[string]any{"input": redirect}, nil); err != nil {
+		return fmt.Errorf("demo account %s: %w", id, err)
 	}
-	if err := d.waitLogin(login, "done"); err != nil {
+	return d.waitLogin(login, "done")
+}
+
+func (d *demo) loginAccounts() error {
+	if err := d.browserLogin("aurora-old-login", "demo/aurora", "revoked", map[string]any{"priority": 10, "models": []any{modelMini}}); err != nil {
 		return err
 	}
 	_ = d.call(http.MethodPost, "/accounts/aurora-old-login/refresh", nil, nil)
 
-	login, err = add("borealis-paused", "demo/borealis", "api_key", map[string]string{"api_key": "demo-6b1d3f09", "label": "Paused account"},
+	login, err := d.addLogin("borealis-paused", "demo/borealis", "api_key", map[string]string{"api_key": "demo-6b1d3f09", "label": "Paused account"},
 		map[string]any{"priority": 10, "models": []any{modelHaiku}})
 	if err != nil {
 		return err
@@ -342,6 +353,10 @@ func (d *demo) build(model string, stream bool) clientRequest {
 }
 
 func (d *demo) ask(key string, r clientRequest) (int, error) {
+	return d.askPinned(key, r, "")
+}
+
+func (d *demo) askPinned(key string, r clientRequest, account string) (int, error) {
 	b, err := json.Marshal(r.body)
 	if err != nil {
 		return 0, err
@@ -352,6 +367,9 @@ func (d *demo) ask(key string, r clientRequest) (int, error) {
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", "application/json")
+	if account != "" {
+		req.Header.Set("X-Pluxy-Account", account)
+	}
 	resp, err := d.http.Do(req)
 	if err != nil {
 		return 0, err
@@ -361,17 +379,19 @@ func (d *demo) ask(key string, r clientRequest) (int, error) {
 	return resp.StatusCode, nil
 }
 
-func (d *demo) requests(keys []string) error {
-	send := func(model string, key string, stream, expectFail bool) error {
-		code, err := d.ask(key, d.build(model, stream))
-		if err != nil {
-			return fmt.Errorf("demo request for %s: %w", model, err)
-		}
-		if code/100 != 2 && !expectFail {
-			return fmt.Errorf("demo request for %s: status %d", model, code)
-		}
-		return nil
+func (d *demo) send(model string, key string, stream, expectFail bool) error {
+	code, err := d.ask(key, d.build(model, stream))
+	if err != nil {
+		return fmt.Errorf("demo request for %s: %w", model, err)
 	}
+	if code/100 != 2 && !expectFail {
+		return fmt.Errorf("demo request for %s: status %d", model, code)
+	}
+	return nil
+}
+
+func (d *demo) requests(keys []string) error {
+	send := d.send
 	for _, model := range []string{chainName, modelLarge, modelSonnet} {
 		if err := send(model, keys[0], false, false); err != nil {
 			return err
@@ -438,23 +458,37 @@ var pastModels = []pastModel{
 	{"fake-model", "test/local", "/v1/chat/completions", []string{"local-1"}, 2},
 }
 
-func writeDemoUsage(dir string, setup *demoSetup) error {
+func (s *demoSetup) keyIDs(dir string) ([]string, error) {
 	ids, err := configdoc.LoadKeyID(filepath.Join(dir, "state", "key-id.key"))
 	if err != nil {
-		return err
+		return nil, err
 	}
-	var keyIDs []string
-	for _, k := range setup.keys {
-		keyIDs = append(keyIDs, ids.ID(k))
+	var out []string
+	for _, k := range s.keys {
+		out = append(out, ids.ID(k))
+	}
+	return out, nil
+}
+
+func writeDemoUsage(dir string, setup *demoSetup) error {
+	var total int
+	for _, m := range pastModels {
+		total += m.weight
+	}
+	rng := rand.New(rand.NewPCG(20261122, 3))
+	return writeUsage(dir, setup, rng, 0, func(day time.Time, keyIDs []string) usage.Event {
+		return pastEvent(rng, day, total, keyIDs[rng.IntN(len(keyIDs))])
+	})
+}
+
+func writeUsage(dir string, setup *demoSetup, rng *rand.Rand, recent int, event func(day time.Time, keyIDs []string) usage.Event) error {
+	keyIDs, err := setup.keyIDs(dir)
+	if err != nil {
+		return err
 	}
 	usageDir := filepath.Join(dir, "usage")
 	if err := os.MkdirAll(usageDir, 0o700); err != nil {
 		return err
-	}
-	rng := rand.New(rand.NewPCG(20261122, 3))
-	var total int
-	for _, m := range pastModels {
-		total += m.weight
 	}
 	end := setup.now.Add(-5 * time.Minute)
 	utc := setup.now.UTC()
@@ -469,10 +503,19 @@ func writeDemoUsage(dir string, setup *demoSetup) error {
 		if back == 0 {
 			count = 100 * int(end.Sub(today)/time.Minute) / (24 * 60)
 		}
-		events := make([]usage.Event, 0, count)
+		events := make([]usage.Event, 0, count+recent)
 		for range count {
-			e := pastEvent(rng, day, total, keyIDs[rng.IntN(len(keyIDs))])
-			if e.Timestamp.Before(end) {
+			if e := event(day, keyIDs); e.Timestamp.Before(end) {
+				events = append(events, e)
+			}
+		}
+		for i := 0; back == 0 && i < recent; i++ {
+			e := event(day, keyIDs)
+			e.Timestamp = end.UTC().Add(-time.Duration(1+rng.IntN(120)) * time.Second)
+			if i > 0 {
+				e.Timestamp = end.UTC().Add(-time.Duration(1+rng.IntN(40*60)) * time.Second)
+			}
+			if !e.Timestamp.Before(day) {
 				events = append(events, e)
 			}
 		}
@@ -497,14 +540,22 @@ func writeDemoUsage(dir string, setup *demoSetup) error {
 	return nil
 }
 
-func pastEvent(rng *rand.Rand, day time.Time, total int, keyID string) usage.Event {
+func pastTime(rng *rand.Rand, day time.Time) time.Time {
 	hour := 0
 	for pick, sum := rng.IntN(100), 0; hour < 23; hour++ {
 		if sum += dayWeight[hour]; pick < sum {
 			break
 		}
 	}
-	ts := day.Add(time.Duration(hour)*time.Hour + time.Duration(rng.IntN(3600))*time.Second)
+	return day.Add(time.Duration(hour)*time.Hour + time.Duration(rng.IntN(3600))*time.Second)
+}
+
+func pastTokenCounts(rng *rand.Rand) (int64, int64) {
+	return int64(20 + rng.IntN(1800)), int64([]int{64, 128, 256, 512, 1024, 2048}[rng.IntN(6)])
+}
+
+func pastEvent(rng *rand.Rand, day time.Time, total int, keyID string) usage.Event {
+	ts := pastTime(rng, day)
 	pick := rng.IntN(total)
 	m := pastModels[0]
 	for _, c := range pastModels {
@@ -514,7 +565,7 @@ func pastEvent(rng *rand.Rand, day time.Time, total int, keyID string) usage.Eve
 		}
 		pick -= c.weight
 	}
-	in, out := int64(20+rng.IntN(1800)), int64([]int{64, 128, 256, 512, 1024, 2048}[rng.IntN(6)])
+	in, out := pastTokenCounts(rng)
 	e := usage.Event{
 		Timestamp: ts, Endpoint: m.endpoint, Stream: rng.IntN(4) == 0, Model: m.name, Provider: m.provider,
 		Account: m.accounts[rng.IntN(len(m.accounts))], Attempts: 1, KeyID: keyID, ClientIP: "127.0.0.1",
