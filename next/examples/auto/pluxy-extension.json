@@ -1,0 +1,52 @@
+{
+  "manifest_version": 2,
+  "id": "pluxy/example-auto",
+  "version": "0.1.0",
+  "title": "Auto model",
+  "summary": "Adds a model called auto that picks between a strong and a fast model for each conversation.",
+  "protocol": [0],
+  "programs": {
+    "linux/amd64": "auto",
+    "linux/arm64": "auto",
+    "darwin/amd64": "auto",
+    "darwin/arm64": "auto"
+  },
+  "config": {
+    "version": 0,
+    "schema": {
+      "type": "object",
+      "properties": {
+        "strong": {
+          "type": "string",
+          "title": "The model for long prompts and for planning, design, debugging and refactoring",
+          "minLength": 1,
+          "default": "claude-opus-5-5"
+        },
+        "fast": {
+          "type": "string",
+          "title": "The model for everything else",
+          "minLength": 1,
+          "default": "claude-sonnet-5-5"
+        },
+        "long_prompt": {
+          "type": "integer",
+          "title": "A prompt longer than this many characters goes to the strong model",
+          "minimum": 1,
+          "default": 2000
+        }
+      }
+    }
+  },
+  "contributes": {
+    "routing": {
+      "models": [
+        {
+          "id": "auto",
+          "title": "Auto",
+          "summary": "Sends a conversation to a strong or a fast model by its prompt, and switches models when a request fails.",
+          "needs": ["prompt"]
+        }
+      ]
+    }
+  }
+}

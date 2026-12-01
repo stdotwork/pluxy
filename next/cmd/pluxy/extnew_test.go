@@ -111,7 +111,7 @@ func TestExtNewUsageListsEveryKind(t *testing.T) {
 	if code := runCLI([]string{"ext", "new", "-h"}, &out, &errOut, func(string) string { return "" }); code != exitOK {
 		t.Fatalf("pluxy ext new -h: exit %d\n%s%s", code, out.String(), errOut.String())
 	}
-	if want := "what the package adds: provider, theme, rules, hook"; !strings.Contains(out.String()+errOut.String(), want) {
+	if want := "what the package adds: provider, theme, rules, hook, router"; !strings.Contains(out.String()+errOut.String(), want) {
 		t.Errorf("usage lacks %q:\n%s%s", want, out.String(), errOut.String())
 	}
 }
@@ -126,7 +126,7 @@ func TestExtNewRefusesWhatItCannotWrite(t *testing.T) {
 		want string
 	}{
 		{[]string{full, "--kind", "theme"}, "is not empty"},
-		{[]string{filepath.Join(full, "x"), "--kind", "widget"}, "--kind must be one of: provider, theme, rules, hook"},
+		{[]string{filepath.Join(full, "x"), "--kind", "widget"}, "--kind must be one of: provider, theme, rules, hook, router"},
 		{[]string{filepath.Join(full, "y"), "--kind", "theme", "--id", "Acme Themes"}, "is not a package ID"},
 		{[]string{filepath.Join(full, "z"), "--kind", "provider", "--sdk", full}, "is not pluxy's next folder"},
 	} {
@@ -247,6 +247,49 @@ func TestNewHookPackageBuildsPassesItsTestsAndCoresInstallChecks(t *testing.T) {
 	}
 	staged.Discard()
 	for _, want := range []string{"pluxy ext dev .", "last message holds the word stopword", "status 403", "pluxy status lists the hook of local/word-stop"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("next steps lack %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestNewRouterPackageBuildsPassesItsTestsAndCoresInstallChecks(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a Go module and runs the conformance kit")
+	}
+	next := goModuleEnv(t)
+	dir := filepath.Join(t.TempDir(), "Quiet Router")
+	out, errOut := newPackageIn(t, dir, "--kind", "router", "--sdk", next)
+	m, err := host.LoadManifest(filepath.Join(dir, host.ManifestFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.ID != "local/quiet-router" || m.Version != "0.1.0" || m.ManifestVersion != 2 || !m.Runs() || strings.Join(m.Kinds(), ",") != "strategy,virtual_model" ||
+		m.Programs["linux/amd64"] != "bin/quiet-router" || m.Programs["windows/arm64"] != "bin/quiet-router.exe" {
+		t.Fatalf("manifest = %+v, kinds %v", m, m.Kinds())
+	}
+	routing := m.Contributions().Routing
+	if len(routing.Strategies) != 1 || routing.Strategies[0].ID != "least-busy" || len(routing.Models) != 1 || routing.Models[0].ID != "auto" {
+		t.Fatalf("routing = %+v", routing)
+	}
+	for _, name := range []string{"go.mod", "go.sum", "main.go", "main_test.go", host.ManifestFile} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Errorf("the new router package lacks %s: %v\n%s", name, err, errOut)
+		}
+	}
+	checkGoPackage(t, dir)
+	build := exec.Command("go", "build", "-o", filepath.FromSlash(m.Programs[runtime.GOOS+"/"+runtime.GOARCH]), ".")
+	build.Dir = dir
+	if b, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build in the new router package: %v\n%s", err, b)
+	}
+	in := &packages.Installer{Dir: t.TempDir(), Protocols: []int{protocol.Version}}
+	staged, err := in.Fetch(context.Background(), packages.Request{AllowUnverified: true, Source: packages.Source{Kind: packages.SourceFolder, Path: dir}})
+	if err != nil {
+		t.Fatalf("core's install refuses the new router package: %v", err)
+	}
+	staged.Discard()
+	for _, want := range []string{"pluxy ext dev .", "ask for the model auto", "claude-sonnet-5-5"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("next steps lack %q:\n%s", want, out)
 		}

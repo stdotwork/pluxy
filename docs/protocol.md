@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.42
+# pluxy extension protocol, version 0.43
 
 This is the contract between the pluxy core and an extension program. Version 0 covers one kind
 of extension, a **provider**: a program that takes a model request from core, calls an upstream
@@ -97,7 +97,7 @@ from what it declares) and leaves out version 1's `app`, and adds:
 | `title`, `summary` | Required, as described above. |
 | `requires` | Optional: what the package needs of core. `core` is the oldest core version it runs on, as `1.2.3`; a core older than that refuses to install it (a build with no release version, such as a source build, does not check). Core refuses a `requires` key it does not know. |
 | `permissions` | Optional: what the package may read and do through [host calls](#host-calls) and [events](#events-and-host-calls), from `accounts.read`, `quota.read`, `usage.read`, `notify`, `generate` and `routing.write`. Core refuses any other name, shows them before an install, and refuses a call or an event the package did not list the permission for. |
-| `contributes` | What the package adds, by kind. Core refuses a key it does not know, so a misspelled or newer kind is never ignored: `contributes.strategies: this core does not know this kind of contribution (it reads: events, hooks, rules, themes)`. |
+| `contributes` | What the package adds, by kind. Core refuses a key it does not know, so a misspelled or newer kind is never ignored: `contributes.widgets: this core does not know this kind of contribution (it reads: events, hooks, routing, rules, themes)`. |
 | `protocol`, `programs` | Optional in version 2: a package with neither runs no program and must contribute something. Such a package may not have `ui` or `config`, which need a program. |
 
 | Contribution | Kind | Meaning |
@@ -107,6 +107,7 @@ from what it declares) and leaves out version 1's `app`, and adds:
 | `rules_budget_ms` | | Since 0.40: the time a request may spend in the package's rules, 1 to 2000 milliseconds (50 when left out). Only with `rules`. |
 | `hooks` | `hook` | Since 0.41: at most 32 [hooks](#hooks), each an object, which the package's program runs. Needs `protocol` and `programs`. |
 | `events` | `listener` | Since 0.42: at most 32 [event types](#events-and-host-calls) the package's program is sent, each a string. Needs `protocol` and `programs`, and the permission each type needs. |
+| `routing` | `strategy`, `virtual_model` | Since 0.43: an object with `strategies` and `models`, each a list of at most 16 [routers](#routing-strategies-and-virtual-models) the package's program runs. Needs `protocol` and `programs`. |
 
 A pattern uses Go's `path.Match` syntax on paths relative to the package folder, with `/` between
 folders; `*` does not cross a `/`. Each file it matches is one theme, named after the file without
@@ -238,6 +239,59 @@ connection, errors, calls skipped while it was paused and dropped calls, and kee
 time over its last 512 calls. `GET /status` ([management-api.md](management-api.md)) and `pluxy
 status` show them, with the package's open, idle and waiting connections.
 
+### Routing strategies and virtual models
+
+Since 0.43 a package's program can make routing decisions, over [route calls](#route-calls). Core
+keeps the one routing engine: it still picks among accounts of one provider, model and kind of
+access, keeps conversations on their account, cools accounts down, retries and caps retries. A
+router only answers the one question it is asked. `contributes.routing` holds two lists:
+
+```json
+"contributes": {"routing": {
+  "strategies": [{"id": "weekly", "title": "Weekly pacing", "summary": "Spends each account's week on schedule."}],
+  "models": [{"id": "auto", "title": "Auto", "summary": "Picks a strong or a fast model.", "needs": ["prompt"], "fallback": "claude-sonnet-5-5"}]
+}}
+```
+
+A **strategy** chooses which account takes a request, in place of a built-in strategy such as
+`soonest-reset` or `round-robin`. A person selects it as `routing.strategy` `<package>/<id>`
+([config.md](config.md)). Core asks it only when it has a real choice: among the free accounts of the
+highest priority, when there are at least two, for a request whose conversation is not already
+kept on an account (session affinity comes first, since it keeps the prompt cache). It answers an
+order of those accounts; core takes the first. When the strategy fails, is too slow, is paused (see
+below), is not installed, or its program is not running, core routes that request with its default
+built-in strategy (`soonest-reset`), and counts the fallback.
+
+A **virtual model** is a model name, such as `auto`, that clients see in every model list and ask
+for like any other, but that no account serves. For each request core asks the router which real
+models to try, in order, and runs them as that request's [fallback chain](config.md): the first
+target through normal routing, the next when every account of the first has failed. A target must
+be a model an account serves: not a chain and not another virtual model. A name a person's chain or
+an account's model already has is not taken over: the chain or the real model wins, and the virtual
+one is left out of the lists. When two packages declare the same name, the one whose package ID
+sorts first has it.
+
+| Field | Meaning |
+| --- | --- |
+| `id` | A strategy's: 1 to 64 characters from `a-z`, `0-9`, `_` and `-`, starting with a letter or digit, unique in the package. A virtual model's is the model's name: the same, and `.` is allowed too. |
+| `title`, `summary` | One line each, at most 80 and 300 characters: what Settings and `pluxy strategy list` show. |
+| `budget_ms` | How long core waits for the answer, 1 to 2000 milliseconds (200 when left out). |
+| `needs` | A virtual model's: `["prompt"]` to be sent the text of the request's last user message (at most 16 KiB). Such a model reads your requests, and `GET /status` says so. Nothing of the request's content is sent otherwise. |
+| `fallback` | A virtual model's: a real model to use when the router fails. Without one, a request to the virtual model fails 503 with code `unavailable`, provider code `router_failed`, and a message naming the package. |
+
+At most 16 strategies and 16 virtual models a package. A failed call (an error answer, a broken
+connection, no answer within its budget, or an answer core cannot use, such as an order naming none
+of the accounts it was given or a target no account serves) counts against the router; 5 within a
+minute pause it for 30 seconds, during which core does not call it and falls back as above; then
+one call is made as a trial, which ends the pause if it succeeds. No free connection within the
+budget counts as a fallback but never pauses the router. A package with routers keeps its program
+running while it is enabled, and core refuses to load it unless the program's describe lists `hook`
+and `route` and reports a `protocol_minor` of 43 or more.
+
+Core counts each router's calls, decisions, fallbacks, timeouts, calls that found no free
+connection, errors and calls skipped while paused, keeps its p50 and p99 time and its last failure,
+and shows them in `GET /status` and `pluxy status`.
+
 ### Kinds
 
 A package's kinds say what it adds. Core works them out from the manifest, never from a field
@@ -251,6 +305,8 @@ that names them: `GET /packages` lists them for each package
 | `rules` | `contributes.rules` (version 2, since 0.40) | Nothing: core runs the [rules](#rules) itself |
 | `hook` | `contributes.hooks` (version 2, since 0.41) | The package's program, which core keeps running and sends [hook calls](#hook-connections); such a package is not a `provider` |
 | `listener` | `contributes.events` (version 2, since 0.42) | The package's program, which core keeps running and sends [events](#events-and-host-calls) over its attach connection; such a package is not a `provider` |
+| `strategy` | `contributes.routing.strategies` (version 2, since 0.43) | The package's program, which core keeps running and sends [route calls](#route-calls); such a package is not a `provider` |
+| `virtual_model` | `contributes.routing.models` (version 2, since 0.43) | The same |
 
 The desktop app's tools (`"kind": "client"`, manifest version 1) are the app's, not core's: core
 refuses app-only packages. Two parts of a manifest belong to a package rather than to one kind: `config`, its settings, which
@@ -263,8 +319,7 @@ and checks that its `describe` reply is the one it kept; it stops a program that
 for the package's `idle_stop_ms` (10 minutes by default), closing its attach connection with it,
 and a later call starts it again with the current settings. A package that only contributes data runs no program.
 The kinds that must answer the moment a request or event arrives keep their program running while
-their package is enabled: hooks and event listeners, and routing strategies and virtual models,
-which no manifest can declare yet.
+their package is enabled: hooks, event listeners, routing strategies and virtual models.
 
 ### Release archives
 
@@ -2053,6 +2108,83 @@ budget has passed, the connection closes or the program shuts down. A handler an
 `sdk.SetHeaders(headers)`; an error, a panic or a nil result is logged and closes the connection,
 which core counts as the hook failing.
 
+## Route calls
+
+Since 0.43. A program whose package declares [routing](#routing-strategies-and-virtual-models)
+lists `hook` and `route` in `operations`. Route calls travel on the program's [hook
+connections](#hook-connections), the same pool hooks use, one call at a time on each, each answered
+before core sends the next. A strategy's call:
+
+```json
+{"type": "route.call", "id": "c-9", "router": "weekly", "kind": "strategy", "budget_ms": 200,
+ "strategy": {"model": "claude-sonnet-5-5", "reason": "first",
+  "request": {"id": "8f2c41d09a7b3e65", "entry": "generate", "format": "anthropic.messages", "model": "claude-sonnet-5-5", "stream": true, "size": 48213},
+  "candidates": [
+   {"id": "acc_1f0c9e2a", "provider": "pluxy/claude", "kind": "oauth", "model": "claude-sonnet-5-5", "priority": 0, "weight": 1, "active": 2,
+    "plan": "Max 20x", "plan_tier": "200", "quota_at": 1764633600,
+    "limits": [{"id": "seven_day", "used_percent": 41, "resets_at": 1765065600, "window_seconds": 604800}]},
+   {"id": "acc_77d0b3c1", "provider": "pluxy/claude", "kind": "oauth", "model": "claude-sonnet-5-5", "priority": 0, "weight": 1, "active": 0}]}}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `router`, `kind` | The strategy's or virtual model's `id`, and `strategy` or `model`. |
+| `budget_ms` | How long core waits for the result from when it sent the call. Past it, core closes the connection and routes without the answer. |
+| `strategy.model` | The model the accounts are asked for: the client's, or the current step's of a chain or a virtual model. |
+| `strategy.reason`, `strategy.failed` | `first` for the request's first account; `retry` after an attempt failed, with `failed`: that attempt's `model`, `account` and `code`. |
+| `strategy.request`, `model.request` | The client's request without its content, as a [hook call](#hook-connections)'s `request`. |
+| `strategy.candidates` | The accounts core would choose between now, always at least two: the highest priority of the step, not cooling down, not at their concurrency limit and not tried yet by this request. Each has `id` (its public ID, as replies and hooks name it), `provider`, `kind` (its credential's kind), `model` (its name upstream), `priority`, `weight`, `active` (requests it serves now) and, when core has a quota reading, `plan`, `plan_tier`, `limits` (as a [quota](#quota) result's) and `quota_at` (when it was read, Unix seconds). Never a credential. |
+
+A virtual model's call has `"kind": "model"` and a `model` object:
+
+```json
+{"type": "route.call", "id": "c-12", "router": "auto", "kind": "model", "budget_ms": 200,
+ "model": {"model": "auto", "reason": "continuation", "previous": "claude-sonnet-5-5", "state": {"model": "claude-sonnet-5-5"},
+  "request": {"id": "0b9e77d2c1a54f38", "entry": "generate", "format": "openai.chat", "model": "auto", "size": 912},
+  "prompt": "Rename this function."}}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `model.model` | The virtual model's name as the client asked for it. |
+| `model.reason` | `user` for a request with no session key or whose session core has no record of; `continuation` when the session's last request finished; `retry` when it failed. |
+| `model.previous` | The real model that served the session's last request. |
+| `model.failed` | With `retry`: how the session's last request failed (`model`, `account`, `code`, `message`). |
+| `model.state` | What the router answered as `state` for this session last time. |
+| `model.prompt` | Only for a model that declares `needs: ["prompt"]`: the text of the request's last user message, at most 16 KiB. |
+
+A session is the client key, the model name and the session key core uses for [session
+affinity](config.md) (a session header or the body's `prompt_cache_key`). Core keeps a session's
+`state`, `previous` and `failed` for an hour after its last request, and at most 10 000 sessions.
+A token count (`count_tokens`) is routed too, but does not change what core keeps.
+
+The program answers with one frame:
+
+```json
+{"type": "route.result", "id": "c-9", "order": ["acc_77d0b3c1", "acc_1f0c9e2a"], "valid_ms": 1000}
+```
+
+```json
+{"type": "route.result", "id": "c-12", "targets": ["claude-sonnet-5-5", "claude-opus-5-5"], "state": {"model": "claude-sonnet-5-5"}}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `order` | A strategy's: candidate `id`s, best first. Core ignores IDs it did not send and puts the first one it knows first; an order with none fails. Candidates left out are not chosen by the strategy. |
+| `valid_ms` | A strategy's, optional, 0 to 5000: core reuses the order for this strategy and model without asking again for that long, as long as the candidates are the same. |
+| `targets` | A virtual model's: 1 to 8 real model names in the order to try. Core drops a repeated one, and fails the call when any names a chain or a virtual model, or when none is a model an account serves. |
+| `state` | A virtual model's, optional: any JSON value of at most 16 KiB, which core keeps for the session and sends back as `model.state`. |
+| `error` | Set when the router could not decide: core counts the call as failed and falls back. |
+
+Core removes the package's secret settings from an `error`, as from any reply.
+
+In Go, set `sdk.Extension.Strategies` and `sdk.Extension.VirtualModels` to a handler for each id.
+The SDK lists `hook` and `route`, takes route calls on the same connections as hooks, and ends a
+handler's context when the call's budget has passed. A strategy answers `&sdk.StrategyResult{Order,
+Valid}`, a virtual model `&sdk.VirtualModelResult{Targets, State}`; an error, a panic or a nil result
+is answered as `error`, and the connection stays open. `pluxy ext new --kind router` writes a package
+with one of each, and the conformance kit sends each router a few calls and checks the answers.
+
 ## Payload rules
 
 Since 0.14. Core's config may hold payload rules (`payload`; see [config.md](config.md)):
@@ -2266,7 +2398,7 @@ extension below 0.23 gets no deadline: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.42. An extension reports the minor version it
+raise the minor version: this document is version 0.43. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while.
@@ -2316,4 +2448,5 @@ a new major version, and core keeps speaking old versions for a while.
 | 0.40 | An account [header](#headers) with an empty value, which removes that header; [rules](#rules) (`contributes.rules` and `contributes.rules_budget_ms`, kind `rules`), which core runs itself and which change no call. |
 | 0.41 | [Hooks](#hooks) (`contributes.hooks`, kind `hook`) and [hook connections](#hook-connections): the `hook` operation, the `hook.call` and `hook.result` frames, and raw frames. |
 | 0.42 | [Events and host calls](#events-and-host-calls): `contributes.events` (kind `listener`), the attach connection's `event`, `host` and `host.result` frames, and the permissions they check. |
+| 0.43 | [Routing strategies and virtual models](#routing-strategies-and-virtual-models) (`contributes.routing`, kinds `strategy` and `virtual_model`) and [route calls](#route-calls): the `route` operation and the `route.call` and `route.result` frames on hook connections. |
 

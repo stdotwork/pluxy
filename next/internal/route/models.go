@@ -473,6 +473,7 @@ type ServedModel struct {
 	Upstream        string   `json:"upstream"`
 	Extension       string   `json:"extension"`
 	Accounts        []string `json:"accounts"`
+	Virtual         bool     `json:"virtual,omitempty"`
 }
 
 func (r *Router) ServedModels(ctx context.Context) []ServedModel {
@@ -527,6 +528,7 @@ func (r *Router) ServedModels(ctx context.Context) []ServedModel {
 			out = append(out, e)
 		}
 	}
+	out = append(out, r.virtualServed(accounts, l.served)...)
 	slices.SortFunc(out, func(a, b ServedModel) int { return strings.Compare(a.ID, b.ID) })
 	return out
 }

@@ -107,6 +107,7 @@ func serveCount(w http.ResponseWriter, r *http.Request, g *Generation, f countFo
 		return
 	}
 	rr := routeRequest(r, req, body)
+	rr.Count = true
 	var cannot atomic.Bool
 	rr.Attempt = func(ctx context.Context, ext string, a protocol.Account, req llm.Request) route.Stream {
 		return &countWatch{Stream: g.Count(ctx, ext, a, req), cannot: &cannot}

@@ -3,7 +3,8 @@
 // Login and Refresh handlers if it signs in to accounts, a Session handler if it holds
 // sessions, a Models handler if it lists its accounts' models, a Quota handler if it reads their
 // quota, a Configure handler if it takes its package's settings, a Hooks map if it runs its
-// package's hooks, and calls Serve from main.
+// package's hooks, Strategies and VirtualModels maps if it runs its package's routing strategies
+// and virtual models, and calls Serve from main.
 package sdk
 
 import (
@@ -182,6 +183,15 @@ type Extension struct {
 	// (protocol minor version 41), by their ids. Core opens hook connections to the program and
 	// sends calls over them one at a time; a call for an id not in Hooks closes its connection.
 	Hooks map[string]HookHandler
+	// Strategies, when not empty, runs the routing strategies the package's manifest declares in
+	// contributes.routing.strategies (protocol minor version 43), by their ids. Core sends route
+	// calls on the hook connections, one at a time with the hooks' calls. A call for an id not in
+	// Strategies is answered with an error, and the connection stays open.
+	Strategies map[string]StrategyHandler
+	// VirtualModels, when not empty, runs the routers of the virtual models the package's manifest
+	// declares in contributes.routing.models (protocol minor version 43), by their ids, and is
+	// served as Strategies is.
+	VirtualModels map[string]VirtualModelHandler
 	// Events, when set, receives the events core publishes of the types the package lists in
 	// contributes.events (protocol minor version 42): one call at a time, in the order core sent
 	// them, on a goroutine of its own, so a handler that waits on a host call (HostFrom(ctx)) does
@@ -230,8 +240,11 @@ func (ext Extension) operations() []string {
 	if ext.attaches() {
 		ops = append(ops, protocol.OpAttach)
 	}
-	if len(ext.Hooks) > 0 {
+	if len(ext.Hooks) > 0 || ext.routes() {
 		ops = append(ops, protocol.OpHook)
+	}
+	if ext.routes() {
+		ops = append(ops, protocol.OpRoute)
 	}
 	return ops
 }
@@ -374,7 +387,7 @@ func (s *server) handle(conn net.Conn) {
 	case protocol.OpAttach:
 		s.attach(conn, call)
 	case protocol.OpHook:
-		if len(s.ext.Hooks) == 0 {
+		if len(s.ext.Hooks) == 0 && !s.ext.routes() {
 			unknownOp(conn, call.Op)
 			return
 		}

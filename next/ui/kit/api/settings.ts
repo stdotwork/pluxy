@@ -2,7 +2,7 @@ import type { Host } from "../host";
 
 export interface CoreSettings {
   routing: {
-    strategy: "round-robin" | "fill-first" | "weighted-round-robin" | "least-active" | "soonest-reset";
+    strategy: string;
     "session-affinity": boolean;
     "session-affinity-ttl": string;
     "force-model-prefix": boolean;
@@ -38,7 +38,23 @@ type Change<T> = { [K in keyof T]?: T[K] extends Record<string, unknown> ? Chang
 
 export type SettingsChange = Change<CoreSettings>;
 
+export interface RoutingStrategy {
+  id: string;
+  title: string;
+  summary: string;
+  package?: string;
+  built_in?: boolean;
+  selected?: boolean;
+}
+
+export interface RoutingStrategies {
+  strategies: RoutingStrategy[];
+  selected: string;
+  in_use: string;
+}
+
 export const settingsApi = (host: Host) => ({
   coreSettings: () => host.call<CoreSettings>("GET", "/settings"),
+  routingStrategies: () => host.call<RoutingStrategies>("GET", "/routing/strategies"),
   changeCoreSettings: (change: SettingsChange) => host.call<CoreSettings>("PATCH", "/settings", change),
 });
