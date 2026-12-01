@@ -68,7 +68,8 @@ func (c *Core) offer(p packages.Installed) (management.PackageUpdate, bool) {
 	c.upkeep.mu.Lock()
 	o, ok := c.upkeep.last.Packages[p.ID]
 	c.upkeep.mu.Unlock()
-	return o, ok && o.Installed == p.Version
+	rejected := p.RolledBack != nil && p.RolledBack.From == o.Version
+	return o, ok && o.Installed == p.Version && !rejected
 }
 
 func (c *Core) offered(p packages.Installed) string {

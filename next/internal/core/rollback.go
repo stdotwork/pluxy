@@ -74,7 +74,11 @@ func (c *Core) rollBackCrashed() {
 		if st.Crashes == 1 {
 			crashes = "1 crash"
 		}
-		why := fmt.Sprintf("it was quarantined %s after it was installed, after %s in a row (last: %s)", after.Round(time.Second), crashes, st.LastError)
+		when := "less than a second"
+		if after >= time.Second {
+			when = after.Round(time.Second).String()
+		}
+		why := fmt.Sprintf("it was quarantined %s after it was installed, after %s in a row (last: %s)", when, crashes, st.LastError)
 		c.pkgOps.Lock()
 		cur, ok := c.cur.Load().pkgs[id]
 		var err error
