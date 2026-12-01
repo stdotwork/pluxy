@@ -22,6 +22,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/buildinfo"
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
@@ -223,7 +224,7 @@ func writePackage(kind newKind, p newPackage, dir string) error {
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return err
 		}
-		return os.WriteFile(dst, out.Bytes(), 0o644)
+		return private.WritePath(dst, out.Bytes(), private.WriteOptions{Mode: 0o644})
 	})
 }
 
