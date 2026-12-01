@@ -125,6 +125,25 @@ func (c *Core) Settings(id string) (SettingsView, error) {
 func (c *Core) ChangeSettings(id string, change extconfig.Values) (SettingsView, error) {
 	c.settingsMu.Lock()
 	defer c.settingsMu.Unlock()
+	return c.changeSettingsLocked(id, change)
+}
+
+func (c *Core) changeSettingsWith(id string, change func(now extconfig.Values) extconfig.Values) (bool, error) {
+	c.settingsMu.Lock()
+	defer c.settingsMu.Unlock()
+	now, err := c.settings.Load(id)
+	if err != nil {
+		return false, err
+	}
+	values := change(now.Values)
+	if values == nil {
+		return false, nil
+	}
+	_, err = c.changeSettingsLocked(id, values)
+	return err == nil, err
+}
+
+func (c *Core) changeSettingsLocked(id string, change extconfig.Values) (SettingsView, error) {
 	s, err := c.schema(id)
 	if err != nil {
 		return SettingsView{}, err

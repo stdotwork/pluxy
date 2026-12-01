@@ -1,8 +1,11 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -273,5 +276,66 @@ func TestAMovedIgnitionTurnsChatWarmingOffOnlyInAKeeperItStarted(t *testing.T) {
 				t.Fatalf("settings %s; want start_windows true, start_hour 6 and keep_chats_warm %q", mustJSON(t, got), tc.want)
 			}
 		})
+	}
+}
+
+func TestAnIgnitionChangedWhileItIsMovedStaysAndMovesNextTime(t *testing.T) {
+	k := newMovingKeeper(t, true, true, nil)
+	k.writeIgnition(t, map[string]any{"enabled": true, "start_hour": 9})
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	m := settingsMovedToPackages[0]
+	if err := k.c.moveSetting(context.Background(), m, json.RawMessage(`{"enabled": true, "start_hour": 6}`), false, "read before the edit"); err != nil && !errors.Is(err, errMoveWaits) {
+		t.Fatal(err)
+	}
+	raw, left := k.ignition(t)
+	var now struct {
+		StartHour int `json:"start_hour"`
+	}
+	if !left || json.Unmarshal(raw, &now) != nil || now.StartHour != 9 {
+		t.Fatalf("routing.ignition after the move: %s (left %v); want the edit kept", raw, left)
+	}
+	if got := k.settings(t); len(got) != 0 {
+		t.Fatalf("the move wrote the old values: %s", mustJSON(t, got))
+	}
+	if !strings.Contains(logged.String(), "config: routing.ignition changed while it was being moved") {
+		t.Fatalf("logged %q", logged.String())
+	}
+	k.c.moveSettings(context.Background())
+	if raw, left := k.ignition(t); left {
+		t.Fatalf("the next load left routing.ignition: %s", raw)
+	}
+	if got := k.settings(t); string(got["start_windows"]) != "true" || string(got["start_hour"]) != "9" {
+		t.Fatalf("after the next load, settings %s; want the edited start_hour 9", mustJSON(t, got))
+	}
+}
+
+func TestAMovedIgnitionKeepsSettingsChangedAfterItReadThem(t *testing.T) {
+	m := settingsMovedToPackages[0]
+	values := extconfig.Values{"start_windows": json.RawMessage("true"), "start_hour": json.RawMessage("6"), "end_hour": json.RawMessage("21")}
+
+	k := newMovingKeeper(t, true, true, map[string]any{"end_hour": 20})
+	read := k.settings(t)
+	if _, err := k.c.ChangeSettings(k.pkg, extconfig.Values{"start_hour": json.RawMessage("9"), "max_chats": json.RawMessage("8")}); err != nil {
+		t.Fatal(err)
+	}
+	if merged, err := k.c.mergeMovedSettings(m, read, values); err != nil || !merged {
+		t.Fatalf("merged %v, %v", merged, err)
+	}
+	if got := mustJSON(t, k.settings(t)); got != `{"end_hour":21,"max_chats":8,"start_hour":9,"start_windows":true}` {
+		t.Fatalf("settings %s; want start_hour 9 kept, set after the read, and the rest moved", got)
+	}
+
+	k = newMovingKeeper(t, true, true, nil)
+	read = k.settings(t)
+	if _, err := k.c.ChangeSettings(k.pkg, extconfig.Values{"start_windows": json.RawMessage("false")}); err != nil {
+		t.Fatal(err)
+	}
+	if merged, err := k.c.mergeMovedSettings(m, read, values); err != nil || merged {
+		t.Fatalf("merged %v, %v; want nothing written over window settings set after the read", merged, err)
+	}
+	if got := mustJSON(t, k.settings(t)); got != `{"start_windows":false}` {
+		t.Fatalf("settings %s", got)
 	}
 }
