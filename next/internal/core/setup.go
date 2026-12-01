@@ -408,7 +408,7 @@ func (c *Core) Setup(ctx context.Context) management.Setup {
 		ScannedAt:  scannedAt,
 		Found:      found,
 		Picks:      buildSetupPicks(regs, s.pkgs, found, c.setup.declinedSet()),
-		Pools:      setupPools(inService(c.routed(s))),
+		Pools:      setupPools(s.Router.Accounts()),
 		Registries: len(regs),
 
 		UpdateCheck:      c.Config().Packages.UpdateCheck,
