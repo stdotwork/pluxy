@@ -107,8 +107,8 @@ func TestTableCommandsTerminalEscaping(t *testing.T) {
 		{
 			name:     "ext list",
 			args:     []string{"ext", "list"},
-			body:     `{"packages":[{"id":"pluxy/codex","version":` + q + `,"enabled":true,"state":"crashed","error":` + q + `,"registry":` + q + `}]}` + "\n",
-			wantRows: 2,
+			body:     `{"packages":[{"id":"pluxy/codex","version":` + q + `,"enabled":true,"state":"crashed","error":` + q + `,"registry":` + q + `,"update":` + q + `,"rolled_back":{"from":` + q + `,"reason":` + q + `,"at":"2026-11-19T12:00:00Z"}}]}` + "\n",
+			wantRows: 3,
 		},
 		{
 			name:     "status",

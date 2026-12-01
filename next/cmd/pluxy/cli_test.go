@@ -348,7 +348,7 @@ func TestCLISetupAndClientShow(t *testing.T) {
 		}
 		switch r.Method + " " + r.URL.Path {
 		case "GET /v0/management/setup":
-			w.Write([]byte(`{"first_run":true,"scanning":false,"scanned_at":"2026-11-19T12:00:00Z","found":{"clients":[{"id":"claude-code","name":"Claude Code","installed":true,"version":"2.4.1","config":"~/.claude/settings.json","state":"not-configured"}],"sign_ins":[],"imports":[],"core":{"listen":"127.0.0.1:8317","reachable_from_network":false}},"picks":[{"id":"pluxy/claude","kind":"provider","title":"Claude","summary":"Claude","installed":false,"suggested":true,"because":"Claude Code is installed"},{"id":"pluxy/openai-compatible","kind":"provider","title":"OpenAI","summary":"OpenAI","installed":false,"suggested":false}]}`))
+			w.Write([]byte(`{"first_run":true,"scanning":false,"scanned_at":"2026-11-19T12:00:00Z","found":{"clients":[{"id":"claude-code","name":"Claude Code","installed":true,"version":"2.4.1","config":"~/.claude/settings.json","state":"not-configured"}],"sign_ins":[],"imports":[],"core":{"listen":"127.0.0.1:8317","reachable_from_network":false}},"picks":[{"id":"pluxy/claude","kind":"provider","title":"Claude","summary":"Claude","installed":false,"suggested":true,"because":"Claude Code is installed"},{"id":"pluxy/openai-compatible","kind":"provider","title":"OpenAI","summary":"OpenAI","installed":false,"suggested":false}],"update_check_asked":true}`))
 		case "POST /v0/management/setup/scan":
 			w.Write([]byte(`{"first_run":true,"scanning":true,"found":{"clients":[],"sign_ins":[],"imports":[],"core":{"listen":"127.0.0.1:8317","reachable_from_network":false}},"picks":[]}`))
 		case "POST /v0/management/setup/apply":
@@ -522,7 +522,7 @@ func TestCLISetupNextStep(t *testing.T) {
 		calls = append(calls, r.Method+" "+strings.TrimPrefix(r.URL.Path, "/v0/management"))
 		switch r.Method + " " + r.URL.Path {
 		case "GET /v0/management/setup":
-			fmt.Fprintf(w, `{"first_run":%v,"scanning":%v,"scanned_at":"2026-11-19T12:00:00Z","found":{"clients":[%s],"sign_ins":[],"imports":[],"core":{"listen":"127.0.0.1:8317","reachable_from_network":false}},"picks":[%s]}`,
+			fmt.Fprintf(w, `{"first_run":%v,"scanning":%v,"scanned_at":"2026-11-19T12:00:00Z","found":{"clients":[%s],"sign_ins":[],"imports":[],"core":{"listen":"127.0.0.1:8317","reachable_from_network":false}},"picks":[%s],"update_check_asked":true}`,
 				cur.firstRun, cur.scanning, cur.clients, cur.picks)
 		case "GET /v0/management/accounts":
 			fmt.Fprintf(w, `{"accounts":[%s]}`, cur.accounts)

@@ -187,6 +187,8 @@ type PackagesConfig struct {
 	Dir         string                `json:"dir,omitempty"`
 	Registries  []packages.Registry   `json:"registries,omitempty"`
 	TrustedKeys []packages.TrustedKey `json:"trusted_keys,omitempty"`
+	UpdateCheck bool                  `json:"update_check,omitempty"`
+	AutoUpdate  bool                  `json:"auto_update,omitempty"`
 }
 
 func (p PackagesConfig) Keys() ([]packages.PublicKey, error) {
