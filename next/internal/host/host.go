@@ -88,6 +88,7 @@ type held struct {
 	replaced []*protocol.Credential
 	overflow bool
 	redact   *protocol.Redactor
+	gen      atomic.Uint64
 	pkgRev   atomic.Uint64
 	pkgLate  *lateRedactor
 }
@@ -150,6 +151,7 @@ func (h *held) rebuild() {
 		}
 	}
 	h.redact = protocol.NewRedactor(all...)
+	h.gen.Add(1)
 }
 
 func (h *held) pin() {
