@@ -137,6 +137,9 @@ func TestPiecesRouteRefusesQueriesItCannotAnswer(t *testing.T) {
 			}
 		}
 	}
+	if rec := manageCall(t, r.core.Management(), http.MethodGet, "/pieces", ""); !strings.Contains(rec.Body.String(), "slot is required") {
+		t.Errorf("GET /pieces says %s, want that slot is required", rec.Body)
+	}
 	if got := readPiecesReply(t, r.core, "slot=routing.strategy"); got.Slot != "routing.strategy" || got.Pieces == nil || len(got.Pieces) != 0 || got.Suggestions == nil {
 		t.Errorf("routing.strategy = %+v, want empty lists", got)
 	}

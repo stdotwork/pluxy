@@ -98,6 +98,9 @@ func TestSuggestionsComeFromEveryRegistryInOrder(t *testing.T) {
 	if s := r.Suggestions[2]; s.Notice != packages.UnverifiedNotice || s.Permissions == nil {
 		t.Errorf("the unverified suggestion carries %+v, want the gate's notice and its permissions", s)
 	}
+	if r.RegistriesRead != 2 {
+		t.Errorf("registries_read = %d, want 2 (test and bundled; gone fails)", r.RegistriesRead)
+	}
 	if !strings.Contains(r.SuggestionsError, "gone") {
 		t.Errorf("suggestions_error = %q, want the gone registry's error", r.SuggestionsError)
 	}

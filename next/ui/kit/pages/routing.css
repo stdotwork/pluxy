@@ -719,6 +719,10 @@
     justify-content: flex-end;
   }
 
+  .routing-rule-item > .slot {
+    padding: 0 calc(var(--s) * 3.5) calc(var(--s) * 3);
+  }
+
   .routing-rule-item[data-kind="strategy"] select {
     width: 100%;
   }

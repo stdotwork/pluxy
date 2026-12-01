@@ -21,6 +21,7 @@ import {
 
 const t = strings("routing.rulesPane", {
   more: "More rules",
+  moreStrategies: "More ways to choose an account",
   saved: "Saved",
 });
 
@@ -114,7 +115,7 @@ function StrategyRule(props: { def: RuleDef; settings: CoreSettings; reload: () 
           <SavedTick shown={saved && !s.saving && !s.error} />
         </span>
       </SettingRow>
-      <Slot slot="routing.strategy" layout="stack" />
+      <Slot slot="routing.strategy" layout="rows" title={t("moreStrategies")} />
     </div>
   );
 }

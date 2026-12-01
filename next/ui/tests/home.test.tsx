@@ -465,7 +465,13 @@ async function mount(
       if (path.endsWith("/quota")) return { status: 422 };
       if (method === "GET" && path.startsWith("/pieces?"))
         return (
-          once.slot ?? ok({ slot: "home.card", pieces: [], suggestions_error: "no registry could be read" })
+          once.slot ??
+          ok({
+            slot: "home.card",
+            pieces: [],
+            suggestions_error: "no registry could be read",
+            registries_read: 0,
+          })
         );
       if (method === "PATCH") return once.patch ?? ok({});
       if (path === "/login-methods") return ok({ extensions: [{ extension: claude, methods: [] }] });
