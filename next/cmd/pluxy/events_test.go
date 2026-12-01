@@ -114,6 +114,7 @@ func TestEventsPrintsOneReadableLineForEachOtherType(t *testing.T) {
 		eventFrame("quota.updated", `{"account":"a","fetched_at":"2026-12-01T10:00:00Z","quota":{"limits":[{"id":"five_hour","label":"5 hours","used_percent":42,"resets_at":1798797600},{"id":"weekly","unlimited":true}]}}`)+
 		eventFrame("config.changed", `{"revision":4,"sections":["client_keys","routing"],"reason":"management API"}`)+
 		eventFrame("core.started", `{"version":"1.2.3","revision":4,"reason":"reload"}`)+
+		eventFrame("pieces.changed", `{"slots":["home.card","extension.detail"]}`)+
 		eventFrame("notification", `{"id":"n-1","package":"example/quota-alerts","package_title":"Quota alerts","title":"Running low","body":"alpha-1: 15% left.","tone":"warn","at":"2026-12-01T10:00:00Z"}`)+
 		eventFrame("notification", `{"id":"n-2","package":"example/untitled","title":"Hello","tone":"info","at":"2026-12-01T10:00:00Z"}`), nil)
 	out, _, _ := runWithTerminals(srv, false, false, nil, "events")
@@ -126,6 +127,7 @@ func TestEventsPrintsOneReadableLineForEachOtherType(t *testing.T) {
 		"  quota.updated  a  5 hours 42% used, resets " + resets + "; weekly unlimited",
 		"  config.changed  revision 4: client_keys, routing (management API)",
 		"  core.started  1.2.3 reload revision 4",
+		"  pieces.changed  home.card, extension.detail",
 		"  notification  Quota alerts  warn  Running low: alpha-1: 15% left.",
 		"  notification  example/untitled  info  Hello",
 	}

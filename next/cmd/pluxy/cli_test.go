@@ -26,12 +26,14 @@ var laterCommands = []string{
 	"POST /config/validate", "PUT /config",
 	"PATCH /client-keys/{id}",
 	"GET /extensions/{publisher}/{name}/config", "PATCH /extensions/{publisher}/{name}/config",
+	"GET /pieces",
 }
 
 var noCommand = []string{
 	"GET /ui",
 	"POST /management-key/rotate",
 	"PUT /themes/{publisher}/{name}/{theme}",
+	"GET /extensions/{publisher}/{name}/pieces/{piece}",
 }
 
 func TestEveryRouteHasACommand(t *testing.T) {

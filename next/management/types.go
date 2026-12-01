@@ -762,3 +762,45 @@ type RequestsReply struct {
 type RequestReply struct {
 	Request RunningRequest `json:"request"`
 }
+
+type PieceError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// Piece is one piece of a slot. It carries exactly one of Data (good data in Shape), Bad (why
+// the data the package sent is not a piece of its shape) and Error (why its program could not
+// answer); with Error, Data may hold the last good data, and Stale is then true.
+type Piece struct {
+	Package        string          `json:"package"`
+	PackageTitle   string          `json:"package_title"`
+	ID             string          `json:"id"`
+	Title          string          `json:"title"`
+	Summary        string          `json:"summary,omitempty"`
+	Shape          string          `json:"shape"`
+	Source         string          `json:"source"`
+	RefreshSeconds int             `json:"refresh_seconds"`
+	Data           json.RawMessage `json:"data,omitempty"`
+	Stale          bool            `json:"stale,omitempty"`
+	Bad            string          `json:"bad,omitempty"`
+	Error          *PieceError     `json:"error,omitempty"`
+	FetchedAt      time.Time       `json:"fetched_at"`
+}
+
+type PieceSuggestion struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Summary  string `json:"summary"`
+	Registry string `json:"registry"`
+	Version  string `json:"version"`
+	Tier     string `json:"tier"`
+	Signer   string `json:"signer"`
+}
+
+type PiecesReply struct {
+	Slot             string            `json:"slot"`
+	Pieces           []Piece           `json:"pieces"`
+	Suggestions      []PieceSuggestion `json:"suggestions"`
+	More             int               `json:"more"`
+	SuggestionsError string            `json:"suggestions_error,omitempty"`
+}
