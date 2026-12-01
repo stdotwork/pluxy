@@ -6,9 +6,11 @@
 // accounts, login and credential refresh; for one that lists models, its model list; and, when
 // its fixture arranges a quiet upstream, its alive frames; for one that takes settings, its
 // attach connection; and for a package that declares hooks, each hook: a representative call on a
-// hook connection, an answer its phase and mode allow, and a second call on the same connection.
-// A package whose manifest declares hooks and no provider is checked on its handshake, attach
-// connection and hooks only, and needs no fixture.
+// hook connection, an answer its phase and mode allow, and a second call on the same connection;
+// and for a package that declares pieces its program gives the data of, each piece's data, in its
+// shape and limits, and a not_found answer for a piece it does not declare. A package whose
+// manifest declares hooks or pieces and no provider is checked on its handshake, attach
+// connection, hooks and pieces only, and needs no fixture.
 //
 // The kit cannot know how to make an extension's upstream behave, so the extension's test gives
 // it a fixture: for each Scenario, the account that makes the extension act it out.
@@ -214,6 +216,7 @@ func Run(t *testing.T, target Target) {
 		t.Run("attach", k.attach)
 		t.Run("hooks", k.hooks)
 		t.Run("events", k.events)
+		t.Run("pieces", k.pieces)
 		return
 	}
 	t.Run("stream", func(t *testing.T) { k.text(t, true) })
@@ -244,6 +247,7 @@ func Run(t *testing.T, target Target) {
 	t.Run("attach", k.attach)
 	t.Run("hooks", k.hooks)
 	t.Run("events", k.events)
+	t.Run("pieces", k.pieces)
 }
 
 type kit struct {

@@ -80,6 +80,12 @@ func (s *server) attach(conn net.Conn, call protocol.Call) {
 			}
 		case protocol.TypeHostResult:
 			h.deliver(f)
+		case protocol.TypeUIData:
+			running.Add(1)
+			go func() {
+				defer running.Done()
+				s.answerPiece(ctx, h, f)
+			}()
 		}
 	}
 	cancel()
