@@ -21,8 +21,11 @@ type Gate struct {
 	Summary     string   `json:"summary,omitempty"`
 	Kinds       []string `json:"kinds,omitempty"`
 	Permissions []string `json:"permissions"`
+	SHA256      string   `json:"sha256,omitempty"`
+	Size        int64    `json:"size,omitempty"`
 	Tier        string   `json:"tier"`
 	KeyID       string   `json:"key_id,omitempty"`
+	SignedBy    string   `json:"signed_by,omitempty"`
 	Notice      string   `json:"notice"`
 }
 
@@ -36,7 +39,10 @@ func (e *UnverifiedError) Error() string {
 		what += " " + e.Gate.Version
 	}
 	why := "no key core trusts signed it"
-	if e.Gate.KeyID != "" {
+	switch {
+	case e.Gate.SignedBy != "":
+		why = "the key " + e.Gate.SignedBy + " signed its registry, but the registry does not vouch for this package"
+	case e.Gate.KeyID != "":
 		why = "it is signed by the key " + e.Gate.KeyID + ", which core does not trust"
 	}
 	return fmt.Sprintf("%s from %s is unverified (%s): install it only with allow_unverified. %s", what, e.Gate.Source.String(), why, e.Gate.Notice)
@@ -50,6 +56,13 @@ func unverified(src Source, id, version string) *UnverifiedError {
 
 func (s Source) FromIndex() bool {
 	return s.Kind == SourceRegistry || s.Kind == SourceURL || s.Kind == SourceGitHub
+}
+
+func sameWords(a, b []string) bool {
+	x, y := slices.Clone(a), slices.Clone(b)
+	slices.Sort(x)
+	slices.Sort(y)
+	return slices.Equal(slices.Compact(x), slices.Compact(y))
 }
 
 func missingPermissions(asked, listed []string) []string {

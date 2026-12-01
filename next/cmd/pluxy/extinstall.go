@@ -173,7 +173,10 @@ func sendInstall(x *invocation, req management.InstallRequest) error {
 	if err := x.consent(gate); err != nil {
 		return err
 	}
-	req.AllowUnverified = true
+	req.AllowUnverified, req.ExpectSHA256 = true, gate.SHA256
+	if gate.Version != "" {
+		req.Version = gate.Version
+	}
 	return x.call(http.MethodPost, "/packages", nil, req, &r, func() { printInstalled(x, r) })
 }
 
@@ -228,7 +231,10 @@ func (x *invocation) showGate(g packages.Gate) {
 	if len(g.Permissions) > 0 {
 		fmt.Fprintf(w, "  Asks to: %s\n", x.errCell(strings.Join(g.Permissions, ", ")))
 	}
-	if g.KeyID != "" {
+	switch {
+	case g.SignedBy != "":
+		fmt.Fprintf(w, "  Its registry is signed by the key %s, which this core trusts, but does not vouch for this package.\n", x.errCell(g.SignedBy))
+	case g.KeyID != "":
 		fmt.Fprintf(w, "  Signed by the key %s, which this core does not trust (pluxy ext keys add <name> <key> trusts one).\n", x.errCell(g.KeyID))
 	}
 	fmt.Fprintf(w, "%s\n", x.errCell(g.Notice))

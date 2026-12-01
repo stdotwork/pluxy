@@ -128,11 +128,20 @@ func (c *Core) Install(ctx context.Context, req InstallRequest) (PackageView, er
 	}
 	c.pkgOps.Lock()
 	defer c.pkgOps.Unlock()
-	staged, err := c.installer(c.Config()).Fetch(ctx, packages.Request{Source: src, Version: req.Version, AllowUnverified: req.AllowUnverified})
+	in := c.installer(c.Config())
+	type read struct {
+		from packages.Source
+		ix   *packages.Index
+	}
+	var reads []read
+	in.Seen = func(from packages.Source, ix *packages.Index) { reads = append(reads, read{from, ix}) }
+	staged, err := in.Fetch(ctx, packages.Request{Source: src, Version: req.Version, AllowUnverified: req.AllowUnverified, ExpectSHA256: req.ExpectSHA256})
+	for _, r := range reads {
+		c.revokeLocked(r.from, r.ix)
+	}
 	if err != nil {
 		return PackageView{}, err
 	}
-	c.revokeLocked(staged.Source, staged.Index())
 	return c.commit(staged, req)
 }
 

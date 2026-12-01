@@ -1,9 +1,13 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -47,5 +51,90 @@ func TestInstallWaitsLongerThanCoresDownloadLimits(t *testing.T) {
 	}
 	if short.HTTP.Timeout != 2*time.Minute {
 		t.Errorf("the other commands' timeout changed to %s", short.HTTP.Timeout)
+	}
+}
+
+func TestConsentedInstallRetriesWithTheReleaseAndDigestThatWereShown(t *testing.T) {
+	const shown = "5b5f1d0c5b0a4a9a8f4e8d5d3c9d3a1f0e7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d"
+	for name, c := range map[string]struct {
+		gateVersion string
+		want        management.InstallRequest
+	}{
+		"gate names the release": {"1.4.0", management.InstallRequest{ID: "acme/themes", Version: "1.4.0", ExpectSHA256: shown, AllowUnverified: true}},
+		"gate names no release":  {"", management.InstallRequest{ID: "acme/themes", ExpectSHA256: shown, AllowUnverified: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var bodies []management.InstallRequest
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method+" "+r.URL.Path != "POST /v0/management/packages" {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				var req management.InstallRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Errorf("request body: %v", err)
+				}
+				bodies = append(bodies, req)
+				if !req.AllowUnverified {
+					w.WriteHeader(http.StatusConflict)
+					json.NewEncoder(w).Encode(management.GateReply{
+						Error: map[string]string{"code": "unverified", "message": "unverified"},
+						Gate: packages.Gate{ID: "acme/themes", Version: c.gateVersion, SHA256: shown, Size: 1234, Tier: packages.TierUnverified,
+							Source: packages.Source{Kind: packages.SourceRegistry, Registry: "home"}, Notice: packages.UnverifiedNotice},
+					})
+					return
+				}
+				w.Write([]byte(`{"package":{"id":"acme/themes","version":"1.4.0","state":"enabled","source":{"kind":"registry","registry":"home"}}}` + "\n"))
+			}))
+			defer srv.Close()
+			env := func(k string) string {
+				return map[string]string{"PLUXY_URL": srv.URL, "PLUXY_MANAGEMENT_KEY": "k"}[k]
+			}
+			var out, errOut bytes.Buffer
+			code := runCLIWithInput([]string{"ext", "install", "acme/themes"}, strings.NewReader("y\n"), &out, &errOut, env, true)
+			if code != 0 {
+				t.Fatalf("exit %d, stdout %q, stderr %q", code, out.String(), errOut.String())
+			}
+			if len(bodies) != 2 {
+				t.Fatalf("core got %d install requests, want the first and one retry: %+v", len(bodies), bodies)
+			}
+			if bodies[0].AllowUnverified || bodies[0].ExpectSHA256 != "" || bodies[0].Version != "" {
+				t.Errorf("first request = %+v, want a plain request by ID", bodies[0])
+			}
+			if got := bodies[1]; got.ID != c.want.ID || got.Version != c.want.Version || got.ExpectSHA256 != c.want.ExpectSHA256 || got.AllowUnverified != c.want.AllowUnverified {
+				t.Errorf("retry = %+v, want %+v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestGateOfATrustedKeysRegistryDoesNotSayTheKeyIsUntrusted(t *testing.T) {
+	for name, c := range map[string]struct {
+		gate      packages.Gate
+		want, not string
+	}{
+		"trusted key, entry not vouched for": {packages.Gate{SignedBy: "acme"}, "signed by the key acme, which this core trusts, but does not vouch for this package", "does not trust"},
+		"untrusted key":                      {packages.Gate{KeyID: "k1abc"}, "Signed by the key k1abc, which this core does not trust", "does not vouch"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := c.gate
+			g.ID, g.Version, g.Tier, g.Notice = "acme/themes", "1.0.0", packages.TierUnverified, packages.UnverifiedNotice
+			g.Source = packages.Source{Kind: packages.SourceRegistry, Registry: "home"}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusConflict)
+				json.NewEncoder(w).Encode(management.GateReply{Error: map[string]string{"code": "unverified", "message": "unverified"}, Gate: g})
+			}))
+			defer srv.Close()
+			env := func(k string) string {
+				return map[string]string{"PLUXY_URL": srv.URL, "PLUXY_MANAGEMENT_KEY": "k"}[k]
+			}
+			var out, errOut bytes.Buffer
+			if code := runCLIWithInput([]string{"ext", "install", "acme/themes"}, strings.NewReader(""), &out, &errOut, env, false); code == 0 {
+				t.Fatalf("an unconsented install exited 0: stdout %q stderr %q", out.String(), errOut.String())
+			}
+			if !strings.Contains(errOut.String(), c.want) || strings.Contains(errOut.String(), c.not) {
+				t.Errorf("stderr = %q, want it to say %q and not %q", errOut.String(), c.want, c.not)
+			}
+		})
 	}
 }

@@ -34,6 +34,7 @@ type limits struct {
 type fetched struct {
 	size   int64
 	sha256 string
+	url    string
 }
 
 func fetchTo(ctx context.Context, client *http.Client, loc string, l limits, w io.Writer) (fetched, error) {
@@ -53,7 +54,7 @@ func fetchTo(ctx context.Context, client *http.Client, loc string, l limits, w i
 		}
 		return err
 	}
-	body, err := open(ctx, client, loc, l.max)
+	body, final, err := open(ctx, client, loc, l.max)
 	if err != nil {
 		return fetched{}, limited(err)
 	}
@@ -66,7 +67,7 @@ func fetchTo(ctx context.Context, client *http.Client, loc string, l limits, w i
 	if n > l.max {
 		return fetched{}, tooLarge{loc: loc, max: l.max}
 	}
-	return fetched{size: n, sha256: hex.EncodeToString(h.Sum(nil))}, nil
+	return fetched{size: n, sha256: hex.EncodeToString(h.Sum(nil)), url: final}, nil
 }
 
 type tooLarge struct {
@@ -105,20 +106,20 @@ func sizeText(n int64) string {
 	return fmt.Sprintf("%d bytes", n)
 }
 
-func open(ctx context.Context, client *http.Client, loc string, limit int64) (io.ReadCloser, error) {
+func open(ctx context.Context, client *http.Client, loc string, limit int64) (io.ReadCloser, string, error) {
 	if !isHTTPS(loc) {
 		f, err := os.Open(loc)
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("%w: %w: %v", ErrFetch, errMissing, err)
+			return nil, "", fmt.Errorf("%w: %w: %v", ErrFetch, errMissing, err)
 		}
 		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrFetch, err)
+			return nil, "", fmt.Errorf("%w: %v", ErrFetch, err)
 		}
-		return f, nil
+		return f, loc, nil
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, loc, nil)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s is not a valid URL", ErrFetch, RedactURL(loc))
+		return nil, "", fmt.Errorf("%w: %s is not a valid URL", ErrFetch, RedactURL(loc))
 	}
 	req.Header.Set("Accept-Encoding", "identity")
 	if client.CheckRedirect == nil {
@@ -128,21 +129,21 @@ func open(ctx context.Context, client *http.Client, loc string, limit int64) (io
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("%w: GET %s: %v", ErrFetch, RedactURL(loc), withoutURLAndQuery(err))
+		return nil, "", fmt.Errorf("%w: GET %s: %v", ErrFetch, RedactURL(loc), withoutURLAndQuery(err))
 	}
 	if resp.StatusCode == http.StatusNotFound {
 		resp.Body.Close()
-		return nil, fmt.Errorf("%w: %w: GET %s: %s", ErrFetch, errMissing, RedactURL(loc), resp.Status)
+		return nil, "", fmt.Errorf("%w: %w: GET %s: %s", ErrFetch, errMissing, RedactURL(loc), resp.Status)
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
-		return nil, fmt.Errorf("%w: GET %s: %s", ErrFetch, RedactURL(loc), resp.Status)
+		return nil, "", fmt.Errorf("%w: GET %s: %s", ErrFetch, RedactURL(loc), resp.Status)
 	}
 	if resp.ContentLength > limit {
 		resp.Body.Close()
-		return nil, tooLarge{loc: loc, max: limit}
+		return nil, "", tooLarge{loc: loc, max: limit}
 	}
-	return resp.Body, nil
+	return resp.Body, resp.Request.URL.String(), nil
 }
 
 func withoutURLAndQuery(err error) error {

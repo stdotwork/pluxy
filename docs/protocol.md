@@ -227,7 +227,8 @@ index. Unknown fields are ignored, so later versions of the format can add optio
 ### Signed indexes
 
 A registry vouches for its index by signing it. The signature is `index.json.sig` beside the index
-(the index's URL or path with `.sig` added), an Ed25519 signature of the index's exact bytes, so the
+(the index's URL or path with `.sig` added; after an HTTPS redirect, beside the URL the index came from,
+which relative archive URLs are resolved against too), an Ed25519 signature of the index's exact bytes, so the
 digests inside it vouch for every archive too. `pluxy-pack -keygen <path>` makes a key pair, and
 `pluxy-pack -out <dir> -sign-key <path>.key` (or `pluxy-pack -sign <index.json> -sign-key
 <path>.key` for an index edited by hand) writes `key_id` and the signature.
@@ -270,7 +271,7 @@ it was installed ([architecture.md](architecture.md)).
 
 ### Revocation
 
-When core reads an index (listing registries, or installing from it), it disables each installed
+Whenever core reads an index (listing registries, or looking through them to install), it disables each installed
 package whose ID and version the index's `revoked` lists, records the reason on the package, and
 logs it. A revocation in an index signed by a key core trusts applies to every installed copy of
 that ID and version, wherever it came from; one in any other index applies only to copies installed
