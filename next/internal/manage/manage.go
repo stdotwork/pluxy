@@ -30,6 +30,8 @@ type Core interface {
 	RefreshModels(ctx context.Context, account string) (management.RefreshModelsReply, bool)
 	Events() *events.Bus
 	Notifications() []management.Notification
+	Commands() []management.Command
+	RunCommand(ctx context.Context, req management.CommandRunRequest) (CommandRun, *CommandError)
 }
 
 func Register(m *server.Management, c Core) {
@@ -111,6 +113,12 @@ func Register(m *server.Management, c Core) {
 	})
 	m.Handle("GET /routing/strategies", func(w http.ResponseWriter, r *http.Request) {
 		WriteJSON(w, http.StatusOK, c.Strategies())
+	})
+	m.Handle("GET /extensions/commands", func(w http.ResponseWriter, r *http.Request) {
+		WriteJSON(w, http.StatusOK, management.CommandsReply{Commands: c.Commands()})
+	})
+	m.Handle("POST /extensions/commands/run", func(w http.ResponseWriter, r *http.Request) {
+		serveCommandRun(w, r, c)
 	})
 	m.Handle("POST /models/refresh", func(w http.ResponseWriter, r *http.Request) {
 		var req management.RefreshModelsRequest

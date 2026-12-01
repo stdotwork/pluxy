@@ -47,18 +47,19 @@ const (
 )
 
 type command struct {
-	words    string
-	args     []string
-	optional bool
-	more     bool
-	routes   []string
-	summary  string
-	readOnly bool
-	local    bool
-	noCore   bool
-	alone    bool
-	flags    func(fs *flag.FlagSet, o *opts)
-	run      func(x *invocation) error
+	words         string
+	args          []string
+	optional      bool
+	more          bool
+	routes        []string
+	summary       string
+	readOnly      bool
+	local         bool
+	noCore        bool
+	alone         bool
+	flags         func(fs *flag.FlagSet, o *opts)
+	verbatimAfter int
+	run           func(x *invocation) error
 }
 
 type opts struct {
@@ -424,13 +425,15 @@ var commands = []command{
 		},
 		run: runExtSearch},
 	{words: "ext new", args: []string{"folder"}, alone: true,
-		summary: "write a new package into an empty folder, ready for ext dev: a provider, a hook or a router (Go programs on pluxy's SDK), a theme or rules",
+		summary: "write a new package into an empty folder, ready for ext dev: a provider, a hook, a router or a command (Go programs on pluxy's SDK), a theme or rules",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.kind, "kind", "", "what the package adds: "+strings.Join(newKindNames(), ", "))
 			fs.StringVar(&o.id, "id", "", "the package's ID, publisher/name (default: local/ and the folder's name)")
-			fs.StringVar(&o.sdk, "sdk", "", "pluxy's next folder, for a provider, hook or router to build against instead of this build's commit")
+			fs.StringVar(&o.sdk, "sdk", "", "pluxy's next folder, for a provider, hook, router or command to build against instead of this build's commit")
 		},
 		run: runExtNew},
+	extCommandsCommand,
+	extRunCommand,
 	{words: "ext dev", args: []string{"folder"}, routes: []string{"POST /packages", "GET /events", "GET /packages", "DELETE /packages/{publisher}/{name}"},
 		summary: "try a package folder in the core on this machine and reload it on each save: builds it first when it has a go.mod, shows its log lines, and removes it on Ctrl-C",
 		run:     runExtDev},
@@ -1535,9 +1538,12 @@ func help(w io.Writer, prefix string) {
 	tw.Flush()
 }
 
-func runHelp(args []string, stdout, stderr io.Writer) int {
+func runHelp(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
 	if len(args) == 0 {
 		help(stdout, "")
+		extensionHelp(ctx, stdout, getenv)
 		return exitOK
 	}
 	if len(args) == 1 && args[0] == "serve" {
@@ -1559,7 +1565,18 @@ func runHelp(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if !matched {
-		fmt.Fprintf(stderr, "pluxy: no command %q. See pluxy help.\n", prefix)
+		var why string
+		if len(args) == 1 {
+			var found bool
+			if found, why = extensionCommandHelp(ctx, args[0], stdout, getenv); found {
+				return exitOK
+			}
+		}
+		if why != "" {
+			fmt.Fprintf(stderr, "pluxy: no command %q. See pluxy help. (Extension commands could not be listed: %s.)\n", prefix, stderrShows(stderr)(why))
+		} else {
+			fmt.Fprintf(stderr, "pluxy: no command %q. See pluxy help.\n", prefix)
+		}
 		return exitUsage
 	}
 	help(stdout, prefix)
@@ -1584,7 +1601,7 @@ func runCLI(args []string, stdout, stderr io.Writer, getenv func(string) string)
 
 func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string, tty bool) int {
 	if args[0] == "help" {
-		return runHelp(args[1:], stdout, stderr)
+		return runHelp(args[1:], stdout, stderr, getenv)
 	}
 	cmd, rest := find(args)
 	if cmd == nil {
@@ -1605,8 +1622,7 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 			fmt.Fprintf(stderr, "pluxy: %s takes no subcommand %q\n", args[0], args[1])
 			help(stderr, "")
 		} else {
-			fmt.Fprintf(stderr, "pluxy: unknown command %q\n", args[0])
-			help(stderr, "")
+			return runExtensionName(args, stdout, stderr, getenv)
 		}
 		return exitUsage
 	}
@@ -1665,6 +1681,11 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 		}
 		pos = append(pos, fs.Arg(0))
 		rest = fs.Args()[1:]
+		if len(pos) == cmd.verbatimAfter {
+			pos = append(pos, rest...)
+			*jsonOut = *jsonOut || wantsJSON(rest)
+			break
+		}
 	}
 	if len(pos) != len(cmd.args) && !(cmd.more && len(pos) > len(cmd.args)) && !(cmd.optional && len(pos) == len(cmd.args)-1) {
 		if *jsonOut {
@@ -1705,6 +1726,10 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 	if err == nil {
 		return exitOK
 	}
+	var status exitStatus
+	if errors.As(err, &status) {
+		return int(status)
+	}
 	err = nameMissingAccount(cmd, pos, err)
 	printCLIError(stderr, *jsonOut, cmd, pos, t, err)
 	return exitCode(err, cmd.changesNothing())
@@ -1742,6 +1767,10 @@ func printCLIError(stderr io.Writer, asJSON bool, cmd *command, pos []string, t 
 }
 
 func formatHumanError(cmd *command, pos []string, t target, err error) string {
+	var own interface{ humanText() string }
+	if errors.As(err, &own) {
+		return own.humanText()
+	}
 	targetURL, configPath := t.url, t.config
 	inConfig := t.urlFrom == fromConfig || t.keyFrom == fromConfig
 	var unreach *management.UnreachableError
@@ -1807,7 +1836,13 @@ func printError(stderr io.Writer, asJSON bool, err error) {
 	var ue usageError
 	var nfe notFoundError
 	var we waitingError
+	var cf commandFailed
+	var refused extensionRefusal
 	switch {
+	case errors.As(err, &cf):
+		code, msg = cf.detail.Code, cf.detail.Message
+	case errors.As(err, &refused):
+		code = refused.code
 	case errors.As(err, &ae):
 		code, msg = ae.Code, ae.Message
 	case errors.As(err, &ue):
@@ -1841,9 +1876,10 @@ func exitCode(err error, readOnly bool) int {
 	var we waitingError
 	var sde serviceDownError
 	var oce *service.OtherConfigError
+	var refused extensionRefusal
 	var ae *management.APIError
 	switch {
-	case errors.As(err, &ue):
+	case errors.As(err, &ue), errors.As(err, &refused):
 		return exitUsage
 	case errors.As(err, &nfe):
 		return exitNotFound
@@ -1851,6 +1887,8 @@ func exitCode(err error, readOnly bool) int {
 		return exitWaiting
 	case management.IsUnreachable(err), errors.As(err, &sde):
 		return exitUnreachable
+	case errors.As(err, new(noLookup)):
+		return exitUsage
 	case errors.As(err, &oce), errors.As(err, new(consentError)):
 		return exitChange
 	case errors.As(err, &ae):

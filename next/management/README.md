@@ -8,6 +8,7 @@ for it. Core's handlers write these types and the clients read them, so the two 
   `APIError` values.
 - `events.go`: the event stream's types (`Event`, `PackageChanged`) and the event names.
 - `eventsclient.go`: `Client.Events`, which follows `GET /events` and hands each event to a function.
+- `commandsclient.go`: `Client.Commands`, which lists the commands of the packages that are turned on, and `Client.RunCommand`, which runs one and hands each line of its output to a function.
 
 The API is described in [`docs/management-api.md`](../../docs/management-api.md) and the commands that use it in [`docs/cli.md`](../../docs/cli.md).
 
