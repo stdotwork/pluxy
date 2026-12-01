@@ -230,7 +230,8 @@ pluxy ext install ./key-stop
 pluxy status
 ```
 
-From then on, a request whose text holds a PEM private key is refused with status 400 and the
+A package from a folder is unverified, so `pluxy ext install` asks `Install it? [y/N]` first; answer
+`y`. From then on, a request whose text holds a PEM private key is refused with status 400 and the
 message `Private key stop refused this request: the request holds a private key; remove it and send
 again`, in every client format, before it reaches any account, and the reply names the package in
 its `X-Pluxy-Refused-By` header. Every upstream request carries `X-Acme-Client: pluxy`.
@@ -322,7 +323,8 @@ pluxy ext install .
 pluxy status
 ```
 
-From then on, a request whose last message holds `db.prod.acme.internal` is refused with status 403
+A package from a folder is unverified, so `pluxy ext install` asks `Install it? [y/N]` first; answer
+`y`. From then on, a request whose last message holds `db.prod.acme.internal` is refused with status 403
 and the message `Production stop refused this request: this request names the production database;
 use staging`, in every client format, before it reaches any account; the reply names the package in
 its `X-Pluxy-Refused-By` header. Core keeps the program running while the package is
