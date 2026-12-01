@@ -65,7 +65,7 @@ func (e *Extension) Models(ctx context.Context, account protocol.Account) (*prot
 	return nil, &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("extension %s replied %q to a models call", e.manifest.ID, redact.String(r.Type))}
 }
 
-func redactModel(r *protocol.Redactor, m protocol.Model) protocol.Model {
+func redactModel(r *liveRedactor, m protocol.Model) protocol.Model {
 	for _, s := range []*string{&m.ID, &m.Name, &m.DisplayName, &m.Description, &m.Version, &m.OwnedBy} {
 		*s = r.String(*s)
 	}
