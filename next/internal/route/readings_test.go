@@ -126,3 +126,36 @@ func TestAnAccountWhoseSettingsChangedIsReadAgainAtOnce(t *testing.T) {
 	h.r.Refresh(context.Background())
 	wantOrder(t, planOrder(h, "m"), "a", "b")
 }
+
+func TestAReadingLeavesALongRateLimit(t *testing.T) {
+	h := newHarness(t, Config{}, accts("a", "b")...)
+	h.on("a", rateLimited(time.Hour))
+	h.runOK("m")
+	h.now = h.now.Add(time.Second)
+	h.r.state.NoteQuota("a", room(h.now), h.now, h.now)
+	if got := h.healthOf("a"); got.State != HealthCooling {
+		t.Fatalf("a after a usage reading with room = %+v, want still rate limited: a usage window says nothing of a rate limit", got)
+	}
+}
+
+func TestAReadingWithNoWindowForTheBlockLeavesIt(t *testing.T) {
+	h := newHarness(t, Config{}, accts("a", "b")...)
+	h.on("a", quotaOut(3*time.Hour))
+	h.runOK("m")
+	h.now = h.now.Add(time.Second)
+	credits := &protocol.Quota{Limits: []protocol.QuotaLimit{{ID: "credits", Remaining: pct(0), Unit: "credits"}}}
+	h.r.state.NoteQuota("a", credits, h.now, h.now)
+	if got := h.healthOf("a"); got.State != HealthExhausted {
+		t.Fatalf("a after a reading with no usage window = %+v, want still exhausted", got)
+	}
+	h.now = h.now.Add(defaultCheckEvery)
+	rd := &fakeReadings{read: func(string) (*protocol.Quota, *llm.Error) { return credits, nil }}
+	h.r.UseReadings(rd)
+	h.r.Check(context.Background())
+	if len(rd.calls) != 1 {
+		t.Fatalf("readings = %v, want a's check", rd.calls)
+	}
+	if got := h.healthOf("a"); got.State != HealthExhausted {
+		t.Fatalf("a after a check whose reading has no usage window = %+v, want still exhausted", got)
+	}
+}

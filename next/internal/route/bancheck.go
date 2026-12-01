@@ -54,14 +54,20 @@ func (s *State) autoUnban(id string, ban banState, how string, now time.Time) {
 	log.Printf("routing: account %q is back: %s", id, how)
 }
 
-func (s *State) wantBanCheck(id string, now time.Time) {
+func (s *State) heldByBan(id string, now time.Time) bool {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	ban, ok := s.bans[id]
-	due := ok && !ban.pass && !ban.check.IsZero() && !ban.check.After(now)
-	s.mu.Unlock()
-	if due {
-		s.want(id, now)
+	switch {
+	case !ok || ban.pass:
+		return false
+	case ban.check.IsZero() || ban.check.After(now):
+		return true
 	}
+	ban.pass = true
+	s.bans[id] = ban
+	s.notify()
+	return false
 }
 
 func (s *State) dueBans(now time.Time, routes map[string]bool) map[string]uint64 {
