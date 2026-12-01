@@ -1156,7 +1156,7 @@ func installPackages(ctx context.Context, base, key, nextRoot string, folders []
 				Error string `json:"error"`
 			} `json:"package"`
 		}
-		body := map[string]any{"source": map[string]any{"kind": "folder", "path": dir}, "enable": true, "replace": true}
+		body := map[string]any{"source": map[string]any{"kind": "folder", "path": dir}, "enable": true, "replace": true, "allow_unverified": true}
 		if err := manageCall(ctx, base, key, http.MethodPost, "/packages", body, &reply); err != nil {
 			remove()
 			return nil, fmt.Errorf("installing %s: %w", f, err)

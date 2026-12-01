@@ -30,7 +30,7 @@ func rulesFolder(t *testing.T, rules ...any) string {
 func fetchFolder(t *testing.T, dir string) (*Staged, string, error) {
 	t.Helper()
 	in, root := installer(t, "")
-	s, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceFolder, Path: dir}})
+	s, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceFolder, Path: dir}})
 	return s, root, err
 }
 
@@ -85,7 +85,7 @@ func rulesRegistry(t *testing.T, arc []byte, kinds ...string) string {
 func TestFetchRulesOnlyPackageFromARegistry(t *testing.T) {
 	arc := archive(t, []entry{{name: "pluxy-extension.json", body: rulesManifest(maskDecl("mask-key"))}})
 	in, root := installer(t, rulesRegistry(t, arc, KindRules))
-	s, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceRegistry, ID: "test/ext"}})
+	s, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceRegistry, ID: "test/ext"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestFetchRulesAndThemesTogetherFromARegistry(t *testing.T) {
 	b, _ := json.Marshal(m)
 	arc := archive(t, []entry{{name: "pluxy-extension.json", body: string(b)}, {name: "themes/a.json", body: `{}`}})
 	in, _ := installer(t, rulesRegistry(t, arc, KindTheme, KindRules))
-	s, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceRegistry, ID: "test/ext"}})
+	s, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceRegistry, ID: "test/ext"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestFetchRulesAndThemesTogetherFromARegistry(t *testing.T) {
 func TestFetchRefusesRulesListedWithAProviderKind(t *testing.T) {
 	arc := archive(t, []entry{{name: "pluxy-extension.json", body: rulesManifest(maskDecl("mask-key"))}})
 	in, _ := installer(t, rulesRegistry(t, arc, KindProvider, KindRules))
-	_, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceRegistry, ID: "test/ext"}})
+	_, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceRegistry, ID: "test/ext"}})
 	if !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "app-only package") {
 		t.Fatalf("error = %v", err)
 	}
@@ -127,7 +127,7 @@ func TestFetchRefusesARegistryRulesPackageWhoseRuleFailsTheInstallFilter(t *test
 	slow := map[string]any{"id": "slowpoke", "phase": "reply", "match": slowRuleMatch, "replace": "[x]", "on_error": "pass"}
 	arc := archive(t, []entry{{name: "pluxy-extension.json", body: rulesManifest(slow)}})
 	in, root := installer(t, rulesRegistry(t, arc, KindRules))
-	s, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceRegistry, ID: "test/ext"}})
+	s, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceRegistry, ID: "test/ext"}})
 	if err == nil {
 		s.Discard()
 		t.Fatal("installed")
