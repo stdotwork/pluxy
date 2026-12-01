@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log"
@@ -118,7 +119,7 @@ func (c *Core) ignite(ctx context.Context, a route.Account, f ignite.Fire) (stri
 	}
 	if s.Usage != nil || c.events.Listening() {
 		ev := usage.Event{Timestamp: start.UTC(), Endpoint: IgnitionEndpoint, Model: model, ServedModel: res.Served,
-			Provider: a.Extension, Account: a.ID, Attempts: 1, LatencyMS: res.LatencyMS, Tokens: usage.TokensOf(res.Usage)}
+			Provider: a.Extension, Account: a.ID, AccountName: cmp.Or(a.Name, a.ID), Attempts: 1, LatencyMS: res.LatencyMS, Tokens: usage.TokensOf(res.Usage)}
 		if res.Served == model {
 			ev.ServedModel = ""
 		}

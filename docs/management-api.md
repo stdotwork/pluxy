@@ -925,7 +925,7 @@ in whole UTC hours, so a `since` or `until` inside an hour on a closed day count
 
 An event holds `seq`, the trace `id`, `timestamp`, `endpoint`, `stream`, the requested `model`, the
 account's `upstream_model` when it differs, the `served_model` the upstream reply names, `provider`,
-`account` and `account_name` (the account's `name` when the request ran; an older record without it gets the account's `name` now), `key_id` and `label`, `client_ip`, `failed`, `status`, `error_code`, `latency_ms` and
+`account` and `account_name` (the account's `name` when the request ran; an older record without it gets the account's `name` now, when the account still exists), `key_id` and `label`, `client_ip`, `failed`, `status`, `error_code`, `latency_ms` and
 `tokens`. A request a package sent with the `generate` host call ([protocol.md](protocol.md#host-calls))
 has `endpoint` `package` and names the package in `package`. It may also hold `chain_step`, `attempts` (how many accounts the request went to), `tried`
 and `left_out`. `tried` lists each attempt in order (`account` public ID, `provider`, `model`,

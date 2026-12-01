@@ -37,7 +37,7 @@ const n = (v: number | undefined) => (v ?? 0).toLocaleString();
 
 export function RequestPane(props: {
   event: UsageEvent;
-  name: (account: string) => string;
+  name: (account: string, stored?: string) => string;
   idOf: (account: string) => string;
   editable: (account: string) => boolean;
   keys?: ClientKey[];
@@ -51,7 +51,7 @@ export function RequestPane(props: {
   const took = timeTaken(e.latency_ms);
   const decision = decisionOf(e, name, took);
   const model = p.text(e.model);
-  const account = e.account ? name(e.account) : undefined;
+  const account = e.account ? name(e.account, e.account_name) : undefined;
   const key = keyName(e.key_id, props.keys, e.label, p.id);
   const tokens = e.tokens ?? {};
   const tried = e.tried ?? [];
@@ -218,7 +218,7 @@ export function RequestPane(props: {
             data-variant="quiet"
             href={accountHref(props.idOf(e.account))}
           >
-            <span class="btn-label">{t("openAccount", { account: name(e.account) })}</span>
+            <span class="btn-label">{t("openAccount", { account: name(e.account, e.account_name) })}</span>
           </a>
         </p>
       )}

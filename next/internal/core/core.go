@@ -925,7 +925,7 @@ func (c *Core) routed(s *snapshot) []route.Account {
 		}
 		if slices.ContainsFunc(all, func(x route.Account) bool { return x.ID == r.ID }) {
 			if held == "" {
-				log.Printf("account %q is both in the config and added by login; using the config's", r.ID)
+				log.Printf("account %s is both in the config and added by login; using the config's", route.LogName(r.ID, r.Name()))
 			}
 			continue
 		}

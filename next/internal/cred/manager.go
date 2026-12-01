@@ -153,7 +153,7 @@ func (m *Manager) Close() {
 	m.wg.Wait()
 	for _, id := range m.store.Unsaved() {
 		if err := m.store.Flush(id); err != nil {
-			log.Printf("error: credentials: account %q: saving its renewed credential failed again as core stops, so it may need a new login: %v", id, err)
+			log.Printf("error: credentials: account %s: saving its renewed credential failed again as core stops, so it may need a new login: %v", m.logName(id), err)
 		}
 	}
 	m.store.Close()
@@ -172,6 +172,13 @@ func (m *Manager) Accounts() []route.Account {
 }
 
 func (m *Manager) Records() []Record { return m.store.List() }
+
+func (m *Manager) logName(id string) string {
+	if r, ok := m.store.Get(id); ok {
+		return route.LogName(id, r.Name())
+	}
+	return route.LogName(id, "")
+}
 
 func (m *Manager) Record(id string) (Record, bool) { return m.store.Get(id) }
 
@@ -471,13 +478,13 @@ func (m *Manager) apply(cur Record, cred *protocol.Credential, perr *llm.Error) 
 		var unsaved *UnsavedError
 		switch {
 		case errors.Is(err, ErrNotFound):
-			log.Printf("credentials: account %q: refused a renewed credential: the account was removed while it was being renewed", cur.ID)
+			log.Printf("credentials: account %s: refused a renewed credential: the account was removed while it was being renewed", route.LogName(cur.ID, cur.Name()))
 			return Record{}, credentialError(llm.CodeUnavailable, "the account was removed")
 		case errors.Is(err, ErrStale):
-			log.Printf("credentials: account %q: refused a renewed credential: the account's credential was replaced while it was being renewed", cur.ID)
+			log.Printf("credentials: account %s: refused a renewed credential: the account's credential was replaced while it was being renewed", route.LogName(cur.ID, cur.Name()))
 			return next, nil
 		case errors.As(err, &unsaved):
-			log.Printf("error: credentials: account %q: saving the renewed credential failed; core uses it and tries again to save it: %v", cur.ID, unsaved.Err)
+			log.Printf("error: credentials: account %s: saving the renewed credential failed; core uses it and tries again to save it: %v", route.LogName(cur.ID, cur.Name()), unsaved.Err)
 			m.saveLater(cur.ID)
 		}
 		rn := &renewal{at: now}
@@ -497,7 +504,7 @@ func (m *Manager) apply(cur Record, cred *protocol.Credential, perr *llm.Error) 
 		case errors.Is(err, ErrStale):
 			return next, nil
 		case err != nil:
-			log.Printf("error: credentials: account %q: the provider refused the grant, and saving that failed: %v", cur.ID, err)
+			log.Printf("error: credentials: account %s: the provider refused the grant, and saving that failed: %v", route.LogName(cur.ID, cur.Name()), err)
 			m.setRenewal(cur, &renewal{at: now, until: now.Add(failedBackoff), err: perr, refused: true})
 			return cur, perr
 		}
@@ -571,13 +578,13 @@ func (m *Manager) retrySave(id string) {
 		if err == nil && !slices.Contains(m.store.Unsaved(), id) {
 			delete(m.saving, id)
 			m.mu.Unlock()
-			log.Printf("credentials: account %q: its renewed credential is saved", id)
+			log.Printf("credentials: account %s: its renewed credential is saved", m.logName(id))
 			return
 		}
 		m.mu.Unlock()
 		wait = min(2*wait, saveRetryMax)
 		if err != nil {
-			log.Printf("error: credentials: account %q: saving the renewed credential failed again (next try in %s): %v", id, llm.WholeSeconds(wait), err)
+			log.Printf("error: credentials: account %s: saving the renewed credential failed again (next try in %s): %v", m.logName(id), llm.WholeSeconds(wait), err)
 		}
 	}
 }

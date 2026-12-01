@@ -202,7 +202,7 @@ func (m *Management) view(r cred.Record) AccountView {
 	if len(a.Settings) > 0 && m.Redactor != nil {
 		s, err := m.Redactor.RedactSettings(a.Settings)
 		if err != nil {
-			log.Printf("management: account %q: its settings cannot be shown with their secrets hidden", r.ID)
+			log.Printf("management: account %s: its settings cannot be shown with their secrets hidden", route.LogName(r.ID, r.Name()))
 		} else {
 			v.Settings, v.SettingsInexact = s, inexact(s)
 		}

@@ -536,7 +536,7 @@ export function byAccount(groups: UsageGroup[], accounts: Account[]): Share[] {
     const a = accounts.find((x) => x.id === g.name || x.public_id === g.name);
     return {
       id: g.name,
-      name: a ? accountName(a) : g.name,
+      name: a ? accountName(a) : g.label?.trim() || g.name,
       requests: g.total_requests,
       failed: g.failure_count,
       extension: a?.extension ?? g.provider,
