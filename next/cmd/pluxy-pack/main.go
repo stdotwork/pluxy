@@ -27,6 +27,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/packages"
+	"github.com/stdotwork/pluxy/next/internal/uipiece"
 )
 
 const manifestFile = "pluxy-extension.json"
@@ -301,6 +302,7 @@ type extension struct {
 
 	permissions []string
 	needsCore   string
+	pieceSlots  []string
 }
 
 type manifest struct {
@@ -371,6 +373,7 @@ func readExtensions(dir string, standalone bool) ([]extension, error) {
 			ext.kinds = hm.Kinds()
 			ext.permissions = slices.Concat(hm.Permissions, hm.UIPermissions())
 			ext.needsCore = hm.Requirements().Core
+			ext.pieceSlots = pieceSlots(hm.Contributions().Pieces)
 		}
 		extensions = append(extensions, ext)
 	}
@@ -618,11 +621,23 @@ func (e extension) registryTier(signed bool) string {
 	return packages.TierVerified
 }
 
-func (e extension) suggest() []string {
-	if !e.standalone && slices.Contains(picks, e.manifest.ID) {
-		return []string{packages.SuggestSetup}
+func pieceSlots(decls []uipiece.Decl) []string {
+	var slots []string
+	for _, d := range decls {
+		if d.Slot != uipiece.SlotExtensionDetail && !slices.Contains(slots, d.Slot) {
+			slots = append(slots, d.Slot)
+		}
 	}
-	return nil
+	slices.Sort(slots)
+	return slots
+}
+
+func (e extension) suggest() []string {
+	suggest := slices.Clone(e.pieceSlots)
+	if !e.standalone && slices.Contains(picks, e.manifest.ID) {
+		suggest = append(suggest, packages.SuggestSetup)
+	}
+	return suggest
 }
 
 func (e extension) requires() *packages.Requires {

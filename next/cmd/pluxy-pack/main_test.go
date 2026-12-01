@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -104,6 +105,39 @@ func TestPackSuggestsSetupForPicks(t *testing.T) {
 	}
 	if p := ix.Packages["fake/current"]; p.Tier != "verified" || len(p.Suggest) != 0 {
 		t.Errorf("a package that is not a pick: %+v", p)
+	}
+}
+
+func TestPackSuggestsAPackageWhereItsPiecesGo(t *testing.T) {
+	root := fakeModule(t)
+	piece := func(slot, id string) map[string]any {
+		return map[string]any{"slot": slot, "id": id, "title": "A piece", "shape": "stat", "source": "counter", "counter": "rule_matches"}
+	}
+	for dir, id := range map[string]string{"guard": "fake/guard", "codex": "pluxy/codex"} {
+		m, err := json.Marshal(map[string]any{"manifest_version": 2, "id": id, "version": "0.1.0", "title": "Guard", "summary": "Hides keys.",
+			"contributes": map[string]any{
+				"rules":  []any{map[string]any{"id": "mask", "phase": "request", "match": "sk-[a-z]{20}", "replace": "[x]", "on_error": "pass"}},
+				"pieces": []any{piece("usage.chart", "a"), piece("home.card", "b"), piece("extension.detail", "c"), piece("home.card", "d")},
+			}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(root, "extensions", dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "extensions", dir, manifestFile), m, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ix, _, err := packed(t, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := ix.Packages["fake/guard"].Suggest, []string{"home.card", "usage.chart"}; !slices.Equal(got, want) {
+		t.Errorf("a package with pieces suggests %q, want %q", got, want)
+	}
+	if got, want := ix.Packages["pluxy/codex"].Suggest, []string{"home.card", "usage.chart", "setup"}; !slices.Equal(got, want) {
+		t.Errorf("a pick with pieces suggests %q, want %q", got, want)
 	}
 }
 

@@ -102,7 +102,7 @@ const (
 
 const AnyPlatform = "any"
 
-var dataKinds = []string{KindTheme, KindRules}
+var dataKinds = []string{KindTheme, KindRules, host.KindPiece}
 
 func (p Package) kinds() []string {
 	if len(p.Kinds) > 0 {
@@ -130,7 +130,10 @@ const (
 	maxSummary = 300
 )
 
-var wordPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+var (
+	wordPattern    = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+	suggestPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}(\.[a-z][a-z0-9-]{0,31})?$`)
+)
 
 func describedText(s string, max int) bool {
 	if !utf8.ValidString(s) || utf8.RuneCountInString(s) > max {
@@ -201,11 +204,16 @@ func (ix *Index) validate() error {
 				return fmt.Errorf("package %s: %s %q is not a lower-case word", id, name, w)
 			}
 		}
-		for name, words := range map[string][]string{"kinds": p.Kinds, "suggest": p.Suggest, "categories": p.Categories} {
+		for name, words := range map[string][]string{"kinds": p.Kinds, "categories": p.Categories} {
 			for _, k := range words {
 				if !wordPattern.MatchString(k) {
 					return fmt.Errorf("package %s: %s holds %q, which is not a lower-case word", id, name, k)
 				}
+			}
+		}
+		for _, k := range p.Suggest {
+			if !suggestPattern.MatchString(k) {
+				return fmt.Errorf("package %s: suggest holds %q, which is not a place to suggest it: %s or a slot such as home.card", id, k, SuggestSetup)
 			}
 		}
 		for _, perm := range p.Permissions {
