@@ -22,7 +22,7 @@ const (
 
 type trace struct {
 	id                      string
-	account                 string
+	account, name           string
 	public, provider, model string
 	attempts                int
 	failed                  bool
@@ -49,7 +49,7 @@ func traceOf(r *http.Request) *trace {
 }
 
 func (t *trace) attempt(a route.Attempt) {
-	t.account, t.public, t.provider, t.model = a.Account, a.Public, a.Extension, a.Model
+	t.account, t.name, t.public, t.provider, t.model = a.Account, a.Name, a.Public, a.Extension, a.Model
 	t.attempts++
 	t.running.attempt(a)
 }
@@ -86,6 +86,9 @@ func logPrefix(r *http.Request) string {
 		p += " [trace " + t.id
 		if t.account != "" {
 			p += " account " + logField(t.account)
+			if t.name != "" && t.name != t.account {
+				p += " " + strconv.Quote(logField(t.name))
+			}
 		}
 		p += "]"
 	}
