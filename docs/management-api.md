@@ -93,7 +93,8 @@ keys block all of them.
   | 504 | `unavailable` | The service account login in `POST /vertex/import` did not finish in time |
 
 - **Secrets.** No reply holds a credential, a client key or the management key, except the reply
-  that creates a client key and the replies that create a management key. Account IDs and labels are
+  that creates a client key, `POST /client-keys/{id}/reveal`, and the replies that create a
+  management key. Account IDs and labels are
   shown.
 - **Changes are whole.** A call that changes the config is applied completely or not at all, through
   the same steps as a config reload; requests already running finish on what they started with. See

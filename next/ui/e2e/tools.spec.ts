@@ -152,7 +152,7 @@ test("Make key puts a real key in the text and names it for the tool; Close take
   expect(status.status).toBe(200);
   await expect(keys(page)).toContainText("Keys (2)");
   await expect(keyRow(page, "Claude Code")).toBeVisible();
-  await expect(keys(page)).toContainText("Copy this key now. pluxy shows it only this once.");
+  await expect(keys(page)).toContainText("Copy this key into your tool's settings.");
   expect(
     await page.evaluate((secret) => !JSON.stringify([localStorage, sessionStorage]).includes(secret), key),
   ).toBe(true);
@@ -171,6 +171,13 @@ test("Make key puts a real key in the text and names it for the tool; Close take
   expect(
     (await fetch(`${core.base}/v1/models`, { headers: { Authorization: `Bearer ${key}` } })).status,
   ).toBe(200);
+  const shown = keyRow(page, "Claude Code");
+  await openKeyMenu(shown);
+  await shown.getByRole("menuitem", { name: "Show key", exact: true }).click();
+  await expect(value).toHaveText(key);
+  await expect(keys(page).locator('[data-part="key-notice"]')).toBeFocused();
+  await keys(page).getByRole("button", { name: "Close", exact: true }).click();
+  await expect(value).toHaveCount(0);
   await claude.getByRole("button", { name: "Make another key", exact: true }).click();
   await expect(keys(page).locator('[data-part="key-value"]')).toBeVisible();
   await page.goto(`${core.base}/panel/#/status`);
@@ -304,6 +311,8 @@ test("key row menu supports Arrow keys, closes when focus leaves, and Cancel ret
 
   await trigger.focus();
   await page.keyboard.press("Enter");
+  await expect(row.getByRole("menuitem", { name: "Show key", exact: true })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
   await expect(row.getByRole("menuitem", { name: "Rename", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(row.getByRole("menuitem", { name: "Delete", exact: true })).toBeFocused();
@@ -314,7 +323,7 @@ test("key row menu supports Arrow keys, closes when focus leaves, and Cancel ret
   await expect(trigger).toBeFocused();
 
   await page.keyboard.press("ArrowDown");
-  await expect(row.getByRole("menuitem", { name: "Rename", exact: true })).toBeFocused();
+  await expect(row.getByRole("menuitem", { name: "Show key", exact: true })).toBeFocused();
   await page.keyboard.press("Escape");
   await page.keyboard.press("ArrowUp");
   await expect(row.getByRole("menuitem", { name: "Delete", exact: true })).toBeFocused();
@@ -323,6 +332,7 @@ test("key row menu supports Arrow keys, closes when focus leaves, and Cancel ret
   await expect(row.getByRole("menu")).toHaveCount(0);
 
   await trigger.focus();
+  await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect(row.getByLabel("Name", { exact: true })).toBeFocused();
