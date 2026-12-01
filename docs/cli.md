@@ -477,12 +477,20 @@ It needs no core. `--kind` says what the package adds:
   a pluxy checkout instead (without `--sdk` it then refuses, exit 2). It then runs `go mod tidy`; when
   that fails, it says why and how to go on, and the files stay.
 - `theme`: a package with one theme, `themes/<name>.json`, that installs as it is.
+- `hook`: a Go module like `provider`'s (the same `go.mod`, `--sdk` and `go mod tidy`), with
+  `pluxy-extension.json` (one `request` `gate` hook, `blocked-word`, that asks only for the last message,
+  with `budget_ms` 100 and `on_error` `pass`), `main.go` (its handler, which refuses a request whose
+  last message holds the word `stopword` with status 403 and lets any other through) and `main_test.go`
+  (pluxy's conformance kit and the handler's own tests; `go test` runs them).
+- `rules`: a package with no program, only `pluxy-extension.json`, holding one `request` rule that
+  refuses a request holding a PEM private key and installs as it is. Add or change rules in
+  `contributes.rules`; `pluxy ext dev` reinstalls the package on each save.
 
 | Flag | What it does |
 | --- | --- |
 | `--id <value>` | the package's ID, publisher/name (default: `local/` and the folder's name, in lower case) |
-| `--kind <value>` | what the package adds: `provider` or `theme` |
-| `--sdk <value>` | pluxy's `next` folder, for a provider to build against instead of this build's commit |
+| `--kind <value>` | what the package adds: `provider`, `theme`, `rules` or `hook` |
+| `--sdk <value>` | pluxy's `next` folder, for a provider or hook to build against instead of this build's commit |
 
 ### `pluxy ext dev <folder>`
 
