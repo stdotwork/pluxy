@@ -515,6 +515,7 @@ type Setup struct {
 	ScannedAt  *time.Time  `json:"scanned_at,omitempty"`
 	Found      SetupFound  `json:"found"`
 	Picks      []SetupPick `json:"picks"`
+	Pools      []SetupPool `json:"pools"`
 	Registries int         `json:"registries"`
 
 	UpdateCheck      bool `json:"update_check"`
@@ -645,6 +646,13 @@ type SetupPick struct {
 	Installed bool   `json:"installed"`
 	Suggested bool   `json:"suggested"`
 	Because   string `json:"because,omitempty"`
+	Declined  bool   `json:"declined,omitempty"`
+}
+
+type SetupPool struct {
+	Provider string   `json:"provider"`
+	Kind     string   `json:"kind"`
+	Accounts []string `json:"accounts"`
 }
 
 type SetupApplyRequest struct {

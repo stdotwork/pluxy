@@ -27,6 +27,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/cpa"
 	"github.com/stdotwork/pluxy/next/internal/legacy"
 	"github.com/stdotwork/pluxy/next/internal/packages"
+	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
 )
@@ -59,6 +60,7 @@ type setupStateFile struct {
 	ScannedAt *time.Time                            `json:"scanned_at,omitempty"`
 	Found     management.SetupFound                 `json:"found"`
 	Imported  map[string]management.SetupLastImport `json:"imported,omitempty"`
+	Declined  []string                              `json:"declined,omitempty"`
 
 	UpdateCheckAsked bool `json:"update_check_asked,omitempty"`
 }
@@ -78,6 +80,7 @@ type setupManager struct {
 	scannedAt *time.Time
 	found     management.SetupFound
 	imported  map[string]management.SetupLastImport
+	declined  []string
 	statesFor string
 
 	updateCheckAsked bool
@@ -137,6 +140,7 @@ func (m *setupManager) load() {
 	}
 	m.found.Core = f.Found.Core
 	m.imported = f.Imported
+	m.declined = f.Declined
 	m.updateCheckAsked = f.UpdateCheckAsked
 }
 
@@ -150,6 +154,7 @@ func (m *setupManager) saveLocked() error {
 		ScannedAt: m.scannedAt,
 		Found:     m.found,
 		Imported:  m.imported,
+		Declined:  m.declined,
 
 		UpdateCheckAsked: m.updateCheckAsked,
 	}, "", "  ")
@@ -184,6 +189,33 @@ func (m *setupManager) answerUpdateCheck() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.updateCheckAsked = true
+	return m.saveLocked()
+}
+
+func (m *setupManager) declinedSet() map[string]bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make(map[string]bool, len(m.declined))
+	for _, id := range m.declined {
+		out[id] = true
+	}
+	return out
+}
+
+func (m *setupManager) recordDeclined(add, remove []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	next := slices.DeleteFunc(slices.Clone(m.declined), func(id string) bool { return slices.Contains(remove, id) })
+	for _, id := range add {
+		if !slices.Contains(next, id) {
+			next = append(next, id)
+		}
+	}
+	slices.Sort(next)
+	if slices.Equal(next, m.declined) {
+		return nil
+	}
+	m.declined = next
 	return m.saveLocked()
 }
 
@@ -369,13 +401,14 @@ func (c *Core) Setup(ctx context.Context) management.Setup {
 	}
 	c.setup.markConnect(found.Clients)
 	regs := c.Registries(ctx)
-	installed := c.cur.Load().pkgs
+	s := c.cur.Load()
 	return management.Setup{
 		FirstRun:   firstRun,
 		Scanning:   scanning,
 		ScannedAt:  scannedAt,
 		Found:      found,
-		Picks:      buildSetupPicks(regs, installed, found),
+		Picks:      buildSetupPicks(regs, s.pkgs, found, c.setup.declinedSet()),
+		Pools:      setupPools(s.Router.Accounts()),
 		Registries: len(regs),
 
 		UpdateCheck:      c.Config().Packages.UpdateCheck,
@@ -403,6 +436,9 @@ func (c *Core) StartSetupScan(ctx context.Context) management.Setup {
 }
 
 func (c *Core) ApplySetup(ctx context.Context, picks []string, allowUnverified bool) management.SetupApplyReply {
+	if len(picks) > 0 {
+		c.recordDeclinedPicks(ctx, picks)
+	}
 	results := make([]management.SetupApplyResult, 0, len(picks))
 	for _, id := range picks {
 		v, err := c.Install(ctx, InstallRequest{ID: id, Enable: true, AllowUnverified: allowUnverified})
@@ -429,6 +465,48 @@ func (c *Core) ApplySetup(ctx context.Context, picks []string, allowUnverified b
 		})
 	}
 	return management.SetupApplyReply{Results: results}
+}
+
+func (c *Core) recordDeclinedPicks(ctx context.Context, requested []string) {
+	_, _, _, found := c.setup.snapshot()
+	offered := buildSetupPicks(c.Registries(ctx), c.cur.Load().pkgs, found, c.setup.declinedSet())
+	var passedOver []string
+	if slices.ContainsFunc(offered, func(p management.SetupPick) bool {
+		return p.Kind == packages.KindProvider && slices.Contains(requested, p.ID)
+	}) {
+		for _, p := range offered {
+			if p.Kind == packages.KindProvider && p.Suggested && !p.Installed && !slices.Contains(requested, p.ID) {
+				passedOver = append(passedOver, p.ID)
+			}
+		}
+	}
+	if err := c.setup.recordDeclined(passedOver, requested); err != nil {
+		log.Printf("error: setup: saving %s: %v", c.setup.statePath, err)
+	}
+}
+
+func setupPools(accounts []route.Account) []management.SetupPool {
+	slices.SortStableFunc(accounts, func(a, b route.Account) int { return b.Priority - a.Priority })
+	var pools []management.SetupPool
+	for _, a := range accounts {
+		kind := a.Kind
+		if kind == "" && a.Credential != nil {
+			kind = a.Credential.Kind
+		}
+		i := slices.IndexFunc(pools, func(p management.SetupPool) bool { return p.Provider == a.Extension && p.Kind == kind })
+		if i < 0 {
+			pools = append(pools, management.SetupPool{Provider: a.Extension, Kind: kind, Accounts: []string{}})
+			i = len(pools) - 1
+		}
+		pools[i].Accounts = append(pools[i].Accounts, a.ID)
+	}
+	slices.SortFunc(pools, func(a, b management.SetupPool) int {
+		return cmp.Or(strings.Compare(a.Provider, b.Provider), strings.Compare(a.Kind, b.Kind))
+	})
+	if pools == nil {
+		return []management.SetupPool{}
+	}
+	return pools
 }
 
 func (c *Core) DoneSetup() (management.SetupDoneReply, error) {
@@ -526,7 +604,7 @@ func (c *Core) handleSetup(m *server.Management) {
 	})
 }
 
-func buildSetupPicks(regs []management.Registry, installed packages.State, found management.SetupFound) []management.SetupPick {
+func buildSetupPicks(regs []management.Registry, installed packages.State, found management.SetupFound, declined map[string]bool) []management.SetupPick {
 	byID := map[string]management.RegistryPackage{}
 	var order []string
 	for _, reg := range regs {
@@ -583,6 +661,10 @@ func buildSetupPicks(regs []management.Registry, installed packages.State, found
 		pkg := byID[id]
 		_, isInstalled := installed[id]
 		suggested, because := suggestPick(id, clientInstalled, signInProviders)
+		passedOver := declined[id] && !isInstalled
+		if passedOver {
+			suggested, because = false, ""
+		}
 		picks = append(picks, management.SetupPick{
 			ID:        pkg.ID,
 			Kind:      pkg.Kind,
@@ -591,6 +673,7 @@ func buildSetupPicks(regs []management.Registry, installed packages.State, found
 			Installed: isInstalled,
 			Suggested: suggested,
 			Because:   because,
+			Declined:  passedOver,
 		})
 	}
 	return picks

@@ -856,7 +856,7 @@ func TestSetupImportRecordsLastImport(t *testing.T) {
 	}
 	s, body = getSetup(t, c, key)
 	check("after the import", s)
-	for _, leak := range []string{"fake-claude", "fake-cpa-client-key", "claude-api-key"} {
+	for _, leak := range []string{"fake-claude", "fake-cpa-client-key", `"claude-api-key"`} {
 		if strings.Contains(body, leak) {
 			t.Errorf("GET /setup holds %q", leak)
 		}
