@@ -1887,6 +1887,8 @@ func exitCode(err error, readOnly bool) int {
 		return exitWaiting
 	case management.IsUnreachable(err), errors.As(err, &sde):
 		return exitUnreachable
+	case errors.As(err, new(noLookup)):
+		return exitUsage
 	case errors.As(err, &oce), errors.As(err, new(consentError)):
 		return exitChange
 	case errors.As(err, &ae):
