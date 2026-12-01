@@ -1,30 +1,23 @@
-import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { type Account, type ClientKey, problem, runningExtensions, type Status } from "../api";
 import type { Setup } from "../api/setup";
 import type { UsageSummary } from "../api/usage";
 import type { UsageEvent } from "../api/usageEvents";
+import { Button, clockText, Empty, LinkButton, SegmentedControl } from "../base";
+import { offlineSuggestions, SUGGESTIONS_SHOWN, type Suggestion } from "../extensions/slots";
 import type { Reply } from "../host";
 import { Icon } from "../icons";
-import type { Outcome } from "../parts";
 import {
-  AccountRow,
   accountCondition,
   accountFix,
-  byProvider,
-  ConnectionCard,
-  conditionUnchecked,
-  groupWord,
-  Placeholder,
-  PoolCard,
+  accountReason,
+  type Outcome,
   ProviderMark,
-  poolOf,
-  providerName,
-  RequestRow,
   StaleNotice,
   StatePane,
   tryAgainWord,
   useNaming,
+  useOutcome,
   useShownAfter,
   useWindows,
 } from "../parts";
@@ -33,87 +26,76 @@ import { accountIdentities, usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { relativeTime } from "../time";
-import { BUSY_SHOWS_AFTER_MS, Button, Notice, PageHead, useKit, usePoll } from "../ui";
+import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useKit, useLoad, usePoll } from "../ui";
 import {
   countsLine,
   groupAccounts,
-  hotspotOf,
-  localDays,
   noAccountsTitle,
-  providerGroups,
+  providersOf,
   type Read,
   staleOf,
-  successPercent,
-  toolLine,
   usageQuery,
+  type Verdict,
   verdictOf,
-  weekTotals,
+  weekStart,
 } from "./home.helpers";
-import { Days } from "./homeDays";
+import { Activity } from "./homeActivity";
+import { isQuotaView, QuotaGlance, type QuotaView, quotaViewChoices, quotaViewLabel } from "./homeQuota";
 import { MAIN_KINDS } from "./setup.helpers";
-import { SetupLaterCard } from "./setupLater";
+import { laterPending, SetupLaterCard } from "./setupLater";
 
 const t = strings("home", {
   title: "Home",
-  tip: "Whether your tools can be served",
+  tip: "Whether your tools can be served, and what is left",
   refresh: "Refresh",
   updated: "Updated {when}",
   checking: "Checking pluxy…",
   unreachable: "Cannot reach pluxy.",
   unreachableHelp: "Check that pluxy is running, then try again.",
   noList: "pluxy could not list its accounts.",
-  noAccountsHelp:
-    "Add the account you use for Claude, ChatGPT, Gemini or another service, and your coding tools can use it through pluxy.",
-  addAccount: "Add an account",
+  emptyQuestion: "Which AI account should pluxy use?",
+  emptySentence:
+    "Add the account you pay for, such as Claude, ChatGPT or Gemini. Your coding tools then use it through pluxy, and Home shows what is left.",
   guidedSetup: "Guided setup",
-  nextTool: "Next: connect a coding tool.",
-  found: "Found: {tools}.",
-  moreKinds: "More",
-  accounts: "Accounts",
-  allAccounts: "All accounts",
-  pools: "Pools",
-  groupCount: { one: "1 account · {serving} serving", other: "{count} accounts · {serving} serving" },
-  groupCountUnchecked: {
-    one: "1 account · {unchecked} not checked",
-    other: "{count} accounts · {unchecked} not checked",
+  found: {
+    one: "Found on this computer: {tools}. Setup can connect it to pluxy.",
+    other: "Found on this computer: {tools}. Setup can connect them to pluxy.",
   },
-  lastWeek: "Last 7 days",
-  usage: "Usage",
-  requestsKpi: { one: "request", other: "requests" },
-  wentThrough: "went through",
-  tokens: "tokens",
-  seeThem: "See them",
-  latest: "Latest requests",
-  allRequests: "All requests",
-  noRequests: "No requests in the last 7 days.",
-  noneToList: "No recent requests to list.",
-  connectIt: "Connect it",
-  connectTool: "Connect a tool",
-  recordOff: "pluxy is not keeping a record of requests, so there is nothing to show here.",
-  recordOn: "Turn it on in Config",
+  moreKinds: "More",
+  needsTitle: "Needs you",
+  needsMore: { one: "1 more on Accounts", other: "{count} more on Accounts" },
+  quota: "Quota",
+  allAccounts: "Accounts",
   refused: "pluxy refused the last change to its settings: {error}. The settings from {time} still serve.",
   noReason: "no reason given",
-  openConfig: "Open Config",
-  weekFailed: "Could not read the last 7 days.",
-  latestFailed: "Could not read the latest requests.",
-  states: "Accounts by condition",
+  openConfig: "Open the settings file",
+  addTitle: "Add to Home",
+  addHide: "Hide suggestions",
+  getIt: "Install",
+  findIt: "Find in Extensions",
+  fromExtension: "Extension",
 });
 
 export const HOME_POLL_MS = 60_000;
-export const LATEST_SHOWN = 10;
+export const FAILED_READ = 200;
+const VIEW_PREF = "home-view";
+const SUGGEST_PREF = "home-suggestions";
+const NEEDS_SHOWN = 3;
 
 interface Round {
   accounts: Read<Account[]>;
   status: Read<Status>;
   week: Read<UsageSummary>;
-  latest: Read<UsageEvent[]>;
+  failed: Read<UsageEvent[]>;
+  last: Read<UsageEvent[]>;
 }
 
 const LOADING: Round = {
   accounts: { phase: "loading" },
   status: { phase: "loading" },
   week: { phase: "loading" },
-  latest: { phase: "loading" },
+  failed: { phase: "loading" },
+  last: { phase: "loading" },
 };
 
 function settle<T, B>(prev: Read<T>, r: Reply<B>, pick: (body?: B) => T, at: number): Read<T> {
@@ -138,20 +120,23 @@ function useRound() {
   const run = useCallback((): Promise<void> => {
     if (inflight.current) return inflight.current;
     const p = (async () => {
-      const [a, s, w, l] = await Promise.all([
+      const now = new Date();
+      const [a, s, w, f, l] = await Promise.all([
         api.accounts().catch(unreachable),
         api.status().catch(unreachable),
-        api.usage(usageQuery(new Date())).catch(unreachable),
-        api.usageEventsBefore({}, 0, LATEST_SHOWN).catch(unreachable),
+        api.usage(usageQuery(now)).catch(unreachable),
+        api.usageEventsBefore({ failed: "true", since: weekStart(now) }, 0, FAILED_READ).catch(unreachable),
+        api.usageEventsBefore({}, 0, 1).catch(unreachable),
       ]);
       if (!live.current) return;
-      if ([a, s, w, l].some((r) => r.status === 401)) return unauthorized();
+      if ([a, s, w, f, l].some((r) => r.status === 401)) return unauthorized();
       const at = Date.now();
       setRound((prev) => ({
         accounts: settle(prev.accounts, a, (b) => b?.accounts ?? [], at),
         status: settle(prev.status, s, (b) => b as Status, at),
         week: settle(prev.week, w, (b) => b as UsageSummary, at),
-        latest: settle(prev.latest, l, (b) => b?.events ?? [], at),
+        failed: settle(prev.failed, f, (b) => b?.events ?? [], at),
+        last: settle(prev.last, l, (b) => b?.events ?? [], at),
       }));
     })().finally(() => {
       inflight.current = undefined;
@@ -198,6 +183,25 @@ function useNow(every = 15_000) {
   return now;
 }
 
+function usePref<V extends string>(
+  name: string,
+  valid: (v: unknown) => v is V,
+  fallback: V,
+): [V, (v: V) => void] {
+  const { host } = useKit();
+  const [value, setValue] = useState<V>(() => {
+    const saved = host.prefs.get(name);
+    return valid(saved) ? saved : fallback;
+  });
+  const set = (v: V) => {
+    setValue(v);
+    host.prefs.set(name, v === fallback ? null : v);
+  };
+  return [value, set];
+}
+
+const isShown = (v: unknown): v is "shown" | "hidden" => v === "shown" || v === "hidden";
+
 function Freshness(props: { at?: number }) {
   const now = useNow();
   if (props.at === undefined) return null;
@@ -208,120 +212,216 @@ function Freshness(props: { at?: number }) {
   );
 }
 
-function SideFailed(props: { text: string; error?: string; onRetry: () => unknown }) {
-  const p = usePrivacy();
-  return (
-    <p class="home-side-failed" role="alert" title={p.text(props.error)}>
-      <span>{props.text}</span> <Button onClick={props.onRetry}>{tryAgainWord()}</Button>
-    </p>
-  );
-}
-
-function Section(props: {
-  title: string;
-  link?: { label: string; href: string };
-  children: ComponentChildren;
-}) {
-  return (
-    <section class="home-section card" aria-label={props.title}>
-      <header class="home-section-head">
-        <h2>{props.title}</h2>
-        {props.link && (
-          <a href={props.link.href}>
-            {props.link.label}
-            <Icon name="chevron" size={12} />
-          </a>
-        )}
-      </header>
-      {props.children}
-    </section>
-  );
-}
-
-function Waiting() {
-  return (
-    <div role="status" aria-busy="true">
-      <Placeholder rows={3} />
-    </div>
-  );
-}
-
 function Skeleton() {
   const shown = useShownAfter(BUSY_SHOWS_AFTER_MS);
   if (!shown) return null;
   return (
     <div class="home-skeleton" aria-hidden="true">
-      <div class="home-skeleton-main">
-        <div class="home-pools">
-          {[0, 1, 2].map((i) => (
-            <i key={i} class="skeleton-card" />
-          ))}
-        </div>
-        <i class="skeleton-list" />
-      </div>
-      <div class="home-skeleton-side">
-        <i class="skeleton-card" />
-        <i class="skeleton-card" />
-      </div>
+      <i class="skeleton-line" />
+      <i class="skeleton-card" />
+      <i class="skeleton-card" />
     </div>
   );
 }
 
-function StateBar(props: {
-  counts: { needs: number; waiting: number; serving: number; unchecked?: number; off: number };
+function StatusLine(props: { verdict: Verdict; facts: string }) {
+  const { verdict } = props;
+  return (
+    <header class="home-status" data-part="home-status" data-verdict={verdict.kind} data-tone={verdict.tone}>
+      <span class="home-status-dot" aria-hidden="true" />
+      <div class="home-status-text">
+        <h2 class="home-headline">{verdict.headline}</h2>
+        {verdict.note && <p class="home-note">{verdict.note}</p>}
+        <p class="home-facts">{props.facts}</p>
+      </div>
+    </header>
+  );
+}
+
+function NeedFix(props: {
+  account: Account;
+  fix: NonNullable<ReturnType<typeof accountFix>>;
+  name: string;
+  onTurnOn: (id: string) => Promise<Outcome>;
 }) {
-  const c = props.counts;
-  const parts = (["serving", "waiting", "needs", "unchecked", "off"] as const).filter((g) => (c[g] ?? 0) > 0);
+  const { fix } = props;
+  const p = usePrivacy();
+  const outcome = useOutcome();
+  const [error, setError] = useState<string>();
+  const label = `${fix.label}: ${props.name}`;
+  if (fix.href)
+    return (
+      <LinkButton
+        href={fix.href}
+        variant={fix.variant === "primary" ? "primary" : "secondary"}
+        size="small"
+        label={label}
+      >
+        {fix.label}
+      </LinkButton>
+    );
+  if (fix.run !== "turnOn") return null;
+  const ids = [...accountIdentities(props.account), props.account.id];
   return (
-    <div class="home-state-bar" aria-hidden="true">
-      {parts.map((g) => (
-        <span key={g} data-group={g} style={{ flexGrow: c[g] ?? 0 }} />
-      ))}
-    </div>
+    <span class="home-need-fix">
+      <Button
+        size="small"
+        label={label}
+        onClick={async () => {
+          setError(undefined);
+          try {
+            setError(outcome(await props.onTurnOn(props.account.id)));
+          } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+          }
+        }}
+      >
+        {fix.label}
+      </Button>
+      {error && (
+        <span class="home-need-error" role="alert">
+          {p.text(error, ids)}
+        </span>
+      )}
+    </span>
   );
 }
 
-function KindTiles() {
+function NeedsYou(props: {
+  accounts: Account[];
+  running?: ReadonlySet<string>;
+  now: number;
+  onTurnOn: (id: string) => Promise<Outcome>;
+}) {
+  const p = usePrivacy();
+  const naming = useNaming();
+  if (props.accounts.length === 0) return null;
+  const shown = props.accounts.slice(0, NEEDS_SHOWN);
+  const more = props.accounts.length - shown.length;
   return (
-    <ul class="home-kinds">
-      {MAIN_KINDS.map((k) => (
-        <li key={k.id}>
-          <a class="home-kind" href="#/add-account">
-            <ProviderMark extension={k.id} />
-            <span>{k.title}</span>
+    <section class="home-needs" data-part="needs-band" aria-label={t("needsTitle")}>
+      <h2 class="home-section-title">{t("needsTitle")}</h2>
+      <ul class="home-needs-list">
+        {shown.map((a) => {
+          const c = accountCondition(a, props.running, props.now);
+          const fix = accountFix(a, c);
+          return (
+            <li key={a.id} class="home-need">
+              <ProviderMark extension={a.extension} />
+              <span class="home-need-text">
+                <a class="home-need-name" href={`#/accounts/${encodeURIComponent(a.id)}`}>
+                  {naming.of(a)}
+                </a>
+                <span class="home-need-why">{p.text(accountReason(a, c, props.now))}</span>
+              </span>
+              {fix && <NeedFix account={a} fix={fix} name={naming.of(a)} onTurnOn={props.onTurnOn} />}
+            </li>
+          );
+        })}
+      </ul>
+      {more > 0 && (
+        <a class="home-more" href="#/accounts">
+          {t("needsMore", { count: more })}
+        </a>
+      )}
+    </section>
+  );
+}
+
+function SuggestionCard(props: { item: Suggestion }) {
+  const { item } = props;
+  return (
+    <li class="home-suggest" data-part="home-suggestion" data-shape={item.shape}>
+      <span class="home-suggest-kind">{t("fromExtension")}</span>
+      <span class="home-suggest-title">{item.title}</span>
+      <span class="home-suggest-line">{item.line}</span>
+      <LinkButton
+        href={item.package ? `#/extensions?install=${encodeURIComponent(item.package)}` : "#/extensions"}
+        variant="ghost"
+        size="small"
+      >
+        {item.package ? t("getIt") : t("findIt")}
+      </LinkButton>
+    </li>
+  );
+}
+
+function HomeCards() {
+  const [shown, setShown] = usePref(SUGGEST_PREF, isShown, "shown");
+  const suggestions = offlineSuggestions("home.card").slice(0, SUGGESTIONS_SHOWN);
+  if (shown === "hidden" || suggestions.length === 0) return null;
+  return (
+    <section class="home-slot" data-part="home-slot" data-slot="home.card" aria-label={t("addTitle")}>
+      <header class="home-section-head">
+        <h2 class="home-section-title">{t("addTitle")}</h2>
+        <button type="button" class="home-hide" onClick={() => setShown("hidden")}>
+          {t("addHide")}
+        </button>
+      </header>
+      <ul class="home-suggests">
+        {suggestions.map((s) => (
+          <SuggestionCard key={s.id} item={s} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function NoAccounts(props: { setup?: Setup }) {
+  const { host, api } = useKit();
+  const methods = useLoad(api.loginMethods);
+  const installed = new Set((methods.data?.extensions ?? []).map((e) => e.extension));
+  const reminded = laterPending(host);
+  const tools = props.setup?.found.clients.filter((c) => c.installed && c.state !== "unchecked") ?? [];
+  const where = (id: string) => (installed.has(id) ? "#/add-account" : "#/setup");
+  return (
+    <div class="home-empty">
+      <Empty
+        question={t("emptyQuestion")}
+        sentence={t("emptySentence")}
+        actions={reminded ? undefined : <LinkButton href="#/setup">{t("guidedSetup")}</LinkButton>}
+      />
+      <ul class="home-kinds" aria-label={noAccountsTitle()}>
+        {MAIN_KINDS.map((k) => (
+          <li key={k.id}>
+            <a class="home-kind" href={where(k.id)}>
+              <ProviderMark extension={k.id} />
+              <span>{k.title}</span>
+            </a>
+          </li>
+        ))}
+        <li>
+          <a class="home-kind" data-more="" href={installed.size > 0 ? "#/add-account" : "#/extensions"}>
+            <span class="home-kind-more" aria-hidden="true">
+              <Icon name="plus" />
+            </span>
+            <span>{t("moreKinds")}</span>
           </a>
         </li>
-      ))}
-      <li>
-        <a class="home-kind" data-more="" href="#/add-account">
-          <span class="home-kind-more" aria-hidden="true">
-            <Icon name="plus" />
-          </span>
-          <span>{t("moreKinds")}</span>
-        </a>
-      </li>
-    </ul>
+      </ul>
+      {tools.length > 0 && (
+        <p class="home-found">
+          {t("found", { count: tools.length, tools: tools.map((c) => c.name).join(", ") })}
+        </p>
+      )}
+    </div>
   );
 }
 
-const compact = (n: number) =>
-  n >= 100_000
-    ? n.toLocaleString(undefined, { notation: "compact", maximumFractionDigits: 1 })
-    : n.toLocaleString();
-
 export function HomePage() {
-  const { api, host } = useKit();
+  const { api } = useKit();
   const p = usePrivacy();
+  const naming = useNaming();
   const { round, run, again } = useRound();
   const { setup, keys } = useOnce();
+  const [view, setView] = usePref<QuotaView>(VIEW_PREF, isQuotaView, "provider");
   const [refreshed, setRefreshed] = useState(0);
-  const { accounts, status, week, latest } = round;
+  const now = useNow(30_000);
+  const { accounts, status, week, failed, last } = round;
   const list = accounts.data;
   const running = runningExtensions(status.data);
   const statusFailed = status.phase === "failed" && status.data === undefined;
-  const naming = useNaming(list);
-  const now = new Date();
-  const grouped = list && groupAccounts(list, running, now.getTime(), statusFailed);
+  const grouped = list && groupAccounts(list, running, now, statusFailed);
   const windows = useWindows(
     grouped && [...grouped.groups.waiting, ...grouped.groups.serving, ...grouped.unchecked],
     running,
@@ -333,30 +433,28 @@ export function HomePage() {
     setRefreshed((n) => n + 1);
     await run();
   };
-  const fixed = async (reply: Promise<Reply<unknown>>): Promise<Outcome> => {
-    const r = await reply;
+  const turnOn = async (id: string): Promise<Outcome> => {
+    const r = await api.setDisabled(id, false);
     if (problem(r) === undefined) await again();
     return r;
   };
-  const turnOn = (id: string) => fixed(api.setDisabled(id, false));
-  const clearCooldown = (id: string) => fixed(api.resetCooldown(id));
 
-  const firstRepair = grouped
-    ? grouped.groups.needs.findIndex(
-        (a) => accountFix(a, accountCondition(a, running, now.getTime()))?.variant === "primary",
-      )
-    : -1;
-  const primaryRefresh =
-    accounts.phase !== "loading" && !!list && list.length > 0 && !!grouped && firstRepair === -1;
-
+  const hasAccounts = !!list && list.length > 0;
   const head = (
     <PageHead
       title={t("title")}
       actions={
         <>
           <Freshness at={accounts.at} />
-          <Button variant={primaryRefresh ? "primary" : "quiet"} onClick={refresh}>
-            <Icon name="refresh" size={14} />
+          {hasAccounts && (
+            <SegmentedControl
+              label={quotaViewLabel()}
+              choices={quotaViewChoices()}
+              value={view}
+              onChange={setView}
+            />
+          )}
+          <Button variant="ghost" icon="refresh" onClick={refresh}>
             {t("refresh")}
           </Button>
         </>
@@ -368,14 +466,14 @@ export function HomePage() {
     return (
       <>
         {head}
-        <div class="home-body">
+        <div class="home">
           <StatePane kind="loading" title={t("checking")} rows={0} />
           <Skeleton />
         </div>
       </>
     );
   }
-  if (accounts.phase === "failed" && (list === undefined || list.length === 0)) {
+  if (accounts.phase === "failed" && !hasAccounts) {
     const nothing = accounts.status === 0;
     return (
       <>
@@ -391,251 +489,95 @@ export function HomePage() {
       </>
     );
   }
-
-  const record = week.data;
-  const tools = setup?.found.clients.filter((c) => c.installed && c.state !== "unchecked") ?? [];
-  const connection = <ConnectionCard address={host.address} keys={keys} clients={setup?.found.clients} />;
-  if (!list || list.length === 0 || !grouped) {
+  if (!list || !grouped || list.length === 0) {
     return (
       <>
         {head}
         <SetupLaterCard />
-        <div class="home-body" data-empty="">
-          <div class="home-cols">
-            <div class="home-main">
-              <StatePane
-                kind="empty"
-                title={noAccountsTitle()}
-                primary={{ label: t("addAccount"), href: "#/add-account" }}
-                secondary={{ label: t("guidedSetup"), href: "#/setup" }}
-              >
-                {t("noAccountsHelp")}
-              </StatePane>
-              <KindTiles />
-              <p class="home-next">
-                {tools.length > 0
-                  ? t("found", { tools: tools.map((c) => c.name).join(", ") })
-                  : t("nextTool")}
-              </p>
-            </div>
-            <aside class="home-side">{connection}</aside>
-          </div>
+        <div class="home" data-empty="">
+          <NoAccounts setup={setup} />
         </div>
       </>
     );
   }
 
-  const days = record?.enabled ? localDays(record.series, now) : undefined;
-  const totals = days && weekTotals(days);
-  const verdict = verdictOf(status.data, grouped.counts, grouped.firstBack, now.getTime(), totals);
-  const hotspot = record?.enabled && totals ? hotspotOf(record.models, totals.failed) : undefined;
-  const stale = staleOf([accounts, status, week, latest]);
+  const record = week.data;
+  const providers = providersOf({
+    accounts: list,
+    windows,
+    running,
+    now,
+    statusFailed,
+    mask: (_, a) => naming.of(a),
+  });
+  const verdict = verdictOf({
+    status: status.data,
+    counts: grouped.counts,
+    firstBack: grouped.firstBack,
+    providers,
+    week: record?.enabled ? { total: record.total_requests, failed: record.failure_count } : undefined,
+    now,
+  });
+  const lastAt = last.data?.[0]?.timestamp;
+  const facts = countsLine({
+    counts: grouped.counts,
+    last: lastAt ? relativeTime(new Date(lastAt), Math.max(now, Date.parse(lastAt))) : undefined,
+    verdict: verdict.kind,
+    back: grouped.firstBack === undefined ? undefined : clockText(grouped.firstBack, now),
+  });
+  const stale = staleOf([accounts, status, week, failed, last]);
   const config = status.data;
   const refusedConfig =
     config && config.desired.revision !== config.active.revision ? config.desired : undefined;
   const ids = list.flatMap(accountIdentities);
-  const events = latest.data ?? [];
-  const quiet = record?.enabled === true && record.total_requests === 0;
-  const line = quiet && setup ? toolLine(setup.found.clients) : undefined;
-  const pools = byProvider(list)
-    .map((g) => poolOf(g.extension, g.accounts, windows, running, now.getTime(), statusFailed))
-    .filter((pool) => pool.total > 0);
-  const listed = providerGroups(grouped, windows, running, now.getTime());
-  const isUnchecked = (a: Account) =>
-    statusFailed && conditionUnchecked(a, accountCondition(a, running, now.getTime()), running);
-
-  const band =
-    grouped.groups.needs.length > 0 ? (
-      <section class="home-band" data-part="needs-band" aria-label={groupWord("needs")}>
-        {grouped.groups.needs.map((a, i) => (
-          <AccountRow
-            key={a.id}
-            account={a}
-            windows={windows.get(a.id)}
-            running={running}
-            quietFix={i !== firstRepair}
-            onTurnOn={turnOn}
-            onClearCooldown={clearCooldown}
-          />
-        ))}
-      </section>
-    ) : null;
-
-  const accountsCard =
-    listed.length > 0 ? (
-      <section class="home-accounts card" aria-labelledby="home-accounts-title">
-        <header class="home-section-head">
-          <h2 id="home-accounts-title">
-            {t("accounts")}{" "}
-            <span class="home-group-count num">{listed.reduce((n, g) => n + g.accounts.length, 0)}</span>
-          </h2>
-          <a href="#/accounts">
-            {t("allAccounts")}
-            <Icon name="chevron" size={12} />
-          </a>
-        </header>
-        {listed.map((g) => {
-          const name = providerName(g.extension || undefined);
-          return (
-            <section class="home-group" key={g.extension} aria-label={name}>
-              <h3 class="home-group-head">
-                <ProviderMark extension={g.extension || undefined} size="small" />
-                <span class="home-group-name">{name}</span>
-                <span class="home-group-count">
-                  {g.unchecked > 0 && g.serving === 0
-                    ? t("groupCountUnchecked", { count: g.accounts.length, unchecked: g.unchecked })
-                    : t("groupCount", { count: g.accounts.length, serving: g.serving })}
-                </span>
-              </h3>
-              {g.accounts.map((a) => (
-                <AccountRow
-                  key={a.id}
-                  account={a}
-                  windows={windows.get(a.id)}
-                  running={running}
-                  unchecked={isUnchecked(a)}
-                  grouped
-                  onTurnOn={turnOn}
-                  onClearCooldown={clearCooldown}
-                />
-              ))}
-            </section>
-          );
-        })}
-      </section>
-    ) : null;
-
-  let side: ComponentChildren;
-  if (record?.enabled === false) {
-    side = (
-      <p class="home-side-note card">
-        {t("recordOff")} <a href="#/config/logging">{t("recordOn")}</a>
-      </p>
-    );
-  } else if (record && totals?.total === 0) {
-    side = (
-      <div class="home-side-note card">
-        <p>{t("noRequests")}</p>
-        {line && (
-          <p>
-            {line.text}{" "}
-            {line.link && <a href="#/tools">{line.link === "connect" ? t("connectIt") : t("connectTool")}</a>}
-          </p>
-        )}
-      </div>
-    );
-  } else {
-    const tokens = record?.tokens?.total_tokens;
-    side = (
-      <>
-        <Section title={t("lastWeek")} link={{ label: t("usage"), href: "#/activity/usage" }}>
-          {days && totals ? (
-            <>
-              <dl class="home-kpis">
-                <div>
-                  <dt>{t("requestsKpi", { count: totals.total })}</dt>
-                  <dd class="num">{compact(totals.total)}</dd>
-                </div>
-                <div>
-                  <dt>{t("wentThrough")}</dt>
-                  <dd class="num">{successPercent(totals.succeeded, totals.total) ?? "—"}</dd>
-                </div>
-                {tokens !== undefined && tokens > 0 && (
-                  <div>
-                    <dt>{t("tokens")}</dt>
-                    <dd class="num">{compact(tokens)}</dd>
-                  </div>
-                )}
-              </dl>
-              <Days days={days} now={now} />
-              {hotspot && (
-                <p class="home-hotspot">
-                  {p.text(hotspot.text, ids)}{" "}
-                  <a href={`#/activity?failed=1&model=${encodeURIComponent(hotspot.model)}`}>
-                    {t("seeThem")}
-                  </a>
-                </p>
-              )}
-            </>
-          ) : week.phase === "failed" ? (
-            <SideFailed text={t("weekFailed")} error={week.error} onRetry={run} />
-          ) : (
-            <Waiting />
-          )}
-        </Section>
-        <Section title={t("latest")} link={{ label: t("allRequests"), href: "#/activity" }}>
-          {latest.data ? (
-            events.length > 0 ? (
-              <div class="home-latest">
-                {events.map((e) => (
-                  <RequestRow key={e.seq} event={e} name={naming.byId} compact />
-                ))}
-              </div>
-            ) : (
-              <p class="home-side-empty">{t("noneToList")}</p>
-            )
-          ) : latest.phase === "failed" ? (
-            <SideFailed text={t("latestFailed")} error={latest.error} onRetry={run} />
-          ) : (
-            <Waiting />
-          )}
-        </Section>
-      </>
-    );
-  }
+  const requests = new Map((record?.accounts ?? []).map((g) => [g.name, g.total_requests]));
 
   return (
     <>
       {head}
       <SetupLaterCard />
-      <div class="home-body" data-stale={stale ? "" : undefined}>
-        <div class="home-cols">
-          <div class="home-main">
-            <header class="home-strip" data-verdict={verdict.kind}>
-              <div class="home-verdict">
-                <h2 class="home-headline">{verdict.headline}</h2>
-                {verdict.note && <p class="home-note">{verdict.note}</p>}
-                <p class="home-counts">
-                  {countsLine(grouped.counts, record?.enabled && totals ? totals : undefined)}
-                </p>
-              </div>
-              <StateBar counts={grouped.counts} />
-            </header>
-            {stale ? (
-              <StaleNotice at={stale.at} error={stale.error} onRetry={run} />
-            ) : (
-              refusedConfig &&
-              config && (
-                <Notice tone="warn">
-                  {t("refused", {
-                    error: p.text(refusedConfig.error, ids) ?? t("noReason"),
-                    time: new Date(config.active.at).toLocaleTimeString(undefined, {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                      hourCycle: "h23",
-                    }),
-                  })}{" "}
-                  <a href="#/config">{t("openConfig")}</a>
-                </Notice>
-              )
-            )}
-            <div class="home-fade">
-              {band}
-              {pools.length > 0 && (
-                <section class="home-pools" aria-label={t("pools")}>
-                  {pools.map((pool) => (
-                    <PoolCard key={pool.extension} pool={pool} />
-                  ))}
-                </section>
-              )}
-              {accountsCard}
-            </div>
-          </div>
-          <aside class="home-side">
-            {connection}
-            <div class="home-fade">{side}</div>
-          </aside>
-        </div>
+      <div class="home" data-stale={stale ? "" : undefined}>
+        <StatusLine verdict={verdict} facts={facts} />
+        {stale ? (
+          <StaleNotice at={stale.at} error={stale.error} onRetry={run} />
+        ) : (
+          refusedConfig &&
+          config && (
+            <Notice tone="warn">
+              {t("refused", {
+                error: p.text(refusedConfig.error, ids) ?? t("noReason"),
+                time: new Date(config.active.at).toLocaleTimeString(undefined, {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  hourCycle: "h23",
+                }),
+              })}{" "}
+              <a href="#/settings/config-file">{t("openConfig")}</a>
+            </Notice>
+          )
+        )}
+        <NeedsYou accounts={grouped.groups.needs} running={running} now={now} onTurnOn={turnOn} />
+        <section class="home-quota" data-part="home-quota" data-view={view} aria-label={t("quota")}>
+          <header class="home-section-head">
+            <h2 class="home-section-title">{t("quota")}</h2>
+            <a class="home-section-link" href="#/accounts">
+              {t("allAccounts")}
+              <Icon name="chevron" size={12} />
+            </a>
+          </header>
+          <QuotaGlance view={view} providers={providers} now={now} requests={requests} />
+        </section>
+        <Activity
+          week={record}
+          weekFailed={week.phase === "failed" && !record ? week.error : undefined}
+          failed={failed.data}
+          failedRead={FAILED_READ}
+          accounts={list}
+          keys={keys}
+          clients={setup?.found.clients}
+          onRetry={run}
+        />
+        <HomeCards />
       </div>
     </>
   );

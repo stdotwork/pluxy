@@ -1,0 +1,56 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/stdotwork/pluxy/next/conformance"
+	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/sdk"
+)
+
+func TestConformance(t *testing.T) {
+	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	conformance.Run(t, conformance.Target{Manifest: manifest})
+}
+
+func lastMessage(t *testing.T, text string) *sdk.HookCall {
+	t.Helper()
+	part := llm.Part{Type: llm.PartText, Text: text}
+	b, err := json.Marshal(llm.Item{Type: llm.ItemTypeMessage, Role: llm.RoleUser, Content: []llm.Part{part}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &sdk.HookCall{Fields: map[string]json.RawMessage{"messages.last": b}}
+}
+
+func TestRefusesTheBlockedWord(t *testing.T) {
+	for _, text := range []string{"please " + blockedWord, strings.ToUpper(blockedWord) + " now"} {
+		res, err := blockedWordHook(context.Background(), lastMessage(t, text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Action != protocol.HookRefuse || res.Status != 403 || res.Message != refusal {
+			t.Errorf("%q: result = %+v, want a 403 refusal saying %q", text, res, refusal)
+		}
+	}
+}
+
+func TestLetsOtherRequestsOn(t *testing.T) {
+	res, err := blockedWordHook(context.Background(), lastMessage(t, "Say hello."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Action != protocol.HookContinue {
+		t.Errorf("result = %+v, want continue", res)
+	}
+}
+
+func TestFailsWhenTheLastMessageIsMissing(t *testing.T) {
+	if _, err := blockedWordHook(context.Background(), &sdk.HookCall{}); err == nil {
+		t.Error("a call without messages.last got an answer, want an error")
+	}
+}

@@ -68,11 +68,16 @@ async function addSamples(page: Page) {
       host.append(notice);
     }
     const stale = document.createElement("div");
-    stale.className = "home-body";
+    stale.className = "home";
     stale.dataset.stale = "";
     stale.innerHTML =
-      '<div class="home-fade"><div class="card"><span class="account-sub"><span class="account-word">Serving</span></span><p class="pool-foot"><span>2 of 3 serving</span></p></div></div>';
+      '<section class="hq-card"><span class="hq-card-name">Serving</span><span class="hq-mini-left">58%</span><span class="hq-provider-count">2 of 3 serving</span></section>';
     host.append(stale);
+    const off = document.createElement("div");
+    off.className = "home";
+    off.innerHTML =
+      '<section class="hq-card" data-group="off"><a class="hq-card-head"><span class="hq-card-name">Turned off</span></a></section>';
+    host.append(off);
     document.querySelector("main")?.prepend(host);
   });
 }
@@ -148,8 +153,10 @@ for (const theme of THEMES) {
           '#look-samples .plan-pill[data-plan-tier="mid"]',
           '#look-samples .plan-pill[data-plan-tier="free"]',
           "#look-samples .provider-mark[data-initial]",
-          "#look-samples .home-body[data-stale] .home-fade .account-word",
-          "#look-samples .home-body[data-stale] .home-fade .pool-foot span",
+          "#look-samples .home[data-stale] .hq-card-name",
+          "#look-samples .home[data-stale] .hq-mini-left",
+          "#look-samples .home[data-stale] .hq-provider-count",
+          '#look-samples .hq-card[data-group="off"] .hq-card-name',
         ].join(", "),
       );
       const measured = await measureContrast(parts);
@@ -195,7 +202,6 @@ for (const theme of THEMES) {
       await addSamples(page);
       await page.evaluate(() => {
         const box = document.querySelector("#look-samples .card");
-        const host = document.querySelector("#look-samples");
         for (const tone of ["ok", "warn", "danger", "info", "update"]) {
           const badge = document.createElement("span");
           badge.className = "badge";
@@ -221,10 +227,6 @@ for (const theme of THEMES) {
         offRow.innerHTML =
           '<span class="account-mark"><span class="provider-mark">A</span><span class="group-mark" data-group="off" data-dot=""></span></span>';
         box?.append(offRow);
-        const bar = document.createElement("div");
-        bar.className = "home-state-bar";
-        bar.innerHTML = '<span data-group="off"></span>';
-        host?.append(bar);
         const poolBar = document.createElement("div");
         poolBar.className = "pool-bar";
         poolBar.innerHTML =
@@ -267,10 +269,6 @@ for (const theme of THEMES) {
         const offDot = document.querySelector('#look-samples .account-row[data-group="off"] .group-mark[data-dot]');
         const offDotColor = over(withOpacity(rgb(getComputedStyle(offDot).color), effOpacity(offDot)), ground);
         out.push({ what: "turned-off dot on the row", ratio: ratio(offDotColor, ground) });
-        const offBar = document.querySelector('#look-samples .home-state-bar [data-group="off"]');
-        const pageGround = bgOf(offBar.parentElement);
-        const offBarColor = over(withOpacity(rgb(getComputedStyle(offBar).backgroundColor), effOpacity(offBar)), pageGround);
-        out.push({ what: "turned-off bar on the page", ratio: ratio(offBarColor, pageGround) });
         for (const seg of document.querySelectorAll("#look-samples .pool-segment")) {
           const style = getComputedStyle(seg);
           const track = over(rgb(style.backgroundColor), ground);
@@ -283,7 +281,81 @@ for (const theme of THEMES) {
         return out;
       })()`);
       const list = results as { what: string; ratio: number }[];
-      expect(list).toHaveLength(theme === "pluxy/terminal" ? 13 : 16);
+      expect(list).toHaveLength(theme === "pluxy/terminal" ? 12 : 15);
+      const low = list.filter((r) => r.ratio < GRAPHIC).map((r) => `${r.what}: ${r.ratio.toFixed(2)}:1`);
+      expect(low).toEqual([]);
+    });
+
+    test(`Home's quota fills, activity bars and status dots stand out from what they sit on: ${name}`, async ({
+      page,
+    }) => {
+      await open(page, theme, appearance);
+      await addSamples(page);
+      await page.evaluate(() => {
+        const box = document.querySelector("#look-samples .card");
+        const host = document.querySelector("#look-samples");
+        const track = (parent: Element | null | undefined, kind: string, colour: string) => {
+          const bar = document.createElement("span");
+          bar.className = "hq-mini-track";
+          bar.dataset.sample = kind;
+          bar.style.display = "block";
+          bar.style.width = "100px";
+          bar.style.setProperty("--b-colour", colour);
+          const fill = document.createElement("span");
+          fill.className = "hq-mini-fill";
+          fill.style.width = "50%";
+          bar.append(fill);
+          parent?.append(bar);
+        };
+        for (const provider of ["claude", "codex", "gemini", "kimi"])
+          track(box, provider, `var(--px-color-provider-${provider}, var(--px-quota-fallback))`);
+        track(box, "other", "var(--px-quota-fallback)");
+        const stale = document.createElement("div");
+        stale.className = "home";
+        stale.dataset.stale = "";
+        host?.append(stale);
+        track(stale, "stale", "var(--px-quota-fallback)");
+        const share = document.createElement("span");
+        share.className = "ha-share-track";
+        share.style.display = "block";
+        share.style.width = "100px";
+        const shareFill = document.createElement("span");
+        shareFill.className = "ha-share-fill";
+        shareFill.style.width = "50%";
+        share.append(shareFill);
+        box?.append(share);
+        for (const tone of ["good", "warn", "bad"]) {
+          const status = document.createElement("header");
+          status.className = "home-status";
+          status.dataset.tone = tone;
+          const dot = document.createElement("span");
+          dot.className = "home-status-dot";
+          status.append(dot);
+          host?.append(status);
+        }
+      });
+      const results = await page.evaluate(`(() => {
+        ${rgbScript()}
+        const out = [];
+        const shown = (el, under) => over(withOpacity(rgb(getComputedStyle(el).backgroundColor), effOpacity(el)), under);
+        for (const track of document.querySelectorAll("#look-samples [data-sample]")) {
+          const under = bgOf(track.parentElement);
+          const trackColour = shown(track, under);
+          const fill = shown(track.firstElementChild, trackColour);
+          out.push({ what: "quota fill (" + track.dataset.sample + ") on its track", ratio: ratio(fill, trackColour) });
+        }
+        const card = document.querySelector("#look-samples .card");
+        const shareTrack = document.querySelector("#look-samples .ha-share-track");
+        const shareColour = shown(shareTrack, bgOf(card));
+        out.push({ what: "activity share fill on its track", ratio: ratio(shown(shareTrack.firstElementChild, shareColour), shareColour) });
+        for (const status of document.querySelectorAll("#look-samples .home-status")) {
+          const ground = bgOf(status);
+          out.push({ what: "status dot " + status.dataset.tone + " on the page", ratio: ratio(shown(status.firstElementChild, ground), ground) });
+        }
+        return out;
+      })()`);
+      const list = results as { what: string; ratio: number }[];
+      expect(list).toHaveLength(10);
       const low = list.filter((r) => r.ratio < GRAPHIC).map((r) => `${r.what}: ${r.ratio.toFixed(2)}:1`);
       expect(low).toEqual([]);
     });
