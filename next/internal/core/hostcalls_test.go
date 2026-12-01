@@ -661,6 +661,36 @@ func TestHostQuotaRefreshReadsTheProviderNowAndRecordsTheReading(t *testing.T) {
 	wantCode(t, e, llm.CodeInvalidRequest, "account is missing")
 }
 
+func TestHostQuotaRefreshAndAccountsModelsHaveTheirOwnRateLimits(t *testing.T) {
+	r := startRulesCore(t)
+	c := r.core
+	clock := time.Now()
+	c.calls.limits.now = func() time.Time { return clock }
+	for _, l := range []struct {
+		method, rate string
+		burst        int
+		retryAfterMS int64
+	}{
+		{protocol.HostQuotaRefresh, "60 times a minute, in bursts of 10", 10, 1000},
+		{protocol.HostAccountsModels, "600 times a minute, in bursts of 20", 20, 100},
+	} {
+		for i := range l.burst {
+			_, e := hostCall[json.RawMessage](t, c, echoFakeID, l.method, protocol.AccountRef{Account: "nope"})
+			if e == nil || e.Code != llm.CodeNotFound {
+				t.Fatalf("%s %d of the burst: %+v, want not_found", l.method, i+1, e)
+			}
+		}
+		_, e := hostCall[json.RawMessage](t, c, echoFakeID, l.method, protocol.AccountRef{Account: "a"})
+		wantCode(t, e, llm.CodeRateLimit, l.method+" "+l.rate)
+		if e == nil || e.RetryAfterMS != l.retryAfterMS {
+			t.Errorf("retry_after_ms of the %s call past the burst = %+v, want %d", l.method, e, l.retryAfterMS)
+		}
+		if _, e := hostCall[json.RawMessage](t, c, "acme/other", l.method, protocol.AccountRef{Account: "nope"}); e == nil || e.Code != llm.CodeNotFound {
+			t.Errorf("another package's %s: %+v, want not_found, not limited by this one's calls", l.method, e)
+		}
+	}
+}
+
 func TestHostQuotaRefreshOfAProviderWithoutQuotaIsUnsupported(t *testing.T) {
 	r := startEchoCore(t, func(doc map[string]any) {
 		manifest := doc["extension"].(map[string]any)["manifest"].(string)
