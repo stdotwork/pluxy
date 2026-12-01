@@ -24,16 +24,19 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/buildinfo"
 	"github.com/stdotwork/pluxy/next/internal/catalogue"
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
+	"github.com/stdotwork/pluxy/next/internal/contrib"
 	"github.com/stdotwork/pluxy/next/internal/cpa"
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/events"
 	"github.com/stdotwork/pluxy/next/internal/extconfig"
+	"github.com/stdotwork/pluxy/next/internal/hooks"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/ignite"
 	"github.com/stdotwork/pluxy/next/internal/logfile"
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/proxyurl"
 	"github.com/stdotwork/pluxy/next/internal/route"
+	"github.com/stdotwork/pluxy/next/internal/rules"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/internal/upheader"
 	"github.com/stdotwork/pluxy/next/internal/usage"
@@ -49,6 +52,8 @@ type Options struct {
 	Host       host.Options
 	Logs       *logfile.Files
 	Bundled    string
+
+	BundledDigest string
 }
 
 type Revision = management.Revision
@@ -62,6 +67,18 @@ type snapshot struct {
 	pkgs     packages.State
 	failed   map[string]string
 	pprof    *pprofListener
+	rules    []packageRules
+	hooks    []packageHooks
+}
+
+type packageHooks struct {
+	g   *host.Managed
+	pkg *hooks.Package
+}
+
+type packageRules struct {
+	id, fingerprint string
+	set             *rules.Set
 }
 
 type Core struct {
@@ -512,7 +529,10 @@ func (c *Core) prepare(rev uint64, b []byte, prev *snapshot, pkgs packages.State
 	if !c.opts.SafeMode {
 		for _, id := range slices.Sorted(maps.Keys(want)) {
 			spec := want[id]
-			g, themes, err := c.preparePackage(id, spec, rev, prev)
+			g, themes, rs, err := c.preparePackage(id, spec, rev, prev)
+			if err == nil && rs.set != nil {
+				next.rules = append(next.rules, rs)
+			}
 			switch {
 			case err == nil && g != nil:
 				next.exts[id] = g
@@ -523,6 +543,9 @@ func (c *Core) prepare(rev uint64, b []byte, prev *snapshot, pkgs packages.State
 			case spec.pkg != nil && !strict[id] && (prev == nil || (prev.exts[id] == nil && prev.loaded[id] == "")):
 				log.Printf("package %s %s not started: %v", id, spec.pkg.Version, err)
 				next.failed[id] = err.Error()
+				if pkg := stoppedHooks(id, spec.manifest, err); pkg != nil {
+					next.hooks = append(next.hooks, packageHooks{pkg: pkg})
+				}
 			default:
 				c.discard(next, prev)
 				return nil, err
@@ -601,6 +624,18 @@ func (c *Core) prepare(rev uint64, b []byte, prev *snapshot, pkgs packages.State
 		c.creds = cred.NewManager(store, providers{c}, cred.Options{Reserved: c.reserved, PublicID: c.state.PublicID, Taken: c.takenByConfig,
 			OnReauth: func(id string) { c.state.Unban(id) }, OnRemove: func(id string) { c.state.Unban(id); c.state.ForgetQuota(id) }})
 	}
+	var steps contrib.Steps
+	for _, r := range next.rules {
+		steps.Add(r.set.Steps())
+	}
+	if err := c.prepareHooks(next, prev); err != nil {
+		c.discard(next, prev)
+		return nil, err
+	}
+	for _, h := range next.hooks {
+		steps.Add(h.pkg.Steps())
+	}
+	next.Contributions = contrib.New(steps)
 	router.UseRunning(func(ext string) bool {
 		g := next.exts[ext]
 		return g != nil && g.Running()
@@ -617,24 +652,89 @@ func (c *Core) prepare(rev uint64, b []byte, prev *snapshot, pkgs packages.State
 	return next, nil
 }
 
-func (c *Core) preparePackage(id string, spec extensionSpec, rev uint64, prev *snapshot) (*host.Managed, []packageTheme, error) {
+func (c *Core) preparePackage(id string, spec extensionSpec, rev uint64, prev *snapshot) (*host.Managed, []packageTheme, packageRules, error) {
 	known := c.checked.get(spec.manifest)
 	contents, err := host.Inspect(spec.manifest, known)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, packageRules{}, err
 	}
 	if spec.pkg != nil && contents.Fingerprint != spec.pkg.Fingerprint {
-		return nil, nil, fmt.Errorf("package %s %s: its files changed since it was installed; install it again", id, spec.pkg.Version)
+		return nil, nil, packageRules{}, fmt.Errorf("package %s %s: its files changed since it was installed; install it again", id, spec.pkg.Version)
 	}
 	if contents.Manifest.ID != id {
-		return nil, nil, fmt.Errorf("the manifest at %s is for %s, not %s", spec.manifest, contents.Manifest.ID, id)
+		return nil, nil, packageRules{}, fmt.Errorf("the manifest at %s is for %s, not %s", spec.manifest, contents.Manifest.ID, id)
+	}
+	rs, err := packageRuleSet(contents, prev)
+	if err != nil {
+		return nil, nil, packageRules{}, err
 	}
 	themes := packageThemes(id, contents.Themes)
 	if !contents.Manifest.Runs() {
-		return nil, themes, nil
+		return nil, themes, rs, nil
 	}
 	g, err := c.prepareExtension(spec, rev, prev, contents, known)
-	return g, themes, err
+	return g, themes, rs, err
+}
+
+func (c *Core) prepareHooks(next, prev *snapshot) error {
+	for _, id := range slices.Sorted(maps.Keys(next.exts)) {
+		g := next.exts[id]
+		m := g.Manifest()
+		decls := m.Contributions().Hooks
+		if len(decls) == 0 {
+			continue
+		}
+		if prev != nil {
+			if i := slices.IndexFunc(prev.hooks, func(h packageHooks) bool { return h.g == g }); i >= 0 {
+				next.hooks = append(next.hooks, prev.hooks[i])
+				continue
+			}
+		}
+		pkg, err := hooks.New(id, m.Title, decls, g)
+		if err != nil {
+			return err
+		}
+		pkg.Pool = g.HookPool
+		next.hooks = append(next.hooks, packageHooks{g: g, pkg: pkg})
+	}
+	slices.SortFunc(next.hooks, func(a, b packageHooks) int { return strings.Compare(a.pkg.ID, b.pkg.ID) })
+	return nil
+}
+
+type notRunning struct{ cause error }
+
+func (n notRunning) Hook(context.Context, time.Duration, protocol.HookCall, []byte) (protocol.HookResult, []byte, *hooks.Error) {
+	return protocol.HookResult{}, nil, hooks.Errorf(hooks.Failed, "the package's program is not running: %v", n.cause)
+}
+
+func stoppedHooks(id, manifest string, cause error) *hooks.Package {
+	m, err := host.LoadManifest(manifest)
+	if err != nil || m.ID != id {
+		return nil
+	}
+	decls := m.Contributions().Hooks
+	if len(decls) == 0 {
+		return nil
+	}
+	pkg, err := hooks.New(id, m.Title, decls, notRunning{cause})
+	if err != nil {
+		return nil
+	}
+	return pkg
+}
+
+func packageRuleSet(contents *host.Contents, prev *snapshot) (packageRules, error) {
+	rs := packageRules{id: contents.Manifest.ID, fingerprint: contents.Fingerprint}
+	if prev != nil {
+		for _, p := range prev.rules {
+			if p.id == rs.id && p.fingerprint == rs.fingerprint {
+				return p, nil
+			}
+		}
+	}
+	set, err := contents.Manifest.RuleSet()
+	rs.set = set
+	return rs, err
 }
 
 func (c *Core) prepareExtension(spec extensionSpec, rev uint64, prev *snapshot, contents *host.Contents, known *host.Checked) (*host.Managed, error) {
@@ -949,6 +1049,12 @@ func (c *Core) Status() Status {
 	if cur != nil {
 		for _, id := range slices.Sorted(maps.Keys(cur.exts)) {
 			s.Extensions = append(s.Extensions, ExtensionStatus{Status: cur.exts[id].Status(), Current: true})
+		}
+		for _, r := range cur.rules {
+			s.Rules = append(s.Rules, r.set.Status())
+		}
+		for _, h := range cur.hooks {
+			s.Hooks = append(s.Hooks, h.pkg.Status())
 		}
 	}
 	for _, g := range draining {

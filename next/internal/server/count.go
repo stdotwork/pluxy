@@ -81,7 +81,7 @@ func serveCount(w http.ResponseWriter, r *http.Request, g *Generation, f countFo
 	}
 	keepBody(r, body)
 	if g.Contributions != nil {
-		if body, e = g.bodyPhase(r, contrib.EntryCount, f.format, body); e != nil {
+		if r, body, e = g.bodyPhase(r, contrib.EntryCount, f.format, body); e != nil {
 			f.writeError(w, e)
 			return
 		}

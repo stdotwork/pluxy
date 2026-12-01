@@ -111,7 +111,7 @@ func contributionsHandler(t *testing.T, step *editStep) (http.Handler, *seenRequ
 func loggedText(t *testing.T, dir string) string {
 	t.Helper()
 	var all strings.Builder
-	files, _ := filepath.Glob(filepath.Join(dir, "*"))
+	files, _ := filepath.Glob(filepath.Join(dir, "*.log"))
 	for _, f := range files {
 		b, err := os.ReadFile(f)
 		if err != nil {
@@ -161,7 +161,7 @@ func TestEveryBodyEntryCarriesTheEditedBody(t *testing.T) {
 			if len(step.bodies) != 1 || step.bodies[0] != tc.entry {
 				t.Fatalf("body phase ran at %v, want once at %s", step.bodies, tc.entry)
 			}
-			if tc.parsed != (len(step.parsed) == 1) || tc.parsed && step.parsed[0].Entry != tc.entry {
+			if len(step.parsed) != 1 || step.parsed[0].Entry != tc.entry {
 				t.Fatalf("request phase ran at %v", step.parsed)
 			}
 		})
@@ -258,7 +258,7 @@ func TestAWebSocketTurnCarriesTheEditedBody(t *testing.T) {
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		files, _ := filepath.Glob(filepath.Join(logs, "*"))
+		files, _ := filepath.Glob(filepath.Join(logs, "*.log"))
 		if len(files) > 0 || time.Now().After(deadline) {
 			break
 		}
@@ -311,5 +311,37 @@ func TestAWebSocketTurnsRequestPhaseSeesTheWholeConversation(t *testing.T) {
 	checked, sent := requestText(*step.parsed[1].LLM), requestText(seen.last(t))
 	if !strings.Contains(sent, "first-turn") || checked != sent {
 		t.Fatalf("the second turn's request phase saw %s, the extension got %s", checked, sent)
+	}
+}
+
+func TestAWebSocketTurnRefusedByAPackageNamesItInTheErrorsHeaders(t *testing.T) {
+	step := &editStep{gate: &llm.Error{Code: llm.CodePermission, Status: http.StatusForbidden, Message: "no", RefusedBy: "acme/gate"}}
+	h, _, _ := contributionsHandler(t, step)
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/v1/responses", &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer k"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.CloseNow()
+	if err := c.Write(ctx, websocket.MessageText, []byte(`{"type":"response.create","model":"m","input":[{"role":"user","content":[{"type":"input_text","text":"hello"}]}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	_, b, err := c.Read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m struct {
+		Type    string            `json:"type"`
+		Status  int               `json:"status"`
+		Headers map[string]string `json:"headers"`
+	}
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatalf("%s: %v", b, err)
+	}
+	if m.Type != "error" || m.Status != http.StatusForbidden || m.Headers["X-Pluxy-Refused-By"] != "acme/gate" {
+		t.Fatalf("the refusal reached the client as %s, want an error with status 403 and headers naming acme/gate", b)
 	}
 }

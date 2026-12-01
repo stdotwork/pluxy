@@ -444,3 +444,58 @@ func TestResolveTimeouts(t *testing.T) {
 		t.Errorf("old extension got timeouts %+v, want nil", acctOld.Timeouts)
 	}
 }
+
+func TestExtensionBeforeRemovalsNeverGetsEmptyHeaders(t *testing.T) {
+	for _, minor := range []int{headersMinor, RemoveHeadersMinor - 1} {
+		e := &Extension{info: protocol.Info{ProtocolMinor: minor}}
+		configured := map[string]string{"X-Keep": "1", "X-Trace": "", "User-Agent": ""}
+		account := &protocol.Account{ID: "a", Headers: configured}
+		if _, perr := e.outbound(account, nil); perr != nil {
+			t.Fatalf("minor %d: %v", minor, perr)
+		}
+		if want := map[string]string{"X-Keep": "1"}; !maps.Equal(account.Headers, want) {
+			t.Errorf("minor %d: the call carries %v, want %v", minor, account.Headers, want)
+		}
+		if want := map[string]string{"X-Keep": "1", "X-Trace": "", "User-Agent": ""}; !maps.Equal(configured, want) {
+			t.Errorf("minor %d: the caller's map became %v", minor, configured)
+		}
+	}
+}
+
+func TestExtensionBeforeRemovalsStillGetsWhatIsLeftOfCopiedHeaders(t *testing.T) {
+	e := &Extension{info: protocol.Info{ProtocolMinor: RemoveHeadersMinor - 1}}
+	account := &protocol.Account{ID: "a", Headers: map[string]string{"X-Trace": "$x-client-trace", "X-Drop": "", "X-Absent": "$x-not-sent"}}
+	if _, perr := e.outbound(account, http.Header{"X-Client-Trace": {"trace-1"}}); perr != nil {
+		t.Fatal(perr)
+	}
+	if want := map[string]string{"X-Trace": "trace-1"}; !maps.Equal(account.Headers, want) {
+		t.Fatalf("the call carries %v, want %v", account.Headers, want)
+	}
+}
+
+func TestExtensionBeforeHeadersIsNotRefusedForAnAccountWhoseOnlyHeadersAreRemovals(t *testing.T) {
+	e := &Extension{info: protocol.Info{ProtocolMinor: headersMinor - 1}, manifest: &Manifest{ID: "hosttest/old"}}
+	account := &protocol.Account{ID: "a", Headers: map[string]string{"X-Trace": ""}}
+	if _, perr := e.outbound(account, nil); perr != nil {
+		t.Fatalf("the extension was refused over a header it would never have been sent: %v", perr)
+	}
+	if len(account.Headers) != 0 {
+		t.Fatalf("the call carries %v, want none", account.Headers)
+	}
+	account = &protocol.Account{ID: "a", Headers: map[string]string{"X-Trace": "", "X-Keep": "1"}}
+	if _, perr := e.outbound(account, nil); perr == nil || perr.Code != llm.CodeUnsupported {
+		t.Fatalf("an account with a real header was not refused: %v", perr)
+	}
+}
+
+func TestExtensionWithRemovalsGetsEmptyHeadersAsRemovals(t *testing.T) {
+	e := &Extension{info: protocol.Info{ProtocolMinor: RemoveHeadersMinor}}
+	configured := map[string]string{"X-Keep": "1", "X-Trace": "", "User-Agent": ""}
+	account := &protocol.Account{ID: "a", Headers: configured}
+	if _, perr := e.outbound(account, nil); perr != nil {
+		t.Fatal(perr)
+	}
+	if want := map[string]string{"X-Keep": "1", "X-Trace": "", "User-Agent": ""}; !maps.Equal(account.Headers, want) {
+		t.Fatalf("the call carries %v, want %v", account.Headers, want)
+	}
+}

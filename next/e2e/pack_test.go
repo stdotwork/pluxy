@@ -17,23 +17,42 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/stdotwork/pluxy/next/internal/packages"
 )
 
 type packManifest struct {
-	ID       string `json:"id"`
-	Version  string `json:"version"`
-	Title    string `json:"title"`
-	Summary  string `json:"summary"`
-	Protocol []int  `json:"protocol"`
+	ID          string                     `json:"id"`
+	Version     string                     `json:"version"`
+	Title       string                     `json:"title"`
+	Summary     string                     `json:"summary"`
+	Protocol    []int                      `json:"protocol"`
+	Programs    map[string]string          `json:"programs"`
+	Contributes map[string]json.RawMessage `json:"contributes"`
+}
+
+func (m packManifest) hasProgram() bool { return len(m.Programs) > 0 || len(m.Protocol) > 0 }
+
+func (m packManifest) wantKind(t *testing.T) string {
+	t.Helper()
+	if m.hasProgram() {
+		return "provider"
+	}
+	if _, ok := m.Contributes["rules"]; ok {
+		return "rules"
+	}
+	t.Fatalf("%s has no program and contributes no rules: say which kind the index lists it as", m.ID)
+	return ""
 }
 
 type packIndex struct {
 	RegistryVersion int `json:"registry_version"`
 	Packages        map[string]struct {
-		Title    string `json:"title"`
-		Summary  string `json:"summary"`
-		Kind     string `json:"kind"`
-		Tier     string `json:"tier"`
+		Title    string   `json:"title"`
+		Summary  string   `json:"summary"`
+		Kind     string   `json:"kind"`
+		Tier     string   `json:"tier"`
+		Suggest  []string `json:"suggest"`
 		Releases []struct {
 			Version   string `json:"version"`
 			Protocol  []int  `json:"protocol"`
@@ -132,20 +151,17 @@ func packCore(t *testing.T, index string) string {
 func TestPackToolBundlesEveryExtension(t *testing.T) {
 	t.Parallel()
 	manifests := extensionManifests(t)
-	picked := map[string]string{}
-	for id := range manifests {
-		picked[id] = "verified"
-	}
+	offered := map[string]bool{}
 	for _, id := range []string{"pluxy/codex", "pluxy/claude", "pluxy/openai-compatible", "pluxy/gemini", "pluxy/xai", "pluxy/kimi", "pluxy/antigravity"} {
-		picked[id] = "pick"
+		offered[id] = true
 	}
 	bin := buildPackTool(t)
 	out := t.TempDir()
 	runPack(t, bin, out)
 
 	ix := readPackIndex(t, out)
-	if ix.RegistryVersion != 0 {
-		t.Fatalf("registry_version = %d, want 0", ix.RegistryVersion)
+	if ix.RegistryVersion != 1 {
+		t.Fatalf("registry_version = %d, want 1", ix.RegistryVersion)
 	}
 	if len(ix.Packages) != len(manifests) {
 		t.Fatalf("index lists %d packages, want the %d extensions", len(ix.Packages), len(manifests))
@@ -157,8 +173,8 @@ func TestPackToolBundlesEveryExtension(t *testing.T) {
 			t.Errorf("index does not list %s", id)
 			continue
 		}
-		if p.Title == "" || p.Title != m.Title || p.Summary != m.Summary || p.Kind != "provider" || p.Tier != picked[id] {
-			t.Errorf("%s: described as %q, %q, %s, %s; want the manifest's title and summary, provider, %s", id, p.Title, p.Summary, p.Kind, p.Tier, picked[id])
+		if p.Title == "" || p.Title != m.Title || p.Summary != m.Summary || p.Kind != m.wantKind(t) || p.Tier != "verified" || slices.Contains(p.Suggest, "setup") != offered[id] {
+			t.Errorf("%s: described as %q, %q, %s, %s, suggested %v; want the manifest's title and summary, %s, verified, suggested at setup %v", id, p.Title, p.Summary, p.Kind, p.Tier, p.Suggest, m.wantKind(t), offered[id])
 		}
 		if len(p.Releases) != 1 {
 			t.Errorf("%s: %d releases, want 1", id, len(p.Releases))
@@ -171,9 +187,16 @@ func TestPackToolBundlesEveryExtension(t *testing.T) {
 		if !slices.Equal(rel.Protocol, m.Protocol) {
 			t.Errorf("%s: release protocol %v, want the manifest's %v", id, rel.Protocol, m.Protocol)
 		}
-		art, ok := rel.Artifacts[platform]
+		wantPlatform := platform
+		if !m.hasProgram() {
+			wantPlatform = packages.AnyPlatform
+			if len(rel.Artifacts) != 1 {
+				t.Errorf("%s: %d artifacts, want the one for %s", id, len(rel.Artifacts), wantPlatform)
+			}
+		}
+		art, ok := rel.Artifacts[wantPlatform]
 		if !ok {
-			t.Errorf("%s: no archive for %s", id, platform)
+			t.Errorf("%s: no archive for %s", id, wantPlatform)
 			continue
 		}
 		b, err := os.ReadFile(filepath.Join(out, "bundled", filepath.FromSlash(art.URL)))
@@ -200,13 +223,13 @@ func TestPackToolBundlesEveryExtension(t *testing.T) {
 	if code := manage(t, base, "GET", "/registries", nil, &regs); code != http.StatusOK || len(regs.Registries) != 1 {
 		t.Fatalf("registries: %d %+v", code, regs)
 	}
-	offered := map[string]string{}
+	titles := map[string]string{}
 	for _, p := range regs.Registries[0].Packages {
-		offered[p.ID] = p.Title
+		titles[p.ID] = p.Title
 	}
 	for id, m := range manifests {
-		if offered[id] != m.Title {
-			t.Errorf("core offers %s with the title %q, want %q", id, offered[id], m.Title)
+		if titles[id] != m.Title {
+			t.Errorf("core offers %s with the title %q, want %q", id, titles[id], m.Title)
 		}
 	}
 	installBundled(t, base, slices.Sorted(maps.Keys(digests))...)
@@ -223,8 +246,8 @@ func TestPackToolBundlesEveryExtension(t *testing.T) {
 			t.Errorf("core does not list %s", id)
 			continue
 		}
-		if !p.Enabled {
-			t.Errorf("%s is not enabled: %+v", id, p)
+		if !p.Enabled || p.State == "failed" {
+			t.Errorf("%s is not enabled, or failed: %+v", id, p)
 		}
 		if p.SHA256 != digest {
 			t.Errorf("%s: core records sha256 %s, the archive's is %s", id, p.SHA256, digest)

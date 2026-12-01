@@ -109,7 +109,7 @@ func TestManifestVersion2Refusals(t *testing.T) {
 		"no title":                   {set("title", ""), "title must be"},
 		"summary on two lines":       {set("summary", "one\ntwo"), "summary must be"},
 		"unknown contribution":       {set("contributes", map[string]any{"themes": []string{"themes/*.json"}, "theme": []string{"x"}}), "contributes.theme: this core does not know"},
-		"kind this core lacks":       {set("contributes", map[string]any{"themes": []string{"themes/*.json"}, "hooks": []any{}}), "contributes.hooks: this core does not know this kind of contribution (it reads: themes)"},
+		"kind this core lacks":       {set("contributes", map[string]any{"themes": []string{"themes/*.json"}, "widgets": []any{}}), "contributes.widgets: this core does not know this kind of contribution (it reads: hooks, rules, themes)"},
 		"contributes not an object":  {set("contributes", []string{"themes"}), "contributes must be a JSON object"},
 		"unknown requirement":        {set("requires", map[string]any{"core": "1.0.0", "protocol": []int{0}}), "requires.protocol: this core cannot check this requirement"},
 		"core not a version":         {set("requires", map[string]any{"core": "latest"}), "requires.core \"latest\" is not a version"},
@@ -123,6 +123,10 @@ func TestManifestVersion2Refusals(t *testing.T) {
 		"too many patterns":          {set("contributes", map[string]any{"themes": slices.Repeat([]string{"themes/*.json"}, MaxThemes+1)}), "more than 32 patterns"},
 		"pages without a program":    {set("ui", map[string]any{"version": 0, "dir": "ui", "pages": []any{map[string]any{"id": "a", "title": "A", "short": "A", "path": "a.html"}}}), "ui and config need a program"},
 		"protocol without programs":  {set("protocol", []int{0}), "has no program for"},
+		"hooks with protocol only": {func(m map[string]any) {
+			m["protocol"] = []int{0}
+			m["contributes"] = map[string]any{"hooks": []any{map[string]any{"id": "g", "phase": "request", "mode": "gate", "on_error": "pass"}}}
+		}, "contributes.hooks needs a program to run the hooks"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := ReadContents(themePackage(t, tc.edit, twoThemes))
@@ -246,5 +250,143 @@ func TestResidentKinds(t *testing.T) {
 	}
 	if m := (&Manifest{ManifestVersion: 1, Kind: KindHook, Protocol: []int{0}, Programs: map[string]string{"linux/amd64": "x"}}); m.Resident() {
 		t.Error("a version 1 manifest's free-text kind made its program resident")
+	}
+}
+
+func rulesPackage(t *testing.T, contributes map[string]any) string {
+	t.Helper()
+	return themePackage(t, func(m map[string]any) {
+		m["id"] = "acme/rules"
+		m["title"] = "Acme rules"
+		m["contributes"] = contributes
+	}, nil)
+}
+
+func maskRule(id, match string) map[string]any {
+	return map[string]any{"id": id, "phase": "request", "match": match, "replace": "[removed]", "on_error": "pass"}
+}
+
+func TestRulesOnlyPackage(t *testing.T) {
+	path := rulesPackage(t, map[string]any{
+		"rules":           []any{maskRule("mask-key", "sk-planted-[0-9]{10}"), map[string]any{"id": "tag", "phase": "attempt", "set_headers": map[string]any{"X-Team": "blue"}}},
+		"rules_budget_ms": 120,
+	})
+	c, err := ReadContents(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := c.Manifest
+	if m.Runs() || !slices.Equal(m.Kinds(), []string{KindRules}) {
+		t.Fatalf("runs %v, kinds %v", m.Runs(), m.Kinds())
+	}
+	counts, err := m.ContributionCounts()
+	if err != nil || counts[KindRules] != 2 || len(counts) != 1 {
+		t.Fatalf("counts = %v, %v", counts, err)
+	}
+	set, err := m.RuleSet()
+	if err != nil || set == nil {
+		t.Fatalf("RuleSet = %v, %v", set, err)
+	}
+	st := set.Status()
+	if st.Package != "acme/rules" || st.BudgetMS != 120 || len(st.Rules) != 2 || st.Rules[0].Rule != "mask-key" || st.Rules[1].Rule != "tag" {
+		t.Fatalf("status = %+v", st)
+	}
+}
+
+func TestRulesBudgetDefaultsWhenThePackageGivesNone(t *testing.T) {
+	c, err := ReadContents(rulesPackage(t, map[string]any{"rules": []any{maskRule("mask-key", "sk-planted-[0-9]{10}")}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := c.Manifest.RuleSet()
+	if err != nil || set == nil {
+		t.Fatalf("RuleSet = %v, %v", set, err)
+	}
+	if got := set.Status().BudgetMS; got != 50 {
+		t.Fatalf("budget = %d ms, want the default 50", got)
+	}
+}
+
+func TestRuleSetIsNilForAPackageWithNoRules(t *testing.T) {
+	for name, path := range map[string]string{
+		"themes only": themePackage(t, nil, twoThemes),
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, err := ReadContents(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			set, err := c.Manifest.RuleSet()
+			if err != nil || set != nil {
+				t.Fatalf("RuleSet = %v, %v, want nil, nil", set, err)
+			}
+			if counts, _ := c.Manifest.ContributionCounts(); counts[KindRules] != 0 {
+				t.Fatalf("counts = %v", counts)
+			}
+			if slices.Contains(c.Manifest.Kinds(), KindRules) {
+				t.Fatalf("kinds = %v", c.Manifest.Kinds())
+			}
+		})
+	}
+}
+
+func TestRulesAndThemesInOnePackage(t *testing.T) {
+	path := themePackage(t, func(m map[string]any) {
+		m["contributes"] = map[string]any{"themes": []string{"themes/*.json"}, "rules": []any{maskRule("mask-key", "sk-planted-[0-9]{10}")}}
+	}, twoThemes)
+	c, err := ReadContents(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(c.Manifest.Kinds(), []string{KindTheme, KindRules}) {
+		t.Fatalf("kinds = %v", c.Manifest.Kinds())
+	}
+	if counts, _ := c.Manifest.ContributionCounts(); counts[KindTheme] != 2 || counts[KindRules] != 1 {
+		t.Fatalf("counts = %v", counts)
+	}
+}
+
+func TestInvalidRulesAreRefusedNamingTheRule(t *testing.T) {
+	for name, tc := range map[string]struct {
+		contributes map[string]any
+		want        []string
+	}{
+		"bad pattern in the second rule": {
+			map[string]any{"rules": []any{maskRule("good", "sk-planted-[0-9]{10}"), maskRule("bad", "sk-([")}},
+			[]string{"contributes.rules[1] (bad)", "match is not a valid pattern"},
+		},
+		"unbounded repeat": {
+			map[string]any{"rules": []any{maskRule("loose", "sk-[a-z]+")}},
+			[]string{"contributes.rules[0] (loose)", "upper bound"},
+		},
+		"bad id": {
+			map[string]any{"rules": []any{maskRule("Bad Id", "sk-planted-[0-9]{10}")}},
+			[]string{"contributes.rules[0] (Bad Id)", "id must be"},
+		},
+		"unknown field": {
+			map[string]any{"rules": []any{map[string]any{"id": "a", "phase": "request", "match": "sk-planted-[0-9]{10}", "replace": "x", "surprise": 1}}},
+			[]string{"surprise"},
+		},
+		"budget out of range": {
+			map[string]any{"rules": []any{maskRule("a", "sk-planted-[0-9]{10}")}, "rules_budget_ms": 0},
+			[]string{"contributes.rules_budget_ms must be 1 to"},
+		},
+		"budget without rules": {
+			map[string]any{"themes": []string{"themes/*.json"}, "rules_budget_ms": 100},
+			[]string{"contributes.rules_budget_ms", "has none"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := themePackage(t, func(m map[string]any) { m["contributes"] = tc.contributes }, twoThemes)
+			_, err := ReadContents(path)
+			if err == nil {
+				t.Fatal("the manifest was accepted")
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Fatalf("error %q does not contain %q", err, w)
+				}
+			}
+		})
 	}
 }

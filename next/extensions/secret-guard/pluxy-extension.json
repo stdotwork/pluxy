@@ -1,0 +1,145 @@
+{
+  "manifest_version": 2,
+  "id": "pluxy/secret-guard",
+  "version": "0.1.0",
+  "title": "Secret guard",
+  "summary": "Removes API keys and access tokens from your requests before they leave this computer.",
+  "contributes": {
+    "rules": [
+      {
+        "id": "sk-keys",
+        "phase": "request",
+        "match": "\\bsk-[A-Za-z0-9_-]{20,250}",
+        "replace": "[key removed]",
+        "on_error": "refuse"
+      },
+      {
+        "id": "github-ghp",
+        "phase": "request",
+        "match": "\\bghp_[A-Za-z0-9]{36,250}",
+        "replace": "[key removed]",
+        "on_error": "refuse"
+      },
+      {
+        "id": "github-gho",
+        "phase": "request",
+        "match": "\\bgho_[A-Za-z0-9]{36,250}",
+        "replace": "[key removed]",
+        "on_error": "refuse"
+      },
+      {
+        "id": "github-ghu",
+        "phase": "request",
+        "match": "\\bghu_[A-Za-z0-9]{36,250}",
+        "replace": "[key removed]",
+        "on_error": "refuse"
+      },
+      {
+        "id": "github-ghs",
+        "phase": "request",
+        "match": "\\bghs_[A-Za-z0-9]{36,250}",
+        "replace": "[key removed]",
+        "on_error": "refuse"
+      },
+      {
+        "id": "github-ghr",
+        "phase": "request",
+        "match": "\\bghr_[A-Za-z0-9]{36,250}",
+        "replace": "[key removed]",
+        "on_error": "refuse"
+      },
+      {
+        "id": "github-pat",
+        "phase": "request",
+        "match": "\\bgithub_pat_[A-Za-z0-9_]{22,240}",
+        "replace": "[key removed]",
+        "on_error": "refuse"
+      },
+      {
+        "id": "gitlab-pat",
+        "phase": "request",
+        "match": "\\bglpat-[A-Za-z0-9_-]{20,240}",
+        "replace": "[key removed]",
+        "on_error": "refuse"
+      },
+      {
+        "id": "aws-akia",
+        "phase": "request",
+        "match": "\\bAKIA[0-9A-Z]{16}\\b",
+        "replace": "[key removed]",
+        "on_error": "refuse"
+      },
+      {
+        "id": "aws-asia",
+        "phase": "request",
+        "match": "\\bASIA[0-9A-Z]{16}\\b",
+        "replace": "[key removed]",
+        "on_error": "refuse"
+      },
+      {
+        "id": "google-api",
+        "phase": "request",
+        "match": "\\bAIza[0-9A-Za-z_-]{35}",
+        "replace": "[key removed]",
+        "on_error": "refuse"
+      },
+      {
+        "id": "google-oauth",
+        "phase": "request",
+        "match": "\\bya29\\.[0-9A-Za-z_-]{20,240}",
+        "replace": "[key removed]",
+        "on_error": "refuse"
+      },
+      {
+        "id": "slack",
+        "phase": "request",
+        "match": "\\bxox[abposr]-[0-9A-Za-z-]{10,240}",
+        "replace": "[key removed]",
+        "on_error": "refuse"
+      },
+      {
+        "id": "stripe-sk",
+        "phase": "request",
+        "match": "\\bsk_live_[0-9A-Za-z]{10,240}",
+        "replace": "[key removed]",
+        "on_error": "refuse"
+      },
+      {
+        "id": "stripe-rk",
+        "phase": "request",
+        "match": "\\brk_live_[0-9A-Za-z]{10,240}",
+        "replace": "[key removed]",
+        "on_error": "refuse"
+      },
+      {
+        "id": "huggingface",
+        "phase": "request",
+        "match": "\\bhf_[A-Za-z0-9]{30,240}",
+        "replace": "[key removed]",
+        "on_error": "refuse"
+      },
+      {
+        "id": "xai",
+        "phase": "request",
+        "match": "\\bxai-[A-Za-z0-9]{20,240}",
+        "replace": "[key removed]",
+        "on_error": "refuse"
+      },
+      {
+        "id": "groq",
+        "phase": "request",
+        "match": "\\bgsk_[A-Za-z0-9]{20,240}",
+        "replace": "[key removed]",
+        "on_error": "refuse"
+      },
+      {
+        "id": "npm",
+        "phase": "request",
+        "match": "\\bnpm_[A-Za-z0-9]{36,240}",
+        "replace": "[key removed]",
+        "on_error": "refuse"
+      }
+    ],
+    "rules_budget_ms": 200
+  }
+}

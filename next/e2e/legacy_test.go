@@ -28,7 +28,7 @@ import (
 func installBundled(t *testing.T, base string, ids ...string) {
 	t.Helper()
 	for _, id := range ids {
-		if code := manage(t, base, "POST", "/packages", map[string]any{"id": id, "registry": "bundled", "enable": true}, nil); code != http.StatusOK {
+		if code := manage(t, base, "POST", "/packages", map[string]any{"id": id, "registry": "bundled", "enable": true, "allow_unverified": true}, nil); code != http.StatusOK {
 			t.Fatalf("installing %s from the bundled registry: status %d", id, code)
 		}
 	}

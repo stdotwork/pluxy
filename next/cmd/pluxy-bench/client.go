@@ -202,6 +202,7 @@ type ScenarioSpec struct {
 	Chunks      int
 	Interval    time.Duration
 	Latency     time.Duration
+	Packages    []string
 }
 
 type SideRunResult struct {

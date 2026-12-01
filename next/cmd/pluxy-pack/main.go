@@ -26,6 +26,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/packages"
 )
 
 const manifestFile = "pluxy-extension.json"
@@ -35,19 +36,39 @@ index that installs them. Run it from the next module (the folder with go.mod).
 
 usage: pluxy-pack -out <folder> [-platforms <goos>/<goarch>,...] [-extensions <name>,...]
        pluxy-pack -out <folder> -dir <packages> [-platforms ...] [-extensions ...]
+       pluxy-pack -out <folder> ... -sign-key <file.key>
        pluxy-pack -out <folder> -app-tools <programs> [-platforms ...] [-extensions ...]
+       pluxy-pack -keygen <path>
+       pluxy-pack -sign <index.json> -sign-key <file.key>
 
 For every extension and platform it builds the program, writes
 <folder>/bundled/<publisher>-<name>-<version>-<goos>-<goarch>.tar.gz and lists every archive
-in <folder>/bundled/index.json. Start core with -bundled <folder>/bundled/index.json (or put
-the bundled folder beside the pluxy program) to install and enable them on its first start.
+in <folder>/bundled/index.json, a registry index of version 1. Start core with
+-bundled <folder>/bundled/index.json (or put the bundled folder beside the pluxy program) to
+install and enable them on its first start.
 
 A package with no programs (one that only contributes data, such as themes) gets one archive for
 every platform, <publisher>-<name>-<version>.tar.gz, listed under the platform "any".
 
 With -dir it packs the packages in that folder, one package per subfolder, instead of
 ./extensions: each is built in its own folder (as its own module) and listed with the tier
-"unverified". It needs no go.mod around it when no package there has programs.
+"unverified", or "verified" when -sign-key is given. It needs no go.mod around it when no package
+there has programs.
+
+Every package lists the permissions its manifest asks for (its permissions and its ui.permissions)
+and, when its manifest sets requires.core, the core version each release needs.
+
+With -sign-key it names the key in the index (key_id), writes the index, and writes the signature
+of exactly those bytes beside it as <folder>/bundled/index.json.sig. Without -sign-key it removes
+an index.json.sig left there by an earlier run, which would no longer match.
+
+-keygen <path> makes a key pair: <path>.key, the secret key (keep it private), and <path>.pub, the
+public key. It refuses to overwrite either file, writes nothing else, and prints the key ID and the
+public key line, which is what core is given to trust the key. The folder of <path> must exist.
+
+-sign <index.json> signs an index you edited by hand, for example to add a revoked entry: it sets
+key_id to the key's, rewrites the index in place (two-space indent) and writes <index.json>.sig.
+It takes no other flag but -sign-key, and refuses an index that is not registry_version 1.
 
 With -app-tools it packs the desktop app's native tools under ./app-tools instead, for each
 platform a tool's manifest names among -platforms, from the program built beforehand at
@@ -78,7 +99,10 @@ func run(args []string, stdout, stderr io.Writer) error {
 	platformsFlag := flags.String("platforms", runtime.GOOS+"/"+runtime.GOARCH, "comma-separated GOOS/GOARCH platforms (default: the host platform)")
 	extensionsFlag := flags.String("extensions", "", "comma-separated extension folder names to pack (default: all)")
 	appToolsFlag := flags.String("app-tools", "", "pack the app's native tools from the programs built in this folder, as <folder>/<goos>-<goarch>/<program>")
-	dirFlag := flags.String("dir", "", "pack the packages in this folder's subfolders instead of ./extensions (tier unverified)")
+	dirFlag := flags.String("dir", "", "pack the packages in this folder's subfolders instead of ./extensions (tier unverified, or verified with -sign-key)")
+	signKeyFlag := flags.String("sign-key", "", "the secret key file (made by -keygen) that signs the index")
+	keygenFlag := flags.String("keygen", "", "make a key pair, <path>.key and <path>.pub, and print the key ID and public key")
+	signFlag := flags.String("sign", "", "sign this existing registry index in place with -sign-key and write <index.json>.sig")
 	flags.Usage = func() {
 		fmt.Fprint(stderr, usage)
 		flags.PrintDefaults()
@@ -89,9 +113,37 @@ func run(args []string, stdout, stderr io.Writer) error {
 		}
 		return err
 	}
+	given := map[string]bool{}
+	flags.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	switch {
+	case *keygenFlag != "":
+		if err := onlyFlags(given, "keygen"); err != nil {
+			return err
+		}
+		return keygen(*keygenFlag, stdout)
+	case *signFlag != "":
+		if err := onlyFlags(given, "sign", "sign-key"); err != nil {
+			return err
+		}
+		if *signKeyFlag == "" {
+			return errors.New("-sign needs -sign-key")
+		}
+		return signIndexFile(*signFlag, *signKeyFlag, stdout)
+	}
 	if *out == "" {
 		flags.Usage()
 		return errors.New("-out is required")
+	}
+	var secret []byte
+	var keyID string
+	if *signKeyFlag != "" {
+		if *appToolsFlag != "" {
+			return errors.New("-sign-key cannot be used with -app-tools")
+		}
+		var err error
+		if secret, keyID, err = readSecretKey(*signKeyFlag); err != nil {
+			return err
+		}
 	}
 	platforms, err := parsePlatforms(*platformsFlag)
 	if err != nil {
@@ -135,13 +187,13 @@ func run(args []string, stdout, stderr io.Writer) error {
 	}
 	defer os.RemoveAll(buildDir)
 
-	ix := index{RegistryVersion: 0, Packages: map[string]indexPackage{}}
+	ix := registryIndex{RegistryVersion: packages.IndexVersion, KeyID: keyID, Packages: map[string]registryPackage{}}
 	count := 0
 	for _, ext := range extensions {
 		if _, ok := ix.Packages[ext.manifest.ID]; ok {
 			return fmt.Errorf("two extensions have the package ID %s", ext.manifest.ID)
 		}
-		release := indexRelease{Version: ext.manifest.Version, Protocol: slices.Clone(ext.manifest.Protocol), Artifacts: map[string]indexArtifact{}}
+		release := registryRelease{Version: ext.manifest.Version, Protocol: slices.Clone(ext.manifest.Protocol), Requires: ext.requires(), Artifacts: map[string]indexArtifact{}}
 		targets := platforms
 		if !ext.runs() {
 			targets = []string{anyPlatform}
@@ -177,7 +229,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 			count++
 			fmt.Fprintf(stdout, "%s %s %s\n", ext.manifest.ID, ext.manifest.Version, platform)
 		}
-		ix.Packages[ext.manifest.ID] = ext.indexPackage(release)
+		ix.Packages[ext.manifest.ID] = ext.registryPackage(release, secret != nil)
 	}
 
 	body, err := json.MarshalIndent(ix, "", "  ")
@@ -187,6 +239,13 @@ func run(args []string, stdout, stderr io.Writer) error {
 	body = append(body, '\n')
 	indexPath := filepath.Join(bundled, "index.json")
 	if err := os.WriteFile(indexPath, body, 0o644); err != nil {
+		return err
+	}
+	if secret != nil {
+		if err := writeSignature(indexPath, secret, body); err != nil {
+			return err
+		}
+	} else if err := os.Remove(indexPath + packages.SignatureSuffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	fmt.Fprintf(stdout, "wrote %d archives and %s\n", count, indexPath)
@@ -239,6 +298,9 @@ type extension struct {
 	raw        []byte
 	kinds      []string
 	themes     []string
+
+	permissions []string
+	needsCore   string
 }
 
 type manifest struct {
@@ -307,6 +369,8 @@ func readExtensions(dir string, standalone bool) ([]extension, error) {
 				return nil, fmt.Errorf("%s: %w", entry.Name(), err)
 			}
 			ext.kinds = hm.Kinds()
+			ext.permissions = slices.Concat(hm.Permissions, hm.UIPermissions())
+			ext.needsCore = hm.Requirements().Core
 		}
 		extensions = append(extensions, ext)
 	}
@@ -547,16 +611,36 @@ func tier(id string) string {
 	return "verified"
 }
 
-func (e extension) tier() string {
-	if e.standalone {
-		return "unverified"
+func (e extension) registryTier(signed bool) string {
+	if e.standalone && !signed {
+		return packages.TierUnverified
 	}
-	return tier(e.manifest.ID)
+	return packages.TierVerified
 }
 
-func (e extension) indexPackage(release indexRelease) indexPackage {
-	return indexPackage{Title: e.manifest.Title, Summary: e.manifest.Summary, Kind: e.kinds[0], Kinds: slices.Clone(e.kinds), Tier: e.tier(),
-		Releases: []indexRelease{release}}
+func (e extension) suggest() []string {
+	if !e.standalone && slices.Contains(picks, e.manifest.ID) {
+		return []string{packages.SuggestSetup}
+	}
+	return nil
+}
+
+func (e extension) requires() *packages.Requires {
+	if e.needsCore == "" {
+		return nil
+	}
+	return &packages.Requires{Core: e.needsCore}
+}
+
+func (e extension) registryPackage(release registryRelease, signed bool) registryPackage {
+	permissions := []string{}
+	for _, p := range e.permissions {
+		if !slices.Contains(permissions, p) {
+			permissions = append(permissions, p)
+		}
+	}
+	return registryPackage{Title: e.manifest.Title, Summary: e.manifest.Summary, Kind: e.kinds[0], Kinds: slices.Clone(e.kinds), Tier: e.registryTier(signed),
+		Suggest: e.suggest(), Permissions: permissions, Releases: []registryRelease{release}}
 }
 
 func checkDescription(title, summary string) error {
@@ -569,6 +653,30 @@ func checkDescription(title, summary string) error {
 		}
 	}
 	return nil
+}
+
+type registryIndex struct {
+	RegistryVersion int                        `json:"registry_version"`
+	KeyID           string                     `json:"key_id,omitempty"`
+	Packages        map[string]registryPackage `json:"packages"`
+}
+
+type registryPackage struct {
+	Title       string            `json:"title,omitempty"`
+	Summary     string            `json:"summary,omitempty"`
+	Kind        string            `json:"kind,omitempty"`
+	Kinds       []string          `json:"kinds,omitempty"`
+	Tier        string            `json:"tier"`
+	Suggest     []string          `json:"suggest,omitempty"`
+	Permissions []string          `json:"permissions"`
+	Releases    []registryRelease `json:"releases"`
+}
+
+type registryRelease struct {
+	Version   string                   `json:"version"`
+	Protocol  []int                    `json:"protocol,omitempty"`
+	Requires  *packages.Requires       `json:"requires,omitempty"`
+	Artifacts map[string]indexArtifact `json:"artifacts"`
 }
 
 type indexRelease struct {

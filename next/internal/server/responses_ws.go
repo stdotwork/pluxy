@@ -212,6 +212,14 @@ func (s *wsSocket) sendError(e *llm.Error) error {
 	} else if !e.QuotaResetsAt.IsZero() && e.RetryAfterMS > 0 {
 		m["headers"] = map[string]string{"Retry-After": retryAfter(e.RetryAfterMS)}
 	}
+	if e.RefusedBy != "" {
+		h, _ := m["headers"].(map[string]string)
+		if h == nil {
+			h = map[string]string{}
+		}
+		h[refusedByHeader] = e.RefusedBy
+		m["headers"] = h
+	}
 	if e == errClientKey {
 		m["headers"] = map[string]string{"X-Should-Retry": "false"}
 	}
@@ -352,9 +360,15 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 				trace: turnTrace, reply: turnLog, replyTitle: "WEBSOCKET MESSAGES"})
 		}()
 	}
+	turnCtx := s.ctx
 	if g.Contributions != nil {
+		id := newTrace().id
+		if turnTrace != nil {
+			id = turnTrace.id
+		}
+		turnCtx = contrib.WithInfo(s.ctx, &contrib.Info{ID: id, Entry: contrib.EntryWebSocket, Format: llm.FormatOpenAIResponses, Size: len(nativeBody), Header: s.r.Header})
 		b := contrib.Body{Entry: contrib.EntryWebSocket, Format: llm.FormatOpenAIResponses, HTTP: s.r, Bytes: nativeBody}
-		e := g.Contributions.Body(s.ctx, &b)
+		e := g.Contributions.Body(turnCtx, &b)
 		nativeBody = b.Bytes
 		if e != nil {
 			return s.refuseTurn(turnTrace, e)
@@ -392,12 +406,12 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 		if mode == wsModeSession {
 			whole = &sessReq
 		}
-		if e := g.requestPhase(s.ctx, s.r, contrib.EntryWebSocket, llm.FormatOpenAIResponses, whole); e != nil {
+		if e := g.requestPhase(turnCtx, s.r, contrib.EntryWebSocket, llm.FormatOpenAIResponses, whole); e != nil {
 			return s.refuseTurn(turnTrace, e)
 		}
 	}
 
-	ctx, cancel := context.WithCancel(s.ctx)
+	ctx, cancel := context.WithCancel(turnCtx)
 	defer cancel()
 	if g.RequestLog != nil && g.RequestLog.All {
 		ctx = turnTrace.captureUpstream(ctx, g.RequestLog.Redact)

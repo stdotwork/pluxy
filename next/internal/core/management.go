@@ -22,6 +22,7 @@ func (c *Core) Management() *server.Management {
 	m.Redactor = accountRedactor{c.redactor}
 	manage.Register(m, c)
 	c.handleSetup(m)
+	c.handleTrust(m)
 	c.handleConnect(m)
 	c.handleSetupImport(m)
 	c.handleSetupSwitch(m)
