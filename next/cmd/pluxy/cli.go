@@ -292,19 +292,27 @@ var commands = []command{
 		run: func(x *invocation) error {
 			var r management.ClientKeysReply
 			return x.call(http.MethodGet, "/client-keys", nil, nil, &r, func() {
-				rows := [][]string{{"ID", "KEY"}}
+				rows := [][]string{{"ID", "KEY", "LABEL"}}
 				for _, k := range r.Keys {
-					rows = append(rows, []string{k.ID, k.Masked})
+					rows = append(rows, []string{k.ID, k.Masked, dash(k.Label)})
 				}
 				x.table(rows)
 			})
 		}},
-	{words: "key add", routes: []string{"POST /client-keys"}, summary: "add a new client key and print it once",
+	{words: "key add", routes: []string{"POST /client-keys"}, summary: "add a new client key and print it",
 		run: func(x *invocation) error {
 			var r management.NewClientKeyReply
 			return x.call(http.MethodPost, "/client-keys", nil, nil, &r, func() {
 				x.printf("%s\n", r.Value)
-				x.eprintf("Save this key now: pluxy will not print it again.\n")
+				x.eprintf("pluxy key show %s prints it again.\n", r.Key.ID)
+			})
+		}},
+	{words: "key show", args: []string{"id"}, routes: []string{"POST /client-keys/{id}/reveal"},
+		summary: "print a client key, to point a tool at core with it",
+		run: func(x *invocation) error {
+			var r management.NewClientKeyReply
+			return x.call(http.MethodPost, "/client-keys/"+url.PathEscape(x.args[0])+"/reveal", nil, nil, &r, func() {
+				x.printf("%s\n", r.Value)
 			})
 		}},
 	{words: "key remove", args: []string{"id"}, routes: []string{"DELETE /client-keys/{id}"}, summary: "remove a client key",

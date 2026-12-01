@@ -204,7 +204,7 @@ func TestCLIOutput(t *testing.T) {
 		code := runCLI(args, &out, &errOut, env)
 		return out.String(), errOut.String(), code
 	}
-	if out, errOut, code := run("key", "add"); code != 0 || out != "sk-new-key\n" || errOut != "Save this key now: pluxy will not print it again.\n" {
+	if out, errOut, code := run("key", "add"); code != 0 || out != "sk-new-key\n" || !strings.HasPrefix(errOut, "pluxy key show ") {
 		t.Fatalf("key add: code=%d out=%q err=%q", code, out, errOut)
 	}
 	if out, errOut, code := run("key", "add", "--json"); code != 0 || errOut != "" || !strings.HasPrefix(out, `{"key":`) {

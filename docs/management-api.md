@@ -94,7 +94,8 @@ keys block all of them.
   | 504 | `unavailable` | The service account login in `POST /vertex/import` did not finish in time |
 
 - **Secrets.** No reply holds a credential, a client key or the management key, except the reply
-  that creates a client key and the replies that create a management key. Account IDs and labels are
+  that creates a client key, `POST /client-keys/{id}/reveal`, and the replies that create a
+  management key. Account IDs and labels are
   shown.
 - **Changes are whole.** A call that changes the config is applied completely or not at all, through
   the same steps as a config reload; requests already running finish on what they started with. See
@@ -256,7 +257,8 @@ optional `label`.
 | Call | What it does |
 | --- | --- |
 | `GET /client-keys` | `{"keys": [{"id", "masked", "label"?}]}`. `masked` keeps a key's first and last two characters; a key shorter than 8 characters is hidden whole |
-| `POST /client-keys` | Adds a random client key (`sk-` and 26 random characters). An optional body `{"label": "..."}` names it. 201 with `{"key": {...}, "value": "<the key>"}`; `value` is shown this once |
+| `POST /client-keys` | Adds a random client key (`sk-` and 26 random characters). An optional body `{"label": "..."}` names it. 201 with `{"key": {...}, "value": "<the key>"}` |
+| `POST /client-keys/{id}/reveal` | 200 with `{"key": {...}, "value": "<the key>"}`: the key itself, to point a tool at core with it. Like every management call it needs the management key and, unless `management_allow_remote` is on, a caller on this machine. Core logs that the key was shown, with its ID and the caller's address, never the key. 404 `not_found` for an ID no key has |
 | `PATCH /client-keys/{id}` | `{"label": "..."}` names a key; `""` or `null` removes the name. 200 with the key as stored. 404 for an ID no key has; 422 `refused` when a `config.yaml` sets the label through a YAML alias or merge key (`<<`), which core cannot change in place |
 | `DELETE /client-keys/{id}` | Removes the key and its label: 204. 404 for an ID no key has; 409 for the last key, since core refuses a config without client keys |
 
