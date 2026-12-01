@@ -1,0 +1,629 @@
+package core
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/url"
+	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/pkgstate"
+	"github.com/stdotwork/pluxy/next/internal/route"
+	"github.com/stdotwork/pluxy/next/internal/server"
+	"github.com/stdotwork/pluxy/next/internal/usage"
+	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/management"
+	"github.com/stdotwork/pluxy/next/protocol"
+)
+
+const (
+	PackageEndpoint   = "package"
+	keptNotifications = 100
+	maxGenerateTried  = 16
+)
+
+type hostCalls struct {
+	c      *Core
+	state  *pkgstate.Store
+	limits limiter
+	notes  notifications
+
+	viewsOnce sync.Once
+	views     *server.Management
+}
+
+func newHostCalls(c *Core) *hostCalls {
+	h := &hostCalls{c: c, limits: limiter{now: time.Now, buckets: map[limitKey]time.Time{}}}
+	h.state = pkgstate.New(filepath.Join(c.pkgDir, ".state"), h.running)
+	return h
+}
+
+func (h *hostCalls) running(pkg string) bool {
+	s := h.c.cur.Load()
+	return s != nil && s.exts[pkg] != nil
+}
+
+func (h *hostCalls) Listen(pkg string, types []string) host.Feed {
+	return h.c.events.SubscribeKept(types)
+}
+
+func (h *hostCalls) Call(ctx context.Context, pkg, method string, params json.RawMessage) (json.RawMessage, *llm.Error) {
+	var result any
+	var e *llm.Error
+	switch method {
+	case protocol.HostStateGet:
+		result, e = h.stateGet(pkg, params)
+	case protocol.HostStatePut:
+		result, e = h.statePut(pkg, params)
+	case protocol.HostStateDelete:
+		result, e = h.stateDelete(pkg, params)
+	case protocol.HostStateList:
+		result, e = h.stateList(pkg, params)
+	case protocol.HostAccountsList:
+		result, e = h.accountsList(pkg, params)
+	case protocol.HostQuotaGet:
+		result, e = h.quotaGet(pkg, params)
+	case protocol.HostUsageQuery:
+		result, e = h.usageQuery(pkg, params)
+	case protocol.HostNotify:
+		result, e = h.notify(pkg, params)
+	case protocol.HostGenerate:
+		result, e = h.generate(ctx, pkg, params)
+	case protocol.HostRoutingReset:
+		result, e = h.routingReset(pkg, params)
+	case protocol.HostEventsEmit:
+		result, e = h.emit(pkg, params)
+	default:
+		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: fmt.Sprintf("this core has no host call %q", method)}
+	}
+	if e != nil {
+		return nil, e
+	}
+	b, err := json.Marshal(result)
+	if err != nil {
+		return nil, &llm.Error{Code: llm.CodeInternal, Message: err.Error()}
+	}
+	return b, nil
+}
+
+func invalid(format string, a ...any) *llm.Error {
+	return &llm.Error{Code: llm.CodeInvalidRequest, Message: fmt.Sprintf(format, a...)}
+}
+
+func notFound(account string) *llm.Error {
+	return &llm.Error{Code: llm.CodeNotFound, Message: fmt.Sprintf("no account %q", account)}
+}
+
+func decodeParams(params json.RawMessage, v any) *llm.Error {
+	if len(bytes.TrimSpace(params)) == 0 {
+		params = json.RawMessage("{}")
+	}
+	err := json.Unmarshal(params, v)
+	if err == nil {
+		return nil
+	}
+	var te *json.UnmarshalTypeError
+	if errors.As(err, &te) && te.Field != "" {
+		return invalid("%s must be %s", te.Field, jsonKind(te.Type))
+	}
+	if errors.As(err, &te) {
+		return invalid("params must be a JSON object")
+	}
+	return invalid("params: %v", err)
+}
+
+func jsonKind(t reflect.Type) string {
+	switch t.Kind() {
+	case reflect.String:
+		return "a string"
+	case reflect.Bool:
+		return "true or false"
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64, reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return "a whole number"
+	case reflect.Float32, reflect.Float64:
+		return "a number"
+	case reflect.Slice, reflect.Array:
+		return "a list"
+	}
+	return "an object"
+}
+
+func stateError(pkg string, err error) *llm.Error {
+	switch {
+	case errors.Is(err, pkgstate.ErrTooLarge):
+		return &llm.Error{Code: protocol.CodeTooLarge, Message: err.Error()}
+	case errors.Is(err, pkgstate.ErrGone):
+		return &llm.Error{Code: llm.CodeUnavailable, Message: fmt.Sprintf("%s does not run in this core now", pkg)}
+	}
+	log.Printf("state of package %s: %v", pkg, err)
+	return &llm.Error{Code: llm.CodeInternal, Message: "core could not read or write the package's state"}
+}
+
+func (h *hostCalls) plainCall(pkg, method string, params json.RawMessage, p any) *llm.Error {
+	if e := decodeParams(params, p); e != nil {
+		return e
+	}
+	return h.limits.take(pkg, method)
+}
+
+func (h *hostCalls) keyCall(pkg, method string, params json.RawMessage, p any, key *string) *llm.Error {
+	if e := decodeParams(params, p); e != nil {
+		return e
+	}
+	if e := checkedKey(*key); e != nil {
+		return e
+	}
+	return h.limits.take(pkg, method)
+}
+
+func checkedKey(key string) *llm.Error {
+	if err := pkgstate.CheckKey(key); err != nil {
+		return invalid("%v", err)
+	}
+	return nil
+}
+
+func (h *hostCalls) stateGet(pkg string, params json.RawMessage) (any, *llm.Error) {
+	var p protocol.StateKey
+	if e := h.keyCall(pkg, protocol.HostStateGet, params, &p, &p.Key); e != nil {
+		return nil, e
+	}
+	v, found, err := h.state.Get(pkg, p.Key)
+	if err != nil {
+		return nil, stateError(pkg, err)
+	}
+	return protocol.StateValue{Found: found, Value: v}, nil
+}
+
+func (h *hostCalls) statePut(pkg string, params json.RawMessage) (any, *llm.Error) {
+	var p protocol.StatePut
+	if e := decodeParams(params, &p); e != nil {
+		return nil, e
+	}
+	if e := checkedKey(p.Key); e != nil {
+		return nil, e
+	}
+	if len(p.Value) == 0 {
+		return nil, invalid("value is missing")
+	}
+	if len(p.Value) > protocol.MaxStateValue {
+		return nil, &llm.Error{Code: protocol.CodeTooLarge, Message: fmt.Sprintf("the value is %d bytes, more than the %d a value may hold", len(p.Value), protocol.MaxStateValue)}
+	}
+	if e := h.limits.take(pkg, protocol.HostStatePut); e != nil {
+		return nil, e
+	}
+	if err := h.state.Put(pkg, p.Key, p.Value); err != nil {
+		return nil, stateError(pkg, err)
+	}
+	return struct{}{}, nil
+}
+
+func (h *hostCalls) stateDelete(pkg string, params json.RawMessage) (any, *llm.Error) {
+	var p protocol.StateKey
+	if e := h.keyCall(pkg, protocol.HostStateDelete, params, &p, &p.Key); e != nil {
+		return nil, e
+	}
+	found, err := h.state.Delete(pkg, p.Key)
+	if err != nil {
+		return nil, stateError(pkg, err)
+	}
+	return protocol.StateFound{Found: found}, nil
+}
+
+func (h *hostCalls) stateList(pkg string, params json.RawMessage) (any, *llm.Error) {
+	var p protocol.StateList
+	if e := h.plainCall(pkg, protocol.HostStateList, params, &p); e != nil {
+		return nil, e
+	}
+	keys, err := h.state.List(pkg, p.Prefix)
+	if err != nil {
+		return nil, stateError(pkg, err)
+	}
+	return protocol.StateKeys{Keys: keys}, nil
+}
+
+func (h *hostCalls) accountViews() []management.Account {
+	h.viewsOnce.Do(func() { h.views = h.c.newManagement() })
+	return h.views.Views()
+}
+
+func (h *hostCalls) accountView(id string) (management.Account, bool) {
+	for _, v := range h.accountViews() {
+		if v.ID == id {
+			return v, true
+		}
+	}
+	return management.Account{}, false
+}
+
+func (h *hostCalls) accountsList(pkg string, params json.RawMessage) (any, *llm.Error) {
+	var p protocol.AccountsQuery
+	if e := h.plainCall(pkg, protocol.HostAccountsList, params, &p); e != nil {
+		return nil, e
+	}
+	out := protocol.HostAccounts{Accounts: []protocol.HostAccount{}}
+	for _, v := range h.accountViews() {
+		if p.Provider != "" && v.Extension != p.Provider {
+			continue
+		}
+		out.Accounts = append(out.Accounts, protocol.HostAccount{ID: v.ID, PublicID: v.PublicID, Label: v.Label, Provider: v.Extension, Kind: v.Kind,
+			State: v.Health.State, Until: v.Health.Until, Reason: v.Health.Why, Disabled: v.Disabled, Priority: v.Priority})
+	}
+	return out, nil
+}
+
+func (h *hostCalls) quotaGet(pkg string, params json.RawMessage) (any, *llm.Error) {
+	var p protocol.AccountRef
+	if e := decodeParams(params, &p); e != nil {
+		return nil, e
+	}
+	views := h.accountViews()
+	if p.Account != "" {
+		v, ok := h.accountView(p.Account)
+		if !ok {
+			return nil, notFound(p.Account)
+		}
+		views = []management.Account{v}
+	}
+	if e := h.limits.take(pkg, protocol.HostQuotaGet); e != nil {
+		return nil, e
+	}
+	out := protocol.QuotaReadings{Readings: []protocol.QuotaReading{}}
+	for _, v := range views {
+		if q, ok := h.c.state.LastQuota(v.ID); ok {
+			out.Readings = append(out.Readings, protocol.QuotaReading{Account: v.ID, PublicID: v.PublicID, Label: v.Label, Provider: v.Extension,
+				FetchedAt: q.At.UTC(), Quota: q.Quota})
+		}
+	}
+	return out, nil
+}
+
+func (h *hostCalls) usageQuery(pkg string, params json.RawMessage) (any, *llm.Error) {
+	var p protocol.UsageQuery
+	if e := decodeParams(params, &p); e != nil {
+		return nil, e
+	}
+	q := url.Values{}
+	for name, v := range map[string]string{"since": p.Since, "until": p.Until, "model": p.Model, "provider": p.Provider, "account": p.Account, "key_id": p.KeyID} {
+		if v != "" {
+			q.Set(name, v)
+		}
+	}
+	if p.Failed != nil {
+		q.Set("failed", strconv.FormatBool(*p.Failed))
+	}
+	f, err := usageFilter(q)
+	if err != nil {
+		return nil, invalid("%v", err)
+	}
+	limit := cmp.Or(p.Limit, protocol.DefaultUsageLimit)
+	if limit < 1 || limit > protocol.MaxUsageLimit {
+		return nil, invalid("limit must be a number from 1 to %d", protocol.MaxUsageLimit)
+	}
+	if !h.c.Config().Usage.On() {
+		return nil, &llm.Error{Code: llm.CodeUnavailable, Message: "usage statistics are off in core's config, so core keeps no usage records"}
+	}
+	if e := h.limits.take(pkg, protocol.HostUsageQuery); e != nil {
+		return nil, e
+	}
+	page := h.c.usage.Events(f, p.After, limit)
+	out := protocol.UsagePage{Events: make([]protocol.UsageRecord, len(page.Events)), Next: page.Next, More: page.More}
+	for i, e := range page.Events {
+		out.Events[i] = usageRecord(e)
+	}
+	return out, nil
+}
+
+func usageRecord(e usage.Event) protocol.UsageRecord {
+	return protocol.UsageRecord{Seq: e.Seq, ID: e.ID, Timestamp: e.Timestamp, Endpoint: e.Endpoint, Stream: e.Stream, Model: e.Model,
+		UpstreamModel: e.UpstreamModel, ServedModel: e.ServedModel, Provider: e.Provider, Account: e.Account, ChainStep: e.ChainStep, Why: e.Why,
+		Attempts: e.Attempts, Tried: e.Tried, LeftOut: e.LeftOut, KeyID: e.KeyID, Label: e.Label, Package: e.Package, ClientIP: e.ClientIP,
+		Failed: e.Failed, Status: e.Status, ErrorCode: e.ErrorCode, LatencyMS: e.LatencyMS, Tokens: protocol.UsageTokens(e.Tokens)}
+}
+
+func oneLine(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' })
+}
+
+func (h *hostCalls) notify(pkg string, params json.RawMessage) (any, *llm.Error) {
+	var p protocol.Notify
+	if e := decodeParams(params, &p); e != nil {
+		return nil, e
+	}
+	switch {
+	case strings.TrimSpace(p.Title) == "" || utf8.RuneCountInString(p.Title) > protocol.MaxNotifyTitle || !oneLine(p.Title):
+		return nil, invalid("title must be one line of 1 to %d characters", protocol.MaxNotifyTitle)
+	case utf8.RuneCountInString(p.Body) > protocol.MaxNotifyBody:
+		return nil, invalid("body must be at most %d characters", protocol.MaxNotifyBody)
+	}
+	tone := cmp.Or(p.Tone, protocol.ToneInfo)
+	switch tone {
+	case protocol.ToneInfo, protocol.ToneGood, protocol.ToneWarn, protocol.ToneBad:
+	default:
+		return nil, invalid("tone must be %s, %s, %s or %s", protocol.ToneInfo, protocol.ToneGood, protocol.ToneWarn, protocol.ToneBad)
+	}
+	if p.Account != "" {
+		if _, ok := h.accountView(p.Account); !ok {
+			return nil, notFound(p.Account)
+		}
+	}
+	if e := h.limits.take(pkg, protocol.HostNotify); e != nil {
+		return nil, e
+	}
+	n := management.Notification{Package: pkg, Title: p.Title, Body: p.Body, Tone: tone, Account: p.Account, At: time.Now().UTC()}
+	if s := h.c.cur.Load(); s != nil && s.exts[pkg] != nil {
+		n.PackageTitle = s.exts[pkg].Manifest().Title
+	}
+	n = h.notes.add(n, func(n management.Notification) {
+		if err := h.c.events.Publish(management.EventNotification, n); err != nil {
+			log.Printf("events: %v", err)
+		}
+	})
+	return protocol.Notified{ID: n.ID}, nil
+}
+
+func (h *hostCalls) routingReset(pkg string, params json.RawMessage) (any, *llm.Error) {
+	var p protocol.AccountRef
+	if e := decodeParams(params, &p); e != nil {
+		return nil, e
+	}
+	if p.Account == "" {
+		return nil, invalid("account is missing")
+	}
+	s, release := h.c.acquire()
+	defer release()
+	a, ok := h.c.account(s, p.Account)
+	if !ok {
+		return nil, notFound(p.Account)
+	}
+	if e := h.limits.take(pkg, protocol.HostRoutingReset); e != nil {
+		return nil, e
+	}
+	return protocol.RoutingReset{Cleared: h.c.state.Reset(a, time.Now())}, nil
+}
+
+func (h *hostCalls) emit(pkg string, params json.RawMessage) (any, *llm.Error) {
+	var p protocol.Emit
+	if e := decodeParams(params, &p); e != nil {
+		return nil, e
+	}
+	if !protocol.ValidExtEventName(p.Event) {
+		return nil, invalid("event must be 1 to 64 characters from a-z, 0-9, _ and -, starting with a letter")
+	}
+	if len(p.Data) > protocol.MaxEmitData {
+		return nil, &llm.Error{Code: protocol.CodeTooLarge, Message: fmt.Sprintf("data is %d bytes, more than the %d an event may hold", len(p.Data), protocol.MaxEmitData)}
+	}
+	if e := h.limits.take(pkg, protocol.HostEventsEmit); e != nil {
+		return nil, e
+	}
+	var data any
+	if len(p.Data) > 0 {
+		data = p.Data
+	}
+	if err := h.c.events.Publish(protocol.ExtEvent(pkg, p.Event), data); err != nil {
+		return nil, &llm.Error{Code: llm.CodeInternal, Message: err.Error()}
+	}
+	return struct{}{}, nil
+}
+
+func (h *hostCalls) generate(ctx context.Context, pkg string, params json.RawMessage) (any, *llm.Error) {
+	var p protocol.GenerateCall
+	if e := decodeParams(params, &p); e != nil {
+		return nil, e
+	}
+	req := p.Request
+	switch {
+	case strings.TrimSpace(req.Model) == "":
+		return nil, invalid("request.model is missing")
+	case len(req.Items) == 0:
+		return nil, invalid("request.items is empty")
+	}
+	s, release := h.c.acquire()
+	defer release()
+	if p.Account != "" {
+		if _, ok := h.c.account(s, p.Account); !ok {
+			return nil, notFound(p.Account)
+		}
+	}
+	if e := h.limits.take(pkg, protocol.HostGenerate); e != nil {
+		return nil, e
+	}
+	req.Caller = ""
+	start := time.Now()
+	g := generation{rec: usage.Event{Timestamp: start.UTC(), Endpoint: PackageEndpoint, Stream: req.Stream, Model: req.Model, Package: pkg}}
+	rr := route.Request{LLM: req, Pin: p.Account, Attempting: g.attempt, AttemptFailed: g.failed}
+	stream := s.Router.Generate(ctx, rr)
+	defer stream.Close()
+	out, e := g.collect(stream)
+	rec := g.record(start, out, e)
+	if s.Usage != nil {
+		rec.Seq = s.Usage.Add(rec)
+	}
+	h.c.requestFinished(rec)
+	if e != nil {
+		return nil, route.Brief(e)
+	}
+	return out, nil
+}
+
+type generation struct {
+	rec      usage.Event
+	model    string
+	attempts int
+	open     bool
+	cur      llm.Tried
+	tried    []llm.Tried
+}
+
+func (g *generation) attempt(a route.Attempt) {
+	g.rec.Provider, g.rec.Account, g.rec.ChainStep, g.rec.Why = a.Extension, a.Account, a.Step, a.Why
+	g.model = a.Model
+	g.rec.UpstreamModel = ""
+	if a.Model != g.rec.Model {
+		g.rec.UpstreamModel = a.Model
+	}
+	g.attempts++
+	g.open, g.cur = true, llm.Tried{Account: a.Public, Provider: a.Extension, Model: a.Model}
+}
+
+func (g *generation) failed(t llm.Tried) {
+	g.open = false
+	g.addTried(t)
+}
+
+func (g *generation) addTried(t llm.Tried) {
+	if len(g.tried) < maxGenerateTried {
+		g.tried = append(g.tried, t)
+		return
+	}
+	g.tried[maxGenerateTried-1] = t
+}
+
+func (g *generation) collect(stream route.Stream) (protocol.Generated, *llm.Error) {
+	var text strings.Builder
+	var out protocol.Generated
+	for {
+		ev := stream.Next()
+		switch ev.Type {
+		case llm.EventResponseStart:
+			if ev.Response != nil && ev.Response.Model != "" {
+				g.rec.ServedModel = ev.Response.Model
+			}
+		case llm.EventTextDelta:
+			text.WriteString(ev.Delta)
+			if text.Len() > server.MaxResponseBody {
+				return out, &llm.Error{Code: llm.CodeUpstream, Message: fmt.Sprintf("the reply's text is larger than %d MiB, the most a generate call returns", server.MaxResponseBody>>20)}
+			}
+		case llm.EventFinish:
+			if ev.Finish != nil {
+				out.Finish = ev.Finish.Reason
+			}
+			out.Usage = ev.Usage
+		case llm.EventError:
+			if ev.Error == nil {
+				return out, &llm.Error{Code: llm.CodeInternal, Message: "the request failed without an error"}
+			}
+			return out, ev.Error
+		}
+		if ev.Terminal() {
+			break
+		}
+	}
+	out.Account, out.Provider, out.Model, out.Text = g.rec.Account, g.rec.Provider, cmp.Or(g.rec.ServedModel, g.model, g.rec.Model), text.String()
+	return out, nil
+}
+
+func (g *generation) record(start time.Time, out protocol.Generated, e *llm.Error) usage.Event {
+	rec := g.rec
+	result := "ok"
+	if e != nil {
+		result = route.ResultCode(e)
+	}
+	if g.open {
+		g.cur.Result = result
+		if result != "ok" || g.attempts > 1 {
+			g.addTried(g.cur)
+		}
+	}
+	rec.Attempts, rec.Tried, rec.LatencyMS = g.attempts, g.tried, time.Since(start).Milliseconds()
+	if rec.ServedModel == rec.Model {
+		rec.ServedModel = ""
+	}
+	if e != nil {
+		rec.Failed, rec.ErrorCode, rec.Status, rec.Tokens = true, e.Code, e.Status, usage.TokensOf(e.Usage)
+		return rec
+	}
+	rec.Status, rec.Tokens = 200, usage.TokensOf(out.Usage)
+	return rec
+}
+
+type notifications struct {
+	mu   sync.Mutex
+	seq  uint64
+	kept []management.Notification
+}
+
+func (n *notifications) add(note management.Notification, publish func(management.Notification)) management.Notification {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.seq++
+	note.ID = "n-" + strconv.FormatUint(n.seq, 10)
+	n.kept = append(n.kept, note)
+	if len(n.kept) > keptNotifications {
+		n.kept = n.kept[len(n.kept)-keptNotifications:]
+	}
+	publish(note)
+	return note
+}
+
+func (n *notifications) newestFirst() []management.Notification {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	out := make([]management.Notification, len(n.kept))
+	for i, note := range n.kept {
+		out[len(n.kept)-1-i] = note
+	}
+	return out
+}
+
+func (c *Core) Notifications() []management.Notification { return c.calls.notes.newestFirst() }
+
+type hostRate struct{ perMinute, burst int }
+
+var hostRates = map[string]hostRate{
+	protocol.HostStateGet:     {6000, 200},
+	protocol.HostStatePut:     {6000, 200},
+	protocol.HostStateDelete:  {6000, 200},
+	protocol.HostStateList:    {6000, 200},
+	protocol.HostAccountsList: {600, 20},
+	protocol.HostQuotaGet:     {600, 20},
+	protocol.HostUsageQuery:   {600, 20},
+	protocol.HostNotify:       {10, 10},
+	protocol.HostGenerate:     {30, 5},
+	protocol.HostRoutingReset: {6, 5},
+	protocol.HostEventsEmit:   {3000, 100},
+}
+
+type limitKey struct{ pkg, method string }
+
+type limiter struct {
+	mu      sync.Mutex
+	now     func() time.Time
+	buckets map[limitKey]time.Time
+}
+
+func (l *limiter) take(pkg, method string) *llm.Error {
+	r, ok := hostRates[method]
+	if !ok {
+		return nil
+	}
+	every := time.Minute / time.Duration(r.perMinute)
+	burst := every * time.Duration(r.burst-1)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	k := limitKey{pkg, method}
+	due := l.buckets[k]
+	if due.Before(now) {
+		due = now
+	}
+	if wait := due.Sub(now) - burst; wait > 0 {
+		ms := int64((wait + time.Millisecond - 1) / time.Millisecond)
+		return &llm.Error{Code: llm.CodeRateLimit, RetryAfterMS: ms,
+			Message: fmt.Sprintf("%s may call %s %d times a minute, in bursts of %d; try again in %d ms", pkg, method, r.perMinute, r.burst, ms)}
+	}
+	l.buckets[k] = due.Add(every)
+	return nil
+}

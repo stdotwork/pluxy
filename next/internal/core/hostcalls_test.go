@@ -1,0 +1,488 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/packages"
+	"github.com/stdotwork/pluxy/next/internal/usage"
+	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/management"
+	"github.com/stdotwork/pluxy/next/protocol"
+)
+
+const statePackage = "coretest/state"
+
+func hostCall[T any](t *testing.T, c *Core, pkg, method string, params any) (T, *llm.Error) {
+	t.Helper()
+	var out T
+	raw, err := json.Marshal(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, ok := params.(string); ok {
+		raw = json.RawMessage(s)
+	}
+	result, e := c.calls.Call(context.Background(), pkg, method, raw)
+	if e != nil {
+		return out, e
+	}
+	if err := json.Unmarshal(result, &out); err != nil {
+		t.Fatalf("%s result %s: %v", method, result, err)
+	}
+	return out, nil
+}
+
+func mustHost[T any](t *testing.T, c *Core, pkg, method string, params any) T {
+	t.Helper()
+	out, e := hostCall[T](t, c, pkg, method, params)
+	if e != nil {
+		t.Fatalf("%s: %+v", method, e)
+	}
+	return out
+}
+
+func wantCode(t *testing.T, e *llm.Error, code, mentions string) {
+	t.Helper()
+	if e == nil || e.Code != code || !strings.Contains(e.Message, mentions) {
+		t.Errorf("error %+v, want %s mentioning %q", e, code, mentions)
+	}
+}
+
+func programPackage(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the package's program is a shell script")
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	m, _ := json.Marshal(map[string]any{"manifest_version": 2, "id": statePackage, "version": "1.0.0", "title": "Core test state", "summary": "Keeps state.",
+		"protocol": []int{protocol.Version}, "programs": map[string]string{runtime.GOOS + "/" + runtime.GOARCH: "ext"}})
+	for name, body := range map[string]string{"pluxy-extension.json": string(m), "ext": "#!/bin/sh\nexec '" + self + "' \"$@\"\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+type stoppable struct {
+	*Core
+	once sync.Once
+}
+
+func (s *stoppable) stop() { s.once.Do(s.Core.Stop) }
+
+func startHostCore(t *testing.T, path string) *stoppable {
+	t.Helper()
+	c, err := Start(Options{ConfigPath: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &stoppable{Core: c}
+	t.Cleanup(s.stop)
+	return s
+}
+
+func hostCoreConfig(t *testing.T) (string, string) {
+	t.Helper()
+	pkgDir := filepath.Join(t.TempDir(), "packages")
+	cfg, _ := json.Marshal(map[string]any{"listen": "127.0.0.1:0", "client_keys": []string{"fake-client-key-1"}, "management_key": "mgmt-key",
+		"packages": map[string]any{"dir": pkgDir}})
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, cfg, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path, pkgDir
+}
+
+func installProgram(t *testing.T, c *Core, folder string) {
+	t.Helper()
+	if _, err := c.Install(context.Background(), InstallRequest{Source: &packages.Source{Kind: packages.SourceFolder, Path: folder}, AllowUnverified: true, Enable: true}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestHostStateSurvivesARestartAndGoesWithThePackage(t *testing.T) {
+	path, pkgDir := hostCoreConfig(t)
+	folder := programPackage(t)
+	c := startHostCore(t, path)
+	installProgram(t, c.Core, folder)
+	keys := map[string]string{"seen/alpha-1": `{"at":"2026-12-01T09:30:00Z","pct":85}`, "../../escape": "true", "ünï ☃": `"x"`}
+	for k, v := range keys {
+		mustHost[struct{}](t, c.Core, statePackage, protocol.HostStatePut, protocol.StatePut{Key: k, Value: json.RawMessage(v)})
+	}
+	if got := mustHost[protocol.StateKeys](t, c.Core, statePackage, protocol.HostStateList, protocol.StateList{Prefix: "seen/"}); !reflect.DeepEqual(got.Keys, []string{"seen/alpha-1"}) {
+		t.Fatalf("list seen/ = %q", got.Keys)
+	}
+	c.stop()
+
+	c = startHostCore(t, path)
+	for k, v := range keys {
+		got := mustHost[protocol.StateValue](t, c.Core, statePackage, protocol.HostStateGet, protocol.StateKey{Key: k})
+		if !got.Found || string(got.Value) != v {
+			t.Errorf("after a restart %q = %+v, want %s", k, got, v)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(pkgDir, "escape")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a key with .. wrote outside the state folder: %v", err)
+	}
+	if _, err := c.SetEnabled(statePackage, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.SetEnabled(statePackage, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustHost[protocol.StateFound](t, c.Core, statePackage, protocol.HostStateDelete, protocol.StateKey{Key: "ünï ☃"}); !got.Found {
+		t.Error("turning the package off and on lost its state")
+	}
+	if err := c.RemovePackage(statePackage); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(pkgDir, ".state", "coretest")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the state of a removed package is still on disk: %v", err)
+	}
+	_, e := hostCall[protocol.StateValue](t, c.Core, statePackage, protocol.HostStateGet, protocol.StateKey{Key: "seen/alpha-1"})
+	wantCode(t, e, llm.CodeUnavailable, statePackage)
+	installProgram(t, c.Core, folder)
+	if got := mustHost[protocol.StateValue](t, c.Core, statePackage, protocol.HostStateGet, protocol.StateKey{Key: "seen/alpha-1"}); got.Found {
+		t.Errorf("a package installed again found the state of the one removed: %+v", got)
+	}
+}
+
+func TestHostStateParams(t *testing.T) {
+	r := startRulesCore(t)
+	c := r.core
+	_, e := hostCall[struct{}](t, c, echoFakeID, protocol.HostStatePut, `{"key": 5, "value": 1}`)
+	wantCode(t, e, llm.CodeInvalidRequest, "key must be a string")
+	_, e = hostCall[struct{}](t, c, echoFakeID, protocol.HostStatePut, `{"key": "k"}`)
+	wantCode(t, e, llm.CodeInvalidRequest, "value")
+	_, e = hostCall[struct{}](t, c, echoFakeID, protocol.HostStateGet, `{"key": ""}`)
+	wantCode(t, e, llm.CodeInvalidRequest, "key must be 1 to 256 bytes")
+	_, e = hostCall[struct{}](t, c, echoFakeID, protocol.HostStatePut, protocol.StatePut{Key: "big", Value: json.RawMessage(`"` + strings.Repeat("x", protocol.MaxStateValue) + `"`)})
+	wantCode(t, e, protocol.CodeTooLarge, "value")
+	_, e = hostCall[struct{}](t, c, echoFakeID, protocol.HostStateGet, `[1]`)
+	wantCode(t, e, llm.CodeInvalidRequest, "params must be a JSON object")
+	got := mustHost[protocol.StateValue](t, c, echoFakeID, protocol.HostStateGet, protocol.StateKey{Key: "none"})
+	if got.Found || got.Value != nil {
+		t.Errorf("a key never put: %+v", got)
+	}
+	mustHost[struct{}](t, c, echoFakeID, protocol.HostStatePut, `{"key": "n", "value": null}`)
+	if got := mustHost[protocol.StateValue](t, c, echoFakeID, protocol.HostStateGet, protocol.StateKey{Key: "n"}); !got.Found || string(got.Value) != "null" {
+		t.Errorf("a null value read back as %+v", got)
+	}
+}
+
+func TestHostAccountsAndQuotaShowWhatCoreHolds(t *testing.T) {
+	r := startRulesCore(t)
+	c := r.core
+	raw, e := c.calls.Call(context.Background(), echoFakeID, protocol.HostAccountsList, nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if strings.Contains(string(raw), "sk-fake-0123456789") {
+		t.Fatalf("accounts.list holds the credential: %s", raw)
+	}
+	var list protocol.HostAccounts
+	if err := json.Unmarshal(raw, &list); err != nil {
+		t.Fatal(err)
+	}
+	shown := r.account("a")
+	want := protocol.HostAccount{ID: "a", PublicID: shown.PublicID, Provider: echoFakeID, Kind: shown.Kind, State: "ok"}
+	if len(list.Accounts) != 1 || !reflect.DeepEqual(list.Accounts[0], want) {
+		t.Fatalf("accounts = %+v, want %+v", list.Accounts, want)
+	}
+	if got := mustHost[protocol.HostAccounts](t, c, echoFakeID, protocol.HostAccountsList, protocol.AccountsQuery{Provider: "other/provider"}); len(got.Accounts) != 0 {
+		t.Errorf("accounts of another provider: %+v", got.Accounts)
+	}
+
+	if got := mustHost[protocol.QuotaReadings](t, c, echoFakeID, protocol.HostQuotaGet, nil); got.Readings == nil || len(got.Readings) != 0 {
+		t.Fatalf("readings before core read any = %#v, want an empty list: quota.get must not read", got.Readings)
+	}
+	if rec := manageCall(t, c.Management(), http.MethodGet, "/accounts/a/quota", ""); rec.Code != http.StatusOK {
+		t.Fatalf("GET quota: %d %s", rec.Code, rec.Body)
+	}
+	got := mustHost[protocol.QuotaReadings](t, c, echoFakeID, protocol.HostQuotaGet, protocol.AccountRef{Account: "a"})
+	if len(got.Readings) != 1 {
+		t.Fatalf("readings = %+v", got.Readings)
+	}
+	rd := got.Readings[0]
+	if rd.Account != "a" || rd.Provider != echoFakeID || rd.PublicID != shown.PublicID || rd.FetchedAt.IsZero() || rd.Quota == nil || rd.Quota.Plan != "fake" ||
+		len(rd.Quota.Limits) != 1 || *rd.Quota.Limits[0].UsedPercent != 42 {
+		t.Fatalf("reading = %+v", rd)
+	}
+	_, e = hostCall[protocol.QuotaReadings](t, c, echoFakeID, protocol.HostQuotaGet, protocol.AccountRef{Account: "nope"})
+	wantCode(t, e, llm.CodeNotFound, "nope")
+}
+
+func TestHostUsageQueryPagesTheUsageRecord(t *testing.T) {
+	r := startRulesCore(t)
+	c := r.core
+	r.chat()
+	r.chat()
+	rec := manageCall(t, c.Management(), http.MethodGet, "/usage/events", "")
+	var stored management.UsageEventsReply
+	if err := json.Unmarshal(rec.Body.Bytes(), &stored); err != nil || len(stored.Events) != 2 {
+		t.Fatalf("GET /usage/events: %v %s", err, rec.Body)
+	}
+	page := mustHost[protocol.UsagePage](t, c, echoFakeID, protocol.HostUsageQuery, protocol.UsageQuery{Model: "m", Limit: 1})
+	if len(page.Events) != 1 || !page.More || page.Next != stored.Events[0].Seq {
+		t.Fatalf("first page = %+v", page)
+	}
+	wantJSON, _ := json.Marshal(stored.Events[0])
+	gotJSON, _ := json.Marshal(page.Events[0])
+	if string(gotJSON) != string(wantJSON) {
+		t.Fatalf("record %s\nGET shows %s", gotJSON, wantJSON)
+	}
+	page = mustHost[protocol.UsagePage](t, c, echoFakeID, protocol.HostUsageQuery, protocol.UsageQuery{After: page.Next})
+	if len(page.Events) != 1 || page.More || page.Events[0].Seq != stored.Events[1].Seq {
+		t.Fatalf("second page = %+v", page)
+	}
+	failed := true
+	if page := mustHost[protocol.UsagePage](t, c, echoFakeID, protocol.HostUsageQuery, protocol.UsageQuery{Failed: &failed}); len(page.Events) != 0 {
+		t.Errorf("failed records: %+v", page.Events)
+	}
+	_, e := hostCall[protocol.UsagePage](t, c, echoFakeID, protocol.HostUsageQuery, protocol.UsageQuery{Limit: protocol.MaxUsageLimit + 1})
+	wantCode(t, e, llm.CodeInvalidRequest, "limit")
+	_, e = hostCall[protocol.UsagePage](t, c, echoFakeID, protocol.HostUsageQuery, protocol.UsageQuery{Until: "yesterday"})
+	wantCode(t, e, llm.CodeInvalidRequest, "until")
+
+	off := startEchoCore(t, func(doc map[string]any) { doc["usage"] = map[string]any{"enabled": false} })
+	_, e = hostCall[protocol.UsagePage](t, off.core, echoFakeID, protocol.HostUsageQuery, nil)
+	wantCode(t, e, llm.CodeUnavailable, "usage statistics are off")
+}
+
+func TestUsageRecordCarriesEveryFieldOfTheUsageEvent(t *testing.T) {
+	n := int64(3)
+	e := usage.Event{Seq: 1, ID: "t", Timestamp: time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC), Endpoint: "/v1/messages", Stream: true, Model: "m",
+		UpstreamModel: "u", ServedModel: "s", Provider: "p/x", Account: "a", ChainStep: 2, Why: "first", Attempts: 2,
+		Tried: []llm.Tried{{Account: "a", Result: "ok"}}, LeftOut: []llm.LeftOut{{Account: "b"}}, KeyID: "k", Label: "l", Package: "acme/x",
+		ClientIP: "127.0.0.1", Failed: true, Status: 429, ErrorCode: "rate_limit", LatencyMS: 9,
+		Tokens: usage.Tokens{Input: &n, Output: &n, Reasoning: &n, Cached: &n, CacheWrite: &n, Total: &n}}
+	v := reflect.ValueOf(e)
+	for i := range v.NumField() {
+		if f := v.Type().Field(i); f.IsExported() && v.Field(i).IsZero() {
+			t.Fatalf("the test's usage.Event leaves %s empty: set it so the comparison covers it", f.Name)
+		}
+	}
+	want, _ := json.Marshal(e)
+	got, _ := json.Marshal(usageRecord(e))
+	if string(got) != string(want) {
+		t.Fatalf("usage record %s\nusage event  %s", got, want)
+	}
+	var eventKeys, recordKeys map[string]any
+	_ = json.Unmarshal(want, &eventKeys)
+	_ = json.Unmarshal(got, &recordKeys)
+	if len(eventKeys) != reflect.TypeFor[protocol.UsageRecord]().NumField() {
+		t.Fatalf("usage.Event has %d JSON keys and protocol.UsageRecord %d fields", len(eventKeys), reflect.TypeFor[protocol.UsageRecord]().NumField())
+	}
+}
+
+func TestHostNotifyKeepsTheLastHundredAndPublishesEach(t *testing.T) {
+	path, _ := hostCoreConfig(t)
+	c := startHostCore(t, path)
+	installProgram(t, c.Core, programPackage(t))
+	clock := time.Now()
+	c.calls.limits.now = func() time.Time { return clock }
+	sub := c.Events().Subscribe([]string{management.EventNotification})
+	defer sub.Close()
+
+	got := mustHost[protocol.Notified](t, c.Core, statePackage, protocol.HostNotify, protocol.Notify{Title: "Running low", Body: "alpha-1 has 15% left.\nIt resets at 10:00.", Tone: protocol.ToneWarn})
+	note, ev := awaitEvent[management.Notification](t, sub, management.EventNotification)
+	want := management.Notification{ID: "n-1", Package: statePackage, PackageTitle: "Core test state", Title: "Running low", Body: "alpha-1 has 15% left.\nIt resets at 10:00.", Tone: protocol.ToneWarn, At: note.At}
+	if got.ID != "n-1" || note != want || note.At.IsZero() || note.At.Location() != time.UTC {
+		t.Fatalf("notify = %+v, event %+v, want %+v", got, note, want)
+	}
+	if !strings.Contains(string(ev.Data), `"package_title":"Core test state"`) {
+		t.Errorf("event data %s", ev.Data)
+	}
+	if got := mustHost[protocol.Notified](t, c.Core, statePackage, protocol.HostNotify, protocol.Notify{Title: "plain"}); got.ID != "n-2" {
+		t.Errorf("second id %q", got.ID)
+	}
+	if second, _ := awaitEvent[management.Notification](t, sub, management.EventNotification); second.Tone != protocol.ToneInfo {
+		t.Errorf("a notification with no tone has %q, want info", second.Tone)
+	}
+
+	for _, bad := range []struct {
+		n            protocol.Notify
+		code, saying string
+	}{
+		{protocol.Notify{Title: ""}, llm.CodeInvalidRequest, "title"},
+		{protocol.Notify{Title: "   "}, llm.CodeInvalidRequest, "title"},
+		{protocol.Notify{Title: "two\nlines"}, llm.CodeInvalidRequest, "title must be one line"},
+		{protocol.Notify{Title: strings.Repeat("é", protocol.MaxNotifyTitle+1)}, llm.CodeInvalidRequest, "120"},
+		{protocol.Notify{Title: "t", Body: strings.Repeat("é", protocol.MaxNotifyBody+1)}, llm.CodeInvalidRequest, "body"},
+		{protocol.Notify{Title: "t", Tone: "loud"}, llm.CodeInvalidRequest, "tone"},
+		{protocol.Notify{Title: "t", Account: "nope"}, llm.CodeNotFound, "nope"},
+	} {
+		_, e := hostCall[protocol.Notified](t, c.Core, statePackage, protocol.HostNotify, bad.n)
+		wantCode(t, e, bad.code, bad.saying)
+	}
+	if n := mustHost[protocol.Notified](t, c.Core, statePackage, protocol.HostNotify, protocol.Notify{Title: strings.Repeat("é", protocol.MaxNotifyTitle), Body: strings.Repeat("é", protocol.MaxNotifyBody)}); n.ID != "n-3" {
+		t.Errorf("a title and body at their limits got %q; refused calls must not use an id", n.ID)
+	}
+	for range 100 {
+		clock = clock.Add(time.Minute)
+		mustHost[protocol.Notified](t, c.Core, statePackage, protocol.HostNotify, protocol.Notify{Title: "again"})
+	}
+	kept := c.Notifications()
+	if len(kept) != 100 || kept[0].ID != "n-103" || kept[99].ID != "n-4" {
+		t.Fatalf("kept %d, newest %s, oldest %s; want the last 100, newest first", len(kept), kept[0].ID, kept[len(kept)-1].ID)
+	}
+	rec := manageCall(t, c.Management(), http.MethodGet, "/notifications", "")
+	var reply management.NotificationsReply
+	if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil || rec.Code != http.StatusOK || !reflect.DeepEqual(reply.Notifications, kept) {
+		t.Fatalf("GET /notifications: %d %v, %d notifications", rec.Code, err, len(reply.Notifications))
+	}
+}
+
+func TestHostRateLimitsArePerPackageAndMethod(t *testing.T) {
+	r := startRulesCore(t)
+	c := r.core
+	clock := time.Now()
+	c.calls.limits.now = func() time.Time { return clock }
+	for i := range 10 {
+		if _, e := hostCall[protocol.Notified](t, c, echoFakeID, protocol.HostNotify, protocol.Notify{Title: "n"}); e != nil {
+			t.Fatalf("notify %d of the burst: %+v", i+1, e)
+		}
+	}
+	_, e := hostCall[protocol.Notified](t, c, echoFakeID, protocol.HostNotify, protocol.Notify{Title: "n"})
+	wantCode(t, e, llm.CodeRateLimit, "10 times a minute")
+	if e == nil || e.RetryAfterMS != 6000 {
+		t.Fatalf("retry_after_ms of the 11th notify = %+v, want 6000", e)
+	}
+	if _, e := hostCall[protocol.Notified](t, c, "acme/other", protocol.HostNotify, protocol.Notify{Title: "n"}); e != nil {
+		t.Errorf("another package was limited by this one's calls: %+v", e)
+	}
+	if _, e := hostCall[struct{}](t, c, echoFakeID, protocol.HostEventsEmit, protocol.Emit{Event: "x"}); e != nil {
+		t.Errorf("another method was limited by notify's calls: %+v", e)
+	}
+	_, e = hostCall[protocol.Notified](t, c, echoFakeID, protocol.HostNotify, protocol.Notify{Title: ""})
+	wantCode(t, e, llm.CodeInvalidRequest, "title")
+	clock = clock.Add(5999 * time.Millisecond)
+	_, e = hostCall[protocol.Notified](t, c, echoFakeID, protocol.HostNotify, protocol.Notify{Title: "n"})
+	wantCode(t, e, llm.CodeRateLimit, "notify")
+	clock = clock.Add(time.Millisecond)
+	if _, e := hostCall[protocol.Notified](t, c, echoFakeID, protocol.HostNotify, protocol.Notify{Title: "n"}); e != nil {
+		t.Errorf("notify once the bucket refilled: %+v", e)
+	}
+}
+
+func TestAListenersFeedOutlivesAManagementKeyChange(t *testing.T) {
+	c := startEventsCore(t)
+	feed := c.calls.Listen("acme/alerts", []string{management.EventCoreStarted})
+	defer feed.Close()
+	stream := c.Events().Subscribe(nil)
+	defer stream.Close()
+	b, err := os.ReadFile(c.opts.ConfigPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(c.opts.ConfigPath, []byte(strings.Replace(string(b), "mgmt-key", "mgmt-key-2", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Reload("test"); err != nil {
+		t.Fatal(err)
+	}
+	for range stream.Events() {
+	}
+	select {
+	case ev, ok := <-feed.Events():
+		if !ok || ev.Type != management.EventCoreStarted {
+			t.Fatalf("the listener got %+v (open %v), want the reload's core.started", ev, ok)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the listener got no event after the management key changed")
+	}
+}
+
+func generateCall(model, account string) protocol.GenerateCall {
+	return protocol.GenerateCall{Account: account, Request: llm.Request{Model: model,
+		Items: []llm.Item{{Type: llm.ItemMessage, Role: "user", Content: []llm.Part{{Type: llm.PartText, Text: "hi"}}}}}}
+}
+
+func TestHostGenerateRoutesLikeAClientAndRecordsThePackage(t *testing.T) {
+	r := startRulesCore(t)
+	c := r.core
+	sub := c.Events().Subscribe([]string{management.EventRequestFinished})
+	defer sub.Close()
+	got := mustHost[protocol.Generated](t, c, statePackage, protocol.HostGenerate, generateCall("m", ""))
+	if got.Account != "a" || got.Provider != echoFakeID || got.Model != "m" || got.Text != "your key is "+repliedKey+" ok" || got.Finish != llm.FinishStop {
+		t.Fatalf("generated %+v", got)
+	}
+	finished, _ := awaitEvent[usage.Event](t, sub, management.EventRequestFinished)
+	if finished.Package != statePackage || finished.Endpoint != PackageEndpoint || finished.Account != "a" || finished.Provider != echoFakeID ||
+		finished.Model != "m" || finished.Failed || finished.Status != http.StatusOK || finished.Seq == 0 || finished.Attempts != 1 {
+		t.Fatalf("request.finished = %+v", finished)
+	}
+	page := mustHost[protocol.UsagePage](t, c, echoFakeID, protocol.HostUsageQuery, nil)
+	if len(page.Events) != 1 || page.Events[0].Package != statePackage || page.Events[0].Seq != finished.Seq {
+		t.Fatalf("usage records %+v", page.Events)
+	}
+
+	_, e := hostCall[protocol.Generated](t, c, statePackage, protocol.HostGenerate, generateCall("limited", "a"))
+	wantCode(t, e, llm.CodeRateLimit, "slow down")
+	if failed, _ := awaitEvent[usage.Event](t, sub, management.EventRequestFinished); !failed.Failed || failed.ErrorCode != llm.CodeRateLimit || failed.Package != statePackage {
+		t.Errorf("request.finished for the failed call = %+v", failed)
+	}
+	_, e = hostCall[protocol.Generated](t, c, statePackage, protocol.HostGenerate, generateCall("m", "nope"))
+	wantCode(t, e, llm.CodeNotFound, "nope")
+	_, e = hostCall[protocol.Generated](t, c, statePackage, protocol.HostGenerate, generateCall("", ""))
+	wantCode(t, e, llm.CodeInvalidRequest, "request.model")
+	_, e = hostCall[protocol.Generated](t, c, statePackage, protocol.HostGenerate, `{"request": {"model": "m", "items": "hi"}}`)
+	wantCode(t, e, llm.CodeInvalidRequest, "request.items must be a list")
+}
+
+func TestHostRoutingResetLiftsCooldownsOnly(t *testing.T) {
+	r := startRulesCore(t)
+	c := r.core
+	if code := r.chatModel("limited"); code != http.StatusTooManyRequests {
+		t.Fatalf("status %d", code)
+	}
+	if h := r.account("a").Health.State; h != "cooling" {
+		t.Fatalf("health %s, want cooling", h)
+	}
+	got := mustHost[protocol.RoutingReset](t, c, echoFakeID, protocol.HostRoutingReset, protocol.AccountRef{Account: "a"})
+	if got.Cleared < 1 || r.account("a").Health.State != "ok" {
+		t.Fatalf("reset = %+v, health %s", got, r.account("a").Health.State)
+	}
+	if again := mustHost[protocol.RoutingReset](t, c, echoFakeID, protocol.HostRoutingReset, protocol.AccountRef{Account: "a"}); again.Cleared != 0 {
+		t.Errorf("a second reset cleared %d", again.Cleared)
+	}
+	_, e := hostCall[protocol.RoutingReset](t, c, echoFakeID, protocol.HostRoutingReset, protocol.AccountRef{Account: "nope"})
+	wantCode(t, e, llm.CodeNotFound, "nope")
+	_, e = hostCall[protocol.RoutingReset](t, c, echoFakeID, protocol.HostRoutingReset, nil)
+	wantCode(t, e, llm.CodeInvalidRequest, "account")
+}
+
+func TestHostEmitPublishesThePackagesOwnEvent(t *testing.T) {
+	r := startRulesCore(t)
+	c := r.core
+	typ := protocol.ExtEvent(echoFakeID, "ran_low")
+	sub := c.Events().Subscribe([]string{typ})
+	defer sub.Close()
+	mustHost[struct{}](t, c, echoFakeID, protocol.HostEventsEmit, `{"event": "ran_low", "data": {"account": "a", "left": 15}}`)
+	data, _ := awaitEvent[map[string]any](t, sub, typ)
+	if data["account"] != "a" || data["left"] != float64(15) {
+		t.Fatalf("event data %v", data)
+	}
+	_, e := hostCall[struct{}](t, c, echoFakeID, protocol.HostEventsEmit, protocol.Emit{Event: "Ran.Low"})
+	wantCode(t, e, llm.CodeInvalidRequest, "event must be")
+	_, e = hostCall[struct{}](t, c, echoFakeID, protocol.HostEventsEmit, protocol.Emit{Event: "big", Data: json.RawMessage(`"` + strings.Repeat("x", protocol.MaxEmitData) + `"`)})
+	wantCode(t, e, protocol.CodeTooLarge, "data")
+	_, e = hostCall[struct{}](t, c, echoFakeID, "files.read", nil)
+	wantCode(t, e, llm.CodeUnsupported, "files.read")
+}
