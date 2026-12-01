@@ -294,7 +294,7 @@ func (c *Core) moveSetting(ctx context.Context, m movedSetting, raw json.RawMess
 		}
 	}
 	if isYAML {
-		merged, err := c.mergeMovedSettings(m, stored.Values, values)
+		_, merged, err := c.mergeMovedSettings(m, stored.Values, values)
 		if err != nil {
 			return fmt.Errorf("writing the settings of package %s: %w; %s stays in the config", m.pkg, err, m.key())
 		}
@@ -306,13 +306,20 @@ func (c *Core) moveSetting(ctx context.Context, m movedSetting, raw json.RawMess
 		return nil
 	}
 	merged := false
+	var w movedWrite
 	if err := c.dropMovedSetting(m, raw, func() error {
 		var err error
-		if merged, err = c.mergeMovedSettings(m, stored.Values, values); err != nil {
+		if w, merged, err = c.mergeMovedSettings(m, stored.Values, values); err != nil {
 			return fmt.Errorf("writing the settings of package %s: %w; %s stays in the config", m.pkg, err, m.key())
 		}
 		return nil
 	}); err != nil {
+		if merged {
+			if undoErr := c.undoMovedSettings(m, w); undoErr != nil {
+				return fmt.Errorf("%w; putting back the settings of package %s: %v", err, m.pkg, undoErr)
+			}
+			log.Printf("config: %s stays in the config, so the settings written for it in package %s are put back; the next load moves it again", m.key(), m.pkg)
+		}
 		return err
 	}
 	if !merged {
@@ -334,19 +341,48 @@ func sameMovedValue(doc []byte, path []string, read json.RawMessage) bool {
 	return json.Unmarshal(now, &a) == nil && json.Unmarshal(read, &b) == nil && reflect.DeepEqual(a, b)
 }
 
-func (c *Core) mergeMovedSettings(m movedSetting, read, values extconfig.Values) (bool, error) {
-	return c.changeSettingsWith(m.pkg, func(now extconfig.Values) extconfig.Values {
+type movedWrite struct {
+	wrote, before extconfig.Values
+}
+
+func (c *Core) mergeMovedSettings(m movedSetting, read, values extconfig.Values) (movedWrite, bool, error) {
+	var w movedWrite
+	merged, err := c.changeSettingsWith(m.pkg, func(now extconfig.Values) extconfig.Values {
 		if _, set := now[m.marker()]; set {
 			return nil
 		}
-		change := extconfig.Values{}
+		change, before := extconfig.Values{}, extconfig.Values{}
 		for k, v := range values {
 			if bytes.Equal(now[k], read[k]) {
 				change[k] = v
+				before[k] = now[k]
 			}
 		}
+		w = movedWrite{wrote: change, before: before}
 		return change
 	})
+	return w, merged, err
+}
+
+func (c *Core) undoMovedSettings(m movedSetting, w movedWrite) error {
+	_, err := c.changeSettingsWith(m.pkg, func(now extconfig.Values) extconfig.Values {
+		undo := extconfig.Values{}
+		for k, v := range w.wrote {
+			if !bytes.Equal(now[k], v) {
+				continue
+			}
+			if prev := w.before[k]; prev != nil {
+				undo[k] = prev
+			} else {
+				undo[k] = json.RawMessage("null")
+			}
+		}
+		if len(undo) == 0 {
+			return nil
+		}
+		return undo
+	})
+	return err
 }
 
 func (c *Core) keepMovedOff(m movedSetting) error {

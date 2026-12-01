@@ -256,7 +256,8 @@ and on each reload, it moves it:
 
 A failure is logged and does not stop core; the key then stays in the config, and a package core
 turned on for the move but could not write the settings of is turned off again. When the key changes
-while core moves it, core leaves it as it is now, logs that, and moves it on the next load; a
+while core moves it, core leaves it as it is now, puts back any package settings it had written
+for it, logs that, and moves it on the next load; a
 package setting changed while core moved the key keeps its new value. `PATCH /settings`
 refuses `routing.ignition` ([management-api.md](management-api.md)).
 
