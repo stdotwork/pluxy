@@ -153,6 +153,16 @@ func isOAuthToken(key string) bool {
 	return strings.Contains(key, "sk-ant-oat")
 }
 
+func isSetupToken(c *protocol.Credential) bool {
+	switch {
+	case c == nil:
+		return false
+	case c.Kind == protocol.CredentialAPIKey:
+		return isOAuthToken(c.APIKey)
+	}
+	return c.Kind == protocol.CredentialOAuth && c.RefreshToken == "" && isOAuthToken(c.AccessToken)
+}
+
 func withBeta(list, beta string) string {
 	var out []string
 	for _, b := range strings.Split(list, ",") {

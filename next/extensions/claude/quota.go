@@ -28,7 +28,7 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 		return nil, err
 	}
 	c := call.Account.Credential
-	setupToken := c != nil && c.Kind == protocol.CredentialAPIKey && isOAuthToken(c.APIKey)
+	setupToken := isSetupToken(c)
 	if c != nil && c.Kind == protocol.CredentialAPIKey && !setupToken {
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: "an API key has no subscription plan to report", Scope: llm.ScopeCredential}
 	}
