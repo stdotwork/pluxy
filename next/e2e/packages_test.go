@@ -469,7 +469,7 @@ func TestChangedPackageIsNotRun(t *testing.T) {
 	})
 }
 
-func TestReloadKeepsRunningPackageWhoseFilesChanged(t *testing.T) {
+func TestReloadKeepsThePackageWhoseFilesChangedButNeverStartsThem(t *testing.T) {
 	u := answeringUpstream(t)
 	srv := codextest.New(t)
 	base, pkgDir := packagesCore(t, u, srv, writeRegistry(t, codexArchive(t, "0.1.0"), ""), noWatch...)
@@ -492,10 +492,10 @@ func TestReloadKeepsRunningPackageWhoseFilesChanged(t *testing.T) {
 		t.Errorf("reload: status %d, desired %+v; want 422 naming the changed files", code, s.Desired)
 	}
 	if s := status(t, base); !codexRunning(s) {
-		t.Errorf("the running Codex generation was dropped: %+v", s)
+		t.Errorf("the active Codex generation was dropped: %+v", s)
 	}
-	if code, body := askCodex(t, base); code != http.StatusOK {
-		t.Errorf("after the refused reload: Codex status %d: %s", code, body)
+	if code, body := askCodex(t, base); code != http.StatusServiceUnavailable || !strings.Contains(body, "files changed") {
+		t.Errorf("after the refused reload: Codex status %d: %s; want 503 saying its files changed", code, body)
 	}
 }
 

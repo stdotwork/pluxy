@@ -100,8 +100,10 @@ type State struct {
 	bans        map[string]banState
 	unbannedSeq map[string]uint64
 	changes     chan struct{}
+	wakes       chan struct{}
 	usage       map[string]usageReading
-	refreshed   time.Time
+	read        map[string]time.Time
+	wanted      map[string]time.Time
 	quotas      map[string]QuotaReading
 }
 
@@ -229,7 +231,7 @@ func NewState() *State {
 	return &State{scopes: map[scopeKey]*scopeState{}, active: map[string]int{}, affinity: newAffinity(), rotation: newRotation(),
 		since: map[scopeKey]uint64{}, revs: map[string]uint64{}, last: map[string]lastFailure{}, running: map[uint64]struct{}{}, rand: rand.Float64,
 		bans: map[string]banState{}, unbannedSeq: map[string]uint64{}, usage: map[string]usageReading{},
-		quotas: map[string]QuotaReading{}, checkEvery: defaultCheckEvery, changes: make(chan struct{}, 1), pubKey: NewPublicKey()}
+		quotas: map[string]QuotaReading{}, checkEvery: defaultCheckEvery, changes: make(chan struct{}, 1), wakes: make(chan struct{}, 1), pubKey: NewPublicKey()}
 }
 
 func (s *State) RetainBans(known func(id string) bool) {

@@ -3,10 +3,12 @@ package core
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log"
 	"maps"
+	"path/filepath"
 	"slices"
 	"sync"
 	"time"
@@ -28,6 +30,7 @@ type checks struct {
 	cancel context.CancelFunc
 	sem    chan struct{}
 	wg     sync.WaitGroup
+	file   stateFile
 
 	mu      sync.Mutex
 	stopped bool
@@ -39,9 +42,37 @@ type checkEntry struct {
 	result server.AccountCheck
 }
 
-func newChecks() *checks {
+const checksFile = "checks.json"
+
+type savedCheck struct {
+	Key    string              `json:"key"`
+	Result server.AccountCheck `json:"result"`
+}
+
+func newChecks(dir string) *checks {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &checks{ctx: ctx, cancel: cancel, sem: make(chan struct{}, checkParallel), entries: map[string]*checkEntry{}}
+	k := &checks{ctx: ctx, cancel: cancel, sem: make(chan struct{}, checkParallel), entries: map[string]*checkEntry{},
+		file: stateFile{path: filepath.Join(dir, checksFile), version: 1, what: "account checks"}}
+	var saved map[string]savedCheck
+	k.file.load(&saved)
+	for id, sc := range saved {
+		var key [32]byte
+		if b, err := hex.DecodeString(sc.Key); err == nil && len(b) == len(key) && sc.Result.At != nil && sc.Result.State != server.CheckRunning {
+			copy(key[:], b)
+			k.entries[id] = &checkEntry{key: key, result: sc.Result}
+		}
+	}
+	return k
+}
+
+func (k *checks) saveLocked() {
+	saved := map[string]savedCheck{}
+	for id, e := range k.entries {
+		if e.result.At != nil && e.result.State != server.CheckRunning {
+			saved[id] = savedCheck{Key: hex.EncodeToString(e.key[:]), Result: e.result}
+		}
+	}
+	k.file.save(saved)
 }
 
 func (k *checks) result(id string) *server.AccountCheck {
@@ -74,6 +105,7 @@ func (c *Core) checkAccounts(s *snapshot, accounts []route.Account) {
 	if k.stopped {
 		return
 	}
+	defer k.saveLocked()
 	for id := range k.entries {
 		if !slices.ContainsFunc(accounts, func(a route.Account) bool { return a.ID == id }) {
 			delete(k.entries, id)
@@ -89,7 +121,7 @@ func (c *Core) checkAccounts(s *snapshot, accounts []route.Account) {
 		}
 		call := protocol.Account{ID: a.ID, Settings: a.Settings, Credential: a.Credential, ProxyURL: a.ProxyURL, Headers: a.Headers}
 		h := sha256.New()
-		fmt.Fprintf(h, "%p\x00%s\x00", g, a.Extension)
+		fmt.Fprintf(h, "%s\x00%s\x00", g.Fingerprint(), a.Extension)
 		h.Write(a.Settings)
 		fmt.Fprintf(h, "\x00%s", a.ProxyURL)
 		for _, k := range slices.Sorted(maps.Keys(a.Headers)) {
@@ -131,13 +163,22 @@ func (c *Core) checkAccounts(s *snapshot, accounts []route.Account) {
 				return
 			}
 			defer func() { <-k.sem }()
-			if !g.Acquire() {
+			cur, release := c.lease(a.Extension)
+			if cur == nil || cur.Fingerprint() != g.Fingerprint() {
+				if release != nil {
+					release()
+				}
+				k.mu.Lock()
+				if k.entries[a.ID] == e {
+					delete(k.entries, a.ID)
+				}
+				k.mu.Unlock()
 				return
 			}
 			ctx, cancel := context.WithTimeout(k.ctx, checkTimeout)
-			res, err := g.Check(ctx, call)
+			res, err := cur.Check(ctx, call)
 			cancel()
-			g.Release()
+			release()
 			if k.ctx.Err() != nil {
 				return
 			}
@@ -145,6 +186,7 @@ func (c *Core) checkAccounts(s *snapshot, accounts []route.Account) {
 			defer k.mu.Unlock()
 			if k.entries[a.ID] == e {
 				c.finishCheck(e, a.ID, res, err, true)
+				k.saveLocked()
 			}
 		}()
 	}
