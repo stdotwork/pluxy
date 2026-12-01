@@ -19,6 +19,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/next/internal/hooks"
 	"github.com/stdotwork/pluxy/next/internal/rules"
 )
 
@@ -54,10 +55,11 @@ type Requirements struct {
 type Contributions struct {
 	Themes        []string     `json:"themes,omitempty"`
 	Rules         []rules.Decl `json:"rules,omitempty"`
+	Hooks         []hooks.Decl `json:"hooks,omitempty"`
 	RulesBudgetMS *int         `json:"rules_budget_ms,omitempty"`
 }
 
-var contributionKinds = map[string]string{"themes": KindTheme, "rules": KindRules}
+var contributionKinds = map[string]string{"themes": KindTheme, "rules": KindRules, "hooks": KindHook}
 
 var contributionSettings = []string{"rules_budget_ms"}
 
@@ -110,6 +112,9 @@ func (m *Manifest) validateV2() error {
 	if err := m.contributes.validate(); err != nil {
 		return err
 	}
+	if len(m.contributes.Hooks) > 0 && (len(m.Programs) == 0 || len(m.Protocol) == 0) {
+		return errors.New("contributes.hooks needs a program to run the hooks: declare programs and protocol")
+	}
 	if m.Runs() {
 		return nil
 	}
@@ -153,7 +158,10 @@ func (c Contributions) validate() error {
 	if c.RulesBudgetMS != nil && len(c.Rules) == 0 {
 		return errors.New("contributes.rules_budget_ms is the budget of the package's rules, and it has none")
 	}
-	return rules.Check(c.Rules, c.RulesBudgetMS)
+	if err := rules.Check(c.Rules, c.RulesBudgetMS); err != nil {
+		return err
+	}
+	return hooks.Check(c.Hooks)
 }
 
 func (m *Manifest) RuleSet() (*rules.Set, error) {
@@ -165,12 +173,15 @@ func (m *Manifest) RuleSet() (*rules.Set, error) {
 
 func (m *Manifest) Kinds() []string {
 	var kinds []string
-	if m.Runs() {
+	if m.Runs() && len(m.contributes.Hooks) == 0 {
 		kind := KindProvider
 		if m.ManifestVersion < 2 {
 			kind = cmp.Or(m.Kind, KindProvider)
 		}
 		kinds = append(kinds, kind)
+	}
+	if len(m.contributes.Hooks) > 0 {
+		kinds = append(kinds, KindHook)
 	}
 	if len(m.contributes.Themes) > 0 {
 		kinds = append(kinds, KindTheme)
@@ -200,6 +211,9 @@ func (m *Manifest) ContributionCounts() (map[string]int, error) {
 	}
 	if n := len(m.contributes.Rules); n > 0 {
 		counts[KindRules] = n
+	}
+	if n := len(m.contributes.Hooks); n > 0 {
+		counts[KindHook] = n
 	}
 	return counts, nil
 }

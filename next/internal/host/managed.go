@@ -12,8 +12,10 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/hooks"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -129,6 +131,7 @@ type Managed struct {
 	uiFiles     map[string]string
 	manifest    *Manifest
 	resident    bool
+	hookStart   atomic.Bool
 	info        protocol.Info
 	generation  uint64
 	opts        Options
@@ -375,6 +378,34 @@ func (g *Managed) Generate(ctx context.Context, account protocol.Account, req ll
 	s := ext.Generate(ctx, account, req)
 	s.whenClosed(end)
 	return s
+}
+
+func (g *Managed) Hook(ctx context.Context, budget time.Duration, call protocol.HookCall, body []byte) (protocol.HookResult, []byte, *hooks.Error) {
+	end := g.beginCall()
+	defer end()
+	g.mu.Lock()
+	ext, starting := g.ext, g.starting != nil
+	g.mu.Unlock()
+	if ext == nil {
+		if !starting && g.hookStart.CompareAndSwap(false, true) {
+			go func() {
+				defer g.hookStart.Store(false)
+				_, _ = g.ensure(context.Background())
+			}()
+		}
+		return protocol.HookResult{}, nil, hooks.Errorf(hooks.Failed, "the package's program is not running")
+	}
+	return ext.Hook(ctx, budget, call, body)
+}
+
+func (g *Managed) HookPool() (open, idle, waiting int) {
+	g.mu.Lock()
+	ext := g.ext
+	g.mu.Unlock()
+	if ext == nil || ext.hooks == nil {
+		return 0, 0, 0
+	}
+	return ext.hooks.stats()
 }
 
 func (g *Managed) CountTokens(ctx context.Context, account protocol.Account, req llm.Request) *Stream {

@@ -320,3 +320,20 @@ func TestTheRequestLogKeepsNoBodyOfARequestAPackageRefused(t *testing.T) {
 		t.Fatalf("the request log holds the refused body:\n%s", text)
 	}
 }
+
+func TestAnEndpointRequestRunsThroughTheRequestGate(t *testing.T) {
+	step := &editStep{gate: &llm.Error{Code: llm.CodePermission, Status: http.StatusForbidden, Message: "no", RefusedBy: "acme/gate"}}
+	h, seen, _ := contributionsHandler(t, step)
+	w := postEndpoint(h, "/v1/responses/compact", `{"model":"m","input":"hello"}`, nil)
+	if w.Code != http.StatusForbidden || w.Header().Get("X-Pluxy-Refused-By") != "acme/gate" {
+		t.Fatalf("status %d, X-Pluxy-Refused-By %q: %s", w.Code, w.Header().Get("X-Pluxy-Refused-By"), w.Body)
+	}
+	if n := len(step.parsed); n != 1 || step.parsed[0].Entry != contrib.EntryEndpoint {
+		t.Fatalf("the request phase ran %d times (%+v), want once at the endpoint entry", n, step.parsed)
+	}
+	seen.mu.Lock()
+	defer seen.mu.Unlock()
+	if len(seen.reqs) != 0 {
+		t.Fatalf("the endpoint call was made %d times after the gate refused", len(seen.reqs))
+	}
+}

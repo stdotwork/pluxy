@@ -16,6 +16,14 @@ const (
 
 	BudgetStreamGuardTTFTRatio = 1.04
 
+	BudgetStreamHookGateTTFTRatio = 1.04
+
+	BudgetStreamHookTransformTTFTRatio = 1.05
+
+	BudgetStreamHookTapTTFTRatio = 1.04
+
+	BudgetAgentsHookGateTotalP99Ratio = 1.04
+
 	BudgetStreamPassChunkDelayFraction = 0.12
 
 	BudgetStreamTranslateChunkDelayFraction = 0.09
@@ -119,6 +127,18 @@ func EvaluateCheckGates(rep *BenchReport) []GateResult {
 	ratioGate("stream-guard TTFT p50 ratio (proxy/direct)", "stream-guard", BudgetStreamGuardTTFTRatio, func(r RunPair) (float64, float64) {
 		return r.Proxy.TTFTP50MS, r.Direct.TTFTP50MS
 	})
+	for _, g := range []struct {
+		scenario string
+		budget   float64
+	}{
+		{"stream-hook-gate", BudgetStreamHookGateTTFTRatio},
+		{"stream-hook-transform", BudgetStreamHookTransformTTFTRatio},
+		{"stream-hook-tap", BudgetStreamHookTapTTFTRatio},
+	} {
+		ratioGate(g.scenario+" TTFT p50 ratio (proxy/direct)", g.scenario, g.budget, func(r RunPair) (float64, float64) {
+			return r.Proxy.TTFTP50MS, r.Direct.TTFTP50MS
+		})
+	}
 	ratioGate("stream-translate TTFT p50 ratio (proxy/direct)", "stream-translate", BudgetStreamTranslateTTFTRatio, func(r RunPair) (float64, float64) {
 		return r.Proxy.TTFTP50MS, r.Direct.TTFTP50MS
 	})
@@ -171,12 +191,16 @@ func EvaluateCheckGates(rep *BenchReport) []GateResult {
 	}
 	chunkGate("stream-pass chunk delay p99 fraction", "stream-pass", BudgetStreamPassChunkDelayFraction)
 	chunkGate("stream-translate chunk delay p99 fraction", "stream-translate", BudgetStreamTranslateChunkDelayFraction)
+	chunkGate("stream-hook-tap chunk delay p99 fraction", "stream-hook-tap", BudgetStreamPassChunkDelayFraction)
 
 	ratioGate("nonstream-pass total p50 ratio (proxy/direct)", "nonstream-pass", BudgetNonstreamPassTotalRatio, func(r RunPair) (float64, float64) {
 		return r.Proxy.TotalP50MS, r.Direct.TotalP50MS
 	})
 
 	ratioGate("agents total p99 ratio (proxy/direct)", "agents", BudgetAgentsTotalP99Ratio, func(r RunPair) (float64, float64) {
+		return r.Proxy.TotalP99MS, r.Direct.TotalP99MS
+	})
+	ratioGate("agents-hook-gate total p99 ratio (proxy/direct)", "agents-hook-gate", BudgetAgentsHookGateTotalP99Ratio, func(r RunPair) (float64, float64) {
 		return r.Proxy.TotalP99MS, r.Direct.TotalP99MS
 	})
 

@@ -1,4 +1,4 @@
-package rules
+package breaker
 
 import (
 	"sync"
@@ -6,7 +6,14 @@ import (
 	"time"
 )
 
-type breaker struct {
+const (
+	Failures  = 5
+	Window    = time.Minute
+	OpenFor   = 30 * time.Second
+	trialWait = time.Second
+)
+
+type Breaker struct {
 	mu       sync.Mutex
 	failures []time.Time
 	until    atomic.Int64
@@ -14,9 +21,7 @@ type breaker struct {
 	opened   atomic.Int64
 }
 
-const trialWait = time.Second
-
-func (b *breaker) open(now time.Time) (time.Time, bool) {
+func (b *Breaker) Open(now time.Time) (time.Time, bool) {
 	if b.until.Load() == 0 {
 		return time.Time{}, false
 	}
@@ -36,30 +41,30 @@ func (b *breaker) open(now time.Time) (time.Time, bool) {
 	return now.Add(trialWait), true
 }
 
-func (b *breaker) fail(now time.Time) {
+func (b *Breaker) Fail(now time.Time) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.trial {
 		b.trial = false
-		b.until.Store(now.Add(breakerOpenFor).UnixNano())
+		b.until.Store(now.Add(OpenFor).UnixNano())
 		b.opened.Add(1)
 		return
 	}
 	keep := b.failures[:0]
 	for _, t := range b.failures {
-		if now.Sub(t) < breakerWindow {
+		if now.Sub(t) < Window {
 			keep = append(keep, t)
 		}
 	}
 	b.failures = append(keep, now)
-	if len(b.failures) >= breakerFailures {
+	if len(b.failures) >= Failures {
 		b.failures = b.failures[:0]
-		b.until.Store(now.Add(breakerOpenFor).UnixNano())
+		b.until.Store(now.Add(OpenFor).UnixNano())
 		b.opened.Add(1)
 	}
 }
 
-func (b *breaker) succeed() {
+func (b *Breaker) Succeed() {
 	if b.until.Load() == 0 {
 		return
 	}
@@ -71,7 +76,18 @@ func (b *breaker) succeed() {
 	}
 }
 
-func (b *breaker) isOpen(now time.Time) bool {
+func (b *Breaker) IsOpen(now time.Time) bool {
 	u := b.until.Load()
 	return u != 0 && now.Before(time.Unix(0, u))
+}
+
+func (b *Breaker) Opened() int64 { return b.opened.Load() }
+
+func (b *Breaker) Abandon() {
+	if b.until.Load() == 0 {
+		return
+	}
+	b.mu.Lock()
+	b.trial = false
+	b.mu.Unlock()
 }

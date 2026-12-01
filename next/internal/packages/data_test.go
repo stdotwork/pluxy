@@ -80,7 +80,7 @@ func TestFetchRefusesThemePackageProblems(t *testing.T) {
 			"0.40.0", "needs core 0.50.0 or later; this core is 0.40.0"},
 		"no theme file": {[]entry{{name: "pluxy-extension.json", body: themeManifest(nil)}}, "", "matches no file"},
 		"bad theme":     {[]entry{{name: "pluxy-extension.json", body: themeManifest(nil)}, {name: "themes/a.json", body: `nope`}}, "", "JSON object"},
-		"unknown kind":  {[]entry{{name: "pluxy-extension.json", body: themeManifest(func(m map[string]any) { m["contributes"] = map[string]any{"hooks": []any{}} })}}, "", "contributes.hooks"},
+		"unknown kind":  {[]entry{{name: "pluxy-extension.json", body: themeManifest(func(m map[string]any) { m["contributes"] = map[string]any{"widgets": []any{}} })}}, "", "contributes.widgets"},
 	} {
 		arc := archive(t, tc.entries)
 		in, root := installer(t, themeRegistry(t, arc, Package{Kinds: []string{KindTheme}}))
