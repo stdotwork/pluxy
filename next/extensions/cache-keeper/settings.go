@@ -18,7 +18,7 @@ type settings struct {
 	windows  windowstart.Config
 }
 
-var defaultSettings = settings{keepWarm: true, maxChats: 4, keepFor: 2 * time.Hour, interval: 50 * time.Minute, windows: windowstart.Config{Enabled: true}}
+var defaultSettings = settings{keepWarm: true, maxChats: 4, keepFor: 2 * time.Hour, interval: 50 * time.Minute}
 
 const minRetryMinutes = 0.016
 
@@ -77,7 +77,7 @@ func parseSettings(raw json.RawMessage) (settings, error) {
 }
 
 func (in rawSettings) windows() (windowstart.Config, error) {
-	c := windowstart.Config{Enabled: true}
+	var c windowstart.Config
 	if in.StartWindows != nil {
 		c.Enabled = *in.StartWindows
 	}

@@ -450,10 +450,10 @@ func TestSettingsOutsideTheirRangesAreRefused(t *testing.T) {
 		}
 	}
 	got, err := parseSettings(json.RawMessage(`{"keep_chats_warm":true,"max_chats":32,"keep_hours":0.25,"interval_minutes":59}`))
-	if want := (settings{keepWarm: true, maxChats: 32, keepFor: 15 * time.Minute, interval: 59 * time.Minute, windows: windowstart.Config{Enabled: true}}); err != nil || !reflect.DeepEqual(got, want) {
+	if want := (settings{keepWarm: true, maxChats: 32, keepFor: 15 * time.Minute, interval: 59 * time.Minute, windows: windowstart.Config{}}); err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("parseSettings = %+v, %v", got, err)
 	}
-	if got, err := parseSettings(json.RawMessage(`{}`)); err != nil || !reflect.DeepEqual(got, defaultSettings) || !got.windows.Enabled || got.windows.Chosen {
+	if got, err := parseSettings(json.RawMessage(`{}`)); err != nil || !reflect.DeepEqual(got, defaultSettings) || got.windows.Enabled || got.windows.Chosen {
 		t.Errorf("the defaults are %+v, %v", got, err)
 	}
 }

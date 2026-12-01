@@ -233,7 +233,9 @@ one resets is now part of the package Keep the prompt cache warm (`pluxy/cache-k
 its settings ([extensions.md](extensions.md)). When core loads a config that holds the key, at start
 and on each reload, it moves it:
 
-- With `enabled` not `true`, core removes the key from a JSON config and logs that it is gone.
+- With `enabled` not `true`, core removes the key from a JSON config and logs that it is gone. When
+  the package is installed and has no `start_windows` yet, core first sets it to `false`, so the
+  old choice stays.
 - With `enabled` `true` and no window settings in the package yet (no `start_windows`), core
   installs the package from the bundled registry if it is missing, turns it on, writes the key's
   values into the package's settings (table below), and removes the key from a JSON config. A

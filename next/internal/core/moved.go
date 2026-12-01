@@ -230,6 +230,9 @@ func (c *Core) moveSetting(ctx context.Context, m movedSetting, raw json.RawMess
 		return errors.New("it is not an object, so it is left as it is")
 	}
 	if !bytes.Equal(bytes.TrimSpace(old[m.on]), []byte("true")) {
+		if err := c.keepMovedOff(m); err != nil {
+			return err
+		}
 		if isYAML {
 			return nil
 		}
@@ -277,6 +280,24 @@ func (c *Core) moveSetting(ctx context.Context, m movedSetting, raw json.RawMess
 		return fmt.Errorf("the settings of package %s are written, but %s stays in the config: %w", m.pkg, m.key(), err)
 	}
 	log.Printf("config: %s is moved into the settings of package %s, which now runs %s, and removed from the config", m.key(), m.pkg, m.what)
+	return nil
+}
+
+func (c *Core) keepMovedOff(m movedSetting) error {
+	if _, installed := c.cur.Load().pkgs[m.pkg]; !installed {
+		return nil
+	}
+	stored, err := c.settings.Load(m.pkg)
+	if err != nil {
+		return err
+	}
+	if _, set := stored.Values[m.marker()]; set {
+		return nil
+	}
+	if _, err := c.ChangeSettings(m.pkg, extconfig.Values{m.marker(): json.RawMessage("false")}); err != nil {
+		return fmt.Errorf("writing the settings of package %s: %w; %s stays in the config", m.pkg, err, m.key())
+	}
+	log.Printf("config: %s was off, so %s stays off in package %s (%s false)", m.key(), m.what, m.pkg, m.marker())
 	return nil
 }
 

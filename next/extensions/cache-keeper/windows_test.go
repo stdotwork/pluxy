@@ -73,7 +73,7 @@ func noonStarter(t *testing.T, settings string) (*starter, *time.Time) {
 }
 
 func TestAWindowThatResetIsStartedWithAOneWordRequestPinnedToTheAccount(t *testing.T) {
-	s, now := noonStarter(t, `{}`)
+	s, now := noonStarter(t, `{"start_windows":true}`)
 	core := &fakeCore{
 		accounts: []protocol.HostAccount{{ID: "c1", Provider: "pluxy/claude", State: "ok"}, {ID: "off", Provider: "pluxy/claude", State: "disabled", Disabled: true}},
 		quota:    map[string]*protocol.Quota{"c1": fiveHourQuota(0, 0), "off": fiveHourQuota(0, 0)},
@@ -124,7 +124,7 @@ func TestStartFailuresMapToThePlannersFailures(t *testing.T) {
 		{&llm.Error{Code: llm.CodeUpstream, Message: "overloaded"}, "Waiting"},
 		{&llm.Error{Code: llm.CodeRateLimit, Message: "slow down"}, "Waiting"},
 	} {
-		s, _ := noonStarter(t, `{"window_choices":"{\"extensions\":{\"pluxy/claude\":{\"model\":\"m\"}}}"}`)
+		s, _ := noonStarter(t, `{"start_windows":true,"window_choices":"{\"extensions\":{\"pluxy/claude\":{\"model\":\"m\"}}}"}`)
 		core := &fakeCore{accounts: []protocol.HostAccount{{ID: "c1", Provider: "pluxy/claude", State: "ok"}},
 			quota: map[string]*protocol.Quota{"c1": fiveHourQuota(0, 0)}, genErr: tc.err}
 		s.round(context.Background(), core)
@@ -136,7 +136,7 @@ func TestStartFailuresMapToThePlannersFailures(t *testing.T) {
 }
 
 func TestReadingsThatCannotBeTaken(t *testing.T) {
-	s, now := noonStarter(t, `{}`)
+	s, now := noonStarter(t, `{"start_windows":true}`)
 	core := &fakeCore{
 		accounts: []protocol.HostAccount{{ID: "key", Provider: "pluxy/openai-compatible", State: "ok"}, {ID: "down", Provider: "pluxy/claude", State: "ok"}, {ID: "busy", Provider: "pluxy/claude", State: "ok"}},
 		quota:    map[string]*protocol.Quota{"busy": fiveHourQuota(0, 0)},
@@ -164,7 +164,7 @@ func TestReadingsThatCannotBeTaken(t *testing.T) {
 		t.Fatalf("after the retry wait, read %v; want only the account whose reading failed", core.refreshed)
 	}
 
-	s, _ = noonStarter(t, `{}`)
+	s, _ = noonStarter(t, `{"start_windows":true}`)
 	core.quotaErr = map[string]error{"down": &llm.Error{Code: llm.CodeRateLimit, Message: "pluxy/cache-keeper may call quota.refresh 60 times a minute"}}
 	core.accounts = core.accounts[1:2]
 	core.refreshed, core.calls = nil, nil
@@ -183,13 +183,13 @@ func TestThePieceSaysWhyAnAccountHasNoWindows(t *testing.T) {
 	if items := s.piece("c1").Items; len(items) != 1 || items[0].Title != "Starting usage windows is off" {
 		t.Fatalf("off: %+v", items)
 	}
-	s, _ = noonStarter(t, `{"window_choices":"{\"extensions\":{\"pluxy/codex\":{}}}"}`)
+	s, _ = noonStarter(t, `{"start_windows":true,"window_choices":"{\"extensions\":{\"pluxy/codex\":{}}}"}`)
 	core := &fakeCore{accounts: []protocol.HostAccount{{ID: "c1", Provider: "pluxy/claude", State: "ok"}}}
 	s.round(context.Background(), core)
 	if items := s.piece("c1").Items; len(items) != 1 || items[0].Title != "Not in scope" || len(core.refreshed) != 0 {
 		t.Fatalf("out of scope: %+v, read %v", items, core.refreshed)
 	}
-	s, _ = noonStarter(t, `{}`)
+	s, _ = noonStarter(t, `{"start_windows":true}`)
 	core = &fakeCore{accounts: []protocol.HostAccount{{ID: "k1", PublicID: "acc_k1", Provider: "pluxy/kimi", State: "ok"}},
 		quota: map[string]*protocol.Quota{"k1": {Limits: []protocol.QuotaLimit{{ID: "weekly", WindowSeconds: 7 * 86400}}}}}
 	if items := s.piece("k1").Items; len(items) != 1 || items[0].Title != "Waiting for the account list" {
@@ -198,5 +198,18 @@ func TestThePieceSaysWhyAnAccountHasNoWindows(t *testing.T) {
 	s.round(context.Background(), core)
 	if items := s.piece("acc_k1").Items; len(items) != 1 || items[0].Title != "No 5-hour usage window" || len(core.calls) != 0 {
 		t.Fatalf("no 5-hour window: %+v, calls %d", items, len(core.calls))
+	}
+}
+
+func TestWindowsAreNotStartedUnlessTurnedOn(t *testing.T) {
+	s, _ := noonStarter(t, `{}`)
+	core := &fakeCore{accounts: []protocol.HostAccount{{ID: "c1", Provider: "pluxy/claude", State: "ok"}},
+		quota: map[string]*protocol.Quota{"c1": fiveHourQuota(0, 0)}, models: []protocol.AccountModel{{Model: protocol.Model{ID: "claude-haiku-5-5"}}}}
+	s.round(context.Background(), core)
+	if len(core.refreshed) != 0 || len(core.calls) != 0 {
+		t.Fatalf("with the default settings, read %v and sent %+v; want nothing", core.refreshed, core.calls)
+	}
+	if items := s.piece("c1").Items; len(items) != 1 || items[0].Title != "Starting usage windows is off" {
+		t.Fatalf("with the default settings, the piece shows %+v", items)
 	}
 }
