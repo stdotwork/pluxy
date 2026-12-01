@@ -384,6 +384,39 @@ func TestRollbackRefusesAPreviousVersionThatIsRevokedOrChanged(t *testing.T) {
 	}
 }
 
+func TestRollbackReadsThePreviousVersionsIndexForRevocationsFirst(t *testing.T) {
+	updated := func(t *testing.T) (trustHarness, *versionedRegistry) {
+		reg := newVersionedRegistry(t)
+		reg.publish("1.1.0", "1.0.0")
+		h := startUpkeepCore(t, homeRegistry(reg), nil)
+		h.installThemes(t, "1.0.0")
+		h.installThemes(t, "1.1.0")
+		return h, reg
+	}
+	t.Run("revoked since the update", func(t *testing.T) {
+		h, reg := updated(t)
+		reg.revoked = []map[string]any{{"id": "acme/themes", "versions": []string{"1.0.0"}, "reason": "eats themes"}}
+		reg.publish("1.1.0", "1.0.0")
+		if rec := h.expect(t, http.MethodPost, "/packages/acme/themes/rollback", nil, http.StatusConflict); !strings.Contains(rec.Body.String(), "eats themes") {
+			t.Errorf("rolling back to a version revoked after the update: %s", rec.Body)
+		}
+		if p := h.themes(t); p.Version != "1.1.0" || p.Previous == nil || !strings.Contains(p.Previous.Revoked, "eats themes") {
+			t.Errorf("after the refused rollback: %s previous %+v", p.Version, p.Previous)
+		}
+	})
+	t.Run("index not readable", func(t *testing.T) {
+		h, reg := updated(t)
+		if err := os.Remove(reg.path); err != nil {
+			t.Fatal(err)
+		}
+		var r management.PackageReply
+		decodeReply(t, h.expect(t, http.MethodPost, "/packages/acme/themes/rollback", nil, http.StatusOK), &r)
+		if r.Package.Version != "1.0.0" || !strings.Contains(r.Notice, "could not be read") || !strings.Contains(r.Notice, "revocations core already knew of") {
+			t.Errorf("rolling back with the index unreadable: version %s notice %q", r.Package.Version, r.Notice)
+		}
+	})
+}
+
 func TestPinnedPackageIsNeverOfferedOrGivenAnUpdate(t *testing.T) {
 	reg := newVersionedRegistry(t)
 	reg.publish("1.1.0", "1.0.0")

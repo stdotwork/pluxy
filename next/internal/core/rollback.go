@@ -12,14 +12,36 @@ import (
 	"github.com/stdotwork/pluxy/next/management"
 )
 
-func (c *Core) Rollback(id string) (PackageView, error) {
+func (c *Core) Rollback(ctx context.Context, id string) (v PackageView, notice string, err error) {
 	c.pkgOps.Lock()
 	defer c.pkgOps.Unlock()
 	cur, ok := c.cur.Load().pkgs[id]
 	if !ok {
-		return PackageView{}, fmt.Errorf("%w: package %s is not installed", packages.ErrNotFound, id)
+		return PackageView{}, "", fmt.Errorf("%w: package %s is not installed", packages.ErrNotFound, id)
 	}
-	return c.rollback(cur, "on request")
+	if prev := cur.Previous; prev != nil && prev.Revoked == "" && prev.Source.Updates() {
+		src := prev.Source.Latest()
+		src.ID = id
+		if err := c.readRevocations(ctx, src); err != nil {
+			notice = fmt.Sprintf("the index of %s could not be read, so the rollback went ahead on the revocations core already knew of: %v", src.String(), err)
+		}
+		cur = c.cur.Load().pkgs[id]
+	}
+	if v, err = c.rollback(cur, "on request"); err != nil {
+		return v, "", err
+	}
+	if notice != "" {
+		log.Printf("package %s: %s", id, notice)
+	}
+	return v, notice, nil
+}
+
+func (c *Core) readRevocations(ctx context.Context, src packages.Source) error {
+	in := c.installer(c.Config())
+	revoke := c.revokeSeen(in)
+	_, _, err := in.ReadSource(ctx, src)
+	revoke()
+	return err
 }
 
 func (c *Core) rollback(cur packages.Installed, why string) (PackageView, error) {

@@ -537,7 +537,7 @@ Check the registries for updates now, then install every update offered, or only
 
 ### `pluxy ext rollback <id>`
 
-Switch a package back to the version it had before its last update. When the package is enabled, the previous version must start before core switches to it; when it does not, the current version stays. Core refuses when there is no previous version, when it was revoked, or when its files are missing or changed since it was installed (exit 6). The package keeps its enabled and pinned state, and `pluxy ext list` then shows it as rolled back.
+Switch a package back to the version it had before its last update. When the package is enabled, the previous version must start before core switches to it; when it does not, the current version stays. For a previous version installed from a registry, a registry URL or a GitHub release, core first reads that source's index for revocations. Core refuses when there is no previous version, when it was revoked, or when its files are missing or changed since it was installed (exit 6). When the index cannot be read, core rolls back on the revocations it already knew of and the command says so on standard error. The package keeps its enabled and pinned state, and `pluxy ext list` then shows it as rolled back.
 
 ### `pluxy ext pin <id>[@<version>]`
 

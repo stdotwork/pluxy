@@ -286,8 +286,12 @@ func (c *Core) handleUpdates(m *server.Management) {
 		manage.WritePackage(w, v, err)
 	})
 	m.Handle("POST /packages/{publisher}/{name}/rollback", func(w http.ResponseWriter, r *http.Request) {
-		v, err := c.Rollback(manage.PackageID(r))
-		manage.WritePackage(w, v, err)
+		v, notice, err := c.Rollback(r.Context(), manage.PackageID(r))
+		if err != nil {
+			manage.WritePackage(w, v, err)
+			return
+		}
+		manage.WriteJSON(w, http.StatusOK, management.PackageReply{Package: v, Notice: notice})
 	})
 	m.Handle("POST /packages/{publisher}/{name}/pin", func(w http.ResponseWriter, r *http.Request) {
 		var req management.PinRequest

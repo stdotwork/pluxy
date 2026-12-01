@@ -139,18 +139,25 @@ func (c *Core) packageView(id string) (PackageView, bool) {
 	return c.view(s, p), true
 }
 
-func (c *Core) fetch(ctx context.Context, req packages.Request) (*packages.Staged, error) {
-	in := c.installer(c.Config())
+func (c *Core) revokeSeen(in *packages.Installer) (apply func()) {
 	type read struct {
 		from packages.Source
 		ix   *packages.Index
 	}
 	var reads []read
 	in.Seen = func(from packages.Source, ix *packages.Index) { reads = append(reads, read{from, ix}) }
-	staged, err := in.Fetch(ctx, req)
-	for _, r := range reads {
-		c.revokeLocked(r.from, r.ix)
+	return func() {
+		for _, r := range reads {
+			c.revokeLocked(r.from, r.ix)
+		}
 	}
+}
+
+func (c *Core) fetch(ctx context.Context, req packages.Request) (*packages.Staged, error) {
+	in := c.installer(c.Config())
+	revoke := c.revokeSeen(in)
+	staged, err := in.Fetch(ctx, req)
+	revoke()
 	return staged, err
 }
 
