@@ -133,7 +133,8 @@ files are unchanged keeps its process.
 Core checks a package when it is installed, upgraded, turned on or its files change: it hashes the
 files, starts the program for its handshake and `describe`, stops it, and keeps the result with
 each file's size, modification time, inode and (on Linux and macOS) change time in
-`state/extensions.json` (`next/internal/host/checked.go`). A core that starts with that record
+`state/extensions.json` (`next/internal/host/checked.go`), also while the package is turned off, so a turned-off quota
+reader stays one; turning the package on checks it again. A core that starts with that record
 starts no provider and hashes no program: it runs a provider on the first call that needs it, and
 hashes its files again only when one of those changed. A first-use start that finds changed files
 or another `describe` is refused until the config changes and core checks the package again. Background work never starts a stopped provider: account

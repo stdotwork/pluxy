@@ -30,12 +30,17 @@ func (k *checkedStore) get(path string) *host.Checked {
 	return k.known[path]
 }
 
-func (k *checkedStore) keep(exts map[string]*host.Managed) {
-	known := make(map[string]*host.Checked, len(exts))
+func (k *checkedStore) keep(exts map[string]*host.Managed, off []string) {
+	known := make(map[string]*host.Checked, len(exts)+len(off))
+	k.mu.Lock()
+	for _, path := range off {
+		if c := k.known[path]; c != nil {
+			known[path] = c
+		}
+	}
 	for _, g := range exts {
 		known[g.Path()] = g.Checked()
 	}
-	k.mu.Lock()
 	k.known = known
 	k.mu.Unlock()
 	k.file.save(maps.Clone(known))
