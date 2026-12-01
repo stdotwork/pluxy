@@ -76,9 +76,10 @@ fn page(app: &AppHandle) -> Value {
 }
 
 const TOOL_ROW: &str = "[...document.querySelectorAll('[data-part=tool-row]')].find((e) => e.textContent.includes('Claude Code'))";
-const PICK_ROW: &str = "[...document.querySelectorAll('[data-part=setup-pick]')].find((e) => e.querySelector('strong')?.textContent === 'Claude')";
-const OPEN_STEP: &str =
-    "document.querySelector('[data-part=setup-step][data-state=open] h2')?.textContent ?? null";
+const PICK_ROW: &str =
+    "document.querySelector('[data-part=setup-pick][data-pick=\"pluxy/claude\"]')";
+const CURRENT_STEP: &str =
+    "document.querySelector('[data-part=setup-step]')?.getAttribute('data-step') ?? null";
 
 fn tool_row(app: &AppHandle) -> Value {
     main_eval(
@@ -88,12 +89,16 @@ fn tool_row(app: &AppHandle) -> Value {
     .unwrap_or(Value::Null)
 }
 
+fn on_step(app: &AppHandle, secs: u64, step: &str) -> bool {
+    until(app, secs, &format!("({CURRENT_STEP}) === {}", json!(step)))
+}
+
 fn press(app: &AppHandle, step: &str, label: &str) -> bool {
     until(
         app,
         10,
         &format!(
-            "(() => {{ const s = [...document.querySelectorAll('[data-part=setup-step]')].find((s) => s.querySelector('h2')?.textContent.startsWith({step})); const b = s && [...s.querySelectorAll('button')].find((b) => b.textContent.trim() === {label}); if (!b || b.disabled) return false; b.click(); return true; }})()",
+            "(() => {{ const s = document.querySelector('[data-part=setup-step][data-step=' + {step} + ']'); const b = s && [...s.querySelectorAll('button')].find((b) => b.textContent.trim() === {label}); if (!b || b.disabled) return false; b.click(); return true; }})()",
             step = json!(step),
             label = json!(label),
         ),
@@ -105,7 +110,7 @@ fn go_step(app: &AppHandle, step: &str) -> bool {
         app,
         10,
         &format!(
-            "(() => {{ const b = [...document.querySelectorAll('[data-part=setup-stepper] button')].find((b) => b.querySelector('.setup-stepper-title')?.textContent.startsWith({step})); if (!b) return false; b.click(); return true; }})()",
+            "(() => {{ const b = document.querySelector('[data-part=setup-rail] li[data-step=' + {step} + '] button'); if (!b) return false; b.click(); return true; }})()",
             step = json!(step),
         ),
     )
@@ -137,6 +142,8 @@ fn shell(c: &mut Checks, app: &AppHandle) -> bool {
 
 const LATER_CARD: &str = "(() => { const card = document.querySelector('[data-part=setup-later]'); return card?.textContent.includes('Finish setting up pluxy') === true && card.querySelector('a[href=\"#/setup\"]')?.textContent === 'Continue setup'; })()";
 
+const LATER_STEPS: &str = "[...document.querySelectorAll('[data-part=setup-later] li')].map((li) => [li.childNodes[1]?.textContent, li.getAttribute('data-state')])";
+
 fn first(c: &mut Checks, app: &AppHandle) {
     let opened = until(app, 60, FOCUSED);
     c.check(
@@ -157,12 +164,42 @@ fn first(c: &mut Checks, app: &AppHandle) {
                 .is_some_and(|p| p.is_empty()),
         format!("GET /packages through the app's host lists nothing installed at first ({r})"),
     );
-    let open = until(app, 15, &format!("({OPEN_STEP}) === 'Your AI accounts'"));
     c.check(
-        open,
+        on_step(app, 15, "found"),
         format!(
-            "step 1, \"Your AI accounts\", is open ({})",
-            main_eval(app, OPEN_STEP).unwrap_or(Value::Null)
+            "the first screen is Found ({})",
+            main_eval(app, CURRENT_STEP).unwrap_or(Value::Null)
+        ),
+    );
+    c.check(
+        until(
+            app,
+            5,
+            "(() => { const li = document.querySelector('[data-part=setup-rail] li'); return li?.getAttribute('data-state') === 'done' && li.textContent.includes('Where it runs'); })()",
+        ),
+        "the rail starts with the app's own step, Where it runs, marked done",
+    );
+    c.check(
+        until(
+            app,
+            30,
+            "document.querySelector('[data-part=setup-step][data-step=found]')?.textContent.includes('Claude Code') === true",
+        ),
+        "Found lists Claude Code",
+    );
+    shot("found");
+
+    if !c.check(
+        press(app, "found", "Continue"),
+        "\"Continue\" on Found is there, enabled, and pressed",
+    ) {
+        return;
+    }
+    c.check(
+        on_step(app, 10, "install"),
+        format!(
+            "Install is next ({})",
+            main_eval(app, CURRENT_STEP).unwrap_or(Value::Null)
         ),
     );
     let ticked = until(
@@ -179,19 +216,15 @@ fn first(c: &mut Checks, app: &AppHandle) {
         ),
         "the Claude kind says Claude Code is installed on this computer",
     );
-    shot("found");
+    shot("install");
 
     if !c.check(
-        press(app, "Your AI accounts", "Add Claude"),
-        "\"Add Claude\" is there, enabled, and pressed",
+        press(app, "install", "Install Claude"),
+        "\"Install Claude\" is there, enabled, and pressed",
     ) {
         return;
     }
-    let added = until(
-        app,
-        90,
-        "document.body.innerText.includes('pluxy can now connect to Claude.')",
-    );
+    let added = on_step(app, 90, "accounts");
     let notices = main_eval(
         app,
         "[...document.querySelectorAll('[role=alert], [role=status]')].map((e) => e.textContent).join(' | ')",
@@ -199,7 +232,7 @@ fn first(c: &mut Checks, app: &AppHandle) {
     .unwrap_or(Value::Null);
     c.check(
         added,
-        format!("after Add, step 1 says \"pluxy can now connect to Claude.\" (notices: {notices})"),
+        format!("after Install, Accounts opens (notices: {notices})"),
     );
     let r = core(app, "GET", "/packages");
     let listed = r["body"]["packages"]
@@ -209,15 +242,33 @@ fn first(c: &mut Checks, app: &AppHandle) {
         r["status"] == 200 && listed,
         format!("GET /packages through the app's host lists {PICK}, enabled ({r})"),
     );
-    shot("added");
+    c.check(
+        until(
+            app,
+            15,
+            "document.querySelector('[data-part=setup-provider][data-provider=claude]') !== null",
+        ),
+        "Accounts has a block for Claude, the kind just installed",
+    );
+    shot("accounts");
 
     if !c.check(
-        go_step(app, "Your coding tool")
-            && until(app, 10, &format!("({OPEN_STEP}) === 'Your coding tool'")),
-        "step 2, opened from the row of steps, is on screen",
+        press(app, "accounts", "Skip for now") && on_step(app, 15, "tools"),
+        "\"Skip for now\" on Accounts is pressed and Tools opens",
     ) {
         return;
     }
+    let r = core(app, "GET", "/setup");
+    c.check(
+        r["status"] == 200
+            && r["body"]["skipped"]
+                .as_array()
+                .is_some_and(|s| s.contains(&json!("accounts"))),
+        format!(
+            "GET /setup through the app's host records Accounts as skipped ({})",
+            r["body"]["skipped"]
+        ),
+    );
     let (ok, row) = {
         let want = json!({ "links": [], "buttons": ["Install add-on"] });
         let row = within(20, || {
@@ -229,7 +280,7 @@ fn first(c: &mut Checks, app: &AppHandle) {
     };
     c.check(
         ok,
-        format!("Claude Code's row in step 2 offers Install add-on and nothing else ({row})"),
+        format!("Claude Code's row on Tools offers Install add-on and nothing else ({row})"),
     );
     shot("tool");
     c.check(
@@ -278,7 +329,7 @@ fn first(c: &mut Checks, app: &AppHandle) {
             10,
             "(() => { const s = document.querySelector('[data-part=setup-return]'); const a = s?.querySelector('a'); return s?.textContent.startsWith('Setting up pluxy.') === true && a?.textContent === 'Back to setup' && a.getAttribute('href') === '#/setup'; })()",
         ),
-        "the page opened from step 2 says \"Setting up pluxy.\" with a \"Back to setup\" link to #/setup",
+        "the page opened from Tools says \"Setting up pluxy.\" with a \"Back to setup\" link to #/setup",
     );
     shot("back");
     let _ = main_eval(
@@ -324,6 +375,15 @@ fn first(c: &mut Checks, app: &AppHandle) {
     c.check(
         until(app, 15, LATER_CARD),
         "Home has the \"Finish setting up pluxy\" card, with Continue setup",
+    );
+    c.check(
+        main_eval(app, LATER_STEPS)
+            == Some(json!([
+                ["Install", "done"],
+                ["Accounts", "todo"],
+                ["Coding tools", "todo"]
+            ])),
+        "the card lists Install done, then Accounts and Coding tools still to do",
     );
     shot("later");
     let r = core(app, "GET", "/setup");
@@ -372,20 +432,25 @@ fn second(c: &mut Checks, app: &AppHandle) {
         until(
             app,
             30,
-            "document.querySelector('[data-part=page-title]')?.textContent === 'Setup' && document.body.innerText.includes('Review or change your accounts and coding tools.')",
+            "document.querySelector('[data-part=page-title]')?.textContent === 'Setup' && document.querySelector('[data-part=setup-step]') !== null",
         ),
-        format!("Setup, opened, is titled \"Setup\" and reads as a summary ({})", page(app)),
+        format!("Setup, opened, is titled \"Setup\" and shows a step ({})", page(app)),
     );
-    let steps = main_eval(
+    c.check(
+        on_step(app, 15, "accounts"),
+        format!(
+            "Setup, finished earlier, opens on the first step not done, Accounts, skipped on the first run ({})",
+            main_eval(app, CURRENT_STEP).unwrap_or(Value::Null)
+        ),
+    );
+    let rail = main_eval(
         app,
-        "[...document.querySelectorAll('[data-part=setup-step]')].map((s) => s.getAttribute('data-state'))",
+        "[...document.querySelectorAll('[data-part=setup-rail] li')].map((li) => li.getAttribute('data-step') ?? 'before')",
     )
     .unwrap_or(Value::Null);
     c.check(
-        steps
-            .as_array()
-            .is_some_and(|s| s.len() == 3 && !s.contains(&json!("open"))),
-        format!("Setup has three steps, every one folded ({steps})"),
+        rail == json!(["before", "found", "install", "accounts", "tools", "done"]),
+        format!("the rail has the app's own step, then Found, Install, Accounts, Tools and Done ({rail})"),
     );
     let frame = main_eval(
         app,
@@ -399,13 +464,13 @@ fn second(c: &mut Checks, app: &AppHandle) {
     );
     shot("finished");
     c.check(
-        press(app, "Your AI accounts", "Open")
+        go_step(app, "install")
             && until(
                 app,
                 15,
-                "document.body.innerText.includes('pluxy can now connect to Claude.')",
+                &format!("{PICK_ROW}?.getAttribute('data-state') === 'added'"),
             ),
-        "step 1, opened, says \"pluxy can now connect to Claude.\"",
+        "Install, opened from the rail, shows Claude as installed",
     );
 
     // The same page in GTK's dark variant, which WebKitGTK reports as prefers-color-scheme: dark.

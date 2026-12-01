@@ -76,6 +76,7 @@ function world(
     },
     picks: [],
     pools: [],
+    skipped: [],
   });
   const answer = (call: Call): Reply<unknown> => {
     calls.push(call);

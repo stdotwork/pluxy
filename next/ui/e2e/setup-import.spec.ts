@@ -21,6 +21,7 @@ interface SetupBody {
   found: {
     imports: {
       config: string;
+      auth_dir?: string;
       address?: string;
       switched?: { at: string; address: string; before: string };
     }[];
@@ -51,93 +52,95 @@ const freeToTake = (address: string) => {
   });
 };
 
-const importLine = (page: Page) => page.locator('[data-part="setup-import"]');
+const screen = (page: Page, step: string) => page.locator(`[data-part="setup-step"][data-step="${step}"]`);
+const switchStep = (page: Page) => page.locator('[data-part="setup-switch"]');
+const primary = (page: Page) => page.locator('[data-part="setup-foot"] [data-variant="primary"]');
+const card = (page: Page, mode: "switch" | "copy") =>
+  page.locator(`[data-part="setup-switch-card"][data-mode="${mode}"] input`);
 
-const openAccountsStep = (page: Page) =>
-  page
-    .locator('[data-part="setup-stepper"]')
-    .getByRole("button", { name: /Your AI accounts/ })
-    .click();
+const openRail = (page: Page, step: string) =>
+  page.locator(`[data-part="setup-rail"] li[data-step="${step}"] button`).click();
+
+const openSwitch = async (page: Page) => {
+  await page.goto(`${page.url().split("/panel/")[0]}/panel/#/setup`);
+  await openRail(page, "switch");
+  await expect(screen(page, "switch")).toBeVisible();
+};
 
 test("a setup core refuses or can no longer read says why, and changes nothing", async ({ page }) => {
   await openPanel(page, core);
   await signIn(page, core);
   await page.goto(`${core.base}/panel/#/setup`);
-  const line = page.locator('[data-part="setup-import"]');
+  await openRail(page, "switch");
+  const step = switchStep(page);
   const file = join(dirname(core.config), "home", ".cli-proxy-api", "config.yaml");
   const before = (await core.mgmt<Accounts>("GET", "/accounts")).body.accounts;
   const text = readFileSync(file, "utf8");
 
   writeFileSync(file, "port: [8317\n");
-  await line.getByRole("button", { name: "Only import", exact: true }).click();
-  await expect(line.getByRole("alert")).toContainText("This setup cannot be imported:");
-  await expect(line.getByRole("alert")).toContainText("Nothing changed.");
-  await expect(line.locator('[data-part="setup-report"]')).toBeHidden();
+  await card(page, "copy").check();
+  await expect(step).toHaveAttribute("data-state", "refused");
+  await expect(step.getByRole("alert").or(step.locator('[data-part="notice"]'))).toContainText(
+    "This setup cannot be copied:",
+  );
+  await expect(step).toContainText("Nothing changed.");
+  await expect(step.getByRole("button", { name: "Copy now" })).toHaveCount(0);
 
+  await step.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(step).toHaveAttribute("data-state", "offer");
   rmSync(file);
-  await line.getByRole("button", { name: "Only import", exact: true }).click();
-  await expect(line.getByRole("alert")).toContainText("Could not read the CLIProxyAPI setup:");
-  await expect(line.getByRole("alert")).toContainText(`there is no file at ${file}`);
-  await expect(line.getByRole("button", { name: "Try again", exact: true })).toBeVisible();
-  await expect(line).not.toContainText("pluxy import");
+  await card(page, "copy").check();
+  await expect(step).toHaveAttribute("data-state", "refused");
+  await expect(step).toContainText("Could not read the CLIProxyAPI setup:");
+  await expect(step).toContainText(`there is no file at ${file}`);
+  await expect(page.getByRole("button", { name: "Try again", exact: true })).toBeVisible();
+  await expect(step).not.toContainText("pluxy import");
   expect((await core.mgmt<Accounts>("GET", "/accounts")).body.accounts).toEqual(before);
   writeFileSync(file, text);
 });
 
-test("a found CLIProxyAPI setup is previewed, imported, and the kind its accounts need is ticked", async ({
+test("a found CLIProxyAPI setup is previewed, copied, and the kind its accounts need is ticked in Install", async ({
   page,
 }) => {
   await openPanel(page, core);
-  let scanStarted = false;
-  const openingScanDone = page.waitForResponse(async (r) => {
-    const url = r.url();
-    if (r.request().method() === "POST" && url.endsWith("/v0/management/setup/scan")) {
-      scanStarted = true;
-      return false;
-    }
-    if (r.request().method() !== "GET" || !url.endsWith("/v0/management/setup")) return false;
-    const body = (await r.json().catch(() => null)) as { scanning?: boolean } | null;
-    if (body?.scanning === true) {
-      scanStarted = true;
-      return false;
-    }
-    return scanStarted && body?.scanning === false;
-  });
   await signIn(page, core);
   await expect(page.getByRole("heading", { level: 1, name: "Set up pluxy" })).toBeVisible();
-  await openingScanDone;
+  await expect(screen(page, "found")).toContainText("CLIProxyAPI");
+  await expect(screen(page, "found")).toContainText("3 accounts, not running");
 
-  const line = page.locator('[data-part="setup-import"]');
-  await expect(line).toContainText(
-    "Found a CLIProxyAPI setup on this computer, with 3 account files. It is not running.",
-  );
-  await expect(line).toContainText("~/.cli-proxy-api/config.yaml");
-  const kind = page.locator('[data-part="setup-pick"]').filter({ hasText: "Claude" });
-  await kind.getByRole("checkbox").uncheck();
+  await openRail(page, "install");
+  const claude = page.locator('[data-part="setup-pick"][data-pick="pluxy/claude"]');
+  await claude.getByRole("checkbox").uncheck();
+  await openRail(page, "switch");
+  const step = switchStep(page);
+  await expect(step).toHaveAttribute("data-state", "offer");
+  await expect(step).toContainText("with 3 signed-in accounts. It is not running right now.");
+  await expect(step.getByRole("radio")).toHaveCount(2);
+  await expect(step.getByRole("radio", { checked: true })).toHaveCount(0);
 
-  await line.getByRole("button", { name: "Only import", exact: true }).click();
-  const report = line.locator('[data-part="setup-report"]');
-  await expect(report).toHaveAttribute("data-state", "preview");
-  await expect(report).toContainText(
-    "Importing would bring across 4, set 2 differently in pluxy and leave out 2.",
-  );
-  await report.getByText("Will import (4)").click();
-  await expect(report).toContainText("auth file claude-work.json");
-  await report.getByText("Set differently in pluxy (2)").click();
-  await expect(report).toContainText("listen cannot change while core runs");
-  await report.getByText("Left out (2)").click();
-  await expect(report).toContainText("qwen-a.json");
+  await card(page, "copy").check();
+  await expect(step).toHaveAttribute("data-state", "preview");
+  await expect(step).toHaveAttribute("data-mode", "copy");
+  await expect(step).toContainText("Nothing changes until you press “Copy now”.");
+  const across = step.locator('[data-part="setup-switch-across"]');
+  await expect(across).toContainText("2 Claude sign-ins");
+  await expect(across).toContainText("1 key your tools use to connect to pluxy");
+  await expect(across).toContainText("3 settings");
+  await expect(across).toContainText("2 items are left out.");
+  await step.getByText("Show every setting (8)").click();
+  const every = step.locator('[data-part="setup-switch-every"]');
+  await expect(every).toContainText("Sign-in file claude-work.json");
+  await expect(every).toContainText("listen cannot change while core runs");
+  await expect(every).toContainText("qwen-a.json");
   await expect(page.locator("body")).not.toContainText("fake-c");
-  await expect(kind.getByRole("checkbox")).not.toBeChecked();
   expect((await core.mgmt<Accounts>("GET", "/accounts")).body.accounts).toEqual([]);
 
-  await line.getByRole("button", { name: "Cancel" }).click();
-  await expect(report).toBeHidden();
-  await line.getByRole("button", { name: "Only import", exact: true }).click();
-  await line.getByRole("button", { name: "Import now" }).click();
-  await expect(report).toHaveAttribute("data-state", "done");
-  await expect(line).toContainText("Imported.");
-  await expect(line).toContainText("The imported accounts need Claude. They are ticked in step 1.");
+  await page.getByRole("button", { name: "Copy now", exact: true }).click();
+  await expect(step).toHaveAttribute("data-state", "done");
+  await expect(step).toContainText(
+    "pluxy now has copies of CLIProxyAPI's accounts, keys and settings. CLIProxyAPI is as it was.",
+  );
+  await expect(step).toContainText("Next, install Claude: the copied accounts use it.");
   await expect(page.locator("body")).not.toContainText("fake-c");
   const accounts = (await core.mgmt<Accounts>("GET", "/accounts")).body.accounts;
   expect(accounts.map((a) => `${a.extension} ${a.id}`).sort()).toEqual([
@@ -145,25 +148,19 @@ test("a found CLIProxyAPI setup is previewed, imported, and the kind its account
     "pluxy/claude claude-work",
   ]);
 
-  await expect(kind.getByRole("checkbox")).toBeChecked();
-  await page.getByRole("button", { name: "Add Claude", exact: true }).click();
-  const one = page.getByRole("region", { name: "Your AI accounts" });
-  await expect(one).toContainText("2 accounts connected.");
-  await line.getByRole("button", { name: "Close" }).click();
-  await expect(report).toBeHidden();
+  await primary(page).click();
+  await expect(screen(page, "install")).toBeVisible();
+  await expect(claude.getByRole("checkbox")).toBeChecked();
+  await page.getByRole("button", { name: "Install Claude", exact: true }).click();
+  await expect(screen(page, "accounts")).toBeVisible();
+  await expect(page.locator('[data-part="setup-provider"][data-provider="claude"]')).toContainText(
+    "2 accounts",
+  );
 
-  for (const reload of [false, true]) {
-    if (reload) {
-      await page.reload();
-      await page
-        .locator('[data-part="setup-stepper"]')
-        .getByRole("button", { name: /Your AI accounts/ })
-        .click();
-    }
-    await expect(line).toHaveAttribute("data-state", "imported");
-    await expect(line).toContainText("Imported a CLIProxyAPI setup");
-    await expect(line.getByRole("button", { name: "Import again" })).toBeVisible();
-  }
+  await page.reload();
+  await openRail(page, "switch");
+  await expect(step).toHaveAttribute("data-state", "offer");
+  await expect(step).toContainText("You copied its accounts, keys and settings on");
 });
 
 test("Switch to pluxy previews, takes CLIProxyAPI's address for real, stays switched, and Switch back gives it back", async ({
@@ -171,65 +168,64 @@ test("Switch to pluxy previews, takes CLIProxyAPI's address for real, stays swit
 }) => {
   await openPanel(page, core);
   await signIn(page, core);
-  await page.goto(`${core.base}/panel/#/setup`);
-  await openAccountsStep(page);
-  const line = importLine(page);
+  await openSwitch(page);
+  const step = switchStep(page);
   const cpa = await found();
   expect(cpa.address).toMatch(/^127\.0\.0\.1:\d+$/);
   expect(cpa.address).not.toBe("127.0.0.1:8317");
   expect(cpa.switched).toBeUndefined();
-  await expect(line).toContainText(`has pluxy answer at ${cpa.address}, where CLIProxyAPI did`);
+  await expect(step).toContainText(`answers at ${cpa.address}, where CLIProxyAPI did`);
   expect(await answersAt(cpa.address, core.clientKey)).toBe(0);
 
-  await line.getByRole("button", { name: "Preview switch", exact: true }).click();
-  await expect(line).toHaveAttribute("data-state", "switch-plan");
-  await expect(line).toContainText("Switching to pluxy would do this. Nothing has changed yet.");
-  await expect(line).toContainText("Bring across CLIProxyAPI's accounts, keys and settings");
-  const stop = line.locator("li[data-status]").filter({ hasText: "Stop CLIProxyAPI" });
-  await expect(stop).toHaveAttribute("data-status", "skipped");
-  await expect(stop).toContainText("it is not running");
+  await card(page, "switch").check();
+  await expect(step).toHaveAttribute("data-state", "preview");
+  await expect(step).toHaveAttribute("data-mode", "switch");
+  await expect(step).toContainText("Nothing changes until you press “Switch now”.");
+  const steps = step.locator("li[data-status]");
+  await expect(steps.filter({ hasText: "Bring across its accounts, keys and settings" })).toHaveAttribute(
+    "data-status",
+    "would",
+  );
+  await expect(steps.filter({ hasText: "Stop CLIProxyAPI" })).toHaveCount(0);
   await expect(
-    line.locator("li[data-status]").filter({ hasText: `Answer on ${cpa.address}` }),
+    steps.filter({ hasText: `pluxy answers at ${cpa.address}, where CLIProxyAPI did` }),
   ).toHaveAttribute("data-status", "would");
   await expect(page.locator("body")).not.toContainText("fake-c");
   expect((await found()).switched).toBeUndefined();
   expect(await answersAt(cpa.address, core.clientKey)).toBe(0);
 
-  await line.getByRole("button", { name: "Switch to pluxy", exact: true }).click();
-  await expect(line).toHaveAttribute("data-state", "switch-result", { timeout: 45_000 });
-  await expect(line).toContainText(
-    `Switched. pluxy answers at ${cpa.address}, so tools set up for CLIProxyAPI now reach pluxy with no change.`,
+  await page.getByRole("button", { name: "Switch now", exact: true }).click();
+  await expect(step).toHaveAttribute("data-state", "done", { timeout: 45_000 });
+  await expect(step).toContainText(
+    `pluxy now answers at ${cpa.address}, where CLIProxyAPI did. Tools set up for CLIProxyAPI reach pluxy with no change.`,
   );
-  await expect(
-    line.locator("li[data-status]").filter({ hasText: `Answer on ${cpa.address}` }),
-  ).toHaveAttribute("data-status", "done");
   const switched = (await found()).switched;
   expect(switched?.address).toBe(cpa.address);
   expect(switched?.before).toBe(`127.0.0.1:${corePort}`);
   expect(await answersAt(cpa.address, core.clientKey)).toBe(200);
   expect(await answersAt(cpa.address, "fake-cpa-client-key")).toBe(200);
 
-  await line.getByRole("button", { name: "Close", exact: true }).click();
+  await primary(page).click();
   for (const reload of [false, true]) {
-    if (reload) {
-      await page.reload();
-      await openAccountsStep(page);
-    }
-    await expect(line).toHaveAttribute("data-state", "switched");
-    await expect(line).toContainText(`pluxy answers at ${cpa.address} in CLIProxyAPI's place, since`);
-    await expect(line.getByRole("button", { name: "Only import" })).toHaveCount(0);
+    if (reload) await page.reload();
+    await openRail(page, "switch");
+    await expect(step).toHaveAttribute("data-state", "switched");
+    await expect(step).toContainText(`pluxy answers at ${cpa.address} in CLIProxyAPI's place`);
+    await expect(step.getByRole("radio")).toHaveCount(0);
   }
 
-  await line.getByRole("button", { name: "Switch back", exact: true }).click();
-  await expect(line).toHaveAttribute("data-state", "back-plan");
-  await expect(line).toContainText("Switching back would do this. Nothing has changed yet.");
-  await expect(line).toContainText(`Answer on 127.0.0.1:${corePort} again`);
-  await expect(line).not.toContainText("This page is open at");
+  await step.getByRole("button", { name: "Switch back", exact: true }).click();
+  await expect(step).toHaveAttribute("data-state", "back-preview");
+  await expect(step).toContainText("Nothing changes until you press “Switch back now”.");
+  await expect(step).toContainText(
+    `CLIProxyAPI answers at ${cpa.address} again; pluxy moves to 127.0.0.1:${corePort}`,
+  );
+  await expect(step).not.toContainText("This page is open at");
   expect((await found()).switched).toBeDefined();
-  await line.getByRole("button", { name: "Switch back now", exact: true }).click();
-  await expect(line).toHaveAttribute("data-state", "back-result", { timeout: 45_000 });
-  await expect(line).toContainText(
-    `Switched back. pluxy answers at 127.0.0.1:${corePort}, and ${cpa.address} is CLIProxyAPI's again.`,
+  await page.getByRole("button", { name: "Switch back now", exact: true }).click();
+  await expect(step).toHaveAttribute("data-state", "back-done", { timeout: 45_000 });
+  await expect(step).toContainText(
+    `CLIProxyAPI answers at ${cpa.address} again; pluxy moves to 127.0.0.1:${corePort}.`,
   );
   expect((await found()).switched).toBeUndefined();
   expect(await freeToTake(cpa.address)).toBe(true);
@@ -240,9 +236,10 @@ test("Switch to pluxy previews, takes CLIProxyAPI's address for real, stays swit
       .map((a) => a.id)
       .sort(),
   ).toEqual(["claude-home", "claude-work"]);
-  await line.getByRole("button", { name: "Close", exact: true }).click();
-  await expect(line).toHaveAttribute("data-state", "imported");
-  await expect(line.getByRole("button", { name: "Preview switch" })).toBeVisible();
+  await primary(page).click();
+  await openRail(page, "switch");
+  await expect(step).toHaveAttribute("data-state", "offer");
+  await expect(step.getByRole("radio")).toHaveCount(2);
 });
 
 test("a page open at CLIProxyAPI's address is sent to pluxy's own address when it switches back", async ({
@@ -256,17 +253,17 @@ test("a page open at CLIProxyAPI's address is sent to pluxy's own address when i
   await openPanel(page, there);
   await signIn(page, there);
   await page.goto(`${there.base}/panel/#/setup`);
-  await openAccountsStep(page);
-  const line = importLine(page);
-  await expect(line).toHaveAttribute("data-state", "switched");
-  await line.getByRole("button", { name: "Switch back", exact: true }).click();
+  await openRail(page, "switch");
+  const step = switchStep(page);
+  await expect(step).toHaveAttribute("data-state", "switched");
+  await step.getByRole("button", { name: "Switch back", exact: true }).click();
   const own = `${core.base}/panel/`;
-  await expect(line).toContainText(
+  await expect(step).toContainText(
     `This page is open at ${cpa.address}. Once pluxy leaves it, open pluxy at ${own}.`,
   );
-  await line.getByRole("button", { name: "Switch back now", exact: true }).click();
-  const link = line.getByRole("link", { name: own, exact: true });
-  await expect(line).toHaveAttribute("data-state", /^back-(result|lost)$/, { timeout: 45_000 });
+  await page.getByRole("button", { name: "Switch back now", exact: true }).click();
+  const link = step.getByRole("link", { name: own, exact: true });
+  await expect(step).toHaveAttribute("data-state", /^back-(done|lost)$/, { timeout: 45_000 });
   await expect(link).toBeVisible();
   expect((await found()).switched).toBeUndefined();
   expect(await freeToTake(cpa.address)).toBe(true);
@@ -274,41 +271,45 @@ test("a page open at CLIProxyAPI's address is sent to pluxy's own address when i
   await expect(page).toHaveURL(own);
   await signIn(page, core);
   await page.goto(`${core.base}/panel/#/setup`);
-  await openAccountsStep(page);
-  await expect(importLine(page)).toHaveAttribute("data-state", "imported");
+  await openRail(page, "switch");
+  await expect(step).toHaveAttribute("data-state", "offer");
 });
 
-test("Finish later ends the first run and leaves a card on Home; Setup reopened has every step folded", async ({
+test("Finish later ends the first run and leaves a card on Home; Setup reopened is the wizard with a way out", async ({
   page,
 }) => {
+  const cpa = await found();
+  const copied = await core.mgmt("POST", "/setup/import", { config: cpa.config, auth_dir: cpa.auth_dir });
+  expect(copied.status).toBe(200);
   await openPanel(page, core);
   await signIn(page, core);
   await page.goto(`${core.base}/panel/#/setup`);
-  await expect(
-    page.getByText("Finish later leaves a reminder on Home. Setup stays under Settings."),
-  ).toBeVisible();
+  await expect(page.locator('[data-part="setup-step"]')).toBeVisible();
   await page.getByRole("button", { name: "Finish later", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
   await expect(nav(page)).toBeVisible();
   expect((await core.mgmt<{ first_run: boolean }>("GET", "/setup")).body.first_run).toBe(false);
-  const card = page.locator('[data-part="setup-later"]');
-  await expect(card).toContainText("Finish setting up pluxy");
-  await expect(card).toContainText("Your coding tool");
-  await card.getByRole("link", { name: "Continue setup" }).click();
+  const later = page.locator('[data-part="setup-later"]');
+  await expect(later).toContainText("Finish setting up pluxy");
+  await expect(later).toContainText("Coding tools");
+  await expect(later.locator("li").filter({ hasText: "Switch from CLIProxyAPI" })).toHaveAttribute(
+    "data-state",
+    "done",
+  );
+  await later.getByRole("link", { name: "Continue setup" }).click();
   await expect(page).toHaveURL(/#\/setup$/);
   await expect(page.locator('[data-part="flow-frame"]')).toBeVisible();
   await expect(nav(page)).toHaveCount(0);
   await page.goto(`${core.base}/panel/#/`);
-  await card.getByRole("button", { name: "Hide" }).click();
-  await expect(card).toHaveCount(0);
+  await later.getByRole("button", { name: "Hide" }).click();
+  await expect(later).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
-  await expect(card).toHaveCount(0);
+  await expect(later).toHaveCount(0);
   await goTo(page, "Setup");
-  const steps = page.locator('[data-part="setup-step"]');
-  await expect(steps).toHaveCount(3);
-  for (let i = 0; i < 3; i++) await expect(steps.nth(i)).not.toHaveAttribute("data-state", "open");
-  await expect(page.getByText("Review or change your accounts and coding tools.")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Back to Home" })).toHaveAttribute("href", "#/");
+  await expect(page.locator('[data-part="flow-frame"]')).toBeVisible();
+  await expect(page.locator('[data-part="setup-step"]')).toHaveCount(1);
+  await expect(page.locator('[data-part="setup-rail"] li')).toHaveCount(6);
   await expect(page.getByRole("button", { name: "Finish later" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Close setup" })).toBeVisible();
 });
