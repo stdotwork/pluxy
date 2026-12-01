@@ -1,4 +1,4 @@
-import type { CoreSettings, SettingsChange } from "../api/settings";
+import type { CoreSettings, RoutingStrategies, SettingsChange } from "../api/settings";
 import { strings } from "../strings";
 
 const t = strings("routing.rules", {
@@ -13,6 +13,9 @@ const t = strings("routing.rules", {
   leastActiveAbout: "Sends each request to the account with the fewest requests running.",
   soonestReset: "Soonest reset first",
   soonestResetAbout: "Spends the limit that resets soonest first, so less of it goes unused.",
+  fromPackage: "{about} Added by {package}; when it cannot answer in time, pluxy picks the account itself.",
+  strategyMissing:
+    "The package that adds this strategy is not installed or is turned off, so pluxy uses {fallback} until it is back.",
   affinity: "Keep a conversation on one account",
   affinityAbout:
     "Keeps a coding tool's conversation on the account it started on, so the provider's cache keeps working.",
@@ -96,7 +99,37 @@ export const ttlOffWhy = () => t("ttlOff");
 
 export type Strategy = CoreSettings["routing"]["strategy"];
 
-export const strategies = (): { value: Strategy; label: string; about: string }[] => [
+export interface StrategyOption {
+  value: Strategy;
+  label: string;
+  about: string;
+}
+
+export function withPackageStrategies(
+  builtIn: StrategyOption[],
+  listed: RoutingStrategies | undefined,
+  selected: string,
+): StrategyOption[] {
+  const out = [...builtIn];
+  for (const s of listed?.strategies ?? []) {
+    if (s.built_in || out.some((o) => o.value === s.id)) continue;
+    out.push({
+      value: s.id,
+      label: s.title,
+      about: t("fromPackage", { about: s.summary, package: s.package ?? "" }),
+    });
+  }
+  if (selected !== "" && !out.some((o) => o.value === selected)) {
+    out.push({
+      value: selected,
+      label: selected,
+      about: t("strategyMissing", { fallback: listed?.in_use ?? "" }),
+    });
+  }
+  return out;
+}
+
+export const strategies = (): StrategyOption[] => [
   { value: "round-robin", label: t("roundRobin"), about: t("roundRobinAbout") },
   { value: "weighted-round-robin", label: t("weighted"), about: t("weightedAbout") },
   { value: "fill-first", label: t("fillFirst"), about: t("fillFirstAbout") },

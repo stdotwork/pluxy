@@ -8,7 +8,10 @@
 // attach connection; and for a package that declares hooks, each hook: a representative call on a
 // hook connection, an answer its phase and mode allow, and a second call on the same connection.
 // A package whose manifest declares hooks and no provider is checked on its handshake, attach
-// connection and hooks only, and needs no fixture.
+// connection and hooks only, and needs no fixture. For a package that declares routing strategies or
+// virtual models, each router: a representative route call on a hook connection, an answer made
+// of what the call allows (an order of the accounts it was given, or one to eight model names and
+// state within the limit) within its budget, and a second call on the same connection.
 //
 // The kit cannot know how to make an extension's upstream behave, so the extension's test gives
 // it a fixture: for each Scenario, the account that makes the extension act it out.
@@ -213,6 +216,7 @@ func Run(t *testing.T, target Target) {
 	if !k.provider() {
 		t.Run("attach", k.attach)
 		t.Run("hooks", k.hooks)
+		t.Run("routes", k.routes)
 		t.Run("events", k.events)
 		return
 	}
@@ -243,6 +247,7 @@ func Run(t *testing.T, target Target) {
 	t.Run("alive", k.alive)
 	t.Run("attach", k.attach)
 	t.Run("hooks", k.hooks)
+	t.Run("routes", k.routes)
 	t.Run("events", k.events)
 }
 

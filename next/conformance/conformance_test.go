@@ -39,6 +39,9 @@ func TestMain(m *testing.M) {
 	case "hooks":
 		serveFakeHooks()
 		return
+	case "routes":
+		serveFakeRoutes()
+		return
 	case "events":
 		serveFakeEvents()
 		return

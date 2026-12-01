@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/internal/hooks"
+	"github.com/stdotwork/pluxy/next/internal/routers"
 	"github.com/stdotwork/pluxy/next/internal/rules"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -54,14 +55,15 @@ type Requirements struct {
 }
 
 type Contributions struct {
-	Themes        []string     `json:"themes,omitempty"`
-	Rules         []rules.Decl `json:"rules,omitempty"`
-	Hooks         []hooks.Decl `json:"hooks,omitempty"`
-	Events        []string     `json:"events,omitempty"`
-	RulesBudgetMS *int         `json:"rules_budget_ms,omitempty"`
+	Themes        []string      `json:"themes,omitempty"`
+	Rules         []rules.Decl  `json:"rules,omitempty"`
+	Hooks         []hooks.Decl  `json:"hooks,omitempty"`
+	Events        []string      `json:"events,omitempty"`
+	Routing       routers.Decls `json:"routing,omitempty"`
+	RulesBudgetMS *int          `json:"rules_budget_ms,omitempty"`
 }
 
-var contributionKinds = map[string]string{"themes": KindTheme, "rules": KindRules, "hooks": KindHook, "events": KindListener}
+var contributionKinds = map[string]string{"themes": KindTheme, "rules": KindRules, "hooks": KindHook, "events": KindListener, "routing": KindStrategy}
 
 var contributionSettings = []string{"rules_budget_ms"}
 
@@ -117,6 +119,9 @@ func (m *Manifest) validateV2() error {
 	if len(m.contributes.Hooks) > 0 && (len(m.Programs) == 0 || len(m.Protocol) == 0) {
 		return errors.New("contributes.hooks needs a program to run the hooks: declare programs and protocol")
 	}
+	if !m.contributes.Routing.Empty() && (len(m.Programs) == 0 || len(m.Protocol) == 0) {
+		return errors.New("contributes.routing needs a program to make the routing decisions: declare programs and protocol")
+	}
 	if len(m.contributes.Events) > 0 && (len(m.Programs) == 0 || len(m.Protocol) == 0) {
 		return errors.New("contributes.events needs a program to send the events to: declare programs and protocol")
 	}
@@ -169,7 +174,10 @@ func (c Contributions) validate() error {
 	if err := rules.Check(c.Rules, c.RulesBudgetMS); err != nil {
 		return err
 	}
-	return hooks.Check(c.Hooks)
+	if err := hooks.Check(c.Hooks); err != nil {
+		return err
+	}
+	return routers.Check(c.Routing)
 }
 
 func checkEvents(types, permissions []string) error {
@@ -205,7 +213,7 @@ func (m *Manifest) RuleSet() (*rules.Set, error) {
 
 func (m *Manifest) Kinds() []string {
 	var kinds []string
-	if m.Runs() && len(m.contributes.Hooks) == 0 && len(m.contributes.Events) == 0 {
+	if m.Runs() && len(m.contributes.Hooks) == 0 && len(m.contributes.Events) == 0 && m.contributes.Routing.Empty() {
 		kind := KindProvider
 		if m.ManifestVersion < 2 {
 			kind = cmp.Or(m.Kind, KindProvider)
@@ -214,6 +222,12 @@ func (m *Manifest) Kinds() []string {
 	}
 	if len(m.contributes.Hooks) > 0 {
 		kinds = append(kinds, KindHook)
+	}
+	if len(m.contributes.Routing.Strategies) > 0 {
+		kinds = append(kinds, KindStrategy)
+	}
+	if len(m.contributes.Routing.Models) > 0 {
+		kinds = append(kinds, KindVirtualModel)
 	}
 	if len(m.contributes.Events) > 0 {
 		kinds = append(kinds, KindListener)
@@ -249,6 +263,12 @@ func (m *Manifest) ContributionCounts() (map[string]int, error) {
 	}
 	if n := len(m.contributes.Hooks); n > 0 {
 		counts[KindHook] = n
+	}
+	if n := len(m.contributes.Routing.Strategies); n > 0 {
+		counts[KindStrategy] = n
+	}
+	if n := len(m.contributes.Routing.Models); n > 0 {
+		counts[KindVirtualModel] = n
 	}
 	if n := len(m.contributes.Events); n > 0 {
 		counts[KindListener] = n

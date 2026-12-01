@@ -398,6 +398,24 @@ func (g *Managed) Hook(ctx context.Context, budget time.Duration, call protocol.
 	return ext.Hook(ctx, budget, call, body)
 }
 
+func (g *Managed) Route(ctx context.Context, budget time.Duration, call protocol.RouteCall) (protocol.RouteResult, *hooks.Error) {
+	end := g.beginCall()
+	defer end()
+	g.mu.Lock()
+	ext, starting := g.ext, g.starting != nil
+	g.mu.Unlock()
+	if ext == nil {
+		if !starting && g.hookStart.CompareAndSwap(false, true) {
+			go func() {
+				defer g.hookStart.Store(false)
+				_, _ = g.ensure(context.Background())
+			}()
+		}
+		return protocol.RouteResult{}, hooks.Errorf(hooks.Failed, "the package's program is not running")
+	}
+	return ext.Route(ctx, budget, call)
+}
+
 func (g *Managed) HookPool() (open, idle, waiting int) {
 	g.mu.Lock()
 	ext := g.ext

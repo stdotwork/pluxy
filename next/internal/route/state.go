@@ -109,6 +109,7 @@ type State struct {
 	read        map[string]time.Time
 	wanted      map[string]time.Time
 	quotas      map[string]QuotaReading
+	vmSessions  *sessions
 }
 
 type banState struct {

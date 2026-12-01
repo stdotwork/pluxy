@@ -3,7 +3,7 @@ import type { CoreSettings } from "../api/settings";
 import { Icon } from "../icons";
 import { SettingRow, useSetting } from "../parts";
 import { strings } from "../strings";
-import { Switch, useKit } from "../ui";
+import { Switch, useKit, useLoad } from "../ui";
 import {
   nest,
   numberText,
@@ -16,6 +16,7 @@ import {
   switchOn,
   switchValue,
   ttlOffWhy,
+  withPackageStrategies,
 } from "./routing.rules";
 
 const t = strings("routing.rulesPane", {
@@ -87,8 +88,11 @@ function StrategyRule(props: { def: RuleDef; settings: CoreSettings; reload: () 
   const { def } = props;
   const words = ruleWords(def.key);
   const { save, saved } = useSave(props.reload);
-  const s = useSetting<string>(String(settingAt(props.settings, def.key)), (value) => save(def.key, value));
-  const options = strategies();
+  const { api } = useKit();
+  const listed = useLoad(api.routingStrategies);
+  const selected = String(settingAt(props.settings, def.key));
+  const s = useSetting<string>(selected, (value) => save(def.key, value));
+  const options = withPackageStrategies(strategies(), listed.data, selected);
   return (
     <div class="routing-rule-item" data-kind="strategy">
       <SettingRow
