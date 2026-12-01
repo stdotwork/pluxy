@@ -2024,8 +2024,9 @@ for its calls' results until core has started.
   `gemini.generate_content`. Core parses `native.body` as it parses a client's request in that
   format: `model`, `stream`, `items`, `tools`, `options` and `origin` come from the body (for
   `gemini.generate_content`, whose body holds neither, `model` and `stream` come from the request,
-  and `model` is required). It keeps `native` with its `headers`, so a provider that speaks the
-  format sends the body upstream unchanged ([native-only calls](#native-only-calls) apply as to a
+  and `model` is required). It keeps `native`, and of its `headers` only those it would take from a
+  client's request in that format (the ones [`native`](#the-request) lists; none for other
+  formats), so a provider that speaks the format sends the body upstream unchanged ([native-only calls](#native-only-calls) apply as to a
   client's request). A `request.model` given with the body wins over the body's, as the model of a
   client's request does: core routes by it and puts it in the body's `model`. A body that does not
   parse fails with `invalid_request` and the parser's message.

@@ -19,6 +19,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/next/format/anthropicmessages"
+	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/pkgstate"
 	"github.com/stdotwork/pluxy/next/internal/route"
@@ -602,13 +604,33 @@ func nativeRequest(req llm.Request) (llm.Request, *llm.Error) {
 		}
 		return req, invalid("request.native.body: %v", err)
 	}
-	parsed.Native.Headers = req.Native.Headers
+	parsed.Native.Headers = allowedNativeHeaders(format, req.Native.Headers)
 	parsed.Native.Parsed = parsed.Native.Body
 	if format != llm.FormatGeminiGenerate {
 		parsed = route.Renamed(parsed, strings.TrimSpace(req.Model))
 	}
 	parsed.DropPolicy = req.DropPolicy
 	return parsed, nil
+}
+
+var nativeHeaderNames = map[string][]string{
+	llm.FormatAnthropicMessages: slices.Concat(anthropicmessages.Headers, anthropicmessages.ClientHeaders, anthropicmessages.ClaudeCodeHeaders),
+	llm.FormatOpenAIResponses:   openairesponses.Headers,
+}
+
+func allowedNativeHeaders(format string, given map[string]string) map[string]string {
+	var out map[string]string
+	for _, name := range nativeHeaderNames[format] {
+		for k, v := range given {
+			if strings.EqualFold(k, name) {
+				if out == nil {
+					out = map[string]string{}
+				}
+				out[strings.ToLower(name)] = v
+			}
+		}
+	}
+	return out
 }
 
 type generation struct {
