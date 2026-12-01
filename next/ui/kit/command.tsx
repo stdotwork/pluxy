@@ -1,10 +1,12 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { Command as ExtensionCommand } from "./api/extensions";
 import {
   accountCommands,
   aliasOf,
   arrange,
   type Command,
+  extensionCommands,
   type Group,
   type GroupId,
   marks,
@@ -30,6 +32,7 @@ const t = strings("command", {
   "group.pages": "Pages",
   "group.accounts": "Accounts",
   "group.settings": "Settings",
+  "group.extensions": "From extensions",
   none: "Nothing matches “{typed}”.",
   noneHint: "Try a page, an account's name or a setting.",
   loading: "Loading accounts…",
@@ -77,6 +80,7 @@ export interface CommandMenuProps {
   page: string;
   address?: string;
   onRefresh?: () => void;
+  onRunCommand: (command: ExtensionCommand) => void;
   onClose: () => void;
 }
 
@@ -97,6 +101,7 @@ export function CommandMenu(props: CommandMenuProps) {
   const byKeyboard = useRef(false);
 
   const accounts = useLoad(() => api.accounts());
+  const fromExtensions = useLoad(() => api.commands());
   const naming = useNaming(accounts.data?.accounts);
   const [late, setLate] = useState(false);
   useEffect(() => {
@@ -187,7 +192,8 @@ export function CommandMenu(props: CommandMenuProps) {
       });
     }
     const named = accounts.data ? accountCommands(accounts.data.accounts, naming.of) : [];
-    return [...out, ...actions, ...named];
+    const extended = fromExtensions.data ? extensionCommands(fromExtensions.data.commands) : [];
+    return [...out, ...actions, ...named, ...extended];
   })();
 
   const groups = arrange(query, commands, recents);
@@ -240,6 +246,7 @@ export function CommandMenu(props: CommandMenuProps) {
       return;
     }
     close();
+    if (c.extension) props.onRunCommand(c.extension);
     if (c.href) location.hash = c.href.slice(1);
   };
 
