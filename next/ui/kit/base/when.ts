@@ -4,7 +4,7 @@ import { shortDuration } from "../time";
 const t = strings("base.when", {
   resetsIn: "resets in {duration} · {clock}",
   resetAvailable: "Reset available",
-  backIn: "+{gain}% back in {duration}",
+  backIn: "{gain}% more comes back in {duration} · {clock}",
   weekdayClock: "{day} {time}",
 });
 
@@ -30,6 +30,10 @@ export function resetText(at: number, now: number, locale?: string): string {
   return t("resetsIn", { duration: shortDuration((at - now) / 1000), clock: clockText(at, now, locale) });
 }
 
-export function backText(gain: number, at: number, now: number): string {
-  return t("backIn", { gain, duration: shortDuration(Math.max(0, at - now) / 1000) });
+export function backText(gain: number, at: number, now: number, locale?: string): string {
+  return t("backIn", {
+    gain,
+    duration: shortDuration(Math.max(0, at - now) / 1000),
+    clock: clockText(at, now, locale),
+  });
 }

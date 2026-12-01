@@ -9,16 +9,21 @@ import { backText, resetText } from "./when";
 
 const t = strings("base.meter", {
   left: "left",
-  aheadOfPace: "Ahead of pace",
+  aheadOfPace: "Running out fast",
+  aheadOfPaceWhy:
+    "Used faster than time is passing: at this rate it runs out before it resets. The line on the bar is where an even pace would be.",
+  leftAcross: "left across {count} accounts",
+  leftAcrossOf: "left across {count} of {total} accounts",
   percentLeft: "{n}% left",
   notRead: "Not read",
   segment: "{name}: {n}% left",
   segmentNotRead: "{name}: not read",
+  segmentNote: "{name}: {note}",
   showEmail: "Show email",
   hideEmail: "Hide email",
   plan: "Plan",
   email: "Email",
-  pooled: "{label}, {n}% left across {count} accounts",
+  pooled: "{label}, {n}% left across {count} of {total} accounts",
 });
 
 export interface MemberWindow {
@@ -31,6 +36,7 @@ export interface PoolMember extends PoolInput {
   plan?: { name: string; step?: TierStep };
   email?: string;
   windows?: MemberWindow[];
+  note?: string;
 }
 
 export type MeterSource = { kind: "one"; reading: WindowReading } | { kind: "pool"; members: PoolMember[] };
@@ -94,6 +100,7 @@ function MemberCard(props: { member: PoolMember; label: string; now: number }) {
         <span class="b-member-name">{member.name}</span>
         {member.plan && <PlanPill name={member.plan.name} step={member.plan.step} />}
       </div>
+      {member.note && <p class="b-member-note">{member.note}</p>}
       {member.email && (
         <div class="b-member-facts">
           <span class="b-member-key">{t("email")}</span>
@@ -131,7 +138,9 @@ function Segment(props: {
   const known = segment.left !== undefined;
   const name = known
     ? t("segment", { name: member.name, n: segment.left ?? 0 })
-    : t("segmentNotRead", { name: member.name });
+    : member.note
+      ? t("segmentNote", { name: member.name, note: member.note })
+      : t("segmentNotRead", { name: member.name });
   const reset = known && member.resetsAt !== undefined ? resetText(member.resetsAt, props.now) : undefined;
   return (
     <>
@@ -141,6 +150,7 @@ function Segment(props: {
         class="b-segment-bar"
         data-part="pool-segment"
         data-unread={known ? undefined : ""}
+        data-out={!known && member.note ? "" : undefined}
         aria-label={reset ? `${name}, ${reset}` : name}
         aria-haspopup="dialog"
         aria-expanded={hover.open ? "true" : "false"}
@@ -159,7 +169,7 @@ function Segment(props: {
         </span>
         <span class="b-segment-wide" aria-hidden="true">
           <span class="b-segment-name">{member.name}</span>
-          <span class="b-segment-left">{known ? `${segment.left}%` : t("notRead")}</span>
+          <span class="b-segment-left">{known ? `${segment.left}%` : (member.note ?? t("notRead"))}</span>
         </span>
       </button>
       <Popover
@@ -186,7 +196,12 @@ export function PooledBar(props: { label: string; members: PoolMember[]; now: nu
     >
       <ul
         class="b-pool-grid"
-        aria-label={t("pooled", { label: props.label, n: maths.left ?? 0, count: props.members.length })}
+        aria-label={t("pooled", {
+          label: props.label,
+          n: maths.left ?? 0,
+          count: maths.segments.filter((x) => x.left !== undefined).length,
+          total: props.members.length,
+        })}
         style={{ gridTemplateColumns: `repeat(${props.members.length}, minmax(0, 1fr))` }}
       >
         {props.members.map((member, i) => {
@@ -214,6 +229,7 @@ export function WindowMeter(props: {
   const members: PoolInput[] = source.kind === "one" ? [{ id: "one", ...source.reading }] : source.members;
   const maths = poolMaths(members, now);
   const left = maths.left;
+  const read = maths.segments.filter((x) => x.left !== undefined).length;
   const resetsAt = source.kind === "one" ? source.reading.resetsAt : undefined;
   const line =
     props.stale ??
@@ -239,8 +255,18 @@ export function WindowMeter(props: {
           ) : (
             <span class="b-meter-big">
               <span class="b-meter-number">{left}%</span>
-              <span class="b-meter-left">{t("left")}</span>
-              {maths.pace === "ahead" && <span class="b-meter-pace">{t("aheadOfPace")}</span>}
+              <span class="b-meter-left">
+                {members.length > 1
+                  ? read === members.length
+                    ? t("leftAcross", { count: read })
+                    : t("leftAcrossOf", { count: read, total: members.length })
+                  : t("left")}
+              </span>
+              {maths.pace === "ahead" && (
+                <span class="b-meter-pace" title={t("aheadOfPaceWhy")}>
+                  {t("aheadOfPace")}
+                </span>
+              )}
             </span>
           )}
           {!unreported && line && <span class="b-meter-line">{line}</span>}

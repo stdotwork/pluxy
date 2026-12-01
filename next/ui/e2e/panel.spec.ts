@@ -55,13 +55,19 @@ test("panel shows core, switches layout and theme live, and recovers from custom
     ["Local", ["local-1"]],
     ["Alpha", ["alpha-1", "alpha-2"]],
   ] as const) {
-    const group = page.locator(".home-group").and(page.getByRole("region", { name: provider, exact: true }));
-    for (const id of ids) {
-      const row = group.locator('[data-part="account-row"]').filter({
-        has: page.getByRole("link", { name: id, exact: true }),
-      });
-      await expect(row).toHaveAttribute("data-group", "serving");
-    }
+    await expect(
+      page.locator('[data-part="home-quota"]').getByRole("region", { name: provider, exact: true }),
+    ).toContainText(`${ids.length} of ${ids.length} serving`);
+  }
+  await page
+    .getByRole("group", { name: "Show quota" })
+    .getByRole("radio", { name: "By account", exact: true })
+    .check();
+  for (const id of ["local-1", "alpha-1", "alpha-2"]) {
+    const card = page.locator('[data-part="home-account"]').filter({
+      has: page.locator(`a[href="#/accounts/${id}"]`),
+    });
+    await expect(card).toHaveAttribute("data-group", "serving");
   }
 
   await goTo(page, "Accounts");

@@ -69,23 +69,74 @@ for (const theme of THEMES) {
       expect(low).toEqual([]);
     });
 
-    test(`Home's chart labels, counts and group names are readable: ${name}`, async ({ page }) => {
+    test(`Home's status, quota views and week are readable: ${name}`, async ({ page }) => {
       await open(page, theme, appearance);
       await goTo(page, "Home");
-      await expect(page.locator('[data-part="days"]')).toBeVisible();
-      await page.locator('[data-part="days"] .day').last().hover();
-      await expect(page.locator(".days-readout")).not.toBeEmpty();
+      await expect(page.locator('[data-part="home-status"]')).toBeVisible();
+      await expect(page.locator('[data-part="home-activity"]')).toBeVisible();
       const parts = page.locator(
-        ".day-name, .days-top, .days-readout, .home-counts, .home-group-head, .home-address-label, .home-section-head a",
+        [
+          ".home-headline",
+          ".home-facts",
+          ".home-section-title",
+          ".home-section-link",
+          ".hq-provider-name",
+          ".hq-provider-count",
+          ".b-meter-label",
+          ".b-meter-left",
+          ".ha-title",
+          ".ha-link",
+          ".ha-col-title",
+          ".ha-kpis dt",
+          ".ha-share-name",
+          ".ha-share-count",
+          ".home-suggest-title",
+          ".home-suggest-line",
+          ".home-hide",
+        ].join(", "),
       );
       const measured = await measureContrast(parts);
       const texts = await parts.allTextContents();
-      expect(measured.length).toBeGreaterThanOrEqual(13);
+      expect(measured.length).toBeGreaterThanOrEqual(15);
       const low = measured
         .map((m, i) => ({ text: texts[i]?.trim().slice(0, 30), ...m }))
         .filter((m) => m.ratio < AA)
         .map((m) => `"${m.text}": ${m.ratio.toFixed(2)}:1 (${m.fg} on ${m.bg})`);
       expect(low).toEqual([]);
+
+      const views = page.getByRole("group", { name: "Show quota" });
+      await views.getByRole("radio", { name: "By account", exact: true }).check();
+      await expect(page.locator('[data-part="home-quota"]')).toHaveAttribute("data-view", "account");
+      const cards = page.locator(
+        [
+          ".hq-group-name",
+          ".hq-group-sum",
+          ".hq-card-name",
+          ".hq-mini-label",
+          ".hq-mini-left",
+          ".hq-mini-reset",
+        ].join(", "),
+      );
+      const cardMeasured = await measureContrast(cards);
+      const cardTexts = await cards.allTextContents();
+      expect(cardMeasured.length).toBeGreaterThanOrEqual(10);
+      const cardLow = cardMeasured
+        .map((m, i) => ({ text: cardTexts[i]?.trim().slice(0, 30), ...m }))
+        .filter((m) => m.ratio < AA)
+        .map((m) => `"${m.text}": ${m.ratio.toFixed(2)}:1 (${m.fg} on ${m.bg})`);
+      expect(cardLow).toEqual([]);
+
+      await views.getByRole("radio", { name: "By time", exact: true }).check();
+      await expect(page.locator('[data-part="home-quota"]')).toHaveAttribute("data-view", "time");
+      const agenda = page.locator(".hq-now-name, .hq-now-left, .hq-quiet, .hq-agenda-day, .hq-agenda-time");
+      const agendaMeasured = await measureContrast(agenda);
+      const agendaTexts = await agenda.allTextContents();
+      expect(agendaMeasured.length).toBeGreaterThanOrEqual(3);
+      const agendaLow = agendaMeasured
+        .map((m, i) => ({ text: agendaTexts[i]?.trim().slice(0, 30), ...m }))
+        .filter((m) => m.ratio < AA)
+        .map((m) => `"${m.text}": ${m.ratio.toFixed(2)}:1 (${m.fg} on ${m.bg})`);
+      expect(agendaLow).toEqual([]);
     });
 
     test(`segment labels, theme names and setting words are readable on the Themes page: ${name}`, async ({

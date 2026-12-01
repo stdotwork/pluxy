@@ -36,6 +36,7 @@ type settings struct {
 	NoLimits         bool     `json:"no_limits"`
 	HoldPrompt       string   `json:"hold_prompt"`
 	WindowStarts     bool     `json:"window_starts"`
+	Plan             string   `json:"plan"`
 }
 
 const (
@@ -474,8 +475,12 @@ func quota(_ context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 		weeklyReset = s.WeeklyResetsAt
 	}
 	pct := func(v float64) *float64 { return &v }
+	plan := quotaPlan
+	if s.Plan != "" {
+		plan = s.Plan
+	}
 	if s.NoLimits {
-		return &protocol.Quota{Plan: quotaPlan, Limits: []protocol.QuotaLimit{}}, nil
+		return &protocol.Quota{Plan: plan, Limits: []protocol.QuotaLimit{}}, nil
 	}
 	fiveHourUsed, weeklyUsed := float64(fiveHourPercent), float64(weeklyPercent)
 	if s.FiveHourPercent != nil {
@@ -501,5 +506,5 @@ func quota(_ context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 		n := float64(*s.ManualResets)
 		limits = append(limits, protocol.QuotaLimit{ID: "reset_credits", Label: "Manual resets", Remaining: &n, Unit: "resets"})
 	}
-	return &protocol.Quota{Plan: quotaPlan, PlanEndsAt: 1924992000, Limits: limits}, nil
+	return &protocol.Quota{Plan: plan, PlanEndsAt: 1924992000, Limits: limits}, nil
 }
