@@ -265,20 +265,20 @@
               "window_seconds": 604800
             },
             {
-              "feature": true,
               "id": "gpt_6_1_codex_spark_five_hour",
               "label": "GPT-6.1-Codex-Spark 5-hour limit",
               "resets_at": 1893456000,
               "used_percent": 11,
-              "window_seconds": 18000
+              "window_seconds": 18000,
+              "models": ["gpt-6.1-codex-spark"]
             },
             {
-              "feature": true,
               "id": "gpt_6_1_codex_spark_weekly",
               "label": "GPT-6.1-Codex-Spark weekly limit",
               "resets_at": 1893542400,
               "used_percent": 2,
-              "window_seconds": 604800
+              "window_seconds": 604800,
+              "models": ["gpt-6.1-codex-spark"]
             },
             {"id":"credits","label":"Credit balance","remaining":12.5,"unit":"credits"},
             {"id":"reset_credits","label":"Manual resets","remaining":0,"unit":"resets"}

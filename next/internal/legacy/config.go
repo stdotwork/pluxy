@@ -41,6 +41,7 @@ type ImportOptions struct {
 	InjectXSearch           bool   `json:"inject_x_search"`
 	SIWCIdentifier          string `json:"signin_with_chatgpt_identifier,omitempty"`
 	ClaudeModelLevelCooling bool   `json:"model_level_cooling,omitempty"`
+	CodexModelLevelCooling  bool   `json:"codex_model_level_cooling,omitempty"`
 }
 
 var DefaultImportOptions = ImportOptions{CodexIdentity: true, ImageGenerationTool: true, Images: true}
@@ -1149,6 +1150,11 @@ func (x *translator) options() error {
 	} else if on {
 		x.res.Import.ClaudeModelLevelCooling = true
 	}
+	if on, err := flag(x.t, "upstream.codex.model-level-cooling"); err != nil {
+		return err
+	} else if on {
+		x.res.Import.CodexModelLevelCooling = true
+	}
 	if v, ok := get(x.t, "upstream.codex.websocket-compression"); ok && v != nil {
 		if on, err := flag(x.t, "upstream.codex.websocket-compression"); err != nil {
 			return err
@@ -1655,6 +1661,9 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 		}
 		if !x.res.Import.Images {
 			settings["images"] = false
+		}
+		if x.res.Import.CodexModelLevelCooling {
+			settings["model_level_cooling"] = true
 		}
 	case "claude":
 		rebuild, err := boolean_(field(g, k, "rebuild-mid-system-message"), path+".rebuild-mid-system-message")
