@@ -20,6 +20,11 @@ const t = strings("home.activity", {
   byAccount: "Accounts",
   failed: "Why requests failed",
   noFailures: "No request failed.",
+  noDetails: "pluxy no longer has the details of these requests.",
+  fromKept: {
+    one: "From the 1 failed request pluxy still has details of.",
+    other: "From the {n} failed requests pluxy still has details of.",
+  },
   allFailed: { one: "The 1 failed request", other: "All {n} failed requests" },
   unnamedTools: "pluxy tells your tools apart when each one is connected from Tools, with a key of its own.",
   tools: "Tools",
@@ -150,7 +155,8 @@ export function Activity(props: {
     ...s,
     name: p.text(s.name) ?? s.name,
   }));
-  const failures = failureGroups(props.failed ?? []).slice(0, FAILURES_SHOWN);
+  const kept = props.failed ?? [];
+  const failures = failureGroups(kept).slice(0, FAILURES_SHOWN);
   const tokens = week.tokens?.total_tokens;
   return (
     <section class="ha" data-part="home-activity" aria-label={t("title")}>
@@ -185,7 +191,9 @@ export function Activity(props: {
           <Shares shares={accounts} marks />
         </Column>
         <Column title={t("failed")}>
-          {failures.length === 0 ? (
+          {failures.length === 0 && week.failure_count > 0 ? (
+            <p class="ha-quiet">{t("noDetails")}</p>
+          ) : failures.length === 0 ? (
             <p class="ha-quiet">
               <Icon name="check" size={14} /> {t("noFailures")}
             </p>
@@ -203,6 +211,9 @@ export function Activity(props: {
                 </li>
               ))}
             </ol>
+          )}
+          {kept.length > 0 && kept.length < week.failure_count && (
+            <p class="ha-quiet">{t("fromKept", { count: kept.length, n: kept.length.toLocaleString() })}</p>
           )}
           {week.failure_count > 0 && (
             <a class="ha-link" href="#/activity?failed=1">
