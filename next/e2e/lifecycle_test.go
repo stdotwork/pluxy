@@ -391,6 +391,7 @@ func TestCrashedExtensionRestartsThenQuarantines(t *testing.T) {
 		"restart": map[string]any{"backoff_ms": 50, "max_backoff_ms": 100, "quarantine_after": 3, "stable_ms": 60000},
 	})
 	base, _, _ := runCoreArgs(t, cfg, noWatch...)
+	askOK(t, base, "plain")
 	first := status(t, base).current()
 
 	if code, body := ask(t, base, "crash"); code == http.StatusOK {
@@ -435,6 +436,7 @@ func TestQuarantinedExtensionStartsAgainByItself(t *testing.T) {
 		"restart": map[string]any{"backoff_ms": 50, "max_backoff_ms": 300, "quarantine_after": 2, "stable_ms": 60000},
 	})
 	base, _, _ := runCoreArgs(t, cfg, noWatch...)
+	askOK(t, base, "plain")
 	first := status(t, base).current()
 	ask(t, base, "crash")
 	waitStatus(t, base, "a restart", func(s coreStatus) bool {
