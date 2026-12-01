@@ -11,6 +11,7 @@ export interface UsageTokenTotals {
 
 export interface UsageGroup {
   name: string;
+  label?: string;
   provider?: string;
   total_requests: number;
   success_count: number;

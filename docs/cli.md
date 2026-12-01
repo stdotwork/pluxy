@@ -332,7 +332,7 @@ Renew an account's credential now.
 
 ### `pluxy account set <id> <name=value>...`
 
-Change an account: disabled (true or false), priority, weight, disable_cooling, max_concurrency, request_retry, prefix, models, excluded_models, model_alias, proxy_url, headers, timeouts or settings (null sets any but disabled back).
+Change an account: disabled (true or false), label (its name), priority, weight, disable_cooling, max_concurrency, request_retry, prefix, models, excluded_models, model_alias, proxy_url, headers, timeouts or settings (null sets any but disabled back).
 
 ### `pluxy account import <file>`
 

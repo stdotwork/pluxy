@@ -77,7 +77,7 @@ export const requestHref = (id?: string) =>
 
 export function RequestRow(props: {
   event: UsageEvent;
-  name?: (account: string) => string;
+  name?: (account: string, stored?: string) => string;
   keys?: ClientKey[];
   note?: string;
   story?: ComponentChildren;
@@ -89,8 +89,8 @@ export function RequestRow(props: {
   const p = usePrivacy();
   const [ownOpen, setOwnOpen] = useState(false);
   const e = props.event;
-  const name = props.name ?? ((id: string) => p.id(id));
-  const account = e.account ? name(e.account) : undefined;
+  const name = props.name ?? ((id: string, stored?: string) => p.id(stored?.trim() || id));
+  const account = e.account ? name(e.account, e.account_name) : undefined;
   const model = p.text(e.model);
   const when = new Date(e.timestamp);
   const full = Number.isNaN(when.getTime()) ? e.timestamp : when.toLocaleString();

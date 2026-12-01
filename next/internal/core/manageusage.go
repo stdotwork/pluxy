@@ -51,6 +51,10 @@ func (c *Core) handleUsage(m *server.Management) {
 			}
 		}
 		sum := c.usage.Summarize(f, bucket, buckets)
+		names := c.accountNames()
+		for i, g := range sum.Accounts {
+			sum.Accounts[i].Label = names[g.Name]
+		}
 		switch by {
 		case "model":
 			sum.By, sum.Breakdown = by, sum.Models
@@ -101,6 +105,12 @@ func (c *Core) handleUsage(m *server.Management) {
 			page = c.usage.EventsBefore(f, before, limit)
 		} else {
 			page = c.usage.Events(f, after, limit)
+		}
+		names := c.accountNames()
+		for i, e := range page.Events {
+			if e.AccountName == "" {
+				page.Events[i].AccountName = names[e.Account]
+			}
 		}
 		manage.WriteJSON(w, http.StatusOK, management.UsageEventsReply{Enabled: c.Config().Usage.On(), Page: page})
 	})

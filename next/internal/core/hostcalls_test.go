@@ -301,7 +301,9 @@ func TestHostUsageQueryPagesTheUsageRecord(t *testing.T) {
 	if len(page.Events) != 1 || !page.More || page.Next != stored.Events[0].Seq {
 		t.Fatalf("first page = %+v", page)
 	}
-	wantJSON, _ := json.Marshal(stored.Events[0])
+	withoutName := stored.Events[0]
+	withoutName.AccountName = ""
+	wantJSON, _ := json.Marshal(withoutName)
 	gotJSON, _ := json.Marshal(page.Events[0])
 	if string(gotJSON) != string(wantJSON) {
 		t.Fatalf("record %s\nGET shows %s", gotJSON, wantJSON)
@@ -327,7 +329,7 @@ func TestHostUsageQueryPagesTheUsageRecord(t *testing.T) {
 func TestUsageRecordCarriesEveryFieldOfTheUsageEvent(t *testing.T) {
 	n := int64(3)
 	e := usage.Event{Seq: 1, ID: "t", Timestamp: time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC), Endpoint: "/v1/messages", Stream: true, Model: "m",
-		UpstreamModel: "u", ServedModel: "s", Provider: "p/x", Account: "a", ChainStep: 2, Why: "first", Attempts: 2,
+		UpstreamModel: "u", ServedModel: "s", Provider: "p/x", Account: "a", AccountName: "Jane", ChainStep: 2, Why: "first", Attempts: 2,
 		Tried: []llm.Tried{{Account: "a", Result: "ok"}}, LeftOut: []llm.LeftOut{{Account: "b"}}, KeyID: "k", Label: "l", Package: "acme/x",
 		ClientIP: "127.0.0.1", Failed: true, Status: 429, ErrorCode: "rate_limit", LatencyMS: 9,
 		Tokens: usage.Tokens{Input: &n, Output: &n, Reasoning: &n, Cached: &n, CacheWrite: &n, Total: &n}}
@@ -337,7 +339,9 @@ func TestUsageRecordCarriesEveryFieldOfTheUsageEvent(t *testing.T) {
 			t.Fatalf("the test's usage.Event leaves %s empty: set it so the comparison covers it", f.Name)
 		}
 	}
-	want, _ := json.Marshal(e)
+	withoutName := e
+	withoutName.AccountName = ""
+	want, _ := json.Marshal(withoutName)
 	got, _ := json.Marshal(usageRecord(e))
 	if string(got) != string(want) {
 		t.Fatalf("usage record %s\nusage event  %s", got, want)
@@ -593,5 +597,38 @@ func TestHostCallsFromAListenerStartingWithCoreWaitForItsFirstRevision(t *testin
 			t.Fatalf("notifications after a restart = %+v, want the listener's Started", notes)
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestAPackageHearsAccountEventsWithoutAccountNames(t *testing.T) {
+	r := startRulesCore(t)
+	all := r.core.Events().Subscribe([]string{management.EventRequestFinished}, "")
+	defer all.Close()
+	feed := r.core.calls.Listen("acme/x", []string{management.EventRequestFinished})
+	defer feed.Close()
+	r.chat()
+	_, shown := awaitEvent[usage.Event](t, all, management.EventRequestFinished)
+	if !strings.Contains(string(shown.Data), `"account_name":"a"`) {
+		t.Fatalf("the management stream's event has no account_name: %s", shown.Data)
+	}
+	select {
+	case ev := <-feed.Events():
+		if ev.Type != management.EventRequestFinished || strings.Contains(string(ev.Data), "account_name") || !strings.Contains(string(ev.Data), `"account":"a"`) {
+			t.Fatalf("a package heard %s %s", ev.Type, ev.Data)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the package heard no request.finished")
+	}
+
+	for _, ev := range []protocol.Event{
+		{Type: management.EventAccountChanged, Data: json.RawMessage(`{"id":"a","name":"jane@example.com","label":"Work"}`)},
+		{Type: management.EventQuotaUpdated, Data: json.RawMessage(`{"account":"a","name":"jane@example.com"}`)},
+	} {
+		if got := withoutAccountNames(ev); strings.Contains(string(got.Data), "jane@example.com") || !strings.Contains(string(got.Data), `"a"`) {
+			t.Errorf("%s reached a package as %s", ev.Type, got.Data)
+		}
+	}
+	if got := withoutAccountNames(protocol.Event{Type: management.EventQuotaUpdated, Data: json.RawMessage(`not json`)}); got.Data != nil {
+		t.Errorf("unreadable data reached a package as %s", got.Data)
 	}
 }
