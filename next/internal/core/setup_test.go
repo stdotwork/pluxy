@@ -482,11 +482,11 @@ func TestBuildSetupPicksOrderAndNothingFound(t *testing.T) {
 	regs := []management.Registry{{
 		Packages: []management.RegistryPackage{
 			{ID: "pluxy/devin", Kind: "provider", Tier: "verified", Title: "Devin", Summary: "Devin"},
-			{ID: "pluxy/kimi", Kind: "provider", Tier: "pick", Title: "Kimi", Summary: "Kimi"},
-			{ID: "pluxy/omp-setup", Kind: "client", Tier: "pick", Title: "OMP", Summary: "OMP"},
-			{ID: "pluxy/claude", Kind: "provider", Tier: "pick", Title: "Claude", Summary: "Claude"},
-			{ID: "pluxy/codex", Kind: "provider", Tier: "pick", Title: "Codex", Summary: "Codex"},
-			{ID: "pluxy/claude-code", Kind: "client", Tier: "pick", Title: "Claude Code", Summary: "Claude Code"},
+			{ID: "pluxy/kimi", Kind: "provider", Tier: "verified", Suggest: []string{"setup"}, Title: "Kimi", Summary: "Kimi"},
+			{ID: "pluxy/omp-setup", Kind: "client", Tier: "verified", Suggest: []string{"setup"}, Title: "OMP", Summary: "OMP"},
+			{ID: "pluxy/claude", Kind: "provider", Tier: "verified", Suggest: []string{"setup"}, Title: "Claude", Summary: "Claude"},
+			{ID: "pluxy/codex", Kind: "provider", Tier: "verified", Suggest: []string{"setup"}, Title: "Codex", Summary: "Codex"},
+			{ID: "pluxy/claude-code", Kind: "client", Tier: "verified", Suggest: []string{"setup"}, Title: "Claude Code", Summary: "Claude Code"},
 		},
 	}}
 	installed := packages.State{"pluxy/claude": {ID: "pluxy/claude", Version: "0.1.0"}}
@@ -837,6 +837,10 @@ func TestSetupStalledRegistry(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/fast/index.json" {
 			_, _ = w.Write([]byte(`{"format":0,"packages":{}}`))
+			return
+		}
+		if r.URL.Path == "/fast/index.json.sig" {
+			http.NotFound(w, r)
 			return
 		}
 		<-release

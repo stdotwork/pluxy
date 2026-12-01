@@ -85,6 +85,10 @@ async function signedCores(
   for (const v of versions) {
     const folder = join(releases, `core-${v}`);
     mkdirSync(folder);
+    fill(join(folder, "bundled"), v);
+    const bundledIndex = createHash("sha256")
+      .update(readFileSync(join(folder, "bundled", "index.json")))
+      .digest("hex");
     await exec(
       "go",
       [
@@ -92,7 +96,7 @@ async function signedCores(
         "-trimpath",
         "-buildvcs=false",
         "-ldflags",
-        `-X github.com/stdotwork/pluxy/next/internal/buildinfo.Version=${v}`,
+        `-X github.com/stdotwork/pluxy/next/internal/buildinfo.Version=${v} -X github.com/stdotwork/pluxy/next/internal/buildinfo.BundledIndex=${bundledIndex}`,
         "-o",
         join(folder, coreProgram),
         "./cmd/pluxy",
@@ -100,7 +104,6 @@ async function signedCores(
       next,
       { ...(process.env as Record<string, string>), CGO_ENABLED: "0" },
     );
-    fill(join(folder, "bundled"), v);
     entries.push(coreRelease(releases, v, folder, privateKey, keyId));
   }
   const index = join(releases, "index.json");

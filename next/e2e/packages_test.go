@@ -87,7 +87,7 @@ func TestCommonAppManifestInstall(t *testing.T) {
 			var reply struct {
 				Error struct{ Code, Message string } `json:"error"`
 			}
-			code := manage(t, base, "POST", "/packages", map[string]any{"id": "pluxy/codex", "enable": true}, &reply)
+			code := manage(t, base, "POST", "/packages", map[string]any{"id": "pluxy/codex", "enable": true, "allow_unverified": true}, &reply)
 			if tc.CoreError != "" {
 				if code != http.StatusUnprocessableEntity || !strings.Contains(reply.Error.Message, tc.CoreError) {
 					t.Errorf("install: status %d, error %q; want 422 containing %q", code, reply.Error.Message, tc.CoreError)
@@ -303,7 +303,7 @@ func TestInstallAndRemoveCodexWhileCoreRuns(t *testing.T) {
 	var installed struct {
 		Package packageView `json:"package"`
 	}
-	if code := manage(t, base, "POST", "/packages", map[string]any{"id": "pluxy/codex", "enable": true}, &installed); code != http.StatusOK {
+	if code := manage(t, base, "POST", "/packages", map[string]any{"id": "pluxy/codex", "enable": true, "allow_unverified": true}, &installed); code != http.StatusOK {
 		t.Fatalf("install: status %d: %+v", code, installed)
 	}
 	sum := sha256.Sum256(archive)
@@ -369,7 +369,7 @@ func TestInstallRefusesArchiveWithWrongDigest(t *testing.T) {
 	var reply struct {
 		Error struct{ Code, Message string } `json:"error"`
 	}
-	if code := manage(t, base, "POST", "/packages", map[string]any{"id": "pluxy/codex", "enable": true}, &reply); code != http.StatusUnprocessableEntity {
+	if code := manage(t, base, "POST", "/packages", map[string]any{"id": "pluxy/codex", "enable": true, "allow_unverified": true}, &reply); code != http.StatusUnprocessableEntity {
 		t.Fatalf("install: status %d, want 422: %+v", code, reply)
 	}
 	if !strings.Contains(reply.Error.Message, "digest") {
@@ -429,7 +429,7 @@ func TestChangedPackageIsNotRun(t *testing.T) {
 
 	t.Run("install", func(t *testing.T) {
 		base, _, _ := runCoreArgs(t, cfg)
-		if code := manage(t, base, "POST", "/packages", map[string]any{"id": "pluxy/codex", "enable": true}, nil); code != http.StatusOK {
+		if code := manage(t, base, "POST", "/packages", map[string]any{"id": "pluxy/codex", "enable": true, "allow_unverified": true}, nil); code != http.StatusOK {
 			t.Fatalf("install: status %d", code)
 		}
 	})
@@ -460,7 +460,7 @@ func TestChangedPackageIsNotRun(t *testing.T) {
 		var installed struct {
 			Package packageView `json:"package"`
 		}
-		if code := manage(t, base, "POST", "/packages", map[string]any{"id": "pluxy/codex", "enable": true}, &installed); code != http.StatusOK || installed.Package.State == "failed" {
+		if code := manage(t, base, "POST", "/packages", map[string]any{"id": "pluxy/codex", "enable": true, "allow_unverified": true}, &installed); code != http.StatusOK || installed.Package.State == "failed" {
 			t.Fatalf("installing again: status %d, %+v", code, installed.Package)
 		}
 		if code, body := askCodex(t, base); code != http.StatusOK {
@@ -473,7 +473,7 @@ func TestReloadKeepsThePackageWhoseFilesChangedButNeverStartsThem(t *testing.T) 
 	u := answeringUpstream(t)
 	srv := codextest.New(t)
 	base, pkgDir := packagesCore(t, u, srv, writeRegistry(t, codexArchive(t, "0.1.0"), ""), noWatch...)
-	if code := manage(t, base, "POST", "/packages", map[string]any{"id": "pluxy/codex", "enable": true}, nil); code != http.StatusOK {
+	if code := manage(t, base, "POST", "/packages", map[string]any{"id": "pluxy/codex", "enable": true, "allow_unverified": true}, nil); code != http.StatusOK {
 		t.Fatalf("install: status %d", code)
 	}
 	waitStatus(t, base, "codex running", codexRunning)

@@ -195,6 +195,7 @@ Show what core found on this machine and suggested packages.
 | Flag | What it does |
 | --- | --- |
 | `--yes` | apply suggested picks without asking |
+| `--unverified` | install picks even when they are unverified (a build whose bundled packages do not match the digest it was built with) |
 
 ### `pluxy setup scan`
 
@@ -208,6 +209,11 @@ Install and enable setup picks.
 | --- | --- |
 | `--pick <value>` | package ID to install and enable (may be repeated) |
 | `--yes` | apply suggested picks without asking when --pick is not given |
+| `--unverified` | install picks even when they are unverified (a build whose bundled packages do not match the digest it was built with) |
+
+Picks that come with pluxy install with no question. In a build without the bundled registry's
+digest, such as one made with `go run`, they are unverified, and a pick is reported as unverified
+until `--unverified` is given.
 
 ### `pluxy setup done`
 
@@ -373,12 +379,15 @@ Ask providers for their model lists again now.
 
 Installed extension packages and their state: each package's ID, version, title, kinds (what it
 adds, such as `provider` or `theme`, with the number of each contribution, as in `theme (2)`),
-whether it is enabled, its state and the source it came from, such as `registry bundled`,
-`github:acme/pluxy-alerts@v0.3.0` or `folder /home/you/my-extension`.
+whether it is enabled, its state, its trust and the source it came from, such as `registry bundled`,
+`github:acme/pluxy-alerts@v0.3.0` or `folder /home/you/my-extension`. Trust is `Verified by <key>`
+(a key core trusts signed its registry's index), `Comes with pluxy` (from the registry this build
+shipped with), `Unverified`, or `revoked:` and why.
 
 ### `pluxy ext available`
 
-What each registry offers.
+What each registry offers, with each package's trust as `pluxy ext list` shows it and its versions,
+a revoked one marked with the reason.
 
 ### `pluxy ext install <source> [id]`
 
@@ -405,7 +414,29 @@ it.
 | --- | --- |
 | `--registry <value>` | the registry to install from (default: the first that has it) |
 | `--replace` | replace the package when it is installed from another source, or with other files at the same version |
+| `--unverified` | install it even when no key core trusts vouches for it, without asking (it runs as you and can read pluxy's keys and every account's sign-in) |
 | `--version <value>` | the release to install (default: the newest this core can run) |
+
+A package no key core trusts vouches for is unverified: everything from a git repository, a folder or
+a package file, and from a registry whose index is not signed by a trusted key. Before installing
+one, `pluxy` shows what it is, what it asks for and what an unverified program can do, and asks
+`Install it? [y/N]`. When standard input is not a terminal, or with `--json`, it asks nothing and
+exits 6 unless `--unverified` is given.
+
+### `pluxy ext keys`
+
+The keys core trusts to vouch for packages: a registry whose index one of them signed shows its
+packages as verified. `KIND` is `pluxy's own` for the key built into core, `yours` for one you
+added.
+
+### `pluxy ext keys add <name> <key>`
+
+Trust a key to vouch for packages: give the public key line `pluxy-pack -keygen` printed, or its
+`.pub` file. `<name>` is what `pluxy ext list` shows, as in `Verified by <name>`.
+
+### `pluxy ext keys remove <name>`
+
+Stop trusting a key. Packages already installed keep the trust they were installed with.
 
 ### `pluxy ext enable <id>`
 

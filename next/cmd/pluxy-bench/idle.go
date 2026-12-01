@@ -205,7 +205,7 @@ func installProviders(ctx context.Context, site *idleSite, coreBin string, ids [
 	client := &http.Client{Timeout: 2 * time.Minute}
 	defer client.CloseIdleConnections()
 	for _, id := range ids {
-		body, err := json.Marshal(map[string]any{"id": id, "enable": true})
+		body, err := json.Marshal(map[string]any{"id": id, "enable": true, "allow_unverified": true})
 		if err != nil {
 			return err
 		}

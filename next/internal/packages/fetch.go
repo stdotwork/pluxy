@@ -82,6 +82,8 @@ func (e tooLarge) Is(target error) bool { return target == ErrRefused || target 
 
 var ErrTooLarge = errors.New("too large")
 
+var errMissing = errors.New("missing")
+
 type stallReader struct {
 	r     io.Reader
 	timer *time.Timer
@@ -106,6 +108,9 @@ func sizeText(n int64) string {
 func open(ctx context.Context, client *http.Client, loc string, limit int64) (io.ReadCloser, error) {
 	if !isHTTPS(loc) {
 		f, err := os.Open(loc)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("%w: %w: %v", ErrFetch, errMissing, err)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("%w: %v", ErrFetch, err)
 		}
@@ -124,6 +129,10 @@ func open(ctx context.Context, client *http.Client, loc string, limit int64) (io
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("%w: GET %s: %v", ErrFetch, RedactURL(loc), withoutURLAndQuery(err))
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		resp.Body.Close()
+		return nil, fmt.Errorf("%w: %w: GET %s: %s", ErrFetch, errMissing, RedactURL(loc), resp.Status)
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()

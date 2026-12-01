@@ -75,7 +75,7 @@ func TestSameVersionCommitSetsTheOldCopyAside(t *testing.T) {
 	folder := goodFolder(t)
 	fetch := func() *Staged {
 		t.Helper()
-		s, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceFolder, Path: folder}})
+		s, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceFolder, Path: folder}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -183,7 +183,7 @@ func TestGitCloneRunsNoFilterFromTheUsersConfig(t *testing.T) {
 	t.Setenv("GIT_CONFIG_GLOBAL", global)
 	in, _ := installer(t, "")
 	in.GitFile = true
-	s, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceGit, URL: "file://" + filepath.ToSlash(bare), Ref: "v1"}})
+	s, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceGit, URL: "file://" + filepath.ToSlash(bare), Ref: "v1"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +216,7 @@ func TestGitCloneSizeCap(t *testing.T) {
 	setFor(t, &cloneWatchGap, 5*time.Millisecond)
 	in, root := installer(t, "")
 	in.GitFile = true
-	s, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceGit, URL: "file://" + filepath.ToSlash(bare), Ref: "v1"}})
+	s, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceGit, URL: "file://" + filepath.ToSlash(bare), Ref: "v1"}})
 	if err == nil {
 		s.Discard()
 		t.Fatal("installed a clone larger than the cap")
@@ -229,7 +229,7 @@ func TestGitCloneSizeCap(t *testing.T) {
 
 func TestGitErrorRedactsTheURLsQuery(t *testing.T) {
 	in, root := installer(t, "")
-	_, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceGit, URL: "https://127.0.0.1:1/repo.git?token=s3cr3t-value"}})
+	_, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceGit, URL: "https://127.0.0.1:1/repo.git?token=s3cr3t-value"}})
 	if err == nil {
 		t.Fatal("cloned from a port nothing listens on")
 	}
@@ -256,7 +256,7 @@ func TestUndoThatCannotPutTheOldCopyBackKeepsIt(t *testing.T) {
 	folder := goodFolder(t)
 	fetch := func() *Staged {
 		t.Helper()
-		s, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceFolder, Path: folder}})
+		s, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceFolder, Path: folder}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -327,7 +327,7 @@ func TestCancelledGitStopsItsChildren(t *testing.T) {
 	setFor(t, &gitProgram, fake)
 	setFor(t, &GitTimeout, 300*time.Millisecond)
 	in, _ := installer(t, "")
-	if s, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceGit, URL: "https://git.example.com/acme/x.git"}}); err == nil {
+	if s, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceGit, URL: "https://git.example.com/acme/x.git"}}); err == nil {
 		s.Discard()
 		t.Fatal("the fake git that never finishes installed something")
 	}
@@ -353,7 +353,7 @@ func TestCancelledGitStopsItsChildren(t *testing.T) {
 func TestGitErrorRedactsAShortQueryNextToAUserName(t *testing.T) {
 	in, _ := installer(t, "")
 	for _, loc := range []string{"https://token@127.0.0.1:1/repo.git?token=abc", "https://token@127.0.0.1:1/repo.git?token=abc'def"} {
-		_, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceGit, URL: loc}})
+		_, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceGit, URL: loc}})
 		if err == nil {
 			t.Fatal("cloned from a port nothing listens on")
 		}
