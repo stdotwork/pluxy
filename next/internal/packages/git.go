@@ -161,7 +161,7 @@ func runGit(ctx context.Context, git, protocols string, args ...string) (string,
 	cmd.WaitDelay = 5 * time.Second
 	var out, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runInTree(ctx, cmd); err != nil {
 		msg := strings.TrimSpace(stderr.String())
 		if len(msg) > 2000 {
 			msg = msg[:2000]
@@ -172,6 +172,20 @@ func runGit(ctx context.Context, git, protocols string, args ...string) (string,
 		return "", errors.New(msg)
 	}
 	return strings.TrimSpace(out.String()), nil
+}
+
+func runInTree(ctx context.Context, cmd *exec.Cmd) error {
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	release, err := joinKillTree(ctx, cmd)
+	if err != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return err
+	}
+	defer release()
+	return cmd.Wait()
 }
 
 func redactGit(msg, loc string) string {
