@@ -25,7 +25,7 @@ import { accountIdentities, usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { relativeTime } from "../time";
-import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useKit, usePoll } from "../ui";
+import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useKit, useLoad, usePoll } from "../ui";
 import {
   countsLine,
   groupAccounts,
@@ -56,8 +56,11 @@ const t = strings("home", {
   emptySentence:
     "Add the account you pay for, such as Claude, ChatGPT or Gemini. Your coding tools then use it through pluxy, and Home shows what is left.",
   guidedSetup: "Guided setup",
-  found: "Found on this computer: {tools}. Guided setup can connect them.",
-  moreKinds: "Another service",
+  found: {
+    one: "Found on this computer: {tools}. Setup can connect it to pluxy.",
+    other: "Found on this computer: {tools}. Setup can connect them to pluxy.",
+  },
+  moreKinds: "More",
   needsTitle: "Needs you",
   needsMore: { one: "1 more on Accounts", other: "{count} more on Accounts" },
   quota: "Quota",
@@ -326,9 +329,12 @@ function HomeCards() {
 }
 
 function NoAccounts(props: { setup?: Setup }) {
-  const { host } = useKit();
+  const { host, api } = useKit();
+  const methods = useLoad(api.loginMethods);
+  const installed = new Set((methods.data?.extensions ?? []).map((e) => e.extension));
   const reminded = laterPending(host);
   const tools = props.setup?.found.clients.filter((c) => c.installed && c.state !== "unchecked") ?? [];
+  const where = (id: string) => (installed.has(id) ? "#/add-account" : "#/setup");
   return (
     <div class="home-empty">
       <Empty
@@ -339,14 +345,14 @@ function NoAccounts(props: { setup?: Setup }) {
       <ul class="home-kinds" aria-label={noAccountsTitle()}>
         {MAIN_KINDS.map((k) => (
           <li key={k.id}>
-            <a class="home-kind" href="#/add-account">
+            <a class="home-kind" href={where(k.id)}>
               <ProviderMark extension={k.id} />
               <span>{k.title}</span>
             </a>
           </li>
         ))}
         <li>
-          <a class="home-kind" data-more="" href="#/add-account">
+          <a class="home-kind" data-more="" href={installed.size > 0 ? "#/add-account" : "#/extensions"}>
             <span class="home-kind-more" aria-hidden="true">
               <Icon name="plus" />
             </span>
@@ -355,7 +361,9 @@ function NoAccounts(props: { setup?: Setup }) {
         </li>
       </ul>
       {tools.length > 0 && (
-        <p class="home-found">{t("found", { tools: tools.map((c) => c.name).join(", ") })}</p>
+        <p class="home-found">
+          {t("found", { count: tools.length, tools: tools.map((c) => c.name).join(", ") })}
+        </p>
       )}
     </div>
   );

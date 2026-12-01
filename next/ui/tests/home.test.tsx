@@ -213,6 +213,23 @@ describe("the status line", () => {
 });
 
 describe("what comes back when", () => {
+  test("a reset further away than its window is not believed, so it gives no pace or time", () => {
+    const far = read("Pro", 40);
+    const limit = far.limits[0];
+    if (limit) limit.resets_at = Math.round((NOW + 400 * 86_400_000) / 1000);
+    const [c] = providersOf({
+      accounts: [account("a", { extension: claude, kind: "oauth" })],
+      windows: new Map([["a", far]]),
+      running,
+      now: NOW,
+    });
+    const member = c?.pools[0]?.windows[0]?.members[0];
+    expect(member?.usedPercent).toBe(40);
+    expect(member?.resetsAt).toBeUndefined();
+    expect(poolMaths(member ? [member] : [], NOW).pace).toBeUndefined();
+    expect(comebacks(c ? [c] : [], NOW)).toEqual([]);
+  });
+
   test("each step's gain is the pool's, so the first agrees with the meter's refill line", () => {
     const { accounts, windows } = pool();
     const providers = providersOf({ accounts, windows, running, now: NOW });
@@ -393,6 +410,7 @@ async function mount(
       if (method === "GET" && path.startsWith("/usage")) return now?.usage ?? hiccup;
       if (path.endsWith("/quota")) return { status: 422 };
       if (method === "PATCH") return ok({});
+      if (path === "/login-methods") return ok({ extensions: [{ extension: claude, methods: [] }] });
       if (path === "/client-keys") return once.keys ? ok({ keys: once.keys }) : hiccup;
       return ok({ found: { clients: once.clients ?? [] } });
     },
@@ -507,9 +525,15 @@ describe("the page", () => {
     const text = page.text();
     expect(text).toContain("Which AI account should pluxy use?");
     expect(text).toContain("Guided setup");
-    expect(text).toContain("Found on this computer: Claude Code.");
+    expect(text).toContain("Found on this computer: Claude Code. Setup can connect it to pluxy.");
     const kinds = parts(page.root, "home-kind", "class");
-    expect(kinds.every((k) => attr(k, "href") === "#/add-account")).toBe(true);
+    expect(kinds.map((k) => attr(k, "href"))).toEqual([
+      "#/add-account",
+      "#/setup",
+      "#/setup",
+      "#/setup",
+      "#/add-account",
+    ]);
     expect(text).not.toContain("Point a tool at pluxy");
     expect(parts(page.root, "home-quota")).toHaveLength(0);
     expect(parts(page.root, "segmented")).toHaveLength(0);
