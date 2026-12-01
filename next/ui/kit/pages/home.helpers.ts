@@ -21,6 +21,7 @@ import {
   windowName,
 } from "../parts/account";
 import type { Windows } from "../parts/hooks";
+import { isQuotaOnly } from "../parts/quotaOnly";
 import { failureWord } from "../states";
 import { strings } from "../strings";
 import { servingKind } from "./routing.helpers";
@@ -32,6 +33,9 @@ const t = strings("home.logic", {
   needsYou: { one: "{count} account needs you.", other: "{count} accounts need you." },
   nothingServing: "Nothing is serving.",
   nothingServingNote: "Requests from your coding tools fail until an account serves again.",
+  quotaOnly: "Your accounts only show their quota.",
+  quotaOnlyNote:
+    "pluxy sends no requests through them. To use one for requests, open it and choose Use for requests.",
   firstBack: " The first is back {when}.",
   outUntil: "{provider} is out. Back {when}.",
   outNoTime: "{provider} has nothing serving.",
@@ -55,6 +59,7 @@ const t = strings("home.logic", {
   needs: "{count} needs you",
   needsMany: "{count} need you",
   notChecked: "{count} not checked",
+  quotaOnlyCount: "{count} quota only",
   turnedOff: "{count} turned off",
   lastRequest: "last request {when}",
   noRequestYet: "no requests yet",
@@ -78,6 +83,8 @@ export interface Counts {
   serving: number;
   off: number;
   unchecked?: number;
+  quotaOnly?: number;
+  allQuotaOnly?: boolean;
   total: number;
 }
 
@@ -86,6 +93,7 @@ export const noAccountsTitle = () => t("noAccounts");
 export interface Grouped {
   groups: Record<Group, Account[]>;
   unchecked: Account[];
+  quotaOnly: Account[];
   counts: Counts;
   firstBack?: number;
   order: Map<string, number>;
@@ -99,6 +107,7 @@ export function groupAccounts(
 ): Grouped {
   const groups: Record<Group, Account[]> = { needs: [], waiting: [], serving: [], off: [] };
   const unchecked: Account[] = [];
+  const quotaOnly: Account[] = [];
   let firstBack: number | undefined;
   const order = new Map<string, number>();
   for (const [i, a] of list.entries()) {
@@ -106,6 +115,10 @@ export function groupAccounts(
     const c = accountCondition(a, running, now);
     if (statusFailed && conditionUnchecked(a, c, running)) {
       unchecked.push(a);
+      continue;
+    }
+    if (isQuotaOnly(a) && (c.group === "serving" || c.group === "waiting")) {
+      quotaOnly.push(a);
       continue;
     }
     groups[c.group].push(a);
@@ -118,9 +131,11 @@ export function groupAccounts(
     serving: groups.serving.length,
     off: groups.off.length,
     ...(unchecked.length > 0 ? { unchecked: unchecked.length } : {}),
+    ...(quotaOnly.length > 0 ? { quotaOnly: quotaOnly.length } : {}),
+    ...(list.length > 0 && list.every(isQuotaOnly) ? { allQuotaOnly: true } : {}),
     total: list.length,
   };
-  return { groups, unchecked, counts, firstBack, order };
+  return { groups, unchecked, quotaOnly, counts, firstBack, order };
 }
 
 export type Access = "subscription" | "key" | "other";
@@ -146,6 +161,7 @@ export interface PoolWindow {
 export interface Pool {
   access: Access;
   serves: boolean;
+  quotaOnly: boolean;
   members: Member[];
   serving: number;
   off: number;
@@ -295,8 +311,9 @@ export function providersOf(input: {
     by.set(key, [...(by.get(key) ?? []), a]);
   }
   return [...by].map(([extension, list]) => {
-    const kind = servingKind(list);
+    const kind = servingKind(list.filter((a) => !isQuotaOnly(a)));
     const byAccess = new Map<Access, Member[]>();
+    const watched: Member[] = [];
     for (const a of list) {
       const access = accessOf(a.kind);
       const m = memberOf(
@@ -307,13 +324,15 @@ export function providersOf(input: {
         input.statusFailed ?? false,
         input.mask ?? ((name) => name),
       );
-      byAccess.set(access, [...(byAccess.get(access) ?? []), m]);
+      if (isQuotaOnly(a)) watched.push(m);
+      else byAccess.set(access, [...(byAccess.get(access) ?? []), m]);
     }
     const serves = kind === null || kind === undefined ? undefined : accessOf(kind);
     const pools: Pool[] = [...byAccess]
       .map(([access, members]) => ({
         access,
         serves: serves === undefined || serves === access,
+        quotaOnly: false,
         members,
         serving: members.filter((m) => m.condition.group === "serving" && !m.unchecked).length,
         off: members.filter((m) => m.condition.group === "off").length,
@@ -321,9 +340,21 @@ export function providersOf(input: {
         back: soonest(members, now),
       }))
       .sort((a, b) => Number(b.serves) - Number(a.serves));
+    if (watched.length > 0)
+      pools.push({
+        access: accessOf(watched[0]?.account.kind),
+        serves: false,
+        quotaOnly: true,
+        members: watched,
+        serving: 0,
+        off: watched.filter((m) => m.condition.group === "off").length,
+        windows: poolWindows(watched, now),
+      });
     const main = pools.filter((p) => p.serves);
     const live = main.flatMap((p) => p.members).filter((m) => m.condition.group !== "off" && !m.unchecked);
-    const asideLive = pools.some((p) => !p.serves && p.members.some((m) => m.condition.group !== "off"));
+    const asideLive = pools.some(
+      (p) => !p.serves && !p.quotaOnly && p.members.some((m) => m.condition.group !== "off"),
+    );
     const out = (live.length > 0 || (main.length > 0 && asideLive)) && main.every((p) => p.serving === 0);
     return {
       extension,
@@ -344,6 +375,7 @@ export type VerdictKind =
   | "unchecked"
   | "most-failed"
   | "waiting"
+  | "quota-only"
   | "serving";
 
 export type VerdictTone = "good" | "warn" | "bad" | "muted";
@@ -370,6 +402,11 @@ export function verdictOf(input: {
   if (counts.total === 0) return { kind: "no-accounts", tone: "muted", headline: t("noAccounts") };
   if ((counts.unchecked ?? 0) > 0)
     return { kind: "unchecked", tone: "muted", headline: t("statusUnread"), note: t("statusUnreadNote") };
+  if (counts.allQuotaOnly) {
+    if (counts.needs > 0)
+      return { kind: "needs-you", tone: "warn", headline: t("needsYou", { count: counts.needs }) };
+    return { kind: "quota-only", tone: "muted", headline: t("quotaOnly"), note: t("quotaOnlyNote") };
+  }
   if (counts.serving === 0) {
     const back =
       firstBack !== undefined && firstBack > now ? t("firstBack", { when: backWhen(firstBack, now) }) : "";
@@ -426,6 +463,8 @@ export function countsLine(input: {
   if (counts.needs > 0 && verdict !== "needs-you")
     parts.push(t(counts.needs === 1 ? "needs" : "needsMany", { count: counts.needs }));
   if (counts.unchecked && counts.unchecked > 0) parts.push(t("notChecked", { count: counts.unchecked }));
+  if (counts.quotaOnly && counts.quotaOnly > 0 && verdict !== "quota-only")
+    parts.push(t("quotaOnlyCount", { count: counts.quotaOnly }));
   if (counts.off > 0) parts.push(t("turnedOff", { count: counts.off }));
   parts.push(last === undefined ? t("noRequestYet") : t("lastRequest", { when: last }));
   return parts.join(" · ");
@@ -456,7 +495,8 @@ export function comebacks(providers: Provider[], now: number): Comeback[] {
   };
   for (const p of providers) {
     for (const pool of p.pools) {
-      if (!pool.serves) continue;
+      if (!pool.serves && !pool.quotaOnly) continue;
+      const own = pool.quotaOnly ? "quota-only" : pool.access;
       const back = new Map<string, number>();
       for (const m of pool.members) {
         const until = m.condition.until;
@@ -479,21 +519,21 @@ export function comebacks(providers: Provider[], now: number): Comeback[] {
           if (returns && covered.has(x.id)) continue;
           if (returns) covered.add(x.id);
           const what = returns ? "back" : "reset";
-          add(`${what} ${p.extension} ${pool.access} ${w.seconds} ${minuteOf(x.resetsAt)}`, {
+          add(`${what} ${p.extension} ${own} ${w.seconds} ${minuteOf(x.resetsAt)}`, {
             at: x.resetsAt,
             extension: p.extension,
             provider: p.name,
             what,
             names: [x.name],
             window: w.label,
-            gain: known > 0 ? x.usedPercent / known : undefined,
+            gain: known > 0 && !pool.quotaOnly ? x.usedPercent / known : undefined,
           });
         }
       }
       for (const m of pool.members) {
         const until = back.get(m.account.id);
         if (until === undefined || covered.has(m.account.id)) continue;
-        add(`back ${p.extension} ${pool.access} ${minuteOf(until)}`, {
+        add(`back ${p.extension} ${own} ${minuteOf(until)}`, {
           at: until,
           extension: p.extension,
           provider: p.name,
