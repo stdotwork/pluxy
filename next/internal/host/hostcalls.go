@@ -66,14 +66,7 @@ var paramsLimit = map[string]int{
 }
 
 func frameWeight(f protocol.AttachFrame) int {
-	n := len(f.Result) + len(f.Params) + len(f.Settings)
-	if f.Event != nil {
-		n += len(f.Event.Data)
-	}
-	if e := f.Error; e != nil {
-		n += len(e.Code) + len(e.Message) + len(e.ProviderCode) + len(e.Scope) + len(e.Raw)
-	}
-	return n
+	return protocol.JSONSize(f)
 }
 
 func (a *attachment) sendWait(f protocol.AttachFrame) bool {

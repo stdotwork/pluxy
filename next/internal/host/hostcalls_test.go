@@ -454,11 +454,16 @@ func TestAHostCallPastItsTimeLimitIsAnsweredThoughCoreHasNotReturned(t *testing.
 	}
 }
 
-func TestAnErrorFrameWeighsWhatItCarries(t *testing.T) {
-	big := strings.Repeat("m", 1<<20)
-	f := protocol.AttachFrame{Type: protocol.TypeHostResult, ID: "h", Error: &llm.Error{Code: llm.CodeUnsupported, Message: big}}
-	if w := frameWeight(f); w < len(big) {
-		t.Errorf("an error frame with a %d-byte message weighs %d", len(big), w)
+func TestAFrameWeighsWhatItTakesOnTheWire(t *testing.T) {
+	escaped := strings.Repeat("\x01", 1<<16)
+	f := protocol.AttachFrame{Type: protocol.TypeHostResult, ID: "h", Error: &llm.Error{Code: llm.CodeUnsupported, Message: escaped,
+		Dropped: []string{strings.Repeat("d", 1<<16)}}}
+	wire, err := json.Marshal(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := frameWeight(f); w < len(wire) {
+		t.Errorf("an error frame of %d bytes on the wire weighs %d", len(wire), w)
 	}
 }
 
