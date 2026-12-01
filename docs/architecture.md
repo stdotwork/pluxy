@@ -106,7 +106,7 @@ Once any part of a reply has reached the client, nothing is retried.
 An extension is a separate program core starts. Today every extension program is a provider: it takes a
 model request, calls one kind of upstream, streams the reply back, and may sign in to accounts and
 renew their credentials. The protocol is [protocol.md](protocol.md). Core starts each extension with
-a cleared environment (`PATH`, the protocol's variables, and `SYSTEMROOT` on Windows) and gives it
+a cleared environment (`PATH`, the protocol's variables, `TZ` when core has it, and `SYSTEMROOT` on Windows) and gives it
 only its own accounts' credentials; it is not a sandbox. The extension's stderr goes to core's
 stderr, each line prefixed with the package ID, not to `main.log`.
 
