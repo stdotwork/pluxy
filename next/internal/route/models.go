@@ -259,10 +259,10 @@ func (r *Router) RefreshModels(ctx context.Context, accountID string) []RefreshR
 	catalog := r.catalog
 	creds := r.creds
 	var targets []*Account
-	for _, a := range r.accounts {
-		if accountID == "" || a.ID == accountID {
-			targets = append(targets, a)
-		}
+	if accountID == "" {
+		targets = slices.Clone(r.accounts)
+	} else if i := slices.IndexFunc(r.known, func(a *Account) bool { return a.ID == accountID }); i >= 0 {
+		targets = []*Account{r.known[i]}
 	}
 	r.mu.RUnlock()
 	if len(targets) == 0 {
@@ -321,7 +321,7 @@ func (r *Router) RefreshDue(ctx context.Context) {
 func (r *Router) refreshOne(ctx context.Context, a *Account, creds Credentials, catalog CatalogFunc) RefreshResult {
 	c := &r.lists
 	r.mu.RLock()
-	current := slices.Contains(r.accounts, a)
+	current := slices.Contains(r.known, a)
 	c.mu.Lock()
 	e := c.entries[a.ID]
 	var waitCh chan struct{}
