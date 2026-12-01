@@ -319,6 +319,35 @@ func TestUpdateRollbackAndRemoveKeepOnlyTheVersionBefore(t *testing.T) {
 	waitUntil(t, "both versions' files to go", func() bool { return len(h.installedVersions(t)) == 0 })
 }
 
+func TestARetiredVersionIsNotRemovedWhileAnInstallPutsItBack(t *testing.T) {
+	reg := newVersionedRegistry(t)
+	reg.publish("2.0.0", "1.0.0")
+	h := startUpkeepCore(t, homeRegistry(reg), nil)
+	h.installThemes(t, "1.0.0")
+	h.installThemes(t, "2.0.0")
+	h.expect(t, http.MethodPost, "/packages/acme/themes/rollback", nil, http.StatusOK)
+	waitUntil(t, "2.0.0's files to go", func() bool { return strings.Join(h.installedVersions(t), " ") == "1.0.0" })
+
+	h.c.reloading.Lock()
+	done := make(chan *httptest.ResponseRecorder)
+	go func() {
+		done <- h.call(t, http.MethodPost, "/packages", map[string]any{"id": "acme/themes", "version": "2.0.0", "registry": "home", "allow_unverified": true})
+	}()
+	manifest := filepath.Join(h.pkgDir, "acme", "themes", "2.0.0", host.ManifestFile)
+	waitUntil(t, "the install to move 2.0.0's files in", func() bool { _, err := os.Stat(manifest); return err == nil })
+	h.c.retire(packages.Installed{ID: "acme/themes", Version: "2.0.0"})
+	h.c.reloading.Unlock()
+	if rec := <-done; rec.Code != http.StatusOK {
+		t.Fatalf("installing 2.0.0 again: %d %s", rec.Code, rec.Body)
+	}
+	if p := h.themes(t); p.Version != "2.0.0" || p.State != host.StateActive {
+		t.Errorf("after installing 2.0.0 again: version %s state %s error %q", p.Version, p.State, p.Error)
+	}
+	if _, err := os.Stat(manifest); err != nil {
+		t.Errorf("the files of the 2.0.0 just installed are gone: %v", err)
+	}
+}
+
 func TestRollbackRefusesAPreviousVersionThatIsRevokedOrChanged(t *testing.T) {
 	reg := newVersionedRegistry(t)
 	reg.publish("1.1.0", "1.0.0")

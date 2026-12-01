@@ -140,11 +140,12 @@ type Core struct {
 
 	pkgOps sync.Mutex
 
-	mu       sync.Mutex
-	desired  Revision
-	active   Revision
-	draining []*host.Managed
-	retired  []packages.Installed
+	mu         sync.Mutex
+	desired    Revision
+	active     Revision
+	draining   []*host.Managed
+	retired    []packages.Installed
+	installing map[string]bool
 
 	described sync.Map
 	upkeep    *upkeep
