@@ -30,7 +30,12 @@ type Installed struct {
 	Signer      string    `json:"signer,omitempty"`
 	Revoked     string    `json:"revoked,omitempty"`
 	Enabled     bool      `json:"enabled"`
+	Trial       bool      `json:"trial,omitempty"`
 	InstalledAt time.Time `json:"installed_at"`
+
+	Pinned     bool        `json:"pinned,omitempty"`
+	Previous   *Previous   `json:"previous,omitempty"`
+	RolledBack *RolledBack `json:"rolled_back,omitempty"`
 }
 
 func (in Installed) Trust() string {
@@ -44,6 +49,9 @@ func (in Installed) Dir(root string) string { return filepath.Join(root, in.rel(
 
 func (in Installed) rel() string {
 	pub, name, _ := strings.Cut(in.ID, "/")
+	if in.Trial {
+		return filepath.Join(trialDir, pub, name, in.Version)
+	}
 	return filepath.Join(pub, name, in.Version)
 }
 
@@ -83,7 +91,7 @@ func LoadState(dir string) (s State, ok bool, err error) {
 	}
 	s = State{}
 	for _, in := range f.Packages {
-		if !host.ValidID(in.ID) || !host.ValidVersion(in.Version) || s[in.ID].ID != "" {
+		if !host.ValidID(in.ID) || !host.ValidVersion(in.Version) || s[in.ID].ID != "" || !in.Previous.valid(in.Version) {
 			return nil, false, fmt.Errorf("%s: package %q %q is not valid or is listed twice", filepath.Join(dir, StateFile), in.ID, in.Version)
 		}
 		s[in.ID] = in
@@ -95,7 +103,8 @@ func SaveState(dir string, s State) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	b, err := json.MarshalIndent(stateFile{Format: StateFormat, Packages: s.Sorted()}, "", "  ")
+	kept := slices.DeleteFunc(s.Sorted(), func(in Installed) bool { return in.Trial })
+	b, err := json.MarshalIndent(stateFile{Format: StateFormat, Packages: kept}, "", "  ")
 	if err != nil {
 		return err
 	}

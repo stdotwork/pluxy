@@ -8,7 +8,10 @@ import (
 	"testing"
 )
 
+var startEnv []string
+
 func TestMain(m *testing.M) {
+	startEnv = os.Environ()
 	home, err := os.MkdirTemp("", "pluxy-cli-test-home-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

@@ -54,6 +54,8 @@ func serve(args []string) {
 	bundled := fs.String("bundled", "", "index of the registry of bundled packages (default: bundled/index.json beside this program, when it exists)")
 	version := fs.Bool("version", false, "print the build's version, commit and build date, then exit")
 	listenFD := fs.Int("listen-fd", -1, "serve on the listening TCP socket inherited at this file descriptor instead of binding listen (for a program that starts core and keeps the socket)")
+	var tries sourceFlags
+	fs.Var(&tries, "ext", "try a package for this run of core: a source as pluxy ext install takes it, with a registry URL's package ID after a space (may be repeated)")
 	fs.Usage = func() {
 		fmt.Fprintln(fs.Output(), "usage: pluxy [serve] [flags]   run core; pluxy help lists the client commands")
 		fs.PrintDefaults()
@@ -86,7 +88,7 @@ func serve(args []string) {
 		}
 		path, byRule = p, true
 	}
-	if err := run(path, byRule, *safeMode, *watch, *bundled, *listenFD); err != nil {
+	if err := run(path, byRule, *safeMode, *watch, *bundled, *listenFD, tries); err != nil {
 		log.Print(err)
 		os.Exit(1)
 	}
@@ -362,7 +364,7 @@ func defaultBundled() string {
 	return p
 }
 
-func run(configPath string, byRule, safeMode bool, watch time.Duration, bundled string, listenFD int) error {
+func run(configPath string, byRule, safeMode bool, watch time.Duration, bundled string, listenFD int, tries []string) error {
 	if bundled == "" {
 		bundled = defaultBundled()
 	} else if abs, err := filepath.Abs(bundled); err == nil {
@@ -512,6 +514,9 @@ func run(configPath string, byRule, safeMode bool, watch time.Duration, bundled 
 	listeners := newListenerSet(srv, tlsConfig != nil, errc)
 	listeners.serve(ln)
 	c.SetListeners(listeners)
+	if len(tries) > 0 {
+		go tryOnStart(ctx, c, tries)
+	}
 	go func() { errc <- pagesSrv.Serve(pagesLn) }()
 	select {
 	case err := <-errc:

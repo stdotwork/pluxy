@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/configdoc"
 	"github.com/stdotwork/pluxy/next/internal/cpa"
 	"github.com/stdotwork/pluxy/next/internal/legacy"
 	"github.com/stdotwork/pluxy/next/internal/packages"
@@ -58,6 +59,8 @@ type setupStateFile struct {
 	ScannedAt *time.Time                            `json:"scanned_at,omitempty"`
 	Found     management.SetupFound                 `json:"found"`
 	Imported  map[string]management.SetupLastImport `json:"imported,omitempty"`
+
+	UpdateCheckAsked bool `json:"update_check_asked,omitempty"`
 }
 
 type setupManager struct {
@@ -76,6 +79,8 @@ type setupManager struct {
 	found     management.SetupFound
 	imported  map[string]management.SetupLastImport
 	statesFor string
+
+	updateCheckAsked bool
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -132,6 +137,7 @@ func (m *setupManager) load() {
 	}
 	m.found.Core = f.Found.Core
 	m.imported = f.Imported
+	m.updateCheckAsked = f.UpdateCheckAsked
 }
 
 func (m *setupManager) saveLocked() error {
@@ -144,6 +150,8 @@ func (m *setupManager) saveLocked() error {
 		ScannedAt: m.scannedAt,
 		Found:     m.found,
 		Imported:  m.imported,
+
+		UpdateCheckAsked: m.updateCheckAsked,
 	}, "", "  ")
 	if err != nil {
 		return err
@@ -164,6 +172,19 @@ func (m *setupManager) isFirstRun() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.firstRun
+}
+
+func (m *setupManager) updateCheckAnswered() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.updateCheckAsked
+}
+
+func (m *setupManager) answerUpdateCheck() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.updateCheckAsked = true
+	return m.saveLocked()
 }
 
 func (m *setupManager) markDone() error {
@@ -356,7 +377,22 @@ func (c *Core) Setup(ctx context.Context) management.Setup {
 		Found:      found,
 		Picks:      buildSetupPicks(regs, installed, found),
 		Registries: len(regs),
+
+		UpdateCheck:      c.Config().Packages.UpdateCheck,
+		UpdateCheckAsked: c.setup.updateCheckAnswered(),
 	}
+}
+
+func (c *Core) SetUpdateCheck(on bool) error {
+	if c.Config().Packages.UpdateCheck != on {
+		err := c.WriteConfig(fmt.Sprintf("setup: packages.update_check %v", on), c.edit(func(d *configdoc.Doc) error {
+			return d.Set(configdoc.Bool(on), "packages", "update_check")
+		}))
+		if err != nil {
+			return err
+		}
+	}
+	return c.setup.answerUpdateCheck()
 }
 
 func (c *Core) StartSetupScan(ctx context.Context) management.Setup {
@@ -414,11 +450,25 @@ func (c *Core) handleSetup(m *server.Management) {
 		if !readStrictJSON(w, r, &req) {
 			return
 		}
-		if len(req.Picks) == 0 {
-			manage.WriteError(w, http.StatusBadRequest, "invalid_request", "picks must name at least one package")
+		if len(req.Picks) == 0 && req.UpdateCheck == nil {
+			manage.WriteError(w, http.StatusBadRequest, "invalid_request", "picks must name at least one package, or update_check must be given")
 			return
 		}
-		manage.WriteJSON(w, http.StatusOK, c.ApplySetup(r.Context(), req.Picks, req.AllowUnverified))
+		if req.UpdateCheck != nil {
+			if err := c.SetUpdateCheck(*req.UpdateCheck); err != nil {
+				c.writeChangeError(w, err)
+				return
+			}
+		}
+		reply := management.SetupApplyReply{Results: []management.SetupApplyResult{}}
+		if len(req.Picks) > 0 {
+			reply = c.ApplySetup(r.Context(), req.Picks, req.AllowUnverified)
+		}
+		if req.UpdateCheck != nil {
+			on := c.Config().Packages.UpdateCheck
+			reply.UpdateCheck = &on
+		}
+		manage.WriteJSON(w, http.StatusOK, reply)
 	})
 	m.Handle("POST /setup/done", func(w http.ResponseWriter, r *http.Request) {
 		reply, err := c.DoneSetup()

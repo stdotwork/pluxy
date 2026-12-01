@@ -68,7 +68,7 @@ type LoginCall struct {
 	wmu      sync.Mutex
 	secrets  map[string]string
 	settings *protocol.Credential
-	redact   *protocol.Redactor
+	redact   *liveRedactor
 	final    *protocol.Reply
 	onClose  func()
 	release  func(minted bool)
@@ -138,11 +138,12 @@ func (l *LoginCall) add(input map[string]string, typed bool) {
 			l.secrets[fmt.Sprintf("%s.%d", k, len(l.secrets))] = s
 		}
 	}
-	l.redact = protocol.NewRedactor(append([]*protocol.Credential{inputCredential(l.secrets), l.settings}, l.ext.held.packageSecrets()...)...)
+	rev := l.ext.held.pkgRev.Load()
+	l.redact = l.ext.live(protocol.NewRedactor(append([]*protocol.Credential{inputCredential(l.secrets), l.settings}, l.ext.held.packageSecrets()...)...), rev)
 	l.ext.held.add(l.account+" login input", inputCredential(l.secrets))
 }
 
-func (l *LoginCall) redactor() *protocol.Redactor {
+func (l *LoginCall) redactor() *liveRedactor {
 	l.wmu.Lock()
 	defer l.wmu.Unlock()
 	return l.redact
@@ -388,7 +389,7 @@ func (e *Extension) dial(ctx context.Context) (net.Conn, *llm.Error) {
 	return conn, nil
 }
 
-func callError(ctx context.Context, e *Extension, redact *protocol.Redactor, err error) *llm.Error {
+func callError(ctx context.Context, e *Extension, redact *liveRedactor, err error) *llm.Error {
 	if le := e.limitError(ctx); le != nil {
 		return le
 	}
@@ -419,7 +420,7 @@ func secretsCredential(secrets []string) *protocol.Credential {
 	return &protocol.Credential{Kind: "settings", Data: data}
 }
 
-func redactPrompt(r *protocol.Redactor, p protocol.Prompt) protocol.Prompt {
+func redactPrompt(r *liveRedactor, p protocol.Prompt) protocol.Prompt {
 	for _, f := range []*string{&p.Kind, &p.Message, &p.URL, &p.UserCode, &p.VerificationURI, &p.VerificationURIComplete} {
 		*f = r.String(*f)
 	}

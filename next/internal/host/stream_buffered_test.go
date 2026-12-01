@@ -21,7 +21,7 @@ func bufferedStream(t *testing.T, ctx context.Context) *Stream {
 		}
 	}
 	go func() { _, _ = theirs.Write(both.Bytes()) }()
-	s := &Stream{conn: ours, ctx: ctx, ext: &Extension{manifest: &Manifest{ID: "hosttest/buffered"}}, redact: protocol.NewRedactor(), account: "a"}
+	s := &Stream{conn: ours, ctx: ctx, ext: &Extension{manifest: &Manifest{ID: "hosttest/buffered"}}, redact: &liveRedactor{base: protocol.NewRedactor()}, account: "a"}
 	if ev := s.Next(); ev.Type != llm.EventResponseStart {
 		t.Fatalf("first event %+v, want response.start", ev)
 	}

@@ -198,7 +198,7 @@ func TestFetchAndCommit(t *testing.T) {
 	if err != nil || !ok || st["test/ext"].Fingerprint != p.Fingerprint {
 		t.Errorf("record read back: %+v %v %v", st, ok, err)
 	}
-	if err := Remove(root, p.ID, p.Version); err != nil {
+	if err := Remove(root, p); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(filepath.Join(root, "test")); !os.IsNotExist(err) {
@@ -286,7 +286,7 @@ func TestCommitAndRemoveStayInsideThePackagesFolder(t *testing.T) {
 	if _, err := s.Commit(); err == nil {
 		t.Error("installed through a link")
 	}
-	if err := Remove(root, "test/ext", "1.0.0"); err == nil {
+	if err := Remove(root, Installed{ID: "test/ext", Version: "1.0.0"}); err == nil {
 		t.Error("removed through a link")
 	}
 	if _, err := os.Stat(keep); err != nil {

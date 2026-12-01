@@ -23,6 +23,7 @@ func (c *Core) Management() *server.Management {
 	manage.Register(m, c)
 	c.handleSetup(m)
 	c.handleTrust(m)
+	c.handleUpdates(m)
 	c.handleConnect(m)
 	c.handleSetupImport(m)
 	c.handleSetupSwitch(m)
