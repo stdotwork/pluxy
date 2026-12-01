@@ -69,7 +69,7 @@ func TestPackageChangedFollowsInstallEnableDisableUpgradeAndRemoval(t *testing.T
 	folder := themeFolder(t)
 	install := func(src string, replace bool) {
 		t.Helper()
-		_, err := c.Install(context.Background(), InstallRequest{Source: &packages.Source{Kind: packages.SourceFolder, Path: src}, Enable: true, Replace: replace})
+		_, err := c.Install(context.Background(), InstallRequest{Source: &packages.Source{Kind: packages.SourceFolder, Path: src}, AllowUnverified: true, Enable: true, Replace: replace})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -109,7 +109,7 @@ func TestPackageChangedStaysQuietWhenNothingShownChanged(t *testing.T) {
 	c := startEventsCore(t)
 	sub := c.Events().Subscribe(nil)
 	defer sub.Close()
-	if _, err := c.Install(context.Background(), InstallRequest{Source: &packages.Source{Kind: packages.SourceFolder, Path: themeFolder(t)}, Enable: true}); err != nil {
+	if _, err := c.Install(context.Background(), InstallRequest{Source: &packages.Source{Kind: packages.SourceFolder, Path: themeFolder(t)}, AllowUnverified: true, Enable: true}); err != nil {
 		t.Fatal(err)
 	}
 	nextPackageChange(t, sub)
@@ -121,7 +121,7 @@ func TestPackageChangedStaysQuietWhenNothingShownChanged(t *testing.T) {
 
 func TestPackageViewsStayCurrentWithNoListener(t *testing.T) {
 	c := startEventsCore(t)
-	if _, err := c.Install(context.Background(), InstallRequest{Source: &packages.Source{Kind: packages.SourceFolder, Path: themeFolder(t)}, Enable: true}); err != nil {
+	if _, err := c.Install(context.Background(), InstallRequest{Source: &packages.Source{Kind: packages.SourceFolder, Path: themeFolder(t)}, AllowUnverified: true, Enable: true}); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(300 * time.Millisecond)

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -34,7 +36,7 @@ func runExtInstall(x *invocation) error {
 	if len(x.args) > 1 {
 		named = x.args[1]
 	}
-	req := management.InstallRequest{Version: x.opts.version, Enable: true, Replace: x.opts.replace}
+	req := management.InstallRequest{Version: x.opts.version, Enable: true, Replace: x.opts.replace, AllowUnverified: x.opts.unverified}
 	withVersion := func(s string) (string, error) {
 		id, v, ok := strings.Cut(s, "@")
 		if !ok {
@@ -113,6 +115,13 @@ func installPath(x *invocation, arg, named string, req management.InstallRequest
 		req.Source = &packages.Source{Kind: packages.SourceFolder, Path: abs, ID: id}
 		return sendInstall(x, req)
 	}
+	if !req.AllowUnverified && !x.json {
+		gate := packages.Gate{ID: id, Version: req.Version, Source: packages.Source{Kind: packages.SourceFile}, Tier: packages.TierUnverified, Notice: packages.UnverifiedNotice}
+		if err := x.consent(gate); err != nil {
+			return err
+		}
+		req.AllowUnverified = true
+	}
 	if !st.Mode().IsRegular() {
 		return usageError{fmt.Sprintf("%s is not a regular file: give a package file (.tar.gz) or a folder", arg)}
 	}
@@ -134,6 +143,7 @@ func installPath(x *invocation, arg, named string, req management.InstallRequest
 	if req.Replace {
 		q.Set("replace", strconv.FormatBool(true))
 	}
+	q.Set("allow_unverified", strconv.FormatBool(req.AllowUnverified))
 	var r management.PackageReply
 	body, err := x.client.CallBody(x.ctx, http.MethodPost, "/packages/upload", q, "application/gzip", f, &r)
 	if err != nil {
@@ -147,10 +157,135 @@ func installPath(x *invocation, arg, named string, req management.InstallRequest
 }
 
 func sendInstall(x *invocation, req management.InstallRequest) error {
+	if src := req.Source; src != nil && !src.FromIndex() && !req.AllowUnverified && !x.json {
+		gate := packages.Gate{ID: src.ID, Version: req.Version, Source: src.Redacted(), Tier: packages.TierUnverified, Notice: packages.UnverifiedNotice}
+		if err := x.consent(gate); err != nil {
+			return err
+		}
+		req.AllowUnverified = true
+	}
 	var r management.PackageReply
+	err := x.call(http.MethodPost, "/packages", nil, req, &r, func() { printInstalled(x, r) })
+	gate, ok := gateOf(err)
+	if !ok || req.AllowUnverified || x.json {
+		return err
+	}
+	if err := x.consent(gate); err != nil {
+		return err
+	}
+	req.AllowUnverified, req.ExpectSHA256 = true, gate.SHA256
+	if gate.Version != "" {
+		req.Version = gate.Version
+	}
 	return x.call(http.MethodPost, "/packages", nil, req, &r, func() { printInstalled(x, r) })
 }
 
+func gateOf(err error) (packages.Gate, bool) {
+	var ae *management.APIError
+	if !errors.As(err, &ae) || ae.Code != "unverified" {
+		return packages.Gate{}, false
+	}
+	var reply management.GateReply
+	if json.Unmarshal(ae.Body, &reply) != nil {
+		return packages.Gate{}, false
+	}
+	return reply.Gate, true
+}
+
+type consentError struct {
+	gate     packages.Gate
+	declined bool
+}
+
+func (e consentError) Error() string {
+	if e.declined {
+		return fmt.Sprintf("%s was not installed", gateName(e.gate))
+	}
+	return fmt.Sprintf("%s is unverified and was not installed: run again with --unverified to install it anyway", gateName(e.gate))
+}
+
+func gateName(g packages.Gate) string {
+	name := g.ID
+	if name == "" {
+		name = "the package"
+	}
+	if g.Version != "" {
+		name += " " + g.Version
+	}
+	return name + " from " + g.Source.String()
+}
+
+func (x *invocation) showGate(g packages.Gate) {
+	w := x.stderr
+	fmt.Fprintf(w, "%s is unverified.\n", x.errCell(gateName(g)))
+	if g.Title != "" {
+		fmt.Fprintf(w, "  %s", x.errCell(g.Title))
+		if g.Summary != "" {
+			fmt.Fprintf(w, ": %s", x.errCell(g.Summary))
+		}
+		fmt.Fprintln(w)
+	}
+	if len(g.Kinds) > 0 {
+		fmt.Fprintf(w, "  Adds: %s\n", x.errCell(strings.Join(g.Kinds, ", ")))
+	}
+	if len(g.Permissions) > 0 {
+		fmt.Fprintf(w, "  Asks to: %s\n", x.errCell(strings.Join(g.Permissions, ", ")))
+	}
+	switch {
+	case g.SignedBy != "":
+		fmt.Fprintf(w, "  Its registry is signed by the key %s, which this core trusts, but the registry does not mark this package as verified.\n", x.errCell(g.SignedBy))
+	case g.KeyID != "":
+		fmt.Fprintf(w, "  Signed by the key %s, which this core does not trust (pluxy ext keys add <name> <key> trusts one).\n", x.errCell(g.KeyID))
+	}
+	fmt.Fprintf(w, "%s\n", x.errCell(g.Notice))
+}
+
+func (x *invocation) consent(g packages.Gate) error {
+	x.showGate(g)
+	if !x.prompts() {
+		return consentError{gate: g}
+	}
+	if !confirm(x.stdin, x.stderr, "Install it? [y/N]: ") {
+		return consentError{gate: g, declined: true}
+	}
+	return nil
+}
+
 func printInstalled(x *invocation, r management.PackageReply) {
-	x.printf("%s %s installed from %s: %s\n", x.cell(r.Package.ID), x.cell(r.Package.Version), x.cell(r.Package.From().String()), x.cell(r.Package.State))
+	x.printf("%s %s installed from %s: %s, %s\n", x.cell(r.Package.ID), x.cell(r.Package.Version), x.cell(r.Package.From().String()), x.cell(r.Package.State), x.cell(trustText(r.Package.Installed)))
+}
+
+func trustText(p packages.Installed) string {
+	if p.Revoked != "" {
+		return "Revoked"
+	}
+	return tierText(p.Trust(), p.Signer)
+}
+
+func tierText(tier, signer string) string {
+	switch tier {
+	case packages.TierVerified:
+		return "Verified by " + signer
+	case packages.TierBundled:
+		return "Comes with pluxy"
+	}
+	return "Unverified"
+}
+
+func runExtKeysAdd(x *invocation) error {
+	key := x.args[1]
+	if st, err := os.Stat(key); err == nil && st.Mode().IsRegular() {
+		if st.Size() > 4096 {
+			return usageError{fmt.Sprintf("%s is too large to be a public key file", key)}
+		}
+		b, err := os.ReadFile(key)
+		if err != nil {
+			return err
+		}
+		key = string(b)
+	}
+	var r management.TrustedKeyReply
+	return x.call(http.MethodPost, "/trusted-keys", nil, packages.TrustedKey{Name: x.args[0], Key: key}, &r, func() {
+		x.printf("core now trusts the key %s (%s): packages from an index it signed show as verified by %s\n", x.cell(r.Key.Name), x.cell(r.Key.KeyID), x.cell(r.Key.Name))
+	})
 }

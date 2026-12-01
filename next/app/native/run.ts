@@ -29,7 +29,6 @@ import {
   coreProblems,
   coreSource,
   firstRunSource,
-  PROGRAM,
   sentinelProblems,
   startSentinel,
   stopSentinel,
@@ -2652,11 +2651,7 @@ async function main(): Promise<number> {
             )),
           );
       if (runsSession("setup")) {
-        const firstRun = firstRunSource(
-          join(prepared, "first-run"),
-          join(releases, "core-2.0.0", PROGRAM),
-          join(prepared, "testext"),
-        );
+        const firstRun = firstRunSource(join(prepared, "first-run"), join(prepared, "testext"));
         p.push(
           ...(await runApp(
             "managed",

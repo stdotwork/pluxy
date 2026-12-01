@@ -273,6 +273,7 @@ config: they are in the credential store. Account IDs are unique across the whol
 | --- | --- | --- | --- |
 | `dir` | string | `packages` | Folder of installed packages. Refused on reload when changed. |
 | `registries` | list | none | Registries searched in order when an install names none: `{"name": "...", "url": "..."}`. `name` is set, unique and not `bundled` (the reserved name of the registry of packages shipped with the install, which is always there). `url` is an `https://` URL or a local path to the index file; any other scheme is refused. An index is read in at most 30 s and is at most 8 MiB. |
+| `trusted_keys` | list | none | Keys core trusts to vouch for packages, besides pluxy's own: `{"name": "...", "key": "..."}`, where `key` is the public key line `pluxy-pack -keygen` prints. A registry whose index one of them signed shows its `verified` packages as verified by `name` ([protocol.md](protocol.md#trust-tiers)). Names are 1 to 32 lower-case letters, digits, `.`, `_` or `-`, unique and not `pluxy`; a key listed twice, or one that does not parse, is refused. `pluxy ext keys add` writes it. |
 
 ### `extension_pages`
 

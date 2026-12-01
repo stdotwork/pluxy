@@ -334,3 +334,5 @@ func parseCoreVersion(v string) ([]int, bool) {
 	}
 	return out, true
 }
+
+func ValidCoreVersion(v string) bool { return coreVersionPattern.MatchString(v) }
