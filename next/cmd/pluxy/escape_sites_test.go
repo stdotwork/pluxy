@@ -85,7 +85,7 @@ func TestForeignTextSitesTerminalEscaping(t *testing.T) {
 			name:    "ext install",
 			args:    []string{"ext", "install", "pluxy/x"},
 			routes:  map[string]string{"POST /packages": pkg},
-			wantOut: []string{"{cell} {cell} installed from folder {cell}: {cell}\n"},
+			wantOut: []string{"{cell} {cell} installed from folder {cell}: {cell}, Unverified\n"},
 		},
 		{
 			name:    "ext enable",

@@ -366,15 +366,19 @@ func (c *Core) StartSetupScan(ctx context.Context) management.Setup {
 	return s
 }
 
-func (c *Core) ApplySetup(ctx context.Context, picks []string) management.SetupApplyReply {
+func (c *Core) ApplySetup(ctx context.Context, picks []string, allowUnverified bool) management.SetupApplyReply {
 	results := make([]management.SetupApplyResult, 0, len(picks))
 	for _, id := range picks {
-		v, err := c.Install(ctx, InstallRequest{ID: id, Enable: true})
+		v, err := c.Install(ctx, InstallRequest{ID: id, Enable: true, AllowUnverified: allowUnverified})
 		if err != nil {
 			res := management.SetupApplyResult{
 				ID:     id,
 				Status: management.SetupApplyError,
 				Error:  err.Error(),
+			}
+			var gate *packages.UnverifiedError
+			if errors.As(err, &gate) {
+				res.Status, res.Gate = management.SetupApplyUnverified, &gate.Gate
 			}
 			if v.ID != "" {
 				res.Package = &v
@@ -414,7 +418,7 @@ func (c *Core) handleSetup(m *server.Management) {
 			manage.WriteError(w, http.StatusBadRequest, "invalid_request", "picks must name at least one package")
 			return
 		}
-		manage.WriteJSON(w, http.StatusOK, c.ApplySetup(r.Context(), req.Picks))
+		manage.WriteJSON(w, http.StatusOK, c.ApplySetup(r.Context(), req.Picks, req.AllowUnverified))
 	})
 	m.Handle("POST /setup/done", func(w http.ResponseWriter, r *http.Request) {
 		reply, err := c.DoneSetup()
@@ -477,7 +481,7 @@ func buildSetupPicks(regs []management.Registry, installed packages.State, found
 	var order []string
 	for _, reg := range regs {
 		for _, p := range reg.Packages {
-			if p.Tier != packages.TierPick {
+			if !slices.Contains(p.Suggest, packages.SuggestSetup) {
 				continue
 			}
 			if _, seen := byID[p.ID]; !seen {

@@ -287,7 +287,7 @@ only on `POST /setup/scan`.
 | --- | --- |
 | `GET /setup` | The last scan, at once (it is kept on disk): `first_run`; `scanning`; `scanned_at`; `found`; `picks`; and `registries`, how many extension registries core reads (0 when it has neither a bundled registry nor any in `packages.registries`) |
 | `POST /setup/scan` | Looks again. Returns at once with `scanning: true`; read `GET /setup` until it is false (each probe has 4 seconds) |
-| `POST /setup/apply` | `{"picks": ["pluxy/claude", ...]}`: installs and enables each pick, as `POST /packages` does with `enable` set. At least one pick is required. Replies `{"results": [{"id", "status", "package", "error"}]}`, one result per pick, `status` being `done` or `error`; one failure does not undo the others |
+| `POST /setup/apply` | `{"picks": ["pluxy/claude", ...], "allow_unverified": false}`: installs and enables each pick, as `POST /packages` does with `enable` set. At least one pick is required. Picks that come with pluxy ([protocol.md](protocol.md#trust-tiers)) need no `allow_unverified`. Replies `{"results": [{"id", "status", "package", "error", "gate"}]}`, one result per pick, `status` being `done`, `error`, or `unverified` with the `gate` of the consent gate (see `POST /packages`); one failure does not undo the others |
 | `POST /setup/done` | Ends first run: `{"first_run": false}` |
 | `POST /setup/import` | Brings a CLIProxyAPI setup on core's machine across; see [Import](#import) |
 | `POST /setup/switch` | Moves from a CLIProxyAPI setup on core's machine to pluxy: imports it, stops it and answers on its address; see [Switch from CLIProxyAPI](#switch-from-cliproxyapi) |
@@ -574,11 +574,14 @@ nothing: every package, the bundled ones too, is installed by `POST /packages` o
 
 | Call | What it does |
 | --- | --- |
-| `GET /packages` | `{"packages": [...]}`: the installed packages with `id`, `version`, `source` (where it was installed from: the `source` of its install, see below, with `kind` `file` for an upload and `commit` for a git clone; a URL's user name, password and query are hidden), `registry` and `url` (the registry and archive URL, for a registry install), `sha256` (of the archive, or of the copied folder's files), `enabled`, `installed_at`, `fingerprint` and `state` (see below), and `error` when `state` is `failed`. From the installed manifest: `title` and `summary` when it has them, `kinds` (what the package adds: `provider` for a package with a program, `theme` for one with themes; `[]` when the manifest cannot be read) and `contributions`, the number of each kind of contribution, such as `{"theme": 2}` |
-| `GET /registries` | `{"registries": [...]}`: each registry's `name`, `url` and what it offers, `packages`, or `error` when it could not be read. A package has `id`, `title`, `summary`, `kind` (`provider`, `client`, `theme`) and `kinds` (every kind it adds; from `kind` when the registry lists no `kinds`) when its registry says them, `tier` (`pick`, `verified`, `unverified`; `unverified` when the registry does not say) and `releases` (`version`, `protocol`, `platforms`; `platforms` is `["any"]` for a package with no program). Core enforces nothing by tier |
+| `GET /packages` | `{"packages": [...]}`: the installed packages with `id`, `version`, `source` (where it was installed from: the `source` of its install, see below, with `kind` `file` for an upload and `commit` for a git clone; a URL's user name, password and query are hidden), `registry` and `url` (the registry and archive URL, for a registry install), `sha256` (of the archive, or of the copied folder's files), `enabled`, `installed_at`, `fingerprint` and `state` (see below), and `error` when `state` is `failed`; `tier` (`verified`, `bundled` or `unverified`, as it was when installed; [protocol.md](protocol.md#trust-tiers)), `signer` (the name of the key that vouched for a `verified` package) and `revoked` (why, when a registry revoked it; it is then disabled). From the installed manifest: `title` and `summary` when it has them, `kinds` (what the package adds: `provider` for a package with a program, `theme` for one with themes; `[]` when the manifest cannot be read) and `contributions`, the number of each kind of contribution, such as `{"theme": 2}` |
+| `GET /registries` | `{"registries": [...]}`: each registry's `name`, `url`, `signer` and `official` (the key core trusts that signed its index, and whether it is pluxy's own), `key_id` (the key that signed it, trusted or not), `bundled` (its index is the one this build shipped with), and what it offers, `packages`, or `error` when it could not be read (a signature that does not match is such an error). A package has `id`, `title`, `summary`, `kind` (`provider`, `client`, `theme`) and `kinds` (every kind it adds; from `kind` when the registry lists no `kinds`) when its registry says them, `tier` (`verified`, `bundled` or `unverified`, as core works it out; [protocol.md](protocol.md#trust-tiers)) and `signer`, `suggest` (`setup` when setup offers it), `permissions`, `categories`, and `releases` (`version`, `protocol`, `platforms`, `requires_core`, and `revoked` with the reason for a revoked release; `platforms` is `["any"]` for a package with no program). Reading a registry applies its revocations ([protocol.md](protocol.md#revocation)) |
+| `GET /trusted-keys` | `{"keys": [...]}`: the keys core trusts to vouch for packages, each `name`, `key` (the public key line), `key_id` and `official` (pluxy's own, built in) |
+| `POST /trusted-keys` | Trusts a key: `{"name": "home", "key": "<public key line>"}`, the line `pluxy-pack -keygen` prints (the `.pub` file's two lines work too). Writes `packages.trusted_keys`. 200 with `{"key": {...}}`; 400 for a key that does not parse or a name that is not 1 to 32 lower-case letters, digits, `.`, `_` or `-`, or is `pluxy`; 409 when the name or the key is already trusted |
+| `DELETE /trusted-keys/{name}` | Stops trusting a key. Packages already installed keep the tier they were installed with. 204; 404 for an unknown name |
 | `POST /packages` | Installs a package; see below |
 | `POST /packages/upload` | Installs a package file sent as the body; see below |
-| `POST /packages/{id}/enable` | Starts the package and routes to its accounts. 200 with `{"package": {...}}`; 404 when it is not installed; 422 `refused` when it did not start (it stays disabled) |
+| `POST /packages/{id}/enable` | Starts the package and routes to its accounts. 200 with `{"package": {...}}`; 404 when it is not installed; 409 `conflict` when it is revoked; 422 `refused` when it did not start (it stays disabled) |
 | `POST /packages/{id}/disable` | Stops routing to it; requests already running on it finish, up to its drain timeout. Its files stay. 200 with the package |
 | `DELETE /packages/{id}` | Disables the package and removes its files once its requests have finished. Its accounts stay. 204 |
 
@@ -587,7 +590,7 @@ A package's `state` is `disabled`; the running extension's state (`active`, `idl
 loaded; `failed`, with `error`, when it is enabled but could not start or its contributions could not
 be loaded; or `stopped` when it is enabled in safe mode, which loads no package.
 
-**`POST /packages`** takes `{"source": {...}, "version": "...", "enable": true, "replace": false}`.
+**`POST /packages`** takes `{"source": {...}, "version": "...", "enable": true, "replace": false, "allow_unverified": false, "expect_sha256": "..."}`.
 `source` says where the package comes from; its `kind` is one of these:
 
 | `kind` | Other members | Where core gets the package |
@@ -604,9 +607,26 @@ The older form, `{"id": "pluxy/codex", "version": "...", "registry": "mine", "en
 package, `version` must match the manifest when it is given. When `source` has an `id`, the
 manifest's `id` must be that one.
 
+**The consent gate.** Core installs a package whose tier is `unverified`
+([protocol.md](protocol.md#trust-tiers)) only when the call has `"allow_unverified": true`: a client
+sets it after showing a person what the package is and what an unverified package can do. Without
+it the call is 409 with `{"error": {"code": "unverified", ...}, "gate": {...}}`, and nothing is
+downloaded or installed. `gate` has what core knows before downloading: `id`, `version`, `source`,
+`title`, `summary`, `kinds` and `permissions` from the registry entry, and `sha256` and `size` of
+the archive core would install (for a `git`, `folder` or uploaded package, only what the call gave),
+`tier`, `key_id` when the index is signed by a key core does not trust, `signed_by` when a key core
+trusts signed the index but its entry does not mark the package as verified, and `notice`, the text to
+show, which says the program runs as the person and can read pluxy's management key and every
+account's sign-in. To install what the person saw, send the call again with `allow_unverified`, the
+gate's `version` and `"expect_sha256"` set to its `sha256`: if the registry now offers other files,
+the call is 409 `conflict` and nothing is installed. Core also refuses a package whose manifest adds
+other kinds, or asks for other permissions, than its version 1 registry entry lists. A `git`, `folder` or uploaded package is
+always `unverified`, so core answers 409 before cloning, copying or reading it.
+
 **`POST /packages/upload`** installs a package file: the body is the archive (`.tar.gz`, as
-`pluxy-pack` writes it), at most 512 MiB, and the query takes `id`, `version`, `enable` and
-`replace` (`true` or `false`) with the same meaning as above. Core checks the archive as it checks a
+`pluxy-pack` writes it), at most 512 MiB, and the query takes `id`, `version`, `enable`,
+`replace` and `allow_unverified` (`true` or `false`) with the same meaning as above; an upload is
+always `unverified`, so without `allow_unverified=true` it is 409 `unverified`. Core checks the archive as it checks a
 registry's, except that no index pins its digest. A larger body is 413 `invalid_request`; an
 unknown query parameter or a value that is not `true` or `false` is 400 `invalid_request`.
 

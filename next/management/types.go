@@ -56,12 +56,36 @@ type Status struct {
 }
 
 type InstallRequest struct {
-	ID       string           `json:"id,omitempty"`
-	Version  string           `json:"version,omitempty"`
-	Registry string           `json:"registry,omitempty"`
-	Source   *packages.Source `json:"source,omitempty"`
-	Enable   bool             `json:"enable,omitempty"`
-	Replace  bool             `json:"replace,omitempty"`
+	ID              string           `json:"id,omitempty"`
+	Version         string           `json:"version,omitempty"`
+	Registry        string           `json:"registry,omitempty"`
+	Source          *packages.Source `json:"source,omitempty"`
+	Enable          bool             `json:"enable,omitempty"`
+	Replace         bool             `json:"replace,omitempty"`
+	AllowUnverified bool             `json:"allow_unverified,omitempty"`
+	ExpectSHA256    string           `json:"expect_sha256,omitempty"`
+}
+
+type Gate = packages.Gate
+
+type GateReply struct {
+	Error map[string]string `json:"error"`
+	Gate  Gate              `json:"gate"`
+}
+
+type TrustedKey struct {
+	Name     string `json:"name"`
+	Key      string `json:"key"`
+	KeyID    string `json:"key_id"`
+	Official bool   `json:"official"`
+}
+
+type TrustedKeysReply struct {
+	Keys []TrustedKey `json:"keys"`
+}
+
+type TrustedKeyReply struct {
+	Key TrustedKey `json:"key"`
 }
 
 type Package struct {
@@ -84,24 +108,34 @@ type PackageReply struct {
 
 type Registry struct {
 	packages.Registry
+	Signer   string            `json:"signer,omitempty"`
+	Official bool              `json:"official,omitempty"`
+	KeyID    string            `json:"key_id,omitempty"`
+	Bundled  bool              `json:"bundled,omitempty"`
 	Packages []RegistryPackage `json:"packages,omitempty"`
 	Error    string            `json:"error,omitempty"`
 }
 
 type RegistryPackage struct {
-	ID       string            `json:"id"`
-	Title    string            `json:"title,omitempty"`
-	Summary  string            `json:"summary,omitempty"`
-	Kind     string            `json:"kind,omitempty"`
-	Kinds    []string          `json:"kinds,omitempty"`
-	Tier     string            `json:"tier"`
-	Releases []RegistryRelease `json:"releases"`
+	ID          string            `json:"id"`
+	Title       string            `json:"title,omitempty"`
+	Summary     string            `json:"summary,omitempty"`
+	Kind        string            `json:"kind,omitempty"`
+	Kinds       []string          `json:"kinds,omitempty"`
+	Tier        string            `json:"tier"`
+	Signer      string            `json:"signer,omitempty"`
+	Suggest     []string          `json:"suggest"`
+	Permissions []string          `json:"permissions"`
+	Categories  []string          `json:"categories"`
+	Releases    []RegistryRelease `json:"releases"`
 }
 
 type RegistryRelease struct {
-	Version   string   `json:"version"`
-	Protocol  []int    `json:"protocol"`
-	Platforms []string `json:"platforms"`
+	Version      string   `json:"version"`
+	Protocol     []int    `json:"protocol"`
+	Platforms    []string `json:"platforms"`
+	RequiresCore string   `json:"requires_core,omitempty"`
+	Revoked      string   `json:"revoked,omitempty"`
 }
 
 type RegistriesReply struct {
@@ -441,6 +475,8 @@ const (
 const (
 	SetupApplyDone  = "done"
 	SetupApplyError = "error"
+
+	SetupApplyUnverified = "unverified"
 )
 
 type Setup struct {
@@ -579,7 +615,8 @@ type SetupPick struct {
 }
 
 type SetupApplyRequest struct {
-	Picks []string `json:"picks"`
+	Picks           []string `json:"picks"`
+	AllowUnverified bool     `json:"allow_unverified,omitempty"`
 }
 
 type SetupApplyResult struct {
@@ -587,6 +624,7 @@ type SetupApplyResult struct {
 	Status  string   `json:"status"`
 	Package *Package `json:"package,omitempty"`
 	Error   string   `json:"error,omitempty"`
+	Gate    *Gate    `json:"gate,omitempty"`
 }
 
 type SetupApplyReply struct {

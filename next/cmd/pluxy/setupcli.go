@@ -49,6 +49,7 @@ func setupCommands() []command {
 			summary: "show what core found on this machine and suggested packages",
 			flags: func(fs *flag.FlagSet, o *opts) {
 				fs.BoolVar(&o.yes, "yes", false, "apply suggested picks without asking")
+				fs.BoolVar(&o.unverified, "unverified", false, "install picks even when they are unverified (a build whose bundled packages do not match the digest it was built with)")
 			},
 			run: runSetup,
 		},
@@ -70,6 +71,7 @@ func setupCommands() []command {
 			flags: func(fs *flag.FlagSet, o *opts) {
 				fs.Var(&o.picks, "pick", "package ID to install and enable (may be repeated)")
 				fs.BoolVar(&o.yes, "yes", false, "apply suggested picks without asking when --pick is not given")
+				fs.BoolVar(&o.unverified, "unverified", false, "install picks even when they are unverified (a build whose bundled packages do not match the digest it was built with)")
 			},
 			run: runSetupApply,
 		},
@@ -219,11 +221,13 @@ func applySuggested(x *invocation, s management.Setup) error {
 
 func applySetupPicks(x *invocation, picks []string) error {
 	var r management.SetupApplyReply
-	err := x.call(http.MethodPost, "/setup/apply", nil, management.SetupApplyRequest{Picks: picks}, &r, func() {
+	err := x.call(http.MethodPost, "/setup/apply", nil, management.SetupApplyRequest{Picks: picks, AllowUnverified: x.opts.unverified}, &r, func() {
 		rows := [][]string{{"PICK", "STATUS", "DETAIL"}}
 		for _, res := range r.Results {
 			detail := "-"
-			if res.Error != "" {
+			if res.Gate != nil {
+				detail = gateName(*res.Gate) + " is unverified: run again with --unverified to install it anyway"
+			} else if res.Error != "" {
 				detail = res.Error
 			} else if res.Package != nil {
 				detail = res.Package.Version + " (" + res.Package.State + ")"
@@ -237,7 +241,7 @@ func applySetupPicks(x *invocation, picks []string) error {
 	}
 	failed := 0
 	for _, res := range r.Results {
-		if res.Status == management.SetupApplyError {
+		if res.Status == management.SetupApplyError || res.Status == management.SetupApplyUnverified {
 			failed++
 		}
 	}

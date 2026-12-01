@@ -40,7 +40,7 @@ func themeRegistry(t *testing.T, arc []byte, pkg Package) string {
 func TestFetchThemeOnlyPackage(t *testing.T) {
 	arc := archive(t, []entry{{name: "pluxy-extension.json", body: themeManifest(nil)}, {name: "themes/dusk.json", body: `{"name": "Dusk"}`}})
 	in, root := installer(t, themeRegistry(t, arc, Package{Kinds: []string{KindTheme}}))
-	s, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceRegistry, ID: "test/ext"}})
+	s, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceRegistry, ID: "test/ext"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestFetchRefusesProgramlessReleasesThatAreNotData(t *testing.T) {
 		"hook kind":     {Kinds: []string{"hook"}},
 	} {
 		in, _ := installer(t, themeRegistry(t, arc, pkg))
-		if _, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceRegistry, ID: "test/ext"}}); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "app-only package") {
+		if _, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceRegistry, ID: "test/ext"}}); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "app-only package") {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -85,7 +85,7 @@ func TestFetchRefusesThemePackageProblems(t *testing.T) {
 		arc := archive(t, tc.entries)
 		in, root := installer(t, themeRegistry(t, arc, Package{Kinds: []string{KindTheme}}))
 		in.CoreVersion = tc.core
-		if _, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceRegistry, ID: "test/ext"}}); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), tc.want) {
+		if _, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceRegistry, ID: "test/ext"}}); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: %v, want an error containing %q", name, err, tc.want)
 		}
 		if entries, _ := os.ReadDir(filepath.Join(root, stagingDir)); len(entries) != 0 {
@@ -112,7 +112,7 @@ func TestPlatformArchiveWinsOverAny(t *testing.T) {
 		t.Fatal(err)
 	}
 	in, _ := installer(t, path)
-	s, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceRegistry, ID: "test/ext"}})
+	s, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceRegistry, ID: "test/ext"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestPlatformArchiveWinsOverAny(t *testing.T) {
 
 func TestIndexKindsMustBeWords(t *testing.T) {
 	path := themeRegistry(t, []byte("x"), Package{Kinds: []string{"Theme"}})
-	if _, err := ReadIndex(context.Background(), nil, Registry{Name: "test", URL: path}); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), `kinds holds "Theme"`) {
+	if _, err := ReadIndex(context.Background(), nil, Registry{Name: "test", URL: path}, Verifier{}); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), `kinds holds "Theme"`) {
 		t.Fatalf("index with a kind that is not a word: %v", err)
 	}
 }
@@ -139,7 +139,7 @@ func TestFetchRefusesProgramsInDataReleases(t *testing.T) {
 		pkg := Package{Kinds: []string{KindTheme}, Releases: []Release{{Version: "1.0.0",
 			Artifacts: map[string]Artifact{platform: {URL: "ext.tar.gz", SHA256: digest(arc), Size: int64(len(arc))}}}}}
 		in, root := installer(t, themeRegistry(t, arc, pkg))
-		_, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceRegistry, ID: "test/ext"}})
+		_, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceRegistry, ID: "test/ext"}})
 		if !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "with no protocol, as a package with no program, but its manifest runs a program") {
 			t.Errorf("under %s: %v", platform, err)
 		}
@@ -157,7 +157,7 @@ func TestFetchRefusesProviderFromAnyArchive(t *testing.T) {
 	pkg := Package{Releases: []Release{{Version: "1.0.0", Protocol: []int{0},
 		Artifacts: map[string]Artifact{AnyPlatform: {URL: "ext.tar.gz", SHA256: digest(arc), Size: int64(len(arc))}}}}}
 	in, _ := installer(t, themeRegistry(t, arc, pkg))
-	if _, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceRegistry, ID: "test/ext"}}); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "under the platform any, which is only for packages with no program") {
+	if _, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceRegistry, ID: "test/ext"}}); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "under the platform any, which is only for packages with no program") {
 		t.Fatalf("a provider under any: %v", err)
 	}
 }

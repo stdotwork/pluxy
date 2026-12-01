@@ -131,16 +131,19 @@ func uploadRequest(q url.Values) (management.InstallRequest, error) {
 	for name := range q {
 		switch name {
 		case "id", "version":
-		case "enable", "replace":
+		case "enable", "replace", "allow_unverified":
 			v := q.Get(name)
 			if v != "true" && v != "false" {
 				return req, fmt.Errorf("%s=%q: give true or false", name, v)
 			}
 			on := v == "true"
-			if name == "enable" {
+			switch name {
+			case "enable":
 				req.Enable = on
-			} else {
+			case "replace":
 				req.Replace = on
+			default:
+				req.AllowUnverified = on
 			}
 		default:
 			return req, fmt.Errorf("POST /packages/upload takes no %s parameter", name)
