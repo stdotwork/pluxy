@@ -25,6 +25,9 @@ func (c *Core) loadPackages() (packages.State, error) {
 	if err := packages.ClearStaging(c.pkgDir); err != nil {
 		return nil, err
 	}
+	if err := packages.ClearTrials(c.pkgDir); err != nil {
+		return nil, err
+	}
 	st, _, err := packages.LoadState(c.pkgDir)
 	return st, err
 }
@@ -136,7 +139,7 @@ func (c *Core) Install(ctx context.Context, req InstallRequest) (PackageView, er
 	}
 	var reads []read
 	in.Seen = func(from packages.Source, ix *packages.Index) { reads = append(reads, read{from, ix}) }
-	staged, err := in.Fetch(ctx, packages.Request{Source: src, Version: req.Version, AllowUnverified: req.AllowUnverified, ExpectSHA256: req.ExpectSHA256})
+	staged, err := in.Fetch(ctx, packages.Request{Source: src, Version: req.Version, AllowUnverified: req.AllowUnverified, ExpectSHA256: req.ExpectSHA256, Trial: req.Trial})
 	for _, r := range reads {
 		c.revokeLocked(r.from, r.ix)
 	}
@@ -148,7 +151,7 @@ func (c *Core) Install(ctx context.Context, req InstallRequest) (PackageView, er
 
 func (c *Core) InstallUpload(ctx context.Context, body io.Reader, req InstallRequest) (PackageView, error) {
 	if req.Source != nil || req.Registry != "" || (req.ID != "" && !host.ValidID(req.ID)) {
-		return PackageView{}, fmt.Errorf("%w: an upload takes only id, version, enable, replace and allow_unverified", manage.ErrInvalidInstall)
+		return PackageView{}, fmt.Errorf("%w: an upload takes only id, version, enable, replace, allow_unverified and trial", manage.ErrInvalidInstall)
 	}
 	if !req.AllowUnverified {
 		return PackageView{}, &packages.UnverifiedError{Gate: packages.Gate{ID: req.ID, Version: req.Version, Source: packages.Source{Kind: packages.SourceFile, ID: req.ID},
@@ -161,7 +164,7 @@ func (c *Core) InstallUpload(ctx context.Context, body io.Reader, req InstallReq
 	}
 	c.pkgOps.Lock()
 	defer c.pkgOps.Unlock()
-	staged, err := in.Fetch(ctx, packages.Request{Source: packages.Source{ID: req.ID}, Version: req.Version, Upload: up, AllowUnverified: req.AllowUnverified})
+	staged, err := in.Fetch(ctx, packages.Request{Source: packages.Source{ID: req.ID}, Version: req.Version, Upload: up, AllowUnverified: req.AllowUnverified, Trial: req.Trial})
 	if err != nil {
 		return PackageView{}, err
 	}
@@ -171,12 +174,17 @@ func (c *Core) InstallUpload(ctx context.Context, body io.Reader, req InstallReq
 func (c *Core) commit(staged *packages.Staged, req InstallRequest) (PackageView, error) {
 	id := staged.ID
 	old, had := c.cur.Load().pkgs[id]
+	if had && req.Trial && !old.Trial {
+		staged.Discard()
+		return PackageView{}, fmt.Errorf("%w: %s %s is installed from %s, so it cannot be tried: a trial would stand in for the installed copy until core stops. Remove it first, or install the new copy with replace",
+			packages.ErrConflict, id, old.Version, old.From().String())
+	}
 	if had && !req.Replace && !old.From().Same(staged.Source) {
 		staged.Discard()
 		return PackageView{}, fmt.Errorf("%w: %s is installed from %s; this install is from %s. Remove it first, or ask to replace it",
 			packages.ErrConflict, id, old.From().String(), staged.Source.String())
 	}
-	if had && old.Version == staged.Version {
+	if had && old.Version == staged.Version && old.Trial == staged.Trial {
 		if old.SHA256 != staged.SHA256 && !req.Replace {
 			staged.Discard()
 			return PackageView{}, fmt.Errorf("%w: %s %s is installed with digest %s; %s now gives %s. Remove it first, or ask to replace it",
@@ -230,10 +238,53 @@ func (c *Core) commit(staged *packages.Staged, req InstallRequest) (PackageView,
 		v, _ := c.packageView(id)
 		return v, fmt.Errorf("%w: %s %s is installed but did not start, so it stays disabled: %v", manage.ErrNotStarted, id, p.Version, err)
 	}
-	if had && old.Version != p.Version {
+	if had && old.Dir(c.pkgDir) != p.Dir(c.pkgDir) {
 		c.retire(old)
 	}
-	log.Printf("package %s %s installed from %s", id, p.Version, p.Source.String())
+	if p.Trial {
+		log.Printf("package %s %s installed from %s as a trial, until core stops", id, p.Version, p.Source.String())
+	} else {
+		log.Printf("package %s %s installed from %s", id, p.Version, p.Source.String())
+	}
+	v, _ := c.packageView(id)
+	return v, nil
+}
+
+func (c *Core) Keep(id string) (PackageView, error) {
+	c.pkgOps.Lock()
+	defer c.pkgOps.Unlock()
+	trial, ok := c.cur.Load().pkgs[id]
+	if !ok {
+		return PackageView{}, fmt.Errorf("%w: package %s is not installed", packages.ErrNotFound, id)
+	}
+	if !trial.Trial {
+		v, _ := c.packageView(id)
+		return v, nil
+	}
+	staged, err := c.installer(c.Config()).Keep(trial)
+	if err != nil {
+		return PackageView{}, err
+	}
+	p, err := staged.Commit()
+	if err != nil {
+		return PackageView{}, err
+	}
+	c.reloading.Lock()
+	err = c.transact(true, "keeping "+id+" "+p.Version, func(st packages.State) { st[id] = p }, map[string]bool{id: p.Enabled}, nil)
+	c.reloading.Unlock()
+	if err != nil {
+		putBack, uerr := staged.Undo()
+		if !putBack {
+			c.retire(p)
+		}
+		if uerr != nil {
+			return PackageView{}, fmt.Errorf("%w: %v; %v", manage.ErrNotStarted, err, uerr)
+		}
+		return PackageView{}, fmt.Errorf("%w: %v", manage.ErrNotStarted, err)
+	}
+	staged.Keep()
+	c.retire(trial)
+	log.Printf("package %s %s kept: it stays installed when core stops", id, p.Version)
 	v, _ := c.packageView(id)
 	return v, nil
 }
@@ -297,14 +348,14 @@ func (c *Core) sweep() {
 	s := c.cur.Load()
 	keep := c.retired[:0]
 	for _, p := range c.retired {
-		if cur, ok := s.pkgs[p.ID]; ok && cur.Version == p.Version {
+		if cur, ok := s.pkgs[p.ID]; ok && cur.Dir(c.pkgDir) == p.Dir(c.pkgDir) {
 			continue
 		}
 		if c.inUseLocked(p.Dir(c.pkgDir)) {
 			keep = append(keep, p)
 			continue
 		}
-		if err := packages.Remove(c.pkgDir, p.ID, p.Version); err != nil {
+		if err := packages.Remove(c.pkgDir, p); err != nil {
 			log.Printf("removing the files of package %s %s: %v", p.ID, p.Version, err)
 		}
 	}
