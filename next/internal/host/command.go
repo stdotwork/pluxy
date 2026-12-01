@@ -49,10 +49,6 @@ func (o *commandOverLimit) Error() string {
 	return fmt.Sprintf("the command %s passed its limit of %s", o.name, o.limit)
 }
 
-// CommandEvent is one step of a command run: output text (Type protocol.TypeCommandOut or
-// protocol.TypeCommandErr with Text), the exit (protocol.TypeCommandExit with Code), or the error
-// that ended the run without an exit (llm.EventError with Error). The exit and the error are
-// the last event of a run.
 type CommandEvent struct {
 	Type  string
 	Text  string
@@ -60,9 +56,6 @@ type CommandEvent struct {
 	Error *llm.Error
 }
 
-// CommandStream is a command run that has started. Next reads its events one at a time; Close
-// ends the run, which closes the connection to the program, and is safe to call at any time and
-// more than once.
 type CommandStream struct {
 	ext    *Extension
 	name   string
@@ -81,7 +74,6 @@ type CommandStream struct {
 	onClose func()
 }
 
-// CheckCommandRun refuses a run whose arguments pass the limits of the protocol.
 func CheckCommandRun(run protocol.CommandRun) error {
 	total := 0
 	if len(run.Args) > protocol.MaxCommandArgs {
@@ -110,9 +102,6 @@ func (e *Extension) Command(ctx context.Context, run protocol.CommandRun) (*Comm
 	return e.StartCommand(ctx, run, e.manifest.Contributions().Commands[i].Timeout())
 }
 
-// StartCommand starts a run of the command run names, ended after limit, whether the manifest
-// declares it or not. Command is what core calls; the conformance kit uses this to check that a
-// program refuses a name it does not run.
 func (e *Extension) StartCommand(ctx context.Context, run protocol.CommandRun, limit time.Duration) (*CommandStream, *llm.Error) {
 	if run.Args == nil {
 		run.Args = []string{}
@@ -171,8 +160,6 @@ func (s *CommandStream) whenClosed(f func()) {
 	s.mu.Unlock()
 }
 
-// Close ends the run. A run that has not ended is cancelled: the program sees its connection
-// close.
 func (s *CommandStream) Close() {
 	s.mu.Lock()
 	if s.closed {
@@ -190,8 +177,6 @@ func (s *CommandStream) Close() {
 	}
 }
 
-// Next waits for the next event of the run. It reports false once the run has ended and its last
-// event has been returned, or when the run was closed.
 func (s *CommandStream) Next() (CommandEvent, bool) {
 	for {
 		s.mu.Lock()

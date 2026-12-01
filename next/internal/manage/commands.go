@@ -12,15 +12,12 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
-// CommandRun is a command run that has started. Next waits for its next event; Close ends it,
-// which cancels it when it has not ended, and must be called once Next is done with.
 type CommandRun interface {
 	Package() string
 	Next() (host.CommandEvent, bool)
 	Close()
 }
 
-// CommandError is a refusal to start a command run: the status and error a client is answered.
 type CommandError struct {
 	Status       int
 	Code         string

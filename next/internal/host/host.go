@@ -503,9 +503,6 @@ func (e *Extension) describeCall(deadline time.Time) error {
 	return nil
 }
 
-// Describe asks the program to describe itself again, as the check at start does, and returns
-// what it answers without replacing what core holds. The conformance kit uses it to see that a
-// program still answers.
 func (e *Extension) Describe(timeout time.Duration) (protocol.Info, error) {
 	return e.askDescribe(time.Now().Add(timeout))
 }
