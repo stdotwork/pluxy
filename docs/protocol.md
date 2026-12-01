@@ -1973,8 +1973,8 @@ Each package may call each method this often, with bursts of the second number:
 In Go, `sdk.Extension.Events` receives the events, one at a time and in order, and
 `sdk.Extension.Attached` runs once the attach connection is ready, with a `*sdk.Host` whose methods
 make these calls; `sdk.HostFrom(ctx)` returns the same host inside `Configure`, `Events` and
-`Attached`. `conformance.Attach` checks a program against a fake core that sends it events and
-answers its calls.
+`Attached`. `conformance.Run` checks a program against a fake core, `conformance.Core`, that sends it events
+and answers its calls (`Target.Events`, `Target.Calls`).
 
 ## Hook connections
 

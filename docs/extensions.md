@@ -16,7 +16,11 @@ package and says what it adds. A package can add:
   service ([protocol.md](protocol.md) describes the program's side);
 - themes: theme files, listed beside the themes you store yourself with `pluxy theme add`;
 - rules: edits core makes itself on requests, replies and upstream headers, such as removing API
-  keys from what you send ([Make a rules package](#make-a-rules-package)).
+  keys from what you send ([Make a rules package](#make-a-rules-package));
+- hooks: a program core calls at points in a request, to refuse it, change it or watch it
+  ([Make a hooks package](#make-a-hooks-package));
+- a listener: a program that gets the events core publishes and calls core back, such as one that
+  warns when a limit runs low ([Make a listener package](#make-a-listener-package)).
 
 One package can add several of these. A package that only adds themes or rules has no program, so
 installing it starts no process.
@@ -345,6 +349,172 @@ The manifest says what the hook gets and what happens when it fails:
   5 times within a minute, core stops calling it for 30 seconds and applies `on_error` straight away.
 
 The phases, modes, fields and frames are in [protocol.md](protocol.md#hooks).
+
+## Make a listener package
+
+A hook runs when core asks for an answer. A listener runs when something happens: core sends the
+program the events it publishes (a request ended, core read an account's quota, a setting changed),
+and the program can call core back to read accounts and quota, keep state of its own, and raise
+notifications. [`next/examples/quota-alerts`](../next/examples/quota-alerts) is a listener that
+warns when an account's limit is running low and when it is used up. This section walks through it.
+
+### The manifest
+
+```json
+{
+  "manifest_version": 2,
+  "id": "example/quota-alerts",
+  "version": "0.1.0",
+  "title": "Quota alerts",
+  "summary": "Notifies you when an account's limit is running low or used up.",
+  "protocol": [0],
+  "programs": {"linux/amd64": "quota-alerts", "darwin/arm64": "quota-alerts"},
+  "permissions": ["quota.read", "notify"],
+  "config": {
+    "version": 0,
+    "schema": {
+      "type": "object",
+      "properties": {
+        "low_percent": {"type": "integer", "title": "Warn when this percent or less of a limit is left",
+                        "minimum": 1, "maximum": 99, "default": 20}
+      }
+    }
+  },
+  "contributes": {"events": ["quota.updated"]}
+}
+```
+
+- `contributes.events` lists the event types the program wants. `quota.updated` is sent each time
+  core reads an account's quota. The types and the data of each are in
+  [protocol.md](protocol.md#listening-to-events).
+- `permissions` lists what the program may do. Each event type and each host call needs a
+  permission or none: `quota.updated` and `quota.get` need `quota.read`, and `notify` needs
+  `notify`. Core refuses a package that listens to an event without the permission, and answers a
+  host call the manifest does not allow with `permission_denied`. List only what the program uses.
+- `config` declares `low_percent`, which people change in the panel; it reaches the program as
+  described in [Settings your program receives](#settings-your-program-receives).
+- Core keeps the program running while the package is enabled, since a listener is not called, and
+  refuses to load the package when the program's describe does not list `attach` or reports a
+  protocol minor version below 42. The Go SDK does both when `Events` or `Attached` is set.
+
+### The program
+
+```go
+err := sdk.Serve(sdk.Extension{
+	ID:        "example/quota-alerts",
+	Version:   "0.1.0",
+	Configure: a.configure,
+	Events:    a.event,
+	Attached:  a.attached,
+})
+```
+
+`Events` gets each event of the listed types, one at a time and in the order core published them:
+
+```go
+func (a *alerts) event(ctx context.Context, ev protocol.Event) {
+	var r protocol.QuotaReading
+	if err := json.Unmarshal(ev.Data, &r); err != nil {
+		return
+	}
+	a.apply(ctx, sdk.HostFrom(ctx), r)
+}
+```
+
+- The SDK calls `Events` on a goroutine of its own, so a handler that waits for a host call does
+  not stop the connection from reading core's answers. Core never waits for a listener: the SDK keeps
+  up to 1024 events for a handler that is slow, drops the rest, and adds how many it dropped to the
+  `Lost` of the next event. Keep a handler quick, and read what you need again with a host call
+  when `Lost` is above 0.
+- `ctx` ends when the connection closes. `sdk.HostFrom(ctx)` returns the `*sdk.Host` that makes
+  host calls. The example also gets it as the argument of `Attached`.
+- A panic in the handler is logged, and the next event is delivered.
+
+Core sends no event while the program is not running, so a listener that must not miss a reading
+reads the current state when it starts. `Attached` runs once, right after the SDK has told core the
+program is ready, and its `ctx` ends when the connection does, so it suits startup reads and
+background loops:
+
+```go
+func (a *alerts) attached(ctx context.Context, h *sdk.Host) {
+	readings, err := h.Quota(ctx, "")
+	if err != nil {
+		return
+	}
+	for _, r := range readings {
+		a.apply(ctx, h, r)
+	}
+}
+```
+
+`h.Quota` is the host call `quota.get`: the last reading core holds of each account, with nothing
+new read for the call. A reading is the same whether it came from an event or from `Quota`, so
+both go through `apply`.
+
+### Host calls
+
+`*sdk.Host` has one method for each host call (`StateGet`, `StatePut`, `StateDelete`,
+`StateList`, `Accounts`, `Quota`, `Usage`, `Notify`, `Generate`, `ResetRouting`, `Emit`) and
+`Call` for any other method by name. The methods, their permissions, limits and errors are in
+[protocol.md](protocol.md#host-calls).
+
+- A call fails with an `*llm.Error`. Its `Code` is `permission_denied` when the manifest does not
+  allow the method, `rate_limit` when the program calls too often, and `unavailable` when core
+  cannot answer, when the connection has closed, or when the call is made before core has been told
+  the program is ready (in the first call of `Configure`).
+- A call stops waiting when its `ctx` ends; core's late answer is dropped. A program may have 16
+  calls waiting, and core answers a 17th with `rate_limit`.
+
+The alert is raised with `Notify`; the example sets the title, tone and a body that names the
+account and the limit:
+
+```go
+_, err := h.Notify(ctx, protocol.Notify{
+	Title: "Running low",
+	Tone:  protocol.ToneWarn,
+	Body:  "alpha-1: 15% of the 5-hour limit left, resets 14:05 UTC.",
+})
+```
+
+### Keep what must survive a restart
+
+A program that starts again does not remember what it said, and a new alert on every start would be
+noise. The example stores, under a key for each account and limit, the level it alerted at and the
+limit's `resets_at`, with `StatePut`. Core keeps this state while the package is turned off and
+across upgrades. On each reading it reads the key with `StateGet` and:
+
+- alerts again only for a higher level in the same window (running low, then used up), or for
+  the same level in a new window (a different `resets_at`);
+- deletes the key with `StateDelete` when the part left is above `low_percent`, so the next drop
+  alerts again;
+- calls `Notify` before `StatePut`, so an alert that failed is tried again on the next reading
+  instead of being lost.
+
+### Check it
+
+The conformance kit starts the program with core's own code, and stands in for core's event bus and
+host methods with `conformance.Core`: it sends the events you give it and records the calls the
+program makes. `Target.Events` holds one event of each listed type, and `Target.Calls` the
+methods the program calls on every one of them (or give `Target.Handled` to read which events it
+handled, from a file, say):
+
+```go
+func TestConformance(t *testing.T) {
+	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	conformance.Run(t, conformance.Target{
+		Manifest: manifest,
+		Settings: []json.RawMessage{json.RawMessage(`{"low_percent":20}`)},
+		Events:   []protocol.Event{{Type: protocol.EventQuotaUpdated, Data: data}},
+		Calls:    []string{protocol.HostStateGet},
+	})
+}
+```
+
+Its `events` check sends the events and checks the program handles each; that it makes the calls
+in `Calls`; that it keeps running through a burst of more events than the SDK queues, an event of a
+type it did not list, and a `permission_denied` answer to every host call, and still handles the
+next event after each. The example's own tests use `conformance.Core` to start the real program,
+feed it readings and check the notifications it raises, across a restart.
 
 ## Ways to install a package
 
