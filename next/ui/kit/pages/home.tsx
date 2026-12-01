@@ -504,7 +504,7 @@ export function HomePage() {
                   hourCycle: "h23",
                 }),
               })}{" "}
-              <a href="#/config">{t("openConfig")}</a>
+              <a href="#/settings/config-file">{t("openConfig")}</a>
             </Notice>
           )
         )}

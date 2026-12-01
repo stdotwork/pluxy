@@ -286,8 +286,8 @@ describe("the last seven days", () => {
     ]);
     expect(named.named).toBe(true);
     expect(named.shares.map((s) => [s.name, s.requests, s.href])).toEqual([
-      ["Claude Code", 9, "#/activity?key=k1"],
-      ["Key sk-…b2", 3, "#/activity?key=k2"],
+      ["Claude Code", 9, "#/requests?key=k1"],
+      ["Key sk-…b2", 3, "#/requests?key=k2"],
     ]);
     expect(byTool(groups, [{ id: "k1", masked: "sk-…a1" }]).named).toBe(false);
   });
@@ -301,7 +301,7 @@ describe("the last seven days", () => {
         requests: 4,
         failed: 0,
         extension: claude,
-        href: "#/activity?account=work",
+        href: "#/requests?account=work",
       },
     ]);
   });
@@ -325,8 +325,8 @@ describe("the last seven days", () => {
       { ...event("a", 200, "", "2026-12-01T00:00:00Z"), failed: false },
     ]);
     expect(groups.map((g) => [g.model, g.count, g.href])).toEqual([
-      ["a", 2, "#/activity?failed=1&model=a"],
-      ["b", 1, "#/activity?failed=1&model=b"],
+      ["a", 2, "#/requests?failed=1&model=a"],
+      ["b", 1, "#/requests?failed=1&model=b"],
     ]);
   });
 });
@@ -654,7 +654,7 @@ describe("the page", () => {
     expect(week.textContent).toContain("Claude Code");
     expect(week.textContent).toContain("80%");
     const allFailed = all(week, "a").find((a) => a.textContent === "All 2 failed requests");
-    expect(allFailed && attr(allFailed, "href")).toBe("#/activity?failed=1");
+    expect(allFailed && attr(allFailed, "href")).toBe("#/requests?failed=1");
     expect(week.textContent).toContain("From the 1 failed request pluxy still has details of.");
     expect(page.text()).toContain("last request");
     await page.unmount();
@@ -668,7 +668,7 @@ describe("the page", () => {
     const page = await mount([{ ...good, usage: ok({ ...usageBody(0), enabled: false }) }]);
     expect(page.text()).toContain("pluxy is not keeping a record of requests");
     const link = all(page.root, "a").find((a) => a.textContent === "Turn it on in Settings");
-    expect(link && attr(link, "href")).toBe("#/config/logging");
+    expect(link && attr(link, "href")).toBe("#/settings/logging");
   });
 
   test("the extension suggestions can be hidden, and stay hidden", async () => {
