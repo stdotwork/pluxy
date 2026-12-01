@@ -337,6 +337,9 @@ func (x *invocation) nextStep(s management.Setup) {
 			return ""
 		}
 		if len(accounts) > 0 {
+			if p, ok := lonePool(s.Pools); ok {
+				return fmt.Sprintf("pluxy account add %s adds a second %s: pluxy then shares the work between them and moves on when one runs out.", p.Provider, poolWhat(p))
+			}
 			for _, c := range s.Found.Clients {
 				if c.Installed && c.State != "configured" && slices.Contains(core.ClientSnippetTools, c.ID) {
 					return fmt.Sprintf("pluxy client show %s prints what to paste into %s's config; then pluxy setup done ends first-run setup.", c.ID, cmpOr(c.Name, c.ID))
@@ -374,6 +377,28 @@ func (x *invocation) nextStep(s management.Setup) {
 			x.eprintf("Next: %s\n", line)
 		}
 	}
+}
+
+func lonePool(pools []management.SetupPool) (management.SetupPool, bool) {
+	i := slices.IndexFunc(pools, func(p management.SetupPool) bool { return p.Kind != "" && len(p.Accounts) == 1 })
+	if i < 0 {
+		return management.SetupPool{}, false
+	}
+	return pools[i], true
+}
+
+func poolWhat(p management.SetupPool) string {
+	_, name, ok := strings.Cut(p.Provider, "/")
+	if !ok {
+		name = p.Provider
+	}
+	switch p.Kind {
+	case "oauth":
+		return name + " sign-in"
+	case "api_key":
+		return name + " API key"
+	}
+	return name + " account"
 }
 
 func suggestedUninstalled(picks []management.SetupPick) []string {
@@ -455,7 +480,19 @@ func printSetup(x *invocation, s management.Setup) {
 		x.printf("\nPicks:\n")
 		rows := [][]string{{"ID", "KIND", "TITLE", "INSTALLED", "SUGGESTED", "BECAUSE"}}
 		for _, p := range s.Picks {
-			rows = append(rows, []string{p.ID, p.Kind, p.Title, yesNo(p.Installed), yesNo(p.Suggested), dash(p.Because)})
+			suggested := yesNo(p.Suggested)
+			if p.Declined {
+				suggested = "no (passed over)"
+			}
+			rows = append(rows, []string{p.ID, p.Kind, p.Title, yesNo(p.Installed), suggested, dash(p.Because)})
+		}
+		x.table(rows)
+	}
+	if len(s.Pools) > 0 {
+		x.printf("\nPools:\n")
+		rows := [][]string{{"PROVIDER", "KIND", "ACCOUNTS"}}
+		for _, p := range s.Pools {
+			rows = append(rows, []string{p.Provider, dash(p.Kind), strconv.Itoa(len(p.Accounts))})
 		}
 		x.table(rows)
 	}

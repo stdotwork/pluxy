@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -515,6 +516,7 @@ func TestCLISetupNextStep(t *testing.T) {
 		firstRun, scanning bool
 		clients, picks     string
 		accounts, methods  string
+		pools              string
 	}
 	var cur, afterApply state
 	var calls []string
@@ -522,8 +524,8 @@ func TestCLISetupNextStep(t *testing.T) {
 		calls = append(calls, r.Method+" "+strings.TrimPrefix(r.URL.Path, "/v0/management"))
 		switch r.Method + " " + r.URL.Path {
 		case "GET /v0/management/setup":
-			fmt.Fprintf(w, `{"first_run":%v,"scanning":%v,"scanned_at":"2026-11-19T12:00:00Z","found":{"clients":[%s],"sign_ins":[],"imports":[],"core":{"listen":"127.0.0.1:8317","reachable_from_network":false}},"picks":[%s],"update_check_asked":true}`,
-				cur.firstRun, cur.scanning, cur.clients, cur.picks)
+			fmt.Fprintf(w, `{"first_run":%v,"scanning":%v,"scanned_at":"2026-11-19T12:00:00Z","found":{"clients":[%s],"sign_ins":[],"imports":[],"core":{"listen":"127.0.0.1:8317","reachable_from_network":false}},"picks":[%s],"pools":[%s],"update_check_asked":true}`,
+				cur.firstRun, cur.scanning, cur.clients, cur.picks, cur.pools)
 		case "GET /v0/management/accounts":
 			fmt.Fprintf(w, `{"accounts":[%s]}`, cur.accounts)
 		case "GET /v0/management/login-methods":
@@ -552,6 +554,16 @@ func TestCLISetupNextStep(t *testing.T) {
 	withAccount := noAccount
 	withAccount.accounts = account
 	const (
+		lonePool = `{"provider":"pluxy/claude","kind":"oauth","accounts":["a1"]}`
+		pairPool = `{"provider":"pluxy/claude","kind":"oauth","accounts":["a1","a2"]}`
+		keyPool  = `{"provider":"pluxy/codex","kind":"api_key","accounts":["k1"]}`
+	)
+	lone, pair, mixed := withAccount, withAccount, withAccount
+	lone.pools, pair.pools, mixed.pools = lonePool, pairPool, pairPool+","+keyPool
+	declined := state{firstRun: true, picks: `{"id":"pluxy/claude","kind":"provider","title":"Claude","summary":"Claude","installed":false,"suggested":false,"declined":true}`}
+	const (
+		secondLine  = "Next: pluxy account add pluxy/claude adds a second claude sign-in: pluxy then shares the work between them and moves on when one runs out.\n"
+		secondKey   = "Next: pluxy account add pluxy/codex adds a second codex API key: pluxy then shares the work between them and moves on when one runs out.\n"
 		applyLine   = "Next: pluxy setup apply --yes installs what core suggests (pluxy/claude).\n"
 		accountLine = "Next: add an account with pluxy account add pluxy/claude (pluxy account methods lists the ways to sign in).\n"
 		clientLine  = "Next: pluxy client show claude-code prints what to paste into Claude Code's config; then pluxy setup done ends first-run setup.\n"
@@ -574,6 +586,11 @@ func TestCLISetupNextStep(t *testing.T) {
 		{"two providers running, no account", state{firstRun: true, picks: fmt.Sprintf(claude, true, true), methods: fmt.Sprintf(method, "pluxy/claude") + "," + fmt.Sprintf(method, "pluxy/codex")},
 			"Next: add an account with pluxy account add <provider> (pluxy account methods lists the providers and their ways to sign in).\n"},
 		{"an account, a client to point at core", withAccount, clientLine},
+		{"an account alone in its pool", lone, secondLine},
+		{"two accounts in the pool", pair, clientLine},
+		{"a pool of two beside a lone key pool", mixed, secondKey},
+		{"a passed-over provider is not pushed", declined,
+			"Next: install a provider with pluxy setup apply --pick <id>, an ID from the picks pluxy setup lists.\n"},
 		{"an account, the found client configured", state{firstRun: true, clients: fmt.Sprintf(client, "configured") + "," + absent, picks: fmt.Sprintf(claude, true, true), accounts: account},
 			"Next: pluxy setup done ends first-run setup.\n"},
 		{"setup ended", state{firstRun: false, clients: fmt.Sprintf(client, "not-configured"), picks: fmt.Sprintf(claude, false, true)}, ""},
@@ -1450,4 +1467,69 @@ func TestListeningAndOpenLines(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestCLISetupShowsPassedOverPicksAndPools(t *testing.T) {
+	const body = `{"first_run":false,"scanning":false,"scanned_at":"2026-11-19T12:00:00Z","found":{"clients":[],"sign_ins":[],"imports":[],"core":{"listen":"127.0.0.1:8317","reachable_from_network":false}},` +
+		`"picks":[` +
+		`{"id":"pluxy/codex","kind":"provider","title":"Codex","summary":"Codex","installed":false,"suggested":false,"declined":true},` +
+		`{"id":"pluxy/gemini","kind":"provider","title":"Gemini","summary":"Gemini","installed":true,"suggested":false},` +
+		`{"id":"pluxy/claude","kind":"provider","title":"Claude","summary":"Claude","installed":false,"suggested":true,"because":"Claude Code is installed on this computer"}` +
+		`],"pools":[` +
+		`{"provider":"pluxy/claude","kind":"api_key","accounts":["k1"]},` +
+		`{"provider":"pluxy/claude","kind":"oauth","accounts":["a1","a2"]}]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/v0/management/setup" {
+			w.Write([]byte(body))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+		w.Write([]byte(`{"error":{"code":"not_found","message":"nope"}}`))
+	}))
+	defer srv.Close()
+	env := func(k string) string {
+		return map[string]string{"PLUXY_URL": srv.URL, "PLUXY_MANAGEMENT_KEY": "k"}[k]
+	}
+	var out, errOut bytes.Buffer
+	if code := runCLIWithInput([]string{"setup"}, strings.NewReader(""), &out, &errOut, env, false); code != 0 || errOut.Len() != 0 {
+		t.Fatalf("setup: code=%d stderr=%q stdout=%q", code, errOut.String(), out.String())
+	}
+	_, picks, _ := strings.Cut(out.String(), "\nPicks:\n")
+	picks, pools, ok := strings.Cut(picks, "\nPools:\n")
+	if !ok {
+		t.Fatalf("setup output has no Pools section after the picks:\n%s", out.String())
+	}
+	rows := func(section string) [][]string {
+		var rows [][]string
+		for _, line := range strings.Split(strings.TrimRight(section, "\n"), "\n") {
+			rows = append(rows, strings.Fields(line))
+		}
+		return rows
+	}
+	wantPicks := [][]string{
+		{"ID", "KIND", "TITLE", "INSTALLED", "SUGGESTED", "BECAUSE"},
+		{"pluxy/codex", "provider", "Codex", "no", "no", "(passed", "over)", "-"},
+		{"pluxy/gemini", "provider", "Gemini", "yes", "no", "-"},
+		{"pluxy/claude", "provider", "Claude", "no", "yes", "Claude", "Code", "is", "installed", "on", "this", "computer"},
+	}
+	if got := rows(picks); !reflect.DeepEqual(got, wantPicks) {
+		t.Errorf("picks table = %q, want %q", got, wantPicks)
+	}
+	wantPools := [][]string{
+		{"PROVIDER", "KIND", "ACCOUNTS"},
+		{"pluxy/claude", "api_key", "1"},
+		{"pluxy/claude", "oauth", "2"},
+	}
+	if got := rows(pools); !reflect.DeepEqual(got, wantPools) {
+		t.Errorf("pools table = %q, want %q", got, wantPools)
+	}
+
+	out.Reset()
+	if code := runCLIWithInput([]string{"setup", "--json"}, strings.NewReader(""), &out, &errOut, env, false); code != 0 {
+		t.Fatalf("setup --json: code=%d stderr=%q", code, errOut.String())
+	}
+	var got management.Setup
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil || len(got.Pools) != 2 || !got.Picks[0].Declined {
+		t.Errorf("setup --json = %+v (%v)", got, err)
+	}
 }

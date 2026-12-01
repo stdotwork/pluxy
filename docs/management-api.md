@@ -285,9 +285,9 @@ only on `POST /setup/scan`.
 
 | Call | What it does |
 | --- | --- |
-| `GET /setup` | The last scan, at once (it is kept on disk): `first_run`; `scanning`; `scanned_at`; `found`; `picks`; and `registries`, how many extension registries core reads (0 when it has neither a bundled registry nor any in `packages.registries`); `update_check`, the value of `packages.update_check`; and `update_check_asked`, true once setup has recorded an answer to the question whether core should check for updates (`POST /setup/apply` with `update_check`) |
+| `GET /setup` | The last scan, at once (it is kept on disk): `first_run`; `scanning`; `scanned_at`; `found`; `picks` (see below); `pools` (see below); and `registries`, how many extension registries core reads (0 when it has neither a bundled registry nor any in `packages.registries`); `update_check`, the value of `packages.update_check`; and `update_check_asked`, true once setup has recorded an answer to the question whether core should check for updates (`POST /setup/apply` with `update_check`) |
 | `POST /setup/scan` | Looks again. Returns at once with `scanning: true`; read `GET /setup` until it is false (each probe has 4 seconds) |
-| `POST /setup/apply` | `{"picks": ["pluxy/claude", ...], "allow_unverified": false, "update_check": true}`: installs and enables each pick, as `POST /packages` does with `enable` set. Give at least one pick or `update_check`; with neither the call is 400 `invalid_request`. `update_check` (`true` or `false`) writes `packages.update_check` and records in `state/setup.json` that setup has asked; core applies it before the picks, and with it `picks` may be empty or left out. Picks that come with pluxy ([protocol.md](protocol.md#trust-tiers)) need no `allow_unverified`. Replies `{"results": [{"id", "status", "package", "error", "gate"}]}`, one result per pick, `status` being `done`, `error`, or `unverified` with the `gate` of the consent gate (see `POST /packages`); one failure does not undo the others. When the call had `update_check`, the reply also has `update_check`, the value of `packages.update_check` now; `results` is `[]` when there were no picks |
+| `POST /setup/apply` | `{"picks": ["pluxy/claude", ...], "allow_unverified": false, "update_check": true}`: installs and enables each pick, as `POST /packages` does with `enable` set. Give at least one pick or `update_check`; with neither the call is 400 `invalid_request`. `update_check` (`true` or `false`) writes `packages.update_check` and records in `state/setup.json` that setup has asked; core applies it before the picks, and with it `picks` may be empty or left out. A request that names a provider pick also marks as passed over every provider pick that was `suggested` at that moment, is not installed and is not in the request (see `picks`). Picks that come with pluxy ([protocol.md](protocol.md#trust-tiers)) need no `allow_unverified`. Replies `{"results": [{"id", "status", "package", "error", "gate"}]}`, one result per pick, `status` being `done`, `error`, or `unverified` with the `gate` of the consent gate (see `POST /packages`); one failure does not undo the others. When the call had `update_check`, the reply also has `update_check`, the value of `packages.update_check` now; `results` is `[]` when there were no picks |
 | `POST /setup/done` | Ends first run: `{"first_run": false}` |
 | `POST /setup/import` | Brings a CLIProxyAPI setup on core's machine across; see [Import](#import) |
 | `POST /setup/switch` | Moves from a CLIProxyAPI setup on core's machine to pluxy: imports it, stops it and answers on its address; see [Switch from CLIProxyAPI](#switch-from-cliproxyapi) |
@@ -370,6 +370,30 @@ installed and signed in on this computer", "Claude Code is installed on this com
 is signed in on this computer"). A pick that sets up a tool is pointed to by the tool being installed
 (unless that tool's config is in state `refused`). A machine where nothing was found gets the same list
 with nothing suggested.
+
+A provider pick the person passed over has `declined: true` and `suggested: false`, and no `because`.
+It keeps its place in `picks`, so a UI can show it lower without moving the others. Core marks a
+provider pick as passed over when `POST /setup/apply` names at least one provider pick and the pick was
+`suggested`, not installed and not in that request. A pick named in a later request is no longer passed
+over, and an installed pick is never shown as passed over. Picks that set up a tool are never passed over by a provider
+pick, and a request with no picks (the update check alone) passes over nothing. Core keeps the list in
+`state/setup.json`.
+
+`pools` says how the accounts in service are grouped for routing (see [architecture.md](architecture.md#routing-accounts-and-usage)):
+one entry for each provider extension and kind of credential among them, sorted by `provider`, then
+`kind`; `[]` when there are no accounts in service.
+
+```json
+[
+  {"provider": "pluxy/claude", "kind": "api_key", "accounts": ["claude-key-1", "claude-key-2"]},
+  {"provider": "pluxy/claude", "kind": "oauth", "accounts": ["claude-a"]}
+]
+```
+
+`accounts` are the account IDs in that pool, highest `priority` first and otherwise in the order core
+lists accounts. `kind` is the account's `credential.kind` (`oauth` for a sign-in, `api_key`, or an
+extension's own), and empty for an account with no credential. A pool with one account is one a second
+account of the same kind would share the work with.
 
 ### Client paste text
 
