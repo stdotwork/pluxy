@@ -11,10 +11,12 @@ import (
 )
 
 type meter struct {
-	store *usage.Store
-	ev    usage.Event
-	start time.Time
-	sent  int
+	store     *usage.Store
+	finished  func(usage.Event)
+	listening func() bool
+	ev        usage.Event
+	start     time.Time
+	sent      int
 
 	attempts int
 	open     bool
@@ -25,10 +27,14 @@ type meter struct {
 }
 
 func (g *Generation) newMeter(r *http.Request, start time.Time, req llm.Request, key string) *meter {
-	if g.Usage == nil {
+	told := g.Finished != nil && g.Listening != nil && g.Listening()
+	if g.Usage == nil && !told {
 		return nil
 	}
 	m := &meter{store: g.Usage, start: start}
+	if g.Finished != nil && g.Listening != nil {
+		m.finished, m.listening = g.Finished, g.Listening
+	}
 	if t := traceOf(r); t != nil {
 		m.running = t.running
 	}
@@ -98,7 +104,7 @@ func (m *meter) finish(ev llm.Event) {
 	}
 	e := m.event(http.StatusOK, "ok")
 	e.Tokens = usage.TokensOf(ev.Usage)
-	m.store.Add(e)
+	m.record(e)
 }
 
 func (m *meter) fail(e *llm.Error, status int) {
@@ -113,7 +119,16 @@ func (m *meter) fail(e *llm.Error, status int) {
 	if e.Routed != nil {
 		ev.LeftOut = leftOut(e.Routed.LeftOut)
 	}
-	m.store.Add(ev)
+	m.record(ev)
+}
+
+func (m *meter) record(e usage.Event) {
+	if m.store != nil {
+		e.Seq = m.store.Add(e)
+	}
+	if m.finished != nil && m.listening() {
+		m.finished(e)
+	}
 }
 
 const maxLeftOut = 8

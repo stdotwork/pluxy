@@ -42,7 +42,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `server` | Client API handlers (`server.go`, `responses_ws.go` for Responses over WebSocket), client key checks and lockout, config parsing (`config.go`), request logs, keep-alive, usage metering, the management HTTP routes (`manage.go`) |
 | `manage` | The management API's routes for core's state, packages, models and the event stream (`manage.go`, `events.go`), and the helpers every management handler uses to read a request and write a reply (`http.go`). It reaches core through the `Core` interface it declares, and does not import `core` |
 | `events` | Core's event bus: `Publish` hands an event to every subscribed stream, each with a queue of 1024; an event a full queue cannot take is dropped and counted in the `lost` of the next one the stream gets |
-| `core` | Wires everything together and implements the management API: it builds the `manage` routes (`management.go`) and adds the other groups itself (`manage*.go`), publishes `package.changed` on the bus (`packageevents.go`), setup and coding-tool connect (`setup*.go`), first config (`firstconfig.go`), config watching and reload (`watch.go`) |
+| `core` | Wires everything together and implements the management API: it builds the `manage` routes (`management.go`) and adds the other groups itself (`manage*.go`), publishes `package.changed`, `account.changed`, `quota.updated`, `config.changed`, `core.started` and `request.finished` on the bus (`packageevents.go`, `accountevents.go`, `configevents.go`, `requestevents.go`), setup and coding-tool connect (`setup*.go`), first config (`firstconfig.go`), config watching and reload (`watch.go`) |
 | `contrib` | The contribution registry each config revision carries: the steps extension contributions add on the request path, by phase (the body as it arrives, the parsed request, each attempt on an account, the reply's events). With nothing contributed it is nil, and the request path does one nil check per phase |
 | `rules` | Packages' rules ([protocol.md](protocol.md#rules)): checks and compiles them, runs request rules on a body in pieces under the package's time budget with a breaker, reply rules on text deltas with hold-back, and attempt rules on upstream headers; one pass finds the candidates of all of a package's request rules |
 | `route` | Routing: account choice (`pick.go`, `route.go`), session affinity (`affinity.go`), fallback chains (`chain.go`), cooldowns and health (`health.go`, `exhausted.go`), model lists (`models.go`) |
@@ -250,7 +250,7 @@ match.
   core that stops before a save works leaves the old credential on disk.
   Usage: `next/internal/usage` (events in memory, one `usage/YYYY-MM-DD.jsonl` per UTC day,
   closed-day summaries in `usage/summary/`), metered in `next/internal/server/usage.go`. Token
-  counts and WebSocket warmups are not recorded.
+  counts and WebSocket warmups are not recorded. The meter also runs, without storing, when usage statistics are off and a stream listens: `Generation.Finished` (set by core, `internal/core/requestevents.go`) then publishes each record as `request.finished`, and with no listener the request path does one nil check and one atomic load.
 - Logs: `next/internal/logfile` and `next/internal/server/requestlog.go`. Request logs and every
   error path that can carry upstream text are redacted by `next/protocol/redact.go`; a new such path
   needs a redaction test against `next/internal/secretshapes/shapes.go`.

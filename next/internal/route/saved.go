@@ -35,10 +35,15 @@ type SavedError struct {
 
 func (s *State) Changes() <-chan struct{} { return s.changes }
 
+func (s *State) OnChange(f func()) { s.observer.Store(&f) }
+
 func (s *State) notify() {
 	select {
 	case s.changes <- struct{}{}:
 	default:
+	}
+	if f := s.observer.Load(); f != nil {
+		(*f)()
 	}
 }
 
