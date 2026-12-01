@@ -570,6 +570,31 @@ describe("the page", () => {
     expect(attr(parts(again.root, "home-quota")[0] as FakeNode, "data-view")).toBe("account");
   });
 
+  test("by time, quota is called full only when every reading says so", async () => {
+    const byTime = async (usedPercent?: number) => {
+      forgetWindows();
+      const quota =
+        usedPercent === undefined
+          ? undefined
+          : {
+              quota: { limits: [{ id: "five_hour", window_seconds: 18_000, used_percent: usedPercent }] },
+              fetched_at: new Date().toISOString(),
+            };
+      const page = await mount(
+        [{ ...good, accounts: list(account("work-1", { extension: claude, kind: "oauth", quota })) }],
+        { prefs: new Map([["home-view", "time"]]) },
+      );
+      const text = page.text();
+      await page.unmount();
+      return text;
+    };
+    const partly = await byTime(40);
+    expect(partly).toContain("60% left");
+    expect(partly).toContain("No account has said when its quota resets.");
+    expect(await byTime(0)).toContain("Nothing to come back: every account has its full quota.");
+    expect(await byTime()).toContain("No account reports its quota, so pluxy cannot say when it comes back.");
+  });
+
   test("an account that needs the person is listed once with its one fix; Turn on turns it on", async () => {
     const accounts = list(
       account("ok", { extension: claude, kind: "oauth" }),
@@ -592,7 +617,7 @@ describe("the page", () => {
     expect(page.calls).toContain("PATCH /accounts/closed");
   });
 
-  test("the week names tools by their keys and links every failed request", async () => {
+  test("the week names tools by their keys, links every failed request and says when reasons are partial", async () => {
     const usage = ok(
       usageBody(10, {
         success_count: 8,
@@ -630,7 +655,13 @@ describe("the page", () => {
     expect(week.textContent).toContain("80%");
     const allFailed = all(week, "a").find((a) => a.textContent === "All 2 failed requests");
     expect(allFailed && attr(allFailed, "href")).toBe("#/activity?failed=1");
+    expect(week.textContent).toContain("From the 1 failed request pluxy still has details of.");
     expect(page.text()).toContain("last request");
+    await page.unmount();
+    const gone = await mount([{ ...good, usage, events: noEvents }]);
+    const text = parts(gone.root, "home-activity")[0]?.textContent ?? "";
+    expect(text).toContain("pluxy no longer has the details of these requests.");
+    expect(text).not.toContain("No request failed.");
   });
 
   test("with the record off it says so, with a link to the setting", async () => {

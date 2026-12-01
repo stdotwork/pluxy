@@ -40,6 +40,8 @@ const t = strings("home.quota", {
   gain: "+{n}%",
   gainTitle: "What {provider}'s {window} limit gets back, across its accounts",
   nothingComing: "Nothing to come back: every account has its full quota.",
+  noResetTimes: "No account has said when its quota resets.",
+  noReadings: "No account reports its quota, so pluxy cannot say when it comes back.",
   nowLeft: "{n}% left",
   allOut: "All out",
   plansMore: "+{count}",
@@ -412,6 +414,13 @@ function NowStrip(props: { providers: Provider[]; now: number }) {
   );
 }
 
+function quietAgenda(providers: Provider[]): "noReadings" | "noResetTimes" | "nothingComing" {
+  const members = providers.flatMap((p) => p.pools.flatMap((pool) => pool.windows.flatMap((w) => w.members)));
+  const read = members.filter((m) => m.usedPercent !== undefined);
+  if (read.length === 0) return "noReadings";
+  return read.some((m) => (m.usedPercent ?? 0) > 0) ? "noResetTimes" : "nothingComing";
+}
+
 function ByTime(props: { providers: Provider[]; now: number }) {
   const items = comebacks(props.providers, props.now);
   const shown = items.slice(0, AGENDA_SHOWN);
@@ -426,7 +435,7 @@ function ByTime(props: { providers: Provider[]; now: number }) {
     <div class="hq-time">
       <NowStrip providers={props.providers} now={props.now} />
       {days.length === 0 ? (
-        <p class="hq-quiet">{t("nothingComing")}</p>
+        <p class="hq-quiet">{t(quietAgenda(props.providers))}</p>
       ) : (
         days.map((d) => (
           <section key={d.heading} class="hq-agenda" aria-label={d.heading}>
