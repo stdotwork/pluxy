@@ -1,0 +1,97 @@
+import { useState } from "preact/hooks";
+import type { SetupClient } from "../api";
+import { strings } from "../strings";
+import { Notice } from "../ui";
+import type { SetupOptions } from "./setup";
+import { canServe } from "./setup.helpers";
+import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
+import { ConnectButtons, NoteLine, type RowNote, ToolRowItem } from "./tools";
+import { isUnchecked, toolName } from "./tools.helpers";
+
+const t = strings("setupTools", {
+  title: "Connect your coding tools",
+  lead: "A connected tool sends its requests through pluxy, so it uses your accounts. pluxy keeps a copy of every file it changes, so you can undo it.",
+  leadThere:
+    "These tools are on the computer pluxy runs on. A connected tool sends its requests through pluxy, so it uses your accounts.",
+  none: "No coding tools found on this computer.",
+  noneThere: "No coding tools found on the computer pluxy runs on.",
+  other: "Using a tool not listed here? Tools shows how to point any tool at pluxy.",
+  openTools: "Open Tools",
+  byHand: "Set up on Tools",
+  noAccount: "pluxy has no working account yet, so a tool you connect gets errors until you add one.",
+  toAccounts: "Go to Accounts",
+});
+
+export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
+  const s = useSetupState();
+  const [notes, setNotes] = useState<Record<string, RowNote | undefined>>({});
+  const clients = [...s.setup.found.clients, ...(props.options?.extraTools ?? [])].filter(
+    (c, i, all) => c.installed && all.findIndex((x) => x.id === c.id) === i,
+  );
+  const working = s.accounts.some((a) => canServe(a, s.running));
+  const done = s.connected.length > 0;
+  const action = (client: SetupClient) => {
+    const custom = props.options?.toolAction?.(client);
+    if (custom !== undefined && custom !== null && custom !== false && custom !== "") return custom;
+    if (client.can_connect && client.installed) {
+      return (
+        <ConnectButtons
+          client={client}
+          primary={client.state !== "configured"}
+          onDone={(note) => setNotes((n) => ({ ...n, [client.id]: note }))}
+          onChanged={() => {
+            s.reload();
+            void s.tools.scan();
+          }}
+        />
+      );
+    }
+    if (client.state === "configured") return null;
+    return (
+      <a class="btn" data-part="button" data-variant="quiet" href="#/tools">
+        {t("byHand")}
+      </a>
+    );
+  };
+  return (
+    <StepScreen
+      step="tools"
+      title={t("title")}
+      lead={s.remote ? t("leadThere") : t("lead")}
+      nav={props.nav}
+      skip={!done}
+      primary={done ? undefined : null}
+    >
+      {!working && (
+        <Notice tone="warn">
+          {t("noAccount")}{" "}
+          <button type="button" class="setup-link" onClick={() => props.nav.go("accounts")}>
+            {t("toAccounts")}
+          </button>
+        </Notice>
+      )}
+      {clients.length === 0 ? (
+        <p class="setup-empty">{s.remote ? t("noneThere") : t("none")}</p>
+      ) : (
+        <div class="tool-rows setup-tools">
+          {clients.map((client) => {
+            const note = notes[client.id];
+            return (
+              <ToolRowItem
+                key={client.id}
+                client={{ ...client, name: toolName(client) }}
+                unchecked={isUnchecked(client)}
+                action={action(client)}
+              >
+                {note && <NoteLine note={note} />}
+              </ToolRowItem>
+            );
+          })}
+        </div>
+      )}
+      <p class="setup-quiet">
+        {t("other")} <a href="#/tools">{t("openTools")}</a>
+      </p>
+    </StepScreen>
+  );
+}

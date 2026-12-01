@@ -2,21 +2,9 @@ import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { SetupPage } from "../kit/pages/setup";
 import { fakeWindow, restoreDom } from "./fakeDom";
-import {
-  box,
-  buttonIn,
-  CLAUDE_CODE,
-  flush,
-  IMPORT,
-  kindRow,
-  openStep,
-  pick,
-  step,
-  withPart,
-  world,
-} from "./setupWorld";
+import { account, atStep, buttonIn, CLAUDE_CODE, CLAUDE_PICK, flush, screen, world } from "./setupWorld";
 
-const LOOKING = "Looking at this computer… This takes a few seconds.";
+const LOOKING = "Looking at this computer…";
 
 beforeEach(() => {
   Object.defineProperty(globalThis, "location", { configurable: true, value: { hash: "#/setup" } });
@@ -56,7 +44,7 @@ test("a scan that is already running as the page opens is not followed by anothe
   expect(w.sent("POST", "/setup/scan")).toHaveLength(0);
 });
 
-test("a first scan that fails says so at the top with Try again, and stops saying it is looking", async () => {
+test("a first scan that fails says so with Look again, and stops saying it is looking", async () => {
   let fail = true;
   const w = world({
     unscanned: true,
@@ -68,87 +56,35 @@ test("a first scan that fails says so at the top with Try again, and stops sayin
   const m = await w.mount(<SetupPage />);
   expect(w.sent("POST", "/setup/scan")).toHaveLength(1);
   expect(m.text()).not.toContain(LOOKING);
-  expect(m.text()).toContain("Could not look at this computer: the scan broke.");
+  expect(m.text()).toContain("Could not look: the scan broke.");
   fail = false;
   await act(async () => {
-    buttonIn(m.root, "Try again").dispatchEvent(new Event("click"));
+    buttonIn(m.root, "Look again").dispatchEvent(new Event("click"));
   });
   await flush();
   expect(w.sent("POST", "/setup/scan")).toHaveLength(2);
-  expect(m.text()).not.toContain("Could not look at this computer");
+  expect(m.text()).not.toContain("Could not look");
 });
 
-test("Try again after a refused preview waits for core's background scan, then previews what it found", async () => {
+test("while the first scan runs Found says it is looking, reads every second, and shows what it found", async () => {
   jest.useFakeTimers();
-  let refused = false;
-  const w = world({
-    imports: [IMPORT],
-    reply: (c) => {
-      if (c.path === "/setup/import") {
-        if (refused)
-          return {
-            status: 200,
-            body: { dry_run: true, brought: [], changed: [], not_brought: [], needs: [] },
-          };
-        refused = true;
-        return { status: 400, error: { code: "invalid_request", message: "no file" } };
-      }
-      if (c.path === "/setup/scan") {
-        w.state.setup.scanning = true;
-        return { status: 200, body: structuredClone(w.state.setup) };
-      }
-      return undefined;
-    },
-  });
-  const m = await w.mount(<SetupPage />);
-  const line = () => withPart(m.root, "setup-import")[0] ?? m.root;
-  const sentDirs = () =>
-    w.sent("POST", "/setup/import").map((c) => (c.body as { auth_dir?: string }).auth_dir);
-  await act(async () => {
-    buttonIn(line(), "Preview import").dispatchEvent(new Event("click"));
-  });
-  await flush();
-  await act(async () => {
-    buttonIn(line(), "Try again").dispatchEvent(new Event("click"));
-  });
-  await flush();
-  await advance(1000);
-  expect(sentDirs()).toEqual(["~/.cli-proxy-api/auths"]);
-  w.state.setup.scanning = false;
-  w.state.setup.scanned_at = "2026-11-20T11:00:00Z";
-  w.state.setup.found.imports = [{ ...IMPORT, auth_dir: "~/fresh/auths" }];
-  await advance(1000);
-  expect(sentDirs()).toEqual(["~/.cli-proxy-api/auths", "~/fresh/auths"]);
-  expect(withPart(m.root, "setup-report")).toHaveLength(1);
-});
-
-test("while the first scan runs the page says it is looking, reads every second, and shows what it found", async () => {
-  jest.useFakeTimers();
-  const w = world({
-    unscanned: true,
-    scanning: true,
-    clients: [],
-    picks: [pick("pluxy/claude", "Claude")],
-  });
+  const w = world({ unscanned: true, scanning: true, clients: [], picks: [CLAUDE_PICK] });
   const m = await w.mount(<SetupPage />);
   expect(m.text()).toContain(LOOKING);
   expect(w.sent("POST", "/setup/scan")).toHaveLength(0);
   expect(reads(w)).toBe(1);
-  expect(openStep(m.root)).toBe(1);
+  expect(atStep(m.root)).toBe("found");
+  expect(buttonIn(screen(m.root), "Look again").disabled).toBe(true);
   await advance(1000);
   expect(reads(w)).toBe(2);
   w.state.setup.scanning = false;
   w.state.setup.scanned_at = "2026-11-20T10:00:00Z";
   w.state.setup.found.clients = [CLAUDE_CODE];
-  w.state.setup.picks = [
-    pick("pluxy/claude", "Claude", { suggested: true, because: "Claude Code is installed on this computer" }),
-  ];
   await advance(1000);
   expect(reads(w)).toBe(3);
   expect(m.text()).not.toContain(LOOKING);
-  expect(box(kindRow(m.root, "Claude"))?.checked).toBe(true);
-  expect(kindRow(m.root, "Claude").textContent).toContain("Claude Code is installed on this computer");
-  expect(openStep(m.root)).toBe(1);
+  expect(screen(m.root).textContent).toContain("Claude Code");
+  expect(atStep(m.root)).toBe("found");
   await advance(3000);
   expect(reads(w)).toBe(3);
 });
@@ -174,20 +110,17 @@ test("leaving while core scans stops the re-reads", async () => {
 });
 
 test("the accounts are read again on focus and when the page is shown again", async () => {
-  const w = world();
+  const w = world({ picks: [{ ...CLAUDE_PICK, installed: true }] });
   const m = await w.mount(<SetupPage />);
   const before = w.sent("GET", "/accounts").length;
-  w.state.accounts.push({
-    id: "acc_1",
-    source: "login",
-    state: "active",
-    refreshable: false,
-    extension: "pluxy/claude",
-  });
+  expect(atStep(m.root)).toBe("accounts");
+  expect(screen(m.root).textContent).toContain("No account yet.");
+  w.state.accounts.push(account("acc_1"));
   fakeWindow().dispatch("focus");
   await flush();
   expect(w.sent("GET", "/accounts").length).toBe(before + 1);
-  expect(step(m.root, 1).textContent).toContain("1 account connected.");
+  expect(screen(m.root).textContent).toContain("1 account");
+  expect(screen(m.root).textContent).not.toContain("No account yet.");
   m.document.dispatch("visibilitychange");
   await flush();
   expect(w.sent("GET", "/accounts").length).toBe(before + 2);

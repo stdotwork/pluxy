@@ -8,6 +8,7 @@ import {
   type SetupClient,
   type SetupImport,
   type SetupPick,
+  type SetupPool,
   type SetupSignIn,
 } from "../kit/api";
 import type { Feature, Host, Method, Reply } from "../kit/host";
@@ -72,6 +73,9 @@ export interface WorldInit {
   clients?: SetupClient[];
   signIns?: SetupSignIn[];
   imports?: SetupImport[];
+  pools?: SetupPool[];
+  skipped?: string[];
+  updateCheck?: boolean;
   registries?: number;
   reachable?: boolean;
   accounts?: Account[];
@@ -98,7 +102,10 @@ export function world(init: WorldInit = {}) {
         imports: init.imports ?? [],
         core: { listen: "127.0.0.1:8317", reachable_from_network: init.reachable ?? false },
       },
-      picks: init.picks ?? [CLAUDE_PICK, CODEX_PICK],
+      picks: structuredClone(init.picks ?? [CLAUDE_PICK, CODEX_PICK]),
+      pools: init.pools ?? [],
+      skipped: [...(init.skipped ?? [])],
+      update_check: init.updateCheck,
       registries: init.registries ?? 1,
     } as Setup,
     accounts: [...(init.accounts ?? [])],
@@ -125,12 +132,30 @@ export function world(init: WorldInit = {}) {
       return ok(structuredClone(state.setup));
     }
     if (method === "POST" && path === "/setup/apply") {
-      const ids = (call.body as { picks: string[] }).picks;
+      const body = call.body as { picks?: string[]; update_check?: boolean };
+      if (body.update_check !== undefined) state.setup.update_check = body.update_check;
+      const ids = body.picks ?? [];
       for (const id of ids) {
         const p = state.setup.picks.find((x) => x.id === id);
         if (p) p.installed = true;
       }
-      return ok({ results: ids.map((id) => ({ id, status: "done" })) });
+      return ok({
+        results: ids.map((id) => ({ id, status: "done" })),
+        update_check: state.setup.update_check,
+      });
+    }
+    if (method === "POST" && path === "/setup/skip") {
+      const step = (call.body as { step: string }).step;
+      if (!state.setup.skipped.includes(step)) state.setup.skipped.push(step);
+      return ok(structuredClone(state.setup));
+    }
+    const connect = /^\/setup\/clients\/([^/]+)\/connect$/.exec(path);
+    if (method === "POST" && connect) {
+      const found = state.setup.found.clients.find((c) => c.id === connect[1]);
+      if (!found) return { status: 404, error: { code: "not_found", message: "no such tool" } };
+      found.state = "configured";
+      found.connected_by_pluxy = true;
+      return ok({ client: structuredClone(found), files: [{ path: found.config, change: "changed" }] });
     }
     if (method === "POST" && path === "/setup/done") {
       state.setup.first_run = false;
@@ -248,51 +273,33 @@ export const descend = (node: FakeNode): FakeNode[] => [node, ...node.childNodes
 export const withPart = (root: FakeNode, part: string) =>
   descend(root).filter((n) => attribute(n, "data-part") === part);
 
-const stepper = (root: FakeNode) => withPart(root, "setup-stepper")[0];
+export const screen = (root: FakeNode) => must(withPart(root, "setup-step")[0], "setup step on screen");
+export const atStep = (root: FakeNode) => attribute(screen(root), "data-step");
+export const heading = (root: FakeNode) => must(all(screen(root), "h2")[0], "step heading");
+export const foot = (root: FakeNode) => must(withPart(screen(root), "setup-foot")[0], "step footer");
+export const footLabels = (root: FakeNode) => all(foot(root), "button").map((b) => b.textContent);
+export const primaryOf = (root: FakeNode) =>
+  must(
+    all(foot(root), "button").find((b) => attribute(b, "data-variant") === "primary"),
+    "primary button",
+  );
 
-export const steps = (root: FakeNode) => {
-  const row = stepper(root);
-  return row ? all(row, "li") : withPart(root, "setup-step");
-};
+const railList = (root: FakeNode) => all(must(withPart(root, "setup-rail")[0], "step rail"), "li");
+export const rail = (root: FakeNode) =>
+  railList(root).map((li) => ({
+    step: attribute(li, "data-step"),
+    state: attribute(li, "data-state"),
+    text: li.textContent,
+  }));
+export const railSteps = (root: FakeNode) => railList(root).flatMap((li) => attribute(li, "data-step") ?? []);
 
-export const stepTitles = (root: FakeNode) =>
-  stepper(root)
-    ? steps(root).map(
-        (li) =>
-          descend(li).find((n) => attribute(n, "class") === "setup-stepper-title")?.childNodes[0]
-            ?.textContent,
-      )
-    : steps(root).map((s) => all(s, "h2")[0]?.childNodes[0]?.textContent);
-
-export function step(root: FakeNode, n: number): FakeNode {
-  if (stepper(root)) {
-    const shown = withPart(root, "setup-step").find((s) => attribute(s, "data-step") === String(n));
-    if (!shown) throw new Error(`step ${n} is not on screen`);
-    return shown;
-  }
-  const found = steps(root)[n - 1];
-  if (!found) throw new Error(`no step ${n}`);
-  return found;
+export async function goRail(root: FakeNode, step: string) {
+  const item = must(
+    railList(root).find((li) => attribute(li, "data-step") === step),
+    `rail item ${step}`,
+  );
+  await press(must(all(item, "button")[0], `button of rail item ${step}`));
 }
-
-export const openStep = (root: FakeNode) => {
-  const at = steps(root).findIndex((s) => attribute(s, "data-state") === "open");
-  return at < 0 ? undefined : at + 1;
-};
-
-export async function goTo(root: FakeNode, n: number) {
-  const row = stepper(root);
-  if (row) {
-    const item = all(row, "li")[n - 1];
-    await press(must(item && all(item, "button")[0], `step ${n} in the row of steps`));
-  } else await press(buttonIn(step(root, n), "Open"));
-}
-
-export const heading = (root: FakeNode, n: number) => {
-  const h = all(step(root, n), "h2")[0];
-  if (!h) throw new Error(`no heading in step ${n}`);
-  return h;
-};
 
 export const buttons = (root: FakeNode) => all(root, "button");
 
@@ -343,11 +350,11 @@ export async function tick(input: FakeNode, checked: boolean) {
   await flush();
 }
 
-export const kindRows = (root: FakeNode) => withPart(root, "setup-pick");
-export const kindName = (row: FakeNode) => all(row, "strong")[0]?.textContent;
-export function kindRow(root: FakeNode, name: string): FakeNode {
-  const row = kindRows(root).find((r) => kindName(r) === name);
-  if (!row) throw new Error(`no kind ${name}`);
+export const pickRows = (root: FakeNode) => withPart(root, "setup-pick");
+export const pickIds = (root: FakeNode) => pickRows(root).map((row) => attribute(row, "data-pick"));
+export function pickRow(root: FakeNode, id: string): FakeNode {
+  const row = pickRows(root).find((r) => attribute(r, "data-pick") === id);
+  if (!row) throw new Error(`no pick ${id}`);
   return row;
 }
-export const box = (row: FakeNode) => all(row, "input")[0];
+export const box = (row: FakeNode) => must(all(row, "input")[0], "checkbox");

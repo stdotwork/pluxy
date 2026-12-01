@@ -152,7 +152,7 @@ func TestPackToolBundlesEveryExtension(t *testing.T) {
 	t.Parallel()
 	manifests := extensionManifests(t)
 	offered := map[string]bool{}
-	for _, id := range []string{"pluxy/codex", "pluxy/claude", "pluxy/openai-compatible", "pluxy/gemini", "pluxy/xai", "pluxy/kimi", "pluxy/antigravity"} {
+	for _, id := range []string{"pluxy/codex", "pluxy/claude", "pluxy/openai-compatible", "pluxy/gemini", "pluxy/xai", "pluxy/kimi", "pluxy/antigravity", "pluxy/secret-guard"} {
 		offered[id] = true
 	}
 	bin := buildPackTool(t)

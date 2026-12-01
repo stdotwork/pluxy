@@ -9,8 +9,8 @@ test("a tool connected on another page shows as connected when Setup is opened a
   await openPanel(page, core);
   await signIn(page, core);
   await expect(page.getByRole("heading", { level: 1, name: "Set up pluxy" })).toBeVisible();
-  const two = page.locator('[data-part="setup-stepper"] li').nth(1);
-  await expect(two).toHaveAttribute("data-state", "todo");
+  const tools = page.locator('[data-part="setup-rail"] li[data-step="tools"]');
+  await expect(tools).toHaveAttribute("data-state", "todo");
 
   await page.evaluate(() => {
     location.hash = "#/tools";
@@ -34,10 +34,10 @@ test("a tool connected on another page shows as connected when Setup is opened a
     location.hash = "#/setup";
   });
   await expect(page.getByRole("heading", { level: 1, name: "Set up pluxy" })).toBeVisible();
-  await expect(two).toHaveAttribute("data-state", "done");
-  await two.getByRole("button").click();
+  await expect(tools).toHaveAttribute("data-state", "done");
+  await tools.getByRole("button").click();
   const row = page
-    .getByRole("region", { name: "Your coding tool" })
+    .locator('[data-part="setup-step"][data-step="tools"]')
     .locator('[data-part="tool-row"]')
     .filter({ hasText: "Claude Code" });
   await expect(row).toHaveAttribute("data-state", "configured");

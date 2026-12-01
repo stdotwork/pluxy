@@ -541,7 +541,7 @@ function Steps(props: {
   );
 }
 
-function ToolRowItem(props: {
+export function ToolRowItem(props: {
   client: SetupClient;
   unchecked?: boolean;
   action?: ComponentChildren;
@@ -585,7 +585,7 @@ function ToolRowItem(props: {
   );
 }
 
-interface RowNote {
+export interface RowNote {
   tone: "ok" | "danger";
   text: string;
 }
@@ -604,7 +604,7 @@ function disconnectedText(reply: ClientConnection): string {
   return t("disconnected");
 }
 
-function ConnectButtons(props: {
+export function ConnectButtons(props: {
   client: SetupClient;
   model?: string;
   primary?: boolean;
@@ -671,7 +671,7 @@ function ConnectButtons(props: {
   );
 }
 
-function NoteLine(props: { note: RowNote }) {
+export function NoteLine(props: { note: RowNote }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => ref.current?.focus(), [props.note]);
   return (

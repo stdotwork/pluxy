@@ -396,29 +396,32 @@ for (const theme of THEMES) {
       expect(ratio).toBeGreaterThanOrEqual(GRAPHIC);
     });
 
-    test(`the Setup stepper connectors clear 3:1 against the focused ground: ${name}`, async ({ page }) => {
+    test(`the Setup rail marks that say where the person is clear 3:1 against the focused ground: ${name}`, async ({
+      page,
+    }) => {
       await open(page, theme, appearance);
       await page.evaluate(() => {
         const focus = document.createElement("div");
-        focus.id = "stepper-sample";
+        focus.id = "rail-sample";
         focus.className = "focus";
         focus.innerHTML =
-          '<ol class="setup-stepper"><li data-state="done"><button type="button">1</button></li><li data-state="open"><button type="button">2</button></li><li data-state="todo"><button type="button">3</button></li></ol>';
+          '<nav class="setup-rail"><ol><li data-state="done"><button type="button" class="setup-rail-item"><span class="setup-rail-mark"></span>Found</button></li><li data-state="now"><button type="button" class="setup-rail-item"><span class="setup-rail-mark"></span>Install</button></li><li data-state="skipped"><button type="button" class="setup-rail-item"><span class="setup-rail-mark"></span>Accounts</button></li></ol></nav>';
         document.querySelector("main")?.prepend(focus);
       });
       const results = await page.evaluate(`(() => {
         ${rgbScript()}
-        const focus = document.querySelector("#stepper-sample");
+        const focus = document.querySelector("#rail-sample");
         const ground = bgOf(focus);
         const out = [];
-        for (const li of focus.querySelectorAll(".setup-stepper > li:not(:last-child)")) {
-          const line = over(rgb(getComputedStyle(li, "::after").backgroundColor), ground);
-          out.push({ state: li.dataset.state, ratio: ratio(line, ground) });
+        for (const li of focus.querySelectorAll(".setup-rail li")) {
+          const mark = getComputedStyle(li.querySelector(".setup-rail-mark"));
+          const paint = li.dataset.state === "done" ? mark.backgroundColor : mark.borderTopColor;
+          out.push({ state: li.dataset.state, ratio: ratio(over(rgb(paint), ground), ground) });
         }
         return out;
       })()`);
       const list = results as { state: string; ratio: number }[];
-      expect(list).toHaveLength(2);
+      expect(list.map((r) => r.state)).toEqual(["done", "now", "skipped"]);
       const low = list.filter((r) => r.ratio < GRAPHIC).map((r) => `${r.state}: ${r.ratio.toFixed(2)}:1`);
       expect(low).toEqual([]);
     });

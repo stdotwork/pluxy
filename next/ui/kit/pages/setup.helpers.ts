@@ -5,6 +5,7 @@ import type {
   Setup,
   SetupApplyResult,
   SetupClient,
+  SetupImport,
   SetupPick,
   SetupSignIn,
 } from "../api";
@@ -13,7 +14,7 @@ import { accountCondition } from "../parts";
 
 export type Choices = Record<string, boolean>;
 
-export type Results = Record<string, { status: "done" | "error"; error?: string }>;
+export type Results = Record<string, { status: "done" | "error" | "unverified"; error?: string }>;
 
 export const MAIN_KINDS: readonly { id: string; title: string; phrase?: string; account?: string }[] = [
   { id: "pluxy/claude", title: "Claude" },
@@ -86,8 +87,9 @@ export async function start(
   api: Pick<Api, "applySetup">,
   ids: string[],
   results: Results,
+  allowUnverified = false,
 ): Promise<{ reply: Reply<{ results: SetupApplyResult[] }>; results: Results }> {
-  const reply = await api.applySetup(ids);
+  const reply = await api.applySetup(ids, allowUnverified);
   return { reply, results: reply.body ? withResults(results, reply.body.results) : results };
 }
 
@@ -215,4 +217,96 @@ export function onThisMachine(address?: string): boolean {
   } catch {
     return true;
   }
+}
+
+export type StepId = "found" | "switch" | "install" | "accounts" | "tools" | "done";
+
+export type SkippableStep = Exclude<StepId, "found" | "done">;
+
+export interface SetupFacts {
+  setup: Setup;
+  accounts: Account[];
+  running?: ReadonlySet<string>;
+  results: Results;
+  packages?: Package[];
+  tools: SetupClient[];
+}
+
+export function cpaFound(setup: Setup): SetupImport | undefined {
+  const found = setup.found.imports;
+  return found.find((i) => i.switched) ?? found.find((i) => i.running) ?? found[0];
+}
+
+export function stepsFor(setup: Setup): StepId[] {
+  const steps: StepId[] = ["found"];
+  if (cpaFound(setup)) steps.push("switch");
+  steps.push("install", "accounts", "tools", "done");
+  return steps;
+}
+
+export function isSkippable(step: StepId): step is SkippableStep {
+  return step !== "found" && step !== "done";
+}
+
+export function stepDone(step: StepId, facts: SetupFacts): boolean {
+  switch (step) {
+    case "found":
+      return facts.setup.scanned_at !== undefined;
+    case "switch": {
+      const cpa = cpaFound(facts.setup);
+      return !!cpa && (cpa.switched !== undefined || cpa.last_import !== undefined);
+    }
+    case "install":
+      return hasProvider(facts.setup, facts.results, facts.packages);
+    case "accounts":
+      return facts.accounts.some((a) => canServe(a, facts.running));
+    case "tools":
+      return facts.tools.length > 0;
+    case "done":
+      return !facts.setup.first_run;
+    default: {
+      const never: never = step;
+      return never;
+    }
+  }
+}
+
+export function stepSkipped(step: StepId, setup: Setup): boolean {
+  return isSkippable(step) && (setup.skipped ?? []).includes(step);
+}
+
+export function resumeStep(facts: SetupFacts): StepId {
+  const steps = stepsFor(facts.setup).filter((s) => s !== "found" && s !== "done");
+  const touched = steps.some((s) => stepDone(s, facts) || stepSkipped(s, facts.setup));
+  if (!touched) return "found";
+  const open = steps.find((s) => !stepDone(s, facts) && !stepSkipped(s, facts.setup));
+  if (open) return open;
+  if (facts.setup.first_run) return "done";
+  return steps.find((s) => !stepDone(s, facts)) ?? "found";
+}
+
+const INSTALL_ORDER = [
+  "pluxy/claude",
+  "pluxy/codex",
+  "pluxy/gemini",
+  "pluxy/openai-compatible",
+  "pluxy/xai",
+  "pluxy/antigravity",
+];
+
+export function installOrder(setup: Setup): { main: SetupPick[]; more: SetupPick[]; extras: SetupPick[] } {
+  const offered = setup.picks.filter((p) => p.kind !== "client");
+  const providers = offered.filter((p) => p.kind === "provider");
+  const rank = (p: SetupPick) => {
+    const at = INSTALL_ORDER.indexOf(p.id);
+    return at < 0 ? INSTALL_ORDER.length : at;
+  };
+  const found = providers.filter((p) => p.installed || p.suggested).sort((a, b) => rank(a) - rank(b));
+  const ranked = INSTALL_ORDER.flatMap((id) => providers.filter((p) => p.id === id && !found.includes(p)));
+  const main = [...found, ...ranked];
+  return {
+    main,
+    more: providers.filter((p) => !main.includes(p)),
+    extras: offered.filter((p) => p.kind !== "provider"),
+  };
 }
