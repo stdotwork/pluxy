@@ -4,7 +4,7 @@ import type { Setup } from "../api/setup";
 import type { UsageSummary } from "../api/usage";
 import type { UsageEvent } from "../api/usageEvents";
 import { Button, clockText, Empty, LinkButton, SegmentedControl } from "../base";
-import { offlineSuggestions, SUGGESTIONS_SHOWN, type Suggestion } from "../extensions/slots";
+import { Slot } from "../extensions/slot";
 import type { Reply } from "../host";
 import { Icon } from "../icons";
 import {
@@ -70,16 +70,12 @@ const t = strings("home", {
   noReason: "no reason given",
   openConfig: "Open the settings file",
   addTitle: "Add to Home",
-  addHide: "Hide suggestions",
-  getIt: "Install",
-  findIt: "Find in Extensions",
-  fromExtension: "Extension",
+  extensionsTitle: "From extensions",
 });
 
 export const HOME_POLL_MS = 60_000;
 export const FAILED_READ = 200;
 const VIEW_PREF = "home-view";
-const SUGGEST_PREF = "home-suggestions";
 const NEEDS_SHOWN = 3;
 
 interface Round {
@@ -199,8 +195,6 @@ function usePref<V extends string>(
   };
   return [value, set];
 }
-
-const isShown = (v: unknown): v is "shown" | "hidden" => v === "shown" || v === "hidden";
 
 function Freshness(props: { at?: number }) {
   const now = useNow();
@@ -324,45 +318,6 @@ function NeedsYou(props: {
           {t("needsMore", { count: more })}
         </a>
       )}
-    </section>
-  );
-}
-
-function SuggestionCard(props: { item: Suggestion }) {
-  const { item } = props;
-  return (
-    <li class="home-suggest" data-part="home-suggestion" data-shape={item.shape}>
-      <span class="home-suggest-kind">{t("fromExtension")}</span>
-      <span class="home-suggest-title">{item.title}</span>
-      <span class="home-suggest-line">{item.line}</span>
-      <LinkButton
-        href={item.package ? `#/extensions?install=${encodeURIComponent(item.package)}` : "#/extensions"}
-        variant="ghost"
-        size="small"
-      >
-        {item.package ? t("getIt") : t("findIt")}
-      </LinkButton>
-    </li>
-  );
-}
-
-function HomeCards() {
-  const [shown, setShown] = usePref(SUGGEST_PREF, isShown, "shown");
-  const suggestions = offlineSuggestions("home.card").slice(0, SUGGESTIONS_SHOWN);
-  if (shown === "hidden" || suggestions.length === 0) return null;
-  return (
-    <section class="home-slot" data-part="home-slot" data-slot="home.card" aria-label={t("addTitle")}>
-      <header class="home-section-head">
-        <h2 class="home-section-title">{t("addTitle")}</h2>
-        <button type="button" class="home-hide" onClick={() => setShown("hidden")}>
-          {t("addHide")}
-        </button>
-      </header>
-      <ul class="home-suggests">
-        {suggestions.map((s) => (
-          <SuggestionCard key={s.id} item={s} />
-        ))}
-      </ul>
     </section>
   );
 }
@@ -567,6 +522,7 @@ export function HomePage() {
           </header>
           <QuotaGlance view={view} providers={providers} now={now} requests={requests} />
         </section>
+        <Slot slot="home.card" title={t("extensionsTitle")} offerTitle={t("addTitle")} />
         <Activity
           week={record}
           weekFailed={week.phase === "failed" && !record ? week.error : undefined}
@@ -577,7 +533,6 @@ export function HomePage() {
           clients={setup?.found.clients}
           onRetry={run}
         />
-        <HomeCards />
       </div>
     </>
   );
