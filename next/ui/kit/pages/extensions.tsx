@@ -1,6 +1,7 @@
 import { useState } from "preact/hooks";
 import type { Package, Registry, Status } from "../api";
 import { SettingsForm } from "../extensions/settings";
+import { Slot } from "../extensions/slot";
 import { Phases, providerName, StatePane } from "../parts";
 import { useAccountLabels, usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
@@ -25,6 +26,7 @@ import {
 import { SettingGroup, SettingsColumn } from "./settingGroup";
 
 const t = strings("extensions", {
+  itsPieces: "What it shows",
   title: "Extensions",
   tip: "The programs that connect pluxy to each provider",
   intro:
@@ -124,6 +126,15 @@ function PackageDetail(props: { p: Package; status?: Status; onClose: () => void
       />
       <Copies id={p.id} status={props.status} />
       <p class="muted">{t("trust")}</p>
+      {p.state !== "disabled" && (
+        <Slot
+          slot="extension.detail"
+          context={{ package: p.id }}
+          title={t("itsPieces")}
+          layout="stack"
+          suggest={false}
+        />
+      )}
       {p.state !== "disabled" && <SettingsForm id={p.id} />}
       <div class="ext-actions">
         <div class="ext-action">

@@ -11,6 +11,7 @@ import {
 } from "../api";
 import type { UsageSummary } from "../api/usage";
 import type { UsageEventsReply } from "../api/usageEvents";
+import { Slot } from "../extensions/slot";
 import type { Reply } from "../host";
 import { Icon } from "../icons";
 import { LoginFlow } from "../loginFlow";
@@ -53,6 +54,7 @@ import { ConfigDialog } from "./configDialog";
 import { configAddress } from "./configSource.helpers";
 
 const t = strings("account", {
+  fromExtensions: "From extensions",
   title: "Account",
   loading: "Loading accounts…",
   failed: "Could not read the accounts.",
@@ -418,6 +420,7 @@ function Loaded(props: {
             )}
           </>
         )}
+        <Slot slot="account.detail" context={{ account: a.id }} title={t("fromExtensions")} />
         <ChangeIt account={a} c={c} name={props.name} ids={ids} reload={reload} onSaved={setNotice} />
       </div>
     </article>

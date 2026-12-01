@@ -1,5 +1,6 @@
 import type { ClientKey } from "../api/config";
 import type { UsageEvent } from "../api/usageEvents";
+import { Slot } from "../extensions/slot";
 import { accountHref, keyName, providerName, timeTaken } from "../parts";
 import { usePrivacy } from "../privacy";
 import { failureWord } from "../states";
@@ -10,6 +11,7 @@ import { WordChip } from "./activityChips";
 import { NoServeHelp } from "./requestNoServe";
 
 const t = strings("requests.pane", {
+  fromExtensions: "From extensions",
   succeeded: "Succeeded",
   tiles: "The request in figures",
   time: "Time taken",
@@ -221,6 +223,9 @@ export function RequestPane(props: {
             <span class="btn-label">{t("openAccount", { account: name(e.account) })}</span>
           </a>
         </p>
+      )}
+      {e.id && (
+        <Slot slot="request.detail" context={{ request: e.id }} title={t("fromExtensions")} layout="stack" />
       )}
     </Detail>
   );
