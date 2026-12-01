@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
 	"github.com/stdotwork/pluxy/next/internal/extconfig"
@@ -108,6 +109,14 @@ func (m movedSetting) mapped(old map[string]json.RawMessage) (extconfig.Values, 
 		return nil, fmt.Errorf("%s: %w", m.key(), err)
 	}
 	return out, nil
+}
+
+func (m movedSetting) gatheredLength(values extconfig.Values) int {
+	var s string
+	if json.Unmarshal(values[m.gathered], &s) != nil {
+		return 0
+	}
+	return utf8.RuneCountInString(s)
 }
 
 func isJSONNull(raw json.RawMessage) bool {
@@ -255,6 +264,15 @@ func (c *Core) moveSetting(ctx context.Context, m movedSetting, raw json.RawMess
 		log.Printf("config: %s is removed from the config: package %s already has its own %s settings, which stay as they are", m.key(), m.pkg, m.what)
 		return nil
 	}
+	values, err := m.mapped(old)
+	if err != nil {
+		return err
+	}
+	if n := m.gatheredLength(values); n > extconfig.MaxString {
+		c.logMoveOnce(m, hash, "config: %s is kept and not moved: its %s are %d characters as %s, and package %s takes at most %d; shorten them, or set the settings of package %s by hand and remove %s",
+			m.key(), strings.Join(m.gather, " and "), n, m.gathered, m.pkg, extconfig.MaxString, m.pkg, m.key())
+		return errMoveWaits
+	}
 	started, err := c.readyMovedPackage(ctx, m, hash)
 	if err != nil {
 		return err
@@ -271,10 +289,6 @@ func (c *Core) moveSetting(ctx context.Context, m movedSetting, raw json.RawMess
 		}); err != nil {
 			return fmt.Errorf("writing the settings of package %s: %w; %s stays in the config", m.pkg, err, m.key())
 		}
-	}
-	values, err := m.mapped(old)
-	if err != nil {
-		return err
 	}
 	if isYAML {
 		merged, err := c.mergeMovedSettings(m, stored.Values, values)
