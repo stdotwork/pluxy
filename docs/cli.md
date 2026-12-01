@@ -621,6 +621,20 @@ Keep a package at its version: core never offers it an update and never installs
 
 Let a pinned package be offered updates again.
 
+### `pluxy ext settings <package> [name=value]...`
+
+Show or change the settings a package's manifest declares ([`GET` and `PATCH /extensions/{id}/config`](management-api.md#core); the web panel's form for them). Core must run the package; one that does not, or has no settings, exits 5.
+
+With no `name=value`, it prints a table of each setting's `NAME`, `TYPE`, `VALUE` and `ABOUT` (its title and description, and `(required)`). The value of a write-only setting (a key or a token) is never shown: the table says `(set)` or `(not set)`. With `--json` it prints core's reply: the schema, the `values` and, for write-only settings, only the names in `set`.
+
+With `name=value` pairs it changes those settings, all or none, and prints the table afterwards. A value is read by the setting's type: text for a string, a whole number for an integer, a number, `true` or `false` for a boolean. `name=` with nothing after the `=` clears the setting, so it falls back to its default, if it has one. A name given twice, or a word without `=`, exits 2 and sends nothing. A name the package does not declare, or a value its setting does not take (too large, not in the list of allowed values, not a number), is refused by core with its message and exit 6, and nothing changes.
+
+`name=-` reads that value from standard input, one line for each `-`, in the order given, so a write-only value need not appear in the command line or in the shell history. On a terminal pluxy asks for it and, for a write-only setting, does not show what you type, as `pluxy account add` does. Standard input with no line, an empty line or a line over 1 MiB exits 2. With `--json` on a terminal nothing is asked and it exits 2.
+
+```
+printf '%s\n' "$KEY" | pluxy ext settings pluxy/claude api_key=- timeout=30
+```
+
 ## Extension commands
 
 An installed package that is turned on can add commands. They run in the package's program on
