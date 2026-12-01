@@ -212,6 +212,14 @@ func (s *wsSocket) sendError(e *llm.Error) error {
 	} else if !e.QuotaResetsAt.IsZero() && e.RetryAfterMS > 0 {
 		m["headers"] = map[string]string{"Retry-After": retryAfter(e.RetryAfterMS)}
 	}
+	if e.RefusedBy != "" {
+		h, _ := m["headers"].(map[string]string)
+		if h == nil {
+			h = map[string]string{}
+		}
+		h[refusedByHeader] = e.RefusedBy
+		m["headers"] = h
+	}
 	if e == errClientKey {
 		m["headers"] = map[string]string{"X-Should-Retry": "false"}
 	}

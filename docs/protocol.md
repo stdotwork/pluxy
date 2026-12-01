@@ -203,8 +203,8 @@ When each phase runs:
 
 | Phase | Mode | When, and what the hook can do |
 | --- | --- | --- |
-| `request` | `transform` | On the client's body, after its key is checked and before core parses it, at every place a body enters core: a model request, an endpoint request, and each turn of a Responses WebSocket. The hook gets the body as the client sent it and may answer `replace` with a new body in the same format; core then parses that body, so the native request an extension receives is the edited one. Runs after the package's [rules](#rules). |
-| `request` | `gate` | After core parses the request, before routing: `continue` or `refuse`. A refusal goes to the client with the hook's status (400 to 599) and message. |
+| `request` | `transform` | On the client's body, after its key is checked and before core parses it, at every place a body enters core: a model request, an endpoint request, and each turn of a Responses WebSocket. The hook gets the body as the client sent it and may answer `replace` with a new body in the same format; core then parses that body, so the native request an extension receives is the edited one. An upload (`multipart/form-data`) comes in its JSON form, as [rules](#rules) see it, and a replacement is in that form too. Runs after the package's rules. |
+| `request` | `gate` | After core parses the request, before routing, for model requests, token counts, provider endpoints and each Responses WebSocket turn: `continue` or `refuse`. A refusal goes to the client with the hook's status (400 to 599) and message. |
 | `request` | `observe` | After core parses the request: core sends the call and does not wait. |
 | `attempt` | `gate` | Before each attempt on an account: `refuse` skips that account, and core tries the next one the route allows. |
 | `attempt` | `transform` | Before each attempt: `continue` with `headers` sets upstream headers on this attempt, as an account's [headers](#headers) do; an empty value removes the header. Core refuses names that carry credentials and the names an account's headers may not set. |
@@ -223,7 +223,8 @@ refusal. When a hook fails 5 times within a minute, core stops calling it for
 the program is busy, not that the hook is wrong); then one call is made as a trial, which ends the
 pause if it succeeds. Observe hooks and reply calls wait for no one: core runs at most 256 at once
 for the package and drops the rest, counting them. Every refusal from a hook names the package in
-the reply header `X-Pluxy-Refused-By`.
+the reply header `X-Pluxy-Refused-By`; on a Responses WebSocket, whose headers were sent when it
+opened, the `error` event's `headers` carry it.
 
 A program whose package declares hooks keeps running while the package is enabled (it is not
 stopped for having no calls), and must serve them: core refuses to load a package whose program's
@@ -1803,7 +1804,7 @@ The program answers with one frame, followed by a raw frame when `body_bytes` is
 
 | Field | Meaning |
 | --- | --- |
-| `action` | `continue` for a hook that lets the request on unchanged (every observe hook answers it); `replace`, from a request transform, with the new body; `refuse`, from a gate. |
+| `action` | `continue` for a hook that lets the request on unchanged (every observe hook answers it, with nothing else); `replace`, from a request transform, with the new body; `refuse`, from a gate, with no body or headers. |
 | `status`, `code`, `message` | A refusal's: a status from 400 to 599, the program's own error code (optional), and a message for the client of 1 to 1000 characters. |
 | `headers` | From an attempt transform, with `continue`: upstream headers for this attempt by name, where an empty value removes the header. |
 | `body_bytes` | With `replace`: the length of the new body, which follows as one raw frame. It must not be empty. |

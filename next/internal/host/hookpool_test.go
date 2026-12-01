@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -635,5 +636,44 @@ func TestStartAcceptsAProgramWithoutHooksWhenNoneAreDeclared(t *testing.T) {
 	defer ext.Stop()
 	if ext.hooks != nil {
 		t.Error("a program with no hooks got a hook pool")
+	}
+}
+
+func TestManagedHookCallDoesNotWaitForTheProgramToRestart(t *testing.T) {
+	dir := hooksPackage(t, "hooks-sdk")
+	var slow atomic.Bool
+	policy := DefaultPolicy()
+	policy.RestartBackoff = 50 * time.Millisecond
+	g, err := Prepare(filepath.Join(dir, ManifestFile), 1, policy, Options{Log: io.Discard, StartTimeout: 5 * time.Second,
+		beforeProgramStart: func() {
+			if slow.Load() {
+				time.Sleep(3 * time.Second)
+			}
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(g.Stop)
+	if _, _, e := g.Hook(context.Background(), time.Second, hookCall("x"), nil); e != nil {
+		t.Fatalf("a call on a running program: %v", e)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "pid"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, _ := strconv.Atoi(string(raw))
+	slow.Store(true)
+	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	poll(t, "core to see the program exit", func() bool { return g.State() == StateCrashed })
+	time.Sleep(100 * time.Millisecond)
+	start := time.Now()
+	_, _, e := g.Hook(context.Background(), 100*time.Millisecond, hookCall("x"), nil)
+	if e == nil {
+		t.Fatal("a call while the program is down succeeded")
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("the call waited %v for the program to restart, want an answer within its 100ms budget", took)
 	}
 }

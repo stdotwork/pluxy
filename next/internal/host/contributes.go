@@ -112,11 +112,11 @@ func (m *Manifest) validateV2() error {
 	if err := m.contributes.validate(); err != nil {
 		return err
 	}
+	if len(m.contributes.Hooks) > 0 && (len(m.Programs) == 0 || len(m.Protocol) == 0) {
+		return errors.New("contributes.hooks needs a program to run the hooks: declare programs and protocol")
+	}
 	if m.Runs() {
 		return nil
-	}
-	if len(m.contributes.Hooks) > 0 {
-		return errors.New("contributes.hooks needs a program to run the hooks: declare programs and protocol")
 	}
 	if len(m.contributes.Themes) == 0 && len(m.contributes.Rules) == 0 {
 		return errors.New("a package with no programs must contribute something: contributes lists nothing")

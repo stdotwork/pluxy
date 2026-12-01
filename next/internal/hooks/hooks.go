@@ -50,7 +50,8 @@ var Fields = []string{FieldSystem, FieldMessages, FieldLast, FieldTools, FieldTo
 var Formats = []string{llm.FormatOpenAIChat, llm.FormatOpenAIResponses, llm.FormatAnthropicMessages, llm.FormatGeminiGenerate,
 	llm.FormatOpenAIResponsesCompact, llm.FormatGeminiInteractions, llm.FormatOpenAIEmbeddings, llm.FormatGeminiEmbedContent,
 	llm.FormatGeminiBatchEmbedContents, llm.FormatOpenAIResponsesInputTokens, llm.FormatOpenAIImagesGenerations,
-	llm.FormatOpenAIImagesEdits, llm.FormatOpenAIAudioSpeech, llm.FormatCodexAlphaSearch}
+	llm.FormatOpenAIImagesEdits, llm.FormatOpenAIAudioSpeech, llm.FormatOpenAIAudioTranscriptions, llm.FormatOpenAIAudioTranslations,
+	llm.FormatCodexAlphaSearch}
 
 type Decl struct {
 	ID       string   `json:"id"`
@@ -297,11 +298,6 @@ func (p *Package) call(ctx context.Context, h *Hook, call protocol.HookCall, bod
 		return outcome{reason: err.Error()}
 	}
 	h.lat.add(time.Since(start))
-	if h.decl.Mode == protocol.HookObserve {
-		h.breaker.Succeed()
-		h.stats.passed.Add(1)
-		return outcome{res: res, ok: true}
-	}
 	if why := p.invalid(h, res, out); why != "" {
 		h.stats.errors.Add(1)
 		h.breaker.Fail(p.now())
@@ -324,6 +320,9 @@ func (p *Package) call(ctx context.Context, h *Hook, call protocol.HookCall, bod
 
 func (p *Package) invalid(h *Hook, res protocol.HookResult, body []byte) string {
 	transformsBody := h.decl.Phase == protocol.HookPhaseRequest && h.decl.Mode == protocol.HookTransform
+	if h.decl.Mode == protocol.HookObserve && (res.Action != protocol.HookContinue || len(res.Headers) > 0) {
+		return fmt.Sprintf("an observe hook answers continue with nothing else, and it answered %q", res.Action)
+	}
 	switch res.Action {
 	case protocol.HookContinue:
 		if len(body) > 0 {
@@ -349,6 +348,9 @@ func (p *Package) invalid(h *Hook, res protocol.HookResult, body []byte) string 
 		if h.decl.Mode != protocol.HookGate {
 			return "only a gate may answer refuse"
 		}
+		if len(body) > 0 || len(res.Headers) > 0 {
+			return "it answered refuse with a body or headers"
+		}
 		if res.Status < 400 || res.Status > 599 {
 			return fmt.Sprintf("its refusal has status %d, not 400 to 599", res.Status)
 		}
@@ -363,7 +365,13 @@ func (p *Package) invalid(h *Hook, res protocol.HookResult, body []byte) string 
 
 func checkHeaders(h map[string]string) string {
 	set := map[string]string{}
+	seen := map[string]bool{}
 	for k, v := range h {
+		name := http.CanonicalHeaderKey(k)
+		if seen[name] {
+			return fmt.Sprintf("it named header %s twice, and names that differ only in letter case are the same header", name)
+		}
+		seen[name] = true
 		if upheader.Secret(k) {
 			return fmt.Sprintf("it set header %s, which carries credentials", k)
 		}

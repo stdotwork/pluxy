@@ -185,3 +185,11 @@ func TestReadsRequestsFollowsFieldsReplyAndTransform(t *testing.T) {
 		}
 	}
 }
+
+func TestEveryClientEndpointFormatCanBeNamedByARequestTransform(t *testing.T) {
+	for _, f := range []string{llm.FormatOpenAIAudioTranscriptions, llm.FormatOpenAIAudioTranslations, llm.FormatOpenAIImagesEdits, llm.FormatOpenAIAudioSpeech} {
+		if err := Check([]Decl{{ID: "x", Phase: "request", Mode: "transform", Formats: []string{f}}}); err != nil {
+			t.Errorf("format %s: %v", f, err)
+		}
+	}
+}

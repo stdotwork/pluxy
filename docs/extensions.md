@@ -309,11 +309,11 @@ func main() {
 }
 ```
 
-Build it next to the manifest, install the folder, and look at it:
+In the package folder, build the program next to the manifest, install the folder, and look at it:
 
 ```bash
 go build -o prod-stop .
-pluxy ext install ./prod-stop
+pluxy ext install .
 pluxy status
 ```
 

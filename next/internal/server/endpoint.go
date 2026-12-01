@@ -256,6 +256,12 @@ func serveEndpointWithModel(w http.ResponseWriter, r *http.Request, g *Generatio
 	req := llm.Request{Model: model, Stream: string(fields["stream"]) == "true", Native: &llm.Native{Format: ep.format, Body: body}}
 	takeThinkingSuffix(&req)
 	clientFormat{headers: ep.headers}.nativeHeaders(r, &req)
+	if g.Contributions != nil {
+		if e := g.requestPhase(r.Context(), r, contrib.EntryEndpoint, ep.format, &req); e != nil {
+			f.writeError(w, e)
+			return
+		}
+	}
 
 	r, t := requestTrace(r)
 	m := g.newMeter(r, arrived, req, clientToken(r, ep.googleKeys))

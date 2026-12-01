@@ -123,6 +123,8 @@ func TestGateInvalidAnswerCountsAsAnError(t *testing.T) {
 		{"continue with a body", protocol.HookResult{Action: protocol.HookContinue}, []byte("x")},
 		{"continue with headers", protocol.HookResult{Action: protocol.HookContinue, Headers: map[string]string{"X-A": "b"}}, nil},
 		{"replace from a gate", protocol.HookResult{Action: protocol.HookReplace}, []byte("x")},
+		{"refuse with a body", refusal(403, "c", "m"), []byte("x")},
+		{"refuse with headers", protocol.HookResult{Action: protocol.HookRefuse, Status: 403, Message: "m", Headers: map[string]string{"X-A": "b"}}, nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name+"/pass", func(t *testing.T) {
@@ -375,5 +377,20 @@ func TestObserveCallOutlivesTheRequestThatStartedIt(t *testing.T) {
 	eventually(t, "the call to end", func() bool { return statusOf(p, "watch").Passed == 1 })
 	if st := statusOf(p, "watch"); st.Errors != 0 {
 		t.Errorf("status %+v: the call saw the request's cancel", st)
+	}
+}
+
+func TestObserveHookAnswersThatAreNotContinueCountAsErrorsAndOpenTheBreaker(t *testing.T) {
+	fc := &fakeCaller{}
+	fc.answer(refusal(403, "c", "m"), nil)
+	p, _ := newPackage(t, fc, requestObserve())
+	for range 5 {
+		if e := runRequest(t, context.Background(), p, simpleRequest()); e != nil {
+			t.Fatalf("an observe hook refused the request: %+v", e)
+		}
+	}
+	eventually(t, "five invalid answers to be counted", func() bool { return statusOf(p, "watch").Errors == 5 })
+	if st := statusOf(p, "watch"); st.Passed != 0 || st.Breaker != BreakerOpen {
+		t.Errorf("status %+v, want 5 errors, no passes and the breaker open", st)
 	}
 }
