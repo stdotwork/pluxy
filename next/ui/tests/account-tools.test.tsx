@@ -609,3 +609,66 @@ test("initial load shows only the final-shape skeleton after the delay, without 
     ),
   ).toHaveLength(0);
 });
+
+const parts = (root: FakeNode, part: string): FakeNode[] => {
+  const found: FakeNode[] = [];
+  const walk = (node: FakeNode) => {
+    if (node.attributes.find((x) => x.name === "data-part")?.value === part) found.push(node);
+    for (const child of node.childNodes) walk(child);
+  };
+  walk(root);
+  return found;
+};
+
+test("a quota-only account's page shows the chip, and its switch sends quota_only both ways", async () => {
+  const page = await open(account({ quota_only: true }));
+  await painted();
+  expect(page.text()).toContain("Quota only");
+  expect(page.text()).toContain("pluxy shows its quota and sends it no requests.");
+  const [use] = parts(page.root, "account-use");
+  if (!use) throw new Error("no quota switch");
+  const [requests, quota] = all(use, "input");
+  if (!requests || !quota) throw new Error("the switch has no two choices");
+  expect(requests.parentNode?.textContent).toBe("Use for requests");
+  expect(quota.parentNode?.textContent).toBe("Only show its quota");
+  expect(quota.checked).toBe(true);
+  await act(async () => {
+    requests.dispatchEvent(new Event("change"));
+  });
+  await settle();
+  expect(page.changes()).toEqual([{ method: "PATCH", path: "/accounts/acc-1", body: { quota_only: false } }]);
+});
+
+test("an account that takes requests can be switched to only show its quota, and has no chip", async () => {
+  const page = await open(account());
+  await painted();
+  expect(page.text()).not.toContain("Quota only");
+  const [use] = parts(page.root, "account-use");
+  const quota = use && all(use, "input")[1];
+  if (!quota) throw new Error("no Only show its quota choice");
+  await act(async () => {
+    quota.dispatchEvent(new Event("change"));
+  });
+  await settle();
+  expect(page.changes()).toEqual([{ method: "PATCH", path: "/accounts/acc-1", body: { quota_only: true } }]);
+});
+
+test("a quota reader's account shows the chip and no switch, and one set in the settings file has no switch", async () => {
+  const reader = await open(account({ quota_only: true }), undefined, {
+    reply: (c) =>
+      c.method === "GET" && c.path === "/packages"
+        ? { status: 200, body: { packages: [{ id: "pluxy/claude", kinds: ["quota_reader"] }] } }
+        : undefined,
+  });
+  await painted();
+  expect(reader.text()).toContain("Quota only");
+  expect(reader.text()).toContain(
+    "Claude only reads quota, so pluxy shows this account's quota and sends it no requests.",
+  );
+  expect(parts(reader.root, "account-use").flatMap((n) => all(n, "input"))).toHaveLength(0);
+  restoreDom();
+  const fromFile = await open(account({ source: "config", quota_only: true }));
+  await painted();
+  expect(fromFile.text()).toContain("Quota only");
+  expect(parts(fromFile.root, "account-use")).toHaveLength(0);
+});

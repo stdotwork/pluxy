@@ -10,6 +10,7 @@ import {
   windowName,
 } from "./account";
 import type { Windows } from "./hooks";
+import { isQuotaOnly } from "./quotaOnly";
 
 export interface PoolSegment {
   id: string;
@@ -60,10 +61,12 @@ export function poolOf(
   now = Date.now(),
   statusFailed = false,
 ): Pool {
-  const members = accounts.map((a) => {
-    const c = accountCondition(a, running, now);
-    return { a, c, unchecked: statusFailed && conditionUnchecked(a, c, running) };
-  });
+  const members = accounts
+    .filter((a) => !isQuotaOnly(a))
+    .map((a) => {
+      const c = accountCondition(a, running, now);
+      return { a, c, unchecked: statusFailed && conditionUnchecked(a, c, running) };
+    });
   const serving = members.filter((m) => m.c.group === "serving" && !m.unchecked).map((m) => m.a);
   const uncheckedCount = members.filter((m) => m.unchecked).length;
   const seconds = poolWindow(serving, windows);
