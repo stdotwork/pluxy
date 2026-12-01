@@ -231,6 +231,7 @@ type Account struct {
 	UpdatedAt       *time.Time         `json:"updated_at,omitempty"`
 	Priority        int                `json:"priority,omitempty"`
 	Weight          *int               `json:"weight,omitempty"`
+	QuotaOnly       bool               `json:"quota_only,omitempty"`
 	DisableCooling  *bool              `json:"disable_cooling,omitempty"`
 	MaxConcurrency  int                `json:"max_concurrency,omitempty"`
 	RequestRetry    *int               `json:"request_retry,omitempty"`
