@@ -509,6 +509,10 @@ func (s *Staged) Commit() (Installed, error) {
 	final := s.Installed.rel()
 	if _, err := root.Lstat(final); err == nil {
 		aside := filepath.Join(filepath.Dir(staged), "replaced")
+		if err := writeJournal(root, filepath.Dir(staged), journal{ID: s.ID, Version: s.Version, Aside: aside}); err != nil {
+			s.Discard()
+			return Installed{}, fmt.Errorf("recording the install of %s %s before setting aside the installed copy: %w", s.ID, s.Version, err)
+		}
 		if err := root.Rename(final, aside); err != nil {
 			s.Discard()
 			return Installed{}, fmt.Errorf("setting aside the installed copy of %s %s: %w", s.ID, s.Version, err)
