@@ -91,7 +91,7 @@ func TestPackageChangedFollowsInstallEnableDisableUpgradeAndRemoval(t *testing.T
 			install(next, true)
 		}, management.PackageChanged{ID: "acme/themes", Version: "1.1.0", OldState: "active", State: "active"}},
 		{func() {
-			if err := c.RemovePackage("acme/themes"); err != nil {
+			if err := c.RemovePackage("acme/themes", false); err != nil {
 				t.Fatal(err)
 			}
 		}, management.PackageChanged{ID: "acme/themes", Version: "1.1.0", OldState: "active", State: management.PackageNotInstalled}},

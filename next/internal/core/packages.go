@@ -317,12 +317,15 @@ func (c *Core) setEnabled(id string, enabled bool) (PackageView, error) {
 	return v, nil
 }
 
-func (c *Core) RemovePackage(id string) error {
+func (c *Core) RemovePackage(id string, onlyTrial bool) error {
 	c.pkgOps.Lock()
 	defer c.pkgOps.Unlock()
 	p, ok := c.cur.Load().pkgs[id]
 	if !ok {
 		return fmt.Errorf("%w: package %s is not installed", packages.ErrNotFound, id)
+	}
+	if onlyTrial && !p.Trial {
+		return fmt.Errorf("%w: package %s is no longer on trial, so it stays installed", packages.ErrConflict, id)
 	}
 	c.reloading.Lock()
 	err := c.transact(true, "removing "+id, func(st packages.State) { delete(st, id) }, nil, nil)

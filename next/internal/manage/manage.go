@@ -24,7 +24,7 @@ type Core interface {
 	InstallUpload(ctx context.Context, body io.Reader, req management.InstallRequest) (management.Package, error)
 	SetEnabled(id string, enabled bool) (management.Package, error)
 	Keep(id string) (management.Package, error)
-	RemovePackage(id string) error
+	RemovePackage(id string, onlyTrial bool) error
 	ServedModels(ctx context.Context) []route.ServedModel
 	RefreshModels(ctx context.Context, account string) (management.RefreshModelsReply, bool)
 	Events() *events.Bus
@@ -92,7 +92,7 @@ func Register(m *server.Management, c Core) {
 		WritePackage(w, v, err)
 	})
 	m.Handle("DELETE /packages/{publisher}/{name}", func(w http.ResponseWriter, r *http.Request) {
-		if err := c.RemovePackage(PackageID(r)); err != nil {
+		if err := c.RemovePackage(PackageID(r), r.URL.Query().Get("trial") == "true"); err != nil {
 			WritePackage(w, management.Package{}, err)
 			return
 		}

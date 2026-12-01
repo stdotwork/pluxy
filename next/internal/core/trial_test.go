@@ -227,13 +227,13 @@ func TestAnInstallOverATrialReplacesIt(t *testing.T) {
 	if ids := savedIDs(t, pkgDir); strings.Join(ids, ",") != "acme/themes" {
 		t.Fatalf("packages.json lists %v", ids)
 	}
-	if err := c.RemovePackage("acme/themes"); err != nil {
+	if err := c.RemovePackage("acme/themes", false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.Install(context.Background(), folderRequest(folder, true)); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.RemovePackage("acme/themes"); err != nil {
+	if err := c.RemovePackage("acme/themes", false); err != nil {
 		t.Fatalf("removing a trial: %v", err)
 	}
 	waitGone(t, filepath.Join(pkgDir, ".trial", "acme"))
@@ -291,5 +291,31 @@ func TestOnlyATrialsLogLinesBecomeEvents(t *testing.T) {
 	case ev := <-other.Events():
 		t.Fatalf("a subscriber to another package got %s", ev.Data)
 	case <-time.After(300 * time.Millisecond):
+	}
+}
+
+func TestRemovingOnlyATrialLeavesAKeptPackage(t *testing.T) {
+	c := trialCore(t, t.TempDir())
+	folder := themeFolder(t)
+	if _, err := c.Install(context.Background(), folderRequest(folder, true)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Keep("acme/themes"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RemovePackage("acme/themes", true); !errors.Is(err, packages.ErrConflict) {
+		t.Fatalf("removing only a trial after it was kept: %v, want a conflict", err)
+	}
+	if _, ok := c.cur.Load().pkgs["acme/themes"]; !ok {
+		t.Fatal("the kept package was removed")
+	}
+	if err := c.RemovePackage("acme/themes", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Install(context.Background(), folderRequest(folder, true)); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RemovePackage("acme/themes", true); err != nil {
+		t.Fatalf("removing only a trial while it is on trial: %v", err)
 	}
 }

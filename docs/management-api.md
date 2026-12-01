@@ -584,7 +584,7 @@ nothing: every package, the bundled ones too, is installed by `POST /packages` o
 | `POST /packages/{id}/enable` | Starts the package and routes to its accounts. 200 with `{"package": {...}}`; 404 when it is not installed; 409 `conflict` when it is revoked; 422 `refused` when it did not start (it stays disabled) |
 | `POST /packages/{id}/keep` | Keeps a package on trial: core copies its files out of the trial folder, saves its record and runs it from there, so it stays installed when core stops ([Trials](#trials)). 200 with `{"package": {...}}`, also for a package that is not on trial, which it leaves as it is; 404 when it is not installed; 422 `refused` when the copy does not start (the trial stays) |
 | `POST /packages/{id}/disable` | Stops routing to it; requests already running on it finish, up to its drain timeout. Its files stay. 200 with the package |
-| `DELETE /packages/{id}` | Disables the package and removes its files once its requests have finished. Its accounts stay. 204 |
+| `DELETE /packages/{id}` | Disables the package and removes its files once its requests have finished. Its accounts stay. 204. With `?trial=true` it removes the package only while it is on trial ([Trials](#trials)), and is 409 `conflict` once it has been kept |
 
 A package's `state` is `disabled`; the running extension's state (`active`, `idle`, `starting`,
 `crashed`, `quarantined`); `active` for an enabled package with no program whose contributions are
