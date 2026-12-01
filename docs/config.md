@@ -244,6 +244,9 @@ and on each reload, it moves it:
   keeps its chat warming.
 - When the package already has its window settings, core removes the key from a JSON config and
   leaves the package's settings as they are.
+- When `extensions` and `accounts` come to more than 4096 characters as `window_choices`, the most
+  a package setting holds, core keeps the key, installs and turns on nothing, and logs that they
+  are too long: shorten them, or set the package's settings by hand and remove the key.
 - A `config.yaml` (CLIProxyAPI's, whose `plugins.configs.lamplighter` core reads as
   `routing.ignition`) is never edited: core writes the values into the package's settings once,
   and on later loads logs that the key is not read.

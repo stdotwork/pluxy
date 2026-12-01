@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -337,5 +338,32 @@ func TestAMovedIgnitionKeepsSettingsChangedAfterItReadThem(t *testing.T) {
 	}
 	if got := mustJSON(t, k.settings(t)); got != `{"start_windows":false}` {
 		t.Fatalf("settings %s", got)
+	}
+}
+
+func TestOldChoicesTooLongForThePackageStayInTheConfig(t *testing.T) {
+	k := newMovingKeeper(t, true, false, nil)
+	accounts := map[string]any{}
+	for i := range 200 {
+		accounts[fmt.Sprintf("an-account-with-a-long-name-%03d", i)] = map[string]any{"enabled": false}
+	}
+	k.writeIgnition(t, map[string]any{"enabled": true, "start_hour": 6, "accounts": accounts})
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	k.c.moveSettings(context.Background())
+	k.c.moveSettings(context.Background())
+	if _, left := k.ignition(t); !left {
+		t.Fatal("routing.ignition was removed from the config")
+	}
+	if got := k.settings(t); len(got) != 0 {
+		t.Fatalf("settings %s; want none written", mustJSON(t, got))
+	}
+	if k.c.cur.Load().pkgs[k.pkg].Enabled {
+		t.Fatal("the move turned the package on")
+	}
+	const want = "config: routing.ignition is kept and not moved: its extensions and accounts are"
+	if n := strings.Count(logged.String(), want); n != 1 || !strings.Contains(logged.String(), "shorten them, or set the settings of package pluxy/cache-keeper by hand") {
+		t.Fatalf("logged %d times: %q", n, logged.String())
 	}
 }
