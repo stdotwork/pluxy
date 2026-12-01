@@ -183,7 +183,7 @@ func TestSignedRegistryShowsVerifiedAndRevokesAnInstalledPackage(t *testing.T) {
 		t.Fatalf("ext available after the revocation: %s", r)
 	}
 	r = runCLI(t, env, "ext", "list")
-	if row := lineWith(r.stdout, "acme/themes"); r.code != 0 || !strings.Contains(row, "revoked: ") || !strings.Contains(row, revocationReason) || !regexp.MustCompile(`\sno\s`).MatchString(row) {
+	if row := lineWith(r.stdout, "acme/themes"); r.code != 0 || !strings.Contains(row, "Revoked") || !strings.Contains(row, revocationReason) || !regexp.MustCompile(`\sno\s`).MatchString(row) {
 		t.Fatalf("ext list after the revocation: %s", r)
 	}
 	pkgs = installedPackages(t, base)
