@@ -80,6 +80,7 @@ keys block all of them.
   | 403 | `blocked` | Too many wrong keys came from the caller's address; `Retry-After` says for how long |
   | 404 | `not_found` | No such account, package, chain, key, log, theme, login or request |
   | 409 | `conflict` | The thing changed since it was read, or the change would leave core unusable (the last client key) |
+  | 409 | `logging_off` | `GET /logs` or `DELETE /logs` while logging to file is off |
   | 413 | `invalid_request` | The body is larger than core reads |
   | 413 | `log_too_large` | A log file is larger than 2 MiB and `format=json` was asked for |
   | 422 | `invalid_config` | An extension's settings do not pass the checks its manifest declares, or `GET /config` found the config file does not parse |
@@ -906,9 +907,10 @@ the client error's `pluxy.left_out` names them). They are recorded whatever `rou
 
 ## Logs
 
-`GET /logs` and `DELETE /logs` answer 400 `invalid_request` while logging to file is off
-(`observability.logs.logging-to-file`); the error and request log calls read the logs folder either
-way.
+`GET /logs` and `DELETE /logs` answer 409 `logging_off` while logging to file is off
+(`observability.logs.logging-to-file`, `logs.to_file` in the config file); its `message` names the
+setting. Turn it on with `PATCH /settings`. The error and request log calls read the logs folder
+either way.
 
 | Call | What it does |
 | --- | --- |

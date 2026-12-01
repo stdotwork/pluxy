@@ -23,7 +23,6 @@ import (
 
 var laterCommands = []string{
 	"POST /config/validate", "PUT /config",
-	"PATCH /settings",
 	"PATCH /client-keys/{id}",
 	"GET /extensions/{publisher}/{name}/config", "PATCH /extensions/{publisher}/{name}/config",
 }

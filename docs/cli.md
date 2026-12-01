@@ -191,6 +191,10 @@ The config file, with its secrets replaced by placeholders.
 
 The basic and routing settings by name.
 
+### `pluxy settings set <name=value>...`
+
+Change settings by the names `pluxy settings` prints, such as `observability.logs.logging-to-file=true`; a value is read as JSON when it is JSON (`true`, `3`, `null`, `{...}`), else as text. Give at least one pair; a word without `=` exits 2. A name given twice, or also as the start of another (`routing=1` with `routing.strategy=x`), exits 2 and sends nothing. It prints the settings afterwards as `pluxy settings` does; core's refusal of a name or value is exit 2. Core answers the change as [`PATCH /settings`](management-api.md#settings) does.
+
 ## Setup and coding tools
 
 ### `pluxy setup`
@@ -610,7 +614,7 @@ The recorded requests as CSV on standard output, newest first, as the panel's Ex
 
 ### `pluxy logs`
 
-Lines of core's log files.
+Lines of core's log files. While core is not writing its log to a file it prints `core is not writing its log to a file. Turn it on with: pluxy settings set observability.logs.logging-to-file=true` on standard error and exits 1.
 
 | Flag | What it does |
 | --- | --- |
@@ -627,7 +631,7 @@ The request log of the request with a trace ID.
 
 ### `pluxy logs clear`
 
-Empty main.log and delete its rotated files; request logs and error logs stay.
+Empty main.log and delete its rotated files; request logs and error logs stay. While core is not writing its log to a file it prints the same hint as `pluxy logs` and exits 6, as it does for any change core refuses.
 
 ## Keys
 

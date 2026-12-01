@@ -26,8 +26,12 @@ const TRACE = "20261125220609-f1787f10d870f9e7";
 const FAILED = `error-v1-chat-completions-2026-11-25T220609-${TRACE}.log`;
 const MODIFIED = Date.UTC(2026, 10, 25, 22, 6, 9) / 1000;
 const OFF: Reply<unknown> = {
-  status: 400,
-  error: { code: "bad_request", message: "logging to file is off" },
+  status: 409,
+  error: {
+    code: "logging_off",
+    message:
+      "logging to file is off: turn on observability.logs.logging-to-file (logs.to_file in the config file)",
+  },
 };
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -402,6 +406,17 @@ test("a log that cannot be read at first says why, and Try again reads it", asyn
   await press(buttonIn(m.root, "Try again"));
   expect(notices(m.root)).toEqual([]);
   expect(withPart(m.root, "log-line")).toHaveLength(1);
+});
+
+test("a 400 that says logging to file is off is an ordinary read failure, not the turn-on pane", async () => {
+  const w = world((c) =>
+    c.path.startsWith("/logs")
+      ? { status: 400, error: { code: "invalid_request", message: "logging to file is off" } }
+      : undefined,
+  );
+  const m = await w.mount();
+  expect(notices(m.root)).toEqual(["Could not read pluxy's log: logging to file is off"]);
+  expect(hasButton(m.root, "Turn on file logging")).toBe(false);
 });
 
 const failedList = {
