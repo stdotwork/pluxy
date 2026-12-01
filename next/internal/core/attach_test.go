@@ -41,6 +41,10 @@ func serveSettingsFake() {
 			_, err = fmt.Fprintf(f, "%d %s\n", os.Getpid(), settings)
 			return err
 		},
+		Pieces: map[string]sdk.PieceHandler{silentPiece: func(ctx context.Context, _ *sdk.PieceCall) (protocol.PieceData, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}},
 		Attached: func(ctx context.Context, h *sdk.Host) {
 			if os.Getenv(protocol.EnvExtensionID) != notifierPackage {
 				return

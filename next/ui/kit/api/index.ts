@@ -7,6 +7,7 @@ import { extensionsApi } from "./extensions";
 import { loginsApi } from "./logins";
 import { logsApi } from "./logs";
 import { packagesApi } from "./packages";
+import { piecesApi } from "./pieces";
 import { quotaApi } from "./quota";
 import { settingsApi } from "./settings";
 import { setupApi } from "./setup";
@@ -23,6 +24,7 @@ export * from "./extensions";
 export * from "./logins";
 export * from "./logs";
 export * from "./packages";
+export * from "./pieces";
 export * from "./quota";
 export * from "./settings";
 export * from "./setup";
@@ -39,6 +41,7 @@ export const api = (host: Host) => ({
   ...accountsApi(host),
   ...chainsApi(host),
   ...packagesApi(host),
+  ...piecesApi(host),
   ...quotaApi(host),
   ...extensionsApi(host),
   ...loginsApi(host),

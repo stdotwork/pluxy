@@ -156,6 +156,15 @@ func (x *invocation) eventDetail(ev management.Event) string {
 			}
 			return line
 		}
+	case management.EventPiecesChanged:
+		var p management.PiecesChanged
+		if json.Unmarshal(ev.Data, &p) == nil {
+			slots := make([]string, len(p.Slots))
+			for i, s := range p.Slots {
+				slots[i] = x.cell(s)
+			}
+			return strings.Join(slots, ", ")
+		}
 	case management.EventCoreStarted:
 		var c management.CoreStarted
 		if json.Unmarshal(ev.Data, &c) == nil {

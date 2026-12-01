@@ -46,6 +46,7 @@ func main() {
 	prepare := flag.String("prepare", "", "only build core and its bundled test packages into this folder, then exit")
 	withTLS := flag.Bool("tls", false, "reach core's API through an https proxy with a certificate from a new authority")
 	probe := flag.Bool("probe", false, "also offer test/probe, the desktop app's native test page")
+	pieces := flag.Bool("pieces", false, "install Secret guard (packed by pluxy-pack, with its pieces) and test/pieces, whose program serves a good and a bad home card (not with -first-run or -prepare)")
 	firstRun := flag.Bool("first-run", false, "start core as a new install: nothing installed, no accounts, a PATH of its own")
 	cpa := flag.Bool("cpa", false, "with -first-run: put a CLIProxyAPI setup (a config.yaml and three auth files, all made up) in the home folder")
 	pool := flag.Bool("pool", false, "fill core with a realistic pool: three providers, plan tiers, subscriptions and API keys, a week of usage from three coding tools (not with -demo, -first-run or -prepare)")
@@ -61,7 +62,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "panelcore: -demo and -pool each fill core with data of their own: use one")
 		os.Exit(2)
 	}
-	for name, on := range map[string]bool{"-demo": *demoMode, "-pool": *pool} {
+	for name, on := range map[string]bool{"-demo": *demoMode, "-pool": *pool, "-pieces": *pieces} {
 		if on && (*firstRun || *prepare != "") {
 			fmt.Fprintf(os.Stderr, "panelcore: %s fills a running core with data: it does not go with -first-run or -prepare\n", name)
 			os.Exit(2)
@@ -69,6 +70,9 @@ func main() {
 	}
 	if *probe {
 		testPackages = append(testPackages, probePackage)
+	}
+	if *pieces {
+		testPackages = append(testPackages, piecesPackage)
 	}
 	if *demoMode {
 		testPackages = append(testPackages, demoPackages...)
@@ -82,9 +86,9 @@ func main() {
 		err = prepareOnly(*prepare)
 	case *firstRun:
 		testPackages = []pkg{firstRunPackage}
-		err = serve(*withTLS, true, *cpa, false, false, *listen, *keyFile)
+		err = serve(*withTLS, true, *cpa, false, false, false, *listen, *keyFile)
 	default:
-		err = serve(*withTLS, false, false, *demoMode, *pool, *listen, *keyFile)
+		err = serve(*withTLS, false, false, *demoMode, *pool, *pieces, *listen, *keyFile)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "panelcore:", err)
@@ -108,7 +112,7 @@ func prepareOnly(dir string) error {
 	if err := buildBinary(root, testext, "./e2e/testext"); err != nil {
 		return err
 	}
-	index, err := writeRegistry(dir, "bundled", testext, filepath.Join(root, "ui"))
+	index, err := writeRegistry(dir, "bundled", testext, filepath.Join(root, "ui"), nil)
 	if err != nil {
 		return err
 	}
@@ -123,7 +127,7 @@ func prepareOnly(dir string) error {
 	return err
 }
 
-func serve(withTLS, firstRun, cpa, demo, pool bool, listen, keyFile string) error {
+func serve(withTLS, firstRun, cpa, demo, pool, pieces bool, listen, keyFile string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -147,7 +151,15 @@ func serve(withTLS, firstRun, cpa, demo, pool bool, listen, keyFile string) erro
 			return err
 		}
 	}
-	index, err := writeRegistry(dir, "registry", testext, filepath.Join(root, "ui"))
+	var packed []packedPackage
+	if pieces {
+		guard, err := packSecretGuard(root, dir)
+		if err != nil {
+			return err
+		}
+		packed = append(packed, guard)
+	}
+	index, err := writeRegistry(dir, "registry", testext, filepath.Join(root, "ui"), packed)
 	if err != nil {
 		return err
 	}
@@ -214,6 +226,11 @@ func serve(withTLS, firstRun, cpa, demo, pool bool, listen, keyFile string) erro
 		}
 		if err := disablePackage(base, mgmtKey, "test/beta"); err != nil {
 			return err
+		}
+		for _, p := range packed {
+			if err := installPackage(base, mgmtKey, p.id); err != nil {
+				return err
+			}
 		}
 	}
 	switch {
@@ -296,13 +313,16 @@ type manifest struct {
 	Version         string            `json:"version"`
 	Protocol        []int             `json:"protocol"`
 	Programs        map[string]string `json:"programs"`
+	Title           string            `json:"title,omitempty"`
+	Summary         string            `json:"summary,omitempty"`
 	UI              any               `json:"ui,omitempty"`
 	Config          any               `json:"config,omitempty"`
+	Contributes     any               `json:"contributes,omitempty"`
 }
 
 type pkg struct {
 	id, version, file          string
-	ui, config                 any
+	ui, config, contributes    any
 	fixture                    string
 	title, summary, kind, tier string
 }
@@ -340,6 +360,20 @@ var testPackages = []pkg{
 				"panel":  map[string]any{"type": "string", "title": "Panel"},
 			},
 		}},
+	},
+}
+
+const piecesPackageID = "test/pieces"
+
+var piecesPackage = pkg{
+	id: piecesPackageID, version: "0.1.0", file: "pieces.tar.gz",
+	title: "Test pieces", summary: "Two home cards from the test program: one with good data, one with bad.",
+	contributes: map[string]any{
+		"pieces_version": 0,
+		"pieces": []any{
+			map[string]any{"slot": "home.card", "id": "good", "title": "Good piece", "shape": "stat", "refresh_seconds": 5},
+			map[string]any{"slot": "home.card", "id": "bad", "title": "Bad piece", "shape": "stat", "refresh_seconds": 5},
+		},
 	},
 }
 
@@ -462,7 +496,62 @@ func writeLocal(dir, testext string) (string, error) {
 	return path, nil
 }
 
-func writeRegistry(dir, folder, testext, uiRoot string) (string, error) {
+type packedPackage struct {
+	id    string
+	offer json.RawMessage
+	files map[string][]byte
+}
+
+func packSecretGuard(root, dir string) (packedPackage, error) {
+	const id = "pluxy/secret-guard"
+	tool := filepath.Join(dir, "pluxy-pack"+exe)
+	if err := buildBinary(root, tool, "./cmd/pluxy-pack"); err != nil {
+		return packedPackage{}, err
+	}
+	out := filepath.Join(dir, "secret-guard-pack")
+	cmd := exec.Command(tool, "-out", out, "-extensions", "secret-guard")
+	cmd.Dir = root
+	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return packedPackage{}, fmt.Errorf("packing secret-guard: %w", err)
+	}
+	bundled := filepath.Join(out, "bundled")
+	b, err := os.ReadFile(filepath.Join(bundled, "index.json"))
+	if err != nil {
+		return packedPackage{}, err
+	}
+	var ix struct {
+		Packages map[string]json.RawMessage `json:"packages"`
+	}
+	if err := json.Unmarshal(b, &ix); err != nil {
+		return packedPackage{}, err
+	}
+	offer, ok := ix.Packages[id]
+	if !ok {
+		return packedPackage{}, fmt.Errorf("pluxy-pack's index does not list %s", id)
+	}
+	var listed struct {
+		Releases []struct {
+			Artifacts map[string]struct {
+				URL string `json:"url"`
+			} `json:"artifacts"`
+		} `json:"releases"`
+	}
+	if err := json.Unmarshal(offer, &listed); err != nil {
+		return packedPackage{}, err
+	}
+	files := map[string][]byte{}
+	for _, r := range listed.Releases {
+		for _, a := range r.Artifacts {
+			if files[a.URL], err = os.ReadFile(filepath.Join(bundled, a.URL)); err != nil {
+				return packedPackage{}, err
+			}
+		}
+	}
+	return packedPackage{id: id, offer: offer, files: files}, nil
+}
+
+func writeRegistry(dir, folder, testext, uiRoot string, packed []packedPackage) (string, error) {
 	prog, err := os.ReadFile(testext)
 	if err != nil {
 		return "", err
@@ -496,9 +585,22 @@ func writeRegistry(dir, folder, testext, uiRoot string) (string, error) {
 				offer[name] = value
 			}
 		}
+		if len(packed) > 0 {
+			offer["permissions"] = uiPermissions(p)
+		}
 		pkgs[p.id] = offer
 	}
-	index, err := json.Marshal(map[string]any{"registry_version": 0, "packages": pkgs})
+	version := 0
+	for _, p := range packed {
+		for name, body := range p.files {
+			if err := os.WriteFile(filepath.Join(reg, name), body, 0o644); err != nil {
+				return "", err
+			}
+		}
+		pkgs[p.id] = p.offer
+		version = 1
+	}
+	index, err := json.Marshal(map[string]any{"registry_version": version, "packages": pkgs})
 	if err != nil {
 		return "", err
 	}
@@ -507,6 +609,15 @@ func writeRegistry(dir, folder, testext, uiRoot string) (string, error) {
 		return "", err
 	}
 	return path, nil
+}
+
+func uiPermissions(p pkg) []string {
+	if ui, ok := p.ui.(map[string]any); ok {
+		if permissions, ok := ui["permissions"].([]string); ok {
+			return permissions
+		}
+	}
+	return []string{}
 }
 
 func pageFiles(uiRoot, fixture string) (map[string][]byte, error) {
@@ -533,11 +644,15 @@ func pageFiles(uiRoot, fixture string) (map[string][]byte, error) {
 }
 
 func packageArchive(p pkg, prog []byte, ui map[string][]byte) ([]byte, error) {
-	m, err := json.Marshal(manifest{
+	mf := manifest{
 		ID: p.id, Version: p.version, Protocol: []int{0},
 		Programs: map[string]string{platform: "bin/testext" + exe},
 		UI:       p.ui, Config: p.config,
-	})
+	}
+	if p.contributes != nil {
+		mf.ManifestVersion, mf.Title, mf.Summary, mf.Contributes = 2, p.title, p.summary, p.contributes
+	}
+	m, err := json.Marshal(mf)
 	if err != nil {
 		return nil, err
 	}

@@ -15,6 +15,7 @@ const (
 	EventConfigChanged   = protocol.EventConfigChanged
 	EventCoreStarted     = protocol.EventCoreStarted
 	EventNotification    = protocol.EventNotification
+	EventPiecesChanged   = protocol.EventPiecesChanged
 	EventPackageLog      = "package.log"
 )
 
@@ -29,6 +30,8 @@ const (
 )
 
 type Event = protocol.Event
+
+type PiecesChanged = protocol.PiecesChanged
 
 type PackageLog struct {
 	ID      string `json:"id"`

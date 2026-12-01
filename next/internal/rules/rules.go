@@ -20,6 +20,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/breaker"
 	"github.com/stdotwork/pluxy/next/internal/contrib"
+	"github.com/stdotwork/pluxy/next/internal/uipiece"
 	"github.com/stdotwork/pluxy/next/internal/upheader"
 	"github.com/stdotwork/pluxy/next/llm"
 )
@@ -93,6 +94,7 @@ type Rule struct {
 	set       map[string]string
 	remove    []string
 	stats     counters
+	owner     *Set
 }
 
 type counters struct {
@@ -109,6 +111,7 @@ type Set struct {
 	breaker breaker.Breaker
 	now     func() time.Time
 	finder  *finder
+	Count   func(counter string, n int64)
 }
 
 var ruleID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
@@ -148,6 +151,7 @@ func compile(pkg, title string, decls []Decl, budgetMS *int) (*Set, error) {
 			return nil, fmt.Errorf("contributes.rules[%d]: the id %q is used twice", i, r.ID)
 		}
 		seen[r.ID] = true
+		r.owner = s
 		switch r.Phase {
 		case PhaseRequest:
 			s.request = append(s.request, r)
@@ -473,6 +477,22 @@ func (s *Set) name() string {
 	return s.Package
 }
 
+func (r *Rule) noteMatches(n int64) {
+	r.stats.matches.Add(n)
+	r.owner.count(uipiece.CounterRuleMatches, n)
+}
+
+func (r *Rule) noteRefusal() {
+	r.stats.refused.Add(1)
+	r.owner.count(uipiece.CounterRuleRefusals, 1)
+}
+
+func (s *Set) count(counter string, n int64) {
+	if n > 0 && s != nil && s.Count != nil {
+		s.Count(counter, n)
+	}
+}
+
 func (s *Set) refusal(status int, code, msg string) *llm.Error {
 	return &llm.Error{Code: code, Status: status, Message: msg, RefusedBy: s.Package}
 }
@@ -516,9 +536,9 @@ func (s *Set) runRequest(body []byte, deadline time.Time) ([]byte, *llm.Error, b
 		t := time.Now()
 		out, n, done, refused := r.scan(body, isJSON, deadline, r.refuse != "")
 		r.stats.timeNS.Add(int64(time.Since(t)))
-		r.stats.matches.Add(int64(n))
+		r.noteMatches(int64(n))
 		if refused {
-			r.stats.refused.Add(1)
+			r.noteRefusal()
 			return nil, s.refusal(refusedStatus, llm.CodeInvalidRequest, fmt.Sprintf("%s refused this request: %s", s.name(), r.refuse)), false
 		}
 		body = out
@@ -535,7 +555,7 @@ func (s *Set) runRequest(body []byte, deadline time.Time) ([]byte, *llm.Error, b
 func (s *Set) overrun(left []*Rule) *llm.Error {
 	for _, r := range left {
 		if r.OnError == OnErrorRefuse {
-			r.stats.refused.Add(1)
+			r.noteRefusal()
 			return s.refusal(refusedStatus, llm.CodeInvalidRequest, fmt.Sprintf("%s could not check this request within its %v budget (rule %s), and its rules refuse what they cannot check", s.name(), s.budget, r.ID))
 		}
 	}
@@ -548,7 +568,7 @@ func (s *Set) unchecked(rules []*Rule, wait time.Duration) *llm.Error {
 	}
 	for _, r := range rules {
 		if r.OnError == OnErrorRefuse {
-			r.stats.refused.Add(1)
+			r.noteRefusal()
 			e := s.refusal(uncheckedStatus, llm.CodeUnavailable, fmt.Sprintf("%s's rules are paused for %v after running past their budget on several requests (rule %s), and its rules refuse what they cannot check", s.name(), wait.Round(time.Second), r.ID))
 			e.RetryAfterMS = wait.Milliseconds()
 			return e
@@ -571,7 +591,7 @@ func (s *Set) Attempt(_ context.Context, a *contrib.Attempt) *llm.Error {
 			dropName(a.Headers, k)
 			a.Headers[k] = ""
 		}
-		r.stats.matches.Add(1)
+		r.noteMatches(1)
 	}
 	return nil
 }
