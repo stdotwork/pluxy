@@ -12,7 +12,7 @@ import (
 
 const lampPath = "plugins.configs.lamplighter"
 
-const lampOffWhy = "the Lamplighter plugin's settings; its window ignition is routing.ignition in pluxy"
+const lampOffWhy = "the Lamplighter plugin's settings; its window ignition is routing.ignition in pluxy, which core moves into the settings of package pluxy/cache-keeper"
 
 var lampProviders = []struct {
 	id, ext string
@@ -46,9 +46,9 @@ var (
 			"timezone", "timezone_offset_hours"},
 		"pluxy reads an account's usage when one of its windows is due to reset, and an hour after a reading with nothing to wait for, not on a fixed interval": {
 			"poll_interval_seconds"},
-		"an ignition request takes at most 2 minutes in pluxy, and a usage reading at most 30 seconds": {"request_timeout_seconds"},
-		"pluxy reads reset times from the provider's usage reading, not from replies to requests":      {"passive_skip_seconds", "passive_skip_max_minutes"},
-		"core sends the ignition request to the account itself, with no client key or address":         {"cpa_base_url", "models_api_key"},
+		"an ignition request takes at most 2 minutes in pluxy, and a usage reading at most 30 seconds":                     {"request_timeout_seconds"},
+		"pluxy reads reset times from the provider's usage reading, not from replies to requests":                          {"passive_skip_seconds", "passive_skip_max_minutes"},
+		"package pluxy/cache-keeper sends the ignition request to the account through core, with no client key or address": {"cpa_base_url", "models_api_key"},
 		"pluxy has no MCP server for usage": {"mcp_enabled", "mcp_listen", "mcp_key"},
 		"the plugin's own page and records; pluxy keeps its usage record and shows it in the panel": {
 			"config_token", "data_dir", "history_retention_days", "remember_chart_filters", "remember_chart_expanded", "account_weights", "account_order"},
@@ -113,7 +113,7 @@ func (x *translator) lamplighter() {
 	if !pluginsOn {
 		return
 	}
-	x.notes = append(x.notes, "config.yaml: "+lampPath+": the Lamplighter plugin's window ignition runs as routing.ignition; its notifications are not supported")
+	x.notes = append(x.notes, "config.yaml: "+lampPath+": the Lamplighter plugin's window ignition becomes routing.ignition, which core moves into the settings of package pluxy/cache-keeper (Keep the prompt cache warm); its notifications are not supported")
 	rows := map[string]Entry{}
 	row := func(rest string, list int, r Row) { rows[rest] = Entry{List: list, Row: r} }
 
@@ -313,8 +313,8 @@ func (x *translator) lamplighter() {
 	if len(names) > 0 {
 		who = "the accounts of " + strings.Join(names, ", ")
 	}
-	row("enabled", Changed, Row{From: "the Lamplighter plugin", To: "routing.ignition, built into core",
-		Why: "window ignition is part of pluxy, so the plugin is not needed; its ignition settings become routing.ignition, for " + who +
+	row("enabled", Changed, Row{From: "the Lamplighter plugin", To: "routing.ignition, moved into package pluxy/cache-keeper",
+		Why: "pluxy starts usage windows early in its package pluxy/cache-keeper (Keep the prompt cache warm), so the plugin is not needed; its ignition settings become routing.ignition, which core moves into that package's settings, for " + who +
 			"; the hours are the machine's local time"})
 
 	lampLeaves(lampPath, lt, func(p string, v any) {

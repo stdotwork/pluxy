@@ -185,9 +185,10 @@ func (c *Core) edit(change func(d *configdoc.Doc) error) func([]byte) ([]byte, e
 
 func readStrictJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	b, ok := manage.ReadBody(w, r)
-	if !ok {
-		return false
-	}
+	return ok && decodeStrictJSON(w, b, v)
+}
+
+func decodeStrictJSON(w http.ResponseWriter, b []byte, v any) bool {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
@@ -299,7 +300,7 @@ func settings(cfg *server.Config) settingsView {
 		Retry: retryView{RequestRetry: r.RequestRetry, MaxRetryCredentials: r.MaxAccounts, MaxRetryInterval: float64(r.MaxWaitMS) / 1000},
 		Cooldown: cooldownView{DisableCooling: r.DisableCooling, TransientErrorCooldownSeconds: transientCooldownSeconds(r.TransientErrorCooldownMS),
 			QuotaResponseMode: cmp.Or(r.QuotaResponseMode, route.QuotaUsageLimit)},
-		Timeouts: r.Timeouts, Ignition: r.Ignition}
+		Timeouts: r.Timeouts}
 	switch r.Strategy {
 	case "":
 		v.Strategy = route.DefaultStrategy
@@ -613,8 +614,16 @@ func (c *Core) handleConfig(m *server.Management) {
 	})
 
 	m.Handle("PATCH /settings", func(w http.ResponseWriter, r *http.Request) {
+		b, ok := manage.ReadBody(w, r)
+		if !ok {
+			return
+		}
+		if moved, found := movedIn(b); found {
+			manage.WriteError(w, http.StatusBadRequest, "invalid_request", moved.refusal())
+			return
+		}
 		var p configdoc.SettingsPatch
-		if !readStrictJSON(w, r, &p) {
+		if !decodeStrictJSON(w, b, &p) {
 			return
 		}
 		if cur := c.Config().ProxyURL; p.ProxyURL != nil && len(proxyurl.Password(cur)) > 0 && strings.TrimSpace(*p.ProxyURL) == proxyurl.Redact(cur) {
