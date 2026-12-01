@@ -1833,7 +1833,9 @@ settings of the `attach` call and then of the `configure` frames, one at a time,
 `attach.ready`. When several frames arrive while `Configure` runs, it next gets only the newest.
 It keeps reading the connection while `Configure` runs, and ends `Configure`'s context when the
 connection closes. An error from the first call is sent as the error event; an
-error from a later call is logged and closes the connection, so core restarts the program.
+error from a later call is logged and closes the connection, so core restarts the program. The SDK
+also lists `attach` when `Events` or `Attached` is set ([below](#events-and-host-calls)); without
+`Configure` it answers `attach.ready` at once.
 
 ## Events and host calls
 
