@@ -12,6 +12,9 @@ func TestUpdateIsTheFirstReleaseListedBeforeTheInstalledOneThatRunsHere(t *testi
 		Packages: map[string]Package{
 			"acme/x": {Releases: []Release{needsProtocol9, testRelease("2.1.0", ""), testRelease("2.0.0", ""), testRelease("1.5.0", "9.0.0"), testRelease("1.0.0", ""), testRelease("0.9.0", "")}},
 			"acme/y": {Releases: []Release{testRelease("1.0.0", ""), testRelease("2.0.0", "")}},
+			"acme/w": {Releases: []Release{testRelease("1.0.0", ""), testRelease("2.5.0", ""), testRelease("2.0.0", "")}},
+			"acme/r": {Releases: []Release{testRelease("2.0.0", ""), testRelease("2.0.0-rc.2", ""), testRelease("2.0.0-rc.10", ""), testRelease("2.0.0-rc.1", "")}},
+			"acme/n": {Releases: []Release{testRelease("build-9", ""), testRelease("2.0.0", ""), testRelease("build-8", "")}},
 		}}
 	for _, c := range []struct {
 		id, installed, want string
@@ -22,7 +25,14 @@ func TestUpdateIsTheFirstReleaseListedBeforeTheInstalledOneThatRunsHere(t *testi
 		{"acme/x", "3.0.0", ""},
 		{"acme/x", "1.2.0", ""},
 		{"acme/y", "1.0.0", ""},
-		{"acme/y", "2.0.0", "1.0.0"},
+		{"acme/y", "2.0.0", ""},
+		{"acme/w", "2.0.0", "2.5.0"},
+		{"acme/w", "2.5.0", ""},
+		{"acme/r", "2.0.0-rc.1", "2.0.0"},
+		{"acme/r", "2.0.0-rc.10", "2.0.0"},
+		{"acme/r", "2.0.0-rc.2", "2.0.0"},
+		{"acme/n", "build-8", ""},
+		{"acme/n", "2.0.0", ""},
 		{"acme/z", "1.0.0", ""},
 	} {
 		got, ok := ix.Newer(c.id, c.installed, []int{0}, "linux/amd64", "1.0.0")
