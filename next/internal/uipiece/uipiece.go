@@ -27,6 +27,10 @@ const (
 
 var Slots = []string{SlotHomeCard, SlotAccountDetail, SlotUsageChart, SlotRequestDetail, SlotExtensionDetail, SlotToolsConnection, SlotTray}
 
+const SlotRoutingStrategy = "routing.strategy"
+
+var SuggestSlots = append(slices.Clone(Slots), SlotRoutingStrategy)
+
 const (
 	SourceProgram      = "program"
 	SourceCounter      = "counter"

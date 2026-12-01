@@ -378,6 +378,7 @@ func (c *Core) RemovePackage(id string, onlyTrial bool) error {
 	if p.Previous != nil {
 		c.retire(p.Previous.Restore(id))
 	}
+	c.counts.Remove(id)
 	forgetErr := c.calls.forget(id)
 	if forgetErr != nil {
 		log.Printf("removing the state of package %s: %v", id, forgetErr)
