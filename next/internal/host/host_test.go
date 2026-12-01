@@ -49,6 +49,10 @@ func fakeExtension(mode string) {
 		listenFake(mode)
 		return
 	}
+	if strings.HasPrefix(mode, "commands-") {
+		commandsFake(mode)
+		return
+	}
 	if strings.HasPrefix(mode, "hooks-") {
 		hooksFake(mode)
 		return
