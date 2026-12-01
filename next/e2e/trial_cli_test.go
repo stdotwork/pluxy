@@ -72,7 +72,7 @@ func TestTryKeepAndSearchFromTheCLI(t *testing.T) {
 	}
 
 	r = runCLI(t, env, "ext", "try", "acme/themes")
-	if r.code != 6 || !strings.Contains(r.stderr, "is unverified and was not installed") {
+	if r.code != 6 || !strings.Contains(r.stderr, "is unverified and was not tried: run again with --unverified to try it anyway") {
 		t.Fatalf("ext try without consent: %s", r)
 	}
 	r = runCLI(t, env, "ext", "try", "--unverified", "acme/themes")
