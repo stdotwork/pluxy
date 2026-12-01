@@ -45,7 +45,7 @@ Besides the providers, pluxy's bundled registry carries packages of its own, in
 | Package | What it adds | Setup offers it |
 | --- | --- | --- |
 | Secret guard (`pluxy/secret-guard`) | Rules that remove API keys and access tokens from requests before they leave the computer | no |
-| Keep the prompt cache warm (`pluxy/cache-keeper`) | A hook, a listener and a Home card that keep Claude chats' prompt cache from running out while you are away | no |
+| Keep the prompt cache warm (`pluxy/cache-keeper`) | A hook, a listener and a Home card that keep Claude chats' prompt cache from running out while you are away | yes |
 
 Keep the prompt cache warm watches Claude requests (`anthropic.messages`) that mark their prompt
 cache with the 1-hour lifetime (`"cache_control": {"type": "ephemeral", "ttl": "1h"}`) and have

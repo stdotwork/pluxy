@@ -604,7 +604,7 @@ const (
 
 var picks = []string{
 	"pluxy/codex", "pluxy/claude", "pluxy/openai-compatible", "pluxy/gemini", "pluxy/xai", "pluxy/kimi", "pluxy/antigravity", "pluxy/secret-guard",
-	"pluxy/claude-code", "pluxy/codex-setup", "pluxy/opencode", "pluxy/pi-setup", "pluxy/omp-setup",
+	"pluxy/claude-code", "pluxy/codex-setup", "pluxy/opencode", "pluxy/pi-setup", "pluxy/omp-setup", "pluxy/cache-keeper",
 }
 
 func tier(id string) string {
