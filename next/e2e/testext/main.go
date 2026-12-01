@@ -116,6 +116,7 @@ func main() {
 			return generate(ctx, call, out, reply)
 		},
 		Configure:    configure,
+		Pieces:       piecesFor(os.Getenv(protocol.EnvExtensionID)),
 		LoginMethods: loginMethods,
 		Login:        login,
 		Refresh:      refresh,
