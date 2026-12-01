@@ -135,7 +135,7 @@ func (e *editor) overran(d time.Duration, emit func(llm.Event)) bool {
 	e.off = true
 	for _, r := range e.set.reply {
 		if r.OnError == OnErrorRefuse {
-			r.stats.refused.Add(1)
+			r.noteRefusal()
 			e.ended = true
 			e.chains = nil
 			emit(llm.Event{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeUnavailable, RefusedBy: e.set.Package,
@@ -202,7 +202,7 @@ func (c *chain) step(k int, r *Rule, chunk string, final bool, deadline time.Tim
 		end := s + m[1]
 		b.WriteString(t[last:s])
 		b.Write(r.replace)
-		r.stats.matches.Add(1)
+		r.noteMatches(1)
 		last, off = end, end
 	}
 	emitEnd := max(cut, last)

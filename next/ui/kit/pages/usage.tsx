@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
 import { problem, type UsageSummary } from "../api";
+import { Slot } from "../extensions/slot";
 import { keyName, Phases, providerName, StatePane, timeTaken, useNaming } from "../parts";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
@@ -26,6 +27,7 @@ import { RecordOff } from "./activityParts";
 import { type Metric, UsageChart } from "./usageChart";
 
 const t = strings("usage", {
+  fromExtensions: "From extensions",
   title: "Usage",
   tip: "What the requests add up to",
   refresh: "Refresh",
@@ -305,6 +307,7 @@ export function UsagePage() {
                 metric={metric}
               />
             </section>
+            <Slot slot="usage.chart" title={t("fromExtensions")} />
             {hotspot && (
               <p class="usage-hotspot">
                 {hotspot.text}{" "}

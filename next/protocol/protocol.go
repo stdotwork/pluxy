@@ -27,7 +27,7 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 44
+const Minor = 45
 
 // MaxFrame is the largest frame either side may send.
 const MaxFrame = 64 << 20
@@ -152,7 +152,7 @@ type Call struct {
 	// Generation is the config revision the program was started for, on an attach call (minor
 	// version 39).
 	Generation uint64 `json:"generation,omitempty"`
-	// Command is what a command call runs (minor version 44).
+	// Command is what a command call runs (minor version 45).
 	Command *CommandRun `json:"command,omitempty"`
 }
 
@@ -168,8 +168,11 @@ type AttachFrame struct {
 	// Method and Params are a host call's (minor version 42).
 	Method string          `json:"method,omitempty"`
 	Params json.RawMessage `json:"params,omitempty"`
-	// Result is a host.result's answer when the call succeeded (minor version 42).
+	// Result is a host.result's answer when the call succeeded (minor version 42), and a
+	// ui.data.result's PieceReply (minor version 44).
 	Result json.RawMessage `json:"result,omitempty"`
+	// Piece is the piece a ui.data frame asks for (minor version 44); its Params are PieceParams.
+	Piece string `json:"piece,omitempty"`
 }
 
 type Login struct {
@@ -272,7 +275,7 @@ type Info struct {
 	// LoginMethods are the ways login can add an account; present when Operations includes
 	// login.
 	LoginMethods []LoginMethod `json:"login_methods,omitempty"`
-	// Commands are the names of the commands the program runs (minor version 44); present when
+	// Commands are the names of the commands the program runs (minor version 45); present when
 	// Operations includes command.
 	Commands []string `json:"commands,omitempty"`
 }

@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type Channel, isHello, type Outcome, pickVersion, serve } from "../../ui/kit/extensions/channel";
 import {
   type ExtensionPageProps,
+  pieceOutcome,
   settingsOutcome,
   subscribePresentation,
   themeSnapshot,
@@ -39,6 +40,10 @@ type Phase = "loading" | "connected" | "closed" | "failed";
 
 const noDeviceSettings = async (): Promise<Outcome> => ({
   error: { code: "unavailable", message: "settings of extensions on this device are not available yet" },
+});
+
+const noDevicePieces = async (): Promise<Outcome> => ({
+  error: { code: "unavailable", message: "pieces of extensions on this device are not available yet" },
 });
 
 export function NativeExtensionPage(props: ExtensionPageProps & { device?: boolean }) {
@@ -104,6 +109,7 @@ export function NativeExtensionPage(props: ExtensionPageProps & { device?: boole
           configSet: device
             ? noDeviceSettings
             : (values) => settingsOutcome(api.changeSettings(ext.id, values), unauthorized),
+          dataGet: device ? noDevicePieces : (piece) => pieceOutcome(api.piece(ext.id, piece), unauthorized),
         },
       );
       ports.port2.onmessage = (e) => send({ type: "message", data: e.data });

@@ -1,0 +1,27 @@
+{
+  "manifest_version": 2,
+  "id": "example/pieces",
+  "version": "0.1.0",
+  "title": "Pieces",
+  "summary": "Shows a card on the home page whose data comes from the package's program.",
+  "protocol": [0],
+  "programs": {
+    "linux/amd64": "pieces",
+    "linux/arm64": "pieces",
+    "darwin/amd64": "pieces",
+    "darwin/arm64": "pieces"
+  },
+  "contributes": {
+    "pieces_version": 0,
+    "pieces": [
+      {
+        "slot": "home.card",
+        "id": "draws",
+        "title": "Card draws",
+        "summary": "How many times pluxy asked this program for the card's data.",
+        "shape": "stat",
+        "refresh_seconds": 60
+      }
+    ]
+  }
+}

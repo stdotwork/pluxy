@@ -4,7 +4,8 @@
 // sessions, a Models handler if it lists its accounts' models, a Quota handler if it reads their
 // quota, a Configure handler if it takes its package's settings, a Hooks map if it runs its
 // package's hooks, Strategies and VirtualModels maps if it runs its package's routing strategies
-// and virtual models, and calls Serve from main.
+// and virtual models, a Pieces map if it gives the data of its package's UI pieces, and calls Serve
+// from main.
 package sdk
 
 import (
@@ -184,12 +185,12 @@ type Extension struct {
 	// sends calls over them one at a time; a call for an id not in Hooks closes its connection.
 	Hooks map[string]HookHandler
 	// Strategies, when not empty, runs the routing strategies the package's manifest declares in
-	// contributes.routing.strategies (protocol minor version 43), by their ids. Core sends route
+	// contributes.routing.strategies (protocol minor version 44), by their ids. Core sends route
 	// calls on the hook connections, one at a time with the hooks' calls. A call for an id not in
 	// Strategies is answered with an error, and the connection stays open.
 	Strategies map[string]StrategyHandler
 	// VirtualModels, when not empty, runs the routers of the virtual models the package's manifest
-	// declares in contributes.routing.models (protocol minor version 43), by their ids, and is
+	// declares in contributes.routing.models (protocol minor version 44), by their ids, and is
 	// served as Strategies is.
 	VirtualModels map[string]VirtualModelHandler
 	// Events, when set, receives the events core publishes of the types the package lists in
@@ -205,14 +206,22 @@ type Extension struct {
 	// host calls work from then on. ctx ends when the attach connection closes, as it does when
 	// core stops the program or a new version replaces it. A panic is logged.
 	Attached func(ctx context.Context, h *Host)
+	// Pieces, when not empty, gives the data of the pieces the package's manifest declares in
+	// contributes.pieces with source program (protocol minor version 44), by their ids. Core asks
+	// for a piece's data with a ui.data frame on the attach connection, and the SDK runs its
+	// handler on a goroutine of its own, so several run at once and none stops the connection from
+	// reading. It answers with the data and the shape data.PieceShape() names; a piece not in
+	// Pieces is answered with code llm.CodeNotFound, and a handler that returns an error or panics
+	// with that error (an *llm.Error as it is, any other with code llm.CodeInternal and its text).
+	Pieces map[string]PieceHandler
 	// Commands, when not empty, runs the commands the package's manifest declares in
-	// contributes.commands (protocol minor version 44), by their names. Core opens one connection
+	// contributes.commands (protocol minor version 45), by their names. Core opens one connection
 	// for each run; a call for a name not in Commands is answered with an unsupported error.
 	Commands map[string]CommandHandler
 }
 
 func (ext Extension) attaches() bool {
-	return ext.Configure != nil || ext.Events != nil || ext.Attached != nil
+	return ext.Configure != nil || ext.Events != nil || ext.Attached != nil || len(ext.Pieces) > 0
 }
 
 func (ext Extension) operations() []string {

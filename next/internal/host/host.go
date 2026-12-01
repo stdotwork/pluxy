@@ -49,6 +49,7 @@ type Options struct {
 	controlLimit  time.Duration
 	loginLimit    time.Duration
 	hostCallLimit time.Duration
+	uiDataLimit   time.Duration
 
 	beforeHandshakeWait func(deadline time.Time)
 	beforeProgramStart  func()
@@ -288,6 +289,10 @@ func Start(manifestPath string, opts Options) (*Extension, error) {
 	if len(m.Listens()) > 0 && !ServesHostCalls(e.info) {
 		e.abort()
 		return nil, fmt.Errorf("extension %s listens to events, but its program does not take them: its describe must list %q and report protocol_minor %d or more", m.ID, protocol.OpAttach, protocol.HostMinor)
+	}
+	if m.programPieces() && !ServesPieces(e.info) {
+		e.abort()
+		return nil, fmt.Errorf("extension %s declares pieces whose data its program gives, but its program does not serve them: its describe must list %q and report protocol_minor %d or more", m.ID, protocol.OpAttach, protocol.UIMinor)
 	}
 	if Attaches(e.info) {
 		if err := e.attachTo(deadline); err != nil {

@@ -17,6 +17,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/breaker"
 	"github.com/stdotwork/pluxy/next/internal/contrib"
+	"github.com/stdotwork/pluxy/next/internal/uipiece"
 	"github.com/stdotwork/pluxy/next/internal/upheader"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -209,6 +210,7 @@ type Package struct {
 	now     func() time.Time
 	Pool    func() (open, idle, waiting int)
 	MaxBody int
+	Count   func(counter string, n int64)
 }
 
 func New(pkg, title string, decls []Decl, c Caller) (*Package, error) {
@@ -228,6 +230,12 @@ func New(pkg, title string, decls []Decl, c Caller) (*Package, error) {
 		p.hooks = append(p.hooks, &Hook{decl: d, budget: time.Duration(budget) * time.Millisecond, onError: onError})
 	}
 	return p, nil
+}
+
+func (p *Package) count(counter string) {
+	if p.Count != nil {
+		p.Count(counter, 1)
+	}
 }
 
 func (p *Package) name() string {
@@ -284,12 +292,14 @@ func (p *Package) call(ctx context.Context, h *Hook, call protocol.HookCall, bod
 		switch {
 		case err.Kind == Overloaded:
 			h.stats.overloads.Add(1)
+			p.count(uipiece.CounterHookOverloads)
 			h.breaker.Abandon()
 		case ctx.Err() != nil:
 			h.breaker.Abandon()
 		case err.Kind == TimedOut:
 			h.lat.add(time.Since(start))
 			h.stats.timeouts.Add(1)
+			p.count(uipiece.CounterHookTimeouts)
 			h.breaker.Fail(p.now())
 		default:
 			h.stats.errors.Add(1)
@@ -309,6 +319,7 @@ func (p *Package) call(ctx context.Context, h *Hook, call protocol.HookCall, bod
 		h.stats.replaced.Add(1)
 	case protocol.HookRefuse:
 		h.stats.refused.Add(1)
+		p.count(uipiece.CounterHookRefusals)
 	default:
 		h.stats.passed.Add(1)
 		if len(res.Headers) > 0 {

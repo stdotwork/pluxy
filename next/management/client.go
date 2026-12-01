@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 var maxReply int64 = 64 << 20
@@ -438,4 +440,39 @@ func (c *Client) callRaw(ctx context.Context, method, path string, query url.Val
 		}
 	}
 	return b, nil
+}
+
+func pieceQuery(params protocol.PieceParams) url.Values {
+	q := url.Values{}
+	if params.Account != "" {
+		q.Set("account", params.Account)
+	}
+	if params.Request != "" {
+		q.Set("request", params.Request)
+	}
+	return q
+}
+
+// Pieces reads the pieces of a slot and what to suggest installing there. pkg, when set, keeps
+// to one package.
+func (c *Client) Pieces(ctx context.Context, slot, pkg string, params protocol.PieceParams) (PiecesReply, error) {
+	q := pieceQuery(params)
+	q.Set("slot", slot)
+	if pkg != "" {
+		q.Set("package", pkg)
+	}
+	var v PiecesReply
+	err := c.get(ctx, "/pieces", q, &v)
+	return v, err
+}
+
+func PiecePath(pkg, piece string) string {
+	publisher, name, _ := strings.Cut(pkg, "/")
+	return "/extensions/" + url.PathEscape(publisher) + "/" + url.PathEscape(name) + "/pieces/" + url.PathEscape(piece)
+}
+
+func (c *Client) Piece(ctx context.Context, pkg, piece string, params protocol.PieceParams) (Piece, error) {
+	var v Piece
+	err := c.get(ctx, PiecePath(pkg, piece), pieceQuery(params), &v)
+	return v, err
 }

@@ -271,6 +271,8 @@ func FindRequestLog(dir, id string) string {
 
 var traceID = regexp.MustCompile(`^[0-9]{14}-[0-9a-f]{16}$`)
 
+func IsTraceID(id string) bool { return traceID.MatchString(id) }
+
 func sensitiveName(name string) bool {
 	n := casefold.String(name)
 	for _, s := range []string{"authorization", "api-key", "apikey", "api_key", "token", "secret", "cookie", "password"} {
