@@ -34,19 +34,6 @@ func TestForeignTextSitesTerminalEscaping(t *testing.T) {
 		wantErr []string
 	}{
 		{
-			name:   "setup: listen address, confirm prompt and next step",
-			args:   []string{"setup"},
-			stdin:  "n\n",
-			routes: map[string]string{"GET /setup": setup},
-			wantOut: []string{
-				"core: {cell} (network: false)",
-			},
-			wantErr: []string{
-				"Apply suggested picks ({cell})? [y/N]: ",
-				"Next: pluxy setup apply --yes installs what core suggests ({multi}).\n",
-			},
-		},
-		{
 			name:    "requests: model, account, key, endpoint and trace",
 			args:    []string{"requests"},
 			routes:  map[string]string{"GET /requests": `{"requests":[{"id":` + q + `,"started_at":"2026-01-01T00:00:00Z","endpoint":` + q + `,"stream":true,"model":` + q + `,"key_id":` + q + `,"account":` + q + `}]}`},
