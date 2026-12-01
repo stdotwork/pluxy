@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log"
@@ -96,7 +97,7 @@ func (c *Core) ignite(ctx context.Context, a route.Account, f ignite.Fire) (stri
 	if model == "" {
 		reply, err := c.accountModels(ctx, s, a.ID)
 		if err != nil {
-			log.Printf("ignition: account %q: window %s: its models cannot be listed: %v", a.ID, f.Window.ID, err)
+			log.Printf("ignition: account %s: window %s: its models cannot be listed: %v", route.LogName(a.ID, a.Name), f.Window.ID, err)
 			return "", &ignite.Failure{Message: "the account's models cannot be listed: " + err.Error()}
 		}
 		var ids []string
@@ -106,19 +107,19 @@ func (c *Core) ignite(ctx context.Context, a route.Account, f ignite.Fire) (stri
 			}
 		}
 		if model = ignite.ChooseModel(ids, f.Window.Models); model == "" {
-			log.Printf("ignition: account %q: window %s: the account lists no model to start it with; set one in routing.ignition", a.ID, f.Window.ID)
+			log.Printf("ignition: account %s: window %s: the account lists no model to start it with; set one in routing.ignition", route.LogName(a.ID, a.Name), f.Window.ID)
 			return "", &ignite.Failure{Message: "the account lists no model to start the window with; set one in routing.ignition", Hard: true}
 		}
 	}
 	start := time.Now()
 	res, err := c.testAccount(ctx, s, a.ID, model)
 	if err != nil {
-		log.Printf("ignition: account %q: window %s: %v", a.ID, f.Window.ID, err)
+		log.Printf("ignition: account %s: window %s: %v", route.LogName(a.ID, a.Name), f.Window.ID, err)
 		return model, &ignite.Failure{Message: err.Error(), Hard: errors.Is(err, errNoAccount) || errors.Is(err, errNoModel)}
 	}
 	if s.Usage != nil || c.events.Listening() {
 		ev := usage.Event{Timestamp: start.UTC(), Endpoint: IgnitionEndpoint, Model: model, ServedModel: res.Served,
-			Provider: a.Extension, Account: a.ID, Attempts: 1, LatencyMS: res.LatencyMS, Tokens: usage.TokensOf(res.Usage)}
+			Provider: a.Extension, Account: a.ID, AccountName: cmp.Or(a.Name, a.ID), Attempts: 1, LatencyMS: res.LatencyMS, Tokens: usage.TokensOf(res.Usage)}
 		if res.Served == model {
 			ev.ServedModel = ""
 		}
@@ -133,10 +134,10 @@ func (c *Core) ignite(ctx context.Context, a route.Account, f ignite.Fire) (stri
 		c.requestFinished(ev)
 	}
 	if res.OK {
-		log.Printf("ignition: account %q: sent the request that starts window %s, with %s", a.ID, f.Window.ID, model)
+		log.Printf("ignition: account %s: sent the request that starts window %s, with %s", route.LogName(a.ID, a.Name), f.Window.ID, model)
 		return model, nil
 	}
-	log.Printf("ignition: account %q: window %s: the request with %s failed: %s", a.ID, f.Window.ID, model, res.Error.Message)
+	log.Printf("ignition: account %s: window %s: the request with %s failed: %s", route.LogName(a.ID, a.Name), f.Window.ID, model, res.Error.Message)
 	return model, &ignite.Failure{Message: res.Error.Message, Hard: hardFailure(res.Error)}
 }
 

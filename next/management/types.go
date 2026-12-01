@@ -197,6 +197,7 @@ type Account struct {
 	State           string             `json:"state"`
 	Disabled        bool               `json:"disabled,omitempty"`
 	Reason          string             `json:"reason,omitempty"`
+	Name            string             `json:"name"`
 	Label           string             `json:"label,omitempty"`
 	Version         uint64             `json:"version,omitempty"`
 	ExpiresAt       int64              `json:"expires_at,omitempty"`
@@ -750,6 +751,7 @@ type RunningRequest struct {
 	KeyID         string    `json:"key_id,omitempty"`
 	ClientIP      string    `json:"client_ip,omitempty"`
 	Account       string    `json:"account,omitempty"`
+	AccountName   string    `json:"account_name,omitempty"`
 	Provider      string    `json:"provider,omitempty"`
 	UpstreamModel string    `json:"upstream_model,omitempty"`
 	Attempts      int       `json:"attempts,omitempty"`

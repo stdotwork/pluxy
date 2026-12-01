@@ -201,17 +201,17 @@ func (c *Core) finishCheck(e *checkEntry, id string, res *protocol.CheckResult, 
 		if res != nil {
 			r.Detail = res.Detail
 		}
-		log.Printf("account %q: check passed: %s", id, r.Detail)
+		log.Printf("account %s: check passed: %s", c.logName(id), r.Detail)
 	case err.Code == llm.CodeUnsupported:
 		r.State, r.Detail = server.CheckNotChecked, err.Message
 		if called {
-			log.Printf("account %q: not checked: %s", id, err.Message)
+			log.Printf("account %s: not checked: %s", c.logName(id), err.Message)
 		}
 	default:
 		shown := *err
 		shown.Raw = nil
 		r.State, r.Error = server.CheckFailed, &shown
-		log.Printf("account %q: check failed: %s: %s", id, err.Code, err.Message)
+		log.Printf("account %s: check failed: %s: %s", c.logName(id), err.Code, err.Message)
 	}
 	e.result = r
 }

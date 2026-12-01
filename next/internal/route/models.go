@@ -408,7 +408,7 @@ func (r *Router) readList(ctx context.Context, a *Account, creds Credentials, ca
 		}
 		c, _, e := creds.Credential(ctx, a.Extension, a.ID)
 		if e != nil {
-			log.Printf("listing the models of account %q: %s", a.ID, e.Message)
+			log.Printf("listing the models of account %s: %s", LogName(a.ID, a.Name), e.Message)
 			return nil, e.Message
 		}
 		credential = c
@@ -416,7 +416,7 @@ func (r *Router) readList(ctx context.Context, a *Account, creds Credentials, ca
 	list, e := catalog(ctx, *a, credential)
 	if e != nil {
 		if e.Code != llm.CodeCancelled {
-			log.Printf("listing the models of account %q: %s", a.ID, e.Message)
+			log.Printf("listing the models of account %s: %s", LogName(a.ID, a.Name), e.Message)
 		}
 		return nil, e.Message
 	}

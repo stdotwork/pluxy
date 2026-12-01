@@ -10,9 +10,9 @@ export function useNaming(accounts?: Account[]) {
   const of = (a: Account) => p.id(accountName(a));
   return {
     of,
-    byId: (id: string) => {
+    byId: (id: string, stored?: string) => {
       const a = accounts?.find((x) => x.id === id || x.public_id === id);
-      return a ? of(a) : p.id(id);
+      return a ? of(a) : p.id(stored?.trim() || id);
     },
   };
 }
