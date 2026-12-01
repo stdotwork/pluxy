@@ -21,6 +21,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/hooks"
 	"github.com/stdotwork/pluxy/next/internal/rules"
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 const ManifestVersion = 2
@@ -46,7 +47,7 @@ const (
 	maxPermissions = 32
 )
 
-var Permissions = []string{"accounts.read", "quota.read", "usage.read", "notify", "generate", "routing.write"}
+var Permissions = []string{protocol.PermAccountsRead, protocol.PermQuotaRead, protocol.PermUsageRead, protocol.PermNotify, protocol.PermGenerate, protocol.PermRoutingWrite}
 
 type Requirements struct {
 	Core string `json:"core,omitempty"`
@@ -56,10 +57,11 @@ type Contributions struct {
 	Themes        []string     `json:"themes,omitempty"`
 	Rules         []rules.Decl `json:"rules,omitempty"`
 	Hooks         []hooks.Decl `json:"hooks,omitempty"`
+	Events        []string     `json:"events,omitempty"`
 	RulesBudgetMS *int         `json:"rules_budget_ms,omitempty"`
 }
 
-var contributionKinds = map[string]string{"themes": KindTheme, "rules": KindRules, "hooks": KindHook}
+var contributionKinds = map[string]string{"themes": KindTheme, "rules": KindRules, "hooks": KindHook, "events": KindListener}
 
 var contributionSettings = []string{"rules_budget_ms"}
 
@@ -115,6 +117,12 @@ func (m *Manifest) validateV2() error {
 	if len(m.contributes.Hooks) > 0 && (len(m.Programs) == 0 || len(m.Protocol) == 0) {
 		return errors.New("contributes.hooks needs a program to run the hooks: declare programs and protocol")
 	}
+	if len(m.contributes.Events) > 0 && (len(m.Programs) == 0 || len(m.Protocol) == 0) {
+		return errors.New("contributes.events needs a program to send the events to: declare programs and protocol")
+	}
+	if err := checkEvents(m.contributes.Events, m.Permissions); err != nil {
+		return err
+	}
 	if m.Runs() {
 		return nil
 	}
@@ -164,6 +172,30 @@ func (c Contributions) validate() error {
 	return hooks.Check(c.Hooks)
 }
 
+func checkEvents(types, permissions []string) error {
+	if len(types) > protocol.MaxListenedEvents {
+		return fmt.Errorf("contributes.events lists more than %d event types", protocol.MaxListenedEvents)
+	}
+	for i, t := range types {
+		need, ok := protocol.EventPermission(t)
+		switch {
+		case !ok:
+			return fmt.Errorf("contributes.events[%d]: %q is not an event type a package can listen to (core's are %s, a package's are ext.<publisher>/<name>.<event>)", i, t, strings.Join(protocol.EventTypes(), ", "))
+		case slices.Index(types, t) != i:
+			return fmt.Errorf("contributes.events: %q is listed twice", t)
+		case need != "" && !slices.Contains(permissions, need):
+			return fmt.Errorf("contributes.events[%d]: listening to %s needs the permission %s: add it to permissions", i, t, need)
+		}
+	}
+	return nil
+}
+
+func (m *Manifest) Listens() []string { return m.contributes.Events }
+
+func (m *Manifest) Allows(permission string) bool {
+	return m.ManifestVersion >= 2 && slices.Contains(m.Permissions, permission)
+}
+
 func (m *Manifest) RuleSet() (*rules.Set, error) {
 	if len(m.contributes.Rules) == 0 {
 		return nil, nil
@@ -173,7 +205,7 @@ func (m *Manifest) RuleSet() (*rules.Set, error) {
 
 func (m *Manifest) Kinds() []string {
 	var kinds []string
-	if m.Runs() && len(m.contributes.Hooks) == 0 {
+	if m.Runs() && len(m.contributes.Hooks) == 0 && len(m.contributes.Events) == 0 {
 		kind := KindProvider
 		if m.ManifestVersion < 2 {
 			kind = cmp.Or(m.Kind, KindProvider)
@@ -182,6 +214,9 @@ func (m *Manifest) Kinds() []string {
 	}
 	if len(m.contributes.Hooks) > 0 {
 		kinds = append(kinds, KindHook)
+	}
+	if len(m.contributes.Events) > 0 {
+		kinds = append(kinds, KindListener)
 	}
 	if len(m.contributes.Themes) > 0 {
 		kinds = append(kinds, KindTheme)
@@ -214,6 +249,9 @@ func (m *Manifest) ContributionCounts() (map[string]int, error) {
 	}
 	if n := len(m.contributes.Hooks); n > 0 {
 		counts[KindHook] = n
+	}
+	if n := len(m.contributes.Events); n > 0 {
+		counts[KindListener] = n
 	}
 	return counts, nil
 }

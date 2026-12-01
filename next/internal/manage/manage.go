@@ -28,6 +28,7 @@ type Core interface {
 	ServedModels(ctx context.Context) []route.ServedModel
 	RefreshModels(ctx context.Context, account string) (management.RefreshModelsReply, bool)
 	Events() *events.Bus
+	Notifications() []management.Notification
 }
 
 func Register(m *server.Management, c Core) {
@@ -100,6 +101,9 @@ func Register(m *server.Management, c Core) {
 	})
 	m.Handle("GET /events", func(w http.ResponseWriter, r *http.Request) {
 		serveEvents(w, r, c.Events())
+	})
+	m.Handle("GET /notifications", func(w http.ResponseWriter, r *http.Request) {
+		WriteJSON(w, http.StatusOK, management.NotificationsReply{Notifications: c.Notifications()})
 	})
 	m.Handle("GET /models", func(w http.ResponseWriter, r *http.Request) {
 		WriteJSON(w, http.StatusOK, management.ModelsReply{Models: c.ServedModels(r.Context())})

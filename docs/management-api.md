@@ -921,7 +921,8 @@ in whole UTC hours, so a `since` or `until` inside an hour on a closed day count
 An event holds `seq`, the trace `id`, `timestamp`, `endpoint`, `stream`, the requested `model`, the
 account's `upstream_model` when it differs, the `served_model` the upstream reply names, `provider`,
 `account`, `key_id` and `label`, `client_ip`, `failed`, `status`, `error_code`, `latency_ms` and
-`tokens`. It may also hold `chain_step`, `attempts` (how many accounts the request went to), `tried`
+`tokens`. A request a package sent with the `generate` host call ([protocol.md](protocol.md#host-calls))
+has `endpoint` `package` and names the package in `package`. It may also hold `chain_step`, `attempts` (how many accounts the request went to), `tried`
 and `left_out`. `tried` lists each attempt in order (`account` public ID, `provider`, `model`,
 `result`), the one that ended the request last; `result` is `ok` when it answered, else the error's
 code when it is one of core's own, and `error` otherwise. At most 16 entries are kept, the first 15
@@ -988,15 +989,27 @@ from 1 while core runs, shared by all streams), `type`, `at` (UTC), `lost` (left
 | `type` | `data` |
 | --- | --- |
 | `package.changed` | A package's `state`, `version` or `error`, as `GET /packages` shows them, changed: `id`, `version` (left out when not known), `old_state`, `state`, and `error` when `state` is `failed`. The states are the ones `GET /packages` has (`active`, `idle`, `starting`, `crashed`, `quarantined`, `draining`, `stopped`, `disabled`, `failed`) and `not_installed`: the `old_state` of an install and the `state` of a removal. It is sent for an install, enable, disable, a new version, a removal, and a package's program starting, going idle, crashing or being quarantined. A package change that leaves everything `GET /packages` shows as it was sends nothing |
-| `request.finished` | A client request ended, whatever the result: `data` is the request's usage record, the same JSON object as one entry of `GET /usage/events` ([Usage](#usage)), with `seq` 0 when the record is not stored because usage statistics are off. It is sent once per generate and endpoint request, per Responses WebSocket turn, and for each request core sends to start an account's usage window (`endpoint` `ignition`). A request that ends before any account is tried is sent too |
+| `request.finished` | A client request ended, whatever the result: `data` is the request's usage record, the same JSON object as one entry of `GET /usage/events` ([Usage](#usage)), with `seq` 0 when the record is not stored because usage statistics are off. It is sent once per generate and endpoint request, per Responses WebSocket turn, for each request core sends to start an account's usage window (`endpoint` `ignition`), and for each `generate` host call a package makes (`endpoint` `package`, with `package` naming it). A request that ends before any account is tried is sent too |
 | `account.changed` | An account's health, as `GET /accounts` shows it in `health`, or its label or turned-off state changed: `id`, `public_id`, `label` and `provider` (the account's extension; each left out when empty), `old_state`, `state`, `until` (when the state ends, left out when it has no end) and `reason` (the health's `why`). The states are the ones `health.state` has (`ok`, `cooling`, `exhausted`, `needs_login`, `banned`, `disabled`, `broken`) and `none`: the `old_state` of an account added and the `state` of one removed. A cooldown that ends by itself sends its return to `ok` within a second of `until` |
 | `quota.updated` | A quota reading of an account succeeded, whichever call asked for it: `account`, `public_id`, `label` and `provider` (left out when empty), `fetched_at` and `quota`, as `GET /accounts/{id}/quota` replies with them |
 | `config.changed` | A new config revision replaced an older one and a top-level section of the config differs: `revision`, `sections` (the JSON names of the sections that differ, such as `routing` or `client_keys`, sorted) and `reason` (what asked for the reload, such as `management API` or `SIGHUP`). It never holds a value. A reload that changes no section sends nothing |
+| `notification` | A package raised a [notification](#notifications): the notification as `GET /notifications` lists it |
+| `ext.<package>.<event>` | A package published one of its own events with the `events.emit` host call ([protocol.md](protocol.md#host-calls)), such as `ext.acme/quota-alerts.running_low`: `data` is the data it sent, with the package's secrets removed |
 | `core.started` | Core started or a person asked it to reload: `version`, `revision` (the active config revision) and `reason`, `start` once when core has finished starting or `reload` after `POST /reload` or SIGHUP has applied a revision. A stream is opened after core started, so it sees `reload` only |
 | `package.log` | One line a package on trial wrote to its stderr, or that core logged about its program (such as how it exited): `id`, `version`, `line`. Only packages on [trial](#trials) send it, and only while a stream is open |
 
 A client should read again what it shows when it gets `package.changed`, `account.changed` or
 `config.changed`, rather than patch it from the event. More types will be added; a client ignores the ones it does not know.
+
+## Notifications
+
+A package whose manifest lists the `notify` permission raises a notification with the `notify` host
+call ([protocol.md](protocol.md#host-calls)). Core keeps the last 100 in memory, so they are gone
+after a restart, and publishes each as a `notification` [event](#events).
+
+| Call | What it does |
+| --- | --- |
+| `GET /notifications` | `{"notifications": [...]}`: the kept notifications, newest first. Each has `id` (`n-` and a number that counts up from 1 while core runs), `package` (the ID of the package that raised it), `package_title` (its title, left out when it has none), `title` (one line, up to 120 characters), `body` (up to 1000 characters, left out when empty), `tone` (`info`, `good`, `warn` or `bad`), `account` (the account it is about, left out when none) and `at` (when it was raised, UTC). The package's secrets are removed from `title` and `body` before core keeps them |
 
 ## Themes
 

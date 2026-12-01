@@ -543,6 +543,7 @@ export const PARTS = [
   "popover",
   "toast-stack",
   "toast",
+  "toast-source",
   "empty",
   "page-header",
   "page-scope",

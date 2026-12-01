@@ -41,6 +41,19 @@ func serveSettingsFake() {
 			_, err = fmt.Fprintf(f, "%d %s\n", os.Getpid(), settings)
 			return err
 		},
+		Attached: func(ctx context.Context, h *sdk.Host) {
+			if os.Getenv(protocol.EnvExtensionID) != notifierPackage {
+				return
+			}
+			accounts, err := h.Accounts(ctx, "")
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return
+			}
+			if _, err := h.Notify(ctx, protocol.Notify{Title: "Started", Body: fmt.Sprintf("%d accounts", len(accounts))}); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+			}
+		},
 	})
 	if err != nil {
 		os.Exit(1)

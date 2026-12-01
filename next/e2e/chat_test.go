@@ -86,6 +86,7 @@ func build(dir string) error {
 		{filepath.Join("antigravity", "antigravity"), "../extensions/antigravity"},
 		{"testext", "./testext"},
 		{filepath.Join("testhook", "testhook"), "./testhook"},
+		{filepath.Join("testlistener", "testlistener"), "./testlistener"},
 		{"frametap", "./frametap"},
 		{"cli-proxy-api", "./fakecpa"},
 	} {
@@ -100,6 +101,13 @@ func build(dir string) error {
 		return err
 	}
 	if err := os.WriteFile(filepath.Join(dir, "testhook", "pluxy-extension.json"), hookManifest, 0o644); err != nil {
+		return err
+	}
+	listenerManifest, err := os.ReadFile(filepath.Join("testlistener", "pluxy-extension.json"))
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "testlistener", "pluxy-extension.json"), listenerManifest, 0o644); err != nil {
 		return err
 	}
 	manifest := map[string]any{

@@ -1,7 +1,6 @@
 package management
 
 import (
-	"encoding/json"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -9,12 +8,13 @@ import (
 
 const (
 	EventReady           = "ready"
-	EventPackageChanged  = "package.changed"
-	EventRequestFinished = "request.finished"
-	EventAccountChanged  = "account.changed"
-	EventQuotaUpdated    = "quota.updated"
-	EventConfigChanged   = "config.changed"
-	EventCoreStarted     = "core.started"
+	EventPackageChanged  = protocol.EventPackageChanged
+	EventRequestFinished = protocol.EventRequestFinished
+	EventAccountChanged  = protocol.EventAccountChanged
+	EventQuotaUpdated    = protocol.EventQuotaUpdated
+	EventConfigChanged   = protocol.EventConfigChanged
+	EventCoreStarted     = protocol.EventCoreStarted
+	EventNotification    = protocol.EventNotification
 	EventPackageLog      = "package.log"
 )
 
@@ -28,13 +28,7 @@ const (
 	CoreStartReasonReload = "reload"
 )
 
-type Event struct {
-	ID   uint64          `json:"id"`
-	Type string          `json:"type"`
-	At   time.Time       `json:"at"`
-	Lost uint64          `json:"lost,omitempty"`
-	Data json.RawMessage `json:"data,omitempty"`
-}
+type Event = protocol.Event
 
 type PackageLog struct {
 	ID      string `json:"id"`
@@ -74,6 +68,21 @@ type ConfigChanged struct {
 	Revision uint64   `json:"revision"`
 	Sections []string `json:"sections"`
 	Reason   string   `json:"reason"`
+}
+
+type Notification struct {
+	ID           string    `json:"id"`
+	Package      string    `json:"package"`
+	PackageTitle string    `json:"package_title,omitempty"`
+	Title        string    `json:"title"`
+	Body         string    `json:"body,omitempty"`
+	Tone         string    `json:"tone"`
+	Account      string    `json:"account,omitempty"`
+	At           time.Time `json:"at"`
+}
+
+type NotificationsReply struct {
+	Notifications []Notification `json:"notifications"`
 }
 
 type CoreStarted struct {

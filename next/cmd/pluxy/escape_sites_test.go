@@ -100,6 +100,13 @@ func TestForeignTextSitesTerminalEscaping(t *testing.T) {
 			wantOut: []string{"no account would be tried for {cell}\n"},
 		},
 		{
+			name: "notifications: package, tone, title and body",
+			args: []string{"notifications"},
+			routes: map[string]string{"GET /notifications": `{"notifications":[{"id":"n-2","package":` + q + `,"tone":` + q + `,"title":` + q + `,"body":` + q + `,"at":"2026-01-01T00:00:00Z"},` +
+				`{"id":"n-1","package":"acme/alerts","tone":"warn","title":"Running low","at":"2026-01-01T00:00:00Z"}]}`},
+			wantOut: []string{"  {cell}  {cell}  {cell}\n{multi}\n\n", "  acme/alerts  warn  Running low\n"},
+		},
+		{
 			name:    "account import: skipped line",
 			args:    []string{"account", "import", "{file}"},
 			routes:  map[string]string{"POST /accounts/import": `{"imported":[],"skipped":[` + q + `]}`},

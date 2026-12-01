@@ -1,0 +1,26 @@
+{
+  "manifest_version": 2,
+  "id": "pluxy-test/notifier",
+  "version": "0.1.0",
+  "title": "Test notifier",
+  "summary": "Raises a notification each time core reads an account's quota, for pluxy's tests.",
+  "protocol": [
+    0
+  ],
+  "programs": {
+    "linux/amd64": "testlistener",
+    "linux/arm64": "testlistener",
+    "darwin/amd64": "testlistener",
+    "darwin/arm64": "testlistener",
+    "windows/amd64": "testlistener.exe"
+  },
+  "permissions": [
+    "quota.read",
+    "notify"
+  ],
+  "contributes": {
+    "events": [
+      "quota.updated"
+    ]
+  }
+}

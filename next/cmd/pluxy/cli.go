@@ -258,6 +258,7 @@ var commands = []command{
 			})
 		}},
 	eventsCommand,
+	notificationsCommand,
 	{words: "request cancel", args: []string{"trace"}, routes: []string{"POST /requests/{trace}/cancel"}, summary: "cancel a request core is serving, by its trace ID",
 		run: func(x *invocation) error {
 			var r management.RequestReply

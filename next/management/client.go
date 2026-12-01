@@ -249,6 +249,12 @@ func (c *Client) Requests(ctx context.Context) ([]RunningRequest, error) {
 	return v.Requests, err
 }
 
+func (c *Client) Notifications(ctx context.Context) ([]Notification, error) {
+	var v NotificationsReply
+	err := c.get(ctx, "/notifications", nil, &v)
+	return v.Notifications, err
+}
+
 func RequestCancelPath(trace string) string { return "/requests/" + url.PathEscape(trace) + "/cancel" }
 
 func (c *Client) CancelRequest(ctx context.Context, trace string) (RunningRequest, error) {
