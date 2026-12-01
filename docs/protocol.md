@@ -331,7 +331,7 @@ newest first, each pinned to its archives' SHA-256 digests and sizes:
 | `suggest` | Version 1, optional: where the package is offered unasked, as lower-case words; `setup` offers it when a new install is set up. |
 | `permissions` | Version 1: what the package's manifest asks for (its `permissions` and `ui.permissions`), shown before anything is downloaded. Core refuses an install whose manifest asks for one this list does not have. |
 | `categories` | Version 1, optional: tags, as lower-case words. `cloaking` and `filter-rewrite` are reserved: a package with either is never verified, whatever its `tier` says. |
-| `releases` | Releases offered, newest first. A release's `version` appears once per package. |
+| `releases` | Releases offered, newest first. A release's `version` appears once per package. The order matters for updates: core offers the first release that runs here and is listed before the installed version, and nothing when the index no longer lists the installed version. |
 | `protocol` | Protocol versions the release's program speaks, so core can pick a release it can run before downloading it. Absent for a package with no program. |
 | `requires` | Version 1, optional: `{"core": "<version>"}`, the oldest core the release runs on, as its manifest's `requires.core`. Core skips a release that needs a newer core. |
 | `artifacts` | The release's archives by platform (`GOOS/GOARCH`), or under `any` for an archive that holds no program and installs on every platform. Core takes its own platform's archive first, then `any`, and refuses an archive from `any` whose manifest runs a program. |

@@ -149,7 +149,7 @@ func TestHostStateSurvivesARestartAndGoesWithThePackage(t *testing.T) {
 	if got := mustHost[protocol.StateFound](t, c.Core, statePackage, protocol.HostStateDelete, protocol.StateKey{Key: "ünï ☃"}); !got.Found {
 		t.Error("turning the package off and on lost its state")
 	}
-	if err := c.RemovePackage(statePackage); err != nil {
+	if err := c.RemovePackage(statePackage, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(pkgDir, ".state", "coretest")); !errors.Is(err, os.ErrNotExist) {
@@ -297,7 +297,7 @@ func TestHostNotifyKeepsTheLastHundredAndPublishesEach(t *testing.T) {
 	installProgram(t, c.Core, programPackage(t))
 	clock := time.Now()
 	c.calls.limits.now = func() time.Time { return clock }
-	sub := c.Events().Subscribe([]string{management.EventNotification})
+	sub := c.Events().Subscribe([]string{management.EventNotification}, "")
 	defer sub.Close()
 
 	got := mustHost[protocol.Notified](t, c.Core, statePackage, protocol.HostNotify, protocol.Notify{Title: "Running low", Body: "alpha-1 has 15% left.\nIt resets at 10:00.", Tone: protocol.ToneWarn})
@@ -385,7 +385,7 @@ func TestAListenersFeedOutlivesAManagementKeyChange(t *testing.T) {
 	c := startEventsCore(t)
 	feed := c.calls.Listen("acme/alerts", []string{management.EventCoreStarted})
 	defer feed.Close()
-	stream := c.Events().Subscribe(nil)
+	stream := c.Events().Subscribe(nil, "")
 	defer stream.Close()
 	b, err := os.ReadFile(c.opts.ConfigPath)
 	if err != nil {
@@ -417,7 +417,7 @@ func generateCall(model, account string) protocol.GenerateCall {
 func TestHostGenerateRoutesLikeAClientAndRecordsThePackage(t *testing.T) {
 	r := startRulesCore(t)
 	c := r.core
-	sub := c.Events().Subscribe([]string{management.EventRequestFinished})
+	sub := c.Events().Subscribe([]string{management.EventRequestFinished}, "")
 	defer sub.Close()
 	got := mustHost[protocol.Generated](t, c, statePackage, protocol.HostGenerate, generateCall("m", ""))
 	if got.Account != "a" || got.Provider != echoFakeID || got.Model != "m" || got.Text != "your key is "+repliedKey+" ok" || got.Finish != llm.FinishStop {
@@ -472,7 +472,7 @@ func TestHostEmitPublishesThePackagesOwnEvent(t *testing.T) {
 	r := startRulesCore(t)
 	c := r.core
 	typ := protocol.ExtEvent(echoFakeID, "ran_low")
-	sub := c.Events().Subscribe([]string{typ})
+	sub := c.Events().Subscribe([]string{typ}, "")
 	defer sub.Close()
 	mustHost[struct{}](t, c, echoFakeID, protocol.HostEventsEmit, `{"event": "ran_low", "data": {"account": "a", "left": 15}}`)
 	data, _ := awaitEvent[map[string]any](t, sub, typ)

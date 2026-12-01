@@ -116,7 +116,7 @@ func TestDisconnectEndsTheStreamsButNotTheBus(t *testing.T) {
 
 func TestDisconnectKeepsKeptSubscriptions(t *testing.T) {
 	b := New()
-	stream := b.Subscribe(nil)
+	stream := b.Subscribe(nil, "")
 	kept := b.SubscribeKept([]string{"x"})
 	b.Disconnect()
 	if _, ok := <-stream.Events(); ok {
