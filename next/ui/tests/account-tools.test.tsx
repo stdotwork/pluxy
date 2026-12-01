@@ -238,10 +238,11 @@ test("Send a test request sends the model chosen in Test with", async () => {
   expect(page.text()).toContain("420 ms");
 });
 
-test("an account set in the settings file offers no Rename, Turn off or Remove…, and says where it is changed", async () => {
+test("an account set in the settings file offers Turn off but no Rename or Remove…, and says where it is changed", async () => {
   const page = await open(account({ source: "config", kind: "api_key" }));
-  for (const label of ["Rename", "Turn off", "Remove…", "Edit settings"])
+  for (const label of ["Rename", "Remove…", "Edit settings"])
     expect(controls(page.root, label)).toHaveLength(0);
+  expect(controls(page.root, "Turn off")).toHaveLength(1);
   expect(page.text()).toContain("Set in pluxy's settings file.");
   expect(
     controls(page.root, "Open the settings file")[0]?.attributes.find((a) => a.name === "href")?.value,

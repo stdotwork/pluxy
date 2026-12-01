@@ -116,6 +116,7 @@ type Core struct {
 	checks  *checks
 	checked *checkedStore
 	lists   *stateFile
+	off     *turnedOff
 
 	ignition *ignite.Planner
 
@@ -235,6 +236,7 @@ func Start(opts Options) (*Core, error) {
 	})
 	c.counts = daycount.Open(daycount.Options{Path: filepath.Join(StateDir(opts.ConfigPath), countersFileName), Changed: c.counterChanged})
 	c.checked = newCheckedStore(StateDir(opts.ConfigPath))
+	c.off = newTurnedOff(StateDir(opts.ConfigPath))
 	c.lists = newListsFile(StateDir(opts.ConfigPath))
 	c.upkeep = newUpkeep(StateDir(opts.ConfigPath))
 	c.pkgDir = cfg.Packages.Dir
@@ -859,6 +861,9 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 	c.settingsMu.Lock()
 	c.mu.Lock()
 	c.themes.swap(func() { c.cur.Store(next) }, next.themes)
+	c.off.forget(func(id string) bool {
+		return slices.ContainsFunc(next.Config.Accounts(), func(a route.Account) bool { return a.ID == id })
+	})
 	c.active = Revision{Revision: next.revision, Hash: hash, At: time.Now()}
 	c.desired.Error = ""
 	var old []*host.Managed
@@ -939,6 +944,9 @@ func (c *Core) configured(s *snapshot) []route.Account {
 	var out []route.Account
 	for _, a := range s.Config.Accounts() {
 		if c.opts.SafeMode || s.exts[a.Extension] != nil {
+			if c.off.has(a.ID) {
+				a.Held = route.HealthDisabled
+			}
 			out = append(out, a)
 		}
 	}
@@ -988,6 +996,12 @@ func (c *Core) accountsChanged() {
 		log.Printf("updating accounts: %v", err)
 	}
 	c.checkAccounts(s, inService(accounts))
+}
+
+func (c *Core) setConfigAccountOff(id string, off bool) error {
+	err := c.off.set(id, off, c.reserved)
+	c.accountsChanged()
+	return err
 }
 
 func (c *Core) reserved(id string) bool {
