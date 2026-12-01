@@ -35,33 +35,37 @@ test("Accounts and Home give the same accounts the same numbers", async ({ page 
   await expect(page.getByRole("main")).toContainText("Gone is not running, so nothing reaches this account.");
 
   await goTo(page, "Home");
-  await expect(page.getByRole("heading", { level: 2, name: "2 accounts need you." })).toBeVisible();
-  await expect(page.locator(".home-counts")).toHaveText("1 waiting · 2 serving · 1 turned off");
+  await expect(page.getByRole("heading", { level: 2, name: "Gone has nothing serving." })).toBeVisible();
+  await expect(page.locator('[data-part="home-status"]')).toContainText(
+    /2 serving · 1 waiting until .+ · 2 need you · 1 turned off/,
+  );
   const band = page.locator('[data-part="needs-band"]');
   await expect(band).toHaveAttribute("aria-label", "Needs you");
-  await expect(band.locator('[data-part="account-row"]')).toHaveCount(2);
+  await expect(band.getByRole("listitem")).toHaveCount(2);
   for (const id of ["banned-1", "ghost-1"])
     await expect(band.getByRole("link", { name: id, exact: true })).toBeVisible();
-  await expect(band.locator('[data-part="account-row"]', { hasText: "ghost-1" })).toContainText(
-    "Open Extensions",
-  );
-  const alpha = page.locator(".home-group").and(page.getByRole("region", { name: "Alpha", exact: true }));
-  const rows = alpha.locator('[data-part="account-row"]');
-  await expect(rows).toHaveCount(4);
+  await expect(band.getByRole("listitem").filter({ hasText: "ghost-1" })).toContainText("Open Extensions");
+  const quota = page.locator('[data-part="home-quota"]');
+  await expect(quota.getByRole("region", { name: "Alpha", exact: true })).toContainText("2 of 5 serving");
+  await expect(quota.getByRole("region", { name: "Gone", exact: true })).toContainText("0 of 1 serving");
+
+  await page
+    .getByRole("group", { name: "Show quota" })
+    .getByRole("radio", { name: "By account", exact: true })
+    .check();
+  const cards = quota
+    .getByRole("region", { name: "Alpha", exact: true })
+    .locator('[data-part="home-account"]');
+  await expect(cards).toHaveCount(5);
   const expected = [
-    ["cool-1", "waiting"],
     ["ok-1", "serving"],
     ["err-1", "serving"],
+    ["cool-1", "waiting"],
+    ["banned-1", "needs"],
     ["off-1", "off"],
   ] as const;
   for (const [i, [id, group]] of expected.entries()) {
-    await expect(rows.nth(i).getByRole("link", { name: id, exact: true })).toBeVisible();
-    await expect(rows.nth(i)).toHaveAttribute("data-group", group);
+    await expect(cards.nth(i).locator(`a[href="#/accounts/${id}"]`)).toBeVisible();
+    await expect(cards.nth(i)).toHaveAttribute("data-group", group);
   }
-  await expect(page.locator('[data-part="pool-card"][data-provider="alpha"]')).toContainText(
-    "2 of 5 serving",
-  );
-  await expect(page.locator('[data-part="pool-card"][data-provider="gone"]')).toContainText(
-    "Nothing is serving",
-  );
 });

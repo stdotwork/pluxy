@@ -65,3 +65,28 @@ export function Button(props: ButtonProps) {
     </button>
   );
 }
+
+export function LinkButton(props: {
+  href: string;
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  icon?: IconName;
+  label?: string;
+  children: ComponentChildren;
+}) {
+  const size = props.size ?? "medium";
+  return (
+    <a
+      aria-label={props.label}
+      class="b-button"
+      data-part="button"
+      data-slot="button"
+      data-variant={props.variant ?? "secondary"}
+      data-size={size}
+      href={props.href}
+    >
+      {props.icon && <Icon name={props.icon} size={ICON_SIZE[size]} />}
+      <span class="b-button-text">{props.children}</span>
+    </a>
+  );
+}

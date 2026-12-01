@@ -231,6 +231,7 @@ func (d *devLoop) build(m *host.Manifest) bool {
 		x.eprintf("pluxy: %v\n", err)
 		return false
 	}
+	x.eprintf("pluxy: building %s\n", x.errCell(d.id))
 	cmd := exec.CommandContext(x.ctx, "go", "build", "-o", prog, ".")
 	cmd.Dir = d.dir
 	out, err := cmd.CombinedOutput()
