@@ -1821,8 +1821,11 @@ holds the settings as they are then.
 Core never logs settings. It removes the values of `writeOnly` settings that are 8 bytes or longer,
 and the secrets its rules find in settings by their names (as in an account's `settings`, see
 [Secrets](#secrets)), from the extension's stderr and stdout lines and from its replies to calls,
-also after a change replaced them. A call's replies are cleaned of the secrets core had sent the
-program when the call started; one sent while the call runs is removed from later calls' replies.
+also after a change replaced them. A call's replies, a session turn's and a login's are cleaned of
+every secret core has sent the program, also one sent while the call runs, from the moment core
+sends it: in events, error text and diagnostics, and in the pieces of a body passed through. A
+body piece that core has already sent on to the client before the change cannot be taken back, and
+the bytes core still held back of a secret cut across pieces go through the new secret's check.
 Still never write them in either.
 
 In Go, set `sdk.Extension.Configure`: the SDK then lists `attach`, calls `Configure` with the

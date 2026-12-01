@@ -41,8 +41,41 @@ func attachFake(mode string) {
 				defer seenMu.Unlock()
 				return errors.New("settings seen: " + strings.Join(seen, " "))
 			}
+			if secret, ok := strings.CutPrefix(call.Request.Model, "late:"); ok {
+				if err := waitSeen(ctx, &seenMu, &seen, secret); err != nil {
+					return err
+				}
+				if err := out.Start(llm.ResponseInfo{ID: "id-" + secret, Model: "m"}); err != nil {
+					return err
+				}
+				return out.Finish(llm.Finish{Reason: llm.FinishStop}, nil)
+			}
+			if secret, ok := strings.CutPrefix(call.Request.Model, "late-error:"); ok {
+				if err := out.Start(llm.ResponseInfo{ID: "r", Model: "m"}); err != nil {
+					return err
+				}
+				if err := waitSeen(ctx, &seenMu, &seen, secret); err != nil {
+					return err
+				}
+				return errors.New("failed holding " + secret)
+			}
 			if err := out.Start(llm.ResponseInfo{ID: "r", Model: call.Request.Model}); err != nil {
 				return err
+			}
+			return out.Finish(llm.Finish{Reason: llm.FinishStop}, nil)
+		},
+		Endpoint: func(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
+			secret := strings.TrimPrefix(call.Request.Model, "late:")
+			if err := waitSeen(ctx, &seenMu, &seen, secret); err != nil {
+				return err
+			}
+			if err := out.StartBody(call.Request.Native.Format, "text/event-stream"); err != nil {
+				return err
+			}
+			for _, p := range []string{"token " + secret[:7], secret[7:] + " end"} {
+				if err := out.Body(p); err != nil {
+					return err
+				}
 			}
 			return out.Finish(llm.Finish{Reason: llm.FinishStop}, nil)
 		},
@@ -93,6 +126,24 @@ func attachFake(mode string) {
 		os.Exit(1)
 	}
 	syscall.Exit(0)
+}
+
+func waitSeen(ctx context.Context, mu *sync.Mutex, seen *[]string, secret string) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	for {
+		mu.Lock()
+		found := slices.ContainsFunc(*seen, func(s string) bool { return strings.Contains(s, secret) })
+		mu.Unlock()
+		if found {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
 }
 
 func rawAttach(behaviour string) {
