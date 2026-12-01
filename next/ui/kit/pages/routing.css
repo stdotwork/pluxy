@@ -289,7 +289,7 @@
     min-width: 0;
   }
 
-  .order-fallback-only {
+  .order-stands-in {
     margin: 0;
     padding: 0 calc(var(--s) * 1.5) var(--s);
     color: var(--px-color-text-muted);

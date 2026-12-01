@@ -152,12 +152,13 @@ func pool(targets []target, listed func(target) bool) (extension, kind string) {
 			first = t
 		}
 	}
+	chosen := first
 	for _, t := range cands {
-		if t.a.Extension == first.a.Extension && t.a.Priority == first.a.Priority && t.a.signedIn() {
-			return first.a.Extension, t.a.kind()
+		if t.a.Extension == first.a.Extension && t.a.Priority == first.a.Priority && t.a.kindRank() > chosen.a.kindRank() {
+			chosen = t
 		}
 	}
-	return first.a.Extension, first.a.kind()
+	return first.a.Extension, chosen.a.kind()
 }
 
 func onePoolEach(targets []target) []target {

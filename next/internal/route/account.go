@@ -68,8 +68,14 @@ func (a *Account) kind() string {
 	return a.Kind
 }
 
-func (a *Account) signedIn() bool {
-	return a.kind() != protocol.CredentialAPIKey
+func (a *Account) kindRank() int {
+	switch a.kind() {
+	case "":
+		return 0
+	case protocol.CredentialAPIKey:
+		return 1
+	}
+	return 2
 }
 
 func (a *Account) endpoint() string {

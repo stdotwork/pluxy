@@ -5,7 +5,10 @@ import { strings } from "../strings";
 const t = strings("routing.words", {
   first: "First",
   backup: "Backup {count}",
-  fallbackOnly: "Only through a fallback",
+  notBackup: "Not a backup",
+  standsInOAuth: "Never stands in for a subscription",
+  standsInKey: "Never stands in for an API key",
+  standsInOther: "Never stands in for the first group",
   priority: "Priority {priority}",
   noName: "Enter the model a tool asks for.",
   noStep: "Add at least one step.",
@@ -35,19 +38,25 @@ export function groupTiers(accounts: Account[]): Tier[] {
 
 export const tierName = (index: number) => (index === 0 ? t("first") : t("backup", { count: index }));
 
-export const fallbackOnlyWord = () => t("fallbackOnly");
-
 export function tierNames(tiers: Tier[], kind?: string): string[] {
   let n = 0;
-  return tiers.map((tier) =>
-    tier.accounts.some((a) => a.kind === kind) ? tierName(n++) : t("fallbackOnly"),
-  );
+  return tiers.map((tier) => (tier.accounts.some((a) => a.kind === kind) ? tierName(n++) : t("notBackup")));
 }
 
-export function servingKind(accounts: Account[]): string | undefined {
-  const top = Math.max(...accounts.map((a) => a.priority ?? 0));
-  const first = accounts.filter((a) => (a.priority ?? 0) === top);
-  return (first.find((a) => a.kind !== "api_key") ?? first[0])?.kind;
+export const standsInWord = (kind?: string) =>
+  t(kind === "oauth" ? "standsInOAuth" : kind === "api_key" ? "standsInKey" : "standsInOther");
+
+const kindRank = (kind?: string) => (!kind ? 0 : kind === "api_key" ? 1 : 2);
+
+export function servingKind(accounts: Account[], weighted = false): string | undefined {
+  const routed = weighted ? accounts.filter((a) => (a.weight ?? 1) > 0) : accounts;
+  const list = routed.length ? routed : accounts;
+  const top = Math.max(...list.map((a) => a.priority ?? 0));
+  const first = list.filter((a) => (a.priority ?? 0) === top);
+  return first.reduce<Account | undefined>(
+    (best, a) => (best && kindRank(best.kind) >= kindRank(a.kind) ? best : a),
+    undefined,
+  )?.kind;
 }
 
 export const priorityWord = (priority: number) => t("priority", { priority });
@@ -72,7 +81,10 @@ export interface ProviderOrder {
   tiers: Tier[];
 }
 
-export function orderOf(accounts: Account[]): { sections: ProviderOrder[]; single: string[] } {
+export function orderOf(
+  accounts: Account[],
+  weighted = false,
+): { sections: ProviderOrder[]; single: string[] } {
   const by = new Map<string, Account[]>();
   for (const a of accounts) {
     if (!a.extension) continue;
@@ -88,7 +100,7 @@ export function orderOf(accounts: Account[]): { sections: ProviderOrder[]; singl
       .map((p) => ({
         extension: p.extension,
         name: p.name,
-        kind: servingKind(p.list),
+        kind: servingKind(p.list, weighted),
         tiers: groupTiers(p.list),
       })),
     single: named.filter((p) => p.list.length === 1).map((p) => p.name),

@@ -70,7 +70,7 @@ Core:
   - spending first the account whose quota resets soonest.
 - The only default fallback is the same model on another account of the same provider with the same
   kind of access: subscriptions fall back only to subscriptions, API keys only to API keys, never one
-  to the other. Nothing spends paid credits or overflow billing by default. People build their own
+  to the other. pluxy never turns on paid credits or overflow billing itself. People build their own
   chains to cross providers or kinds, such as API keys after subscriptions.
 - When every account is out, telling the client when quota comes back, so a tool can pause and
   retry; this is a setting.

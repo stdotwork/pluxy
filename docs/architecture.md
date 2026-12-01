@@ -192,7 +192,8 @@ match.
 - A model name is served by one pool: one provider, and one kind of credential within it. The
   provider is that of the model's highest-`priority` account. The kind is the account's
   `credential.kind` (`oauth` for a sign-in, `api_key`, or an extension's own): the kind of the
-  provider's highest-priority account, a sign-in before an API key at equal priority. Without a
+  provider's highest-priority account; at equal priority a sign-in or an extension's own kind comes
+  before an API key, and an account with no credential last. Without a
   fallback chain, a request falls back only to another account of the same pool, so a subscription
   out of quota never moves a request to an API key. A chain step that names no accounts picks its
   pool the same way; chains (at most 8 steps) are the only way to cross providers, and a step that
