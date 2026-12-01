@@ -57,7 +57,7 @@ func (c *Core) hashKeyInFile() {
 		c.keepClear(key, fmt.Sprintf("it is longer than %d bytes, the most bcrypt can hash; replace it with a shorter key (pluxy key rotate-management --show-key makes one)", server.MaxHashedKey))
 		return
 	}
-	hash, err := hashKey(key)
+	hash, err := c.hashFor(key)
 	if err != nil {
 		c.keepClear(key, fmt.Sprintf("hashing it failed: %v", err))
 		return
@@ -82,6 +82,13 @@ func (c *Core) hashKeyInFile() {
 	}
 	c.keys.Remember(hash, key)
 	log.Printf("config: %s now holds a bcrypt hash of the management key in place of the key itself", path)
+}
+
+func (c *Core) hashFor(key string) (string, error) {
+	if cur := c.cur.Load(); cur != nil && server.IsKeyHash(cur.Config.ManagementKey) && c.keys.Matches(cur.Config.ManagementKey, key) {
+		return cur.Config.ManagementKey, nil
+	}
+	return hashKey(key)
 }
 
 func (c *Core) keepClear(key, why string) {
