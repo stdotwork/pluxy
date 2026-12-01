@@ -64,6 +64,7 @@ type Package struct {
 	Kinds       []string  `json:"kinds,omitempty"`
 	Tier        string    `json:"tier,omitempty"`
 	Suggest     []string  `json:"suggest,omitempty"`
+	Slots       []string  `json:"slots,omitempty"`
 	Permissions []string  `json:"permissions,omitempty"`
 	Categories  []string  `json:"categories,omitempty"`
 	Releases    []Release `json:"releases"`
@@ -85,8 +86,11 @@ const SuggestSetup = "setup"
 
 var RedZone = []string{"cloaking", "filter-rewrite"}
 
-func (p Package) Suggests(slot string) bool {
-	return slices.Contains(p.Suggest, slot) || (slot == SuggestSetup && p.Tier == TierPick)
+func (p Package) Suggests(place string) bool {
+	if place == SuggestSetup {
+		return slices.Contains(p.Suggest, SuggestSetup) || p.Tier == TierPick
+	}
+	return slices.Contains(p.Slots, place)
 }
 
 func (p Package) claimsVerified() bool {
@@ -102,7 +106,7 @@ const (
 
 const AnyPlatform = "any"
 
-var dataKinds = []string{KindTheme, KindRules}
+var dataKinds = []string{KindTheme, KindRules, host.KindPiece}
 
 func (p Package) kinds() []string {
 	if len(p.Kinds) > 0 {
@@ -130,7 +134,10 @@ const (
 	maxSummary = 300
 )
 
-var wordPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+var (
+	wordPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+	slotPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}(\.[a-z][a-z0-9-]{0,31})?$`)
+)
 
 func describedText(s string, max int) bool {
 	if !utf8.ValidString(s) || utf8.RuneCountInString(s) > max {
@@ -208,13 +215,18 @@ func (ix *Index) validate() error {
 				}
 			}
 		}
+		for _, k := range p.Slots {
+			if !slotPattern.MatchString(k) {
+				return fmt.Errorf("package %s: slots holds %q, which is not a slot name such as home.card", id, k)
+			}
+		}
 		for _, perm := range p.Permissions {
 			if !permissionPattern.MatchString(perm) {
 				return fmt.Errorf("package %s: permissions holds %q, which is not a permission name", id, perm)
 			}
 		}
-		if ix.RegistryVersion == oldIndexVersion && (len(p.Suggest) > 0 || len(p.Permissions) > 0 || len(p.Categories) > 0) {
-			return fmt.Errorf("package %s: suggest, permissions and categories need registry_version %d", id, IndexVersion)
+		if ix.RegistryVersion == oldIndexVersion && (len(p.Suggest) > 0 || len(p.Slots) > 0 || len(p.Permissions) > 0 || len(p.Categories) > 0) {
+			return fmt.Errorf("package %s: suggest, slots, permissions and categories need registry_version %d", id, IndexVersion)
 		}
 		seen := map[string]bool{}
 		for _, r := range p.Releases {

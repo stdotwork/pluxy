@@ -7,11 +7,13 @@
 // its fixture arranges a quiet upstream, its alive frames; for one that takes settings, its
 // attach connection; and for a package that declares hooks, each hook: a representative call on a
 // hook connection, an answer its phase and mode allow, and a second call on the same connection.
-// A package whose manifest declares hooks and no provider is checked on its handshake, attach
-// connection and hooks only, and needs no fixture. For a package that declares routing strategies or
-// virtual models, each router: a representative route call on a hook connection, an answer made
-// of what the call allows (an order of the accounts it was given, or one to eight model names and
-// state within the limit) within its budget, and a second call on the same connection.
+// A package whose manifest declares hooks or pieces and no provider is checked on its handshake,
+// attach connection, hooks and pieces only, and needs no fixture. For a package that declares
+// routing strategies or virtual models, each router: a representative route call on a hook
+// connection, an answer made of what the call allows (an order of the accounts it was given, or
+// one to eight model names and state within the limit) within its budget, and a second call on the
+// same connection. For a package that declares pieces its program gives the data of, each piece's
+// data, in its shape and limits, and a not_found answer for a piece it does not declare.
 //
 // The kit cannot know how to make an extension's upstream behave, so the extension's test gives
 // it a fixture: for each Scenario, the account that makes the extension act it out.
@@ -219,6 +221,7 @@ func Run(t *testing.T, target Target) {
 		t.Run("routes", k.routes)
 		t.Run("events", k.events)
 		t.Run("commands", k.commands)
+		t.Run("pieces", k.pieces)
 		return
 	}
 	t.Run("stream", func(t *testing.T) { k.text(t, true) })
@@ -251,6 +254,7 @@ func Run(t *testing.T, target Target) {
 	t.Run("routes", k.routes)
 	t.Run("events", k.events)
 	t.Run("commands", k.commands)
+	t.Run("pieces", k.pieces)
 }
 
 type kit struct {

@@ -162,6 +162,8 @@ type attachment struct {
 	closed bool
 	skips  int
 	calls  int
+	pieces map[string]chan pieceAnswer
+	strays int
 }
 
 func newAttachment(e *Extension, conn net.Conn) *attachment {
@@ -266,8 +268,12 @@ func readFailure(err error) string {
 }
 
 func (a *attachment) dispatch(f protocol.AttachFrame) {
-	if f.Type == protocol.TypeHost && ServesHostCalls(a.ext.info) {
+	switch {
+	case f.Type == protocol.TypeHost && ServesHostCalls(a.ext.info):
 		a.hostCall(f)
+		return
+	case f.Type == protocol.TypeUIDataResult && ServesPieces(a.ext.info):
+		a.pieceResult(f)
 		return
 	}
 	a.mu.Lock()
@@ -292,10 +298,15 @@ func (a *attachment) close() bool {
 		return false
 	}
 	a.closed, a.queue, a.queued = true, nil, 0
+	waiting := a.pieces
+	a.pieces = nil
 	close(a.done)
 	a.room.Broadcast()
 	a.mu.Unlock()
 	a.cancel()
 	a.conn.Close()
+	for _, answer := range waiting {
+		answer <- pieceAnswer{err: pieceConnectionClosed()}
+	}
 	return true
 }

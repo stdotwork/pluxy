@@ -442,7 +442,13 @@ interface Round {
 
 async function mount(
   rounds: Round[],
-  once: { keys?: unknown[]; clients?: unknown[]; prefs?: Map<string, string>; patch?: Reply<unknown> } = {},
+  once: {
+    keys?: unknown[];
+    clients?: unknown[];
+    prefs?: Map<string, string>;
+    patch?: Reply<unknown>;
+    slot?: Reply<unknown>;
+  } = {},
 ) {
   let round = -1;
   const calls: string[] = [];
@@ -457,6 +463,16 @@ async function mount(
       if (method === "GET" && path.startsWith("/usage/events")) return now?.events ?? hiccup;
       if (method === "GET" && path.startsWith("/usage")) return now?.usage ?? hiccup;
       if (path.endsWith("/quota")) return { status: 422 };
+      if (method === "GET" && path.startsWith("/pieces?"))
+        return (
+          once.slot ??
+          ok({
+            slot: "home.card",
+            pieces: [],
+            suggestions_error: "no registry could be read",
+            registries_read: 0,
+          })
+        );
       if (method === "PATCH") return once.patch ?? ok({});
       if (path === "/login-methods") return ok({ extensions: [{ extension: claude, methods: [] }] });
       if (path === "/client-keys") return once.keys ? ok({ keys: once.keys }) : hiccup;
@@ -588,12 +604,12 @@ describe("the page", () => {
     expect(text).not.toContain("Last 7 days");
   });
 
-  test("with accounts it leads with the status, then quota, then the week, and does not repeat Tools' connection card", async () => {
+  test("with accounts it leads with the status, then quota, then extension cards, then the week, and does not repeat Tools' connection card", async () => {
     const page = await mount([good]);
     const text = page.text();
     expect(text).toContain("Everything is serving.");
     expect(text).toContain("2 serving · no requests yet");
-    const order = ["home-status", "home-quota", "home-activity", "home-slot"].map((p) =>
+    const order = ["home-status", "home-quota", "slot", "home-activity"].map((p) =>
       text.indexOf(parts(page.root, p)[0]?.textContent ?? "missing"),
     );
     expect(order).toEqual([...order].sort((a, b) => a - b));
@@ -793,9 +809,13 @@ describe("the page", () => {
 
   test("the extension suggestions can be hidden, and stay hidden", async () => {
     const page = await mount([good]);
-    expect(parts(page.root, "home-suggestion")).toHaveLength(3);
+    expect(parts(page.root, "slot-suggestion")).toHaveLength(3);
+    expect(page.calls).toContain("GET /pieces?slot=home.card");
     await page.click(button(page.root, "Hide suggestions"));
-    expect(parts(page.root, "home-slot")).toHaveLength(0);
-    expect(page.prefs.get("home-suggestions")).toBe("hidden");
+    expect(parts(page.root, "slot")).toHaveLength(0);
+    expect(page.prefs.get("extension-suggestions")).toBe("hidden");
+    await page.unmount();
+    const again = await mount([good], { prefs: page.prefs });
+    expect(parts(again.root, "slot")).toHaveLength(0);
   });
 });

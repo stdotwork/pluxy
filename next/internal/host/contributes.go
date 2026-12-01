@@ -23,6 +23,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/hooks"
 	"github.com/stdotwork/pluxy/next/internal/routers"
 	"github.com/stdotwork/pluxy/next/internal/rules"
+	"github.com/stdotwork/pluxy/next/internal/uipiece"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
@@ -37,6 +38,7 @@ const (
 	KindVirtualModel = "virtual_model"
 	KindListener     = "listener"
 	KindCommand      = "command"
+	KindPiece        = "piece"
 )
 
 var residentKinds = []string{KindHook, KindStrategy, KindVirtualModel, KindListener}
@@ -62,13 +64,15 @@ type Contributions struct {
 	Hooks         []hooks.Decl    `json:"hooks,omitempty"`
 	Events        []string        `json:"events,omitempty"`
 	Routing       routers.Decls   `json:"routing,omitempty"`
-	Commands      []commands.Decl `json:"commands,omitempty"`
 	RulesBudgetMS *int            `json:"rules_budget_ms,omitempty"`
+	Pieces        []uipiece.Decl  `json:"pieces,omitempty"`
+	PiecesVersion *int            `json:"pieces_version,omitempty"`
+	Commands      []commands.Decl `json:"commands,omitempty"`
 }
 
-var contributionKinds = map[string]string{"themes": KindTheme, "rules": KindRules, "hooks": KindHook, "events": KindListener, "routing": KindStrategy, "commands": KindCommand}
+var contributionKinds = map[string]string{"themes": KindTheme, "rules": KindRules, "hooks": KindHook, "events": KindListener, "routing": KindStrategy, "pieces": KindPiece, "commands": KindCommand}
 
-var contributionSettings = []string{"rules_budget_ms"}
+var contributionSettings = []string{"rules_budget_ms", "pieces_version"}
 
 type Theme struct {
 	Name  string
@@ -134,10 +138,14 @@ func (m *Manifest) validateV2() error {
 	if err := checkEvents(m.contributes.Events, m.Permissions); err != nil {
 		return err
 	}
+	if err := uipiece.Check(m.contributes.Pieces, m.contributes.PiecesVersion, uipiece.Package{Runs: m.Runs(),
+		HasRules: len(m.contributes.Rules) > 0, HasHooks: len(m.contributes.Hooks) > 0}); err != nil {
+		return err
+	}
 	if m.Runs() {
 		return nil
 	}
-	if len(m.contributes.Themes) == 0 && len(m.contributes.Rules) == 0 {
+	if len(m.contributes.Themes) == 0 && len(m.contributes.Rules) == 0 && len(m.contributes.Pieces) == 0 {
 		return errors.New("a package with no programs must contribute something: contributes lists nothing")
 	}
 	if m.UI != nil || m.Config != nil {
@@ -222,7 +230,7 @@ func (m *Manifest) RuleSet() (*rules.Set, error) {
 
 func (m *Manifest) Kinds() []string {
 	var kinds []string
-	if m.Runs() && len(m.contributes.Hooks) == 0 && len(m.contributes.Events) == 0 && m.contributes.Routing.Empty() && len(m.contributes.Commands) == 0 {
+	if m.Runs() && len(m.contributes.Hooks) == 0 && len(m.contributes.Events) == 0 && m.contributes.Routing.Empty() && !m.programPieces() && len(m.contributes.Commands) == 0 {
 		kind := KindProvider
 		if m.ManifestVersion < 2 {
 			kind = cmp.Or(m.Kind, KindProvider)
@@ -250,7 +258,14 @@ func (m *Manifest) Kinds() []string {
 	if len(m.contributes.Rules) > 0 {
 		kinds = append(kinds, KindRules)
 	}
+	if len(m.contributes.Pieces) > 0 {
+		kinds = append(kinds, KindPiece)
+	}
 	return kinds
+}
+
+func (m *Manifest) programPieces() bool {
+	return slices.ContainsFunc(m.contributes.Pieces, func(d uipiece.Decl) bool { return d.From() == uipiece.SourceProgram })
 }
 
 func (m *Manifest) Resident() bool {
@@ -284,6 +299,9 @@ func (m *Manifest) ContributionCounts() (map[string]int, error) {
 	}
 	if n := len(m.contributes.Events); n > 0 {
 		counts[KindListener] = n
+	}
+	if n := len(m.contributes.Pieces); n > 0 {
+		counts[KindPiece] = n
 	}
 	if n := len(m.contributes.Commands); n > 0 {
 		counts[KindCommand] = n

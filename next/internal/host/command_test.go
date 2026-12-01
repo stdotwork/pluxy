@@ -75,9 +75,9 @@ func commandsFake(mode string) {
 		}
 		syscall.Exit(0)
 	}
-	minor := 44
-	if mode == "commands-describe-minor-43" {
-		minor = 43
+	minor := protocol.CommandMinor
+	if mode == "commands-describe-minor-below" {
+		minor = protocol.CommandMinor - 1
 	}
 	socket := os.Getenv(protocol.EnvSocket)
 	ln, err := net.Listen("unix", socket)
@@ -387,8 +387,8 @@ func TestACommandErrorFrameEndsTheRunAndIsScrubbed(t *testing.T) {
 
 func TestStartRefusesAProgramThatDeclaresCommandsButDoesNotRunThem(t *testing.T) {
 	for _, tc := range []struct{ mode, want string }{
-		{"commands-no-op", `does not run them: its describe must list "command" and report protocol_minor 44`},
-		{"commands-describe-minor-43", "protocol_minor 44"},
+		{"commands-no-op", fmt.Sprintf(`does not run them: its describe must list "command" and report protocol_minor %d`, protocol.CommandMinor)},
+		{"commands-describe-minor-below", fmt.Sprintf("protocol_minor %d", protocol.CommandMinor)},
 		{"commands-missing-name", "declares the commands exit, wait, slow, secret, fail, but its program does not list them"},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {

@@ -28,6 +28,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/contrib"
 	"github.com/stdotwork/pluxy/next/internal/cpa"
 	"github.com/stdotwork/pluxy/next/internal/cred"
+	"github.com/stdotwork/pluxy/next/internal/daycount"
 	"github.com/stdotwork/pluxy/next/internal/events"
 	"github.com/stdotwork/pluxy/next/internal/extconfig"
 	"github.com/stdotwork/pluxy/next/internal/hooks"
@@ -72,6 +73,7 @@ type snapshot struct {
 	pprof    *pprofListener
 	rules    []packageRules
 	hooks    []packageHooks
+	pieces   []packagePieces
 	routers  []packageRouters
 	commands []packageCommands
 }
@@ -162,6 +164,13 @@ type Core struct {
 	calls        *hostCalls
 	views        packageViews
 	accountViews accountViews
+
+	counts       *daycount.Store
+	pieces       *pieceCache
+	pieceData    pieceData
+	pieceTimeout time.Duration
+	pieceViews   pieceViews
+	suggest      suggestCache
 }
 
 func Start(opts Options) (*Core, error) {
@@ -169,7 +178,7 @@ func Start(opts Options) (*Core, error) {
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	c := &Core{opts: opts, state: route.NewState(), redactor: configdoc.NewRedactor(), requests: server.NewRequests(), checks: newChecks(StateDir(opts.ConfigPath)), ignition: ignite.NewPlanner(),
 		bgCtx: bgCtx, bgCancel: bgCancel, catalogueNow: time.Now, keyNow: time.Now, events: cmp.Or(opts.Events, events.New()), views: packageViews{poke: make(chan struct{}, 1)},
-		accountViews: accountViews{poke: make(chan struct{}, 1)}}
+		accountViews: accountViews{poke: make(chan struct{}, 1)}, pieces: newPieceCache(), pieceData: hostPieceData, pieceViews: newPieceViews()}
 	c.loadPublicKey()
 	c.opts.Host.ProxyURL = func() string {
 		if s := c.cur.Load(); s != nil {
@@ -230,6 +239,7 @@ func Start(opts Options) (*Core, error) {
 	c.catalogue = catalogue.New(catalogue.Options{
 		StatePath: filepath.Join(StateDir(opts.ConfigPath), "catalogue.json"),
 	})
+	c.counts = daycount.Open(daycount.Options{Path: filepath.Join(StateDir(opts.ConfigPath), countersFileName), Changed: c.counterChanged})
 	c.checked = newCheckedStore(StateDir(opts.ConfigPath))
 	c.off = newTurnedOff(StateDir(opts.ConfigPath))
 	c.lists = newListsFile(StateDir(opts.ConfigPath))
@@ -254,6 +264,7 @@ func Start(opts Options) (*Core, error) {
 		return nil, err
 	}
 	c.startPackageEvents()
+	c.startPieceEvents()
 	c.startAccountEvents()
 	c.startUpkeep()
 	c.creds.OnChange(c.accountsChanged)
@@ -556,17 +567,21 @@ func (c *Core) prepare(rev uint64, b []byte, prev *snapshot, pkgs packages.State
 	if !c.opts.SafeMode {
 		for _, id := range slices.Sorted(maps.Keys(want)) {
 			spec := want[id]
-			g, themes, rs, err := c.preparePackage(id, spec, rev, prev)
-			if err == nil && rs.set != nil {
-				next.rules = append(next.rules, rs)
+			pp, err := c.preparePackage(id, spec, rev, prev)
+			if err == nil && pp.rules.set != nil {
+				next.rules = append(next.rules, pp.rules)
+			}
+			if err == nil && len(pp.pieces.decls) > 0 {
+				pp.pieces.g = pp.g
+				next.pieces = append(next.pieces, pp.pieces)
 			}
 			switch {
-			case err == nil && g != nil:
-				next.exts[id] = g
-				next.themes = append(next.themes, themes...)
+			case err == nil && pp.g != nil:
+				next.exts[id] = pp.g
+				next.themes = append(next.themes, pp.themes...)
 			case err == nil:
 				next.loaded[id] = spec.manifest
-				next.themes = append(next.themes, themes...)
+				next.themes = append(next.themes, pp.themes...)
 			case spec.pkg != nil && !strict[id] && (prev == nil || (prev.exts[id] == nil && prev.loaded[id] == "")):
 				log.Printf("package %s %s not started: %v", id, spec.pkg.Version, err)
 				next.failed[id] = err.Error()
@@ -692,29 +707,37 @@ func (c *Core) prepare(rev uint64, b []byte, prev *snapshot, pkgs packages.State
 	return next, nil
 }
 
-func (c *Core) preparePackage(id string, spec extensionSpec, rev uint64, prev *snapshot) (*host.Managed, []packageTheme, packageRules, error) {
+type preparedPackage struct {
+	g      *host.Managed
+	themes []packageTheme
+	rules  packageRules
+	pieces packagePieces
+}
+
+func (c *Core) preparePackage(id string, spec extensionSpec, rev uint64, prev *snapshot) (preparedPackage, error) {
 	known := c.checked.get(spec.manifest)
 	contents, err := host.Inspect(spec.manifest, known)
 	if err != nil {
-		return nil, nil, packageRules{}, err
+		return preparedPackage{}, err
 	}
 	if spec.pkg != nil && contents.Fingerprint != spec.pkg.Fingerprint {
-		return nil, nil, packageRules{}, fmt.Errorf("package %s %s: its files changed since it was installed; install it again", id, spec.pkg.Version)
+		return preparedPackage{}, fmt.Errorf("package %s %s: its files changed since it was installed; install it again", id, spec.pkg.Version)
 	}
 	if contents.Manifest.ID != id {
-		return nil, nil, packageRules{}, fmt.Errorf("the manifest at %s is for %s, not %s", spec.manifest, contents.Manifest.ID, id)
+		return preparedPackage{}, fmt.Errorf("the manifest at %s is for %s, not %s", spec.manifest, contents.Manifest.ID, id)
 	}
-	rs, err := packageRuleSet(contents, prev)
+	rs, err := c.packageRuleSet(contents, prev)
 	if err != nil {
-		return nil, nil, packageRules{}, err
+		return preparedPackage{}, err
 	}
-	themes := packageThemes(id, contents.Themes)
+	pp := preparedPackage{themes: packageThemes(id, contents.Themes), rules: rs,
+		pieces: packagePieces{id: id, title: contents.Manifest.Title, fingerprint: contents.Fingerprint, decls: contents.Manifest.Contributions().Pieces}}
 	c.calls.prepared(contents.Manifest)
 	if !contents.Manifest.Runs() {
-		return nil, themes, rs, nil
+		return pp, nil
 	}
-	g, err := c.prepareExtension(spec, rev, prev, contents, known)
-	return g, themes, rs, err
+	pp.g, err = c.prepareExtension(spec, rev, prev, contents, known)
+	return pp, err
 }
 
 func (c *Core) prepareHooks(next, prev *snapshot) error {
@@ -736,6 +759,7 @@ func (c *Core) prepareHooks(next, prev *snapshot) error {
 			return err
 		}
 		pkg.Pool = g.HookPool
+		pkg.Count = c.counter(id)
 		next.hooks = append(next.hooks, packageHooks{g: g, pkg: pkg})
 	}
 	slices.SortFunc(next.hooks, func(a, b packageHooks) int { return strings.Compare(a.pkg.ID, b.pkg.ID) })
@@ -768,7 +792,11 @@ func stoppedHooks(id, manifest string, cause error) *hooks.Package {
 	return pkg
 }
 
-func packageRuleSet(contents *host.Contents, prev *snapshot) (packageRules, error) {
+func (c *Core) counter(pkg string) func(counter string, n int64) {
+	return func(counter string, n int64) { c.counts.Add(pkg, counter, n) }
+}
+
+func (c *Core) packageRuleSet(contents *host.Contents, prev *snapshot) (packageRules, error) {
 	rs := packageRules{id: contents.Manifest.ID, fingerprint: contents.Fingerprint}
 	if prev != nil {
 		for _, p := range prev.rules {
@@ -778,6 +806,9 @@ func packageRuleSet(contents *host.Contents, prev *snapshot) (packageRules, erro
 		}
 	}
 	set, err := contents.Manifest.RuleSet()
+	if set != nil {
+		set.Count = c.counter(rs.id)
+	}
 	rs.set = set
 	return rs, err
 }
@@ -890,7 +921,15 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 		})
 	}
 	c.sweep()
+	c.pieces.retain(next.pieces)
+	if prev == nil || !samePackages(prev.pkgs, next.pkgs) {
+		c.suggest.drop()
+	}
+	if prev == nil && !c.opts.SafeMode {
+		c.counts.Retain(func(id string) bool { _, ok := next.pkgs[id]; return ok || id == next.Config.Extension.ID })
+	}
 	c.pokePackageEvents()
+	c.pokePieceEvents()
 	if prev != nil && prev.Config.ManagementKey != next.Config.ManagementKey {
 		c.events.Disconnect()
 	}
@@ -1087,6 +1126,7 @@ func (c *Core) Stop() {
 		s.pprof.close()
 	}
 	c.creds.Close()
+	c.counts.Close()
 	if c.usage != nil {
 		if err := c.usage.Close(); err != nil {
 			log.Printf("usage: %v", err)

@@ -4,10 +4,10 @@ import "github.com/stdotwork/pluxy/next/llm"
 
 // CommandMinor is the minor version that adds commands: a package's CLI commands, run by its
 // program over a call connection of their own.
-const CommandMinor = 44
+const CommandMinor = 45
 
 // OpCommand is listed in describe's operations by a program that runs its package's commands
-// (minor version 44). Core opens one connection per run and sends a call with Command set; the
+// (minor version 45). Core opens one connection per run and sends a call with Command set; the
 // program answers with command.out and command.err frames and ends with one command.exit frame,
 // or an error frame. Closing the connection cancels the run.
 const OpCommand = "command"
