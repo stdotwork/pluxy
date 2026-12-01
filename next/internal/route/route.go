@@ -486,8 +486,7 @@ func (c *call) attempts() llm.Event {
 		busy := false
 		for _, t := range capable {
 			a := t.a
-			if r.state.IsBanned(a.ID) {
-				r.state.wantBanCheck(a.ID, now)
+			if r.state.heldByBan(a.ID, now) {
 				continue
 			}
 			if rounded && limit(a) < rounds {

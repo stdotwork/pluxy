@@ -136,7 +136,7 @@ func TestAnAccountClosedAgainSoonAfterComingBackWaitsLonger(t *testing.T) {
 	wantNextCheck(t, h, "a", banCheckFirst)
 }
 
-func TestABanCheckWaitsForItsProviderOrARequest(t *testing.T) {
+func TestADueBanWhoseProviderIsStoppedIsTriedByTheNextRequest(t *testing.T) {
 	h := newHarness(t, Config{}, extAccts("a", "x")...)
 	rd := &fakeReadings{read: func(string) (*protocol.Quota, *llm.Error) { return room(h.now), nil }}
 	h.r.UseReadings(rd)
@@ -150,14 +150,25 @@ func TestABanCheckWaitsForItsProviderOrARequest(t *testing.T) {
 	if len(rd.calls) != 0 {
 		t.Fatalf("readings = %v, want none: a's provider is stopped and no request wanted a", rd.calls)
 	}
-	h.run(h.req("m"))
-	h.r.Check(context.Background())
-	if !slices.Equal(rd.calls, []string{"a"}) {
-		t.Fatalf("readings after a request met the ban = %v, want a's", rd.calls)
+	h.attempts = nil
+	h.on("a", ok())
+	h.runOK("m")
+	h.wantAttempts("a")
+	if len(rd.calls) != 0 {
+		t.Fatalf("readings = %v, want none: the request tried a itself", rd.calls)
 	}
 	if got := h.healthOf("a"); got.State != HealthOK {
 		t.Fatalf("a = %+v, want ok", got)
 	}
+}
+
+func TestABanNotYetDueKeepsTheRequestAway(t *testing.T) {
+	h, _ := bannedHarness(t, nil)
+	h.now = h.now.Add(banCheckFirst - time.Second)
+	h.attempts = nil
+	h.on("a", ok())
+	h.runOK("m")
+	h.wantAttempts("b")
 }
 
 func TestABanKeepsItsScheduleAcrossARestart(t *testing.T) {
@@ -194,4 +205,37 @@ func TestTurningABannedAccountBackOnForgetsItsChecks(t *testing.T) {
 	h.on("a", closed())
 	h.runOK("m")
 	wantNextCheck(t, h, "a", banCheckFirst)
+}
+
+func TestATryThatEndsAfterTheAccountChangedLeavesTheBan(t *testing.T) {
+	h, _ := bannedHarness(t, nil)
+	h.now = h.now.Add(banCheckFirst)
+	h.on("a", ok())
+	s := h.r.Generate(context.Background(), h.req("m"))
+	if ev := s.Next(); ev.Type != llm.EventResponseStart {
+		t.Fatalf("first event = %+v", ev)
+	}
+	h.reload(Config{Strategy: StrategyFillFirst}, withSettings(Account{ID: "a"}, `{"changed": true}`), Account{ID: "b"})
+	for ev := s.Next(); !ev.Terminal(); ev = s.Next() {
+	}
+	s.Close()
+	if got := h.r.state.IsBanned("a") || h.healthOf("a").State == HealthBanned; !got {
+		t.Fatalf("a = %+v, want still banned: the try that worked was of the account before its change", h.healthOf("a"))
+	}
+}
+
+func TestABanWaitingForARequestIsStillTriedAfterARestart(t *testing.T) {
+	h, _ := bannedHarness(t, nil)
+	h.now = h.now.Add(banCheckFirst)
+	h.r.Check(context.Background())
+	saved := h.r.state.SavedBans()
+	if len(saved) != 1 || saved[0].NextCheck != nil {
+		t.Fatalf("saved bans = %+v, want a's with no next check: it waits for a request", saved)
+	}
+	h2 := newHarness(t, Config{Strategy: StrategyFillFirst}, accts("a", "b")...)
+	h2.now = h.now.Add(time.Minute)
+	h2.r.state.LoadBans(saved, h2.now, nil)
+	h2.on("a", ok())
+	h2.runOK("m")
+	h2.wantAttempts("a")
 }

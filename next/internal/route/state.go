@@ -682,7 +682,7 @@ func (s *State) success(a *Account, model string, seq uint64, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if ban, banned := s.bans[a.ID]; banned {
-		if seq == 0 || ban.probe != seq {
+		if seq == 0 || ban.probe != seq || s.stale(scopeKey{kind: scopeCredential, id: a.ID}, a) {
 			return
 		}
 		s.autoUnban(a.ID, ban, "a request it was let try succeeded", now)

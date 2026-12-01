@@ -721,7 +721,7 @@ func TestBannedAccountScenario6AndPersistence(t *testing.T) {
 		t.Fatalf("SavedBans = %+v", bans)
 	}
 	h2 := newHarness(t, Config{}, accts("a", "b")...)
-	h2.now = h.now.Add(time.Hour)
+	h2.now = h.now.Add(time.Hour - time.Minute)
 	h2.r.state.LoadBans(append(bans, SavedBan{Account: "gone", Why: "gone"}), h2.now, func(id string) bool { return id != "gone" })
 	if got := h2.healthOf("a"); got.State != HealthBanned || got.Why != "Your account has been suspended." || got.Source != SourceProvider {
 		t.Fatalf("after LoadBans: %+v", got)

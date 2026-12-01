@@ -196,14 +196,17 @@ keeps a conversation on its account.
 
 Any usage reading of an account (the one `soonest-reset` takes, the check of a block, or one the
 panel or `pluxy account quota` asks for) ends a quota block that began before the reading when the
-window behind it has room, and moves the block's end to the window's reset when it does not. A
-rate limit or failure shorter than the check interval (15 minutes) is left to run out.
+windows that apply to it have room, and moves the block's end to the window's reset when one is
+used up. A reading with no window for the block leaves it. A quota block shorter than the check
+interval (15 minutes) is left to run out, and so is a rate limit, except that the check of a rate
+limit longer than the interval reads usage too.
 
 An account the provider closed or suspended is checked again an hour after, then 2, 4, 8 and 16
 hours after each check that finds it still closed, and every 24 hours from then on: core reads its
 usage, or, for an account with no usage readings, lets the next request that would use it try it.
-A reading that works, or a request that succeeds, brings it back. These checks run only while the
-account's provider runs or a request meets the account.
+A reading that works, or a request that succeeds, brings it back. Core reads usage only while the
+account's provider runs; once a check is due, the next request that would use the account tries
+it.
 
 Without a chain, a model is served by one provider's accounts of one kind of access, never a mix:
 accounts signed in to a subscription (`credential.kind` `oauth`), API keys (`api_key`), or a kind of

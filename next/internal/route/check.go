@@ -100,45 +100,55 @@ func (s *State) checked(claims []claim, q *protocol.Quota, e *llm.Error, now tim
 		if b.mark != c.mark || !b.until.Equal(c.until) || !b.until.After(now) {
 			continue
 		}
-		if e != nil && e.Code == llm.CodeUnsupported {
+		switch {
+		case e != nil && e.Code == llm.CodeUnsupported:
 			b.pass, b.check = true, time.Time{}
 			s.notify()
+		case e != nil || q == nil:
+		default:
+			s.readInto(b, c.key, c.i, q, now)
 		}
 	}
 }
 
 func (s *State) applyReading(id string, q *protocol.Quota, asked, now time.Time) {
+	i := kindIndex(blockQuota)
 	for k, st := range s.scopes {
 		if k.kind == scopeEndpoint || k.id != id {
 			continue
 		}
-		for i := range st.blocks {
-			b := &st.blocks[i]
-			if !s.checkable(b, k, blockKinds[i]) || b.since.After(asked) || !b.until.After(now) {
-				continue
-			}
-			reset, window, full := fullWindow(q, k, now)
-			if !full {
-				*b = block{mark: b.mark, reason: b.reason}
-				s.notify()
-				continue
-			}
-			d, source := s.resetFor(reset.Sub(now).Milliseconds(), window)
-			if until := now.Add(d); until.Equal(b.until) && source == b.source {
-				continue
-			}
-			why := ""
-			if source == SourceUnverified {
-				why = unverifiedWhy
-			}
-			s.set(b, k, blockKinds[i], now.Add(d), source, why, now)
-			b.window = window
-			s.notify()
+		b := &st.blocks[i]
+		if !s.checkable(b, k, blockQuota) || b.since.After(asked) || !b.until.After(now) {
+			continue
 		}
+		s.readInto(b, k, i, q, now)
 	}
 }
 
-func fullWindow(q *protocol.Quota, k scopeKey, now time.Time) (reset time.Time, window int64, full bool) {
+func (s *State) readInto(b *block, k scopeKey, i int, q *protocol.Quota, now time.Time) {
+	reset, window, full, covered := fullWindow(q, k, now)
+	switch {
+	case !covered:
+		return
+	case !full:
+		*b = block{mark: b.mark, reason: b.reason}
+		s.notify()
+		return
+	}
+	d, source := s.resetFor(reset.Sub(now).Milliseconds(), window)
+	if until := now.Add(d); until.Equal(b.until) && source == b.source {
+		return
+	}
+	why := ""
+	if source == SourceUnverified {
+		why = unverifiedWhy
+	}
+	s.set(b, k, blockKinds[i], now.Add(d), source, why, now)
+	b.window = window
+	s.notify()
+}
+
+func fullWindow(q *protocol.Quota, k scopeKey, now time.Time) (reset time.Time, window int64, full, covered bool) {
 	for _, l := range q.Limits {
 		if l.Feature || l.Unlimited || l.ResetsAt <= now.Unix() {
 			continue
@@ -146,6 +156,7 @@ func fullWindow(q *protocol.Quota, k scopeKey, now time.Time) (reset time.Time, 
 		if len(l.Models) > 0 && (k.kind != scopeModel || !slices.Contains(l.Models, k.model)) {
 			continue
 		}
+		covered = true
 		if !(l.UsedPercent != nil && *l.UsedPercent >= 100 || l.Remaining != nil && *l.Remaining <= 0) {
 			continue
 		}
@@ -153,5 +164,5 @@ func fullWindow(q *protocol.Quota, k scopeKey, now time.Time) (reset time.Time, 
 			reset, window, full = t, l.WindowSeconds/60, true
 		}
 	}
-	return reset, window, full
+	return reset, window, full, covered
 }

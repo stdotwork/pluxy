@@ -173,7 +173,7 @@ func (s *State) SavedBans() []SavedBan {
 	out := make([]SavedBan, 0, len(s.bans))
 	for id, ban := range s.bans {
 		sb := SavedBan{Account: id, Why: ban.why, At: ban.at.UTC(), Checks: ban.level}
-		if !ban.check.IsZero() {
+		if !ban.check.IsZero() && !ban.pass {
 			check := ban.check.UTC()
 			sb.NextCheck = &check
 		}
