@@ -440,6 +440,36 @@ test("a quota reader's provider says its accounts only show their quota, with no
   expect(page.text()).toContain("pluxy only shows the quota of Claude accounts, and sends them no requests.");
 });
 
+test("Add another and another provider start with Only show its quota unticked", async () => {
+  const w = world({
+    reply: (c) =>
+      c.method === "POST" && c.path === "/accounts"
+        ? ok({ login: login("done", { method: "api_key" }) })
+        : undefined,
+  });
+  const page = await w.mount(<AddAccountPage />);
+  const tick = async () => {
+    const [box] = quotaOnlyBox(page.root);
+    if (!box) throw new Error("no Only show its quota box");
+    box.checked = true;
+    await act(async () => {
+      box.dispatchEvent(new Event("change"));
+    });
+  };
+  await click(must(tile(page.root, "Claude"), "Claude tile"));
+  await tick();
+  await click(start(page.root, "API key"));
+  await type(field(page.root, "API key"), "sk-test-1");
+  await submit(must(all(page.root, "form")[0], "form"));
+  await click(must(labelled(page.root, "Add another"), "Add another"));
+  expect(quotaOnlyBox(page.root).map((b) => b.checked)).toEqual([false]);
+
+  await tick();
+  await click(must(labelled(page.root, "All providers"), "All providers"));
+  await click(must(tile(page.root, "Gemini"), "Gemini tile"));
+  expect(quotaOnlyBox(page.root).map((b) => b.checked)).toEqual([false]);
+});
+
 test("embedded, the add flow offers no quota-only box", async () => {
   const page = await world().mount(<AddAccountPage embedded providers={[{ id: "pluxy/gemini" }]} />);
   expect(quotaOnlyBox(page.root)).toHaveLength(0);
