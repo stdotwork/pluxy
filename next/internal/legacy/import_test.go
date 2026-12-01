@@ -155,7 +155,6 @@ var noConfigEffect = map[string]string{
 	"oauth.auth-dir": "it names the folder of accounts to read: the folder's accounts are imported, and core keeps no folder",
 	"oauth.providers.codex.signin-with-chatgpt-identifier": "it applies to accounts added by a sign-in: the import's account options carry it, not core's config",
 	"upstream.codex.disable-codex-cloaking":                "it applies to accounts added by a sign-in: the import's account options carry it, not core's config",
-	"upstream.codex.model-level-cooling":                   "pluxy keeps a used-up model's block on that model always, so true asks for nothing here",
 	"upstream.codex.websocket-compression":                 "compression is always on, so true asks for nothing",
 	"api-keys.openai-compatibility[].disabled":             "false is the default: the group's keys are imported either way",
 }

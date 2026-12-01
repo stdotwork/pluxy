@@ -1139,6 +1139,31 @@ func TestClaudeModelLevelCooling(t *testing.T) {
 	}
 }
 
+func TestCodexModelLevelCooling(t *testing.T) {
+	for _, y := range []string{
+		"codex:\n  model-level-cooling: true\n",
+		"upstream:\n  codex:\n    model-level-cooling: true\n",
+		"oauth:\n  providers:\n    codex:\n      model-level-cooling: true\n",
+	} {
+		r := translate(t, y+"codex-api-key:\n  - api-key: codex-key\n    base-url: https://codex.example.com\n")
+		equalJSON(t, r.Config["extensions"], `{"pluxy/codex": {"accounts": [{
+			"id": "codex-api-key-1", "settings": {"base_url": "https://codex.example.com", "model_level_cooling": true},
+			"credential": {"kind": "api_key", "api_key": "codex-key"}
+		}]}}`)
+		if !r.Import.CodexModelLevelCooling || r.Import.ClaudeModelLevelCooling {
+			t.Errorf("%q: Import = %+v", y, r.Import)
+		}
+		if strings.Contains(notices(r), "model-level-cooling") {
+			t.Errorf("%q: notices name it:\n%s", y, notices(r))
+		}
+	}
+	r := translate(t, "codex:\n  model-level-cooling: false\ncodex-api-key:\n  - api-key: codex-key\n    base-url: https://codex.example.com\n")
+	equalJSON(t, r.Config["extensions"], `{"pluxy/codex": {"accounts": [{"id": "codex-api-key-1", "settings": {"base_url": "https://codex.example.com"}, "credential": {"kind": "api_key", "api_key": "codex-key"}}]}}`)
+	if r.Import.CodexModelLevelCooling {
+		t.Errorf("off: Import = %+v", r.Import)
+	}
+}
+
 func TestXAIInjectXSearch(t *testing.T) {
 	const keys = "api-keys: {xai: [{name: grok, keys: [{api-key: xk-1}]}]}"
 	account := func(on bool) string {
