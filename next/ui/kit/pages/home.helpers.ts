@@ -495,7 +495,7 @@ export function byTool(
     name: keyName(g.name, keys, undefined, mask) ?? g.name,
     requests: g.total_requests,
     failed: g.failure_count,
-    href: `#/activity?key=${encodeURIComponent(g.name)}`,
+    href: `#/requests?key=${encodeURIComponent(g.name)}`,
   }));
   const named = groups.some((g) => !!keys?.find((k) => k.id === g.name)?.label?.trim());
   return { shares, named };
@@ -510,7 +510,7 @@ export function byAccount(groups: UsageGroup[], accounts: Account[]): Share[] {
       requests: g.total_requests,
       failed: g.failure_count,
       extension: a?.extension ?? g.provider,
-      href: `#/activity?account=${encodeURIComponent(a?.id ?? g.name)}`,
+      href: `#/requests?account=${encodeURIComponent(a?.id ?? g.name)}`,
     };
   });
 }
@@ -539,7 +539,7 @@ export function failureGroups(events: UsageEvent[]): FailureGroup[] {
       model,
       count: (had?.count ?? 0) + 1,
       at: Math.max(had?.at ?? 0, Number.isNaN(at) ? 0 : at),
-      href: `#/activity?${q}`,
+      href: `#/requests?${q}`,
     });
   }
   return [...out.values()].sort((a, b) => b.count - a.count || b.at - a.at);

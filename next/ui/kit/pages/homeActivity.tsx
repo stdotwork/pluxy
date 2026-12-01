@@ -99,7 +99,7 @@ export function Activity(props: {
   const head = (
     <header class="ha-head">
       <h2 class="ha-title">{t("title")}</h2>
-      <a class="ha-link" href="#/activity/usage">
+      <a class="ha-link" href="#/usage">
         {t("usage")}
         <Icon name="chevron" size={12} />
       </a>
@@ -126,7 +126,7 @@ export function Activity(props: {
       <section class="ha" data-part="home-activity" aria-label={t("title")}>
         {head}
         <p class="ha-quiet">
-          {t("recordOff")} <a href="#/config/logging">{t("recordOn")}</a>
+          {t("recordOff")} <a href="#/settings/logging">{t("recordOn")}</a>
         </p>
       </section>
     );
@@ -216,7 +216,7 @@ export function Activity(props: {
             <p class="ha-quiet">{t("fromKept", { count: kept.length, n: kept.length.toLocaleString() })}</p>
           )}
           {week.failure_count > 0 && (
-            <a class="ha-link" href="#/activity?failed=1">
+            <a class="ha-link" href="#/requests?failed=1">
               {t("allFailed", { count: week.failure_count, n: week.failure_count.toLocaleString() })}
               <Icon name="chevron" size={12} />
             </a>
