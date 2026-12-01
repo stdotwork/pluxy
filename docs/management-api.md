@@ -227,7 +227,6 @@ A placeholder is accepted only while the file still holds that secret and core h
 | `routing.cooldown.transient-error-cooldown-seconds` | `routing.transient_error_cooldown_ms` | Seconds a failing upstream cools down: 0 for core's own backoff, -1 for none, up to 2592000 |
 | `routing.cooldown.quota-response-mode` | `routing.quota_response_mode` | `usage-limit` (default) or `retryable` |
 | `routing.timeouts` | `routing.timeouts` | Default upstream timeouts of every account in milliseconds: `header_ms`, `idle_ms`, `total_ms`. `0` turns a limit off, a field left out stays, `null` removes them. A request that is not streamed has no `header_ms` limit unless one is set |
-| `routing.ignition` | `routing.ignition` | Window ignition's settings, replaced whole; `null` removes them, which turns ignition off. Absent from `GET` when the config sets none |
 | `observability.logs.logging-to-file` | `logs.to_file` | `true` or `false` |
 | `observability.logs.logs-max-total-size-mb` | `logs.max_total_size_mb` | Megabytes the log files may take; 0 is no cap |
 | `observability.logs.request-log` | `logs.request_log` | `true` or `false` |
@@ -244,10 +243,15 @@ There is no setting name for `max_attempts`, `quota_refresh_ms` or `explain`: ch
 document with `PUT /config`.
 
 In a `config.yaml`, `payload` is at `requests.payload` (or at `payload` when the file has only that)
-and `proxy-url` at `requests.proxy-url` (or `proxy-url`). `routing.timeouts` and `routing.ignition`
-have no name in a `config.yaml`: a `PATCH` that sets either there is refused with 400
-`invalid_request`, and `null` changes nothing there. A `config.yaml` that sets window ignition does so
-in `plugins.configs.lamplighter`, which core reads as `routing.ignition` but does not write.
+and `proxy-url` at `requests.proxy-url` (or `proxy-url`). `routing.timeouts` has no name in a
+`config.yaml`: a `PATCH` that sets it there is refused with 400 `invalid_request`, and `null`
+changes nothing there.
+
+Window ignition moved out of core into the package Keep the prompt cache warm
+(`pluxy/cache-keeper`): a `PATCH` that names `routing.ignition`, with any value and in either kind of
+config, is refused with 400 `invalid_request`, and the message names the package and its settings.
+Those change through `PATCH /extensions/{id}/config`. How core moves an old `routing.ignition` into
+the package is in [`docs/config.md`](config.md).
 
 What each setting does is in [`docs/config.md`](config.md).
 
@@ -812,7 +816,6 @@ account's `proxy_url` sent back as `GET /accounts` shows it keeps its password.
 | `settings`, `settings_inexact` | An account added by a login shows its `settings`, each secret replaced by a placeholder, by the rule that everything below a secret key is a secret. `settings_inexact` is true when they hold a number a client that reads numbers as float64 would change when writing it back (such as `9007199254740993`) |
 | `cooldowns`, `cooldown_until`, `last_error`, `last_error_at`, `active_requests` | What routing holds against it now, described below. An account that receives no requests (turned off, broken or waiting for a sign-in) has none |
 | `check` | The result of core's last account check: `state` (`checking`, `ok`, `failed`, `not_checked`), `detail`, `error` and `at`. Absent while core has none |
-| `ignition` | For an account window ignition runs for: `{"windows": [{"id", "state", "next", "why", "failures", "last", "model", "error"}], "error"}`, `state` being `running`, `waiting`, `starting` or `paused` |
 | `quota` | `{"fetched_at", "quota"}`, the last reply of `GET /accounts/{id}/quota` as it was, whoever asked for it. Kept in memory until the account is removed, and absent for an account never read. The list reads nothing from providers to fill it |
 | `created_at`, `updated_at`, `version`, `expires_at`, `refreshable`, `renewal_error` | The credential's record for an account added by a login |
 
@@ -1001,7 +1004,7 @@ from 1 while core runs, shared by all streams), `type`, `at` (UTC), `lost` (left
 | `type` | `data` |
 | --- | --- |
 | `package.changed` | A package's `state`, `version` or `error`, as `GET /packages` shows them, changed: `id`, `version` (left out when not known), `old_state`, `state`, and `error` when `state` is `failed`. The states are the ones `GET /packages` has (`active`, `idle`, `starting`, `crashed`, `quarantined`, `draining`, `stopped`, `disabled`, `failed`) and `not_installed`: the `old_state` of an install and the `state` of a removal. It is sent for an install, enable, disable, a new version, a removal, and a package's program starting, going idle, crashing or being quarantined. A package change that leaves everything `GET /packages` shows as it was sends nothing |
-| `request.finished` | A client request ended, whatever the result: `data` is the request's usage record, the same JSON object as one entry of `GET /usage/events` ([Usage](#usage)), with `seq` 0 when the record is not stored because usage statistics are off. It is sent once per generate and endpoint request, per Responses WebSocket turn, for each request core sends to start an account's usage window (`endpoint` `ignition`), and for each `generate` host call a package makes (`endpoint` `package`, with `package` naming it). A request that ends before any account is tried is sent too |
+| `request.finished` | A client request ended, whatever the result: `data` is the request's usage record, the same JSON object as one entry of `GET /usage/events` ([Usage](#usage)), with `seq` 0 when the record is not stored because usage statistics are off. It is sent once per generate and endpoint request, per Responses WebSocket turn, and for each `generate` host call a package makes (`endpoint` `package`, with `package` naming it). A request that ends before any account is tried is sent too |
 | `account.changed` | An account's health, as `GET /accounts` shows it in `health`, or its label or turned-off state changed: `id`, `public_id`, `name`, `label` and `provider` (the account's extension; each left out when empty), `old_state`, `state`, `until` (when the state ends, left out when it has no end) and `reason` (the health's `why`). The states are the ones `health.state` has (`ok`, `cooling`, `exhausted`, `needs_login`, `banned`, `disabled`, `broken`) and `none`: the `old_state` of an account added and the `state` of one removed. A cooldown that ends by itself sends its return to `ok` within a second of `until` |
 | `quota.updated` | A quota reading of an account succeeded, whichever call asked for it: `account`, `public_id`, `name`, `label` and `provider` (left out when empty), `fetched_at` and `quota`, as `GET /accounts/{id}/quota` replies with them |
 | `config.changed` | A new config revision replaced an older one and a top-level section of the config differs: `revision`, `sections` (the JSON names of the sections that differ, such as `routing` or `client_keys`, sorted) and `reason` (what asked for the reload, such as `management API` or `SIGHUP`). It never holds a value. A reload that changes no section sends nothing |

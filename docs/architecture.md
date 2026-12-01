@@ -18,7 +18,7 @@ folder is named.
 | `next/format/` | One package per client API format: `openaichat`, `openairesponses`, `anthropicmessages`, `geminigenerate` |
 | `next/protocol` | The extension protocol's frames, and secret redaction |
 | `next/sdk` | The Go SDK for writing an extension |
-| `next/extensions/` | The provider extensions (`antigravity`, `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai`), Secret guard (`secret-guard`), a package of rules with no program, Quota alerts (`quota-alerts`), a listener with a Home card, and Keep the prompt cache warm (`cache-keeper`), a hook and listener program with a Home card |
+| `next/extensions/` | The provider extensions (`antigravity`, `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai`), Secret guard (`secret-guard`), a package of rules with no program, Quota alerts (`quota-alerts`), a listener with a Home card, and Keep the prompt cache warm (`cache-keeper`), a hook and listener program with a Home card that also starts accounts' usage windows early, with an account piece for them; its planner is `cache-keeper/windowstart` |
 | `next/management` | The management API's Go types and client |
 | `next/wirecase` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names |
 | `next/bounded` | `bounded.ReadAll`: reads a body up to a limit and reports a larger one |
@@ -56,7 +56,6 @@ Core is one Go process. Its packages under `next/internal/`:
 | `configdoc` | Edits the config file in place (JSON or YAML) and redacts its secrets |
 | `legacy` | Reads a CLIProxyAPI `config.yaml` and auth files into pluxy's config |
 | `cpa` | Finds CLIProxyAPI setups on this machine and the program running each (processes, user services, EasyCLIProxyAPI's folder), for setup and the switch from CLIProxyAPI (`core/setupswitch.go`) |
-| `ignite` | Window ignition: one small request that starts an account's usage window early |
 | `catalogue` | An embedded models.dev snapshot for context lengths |
 | `extconfig` | Extension settings: their schema and store |
 | `pkgstate` | Packages' own state for the `state.*` host calls: one file per key under `packages/.state/<publisher>/<name>/`, written atomically, with each package's key count and size kept in memory; deleted with the package |

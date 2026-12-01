@@ -14,7 +14,6 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/stdotwork/pluxy/next/internal/ignite"
 	"github.com/stdotwork/pluxy/next/internal/proxyurl"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -213,7 +212,6 @@ type RoutingPatch struct {
 	Retry              *RetryPatch     `json:"retry"`
 	Cooldown           *CooldownPatch  `json:"cooldown"`
 	Timeouts           json.RawMessage `json:"timeouts"`
-	Ignition           json.RawMessage `json:"ignition"`
 }
 
 type CooldownPatch struct {
@@ -496,44 +494,9 @@ func (d *Doc) applyRouting(r *RoutingPatch) error {
 		}
 	}
 	if r.Timeouts != nil {
-		if err := d.applyTimeouts(r.Timeouts); err != nil {
-			return err
-		}
-	}
-	if r.Ignition != nil {
-		return d.applyIgnition(r.Ignition)
+		return d.applyTimeouts(r.Timeouts)
 	}
 	return nil
-}
-
-func (d *Doc) applyIgnition(raw json.RawMessage) error {
-	if string(bytes.TrimSpace(raw)) == "null" {
-		if !d.YAML {
-			d.Delete("routing", "ignition")
-		}
-		return nil
-	}
-	if d.YAML {
-		return fmt.Errorf("%w: routing.ignition is this core's own setting and a config.yaml has no name for it; a config.yaml's plugins.configs.lamplighter is read as it, so change that instead", ErrInvalid)
-	}
-	var c ignite.Config
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&c); err != nil {
-		return fmt.Errorf("%w: routing.ignition: %v", ErrInvalid, err)
-	}
-	if err := c.Validate(); err != nil {
-		return fmt.Errorf("%w: %v", ErrInvalid, err)
-	}
-	b, err := json.Marshal(c)
-	if err != nil {
-		return fmt.Errorf("%w: routing.ignition: %v", ErrInvalid, err)
-	}
-	var n yaml.Node
-	if err := yaml.Unmarshal(b, &n); err != nil || n.Kind != yaml.DocumentNode || len(n.Content) != 1 {
-		return fmt.Errorf("%w: routing.ignition: %v", ErrInvalid, err)
-	}
-	return d.Set(n.Content[0], "routing", "ignition")
 }
 
 func (d *Doc) applyTimeouts(raw json.RawMessage) error {

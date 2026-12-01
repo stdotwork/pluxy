@@ -39,14 +39,13 @@ type routing struct {
 	stop      context.CancelFunc
 	done      chan struct{}
 	refreshed chan struct{}
-	ignited   chan struct{}
 	path      string
 	saved     []byte
 	bad       bool
 }
 
 func (c *Core) initRouting() {
-	r := &routing{every: defaultCheckEvery, done: make(chan struct{}), refreshed: make(chan struct{}), ignited: make(chan struct{}), path: filepath.Join(StateDir(c.opts.ConfigPath), routingFile)}
+	r := &routing{every: defaultCheckEvery, done: make(chan struct{}), refreshed: make(chan struct{}), path: filepath.Join(StateDir(c.opts.ConfigPath), routingFile)}
 	if v := os.Getenv(checkIntervalEnv); v != "" {
 		if ms, err := strconv.ParseInt(v, 10, 64); err == nil && ms > 0 {
 			r.every = time.Duration(ms) * time.Millisecond
@@ -65,7 +64,6 @@ func (c *Core) startRouting() {
 	c.routing.stop = cancel
 	go c.runRouting(ctx, c.routing)
 	go c.runQuotaRefresh(ctx, c.routing)
-	go c.runIgnition(ctx, c.routing)
 }
 
 func (c *Core) runQuotaRefresh(ctx context.Context, r *routing) {
@@ -144,7 +142,6 @@ func (c *Core) stopRouting() {
 	c.routing.stop()
 	<-c.routing.done
 	<-c.routing.refreshed
-	<-c.routing.ignited
 }
 
 func (c *Core) checkRouting(ctx context.Context) {
