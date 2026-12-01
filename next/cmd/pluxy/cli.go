@@ -423,7 +423,7 @@ var commands = []command{
 		},
 		run: runExtSearch},
 	{words: "ext new", args: []string{"folder"}, alone: true,
-		summary: "write a new package into an empty folder, ready for ext dev: a provider or a hook (Go programs on pluxy's SDK), a theme or rules",
+		summary: "write a new package into an empty folder, ready for ext dev: a provider, a hook or a router (Go programs on pluxy's SDK), a theme or rules",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.kind, "kind", "", "what the package adds: "+strings.Join(newKindNames(), ", "))
 			fs.StringVar(&o.id, "id", "", "the package's ID, publisher/name (default: local/ and the folder's name)")
@@ -1263,7 +1263,7 @@ func printRouters(x *invocation, pkgs []routers.PackageStatus, strategy *managem
 		return
 	}
 	x.printf("\n")
-	rows := [][]string{{"PACKAGE", "ROUTER", "KIND", "IN USE", "CALLS", "DECIDED", "FELL BACK", "TIMEOUTS", "OVERLOADS", "ERRORS", "P50", "P99", "BREAKER"}}
+	rows := [][]string{{"PACKAGE", "ROUTER", "KIND", "IN USE", "CALLS", "DECIDED", "FELL BACK", "TIMEOUTS", "OVERLOADS", "ERRORS", "SKIPPED", "P50", "P99", "BREAKER"}}
 	n := func(v int64) string { return strconv.FormatInt(v, 10) }
 	ms := func(v float64) string { return strconv.FormatFloat(v, 'f', 2, 64) + " ms" }
 	var notes []string
@@ -1274,7 +1274,7 @@ func printRouters(x *invocation, pkgs []routers.PackageStatus, strategy *managem
 				inUse = "no: " + x.cell(r.Shadowed)
 			}
 			rows = append(rows, []string{p.Package, r.Router, r.Kind, inUse, n(r.Calls), n(r.Decided), n(r.Fallbacks), n(r.Timeouts),
-				n(r.Overloads), n(r.Errors), ms(r.P50MS), ms(r.P99MS), r.Breaker})
+				n(r.Overloads), n(r.Errors), n(r.Skipped), ms(r.P50MS), ms(r.P99MS), r.Breaker})
 			if r.LastError != "" {
 				notes = append(notes, fmt.Sprintf("%s/%s last failed: %s", p.Package, r.Router, x.cell(r.LastError)))
 			}

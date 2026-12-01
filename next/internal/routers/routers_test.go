@@ -767,3 +767,15 @@ func TestAnErrorAnsweredAtTheBudgetCountsAsATimeout(t *testing.T) {
 		t.Errorf("timeouts %d errors %d, want 1 and 0", st.Timeouts, st.Errors)
 	}
 }
+
+func TestAPausedRouterKeepsItsRealLastFailure(t *testing.T) {
+	p, r, _ := strategyPkg(t, failing(hooks.Errorf(hooks.TimedOut, "it did not answer within 200ms")))
+	req := protocol.RouteStrategyRequest{Candidates: []protocol.RouteCandidate{{ID: "a"}, {ID: "b"}}}
+	for range 6 {
+		_, _, _ = r.Order(context.Background(), req)
+	}
+	st := p.Status(nil).Routers[0]
+	if st.Skipped != 1 || st.Breaker != hooks.BreakerOpen || st.LastError != "it did not answer within 200ms" {
+		t.Errorf("skipped %d breaker %s last %q", st.Skipped, st.Breaker, st.LastError)
+	}
+}

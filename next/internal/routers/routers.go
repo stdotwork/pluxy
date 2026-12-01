@@ -257,7 +257,7 @@ func (r *Router) call(ctx context.Context, call protocol.RouteCall) (protocol.Ro
 	p := r.pkg
 	if until, open := r.breaker.Open(p.now()); open {
 		r.stats.skipped.Add(1)
-		return protocol.RouteResult{}, fmt.Errorf("it failed repeatedly, so core stopped asking it for %v", until.Sub(p.now()).Round(time.Second))
+		return protocol.RouteResult{}, paused{fmt.Errorf("it failed repeatedly, so core stopped asking it for %v", until.Sub(p.now()).Round(time.Second))}
 	}
 	call.Router, call.Kind = r.id, r.kind
 	r.stats.calls.Add(1)
@@ -294,6 +294,14 @@ func (r *Router) call(ctx context.Context, call protocol.RouteCall) (protocol.Ro
 	return res, nil
 }
 
+type paused struct{ error }
+
+func (r *Router) noteFailure(err error) {
+	if !errors.As(err, new(paused)) {
+		r.note(err.Error())
+	}
+}
+
 func (r *Router) fail(why string) {
 	r.stats.errors.Add(1)
 	r.breaker.Fail(r.pkg.now())
@@ -318,7 +326,7 @@ func (r *Router) Order(ctx context.Context, req protocol.RouteStrategyRequest) (
 	req.Request = hooks.Meta(ctx)
 	res, err := r.call(ctx, protocol.RouteCall{Strategy: &req})
 	if err != nil {
-		r.note(err.Error())
+		r.noteFailure(err)
 		return nil, 0, err
 	}
 	if len(res.Targets) > 0 || len(res.State) > 0 {
@@ -351,7 +359,7 @@ func (r *Router) Targets(ctx context.Context, req protocol.RouteModelRequest) ([
 	req.Request = hooks.Meta(ctx)
 	res, err := r.call(ctx, protocol.RouteCall{Model: &req})
 	if err != nil {
-		r.note(err.Error())
+		r.noteFailure(err)
 		return nil, nil, err
 	}
 	var why string
