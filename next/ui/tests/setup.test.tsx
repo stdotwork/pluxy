@@ -939,7 +939,7 @@ test("the update check switch tells core and undoes itself when core refuses", a
 test("Done names the steps left and says Home keeps a reminder", async () => {
   const { m } = await mount({ picks: [CLAUDE_RUNS], accounts: [WORK], skipped: ["tools"] });
   expect(text(m.root)).toContain(
-    "Not done yet: connecting a coding tool. Home shows a reminder in this browser until you finish them or hide it.",
+    "Not done yet: connecting a coding tool. Home shows a reminder on this device until you finish them or hide it.",
   );
   restoreDom();
   const all3 = await mount({ skipped: ["install", "accounts", "tools"] });
