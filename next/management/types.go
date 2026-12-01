@@ -788,13 +788,17 @@ type Piece struct {
 }
 
 type PieceSuggestion struct {
-	ID       string `json:"id"`
-	Title    string `json:"title"`
-	Summary  string `json:"summary"`
-	Registry string `json:"registry"`
-	Version  string `json:"version"`
-	Tier     string `json:"tier"`
-	Signer   string `json:"signer"`
+	ID          string   `json:"id"`
+	Title       string   `json:"title"`
+	Summary     string   `json:"summary"`
+	Registry    string   `json:"registry"`
+	Version     string   `json:"version"`
+	SHA256      string   `json:"sha256"`
+	Tier        string   `json:"tier"`
+	Signer      string   `json:"signer"`
+	Kinds       []string `json:"kinds"`
+	Permissions []string `json:"permissions"`
+	Notice      string   `json:"notice,omitempty"`
 }
 
 type PiecesReply struct {

@@ -1062,7 +1062,10 @@ turned off, removed, or its files change. Core's own sources are computed at eac
 `suggestions` lists packages that a registry core reads (each configured registry, then the one
 that comes with pluxy) suggests for the slot and that are not installed, in any state: `id`,
 `title`, `summary`, `registry`, `version` (the release an install would take; a package with no
-release that runs here, or only revoked ones, is not suggested), `tier` and `signer`. A package
+release that runs here, or only revoked ones, is not suggested), `sha256` (that release's archive
+for this core's platform), `tier`, `signer`, `kinds`, `permissions`, and for an unverified package
+the `notice` the install gate shows. To install one with a person's consent, send its `version` and
+`sha256` back as `version` and `expect_sha256` with `allow_unverified` to `POST /packages`. A package
 listed by two registries is suggested from the first. Verified packages and those that come with
 pluxy come first, then the others, each by title; `suggestions` holds the first 3 and `more` counts
 the rest. `extension.detail` never has suggestions. Core keeps what it read from the registries for

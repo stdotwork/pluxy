@@ -46,9 +46,9 @@ func (in *Installer) ReadSource(ctx context.Context, src Source) (Registry, *Ind
 	return in.index(ctx, in.client(), src)
 }
 
-func (in *Installer) Offer(ix *Index, id string) (version string, ok bool) {
-	r, _, _, err := ix.pick(id, "", in.Protocols, Platform, in.CoreVersion)
-	return r.Version, err == nil
+func (in *Installer) Offer(ix *Index, id string) (version, sha256 string, ok bool) {
+	r, art, _, err := ix.pick(id, "", in.Protocols, Platform, in.CoreVersion)
+	return r.Version, art.SHA256, err == nil
 }
 
 func (in *Installer) Update(ix *Index, p Installed) (version, sha256 string, ok bool) {
