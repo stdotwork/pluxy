@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/packages"
+	"github.com/stdotwork/pluxy/next/internal/private"
 )
 
 func onlyFlags(given map[string]bool, allowed ...string) error {
@@ -29,7 +30,12 @@ func keygen(base string, stdout io.Writer) error {
 		return err
 	}
 	secretPath, publicPath := base+".key", base+".pub"
-	if err := createNew(secretPath, pair.Secret, 0o600); err != nil {
+	for _, p := range []string{secretPath, publicPath} {
+		if _, err := os.Lstat(p); err == nil {
+			return fmt.Errorf("%s: %w: pluxy-pack never overwrites a key file", p, os.ErrExist)
+		}
+	}
+	if err := private.WritePath(secretPath, []byte(pair.Secret), private.WriteOptions{Mode: 0o600, NoReplace: true}); err != nil {
 		return err
 	}
 	if err := createNew(publicPath, pair.Public, 0o644); err != nil {

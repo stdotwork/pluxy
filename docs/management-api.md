@@ -590,7 +590,7 @@ A package's `state` is `disabled`; the running extension's state (`active`, `idl
 loaded; `failed`, with `error`, when it is enabled but could not start or its contributions could not
 be loaded; or `stopped` when it is enabled in safe mode, which loads no package.
 
-**`POST /packages`** takes `{"source": {...}, "version": "...", "enable": true, "replace": false, "allow_unverified": false}`.
+**`POST /packages`** takes `{"source": {...}, "version": "...", "enable": true, "replace": false, "allow_unverified": false, "expect_sha256": "..."}`.
 `source` says where the package comes from; its `kind` is one of these:
 
 | `kind` | Other members | Where core gets the package |
@@ -612,10 +612,15 @@ manifest's `id` must be that one.
 sets it after showing a person what the package is and what an unverified package can do. Without
 it the call is 409 with `{"error": {"code": "unverified", ...}, "gate": {...}}`, and nothing is
 downloaded or installed. `gate` has what core knows before downloading: `id`, `version`, `source`,
-`title`, `summary`, `kinds` and `permissions` from the registry entry (for a `git`, `folder` or
-uploaded package, only what the call gave), `tier`, `key_id` when the index is signed by a key core
-does not trust, and `notice`, the text to show, which says the program runs as the person and can
-read pluxy's management key and every account's sign-in. A `git`, `folder` or uploaded package is
+`title`, `summary`, `kinds` and `permissions` from the registry entry, and `sha256` and `size` of
+the archive core would install (for a `git`, `folder` or uploaded package, only what the call gave),
+`tier`, `key_id` when the index is signed by a key core does not trust, `signed_by` when a key core
+trusts signed the index but its entry does not vouch for the package, and `notice`, the text to
+show, which says the program runs as the person and can read pluxy's management key and every
+account's sign-in. To install what the person saw, send the call again with `allow_unverified`, the
+gate's `version` and `"expect_sha256"` set to its `sha256`: if the registry now offers other files,
+the call is 409 `conflict` and nothing is installed. Core also refuses a package whose manifest adds
+other kinds, or asks for other permissions, than its version 1 registry entry lists. A `git`, `folder` or uploaded package is
 always `unverified`, so core answers 409 before cloning, copying or reading it.
 
 **`POST /packages/upload`** installs a package file: the body is the archive (`.tar.gz`, as

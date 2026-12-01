@@ -2,6 +2,7 @@ package packages
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -53,6 +54,7 @@ type Index struct {
 	Packages        map[string]Package `json:"packages"`
 
 	trust Trust
+	base  string
 }
 
 type Package struct {
@@ -448,17 +450,20 @@ func ReadIndex(ctx context.Context, client *http.Client, r Registry, v Verifier)
 		return nil, fmt.Errorf("registry %s: %w: %v", r.Name, ErrRefused, err)
 	}
 	ix.trust = Trust{Digest: got.sha256, Bundled: r.Bundled && v.BundledDigest != "" && got.sha256 == v.BundledDigest}
-	if err := ix.checkSignature(ctx, client, r, v, buf.Bytes()); err != nil {
+	ix.base = cmp.Or(got.url, r.URL)
+	if err := ix.checkSignature(ctx, client, v, buf.Bytes()); err != nil {
 		return nil, fmt.Errorf("registry %s: %w", r.Name, err)
 	}
 	return &ix, nil
 }
 
-func (ix *Index) checkSignature(ctx context.Context, client *http.Client, r Registry, v Verifier, body []byte) error {
+func (ix *Index) Base() string { return ix.base }
+
+func (ix *Index) checkSignature(ctx context.Context, client *http.Client, v Verifier, body []byte) error {
 	if ix.KeyID == "" {
 		return nil
 	}
-	loc, err := signatureLocation(r.URL)
+	loc, err := signatureLocation(ix.base)
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrRefused, err)
 	}

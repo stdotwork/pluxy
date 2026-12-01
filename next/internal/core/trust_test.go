@@ -1,6 +1,9 @@
 package core
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -504,5 +507,83 @@ func TestOnlyATrustedSignedIndexRevokesAPackageItDidNotInstall(t *testing.T) {
 	p := h.packages(t)[0]
 	if p.Enabled || !strings.Contains(p.Revoked, "the signer says so") || !strings.Contains(p.Revoked, "signed") {
 		t.Errorf("after a trusted signed index revoked it: enabled %v revoked %q, want disabled naming the reason and the registry signed", p.Enabled, p.Revoked)
+	}
+}
+
+const secondTheme = `{"manifest_version": 2, "id": "acme/second", "version": "1.0.0", "title": "Second themes",
+	"summary": "One more theme.", "contributes": {"themes": ["themes/*.json"]}}`
+
+func secondThemeArchive(t *testing.T) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	for _, f := range []struct{ name, body string }{{"pluxy-extension.json", secondTheme}, {"themes/dawn.json", `{"name": "Dawn"}`}} {
+		if err := tw.WriteHeader(&tar.Header{Name: f.name, Mode: 0o644, Size: int64(len(f.body)), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write([]byte(f.body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestRevocationsFromEveryIndexReadDuringAnInstallApply(t *testing.T) {
+	for name, c := range map[string]struct {
+		install map[string]any
+		code    int
+	}{
+		"install of another package by ID succeeds": {map[string]any{"id": "acme/second", "allow_unverified": true}, http.StatusOK},
+		"install of an ID no registry lists fails":  {map[string]any{"id": "acme/missing", "allow_unverified": true}, http.StatusNotFound},
+	} {
+		t.Run(name, func(t *testing.T) {
+			trusted := newKeyPair(t)
+			signed := newTrustIndex(t, false, &trusted)
+			home := newTrustIndex(t, true, nil)
+			second := secondThemeArchive(t)
+			writeTestFile(t, filepath.Join(home.dir, "second.tar.gz"), string(second))
+			secondEntry := map[string]any{"title": "Second themes", "summary": "One more theme.", "kinds": []string{"theme"},
+				"releases": []any{map[string]any{"version": "1.0.0", "artifacts": map[string]any{"any": map[string]any{
+					"url": "second.tar.gz", "sha256": sha256Of(second), "size": len(second)}}}}}
+			body, err := json.Marshal(map[string]any{"registry_version": 1, "packages": map[string]any{"acme/themes": home.entry, "acme/second": secondEntry}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeTestFile(t, home.path, string(body))
+
+			h := startTrustCore(t, Options{}, trustRegistry{"signed", signed.path}, trustRegistry{"home", home.path})
+			if rec := h.call(t, http.MethodPost, "/trusted-keys", map[string]string{"name": "acme", "key": trusted.Public}); rec.Code != http.StatusOK {
+				t.Fatalf("POST /trusted-keys: %d %s", rec.Code, rec.Body)
+			}
+			rec := h.call(t, http.MethodPost, "/packages", map[string]any{"id": "acme/themes", "registry": "home", "enable": true, "allow_unverified": true})
+			if rec.Code != http.StatusOK {
+				t.Fatalf("install: %d %s", rec.Code, rec.Body)
+			}
+			if p := h.packages(t)[0]; !p.Enabled || p.Revoked != "" {
+				t.Fatalf("before the revocation: enabled %v revoked %q", p.Enabled, p.Revoked)
+			}
+
+			signed.revoke("signer pulled it")
+			rec = h.call(t, http.MethodPost, "/packages", c.install)
+			if rec.Code != c.code {
+				t.Fatalf("install %v: %d %s, want %d", c.install, rec.Code, rec.Body, c.code)
+			}
+			var themes management.Package
+			for _, p := range h.packages(t) {
+				if p.ID == "acme/themes" {
+					themes = p
+				}
+			}
+			if themes.Enabled || !strings.Contains(themes.Revoked, "signer pulled it") || !strings.Contains(themes.Revoked, "signed") {
+				t.Errorf("after an install that read the signed index: enabled %v revoked %q, want disabled naming the reason and the registry signed", themes.Enabled, themes.Revoked)
+			}
+		})
 	}
 }

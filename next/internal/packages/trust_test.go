@@ -695,3 +695,165 @@ func TestPublicKeyParsing(t *testing.T) {
 		t.Errorf("a 32-letter name: %v", err)
 	}
 }
+
+func TestGateCarriesTheFilesShownAndConsentIsBoundToThem(t *testing.T) {
+	arc := archive(t, good())
+	r := newTrustedRegistry(t, arc, 1, Package{Kinds: []string{KindProvider}}, nil)
+	_, err := r.in.Fetch(context.Background(), byName("test/ext"))
+	var gate *UnverifiedError
+	if !errors.As(err, &gate) {
+		t.Fatalf("an unsigned registry with no consent: %v, want the gate", err)
+	}
+	if gate.Gate.SHA256 != digest(arc) || gate.Gate.Size != int64(len(arc)) {
+		t.Fatalf("gate offers sha256 %q size %d, want %s and %d", gate.Gate.SHA256, gate.Gate.Size, digest(arc), len(arc))
+	}
+	shown := Request{Source: Source{Kind: SourceRegistry, ID: "test/ext"}, Version: gate.Gate.Version, AllowUnverified: true, ExpectSHA256: gate.Gate.SHA256}
+
+	s, err := r.in.Fetch(context.Background(), shown)
+	if err != nil {
+		t.Fatalf("consent to the files that were shown: %v", err)
+	}
+	s.Discard()
+
+	swapped := archive(t, append(good(), entry{name: "extra.txt", body: "not what was shown"}))
+	if digest(swapped) == gate.Gate.SHA256 {
+		t.Fatal("the swapped archive has the digest of the shown one")
+	}
+	r.in.Registries[0].URL = newTrustedRegistry(t, swapped, 1, Package{Kinds: []string{KindProvider}}, nil).index
+	_, err = r.in.Fetch(context.Background(), shown)
+	if !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), digest(swapped)) || !strings.Contains(err.Error(), gate.Gate.SHA256) {
+		t.Fatalf("consent after the index offers other files: %v, want a conflict naming both digests", err)
+	}
+	nothingInstalled(t, r.root)
+
+	shown.ExpectSHA256 = ""
+	s, err = r.in.Fetch(context.Background(), shown)
+	if err != nil {
+		t.Fatalf("a request that expects no digest: %v", err)
+	}
+	s.Discard()
+}
+
+func TestEntryKindsMustMatchWhatTheManifestAdds(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		kinds   []string
+		version int
+		refused bool
+	}{
+		{"entry says theme, program runs", []string{KindTheme}, 1, true},
+		{"entry says provider, program runs", []string{KindProvider}, 1, false},
+		{"entry lists both, manifest adds one", []string{KindTheme, KindProvider}, 1, true},
+		{"entry lists no kinds", nil, 1, false},
+		{"version 0 index asks nothing", []string{KindTheme}, 0, false},
+	} {
+		r := newTrustedRegistry(t, archive(t, good()), c.version, Package{Kinds: c.kinds}, nil)
+		s, err := r.in.Fetch(context.Background(), Request{Source: Source{Kind: SourceRegistry, ID: "test/ext"}, AllowUnverified: true})
+		if !c.refused {
+			if err != nil {
+				t.Errorf("%s: %v", c.name, err)
+				continue
+			}
+			s.Discard()
+			continue
+		}
+		if !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), KindProvider) || !strings.Contains(err.Error(), KindTheme) || !strings.Contains(err.Error(), "registry entry says") {
+			t.Errorf("%s: %v, want a refusal naming the manifest's and the entry's kinds", c.name, err)
+		}
+		nothingInstalled(t, r.root)
+	}
+}
+
+func TestRegistryBehindARedirectResolvesItsSignatureAndArchiveAgainstTheFinalURL(t *testing.T) {
+	arc := archive(t, good())
+	kp, pub := newKey(t, "acme")
+	body, err := json.Marshal(Index{RegistryVersion: 1, KeyID: kp.ID, Packages: map[string]Package{"test/ext": {Tier: TierVerified, Releases: []Release{{Version: "1.0.0", Protocol: []int{0},
+		Artifacts: map[string]Artifact{Platform: {URL: "ext.tar.gz", SHA256: digest(arc), Size: int64(len(arc))}}}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig, err := Sign([]byte(kp.Secret), body, "index.json", signedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var hits []string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits = append(hits, r.URL.Path)
+		mu.Unlock()
+		switch r.URL.Path {
+		case "/old/index.json":
+			http.Redirect(w, r, "/new/index.json", http.StatusFound)
+		case "/new/index.json":
+			_, _ = w.Write(body)
+		case "/new/index.json.sig":
+			_, _ = w.Write(sig)
+		case "/new/ext.tar.gz":
+			_, _ = w.Write(arc)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	ix, err := ReadIndex(context.Background(), srv.Client(), Registry{Name: "moved", URL: srv.URL + "/old/index.json"}, Verifier{Keys: []PublicKey{pub}})
+	if err != nil {
+		t.Fatalf("a signed index behind a redirect: %v", err)
+	}
+	if !ix.Verified() || ix.Base() != srv.URL+"/new/index.json" {
+		t.Errorf("verified %v, base %q, want verified and %s", ix.Verified(), ix.Base(), srv.URL+"/new/index.json")
+	}
+
+	in, _ := installer(t, srv.URL+"/old/index.json")
+	in.Client = srv.Client()
+	in.CoreVersion = "1.0.0"
+	in.Verifier = Verifier{Keys: []PublicKey{pub}}
+	s, err := in.Fetch(context.Background(), byName("test/ext"))
+	if err != nil {
+		t.Fatalf("installing from a registry behind a redirect: %v", err)
+	}
+	defer s.Discard()
+	if s.Tier != TierVerified || s.Signer != "acme" {
+		t.Errorf("tier %q signer %q, want verified by acme", s.Tier, s.Signer)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, p := range hits {
+		if strings.HasPrefix(p, "/old/") && p != "/old/index.json" {
+			t.Errorf("%s was requested: the signature and the archive belong next to the final index", p)
+		}
+	}
+}
+
+func TestGateSaysWhoSignedTheRegistryAndWhetherCoreTrustsThem(t *testing.T) {
+	arc := archive(t, good())
+	kp, pub := newKey(t, "acme")
+	_, other := newKey(t, "other")
+	for _, c := range []struct {
+		name         string
+		trust        PublicKey
+		wantSignedBy string
+		wantKeyID    string
+		wantText     string
+		notText      string
+	}{
+		{"trusted key, entry claims nothing", pub, "acme", "", "does not vouch for this package", "does not trust"},
+		{"untrusted key", other, "", kp.ID, "which core does not trust", "does not vouch"},
+	} {
+		r := newTrustedRegistry(t, arc, 1, Package{}, &kp, c.trust)
+		_, err := r.in.Fetch(context.Background(), byName("test/ext"))
+		var gate *UnverifiedError
+		if !errors.As(err, &gate) {
+			t.Errorf("%s: %v, want the gate", c.name, err)
+			continue
+		}
+		if gate.Gate.SignedBy != c.wantSignedBy || gate.Gate.KeyID != c.wantKeyID {
+			t.Errorf("%s: gate signed by %q key %q, want %q and %q", c.name, gate.Gate.SignedBy, gate.Gate.KeyID, c.wantSignedBy, c.wantKeyID)
+		}
+		if !strings.Contains(err.Error(), c.wantText) || strings.Contains(err.Error(), c.notText) {
+			t.Errorf("%s: error text = %q, want it to say %q and not %q", c.name, err, c.wantText, c.notText)
+		}
+		nothingInstalled(t, r.root)
+	}
+}
