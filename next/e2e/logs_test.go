@@ -41,7 +41,7 @@ func TestLogFiles(t *testing.T) {
 				t.Fatalf("logs folder exists with logging to file off: %v", err)
 			}
 			for _, m := range []string{http.MethodGet, http.MethodDelete} {
-				if code, b := c.call(t, m, "/logs", nil); code != http.StatusBadRequest || !strings.Contains(string(b), "logging to file is off") {
+				if code, b := c.call(t, m, "/logs", nil); code != http.StatusConflict || !strings.Contains(string(b), `"code":"logging_off"`) || !strings.Contains(string(b), "observability.logs.logging-to-file") {
 					t.Fatalf("%s /logs while off: %d %s", m, code, b)
 				}
 			}
@@ -113,7 +113,7 @@ func TestLogFiles(t *testing.T) {
 			waitLog(t, c, "", "third")
 
 			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"observability": {"logs": {"logging-to-file": false}}}`)
-			if code, _ := c.call(t, http.MethodGet, "/logs", nil); code != http.StatusBadRequest {
+			if code, _ := c.call(t, http.MethodGet, "/logs", nil); code != http.StatusConflict {
 				t.Fatalf("GET /logs after turning off: %d", code)
 			}
 			if code, b := c.call(t, http.MethodPatch, "/settings", `{"observability": {"logs": {"logs-max-total-size-mb": -1}}}`); code != http.StatusBadRequest {

@@ -24,8 +24,7 @@ export function LogLine({ text, today }: { text: string; today: string }) {
   );
 }
 
-const isOff = (r: { status: number; error?: { message: string } }) =>
-  r.status === 400 && r.error?.message === "logging to file is off";
+const isOff = (r: { error?: { code: string } }) => r.error?.code === "logging_off";
 
 const AT_END_PX = 32;
 

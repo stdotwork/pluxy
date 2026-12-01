@@ -78,13 +78,35 @@ func TestDeleteLogsReportsPartialFailure(t *testing.T) {
 	}
 }
 
-func TestDeleteLogsOffStays400(t *testing.T) {
+func TestLogsOffAnswers409LoggingOff(t *testing.T) {
 	h, _ := startManagementCore(t, managementTestConfig)
-	rec := manageCall(t, h, http.MethodDelete, "/logs", "")
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("DELETE /logs while off = %d (%s), want 400", rec.Code, rec.Body)
+	for _, method := range []string{http.MethodGet, http.MethodDelete} {
+		rec := manageCall(t, h, method, "/logs", "")
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("%s /logs while off = %d (%s), want 409", method, rec.Code, rec.Body)
+		}
+		if code := errorCodeOf(t, rec); code != "logging_off" {
+			t.Errorf("%s /logs code = %q, want logging_off", method, code)
+		}
+		var body management.ErrorBody
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("body %q: %v", rec.Body, err)
+		}
+		if want := "logging to file is off: turn on observability.logs.logging-to-file (logs.to_file in the config file)"; body.Error.Message != want {
+			t.Errorf("%s /logs message = %q, want %q", method, body.Error.Message, want)
+		}
 	}
-	if code := errorCodeOf(t, rec); code != "invalid_request" {
-		t.Errorf("code = %q, want invalid_request", code)
+}
+
+func TestLogsOtherErrorsStay400(t *testing.T) {
+	h, _ := startManagementCore(t, managementTestConfig)
+	for _, path := range []string{"/logs?limit=0", "/logs?after=x", "/request-error-logs/main.log"} {
+		rec := manageCall(t, h, http.MethodGet, path, "")
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("GET %s = %d (%s), want 400", path, rec.Code, rec.Body)
+		}
+		if code := errorCodeOf(t, rec); code != "invalid_request" {
+			t.Errorf("GET %s code = %q, want invalid_request", path, code)
+		}
 	}
 }

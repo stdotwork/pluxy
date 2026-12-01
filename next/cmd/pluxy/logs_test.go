@@ -375,13 +375,31 @@ func TestLogsClear(t *testing.T) {
 	if out, _, _ := runLogs(none, false, "logs", "clear"); !strings.Contains(out, "0 rotated log files deleted") || strings.Contains(out, "no rotated") {
 		t.Errorf("logs clear that deleted none: %q, want the count", out)
 	}
+}
+
+const loggingOffHint = "pluxy: core is not writing its log to a file. Turn it on with: pluxy settings set observability.logs.logging-to-file=true\n"
+
+func TestLogsWhileLoggingToFileIsOff(t *testing.T) {
 	off := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusBadRequest)
-		w.Write([]byte(`{"error":{"code":"invalid_request","message":"logging to file is off"}}`))
+		w.WriteHeader(http.StatusConflict)
+		w.Write([]byte(`{"error":{"code":"logging_off","message":"logging to file is off: turn on observability.logs.logging-to-file (logs.to_file in the config file)"}}`))
 	}))
 	defer off.Close()
-	if out, errOut, code := runLogs(off, false, "logs", "clear"); code != exitUsage || out != "" || !strings.Contains(errOut, "logging to file is off") {
-		t.Errorf("logs clear while logging is off: %d %q %q, want 2 and core's reason", code, out, errOut)
+	for _, c := range []struct {
+		args []string
+		code int
+	}{
+		{[]string{"logs"}, exitFailed},
+		{[]string{"logs", "clear"}, exitChange},
+	} {
+		out, errOut, code := runLogs(off, false, c.args...)
+		if code != c.code || out != "" || errOut != loggingOffHint {
+			t.Errorf("%v while logging is off: %d %q %q, want %d and %q", c.args, code, out, errOut, c.code, loggingOffHint)
+		}
+	}
+	out, errOut, code := runLogs(off, false, "logs", "--json")
+	if code != exitFailed || out != "" || !strings.Contains(errOut, `"code":"logging_off"`) || strings.Contains(errOut, "Turn it on with") {
+		t.Errorf("logs --json while logging is off: %d %q %q, want 1 and core's error as JSON", code, out, errOut)
 	}
 }
 
