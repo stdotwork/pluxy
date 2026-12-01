@@ -214,6 +214,10 @@ type Extension struct {
 	// Pieces is answered with code llm.CodeNotFound, and a handler that returns an error or panics
 	// with that error (an *llm.Error as it is, any other with code llm.CodeInternal and its text).
 	Pieces map[string]PieceHandler
+	// Commands, when not empty, runs the commands the package's manifest declares in
+	// contributes.commands (protocol minor version 45), by their names. Core opens one connection
+	// for each run; a call for a name not in Commands is answered with an unsupported error.
+	Commands map[string]CommandHandler
 }
 
 func (ext Extension) attaches() bool {
@@ -257,6 +261,9 @@ func (ext Extension) operations() []string {
 	}
 	if ext.routes() {
 		ops = append(ops, protocol.OpRoute)
+	}
+	if len(ext.Commands) > 0 {
+		ops = append(ops, protocol.OpCommand)
 	}
 	return ops
 }
@@ -376,6 +383,7 @@ func (s *server) handle(conn net.Conn) {
 			Info: &protocol.Info{
 				ID: s.ext.ID, Version: s.ext.Version, Protocol: protocol.Version, ProtocolMinor: protocol.Minor,
 				Operations: s.ext.operations(), LoginMethods: s.ext.LoginMethods, NativeParser: format.ParserVersion,
+				Commands: s.ext.commandNames(),
 			},
 		})
 	case protocol.OpGenerate:
@@ -398,6 +406,8 @@ func (s *server) handle(conn net.Conn) {
 		s.quota(conn, call)
 	case protocol.OpAttach:
 		s.attach(conn, call)
+	case protocol.OpCommand:
+		s.command(conn, call)
 	case protocol.OpHook:
 		if len(s.ext.Hooks) == 0 && !s.ext.routes() {
 			unknownOp(conn, call.Op)
