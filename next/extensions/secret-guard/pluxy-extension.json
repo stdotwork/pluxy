@@ -140,6 +140,28 @@
         "on_error": "refuse"
       }
     ],
-    "rules_budget_ms": 200
+    "rules_budget_ms": 200,
+    "pieces_version": 0,
+    "pieces": [
+      {
+        "slot": "home.card",
+        "id": "removed-today",
+        "title": "Secret guard",
+        "summary": "Keys and tokens removed from your requests today.",
+        "shape": "stat",
+        "source": "counter",
+        "counter": "rule_matches",
+        "label": "keys removed today"
+      },
+      {
+        "slot": "extension.detail",
+        "id": "removed-week",
+        "title": "Removed in the last 7 days",
+        "shape": "chart",
+        "source": "counter",
+        "counter": "rule_matches",
+        "label": "Keys removed"
+      }
+    ]
   }
 }
