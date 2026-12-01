@@ -166,4 +166,11 @@ func TestRefreshSkipsQuotaOnlyAccounts(t *testing.T) {
 	if slices.Contains(rd.calls, "q") {
 		t.Errorf("readings = %v hold the quota-only account", rd.calls)
 	}
+	var ids []string
+	for _, a := range h.r.Accounts() {
+		ids = append(ids, a.ID)
+	}
+	if !slices.Equal(ids, []string{"b"}) {
+		t.Errorf("accounts in service = %v, want b alone", ids)
+	}
 }
