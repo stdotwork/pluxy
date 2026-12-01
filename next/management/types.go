@@ -133,6 +133,7 @@ type PackagesReply struct {
 
 type PackageReply struct {
 	Package Package `json:"package"`
+	Notice  string  `json:"notice,omitempty"`
 }
 
 type Registry struct {

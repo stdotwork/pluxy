@@ -32,6 +32,9 @@ func updateCommands() []command {
 						from = r.Package.RolledBack.From
 					}
 					x.printf("%s rolled back from %s to %s: %s\n", x.cell(r.Package.ID), x.cell(from), x.cell(r.Package.Version), x.cell(r.Package.State))
+					if r.Notice != "" {
+						x.eprintf("%s\n", x.errCell(r.Notice))
+					}
 				})
 			}},
 		{words: "ext pin", args: []string{"id"}, routes: []string{"POST /packages/{publisher}/{name}/pin"},
