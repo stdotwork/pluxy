@@ -639,6 +639,18 @@ test("a quota-only account's page shows the chip, and its switch sends quota_onl
   expect(page.changes()).toEqual([{ method: "PATCH", path: "/accounts/acc-1", body: { quota_only: false } }]);
 });
 
+test("a quota-only account's page offers no test request; one that takes requests does", async () => {
+  const watched = await open(account({ quota_only: true }));
+  await painted();
+  expect(controls(watched.root, "Send a test request")).toHaveLength(0);
+  expect(watched.root.textContent).not.toContain("Test with");
+  expect(watched.root.textContent).toContain("Models it serves");
+  restoreDom();
+  const working = await open(account());
+  await painted();
+  expect(controls(working.root, "Send a test request")).toHaveLength(1);
+});
+
 test("an account that takes requests can be switched to only show its quota, and has no chip", async () => {
   const page = await open(account());
   await painted();
