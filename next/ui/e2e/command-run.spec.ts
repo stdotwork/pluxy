@@ -57,6 +57,18 @@ test("a command from an extension is found in the palette, runs, stops and shows
     output(page).locator('[data-stream="err"]', { hasText: "Usage: example-count" }),
   ).toBeVisible();
   await expect(output(page).locator('[data-stream="out"]')).toHaveCount(0);
+
+  await page.keyboard.press("Escape");
+  await expect(run(page)).toHaveCount(0);
+  await page.keyboard.press("Control+k");
+  const field = menu(page).getByRole("combobox");
+  await expect(field).toBeFocused();
+  await field.fill("count");
+  await expect(menu(page).getByRole("group", { name: "From extensions" })).toBeVisible();
+  await field.fill("");
+  await expect(menu(page).getByRole("group", { name: "Pages" })).toBeVisible();
+  await expect(menu(page).getByRole("group", { name: "From extensions" })).toHaveCount(0);
+  await expect(menu(page).getByRole("option", { name: /example-count/ })).toHaveCount(0);
 });
 
 test("arguments with an unclosed quote are not run, and say why", async ({ page }) => {
