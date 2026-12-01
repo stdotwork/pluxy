@@ -107,14 +107,21 @@ func (e *Extension) Command(ctx context.Context, run protocol.CommandRun) (*Comm
 	if i < 0 {
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: fmt.Sprintf("extension %s declares no command %q", e.manifest.ID, run.Name), Scope: llm.ScopeRequest}
 	}
+	return e.StartCommand(ctx, run, e.manifest.Contributions().Commands[i].Timeout())
+}
+
+// StartCommand starts a run of the command run names, ended after limit, whether the manifest
+// declares it or not. Command is what core calls; the conformance kit uses this to check that a
+// program refuses a name it does not run.
+func (e *Extension) StartCommand(ctx context.Context, run protocol.CommandRun, limit time.Duration) (*CommandStream, *llm.Error) {
 	if run.Args == nil {
 		run.Args = []string{}
 	}
 	rev := e.held.pkgRev.Load()
 	base, _ := e.held.redactor()
 	redact := e.live(base, rev)
-	limit := &commandOverLimit{name: run.Name, limit: e.manifest.Contributions().Commands[i].Timeout()}
-	ctx, cancel := context.WithTimeoutCause(ctx, limit.limit, limit)
+	over := &commandOverLimit{name: run.Name, limit: limit}
+	ctx, cancel := context.WithTimeoutCause(ctx, limit, over)
 	conn, lerr := e.dial(ctx)
 	if lerr != nil {
 		cancel()

@@ -218,6 +218,7 @@ func Run(t *testing.T, target Target) {
 		t.Run("hooks", k.hooks)
 		t.Run("routes", k.routes)
 		t.Run("events", k.events)
+		t.Run("commands", k.commands)
 		return
 	}
 	t.Run("stream", func(t *testing.T) { k.text(t, true) })
@@ -249,6 +250,7 @@ func Run(t *testing.T, target Target) {
 	t.Run("hooks", k.hooks)
 	t.Run("routes", k.routes)
 	t.Run("events", k.events)
+	t.Run("commands", k.commands)
 }
 
 type kit struct {
