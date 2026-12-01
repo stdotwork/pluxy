@@ -35,6 +35,7 @@ type upkeep struct {
 	file     *stateFile
 	checking sync.Mutex
 	crashed  chan struct{}
+	running  sync.WaitGroup
 
 	mu   sync.Mutex
 	last updateCheck
@@ -239,9 +240,9 @@ func (c *Core) checkWhenDue() {
 }
 
 func (c *Core) startUpkeep() {
-	c.bgWG.Add(2)
+	c.upkeep.running.Add(2)
 	go func() {
-		defer c.bgWG.Done()
+		defer c.upkeep.running.Done()
 		for {
 			select {
 			case <-c.bgCtx.Done():
@@ -252,7 +253,7 @@ func (c *Core) startUpkeep() {
 		}
 	}()
 	go func() {
-		defer c.bgWG.Done()
+		defer c.upkeep.running.Done()
 		if c.opts.SafeMode {
 			return
 		}
