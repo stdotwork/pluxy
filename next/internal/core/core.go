@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -54,6 +55,8 @@ type Options struct {
 	Bundled    string
 
 	BundledDigest string
+
+	Events *events.Bus
 }
 
 type Revision = management.Revision
@@ -148,15 +151,17 @@ type Core struct {
 
 	described sync.Map
 
-	events *events.Bus
-	views  packageViews
+	events       *events.Bus
+	views        packageViews
+	accountViews accountViews
 }
 
 func Start(opts Options) (*Core, error) {
 	opts.Host.SettingsSecrets = configdoc.SettingsSecrets
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	c := &Core{opts: opts, state: route.NewState(), redactor: configdoc.NewRedactor(), requests: server.NewRequests(), checks: newChecks(StateDir(opts.ConfigPath)), ignition: ignite.NewPlanner(),
-		bgCtx: bgCtx, bgCancel: bgCancel, catalogueNow: time.Now, keyNow: time.Now, events: events.New(), views: packageViews{poke: make(chan struct{}, 1)}}
+		bgCtx: bgCtx, bgCancel: bgCancel, catalogueNow: time.Now, keyNow: time.Now, events: cmp.Or(opts.Events, events.New()), views: packageViews{poke: make(chan struct{}, 1)},
+		accountViews: accountViews{poke: make(chan struct{}, 1)}}
 	c.loadPublicKey()
 	c.opts.Host.ProxyURL = func() string {
 		if s := c.cur.Load(); s != nil {
@@ -236,6 +241,7 @@ func Start(opts Options) (*Core, error) {
 		return nil, err
 	}
 	c.startPackageEvents()
+	c.startAccountEvents()
 	c.creds.OnChange(c.accountsChanged)
 	snap := c.cur.Load()
 	inUse := len(snap.pkgs) > 0 || len(snap.Config.Accounts()) > 0 || len(c.creds.Records()) > 0 || len(c.creds.Broken()) > 0
@@ -244,6 +250,7 @@ func Start(opts Options) (*Core, error) {
 	c.creds.OnCredentialChange(c.credentialChanged)
 	c.startModelRefresh()
 	c.startRouting()
+	c.publishCoreStarted(management.CoreStartReasonStart)
 	return c, nil
 }
 
@@ -342,7 +349,13 @@ func (c *Core) lease(id string) (*host.Managed, func()) {
 	}
 }
 
-func (c *Core) Reload(why string) error { return c.reload(true, why) }
+func (c *Core) Reload(why string) error {
+	if err := c.reload(true, why); err != nil {
+		return err
+	}
+	c.publishCoreStarted(management.CoreStartReasonReload)
+	return nil
+}
 
 func (c *Core) reload(force bool, why string) error {
 	c.reloading.Lock()
@@ -438,7 +451,7 @@ func (c *Core) transact(force bool, why string, change func(packages.State), str
 		}
 		return err
 	}
-	c.publish(next, prev, hash)
+	c.publish(next, prev, hash, why)
 	c.catchUpSettings(next)
 	log.Printf("config revision %d active (%s)", rev, why)
 	for _, n := range next.Config.Notices {
@@ -597,7 +610,8 @@ func (c *Core) prepare(rev uint64, b []byte, prev *snapshot, pkgs packages.State
 		}
 		return hostSession{s}, nil
 	}
-	next.Generation = server.Generation{Config: cfg, Attempt: attempt, Count: count, Endpoint: endpoint, OpenSession: openSession, KeyID: c.keyID, Requests: c.requests}
+	next.Generation = server.Generation{Config: cfg, Attempt: attempt, Count: count, Endpoint: endpoint, OpenSession: openSession, KeyID: c.keyID, Requests: c.requests,
+		Finished: c.requestFinished, Listening: c.events.Listening}
 	if cfg.Usage.On() {
 		next.Usage = c.usage
 	}
@@ -773,7 +787,7 @@ func (c *Core) discard(next, prev *snapshot) {
 	}
 }
 
-func (c *Core) publish(next, prev *snapshot, hash string) {
+func (c *Core) publish(next, prev *snapshot, hash, why string) {
 	c.accounts.Lock()
 	defer c.accounts.Unlock()
 	accounts := c.routed(next)
@@ -845,6 +859,8 @@ func (c *Core) publish(next, prev *snapshot, hash string) {
 	if prev != nil && prev.Config.ManagementKey != next.Config.ManagementKey {
 		c.events.Disconnect()
 	}
+	c.pokeAccountEvents()
+	c.publishConfigChange(next, prev, why)
 }
 
 func (c *Core) logUnservedSteps(s *snapshot) {
@@ -914,6 +930,7 @@ func inService(accounts []route.Account) []route.Account {
 }
 
 func (c *Core) accountsChanged() {
+	defer c.pokeAccountEvents()
 	c.accounts.Lock()
 	defer c.accounts.Unlock()
 	s := c.cur.Load()
