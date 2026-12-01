@@ -720,7 +720,7 @@
   }
 
   .routing-rule-item > .slot {
-    padding: 0 calc(var(--s) * 3.5) calc(var(--s) * 3);
+    padding: calc(var(--s) * 3) calc(var(--s) * 3.5);
   }
 
   .routing-rule-item[data-kind="strategy"] select {
