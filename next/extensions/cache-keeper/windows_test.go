@@ -164,18 +164,6 @@ func TestReadingsThatCannotBeTaken(t *testing.T) {
 		t.Fatalf("after the retry wait, read %v; want only the account whose reading failed", core.refreshed)
 	}
 
-	s, _ = noonStarter(t, `{"start_windows":true}`)
-	core.quotaErr = map[string]error{"down": &llm.Error{Code: llm.CodeRateLimit, Message: "pluxy/cache-keeper may call quota.refresh 60 times a minute"}}
-	core.accounts = core.accounts[1:2]
-	core.refreshed, core.calls = nil, nil
-	s.round(context.Background(), core)
-	if strings.Join(core.refreshed, ",") != "down" || len(core.calls) != 0 {
-		t.Fatalf("a rate-limited reading did not stop the round: read %v, calls %d", core.refreshed, len(core.calls))
-	}
-	s.round(context.Background(), core)
-	if strings.Join(core.refreshed, ",") != "down,down" {
-		t.Fatalf("a rate-limited reading is not taken again next round: %v", core.refreshed)
-	}
 }
 
 func TestThePieceSaysWhyAnAccountHasNoWindows(t *testing.T) {
@@ -252,5 +240,32 @@ func TestAccountsCoreDoesNotRouteToAreLeftOut(t *testing.T) {
 	}
 	if items := s.piece("bad").Items; len(items) != 1 || items[0].Title != "Not started: the account cannot be used" || !strings.Contains(items[0].Detail, "its credential file cannot be read") {
 		t.Fatalf("the piece for a broken account shows %+v", items)
+	}
+}
+
+func TestARateLimitedReadingWaitsItsRetryAfterAndTheOtherAccountsGoOn(t *testing.T) {
+	s, now := noonStarter(t, `{"start_windows":true}`)
+	core := &fakeCore{
+		accounts: []protocol.HostAccount{{ID: "a-limited", Provider: "pluxy/claude", State: "ok"}, {ID: "b-free", Provider: "pluxy/claude", State: "ok"}},
+		quota:    map[string]*protocol.Quota{"a-limited": fiveHourQuota(0, 0), "b-free": fiveHourQuota(0, 0)},
+		quotaErr: map[string]error{"a-limited": &llm.Error{Code: llm.CodeRateLimit, Message: "pluxy/cache-keeper may call quota.refresh 60 times a minute", RetryAfterMS: 30000}},
+		models:   []protocol.AccountModel{{Model: protocol.Model{ID: "claude-haiku-5-5"}}},
+	}
+	s.round(context.Background(), core)
+	if strings.Join(core.refreshed, ",") != "a-limited,b-free" || len(core.calls) != 1 || core.calls[0].Account != "b-free" {
+		t.Fatalf("read %v, sent %+v; want both read and b-free started", core.refreshed, core.calls)
+	}
+	for range 29 {
+		*now = now.Add(time.Second)
+		s.round(context.Background(), core)
+	}
+	if slices.Contains(core.refreshed[2:], "a-limited") {
+		t.Fatalf("read again before its retry_after_ms: %v", core.refreshed)
+	}
+	*now = now.Add(time.Second)
+	core.refreshed = nil
+	s.round(context.Background(), core)
+	if !slices.Contains(core.refreshed, "a-limited") {
+		t.Fatalf("not read again once its retry_after_ms passed: %v", core.refreshed)
 	}
 }

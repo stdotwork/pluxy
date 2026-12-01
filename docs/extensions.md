@@ -72,7 +72,9 @@ windows only between `start_hour` and `end_hour`, plus `end_grace_minutes`, in t
 of the computer pluxy runs on, or of the time zone in core's `TZ` when it is set; it waits while an account cannot serve or another full window of the
 account covers the same requests; after a failure it waits `retry_minutes`, longer after each
 further failure, and after `max_failures` in a row it pauses that window until the next
-`start_hour`. The requests show in Requests and usage with `package` `pluxy/cache-keeper`. On
+`start_hour`. When core refuses a usage reading for its call limits, the program reads that
+account again after the `retry_after_ms` core names (a minute when it names none) and goes on
+with the other accounts. The requests show in Requests and usage with `package` `pluxy/cache-keeper`. On
 each account's page, the list Usage window starts shows each window's state (Running, Waiting,
 Starting or Paused), its next start and why it waits, its last start and model, and its last error,
 or why the account has none.

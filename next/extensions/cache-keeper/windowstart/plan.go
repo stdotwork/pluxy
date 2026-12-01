@@ -137,6 +137,14 @@ func (p *Planner) NoReading(id, why string) {
 	}
 }
 
+func (p *Planner) Wait(id string, until time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if pl := p.accounts[id]; pl != nil {
+		pl.next = until
+	}
+}
+
 func (p *Planner) ReadFailed(id, why string, now time.Time) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
