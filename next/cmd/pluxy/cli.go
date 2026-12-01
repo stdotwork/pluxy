@@ -626,7 +626,7 @@ var commands = []command{
 		run: func(x *invocation) error {
 			var r management.CooldownResetReply
 			return x.call(http.MethodPost, accountPath(x.args[0])+"/cooldown/reset", nil, nil, &r, func() {
-				x.printf("account %s: %d cooldowns cleared\n", x.args[0], r.Cleared)
+				x.printf("account %s: %d cooldowns cleared\n", accountShown(x.args[0], r.Account.Name), r.Cleared)
 			})
 		}},
 	{words: "account test", args: []string{"id"}, routes: []string{"POST /accounts/{id}/test"}, summary: "send one small request through an account", readOnly: true,
