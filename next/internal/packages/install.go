@@ -26,7 +26,10 @@ import (
 
 const Platform = runtime.GOOS + "/" + runtime.GOARCH
 
-const stagingDir = ".staging"
+const (
+	stagingDir = ".staging"
+	trialDir   = ".trial"
+)
 
 type Installer struct {
 	Dir         string
@@ -54,6 +57,7 @@ type Request struct {
 	Upload          *Upload
 	AllowUnverified bool
 	ExpectSHA256    string
+	Trial           bool
 }
 
 type Staged struct {
@@ -100,7 +104,7 @@ func (in *Installer) Fetch(ctx context.Context, req Request) (*Staged, error) {
 			return nil, err
 		}
 	}
-	s := &Staged{in: in, dir: dir, allow: req.AllowUnverified, expect: req.ExpectSHA256, Installed: Installed{ID: src.ID, Version: req.Version, Source: src, Tier: TierUnverified}}
+	s := &Staged{in: in, dir: dir, allow: req.AllowUnverified, expect: req.ExpectSHA256, Installed: Installed{ID: src.ID, Version: req.Version, Source: src, Tier: TierUnverified, Trial: req.Trial}}
 	if err := s.fetch(ctx, req); err != nil {
 		s.Discard()
 		return nil, fmt.Errorf("%s: %w", s.what(), err)
@@ -578,18 +582,48 @@ func ClearStaging(dir string) error {
 	return os.RemoveAll(filepath.Join(dir, stagingDir))
 }
 
-func Remove(dir, id, version string) error {
+func ClearTrials(dir string) error {
+	return os.RemoveAll(filepath.Join(dir, trialDir))
+}
+
+func (in *Installer) Keep(p Installed) (*Staged, error) {
+	if !p.Trial {
+		return nil, fmt.Errorf("%w: %s is not a trial", ErrConflict, p.ID)
+	}
+	dir, err := in.stage()
+	if err != nil {
+		return nil, err
+	}
+	s := &Staged{in: in, dir: dir, Installed: p}
+	s.Trial = false
+	pkg := filepath.Join(dir, "pkg")
+	if _, err := copyPackage(p.Dir(in.Dir), pkg); err != nil {
+		s.Discard()
+		return nil, fmt.Errorf("copying the trial of %s %s: %w", p.ID, p.Version, err)
+	}
+	fp, err := host.Fingerprint(filepath.Join(pkg, host.ManifestFile))
+	if err != nil || fp != p.Fingerprint {
+		s.Discard()
+		return nil, fmt.Errorf("%w: the files of the trial of %s %s changed since it was installed; install it again", ErrRefused, p.ID, p.Version)
+	}
+	return s, nil
+}
+
+func Remove(dir string, p Installed) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	final := Installed{ID: id, Version: version}.rel()
+	final := p.rel()
 	if err := root.RemoveAll(final); err != nil {
 		return err
 	}
 	name := filepath.Dir(final)
 	_ = root.Remove(name)
 	_ = root.Remove(filepath.Dir(name))
+	if p.Trial {
+		_ = root.Remove(trialDir)
+	}
 	return nil
 }
