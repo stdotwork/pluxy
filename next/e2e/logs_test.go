@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"encoding/json"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -81,7 +82,7 @@ func TestLogFiles(t *testing.T) {
 			raw, _ := os.ReadFile(filepath.Join(c.logsDir(), "main.log"))
 			wantNoSecrets(t, "main.log", string(raw), clientKey, secondClientKey, upstreamKey, managementKey)
 
-			if again := c.logs(t, "?after="+strconv.FormatFloat(l.Latest, 'f', 3, 64)); again.Count != 0 || again.Latest != l.Latest {
+			if again := c.logs(t, "?after="+strconv.FormatFloat(l.Latest, 'f', 3, 64)); again.Latest < l.Latest || slices.ContainsFunc(again.Lines, func(s string) bool { return !newerThan(t, s, l.Latest) }) {
 				t.Fatalf("after latest: %+v", again)
 			}
 			chatReply(t, c.base, clientKey, false, "X-Pluxy-Account", "nobody-else")
@@ -120,6 +121,15 @@ func TestLogFiles(t *testing.T) {
 			}
 		})
 	}
+}
+
+func newerThan(t *testing.T, line string, latest float64) bool {
+	t.Helper()
+	at, err := time.ParseInLocation("2006-01-02 15:04:05.000", line[1:min(len(line), 24)], time.Local)
+	if err != nil {
+		t.Fatalf("line without a time: %q", line)
+	}
+	return at.UnixMilli() > int64(math.Round(latest*1000))
 }
 
 func waitLog(t *testing.T, c *mcore, query, s string) logLines {

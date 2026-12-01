@@ -106,7 +106,9 @@ type Core struct {
 	keyIDs   *configdoc.Redactor
 	requests *server.Requests
 
-	checks *checks
+	checks  *checks
+	checked *checkedStore
+	lists   *stateFile
 
 	ignition *ignite.Planner
 
@@ -151,7 +153,7 @@ type Core struct {
 func Start(opts Options) (*Core, error) {
 	opts.Host.SettingsSecrets = configdoc.SettingsSecrets
 	bgCtx, bgCancel := context.WithCancel(context.Background())
-	c := &Core{opts: opts, state: route.NewState(), redactor: configdoc.NewRedactor(), requests: server.NewRequests(), checks: newChecks(), ignition: ignite.NewPlanner(),
+	c := &Core{opts: opts, state: route.NewState(), redactor: configdoc.NewRedactor(), requests: server.NewRequests(), checks: newChecks(StateDir(opts.ConfigPath)), ignition: ignite.NewPlanner(),
 		bgCtx: bgCtx, bgCancel: bgCancel, catalogueNow: time.Now, keyNow: time.Now, events: events.New(), views: packageViews{poke: make(chan struct{}, 1)}}
 	c.loadPublicKey()
 	c.opts.Host.ProxyURL = func() string {
@@ -167,7 +169,10 @@ func Start(opts Options) (*Core, error) {
 		return nil
 	}
 	c.opts.Host.Settings = c.programSettings
-	c.opts.Host.StateChanged = c.pokePackageEvents
+	c.opts.Host.StateChanged = func() {
+		c.pokePackageEvents()
+		c.state.Wake()
+	}
 	c.opts.Host.Payload = func() *payload.Rules {
 		if s := c.cur.Load(); s != nil {
 			return s.Config.Payload
@@ -209,6 +214,8 @@ func Start(opts Options) (*Core, error) {
 	c.catalogue = catalogue.New(catalogue.Options{
 		StatePath: filepath.Join(StateDir(opts.ConfigPath), "catalogue.json"),
 	})
+	c.checked = newCheckedStore(StateDir(opts.ConfigPath))
+	c.lists = newListsFile(StateDir(opts.ConfigPath))
 	c.pkgDir = cfg.Packages.Dir
 	c.settings = extconfig.NewStore(filepath.Join(c.pkgDir, ".settings"))
 	if c.initial, err = c.loadPackages(); err != nil {
@@ -627,6 +634,10 @@ func (c *Core) prepare(rev uint64, b []byte, prev *snapshot, pkgs packages.State
 		steps.Add(h.pkg.Steps())
 	}
 	next.Contributions = contrib.New(steps)
+	router.UseRunning(func(ext string) bool {
+		g := next.exts[ext]
+		return g != nil && g.Running()
+	})
 	router.UseContributions(next.Contributions)
 	router.UseCredentials(c.creds)
 	router.UseReadings(readings{c})
@@ -640,7 +651,8 @@ func (c *Core) prepare(rev uint64, b []byte, prev *snapshot, pkgs packages.State
 }
 
 func (c *Core) preparePackage(id string, spec extensionSpec, rev uint64, prev *snapshot) (*host.Managed, []packageTheme, packageRules, error) {
-	contents, err := host.ReadContents(spec.manifest)
+	known := c.checked.get(spec.manifest)
+	contents, err := host.Inspect(spec.manifest, known)
 	if err != nil {
 		return nil, nil, packageRules{}, err
 	}
@@ -658,7 +670,7 @@ func (c *Core) preparePackage(id string, spec extensionSpec, rev uint64, prev *s
 	if !contents.Manifest.Runs() {
 		return nil, themes, rs, nil
 	}
-	g, err := c.prepareExtension(id, spec, rev, prev, contents.Fingerprint)
+	g, err := c.prepareExtension(spec, rev, prev, contents, known)
 	return g, themes, rs, err
 }
 
@@ -723,24 +735,25 @@ func packageRuleSet(contents *host.Contents, prev *snapshot) (packageRules, erro
 	return rs, err
 }
 
-func (c *Core) prepareExtension(id string, spec extensionSpec, rev uint64, prev *snapshot, fp string) (*host.Managed, error) {
+func (c *Core) prepareExtension(spec extensionSpec, rev uint64, prev *snapshot, contents *host.Contents, known *host.Checked) (*host.Managed, error) {
 	if prev != nil {
-		if g := prev.exts[id]; g != nil && g.Path() == spec.manifest && g.Fingerprint() == fp && g.State() != host.StateQuarantined {
-			return g, nil
+		if g := prev.exts[contents.Manifest.ID]; g != nil && g.Path() == spec.manifest && g.Fingerprint() == contents.Fingerprint {
+			if g.Refused() {
+				known = nil
+			} else if g.State() != host.StateQuarantined {
+				return g, nil
+			}
 		}
 	}
-	g, err := host.Prepare(spec.manifest, rev, policy(spec.cfg), c.opts.Host)
+	p := policy(spec.cfg)
+	if g, ok := host.Ready(contents, known, rev, p, c.opts.Host); ok {
+		return g, nil
+	}
+	g, err := host.Check(contents, rev, p, c.opts.Host)
 	if err != nil {
 		return nil, err
 	}
-	if g.Manifest().ID != id {
-		g.Stop()
-		return nil, fmt.Errorf("the manifest at %s is for %s, not %s", spec.manifest, g.Manifest().ID, id)
-	}
-	if spec.pkg != nil && g.Fingerprint() != spec.pkg.Fingerprint {
-		g.Stop()
-		return nil, fmt.Errorf("package %s %s: its files changed while it started; install it again", id, spec.pkg.Version)
-	}
+	g.Park()
 	return g, nil
 }
 
@@ -765,6 +778,9 @@ func (c *Core) publish(next, prev *snapshot, hash string) {
 	if err := next.Router.SetAccounts(accounts, sameAccount); err != nil {
 		log.Printf("updating accounts: %v", err)
 	}
+	if prev == nil && !c.opts.SafeMode {
+		c.seedLists(next)
+	}
 	if prev != nil {
 		next.Router.CarryLists(prev.Router, sameAccountAndCred)
 		c.state.Retain(prev.Router, next.Router, sameAccount)
@@ -774,6 +790,9 @@ func (c *Core) publish(next, prev *snapshot, hash string) {
 	}
 	for id, g := range next.exts {
 		g.SetPolicy(policy(c.extensionConfig(next, id)))
+	}
+	if !c.opts.SafeMode {
+		c.checked.keep(next.exts)
 	}
 	u := next.Config.Usage
 	c.usage.SetLimits(u.MaxEvents, time.Duration(u.MaxAgeMS)*time.Millisecond)

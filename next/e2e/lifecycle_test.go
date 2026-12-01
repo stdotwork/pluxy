@@ -278,6 +278,7 @@ func TestFailedReloadKeepsActiveConfig(t *testing.T) {
 	v1 := testPackage(t, "0.1.0")
 	cfg := lifecycleConfig(v1, g, nil)
 	base, path, _ := runCoreArgs(t, cfg, noWatch...)
+	askOK(t, base, "plain")
 	pid := status(t, base).current().PID
 
 	check := func(what string, wantRevision int, wantErr string) {
@@ -390,6 +391,7 @@ func TestCrashedExtensionRestartsThenQuarantines(t *testing.T) {
 		"restart": map[string]any{"backoff_ms": 50, "max_backoff_ms": 100, "quarantine_after": 3, "stable_ms": 60000},
 	})
 	base, _, _ := runCoreArgs(t, cfg, noWatch...)
+	askOK(t, base, "plain")
 	first := status(t, base).current()
 
 	if code, body := ask(t, base, "crash"); code == http.StatusOK {
@@ -421,8 +423,8 @@ func TestCrashedExtensionRestartsThenQuarantines(t *testing.T) {
 	if err := os.Remove(filepath.Join(pkg, "crash-on-start")); err != nil {
 		t.Fatal(err)
 	}
-	if code, s := reload(t, base); code != http.StatusOK || s.current().State != "active" {
-		t.Fatalf("reload after fixing the extension: %d %+v; want it active again", code, s)
+	if code, s := reload(t, base); code != http.StatusOK || s.current().State != "idle" {
+		t.Fatalf("reload after fixing the extension: %d %+v; want it out of quarantine, ready for the next request", code, s)
 	}
 	askOK(t, base, "plain")
 }
@@ -434,6 +436,7 @@ func TestQuarantinedExtensionStartsAgainByItself(t *testing.T) {
 		"restart": map[string]any{"backoff_ms": 50, "max_backoff_ms": 300, "quarantine_after": 2, "stable_ms": 60000},
 	})
 	base, _, _ := runCoreArgs(t, cfg, noWatch...)
+	askOK(t, base, "plain")
 	first := status(t, base).current()
 	ask(t, base, "crash")
 	waitStatus(t, base, "a restart", func(s coreStatus) bool {
@@ -463,13 +466,17 @@ func TestIdleExtensionStopsAndStartsOnDemand(t *testing.T) {
 	pkg := testPackage(t, "0.1.0")
 	base, _, _ := runCoreArgs(t, lifecycleConfig(pkg, g, map[string]any{"idle_stop_ms": 200}), noWatch...)
 	waitStatus(t, base, "idle stop", func(s coreStatus) bool { c := s.current(); return c.State == "idle" && c.PID == 0 })
+	starts := func() int {
+		b, _ := os.ReadFile(filepath.Join(pkg, "starts"))
+		return strings.Count(string(b), "\n")
+	}
+	before := starts()
 
 	if body := askOK(t, base, "plain"); !strings.Contains(body, "v=0.1.0") {
 		t.Errorf("request to an idle extension answered %s", body)
 	}
-	starts, _ := os.ReadFile(filepath.Join(pkg, "starts"))
-	if n := strings.Count(string(starts), "\n"); n != 2 {
-		t.Errorf("program started %d times, want 2 (verify at load, then on demand)", n)
+	if n := starts() - before; n != 1 {
+		t.Errorf("the request started the program %d times, want once", n)
 	}
 	waitStatus(t, base, "idle stop after the request", func(s coreStatus) bool { return s.current().State == "idle" })
 }

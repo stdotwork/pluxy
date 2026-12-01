@@ -93,7 +93,7 @@ func TestSnapshotSwapWaitsForASettingsChangeThatReadTheOldOne(t *testing.T) {
 	t.Cleanup(c.Stop)
 	old := c.cur.Load().exts[settingsFakeID]
 	if old == nil {
-		t.Fatal("the fake extension is not running")
+		t.Fatal("the fake extension is not prepared")
 	}
 
 	read, release, swapped := make(chan struct{}), make(chan struct{}), make(chan struct{}, 1)
@@ -132,7 +132,11 @@ func TestSnapshotSwapWaitsForASettingsChangeThatReadTheOldOne(t *testing.T) {
 	if cur == old || cur == nil {
 		t.Fatal("the reload did not start a new generation")
 	}
+	s := cur.Generate(context.Background(), protocol.Account{ID: "a"}, llm.Request{Model: "m"})
 	newPID := strconv.Itoa(cur.Status().PID)
+	for !s.Next().Terminal() {
+	}
+	s.Close()
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		lines := settingsLog(t, dir)
 		var last string

@@ -26,11 +26,12 @@ func (r *Router) Check(ctx context.Context) {
 	r.mu.RLock()
 	rd := r.readings
 	r.mu.RUnlock()
-	routes := make(map[string]bool, len(accounts))
+	now := r.now()
+	probe := make(map[string]bool, len(accounts))
 	for _, a := range accounts {
-		routes[a.ID] = true
+		probe[a.ID] = r.runs(a) || r.state.wantedRecently(a.ID, now)
 	}
-	due := r.state.due(r.now(), routes)
+	due := r.state.due(now, probe)
 	for _, a := range accounts {
 		claims := due[a.ID]
 		if len(claims) == 0 {
@@ -43,6 +44,7 @@ func (r *Router) Check(ctx context.Context) {
 		r.state.checked(claims, q, e, r.now())
 		r.state.noteReading(a.ID, q, e, r.now())
 	}
+	r.state.forgetWanted(now)
 }
 
 func (s *State) nextCheck(until, now time.Time) time.Time {

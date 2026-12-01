@@ -2,6 +2,11 @@ package main
 
 import (
 	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -244,7 +249,25 @@ func gateReport() *BenchReport {
 		rep.Scenarios = append(rep.Scenarios, sc)
 	}
 	rep.Footprint.IdleBefore = IdleSnapshot{Measured: true, Processes: []ProcessRSS{{Name: "total", RSSMB: 40}}}
+	rep.ProviderIdle = providerIdleReport(12, 0, 36)
 	return &rep
+}
+
+func providerIdleReport(installedHealthzMS float64, extensions int, installedRSSMB float64) *ProviderIdleSummary {
+	series := func(healthzMS float64, extensions int, rssMB float64) IdleSeries {
+		var samples []IdleSample
+		for i := 0; i < 3; i++ {
+			samples = append(samples, IdleSample{HealthzMS: healthzMS, TreeProcs: 1 + extensions, Extensions: extensions, RSSMB: rssMB})
+		}
+		return summarizeIdle(samples)
+	}
+	return &ProviderIdleSummary{
+		Measured:  true,
+		Providers: []string{"pluxy/a", "pluxy/b"},
+		Starts:    3,
+		Baseline:  series(10, 0, 30),
+		Installed: series(installedHealthzMS, extensions, installedRSSMB),
+	}
 }
 
 func gateByName(t *testing.T, gates []GateResult, name string) GateResult {
@@ -332,5 +355,125 @@ func TestCheckGatesNoChunksRecorded(t *testing.T) {
 	}
 	if g := gateByName(t, gates, "stream-translate chunk delay p99 fraction"); !g.Passed {
 		t.Errorf("stream-translate chunk gate failed though every run recorded chunks: %+v", g)
+	}
+}
+
+func TestProviderIdleGates(t *testing.T) {
+	const (
+		extName     = "extension processes, every provider installed, no request (hard)"
+		healthzName = "healthz after exec, every provider installed"
+		rssName     = "idle RSS, every provider installed"
+	)
+	for _, tc := range []struct {
+		name                  string
+		healthzMS             float64
+		extensions            int
+		rssMB                 float64
+		ext, healthz, rssPass bool
+	}{
+		{"at the baseline", 10, 0, 30, true, true, true},
+		{"at the limits", 25, 0, 40, true, true, true},
+		{"a provider running", 10, 1, 30, false, true, true},
+		{"a slow start", 25.5, 0, 30, true, false, true},
+		{"a heavy core", 10, 0, 40.5, true, true, false},
+	} {
+		gates := providerIdleGates(providerIdleReport(tc.healthzMS, tc.extensions, tc.rssMB))
+		for name, want := range map[string]bool{extName: tc.ext, healthzName: tc.healthz, rssName: tc.rssPass} {
+			if g := gateByName(t, gates, name); g.Passed != want {
+				t.Errorf("%s: %q Passed = %v, want %v (%s against %s)", tc.name, name, g.Passed, want, g.Value, g.Budget)
+			}
+		}
+	}
+}
+
+func TestProviderIdleGatesUnmeasured(t *testing.T) {
+	for _, tc := range []struct {
+		os   string
+		pass bool
+	}{{"linux", false}, {"darwin", true}, {"windows", true}} {
+		old := hostOS
+		hostOS = tc.os
+		gates := providerIdleGates(&ProviderIdleSummary{})
+		hostOS = old
+		if len(gates) != 3 {
+			t.Fatalf("%s: %d gates, want 3", tc.os, len(gates))
+		}
+		for _, g := range gates {
+			if g.Passed != tc.pass || !strings.HasPrefix(g.Value, "not measured") {
+				t.Errorf("%s: gate %q = %+v, want Passed %v and a value that says not measured", tc.os, g.Name, g, tc.pass)
+			}
+		}
+	}
+}
+
+func TestNoProviderIdleNoProviderGates(t *testing.T) {
+	rep := gateReport()
+	rep.ProviderIdle = nil
+	for _, g := range EvaluateCheckGates(rep) {
+		if strings.Contains(g.Name, "every provider installed") {
+			t.Errorf("gate %q without a provider idle measurement", g.Name)
+		}
+	}
+}
+
+func TestReadProviderIDs(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "index.json")
+	index := `{"registry_version":0,"packages":{
+		"pluxy/zeta":{"kind":"provider","kinds":["provider"]},
+		"pluxy/alpha":{"kind":"provider","kinds":["provider"]},
+		"pluxy/both":{"kind":"client","kinds":["client","provider"]},
+		"pluxy/setup":{"kind":"client","kinds":["client"]},
+		"pluxy/themes":{"kinds":["theme"]}}}`
+	if err := os.WriteFile(path, []byte(index), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readProviderIDs(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"pluxy/alpha", "pluxy/both", "pluxy/zeta"}
+	if !slices.Equal(got, want) {
+		t.Errorf("readProviderIDs = %v, want %v", got, want)
+	}
+	if err := os.WriteFile(path, []byte(`{"packages":{"pluxy/setup":{"kind":"client"}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readProviderIDs(path); err == nil {
+		t.Error("an index with no provider: want an error")
+	}
+}
+
+func TestRenderProviderIdle(t *testing.T) {
+	var b strings.Builder
+	renderProviderIdle(&b, providerIdleReport(12, 0, 36))
+	for _, want := range []string{"## Idle with every provider installed", "pluxy/a, pluxy/b", "Extension processes", "Exec to first 200 from /healthz"} {
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("report lacks %q:\n%s", want, b.String())
+		}
+	}
+}
+
+func TestSampleFromSnapshotCountsExtensionProcesses(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("reads /proc")
+	}
+	child := exec.Command("sleep", "30")
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = child.Process.Kill()
+		_ = child.Wait()
+	}()
+	snap := MeasureIdleRSS(os.Getpid())
+	if !snap.Measured {
+		t.Fatal("own process tree not measured")
+	}
+	got := sampleFromSnapshot(snap, os.Getpid())
+	if got.Extensions != 1 || got.TreeProcs != 2 || !slices.Contains(got.Children, "sleep") {
+		t.Errorf("sample = %+v, want the sleep child counted as one extension process in a tree of 2", got)
+	}
+	if got.RSSMB <= 0 {
+		t.Errorf("sample RSS = %v, want > 0", got.RSSMB)
 	}
 }

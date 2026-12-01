@@ -30,13 +30,14 @@ const (
 )
 
 type BenchReport struct {
-	TimestampUTC string            `json:"timestamp_utc"`
-	Flags        map[string]any    `json:"flags"`
-	Host         HostInfo          `json:"host"`
-	Footprint    FootprintSummary  `json:"footprint"`
-	Scenarios    []ScenarioSummary `json:"scenarios"`
-	CheckGates   []GateResult      `json:"check_gates,omitempty"`
-	WallTimeS    float64           `json:"wall_time_s"`
+	TimestampUTC string               `json:"timestamp_utc"`
+	Flags        map[string]any       `json:"flags"`
+	Host         HostInfo             `json:"host"`
+	Footprint    FootprintSummary     `json:"footprint"`
+	ProviderIdle *ProviderIdleSummary `json:"provider_idle,omitempty"`
+	Scenarios    []ScenarioSummary    `json:"scenarios"`
+	CheckGates   []GateResult         `json:"check_gates,omitempty"`
+	WallTimeS    float64              `json:"wall_time_s"`
 }
 
 type BinarySizes struct {
@@ -219,6 +220,7 @@ func runMain() error {
 		proxyKey      = *proxyKeyFlag
 		proxyPID      = *proxyPIDFlag
 		footprint     FootprintSummary
+		providerIdle  *ProviderIdleSummary
 		coreProc      *coreProcess
 		managementKey string
 		packageDirs   map[string]string
@@ -268,6 +270,11 @@ func runMain() error {
 			return fmt.Errorf("cold start probe: %w", err)
 		}
 		footprint.StartTime = startTime
+
+		providerIdle, err = MeasureProviderIdle(ctx, nextRoot, binDir, coreBin, idleStarts, idleSettle)
+		if err != nil {
+			return fmt.Errorf("idle with every provider installed: %w", err)
+		}
 
 		coreProc, err = startCoreProcess(coreBin, cfgPath, nil)
 		if err != nil {
@@ -390,10 +397,11 @@ func runMain() error {
 			"proxy_url":     *proxyURLFlag,
 			"idle_settle_s": idleSettle.Seconds(),
 		},
-		Host:      host,
-		Footprint: footprint,
-		Scenarios: summaries,
-		WallTimeS: time.Since(startWall).Seconds(),
+		Host:         host,
+		Footprint:    footprint,
+		ProviderIdle: providerIdle,
+		Scenarios:    summaries,
+		WallTimeS:    time.Since(startWall).Seconds(),
 	}
 
 	var failedGates []string
@@ -828,6 +836,10 @@ func renderMarkdown(rep *BenchReport) string {
 	formatIdle("Idle RSS before", rep.Footprint.IdleBefore)
 	formatIdle("Idle RSS after", rep.Footprint.IdleAfter)
 	b.WriteByte('\n')
+
+	if rep.ProviderIdle != nil {
+		renderProviderIdle(&b, rep.ProviderIdle)
+	}
 
 	for _, sc := range rep.Scenarios {
 		fmt.Fprintf(&b, "## Scenario: `%s` (conc=%d, body=%d KB, stream=%v, translate=%v)\n\n",
