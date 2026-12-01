@@ -28,5 +28,7 @@ export const configApi = (host: Host) => ({
   renameClientKey: (id: string, label: string) =>
     host.call<ClientKey>("PATCH", `/client-keys/${one(id)}`, { label: label.trim() || null }),
   deleteClientKey: (id: string) => host.call<void>("DELETE", `/client-keys/${one(id)}`),
+  revealClientKey: (id: string) =>
+    host.call<{ key: ClientKey; value: string }>("POST", `/client-keys/${one(id)}/reveal`),
   rotateManagementKey: () => host.call<{ value?: string }>("POST", "/management-key/rotate"),
 });
