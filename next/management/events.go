@@ -14,6 +14,7 @@ const (
 	EventQuotaUpdated    = protocol.EventQuotaUpdated
 	EventConfigChanged   = protocol.EventConfigChanged
 	EventCoreStarted     = protocol.EventCoreStarted
+	EventNotification    = protocol.EventNotification
 )
 
 const (
@@ -60,6 +61,21 @@ type ConfigChanged struct {
 	Revision uint64   `json:"revision"`
 	Sections []string `json:"sections"`
 	Reason   string   `json:"reason"`
+}
+
+type Notification struct {
+	ID           string    `json:"id"`
+	Package      string    `json:"package"`
+	PackageTitle string    `json:"package_title,omitempty"`
+	Title        string    `json:"title"`
+	Body         string    `json:"body,omitempty"`
+	Tone         string    `json:"tone"`
+	Account      string    `json:"account,omitempty"`
+	At           time.Time `json:"at"`
+}
+
+type NotificationsReply struct {
+	Notifications []Notification `json:"notifications"`
 }
 
 type CoreStarted struct {

@@ -280,6 +280,9 @@ func (c *Core) RemovePackage(id string) error {
 		return fmt.Errorf("%w: %v", manage.ErrNotStarted, err)
 	}
 	c.retire(p)
+	if err := c.calls.state.Remove(id); err != nil {
+		log.Printf("removing the state of package %s: %v", id, err)
+	}
 	log.Printf("package %s %s removed", id, p.Version)
 	return nil
 }

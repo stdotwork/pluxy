@@ -41,8 +41,8 @@ Core is one Go process. Its packages under `next/internal/`:
 | --- | --- |
 | `server` | Client API handlers (`server.go`, `responses_ws.go` for Responses over WebSocket), client key checks and lockout, config parsing (`config.go`), request logs, keep-alive, usage metering, the management HTTP routes (`manage.go`) |
 | `manage` | The management API's routes for core's state, packages, models and the event stream (`manage.go`, `events.go`), and the helpers every management handler uses to read a request and write a reply (`http.go`). It reaches core through the `Core` interface it declares, and does not import `core` |
-| `events` | Core's event bus: `Publish` hands an event to every subscribed stream, each with a queue of 1024; an event a full queue cannot take is dropped and counted in the `lost` of the next one the stream gets |
-| `core` | Wires everything together and implements the management API: it builds the `manage` routes (`management.go`) and adds the other groups itself (`manage*.go`), publishes `package.changed`, `account.changed`, `quota.updated`, `config.changed`, `core.started` and `request.finished` on the bus (`packageevents.go`, `accountevents.go`, `configevents.go`, `requestevents.go`), setup and coding-tool connect (`setup*.go`), first config (`firstconfig.go`), config watching and reload (`watch.go`) |
+| `events` | Core's event bus: `Publish` hands an event to every subscribed stream, each with a queue of 1024; an event a full queue cannot take is dropped and counted in the `lost` of the next one the stream gets. A listening package's subscription (`SubscribeKept`) is not ended when a management key change disconnects the management streams |
+| `core` | Wires everything together and implements the management API: it builds the `manage` routes (`management.go`) and adds the other groups itself (`manage*.go`), publishes `package.changed`, `account.changed`, `quota.updated`, `config.changed`, `core.started` and `request.finished` on the bus (`packageevents.go`, `accountevents.go`, `configevents.go`, `requestevents.go`), setup and coding-tool connect (`setup*.go`), first config (`firstconfig.go`), config watching and reload (`watch.go`), and the host calls of package programs, with their rate limits and the kept notifications (`hostcalls.go`) |
 | `contrib` | The contribution registry each config revision carries: the steps extension contributions add on the request path, by phase (the body as it arrives, the parsed request, each attempt on an account, the reply's events). With nothing contributed it is nil, and the request path does one nil check per phase |
 | `rules` | Packages' rules ([protocol.md](protocol.md#rules)): checks and compiles them, runs request rules on a body in pieces under the package's time budget with a breaker, reply rules on text deltas with hold-back, and attempt rules on upstream headers; one pass finds the candidates of all of a package's request rules |
 | `route` | Routing: account choice (`pick.go`, `route.go`), session affinity (`affinity.go`), fallback chains (`chain.go`), cooldowns and health (`health.go`, `exhausted.go`), model lists (`models.go`) |
@@ -57,6 +57,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `ignite` | Window ignition: one small request that starts an account's usage window early |
 | `catalogue` | An embedded models.dev snapshot for context lengths |
 | `extconfig` | Extension settings: their schema and store |
+| `pkgstate` | Packages' own state for the `state.*` host calls: one file per key under `packages/.state/<publisher>/<name>/`, written atomically, with each package's key count and size kept in memory; deleted with the package |
 | `pages` | Serves extension pages on a separate origin |
 | `panel` | Embeds the built web panel (`next/internal/panel/dist`, built by `go generate ./internal/panel`) |
 | `home` | Finds pluxy's home folder |
@@ -129,9 +130,11 @@ checks keep their results in `state/checks.json` and run again only for a new or
 model lists are kept in `state/models.json` and refreshed while their provider runs (a request for
 a model no list names reads the due lists of stopped providers once first), and quota
 readings are taken while it runs; a block on an account is checked while its provider runs or a
-request met the block within the last check interval. The kinds that must answer at once (hooks,
-routing strategies, virtual models and listeners, which no manifest can declare yet) start with
-core. A crashing extension
+request met the block within the last check interval. The kinds that must answer at once (hooks and listeners, and
+routing strategies and virtual models, which no manifest can declare yet) start with
+core. A listener's program gets the events its manifest lists and makes host calls into core over
+its attach connection (`next/internal/host/hostcalls.go`, [protocol.md](protocol.md#events-and-host-calls));
+core answers them in `next/internal/core/hostcalls.go`. A crashing extension
 restarts with backoff and is quarantined after repeated crashes; an idle one is stopped
 ([config.md](config.md) has the numbers). A program that takes its package's settings gets them over
 its attach connection (`next/internal/host/attach.go`) when it starts and on each change. `pluxy serve -safe-mode` starts none.

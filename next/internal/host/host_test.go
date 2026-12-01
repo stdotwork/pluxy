@@ -45,6 +45,10 @@ func exitWhenStdinCloses() {
 }
 
 func fakeExtension(mode string) {
+	if strings.HasPrefix(mode, "listen") {
+		listenFake(mode)
+		return
+	}
 	if strings.HasPrefix(mode, "hooks-") {
 		hooksFake(mode)
 		return

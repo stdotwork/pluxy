@@ -152,6 +152,7 @@ type Core struct {
 	described sync.Map
 
 	events       *events.Bus
+	calls        *hostCalls
 	views        packageViews
 	accountViews accountViews
 }
@@ -225,6 +226,8 @@ func Start(opts Options) (*Core, error) {
 	c.lists = newListsFile(StateDir(opts.ConfigPath))
 	c.pkgDir = cfg.Packages.Dir
 	c.settings = extconfig.NewStore(filepath.Join(c.pkgDir, ".settings"))
+	c.calls = newHostCalls(c)
+	c.opts.Host.Host = c.calls
 	if c.initial, err = c.loadPackages(); err != nil {
 		_ = c.usage.Close()
 		bgCancel()

@@ -95,6 +95,29 @@ func TestDisconnectEndsTheStreamsButNotTheBus(t *testing.T) {
 	}
 }
 
+func TestDisconnectKeepsKeptSubscriptions(t *testing.T) {
+	b := New()
+	stream := b.Subscribe(nil)
+	kept := b.SubscribeKept([]string{"x"})
+	b.Disconnect()
+	if _, ok := <-stream.Events(); ok {
+		t.Fatal("a management stream is still open after a disconnect")
+	}
+	if err := b.Publish("x", struct{}{}); err != nil {
+		t.Fatal(err)
+	}
+	if ev := next(t, kept); ev.Type != "x" {
+		t.Fatalf("kept subscription got %+v", ev)
+	}
+	b.Close()
+	if _, ok := <-kept.Events(); ok {
+		t.Fatal("a kept subscription is still open after the bus closed")
+	}
+	if b.Listening() {
+		t.Fatal("still listening after close")
+	}
+}
+
 func TestCloseEndsEverySubscription(t *testing.T) {
 	b := New()
 	s := b.Subscribe(nil)
