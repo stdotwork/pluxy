@@ -635,3 +635,23 @@ totally-unknown-key: 1
 		t.Errorf("api-keys: %d %+v", list, row)
 	}
 }
+
+func TestImportedClaudeSetupTokenIsASignIn(t *testing.T) {
+	res := importYAML(t, `
+claude-api-key:
+  - {api-key: " sk-ant-oat01-fake "}
+  - {api-key: sk-ant-api03-fake}
+`)
+	accounts := asJSON(t, res.Config["extensions"]).(map[string]any)[Claude].(map[string]any)["accounts"].([]any)
+	var creds []any
+	for _, a := range accounts {
+		creds = append(creds, a.(map[string]any)["credential"])
+	}
+	want := []any{
+		map[string]any{"kind": "oauth", "access_token": "sk-ant-oat01-fake"},
+		map[string]any{"kind": "api_key", "api_key": "sk-ant-api03-fake"},
+	}
+	if !reflect.DeepEqual(creds, want) {
+		t.Errorf("credentials = %v, want the setup token as a sign-in and the key as an API key", creds)
+	}
+}

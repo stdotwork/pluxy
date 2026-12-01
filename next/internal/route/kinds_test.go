@@ -109,3 +109,11 @@ func TestRequestWithoutAModelKeepsOneKindPerProvider(t *testing.T) {
 	}
 	h.wantAttempts("sub", "other")
 }
+
+func TestAccountWithoutACredentialKindComesLastOnATie(t *testing.T) {
+	bare := Account{ID: "bare", Extension: claudeExt, Models: []ModelEntry{{Name: "m"}}}
+	h := newChainHarness(t, Config{}, bare, apiKey("key", 0))
+	if a := h.served("m", ""); a.Account != "key" {
+		t.Errorf("served by %+v, want the API key: an account with no credential kind does not take the tie", a)
+	}
+}

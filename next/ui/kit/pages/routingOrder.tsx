@@ -18,18 +18,18 @@ import { Button, Empty } from "../ui";
 import {
   type DropTarget,
   dropOf,
-  fallbackOnlyWord,
   moveOf,
   orderOf,
   type ProviderOrder,
   priorityWord,
+  standsInWord,
   tierNames,
 } from "./routing.helpers";
 
 const t = strings("routing.order", {
   heading: "Account order",
   intro:
-    "pluxy tries the first group of a provider's accounts first, and a backup only when every account above it is busy, cooling down or out. Subscriptions and API keys never back each other up: the kind at the top serves alone, subscriptions first when both share the first group. To use API keys once subscriptions run out, add a fallback.",
+    "pluxy tries the first group of a provider's accounts first, and a backup only when every account above it is busy, cooling down or out. Subscriptions and API keys never back each other up: for each model, the kind in the first group serves, and API keys give way when both are there. To use API keys once subscriptions run out, add a fallback.",
   providerCount: { one: "1 account · {serving} serving", other: "{count} accounts · {serving} serving" },
   single: "One account each, so nothing to order: {providers}.",
   nothing:
@@ -96,7 +96,7 @@ function Row(props: {
   allConfig: boolean;
   quietFix: boolean;
   moved: boolean;
-  fallbackOnly: boolean;
+  standsIn?: string;
   name: string;
   accounts: Account[];
   weighted: boolean;
@@ -153,7 +153,7 @@ function Row(props: {
             onTurnOn={props.onTurnOn}
             onClearCooldown={props.onClearCooldown}
           />
-          {props.fallbackOnly && <p class="order-fallback-only">{fallbackOnlyWord()}</p>}
+          {props.standsIn && <p class="order-stands-in">{props.standsIn}</p>}
         </div>
         {!props.allConfig && (
           <div class="order-controls">
@@ -268,7 +268,7 @@ export function AccountOrder(props: OrderProps) {
     movedTimer.current = setTimeout(() => setMovedId(undefined), 320);
   };
 
-  const { sections, single } = orderOf(props.accounts);
+  const { sections, single } = orderOf(props.accounts, props.weighted);
   const running = props.running;
 
   const firstRepairId = props.quietAllFixes
@@ -423,7 +423,7 @@ export function AccountOrder(props: OrderProps) {
                               allConfig={allConfig}
                               quietFix={a.id !== firstRepairId}
                               moved={movedId === a.id}
-                              fallbackOnly={a.kind !== section.kind}
+                              standsIn={a.kind !== section.kind ? standsInWord(section.kind) : undefined}
                               name={name}
                               accounts={props.accounts}
                               weighted={props.weighted}

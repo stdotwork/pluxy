@@ -186,11 +186,13 @@ is not used. Otherwise it takes the connection's address.
 
 Without a chain, a model is served by one provider's accounts of one kind of access, never a mix:
 accounts signed in to a subscription (`credential.kind` `oauth`), API keys (`api_key`), or a kind of
-the extension's own. The kind is that of the highest-`priority` account serving the model, and any
-other kind comes before `api_key` at equal priority. When every account of that kind is out, the
+the extension's own. The kind is that of the highest-`priority` account serving the model (under
+`weighted`, an account of `weight` 0 does not count); at equal priority a sign-in or an extension's own
+kind comes before `api_key`, and an account with no credential comes last. When every account of that kind is out, the
 request fails with the time quota comes back (`quota_response_mode`); it does not move to the other
 kind, so a subscription running out never starts spending from an API key. pluxy itself never turns
-on paid credits or extra usage. To use API keys once subscriptions are out, add a chain whose last
+on paid credits or extra usage; billing an account has switched on at the provider (such as Claude's
+extra usage) is the provider's. To use API keys once subscriptions are out, add a chain whose last
 step names them:
 
 ```json
