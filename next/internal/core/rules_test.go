@@ -116,7 +116,7 @@ func (r *rulesCore) installRules(manifest string) {
 	if err := os.WriteFile(filepath.Join(folder, "pluxy-extension.json"), []byte(manifest), 0o644); err != nil {
 		r.t.Fatal(err)
 	}
-	rec := manageCall(r.t, r.core.Management(), http.MethodPost, "/packages", string(installBody(r.t, map[string]any{"source": map[string]any{"kind": "folder", "path": folder}, "enable": true})))
+	rec := manageCall(r.t, r.core.Management(), http.MethodPost, "/packages", string(installBody(r.t, map[string]any{"source": map[string]any{"kind": "folder", "path": folder}, "enable": true, "allow_unverified": true})))
 	if rec.Code != http.StatusOK {
 		r.t.Fatalf("installing the rules package: %d %s", rec.Code, rec.Body)
 	}
