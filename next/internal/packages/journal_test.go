@@ -77,12 +77,12 @@ func (r replacing) replayAndCheck(t *testing.T, wantRepair bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repairs, err := ReplayStaging(r.root, st)
+	repairs, kept, err := ReplayStaging(r.root, st)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := len(repairs) == 1; got != wantRepair {
-		t.Fatalf("repairs = %q, want a repair: %v", repairs, wantRepair)
+	if got := len(repairs) == 1; got != wantRepair || len(kept) != 0 {
+		t.Fatalf("repairs = %q, kept %q, want a repair: %v", repairs, kept, wantRepair)
 	}
 	if err := ClearStaging(r.root); err != nil {
 		t.Fatal(err)
@@ -145,7 +145,7 @@ func TestReplayPutsBackAPreviousVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if repairs, err := ReplayStaging(r.root, st); err != nil || len(repairs) != 1 {
+	if repairs, _, err := ReplayStaging(r.root, st); err != nil || len(repairs) != 1 {
 		t.Fatalf("replay with the replaced version recorded as previous: %q %v", repairs, err)
 	}
 	if fp, _ := host.Fingerprint(filepath.Join(r.final, host.ManifestFile)); fp != r.recorded.Fingerprint {
@@ -159,7 +159,52 @@ func TestKeepAndDiscardTakeTheJournalAway(t *testing.T) {
 	if _, err := os.Stat(r.staged.dir); !os.IsNotExist(err) {
 		t.Errorf("after Keep the staging folder with its journal is still there: %v", err)
 	}
-	if repairs, err := ReplayStaging(r.root, State{}); err != nil || len(repairs) != 0 {
+	if repairs, _, err := ReplayStaging(r.root, State{}); err != nil || len(repairs) != 0 {
 		t.Errorf("replay after Keep: %q %v", repairs, err)
+	}
+}
+
+func TestReplayWithoutAValidJournalPutsBackTheCopyTheRecordNames(t *testing.T) {
+	for _, journal := range []string{"not valid", "missing"} {
+		t.Run(journal, func(t *testing.T) {
+			r := replaceInstalled(t)
+			path := filepath.Join(r.staged.dir, journalFile)
+			var err error
+			if journal == "missing" {
+				err = os.Remove(path)
+			} else {
+				err = os.WriteFile(path, []byte("{"), 0o600)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.replayAndCheck(t, true)
+		})
+	}
+}
+
+func TestReplayWithoutAValidJournalKeepsACopyItCannotMatch(t *testing.T) {
+	r := replaceInstalled(t)
+	if err := os.WriteFile(filepath.Join(r.staged.dir, journalFile), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	other := r.recorded
+	other.Fingerprint = "sha256:" + strings.Repeat("0", 64)
+	if err := SaveState(r.root, State{other.ID: other}); err != nil {
+		t.Fatal(err)
+	}
+	st, _, err := LoadState(r.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repairs, kept, err := ReplayStaging(r.root, st)
+	if err != nil || len(repairs) != 1 || !strings.Contains(repairs[0], "kept") || len(kept) != 1 || kept[0] != r.staged.dir {
+		t.Fatalf("replay = %q, kept %q, %v; want the staging folder kept", repairs, kept, err)
+	}
+	if err := ClearStaging(r.root, kept...); err != nil {
+		t.Fatal(err)
+	}
+	if fp, err := host.Fingerprint(filepath.Join(r.staged.dir, "replaced", host.ManifestFile)); err != nil || fp != r.recorded.Fingerprint {
+		t.Errorf("the set-aside copy after the replay: fingerprint %q, %v; want it kept as %q", fp, err, r.recorded.Fingerprint)
 	}
 }

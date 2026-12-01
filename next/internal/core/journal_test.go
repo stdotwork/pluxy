@@ -11,7 +11,7 @@ import (
 )
 
 func TestAStartPutsBackACopyAnInstallSetAside(t *testing.T) {
-	for _, crash := range []string{"its folder missing", "another copy in its folder"} {
+	for _, crash := range []string{"its folder missing", "another copy in its folder", "a journal that is not valid", "a copy set aside that does not match"} {
 		t.Run(crash, func(t *testing.T) {
 			cfgPath, pkgDir := upkeepConfig(t, map[string]any{}, nil)
 			first, err := Start(Options{ConfigPath: cfgPath})
@@ -31,6 +31,12 @@ func TestAStartPutsBackACopyAnInstallSetAside(t *testing.T) {
 				t.Fatal(err)
 			}
 			writeTestFile(t, filepath.Join(folder, "journal.json"), `{"id": "acme/themes", "version": "1.0.0", "aside": "`+filepath.ToSlash(filepath.Join(".staging", "install-1", "replaced"))+`"}`)
+			if crash == "a journal that is not valid" || crash == "a copy set aside that does not match" {
+				writeTestFile(t, filepath.Join(folder, "journal.json"), "{")
+			}
+			if crash == "a copy set aside that does not match" {
+				writeTestFile(t, filepath.Join(folder, "replaced", "pluxy-extension.json"), strings.Replace(sourceTheme, "One theme.", "Another theme.", 1))
+			}
 			if crash == "another copy in its folder" {
 				writeTestFile(t, filepath.Join(installed, "pluxy-extension.json"), strings.Replace(sourceTheme, "One theme.", "Another theme.", 1))
 				writeTestFile(t, filepath.Join(installed, "themes", "dusk.json"), `{"name": "Other"}`)
@@ -42,6 +48,15 @@ func TestAStartPutsBackACopyAnInstallSetAside(t *testing.T) {
 			}
 			t.Cleanup(second.Stop)
 			h = trustHarness{c: second, h: second.Management(), cfgPath: cfgPath, pkgDir: pkgDir}
+			if crash == "a copy set aside that does not match" {
+				if _, err := os.Stat(filepath.Join(folder, "replaced", "pluxy-extension.json")); err != nil {
+					t.Errorf("the set-aside copy core could not match is gone after the start: %v", err)
+				}
+				if p := h.themes(t); p.State == host.StateActive {
+					t.Errorf("a package with its files set aside is %s", p.State)
+				}
+				return
+			}
 			if p := h.themes(t); p.State != host.StateActive || p.Error != "" {
 				t.Errorf("after the restart: state %s error %q, want the recorded copy active", p.State, p.Error)
 			}
