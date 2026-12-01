@@ -26,6 +26,11 @@ const (
 	healthOK       = "ok"
 )
 
+var notRouted = map[string]string{
+	"needs_login": "the account needs a new sign-in",
+	"broken":      "the account cannot be used",
+}
+
 type windowHost interface {
 	Accounts(ctx context.Context, provider string) ([]protocol.HostAccount, error)
 	RefreshQuota(ctx context.Context, account string) (protocol.QuotaReading, error)
@@ -132,7 +137,7 @@ func (s *starter) refs() []windowstart.Ref {
 	defer s.mu.Unlock()
 	var refs []windowstart.Ref
 	for _, a := range s.accounts {
-		if !a.Disabled {
+		if !a.Disabled && notRouted[a.State] == "" {
 			refs = append(refs, windowstart.Ref{ID: a.ID, Extension: a.Provider})
 		}
 	}
@@ -284,6 +289,12 @@ func (s *starter) piece(account string) protocol.List {
 		return one("Waiting for the account list", "The account is not in the list this package read last; it is read again within 30 seconds.", protocol.ToneNeutral)
 	case a.Disabled:
 		return one("The account is turned off", "No usage window is started on an account that is turned off.", protocol.ToneNeutral)
+	case notRouted[a.State] != "":
+		why := ""
+		if a.Reason != "" {
+			why = " (" + a.Reason + ")"
+		}
+		return one("Not started: "+notRouted[a.State], "No usage window is started on it until core can send it requests again"+why+".", protocol.ToneWarn)
 	case !cfg.AccountOn(a.ID, a.Provider):
 		return one("Not in scope", "\"Providers and accounts to start windows for\" names neither this account nor its provider, so none of its windows is started early.", protocol.ToneNeutral)
 	}
