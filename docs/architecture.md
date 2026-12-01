@@ -115,7 +115,7 @@ A package is a folder with `pluxy-extension.json` (for example
 `next/extensions/openai-compatible/pluxy-extension.json`). Core installs packages from a registry, a
 registry URL, a GitHub release, a git repository, a folder or an uploaded package file, all through
 one pipeline in `next/internal/packages`: `pluxy-pack` builds the bundled registry, and core never
-installs or fetches anything until asked, except that with `packages.update_check` on it reads the registries once a day and, with `packages.auto_update` also on, installs the updates a verified signer vouches for. Before unpacking, core checks a registry's archive against
+installs or fetches anything until asked, except that with `packages.update_check` on it reads the registries once a day and, with `packages.auto_update` also on, installs the updates a verified signer vouches for, and that, unless `models.catalogue_refresh` is turned off, it re-reads the models.dev catalogue when its saved copy is over a day old. Before unpacking, core checks a registry's archive against
 the size and SHA-256 its index pins, every download has a deadline and a size cap, and core refuses to start a package whose files changed since install.
 A registry's index may be signed (`index.json.sig`, Ed25519); core gives each package a trust tier
 from the signature, the keys it trusts and the bundled registry's digest stamped into the build

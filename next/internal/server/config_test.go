@@ -367,6 +367,40 @@ func TestConfigUsageKeepDays(t *testing.T) {
 	}
 }
 
+func TestConfigCatalogueRefreshSwitch(t *testing.T) {
+	const base = `"listen":"127.0.0.1:0","client_keys":["k"],"management_key":"m"`
+	for _, tc := range []struct {
+		name, extra string
+		want        bool
+		bad         bool
+	}{
+		{"absent is on", "", true, false},
+		{"empty section is on", `,"models":{}`, true, false},
+		{"true", `,"models":{"catalogue_refresh":true}`, true, false},
+		{"false", `,"models":{"catalogue_refresh":false}`, false, false},
+		{"not a bool refused", `,"models":{"catalogue_refresh":"no"}`, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := ParseConfig([]byte("{"+base+tc.extra+"}"), "/tmp/config.json")
+			if tc.bad {
+				if err == nil {
+					t.Fatal("accepted")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := cfg.Models.CatalogueRefreshOn(); got != tc.want {
+				t.Errorf("CatalogueRefreshOn() = %v, want %v", got, tc.want)
+			}
+			if len(cfg.Notices) != 0 {
+				t.Errorf("notices = %q, want none", cfg.Notices)
+			}
+		})
+	}
+}
+
 func TestConfigWarnsAboutUnknownKeys(t *testing.T) {
 	const secret = "sk-very-secret-value-1234"
 	cfg := `{"listen":"127.0.0.1:0","client_keys":["k"],"management_key":"m","bogus_setting":"` + secret + `","two\nlines":1,
