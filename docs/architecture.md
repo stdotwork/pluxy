@@ -18,7 +18,7 @@ folder is named.
 | `next/format/` | One package per client API format: `openaichat`, `openairesponses`, `anthropicmessages`, `geminigenerate` |
 | `next/protocol` | The extension protocol's frames, and secret redaction |
 | `next/sdk` | The Go SDK for writing an extension |
-| `next/extensions/` | The provider extensions: `antigravity`, `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai` |
+| `next/extensions/` | The provider extensions (`antigravity`, `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai`) and Secret guard (`secret-guard`), a package of rules with no program |
 | `next/management` | The management API's Go types and client |
 | `next/wirecase` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names |
 | `next/bounded` | `bounded.ReadAll`: reads a body up to a limit and reports a larger one |
@@ -44,6 +44,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `events` | Core's event bus: `Publish` hands an event to every subscribed stream, each with a queue of 1024; an event a full queue cannot take is dropped and counted in the `lost` of the next one the stream gets |
 | `core` | Wires everything together and implements the management API: it builds the `manage` routes (`management.go`) and adds the other groups itself (`manage*.go`), publishes `package.changed` on the bus (`packageevents.go`), setup and coding-tool connect (`setup*.go`), first config (`firstconfig.go`), config watching and reload (`watch.go`) |
 | `contrib` | The contribution registry each config revision carries: the steps extension contributions add on the request path, by phase (the body as it arrives, the parsed request, each attempt on an account, the reply's events). With nothing contributed it is nil, and the request path does one nil check per phase |
+| `rules` | Packages' rules ([protocol.md](protocol.md#rules)): checks and compiles them, runs request rules on a body in pieces under the package's time budget with a breaker, reply rules on text deltas with hold-back, and attempt rules on upstream headers; one pass finds the candidates of all of a package's request rules |
 | `route` | Routing: account choice (`pick.go`, `route.go`), session affinity (`affinity.go`), fallback chains (`chain.go`), cooldowns and health (`health.go`, `exhausted.go`), model lists (`models.go`) |
 | `host` | Starts and supervises extension programs and talks to them over the protocol (`managed.go`, `host.go`); hands extensions their credentials (`credentials.go`) |
 | `cred` | Credential store and single-flight token renewal (`store.go`, `manager.go`, `login.go`) |
@@ -77,7 +78,13 @@ State lives beside `config.json`: `credentials/`, `packages/`, `usage/`, `logs/`
    (`next/internal/server/contributions.go`): the body step may edit or refuse the body, so the parsed
    request, the native body and the request log all come from the edited one; the step after parsing
    sees the parsed request and may refuse it, but does not change it. The same holds for
-   `count_tokens`, the provider endpoints and each Responses WebSocket turn.
+   `count_tokens`, the provider endpoints and each Responses WebSocket turn. Packages' request
+   rules (`next/internal/rules`) are body steps; their reply rules edit the reply's text events
+   before any tap sees them, and their attempt rules change each attempt's upstream headers.
+   Packages' program hooks (`next/internal/hooks`) are steps too: a request transform is a body
+   step after the rules, gates and observers run after parsing, attempt hooks before each attempt,
+   and the reply tap after the reply's edits. Core calls them over the program's pool of hook
+   connections (`next/internal/host/hookpool.go`).
 2. `next/internal/server/route.go` hands it to `next/internal/route` (`Router.Generate`), which
    picks an account, tracks cooldowns and decides every retry. Extensions never retry on their own.
 3. `next/internal/host/managed.go` makes sure the account's extension is running and sends a call
@@ -104,7 +111,12 @@ A package is a folder with `pluxy-extension.json` (for example
 registry URL, a GitHub release, a git repository, a folder or an uploaded package file, all through
 one pipeline in `next/internal/packages`: `pluxy-pack` builds the bundled registry, and core never
 installs or fetches anything until asked. Before unpacking, core checks a registry's archive against
-the size and SHA-256 its index pins, every download has a deadline and a size cap, and core refuses to start a package whose files changed since install. A new release must start and answer
+the size and SHA-256 its index pins, every download has a deadline and a size cap, and core refuses to start a package whose files changed since install.
+A registry's index may be signed (`index.json.sig`, Ed25519); core gives each package a trust tier
+from the signature, the keys it trusts and the bundled registry's digest stamped into the build
+(`next/internal/packages/sign.go`, `registry.go`), keeps the tier on the install record, installs an
+unverified package only when the request says a person agreed, and disables installed packages an
+index revokes ([protocol.md](protocol.md#trust-tiers)). A new release must start and answer
 its handshake before core switches to it; the old one finishes its requests.
 Core checks a package when it is installed, upgraded, turned on or its files change: it hashes the
 files, starts the program for its handshake and `describe`, stops it, and keeps the result with

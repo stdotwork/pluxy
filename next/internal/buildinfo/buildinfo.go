@@ -9,6 +9,8 @@ var (
 	Version string
 	Commit  string
 	Date    string
+
+	BundledIndex string
 )
 
 func Get() (version, commit, date string) {

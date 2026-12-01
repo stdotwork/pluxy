@@ -18,6 +18,9 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/stdotwork/pluxy/next/internal/hooks"
+	"github.com/stdotwork/pluxy/next/internal/rules"
 )
 
 const ManifestVersion = 2
@@ -25,6 +28,7 @@ const ManifestVersion = 2
 const (
 	KindProvider     = "provider"
 	KindTheme        = "theme"
+	KindRules        = "rules"
 	KindHook         = "hook"
 	KindStrategy     = "strategy"
 	KindVirtualModel = "virtual_model"
@@ -49,10 +53,15 @@ type Requirements struct {
 }
 
 type Contributions struct {
-	Themes []string `json:"themes,omitempty"`
+	Themes        []string     `json:"themes,omitempty"`
+	Rules         []rules.Decl `json:"rules,omitempty"`
+	Hooks         []hooks.Decl `json:"hooks,omitempty"`
+	RulesBudgetMS *int         `json:"rules_budget_ms,omitempty"`
 }
 
-var contributionKinds = map[string]string{"themes": KindTheme}
+var contributionKinds = map[string]string{"themes": KindTheme, "rules": KindRules, "hooks": KindHook}
+
+var contributionSettings = []string{"rules_budget_ms"}
 
 type Theme struct {
 	Name  string
@@ -95,7 +104,7 @@ func (m *Manifest) validateV2() error {
 		}
 	}
 	known := slices.Sorted(maps.Keys(contributionKinds))
-	if err := strictObject("contributes", m.Contributes, &m.contributes, known, func(key string) string {
+	if err := strictObject("contributes", m.Contributes, &m.contributes, slices.Concat(known, contributionSettings), func(key string) string {
 		return fmt.Sprintf("contributes.%s: this core does not know this kind of contribution (it reads: %s)", key, strings.Join(known, ", "))
 	}); err != nil {
 		return err
@@ -103,10 +112,13 @@ func (m *Manifest) validateV2() error {
 	if err := m.contributes.validate(); err != nil {
 		return err
 	}
+	if len(m.contributes.Hooks) > 0 && (len(m.Programs) == 0 || len(m.Protocol) == 0) {
+		return errors.New("contributes.hooks needs a program to run the hooks: declare programs and protocol")
+	}
 	if m.Runs() {
 		return nil
 	}
-	if len(m.contributes.Themes) == 0 {
+	if len(m.contributes.Themes) == 0 && len(m.contributes.Rules) == 0 {
 		return errors.New("a package with no programs must contribute something: contributes lists nothing")
 	}
 	if m.UI != nil || m.Config != nil {
@@ -143,20 +155,39 @@ func (c Contributions) validate() error {
 			return fmt.Errorf("contributes.themes[%d] %q is not a file pattern inside the package folder", i, p)
 		}
 	}
-	return nil
+	if c.RulesBudgetMS != nil && len(c.Rules) == 0 {
+		return errors.New("contributes.rules_budget_ms is the budget of the package's rules, and it has none")
+	}
+	if err := rules.Check(c.Rules, c.RulesBudgetMS); err != nil {
+		return err
+	}
+	return hooks.Check(c.Hooks)
+}
+
+func (m *Manifest) RuleSet() (*rules.Set, error) {
+	if len(m.contributes.Rules) == 0 {
+		return nil, nil
+	}
+	return rules.Compile(m.ID, m.Title, m.contributes.Rules, m.contributes.RulesBudgetMS)
 }
 
 func (m *Manifest) Kinds() []string {
 	var kinds []string
-	if m.Runs() {
+	if m.Runs() && len(m.contributes.Hooks) == 0 {
 		kind := KindProvider
 		if m.ManifestVersion < 2 {
 			kind = cmp.Or(m.Kind, KindProvider)
 		}
 		kinds = append(kinds, kind)
 	}
+	if len(m.contributes.Hooks) > 0 {
+		kinds = append(kinds, KindHook)
+	}
 	if len(m.contributes.Themes) > 0 {
 		kinds = append(kinds, KindTheme)
+	}
+	if len(m.contributes.Rules) > 0 {
+		kinds = append(kinds, KindRules)
 	}
 	return kinds
 }
@@ -177,6 +208,12 @@ func (m *Manifest) ContributionCounts() (map[string]int, error) {
 	}
 	if len(files) > 0 {
 		counts[KindTheme] = len(files)
+	}
+	if n := len(m.contributes.Rules); n > 0 {
+		counts[KindRules] = n
+	}
+	if n := len(m.contributes.Hooks); n > 0 {
+		counts[KindHook] = n
 	}
 	return counts, nil
 }
@@ -334,3 +371,5 @@ func parseCoreVersion(v string) ([]int, bool) {
 	}
 	return out, true
 }
+
+func ValidCoreVersion(v string) bool { return coreVersionPattern.MatchString(v) }

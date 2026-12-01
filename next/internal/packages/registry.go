@@ -2,6 +2,7 @@ package packages
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,7 +21,10 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/host"
 )
 
-const IndexVersion = 0
+const (
+	IndexVersion    = 1
+	oldIndexVersion = 0
+)
 
 const (
 	maxIndex         = 8 << 20
@@ -38,33 +42,77 @@ var (
 )
 
 type Registry struct {
-	Name string `json:"name"`
-	URL  string `json:"url"`
+	Name    string `json:"name"`
+	URL     string `json:"url"`
+	Bundled bool   `json:"-"`
 }
 
 type Index struct {
 	RegistryVersion int                `json:"registry_version"`
+	KeyID           string             `json:"key_id,omitempty"`
+	Revoked         []Revocation       `json:"revoked,omitempty"`
 	Packages        map[string]Package `json:"packages"`
+
+	trust Trust
+	base  string
 }
 
 type Package struct {
-	Title    string    `json:"title,omitempty"`
-	Summary  string    `json:"summary,omitempty"`
-	Kind     string    `json:"kind,omitempty"`
-	Kinds    []string  `json:"kinds,omitempty"`
-	Tier     string    `json:"tier,omitempty"`
-	Releases []Release `json:"releases"`
+	Title       string    `json:"title,omitempty"`
+	Summary     string    `json:"summary,omitempty"`
+	Kind        string    `json:"kind,omitempty"`
+	Kinds       []string  `json:"kinds,omitempty"`
+	Tier        string    `json:"tier,omitempty"`
+	Suggest     []string  `json:"suggest,omitempty"`
+	Permissions []string  `json:"permissions,omitempty"`
+	Categories  []string  `json:"categories,omitempty"`
+	Releases    []Release `json:"releases"`
+}
+
+type Revocation struct {
+	ID       string   `json:"id"`
+	Versions []string `json:"versions"`
+	Reason   string   `json:"reason"`
+}
+
+const AllVersions = "*"
+
+func (r Revocation) covers(id, version string) bool {
+	return r.ID == id && (slices.Contains(r.Versions, AllVersions) || slices.Contains(r.Versions, version))
+}
+
+const SuggestSetup = "setup"
+
+var RedZone = []string{"cloaking", "filter-rewrite"}
+
+func (p Package) Suggests(slot string) bool {
+	return slices.Contains(p.Suggest, slot) || (slot == SuggestSetup && p.Tier == TierPick)
+}
+
+func (p Package) claimsVerified() bool {
+	return (p.Tier == TierVerified || p.Tier == TierPick) && !slices.ContainsFunc(p.Categories, func(c string) bool { return slices.Contains(RedZone, c) })
 }
 
 const (
 	KindProvider = host.KindProvider
 	KindClient   = "client"
 	KindTheme    = host.KindTheme
+	KindRules    = host.KindRules
 )
 
 const AnyPlatform = "any"
 
-var dataKinds = []string{KindTheme}
+var dataKinds = []string{KindTheme, KindRules}
+
+func (p Package) kinds() []string {
+	if len(p.Kinds) > 0 {
+		return slices.Clone(p.Kinds)
+	}
+	if p.Kind != "" {
+		return []string{p.Kind}
+	}
+	return nil
+}
 
 func (p Package) dataOnly() bool {
 	return len(p.Kinds) > 0 && !slices.ContainsFunc(p.Kinds, func(k string) bool { return !slices.Contains(dataKinds, k) })
@@ -73,6 +121,7 @@ func (p Package) dataOnly() bool {
 const (
 	TierPick       = "pick"
 	TierVerified   = "verified"
+	TierBundled    = "bundled"
 	TierUnverified = "unverified"
 )
 
@@ -93,7 +142,19 @@ func describedText(s string, max int) bool {
 type Release struct {
 	Version   string              `json:"version"`
 	Protocol  []int               `json:"protocol"`
+	Requires  *Requires           `json:"requires,omitempty"`
 	Artifacts map[string]Artifact `json:"artifacts"`
+}
+
+type Requires struct {
+	Core string `json:"core,omitempty"`
+}
+
+func (r Release) NeedsCore() string {
+	if r.Requires == nil {
+		return ""
+	}
+	return r.Requires.Core
 }
 
 type Artifact struct {
@@ -102,11 +163,31 @@ type Artifact struct {
 	Size   int64  `json:"size"`
 }
 
-var sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var (
+	sha256Pattern     = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	keyIDPattern      = regexp.MustCompile(`^[0-9A-F]{16}$`)
+	permissionPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}(\.[a-z][a-z0-9_]{0,31}){0,3}$`)
+)
 
 func (ix *Index) validate() error {
-	if ix.RegistryVersion != IndexVersion {
-		return fmt.Errorf("registry_version %d is not supported (this core reads %d)", ix.RegistryVersion, IndexVersion)
+	if ix.RegistryVersion != IndexVersion && ix.RegistryVersion != oldIndexVersion {
+		return fmt.Errorf("registry_version %d is not supported (this core reads %d and %d)", ix.RegistryVersion, oldIndexVersion, IndexVersion)
+	}
+	if ix.RegistryVersion == oldIndexVersion && (ix.KeyID != "" || len(ix.Revoked) > 0) {
+		return fmt.Errorf("key_id and revoked need registry_version %d", IndexVersion)
+	}
+	if ix.KeyID != "" && !keyIDPattern.MatchString(ix.KeyID) {
+		return fmt.Errorf("key_id %q is not 16 upper-case hex digits", ix.KeyID)
+	}
+	for _, r := range ix.Revoked {
+		if !host.ValidID(r.ID) || len(r.Versions) == 0 || !describedText(r.Reason, maxSummary) || r.Reason == "" {
+			return fmt.Errorf("revoked entry for %q needs a package ID, versions and a one-line reason", r.ID)
+		}
+		for _, v := range r.Versions {
+			if v != AllVersions && !host.ValidVersion(v) {
+				return fmt.Errorf("revoked entry for %s: %q is not a version or %q", r.ID, v, AllVersions)
+			}
+		}
 	}
 	for id, p := range ix.Packages {
 		if !host.ValidID(id) {
@@ -120,10 +201,20 @@ func (ix *Index) validate() error {
 				return fmt.Errorf("package %s: %s %q is not a lower-case word", id, name, w)
 			}
 		}
-		for _, k := range p.Kinds {
-			if !wordPattern.MatchString(k) {
-				return fmt.Errorf("package %s: kinds holds %q, which is not a lower-case word", id, k)
+		for name, words := range map[string][]string{"kinds": p.Kinds, "suggest": p.Suggest, "categories": p.Categories} {
+			for _, k := range words {
+				if !wordPattern.MatchString(k) {
+					return fmt.Errorf("package %s: %s holds %q, which is not a lower-case word", id, name, k)
+				}
 			}
+		}
+		for _, perm := range p.Permissions {
+			if !permissionPattern.MatchString(perm) {
+				return fmt.Errorf("package %s: permissions holds %q, which is not a permission name", id, perm)
+			}
+		}
+		if ix.RegistryVersion == oldIndexVersion && (len(p.Suggest) > 0 || len(p.Permissions) > 0 || len(p.Categories) > 0) {
+			return fmt.Errorf("package %s: suggest, permissions and categories need registry_version %d", id, IndexVersion)
 		}
 		seen := map[string]bool{}
 		for _, r := range p.Releases {
@@ -131,6 +222,9 @@ func (ix *Index) validate() error {
 				return fmt.Errorf("package %s: release version %q is not valid or is listed twice", id, r.Version)
 			}
 			seen[r.Version] = true
+			if need := r.NeedsCore(); need != "" && !host.ValidCoreVersion(need) {
+				return fmt.Errorf("package %s %s: requires.core %q is not a version of the form 1.2.3", id, r.Version, need)
+			}
 			for plat, a := range r.Artifacts {
 				if !sha256Pattern.MatchString(a.SHA256) {
 					return fmt.Errorf("package %s %s for %s: sha256 must be 64 lower-case hex digits", id, r.Version, plat)
@@ -147,7 +241,16 @@ func (ix *Index) validate() error {
 	return nil
 }
 
-func (ix *Index) pick(id, version string, protocols []int, platform string) (Release, Artifact, string, error) {
+func (ix *Index) Revocation(id, version string) (string, bool) {
+	for _, r := range ix.Revoked {
+		if r.covers(id, version) {
+			return r.Reason, true
+		}
+	}
+	return "", false
+}
+
+func (ix *Index) pick(id, version string, protocols []int, platform, core string) (Release, Artifact, string, error) {
 	p, ok := ix.Packages[id]
 	if !ok {
 		return Release{}, Artifact{}, "", fmt.Errorf("%w: no package %s", ErrNotFound, id)
@@ -160,6 +263,12 @@ func (ix *Index) pick(id, version string, protocols []int, platform string) (Rel
 		return a, AnyPlatform, ok
 	}
 	fits := func(r Release) error {
+		if reason, ok := ix.Revocation(id, r.Version); ok {
+			return fmt.Errorf("%w: %s %s is revoked: %s", ErrRefused, id, r.Version, reason)
+		}
+		if need := r.NeedsCore(); !host.CoreSatisfies(core, need) {
+			return fmt.Errorf("%w: %s %s needs core %s or later; this core is %s", ErrRefused, id, r.Version, need, core)
+		}
 		switch {
 		case len(r.Protocol) == 0 && !p.dataOnly():
 			return fmt.Errorf("%w: app-only package: install it in the desktop app (release has no provider protocol)", ErrRefused)
@@ -280,7 +389,49 @@ func httpsRedirectsOnly(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
-func ReadIndex(ctx context.Context, client *http.Client, r Registry) (*Index, error) {
+type Verifier struct {
+	Keys          []PublicKey
+	BundledDigest string
+}
+
+type Trust struct {
+	Signer   string
+	Official bool
+	KeyID    string
+	Bundled  bool
+	Digest   string
+}
+
+func (ix *Index) Trust() Trust { return ix.trust }
+
+func (ix *Index) Verified() bool { return ix.trust.Signer != "" }
+
+func (ix *Index) TierOf(id string) (tier, signer string) {
+	if p, ok := ix.Packages[id]; ok && ix.trust.Signer != "" && p.claimsVerified() {
+		return TierVerified, ix.trust.Signer
+	}
+	if ix.trust.Bundled {
+		return TierBundled, ""
+	}
+	return TierUnverified, ""
+}
+
+func signatureLocation(loc string) (string, error) {
+	if !isHTTPS(loc) {
+		return loc + SignatureSuffix, nil
+	}
+	u, err := url.Parse(loc)
+	if err != nil {
+		return "", fmt.Errorf("registry URL %s is not valid", RedactURL(loc))
+	}
+	u.Path += SignatureSuffix
+	if u.RawPath != "" {
+		u.RawPath += SignatureSuffix
+	}
+	return u.String(), nil
+}
+
+func ReadIndex(ctx context.Context, client *http.Client, r Registry, v Verifier) (*Index, error) {
 	if client == nil {
 		client = DefaultClient()
 	}
@@ -288,7 +439,8 @@ func ReadIndex(ctx context.Context, client *http.Client, r Registry) (*Index, er
 		return nil, fmt.Errorf("%w: %v", ErrRefused, err)
 	}
 	var buf bytes.Buffer
-	if _, err := fetchTo(ctx, client, r.URL, limits{whole: IndexTimeout, max: maxIndex}, &buf); err != nil {
+	got, err := fetchTo(ctx, client, r.URL, limits{whole: IndexTimeout, max: maxIndex}, &buf)
+	if err != nil {
 		return nil, fmt.Errorf("registry %s: %w", r.Name, err)
 	}
 	var ix Index
@@ -298,5 +450,47 @@ func ReadIndex(ctx context.Context, client *http.Client, r Registry) (*Index, er
 	if err := ix.validate(); err != nil {
 		return nil, fmt.Errorf("registry %s: %w: %v", r.Name, ErrRefused, err)
 	}
+	ix.trust = Trust{Digest: got.sha256, Bundled: r.Bundled && v.BundledDigest != "" && got.sha256 == v.BundledDigest}
+	ix.base = cmp.Or(got.url, r.URL)
+	if err := ix.checkSignature(ctx, client, v, buf.Bytes()); err != nil {
+		return nil, fmt.Errorf("registry %s: %w", r.Name, err)
+	}
 	return &ix, nil
+}
+
+func (ix *Index) Base() string { return ix.base }
+
+func (ix *Index) checkSignature(ctx context.Context, client *http.Client, v Verifier, body []byte) error {
+	if ix.KeyID == "" {
+		return nil
+	}
+	loc, err := signatureLocation(ix.base)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrRefused, err)
+	}
+	var sigBuf bytes.Buffer
+	_, err = fetchTo(ctx, client, loc, limits{whole: IndexTimeout, max: maxSignature}, &sigBuf)
+	switch {
+	case errors.Is(err, errMissing):
+		return fmt.Errorf("%w: the index names the key %s that signed it, but has no %s beside it", ErrRefused, ix.KeyID, SignatureSuffix)
+	case err != nil:
+		return fmt.Errorf("reading the index's signature: %w", err)
+	}
+	sig, err := parseSignature(sigBuf.Bytes())
+	if err != nil {
+		return fmt.Errorf("%w: %s: %v", ErrRefused, SignatureSuffix, err)
+	}
+	if ix.KeyID != sig.keyID() {
+		return fmt.Errorf("%w: the index names the key %s, but its signature is by the key %s", ErrRefused, ix.KeyID, sig.keyID())
+	}
+	ix.trust.KeyID = sig.keyID()
+	i := slices.IndexFunc(v.Keys, func(k PublicKey) bool { return k.id == sig.id })
+	if i < 0 {
+		return nil
+	}
+	if err := sig.verify(v.Keys[i], body); err != nil {
+		return fmt.Errorf("%w: %w: it was changed after the key %s (%s) signed it, or the signature is damaged", ErrRefused, err, v.Keys[i].Name, sig.keyID())
+	}
+	ix.trust.Signer, ix.trust.Official = v.Keys[i].Name, v.Keys[i].Official
+	return nil
 }

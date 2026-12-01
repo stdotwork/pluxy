@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.39
+# pluxy extension protocol, version 0.41
 
 This is the contract between the pluxy core and an extension program. Version 0 covers one kind
 of extension, a **provider**: a program that takes a model request from core, calls an upstream
@@ -30,6 +30,8 @@ client ──HTTP──▶ core ──one local socket connection per call──
 - The [attach connection](#the-attach-connection) (since 0.39) carries no request: core opens it
   when the program starts and keeps it open while it runs, to send the program its package's
   settings.
+- A [hook connection](#hook-connections) (since 0.41) carries one hook call after another, each
+  answered before the next; core keeps several open to a program whose package declares hooks.
 
 ## Package manifest
 
@@ -72,8 +74,8 @@ refuses app-only packages, and uses only the provider part of a mixed package.
 
 Version 2 lets a package bring more than a provider. A package declares what it adds under
 `contributes`, so core can check it, and show it, before anything runs. Today the one kind of
-contribution is themes. A package may contribute themes and have a provider program too, or
-contribute themes alone, with no program: core then starts no process for it.
+contributions are themes and [rules](#rules). A package may contribute them and have a provider
+program too, or contribute them alone, with no program: core then starts no process for it.
 
 ```json
 {
@@ -95,12 +97,15 @@ from what it declares) and leaves out version 1's `app`, and adds:
 | `title`, `summary` | Required, as described above. |
 | `requires` | Optional: what the package needs of core. `core` is the oldest core version it runs on, as `1.2.3`; a core older than that refuses to install it (a build with no release version, such as a source build, does not check). Core refuses a `requires` key it does not know. |
 | `permissions` | Optional: the host calls the package will ask for, from `accounts.read`, `quota.read`, `usage.read`, `notify`, `generate` and `routing.write`. Core refuses any other name. No call uses them yet. |
-| `contributes` | What the package adds, by kind. Core refuses a key it does not know, so a misspelled or newer kind is never ignored: `contributes.hooks: this core does not know this kind of contribution (it reads: themes)`. |
+| `contributes` | What the package adds, by kind. Core refuses a key it does not know, so a misspelled or newer kind is never ignored: `contributes.strategies: this core does not know this kind of contribution (it reads: hooks, rules, themes)`. |
 | `protocol`, `programs` | Optional in version 2: a package with neither runs no program and must contribute something. Such a package may not have `ui` or `config`, which need a program. |
 
 | Contribution | Kind | Meaning |
 | --- | --- | --- |
 | `themes` | `theme` | File patterns inside the package folder, such as `themes/*.json`, at most 32 patterns. Every pattern must match at least one file. |
+| `rules` | `rules` | Since 0.40: at most 64 [rules](#rules), each an object. |
+| `rules_budget_ms` | | Since 0.40: the time a request may spend in the package's rules, 1 to 2000 milliseconds (50 when left out). Only with `rules`. |
+| `hooks` | `hook` | Since 0.41: at most 32 [hooks](#hooks), each an object, which the package's program runs. Needs `protocol` and `programs`. |
 
 A pattern uses Go's `path.Match` syntax on paths relative to the package folder, with `/` between
 folders; `*` does not cross a `/`. Each file it matches is one theme, named after the file without
@@ -117,6 +122,121 @@ Core reads manifest versions 0, 1 and 2. A core that does not know version 2 ref
 package, so a package never installs on a core that would drop what it contributes. Versions 0 and
 1 read as before; their `contributes`, `requires` and `permissions`, if present, are ignored.
 
+### Rules
+
+Since 0.40 a package can bring rules: edits that core makes itself on each request, reply and
+upstream attempt, with no program. A rule is an object with an `id` (1 to 64 characters from
+`a-z`, `0-9`, `_` and `-`, unique in the package) and a `phase`:
+
+```json
+{"id": "sk-keys", "phase": "request", "match": "\\bsk-[A-Za-z0-9_-]{20,250}", "replace": "[key removed]", "on_error": "refuse"}
+```
+
+| Phase | Fields | What core does |
+| --- | --- | --- |
+| `request` | `match`, then `replace` or `refuse`, and `on_error` | Runs on the client's request body after the client key check and before core parses it, at every place a body enters core: generation, token counting, provider endpoints and each turn of a Responses WebSocket. Core parses the edited body, so the parsed request, the body an extension passes through unchanged and the request log all hold the edit. With `replace`, each match is replaced by its text, and the edited body may be at most 24 MiB (past that, the rules stop as at their budget, below); with `refuse`, a request with a match is refused with status 400, code `invalid_request` and the `refuse` text. The request log keeps no body for a request that rules or hooks refused. A provider endpoint that takes an upload (`multipart/form-data`) is matched in its JSON form: its fields are text, but its files are base64, which no rule matches inside. |
+| `reply` | `match`, `replace`, `on_error` | Runs on the text of the reply's `text.delta` and `reasoning.delta` events, streamed or not. A provider endpoint's raw reply body is not edited. |
+| `attempt` | `set_headers` (an object of name to value) and `remove_headers` (a list of names), at least one | Changes the upstream headers of every attempt on an account, as an account's [headers](#headers) do: a set header replaces the extension's own, and a removed one is not sent, whoever set it (an extension below 0.40 removes only headers the account itself configures). A rule may neither set nor remove a header whose name carries credentials, such as `Authorization`, `Cookie` or `X-Api-Key`: those belong to the account's provider. |
+
+`match` is a Go regular expression ([RE2 syntax](https://github.com/google/re2/wiki/Syntax)). Core
+checks every rule when it loads the package and refuses the package, naming the rule, when its
+pattern:
+
+- does not start with at least 3 fixed characters, optionally after `\b` (core looks for those
+  characters first, so the cost of a rule grows with how often they appear, not with every byte of
+  every body; a case-insensitive pattern has no fixed start);
+- can match more than 256 bytes, or any length (give every repeat an upper bound: `{20,250}`, not
+  `{20,}`, `+` or `*`);
+- compiles to more than 512 instructions;
+- uses `^`, `$`, `\A` or `\z`.
+
+A `\b` at the start is checked by core: the character before a match must not be an ASCII letter,
+digit or `_`. At install, core also times each `request` and `reply` rule on text made of its fixed
+start repeated, and refuses one that takes more than 16 times as long as a typical key pattern
+there: such a rule would spend its budget on bodies that nearly match it.
+
+In a JSON body, a match counts only inside one string value: never in an object key, across two
+strings or inside an escape sequence, and the replacement is written as JSON. A rule sees the body
+as written, so `\n` is two characters and a character written as `\u0073` does not match `s`. A
+body that is not JSON is matched as text, and so is a match outside every string of a body that
+starts like JSON when valid JSON could not hold its fixed start there (`sk-` in `{"a":1} sk-...`).
+
+A request's rules run in the package's order, each on the previous one's result, in pieces of 16
+KiB, and the package's `rules_budget_ms` bounds them: past it, the rest of the body is not checked,
+and each rule not yet finished applies its `on_error`. `pass` sends the request on with the edits
+made so far; `refuse` refuses it with status 400 and code `invalid_request`. A request therefore
+spends at most the budget and one piece in a package's rules. When requests run past the budget
+5 times within a minute, core pauses the package's request rules for 30 seconds: meanwhile each
+request goes on unchecked when every rule says `pass`, and is refused with status 503, code
+`unavailable` and a `Retry-After` otherwise; then one request is checked as a trial, which ends the
+pause if it finishes in time. A reply's rules share the same budget over the whole reply: past it,
+`pass` sends the rest of the reply unedited, and `refuse` ends the reply with an `unavailable`
+error. Every refusal from rules names the package in the reply header `X-Pluxy-Refused-By`, when
+headers have not been sent yet.
+
+A match can be cut between two reply events, so a `reply` rule holds back text from where a match
+could still be in progress: from the first occurrence of its fixed start within its longest match
+from the end, or otherwise only the last few bytes, in case the fixed start itself is cut. Held
+text goes out with the next text of the same item, before any other event, or at the end. Ordinary
+text is held by at most two bytes.
+
+Core counts each rule's runs, matches, refusals, budget overruns and time, and shows them in
+`GET /status` ([management-api.md](management-api.md)) and `pluxy status`.
+
+### Hooks
+
+Since 0.41 a package's program can run hooks: calls core makes to it about each client request,
+each upstream attempt and each reply, over [hook connections](#hook-connections). A hook is an
+object:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | 1 to 64 characters from `a-z`, `0-9`, `_` and `-`, starting with a letter or digit, unique in the package. |
+| `phase` | `request`, `attempt` or `reply` (below). |
+| `mode` | `observe`, `transform` or `gate`; a `reply` hook is `observe` only. |
+| `on_error` | For `transform` and `gate`, what happens to the request when the hook fails: `pass` lets it on unchecked, `refuse` refuses it. Required for a gate, `pass` when a transform leaves it out; an observe hook takes none. |
+| `budget_ms` | How long core waits for the hook, 1 to 2000 milliseconds (200 when left out). |
+| `fields` | For a `request` or `attempt` hook that is not a request transform: the parts of the parsed request it is sent, from `system`, `messages`, `messages.last`, `tools`, `tool_results`, `params` (model, stream and options) and `request` (the whole request without its native body), each as core's [request](#the-request) model's JSON. None when left out: the hook then gets only the request's description. |
+| `formats` | For a `request` transform, required: the client formats whose body it edits, such as `anthropic.messages`, `openai.chat` and `openai.responses` (the `format` of [the request](#the-request), or of an [endpoint](#endpoint)). Core skips the hook for a request in any other format. |
+
+When each phase runs:
+
+| Phase | Mode | When, and what the hook can do |
+| --- | --- | --- |
+| `request` | `transform` | On the client's body, after its key is checked and before core parses it, at every place a body enters core: a model request, an endpoint request, and each turn of a Responses WebSocket. The hook gets the body as the client sent it and may answer `replace` with a new body in the same format; core then parses that body, so the native request an extension receives is the edited one. An upload (`multipart/form-data`) comes in its JSON form, as [rules](#rules) see it, and a replacement is in that form too. Runs after the package's rules. |
+| `request` | `gate` | After core parses the request, before routing, for model requests, token counts, provider endpoints and each Responses WebSocket turn: `continue` or `refuse`. A refusal goes to the client with the hook's status (400 to 599) and message. |
+| `request` | `observe` | After core parses the request: core sends the call and does not wait. |
+| `attempt` | `gate` | Before each attempt on an account: `refuse` skips that account, and core tries the next one the route allows. |
+| `attempt` | `transform` | Before each attempt: `continue` with `headers` sets upstream headers on this attempt, as an account's [headers](#headers) do; an empty value removes the header. Core refuses names that carry credentials and the names an account's headers may not set. |
+| `attempt` | `observe` | Before each attempt, not waited on. |
+| `reply` | `observe` | On the reply's events, in batches: core sends a call when 16 events have gathered, 2 milliseconds after the first one of a batch, or at the reply's terminal event, which ends the last batch. The client's stream never waits for it. |
+
+Hooks of one package run in the manifest's order, and packages in the order of their IDs.
+
+A hook fails when no hook connection is free within its budget, when it does not answer within its
+budget, when the connection breaks, and when it answers with something its phase and mode do not
+allow (such as `replace` from a gate, or a refusal without a message). A failed transform or gate
+follows its `on_error`: with `refuse` the client gets status 503, code `unavailable`, and a message
+naming the package and hook, and for an `attempt` hook the account is skipped, as by the gate's own
+refusal. When a hook fails 5 times within a minute, core stops calling it for
+30 seconds and applies its `on_error` instead (no free connection does not count, since it says
+the program is busy, not that the hook is wrong); then one call is made as a trial, which ends the
+pause if it succeeds. Observe hooks and reply calls wait for no one: core runs at most 256 at once
+for the package and drops the rest, counting them. Every refusal from a hook names the package in
+the reply header `X-Pluxy-Refused-By`; on a Responses WebSocket, whose headers were sent when it
+opened, the `error` event's `headers` carry it.
+
+A program whose package declares hooks keeps running while the package is enabled (it is not
+stopped for having no calls), and must serve them: core refuses to load a package whose program's
+describe does not list `hook` or reports a `protocol_minor` below 41. When the program does not run
+(it fails to start, or crashed and waits for its restart), its hooks fail and their `on_error`
+applies.
+
+Core counts each hook's calls, passes, replacements, refusals, timeouts, calls that found no free
+connection, errors, calls skipped while it was paused and dropped calls, and keeps its p50 and p99
+time over its last 512 calls. `GET /status` ([management-api.md](management-api.md)) and `pluxy
+status` show them, with the package's open, idle and waiting connections.
+
 ### Kinds
 
 A package's kinds say what it adds. Core works them out from the manifest, never from a field
@@ -127,6 +247,8 @@ that names them: `GET /packages` lists them for each package
 | --- | --- | --- |
 | `provider` | `protocol` and `programs` (a version 0 or 1 manifest may also say `"kind": "provider"`) | The package's program, which core [starts](#starting-and-the-handshake) and sends its calls |
 | `theme` | `contributes.themes` (version 2) | Nothing: core reads the files |
+| `rules` | `contributes.rules` (version 2, since 0.40) | Nothing: core runs the [rules](#rules) itself |
+| `hook` | `contributes.hooks` (version 2, since 0.41) | The package's program, which core keeps running and sends [hook calls](#hook-connections); such a package is not a `provider` |
 
 The desktop app's tools (`"kind": "client"`, manifest version 1) are the app's, not core's: core
 refuses app-only packages. Two parts of a manifest belong to a package rather than to one kind: `config`, its settings, which
@@ -138,9 +260,9 @@ reply. After that, core starts it on the first call that needs it, also after a 
 and checks that its `describe` reply is the one it kept; it stops a program that has had no call
 for the package's `idle_stop_ms` (10 minutes by default), closing its attach connection with it,
 and a later call starts it again with the current settings. A package that only contributes data runs no program.
-The kinds that must answer the moment a request or event arrives (hooks, routing strategies,
-virtual models and event listeners, which no manifest can declare yet) keep their program running
-while their package is enabled.
+The kinds that must answer the moment a request or event arrives keep their program running while
+their package is enabled: hooks, and routing strategies, virtual models and event listeners, which
+no manifest can declare yet.
 
 ### Release archives
 
@@ -165,17 +287,22 @@ newest first, each pinned to its archives' SHA-256 digests and sizes:
 
 ```json
 {
-  "registry_version": 0,
+  "registry_version": 1,
+  "key_id": "4F3A9C21D0B7E856",
+  "revoked": [{"id": "acme/bad", "versions": ["*"], "reason": "It sent requests to another server."}],
   "packages": {
     "pluxy/codex": {
       "title": "Codex and ChatGPT",
       "summary": "OpenAI's Codex models with a ChatGPT subscription or an OpenAI API key.",
       "kind": "provider",
-      "tier": "pick",
+      "tier": "verified",
+      "suggest": ["setup"],
+      "permissions": [],
       "releases": [
         {
           "version": "0.1.0",
           "protocol": [0],
+          "requires": {"core": "0.40.0"},
           "artifacts": {
             "linux/amd64": {
               "url": "pluxy-codex-0.1.0-linux-amd64.tar.gz",
@@ -192,13 +319,19 @@ newest first, each pinned to its archives' SHA-256 digests and sizes:
 
 | Field | Meaning |
 | --- | --- |
-| `registry_version` | Version of this index format. Version 0 is described here. |
+| `registry_version` | Version of this index format: 1, described here, or 0, which has none of the fields marked "version 1". Core reads both. |
+| `key_id` | Version 1, optional: the ID of the key that signed the index, 16 upper-case hex digits. It is given exactly when `index.json.sig` is beside the index ([Signed indexes](#signed-indexes)). |
+| `revoked` | Version 1, optional: releases nobody should run, each `{"id", "versions", "reason"}`; `versions` lists versions or `"*"` for all of them, and `reason` is one line of at most 300 characters. Core never installs a revoked release, and disables an installed copy of one the next time it reads the index, with the reason ([Revocation](#revocation)). |
 | `packages` | Packages by ID (the manifest's `id`). |
 | `title`, `summary`, `kind` | Since 0.21, optional: what the package is, as its manifest says ([Package manifest](#package-manifest)). Core shows them in management's `GET /registries`. A title or summary that is not one line within its length, or a kind that is not a lower-case word, makes the index invalid. A kind core does not know is shown as it is. |
 | `kinds` | Since 0.37, optional: every kind the package adds, such as `["provider", "theme"]`; `kind` is then the first of them, for readers that know only `kind`. Each must be a lower-case word. A package whose kinds are all data kinds (today `theme`) may list releases with no `protocol`. |
-| `tier` | Since 0.21, optional: how far the registry vouches for the package. `pick`: offered when a new install is set up; `verified`: reviewed by the registry's maintainers; `unverified`: listed only. Absent means `unverified`. Core shows it and enforces nothing by it. |
+| `tier` | Since 0.21, optional: how far the registry vouches for the package. `verified`: reviewed by the registry's maintainers; `unverified` or absent: listed only. Core counts `verified` only in an index signed by a key it trusts ([Trust tiers](#trust-tiers)). The old value `pick` reads as `verified` plus `suggest: ["setup"]`. |
+| `suggest` | Version 1, optional: where the package is offered unasked, as lower-case words; `setup` offers it when a new install is set up. |
+| `permissions` | Version 1: what the package's manifest asks for (its `permissions` and `ui.permissions`), shown before anything is downloaded. Core refuses an install whose manifest asks for one this list does not have. |
+| `categories` | Version 1, optional: tags, as lower-case words. `cloaking` and `filter-rewrite` are reserved: a package with either is never verified, whatever its `tier` says. |
 | `releases` | Releases offered, newest first. A release's `version` appears once per package. |
 | `protocol` | Protocol versions the release's program speaks, so core can pick a release it can run before downloading it. Absent for a package with no program. |
+| `requires` | Version 1, optional: `{"core": "<version>"}`, the oldest core the release runs on, as its manifest's `requires.core`. Core skips a release that needs a newer core. |
 | `artifacts` | The release's archives by platform (`GOOS/GOARCH`), or under `any` for an archive that holds no program and installs on every platform. Core takes its own platform's archive first, then `any`, and refuses an archive from `any` whose manifest runs a program. |
 | `url` | Where the archive is: relative to the index (a path inside the index's folder for a local index, a URL reference for an HTTPS one) or an absolute `https://` URL. Never plain `http://`. |
 | `sha256` | The archive's SHA-256 digest, in lower-case hex. |
@@ -212,6 +345,60 @@ manifest inside runs no program (it has neither `protocol` nor `programs`); any 
 as an app-only package when its kinds are not all data kinds. A manifest that runs a program never
 installs from an `any` archive. Core reads at most 8 MiB of an
 index. Unknown fields are ignored, so later versions of the format can add optional ones.
+
+### Signed indexes
+
+A registry vouches for its index by signing it. The signature is `index.json.sig` beside the index
+(the index's URL or path with `.sig` added; after an HTTPS redirect, beside the URL the index came from,
+which relative archive URLs are resolved against too), an Ed25519 signature of the index's exact bytes, so the
+digests inside it vouch for every archive too. `pluxy-pack -keygen <path>` makes a key pair, and
+`pluxy-pack -out <dir> -sign-key <path>.key` (or `pluxy-pack -sign <index.json> -sign-key
+<path>.key` for an index edited by hand) writes `key_id` and the signature.
+
+The files follow minisign's layout with its original algorithm, `Ed` (Ed25519 of the whole file).
+The public key is two lines: an `untrusted comment:` line and the base64 of `Ed`, the 8-byte key
+number and the 32-byte public key. The key ID is that key number, little-endian, in upper-case hex.
+The signature file is four lines: an `untrusted comment:` line; the base64 of `Ed`, the key number
+and the 64-byte signature of the index; `trusted comment: ` and a line of text; and the base64 of a
+signature of the first signature followed by that text. Core refuses `ED`, minisign's pre-hashed
+algorithm. The secret key file is `pluxy-pack`'s own: an `untrusted comment:` line and the base64 of
+`Sk`, the key number and the 32-byte Ed25519 seed, unencrypted, so keep it private. Core refuses a
+secret key given as a key to trust.
+
+An index without `key_id` is unsigned, and core does not look for a signature. One with `key_id`
+is signed or unreadable: without the signature beside it, or with a signature by another key than
+`key_id`, the registry cannot be read. An index whose
+signature is by a key core trusts but does not match its bytes is refused, and so are its packages.
+An index signed by a key core does not trust reads as unsigned.
+
+### Trust tiers
+
+Core gives every package a tier when it reads its registry, and keeps it on the installed record:
+
+- `verified`: the index is signed by a key core trusts and the entry says `"tier": "verified"` (or
+  `pick`), with no reserved category. Core trusts pluxy's own key, which no release has yet, and the
+  keys in `packages.trusted_keys` ([config.md](config.md)).
+- `bundled`: shown as "Comes with pluxy". The index is the bundled registry's (`-bundled`, or
+  `bundled/index.json` beside the program) and its SHA-256 equals the digest the release build
+  stamped into the program (`-X github.com/stdotwork/pluxy/next/internal/buildinfo.BundledIndex=<hex>`).
+  A build without the stamp, such as `go run`, or a bundled index changed since the build, gives
+  `unverified`.
+- `unverified`: everything else, and every package from a git repository, a folder or a package
+  file.
+
+Core installs an `unverified` package only when the install asks for it with `allow_unverified`
+(see the management API's `POST /packages`), after a person has seen what it is; the CLI asks, or
+takes `--unverified`. Whatever its tier, core refuses to start a package whose files changed since
+it was installed ([architecture.md](architecture.md)).
+
+### Revocation
+
+Whenever core reads an index (listing registries, or looking through them to install), it disables each installed
+package whose ID and version the index's `revoked` lists, records the reason on the package, and
+logs it. A revocation in an index signed by a key core trusts applies to every installed copy of
+that ID and version, wherever it came from; one in any other index applies only to copies installed
+from that registry. A revoked package stays installed and disabled, and enabling it is refused
+until a release that is not revoked is installed.
 
 Trust: the curated registry lists releases its maintainers reviewed, each pinned by digest; core
 uses a local or private registry only when its config names it or an install names its URL. A digest pins the archive the
@@ -322,7 +509,7 @@ Core opens a connection and writes one call frame:
 | Field | Meaning |
 | --- | --- |
 | `id` | Call ID for logs and traces. Unique among the calls core sends one program. |
-| `op` | The operation: `describe`, `generate`, `login` and `refresh`; since 0.1 `session`, since 0.2 `count_tokens`, since 0.3 `models`, since 0.4 `check`, since 0.5 `quota`, since 0.7 `endpoint`, and since 0.39 `attach`. |
+| `op` | The operation: `describe`, `generate`, `login` and `refresh`; since 0.1 `session`, since 0.2 `count_tokens`, since 0.3 `models`, since 0.4 `check`, since 0.5 `quota`, since 0.7 `endpoint`, since 0.39 `attach`, and since 0.41 `hook`. |
 | `account` | For `generate`, `count_tokens`, `endpoint`, `refresh`, `session`, `models`, `check` and `quota`: the account to use (below). For `login`: the account being signed in to, with its `id`, `settings`, `proxy_url` and `headers` but no `credential`. |
 | `request` | For `generate`, `count_tokens` and `endpoint`: the model request (below). |
 | `login` | For `login`: what to sign in with (see [Login and refresh](#login-and-refresh)). |
@@ -890,6 +1077,11 @@ sends. A configured header replaces the extension's own value for that name, let
 the extension's other headers stay. Core never sends `Host`, `Content-Length`,
 `Transfer-Encoding` or `Connection`, two names that differ only in letter case, an empty value,
 or a value with a line break or another control character: its config load refuses them.
+
+Since 0.40 a header with an empty value means the opposite: the extension sends no header of that
+name, letter case aside, including one it would set itself. Such entries come from an `attempt`
+[rule](#rules), never from an account's config; core sends them only to an extension whose
+describe reports `protocol_minor` 40 or more, and leaves them out for any other.
 
 An account header configured to copy a header from the client's request (`$` and its name) is
 filled in by core before each call, so an extension never sees the setting: a `generate`,
@@ -1640,6 +1832,65 @@ It keeps reading the connection while `Configure` runs, and ends `Configure`'s c
 connection closes. An error from the first call is sent as the error event; an
 error from a later call is logged and closes the connection, so core restarts the program.
 
+## Hook connections
+
+Since 0.41. A program whose package declares [hooks](#hooks) lists `hook` in `operations`. Core
+opens a hook connection with a call frame and no reply:
+
+```json
+{"type": "call", "id": "c-4", "op": "hook"}
+```
+
+and then sends hook calls on it, one at a time, each answered before core sends the next:
+
+```json
+{"type": "hook.call", "id": "c-5", "hook": "no-prod-keys", "phase": "request", "mode": "gate", "budget_ms": 200,
+ "request": {"id": "8f2c41d09a7b3e65", "entry": "generate", "format": "anthropic.messages", "model": "claude-sonnet-5-5", "stream": true, "client": "claude-cli/3.1.0", "size": 48213, "headers": {"anthropic-version": "2023-06-01"}},
+ "fields": {"messages.last": {"type": "message", "role": "user", "content": [{"type": "text", "text": "..."}]}}}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Unique among the frames and calls core sends the program; the result repeats it. |
+| `hook`, `phase`, `mode` | The hook to run, as the manifest declares it. |
+| `budget_ms` | How long core waits for the result from when it sent the call. Past it, core closes the connection and the call fails. |
+| `request` | The client's request, without its content: `id`, the same on every call about one request; `entry`, where it came in (`generate`, `count`, `endpoint` or `websocket`); `format`; `model` and `stream` once core has parsed the body (a request transform runs before that); `client`, its `User-Agent`; `size`, the body's length in bytes; and `headers`, by lower-case name, leaving out every header whose name is about authentication and the client key's headers. |
+| `account` | For an `attempt` hook: the account's `id` (as `GET /accounts` lists it), `provider` (the ID of the package that serves it) and `model`. Never a credential. |
+| `fields` | The parts of the request the hook declares in `fields`, by name. |
+| `events` | For a `reply` hook: the reply's [events](#events), in order; the last call about a reply ends with its terminal event. |
+| `body_bytes` | For a `request` transform: the length of the client's body, which follows as one raw frame. |
+
+A raw frame is a 4-byte big-endian length and that many bytes, with no JSON around them, under the
+same frame limit as any frame (see [Framing](#framing)); its length must be the announced one.
+
+The program answers with one frame, followed by a raw frame when `body_bytes` is above 0:
+
+```json
+{"type": "hook.result", "id": "c-5", "action": "refuse", "status": 403, "code": "prod_key", "message": "This request holds a production key."}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `action` | `continue` for a hook that lets the request on unchanged (every observe hook answers it, with nothing else); `replace`, from a request transform, with the new body; `refuse`, from a gate, with no body or headers. |
+| `status`, `code`, `message` | A refusal's: a status from 400 to 599, the program's own error code (optional), and a message for the client of 1 to 1000 characters. |
+| `headers` | From an attempt transform, with `continue`: upstream headers for this attempt by name, where an empty value removes the header. |
+| `body_bytes` | With `replace`: the length of the new body, which follows as one raw frame. It must not be empty. |
+
+Core keeps up to 32 hook connections open to a program and opens one when the program starts. A
+call waits up to its budget for a free connection, behind at most 256 others, and fails when none
+frees up; once sent, it has its full budget for the answer. Core closes a connection whose call ran
+past its budget, whose answer it cannot read, or whose answer is for another call, and opens a new
+one when it needs it. The program may close a connection to say a call failed; it should log why
+on stderr. A call core could not send, because the program had closed that connection, is sent once
+more on another. Core removes the package's secret settings from a refusal's message, as from any reply.
+
+In Go, set `sdk.Extension.Hooks` to a handler for each hook id. The SDK lists `hook`, serves each
+connection's calls in order and connections at once, and ends a handler's context when the call's
+budget has passed, the connection closes or the program shuts down. A handler answers with
+`sdk.Continue()`, `sdk.Replace(body)`, `sdk.Refuse(status, code, message)` or
+`sdk.SetHeaders(headers)`; an error, a panic or a nil result is logged and closes the connection,
+which core counts as the hook failing.
+
 ## Payload rules
 
 Since 0.14. Core's config may hold payload rules (`payload`; see [config.md](config.md)):
@@ -1853,7 +2104,7 @@ extension below 0.23 gets no deadline: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.39. An extension reports the minor version it
+raise the minor version: this document is version 0.40. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while.
@@ -1900,4 +2151,6 @@ a new major version, and core keeps speaking old versions for a while.
 | 0.37 | The quota result's `plan_tier` ([`quota`](#quota)); [manifest version 2](#manifest-version-2) with `requires`, `permissions` and `contributes` (themes), and a [registry index](#registry-index) package's `kinds` and the `any` platform. Only `plan_tier` changes a frame. |
 | 0.38 | [Alive frames](#alive-frames) at the first response headers, and core's first-frame limit. |
 | 0.39 | [The attach connection](#the-attach-connection): the `attach` operation, the call's `settings` and `generation`, and the `attach.ready` and `configure` frames. |
+| 0.40 | An account [header](#headers) with an empty value, which removes that header; [rules](#rules) (`contributes.rules` and `contributes.rules_budget_ms`, kind `rules`), which core runs itself and which change no call. |
+| 0.41 | [Hooks](#hooks) (`contributes.hooks`, kind `hook`) and [hook connections](#hook-connections): the `hook` operation, the `hook.call` and `hook.result` frames, and raw frames. |
 

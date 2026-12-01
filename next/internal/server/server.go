@@ -347,6 +347,9 @@ func (f clientFormat) writeError(w http.ResponseWriter, e *llm.Error) int {
 		f.writeRateLimitHeaders(w, e.Headers)
 	}
 	w.Header().Set("Content-Type", "application/json")
+	if e != nil && e.RefusedBy != "" {
+		w.Header().Set(refusedByHeader, e.RefusedBy)
+	}
 	switch {
 	case e.UsageLimit != nil:
 		// The usage-limit reply tells the client to stop until the reset, not when to retry.
@@ -388,7 +391,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	}
 	keepBody(r, body)
 	if g.Contributions != nil {
-		if body, e = g.bodyPhase(r, contrib.EntryGenerate, f.format, body); e != nil {
+		if r, body, e = g.bodyPhase(r, contrib.EntryGenerate, f.format, body); e != nil {
 			f.writeError(w, e)
 			return
 		}

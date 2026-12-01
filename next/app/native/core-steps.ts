@@ -15,6 +15,27 @@ export interface CoreSource {
 const CORE_ID = "pluxy/core";
 const PLATFORM = `${process.platform === "win32" ? "windows" : process.platform}/${process.arch === "x64" ? "amd64" : process.arch}`;
 const VERSION_FLAG = "-X github.com/stdotwork/pluxy/next/internal/buildinfo.Version=";
+const BUNDLED_FLAG = "-X github.com/stdotwork/pluxy/next/internal/buildinfo.BundledIndex=";
+
+function bundledDigest(index: string): string {
+  return createHash("sha256").update(readFileSync(index)).digest("hex");
+}
+
+function buildCore(out: string, version: string, bundledIndex: string) {
+  run(
+    "go",
+    [
+      "build",
+      "-buildvcs=false",
+      "-ldflags",
+      `${VERSION_FLAG}${version} ${BUNDLED_FLAG}${bundledDigest(bundledIndex)}`,
+      "-o",
+      out,
+      "./cmd/pluxy",
+    ],
+    next,
+  );
+}
 export const PROGRAM = process.platform === "win32" ? "pluxy.exe" : "pluxy";
 
 function run(cmd: string, args: string[], cwd: string, env: NodeJS.ProcessEnv = process.env) {
@@ -90,20 +111,8 @@ export function coreSource(dir: string, prepared: string): CoreSource {
   for (const version of ["1.0.0", "2.0.0"]) {
     const folder = join(dir, `core-${version}`);
     mkdirSync(folder);
-    run(
-      "go",
-      [
-        "build",
-        "-buildvcs=false",
-        "-ldflags",
-        `${VERSION_FLAG}${version}`,
-        "-o",
-        join(folder, PROGRAM),
-        "./cmd/pluxy",
-      ],
-      next,
-    );
     cpSync(join(prepared, "bundled"), join(folder, "bundled"), { recursive: true });
+    buildCore(join(folder, PROGRAM), version, join(folder, "bundled", "index.json"));
     releases.push(release(dir, version, folder, privateKey, keyId));
   }
   const broken = join(dir, "core-3.0.0");
@@ -134,7 +143,7 @@ export function coreSource(dir: string, prepared: string): CoreSource {
   };
 }
 
-export function firstRunSource(dir: string, program: string, testext: string): CoreSource {
+export function firstRunSource(dir: string, testext: string): CoreSource {
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
   const keyId = `native-test-${randomUUID()}`;
   const folder = join(dir, "core-2.0.0");
@@ -142,7 +151,6 @@ export function firstRunSource(dir: string, program: string, testext: string): C
   const pkg = join(dir, "pluxy-claude");
   mkdirSync(bundled, { recursive: true });
   mkdirSync(join(pkg, "bin"), { recursive: true });
-  cpSync(program, join(folder, PROGRAM));
   cpSync(testext, join(pkg, "bin", "testext"));
   const manifest = {
     manifest_version: 0,
@@ -177,6 +185,8 @@ export function firstRunSource(dir: string, program: string, testext: string): C
     join(bundled, "index.json"),
     JSON.stringify({ registry_version: 0, packages: { [manifest.id]: offer } }),
   );
+  const program = join(folder, PROGRAM);
+  buildCore(program, "2.0.0", join(bundled, "index.json"));
   const index = join(dir, "index.json");
   writeFileSync(
     index,

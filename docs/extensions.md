@@ -14,10 +14,12 @@ package and says what it adds. A package can add:
 
 - a provider: a program core starts, which takes model requests and calls one kind of upstream
   service ([protocol.md](protocol.md) describes the program's side);
-- themes: theme files, listed beside the themes you store yourself with `pluxy theme add`.
+- themes: theme files, listed beside the themes you store yourself with `pluxy theme add`;
+- rules: edits core makes itself on requests, replies and upstream headers, such as removing API
+  keys from what you send ([Make a rules package](#make-a-rules-package)).
 
-One package can do both. A package that only adds themes has no program, so installing it starts
-no process.
+One package can add several of these. A package that only adds themes or rules has no program, so
+installing it starts no process.
 
 Core installs packages from a registry: an index file that lists each package's releases, each
 pinned to its archive's size and SHA-256 digest. `pluxy-pack` builds archives and an index from
@@ -127,13 +129,16 @@ The theme's ID in pluxy is the package's ID and the file's name: `acme/themes/du
 From the `next` folder of the pluxy checkout:
 
 ```bash
-go run ./cmd/pluxy-pack -dir ~/my-packages -out ~/my-registry
+go run ./cmd/pluxy-pack -keygen ~/my-key
+go run ./cmd/pluxy-pack -dir ~/my-packages -out ~/my-registry -sign-key ~/my-key.key
 ```
 
-`-dir` packs every package folder in `~/my-packages`. A package with no program gets one archive
-for every platform, `acme-themes-1.0.0.tar.gz`, and the index, `~/my-registry/bundled/index.json`,
-lists it with the kind `theme`. If a pattern matches no file, or a theme file is not a JSON object,
-`pluxy-pack` stops and says which.
+`-keygen` makes your key pair once: `~/my-key.key`, the secret key (keep it private), and
+`~/my-key.pub`, the public key. `-dir` packs every package folder in `~/my-packages`. A package with
+no program gets one archive for every platform, `acme-themes-1.0.0.tar.gz`, and the index,
+`~/my-registry/bundled/index.json`, lists it with the kind `theme`. `-sign-key` signs the index,
+writing `index.json.sig` beside it. If a pattern matches no file, or a theme file is not a JSON
+object, `pluxy-pack` stops and says which.
 
 ### 3. Add the registry to core
 
@@ -147,15 +152,17 @@ Add the index to `packages.registries` in core's config file, with its absolute 
 }
 ```
 
-Core reloads its config when the file changes ([config.md](config.md#reloading)). Check that it
-sees the package:
+Core reloads its config when the file changes ([config.md](config.md#reloading)). Then tell core to
+trust your key, and check that it sees the package:
 
 ```bash
+pluxy ext keys add mine ~/my-key.pub
 pluxy ext available
 ```
 
-The list has `acme/themes` from the registry `mine`, with the title `Acme themes` and the kind
-`theme`.
+The list has `acme/themes` from the registry `mine`, with the title `Acme themes`, the kind
+`theme` and the trust `Verified by mine`. Without the key, or without `-sign-key`, it is
+`Unverified`, and `pluxy ext install` asks before installing it.
 
 ### 4. Install it and use a theme
 
@@ -165,7 +172,7 @@ pluxy theme list
 pluxy theme set acme/themes/dusk
 ```
 
-`pluxy ext install` replies `acme/themes 1.0.0 installed from registry mine: active`. `pluxy theme list` shows
+`pluxy ext install` replies `acme/themes 1.0.0 installed from registry mine: active, Verified by mine`. `pluxy theme list` shows
 `acme/themes/dusk` with the source `package`, and `pluxy ext list` shows the package with the kinds
 `theme (1)`. A package's themes are read only: `pluxy theme remove acme/themes/dusk` is refused.
 
@@ -191,6 +198,153 @@ pluxy ext remove acme/themes
 Disabling the package takes its themes out of `pluxy theme list`, and `pluxy ext enable` brings
 them back. Removing it deletes its files. Either way, when the selected theme was one of the
 package's, core clears the selection and the default theme is used.
+
+## Make a rules package
+
+Rules are patterns core looks for in requests and replies, with what to do about a match. pluxy's
+own Secret guard (`next/extensions/secret-guard/pluxy-extension.json`) is a rules package that
+removes API keys and access tokens from requests before they leave the computer. Here is a smaller
+one that stops any request holding a private key, and tells the upstream which client sent it:
+
+```json
+{
+  "manifest_version": 2,
+  "id": "acme/key-stop",
+  "version": "1.0.0",
+  "title": "Private key stop",
+  "summary": "Refuses requests that hold a private key.",
+  "contributes": {
+    "rules": [
+      {"id": "pem", "phase": "request", "match": "-----BEGIN [A-Z ]{0,20}PRIVATE KEY-----",
+       "refuse": "the request holds a private key; remove it and send again", "on_error": "refuse"},
+      {"id": "tag", "phase": "attempt", "set_headers": {"X-Acme-Client": "pluxy"}}
+    ]
+  }
+}
+```
+
+Put it in a folder of its own and install it straight from there:
+
+```bash
+pluxy ext install ./key-stop
+pluxy status
+```
+
+A package from a folder is unverified, so `pluxy ext install` asks `Install it? [y/N]` first; answer
+`y`. From then on, a request whose text holds a PEM private key is refused with status 400 and the
+message `Private key stop refused this request: the request holds a private key; remove it and send
+again`, in every client format, before it reaches any account, and the reply names the package in
+its `X-Pluxy-Refused-By` header. Every upstream request carries `X-Acme-Client: pluxy`.
+`pluxy status` lists each rule with how often it ran and matched.
+
+What a rule must be is in [protocol.md](protocol.md#rules). In short: it starts with at least 3
+fixed characters, so core can find candidates fast; every repeat has an upper bound, so a match is
+at most 256 bytes; and it says with `on_error` what happens to a request when the package's rules
+cannot finish within their time budget (`rules_budget_ms`, 50 milliseconds unless the manifest
+says otherwise): `pass` lets it through with the edits made so far, `refuse` refuses it. Core
+refuses a package whose rule breaks these limits, at install, with the reason.
+
+## Make a hooks package
+
+A rule can only match a pattern. When deciding needs code, the package brings a program, and core
+calls it at the points the manifest names: a hook. Here is a package that refuses any request whose
+last message names a production database host:
+
+```json
+{
+  "manifest_version": 2,
+  "id": "acme/prod-stop",
+  "version": "1.0.0",
+  "title": "Production stop",
+  "summary": "Refuses requests that name the production database.",
+  "protocol": [0],
+  "programs": {"linux/amd64": "prod-stop", "darwin/arm64": "prod-stop"},
+  "contributes": {
+    "hooks": [
+      {"id": "no-prod", "phase": "request", "mode": "gate", "fields": ["messages.last"],
+       "budget_ms": 100, "on_error": "pass"}
+    ]
+  }
+}
+```
+
+The program is a Go module that requires `github.com/stdotwork/pluxy/next`, with a handler for each
+hook:
+
+```go
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/sdk"
+)
+
+func noProd(ctx context.Context, call *sdk.HookCall) (*sdk.HookResult, error) {
+	var last struct {
+		Content []struct {
+			Text string `json:"text"`
+		} `json:"content"`
+	}
+	if err := json.Unmarshal(call.Fields["messages.last"], &last); err != nil {
+		return nil, err
+	}
+	for _, part := range last.Content {
+		if strings.Contains(part.Text, "db.prod.acme.internal") {
+			return sdk.Refuse(403, "prod_host", "this request names the production database; use staging"), nil
+		}
+	}
+	return sdk.Continue(), nil
+}
+
+func main() {
+	err := sdk.Serve(sdk.Extension{
+		ID:      os.Getenv(protocol.EnvExtensionID),
+		Version: "1.0.0",
+		Hooks:   map[string]sdk.HookHandler{"no-prod": noProd},
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+```
+
+In the package folder, build the program next to the manifest, install the folder, and look at it:
+
+```bash
+go build -o prod-stop .
+pluxy ext install .
+pluxy status
+```
+
+A package from a folder is unverified, so `pluxy ext install` asks `Install it? [y/N]` first; answer
+`y`. From then on, a request whose last message holds `db.prod.acme.internal` is refused with status 403
+and the message `Production stop refused this request: this request names the production database;
+use staging`, in every client format, before it reaches any account; the reply names the package in
+its `X-Pluxy-Refused-By` header. Core keeps the program running while the package is
+enabled, and `pluxy status` lists the hook with its calls, refusals, timeouts and p50 and p99 time.
+
+The manifest says what the hook gets and what happens when it fails:
+
+- `phase` and `mode` say when core calls it and what it may answer: a `request` gate runs after core
+  has read the request and may refuse it; a `request` transform gets the client's body before core
+  reads it and may replace it; an `attempt` hook runs before each try on an account and may skip the
+  account or set upstream headers; a `reply` hook sees the reply's events without holding them up;
+  an `observe` hook is never waited on.
+- `fields` names the parts of the request it is sent (here only the last message); a hook gets
+  nothing it does not ask for.
+- `budget_ms` is how long core waits (200 milliseconds unless the manifest says otherwise), and
+  `on_error` what happens to the request when the hook does not answer in time, fails, or the
+  program is not running: `pass` lets it through unchecked, `refuse` refuses it. When the hook fails
+  5 times within a minute, core stops calling it for 30 seconds and applies `on_error` straight away.
+
+The phases, modes, fields and frames are in [protocol.md](protocol.md#hooks).
 
 ## Ways to install a package
 
@@ -227,6 +381,21 @@ pluxy ext install ./acme-themes-1.0.0.tar.gz                    # a package file
 A folder and a git repository are read on core's machine, so core takes them only from a `pluxy`
 (or another management client) on that machine. From another machine, pack the folder with
 `pluxy-pack -dir` and install the file.
+
+## Trust
+
+Every package has a trust tier ([protocol.md](protocol.md#trust-tiers)): **verified** when a key core
+trusts signed its registry's index, **comes with pluxy** when it is from the registry this build of
+pluxy shipped with, and **unverified** otherwise, which includes every git repository, folder and
+package file. An unverified package's program runs on your computer as you: it can read your files,
+including pluxy's management key and every account's sign-in. So core installs one only when the
+install says a person agreed: `pluxy ext install` shows what the package is and asks, or takes
+`--unverified`; the management API needs `allow_unverified`. Sign your own registries with your
+own key and trust it with `pluxy ext keys add` to have your packages show as verified.
+
+A registry can revoke a release by listing it under `revoked` in its index and signing it again
+(`pluxy-pack -sign <index.json> -sign-key <key>`). Core disables an installed copy of a revoked
+release the next time it reads that index, and `pluxy ext list` says why.
 
 A package installed from one source stays tied to it: installing the same ID from another source is
 refused until you remove the package or add `--replace`. Installing the same version again with
