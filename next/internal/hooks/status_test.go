@@ -22,7 +22,7 @@ func TestStatusCountsEachOutcomeOfAGate(t *testing.T) {
 	}
 	for _, set := range steps {
 		set()
-		runRequest(t, context.Background(), p, simpleRequest())
+		runRequest(t, clientRequest(), p, simpleRequest())
 	}
 	st := statusOf(p, "check")
 	if st.Calls != 6 || st.Passed != 1 || st.Refused != 1 || st.Timeouts != 1 || st.Overloads != 1 || st.Errors != 2 || st.Replaced != 0 || st.Skipped != 0 || st.Dropped != 0 {
@@ -97,7 +97,7 @@ func TestStatusLatencyIsMeasuredOnTheCall(t *testing.T) {
 	}
 	p, _ := newPackage(t, fc, requestGate(OnErrorPass))
 	for range 5 {
-		runRequest(t, context.Background(), p, simpleRequest())
+		runRequest(t, clientRequest(), p, simpleRequest())
 	}
 	if st := statusOf(p, "check"); st.P50MS < 25 || st.P50MS > 2000 || st.P99MS < st.P50MS {
 		t.Errorf("status %+v, want p50 of at least 25 ms", st)
@@ -114,7 +114,7 @@ func TestStatusReportsTheBreakerAndHowOftenItOpened(t *testing.T) {
 	if st := statusOf(p, "check"); st.Breaker != BreakerClosed || st.BreakerOpened != 1 {
 		t.Errorf("after the open time: %+v", st)
 	}
-	runRequest(t, context.Background(), p, simpleRequest())
+	runRequest(t, clientRequest(), p, simpleRequest())
 	if st := statusOf(p, "check"); st.Breaker != BreakerOpen || st.BreakerOpened != 2 {
 		t.Errorf("after a failed trial: %+v", st)
 	}
@@ -132,7 +132,7 @@ func TestStatusCountsReplacementsOfBodiesAndHeaders(t *testing.T) {
 	fc = &fakeCaller{}
 	fc.answer(protocol.HookResult{Action: protocol.HookContinue, Headers: map[string]string{"X-A": "b"}}, nil)
 	p, _ = newPackage(t, fc, attemptTransform())
-	runAttempt(t, context.Background(), p, attemptOn("acc_0000000a"))
+	runAttempt(t, clientRequest(), p, attemptOn("acc_0000000a"))
 	if st := statusOf(p, "head"); st.Replaced != 1 || st.Calls != 1 {
 		t.Errorf("headers: %+v", st)
 	}

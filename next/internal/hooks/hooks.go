@@ -265,11 +265,12 @@ func (h *Hook) takes(format string) bool {
 	return len(h.decl.Formats) == 0 || slices.Contains(h.decl.Formats, format)
 }
 
-func formatOf(ctx context.Context) string {
-	if in := contrib.InfoOf(ctx); in != nil {
-		return in.Format
+func (p *Package) forClient(ctx context.Context, phase string, modes ...string) []*Hook {
+	in := contrib.InfoOf(ctx)
+	if in == nil {
+		return nil
 	}
-	return ""
+	return slices.DeleteFunc(p.of(phase, modes...), func(h *Hook) bool { return !h.takes(in.Format) })
 }
 
 func (p *Package) Steps() contrib.Steps {
@@ -577,10 +578,7 @@ type requestStep struct{ p *Package }
 func (s requestStep) Request(ctx context.Context, r *contrib.Request) *llm.Error {
 	p := s.p
 	fields := fieldSet{req: r.LLM}
-	for _, h := range p.of(protocol.HookPhaseRequest, protocol.HookGate, protocol.HookObserve) {
-		if !h.takes(r.Format) {
-			continue
-		}
+	for _, h := range p.forClient(ctx, protocol.HookPhaseRequest, protocol.HookGate, protocol.HookObserve) {
 		call := protocol.HookCall{Request: Meta(ctx), Fields: fields.get(h.decl.Fields)}
 		if h.decl.Mode == protocol.HookObserve {
 			p.observe(ctx, h, call)
@@ -605,11 +603,7 @@ type attemptStep struct{ p *Package }
 func (s attemptStep) Attempt(ctx context.Context, a *contrib.Attempt) *llm.Error {
 	p := s.p
 	fields := fieldSet{req: a.LLM}
-	format := formatOf(ctx)
-	for _, h := range p.of(protocol.HookPhaseAttempt, protocol.HookObserve, protocol.HookTransform, protocol.HookGate) {
-		if !h.takes(format) {
-			continue
-		}
+	for _, h := range p.forClient(ctx, protocol.HookPhaseAttempt, protocol.HookObserve, protocol.HookTransform, protocol.HookGate) {
 		call := protocol.HookCall{Request: Meta(ctx), Account: &protocol.HookAccount{ID: a.Public, Provider: a.Extension, Model: a.Model}, Fields: fields.get(h.decl.Fields)}
 		if h.decl.Mode == protocol.HookObserve {
 			p.observe(ctx, h, call)
@@ -645,11 +639,7 @@ type replyStep struct{ p *Package }
 func (s replyStep) Reply(ctx context.Context, _ *contrib.Reply) func(llm.Event) {
 	p := s.p
 	var taps []*tap
-	format := formatOf(ctx)
-	for _, h := range p.of(protocol.HookPhaseReply, protocol.HookObserve) {
-		if !h.takes(format) {
-			continue
-		}
+	for _, h := range p.forClient(ctx, protocol.HookPhaseReply, protocol.HookObserve) {
 		taps = append(taps, &tap{p: p, h: h, ctx: context.WithoutCancel(ctx), req: Meta(ctx)})
 	}
 	return func(ev llm.Event) {
