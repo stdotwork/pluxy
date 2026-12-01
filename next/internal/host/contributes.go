@@ -213,7 +213,7 @@ func (m *Manifest) RuleSet() (*rules.Set, error) {
 
 func (m *Manifest) Kinds() []string {
 	var kinds []string
-	if m.Runs() && len(m.contributes.Hooks) == 0 && len(m.contributes.Events) == 0 && len(m.contributes.Pieces) == 0 {
+	if m.Runs() && len(m.contributes.Hooks) == 0 && len(m.contributes.Events) == 0 && !m.programPieces() {
 		kind := KindProvider
 		if m.ManifestVersion < 2 {
 			kind = cmp.Or(m.Kind, KindProvider)
@@ -236,6 +236,10 @@ func (m *Manifest) Kinds() []string {
 		kinds = append(kinds, KindPiece)
 	}
 	return kinds
+}
+
+func (m *Manifest) programPieces() bool {
+	return slices.ContainsFunc(m.contributes.Pieces, func(d uipiece.Decl) bool { return d.From() == uipiece.SourceProgram })
 }
 
 func (m *Manifest) Resident() bool {

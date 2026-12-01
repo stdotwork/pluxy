@@ -2077,7 +2077,7 @@ themes give tones their colours, and data never carries colours.
 
 | Shape | Fields |
 | --- | --- |
-| `stat` | One number: `value` (a number, 0 when left out), `label` (required, at most 80 characters), and optionally `unit` (at most 16), `delta` (a number, the change to show beside the value) and `tone`. |
+| `stat` | One number: `value` (a number, required), `label` (required, at most 80 characters), and optionally `unit` (at most 16), `delta` (a number, the change to show beside the value) and `tone`. |
 | `meters` | `items`: at most 200 bars that fill toward a limit, with the fields of a quota window. Each has `label` (required, at most 80 characters), and `used_percent` (0 to 100) or `used` (0 or more) with `limit` (above 0); `unit` (at most 16), `resets_at` (when it empties, in Unix seconds) and `tone` are optional. |
 | `list` | `items`: at most 200 entries, each with `title` (required, at most 80 characters), `detail` (at most 300), `badge` (at most 32), `tone` and `href`, a place in pluxy's UI starting with `#/`, at most 512 bytes with no spaces. |
 | `chart` | `kind` (`line`, `bar` or `area`), `unit` (at most 16 characters), and `series`: 1 to 4, each with `label` (required, at most 80) and `points`, at most 500 pairs `[t, v]` with `t` in whole Unix seconds and `v` a number. |

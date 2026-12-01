@@ -114,6 +114,15 @@ type piecesSetup struct {
 
 func startPieces(t *testing.T, s piecesSetup) (*Managed, string) {
 	t.Helper()
+	g, dir, err := preparePieces(t, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g, dir
+}
+
+func preparePieces(t *testing.T, s piecesSetup) (*Managed, string, error) {
+	t.Helper()
 	dir := t.TempDir()
 	self, err := os.Executable()
 	if err != nil {
@@ -148,11 +157,11 @@ func startPieces(t *testing.T, s piecesSetup) (*Managed, string) {
 			return Settings{Values: json.RawMessage(`{}`), Secrets: []string{listenSecret}}, nil
 		}})
 	if err != nil {
-		t.Fatal(err)
+		return nil, dir, err
 	}
 	g.logf = t.Logf
 	t.Cleanup(g.Stop)
-	return g, dir
+	return g, dir, nil
 }
 
 func askedPieces(dir string) []string {
@@ -298,13 +307,18 @@ func TestUIDataStartsAStoppedProgramAndKeepsItWhileItWaits(t *testing.T) {
 	}
 }
 
-func TestUIDataNeedsAProgramOfMinor43WithAttach(t *testing.T) {
+func TestAProgramThatCannotServeItsPiecesIsRefusedAtItsCheck(t *testing.T) {
 	for _, mode := range []string{"pieces-old", "pieces-noattach"} {
 		t.Run(mode, func(t *testing.T) {
-			g, dir := startPieces(t, piecesSetup{mode: mode})
-			_, e := uiData(g, "stat", protocol.PieceParams{})
-			if e == nil || e.Code != llm.CodeUnsupported || !strings.Contains(e.Message, "does not serve piece data") || !strings.Contains(e.Message, "0.43") {
-				t.Fatalf("%s: %+v; want unsupported saying the program needs protocol 0.43", mode, e)
+			g, dir, err := preparePieces(t, piecesSetup{mode: mode})
+			if err == nil {
+				g.Stop()
+				t.Fatal("the package was accepted with a program that cannot serve its pieces")
+			}
+			for _, want := range []string{"hosttest/" + mode, "declares pieces whose data its program gives", `"attach"`, "protocol_minor 43"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("the error %q lacks %q", err, want)
+				}
 			}
 			if asked := askedPieces(dir); len(asked) != 0 {
 				t.Errorf("the program was asked for %v", asked)
