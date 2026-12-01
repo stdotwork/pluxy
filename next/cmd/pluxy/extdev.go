@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"maps"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -303,7 +304,13 @@ func (d *devLoop) remove() {
 			}
 			return
 		}
-		if _, err := x.client.Call(ctx, http.MethodDelete, management.PackagePath(d.id), nil, nil, nil); err != nil {
+		_, err := x.client.Call(ctx, http.MethodDelete, management.PackagePath(d.id), url.Values{"trial": {"true"}}, nil, nil)
+		var ae *management.APIError
+		if errors.As(err, &ae) && ae.Status == http.StatusConflict {
+			x.eprintf("pluxy: %s was kept, so it stays installed\n", x.errCell(d.id))
+			return
+		}
+		if err != nil {
 			x.eprintf("pluxy: %s was not removed: %v\n", x.errCell(d.id), err)
 			return
 		}
