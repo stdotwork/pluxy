@@ -12,6 +12,7 @@ type liveRedactor struct {
 	held *held
 	rev  uint64
 	late atomic.Pointer[lateRedactor]
+	all  bool
 }
 
 type lateRedactor struct {
@@ -21,6 +22,12 @@ type lateRedactor struct {
 
 func (e *Extension) live(base *protocol.Redactor, rev uint64) *liveRedactor {
 	return &liveRedactor{base: base, held: &e.held, rev: rev}
+}
+
+func (e *Extension) liveHeld() *liveRedactor {
+	rev := e.held.gen.Load()
+	base, _ := e.held.redactor()
+	return &liveRedactor{base: base, held: &e.held, rev: rev, all: true}
 }
 
 func (l *liveRedactor) plain() *protocol.Redactor {
@@ -33,6 +40,9 @@ func (l *liveRedactor) plain() *protocol.Redactor {
 func (l *liveRedactor) later() *protocol.Redactor {
 	if l == nil || l.held == nil {
 		return nil
+	}
+	if l.all {
+		return l.laterHeld()
 	}
 	cur := l.held.pkgRev.Load()
 	if cur == l.rev {
@@ -101,4 +111,17 @@ func (b *liveBody) Flush() string {
 		rest = st.Write(rest) + st.Flush()
 	}
 	return rest
+}
+
+func (l *liveRedactor) laterHeld() *protocol.Redactor {
+	cur := l.held.gen.Load()
+	if cur == l.rev {
+		return nil
+	}
+	if p := l.late.Load(); p != nil && p.rev >= cur {
+		return p.r
+	}
+	r, _ := l.held.redactor()
+	l.late.Store(&lateRedactor{rev: cur, r: r})
+	return r
 }

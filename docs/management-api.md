@@ -78,8 +78,8 @@ keys block all of them.
   | 403 | `remote_disabled` | The call came from another machine while `management_allow_remote` is off |
   | 403 | `local_only` | A package source that core reads on its own machine (a folder, a path or a git URL) came from another machine |
   | 403 | `blocked` | Too many wrong keys came from the caller's address; `Retry-After` says for how long |
-  | 404 | `not_found` | No such account, package, chain, key, log, theme, login or request |
-  | 409 | `conflict` | The thing changed since it was read, or the change would leave core unusable (the last client key) |
+  | 404 | `not_found` | No such account, package, chain, key, log, theme, login, request or command |
+  | 409 | `conflict` | The thing changed since it was read, or the change would leave core unusable (the last client key), or a command's name is declared by several packages |
   | 409 | `logging_off` | `GET /logs` or `DELETE /logs` while logging to file is off |
   | 413 | `invalid_request` | The body is larger than core reads |
   | 413 | `log_too_large` | A log file is larger than 2 MiB and `format=json` was asked for |
@@ -87,9 +87,11 @@ keys block all of them.
   | 422 | `invalid_request` | An account test names no model, and the account lists none |
   | 422 | `refused` | Core checked the change and will not apply it; `message` says why; nothing was changed |
   | 422 | `unsupported` | The extension that would answer does not take that account call |
+  | 429 | `rate_limit` | A package already runs 8 commands |
   | 500 | `internal` | Core could not finish the call, because of its own error rather than the request's |
   | 502 | `fetch_failed` | A package registry or archive could not be fetched |
   | 502 | `account_closed`, `auth`, `cancelled`, `extension_crashed`, `extension_protocol`, `extension_timeout`, `extension_unavailable`, `internal`, `invalid_request`, `not_found`, `permission`, `quota`, `rate_limit`, `unavailable`, `unsupported`, `upstream` | An account call ended on an extension's or a provider's error, with that error's code; `POST /vertex/import` turns an `auth`, `invalid_request` or `internal` error into its own 400 or 500 instead |
+  | 503 | `unavailable` | The program of the package that declares a command cannot start |
   | 503 | `extension_unavailable` | The extension that would answer an account's models or quota call, or an account test that must list models first, is not running |
   | 504 | `unavailable` | The service account login in `POST /vertex/import` did not finish in time |
 
@@ -1084,6 +1086,36 @@ the rest. `extension.detail` never has suggestions. Core keeps what it read from
 package is installed or removed or the registries or trusted keys change. A registry that cannot be
 read puts its error in `suggestions_error`, and the others still count; `registries_read` says how
 many were read, so 0 means no suggestion could be looked up at all.
+
+## Commands
+
+A package that declares [commands](protocol.md#commands) adds commands that run on core's machine,
+for people and for agents. A command has no input: it never waits for an answer, so what it needs
+comes in its arguments.
+
+| Call | What it does |
+| --- | --- |
+| `GET /extensions/commands` | `{"commands": [...]}`: every command of every package that is turned on, sorted by `name` and then `package`. Each has `name`, `summary`, `usage` (the arguments after the name, left out when the package gives none), `package`, `package_title` and `timeout_seconds` (the time a run may take; 600 when the manifest does not say). A package whose program did not start is listed too: a run of it is refused with 503 |
+| `POST /extensions/commands/run` | Runs a command and returns its output. The body is `{"package", "command", "args", "tty", "stream"}`. `command` is required; `package` may be left out when exactly one package that is turned on declares the command; `args` are the words after the command's name, passed on unchanged (at most 256, 16 KiB each and 64 KiB together, valid UTF-8); `tty` says the output reaches a person's terminal, which lets the command show colour and progress. Refusals before the run starts are JSON errors: 400 `invalid_request` (the body, a body that is not valid UTF-8, or arguments over those limits), 404 `not_found` (no package that is turned on declares the command; the message names it), 409 `conflict` (several packages declare it: the message lists them, and `package` names one), 429 `rate_limit` (the package already runs 8 commands) and 503 `unavailable` (the package's program cannot start, with the reason and `Retry-After` when core will try again, or core is in safe mode). With `stream` true the reply is 200 `application/x-ndjson`; otherwise it is one JSON object once the run ends. Closing the request cancels the run: the program's connection closes and its command stops |
+
+A streamed reply is one JSON object a line, each flushed as it comes. The first line is
+`{"type":"start","package","command"}`. After it come `{"type":"out","text"}` and
+`{"type":"err","text"}` for what the command writes to its standard output and standard error, in
+the order it wrote them, and the last line is either `{"type":"exit","code"}` (`code` is 0 to 255 and
+left out when 0) or `{"type":"error","error":{"code","message"}}` when the run ended without an exit:
+`extension_timeout` when it passed its `timeout_seconds` (the message names the limit),
+`extension_crashed` when the program ended without finishing the run, `extension_protocol` when it
+broke the protocol, `cancelled`, or the error the program itself gave, such as `unsupported`. A line
+is at most 1 MiB. A reply that ends without an `exit` or `error` line was cut off.
+
+A reply that is not streamed has `package`, `command`, `out` and `err` (the text of each stream, each
+kept up to 1 MiB, with `truncated` true when more was left out), and `exit_code`; or, when the run
+ended without an exit, `failed` with the `code` and `message` an `error` line has.
+
+Core removes the secrets it gave the package's program (its accounts' credentials and the
+package's write-only settings) from the output, also when one is cut between two lines. Core's log
+has one line for each run with the package, the command, the number of arguments (never their values),
+the exit code or failure and the time it took.
 
 ## Themes
 

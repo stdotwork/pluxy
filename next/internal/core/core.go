@@ -75,6 +75,7 @@ type snapshot struct {
 	hooks    []packageHooks
 	pieces   []packagePieces
 	routers  []packageRouters
+	commands []packageCommands
 }
 
 type packageHooks struct {
@@ -122,6 +123,8 @@ type Core struct {
 	ignition *ignite.Planner
 
 	routing *routing
+
+	commandSlots commandSlots
 
 	usage        *usage.Store
 	logs         *logfile.Files
@@ -588,6 +591,9 @@ func (c *Core) prepare(rev uint64, b []byte, prev *snapshot, pkgs packages.State
 				if pkg := stoppedRouters(id, spec.manifest, err); pkg != nil {
 					next.routers = append(next.routers, packageRouters{pkg: pkg})
 				}
+				if pkg, ok := stoppedCommands(id, spec.manifest, err); ok {
+					next.commands = append(next.commands, pkg)
+				}
 			default:
 				c.discard(next, prev)
 				return nil, err
@@ -683,6 +689,7 @@ func (c *Core) prepare(rev uint64, b []byte, prev *snapshot, pkgs packages.State
 		c.discard(next, prev)
 		return nil, err
 	}
+	c.prepareCommands(next)
 	router.UseRouters(routerSet(cfg.Routing.Strategy, next.routers))
 	router.UseRunning(func(ext string) bool {
 		g := next.exts[ext]

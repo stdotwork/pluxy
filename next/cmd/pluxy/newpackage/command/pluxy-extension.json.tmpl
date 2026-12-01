@@ -1,0 +1,18 @@
+{
+  "manifest_version": 2,
+  "id": {{json .ID}},
+  "version": "0.1.0",
+  "title": {{json .Title}},
+  "summary": {{json (printf "Adds the command %s, which prints a greeting." .Command)}},
+  "protocol": [{{.Protocol}}],
+  "programs": {{.Programs}},
+  "contributes": {
+    "commands": [
+      {
+        "name": {{json .Command}},
+        "summary": "Prints a greeting.",
+        "usage": "[--json] [name...]"
+      }
+    ]
+  }
+}

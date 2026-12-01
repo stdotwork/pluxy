@@ -1,0 +1,73 @@
+@layer kit {
+  .b-dialog:has(.command-run) {
+    width: min(720px, calc(100vw - 32px));
+  }
+
+  .command-run {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--s) * 3);
+    min-width: 0;
+  }
+
+  .command-run-field {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--s) * 1.5);
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+  }
+
+  .command-run-output {
+    box-sizing: border-box;
+    max-height: min(320px, 40vh);
+    min-height: calc(var(--s) * 12);
+    margin: 0;
+    padding: calc(var(--s) * 2) calc(var(--s) * 3);
+    overflow: auto;
+    border: var(--px-shape-border) solid var(--px-color-border);
+    border-radius: var(--px-shape-radius);
+    background: var(--px-color-surface-raised);
+    color: var(--px-color-text);
+    font-family: var(--px-font-mono);
+    font-size: var(--px-font-size-mono);
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .command-run-line[data-stream="err"] {
+    display: inline-block;
+    width: 100%;
+    margin-inline-start: calc(var(--s) * -2);
+    padding-inline-start: calc(var(--s) * 1.5);
+    border-inline-start: 2px solid var(--px-tone-bad-text);
+    color: var(--px-tone-bad-text);
+  }
+
+  .command-run-note,
+  .command-run-state {
+    margin: 0;
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+  }
+
+  .command-run-note {
+    display: block;
+  }
+
+  .command-run-problem,
+  .command-run-state[data-state="failed"] {
+    margin: 0;
+    color: var(--px-tone-bad-text);
+  }
+
+  .command-run-state[data-state="exit"],
+  .command-run-state[data-state="stopped"] {
+    color: var(--px-color-text);
+  }
+
+  .command-run-state:empty {
+    display: none;
+  }
+}

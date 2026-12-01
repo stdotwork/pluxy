@@ -105,6 +105,42 @@ type escapeWriter struct {
 	w                io.Writer
 	hold             []byte
 	escapeWhitespace bool
+	live             bool
+}
+
+const maxCSIParams = 32
+
+type csiMatch int
+
+const (
+	csiNo csiMatch = iota
+	csiPartial
+	csiKept
+)
+
+func csiAt(b []byte) (int, csiMatch) {
+	if len(b) < 2 {
+		return 0, csiPartial
+	}
+	if b[1] != '[' {
+		return 0, csiNo
+	}
+	semicolon := false
+	for i := 2; i < len(b) && i < 2+maxCSIParams+1; i++ {
+		switch c := b[i]; {
+		case c >= '0' && c <= '9':
+		case c == ';':
+			semicolon = true
+		case c == 'm' || (c == 'K' && !semicolon):
+			return i + 1, csiKept
+		default:
+			return 0, csiNo
+		}
+	}
+	if len(b) <= 2+maxCSIParams {
+		return 0, csiPartial
+	}
+	return 0, csiNo
 }
 
 // With the vertical tab and form feed escapeWriter always escapes, that covers every byte
@@ -124,9 +160,22 @@ func (e *escapeWriter) Write(p []byte) (int, error) {
 	for i := 0; i < len(data); {
 		b := data[i]
 		switch {
-		case (!e.escapeWhitespace && (b == '\n' || b == '\t')) || (b >= 0x20 && b < 0x7f):
+		case (!e.escapeWhitespace && (b == '\n' || b == '\t' || (e.live && b == '\r'))) || (b >= 0x20 && b < 0x7f):
 			out.WriteByte(b)
 			i++
+		case e.live && b == 0x1b:
+			n, m := csiAt(data[i:])
+			switch m {
+			case csiKept:
+				out.Write(data[i : i+n])
+				i += n
+			case csiPartial:
+				e.hold = append([]byte(nil), data[i:]...)
+				i = len(data)
+			default:
+				out.WriteString(`\x1b`)
+				i++
+			}
 		case b < utf8.RuneSelf:
 			fmt.Fprintf(&out, `\x%02x`, b)
 			i++
@@ -158,6 +207,11 @@ func (e *escapeWriter) Write(p []byte) (int, error) {
 
 func (e *escapeWriter) flush() error {
 	var out strings.Builder
+	if e.live && len(e.hold) > 0 && e.hold[0] == 0x1b {
+		out.WriteString(`\x1b`)
+		out.Write(e.hold[1:])
+		e.hold = nil
+	}
 	for _, b := range e.hold {
 		fmt.Fprintf(&out, `\x%02x`, b)
 	}
