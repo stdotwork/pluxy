@@ -22,14 +22,22 @@ import (
 )
 
 func (c *Core) loadPackages() (packages.State, error) {
-	if err := packages.ClearStaging(c.pkgDir); err != nil {
+	st, _, err := packages.LoadState(c.pkgDir)
+	if err != nil {
 		return nil, err
 	}
 	if err := packages.ClearTrials(c.pkgDir); err != nil {
 		return nil, err
 	}
-	st, _, err := packages.LoadState(c.pkgDir)
-	return st, err
+	repairs, kept, err := packages.ReplayStaging(c.pkgDir, st)
+	for _, r := range repairs {
+		log.Print(r)
+	}
+	if err != nil {
+		log.Printf("error: %v; the staging folder %s is kept", err, filepath.Join(c.pkgDir, ".staging"))
+		return st, nil
+	}
+	return st, packages.ClearStaging(c.pkgDir, kept...)
 }
 
 func (c *Core) installer(cfg *server.Config) *packages.Installer {
@@ -72,6 +80,12 @@ func (c *Core) view(s *snapshot, p packages.Installed) PackageView {
 	v.Tier = p.Trust()
 	v.URL = packages.RedactURL(p.URL)
 	v.Source = p.From().Redacted()
+	if p.Previous != nil {
+		prev := *p.Previous
+		prev.URL, prev.Source = packages.RedactURL(prev.URL), prev.Source.Redacted()
+		v.Previous = &prev
+	}
+	v.Update = c.offered(p)
 	if d, ok := c.describe(p); ok {
 		v.Title, v.Summary, v.Kinds, v.Contributions = d.Title, d.Summary, d.Kinds, d.Contributions
 	}
@@ -125,6 +139,28 @@ func (c *Core) packageView(id string) (PackageView, bool) {
 	return c.view(s, p), true
 }
 
+func (c *Core) revokeSeen(in *packages.Installer) (apply func()) {
+	type read struct {
+		from packages.Source
+		ix   *packages.Index
+	}
+	var reads []read
+	in.Seen = func(from packages.Source, ix *packages.Index) { reads = append(reads, read{from, ix}) }
+	return func() {
+		for _, r := range reads {
+			c.revokeLocked(r.from, r.ix)
+		}
+	}
+}
+
+func (c *Core) fetch(ctx context.Context, req packages.Request) (*packages.Staged, error) {
+	in := c.installer(c.Config())
+	revoke := c.revokeSeen(in)
+	staged, err := in.Fetch(ctx, req)
+	revoke()
+	return staged, err
+}
+
 func (c *Core) Install(ctx context.Context, req InstallRequest) (PackageView, error) {
 	src, err := manage.InstallSource(req)
 	if err != nil {
@@ -132,17 +168,7 @@ func (c *Core) Install(ctx context.Context, req InstallRequest) (PackageView, er
 	}
 	c.pkgOps.Lock()
 	defer c.pkgOps.Unlock()
-	in := c.installer(c.Config())
-	type read struct {
-		from packages.Source
-		ix   *packages.Index
-	}
-	var reads []read
-	in.Seen = func(from packages.Source, ix *packages.Index) { reads = append(reads, read{from, ix}) }
-	staged, err := in.Fetch(ctx, packages.Request{Source: src, Version: req.Version, AllowUnverified: req.AllowUnverified, ExpectSHA256: req.ExpectSHA256, Trial: req.Trial})
-	for _, r := range reads {
-		c.revokeLocked(r.from, r.ix)
-	}
+	staged, err := c.fetch(ctx, packages.Request{Source: src, Version: req.Version, AllowUnverified: req.AllowUnverified, ExpectSHA256: req.ExpectSHA256, Trial: req.Trial})
 	if err != nil {
 		return PackageView{}, err
 	}
@@ -208,11 +234,20 @@ func (c *Core) commit(staged *packages.Staged, req InstallRequest) (PackageView,
 			return v, nil
 		}
 	}
+	defer c.claim(staged.Installed)()
 	p, err := staged.Commit()
 	if err != nil {
 		return PackageView{}, err
 	}
 	p.Enabled = req.Enable || (had && old.Enabled)
+	var before *packages.Previous
+	if had {
+		p.Pinned = old.Pinned
+		p.Previous, before = old.AsPrevious(), old.Previous
+		if old.Version == p.Version || p.Trial || old.Trial {
+			p.Previous, before = old.Previous, nil
+		}
+	}
 	strict := map[string]bool{id: p.Enabled}
 	c.reloading.Lock()
 	err = c.transact(true, "installing "+id+" "+p.Version, func(st packages.State) { st[id] = p }, strict, nil)
@@ -238,7 +273,10 @@ func (c *Core) commit(staged *packages.Staged, req InstallRequest) (PackageView,
 		v, _ := c.packageView(id)
 		return v, fmt.Errorf("%w: %s %s is installed but did not start, so it stays disabled: %v", manage.ErrNotStarted, id, p.Version, err)
 	}
-	if had && old.Dir(c.pkgDir) != p.Dir(c.pkgDir) {
+	if before != nil && before.Version != p.Version {
+		c.retire(before.Restore(id))
+	}
+	if had && (p.Trial || old.Trial) && old.Dir(c.pkgDir) != p.Dir(c.pkgDir) {
 		c.retire(old)
 	}
 	if p.Trial {
@@ -265,6 +303,7 @@ func (c *Core) Keep(id string) (PackageView, error) {
 	if err != nil {
 		return PackageView{}, err
 	}
+	defer c.claim(staged.Installed)()
 	p, err := staged.Commit()
 	if err != nil {
 		return PackageView{}, err
@@ -334,6 +373,9 @@ func (c *Core) RemovePackage(id string, onlyTrial bool) error {
 		return fmt.Errorf("%w: %v", manage.ErrNotStarted, err)
 	}
 	c.retire(p)
+	if p.Previous != nil {
+		c.retire(p.Previous.Restore(id))
+	}
 	log.Printf("package %s %s removed", id, p.Version)
 	return nil
 }
@@ -345,16 +387,32 @@ func (c *Core) retire(p packages.Installed) {
 	c.sweep()
 }
 
+func (c *Core) claim(p packages.Installed) (release func()) {
+	dir := p.Dir(c.pkgDir)
+	c.mu.Lock()
+	if c.installing == nil {
+		c.installing = map[string]bool{}
+	}
+	c.installing[dir] = true
+	c.mu.Unlock()
+	return func() {
+		c.mu.Lock()
+		delete(c.installing, dir)
+		c.mu.Unlock()
+		c.sweep()
+	}
+}
+
 func (c *Core) sweep() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s := c.cur.Load()
 	keep := c.retired[:0]
 	for _, p := range c.retired {
-		if cur, ok := s.pkgs[p.ID]; ok && cur.Dir(c.pkgDir) == p.Dir(c.pkgDir) {
+		if cur, ok := s.pkgs[p.ID]; ok && (cur.Dir(c.pkgDir) == p.Dir(c.pkgDir) || cur.Previous != nil && cur.Previous.Restore(p.ID).Dir(c.pkgDir) == p.Dir(c.pkgDir)) {
 			continue
 		}
-		if c.inUseLocked(p.Dir(c.pkgDir)) {
+		if c.installing[p.Dir(c.pkgDir)] || c.inUseLocked(p.Dir(c.pkgDir)) {
 			keep = append(keep, p)
 			continue
 		}

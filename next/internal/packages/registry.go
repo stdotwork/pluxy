@@ -250,35 +250,37 @@ func (ix *Index) Revocation(id, version string) (string, bool) {
 	return "", false
 }
 
+func artifactFor(r Release, platform string) (Artifact, string, bool) {
+	if a, ok := r.Artifacts[platform]; ok {
+		return a, platform, true
+	}
+	a, ok := r.Artifacts[AnyPlatform]
+	return a, AnyPlatform, ok
+}
+
+func (ix *Index) fits(id string, p Package, r Release, protocols []int, platform, core string) error {
+	if reason, ok := ix.Revocation(id, r.Version); ok {
+		return fmt.Errorf("%w: %s %s is revoked: %s", ErrRefused, id, r.Version, reason)
+	}
+	if need := r.NeedsCore(); !host.CoreSatisfies(core, need) {
+		return fmt.Errorf("%w: %s %s needs core %s or later; this core is %s", ErrRefused, id, r.Version, need, core)
+	}
+	switch {
+	case len(r.Protocol) == 0 && !p.dataOnly():
+		return fmt.Errorf("%w: app-only package: install it in the desktop app (release has no provider protocol)", ErrRefused)
+	case len(r.Protocol) > 0 && !slices.ContainsFunc(r.Protocol, func(v int) bool { return slices.Contains(protocols, v) }):
+		return fmt.Errorf("%w: %s %s speaks protocol %v; this core speaks %v", ErrRefused, id, r.Version, r.Protocol, protocols)
+	}
+	if _, _, ok := artifactFor(r, platform); !ok {
+		return fmt.Errorf("%w: %s %s has no archive for %s", ErrRefused, id, r.Version, platform)
+	}
+	return nil
+}
+
 func (ix *Index) pick(id, version string, protocols []int, platform, core string) (Release, Artifact, string, error) {
 	p, ok := ix.Packages[id]
 	if !ok {
 		return Release{}, Artifact{}, "", fmt.Errorf("%w: no package %s", ErrNotFound, id)
-	}
-	artifact := func(r Release) (Artifact, string, bool) {
-		if a, ok := r.Artifacts[platform]; ok {
-			return a, platform, true
-		}
-		a, ok := r.Artifacts[AnyPlatform]
-		return a, AnyPlatform, ok
-	}
-	fits := func(r Release) error {
-		if reason, ok := ix.Revocation(id, r.Version); ok {
-			return fmt.Errorf("%w: %s %s is revoked: %s", ErrRefused, id, r.Version, reason)
-		}
-		if need := r.NeedsCore(); !host.CoreSatisfies(core, need) {
-			return fmt.Errorf("%w: %s %s needs core %s or later; this core is %s", ErrRefused, id, r.Version, need, core)
-		}
-		switch {
-		case len(r.Protocol) == 0 && !p.dataOnly():
-			return fmt.Errorf("%w: app-only package: install it in the desktop app (release has no provider protocol)", ErrRefused)
-		case len(r.Protocol) > 0 && !slices.ContainsFunc(r.Protocol, func(v int) bool { return slices.Contains(protocols, v) }):
-			return fmt.Errorf("%w: %s %s speaks protocol %v; this core speaks %v", ErrRefused, id, r.Version, r.Protocol, protocols)
-		}
-		if _, _, ok := artifact(r); !ok {
-			return fmt.Errorf("%w: %s %s has no archive for %s", ErrRefused, id, r.Version, platform)
-		}
-		return nil
 	}
 	if version != "" {
 		i := slices.IndexFunc(p.Releases, func(r Release) bool { return r.Version == version })
@@ -286,17 +288,17 @@ func (ix *Index) pick(id, version string, protocols []int, platform, core string
 			return Release{}, Artifact{}, "", fmt.Errorf("%w: no release %s of %s", ErrNotFound, version, id)
 		}
 		r := p.Releases[i]
-		if err := fits(r); err != nil {
+		if err := ix.fits(id, p, r, protocols, platform, core); err != nil {
 			return Release{}, Artifact{}, "", err
 		}
-		a, key, _ := artifact(r)
+		a, key, _ := artifactFor(r, platform)
 		return r, a, key, nil
 	}
 	var first error
 	for _, r := range p.Releases {
-		err := fits(r)
+		err := ix.fits(id, p, r, protocols, platform, core)
 		if err == nil {
-			a, key, _ := artifact(r)
+			a, key, _ := artifactFor(r, platform)
 			return r, a, key, nil
 		}
 		if first == nil {
