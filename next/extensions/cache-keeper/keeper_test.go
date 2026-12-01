@@ -194,7 +194,10 @@ func TestRequestsThatAreNotKept(t *testing.T) {
 		"1h only in text": {tr: with(func(tr *turn) {
 			tr.body = strings.Replace(chatBodyWith(`\"ttl\":\"1h\"`), `"ttl":"1h"`, `"ttl":"5m"`, 1)
 		})},
-		"no max_tokens":    {tr: with(func(tr *turn) { tr.body = strings.Replace(tr.body, `"max_tokens":32000,`, "", 1) })},
+		"no max_tokens": {tr: with(func(tr *turn) { tr.body = strings.Replace(tr.body, `"max_tokens":32000,`, "", 1) })},
+		"a thinking budget": {tr: with(func(tr *turn) {
+			tr.body = strings.Replace(tr.body, `"stream":true,`, `"stream":true,"thinking":{"type":"enabled","budget_tokens":16000},`, 1)
+		})},
 		"a subagent":       {tr: with(func(tr *turn) { tr.headers["x-claude-code-agent-id"] = "agent-7" })},
 		"a child agent":    {tr: with(func(tr *turn) { tr.headers["x-claude-code-parent-agent-id"] = "agent-1" })},
 		"a background run": {tr: with(func(tr *turn) { tr.headers["x-app"] = "CLI-BG" })},

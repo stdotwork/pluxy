@@ -39,8 +39,11 @@ type chatBody struct {
 	Model      string          `json:"model"`
 	MaxTokens  json.RawMessage `json:"max_tokens"`
 	TaskBudget json.RawMessage `json:"task_budget"`
-	System     json.RawMessage `json:"system"`
-	Messages   []struct {
+	Thinking   struct {
+		BudgetTokens json.RawMessage `json:"budget_tokens"`
+	} `json:"thinking"`
+	System   json.RawMessage `json:"system"`
+	Messages []struct {
 		Role    string          `json:"role"`
 		Content json.RawMessage `json:"content"`
 	} `json:"messages"`
@@ -53,7 +56,7 @@ func captured(req protocol.HookRequest, raw json.RawMessage) (attempt, bool) {
 		return attempt{}, false
 	}
 	var b chatBody
-	if err := json.Unmarshal(n.Body, &b); err != nil || !present(b.MaxTokens) || !asksHourCache(n.Body) || subagent(req.Headers, b) {
+	if err := json.Unmarshal(n.Body, &b); err != nil || !present(b.MaxTokens) || present(b.Thinking.BudgetTokens) || !asksHourCache(n.Body) || subagent(req.Headers, b) {
 		return attempt{}, false
 	}
 	replay, err := replayBody(n.Body)
