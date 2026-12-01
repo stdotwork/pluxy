@@ -106,9 +106,7 @@ func (e *Extension) StartCommand(ctx context.Context, run protocol.CommandRun, l
 	if run.Args == nil {
 		run.Args = []string{}
 	}
-	rev := e.held.pkgRev.Load()
-	base, _ := e.held.redactor()
-	redact := e.live(base, rev)
+	redact := e.liveHeld()
 	over := &commandOverLimit{name: run.Name, limit: limit}
 	ctx, cancel := context.WithTimeoutCause(ctx, limit, over)
 	conn, lerr := e.dial(ctx)

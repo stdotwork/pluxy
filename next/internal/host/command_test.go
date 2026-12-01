@@ -61,6 +61,22 @@ func commandsFake(mode string) {
 				return nil
 			},
 			"fail": func(_ context.Context, c *sdk.Command) error { return fmt.Errorf("it broke with %s", commandSecret) },
+			"late": func(ctx context.Context, c *sdk.Command) error {
+				marker("late-started")
+				for {
+					if _, err := os.Stat("go"); err == nil {
+						break
+					}
+					select {
+					case <-ctx.Done():
+						return ctx.Err()
+					case <-time.After(10 * time.Millisecond):
+					}
+				}
+				_, _ = io.WriteString(c.Stdout, "out "+commandSecret+"\n")
+				_, _ = io.WriteString(c.Stderr, "err "+commandSecret+"\n")
+				return fmt.Errorf("failed with %s", commandSecret)
+			},
 		}
 		if mode == "commands-missing-name" {
 			cmds = map[string]sdk.CommandHandler{"echo": cmds["echo"]}
@@ -148,6 +164,7 @@ func commandsPackage(t *testing.T, mode string, decls ...map[string]any) string 
 			{"name": "slow", "summary": "Waits past its limit.", "timeout_seconds": 1},
 			{"name": "secret", "summary": "Prints a secret in two pieces."},
 			{"name": "fail", "summary": "Fails with a message."},
+			{"name": "late", "summary": "Prints a secret core hands over after the run started."},
 		}
 	}
 	b, _ := json.Marshal(map[string]any{
@@ -265,6 +282,31 @@ func TestCommandOutputIsScrubbedOfHeldSecretsAcrossFrames(t *testing.T) {
 	res = runCommand(t, ext, "fail")
 	if !res.exit || res.code != 1 || strings.Contains(res.err, commandSecret) || !strings.Contains(res.err, "fail: it broke with ") {
 		t.Errorf("result %+v, want the secret removed from the message", res)
+	}
+}
+
+func TestASecretHandedToTheProgramDuringARunIsScrubbedFromItsOutput(t *testing.T) {
+	ext, dir := startCommands(t, "commands-sdk")
+	s, lerr := ext.Command(context.Background(), protocol.CommandRun{Name: "late"})
+	if lerr != nil {
+		t.Fatal(lerr)
+	}
+	poll(t, "the command to start", func() bool { _, err := os.Stat(filepath.Join(dir, "late-started")); return err == nil })
+	ext.held.add("acct-new", secretsCredential([]string{commandSecret}))
+	if err := os.WriteFile(filepath.Join(dir, "go"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res := collect(t, s)
+	if !res.exit || res.code != 1 {
+		t.Fatalf("result %+v, want exit 1", res)
+	}
+	for _, got := range []string{res.out, res.err} {
+		if strings.Contains(got, commandSecret) {
+			t.Errorf("output %q holds the secret core handed over during the run", got)
+		}
+	}
+	if !strings.HasPrefix(res.out, "out ") || !strings.Contains(res.err, "late: failed with ") {
+		t.Errorf("stdout %q, stderr %q: want the text around the secret kept", res.out, res.err)
 	}
 }
 
@@ -389,7 +431,7 @@ func TestStartRefusesAProgramThatDeclaresCommandsButDoesNotRunThem(t *testing.T)
 	for _, tc := range []struct{ mode, want string }{
 		{"commands-no-op", fmt.Sprintf(`does not run them: its describe must list "command" and report protocol_minor %d`, protocol.CommandMinor)},
 		{"commands-describe-minor-below", fmt.Sprintf("protocol_minor %d", protocol.CommandMinor)},
-		{"commands-missing-name", "declares the commands exit, wait, slow, secret, fail, but its program does not list them"},
+		{"commands-missing-name", "declares the commands exit, wait, slow, secret, fail, late, but its program does not list them"},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			dir := commandsPackage(t, tc.mode)
