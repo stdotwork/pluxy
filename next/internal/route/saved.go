@@ -11,9 +11,11 @@ import (
 )
 
 type SavedBan struct {
-	Account string    `json:"account"`
-	Why     string    `json:"why,omitempty"`
-	At      time.Time `json:"at,omitempty"`
+	Account   string     `json:"account"`
+	Why       string     `json:"why,omitempty"`
+	At        time.Time  `json:"at,omitempty"`
+	NextCheck *time.Time `json:"next_check,omitempty"`
+	Checks    int        `json:"checks,omitempty"`
 }
 
 type SavedBlock struct {
@@ -170,13 +172,18 @@ func (s *State) SavedBans() []SavedBan {
 	}
 	out := make([]SavedBan, 0, len(s.bans))
 	for id, ban := range s.bans {
-		out = append(out, SavedBan{Account: id, Why: ban.why, At: ban.at.UTC()})
+		sb := SavedBan{Account: id, Why: ban.why, At: ban.at.UTC(), Checks: ban.level}
+		if !ban.check.IsZero() && !ban.pass {
+			check := ban.check.UTC()
+			sb.NextCheck = &check
+		}
+		out = append(out, sb)
 	}
 	slices.SortFunc(out, func(x, y SavedBan) int { return strings.Compare(x.Account, y.Account) })
 	return out
 }
 
-func (s *State) LoadBans(saved []SavedBan, known func(id string) bool) {
+func (s *State) LoadBans(saved []SavedBan, now time.Time, known func(id string) bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	changed := false
@@ -188,10 +195,16 @@ func (s *State) LoadBans(saved []SavedBan, known func(id string) bool) {
 		if why == "" {
 			why = "the provider closed or suspended the account"
 		}
+		check := now
+		if sb.NextCheck != nil && sb.NextCheck.Before(now.Add(banLastCheck*s.checkEvery)) {
+			check = *sb.NextCheck
+		}
 		s.bans[sb.Account] = banState{
 			why:    why,
 			at:     sb.At,
 			reason: &llm.Error{Code: llm.CodeAccountClosed, Scope: llm.ScopeCredential, Message: why},
+			level:  max(sb.Checks, 0),
+			check:  check,
 		}
 		for k := range s.scopes {
 			if k.kind != scopeEndpoint && k.id == sb.Account {

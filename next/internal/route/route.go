@@ -372,7 +372,7 @@ func (c *call) Next() llm.Event {
 	ev := c.cur.Next()
 	if ev.Terminal() && !c.ended {
 		if ev.Type == llm.EventFinish {
-			c.r.state.success(c.at.a, c.at.model, c.seq)
+			c.r.state.success(c.at.a, c.at.model, c.seq, c.r.now())
 		} else {
 			c.r.failure(c.at.a, c.at.model, c.seq, ev.Error)
 			if u := c.usageLimit(ev.Error); u != nil {
@@ -486,7 +486,7 @@ func (c *call) attempts() llm.Event {
 		busy := false
 		for _, t := range capable {
 			a := t.a
-			if r.state.IsBanned(a.ID) {
+			if r.state.heldByBan(a.ID, now) {
 				continue
 			}
 			if rounded && limit(a) < rounds {
@@ -745,12 +745,14 @@ func (c *call) choose(cands []target, now time.Time) (chosen target, why string)
 		}
 	}
 	var best []*Account
+	models := map[*Account]string{}
 	for _, t := range cands {
 		if t.step == step && t.a.Priority == top {
 			best = append(best, t.a)
+			models[t.a] = t.model
 		}
 	}
-	a := r.picker.pick(rotationKey(c.req.LLM.Model, c.chain, step), best, r.state.activeCount, r.state.rank, now)
+	a := r.picker.pick(rotationKey(c.req.LLM.Model, c.chain, step), best, r.state.activeCount, r.state.ranker(models), now)
 	i := slices.IndexFunc(cands, func(t target) bool { return t.step == step && t.a == a })
 	return cands[i], cmp.Or(why, c.whyChosen(step, top, len(best)))
 }
@@ -848,7 +850,7 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 		r.affinity.bind(c.affinityKey(), a, t.model, r.now(), r.ttl)
 	}
 	if ev.Terminal() {
-		c.r.state.success(a, t.model, seq)
+		c.r.state.success(a, t.model, seq, r.now())
 		c.release()
 	}
 	return ev, true

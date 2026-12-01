@@ -169,7 +169,7 @@ is not used. Otherwise it takes the connection's address.
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `strategy` | string | `round-robin` | `round-robin`, `weighted`, `fill-first`, `least-active` or `soonest-reset`. |
+| `strategy` | string | `soonest-reset` | `round-robin`, `weighted`, `fill-first`, `least-active` or `soonest-reset`. See below. |
 | `max_attempts` | whole number | `0` | Most upstream attempts per request, counting the first. `0`: no fixed limit. |
 | `max_accounts` | whole number | `0` | Most distinct accounts one request tries in a round. `0`: no limit. |
 | `max_wait_ms` | whole number | `0` | Longest one request waits in total for a blocked account (with `request_retry`: before each extra round). `0`: never waits; when every account is blocked the request fails at once. |
@@ -182,8 +182,32 @@ is not used. Otherwise it takes the connection's address.
 | `explain` | bool | `true` | `false` leaves the `X-Pluxy-*` headers and the `pluxy` member of errors out of replies. The trace ID header stays. |
 | `timeouts` | object | `{"header_ms": 60000, "idle_ms": 300000, "total_ms": 600000}` | Upstream timeouts of every account: time to response headers, longest gap between body bytes, total time. `0` turns a limit off; a field left out keeps its default. With a limit off, core still ends a call on which the extension has sent nothing for the longest of the limits it waits on, an off limit counting as one hour, plus a minute ([alive frames](protocol.md#alive-frames)). Each is 0 to 30 days. An account's own `timeouts` win per field. A request that is not streamed has no `header_ms` limit unless you set one, because the upstream sends its headers only after the whole answer (it keeps `total_ms`). A limit that fires before the first reply byte (no headers, or no body byte for `idle_ms`) moves the request to another account; after the first byte it ends the reply with an error. |
 | `chains` | object | none | Fallback chains by requested model name: a list of 1 to 8 steps `{"model": "...", "provider": "pluxy/claude", "accounts": ["id"]}`; `provider` and `accounts` are optional. A step names a model, never another chain, and no two steps are equal. A step without `accounts` uses one provider's accounts of one kind, as a request without a chain does (below); name accounts in a step to use the other kind. |
-| `quota_refresh_ms` | whole number | `1800000` | How often `soonest-reset` reads every account's usage. `0`: no readings. |
+| `quota_refresh_ms` | whole number | `1800000` | How often `soonest-reset` reads each account's usage while its provider runs. `0`: no readings. |
 | `ignition` | object | off | Starts an account's next usage window right after the last one resets. See the next table. |
+
+`soonest-reset`, the default, sends a request to the account whose usage window resets soonest, so
+quota that would reset unused is spent first, and moves on as each account runs out. The window that
+counts is the longest one that applies to the requested model; a window of that model's own (such
+as a weekly limit for one model family) counts before a shared one of the same length, and an
+account whose applicable window is used up goes last. Resets in the same hour count as equal, and
+accounts with no usage reading (API keys, and providers that report none) come after those with one;
+equal accounts take turns, so a pool of API keys behaves as under `round-robin`. A config that names
+no strategy uses `soonest-reset`; name `round-robin` to take turns instead. Session affinity still
+keeps a conversation on its account.
+
+Any usage reading of an account (the one `soonest-reset` takes, the check of a block, or one the
+panel or `pluxy account quota` asks for) ends a quota block that began before the reading when the
+windows that apply to it have room, and moves the block's end to the window's reset when one is
+used up. A reading with no window for the block leaves it. A quota block shorter than the check
+interval (15 minutes) is left to run out, and so is a rate limit, except that the check of a rate
+limit longer than the interval reads usage too.
+
+An account the provider closed or suspended is checked again an hour after, then 2, 4, 8 and 16
+hours after each check that finds it still closed, and every 24 hours from then on: core reads its
+usage, or, for an account with no usage readings, lets the next request that would use it try it.
+A reading that works, or a request that succeeds, brings it back. Core reads usage only while the
+account's provider runs; once a check is due, the next request that would use the account tries
+it.
 
 Without a chain, a model is served by one provider's accounts of one kind of access, never a mix:
 accounts signed in to a subscription (`credential.kind` `oauth`), API keys (`api_key`), or a kind of
@@ -419,6 +443,10 @@ unknown keys; none of these stops core. Rules that differ from the JSON form:
   it is empty).
 - Session affinity is off unless the file has `routing.session-affinity: true`; in JSON it is on by
   default.
+- A file that names no `routing.strategy` uses pluxy's default, `soonest-reset`; `round-robin`
+  stays `round-robin`. An import (`pluxy import cpa`, or the switch from CLIProxyAPI) leaves
+  `round-robin`, CLIProxyAPI's default, out, so the imported config uses `soonest-reset`, and lists
+  the key as changed.
 - Settings only pluxy has keep their JSON names: `packages`, `extensions`, `extension`,
   `extension_pages`, `drop_policy`, `token_count_estimate`, `credentials_dir`, `cors` and
   `client_key_labels`. Provider key sections become accounts of the installed packages

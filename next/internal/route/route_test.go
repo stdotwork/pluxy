@@ -405,7 +405,7 @@ func TestStaleFailureOnlyOnScopesTheSuccessCovers(t *testing.T) {
 
 	older, _ := st.reserve(a, "m1", now)
 	newer, _ := st.reserve(a, "m2", now)
-	st.success(a, "m2", newer)
+	st.success(a, "m2", newer, time.Time{})
 	st.end(a, newer)
 	st.failure(a, "m1", older, notFound, now, 0)
 	st.end(a, older)
@@ -418,7 +418,7 @@ func TestStaleFailureOnlyOnScopesTheSuccessCovers(t *testing.T) {
 
 	older, _ = st.reserve(a, "m2", now)
 	other, _ := st.reserve(b, "m2", now)
-	st.success(b, "m2", other)
+	st.success(b, "m2", other, time.Time{})
 	st.end(b, other)
 	st.failure(a, "m2", older, down, now, 0)
 	st.end(a, older)
@@ -434,7 +434,7 @@ func TestStaleFailureMarkLifetime(t *testing.T) {
 	older, _ := st.reserve(a, "m", now)
 	for range 1000 {
 		seq, _ := st.reserve(a, "m", now)
-		st.success(a, "m", seq)
+		st.success(a, "m", seq, time.Time{})
 		st.end(a, seq)
 	}
 	if n := len(st.order); n > 2*len(st.running)+64 {
@@ -473,7 +473,7 @@ func TestOutcomesUnderRace(t *testing.T) {
 				if i%4 == 0 {
 					st.failure(a, model, seq, &llm.Error{Code: llm.CodeUpstream, Retryable: true}, now, -1)
 				} else {
-					st.success(a, model, seq)
+					st.success(a, model, seq, time.Time{})
 				}
 				st.end(a, seq)
 			}
