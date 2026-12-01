@@ -625,9 +625,7 @@ test("a second pool of API keys is shown kept aside from the subscriptions", asy
   const claude = must(rows(m.root, "setup-provider")[0]);
   expect(withPart(claude, "setup-pool")).toHaveLength(2);
   expect(claude.textContent).toContain("API key, paid per use");
-  expect(claude.textContent).toContain(
-    "Kept aside: Claude requests use your subscriptions first, never this key.",
-  );
+  expect(claude.textContent).toContain("Kept aside: Claude requests use your subscriptions, never this key.");
   expect(withPart(claude, "setup-pooled")).toHaveLength(0);
 });
 
@@ -803,7 +801,9 @@ test("Done summarises the pools and the connected tools", async () => {
 
 test("Done with no tool connected says any tool can still use pluxy", async () => {
   const { m } = await mount({ picks: [CLAUDE_RUNS], accounts: [WORK], skipped: ["tools"] });
-  expect(text(m.root)).toContain("No tool connected yet. Any tool can still use pluxy: Tools shows how.");
+  expect(text(m.root)).toContain(
+    "No tool connected yet. Any tool can still use pluxy: the Tools page shows how.",
+  );
 });
 
 test("the test message goes through the account pluxy would serve and says what came back", async () => {
@@ -939,12 +939,12 @@ test("the update check switch tells core and undoes itself when core refuses", a
 test("Done names the steps left and says Home keeps a reminder", async () => {
   const { m } = await mount({ picks: [CLAUDE_RUNS], accounts: [WORK], skipped: ["tools"] });
   expect(text(m.root)).toContain(
-    "Not done yet: connecting a coding tool. Home keeps a reminder until you finish them.",
+    "Not done yet: connecting a coding tool. Home shows a reminder on this device until you finish them or hide it.",
   );
   restoreDom();
   const all3 = await mount({ skipped: ["install", "accounts", "tools"] });
   expect(text(all3.m.root)).toContain(
-    "Not done yet: installing an AI account kind, signing in to an account and connecting a coding tool.",
+    "Not done yet: installing a kind of AI account, signing in to an account and connecting a coding tool.",
   );
   restoreDom();
   const none = await mount(READY);

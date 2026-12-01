@@ -107,7 +107,7 @@ func setupCommands() []command {
 				fs.Var(&o.picks, "pick", "package ID to install and enable (may be repeated)")
 				fs.BoolVar(&o.yes, "yes", false, "apply suggested picks without asking when --pick is not given")
 				fs.BoolVar(&o.unverified, "unverified", false, "install picks even when they are unverified (a build whose bundled packages do not match the digest it was built with)")
-				fs.Var(&o.updateCheck, "update-check", "check for updates and revoked packages once a day (--update-check=false turns it off); with no --pick, only this is set")
+				fs.Var(&o.updateCheck, "update-check", "check for updates once a day and turn off any extension withdrawn for safety (--update-check=false turns it off); with no --pick, only this is set")
 			},
 			run: runSetupApply,
 		},
@@ -255,9 +255,9 @@ func printUpdateCheck(x *invocation, on *bool) {
 	switch {
 	case on == nil:
 	case *on:
-		x.printf("Core checks for updates and revoked packages once a day.\n")
+		x.printf("pluxy checks for updates once a day, and turns off any extension withdrawn for safety.\n")
 	default:
-		x.printf("Core does not check for updates on its own; pluxy ext update --check checks now.\n")
+		x.printf("pluxy does not check for updates on its own; pluxy ext update --check checks now.\n")
 	}
 }
 
