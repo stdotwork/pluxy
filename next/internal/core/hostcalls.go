@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/format/anthropicmessages"
+	"github.com/stdotwork/pluxy/next/format/openaichat"
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/pkgstate"
@@ -602,7 +603,7 @@ func nativeRequest(req llm.Request) (llm.Request, *llm.Error) {
 	case format == llm.FormatGeminiGenerate && strings.TrimSpace(req.Model) == "":
 		return req, invalid("request.model is missing: a %s body does not hold its model", format)
 	}
-	parsed, err := nativeonly.ParseBody(req)
+	parsed, err := parseNativeBody(req)
 	if err != nil {
 		var le *llm.Error
 		if errors.As(err, &le) {
@@ -615,8 +616,23 @@ func nativeRequest(req llm.Request) (llm.Request, *llm.Error) {
 	if format != llm.FormatGeminiGenerate {
 		parsed = route.Renamed(parsed, strings.TrimSpace(req.Model))
 	}
+	server.TakeThinkingSuffix(&parsed)
 	parsed.DropPolicy = req.DropPolicy
 	return parsed, nil
+}
+
+func parseNativeBody(req llm.Request) (llm.Request, error) {
+	if req.Native.Format == llm.FormatOpenAIChat {
+		var m map[string]json.RawMessage
+		if json.Unmarshal(req.Native.Body, &m) == nil {
+			_, messages := m["messages"]
+			_, prompt := m["prompt"]
+			if prompt && !messages {
+				return openaichat.ParseCompletionsRequest(req.Native.Body)
+			}
+		}
+	}
+	return nativeonly.ParseBody(req)
 }
 
 var nativeHeaderNames = map[string][]string{

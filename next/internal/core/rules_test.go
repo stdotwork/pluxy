@@ -25,6 +25,7 @@ const (
 	rulesPackage  = "acme/rules"
 	requestsLog   = "requests.log"
 	nativesLog    = "natives.log"
+	optionsLog    = "options.log"
 	noQuotaFile   = "no-quota"
 	rulesManifest = `{"manifest_version": 2, "id": "acme/rules", "version": "1.0.0", "title": "Acme rules", "summary": "Hides keys.",
 	"contributes": {"rules": [
@@ -44,6 +45,10 @@ func serveEchoFake() {
 			}
 			seen, _ := json.Marshal(call.Request.Items)
 			if err := appendLine(requestsLog, seen); err != nil {
+				return err
+			}
+			options, _ := json.Marshal(modelOptions{Model: call.Request.Model, Options: call.Request.Options})
+			if err := appendLine(optionsLog, options); err != nil {
 				return err
 			}
 			if call.Request.Native != nil {
@@ -75,6 +80,11 @@ func serveEchoFake() {
 		os.Exit(1)
 	}
 	os.Exit(0)
+}
+
+type modelOptions struct {
+	Model   string      `json:"model"`
+	Options llm.Options `json:"options"`
 }
 
 func appendLine(name string, line []byte) error {

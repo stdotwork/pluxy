@@ -405,7 +405,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	}
 	markParsed(&req)
 	req.DropPolicy = g.Config.DropPolicy
-	takeThinkingSuffix(&req)
+	TakeThinkingSuffix(&req)
 	f.nativeHeaders(r, &req)
 	if g.Contributions != nil {
 		if e := g.requestPhase(r.Context(), r, contrib.EntryGenerate, f.format, &req); e != nil {
