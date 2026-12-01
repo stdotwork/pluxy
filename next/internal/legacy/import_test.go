@@ -418,7 +418,7 @@ func TestImportKeepsManagementKey(t *testing.T) {
 	if r, err := Translate([]byte(plain)); err != nil || r.Config["management_key"] != "fake-management-key" {
 		t.Errorf("Translate plain: %v %v", r.Config["management_key"], err)
 	}
-	if r, err := Translate([]byte(hashed)); err != nil || r.Config["management_key"] != nil || !r.HashedManagementKey {
+	if r, err := Translate([]byte(hashed)); err != nil || r.Config["management_key"] != "$2a$10$abcdefghijklmnopqrstuuAbCdEfGhIjKlMnOpQrStUvWxYz01234" {
 		t.Errorf("Translate bcrypt: %v %v", r.Config["management_key"], err)
 	}
 }

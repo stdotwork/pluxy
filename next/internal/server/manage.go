@@ -95,6 +95,8 @@ type Management struct {
 	lockout        *lockout
 	routes         []string
 	Redactor       AccountRedactor
+	Keys           *KeyCheck
+	LocalKey       string
 }
 
 type AccountRedactor interface {
@@ -109,7 +111,7 @@ var ErrStaleSecret = errors.New("a redacted value matches no secret the account'
 var ErrSecretCopy = errors.New("settings")
 
 func NewManagement(cfg func() *Config, creds *cred.Manager, state *route.State) *Management {
-	m := &Management{mux: http.NewServeMux(), cfg: cfg, creds: creds, state: state, lockout: newLockout()}
+	m := &Management{mux: http.NewServeMux(), cfg: cfg, creds: creds, state: state, lockout: newLockout(), Keys: NewKeyCheck()}
 	m.Handle("GET /accounts", m.list)
 	m.Handle("POST /accounts", m.add)
 	m.Handle("PATCH /accounts/{id}", m.patch)
@@ -144,7 +146,7 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeManagementError(w, http.StatusUnauthorized, "unauthorized", "missing management key")
 		return
 	}
-	right := sameKey(token, cfg.managementKeyDigest())
+	right := FromThisMachine(r) && m.isLocalKey(token) || m.isManagementKey(cfg, token)
 	if FromThisMachine(r) {
 		if !right {
 			writeManagementError(w, http.StatusUnauthorized, "unauthorized", "invalid management key")
@@ -172,6 +174,17 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	m.mux.ServeHTTP(w, r)
+}
+
+func (m *Management) isLocalKey(token string) bool {
+	return m.LocalKey != "" && sameKey(token, sha256.Sum256([]byte(m.LocalKey)))
+}
+
+func (m *Management) isManagementKey(cfg *Config, token string) bool {
+	if IsKeyHash(cfg.ManagementKey) {
+		return m.Keys.Matches(cfg.ManagementKey, token)
+	}
+	return sameKey(token, cfg.managementKeyDigest())
 }
 
 func sameKey(sent string, key [sha256.Size]byte) bool {
