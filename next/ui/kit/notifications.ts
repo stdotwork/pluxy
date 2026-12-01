@@ -1,4 +1,6 @@
 import type { ToastInput, ToastTone } from "./base/toasts";
+import type { EventSignal } from "./events";
+import type { Host } from "./host";
 
 export const NOTIFICATION_EVENT = "notification";
 
@@ -48,4 +50,50 @@ export function parseNotification(data: unknown): CoreNotification | undefined {
 
 export function notificationToast(n: CoreNotification): ToastInput {
   return { kind: "note", tone: n.tone, title: n.title, body: n.body, source: n.packageTitle ?? n.package };
+}
+
+export interface NotificationFeed {
+  handle(signal: EventSignal): void;
+  stop(): void;
+}
+
+export function createNotificationFeed(options: {
+  host: Host;
+  show: (notification: CoreNotification) => void;
+  now?: () => number;
+}): NotificationFeed {
+  const since = (options.now ?? Date.now)();
+  const shown = new Set<string>();
+  let live = true;
+
+  const showOnce = (n: CoreNotification) => {
+    const key = `${n.id}@${n.at}`;
+    if (shown.has(key)) return;
+    shown.add(key);
+    options.show(n);
+  };
+
+  const catchUp = async () => {
+    const reply = await options.host.call<{ notifications?: unknown }>("GET", "/notifications");
+    const kept = reply.body?.notifications;
+    if (!live || reply.status !== 200 || !Array.isArray(kept)) return;
+    const missed = kept
+      .flatMap((data) => parseNotification(data) ?? [])
+      .filter((n) => Date.parse(n.at) >= since);
+    for (const n of missed.reverse()) showOnce(n);
+  };
+
+  return {
+    handle(signal) {
+      if (signal.kind === "resync") {
+        void catchUp();
+        return;
+      }
+      const n = parseNotification(signal.event.data);
+      if (n) showOnce(n);
+    },
+    stop() {
+      live = false;
+    },
+  };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { LoadingGate, SHOW_AFTER_MS, SHOW_AT_LEAST_MS, type Timers } from "../kit/base/loading";
-import { SUCCESS_STAYS_MS, Toasts, UNDO_STAYS_MS } from "../kit/base/toasts";
+import { MAX_TOASTS, SUCCESS_STAYS_MS, Toasts, UNDO_STAYS_MS } from "../kit/base/toasts";
 
 class FakeTimers implements Timers {
   private at = 0;
@@ -134,6 +134,32 @@ describe("toasts", () => {
     expect(s.toasts.list).toHaveLength(1);
     s.timers.advance(1);
     expect(s.toasts.list).toEqual([]);
+  });
+
+  test("past the cap the oldest notes go first, and an undo that is still counting down stays", () => {
+    const s = store();
+    let undone = 0;
+    s.toasts.show({ kind: "note", tone: "warn", title: "Note 1" });
+    s.toasts.show({ kind: "undo", title: "Account removed", undo: () => undone++ });
+    for (let n = 2; n <= MAX_TOASTS + 3; n++)
+      s.toasts.show({ kind: "note", tone: "bad", title: `Note ${n}` });
+    expect(s.toasts.list).toHaveLength(MAX_TOASTS);
+    expect(s.toasts.list.map((t) => t.title)).toEqual([
+      "Account removed",
+      ...[5, 6, 7, 8].map((n) => `Note ${n}`),
+    ]);
+    const undo = s.toasts.list[0];
+    if (undo) s.toasts.undo(undo.id);
+    expect(undone).toBe(1);
+  });
+
+  test("a full stack of undos is not cut for a new note", () => {
+    const s = store();
+    for (let n = 1; n <= MAX_TOASTS; n++) s.toasts.show({ kind: "undo", title: `Undo ${n}`, undo: () => {} });
+    s.toasts.show({ kind: "note", tone: "warn", title: "Running low" });
+    expect(s.toasts.list).toHaveLength(MAX_TOASTS + 1);
+    s.timers.advance(UNDO_STAYS_MS);
+    expect(s.toasts.list.map((t) => t.title)).toEqual(["Running low"]);
   });
 
   test("listeners hear every change", () => {
