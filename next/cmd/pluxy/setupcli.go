@@ -82,6 +82,13 @@ func setupCommands() []command {
 			run: runSetup,
 		},
 		{
+			words:   "setup skip",
+			args:    []string{"step"},
+			routes:  []string{"POST /setup/skip"},
+			summary: "record that a first-run setup step is skipped, so pluxy setup and the panel do not ask about it again (" + strings.Join(management.SetupSteps, ", ") + ")",
+			run:     runSetupSkip,
+		},
+		{
 			words:   "setup scan",
 			routes:  []string{"POST /setup/scan"},
 			summary: "look for client tools, sign-ins and existing setups again",
@@ -184,7 +191,21 @@ func runClientConnect(x *invocation, verb string) error {
 	})
 }
 
+func runSetupSkip(x *invocation) error {
+	step := x.args[0]
+	if !slices.Contains(management.SetupSteps, step) {
+		return usageError{fmt.Sprintf("unknown setup step %q (steps: %s)", step, strings.Join(management.SetupSteps, ", "))}
+	}
+	var s management.Setup
+	return x.call(http.MethodPost, "/setup/skip", nil, management.SetupSkipRequest{Step: step}, &s, func() {
+		x.printf("skipped %s; pluxy setup does not ask about it again\n", step)
+	})
+}
+
 func runSetup(x *invocation) error {
+	if !x.opts.yes && x.walksSetup() {
+		return walkSetup(x)
+	}
 	if x.opts.yes {
 		s, err := x.client.Setup(x.ctx)
 		if err != nil {
@@ -220,7 +241,7 @@ func askUpdateCheck(x *invocation, s management.Setup) error {
 	if !x.prompts() || s.UpdateCheck || s.UpdateCheckAsked {
 		return nil
 	}
-	return setUpdateCheck(x, confirm(x.stdin, x.stderr, "Check for updates and revoked packages once a day? [y/N]: "))
+	return setUpdateCheck(x, confirm(x.stdin, x.stderr, updateCheckQuestion))
 }
 
 func setUpdateCheck(x *invocation, on bool) error {
@@ -279,6 +300,18 @@ func applySuggested(x *invocation, s management.Setup) error {
 }
 
 func applySetupPicks(x *invocation, picks []string) error {
+	if err := postSetupPicks(x, picks); err != nil {
+		return err
+	}
+	if !x.json {
+		if s, err := x.client.Setup(x.ctx); err == nil {
+			x.nextStep(s)
+		}
+	}
+	return nil
+}
+
+func postSetupPicks(x *invocation, picks []string) error {
 	var r management.SetupApplyReply
 	err := x.call(http.MethodPost, "/setup/apply", nil, management.SetupApplyRequest{Picks: picks, AllowUnverified: x.opts.unverified, UpdateCheck: x.opts.updateCheck.value()}, &r, func() {
 		rows := [][]string{{"PICK", "STATUS", "DETAIL"}}
@@ -307,11 +340,6 @@ func applySetupPicks(x *invocation, picks []string) error {
 	}
 	if failed > 0 {
 		return fmt.Errorf("%d of %d picks failed", failed, len(r.Results))
-	}
-	if !x.json {
-		if s, err := x.client.Setup(x.ctx); err == nil {
-			x.nextStep(s)
-		}
 	}
 	return nil
 }
