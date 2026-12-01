@@ -164,9 +164,21 @@ func (c *Client) Stream(ctx context.Context, method, path string, query url.Valu
 }
 
 func (c *Client) open(ctx context.Context, method, path string, query url.Values) (*http.Response, func(), error) {
+	return c.openWith(ctx, method, path, query, nil)
+}
+
+func (c *Client) openWith(ctx context.Context, method, path string, query url.Values, in any) (*http.Response, func(), error) {
 	u := strings.TrimSuffix(c.URL, "/") + Prefix + path
 	if len(query) > 0 {
 		u += "?" + query.Encode()
+	}
+	var body io.Reader
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return nil, nil, err
+		}
+		body = bytes.NewReader(b)
 	}
 	hc := defaultHTTP
 	if c.HTTP != nil {
@@ -176,10 +188,13 @@ func (c *Client) open(ctx context.Context, method, path string, query url.Values
 	whole := *hc
 	whole.Timeout = 0
 	reqCtx, cancel := context.WithCancel(ctx)
-	req, err := http.NewRequestWithContext(reqCtx, method, u, nil)
+	req, err := http.NewRequestWithContext(reqCtx, method, u, body)
 	if err != nil {
 		cancel()
 		return nil, nil, err
+	}
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
 	if c.Key != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Key)

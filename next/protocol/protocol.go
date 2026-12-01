@@ -152,6 +152,8 @@ type Call struct {
 	// Generation is the config revision the program was started for, on an attach call (minor
 	// version 39).
 	Generation uint64 `json:"generation,omitempty"`
+	// Command is what a command call runs (minor version 44).
+	Command *CommandRun `json:"command,omitempty"`
 }
 
 // AttachFrame is a frame on an attach connection after the attach call (minor version 39). Each
@@ -270,6 +272,9 @@ type Info struct {
 	// LoginMethods are the ways login can add an account; present when Operations includes
 	// login.
 	LoginMethods []LoginMethod `json:"login_methods,omitempty"`
+	// Commands are the names of the commands the program runs (minor version 44); present when
+	// Operations includes command.
+	Commands []string `json:"commands,omitempty"`
 }
 
 const (

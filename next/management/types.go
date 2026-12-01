@@ -788,3 +788,66 @@ type RequestsReply struct {
 type RequestReply struct {
 	Request RunningRequest `json:"request"`
 }
+
+// Command is a command a package that is turned on declares, as GET /extensions/commands lists
+// it.
+type Command struct {
+	Name           string `json:"name"`
+	Summary        string `json:"summary"`
+	Usage          string `json:"usage,omitempty"`
+	Package        string `json:"package"`
+	PackageTitle   string `json:"package_title"`
+	TimeoutSeconds int    `json:"timeout_seconds"`
+}
+
+type CommandsReply struct {
+	Commands []Command `json:"commands"`
+}
+
+// CommandRunRequest is the body of POST /extensions/commands/run. Package may be left out when
+// one package that is turned on declares Command.
+type CommandRunRequest struct {
+	Package string   `json:"package,omitempty"`
+	Command string   `json:"command"`
+	Args    []string `json:"args"`
+	TTY     bool     `json:"tty,omitempty"`
+	Stream  bool     `json:"stream,omitempty"`
+}
+
+// The types of the lines of a streamed command run.
+const (
+	CommandStart = "start"
+	CommandOut   = "out"
+	CommandErr   = "err"
+	CommandExit  = "exit"
+	CommandError = "error"
+)
+
+// MaxCommandLine is the longest line of a streamed command run.
+const MaxCommandLine = 1 << 20
+
+// CommandOutput is one line of a streamed command run: the start (Package and Command), output
+// text, the exit (Code), or an error that ended the run without an exit.
+type CommandOutput struct {
+	Type    string       `json:"type"`
+	Package string       `json:"package,omitempty"`
+	Command string       `json:"command,omitempty"`
+	Text    string       `json:"text,omitempty"`
+	Code    int          `json:"code,omitempty"`
+	Error   *ErrorDetail `json:"error,omitempty"`
+}
+
+// CommandResult is the reply of a run that is not streamed: its output, up to
+// MaxCommandOutput bytes of each stream, and its exit code, or Failed when it ended without one.
+type CommandResult struct {
+	Package   string       `json:"package"`
+	Command   string       `json:"command"`
+	ExitCode  int          `json:"exit_code"`
+	Out       string       `json:"out"`
+	Err       string       `json:"err"`
+	Truncated bool         `json:"truncated,omitempty"`
+	Failed    *ErrorDetail `json:"failed,omitempty"`
+}
+
+// MaxCommandOutput is the most of each stream a run that is not streamed keeps.
+const MaxCommandOutput = 1 << 20
