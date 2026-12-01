@@ -2,6 +2,7 @@ package host
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -100,6 +101,7 @@ func (e *Extension) attachCall(deadline time.Time) error {
 	}
 	_ = conn.SetDeadline(time.Time{})
 	e.attach = newAttachment(e, conn)
+	e.listen()
 	return nil
 }
 
@@ -135,14 +137,20 @@ type attachment struct {
 	conn   net.Conn
 	wake   chan struct{}
 	done   chan struct{}
+	ctx    context.Context
+	cancel context.CancelFunc
 	mu     sync.Mutex
+	room   *sync.Cond
 	queue  []protocol.AttachFrame
 	closed bool
 	skips  int
+	calls  int
 }
 
 func newAttachment(e *Extension, conn net.Conn) *attachment {
 	a := &attachment{ext: e, conn: conn, wake: make(chan struct{}, 1), done: make(chan struct{})}
+	a.room = sync.NewCond(&a.mu)
+	a.ctx, a.cancel = context.WithCancel(context.Background())
 	go a.write()
 	go a.read()
 	return a
@@ -173,6 +181,7 @@ func (a *attachment) next() (protocol.AttachFrame, bool) {
 	}
 	f := a.queue[0]
 	a.queue = a.queue[1:]
+	a.room.Broadcast()
 	return f, true
 }
 
@@ -224,6 +233,10 @@ func readFailure(err error) string {
 }
 
 func (a *attachment) dispatch(f protocol.AttachFrame) {
+	if f.Type == protocol.TypeHost && ServesHostCalls(a.ext.info) {
+		a.hostCall(f)
+		return
+	}
 	a.mu.Lock()
 	a.skips++
 	first := a.skips == 1
@@ -247,7 +260,9 @@ func (a *attachment) close() bool {
 	}
 	a.closed, a.queue = true, nil
 	close(a.done)
+	a.room.Broadcast()
 	a.mu.Unlock()
+	a.cancel()
 	a.conn.Close()
 	return true
 }

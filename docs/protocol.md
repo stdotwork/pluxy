@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.41
+# pluxy extension protocol, version 0.42
 
 This is the contract between the pluxy core and an extension program. Version 0 covers one kind
 of extension, a **provider**: a program that takes a model request from core, calls an upstream
@@ -96,8 +96,8 @@ from what it declares) and leaves out version 1's `app`, and adds:
 | --- | --- |
 | `title`, `summary` | Required, as described above. |
 | `requires` | Optional: what the package needs of core. `core` is the oldest core version it runs on, as `1.2.3`; a core older than that refuses to install it (a build with no release version, such as a source build, does not check). Core refuses a `requires` key it does not know. |
-| `permissions` | Optional: the host calls the package will ask for, from `accounts.read`, `quota.read`, `usage.read`, `notify`, `generate` and `routing.write`. Core refuses any other name. No call uses them yet. |
-| `contributes` | What the package adds, by kind. Core refuses a key it does not know, so a misspelled or newer kind is never ignored: `contributes.strategies: this core does not know this kind of contribution (it reads: hooks, rules, themes)`. |
+| `permissions` | Optional: what the package may read and do through [host calls](#host-calls) and [events](#events-and-host-calls), from `accounts.read`, `quota.read`, `usage.read`, `notify`, `generate` and `routing.write`. Core refuses any other name, shows them before an install, and refuses a call or an event the package did not list the permission for. |
+| `contributes` | What the package adds, by kind. Core refuses a key it does not know, so a misspelled or newer kind is never ignored: `contributes.strategies: this core does not know this kind of contribution (it reads: events, hooks, rules, themes)`. |
 | `protocol`, `programs` | Optional in version 2: a package with neither runs no program and must contribute something. Such a package may not have `ui` or `config`, which need a program. |
 
 | Contribution | Kind | Meaning |
@@ -106,6 +106,7 @@ from what it declares) and leaves out version 1's `app`, and adds:
 | `rules` | `rules` | Since 0.40: at most 64 [rules](#rules), each an object. |
 | `rules_budget_ms` | | Since 0.40: the time a request may spend in the package's rules, 1 to 2000 milliseconds (50 when left out). Only with `rules`. |
 | `hooks` | `hook` | Since 0.41: at most 32 [hooks](#hooks), each an object, which the package's program runs. Needs `protocol` and `programs`. |
+| `events` | `listener` | Since 0.42: at most 32 [event types](#events-and-host-calls) the package's program is sent, each a string. Needs `protocol` and `programs`, and the permission each type needs. |
 
 A pattern uses Go's `path.Match` syntax on paths relative to the package folder, with `/` between
 folders; `*` does not cross a `/`. Each file it matches is one theme, named after the file without
@@ -249,6 +250,7 @@ that names them: `GET /packages` lists them for each package
 | `theme` | `contributes.themes` (version 2) | Nothing: core reads the files |
 | `rules` | `contributes.rules` (version 2, since 0.40) | Nothing: core runs the [rules](#rules) itself |
 | `hook` | `contributes.hooks` (version 2, since 0.41) | The package's program, which core keeps running and sends [hook calls](#hook-connections); such a package is not a `provider` |
+| `listener` | `contributes.events` (version 2, since 0.42) | The package's program, which core keeps running and sends [events](#events-and-host-calls) over its attach connection; such a package is not a `provider` |
 
 The desktop app's tools (`"kind": "client"`, manifest version 1) are the app's, not core's: core
 refuses app-only packages. Two parts of a manifest belong to a package rather than to one kind: `config`, its settings, which
@@ -261,8 +263,8 @@ and checks that its `describe` reply is the one it kept; it stops a program that
 for the package's `idle_stop_ms` (10 minutes by default), closing its attach connection with it,
 and a later call starts it again with the current settings. A package that only contributes data runs no program.
 The kinds that must answer the moment a request or event arrives keep their program running while
-their package is enabled: hooks, and routing strategies, virtual models and event listeners, which
-no manifest can declare yet.
+their package is enabled: hooks and event listeners, and routing strategies and virtual models,
+which no manifest can declare yet.
 
 ### Release archives
 
@@ -1803,6 +1805,7 @@ It holds all of the settings, as in `attach`, and has no reply. Core sends these
 and leaves out one that a newer one replaced before it was sent, so the last frame the extension
 has read always holds the current settings. An extension skips a frame whose `type` it does not
 know; core does the same with frames from the extension, and logs the first one.
+Since 0.42 the connection also carries [events and host calls](#events-and-host-calls).
 
 Core closes the connection when it stops the program, and when a new version takes the program's
 place (the old program finishes its running calls, as under [Shutdown](#shutdown), but gets no more
@@ -1831,6 +1834,147 @@ settings of the `attach` call and then of the `configure` frames, one at a time,
 It keeps reading the connection while `Configure` runs, and ends `Configure`'s context when the
 connection closes. An error from the first call is sent as the error event; an
 error from a later call is logged and closes the connection, so core restarts the program.
+
+## Events and host calls
+
+Since 0.42 the [attach connection](#the-attach-connection) carries two more things: the events core
+publishes, to a program whose package listens to them, and calls the program makes into core, which
+core answers. Both go to programs that report `protocol_minor` 42 or more and list `attach`.
+
+### Listening to events
+
+A package lists the event types its program wants in `contributes.events`:
+
+```json
+{
+  "manifest_version": 2,
+  "id": "acme/quota-alerts",
+  "permissions": ["quota.read", "notify"],
+  "contributes": {"events": ["quota.updated"]},
+  "...": "..."
+}
+```
+
+| Event type | Sent when | Permission |
+| --- | --- | --- |
+| `request.finished` | A client request ends, with its usage record | `usage.read` |
+| `account.changed` | An account's state changes, or it is added or removed | `accounts.read` |
+| `quota.updated` | Core reads an account's quota | `quota.read` |
+| `package.changed` | A package is installed, removed, turned on or off, or its program's state changes | none |
+| `config.changed` | A new config revision changes a part of the config | none |
+| `core.started` | Core starts, or reloads because a person asked it to | none |
+| `notification` | A package raises a [notification](#host-calls) | `accounts.read` (a notification may name an account) |
+| `ext.<package>.<event>` | A package emits one of its own events with `events.emit`, such as `ext.acme/quota-alerts.running_low` | none |
+
+The data of each type is the same as on the management event stream
+([management-api.md](management-api.md#events)). Core refuses a package that lists a type it does
+not know, a type twice, or a type whose permission is not in `permissions`. A package that lists
+events keeps its program running while it is enabled (it is not stopped for having no calls), and
+core refuses to load it when its program's describe does not list `attach` or reports a
+`protocol_minor` below 42.
+
+Core sends each event as one frame, with no reply:
+
+```json
+{"type": "event", "id": "c-12", "event": {"id": 118, "type": "quota.updated", "at": "2026-12-01T09:30:00Z", "data": {"account": "alpha-1", "provider": "test/alpha", "fetched_at": "2026-12-01T09:30:00Z", "quota": {"plan": "Pro", "limits": [{"id": "five_hour", "label": "5-hour limit", "used_percent": 85, "resets_at": 1764590400}]}}}}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `event.id` | The event's number on core's bus, rising; the same event has the same number for every listener. |
+| `event.type`, `event.at`, `event.data` | What happened, when (UTC), and its data. |
+| `event.lost` | How many events of the listed types this program missed just before this one. |
+
+Events come in the order core published them. Core never waits for a listener: it keeps up to 1024
+events for each program, and drops what does not fit, counting it in the next event's `lost`; it
+sends nothing while the program is not running, so a program that starts reads what it needs with
+host calls. Credentials and the text of requests are never in an event.
+
+### Host calls
+
+A program calls core by sending a `host` frame on its attach connection, at any time after its
+`attach.ready`:
+
+```json
+{"type": "host", "id": "h-7", "method": "notify", "params": {"title": "Running low", "body": "alpha-1 has 15% of its 5-hour limit left.", "tone": "warn"}}
+```
+
+Core answers each call with one frame that repeats its `id`, holding either `result` or `error`:
+
+```json
+{"type": "host.result", "id": "h-7", "result": {"id": "n-3"}}
+{"type": "host.result", "id": "h-8", "error": {"code": "permission_denied", "message": "acme/quota-alerts did not list the permission usage.read, which usage.query needs"}}
+```
+
+The `id` is the program's own: 1 to 64 characters, different from every other call of the
+program's that has not been answered. Results may come in any order. A program may have 16 calls
+waiting for their results; core answers a 17th at once with `rate_limit`. Core gives each call a
+time limit (one minute; five minutes for `generate`), after which it answers `unavailable`, and when
+the connection closes it abandons the calls it has not answered.
+
+| Method | Permission | Params | Result |
+| --- | --- | --- | --- |
+| `state.get` | none | `key` | `found`, and `value` when found |
+| `state.put` | none | `key`, `value` (any JSON) | nothing (`{}`) |
+| `state.delete` | none | `key` | `found` |
+| `state.list` | none | `prefix` (optional) | `keys`, sorted |
+| `accounts.list` | `accounts.read` | `provider` (optional, a package ID) | `accounts`: each with `id`, `public_id`, `label`, `provider`, `kind`, `state`, `until`, `reason`, `disabled` and `priority`, as `GET /accounts` shows them, and never a credential |
+| `quota.get` | `quota.read` | `account` (optional) | `readings`: the last quota reading core holds of each account (or the one), each with `account`, `provider`, `fetched_at` and `quota` as in [`quota`](#quota); core reads nothing new for the call |
+| `usage.query` | `usage.read` | `since`, `until` (RFC 3339 times), `model`, `provider`, `account`, `key_id`, `failed`, `after` and `limit` (1 to 1000, 100 when left out), each optional | `events` (usage records, as `request.finished` carries them), `next` and `more`, as `GET /usage/events` pages them |
+| `notify` | `notify` | `title` (one line, 1 to 120 characters), `body` (up to 1000 characters), `tone` (`info`, `good`, `warn` or `bad`; `info` when left out), `account` (optional, the account it is about) | `id` |
+| `generate` | `generate` | `request`, a [request](#the-request) in core's model; `account` (optional) to send it to that account only | `account`, `provider` and `model` that served it, `text` (the reply's text), `finish` (its finish reason) and `usage` |
+| `routing.reset` | `routing.write` | `account` | `cleared`: how many cooldowns core lifted |
+| `events.emit` | none | `event` (1 to 64 characters from `a-z`, `0-9`, `_` and `-`, starting with a letter), `data` (any JSON, up to 64 KiB) | nothing (`{}`) |
+
+- **State** is the package's own: a key is 1 to 256 bytes of UTF-8 with no control characters, a
+  value up to 1 MiB of JSON, and a package holds at most 10,000 keys and 64 MiB. Core writes each
+  change to disk before it answers, keeps the state while the package is turned off and across
+  upgrades, and deletes it with the package.
+- **Notifications** show in the panel and the app, and on the management event stream as a
+  `notification` event naming the package. Core keeps the last 100 (`GET /notifications`).
+- **`generate`** goes through core's routing like a client request: to the model's accounts, or
+  only the named one, with retries and cooldowns as usual; it is not streamed to the program, and a
+  failure comes back as the request's own error (such as `quota`). Its usage record names the
+  package in `package`.
+- **`routing.reset`** lifts an account's cooldowns, as `pluxy account clear` does. It does not
+  turn on an account a person turned off, nor one its provider closed.
+- **`events.emit`** publishes `ext.<package>.<event>` with the package's ID, to listeners that list
+  it and on the management event stream.
+
+Core removes the secrets it holds for the program (its accounts' credentials and the package's
+secret settings) from a notification's text and an emitted event's data before it publishes them.
+
+Errors have the shape of an [error event's](#errors) `error`, with these codes:
+
+| Code | When |
+| --- | --- |
+| `permission_denied` | The package's `permissions` do not list what the method needs. |
+| `invalid_request` | A parameter is missing, of the wrong type, or out of its range. |
+| `not_found` | The `account` names no account. |
+| `too_large` | A state value, the package's state, or an event's data is over its limit. |
+| `rate_limit` | More calls than the method allows (below), or 16 calls waiting; `retry_after_ms` says when to try again when core knows. |
+| `unsupported` | Core does not know the method. |
+| `unavailable` | Core cannot answer now: usage statistics are off (`usage.query`), or the call passed its time limit. |
+| `internal` | Anything else. |
+
+`generate` also fails with the codes of a client request's errors.
+
+Each package may call each method this often, with bursts of the second number:
+
+| Methods | Calls per minute | Burst |
+| --- | --- | --- |
+| `state.*` | 6000 | 200 |
+| `accounts.list`, `quota.get`, `usage.query` | 600 | 20 |
+| `notify` | 10 | 10 |
+| `generate` | 30 | 5 |
+| `routing.reset` | 6 | 5 |
+| `events.emit` | 3000 | 100 |
+
+In Go, `sdk.Extension.Events` receives the events, one at a time and in order, and
+`sdk.Extension.Attached` runs once the attach connection is ready, with a `*sdk.Host` whose methods
+make these calls; `sdk.HostFrom(ctx)` returns the same host inside `Configure`, `Events` and
+`Attached`. `conformance.Attach` checks a program against a fake core that sends it events and
+answers its calls.
 
 ## Hook connections
 
@@ -2104,7 +2248,7 @@ extension below 0.23 gets no deadline: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.40. An extension reports the minor version it
+raise the minor version: this document is version 0.42. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while.
@@ -2153,4 +2297,5 @@ a new major version, and core keeps speaking old versions for a while.
 | 0.39 | [The attach connection](#the-attach-connection): the `attach` operation, the call's `settings` and `generation`, and the `attach.ready` and `configure` frames. |
 | 0.40 | An account [header](#headers) with an empty value, which removes that header; [rules](#rules) (`contributes.rules` and `contributes.rules_budget_ms`, kind `rules`), which core runs itself and which change no call. |
 | 0.41 | [Hooks](#hooks) (`contributes.hooks`, kind `hook`) and [hook connections](#hook-connections): the `hook` operation, the `hook.call` and `hook.result` frames, and raw frames. |
+| 0.42 | [Events and host calls](#events-and-host-calls): `contributes.events` (kind `listener`), the attach connection's `event`, `host` and `host.result` frames, and the permissions they check. |
 
