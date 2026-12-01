@@ -341,7 +341,7 @@ The models an account serves.
 
 ### `pluxy route <model>`
 
-The accounts a request for a model would try now, in order, and those it would leave out.
+The accounts a request for a model would try now, in order, and those of them it would leave out (busy, cooling down, turned off). Accounts of another provider or another kind of access, which only a fallback chain reaches, are not listed.
 
 ### `pluxy chain list`
 
@@ -353,7 +353,7 @@ Set a model name's fallback chain; a step is model[@provider][:account,account] 
 
 ### `pluxy chain remove <name>`
 
-Remove a fallback chain: the name goes back to one provider's accounts.
+Remove a fallback chain: the name goes back to one provider's accounts of one kind, sign-ins or API keys.
 
 ### `pluxy model list`
 

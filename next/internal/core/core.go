@@ -803,7 +803,7 @@ func (c *Core) routed(s *snapshot) []route.Account {
 			continue
 		}
 		a := r.Account
-		a.ID, a.Credential, a.Managed, a.Extension, a.Held = r.ID, nil, true, r.Extension, held
+		a.ID, a.Credential, a.Managed, a.Kind, a.Extension, a.Held = r.ID, nil, true, r.Credential.Kind, r.Extension, held
 		accounts = append(accounts, c.extensionConfig(s, r.Extension).LoginDefaults(a, r.Credential.Kind))
 	}
 	return accounts
