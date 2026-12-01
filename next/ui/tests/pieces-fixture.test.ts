@@ -6,9 +6,15 @@ import { pieceData } from "../kit/extensions/pieces";
 
 interface Case {
   name: string;
-  shape: PieceShape;
+  shape: string;
   data: unknown;
   ok: boolean;
+}
+
+const SHAPES: readonly PieceShape[] = ["stat", "meters", "list", "chart", "annotations"];
+
+function isShape(s: string): s is PieceShape {
+  return SHAPES.some((shape) => shape === s);
 }
 
 function isCase(v: unknown): v is Case {
@@ -35,6 +41,8 @@ test("the shared cases are read", () => {
 });
 
 test("every piece core accepts, the panel draws", () => {
-  const refused = cases.filter((c) => c.ok && pieceData({ shape: c.shape, data: c.data }) === undefined);
+  const refused = cases.filter(
+    (c) => c.ok && !(isShape(c.shape) && pieceData({ shape: c.shape, data: c.data })),
+  );
   expect(refused.map((c) => c.name)).toEqual([]);
 });
