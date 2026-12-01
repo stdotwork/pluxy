@@ -2018,7 +2018,7 @@ for its calls' results until core has started.
 - **`generate`** goes through core's routing like a client request: to the model's accounts, or
   only the named one, with retries and cooldowns as usual; it is not streamed to the program, and a
   failure comes back as the request's own error (such as `quota`). Its usage record names the
-  package in `package`. None of the calling package's own [hooks](#hooks) runs for it; another package's hook runs for it only when it lists no `formats`. Of
+  package in `package`. Of the [hooks](#hooks), only `attempt` hooks run for it, and only another package's that list no `formats`; none of the calling package's own hooks runs for it. Of
   `request.native.headers`, with or without `items`, core keeps only those it would take from a client's request in the native body's format (the ones
   [`native`](#the-request) lists; none for other formats), drops one whose value holds a control
   character other than tab, and of two spellings of one name keeps the one that sorts first byte by

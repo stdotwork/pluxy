@@ -645,8 +645,12 @@ func allowedNativeHeaders(format string, given map[string]string) map[string]str
 	var out map[string]string
 	for _, k := range slices.Sorted(maps.Keys(given)) {
 		v := given[k]
-		name := strings.ToLower(k)
-		if _, kept := out[name]; kept || !slices.ContainsFunc(nativeHeaderNames[format], func(n string) bool { return strings.EqualFold(n, k) }) || strings.ContainsFunc(v, isControl) {
+		i := slices.IndexFunc(nativeHeaderNames[format], func(n string) bool { return strings.EqualFold(n, k) })
+		if i < 0 || strings.ContainsFunc(v, isControl) {
+			continue
+		}
+		name := strings.ToLower(nativeHeaderNames[format][i])
+		if _, kept := out[name]; kept {
 			continue
 		}
 		if out == nil {
