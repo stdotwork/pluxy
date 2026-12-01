@@ -236,7 +236,7 @@ func (c *Core) commit(staged *packages.Staged, req InstallRequest) (PackageView,
 	if had {
 		p.Pinned = old.Pinned
 		p.Previous, before = old.AsPrevious(), old.Previous
-		if old.Version == p.Version || p.Trial {
+		if old.Version == p.Version || p.Trial || old.Trial {
 			p.Previous, before = old.Previous, nil
 		}
 	}
@@ -268,7 +268,7 @@ func (c *Core) commit(staged *packages.Staged, req InstallRequest) (PackageView,
 	if before != nil && before.Version != p.Version {
 		c.retire(before.Restore(id))
 	}
-	if had && p.Trial && old.Dir(c.pkgDir) != p.Dir(c.pkgDir) {
+	if had && (p.Trial || old.Trial) && old.Dir(c.pkgDir) != p.Dir(c.pkgDir) {
 		c.retire(old)
 	}
 	if p.Trial {
