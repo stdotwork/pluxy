@@ -30,6 +30,7 @@ type Installed struct {
 	Signer      string    `json:"signer,omitempty"`
 	Revoked     string    `json:"revoked,omitempty"`
 	Enabled     bool      `json:"enabled"`
+	Trial       bool      `json:"trial,omitempty"`
 	InstalledAt time.Time `json:"installed_at"`
 }
 
@@ -44,6 +45,9 @@ func (in Installed) Dir(root string) string { return filepath.Join(root, in.rel(
 
 func (in Installed) rel() string {
 	pub, name, _ := strings.Cut(in.ID, "/")
+	if in.Trial {
+		return filepath.Join(trialDir, pub, name, in.Version)
+	}
 	return filepath.Join(pub, name, in.Version)
 }
 
@@ -95,7 +99,8 @@ func SaveState(dir string, s State) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	b, err := json.MarshalIndent(stateFile{Format: StateFormat, Packages: s.Sorted()}, "", "  ")
+	kept := slices.DeleteFunc(s.Sorted(), func(in Installed) bool { return in.Trial })
+	b, err := json.MarshalIndent(stateFile{Format: StateFormat, Packages: kept}, "", "  ")
 	if err != nil {
 		return err
 	}

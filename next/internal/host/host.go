@@ -86,6 +86,8 @@ type held struct {
 	replaced []*protocol.Credential
 	overflow bool
 	redact   *protocol.Redactor
+	pkgRev   atomic.Uint64
+	pkgLate  *lateRedactor
 }
 
 const maxReplaced = 256
@@ -99,13 +101,13 @@ func (h *held) add(owner string, c *protocol.Credential) { h.record(&h.by, owner
 
 func (h *held) addOutbound(account string, c *protocol.Credential) { h.record(&h.out, account, c, 2) }
 
-func (h *held) addSettings(account string, c *protocol.Credential) {
-	h.record(&h.settings, account, c, 0)
+func (h *held) addSettings(account string, c *protocol.Credential) bool {
+	return h.record(&h.settings, account, c, 0)
 }
 
-func (h *held) record(m *map[string][]heldCredential, owner string, c *protocol.Credential, n int) {
+func (h *held) record(m *map[string][]heldCredential, owner string, c *protocol.Credential, n int) bool {
 	if c == nil {
-		return
+		return false
 	}
 	b, _ := json.Marshal(c)
 	h.mu.Lock()
@@ -113,7 +115,7 @@ func (h *held) record(m *map[string][]heldCredential, owner string, c *protocol.
 	list := (*m)[owner]
 	if n == 0 && slices.ContainsFunc(list, func(hc heldCredential) bool { return hc.key == string(b) }) ||
 		len(list) > 0 && list[len(list)-1].key == string(b) {
-		return
+		return false
 	}
 	if *m == nil {
 		*m = map[string][]heldCredential{}
@@ -133,6 +135,7 @@ func (h *held) record(m *map[string][]heldCredential, owner string, c *protocol.
 	}
 	(*m)[owner] = list
 	h.rebuild()
+	return true
 }
 
 func (h *held) rebuild() {
@@ -171,9 +174,10 @@ func (h *held) redactor() (*protocol.Redactor, bool) {
 	return h.redact, h.overflow
 }
 
-func (e *Extension) holdAccount(a protocol.Account) []*protocol.Credential {
+func (e *Extension) holdAccount(a protocol.Account) ([]*protocol.Credential, uint64) {
+	rev := e.held.pkgRev.Load()
 	e.held.add(a.ID, a.Credential)
-	return append([]*protocol.Credential{a.Credential, e.holdSettings(a)}, e.held.packageSecrets()...)
+	return append([]*protocol.Credential{a.Credential, e.holdSettings(a)}, e.held.packageSecrets()...), rev
 }
 
 func (e *Extension) holdSettings(a protocol.Account) *protocol.Credential {
@@ -225,8 +229,9 @@ func (e *Extension) redactorFor(slot string, cs ...*protocol.Credential) *protoc
 	return k.r
 }
 
-func (e *Extension) accountRedactor(account protocol.Account, proxy *protocol.Credential) *protocol.Redactor {
-	return e.redactorFor("account "+account.ID, append(e.holdAccount(account), proxy)...)
+func (e *Extension) accountRedactor(account protocol.Account, proxy *protocol.Credential) *liveRedactor {
+	creds, rev := e.holdAccount(account)
+	return e.live(e.redactorFor("account "+account.ID, append(creds, proxy)...), rev)
 }
 
 func (h *held) String(s string) string {
@@ -689,8 +694,8 @@ type Stream struct {
 	frames  *protocol.FrameReader
 	ctx     context.Context
 	ext     *Extension
-	redact  *protocol.Redactor
-	body    *protocol.BodyRedactor
+	redact  *liveRedactor
+	body    *liveBody
 	stop    func() bool
 	seq     llm.Sequence
 	final   *llm.Event
@@ -742,7 +747,7 @@ func (s *Stream) Next() llm.Event {
 		} else if reply.Type != protocol.TypeDiagnostic {
 			break
 		} else if s.capture != nil && reply.Diagnostic != nil {
-			s.held.hold(redactDiagnostic(s.redact, *reply.Diagnostic))
+			s.held.hold(s.redact.diagnostic(*reply.Diagnostic))
 		}
 		reply = protocol.Reply{}
 	}

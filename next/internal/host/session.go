@@ -57,8 +57,9 @@ func (e *Extension) OpenSession(ctx context.Context, account protocol.Account, i
 		return nil, perr
 	}
 	e.resolveTimeouts(&account, true)
-	creds := append(e.holdAccount(account), proxy)
-	redact := e.redactorFor("account "+account.ID, creds...)
+	held, rev := e.holdAccount(account)
+	creds := append(held, proxy)
+	redact := e.live(e.redactorFor("account "+account.ID, creds...), rev)
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, "unix", e.socket)
 	if err != nil {
@@ -109,12 +110,12 @@ func (e *Extension) protocolError(what string) *llm.Error {
 	return &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("extension %s broke the protocol: %s", e.manifest.ID, what)}
 }
 
-func redacted(r *protocol.Redactor, e *llm.Error) *llm.Error {
+func redacted(r *liveRedactor, e *llm.Error) *llm.Error {
 	e.Message = r.String(e.Message)
 	return e
 }
 
-func (e *Extension) sessionReadError(ctx context.Context, redact *protocol.Redactor, err error) *llm.Error {
+func (e *Extension) sessionReadError(ctx context.Context, redact *liveRedactor, err error) *llm.Error {
 	s := &Stream{ctx: ctx, ext: e, redact: redact}
 	return s.readError(err)
 }
@@ -206,7 +207,8 @@ func (s *Session) Turn(ctx context.Context, account protocol.Account, req llm.Re
 		s.mu.Unlock()
 		return refuse(&llm.Error{Code: llm.CodeInternal, Message: "a turn is already running on this session"})
 	}
-	for _, c := range s.ext.holdAccount(account) {
+	held, rev := s.ext.holdAccount(account)
+	for _, c := range held {
 		if c != nil && !slices.ContainsFunc(s.creds, func(o *protocol.Credential) bool { return sameCredential(o, c) }) {
 			s.creds = append(s.creds, c)
 		}
@@ -216,7 +218,7 @@ func (s *Session) Turn(ctx context.Context, account protocol.Account, req llm.Re
 	}
 	s.pieces = s.pieces.add(s.ext.accountPieces(account))
 	s.running = true
-	t.redact = s.ext.redactorFor("session "+s.accountID, s.creds...)
+	t.redact = s.ext.live(s.ext.redactorFor("session "+s.accountID, s.creds...), rev)
 	t.pieces = slices.Clone(s.pieces)
 	s.mu.Unlock()
 
@@ -301,7 +303,7 @@ func (s *Session) Close() {
 type SessionStream struct {
 	s       *Session
 	ctx     context.Context
-	redact  *protocol.Redactor
+	redact  *liveRedactor
 	pieces  pieces
 	held    heldCapture
 	seq     llm.Sequence
@@ -391,7 +393,7 @@ func (t *SessionStream) Next() llm.Event {
 			break
 		}
 		if t.capture != nil && f.reply.Diagnostic != nil {
-			t.held.hold(redactDiagnostic(t.redact, *f.reply.Diagnostic))
+			t.held.hold(t.redact.diagnostic(*f.reply.Diagnostic))
 		}
 	}
 	if err := t.seq.Check(f.reply.Event); err != nil {

@@ -1,0 +1,87 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/sdk"
+)
+
+const (
+	model = {{printf "%q" .Model}}
+	reply = {{printf "%q" .Reply}}
+)
+
+type script struct {
+	Reply []string   `json:"reply"`
+	Usage *llm.Usage `json:"usage"`
+	Error *llm.Error `json:"error"`
+	Hang  bool       `json:"hang"`
+}
+
+func main() {
+	err := sdk.Serve(sdk.Extension{
+		ID:       os.Getenv(protocol.EnvExtensionID),
+		Version:  manifestVersion(),
+		Generate: generate,
+		Models:   models,
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, {{printf "%q" .Name}}+":", err)
+		os.Exit(1)
+	}
+}
+
+func manifestVersion() string {
+	var m struct {
+		Version string `json:"version"`
+	}
+	if b, err := os.ReadFile("pluxy-extension.json"); err == nil {
+		_ = json.Unmarshal(b, &m)
+	}
+	return m.Version
+}
+
+func models(context.Context, sdk.ModelsCall) (*protocol.ModelList, error) {
+	return &protocol.ModelList{Models: []protocol.Model{
+		{ID: model},
+	}}, nil
+}
+
+func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
+	s := script{Reply: strings.SplitAfterN(reply, " ", 2)}
+	if len(call.Account.Settings) > 0 {
+		if err := json.Unmarshal(call.Account.Settings, &s); err != nil {
+			return &llm.Error{Code: llm.CodeInvalidRequest, Message: "the account's settings are not a script: " + err.Error(), Scope: llm.ScopeCredential}
+		}
+	}
+	fmt.Fprintf(os.Stderr, "answering %s for account %s\n", call.Request.Model, call.Account.ID)
+	if s.Error != nil {
+		return s.Error
+	}
+	if err := out.Start(llm.ResponseInfo{ID: "reply-1", Model: call.Request.Model}); err != nil {
+		return err
+	}
+	item, err := out.StartItem(llm.ItemStart{Kind: llm.ItemMessage})
+	if err != nil {
+		return err
+	}
+	for _, piece := range s.Reply {
+		if err := out.Text(item, piece); err != nil {
+			return err
+		}
+	}
+	if s.Hang {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	if err := out.EndItem(item); err != nil {
+		return err
+	}
+	return out.Finish(llm.Finish{Reason: llm.FinishStop, RawReason: "stop"}, s.Usage)
+}

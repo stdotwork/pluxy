@@ -47,18 +47,34 @@ func (e *Extension) settings() (Settings, error) {
 }
 
 func (e *Extension) holdPackageSettings(s Settings) {
-	e.held.addSettings(packageSettings, secretsCredential(s.Secrets))
+	if e.held.addSettings(packageSettings, secretsCredential(s.Secrets)) {
+		e.held.pkgRev.Add(1)
+	}
 }
 
 func (h *held) packageSecrets() []*protocol.Credential {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return h.packageCredentials()
+}
+
+func (h *held) packageCredentials() []*protocol.Credential {
 	list := h.settings[packageSettings]
 	out := make([]*protocol.Credential, len(list))
 	for i, hc := range list {
 		out[i] = hc.c
 	}
 	return out
+}
+
+func (h *held) packageRedactor() *lateRedactor {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	rev := h.pkgRev.Load()
+	if h.pkgLate == nil || h.pkgLate.rev != rev {
+		h.pkgLate = &lateRedactor{rev: rev, r: protocol.NewRedactor(h.packageCredentials()...)}
+	}
+	return h.pkgLate
 }
 
 func (e *Extension) attachTo(deadline time.Time) error {
