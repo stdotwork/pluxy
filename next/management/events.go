@@ -1,24 +1,15 @@
 package management
 
-import (
-	"encoding/json"
-	"time"
-)
+import "github.com/stdotwork/pluxy/next/protocol"
 
 const (
 	EventReady          = "ready"
-	EventPackageChanged = "package.changed"
+	EventPackageChanged = protocol.EventPackageChanged
 )
 
 const PackageNotInstalled = "not_installed"
 
-type Event struct {
-	ID   uint64          `json:"id"`
-	Type string          `json:"type"`
-	At   time.Time       `json:"at"`
-	Lost uint64          `json:"lost,omitempty"`
-	Data json.RawMessage `json:"data,omitempty"`
-}
+type Event = protocol.Event
 
 type PackageChanged struct {
 	ID       string `json:"id"`
