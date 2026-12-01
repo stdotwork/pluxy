@@ -41,6 +41,10 @@ function services(over: Partial<Services> = {}): Services & { calls: string[] } 
       calls.push(`set ${JSON.stringify(values)}`);
       return { result: { values, set: [] } };
     },
+    dataGet: async (piece) => {
+      calls.push(`data ${piece}`);
+      return { result: { id: piece, shape: "stat", data: { value: 1, label: "today" } } };
+    },
     ...over,
   };
 }
@@ -61,6 +65,36 @@ describe("the channel", () => {
       { v: 0, id: "1", result: { theme_version: 0 } },
       { v: 0, id: "2", result: { values: { a: 1 }, set: [] } },
     ]);
+  });
+
+  test("data.get reads one of the package's own pieces, and needs no permission", async () => {
+    const { sent, deliver, s } = open([]);
+    deliver({ v: 0, id: "1", method: "data.get", params: { piece: "removed-today" } });
+    await settled();
+    expect(sent).toEqual([
+      { v: 0, id: "1", result: { id: "removed-today", shape: "stat", data: { value: 1, label: "today" } } },
+    ]);
+    expect(s.calls).toEqual(["data removed-today"]);
+  });
+
+  test("data.get refuses params that do not name a piece, without running it", async () => {
+    const { sent, deliver, s } = open([]);
+    const bad = [
+      null,
+      {},
+      { piece: 5 },
+      { piece: "Bad Id" },
+      { piece: "a", extension: "other/ext" },
+      { piece: "x".repeat(65) },
+    ];
+    bad.forEach((params, i) => {
+      deliver({ v: 0, id: String(i), method: "data.get", params });
+    });
+    await settled();
+    expect(sent.map((m) => (m.error as { code: string }).code)).toEqual(
+      Array(bad.length).fill("bad_request"),
+    );
+    expect(s.calls).toEqual([]);
   });
 
   test("refuses a method the extension did not declare, without running it", async () => {
