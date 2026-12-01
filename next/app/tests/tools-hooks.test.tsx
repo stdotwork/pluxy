@@ -251,6 +251,14 @@ describe("toolHooks", () => {
     }
   });
 
+  test("the setup's rail starts with the app's own step, done; Tools has no such step", () => {
+    for (const mode of ["managed", "local", "remote"] as const) {
+      const { tools, setup } = toolHooks(input(mode));
+      expect(setup.before).toEqual(["Where it runs"]);
+      expect(tools).not.toHaveProperty("before");
+    }
+  });
+
   test("connected to a pluxy elsewhere: its tools as they are, no add-on buttons or extra rows, eight local links", () => {
     const { tools, setup } = toolHooks(input("remote"));
     for (const hooks of [tools, setup]) {

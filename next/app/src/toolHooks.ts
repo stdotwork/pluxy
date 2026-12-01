@@ -2,6 +2,7 @@ import type { SetupClient } from "../../ui/kit/api";
 import type { SetupOptions } from "../../ui/kit/pages/setup";
 import type { ToolsOptions } from "../../ui/kit/pages/tools";
 import { type AddonView, type agentPages, toolAction, toolNotes } from "./agentPages";
+import { FIRST } from "./connectionCopy";
 import type { Connection } from "./host";
 import { readKeyOwners } from "./keyOwners";
 
@@ -32,6 +33,7 @@ export function toolHooks(input: ToolHooksInput): { tools: ToolsOptions; setup: 
     },
     setup: {
       ...common,
+      before: [FIRST.rail[0] ?? ""],
       toolAction: remote ? undefined : toolAction(agents, view, input.loadDevice, true),
     },
   };

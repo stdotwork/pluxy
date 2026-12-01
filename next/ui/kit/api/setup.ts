@@ -90,6 +90,8 @@ export interface SetupPool {
   accounts: string[];
 }
 
+export type SetupStep = "switch" | "install" | "accounts" | "tools";
+
 export interface Setup {
   first_run: boolean;
   scanning: boolean;
@@ -98,11 +100,14 @@ export interface Setup {
   picks: SetupPick[];
   pools: SetupPool[];
   registries?: number;
+  update_check?: boolean;
+  update_check_asked?: boolean;
+  skipped: string[];
 }
 
 export interface SetupApplyResult {
   id: string;
-  status: "done" | "error";
+  status: "done" | "error" | "unverified";
   package?: Package;
   error?: string;
 }
@@ -156,8 +161,17 @@ export interface SwitchReport {
 export const setupApi = (host: Host) => ({
   setup: () => host.call<Setup>("GET", "/setup"),
   scanSetup: () => host.call<Setup>("POST", "/setup/scan"),
-  applySetup: (picks: string[]) =>
-    host.call<{ results: SetupApplyResult[] }>("POST", "/setup/apply", { picks }),
+  applySetup: (picks: string[], allowUnverified = false) =>
+    host.call<{ results: SetupApplyResult[] }>(
+      "POST",
+      "/setup/apply",
+      allowUnverified ? { picks, allow_unverified: true } : { picks },
+    ),
+  setUpdateCheck: (on: boolean) =>
+    host.call<{ results: SetupApplyResult[]; update_check?: boolean }>("POST", "/setup/apply", {
+      update_check: on,
+    }),
+  skipSetupStep: (step: SetupStep) => host.call<Setup>("POST", "/setup/skip", { step }),
   importSetup: (config: string, authDir: string | undefined, dryRun: boolean) =>
     host.call<ImportReport>("POST", "/setup/import", { config, auth_dir: authDir, dry_run: dryRun }),
   switchSetup: (config: string, authDir: string | undefined, dryRun: boolean) =>
