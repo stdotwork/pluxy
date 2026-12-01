@@ -140,13 +140,15 @@ type Core struct {
 
 	pkgOps sync.Mutex
 
-	mu       sync.Mutex
-	desired  Revision
-	active   Revision
-	draining []*host.Managed
-	retired  []packages.Installed
+	mu         sync.Mutex
+	desired    Revision
+	active     Revision
+	draining   []*host.Managed
+	retired    []packages.Installed
+	installing map[string]bool
 
 	described sync.Map
+	upkeep    *upkeep
 
 	events *events.Bus
 	views  packageViews
@@ -173,6 +175,7 @@ func Start(opts Options) (*Core, error) {
 	c.opts.Host.Settings = c.programSettings
 	c.opts.Host.StateChanged = func() {
 		c.pokePackageEvents()
+		c.pokeRollbacks()
 		c.state.Wake()
 	}
 	c.opts.Host.Payload = func() *payload.Rules {
@@ -218,6 +221,7 @@ func Start(opts Options) (*Core, error) {
 	})
 	c.checked = newCheckedStore(StateDir(opts.ConfigPath))
 	c.lists = newListsFile(StateDir(opts.ConfigPath))
+	c.upkeep = newUpkeep(StateDir(opts.ConfigPath))
 	c.pkgDir = cfg.Packages.Dir
 	c.settings = extconfig.NewStore(filepath.Join(c.pkgDir, ".settings"))
 	if c.initial, err = c.loadPackages(); err != nil {
@@ -236,6 +240,7 @@ func Start(opts Options) (*Core, error) {
 		return nil, err
 	}
 	c.startPackageEvents()
+	c.startUpkeep()
 	c.creds.OnChange(c.accountsChanged)
 	snap := c.cur.Load()
 	inUse := len(snap.pkgs) > 0 || len(snap.Config.Accounts()) > 0 || len(c.creds.Records()) > 0 || len(c.creds.Broken()) > 0
@@ -748,10 +753,11 @@ func (c *Core) prepareExtension(spec extensionSpec, rev uint64, prev *snapshot, 
 		}
 	}
 	p := policy(spec.cfg)
-	if g, ok := host.Ready(contents, known, rev, p, c.opts.Host); ok {
+	opts := c.hostOptions(spec.pkg)
+	if g, ok := host.Ready(contents, known, rev, p, opts); ok {
 		return g, nil
 	}
-	g, err := host.Check(contents, rev, p, c.opts.Host)
+	g, err := host.Check(contents, rev, p, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -988,11 +994,14 @@ func policy(x server.ExtensionConfig) host.Policy {
 }
 
 func (c *Core) Stop() {
+	c.bgCancel()
+	if c.upkeep != nil {
+		c.upkeep.running.Wait()
+	}
 	c.reloading.Lock()
 	defer c.reloading.Unlock()
 	c.stopped = true
 	c.events.Close()
-	c.bgCancel()
 	c.bgMu.Lock()
 	c.bgClosed = true
 	c.bgMu.Unlock()
@@ -1014,6 +1023,9 @@ func (c *Core) Stop() {
 		wg.Go(g.Stop)
 	}
 	wg.Wait()
+	if err := packages.ClearTrials(c.pkgDir); err != nil {
+		log.Printf("removing the files of packages on trial: %v", err)
+	}
 	c.bgWG.Wait()
 	if s := c.cur.Load(); s != nil && s.pprof != nil {
 		s.pprof.close()

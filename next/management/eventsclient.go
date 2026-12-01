@@ -17,9 +17,19 @@ var ErrEventsEnded = errors.New("core ended the event stream")
 const maxEventLine = 1 << 20
 
 func (c *Client) Events(ctx context.Context, types []string, fn func(Event) error) error {
-	var q url.Values
+	return c.EventsAbout(ctx, types, "", fn)
+}
+
+func (c *Client) EventsAbout(ctx context.Context, types []string, pkg string, fn func(Event) error) error {
+	q := url.Values{}
 	if len(types) > 0 {
-		q = url.Values{"types": {strings.Join(types, ",")}}
+		q.Set("types", strings.Join(types, ","))
+	}
+	if pkg != "" {
+		q.Set("package", pkg)
+	}
+	if len(q) == 0 {
+		q = nil
 	}
 	resp, done, err := c.open(ctx, http.MethodGet, "/events", q)
 	if err != nil {

@@ -64,7 +64,7 @@ func expectNoEvent(t *testing.T, sub *events.Subscription) {
 
 func TestPackageChangedFollowsInstallEnableDisableUpgradeAndRemoval(t *testing.T) {
 	c := startEventsCore(t)
-	sub := c.Events().Subscribe([]string{management.EventPackageChanged})
+	sub := c.Events().Subscribe([]string{management.EventPackageChanged}, "")
 	defer sub.Close()
 	folder := themeFolder(t)
 	install := func(src string, replace bool) {
@@ -91,7 +91,7 @@ func TestPackageChangedFollowsInstallEnableDisableUpgradeAndRemoval(t *testing.T
 			install(next, true)
 		}, management.PackageChanged{ID: "acme/themes", Version: "1.1.0", OldState: "active", State: "active"}},
 		{func() {
-			if err := c.RemovePackage("acme/themes"); err != nil {
+			if err := c.RemovePackage("acme/themes", false); err != nil {
 				t.Fatal(err)
 			}
 		}, management.PackageChanged{ID: "acme/themes", Version: "1.1.0", OldState: "active", State: management.PackageNotInstalled}},
@@ -107,7 +107,7 @@ func TestPackageChangedFollowsInstallEnableDisableUpgradeAndRemoval(t *testing.T
 
 func TestPackageChangedStaysQuietWhenNothingShownChanged(t *testing.T) {
 	c := startEventsCore(t)
-	sub := c.Events().Subscribe(nil)
+	sub := c.Events().Subscribe(nil, "")
 	defer sub.Close()
 	if _, err := c.Install(context.Background(), InstallRequest{Source: &packages.Source{Kind: packages.SourceFolder, Path: themeFolder(t)}, AllowUnverified: true, Enable: true}); err != nil {
 		t.Fatal(err)
@@ -125,7 +125,7 @@ func TestPackageViewsStayCurrentWithNoListener(t *testing.T) {
 		t.Fatal(err)
 	}
 	time.Sleep(300 * time.Millisecond)
-	sub := c.Events().Subscribe(nil)
+	sub := c.Events().Subscribe(nil, "")
 	defer sub.Close()
 	if err := c.Reload("test"); err != nil {
 		t.Fatal(err)
@@ -144,7 +144,7 @@ func mustView(t *testing.T) func(PackageView, error) {
 
 func TestAChangedManagementKeyEndsOpenStreams(t *testing.T) {
 	c := startEventsCore(t)
-	sub := c.Events().Subscribe(nil)
+	sub := c.Events().Subscribe(nil, "")
 	defer sub.Close()
 	if err := c.Reload("test"); err != nil {
 		t.Fatal(err)
@@ -174,7 +174,7 @@ func TestAChangedManagementKeyEndsOpenStreams(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the stream opened with the old key is still open")
 	}
-	later := c.Events().Subscribe(nil)
+	later := c.Events().Subscribe(nil, "")
 	defer later.Close()
 	if !c.Events().Listening() {
 		t.Fatal("the bus stopped taking subscriptions after the key changed")

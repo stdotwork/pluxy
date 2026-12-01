@@ -68,6 +68,7 @@ core after running requests finish (at most 10 seconds).
 | `-watch-interval <duration>` | How often to look for config file changes (default `1s`; `0` does not watch). |
 | `-bundled <index.json>` | The index of the registry of bundled packages (default: `bundled/index.json` beside the program, when it exists). |
 | `-listen-fd <n>` | Serve on the listening TCP socket inherited at this file descriptor instead of binding `listen`; for a program that starts core and keeps the socket. |
+| `-ext <source>` | Try a package for this run of core, as `pluxy ext try` does: once core listens, it installs the package as a trial and enables it, without asking, since typing the flag is the consent. `<source>` is any source `pluxy ext install` takes; after a registry URL, put the package's ID after a space, as in `-ext 'https://example.com/index.json acme/themes'`. May be repeated. A package that fails to install is logged, and core keeps running. |
 | `-version` | Print the build's version, commit and build date, then exit. |
 
 ### `pluxy init`
@@ -201,6 +202,8 @@ Show what core found on this machine and suggested packages.
 | `--yes` | apply suggested picks without asking |
 | `--unverified` | install picks even when they are unverified (a build whose bundled packages do not match the digest it was built with) |
 
+On a terminal, after the picks, `pluxy setup` asks once `Check for updates and revoked packages once a day? [y/N]` when `packages.update_check` is off and setup has not recorded an answer. The answer is kept, so it is not asked again, and a yes turns on `packages.update_check`. It does not ask with `--yes` or `--json`.
+
 ### `pluxy setup scan`
 
 Look for client tools, sign-ins and existing setups again.
@@ -214,6 +217,7 @@ Install and enable setup picks.
 | `--pick <value>` | package ID to install and enable (may be repeated) |
 | `--yes` | apply suggested picks without asking when --pick is not given |
 | `--unverified` | install picks even when they are unverified (a build whose bundled packages do not match the digest it was built with) |
+| `--update-check` | check for updates and revoked packages once a day (`--update-check=false` turns it off); with no `--pick`, only this is set |
 
 Picks that come with pluxy install with no question. In a build without the bundled registry's
 digest, such as one made with `go run`, they are unverified, and a pick is reported as unverified
@@ -383,10 +387,10 @@ Ask providers for their model lists again now.
 
 Installed extension packages and their state: each package's ID, version, title, kinds (what it
 adds, such as `provider` or `theme`, with the number of each contribution, as in `theme (2)`),
-whether it is enabled, its state, its trust and the source it came from, such as `registry bundled`,
+whether it is enabled, its state (with `(on trial until core stops)` for a [trial](#pluxy-ext-try-source-id)), its trust and the source it came from, such as `registry bundled`,
 `github:acme/pluxy-alerts@v0.3.0` or `folder /home/you/my-extension`. Trust is `Verified by <key>`
 (a key core trusts signed its registry's index), `Comes with pluxy` (from the registry this build
-shipped with), `Unverified`, or `Revoked`, with why in `STATE`.
+shipped with), `Unverified`, or `Revoked`, with why in `STATE`. `VERSION` adds `(pinned)` for a pinned package and `(update: <version>)` when the last update check offered one. `STATE` adds `rolled back from <version> on <time>, <reason>` for a package core switched back to its previous version. The last line is `Updates: checked <time>.`, or `Updates: never checked; pluxy ext update --check checks now.` before the first check.
 
 ### `pluxy ext available`
 
@@ -428,6 +432,71 @@ one, `pluxy` shows what it is, what it asks for and what an unverified program c
 `--unverified` is given; with `--json` it prints core's refusal, whose `gate` holds the same
 details.
 
+Installing another version of an installed package keeps the old version as its previous version, which `pluxy ext rollback` switches back to.
+
+### `pluxy ext try <source> [id]`
+
+Install a package for this run of core only: it is enabled and runs like an installed package, but
+it is gone when core stops, unless `pluxy ext keep` keeps it. It takes the same sources and flags as
+`pluxy ext install`, and asks the same way before trying an unverified package (`Try it until core
+stops? [y/N]`). It prints that the trial lasts until core stops and that `pluxy ext keep <id>` keeps
+it. Core refuses (exit 6) to try a package whose ID is installed already.
+
+| Flag | What it does |
+| --- | --- |
+| `--registry <value>` | the registry to install from (default: the first that has it) |
+| `--replace` | replace the package when it is installed from another source, or with other files at the same version |
+| `--unverified` | install it even when no key core trusts vouches for it, without asking (it runs as you and can read pluxy's keys and every account's sign-in) |
+| `--version <value>` | the release to install (default: the newest this core can run) |
+
+### `pluxy ext keep <id>`
+
+Keep a package on trial: core copies it out of its trial folder and records it, so it stays
+installed when core stops. A package that is not on trial stays as it is.
+
+### `pluxy ext search <words>...`
+
+Search every configured registry for packages whose ID, publisher (the part before `/`), title or
+summary holds every word, ignoring case. It prints the same columns as `pluxy ext available`, says on
+standard error which registries could not be read, and exits 5 when nothing matches.
+
+| Flag | What it does |
+| --- | --- |
+| `--kind <value>` | only packages that add this kind, such as `provider` or `theme` |
+
+### `pluxy ext new <folder>`
+
+Write a new package into `<folder>`, which must be empty or not exist yet, and print the next steps.
+It needs no core. `--kind` says what the package adds:
+
+- `provider`: a Go module with `pluxy-extension.json` (programs under `bin/` for this platform and
+  the other common ones, the protocol this core speaks), `main.go` (a provider on pluxy's SDK that
+  answers its one model, `<name>-model`, with a fixed reply and calls no upstream) and `main_test.go`
+  (pluxy's conformance kit; `go test` runs it). Its `go.mod` requires pluxy's SDK at the commit this
+  `pluxy` was built from; with `--sdk`, or when the build does not know its commit, it builds against
+  a pluxy checkout instead (without `--sdk` it then refuses, exit 2). It then runs `go mod tidy`; when
+  that fails, it says why and how to go on, and the files stay.
+- `theme`: a package with one theme, `themes/<name>.json`, that installs as it is.
+
+| Flag | What it does |
+| --- | --- |
+| `--id <value>` | the package's ID, publisher/name (default: `local/` and the folder's name, in lower case) |
+| `--kind <value>` | what the package adds: `provider` or `theme` |
+| `--sdk <value>` | pluxy's `next` folder, for a provider to build against instead of this build's commit |
+
+### `pluxy ext dev <folder>`
+
+Try a package folder in a core on this machine and reload it each time a file in it changes, the
+loop for working on a package. It builds the folder first when it has a `go.mod` (`go build`, to the
+manifest's program for this platform), installs it as a trial from the folder, and then looks for
+changes every quarter second, leaving out `.git`, the built program and editor temporary files. A
+change, once the files have been still for 300 ms, rebuilds and reinstalls only that package: other
+packages keep running. A failed build prints the compiler's output, and the copy installed before
+keeps running. The package's log lines (its stderr) are printed as they come, and standard error says
+when it reloads and when its program fails. Ctrl-C (or `SIGTERM`) removes the trial and exits 0; a
+trial kept meanwhile with `pluxy ext keep` stays. A core on another machine cannot read the folder:
+the command says so, and `pluxy ext try <file>` with a package file from `pluxy-pack` works there.
+
 ### `pluxy ext keys`
 
 The keys core trusts to vouch for packages: a registry whose index one of them signed shows its
@@ -453,7 +522,34 @@ Stop routing to an installed package.
 
 ### `pluxy ext remove <id>`
 
-Remove a package's files; its accounts stay.
+Remove a package's files, those of its previous version too; its accounts stay.
+
+### `pluxy ext update [id...]`
+
+Check the registries for updates now, then install every update offered, or only those of the packages named. A package is checked when it came from a registry, a registry URL or a GitHub release, and is not pinned; one installed from git, a folder or a package file never is. Core offers the first release the index lists above the installed version that runs here, is not revoked and has a higher version by [Semantic Versioning](https://semver.org/#spec-item-11) order, and nothing when the index no longer lists the installed version or a version is not of the `MAJOR.MINOR.PATCH` form. A package that was rolled back is not offered the version it was rolled back from again.
+
+| Flag | What it does |
+| --- | --- |
+| `--check` | only check for updates and list them; install nothing |
+| `--unverified` | install an update even when no key core trusts vouches for it, without asking |
+
+`--check` prints a table of `ID`, `INSTALLED`, `UPDATE` and `TRUST` and the time of the check, or `No updates`. A registry that could not be read is reported on standard error. An update whose new release is unverified goes through the same question as `pluxy ext install`: it shows what the package is and asks `Install it? [y/N]`, and when standard input is not a terminal it exits 6 unless `--unverified` is given. Naming a package with no update offered exits 5. When some updates fail the others are still installed and the exit code is that of the last failure. With `--json` it prints `{"packages": [...]}`, the packages installed. A check you ask for never installs anything by itself; core installs updates on its own only as [`packages.auto_update`](config.md#packages) says.
+
+### `pluxy ext rollback <id>`
+
+Switch a package back to the version it had before its last update. When the package is enabled, the previous version must start before core switches to it; when it does not, the current version stays. For a previous version installed from a registry, a registry URL or a GitHub release, core first reads that source's index for revocations. Core refuses when there is no previous version, when it was revoked, or when its files are missing or changed since it was installed (exit 6). When the index cannot be read, core rolls back on the revocations it already knew of and the command says so on standard error. The package keeps its enabled and pinned state, and `pluxy ext list` then shows it as rolled back.
+
+### `pluxy ext pin <id>[@<version>]`
+
+Keep a package at its version: core never offers it an update and never installs one. With `@<version>`, core first installs that version from the package's own source, which is refused for a package installed from git, a folder or a package file.
+
+| Flag | What it does |
+| --- | --- |
+| `--unverified` | install the version even when no key core trusts vouches for it, without asking |
+
+### `pluxy ext unpin <id>`
+
+Let a pinned package be offered updates again.
 
 ## Usage
 

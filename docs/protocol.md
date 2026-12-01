@@ -329,7 +329,7 @@ newest first, each pinned to its archives' SHA-256 digests and sizes:
 | `suggest` | Version 1, optional: where the package is offered unasked, as lower-case words; `setup` offers it when a new install is set up. |
 | `permissions` | Version 1: what the package's manifest asks for (its `permissions` and `ui.permissions`), shown before anything is downloaded. Core refuses an install whose manifest asks for one this list does not have. |
 | `categories` | Version 1, optional: tags, as lower-case words. `cloaking` and `filter-rewrite` are reserved: a package with either is never verified, whatever its `tier` says. |
-| `releases` | Releases offered, newest first. A release's `version` appears once per package. |
+| `releases` | Releases offered, newest first. A release's `version` appears once per package. The order matters for updates: core offers the first release that runs here and is listed before the installed version, and nothing when the index no longer lists the installed version. |
 | `protocol` | Protocol versions the release's program speaks, so core can pick a release it can run before downloading it. Absent for a package with no program. |
 | `requires` | Version 1, optional: `{"core": "<version>"}`, the oldest core the release runs on, as its manifest's `requires.core`. Core skips a release that needs a newer core. |
 | `artifacts` | The release's archives by platform (`GOOS/GOARCH`), or under `any` for an archive that holds no program and installs on every platform. Core takes its own platform's archive first, then `any`, and refuses an archive from `any` whose manifest runs a program. |
@@ -1821,8 +1821,14 @@ holds the settings as they are then.
 Core never logs settings. It removes the values of `writeOnly` settings that are 8 bytes or longer,
 and the secrets its rules find in settings by their names (as in an account's `settings`, see
 [Secrets](#secrets)), from the extension's stderr and stdout lines and from its replies to calls,
-also after a change replaced them. A call's replies are cleaned of the secrets core had sent the
-program when the call started; one sent while the call runs is removed from later calls' replies.
+also after a change replaced them. A call's replies, a session turn's and a login's are cleaned of
+every secret core has sent the program, also one sent while the call runs, from the moment core
+sends it, in the same places core cleans of an account's secrets (see [Secrets](#secrets)): the
+events' error text and upstream fields, a login's prompts, diagnostics, and the pieces of a body
+passed through. Generated text and tool names are the reply itself and are passed on as they are,
+as are a login grant's label and identity. A body piece that core has already sent on to the
+client before the change cannot be taken back, and the bytes core still held back of a secret cut
+across pieces go through the new secret's check.
 Still never write them in either.
 
 In Go, set `sdk.Extension.Configure`: the SDK then lists `attach`, calls `Configure` with the

@@ -346,6 +346,44 @@ The manifest says what the hook gets and what happens when it fails:
 
 The phases, modes, fields and frames are in [protocol.md](protocol.md#hooks).
 
+## Develop a package
+
+`pluxy ext new` writes a package to start from, and `pluxy ext dev` runs it in your core while you
+work on it, reloading it each time you save. You need a core running on this computer, and Go for a
+provider.
+
+```bash
+pluxy ext new ./my-provider --kind provider
+cd my-provider
+pluxy ext dev .
+```
+
+`--kind provider` writes a Go module: a provider on pluxy's SDK (`main.go`) that answers one model,
+`my-provider-model`, with a fixed reply, its manifest, and a test that runs pluxy's conformance kit
+(`go test`). The package's ID is `local/my-provider`; `--id acme/my-provider` gives it another.
+`--kind theme` writes a theme package instead.
+
+`pluxy ext dev .` builds the program, installs the folder as a trial and prints the program's log
+lines as it writes them. Give the provider an account to send it requests, in core's config:
+
+```json
+{"extensions": {"local/my-provider": {"accounts": [{"id": "my-provider"}]}}}
+```
+
+Then change the reply in `main.go` and save: `pluxy ext dev` rebuilds it and reloads only that
+package, and the next request for `my-provider-model` gets the new reply. Other packages keep
+running. When the build fails, it prints the compiler's errors and the last good build keeps
+running. Ctrl-C removes the package from core.
+
+Two more ways to try a package without installing it for good, the way `pi -e` loads an extension
+for one run:
+
+- `pluxy ext try <source>` installs a package from any source `pluxy ext install` takes for as long
+  as core runs. `pluxy ext keep <id>` keeps it.
+- `pluxy serve -ext <source>` starts core with the package on trial; repeat the flag for more.
+
+A trial is never written to the packages record, so a restart of core forgets it.
+
 ## Ways to install a package
 
 `pluxy ext install` takes the package's source as its first argument. Every source goes through the
@@ -401,3 +439,23 @@ A package installed from one source stays tied to it: installing the same ID fro
 refused until you remove the package or add `--replace`. Installing the same version again with
 changed files (an edited folder, say) is also refused without `--replace`; raising `version` in the
 manifest is the usual way.
+
+## Updates
+
+To ship an update, add the new release at the top of the package's `releases` in the registry's index, keep the older releases listed below it, and sign the index again (`pluxy-pack -sign <index.json> -sign-key <key>`). Core offers the first release that runs on the user's machine and is listed above the version they have installed, so a release listed below it is never offered, and an index that no longer lists the installed version offers nothing. Core never offers an older version. An update is offered only for a package installed from a registry, a registry URL or a GitHub release; one installed from a git repository, a folder or a package file is never checked, and its user installs it again from there.
+
+A user sees and installs updates with these commands:
+
+```bash
+pluxy ext update --check     # check now and list what is offered
+pluxy ext update             # check now and install every update offered
+pluxy ext update acme/themes # only this package
+```
+
+`pluxy ext list` shows `(update: <version>)` beside a package with an update offered. An update goes through the same steps and the same consent as an install: when the new release is unverified, `pluxy ext update` asks, and exits 6 without a terminal unless `--unverified` is given. Core never starts a package whose files changed after install, and an update does not change that.
+
+When an install replaces a version, core keeps the old version's files as the package's previous version, one per package. `pluxy ext rollback acme/themes` switches back to it, and the package then has no previous version. When an enabled package's program is quarantined after repeated crashes within 10 minutes of its install and it has a previous version that no revocation core knows of covers, core rolls back on its own; `pluxy ext list` then shows `rolled back from <version>` with the reason. Core does not roll back to a previous version whose files are missing or changed since it was installed, or that a revocation core knows of covers. `pluxy ext rollback` first reads the previous version's index for revocations; the automatic rollback reads none and goes by those core already knows of. The version a package was rolled back from is not offered as an update again; the next newer release is.
+
+`pluxy ext pin acme/themes` keeps a package at its version: it is never offered or given an update. `pluxy ext pin acme/themes@1.0.0` first installs that version from the package's own source, which a package installed from git, a folder or a package file cannot do. `pluxy ext unpin` ends it.
+
+Core checks for updates only when asked, unless `packages.update_check` is on ([config.md](config.md#packages)), which makes it check once a day for updates and for revoked packages. `packages.auto_update` goes one step further: after the daily check, core installs an update by itself only when the installed package is verified, the new release is verified by the same signer, and the package is not pinned. An unverified package, a release from another signer, and a pinned package always wait for a person, so an update to an unverified release is never installed without the consent an install needs. Core installs only the archive the daily check offered, and only while its index is still verified by the same signer; when the registry changes either in between, the update waits for a person.
