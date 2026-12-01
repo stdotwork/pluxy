@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -27,7 +28,7 @@ func main() {
 		Hooks:     map[string]sdk.HookHandler{captureHook: k.hook},
 		Events:    k.event,
 		Attached:  k.attached,
-		Pieces:    map[string]sdk.PieceHandler{keptPiece: k.piece},
+		Pieces:    map[string]sdk.PieceHandler{keptPiece: k.piece, windowPiece: k.windowPiece},
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "cache-keeper:", err)
@@ -54,7 +55,12 @@ func (k *keeper) hook(_ context.Context, call *sdk.HookCall) (*sdk.HookResult, e
 }
 
 func (k *keeper) event(_ context.Context, ev protocol.Event) {
-	if ev.Type != protocol.EventRequestFinished {
+	switch ev.Type {
+	case protocol.EventAccountChanged:
+		k.starts.accountsChanged()
+		return
+	case protocol.EventRequestFinished:
+	default:
 		return
 	}
 	var rec protocol.UsageRecord
@@ -66,6 +72,9 @@ func (k *keeper) event(_ context.Context, ev protocol.Event) {
 }
 
 func (k *keeper) attached(ctx context.Context, h *sdk.Host) {
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	wg.Go(func() { k.starts.run(ctx, h) })
 	t := time.NewTicker(tick)
 	defer t.Stop()
 	for {
@@ -80,6 +89,10 @@ func (k *keeper) attached(ctx context.Context, h *sdk.Host) {
 
 func (k *keeper) piece(context.Context, *sdk.PieceCall) (protocol.PieceData, error) {
 	return k.card(), nil
+}
+
+func (k *keeper) windowPiece(_ context.Context, call *sdk.PieceCall) (protocol.PieceData, error) {
+	return k.starts.piece(call.Params.Account), nil
 }
 
 func logf(format string, args ...any) {
