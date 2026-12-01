@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/llm"
@@ -100,6 +101,7 @@ type State struct {
 	bans        map[string]banState
 	unbannedSeq map[string]uint64
 	changes     chan struct{}
+	observer    atomic.Pointer[func()]
 	wakes       chan struct{}
 	usage       map[string]usageReading
 	read        map[string]time.Time
