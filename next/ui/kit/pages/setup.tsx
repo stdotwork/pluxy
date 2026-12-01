@@ -76,6 +76,7 @@ function Rail(props: {
   at: StepId;
   facts: SetupFacts;
   before: string[];
+  disabled: boolean;
   onGo: (step: StepId) => void;
 }) {
   const n = props.before.length + props.steps.indexOf(props.at) + 1;
@@ -107,6 +108,7 @@ function Rail(props: {
                 type="button"
                 class="setup-rail-item"
                 aria-current={step === props.at ? "step" : undefined}
+                disabled={props.disabled}
                 onClick={() => props.onGo(step)}
               >
                 <span class="setup-rail-mark" aria-hidden="true">
@@ -169,6 +171,7 @@ export function SetupPage(props: { options?: SetupOptions }) {
   const [at, setAt] = useState<StepId>();
   const [moved, setMoved] = useState(false);
   const [finishing, setFinishing] = useState(false);
+  const [switchBusy, setSwitchBusy] = useState(false);
   const [problemText, setProblemText] = useState<string>();
   const remote = options?.isRemote ?? !onThisMachine(host.address);
 
@@ -313,9 +316,9 @@ export function SetupPage(props: { options?: SetupOptions }) {
       loaded.reload();
     },
     reload,
-    reloadAccounts: accounts.reload,
-    packagesLoad: packages,
     finishing,
+    switchBusy,
+    setSwitchBusy,
   };
 
   const View = STEP_VIEWS[current];
@@ -324,7 +327,14 @@ export function SetupPage(props: { options?: SetupOptions }) {
       <h1 class="sr-only" data-part="page-title" tabIndex={-1}>
         {setup.first_run ? t("title") : t("titleLater")}
       </h1>
-      <Rail steps={steps} at={current} facts={facts} before={options?.before ?? []} onGo={go} />
+      <Rail
+        steps={steps}
+        at={current}
+        facts={facts}
+        before={options?.before ?? []}
+        disabled={switchBusy}
+        onGo={go}
+      />
     </div>
   );
   return (
@@ -334,7 +344,7 @@ export function SetupPage(props: { options?: SetupOptions }) {
         rail={rail}
         bar={
           setup.first_run && current !== "done" ? (
-            <Button variant="ghost" disabled={finishing} onClick={() => finish()}>
+            <Button variant="ghost" disabled={finishing || switchBusy} onClick={() => finish()}>
               {t("finishLater")}
             </Button>
           ) : undefined

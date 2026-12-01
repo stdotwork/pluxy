@@ -46,7 +46,7 @@ export type { CoreStatus } from "./sidebar";
 const t = strings("shell", {
   signInTitle: "Sign in to pluxy",
   signInHint:
-    "The management key is the password for this page. pluxy made one when it was installed, and keeps it in its config file.",
+    "The management key is the password for this page. pluxy made one the first time it started, and keeps it in its config file.",
   signInWhere:
     "To see it, open a terminal on the computer pluxy runs on and run {command}. {help} shows where the config file is.",
   key: "Management key",

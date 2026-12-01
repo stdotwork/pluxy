@@ -27,7 +27,6 @@ export const FORM = {
   certificateHint:
     "The file of the certificate authority that signed its certificate, often ca.pem, or rootCA.pem if mkcert made it. Not the certificate pluxy itself uses.",
   choose: "Choose…",
-  continue: "Continue",
   connect: "Connect",
   connected: "Connected",
   waiting: "Waiting for the key…",

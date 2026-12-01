@@ -13,7 +13,6 @@ const t = strings("setupAccounts", {
   nothing: "There is nothing to sign in with yet. Install at least one kind of AI account first.",
   toInstall: "Go to Install",
   signIn: "Sign in",
-  addKey: "Add",
   addAnother: "Add another",
   close: "Done adding",
   cancel: "Cancel",

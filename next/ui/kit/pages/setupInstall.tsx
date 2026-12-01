@@ -9,6 +9,7 @@ import {
   isInstalled,
   isTicked,
   joinNames,
+  kindPhrase,
   kindTitle,
   onComputer,
   pickStatus,
@@ -30,8 +31,8 @@ const t = strings("setupInstall", {
   installNothing: "Install",
   installing: "Installing…",
   tickOne: "Tick at least one, or skip this step.",
-  failed: "Could not install {title}: {error}.",
   failedShort: "Could not install: {error}.",
+  noReason: "no reason given",
   unverified: "pluxy cannot check who made {title}. Install it only if you trust where it came from.",
   installAnyway: "Install anyway",
   none: "This copy of pluxy has nothing to install. Extensions lists where pluxy looks for add-ons.",
@@ -113,7 +114,7 @@ function Pick(props: {
       )}
       {result?.status === "error" && !installed && (
         <p class="setup-pick-error" role="alert">
-          {t("failedShort", { error: (result.error ?? "").replace(/\.$/, "") })}
+          {t("failedShort", { error: result.error?.replace(/\.$/, "") || t("noReason") })}
         </p>
       )}
     </li>
@@ -130,6 +131,7 @@ export function InstallStep(props: { nav: SetupNav }) {
   const all = [...main, ...rest, ...extras];
   const ticked = all.filter((p) => isTicked(p, s.choices, s.results));
   const installedAny = all.some((p) => isInstalled(p, s.results));
+  const providerInstalled = [...main, ...rest].some((p) => isInstalled(p, s.results));
   const install = async (ids = ticked.map((p) => p.id), anyway = false) => {
     if (busy || ids.length === 0) return;
     setBusy(true);
@@ -143,7 +145,7 @@ export function InstallStep(props: { nav: SetupNav }) {
     if (out.reply.body && !failed) props.nav.next();
   };
   const tick = (id: string, on: boolean) => s.setChoices((c) => ({ ...c, [id]: on }));
-  const names = ticked.map(kindTitle);
+  const names = ticked.map(kindPhrase);
   const label =
     names.length === 0
       ? t("installNothing")
@@ -161,14 +163,15 @@ export function InstallStep(props: { nav: SetupNav }) {
       </StepScreen>
     );
   }
-  const shownMore = more || rest.some((p) => isTicked(p, s.choices, s.results) || isInstalled(p, s.results));
+  const restInUse = rest.some((p) => isTicked(p, s.choices, s.results) || isInstalled(p, s.results));
+  const shownMore = more || restInUse;
   return (
     <StepScreen
       step="install"
       title={t("title")}
       lead={t("lead")}
       nav={props.nav}
-      skip={!installedAny}
+      skip={!providerInstalled}
       primary={
         done ? undefined : (
           <Button variant="primary" busy={busy} disabled={ticked.length === 0} onClick={() => install()}>
@@ -201,10 +204,10 @@ export function InstallStep(props: { nav: SetupNav }) {
               />
             ))}
         </ul>
-        {rest.length > 0 && !shownMore && (
-          <button type="button" class="setup-more" aria-expanded="false" onClick={() => setMore(true)}>
+        {rest.length > 0 && !restInUse && (
+          <button type="button" class="setup-more" aria-expanded={more} onClick={() => setMore(!more)}>
             <Icon name="chevron" size={12} />
-            {t("more", { count: rest.length })}
+            {more ? t("hideMore") : t("more", { count: rest.length })}
           </button>
         )}
       </section>

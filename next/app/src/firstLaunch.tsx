@@ -114,7 +114,7 @@ export function FirstLaunch(props: { connection: Connection; onChange: (c: Conne
     );
   }
   const busy = connect.busy;
-  const said = problem ?? (there ? connect.problem : undefined);
+  const said = there ? connect.problem : problem;
   return (
     <Focus part="first-launch" width="wide" above={<FirstRail />} below={<p>{FIRST.later}</p>}>
       <section class="first-form setup-screen" aria-labelledby="first-heading">
@@ -140,7 +140,10 @@ export function FirstLaunch(props: { connection: Connection; onChange: (c: Conne
               picked={there}
               expands
               disabled={busy}
-              onPick={() => setThere(!there)}
+              onPick={() => {
+                if (!there) setProblem(undefined);
+                setThere(!there);
+              }}
             />
             {there && (
               <form

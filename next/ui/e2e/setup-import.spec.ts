@@ -21,6 +21,7 @@ interface SetupBody {
   found: {
     imports: {
       config: string;
+      auth_dir?: string;
       address?: string;
       switched?: { at: string; address: string; before: string };
     }[];
@@ -277,6 +278,9 @@ test("a page open at CLIProxyAPI's address is sent to pluxy's own address when i
 test("Finish later ends the first run and leaves a card on Home; Setup reopened is the wizard with a way out", async ({
   page,
 }) => {
+  const cpa = await found();
+  const copied = await core.mgmt("POST", "/setup/import", { config: cpa.config, auth_dir: cpa.auth_dir });
+  expect(copied.status).toBe(200);
   await openPanel(page, core);
   await signIn(page, core);
   await page.goto(`${core.base}/panel/#/setup`);

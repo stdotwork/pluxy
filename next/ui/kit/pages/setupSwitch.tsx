@@ -66,7 +66,6 @@ const t = strings("setupSwitch", {
     "CLIProxyAPI keeps running as it is. pluxy gets copies of its accounts, keys and settings. Where both use the same sign-in, both renew it, and one signs the other out.",
   "card.copy.stopped":
     "CLIProxyAPI is not running and is not changed. pluxy gets copies of its accounts, keys and settings. If you start it later, where both use the same sign-in, both renew it, and one signs the other out.",
-  gone: "pluxy no longer finds a CLIProxyAPI setup. Nothing is left to switch from.",
   "asking.switch": "Checking what switching would do…",
   "asking.copy": "Checking what copying would do…",
   "asking.back": "Checking what switching back would do…",
@@ -673,10 +672,10 @@ function SwitchBack(props: { onAsk: () => unknown }) {
   );
 }
 
-function retryWord(copying: boolean, refusal: Refusal): "tryAgain" | "refresh" | "checkAgain" | undefined {
+function retryWord(copying: boolean, refusal: Refusal): "tryAgain" | "checkAgain" | undefined {
   if (copying) {
     if (refusal.status === 400) return "tryAgain";
-    if (refusal.status === 0) return refusal.preview ? "tryAgain" : "refresh";
+    if (refusal.status === 0) return "tryAgain";
     return undefined;
   }
   if (refusal.status === 404) return undefined;
@@ -702,6 +701,13 @@ export function SwitchStep(props: { nav: SetupNav }) {
   useEffect(() => {
     if (shown !== screen) setScreen((cur) => (cur === screen ? shown : reconcile(cur, s.setup)));
   }, [shown, s.setup, screen]);
+
+  const asking = shown?.kind === "asking" || shown?.kind === "running";
+  const { setSwitchBusy } = s;
+  useEffect(() => {
+    setSwitchBusy(asking);
+    return () => setSwitchBusy(false);
+  }, [asking]);
 
   const found = cpaFound(s.setup);
   const offered = new Set(providerPicks(s.setup).map((pick) => pick.id));
@@ -729,7 +735,7 @@ export function SwitchStep(props: { nav: SetupNav }) {
         kind: "refused",
         mode,
         key,
-        refusal: { status: out.status, message: out.message, preview: true },
+        refusal: { status: out.status, message: out.message },
       });
     }
     const now = cpaFound(latest.current);
@@ -755,7 +761,7 @@ export function SwitchStep(props: { nav: SetupNav }) {
         kind: "refused",
         mode: plan.mode,
         key: plan.key,
-        refusal: { status: out.status, message: out.message, preview: false },
+        refusal: { status: out.status, message: out.message },
       });
     } else {
       const needs = (out.plan.import?.needs ?? []).filter((need) => offered.has(need.pick));
@@ -813,13 +819,7 @@ export function SwitchStep(props: { nav: SetupNav }) {
   );
 
   if (!shown) {
-    if (!found) {
-      return root(
-        "gone",
-        undefined,
-        <StepScreen step="switch" title={t("title")} lead={t("gone")} nav={nav} />,
-      );
-    }
+    if (!found) return null;
     if (found.switched) {
       const left = found.switched;
       return root(
@@ -1048,7 +1048,6 @@ export function SwitchStep(props: { nav: SetupNav }) {
       const { refusal } = shown;
       const copying = mode === "copy";
       const retry = retryWord(copying, refusal);
-      const resume = copying && refusal.status === 0 && !refusal.preview;
       return root(
         stateName(mode, "refused"),
         mode,
@@ -1064,7 +1063,7 @@ export function SwitchStep(props: { nav: SetupNav }) {
                 variant="primary"
                 busy={rescanning}
                 disabled={rescanning}
-                onClick={() => (resume ? lookAgain(mode, found?.last_import?.at) : checkAgain(mode))}
+                onClick={() => checkAgain(mode)}
               >
                 {t(retry)}
               </Button>

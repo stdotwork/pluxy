@@ -3,7 +3,6 @@ import { act } from "preact/test-utils";
 import {
   type Account,
   api,
-  type Package,
   type Setup,
   type SetupClient,
   type SetupImport,
@@ -75,13 +74,7 @@ export interface WorldInit {
   imports?: SetupImport[];
   pools?: SetupPool[];
   skipped?: string[];
-  updateCheck?: boolean;
-  registries?: number;
-  reachable?: boolean;
   accounts?: Account[];
-  packages?: Package[];
-  running?: string[];
-  methods?: { extension: string; methods: { method: string; kind: string; label: string }[] }[];
   address?: string;
   prefs?: Record<string, string>;
   reply?: (call: Call) => Reply<unknown> | Promise<Reply<unknown>> | undefined;
@@ -100,25 +93,19 @@ export function world(init: WorldInit = {}) {
         clients: init.clients ?? [CLAUDE_CODE],
         sign_ins: init.signIns ?? [],
         imports: init.imports ?? [],
-        core: { listen: "127.0.0.1:8317", reachable_from_network: init.reachable ?? false },
+        core: { listen: "127.0.0.1:8317", reachable_from_network: false },
       },
       picks: structuredClone(init.picks ?? [CLAUDE_PICK, CODEX_PICK]),
       pools: init.pools ?? [],
       skipped: [...(init.skipped ?? [])],
-      update_check: init.updateCheck,
-      registries: init.registries ?? 1,
+      registries: 1,
     } as Setup,
     accounts: [...(init.accounts ?? [])],
-    packages: [...(init.packages ?? [])],
-    running: init.running,
-    made: 0,
   };
-  const running = () =>
-    state.running ?? [
-      ...state.accounts.map((a) => a.extension ?? ""),
-      ...state.setup.picks.filter((p) => p.installed).map((p) => p.id),
-      ...state.packages.filter((p) => p.enabled).map((p) => p.id),
-    ];
+  const running = () => [
+    ...state.accounts.map((a) => a.extension ?? ""),
+    ...state.setup.picks.filter((p) => p.installed).map((p) => p.id),
+  ];
   const prefs = new Map<string, string>(Object.entries(init.prefs ?? {}));
   const answer = async (call: Call): Promise<Reply<unknown>> => {
     calls.push(call);
@@ -163,19 +150,17 @@ export function world(init: WorldInit = {}) {
     }
     if (method === "POST" && path === "/setup/import")
       return ok({ dry_run: true, brought: [], changed: [], not_brought: [], needs: [] });
-    if (method === "GET" && path === "/packages") return ok({ packages: state.packages });
+    if (method === "GET" && path === "/packages") return ok({ packages: [] });
     if (method === "GET" && path === "/status") return ok({ extensions: running().map((id) => ({ id })) });
     if (method === "GET" && path === "/accounts") return ok({ accounts: structuredClone(state.accounts) });
     if (method === "GET" && path === "/login-methods") {
       return ok({
-        extensions:
-          init.methods ??
-          state.setup.picks
-            .filter((p) => p.kind === "provider")
-            .map((p) => ({
-              extension: p.id,
-              methods: [{ method: "browser", kind: "browser", label: `${p.title} sign-in` }],
-            })),
+        extensions: state.setup.picks
+          .filter((p) => p.kind === "provider")
+          .map((p) => ({
+            extension: p.id,
+            methods: [{ method: "browser", kind: "browser", label: `${p.title} sign-in` }],
+          })),
       });
     }
     if (method === "POST" && path === "/accounts") {
@@ -186,43 +171,8 @@ export function world(init: WorldInit = {}) {
         login: { id: "login-1", account: id, extension: body.extension, method: "browser", state: "done" },
       });
     }
-    if (method === "GET" && /^\/accounts\/[^/]+\/models$/.test(path)) {
-      return ok({
-        models: [
-          { id: "model-a", names: null },
-          { id: "model-b", names: null },
-          { id: "hidden", names: null, excluded: true },
-        ],
-      });
-    }
     if (method === "POST" && /^\/accounts\/[^/]+\/test$/.test(path)) {
       return ok({ result: { ok: true, model: "model-a", latency_ms: 420 } });
-    }
-    if (method === "GET" && path.startsWith("/setup/clients/")) {
-      const id = path.split("/")[3] ?? "";
-      return ok({
-        tool: id,
-        name: id,
-        base_url: "http://127.0.0.1:8317",
-        key: "<client-key>",
-        files: [
-          {
-            path: `~/.${id}/settings.json`,
-            content: `{"url": "http://127.0.0.1:8317", "key": "<client-key>"}`,
-          },
-        ],
-      });
-    }
-    if (method === "POST" && path === "/client-keys") {
-      state.made++;
-      const label = (call.body as { label?: string } | undefined)?.label;
-      return {
-        status: 201,
-        body: {
-          key: { id: `key-${state.made}`, masked: "sk-***11", label },
-          value: `sk-secret-${state.made}`,
-        },
-      };
     }
     return { status: 404, error: { code: "not_found", message: "no such call" } };
   };

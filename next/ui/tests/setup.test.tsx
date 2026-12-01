@@ -132,6 +132,11 @@ test("opening resumes at the first step neither done nor skipped", async () => {
       "install",
     ],
     [
+      "install done, accounts skipped and tools open after the first run",
+      { firstRun: false, picks: [CLAUDE_RUNS], skipped: ["accounts"] },
+      "accounts",
+    ],
+    [
       "tools skipped after the first run",
       { firstRun: false, picks: [CLAUDE_RUNS], accounts: [WORK], skipped: ["tools"] },
       "tools",
@@ -236,6 +241,26 @@ test("a pluxy on another computer says so wherever Found names the computer", as
   expect(text(local.m.root)).toContain("Nothing found: no coding tools");
   expect(onThisMachine(THERE)).toBe(false);
   expect(onThisMachine(HERE)).toBe(true);
+});
+
+test("a sign-in Found lists on its own says the computer pluxy runs on, on another computer", async () => {
+  const signIns = [
+    { provider: "pluxy/gemini", from: "~/.gemini", label: "Gemini CLI is signed in on this computer" },
+  ];
+  const here = await mount({ clients: [], signIns });
+  expect(text(here.m.root)).toContain("Gemini CLI is signed in on this computer");
+  restoreDom();
+  const there = await mount({ clients: [], signIns, address: THERE });
+  expect(text(there.m.root)).toContain("Gemini CLI is signed in on the computer pluxy runs on");
+  expect(text(there.m.root)).not.toContain("signed in on this computer");
+});
+
+test("Look again asks the host to refresh its own tools once core has looked", async () => {
+  let refreshed = 0;
+  const { w, m } = await mount({}, { onRefresh: () => refreshed++ });
+  await press(buttonIn(foot(m.root), "Look again"));
+  expect(w.sent("POST", "/setup/scan")).toHaveLength(2);
+  expect(refreshed).toBe(1);
 });
 
 test("while core looks, Found says so, in the remote words on another computer", async () => {
@@ -383,6 +408,58 @@ test("an install that fails stays on the step with its line, and the kind stays 
   expect(primaryOf(m.root).textContent).toBe("Install Claude");
   await press(primaryOf(m.root));
   expect(w.sent("POST", "/setup/apply")).toHaveLength(2);
+});
+
+test("an install error with no message says no reason was given", async () => {
+  const { m } = await mount({
+    picks: [CLAUDE_PICK],
+    skipped: ["install"],
+    reply: (c) =>
+      c.path === "/setup/apply"
+        ? { status: 200, body: { results: [{ id: "pluxy/claude", status: "error" }] } }
+        : undefined,
+  });
+  await goRail(m.root, "install");
+  await tick(box(pickRow(m.root, "pluxy/claude")), true);
+  await press(primaryOf(m.root));
+  expect(pickRow(m.root, "pluxy/claude").textContent).toContain("Could not install: no reason given.");
+});
+
+test("the install button names the kinds in running words, not their titles", async () => {
+  const { m } = await mount({
+    picks: [CLAUDE_PICK, pick("pluxy/openai-compatible", "OpenAI Compatible")],
+    skipped: ["install"],
+  });
+  await goRail(m.root, "install");
+  await tick(box(pickRow(m.root, "pluxy/claude")), true);
+  await tick(box(pickRow(m.root, "pluxy/openai-compatible")), true);
+  expect(footLabels(m.root)).toEqual(["Back", "Skip for now", "Install Claude and another service"]);
+});
+
+test("More opens as a toggle that keeps its place, says whether it is open, and folds the rest again", async () => {
+  const { m } = await mount({ picks: ORDER_PICKS, skipped: ["install"] });
+  await goRail(m.root, "install");
+  const more = buttonIn(screen(m.root), "More (2)");
+  expect(attribute(more, "aria-expanded")).toBe("false");
+  await press(more);
+  const toggle = buttonIn(screen(m.root), "Fewer");
+  expect(toggle).toBe(more);
+  expect(attribute(toggle, "aria-expanded")).toBe("true");
+  expect(pickIds(m.root)).toContain("pluxy/qwen");
+  await press(toggle);
+  expect(pickIds(m.root)).not.toContain("pluxy/qwen");
+  expect(attribute(buttonIn(screen(m.root), "More (2)"), "aria-expanded")).toBe("false");
+});
+
+test("an extra that is installed does not take Skip away from Install; an installed provider does", async () => {
+  const guard = pick("pluxy/secret-guard", "Secret guard", { kind: "extension", installed: true });
+  const extra = await mount({ picks: [CLAUDE_PICK, guard], skipped: ["install"] });
+  await goRail(extra.m.root, "install");
+  expect(hasButton(foot(extra.m.root), "Skip for now")).toBe(true);
+  restoreDom();
+  const provider = await mount({ picks: [CLAUDE_RUNS, guard], skipped: ["install"] });
+  await goRail(provider.m.root, "install");
+  expect(hasButton(foot(provider.m.root), "Skip for now")).toBe(false);
 });
 
 test("a refused install request says why and stays", async () => {
@@ -627,6 +704,39 @@ test("the host's own tools are listed with the installed ones", async () => {
   expect(footLabels(m.root)).toEqual(["Back", "Continue"]);
 });
 
+test("Tools shows the host's notes above and below the tools, and its links to set up tools on this computer", async () => {
+  const seen: string[][] = [];
+  const { m } = await mount(
+    {
+      accounts: [WORK],
+      picks: [CLAUDE_RUNS],
+      clients: [client("claude-code", "Claude Code"), client("opencode", "OpenCode", { installed: false })],
+      skipped: ["tools"],
+    },
+    {
+      notes: (clients) => {
+        seen.push(clients.map((c) => c.id));
+        return { above: <p>Safe mode is on</p>, below: <p>No launcher found</p> };
+      },
+      localPages: [
+        { name: "Hermes Agent", page: "hermes" },
+        { name: "Grok Build", page: "grok" },
+      ],
+    },
+  );
+  await goRail(m.root, "tools");
+  expect(seen.at(-1)).toEqual(["claude-code", "opencode"]);
+  expect(text(m.root)).toContain("Safe mode is on");
+  expect(text(m.root)).toContain("No launcher found");
+  expect(text(m.root)).toContain("Set up a tool on this computer:");
+  expect(attribute(linkIn(screen(m.root), "Hermes Agent"), "href")).toBe("#/hermes");
+  expect(attribute(linkIn(screen(m.root), "Grok Build"), "href")).toBe("#/grok");
+  restoreDom();
+  const plain = await mount({ accounts: [WORK], picks: [CLAUDE_RUNS], skipped: ["tools"] });
+  await goRail(plain.m.root, "tools");
+  expect(text(plain.m.root)).not.toContain("Set up a tool on this computer:");
+});
+
 test("Tools warns when no account can take requests and sends the person back to Accounts", async () => {
   const none = await mount({ picks: [CLAUDE_RUNS], skipped: ["accounts", "tools"] });
   await goRail(none.m.root, "tools");
@@ -668,6 +778,15 @@ test("Done says pluxy is ready with a working account and Almost there without o
   expect(heading(not.m.root).textContent).toBe("Almost there");
   expect(text(not.m.root)).toContain("No working account yet");
   expect(hasButton(screen(not.m.root), "Send a test message")).toBe(false);
+});
+
+test("Done says no working account yet when the only account is turned off, with no empty list", async () => {
+  const off = account("acc_00000001", { label: "Work", disabled: true });
+  const { m } = await mount({ picks: [CLAUDE_RUNS], accounts: [off], skipped: ["accounts", "tools"] });
+  expect(atStep(m.root)).toBe("done");
+  expect(heading(m.root).textContent).toBe("Almost there");
+  expect(text(m.root)).toContain("No working account yet");
+  expect(all(screen(m.root), "li")).toHaveLength(0);
 });
 
 test("Done summarises the pools and the connected tools", async () => {
@@ -764,6 +883,37 @@ test("with privacy mode on, a failed test hides the account's name", async () =>
   expect(text(m.root)).toContain("did not answer");
   expect(text(m.root)).toContain("Ju***ab did not answer");
   expect(text(m.root)).not.toContain("Juniper");
+});
+
+test("with privacy mode on, the error of a failed test does not name the account or its email", async () => {
+  const w = world({
+    ...READY,
+    accounts: [account("acc_00000001", { label: "Juniper Lab" })],
+    reply: (c) =>
+      c.path.endsWith("/test")
+        ? {
+            status: 200,
+            body: {
+              result: {
+                ok: false,
+                model: "model-a",
+                latency_ms: 80,
+                error: { code: "auth", message: "token for Juniper Lab (juniper@lab.io) was revoked." },
+              },
+            },
+          }
+        : undefined,
+  });
+  const m = await w.mount(
+    <PrivacyContext.Provider value={privacyMasks(true)}>{page()}</PrivacyContext.Provider>,
+  );
+  await press(buttonIn(screen(m.root), "Send a test message"));
+  const shown = must(withPart(m.root, "setup-test")[0]).textContent;
+  expect(shown).toContain("did not answer");
+  expect(shown).toContain("was revoked");
+  expect(shown).not.toContain("Juniper");
+  expect(shown).not.toContain("juniper");
+  expect(shown).not.toContain("lab.io");
 });
 
 test("the update check switch tells core and undoes itself when core refuses", async () => {

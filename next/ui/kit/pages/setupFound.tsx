@@ -4,7 +4,8 @@ import { Icon } from "../icons";
 import { ProviderMark, providerName } from "../parts";
 import { strings } from "../strings";
 import { Button, Notice } from "../ui";
-import { cpaFound } from "./setup.helpers";
+import type { SetupOptions } from "./setup";
+import { cpaFound, onComputer } from "./setup.helpers";
 import { addressWords } from "./setupImport";
 import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
 import { ToolMark } from "./tools";
@@ -60,7 +61,7 @@ function Group(props: { title: string; children: ComponentChildren }) {
   );
 }
 
-export function FoundStep(props: { nav: SetupNav }) {
+export function FoundStep(props: { nav: SetupNav; options?: SetupOptions }) {
   const s = useSetupState();
   const { setup, remote, tools } = s;
   const scanning = setup.scanning || tools.scanBusy;
@@ -78,7 +79,13 @@ export function FoundStep(props: { nav: SetupNav }) {
       lead={remote ? t("leadThere") : t("lead")}
       nav={props.nav}
       extra={
-        <Button onClick={() => void tools.scan()} disabled={scanning}>
+        <Button
+          onClick={async () => {
+            await tools.scan();
+            props.options?.onRefresh?.();
+          }}
+          disabled={scanning}
+        >
           <Icon name="refresh" size={14} />
           {t("lookAgain")}
         </Button>
@@ -127,7 +134,7 @@ export function FoundStep(props: { nav: SetupNav }) {
               key={`${signIn.provider}/${signIn.from}`}
               mark={<ProviderMark extension={signIn.provider} size="medium" />}
               title={providerName(signIn.provider)}
-              detail={signIn.label}
+              detail={onComputer(signIn.label, remote)}
             />
           ))}
         </Group>
