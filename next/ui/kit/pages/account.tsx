@@ -143,9 +143,10 @@ const t = strings("account", {
   readerOnly: "{provider} only reads quota, so pluxy shows this account's quota and sends it no requests.",
 });
 
-export function accountAddress(hash: string): { id: string; part: string } {
+export function accountAddress(hash: string): { id: string; part: string } | undefined {
   const path = hash.replace(/^#\/?/, "").split("?")[0] ?? "";
-  const [, raw = "", part = ""] = path.split("/");
+  const [first, raw = "", part = ""] = path.split("/");
+  if (first !== "accounts") return undefined;
   let id = raw;
   try {
     id = decodeURIComponent(raw);
@@ -154,13 +155,16 @@ export function accountAddress(hash: string): { id: string; part: string } {
 }
 
 function useAddress() {
-  const [hash, setHash] = useState(() => location.hash);
+  const [address, setAddress] = useState(() => accountAddress(location.hash) ?? { id: "", part: "" });
   useEffect(() => {
-    const read = () => setHash(location.hash);
+    const read = () => {
+      const next = accountAddress(location.hash);
+      if (next) setAddress(next);
+    };
     window.addEventListener("hashchange", read);
     return () => window.removeEventListener("hashchange", read);
   }, []);
-  return accountAddress(hash);
+  return address;
 }
 
 export function AccountPage() {

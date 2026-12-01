@@ -136,6 +136,8 @@ test("the address names the account and the part of its page", () => {
   expect(accountAddress("#/accounts/acc_1a2b3c4d")).toEqual({ id: "acc_1a2b3c4d", part: "" });
   expect(accountAddress("#/accounts/a%2Fb/sign-in")).toEqual({ id: "a/b", part: "sign-in" });
   expect(accountAddress("#/accounts/x?y=1")).toEqual({ id: "x", part: "" });
+  expect(accountAddress("#/settings/config-file?account=x")).toBeUndefined();
+  expect(accountAddress("#/activity?account=x")).toBeUndefined();
 });
 
 test("an account that needs signing in again offers Sign in again once, in its opening", async () => {
