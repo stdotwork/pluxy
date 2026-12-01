@@ -2018,16 +2018,19 @@ for its calls' results until core has started.
 - **`generate`** goes through core's routing like a client request: to the model's accounts, or
   only the named one, with retries and cooldowns as usual; it is not streamed to the program, and a
   failure comes back as the request's own error (such as `quota`). Its usage record names the
-  package in `package`.
+  package in `package`. Of `request.native.headers`, with or without `items`, core keeps only
+  those it would take from a client's request in the native body's format (the ones
+  [`native`](#the-request) lists; none for other formats), drops one whose value holds a control
+  character other than tab, and of two spellings of one name keeps the one that sorts first byte by
+  byte (`Anthropic-Beta` before `anthropic-beta`).
 - **`generate` with a native body**: since 0.45 `request.items` may be empty when `request.native`
   holds a client body in `openai.chat`, `openai.responses`, `anthropic.messages` or
   `gemini.generate_content`. Core parses `native.body` as it parses a client's request in that
   format: `model`, `stream`, `items`, `tools`, `options` and `origin` come from the body (for
   `gemini.generate_content`, whose body holds neither, `model` and `stream` come from the request,
-  and `model` is required). It keeps `native`, and of its `headers` only those it would take from a
-  client's request in that format (the ones [`native`](#the-request) lists; none for other
-  formats), so a provider that speaks the format sends the body upstream unchanged ([native-only calls](#native-only-calls) apply as to a
-  client's request). A `request.model` given with the body wins over the body's, as the model of a
+  and `model` is required). It keeps `native`, with its headers kept as above, so a provider that
+  speaks the format sends the body upstream unchanged ([native-only calls](#native-only-calls) apply
+  as to a client's request). A `request.model` given with the body wins over the body's, as the model of a
   client's request does: core routes by it and puts it in the body's `model`. A body that does not
   parse fails with `invalid_request` and the parser's message.
 - **`quota.refresh`** reads the account's quota as `GET /accounts/{id}/quota` does: core starts

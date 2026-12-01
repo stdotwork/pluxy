@@ -769,3 +769,44 @@ func TestHostGenerateTakesARequestWithOnlyANativeBody(t *testing.T) {
 		})
 	}
 }
+
+func TestHostGenerateWithItemsCarriesOnlyTheNativeHeadersAClientsRequestMay(t *testing.T) {
+	r := startRulesCore(t)
+	body := `{"model":"m","max_tokens":16,"messages":[{"role":"user","content":"hello"}]}`
+	call := protocol.GenerateCall{Request: llm.Request{Model: "m", Items: []llm.Item{{Type: llm.ItemTypeMessage, Role: llm.RoleUser, Content: []llm.Part{{Type: llm.PartText, Text: "hello"}}}},
+		Native: &llm.Native{Format: llm.FormatAnthropicMessages, Body: json.RawMessage(body), Headers: map[string]string{
+			"authorization": "Bearer x", "x-api-key": "sk-from-a-package", "anthropic-beta": "warm-1\r\nx-injected: 1", "anthropic-version": "2023-06-01"}}}}
+	mustHost[protocol.Generated](t, r.core, statePackage, protocol.HostGenerate, call)
+	natives := nativeLines(t, r)
+	if len(natives) != 1 || !maps.Equal(natives[0].Headers, map[string]string{"anthropic-version": "2023-06-01"}) {
+		t.Fatalf("the provider got native %+v, want only anthropic-version of its headers", natives)
+	}
+}
+
+func TestAllowedNativeHeaders(t *testing.T) {
+	cases := []struct {
+		name  string
+		given map[string]string
+		want  map[string]string
+	}{
+		{"credentials", map[string]string{"authorization": "Bearer x", "X-Api-Key": "k", "anthropic-beta": "b"}, map[string]string{"anthropic-beta": "b"}},
+		{"a tab", map[string]string{"anthropic-beta": "a\tb"}, map[string]string{"anthropic-beta": "a\tb"}},
+		{"CR", map[string]string{"anthropic-beta": "a\rb"}, nil},
+		{"LF", map[string]string{"anthropic-beta": "a\nb"}, nil},
+		{"NUL", map[string]string{"anthropic-beta": "a\x00b"}, nil},
+		{"unit separator", map[string]string{"anthropic-beta": "a\x1fb"}, nil},
+		{"DEL", map[string]string{"anthropic-beta": "a\x7fb"}, nil},
+		{"two spellings", map[string]string{"anthropic-beta": "lower", "Anthropic-Beta": "upper", "ANTHROPIC-BETA": "caps"}, map[string]string{"anthropic-beta": "caps"}},
+		{"two spellings, the first with a control character", map[string]string{"ANTHROPIC-BETA": "caps\n", "anthropic-beta": "lower"}, map[string]string{"anthropic-beta": "lower"}},
+	}
+	for _, c := range cases {
+		for range 20 {
+			if got := allowedNativeHeaders(llm.FormatAnthropicMessages, c.given); !maps.Equal(got, c.want) {
+				t.Fatalf("%s: allowedNativeHeaders(%q) = %q, want %q", c.name, c.given, got, c.want)
+			}
+		}
+	}
+	if got := allowedNativeHeaders(llm.FormatOpenAIChat, map[string]string{"user-agent": "x"}); got != nil {
+		t.Errorf("openai.chat kept headers %q, want none", got)
+	}
+}

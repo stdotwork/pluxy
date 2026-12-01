@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net/url"
 	"path/filepath"
 	"reflect"
@@ -551,10 +552,15 @@ func (h *hostCalls) generate(ctx context.Context, pkg string, params json.RawMes
 		return nil, e
 	}
 	req := p.Request
-	if len(req.Items) == 0 && req.Native != nil {
-		var e *llm.Error
-		if req, e = nativeRequest(req); e != nil {
-			return nil, e
+	if req.Native != nil {
+		native := *req.Native
+		native.Headers = allowedNativeHeaders(native.Format, native.Headers)
+		req.Native = &native
+		if len(req.Items) == 0 {
+			var e *llm.Error
+			if req, e = nativeRequest(req); e != nil {
+				return nil, e
+			}
 		}
 	}
 	switch {
@@ -604,7 +610,7 @@ func nativeRequest(req llm.Request) (llm.Request, *llm.Error) {
 		}
 		return req, invalid("request.native.body: %v", err)
 	}
-	parsed.Native.Headers = allowedNativeHeaders(format, req.Native.Headers)
+	parsed.Native.Headers = req.Native.Headers
 	parsed.Native.Parsed = parsed.Native.Body
 	if format != llm.FormatGeminiGenerate {
 		parsed = route.Renamed(parsed, strings.TrimSpace(req.Model))
@@ -620,18 +626,21 @@ var nativeHeaderNames = map[string][]string{
 
 func allowedNativeHeaders(format string, given map[string]string) map[string]string {
 	var out map[string]string
-	for _, name := range nativeHeaderNames[format] {
-		for k, v := range given {
-			if strings.EqualFold(k, name) {
-				if out == nil {
-					out = map[string]string{}
-				}
-				out[strings.ToLower(name)] = v
-			}
+	for _, k := range slices.Sorted(maps.Keys(given)) {
+		v := given[k]
+		name := strings.ToLower(k)
+		if _, kept := out[name]; kept || !slices.ContainsFunc(nativeHeaderNames[format], func(n string) bool { return strings.EqualFold(n, k) }) || strings.ContainsFunc(v, isControl) {
+			continue
 		}
+		if out == nil {
+			out = map[string]string{}
+		}
+		out[name] = v
 	}
 	return out
 }
+
+func isControl(r rune) bool { return (r < 0x20 && r != '\t') || r == 0x7f }
 
 type generation struct {
 	rec      usage.Event
