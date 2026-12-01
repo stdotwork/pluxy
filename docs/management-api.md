@@ -773,8 +773,8 @@ Calls that name an account by `{id}` take its ID. Accounts set in the config are
 config: the calls above that would change one answer 409 `conflict`, except that `PATCH` with only
 `"disabled"` on a config account turns it off (`true`) or on (`false`, which also lifts its ban),
 as it does for any account. Core keeps the config accounts a person turned off in
-`state/turned-off.json` beside the config, so they stay off across a reload and a restart; the file
-drops an ID the config no longer has the next time it is written. The calls that change nothing about the
+`state/turned-off.json` beside the config, so they stay off across a reload and a restart; a reload
+drops an ID the config no longer has, so an account removed and later added back starts on. The calls that change nothing about the
 account (`cooldown/reset`, `test`, `models` and `quota`) work on a config account as on any other.
 
 An account's credential goes only to the extension the account belongs to, the one that created it.

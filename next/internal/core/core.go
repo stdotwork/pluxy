@@ -831,6 +831,9 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 	c.settingsMu.Lock()
 	c.mu.Lock()
 	c.themes.swap(func() { c.cur.Store(next) }, next.themes)
+	c.off.forget(func(id string) bool {
+		return slices.ContainsFunc(next.Config.Accounts(), func(a route.Account) bool { return a.ID == id })
+	})
 	c.active = Revision{Revision: next.revision, Hash: hash, At: time.Now()}
 	c.desired.Error = ""
 	var old []*host.Managed
@@ -958,11 +961,9 @@ func (c *Core) accountsChanged() {
 }
 
 func (c *Core) setConfigAccountOff(id string, off bool) error {
-	if err := c.off.set(id, off, c.reserved); err != nil {
-		return err
-	}
+	err := c.off.set(id, off, c.reserved)
 	c.accountsChanged()
-	return nil
+	return err
 }
 
 func (c *Core) reserved(id string) bool {
