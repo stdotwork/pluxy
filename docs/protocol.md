@@ -769,7 +769,7 @@ event as for `generate`.
 | Field | Meaning |
 | --- | --- |
 | `plan` | The account's plan, as the provider names it, for people. |
-| `plan_tier` | Optional, since 0.37: where the plan sits on a fixed ladder, highest first: `500`, `200`, `api`, `100`, `80`, `50`, `30`, `10`, `3`, `free`. A subscription is placed by its monthly price in US dollars; `api` is a pay-per-use key; `free` is a free plan. Core drops any other value, and the field from an extension below 0.37, as if it were absent. |
+| `plan_tier` | Optional, since 0.37: where the plan sits on a fixed ladder, highest first: `500`, `200`, `api`, `100`, `80`, `50`, `30`, `20`, `10`, `3`, `free`. A subscription is placed by its monthly price in US dollars; `api` is a pay-per-use key; `free` is a free plan. Core drops any other value, and the field from an extension below 0.37, as if it were absent. |
 | `plan_ends_at` | Optional, since 0.10: when the subscription ends, in Unix seconds. Omitted when unknown. |
 | `limits` | The plan's limits: usage windows, allowances and balances. At most 1000. |
 | limit `id` | Names the limit within the extension, the same on every call (`five_hour`, `weekly`). Required, unique in the list. |

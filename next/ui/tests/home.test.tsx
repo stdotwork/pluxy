@@ -143,11 +143,11 @@ describe("pools by provider and kind of access", () => {
     const [c] = providersOf({ accounts, windows, running, now: NOW });
     const plans = c?.pools.flatMap((p) => p.members.map((m) => [m.account.id, m.plan?.name, m.plan?.step]));
     expect(plans).toEqual([
-      ["work", "Max 20x", "top"],
+      ["work", "Max 20x", "200"],
       ["home", "Max 5x", "100"],
       ["side", "Pro", "20"],
       ["team", undefined, undefined],
-      ["claude-key", "API", "top"],
+      ["claude-key", "API", "api"],
     ]);
   });
 
