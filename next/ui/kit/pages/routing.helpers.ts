@@ -5,7 +5,10 @@ import { strings } from "../strings";
 const t = strings("routing.words", {
   first: "First",
   backup: "Backup {count}",
-  notBackup: "Not a backup",
+  noRequests: "Takes no requests",
+  groupOAuth: "Subscriptions",
+  groupKey: "API keys",
+  groupOther: "Another kind of account",
   standsInOAuth: "Never stands in for a subscription",
   standsInKey: "Never stands in for an API key",
   standsInOther: "Never stands in for the first group",
@@ -38,9 +41,19 @@ export function groupTiers(accounts: Account[]): Tier[] {
 
 export const tierName = (index: number) => (index === 0 ? t("first") : t("backup", { count: index }));
 
-export function tierNames(tiers: Tier[], kind?: string): string[] {
+const routed = (a: Account, weighted: boolean) => !weighted || (a.weight ?? 1) > 0;
+
+const groupWord = (kind?: string) =>
+  t(kind === "oauth" ? "groupOAuth" : kind === "api_key" ? "groupKey" : "groupOther");
+
+export function tierNames(tiers: Tier[], kind: string | null | undefined, weighted = false): string[] {
   let n = 0;
-  return tiers.map((tier) => (tier.accounts.some((a) => a.kind === kind) ? tierName(n++) : t("notBackup")));
+  return tiers.map((tier) => {
+    const taking = tier.accounts.filter((a) => routed(a, weighted));
+    if (kind === null || taking.length === 0) return t("noRequests");
+    if (taking.some((a) => a.kind === kind)) return tierName(n++);
+    return groupWord(taking[0]?.kind);
+  });
 }
 
 export const standsInWord = (kind?: string) =>
@@ -48,9 +61,9 @@ export const standsInWord = (kind?: string) =>
 
 const kindRank = (kind?: string) => (!kind ? 0 : kind === "api_key" ? 1 : 2);
 
-export function servingKind(accounts: Account[], weighted = false): string | undefined {
-  const routed = weighted ? accounts.filter((a) => (a.weight ?? 1) > 0) : accounts;
-  const list = routed.length ? routed : accounts;
+export function servingKind(accounts: Account[], weighted = false): string | null | undefined {
+  const list = accounts.filter((a) => routed(a, weighted));
+  if (list.length === 0) return null;
   const top = Math.max(...list.map((a) => a.priority ?? 0));
   const first = list.filter((a) => (a.priority ?? 0) === top);
   return first.reduce<Account | undefined>(
@@ -77,7 +90,7 @@ export function canMove(tiers: Tier[], priority: number, direction: "up" | "down
 export interface ProviderOrder {
   extension: string;
   name: string;
-  kind?: string;
+  kind: string | null | undefined;
   tiers: Tier[];
 }
 

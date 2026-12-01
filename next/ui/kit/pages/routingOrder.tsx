@@ -390,7 +390,7 @@ export function AccountOrder(props: OrderProps) {
                 </header>
                 {section.tiers.map((tier, index, tiers) => {
                   const tierKey = `${section.extension}:${tier.priority}`;
-                  const tierName = tierNames(tiers, section.kind)[index];
+                  const tierName = tierNames(tiers, section.kind, props.weighted)[index];
                   return (
                     // biome-ignore lint/a11y/noStaticElementInteractions: a drop target for the pointer; the arrows do the same for the keyboard
                     <div
@@ -423,7 +423,11 @@ export function AccountOrder(props: OrderProps) {
                               allConfig={allConfig}
                               quietFix={a.id !== firstRepairId}
                               moved={movedId === a.id}
-                              standsIn={a.kind !== section.kind ? standsInWord(section.kind) : undefined}
+                              standsIn={
+                                section.kind !== null && a.kind !== section.kind
+                                  ? standsInWord(section.kind)
+                                  : undefined
+                              }
                               name={name}
                               accounts={props.accounts}
                               weighted={props.weighted}
