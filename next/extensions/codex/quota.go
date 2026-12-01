@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -244,7 +245,7 @@ var notID = regexp.MustCompile(`[^a-z0-9]+`)
 func (u *usagePayload) limits(now time.Time) []protocol.QuotaLimit {
 	out := []protocol.QuotaLimit{}
 	seen := map[string]bool{}
-	group := func(r *rateLimit, prefix string, labels [3]string, feature bool) {
+	group := func(r *rateLimit, prefix string, labels [3]string, feature bool, models []string) {
 		if r == nil {
 			return
 		}
@@ -267,12 +268,12 @@ func (u *usagePayload) limits(now time.Time) []protocol.QuotaLimit {
 			}
 			seen[id] = true
 			l := c.w.limit(id, c.label, reached, now)
-			l.Feature = feature
+			l.Feature, l.Models = feature, models
 			out = append(out, l)
 		}
 	}
-	group(u.RateLimit, "", [3]string{"5-hour limit", "Weekly limit", "Monthly limit"}, false)
-	group(u.CodeReviewRateLimit, "code_review_", [3]string{"Code review 5-hour limit", "Code review weekly limit", "Code review monthly limit"}, true)
+	group(u.RateLimit, "", [3]string{"5-hour limit", "Weekly limit", "Monthly limit"}, false, nil)
+	group(u.CodeReviewRateLimit, "code_review_", [3]string{"Code review 5-hour limit", "Code review weekly limit", "Code review monthly limit"}, true, nil)
 	for i, x := range u.Additional {
 		name := strings.TrimSpace(x.LimitName)
 		if name == "" {
@@ -285,7 +286,8 @@ func (u *usagePayload) limits(now time.Time) []protocol.QuotaLimit {
 		if name == "" {
 			name = "Additional"
 		}
-		group(x.RateLimit, prefix+"_", [3]string{name + " 5-hour limit", name + " weekly limit", name + " monthly limit"}, true)
+		models := modelsNamed(name)
+		group(x.RateLimit, prefix+"_", [3]string{name + " 5-hour limit", name + " weekly limit", name + " monthly limit"}, len(models) == 0, models)
 	}
 	if c := u.Credits; c != nil {
 		switch {
@@ -331,3 +333,16 @@ func unixSeconds(v float64) int64 {
 }
 
 func clampPercent(v float64) float64 { return math.Min(100, math.Max(0, v)) }
+
+func modelsNamed(name string) []string {
+	var out []string
+	for _, list := range planModels {
+		for _, m := range list {
+			if (strings.EqualFold(m.ID, name) || strings.EqualFold(m.DisplayName, name)) && !slices.Contains(out, m.ID) {
+				out = append(out, m.ID)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
