@@ -47,19 +47,17 @@ const (
 )
 
 type command struct {
-	words    string
-	args     []string
-	optional bool
-	more     bool
-	routes   []string
-	summary  string
-	readOnly bool
-	local    bool
-	noCore   bool
-	alone    bool
-	flags    func(fs *flag.FlagSet, o *opts)
-	// verbatimAfter is how many positionals the command takes before it stops reading flags:
-	// every word after them is a positional, unchanged.
+	words         string
+	args          []string
+	optional      bool
+	more          bool
+	routes        []string
+	summary       string
+	readOnly      bool
+	local         bool
+	noCore        bool
+	alone         bool
+	flags         func(fs *flag.FlagSet, o *opts)
 	verbatimAfter int
 	run           func(x *invocation) error
 }

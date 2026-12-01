@@ -22,7 +22,6 @@ type commandCore struct {
 	runs     []management.CommandRunRequest
 	auths    []string
 	commands []management.Command
-	statuses int
 	run      func(w http.ResponseWriter, r *http.Request, req management.CommandRunRequest)
 }
 
