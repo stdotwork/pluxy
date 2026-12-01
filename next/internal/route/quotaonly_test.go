@@ -176,12 +176,15 @@ func TestRefreshSkipsQuotaOnlyAccounts(t *testing.T) {
 }
 
 func TestANamedQuotaOnlyAccountsModelsAreRefreshedButNotWithEveryAccount(t *testing.T) {
-	h := newHarness(t, Config{}, quotaOnlyAccount("q"), Account{ID: "b"})
+	h := newHarness(t, Config{}, quotaOnlyAccount("q"), Account{ID: "b"}, Account{ID: "off", Held: HealthDisabled})
 	h.r.UseCatalog(func(_ context.Context, a Account, _ *protocol.Credential) (*protocol.ModelList, *llm.Error) {
 		return &protocol.ModelList{Models: []protocol.Model{{ID: "m-" + a.ID}}}, nil
 	})
 	if res := h.r.RefreshModels(context.Background(), "q"); len(res) != 1 || res[0].Account != "q" || res[0].Models != 1 || res[0].Error != "" {
 		t.Errorf("refreshing q = %+v, want q's one model", res)
+	}
+	if res := h.r.RefreshModels(context.Background(), "off"); len(res) != 0 {
+		t.Errorf("refreshing the turned-off account = %+v, want nothing, as before quota-only accounts", res)
 	}
 	var ids []string
 	for _, r := range h.r.RefreshModels(context.Background(), "") {

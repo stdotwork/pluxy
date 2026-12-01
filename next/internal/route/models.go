@@ -261,7 +261,7 @@ func (r *Router) RefreshModels(ctx context.Context, accountID string) []RefreshR
 	var targets []*Account
 	if accountID == "" {
 		targets = slices.Clone(r.accounts)
-	} else if i := slices.IndexFunc(r.known, func(a *Account) bool { return a.ID == accountID }); i >= 0 {
+	} else if i := slices.IndexFunc(r.known, func(a *Account) bool { return a.ID == accountID && a.Held == "" }); i >= 0 {
 		targets = []*Account{r.known[i]}
 	}
 	r.mu.RUnlock()
