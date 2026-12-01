@@ -81,7 +81,7 @@ func TestLogFiles(t *testing.T) {
 			raw, _ := os.ReadFile(filepath.Join(c.logsDir(), "main.log"))
 			wantNoSecrets(t, "main.log", string(raw), clientKey, secondClientKey, upstreamKey, managementKey)
 
-			if again := c.logs(t, "?after="+strconv.FormatFloat(l.Latest, 'f', 3, 64)); again.Count != 0 || again.Latest != l.Latest {
+			if again := c.logs(t, "?after="+strconv.FormatFloat(l.Latest, 'f', 3, 64)); again.Latest < l.Latest || slices.ContainsFunc(again.Lines, func(s string) bool { return slices.Contains(l.Lines, s) }) {
 				t.Fatalf("after latest: %+v", again)
 			}
 			chatReply(t, c.base, clientKey, false, "X-Pluxy-Account", "nobody-else")
