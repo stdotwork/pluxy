@@ -223,7 +223,7 @@ func (s *wsSession) relay(ctx context.Context, c *wsConn, out eventSender, rep *
 		}
 		events, err := dec.Decode(repaired)
 		if err != nil {
-			return frameError(data, classify(failedFirst(events, err), rep.model, rep.modelLevelCooling), rep.model, rep.modelLevelCooling)
+			return frameError(data, classify(failedFirst(events, err), rep.model, rep.modelLevelCooling, rep.limit), rep.model, rep.modelLevelCooling)
 		}
 		for _, ev := range events {
 			if err := out.Send(ev); err != nil {

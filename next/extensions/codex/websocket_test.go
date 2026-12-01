@@ -308,7 +308,7 @@ func wsFrameError(t *testing.T, data string) *llm.Error {
 		t.Fatalf("%s decoded without an error", data)
 	}
 	var e *llm.Error
-	if !errors.As(frameError([]byte(data), classify(err, "", false), "", false), &e) {
+	if !errors.As(frameError([]byte(data), classify(err, "", false, ""), "", false), &e) {
 		t.Fatalf("%s: %v is not an llm.Error", data, err)
 	}
 	return e

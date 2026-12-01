@@ -221,3 +221,15 @@ func TestRelayFailedFirstEvent(t *testing.T) {
 		t.Errorf("sent %+v before the failure", out.events)
 	}
 }
+
+func TestRelayFailedFirstEventOnAModelsOwnLimit(t *testing.T) {
+	resp := &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}, "X-Codex-Active-Limit": {"codex_bengalfox"}},
+		Body: io.NopCloser(strings.NewReader("event: response.failed\ndata: " + usageLimitFailedFirst + "\n\n"))}
+	rep := newRepairs()
+	rep.model = "gpt-test"
+	err := relay(context.Background(), resp, &collected{}, rep)
+	var e *llm.Error
+	if !errors.As(err, &e) || e.Code != llm.CodeQuota || e.Scope != llm.ScopeModel {
+		t.Fatalf("relay: %+v; want the usage limit on the model the reply's active limit names", err)
+	}
+}

@@ -683,6 +683,9 @@ func cloudflareChallenge(status int, h http.Header, body []byte) bool {
 	if strings.EqualFold(strings.TrimSpace(h.Get("Cf-Mitigated")), "challenge") {
 		return true
 	}
+	if json.Valid(body) {
+		return false
+	}
 	text := strings.ToLower(string(body))
 	for _, marker := range []string{"challenge-platform", "cf-mitigated", "cloudflare challenge"} {
 		if strings.Contains(text, marker) {

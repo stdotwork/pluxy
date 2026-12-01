@@ -162,7 +162,7 @@ func TestCapacityRefusalIsAModelRateLimit(t *testing.T) {
 
 func TestCapacityRefusalInStream(t *testing.T) {
 	raw := `{"type":"response.failed","response":{"status":"failed","error":{"type":"rate_limit_error","code":"turn_rate_limit_exceeded","message":"Codex is at capacity"}}}`
-	err := classify(&llm.Error{Code: llm.CodeUpstream, Message: "Codex is at capacity", Raw: llm.RawJSON([]byte(raw))}, "", false)
+	err := classify(&llm.Error{Code: llm.CodeUpstream, Message: "Codex is at capacity", Raw: llm.RawJSON([]byte(raw))}, "", false, "")
 	e, ok := err.(*llm.Error)
 	if !ok || e.Code != llm.CodeRateLimit || e.Scope != llm.ScopeModel || e.Status != http.StatusTooManyRequests || e.Retryable {
 		t.Errorf("classify = %+v; want a rate limit on the model, status 429, not retryable", err)
@@ -171,7 +171,7 @@ func TestCapacityRefusalInStream(t *testing.T) {
 
 func TestRateLimitInStreamBlocksTheModel(t *testing.T) {
 	raw := `{"type":"response.failed","response":{"status":"failed","error":{"type":"rate_limit_error","code":"rate_limit_exceeded","message":"Rate limit reached"}}}`
-	err := classify(&llm.Error{Code: llm.CodeUpstream, Message: "Rate limit reached", Raw: llm.RawJSON([]byte(raw))}, "", false)
+	err := classify(&llm.Error{Code: llm.CodeUpstream, Message: "Rate limit reached", Raw: llm.RawJSON([]byte(raw))}, "", false, "")
 	e, ok := err.(*llm.Error)
 	if !ok || e.Code != llm.CodeRateLimit || e.Scope != llm.ScopeModel || e.Status != http.StatusTooManyRequests {
 		t.Errorf("classify = %+v; want a rate limit on the model, status 429", err)
@@ -203,7 +203,7 @@ func TestAccountClosedMapping(t *testing.T) {
 		}
 	}
 	raw := `{"type":"response.failed","response":{"status":"failed","error":{"type":"invalid_request_error","code":"account_deactivated","message":"Your account has been deactivated."}}}`
-	err := classify(&llm.Error{Code: llm.CodeUpstream, Message: "Your account has been deactivated.", Raw: llm.RawJSON([]byte(raw))}, "", false)
+	err := classify(&llm.Error{Code: llm.CodeUpstream, Message: "Your account has been deactivated.", Raw: llm.RawJSON([]byte(raw))}, "", false, "")
 	e, ok := err.(*llm.Error)
 	if !ok || e.Code != llm.CodeAccountClosed || e.Scope != llm.ScopeCredential || !e.Retryable {
 		t.Errorf("classify(account_deactivated) = %+v, want account_closed on credential, retryable", err)
@@ -267,15 +267,19 @@ func TestUsageLimitScopeInStream(t *testing.T) {
 	for _, c := range []struct {
 		model   string
 		cooling bool
+		limit   string
 		scope   string
 	}{
-		{"m", false, llm.ScopeCredential},
-		{"m", true, llm.ScopeModel},
-		{"", true, llm.ScopeCredential},
+		{"m", false, "", llm.ScopeCredential},
+		{"m", false, "codex", llm.ScopeCredential},
+		{"m", false, "codex_bengalfox", llm.ScopeModel},
+		{"", false, "codex_bengalfox", llm.ScopeCredential},
+		{"m", true, "", llm.ScopeModel},
+		{"", true, "", llm.ScopeCredential},
 	} {
-		e, ok := classify(&llm.Error{Code: llm.CodeUpstream, Raw: llm.RawJSON([]byte(raw))}, c.model, c.cooling).(*llm.Error)
+		e, ok := classify(&llm.Error{Code: llm.CodeUpstream, Raw: llm.RawJSON([]byte(raw))}, c.model, c.cooling, c.limit).(*llm.Error)
 		if !ok || e.Code != llm.CodeQuota || e.Scope != c.scope || !e.Retryable {
-			t.Errorf("model %q, cooling %v: %+v; want quota on %s, retryable", c.model, c.cooling, e, c.scope)
+			t.Errorf("model %q, cooling %v, limit %q: %+v; want quota on %s, retryable", c.model, c.cooling, c.limit, e, c.scope)
 		}
 	}
 }
@@ -338,7 +342,7 @@ func TestCreditBalanceExhausted(t *testing.T) {
 		}
 	}
 	raw := `{"type":"response.failed","response":{"error":{"code":"credit_balance_exhausted","message":"out"}}}`
-	e, ok := classify(&llm.Error{Code: llm.CodeUpstream, Raw: llm.RawJSON([]byte(raw))}, "m", false).(*llm.Error)
+	e, ok := classify(&llm.Error{Code: llm.CodeUpstream, Raw: llm.RawJSON([]byte(raw))}, "m", false, "").(*llm.Error)
 	if !ok || e.Code != llm.CodeQuota || e.Scope != llm.ScopeCredential || !e.Retryable {
 		t.Errorf("in a stream: %+v; want quota on the credential, retryable", e)
 	}
@@ -355,7 +359,9 @@ func TestCloudflareChallenge(t *testing.T) {
 		{"header on 403", 403, http.Header{"Cf-Mitigated": {"challenge"}}, `<html></html>`, true},
 		{"header on 401", 401, http.Header{"Cf-Mitigated": {" Challenge "}}, ``, true},
 		{"challenge platform script on 403", 403, nil, `<script src="/cdn-cgi/challenge-platform/h/b/orchestrate/jsch/v1"></script>`, true},
-		{"cf-mitigated in body on 429", 429, nil, `{"note":"CF-Mitigated: challenge"}`, true},
+		{"cf-mitigated in an HTML body on 429", 429, nil, `<html><meta name="cf-mitigated" content="challenge"></html>`, true},
+		{"challenge words inside a JSON error", 400, nil, `{"error":{"type":"invalid_request_error","message":"unknown field challenge-platform"}}`, false},
+		{"just a moment and cloudflare inside a JSON error", 403, nil, `{"error":{"message":"Just a moment: cloudflare is slow"}}`, false},
 		{"cloudflare challenge words", 403, nil, `Attention: Cloudflare Challenge`, true},
 		{"just a moment page", 403, nil, `<title>Just a moment...</title><body>Cloudflare</body>`, true},
 		{"just a moment without cloudflare", 403, nil, `Just a moment, please`, false},
