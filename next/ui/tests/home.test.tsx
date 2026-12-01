@@ -166,6 +166,13 @@ describe("pools by provider and kind of access", () => {
     expect(c?.back).toBe(NOW + HOUR);
   });
 
+  test("names come through the mask, in the pool's meters too", () => {
+    const { accounts, windows } = pool();
+    const [c] = providersOf({ accounts, windows, running, now: NOW, mask: (_, a) => `#${a.id}` });
+    expect(c?.pools.flatMap((p) => p.members.map((m) => m.name))).toContain("#work");
+    expect(c?.pools[0]?.windows[0]?.members.map((m) => m.name)).toEqual(["#work", "#home", "#side"]);
+  });
+
   test("a provider whose accounts are all turned off is not out", () => {
     const [c] = providersOf({
       accounts: [account("t", { extension: claude, kind: "oauth", disabled: true })],

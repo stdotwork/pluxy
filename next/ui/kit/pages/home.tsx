@@ -10,13 +10,13 @@ import { Icon } from "../icons";
 import {
   accountCondition,
   accountFix,
-  accountName,
   accountReason,
   type Outcome,
   ProviderMark,
   StaleNotice,
   StatePane,
   tryAgainWord,
+  useNaming,
   useShownAfter,
   useWindows,
 } from "../parts";
@@ -244,6 +244,7 @@ function NeedsYou(props: {
   onTurnOn: (id: string) => Promise<Outcome>;
 }) {
   const p = usePrivacy();
+  const naming = useNaming();
   if (props.accounts.length === 0) return null;
   const shown = props.accounts.slice(0, NEEDS_SHOWN);
   const more = props.accounts.length - shown.length;
@@ -259,7 +260,7 @@ function NeedsYou(props: {
               <ProviderMark extension={a.extension} />
               <span class="home-need-text">
                 <a class="home-need-name" href={`#/accounts/${encodeURIComponent(a.id)}`}>
-                  {p.text(accountName(a))}
+                  {naming.of(a)}
                 </a>
                 <span class="home-need-why">{p.text(accountReason(a, c, props.now))}</span>
               </span>
@@ -372,6 +373,7 @@ function NoAccounts(props: { setup?: Setup }) {
 export function HomePage() {
   const { api } = useKit();
   const p = usePrivacy();
+  const naming = useNaming();
   const { round, run, again } = useRound();
   const { setup, keys } = useOnce();
   const [view, setView] = usePref<QuotaView>(VIEW_PREF, isQuotaView, "provider");
@@ -462,7 +464,14 @@ export function HomePage() {
   }
 
   const record = week.data;
-  const providers = providersOf({ accounts: list, windows, running, now, statusFailed });
+  const providers = providersOf({
+    accounts: list,
+    windows,
+    running,
+    now,
+    statusFailed,
+    mask: (_, a) => naming.of(a),
+  });
   const verdict = verdictOf({
     status: status.data,
     counts: grouped.counts,

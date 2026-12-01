@@ -173,7 +173,7 @@ function ByProvider(props: { providers: Provider[]; now: number; requests: Reado
         const main = p.pools.filter((x) => x.serves);
         const rest = p.pools.filter((x) => !x.serves);
         const all = p.pools.flatMap((x) => x.members);
-        const counted = main.flatMap((x) => x.members).filter((m) => m.condition.group !== "off");
+        const counted = main.flatMap((x) => x.members);
         const serving = main.reduce((n, x) => n + x.serving, 0);
         const servingAccess = main[0]?.access;
         return (
@@ -189,7 +189,9 @@ function ByProvider(props: { providers: Provider[]; now: number; requests: Reado
               <h3 class="hq-provider-name">{p.name}</h3>
               {main.length === 1 && rest.length === 0 && <Plans members={all} />}
               <span class="hq-provider-count">
-                {counted.length > 0 ? t("servingOf", { serving, total: counted.length }) : t("allOff")}
+                {counted.some((m) => m.condition.group !== "off")
+                  ? t("servingOf", { serving, total: counted.length })
+                  : t("allOff")}
               </span>
             </header>
             {main.map((pool) => (

@@ -183,12 +183,13 @@ function memberOf(
   running: ReadonlySet<string> | undefined,
   now: number,
   statusFailed: boolean,
+  mask: (name: string, a: Account) => string,
 ): Member {
   const condition = accountCondition(a, running, now);
   const w = windows.get(a.id);
   return {
     account: a,
-    name: accountName(a),
+    name: mask(accountName(a), a),
     condition,
     unchecked: statusFailed && conditionUnchecked(a, condition, running),
     windows: w,
@@ -277,6 +278,7 @@ export function providersOf(input: {
   running?: ReadonlySet<string>;
   now: number;
   statusFailed?: boolean;
+  mask?: (name: string, a: Account) => string;
 }): Provider[] {
   const { now } = input;
   const by = new Map<string, Account[]>();
@@ -289,7 +291,14 @@ export function providersOf(input: {
     const byAccess = new Map<Access, Member[]>();
     for (const a of list) {
       const access = accessOf(a.kind);
-      const m = memberOf(a, input.windows, input.running, now, input.statusFailed ?? false);
+      const m = memberOf(
+        a,
+        input.windows,
+        input.running,
+        now,
+        input.statusFailed ?? false,
+        input.mask ?? ((name) => name),
+      );
       byAccess.set(access, [...(byAccess.get(access) ?? []), m]);
     }
     const serves = kind === null || kind === undefined ? undefined : accessOf(kind);
