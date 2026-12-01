@@ -202,6 +202,8 @@ Show what core found on this machine and suggested packages.
 | `--yes` | apply suggested picks without asking |
 | `--unverified` | install picks even when they are unverified (a build whose bundled packages do not match the digest it was built with) |
 
+On a terminal, after the picks, `pluxy setup` asks once `Check for updates and revoked packages once a day? [y/N]` when `packages.update_check` is off and setup has not recorded an answer. The answer is kept, so it is not asked again, and a yes turns on `packages.update_check`. It does not ask with `--yes` or `--json`.
+
 ### `pluxy setup scan`
 
 Look for client tools, sign-ins and existing setups again.
@@ -215,6 +217,7 @@ Install and enable setup picks.
 | `--pick <value>` | package ID to install and enable (may be repeated) |
 | `--yes` | apply suggested picks without asking when --pick is not given |
 | `--unverified` | install picks even when they are unverified (a build whose bundled packages do not match the digest it was built with) |
+| `--update-check` | check for updates and revoked packages once a day (`--update-check=false` turns it off); with no `--pick`, only this is set |
 
 Picks that come with pluxy install with no question. In a build without the bundled registry's
 digest, such as one made with `go run`, they are unverified, and a pick is reported as unverified
@@ -387,7 +390,7 @@ adds, such as `provider` or `theme`, with the number of each contribution, as in
 whether it is enabled, its state (with `(on trial until core stops)` for a [trial](#pluxy-ext-try-source-id)), its trust and the source it came from, such as `registry bundled`,
 `github:acme/pluxy-alerts@v0.3.0` or `folder /home/you/my-extension`. Trust is `Verified by <key>`
 (a key core trusts signed its registry's index), `Comes with pluxy` (from the registry this build
-shipped with), `Unverified`, or `Revoked`, with why in `STATE`.
+shipped with), `Unverified`, or `Revoked`, with why in `STATE`. `VERSION` adds `(pinned)` for a pinned package and `(update: <version>)` when the last update check offered one. `STATE` adds `rolled back from <version> on <time>, <reason>` for a package core switched back to its previous version. The last line is `Updates: checked <time>.`, or `Updates: never checked; pluxy ext update --check checks now.` before the first check.
 
 ### `pluxy ext available`
 
@@ -428,6 +431,8 @@ one, `pluxy` shows what it is, what it asks for and what an unverified program c
 `Install it? [y/N]`. When standard input is not a terminal it shows the same and exits 6 unless
 `--unverified` is given; with `--json` it prints core's refusal, whose `gate` holds the same
 details.
+
+Installing another version of an installed package keeps the old version as its previous version, which `pluxy ext rollback` switches back to.
 
 ### `pluxy ext try <source> [id]`
 
@@ -517,7 +522,34 @@ Stop routing to an installed package.
 
 ### `pluxy ext remove <id>`
 
-Remove a package's files; its accounts stay.
+Remove a package's files, those of its previous version too; its accounts stay.
+
+### `pluxy ext update [id...]`
+
+Check the registries for updates now, then install every update offered, or only those of the packages named. A package is checked when it came from a registry, a registry URL or a GitHub release, and is not pinned; one installed from git, a folder or a package file never is. Core offers the first release the index lists above the installed version that runs here, is not revoked and has a higher version by [Semantic Versioning](https://semver.org/#spec-item-11) order, and nothing when the index no longer lists the installed version or a version is not of the `MAJOR.MINOR.PATCH` form. A package that was rolled back is not offered the version it was rolled back from again.
+
+| Flag | What it does |
+| --- | --- |
+| `--check` | only check for updates and list them; install nothing |
+| `--unverified` | install an update even when no key core trusts vouches for it, without asking |
+
+`--check` prints a table of `ID`, `INSTALLED`, `UPDATE` and `TRUST` and the time of the check, or `No updates`. A registry that could not be read is reported on standard error. An update whose new release is unverified goes through the same question as `pluxy ext install`: it shows what the package is and asks `Install it? [y/N]`, and when standard input is not a terminal it exits 6 unless `--unverified` is given. Naming a package with no update offered exits 5. When some updates fail the others are still installed and the exit code is that of the last failure. With `--json` it prints `{"packages": [...]}`, the packages installed. A check you ask for never installs anything by itself; core installs updates on its own only as [`packages.auto_update`](config.md#packages) says.
+
+### `pluxy ext rollback <id>`
+
+Switch a package back to the version it had before its last update. When the package is enabled, the previous version must start before core switches to it; when it does not, the current version stays. For a previous version installed from a registry, a registry URL or a GitHub release, core first reads that source's index for revocations. Core refuses when there is no previous version, when it was revoked, or when its files are missing or changed since it was installed (exit 6). When the index cannot be read, core rolls back on the revocations it already knew of and the command says so on standard error. The package keeps its enabled and pinned state, and `pluxy ext list` then shows it as rolled back.
+
+### `pluxy ext pin <id>[@<version>]`
+
+Keep a package at its version: core never offers it an update and never installs one. With `@<version>`, core first installs that version from the package's own source, which is refused for a package installed from git, a folder or a package file.
+
+| Flag | What it does |
+| --- | --- |
+| `--unverified` | install the version even when no key core trusts vouches for it, without asking |
+
+### `pluxy ext unpin <id>`
+
+Let a pinned package be offered updates again.
 
 ## Usage
 

@@ -32,6 +32,10 @@ type Installed struct {
 	Enabled     bool      `json:"enabled"`
 	Trial       bool      `json:"trial,omitempty"`
 	InstalledAt time.Time `json:"installed_at"`
+
+	Pinned     bool        `json:"pinned,omitempty"`
+	Previous   *Previous   `json:"previous,omitempty"`
+	RolledBack *RolledBack `json:"rolled_back,omitempty"`
 }
 
 func (in Installed) Trust() string {
@@ -87,7 +91,7 @@ func LoadState(dir string) (s State, ok bool, err error) {
 	}
 	s = State{}
 	for _, in := range f.Packages {
-		if !host.ValidID(in.ID) || !host.ValidVersion(in.Version) || s[in.ID].ID != "" {
+		if !host.ValidID(in.ID) || !host.ValidVersion(in.Version) || s[in.ID].ID != "" || !in.Previous.valid(in.Version) {
 			return nil, false, fmt.Errorf("%s: package %q %q is not valid or is listed twice", filepath.Join(dir, StateFile), in.ID, in.Version)
 		}
 		s[in.ID] = in

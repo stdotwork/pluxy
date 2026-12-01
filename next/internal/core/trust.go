@@ -143,8 +143,27 @@ func (c *Core) revocations(from packages.Source, ix *packages.Index) map[string]
 	return out
 }
 
+func (c *Core) previousRevocations(from packages.Source, ix *packages.Index) map[string]string {
+	if ix == nil || len(ix.Revoked) == 0 {
+		return nil
+	}
+	out := map[string]string{}
+	for _, p := range c.cur.Load().pkgs {
+		prev := p.Previous
+		if prev == nil || prev.Revoked != "" {
+			continue
+		}
+		reason, ok := ix.Revocation(p.ID, prev.Version)
+		if !ok || !(ix.Verified() || prev.Source.Same(from)) {
+			continue
+		}
+		out[p.ID] = fmt.Sprintf("%s %s was revoked by %s: %s", p.ID, prev.Version, from.String(), reason)
+	}
+	return out
+}
+
 func (c *Core) applyRevocations(from packages.Source, ix *packages.Index) {
-	if len(c.revocations(from, ix)) == 0 {
+	if len(c.revocations(from, ix)) == 0 && len(c.previousRevocations(from, ix)) == 0 {
 		return
 	}
 	c.pkgOps.Lock()
@@ -153,8 +172,8 @@ func (c *Core) applyRevocations(from packages.Source, ix *packages.Index) {
 }
 
 func (c *Core) revokeLocked(from packages.Source, ix *packages.Index) {
-	revoked := c.revocations(from, ix)
-	if len(revoked) == 0 {
+	revoked, previous := c.revocations(from, ix), c.previousRevocations(from, ix)
+	if len(revoked) == 0 && len(previous) == 0 {
 		return
 	}
 	cur := c.cur.Load().pkgs
@@ -168,8 +187,25 @@ func (c *Core) revokeLocked(from packages.Source, ix *packages.Index) {
 			p.Enabled, p.Revoked = false, why
 			st[id] = p
 		}
+		for id, why := range previous {
+			p := st[id]
+			if p.Previous == nil || cur[id].Previous == nil || p.Previous.Version != cur[id].Previous.Version {
+				continue
+			}
+			prev := *p.Previous
+			prev.Revoked = why
+			p.Previous = &prev
+			st[id] = p
+		}
 	}, nil, nil)
 	c.reloading.Unlock()
+	for _, why := range previous {
+		if err != nil {
+			log.Printf("%s; recording it failed: %v", why, err)
+			continue
+		}
+		log.Printf("%s; core will not roll back to it", why)
+	}
 	for _, why := range revoked {
 		if err != nil {
 			log.Printf("%s; disabling it failed: %v", why, err)
