@@ -227,6 +227,7 @@ func (c *Core) commit(staged *packages.Staged, req InstallRequest) (PackageView,
 			return v, nil
 		}
 	}
+	defer c.claim(staged.Installed)()
 	p, err := staged.Commit()
 	if err != nil {
 		return PackageView{}, err
@@ -295,6 +296,7 @@ func (c *Core) Keep(id string) (PackageView, error) {
 	if err != nil {
 		return PackageView{}, err
 	}
+	defer c.claim(staged.Installed)()
 	p, err := staged.Commit()
 	if err != nil {
 		return PackageView{}, err
@@ -378,6 +380,22 @@ func (c *Core) retire(p packages.Installed) {
 	c.sweep()
 }
 
+func (c *Core) claim(p packages.Installed) (release func()) {
+	dir := p.Dir(c.pkgDir)
+	c.mu.Lock()
+	if c.installing == nil {
+		c.installing = map[string]bool{}
+	}
+	c.installing[dir] = true
+	c.mu.Unlock()
+	return func() {
+		c.mu.Lock()
+		delete(c.installing, dir)
+		c.mu.Unlock()
+		c.sweep()
+	}
+}
+
 func (c *Core) sweep() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -387,7 +405,7 @@ func (c *Core) sweep() {
 		if cur, ok := s.pkgs[p.ID]; ok && (cur.Dir(c.pkgDir) == p.Dir(c.pkgDir) || cur.Previous != nil && cur.Previous.Restore(p.ID).Dir(c.pkgDir) == p.Dir(c.pkgDir)) {
 			continue
 		}
-		if c.inUseLocked(p.Dir(c.pkgDir)) {
+		if c.installing[p.Dir(c.pkgDir)] || c.inUseLocked(p.Dir(c.pkgDir)) {
 			keep = append(keep, p)
 			continue
 		}
