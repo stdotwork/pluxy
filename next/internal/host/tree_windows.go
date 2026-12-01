@@ -93,6 +93,14 @@ func (t *processTree) kill() {
 	}
 }
 
+type ProcessTree struct{ tree processTree }
+
+func (p *ProcessTree) Attach(cmd *exec.Cmd) error { return p.tree.attach(cmd) }
+
+func (p *ProcessTree) Kill() { p.tree.kill() }
+
+func (p *ProcessTree) Release() { p.tree.release() }
+
 func (t *processTree) release() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
