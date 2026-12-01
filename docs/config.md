@@ -169,7 +169,7 @@ is not used. Otherwise it takes the connection's address.
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `strategy` | string | `soonest-reset` | `round-robin`, `weighted`, `fill-first`, `least-active` or `soonest-reset`. See below. |
+| `strategy` | string | `soonest-reset` | `round-robin`, `weighted`, `fill-first`, `least-active` or `soonest-reset` (see below), or a strategy a package adds, as `<package>/<strategy>` (`pluxy strategy list` shows them). A package's strategy chooses among the free accounts of the highest priority when there are at least two; when it fails, is too slow, or its package is not installed or turned off, that request is routed with `soonest-reset`. |
 | `max_attempts` | whole number | `0` | Most upstream attempts per request, counting the first. `0`: no fixed limit. |
 | `max_accounts` | whole number | `0` | Most distinct accounts one request tries in a round. `0`: no limit. |
 | `max_wait_ms` | whole number | `0` | Longest one request waits in total for a blocked account (with `request_retry`: before each extra round). `0`: never waits; when every account is blocked the request fails at once. |

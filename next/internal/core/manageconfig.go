@@ -626,6 +626,13 @@ func (c *Core) handleConfig(m *server.Management) {
 				return
 			}
 		}
+		if p.Routing != nil && p.Routing.Strategy != nil {
+			if name := strings.TrimSpace(*p.Routing.Strategy); route.ExtensionStrategy(name) && !c.offersStrategy(name) {
+				manage.WriteError(w, http.StatusBadRequest, "invalid_request",
+					fmt.Sprintf("routing.strategy %q: no package that is turned on offers this strategy (pluxy strategy list shows those that do)", name))
+				return
+			}
+		}
 		err := c.WriteConfig("management API: settings", c.edit(func(d *configdoc.Doc) error {
 			if err := d.ApplySettings(p); err != nil {
 				return &editError{http.StatusBadRequest, "invalid_request", err.Error()}

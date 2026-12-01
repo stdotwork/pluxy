@@ -154,6 +154,12 @@ matched, refused a request and ran past its package's time budget, and whether c
 package's rules after repeated overruns. Each program hook follows: its phase and mode, how often it
 was called, refused, ran past its budget, found no free connection in time, failed and, for a reply
 tap, dropped events, its p50 and p99 time, and whether its breaker is open.
+Then each routing strategy and virtual model packages add: whether it is in use, how often it was
+asked, decided, fell back to core's own routing, ran past its budget, found no free connection in
+time and failed, how often core did not ask it while its breaker was open (those requests fell back
+too), its p50 and p99 time, whether its breaker is open, and its last failure. When
+`routing.strategy` names a package's strategy that no package that is turned on offers, it says so
+and which built-in strategy routes meanwhile.
 
 ### `pluxy reload`
 
@@ -368,7 +374,13 @@ The models an account serves.
 
 ### `pluxy route <model>`
 
-The accounts a request for a model would try now, in order, and those of them it would leave out (busy, cooling down, turned off). Accounts of another provider or another kind of access, which only a fallback chain reaches, are not listed.
+The accounts a request for a model would try now, in order, and those of them it would leave out (busy, cooling down, turned off). Accounts of another provider or another kind of access, which only a fallback chain reaches, are not listed. For a virtual model it names the package's router, which chooses when the request arrives.
+
+### `pluxy strategy list`
+
+The routing strategies: core's own and those of installed packages, which one is selected, and what
+each does. Select one with `pluxy settings set routing.strategy=<strategy>`; a package's is named
+`<package>/<strategy>`.
 
 ### `pluxy chain list`
 
@@ -384,7 +396,9 @@ Remove a fallback chain: the name goes back to one provider's accounts of one ki
 
 ### `pluxy model list`
 
-Every model clients can ask for, and the accounts that serve it.
+Every model clients can ask for, and the accounts that serve it. A virtual model a package adds
+shows the package as its extension and `virtual` as where it comes from, with no accounts: its
+router chooses a real model for each request.
 
 ### `pluxy model refresh`
 
@@ -495,6 +509,10 @@ It needs no core. `--kind` says what the package adds:
   with `budget_ms` 100 and `on_error` `pass`), `main.go` (its handler, which refuses a request whose
   last message holds the word `stopword` with status 403 and lets any other through) and `main_test.go`
   (pluxy's conformance kit and the handler's own tests; `go test` runs them).
+- `router`: a Go module like `provider`'s, with a virtual model `auto` that sends every request to
+  the model its settings name (`claude-sonnet-5-5` until changed) and a strategy `least-busy` that
+  puts the account serving the fewest requests first, and `main_test.go` (the conformance kit and the
+  routers' own tests).
 - `rules`: a package with no program, only `pluxy-extension.json`, holding one `request` rule that
   refuses a request holding a PEM private key and installs as it is. Add or change rules in
   `contributes.rules`; `pluxy ext dev` reinstalls the package on each save.
@@ -502,8 +520,8 @@ It needs no core. `--kind` says what the package adds:
 | Flag | What it does |
 | --- | --- |
 | `--id <value>` | the package's ID, publisher/name (default: `local/` and the folder's name, in lower case) |
-| `--kind <value>` | what the package adds: `provider`, `theme`, `rules` or `hook` |
-| `--sdk <value>` | pluxy's `next` folder, for a provider or hook to build against instead of this build's commit |
+| `--kind <value>` | what the package adds: `provider`, `theme`, `rules`, `hook` or `router` |
+| `--sdk <value>` | pluxy's `next` folder, for a provider, hook or router to build against instead of this build's commit |
 
 ### `pluxy ext dev <folder>`
 

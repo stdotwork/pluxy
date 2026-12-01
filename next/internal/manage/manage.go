@@ -26,6 +26,7 @@ type Core interface {
 	Keep(id string) (management.Package, error)
 	RemovePackage(id string, onlyTrial bool) error
 	ServedModels(ctx context.Context) []route.ServedModel
+	Strategies() management.StrategiesReply
 	RefreshModels(ctx context.Context, account string) (management.RefreshModelsReply, bool)
 	Events() *events.Bus
 	Notifications() []management.Notification
@@ -107,6 +108,9 @@ func Register(m *server.Management, c Core) {
 	})
 	m.Handle("GET /models", func(w http.ResponseWriter, r *http.Request) {
 		WriteJSON(w, http.StatusOK, management.ModelsReply{Models: c.ServedModels(r.Context())})
+	})
+	m.Handle("GET /routing/strategies", func(w http.ResponseWriter, r *http.Request) {
+		WriteJSON(w, http.StatusOK, c.Strategies())
 	})
 	m.Handle("POST /models/refresh", func(w http.ResponseWriter, r *http.Request) {
 		var req management.RefreshModelsRequest

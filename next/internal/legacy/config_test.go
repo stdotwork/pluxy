@@ -474,6 +474,7 @@ func TestStrategyNames(t *testing.T) {
 	for in, want := range map[string]any{
 		"round-robin": "round-robin", "fillfirst": "fill-first", "ff": "fill-first", "wrr": "weighted",
 		"weighted": "weighted", "least-active": "least-active", "soonest-reset": "soonest-reset", "nonsense": nil,
+		"acme/pace/weekly": "acme/pace/weekly", "acme/weekly": nil,
 	} {
 		r := translate(t, "routing: {strategy: "+in+"}")
 		got := asJSON(t, r.Config["routing"])

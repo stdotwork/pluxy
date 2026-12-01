@@ -179,6 +179,7 @@ func public(x *llm.Explain) *llm.Explain {
 
 type Plan struct {
 	Model   string        `json:"model"`
+	Virtual string        `json:"virtual,omitempty"`
 	Chain   []Step        `json:"chain,omitempty"`
 	Order   []PlanStep    `json:"order"`
 	LeftOut []PlanLeftOut `json:"left_out"`
@@ -206,9 +207,13 @@ func (r *Router) Plan(ctx context.Context, model string) Plan {
 	eligible := r.routed(accounts)
 	served := r.served(ctx, eligible, creds, r.catalogFunc())
 	steps, chain := r.stepsFor(model)
+	p := Plan{Model: model, Order: []PlanStep{}, LeftOut: []PlanLeftOut{}}
+	if vm := r.virtual(model); !chain && vm != nil && len(r.targets(steps, eligible, served)) == 0 {
+		p.Virtual = vm.Name()
+		return p
+	}
 	capable, held := split(r.targets(steps, eligible, served))
 	now := r.now()
-	p := Plan{Model: model, Order: []PlanStep{}, LeftOut: []PlanLeftOut{}}
 	if chain {
 		p.Chain = slices.Clone(steps)
 	}
