@@ -1,0 +1,42 @@
+package core
+
+import (
+	"maps"
+	"path/filepath"
+	"sync"
+
+	"github.com/stdotwork/pluxy/next/internal/host"
+)
+
+const checkedFile = "extensions.json"
+
+type checkedStore struct {
+	file  stateFile
+	mu    sync.Mutex
+	known map[string]*host.Checked
+}
+
+func newCheckedStore(dir string) *checkedStore {
+	k := &checkedStore{file: stateFile{path: filepath.Join(dir, checkedFile), version: 1, what: "extension checks"}}
+	if !k.file.load(&k.known) || k.known == nil {
+		k.known = map[string]*host.Checked{}
+	}
+	return k
+}
+
+func (k *checkedStore) get(path string) *host.Checked {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.known[path]
+}
+
+func (k *checkedStore) keep(exts map[string]*host.Managed) {
+	known := make(map[string]*host.Checked, len(exts))
+	for _, g := range exts {
+		known[g.Path()] = g.Checked()
+	}
+	k.mu.Lock()
+	k.known = known
+	k.mu.Unlock()
+	k.file.save(maps.Clone(known))
+}

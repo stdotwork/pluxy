@@ -17,6 +17,11 @@ var programNames = map[string]bool{
 
 func isProgram(base string) bool { return programNames[strings.ToLower(base)] }
 
+func isEasy(name string) bool {
+	name = strings.ToLower(name)
+	return strings.Contains(name, "easycli") || name == "cpa-gui"
+}
+
 type process struct {
 	Runner
 	config string
@@ -84,7 +89,7 @@ func readProcess(procRoot string, pid int, dir string) (process, bool) {
 	if p.Unit != "" {
 		p.found = foundService
 	}
-	if parent := parentName(procRoot, dir); strings.Contains(strings.ToLower(parent), "easycli") {
+	if parent := parentName(procRoot, dir); isEasy(parent) {
 		p.App = parent
 		p.found = foundApp
 	}
@@ -175,6 +180,14 @@ func Same(env Env, r *Runner) bool {
 		return false
 	}
 	return r.Started != 0 && startTime(dir) == r.Started
+}
+
+func Environ(env Env, r *Runner) []string {
+	b, err := os.ReadFile(filepath.Join(env.Proc, strconv.Itoa(r.PID), "environ"))
+	if err != nil || len(b) == 0 {
+		return nil
+	}
+	return strings.Split(strings.TrimSuffix(string(b), "\x00"), "\x00")
 }
 
 func startedBySystemd(procRoot, dir string) bool {

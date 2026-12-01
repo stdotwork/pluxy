@@ -108,7 +108,21 @@ registry URL, a GitHub release, a git repository, a folder or an uploaded packag
 one pipeline in `next/internal/packages`: `pluxy-pack` builds the bundled registry, and core never
 installs or fetches anything until asked. Before unpacking, core checks a registry's archive against
 the size and SHA-256 its index pins, every download has a deadline and a size cap, and core refuses to start a package whose files changed since install. A new release must start and answer
-its handshake before core switches to it; the old one finishes its requests. A crashing extension
+its handshake before core switches to it; the old one finishes its requests.
+Core checks a package when it is installed, upgraded, turned on or its files change: it hashes the
+files, starts the program for its handshake and `describe`, stops it, and keeps the result with
+each file's size, modification time, inode and (on Linux and macOS) change time in
+`state/extensions.json` (`next/internal/host/checked.go`). A core that starts with that record
+starts no provider and hashes no program: it runs a provider on the first call that needs it, and
+hashes its files again only when one of those changed. A first-use start that finds changed files
+or another `describe` is refused until the config changes and core checks the package again. Background work never starts a stopped provider: account
+checks keep their results in `state/checks.json` and run again only for a new or changed account,
+model lists are kept in `state/models.json` and refreshed while their provider runs (a request for
+a model no list names reads the due lists of stopped providers once first), and quota
+readings are taken while it runs; a block on an account is checked while its provider runs or a
+request met the block within the last check interval. The kinds that must answer at once (hooks,
+routing strategies, virtual models and listeners, which no manifest can declare yet) start with
+core. A crashing extension
 restarts with backoff and is quarantined after repeated crashes; an idle one is stopped
 ([config.md](config.md) has the numbers). A program that takes its package's settings gets them over
 its attach connection (`next/internal/host/attach.go`) when it starts and on each change. `pluxy serve -safe-mode` starts none.
@@ -277,8 +291,10 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
 - `next/cmd/pluxy/docs_test.go` (`TestDocs`) and `next/internal/core/management_errors_test.go`
   check the docs against the code.
 - `go run ./cmd/pluxy-bench -check` fails when added latency or memory passes the budgets in
-  `next/cmd/pluxy-bench/budget.go`, which may be lowered but never raised. It reads `/proc`, so it
-  runs on Linux only.
+  `next/cmd/pluxy-bench/budget.go`, which may be lowered but never raised. It also restarts a core
+  with every provider installed and fails if any provider runs before a request, or if that core
+  answers `/healthz` slower or idles heavier than the budgets allow beside a core with no packages.
+  It reads `/proc`, so it runs on Linux only.
 - UI: `next/ui/tests` (unit) and `next/ui/e2e` (Playwright). App: `next/app/tests`, the Rust tests
   in `next/app/src-tauri`, and the native test in `next/app/native`.
 - A change that touches files, permissions, processes or paths needs the Windows and macOS runs:
