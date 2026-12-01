@@ -174,7 +174,9 @@ type Generation struct {
 	// RequestLog writes request logs; nil: none.
 	RequestLog *RequestLog
 	// Usage is the usage record requests are added to; nil while usage statistics are off.
-	Usage *usage.Store
+	Usage     *usage.Store
+	Finished  func(usage.Event)
+	Listening func() bool
 	// KeyID returns the ID the management API lists a client key under.
 	KeyID func(key string) string
 	// Requests lists the requests being served; nil: none are listed. Every generation of one

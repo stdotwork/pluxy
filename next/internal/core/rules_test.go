@@ -32,7 +32,14 @@ const (
 
 func serveEchoFake() {
 	err := sdk.Serve(sdk.Extension{ID: echoFakeID, Version: "0.0.0",
+		Quota: func(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
+			used := 42.0
+			return &protocol.Quota{Plan: "fake", Limits: []protocol.QuotaLimit{{ID: "five_hour", UsedPercent: &used, ResetsAt: 1798797600}}}, nil
+		},
 		Generate: func(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
+			if call.Request.Model == "limited" {
+				return &llm.Error{Code: llm.CodeRateLimit, Message: "slow down", Status: 429, Scope: llm.ScopeCredential, RetryAfterMS: 1500}
+			}
 			seen, _ := json.Marshal(call.Request.Items)
 			f, err := os.OpenFile(requestsLog, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 			if err != nil {
@@ -72,7 +79,9 @@ type rulesCore struct {
 	handler http.Handler
 }
 
-func startRulesCore(t *testing.T) *rulesCore {
+func startRulesCore(t *testing.T) *rulesCore { return startEchoCore(t, nil) }
+
+func startEchoCore(t *testing.T, tweak func(doc map[string]any)) *rulesCore {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake extension is this test binary behind a symlink")
@@ -92,12 +101,16 @@ func startRulesCore(t *testing.T) *rulesCore {
 	if err := os.WriteFile(filepath.Join(dir, "pluxy-extension.json"), m, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cfg, _ := json.Marshal(map[string]any{
+	doc := map[string]any{
 		"listen": "127.0.0.1:0", "client_keys": []string{"fake-client-key-1"}, "management_key": "mgmt-key",
 		"packages": map[string]any{"dir": filepath.Join(t.TempDir(), "packages")},
 		"extension": map[string]any{"manifest": filepath.Join(dir, "pluxy-extension.json"),
-			"accounts": []any{map[string]any{"id": "a", "models": []string{"m"}, "credential": map[string]any{"kind": "api_key", "api_key": "sk-fake-0123456789"}}}},
-	})
+			"accounts": []any{map[string]any{"id": "a", "models": []string{"m", "limited"}, "credential": map[string]any{"kind": "api_key", "api_key": "sk-fake-0123456789"}}}},
+	}
+	if tweak != nil {
+		tweak(doc)
+	}
+	cfg, _ := json.Marshal(doc)
 	path := filepath.Join(t.TempDir(), "config.json")
 	if err := os.WriteFile(path, cfg, 0o600); err != nil {
 		t.Fatal(err)

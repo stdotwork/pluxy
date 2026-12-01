@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func eventsServer(t *testing.T, frames string, gotTypes *string) *httptest.Server {
@@ -95,5 +96,68 @@ func TestEventsRefusesAnEmptyType(t *testing.T) {
 	srv := eventsServer(t, "", nil)
 	if _, _, code := runWithTerminals(srv, false, false, nil, "events", "--type", ""); code != exitUsage {
 		t.Errorf("exit %d, want %d", code, exitUsage)
+	}
+}
+
+func eventFrame(typ, data string) string {
+	return "id: 1\nevent: " + typ + "\ndata: {\"id\":1,\"type\":\"" + typ + "\",\"at\":\"2026-12-01T10:00:02Z\",\"data\":" + data + "}\n\n"
+}
+
+func TestEventsPrintsOneReadableLineForEachOtherType(t *testing.T) {
+	until := time.Date(2026, 12, 1, 10, 5, 0, 0, time.UTC).Local().Format(time.DateTime)
+	resets := time.Unix(1798797600, 0).Local().Format(time.DateTime)
+	srv := eventsServer(t, eventsReady+
+		eventFrame("request.finished", `{"seq":0,"timestamp":"2026-12-01T10:00:00Z","endpoint":"/v1/chat/completions","stream":false,"model":"m","served_model":"m-2","account":"a","failed":false,"status":200,"latency_ms":120,"tokens":{"input_tokens":10,"output_tokens":5}}`)+
+		eventFrame("request.finished", `{"seq":0,"timestamp":"2026-12-01T10:00:00Z","endpoint":"/v1/chat/completions","stream":false,"model":"m","failed":true,"status":429,"error_code":"rate_limit","latency_ms":3,"tokens":{}}`)+
+		eventFrame("account.changed", `{"id":"a","old_state":"ok","state":"cooling","until":"2026-12-01T10:05:00Z","reason":"rate limited"}`)+
+		eventFrame("account.changed", `{"id":"b","old_state":"ok","state":"none"}`)+
+		eventFrame("quota.updated", `{"account":"a","fetched_at":"2026-12-01T10:00:00Z","quota":{"limits":[{"id":"five_hour","label":"5 hours","used_percent":42,"resets_at":1798797600},{"id":"weekly","unlimited":true}]}}`)+
+		eventFrame("config.changed", `{"revision":4,"sections":["client_keys","routing"],"reason":"management API"}`)+
+		eventFrame("core.started", `{"version":"1.2.3","revision":4,"reason":"reload"}`), nil)
+	out, _, _ := runWithTerminals(srv, false, false, nil, "events")
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	want := []string{
+		"  request.finished  m → m-2 a  200  120 ms  10/5 tokens",
+		"  request.finished  m -  rate_limit  3 ms  -/- tokens",
+		"  account.changed  a  ok → cooling until " + until + ": rate limited",
+		"  account.changed  b  ok → none",
+		"  quota.updated  a  5 hours 42% used, resets " + resets + "; weekly unlimited",
+		"  config.changed  revision 4: client_keys, routing (management API)",
+		"  core.started  1.2.3 reload revision 4",
+	}
+	if len(lines) != len(want) {
+		t.Fatalf("stdout has %d lines, want %d:\n%s", len(lines), len(want), out)
+	}
+	for i, w := range want {
+		if !strings.Contains(lines[i], w) || !strings.HasSuffix(lines[i], w[2:]) {
+			t.Errorf("line %d = %q, want it to end with %q", i, lines[i], w[2:])
+		}
+	}
+}
+
+func TestEventsEscapesTextFromCoreInTheOtherTypes(t *testing.T) {
+	q := mustJSONString(t, foreignSample)
+	srv := eventsServer(t, eventsReady+
+		eventFrame("request.finished", `{"timestamp":"2026-12-01T10:00:00Z","endpoint":"/x","stream":false,"model":`+q+`,"served_model":`+mustJSONString(t, foreignSample+"x")+`,"account":`+q+`,"failed":true,"error_code":`+q+`,"latency_ms":1,"tokens":{}}`)+
+		eventFrame("account.changed", `{"id":`+q+`,"old_state":`+q+`,"state":`+q+`,"reason":`+q+`}`)+
+		eventFrame("quota.updated", `{"account":`+q+`,"fetched_at":"2026-12-01T10:00:00Z","quota":{"limits":[{"id":`+q+`}]}}`)+
+		eventFrame("config.changed", `{"revision":1,"sections":[`+q+`],"reason":`+q+`}`)+
+		eventFrame("core.started", `{"version":`+q+`,"revision":1,"reason":`+q+`}`), nil)
+	for _, terminal := range []bool{true, false} {
+		out, _, _ := runWithTerminalsTTY(srv, terminal, terminal, false, nil, "events")
+		if terminal {
+			assertNoRawControls(t, "stdout", out)
+		}
+		for _, want := range []string{
+			"{cell} → {cell}x {cell}  {cell}  1 ms",
+			"{cell}  {cell} → {cell}: {cell}\n",
+			"{cell}  {cell} no share reported\n",
+			"revision 1: {cell} ({cell})\n",
+			"{cell} {cell} revision 1\n",
+		} {
+			if want := expandForeign(want, terminal); !strings.Contains(out, want) {
+				t.Errorf("terminal=%v: stdout lacks %q:\n%q", terminal, want, out)
+			}
+		}
 	}
 }

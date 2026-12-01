@@ -5,9 +5,11 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -67,7 +69,8 @@ func (x *invocation) printEvent(ev management.Event) error {
 }
 
 func (x *invocation) eventDetail(ev management.Event) string {
-	if ev.Type == management.EventPackageChanged {
+	switch ev.Type {
+	case management.EventPackageChanged:
 		var p management.PackageChanged
 		if json.Unmarshal(ev.Data, &p) == nil {
 			who := x.cell(p.ID)
@@ -80,6 +83,95 @@ func (x *invocation) eventDetail(ev management.Event) string {
 			}
 			return fmt.Sprintf("%s  %s → %s", who, x.cell(p.OldState), state)
 		}
+	case management.EventRequestFinished:
+		var u usage.Event
+		if json.Unmarshal(ev.Data, &u) == nil {
+			return x.requestDetail(u)
+		}
+	case management.EventAccountChanged:
+		var a management.AccountChanged
+		if json.Unmarshal(ev.Data, &a) == nil {
+			line := fmt.Sprintf("%s  %s → %s", x.cell(a.ID), x.cell(a.OldState), x.cell(a.State))
+			if a.Until != nil {
+				line += " until " + a.Until.Local().Format(time.DateTime)
+			}
+			if a.Reason != "" {
+				line += ": " + x.cell(a.Reason)
+			}
+			return line
+		}
+	case management.EventQuotaUpdated:
+		var q management.QuotaUpdated
+		if json.Unmarshal(ev.Data, &q) == nil && q.Quota != nil {
+			return x.quotaDetail(q)
+		}
+	case management.EventConfigChanged:
+		var c management.ConfigChanged
+		if json.Unmarshal(ev.Data, &c) == nil {
+			sections := make([]string, len(c.Sections))
+			for i, s := range c.Sections {
+				sections[i] = x.cell(s)
+			}
+			line := fmt.Sprintf("revision %d: %s", c.Revision, strings.Join(sections, ", "))
+			if c.Reason != "" {
+				line += " (" + x.cell(c.Reason) + ")"
+			}
+			return line
+		}
+	case management.EventCoreStarted:
+		var c management.CoreStarted
+		if json.Unmarshal(ev.Data, &c) == nil {
+			return fmt.Sprintf("%s %s revision %d", x.cell(c.Version), x.cell(c.Reason), c.Revision)
+		}
 	}
 	return x.cell(string(ev.Data))
+}
+
+func (x *invocation) requestDetail(u usage.Event) string {
+	model := x.cell(u.Model)
+	if u.ServedModel != "" && u.ServedModel != u.Model {
+		model += " → " + x.cell(u.ServedModel)
+	}
+	account := "-"
+	if u.Account != "" {
+		account = x.cell(u.Account)
+	}
+	result := strconv.Itoa(u.Status)
+	if u.Failed {
+		result = x.cell(u.ErrorCode)
+	}
+	tokens := func(n *int64) string {
+		if n == nil {
+			return "-"
+		}
+		return strconv.FormatInt(*n, 10)
+	}
+	return fmt.Sprintf("%s %s  %s  %d ms  %s/%s tokens", model, account, result, u.LatencyMS, tokens(u.Tokens.Input), tokens(u.Tokens.Output))
+}
+
+func (x *invocation) quotaDetail(q management.QuotaUpdated) string {
+	var limits []string
+	for _, l := range q.Quota.Limits {
+		name := l.Label
+		if name == "" {
+			name = l.ID
+		}
+		part := x.cell(name)
+		switch {
+		case l.UsedPercent != nil:
+			part += fmt.Sprintf(" %s%% used", strconv.FormatFloat(*l.UsedPercent, 'f', -1, 64))
+		case l.Unlimited:
+			part += " unlimited"
+		default:
+			part += " no share reported"
+		}
+		if l.ResetsAt > 0 {
+			part += ", resets " + time.Unix(l.ResetsAt, 0).Local().Format(time.DateTime)
+		}
+		limits = append(limits, part)
+	}
+	if len(limits) == 0 {
+		limits = []string{"no limits"}
+	}
+	return x.cell(q.Account) + "  " + strings.Join(limits, "; ")
 }

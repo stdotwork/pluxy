@@ -1,13 +1,30 @@
 package management
 
-import "github.com/stdotwork/pluxy/next/protocol"
+import (
+	"time"
 
-const (
-	EventReady          = "ready"
-	EventPackageChanged = protocol.EventPackageChanged
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
-const PackageNotInstalled = "not_installed"
+const (
+	EventReady           = "ready"
+	EventPackageChanged  = protocol.EventPackageChanged
+	EventRequestFinished = protocol.EventRequestFinished
+	EventAccountChanged  = protocol.EventAccountChanged
+	EventQuotaUpdated    = protocol.EventQuotaUpdated
+	EventConfigChanged   = protocol.EventConfigChanged
+	EventCoreStarted     = protocol.EventCoreStarted
+)
+
+const (
+	PackageNotInstalled = "not_installed"
+	AccountNone         = "none"
+)
+
+const (
+	CoreStartReasonStart  = "start"
+	CoreStartReasonReload = "reload"
+)
 
 type Event = protocol.Event
 
@@ -17,4 +34,36 @@ type PackageChanged struct {
 	OldState string `json:"old_state"`
 	State    string `json:"state"`
 	Error    string `json:"error,omitempty"`
+}
+
+type AccountChanged struct {
+	ID       string     `json:"id"`
+	PublicID string     `json:"public_id,omitempty"`
+	Label    string     `json:"label,omitempty"`
+	Provider string     `json:"provider,omitempty"`
+	OldState string     `json:"old_state"`
+	State    string     `json:"state"`
+	Until    *time.Time `json:"until,omitempty"`
+	Reason   string     `json:"reason,omitempty"`
+}
+
+type QuotaUpdated struct {
+	Account   string          `json:"account"`
+	PublicID  string          `json:"public_id,omitempty"`
+	Label     string          `json:"label,omitempty"`
+	Provider  string          `json:"provider,omitempty"`
+	FetchedAt time.Time       `json:"fetched_at"`
+	Quota     *protocol.Quota `json:"quota"`
+}
+
+type ConfigChanged struct {
+	Revision uint64   `json:"revision"`
+	Sections []string `json:"sections"`
+	Reason   string   `json:"reason"`
+}
+
+type CoreStarted struct {
+	Version  string `json:"version"`
+	Revision uint64 `json:"revision"`
+	Reason   string `json:"reason"`
 }
