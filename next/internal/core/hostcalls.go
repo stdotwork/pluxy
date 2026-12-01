@@ -82,7 +82,63 @@ func (h *hostCalls) published(s *snapshot) {
 }
 
 func (h *hostCalls) Listen(pkg string, types []string) host.Feed {
-	return h.c.events.SubscribeKept(types)
+	return newNamelessFeed(h.c.events.SubscribeKept(types))
+}
+
+type namelessFeed struct {
+	sub  host.Feed
+	c    chan protocol.Event
+	done chan struct{}
+	once sync.Once
+}
+
+func newNamelessFeed(sub host.Feed) *namelessFeed {
+	f := &namelessFeed{sub: sub, c: make(chan protocol.Event), done: make(chan struct{})}
+	go func() {
+		defer close(f.c)
+		for {
+			select {
+			case ev, open := <-sub.Events():
+				if !open {
+					return
+				}
+				select {
+				case f.c <- withoutAccountNames(ev):
+				case <-f.done:
+					return
+				}
+			case <-f.done:
+				return
+			}
+		}
+	}()
+	return f
+}
+
+func (f *namelessFeed) Events() <-chan protocol.Event { return f.c }
+
+func (f *namelessFeed) Close() {
+	f.once.Do(func() {
+		close(f.done)
+		f.sub.Close()
+	})
+}
+
+func withoutAccountNames(ev protocol.Event) protocol.Event {
+	switch ev.Type {
+	case management.EventRequestFinished, management.EventAccountChanged, management.EventQuotaUpdated:
+	default:
+		return ev
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(ev.Data, &fields) != nil {
+		ev.Data = nil
+		return ev
+	}
+	delete(fields, "name")
+	delete(fields, "account_name")
+	ev.Data, _ = json.Marshal(fields)
+	return ev
 }
 
 func (h *hostCalls) Call(ctx context.Context, pkg, method string, params json.RawMessage) (json.RawMessage, *llm.Error) {
