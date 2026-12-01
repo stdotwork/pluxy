@@ -68,6 +68,7 @@ core after running requests finish (at most 10 seconds).
 | `-watch-interval <duration>` | How often to look for config file changes (default `1s`; `0` does not watch). |
 | `-bundled <index.json>` | The index of the registry of bundled packages (default: `bundled/index.json` beside the program, when it exists). |
 | `-listen-fd <n>` | Serve on the listening TCP socket inherited at this file descriptor instead of binding `listen`; for a program that starts core and keeps the socket. |
+| `-ext <source>` | Try a package for this run of core, as `pluxy ext try` does: once core listens, it installs the package as a trial and enables it, without asking, since typing the flag is the consent. `<source>` is any source `pluxy ext install` takes; after a registry URL, put the package's ID after a space, as in `-ext 'https://example.com/index.json acme/themes'`. May be repeated. A package that fails to install is logged, and core keeps running. |
 | `-version` | Print the build's version, commit and build date, then exit. |
 
 ### `pluxy init`
@@ -383,7 +384,7 @@ Ask providers for their model lists again now.
 
 Installed extension packages and their state: each package's ID, version, title, kinds (what it
 adds, such as `provider` or `theme`, with the number of each contribution, as in `theme (2)`),
-whether it is enabled, its state, its trust and the source it came from, such as `registry bundled`,
+whether it is enabled, its state (with `(on trial until core stops)` for a [trial](#pluxy-ext-try-source-id)), its trust and the source it came from, such as `registry bundled`,
 `github:acme/pluxy-alerts@v0.3.0` or `folder /home/you/my-extension`. Trust is `Verified by <key>`
 (a key core trusts signed its registry's index), `Comes with pluxy` (from the registry this build
 shipped with), `Unverified`, or `Revoked`, with why in `STATE`.
@@ -427,6 +428,26 @@ one, `pluxy` shows what it is, what it asks for and what an unverified program c
 `Install it? [y/N]`. When standard input is not a terminal it shows the same and exits 6 unless
 `--unverified` is given; with `--json` it prints core's refusal, whose `gate` holds the same
 details.
+
+### `pluxy ext try <source> [id]`
+
+Install a package for this run of core only: it is enabled and runs like an installed package, but
+it is gone when core stops, unless `pluxy ext keep` keeps it. It takes the same sources and flags as
+`pluxy ext install`, and asks the same way before trying an unverified package (`Try it until core
+stops? [y/N]`). It prints that the trial lasts until core stops and that `pluxy ext keep <id>` keeps
+it. Core refuses (exit 6) to try a package whose ID is installed already.
+
+| Flag | What it does |
+| --- | --- |
+| `--registry <value>` | the registry to install from (default: the first that has it) |
+| `--replace` | replace the package when it is installed from another source, or with other files at the same version |
+| `--unverified` | install it even when no key core trusts vouches for it, without asking (it runs as you and can read pluxy's keys and every account's sign-in) |
+| `--version <value>` | the release to install (default: the newest this core can run) |
+
+### `pluxy ext keep <id>`
+
+Keep a package on trial: core copies it out of its trial folder and records it, so it stays
+installed when core stops. A package that is not on trial stays as it is.
 
 ### `pluxy ext keys`
 

@@ -748,10 +748,11 @@ func (c *Core) prepareExtension(spec extensionSpec, rev uint64, prev *snapshot, 
 		}
 	}
 	p := policy(spec.cfg)
-	if g, ok := host.Ready(contents, known, rev, p, c.opts.Host); ok {
+	opts := c.hostOptions(spec.pkg)
+	if g, ok := host.Ready(contents, known, rev, p, opts); ok {
 		return g, nil
 	}
-	g, err := host.Check(contents, rev, p, c.opts.Host)
+	g, err := host.Check(contents, rev, p, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -1014,6 +1015,9 @@ func (c *Core) Stop() {
 		wg.Go(g.Stop)
 	}
 	wg.Wait()
+	if err := packages.ClearTrials(c.pkgDir); err != nil {
+		log.Printf("removing the files of packages on trial: %v", err)
+	}
 	c.bgWG.Wait()
 	if s := c.cur.Load(); s != nil && s.pprof != nil {
 		s.pprof.close()

@@ -78,6 +78,13 @@ type opts struct {
 	eventTypes                                     eventTypesFlag
 }
 
+func installSourceFlags(fs *flag.FlagSet, o *opts) {
+	fs.StringVar(&o.version, "version", "", "the release to install (default: the newest this core can run)")
+	fs.StringVar(&o.registry, "registry", "", "the registry to install from (default: the first that has it)")
+	fs.BoolVar(&o.replace, "replace", false, "replace the package when it is installed from another source, or with other files at the same version")
+	fs.BoolVar(&o.unverified, "unverified", false, "install it even when no key core trusts vouches for it, without asking (it runs as you and can read pluxy's keys and every account's sign-in)")
+}
+
 type invocation struct {
 	ctx         context.Context
 	client      *management.Client
@@ -348,6 +355,9 @@ var commands = []command{
 					if p.Revoked != "" {
 						state += ": " + p.Revoked
 					}
+					if p.Trial {
+						state += " (on trial until core stops)"
+					}
 					rows = append(rows, []string{p.ID, p.Version, dash(p.Title), dash(kindsText(p.Kinds, p.Contributions)), yesNo(p.Enabled), state, trustText(p.Installed), dash(p.From().String())})
 				}
 				x.table(rows)
@@ -383,13 +393,15 @@ var commands = []command{
 		}},
 	{words: "ext install", args: []string{"source", "id"}, optional: true, routes: []string{"POST /packages", "POST /packages/upload"},
 		summary: "install a package and enable it, from: a name in the configured registries (publisher/name[@version]); a registry URL and a name; github:owner/repo[@tag]; git+https://...[#ref]; a folder on core's machine; or a package file (.tar.gz), which is uploaded to core",
-		flags: func(fs *flag.FlagSet, o *opts) {
-			fs.StringVar(&o.version, "version", "", "the release to install (default: the newest this core can run)")
-			fs.StringVar(&o.registry, "registry", "", "the registry to install from (default: the first that has it)")
-			fs.BoolVar(&o.replace, "replace", false, "replace the package when it is installed from another source, or with other files at the same version")
-			fs.BoolVar(&o.unverified, "unverified", false, "install it even when no key core trusts vouches for it, without asking (it runs as you and can read pluxy's keys and every account's sign-in)")
-		},
-		run: runExtInstall},
+		flags:   installSourceFlags,
+		run:     runExtInstall},
+	{words: "ext try", args: []string{"source", "id"}, optional: true, routes: []string{"POST /packages", "POST /packages/upload"},
+		summary: "install a package for this run of core only, from the same sources as ext install: it is gone when core stops, unless ext keep keeps it",
+		flags:   installSourceFlags,
+		run:     runExtTry},
+	{words: "ext keep", args: []string{"id"}, routes: []string{"POST /packages/{publisher}/{name}/keep"},
+		summary: "keep a package on trial: it stays installed when core stops",
+		run:     runExtKeep},
 	{words: "ext keys", routes: []string{"GET /trusted-keys"}, summary: "the keys core trusts to vouch for packages: a registry whose index one of them signed shows its packages as verified",
 		run: func(x *invocation) error {
 			var r management.TrustedKeysReply

@@ -25,6 +25,7 @@ type Bus struct {
 type Subscription struct {
 	bus   *Bus
 	types []string
+	about string
 	c     chan management.Event
 	lost  uint64
 }
@@ -35,7 +36,9 @@ func New() *Bus {
 
 func (b *Bus) Listening() bool { return b.listening.Load() > 0 }
 
-func (b *Bus) Publish(typ string, data any) error {
+func (b *Bus) Publish(typ string, data any) error { return b.PublishAbout(typ, "", data) }
+
+func (b *Bus) PublishAbout(typ, about string, data any) error {
 	if !b.Listening() {
 		return nil
 	}
@@ -51,7 +54,7 @@ func (b *Bus) Publish(typ string, data any) error {
 	b.seq++
 	ev := management.Event{ID: b.seq, Type: typ, At: b.now().UTC(), Data: raw}
 	for s := range b.subs {
-		if !s.wants(typ) {
+		if !s.wants(typ, about) {
 			continue
 		}
 		ev.Lost = s.lost
@@ -65,8 +68,8 @@ func (b *Bus) Publish(typ string, data any) error {
 	return nil
 }
 
-func (b *Bus) Subscribe(types []string) *Subscription {
-	s := &Subscription{bus: b, types: slices.Clone(types), c: make(chan management.Event, QueueSize)}
+func (b *Bus) Subscribe(types []string, about string) *Subscription {
+	s := &Subscription{bus: b, types: slices.Clone(types), about: about, c: make(chan management.Event, QueueSize)}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed {
@@ -113,6 +116,6 @@ func (s *Subscription) Close() {
 	close(s.c)
 }
 
-func (s *Subscription) wants(typ string) bool {
-	return len(s.types) == 0 || slices.Contains(s.types, typ)
+func (s *Subscription) wants(typ, about string) bool {
+	return (len(s.types) == 0 || slices.Contains(s.types, typ)) && (s.about == "" || s.about == about)
 }

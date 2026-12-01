@@ -30,13 +30,18 @@ func withInstallTimeout(c *management.Client) *management.Client {
 	return &longer
 }
 
-func runExtInstall(x *invocation) error {
-	x.client = withInstallTimeout(x.client)
-	arg, named := x.args[0], ""
-	if len(x.args) > 1 {
-		named = x.args[1]
-	}
-	req := management.InstallRequest{Version: x.opts.version, Enable: true, Replace: x.opts.replace, AllowUnverified: x.opts.unverified}
+type installFlags struct {
+	version, registry   string
+	replace, unverified bool
+}
+
+type installSpec struct {
+	req  management.InstallRequest
+	file string
+}
+
+func parseInstall(arg, named string, f installFlags) (installSpec, error) {
+	req := management.InstallRequest{Version: f.version, Enable: true, Replace: f.replace, AllowUnverified: f.unverified}
 	withVersion := func(s string) (string, error) {
 		id, v, ok := strings.Cut(s, "@")
 		if !ok {
@@ -59,29 +64,29 @@ func runExtInstall(x *invocation) error {
 		src = &packages.Source{Kind: packages.SourceGit, URL: loc, Ref: ref}
 	case strings.HasPrefix(strings.ToLower(arg), "https://"):
 		if named == "" {
-			return usageError{"give the package's id after the registry URL: pluxy ext install <url> <publisher/name>"}
+			return installSpec{}, usageError{"give the package's id after the registry URL: <url> <publisher/name>"}
 		}
 		src = &packages.Source{Kind: packages.SourceURL, URL: arg}
 	case isPathArg(arg):
-		return installPath(x, arg, named, req, withVersion)
+		return parsePath(arg, named, f, req, withVersion)
 	default:
 		if named != "" {
-			return usageError{"a package name from the configured registries takes no second argument"}
+			return installSpec{}, usageError{"a package name from the configured registries takes no second argument"}
 		}
 		if req.ID, err = withVersion(arg); err != nil {
-			return err
+			return installSpec{}, err
 		}
-		req.Registry = x.opts.registry
-		return sendInstall(x, req)
+		req.Registry = f.registry
+		return installSpec{req: req}, nil
 	}
-	if x.opts.registry != "" {
-		return usageError{"--registry is only for a package name from the configured registries"}
+	if f.registry != "" {
+		return installSpec{}, usageError{"--registry is only for a package name from the configured registries"}
 	}
 	if src.ID, err = withVersion(named); err != nil {
-		return err
+		return installSpec{}, err
 	}
 	req.Source = src
-	return sendInstall(x, req)
+	return installSpec{req: req}, nil
 }
 
 func isPathArg(arg string) bool {
@@ -95,53 +100,83 @@ func isPathArg(arg string) bool {
 	return err == nil
 }
 
-func installPath(x *invocation, arg, named string, req management.InstallRequest, withVersion func(string) (string, error)) error {
-	if x.opts.registry != "" {
-		return usageError{"--registry is only for a package name from the configured registries"}
+func parsePath(arg, named string, f installFlags, req management.InstallRequest, withVersion func(string) (string, error)) (installSpec, error) {
+	if f.registry != "" {
+		return installSpec{}, usageError{"--registry is only for a package name from the configured registries"}
 	}
 	id, err := withVersion(named)
 	if err != nil {
-		return err
+		return installSpec{}, err
 	}
 	abs, err := filepath.Abs(arg)
 	if err != nil {
-		return err
+		return installSpec{}, err
 	}
 	st, err := os.Stat(abs)
 	if err != nil {
-		return usageError{fmt.Sprintf("%s is not a package ID, a source (github:, git+https://, https://) or a file or folder: %v", arg, err)}
+		return installSpec{}, usageError{fmt.Sprintf("%s is not a package ID, a source (github:, git+https://, https://) or a file or folder: %v", arg, err)}
 	}
 	if st.IsDir() {
 		req.Source = &packages.Source{Kind: packages.SourceFolder, Path: abs, ID: id}
-		return sendInstall(x, req)
+		return installSpec{req: req}, nil
 	}
+	if !st.Mode().IsRegular() {
+		return installSpec{}, usageError{fmt.Sprintf("%s is not a regular file: give a package file (.tar.gz) or a folder", arg)}
+	}
+	if st.Size() > packages.MaxArchive {
+		return installSpec{}, fmt.Errorf("%s is larger than the %d MiB core takes", arg, packages.MaxArchive>>20)
+	}
+	req.ID = id
+	return installSpec{req: req, file: abs}, nil
+}
+
+func runExtInstall(x *invocation) error { return installFromArgs(x, false) }
+
+func runExtTry(x *invocation) error { return installFromArgs(x, true) }
+
+func installFromArgs(x *invocation, trial bool) error {
+	x.client = withInstallTimeout(x.client)
+	named := ""
+	if len(x.args) > 1 {
+		named = x.args[1]
+	}
+	spec, err := parseInstall(x.args[0], named, installFlags{version: x.opts.version, registry: x.opts.registry, replace: x.opts.replace, unverified: x.opts.unverified})
+	if err != nil {
+		return err
+	}
+	spec.req.Trial = trial
+	if spec.file != "" {
+		return uploadPackage(x, spec)
+	}
+	return sendInstall(x, spec.req)
+}
+
+func uploadPackage(x *invocation, spec installSpec) error {
+	req := spec.req
 	if !req.AllowUnverified && !x.json {
-		gate := packages.Gate{ID: id, Version: req.Version, Source: packages.Source{Kind: packages.SourceFile}, Tier: packages.TierUnverified, Notice: packages.UnverifiedNotice}
-		if err := x.consent(gate); err != nil {
+		gate := packages.Gate{ID: req.ID, Version: req.Version, Source: packages.Source{Kind: packages.SourceFile}, Tier: packages.TierUnverified, Notice: packages.UnverifiedNotice}
+		if err := x.consent(gate, req.Trial); err != nil {
 			return err
 		}
 		req.AllowUnverified = true
 	}
-	if !st.Mode().IsRegular() {
-		return usageError{fmt.Sprintf("%s is not a regular file: give a package file (.tar.gz) or a folder", arg)}
-	}
-	if st.Size() > packages.MaxArchive {
-		return fmt.Errorf("%s is larger than the %d MiB core takes", arg, packages.MaxArchive>>20)
-	}
-	f, err := os.Open(abs)
+	f, err := os.Open(spec.file)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
 	q := url.Values{"enable": {"true"}}
-	if id != "" {
-		q.Set("id", id)
+	if req.ID != "" {
+		q.Set("id", req.ID)
 	}
 	if req.Version != "" {
 		q.Set("version", req.Version)
 	}
 	if req.Replace {
 		q.Set("replace", strconv.FormatBool(true))
+	}
+	if req.Trial {
+		q.Set("trial", strconv.FormatBool(true))
 	}
 	q.Set("allow_unverified", strconv.FormatBool(req.AllowUnverified))
 	var r management.PackageReply
@@ -159,7 +194,7 @@ func installPath(x *invocation, arg, named string, req management.InstallRequest
 func sendInstall(x *invocation, req management.InstallRequest) error {
 	if src := req.Source; src != nil && !src.FromIndex() && !req.AllowUnverified && !x.json {
 		gate := packages.Gate{ID: src.ID, Version: req.Version, Source: src.Redacted(), Tier: packages.TierUnverified, Notice: packages.UnverifiedNotice}
-		if err := x.consent(gate); err != nil {
+		if err := x.consent(gate, req.Trial); err != nil {
 			return err
 		}
 		req.AllowUnverified = true
@@ -170,7 +205,7 @@ func sendInstall(x *invocation, req management.InstallRequest) error {
 	if !ok || req.AllowUnverified || x.json {
 		return err
 	}
-	if err := x.consent(gate); err != nil {
+	if err := x.consent(gate, req.Trial); err != nil {
 		return err
 	}
 	req.AllowUnverified, req.ExpectSHA256 = true, gate.SHA256
@@ -178,6 +213,13 @@ func sendInstall(x *invocation, req management.InstallRequest) error {
 		req.Version = gate.Version
 	}
 	return x.call(http.MethodPost, "/packages", nil, req, &r, func() { printInstalled(x, r) })
+}
+
+func runExtKeep(x *invocation) error {
+	var r management.PackageReply
+	return x.call(http.MethodPost, management.PackagePath(x.args[0])+"/keep", nil, nil, &r, func() {
+		x.printf("%s %s is installed from %s and stays when core stops\n", x.cell(r.Package.ID), x.cell(r.Package.Version), x.cell(r.Package.From().String()))
+	})
 }
 
 func gateOf(err error) (packages.Gate, bool) {
@@ -240,18 +282,27 @@ func (x *invocation) showGate(g packages.Gate) {
 	fmt.Fprintf(w, "%s\n", x.errCell(g.Notice))
 }
 
-func (x *invocation) consent(g packages.Gate) error {
+func (x *invocation) consent(g packages.Gate, trial bool) error {
 	x.showGate(g)
 	if !x.prompts() {
 		return consentError{gate: g}
 	}
-	if !confirm(x.stdin, x.stderr, "Install it? [y/N]: ") {
+	question := "Install it? [y/N]: "
+	if trial {
+		question = "Try it until core stops? [y/N]: "
+	}
+	if !confirm(x.stdin, x.stderr, question) {
 		return consentError{gate: g, declined: true}
 	}
 	return nil
 }
 
 func printInstalled(x *invocation, r management.PackageReply) {
+	if p := r.Package; p.Trial {
+		x.printf("%s %s is on trial from %s: %s, %s\n", x.cell(p.ID), x.cell(p.Version), x.cell(p.From().String()), x.cell(p.State), x.cell(trustText(p.Installed)))
+		x.printf("It lasts until core stops; pluxy ext keep %s keeps it.\n", x.cell(p.ID))
+		return
+	}
 	x.printf("%s %s installed from %s: %s, %s\n", x.cell(r.Package.ID), x.cell(r.Package.Version), x.cell(r.Package.From().String()), x.cell(r.Package.State), x.cell(trustText(r.Package.Installed)))
 }
 

@@ -118,6 +118,12 @@ from the signature, the keys it trusts and the bundled registry's digest stamped
 unverified package only when the request says a person agreed, and disables installed packages an
 index revokes ([protocol.md](protocol.md#trust-tiers)). A new release must start and answer
 its handshake before core switches to it; the old one finishes its requests.
+A package can also be installed as a trial (`next/internal/core/trial.go`): its files go under the
+packages folder's `.trial`, its record lives only in memory and is never written to
+`packages.json`, and core deletes `.trial` when it stops and when it starts. Keeping a trial copies
+its files out of `.trial` and saves its record. A trial's stderr lines are also published on the
+event bus as `package.log`; a package that is not on trial pays nothing for this. Reinstalling one package swaps only that package: every other extension whose
+files are unchanged keeps its process.
 Core checks a package when it is installed, upgraded, turned on or its files change: it hashes the
 files, starts the program for its handshake and `describe`, stops it, and keeps the result with
 each file's size, modification time, inode and (on Linux and macOS) change time in
