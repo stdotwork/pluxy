@@ -25,6 +25,11 @@ const t = strings("extensions.pieces", {
   chartSeries: "{label}, {n} points, last {last}",
 });
 
+function sentence(text: string): string {
+  const trimmed = text.trim();
+  return trimmed === "" || /[.!?…]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
 const TONES: readonly PieceTone[] = ["neutral", "good", "warn", "bad", "info"];
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
@@ -421,7 +426,8 @@ function viewOf(piece: Piece): View {
   const data = piece.data === undefined ? undefined : pieceData(piece);
   if (piece.data !== undefined && data === undefined)
     return { kind: "bad", reason: `the data is not a ${piece.shape}` };
-  if (data) return { kind: "ok", data, note: piece.error && t("stale", { reason: piece.error.message }) };
+  if (data)
+    return { kind: "ok", data, note: piece.error && t("stale", { reason: sentence(piece.error.message) }) };
   return { kind: "failed", reason: piece.error?.message ?? "" };
 }
 
@@ -448,12 +454,12 @@ export function PieceCard(props: { piece: Piece; now: number; showPackage?: bool
       {view.kind === "bad" && (
         <div class="pc-problem" data-part="piece-bad">
           <p class="pc-problem-title">{t("bad")}</p>
-          <p class="pc-problem-line">{t("badHelp", { reason: view.reason })}</p>
+          <p class="pc-problem-line">{t("badHelp", { reason: sentence(view.reason) })}</p>
         </div>
       )}
       {view.kind === "failed" && (
         <div class="pc-problem" data-part="piece-failed">
-          <p class="pc-problem-line">{t("failed", { reason: view.reason })}</p>
+          <p class="pc-problem-line">{t("failed", { reason: sentence(view.reason) })}</p>
         </div>
       )}
     </article>

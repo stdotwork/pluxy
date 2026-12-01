@@ -17,6 +17,8 @@ const t = strings("extensions.slot", {
   more: "More in Extensions",
   moreCount: { one: "1 more in Extensions", other: "{count} more in Extensions" },
   hide: "Hide suggestions",
+  hidden: "Suggestions hidden",
+  hiddenWhere: "Turn them back on in Settings › General.",
   extension: "Extension",
   bundled: "Comes with pluxy",
   verified: "Verified",
@@ -226,7 +228,12 @@ export function Slot(props: {
   head?: ComponentChildren;
 }) {
   const loaded = useSlot(props.slot, props.context);
+  const { toasts } = useKit();
   const [shown, setShown] = useSuggestionsShown();
+  const hide = () => {
+    setShown(false);
+    toasts?.show({ kind: "undo", title: t("hidden"), body: t("hiddenWhere"), undo: () => setShown(true) });
+  };
   const [now, setNow] = useState(() => Date.now());
   usePoll(() => setNow(Date.now()), 30_000);
   const reply = loaded.data;
@@ -248,7 +255,7 @@ export function Slot(props: {
           {title && <h2 class="slot-title">{title}</h2>}
           {props.head}
           {offers.length > 0 && (
-            <button type="button" class="slot-hide" onClick={() => setShown(false)}>
+            <button type="button" class="slot-hide" onClick={hide}>
               {t("hide")}
             </button>
           )}

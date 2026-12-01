@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { api, type Piece, type SlotReply, type SlotSuggestion } from "../kit/api";
+import { Toasts } from "../kit/base/toasts";
 import { type CoreEvent, createEventHub } from "../kit/events";
 import { Slot } from "../kit/extensions/slot";
 import type { Feature, Host, Method, Reply } from "../kit/host";
@@ -82,7 +83,9 @@ function world(replies: SlotReply[], prefs = new Map<string, string>()) {
     },
   };
   let changed = 0;
+  const toasts = new Toasts({ set: () => 0, clear: () => {}, now: () => 0 });
   const kit = {
+    toasts,
     host,
     api: api(host),
     unauthorized: () => {},
@@ -112,7 +115,7 @@ function world(replies: SlotReply[], prefs = new Map<string, string>()) {
     });
     await settle();
   };
-  return { calls, mount, emit, click, prefs, changed: () => changed, reads: () => read };
+  return { calls, mount, emit, click, prefs, toasts, changed: () => changed, reads: () => read };
 }
 
 const parts = (root: FakeNode, name: string) => descend(root).filter((n) => attr(n, "data-part") === name);
@@ -153,7 +156,9 @@ test("a piece that sent bad data says so, and the other pieces still draw", asyn
   const states = parts(m.root, "piece").map((n) => attr(n, "data-state"));
   expect(states).toEqual(["bad", "bad", "ok"]);
   expect(m.text()).toContain("This piece sent bad data.");
-  expect(m.text()).toContain("items[0].tone must be one of");
+  expect(m.text()).toContain("items[0].tone must be one of …");
+  expect(m.text()).not.toContain("one of ….");
+  expect(m.text()).toContain("The extension's author can fix it: the data is not a stat.");
 });
 
 test("a piece whose program failed shows why, and keeps its last reading when it has one", async () => {
@@ -317,4 +322,12 @@ test("hiding suggestions keeps the pieces and drops the greyed cards", async () 
   expect(parts(m.root, "slot-suggestion")).toHaveLength(0);
   expect(parts(m.root, "piece")).toHaveLength(1);
   expect(w.prefs.get("extension-suggestions")).toBe("hidden");
+  const toast = w.toasts.list[0];
+  expect(toast?.kind === "undo" && toast.body).toBe("Turn them back on in Settings › General.");
+  await act(async () => {
+    if (toast?.kind === "undo") toast.undo();
+  });
+  await settle();
+  expect(parts(m.root, "slot-suggestion")).toHaveLength(1);
+  expect(w.prefs.has("extension-suggestions")).toBe(false);
 });
