@@ -226,8 +226,9 @@ pluxy status
 ```
 
 From then on, a request whose text holds a PEM private key is refused with status 400 and the
-message above, in every client format, before it reaches any account, and the reply names the
-package in its `X-Pluxy-Refused-By` header. Every upstream request carries `X-Acme-Client: pluxy`.
+message `Private key stop refused this request: the request holds a private key; remove it and send
+again`, in every client format, before it reaches any account, and the reply names the package in
+its `X-Pluxy-Refused-By` header. Every upstream request carries `X-Acme-Client: pluxy`.
 `pluxy status` lists each rule with how often it ran and matched.
 
 What a rule must be is in [protocol.md](protocol.md#rules). In short: it starts with at least 3
@@ -317,8 +318,9 @@ pluxy status
 ```
 
 From then on, a request whose last message holds `db.prod.acme.internal` is refused with status 403
-and the message above, in every client format, before it reaches any account; the reply names the
-package in its `X-Pluxy-Refused-By` header. Core keeps the program running while the package is
+and the message `Production stop refused this request: this request names the production database;
+use staging`, in every client format, before it reaches any account; the reply names the package in
+its `X-Pluxy-Refused-By` header. Core keeps the program running while the package is
 enabled, and `pluxy status` lists the hook with its calls, refusals, timeouts and p50 and p99 time.
 
 The manifest says what the hook gets and what happens when it fails:
