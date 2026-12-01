@@ -45,17 +45,9 @@ var extensionStrategy = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*/[a-z0-9][a-z0-9
 
 func ExtensionStrategy(name string) bool { return extensionStrategy.MatchString(name) }
 
-func (r *Router) UseRouters(x *Routers) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.routers = x
-}
+func (r *Router) UseRouters(x *Routers) { r.routers = x }
 
-func (r *Router) routerSet() *Routers {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	return r.routers
-}
+func (r *Router) routerSet() *Routers { return r.routers }
 
 func (r *Router) strategy() Strategy {
 	if x := r.routerSet(); x != nil {
