@@ -1925,7 +1925,8 @@ and results (4 MiB, or one larger frame) and stops reading the program's calls. 
 limit (one minute; five minutes for `generate`), after which it answers `unavailable`, and when the
 connection closes it abandons the calls it has not answered. Core refuses `notify` params over
 16 KiB, and `events.emit` params over 16 KiB more than the data's limit, with `too_large` without
-reading them. A program that starts with core waits
+reading them. Calls refused for a missing permission, an unknown method, too many waiting or params
+over these sizes do not count toward the rate limits below. A program that starts with core waits
 for its calls' results until core has started.
 
 | Method | Permission | Params | Result |
@@ -1969,7 +1970,7 @@ Errors have the shape of an [error event's](#errors) `error`, with these codes:
 | `invalid_request` | A parameter is missing, of the wrong type, or out of its range. |
 | `not_found` | The `account` names no account. |
 | `too_large` | A state value, the package's state, an event's data, or a call's params are over their limit. |
-| `rate_limit` | More calls than the method allows (below), counting the calls core refuses for their params or account, or 16 calls waiting; `retry_after_ms` says when to try again when core knows. |
+| `rate_limit` | More calls than the method allows (below), counting the calls core refuses for their params' values or their account, or 16 calls waiting; `retry_after_ms` says when to try again when core knows. |
 | `unsupported` | Core does not know the method. |
 | `unavailable` | Core cannot answer now: usage statistics are off (`usage.query`), or the call passed its time limit before core started or answered. |
 | `internal` | Anything else. |
