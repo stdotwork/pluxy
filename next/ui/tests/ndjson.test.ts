@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { ndjsonParser } from "../panel/ndjson";
+import { ndjsonParser, utf8Length } from "../panel/ndjson";
 
 function parse(chunks: string[], maxLine?: number) {
   const got: unknown[] = [];
@@ -31,4 +31,12 @@ test("a last line with no newline is read when the stream ends", () => {
 test("a line longer than the bound says so while it is still unfinished", () => {
   expect(parse(["12345", "67890"], 8).fits).toEqual([true, false]);
   expect(parse(['{"a":1}\n12345678'], 8).fits).toEqual([true]);
+});
+
+test("the bound counts UTF-8 bytes, and a whole line over it is refused, not read", () => {
+  expect(utf8Length("a\u00e9\u20ac\u{1f600}")).toBe(1 + 2 + 3 + 4);
+  const r = parse(['{"a":1}\n"\u{1f600}\u{1f600}"\n{"b":2}\n'], 8);
+  expect(r.fits).toEqual([false]);
+  expect(r.got).toEqual([{ a: 1 }]);
+  expect(parse(["\u{1f600}\u{1f600}\u{1f600}"], 8).fits).toEqual([false]);
 });
