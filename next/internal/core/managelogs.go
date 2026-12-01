@@ -132,6 +132,12 @@ func (c *Core) serveLogFile(w http.ResponseWriter, r *http.Request, name string)
 	http.ServeContent(w, r, "", info.ModTime(), f)
 }
 
+const loggingOffMessage = "logging to file is off: turn on observability.logs.logging-to-file (logs.to_file in the config file)"
+
 func writeLogsError(w http.ResponseWriter, err error) {
+	if errors.Is(err, logfile.ErrOff) {
+		manage.WriteJSON(w, http.StatusConflict, map[string]any{"error": map[string]string{"code": "logging_off", "message": loggingOffMessage}})
+		return
+	}
 	manage.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "invalid_request", "message": err.Error()}})
 }
