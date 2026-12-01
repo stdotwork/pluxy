@@ -26,7 +26,7 @@ func TestRedactorIsBuiltOncePerCredentialVersion(t *testing.T) {
 	redactor := func(token string) *protocol.Redactor {
 		s := ext.Generate(context.Background(), protocol.Account{ID: "a", Credential: oauthCredential(token)}, llm.Request{Model: "m"})
 		defer s.Close()
-		r := s.redact
+		r := s.redact.base
 		for ev := s.Next(); !ev.Terminal(); ev = s.Next() {
 		}
 		return r

@@ -66,6 +66,7 @@ type InstallRequest struct {
 	Replace         bool             `json:"replace,omitempty"`
 	AllowUnverified bool             `json:"allow_unverified,omitempty"`
 	ExpectSHA256    string           `json:"expect_sha256,omitempty"`
+	Trial           bool             `json:"trial,omitempty"`
 }
 
 type Gate = packages.Gate

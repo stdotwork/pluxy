@@ -574,7 +574,7 @@ nothing: every package, the bundled ones too, is installed by `POST /packages` o
 
 | Call | What it does |
 | --- | --- |
-| `GET /packages` | `{"packages": [...]}`: the installed packages with `id`, `version`, `source` (where it was installed from: the `source` of its install, see below, with `kind` `file` for an upload and `commit` for a git clone; a URL's user name, password and query are hidden), `registry` and `url` (the registry and archive URL, for a registry install), `sha256` (of the archive, or of the copied folder's files), `enabled`, `installed_at`, `fingerprint` and `state` (see below), and `error` when `state` is `failed`; `tier` (`verified`, `bundled` or `unverified`, as it was when installed; [protocol.md](protocol.md#trust-tiers)), `signer` (the name of the key that vouched for a `verified` package) and `revoked` (why, when a registry revoked it; it is then disabled). From the installed manifest: `title` and `summary` when it has them, `kinds` (what the package adds: `provider` for a package with a program, `theme` for one with themes; `[]` when the manifest cannot be read) and `contributions`, the number of each kind of contribution, such as `{"theme": 2}` |
+| `GET /packages` | `{"packages": [...]}`: the installed packages with `id`, `version`, `source` (where it was installed from: the `source` of its install, see below, with `kind` `file` for an upload and `commit` for a git clone; a URL's user name, password and query are hidden), `registry` and `url` (the registry and archive URL, for a registry install), `sha256` (of the archive, or of the copied folder's files), `enabled`, `installed_at`, `fingerprint` and `state` (see below), and `error` when `state` is `failed`; `trial` (`true` for a package on trial, see [Trials](#trials); left out otherwise); `tier` (`verified`, `bundled` or `unverified`, as it was when installed; [protocol.md](protocol.md#trust-tiers)), `signer` (the name of the key that vouched for a `verified` package) and `revoked` (why, when a registry revoked it; it is then disabled). From the installed manifest: `title` and `summary` when it has them, `kinds` (what the package adds: `provider` for a package with a program, `theme` for one with themes; `[]` when the manifest cannot be read) and `contributions`, the number of each kind of contribution, such as `{"theme": 2}` |
 | `GET /registries` | `{"registries": [...]}`: each registry's `name`, `url`, `signer` and `official` (the key core trusts that signed its index, and whether it is pluxy's own), `key_id` (the key that signed it, trusted or not), `bundled` (its index is the one this build shipped with), and what it offers, `packages`, or `error` when it could not be read (a signature that does not match is such an error). A package has `id`, `title`, `summary`, `kind` (`provider`, `client`, `theme`) and `kinds` (every kind it adds; from `kind` when the registry lists no `kinds`) when its registry says them, `tier` (`verified`, `bundled` or `unverified`, as core works it out; [protocol.md](protocol.md#trust-tiers)) and `signer`, `suggest` (`setup` when setup offers it), `permissions`, `categories`, and `releases` (`version`, `protocol`, `platforms`, `requires_core`, and `revoked` with the reason for a revoked release; `platforms` is `["any"]` for a package with no program). Reading a registry applies its revocations ([protocol.md](protocol.md#revocation)) |
 | `GET /trusted-keys` | `{"keys": [...]}`: the keys core trusts to vouch for packages, each `name`, `key` (the public key line), `key_id` and `official` (pluxy's own, built in) |
 | `POST /trusted-keys` | Trusts a key: `{"name": "home", "key": "<public key line>"}`, the line `pluxy-pack -keygen` prints (the `.pub` file's two lines work too). Writes `packages.trusted_keys`. 200 with `{"key": {...}}`; 400 for a key that does not parse or a name that is not 1 to 32 lower-case letters, digits, `.`, `_` or `-`, or is `pluxy`; 409 when the name or the key is already trusted |
@@ -582,15 +582,16 @@ nothing: every package, the bundled ones too, is installed by `POST /packages` o
 | `POST /packages` | Installs a package; see below |
 | `POST /packages/upload` | Installs a package file sent as the body; see below |
 | `POST /packages/{id}/enable` | Starts the package and routes to its accounts. 200 with `{"package": {...}}`; 404 when it is not installed; 409 `conflict` when it is revoked; 422 `refused` when it did not start (it stays disabled) |
+| `POST /packages/{id}/keep` | Keeps a package on trial: core copies its files out of the trial folder, saves its record and runs it from there, so it stays installed when core stops ([Trials](#trials)). 200 with `{"package": {...}}`, also for a package that is not on trial, which it leaves as it is; 404 when it is not installed; 422 `refused` when the copy does not start (the trial stays) |
 | `POST /packages/{id}/disable` | Stops routing to it; requests already running on it finish, up to its drain timeout. Its files stay. 200 with the package |
-| `DELETE /packages/{id}` | Disables the package and removes its files once its requests have finished. Its accounts stay. 204 |
+| `DELETE /packages/{id}` | Disables the package and removes its files once its requests have finished. Its accounts stay. 204. With `?trial=true` it removes the package only while it is on trial ([Trials](#trials)), and is 409 `conflict` once it has been kept |
 
 A package's `state` is `disabled`; the running extension's state (`active`, `idle`, `starting`,
 `crashed`, `quarantined`); `active` for an enabled package with no program whose contributions are
 loaded; `failed`, with `error`, when it is enabled but could not start or its contributions could not
 be loaded; or `stopped` when it is enabled in safe mode, which loads no package.
 
-**`POST /packages`** takes `{"source": {...}, "version": "...", "enable": true, "replace": false, "allow_unverified": false, "expect_sha256": "..."}`.
+**`POST /packages`** takes `{"source": {...}, "version": "...", "enable": true, "replace": false, "allow_unverified": false, "expect_sha256": "...", "trial": false}`.
 `source` says where the package comes from; its `kind` is one of these:
 
 | `kind` | Other members | Where core gets the package |
@@ -625,10 +626,27 @@ always `unverified`, so core answers 409 before cloning, copying or reading it.
 
 **`POST /packages/upload`** installs a package file: the body is the archive (`.tar.gz`, as
 `pluxy-pack` writes it), at most 512 MiB, and the query takes `id`, `version`, `enable`,
-`replace` and `allow_unverified` (`true` or `false`) with the same meaning as above; an upload is
+`replace`, `allow_unverified` and `trial` (`true` or `false`) with the same meaning as above; an upload is
 always `unverified`, so without `allow_unverified=true` it is 409 `unverified`. Core checks the archive as it checks a
 registry's, except that no index pins its digest. A larger body is 413 `invalid_request`; an
 unknown query parameter or a value that is not `true` or `false` is 400 `invalid_request`.
+
+### Trials
+
+With `"trial": true` (`trial=true` for an upload), the package is installed for this run of core
+only. It goes through every step and check an install does, the consent gate included, and runs
+like any other package, but `GET /packages` shows it with `trial: true`, its files are kept in the
+packages folder's `.trial` folder, and it is never written to `packages.json`: when core stops it is
+gone, and core deletes any trial files left over when it starts. `POST /packages/{id}/keep` turns
+it into a normal install, and `DELETE /packages/{id}` removes it at once.
+
+- A trial over an installed package of the same ID is 409 `conflict`, with or without `replace`:
+  the trial would stand in for the installed copy until core stops. Remove the package first.
+- Installing a package of the same ID again as a trial replaces the trial as an install replaces an
+  installed version (`replace` is needed for other files at the same version), and only that package
+  restarts. A normal install of the same ID replaces the trial with an installed copy.
+- A trial's log lines (its program's stderr) are also sent as `package.log` events
+  ([Events](#events)); a package that is not on trial sends none.
 
 **Sources read on core's machine.** A `folder` source and a `url` source that is a path make core
 read its own disk, and a `git` source makes it run the `git` program. Core takes these only from a
@@ -887,9 +905,11 @@ way.
 `GET /events` follows what core does as it happens, so a client need not poll. The reply is a
 stream of [server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html) that
 stays open: status 200, `Content-Type: text/event-stream`, and no JSON body. The call takes the key
-and the other-machine rule like every management call. Its one query parameter is `types`, a comma
+and the other-machine rule like every management call. Its query parameter `types` is a comma
 separated list of event types: only those are sent. With `types` absent or empty every type is sent,
-and a type this core does not know is accepted and simply never arrives.
+and a type this core does not know is accepted and simply never arrives. `package`, a package ID,
+sends only events about that package (`package.changed` and `package.log` of that ID); an ID that is
+not of the form `publisher/name` is 400 `invalid_request`.
 
 Each event is one frame:
 
@@ -922,6 +942,7 @@ from 1 while core runs, shared by all streams), `type`, `at` (UTC), `lost` (left
 | `quota.updated` | A quota reading of an account succeeded, whichever call asked for it: `account`, `public_id`, `label` and `provider` (left out when empty), `fetched_at` and `quota`, as `GET /accounts/{id}/quota` replies with them |
 | `config.changed` | A new config revision replaced an older one and a top-level section of the config differs: `revision`, `sections` (the JSON names of the sections that differ, such as `routing` or `client_keys`, sorted) and `reason` (what asked for the reload, such as `management API` or `SIGHUP`). It never holds a value. A reload that changes no section sends nothing |
 | `core.started` | Core started or a person asked it to reload: `version`, `revision` (the active config revision) and `reason`, `start` once when core has finished starting or `reload` after `POST /reload` or SIGHUP has applied a revision. A stream is opened after core started, so it sees `reload` only |
+| `package.log` | One line a package on trial wrote to its stderr, or that core logged about its program (such as how it exited): `id`, `version`, `line`. Only packages on [trial](#trials) send it, and only while a stream is open |
 
 A client should read again what it shows when it gets `package.changed`, `account.changed` or
 `config.changed`, rather than patch it from the event. More types will be added; a client ignores the ones it does not know.

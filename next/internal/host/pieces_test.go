@@ -359,7 +359,7 @@ func pipeStream(t *testing.T, p pieces, got *[]protocol.Diagnostic, mu *sync.Mut
 	t.Helper()
 	ours, theirs := net.Pipe()
 	t.Cleanup(func() { ours.Close(); theirs.Close() })
-	s := &Stream{conn: ours, ext: &Extension{manifest: &Manifest{ID: "hosttest/pipe"}}, redact: protocol.NewRedactor(), pieces: p, account: "a",
+	s := &Stream{conn: ours, ext: &Extension{manifest: &Manifest{ID: "hosttest/pipe"}}, redact: &liveRedactor{base: protocol.NewRedactor()}, pieces: p, account: "a",
 		capture: func(_ string, d protocol.Diagnostic) { mu.Lock(); defer mu.Unlock(); *got = append(*got, d) }}
 	return s, theirs
 }
@@ -424,7 +424,7 @@ func TestSessionTurnCloseWhileNextEnds(t *testing.T) {
 	var got []protocol.Diagnostic
 	sess := &Session{ext: &Extension{manifest: &Manifest{ID: "hosttest/pipe"}}, conn: ours, running: true,
 		frames: make(chan sessionFrame), done: make(chan struct{}), closing: make(chan struct{})}
-	turn := &SessionStream{s: sess, redact: protocol.NewRedactor(), pieces: pieces{pieceKey}, account: "a",
+	turn := &SessionStream{s: sess, redact: &liveRedactor{base: protocol.NewRedactor()}, pieces: pieces{pieceKey}, account: "a",
 		capture: func(_ string, d protocol.Diagnostic) { mu.Lock(); defer mu.Unlock(); got = append(got, d) }}
 	done := make(chan struct{})
 	go func() {
