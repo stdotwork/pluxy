@@ -24,7 +24,7 @@ const t = strings("parts.connectionCard", {
   key: "Key",
   keyFor: "Key · {name}",
   keys: "Keys",
-  keyHelp: "pluxy shows a key once, when it is made. Make one or see them all on Tools.",
+  keyHelp: "Make a key, or show one you made before, on Tools.",
   noAddress: "This page cannot tell pluxy's address. Tools shows the address pluxy listens on.",
   setUp: "Set up: {name}",
   notSetUp: "Not set up yet: {name}",

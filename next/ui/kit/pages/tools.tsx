@@ -1009,8 +1009,13 @@ function ConnectionSection(props: { state: ToolsState; keys?: ClientKey[]; remot
 
 function FreshKey(props: { value: string; name?: string; onClose: () => void }) {
   const { state, copy } = useCopy(props.value);
+  const notice = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const now = document.activeElement;
+    if (!now || now === document.body) notice.current?.focus();
+  }, []);
   return (
-    <div class="tools-fresh" data-part="key-notice">
+    <div class="tools-fresh" data-part="key-notice" ref={notice} tabIndex={-1}>
       <Notice tone="ok">
         <span class="tools-fresh-text">
           {props.name && <strong>{props.name}. </strong>}
